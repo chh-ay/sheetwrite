@@ -1,6 +1,9 @@
 ---
 title: Kept parts and round trips
 description: Charts, pivot tables, images and macros Sheetwrite cannot read are kept and saved back unchanged, with a warning when an edit means one must be dropped.
+section: compatibility
+order: 40
+icon: restore
 ---
 
 ```ts prelude="core" partial="bytes contains an imported XLSX or XLSM file" title="Open and save without edits"

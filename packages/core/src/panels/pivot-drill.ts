@@ -110,7 +110,7 @@ function read_rows(
         const own = window ? window.styles[window.styleIds[index] ?? 0] : cell?.style;
         const column = sheet_columns[range.start.col + offset];
         const { numberFormat: format } = looks.of(column, own);
-        formats.push(format ?? (column?.type === "date" ? "m/d/yyyy" : undefined));
+        formats.push(format);
       }
     }
     at = end;

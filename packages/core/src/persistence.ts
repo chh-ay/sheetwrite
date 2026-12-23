@@ -1,15 +1,11 @@
 import { validVersionOperationCounts } from "./atomic-batch.js";
-import {
-  openingLimits,
-  type SnapshotResourceLimits,
-  SnapshotValidationError,
-  validateWorkbookSnapshot,
-} from "./document-protocol.js";
+import { SnapshotValidationError, validateWorkbookSnapshot } from "./document-protocol.js";
 import { errorMessage } from "./error-text.js";
 import { type SheetwriteErrorMessage, SheetwriteError } from "./errors.js";
 import { GridImpl } from "./grid.js";
 import { boundedJsonByteLength, JsonByteLengthError } from "./json-bytes.js";
 import { cloneJsonValue } from "./plain-data.js";
+import { openingLimits, type SnapshotResourceLimits } from "./snapshot-limits.js";
 import { SheetwriteStore } from "./store.js";
 import { DEFAULT_SYNC_COORDINATOR_LIMITS } from "./sync-protocol.js";
 import type { DocumentOp, WorkbookSnapshot } from "./types/document.js";

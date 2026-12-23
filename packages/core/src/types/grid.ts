@@ -13,7 +13,6 @@ import type {
 } from "../resource-accounting.js";
 import type {
   CellAlign,
-  CellFormat,
   CellHyperlink,
   CellScalar,
   CellStyle,
@@ -1176,7 +1175,7 @@ export type SheetwriteAddonSettings = Readonly<Record<string, unknown>>;
  * const options: GridOptions = {
  *   workbook: { activeSheet: "sheet1", sheets: [
  *     { id: "sheet1", name: "Sheet 1", rowCount: 1,
- *       columns: [{ key: "name", header: "Name", type: "text", width: 120 }] },
+ *       columns: [{ key: "name", header: "Name", width: 120 }] },
  *   ] },
  *   data: { rowCount: 1, columns: { name: ["Ada"] } },
  *   config: { toolbar: true, contextMenu: true, keyboard: true },
@@ -1377,8 +1376,8 @@ export interface CellInputSnapshot {
   readonly address: CellAddress;
   /** Formula source when the cell is a formula, else the literal display text. */
   readonly text: string;
-  /** The column's type, the second argument of `parseCellEntry`. */
-  readonly format: CellFormat;
+  /** The number format the cell shows, the second argument of `parseCellEntry`. */
+  readonly numberFormat?: string;
   /** The locale `text` is written in, the last argument of `parseCellEntry`. */
   readonly numberLocale?: string;
 }

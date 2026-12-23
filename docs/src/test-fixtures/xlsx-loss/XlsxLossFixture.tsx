@@ -78,7 +78,6 @@ const workbook: WorkbookSnapshot = {
         key: `c${index}`,
         header: `C${index}`,
         width: 80,
-        type: "text" as const,
       })),
       cells: [
         {

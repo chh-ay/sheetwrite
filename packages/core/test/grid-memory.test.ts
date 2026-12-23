@@ -62,15 +62,14 @@ function formatted_workbook(): Workbook {
         name: "Sheet 1",
         rowCount: ROWS,
         columns: [
-          { key: "name", header: "Name", width: 160, type: "text" },
+          { key: "name", header: "Name", width: 160 },
           {
             key: "amount",
             header: "Amount",
             width: 120,
-            type: "number",
             numberFormat: "#,##0.00",
           },
-          { key: "city", header: "City", width: 140, type: "text" },
+          { key: "city", header: "City", width: 140 },
         ],
       },
     ],

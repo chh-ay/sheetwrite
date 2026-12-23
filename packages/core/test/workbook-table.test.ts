@@ -28,7 +28,6 @@ const columns = (count: number): Column[] =>
     key: `column-${index}`,
     header: `Column ${index}`,
     width: 100,
-    type: "number" as const,
   }));
 
 const table = (name = "Sales"): WorkbookTable => ({
@@ -255,7 +254,7 @@ describe("canonical workbook tables", () => {
           op: "addColumns",
           sheet: "data",
           at: 1,
-          columns: [{ key: "inserted", header: "Inserted", width: 100, type: "number" }],
+          columns: [{ key: "inserted", header: "Inserted", width: 100 }],
         },
       ],
     });
@@ -343,7 +342,7 @@ describe("canonical workbook tables", () => {
           op: "addColumns",
           sheet: "data",
           at: 1,
-          columns: [{ key: "inserted", header: "Inserted", width: 100, type: "number" }],
+          columns: [{ key: "inserted", header: "Inserted", width: 100 }],
         },
       ],
     });

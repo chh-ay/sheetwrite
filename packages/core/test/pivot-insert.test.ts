@@ -66,7 +66,6 @@ function snapshot(): WorkbookSnapshot {
           key,
           header: key,
           width: 80,
-          type: "text" as const,
         })),
         tables: [
           {
@@ -117,7 +116,6 @@ function snapshot(): WorkbookSnapshot {
           key,
           header: key,
           width: 80,
-          type: "text" as const,
         })),
         pivots: [{ ...by_name("names", "data", { row: 0, col: 0 }), rows: [] }],
         cells: [],

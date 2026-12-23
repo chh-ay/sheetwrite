@@ -83,7 +83,7 @@ function load_datasource_page(
     bands = [{ start: 0, end: columns.length, keys: columns.map((column) => column.key) }];
     by_sheet.set(sheet, bands);
   }
-  store.loadPage(sheet, start, bands, page_rows);
+  store.loadPage(sheet, { start, columns: bands, rows: page_rows });
 }
 export const PAGED_SCENARIOS = [
   "empty",
@@ -344,7 +344,6 @@ function workbook(row_count: number, column_count = COLUMNS): Workbook {
           key: `c${col}`,
           header: `Column ${col + 1}`,
           width: 120,
-          type: "number",
         })),
       },
     ],

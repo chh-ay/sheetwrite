@@ -146,7 +146,6 @@ function sheet(id: string, row_count: number): Sheet {
       key,
       header: key,
       width: 80,
-      type: "number" as const,
     })),
   };
 }

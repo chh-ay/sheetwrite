@@ -49,7 +49,7 @@ function snapshot(value = 10): WorkbookSnapshot {
         name: "Sales",
         order: 0,
         rowCount: 100,
-        columns: [{ key: "amount", header: "Amount", type: "number", width: 100 }],
+        columns: [{ key: "amount", header: "Amount", width: 100 }],
         notes: [{ addr: { sheet: "sales", row: 0, col: 0 }, text: "Baseline" }],
         cells: [
           {

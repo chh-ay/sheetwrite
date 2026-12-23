@@ -43,7 +43,7 @@ it("writes several files at once before core has an engine", () => {
   const script = `
     import { sheetwriteWorkbookBackend as backend } from ${JSON.stringify(resolve(import.meta.dir, "../src/workbook.ts"))};
     const book = (rows) => ({ schemaVersion: 1, workbook: { activeSheet: "s" }, sheets: [{ id: "s", name: "S", order: 0,
-      rowCount: rows, columns: [{ key: "a", header: "A", width: 80, type: "text" }], cells: [{ startRow: 0, startCol: 0, rowCount: rows, colCount: 1,
+      rowCount: rows, columns: [{ key: "a", header: "A", width: 80 }], cells: [{ startRow: 0, startCol: 0, rowCount: rows, colCount: 1,
         cells: Array.from({ length: rows }, (_, row) => ({ rowOffset: row, colOffset: 0, value: { kind: "formula", src: "=ROW()*2" } })) }] }] });
     const alone = [];
     for (const rows of [1, 3000, 40]) alone.push((await backend.toXlsxWorkbook(book(rows))).length);

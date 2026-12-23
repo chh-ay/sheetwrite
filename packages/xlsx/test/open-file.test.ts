@@ -33,6 +33,10 @@ const FIXTURES = [
   "libreoffice-rich.xlsx",
   "preserve-WithChart.xlsx",
   "preserve-ExcelPivotTableSample.xlsx",
+  "sheetwrite-0.8.1-column-types.xlsx",
+  "sheetwrite-0.8.1-cell-formats.xlsx",
+  // Its pivots stand only in Sheetwrite's metadata.
+  "../../../../test/fixtures/excel-checks/model-sheetwrite-export.xlsx",
 ];
 
 let grid: Grid;
@@ -55,8 +59,22 @@ afterEach(() => {
 });
 
 it.each(FIXTURES)("opens %s as the document its snapshot loads", async (name) => {
-  const bytes = await Bun.file(new URL(`./fixtures/${name}`, import.meta.url)).arrayBuffer();
-  const file = new File([bytes], name);
+  await opens_as_its_snapshot(
+    new Uint8Array(await Bun.file(new URL(`./fixtures/${name}`, import.meta.url)).arrayBuffer()),
+  );
+});
+
+it("opens pivots without a content type as the document its snapshot loads", async () => {
+  await opens_as_its_snapshot(
+    editParts(await fixture("preserve-ExcelPivotTableSample.xlsx"), {
+      "[Content_Types].xml": (xml) =>
+        xml.replaceAll(/<Override [^>]*pivotTable\+xml"[^>]*\/>/g, ""),
+    }),
+  );
+});
+
+async function opens_as_its_snapshot(bytes: Uint8Array): Promise<void> {
+  const file = new File([new Uint8Array(bytes)], "book.xlsx");
   const other_host = document.createElement("div");
   document.body.append(other_host);
   const loaded = createGridFromSnapshot(other_host, await fromXlsxWorkbookFile(file));
@@ -66,17 +84,20 @@ it.each(FIXTURES)("opens %s as the document its snapshot loads", async (name) =>
 
     // Cells that go straight to the store also name what their column says anyway.
     const [opened, expected] = [grid.exportSnapshot(), loaded.exportSnapshot()];
-    trimCellStyles(opened.sheets);
-    trimCellStyles(expected.sheets);
+    trimCellStyles(opened.sheets, new Set());
+    trimCellStyles(expected.sheets, new Set());
     expect(opened).toEqual(expected);
   } finally {
     loaded.destroy();
     other_host.remove();
   }
-});
+}
 
-it("makes no JavaScript object for a cell of a file with a chart", async () => {
-  const bytes = new Uint8Array(await fixture("preserve-WithChart.xlsx"));
+it.each([
+  ["a chart", "preserve-WithChart.xlsx"],
+  ["pivots", "preserve-ExcelPivotTableSample.xlsx"],
+])("makes no JavaScript object for a cell of a file with %s", async (_what, name) => {
+  const bytes = new Uint8Array(await fixture(name));
   const { snapshot, cells } = (
     await sheetwriteWorkbookBackend.readCheckedFile(new Blob([bytes]))
   )();

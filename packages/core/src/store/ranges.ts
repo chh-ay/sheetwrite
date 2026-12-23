@@ -2,6 +2,7 @@ import type { Column, ColumnFilter } from "../types/cell.js";
 import type { CellAddress, MergeRange, Range, SheetId } from "../types/coordinates.js";
 import type {
   AutoFilter,
+  CellBlock,
   DataValidationRule,
   ProtectedRange,
   RowGroup,
@@ -382,6 +383,18 @@ export function cellRange(addr: CellAddress): Range {
     sheet: addr.sheet,
     start: { row: addr.row, col: addr.col },
     end: { row: addr.row, col: addr.col },
+  };
+}
+
+export function blockRange(
+  sheet: SheetId,
+  block: Pick<CellBlock, "startRow" | "startCol" | "rowCount" | "colCount">,
+): Range {
+  const { startRow: row, startCol: col } = block;
+  return {
+    sheet,
+    start: { row, col },
+    end: { row: row + block.rowCount - 1, col: col + block.colCount - 1 },
   };
 }
 

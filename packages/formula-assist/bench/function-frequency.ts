@@ -58,7 +58,7 @@ const store = SheetwriteStore.fromSnapshot({
       name: "Sheet1",
       order: 0,
       rowCount: 1,
-      columns: [{ key: "c0", header: "Column 1", width: 100, type: "text" }],
+      columns: [{ key: "c0", header: "Column 1", width: 100 }],
       cells: [],
     },
   ],

@@ -1,4 +1,4 @@
-import { access } from "node:fs/promises";
+import { access, readdir, readFile } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
 
 import { isGeneratedContentPath } from "../docs/src/lib/generated-content.js";
@@ -74,6 +74,22 @@ export interface ExpectedFile {
 export interface MarkdownDocument {
   path: string;
   content: string;
+}
+
+/** Every Markdown page under `root`, by path. */
+export async function markdownDocuments(root: string): Promise<MarkdownDocument[]> {
+  const documents: MarkdownDocument[] = [];
+  const visit = async (directory: string): Promise<void> => {
+    for (const entry of await readdir(directory, { withFileTypes: true })) {
+      const path = join(directory, entry.name);
+      if (entry.isDirectory()) await visit(path);
+      else if (entry.isFile() && /\.mdx?$/.test(entry.name)) {
+        documents.push({ path, content: await readFile(path, "utf8") });
+      }
+    }
+  };
+  await visit(root);
+  return documents.sort((left, right) => left.path.localeCompare(right.path));
 }
 
 export interface Fence {

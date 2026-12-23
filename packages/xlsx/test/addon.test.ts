@@ -18,7 +18,7 @@ it("installs every backend through initSheetwrite, and a repeated install is a n
 
   const snapshot = book([
     sheet("s", "Table", [["registered"]], {
-      columns: [{ key: "value", header: "Value", width: 80, type: "text" }],
+      columns: [{ key: "value", header: "Value", width: 80 }],
     }),
   ]);
   const store = SheetwriteStore.fromSnapshot(snapshot);

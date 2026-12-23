@@ -51,7 +51,7 @@ import {
 } from "./docs-compatibility.js";
 import {
   contentPathForRoute,
-  markdownDocuments,
+  pagesOutsideMenu,
   readReadmes,
   signatureExcerptIssues,
   siteLinkIssues,
@@ -81,6 +81,7 @@ import {
   generatedPublicRoots,
   isGeneratedContent,
   type MarkdownDocument,
+  markdownDocuments,
   MIGRATION_ROUTES,
   posix,
   repositoryRoot,
@@ -464,7 +465,7 @@ async function expected_generated_files(manifest: PublicApiManifest): Promise<Ex
       path: join(contentRoot, excel_coverage.route),
       content: excel_coverage.content,
     },
-    ...siteDataFiles(manifest, formula_pages),
+    ...siteDataFiles(manifest, formula_pages, await markdownDocuments(contentRoot)),
     {
       path: join(generatedDataRoot, "formula-summary.json"),
       content: stableJson({ functionCount: function_count }),
@@ -676,6 +677,7 @@ async function check_docs(
     ),
   );
   failures.push(...(await siteLinkIssues(documents)));
+  failures.push(...pagesOutsideMenu(documents));
   failures.push(...trackerReferenceIssues(documents));
   failures.push(...unhighlightedFenceIssues(documents));
   const public_root = join(repositoryRoot, "docs/public");

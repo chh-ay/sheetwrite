@@ -229,7 +229,8 @@ impl LoadedWorkbook {
         sheets.flat_map(LoadedSheet::spill_holders)
     }
 
-    /// How many cells of each sheet have a value, a formula or a format of their own.
+    /// How many cells of each sheet have a value, a formula or a format of their own in the file,
+    /// those that [`Self::clear`] took out too.
     pub fn cell_counts(&self) -> impl Iterator<Item = usize> + '_ {
         self.sheets.iter().map(LoadedSheet::cell_count)
     }
@@ -251,6 +252,19 @@ impl LoadedWorkbook {
     pub fn values_in(&self, sheet: usize, area: Area) -> Vec<FoundCell> {
         let sheets = self.sheets.get(sheet).into_iter();
         sheets.flat_map(|loaded| loaded.values_in(area)).collect()
+    }
+
+    #[must_use]
+    pub fn has_formula_in(&self, sheet: usize, area: Area) -> bool {
+        let loaded = self.sheets.get(sheet);
+        loaded.is_some_and(|sheet| sheet.has_formula_in(area))
+    }
+
+    /// Takes the cells of an area out: values, formulas and formats. The sheet keeps its size.
+    pub fn clear(&mut self, sheet: usize, area: Area) {
+        if let Some(loaded) = self.sheets.get_mut(sheet) {
+            loaded.clear(area);
+        }
     }
 
     /// The part of a sheet without its rows. Empty the second time, and without `keeps_markup`.

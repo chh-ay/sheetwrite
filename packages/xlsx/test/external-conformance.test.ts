@@ -239,22 +239,22 @@ describe("pinned external XLSX behavioral vectors", () => {
     expect(cellsOf(reread).map((cell) => cell.style)).toEqual(expected);
   });
 
-  it("ports cases 21-22: preserves custom formats and classifies quoted and elapsed-time vectors", async () => {
+  it("ports cases 21-22: preserves custom formats", async () => {
     const vectors = [
-      ["DD/MM/YY", "date"],
-      ["H:MM:SS;@", "date"],
-      ['m"M"d"D";@', "date"],
-      ["[h]:mm:ss", "date"],
-      ["[ss]", "date"],
-      ["[s].000", "date"],
-      ["#,##0\\ [$₽-46D]", "currency"],
-      ['"Y: "0.00"m";"Y: "-0.00"m";"Y: <num>m";@', "number"],
-      ["[Red][<=100]0.00", "number"],
+      "DD/MM/YY",
+      "H:MM:SS;@",
+      'm"M"d"D";@',
+      "[h]:mm:ss",
+      "[ss]",
+      "[s].000",
+      "#,##0\\ [$₽-46D]",
+      '"Y: "0.00"m";"Y: "-0.00"m";"Y: <num>m";@',
+      "[Red][<=100]0.00",
     ] as const;
     const escaped = (format: string) =>
       format.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
     const num_fmts = vectors.map(
-      ([format], index) => `<numFmt numFmtId="${164 + index}" formatCode="${escaped(format)}"/>`,
+      (format, index) => `<numFmt numFmtId="${164 + index}" formatCode="${escaped(format)}"/>`,
     );
     const xfs = vectors.map(
       (_, index) =>
@@ -275,9 +275,7 @@ describe("pinned external XLSX behavioral vectors", () => {
         styles,
       }),
     );
-    expect(sheetAt(imported).columns.map((column) => [column.numberFormat, column.type])).toEqual(
-      vectors.map(([format, type]) => [format, type]),
-    );
+    expect(sheetAt(imported).columns.map((column) => column.numberFormat)).toEqual([...vectors]);
   });
 
   it("ports cases 23-25 and 45: preserves dimensions and outlines, and gives a cell without a format none of its row's or column's, as Excel does", async () => {
@@ -690,12 +688,11 @@ describe("local deterministic and adversarial XLSX gates", () => {
         sheet("s", "Sheet1", [], {
           rowCount: 2,
           columns: [
-            { key: "a", header: "A", width: 80, type: "text" },
+            { key: "a", header: "A", width: 80 },
             {
               key: "b",
               header: "B",
               width: 90,
-              type: "number",
               cellStyle: cell_style,
             },
           ],
@@ -887,7 +884,7 @@ describe("local deterministic and adversarial XLSX gates", () => {
   });
 });
 
-describe("column types of an imported sheet", () => {
+describe("column formats of an imported sheet", () => {
   it("makes unformatted columns General and keeps each cell's stored type (#911)", async () => {
     const imported = await backend.fromXlsxWorkbook(
       one_sheet(
@@ -895,7 +892,10 @@ describe("column types of an imported sheet", () => {
           '<row r="2"><c r="A2" t="inlineStr"><is><t>007</t></is></c><c r="B2" t="inlineStr"><is><t>x</t></is></c></row></sheetData>',
       ),
     );
-    expect(sheetAt(imported).columns.map((column) => column.type)).toEqual(["general", "general"]);
+    expect(sheetAt(imported).columns.map((column) => column.numberFormat)).toEqual([
+      undefined,
+      undefined,
+    ]);
     expect(valuesOf(imported)).toEqual([
       literal("North"),
       literal(5),
@@ -905,16 +905,14 @@ describe("column types of an imported sheet", () => {
   });
 
   // Excel's Text format `@` makes everything typed into a cell text, formulas
-  // too, so a column gets it only when its number format is `@`. A `text`
-  // column without one is General in Excel, and Sheetwrite's metadata keeps
-  // its type.
+  // too, so a column of texts doesn't get it by itself.
   // https://support.microsoft.com/en-us/office/available-number-formats-in-excel-0afe8f52-97db-41f1-b972-4b46e9f1e8d2
-  it("writes a text column in General unless its number format is Text", async () => {
+  it("writes a column in Excel's Text format only when it has that format", async () => {
     const orders = sheet("orders", "Orders", [["007", "008", 5]], {
       columns: [
-        { key: "id", header: "A", width: 80, type: "text" },
-        { key: "code", header: "B", width: 80, type: "text", numberFormat: "@" },
-        { key: "qty", header: "C", width: 80, type: "general" },
+        { key: "id", header: "A", width: 80 },
+        { key: "code", header: "B", width: 80, numberFormat: "@" },
+        { key: "qty", header: "C", width: 80 },
       ],
     });
     const written = await backend.toXlsxWorkbook(book([orders]));
@@ -934,10 +932,10 @@ describe("column types of an imported sheet", () => {
     expect(packageProblems(written)).toEqual([]);
 
     const imported = await backend.fromXlsxWorkbook(written);
-    expect(sheetAt(imported).columns.map((column) => [column.type, column.numberFormat])).toEqual([
-      ["text", undefined],
-      ["text", "@"],
-      ["general", undefined],
+    expect(sheetAt(imported).columns.map((column) => column.numberFormat)).toEqual([
+      undefined,
+      "@",
+      undefined,
     ]);
     expect(valuesOf(imported)).toEqual([literal("007"), literal("008"), literal(5)]);
     // Excel's view, without the metadata: the stored text stays text.

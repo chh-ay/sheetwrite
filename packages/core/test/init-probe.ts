@@ -19,7 +19,7 @@ const workbook: Workbook = {
       id: "s1",
       name: "Sheet 1",
       rowCount: 1,
-      columns: [{ key: "a", header: "A", width: 100, type: "text" }],
+      columns: [{ key: "a", header: "A", width: 100 }],
     },
   ],
 };

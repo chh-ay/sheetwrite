@@ -1,6 +1,8 @@
 ---
 title: Fonts and alignment
 description: Set the font family, size, emphasis, horizontal and vertical alignment, indent, orientation, Shrink to fit and text wrap of cells.
+order: 20
+icon: type
 ---
 
 `CellStyle` sets a cell's font, its alignment, and its text wrap, and the `grid.actions` commands apply the same fields to the selection.
@@ -48,8 +50,8 @@ const workbook: Workbook = {
       name: "Sheet1",
       rowCount: 4,
       columns: [
-        { key: "region", header: "Region", width: 180, type: "text" },
-        { key: "sales", header: "Sales", width: 100, type: "number" },
+        { key: "region", header: "Region", width: 180 },
+        { key: "sales", header: "Sales", width: 100 },
       ],
     },
   ],

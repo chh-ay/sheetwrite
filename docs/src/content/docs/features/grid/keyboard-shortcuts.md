@@ -1,6 +1,9 @@
 ---
 title: Keyboard shortcuts panel
 description: Let users change the grid's keys in a Keyboard shortcuts panel, and store their choice.
+order: 40
+icon: keyboard
+glyph: keyboardShortcuts
 ---
 
 The Keyboard shortcuts panel lets the user change the keys of the grid's built-in commands. It opens from File › Options in the ribbon, from **Shortcuts** in the compact ribbon's tab row, or from your own menu. Excel's keys stay the defaults: a user who changes nothing gets exactly the keys on [Selection and keyboard](/docs/features/grid/selection-and-keyboard/#keyboard-navigation).
@@ -31,7 +34,7 @@ host.style.height = "480px";
 
 const workbook: Workbook = {
   activeSheet: "sheet1",
-  sheets: [{ id: "sheet1", name: "Sheet1", rowCount: 100, columns: [{ key: "a", header: "A", type: "text", width: 120 }] }],
+  sheets: [{ id: "sheet1", name: "Sheet1", rowCount: 100, columns: [{ key: "a", header: "A", width: 120 }] }],
 };
 
 await initSheetwrite();

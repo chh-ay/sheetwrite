@@ -497,7 +497,7 @@ describe("a dragged block beside Excel's Cut and Insert Cut Cells", () => {
         op: "addColumns",
         sheet: "s1",
         at: 3,
-        columns: [{ key: "d", header: "D", width: 80, type: "number" }],
+        columns: [{ key: "d", header: "D", width: 80 }],
       },
       { op: "clearRange", range: { sheet: "s1", start: at(0), end: at(9, 3) } },
       ...Array.from({ length: 10 }, (_, row): DocumentOp => ({

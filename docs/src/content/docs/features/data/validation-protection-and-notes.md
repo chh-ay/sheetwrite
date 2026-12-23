@@ -1,6 +1,9 @@
 ---
 title: Validation, protection and notes
 description: Restrict what users can enter, protect ranges from local edits, and attach plain-text notes to cells.
+order: 50
+icon: shield
+glyph: dataValidation
 ---
 
 Validation rules check what users type, as Excel's Data Validation does. Protected ranges refuse local edits, and notes attach plain text to a cell.
