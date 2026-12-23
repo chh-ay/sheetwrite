@@ -9,7 +9,6 @@ import type {
   ChartRange,
   ChartSeries,
   ChartSource,
-  DocumentValidationResult,
   SheetSnapshot,
   WorkbookSnapshot,
 } from "@sheetwrite/core";
@@ -22,9 +21,12 @@ import {
   CHART_AUTOMATIC_STACKED_OVERLAP,
   CHART_AUTOMATIC_TEXT_POINTS,
   CHART_AUTOMATIC_TITLE_POINTS,
+  chartFitsSheets,
+  chartSourceRanges,
   isChartLiteral,
   labelToCol,
   MAX_CHART_POINTS,
+  sanitizeChartDefinition,
   sheetNameKey,
 } from "@sheetwrite/core/codec";
 
@@ -50,7 +52,7 @@ import { MAX_COLUMNS, MAX_ROWS, readDrawingAnchor } from "./drawing-anchor.js";
 import type { DrawingReader, DrawingReadInput } from "./drawing-read.js";
 import type { OpcPackage } from "./opc.js";
 import { type ChartedPivot, chartedPivot } from "./pivot-chart-source.js";
-import { validateCodecSnapshot, type XlsxCodecContext } from "./resources.js";
+import type { XlsxCodecContext } from "./resources.js";
 import {
   decodeXstring,
   parseXml,
@@ -596,59 +598,23 @@ function read_definition(
   };
 }
 
-/**
- * Validate one candidate against the model, with the charts already read for
- * its sheet so the per-sheet chart limit applies too. Only sheet bounds and
- * charts are checked, so no cell or other metadata is validated again.
- */
+/** The chart as the model holds it, or undefined when it can't stand beside the sheet's `charts`. */
 function admit_chart(
-  candidate: ChartDefinition | undefined,
+  candidate: ChartDefinition,
   sheet: SheetSnapshot,
-  imported: readonly ChartDefinition[],
+  charts: readonly ChartDefinition[],
   { snapshot, extendSheet: extend_sheet }: DrawingReadInput,
-  context: XlsxCodecContext,
-): { chart?: ChartDefinition; atLimit: boolean } {
-  if (candidate === undefined) return { atLimit: false };
-
-  const { anchor, series } = candidate;
-  extend_sheet(sheet, anchor.row, anchor.col);
-  for (const entry of series) {
-    for (const reference of [entry.values, entry.categories, entry.nameRange]) {
-      if (!reference || reference === "#REF!" || isChartLiteral(reference)) continue;
-      const owner = snapshot.sheets.find((target) => target.id === reference.sheet);
-      if (owner) extend_sheet(owner, reference.end.row, reference.end.col);
-    }
+): ChartDefinition | undefined {
+  extend_sheet(sheet, candidate.anchor.row, candidate.anchor.col);
+  for (const range of chartSourceRanges(candidate)) {
+    const owner = snapshot.sheets.find((target) => target.id === range.sheet);
+    if (owner) extend_sheet(owner, range.end.row, range.end.col);
   }
 
-  const candidates = [...imported, candidate];
-  const probe = {
-    schemaVersion: 1,
-    workbook: { activeSheet: sheet.id },
-    sheets: snapshot.sheets.map((entry) => ({
-      id: entry.id,
-      name: entry.name,
-      order: entry.order,
-      rowCount: entry.rowCount,
-      columns: entry.columns,
-      cells: [],
-      ...(entry === sheet ? { charts: candidates } : {}),
-    })),
-  };
+  const chart = sanitizeChartDefinition(candidate);
+  if (!chart || charts.some((other) => other.id === chart.id)) return undefined;
 
-  // Core keeps the per-sheet chart limit private, so its validation result is
-  // the signal. A probe with one more chart reports the array-level
-  // resource error when this sheet is full; its repeated ID is irrelevant.
-  const is_full = (result: DocumentValidationResult) =>
-    !result.ok &&
-    result.errors.some(
-      (error) => error.code === "resource-limit" && error.path.endsWith(".charts"),
-    );
-  const checked = validateCodecSnapshot(probe, context);
-  if (!checked.ok) return { atLimit: is_full(checked) };
-
-  candidates.push(candidate);
-  const chart = checked.value.sheets.find((entry) => entry.id === sheet.id)?.charts?.at(-1);
-  return { ...(chart ? { chart } : {}), atLimit: is_full(validateCodecSnapshot(probe, context)) };
+  return chartFitsSheets(chart, sheet, snapshot.sheets) ? chart : undefined;
 }
 
 /** Native anchors may differ from the authored pixels by DrawingML rounding (LibreOffice uses 1/100 mm). */
@@ -764,10 +730,7 @@ async function read_styles(
   };
 }
 
-/**
- * The chart of `frame` when the model can hold it, and whether its sheet
- * then holds as many charts as the model allows.
- */
+/** The chart of `frame`, or undefined when the model can't hold it. */
 export async function readChartFrame(
   { packageFile: package_file, input, context }: DrawingReader,
   {
@@ -778,7 +741,7 @@ export async function readChartFrame(
     charts,
     authored: sidecar,
   }: ChartFrame,
-): Promise<{ chart?: ChartDefinition; atLimit: boolean }> {
+): Promise<ChartDefinition | undefined> {
   const anchor = readDrawingAnchor(anchor_node, sheet);
   const chart_root = parseXml(await package_file.readBytes(part), part, context);
   const frame = descendants(anchor_node, "cNvPr")[0];
@@ -796,6 +759,8 @@ export async function readChartFrame(
           await read_styles(package_file, part, context),
         )
       : undefined;
-  if (candidate && authored) reconcile_authored(candidate, authored);
-  return admit_chart(candidate, sheet, charts, input, context);
+  if (!candidate) return undefined;
+
+  if (authored) reconcile_authored(candidate, authored);
+  return admit_chart(candidate, sheet, charts, input);
 }
