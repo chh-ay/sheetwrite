@@ -574,7 +574,7 @@ pub(crate) fn offsets_of(block: &CellBlock) -> impl Iterator<Item = CellOffset> 
 }
 
 /// The last cell that a formula fills. The file leaves the others blank here.
-fn last_filled_by(at: CellPos, cell: BlockCell<'_>) -> CellPos {
+pub(crate) fn last_filled_by(at: CellPos, cell: BlockCell<'_>) -> CellPos {
     let BlockCell::Formula(formula) = cell else {
         return at;
     };
