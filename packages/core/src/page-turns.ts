@@ -1,14 +1,11 @@
 /** Work this long between pauses leaves room for a frame at 60 Hz. */
 const TURN_MS = 8;
 
-interface Scheduler {
-  yield?: () => Promise<void>;
-}
-
-/** Lets the page handle input and paint, without the 4 ms that nested timers wait. */
+/**
+ * Lets the page handle input, paint and run its timers. `scheduler.yield()` comes back before
+ * timers and messages, so an app's own would stand still until the work is over.
+ */
 function next_turn(): Promise<void> {
-  const { scheduler } = globalThis as { scheduler?: Scheduler };
-  if (scheduler?.yield) return scheduler.yield();
   const { promise, resolve } = Promise.withResolvers<void>();
   const { port1, port2 } = new MessageChannel();
   port1.onmessage = () => {

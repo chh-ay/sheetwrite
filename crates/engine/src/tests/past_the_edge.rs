@@ -13,7 +13,8 @@ const ROOMY: usize = 30;
 
 /// Formulas that read past `Data!A1:B4`, one or more for each way the engine
 /// reads a reference. The ranges have three rows, as many as `Data` keeps in
-/// every test: a longer one is cut to the sheet's size.
+/// every test: a longer one is cut to the sheet's size. Lookups that search
+/// from the top have longer ones, several in each list.
 const FORMULAS: &[&str] = &[
     "=Data!A9",
     "=Data!A2+Data!A9",
@@ -52,6 +53,14 @@ const FORMULAS: &[&str] = &[
     "=VLOOKUP(2,Data!A1:E4,5,FALSE)",
     "=VLOOKUP(2,Data!A1:E4,6,FALSE)",
     "=HLOOKUP(1,Data!A1:B12,9,FALSE)",
+    "=MATCH(3,Data!A1:A12,0)",
+    "=MATCH(9,Data!A1:A12,0)",
+    "=XMATCH(4,Data!A1:A12)",
+    "=XLOOKUP(3,Data!A1:A12,Data!B1:B12)",
+    "=XLOOKUP(9,Data!A1:A12,Data!B1:B12,\"none\")",
+    "=XLOOKUP(\"\",Data!A1:A12,Data!B1:B12,\"none\")",
+    "=VLOOKUP(4,Data!A1:B12,2,FALSE)",
+    "=VLOOKUP(9,Data!A1:B12,2,FALSE)",
     "=INDEX(Data!A1:A12,9)",
     "=INDEX(Data!A1:A12,13)",
     "=SUM(INDEX(Data!A1:A12,9):Data!A11)",
@@ -68,8 +77,15 @@ const FORMULAS: &[&str] = &[
     "=OFFSET(Data!A1048576,1,0)",
 ];
 
+#[derive(Clone, Copy)]
+enum DataCells {
+    Numbers,
+    /// Lookups read a list of formulas in their own way.
+    Formulas,
+}
+
 /// The formulas on a sheet of their own beside a `Data` sheet of this size.
-fn workbook(rows: usize, columns: usize) -> (CellStore, u32, u32) {
+fn workbook(cells: DataCells, rows: usize, columns: usize) -> (CellStore, u32, u32) {
     let mut store = CellStore::new();
     let data = store.add_sheet(columns, rows);
     let formulas = store.add_sheet(3, FORMULAS.len());
@@ -81,7 +97,14 @@ fn workbook(rows: usize, columns: usize) -> (CellStore, u32, u32) {
 
     for (row, number) in DATA.into_iter().enumerate() {
         for column in 0..DATA_COLUMNS {
-            store.set_number(data, row, column, number, 0);
+            match cells {
+                DataCells::Numbers => {
+                    store.set_number(data, row, column, number, 0);
+                }
+                DataCells::Formulas => {
+                    store.set_formula(data, row, column, &format!("={number}+0"), 0);
+                }
+            }
         }
     }
 
@@ -93,8 +116,14 @@ fn workbook(rows: usize, columns: usize) -> (CellStore, u32, u32) {
 }
 
 fn assert_same_as_with_room(edit: impl Fn(&mut CellStore, u32)) {
+    for cells in [DataCells::Numbers, DataCells::Formulas] {
+        assert_same_for(cells, &edit);
+    }
+}
+
+fn assert_same_for(cells: DataCells, edit: impl Fn(&mut CellStore, u32)) {
     let [small, roomy] = [(DATA_ROWS, DATA_COLUMNS), (ROOMY, ROOMY)].map(|(rows, columns)| {
-        let (mut store, data, formulas) = workbook(rows, columns);
+        let (mut store, data, formulas) = workbook(cells, rows, columns);
         edit(&mut store, data);
         store.commit_sources();
 
@@ -117,7 +146,7 @@ fn assert_same_as_with_room(edit: impl Fn(&mut CellStore, u32)) {
 fn a_cell_past_the_last_row_or_column_reads_as_empty() {
     assert_same_as_with_room(|_, _| {});
 
-    let (store, _, formulas) = workbook(DATA_ROWS, DATA_COLUMNS);
+    let (store, _, formulas) = workbook(DataCells::Numbers, DATA_ROWS, DATA_COLUMNS);
     let shows = |formula: &str| {
         let row = FORMULAS.iter().position(|&listed| listed == formula);
         shown(&store, formulas, row.unwrap(), 0)
@@ -152,7 +181,7 @@ fn edits_above_move_a_reference_past_the_last_row() {
 
 #[test]
 fn a_reference_to_a_removed_sheet_stays_an_error() {
-    let (mut store, data, formulas) = workbook(DATA_ROWS, DATA_COLUMNS);
+    let (mut store, data, formulas) = workbook(DataCells::Numbers, DATA_ROWS, DATA_COLUMNS);
     assert!(store.remove_sheet(data));
     store.commit_sources();
 

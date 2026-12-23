@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use sheetwrite_base::CellPos;
 
 use crate::{
-    Error, ErrorKind, FileFormula, FormulaText, Input, Limit, Limits, PackageFault, PackageReader,
+    Error, ErrorKind, Excess, FileFormula, FormulaText, Input, Limits, PackageFault, PackageReader,
     PackageWriter, Result, Skipped, Target, Token, WorkbookReader, XmlFault, XmlReader, ZipFault,
 };
 
@@ -154,6 +154,7 @@ fn reads_every_workbook_in_the_repository() {
         for entry in std::fs::read_dir(path).unwrap() {
             let file_path = entry.unwrap().path();
             let name = file_path.file_name().unwrap().to_string_lossy();
+            // One part of the second kind holds only spaces, which nobody reads.
             let is_hostile = HOSTILE.iter().any(|(hostile, _error)| *hostile == name)
                 || name == "compression-ratio.xlsx";
             if is_hostile || !name.ends_with(".xlsx") {
@@ -310,29 +311,58 @@ fn names_what_an_unreadable_file_is() {
 
 #[test]
 fn refuses_a_file_that_expands_too_far() {
-    let file = write_package(&[("a.xml", &[b' '; 2_000_000])]);
-    let limit_of = |error: &Error| {
-        if let ErrorKind::TooLarge(excess) = error.kind() {
-            Some(excess.limit)
-        } else {
-            None
+    let file = write_package(&[("a.xml", &[b' '; 600_000]), ("b.xml", &[b' '; 400_000])]);
+    let open_with = |inflated_bytes_max| {
+        PackageReader::open(
+            Cursor::new(&file),
+            &Limits {
+                inflated_bytes_max,
+                ..Limits::default()
+            },
+        )
+        .map(|_package| ())
+    };
+
+    let ErrorKind::TooLarge(Excess { max, actual }) = open_with(999_999).unwrap_err().kind() else {
+        panic!("another reason");
+    };
+    assert_eq!(max, 999_999);
+    assert!(actual > 1_000_000, "{actual} bytes in all parts together");
+    assert_eq!(open_with(actual), Ok(()));
+}
+
+#[test]
+fn writes_no_part_and_no_file_over_a_limit() {
+    let write_with = |part_bytes_max, inflated_bytes_max| -> Result<Vec<u8>, Error> {
+        let limits = Limits {
+            inflated_bytes_max,
+            part_bytes_max,
+        };
+        let mut package = PackageWriter::with_limits(Vec::new(), limits);
+        for name in ["a.xml", "b.xml"] {
+            let mut part = package.start_part(name, "application/xml")?;
+            part.write(&[b' '; 6_000])?;
+            part.write(&[b' '; 4_000])?;
+            package = part.finish()?;
         }
+        package.finish()
+    };
+    let excess = |error: Error| {
+        let ErrorKind::TooLarge(Excess { max, actual }) = error.kind() else {
+            panic!("another reason: {error}");
+        };
+        (max, actual)
     };
 
-    let ratio = open(&file).unwrap_err();
-    assert_eq!(ratio.part(), Some("a.xml"));
-    assert_eq!(limit_of(&ratio), Some(Limit::CompressionRatio));
-
-    let bomb = open(&fixture("compression-ratio.xlsx")).unwrap_err();
-    assert_eq!(limit_of(&bomb), Some(Limit::CompressionRatio));
-
-    let limits = Limits {
-        inflated_bytes_max: 1_999_999,
-        compression_ratio_max: 10_000,
-    };
-
-    let size = PackageReader::open(Cursor::new(&file), &limits).unwrap_err();
-    assert_eq!(limit_of(&size), Some(Limit::InflatedBytes));
+    assert_eq!(
+        excess(write_with(9_999, 100_000).unwrap_err()),
+        (9_999, 10_000)
+    );
+    assert_eq!(
+        excess(write_with(10_000, 15_999).unwrap_err()),
+        (15_999, 16_000)
+    );
+    assert!(write_with(10_000, 100_000).is_ok());
 }
 
 #[test]
@@ -410,12 +440,7 @@ fn refuses_repeated_and_countless_relationships() {
         );
 
         let file = write_package(&[("_rels/.rels", xml.as_bytes())]);
-        let limits = Limits {
-            compression_ratio_max: 10_000,
-            ..Limits::default()
-        };
-
-        let mut package = PackageReader::open(Cursor::new(file), &limits).unwrap();
+        let mut package = PackageReader::open(Cursor::new(file), &Limits::default()).unwrap();
         package.relationships("").map(|found| found.len())
     };
 

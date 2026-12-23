@@ -1,40 +1,46 @@
 import type {
-  CellScalar,
   CellStyle,
-  ChartView,
-  DashboardExport,
-  SheetId,
   PivotDefinition,
   SheetSnapshot,
   SnapshotCell,
   WorkbookSnapshot,
   WorkbookTable,
+  XlsxWorkbookExportContext,
 } from "@sheetwrite/core";
 import {
+  cellA1,
   colToA1,
   DEFAULT_MAX_CHANGE,
   DEFAULT_MAX_ITERATIONS,
+  PageTurns,
   sheetNameKey,
   validateSheetName,
+  type XlsxCellToWrite,
+  XlsxFile,
+  xlsxFileExcess,
+  XlsxResourceError,
+  type XlsxRelationship,
+  type XlsxStoreCells,
 } from "@sheetwrite/core/codec";
 
 import type { PivotChartData, writeCharts } from "./chart-write.js";
 import { staticDashboard, warnStaticDashboards } from "./dashboard.js";
 import type { DrawingObject } from "./drawing-write.js";
-import { SHEET_METADATA_CONTENT, SHEET_METADATA_REL, sheetMetadataXml } from "./dynamic-array.js";
 import {
   EXTERNAL_LINK_CONTENT,
   EXTERNAL_LINK_REL,
   ExternalLinkExport,
   externalLinkPartXml,
 } from "./external-links.js";
-import { MAIN_NS, META_MARKER, META_STEM, RELATIONSHIPS_NS, sheetPrintName } from "./format.js";
+import { META_MARKER, META_STEM, sheetPrintName } from "./format.js";
 import { exportWorkbookFormulas, formulaSpelling } from "./formula.js";
 import type { ModelPivotParts } from "./model/model-pivot.js";
 import {
   type ContentTypeOverride,
-  contentTypesXml,
-  relationshipsXml,
+  keptRelationships,
+  RelationshipNames,
+  relationshipSourcePart,
+  relationshipsPart,
   relationshipTypeMatches,
 } from "./opc.js";
 import { PictureParts } from "./picture-write.js";
@@ -54,25 +60,21 @@ import {
 import { type SlicerLists, slicerListExtensions } from "./slicers.js";
 import { StylesRegistry } from "./styles.js";
 import { THEME_CONTENT, THEME_PART, THEME_REL, themeXml } from "./theme-xml.js";
-import { type FormulaValue, quotedSheet, type SpillOutput } from "./writer-cells.js";
-import { writeSheet, type SheetWriteResult } from "./writer-sheet.js";
-import { SHARED_STRINGS_CONTENT, SHARED_STRINGS_REL, SharedStringTable } from "./writer-strings.js";
+import { cellsShownOtherwise, plainCells, quotedSheet, sheetRows } from "./writer-cells.js";
+import { describeSheet, type SheetDescription } from "./writer-sheet.js";
 import { encodeXstring, escapeXml, XmlBuffer } from "./xml.js";
-import { writeZip, zipChunks, type ZipPart } from "./zip.js";
+import { concat, partBytes, writtenBytes, type ZipPart } from "./zip.js";
 
 const TEXT_ENCODER = new TextEncoder();
-const OFFICE_DOCUMENT_REL = `${RELATIONSHIPS_NS}/officeDocument`;
-const WORKSHEET_REL = `${RELATIONSHIPS_NS}/worksheet`;
-const STYLES_REL = `${RELATIONSHIPS_NS}/styles`;
-const WORKBOOK_CONTENT =
-  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml";
-const WORKSHEET_CONTENT =
-  "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml";
-const STYLES_CONTENT = "application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml";
+const TEXT_DECODER = new TextDecoder();
 const COMMENTS_CONTENT = "application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml";
 const VML_CONTENT = "application/vnd.openxmlformats-officedocument.vmlDrawing";
 const TABLE_CONTENT = "application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml";
 const META_CHUNK = 30_000;
+/** The most bytes that a stream gives at once. */
+const CHUNK_BYTES = 64 * 1024;
+/** Cells of a sheet without a store that go to the engine at once. */
+const PLAIN_GROUP_CELLS = 4096;
 
 export interface AbsoluteCell {
   readonly row: number;
@@ -88,7 +90,7 @@ export type ExtraRelationship = {
 
 export type WorkbookWriteHookResolver = (
   validated: WorkbookSnapshot,
-  content: EngineContent,
+  content: XlsxWorkbookExportContext,
 ) => WorkbookWriteHook | undefined;
 
 export interface WorkbookWriteHook {
@@ -275,12 +277,12 @@ function preflight_snapshot(snapshot: WorkbookSnapshot, context: XlsxCodecContex
   }
 }
 
-function metadata_sheet_xml(
+/** The rows of the hidden sheet that keeps what Excel's own parts can't. */
+function metadata_texts(
   snapshot: WorkbookSnapshot,
   native_pivots: ReadonlySet<string>,
   kept_outputs: KeptOutputs,
-  context: XlsxCodecContext,
-): Uint8Array {
+): string[] {
   const json = JSON.stringify(
     canonical_json_value(metadata_snapshot(snapshot, native_pivots, kept_outputs)),
   );
@@ -309,39 +311,14 @@ function metadata_sheet_xml(
     chunk_bytes += bytes;
   }
   if (chunk_parts.length > 0) chunks.push(chunk_parts.join(""));
-  const xml = new XmlBuffer(context);
-  xml.append('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
-  xml.append(
-    `<worksheet xmlns="${MAIN_NS}"><dimension ref="A1:A${chunks.length}"/><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/><sheetData>`,
-  );
-  for (const [index, chunk] of chunks.entries()) {
-    xml.append(
-      `<row r="${index + 1}"><c r="A${index + 1}" t="inlineStr"><is><t xml:space="preserve">`,
-    );
-    xml.appendText(chunk);
-    xml.append("</t></is></c></row>");
-  }
-  xml.append("</sheetData></worksheet>");
-  return xml.finish();
+  return chunks;
 }
 
-function workbook_xml(
+function workbook_views(
   snapshot: WorkbookSnapshot,
   ordered: readonly SheetSnapshot[],
-  metadata_name: string,
   context: XlsxCodecContext,
-  pivot_caches: readonly string[],
-  external_references: readonly string[],
-  extensions: readonly string[],
-  /**
-   * Whole `<definedName>` elements the codec writes itself: those of the
-   * slicer and timeline caches, the hidden name of each query table's range,
-   * and the hidden `_xlcn.` name of each data model table.
-   */
-  codec_names: readonly string[],
-): Uint8Array {
-  const xml = new XmlBuffer(context);
-  xml.append('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
+): string {
   const requested_active = ordered.findIndex((sheet) => sheet.id === snapshot.workbook.activeSheet);
   const active_sheet = ordered[requested_active];
   const active_tab =
@@ -358,73 +335,55 @@ function workbook_xml(
       sheet: active_sheet?.name,
     });
   }
-  xml.append(
-    `<workbook xmlns="${MAIN_NS}" xmlns:r="${RELATIONSHIPS_NS}"><bookViews><workbookView activeTab="${active_tab}"/></bookViews><sheets>`,
-  );
-  for (const [index, sheet] of ordered.entries()) {
-    const state =
-      sheet.visibility === "hidden" || sheet.visibility === "veryHidden"
-        ? ` state="${sheet.visibility}"`
-        : "";
+  return `<bookViews><workbookView activeTab="${active_tab}"/></bookViews>`;
+}
+
+function defined_names(
+  snapshot: WorkbookSnapshot,
+  ordered: readonly SheetSnapshot[],
+  context: XlsxCodecContext,
+  /**
+   * Whole `<definedName>` elements the codec writes itself: those of the
+   * slicer and timeline caches, the hidden name of each query table's range,
+   * and the hidden `_xlcn.` name of each data model table.
+   */
+  codec_names: readonly string[],
+): string {
+  const xml = new XmlBuffer(context);
+  for (const name of codec_names) xml.append(name);
+  for (const named of snapshot.workbook.namedRanges ?? []) {
+    const scope_index =
+      named.scope === undefined
+        ? undefined
+        : ordered.findIndex((candidate) => candidate.id === named.scope);
+    let source: string;
+    if (named.range === undefined) {
+      source = formulaSpelling(context.formulas, named.formula).replace(/^=/, "");
+      source = context.externalFormula?.(source) ?? source;
+    } else {
+      const range = named.range;
+      const sheet = snapshot.sheets.find((candidate) => candidate.id === range.sheet);
+      if (sheet === undefined) continue;
+      source = `${quotedSheet(sheet.name)}!$${colToA1(range.start.col)}$${range.start.row + 1}:$${colToA1(range.end.col)}$${range.end.row + 1}`;
+    }
+    // A sheet's Print_Area and Print_Titles are Excel's built-in `_xlnm.` names.
+    const scoped = scope_index !== undefined && scope_index >= 0;
+    const print_name = scoped ? sheetPrintName(named.name) : undefined;
+    const xlsx_name = print_name === undefined ? named.name : `_xlnm.${print_name}`;
     xml.append(
-      `<sheet name="${escapeXml(encodeXstring(sheet.name))}" sheetId="${index + 1}"${state} r:id="rId${index + 1}"/>`,
+      `<definedName name="${escapeXml(encodeXstring(xlsx_name))}"${scoped ? ` localSheetId="${scope_index}"` : ""}>${escapeXml(encodeXstring(source))}</definedName>`,
     );
   }
-  xml.append(
-    `<sheet name="${escapeXml(encodeXstring(metadata_name))}" sheetId="${ordered.length + 1}" state="veryHidden" r:id="rId${ordered.length + 1}"/></sheets>`,
-  );
-  // CT_Workbook places `<externalReferences>` after `<sheets>`, before `<definedNames>`.
-  if (external_references.length > 0) {
-    xml.append(`<externalReferences>${external_references.join("")}</externalReferences>`);
+  // Excel names each worksheet AutoFilter's range `_xlnm._FilterDatabase`.
+  for (const [index, sheet] of ordered.entries()) {
+    const range = sheet.autoFilter?.range;
+    if (!range) continue;
+    const source = `${quotedSheet(sheet.name)}!$${colToA1(range.start.col)}$${range.start.row + 1}:$${colToA1(range.end.col)}$${range.end.row + 1}`;
+    xml.append(
+      `<definedName name="_xlnm._FilterDatabase" localSheetId="${index}" hidden="1">${escapeXml(encodeXstring(source))}</definedName>`,
+    );
   }
-  if (
-    snapshot.workbook.namedRanges?.length ||
-    ordered.some((sheet) => sheet.autoFilter) ||
-    codec_names.length > 0
-  ) {
-    xml.append("<definedNames>");
-    for (const name of codec_names) xml.append(name);
-    for (const named of snapshot.workbook.namedRanges ?? []) {
-      const scope_index =
-        named.scope === undefined
-          ? undefined
-          : ordered.findIndex((candidate) => candidate.id === named.scope);
-      let source: string;
-      if (named.range === undefined) {
-        source = formulaSpelling(context.formulas, named.formula).replace(/^=/, "");
-        source = context.externalFormula?.(source) ?? source;
-      } else {
-        const range = named.range;
-        const sheet = snapshot.sheets.find((candidate) => candidate.id === range.sheet);
-        if (sheet === undefined) continue;
-        source = `${quotedSheet(sheet.name)}!$${colToA1(range.start.col)}$${range.start.row + 1}:$${colToA1(range.end.col)}$${range.end.row + 1}`;
-      }
-      // A sheet's Print_Area and Print_Titles are Excel's built-in `_xlnm.` names.
-      const scoped = scope_index !== undefined && scope_index >= 0;
-      const print_name = scoped ? sheetPrintName(named.name) : undefined;
-      const xlsx_name = print_name === undefined ? named.name : `_xlnm.${print_name}`;
-      xml.append(
-        `<definedName name="${escapeXml(encodeXstring(xlsx_name))}"${scoped ? ` localSheetId="${scope_index}"` : ""}>${escapeXml(encodeXstring(source))}</definedName>`,
-      );
-    }
-    // Excel names each worksheet AutoFilter's range `_xlnm._FilterDatabase`.
-    for (const [index, sheet] of ordered.entries()) {
-      const range = sheet.autoFilter?.range;
-      if (!range) continue;
-      const source = `${quotedSheet(sheet.name)}!$${colToA1(range.start.col)}$${range.start.row + 1}:$${colToA1(range.end.col)}$${range.end.row + 1}`;
-      xml.append(
-        `<definedName name="_xlnm._FilterDatabase" localSheetId="${index}" hidden="1">${escapeXml(encodeXstring(source))}</definedName>`,
-      );
-    }
-    xml.append("</definedNames>");
-  }
-  xml.append(`<calcPr fullCalcOnLoad="1"${iteration_attributes(snapshot)} forceFullCalc="1"/>`);
-  // CT_Workbook places `<pivotCaches>` directly after `<calcPr>`.
-  if (pivot_caches.length > 0) xml.append(`<pivotCaches>${pivot_caches.join("")}</pivotCaches>`);
-  // CT_Workbook ends with `<extLst>`.
-  if (extensions.length > 0) xml.append(`<extLst>${extensions.join("")}</extLst>`);
-  xml.append("</workbook>");
-  return xml.finish();
+  return xml.text();
 }
 
 /**
@@ -445,26 +404,6 @@ function iteration_attributes(snapshot: WorkbookSnapshot): string {
   return `${calculation.iterate ? ' iterate="1"' : ""} iterateCount="${calculation.maxIterations}" iterateDelta="${calculation.maxChange}"`;
 }
 
-/** What only core's engine computes for an export: values that Excel shows as cells and charts. */
-export interface EngineContent {
-  /** Static content of each dashboard sheet. */
-  readonly dashboards?: readonly DashboardExport[];
-  /** Current output of each worksheet pivot, by sheet; item IDs are pivot IDs. */
-  readonly pivotOutputs?: readonly DashboardExport[];
-  /** The resolved view of each worksheet chart over a pivot, by sheet and chart ID. */
-  readonly pivotCharts?: ReadonlyMap<SheetId, ReadonlyMap<string, ChartView>>;
-  /** The resolved view of each worksheet chart over cells, by sheet and chart ID. */
-  readonly chartViews?: ReadonlyMap<SheetId, ReadonlyMap<string, ChartView>>;
-  /** The rows each worksheet AutoFilter hides, by sheet; Excel stores them hidden. */
-  readonly filteredRows?: ReadonlyMap<SheetId, readonly number[]>;
-  /** The installed spills of each worksheet, by sheet; Excel keeps their values in the covered cells. */
-  readonly spills?: ReadonlyMap<SheetId, readonly SpillOutput[]>;
-  /** The current value of each worksheet formula, by sheet; Excel caches them in `<v>`. */
-  readonly formulaValues?: ReadonlyMap<SheetId, readonly FormulaValue[]>;
-  /** The values of each calculated column of the data model, by ID, one per data row of its table. */
-  readonly calculatedColumns?: ReadonlyMap<string, readonly CellScalar[]>;
-}
-
 /**
  * The charts over pivots of worksheet `sheet`, each with the output of its
  * pivot at the pivot's anchor, on the pivot's own sheet: the cells written for
@@ -474,7 +413,7 @@ export interface EngineContent {
 function worksheet_pivot_charts(
   { sheets }: WorkbookSnapshot,
   sheet: SheetSnapshot,
-  content: EngineContent,
+  content: XlsxWorkbookExportContext,
   native_ids: ReadonlySet<string> | undefined,
 ): ReadonlyMap<string, PivotChartData> | undefined {
   const views = content.pivotCharts?.get(sheet.id);
@@ -521,7 +460,7 @@ function worksheet_pivot_charts(
  */
 async function load_chart_writer(
   snapshot: WorkbookSnapshot,
-  content: EngineContent | undefined,
+  content: XlsxWorkbookExportContext | undefined,
 ): Promise<typeof writeCharts | undefined> {
   const has_charts =
     snapshot.sheets.some((sheet) => (sheet.charts?.length ?? 0) > 0) ||
@@ -531,15 +470,67 @@ async function load_chart_writer(
   return has_charts ? (await import("./chart-write.js")).writeCharts : undefined;
 }
 
-/** Yield worksheet data before constructing later parts, bounded by the XML/ZIP chunk windows. */
-function* write_workbook_parts(
+/** How the cells of a sheet get into the file. */
+interface SheetCells {
+  readonly description: SheetDescription;
+  write(file: XlsxFile): Generator<void, void>;
+}
+
+/** Parts around the sheets, and the relationships that belong to them. */
+class PartList {
+  readonly #types = new Map<string, string>();
+  readonly #default_types = new Map([
+    ["xml", "application/xml"],
+    ["vml", VML_CONTENT],
+  ]);
+  readonly #parts: ZipPart[] = [];
+
+  constructor(private readonly context: XlsxCodecContext) {}
+
+  add(parts: Iterable<ZipPart>, overrides: readonly ContentTypeOverride[] = []): void {
+    this.#parts.push(...parts);
+    for (const { part, contentType: type } of overrides) this.#types.set(part, type);
+  }
+
+  addDefaults(defaults: readonly { extension: string; contentType: string }[] = []): void {
+    for (const { extension, contentType: type } of defaults) {
+      this.#default_types.set(extension.toLowerCase(), type);
+    }
+  }
+
+  addOne(name: string, contentType: string, data: Uint8Array): void {
+    this.add([{ name, data }], [{ part: name, contentType }]);
+  }
+
+  *write(file: XlsxFile): Generator<void, void> {
+    const relationships = new Map<string, XlsxRelationship[]>();
+    for (const part of this.#parts) {
+      if (!part.name.endsWith(".rels")) continue;
+      const source = relationshipSourcePart(part.name);
+      const bytes = partBytes(part, this.context);
+      relationships.set(source, keptRelationships(bytes, source, this.context));
+    }
+
+    for (const part of this.#parts) {
+      if (part.name.endsWith(".rels")) continue;
+      const extension = part.name.slice(part.name.lastIndexOf(".") + 1).toLowerCase();
+      file.addPart({
+        name: part.name,
+        contentType:
+          this.#types.get(part.name) ?? this.#default_types.get(extension) ?? "application/xml",
+        data: writtenBytes(part, this.context),
+        keptRelationships: relationships.get(part.name) ?? [],
+      });
+      yield;
+    }
+  }
+}
+
+/** `snapshot` after every check and repair, before anything reads its cells. */
+export function checkedSnapshot(
   snapshot: WorkbookSnapshot,
   context: XlsxCodecContext,
-  write_charts: typeof writeCharts | undefined,
-  resolve_hook?: WorkbookWriteHookResolver,
-  content: EngineContent = {},
-): Generator<ZipPart> {
-  const dashboards = content.dashboards ?? [];
+): WorkbookSnapshot {
   preflight_snapshot(snapshot, context);
   if (snapshot.sheets.length === 0)
     throw new RangeError("Sheetwrite: XLSX export requires at least one sheet");
@@ -553,16 +544,44 @@ function* write_workbook_parts(
     );
   }
   warnRepairs(checked.repairs, snapshot, context);
-  snapshot = checked.value;
-  const hook = resolve_hook?.(snapshot, content);
+  return checked.value;
+}
+
+function warn_of_lost_formulas(
+  file: XlsxFile,
+  sheets: readonly SheetSnapshot[],
+  context: XlsxCodecContext,
+): void {
+  const names = new Map(sheets.map(({ id, name }) => [id, name]));
+  for (const { sheet, row, col, kind, formula, reason } of file.lostFormulas()) {
+    emitWarning(context, {
+      code: kind === "refused" ? "formula-loss" : "external-formula",
+      message:
+        kind === "refused"
+          ? `Formula ${formula} was written as its value because Excel refuses it (${reason})`
+          : "External-data formula was neutralized as inert text on export",
+      sheet: names.get(sheet),
+      cell: cellA1(row, col),
+    });
+  }
+}
+
+/** Writes the whole file, and stops after each short piece of work. */
+function* write_workbook(
+  file: XlsxFile,
+  snapshot: WorkbookSnapshot,
+  context: XlsxCodecContext,
+  write_charts: typeof writeCharts | undefined,
+  hook: WorkbookWriteHook | undefined,
+  content: XlsxWorkbookExportContext,
+): Generator<void, void> {
+  const dashboards = content.dashboards ?? [];
   const links = new ExternalLinkExport(
     snapshot.workbook.externalLinks ?? [],
     hook?.externalBooks ?? [],
   );
   context.externalFormula = (formula) => links.fileFormula(formula);
   if (hook?.modelFormula) context.modelFormula = hook.modelFormula;
-  const shared_strings = new SharedStringTable(context.limits.maxSharedStrings);
-  context.sharedStrings = shared_strings;
   const ordered = [...snapshot.sheets].sort((left, right) => left.order - right.order);
   if (ordered.some((sheet) => sheet.kind === "dashboard")) warnStaticDashboards(context);
   const styles = new StylesRegistry(context, snapshot.workbook.defaultFont);
@@ -575,26 +594,75 @@ function* write_workbook_parts(
   });
   const slicers = prepareSlicers(snapshot, ordered, pivots, hook?.slicerCacheNames, context);
   const pictures = new PictureParts(snapshot, hook?.keptPartNames ?? new Set(), context);
-  const metadata_name = metadata_sheet_name(snapshot);
-  const overrides: ContentTypeOverride[] = [
-    { part: "xl/workbook.xml", contentType: WORKBOOK_CONTENT },
-    { part: "xl/styles.xml", contentType: STYLES_CONTENT },
-  ];
-  const workbook_relationships = [];
+  const parts = new PartList(context);
+  parts.addDefaults(hook?.contentTypeDefaults);
+
   let next_table_id = 1;
-  let dynamic_arrays = false;
   const query_table_names: string[] = [];
   const query_table_name_keys = new Set(
     (snapshot.workbook.namedRanges ?? []).map(
       (named) => `${named.scope ?? ""}\n${named.name.toUpperCase()}`,
     ),
   );
+  const add_sheet_parts = (sheet: SheetSnapshot, index: number, described: SheetDescription) => {
+    if (described.comments && described.vml) {
+      parts.addOne(`xl/comments${index + 1}.xml`, COMMENTS_CONTENT, described.comments);
+      parts.addOne(`xl/drawings/vmlDrawing${index + 1}.vml`, VML_CONTENT, described.vml);
+    }
+    for (const { part, xml, queryTable: query_table } of described.tables) {
+      parts.addOne(part, TABLE_CONTENT, xml);
+      if (!query_table) continue;
+      parts.add([{ name: relationshipsPart(part), data: query_table.rels }]);
+      parts.addOne(query_table.part, QUERY_TABLE_CONTENT, query_table.xml);
+      // Excel names each query table's range after its queryTable, hidden and scoped to the
+      // sheet, and repairs a file whose query table lacks the name.
+      const key = `${sheet.id}\n${query_table.name.toUpperCase()}`;
+      if (query_table_name_keys.has(key)) continue;
+      query_table_name_keys.add(key);
+      const { start, end } = query_table.range;
+      const source = `${quotedSheet(sheet.name)}!$${colToA1(start.col)}$${start.row + 1}:$${colToA1(end.col)}$${end.row + 1}`;
+      query_table_names.push(
+        `<definedName name="${escapeXml(query_table.name)}" localSheetId="${index}" hidden="1">${escapeXml(encodeXstring(source))}</definedName>`,
+      );
+    }
+    next_table_id += described.tables.length;
+    parts.add(described.chartParts, described.chartOverrides);
+  };
+
+  const cells_of = (
+    sheet: SheetSnapshot,
+    shown: SheetSnapshot,
+    is_dashboard: boolean,
+  ): SheetCells["write"] => {
+    const hook_rows = hook?.cellRows?.(sheet);
+    if (hook_rows !== undefined || is_dashboard) {
+      const rows = hook_rows ?? sorted_rows(shown);
+      return (target) => target.writePlainSheet(plain_groups(shown, rows, styles));
+    }
+
+    const spell = (formula: string): string => {
+      const linked = links.fileFormula(formula);
+      return hook?.modelFormula?.(linked, sheet.name) ?? linked;
+    };
+    return (target) =>
+      target.writeSheet(
+        sheet.id,
+        (column, style) => styles.cellStyleId(sheet.columns[column]!, style),
+        sheet.merges ?? [],
+        cellsShownOtherwise(
+          sheet,
+          shown,
+          content.cells?.pivotAreas(sheet.id) ?? [],
+          styles,
+          content.pivotOutputs !== undefined,
+        ),
+        spell,
+      );
+  };
+
+  const written: SheetCells[] = [];
   for (const [index, sheet] of ordered.entries()) {
     checkAbort(context);
-    const number = index + 1;
-    const part = `xl/worksheets/sheet${number}.xml`;
-    let result: SheetWriteResult | undefined;
-    const sheet_table_id = next_table_id;
     // Excel has no dashboard sheet: it gets a worksheet of the dashboard's current values.
     const dashboard =
       sheet.kind === "dashboard"
@@ -604,278 +672,210 @@ function* write_workbook_parts(
             context,
           )
         : undefined;
-    function* chunks(export_sheet: SheetSnapshot): Generator<Uint8Array> {
-      result = yield* writeSheet(
-        snapshot,
-        export_sheet,
-        styles,
-        context,
-        number,
-        sheet_table_id,
-        hook,
-        pivots?.sheetRelationships(export_sheet.id),
-        write_charts &&
-          ((kept_parts) =>
-            write_charts(snapshot, export_sheet, number, kept_parts, context, {
-              pivotCharts:
-                dashboard?.charts ??
-                worksheet_pivot_charts(snapshot, sheet, content, pivots?.nativeIds),
-              cellCharts: content.chartViews?.get(sheet.id),
-            })),
-        content.filteredRows?.get(sheet.id),
-        content.spills?.get(sheet.id),
-        content.formulaValues?.get(sheet.id),
-        slicers?.sheet(sheet.id),
-        pictures.sheet(export_sheet),
-      );
-    }
-    const export_sheet = dashboard?.sheet ?? (pivots ? pivots.withSavedOutput(sheet) : sheet);
-    yield { name: part, data: chunks(export_sheet) };
-    if (!result) throw new Error(`Sheetwrite: worksheet ${part} was not consumed before advancing`);
-    dynamic_arrays ||= result.dynamicArrays;
-    overrides.push({ part, contentType: WORKSHEET_CONTENT });
-    workbook_relationships.push({
-      id: `rId${number}`,
-      type: WORKSHEET_REL,
-      target: `worksheets/sheet${number}.xml`,
-    });
-    if (result.relationships) {
-      yield { name: `xl/worksheets/_rels/sheet${number}.xml.rels`, data: result.relationships };
-    }
-    if (result.comments && result.vml) {
-      yield { name: `xl/comments${number}.xml`, data: result.comments };
-      yield { name: `xl/drawings/vmlDrawing${number}.vml`, data: result.vml };
-      overrides.push({ part: `xl/comments${number}.xml`, contentType: COMMENTS_CONTENT });
-      overrides.push({ part: `xl/drawings/vmlDrawing${number}.vml`, contentType: VML_CONTENT });
-    }
-    for (const table of result.tables) {
-      yield { name: table.part, data: table.xml };
-      overrides.push({ part: table.part, contentType: TABLE_CONTENT });
-      if (table.queryTable) {
-        const rels = table.part.replace(/^xl\/tables\//u, "xl/tables/_rels/") + ".rels";
-        yield { name: rels, data: table.queryTable.rels };
-        yield { name: table.queryTable.part, data: table.queryTable.xml };
-        overrides.push({ part: table.queryTable.part, contentType: QUERY_TABLE_CONTENT });
-        // Excel names each query table's range after its queryTable, hidden and scoped to the
-        // sheet, and repairs a file whose query table lacks the name.
-        const key = `${sheet.id}\n${table.queryTable.name.toUpperCase()}`;
-        if (!query_table_name_keys.has(key)) {
-          query_table_name_keys.add(key);
-          const { start, end } = table.queryTable.range;
-          const source = `${quotedSheet(sheet.name)}!$${colToA1(start.col)}$${start.row + 1}:$${colToA1(end.col)}$${end.row + 1}`;
-          query_table_names.push(
-            `<definedName name="${escapeXml(table.queryTable.name)}" localSheetId="${index}" hidden="1">${escapeXml(encodeXstring(source))}</definedName>`,
-          );
-        }
-      }
-    }
-    next_table_id += result.tables.length;
-    for (const part of result.chartParts ?? []) yield part;
-    overrides.push(...(result.chartOverrides ?? []));
-  }
-  for (const part of pivots?.parts ?? []) yield part;
-  overrides.push(...(pivots?.overrides ?? []));
-  for (const part of slicers?.parts ?? []) yield part;
-  overrides.push(...(slicers?.overrides ?? []));
-  // Every sheet is written, so the pictures' images are all known.
-  for (const part of pictures.parts) yield part;
-  overrides.push(...pictures.overrides);
-  const metadata_number = ordered.length + 1;
-  const metadata_part = `xl/worksheets/sheet${metadata_number}.xml`;
-  yield {
-    name: metadata_part,
-    data: metadata_sheet_xml(
-      snapshot,
-      pivots?.nativeIds ?? new Set(),
-      pivots?.keptOutputs ?? new Map(),
+    const shown = dashboard?.sheet ?? (pivots ? pivots.withSavedOutput(sheet) : sheet);
+    const description = describeSheet(snapshot, shown, {
+      styles,
       context,
-    ),
-  };
-  overrides.push({ part: metadata_part, contentType: WORKSHEET_CONTENT });
-  workbook_relationships.push({
-    id: `rId${metadata_number}`,
-    type: WORKSHEET_REL,
-    target: `worksheets/sheet${metadata_number}.xml`,
-  });
-  workbook_relationships.push({
-    id: `rId${metadata_number + 1}`,
-    type: STYLES_REL,
-    target: "styles.xml",
-  });
-  const extra_ids = (hook?.workbookRelationships ?? []).map((relationship, index) => {
-    const id = `rId${metadata_number + 2 + index}`;
-    workbook_relationships.push({ ...relationship, id });
-    return id;
-  });
-  const pivot_ids = (pivots?.workbookRelationships ?? []).map((relationship, index) => {
-    const id = `rId${metadata_number + 2 + extra_ids.length + index}`;
-    workbook_relationships.push({ ...relationship, id });
-    return id;
-  });
-  // A defined name can name a book that no cell names, so its link is known before the parts.
-  for (const named of snapshot.workbook.namedRanges ?? []) {
-    if (named.range === undefined)
-      links.fileFormula(formulaSpelling(context.formulas, named.formula));
+      sheetNumber: index + 1,
+      tableStartId: next_table_id,
+      hook,
+      pivotRelationships: pivots?.sheetRelationships(shown.id),
+      writeCharts:
+        write_charts &&
+        ((kept_parts) =>
+          write_charts(snapshot, shown, index + 1, kept_parts, context, {
+            pivotCharts:
+              dashboard?.charts ??
+              worksheet_pivot_charts(snapshot, sheet, content, pivots?.nativeIds),
+            cellCharts: content.chartViews?.get(sheet.id),
+          })),
+      filteredRows: content.filteredRows?.get(sheet.id),
+      slicers: slicers?.sheet(sheet.id),
+      pictures: pictures.sheet(shown),
+    });
+    add_sheet_parts(sheet, index, description);
+    file.addSheet(description.parts);
+    written.push({ description, write: cells_of(sheet, shown, dashboard !== undefined) });
+    yield;
   }
+
+  const metadata = metadata_texts(
+    snapshot,
+    pivots?.nativeIds ?? new Set(),
+    pivots?.keptOutputs ?? new Map(),
+  );
+  file.addSheet({
+    name: metadata_sheet_name(snapshot),
+    visibility: "veryHidden",
+    rows: [],
+    properties: "",
+    beforeCells: `<dimension ref="A1:A${metadata.length}"/><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/>`,
+    afterCells: "",
+    extensions: "",
+    relationships: [],
+  });
+
+  for (const sheet of written) yield* sheet.write(file);
+  yield* file.writePlainSheet(metadata.map((value, row) => [{ row, col: 0, format: 0, value }]));
+  warn_of_lost_formulas(file, ordered, context);
+
+  parts.add(pivots?.parts ?? [], pivots?.overrides);
+  parts.add(slicers?.parts ?? [], slicers?.overrides);
+  // Every sheet is described, so the pictures' images are all known.
+  parts.add(pictures.parts, pictures.overrides);
+  const relationships = new RelationshipNames("xl/workbook.xml");
+  const extra_ids = (hook?.workbookRelationships ?? []).map((extra) => relationships.add(extra));
+  const pivot_ids = (pivots?.workbookRelationships ?? []).map((extra) => relationships.add(extra));
+  // A defined name can name a book that no cell names, so the names come before the links.
+  const names = defined_names(snapshot, ordered, context, [
+    ...(slicers?.definedNames ?? []),
+    ...query_table_names,
+    ...(hook?.definedNames ?? []),
+  ]);
   const workbook_extra = hook?.workbookXml?.(extra_ids);
   const external_references = [...(workbook_extra?.externalReferences ?? [])];
   for (const [index, link] of links.written.entries()) {
-    const id = `rId${metadata_number + 2 + extra_ids.length + pivot_ids.length + index}`;
-    const name = `externalLinks/sheetwriteLink${index + 1}.xml`;
+    const target = `externalLinks/sheetwriteLink${index + 1}.xml`;
+    const name = `xl/${target}`;
     const xml = externalLinkPartXml(link);
-    yield { name: `xl/${name}`, data: TEXT_ENCODER.encode(xml.part) };
-    yield {
-      name: `xl/externalLinks/_rels/sheetwriteLink${index + 1}.xml.rels`,
-      data: TEXT_ENCODER.encode(xml.relationships),
-    };
-    overrides.push({ part: `xl/${name}`, contentType: EXTERNAL_LINK_CONTENT });
-    workbook_relationships.push({ id, type: EXTERNAL_LINK_REL, target: name });
+    parts.addOne(name, EXTERNAL_LINK_CONTENT, TEXT_ENCODER.encode(xml.part));
+    parts.add([{ name: relationshipsPart(name), data: TEXT_ENCODER.encode(xml.relationships) }]);
+    const id = relationships.add({ type: EXTERNAL_LINK_REL, target });
     external_references.push(`<externalReference r:id="${id}"/>`);
   }
-  const slicer_ids = (slicers?.workbookRelationships ?? []).map((relationship) => {
-    const id = `rId${workbook_relationships.length + 1}`;
-    workbook_relationships.push({ ...relationship, id });
-    return id;
-  });
+  const slicer_ids = (slicers?.workbookRelationships ?? []).map((extra) =>
+    relationships.add(extra),
+  );
   const pivot_caches = [
     ...(workbook_extra?.pivotCaches ?? []),
     ...(pivots?.pivotCaches(pivot_ids) ?? []),
   ];
-  // The worksheets are written, so every rich error value is known.
-  const rich_values = context.richErrorValues?.size ?? 0;
-  if (dynamic_arrays || rich_values > 0) {
-    yield {
-      name: "xl/metadata.xml",
-      data: TEXT_ENCODER.encode(sheetMetadataXml(dynamic_arrays, rich_values)),
-    };
-    overrides.push({ part: "xl/metadata.xml", contentType: SHEET_METADATA_CONTENT });
-    workbook_relationships.push({
-      id: `rId${workbook_relationships.length + 1}`,
-      type: SHEET_METADATA_REL,
-      target: "metadata.xml",
-    });
-  }
-  for (const part of context.richErrorValues?.parts() ?? []) {
-    yield { name: part.name, data: TEXT_ENCODER.encode(part.xml) };
-    overrides.push({ part: part.name, contentType: part.contentType });
-    workbook_relationships.push({
-      id: `rId${workbook_relationships.length + 1}`,
-      type: part.relationship,
-      target: part.target,
-    });
-  }
-  // The worksheets are written, so the table is complete.
-  if (shared_strings.size > 0) {
-    yield { name: "xl/sharedStrings.xml", data: shared_strings.xml(context) };
-    overrides.push({ part: "xl/sharedStrings.xml", contentType: SHARED_STRINGS_CONTENT });
-    workbook_relationships.push({
-      id: `rId${workbook_relationships.length + 1}`,
-      type: SHARED_STRINGS_REL,
-      target: "sharedStrings.xml",
-    });
-  }
   // A workbook's theme colors live in its theme part. A kept part already holds them; a
   // workbook without one gets a part, so Excel colors its charts with them too.
   const theme_colors = snapshot.workbook.themeColors;
-  const kept_theme = workbook_relationships.some((relationship) =>
-    relationshipTypeMatches(relationship.type, "theme"),
+  const kept_theme = hook?.workbookRelationships?.some(({ type }) =>
+    relationshipTypeMatches(type, "theme"),
   );
   if (theme_colors && !kept_theme) {
-    yield { name: THEME_PART, data: TEXT_ENCODER.encode(themeXml(theme_colors)) };
-    overrides.push({ part: THEME_PART, contentType: THEME_CONTENT });
-    workbook_relationships.push({
-      id: `rId${workbook_relationships.length + 1}`,
-      type: THEME_REL,
-      target: THEME_PART.slice("xl/".length),
-    });
+    parts.addOne(THEME_PART, THEME_CONTENT, TEXT_ENCODER.encode(themeXml(theme_colors)));
+    relationships.add({ type: THEME_REL, target: THEME_PART.slice("xl/".length) });
   }
-  yield { name: "xl/styles.xml", data: styles.toXml() };
-  yield {
-    name: "xl/workbook.xml",
-    data: workbook_xml(
-      snapshot,
-      ordered,
-      metadata_name,
-      context,
-      pivot_caches,
-      external_references,
-      [
-        ...slicerListExtensions("workbook", [
-          workbook_extra?.slicerLists,
-          slicers?.workbookLists(slicer_ids),
-        ]),
-        ...(hook?.workbookExtensions ?? []),
-      ],
-      [...(slicers?.definedNames ?? []), ...query_table_names, ...(hook?.definedNames ?? [])],
-    ),
-  };
-  yield {
-    name: "xl/_rels/workbook.xml.rels",
-    data: relationshipsXml(workbook_relationships, context),
-  };
-  yield {
-    name: "_rels/.rels",
-    data: relationshipsXml(
-      [
-        { id: "rId1", type: OFFICE_DOCUMENT_REL, target: "xl/workbook.xml" },
-        ...(hook?.rootRelationships ?? []).map((relationship, index) => ({
-          ...relationship,
-          id: `rId${index + 2}`,
-        })),
-      ],
-      context,
-    ),
-  };
-  const override_map = new Map(overrides.map((override) => [override.part, override]));
-  for (const override of hook?.contentTypeOverrides ?? [])
-    override_map.set(override.part, override);
-  yield {
-    name: "[Content_Types].xml",
-    data: contentTypesXml([...override_map.values()], context, hook?.contentTypeDefaults),
-  };
-  yield* hook?.parts?.() ?? [];
+  parts.add(hook?.parts?.() ?? [], hook?.contentTypeOverrides);
+  yield* parts.write(file);
+
+  const of_package = new RelationshipNames("");
+  for (const relationship of hook?.rootRelationships ?? []) of_package.add(relationship);
+  const extensions = [
+    ...slicerListExtensions("workbook", [
+      workbook_extra?.slicerLists,
+      slicers?.workbookLists(slicer_ids),
+    ]),
+    ...(hook?.workbookExtensions ?? []),
+  ];
+  file.finish({
+    formats: TEXT_DECODER.decode(styles.toXml()),
+    views: workbook_views(snapshot, ordered, context),
+    externalReferences: external_references.join(""),
+    names,
+    calculation: ` fullCalcOnLoad="1"${iteration_attributes(snapshot)} forceFullCalc="1"`,
+    // CT_Workbook places `<pivotCaches>` directly after `<calcPr>`, and ends with `<extLst>`.
+    afterCalculation: [
+      pivot_caches.length > 0 ? `<pivotCaches>${pivot_caches.join("")}</pivotCaches>` : "",
+      extensions.length > 0 ? `<extLst>${extensions.join("")}</extLst>` : "",
+    ].join(""),
+    relationships: relationships.listed,
+    packageRelationships: of_package.listed,
+  });
 }
 
-export async function writeWorkbook(
-  snapshot: WorkbookSnapshot,
-  context: XlsxCodecContext,
-  hook?: WorkbookWriteHookResolver,
-  content?: EngineContent,
-): Promise<Uint8Array> {
-  const [
-    { formulas, arrayFormulas: array_formulas, refusedFormulas: refused_formulas },
-    write_charts,
-  ] = await Promise.all([exportWorkbookFormulas(snapshot), load_chart_writer(snapshot, content)]);
-  return writeZip(
-    write_workbook_parts(
-      snapshot,
-      { ...context, formulas, arrayFormulas: array_formulas, refusedFormulas: refused_formulas },
-      write_charts,
-      hook,
-      content,
-    ),
-    context,
-  );
+function sorted_rows(sheet: SheetSnapshot): { row: number; cells: readonly AbsoluteCell[] }[] {
+  return [...sheetRows(sheet)]
+    .sort(([left], [right]) => left - right)
+    .map(([row, cells]) => ({ row, cells: cells.sort((left, right) => left.col - right.col) }));
 }
 
+/** The cells of a sheet that no store has, in groups of about `PLAIN_GROUP_CELLS`. */
+function* plain_groups(
+  sheet: SheetSnapshot,
+  rows: Iterable<{ readonly cells: readonly AbsoluteCell[] }>,
+  styles: StylesRegistry,
+): Generator<XlsxCellToWrite[]> {
+  let group: XlsxCellToWrite[] = [];
+  for (const { cells } of rows) {
+    group.push(...plainCells(sheet, cells, styles));
+    if (group.length < PLAIN_GROUP_CELLS) continue;
+    yield group;
+    group = [];
+  }
+  yield group;
+}
+
+/**
+ * The bytes of the file, made while they are read. `snapshot` comes from `checkedSnapshot`, and
+ * `cells` are its cells; they aren't needed when a hook gives the rows.
+ */
 export async function* streamWorkbook(
   snapshot: WorkbookSnapshot,
   context: XlsxCodecContext,
-  hook?: WorkbookWriteHookResolver,
-  content?: EngineContent,
+  resolve_hook: WorkbookWriteHookResolver | undefined,
+  content: XlsxWorkbookExportContext,
+  cells: XlsxStoreCells | undefined,
 ): AsyncGenerator<Uint8Array> {
-  const [{ formulas, arrayFormulas: array_formulas }, write_charts] = await Promise.all([
+  const [formulas, write_charts] = await Promise.all([
     exportWorkbookFormulas(snapshot),
     load_chart_writer(snapshot, content),
   ]);
-  yield* zipChunks(
-    write_workbook_parts(
-      snapshot,
-      { ...context, formulas, arrayFormulas: array_formulas },
-      write_charts,
-      hook,
-      content,
-    ),
-    context,
-  );
+  const file_context: XlsxCodecContext = { ...context, ...formulas };
+  const hook = resolve_hook?.(snapshot, content);
+  // Kept macros are the only reason to give the workbook another content type.
+  const has_macros =
+    hook?.contentTypeOverrides?.some(({ part }) => part === "xl/workbook.xml") === true;
+
+  const file = await XlsxFile.open(cells, has_macros, {
+    partBytes: context.limits.maxEntryUncompressedBytes,
+    fileBytes: context.limits.maxTotalUncompressedBytes,
+  });
+  let size = 0;
+  function* taken(): Generator<Uint8Array> {
+    const bytes = file.take();
+    size += bytes.length;
+    assertResource(context, "maxOutputBytes", size);
+    for (let start = 0; start < bytes.length; start += CHUNK_BYTES) {
+      yield bytes.subarray(start, start + CHUNK_BYTES);
+    }
+  }
+  try {
+    const turns = new PageTurns();
+    for (const _ of write_workbook(file, snapshot, file_context, write_charts, hook, {
+      ...content,
+      cells,
+    })) {
+      checkAbort(context);
+      assertResource(context, "maxCells", file.cellCount);
+      if (!turns.isOver) continue;
+      yield* taken();
+      await turns.pause();
+    }
+    yield* taken();
+  } catch (error) {
+    const excess = xlsxFileExcess(error);
+    if (excess === undefined) throw error;
+    const is_part = excess.limit === context.limits.maxEntryUncompressedBytes;
+    const resource = is_part ? "maxEntryUncompressedBytes" : "maxTotalUncompressedBytes";
+    throw new XlsxResourceError(resource, excess.limit, excess.actual, context.operation);
+  } finally {
+    file.dispose();
+  }
+}
+
+/** All bytes of a file as one. */
+export async function joined(bytes: AsyncIterable<Uint8Array>): Promise<Uint8Array> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of bytes) {
+    chunks.push(chunk);
+    size += chunk.length;
+  }
+
+  return concat(chunks, size);
 }
