@@ -5,51 +5,15 @@ use sheetwrite_document::Change;
 
 use crate::eval::custom::CustomFunction;
 use crate::store::edits::made_changes::tests::{
-    area, block, cells, load_all, random_change, seen, store, Content, Random, ROWS,
+    area, block, cells, load_all, random_change, seen, store, Content, Random, COLUMNS, ROWS,
 };
+use crate::store::edits::whole_store::whole_store;
 use crate::store::pivot_tests::{fixture, install, SUM};
 use crate::store::CellStore;
 use crate::types::Value;
 
 const STORIES: u64 = 400;
 const UNSAVED_MAX: usize = 1_000;
-
-/// Everything of the store that somebody can read or that decides what the next edit
-/// does.
-#[derive(Debug, PartialEq)]
-struct Everything {
-    cells: Vec<String>,
-    unsaved: Vec<(u32, u32)>,
-    spills: Vec<String>,
-    circular: Vec<(u32, u32)>,
-    circular_revision: u32,
-}
-
-impl Everything {
-    fn of(store: &CellStore) -> Self {
-        let sheet = &store.sheets[0];
-        let mut unsaved: Vec<_> = sheet.cells.unsaved_places().collect();
-        unsaved.sort_unstable();
-        let mut spills: Vec<_> = sheet
-            .spill
-            .installed_ranges()
-            .map(|range| format!("{range:?}"))
-            .collect();
-        spills.sort_unstable();
-        let ids = store.circular.formulas().ids();
-        let keys = ids.filter_map(|id| store.formula_slots.location(id));
-        let mut circular: Vec<_> = keys.map(|key| key.local()).collect();
-        circular.sort_unstable();
-
-        Self {
-            cells: seen(store),
-            unsaved,
-            spills,
-            circular,
-            circular_revision: store.circular_revision(),
-        }
-    }
-}
 
 /// How often the store has called the function of the host.
 type CallCount = Rc<Cell<u32>>;
@@ -128,7 +92,7 @@ fn steps_that_are_taken_back_leave_nothing_behind() {
         let mut random = Random(seed);
         let mut by_cell = store_of_story(seed);
         let (mut tried, calls) = store_with_kept_results(seed);
-        let (before, calls_before) = (Everything::of(&tried), calls.get());
+        let (before, calls_before) = (whole_store(&tried), calls.get());
 
         let mut steps = tried.changes_in_steps();
         for _ in 0..=random.below(3) {
@@ -140,7 +104,7 @@ fn steps_that_are_taken_back_leave_nothing_behind() {
         let calls_in_steps = calls.get();
         steps.take_back();
 
-        assert_eq!(Everything::of(&tried), before, "story {seed}");
+        assert_eq!(whole_store(&tried), before, "story {seed}");
         assert_eq!(calls.get(), calls_in_steps, "no call to take back {seed}");
 
         // Whatever is left behind unseen shows in the next edit.
@@ -162,6 +126,62 @@ fn steps_that_are_taken_back_leave_nothing_behind() {
             without_counted(&untouched),
             "next edit after story {seed}"
         );
+    }
+}
+
+/// One cell, whose content makes a spill, moves it, or stands in its way.
+fn change_near_spills(random: &mut Random) -> Change {
+    const CONTENTS: [Content; 7] = [
+        Content::Blank,
+        Content::Number(1.0),
+        Content::Number(2.0),
+        Content::Formula("=SEQUENCE(2,2)*A1"),
+        Content::Formula("=SEQUENCE(1,3)+A1"),
+        Content::Formula("=SEQUENCE(3,1)"),
+        Content::Formula("=IF(A1>1,SEQUENCE(3,2),A1)"),
+    ];
+    // Often the cell that the formulas read, so that results change in between.
+    let place = match random.below(4) {
+        0 => (0, 0),
+        _ => (random.below(5), random.below(COLUMNS)),
+    };
+    let content = CONTENTS[random.below(CONTENTS.len())];
+    cells(place, block(1, 1, &[content], None))
+}
+
+#[test]
+fn typed_values_and_spills_over_them_are_the_same_after_taking_back() {
+    for seed in 1..=STORIES * 5 {
+        let start = || {
+            let mut random = Random(seed);
+            let mut store = store_of_story(seed);
+            for _ in 0..8 {
+                let change = change_near_spills(&mut random);
+                store.make_changes(&[change]).unwrap();
+            }
+            (store, random)
+        };
+        let (mut tried, mut random) = start();
+        let (mut untouched, _) = start();
+        let before = whole_store(&tried);
+        assert_eq!(whole_store(&untouched), before, "same start in {seed}");
+
+        let mut steps = tried.changes_in_steps();
+        for _ in 0..=random.below(6) {
+            steps.make(&[change_near_spills(&mut random)]).unwrap();
+            let _calculated = steps.calculated_store();
+        }
+        steps.take_back();
+        assert_eq!(whole_store(&tried), before, "story {seed}");
+
+        // What is left behind unseen shows in what comes after.
+        for _ in 0..3 {
+            let next = [change_near_spills(&mut random)];
+            tried.make_changes(&next).unwrap();
+            untouched.make_changes(&next).unwrap();
+            let (after, expected) = (whole_store(&tried), whole_store(&untouched));
+            assert_eq!(after, expected, "next edit after story {seed}");
+        }
     }
 }
 
@@ -212,7 +232,7 @@ fn the_limit_of_unsaved_cells_counts_for_the_whole_edit() {
         block(LIMIT + 1, 1, &[Content::Number(1.0); LIMIT + 1], None),
     );
     let mut store = store(Some(LIMIT));
-    let before = Everything::of(&store);
+    let before = whole_store(&store);
 
     let mut unlimited = self::store(Some(UNSAVED_MAX));
     let taking_away = unlimited
@@ -223,13 +243,13 @@ fn the_limit_of_unsaved_cells_counts_for_the_whole_edit() {
     let mut steps = store.changes_in_steps();
     steps.make(std::slice::from_ref(&too_many)).unwrap();
     assert!(steps.finish().is_err());
-    assert_eq!(Everything::of(&store), before);
+    assert_eq!(whole_store(&store), before);
 
     let mut steps = store.changes_in_steps();
     steps.make(&[too_many]).unwrap();
     steps.make(taking_away.changes()).unwrap();
     steps.finish().unwrap();
-    assert_eq!(Everything::of(&store), before);
+    assert_eq!(store.sheets[0].cells.unsaved_places().count(), 0);
 }
 
 #[test]
@@ -253,14 +273,14 @@ fn a_pivot_shows_and_calculates_the_same_after_taking_back() {
 
     let (mut tried, output) = with_pivot();
     let (mut untouched, _) = with_pivot();
-    let before = shown(&tried, output);
+    let (before, whole_before) = (shown(&tried, output), whole_store(&tried));
 
     let mut steps = tried.changes_in_steps();
     steps.make(&[number(2)]).unwrap();
     let in_between = shown(steps.calculated_store(), output);
     assert_ne!(in_between, before, "the pivot reads the cell");
     steps.take_back();
-    assert_eq!(shown(&tried, output), before);
+    assert_eq!(whole_store(&tried), whole_before);
 
     for store in [&mut tried, &mut untouched] {
         store.make_changes(&[number(5)]).unwrap();

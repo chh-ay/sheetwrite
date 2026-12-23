@@ -14,3 +14,5 @@ pub(crate) mod workbook_view;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod whole_store;

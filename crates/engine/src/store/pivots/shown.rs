@@ -16,6 +16,28 @@ pub(crate) struct ShownPivot {
 }
 
 impl PivotRegistry {
+    /// What a pivot is and shows, but not whether it has a cache, for tests.
+    #[cfg(test)]
+    pub(crate) fn described(&self) -> impl Iterator<Item = String> + '_ {
+        let pivots = self
+            .sheets
+            .iter()
+            .flat_map(|(sheet, pivots)| pivots.iter().map(move |pivot| (sheet, pivot)));
+        pivots.map(|(sheet, pivot)| {
+            let lines = pivot.layout.as_ref().map(|layout| (layout.rows, layout.columns));
+            format!(
+                "pivot of {sheet:?} at {:?} from {:?}: reads {:?} {:?}, shows {lines:?} {:?} in {:?}, waits {}",
+                pivot.saved.anchor,
+                pivot.saved.source,
+                pivot.source,
+                pivot.related,
+                pivot.error,
+                pivot.attempt,
+                !pivot.pending.is_empty()
+            )
+        })
+    }
+
     /// In the order of the registry.
     pub(crate) fn shown(&self) -> Vec<ShownPivot> {
         let pivots = self.sheets.values().flatten();
