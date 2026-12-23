@@ -270,9 +270,9 @@ test.describe("database proof", () => {
       await page.getByRole("button", { name: "Close and reopen session" }).click();
       await page
         .getByRole("navigation", { name: "Site", exact: true })
-        .getByRole("link", { name: "Guides", exact: true })
+        .getByRole("link", { name: "How to", exact: true })
         .click();
-      await expect(page).toHaveURL(/\/docs\/$/);
+      await expect(page).toHaveURL(/\/docs\/features\/$/);
       // A boot that finished after unmount would keep its connection open and
       // block the deletion for good.
       await expect

@@ -14,7 +14,7 @@ declare global {
 // chart at 1440 in both themes and at 390, the phone layout.
 
 /** The widget font of the spreadsheet showcase (docs/src/styles/tokens.css). */
-const SHOWCASE_FONT = '13px "Atkinson Hyperlegible Next"';
+const SHOWCASE_FONT = '13px "Archivo"';
 const BOOT_TIMEOUT_MS = 40_000;
 /**
  * The share of pixels a screenshot may differ by: antialiasing at glyph and

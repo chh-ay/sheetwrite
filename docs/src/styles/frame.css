@@ -1,0 +1,583 @@
+/* The frame of the site, as a spreadsheet has it: the title bar and the
+   formula bar at the top, sheet tabs at the lower edge, and on documentation
+   pages a column of row heads beside the text. Markup: components/SiteFrame.tsx
+   and DocsShell.tsx; behaviour: lib/shell.ts. */
+
+/* Pages with a formula bar have a taller head: what sticks or scrolls below it follows. */
+:root:has(.sw-formula-bar) {
+  --sw-header-height: calc(var(--sw-title-bar-height) + var(--sw-formula-bar-height));
+}
+/* The sheet tabs lie over the page's lower edge. */
+body {
+  padding-bottom: var(--sw-sheet-tabs-height);
+}
+html {
+  scroll-padding-bottom: var(--sw-sheet-tabs-height);
+}
+
+/* ── Title bar ─────────────────────────────────────────────────────── */
+/* Opaque: nothing of the page shows through behind the bars. */
+.sw-site-frame {
+  position: sticky;
+  top: 0;
+  z-index: var(--sw-z-header);
+  border-bottom: var(--sw-hairline) solid var(--sw-border);
+  background: var(--sw-surface-2);
+}
+.sw-title-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--sw-space-6);
+  height: var(--sw-title-bar-height);
+  padding-inline: var(--sw-space-3) var(--sw-space-4);
+}
+.sw-title-bar__brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sw-space-3);
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-bold) var(--sw-text-body) / 1 var(--sw-font-display);
+  text-decoration: none;
+}
+.sw-contents-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sw-space-2);
+  min-height: var(--sw-target-fine);
+  border: 0;
+  padding: 0 var(--sw-space-2);
+  color: var(--sw-fg);
+  background: transparent;
+  cursor: pointer;
+  font: var(--sw-weight-regular) var(--sw-text-small) / 1 var(--sw-font-body);
+}
+.sw-title-bar__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sw-space-3);
+  margin-inline-start: auto;
+}
+.sw-title-bar__actions .sw-search-button {
+  width: var(--sw-docs-search-width);
+  border-color: var(--sw-field-edge);
+  background: var(--sw-surface-1);
+}
+.sw-title-bar__version {
+  color: var(--sw-fg-muted);
+  font-size: var(--sw-text-small);
+  text-decoration: none;
+}
+@media (hover: hover) {
+  .sw-contents-button:hover,
+  .sw-title-bar__version:hover {
+    color: var(--sw-accent-strong);
+  }
+}
+
+/* ── Formula bar ───────────────────────────────────────────────────── */
+.sw-formula-bar {
+  position: relative;
+  border-top: var(--sw-hairline) solid var(--sw-border);
+  background: var(--sw-surface-1);
+}
+.sw-formula-bar > summary {
+  display: flex;
+  align-items: center;
+  height: calc(var(--sw-formula-bar-height) - var(--sw-hairline));
+  color: var(--sw-fg);
+  cursor: pointer;
+  font: var(--sw-weight-regular) var(--sw-text-small) / 1 var(--sw-font-mono);
+  list-style: none;
+}
+.sw-formula-bar > summary::-webkit-details-marker {
+  display: none;
+}
+.sw-formula-bar > summary:focus-visible {
+  outline-offset: calc(-1 * var(--sw-focus-width));
+}
+.sw-formula-bar__name {
+  display: flex;
+  flex: none;
+  align-items: center;
+  align-self: stretch;
+  width: calc(2 * var(--sw-gutter));
+  padding-inline-start: var(--sw-space-4);
+  border-inline-end: var(--sw-hairline) solid var(--sw-border);
+}
+.sw-formula-bar__fx {
+  flex: none;
+  padding-inline: var(--sw-space-3);
+  color: var(--sw-fg-muted);
+  font-style: italic;
+}
+.sw-formula-bar__text {
+  min-width: 0;
+  overflow: hidden;
+  /* Room for descenders: the line is cut at its box. */
+  line-height: var(--sw-leading-ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sw-formula-bar__outline {
+  position: absolute;
+  inset: 100% auto auto calc(2 * var(--sw-gutter) - var(--sw-hairline));
+  width: min(26rem, 100vw - 2 * var(--sw-gutter));
+  max-height: calc(
+    100vh - var(--sw-header-height) - var(--sw-sheet-tabs-height) - var(--sw-space-4)
+  );
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: var(--sw-hairline) solid var(--sw-border-strong);
+  background: var(--sw-surface-1);
+  box-shadow: var(--sw-shadow-md);
+}
+
+/* ── The outline, in the bar and beside the text ───────────────────── */
+.sw-toc {
+  display: none;
+}
+:is(.sw-toc, .sw-formula-bar__outline) ul {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sw-toc__label,
+:is(.sw-toc, .sw-formula-bar__outline) a {
+  display: block;
+  padding: var(--sw-space-1) var(--sw-space-3);
+  border-bottom: var(--sw-hairline) solid var(--sw-border);
+  font-size: var(--sw-text-small);
+  line-height: var(--sw-leading-ui);
+}
+.sw-toc__label {
+  color: var(--sw-fg-muted);
+  background: var(--sw-surface-2);
+  font-weight: var(--sw-weight-semibold);
+}
+:is(.sw-toc, .sw-formula-bar__outline) a {
+  color: var(--sw-fg);
+  text-decoration: none;
+}
+:is(.sw-toc, .sw-formula-bar__outline) li[data-depth="1"] a {
+  padding-inline-start: var(--sw-space-6);
+  color: var(--sw-fg-muted);
+}
+@media (hover: hover) {
+  :is(.sw-toc, .sw-formula-bar__outline) a:hover {
+    background: var(--sw-surface-2);
+  }
+}
+:is(.sw-toc, .sw-formula-bar__outline) a[aria-current="location"] {
+  color: var(--sw-accent-strong);
+  background: var(--sw-accent-soft);
+}
+:is(.sw-toc, .sw-formula-bar__outline) a:focus-visible {
+  outline-offset: calc(-1 * var(--sw-focus-width));
+}
+
+/* ── Sheet tabs ────────────────────────────────────────────────────── */
+.sw-sheet-tabs {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: var(--sw-z-header);
+  display: flex;
+  height: var(--sw-sheet-tabs-height);
+  padding-inline-start: var(--sw-gutter);
+  overflow-x: auto;
+  border-top: var(--sw-hairline) solid var(--sw-border-strong);
+  background: var(--sw-surface-2);
+  scrollbar-width: none;
+}
+.sw-sheet-tabs::-webkit-scrollbar {
+  display: none;
+}
+.sw-sheet-tabs a {
+  display: flex;
+  flex: none;
+  align-items: center;
+  padding-inline: var(--sw-cell-start);
+  border-inline-end: var(--sw-hairline) solid var(--sw-border);
+  color: var(--sw-fg);
+  font-size: var(--sw-text-small);
+  text-decoration: none;
+}
+@media (hover: hover) {
+  .sw-sheet-tabs a:hover:not([aria-current]) {
+    background: var(--sw-surface-3);
+  }
+}
+.sw-sheet-tabs a[aria-current] {
+  color: var(--sw-accent-strong);
+  background: var(--sw-surface-1);
+  box-shadow: inset 0 calc(-3 * var(--sw-hairline)) var(--sw-accent);
+  font-weight: var(--sw-weight-bold);
+}
+.sw-sheet-tabs a:focus-visible {
+  outline-offset: calc(-1 * var(--sw-focus-width));
+}
+
+/* ── A documentation page ──────────────────────────────────────────── */
+/* The row heads are the page's left column, painted once behind all rows. */
+.sw-document {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  /* The selected cell's edge reaches past the last column; it must not widen the page. */
+  overflow-x: clip;
+  padding-inline-start: var(--sw-gutter);
+  background: linear-gradient(
+    to right,
+    var(--sw-surface-2) calc(var(--sw-gutter) - var(--sw-hairline)),
+    var(--sw-border) calc(var(--sw-gutter) - var(--sw-hairline)) var(--sw-gutter),
+    transparent var(--sw-gutter)
+  );
+}
+.sw-document__header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 27rem);
+  grid-column: 1 / -1;
+  border-bottom: var(--sw-hairline) solid var(--sw-border-strong);
+}
+.sw-document__title {
+  align-self: center;
+  padding: var(--sw-space-6) var(--sw-cell-start);
+}
+.sw-document__header:not(:has(.sw-neighbours)) > .sw-document__title {
+  grid-column: 1 / -1;
+}
+.sw-document > :not(.sw-document__header, .sw-toc) {
+  width: 100%;
+  max-width: calc(var(--sw-content-width) + 2 * var(--sw-cell-start));
+  min-width: 0;
+  padding-inline: var(--sw-cell-start);
+}
+.sw-document > .sw-prose {
+  padding-block: var(--sw-space-8) var(--sw-space-16);
+  counter-reset: row;
+}
+/* A section is a row: a line over it, and its number in the row heads. */
+.sw-docs .sw-document > .sw-prose > h2 {
+  position: relative;
+  margin-top: var(--sw-space-12);
+  padding-top: var(--sw-space-8);
+  counter-increment: row;
+}
+.sw-document > .sw-prose > h2::before {
+  position: absolute;
+  left: calc(-1 * (var(--sw-gutter) + var(--sw-cell-start)));
+  width: calc(var(--sw-gutter) - var(--sw-hairline));
+  color: var(--sw-fg-muted);
+  content: counter(row);
+  font: var(--sw-weight-regular) var(--sw-text-small) /
+    calc(var(--sw-leading-heading) * var(--sw-text-h2)) var(--sw-font-body);
+  letter-spacing: 0;
+  text-align: center;
+}
+.sw-document > .sw-prose > h2::after {
+  position: absolute;
+  inset: 0 calc(-1 * var(--sw-cell-start)) auto calc(-1 * (var(--sw-gutter) + var(--sw-cell-start)));
+  height: var(--sw-hairline);
+  background: var(--sw-border);
+  content: "";
+}
+.sw-docs .sw-document > .sw-prose > h2:first-child {
+  margin-top: 0;
+  padding-top: 0;
+}
+.sw-document > .sw-prose > h2:first-child::after {
+  content: none;
+}
+/* Symbol pages: the reference with its example aside, in the outline's place;
+   a symbol whose members are listed by task has no aside and keeps the outline. */
+.sw-docs--api {
+  --sw-content-width: var(--sw-api-content-width);
+}
+@media (min-width: 72rem) {
+  .sw-docs:is(:not(.sw-docs--api), :has(.api-member-index--tasks)) .sw-document:has(> .sw-toc) {
+    grid-template-columns: minmax(0, 1fr) var(--sw-docs-outline-width);
+  }
+  .sw-document > :not(.sw-toc) {
+    grid-column: 1;
+  }
+  .sw-document > .sw-document__header {
+    grid-column: 1 / -1;
+  }
+  .sw-docs:is(:not(.sw-docs--api), :has(.api-member-index--tasks)) .sw-toc {
+    display: block;
+    position: sticky;
+    top: var(--sw-header-height);
+    grid-row: 2 / span 8;
+    grid-column: 2;
+    align-self: start;
+    max-height: calc(100vh - var(--sw-header-height) - var(--sw-sheet-tabs-height));
+    overflow-y: auto;
+    border-inline-start: var(--sw-hairline) solid var(--sw-border);
+    scrollbar-width: none;
+  }
+}
+
+/* ── The pages beside this one, as cells; the page itself is selected ── */
+.sw-neighbours {
+  border-inline-start: var(--sw-hairline) solid var(--sw-border);
+}
+.sw-neighbours summary {
+  padding: var(--sw-space-3) var(--sw-cell-start);
+  cursor: pointer;
+  font-size: var(--sw-text-small);
+  font-weight: var(--sw-weight-semibold);
+}
+.sw-neighbours ul {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: minmax(2.375rem, 1fr);
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sw-neighbours li {
+  display: grid;
+  border: solid var(--sw-border);
+  border-width: 0 var(--sw-hairline) var(--sw-hairline) 0;
+}
+.sw-neighbours :is(a, button) {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border: 0;
+  padding: var(--sw-space-1) var(--sw-space-3);
+  color: var(--sw-fg);
+  background: transparent;
+  font: var(--sw-weight-regular) var(--sw-text-small) / 1.35 var(--sw-font-body);
+  overflow-wrap: anywhere;
+  text-align: start;
+  text-decoration: none;
+}
+.sw-neighbours button {
+  color: var(--sw-accent-strong);
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .sw-neighbours :is(a, button):hover {
+    background: var(--sw-surface-2);
+  }
+}
+.sw-neighbours a[aria-current="page"] {
+  z-index: var(--sw-z-raised);
+  box-shadow: 0 0 0 calc(2 * var(--sw-hairline)) var(--sw-accent);
+  font-weight: var(--sw-weight-semibold);
+}
+.sw-neighbours a[aria-current="page"]::after {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 6px;
+  height: 6px;
+  border: var(--sw-hairline) solid var(--sw-surface-1);
+  background: var(--sw-accent);
+  content: "";
+}
+/* Where there is room the cells always show. A browser without
+   ::details-content keeps the disclosure, which works at every width. */
+@media (min-width: 60.0625rem) {
+  @supports selector(::details-content) {
+    .sw-neighbours details {
+      height: 100%;
+    }
+    .sw-neighbours summary {
+      display: none;
+    }
+    .sw-neighbours details::details-content {
+      display: block;
+      height: 100%;
+      content-visibility: visible;
+    }
+  }
+}
+
+.sw-document__footer {
+  display: grid;
+  gap: var(--sw-space-6);
+  padding-block: var(--sw-space-8);
+  border-top: var(--sw-hairline) solid var(--sw-border);
+}
+.sw-document__colophon {
+  display: flex;
+  justify-content: space-between;
+  color: var(--sw-fg-muted);
+  font-size: var(--sw-text-caption);
+}
+
+/* ── Contents: a drawer from the edge its button sits at ───────────── */
+.sw-nav-dialog {
+  --sw-drawer-row-inset: var(--sw-space-3);
+  --sw-drawer-inset: var(--sw-space-2);
+
+  width: min(26rem, 100vw);
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0 auto 0 0;
+  border: 0;
+  border-inline-end: var(--sw-hairline) solid var(--sw-border-strong);
+  padding: 0;
+  color: var(--sw-fg);
+  background: var(--sw-surface-1);
+}
+.sw-nav-dialog[open] {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+.sw-nav-dialog::backdrop {
+  background: var(--sw-backdrop);
+}
+html:has(.sw-nav-dialog[open]) {
+  overflow: hidden;
+}
+.sw-nav-dialog__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: var(--sw-title-bar-height);
+  padding-inline: calc(var(--sw-drawer-inset) + var(--sw-drawer-row-inset)) var(--sw-space-2);
+  background: var(--sw-surface-2);
+  font: var(--sw-weight-bold) var(--sw-text-body) / 1 var(--sw-font-display);
+}
+.sw-nav-dialog__sections {
+  display: flex;
+  overflow-x: auto;
+  border-block: var(--sw-hairline) solid var(--sw-border);
+  background: var(--sw-surface-2);
+  scrollbar-width: none;
+}
+.sw-nav-dialog__sections a {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-height: var(--sw-target-coarse);
+  padding-inline: var(--sw-space-3);
+  border-inline-end: var(--sw-hairline) solid var(--sw-border);
+  color: var(--sw-fg);
+  font-size: var(--sw-text-small);
+  text-decoration: none;
+}
+.sw-nav-dialog__sections a[aria-current] {
+  color: var(--sw-accent-strong);
+  background: var(--sw-surface-1);
+  font-weight: var(--sw-weight-bold);
+}
+.sw-nav-dialog__body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: var(--sw-space-8);
+}
+.sw-sidebar__nav {
+  display: grid;
+}
+/* Overlay scroll bars show nothing, so an edge that hides rows fades. */
+:is(.sw-toc, .sw-nav-dialog__body)[data-more~="end"] {
+  mask-image: linear-gradient(
+    to bottom,
+    var(--sw-mask-opaque) calc(100% - var(--sw-space-12)),
+    transparent
+  );
+}
+
+/* ── Narrow windows ────────────────────────────────────────────────── */
+@media (max-width: 60rem) {
+  .sw-document__header {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sw-neighbours {
+    border: 0;
+    border-top: var(--sw-hairline) solid var(--sw-border);
+  }
+  .sw-neighbours ul {
+    border-top: var(--sw-hairline) solid var(--sw-border);
+  }
+}
+@media (max-width: 42rem) {
+  :root {
+    --sw-title-bar-height: 3rem;
+    --sw-formula-bar-height: 2.75rem;
+    --sw-sheet-tabs-height: 3rem;
+    --sw-gutter: 0rem;
+    --sw-cell-start: var(--sw-space-4);
+  }
+  .sw-title-bar {
+    gap: var(--sw-space-2);
+    padding-inline-end: var(--sw-space-1);
+  }
+  .sw-title-bar__actions {
+    gap: 0;
+  }
+  .sw-title-bar__version,
+  .sw-title-bar__actions .sw-search-button > kbd {
+    display: none;
+  }
+  /* The icon stands for the word, which stays the button's name. */
+  .sw-contents-button > span,
+  .sw-title-bar__actions .sw-search-button > span {
+    position: absolute;
+    flex: none;
+    width: var(--sw-hairline);
+    height: var(--sw-hairline);
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .sw-contents-button {
+    order: 1;
+    min-width: var(--sw-target-coarse);
+    min-height: var(--sw-target-coarse);
+    justify-content: center;
+    padding: 0;
+  }
+  .sw-title-bar__actions .sw-search-button {
+    width: var(--sw-target-coarse);
+    min-height: var(--sw-target-coarse);
+    justify-content: center;
+    border-color: transparent;
+    color: var(--sw-fg);
+    background: transparent;
+  }
+  .sw-title-bar__actions .sw-icon-button {
+    min-width: var(--sw-target-coarse);
+    min-height: var(--sw-target-coarse);
+  }
+  .sw-formula-bar__name {
+    width: 3.75rem;
+  }
+  .sw-formula-bar__outline {
+    left: 0;
+    width: 100%;
+  }
+  /* The logo leads home; the four parts fill the row. */
+  .sw-sheet-tabs a[href="/"] {
+    display: none;
+  }
+  .sw-sheet-tabs a {
+    padding-inline: var(--sw-space-4);
+  }
+  :is(.sw-toc, .sw-formula-bar__outline) a,
+  .sw-neighbours :is(summary, a, button) {
+    min-height: var(--sw-target-coarse);
+    align-content: center;
+  }
+  .sw-document > .sw-prose > h2::before {
+    content: none;
+  }
+}
+
+@media print {
+  .sw-site-frame,
+  .sw-sheet-tabs,
+  .sw-toc,
+  .sw-neighbours,
+  .sw-document__footer {
+    display: none;
+  }
+  body {
+    padding-bottom: 0;
+  }
+}

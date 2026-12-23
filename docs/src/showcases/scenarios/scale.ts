@@ -40,7 +40,7 @@ export const SCALE_SHEETS = {
 } as const;
 
 export const SCALE_THEME: Partial<Theme> = {
-  font: '500 13px "Atkinson Hyperlegible Next", system-ui, sans-serif',
+  font: '500 13px "Archivo", system-ui, sans-serif',
   rowHeight: 30,
   headerHeight: 34,
   rowHeaderWidth: 72,

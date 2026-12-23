@@ -669,24 +669,3 @@
     font: var(--sw-weight-semibold) var(--sw-text-small) / var(--sw-leading-ui) var(--sw-font-body);
   }
 }
-
-/* A symbol page whose members are listed by task has no example column:
-   the page outline takes it, so the tasks are one click away. */
-@media (min-width: 88rem) {
-  .sw-docs--api:has(.api-member-index--tasks) {
-    --sw-docs-frame-max: calc(
-      var(--sw-content-width) + var(--sw-space-16) + var(--sw-docs-outline-width)
-    );
-  }
-
-  .sw-docs--api:has(.api-member-index--tasks) .sw-document {
-    grid-template-columns:
-      min(100% - var(--sw-docs-outline-width) - var(--sw-space-16), var(--sw-content-width))
-      var(--sw-docs-outline-width);
-    column-gap: var(--sw-space-16);
-  }
-
-  .sw-docs--api:has(.api-member-index--tasks) .sw-toc {
-    display: block;
-  }
-}

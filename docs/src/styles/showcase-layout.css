@@ -80,9 +80,14 @@
   scrollbar-width: none;
 }
 
+:root[data-embed] body {
+  padding-bottom: 0;
+}
+
 :root[data-embed]
   :is(
-    .sw-header,
+    .sw-site-frame,
+    .sw-sheet-tabs,
     .sw-showcase__head,
     .sw-showcase__task,
     .sw-showcase__try,

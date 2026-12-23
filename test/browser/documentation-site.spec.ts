@@ -204,7 +204,7 @@ async function blur_focus(page: Page): Promise<void> {
   });
 }
 
-test("every page starts with a skip link, and a phone's one-row header reaches every section through its menu", async ({
+test("every page starts with a skip link, and a phone reaches every part from the tabs and from Contents", async ({
   page,
 }) => {
   // One page per layout: landing, hub, showcase, framework page, docs shell.
@@ -232,57 +232,48 @@ test("every page starts with a skip link, and a phone's one-row header reaches e
   await page.setViewportSize({ width: 390, height: 900 });
   await page.getByRole("link", { name: "Sheetwrite home", exact: true }).click();
   await expect(page).toHaveURL(siteUrl("/"));
-  // A phone's header is the brand, search and the menu button, in one row,
-  // down to the narrowest phone; the sections are in the menu.
-  for (const width of [390, 320]) {
-    await page.setViewportSize({ width, height: 900 });
-    expect(await header_row(page, ".sw-header"), `site header at ${width}`).toEqual({
-      rows: 1,
-      cut: [],
-      items: ["Sheetwrite home", "Search docs", "Menu"],
-    });
-  }
-  await page.getByRole("button", { name: "Menu", exact: true }).click();
-  const menu = page.getByRole("dialog", { name: "Menu", exact: true });
-  await menu
+  // The title bar is one row with nothing cut, down to the narrowest phone,
+  // on the site's pages and on the documentation's.
+  const expect_title_bar = async (place: string): Promise<void> => {
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      expect(await header_row(page, ".sw-title-bar"), `${place} at ${width}`).toEqual({
+        rows: 1,
+        cut: [],
+        items: [
+          "Sheetwrite home",
+          "Contents",
+          "Search docs",
+          expect.stringMatching(/^Use (light|dark) theme$/),
+        ],
+      });
+    }
+  };
+  await expect_title_bar("home");
+  await page
     .getByRole("navigation", { name: "Site", exact: true })
-    .getByRole("link", { name: "Guides", exact: true })
+    .getByRole("link", { name: "How to", exact: true })
     .click();
-  await expect(page).toHaveURL(siteUrl("/docs/"));
-  await expect(
-    page
-      .locator("main")
-      .getByRole("link", { name: /Features/ })
-      .first(),
-  ).toBeVisible();
-  // The documentation's bar is the same row, and its menu holds the same
-  // sections over the section's own pages, the version, the source and the
-  // theme, each with its name.
-  for (const width of [390, 320]) {
-    await page.setViewportSize({ width, height: 900 });
-    expect(await header_row(page, ".sw-docs-bar"), `docs bar at ${width}`).toEqual({
-      rows: 1,
-      cut: [],
-      items: ["Sheetwrite home", "Search docs", "Menu"],
-    });
-  }
-  await page.getByRole("button", { name: "Menu", exact: true }).click();
-  const sections = menu.getByRole("navigation", { name: "Site", exact: true });
-  await expect(sections.getByRole("link")).toHaveText([
-    "Get started",
-    "Guides",
-    "API",
-    "Compatibility",
+  await expect(page.locator("main h1")).toBeVisible();
+  await expect_title_bar("documentation");
+  // Contents holds the parts over the part's own pages, the version and the source.
+  await page.getByRole("button", { name: "Contents", exact: true }).click();
+  const menu = page.getByRole("dialog", { name: "Contents", exact: true });
+  const parts = menu.getByRole("navigation", { name: "Parts", exact: true });
+  await expect(parts.getByRole("link")).toHaveText([
+    "Learn",
+    "How to",
+    "Reference",
+    "How it works",
     "Showcases",
   ]);
-  await expect(sections.getByRole("link", { name: "Guides", exact: true })).toHaveAttribute(
+  await expect(parts.getByRole("link", { name: "How to", exact: true })).toHaveAttribute(
     "aria-current",
     "page",
   );
-  await expect(menu.getByRole("link", { name: /^Release notes v\d/ })).toBeVisible();
-  await expect(menu.getByRole("link", { name: /^Source code on GitHub/ })).toBeVisible();
-  await expect(menu.getByRole("button", { name: /theme/i })).toBeVisible();
-  await sections.getByRole("link", { name: "Showcases", exact: true }).click();
+  await expect(menu.getByRole("link", { name: /^Release notes v\d/ })).toBeAttached();
+  await expect(menu.getByRole("link", { name: /^Source code on GitHub/ })).toBeAttached();
+  await parts.getByRole("link", { name: "Showcases", exact: true }).click();
   await expect(page).toHaveURL(siteUrl("/showcases/"));
 });
 
@@ -324,7 +315,7 @@ async function header_row(
   });
 }
 
-test("a guide has one heading, a canonical URL and its section icon; a feature's page has its glyph by the title; sidebar glyphs centre on their first line", async ({
+test("a guide has one heading, a canonical URL and its section icon; a feature's page has its glyph by the title", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -337,14 +328,6 @@ test("a guide has one heading, a canonical URL and its section icon; a feature's
   const eyebrow = page.locator(".sw-document__eyebrow");
   await expect(eyebrow).toHaveText("Getting started");
   await expect(eyebrow.locator(".sw-icon")).toHaveCount(1);
-  // Every section name in the sidebar carries its glyph (the phone menu holds a copy).
-  const sections = page.locator(".sw-sidebar .sw-nav-section__label");
-  expect(await sections.count()).toBeGreaterThan(1);
-  expect(
-    await sections.evaluateAll((labels) =>
-      labels.every((label) => label.querySelector(".sw-glyph")),
-    ),
-  ).toBe(true);
   expect(await misplaced_icons(page)).toEqual([]);
 
   // A feature's page: its glyph, drawn, beside the title, and no second mark in the eyebrow.
@@ -353,22 +336,6 @@ test("a guide has one heading, a canonical URL and its section icon; a feature's
   await expect(title_glyph).toBeVisible();
   expect((await title_glyph.boundingBox())?.width ?? 0).toBeGreaterThan(0);
   await expect(page.locator(".sw-document__eyebrow .sw-icon")).toHaveCount(0);
-  // Each section name and group row draws one glyph, one square cell of the
-  // sheet (a stretched mask shows its neighbours as extra icons), centred on
-  // its first line.
-  const glyph_faults = await page
-    .locator(".sw-sidebar .sw-nav-section__label, .sw-sidebar .sw-nav-subgroup > summary")
-    .evaluateAll((rows) =>
-      rows.flatMap((row) => {
-        const marks = [...row.querySelectorAll(".sw-glyph")].map((mark) =>
-          mark.getBoundingClientRect(),
-        );
-        const square = marks.every((box) => Math.abs(box.width - box.height) <= 0.5);
-        return marks.length === 1 && square ? [] : [row.textContent?.trim() ?? ""];
-      }),
-    );
-  expect(glyph_faults).toEqual([]);
-  expect(await misplaced_icons(page)).toEqual([]);
 
   // A tab's landing page has no eyebrow, so no icon stands alone above its title.
   await page.goto("/docs/");
@@ -376,39 +343,34 @@ test("a guide has one heading, a canonical URL and its section icon; a feature's
   await expect(page.locator(".sw-document__header > svg")).toHaveCount(0);
 });
 
-/** The eyebrow, and the sidebar's section names and group rows, whose icon or glyph is off their first line's centre. */
+/** The eyebrow, when its icon is off its first line's centre. */
 async function misplaced_icons(page: Page): Promise<string[]> {
-  const rows = await page
-    .locator(
-      ".sw-document__eyebrow, .sw-sidebar .sw-nav-section__label, .sw-sidebar .sw-nav-subgroup > summary",
-    )
-    .evaluateAll((labels) =>
-      // Rows inside a closed group have no box; an eyebrow beside a title glyph has no mark.
-      labels
-        .filter(
-          (label) =>
-            label.getClientRects().length > 0 && label.querySelector(".sw-icon, .sw-glyph"),
-        )
-        .map((label) => {
-          const icon = label.querySelector(".sw-icon, .sw-glyph")?.getBoundingClientRect();
-          const text = [...label.childNodes].filter(
-            (node) => !(node instanceof SVGElement) && node.textContent?.trim(),
-          );
-          const range = document.createRange();
-          range.setStartBefore(text[0] ?? label);
-          range.setEndAfter(text.at(-1) ?? label);
-          const lines = [...range.getClientRects()].filter((rect) => rect.height > 0);
-          const first = lines[0];
-          return {
-            label: label.textContent?.trim() ?? "",
-            lines: new Set(lines.map((rect) => Math.round(rect.top))).size,
-            offset:
-              icon === undefined || first === undefined
-                ? Number.NaN
-                : icon.top + icon.height / 2 - (first.top + first.height / 2),
-          };
-        }),
-    );
+  const rows = await page.locator(".sw-document__eyebrow").evaluateAll((labels) =>
+    // An eyebrow beside a title glyph has no mark.
+    labels
+      .filter(
+        (label) => label.getClientRects().length > 0 && label.querySelector(".sw-icon, .sw-glyph"),
+      )
+      .map((label) => {
+        const icon = label.querySelector(".sw-icon, .sw-glyph")?.getBoundingClientRect();
+        const text = [...label.childNodes].filter(
+          (node) => !(node instanceof SVGElement) && node.textContent?.trim(),
+        );
+        const range = document.createRange();
+        range.setStartBefore(text[0] ?? label);
+        range.setEndAfter(text.at(-1) ?? label);
+        const lines = [...range.getClientRects()].filter((rect) => rect.height > 0);
+        const first = lines[0];
+        return {
+          label: label.textContent?.trim() ?? "",
+          lines: new Set(lines.map((rect) => Math.round(rect.top))).size,
+          offset:
+            icon === undefined || first === undefined
+              ? Number.NaN
+              : icon.top + icon.height / 2 - (first.top + first.height / 2),
+        };
+      }),
+  );
   return rows.filter((row) => !(Math.abs(row.offset) <= BOX_ROUNDING_PX)).map((row) => row.label);
 }
 

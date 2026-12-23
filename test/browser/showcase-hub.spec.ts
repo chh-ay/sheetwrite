@@ -12,7 +12,7 @@ test("the hub lists every showcase, shows the selected one's sheet whole beside 
   await expect(page.locator("main h1")).toHaveText("Showcases");
 
   // Every showcase owns at least one row, every row's address resolves, and
-  // the whole list is in the first screen.
+  // the whole list is in the first screen, above the sheet tabs.
   const rows = page.locator("main a.sw-hub-row");
   const listed = await rows.evaluateAll((links) => [
     ...new Set(links.map((link) => link.dataset.owner)),
@@ -26,10 +26,13 @@ test("the hub lists every showcase, shows the selected one's sheet whole beside 
   for (const address of addresses) {
     expect((await page.request.get(address)).ok(), address).toBe(true);
   }
-  const below_the_fold = await rows.evaluateAll((links) =>
-    links
-      .filter((link) => link.getBoundingClientRect().bottom > innerHeight)
-      .map((link) => link.textContent),
+  const tabs = await page.getByRole("navigation", { name: "Site" }).boundingBox();
+  const below_the_fold = await rows.evaluateAll(
+    (links, fold) =>
+      links
+        .filter((link) => link.getBoundingClientRect().bottom > fold)
+        .map((link) => link.textContent),
+    tabs?.y ?? 0,
   );
   expect(below_the_fold).toEqual([]);
 
@@ -52,10 +55,11 @@ test("the hub lists every showcase, shows the selected one's sheet whole beside 
   });
   expect(framed_before_load).toEqual([]);
 
-  // The framed page is the sheet alone, whole: no site header, no ribbon, and
+  // The framed page is the sheet alone, whole: no site frame, no ribbon, and
   // the pivot's last row, its chart, its slicer and its timeline inside the frame.
   const framed = page.frameLocator("main iframe");
-  await expect(framed.locator(".sw-header")).toBeHidden();
+  await expect(framed.getByRole("banner")).toBeHidden();
+  await expect(framed.getByRole("navigation", { name: "Site" })).toBeHidden();
   await expect(framed.locator(".sheetwrite-shell-toolbar-row")).toBeHidden();
   await expect(framed.locator(".sw-showcase__demo canvas").first()).toBeVisible();
   const framing = await framed.locator("canvas.sheetwrite-canvas").evaluate((canvas) => {

@@ -22,7 +22,8 @@
   /* Leave room for the heading and fit the 3:2 capture without letterboxing. */
   --sw-hub-sheet-height: max(
     var(--sw-showcase-grid-min),
-    100svh - var(--sw-header-height) - 2 * var(--sw-space-related) - var(--sw-space-12)
+    100svh - var(--sw-header-height) - var(--sw-sheet-tabs-height) - 2 * var(--sw-space-related) -
+      var(--sw-space-12)
   );
   --sw-hub-width: calc(
     var(--sw-hub-list-width) + var(--sw-space-group) + 1.5 * var(--sw-hub-sheet-height)
@@ -69,8 +70,8 @@
   display: flex;
   gap: var(--sw-space-inside);
   align-items: center;
-  /* 19 rows, their four headings and the page's title end above the fold of a
-     1440×800 window at this height (704px measured of the 720 under the header). */
+  /* 19 rows, their four headings and the page's title end above the sheet tabs
+     of a 1440×800 window at this height. */
   min-height: var(--sw-hub-row-height);
   padding-inline: var(--sw-space-inside);
   border-radius: var(--sw-radius);
@@ -109,7 +110,7 @@
 }
 
 /* A short window (a 13-inch laptop, 1280×720): tighter rows, so the list
-   still ends above the fold (626px measured of the 640 under the header). */
+   still ends above the sheet tabs. */
 @media (max-height: 47.49rem) and (min-width: 64rem) {
   .sw-hub-row {
     min-height: var(--sw-hub-row-height-short);

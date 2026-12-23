@@ -1,11 +1,10 @@
 import releaseFacts from "@docs/generated/release-facts.json" with { type: "json" };
 import { DOCS_TABS, type DocsTabId } from "@docs/lib/navigation.js";
-import { For, Show } from "solid-js";
+import { For } from "solid-js";
 
 import { NAVIGATION_DIALOG_ID } from "../lib/shell-ids.js";
 import { NavigationSections } from "./DocsNavigation.js";
 import { Icon } from "./Icon.js";
-import { ThemeToggle } from "./ThemeToggle.js";
 
 export const REPOSITORY_URL = "https://github.com/chh-ay/sheetwrite";
 
@@ -21,7 +20,7 @@ export interface SitePlace {
 }
 
 /**
- * The header's section links, the same five on every page. The link of the
+ * The links of the site's parts, the same five on every page. The link of the
  * page's own section is current: `page` on the section's first page, `true`
  * deeper in.
  */
@@ -57,52 +56,43 @@ export function VersionLink(props: SitePlace & { readonly class: string }) {
 }
 
 /**
- * The site's menu: the button that opens the drawer, and the drawer, a modal
- * dialog (focus trap, Escape and focus restore come from the dialog;
- * lib/shell.ts opens and closes it). The header never wraps: what a narrow
- * header has no room for is here. The drawer's head is the page header's
- * row again: its brand, the theme where search was, and the close button
- * where the menu button was (lib/shell.ts copies the brand and places them).
- * In the documentation the section's pages lead, under a row of the site's
- * sections to switch to; elsewhere the sections are the list. Release notes
- * and the source close the list.
+ * Contents: the button that opens the drawer, and the drawer, a modal dialog
+ * (focus trap, Escape and focus restore come from the dialog; lib/shell.ts
+ * opens and closes it). It lists the pages of the part the reader is in, under
+ * a row of all parts; release notes and the source close the list.
  */
-export function SiteMenu(props: SitePlace & { readonly pages?: boolean }) {
+export function SiteMenu(props: SitePlace) {
+  const listed = (): DocsTabId =>
+    props.section === undefined || props.section === "showcases" ? "learn" : props.section;
   return (
     <>
       <button
         aria-controls={NAVIGATION_DIALOG_ID}
         aria-expanded="false"
         aria-haspopup="dialog"
-        class="sw-icon-button sw-nav-toggle"
+        class="sw-contents-button"
         type="button"
       >
         <Icon name="menu" size="md" />
-        <span class="sw-visually-hidden">Menu</span>
+        <span>Contents</span>
       </button>
-      <dialog aria-label="Menu" class="sw-nav-dialog" id={NAVIGATION_DIALOG_ID}>
+      <dialog aria-label="Contents" class="sw-nav-dialog" id={NAVIGATION_DIALOG_ID}>
         <div class="sw-nav-dialog__head">
-          <ThemeToggle />
-          <button aria-label="Close menu" class="sw-icon-button sw-nav-dialog__close" type="button">
+          <span>Contents</span>
+          <button
+            aria-label="Close contents"
+            class="sw-icon-button sw-nav-dialog__close"
+            type="button"
+          >
             <Icon name="close" size="md" />
           </button>
         </div>
-        {/* Over the section's pages the sections are a row that stays put while
-            the pages scroll, so switching never needs a scroll back up. */}
-        <Show when={props.pages === true}>
-          <nav aria-label="Site" class="sw-nav-dialog__sections sw-nav-dialog__sections--row">
-            <SectionLinks activeHref={props.activeHref} section={props.section} />
-          </nav>
-        </Show>
+        {/* The parts are a row that stays put while the pages scroll. */}
+        <nav aria-label="Parts" class="sw-nav-dialog__sections">
+          <SectionLinks activeHref={props.activeHref} section={listed()} />
+        </nav>
         <div class="sw-nav-dialog__body">
-          <Show when={props.pages !== true}>
-            <nav aria-label="Site" class="sw-nav-dialog__sections">
-              <SectionLinks activeHref={props.activeHref} section={props.section} />
-            </nav>
-          </Show>
-          <Show when={props.pages === true && props.section !== undefined ? props.section : null}>
-            {(section) => <NavigationSections activeHref={props.activeHref} tab={section()} />}
-          </Show>
+          <NavigationSections activeHref={props.activeHref} tab={listed()} />
           <div class="sw-nav-dialog__more">
             <a href={releaseFacts.releasesHref}>
               Release notes

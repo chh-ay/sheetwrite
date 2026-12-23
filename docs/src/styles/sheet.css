@@ -96,14 +96,6 @@
   display: none;
 }
 
-/* Ten columns: the header's brand and controls stand on the edges the cells'
-   text stands on. */
-@media (min-width: 64rem) {
-  .sw-sheet-page .sw-header {
-    padding-inline: calc(var(--sw-header-inset) + var(--sheet-pad));
-  }
-}
-
 /* A narrow screen: four columns. The frame is the screen and a cell's text
    stands on the page's gutter. Blocks here are as tall as their text, so the
    rows are not drawn behind the page: a page draws them in the gaps between

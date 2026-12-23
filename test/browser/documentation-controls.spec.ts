@@ -244,7 +244,7 @@ test("code names still explain themselves after a visit to another page", async 
   await waitForHydration(page);
   await (await first_grid_code(page)).name.click();
   await page
-    .getByRole("navigation", { name: "Documentation" })
+    .getByRole("navigation", { name: "Getting started" })
     .getByRole("link", { name: "Installation", exact: true })
     .click();
   await expect(page).toHaveURL(INSTALLATION_URL);
