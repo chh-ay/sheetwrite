@@ -77,7 +77,6 @@ mod unfinished;
 mod value;
 mod wildcard;
 
-use rustc_hash::{FxHashMap, FxHashSet};
 #[cfg(test)]
 use std::cell::Cell;
 use std::cmp::Ordering;

@@ -28,7 +28,7 @@ pub(in crate::eval) fn order_formulas(
     }
 
     with_group_marks(index, |ranges| {
-        let mut walk = OrderWalk::new(inputs, ranges);
+        let mut walk = OrderWalk::new(inputs, results, ranges);
         walk.order = std::mem::take(&mut results.order);
         walk.order.clear();
         // Column by column, so a column whose formulas read the cell above
@@ -97,7 +97,11 @@ struct OrderWalk<'a> {
 }
 
 impl<'a> OrderWalk<'a> {
-    fn new(inputs: OrderInputs<'a>, ranges: &'a mut GroupMarks) -> Self {
+    fn new(
+        inputs: OrderInputs<'a>,
+        results: &FormulaResults,
+        ranges: &'a mut GroupMarks,
+    ) -> Self {
         let OrderInputs {
             sheets,
             slots,
@@ -118,10 +122,11 @@ impl<'a> OrderWalk<'a> {
             Some((key, id))
         };
         let start = |&(_, id): &(AbsCellKey, FormulaId)| {
-            if affected.contains(id) {
-                Progress::Waiting
-            } else {
+            let is_known = !affected.contains(id) || results.has(id);
+            if is_known && circular.contains(id) {
                 Progress::Finished(Outcome::Circular)
+            } else {
+                Progress::Waiting
             }
         };
         let (formulas, states, circular_pass) = if circular.is_empty() {
@@ -131,7 +136,7 @@ impl<'a> OrderWalk<'a> {
         } else {
             // As in Excel, a formula that reads one that showed a circular
             // reference shows it too, also when this pass does not calculate
-            // the one it reads.
+            // the one it reads, or has already.
             let outside = circular.ids().filter(|&id| !affected.contains(id));
             let formulas =
                 WalkFormulas::new(affected.ids().chain(outside).filter_map(located).collect());

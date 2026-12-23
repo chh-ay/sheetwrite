@@ -4,14 +4,13 @@
 //! They are found one by one while a walk needs them. As a list they would
 //! be one entry for each pair of a range and a spill in it.
 
-use rustc_hash::FxHashMap;
-
 use super::*;
 use crate::eval::rectangles::Rectangles;
 use crate::eval::reference::RuntimeReads;
+use crate::formula_slots::FormulaMap;
 
 /// What formulas read through OFFSET or INDIRECT when they ran last.
-pub(in crate::eval) type ChosenReads = FxHashMap<FormulaId, RuntimeReads>;
+pub(in crate::eval) type ChosenReads = FormulaMap<RuntimeReads>;
 
 #[derive(Clone, Copy)]
 pub(in crate::eval) struct SpillEdges<'a> {
@@ -98,7 +97,7 @@ impl SpillEdges<'_> {
             return &[];
         };
         self.chosen
-            .get(&formulas[position].1)
+            .get(formulas[position].1)
             .filter(|reads| self.counts == Counts::Possible || !reads.merged)
             .map_or(&[], |reads| &reads.ranges)
     }

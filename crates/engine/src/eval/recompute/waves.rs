@@ -26,6 +26,7 @@ use crate::eval::dependency::{
     circular_components, visit_direct_readers, ChosenReads, Counts, SpillEdges,
 };
 use crate::eval::rectangles::Rectangles;
+use crate::eval::reference::RuntimeReads;
 use crate::eval::*;
 use crate::formula_slots::FormulaBits;
 use crate::sorting::{key96, sort_by_key96};
@@ -211,12 +212,18 @@ impl CellStore {
 
     /// Keeps the range that each spill of the wave wanted.
     fn note_wanted_ranges(&self, waves: &mut Waves) {
-        let wanted = waves.spills.reach.iter().filter_map(|&(cells, id)| {
+        for &(cells, id) in &waves.spills.reach {
             let anchor = (cells.row_start, cells.col_start);
-            let range = self.sheets[cells.sheet].spill.attempt(anchor)?;
-            Some((spill_cells(cells.sheet, range), id))
-        });
-        waves.swing.wanted.extend(wanted);
+            let Some(range) = self.sheets[cells.sheet].spill.attempt(anchor) else {
+                continue;
+            };
+            let wanted = spill_cells(cells.sheet, range);
+            let all = &mut waves.swing.wanted;
+            let ranges = &mut all.get_or_insert(id, RuntimeReads::default()).ranges;
+            if !ranges.contains(&wanted) {
+                ranges.push(wanted);
+            }
+        }
     }
 
     /// The formulas that have to run after the last wave: `wave`, those that
@@ -230,32 +237,32 @@ impl CellStore {
     ) -> Option<FormulaWork> {
         let index = self.graph.index()?;
         let waves = results.waves();
-        // The readers of a range come once, so its last change comes first.
-        let mut changed = std::mem::take(&mut waves.changed);
-        changed.reverse();
-        let again = std::mem::take(&mut waves.again);
-        let asked = again.into_iter().filter(|&(id, by)| waves.ran_by(id, by));
-        let mut early: Vec<FormulaId> = asked.map(|(id, _)| id).collect();
-
-        let readers = Readers::new(index, &waves.chosen);
-        loop {
-            readers.visit(&changed, &mut |id, by| {
-                if results.waves().ran_by(id, by) {
-                    early.push(id);
-                }
-            });
-            changed.clear();
-            for id in early.drain(..) {
-                if results.has_to_run(id, affected) {
-                    wave.insert(id);
-                    let cell = self.formula_slots.location(id);
-                    changed.extend(cell.map(|key| (key, u32::MAX)));
-                }
+        let choosers = choosers_of(&waves.chosen);
+        let changed = std::mem::take(&mut waves.changed);
+        let mut again = std::mem::take(&mut waves.again);
+        let found_loops = std::mem::take(&mut waves.found_loops);
+        visit_direct_readers(index, &found_loops, &mut |id, clock| {
+            if !self.circular.formulas().contains(id) {
+                again.push((id, clock));
             }
-            if changed.is_empty() {
-                break;
+        });
+        let mut add_early = |id, clock| {
+            if !results.waves().ran_by(id, clock) || !results.has_to_run(id, affected) {
+                return None;
+            }
+            wave.insert(id);
+            self.formula_slots.location(id).map(CellRange::of_cell)
+        };
+
+        // The readers of a range come once, so its last change comes first.
+        let mut cells = Vec::new();
+        for (id, clock) in again {
+            if let Some(cell) = add_early(id, clock) {
+                push_cells(&mut cells, cell, u32::MAX);
             }
         }
+        cells.extend(changed.into_iter().rev());
+        self.follow_readers(&choosers, cells, &mut add_early);
 
         // Written references alone can close a loop, whatever its cells hold.
         if !wave.is_empty() && !self.circular.is_iterating() {
@@ -264,6 +271,36 @@ impl CellStore {
         }
         Some(wave)
     }
+
+    /// Calls `visit` for each formula that reads one of `cells`, by a written
+    /// reference or by one that OFFSET or INDIRECT chose, with the number beside
+    /// that cell. Goes on with the readers of the cells that `visit` returns.
+    #[inline(never)]
+    pub(super) fn follow_readers(
+        &self,
+        choosers: &Rectangles<FormulaId>,
+        mut cells: Vec<(AbsCellKey, u32)>,
+        visit: &mut dyn FnMut(FormulaId, u32) -> Option<CellRange>,
+    ) {
+        let Some(index) = self.graph.index() else {
+            return;
+        };
+        while !cells.is_empty() {
+            let mut next = Vec::new();
+            let mut visit_one = |id, number| {
+                if let Some(area) = visit(id, number) {
+                    push_cells(&mut next, area, u32::MAX);
+                }
+            };
+            for &(cell, number) in &cells {
+                for id in choosers.all_meeting(CellRange::of_cell(cell)) {
+                    visit_one(id, number);
+                }
+            }
+            visit_direct_readers(index, &cells, &mut visit_one);
+            cells = next;
+        }
+    }
 }
 
 impl Waves {
@@ -271,9 +308,9 @@ impl Waves {
         self.spill_work = 0;
         self.swing.waves += 1;
         self.swing.spills.extend(self.spills.ids());
-        if matches!(self.swing.phase(), Phase::Watched) && self.watched.is_none() {
-            self.watched = Some(ChosenReads::default());
-            self.swing.watched_from = self.clock();
+        if matches!(self.swing.phase(), Phase::Watched) {
+            let clock = self.clock();
+            self.swing.watched_from.get_or_insert(clock);
         }
     }
 }
@@ -295,12 +332,14 @@ impl FormulaResults {
     }
 }
 
-pub(super) fn cells_of(area: CellRange) -> impl Iterator<Item = AbsCellKey> {
-    let rows = area.row_start..=area.row_end;
-    rows.flat_map(move |row| {
-        let columns = area.col_start..=area.col_end;
-        columns.map(move |column| AbsCellKey::from_local(area.sheet, (row, column)))
-    })
+/// Adds each cell of `area`, with `number` beside it.
+#[inline(never)]
+pub(super) fn push_cells(cells: &mut Vec<(AbsCellKey, u32)>, area: CellRange, number: u32) {
+    for row in area.row_start..=area.row_end {
+        for column in area.col_start..=area.col_end {
+            cells.push((AbsCellKey::from_local(area.sheet, (row, column)), number));
+        }
+    }
 }
 
 pub(in crate::eval) const fn spill_cells(sheet: SheetHandle, range: SpillRange) -> CellRange {
@@ -314,38 +353,14 @@ pub(in crate::eval) const fn spill_cells(sheet: SheetHandle, range: SpillRange) 
     )
 }
 
-/// Finds the formulas that read a cell, by a written reference or by one that
-/// OFFSET or INDIRECT chose.
-pub(super) struct Readers<'a> {
-    index: &'a DepIndex,
-    choosers: Rectangles<FormulaId>,
-}
-
-impl<'a> Readers<'a> {
-    pub(super) fn new(index: &'a DepIndex, chosen: &ChosenReads) -> Self {
-        let mut choices = Vec::new();
-        for (&id, reads) in chosen {
-            choices.extend(reads.ranges.iter().map(|&range| (range, id)));
-        }
-        Self {
-            index,
-            choosers: Rectangles::new(choices),
+/// Finds the formulas that `chosen` lists by the cells of their ranges.
+#[inline(never)]
+pub(super) fn choosers_of(chosen: &ChosenReads) -> Rectangles<FormulaId> {
+    let mut choices = Vec::new();
+    for (id, reads) in chosen.iter() {
+        for &range in &reads.ranges {
+            choices.push((range, *id));
         }
     }
-
-    /// Calls `visit` for each formula that reads one of `cells`, with the number
-    /// beside that cell.
-    #[inline(never)]
-    pub(super) fn visit(
-        &self,
-        cells: &[(AbsCellKey, u32)],
-        visit: &mut dyn FnMut(FormulaId, u32),
-    ) {
-        for &(cell, number) in cells {
-            for id in self.choosers.all_meeting(CellRange::of_cell(cell)) {
-                visit(id, number);
-            }
-        }
-        visit_direct_readers(self.index, cells, visit);
-    }
+    Rectangles::new(choices)
 }

@@ -22,7 +22,7 @@ use crate::convert::usize_from_u32;
 use crate::sheet::formula_error_with_entry;
 use crate::sorting::sort_cells_row_major;
 use crate::store::CellStore;
-use crate::types::{AbsCellKey, CellRange, EvalResult, FormulaError, Value};
+use crate::types::{AbsCellKey, CellRange, EvalResult, FormulaEntry, FormulaError, Value};
 
 use super::dependency::{circular_components, ChosenReads, Counts, SpillEdges};
 use super::rectangles::Rectangles;
@@ -342,10 +342,12 @@ impl CellStore {
     fn chosen_circular_reads(&self) -> ChosenReads {
         let mut circular = FormulaWork::default();
         circular.extend(self.circular.formulas().ids());
-        let run = |id: FormulaId| {
-            if !self.formula_slots.get(id)?.reads_at_runtime() {
-                return None;
-            }
+        let reads_at_runtime = |&id: &FormulaId| {
+            let entry = self.formula_slots.get(id);
+            entry.is_some_and(FormulaEntry::reads_at_runtime)
+        };
+        let mut chosen = ChosenReads::default();
+        for id in circular.ids().filter(reads_at_runtime) {
             let mut results = FormulaResults::default();
             let mut pass = EvalPass {
                 affected: &circular,
@@ -358,9 +360,9 @@ impl CellStore {
                 ranges: cells.map(CellRange::of_cell).collect(),
                 merged: false,
             };
-            Some((id, reads))
-        };
-        circular.ids().filter_map(run).collect()
+            chosen.get_or_insert(id, reads);
+        }
+        chosen
     }
 
     pub(super) fn formula_ids<'a>(

@@ -1,14 +1,14 @@
 //! The state of a pass while its spills run in waves.
 
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 
 use super::spill_holders::HeldBefore;
-use super::spill_loops::Swing;
+use super::spill_loops::{Phase, Swing};
 use super::waves::WaveSpills;
 use crate::eval::dependency::ChosenReads;
 use crate::eval::random::RandomSource;
 use crate::eval::reference::{finish_runtime_reads, start_runtime_reads, RuntimeReads};
-use crate::formula_slots::{FormulaBits, FormulaId, FormulaWork};
+use crate::formula_slots::{FormulaBits, FormulaId, FormulaMap, FormulaWork};
 use crate::sheet_handle::SheetHandle;
 use crate::spill::VacatedSpill;
 use crate::types::{AbsCellKey, FormulaEntry};
@@ -33,13 +33,15 @@ pub(crate) struct Waves {
     /// the last formula, by its `clock`, that doesn't know it yet.
     pub(super) changed: Vec<(AbsCellKey, u32)>,
     pub(super) again: Vec<(FormulaId, u32)>,
+    /// The spills that turned out to read their own cells. As in Excel, whoever
+    /// reads one by a written reference is on the loop too, whatever its formula
+    /// makes of the error.
+    pub(super) found_loops: Vec<(AbsCellKey, u32)>,
 
     pub(super) chosen: ChosenReads,
-    /// Everything formulas chose since the waves are watched for a swing.
-    pub(super) watched: Option<ChosenReads>,
     /// Where the random numbers of a formula start. It draws the same ones
     /// each time it runs in a pass, or a size drawn anew would never settle.
-    seeds: FxHashMap<FormulaId, u64>,
+    seeds: FormulaMap<u64>,
 
     /// Whether a formula ran twice, or a wave had a loop among the cells that
     /// its spills may fill. Without either no loop changed a cell.
@@ -92,8 +94,9 @@ impl Waves {
         random: &RandomSource,
     ) -> RecordedRun {
         let enclosing_draws = entry.volatile().then(|| {
-            let seed = *self.seeds.entry(id).or_insert_with(|| random.next_seed());
-            random.replace_state(seed)
+            let known = self.seeds.get(id).copied();
+            let seed = known.unwrap_or_else(|| random.next_seed());
+            random.replace_state(*self.seeds.get_or_insert(id, seed))
         });
         RecordedRun {
             id,
@@ -108,15 +111,19 @@ impl Waves {
         }
 
         let reads = finish_runtime_reads(run.enclosing);
-        if reads.ranges.is_empty() {
-            self.chosen.remove(&run.id);
+        if reads.ranges.is_empty() && self.chosen.get(run.id).is_none() {
             return;
         }
-        if let Some(watched) = &mut self.watched {
-            let all = watched.entry(run.id).or_default();
+        if matches!(self.swing.phase(), Phase::Watched) {
+            let all = self
+                .swing
+                .chosen
+                .get_or_insert(run.id, RuntimeReads::default());
             all.ranges.extend(&reads.ranges);
             all.merged |= reads.merged;
         }
-        self.chosen.insert(run.id, reads);
+        *self
+            .chosen
+            .get_or_insert(run.id, RuntimeReads::default()) = reads;
     }
 }

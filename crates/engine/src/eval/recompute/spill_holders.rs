@@ -12,16 +12,14 @@
 //! it keeps them, and the edit then brings the mark that makes this so for all.
 
 use super::*;
-use crate::formula_slots::FormulaBits;
+use crate::formula_slots::{FormulaBits, FormulaMap};
 use crate::types::CellKey;
 
 /// What decided, before the pass changed it, which spill holds a cell.
 #[derive(Default)]
 pub(super) struct HeldBefore {
-    /// The range each resized spill had before an own edit, `None` for a new one, and
-    /// where each anchor's is.
-    ranges: Vec<Option<SpillRange>>,
-    resized: FxHashMap<AbsCellKey, usize>,
+    /// The range each resized spill had before an own edit, `None` for a new one.
+    resized: FormulaMap<Option<SpillRange>>,
     /// The marked spills, read when a spill first wants another's cells.
     marked: Option<FormulaBits>,
 }
@@ -116,7 +114,7 @@ impl CellStore {
             // A pivot table's output has no formula, and gives way to no spill.
             rank(anchor).is_some_and(|holder| own < Some(holder))
                 && !(self.keeps_spill_holders
-                    && waves.held_before.met(key.sheet, anchor, range, data))
+                    && waves.held_before.met(anchor, range, data))
         });
         waves.held_before.marked = Some(marked);
         if !all_give_way {
@@ -144,33 +142,31 @@ impl CellStore {
         let cleared = data.spill.clear(anchor, &mut data.cells);
 
         self.run_spills_again(holder.sheet, waiting, waves);
-        waves.held_before.note_resize(holder, Some(range));
+        self.note_resize(holder, Some(range), waves);
         self.note_spill_change(holder, cleared, clock, waves);
+    }
+
+    /// Keeps the range `anchor` had before the pass, when its spill first changes.
+    pub(super) fn note_resize(
+        &self,
+        anchor: AbsCellKey,
+        before: Option<SpillRange>,
+        waves: &mut Waves,
+    ) {
+        if let Some(id) = self.formula_id(anchor) {
+            waves.held_before.resized.get_or_insert(id, before);
+        }
     }
 }
 
 impl HeldBefore {
-    /// Keeps the range `anchor` had before the pass, when its spill first changes.
-    pub(super) fn note_resize(&mut self, anchor: AbsCellKey, before: Option<SpillRange>) {
-        let place = self.ranges.len();
-        if *self.resized.entry(anchor).or_insert(place) == place {
-            self.ranges.push(before);
-        }
-    }
-
     /// Whether the spill of `anchor` held one of the cells `wanted` before the pass.
-    fn met(
-        &self,
-        sheet: SheetHandle,
-        anchor: CellKey,
-        wanted: SpillRange,
-        data: &SheetData,
-    ) -> bool {
+    fn met(&self, anchor: CellKey, wanted: SpillRange, data: &SheetData) -> bool {
         let Some(range) = data.spill.attempt(anchor) else {
             return false;
         };
-        let resized = self.resized.get(&AbsCellKey::from_local(sheet, anchor));
-        let Some(before) = resized.map_or(Some(range), |&place| self.ranges[place]) else {
+        let resized = data.formulas.id(anchor).and_then(|id| self.resized.get(id));
+        let Some(before) = resized.copied().unwrap_or(Some(range)) else {
             return false;
         };
 

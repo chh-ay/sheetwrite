@@ -1,11 +1,12 @@
 //! Loops that close through the cells of a spill: how they are found, and what
 //! their spills show.
 
-use super::waves::{cells_of, spill_cells, Readers, WaveSpills};
+use super::waves::{choosers_of, push_cells, spill_cells, WaveSpills};
 use crate::eval::dependency::{circular_components, ChosenReads, Counts, SpillEdges};
 use crate::eval::rectangles::Rectangles;
+use crate::eval::reference::RuntimeReads;
 use crate::eval::*;
-use crate::graph::DirtyRect;
+use crate::formula_slots::FormulaBits;
 
 /// A loop that closes through the cells of a spill.
 pub(super) struct SpillLoop {
@@ -22,10 +23,11 @@ pub(super) struct SpillLoop {
 pub(super) struct Swing {
     pub(super) waves: usize,
     pub(super) spills: FormulaWork,
-    /// When the waves came to be watched, and each range that a spill wanted
-    /// since.
-    pub(super) watched_from: u32,
-    pub(super) wanted: FxHashSet<(CellRange, FormulaId)>,
+    /// The clock when the waves came to be watched. Since then, every range that a
+    /// spill wanted, and everything that formulas chose.
+    pub(super) watched_from: Option<u32>,
+    pub(super) wanted: ChosenReads,
+    pub(super) chosen: ChosenReads,
 }
 
 pub(super) enum Phase {
@@ -57,33 +59,32 @@ impl CellStore {
         // A loop that gives what its cells show already changes none of them. It
         // needs a new reference to close it: one of a formula that was just
         // written, or one that OFFSET or INDIRECT chose.
-        let has_new_edges = waves.has_new_formulas || self.chose_a_formula(&waves.chosen);
+        let has_new_edges = waves.has_new_formulas || waves.chosen.iter().next().is_some();
         if !std::mem::take(&mut waves.may_loop) && !has_new_edges {
             return Vec::new();
         }
 
-        let ran: Vec<FormulaId> = waves.ran.ids().collect();
-        if !ran.iter().any(|&id| self.held_cells(id).is_some()) {
-            return Vec::new();
-        }
         // Those that use a spill didn't run when its cells stayed as they were.
         let mut candidates = FormulaWork::default();
-        candidates.extend(ran.iter().copied());
         if has_new_edges {
-            self.add_all_readers(ran, waves, &mut candidates);
+            self.add_with_readers(waves.ran.ids(), waves, &mut candidates);
+        } else {
+            candidates.extend(waves.ran.ids());
         }
 
         let mut filled = Vec::new();
         for id in candidates.ids() {
             filled.extend(self.held_cells(id).map(|cells| (cells, id)));
         }
+        if filled.is_empty() {
+            return Vec::new();
+        }
         let edges = SpillEdges {
             reach: &Rectangles::new(filled),
             chosen: &waves.chosen,
             counts: Counts::ProvenOfOthers,
         };
-        let holding: FxHashSet<FormulaId> = edges.reach.values().collect();
-        self.loops_among(candidates, edges, waves, &|id| holding.contains(&id))
+        self.loops_among(candidates, edges, waves, &FormulaWork::default())
     }
 
     /// Whether a dirty cell of the `seeds` sheets holds a formula.
@@ -97,25 +98,6 @@ impl CellStore {
         })
     }
 
-    /// Whether one of the `chosen` ranges holds a formula or a cell of a spill.
-    fn chose_a_formula(&self, chosen: &ChosenReads) -> bool {
-        let mut ranges = chosen.values().flat_map(|reads| &reads.ranges);
-        ranges.any(|range| {
-            let data = &self.sheets[range.sheet];
-            let rect = DirtyRect {
-                row_start: range.row_start,
-                col_start: range.col_start,
-                row_end: range.row_end,
-                col_end: range.col_end,
-            };
-            let mut meets_spill = false;
-            data.spill
-                .for_each_anchor_intersecting(&[rect], |_| meets_spill = true);
-            let mut formulas = data.formulas.iter_in(rect, &self.formula_slots);
-            meets_spill || formulas.next().is_some()
-        })
-    }
-
     /// The cells that the spill `id` fills, its own among them.
     pub(in crate::eval) fn held_cells(&self, id: FormulaId) -> Option<CellRange> {
         let key = self.formula_slots.location(id)?;
@@ -123,45 +105,47 @@ impl CellStore {
         Some(spill_cells(key.sheet, range))
     }
 
-    /// Adds to `found` every formula that uses one of `added`, directly or
-    /// through others.
-    fn add_all_readers(&self, mut added: Vec<FormulaId>, waves: &Waves, found: &mut FormulaWork) {
-        let Some(index) = self.graph.index() else {
-            return;
+    /// Adds `ids` to `found`, and every formula that uses one of them, directly
+    /// or through others.
+    fn add_with_readers(
+        &self,
+        ids: impl Iterator<Item = FormulaId>,
+        waves: &Waves,
+        found: &mut FormulaWork,
+    ) {
+        let area_of = |id| {
+            let own = self.formula_slots.location(id).map(CellRange::of_cell);
+            self.held_cells(id).or(own)
         };
-        let readers = Readers::new(index, &waves.chosen);
-        while !added.is_empty() {
-            let mut cells = Vec::new();
-            for id in added.drain(..) {
-                let own = self.formula_slots.location(id).map(CellRange::of_cell);
-                let area = self.held_cells(id).or(own);
-                cells.extend(area.into_iter().flat_map(cells_of).map(|cell| (cell, 0)));
+        let mut cells = Vec::new();
+        for id in ids.filter(|&id| found.insert(id)) {
+            if let Some(area) = area_of(id) {
+                push_cells(&mut cells, area, 0);
             }
-            readers.visit(&cells, &mut |id, _| {
-                if found.insert(id) {
-                    added.push(id);
-                }
-            });
         }
+        self.follow_readers(&choosers_of(&waves.chosen), cells, &mut |id, _| {
+            area_of(id).filter(|_| found.insert(id))
+        });
     }
 
     /// The spills that never settle: in a loop of everything they and their
     /// readers wanted while the waves were watched.
-    pub(super) fn swinging_spills(&self, spills: &WaveSpills, waves: &Waves) -> Vec<SpillLoop> {
-        let swing = &waves.swing;
-        let mut chosen = waves.watched.clone().unwrap_or_default();
-        for &(range, id) in &swing.wanted {
-            chosen.entry(id).or_default().ranges.push(range);
+    pub(super) fn swinging_spills(&self, spills: &WaveSpills, waves: &mut Waves) -> Vec<SpillLoop> {
+        let mut chosen = std::mem::take(&mut waves.swing.chosen);
+        for (id, wanted) in waves.swing.wanted.iter() {
+            let all = chosen.get_or_insert(*id, RuntimeReads::default());
+            all.ranges.extend(&wanted.ranges);
         }
         let edges = SpillEdges {
-            reach: &Rectangles::new(swing.wanted.iter().copied().collect()),
+            reach: &choosers_of(&waves.swing.wanted),
             chosen: &chosen,
             counts: Counts::ProvenOfOthers,
         };
+        let watched_from = waves.swing.watched_from.unwrap_or_default();
         let ran = waves.ran.ids();
         let mut still_ran = FormulaWork::default();
-        still_ran.extend(ran.filter(|&id| !waves.ran_by(id, swing.watched_from)));
-        let loops = self.loops_among(still_ran, edges, waves, &|id| swing.spills.contains(id));
+        still_ran.extend(ran.filter(|&id| !waves.ran_by(id, watched_from)));
+        let loops = self.loops_among(still_ran, edges, waves, &waves.swing.spills);
         if !loops.is_empty() {
             return loops;
         }
@@ -174,15 +158,16 @@ impl CellStore {
         alone.collect()
     }
 
-    /// The loops with a spill among the formulas `ran`, without those that
-    /// already show a loop: they read nothing any more.
+    /// The loops among the formulas `ran` with one of the `spills`, or with one
+    /// that has cells in `edges`, without those that already show a loop: they
+    /// read nothing any more.
     #[inline(never)]
     fn loops_among(
         &self,
         ran: FormulaWork,
         edges: SpillEdges<'_>,
         waves: &Waves,
-        is_spill: &dyn Fn(FormulaId) -> bool,
+        spills: &FormulaWork,
     ) -> Vec<SpillLoop> {
         let Some(index) = self.graph.index() else {
             return Vec::new();
@@ -192,17 +177,21 @@ impl CellStore {
         let components =
             circular_components(&self.formula_slots, index, &open, &open, Some(edges));
 
-        let holding: FxHashSet<FormulaId> = edges.reach.values().collect();
+        let mut holding = FormulaBits::default();
+        for id in edges.reach.values() {
+            holding.insert(id);
+        }
         let mut loops = Vec::new();
         for (members, _) in components.iter().filter(|&(_, is_loop)| is_loop) {
             let formulas: Vec<FormulaId> = self.formula_ids(members).collect();
-            let mut spills = formulas.clone();
-            spills.retain(|&id| is_spill(id));
-            if !spills.is_empty() {
+            let has_ranges = formulas.iter().any(|&id| holding.contains(id));
+            let mut of_loop = formulas.clone();
+            of_loop.retain(|&id| spills.contains(id) || holding.contains(id));
+            if !of_loop.is_empty() {
                 loops.push(SpillLoop {
-                    has_ranges: spills.iter().any(|id| holding.contains(id)),
                     formulas,
-                    spills,
+                    spills: of_loop,
+                    has_ranges,
                 });
             }
         }
@@ -219,7 +208,6 @@ impl CellStore {
     ) {
         let waves = results.waves();
         waves.swing = Swing::default();
-        waves.watched = None;
         // A loop behind one that iterates now has to read its new values first,
         // and is found again.
         let mut behind = FormulaWork::default();
@@ -242,7 +230,7 @@ impl CellStore {
                 if formulas.iter().any(|&id| behind.contains(id)) {
                     continue;
                 }
-                self.add_all_readers(formulas.clone(), waves, &mut behind);
+                self.add_with_readers(formulas.iter().copied(), waves, &mut behind);
                 self.iterate_spill_loop(&spill_loop, limits, results, affected);
             } else {
                 self.show_loop(&spill_loop, results);
@@ -332,22 +320,24 @@ impl CellStore {
         affected: &FormulaWork,
         results: &mut FormulaResults,
     ) -> bool {
-        let before = self.spilled_values(id);
+        let (area_before, before) = self.spilled_values(id);
         results.unsettle(id);
         results.waves().spill_work = 0;
         self.run_spill(id, affected, results);
-        let after = self.spilled_values(id);
+        let (area, after) = self.spilled_values(id);
         let mut cells = before.iter().zip(&after);
-        before.len() == after.len()
-            && cells.all(|(last, next)| last.0 == next.0 && !limits.moved(&last.1, &next.1))
+        area == area_before && !cells.any(|(last, next)| limits.moved(last, next))
     }
 
-    /// The cells that the spill `id` fills, with their values.
-    fn spilled_values(&self, id: FormulaId) -> Vec<(AbsCellKey, Value)> {
-        let cells = self.held_cells(id).into_iter().flat_map(cells_of);
-        cells
-            .map(|cell| (cell, self.starting_value(cell)))
-            .collect()
+    /// The cells that the spill `id` fills, and their values.
+    fn spilled_values(&self, id: FormulaId) -> (Option<CellRange>, Vec<Value>) {
+        let area = self.held_cells(id);
+        let mut cells = Vec::new();
+        if let Some(range) = area {
+            push_cells(&mut cells, range, 0);
+        }
+        let values = cells.iter().map(|&(cell, _)| self.starting_value(cell));
+        (area, values.collect())
     }
 
     fn note_result_change(&mut self, id: FormulaId, waves: &mut Waves) {

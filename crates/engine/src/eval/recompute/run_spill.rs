@@ -32,7 +32,7 @@ impl CellStore {
                 .spill
                 .installed(anchor.key.local());
             let own = held.map(|range| spill_cells(anchor.key.sheet, range));
-            let chosen = waves.chosen.get(&anchor.id);
+            let chosen = waves.chosen.get(anchor.id);
             let reads_itself = own.is_some_and(|cells| {
                 self.reads_written(anchor.id, cells)
                     || chosen.is_some_and(|reads| reads.ranges.iter().any(|&at| cells.meets(at)))
@@ -104,6 +104,9 @@ impl CellStore {
             || self.sheets[key.sheet].spill.attempt(local).is_some();
         let shows_other = counts && shown_before != Some(shown);
         self.record_anchor_changes(key, changed, shows_other, waves);
+        if shown == CIRCULAR_MARK {
+            waves.found_loops.push((key, u32::MAX));
+        }
 
         if self.held_cells(id).is_none() {
             self.finish_formula(id, value, affected, results);
@@ -267,7 +270,7 @@ impl CellStore {
         cells.extend(changed);
         let is_resized = installed_range != vacated_range;
         if self.keeps_spill_holders && is_resized {
-            waves.held_before.note_resize(key, vacated_range);
+            self.note_resize(key, vacated_range, waves);
         }
         if is_resized || shows_other || !cells.is_empty() {
             self.note_spill_change(key, cells, waves.clock(), waves);
