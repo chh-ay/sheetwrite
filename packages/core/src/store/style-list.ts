@@ -1,11 +1,21 @@
 import type { CellStore } from "@sheetwrite/wasm";
 
+import type { Column } from "../types/cell.js";
 import type { WorkbookThemeColors } from "../types/document.js";
 import type { PaintedStyle } from "../types/painted-style.js";
 import type { Style } from "../types/style.js";
 
 /** The place has no format of its own, so it shows that of its column. */
 export const NOT_LISTED = 0;
+/** The place has a format of its own, and it is the workbook's plain one. */
+const PLAIN = 1;
+
+/** A column's number, for as long as the column has these two. */
+interface ColumnNumber {
+  readonly style: Style | undefined;
+  readonly code: string | undefined;
+  readonly number: number;
+}
 
 type StyleCalls = Pick<
   CellStore,
@@ -20,15 +30,38 @@ export class StyleList {
   readonly #engine: () => StyleCalls;
   readonly #styles = new Map<number, Style>();
   readonly #painted = new Map<number, PaintedStyle>();
+  #columns = new WeakMap<Column, ColumnNumber>();
   #theme: string | undefined;
+  /** The highest number so far. */
+  #last = PLAIN;
 
   constructor(engine: () => StyleCalls) {
     this.#engine = engine;
   }
 
   /** The number of a cell's whole format. Throws where a property isn't valid. */
-  numberOf(format: Style | undefined): number {
-    return format === undefined ? NOT_LISTED : this.#engine().styleNumber(JSON.stringify(format));
+  numberOf(format: Style | null | undefined): number {
+    if (format == null) return NOT_LISTED;
+    return this.#given(this.#engine().styleNumber(JSON.stringify(format)));
+  }
+
+  /** What to store in a cell of `column`: a plain cell needs no format where the column has none. */
+  stored(number: number, column: Column | undefined): number {
+    return number === PLAIN && this.ofColumn(column) === NOT_LISTED ? NOT_LISTED : number;
+  }
+
+  /** What the cells of `column` show that have no format of their own. */
+  ofColumn(column: Column | undefined): number {
+    if (column === undefined) return NOT_LISTED;
+
+    const { cellStyle: style, numberFormat: code } = column;
+    const known = this.#columns.get(column);
+    if (known?.style === style && known?.code === code) return known?.number ?? NOT_LISTED;
+
+    const format = code === undefined ? style : { ...style, numberFormat: { code } };
+    const number = this.numberOf(format);
+    this.#columns.set(column, { style, code, number });
+    return number;
   }
 
   /**
@@ -36,7 +69,28 @@ export class StyleList {
    * its own number, or that of its column.
    */
   changed(shown: Uint32Array, change: Style): Uint32Array {
-    return this.#engine().changedStyles(shown, JSON.stringify(change));
+    const changed = this.#engine().changedStyles(shown, JSON.stringify(change));
+    for (const number of changed) this.#given(number);
+    return changed;
+  }
+
+  /** The format that a cell has of its own. */
+  own(number: number): Style | null {
+    return number === NOT_LISTED ? null : this.get(number);
+  }
+
+  /** Every style by its number, the plain one for {@link NOT_LISTED}. */
+  all(): Style[] {
+    return JSON.parse(this.#engine().stylesAsJson(this.#numbers()));
+  }
+
+  allPainted(): PaintedStyle[] {
+    return this.painted(this.#numbers());
+  }
+
+  /** How many numbers there are, {@link NOT_LISTED} included. */
+  get size(): number {
+    return this.#last + 1;
   }
 
   get(number: number): Style {
@@ -70,5 +124,16 @@ export class StyleList {
   clear(): void {
     this.#styles.clear();
     this.#painted.clear();
+    this.#columns = new WeakMap();
+    this.#last = PLAIN;
+  }
+
+  #numbers(): Uint32Array {
+    return Uint32Array.from({ length: this.size }, (_, number) => number);
+  }
+
+  #given(number: number): number {
+    this.#last = Math.max(this.#last, number);
+    return number;
   }
 }

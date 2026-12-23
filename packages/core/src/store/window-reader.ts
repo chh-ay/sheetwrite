@@ -1,7 +1,6 @@
 import type { CellStore, SourceSnapshot, WindowView } from "@sheetwrite/wasm";
 
 import { cellErrorCode } from "../cell-error.js";
-import { cellLook } from "../cell-look.js";
 import type { ConditionalPaint } from "../conditional-draw.js";
 import {
   isFormulaPredicate,
@@ -19,14 +18,17 @@ import {
   pivotLabelFormat,
   pivotNeedsRowDepths,
 } from "../pivot-labels.js";
-import type { StyleDictionary } from "../style-dictionary.js";
-import type { CellErrorCode, CellScalar, CellStyle, ConditionalFormatRule } from "../types/cell.js";
+import type { CellErrorCode, CellScalar, ConditionalFormatRule } from "../types/cell.js";
 import type { Range, SheetId } from "../types/coordinates.js";
+import type { PaintedStyle } from "../types/painted-style.js";
 import type { PivotDefinition } from "../types/pivot.js";
 import type { ResourceOwnerBytes, VisibleWindowView } from "../types/store.js";
+import type { Style } from "../types/style.js";
 import { utf8ByteLength } from "../utf8.js";
 import { pivotStatusAt } from "./pivot-status.js";
 import type { SheetRegistry } from "./sheet-registry.js";
+import { NOT_LISTED, type StyleList } from "./style-list.js";
+import { WindowStyles } from "./window-styles.js";
 import {
   ERROR_SENTINELS,
   KIND_BOOL,
@@ -65,7 +67,7 @@ const WINDOW_SCRATCH_MAX_REUSE = 65_536;
 const UTF8_DECODER = new TextDecoder();
 /** First size of the buffer a sheet's formula UTF-8 collects in; it doubles as it fills. */
 const INITIAL_SOURCE_BYTES = 4_096;
-const DEFAULT_HYPERLINK_STYLE: CellStyle = { color: "#0563C1", underline: true };
+const LINK_LOOK = { color: "#0563c1", underline: true };
 /** The formula a rule is sent as while the formulas of its kind load: it holds nowhere. */
 const NEVER_HOLDS = "=FALSE";
 
@@ -109,7 +111,7 @@ export interface RectangleSnapshot {
   /** Style dictionary slot per cell; index into {@link styles}. */
   readonly styleIds: Uint32Array;
   /** Style dictionary shared by every cell of the rectangle. */
-  readonly styles: readonly CellStyle[];
+  readonly styles: readonly (Style | null)[];
 }
 
 /** Validates the internal packed layout before exposing zero-copy owned-buffer views. */
@@ -230,7 +232,8 @@ function align_to8(value: number): number {
 export interface PersistedCellView {
   readonly coordinates: Uint32Array;
   readonly values: readonly CellScalar[];
-  readonly styles: readonly CellStyle[];
+  /** Each cell's own format. */
+  readonly styles: readonly (Style | null)[];
   readonly formulaOffsets: Uint32Array;
   readonly formulaSources: readonly string[];
   /** The typed error constant of each cell that holds one, by its offset. */
@@ -248,7 +251,11 @@ interface VisibleWindowResourceMetrics {
   readonly ffiOutputAllocationEvents: number;
 }
 
-export type InstrumentedVisibleWindowView = VisibleWindowView & VisibleWindowResourceMetrics;
+export type InstrumentedVisibleWindowView = VisibleWindowView &
+  VisibleWindowResourceMetrics & {
+    /** The number behind each of the first `styles`; what is only drawn comes after them. */
+    readonly styleNumbers: readonly number[];
+  };
 
 /** Owns packed-window decoding, caches, and reusable viewport scratch. */
 export class StoreWindowReader {
@@ -270,7 +277,7 @@ export class StoreWindowReader {
   constructor(
     private wasm: CellStore,
     private readonly sheets: SheetRegistry,
-    private readonly styles: StyleDictionary,
+    private readonly styles: StyleList,
     /** Loads the engine code that calls so far asked for. */
     private readonly load_missing_code: () => void,
   ) {
@@ -316,7 +323,7 @@ export class StoreWindowReader {
     const packed = this.wasm.persistedCellData(this.sheets.handleOf(sheet));
     const coordinates: number[] = [];
     const values: CellScalar[] = [];
-    const styles: CellStyle[] = [];
+    const styles: (Style | null)[] = [];
     const formula_offsets: number[] = [];
     const formula_sources: string[] = [];
     // Each distinct pool string crosses from WASM once; text cells repeat a few strings.
@@ -368,7 +375,7 @@ export class StoreWindowReader {
         values[offset] = error;
         errors.set(offset, error);
       }
-      styles.push(this.styles.get(style_id));
+      styles.push(this.styles.own(style_id));
 
       if (kind === KIND_STRING && string_id >= 0) {
         if (!Number.isSafeInteger(string_id)) {
@@ -668,15 +675,23 @@ export class StoreWindowReader {
       }
     }
 
-    const window_styles = this.styles_from(style_dict);
-    const overlay = { rows, cols, order, styleIds: style_ids, styles: window_styles };
-    this.merge_hyperlink_styles(overlay, sheet);
-    this.merge_pivot_formats(overlay, sheet);
+    const { columns } = this.sheets.sheetMeta(sheet);
+    const shown_columns = cols.map((col) => columns[col]);
+    const window_styles = new WindowStyles(this.styles, style_ids, style_dict, shown_columns);
+    const area = { rows, cols, order, cellCount: style_ids.length };
+    this.add_pivot_formats(area, window_styles, sheet);
 
     // Only reading a rule shows which engine families its formula needs.
     if (has_cond_rules) this.load_missing_code();
-    if (has_cond_rules && decoded.condMatches.length > 0) {
-      this.merge_cond_matches(sheet, decoded, conditional_values, window_styles);
+    const has_matches = has_cond_rules && decoded.condMatches.length > 0;
+    const drawn = has_matches
+      ? this.add_rule_styles(sheet, decoded, conditional_values, window_styles)
+      : [];
+
+    const looks: ConditionalLook[] = window_styles.painted();
+    if (apply_conditional_rules) this.add_link_looks(area, style_ids, looks, sheet);
+    for (const { cell, look } of drawn) {
+      style_ids[cell] = looks.push({ ...looks[style_ids[cell]!]!, ...look }) - 1;
     }
 
     return {
@@ -685,7 +700,8 @@ export class StoreWindowReader {
       cols,
       values,
       styleIds: style_ids,
-      styles: window_styles,
+      styles: looks,
+      styleNumbers: window_styles.numbers,
       valueKinds: kinds,
       numberValues: numbers,
       stringPoolEpoch: string_pool_epoch,
@@ -831,7 +847,8 @@ export class StoreWindowReader {
       }
     }
 
-    return { values, styleIds: style_ids, styles: this.styles_from(style_dict) };
+    const styles = Array.from(style_dict, (number) => this.styles.own(number));
+    return { values, styleIds: style_ids, styles };
   }
 
   resourceOwners(): ResourceOwnerBytes[] {
@@ -921,14 +938,6 @@ export class StoreWindowReader {
       this.values_scratch = [];
     }
     return values;
-  }
-
-  private styles_from(style_dict: Uint32Array): CellStyle[] {
-    const styles: CellStyle[] = new Array(style_dict.length);
-    for (let index = 0; index < style_dict.length; index++) {
-      styles[index] = this.styles.get(style_dict[index]!);
-    }
-    return styles;
   }
 
   private sync_conditional_rules(sheet: SheetId, handle: number): number {
@@ -1083,46 +1092,35 @@ export class StoreWindowReader {
    * field is its offset modulo the number of value fields. Each row and
    * column field's source format covers its labels, as Excel shows them.
    */
-  private merge_pivot_formats(window: StyleOverlayWindow, sheet: SheetId): void {
+  private add_pivot_formats(area: WindowArea, styles: WindowStyles, sheet: SheetId): void {
     const pivots = this.sheets.sheetMeta(sheet).pivots ?? [];
     if (pivots.length === 0) return;
 
     const status = this.wasm.pivotStatus(this.sheets.handleOf(sheet));
-    const merged = new Map<string, number>();
-    const with_format = (base: CellStyle | undefined, number_format: string): CellStyle => ({
-      ...base,
-      numberFormat: number_format,
-    });
+    const add_format = (cell: number, code: string | undefined): void => {
+      if (code) styles.change(cell, `format ${code}`, { numberFormat: { code } });
+    };
     pivots.forEach((pivot, index) => {
       const record = pivotStatusAt(status, index);
       if (!record || record.error !== 0 || record.rows === 0) return;
       const last = [record.row + record.rows - 1, record.col + record.cols - 1] as const;
-      const shown = window_data_rows(window, record.row, last[0]);
+      const shown = window_data_rows(area, record.row, last[0]);
       if (shown === null) return;
 
       const formats = pivot.values.map(pivotValueNumberFormat);
       const first_col = record.col + record.labelCols;
       if (formats.some(Boolean)) {
-        overlay_rect(
-          window,
-          merged,
-          [record.row + record.headerRows, first_col],
-          last,
-          (_row, col) => formats[(col - first_col) % formats.length],
-          with_format,
+        const first = [record.row + record.headerRows, first_col] as const;
+        each_cell(area, first, last, (cell, _row, col) =>
+          add_format(cell, formats[(col - first_col) % formats.length]),
         );
       }
 
       const output_rows = { start: shown.first - record.row, end: shown.last - record.row + 1 };
       const label_at = this.pivotLabelFormats(sheet, index, pivot, record, output_rows);
       if (label_at === null) return;
-      overlay_rect(
-        window,
-        merged,
-        [record.row, record.col],
-        last,
-        (row, col) => label_at(row - record.row, col - record.col),
-        with_format,
+      each_cell(area, [record.row, record.col], last, (cell, row, col) =>
+        add_format(cell, label_at(row - record.row, col - record.col)),
       );
     });
   }
@@ -1173,107 +1171,113 @@ export class StoreWindowReader {
     const column = this.sheets.find(sheet)?.columns[col];
     if (column === undefined) return undefined;
 
-    const style_id = this.wasm.cellStyleId(this.sheets.handleOf(sheet), row, col);
-    return cellLook(column, this.styles.get(style_id)).numberFormat;
+    const own = this.wasm.cellStyleId(this.sheets.handleOf(sheet), row, col);
+    const number = own === NOT_LISTED ? this.styles.ofColumn(column) : own;
+    return this.styles.painted(Uint32Array.of(number))[0]?.numberFormat;
   }
 
-  private merge_hyperlink_styles(window: StyleOverlayWindow, sheet: SheetId): void {
-    const merged = new Map<string, number>();
-    for (const hyperlink of this.sheets.sheetMeta(sheet).hyperlinks ?? []) {
-      for (const { start, end } of hyperlink.ranges) {
-        overlay_rect(
-          window,
-          merged,
-          [start.row, start.col],
-          [end.row, end.col],
-          () => "link",
-          // The cell's own font, as in an XLSX file, wins over the usual look of a link.
-          (base) => ({ ...DEFAULT_HYPERLINK_STYLE, ...base }),
-        );
+  /** The cell's own font, as in an XLSX file, wins over the usual look of a link. */
+  private add_link_looks(
+    area: WindowArea,
+    places: Uint32Array,
+    looks: PaintedStyle[],
+    sheet: SheetId,
+  ): void {
+    const linked = new Map<number, number>();
+    for (const { ranges } of this.sheets.sheetMeta(sheet).hyperlinks ?? []) {
+      for (const { start, end } of ranges) {
+        each_cell(area, [start.row, start.col], [end.row, end.col], (cell) => {
+          const place = places[cell]!;
+          let with_link = linked.get(place);
+          if (with_link === undefined) {
+            with_link = looks.push({ ...LINK_LOOK, ...looks[place]! }) - 1;
+            linked.set(place, with_link);
+          }
+          places[cell] = with_link;
+        });
       }
     }
   }
 
   /**
-   * Restyle the cells conditional-format rules hold at: each matched rule's
-   * style, the colour of a colour scale, and the bar or icon of a data bar
-   * or icon set, the earlier rule winning a field two rules set.
+   * Changes the look of the cells that conditional-format rules hold at. Where two rules
+   * set the same property, the earlier one wins. Returns what colour scales, data bars
+   * and icon sets draw: that depends on each value, so it is no style of the workbook.
    */
-  private merge_cond_matches(
+  private add_rule_styles(
     sheet: SheetId,
     window: DecodedPackedWindow,
     conditional_values: Float64Array,
-    styles: ConditionalCellStyle[],
-  ): void {
+    styles: WindowStyles,
+  ): { cell: number; look: DrawnLook }[] {
     const rules = this.rules_of(sheet).filter((rule) => rule.range.sheet === sheet);
-    const { condActive: active, condMatches: matches, styleIds: style_ids, numbers } = window;
+    const { condActive: active, condMatches: matches, numbers } = window;
     const words = Math.ceil(active.length / 32);
     // Each active scale's resolved thresholds, by its place among the active rules.
     const painter = conditionalPaint.loaded;
     const thresholds = painter ? painter.activeThresholds(rules, active, conditional_values) : [];
 
-    // A cell's merged style depends on its value only where a scale holds.
-    const has_scales = thresholds.some(Boolean);
-    const contributions = (cell_masks: Uint32Array, value: number): ConditionalCellStyle[] => {
-      const parts: ConditionalCellStyle[] = [];
-      cell_masks.forEach((mask, word) => {
-        for (let bit = 0; bit < 32 && mask >>> bit !== 0; bit++) {
-          if (((mask >>> bit) & 1) === 0) continue;
-          const local = word * 32 + bit;
-          parts.push(
-            rule_contribution(rules[active[local] ?? -1], thresholds[local], value, painter),
-          );
+    const drawn: { cell: number; look: DrawnLook }[] = [];
+    for (let cell = 0; cell < styles.places.length; cell++) {
+      let look: DrawnLook | undefined;
+      // The last rule first, so that an earlier one goes over it.
+      for (let local = active.length - 1; local >= 0; local--) {
+        const mask = matches[cell * words + (local >>> 5)] ?? 0;
+        if (((mask >>> (local & 31)) & 1) === 0) continue;
+
+        const place = active[local]!;
+        const rule = rules[place];
+        if (rule === undefined) continue;
+
+        const { when, style } = rule;
+        if (!isVisualPredicate(when)) {
+          styles.change(cell, `rule ${place}`, style);
+          if (style.fill !== undefined && look !== undefined) look = without_fill(look);
+          continue;
         }
-      });
-      return parts;
-    };
 
-    const merged_ids = new Map<number | string, number>();
-    for (let cell = 0; cell < style_ids.length; cell++) {
-      const cell_masks = matches.subarray(cell * words, cell * words + words);
-      if (cell_masks.every((mask) => mask === 0)) continue;
-
-      const base = style_ids[cell]!;
-      const value = numbers[cell] ?? 0;
-      // A scale's part depends on the value, so it joins the key; the parts
-      // are worked out once per key, not per cell.
-      const masks_key =
-        words === 1
-          ? base * 0x1_0000_0000 + (cell_masks[0] ?? 0)
-          : `${base}|${cell_masks.join(",")}`;
-      const key = has_scales ? `${masks_key}|${value}` : masks_key;
-      let merged_id = merged_ids.get(key);
-      if (merged_id === undefined) {
-        const parts = contributions(cell_masks, value);
-        let merged = styles[base] ?? {};
-        for (let part = parts.length - 1; part >= 0; part--) merged = { ...merged, ...parts[part] };
-        merged_id = styles.length;
-        styles.push(merged);
-        merged_ids.set(key, merged_id);
+        const own_thresholds = thresholds[local];
+        if (!painter || own_thresholds === undefined) continue;
+        const { backgroundColor: color, ...marks } = painter.visualPaint(
+          when,
+          own_thresholds,
+          numbers[cell] ?? 0,
+        );
+        look = { ...look, ...marks, ...(color === undefined ? {} : scale_fill(color)) };
       }
-      style_ids[cell] = merged_id;
+
+      if (look !== undefined) drawn.push({ cell, look });
     }
+    return drawn;
   }
 }
 
-/** A window style: a cell style with what conditional formats draw in the cell. */
-type ConditionalCellStyle = CellStyle & ConditionalPaint;
+type ConditionalLook = PaintedStyle & ConditionalPaint;
 
-/**
- * What `rule` adds to the style of a cell it holds at, showing `value`:
- * its style, or for a colour scale, data bar or icon set what `painter`
- * draws for `value` given its resolved `thresholds`.
- */
-function rule_contribution(
-  rule: ConditionalFormatRule | undefined,
-  thresholds: Float64Array | undefined,
-  value: number,
-  painter: typeof conditionalPaint.loaded,
-): ConditionalCellStyle {
-  if (!rule) return {};
-  const when = rule.when;
-  if (!isVisualPredicate(when)) return rule.style;
-  return painter && thresholds ? painter.visualPaint(when, thresholds, value) : {};
+/** What a colour scale, data bar or icon set draws over a cell's look. */
+type DrawnLook = ConditionalPaint & Pick<PaintedStyle, (typeof FILL_PROPERTIES)[number]>;
+
+const FILL_PROPERTIES = [
+  "backgroundColor",
+  "patternStyle",
+  "patternColor",
+  "gradientFill",
+] as const;
+
+/** A colour scale takes the place of the cell's whole fill. */
+function scale_fill(color: string): DrawnLook {
+  return {
+    backgroundColor: color,
+    patternStyle: undefined,
+    patternColor: undefined,
+    gradientFill: undefined,
+  };
+}
+
+function without_fill(look: DrawnLook): DrawnLook {
+  const rest = { ...look };
+  for (const name of FILL_PROPERTIES) delete rest[name];
+  return rest;
 }
 
 /** What the engine reads of each rule, so a change re-sends the rules. */
@@ -1293,14 +1297,13 @@ function normalized_bounds(range: Range): [number, number, number, number] {
   ];
 }
 
-/** The cells of one window read that per-window style overlays restyle. */
-interface StyleOverlayWindow {
+/** Which cells a window shows. */
+interface WindowArea {
   readonly rows: { start: number; end: number };
   readonly cols: readonly number[];
   /** View row to data row, when a sort or filter view orders the rows. */
   readonly order: Uint32Array | undefined;
-  readonly styleIds: Uint32Array;
-  readonly styles: CellStyle[];
+  readonly cellCount: number;
 }
 
 /**
@@ -1308,11 +1311,11 @@ interface StyleOverlayWindow {
  * `[first, last]`, or null when it shows none.
  */
 function window_data_rows(
-  window: StyleOverlayWindow,
+  area: WindowArea,
   first: number,
   last: number,
 ): { first: number; last: number } | null {
-  const { rows, order } = window;
+  const { rows, order } = area;
   let low = Infinity;
   let high = -1;
   for (let view_row = rows.start; view_row < rows.end; view_row++) {
@@ -1324,40 +1327,23 @@ function window_data_rows(
   return high < 0 ? null : { first: low, last: high };
 }
 
-/**
- * Restyle the window cells inside the data rectangle `[first, last]` (row,
- * column). `key_at` names the overlay of a cell by its data row and column,
- * or undefined to skip it; each base style and key becomes one merged style,
- * shared through `merged`.
- */
-function overlay_rect(
-  window: StyleOverlayWindow,
-  merged: Map<string, number>,
+/** Visits the window's cells between the data cells `first` and `last`, both included. */
+function each_cell(
+  { rows, cols, order, cellCount: cell_count }: WindowArea,
   first: readonly [row: number, col: number],
   last: readonly [row: number, col: number],
-  key_at: (row: number, col: number) => string | undefined,
-  style_for: (base: CellStyle | undefined, key: string) => CellStyle,
+  visit: (cell: number, row: number, col: number) => void,
 ): void {
-  const { rows, cols, order, styleIds: style_ids, styles } = window;
   if (cols.length === 0) return;
-  const row_count = Math.min(rows.end - rows.start, Math.floor(style_ids.length / cols.length));
+  const row_count = Math.min(rows.end - rows.start, Math.floor(cell_count / cols.length));
   for (let row_index = 0; row_index < row_count; row_index++) {
     const data_row = order?.[rows.start + row_index] ?? rows.start + row_index;
     if (data_row < first[0] || data_row > last[0]) continue;
     for (let col_index = 0; col_index < cols.length; col_index++) {
-      const col = cols[col_index] ?? -1;
-      const key = col < first[1] || col > last[1] ? undefined : key_at(data_row, col);
-      if (key === undefined) continue;
-      const offset = row_index * cols.length + col_index;
-      const base = style_ids[offset] ?? 0;
-      const id = `${base}:${key}`;
-      let index = merged.get(id);
-      if (index === undefined) {
-        index = styles.length;
-        styles.push(style_for(styles[base], key));
-        merged.set(id, index);
+      const col = cols[col_index]!;
+      if (col >= first[1] && col <= last[1]) {
+        visit(row_index * cols.length + col_index, data_row, col);
       }
-      style_ids[offset] = index;
     }
   }
 }

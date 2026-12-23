@@ -2,6 +2,7 @@
 // No runtime values live here.
 
 import type { Range } from "./coordinates.js";
+import type { Style } from "./style.js";
 
 /**
  * Horizontal text alignment supported by cell styles, as Excel's Format
@@ -441,10 +442,10 @@ export interface ConditionalFormatRule {
   /** The test a cell's value must pass for `style` to apply. */
   when: ConditionalFormatPredicate;
   /**
-   * Style merged over a matching cell's own style. Colour scales, data bars
+   * What changes in the look of a matching cell. Colour scales, data bars
    * and icon sets draw themselves and take `{}`.
    */
-  style: CellStyle;
+  style: Style;
   /** Stop evaluating lower-precedence rules for a cell when this rule matches. */
   stopIfTrue?: boolean;
 }
@@ -480,12 +481,10 @@ export type CellValue =
   | { kind: "error"; error: CellErrorCode }
   | { kind: "formula"; src: string };
 
-/** What a column's cells look like where their own style says nothing. */
-export interface ColumnCellStyle extends Omit<CellStyle, "numberFormat" | "ignoresColumn"> {
+/** What a column's cells look like that have no format of their own. */
+export interface ColumnCellStyle extends Omit<Style, "numberFormat"> {
   /** Not here: a column's number format is `Column.numberFormat`. */
   numberFormat?: never;
-  /** Not here: only a cell can ignore its column. */
-  ignoresColumn?: never;
 }
 
 /** Schema and default presentation for one workbook column. */
@@ -505,8 +504,8 @@ export interface Column {
   /** Explicit BCP 47 locale for separators; omitted keeps the deterministic default. */
   numberLocale?: string;
   /** Overrides theme styling for the painted column header. */
-  headerStyle?: CellStyle;
-  /** Base style merged beneath each cell's own style. */
+  headerStyle?: Style;
+  /** How cells look that have no format of their own. */
   cellStyle?: ColumnCellStyle;
   /** Set to `false` to exclude the column from the live view and table exports. */
   visible?: boolean;

@@ -146,8 +146,8 @@ export interface ClipboardWindowView {
 export interface ResolvedCell {
   /** The value shown in the cell: a formula's result, or the literal itself. */
   resolved: CellScalar;
-  /** The cell's own format, or `undefined` where it shows that of its column. */
-  style: Style | undefined;
+  /** The cell's own format, or `null` where it shows that of its column. */
+  style: Style | null;
   /**
    * The typed error constant the cell holds, such as `#N/A`; `resolved` is
    * its text. Absent for any other cell, a formula's error result included.

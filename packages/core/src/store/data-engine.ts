@@ -22,7 +22,6 @@ import {
 
 import { cellA1, type FormulaAxisEdit } from "../a1.js";
 import { cellErrorCode } from "../cell-error.js";
-import { CellLooks, cellLook } from "../cell-look.js";
 import {
   assertWorkbookCharts,
   type ChartAxisEdit,
@@ -196,12 +195,10 @@ import {
   slicerAdmitted,
   workbookSlicers,
 } from "../slicers.js";
-import { StyleDictionary } from "../style-dictionary.js";
 import { preparedHistoryBlock, type TransactionPreparation } from "../transaction-preparation.js";
 import type {
   CellErrorCode,
   CellScalar,
-  CellStyle,
   CellValue,
   Column,
   ColumnFilter,
@@ -232,6 +229,7 @@ import type {
   Workbook,
   WorkbookSnapshot,
 } from "../types/document.js";
+import type { PaintedStyle } from "../types/painted-style.js";
 import type { SheetPicture } from "../types/picture.js";
 import type {
   PivotAxisLine,
@@ -251,6 +249,7 @@ import type {
   ResourceOwnerBytes,
   VisibleWindowView,
 } from "../types/store.js";
+import type { Style } from "../types/style.js";
 import type { WorkbookTable, WorkbookTableColumn } from "../types/table.js";
 import type { ChangeEvent } from "../types/transaction.js";
 import type { ValidationReads } from "../validation-rule.js";
@@ -325,6 +324,7 @@ import { SheetRegistry } from "./sheet-registry.js";
 import { reportUnloadableSnapshot, StoreSnapshotCodec } from "./snapshot-codec.js";
 import { sortKeyArguments } from "./sort-key-arguments.js";
 import { spillHolderOperations } from "./spill-holders.js";
+import { NOT_LISTED, StyleList } from "./style-list.js";
 import { isRecorded, UndoRecord } from "./undo-record.js";
 import { CellLoads, type SkippedCell } from "./unloaded-cells.js";
 import { UnsavedCells } from "./unsaved-cells.js";
@@ -584,9 +584,6 @@ function value_before(cell: ResolvedCell | null): CellValue | null {
   return cell && { kind: "literal", value: cell.resolved };
 }
 
-/** Shared empty style; keeps change capture from allocating a style per cell. */
-const EMPTY_STYLE: CellStyle = {};
-
 /** What `@sheetwrite/core/functions` installs on an engine; core only calls it. */
 export interface HostFunctionHooks {
   /** Throws while a host function runs, so no store call reaches the busy engine. */
@@ -617,7 +614,7 @@ export class StoreDataEngine {
   /** Sheets and engine handles, shared with the store parts and the public store. */
   readonly sheets: SheetRegistry;
   private readonly objects: SheetObjects;
-  private readonly styles = new StyleDictionary();
+  private readonly styles = new StyleList(() => this.wasm);
   private readonly view: StoreViewState;
   /** Set by {@link refuse} while one operation applies. */
   private refusal: string | null = null;
@@ -887,7 +884,7 @@ export class StoreDataEngine {
   getRangeMutationAllocationStats(): RangeMutationAllocationStats {
     return {
       ...this.range_mutation_stats,
-      styleDictionaryEntries: this.styles.table.length,
+      styleDictionaryEntries: this.styles.size,
     };
   }
 
@@ -964,7 +961,6 @@ export class StoreDataEngine {
         entries: this.sheets.handles.size,
         measurement: "entry-count-only",
       },
-      ...this.styles.resourceOwners(),
       ...this.view.resourceOwners(),
       ...this.window_reader.resourceOwners(),
     ];
@@ -1779,7 +1775,7 @@ export class StoreDataEngine {
 
         const values: CellScalar[] = new Array(rows * cols);
         const style_ids: number[] = new Array(rows * cols);
-        const style_table: CellStyle[] = [];
+        const style_table: (Style | null)[] = [];
         const style_lookup = new Map<number, number>();
         const errors: Array<[offset: number, error: CellErrorCode]> = [];
 
@@ -1805,7 +1801,7 @@ export class StoreDataEngine {
             if (table_id === undefined) {
               table_id = style_table.length;
               style_lookup.set(store_style_id, table_id);
-              style_table.push({ ...this.styles.get(store_style_id) });
+              style_table.push(this.styles.own(store_style_id));
             }
 
             style_ids[offset] = table_id;
@@ -1894,9 +1890,9 @@ export class StoreDataEngine {
     }
   }
 
-  /** Style of each store style ID, as stored in cells; ID 0 is the empty style. */
-  styleTable(): readonly CellStyle[] {
-    return this.styles.table;
+  /** The style of each number that cells hold. A cell with 0 has no format of its own. */
+  styleTable(): readonly Style[] {
+    return this.styles.all();
   }
 
   getWorkbook(): Workbook {
@@ -2372,7 +2368,7 @@ export class StoreDataEngine {
       cell.kind,
       cell.num,
       cell.string ?? null,
-      this.styles.get(cell.style),
+      this.styles.own(cell.style),
     );
     cell.free();
     // The grid paints the engine's loading text.
@@ -2602,7 +2598,7 @@ export class StoreDataEngine {
       cols,
       values: window.values,
       styleIds: window.styleIds,
-      styles: window.styles,
+      styles: window.styleNumbers.map((number) => this.styles.get(number)),
       spillDerived: spill_derived,
       formulas,
       errors,
@@ -2716,11 +2712,9 @@ export class StoreDataEngine {
       true,
     );
     const column = this.sheets.sheetMeta(sheet).columns[col];
-    const looks = new CellLooks();
-    const formats = new Array<string | undefined>(styles.length);
-    for (let index = 0; index < styles.length; index++) {
-      formats[index] = looks.of(column, this.styles.get(styles[index] ?? 0)).numberFormat;
-    }
+    const column_number = this.styles.ofColumn(column);
+    const shown = Uint32Array.from(styles, (own) => (own === NOT_LISTED ? column_number : own));
+    const formats = this.styles.painted(shown).map(({ numberFormat: code }) => code);
     return { values, formats, counts };
   }
 
@@ -2793,7 +2787,7 @@ export class StoreDataEngine {
   /** {@link sendFindFormats} for `sheet`; it asks for the text family when that is missing. */
   findTextsFormats(sheet: SheetId, lookIn: FindLookIn): FindFormatsState {
     const columns = this.sheets.sheetMeta(sheet).columns;
-    const sheet_formats = { styles: this.styles.table, columns };
+    const sheet_formats = { styles: this.styles.allPainted(), columns };
     const state = sendFindFormats(this.wasm, this.sheets.handleOf(sheet), sheet_formats, lookIn);
     if (state === "loading") requestEngineFamily("text");
     return state;
@@ -3228,7 +3222,7 @@ export class StoreDataEngine {
 
     return consume_cell_snapshots(
       this.wasm.cellSnapshots(this.sheets.handleOf(sheet), rows, columns),
-      (style_id) => this.styles.get(style_id),
+      (number) => this.styles.own(number),
     );
   }
 
@@ -3236,11 +3230,10 @@ export class StoreDataEngine {
    * The distinct styles of a rectangle of data rows and columns, collected
    * inside the engine. A paged sheet leaves its unloaded cells out.
    */
-  rangeStyles(sheet: SheetId, r0: number, c0: number, r1: number, c1: number): CellStyle[] {
-    return Array.from(
-      this.wasm.rangeStyleIds(this.sheets.handleOf(sheet), r0, c0, r1, c1),
-      (style_id) => this.styles.get(style_id),
-    );
+  rangeLooks(sheet: SheetId, r0: number, c0: number, r1: number, c1: number): PaintedStyle[] {
+    const own = this.wasm.rangeStyleIds(this.sheets.handleOf(sheet), r0, c0, r1, c1);
+    const of_column = this.styles.ofColumn(this.sheets.sheetMeta(sheet).columns[c0]);
+    return this.styles.painted(own.map((number) => (number === NOT_LISTED ? of_column : number)));
   }
 
   /** In the order of `cells`; `null` for a cell no page has brought. */
@@ -3258,7 +3251,7 @@ export class StoreDataEngine {
 
     return consume_cell_snapshots(
       this.wasm.cellSnapshots(this.sheets.handleOf(bounds.sheet), rows, columns),
-      (style_id) => this.styles.get(style_id),
+      (number) => this.styles.own(number),
     ).map((cell, index) =>
       this.loads.known(bounds.sheet, rows[index] ?? 0, columns[index] ?? 0, cell),
     );
@@ -3282,9 +3275,7 @@ export class StoreDataEngine {
     );
     const cells: BeforeCell[] = [];
     // Style ids index this window's own style list, so find its empty slots once.
-    const empty_style_slots = occupied_only
-      ? snapshot.styles.map((style) => Object.keys(style).length === 0)
-      : [];
+    const empty_style_slots = occupied_only ? snapshot.styles.map((style) => style === null) : [];
     // A formula can resolve to empty and still be cleared.
     const sources = occupied_only
       ? this.capture_source_projection(bounds.sheet, bounds.start.row, bounds.start.col, rows, cols)
@@ -3304,7 +3295,7 @@ export class StoreDataEngine {
       ) {
         continue;
       }
-      const style = snapshot.styles[style_id] ?? EMPTY_STYLE;
+      const style = snapshot.styles[style_id] ?? null;
 
       const row = bounds.start.row + Math.floor(offset / cols);
       const col = bounds.start.col + (offset % cols);
@@ -3327,10 +3318,9 @@ export class StoreDataEngine {
     const numbers = new Float64Array(cell_count);
     const wasm_styles = new Uint32Array(cell_count);
     const style_table = block.styleTable ?? [];
-    // Interning builds a key from every style field, so each table entry is
-    // interned once, on first use, instead of once per cell. First use keeps
-    // the order in which the dictionary assigns ids.
+    // Each used entry of the table gets its number once.
     const table_ids: Array<number | undefined> = new Array(style_table.length);
+    const { columns } = this.sheets.sheetMeta(bounds.sheet);
 
     // A typed error's entry in `values` is its text; the engine takes its
     // kind. Marking them first keeps the per-cell loop as it is without errors.
@@ -3349,10 +3339,10 @@ export class StoreDataEngine {
       if (style_id === undefined) continue;
       let id = table_ids[style_id];
       if (id === undefined) {
-        id = this.styles.intern(style_table[style_id]);
+        id = this.styles.numberOf(style_table[style_id]);
         table_ids[style_id] = id;
       }
-      wasm_styles[offset] = id;
+      wasm_styles[offset] = this.styles.stored(id, columns[bounds.start.col + (offset % cols)]);
     }
 
     const formulas = block.formulas ?? [];
@@ -3382,7 +3372,7 @@ export class StoreDataEngine {
     cells: readonly {
       offset: number;
       value: CellValue;
-      style?: CellStyle;
+      style?: Style | null;
       styleId?: number;
       /** A loaded formula's saved value, which the engine shows until it calculates the formula. */
       saved?: SnapshotCell["saved"];
@@ -3393,13 +3383,16 @@ export class StoreDataEngine {
     const numbers = new Float64Array(cells.length);
     const literal_texts: string[] = [];
     const styles = new Uint32Array(cells.length);
+    const { columns } = this.sheets.sheetMeta(bounds.sheet);
+    const width = bounds.end.col - bounds.start.col + 1;
     const formula_offsets: number[] = [];
     const formula_sources: string[] = [];
 
     for (let index = 0; index < cells.length; index++) {
       const cell = cells[index]!;
       offsets[index] = cell.offset;
-      styles[index] = cell.styleId ?? this.styles.intern(cell.style);
+      const column = columns[bounds.start.col + (cell.offset % width)];
+      styles[index] = cell.styleId ?? this.styles.stored(this.styles.numberOf(cell.style), column);
 
       if (cell.value.kind === "formula") {
         formula_offsets.push(cell.offset);
@@ -3442,6 +3435,34 @@ export class StoreDataEngine {
     );
   }
 
+  /** Changes the formats of some columns of `bounds`, which have the same column format. */
+  private restyle_columns(
+    { sheet, start, end }: Range,
+    first: number,
+    last: number,
+    change: Style | null,
+  ): boolean {
+    const handle = this.sheets.handleOf(sheet);
+    const column = this.sheets.sheetMeta(sheet).columns[first];
+    this.note_range_mutation_ffi();
+    const own = this.wasm.rangeStyleIds(handle, start.row, first, end.row, last);
+    const stats = this.range_mutation_stats;
+    stats.distinctStyleIds = Math.max(stats.distinctStyleIds, own.length);
+    stats.maxTransferredArrayLength = Math.max(stats.maxTransferredArrayLength, own.length);
+
+    let changed = new Uint32Array(own.length);
+    if (change !== null) {
+      const of_column = this.styles.ofColumn(column);
+      const shown = own.map((number) => (number === NOT_LISTED ? of_column : number));
+      changed = this.styles
+        .changed(shown, change)
+        .map((number) => this.styles.stored(number, column));
+    }
+
+    this.note_range_mutation_ffi(own.length);
+    return this.wasm.remapRangeStyles(handle, start.row, first, end.row, last, own, changed);
+  }
+
   /** Writes `run` with one engine call; see `setRunAt`. */
   private write_set_run(run: SetRun, changes: ChangeEvent["changes"] | null): boolean {
     const handle = this.sheets.handleOf(run.bounds.sheet);
@@ -3451,13 +3472,13 @@ export class StoreDataEngine {
         )
       : null;
     // A write without a style keeps the cell's own, as entering a value or
-    // formula does in Excel, by its id; `{}` removes it.
+    // formula does in Excel, by its number; `null` removes it.
     const cells = run.patches.map((patch, index) => ({
       offset: run.offsets[index]!,
       value: patch.value,
-      styleId: patch.style
-        ? this.styles.intern(patch.style)
-        : this.wasm.cellStyleId(handle, patch.addr.row, patch.addr.col),
+      ...(patch.style === undefined
+        ? { styleId: this.wasm.cellStyleId(handle, patch.addr.row, patch.addr.col) }
+        : { style: patch.style }),
     }));
     if (!this.write_sparse_block(run.bounds, cells)) return false;
 
@@ -3469,7 +3490,7 @@ export class StoreDataEngine {
         oldValue: value_before(before),
         newValue: patch.value,
         oldStyle: before?.style,
-        newStyle: patch.style ?? before?.style,
+        newStyle: patch.style === undefined ? before.style : patch.style,
       });
     });
     return true;
@@ -3879,42 +3900,23 @@ export class StoreDataEngine {
         const sheet = this.sheets.sheetMeta(bounds.sheet);
         if (!rangeInSheet(bounds, sheet)) return false;
 
-        this.note_range_mutation_ffi();
-        const old_ids = this.wasm.rangeStyleIds(
-          this.sheets.handleOf(bounds.sheet),
-          bounds.start.row,
-          bounds.start.col,
-          bounds.end.row,
-          bounds.end.col,
-        );
-        this.range_mutation_stats.distinctStyleIds = Math.max(
-          this.range_mutation_stats.distinctStyleIds,
-          old_ids.length,
-        );
-        this.range_mutation_stats.maxTransferredArrayLength = Math.max(
-          this.range_mutation_stats.maxTransferredArrayLength,
-          old_ids.length,
-        );
-        const new_ids = new Uint32Array(old_ids.length);
-        for (let i = 0; i < old_ids.length; i++) {
-          new_ids[i] =
-            patch.style === null
-              ? 0
-              : this.styles.intern({ ...this.styles.get(old_ids[i]!), ...patch.style });
+        // Cells without a format of their own start from that of their column, so columns
+        // with different formats are changed one after the other.
+        const { start, end } = bounds;
+        for (let first = start.col; first <= end.col;) {
+          const column = sheet.columns[first];
+          const number = this.styles.ofColumn(column);
+          let last = first;
+          while (last < end.col && this.styles.ofColumn(sheet.columns[last + 1]) === number) {
+            last++;
+          }
+
+          if (!this.restyle_columns(bounds, first, last, patch.style)) return false;
+          first = last + 1;
         }
 
-        this.note_range_mutation_ffi(Math.max(old_ids.length, new_ids.length));
-        const remapped = this.wasm.remapRangeStyles(
-          this.sheets.handleOf(bounds.sheet),
-          bounds.start.row,
-          bounds.start.col,
-          bounds.end.row,
-          bounds.end.col,
-          old_ids,
-          new_ids,
-        );
-        if (remapped) this.refresh_date_keys(bounds);
-        return remapped;
+        this.refresh_date_keys(bounds);
+        return true;
       }
 
       case "clearRange": {
@@ -4154,7 +4156,7 @@ export class StoreDataEngine {
         }
 
         meta.columns[patch.col] = next;
-        const formats = [next, column].map((side) => cellLook(side).numberFormat);
+        const formats = [next, column].map((side) => side?.numberFormat);
         if (formats[0] !== formats[1]) {
           this.refresh_date_keys({
             sheet: patch.sheet,
@@ -5583,12 +5585,15 @@ export class StoreDataEngine {
   private acknowledged_set_still_matches(
     addr: CellAddress,
     value: CellValue,
-    style: CellStyle | undefined,
+    style: Style | null | undefined,
     sources?: RangeSourceProjection | null,
     source_offset = 0,
     current: ResolvedCell = this.getCell(addr),
   ): boolean {
-    if (this.styles.intern(current.style) !== this.styles.intern(style)) return false;
+    const column = this.sheets.sheetMeta(addr.sheet).columns[addr.col];
+    const stored = (format: Style | null | undefined): number =>
+      this.styles.stored(this.styles.numberOf(format), column);
+    if (stored(current.style) !== stored(style)) return false;
 
     const formula =
       sources === undefined ? this.getFormula(addr) : sources?.formulaAt(source_offset);
@@ -5613,7 +5618,7 @@ export class StoreDataEngine {
           !this.acknowledged_set_still_matches(
             operation.addr,
             operation.value,
-            operation.style ?? current.style,
+            operation.style === undefined ? current.style : operation.style,
             undefined,
             0,
             current,
@@ -5967,7 +5972,7 @@ export class StoreDataEngine {
   /** A writer that {@link writeCsvRows} fills with rows of `sheet`. */
   createCsvExport(sheet: SheetId, columns: Uint32Array, settings: CsvExportSettings): CsvExport {
     const table = numberFormatTable({
-      styles: this.styles.table,
+      styles: this.styles.allPainted(),
       columns: this.sheets.sheetMeta(sheet).columns,
     });
 
@@ -6290,7 +6295,7 @@ function resolved_cell(
   kind: number,
   num: number,
   text: string | null,
-  style: CellStyle,
+  style: Style | null,
 ): ResolvedCell {
   const resolved = resolved_scalar(kind, num, text);
   const error = kind === KIND_ERROR && text !== null ? cellErrorCode(text) : null;
@@ -6307,7 +6312,7 @@ function literal_value(cell: ResolvedCell): CellValue {
 /** Read one batched cell snapshot into resolved cells, then release WASM memory. */
 function consume_cell_snapshots(
   snapshot: CellSnapshot | undefined,
-  style_of: (styleId: number) => CellStyle,
+  style_of: (number: number) => Style | null,
 ): ResolvedCell[] {
   if (!snapshot) throw new Error("Sheetwrite: cell snapshot batch has mismatched coordinates");
   try {

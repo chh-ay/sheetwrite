@@ -15,7 +15,6 @@ import type {
   CellAlign,
   CellHyperlink,
   CellScalar,
-  CellStyle,
   CellTextRotation,
   CellValue,
   CellVerticalAlign,
@@ -467,11 +466,7 @@ export interface GridActions {
    * format; OK applies what changed. The dialog's code loads the first time it
    * opens. Does nothing on a read-only grid.
    */
-  formatCells(format?: {
-    style?: Partial<CellStyle>;
-    border?: BorderPreset;
-    tab?: FormatCellsTab;
-  }): void;
+  formatCells(format?: { style?: Style; border?: BorderPreset; tab?: FormatCellsTab }): void;
   /**
    * Open the Data Validation dialog for the selection (Data › Data Validation).
    * As in Excel, its Settings, Input Message and Error Alert tabs show the
@@ -2282,7 +2277,7 @@ export interface Grid extends Disposable {
    * undoable transaction. Styles land in the store and paint in the canvas —
    * unlike {@link highlightCells}, which draws a translucent overlay above it.
    */
-  styleRange(range: Range, style: Partial<CellStyle> | null): void;
+  styleRange(range: Range, style: Style | null): void;
   /** Open the cell editor at a view cell, optionally seeding text / selecting all. */
   beginEdit(row: number, col: number, initial?: string, selectAll?: boolean): void;
   /**
