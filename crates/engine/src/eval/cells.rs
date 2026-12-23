@@ -146,8 +146,7 @@ impl Rows<'_> {
     /// How many columns there are before the last one repeats.
     fn distinct_columns(self) -> usize {
         match self {
-            Self::Each(Columns(ColumnsOf::Stored { cells, .. })) => cells.column_count() + 1,
-            Self::Each(Columns(ColumnsOf::Calculated { columns, .. })) => columns.len(),
+            Self::Each(columns) => columns.distinct_count(),
             Self::Same(values) => values.len(),
             Self::Empty | Self::Counting(_) | Self::NotLoaded => 1,
         }
