@@ -168,7 +168,10 @@ export class XlsxCells {
     }));
   }
 
-  /** How many cells of each sheet have a value, a formula or a format of their own. */
+  /**
+   * How many cells of each sheet have a value, a formula or a format of their own in the file,
+   * those that `clear` took out too.
+   */
   cellCounts(): Uint32Array {
     return this.#call((file) => file.cellCounts());
   }

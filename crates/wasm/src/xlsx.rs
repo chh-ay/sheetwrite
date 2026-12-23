@@ -269,7 +269,8 @@ impl XlsxImport {
             .collect()
     }
 
-    /// How many cells of each sheet have a value, a formula or a format of their own.
+    /// How many cells of each sheet have a value, a formula or a format of their own in the file,
+    /// those that `clear` took out too.
     #[wasm_bindgen(js_name = cellCounts)]
     #[must_use]
     pub fn cell_counts(&self) -> Vec<u32> {

@@ -229,7 +229,8 @@ impl LoadedWorkbook {
         sheets.flat_map(LoadedSheet::spill_holders)
     }
 
-    /// How many cells of each sheet have a value, a formula or a format of their own.
+    /// How many cells of each sheet have a value, a formula or a format of their own in the file,
+    /// those that [`Self::clear`] took out too.
     pub fn cell_counts(&self) -> impl Iterator<Item = usize> + '_ {
         self.sheets.iter().map(LoadedSheet::cell_count)
     }
