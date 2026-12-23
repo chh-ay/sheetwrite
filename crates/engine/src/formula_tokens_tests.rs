@@ -228,6 +228,7 @@ fn names_are_local_where_the_engine_binds_them_to_a_parameter() {
         ("=LET(x,x+1,x)", ""),
         ("=LET(zz,1,zz)+ZZ", ""),
         ("=LET(f,LAMBDA(n,n),f(1))+f(2)", "n"),
+        ("=LET(x,1,x)+Data!x", "x"),
         ("=Rate+SUM(A1)", ""),
         ("=LET(x,1", ""),
     ] {

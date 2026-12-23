@@ -244,8 +244,11 @@ pub(crate) fn names_used_only_locally(ast: Ast) -> Vec<String> {
     collect_declared_names(&ast, &mut declared);
 
     if !declared.is_empty() {
-        bind_defined_names(ast, &mut |used_outside, _is_called| {
-            declared.retain(|name| !name.eq_ignore_ascii_case(used_outside));
+        bind_defined_names(ast, &mut |written| {
+            // Behind a sheet it is never the declared one, so the two can't be mixed up.
+            if written.on_sheet.is_none() {
+                declared.retain(|name| !name.eq_ignore_ascii_case(written.name));
+            }
             None
         });
     }
