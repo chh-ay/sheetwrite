@@ -1020,7 +1020,8 @@ impl FileReading {
 
         if is_dynamic {
             Self::Dynamic
-        } else if own_names.is_empty() {
+        } else if own_names.is_empty() || !source.contains('@') {
+            // Only the `@` of the text depend on what the import knows.
             Self::OldStyle(reading)
         } else {
             // The import puts no `@` before a name here, see `with_names_intersected`.
