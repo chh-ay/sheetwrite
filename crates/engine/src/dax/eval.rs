@@ -243,7 +243,7 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
                     return self.operators(id, context);
                 }
                 // Two operators, as in most conditions, go without the loop:
-                // it made FILTER 6% to 8% slower.
+                // it made measures that calculate each row 8% slower.
                 let value = self.scalar(start, context);
                 let first = self.binary(inner, &value, next, context);
                 self.binary(operator, &first, right, context)

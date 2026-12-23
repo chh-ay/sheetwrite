@@ -1,7 +1,7 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeAll, describe, expect, it } from "bun:test";
 
 import { registerDialogCode, registerDialogHost } from "../src/grid-dialogs.js";
-import { DEFAULT_THEME } from "../src/grid.js";
+import { DEFAULT_THEME, initSheetwrite } from "../src/grid.js";
 import {
   openCalculatedField,
   openFieldSettings,
@@ -96,6 +96,10 @@ const opened = (host: HTMLElement): Promise<HTMLDialogElement> =>
   elementAdded(host, "dialog", HTMLDialogElement);
 const status = (dialog: HTMLElement): string =>
   dialog.querySelector(".sheetwrite-dialog-error")?.textContent ?? "";
+
+beforeAll(async () => {
+  await initSheetwrite();
+});
 
 afterEach(() => {
   document.body.replaceChildren();

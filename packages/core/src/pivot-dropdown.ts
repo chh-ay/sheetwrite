@@ -6,7 +6,7 @@
 
 import { type AutoFilterHost, filterColumnKind, filterMenuOf } from "./autofilter-actions.js";
 import type { AutoFilterMenuRequest } from "./autofilter-menu.js";
-import { parseCellInput } from "./cell-input.js";
+import { parseTypedNumber } from "./cell-input.js";
 import { findMeasure } from "./data-model.js";
 import { findPivot } from "./find-pivot.js";
 import { formatNumber } from "./number-texts.js";
@@ -170,10 +170,7 @@ function pivot_request(
     filter: undefined,
     format,
     isDate: () => kind === "date",
-    parse: (text) => {
-      const value = parseCellInput(text, kind === "date" ? "date" : "number");
-      return value.kind === "literal" && typeof value.value === "number" ? value.value : text;
-    },
+    parse: (text) => parseTypedNumber(text, kind === "date" ? "date" : "number") ?? text,
     // A read-only grid sorts nothing, as its Sort commands are off.
     canSort: !grid.getCommandState("sortAsc").disabled,
     sort: (ascending) =>
