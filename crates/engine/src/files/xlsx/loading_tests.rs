@@ -33,7 +33,7 @@ fn unreadable(cell: &str, text: &str) -> LoadProblem {
     }
 }
 
-fn load(file: Vec<u8>) -> (CellStore, AttachedWorkbook) {
+pub(super) fn load(file: Vec<u8>) -> (CellStore, AttachedWorkbook) {
     let workbook = read(file, 1_000_000).expect("the workbook is sound");
     let mut store = CellStore::new();
     let attached = workbook.attach(&mut store, &[]).expect("the cells fit");
@@ -46,7 +46,7 @@ fn load_sheets(sheets: &[&str]) -> (CellStore, Vec<u32>) {
     (store, attached.sheets)
 }
 
-fn shown(store: &CellStore, sheet: u32, row: usize, column: usize) -> String {
+pub(super) fn shown(store: &CellStore, sheet: u32, row: usize, column: usize) -> String {
     let data = &store.sheets[SheetHandle::from_raw(sheet)];
     let (kind, payload) = data.resolved_cell(row, column, &store.formula_slots);
     match kind {
@@ -65,7 +65,7 @@ fn shown(store: &CellStore, sheet: u32, row: usize, column: usize) -> String {
     }
 }
 
-fn formula(store: &CellStore, sheet: u32, row: usize, column: usize) -> Option<String> {
+pub(super) fn formula(store: &CellStore, sheet: u32, row: usize, column: usize) -> Option<String> {
     store.formula_source(sheet, row, column)
 }
 

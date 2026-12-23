@@ -106,26 +106,46 @@ export async function lendEngine<T>(use: (engine: defaultEngine.EngineInstance) 
   }
 }
 
-const borrowed_engines = new Set<defaultEngine.EngineInstance>();
+/** One engine for everything that runs before core has loaded its own. */
+interface SharedEngine {
+  readonly loading: Promise<defaultEngine.EngineInstance>;
+  instance?: defaultEngine.EngineInstance;
+  users: number;
+}
+
+let shared_engine: SharedEngine | undefined;
 
 /**
- * Lends number formatting an engine before core has loaded one, as XLSX files
- * without a grid need, until the returned function runs.
+ * Lends an engine before core has loaded one, as XLSX files without a grid
+ * need, until the returned function runs. Work at the same time shares it, and
+ * the last to return it ends it.
  */
 export async function borrowEngine(): Promise<() => void> {
   if (engine_instance) return () => undefined;
 
-  const engine = await createEngine();
-  borrowed_engines.add(engine);
-  return () => {
-    if (borrowed_engines.delete(engine)) engine.retire();
+  const shared = (shared_engine ??= { loading: createEngine(), users: 0 });
+  shared.users += 1;
+  let is_returned = false;
+  const release = (): void => {
+    if (is_returned) return;
+    is_returned = true;
+    shared.users -= 1;
+    if (shared.users > 0) return;
+    if (shared_engine === shared) shared_engine = undefined;
+    shared.instance?.retire();
   };
+  try {
+    shared.instance = await shared.loading;
+  } catch (error) {
+    release();
+    throw error;
+  }
+  return release;
 }
 
-/** Core's engine, else a borrowed one. Throws when neither is there. */
+/** Core's engine, else the borrowed one. Throws when neither is there. */
 export function availableEngine(): defaultEngine.EngineInstance {
-  const [borrowed] = borrowed_engines;
-  return engine_instance ?? borrowed ?? getEngine();
+  return engine_instance ?? shared_engine?.instance ?? getEngine();
 }
 
 let holders = 0;
@@ -197,6 +217,11 @@ export function stopEngine(cause: unknown, owner: number): SheetwriteError {
 
   tell_failure(failure, null);
   return failure;
+}
+
+/** What to throw for a failed engine call: a trap stops the engine, every other error stays as it is. */
+export function engineFailure(error: unknown, owner: number = generation): unknown {
+  return isEngineTrap(error) ? stopEngine(error, owner) : error;
 }
 
 /**
@@ -320,13 +345,38 @@ export function isEngineFamilyLoaded(name: EngineFamily): boolean {
  */
 export function requestEngineFamilies(options?: { retry: boolean }): void {
   if (!engine_instance) return;
-  // `onEngineFamilyFailure` reports what fails.
-  families.loadPending(options).catch(() => {});
+  watch_family_load(families.loadPending(options));
 }
 
 /** Starts loading `name` without waiting, for something the user does now. */
 export function requestEngineFamily(name: EngineFamily): void {
-  families.loadPending({ names: [name], retry: true }).catch(() => {});
+  watch_family_load(families.loadPending({ names: [name], retry: true }));
+}
+
+const family_loads = new Set<Promise<unknown>>();
+
+function watch_family_load(load: Promise<unknown>): void {
+  family_loads.add(load);
+  // `onEngineFamilyFailure` reports what fails.
+  load.catch(() => {}).finally(() => family_loads.delete(load));
+}
+
+/**
+ * Resolves when no formula waits for a family any more, or when a family failed to load. A formula
+ * that recalculates with a new family can ask for the next one.
+ */
+export async function requestedFamiliesLoaded(): Promise<void> {
+  try {
+    let arrived: number;
+    do {
+      const under_way = [...family_loads];
+      await Promise.all(under_way);
+      for (const load of under_way) family_loads.delete(load);
+      arrived = await families.loadPending();
+    } while (arrived !== 0 || family_loads.size > 0);
+  } catch {
+    // `onEngineFamilyFailure` reports it.
+  }
 }
 
 /** Calls `listener` once per outage, when families that cells wait for can't be loaded. */

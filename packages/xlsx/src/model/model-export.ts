@@ -33,6 +33,7 @@ import type {
   TableRelationship,
   WorkbookSnapshot,
   WorkbookTable,
+  XlsxWorkbookExportContext,
 } from "@sheetwrite/core";
 import { numberFormatDateKind } from "@sheetwrite/core/codec";
 
@@ -45,7 +46,7 @@ import {
 } from "../query-connection.js";
 import type { QueryTableBinding } from "../query-table.js";
 import { emitWarning, type XlsxCodecContext } from "../resources.js";
-import type { EngineContent, WorkbookWriteHook } from "../writer.js";
+import type { WorkbookWriteHook } from "../writer.js";
 import { escapeXml } from "../xml.js";
 import { DAX_FUNCTIONS } from "./dax-functions.js";
 import {
@@ -110,7 +111,7 @@ class SheetValues {
 
   constructor(
     private readonly sheet: SheetSnapshot,
-    content: EngineContent,
+    content: XlsxWorkbookExportContext,
   ) {
     for (const block of sheet.cells) {
       for (const cell of block.cells) {
@@ -191,7 +192,7 @@ function is_unsafe_name(name: string): boolean {
 
 function model_table(
   source: SourceTable,
-  content: EngineContent,
+  content: XlsxWorkbookExportContext,
   model: DataModel | undefined,
 ): ModelTable {
   const { table, sheet } = source;
@@ -227,7 +228,7 @@ function calculated_columns(
   id: string,
   name: string,
   rows: number,
-  content: EngineContent,
+  content: XlsxWorkbookExportContext,
   model: DataModel | undefined,
 ): ModelColumn[] {
   return (model?.calculatedColumns ?? []).flatMap((calculated) => {
@@ -255,7 +256,7 @@ function calculated_columns(
 function stored_model_table(
   table: StoredTable,
   written: StoredWrite,
-  content: EngineContent,
+  content: XlsxWorkbookExportContext,
   model: DataModel | undefined,
 ): ModelTable {
   for (const name of [table.name, ...table.columns.map((column) => column.name)]) {
@@ -524,7 +525,7 @@ interface BuiltModel {
 /** The model to write, or the reason it cannot be written. */
 function build_model(
   snapshot: WorkbookSnapshot,
-  content: EngineContent,
+  content: XlsxWorkbookExportContext,
   retained_tables: ReadonlySet<string>,
   stored: StoredWrites,
 ): BuiltModel | ModelRefusal {
@@ -706,7 +707,7 @@ function stored_loss(context: XlsxCodecContext, name: string, reason: string): v
  */
 export function prepareDataModel(
   snapshot: WorkbookSnapshot,
-  content: EngineContent,
+  content: XlsxWorkbookExportContext,
   context: XlsxCodecContext,
   stored: StoredWrites = new Map(),
 ): DataModelPlan | undefined {
@@ -769,7 +770,7 @@ function row_labels(
 /** The model pivots export writes natively, as GETPIVOTDATA calls name them. */
 function formula_targets(
   snapshot: WorkbookSnapshot,
-  content: EngineContent,
+  content: XlsxWorkbookExportContext,
   model: Model,
   plan: ModelPivotPlan,
 ): PivotFormulaTarget[] {
@@ -807,7 +808,7 @@ export function withDataModel(
   preserved: WorkbookWriteHook | undefined,
   plan: DataModelPlan,
   snapshot: WorkbookSnapshot,
-  content: EngineContent,
+  content: XlsxWorkbookExportContext,
 ): WorkbookWriteHook {
   const { built, retained } = plan;
   const queries = new Map((preserved?.queryConnections ?? []).map((entry) => [entry.table, entry]));

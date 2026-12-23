@@ -34,6 +34,19 @@ pub(crate) struct CellRun<'a> {
 }
 
 impl CellStorage {
+    /// How many cells [`Self::persisted_coordinates`] has.
+    pub(crate) fn persisted_count(&self) -> usize {
+        self.paged.as_ref().map_or_else(
+            || {
+                let cells = self.kind.iter().zip(&self.style);
+                let persisted = cells
+                    .filter(|(kind, style)| **kind & !CALCULATED != KIND_EMPTY || **style != 0);
+                persisted.count()
+            },
+            |paged| paged.persisted_cells().count(),
+        )
+    }
+
     pub(crate) fn holds_value(&self, row: usize, column: usize) -> bool {
         self.contains_cell(row, column) && self.kind_at(self.index(row, column)) != KIND_EMPTY
     }
@@ -65,6 +78,18 @@ impl CellStorage {
         column: usize,
         rows: Range<usize>,
     ) -> impl Iterator<Item = usize> + '_ {
+        self.used_cells(column, rows)
+            .filter(|(_, cell)| cell.kind != KIND_EMPTY)
+            .map(|(row, _)| row)
+    }
+
+    /// The cells of `column` in `rows` that show a value or have a style, with
+    /// their rows, ascending. Pages without any are skipped whole.
+    pub(crate) fn used_cells(
+        &self,
+        column: usize,
+        rows: Range<usize>,
+    ) -> impl Iterator<Item = (usize, StyledCell)> + '_ {
         let base = column * self.row_count();
         let end = if column < self.n_cols() {
             base + rows.end.min(self.row_count())
@@ -75,9 +100,10 @@ impl CellStorage {
 
         std::iter::successors(run_from(base + rows.start), move |run| run_from(run.end))
             .filter(|run| !run.is_blank())
-            .flat_map(|run| (run.start..run.end).map(move |index| (index, run.resolved(index).0)))
-            .filter(|&(_, kind)| kind != KIND_EMPTY)
-            .map(move |(index, _)| index - base)
+            .flat_map(move |run| {
+                (run.start..run.end).map(move |index| (index - base, run.resolved_cell(index)))
+            })
+            .filter(|(_, cell)| cell.kind != KIND_EMPTY || cell.style != 0)
     }
 }
 
@@ -284,6 +310,21 @@ impl CellRun<'_> {
 
         self.paged_source(index)
             .map_or((KIND_EMPTY, 0), |cell| (cell.kind, cell.payload))
+    }
+
+    /// [`Self::resolved`] with the cell's style.
+    #[inline]
+    fn resolved_cell(&self, index: usize) -> StyledCell {
+        if !self.is_dense {
+            return self.paged_cell(index).unwrap_or(StyledCell::EMPTY);
+        }
+
+        let (kind, payload) = self.resolved(index);
+        StyledCell {
+            kind,
+            payload,
+            style: self.styles[index],
+        }
     }
 
     /// Literal sources win; a calculated slot exists only over empty or formula

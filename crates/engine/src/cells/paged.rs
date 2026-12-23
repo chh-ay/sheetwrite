@@ -1802,24 +1802,22 @@ impl PagedStorage {
             })
     }
 
-    pub(super) fn persisted_coordinates(&self) -> Vec<CellKey> {
-        let mut coordinates: Vec<CellKey> = self
+    /// The cells with a value or a style of their own, in no fixed order.
+    pub(super) fn persisted_cells(&self) -> impl Iterator<Item = CellKey> + '_ {
+        let clean = self
             .visible_clean_cells()
             .filter(|&(_, _, clean, offset)| {
                 clean.kind[offset] != KIND_EMPTY || clean.style[offset] != 0
             })
-            .map(|(row, column, _, _)| (row as u32, column as u32))
-            .collect();
-
-        coordinates.extend(
-            self.live_slots()
-                .filter(|slot| slot.kind != KIND_EMPTY || slot.style != 0)
-                .map(|slot| {
-                    let (row, column) = self.slot_cell(slot);
-                    (row as u32, column as u32)
-                }),
-        );
-        coordinates
+            .map(|(row, column, _, _)| (row as u32, column as u32));
+        let edited = self
+            .live_slots()
+            .filter(|slot| slot.kind != KIND_EMPTY || slot.style != 0)
+            .map(|slot| {
+                let (row, column) = self.slot_cell(slot);
+                (row as u32, column as u32)
+            });
+        clean.chain(edited)
     }
 
     /// In no order.

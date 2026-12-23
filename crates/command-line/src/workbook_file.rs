@@ -10,8 +10,8 @@ use sheetwrite_document::{
     A1Reference, BlockCell, BlockFormula, CellBlock, CellOffset, CellStep, Problem, ProblemCode,
 };
 use sheetwrite_xlsx::{
-    DefinedName, Error, ErrorKind, Excess, Limit, Limits, PlacedBlock, ProblemKind, RowSettings,
-    Skipped, SkippedEffect, Visibility, WorkbookReader,
+    DefinedName, Error, ErrorKind, Excess, Limits, PlacedBlock, ProblemKind, RowSettings, Skipped,
+    SkippedEffect, Visibility, WorkbookReader,
 };
 
 use crate::arguments::FileArguments;
@@ -83,10 +83,7 @@ pub(crate) struct CellCounts {
 impl WorkbookFile {
     pub(crate) fn open(source: &FileArguments) -> Result<Self, Failure> {
         let limits = if source.trust_file {
-            Limits {
-                inflated_bytes_max: u64::MAX,
-                compression_ratio_max: u64::MAX,
-            }
+            Limits::NONE
         } else {
             Limits::default()
         };
@@ -165,7 +162,6 @@ fn read_bytes(path: &Path, limits: &Limits) -> Result<Vec<u8>, Error> {
     let file_size = std::fs::metadata(path)?.len();
     if file_size > limits.inflated_bytes_max {
         return Err(ErrorKind::TooLarge(Excess {
-            limit: Limit::InflatedBytes,
             max: limits.inflated_bytes_max,
             actual: file_size,
         })

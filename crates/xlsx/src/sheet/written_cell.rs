@@ -16,7 +16,7 @@ const SPILL_MARK: &str = " cm=\"1\"";
 
 /// Without these, Excel shows the saved `#VALUE!` of a blocked spill for good. With them it shows
 /// `#SPILL!`, and the result once there is room.
-const BLOCKED_SPILL: &str = " aca=\"1\" ca=\"1\"";
+const ALWAYS_CALCULATED_ARRAY: &str = " aca=\"1\" ca=\"1\"";
 
 #[derive(Debug, Clone, Copy)]
 pub struct WrittenCell<'a> {
@@ -24,9 +24,35 @@ pub struct WrittenCell<'a> {
     /// Its place in the workbook's list of formats. 0 is the usual one and is left out.
     pub style: u32,
     /// More attributes as XML, each with a space before it.
-    pub other_attributes: &'a str,
+    pub(crate) other_attributes: &'a str,
     pub formula: Option<WrittenFormula<'a>>,
+    /// Whether Excel calculates the formula every time: it is volatile, circular, or reads such a
+    /// formula. A blocked spill needs no mark.
+    pub is_always_calculated: bool,
     pub value: WrittenValue<'a>,
+    /// Why the formula itself returns the `#SPILL!` or `#CALC!` in `value`, if it does.
+    pub error_reason: Option<ErrorReason>,
+}
+
+/// What Excel keeps beside an error to say why it is there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ErrorReason {
+    /// Excel's number for the reason of a `#CALC!`, such as 3 for an empty array.
+    Calculation(u32),
+    BlockedSpill {
+        by: SpillObstacle,
+        /// Of the area that the result needs.
+        rows: u32,
+        columns: u32,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SpillObstacle {
+    Cells,
+    SheetEdge,
+    Table,
+    MergedCells,
 }
 
 /// The texts are spelled as in a file, without `=`.
@@ -70,6 +96,22 @@ pub enum WrittenValue<'a> {
     SharedText(u32),
 }
 
+impl<'a> WrittenCell<'a> {
+    /// A cell in the usual format and without a formula.
+    #[must_use]
+    pub const fn new(at: CellPos, value: WrittenValue<'a>) -> Self {
+        Self {
+            at,
+            style: 0,
+            other_attributes: "",
+            formula: None,
+            is_always_calculated: false,
+            value,
+            error_reason: None,
+        }
+    }
+}
+
 impl WrittenCell<'_> {
     /// Whether there is nothing to write: no format, no formula and no value.
     pub(crate) fn is_nothing(&self) -> bool {
@@ -111,7 +153,14 @@ pub(crate) fn write_cell(xml: &mut String, prefix: &str, cell: &WrittenCell<'_>)
 
     xml.push('>');
     if let Some(formula) = &cell.formula {
-        write_formula(xml, prefix, formula, cell.value);
+        let is_blocked = matches!(formula, WrittenFormula::Spilling { .. })
+            && cell.value == WrittenValue::Error(CellError::Spill);
+        write_formula(
+            xml,
+            prefix,
+            formula,
+            cell.is_always_calculated || is_blocked,
+        );
     }
 
     write_value(xml, prefix, cell.value);
@@ -134,7 +183,7 @@ pub(super) fn write_formula(
     xml: &mut String,
     prefix: &str,
     formula: &WrittenFormula<'_>,
-    result: WrittenValue<'_>,
+    is_always_calculated: bool,
 ) {
     let (text, array_area, shared) = match *formula {
         WrittenFormula::Xml(whole) => {
@@ -160,9 +209,13 @@ pub(super) fn write_formula(
         None => {}
     }
 
-    let is_spilling = matches!(formula, WrittenFormula::Spilling { .. });
-    if is_spilling && result == WrittenValue::Error(CellError::Spill) {
-        xml.push_str(BLOCKED_SPILL);
+    if is_always_calculated {
+        let is_array = array_area.is_some() && shared.is_none();
+        xml.push_str(if is_array {
+            ALWAYS_CALCULATED_ARRAY
+        } else {
+            " ca=\"1\""
+        });
     }
 
     if let Some(area) = array_area {

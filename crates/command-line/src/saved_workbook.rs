@@ -175,10 +175,7 @@ fn write_workbook(
     };
 
     // It was opened once already, with the limits that its reader asked for.
-    let no_limits = Limits {
-        inflated_bytes_max: u64::MAX,
-        compression_ratio_max: u64::MAX,
-    };
+    let no_limits = Limits::NONE;
     WorkbookReader::open(Cursor::new(workbook.bytes.as_slice()), &no_limits)
         .and_then(|mut reader| reader.write_changed(&changes, move_in_file, Vec::new()))
         .map_err(|error| Failure::new(ExitStatus::Refused, vec![error.to_problem()]))

@@ -29,7 +29,7 @@ const EXTERNAL_LINK_PATH_REL = `${RELATIONSHIPS_NS}/externalLinkPath`;
 export const EXTERNAL_LINK_CONTENT =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.externalLink+xml";
 /** Excel's error values, which link values and cached formula results can hold. */
-export const ERROR_VALUES: Readonly<Record<string, true>> = {
+const ERROR_VALUES: Readonly<Record<string, true>> = {
   "#DIV/0!": true,
   "#NULL!": true,
   "#SPILL!": true,
