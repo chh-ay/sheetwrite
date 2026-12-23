@@ -7,8 +7,8 @@ use super::matrix::{written_range, EvalMatrix};
 use super::shape::Extent;
 use super::{produces_array_with, EvalAt, EvalPass};
 
-use crate::cells::RawCells;
 use crate::calc::Ast;
+use crate::cells::RawCells;
 use crate::convert::{flush_subnormal, u32_from_usize};
 use crate::families::{is_resident, Module};
 use crate::store::CellStore;
