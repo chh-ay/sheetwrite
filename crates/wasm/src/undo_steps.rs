@@ -4,8 +4,8 @@ use std::rc::Rc;
 
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
 use sheetwrite_document::{
-    ActionId, AfterRefusal, Direction, NewStep, NextTry, OthersLines, Outcome, Refusal, SheetArea,
-    SheetId, StepId, StepLimits, StepPart, TakenStep,
+    ActionId, AfterRefusal, Direction, NewStep, NextTry, OthersCells, OthersLines, Outcome,
+    Refusal, SheetArea, SheetId, StepId, StepLimits, StepPart, TakenStep,
 };
 use wasm_bindgen::prelude::*;
 
@@ -18,17 +18,6 @@ use crate::formula_text::{areas_of, corners_of};
 #[wasm_bindgen]
 #[derive(Debug)]
 pub struct UndoSteps(sheetwrite_document::UndoSteps);
-
-/// The step to undo or redo now.
-#[wasm_bindgen]
-#[derive(Debug)]
-pub struct StepToApply {
-    id: Option<StepId>,
-    name: String,
-    actions: Vec<u32>,
-    is_shortened: bool,
-    is_others_after: bool,
-}
 
 const fn direction(is_undo: bool) -> Direction {
     if is_undo {
@@ -137,32 +126,28 @@ impl UndoSteps {
         self.0.close_step();
     }
 
-    /// The step to undo, or to redo. One of the `finish` functions must follow,
-    /// except when it is given up.
+    /// The name of a step.
+    #[wasm_bindgen(js_name = nameOf)]
+    #[must_use]
+    pub fn name_of(&self, step: u32) -> String {
+        let name = self.0.name(StepId::from_number(step));
+        name.unwrap_or_default().to_owned()
+    }
+
+    /// Takes the step that `next` gives, to undo or redo it. One of the `finish`
+    /// functions must follow, except when it is given up. Adds up: 1 when it is
+    /// given up, because someone else moved the same cells; 2 when someone else
+    /// took something from it; 4 when someone else edited since, so
+    /// `finishApplied` needs the way back.
     #[wasm_bindgen(js_name = take)]
-    pub fn take(&mut self, is_undo: bool) -> Option<StepToApply> {
+    pub fn take(&mut self, is_undo: bool) -> Option<u32> {
         Some(match self.0.take(direction(is_undo))? {
             TakenStep::Parts {
-                id,
-                name,
-                parts,
                 is_shortened,
                 is_others_after,
                 ..
-            } => StepToApply {
-                id: Some(id),
-                name: name.to_owned(),
-                actions: actions_of(parts),
-                is_shortened,
-                is_others_after,
-            },
-            TakenStep::GivenUp { name } => StepToApply {
-                id: None,
-                name: name.to_string(),
-                actions: Vec::new(),
-                is_shortened: true,
-                is_others_after: false,
-            },
+            } => (u32::from(is_shortened) << 1) | (u32::from(is_others_after) << 2),
+            TakenStep::GivenUp => 1,
         })
     }
 
@@ -290,22 +275,22 @@ impl UndoSteps {
         }
     }
 
-    /// The sheets with cells from `othersWrote`, in any order.
+    /// The sheets with cells from `othersWrote`.
     #[wasm_bindgen(js_name = othersSheets)]
     #[must_use]
     pub fn others_sheets(&self, step: u32) -> Vec<String> {
         let cells = self.0.others_cells(StepId::from_number(step));
-        let sheets = cells.into_iter().flatten();
-        sheets.map(|(sheet, _)| sheet.as_str().to_owned()).collect()
+        let sheets = cells.map(OthersCells::sheets).into_iter().flatten();
+        sheets.map(|sheet| sheet.as_str().to_owned()).collect()
     }
 
-    /// The cells from `othersWrote` on a sheet: four numbers for each area, in any
-    /// order.
+    /// The cells from `othersWrote` on a sheet: four numbers for each area, from the
+    /// top.
     #[wasm_bindgen(js_name = othersCells)]
     #[must_use]
     pub fn others_cells(&self, step: u32, sheet_id: &str) -> Vec<u32> {
         let cells = self.0.others_cells(StepId::from_number(step));
-        let areas = SheetId::new(sheet_id).and_then(|sheet| cells?.get(&sheet));
+        let areas = SheetId::new(sheet_id).and_then(|sheet| Some(cells?.on_sheet(&sheet)));
         corners_of(areas.into_iter().flatten().copied())
     }
 
@@ -333,51 +318,5 @@ impl UndoSteps {
 impl Default for UndoSteps {
     fn default() -> Self {
         Self::new()
-    }
-}
-
-#[wasm_bindgen]
-impl StepToApply {
-    /// `undefined` when nothing can apply it any more: someone else moved the same
-    /// cells.
-    #[wasm_bindgen(getter, js_name = id)]
-    #[must_use]
-    pub fn id(&self) -> Option<u32> {
-        self.id.map(StepId::number)
-    }
-
-    #[wasm_bindgen(getter, js_name = name)]
-    #[must_use]
-    pub fn name(&self) -> String {
-        self.name.clone()
-    }
-
-    /// In the order in which they apply.
-    #[wasm_bindgen(getter, js_name = actions)]
-    #[must_use]
-    pub fn actions(&self) -> Vec<u32> {
-        self.actions.clone()
-    }
-
-    /// Someone else took cells or lines from it.
-    #[wasm_bindgen(getter, js_name = isShortened)]
-    #[must_use]
-    #[expect(
-        clippy::missing_const_for_fn,
-        reason = "wasm-bindgen can't export a const function"
-    )]
-    pub fn is_shortened(&self) -> bool {
-        self.is_shortened
-    }
-
-    /// Someone else edited since, so `finishApplied` needs the way back.
-    #[wasm_bindgen(getter, js_name = isOthersAfter)]
-    #[must_use]
-    #[expect(
-        clippy::missing_const_for_fn,
-        reason = "wasm-bindgen can't export a const function"
-    )]
-    pub fn is_others_after(&self) -> bool {
-        self.is_others_after
     }
 }

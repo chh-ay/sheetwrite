@@ -3,14 +3,13 @@
 
 use std::rc::Rc;
 
-use rustc_hash::FxHashMap;
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
 use sheetwrite_base::{Area, Axis, CellPos, Col, LineMove, LineShift, Lines, Row};
 
 use super::kept_cells::{FormulaFollow, KeptCells, KeptContent, KeptPiece, WrittenAs};
+use super::others_cells::{AreasOnSheet, OthersCells};
 use super::{
-    ActionId, Direction, NewStep, OthersCells, Phase, Step, StepId, StepLimits, StepPart,
-    StepState, UndoSteps,
+    ActionId, Direction, NewStep, Phase, Step, StepId, StepLimits, StepPart, StepState, UndoSteps,
 };
 use crate::cell_block::{BlockSize, CellBlock, CellOffset};
 use crate::ids::SheetId;
@@ -197,13 +196,7 @@ impl Moved for Step {
         };
         refusal.write(out);
         self.is_shortened.write(out);
-
-        u32_from_usize(self.others_cells.len()).write(out);
-        for (sheet, areas) in &self.others_cells {
-            sheet.write(out);
-            areas.iter().copied().collect::<Vec<_>>().write(out);
-        }
-
+        self.others_cells.0.write(out);
         self.is_others_after.write(out);
     }
 
@@ -223,19 +216,22 @@ impl Moved for Step {
                 None => StepState::GivenUp,
             },
             is_shortened: Moved::read(input)?,
-            others_cells: read_others_cells(input)?,
+            others_cells: OthersCells(Moved::read(input)?),
             is_others_after: Moved::read(input)?,
         })
     }
 }
 
-fn read_others_cells(input: &mut Input<'_>) -> Option<OthersCells> {
-    let mut others_cells = FxHashMap::default();
-    for _ in 0..u32::read(input)? {
-        let sheet = SheetId::read(input)?;
-        others_cells.insert(sheet, Vec::<Area>::read(input)?.into_iter().collect());
+impl Moved for AreasOnSheet {
+    fn write(&self, out: &mut Output) {
+        let (sheet, areas) = self;
+        sheet.write(out);
+        areas.write(out);
     }
-    Some(others_cells)
+
+    fn read(input: &mut Input<'_>) -> Option<Self> {
+        Some((Moved::read(input)?, Moved::read(input)?))
+    }
 }
 
 impl Moved for StepPart {
