@@ -72,6 +72,12 @@ impl StyleTable {
         self.styles.get(place).map(Rc::as_ref)
     }
 
+    /// In the order of their numbers, without the plain one. Added to an empty list in
+    /// this order, each gets its number again.
+    pub fn formats(&self) -> impl Iterator<Item = &Style> {
+        self.styles.iter().skip(1).map(Rc::as_ref)
+    }
+
     /// The number of what `shown` looks like after a change. `shown` is what the cell
     /// shows, also when that is the format of its row or column.
     pub fn changed(&mut self, shown: StyleId, change: &Style) -> StyleId {

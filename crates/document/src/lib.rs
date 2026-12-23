@@ -220,6 +220,7 @@ pub use edits::apply::Permissions;
 pub use edits::cell_input::CellInput;
 pub use edits::cell_input::CellInputs;
 pub use edits::edit::edits_from_json;
+pub use edits::edit::style_problem;
 pub use edits::edit::Edit;
 pub use edits::edit::EditAction;
 pub use edits::result::EditEffects;

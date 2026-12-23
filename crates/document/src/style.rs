@@ -63,5 +63,29 @@ record! {
     }
 }
 
+/// Where a property stands that someone looked for at the top, by the names that
+/// style sheets and other libraries have for it.
+pub(crate) fn place_in_style(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "bold" => "font.bold",
+        "italic" => "font.italic",
+        "underline" => "font.underline",
+        "strikethrough" | "strike" => "font.strikethrough",
+        "color" | "fontColor" => "font.color",
+        "size" | "fontSize" => "font.size",
+        "fontFamily" | "fontName" => "font.name",
+        "background" | "backgroundColor" | "fillColor" => "fill.solid",
+        "align" | "horizontalAlign" | "textAlign" => "alignment.horizontal",
+        "verticalAlign" => "alignment.vertical",
+        "wrap" | "wrapText" => "alignment.wrapText",
+        "indent" => "alignment.indent",
+        "rotation" | "textRotation" => "alignment.rotation",
+        "shrinkToFit" => "alignment.shrinkToFit",
+        "border" => "borders",
+        "locked" => "protection.locked",
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests;

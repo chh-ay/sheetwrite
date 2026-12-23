@@ -1,0 +1,35 @@
+//! The workbook's list of styles, as JSON.
+
+use sheetwrite_document::{style_problem, RecordError};
+use wasm_bindgen::prelude::*;
+
+use crate::cell_store::CellStore;
+
+#[wasm_bindgen]
+impl CellStore {
+    /// The number of a cell's whole format.
+    #[wasm_bindgen(js_name = styleNumber)]
+    pub fn style_number(&mut self, format: &str) -> Result<u32, JsError> {
+        self.0.style_number(format).map_err(|error| told(&error))
+    }
+
+    /// The numbers of what cells look like after a change, from those of what they
+    /// show now.
+    #[wasm_bindgen(js_name = changedStyles)]
+    pub fn changed_styles(&mut self, shown: &[u32], change: &str) -> Result<Vec<u32>, JsError> {
+        let changed = self.0.changed_styles(shown, change);
+        changed.map_err(|error| told(&error))
+    }
+
+    /// The styles with these numbers, as a JSON list. A number keeps its style while
+    /// the workbook is open, so ask once for each.
+    #[wasm_bindgen(js_name = stylesAsJson)]
+    pub fn styles_as_json(&self, numbers: &[u32]) -> String {
+        self.0.styles_as_json(numbers)
+    }
+}
+
+fn told(error: &RecordError) -> JsError {
+    let problem = style_problem(error);
+    JsError::new(&format!("{} {}", problem.message, problem.hint))
+}

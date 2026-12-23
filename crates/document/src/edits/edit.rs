@@ -6,6 +6,7 @@ use crate::edits::cell_input::{name_of, CellInputs};
 use crate::edits::result::Problems;
 use crate::problem::{Problem, ProblemCode};
 use crate::record::{choice, entries_from_json, Choice, Fields, Input, RecordError};
+use crate::style::place_in_style;
 
 choice! {
     EditAction {
@@ -142,6 +143,12 @@ fn unknown_edit(place: &str, unknown: &UnknownAction) -> Problem {
     Problem::new(ProblemCode::UnknownEdit, message)
 }
 
+/// What is wrong with a style that someone wrote.
+#[must_use]
+pub fn style_problem(error: &RecordError) -> Problem {
+    unreadable("style", error)
+}
+
 /// `place` is that of the edit, or of the list.
 fn unreadable(place: &str, error: &RecordError) -> Problem {
     let invalid = |message: String| Problem::new(ProblemCode::InvalidEdit, message);
@@ -173,11 +180,19 @@ fn unreadable(place: &str, error: &RecordError) -> Problem {
         RecordError::TooManyEntries { field, count_max } => {
             invalid(format!("{} has more than {count_max} entries.", at(field)))
         }
-        RecordError::UnknownField { field, known } => Problem::new(
-            ProblemCode::UnknownField,
-            format!("{} doesn't exist.", at(field)),
-        )
-        .with_hint(format!("The fields there are {}.", known.join(", "))),
+        RecordError::UnknownField { field, known } => {
+            let name = field.rsplit('.').next().unwrap_or(field);
+            let in_style = place_in_style(name).filter(|_| known.contains(&"font"));
+            let hint = in_style.map_or_else(
+                || format!("The fields there are {}.", known.join(", ")),
+                |place| format!("In a style, it is {place}."),
+            );
+            Problem::new(
+                ProblemCode::UnknownField,
+                format!("{} doesn't exist.", at(field)),
+            )
+            .with_hint(hint)
+        }
     }
 }
 

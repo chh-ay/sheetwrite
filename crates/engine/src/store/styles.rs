@@ -1,0 +1,61 @@
+//! The workbook's list of styles. Cells hold only their numbers.
+
+use rustc_hash::FxHashMap;
+use sheetwrite_document::{from_json, to_json, RecordError, Style, StyleId};
+
+use crate::store::CellStore;
+
+impl CellStore {
+    /// The number of a cell's whole format.
+    ///
+    /// # Errors
+    ///
+    /// Why the text is no style.
+    pub fn style_number(&mut self, format: &str) -> Result<u32, RecordError> {
+        let style: Style = from_json(format)?;
+        Ok(self.styles.add(style).number())
+    }
+
+    /// The numbers of what the cells look like after a change, where `shown` is what
+    /// they show now: their own format, or that of their row or column.
+    ///
+    /// # Errors
+    ///
+    /// Why the text is no style. Then no number was given.
+    pub fn changed_styles(&mut self, shown: &[u32], change: &str) -> Result<Vec<u32>, RecordError> {
+        let laid_over: Style = from_json(change)?;
+        // A range has few different styles, however many cells it has.
+        let mut known: FxHashMap<u32, u32> = FxHashMap::default();
+
+        Ok(shown
+            .iter()
+            .map(|&number| {
+                *known.entry(number).or_insert_with(|| {
+                    let changed = self
+                        .styles
+                        .changed(StyleId::from_number(number), &laid_over);
+                    changed.number()
+                })
+            })
+            .collect())
+    }
+
+    /// The styles with these numbers as a JSON list. A number that nobody has given
+    /// reads as the plain style.
+    #[must_use]
+    pub fn styles_as_json(&self, numbers: &[u32]) -> String {
+        let plain = Style::default();
+        let texts: Vec<_> = numbers
+            .iter()
+            .map(|&number| {
+                let style = self.styles.get(StyleId::from_number(number));
+                to_json(style.unwrap_or(&plain))
+            })
+            .collect();
+
+        format!("[{}]", texts.join(","))
+    }
+}
+
+#[cfg(test)]
+mod tests;
