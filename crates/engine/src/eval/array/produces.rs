@@ -6,6 +6,7 @@ use crate::calc::{Ast, Func, Shape, LAMBDA_CALL};
 use crate::convert::usize_from_u32;
 
 use crate::eval::index::index_selects_whole_axis;
+use crate::eval::lift::reads_first_cell;
 use crate::eval::matrix::range_from_ast;
 use crate::eval::shape::Extent;
 
@@ -296,6 +297,7 @@ pub(crate) fn call_shape(func: Func, arguments: &[Ast]) -> Shape {
         | Func::Choose => Shape::any(arguments.iter().map(node_shape)),
         Func::Index if index_selects_whole_axis(arguments) => Shape::Array,
         // An edit can change how many rows the range has.
+        Func::ToNumber | Func::ToText if reads_first_cell(func, arguments) => Shape::Scalar,
         Func::Row | Func::Column => match arguments.first() {
             Some(Ast::Range(..) | Ast::AbsRange(..)) => Shape::Dynamic,
             reference => reference.map_or(Shape::Scalar, node_shape),
