@@ -1,7 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import { runInNewContext } from "node:vm";
 
-import { type AddressSettings, engine_download_plugin } from "../src/engine-download-plugin.js";
+import type { AddressSettings, EngineDownloadPlugin } from "../src/engine-download-plugin.js";
+import { sheetwrite } from "../src/vite.js";
 
 /** A build may put the engine and the scripts into different folders. */
 const ENGINE = "assets/wasm/sheetwrite_wasm_bg-abc.wasm";
@@ -39,7 +40,8 @@ function tags_of(
     experimental?: AddressSettings["experimental"];
   } = {},
 ) {
-  const plugin = engine_download_plugin(script);
+  // Its public type hides the hooks, which only Vite calls.
+  const plugin = sheetwrite(script === "file" ? { script } : {}) as EngineDownloadPlugin;
   const emitted: Record<string, string> = {};
   const files: Parameters<typeof plugin.generateBundle>[1] = { ...FILES };
   const bundle: Record<string, { type: "asset" | "chunk"; fileName: string }> = { ...FILES };

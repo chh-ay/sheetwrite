@@ -36,7 +36,7 @@ export interface AddressSettings {
 }
 
 /** The hooks of the plugin, as far as Vite's own types need them. */
-interface EngineDownloadPlugin {
+export interface EngineDownloadPlugin {
   name: string;
   configResolved(config: AddressSettings): void;
   generateBundle(
