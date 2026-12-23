@@ -97,6 +97,27 @@ describe("undo and redo leave a cell alone that someone else has written since",
     ]);
   });
 
+  test("a refusal names the first cell from the top, however the others' areas are split", () => {
+    const { me, peer, controller, messages, value } = open_document();
+    me(insert_rows(4, 3));
+    // Theirs, from the bottom up, and a wide area whose first row is empty again.
+    peer(type(6, 2, "theirs"), type(5, 3, "theirs"));
+    peer({
+      op: "setBlock",
+      range: area(4, 0, 6, 1),
+      block: { rowCount: 3, colCount: 2, values: [null, null, null, null, "theirs", null] },
+    });
+
+    controller.undo();
+    peer(type(5, 3, null));
+    controller.undo();
+    expect(messages).toEqual([
+      `"Insert Rows" can't be undone while Data!D6 holds what someone else wrote.`,
+      `"Insert Rows" can't be undone while Data!A7 holds what someone else wrote.`,
+    ]);
+    expect(value(6, 2)).toBe("theirs");
+  });
+
   test("also after the engine's memory was released in between", async () => {
     const { me, peer, controller, value, steps } = open_document();
     me(type(2, 1, "mine"), type(5, 0, "mine"));
