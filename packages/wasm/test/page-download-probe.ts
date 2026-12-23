@@ -1,6 +1,6 @@
 // Starts engines on pages that have asked for the engine early. `page-download.test.ts` runs it in
 // a process of its own, where `fetch` is the runtime's, and reads the requests of each case.
-import { copyFile, mkdtemp, rm } from "node:fs/promises";
+import { copyFile, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -48,7 +48,8 @@ async function requests_of(path: string, early: () => Promise<Response | void>, 
  * is, so the app puts the engine beside its bundle.
  */
 async function requests_of_bundle() {
-  const folder = await mkdtemp(join(tmpdir(), "page-download-"));
+  // The bundle knows itself by its real path; macOS reaches its temp folder through a link.
+  const folder = await realpath(await mkdtemp(join(tmpdir(), "page-download-")));
   const native_fetch = globalThis.fetch;
   try {
     const loader = new URL("../loader-browser.mjs", import.meta.url).pathname;
