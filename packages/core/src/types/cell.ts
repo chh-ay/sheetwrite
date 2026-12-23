@@ -492,6 +492,14 @@ export type CellValue =
   | { kind: "error"; error: CellErrorCode }
   | { kind: "formula"; src: string };
 
+/** What a column's cells look like where their own style says nothing. */
+export interface ColumnCellStyle extends Omit<CellStyle, "numberFormat" | "ignoresColumn"> {
+  /** Not here: a column's number format is `Column.numberFormat`. */
+  numberFormat?: never;
+  /** Not here: only a cell can ignore its column. */
+  ignoresColumn?: never;
+}
+
 /** Schema and default presentation for one workbook column. */
 export interface Column {
   /** Non-empty key, unique within the sheet, used to map input and datasource values. */
@@ -502,14 +510,14 @@ export interface Column {
   width: number;
   /** Controls cell input parsing and default value formatting for this column. */
   type: CellFormat;
-  /** Excel number-format code, e.g. "#,##0.00" */
+  /** Excel number-format code, e.g. "#,##0.00", of the cells without one of their own. */
   numberFormat?: string;
   /** Explicit BCP 47 locale for separators; omitted keeps the deterministic default. */
   numberLocale?: string;
   /** Overrides theme styling for the painted column header. */
   headerStyle?: CellStyle;
   /** Base style merged beneath each cell's own style. */
-  cellStyle?: CellStyle;
+  cellStyle?: ColumnCellStyle;
   /** Set to `false` to exclude the column from the live view and table exports. */
   visible?: boolean;
   /** Name of a registered custom cell renderer (see `Grid.defineCellRenderer`). */

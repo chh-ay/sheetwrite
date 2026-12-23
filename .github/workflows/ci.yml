@@ -356,6 +356,7 @@ jobs:
           bun run typecheck
           bun run api:check
           bun run naming:check
+          bun scripts/check-cell-look.ts
           bun scripts/check-engine-exports.ts
           bun run docs:check
       - name: Save Bun downloads cache

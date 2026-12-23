@@ -17,6 +17,7 @@
 
 import { colToA1 } from "./a1.js";
 import { type CellCommandsHost, selectedRegion } from "./cell-commands.js";
+import { cellLook } from "./cell-look.js";
 import { customListsDialog, type CustomListsDialogHost } from "./custom-lists-dialog.js";
 import type { CustomList } from "./custom-lists.js";
 import { readRowValues } from "./data-window-reads.js";
@@ -26,7 +27,6 @@ import { type Dropdown, type DropdownOption, dropdown } from "./dropdown.js";
 import { nestedDialogHost } from "./nested-dialog-host.js";
 import { numberFormatDateKind } from "./number-format-kind.js";
 import { looksLikeHeader } from "./sort-target.js";
-import { cellNumberFormat } from "./style-in-column.js";
 import type { SortKey } from "./types/document.js";
 import type { ApplyTransactionResult } from "./types/transaction.js";
 
@@ -164,7 +164,7 @@ export function sortDialogCommand(host: SortDialogHost): void {
       }
       const column = sheet_columns[col];
       const { style } = store.getCell({ sheet: range.sheet, row: first_row, col });
-      const format = cellNumberFormat(style, column);
+      const { numberFormat: format } = cellLook(column, style);
       const date = column?.type === "date" || numberFormatDateKind(format) === "date";
       column_orders.push(date ? DATE_ORDERS : NUMBER_ORDERS);
     }

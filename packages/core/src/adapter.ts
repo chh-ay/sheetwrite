@@ -53,6 +53,7 @@ import type {
   CellFormat,
   CellScalar,
   CellStyle,
+  ColumnCellStyle,
   ChangeEvent,
   ColumnarData,
   Grid,
@@ -643,7 +644,7 @@ export interface SimpleColumn<Row extends Record<string, CellScalar>> {
   /** Name of a custom editor registered through `GridOptions.editors`. */
   editor?: string;
   /** Base style merged beneath cell-specific styles. */
-  cellStyle?: CellStyle;
+  cellStyle?: ColumnCellStyle;
   /** Set to `false` to exclude the column from the live view and table exports. */
   visible?: boolean;
 }
