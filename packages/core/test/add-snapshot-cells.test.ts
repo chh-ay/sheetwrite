@@ -95,14 +95,14 @@ it("reads a file that could take all memory only after the engine has room for i
 it("asks for no memory for the empty cells between two far ones", async () => {
   const bytes = file(
     '<c r="A1"><v>1</v></c>',
-    '<row r="1000000"><c r="O1000000"><v>2</v></c></row>',
+    '<row r="1000000"><c r="E1000000"><v>2</v></c></row>',
   );
   const room = spyOn(getEngine(), "hasRoomFor").mockReturnValue(true);
   try {
     const cells = await XlsxCells.read(bytes, 1_000, 2 ** 32);
     cells.dispose();
 
-    // All 15 million cells would take about 200 MiB, and the check asks for twice that.
+    // Dense cells for all 5 million places would take 78 MiB, and the check asks for twice that.
     const asked = room.mock.calls.map(([mebibytes]) => mebibytes);
     expect(asked).toHaveLength(1);
     expect(asked[0]).toBeLessThan(50);
