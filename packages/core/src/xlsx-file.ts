@@ -11,7 +11,21 @@ import type { CellErrorCode, CellScalar, CellStyle } from "./types/cell.js";
 import type { MergeRange, SheetId } from "./types/coordinates.js";
 import type { XlsxRowRun } from "./xlsx-cells.js";
 import { loadXlsxExport } from "./xlsx-export-modules.js";
-import type { SpellFormula, XlsxStoreCells } from "./xlsx-store-cells.js";
+
+/** Gives a formula's text another form, or `undefined` to leave it. */
+export type SpellFormula = (formula: string) => string | undefined;
+
+/** The cells of a store, as a file of the same engine takes them. */
+export interface XlsxCellSource {
+  /** By the store's number of each style. */
+  readonly styles: readonly CellStyle[];
+  /** Each column of `sheet` with a style that a cell of it has, two numbers for each. */
+  columnStyles(sheet: SheetId): Uint32Array;
+  /** The engine's number of `sheet`, also after the sheet was deleted. */
+  handleOf(sheet: SheetId): number;
+  /** Writes up to `count` more rows of the open sheet; false after the last one. */
+  writeRows(file: XlsxExport, count: number, spell: SpellFormula | undefined): boolean;
+}
 
 /**
  * A link from a sheet, the workbook or a part to something else. XML names it by `name` between two
@@ -186,7 +200,7 @@ export class XlsxFile {
   constructor(
     has_macros: boolean,
     limits: XlsxFileLimits,
-    private readonly cells?: XlsxStoreCells,
+    private readonly cells?: XlsxCellSource,
   ) {
     try {
       this.#file = new (availableEngine().XlsxExport)(

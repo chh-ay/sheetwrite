@@ -326,7 +326,7 @@ class XlsxCells
 
 class XlsxFile
   class XlsxFile {
-    constructor(has_macros: boolean, limits: XlsxFileLimits, cells?: XlsxStoreCells | undefined);
+    constructor(has_macros: boolean, limits: XlsxFileLimits, cells?: XlsxCellSource | undefined);
     #call: <T>(work: (file: XlsxExport) => T) => T;
     #cell_count: number;
     #collect_lost: (sheet: SheetId) => void;
@@ -412,7 +412,7 @@ interface XlsxSheetParts
   }
 
 class XlsxStoreCells
-  class XlsxStoreCells {
+  class XlsxStoreCells implements XlsxCellSource {
     constructor(engine: CellSource, owned?: {
       dispose(): void;
     } | undefined);
