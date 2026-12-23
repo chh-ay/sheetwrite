@@ -1,6 +1,7 @@
 import { ColumnIndex } from "./column-index.js";
-import { DEFAULT_SNAPSHOT_RESOURCE_LIMITS, SnapshotResourceError } from "./document-protocol.js";
+import { SnapshotResourceError } from "./document-protocol.js";
 import { OffsetIndex, ScaledScroll } from "./fenwick.js";
+import { DEFAULT_SNAPSHOT_RESOURCE_LIMITS } from "./snapshot-limits.js";
 import type { SheetwriteStore } from "./store.js";
 import { visibleColumns } from "./store/ranges.js";
 import type { Range, SheetId } from "./types/coordinates.js";
