@@ -139,5 +139,12 @@
     ],
     "entries": ["^(__wbg_)?csv(import|sheet|export)_", "^csvUsedSize\\b"],
     "bit": 15
+  },
+  "search": {
+    "paths": ["query::find::"],
+    "entries": [
+      "^cellstore_(search|findTextsFormats|findTextsStart|findTextsBuild|findTextsEnd)\\b"
+    ],
+    "bit": 17
   }
 }

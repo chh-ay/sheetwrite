@@ -1,4 +1,4 @@
-import { cellEditText, parseCellInput } from "./cell-input.js";
+import { cellEditText, parseCellEntry } from "./cell-input.js";
 import type { DateEntry } from "./date-entry.js";
 import {
   componentsToSerial,
@@ -387,7 +387,7 @@ export class DatePicker {
   private parse(text: string): number | null {
     const entry = this.options?.entry;
     if (entry === undefined || text.trim() === "" || text.trimStart().startsWith("=")) return null;
-    const value = parseCellInput(text, entry.type, entry.format, entry.locale);
+    const { value } = parseCellEntry(text, entry.type, entry.format, entry.locale);
     return value.kind === "literal" &&
       typeof value.value === "number" &&
       value.value >= 0 &&

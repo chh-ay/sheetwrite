@@ -212,7 +212,7 @@
     "crates/engine/src/row_visibility.rs": 1,
     "crates/engine/src/sorting.rs": 1,
     "crates/engine/src/spill.rs": 1,
-    "crates/engine/src/store.rs": 4,
+    "crates/engine/src/store.rs": 3,
     "crates/engine/src/store/blocks.rs": 3,
     "crates/engine/src/store/calculated_column_tests.rs": 1,
     "crates/engine/src/store/dax_measure_tests.rs": 2,

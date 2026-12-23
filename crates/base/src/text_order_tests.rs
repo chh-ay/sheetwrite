@@ -47,13 +47,25 @@ const PAIRS: &[Pair] = &[
     ("힣", "一", Less),
 ];
 
+fn key(text: &str) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    push_text_key(text, &mut bytes);
+    bytes
+}
+
+/// An accent written as a character of its own takes another path to the key.
+#[test]
+fn a_letter_and_its_written_out_accent_have_one_key_at_every_place() {
+    for letters_before in 0..200 {
+        let start = "é".repeat(letters_before % 3) + &"a".repeat(letters_before);
+        let [short, written_out] = ["é", "e\u{301}"].map(|accented| format!("{start}{accented}b"));
+        assert_eq!(key(&short), key(&written_out), "{short}");
+        assert!(key(&format!("{start}eb")) < key(&short), "{short}");
+    }
+}
+
 #[test]
 fn texts_compare_as_in_excel() {
-    let key = |text| {
-        let mut bytes = Vec::new();
-        push_text_key(text, &mut bytes);
-        bytes
-    };
     for &(left, right, expected) in PAIRS {
         assert_eq!(compare_texts(left, right), expected, "{left} and {right}");
         assert_eq!(

@@ -52,7 +52,7 @@ impl CellStore {
         kept: &KeptCells,
         piece: KeptPiece,
     ) -> Option<Result<CellBlock, BlockError>> {
-        let sheet = self.sheet_with_id(kept.sheet())?;
+        let sheet = self.tabs.with_id(kept.sheet())?;
         Some(self.copy_piece(sheet, kept, piece))
     }
 

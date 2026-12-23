@@ -117,7 +117,8 @@ impl CellStore {
         };
 
         let sheet = self
-            .sheet_with_id(sheet_id)
+            .tabs
+            .with_id(sheet_id)
             .ok_or_else(|| ChangeRefusal::NoSuchSheet(sheet_id.clone()))?;
         Ok(CellWrite {
             sheet_id,
@@ -149,7 +150,7 @@ impl CellStore {
     }
 
     fn check_inside(&self, sheet_id: &SheetId, area: Area) -> Result<(), ChangeRefusal> {
-        let sheet = self.sheet_with_id(sheet_id);
+        let sheet = self.tabs.with_id(sheet_id);
         let data = sheet.and_then(|handle| self.sheets.get(handle.index()));
         let cells = data
             .map(|own| &own.cells)

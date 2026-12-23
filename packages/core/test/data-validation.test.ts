@@ -240,6 +240,32 @@ describe("Data Validation command", () => {
     ]);
   });
 
+  it("reads a bound as a cell reads its entry", async () => {
+    const { grid, host, store } = mount();
+    grid.setSelection({ kind: "range", range: range(0, 2, 4, 2) });
+    grid.actions.dataValidation();
+    const dialog = await elementAdded(host, ".sheetwrite-dialog", HTMLDialogElement);
+    const [allow] = [...dialog.querySelectorAll<HTMLButtonElement>("[role=combobox]")];
+    if (!allow) throw new Error("expected the Allow box");
+    allow.value = "date";
+    allow.dispatchEvent(new Event("change"));
+    const fill = (label: string, text: string) => {
+      const box = [...dialog.querySelectorAll<HTMLInputElement>("input")].find(
+        (input) => input.closest("label")?.textContent?.startsWith(label) === true,
+      );
+      if (!box) throw new Error(`expected the ${label} box`);
+      box.value = text;
+    };
+    fill("Start date", "15-Jan-2026");
+    fill("End date", "2026-12-25");
+    await answerDialog(host, "OK");
+
+    expect(store.getWorkbook().sheets[0]?.validationRules?.[0]?.condition).toEqual({
+      kind: "date",
+      comparison: { operator: "between", min: 46_037, max: 46_381 },
+    });
+  });
+
   it("asks before it erases several kinds of rule", async () => {
     const { grid, host, store } = mount();
     grid.setValidationRule({ id: "a", range: range(0, 0, 0, 0), ...settings });

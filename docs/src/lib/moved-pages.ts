@@ -307,8 +307,9 @@ export const MOVED_SHOWCASES: Readonly<Record<string, string>> = {
  * API pages of exports that 0.7.0 removed, of the exports that 0.8.0 moved to
  * `@sheetwrite/core/sync` and `@sheetwrite/charts/svg`, of `@sheetwrite/formulas`,
  * which 0.8.0 merged into `@sheetwrite/wasm`, of `REF_CYCLE`, which 0.8.1
- * removed when circular references started showing 0, and of the CSV functions
- * that `openCsv` and `exportCsv` replaced. The server answers each old URL with a
+ * removed when circular references started showing 0, of the CSV functions that
+ * `openCsv` and `exportCsv` replaced, and of the functions for typed text that
+ * `parseCellEntry` replaced. The server answers each old URL with a
  * permanent redirect to the page of what replaces the export; the upgrade
  * guides map old calls to new ones. The map stays apart from `MOVED_PAGES` so
  * the page script, which forwards old headings, does not carry it; `docs:check`
@@ -334,7 +335,11 @@ export const REMOVED_API_PAGES: Readonly<Record<string, string>> = {
   "/docs/api/core/legacy-full-width-data-source/": "/docs/api/core/data-source/",
   "/docs/api/core/legacy-row-loader/": "/docs/api/core/data-source/",
   "/docs/api/core/legacy-row-page/": "/docs/api/core/data-source-page/",
+  "/docs/api/core/parse-cell-input/": "/docs/api/core/parse-cell-entry/",
+  "/docs/api/core/parse-cell-literal-input/": "/docs/api/core/parse-cell-entry/",
   "/docs/api/core/parse-csv/": "/docs/api/core/preview-csv/",
+  "/docs/api/core/parse-currency-input/": "/docs/api/core/parse-cell-entry/",
+  "/docs/api/core/parse-date-input/": "/docs/api/core/parse-cell-entry/",
   "/docs/api/core/ref-cycle/": "/docs/api/core/store/",
   "/docs/api/core/revision-adapter/": "/docs/api/core-history/history-storage-adapter/",
   "/docs/api/core/revision-coordinator-event/": "/docs/api/core-history/history-archive/",

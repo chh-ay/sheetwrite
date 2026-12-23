@@ -1,10 +1,15 @@
 import { cellErrorCode } from "./cell-error.js";
-import { parseDateInput } from "./date-serial.js";
-import { mayBeGeneralNumber, parseGeneralNumber } from "./general-entry.js";
+import { CellTexts } from "./cell-texts.js";
 import { numberFormatDateKind } from "./number-format-kind.js";
 import { numberLocale } from "./number-locales.js";
-import { formatNumber } from "./number-texts.js";
-import type { CellFormat, CellScalar, CellValue } from "./types/cell.js";
+import {
+  ENTRY_BOOLEAN,
+  ENTRY_NUMBER,
+  ENTRY_TEXT,
+  formatNumber,
+  TypedTexts,
+} from "./number-texts.js";
+import type { CellFormat, CellScalar, CellValue, Column } from "./types/cell.js";
 
 /**
  * Spreadsheet display text for a calculated value.
@@ -39,7 +44,8 @@ const DATE_EDIT_CODES = ["yyyy-mm-dd", "yyyy-mm-dd hh:mm", "yyyy-mm-dd hh:mm:ss"
  * or `12%` ({@link formulaBarText}), in any column but a text one, when that
  * text reads back as the same number; a `date` column without a format counts
  * as a date one. A time is on the clock of `locale` (US English when unset)
- * whatever the cell's format. Other numbers open as stored; in a `date`
+ * whatever the cell's format. Other numbers open as stored, with the decimal
+ * sign of `locale` (`1,5` in de-DE); in a `date`
  * column a serial no such text reproduces opens as the first `yyyy-mm-dd`,
  * `yyyy-mm-dd hh:mm` or `yyyy-mm-dd hh:mm:ss` text that reads back exactly.
  *
@@ -60,18 +66,36 @@ export function cellEditText(
     numberFormat ?? (type === "date" ? "m/d/yyyy" : undefined),
     locale,
   );
-  if (shown !== null) {
-    const reread = parseCellInput(shown, type, numberFormat, locale);
-    if (reread.kind === "literal" && reread.value === value) return shown;
-  }
-  if (type !== "date") return cellScalarToText(value);
+  if (shown !== null && reads_back(shown, value, type, locale)) return shown;
+  if (type !== "date") return stored_number_text(value, locale);
 
   for (const code of DATE_EDIT_CODES) {
     const text = formatNumber(value, code);
-    if (parseDateInput(text) === value) return text;
+    if (reads_back(text, value, type, locale)) return text;
   }
 
-  return cellScalarToText(value);
+  return stored_number_text(value, locale);
+}
+
+/** `value` with the 15 significant digits that Excel shows and reads. */
+function in_15_digits(value: number): number {
+  return Number(value.toPrecision(15));
+}
+
+/** A number as Excel's formula bar shows it: 15 digits, in the decimal sign of `locale`. */
+function stored_number_text(value: number, locale: string | undefined): string {
+  return String(in_15_digits(value)).replace(".", numberLocale(locale).decimal);
+}
+
+/** Whether `text`, typed into the cell, is `value` as far as a text can tell. */
+function reads_back(
+  text: string,
+  value: number,
+  type: CellFormat,
+  locale: string | undefined,
+): boolean {
+  const read = parseTypedNumber(text, type, locale);
+  return read !== null && in_15_digits(read) === in_15_digits(value);
 }
 
 /** {@link cellEditText} in a `general` column: text that reads back as the same value. */
@@ -86,9 +110,8 @@ function general_edit_text(
   }
   if (typeof value !== "number") return cellScalarToText(value);
   const text = formulaBarText(value, number_format, locale);
-  if (text === null) return cellScalarToText(value);
-  const reread = parseCellEntry(text, "general", undefined, locale).value;
-  return reread.kind === "literal" && reread.value === value ? text : cellScalarToText(value);
+  if (text === null) return stored_number_text(value, locale);
+  return reads_back(text, value, "general", locale) ? text : stored_number_text(value, locale);
 }
 
 /** Each format code's date kind; a workbook uses few codes, and Find asks once per cell. */
@@ -158,98 +181,7 @@ export function formulaBarText(
   return text === "#" ? null : text;
 }
 
-/**
- * Coerce raw text input into a {@link CellValue}, following spreadsheet
- * input-bar conventions:
- *
- * - blank (after trimming) clears the cell to a `null` literal;
- * - in a cell formatted as Text (`@`), anything else stays text exactly as
- *   typed, as in Excel: numbers, dates, `TRUE` and formulas alike;
- * - in a `general` column, the entry reads as Excel's General format reads it:
- *   numbers, percentages, amounts, dates and times, and `'` keeps text;
- * - text longer than one character beginning with `=` becomes a formula;
- * - one of Excel's error constants (`CELL_ERROR_CODES`), such as `#N/A` in
- *   any letter case, becomes that error value;
- * - in a `number`, `currency` or `date` column a finite numeric string becomes a
- *   number literal (in a `date` column, that number is the date serial);
- * - in a `date` column a recognized date string ({@link parseDateInput}) becomes
- *   its serial-number literal;
- * - in a `currency` column a currency string ({@link parseCurrencyInput}) becomes
- *   a plain number literal;
- * - in a `number`, `currency` or `date` column a percentage, date or time that
- *   Excel reads (`12%`, `1/15/2026`, `1/15/2026 9:30:00 AM`) becomes its number,
- *   so the text the formula bar shows reads back;
- * - anything else is stored verbatim as a text literal (the untrimmed `raw`).
- *
- * Shared by the grid's inline editor and any host-built formula bar, so input
- * parsing is identical everywhere instead of re-derived per consumer.
- *
- * @param raw - The text the user typed.
- * @param type - The column's format, which decides how dates and currency are read.
- * @param numberFormat - The cell's effective number format (cell style, then
- *   column); the Text format `@` keeps the input as text.
- * @param locale - The column's number locale, whose separators a `general`
- *   column reads.
- */
-export function parseCellInput(
-  raw: string,
-  type: CellFormat,
-  numberFormat?: string,
-  locale?: string,
-): CellValue {
-  if (type === "general") return parseCellEntry(raw, type, numberFormat, locale).value;
-  const trimmed = raw.trim();
-
-  if (trimmed === "") {
-    return { kind: "literal", value: null };
-  }
-
-  if (numberFormat === "@") {
-    return { kind: "literal", value: raw };
-  }
-
-  if (trimmed.length > 1 && trimmed.startsWith("=")) {
-    return { kind: "formula", src: trimmed };
-  }
-
-  if (/^(TRUE|FALSE)$/i.test(trimmed)) {
-    return { kind: "literal", value: trimmed.toUpperCase() === "TRUE" };
-  }
-
-  const error = cellErrorCode(trimmed);
-  if (error !== null) return { kind: "error", error };
-
-  if (type === "number" || type === "currency" || type === "date") {
-    const parsed = Number(trimmed);
-    if (Number.isFinite(parsed)) {
-      return { kind: "literal", value: parsed };
-    }
-  }
-
-  if (type === "date") {
-    const serial = parseDateInput(trimmed);
-    if (serial !== null) {
-      return { kind: "literal", value: serial };
-    }
-  }
-
-  if (type === "currency") {
-    const amount = parseCurrencyInput(trimmed);
-    if (amount !== null) {
-      return { kind: "literal", value: amount };
-    }
-  }
-
-  // A date, time or percentage reads as Excel reads it in any number format.
-  if (type === "number" || type === "currency" || type === "date") {
-    const entry = parseCellEntry(raw, "general", undefined, locale).value;
-    if (entry.kind === "literal" && typeof entry.value === "number") return entry;
-  }
-
-  return { kind: "literal", value: raw };
-}
-
-/** A typed entry: what the cell stores, and the number format Excel's General gives it. */
+/** A typed entry: what the cell stores, and the number format Excel gives it. */
 export interface ParsedEntry {
   readonly value: CellValue;
   /** The format that shows the entry as typed (`0%` for `12%`); absent when none. */
@@ -257,13 +189,25 @@ export interface ParsedEntry {
 }
 
 /**
- * Read a typed entry as {@link parseCellInput} does, and in a `general`
- * column also the number format Excel's General format gives the cell, as in
- * Excel: `12%` is 0.12 in `0%`, `$4.50` is 4.5 in `$#,##0.00`, `1/15/2026`
- * is its date serial in `m/d/yyyy`, `9:30 PM` a time in `h:mm AM/PM`, `1,234`
- * is 1234 in `#,##0`, `1e5` is 100000 in `0.00E+00` and `1 1/2` is 1.5 in
- * `# ?/?`. `007` is 7. A leading apostrophe keeps the rest as text. `locale`
- * gives the grouping and decimal separators; dates read in US order.
+ * Reads the text a user typed into a cell, as Excel does.
+ *
+ * - Blank text clears the cell to `null`.
+ * - A cell in the Text format (`@`) keeps the text as typed, `=A1` and `TRUE` too.
+ * - Text longer than `=` that starts with it is a formula.
+ * - `TRUE`, `FALSE` and error values such as `#N/A` are read in any letter case.
+ * - In a `general` column, numbers, percentages, amounts, fractions, dates and
+ *   times become numbers, with the format that shows them as typed: `12%` is
+ *   0.12 in `0%`. A leading apostrophe keeps the rest as text.
+ * - A `number`, `currency` or `date` column reads the same numbers and keeps its
+ *   own format.
+ * - Anything else is text, as typed.
+ *
+ * The engine reads the text, so call `await initSheetwrite()` once before.
+ *
+ * @param raw - The text the user typed.
+ * @param type - The column's type.
+ * @param numberFormat - The cell's number format, or the column's when it has none.
+ * @param locale - The column's `numberLocale`, whose separators and date order apply.
  */
 export function parseCellEntry(
   raw: string,
@@ -271,165 +215,117 @@ export function parseCellEntry(
   numberFormat?: string,
   locale?: string,
 ): ParsedEntry {
-  if (type !== "general") return { value: parseCellInput(raw, type, numberFormat) };
+  const plain = entry_without_reading(raw, type, numberFormat);
+  if (plain !== null) return plain;
+
+  // Excel keeps ` TRUE ` as text. A column with a type of its own is lenient.
+  const text = type === "general" ? raw : raw.trim();
+  return read_entry(raw, type, new TypedTexts(CellTexts.from([text]), locale), 0);
+}
+
+/** The parts of a column that say how its texts read. */
+export type EntryColumn = Pick<Column, "type" | "numberLocale">;
+
+/** The entries of a pasted block, whose texts one engine call reads for each locale. */
+export class PastedEntries {
+  private readonly by_locale = new Map<string | undefined, TypedTexts>();
+  private typed: TypedTexts | undefined;
+  private typed_locale: string | undefined;
+
+  constructor(private readonly texts: CellTexts) {}
+
+  /** The block as typed in `locale`; most blocks land in columns of one. */
+  private typed_in(locale: string | undefined): TypedTexts {
+    if (this.typed !== undefined && this.typed_locale === locale) return this.typed;
+
+    let typed = this.by_locale.get(locale);
+    if (typed === undefined) {
+      typed = new TypedTexts(this.texts, locale);
+      this.by_locale.set(locale, typed);
+    }
+
+    this.typed = typed;
+    this.typed_locale = locale;
+    return typed;
+  }
+
+  /** What the text at `index` makes in `column`, as {@link parseCellEntry}. */
+  at(index: number, { type, numberLocale: locale }: EntryColumn): ParsedEntry {
+    const typed = this.typed_in(locale);
+    const kind = typed.kindAt(index);
+    // A number is one in every column but a text one, so its text isn't needed.
+    if (type !== "text" && kind === ENTRY_NUMBER) return number_entry(type, typed, index);
+
+    const raw = this.texts.at(index);
+    // A text that starts with a letter is no blank, formula, error or `'text`.
+    if (type === "general" && kind === ENTRY_TEXT && is_letter(this.texts.firstUnitAt(index))) {
+      return literal(raw);
+    }
+
+    // The block was read with the spaces that a column with a type ignores.
+    if (type !== "general" && raw !== raw.trim()) {
+      return parseCellEntry(raw, type, undefined, locale);
+    }
+
+    return entry_without_reading(raw, type) ?? read_entry(raw, type, typed, index);
+  }
+}
+
+/**
+ * Whether a UTF-16 unit is an ASCII letter or lies between the blocks that
+ * have spaces, as nearly every letter of other scripts does.
+ */
+function is_letter(unit: number): boolean {
+  const lower = unit | 0x20;
+  return (
+    (lower >= 0x61 && lower <= 0x7a) ||
+    (unit >= 0xc0 && unit < 0x1680) ||
+    (unit > 0x3000 && unit < 0xfeff)
+  );
+}
+
+function number_entry(type: CellFormat, typed: TypedTexts, index: number): ParsedEntry {
+  const value = typed.numberAt(index);
+  const number_format = type === "general" ? typed.formatAt(index) : "";
+  return number_format === ""
+    ? literal(value)
+    : { value: { kind: "literal", value }, numberFormat: number_format };
+}
+
+/** The entries that need no engine; null for any other text. */
+function entry_without_reading(
+  raw: string,
+  type: CellFormat,
+  number_format?: string,
+): ParsedEntry | null {
   const trimmed = raw.trim();
-  if (trimmed === "") return { value: { kind: "literal", value: null } };
-  if (numberFormat === "@") return { value: { kind: "literal", value: raw } };
-  if (trimmed.startsWith("'")) return { value: { kind: "literal", value: trimmed.slice(1) } };
-  if (trimmed.length > 1 && trimmed.startsWith("=")) {
-    return { value: { kind: "formula", src: trimmed } };
-  }
-  if ((trimmed.length === 4 || trimmed.length === 5) && BOOLEAN_TEXT.test(trimmed)) {
-    return { value: { kind: "literal", value: trimmed.toUpperCase() === "TRUE" } };
-  }
+  if (trimmed === "") return literal(null);
+  if (number_format === "@") return literal(raw);
+  if (type === "general" && raw.startsWith("'")) return literal(trimmed.slice(1));
+  return trimmed.length > 1 && trimmed.startsWith("=")
+    ? { value: { kind: "formula", src: trimmed } }
+    : null;
+}
+
+/** The entry that `raw` makes, which is the text at `index` of `typed`. */
+function read_entry(raw: string, type: CellFormat, typed: TypedTexts, index: number): ParsedEntry {
+  const kind = typed.kindAt(index);
+  if (kind === ENTRY_BOOLEAN) return literal(typed.numberAt(index) === 1);
+
+  if (kind === ENTRY_NUMBER && type !== "text") return number_entry(type, typed, index);
+
+  // The engine doesn't take `#GETTING_DATA` for an error that is typed.
+  const trimmed = raw.trim();
   const error = cellErrorCode(trimmed);
-  if (error !== null) return { value: { kind: "error", error } };
-  // Most text cannot be a number, date or time from its first character.
-  if (!mayBeGeneralNumber(trimmed)) return { value: { kind: "literal", value: raw } };
-  // Plain decimals and percentages, the common numbers, need no other reading
-  // where `.` is the decimal point.
-  if (locale === undefined || locale === "en-US") {
-    const end = trimmed.length;
-    const percent = trimmed.charCodeAt(end - 1) === PERCENT_CODE_UNIT;
-    const plain = parse_plain_decimal(trimmed, 0, percent ? end - 1 : end, percent ? 2 : 0);
-    if (plain !== undefined) {
-      const value: CellValue = { kind: "literal", value: plain };
-      if (!percent) return { value };
-      return { value, numberFormat: trimmed.includes(".") ? "0.00%" : "0%" };
-    }
-  }
-  const number = parseGeneralNumber(trimmed, locale);
-  if (number === null) return { value: { kind: "literal", value: raw } };
-  const value: CellValue = { kind: "literal", value: number.value };
-  return number.numberFormat === undefined
-    ? { value }
-    : { value, numberFormat: number.numberFormat };
+  return error === null ? literal(raw) : { value: { kind: "error", error } };
 }
 
-/** Spreadsheet booleans; ASCII-only, matching the interactive input rule. */
-const BOOLEAN_TEXT = /^(TRUE|FALSE)$/i;
-const EQUALS_CODE_UNIT = 0x3d;
-
-/**
- * Parse imported text as a literal using the same boolean, number, date, and
- * currency rules as {@link parseCellInput}. Unlike interactive entry, a leading
- * `=` remains inert text. Declared date columns also accept an existing finite
- * date serial so delimited export/import preserves numeric dates.
- *
- * @param raw - One field of imported text.
- * @param type - The column's format, which decides how dates and currency are read.
- */
-export function parseCellLiteralInput(raw: string, type: CellFormat): CellScalar {
-  // Imports call this once per field, so the rules are applied directly here
-  // instead of building a `CellValue` through `parseCellInput` and trimming twice.
-  const trimmed = raw.trim();
-
-  if (trimmed === "") return null;
-  // Interactive entry turns this into a formula; imports keep the raw text.
-  if (trimmed.length > 1 && trimmed.charCodeAt(0) === EQUALS_CODE_UNIT) return raw;
-
-  if ((trimmed.length === 4 || trimmed.length === 5) && BOOLEAN_TEXT.test(trimmed)) {
-    return trimmed.toUpperCase() === "TRUE";
-  }
-  if (type === "number" || type === "currency" || type === "date") {
-    const parsed = Number(trimmed);
-    if (Number.isFinite(parsed)) return parsed;
-  }
-  if (type === "date") {
-    const serial = parseDateInput(trimmed);
-    if (serial !== null) return serial;
-  }
-  if (type === "currency") {
-    const amount = parseCurrencyInput(trimmed);
-    if (amount !== null) return amount;
-  }
-  return raw;
+function literal(value: CellScalar): ParsedEntry {
+  return { value: { kind: "literal", value } };
 }
 
-const ZERO_CODE_UNIT = 0x30;
-const NINE_CODE_UNIT = 0x39;
-const PLUS_CODE_UNIT = 0x2b;
-const MINUS_CODE_UNIT = 0x2d;
-const DOT_CODE_UNIT = 0x2e;
-const PERCENT_CODE_UNIT = 0x25;
-/** Significant digits whose integer value is exact in a double (below 2^53). */
-const MAX_EXACT_DIGITS = 15;
-/** Powers of ten that are exact in a double, as literals so no rounding enters. */
-const EXACT_POWERS_OF_TEN: readonly number[] = [
-  1, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17,
-  1e18, 1e19, 1e20, 1e21, 1e22,
-];
-
-/**
- * The number {@link parseCellLiteralInput} reads from `text.slice(start, end)`
- * in a `number`, `currency` or `date` column, without building that string,
- * when the span is a plain decimal: an optional sign, digits with at most one
- * point, nothing else, at most 15 significant digits and 22 decimals.
- * `undefined` for any other span, which then takes the string path.
- * `shift` divides by that power of ten more, so `12.5` with 2 reads 0.125 for
- * `12.5%`.
- *
- * The result equals `Number()`: the digits form an exact integer below 2^53
- * and the power of ten is exact, so one IEEE division rounds correctly.
- */
-function parse_plain_decimal(
-  text: string,
-  start: number,
-  end: number,
-  shift = 0,
-): number | undefined {
-  let index = start;
-  const sign = text.charCodeAt(index);
-  const negative = sign === MINUS_CODE_UNIT;
-  if (negative || sign === PLUS_CODE_UNIT) index += 1;
-  let mantissa = 0;
-  let significant_digits = 0;
-  let decimals = 0;
-  let has_digit = false;
-  let has_point = false;
-  for (; index < end; index += 1) {
-    const code = text.charCodeAt(index);
-    if (code >= ZERO_CODE_UNIT && code <= NINE_CODE_UNIT) {
-      has_digit = true;
-      if (has_point) decimals += 1;
-      // Leading zeros are not significant.
-      if (mantissa === 0 && code === ZERO_CODE_UNIT) continue;
-      significant_digits += 1;
-      if (significant_digits > MAX_EXACT_DIGITS) return undefined;
-      mantissa = mantissa * 10 + (code - ZERO_CODE_UNIT);
-    } else if (code === DOT_CODE_UNIT && !has_point) {
-      has_point = true;
-    } else {
-      return undefined;
-    }
-  }
-  const scale = EXACT_POWERS_OF_TEN[decimals + shift];
-  if (!has_digit || scale === undefined) return undefined;
-  const magnitude = mantissa / scale;
-  return negative ? -magnitude : magnitude;
-}
-
-/**
- * Parse a currency-formatted string into a plain number, or `null` when the
- * remaining text is not numeric. Strips currency symbols (`$ € £ ¥ ¤`), thousands
- * grouping (`,`), and whitespace, and reads accounting-style parentheses
- * (`(1,234.50)`) as a negative amount. Grouping and decimals follow US English:
- * `,` groups digits and `.` is the decimal point.
- *
- * @param raw - Text such as `$1,234.50` or `(1,234.50)`.
- * @returns The amount, such as `1234.5` or `-1234.5`, or `null`.
- */
-export function parseCurrencyInput(raw: string): number | null {
-  let body = raw.replace(/[$€£¥¤,\s]/g, "");
-  if (body === "") return null;
-
-  let sign = 1;
-  if (body.startsWith("(") && body.endsWith(")")) {
-    sign = -1;
-    body = body.slice(1, -1);
-  }
-  if (body === "") return null;
-
-  const parsed = Number(body);
-  return Number.isFinite(parsed) ? sign * parsed : null;
+/** The number a typed text is, or `null` for any other entry. */
+export function parseTypedNumber(text: string, type: CellFormat, locale?: string): number | null {
+  const { value } = parseCellEntry(text, type, undefined, locale);
+  return value.kind === "literal" && typeof value.value === "number" ? value.value : null;
 }
