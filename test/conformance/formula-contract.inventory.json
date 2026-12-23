@@ -7235,7 +7235,7 @@
       "googleSheets": "unverified",
       "openFormula": "unverified",
       "divergences": [
-        "MMULT, MINVERSE and MDETERM work on matrices up to 1,024 × 1,024 and return #NUM! for larger ones. MUNIT returns #NUM! for a result of more than 1,048,576 cells. Microsoft documents no such limits."
+        "MMULT, MINVERSE and MDETERM return #NUM! when a calculation needs more than about 1,070,000,000 multiplications. Square matrices work up to 1,024 × 1,024. MUNIT returns #NUM! for a result of more than 1,048,576 cells. Microsoft documents no such limits."
       ]
     },
     "analysis-aggregate": {
@@ -7324,7 +7324,7 @@
       "googleSheets": "unverified",
       "openFormula": "unverified",
       "divergences": [
-        "A LAMBDA can call itself about 226 levels deep with one parameter and 255 with two, and fewer when each call nests deeper expressions. Deeper calls return #NUM!. Excel also returns #NUM! for too many recursive calls but does not publish its limit."
+        "A LAMBDA can call itself 255 levels deep when the call stands alone, 226 when something is added to its result, as in 1+F(n-1), and fewer when each call nests deeper expressions. Deeper calls return #NUM!. Excel also returns #NUM! for too many recursive calls but does not publish its limit."
       ]
     },
     "analysis-compatibility": {
@@ -7436,7 +7436,7 @@
       "googleSheets": "unverified",
       "openFormula": "unverified",
       "divergences": [
-        "RANDARRAY returns #NUM! for more than 1,048,576 cells, a full column; Excel spills it as far as the sheet goes.",
+        "RANDARRAY returns #NUM! for more than 1,048,576 cells in several columns; Excel spills it as far as the sheet goes.",
         "Between bounds closer than Excel's generator can split, Excel returns the lower bound: RANDARRAY(1,1,0,1E-300) is 0, and RANDARRAY(1000,1,0,1E-300) stops Excel responding. Sheetwrite returns numbers between the bounds."
       ]
     },
