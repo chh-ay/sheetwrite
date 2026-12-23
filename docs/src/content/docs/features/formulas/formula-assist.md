@@ -1,6 +1,8 @@
 ---
 title: Formula assist
 description: The optional formula-assist add-on predicts the rest of the formula typed in the formula bar and shows it as ghost text that Tab accepts.
+order: 110
+icon: function
 ---
 
 `@sheetwrite/formula-assist` is an optional add-on. While you type a formula in the formula bar, it shows the most likely rest of the formula as dimmed text after the caret. Tab takes it.

@@ -1,9 +1,9 @@
 import {
-  type CellFormat,
   type CellScalar,
   type CellStyle,
   type Column,
   createGrid,
+  type DataColumnTypes,
   type DocumentOp,
   formatNumber,
   type Grid,
@@ -27,7 +27,6 @@ import type { PanePaint } from "../../packages/core/src/types/render.js";
 import "handsontable/styles/handsontable.css";
 import "handsontable/styles/ht-theme-main.css";
 import {
-  type BenchColumn,
   COL,
   COLUMNS,
   type ColumnarDataset,
@@ -121,17 +120,14 @@ function dispatch_key(element: Element, key: string): void {
   element.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
 }
 
-/** The date column is typed in Sheetwrite, so its ISO text ingests as date serials. */
-function sheetwrite_column_type(column: BenchColumn): CellFormat {
-  return column.key === "date" ? "date" : column.type;
-}
+/** Sheetwrite reads the ISO texts of the date column as date serials. */
+const COLUMN_TYPES: DataColumnTypes = { date: "date" };
 
 function make_workbook(row_count: number): Workbook {
   const columns: Column[] = COLUMNS.map((column) => ({
     key: column.key,
     header: column.header,
     width: column.width,
-    type: sheetwrite_column_type(column),
     numberFormat:
       column.key === "amount"
         ? AMOUNT_NUMBER_FORMAT
@@ -163,7 +159,7 @@ function ingested_value_at(dataset: ColumnarDataset, row: number, col: number): 
   if (!column) throw new RangeError(`benchmark column ${col} is missing`);
   const value = dataset_value_at(dataset, row, col);
   const read: HostValue[] = [value];
-  readHostTexts(read, sheetwrite_column_type(column));
+  readHostTexts(read, COLUMN_TYPES[column.key]);
   const [ingested] = read;
   if (typeof ingested === "object" && ingested !== null) {
     throw new TypeError("the benchmark has no formulas");
@@ -249,7 +245,7 @@ class SheetwriteAdapter implements RenderBenchDiagnosticAdapter {
     this.host = host;
     this.grid = createGrid(host, {
       workbook: make_workbook(this.initialRowCount),
-      data: this.data,
+      data: { ...this.data, columnTypes: COLUMN_TYPES },
     });
     this.install_frame_counter();
     if (this.windowTransferDiagnostic) this.install_window_transfer_diagnostic();
@@ -788,7 +784,7 @@ class SheetwriteAdapter implements RenderBenchDiagnosticAdapter {
     const column = this.sheet().columns[COL.amount];
     if (!column) throw new RangeError("benchmark sheet is missing the amount column");
     this.apply_amount_column_format(
-      { type: "currency", numberFormat: CURRENCY_NUMBER_FORMAT, numberLocale: NUMBER_LOCALE },
+      { numberFormat: CURRENCY_NUMBER_FORMAT, numberLocale: NUMBER_LOCALE },
       column.width,
     );
   }
@@ -797,7 +793,7 @@ class SheetwriteAdapter implements RenderBenchDiagnosticAdapter {
     const column = this.sheet().columns[COL.amount];
     if (!column) throw new RangeError("benchmark sheet is missing the amount column");
     this.apply_amount_column_format(
-      { type: "number", numberFormat: AMOUNT_NUMBER_FORMAT, numberLocale: NUMBER_LOCALE },
+      { numberFormat: AMOUNT_NUMBER_FORMAT, numberLocale: NUMBER_LOCALE },
       column.width,
     );
   }

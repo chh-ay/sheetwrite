@@ -72,18 +72,18 @@ const ACCOUNTS = [
   "Services · 4400",
 ] as const;
 const FINANCIAL_COLUMNS = [
-  { header: "Period", width: 104, type: "text" },
-  { header: "Account", width: 152, type: "text" },
-  { header: "Region", width: 124, type: "text" },
-  { header: "Revenue", width: 116, type: "currency" },
-  { header: "COGS", width: 108, type: "currency" },
-  { header: "Gross profit", width: 124, type: "currency" },
-  { header: "Operating expenses", width: 148, type: "currency" },
-  { header: "EBITDA", width: 112, type: "currency" },
-  { header: "EBITDA margin", width: 128, type: "number" },
-  { header: "Forecast revenue", width: 140, type: "currency" },
-  { header: "Variance", width: 112, type: "currency" },
-  { header: "Plan status", width: 112, type: "text" },
+  { header: "Period", width: 104 },
+  { header: "Account", width: 152 },
+  { header: "Region", width: 124 },
+  { header: "Revenue", width: 116 },
+  { header: "COGS", width: 108 },
+  { header: "Gross profit", width: 124 },
+  { header: "Operating expenses", width: 148 },
+  { header: "EBITDA", width: 112 },
+  { header: "EBITDA margin", width: 128 },
+  { header: "Forecast revenue", width: 140 },
+  { header: "Variance", width: 112 },
+  { header: "Plan status", width: 112 },
 ] as const;
 const encoder = new TextEncoder();
 
@@ -194,20 +194,14 @@ export function createScaleWorkbook(): Workbook {
         rowCount: SCALE_ROWS,
         columns: Array.from({ length: SCALE_COLUMNS }, (_, column) => {
           const financial_column = FINANCIAL_COLUMNS[column];
-          const type = financial_column?.type ?? ("currency" as const);
           return {
             key: scaleColumnKey(column),
             header:
               financial_column?.header ??
               `Forecast M+${String(column - (FINANCIAL_COLUMNS.length - 1)).padStart(3, "0")}`,
             width: financial_column?.width ?? 116,
-            type,
             // Whole units: mixed one- and two-decimal amounts read as noise.
-            ...(column === 8
-              ? { numberFormat: "0.0%" }
-              : type === "currency"
-                ? { numberFormat: "#,##0" }
-                : {}),
+            numberFormat: column === 8 ? "0.0%" : "#,##0",
           };
         }),
       },

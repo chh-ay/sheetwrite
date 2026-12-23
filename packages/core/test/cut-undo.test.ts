@@ -45,7 +45,6 @@ function open_document() {
       key,
       header: key,
       width: 80,
-      type: "general" as const,
     })),
   });
   const store = new SheetwriteStore({

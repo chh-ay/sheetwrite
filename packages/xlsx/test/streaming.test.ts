@@ -52,7 +52,6 @@ function table_store(
           key,
           header: key.toUpperCase(),
           width: 80,
-          type: "text",
         })),
         ...extra,
       },

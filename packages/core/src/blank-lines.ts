@@ -32,7 +32,7 @@ export function addBlankColumns(
     while (used.has(key)) key = `${base}_${suffix++}`;
 
     used.add(key);
-    columns.push({ key, header: colToA1(col), width: DEFAULT_COL_WIDTH, type: "general" });
+    columns.push({ key, header: colToA1(col), width: DEFAULT_COL_WIDTH });
   }
 
   return { op: "addColumns", sheet: sheet.id, at, columns, atEnd: at === sheet.columns.length };

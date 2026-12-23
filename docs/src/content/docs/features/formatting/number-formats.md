@@ -2,6 +2,9 @@
 title: Number formats
 headTitle: Excel number formats
 description: Show numbers and dates with Excel-style format codes and an explicit locale.
+order: 30
+icon: hash
+glyph: currency
 ---
 
 A column or a cell can carry an Excel-style `numberFormat` code, and a column can carry a BCP 47 `numberLocale`, so numbers and dates look the same on every computer.
@@ -10,9 +13,9 @@ A column or a cell can carry an Excel-style `numberFormat` code, and a column ca
 import type { Workbook } from "@sheetwrite/core";
 
 const columns: Workbook["sheets"][number]["columns"] = [
-  { key: "amount", header: "Amount", width: 140, type: "number", numberFormat: "#,##0.00", numberLocale: "de-DE" },
-  { key: "day", header: "Day", width: 120, type: "date", numberFormat: "yyyy-mm-dd" },
-  { key: "share", header: "Share", width: 100, type: "number" },
+  { key: "amount", header: "Amount", width: 140, numberFormat: "#,##0.00", numberLocale: "de-DE" },
+  { key: "day", header: "Day", width: 120, numberFormat: "yyyy-mm-dd" },
+  { key: "share", header: "Share", width: 100 },
 ];
 grid.styleRange(
   { sheet: "sheet1", start: { row: 0, col: 2 }, end: { row: 1, col: 2 } },
@@ -59,12 +62,11 @@ const workbook: Workbook = {
           key: "amount",
           header: "Amount",
           width: 140,
-          type: "number",
           numberFormat: "#,##0.00",
           numberLocale: "de-DE",
         },
-        { key: "day", header: "Day", width: 120, type: "date", numberFormat: "yyyy-mm-dd" },
-        { key: "share", header: "Share", width: 100, type: "number" },
+        { key: "day", header: "Day", width: 120, numberFormat: "yyyy-mm-dd" },
+        { key: "share", header: "Share", width: 100 },
       ],
     },
   ],
@@ -117,11 +119,11 @@ The code `General` takes a cell out of its column's format.
 
 A number with no format, `General` or the Text format `@` shows as Excel's General format shows it: no thousands separators, up to 11 characters (the minus sign not counted), and scientific notation when its whole part does not fit or it is below 0.0001. So `2026` shows as `2026`, `0.0001234` as `0.0001234` and `123456789012` as `1.23457E+11`. In a narrow cell the number takes fewer decimals, then scientific notation, before it shows `####`.
 
-XLSX import keeps each cell's own format, so a column that mixes formats round-trips cell by cell. XLSX export gives a column Excel's Text format `@` only when its number format is `@`; in Excel that format turns everything typed in the column into text, formulas too. A `text` column without it is General in Excel, and Sheetwrite's metadata in the file keeps the column's type. Import reads a column in `@` as `text`.
+XLSX import keeps each cell's own format, so a column that mixes formats round-trips cell by cell.
 
 ### What typing stores
 
-A column's `type` decides how a typed entry is read. The columns Sheetwrite makes itself are `general`: new sheets from +, Insert and Shift+F11, `addSheet` without `columns`, the empty columns right of a sheet's own, and XLSX imports without one number format per column. A `general` column reads an entry as Excel's General format does, and gives an unformatted cell the format that shows it as typed:
+As in Excel, the number format of the cell, or of its column, decides how a typed entry is read. A cell without a format, or in `General`, gets the format that shows the entry as typed:
 
 | You type | The cell holds | Format |
 | --- | --- | --- |
@@ -141,7 +143,9 @@ A column's `type` decides how a typed entry is read. The columns Sheetwrite make
 
 The grouping and decimal separators follow the column's `numberLocale`, so `1.234,5` is 1234.5 in `de-DE`. A date in numbers reads in the order of that locale's short date: `15.01.2026` is 15 January in `de-DE`, and `1/15/2026` is 15 January in `en-US`. The cell gets that short date with a four-digit year, such as `dd.mm.yyyy` or `m/d/yyyy`. A month with one number is a day of this year when that day exists, else the first day of the month in that year, as in Excel. A cell that already has a number format keeps it.
 
-Imported and pasted-in cells keep their stored type. Text pasted from another application is read as typed. Cells that Excel's copy marks as text (its Text format) paste as text, as in Excel. A `text` column keeps what is typed as text. A `number`, `currency` or `date` column reads numbers and its own kind. The Text format `@` keeps any entry as text.
+The Text format `@` keeps any entry as text, formulas and leading zeros too, so give it to columns of phone numbers, postal codes and other digits that aren't numbers. Plain text pasted from another application is read as typed: in a cell in `@` it stays text. Cells that Excel's copy marks as text (its Text format) paste as text.
+
+Filters, sorting, charts and pivot tables take a number as a date when its format shows a date, so give a date column a format such as `m/d/yyyy`.
 
 The grid actions `setNumberFormat(code: string | null)` and `stepDecimals(direction: 1 | -1)` change the format of the selection. `setNumberFormat(null)` returns the cells to the column's format. `stepDecimals` shows one more (`1`) or one fewer (`-1`) decimal place than the focus cell does.
 
@@ -229,6 +233,29 @@ A column's `numberLocale` sets the decimal and group separators, the month and d
 | `fr-FR` | `1 234 567,89` | `15/1/2026` | `mars` | `09:30:00` |
 
 A locale tag in a date code, such as `[$-407]mmmm`, shows the month and day names of that locale (`Januar`) when it is one of the four, and keeps the column's separators. `A/P` writes `A` or `P` as the code spells it, and `AM/PM` writes `AM` or `PM` in every locale, as Excel does. `TEXT()` in formulas keeps US English.
+
+### Text in calculations
+
+`numberLocale` decides how a typed entry is read, so typing `1,5` into a `de-DE` column stores the number 1.5. It does not change formulas. When a formula uses a text as a number or a date, Sheetwrite reads it by one rule for everybody, US English:
+
+| Formula | Result |
+| --- | --- |
+| `="1.5"+1` | 2.5 |
+| `="1,5"+1` | `#VALUE!` |
+| `="1.500"+1` | 2.5, because `.` is the decimal separator |
+| `="1,500"+1` | 1501, because `,` separates groups |
+| `=DATEVALUE("31.12.2026")` | `#VALUE!` |
+
+This is on purpose. People with different languages and a server can calculate the same document, and all of them must get the same number. Excel follows the regional settings of the computer instead, so the same file can give different results on two computers.
+
+To read text in another format, name its separators with `NUMBERVALUE(text, decimal separator, group separator)`. The result is the same everywhere:
+
+| Formula | Result |
+| --- | --- |
+| `=NUMBERVALUE("1,5",",",".")` | 1.5 |
+| `=NUMBERVALUE("1.234,5",",",".")` | 1234.5 |
+
+For a date, use `DATE` with the year, the month and the day: `=DATE(2026,12,31)`. [Values, type conversion, and errors](/docs/features/formulas/authoring-and-references/#values-type-conversion-and-errors) lists every text that counts as a number.
 
 ## Edge cases and limits
 

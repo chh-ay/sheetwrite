@@ -1,6 +1,8 @@
 ---
 title: Document operations
 description: How Sheetwrite applies a transaction, local and remote edits, snapshot validation, and how pending edits are rebased over others.
+order: 20
+icon: file
 ---
 
 `DocumentOp` is the union of every change a document can take, as plain data. Store and Grid transactions use it, as do persistence, sync, undo/redo, and document rebase. Operations address stable sheet IDs and explicit row/column coordinates; structural operations also rebase formula references and related metadata.

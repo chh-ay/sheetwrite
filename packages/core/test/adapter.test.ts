@@ -200,6 +200,16 @@ it("keeps the grid when a render writes the same settings anew, and resets it wh
   expect(getGridResetReason(previous, { ...previous, datePicker: true })).toBe("input-reset");
 });
 
+it.each(["general", "currency", "constructor"])(
+  "says what to use in place of the simple column type %j",
+  (type) => {
+    const columns = [{ key: "code" as const, title: "Code", type: type as "text" }];
+    expect(() => createSimpleGridInput({ columns, defaultRows: [{ code: "007" }] })).toThrow(
+      `the simple column "code" has the type "${type}". Use "number", "date" or "text"`,
+    );
+  },
+);
+
 it("rejects duplicate keys, empty keys, and empty titles in simple columns", () => {
   const default_rows: Array<Record<string, string>> = [{ name: "A", "": "A" }];
   const valid = { columns: [{ key: "name", title: "Name" }], defaultRows: default_rows };

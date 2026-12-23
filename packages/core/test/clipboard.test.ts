@@ -13,7 +13,6 @@ import { SelectionModel, type SelRect } from "../src/selection.js";
 import { SheetwriteStore } from "../src/store.js";
 import type {
   CellAddress,
-  CellFormat,
   CellStyle,
   DocumentOp,
   PasteSpecialOptions,
@@ -112,7 +111,7 @@ afterEach(() => {
 
 /**
  * A grid's clipboard over a real store with sheets `s1` ("Data") and `s2`
- * ("Summary"), both 30 rows by A:D of `columnType` (number by default). With
+ * ("Summary"), both 30 rows by A:D. With
  * `nativeFormatsOnly`, the clipboard takes only plain text and HTML, as
  * Firefox's and Safari's do: a write with another format fails.
  */
@@ -120,7 +119,6 @@ function clipboard_harness(
   options: {
     nativeFormatsOnly?: boolean;
     maxRowsPerSheet?: number;
-    columnType?: CellFormat;
     mergeAnchorAt?: (row: number, col: number) => SelRect | null;
     /** Give the controller a store without the packed read, as a custom store may be. */
     perCellReads?: boolean;
@@ -151,16 +149,14 @@ function clipboard_harness(
     readText: () => Promise.resolve(clip.text),
   });
 
-  const typed = (id: string, name: string) => {
-    const base = sheet(id, ROWS);
-    const columns = base.columns.map((column) => ({
-      ...column,
-      type: options.columnType ?? column.type,
-    }));
-    return { ...base, name, columns };
-  };
   const store = new SheetwriteStore(
-    { activeSheet: "s1", sheets: [typed("s1", "Data"), typed("s2", "Summary")] },
+    {
+      activeSheet: "s1",
+      sheets: [
+        { ...sheet("s1", ROWS), name: "Data" },
+        { ...sheet("s2", ROWS), name: "Summary" },
+      ],
+    },
     undefined,
     options.maxRowsPerSheet === undefined
       ? {}
@@ -539,8 +535,24 @@ describe("ClipboardController", () => {
     expect((globalThis as Record<string, unknown>).__clipboardExecuted).toBeUndefined();
   });
 
+  it("keeps plain text pasted into Text cells as text and their format, as Excel does", async () => {
+    const h = clipboard_harness();
+    const texts = ["007", "1/2", "=A1", "1.50", "TRUE"];
+    const area = { sheet: "s1", start: { row: 0, col: 1 }, end: { row: 4, col: 1 } };
+    h.store.applyTransaction({
+      patches: [{ op: "setRangeStyle", range: area, style: { numberFormat: "@" } }],
+    });
+    h.clip.items = [item("text/plain", texts.map((text) => `${text}\t${text}`).join("\r\n"))];
+
+    await expect(h.paste(0, 0)).resolves.toBe("done");
+
+    expect(texts.map((_, row) => h.value(row, 1))).toEqual(texts);
+    expect(texts.map((_, row) => h.style(row, 1).numberFormat)).toEqual(texts.map(() => "@"));
+    expect([h.value(0, 0), h.value(3, 0), h.value(4, 0)]).toEqual([7, 1.5, true]);
+  });
+
   it("keeps the cells Excel's HTML marks as text as text in general columns, as Excel does", async () => {
-    const h = clipboard_harness({ columnType: "general" });
+    const h = clipboard_harness();
     // Excel marks a cell in its Text format with mso-number-format:"\@", in a
     // class of the page's style sheet or in the cell's style, and writes x:str
     // on a cell whose value is a string.

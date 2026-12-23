@@ -35,11 +35,10 @@ function setup(number_format?: string) {
         name: "Sheet",
         rowCount: 4,
         columns: [
-          { key: "a", header: "A", type: "text", width: 100 },
+          { key: "a", header: "A", width: 100 },
           {
             key: "b",
             header: "B",
-            type: "number",
             width: 100,
             ...(number_format === undefined ? {} : { numberFormat: number_format }),
           },

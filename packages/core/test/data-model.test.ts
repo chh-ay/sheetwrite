@@ -33,7 +33,6 @@ const columns = (count: number): Column[] =>
     key: `c${index}`,
     header: `C${index}`,
     width: 80,
-    type: "text" as const,
   }));
 
 /** A two-column table on `sheet` whose rectangle starts at column `col`. */

@@ -149,7 +149,7 @@ class SheetValues {
   isDate(row: number, col: number): boolean {
     const column = this.sheet.columns[col];
     const { numberFormat: format } = this.looks.of(column, this.styles.get(`${row}:${col}`));
-    return numberFormatDateKind(format) === "date" || column?.type === "date";
+    return numberFormatDateKind(format) === "date";
   }
 }
 

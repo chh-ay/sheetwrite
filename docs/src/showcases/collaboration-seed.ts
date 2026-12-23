@@ -96,21 +96,19 @@ export function makeCollaborationSnapshot(): WorkbookSnapshot {
         rowCount: COLLABORATION_WORKBOOK_ROWS,
         // Natural proportions: each client scales them to its grid's width.
         columns: [
-          { key: "account", header: "Account", width: 155, type: "text" },
-          { key: "analyst", header: "Analyst", width: 64, type: "text" },
+          { key: "account", header: "Account", width: 155 },
+          { key: "analyst", header: "Analyst", width: 64 },
           {
             key: "forecast",
             header: "Forecast",
             width: 90,
-            type: "number",
             numberFormat: "$#,##0",
           },
-          { key: "probability", header: "Win %", width: 56, type: "number" },
+          { key: "probability", header: "Win %", width: 56 },
           {
             key: "weighted",
             header: "Weighted",
             width: 96,
-            type: "number",
             numberFormat: "$#,##0",
           },
         ],

@@ -72,7 +72,7 @@ function snapshot(columns = COLUMNS): WorkbookSnapshot {
         rowCount: ROWS,
         columns: Array.from({ length: columns }, (_, column) => {
           const key = `c${column}`;
-          return { key, header: key, width: 80, type: "general" as const };
+          return { key, header: key, width: 80 };
         }),
         cells: [],
       },
@@ -325,7 +325,7 @@ describe("a client that has loaded only half of the rows", () => {
     const keys = columns.map(({ key }) => key);
     const blank = Object.fromEntries(keys.map((key) => [key, null]));
     const rows = Array.from({ length: ROWS / 2 }, () => blank);
-    store.loadPage("s1", 0, [{ start: 0, end: COLUMNS, keys }], rows);
+    store.loadPage("s1", { start: 0, columns: [{ start: 0, end: COLUMNS, keys }], rows });
 
     return store;
   }

@@ -1,6 +1,8 @@
 ---
 title: Styles and themes
 description: Style the canvas with a theme, CSS custom properties, cell styles, and borders.
+order: 10
+icon: palette
 ---
 
 Sheetwrite paints cells on a canvas, so it has two style layers: the **`Theme`** (colors, fonts, and geometry for the renderer) and **`CellStyle`** (formatting for one cell or one column). A small stylesheet styles the grid's element and declares CSS custom properties.
@@ -53,8 +55,8 @@ const workbook: Workbook = {
       name: "Sheet1",
       rowCount: 5,
       columns: [
-        { key: "item", header: "Item", width: 160, type: "text", headerStyle: { bold: true } },
-        { key: "qty", header: "Qty", width: 100, type: "number", cellStyle: { align: "right" } },
+        { key: "item", header: "Item", width: 160, headerStyle: { bold: true } },
+        { key: "qty", header: "Qty", width: 100, cellStyle: { align: "right" } },
       ],
     },
   ],
@@ -296,8 +298,8 @@ class SalesGrid extends HTMLElement {
             name: "Sales",
             rowCount: 3,
             columns: [
-              { key: "product", header: "Product", width: 180, type: "text" },
-              { key: "amount", header: "Amount", width: 100, type: "number" },
+              { key: "product", header: "Product", width: 180 },
+              { key: "amount", header: "Amount", width: 100 },
             ],
           },
         ],

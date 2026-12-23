@@ -163,7 +163,7 @@ import "@sheetwrite/react/styles.css";
 
 export const Prices = () => (
   <Sheetwrite
-    columns={[{ key: "name", title: "Name" }, { key: "price", title: "Price", type: "currency" }]}
+    columns={[{ key: "name", title: "Name" }, { key: "price", title: "Price", numberFormat: "$0.00" }]}
     defaultRows={[{ name: "Notebook", price: 12.5 }, { name: "Pen", price: 2.25 }]}
     height={400}
   />
@@ -183,8 +183,8 @@ import "@sheetwrite/core/styles.css";
 await initSheetwrite();
 createGrid(document.querySelector<HTMLElement>("#grid")!, {
   workbook: { activeSheet: "s", sheets: [{ id: "s", name: "Prices", rowCount: 2, columns: [
-    { key: "name", header: "Name", width: 180, type: "text" },
-    { key: "price", header: "Price", width: 100, type: "currency" },
+    { key: "name", header: "Name", width: 180 },
+    { key: "price", header: "Price", width: 100, numberFormat: "$0.00" },
   ] }] },
   data: { rowCount: 2, columns: { name: ["Notebook", "Pen"], price: [12.5, 2.25] } },
 });

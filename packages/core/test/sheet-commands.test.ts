@@ -121,9 +121,6 @@ describe("Insert", () => {
   it("takes typed numbers, percentages and dates in a new sheet, as Excel's General does", () => {
     press("F11", { shiftKey: true });
     const id = grid.getActiveSheet();
-    expect(new Set(sheet_by_id(id)?.columns.map((column) => column.type))).toEqual(
-      new Set(["general"]),
-    );
     const enter = (row: number, text: string): void => {
       (grid as GridImpl).beginEdit(row, 0, text);
       host

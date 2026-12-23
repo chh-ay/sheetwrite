@@ -8,7 +8,7 @@ export const workbook: Workbook = {
       id: "packed",
       name: "Packed consumer",
       rowCount: 2,
-      columns: [{ key: "value", header: "Value", width: 140, type: "text" }],
+      columns: [{ key: "value", header: "Value", width: 140 }],
     },
   ],
 };

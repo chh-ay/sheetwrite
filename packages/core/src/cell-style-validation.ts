@@ -16,7 +16,7 @@ import {
   MAX_TEXT_ROTATION,
   sanitizeGradientFill,
 } from "./cell-style-fields.js";
-import { errorMessage } from "./error-text.js";
+import { errorMessage, type SheetwriteErrorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import { isPlainRecord, ownValue, type PlainRecord } from "./plain-data.js";
 import type { Column } from "./types/cell.js";
@@ -64,12 +64,17 @@ function validate_cell_border(
 const NUMBER_FORMAT_PLACE =
   "A column's number format is its numberFormat, not a field of its cellStyle";
 
-/** Checks the styles of `column`, a whole column or the changed fields of one. */
-export function validateColumnStyles(
+const NO_COLUMN_TYPE =
+  "A column has no type. Its numberFormat decides how typing is read (`@` keeps text), and columnTypes of the data which texts are numbers or dates";
+
+/** Checks how `column`, a whole column or the changed fields of one, shows and reads its cells. */
+export function validateColumnFormat(
   column: PlainRecord,
   path: string,
   errors: DocumentValidationError[],
 ): void {
+  if (ownValue(column, "type") !== undefined) invalid(errors, `${path}.type`, NO_COLUMN_TYPE);
+
   const header_style = ownValue(column, "headerStyle");
   if (header_style !== undefined) validateCellStyle(header_style, `${path}.headerStyle`, errors);
 
@@ -82,20 +87,28 @@ export function validateColumnStyles(
   }
 }
 
+function refuse_column(message: SheetwriteErrorMessage, { key }: Column): never {
+  throw new SheetwriteError("invalid-argument", "snapshot-allocate", message, {
+    context: { column: key },
+  });
+}
+
 /**
  * Refuses the workbook of an app in plain JavaScript that has a number format in a column's
- * `cellStyle`: no cell would show it.
+ * `cellStyle`, or a `type`, as up to 0.8: no cell would follow it.
  */
-export function assertColumnNumberFormats(columns: readonly Column[]): void {
-  const misplaced = columns.find(({ cellStyle: style }) => style?.numberFormat !== undefined);
-  if (misplaced === undefined) return;
-
-  throw new SheetwriteError(
-    "invalid-argument",
-    "snapshot-allocate",
-    errorMessage("column-number-format-place", `${NUMBER_FORMAT_PLACE} ("${misplaced.key}")`),
-    { context: { column: misplaced.key } },
-  );
+export function assertColumnFormats(columns: readonly Column[]): void {
+  for (const column of columns) {
+    if (column.cellStyle?.numberFormat !== undefined) {
+      refuse_column(
+        errorMessage("column-number-format-place", `${NUMBER_FORMAT_PLACE} ("${column.key}")`),
+        column,
+      );
+    }
+    if ("type" in column && column.type !== undefined) {
+      refuse_column(errorMessage("column-type", `${NO_COLUMN_TYPE} ("${column.key}")`), column);
+    }
+  }
 }
 
 export function validateCellStyle(

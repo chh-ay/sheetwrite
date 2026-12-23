@@ -1,6 +1,9 @@
 ---
 title: Operators
 description: Combine values and references with spreadsheet operators, intersections, unions, and 3-D sheet spans.
+menu: Operators and reference operators
+order: 20
+icon: plus
 ---
 
 Operators combine values and references in a formula: arithmetic such as `+` and `^`, text joining with `&`, comparisons such as `<`, and the reference operators that join or overlap ranges. This example adds the cells two ranges share, then two separate areas:
@@ -49,10 +52,10 @@ const grid = createGrid(host, {
     sheets: [{
       id: "sheet1", name: "Sheet1", rowCount: 3,
       columns: [
-        { key: "a", header: "A", type: "number", width: 100 },
-        { key: "b", header: "B", type: "number", width: 100 },
-        { key: "c", header: "C", type: "number", width: 100 },
-        { key: "result", header: "Result", type: "number", width: 140 },
+        { key: "a", header: "A", width: 100 },
+        { key: "b", header: "B", width: 100 },
+        { key: "c", header: "C", width: 100 },
+        { key: "result", header: "Result", width: 140 },
       ],
     }],
   },

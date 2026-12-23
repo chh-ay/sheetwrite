@@ -24,7 +24,6 @@ function columns(count: number): Column[] {
     key: `c${index}`,
     header: `C${index}`,
     width: 80,
-    type: "number" as const,
   }));
 }
 
@@ -223,7 +222,11 @@ describe("a refused operation leaves the workbook usable", () => {
     const grid = createGrid(host, { workbook: workbook(1, 1), datasourceStorage: { mode } });
     try {
       if (!(grid.store instanceof SheetwriteStore)) throw new Error("the grid made another store");
-      grid.store.loadPage(SHEET, 0, [{ start: 0, end: 1, keys: ["c0"] }], [{ c0: 7 }]);
+      grid.store.loadPage(SHEET, {
+        start: 0,
+        columns: [{ start: 0, end: 1, keys: ["c0"] }],
+        rows: [{ c0: 7 }],
+      });
       expect(applied(() => operation(grid))).toBe(false);
 
       expect(grid.store.getCell(A1).resolved).toBe(7);

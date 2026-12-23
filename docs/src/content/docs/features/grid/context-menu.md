@@ -1,6 +1,8 @@
 ---
 title: Context menu
 description: Configure the built-in right-click menu, build your own menu, and draw temporary highlights.
+order: 90
+icon: context-menu
 ---
 
 `GridConfig.contextMenu` turns the built-in right-click menu on or off, or replaces its rows with a static list or a context-aware factory.
@@ -39,7 +41,7 @@ host.style.height = "320px";
 
 const workbook: Workbook = {
   activeSheet: "people",
-  sheets: [{ id: "people", name: "People", rowCount: 1, columns: [{ key: "name", header: "Name", type: "text", width: 160 }] }],
+  sheets: [{ id: "people", name: "People", rowCount: 1, columns: [{ key: "name", header: "Name", width: 160 }] }],
 };
 
 const contextMenu: ContextMenuItems = (context) => [

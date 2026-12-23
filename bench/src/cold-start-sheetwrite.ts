@@ -61,7 +61,6 @@ function sheet_shape(row_count: number): Sheet {
       key: column.key,
       header: column.header,
       width: column.width,
-      type: column.type === "number" ? "number" : "text",
     })),
   };
 }

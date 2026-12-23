@@ -18,7 +18,6 @@ it("keeps a pivot that loses the source column of its only row field, as Excel d
     key: `c${index}`,
     header: `C${index}`,
     width: 80,
-    type: "text" as const,
   }));
   const data = [
     ["Region", "Quarter", "Month", "Sales"],
@@ -92,7 +91,6 @@ it("computes pivot output through structural undo, transfer and write refusal", 
     key: `c${index}`,
     header: `C${index}`,
     width: 80,
-    type: "text" as const,
   }));
   const grid = createGrid(host, {
     workbook: {
