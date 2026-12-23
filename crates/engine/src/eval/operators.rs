@@ -146,7 +146,7 @@ impl Operand {
         }
     }
 
-    pub(super) const fn source(&self) -> Source<'_> {
+    pub(super) fn source(&self) -> Source<'_> {
         match self {
             Self::Scalar(value) => Source::Value(value),
             Self::Array(matrix) => Source::Cells(matrix.cells()),
@@ -160,7 +160,6 @@ impl Operand {
             Self::Array(matrix) => (matrix.rows, matrix.columns),
         }
     }
-
 }
 
 impl CellStore {

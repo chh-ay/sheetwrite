@@ -9,8 +9,8 @@ use crate::store::CellStore;
 use crate::types::{CellKey, CellRange, FormulaError, Value};
 
 use super::cells::Cells;
-use super::shape::Extent;
 use super::place::{placed_cell, placed_range};
+use super::shape::Extent;
 use super::{range_view, EvalPass};
 
 use super::preview_limits;
@@ -50,7 +50,9 @@ pub(super) const SPILL_MAX_RECOMPUTE_CELLS: usize = 2_000_000;
 pub(super) struct EvalMatrix {
     pub(super) rows: usize,
     pub(super) columns: usize,
-    cells: Cells<'static>,
+    /// Behind a pointer: calls nested inside one another each keep an array on
+    /// the stack.
+    cells: Box<Cells<'static>>,
     accounted_bytes: u64,
 }
 
@@ -60,7 +62,7 @@ impl EvalMatrix {
         Self::from(Cells::from_rows(Extent { rows, columns }, values))
     }
 
-    pub(super) const fn cells(&self) -> &Cells<'static> {
+    pub(super) fn cells(&self) -> &Cells<'static> {
         &self.cells
     }
 
@@ -93,11 +95,9 @@ impl EvalMatrix {
     pub(super) fn lone_error(&self) -> Option<FormulaError> {
         match self.value(0, 0) {
             Value::Error(error) if self.cell_count() == 1 => Some(error),
-            Value::Error(_)
-            | Value::Number(_)
-            | Value::Text(_)
-            | Value::Bool(_)
-            | Value::Blank => None,
+            Value::Error(_) | Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => {
+                None
+            }
         }
     }
 
@@ -128,7 +128,7 @@ impl From<Cells<'static>> for EvalMatrix {
         Self {
             rows,
             columns,
-            cells,
+            cells: Box::new(cells),
             accounted_bytes: bytes,
         }
     }

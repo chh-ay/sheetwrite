@@ -581,9 +581,7 @@ fn sort_by(
         if order != 1.0 && order != -1.0 {
             return Err(FormulaError::Value);
         }
-        work = work
-            .checked_add(by.cell_count())
-            .ok_or(FormulaError::Num)?;
+        work = work.checked_add(by.cell_count()).ok_or(FormulaError::Num)?;
         keys.push(SortKey {
             values: by,
             is_descending: order == -1.0,
@@ -625,8 +623,7 @@ fn wrap(
     let source = &inputs.matrices[0];
     // An empty cell given alone is #VALUE!: `WRAPCOLS(A1,3)` of an empty A1
     // (verified in Excel 16.0.20625).
-    let is_lone_empty_cell =
-        source.cell_count() == 1 && matches!(source.value(0, 0), Value::Blank);
+    let is_lone_empty_cell = source.cell_count() == 1 && matches!(source.value(0, 0), Value::Blank);
     if (source.rows != 1 && source.columns != 1) || is_lone_empty_cell {
         return Err(FormulaError::Value);
     }

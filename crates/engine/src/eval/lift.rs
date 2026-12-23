@@ -16,13 +16,13 @@ use super::argument::{Argument, Reference};
 use super::array::{ast_produces_array, call_shape, xlookup_returns_array, Shapes};
 use super::branches::{branches_are_lifted, returnable_arguments};
 use super::cells::{calculate_elements, Repeats, Source};
-use super::shape::Extent;
 use super::index::index_selects_whole_axis;
 use super::lookup::integer_arg;
 use super::matrix::{add_text_bytes, count_cells_built, range_from_ast, EvalMatrix};
 use super::operators::Operand;
 use super::range_view::ValueRows;
 use super::reference::{is_runtime_reference, is_single_cell};
+use super::shape::Extent;
 use super::shape::SizeBound;
 use super::{EvalAt, EvalPass, FORMULA_RECURSION_LIMIT};
 
@@ -514,9 +514,7 @@ impl CellStore {
         };
         let size = Extent { rows, columns };
         let result = calculate_elements(&sources, size, repeats, |elements| {
-            let element = element_args(&shared.arguments, &operands, |index| {
-                elements.value(index)
-            });
+            let element = element_args(&shared.arguments, &operands, |index| elements.value(index));
             let value = match &source {
                 Some(listed) => listed
                     .as_ref()

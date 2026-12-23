@@ -345,9 +345,6 @@ impl CellStore {
         };
 
         let cells = source.cells.as_ref().ok_or(FormulaError::Value)?;
-        Ok(cells
-            .reader()
-            .value(row, column)
-            .unwrap_or(Value::Blank))
+        Ok(cells.reader().value(row, column).unwrap_or(Value::Blank))
     }
 }

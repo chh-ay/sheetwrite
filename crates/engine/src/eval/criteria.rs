@@ -496,15 +496,12 @@ fn matched_rows<'a>(
     aggregated: &'a EvalMatrix,
     criteria: &'a [(&EvalMatrix, &Criterion)],
 ) -> impl Iterator<Item = Value> + 'a {
-    aggregated
-        .values()
-        .enumerate()
-        .filter_map(|(index, cell)| {
-            criteria
-                .iter()
-                .all(|(range, criterion)| criterion.matches(&range.value_at(index)))
-                .then_some(cell)
-        })
+    aggregated.values().enumerate().filter_map(|(index, cell)| {
+        criteria
+            .iter()
+            .all(|(range, criterion)| criterion.matches(&range.value_at(index)))
+            .then_some(cell)
+    })
 }
 
 /// A range argument of a criteria function.

@@ -210,7 +210,7 @@ fn a_formula_that_waits_does_not_repeat_its_host_calls() {
     let counted = Rc::clone(&calls);
     let implementation: CustomImplementation = Rc::new(move |arguments, _| {
         counted.set(counted.get() + 1);
-        arguments[0].values()[0].clone()
+        arguments[0].values().next().expect("a value")
     });
     let mut store = CellStore::new();
     let sheet = store.add_sheet(4, 4);

@@ -540,11 +540,7 @@ fn to_text(
             if column != 0 {
                 output.push_str(column_separator);
             }
-            serialize(
-                &mut output,
-                &matrix.value(row, column),
-                strict,
-            )?;
+            serialize(&mut output, &matrix.value(row, column), strict)?;
             // Past this many bytes the text is past Excel's limit already.
             if output.len() > MAX_TEXT_BYTES {
                 return Err(FormulaError::Calc);

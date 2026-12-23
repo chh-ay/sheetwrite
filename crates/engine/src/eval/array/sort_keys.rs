@@ -30,8 +30,8 @@ pub(in crate::eval) fn order_by_keys(values: &[Value], descending: &[bool]) -> V
         let mut order: Vec<u32> = (0..u32_from_usize(values.len())).collect();
         sort_indices_by(&mut order, &mut |left, right| {
             compare_sorted(
-                values[usize_from_u32(left)],
-                values[usize_from_u32(right)],
+                &values[usize_from_u32(left)],
+                &values[usize_from_u32(right)],
                 is_descending,
             )
         });
@@ -45,7 +45,7 @@ pub(in crate::eval) fn order_by_keys(values: &[Value], descending: &[bool]) -> V
         let left_keys = &values[usize_from_u32(left) * descending.len()..];
         let right_keys = &values[usize_from_u32(right) * descending.len()..];
         for (key, &is_descending) in descending.iter().enumerate() {
-            let ordering = compare_sorted(left_keys[key], right_keys[key], is_descending);
+            let ordering = compare_sorted(&left_keys[key], &right_keys[key], is_descending);
             if ordering.is_ne() {
                 return ordering;
             }
