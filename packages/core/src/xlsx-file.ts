@@ -10,7 +10,8 @@ import {
 import type { CellErrorCode, CellScalar, CellStyle } from "./types/cell.js";
 import type { MergeRange, SheetId } from "./types/coordinates.js";
 import type { XlsxRowRun } from "./xlsx-cells.js";
-import { loadXlsxExport, type SpellFormula, type XlsxStoreCells } from "./xlsx-store-cells.js";
+import { loadXlsxExport } from "./xlsx-export-modules.js";
+import type { SpellFormula, XlsxStoreCells } from "./xlsx-store-cells.js";
 
 /**
  * A link from a sheet, the workbook or a part to something else. XML names it by `name` between two

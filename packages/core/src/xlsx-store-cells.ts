@@ -1,12 +1,6 @@
 import type { CellStore, XlsxCells, XlsxExport } from "@sheetwrite/wasm";
 
-import {
-  availableEngine,
-  engineFailure,
-  engineGeneration,
-  holdEngine,
-  loadEngineFamilies,
-} from "./engine.js";
+import { availableEngine, engineFailure, engineGeneration, holdEngine } from "./engine.js";
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import type { CellStyle } from "./types/cell.js";
@@ -22,11 +16,6 @@ interface CellSource {
   xlsxSource(): { readonly store: CellStore; readonly handles: ReadonlyMap<SheetId, number> };
   styleTable(): readonly CellStyle[];
   pivotOutputs(sheet: SheetId): readonly { readonly range: Range }[];
-}
-
-/** Loads what {@link XlsxStoreCells} needs. */
-export function loadXlsxExport(): Promise<void> {
-  return loadEngineFamilies(["xlsxExport", "xlsx"]);
 }
 
 /**
