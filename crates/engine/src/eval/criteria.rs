@@ -504,7 +504,6 @@ impl CellStore {
             fold: CriteriaFold::Count,
             values: None,
             criteria: self.criteria_pairs(arguments, at, pass)?,
-            reads_values_first: false,
         };
         call.result(self, at.depth + 1, pass)
     }
@@ -540,7 +539,6 @@ impl CellStore {
             fold: CriteriaFold::Sum { average },
             values,
             criteria,
-            reads_values_first: false,
         };
         call.result(self, at.depth + 1, pass)
     }
@@ -561,7 +559,6 @@ impl CellStore {
             fold,
             values: Some(self.criteria_range(value_range, at, pass)?),
             criteria: self.criteria_pairs(pairs, at, pass)?,
-            reads_values_first: true,
         };
         call.result(self, at.depth + 1, pass)
     }

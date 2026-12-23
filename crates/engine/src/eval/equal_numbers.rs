@@ -15,6 +15,29 @@ pub(super) struct NumberBand {
     pub(super) high: f64,
 }
 
+/// The numbers that an operator asks for are one of these parts, or all others.
+#[derive(Clone, Copy)]
+pub(super) enum BandPart {
+    Within,
+    /// The band and everything above it.
+    FromLow,
+    Above,
+}
+
+impl BandPart {
+    /// The part for `op`, and whether `op` asks for it and not for the others.
+    pub(super) const fn of(op: CmpOp) -> (Self, bool) {
+        match op {
+            CmpOp::Eq => (Self::Within, true),
+            CmpOp::Ne => (Self::Within, false),
+            CmpOp::Ge => (Self::FromLow, true),
+            CmpOp::Lt => (Self::FromLow, false),
+            CmpOp::Gt => (Self::Above, true),
+            CmpOp::Le => (Self::Above, false),
+        }
+    }
+}
+
 /// Finite numbers of one sign whose bits follow each other.
 #[derive(Clone, Copy)]
 pub(super) struct NumberBits {
@@ -39,22 +62,21 @@ impl NumberBits {
 }
 
 impl NumberBand {
-    /// The numbers that compare to the band as `op` asks; for `<>`, those that
-    /// don't. `None` when their bits don't follow each other: they have both
-    /// signs, or 0 is one of them, which has two forms.
-    pub(super) fn bits(self, op: CmpOp) -> Option<NumberBits> {
+    /// The numbers that `part` names. `None` when their bits don't follow each
+    /// other: they have both signs, or 0 is one of them, which has two forms.
+    pub(super) fn bits(self, part: BandPart) -> Option<NumberBits> {
         let [low, high] = [self.low.to_bits(), self.high.to_bits()];
         let most = f64::MAX.to_bits();
-        match op {
+        match part {
             // The bits of negative numbers go down as the numbers go up.
-            CmpOp::Eq | CmpOp::Ne if self.low > 0.0 || self.high < 0.0 => {
+            BandPart::Within if self.low > 0.0 || self.high < 0.0 => {
                 Some(NumberBits::between(low.min(high), low.max(high)))
             }
-            CmpOp::Ge if self.low > 0.0 => Some(NumberBits::between(low, most)),
-            CmpOp::Gt if self.high > 0.0 && self.high < f64::MAX => {
+            BandPart::FromLow if self.low > 0.0 => Some(NumberBits::between(low, most)),
+            BandPart::Above if self.high > 0.0 && self.high < f64::MAX => {
                 Some(NumberBits::between(high + 1, most))
             }
-            CmpOp::Eq | CmpOp::Ne | CmpOp::Lt | CmpOp::Le | CmpOp::Gt | CmpOp::Ge => None,
+            BandPart::Within | BandPart::FromLow | BandPart::Above => None,
         }
     }
 

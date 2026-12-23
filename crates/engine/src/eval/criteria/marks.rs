@@ -5,7 +5,7 @@ use crate::cells::{payload_num, payload_str_id, RawCells};
 use crate::types::{FormulaError, Value, KIND_BOOL, KIND_ERROR, KIND_NUMBER, KIND_STRING};
 
 use super::super::cells::{ColumnRows, ValueSlice};
-use super::super::equal_numbers::NumberBand;
+use super::super::equal_numbers::{BandPart, NumberBand, NumberBits};
 use super::{Criterion, CriterionOperand};
 
 /// Few enough that a formula over 5 cells doesn't feel them.
@@ -52,25 +52,25 @@ impl Criterion {
     /// one is infinite, which reads as `#NUM!`, or the criterion isn't a number.
     fn count_numbers(&self, numbers: &[u64]) -> Option<usize> {
         let (op, band) = self.number_comparison(numbers)?;
-        if let Some(bits) = band.bits(op) {
-            let within = numbers.iter().filter(|&&cell| bits.contains(cell)).count();
-            return Some(if op == CmpOp::Ne {
-                numbers.len() - within
-            } else {
-                within
-            });
-        }
-
-        // One loop per operator keeps the operator match out of the loop.
+        let (part, is_wanted) = BandPart::of(op);
         let NumberBand { low, high } = band;
-        match op {
-            CmpOp::Eq => count_finite_where(numbers, |number| band.contains(number)),
-            CmpOp::Ne => count_finite_where(numbers, |number| !band.contains(number)),
-            CmpOp::Lt => count_finite_where(numbers, |number| number < low),
-            CmpOp::Le => count_finite_where(numbers, |number| number <= high),
-            CmpOp::Gt => count_finite_where(numbers, |number| number > high),
-            CmpOp::Ge => count_finite_where(numbers, |number| number >= low),
-        }
+
+        let in_part = match (part, band.bits(part)) {
+            // An infinity isn't in the part. `<>` counts it like any error, but
+            // `<` must not.
+            (BandPart::Within, Some(bits)) => count_where(numbers, bits),
+            (_, Some(bits)) if is_wanted => count_where(numbers, bits),
+            (BandPart::Within, None) => {
+                count_finite_where(numbers, |number| band.contains(number))?
+            }
+            (BandPart::FromLow, _) => count_finite_where(numbers, |number| number >= low)?,
+            (BandPart::Above, _) => count_finite_where(numbers, |number| number > high)?,
+        };
+        Some(if is_wanted {
+            in_part
+        } else {
+            numbers.len() - in_part
+        })
     }
 
     #[inline(never)]
@@ -175,17 +175,20 @@ const fn is_finite_number(kind: u8, payload: u64) -> bool {
 /// Clears the marks of numbers that don't match, and says whether there are
 /// other cells, whose marks it leaves.
 fn mark_numbers(op: CmpOp, band: NumberBand, cells: RawCells<'_>, marks: &mut [u8]) -> bool {
-    // One loop per operator keeps the operator match out of the loop.
+    // One loop per part keeps the choice out of the loop.
+    let (part, is_wanted) = BandPart::of(op);
     let NumberBand { low, high } = band;
-    match (op, band.bits(op)) {
-        (CmpOp::Ne, Some(bits)) => mark_where(cells, marks, |cell| !bits.contains(cell)),
-        (_, Some(bits)) => mark_where(cells, marks, |cell| bits.contains(cell)),
-        (CmpOp::Eq, None) => mark_where(cells, marks, |cell| band.contains(f64::from_bits(cell))),
-        (CmpOp::Ne, None) => mark_where(cells, marks, |cell| !band.contains(f64::from_bits(cell))),
-        (CmpOp::Lt, None) => mark_where(cells, marks, |cell| f64::from_bits(cell) < low),
-        (CmpOp::Le, None) => mark_where(cells, marks, |cell| f64::from_bits(cell) <= high),
-        (CmpOp::Gt, None) => mark_where(cells, marks, |cell| f64::from_bits(cell) > high),
-        (CmpOp::Ge, None) => mark_where(cells, marks, |cell| f64::from_bits(cell) >= low),
+    match (part, band.bits(part)) {
+        (_, Some(bits)) => mark_where(cells, marks, |cell| bits.contains(cell) == is_wanted),
+        (BandPart::Within, None) => mark_where(cells, marks, |cell| {
+            band.contains(f64::from_bits(cell)) == is_wanted
+        }),
+        (BandPart::FromLow, None) => mark_where(cells, marks, |cell| {
+            (f64::from_bits(cell) >= low) == is_wanted
+        }),
+        (BandPart::Above, None) => mark_where(cells, marks, |cell| {
+            (f64::from_bits(cell) > high) == is_wanted
+        }),
     }
 }
 
@@ -202,6 +205,10 @@ fn mark_where(
         *mark &= u8::from(matches(payload) | is_other);
     }
     has_others
+}
+
+fn count_where(numbers: &[u64], bits: NumberBits) -> usize {
+    numbers.iter().filter(|&&cell| bits.contains(cell)).count()
 }
 
 /// Counts finite numbers, `None` when one isn't finite. That is noted without

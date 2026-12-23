@@ -156,8 +156,6 @@ pub(super) struct CriteriaCall {
     /// The range to sum or take the extreme of, when it isn't the criteria range.
     pub(super) values: Option<CriteriaRange>,
     pub(super) criteria: Few<(CriteriaRange, Criterion)>,
-    /// SUMIFS reads its sum range first, as its first argument.
-    pub(super) reads_values_first: bool,
 }
 
 /// `rows` rows of `columns` columns, from row `first` on.
@@ -218,7 +216,6 @@ struct Scan<'a> {
     fold: CriteriaFold,
     values: Option<Source<'a>>,
     criteria: Few<(Source<'a>, Criterion)>,
-    reads_values_first: bool,
 }
 
 impl CriteriaCall {
@@ -250,7 +247,6 @@ impl CriteriaCall {
             fold: self.fold,
             values,
             criteria,
-            reads_values_first: self.reads_values_first,
         };
         scan.result(f64::from(rows) * f64::from(columns), pass)
     }
@@ -288,12 +284,11 @@ pub(super) fn count_area(
     } else {
         None
     };
-    let count = match typed {
-        Some(count) => count,
-        None => {
-            let range = RangeBlocks::around(stored, store, area, depth);
-            count_all(&Source::Range(range), criterion, pass)?
-        }
+    let count = if let Some(count) = typed {
+        count
+    } else {
+        let range = RangeBlocks::around(stored, store, area, depth);
+        count_all(&Source::Range(range), criterion, pass)?
     };
 
     let (rows, columns) = stored.stored_shape();
@@ -459,28 +454,20 @@ impl Scan<'_> {
             CriteriaFold::Count => None,
             CriteriaFold::Sum { .. } | CriteriaFold::Extreme { .. } => self.values(),
         };
-        let (values_first, values_last) = if self.reads_values_first {
-            (values, None)
-        } else {
-            (None, values)
-        };
 
         for (row, column) in tile.cells() {
-            let mut value = match values_first {
-                Some(source) => source.cell(row, column, pass)?,
-                None => Value::Blank,
-            };
-
-            // All ranges are read, also where a criterion doesn't match.
+            // Every criteria range is read, also where one before it doesn't
+            // match. What Excel does there isn't recorded.
             let mut is_match = true;
             for (source, criterion) in self.criteria.as_slice() {
                 is_match &= criterion.matches(&source.cell(row, column, pass)?);
             }
 
-            if let Some(source) = values_last {
-                value = source.cell(row, column, pass)?;
-            }
+            // Excel reads the summed cell only in rows that match. The formula of
+            // another row may read this one, which is no loop then.
             if is_match {
+                let value =
+                    values.map_or(Ok(Value::Blank), |source| source.cell(row, column, pass))?;
                 folded.add_value(&value)?;
             }
         }
@@ -515,6 +502,10 @@ impl Scan<'_> {
         marks_here.fill(1);
         if self.mark(tile, marks_here, pass).is_none() {
             return Ok(false);
+        }
+
+        if !marks_here.contains(&1) {
+            return Ok(true);
         }
 
         if matches!(self.fold, CriteriaFold::Count) {
