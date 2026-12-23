@@ -1038,6 +1038,83 @@ it("loads the table a saved query fills into the model through the query, as Exc
   }
 });
 
+it("writes a query table only with the connection that fills it, also when no saved query writes that connection", async () => {
+  // Excel refuses a workbook whose query table names a missing connection.
+  const people = {
+    ...table("people", "People", 0, [
+      ["name", "Name"],
+      ["age", "Age"],
+    ]),
+    range: range("people", 0, 0, 2, 1),
+  };
+  const people_sheet = sheet(
+    "people",
+    "People",
+    [
+      ["Name", "Age"],
+      ["Ann", 40],
+      ["Bo", 30],
+    ],
+    { order: 1, rowCount: 10, tables: [people] },
+  );
+  const people_query: SavedQuery = {
+    ...orders_query,
+    id: "people-query",
+    name: "People",
+    output: { table: "people", tableName: "People", anchor: { sheet: "people", row: 0, col: 0 } },
+  };
+  const snapshot = authored({ relationships: [orders_to_customers] });
+  const with_queries = await sheetwriteWorkbookBackend.toXlsxWorkbook(
+    {
+      ...snapshot,
+      sheets: [...snapshot.sheets, people_sheet],
+      workbook: { ...snapshot.workbook, queries: [orders_query, people_query] },
+    },
+    { powerQuery: orders_codec },
+  );
+
+  // A new measure makes the export write the model and its connections anew. Without a codec
+  // it can't write the queries' connections from the saved queries.
+  const reopened = await sheetwriteWorkbookBackend.fromXlsxWorkbook(with_queries, {
+    powerQuery: orders_codec,
+  });
+  const { warnings, onWarning: on_warning } = collectWarnings();
+  const saved = await sheetwriteWorkbookBackend.toXlsxWorkbook(
+    {
+      ...reopened,
+      workbook: {
+        ...reopened.workbook,
+        dataModel: {
+          relationships: [orders_to_customers],
+          measures: [
+            { id: "total", name: "Total", table: "orders", formula: "=SUM(Orders[Amount])" },
+          ],
+        },
+      },
+    },
+    { onWarning: on_warning },
+  );
+
+  expect(packageProblems(saved)).toEqual([]);
+  const connections = new Map(
+    [
+      ...partText(saved, "xl/connections.xml").matchAll(
+        /<connection id="(\d+)"[^>]* name="([^"]*)"/gu,
+      ),
+    ].map((match) => [match[1], match[2]]),
+  );
+  const filled_by = Object.entries(unzipSync(saved))
+    .filter(([name]) => name.startsWith("xl/queryTables/"))
+    .map(([, part]) =>
+      connections.get(/ connectionId="(\d+)"/u.exec(new TextDecoder().decode(part))?.[1]),
+    );
+  // The model is written with Orders as a worksheet table, so the model can't fill it too.
+  expect(filled_by).toEqual(["Query - People"]);
+  expect(warnings.map((warning) => warning.message)).toContain(
+    "Table Orders was written as values because the connection that fills it was not written",
+  );
+});
+
 it("writes back Excel's model of the tables queries load while the workbook is as opened, and reports a table only the model held once a change drops it", async () => {
   // A table a query loads only into the model ("Only Create Connection" and "Add to Data
   // Model") has no worksheet table, so Sheetwrite's model cannot hold it: Excel's own model
