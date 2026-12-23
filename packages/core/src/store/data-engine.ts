@@ -1320,22 +1320,12 @@ export class StoreDataEngine {
       start: table.range.start.row + (table.headerRow ? 1 : 0),
       end: table.range.end.row + (table.totalsRow ? 0 : 1),
     };
-    const { values, styles, counts } = this.view.distinctValues(
-      sheet,
-      column_index,
-      0,
-      rows,
-      undefined,
-      true,
-    );
+    const { values, formats, counts } = this.distinctEntries(sheet, column_index, 0, rows);
     const sheet_column = this.sheets.sheetMeta(sheet).columns[column_index];
-    const looks = new CellLooks();
     const dated = values.every((value, position) => {
       if (value === null) return true;
       if (typeof value !== "number") return false;
-      const own = this.styles.get(styles[position] ?? 0);
-      const { numberFormat: format } = looks.of(sheet_column, own);
-      return numberFormatDateKind(format) === "date" || sheet_column?.type === "date";
+      return numberFormatDateKind(formats[position]) === "date" || sheet_column?.type === "date";
     });
     if (!dated || values.every((value) => value === null)) return "notDates";
     if (values.includes(null)) return "blanks";

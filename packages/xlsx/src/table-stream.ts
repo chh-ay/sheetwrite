@@ -1,11 +1,4 @@
-import type {
-  CellStyle,
-  MergeRange,
-  Sheet,
-  Store,
-  Workbook,
-  WorkbookSnapshot,
-} from "@sheetwrite/core";
+import type { MergeRange, Sheet, Store, Workbook, WorkbookSnapshot } from "@sheetwrite/core";
 import { CellLooks, cellLook } from "@sheetwrite/core/codec";
 
 import { assertResource, checkAbort, type XlsxCodecContext } from "./resources.js";
