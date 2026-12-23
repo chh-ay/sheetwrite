@@ -101,6 +101,9 @@ interface GroupItem
 variable MAX_ALT_TEXT
   4096
 
+variable MAX_CHARTS_PER_SHEET
+  100
+
 variable MAX_CHART_POINTS
   10000
 
@@ -470,6 +473,9 @@ function cellsOfSnapshot
 function chartCssColor
   (color: string): string
 
+function chartFitsSheets
+  (chart: ChartDefinition, owner: ChartSheetBounds, sheets: readonly ChartSheetBounds[]): boolean
+
 function chartLegendOrder
   (chart: Pick<ChartDefinition, "kind" | "grouping" | "legend" | "axes"> & {
     readonly series: readonly Pick<ChartSeries, "kind" | "grouping" | "secondaryAxis">[];
@@ -496,6 +502,9 @@ function chartSeriesKind
   (chart: Pick<ChartDefinition, "kind"> & {
     readonly series: readonly Pick<ChartSeries, "kind">[];
   }, index: number): ChartKind
+
+function chartSourceRanges
+  (chart: ChartDefinition): Range[]
 
 function checkBuiltWorkbookSnapshot
   (input: unknown, options?: SnapshotValidationOptions, cells?: SnapshotCells): BuiltSnapshotCheck
@@ -604,6 +613,10 @@ function readImageHeader
 
 function ruleAreas
   (rule: ConditionalFormatRule): Range[]
+
+function sanitizeChartDefinition
+  (value: unknown): ChartDefinition
+    | null
 
 function sanitizeGradientFill
   (value: unknown): CellGradientFill

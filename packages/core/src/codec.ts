@@ -34,13 +34,17 @@ export {
 } from "./chart-automatic.js";
 export {
   CHART_PALETTES,
+  chartFitsSheets,
   chartLegendOrder,
   type ChartPlot,
   chartPlots,
   chartSeriesKind,
+  chartSourceRanges,
   isChartLiteral,
   isComboChart,
   MAX_CHART_POINTS,
+  MAX_CHARTS_PER_SHEET,
+  sanitizeChartDefinition,
 } from "./chart-definition.js";
 export {
   chartCssColor,
