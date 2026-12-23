@@ -299,13 +299,16 @@ interface RowText {
 
 const DEFAULT_TAG = /(?:^|\n)@default(?:Value)?\s+([^\n]+)/;
 
-/** The first sentence; a full stop or a question mark inside code ends none. */
-function first_sentence(text: string): string {
-  for (const { index } of text.matchAll(/[.!?](?=\s+[A-Z`{(]|$)/g)) {
+/**
+ * The text up to the first match of `end` that lies outside code: a full
+ * stop or a question mark between backticks ends no sentence.
+ */
+export function sentenceUntil(text: string, end: RegExp): string | undefined {
+  for (const { index } of text.matchAll(end)) {
     const sentence = text.slice(0, index + 1);
     if ((sentence.split("`").length - 1) % 2 === 0) return sentence;
   }
-  return text;
+  return undefined;
 }
 
 export function rowText(documentation: string): RowText {
@@ -314,7 +317,7 @@ export function rowText(documentation: string): RowText {
     .replace(DEFAULT_TAG, "")
     .replace(/\s*\n\s*/g, " ")
     .trim();
-  const about = first_sentence(text);
+  const about = sentenceUntil(text, /[.!?](?=\s+[A-Z`{(]|$)/g) ?? text;
   return { about, more: text.slice(about.length).trim(), standard };
 }
 

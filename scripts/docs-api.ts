@@ -43,6 +43,7 @@ import {
   readTypeMeaning,
   readTypeWords,
   renderTypeTable,
+  sentenceUntil,
   type TypeCase,
   type TypeField,
   type TypeMeaning,
@@ -437,13 +438,16 @@ function member_tags_html(
  * social descriptions are plain text.
  */
 function compact_summary(markdown: string, keep_inline_code = false): string {
-  const plain = markdown
+  const text = markdown
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-    .replace(keep_inline_code ? /[*_~]/g : /[`*_~]/g, "")
+    .replace(/[*_~]/g, "")
     .replace(/\s+/g, " ")
     .trim();
-  const first_sentence = /^.{24,240}?[.!?](?=\s|$)/.exec(plain)?.[0];
-  if (first_sentence !== undefined) return first_sentence;
+  const shown = (part: string): string => (keep_inline_code ? part : part.replaceAll("`", ""));
+  // At least a few words, so an abbreviation at the start is no sentence.
+  const sentence = sentenceUntil(text, /(?<=^.{24,240})[.!?](?=\s|$)/g);
+  if (sentence !== undefined) return shown(sentence);
+  const plain = shown(text);
   if (plain.length <= 220) return plain;
   const clipped = plain.slice(0, 217);
   return `${clipped.slice(0, clipped.lastIndexOf(" "))}…`;
