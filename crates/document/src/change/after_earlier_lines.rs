@@ -47,7 +47,7 @@ pub enum AfterEarlier {
         /// Some of the cells or objects are left out, because their lines are gone.
         is_shortened: bool,
     },
-    /// Nothing is left, or a cut or sort lost a line that it needs.
+    /// Nothing is left, a cut lost a line, or a sort lost a row that it moves.
     NoLongerFits,
 }
 
@@ -339,6 +339,9 @@ impl EarlierLines<'_> {
             })
     }
 
+    /// Whole rows are sorted: a column that someone put between the sorted ones belongs to
+    /// the same rows. One that was moved out still goes with its rows, but not what lies
+    /// between, and a removed one isn't missed.
     fn sort(&self, area: &SheetArea, order: &RowOrder) -> AfterEarlier {
         let sorted = |after: Area, rows: RowOrder| Change::Permute {
             area: SheetArea {
@@ -347,28 +350,50 @@ impl EarlierLines<'_> {
             },
             order: rows,
         };
-        if self.edit.axis() == Axis::Column || !self.is_on(&area.sheet_id) {
-            let parts = self.parts(&area.sheet_id, area.area);
-            if is_shortened(area.area, &parts) {
-                return AfterEarlier::NoLongerFits;
-            }
+        if !self.is_on(&area.sheet_id) {
+            return AfterEarlier::whole(Some(sorted(area.area, order.clone())));
+        }
 
-            let changes = parts.into_iter();
-            return AfterEarlier::of(
-                changes
-                    .map(|(_, after)| sorted(after, order.clone()))
-                    .collect(),
-                false,
-            );
+        if self.edit.axis() == Axis::Column {
+            let changes = self
+                .columns_with_landed(area.area)
+                .into_iter()
+                .map(|columns| sorted(area.area.with_lines(columns), order.clone()))
+                .collect();
+            return AfterEarlier::of(changes, false);
         }
 
         let rows = area.area.lines(Axis::Row);
-        let places = (rows.first()..=rows.last()).map(|row| self.edit.carry_line(row));
-        let change = places
-            .collect::<Option<Vec<_>>>()
-            .and_then(|after| order_of_places(&after, order))
+        let places: Vec<_> = (rows.first()..=rows.last())
+            .map(|row| self.edit.carry_line(row))
+            .collect();
+        let change = order_of_places(&places, order)
             .map(|(lines, rows_after)| sorted(area.area.with_lines(lines), rows_after));
         AfterEarlier::whole(change)
+    }
+
+    /// The columns of the area after the edit, with those that landed between them.
+    fn columns_with_landed(&self, area: Area) -> Vec<Lines> {
+        let own = Shift::Lines(self.edit).pieces(area).into_iter();
+        let mut parts: Vec<Lines> = Vec::new();
+
+        for columns in own.map(|piece| piece.lines(Axis::Column)) {
+            let joined = parts.last().and_then(|before| {
+                let gap = Lines::between(Axis::Column, before.last() + 1, columns.first() - 1)?;
+                let has_landed =
+                    matches!(self.edit, LineShift::Move(moved) if moved.landing().covers(gap));
+                has_landed
+                    .then(|| Lines::between(Axis::Column, before.first(), columns.last()))
+                    .flatten()
+            });
+            if let (Some(whole), Some(last)) = (joined, parts.last_mut()) {
+                *last = whole;
+            } else {
+                parts.push(columns);
+            }
+        }
+
+        parts
     }
 
     /// Tabs have no place among lines.
@@ -539,15 +564,20 @@ fn side_by_side(from: &[Run], to: &[Run], count: u32) -> Option<Vec<[Lines; 2]>>
 }
 
 /// The sorted rows at their places after the edit. Rows that landed between them stay
-/// where they are.
-fn order_of_places(places: &[u32], order: &RowOrder) -> Option<(Lines, RowOrder)> {
-    let first = *places.iter().min()?;
-    let lines = Lines::between(Axis::Row, first, *places.iter().max()?)?;
+/// where they are. `None` when a row is gone that the sort moves; one that it leaves in
+/// its place isn't missed.
+fn order_of_places(places: &[Option<u32>], order: &RowOrder) -> Option<(Lines, RowOrder)> {
+    let first = places.iter().flatten().copied().min()?;
+    let last = places.iter().flatten().copied().max()?;
+    let lines = Lines::between(Axis::Row, first, last)?;
 
     let mut after: Vec<u32> = (0..lines.count()).collect();
-    for (place, &from) in places.iter().zip(order.as_slice()) {
-        let source = places.get(usize_from_u32(from))? - first;
-        *after.get_mut(usize_from_u32(place - first))? = source;
+    let sources = order.as_slice().iter().map(|&row| usize_from_u32(row));
+    for (row, (place, from)) in places.iter().zip(sources).enumerate() {
+        if from != row {
+            let source = (*places.get(from)?)?;
+            *after.get_mut(usize_from_u32((*place)? - first))? = source - first;
+        }
     }
 
     Some((lines, RowOrder::from_permutation(after)?))
