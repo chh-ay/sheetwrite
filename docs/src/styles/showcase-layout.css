@@ -254,6 +254,14 @@
   box-shadow: var(--sw-shadow-md);
 }
 
+/* Phones: the workbook reaches both edges, so its formula bar has the whole width. */
+@media (max-width: 39.99rem) {
+  .sw-showcase__app {
+    margin-inline: calc(-1 * var(--sw-cell-start));
+    border-inline: 0;
+  }
+}
+
 /* Every panel grid sizes its column to the card, not to its widest label,
    so a long button or value wraps inside the card instead of overflowing. */
 .sw-showcase__controls {

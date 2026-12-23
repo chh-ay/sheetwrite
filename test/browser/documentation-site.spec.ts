@@ -55,9 +55,10 @@ test("an old heading link is forwarded, and a long outline keeps the entry being
   );
   await expect(last).toHaveAttribute("aria-current", "location");
   const [rail_box, last_box] = await Promise.all([rail.boundingBox(), last.boundingBox()]);
-  expect(last_box && rail_box && last_box.y + last_box.height <= rail_box.y + rail_box.height).toBe(
-    true,
-  );
+  if (rail_box === null || last_box === null) throw new Error("The outline has no box.");
+  // A scroll position is a whole pixel, an entry's edge is not.
+  const outside = last_box.y + last_box.height - (rail_box.y + rail_box.height);
+  expect(outside).toBeLessThanOrEqual(1);
   await expect(rail).toHaveAttribute("data-more", "start");
 });
 
@@ -533,9 +534,8 @@ test("on a wide screen a type's table reaches the edge, and a live sheet the out
         return { left: Math.round(left), right: Math.round(right) };
       });
   await page.goto("/docs/api/core/grid-options/");
-  expect((await edges(".api-type")).right).toBe(
-    await page.evaluate(() => document.documentElement.clientWidth),
-  );
+  // The body's edge, not the window's: a classic scrollbar keeps its room free beside it.
+  expect((await edges(".api-type")).right).toBe((await edges("body")).right);
   await page.goto("/docs/start/first-grid/");
   expect((await edges(".sw-live-grid")).right).toBe((await edges(".sw-toc")).left);
 });

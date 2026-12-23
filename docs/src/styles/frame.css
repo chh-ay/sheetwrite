@@ -7,11 +7,11 @@
 :root:has(.sw-formula-bar) {
   --sw-header-height: calc(var(--sw-title-bar-height) + var(--sw-formula-bar-height));
 }
-/* The sheet tabs lie over the page's lower edge. */
-body {
+/* The sheet tabs lie over the page's lower edge, on the pages that have them. */
+:root:has(.sw-sheet-tabs) body {
   padding-bottom: var(--sw-sheet-tabs-height);
 }
-html {
+:root:has(.sw-sheet-tabs) {
   scroll-padding-bottom: var(--sw-sheet-tabs-height);
 }
 
@@ -629,7 +629,7 @@ html:has(.sw-nav-dialog[open]) {
   .sw-document__footer {
     display: none;
   }
-  body {
+  :root:has(.sw-sheet-tabs) body {
     padding-bottom: 0;
   }
 }

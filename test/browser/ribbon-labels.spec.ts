@@ -356,7 +356,7 @@ test("a collapsed group is one labelled button that opens its labelled commands"
 });
 
 test("running a command from a collapsed group's dropdown closes it", async ({ page }) => {
-  await page.setViewportSize({ width: 834, height: 900 });
+  await page.setViewportSize({ width: 768, height: 900 });
   await page.goto("/showcases/spreadsheet/");
   await spreadsheetShowcaseReady(page);
   await page.getByRole("tab", { name: "Data" }).click();
@@ -381,7 +381,7 @@ test("running a command from a collapsed group's dropdown closes it", async ({ p
   const show_hide = page.locator(
     '.sheetwrite-ribbon-group[aria-label="Show/Hide"] .sheetwrite-ribbon-group-button',
   );
-  // At 834 px Show/Hide is folded into More, so its button is not shown. The
+  // At 768 px Show/Hide is folded into More, so its button is not shown. The
   // ribbon re-fits on the frame after the resize; until then there is nothing
   // to focus. Act once the re-fit shows Show/Hide as its own button again.
   await expect(show_hide).toBeVisible();
@@ -447,7 +447,7 @@ test("a label width change while More is open fits the ribbon once More closes",
   page,
 }) => {
   // At this width the Data tab folds Show/Hide into More.
-  const width = 834;
+  const width = 768;
   await page.setViewportSize({ width, height: 900 });
   await page.goto("/showcases/spreadsheet/");
   await spreadsheetShowcaseReady(page);
