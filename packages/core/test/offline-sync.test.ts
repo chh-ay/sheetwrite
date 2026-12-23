@@ -13,7 +13,6 @@ import {
   type PersistenceCommitRequest,
   type PersistenceCommitResponse,
   SheetwriteStore,
-  SheetwriteError,
   type VersionedOperation,
   type WorkbookSnapshot,
 } from "../src/index.js";
@@ -219,58 +218,6 @@ function sync(
 }
 
 describe("durable offline sync", () => {
-  it("keeps the restore error and rolls back older records after a rollback throws", async () => {
-    const storage = new FakePendingStorage();
-    for (const [index, value] of [9, 8, 7].entries()) {
-      await storage.put({
-        documentId: "offline-doc",
-        baseVersion: 4 + index,
-        clientMutationId: `restore-${index}`,
-        operations: [{ ...set_value(value), addr: { sheet: "s1", row: index, col: 0 } }],
-      });
-    }
-
-    const grid = mount_grid(4, 3);
-    const store = grid.store;
-    const apply_transaction = store.applyTransaction.bind(store);
-    const restore_error = new SheetwriteError("transaction", "store", "restore failed");
-    const rollback_error = new Error("second rollback failed");
-    store.applyTransaction = (transaction, options) => {
-      const [operation] = transaction.patches;
-      if (operation?.op === "set" && operation.value.kind === "literal") {
-        if (operation.addr.row === 2 && operation.value.value === 7) throw restore_error;
-        if (operation.addr.row === 1 && operation.value.value === null) throw rollback_error;
-      }
-
-      return apply_transaction(transaction, options);
-    };
-
-    const coordinator = new SyncCoordinator(grid, new ControlledAdapter(snapshot(4, 3)), {
-      documentId: "offline-doc",
-      serverVersion: 4,
-      pendingStorage: storage,
-      initialConnection: "offline",
-    });
-    try {
-      const failure = await coordinator.ready().then(
-        () => undefined,
-        (error: unknown) => error,
-      );
-      expect(failure).toBe(restore_error);
-      expect(store.getCell({ sheet: "s1", row: 0, col: 0 }).resolved).toBeNull();
-      expect(coordinator.pendingCommits()).toEqual([]);
-      expect(restore_error.cause).toBeInstanceOf(AggregateError);
-      if (!(restore_error.cause instanceof AggregateError)) {
-        throw new Error("Expected the rollback failure as the restore error cause");
-      }
-
-      expect(restore_error.cause.errors).toEqual([rollback_error]);
-    } finally {
-      coordinator.destroy();
-      grid.destroy();
-    }
-  });
-
   it("does not write to the grid when it is destroyed during pending restore", async () => {
     const storage = new FakePendingStorage();
     storage.seed("restore-first", 4, [set_value(9)]);
@@ -304,37 +251,34 @@ describe("durable offline sync", () => {
   });
 
   for (const paged of [false, true]) {
-    it(`rolls back earlier stored records when a later restore fails (${paged ? "paged" : "dense"})`, async () => {
+    it(`keeps the other stored edits when the grid refuses one (${paged ? "paged" : "dense"})`, async () => {
       const storage = new FakePendingStorage();
       const grid = mount_grid(4, 2, paged);
       grid.applyTransaction({ patches: [set_value(7)] });
-      grid.applyTransaction({ patches: [set_value(42)] });
-      const before = grid.exportSnapshot();
       storage.seed("restore-first", 4, [{ op: "removeRows", sheet: "s1", at: 0, count: 1 }]);
       // This address is valid before the first record removes a row.
       storage.seed("restore-second", 5, [
         { ...set_value(9), addr: { sheet: "s1", row: 1, col: 0 } },
       ]);
-      const adapter = new ControlledAdapter(snapshot());
-      const coordinator = sync(grid, adapter, {
+      const coordinator = sync(grid, new ControlledAdapter(snapshot()), {
         pendingStorage: storage,
         initialConnection: "offline",
       });
-
-      await expect(coordinator.ready()).rejects.toThrow();
-      expect(grid.exportSnapshot()).toEqual(before);
-      expect(coordinator.pendingCommits()).toEqual([]);
-      expect(coordinator.state).toMatchObject({
-        pendingCount: 0,
-        pendingOperations: 0,
-        pendingEncodedBytes: 0,
+      let not_shown: readonly string[] = [];
+      coordinator.on((event) => {
+        if (event.type === "restored") not_shown = event.notShown;
       });
-      expect(adapter.requests).toEqual([]);
-      expect([...storage.records.keys()]).toEqual(["restore-first", "restore-second"]);
 
+      await coordinator.ready();
+      expect(not_shown).toEqual(["restore-second"]);
+      expect(grid.exportSnapshot().sheets[0]!.rowCount).toBe(1);
+      expect(
+        coordinator
+          .pendingCommits()
+          .map(({ clientMutationId: client_mutation_id }) => client_mutation_id),
+      ).toEqual(["restore-first", "restore-second"]);
+      expect([...storage.records.keys()]).toEqual(["restore-first", "restore-second"]);
       coordinator.destroy();
-      grid.undo();
-      expect(grid.store.getCell({ sheet: "s1", row: 0, col: 0 }).resolved).toBe(7);
     });
   }
 

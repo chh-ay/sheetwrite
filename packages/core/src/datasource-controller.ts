@@ -22,7 +22,7 @@ import type {
 import { errorMessage } from "./error-text.js";
 import { datasourceFailure } from "./errors.js";
 import type { SheetwriteStore } from "./store.js";
-import { storeEngine } from "./store/engine-registry.js";
+import { registerRowSource, storeEngine } from "./store/engine-registry.js";
 import { rangeContains } from "./store/ranges.js";
 import type { CellAddress, Range, SheetId } from "./types/coordinates.js";
 import type {
@@ -350,6 +350,7 @@ export class DatasourceController {
     rowCount: number,
   ) {
     this.row_count = normalize_row_count(rowCount);
+    if (options.datasource && options.loadable) registerRowSource(options.loadable, this);
   }
 
   /** Requests demand-critical rows for exact canonical physical column indices. */
@@ -619,8 +620,7 @@ export class DatasourceController {
   }
 
   resize(rowCount: number): void {
-    const normalized = normalize_row_count(rowCount);
-    if (this.row_count !== normalized) this.reset(normalized);
+    if (this.row_count !== normalize_row_count(rowCount)) this.reset(rowCount);
   }
 
   /** Asks now for all rows whose request failed, also those that were given up. */

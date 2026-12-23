@@ -23,6 +23,7 @@ import { upgradeOldCommit } from "./old-saves.js";
 import { cloneJsonValue } from "./plain-data.js";
 import { changesStructure, type RebaseConflict, rebaseDocumentOperations } from "./rebase.js";
 import { restoreProvenanceOf } from "./restore-commit.js";
+import { RestoredEdits } from "./restored-edits.js";
 import { storeEngine } from "./store/engine-registry.js";
 import {
   connectionFailure,
@@ -63,7 +64,6 @@ import {
   requestTransactionReplayRollback,
   transactionStorageRevision,
   takeTransactionReplayRollback,
-  type TransactionReplayRollback,
 } from "./transaction-admission.js";
 import type { DocumentOp, MutationIssue, WorkbookSnapshot } from "./types/document.js";
 import type { Grid } from "./types/grid.js";
@@ -210,7 +210,15 @@ export interface SyncCoordinatorOptions {
 /** Queue, version, connection, or error transition emitted by synchronization. */
 export type SyncCoordinatorEvent =
   | { type: "state"; state: SyncStateSnapshot }
-  | { type: "restored"; pending: readonly SyncMutationRecord[] }
+  | {
+      type: "restored";
+      pending: readonly SyncMutationRecord[];
+      /**
+       * IDs of the pending changes that aren't on the screen yet, because the rows they change
+       * aren't loaded. Each appears when its rows come, or when the server has confirmed it.
+       */
+      notShown: readonly string[];
+    }
   | { type: "persisting"; mutation: SyncMutationRecord }
   | { type: "pending"; mutation: SyncMutationRecord }
   | { type: "sending"; mutation: SyncMutationRecord }
@@ -379,6 +387,7 @@ export class SyncCoordinator {
   private buffered_bytes = 0;
   private pending_commit_total = 0;
   private pending_operation_total = 0;
+  private readonly restored: RestoredEdits;
   private pending_encoded_byte_total = 0;
 
   /**
@@ -402,10 +411,12 @@ export class SyncCoordinator {
         : { phase: "online" };
     this.hydrating = options.pendingStorage !== undefined;
 
+    this.restored = new RestoredEdits(grid, (record) => this.apply_restored(record));
     this.dispose_grid = registerGridTransactionAdmission(grid, {
       reserve: (operations) => this.reserve_local_transaction(operations),
       preservesOperations: true,
-      unconfirmed: () => this.queue.toArray().flatMap((record) => record.operations),
+      unconfirmed: () =>
+        this.restored.shownOf(this.queue.toArray()).flatMap((record) => record.operations),
     });
     this.ready_promise = this.hydrating
       ? Promise.resolve()
@@ -785,10 +796,10 @@ export class SyncCoordinator {
     }
 
     const entry = this.pending.get(id);
-    const operations =
-      response.status === "applied" && entry?.ambiguousRestore === true
-        ? record.operations
-        : undefined;
+    const is_unseen =
+      this.restored.has(record) ||
+      (response.status === "applied" && entry?.ambiguousRestore === true);
+    const operations = is_unseen ? record.operations : undefined;
     if (operations && operations.length > 0) {
       assertCommitOperations(record, this.limits);
       const outcome = this.grid.applyRemoteOperations(
@@ -847,9 +858,17 @@ export class SyncCoordinator {
     this.queue.remove(id);
     this.set_storage_error(entry, undefined);
     this.pending.delete(id);
+    this.restored.remove(record);
     if (this.destroyed) return;
     this.retain_acknowledgement(id);
-    if (storeEngine(this.grid.store)?.loads.hasStale) this.grid.refresh();
+    const loads = storeEngine(this.grid.store)?.loads;
+    // Another tab restored and sent it too, maybe before the rows here were read.
+    const is_from_elsewhere =
+      requested_mutation_id === undefined || response.status === "duplicate";
+    if (entry?.isReplayed && is_from_elsewhere) {
+      for (const operation of record.operations) loads?.askAgainForMoved(operation);
+    }
+    if (loads?.hasStale) this.grid.refresh();
     this.emit_state();
     this.emit({
       type: "acknowledged",
@@ -1144,6 +1163,7 @@ export class SyncCoordinator {
     this.active_sends.clear();
     this.clear_gap_buffer();
     this.queue.clear();
+    this.restored.destroy();
     this.local_reservations.length = 0;
     this.pending_commit_total = 0;
     this.pending_operation_total = 0;
@@ -1170,6 +1190,9 @@ export class SyncCoordinator {
         `The pending sync queue is ${reason}`,
       );
     }
+
+    const unseen = this.restored.refusal(operations);
+    if (unseen) return { ok: false, issue: unseen };
 
     if (this.pending_commit_total + 1 > this.limits.maxPendingCommits) {
       return this.reject_pending_capacity(
@@ -1554,84 +1577,11 @@ export class SyncCoordinator {
       }
     }
 
-    const rollbacks: TransactionReplayRollback[] = [];
-    const storage_revisions = new Map<string, bigint>();
-    let restored = false;
-    let restore_failure: SheetwriteError | undefined;
-
-    try {
-      for (const { record } of prepared) {
-        if (this.destroyed) break;
-        if (ambiguous_ids.has(record.clientMutationId)) continue;
-
-        const replay = record.versionOperationCounts
-          ? markAtomicBatch(record.operations.slice())
-          : record.operations;
-
-        const outcome = this.grid.applyRemoteOperations(requestTransactionReplayRollback(replay), {
-          localReplay: true,
-        });
-
-        if (outcome.status === "applied") {
-          const rollback = takeTransactionReplayRollback(outcome.transaction);
-          if (rollback) rollbacks.push(rollback);
-
-          const revision = transactionStorageRevision(outcome.transaction);
-          if (revision !== undefined) storage_revisions.set(record.clientMutationId, revision);
-        }
-
-        if (
-          outcome.status === "conflict" ||
-          outcome.status === "rejected" ||
-          (outcome.status === "noop" && record.operations.length > 0) ||
-          (outcome.status === "applied" && outcome.transaction.patches.length !== replay.length)
-        ) {
-          throw new Error(`Durable mutation ${record.clientMutationId} could not be restored`);
-        }
-      }
-
-      restored = !this.destroyed;
-    } catch (error) {
-      restore_failure = sync_storage_failure(error, { action: "hydrate" });
-    }
-
-    const failures: unknown[] = [];
-    const finalizing = restored ? rollbacks : rollbacks.reverse();
-
-    for (const rollback of finalizing) {
-      try {
-        if (!this.destroyed) {
-          if (restored) rollback.commit();
-          else rollback.rollback();
-        }
-      } catch (error) {
-        failures.push(error);
-      } finally {
-        try {
-          rollback.dispose();
-        } catch (error) {
-          failures.push(error);
-        }
-      }
-    }
-
-    if (failures.length > 0) {
-      if (restore_failure?.cause !== undefined) failures.unshift(restore_failure.cause);
-
-      const failure = new AggregateError(failures, "Durable replay finalization failed");
-
-      if (restore_failure) restore_failure.cause = failure;
-      else throw failure;
-    }
-
-    if (restore_failure) throw restore_failure;
-    if (this.destroyed) return;
-
     for (const { record, bytes } of prepared) {
       this.queue.add(record);
       this.pending.set(record.clientMutationId, {
         bytes,
-        storageRevision: storage_revisions.get(record.clientMutationId),
+        storageRevision: undefined,
         ambiguousRestore: ambiguous_ids.has(record.clientMutationId),
         persistence: undefined,
         storageError: undefined,
@@ -1641,8 +1591,14 @@ export class SyncCoordinator {
     this.pending_operation_total = restored_operations;
     this.pending_encoded_byte_total = restored_bytes;
     this.hydrating = false;
+    const is_unclear = ({ record }: { record: SyncMutationRecord }) =>
+      ambiguous_ids.has(record.clientMutationId);
+    this.restored.restore(
+      prepared.filter((entry) => !is_unclear(entry)).map(({ record }) => record),
+      prepared.filter(is_unclear).map(({ record }) => record),
+    );
     this.emit_state();
-    this.emit({ type: "restored", pending: this.pendingCommits() });
+    this.emit({ type: "restored", pending: this.pendingCommits(), notShown: this.restored.ids });
     if (first_ambiguous_base !== undefined && !sendsLocalEdits(this.connection)) {
       this.emit({
         type: "reload-required",
@@ -1650,6 +1606,29 @@ export class SyncCoordinator {
         receivedVersion: this.version,
       });
     }
+  }
+
+  /** Applies a stored edit to the grid, as a whole or not at all. */
+  private apply_restored(record: SyncMutationRecord): boolean {
+    const { operations } = record;
+    const replay = record.versionOperationCounts ? markAtomicBatch(operations.slice()) : operations;
+    const outcome = this.grid.applyRemoteOperations(requestTransactionReplayRollback(replay), {
+      localReplay: true,
+    });
+    if (outcome.status !== "applied") return operations.length === 0;
+
+    const { transaction } = outcome;
+    const rollback = takeTransactionReplayRollback(transaction);
+    const is_whole = transaction.patches.length === replay.length;
+    if (is_whole) rollback?.commit();
+    else rollback?.rollback();
+    rollback?.dispose();
+    const entry = this.pending.get(record.clientMutationId);
+    if (is_whole && entry) {
+      entry.storageRevision = transactionStorageRevision(transaction);
+      entry.isReplayed = true;
+    }
+    return is_whole;
   }
 
   private schedule_persistence(
@@ -2210,7 +2189,9 @@ interface PendingEntry {
   /** Encoded size counted against the pending limits. */
   readonly bytes: number;
   /** Store revision of the record's operations, when the store reported one. */
-  readonly storageRevision?: bigint;
+  storageRevision?: bigint;
+  /** Restored from storage and applied to the grid again. */
+  isReplayed?: boolean;
   /** Restored from storage without knowing whether the server applied it. */
   readonly ambiguousRestore: boolean;
   /** The save to `pendingStorage` in progress or last run. */

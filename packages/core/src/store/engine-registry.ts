@@ -21,6 +21,23 @@ const ENGINES = new WeakMap<object, StoreDataEngine>();
 /** Engine generation (see `engineGeneration`) of the instance each store was built on. */
 const GENERATIONS = new WeakMap<object, number>();
 
+/** What loads rows of the sheet in view on demand. */
+export interface RowSource {
+  /** `end` is exclusive, and `columns` are physical column indexes. */
+  ensureLoaded(start: number, end: number, columns: readonly number[]): void;
+}
+
+const ROW_SOURCES = new WeakMap<object, RowSource>();
+
+/** Records the data source of `store`, so that code outside the grid can ask it for rows. */
+export function registerRowSource(store: object, source: RowSource): void {
+  ROW_SOURCES.set(store, source);
+}
+
+export function rowSourceOf(store: object): RowSource | undefined {
+  return ROW_SOURCES.get(store);
+}
+
 /**
  * What recalculates the callers of host functions on each store and tells
  * its listeners, kept with the facade, which owns the change listeners.

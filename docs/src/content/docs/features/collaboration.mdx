@@ -242,12 +242,22 @@ see [Editing and clipboard](/docs/features/grid/editing-and-clipboard/#undo-and-
 `SyncCoordinator` can receive a `PendingCommitStorage` adapter. With one configured, it:
 
 1. persists each immutable commit before it can be sent;
-2. restores pending commits on startup and reapplies them locally as remote-source operations, so restoration does not echo into the outgoing queue;
+2. restores pending commits on startup and shows each on the grid again as soon as the rows it changes are loaded, as remote-source operations, so restoration does not echo into the outgoing queue;
 3. retries with the original `clientMutationId` after reconnect or reload;
 4. removes durable work only after an `applied` or `duplicate` acknowledgement; and
 5. keeps conflicts and storage failures for your app to resolve.
 
 Await `coordinator.ready()` before declaring startup synchronized. Use `initialConnection: "offline"` for offline-first startup, `setOnline(false)` on disconnect, and `setOnline(true)` to reconnect and drain pending work in order. `coordinator.state` tells the connection state apart from loading, saving, sending, conflict, and error activity.
+
+### Restored edits that aren't on the screen yet
+
+With a data source, the rows that a restored edit changes may not be loaded yet. `ready()` doesn't wait for them, and the queue is sent either way. Until such an edit appears:
+
+- The `restored` event lists its ID in `notShown`, next to all restored commits in `pending`.
+- After a second, the grid shows a notice that changes from the last visit are still waiting to be saved. It disappears when nothing waits any more.
+- New edits to the same sheet are refused, because they would be made on cells that don't show the earlier change.
+
+The grid loads up to 100,000 missing cells of the open sheet to show an edit. An edit that needs more, such as a format for a million rows, appears when the server has confirmed it. If the grid can't apply a confirmed edit at all, the queue stops and `reload-required` is emitted; after the reload the server recognizes that edit, and the queue continues with the next one. An edit that the server may have already isn't applied again and isn't in `notShown`, because the loaded rows can contain it; the notice stays until the server has answered for it. No edit holds back the sending of the others, and none is removed from the storage because it couldn't be shown.
 
 The browser IndexedDB implementation is intentionally isolated from Node and SSR entrypoints:
 

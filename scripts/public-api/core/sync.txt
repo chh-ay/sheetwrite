@@ -341,7 +341,8 @@ type SyncCoordinatorEvent
   }
     | {
     type: "restored";
-    pending: readonly SyncMutationRecord[]
+    pending: readonly SyncMutationRecord[];
+    notShown: readonly string[];
   }
     | {
     type: "persisting";

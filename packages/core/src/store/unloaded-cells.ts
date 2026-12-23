@@ -139,6 +139,8 @@ export class CellLoads {
   /** Whether it moves or covers a stale cell. */
   private moves_stale_cells = false;
 
+  private readonly page_listeners = new Set<() => void>();
+
   constructor(
     private wasm: CellStore,
     private readonly sheets: SheetRegistry,
@@ -187,6 +189,16 @@ export class CellLoads {
       if (!is_unread) stale?.add([col], row, row + 1);
       else if (!this.paged) blanks?.removeColumn(col, row, row + 1);
     }
+    if (this.page_listeners.size === 0) return;
+    queueMicrotask(() => {
+      for (const listener of this.page_listeners) listener();
+    });
+  }
+
+  /** Calls `listener` after each page is written; returns a function that removes it. */
+  onPageLoaded(listener: () => void): () => void {
+    this.page_listeners.add(listener);
+    return () => this.page_listeners.delete(listener);
   }
 
   /** Null for a cell that is known and not stale. */
@@ -428,10 +440,11 @@ export class CellLoads {
   follow(patch: DocumentOp, isFromOthers = false): void {
     if (this.blanks === null) return;
     this.follow_blanks(patch, this.blanks);
-    if (isFromOthers) this.ask_again_for_moved(patch);
+    if (isFromOthers) this.askAgainForMoved(patch);
   }
 
-  private ask_again_for_moved(patch: DocumentOp): void {
+  /** For cells that `patch` moved here, though the page that brought them can hold it already. */
+  askAgainForMoved(patch: DocumentOp): void {
     let areas: readonly Range[] = [];
     if (patch.op === "moveCells" || patch.op === "permuteRows") areas = moved_blocks(patch);
     else if (isAxisEdit(patch)) {
