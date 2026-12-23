@@ -2,6 +2,8 @@
 //! holds: `[@Price]` in table `Sales` is `Sales[[#This Row],[Price]]` there,
 //! and `Sales` alone is `Sales[]`.
 
+use std::rc::Rc;
+
 use rustc_hash::FxHashSet;
 
 use super::trim_refs::Respelled;
@@ -13,11 +15,11 @@ use crate::calc::{
 use crate::formula_tokens::Spanned;
 
 /// The workbook's tables, as a conversion needs them.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct FormulaTables<'a> {
     /// The name keys of all tables. In a file Excel reads a table's name
     /// without brackets as `#NAME?`, and only this tells it from other names.
-    names: FxHashSet<String>,
+    names: Rc<FxHashSet<String>>,
     /// The table that holds the formula's cell.
     holder: Option<&'a str>,
 }
@@ -25,8 +27,16 @@ pub(super) struct FormulaTables<'a> {
 impl<'a> FormulaTables<'a> {
     pub(super) fn new(names: &[String], holder: &'a str) -> Self {
         Self {
-            names: names.iter().map(|name| workbook_name_key(name)).collect(),
+            names: Rc::new(names.iter().map(|name| workbook_name_key(name)).collect()),
             holder: (!holder.is_empty()).then_some(holder),
+        }
+    }
+
+    /// The same tables for a formula in a cell of the table `holder`.
+    pub(super) fn inside<'b>(&self, holder: Option<&'b str>) -> FormulaTables<'b> {
+        FormulaTables {
+            names: Rc::clone(&self.names),
+            holder,
         }
     }
 

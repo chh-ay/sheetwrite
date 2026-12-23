@@ -9,10 +9,10 @@
  * sheet, `Checks`, lists each check: its ID, its sheet, its inputs, its
  * formula as text, the expectation Sheetwrite's generator wrote, and an
  * "Excel result" formula that reads the check's cell. The workbook is
- * exported from a snapshot, with no engine to calculate it, so its formulas
- * carry no results; the export asks Excel to calculate the whole workbook
- * when it opens (`fullCalcOnLoad`). Every result in the file Excel saves is
- * therefore Excel's own.
+ * exported from a snapshot, and then the results of its formulas are taken
+ * out (`without_results`); the export asks Excel to calculate the whole
+ * workbook when it opens (`fullCalcOnLoad`). Every result in the file Excel
+ * saves is therefore Excel's own.
  *
  * A check of `SHEET` expects its sheet to be the first one, and only one
  * sheet can be, so each of those checks gets a workbook of its own
@@ -32,9 +32,9 @@ import type {
   SnapshotCell,
   WorkbookSnapshot,
 } from "../../packages/core/src/types/document.js";
-import type { XlsxFormulaValueExport } from "../../packages/core/src/types/xlsx.js";
 import { DEFAULT_XLSX_RESOURCE_LIMITS } from "../../packages/core/src/xlsx-resource-limits.js";
 import { sheetwriteWorkbookBackend } from "../../packages/xlsx/src/workbook.js";
+import { editParts } from "../../packages/xlsx/test/workbook-fixtures.js";
 import { childOf, type FileCell, textOf, XlsxPackage } from "../excel-checks/ooxml.js";
 import { runSheetwriteCase } from "./adapters/sheetwrite.js";
 import { checkSha256 } from "./capture.js";
@@ -265,6 +265,31 @@ export function writePositionWorkbooks(corpus: ConformanceCorpus): Promise<Uint8
   );
 }
 
+const CELL = /<c r="([A-Z]+)(\d+)"([^>]*?)(?:\/>|>(.*?)<\/c>)/gsu;
+const FORMULA = /<f\b[^>]*?(?:\/>|>[^<]*<\/f>)/u;
+const FILLED_AREA = /<f\b[^>]*\bref="([A-Z]+)(\d+):([A-Z]+)(\d+)"/gu;
+
+/** A worksheet part whose formulas have no results, but 0 in the cells of `zeros`. */
+function without_results(sheet: string, zeros: ReadonlySet<string>): string {
+  const areas = [...sheet.matchAll(FILLED_AREA)].map(([, left, top, right, bottom]) => ({
+    rows: [Number(top), Number(bottom)] as const,
+    cols: [labelToCol(left ?? ""), labelToCol(right ?? "")] as const,
+  }));
+  return sheet.replace(CELL, (cell, label: string, row_text: string, attributes: string) => {
+    const formula = FORMULA.exec(cell)?.[0];
+    if (formula !== undefined) {
+      const kept = attributes.replace(/ (?:t|vm)="[^"]*"/gu, "");
+      const value = zeros.has(label + row_text) ? "<v>0</v>" : "";
+      return `<c r="${label}${row_text}"${kept}>${formula}${value}</c>`;
+    }
+    const [row, col] = [Number(row_text), labelToCol(label)];
+    const is_filled = areas.some(
+      ({ rows, cols }) => row >= rows[0] && row <= rows[1] && col >= cols[0] && col <= cols[1],
+    );
+    return is_filled ? "" : cell;
+  });
+}
+
 /** `sheets` written by Sheetwrite's XLSX export; `cases` are on `Case0001` on. */
 async function workbook_bytes(
   cases: readonly ConformanceCase[],
@@ -284,24 +309,28 @@ async function workbook_bytes(
   // A circular check's cell holds 0, the value Excel iterates from when the
   // formula is typed. Without a cached value Excel starts the iteration from
   // an empty text and shows #VALUE! (seen in Excel 16.0.20625).
-  const formula_values = new Map<string, readonly XlsxFormulaValueExport[]>();
-  cases.forEach((entry, index) => {
-    if (entry.calculation?.iterate !== true) return;
-    const { rowOffset: row, colOffset: col } = cell_position(target_of(entry));
-    formula_values.set(`case-${index + 1}`, [{ row, col, value: 0 }]);
-  });
-  return sheetwriteWorkbookBackend.toXlsxWorkbook(
-    snapshot,
-    {
-      // One sheet per check is more than an interactive workbook needs; each
-      // sheet adds one worksheet part to the package.
-      resourceLimits: {
-        maxSheets: sheets.length,
-        maxArchiveEntries: DEFAULT_XLSX_RESOURCE_LIMITS.maxArchiveEntries + sheets.length,
-      },
-    },
-    { formulaValues: formula_values },
+  const zeros = new Map<string, ReadonlySet<string>>(
+    cases.flatMap((entry, index) =>
+      entry.calculation?.iterate === true
+        ? [[`case-${index + 1}`, new Set([target_of(entry)])] as const]
+        : [],
+    ),
   );
+  const written = await sheetwriteWorkbookBackend.toXlsxWorkbook(snapshot, {
+    // One sheet per check is more than an interactive workbook needs; each
+    // sheet adds one worksheet part to the package.
+    resourceLimits: {
+      maxSheets: sheets.length,
+      maxArchiveEntries: DEFAULT_XLSX_RESOURCE_LIMITS.maxArchiveEntries + sheets.length,
+    },
+  });
+  const file = new XlsxPackage(written);
+  const edits = sheets.map(({ id, name }) => {
+    const path = file.sheetPath(name);
+    if (path === undefined) throw new Error(`The workbook has no sheet ${name}`);
+    return [path, (xml: string) => without_results(xml, zeros.get(id) ?? new Set())] as const;
+  });
+  return editParts(written, Object.fromEntries(edits));
 }
 
 /** A cell value inside a spilled array, as the Office Script runner records it. */

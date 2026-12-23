@@ -97,7 +97,12 @@ pub(in crate::eval) fn streamed_sum_squares(
         if depth > FORMULA_RECURSION_LIMIT {
             return Err(FormulaError::Num);
         }
-        let (rows, columns) = RangeReader::numbers(store, range, depth)?.shape();
+        let reader = RangeReader::numbers(store, range, depth)?;
+        if reader.is_past_edge() {
+            return Ok(0.0);
+        }
+
+        let (rows, columns) = reader.shape();
         let source_sheet = &store.sheets[range.sheet];
         let mut context = RangeContext { store, pass, depth };
         let mut sum = 0.0;
@@ -122,6 +127,7 @@ struct RangeContext<'a, 'p> {
 }
 
 impl RangeContext<'_, '_> {
+    /// The number in a cell that `source` stores.
     fn number(
         &mut self,
         source: &SheetData,
@@ -155,7 +161,8 @@ impl RangeContext<'_, '_> {
 /// Walks a range in row-major order. It does not check the end: callers read at
 /// most the range length that `RangeReader` validated.
 struct NumberCursor<'a> {
-    source: &'a SheetData,
+    /// `None` when the sheet stores none of the cells, so all are empty.
+    source: Option<&'a SheetData>,
     sheet: SheetHandle,
     row: usize,
     column: usize,
@@ -164,9 +171,10 @@ struct NumberCursor<'a> {
 }
 
 impl<'a> NumberCursor<'a> {
-    fn new(store: &'a CellStore, range: CellRange, columns: usize) -> Self {
+    fn new(store: &'a CellStore, range: CellRange, reader: &RangeReader<'_>) -> Self {
+        let (_, columns) = reader.shape();
         Self {
-            source: &store.sheets[range.sheet],
+            source: (!reader.is_past_edge()).then(|| &store.sheets[range.sheet]),
             sheet: range.sheet,
             row: range.row_start as usize,
             column: range.col_start as usize,
@@ -176,7 +184,11 @@ impl<'a> NumberCursor<'a> {
     }
 
     fn number(&mut self, context: &mut RangeContext<'_, '_>) -> Result<Option<f64>, FormulaError> {
-        let number = context.number(self.source, self.sheet, self.row, self.column)?;
+        let Some(source) = self.source else {
+            return Ok(None);
+        };
+
+        let number = context.number(source, self.sheet, self.row, self.column)?;
         self.column += 1;
         if self.column > self.col_end {
             self.column = self.col_start;
@@ -210,14 +222,17 @@ pub(in crate::eval) fn streamed_paired_squares(
     if depth > FORMULA_RECURSION_LIMIT {
         return Some(Value::Error(FormulaError::Num));
     }
-    let shape = |range| RangeReader::numbers(store, range, depth).map(|reader| reader.shape());
-    let ((left_rows, left_cols), (right_rows, right_cols)) =
-        match (shape(left_range), shape(right_range)) {
-            (Ok(left_shape), Ok(right_shape)) => (left_shape, right_shape),
-            (Err(error), _) | (_, Err(error)) => return Some(Value::Error(error)),
-        };
-    let length = left_rows * left_cols;
-    if length != right_rows * right_cols {
+    let read = |range| RangeReader::numbers(store, range, depth);
+    let (left_reader, right_reader) = match (read(left_range), read(right_range)) {
+        (Ok(left_reader), Ok(right_reader)) => (left_reader, right_reader),
+        (Err(error), _) | (_, Err(error)) => return Some(Value::Error(error)),
+    };
+
+    let [length, right_length] = [&left_reader, &right_reader].map(|reader| {
+        let (rows, columns) = reader.shape();
+        rows * columns
+    });
+    if length != right_length {
         return Some(Value::Error(FormulaError::Na));
     }
     if length.saturating_mul(2) > crate::types::RANGE_CELL_LIMIT as usize {
@@ -225,8 +240,8 @@ pub(in crate::eval) fn streamed_paired_squares(
     }
     let result = (|| {
         let mut context = RangeContext { store, pass, depth };
-        let mut left_cursor = NumberCursor::new(store, left_range, left_cols);
-        let mut right_cursor = NumberCursor::new(store, right_range, right_cols);
+        let mut left_cursor = NumberCursor::new(store, left_range, &left_reader);
+        let mut right_cursor = NumberCursor::new(store, right_range, &right_reader);
         let mut right_error = None;
         let mut sum = 0.0;
         let mut has_pair = false;

@@ -110,4 +110,25 @@ describe("XLSX calls", () => {
 
     expect(calls).toBe(xlsx_calls.length);
   });
+
+  it("give a backend that isn't Sheetwrite's a snapshot with all cells", async () => {
+    using source = store();
+    const value = { kind: "literal", value: "kept" } as const;
+    source.applyTransaction({
+      patches: [{ op: "set", addr: { sheet: "s", row: 0, col: 0 }, value }],
+    });
+    const received: WorkbookSnapshot[] = [];
+    setXlsxWorkbookBackend({
+      name: "another",
+      toXlsxWorkbook: async (given) => {
+        received.push(given);
+        return new Uint8Array();
+      },
+      fromXlsxWorkbook: async () => snapshot,
+    });
+
+    await toXlsxWorkbook(source);
+    const cells = received[0]?.sheets[0]?.cells.flatMap((block) => block.cells);
+    expect(cells?.map((cell) => cell.value)).toEqual([value]);
+  });
 });

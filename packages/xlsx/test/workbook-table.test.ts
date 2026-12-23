@@ -101,8 +101,11 @@ describe("native XLSX workbook tables", () => {
       }),
     ]);
     const bytes = await backend.toXlsxWorkbook(source);
-    expect(partText(bytes, "xl/worksheets/sheet1.xml")).toContain(
-      '<tableParts count="1"><tablePart r:id="rId3"/></tableParts>',
+    const link = /<tableParts count="1"><tablePart r:id="(\w+)"\/><\/tableParts>/u.exec(
+      partText(bytes, "xl/worksheets/sheet1.xml"),
+    )?.[1];
+    expect(partText(bytes, "xl/worksheets/_rels/sheet1.xml.rels")).toMatch(
+      new RegExp(`Id="${link}"[^>]*/table" Target="/${TABLE_PART}"`, "u"),
     );
     const table_xml = partText(bytes, TABLE_PART);
     for (const fragment of [
@@ -307,7 +310,7 @@ describe("native XLSX workbook tables", () => {
       "text",
       { kind: "literal", value: "a &\nb" },
       ' totalsRowLabel="a &amp;_x000A_b"',
-      "a &amp;\nb",
+      "a &amp;&#10;b",
       [],
     ],
     ["a number", { kind: "literal", value: 5 }, ' totalsRowFunction="sum"', "<v>5</v>", []],
@@ -319,7 +322,13 @@ describe("native XLSX workbook tables", () => {
       "<v>#N/A</v>",
       [],
     ],
-    ["a formula Excel refuses", formula("=SUM("), ' totalsRowFunction="sum"', "", ["formula-loss"]],
+    [
+      "a formula Excel refuses",
+      formula("=SUM("),
+      ' totalsRowFunction="sum"',
+      "<v>#VALUE!</v>",
+      ["formula-loss"],
+    ],
     ["nothing", null, "", "", []],
   ])(
     "declares a totals-row cell that holds %s, whatever the table stored",
@@ -383,10 +392,10 @@ describe("native XLSX workbook tables", () => {
     const worksheet_xml = partText(bytes, "xl/worksheets/sheet1.xml");
     expect([...worksheet_xml.matchAll(/<f[^>]*>(.*?)<\/f>/gsu)].map((match) => match[1])).toEqual([
       "SUM(T[])",
-      "T[[#This Row],[Qty]]*T[[#This Row],[Price &apos;[net&apos;]]]",
+      "T[[#This Row],[Qty]]*T[[#This Row],[Price '[net']]]",
       "T[[#This Row],[Qty]]*2",
-      "SUM(T[[#Data],[Qty]:[Price &apos;[net&apos;]]])",
-      "SUBTOTAL(109,T[Price &apos;[net&apos;]])",
+      "SUM(T[[#Data],[Qty]:[Price '[net']]])",
+      "SUBTOTAL(109,T[Price '[net']])",
     ]);
     expect(partText(bytes, TABLE_PART)).toContain(' name="Price [net]" totalsRowFunction="sum"');
     const again = await backend.fromXlsxWorkbook(withoutSidecar(bytes));
