@@ -259,9 +259,7 @@ export class DocumentController {
       ? atomicBatchLimits(this.transaction_resource_limits)
       : this.transaction_resource_limits;
     const input_resources = resolveTransactionResourceValidation(input, limits, admitted);
-    if (!input_resources.result.ok) {
-      return this.reject_resources(input_resources.result.issue, reason);
-    }
+    if (!input_resources.result.ok) return this.reject(input_resources.result.issue, reason);
 
     if (this.options.readOnly()) {
       return { status: "noop", epoch: this.options.epoch(), reason: "read-only" };
@@ -282,7 +280,7 @@ export class DocumentController {
       if (atomic) markAtomicBatch(patches);
       const materialized_resources = resolveTransactionResourceValidation(patches, limits);
       if (!materialized_resources.result.ok) {
-        return this.reject_resources(materialized_resources.result.issue, reason);
+        return this.reject(materialized_resources.result.issue, reason);
       }
 
       admitted_patches = materialized_resources.admitted;
@@ -292,10 +290,7 @@ export class DocumentController {
     if (unloaded) return this.refuseUnloaded(unloaded, reason);
 
     const admission = this.options.admitTransaction?.(patches);
-    if (admission && !admission.ok) {
-      const issues = this.report_refusal([this.with_undo_note(admission.issue)], reason);
-      return { status: "rejected", epoch: this.options.epoch(), issues };
-    }
+    if (admission && !admission.ok) return this.refuse([admission.issue], reason);
 
     if (admission && (!this.options.trustedResourceCallbacks || admission.inspectedOperations)) {
       admitted_patches = undefined;
@@ -317,12 +312,7 @@ export class DocumentController {
       }
 
       reservation?.finish(outcome);
-      if (outcome.status === "rejected") {
-        this.report_refusal(
-          outcome.issues.map((issue) => this.with_undo_note(issue)),
-          reason,
-        );
-      }
+      if (outcome.status === "rejected") this.refuse(outcome.issues, reason);
 
       const opposite = outcome.status === "applied" && replaced?.take(outcome.transaction.patches);
       if (!opposite) replaced?.dispose();
@@ -460,6 +450,12 @@ export class DocumentController {
 
   private with_undo_note(issue: MutationIssue): NotedIssue {
     return notedIssue(issue, this.history.afterRefusal(stepRefusal(issue)));
+  }
+
+  private refuse(refused: readonly MutationIssue[], reason: CommitReason): ApplyTransactionResult {
+    const noted = refused.map((issue) => this.with_undo_note(issue));
+    const issues = this.report_refusal(noted, reason);
+    return { status: "rejected", epoch: this.options.epoch(), issues };
   }
 
   /** Tells the app and the user. Returns the issues as the app gets them. */
@@ -1612,14 +1608,10 @@ export class DocumentController {
   }
 
   /** Undo and redo have no caller to read the result, so they report it through `mutation-rejected`. */
-  private reject_resources(issue: MutationIssue, reason: CommitReason): ApplyTransactionResult {
-    let issues = [issue];
-    if (this.applying_history) {
-      issues = this.report_refusal([this.with_undo_note(issue)], reason);
-    } else {
-      this.options.onEditRefused?.({ issues, reason });
-    }
-    return { status: "rejected", epoch: this.options.epoch(), issues };
+  private reject(issue: MutationIssue, reason: CommitReason): ApplyTransactionResult {
+    if (this.applying_history) return this.refuse([issue], reason);
+    this.options.onEditRefused?.({ issues: [issue], reason });
+    return { status: "rejected", epoch: this.options.epoch(), issues: [issue] };
   }
 
   refuseUnloaded(issue: UnloadedIssue, reason: CommitReason): ApplyTransactionResult {
