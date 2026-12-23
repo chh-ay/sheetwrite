@@ -13,6 +13,7 @@ name = "sheetwrite_document"
 [dependencies]
 # Positions, cell kinds, cell errors and conversions, in every module.
 sheetwrite-base = { path = "../base" }
+rustc-hash = "2"
 
 [lints]
 workspace = true

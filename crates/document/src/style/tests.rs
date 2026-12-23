@@ -6,7 +6,7 @@ use crate::record::{from_json, to_json, RecordError};
 /// Every field, each with a value of its own.
 const FULL: &str = concat!(
     r##"{"numberFormat":{"code":"0.00%"},"##,
-    r##""font":{"name":"Aptos","size":10.5,"color":{"rgb":"#4472c4"},"bold":true,"italic":false,"##,
+    r##""font":{"name":"Aptos","size":10.5,"color":"#4472c4","bold":true,"italic":false,"##,
     r##""underline":"doubleAccounting","strikethrough":true,"position":"subscript","outline":false,"##,
     r##""shadow":true,"condense":false,"extend":true,"themeFont":"body","family":"swiss","##,
     r##""characterSet":161},"##,
@@ -37,7 +37,7 @@ fn a_style_is_written_as_it_was_read() {
         r#"{"fill":{"none":true}}"#,
         r#"{"fill":{"solid":{"theme":"text2","tint":0.7999816888943144}}}"#,
         r#"{"fill":{"pattern":{"lineColor":{"automatic":true}}}}"#,
-        r##"{"fill":{"gradient":{"shape":{"angle":45.5},"stops":[{"position":0,"color":{"rgb":"#ffffff"}},{"position":1,"color":{"theme":"accent1"}}]}}}"##,
+        r##"{"fill":{"gradient":{"shape":{"angle":45.5},"stops":[{"position":0,"color":"#ffffff"},{"position":1,"color":{"theme":"accent1"}}]}}}"##,
         r#"{"fill":{"gradient":{"shape":{"from":{"left":0.5,"right":0.5,"top":0,"bottom":1}},"stops":[{"position":0.25,"color":{"indexed":0}}]}}}"#,
         r#"{"alignment":{"rotation":{"stacked":true}}}"#,
         r#"{"alignment":{"rotation":{"byContext":true}}}"#,
@@ -46,6 +46,17 @@ fn a_style_is_written_as_it_was_read() {
     for json in others.into_iter().chain([FULL]) {
         assert_eq!(to_json(&style(json)), json);
     }
+}
+
+#[test]
+fn a_plain_color_is_a_text_and_one_with_a_tint_says_both() {
+    let plain = r##"{"font":{"color":"#4472c4"}}"##;
+    let as_object = r##"{"font":{"color":{"rgb":"#4472c4"}}}"##;
+    let tinted = r##"{"font":{"color":{"rgb":"#4472c4","tint":-1}}}"##;
+
+    assert_eq!(style(as_object), style(plain));
+    assert_ne!(style(tinted), style(plain));
+    assert_eq!(to_json(&style(tinted)), tinted);
 }
 
 #[test]
@@ -90,7 +101,7 @@ fn equal_styles_have_one_hash_however_they_were_written() {
     for (one, other) in [
         (
             r##"{"font":{"size":11,"color":{"rgb":"#4472C4","tint":0}}}"##,
-            r##"{"font":{"color":{"rgb":"#4472c4"},"size":1.1e1}}"##,
+            r##"{"font":{"color":"#4472c4","size":1.1e1}}"##,
         ),
         (zero, &negative_zero),
     ] {

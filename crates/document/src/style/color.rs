@@ -1,4 +1,5 @@
 use sheetwrite_base::number_conversion::excel_integer;
+use sheetwrite_base::JsonKind;
 
 use crate::record::{choice, whole_number, write_number, write_string};
 use crate::record::{Fields, Input, ObjectWriter, Record};
@@ -24,7 +25,15 @@ pub enum Color {
 }
 
 impl Record for Color {
+    /// `"#4472c4"`, or an object that says where the color comes from.
     fn read(input: &mut Input<'_, '_>) -> Self {
+        if input.kind() == Some(JsonKind::String) {
+            return Self::Rgb {
+                color: Rgb::read(input),
+                tint: Tint::NONE,
+            };
+        }
+
         let fields = Fields::open(input, &["automatic", "indexed", "rgb", "theme", "tint"]);
         let is_automatic: bool = fields.field("automatic");
         let indexed: Option<PaletteIndex> = fields.field("indexed");
@@ -44,6 +53,15 @@ impl Record for Color {
     }
 
     fn write(&self, out: &mut String) {
+        if let Self::Rgb {
+            color,
+            tint: Tint::NONE,
+        } = self
+        {
+            color.write(out);
+            return;
+        }
+
         let mut object = ObjectWriter::open(out);
         match self {
             Self::Automatic => object.field("automatic", &true),

@@ -9,6 +9,7 @@ mod fill;
 mod font;
 mod number_format;
 mod protection;
+mod whole_format;
 
 pub use alignment::Alignment;
 pub use alignment::HorizontalAlignment;
