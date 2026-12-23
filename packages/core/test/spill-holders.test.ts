@@ -25,14 +25,17 @@ const ACROSS_HOLDS = ["#SPILL!", null, 2, 1, 3];
 const DOWN_HOLDS = [1, 2, 3, "#SPILL!", null];
 
 /**
- * Random stories that once went wrong: marks for the same cell made two edits conflict, a mark that
- * arrived late replaced a newer one, or a Delete was refused because someone's spill was there.
+ * Random stories that once went wrong: marks for the same cell made two edits conflict, a mark or a
+ * longer sheet that arrived late replaced a newer one, or a Delete was refused because someone's
+ * spill was there.
  */
 const STORIES: [string, StoryKind, number[]][] = [
   ["two", { people: 2, rows: ROWS, late: false }, [2, 5, 47, 96, 237, 259, 294, 325, 405, 470]],
-  ["three", { people: 3, rows: ROWS, late: false }, [2, 282]],
-  ["two, with late messages,", { people: 2, rows: ROWS, late: true }, [7, 30]],
-  ["three, with late messages,", { people: 3, rows: ROWS, late: true }, [30, 120, 845]],
+  ["three", { people: 3, rows: ROWS, late: false }, [2, 282, 413, 1527, 3335]],
+  ["two, with late messages,", { people: 2, rows: ROWS, late: true }, [7, 30, 222, 382]],
+  ["three, with late messages,", { people: 3, rows: ROWS, late: true }, [30, 119, 120, 430, 845]],
+  ["two on a short sheet", { people: 2, rows: 8, late: false }, [4, 331, 488, 494, 588, 648]],
+  ["three on a short sheet,", { people: 3, rows: 8, late: true }, [1, 57, 103, 119, 164, 397]],
 ];
 
 const releases: (() => void)[] = [];

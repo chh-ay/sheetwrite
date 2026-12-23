@@ -148,6 +148,45 @@ describe("undo beside someone else", () => {
   });
 });
 
+describe("two people who paste below the last row at the same time", () => {
+  async function paste_both(bob_column: number) {
+    const adapter = new MemoryPersistenceAdapter(snapshot());
+    const [alice, bob] = ["alice", "bob"].map((authorId) => {
+      const grid = open_grid();
+      const options = { documentId: DOCUMENT, serverVersion: 0, authorId };
+      const sync = new SyncCoordinator(grid, adapter, options);
+      releases.push(() => sync.destroy());
+      return { grid, sync };
+    }) as [{ grid: Grid; sync: SyncCoordinator }, { grid: Grid; sync: SyncCoordinator }];
+    const room = { op: "addRows", sheet: "s1", at: ROWS, atEnd: true, automatic: true } as const;
+    commit(alice.grid, { ...room, count: 2 }, type(ROWS, 0, 1), type(ROWS + 1, 0, 2));
+    commit(bob.grid, { ...room, count: 3 }, type(ROWS, bob_column, 3), type(ROWS + 2, 0, 4));
+    await alice.sync.flush();
+    await bob.sync.flush();
+    return { adapter, alice, bob, recovery: await bob.sync.recoverConflict() };
+  }
+
+  it("into other cells: both keep their values", async () => {
+    const { adapter, bob, recovery } = await paste_both(1);
+    expect(recovery.status).toBe("recovered");
+    await bob.sync.flush();
+    const store = SheetwriteStore.fromSnapshot(await adapter.load(DOCUMENT));
+    releases.push(() => store.dispose());
+    for (const reader of [bob.grid, { store }]) {
+      const values = [shown(reader, 6, 0), shown(reader, 7, 0), shown(reader, 6, 1)];
+      expect([...values, shown(reader, 8, 0)]).toEqual([1, 2, 3, 4]);
+      expect(size(reader as Grid)[0]).toBe(9);
+    }
+  });
+
+  it("into the same cell: it is a conflict, and nothing is overwritten", async () => {
+    const { bob, recovery } = await paste_both(0);
+    expect(recovery).toMatchObject({ status: "reload-required", reason: "overlapping-work" });
+    expect(shown(bob.grid, ROWS, 0)).toBe(3);
+    expect(bob.sync.pendingCommits()).toHaveLength(1);
+  });
+});
+
 describe("two people whose spills need more rows", () => {
   it("get the larger size, keep what they haven't sent, and nobody has to reload", async () => {
     for (const [first, second] of [

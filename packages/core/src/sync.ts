@@ -11,6 +11,7 @@ import {
   operationArrayBytes,
   partitionVersionOperations,
 } from "./atomic-batch.js";
+import { isAutomaticResize } from "./axis-resize.js";
 import { DISPOSE } from "./dispose.js";
 import { errorMessage } from "./error-text.js";
 import {
@@ -20,7 +21,7 @@ import {
 } from "./errors.js";
 import { JsonByteLengthError } from "./json-bytes.js";
 import { upgradeOldCommit } from "./old-saves.js";
-import { beforePendingEdits } from "./pending-edits.js";
+import { PendingEdits } from "./pending-edits.js";
 import { cloneJsonValue } from "./plain-data.js";
 import { changesStructure, type RebaseConflict, rebaseDocumentOperations } from "./rebase.js";
 import { restoreProvenanceOf } from "./restore-commit.js";
@@ -343,6 +344,13 @@ function create_default_mutation_id(): string {
  */
 export class SyncCoordinator {
   private readonly queue = new PendingRecordQueue();
+  private readonly pending_edits = new PendingEdits(
+    () => this.queue.toArray(),
+    (id, axis) => {
+      const sheet = this.grid.store.getWorkbook().sheets.find((stored) => stored.id === id);
+      return axis === "row" ? sheet?.rowCount : sheet?.columns.length;
+    },
+  );
   /** What the coordinator keeps for each record in `queue`, by mutation ID. */
   private readonly pending = new Map<string, PendingEntry>();
   /** Entries of `pending` whose last save failed. */
@@ -848,6 +856,7 @@ export class SyncCoordinator {
     this.pending_operation_total -= record.operations.length;
     this.pending_encoded_byte_total -= entry.bytes;
     this.queue.remove(id);
+    this.pending_edits.acknowledge(record.operations);
     this.set_storage_error(entry, undefined);
     this.pending.delete(id);
     if (this.destroyed) return;
@@ -1081,10 +1090,7 @@ export class SyncCoordinator {
 
   /** Whether the grid, which shows the pending commits already, takes someone else's operations. */
   private applies_before_pending(operations: readonly DocumentOp[], is_batch: boolean): boolean {
-    const left = beforePendingEdits(operations, this.queue.toArray(), (id, axis) => {
-      const sheet = this.grid.store.getWorkbook().sheets.find((stored) => stored.id === id);
-      return axis === "row" ? sheet?.rowCount : sheet?.columns.length;
-    });
+    const left = this.pending_edits.before(operations);
     // The pending commits have done all of it.
     if (left.length === 0) return true;
 
@@ -1566,6 +1572,7 @@ export class SyncCoordinator {
       }
     }
 
+    this.pending_edits.restart(prepared.map(({ record }) => record));
     const rollbacks: TransactionReplayRollback[] = [];
     const storage_revisions = new Map<string, bigint>();
     let restored = false;
@@ -1596,7 +1603,7 @@ export class SyncCoordinator {
           outcome.status === "conflict" ||
           outcome.status === "rejected" ||
           (outcome.status === "noop" && record.operations.length > 0) ||
-          (outcome.status === "applied" && outcome.transaction.patches.length !== replay.length)
+          (outcome.status === "applied" && left_out(outcome.transaction.patches, replay))
         ) {
           throw new Error(`Durable mutation ${record.clientMutationId} could not be restored`);
         }
@@ -2247,6 +2254,12 @@ interface BatchAssembly {
 interface QueueBase {
   records: SyncMutationRecord[];
   replacements: PendingCommit[];
+}
+
+/** Whether the grid left out an operation other than room that the document has already. */
+function left_out(applied: readonly DocumentOp[], replay: readonly DocumentOp[]): boolean {
+  const needed = replay.filter((operation) => !isAutomaticResize(operation)).length;
+  return applied.filter((operation) => !isAutomaticResize(operation)).length !== needed;
 }
 
 /** Groups consecutive versions so each atomic batch applies as one transaction. */

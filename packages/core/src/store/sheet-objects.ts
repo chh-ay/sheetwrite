@@ -423,7 +423,9 @@ export class SheetObjects {
 
       return [{ type: "spillHolder", sheetId, put: this.new_holder(row, col) }];
     });
-    if (changes.length === 0 || !this.change(changes)) return false;
+    // Two people can send the same mark.
+    if (changes.length === 0) return true;
+    if (!this.change(changes)) return false;
 
     this.outdate(sheet, "spillHolder", false);
 
