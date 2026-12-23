@@ -32,4 +32,5 @@ mod number_text;
 mod round_trip_tests;
 
 pub(crate) use field::convert;
+pub(crate) use field::convert_typed;
 pub(crate) use field::FieldValue;

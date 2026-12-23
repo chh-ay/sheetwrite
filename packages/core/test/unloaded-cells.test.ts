@@ -77,11 +77,17 @@ function partly_loaded_grid(mode: "paged" | "dense") {
   document.body.appendChild(host);
   const rows = server_rows();
   const requested: number[] = [];
+  const answers: Array<() => Promise<DataSourcePage>> = [];
   const datasource: DataSource = {
     capabilities: { columns: "windowed" },
-    getRows: (request) => {
-      requested.push(request.start);
-      return Promise.withResolvers<DataSourcePage>().promise;
+    getRows: ({ start, end, columns }) => {
+      requested.push(start);
+      const { promise, resolve } = Promise.withResolvers<DataSourcePage>();
+      answers.push(() => {
+        resolve({ start, columns, rows: rows.slice(start, end) });
+        return promise;
+      });
+      return promise;
     },
   };
   const grid = createGrid(host, {
@@ -99,21 +105,52 @@ function partly_loaded_grid(mode: "paged" | "dense") {
   store.on("change", (event: ChangeEvent) => sent.push(...event.transaction.patches));
   const issues: MutationIssue[] = [];
   grid.on("mutation-rejected", (event) => issues.push(...event.issues));
+  /** Answers with the rows as they were before any edit. */
+  const answer_requests = async () => {
+    // The grid waits for these promises too, and since before this line does.
+    await Promise.all(answers.splice(0).map((answer) => answer()));
+    flush_frames();
+  };
+
   cleanups.push(() => grid.destroy());
-  return { grid, store, host, sent, issues, requested, load_rest: () => load(LOADED_ROWS, ROWS) };
+  return {
+    grid,
+    store,
+    host,
+    sent,
+    issues,
+    requested,
+    answers,
+    answer_requests,
+    load_rest: () => load(LOADED_ROWS, ROWS),
+  };
 }
 
-function server_after(sent: readonly DocumentOp[]): unknown[][] {
+function shown_cells(store: SheetwriteStore) {
+  return Array.from({ length: ROWS }, (_, row) =>
+    KEYS.map((_key, col) => {
+      const { resolved, style } = store.getCell({ sheet: "s", row, col });
+      return { resolved, is_bold: style?.bold === true };
+    }),
+  );
+}
+
+function with_server<T>(sent: readonly DocumentOp[], read: (server: SheetwriteStore) => T): T {
   const server = new SheetwriteStore(workbook());
   server.loadPage("s", 0, [{ start: 0, end: 2, keys: KEYS }], server_rows());
   for (const patch of sent) {
     expect(server.applyTransaction({ patches: [patch] }).status).toBe("applied");
   }
-  const cells = Array.from({ length: ROWS }, (_, row) =>
-    KEYS.map((_key, col) => server.getCell({ sheet: "s", row, col }).resolved),
-  );
+
+  const result = read(server);
   server.dispose();
-  return cells;
+  return result;
+}
+
+function server_after(sent: readonly DocumentOp[]): unknown[][] {
+  return with_server(sent, (server) =>
+    shown_cells(server).map((cells) => cells.map(({ resolved }) => resolved)),
+  );
 }
 
 const SERVER_CELLS = server_rows().map((row) => KEYS.map((key) => row[key]));
@@ -184,6 +221,10 @@ const edits: Array<[name: string, patches: DocumentOp[], unread: Range[]]> = [
   ],
 ];
 
+function writes_values({ op }: DocumentOp): boolean {
+  return op === "set" || op === "setRange" || op === "setBlock";
+}
+
 describe.each(["paged", "dense"] as const)(
   "an edit in a %s sheet with rows still loading",
   (mode) => {
@@ -206,6 +247,21 @@ describe.each(["paged", "dense"] as const)(
         expect(grid.applyTransaction({ patches }).status).toBe("applied");
         grid.undo();
         expect(server_after(sent)).toEqual(SERVER_CELLS);
+      },
+    );
+
+    it.each(edits.filter(([, [patch]]) => patch !== undefined && writes_values(patch)))(
+      "%s from another client stays when a page asked for earlier arrives",
+      async (_name, patches) => {
+        const { grid, store, answers, answer_requests } = partly_loaded_grid(mode);
+        flush_frames();
+        expect(answers.length).toBeGreaterThan(0);
+
+        expect(grid.applyRemoteOperations(patches).status).toBe("applied");
+        while (answers.length > 0) await answer_requests();
+
+        expect(store.getCellLoadState({ sheet: "s", row: 22, col: 0 })).not.toBe("unloaded");
+        expect(shown_cells(store)).toEqual(with_server(patches, shown_cells));
       },
     );
 

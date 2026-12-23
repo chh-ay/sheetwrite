@@ -6,7 +6,6 @@ import {
   cellScalarToText,
   formulaBarText,
   parseCellEntry,
-  parseCellLiteralInput,
   PastedEntries,
 } from "../src/cell-input.js";
 import { CellTexts } from "../src/cell-texts.js";
@@ -66,9 +65,8 @@ describe("parseCellEntry", () => {
     );
   });
 
-  it("writes booleans in spreadsheet casing, and imported text keeps its type", () => {
+  it("writes booleans in spreadsheet casing", () => {
     expect([cellScalarToText(true), cellScalarToText(false)]).toEqual(["TRUE", "FALSE"]);
-    expect(parseCellLiteralInput("5", "general")).toBe("5");
   });
 
   it("keeps serial 60 through the editor and through its displayed date", () => {
@@ -138,6 +136,8 @@ describe("typing into a general column", () => {
     ["North", undefined, "North", null],
     ["'007", undefined, "007", null],
     ["'=A1", undefined, "=A1", null],
+    // Recorded in Excel: after a space it is part of the text.
+    [" '59+05", undefined, " '59+05", null],
     ["1/2/3/4", undefined, "1/2/3/4", null],
     ["TRUE", undefined, true, null],
     // The column's number locale: separators and the short date's order.

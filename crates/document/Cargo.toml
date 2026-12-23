@@ -11,6 +11,8 @@ publish = false
 name = "sheetwrite_document"
 
 [dependencies]
+# Cells that others wrote, each area once: someone can write 100,000 of them.
+rustc-hash = "2"
 # Positions, cell kinds, cell errors and conversions, in every module.
 sheetwrite-base = { path = "../base" }
 

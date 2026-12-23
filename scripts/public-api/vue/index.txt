@@ -281,6 +281,7 @@ interface SheetwriteGridEmits
     "mutation-rejected": GridEvents["mutation-rejected"];
     "renderer-fallback": GridEvents["renderer-fallback"];
     "datasource-error": GridEvents["datasource-error"];
+    "data-problem": GridEvents["data-problem"];
     "loading-change": GridEvents["loading-change"];
     "export-error": GridEvents["export-error"];
     "key-bindings-change": GridEvents["key-bindings-change"];

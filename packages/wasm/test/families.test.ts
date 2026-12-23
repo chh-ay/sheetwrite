@@ -24,5 +24,6 @@ it("loads a family a formula asks for and recalculates the formula", async () =>
     arrivedStatsOnly: true,
     after: NORM_DIST_AT_ONE,
     arrayWithLambda: true,
+    callsPerArrival: 1,
   });
 });

@@ -80,7 +80,7 @@ Omitted `renderer` and `"canvas"` are equivalent. Changing an explicit
 `wasmSource` after readiness preserves the Grid and retains the loader's
 first-source warning.
 
-Grid events use collision-free names: `onGridChange`, `onRowDelta`, `onViewportChange`, `onSelectionChange`, `onEditBegin`, `onEditCommit`, `onSearch`, `onCommandStateChange`, `onActiveSheetChange`, `onMutationRejected`, `onRendererFallback`, `onDatasourceError`, `onExportError`, and `onKeyBindingsChange`. Native host `onChange` and `onScroll` remain ordinary DOM handlers.
+Grid events use collision-free names: `onGridChange`, `onRowDelta`, `onViewportChange`, `onSelectionChange`, `onEditBegin`, `onEditCommit`, `onSearch`, `onCommandStateChange`, `onActiveSheetChange`, `onMutationRejected`, `onRendererFallback`, `onDatasourceError`, `onDataProblem`, `onExportError`, and `onKeyBindingsChange`. Native host `onChange` and `onScroll` remain ordinary DOM handlers.
 
 For vanilla/preload control, import `initSheetwrite()` and `createGrid()` from `@sheetwrite/core`. See [installation](https://www.sheetwrite.dev/docs/start/installation/), [React tutorial](https://www.sheetwrite.dev/docs/tutorials/excel-in-react/), and [collaboration](https://www.sheetwrite.dev/docs/features/collaboration/).
 

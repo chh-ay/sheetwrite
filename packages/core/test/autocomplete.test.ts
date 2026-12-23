@@ -205,8 +205,8 @@ describe("AutoComplete", () => {
   });
 
   it("does not complete numbers or formulas, but completes text that starts with digits", async () => {
-    mount(["12 apples", 12_345, "=SUMMARY"]);
-    at(3);
+    mount(["12 apples", 12_345, "=SUMMARY", "£5 voucher"]);
+    at(4);
     await type("12");
     expect(shown()).toEqual(["12", ""]);
     key("Escape");
@@ -218,6 +218,10 @@ describe("AutoComplete", () => {
     // "12 a" is text, so it completes.
     await type("12 a");
     expect(shown()).toEqual(["12 apples", "pples"]);
+    key("Escape");
+    // An amount only where pounds are the currency.
+    await type("£5");
+    expect(shown()).toEqual(["£5 voucher", " voucher"]);
   });
 
   it("waits for an IME composition to end", async () => {

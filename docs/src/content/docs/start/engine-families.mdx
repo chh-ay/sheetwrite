@@ -7,8 +7,8 @@ added: "0.8.0"
 
 Sheetwrite has one formula engine, `@sheetwrite/wasm`, which `@sheetwrite/core` installs. It
 calculates every function, pivot table, data model and custom function. To keep the first
-download small, the engine is split into a main module and fifteen engine families. The main
-module loads first, and each family loads the first time a formula needs it.
+download small, the engine is split into a main module and engine families. The main module loads
+first, and each family loads the first time a formula or a feature needs it.
 
 ## What each family holds
 
@@ -31,6 +31,9 @@ text, logic, date and dynamic array functions. Each family holds the rest of one
 | `forecast` | `FORECAST.ETS` and its interval, seasonality and statistics |
 | `xlsx` | Formula conversion for XLSX import and export |
 | `memory` | Engine memory-state export and import, and memory statistics |
+| `csv` | Reading and writing CSV and TSV files |
+| `objects` | Reading and changing the objects a sheet can be shown without |
+| `search` | The search of Find and `searchCells` |
 
 `array` and `pivot` need `lambda`, so it loads with them; `dax` needs `pivot`. Each family is 3 to
 110 KB compressed with Brotli. The [function catalog](/docs/reference/formula-functions/) lists
@@ -50,7 +53,11 @@ calculate again.
 - Pivot tables and the data model wait until `pivot` arrives. It starts loading as soon as a
   workbook has a pivot table or a data model; then the pivot tables compute. `dax` starts loading
   as soon as a workbook has a measure; until it arrives, measure cells show `#GETTING_DATA`.
-- XLSX import and export load `xlsx` themselves, and `releaseEngineMemory()` loads `memory`.
+- XLSX import and export load `xlsx` themselves, CSV import and export load `csv`, and
+  `releaseEngineMemory()` loads `memory`.
+- `search` starts loading when Find opens or the first search runs. A search doesn't wait for it:
+  until it arrives, Sheetwrite finds the same cells in JavaScript, which takes longer on a large
+  sheet.
 
 In Node (tests, scripts without a grid, server rendering), every family loads with the engine,
 synchronously, when the package is imported. No formula shows `#GETTING_DATA` there.
@@ -92,7 +99,7 @@ await initSheetwrite();
 await loadEngineFamilies(REPORT_FAMILIES);
 ```
 
-`EngineFamily` is the union of the fifteen names, and `EngineOptions` is the type of the
+`EngineFamily` is the union of the names, and `EngineOptions` is the type of the
 `engine` option.
 
 ## Add-ons that need a family
