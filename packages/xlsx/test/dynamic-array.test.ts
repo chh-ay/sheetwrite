@@ -132,7 +132,8 @@ describe("dynamic arrays in XLSX", () => {
       const [held, blocked] = [first, second].map(({ row, col }) => cellA1(row, col));
       const xml = partText(bytes, "xl/worksheets/sheet1.xml");
       expect(xml).toMatch(new RegExp(`<c r="${held}" cm="1"><f t="array" ref="${held}:`, "u"));
-      expect(xml).toMatch(new RegExp(`<c r="${blocked}" t="e" cm="1" vm="1">`, "u"));
+      const blocked_cell = new RegExp(`<c r="${blocked}"([^>]*)>`, "u").exec(xml)?.[1]?.split(" ");
+      expect(blocked_cell).toEqual(expect.arrayContaining(['t="e"', 'cm="1"', 'vm="1"']));
 
       const imported = await fromXlsxWorkbook(bytes);
       expect(imported.sheets[0]?.spillHolders).toEqual(holders && [...holders]);
