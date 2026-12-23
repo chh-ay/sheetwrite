@@ -1,9 +1,9 @@
 import { expect, it } from "bun:test";
 
-/** The notes of a page in state `readyState`, whose bundler set `NODE_ENV`. */
-async function notes_of(NODE_ENV: string, readyState: string, early = ""): Promise<string[]> {
+/** The notes of a page in state `ready_state`, whose bundler set `NODE_ENV`. */
+async function notes_of(NODE_ENV: string, ready_state: string, early = ""): Promise<string[]> {
   const probe = new URL("./late-download-probe.ts", import.meta.url).pathname;
-  const child = Bun.spawn([process.execPath, probe, readyState, early], {
+  const child = Bun.spawn([process.execPath, probe, ready_state, early], {
     env: { ...process.env, NODE_ENV },
     stdout: "pipe",
     stderr: "inherit",

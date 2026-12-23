@@ -111,6 +111,7 @@ import { announceDataProblem } from "./host-data.js";
 import { hyperlinkAt, resolveHyperlinkTarget, sanitizeCellHyperlink } from "./hyperlink.js";
 import { type InteractionDependencies, InteractionSessions } from "./interaction-sessions.js";
 import { Keymap } from "./keymap.js";
+import { note_late_download } from "./late-download-note.js";
 import type { LazyModule } from "./lazy-module.js";
 import { onPaintModuleLoaded } from "./lazy-paint.js";
 import {
@@ -599,8 +600,8 @@ let addons: AddonRegistry | undefined;
  * @see createGrid
  */
 export async function initSheetwrite(options: InitSheetwriteOptions = {}): Promise<void> {
-  // The sheet tabs' code loads alongside the engine, and is here before a grid
-  // paints its first frame; the engine takes far longer.
+  note_late_download();
+  // The sheet tabs' code loads beside the far larger engine, so a grid's first frame has it.
   const tabs = preloadSheetTabs();
   try {
     await loadEngine(options.source, options.engine);

@@ -4,8 +4,8 @@ import { engine_download_plugin } from "../src/engine-download-plugin.js";
 
 const ENGINE = "assets/sheetwrite_wasm_bg-abc.wasm";
 
-function chunk(fileName: string, moduleIds: string[], imports: string[] = []) {
-  return { type: "chunk" as const, fileName, moduleIds, imports };
+function chunk(file_name: string, module_ids: string[], imports: string[] = []) {
+  return { type: "chunk" as const, fileName: file_name, moduleIds: module_ids, imports };
 }
 
 /** Vite's output for a page with a sheet, one that opens a sheet later, and one without. */
@@ -38,10 +38,10 @@ function tags_of(
   plugin.generateBundle.call(
     {
       emitFile({ name, source }) {
-        const fileName = `assets/${name.replace(".js", "-x1.js")}`;
-        bundle[fileName] = { type: "asset", fileName };
-        emitted[fileName] = source;
-        return fileName;
+        const file_name = `assets/${name.replace(".js", "-x1.js")}`;
+        bundle[file_name] = { type: "asset", fileName: file_name };
+        emitted[file_name] = source;
+        return file_name;
       },
     },
     files,

@@ -1,7 +1,6 @@
 import type * as defaultEngine from "@sheetwrite/wasm";
 import { createEngine, families, FAMILY_NAMES } from "@sheetwrite/wasm";
 
-import { isDevelopmentBuild } from "./development-build.js";
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import { assertSupportedRuntime } from "./runtime-support.js";
@@ -294,10 +293,7 @@ export async function loadEngine(
   if (engine_instance) return preload_families(options.preload);
 
   const restart = stopped_module;
-  if (!restart) {
-    selected_source = source;
-    note_late_download();
-  }
+  if (!restart) selected_source = source;
   initialization = (async () => {
     try {
       const instance = await createEngine(restart ?? source);
@@ -310,25 +306,6 @@ export async function loadEngine(
 
   await initialization;
   return preload_families(options.preload);
-}
-
-let is_late_download_noted = false;
-
-/**
- * In development, tells once how a page that starts with a sheet gets the
- * engine sooner. A sheet opened after the page has loaded doesn't need it.
- */
-function note_late_download(): void {
-  if (is_late_download_noted || !isDevelopmentBuild()) return;
-  is_late_download_noted = true;
-
-  const is_page_loading = globalThis.document?.readyState === "interactive";
-  if (!is_page_loading || globalThis.sheetwriteEngineDownload !== undefined) return;
-
-  console.info(
-    "Sheetwrite: this page starts with a sheet, but downloads the engine only after its JavaScript. " +
-      "One line lets both load at the same time: https://www.sheetwrite.dev/docs/start/first-load/",
-  );
 }
 
 function preload_families(preload: EngineOptions["preload"]): Promise<void> {
