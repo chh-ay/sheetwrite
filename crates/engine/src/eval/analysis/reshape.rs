@@ -3,7 +3,7 @@ use super::super::array::{ast_produces_array, Shapes};
 use super::super::calc_reason::CalcReason;
 use super::super::lift::ValueArgs;
 use super::super::matrix::{
-    optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_BYTES, SPILL_MAX_COLS,
+    optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_BYTES, SPILL_MAX_CELLS, SPILL_MAX_COLS,
     SPILL_MAX_RECOMPUTE_CELLS, SPILL_MAX_ROWS,
 };
 use super::super::shape::{Extent, SizeBound};
@@ -44,6 +44,9 @@ pub(super) const fn value_args(function: Function) -> ValueArgs {
 const MAX_IGNORE_CODE: f64 = 3.0;
 const IGNORE_BLANKS: u8 = 1;
 const IGNORE_ERRORS: u8 = 2;
+
+/// The most cells read and written: a whole column in and out.
+const MAX_WORK_CELLS: usize = 2 * SPILL_MAX_CELLS;
 
 /// An EXPAND size above every spill limit. `validate_shape` rejects it.
 const OVERSIZED: usize = SPILL_MAX_ROWS + 1;
@@ -253,15 +256,22 @@ pub(super) fn size_bound(
         return SizeBound::UNKNOWN;
     };
 
+    let is_list = matches!(function, Function::TOCOL | Function::TOROW);
     let keeps_all = optional_ast(arguments, 1).is_none();
     let source = store.argument_bound(source_ast, sheet);
+    let source = if is_list && !keeps_all {
+        source.or_unknown()
+    } else {
+        source
+    };
     source.and_then(|extent| {
         let Extent { rows, columns } = extent;
         match function {
             Function::TOCOL if keeps_all => SizeBound::exactly(rows * columns, 1),
             Function::TOROW if keeps_all => SizeBound::exactly(1, rows * columns),
-            Function::TOCOL => SizeBound::at_most(rows * columns, 1),
-            // Skipping blanks can bring a longer source within the last column.
+            // Skipping blanks can bring a longer source within the last row or
+            // column.
+            Function::TOCOL => SizeBound::at_most((rows * columns).min(SPILL_MAX_ROWS), 1),
             Function::TOROW => SizeBound::at_most(1, (rows * columns).min(SPILL_MAX_COLS)),
             Function::WRAPCOLS | Function::WRAPROWS => wrap_bound(function, arguments, extent),
             Function::EXPAND => match (
@@ -332,6 +342,21 @@ struct Inputs {
     bytes: usize,
 }
 
+/// Whether `function` is TOCOL or TOROW with a written code that skips blanks.
+fn skips_blanks(function: Function, arguments: &[Ast]) -> bool {
+    matches!(function, Function::TOCOL | Function::TOROW)
+        && literal_ignore_code(arguments).is_some_and(|code| code & IGNORE_BLANKS != 0)
+}
+
+fn literal_ignore_code(arguments: &[Ast]) -> Option<u8> {
+    let StaticArgument::Literal(code) = static_argument(arguments, 1) else {
+        return None;
+    };
+    (0.0..=MAX_IGNORE_CODE)
+        .contains(&code)
+        .then(|| code.trunc() as u8)
+}
+
 impl Inputs {
     fn read(evaluation: &mut Evaluation<'_, '_>, function: Function) -> Result<Self, FormulaError> {
         let arguments = evaluation.args;
@@ -340,6 +365,15 @@ impl Inputs {
             cells: 0,
             bytes: 0,
         };
+        if skips_blanks(function, arguments) {
+            let at = EvalAt::new(evaluation.sheet, evaluation.depth + 1);
+            let store = evaluation.store;
+            if let Some(matrix) = store.without_blank_end(&arguments[0], at, evaluation.pass) {
+                inputs.add(matrix)?;
+                return Ok(inputs);
+            }
+        }
+
         for ast in sources(function, arguments) {
             if matches!(ast, Ast::Missing) && function != Function::EXPAND {
                 return Err(FormulaError::Value);
@@ -382,7 +416,7 @@ impl Inputs {
             .checked_add(matrix.values.len())
             .ok_or(FormulaError::Num)?;
         self.bytes = self.bytes.checked_add(bytes).ok_or(FormulaError::Num)?;
-        if self.cells > SPILL_MAX_RECOMPUTE_CELLS || self.bytes > SPILL_MAX_BYTES {
+        if self.cells > MAX_WORK_CELLS || self.bytes > SPILL_MAX_BYTES {
             return Err(FormulaError::Num);
         }
         self.matrices.push(matrix);
@@ -396,7 +430,7 @@ impl Inputs {
         if self
             .cells
             .checked_add(cells)
-            .is_none_or(|work| work > SPILL_MAX_RECOMPUTE_CELLS)
+            .is_none_or(|work| work > MAX_WORK_CELLS)
         {
             return Err(FormulaError::Num);
         }
@@ -560,6 +594,10 @@ fn check_known_sort_work(evaluation: &Evaluation<'_, '_>) -> FormulaResult<()> {
     let (Some(source), Some(key)) = (known(0), known(1)) else {
         return Ok(());
     };
+
+    if key.cells() != source.rows && key.cells() != source.columns {
+        return Err(FormulaError::Value);
+    }
 
     let keys = (evaluation.args.len() - 1).div_ceil(2);
     check_sort_work(source.cells() + key.cells() * keys, key.cells(), keys)

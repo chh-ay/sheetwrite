@@ -7,14 +7,15 @@
 //! same with a million copies of that row as with one takes the short copy.
 //!
 //! The proof is made from the formula alone, before anything is calculated:
-//! every element has to come from the elements at its own place. Anything
-//! else, such as `SORT` or a function this file doesn't know, is calculated
-//! in full.
+//! every element has to come from the elements at its own place, or, for
+//! functions such as `CHOOSECOLS` and `SORT`, from those in rows that stay
+//! together. Anything else is calculated in full.
 
-use super::array::ast_produces_array;
+use super::analysis::{HSTACK_ID, SORTBY_ID};
+use super::array::{ast_produces_array, written_range};
 use super::clipped_range::ClippedRange;
 use super::lift::ValueArgs;
-use super::matrix::{range_from_ast, EvalMatrix};
+use super::matrix::{range_from_ast, EvalMatrix, SPILL_MAX_COLS};
 use super::reference::range_ast;
 use super::shape::Extent;
 use super::value::{bool_from_value, number_from_value};
@@ -128,9 +129,18 @@ struct Proof<'a> {
     has_list: bool,
 }
 
+/// Whether `func` moves or picks whole rows or columns, so that a copy has to
+/// keep every column of its arguments.
+const fn keeps_rows_together(func: Func) -> bool {
+    matches!(
+        func,
+        Func::ChooseCols | Func::Sort | Func::Analysis(HSTACK_ID | SORTBY_ID)
+    )
+}
+
 impl Proof<'_> {
     fn holds(&mut self, ast: &Ast) -> bool {
-        if let Some(range) = range_from_ast(ast, self.names) {
+        if let Some(range) = written_range(ast, self.names) {
             return self.add_range(range);
         }
         if let Ast::Array(array) = ast {
@@ -179,20 +189,68 @@ impl Proof<'_> {
         })
     }
 
-    /// `SORT` moves rows, but empty ones stay at the end: they come last in
-    /// either order.
-    fn sorted_holds(&mut self, arguments: &[Ast]) -> bool {
-        let [source, options @ ..] = arguments else {
+    /// The number of columns of `part`, whose rows are kept together.
+    fn add_rows_of(&mut self, part: &Ast) -> Option<usize> {
+        let mut inner = Proof {
+            rows: Axis::EMPTY,
+            columns: Axis::EMPTY,
+            ..*self
+        };
+        if !inner.holds(part) {
+            return None;
+        }
+
+        self.rows.add(inner.rows.written, inner.rows.longest);
+        self.rows.is_even &= inner.rows.is_even;
+        self.has_list |= inner.has_list;
+        Some(inner.columns.written)
+    }
+
+    /// A result with `columns` columns, none of which a copy leaves out.
+    fn add_all_columns(&mut self, columns: usize) -> bool {
+        self.columns.add(columns, columns);
+        true
+    }
+
+    fn are_single_values(&self, arguments: &[Ast]) -> bool {
+        arguments
+            .iter()
+            .all(|argument| !ast_produces_array(argument, self.shapes))
+    }
+
+    fn chosen_columns_hold(&mut self, arguments: &[Ast]) -> bool {
+        let [source, chosen @ ..] = arguments else {
             return false;
         };
-        let sorts_rows = matches!(options.get(2), None | Some(Ast::Missing | Ast::Bool(false)));
-        let is_one_key = options
-            .iter()
-            .all(|option| !ast_produces_array(option, self.shapes));
 
-        sorts_rows
-            && is_one_key
-            && range_from_ast(source, self.names).is_some_and(|range| self.add_range(range))
+        self.are_single_values(chosen)
+            && self.add_rows_of(source).is_some()
+            && self.add_all_columns(chosen.len())
+    }
+
+    fn stacked_columns_hold(&mut self, arguments: &[Ast]) -> bool {
+        let columns: Option<usize> = arguments
+            .iter()
+            .map(|argument| self.add_rows_of(argument))
+            .sum();
+        columns.is_some_and(|columns| self.add_all_columns(columns))
+    }
+
+    /// `SORT` and `SORTBY` move rows, but empty ones stay at the end: they come
+    /// last in either order. So `source` and the keys have to be ranges, whose
+    /// ends are empty cells.
+    fn sorted_holds(&mut self, source: &Ast, keys: &[&Ast]) -> bool {
+        let are_ranges = std::iter::once(&source)
+            .chain(keys)
+            .all(|part| written_range(part, self.names).is_some());
+        if !are_ranges {
+            return false;
+        }
+
+        let Some(columns) = self.add_rows_of(source) else {
+            return false;
+        };
+        keys.iter().all(|key| self.add_rows_of(key).is_some()) && self.add_all_columns(columns)
     }
 
     fn call_holds(&mut self, func: Func, arguments: &[Ast]) -> bool {
@@ -200,7 +258,28 @@ impl Proof<'_> {
             Func::If | Func::IfError | Func::IfNa | Func::Ifs | Func::Switch => {
                 arguments.iter().all(|argument| self.holds(argument))
             }
-            Func::Sort => self.sorted_holds(arguments),
+            Func::ChooseCols => self.chosen_columns_hold(arguments),
+            Func::Analysis(HSTACK_ID) => self.stacked_columns_hold(arguments),
+            Func::Sort => {
+                let [source, options @ ..] = arguments else {
+                    return false;
+                };
+                let sorts_rows =
+                    matches!(options.get(2), None | Some(Ast::Missing | Ast::Bool(false)));
+                sorts_rows && self.are_single_values(options) && self.sorted_holds(source, &[])
+            }
+            Func::Analysis(SORTBY_ID) => {
+                let [source, rules @ ..] = arguments else {
+                    return false;
+                };
+                let keys: Vec<&Ast> = rules.iter().step_by(2).collect();
+                rules
+                    .iter()
+                    .skip(1)
+                    .step_by(2)
+                    .all(|order| !ast_produces_array(order, self.shapes))
+                    && self.sorted_holds(source, &keys)
+            }
             // Each element is another number.
             Func::RandBetween => false,
             Func::Row => arguments
@@ -231,6 +310,16 @@ enum Kept {
 }
 
 impl Kept {
+    fn with_all_columns(self) -> Self {
+        match self {
+            Self::Start(Extent { rows, .. }) => Self::Start(Extent {
+                rows,
+                columns: SPILL_MAX_COLS,
+            }),
+            Self::CellAt(_) => self,
+        }
+    }
+
     fn of(self, range: CellRange) -> CellRange {
         let line = |start: u32, end: u32, offset: usize| {
             end.min(start.saturating_add(u32_from_usize(offset)))
@@ -254,7 +343,7 @@ impl Kept {
     /// A copy of `ast`, for which [`Proof`] holds, with these cells of each
     /// range.
     fn copy(self, ast: &Ast, shapes: Shapes<'_>, names: NameScope<'_>) -> Ast {
-        if let Some(range) = range_from_ast(ast, names) {
+        if let Some(range) = written_range(ast, names) {
             return range_ast(self.of(range));
         }
         if !ast_produces_array(ast, shapes) {
@@ -286,6 +375,11 @@ impl Kept {
                     }),
                     *shape,
                 )
+            }
+            Ast::Func(func, arguments, shape) if keeps_rows_together(*func) => {
+                let kept = self.with_all_columns();
+                let copies = arguments.iter().map(|part| kept.copy(part, shapes, names));
+                Ast::Func(*func, copies.collect(), *shape)
             }
             Ast::Func(func, arguments, shape) => {
                 Ast::Func(*func, arguments.iter().map(copied).collect(), *shape)
@@ -338,11 +432,16 @@ impl<'a> Shortened<'a> {
             rows,
             columns,
         };
-        let has_one_end = !has_list
-            || (columns.written == 1
-                && rows.is_even
-                && parts.iter().all(|part| shortened.ends_alike(part, pass)));
+        if !has_list {
+            return Some(shortened);
+        }
 
+        // A condition with a random number would be drawn again for the copy.
+        let drawn = store.random.state();
+        let has_one_end = columns.written == 1
+            && rows.is_even
+            && parts.iter().all(|part| shortened.ends_alike(part, pass))
+            && store.random.state() == drawn;
         has_one_end.then_some(shortened)
     }
 
@@ -601,6 +700,35 @@ impl CellStore {
             });
             Value::number(numbers.sum())
         })
+    }
+
+    /// `source` without its end of empty values, for a function that skips
+    /// them. `None` when it has no such end.
+    pub(super) fn without_blank_end(
+        &self,
+        source: &Ast,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Option<EvalMatrix> {
+        let shortened = Shortened::of(self, &[source], at, pass)?;
+        let matrix = shortened.copy_of(source, pass)?;
+        shortened
+            .ends_ignored(&matrix, |value| matches!(value, Value::Blank))
+            .then_some(matrix)
+    }
+
+    /// `arguments` with a short copy of the first, when the copy has the first
+    /// `count` rows.
+    pub(super) fn with_first_rows(
+        &self,
+        arguments: &[Ast],
+        count: f64,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Option<Vec<Ast>> {
+        let copies = self.shortened_rows(1, arguments, at, pass)?;
+        let Extent { rows, .. } = self.argument_bound(&copies[0], at.sheet).known()?;
+        (count >= 1.0 && count <= f64::from(u32_from_usize(rows))).then_some(copies)
     }
 
     /// The arguments of `FILTER`, `UNIQUE` or `TAKE` with fewer rows, when

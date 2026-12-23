@@ -105,6 +105,48 @@ const FORMULAS: &[&str] = &[
     "=CONCAT(IF(Data!A1:A200=\"x\",Data!B1:B200,\"\"))",
     "=LEN(CONCAT(IF(Data!A1:A200=\"x\",Data!B1:B200)))",
     "=SUM(TRANSPOSE(Data!B1:B200)+1)",
+    // Functions that keep rows together.
+    "=SUM(CHOOSECOLS(Data!A1:C200,2,3))",
+    "=SUM(CHOOSECOLS(Data!B1:C200,-1)*Full!A1:A200)",
+    "=ROWS(CHOOSECOLS(Data!A1:C200,2))",
+    "=CHOOSECOLS(Data!A1:C200,4)",
+    "=ROWS(FILTER(CHOOSECOLS(Data!A1:C200,1,3),Data!A1:A200=\"x\"))",
+    "=SUM(CHOOSEROWS(Data!A1:C200,1,3))",
+    "=SUM(CHOOSEROWS(SORT(Data!B1:C200,1,-1),2,1,2))",
+    "=SUM(CHOOSEROWS(Data!B1:C200,150))",
+    "=SUM(CHOOSEROWS(Data!B1:C200,-1))",
+    "=SUM(HSTACK(Data!B1:B200,Data!C1:C200,Full!A1:A200))",
+    "=SUM(HSTACK(Data!B1:B200,Data!C1:C200))",
+    "=SUM(IFNA(HSTACK(Data!B1:B200,5),0))",
+    "=SUM(IFNA(HSTACK(Data!B1:B50,Data!C1:C200),100))",
+    "=ROWS(FILTER(HSTACK(Data!B1:B200,Data!C1:C200),Data!A1:A200=\"x\"))",
+    "=ROWS(UNIQUE(HSTACK(Data!A1:A200,Data!C1:C200)))",
+    "=SUM(TAKE(SORTBY(Data!B1:C200,Data!B1:B200,-1),2))",
+    "=SUM(TAKE(SORTBY(Data!A1:C200,Data!A1:A200,1,Data!B1:B200,-1),3))",
+    "=SUM(TAKE(SORTBY(Data!B1:B200,Data!B1:B200*-1),2))",
+    "=SUM(SORTBY(Data!B1:B200,Data!C1:C200)*Data!B1:B200)",
+    "=SUM(SORTBY(Data!B1:B200,Data!C1:C100))",
+    "=INDEX(SORTBY(Data!A1:A200,Data!B1:B200,-1),1)",
+    "=SUM(INDEX(SORT(Data!B1:C200,1,-1),1,0))",
+    "=INDEX(SORT(Data!B1:C200,1,-1),150,1)",
+    "=SUM(DROP(Data!B1:C200,1))",
+    "=SUM(DROP(Data!B1:C200,-198))",
+    "=SUM(DROP(Data!A1:C200,2,1)*1)",
+    "=COUNT(DROP(Data!B1:B200,1)*1)",
+    "=SUM(TAKE(Data!A1:C200,3,-1)*1)",
+    "=ROWS(FILTER(DROP(Data!A1:C200,1),DROP(Data!A1:A200,1)=\"x\"))",
+    "=SUM((DROP(Data!B1:B200,1)-DROP(Data!B1:B200,-1)>0)*1)",
+    // Functions that skip empty cells.
+    "=COUNTA(TOCOL(Data!A1:C200,1))",
+    "=TEXTJOIN(\",\",TRUE,TOCOL(Data!A1:C200,1,TRUE))",
+    "=ROWS(TOCOL(Data!A1:C200,3))",
+    "=ROWS(TOCOL(Data!A1:C200))",
+    "=ROWS(TOCOL(Data!B1:B200*1,1))",
+    "=ROWS(TOCOL(IF(Data!A1:A200=\"x\",Data!B1:B200,NA()),2))",
+    "=COLUMNS(TOROW(Data!A1:C200,1))",
+    "=ROWS(FREQUENCY(Data!B1:B200,Data!B1:B200))",
+    "=SUM(IF(FREQUENCY(Data!B1:B200,Data!B1:B200)>0,1))",
+    "=SUM(FREQUENCY(Data!B1:B200*1,Data!B1:B200))",
     // Names and values passed on.
     "=SUM((Names=\"x\")*Amounts)",
     "=COUNT(Amounts*1)",
@@ -158,6 +200,29 @@ fn an_array_goes_on_past_the_last_row() {
     assert!(differences.is_empty(), "{differences:#?}");
 }
 
+/// The condition is one random number, so the result is the last row number or
+/// 0, never the number of a row between them.
+#[test]
+fn a_random_condition_is_drawn_once() {
+    let mut store = CellStore::new();
+    let data = store.add_sheet(1, DATA_ROWS);
+    let report = store.add_sheet(1, 1);
+    assert!(store.set_sheet_name(data, "data", "Data"));
+    store.set_number(data, 0, 0, 1.0, 0);
+    let formula = "=MAX(IF(RAND()>0.5,ROW(Data!A1:A200),0))";
+
+    let mut seen = Vec::new();
+    for _ in 0..100 {
+        store.set_formula(report, 0, 0, formula, 0);
+        store.commit_sources();
+        seen.push(shown(&store, report, 0, 0));
+    }
+    seen.sort();
+    seen.dedup();
+
+    assert_eq!(seen, ["0", "200"]);
+}
+
 #[test]
 fn whole_columns_need_no_million_values() {
     let formulas = [
@@ -180,6 +245,31 @@ fn whole_columns_need_no_million_values() {
             "=TEXTJOIN(\",\",TRUE,IF(Data!A:A=\"x\",Data!B:B,\"\"))",
             "1,3",
         ),
+        ("=SUM(CHOOSECOLS(Data!A:C,2))", "6"),
+        (
+            "=ROWS(FILTER(CHOOSECOLS(Data!A:C,1,2),Data!A:A=\"x\"))",
+            "2",
+        ),
+        ("=SUM(CHOOSEROWS(Data!A:C,1,2))", "3"),
+        ("=SUM(HSTACK(Data!A:A,Data!B:B))", "6"),
+        ("=SUM(TAKE(SORTBY(Data!A:C,Data!B:B,-1),2))", "5"),
+        ("=SUM(SORTBY(Data!B:B,Data!A:A))", "6"),
+        ("=SUM(INDEX(SORT(Data!A:C,2,-1),1,0))", "3"),
+        ("=SUM(DROP(Data!A:C,1))", "5"),
+        (
+            "=ROWS(FILTER(DROP(Data!A:C,1),DROP(Data!A:A,1)=\"x\"))",
+            "1",
+        ),
+        ("=ROWS(TOCOL(Data!A:C,1))", "6"),
+        ("=ROWS(UNIQUE(TOCOL(Data!A:C,1)))", "5"),
+        ("=SUM(WRAPROWS(TOCOL(Data!B:B,1),2,0))", "6"),
+        ("=SUM(IF(FREQUENCY(Data!B:B,Data!B:B)>0,1))", "3"),
+        ("=CHOOSECOLS(Data!A:A,1,2)", "#VALUE!"),
+        ("=SORTBY(Data!A1:A3,Data!A:A,1)", "#VALUE!"),
+        // The parts of these are too large for an array of their own.
+        ("=TAKE(FILTER(Data!A:C,Data!A:A=\"x\"),1,1)", "x"),
+        ("=TAKE(Data!B:C,1,1)", "1"),
+        ("=CHOOSEROWS(CHOOSECOLS(Data!A:C,2),2)", "2"),
         // These need every row.
         ("=COUNT(Data!B:B*1)", "1048576"),
         ("=SUM(--(Data!A:A=\"\"))", "1048573"),

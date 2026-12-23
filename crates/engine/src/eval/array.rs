@@ -10,7 +10,7 @@ use rustc_hash::FxHashMap;
 use std::rc::Rc;
 
 use crate::calc::{Ast, Func, LAMBDA_CALL};
-use crate::convert::{u32_from_usize, usize_from_u32};
+use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value};
@@ -44,6 +44,7 @@ pub(crate) use produces::produces_array_with;
 pub(super) use produces::static_integer;
 pub(super) use produces::xlookup_returns_array;
 pub(crate) use produces::Shapes;
+pub(super) use size::written_range;
 use sort_keys::order_by_keys;
 
 #[derive(Clone, Copy)]
@@ -907,15 +908,12 @@ impl CellStore {
         }
 
         // The first rows are those of a short copy, when it has that many.
-        let first_rows = match (cut, &arguments[1]) {
-            (Cut::Take, &Ast::Num(count)) if count >= 1.0 => Some(count),
+        let copies = match (cut, &arguments[1]) {
+            (Cut::Take, &Ast::Num(count)) => {
+                self.with_first_rows(arguments, count, at.deeper(), pass)
+            }
             _ => None,
         };
-        let copies = first_rows.and_then(|count| {
-            let copies = self.shortened_rows(1, arguments, at.deeper(), pass)?;
-            let Extent { rows, .. } = self.argument_bound(&copies[0], sheet).known()?;
-            (count <= f64::from(u32_from_usize(rows))).then_some(copies)
-        });
         let arguments = copies.as_deref().unwrap_or(arguments);
 
         let source = self.eval_rows_arg(&arguments[0], sheet, pass, depth + 1)?;
@@ -979,6 +977,22 @@ impl CellStore {
             }
             indices.push(index);
         }
+        // Positions from the start need no more rows than the last of them.
+        let last = indices.iter().copied().max().map_or(0.0, f64::from);
+        let copies = (rows_axis && indices.iter().all(|&index| index > 0))
+            .then(|| self.with_first_rows(arguments, last, at.deeper(), pass))
+            .flatten();
+        let arguments = copies.as_deref().unwrap_or(arguments);
+        if let Some(known) = self.argument_bound(&arguments[0], sheet).known() {
+            let count = known.items(!rows_axis);
+            if indices
+                .iter()
+                .any(|&index| index.unsigned_abs() as usize > count)
+            {
+                return Err(FormulaError::Value);
+            }
+        }
+
         let output_size = |source: Extent| {
             if rows_axis {
                 (selector_count, source.columns)

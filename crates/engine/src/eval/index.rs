@@ -162,6 +162,13 @@ impl CellStore {
         }
 
         let EvalAt { sheet, depth } = at;
+        let copies = match &arguments[ROW_ARG] {
+            &Ast::Num(row) => {
+                self.with_first_rows(std::slice::from_ref(area), row, at.deeper(), pass)
+            }
+            _ => None,
+        };
+        let area = copies.as_ref().map_or(area, |copies| &copies[0]);
         let array = self.eval_rows_arg(area, sheet, pass, depth + 1)?;
         let (rows, columns) = array.shape();
         let first = position(&self.eval_ast(&arguments[ROW_ARG], sheet, pass, depth + 1))?;

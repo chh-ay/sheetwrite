@@ -88,8 +88,9 @@ impl SizeBound {
         }
     }
 
-    /// The bound of an argument whose refusal is one error value.
-    pub(in crate::eval) const fn or_error_value(self) -> Self {
+    /// The bound of an argument for a call that doesn't fail as a whole when
+    /// the argument is too large.
+    pub(in crate::eval) const fn or_unknown(self) -> Self {
         match self.0 {
             Bound::TooLarge => Self::UNKNOWN,
             Bound::Exactly(_) | Bound::AtMost(_) | Bound::Unknown => self,
