@@ -26,7 +26,7 @@ const crate = (
 });
 const on = (folder: string, kind: string | null = null) => ({ name: `sheetwrite-${folder}`, kind });
 
-/** The workspace's shape: three WASM modules, and two crates in none of them. */
+/** The workspace's shape: three WASM modules, and one crate in none of them. */
 const CRATES = [
   crate("wasm", [on("engine"), on("base"), { name: "serde", kind: null }], "cdylib"),
   crate("history", [on("base"), on("document")], "cdylib"),
@@ -91,19 +91,26 @@ describe("the jobs a change needs", () => {
     const jobs = ["browser", "rust", "size", "unit"];
 
     expect(picked(["crates/history/src/lib.rs"])).toEqual(jobs);
+    expect(picked(["crates/document/src/lib.rs"])).toEqual(jobs);
     expect(picked(["crates/queries/src/lib.rs"])).toEqual(jobs);
     expect(picked(["crates/base/src/lib.rs"])).toEqual(jobs);
-    expect(picked(["crates/document/src/lib.rs"])).toEqual(jobs);
   });
 
   it("counts a crate as published once it becomes a WASM module, with all it links", () => {
-    const with_xlsx = CRATES.map((found) =>
-      found.name === "sheetwrite-xlsx" ? crate("xlsx", found.dependencies, "cdylib") : found,
+    const with_shapes = [...CRATES, crate("shapes", [])];
+    const with_xlsx = with_shapes.map((found) =>
+      found.name === "sheetwrite-xlsx"
+        ? crate("xlsx", [...found.dependencies, on("shapes")], "cdylib")
+        : found,
     );
-    const links = { modules_of: modulesOfCrates(with_xlsx) };
+    const paths = ["crates/xlsx/src/lib.rs", "crates/shapes/src/lib.rs"];
 
-    for (const path of ["crates/xlsx/src/lib.rs", "crates/document/src/lib.rs"])
-      expect([path, picked([path], links)]).toEqual([path, ["browser", "rust", "size", "unit"]]);
+    expect(picked(paths, { modules_of: modulesOfCrates(with_shapes) })).toEqual(RUST_ONLY);
+    for (const path of paths)
+      expect([path, picked([path], { modules_of: modulesOfCrates(with_xlsx) })]).toEqual([
+        path,
+        ["browser", "rust", "size", "unit"],
+      ]);
   });
 
   it("runs everything when a locked dependency of a WASM module changed", () => {
