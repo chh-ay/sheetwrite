@@ -1042,8 +1042,8 @@ export class SyncCoordinator {
 
     // Then no coordinate moves: each pending commit only needs to touch other
     // cells and sheets than the server versions it did not see, and none in the
-    // last rows or columns that one of them took away. Work queued after the conflict has the head as its base but saw only
-    // what the Grid applied.
+    // last rows or columns that one of them took away. Work queued after the
+    // conflict has the head as its base but saw only what the Grid applied.
     for (const record of records) {
       const seen = Math.min(record.baseVersion, applied_version);
       const unseen = missed
