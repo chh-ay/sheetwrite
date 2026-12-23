@@ -52,6 +52,11 @@ struct ColumnFormats {
 }
 
 impl ColumnFormats {
+    fn add_plain_blank(&mut self, column: u32) {
+        self.cell_count += 1;
+        self.found.insert((column, 0));
+    }
+
     fn add(&mut self, column: u32, format: u32, cell: &BlockCell<'_>) {
         if format == 0 && matches!(cell, BlockCell::Blank | BlockCell::NotLoaded) {
             return;
@@ -246,6 +251,13 @@ impl LoadedSheet {
             }
         }
 
+        for at in &placed.plain_blanks {
+            let (row, column) = (at.row.index() - first.0, at.col.index() - first.1);
+            let index = usize_from_u32(column * size.rows.get() + row);
+            cells[index].style = FIRST_FORMAT;
+            self.column_formats.add_plain_blank(at.col.index());
+        }
+
         PlacedCells {
             first_row: usize_from_u32(first.0),
             first_column: usize_from_u32(first.1),
@@ -387,6 +399,9 @@ impl SheetContent {
         Ok(())
     }
 }
+
+/// The style of a cell with format 0; see [`LoadedSheet::load`].
+const FIRST_FORMAT: u32 = 1;
 
 /// See [`LoadedSheet::load`].
 const fn loaded_style(format: u32, cell: &BlockCell<'_>) -> u32 {

@@ -67,6 +67,17 @@ pub(super) enum Fallback {
     NextLarger,
 }
 
+impl Fallback {
+    /// How an entry that may answer instead compares to the key.
+    const fn side(self) -> Option<Ordering> {
+        match self {
+            Self::Nothing => None,
+            Self::NextSmaller => Some(Ordering::Less),
+            Self::NextLarger => Some(Ordering::Greater),
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum SortOrder {
     Ascending,
@@ -268,7 +279,46 @@ fn partition_point<L: SearchList>(list: &L, leads: impl Fn(Entry<'_>) -> bool) -
     low
 }
 
+/// The entry that equals `key`, or the nearest one on the side of `fallback`.
+///
+/// The empty cells past the stored entries are equal to each other, so one of
+/// them stands for all: the first or the last, as `occurrence` asks.
 fn scan<L: SearchList>(
+    list: &L,
+    key: Entry<'_>,
+    (fallback, occurrence): (Fallback, Occurrence),
+    shared: Option<&SearchState>,
+) -> Option<usize> {
+    let stored = scan_stored(list, key, (fallback, occurrence), shared);
+    if list.len() == list.written_len() {
+        return stored;
+    }
+
+    let side = compare(Entry::Blank, key);
+    if !side.is_eq() && fallback.side() != Some(side) {
+        return stored;
+    }
+
+    let empty = match occurrence {
+        Occurrence::First => list.len(),
+        Occurrence::Last => list.written_len() - 1,
+    };
+    let takes_empty = stored.is_none_or(|position| {
+        let distance = compare(Entry::Blank, list.entry(position));
+        if distance.is_eq() {
+            occurrence == Occurrence::Last
+        } else {
+            side.is_eq() || distance == side.reverse()
+        }
+    });
+    if takes_empty {
+        Some(empty)
+    } else {
+        stored
+    }
+}
+
+fn scan_stored<L: SearchList>(
     list: &L,
     key: Entry<'_>,
     (fallback, occurrence): (Fallback, Occurrence),
@@ -353,11 +403,7 @@ fn nearest<L: SearchList>(
     fallback: Fallback,
     occurrence: Occurrence,
 ) -> Option<usize> {
-    let side = match fallback {
-        Fallback::Nothing => return None,
-        Fallback::NextSmaller => Ordering::Less,
-        Fallback::NextLarger => Ordering::Greater,
-    };
+    let side = fallback.side()?;
     let mut best: Option<usize> = None;
     for position in 0..list.len() {
         let candidate = list.entry(position);
@@ -398,7 +444,17 @@ fn pattern_scan<L: SearchList>(
     )
 }
 
+/// The entry at a position of the written list, empty past the stored ones.
+fn written_entry<L: SearchList>(list: &L, position: usize) -> Entry<'_> {
+    if position < list.len() {
+        list.entry(position)
+    } else {
+        Entry::Blank
+    }
+}
+
 /// Excel's halving steps, which also decide the answer in an unsorted list.
+/// They count the empty cells at the end of the range.
 fn binary_search<L: SearchList>(
     list: &L,
     key: Entry<'_>,
@@ -406,10 +462,10 @@ fn binary_search<L: SearchList>(
     order: SortOrder,
 ) -> Option<usize> {
     let mut found = None;
-    let (mut start, mut end) = (0, list.len());
+    let (mut start, mut end) = (0, list.written_len());
     while start < end {
         let middle = start + (end - start - 1).div_euclid(2);
-        let ordering = order.compare(list.entry(middle), key);
+        let ordering = order.compare(written_entry(list, middle), key);
         if ordering.is_eq() {
             found = Some(middle);
         }
@@ -424,7 +480,7 @@ fn binary_search<L: SearchList>(
         }
     }
     let before = start.checked_sub(1);
-    let after = Some(start).filter(|&next| next < list.len());
+    let after = Some(start).filter(|&next| next < list.written_len());
     found.or(match (fallback, order) {
         (Fallback::Nothing, _) => None,
         (Fallback::NextSmaller, SortOrder::Ascending)

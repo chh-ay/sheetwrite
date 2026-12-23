@@ -144,6 +144,7 @@ const API_PACKAGES_LABEL = "API packages";
 const RELEASE = "0.6.0";
 /** The release that added the engine families page and its upgrade guide. */
 const ENGINE_FAMILIES_RELEASE = "0.8.0";
+const FIRST_LOAD_RELEASE = "0.9.0";
 
 /**
  * The newest release the docs describe, published or next: only pages it
@@ -173,6 +174,12 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
         href: "/docs/start/engine-families/",
         icon: "bolt",
         added: ENGINE_FAMILIES_RELEASE,
+      },
+      {
+        label: "Faster first load",
+        href: "/docs/start/first-load/",
+        icon: "bolt",
+        added: FIRST_LOAD_RELEASE,
       },
     ],
   },

@@ -52,6 +52,18 @@ pub(super) fn branches_are_lifted(func: Func, arguments: &[Ast], shapes: Shapes<
     Branching::of(func).is_some_and(|kind| kind.lifts(arguments, shapes))
 }
 
+/// The arguments that an unlifted call of `func` can return as they are.
+pub(super) fn returnable_arguments(func: Func, arguments: &[Ast]) -> impl Iterator<Item = &Ast> {
+    let kind = Branching::of(func);
+    arguments
+        .iter()
+        .enumerate()
+        .filter(move |(index, _)| {
+            kind.is_some_and(|known| known.returns_argument(*index, arguments.len()))
+        })
+        .map(|(_, argument)| argument)
+}
+
 impl Branching {
     #[expect(
         clippy::wildcard_enum_match_arm,
@@ -358,12 +370,8 @@ impl CellStore {
             return self.broadcast_bound(arguments, sheet);
         }
 
-        let returned = arguments
-            .iter()
-            .enumerate()
-            .filter(|(index, _)| kind.returns_argument(*index, arguments.len()))
-            .map(|(_, argument)| argument);
-        self.broadcast_bound(returned, sheet).or_smaller()
+        self.broadcast_bound(returnable_arguments(func, arguments), sheet)
+            .or_smaller()
     }
 
     /// One argument of a branching call: an empty argument stays empty, and

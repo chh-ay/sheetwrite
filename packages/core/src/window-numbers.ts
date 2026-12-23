@@ -11,6 +11,7 @@ import {
   type NumberFormatTexts,
   type ShownNumber,
 } from "./number-texts.js";
+import { cellNumberFormat, columnStyleUnder } from "./style-in-column.js";
 import type { Column } from "./types/cell.js";
 import type { PaintedWindow, VisibleWindowView, WindowNumbers } from "./types/store.js";
 
@@ -62,10 +63,7 @@ export function withNumberTexts(
     let format = formats.get(key);
     if (format === undefined) {
       const column = columns[cols[position] ?? -1];
-      format = numberFormatTexts(
-        styles[style_id]?.numberFormat ?? column?.cellStyle?.numberFormat ?? column?.numberFormat,
-        column?.numberLocale,
-      );
+      format = numberFormatTexts(cellNumberFormat(styles[style_id], column), column?.numberLocale);
       formats.set(key, format);
     }
 
@@ -75,11 +73,12 @@ export function withNumberTexts(
   const may_overflow = (offset: number, text: string): boolean => {
     const column = columns[cols[offset % cols.length] ?? -1];
     const style = styles[style_ids[offset] ?? 0];
-    const size = style?.fontSize ?? column?.cellStyle?.fontSize;
+    const column_style = columnStyleUnder(column, style);
+    const size = style?.fontSize ?? column_style?.fontSize;
     const digit = WIDEST_DIGIT_EM * (size === undefined ? font_px : size * zoom);
 
     // Distributed text is indented on both sides.
-    const indent = 2 * INDENT_STEP * (style?.indent ?? column?.cellStyle?.indent ?? 0);
+    const indent = 2 * INDENT_STEP * (style?.indent ?? column_style?.indent ?? 0);
     return text.length * digit > (column?.width ?? 0) - (TEXT_MARGIN_PX + indent) * zoom;
   };
 

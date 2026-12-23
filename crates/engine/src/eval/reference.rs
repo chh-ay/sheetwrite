@@ -223,7 +223,7 @@ pub(super) const fn range_ast(range: CellRange) -> Ast {
     )
 }
 
-const fn is_single_cell(range: CellRange) -> bool {
+pub(super) const fn is_single_cell(range: CellRange) -> bool {
     range.row_start == range.row_end && range.col_start == range.col_end
 }
 

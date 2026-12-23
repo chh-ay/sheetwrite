@@ -5,7 +5,7 @@ import type {
   SheetSnapshot,
   SnapshotCell,
 } from "@sheetwrite/core";
-import type { XlsxCellToWrite } from "@sheetwrite/core/codec";
+import { styleInColumn, type XlsxCellToWrite } from "@sheetwrite/core/codec";
 import { formulaCallsExternalData } from "@sheetwrite/core/external-links";
 
 import { formulaSpelling, formulaTable } from "./formula.js";
@@ -82,8 +82,7 @@ function hyperlink_row_styles(
             style: {
               color: "#0563C1",
               underline: true,
-              ...sheet.columns[cell.col]?.cellStyle,
-              ...cell.source.style,
+              ...styleInColumn(sheet.columns[cell.col], cell.source.style ?? {}),
             },
           },
         });
