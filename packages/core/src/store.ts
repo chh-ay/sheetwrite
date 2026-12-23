@@ -1206,18 +1206,14 @@ export class SheetwriteStore implements Store {
     if (source === "local") {
       const unloaded = this.engine.loads.refusal(effective_tx.patches);
       if (unloaded) return { status: "rejected", epoch: this.epoch, issues: [unloaded] };
-
-      const too_many = is_history_step
-        ? undefined
-        : this.engine.filled.issueBefore(effective_tx.patches, this.filled_cells_max);
-      if (too_many) return { status: "rejected", epoch: this.epoch, issues: [too_many] };
     }
 
+    const cells_max = source === "local" && !is_history_step ? this.filled_cells_max : Infinity;
+    const too_many_cells = this.engine.filled.issueBefore(effective_tx.patches, cells_max);
+    if (too_many_cells) return { status: "rejected", epoch: this.epoch, issues: [too_many_cells] };
+
     const remote_load = source === "remote" && options.localReplay !== true;
-    const filled_before =
-      source === "local" && !is_history_step
-        ? this.engine.filled.countNearLimit(effective_tx.patches, this.filled_cells_max)
-        : undefined;
+    const filled_before = this.engine.filled.countNearLimit(effective_tx.patches, cells_max);
     // All or nothing: when the engine refuses an operation, the ones before it are rolled back.
     // An edit that fills too many cells is rolled back as a whole.
     const prefix =
@@ -1268,10 +1264,7 @@ export class SheetwriteStore implements Store {
       };
     }
 
-    const too_many =
-      filled_before === undefined
-        ? undefined
-        : this.engine.filled.issueAfter(filled_before, this.filled_cells_max);
+    const too_many = this.engine.filled.issueAfter(filled_before, cells_max);
     if (too_many) {
       this.roll_back(effects.appliedPatches, remote_load, inverses);
       return { status: "rejected", epoch: this.epoch, issues: [too_many] };

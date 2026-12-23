@@ -8,8 +8,8 @@ import {
 } from "../src/document-protocol.js";
 import { getEngine } from "../src/engine.js";
 import { initSheetwrite } from "../src/index.js";
-import { storeEngine } from "../src/store/engine-registry.js";
 import { SheetwriteStore } from "../src/store.js";
+import { storeEngine } from "../src/store/engine-registry.js";
 import type {
   CellValue,
   Column,
@@ -238,8 +238,8 @@ describe("the limit on filled cells", () => {
         {
           op: "setRange",
           range: area(3, 3, 1),
-          cells: [number(4), EMPTY, EMPTY].map((value, rowOffset) => ({
-            rowOffset,
+          cells: [number(4), EMPTY, EMPTY].map((value, row) => ({
+            rowOffset: row,
             colOffset: 0,
             value,
           })),
@@ -312,7 +312,11 @@ describe("the limit on filled cells", () => {
     if (!engine) throw new Error("expected an engine");
     const apply = spyOn(engine, "applyPatches");
 
-    const whole: DocumentOp = { op: "setRangeStyle", range: area(0, 1_000_000, 1_000), style: bold };
+    const whole: DocumentOp = {
+      op: "setRangeStyle",
+      range: area(0, 1_000_000, 1_000),
+      style: bold,
+    };
     expect(store.applyTransaction({ patches: [whole] })).toMatchObject({
       status: "rejected",
       issues: [{ resource: "filled-cells", actual: 1_000_000_000 }],
