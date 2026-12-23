@@ -38,6 +38,16 @@
       "file": "packages/core/src/sync.ts",
       "lines": 2292,
       "reason": "All three places that apply others' versions leave out marks that a pending edit replaces."
+    },
+    {
+      "file": "packages/core/src/grid.ts",
+      "lines": 7370,
+      "reason": "Tells the app and paints again when an engine family can't be loaded"
+    },
+    {
+      "file": "packages/core/src/types/grid.ts",
+      "lines": 2383,
+      "reason": "The new event `engine-family-error` and its description"
     }
   ]
 }

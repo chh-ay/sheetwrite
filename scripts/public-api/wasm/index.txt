@@ -986,9 +986,14 @@ function exportXlsxFormulas
 variable families
   {
     load(names: readonly EngineFamily[]): Promise<number>;
-    loadPending(): Promise<number>;
+    loadPending(options?: {
+      names?: readonly EngineFamily[];
+      retry?: boolean;
+    }): Promise<number>;
     isResident(name: EngineFamily): boolean;
     onResident(listener: (mask: number) => void): () => void;
+    onFailure(listener: (names: EngineFamily[], error: unknown) => void): () => void;
+    hasFailed(): boolean;
   }
 
 function formulaAfterEdit
