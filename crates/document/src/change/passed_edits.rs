@@ -5,8 +5,8 @@ use sheetwrite_base::{LineShift, Shift};
 
 use super::after_earlier_lines::{AfterEarlier, EarlierLines};
 use super::line_order::{InsertedBy, LineOrder};
+use super::Change;
 use crate::cell_block::builder::BlockError;
-use crate::change::Change;
 use crate::formula::FormulaReferences;
 use crate::ids::SheetId;
 

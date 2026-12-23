@@ -1,9 +1,6 @@
-pub(crate) mod after_earlier_lines;
-mod line_order;
-mod moved_formulas;
+pub(crate) mod moved_formulas;
 mod moved_rules;
 mod on_demand_move;
-pub(crate) mod passed_edits;
 mod tables;
 
 pub use tables::RenamedColumn;

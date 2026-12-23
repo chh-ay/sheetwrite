@@ -1,3 +1,7 @@
+pub(crate) mod after_earlier_lines;
+mod line_order;
+pub(crate) mod passed_edits;
+
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{CellPos, Cut, Shift};
 

@@ -7,11 +7,11 @@
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Axis, CellPos, Cut, LineMove, LineShift, Lines, Shift};
 
-use super::moved_formulas::pieces_after_move;
-use super::DocumentChanges;
+use super::{Change, ScatteredCells};
 use crate::cell_block::builder::BlockError;
 use crate::cell_block::{BlockSize, CellBlock, CellOffset};
-use crate::change::{Change, ScatteredCells};
+use crate::document::moved_formulas::pieces_after_move;
+use crate::document::DocumentChanges;
 use crate::formula::FormulaReferences;
 use crate::ids::SheetId;
 use crate::moved_cells::{MadeBy, MovedCells};
