@@ -71,6 +71,8 @@ const cells = snapshot.sheets
 
 Above that, store the snapshot without `JSON.stringify`, for example as an object in IndexedDB, or one sheet at a time.
 
+Opening needs the most memory, and the page waits until it's done. In our test with Bun, 4,000,000 numbers took 3 GB for a moment and 8,000,000 took 6 GB, which is more than a browser gives one page on many computers. Split documents of that size into several workbooks.
+
 | Call | Behavior |
 | --- | --- |
 | `createGridFromSnapshot(host, snapshot, options)` | Checks and loads every sheet before the grid appears. Loading emits no change event or undo entry. |
