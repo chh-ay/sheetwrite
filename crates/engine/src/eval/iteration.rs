@@ -63,7 +63,7 @@ impl IterationLimits {
 
     /// Whether a value moved by more than the maximum change. Only numbers
     /// have a distance; any other change keeps the sweep going.
-    fn moved(self, previous_value: &Value, next_value: &Value) -> bool {
+    pub(super) fn moved(self, previous_value: &Value, next_value: &Value) -> bool {
         match (previous_value, next_value) {
             (Value::Number(previous), Value::Number(next)) => {
                 let change = (previous - next).abs();
@@ -251,7 +251,7 @@ impl CellStore {
     /// for a circular reference a pass without iteration left, as in Excel,
     /// and for one that waited: from `#GETTING_DATA`, its loop would wait in
     /// every sweep, also once everything is loaded.
-    fn starting_value(&self, key: AbsCellKey) -> EvalResult {
+    pub(super) fn starting_value(&self, key: AbsCellKey) -> EvalResult {
         let local = key.local();
         let Some(sheet) = self.sheets.get(key.sheet.index()) else {
             return Value::Number(0.0);
@@ -284,14 +284,20 @@ impl CellStore {
             }
         };
 
-        let through_spills = self.circular.spill_loops();
-        for formulas in through_spills {
+        // One that iterates is no circular reference; its formulas hold a value.
+        let shows_0 = |formulas: &&Vec<FormulaId>| {
+            let mut ids = formulas.iter();
+            !self.circular.is_iterating() || ids.any(|&id| self.circular.formulas().contains(id))
+        };
+        let through_spills: Vec<_> = self.circular.spill_loops().iter().filter(shows_0).collect();
+        for formulas in &through_spills {
             let cells = formulas
                 .iter()
                 .filter_map(|&id| self.formula_slots.location(id));
             push(cells.collect());
         }
-        let is_listed: FxHashSet<FormulaId> = through_spills.iter().flatten().copied().collect();
+        let is_listed: FxHashSet<FormulaId> =
+            through_spills.iter().copied().flatten().copied().collect();
         if self.circular.formulas().is_empty() {
             return runs;
         }
@@ -487,7 +493,7 @@ impl CellStore {
     /// Evaluates `key` once in a sweep of [`Self::iterate_component`] and
     /// settles its new value. Whether the value moved less than `limits`
     /// allow.
-    fn sweep_member(
+    pub(super) fn sweep_member(
         &mut self,
         key: AbsCellKey,
         affected: &FormulaWork,

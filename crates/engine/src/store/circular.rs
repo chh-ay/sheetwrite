@@ -169,7 +169,7 @@ impl Circular {
             out.u64(limits.max_change().to_bits());
         }
 
-        let mut write_cells = |out: &mut Writer, ids: &mut dyn Iterator<Item = FormulaId>| {
+        let write_cells = |out: &mut Writer, ids: &mut dyn Iterator<Item = FormulaId>| {
             let cells: Vec<_> = ids.filter_map(&location).collect();
             out.usize(cells.len());
             for cell in cells {

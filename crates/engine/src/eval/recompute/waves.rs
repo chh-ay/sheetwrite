@@ -50,8 +50,11 @@ pub(super) struct SpillSettle {
     /// Every formula that ran in a wave, once for each run.
     pub(super) ran: Vec<FormulaId>,
     /// Whether a formula ran twice, or before one it may read. Without either
-    /// there is no loop.
+    /// no loop changed a cell.
     pub(super) may_loop: bool,
+    /// Whether the edit wrote a formula, which can close a loop that changes no
+    /// cell.
+    pub(super) has_new_formulas: bool,
     /// Spills in a loop that started again from empty cells.
     pub(super) restarted: FormulaBits,
     /// Formulas that show 0 for the rest of the pass, because of a loop.
@@ -74,9 +77,10 @@ pub(super) struct RunAgain {
 }
 
 impl SpillSettle {
-    pub(super) fn new(seeds: &[SheetHandle]) -> Self {
+    pub(super) fn new(seeds: &[SheetHandle], has_new_formulas: bool) -> Self {
         Self {
             seeded_sheets: seeds.iter().copied().collect(),
+            has_new_formulas,
             ..Self::default()
         }
     }
@@ -147,8 +151,10 @@ impl CellStore {
             };
 
             let still_waiting = if !looping.is_empty() {
-                self.break_loops(looping, pass.results, pass.settle);
-                wave
+                self.break_loops(looping, pass);
+                let mut open = FormulaWork::default();
+                open.extend(wave.ids().filter(|&id| !pass.settle.looping.contains(id)));
+                open
             } else if spills.reach.is_empty() {
                 break true;
             } else {
@@ -166,7 +172,7 @@ impl CellStore {
 
     /// The formulas of `wave` that give an array with a known bound, or still
     /// hold a spill.
-    fn pending_array_anchors(&self, wave: &FormulaWork) -> PendingAnchors {
+    pub(super) fn pending_array_anchors(&self, wave: &FormulaWork) -> PendingAnchors {
         let mut spills = PendingAnchors::default();
         for id in wave.ids() {
             let Some((entry, key)) = self
@@ -312,15 +318,7 @@ impl CellStore {
         let index = self.graph.index()?;
         let record = pass.results.waves.as_deref_mut()?;
         let runs = std::mem::take(&mut record.runs);
-        let choices = record.chosen.iter().flat_map(|(&id, reads)| {
-            let ranges = reads.ranges.iter();
-            ranges.map(move |&range| (range, id))
-        });
-        let choosers = Rectangles::new(choices.collect());
-        let readers = Readers {
-            index,
-            choosers: &choosers,
-        };
+        let readers = Readers::new(index, &record.chosen);
 
         let mut stale = readers.that_ran_early(&runs, pass);
         pass.settle.ran.extend(runs);
@@ -365,6 +363,14 @@ impl WavePass<'_> {
     }
 }
 
+pub(super) fn cells_of(area: CellRange) -> impl Iterator<Item = AbsCellKey> {
+    let rows = area.row_start..=area.row_end;
+    rows.flat_map(move |row| {
+        let columns = area.col_start..=area.col_end;
+        columns.map(move |column| AbsCellKey::from_local(area.sheet, (row, column)))
+    })
+}
+
 pub(super) const fn spill_cells(sheet: SheetHandle, range: SpillRange) -> CellRange {
     let rect = range.rect();
     CellRange::new(
@@ -378,14 +384,25 @@ pub(super) const fn spill_cells(sheet: SheetHandle, range: SpillRange) -> CellRa
 
 /// Finds the formulas that read a cell, by a written reference or by one that
 /// OFFSET or INDIRECT chose.
-struct Readers<'a> {
+pub(super) struct Readers<'a> {
     index: &'a DepIndex,
-    choosers: &'a Rectangles<FormulaId>,
+    choosers: Rectangles<FormulaId>,
 }
 
-impl Readers<'_> {
+impl<'a> Readers<'a> {
+    pub(super) fn new(index: &'a DepIndex, chosen: &ChosenReads) -> Self {
+        let choices = chosen.iter().flat_map(|(&id, reads)| {
+            let ranges = reads.ranges.iter();
+            ranges.map(move |&range| (range, id))
+        });
+        Self {
+            index,
+            choosers: Rectangles::new(choices.collect()),
+        }
+    }
+
     /// Sorts `cells` by sheet.
-    fn of_cells(&self, cells: &mut [AbsCellKey]) -> Vec<FormulaId> {
+    pub(super) fn of_cells(&self, cells: &mut [AbsCellKey]) -> Vec<FormulaId> {
         cells.sort_unstable_by_key(|cell| cell.sheet.raw());
         let chosen = cells
             .iter()

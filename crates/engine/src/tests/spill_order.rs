@@ -256,6 +256,62 @@ fn a_loop_through_a_spill_shows_0_only_beside_the_spill() {
     }
 }
 
+/// What Excel shows with iteration on, whichever formula was typed last. The
+/// second loop swings between two states.
+#[test]
+fn a_loop_through_a_spill_iterates() {
+    let cases: [(&[(&str, &str)], [&str; 6]); 4] = [
+        (
+            &[("A1", "=SEQUENCE(3)+B1*0"), ("B1", "=A2")],
+            ["1", "2", "3", "2", "", ""],
+        ),
+        (
+            &[("A1", "=SEQUENCE(IF(B1=0,3,1))"), ("B1", "=A2")],
+            ["1", "2", "3", "2", "", ""],
+        ),
+        (
+            &[("A1", "=SEQUENCE(2)+B1"), ("B1", "=A2/2")],
+            ["2.9990234375", "3.9990234375", "", "1.99951171875", "", ""],
+        ),
+        (
+            &[
+                ("A1", "=SEQUENCE(2)+D1*0"),
+                ("B1", "=A2"),
+                ("C1", "=SEQUENCE(2)+B1*0"),
+                ("D1", "=C2"),
+            ],
+            ["1", "2", "", "2", "2", "2"],
+        ),
+    ];
+    for (cells, expected) in cases {
+        for is_reversed in [false, true] {
+            let mut typed = cells.to_vec();
+            if is_reversed {
+                typed.reverse();
+            }
+            let mut store = sheet_of(&[]);
+            assert!(store.set_iterative_calculation(true, 100, 0.001));
+            for (name, input) in typed {
+                write(&mut store, cell_named(name), input);
+                store.commit_sources();
+            }
+
+            let read = |store: &CellStore| {
+                ["A1", "A2", "A3", "B1", "C2", "D1"].map(|name| {
+                    let (row, column) = cell_named(name);
+                    shown(store, 0, row, column)
+                })
+            };
+            assert_eq!(read(&store), expected, "{cells:?}, reversed {is_reversed}");
+            assert_eq!(store.circular_references(), [], "{cells:?}");
+
+            write(&mut store, (13, 9), "1");
+            store.commit_sources();
+            assert_eq!(read(&store), expected, "after an edit elsewhere, {cells:?}");
+        }
+    }
+}
+
 /// Each loop closes only through cells that a spill fills. In the third, the
 /// spill also runs because a formula of the loop reads it through OFFSET. The
 /// last column is what the spill shows first, in the loop and after the edit.
@@ -312,6 +368,27 @@ fn a_loop_through_a_spill_is_listed_until_an_edit_ends_it() {
         store.commit_sources();
         assert_eq!(store.circular_references(), [], "{cells:?}");
         assert_eq!(shown(&store, 0, row, column), after, "{cells:?}");
+    }
+}
+
+/// The formula typed last closes the loop, and the spill then gives the cells it
+/// had, so C7, which reads them, doesn't run.
+#[test]
+fn a_loop_that_changes_no_cell_is_found() {
+    for last in ["=C7", "=SUM(OFFSET(C5,1,0,2,1))"] {
+        let cells = [
+            ("B5", "=SEQUENCE(IF(COUNT(B2:B4)>2,1,3))"),
+            ("C7", "=SUM(B6:B6)"),
+            ("B3", last),
+        ];
+        let mut at_once = sheet_of(&cells);
+        let mut typed = sheet_of(&cells[..2]);
+        write(&mut typed, cell_named("B3"), last);
+        typed.commit_sources();
+
+        assert_ne!(typed.circular_references(), [], "{last}");
+        assert_eq!(typed.circular_references(), at_once.circular_references());
+        assert_eq!(all_shown(&typed), all_shown(&at_once), "{last}");
     }
 }
 

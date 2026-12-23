@@ -13,6 +13,7 @@ use crate::convert::usize_from_u32;
 
 mod run_spill;
 mod spill_holders;
+mod spill_iteration;
 mod spill_loops;
 mod wave_record;
 mod waves;
@@ -97,7 +98,7 @@ impl CellStore {
             self.settle_circular_references(&affected, &mut memo, limits, false);
         }
 
-        let mut settle = SpillSettle::new(seeds);
+        let mut settle = SpillSettle::new(seeds, self.has_edited_formula(seeds));
         let mut pass = WavePass {
             affected: &mut affected,
             results: &mut memo,

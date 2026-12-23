@@ -1,16 +1,19 @@
 //! Loops that close through the cells of a spill: how they are found, and what
 //! their spills show.
 
-use super::waves::{spill_cells, PendingAnchors, RunAgain, SpillSettle};
-use crate::eval::dependency::{circular_components, Counts, SpillEdges};
+use super::waves::{
+    cells_of, spill_cells, PendingAnchors, Readers, RunAgain, SpillSettle, WavePass,
+};
+use crate::eval::dependency::{circular_components, ChosenReads, Counts, SpillEdges};
 use crate::eval::rectangles::Rectangles;
 use crate::eval::*;
+use crate::graph::DirtyRect;
 
 /// A loop that closes through the cells of a spill.
 pub(super) struct SpillLoop {
-    spills: Vec<FormulaId>,
+    pub(super) spills: Vec<FormulaId>,
     /// Its formulas that don't spill.
-    others: Vec<FormulaId>,
+    pub(super) others: Vec<FormulaId>,
 }
 
 /// The waves since the last loop was broken.
@@ -57,10 +60,11 @@ impl CellStore {
         let (Some(index), Some(record)) = (self.graph.index(), memo.waves.as_deref()) else {
             return Vec::new();
         };
-        // The order doesn't know what OFFSET and INDIRECT choose, and a loop that
-        // gives what its cells show already changes nothing.
-        let may_loop = std::mem::take(&mut settle.may_loop) || !record.chosen.is_empty();
-        if !may_loop {
+        // A loop that gives what its cells show already changes none of them. It
+        // needs a new reference to close it: one of a formula that was just
+        // written, or one that OFFSET or INDIRECT chose.
+        let has_new_edges = settle.has_new_formulas || self.chose_a_formula(&record.chosen);
+        if !std::mem::take(&mut settle.may_loop) && !has_new_edges {
             return Vec::new();
         }
 
@@ -72,6 +76,13 @@ impl CellStore {
 
         let mut ran = FormulaWork::default();
         ran.extend(settle.ran.iter().copied());
+        if !ran.ids().any(|id| held(id).is_some()) {
+            return Vec::new();
+        }
+        if has_new_edges {
+            self.add_readers_of_spills(&Readers::new(index, &record.chosen), &mut ran);
+        }
+
         let filled: Vec<_> = ran.ids().filter_map(held).collect();
         let edges = SpillEdges {
             reach: &Rectangles::new(filled),
@@ -79,6 +90,64 @@ impl CellStore {
             counts: Counts::Proven,
         };
         self.loops_with(index, (&ran, settle), edges, |id| held(id).is_some())
+    }
+
+    /// Whether a dirty cell of the `seeds` sheets holds a formula.
+    pub(super) fn has_edited_formula(&self, seeds: &[SheetHandle]) -> bool {
+        seeds.iter().any(|&sheet| {
+            let formulas = &self.sheets[sheet].formulas;
+            match formulas.dirty_seeds() {
+                DirtySeeds::All | DirtySeeds::Ranges(_) => true,
+                DirtySeeds::Cells(mut cells) => cells.any(|&cell| formulas.id(cell).is_some()),
+            }
+        })
+    }
+
+    /// Whether one of the `chosen` ranges holds a formula or a cell of a spill.
+    fn chose_a_formula(&self, chosen: &ChosenReads) -> bool {
+        let mut ranges = chosen.values().flat_map(|reads| &reads.ranges);
+        ranges.any(|range| {
+            let data = &self.sheets[range.sheet];
+            let rect = DirtyRect {
+                row_start: range.row_start,
+                col_start: range.col_start,
+                row_end: range.row_end,
+                col_end: range.col_end,
+            };
+            let mut meets_spill = false;
+            data.spill
+                .for_each_anchor_intersecting(&[rect], |_| meets_spill = true);
+            meets_spill
+                || data
+                    .formulas
+                    .iter_in(rect, &self.formula_slots)
+                    .next()
+                    .is_some()
+        })
+    }
+
+    /// The cells that the formula at `key` fills, its own among them.
+    pub(super) fn cells_held_by(&self, key: AbsCellKey) -> CellRange {
+        let range = self.sheets[key.sheet].spill.installed(key.local());
+        range.map_or_else(
+            || CellRange::of_cell(key),
+            |held| spill_cells(key.sheet, held),
+        )
+    }
+
+    /// Adds to `ran` every formula that uses a spill in it. These didn't run
+    /// when the cells of the spill stayed as they were.
+    fn add_readers_of_spills(&self, readers: &Readers<'_>, ran: &mut FormulaWork) {
+        let mut added: Vec<FormulaId> = ran.ids().collect();
+        while !added.is_empty() {
+            let keys = added
+                .iter()
+                .filter_map(|&id| self.formula_slots.location(id));
+            let areas = keys.map(|key| self.cells_held_by(key));
+            let mut cells: Vec<AbsCellKey> = areas.flat_map(cells_of).collect();
+            added = readers.of_cells(&mut cells);
+            added.retain(|&id| ran.insert(id));
+        }
     }
 
     /// The spills that never settle: in a loop of everything they and their
@@ -143,75 +212,73 @@ impl CellStore {
     }
 
     /// Clears the spills of `loops`.
-    pub(super) fn break_loops(
-        &mut self,
-        loops: Vec<SpillLoop>,
-        memo: &mut FormulaResults,
-        settle: &mut SpillSettle,
-    ) {
-        settle.swing = Swing::default();
-        if let Some(record) = memo.waves.as_deref_mut() {
+    pub(super) fn break_loops(&mut self, loops: Vec<SpillLoop>, pass: &mut WavePass<'_>) {
+        pass.settle.swing = Swing::default();
+        if let Some(record) = pass.results.waves.as_deref_mut() {
             record.watched = None;
         }
 
         for spill_loop in loops {
-            self.break_loop(spill_loop, memo, settle);
+            let is_iterated = self.break_loop(spill_loop, pass);
+            // A loop behind this one has to read its new values first, and is
+            // found again.
+            if is_iterated {
+                break;
+            }
         }
     }
 
     /// Clears the spills of one loop and runs them again. If they were all
-    /// cleared before, its other formulas show 0 from now on. A loop of spills
-    /// alone has none, so there the spills show 0.
-    fn break_loop(
-        &mut self,
-        SpillLoop { spills, others }: SpillLoop,
-        memo: &mut FormulaResults,
-        settle: &mut SpillSettle,
-    ) {
+    /// cleared before, the loop is iterated, or its other formulas show 0 from
+    /// now on. A loop of spills alone has none, so there the spills show 0.
+    /// Returns whether it iterated.
+    fn break_loop(&mut self, spill_loop: SpillLoop, pass: &mut WavePass<'_>) -> bool {
+        let SpillLoop { spills, others } = &spill_loop;
         let mut came_back = true;
-        for &id in &spills {
-            came_back &= !settle.restarted.insert(id);
+        for &id in spills {
+            came_back &= !pass.settle.restarted.insert(id);
         }
-
-        if came_back {
-            for &id in &others {
-                self.show_loop_as_0(id, memo, settle);
-            }
-        }
-
-        for &id in &spills {
+        for &id in spills {
             let Some(key) = self.formula_slots.location(id) else {
                 continue;
             };
-            self.empty_spill(key, settle);
+            self.empty_spill(key, pass.settle);
             if came_back && others.is_empty() {
-                settle.looping.insert(id);
-                self.settle_result(id, Value::Error(FormulaError::Circular), memo);
+                pass.settle.looping.insert(id);
+                pass.affected.insert(id);
+                self.settle_result(id, Value::Error(FormulaError::Circular), pass.results);
             } else {
                 self.store_formula_result(id, Value::Blank);
-                settle.again.push(RunAgain { id, after: 0 });
+                pass.settle.again.push(RunAgain { id, after: 0 });
             }
         }
-
-        if came_back {
-            self.circular.add_spill_loop([spills, others].concat());
+        if !came_back {
+            return false;
         }
+
+        let iterates_with = self.circular.limits().filter(|_| !others.is_empty());
+        if let Some(limits) = iterates_with {
+            self.iterate_spill_loop(&spill_loop, limits, pass);
+        } else {
+            for &id in others {
+                self.show_loop_as_0(id, pass);
+            }
+        }
+        let SpillLoop { spills, others } = spill_loop;
+        self.circular.add_spill_loop([spills, others].concat());
+        iterates_with.is_some()
     }
 
     /// Gives `id`, which doesn't spill, the 0 that Excel shows in a loop. The
     /// spills of the loop read it as that number.
-    fn show_loop_as_0(
-        &mut self,
-        id: FormulaId,
-        memo: &mut FormulaResults,
-        settle: &mut SpillSettle,
-    ) {
+    fn show_loop_as_0(&mut self, id: FormulaId, pass: &mut WavePass<'_>) {
         let Some(key) = self.formula_slots.location(id) else {
             return;
         };
-        settle.looping.insert(id);
-        self.settle_result(id, Value::Number(0.0), memo);
-        self.note_spill_change(key.sheet, Vec::new(), Some(key.local()), settle);
+        pass.settle.looping.insert(id);
+        pass.affected.insert(id);
+        self.settle_result(id, Value::Number(0.0), pass.results);
+        self.note_spill_change(key.sheet, Vec::new(), Some(key.local()), pass.settle);
     }
 
     /// Clears the spill of `key`, whose result is about to be another one or
