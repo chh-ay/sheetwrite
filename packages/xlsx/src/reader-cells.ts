@@ -1,4 +1,10 @@
-import type { Column, SheetSnapshot, SnapshotCell, WorkbookSnapshot } from "@sheetwrite/core";
+import type {
+  Column,
+  SheetSnapshot,
+  SnapshotCell,
+  Style,
+  WorkbookSnapshot,
+} from "@sheetwrite/core";
 import {
   cellA1,
   DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
@@ -10,6 +16,7 @@ import {
 } from "@sheetwrite/core/codec";
 import { formulaCallsExternalData } from "@sheetwrite/core/external-links";
 
+import { canonicalJson } from "./canonical-json.js";
 import type { CellRect } from "./cell-reference.js";
 import { readerFailure } from "./reader-values.js";
 import { checkAbort, emitWarning, type XlsxCodecContext } from "./resources.js";
@@ -211,9 +218,18 @@ export function trimCellStyles(
   { sheets, workbook }: WorkbookSnapshot,
   formats_from_type: ReadonlySet<Column>,
 ): void {
+  // Many cells share few formats, so each is sorted once.
+  const canonical = new Map<string, string>();
+  const canonical_text = (style: Style): string => {
+    const text = JSON.stringify(style);
+    const known = canonical.get(text) ?? canonicalJson(style);
+    canonical.set(text, known);
+    return known;
+  };
+
   for (const { cells: blocks, columns } of sheets) {
     const of_columns = columns.map((column) => shownFormat(null, column, workbook.plainStyle));
-    const texts = of_columns.map((format) => JSON.stringify(format));
+    const texts = of_columns.map(canonicalJson);
 
     for (const block of blocks) {
       block.cells = block.cells.filter((cell) => {
@@ -230,7 +246,7 @@ export function trimCellStyles(
         ) {
           cell.style = { ...cell.style, numberFormat: number_format };
         }
-        if (JSON.stringify(cell.style) !== texts[col]) return true;
+        if (canonical_text(cell.style) !== texts[col]) return true;
 
         delete cell.style;
         return cell.value.kind !== "literal" || cell.value.value !== null;

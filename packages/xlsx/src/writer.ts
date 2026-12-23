@@ -22,6 +22,7 @@ import {
   type XlsxStoreCells,
 } from "@sheetwrite/core/codec";
 
+import { canonicalValue } from "./canonical-json.js";
 import type { PivotChartData, writeCharts } from "./chart-write.js";
 import { staticDashboard, warnStaticDashboards } from "./dashboard.js";
 import type { DrawingObject } from "./drawing-write.js";
@@ -156,21 +157,6 @@ export interface WorkbookWriteHook {
   readonly queryConnections?: readonly QueryConnection[];
 }
 
-function canonical_json_value(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonical_json_value);
-  if (value === null || typeof value !== "object") return value;
-  const output: Record<string, unknown> = {};
-  for (const key of Object.keys(value).sort()) {
-    output[key] = canonical_json_value(Reflect.get(value, key));
-  }
-  return output;
-}
-
-/** `value` as JSON, the same for each order of its keys. */
-export function canonicalJson(value: unknown): string {
-  return JSON.stringify(canonical_json_value(value));
-}
-
 /** See `PivotWrite.keptOutputs`. */
 type KeptOutputs = ReadonlyMap<string, NonNullable<PivotDefinition["savedOutput"]>>;
 
@@ -272,7 +258,7 @@ function metadata_texts(
   kept_outputs: KeptOutputs,
 ): string[] {
   const json = JSON.stringify(
-    canonical_json_value(metadata_snapshot(snapshot, native_pivots, kept_outputs)),
+    canonicalValue(metadata_snapshot(snapshot, native_pivots, kept_outputs)),
   );
   const chunks = [META_MARKER];
   let chunk_parts: string[] = [];

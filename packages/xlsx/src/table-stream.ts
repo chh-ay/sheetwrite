@@ -8,10 +8,10 @@ import type {
 } from "@sheetwrite/core";
 import { shownFormat, windowFormats } from "@sheetwrite/core/codec";
 
+import { canonicalJson } from "./canonical-json.js";
 import { assertResource, checkAbort, type XlsxCodecContext } from "./resources.js";
 import {
   checkedSnapshot,
-  canonicalJson,
   joined,
   streamWorkbook,
   type AbsoluteCell,

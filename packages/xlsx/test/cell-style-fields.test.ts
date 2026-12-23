@@ -73,6 +73,29 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
     expect(warnings.filter((warning) => warning.code === "format-loss")).toEqual([]);
   });
 
+  it("gives a cell that looks like its column no format of its own, also over a plain style", async () => {
+    const column = { key: "a", header: "A", width: 80, numberFormat: "0.00" };
+    const cells = [{ rowOffset: 0, colOffset: 0, value: { kind: "literal" as const, value: 5 } }];
+    const file = await backend.toXlsxWorkbook({
+      schemaVersion: 1,
+      workbook: { activeSheet: "s", plainStyle: { alignment: { vertical: "center" } } },
+      sheets: [
+        {
+          id: "s",
+          name: "S",
+          order: 0,
+          rowCount: 1,
+          columns: [column],
+          cells: [{ startRow: 0, startCol: 0, rowCount: 1, colCount: 1, cells }],
+        },
+      ],
+    });
+
+    const imported = await backend.fromXlsxWorkbook(file);
+    expect(sheetAt(imported).columns[0]?.numberFormat).toBe("0.00");
+    expect(styleAt(imported, 0, 0)).toBeUndefined();
+  });
+
   it("exports font family, vertical alignment, and per-cell number formats natively", async () => {
     const imported = await backend.fromXlsxWorkbook(native_styled_workbook());
     const styles = partText(await backend.toXlsxWorkbook(imported), "xl/styles.xml");
@@ -149,11 +172,8 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
         styleAt(snapshot, row, 1),
       );
       expect(value).toEqual({});
-      expect(formatted).toMatchObject({
-        font: { bold: true },
-        fill: { solid: "#000000" },
-        alignment: { wrapText: true },
-      });
+      // B2 has the format of its column, so it needs none of its own.
+      expect(formatted).toBeUndefined();
       expect(blank).toEqual({});
       expect(absent).toBeUndefined();
 

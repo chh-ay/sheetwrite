@@ -347,7 +347,15 @@ test("a column of 0.8.1 with an empty format keeps its text in the middle", () =
   const [sheet] = workbook.sheets;
   const store = open({
     ...workbook,
-    sheets: [{ ...sheet, columns: [{ key: "a", header: "A", width: 80, cellStyle: {} }, ...formatted_columns.slice(1)] }],
+    sheets: [
+      {
+        ...sheet,
+        columns: [
+          { key: "a", header: "A", width: 80, cellStyle: {} },
+          ...formatted_columns.slice(1),
+        ],
+      },
+    ],
   });
 
   expect(looks_of(store)[0]).toEqual({ verticalAlign: "middle" });
