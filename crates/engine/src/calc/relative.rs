@@ -43,26 +43,21 @@ fn add_relative_reach(ast: &Ast, depth: usize, reach: &mut (u32, u32)) {
         *reach = PAST_SHEET;
         return;
     }
+
     match ast {
         Ast::Cell(row, column, flags) | Ast::AbsCell(_, row, column, flags) => {
             add_end_reach(reach, (*row, *column), *flags);
         }
-        Ast::SheetCell(reference) => {
-            add_end_reach(reach, (reference.row, reference.column), reference.flags);
-        }
+        Ast::Detached(reference) => add_relative_reach(&reference.target, depth, reach),
         Ast::Range(r0, c0, r1, c1, flags) | Ast::AbsRange(_, r0, c0, r1, c1, flags) => {
             add_end_reach(reach, (*r0, *c0), flags.start);
             add_end_reach(reach, (*r1, *c1), flags.end);
-        }
-        Ast::SheetRange(reference) => {
-            let (start, end) = (reference.flags.start, reference.flags.end);
-            add_end_reach(reach, (reference.row_start, reference.col_start), start);
-            add_end_reach(reach, (reference.row_end, reference.col_end), end);
         }
         Ast::SheetSpan(span) => {
             add_end_reach(reach, (span.row_start, span.col_start), span.flags.start);
             add_end_reach(reach, (span.row_end, span.col_end), span.flags.end);
         }
+
         // A conditional-format rule that uses a defined name takes the
         // translated copy, which reads the name for the rule's cell.
         Ast::DefinedName(..) => *reach = PAST_SHEET,
@@ -118,9 +113,8 @@ pub(crate) fn has_crossed_range(ast: &Ast) -> bool {
     if let Ast::Range(r0, c0, r1, c1, _) | Ast::AbsRange(_, r0, c0, r1, c1, _) = ast {
         return is_crossed((*r0, *c0), (*r1, *c1));
     }
-    if let Ast::SheetRange(range) = ast {
-        let end = (range.row_end, range.col_end);
-        return is_crossed((range.row_start, range.col_start), end);
+    if let Ast::Detached(reference) = ast {
+        return has_crossed_range(&reference.target);
     }
     if let Ast::SheetSpan(span) = ast {
         let end = (span.row_end, span.col_end);
@@ -177,26 +171,6 @@ struct RangeCorners<'a> {
 }
 
 impl<'a> RangeCorners<'a> {
-    /// The corners of a range reference to a sheet named in its own text.
-    const fn of_detached(reference: &'a mut DetachedRangeRef) -> Self {
-        let DetachedRangeRef {
-            sheet: _,
-            row_start,
-            col_start,
-            row_end,
-            col_end,
-            flags,
-        } = reference;
-
-        Self {
-            row_start,
-            col_start,
-            row_end,
-            col_end,
-            flags,
-        }
-    }
-
     /// The corners of a 3-D reference, which every sheet of its span shares.
     const fn of_span(span: &'a mut SheetSpanRef) -> Self {
         let SheetSpanRef {
@@ -298,19 +272,13 @@ fn translate_relative_refs_inner(ast: &mut Ast, translation: Translation) -> boo
         }
         false
     };
+
     match ast {
         Ast::Cell(row, column, flags) | Ast::AbsCell(_, row, column, flags) => {
             translation.move_cell(row, column, *flags)
         }
-        Ast::SheetCell(reference) => {
-            let DetachedCellRef {
-                sheet: _,
-                row,
-                column,
-                flags,
-            } = &mut **reference;
-
-            translation.move_cell(row, column, *flags)
+        Ast::Detached(reference) => {
+            translate_relative_refs_inner(&mut reference.target, translation)
         }
         Ast::Range(row_start, col_start, row_end, col_end, flags)
         | Ast::AbsRange(_, row_start, col_start, row_end, col_end, flags) => translation
@@ -321,7 +289,6 @@ fn translate_relative_refs_inner(ast: &mut Ast, translation: Translation) -> boo
                 col_end,
                 flags,
             }),
-        Ast::SheetRange(reference) => translation.move_range(RangeCorners::of_detached(reference)),
         Ast::SheetSpan(span) => translation.move_range(RangeCorners::of_span(span)),
         Ast::LetSlot { expression, .. } => translate_relative_refs_inner(expression, translation),
         Ast::Func(..)
@@ -336,6 +303,7 @@ fn translate_relative_refs_inner(ast: &mut Ast, translation: Translation) -> boo
             ast.fold_children_mut(&mut translate_child);
             true
         }
+
         // A defined name's formula is moved to the cell that uses it when the
         // name is read (`translate_name_refs`).
         Ast::Num(_)

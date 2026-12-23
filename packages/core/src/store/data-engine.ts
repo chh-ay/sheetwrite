@@ -92,6 +92,7 @@ import {
   isEngineFamilyLoaded,
   isEngineLoaded as isLoaded,
   isEngineTrap,
+  requestEngineFamilies,
   requestEngineFamily,
 } from "../engine.js";
 import { errorMessage } from "../error-text.js";
@@ -261,8 +262,10 @@ import {
   validWorkbookTable,
   workbookTableNameKey,
 } from "../workbook-table.js";
+import type { SnapshotCells } from "../xlsx-cells.js";
 import type { ApplyOptions } from "./apply-options.js";
 import { dropInactiveTableFilters, tableHidesRows } from "./autofilter.js";
+import { fillFromCsv, fillFromXlsx } from "./file-cells.js";
 import { decodePreview, type FormulaPreview, PREVIEW_FIELDS } from "./formula-preview-result.js";
 import {
   followLines,
@@ -322,7 +325,7 @@ import { reportUnloadableSnapshot, StoreSnapshotCodec } from "./snapshot-codec.j
 import { sortKeyArguments } from "./sort-key-arguments.js";
 import { spillHolderOperations } from "./spill-holders.js";
 import { isRecorded, UndoRecord } from "./undo-record.js";
-import { CellLoads } from "./unloaded-cells.js";
+import { CellLoads, type SkippedCell } from "./unloaded-cells.js";
 import { UnsavedCells } from "./unsaved-cells.js";
 import { type StoreValidationReads, storeValidationReads } from "./validation-reads.js";
 import { StoreViewState } from "./view-state.js";
@@ -660,7 +663,7 @@ export class StoreDataEngine {
 
   private readonly range_history = new Map<
     CompactRangeHistory,
-    { sheetHandle: number; replace(resource: RangeSnapshot): void }
+    { replace(resource: RangeSnapshot): void }
   >();
 
   private pending_page_requests = 0;
@@ -757,7 +760,12 @@ export class StoreDataEngine {
           : null,
       );
       this.view = new StoreViewState(this.wasm, this.sheets);
-      this.window_reader = new StoreWindowReader(this.wasm, this.sheets, this.styles);
+      this.window_reader = new StoreWindowReader(
+        this.wasm,
+        this.sheets,
+        this.styles,
+        requestEngineFamilies,
+      );
       this.snapshot_codec = new StoreSnapshotCodec(workbook, this.window_reader);
 
       for (const sheet of workbook.sheets) {
@@ -1875,7 +1883,6 @@ export class StoreDataEngine {
     };
 
     this.range_history.set(history, {
-      sheetHandle: this.sheets.handleOf(range.sheet),
       replace: (replacement) => {
         const previous = resource;
         resource = replacement;
@@ -1887,9 +1894,8 @@ export class StoreDataEngine {
   }
 
   /**
-   * Engine transfer bytes of one rectangle: source kinds, payloads, style IDs,
-   * strings and formula sources, with no JavaScript object per cell. The
-   * history diff kernel reads them; the engine copy is freed before return.
+   * The cells of one rectangle as bytes, with no JavaScript object per cell. The
+   * comparison of versions reads them; the engine copy is freed before return.
    */
   captureRangeTransfer(input: Range): Uint8Array | null {
     const range = normalizedRange(input);
@@ -2797,7 +2803,7 @@ export class StoreDataEngine {
 
   /**
    * The cells that Find's `query` matches as row-major `[row, col, ...]` pairs.
-   * Needs {@link hasSearchCode}; `searchStore` in `scan-cells.ts` works without.
+   * Needs {@link askForSearchCode}; `searchStore` in `scan-cells.ts` works without.
    */
   searchCellsFlat(sheet: SheetId, query: string, opts: FindScanOptions = {}): Uint32Array {
     this.requireCompleteQuery(sheet);
@@ -2814,8 +2820,8 @@ export class StoreDataEngine {
     );
   }
 
-  /** Whether the code of `searchCells` and `findTexts…` is there; asks for it when it isn't. */
-  hasSearchCode(): boolean {
+  /** Asks for the code of `searchCells` and `findTexts…` unless it is there; whether it is. */
+  askForSearchCode(): boolean {
     const is_loaded = isEngineFamilyLoaded("search");
     if (!is_loaded) requestEngineFamily("search");
     return is_loaded;
@@ -2913,6 +2919,11 @@ export class StoreDataEngine {
       cells.push({ row: pairs[index] ?? 0, col: pairs[index + 1] ?? 0 });
     }
     return cells;
+  }
+
+  /** Sheet handle, row and column of each formula that refers to a missing sheet called `name`. */
+  formulasAwaitingSheet(name: string): Uint32Array {
+    return this.wasm.formulasAwaitingSheet(name);
   }
 
   /** Sources for a whole logical sheet, without reading every resolved cell. */
@@ -3563,6 +3574,7 @@ export class StoreDataEngine {
     {
       remoteLoad,
       isRollback = false,
+      isHistoryStep = false,
       ownEdit = false,
       keepsSpillHolders = false,
       captureChanges,
@@ -3586,11 +3598,13 @@ export class StoreDataEngine {
     const touched_sheets = new Set<SheetId>();
     let has_structural_patch = false;
     const tracks_paged_revision = !remoteLoad && this.storage_options.storage === "paged";
-    const mutation_revision = remoteLoad || isRollback ? 0n : this.wasm.beginMutation();
-    const storage_revision = tracks_paged_revision ? mutation_revision : 0n;
-
+    let mutation_revision = 0n;
     if (remoteLoad) this.wasm.beginRemoteLoad();
     else if (isRollback) this.wasm.beginRollback();
+    else if (isHistoryStep) mutation_revision = this.wasm.beginHistoryStep();
+    else mutation_revision = this.wasm.beginMutation();
+    const storage_revision = tracks_paged_revision ? mutation_revision : 0n;
+
     try {
       this.view.startTransaction(origin);
       if (replayPivotSources) this.release_replayed_pivot_outputs(patches);
@@ -3613,6 +3627,7 @@ export class StoreDataEngine {
             : null;
         if (run && run.patches.length > 1) {
           operation_index += run.patches.length - 1;
+          for (const written of run.patches) this.loads.beforeWrite(written);
           // The engine writes all of a run or nothing, and its room was counted before.
           if (!this.write_set_run(run, changes)) {
             refused = {
@@ -3635,6 +3650,7 @@ export class StoreDataEngine {
         this.object_restores = [];
         this.undo_record = afterApply && isRecorded(patch) ? new UndoRecord(this.workbook) : null;
 
+        this.loads.beforeWrite(patch);
         if (!this.apply_patch(patch, changes, captureDetailedChanges, trustedHistory)) {
           if (this.refusal === null) continue;
           const message = this.refusal;
@@ -5862,18 +5878,22 @@ export class StoreDataEngine {
     const block_end = columns[columns.length - 1]!.end;
 
     const address: CellAddress = { sheet, row: start, col: block_start };
+    const skipped: SkippedCell[] = [];
     const cells = readPageCells(
       meta.columns,
       { start, bands: columns, rows, rowCount: row_count },
       (row, col) => {
         address.row = row;
         address.col = col;
-        return protect?.(address) ?? false;
+        if (!protect?.(address)) return false;
+        const incomplete = this.loads.incomplete(sheet, row, col);
+        if (incomplete) skipped.push(incomplete);
+        return true;
       },
       (col, unread) => this.report_unread(meta, col, unread),
     );
 
-    this.loads.pageLoaded(sheet, columns, start, start + row_count);
+    this.loads.pageLoaded(sheet, columns, start, start + row_count, skipped);
     if (cells.length === 0) return;
     const bounds: Range = {
       sheet,
@@ -5901,7 +5921,7 @@ export class StoreDataEngine {
     if (!accepted) throw new Error("datasource page contains invalid persisted sources");
   }
 
-  hydrateSnapshot(snapshot: WorkbookSnapshot): void {
+  hydrateSnapshot(snapshot: WorkbookSnapshot, cells?: SnapshotCells): void {
     let accepted = true;
     this.wasm.beginPageLoad();
     try {
@@ -5937,6 +5957,7 @@ export class StoreDataEngine {
     }
 
     if (!accepted) throw new Error("snapshot hydration contains invalid persisted sources");
+    if (cells) fillFromXlsx(cells, this.wasm, this.sheets, this.styles, this.view);
     this.snapshot_authoritative = true;
     for (const sheet of snapshot.sheets) {
       this.loads.snapshotLoaded(sheet.id);
@@ -5948,12 +5969,7 @@ export class StoreDataEngine {
 
   /** Gives the cells of a CSV file to `sheet`, which holds nothing and has at least its size. */
   loadCsv(sheet: SheetId, file: CsvSheet): void {
-    const used = file.usedFormats();
-    const styles = Uint32Array.from(file.formats(), (code, place) =>
-      (used & (1 << place)) !== 0 && code !== "" ? this.styles.intern({ numberFormat: code }) : 0,
-    );
-    this.wasm.beginPageLoad();
-    file.attach(this.wasm, this.sheets.handleOf(sheet), styles);
+    fillFromCsv(file, this.wasm, this.sheets.handleOf(sheet), this.styles);
     this.commit_engine_sources();
   }
 
@@ -6057,11 +6073,8 @@ export class StoreDataEngine {
     try {
       for (const [snapshot, owner] of this.range_history) {
         history.push({
-          replacement: replacement.importRangeMemoryState(
+          replacement: instance.RangeSnapshot.fromMemoryState(
             snapshot.resource.exportMemoryState(),
-            owner.sheetHandle,
-            snapshot.range.start.row,
-            snapshot.range.start.col,
           ),
           replace: owner.replace,
         });

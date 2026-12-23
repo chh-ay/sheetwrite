@@ -182,9 +182,7 @@ fn stands_for_many(ast: &Ast, shapes: Shapes<'_>) -> bool {
         | Ast::AbsRange(_, row_start, col_start, row_end, col_end, _) => {
             row_start != row_end || col_start != col_end
         }
-        Ast::SheetRange(range) => {
-            range.row_start != range.row_end || range.col_start != range.col_end
-        }
+        Ast::Detached(reference) => stands_for_many(&reference.target, shapes),
         Ast::UnresolvedStructured(reference) => {
             reference.brackets.rows.spans_rows()
                 || !matches!(reference.brackets.columns, TableColumns::One(_))

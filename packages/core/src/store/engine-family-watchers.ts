@@ -1,5 +1,5 @@
 /** Tells each store when an engine family arrives, so its waiting formulas recalculate. */
-import { onEngineFamilies, requestEngineFamilies } from "../engine.js";
+import { onEngineFamilies, onEngineFamilyFailure, requestEngineFamilies } from "../engine.js";
 
 /** Told the bits of the engine families that arrive. */
 export type FamilyWatcher = (mask: number) => void;
@@ -17,6 +17,9 @@ export function watchEngineFamilies(watcher: FamilyWatcher): void {
   if (watching_families) return;
 
   watching_families = true;
+  onEngineFamilyFailure((_names, error) => {
+    console.error(error);
+  });
   onEngineFamilies((mask) => {
     for (const reference of FAMILY_WATCHERS) {
       const live = reference.deref();

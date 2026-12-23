@@ -10,8 +10,8 @@ use sheetwrite_document::{
     A1Reference, BlockCell, BlockFormula, CellBlock, CellOffset, CellStep, Problem, ProblemCode,
 };
 use sheetwrite_xlsx::{
-    DefinedName, Error, ErrorKind, Excess, Limit, Limits, PlacedBlock, ProblemKind, Skipped,
-    SkippedEffect, Visibility, WorkbookReader,
+    DefinedName, Error, ErrorKind, Excess, Limit, Limits, PlacedBlock, ProblemKind, RowSettings,
+    Skipped, SkippedEffect, Visibility, WorkbookReader,
 };
 
 use crate::arguments::FileArguments;
@@ -43,6 +43,8 @@ pub(crate) struct FileSheet {
     pub(crate) skipped: Vec<Skipped>,
     /// The smallest area with every value and formula; `None` for an empty sheet.
     pub(crate) used_area: Option<Area>,
+    /// The same before any edit.
+    pub(crate) used_area_in_file: Option<Area>,
     pub(crate) counts: CellCounts,
     /// The rows with the column names of its tables.
     pub(crate) table_headers: Vec<Area>,
@@ -212,6 +214,7 @@ fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
             visibility: sheet.visibility,
             skipped: Vec::new(),
             used_area: None,
+            used_area_in_file: None,
             counts: CellCounts::default(),
             table_headers: table_headers_on(&workbook, index),
             filled_areas: Vec::new(),
@@ -228,7 +231,7 @@ fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
 
             read.find_filled_areas(&formulas.old_arrays);
             read.skipped = cells.skipped().to_vec();
-            read.skipped.extend(hidden_rows(cells.hidden_rows()));
+            read.skipped.extend(hidden_rows(cells.rows()));
             read.skipped.extend(cells.problems().iter().map(not_kept));
         }
 
@@ -239,6 +242,7 @@ fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
             SkippedEffect::AnyFormula,
         ));
         read.measure();
+        read.used_area_in_file = read.used_area;
         sheets.push(read);
     }
 
@@ -287,9 +291,9 @@ fn names_defined_by<F: Read + Seek>(workbook: &WorkbookReader<F>) -> FxHashSet<S
         .collect()
 }
 
-/// `spans` are the first and last row of each group of hidden rows.
-fn hidden_rows(spans: &[[u32; 2]]) -> Option<Skipped> {
-    let count: u32 = spans.iter().map(|[first, last]| last - first + 1).sum();
+fn hidden_rows(runs: &[RowSettings]) -> Option<Skipped> {
+    let hidden = runs.iter().filter(|run| run.hides_cells());
+    let count: u32 = hidden.map(|run| run.rows.count()).sum();
 
     not_calculated(
         "hidden rows",
@@ -328,6 +332,7 @@ const fn not_kept(problem: &sheetwrite_xlsx::Problem) -> Skipped {
         ProblemKind::MacroName => ("names of macros", SkippedEffect::AnyFormula),
         ProblemKind::ProgramLink => ("links to running programs", SkippedEffect::AnyFormula),
         ProblemKind::UnknownTotal => ("unknown totals of tables", SkippedEffect::NoFormula),
+        ProblemKind::OverlappingArray => ("overlapping array formulas", SkippedEffect::AnyFormula),
     };
 
     Skipped {

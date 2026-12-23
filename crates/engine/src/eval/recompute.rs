@@ -462,6 +462,8 @@ impl CellStore {
             }
             _ => self.flush_pulled(results),
         }
+        results.set_final_inputs(!self.circular.is_iterating());
+
         if results.ordered {
             // Without the circular formulas, whose results are written.
             let order = std::mem::take(&mut results.order);

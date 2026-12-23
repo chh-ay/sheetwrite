@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import {
   type CellStyle,
   type CellValue,
+  initSheetwrite,
   type WorkbookSnapshot,
   XlsxResourceError,
 } from "@sheetwrite/core";
@@ -112,7 +113,7 @@ describe("pinned external XLSX behavioral vectors", () => {
       ),
       { onWarning: on_warning },
     );
-    expect(valuesOf(imported)).toEqual([{ kind: "formula", src: "=A2" }, literal(null)]);
+    expect(valuesOf(imported)).toEqual([{ kind: "formula", src: "=A2" }]);
     expect(warnings).toEqual([
       expect.objectContaining({ code: "unsupported-feature", cell: "A1" }),
       expect.objectContaining({ code: "unsupported-feature", cell: "B1" }),
@@ -417,11 +418,13 @@ describe("pinned external XLSX behavioral vectors", () => {
     });
 
     const read = await backend.fromXlsxWorkbook(file, { onWarning: on_warning });
-    // What the grid's File > Open calls.
+    // What the grid's File > Open calls. A grid has an engine, which holds the cells.
+    await initSheetwrite();
     const check = await backend.readCheckedFile(new Blob([new Uint8Array(file)]), {
       onWarning: on_warning,
     });
-    const opened = check().snapshot;
+    const { snapshot: opened, cells } = check();
+    cells?.cells.dispose();
 
     const warning = ["Sheet1", "The merge B1:C1 overlaps an earlier one and is left out"];
     expect(warnings.map(({ message, sheet: name }) => [name, message])).toEqual([warning, warning]);
@@ -619,7 +622,9 @@ describe("pinned external XLSX behavioral vectors", () => {
     const malformed = editParts(valid, {
       "xl/worksheets/sheet1.xml": "<worksheet><sheetData>",
     });
-    await expect(backend.fromXlsxWorkbook(malformed)).rejects.toMatchObject(import_failure(/XML/));
+    await expect(backend.fromXlsxWorkbook(malformed)).rejects.toMatchObject(
+      import_failure(/unexpected root element in xl\/worksheets\/sheet1\.xml/),
+    );
     const missing = editParts(valid, { "xl/workbook.xml": null });
     await expect(backend.fromXlsxWorkbook(missing)).rejects.toMatchObject(
       import_failure(/xl\/workbook\.xml/),
@@ -808,7 +813,7 @@ describe("local deterministic and adversarial XLSX gates", () => {
         [part]: (xml) => xml.replace(namespace, "urn:wrong"),
       });
       await expect(backend.fromXlsxWorkbook(wrong)).rejects.toMatchObject(
-        import_failure(/namespace/i),
+        import_failure(/namespace|unexpected root element/i),
       );
     }
   });

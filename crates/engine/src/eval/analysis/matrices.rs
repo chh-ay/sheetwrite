@@ -260,10 +260,9 @@ fn literal_dimension(ast: &Ast) -> Option<Result<usize, FormulaError>> {
         | Ast::UnresolvedStructured(_)
         | Ast::Structured(_)
         | Ast::Cell(..)
-        | Ast::SheetCell(..)
+        | Ast::Detached(_)
         | Ast::AbsCell(..)
         | Ast::Range(..)
-        | Ast::SheetRange(..)
         | Ast::AbsRange(..)
         | Ast::SheetSpan(_)
         | Ast::InvalidRef
@@ -295,10 +294,9 @@ const fn number_literal(ast: &Ast) -> Option<f64> {
         | Ast::UnresolvedStructured(_)
         | Ast::Structured(_)
         | Ast::Cell(..)
-        | Ast::SheetCell(..)
+        | Ast::Detached(_)
         | Ast::AbsCell(..)
         | Ast::Range(..)
-        | Ast::SheetRange(..)
         | Ast::AbsRange(..)
         | Ast::SheetSpan(_)
         | Ast::InvalidRef

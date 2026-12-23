@@ -179,6 +179,15 @@ impl CellStore {
         self.objects.document.open_merges(sheet_id, first_id, areas)
     }
 
+    /// Marks the holders of spills on a sheet that is opened, see [`Document::open_spill_holders`].
+    pub(crate) fn open_spill_holders(&mut self, sheet: SheetHandle, cells: &[CellKey]) -> bool {
+        let Some(sheet_id) = self.tabs.id(sheet) else {
+            return false;
+        };
+
+        self.objects.document.open_spill_holders(sheet_id, cells)
+    }
+
     /// The objects of one type on a sheet as a JSON list; `None` for a type or a
     /// sheet that doesn't exist.
     #[must_use]

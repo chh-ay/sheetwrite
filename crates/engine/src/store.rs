@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 
 use crate::calc::{
-    ast_contains_sheet_span, bind_sheet_refs, has_unresolved_local_sheets, parse,
+    ast_contains_sheet_span, bind_sheet_refs, has_unresolved_local_cells, parse,
     parse_bound_with_features, place_span, sheet_name_key, workbook_name_key, Ast, ParseFeatures,
     ParsedFormula, StructuredRef, WrittenNames,
 };
@@ -111,7 +111,6 @@ use circular::Circular;
 use edit_state::{EditState, WriteMode};
 use edits::room::EditedCells;
 use edits::undo_record::UndoRecorder;
-use range_transfer::RangeSnapshot;
 use sheetwrite_base::Area;
 use sheetwrite_document::BlockParts;
 use storage_limits::StorageLimits;
@@ -218,37 +217,6 @@ impl CellStore {
 }
 
 impl CellStore {
-    pub fn snapshot_numbers(&self, snapshot: &RangeSnapshot) -> Vec<f64> {
-        snapshot
-            .kind
-            .iter()
-            .zip(&snapshot.payload)
-            .map(|(&kind, &payload)| {
-                if kind == KIND_ERROR {
-                    payload as f64
-                } else {
-                    payload_num(payload)
-                }
-            })
-            .collect()
-    }
-
-    pub fn snapshot_texts(&self, snapshot: &RangeSnapshot) -> Vec<String> {
-        snapshot
-            .payload
-            .iter()
-            .copied()
-            .map(|payload| {
-                let id = payload_str_id(payload);
-                if id == NO_STRING {
-                    String::new()
-                } else {
-                    string_from_pool(&snapshot.strings, id).unwrap_or_default()
-                }
-            })
-            .collect()
-    }
-
     pub fn is_paged(&self, sheet: u32) -> bool {
         let handle = SheetHandle::from_raw(sheet);
         self.sheets
@@ -444,6 +412,13 @@ impl CellStore {
     pub fn begin_mutation(&mut self) -> u64 {
         self.reset_recalculation();
         self.edit.begin_edit()
+    }
+
+    /// Begins an undo or redo and returns its revision. No limit of unsaved cells stops
+    /// it, since it only writes cells that the step's edit wrote.
+    pub fn begin_history_step(&mut self) -> u64 {
+        self.reset_recalculation();
+        self.edit.begin_history_step()
     }
 
     /// Begins an edit that takes back what a refused one wrote, so no limit of unsaved

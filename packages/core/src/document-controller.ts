@@ -65,6 +65,7 @@ import { storeEngine } from "./store/engine-registry.js";
 import type { MoveCellsOperation } from "./store/move-cells.js";
 import { normalizedRange, rangesIntersect } from "./store/ranges.js";
 import type { UnloadedIssue } from "./store/unloaded-cells.js";
+import { awaitingFormulaRestores, spanFormulaRestores } from "./tab-edit-formulas.js";
 import {
   type GridTransactionAdmissionDecision,
   setTransactionReplayRollback,
@@ -115,7 +116,7 @@ export interface DocumentControllerOptions {
    */
   fitPivotOutputs?: (applied: readonly DocumentOp[]) => DocumentOp[];
   onMutationRejected: (issues: MutationIssue[]) => void;
-  onUnloadedRefused?: (issue: UnloadedIssue, reason: CommitReason) => void;
+  onEditRefused?: (issues: readonly MutationIssue[], reason: CommitReason) => void;
   /**
    * Called after an undo or redo applies, with the operations it applied and
    * the step: its direction and its name, such as "Paste".
@@ -344,8 +345,7 @@ export class DocumentController {
 
       if (outcome.status === "rejected") {
         this.options.onMutationRejected(outcome.issues);
-        const unloaded = outcome.issues.find((issue) => issue.kind === "incomplete-data");
-        if (unloaded) this.options.onUnloadedRefused?.(unloaded, reason);
+        this.options.onEditRefused?.(outcome.issues, reason);
       }
 
       return outcome;
@@ -770,7 +770,11 @@ export class DocumentController {
         return [{ op: "addMerge", sheet: patch.sheet, merge: patch.merge }];
 
       case "addSheet":
-        return [{ op: "removeSheet", sheet: patch.sheet.id }];
+        return [
+          { op: "removeSheet", sheet: patch.sheet.id },
+          ...awaitingFormulaRestores(this.options.store, patch.sheet.name, cells),
+          ...removedSheetRestores(this.options.store.getWorkbook(), patch.sheet),
+        ];
 
       case "removeSheet": {
         const snapshot = this.sheet_snapshot(patch.sheet, cells);
@@ -787,10 +791,10 @@ export class DocumentController {
       case "renameSheet": {
         const sheet = this.sheet_by_id(patch.sheet);
         if (!sheet) return [];
-        const { sheets } = this.options.store.getWorkbook();
         return [
           { op: "renameSheet", sheet: patch.sheet, name: sheet.name },
-          ...renamedSheetRestores(sheets, sheet.name, patch.name),
+          ...awaitingFormulaRestores(this.options.store, patch.name, cells),
+          ...renamedSheetRestores(this.options.store.getWorkbook(), sheet.name, patch.name),
         ];
       }
 
@@ -803,7 +807,7 @@ export class DocumentController {
         // sources again after moving back restores the text exactly.
         return [
           { op: "moveSheet", sheet: patch.sheet, to: from },
-          ...this.snapshot_span_formulas(cells),
+          ...spanFormulaRestores(this.options.store, cells),
         ];
       }
 
@@ -1385,14 +1389,6 @@ export class DocumentController {
     return patches;
   }
 
-  private snapshot_span_formulas(cells: HistoryCells): DocumentOp[] {
-    const engine = storeEngine(this.options.store);
-    if (!engine) return [];
-    return this.options.store
-      .getWorkbook()
-      .sheets.flatMap(({ id }) => cells.cells(id, engine.sheetSpanFormulaCells(id)));
-  }
-
   /** What moves the steps past a peer's edits; a deleted anchor falls back inside the sheet as it stood after its own edit. */
   private history_moves(
     patches: readonly DocumentOp[],
@@ -1613,7 +1609,7 @@ export class DocumentController {
 
   refuseUnloaded(issue: UnloadedIssue, reason: CommitReason): ApplyTransactionResult {
     this.options.onMutationRejected([issue]);
-    this.options.onUnloadedRefused?.(issue, reason);
+    this.options.onEditRefused?.([issue], reason);
     return { status: "rejected", epoch: this.options.epoch(), issues: [issue] };
   }
 

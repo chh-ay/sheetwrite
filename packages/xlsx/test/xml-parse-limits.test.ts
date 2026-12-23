@@ -1,12 +1,10 @@
 import { describe, expect, it } from "bun:test";
 
 import { createCodecContext } from "../src/resources.js";
-import { parseXml, parseXmlChunks, type XmlElement } from "../src/xml.js";
+import { parseXml, type XmlElement } from "../src/xml.js";
 
 const ENCODER = new TextEncoder();
 const PART = "xl/test.xml";
-
-type Parser = (xml: string, maxXmlTextBytes?: number) => Promise<XmlElement>;
 
 function context(max_xml_text_bytes?: number) {
   return createCodecContext(
@@ -17,25 +15,10 @@ function context(max_xml_text_bytes?: number) {
   );
 }
 
-/** One byte per chunk, so chunk ends fall inside characters, entities and tags. */
-async function* byte_chunks(bytes: Uint8Array): AsyncGenerator<Uint8Array> {
-  for (let index = 0; index < bytes.length; index++) yield bytes.subarray(index, index + 1);
-}
+const parse = async (xml: string, max_xml_text_bytes?: number): Promise<XmlElement> =>
+  parseXml(ENCODER.encode(xml), PART, context(max_xml_text_bytes));
 
-const parsers: [name: string, parse: Parser][] = [
-  ["parseXml", async (xml, limit) => parseXml(ENCODER.encode(xml), PART, context(limit))],
-  [
-    "parseXmlChunks",
-    (xml, limit) =>
-      parseXmlChunks(byte_chunks(ENCODER.encode(xml)), PART, context(limit), {
-        parent: "none",
-        parentIsRoot: true,
-        child: () => {},
-      }),
-  ],
-];
-
-describe.each(parsers)("%s limits and entities", (_name, parse) => {
+describe("parseXml limits and entities", () => {
   it("accepts text of exactly maxXmlTextBytes UTF-8 bytes and rejects one byte more", async () => {
     // "a&é😀b": 1 + 1 + 2 + 4 + 1 = 9 bytes in three text pieces.
     const xml = "<r>a&amp;é<![CDATA[😀]]>b</r>";

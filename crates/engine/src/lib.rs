@@ -107,6 +107,7 @@ pub use eval::custom::CustomArgument;
 pub use eval::custom::CustomCallOrigin;
 pub use eval::custom::CustomFunction;
 pub use eval::custom::CustomImplementation;
+pub use eval::needed_code::request_code_of;
 pub use families::{set_resident_families, take_pending_families};
 pub use formula_rewrite::formula_after_edit;
 pub use formula_rewrite::line_edits;

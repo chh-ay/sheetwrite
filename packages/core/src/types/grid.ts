@@ -1,6 +1,7 @@
 // Grid configuration, events, actions, search, and imperative API contracts.
 // No runtime values live here.
 
+import type { EngineFamily } from "../engine.js";
 import type { SheetwriteError } from "../errors.js";
 import type { ResolvedHyperlinkTarget } from "../hyperlink.js";
 import type { IconName } from "../icons/icon-names.js";
@@ -1507,6 +1508,14 @@ export interface GridEvents {
    * `await initSheetwrite()` and create a new grid from a saved document.
    */
   "engine-failed": { error: SheetwriteError };
+  /**
+   * Engine families that cells wait for can't be loaded, for example without a
+   * network: `error.cause` tells why. Emitted once per outage, after a few
+   * tries; until then and after it the formulas that need them are
+   * `#GETTING_DATA`. Sheetwrite tries again when the browser is back online and
+   * at the next edit, and the formulas then calculate by themselves.
+   */
+  "engine-family-error": { families: readonly EngineFamily[]; error: SheetwriteError };
   /**
    * The user changed keys in the Keyboard shortcuts dialog. `bindings` holds
    * every action whose keys differ from Excel's defaults (`{}` after Reset

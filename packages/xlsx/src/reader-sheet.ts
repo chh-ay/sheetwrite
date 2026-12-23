@@ -1,9 +1,15 @@
 import type { SheetSnapshot, SheetSplit } from "@sheetwrite/core";
-import { MAX_HYPERLINK_DISPLAY_LENGTH, MAX_VALIDATION_RULES } from "@sheetwrite/core/codec";
+import {
+  MAX_HYPERLINK_DISPLAY_LENGTH,
+  MAX_VALIDATION_RULES,
+  type XlsxCells,
+  type XlsxRowRun,
+} from "@sheetwrite/core/codec";
 
 import { type CellRect, parseCellReference } from "./cell-reference.js";
 import {
   FULL_ZOOM_PERCENT,
+  MAIN_NAMESPACES,
   MAX_ZOOM_PERCENT,
   MIN_ZOOM_PERCENT,
   TWIPS_PER_PIXEL,
@@ -11,17 +17,17 @@ import {
 import { OpcPackage, relationshipTypeMatches } from "./opc.js";
 import { isRetainedRelationship } from "./preservation.js";
 import { parseAutoFilter, rowMetaShownByFilter } from "./reader-autofilter.js";
+import { valueCells, warnOldArrays } from "./reader-cells.js";
 import { parseColumns } from "./reader-columns.js";
 import { parseComments } from "./reader-comments.js";
 import { parseHyperlinks } from "./reader-hyperlinks.js";
-import { ingestWorksheetRows } from "./reader-rows.js";
 import { hasConditionalFormats, parseConditionalFormats, parseValidation } from "./reader-rules.js";
 import { parseTables, parseSortState } from "./reader-tables.js";
 import type { ParsedSheet, WorkbookSheetReference, ReaderResourceUsage } from "./reader-types.js";
 import { readerFailure, parseRange } from "./reader-values.js";
 import { assertResource, emitWarning, type XlsxCodecContext } from "./resources.js";
 import { ParsedStyles } from "./styles.js";
-import { xmlAttribute, xmlBoolean, xmlChild, xmlChildren } from "./xml.js";
+import { assertXmlRoot, parseXml, xmlAttribute, xmlBoolean, xmlChild, xmlChildren } from "./xml.js";
 
 type RowGroups = NonNullable<SheetSnapshot["rowGroups"]>;
 
@@ -71,41 +77,73 @@ function outline_row_groups(
   return groups;
 }
 
-/** Assemble non-row worksheet metadata after the row stream is released. */
-export async function parseSheet(
+type RowMeta = NonNullable<SheetSnapshot["rowMeta"]>;
+
+interface SheetRows {
+  readonly rowMeta: RowMeta;
+  readonly outlineLevels: ReadonlyMap<number, number>;
+  readonly collapsedRows: ReadonlySet<number>;
+  /** The last row that the file sets anything for, or -1. */
+  readonly maxRow: number;
+}
+
+function sheet_rows(runs: readonly XlsxRowRun[], context: XlsxCodecContext): SheetRows {
+  const row_meta: RowMeta = [];
+  const outline_levels = new Map<number, number>();
+  const collapsed_rows = new Set<number>();
+  let max_row = -1;
+  for (const run of runs) {
+    assertResource(context, "maxRowsPerSheet", run.last + 1);
+    max_row = Math.max(max_row, run.last);
+    const has_height = run.hasOwnHeight && run.height !== undefined && run.height > 0;
+    for (let row = run.first; row <= run.last; row++) {
+      if (run.outlineLevel > 0) outline_levels.set(row, run.outlineLevel);
+      if (run.isCollapsed) collapsed_rows.add(row);
+      if (!has_height && !run.isHidden) continue;
+      row_meta.push([
+        row,
+        {
+          ...(has_height ? { height: ((run.height ?? 0) * 96) / 72 } : {}),
+          ...(run.isHidden ? { hidden: true } : {}),
+        },
+      ]);
+    }
+  }
+
+  return {
+    rowMeta: row_meta,
+    outlineLevels: outline_levels,
+    collapsedRows: collapsed_rows,
+    maxRow: max_row,
+  };
+}
+
+/** What a sheet holds beside its cells, which `cells` has already read. */
+export function parseSheet(
   packageFile: OpcPackage,
   reference: WorkbookSheetReference,
+  cells: XlsxCells,
+  place: number,
   styles: ParsedStyles,
-  sharedStrings: readonly string[],
   context: XlsxCodecContext,
   usage: ReaderResourceUsage,
   date1904: boolean,
-): Promise<ParsedSheet> {
+): ParsedSheet {
+  const part = reference.relationship.target;
+  const root = parseXml(cells.takeMarkup(place), part, context);
+  assertXmlRoot(root, "worksheet", MAIN_NAMESPACES, part);
   const {
-    root,
-    cells,
-    cellStyles: cell_styles,
-    columnCells: column_cells,
-    sharedFormulas: shared_formulas,
-    dynamicArrays: dynamic_arrays,
-    spillHolders: spill_holders,
-    savedValues: saved_values,
     rowMeta: row_meta,
     outlineLevels: outline_levels,
     collapsedRows: collapsed_rows,
     maxRow: row_maximum,
-    maxCol: col_maximum,
-  } = await ingestWorksheetRows(
-    packageFile,
-    reference,
-    styles,
-    sharedStrings,
-    context,
-    usage,
-    date1904,
-  );
-  let max_row = row_maximum;
-  let max_col = col_maximum;
+  } = sheet_rows(cells.rowRuns(place), context);
+  const cell_count = cells.cellCounts()[place] ?? 0;
+  const size = cell_count === 0 ? undefined : cells.sheetSizes()[place];
+  let max_row = Math.max(row_maximum, (size?.rows ?? 0) - 1);
+  let max_col = (size?.columns ?? 0) - 1;
+  const values_in = (area: CellRect) => valueCells(cells, place, area, styles);
+  warnOldArrays(cells, place, reference.name, context);
 
   const dimension = xmlAttribute(
     xmlChild(root, "dimension") ?? {
@@ -257,26 +295,14 @@ export async function parseSheet(
   const relationships = packageFile.relationships(reference.relationship.target);
   const hyperlink_collection = xmlChild(root, "hyperlinks");
   const hyperlinks = parseHyperlinks(hyperlink_collection, relationships, reference.name, context);
-  let missing_displays: Map<string, number[]> | undefined;
   for (const [index, hyperlink] of hyperlinks.entries()) {
     if (hyperlink.display !== undefined) continue;
-    missing_displays ??= new Map();
-    const key = `${hyperlink.range.start.row}:${hyperlink.range.start.col}`;
-    const indices = missing_displays.get(key) ?? [];
-    indices.push(index);
-    missing_displays.set(key, indices);
-  }
-  if (missing_displays) {
-    for (const cell of cells) {
-      const indices = missing_displays.get(`${cell.rowOffset}:${cell.colOffset}`);
-      if (!indices || cell.value.kind !== "literal" || cell.value.value === null) continue;
-      const display = String(cell.value.value);
-      if (display.length > MAX_HYPERLINK_DISPLAY_LENGTH) continue;
-      for (const index of indices) {
-        const hyperlink = hyperlinks[index];
-        if (hyperlink) hyperlinks[index] = { ...hyperlink, display };
-      }
-    }
+    const { row, col } = hyperlink.range.start;
+    const [cell] = values_in({ r0: row, c0: col, r1: row, c1: col });
+    if (cell?.value.kind !== "literal" || cell.value.value === null) continue;
+    const display = String(cell.value.value);
+    if (display.length > MAX_HYPERLINK_DISPLAY_LENGTH) continue;
+    hyperlinks[index] = { ...hyperlink, display };
   }
   for (const hyperlink of hyperlinks) {
     max_row = Math.max(max_row, hyperlink.range.end.row);
@@ -346,13 +372,10 @@ export async function parseSheet(
     name: reference.name,
     state: reference.state,
     part: reference.relationship.target,
-    cells,
-    cellStyles: cell_styles,
-    columnCells: column_cells,
-    sharedFormulas: shared_formulas,
-    dynamicArrays: dynamic_arrays,
-    spillHolders: spill_holders,
-    savedValues: saved_values,
+    place,
+    cellCount: cell_count,
+    valuesIn: values_in,
+    columnFormats: cells.columnFormats(place),
     // Excel freezes panes past the used range, as on an empty sheet with its top row frozen.
     rowCount: Math.max(0, max_row + 1, frozen_rows),
     columnCount: Math.max(1, max_col + 1, frozen_cols),
@@ -376,6 +399,7 @@ export async function parseSheet(
     hasUnsupportedValidation: Boolean(validation_collection && validations.length === 0),
     tables,
     hasConditionalFormatting: hasConditionalFormats(root),
+    spillHolders: cells.spillHolders(place),
     hasRowOutlines: outline_levels.size > 0,
     hasProtection: Boolean(xmlChild(root, "sheetProtection")),
     hasValidationCollection: Boolean(validation_collection),

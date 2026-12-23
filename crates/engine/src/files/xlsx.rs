@@ -1,6 +1,7 @@
 //! Excel workbooks to sheets. The whole file is read first, into loads that nothing else sees; only
 //! then does the store change, all at once.
 
+mod called_functions;
 mod cell_values;
 mod date_shift;
 #[cfg(test)]
@@ -11,25 +12,36 @@ mod linked_workbooks;
 #[cfg(test)]
 mod loading_tests;
 mod names;
+mod outside_data;
+#[cfg(test)]
+mod outside_data_tests;
 mod reach;
 mod sheet;
 mod sheet_size;
+mod spill_room;
 mod tables;
 #[cfg(test)]
 mod test_workbook;
 
 use std::io::{Read, Seek};
 
-use sheetwrite_base::a1_notation::{
-    sheet_name_needs_quotes, write_column_letters, write_sheet_name,
-};
-use sheetwrite_xlsx::{DefinedName, Limits, Table, WorkbookReader};
+pub use crate::store::bulk_load::LoadRefusal;
+use sheetwrite_base::a1_notation::write_column_letters;
+use sheetwrite_base::Area;
+pub use sheetwrite_xlsx::Limits;
+pub use sheetwrite_xlsx::Problem;
+pub use sheetwrite_xlsx::ProblemKind;
+use sheetwrite_xlsx::{DefinedName, RowSettings, Table, WorkbookReader};
 
 use self::date_shift::DateShift;
+use self::formulas::{SheetFormulas, SheetTable};
 use self::linked_workbooks::LinkedWorkbooks;
 use self::reach::{widen, Reach};
 use self::sheet::LoadedSheet;
-use crate::store::bulk_load::LoadRefusal;
+use self::spill_room::make_room_for_spills;
+use crate::convert::usize_from_u32;
+use crate::families::Module;
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::CellKey;
 
@@ -53,12 +65,12 @@ pub struct ImportOptions {
     /// Rows times columns of one sheet.
     pub cells_max: usize,
     pub limits: Limits,
+    /// For a caller that reads what the engine doesn't: see [`LoadedWorkbook::take_markup`].
+    pub keeps_markup: bool,
 }
 
-fn spell_cell(sheet: &str, (row, column): CellKey) -> String {
+fn spell_cell((row, column): CellKey) -> String {
     let mut text = String::new();
-    write_sheet_name(sheet, sheet_name_needs_quotes(sheet), &mut text);
-    text.push('!');
     write_column_letters(column, &mut text);
     text.push_str(&(row + 1).to_string());
     text
@@ -75,9 +87,36 @@ pub enum LoadProblem {
     LinkedValues(String),
     /// Formulas read cells so far down or right of this sheet that they get `#REF!`.
     FarReference(String),
-    /// A formula that the engine can't read or calculate, by its sheet and cell, such as `Data!B7`.
-    /// The cell has the saved result.
-    Formula(String),
+    /// A spill on this sheet needs more blank cells than a file gets, so it shows `#SPILL!`.
+    SpillRoom(String),
+    /// A formula that the engine can't read or calculate. Its cell has the saved result, or the text
+    /// of the formula if the file has none.
+    Formula {
+        /// The name of its sheet.
+        sheet: String,
+        /// Such as `B7`.
+        cell: String,
+        text: String,
+    },
+}
+
+/// A cell with a value and no formula, before any store has it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FoundCell {
+    /// Row and column.
+    pub at: (u32, u32),
+    /// The number of its cell format in the file.
+    pub format: u32,
+    pub value: FoundValue,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum FoundValue {
+    Number(f64),
+    Bool(bool),
+    Text(String),
+    /// As Excel shows it, such as `#DIV/0!`.
+    Error(&'static str),
 }
 
 #[derive(Debug)]
@@ -96,11 +135,15 @@ pub struct LoadedWorkbook {
     links: LinkedWorkbooks,
     format_count: u32,
     cells_max: usize,
+    problems: Vec<Problem>,
 }
 
 impl LoadedWorkbook {
     pub fn read<F: Read + Seek>(file: F, options: &ImportOptions) -> Result<Self, ImportError> {
         let mut workbook = WorkbookReader::open(file, &options.limits)?;
+        if options.keeps_markup {
+            workbook.keep_sheet_markup();
+        }
         let names: Vec<String> = workbook
             .sheets()
             .iter()
@@ -112,8 +155,18 @@ impl LoadedWorkbook {
         let mut sheets = Vec::with_capacity(names.len());
         for (index, name) in names.into_iter().enumerate() {
             let mut sheet = LoadedSheet::new(name, options.cells_max);
+            let on_sheet = workbook
+                .tables()
+                .iter()
+                .filter(|table| table.sheet == index);
+            let sheet_tables: Vec<_> = on_sheet
+                .map(|table| SheetTable {
+                    name: table.name.clone(),
+                    area: table.area,
+                })
+                .collect();
             if let Some(mut reader) = workbook.sheet(index)? {
-                sheet.read(&mut reader, &links, &dates)?;
+                sheet.read_family(&mut reader, &links, &sheet_tables, &dates)?;
             }
 
             let tables = workbook.tables().iter();
@@ -132,7 +185,89 @@ impl LoadedWorkbook {
             links,
             format_count: workbook.cell_format_count(),
             cells_max: options.cells_max,
+            problems: workbook.problems().copied().collect(),
         })
+    }
+
+    pub fn sheet_names(&self) -> impl Iterator<Item = &str> {
+        self.sheets.iter().map(LoadedSheet::name)
+    }
+
+    /// Rows and columns of each sheet.
+    pub fn sheet_sizes(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
+        self.sheets.iter().map(|sheet| {
+            let size = sheet.size();
+            (size.rows, size.columns)
+        })
+    }
+
+    /// What was read but couldn't be kept as the file has it, with the sheet it is on. `None` stands
+    /// for what belongs to no sheet, such as shared texts.
+    pub fn problems(&self) -> impl Iterator<Item = (Option<usize>, &Problem)> {
+        let shared = self.problems.iter().map(|problem| (None, problem));
+        let of_sheets = self.sheets.iter().enumerate().flat_map(|(index, sheet)| {
+            let problems = sheet.problems().iter();
+            problems.map(move |problem| (Some(index), problem))
+        });
+        shared.chain(of_sheets)
+    }
+
+    /// The first cells of a sheet's array formulas entered with Ctrl+Shift+Enter that fill several
+    /// cells, as row and column.
+    #[must_use]
+    pub fn old_arrays(&self, sheet: usize) -> &[(u32, u32)] {
+        self.sheets.get(sheet).map_or(&[], LoadedSheet::old_arrays)
+    }
+
+    /// The formulas of a sheet to mark as holders of the cells they spill into, as row and column:
+    /// they filled them, and one that comes first was saved as `#SPILL!`.
+    pub fn spill_holders(&self, sheet: usize) -> impl Iterator<Item = (u32, u32)> + '_ {
+        let sheets = self.sheets.get(sheet).into_iter();
+        sheets.flat_map(LoadedSheet::spill_holders)
+    }
+
+    /// How many cells of each sheet have a value, a formula or a format of their own.
+    pub fn cell_counts(&self) -> impl Iterator<Item = usize> + '_ {
+        self.sheets.iter().map(LoadedSheet::cell_count)
+    }
+
+    /// Each column of a sheet with each cell format that its cells have, in no fixed order.
+    pub fn column_formats(&self, sheet: usize) -> impl Iterator<Item = (u32, u32)> + '_ {
+        let sheets = self.sheets.get(sheet).into_iter();
+        sheets.flat_map(LoadedSheet::column_formats)
+    }
+
+    /// The settings of a sheet's rows; none if there is no such sheet.
+    #[must_use]
+    pub fn rows(&self, sheet: usize) -> &[RowSettings] {
+        self.sheets.get(sheet).map_or(&[], LoadedSheet::rows)
+    }
+
+    /// The values in an area of a sheet, in no fixed order.
+    #[must_use]
+    pub fn values_in(&self, sheet: usize, area: Area) -> Vec<FoundCell> {
+        let sheets = self.sheets.get(sheet).into_iter();
+        sheets.flat_map(|loaded| loaded.values_in(area)).collect()
+    }
+
+    /// The part of a sheet without its rows. Empty the second time, and without `keeps_markup`.
+    pub fn take_markup(&mut self, sheet: usize) -> Vec<u8> {
+        let loaded = self.sheets.get_mut(sheet);
+        loaded.map(LoadedSheet::take_markup).unwrap_or_default()
+    }
+
+    /// The bits of the engine modules to load before the cells go to a store: how far a spill
+    /// reaches has to be known then. 0 without an array formula, since no other formula spills.
+    #[must_use]
+    pub fn modules_for_spills(&self) -> u32 {
+        let formulas = || self.sheets.iter().map(LoadedSheet::formulas);
+        if !formulas().any(SheetFormulas::has_arrays) {
+            return 0;
+        }
+
+        // Functions of the main module need these two for some arguments.
+        let always = Module::Array.bit() | Module::Math.bit();
+        formulas().fold(always, |modules, sheet| modules | sheet.modules())
     }
 
     /// How many styles [`Self::attach`] takes.
@@ -141,45 +276,99 @@ impl LoadedWorkbook {
         self.format_count
     }
 
-    /// Adds the sheets. `styles` has the store's style of each cell format of the file. After an
-    /// error the store has a part of the workbook, so it is of no more use.
+    /// Adds the sheets with all that formulas refer to, and fills them. `styles` has the store's
+    /// style of each cell format of the file. After an error the store has a part of the workbook,
+    /// so it is of no more use.
     pub fn attach(
         self,
         store: &mut CellStore,
         styles: &[u32],
     ) -> Result<AttachedWorkbook, ImportError> {
         store.begin_page_load();
-        let attached = self.attach_sheets(store, styles);
+        let mut problems = Vec::new();
+        let handles = self.add_sheets(store, &mut problems)?;
+        for (sheet, handle) in self.sheets.iter().zip(&handles) {
+            let holders: Vec<_> = sheet.spill_holders().collect();
+            store.open_spill_holders(*handle, &holders);
+        }
+
+        self.fill_family(store, &handles, styles, &mut problems)?;
         store.commit_sources();
-        attached
+        let short = make_room_for_spills(store, &handles);
+        problems.extend(short.into_iter().map(LoadProblem::SpillRoom));
+        Ok(AttachedWorkbook {
+            sheets: handles.iter().map(|handle| handle.raw()).collect(),
+            problems,
+        })
     }
 
-    fn attach_sheets(
-        self,
+    /// Fills sheets that the store has already, in the order of the file; `None` leaves one out.
+    /// They hold nothing yet, and names, tables and linked workbooks are there, so that formulas
+    /// bind. After an error the store has a part of the workbook, so it is of no more use.
+    pub fn fill(
+        mut self,
         store: &mut CellStore,
+        sheets: &[Option<u32>],
         styles: &[u32],
-    ) -> Result<AttachedWorkbook, ImportError> {
-        // What a formula can refer to is there before the first one is read, so that it binds.
+    ) -> Result<Vec<LoadProblem>, ImportError> {
+        let all = std::mem::take(&mut self.sheets).into_iter().zip(sheets);
+        let wanted =
+            all.filter_map(|(sheet, target)| Some((sheet, SheetHandle::from_raw((*target)?))));
+        let (loaded, handles): (Vec<_>, Vec<_>) = wanted.unzip();
+        self.sheets = loaded;
+        for (sheet, handle) in self.sheets.iter().zip(&handles) {
+            sheet.make_room(store, *handle)?;
+        }
+
+        let mut problems = Vec::new();
+        store.begin_page_load();
+        self.fill_family(store, &handles, styles, &mut problems)?;
+        store.commit_sources();
+        let short = make_room_for_spills(store, &handles);
+        problems.extend(short.into_iter().map(LoadProblem::SpillRoom));
+        Ok(problems)
+    }
+
+    fn add_sheets(
+        &self,
+        store: &mut CellStore,
+        problems: &mut Vec<LoadProblem>,
+    ) -> Result<Vec<SheetHandle>, ImportError> {
         let mut handles = Vec::with_capacity(self.sheets.len());
         for (index, sheet) in self.sheets.iter().enumerate() {
             handles.push(sheet.add_to(store, index)?);
         }
 
-        let mut problems = Vec::new();
-        let mut names = self.links.attach(store, &mut problems)?;
+        let mut names = self.links.attach(store, problems)?;
         names.extend(names::attach(
             &self.names,
             store,
             &handles,
             &self.links,
-            &mut problems,
+            problems,
         ));
         store.bind_inserted_names(&names);
-        tables::attach(&self.tables, store, &handles, &mut problems);
+        tables::attach(&self.tables, store, &handles, problems);
+        Ok(handles)
+    }
+
+    #[inline(never)]
+    fn fill_family(
+        self,
+        store: &mut CellStore,
+        handles: &[SheetHandle],
+        styles: &[u32],
+        problems: &mut Vec<LoadProblem>,
+    ) -> Result<(), ImportError> {
+        let formats = 0..self.format_count;
+        let style_of = |format: u32| styles.get(usize_from_u32(format)).copied();
+        let loaded_styles: Vec<u32> = std::iter::once(0)
+            .chain(formats.map(|format| style_of(format).unwrap_or(format)))
+            .collect();
 
         let last_set = self.sheets.iter().map(LoadedSheet::last_set_column);
         let set_columns: Vec<_> = last_set.collect();
-        let sheets = self.sheets.into_iter().zip(&handles);
+        let sheets = self.sheets.into_iter().zip(handles);
         let (contents, formulas): (Vec<_>, Vec<_>) = sheets
             .map(|(sheet, handle)| {
                 let (content, formulas) = sheet.into_parts();
@@ -187,32 +376,37 @@ impl LoadedWorkbook {
                 let bound = formulas.bind(store, *handle, styles, &mut unreadable);
 
                 let name = &store.tabs.names()[*handle];
-                let cells = unreadable.into_iter();
-                problems.extend(cells.map(|at| LoadProblem::Formula(spell_cell(name, at))));
+                let left_out = unreadable.into_iter();
+                problems.extend(left_out.map(|formula| LoadProblem::Formula {
+                    sheet: name.clone(),
+                    cell: spell_cell(formula.at),
+                    text: formula.text,
+                }));
                 (content, bound)
             })
             .unzip();
 
         // The sheets of the file have no cells yet, so none has to move.
         let reach = Reach::of(&formulas, store, self.cells_max);
-        reach.make_room(store, &mut problems);
+        reach.make_room(store, problems);
         let set = handles.iter().zip(set_columns);
         let last_columns = set.filter_map(|(handle, column)| Some((*handle, column?)));
         widen(store, last_columns);
 
-        for (content, handle) in contents.into_iter().zip(&handles) {
-            content.attach(store, *handle, styles);
+        for (content, handle) in contents.into_iter().zip(handles) {
+            let attached = content.attach(store, *handle, &loaded_styles);
+            attached.map_err(|refusal| {
+                let name = store.tabs.names()[*handle].clone();
+                ImportError::Sheet(name, refusal)
+            })?;
         }
 
-        for (loaded, handle) in formulas.into_iter().zip(&handles) {
+        for (loaded, handle) in formulas.into_iter().zip(handles) {
             for formula in loaded {
                 store.load_formula(*handle, formula);
             }
         }
 
-        Ok(AttachedWorkbook {
-            sheets: handles.iter().map(|handle| handle.raw()).collect(),
-            problems,
-        })
+        Ok(())
     }
 }

@@ -1,11 +1,8 @@
 import type {
-  CellBorders,
   CellHyperlink,
-  CellStyle,
   Column,
   ColumnFilter,
   SheetSnapshot,
-  SnapshotCell,
   WorkbookSnapshot,
   WorkbookTable,
 } from "@sheetwrite/core";
@@ -13,7 +10,7 @@ import { sheetNameKey, workbookTableNameKey } from "@sheetwrite/core/codec";
 
 import { columnWidthCharacters, columnWidthPixels } from "./format.js";
 import { columnFilters, snapshotAutoFilter } from "./reader-autofilter.js";
-import { columnFromParsed, cellNumberFormatOverride } from "./reader-columns.js";
+import { columnFromParsed } from "./reader-columns.js";
 import {
   claimSidecarSheets,
   uniqueSheetId,
@@ -25,24 +22,6 @@ import { readerFailure } from "./reader-values.js";
 import { claimColumnKey, extendSheet } from "./reader-workbook.js";
 import { assertResource, checkAbort, emitWarning, type XlsxCodecContext } from "./resources.js";
 import { ParsedStyles } from "./styles.js";
-
-/**
- * Copy a parsed style and its border records for one cell. It uses
- * `Object.assign` onto a new object, not object spread: on the bench corpus,
- * per-cell copies made with spread raise the import peak RSS by about 20 MiB.
- */
-function copy_cell_style(source: CellStyle): CellStyle {
-  const copy: CellStyle = Object.assign({}, source);
-  if (source.border) {
-    const borders: CellBorders = Object.assign({}, source.border);
-    for (const side of ["all", "top", "right", "bottom", "left"] as const) {
-      const border = source.border[side];
-      if (border) borders[side] = Object.assign({}, border);
-    }
-    copy.border = borders;
-  }
-  return copy;
-}
 
 function snapshot_columns(
   source: ParsedSheet,
@@ -95,7 +74,7 @@ function snapshot_columns(
     // A `text` column is General in Excel (see `writer-sheet.ts`), so cells
     // without a format leave its type to the metadata.
     const unformatted = native_column.type === "general" && !native_column.numberFormat;
-    if (source.columnCells.has(col) && !(unformatted && column.type === "text")) {
+    if (source.columnFormats.has(col) && !(unformatted && column.type === "text")) {
       column.type = native_column.type;
       if (native_column.numberFormat) column.numberFormat = native_column.numberFormat;
       else delete column.numberFormat;
@@ -104,41 +83,6 @@ function snapshot_columns(
     columns.push(column);
   }
   return columns;
-}
-
-function style_snapshot_cells(
-  source: ParsedSheet,
-  columns: readonly Column[],
-  styles: ParsedStyles,
-) {
-  // The parsed cells become the snapshot's cells: each gets its own style copy
-  // now that every column default is known, and no second array is built.
-  const snapshot_cells = source.cells;
-  if (source.cellStyles.length !== snapshot_cells.length) {
-    throw new RangeError("Sheetwrite: XLSX cell styles and cells are out of step");
-  }
-  for (let index = 0; index < snapshot_cells.length; index++) {
-    const cell = snapshot_cells[index];
-    if (!cell) continue;
-    const record = styles.at(source.cellStyles.at(index));
-    let style = record.style ? copy_cell_style(record.style) : undefined;
-    // Native center is normally unset, but must override an inherited bottom.
-    if (
-      style?.verticalAlign === undefined &&
-      columns[cell.colOffset]?.cellStyle?.verticalAlign === "bottom"
-    ) {
-      style ??= {};
-      style.verticalAlign = "middle";
-    }
-    const number_format = cellNumberFormatOverride(
-      record,
-      cell.value,
-      columns[cell.colOffset]?.numberFormat,
-    );
-    const cell_style = number_format ? { ...style, numberFormat: number_format } : style;
-    if (cell_style) cell.style = cell_style;
-  }
-  return snapshot_cells;
 }
 
 function snapshot_validations(source: ParsedSheet, meta: SheetSnapshot | undefined, id: string) {
@@ -224,7 +168,7 @@ function snapshot_hyperlinks(
 function table_column_filters(
   native_table: ParsedSheet["tables"][number],
   meta_table: WorkbookTable | undefined,
-  cells: readonly SnapshotCell[],
+  values_in: ParsedSheet["valuesIn"],
   columns: readonly Column[],
   context: XlsxCodecContext,
 ): (ColumnFilter | undefined)[] {
@@ -251,7 +195,7 @@ function table_column_filters(
   for (const [col, filter] of columnFilters(
     native_table.filterColumns,
     body,
-    cells,
+    values_in,
     columns,
     context,
   )) {
@@ -266,7 +210,6 @@ function snapshot_tables(
   id: string,
   used_table_ids: Set<string>,
   used_table_names: Set<string>,
-  cells: readonly SnapshotCell[],
   columns: readonly Column[],
   context: XlsxCodecContext,
 ) {
@@ -283,7 +226,13 @@ function snapshot_tables(
     }
     used_table_ids.add(table_id);
     used_table_names.add(table_name_key);
-    const filters = table_column_filters(native_table, meta_table, cells, columns, context);
+    const filters = table_column_filters(
+      native_table,
+      meta_table,
+      source.valuesIn,
+      columns,
+      context,
+    );
     const { filterColumns: _parsed_filters, ...table } = native_table;
     return {
       ...structuredClone(table),
@@ -341,7 +290,6 @@ export function buildWorkbookSheets(
       source.tables.reduce((maximum, table) => Math.max(maximum, table.range.end.row + 1), 0),
     );
     assertResource(context, "maxRowsPerSheet", row_count);
-    const snapshot_cells = style_snapshot_cells(source, columns, styles);
     const validations = snapshot_validations(source, meta, id);
     const native_notes = source.notes.map((note) => ({
       addr: { sheet: id, row: note.row, col: note.col },
@@ -371,7 +319,6 @@ export function buildWorkbookSheets(
       id,
       used_table_ids,
       used_table_names,
-      snapshot_cells,
       columns,
       context,
     );
@@ -427,24 +374,13 @@ export function buildWorkbookSheets(
         source.autoFilter,
         meta,
         id,
-        snapshot_cells,
+        source.valuesIn,
         columns,
         row_count,
         context,
       ),
       ...(tables.length > 0 ? { tables } : {}),
-      cells:
-        snapshot_cells.length > 0
-          ? [
-              {
-                startRow: 0,
-                startCol: 0,
-                rowCount: row_count,
-                colCount: columns.length,
-                cells: snapshot_cells,
-              },
-            ]
-          : [],
+      cells: [],
     });
   }
   for (const owner of sheets) {

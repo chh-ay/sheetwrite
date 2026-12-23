@@ -1022,6 +1022,26 @@ export function image_path(phase, surface, state, theme, width, engine, extensio
   return file;
 }
 
+/** How long a page may take to answer a script; a frozen one never does. */
+const ANSWER_LIMIT_MS = 20_000;
+
+/** Settles as `answer` does, or fails when the page takes too long: Playwright waits for a frozen page without end. */
+export async function answer_in_time(answer) {
+  let timer;
+  const limit = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      const seconds = ANSWER_LIMIT_MS / 1_000;
+      reject(new Error(`the page is frozen: its scripts gave no answer within ${seconds} s`));
+    }, ANSWER_LIMIT_MS);
+  });
+
+  try {
+    return await Promise.race([answer, limit]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Two animation frames, so the last change has laid out and painted. */
 export function next_frames(page) {
   return page.evaluate(

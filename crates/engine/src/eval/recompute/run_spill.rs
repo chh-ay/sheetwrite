@@ -76,11 +76,15 @@ impl CellStore {
         self.start_formula(id, pass.results);
         pass.results.unfinished.forget_host_calls();
         let result = loop {
+            // One formula changes nothing that it reads.
+            let is_iterating = self.circular.is_iterating();
+            pass.results.set_final_inputs(!is_iterating);
             let mut run = EvalPass {
                 affected: pass.affected,
                 results: pass.results,
             };
             let result = self.run_anchor(anchor, &mut run, pass.settle);
+            pass.results.set_final_inputs(false);
             let unfinished = &mut pass.results.unfinished;
             if unfinished.is_run_complete() {
                 break Ok(result);

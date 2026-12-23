@@ -1,26 +1,27 @@
 {
-  "reason": "First load and primary: #2252's build in CI (584,861 B and 569,210 B) plus the 3,223 B that the next merge batch adds (the difference between two builds on one machine), plus the fixed headroom of 2,048 B that pull requests share. The growth is mostly the count of moved cells near the limit of unsaved cells (#2244) and the links from names to their users (#2247). The other modules keep the budgets they had.",
+  "reason": "First load, primary and xlsxImport: #2263's build in CI (584,155 B, 568,063 B and 104,008 B) plus the 5,831 B and 2,220 B that the next merge batch adds (the difference between two builds on one machine), plus the fixed headroom of 2,048 B that pull requests share. Most of the growth is the record of which of two overlapping spilled arrays holds a cell, in the engine and in the XLSX import (#2250), and lookups that index a list of formulas (#2245). The other modules keep the budgets they had.",
   "engine": {
-    "firstLoadBrotliBytes": 590132,
+    "firstLoadBrotliBytes": 592034,
     "modules": {
-      "primary": 574481,
+      "primary": 575942,
       "stats": 27472,
-      "finance": 19164,
+      "finance": 24291,
       "engineering": 15029,
       "math": 17796,
       "array": 23383,
       "lambda": 10653,
-      "text": 70798,
-      "dates": 4903,
+      "text": 63068,
+      "dates": 8217,
       "database": 5508,
       "pivot": 111361,
       "xlsx": 17931,
-      "memory": 39065,
+      "memory": 36781,
       "dax": 55536,
       "forecast": 22219,
       "csv": 35450,
       "objects": 117031,
-      "search": 12466
+      "search": 12466,
+      "xlsxImport": 108276
     }
   }
 }

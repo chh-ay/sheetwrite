@@ -64,7 +64,7 @@ fn attach(store: &mut CellStore, file: LoadedFile) -> SheetHandle {
     let (rows, columns) = file.size();
     let sheet = store.try_add_sheet(columns, rows).expect("the cells fit");
     let styles: Vec<u32> = (0..u32_from_usize(EntryFormat::ALL.len())).collect();
-    file.attach(store, sheet, &styles);
+    file.attach(store, sheet, &styles).expect("no cell is lost");
     store.commit_sources();
     sheet
 }

@@ -9,8 +9,8 @@ import { cellA1 } from "@sheetwrite/core/codec";
 
 import { parseCellReference } from "../src/cell-reference.js";
 import { createCodecContext } from "../src/resources.js";
-import { type SheetCell, sheetRowFromElement } from "../src/sheet-rows.js";
 import { parseXml, type XmlElement, xmlAttribute, xmlChild, xmlChildren } from "../src/xml.js";
+import { type SheetCell, sheetRowFromElement } from "./sheet-row.js";
 
 const CONTEXT = createCodecContext("import");
 const CONTENT_TYPE_PREFIX = "application/vnd.openxmlformats-officedocument.spreadsheetml.";
