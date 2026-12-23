@@ -3436,7 +3436,6 @@ function check_dependencies(value: unknown, path: string, errors: DocumentValida
     if (scope !== "layout" && scope !== "values") {
       invalid(errors, `${dependency_path}.scope`, "scope must be layout or values");
     }
-
     const digest = ownValue(dependency, "digest");
     if (digest === undefined && scope === "values") continue;
     if (typeof digest !== "string" || !/^[\da-f]{16}$/.test(digest)) {

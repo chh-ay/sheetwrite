@@ -34,7 +34,7 @@ import {
 } from "./formula.js";
 import { OpcPackage, relationshipTypeMatches } from "./opc.js";
 import { readPivotSlicers } from "./pivot-slicers.js";
-import { pivotsReadCells, readPivots } from "./pivot.js";
+import { readPivots } from "./pivot.js";
 import { capturePreserved } from "./preservation.js";
 import { buildWorkbookSheets } from "./reader-assembly.js";
 import { cellsForSnapshot, trimCellStyles } from "./reader-cells.js";
@@ -413,7 +413,11 @@ interface AssembledWorkbook {
   readonly cells?: SnapshotCells;
 }
 
-const MODEL_DATA = /powerpivot|model\+data/i;
+/**
+ * Pivots take the values they show from the sheet, and the formulas that name a pivot over a data
+ * model. The data model reads the columns of its tables.
+ */
+const PART_THAT_TAKES_CELLS = /\.pivotTable\+xml$|powerpivot|model\+data/i;
 
 /**
  * Whether a reader of this file takes cells from the snapshot. Each one that does is listed here;
@@ -424,10 +428,10 @@ function a_reader_takes_cells(
   metadata: readonly (SheetSnapshot | undefined)[],
 ): boolean {
   return (
-    pivotsReadCells(loaded.packageFile) ||
-    // The data model reads the columns of its tables.
     hasExcelDataModel(loaded.workbookRoot) ||
-    [...loaded.packageFile.contentTypes.values()].some((type) => MODEL_DATA.test(type)) ||
+    [...loaded.packageFile.contentTypes.values()].some((type) =>
+      PART_THAT_TAKES_CELLS.test(type),
+    ) ||
     // The hidden metadata has fields of single cells.
     metadata.some((sheet) => sheet?.cells.some((block) => block.cells.length > 0))
   );

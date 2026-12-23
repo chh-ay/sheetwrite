@@ -17,6 +17,7 @@ import { installCanvasTestStubs } from "@sheetwrite/core/testing";
 import { sheetwriteWorkbookBackend, xlsxAddon } from "../src/index.js";
 import { trimCellStyles } from "../src/reader-cells.js";
 import { openFile } from "./open-file.js";
+import { rawXlsx, worksheet } from "./raw-opc.js";
 import {
   book,
   collectWarnings,
@@ -76,7 +77,9 @@ it.each(FIXTURES)("opens %s as the document its snapshot loads", async (name) =>
 
 it("makes no JavaScript object for a cell of a file with a chart", async () => {
   const bytes = new Uint8Array(await fixture("preserve-WithChart.xlsx"));
-  const { snapshot, cells } = (await sheetwriteWorkbookBackend.readCheckedFile(new Blob([bytes])))();
+  const { snapshot, cells } = (
+    await sheetwriteWorkbookBackend.readCheckedFile(new Blob([bytes]))
+  )();
 
   try {
     const counts = cells?.cells.cellCounts() ?? [];
@@ -87,6 +90,19 @@ it("makes no JavaScript object for a cell of a file with a chart", async () => {
   } finally {
     cells?.cells.dispose();
   }
+});
+
+it("opens a file whose snapshot would be a longer text than the file may be", async () => {
+  // A cell in the last column gives the sheet 16,384 columns, each an object of the snapshot.
+  const row = '<sheetData><row r="1"><c r="XFD1"><v>1</v></c></row></sheetData>';
+  const bytes = new Uint8Array(rawXlsx({ sheets: [{ xml: worksheet(row) }] }));
+  const max = 100_000;
+  const options = { resourceLimits: { maxTotalUncompressedBytes: max } };
+
+  const check = await sheetwriteWorkbookBackend.readCheckedFile(new Blob([bytes]), options);
+  const { snapshot, cells } = check();
+  cells?.cells.dispose();
+  expect(JSON.stringify(snapshot).length).toBeGreaterThan(max);
 });
 
 it("keeps a chart it can't draw until a cell changes, also after the document was saved", async () => {
