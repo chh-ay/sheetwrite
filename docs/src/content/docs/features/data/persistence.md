@@ -72,7 +72,7 @@ const cells = snapshot.sheets
 
 Above that, store the snapshot without `JSON.stringify`, for example as an object in IndexedDB, or one sheet at a time.
 
-Opening needs the most memory, and the page waits until it's done. In our test with Bun, 4,000,000 numbers took 3 GB for a moment and 8,000,000 took 6 GB, which is more than a browser gives one page on many computers. Split documents of that size into several workbooks.
+Opening needs the most memory, and the page waits until it's done. In our test with Bun, the page's process took 1 GB for 4,000,000 numbers and 2 GB for 8,000,000, with the snapshot in it. Formulas and long texts take more. A browser gives one page only a few gigabytes on many computers, so split documents above that size into several workbooks.
 
 | Call | Behavior |
 | --- | --- |
