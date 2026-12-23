@@ -13,7 +13,7 @@ export function assertRoomToOpen(saved: CheckedSnapshot, open: () => void): void
   const engine = getEngine();
   // A sheet with few cells far apart can take memory for the places between them.
   const places = saved.snapshot.sheets.reduce(
-    (total, { rowCount, columns }) => total + rowCount * columns.length,
+    (total, sheet) => total + sheet.rowCount * sheet.columns.length,
     0,
   );
   if (!couldFillEngine(engine, saved.serializedBytes + places)) return;
