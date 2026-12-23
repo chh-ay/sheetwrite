@@ -6,6 +6,7 @@
 
 import { type BorderEdits, selectionBorderEditPatches } from "./border-edits.js";
 import { patternTileUrl } from "./cell-fill-paint.js";
+import { cellLook } from "./cell-look.js";
 import {
   isCellAlign,
   isCellVerticalAlign,
@@ -392,7 +393,6 @@ export function formatSelectionDialog(
   };
   const anchor = deps.anchorCell(focus.row, focus.col);
   const cell = cell_at(focus.row, focus.col);
-  const number_format = cell.style.numberFormat ?? deps.sheet().columns[anchor.col]?.numberFormat;
   const rects: SelRect[] = [];
   deps.selection().forEachRect((rect) => rects.push(rect));
   // The Border tab shows the lines of the first rectangle's corner cells, as a
@@ -412,7 +412,7 @@ export function formatSelectionDialog(
     columns: first.c1 > first.c0 && spans(first.r0, first.c1),
   };
   const input: FormatCellsInput = {
-    style: { ...cell.style, numberFormat: number_format },
+    style: cellLook(deps.sheet().columns[anchor.col], cell.style),
     sample: cell.resolved,
     font,
     lineColor: deps.theme().fg,

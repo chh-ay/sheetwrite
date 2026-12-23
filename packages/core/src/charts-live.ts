@@ -4,11 +4,11 @@
 // Nothing here runs for a store until a caller resolves or subscribes, so
 // workbooks without charts pay nothing.
 
+import { CellLooks } from "./cell-look.js";
 import { isChartLiteral, MAX_CHART_POINTS } from "./chart-definition.js";
 import { isDevelopmentBuild } from "./development-build.js";
 import type { StoreDataEngine } from "./store/data-engine.js";
 import { storeEngine } from "./store/engine-registry.js";
-import { cellNumberFormat } from "./style-in-column.js";
 import type { CellScalar } from "./types/cell.js";
 import type {
   ChartCategoryLevel,
@@ -165,13 +165,14 @@ function read_range(
   const values = new Array<CellScalar>(count);
   const formats = new Array<string | null>(count);
   const width = cols.length;
+  const looks = new CellLooks();
   for (let index = 0; index < count; index++) {
     values[index] = window.values[index] ?? null;
 
-    // The same precedence the grid paints with, so axis labels match the cells.
+    // The look the grid paints, so axis labels match the cells.
     const style = window.styles[window.styleIds[index] ?? 0];
     const column = sheet.columns[rect.c0 + (index % width)];
-    formats[index] = cellNumberFormat(style, column) ?? null;
+    formats[index] = looks.of(column, style).numberFormat ?? null;
   }
 
   const locale = sheet.columns[rect.c0]?.numberLocale ?? null;
@@ -591,12 +592,9 @@ function classify_patch(patch: DocumentOp, context: PatchContext): void {
       return;
 
     case "setColumn": {
-      const changed = patch.patch;
-      if (
-        changed.numberFormat !== undefined ||
-        changed.numberLocale !== undefined ||
-        changed.cellStyle !== undefined
-      ) {
+      // The view carries a column's number format and locale, not its other looks.
+      const changed = Object.keys(patch.patch);
+      if (changed.includes("numberFormat") || changed.includes("numberLocale")) {
         index.sources.get(patch.sheet)?.query(
           {
             sheet: patch.sheet,

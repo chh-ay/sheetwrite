@@ -330,7 +330,7 @@ it("reads each cell as the canvas shows it, in the cell's number format", () => 
         header: "Rate",
         type: "number",
         width: 80,
-        cellStyle: { numberFormat: "0.0%" },
+        numberFormat: "0.0%",
       },
       { key: "share", header: "Share", type: "general", width: 120 },
     ],

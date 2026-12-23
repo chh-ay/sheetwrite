@@ -6,6 +6,7 @@
 
 import { colToA1 } from "./a1.js";
 import { cellDisplayText } from "./cell-input.js";
+import { cellLook } from "./cell-look.js";
 import { storeEngine } from "./store/engine-registry.js";
 import { mergeCrossesFreeze, mergesOverlap } from "./store/ranges.js";
 import type { StyleActionsDeps } from "./style-actions.js";
@@ -142,8 +143,9 @@ function merge_values(deps: StyleActionsDeps, merge: MergeBounds): MergeValues {
 
       result.discarded += 1;
       if (result.listed.length === LISTED_VALUES) continue;
-      const format = styles[style_ids[index]!]?.numberFormat ?? columns[col]?.numberFormat;
-      const text = cellDisplayText(value, format);
+      const column = columns[col];
+      const { numberFormat: format } = cellLook(column, styles[style_ids[index]!]);
+      const text = cellDisplayText(value, format, column?.numberLocale);
       const shown =
         text.length > LISTED_TEXT_LENGTH ? `${text.slice(0, LISTED_TEXT_LENGTH - 1)}…` : text;
       const reference = `${colToA1(col)}${deps.toDataRow(row) + 1}`;
