@@ -7,7 +7,6 @@
 import { rangeA1, shiftA1Refs } from "./a1.js";
 import {
   cellAlign,
-  cellPadding,
   filterButtonHitRect,
   labelGlyphs,
   pivotExpandButtonHitRect,
@@ -1242,7 +1241,8 @@ export class InteractionSessions {
       font: fontFor(theme, style, this.deps.zoom()),
       color: style.color ?? theme.fg,
       decoration: lines.filter(Boolean).join(" ") || "none",
-      pad: cellPadding(this.deps.zoom()),
+      verticalAlign: style.verticalAlign,
+      zoom: this.deps.zoom(),
     };
   }
 

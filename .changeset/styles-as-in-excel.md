@@ -9,6 +9,7 @@ A style has Excel's properties, names and units, and XLSX files keep all of it: 
 
 - **Off stays off.** In a bold column, the Bold button can turn bold off for a cell. The same goes for italic, underline, strikethrough and wrap, also after saving, in XLSX files and after undo.
 - **A cell's format is whole, as in Excel.** A cell shows its own format, else its column's, else the workbook's `plainStyle`, and never a mix. `styleRange` and the ribbon start from what a cell shows, so making a cell bold keeps its column's fill.
+- **The cell editor shows text where the cell does.** In a tall row it was always in the middle, also over text at the top.
 - **Wrong styles are refused** with a message that names the field, such as "style.bold doesn't exist. In a style, it is font.bold."
 
 **Breaking:** the type `CellStyle` is gone; use `Style`. Sizes are in points, not pixels.

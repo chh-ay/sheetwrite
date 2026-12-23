@@ -5,7 +5,7 @@ use std::rc::Rc;
 use rustc_hash::FxHashMap;
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
 
-use crate::style::Style;
+use super::Style;
 
 /// A number means the same style for as long as the workbook is open, and nothing in
 /// another workbook.

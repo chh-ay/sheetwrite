@@ -17,13 +17,9 @@ import { formatColor } from "./number-colors.js";
 import { paintCornerCheck, paintRowCheckAt } from "./row-check-paint.js";
 import { farEdgeBand, type PaintDamage, scrollStrip } from "./scroll-strip.js";
 import { KIND_ERROR } from "./store/wire-tags.js";
+import { FONT_PX_RE, LINE_HEIGHT_EM, textBlockTop, VERTICAL_TEXT_PAD } from "./text-lines.js";
 import type { CellScalar } from "./types/cell.js";
-import type {
-  PaintedAlign,
-  PaintedLine,
-  PaintedStyle,
-  PaintedVerticalAlign,
-} from "./types/painted-style.js";
+import type { PaintedAlign, PaintedLine, PaintedStyle } from "./types/painted-style.js";
 import type { CellRenderer, RenderLayout, Theme, Viewport } from "./types/render.js";
 import type { PaintedWindow, VisibleWindowView, WindowNumbers } from "./types/store.js";
 
@@ -292,16 +288,9 @@ export function filterTextRight(cell: CellBox, zoom: number): number {
   return filterButtonRect(cell, zoom).x - FILTER_TEXT_GAP * zoom;
 }
 
-const FONT_PX_RE = /(\d+(?:\.\d+)?)px/;
 const FONT_WEIGHT_TOKEN_RE = /^(?:normal|bold|bolder|lighter|[1-9]\d{0,2}|1000)$/;
 const FONT_STYLE_TOKEN_RE = /^(?:normal|italic|oblique)$/;
 const FONT_ANGLE_TOKEN_RE = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:deg|grad|rad|turn)$/;
-
-/** Gap between a top- or bottom-aligned text block and the cell edge, unzoomed. */
-const VERTICAL_TEXT_PAD = 2;
-
-/** A text line's height, in ems of its font size. */
-const LINE_HEIGHT_EM = 1.2;
 
 // Border dash patterns, hoisted so paint_borders allocates no array per cell.
 const SOLID_DASH: number[] = [];
@@ -675,26 +664,6 @@ function layout_text_lines_into(
 /** Full wrapped layout for callers that need every line, such as auto row height. */
 export function layoutTextLines(ctx: Ctx, text: string, width: number): string[] {
   return layout_text_lines_into(ctx, text, width, Number.POSITIVE_INFINITY, []);
-}
-
-/**
- * Top edge of a text block `block_height` tall inside a cell at `y` of height
- * `h`. A block taller than the cell is top-anchored whatever the alignment, so
- * its first lines stay readable.
- */
-function text_block_top(
-  vertical_align: PaintedVerticalAlign,
-  y: number,
-  h: number,
-  block_height: number,
-  zoom: number,
-): number {
-  const free = h - block_height;
-  if (free <= 0) return y;
-  const pad = Math.min(VERTICAL_TEXT_PAD * zoom, free / 2);
-  if (vertical_align === "top") return y + pad;
-  if (vertical_align === "bottom") return y + free - pad;
-  return y + free / 2;
 }
 
 /**
@@ -1800,7 +1769,7 @@ function paint_text_mark(
   const cy =
     style.verticalAlign === "middle"
       ? box.y + box.h / 2
-      : text_block_top(style.verticalAlign, box.y, box.h, line_height, zoom) + line_height / 2;
+      : textBlockTop(style.verticalAlign, box.y, box.h, line_height, zoom) + line_height / 2;
   ctx.fillRect(left, Math.round(cy), width, 1);
 }
 
@@ -2009,7 +1978,7 @@ function paint_cell_content(
     const lines = layout_text_lines_into(ctx, text, available_text_width, max_lines, []);
     const block_height = lines.length * line_height;
     const first_cy =
-      text_block_top(effective.verticalAlign, y, h, block_height, zoom) + line_height / 2;
+      textBlockTop(effective.verticalAlign, y, h, block_height, zoom) + line_height / 2;
 
     for (let line = 0; line < lines.length; line++) {
       const cy = first_cy + line * line_height;
@@ -2041,7 +2010,7 @@ function paint_cell_content(
     const cy =
       effective.verticalAlign === "middle"
         ? y + h / 2
-        : text_block_top(effective.verticalAlign, y, h, line_height, zoom) + line_height / 2;
+        : textBlockTop(effective.verticalAlign, y, h, line_height, zoom) + line_height / 2;
     // A filter header's text clips at its text box, the gap before the button.
     if (text_right !== undefined) text_clip_w = Math.min(text_clip_w, text_right - text_clip_x);
     clip_cell(ctx, text_clip_x, y, text_clip_w, h);
@@ -2170,7 +2139,7 @@ const TEXT_PAINT_KIT: TextPaintKit = {
   clip: clip_cell,
   layoutLines: (ctx, text, width, max_lines) =>
     layout_text_lines_into(ctx, text, width, max_lines, []),
-  blockTop: text_block_top,
+  blockTop: textBlockTop,
   // The painter draws in a cell's unmirrored space (see paint_cell_content).
   fillAligned: (ctx, text, align, x, w, cy, pad) =>
     fill_aligned_text(ctx, text, align, x, w, cy, pad, 0),

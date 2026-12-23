@@ -11,6 +11,7 @@ mod number_format;
 mod painted;
 mod painted_json;
 mod protection;
+mod table;
 mod whole_format;
 
 pub use alignment::Alignment;
@@ -53,6 +54,8 @@ pub use painted::PaintedDash;
 pub use painted::PaintedLine;
 pub use painted::ThemePalette;
 pub use protection::CellProtection;
+pub use table::StyleId;
+pub use table::StyleTable;
 
 use crate::record::record;
 
