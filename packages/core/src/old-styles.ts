@@ -174,11 +174,14 @@ export function columnStyleOfOld(style: unknown): unknown {
   return changeOfOldStyle({ verticalAlign: "middle", ...style });
 }
 
+/** What a linked cell showed under every format. */
+const LINK_LOOK = { color: "#0563c1", underline: true };
+
 /**
  * The whole format of a cell in `column`, both as they were saved, or nothing for a cell
  * that shows its column's.
  */
-export function cellStyleOfOld(style: unknown, column: unknown): unknown {
+export function cellStyleOfOld(style: unknown, column: unknown, is_linked = false): unknown {
   if (!is_fields(style)) return style;
   if (Object.keys(style).length === 0) return undefined;
   if (!isOldStyle(style)) return style;
@@ -186,6 +189,7 @@ export function cellStyleOfOld(style: unknown, column: unknown): unknown {
   const { cellStyle: column_style, numberFormat: code } = is_fields(column) ? column : {};
   const under = ownValue(style, "ignoresColumn") === true ? undefined : column_style;
   return columnStyleOfOld({
+    ...(is_linked ? LINK_LOOK : {}),
     ...(code === undefined ? {} : { numberFormat: code }),
     ...(is_fields(under) ? under : {}),
     ...style,

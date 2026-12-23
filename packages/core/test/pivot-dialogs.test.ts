@@ -58,7 +58,16 @@ function grid_with_pivots() {
         resolved: col === 0 ? (row % 2 === 1 ? "East" : "West") : row,
         style: null,
       }),
-      getVisibleWindow: () => ({ styleIds: Uint32Array.of(0), styles: [PLAIN_LOOK] }),
+      getVisibleWindow: (
+        _sheet: string,
+        { start, end }: { start: number; end: number },
+        cols: readonly number[],
+      ) => {
+        const values = Array.from({ length: end - start }, (_, at) =>
+          cols.map((col) => (col === 0 ? ((start + at) % 2 === 1 ? "East" : "West") : start + at)),
+        ).flat();
+        return { values, styleIds: new Uint32Array(values.length), styles: [PLAIN_LOOK] };
+      },
     },
   } as unknown as Grid;
   registerDialogHost(

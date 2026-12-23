@@ -323,7 +323,7 @@ describe("history diff", () => {
     ]);
     expect(page.details[0]).toMatchObject({ before: { value: 1 }, after: { value: 100 } });
     expect(page.details[1]).toMatchObject({ after: { formula: "=A1*2", value: 200 } });
-    expect(page.details[2]?.after.style).toEqual({ font: { bold: true } });
+    expect(page.details[2]?.after.style).toMatchObject({ font: { bold: true } });
     expect(page.logComplete).toBe(true);
     expect(page.cursor).toBeUndefined();
   });

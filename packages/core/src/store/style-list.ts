@@ -12,6 +12,9 @@ export const NOT_LISTED = 0;
 /** The place has a format of its own, and it is the workbook's plain one. */
 const PLAIN = 1;
 
+/** What a linked cell shows over its column's format while it has none of its own. */
+export const LINK_STYLE: Style = { font: { color: "#0563c1", underline: "single" } };
+
 /** A column's number, for as long as the column has these two. */
 interface ColumnNumber {
   readonly style: Style | undefined;

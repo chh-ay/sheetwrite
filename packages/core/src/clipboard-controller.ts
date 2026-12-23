@@ -57,6 +57,7 @@ import type {
   CellHyperlink,
   CellScalar,
   CellValue,
+  Column,
 } from "./types/cell.js";
 import type { CellAddress, Range, SheetId } from "./types/coordinates.js";
 import type {
@@ -260,7 +261,7 @@ function limited<T>(parse: () => T): T | PasteTooLargeError {
  * The token at the start of a payload `clipboard_json` wrote, which writes it
  * second, after the version.
  */
-const PAYLOAD_TOKEN = /^\{"version":3,"token":"([^"\\]{16,256})"/u;
+const PAYLOAD_TOKEN = /^\{"version":4,"token":"([^"\\]{16,256})"/u;
 /** How much of a payload holds its token. */
 const PAYLOAD_TOKEN_PREFIX = 300;
 
@@ -2272,7 +2273,8 @@ export class ClipboardController {
       for (let c = rect.c0; c <= rect.c1; c++) {
         const merge = r === null ? null : this.deps.mergeAnchorAt(r, c);
         if (merge && (merge.r0 !== r || merge.c0 !== c)) {
-          cell_line.push({ value: { kind: "literal", value: null }, resolved: null, style: {} });
+          const style = this.shown_format(null, undefined);
+          cell_line.push({ value: { kind: "literal", value: null }, resolved: null, style });
           value_line.push(null);
           continue;
         }

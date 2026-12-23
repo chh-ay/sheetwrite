@@ -37,6 +37,7 @@ interface OldSheet {
   id: string;
   /** All `number` or `general`, which need no number format today. */
   columns: { type: string }[];
+  conditionalFormats?: object[];
   hyperlinks?: { id: string; range: unknown; style?: unknown }[];
   protectedRanges?: { id: string; range: unknown }[];
 }
@@ -48,6 +49,13 @@ const by_id = <T extends { id: string }>(list: readonly T[] = []) =>
 function in_todays_form(): unknown {
   const sheets = (snapshot.sheets as OldSheet[]).map((sheet) => ({
     ...sheet,
+    // The rule of the file makes text bold.
+    ...(sheet.conditionalFormats && {
+      conditionalFormats: sheet.conditionalFormats.map((rule) => ({
+        ...rule,
+        style: { font: { bold: true } },
+      })),
+    }),
     columns: sheet.columns.map(({ type: _type, ...column }) => column),
     ...(sheet.hyperlinks && {
       hyperlinks: by_id(sheet.hyperlinks).map(({ range, style: _style, ...link }) => ({
@@ -63,7 +71,8 @@ function in_todays_form(): unknown {
     }),
   }));
 
-  return { ...snapshot, sheets };
+  const plainStyle = { alignment: { vertical: "center" } };
+  return { ...snapshot, workbook: { ...snapshot.workbook, plainStyle }, sheets };
 }
 
 function open(input: unknown): SheetwriteStore {
@@ -215,7 +224,7 @@ test.each([
 
 const old_style = { bold: true, numberFormat: "0%" };
 const old_column = { key: "rate", type: "number", numberFormat: "0.00", cellStyle: old_style };
-const todays_column = { key: "rate", numberFormat: "0%", cellStyle: { font: { bold: true } } };
+const todays_column = { key: "rate", numberFormat: "0%", cellStyle: { font: { bold: true }, alignment: { vertical: "center" } } };
 
 test.each([
   ["addSheet", { sheet: { columns: [old_column] } }, { sheet: { columns: [todays_column] } }],
@@ -223,7 +232,7 @@ test.each([
   [
     "setColumn",
     { col: 0, patch: { cellStyle: old_style } },
-    { col: 0, patch: { cellStyle: { font: { bold: true } }, numberFormat: "0%" } },
+    { col: 0, patch: { cellStyle: todays_column.cellStyle, numberFormat: "0%" } },
   ],
   ["setColumn", { col: 0, patch: { width: 90 } }, { col: 0, patch: { width: 90 } }],
 ])("an old %s keeps the number format that the grid painted", (op, before, after) => {
@@ -269,7 +278,7 @@ const bold_cells = [0, 1, 2].map((col) => ({
   value: { kind: "literal", value: 0.5 },
   style: { bold: true, fontSize: 16 },
 }));
-const painted = { bold: true, fontSize: 16, verticalAlign: "middle" };
+const painted = { bold: true, fontSize: 16, verticalAlign: "middle" as const };
 const over_columns = [
   { ...painted, italic: true, backgroundColor: "#ffcc00", numberFormat: "0.00" },
   painted,

@@ -317,7 +317,7 @@ describe("workbook document protocol", () => {
       },
       {
         value: with_first_cell({ style: { alignment: { rotation: { degrees: 91 } } } }),
-        path: `${cell_path}.style.alignment.rotation`,
+        path: `${cell_path}.style.alignment.rotation.degrees`,
       },
       {
         value: with_first_cell({ style: { alignment: { shrinkToFit: "yes" } } }),
@@ -325,7 +325,7 @@ describe("workbook document protocol", () => {
       },
       {
         value: with_first_cell({ style: { numberFormat: { code: "0".repeat(256) } } }),
-        path: `${cell_path}.style.numberFormat`,
+        path: `${cell_path}.style.numberFormat.code`,
       },
       {
         value: with_first_cell({ style: { font: { underline: "triple" } } }),

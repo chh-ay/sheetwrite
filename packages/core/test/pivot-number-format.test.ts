@@ -363,7 +363,7 @@ it("paints Excel's default PivotTable style: an accent header row, bold subtotal
 
   // Accent 1 at Lighter 80 % fills and Lighter 40 % lines, on the white sheet.
   const fill = "#dae3f3";
-  const line = { style: "solid", width: 1, color: "#8faadc" };
+  const line = { style: "solid" as const, width: 1, color: "#8faadc" };
   const look = (style: PaintedStyle | undefined) => ({
     bold: style?.bold,
     fill: style?.backgroundColor,

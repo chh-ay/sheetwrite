@@ -1067,13 +1067,13 @@ it("previews a rule on the sheet while its dialog is open: Cancel clears it, OK 
   expect([fill_at(1), fill_at(2)]).toEqual([undefined, undefined]);
 
   const accepted = await greater_than("2");
-  expect([fill_at(1), fill_at(2)]).toEqual([undefined, "#FFC7CE"]);
+  expect([fill_at(1), fill_at(2)]).toEqual([undefined, "#ffc7ce"]);
   dialog_button(accepted, "OK").click();
   await closed(accepted);
   expect(menu.rules().map((rule) => rule.when)).toEqual([
     { kind: "compare", operator: "greaterThan", value: 2 },
   ]);
-  expect(fill_at(2)).toBe("#FFC7CE");
+  expect(fill_at(2)).toBe("#ffc7ce");
   grid.undo();
   expect(menu.rules()).toEqual([]);
   expect(fill_at(2)).toBeUndefined();

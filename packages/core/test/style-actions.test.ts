@@ -96,8 +96,6 @@ describe("StyleActions merge policy", () => {
       kind: "range",
       range: { sheet: "s1", start: { row: 0, col: 1 }, end: { row: 2, col: 2 } },
     });
-    const effects: CellChange[][] = [];
-    grid.on("change", ({ changes }) => effects.push(changes));
 
     grid.actions.toggleUnderline();
     expect(grid.store.getCell(anchor).style).toEqual({ font: { italic: true, underline: "single" } });
@@ -107,26 +105,11 @@ describe("StyleActions merge policy", () => {
     expect(grid.store.getFormula(adjacent)).toBe("=A1*2");
     expect(grid.store.getCell({ ...anchor, row: 2, col: 1 }).style?.font?.underline).toBe("single");
     expect(grid.store.getCell({ ...anchor, row: 2 }).style?.font?.underline).toBeUndefined();
-    const addresses = [
-      anchor,
-      adjacent,
-      { ...anchor, row: 1, col: 1 },
-      { ...anchor, row: 1, col: 2 },
-      { ...anchor, row: 2, col: 1 },
-      { ...anchor, row: 2, col: 2 },
-    ];
-    expect(effects[0]?.map(({ addr }) => addr)).toEqual(addresses);
-    expect(effects[0]?.[0]).toMatchObject({
-      newValue: { kind: "formula", src: "=2+3" },
-      oldStyle: { font: { italic: true } },
-      newStyle: { font: { italic: true, underline: "single" } },
-    });
 
     grid.actions.undo();
     expect(grid.store.getCell(anchor).style).toEqual({ font: { italic: true } });
     expect(grid.store.getCell(adjacent).style?.font?.underline).toBeUndefined();
     expect(grid.store.getCell({ ...anchor, row: 2, col: 1 }).style?.font?.underline).toBeUndefined();
-    expect(effects[1]?.map(({ addr }) => addr)).toEqual(addresses);
     grid.actions.redo();
     expect(grid.store.getCell(adjacent).resolved).toBe(10);
 

@@ -10,6 +10,7 @@ import {
   OLD_PLAIN_STYLE,
 } from "./old-styles.js";
 import { ownValue } from "./plain-data.js";
+import type { Range } from "./types/coordinates.js";
 import type { DocumentOp } from "./types/document.js";
 
 type Fields = Record<string, unknown>;
@@ -108,20 +109,41 @@ function upgrade_table(table: unknown): unknown {
   return with_field(with_field(table, "autoFilter", upgrade_filter), "sortState", upgrade_filter);
 }
 
-/** The cells of a sheet whose columns are still as they were saved. */
-function upgrade_cells(blocks: unknown, columns: unknown): unknown {
+/** The old ranges of a sheet's links, each a link's only one. */
+function link_ranges(links: unknown): Range[] {
+  if (!Array.isArray(links)) return [];
+
+  return links.flatMap((link) => {
+    const range = is_fields(link) ? (ownValue(link, "range") ?? ownValue(link, "ranges")) : [];
+    return (Array.isArray(range) ? range : [range]).filter(
+      (entry) => is_fields(entry) && is_fields(entry.start) && is_fields(entry.end),
+    ) as Range[];
+  });
+}
+
+/** The cells of a sheet whose columns and links are still as they were saved. */
+function upgrade_cells(blocks: unknown, columns: unknown, links: readonly Range[]): unknown {
   const column_at = (col: number): unknown => (Array.isArray(columns) ? columns[col] : undefined);
+  const is_linked = (row: number, col: number): boolean =>
+    links.some(
+      ({ start, end }) =>
+        row >= start.row && row <= end.row && col >= start.col && col <= end.col,
+    );
 
   return upgraded(blocks, (block) => {
     if (!is_fields(block)) return block;
 
-    const first = Number(ownValue(block, "startCol"));
+    const first_row = Number(ownValue(block, "startRow"));
+    const first_col = Number(ownValue(block, "startCol"));
     return with_field(block, "cells", (cells) =>
       upgraded(cells, (cell) => {
         if (!is_fields(cell)) return cell;
 
-        const column = column_at(first + Number(ownValue(cell, "colOffset")));
-        return with_field(cell, "style", (style) => cellStyleOfOld(style, column));
+        const row = first_row + Number(ownValue(cell, "rowOffset"));
+        const col = first_col + Number(ownValue(cell, "colOffset"));
+        return with_field(cell, "style", (style) =>
+          cellStyleOfOld(style, column_at(col), is_linked(row, col)),
+        );
       }),
     );
   });
@@ -136,7 +158,10 @@ function upgrade_sheet(sheet: unknown): unknown {
   const all_with_ranges = (list: unknown) => upgraded(list, with_ranges);
   const with_links = with_field(sheet, "hyperlinks", all_with_ranges);
   const with_protection = with_field(with_links, "protectedRanges", all_with_ranges);
-  const with_cells = with_field(with_protection, "cells", (cells) => upgrade_cells(cells, columns));
+  const links = link_ranges(ownValue(sheet, "hyperlinks"));
+  const with_cells = with_field(with_protection, "cells", (cells) =>
+    upgrade_cells(cells, columns, links),
+  );
   const with_rules = with_field(with_cells, "conditionalFormats", upgrade_rules);
   const with_tables = with_field(with_rules, "tables", (tables) => upgraded(tables, upgrade_table));
   return with_field(with_tables, "columns", upgrade_columns);

@@ -27,7 +27,7 @@ import type { Style } from "../types/style.js";
 import { utf8ByteLength } from "../utf8.js";
 import { pivotStatusAt } from "./pivot-status.js";
 import type { SheetRegistry } from "./sheet-registry.js";
-import { NOT_LISTED, type StyleList } from "./style-list.js";
+import { LINK_STYLE, NOT_LISTED, type StyleList } from "./style-list.js";
 import { WindowStyles } from "./window-styles.js";
 import {
   ERROR_SENTINELS,
@@ -67,7 +67,6 @@ const WINDOW_SCRATCH_MAX_REUSE = 65_536;
 const UTF8_DECODER = new TextDecoder();
 /** First size of the buffer a sheet's formula UTF-8 collects in; it doubles as it fills. */
 const INITIAL_SOURCE_BYTES = 4_096;
-const LINK_LOOK = { color: "#0563c1", underline: true };
 /** The formula a rule is sent as while the formulas of its kind load: it holds nowhere. */
 const NEVER_HOLDS = "=FALSE";
 
@@ -677,8 +676,10 @@ export class StoreWindowReader {
 
     const { columns } = this.sheets.sheetMeta(sheet);
     const shown_columns = cols.map((col) => columns[col]);
-    const window_styles = new WindowStyles(this.styles, style_ids, style_dict, shown_columns);
     const area = { rows, cols, order, cellCount: style_ids.length };
+    const linked = this.linked_plain_cells(area, style_ids, style_dict, sheet);
+    const window_styles = new WindowStyles(this.styles, style_ids, style_dict, shown_columns);
+    for (const cell of linked) window_styles.change(cell, "link", LINK_STYLE);
     this.add_pivot_formats(area, window_styles, sheet);
 
     // Only reading a rule shows which engine families its formula needs.
@@ -689,7 +690,6 @@ export class StoreWindowReader {
       : [];
 
     const looks: ConditionalLook[] = window_styles.painted();
-    if (apply_conditional_rules) this.add_link_looks(area, style_ids, looks, sheet);
     for (const { cell, look } of drawn) {
       style_ids[cell] = looks.push({ ...looks[style_ids[cell]!]!, ...look }) - 1;
     }
@@ -1176,27 +1176,22 @@ export class StoreWindowReader {
     return this.styles.painted(Uint32Array.of(number))[0]?.numberFormat;
   }
 
-  /** The cell's own font, as in an XLSX file, wins over the usual look of a link. */
-  private add_link_looks(
+  /** The linked cells without a format of their own. A format, as in an XLSX file, hides a link's look. */
+  private linked_plain_cells(
     area: WindowArea,
     places: Uint32Array,
-    looks: PaintedStyle[],
+    numbers: Uint32Array,
     sheet: SheetId,
-  ): void {
-    const linked = new Map<number, number>();
+  ): Set<number> {
+    const linked = new Set<number>();
     for (const { ranges } of this.sheets.sheetMeta(sheet).hyperlinks ?? []) {
       for (const { start, end } of ranges) {
         each_cell(area, [start.row, start.col], [end.row, end.col], (cell) => {
-          const place = places[cell]!;
-          let with_link = linked.get(place);
-          if (with_link === undefined) {
-            with_link = looks.push({ ...LINK_LOOK, ...looks[place]! }) - 1;
-            linked.set(place, with_link);
-          }
-          places[cell] = with_link;
+          if (numbers[places[cell]!] === NOT_LISTED) linked.add(cell);
         });
       }
     }
+    return linked;
   }
 
   /**

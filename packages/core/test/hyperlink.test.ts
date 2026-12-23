@@ -11,7 +11,7 @@ import {
 } from "../src/hyperlink.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
-import type { CellHyperlink, GridOptions, Workbook } from "../src/types.js";
+import type { CellHyperlink, GridOptions, Style, Workbook } from "../src/types.js";
 import { makeWorkbook, mountHost, scrollerOf, sheet } from "./fixtures.js";
 
 function external_link(url = "https://example.com/report?q=1"): CellHyperlink {
@@ -134,7 +134,7 @@ describe("hyperlink policy", () => {
     ).toThrow(SheetwriteError);
   });
 
-  it("paints explicit cell link fonts before defaults while retaining the default link look", () => {
+  it("a linked cell looks like a link until it gets a format, and each change starts from that look", () => {
     const workbook = makeWorkbook(2);
     const sheet = workbook.sheets[0];
     if (!sheet) throw new Error("missing sheet");
@@ -147,16 +147,20 @@ describe("hyperlink policy", () => {
     };
 
     expect(visible_style()).toMatchObject({ color: "#0563c1", underline: true });
-    store.applyTransaction({
-      patches: [
-        {
-          op: "setRangeStyle",
-          range: link.ranges[0]!,
-          style: { font: { color: "#123456", underline: "none" } },
-        },
-      ],
+    const change = (style: Style | null) =>
+      store.applyTransaction({ patches: [{ op: "setRangeStyle", range: link.ranges[0]!, style }] });
+
+    change({ font: { bold: true } });
+    expect(visible_style()).toEqual({
+      color: "#0563c1",
+      underline: true,
+      bold: true,
+      verticalAlign: "bottom",
     });
-    expect(visible_style()).toMatchObject({ color: "#123456", underline: false });
+    change({ font: { underline: "none", bold: false, color: { automatic: true } } });
+    expect(visible_style()).toEqual({ verticalAlign: "bottom" });
+    change(null);
+    expect(visible_style()).toMatchObject({ color: "#0563c1", underline: true });
   });
 
   it("rejects unsafe mutations before document state changes", () => {

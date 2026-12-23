@@ -324,7 +324,7 @@ import { SheetRegistry } from "./sheet-registry.js";
 import { reportUnloadableSnapshot, StoreSnapshotCodec } from "./snapshot-codec.js";
 import { sortKeyArguments } from "./sort-key-arguments.js";
 import { spillHolderOperations } from "./spill-holders.js";
-import { NOT_LISTED, StyleList } from "./style-list.js";
+import { LINK_STYLE, NOT_LISTED, StyleList } from "./style-list.js";
 import { isRecorded, UndoRecord } from "./undo-record.js";
 import { CellLoads, type SkippedCell } from "./unloaded-cells.js";
 import { UnsavedCells } from "./unsaved-cells.js";
@@ -3152,7 +3152,7 @@ export class StoreDataEngine {
 
     const captured = this.captureResolvedCells(sheet, coordinates).map((cell, index) => {
       const { row, col } = coordinates[index]!;
-      const known = this.loads.known(sheet, row, col, cell) ?? { resolved: null, style: {} };
+      const known = this.loads.known(sheet, row, col, cell) ?? { resolved: null, style: null };
       return { ...known, value: literal_value(known), isSpillChild: false };
     });
 
@@ -3460,12 +3460,43 @@ export class StoreDataEngine {
     );
   }
 
-  /** Changes the formats of some columns of `bounds`, which have the same column format. */
+  /**
+   * Gives the linked cells of `bounds` that have no format the one they show, for a change
+   * to start from. Returns whether there are linked cells.
+   */
+  private format_links(bounds: Range): boolean {
+    const { sheet, start, end } = bounds;
+    const { hyperlinks = [], columns } = this.sheets.sheetMeta(sheet);
+    const linked = hyperlinks.flatMap(({ ranges }) =>
+      ranges.filter((range) => rangesIntersect(range, bounds)),
+    );
+
+    const handle = this.sheets.handleOf(sheet);
+    for (const range of linked) {
+      const first_row = Math.max(range.start.row, start.row);
+      const last_row = Math.min(range.end.row, end.row);
+      const last_col = Math.min(range.end.col, end.col);
+      for (let col = Math.max(range.start.col, start.col); col <= last_col; col++) {
+        const shown = Uint32Array.of(this.styles.ofColumn(columns[col]));
+        const link = this.styles.changed(shown, LINK_STYLE);
+        const unlisted = Uint32Array.of(NOT_LISTED);
+        this.wasm.remapRangeStyles(handle, first_row, col, last_row, col, unlisted, link);
+      }
+    }
+    return linked.length > 0;
+  }
+
+  /**
+   * Changes the formats of some columns of `bounds`, which have the same column format.
+   * With `keep_plain`, a format that becomes plain stays the cell's own: without one, a
+   * linked cell would look like a link again.
+   */
   private restyle_columns(
     { sheet, start, end }: Range,
     first: number,
     last: number,
     change: Style | null,
+    keep_plain: boolean,
   ): boolean {
     const handle = this.sheets.handleOf(sheet);
     const column = this.sheets.sheetMeta(sheet).columns[first];
@@ -3481,7 +3512,9 @@ export class StoreDataEngine {
       const shown = own.map((number) => (number === NOT_LISTED ? of_column : number));
       changed = this.styles
         .changed(shown, change)
-        .map((number) => this.styles.stored(number, column));
+        .map((number, place) =>
+          keep_plain && own[place] !== NOT_LISTED ? number : this.styles.stored(number, column),
+        );
     }
 
     this.note_range_mutation_ffi(own.length);
@@ -3925,6 +3958,8 @@ export class StoreDataEngine {
         const sheet = this.sheets.sheetMeta(bounds.sheet);
         if (!rangeInSheet(bounds, sheet)) return false;
 
+        const has_links = patch.style !== null && this.format_links(bounds);
+
         // Cells without a format of their own start from that of their column, so columns
         // with different formats are changed one after the other.
         const { start, end } = bounds;
@@ -3936,7 +3971,7 @@ export class StoreDataEngine {
             last++;
           }
 
-          if (!this.restyle_columns(bounds, first, last, patch.style)) return false;
+          if (!this.restyle_columns(bounds, first, last, patch.style, has_links)) return false;
           first = last + 1;
         }
 

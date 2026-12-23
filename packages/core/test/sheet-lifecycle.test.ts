@@ -188,7 +188,7 @@ describe("Grid worksheet lifecycle", () => {
         grid.actions.undo();
         return "sheet";
       },
-      background: "#00FF00",
+      background: "#00ff00",
     },
     {
       outcome: "reads nothing from a new sheet added after the removal",
