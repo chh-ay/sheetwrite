@@ -299,13 +299,22 @@ interface RowText {
 
 const DEFAULT_TAG = /(?:^|\n)@default(?:Value)?\s+([^\n]+)/;
 
+/** The first sentence; a full stop or a question mark inside code ends none. */
+function first_sentence(text: string): string {
+  for (const { index } of text.matchAll(/[.!?](?=\s+[A-Z`{(]|$)/g)) {
+    const sentence = text.slice(0, index + 1);
+    if ((sentence.split("`").length - 1) % 2 === 0) return sentence;
+  }
+  return text;
+}
+
 export function rowText(documentation: string): RowText {
   const standard = DEFAULT_TAG.exec(documentation)?.[1]?.trim();
   const text = documentation
     .replace(DEFAULT_TAG, "")
     .replace(/\s*\n\s*/g, " ")
     .trim();
-  const about = /^.*?[.!?](?=\s+[A-Z`{(]|$)/.exec(text)?.[0] ?? text;
+  const about = first_sentence(text);
   return { about, more: text.slice(about.length).trim(), standard };
 }
 

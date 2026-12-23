@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { SITE_URL } from "../docs/src/lib/seo.js";
+import { rowText } from "./docs-api-types.js";
 import {
   documentationLinkRoutes,
   functionFields,
@@ -314,6 +315,14 @@ describe("API reference pages", () => {
     expect(page).toContain(`<p>${LONG_TEXT}</p>`);
     expect(row("options-limits")).toContain('href="/docs/api/core/limits/"');
     expect(row("options-limits-most")).toContain('<code class="tok-number">10,000</code>');
+  });
+
+  it("a row's first sentence never ends inside code", () => {
+    expect(rowText("Text `k` is `ends[k - 4] ?? (k + 1)`. Read it once.\n@default `0`")).toEqual({
+      about: "Text `k` is `ends[k - 4] ?? (k + 1)`.",
+      more: "Read it once.",
+      standard: "`0`",
+    });
   });
 
   it("a union of named objects is a table of its cases, each with its comment and what it takes", async () => {
