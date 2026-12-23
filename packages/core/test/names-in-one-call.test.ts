@@ -25,6 +25,16 @@ function workbook(named_ranges: NamedRangeSnapshot[]): Workbook {
   };
 }
 
+const controller_of = (store: SheetwriteStore) =>
+  new DocumentController({
+    store,
+    readOnly: () => false,
+    epoch: () => 0,
+    materializeVirtualColumns: (patches) => patches,
+    onMutationRejected: () => {},
+    onHistoryApplied: () => {},
+  });
+
 const formula = (row: number, src: string): DocumentOp => ({
   op: "set",
   addr: { sheet: "a", row, col: 0 },
@@ -66,14 +76,7 @@ test("a workbook with a name the engine can't take says which one and why", () =
 
 test("a commit skips a name the engine can't take, and undo and redo leave no trace of it", () => {
   const store = new SheetwriteStore(workbook([]));
-  const controller = new DocumentController({
-    store,
-    readOnly: () => false,
-    epoch: () => 0,
-    materializeVirtualColumns: (patches) => patches,
-    onMutationRejected: () => {},
-    onHistoryApplied: () => {},
-  });
+  const controller = controller_of(store);
   const before = store.exportSnapshot();
   const name = (named_range: NamedRangeSnapshot): DocumentOp => ({
     op: "setNamedRange",

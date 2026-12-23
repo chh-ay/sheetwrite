@@ -667,17 +667,28 @@ impl NameTable {
 
     /// Make the uses qualified by the removed sheet `handle` read `#REF!`,
     /// adding the names they read to `changed`, so the formulas that use them
-    /// are read again.
-    pub(super) fn forget_qualifying_sheet(&self, handle: SheetHandle, changed: &mut Vec<NameId>) {
-        for entry in self.entries() {
-            if let Some(qualified) = entry.qualified().filter(|use_| use_.sheet == handle) {
-                entry.role.set(EntryRole::Qualifies(QualifiedUse {
-                    sheet: SheetHandle::NONE,
-                    ..qualified
-                }));
-                changed.push(qualified.name);
-            }
-        }
+    /// are read again. Undo gives the sheet the same handle back, so their
+    /// keys go too: a use written after that gets an entry of its own.
+    pub(super) fn forget_qualifying_sheet(
+        &mut self,
+        handle: SheetHandle,
+        changed: &mut Vec<NameId>,
+    ) {
+        let Some(NameParts { ids, entries }) = self.settled().parts.as_deref_mut() else {
+            return;
+        };
+        ids.retain(|_, id| {
+            let entry = &entries[id.index()];
+            let Some(qualified) = entry.qualified().filter(|use_| use_.sheet == handle) else {
+                return true;
+            };
+            entry.role.set(EntryRole::Qualifies(QualifiedUse {
+                sheet: SheetHandle::NONE,
+                ..qualified
+            }));
+            changed.push(qualified.name);
+            false
+        });
     }
 
     /// The table with every used name settled, for a change.
