@@ -233,6 +233,26 @@ describe("engine families", () => {
     }
   });
 
+  it("keeps a store that only its own event would answer until its value has arrived", async () => {
+    expect(isEngineFamilyLoaded("forecast")).toBe(false);
+    const addr = { sheet: "s1", row: 0, col: 0 };
+    const src = "=ROUND(FORECAST.ETS(7,{1;2;3;4;5;6},{1;2;3;4;5;6}),6)";
+
+    /** Code without a grid: only the promise is left of the store. */
+    async function value_of_new_store(): Promise<unknown> {
+      const store = new SheetwriteStore(makeWorkbook(2));
+      store.applyTransaction({ patches: [{ op: "set", addr, value: { kind: "formula", src } }] });
+      while (store.getCell(addr).resolved === LOADING) await family_arrival(store);
+
+      return store.getCell(addr).resolved;
+    }
+
+    const values = Array.from({ length: 20 }, value_of_new_store);
+    Bun.gc(true);
+
+    expect(await Promise.all(values)).toEqual(Array(20).fill(7));
+  });
+
   it("keeps pivots in the workbook until the pivot family arrives, then computes them", async () => {
     expect(isEngineFamilyLoaded("pivot")).toBe(false);
     const pivot: PivotDefinition = {
@@ -276,7 +296,15 @@ describe("engine families", () => {
       });
       expect(store.getPivots("report")).toEqual([pivot]);
 
+      // A store with pivots asks for their family while it is built. Nothing but these events
+      // would answer the promises, so nothing else holds the stores.
+      const others = Array.from({ length: 20 }, () =>
+        family_arrival(new SheetwriteStore(workbook)),
+      );
+      Bun.gc(true);
+
       await arrival;
+      await Promise.all(others);
       await loadEngineFamilies(["pivot"]);
       expect(store.getPivotResult("report", "sales")).toMatchObject({
         status: "ok",

@@ -432,6 +432,11 @@ export function onEngineFamilies(listener: (mask: number) => void): () => void {
   return families.onResident(listener);
 }
 
+/** Calls `listener` with whether cells wait for engine families that are still to arrive. */
+export function onEngineFamiliesAwaited(listener: (is_awaiting: boolean) => void): () => void {
+  return families.onAwaiting(listener);
+}
+
 /** Prepare without changing the live engine or retaining the old linear memory. */
 export function prepareEngineInstance(): Promise<defaultEngine.EngineInstance> {
   return createEngine(getEngine().getModule());

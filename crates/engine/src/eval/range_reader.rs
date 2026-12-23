@@ -8,8 +8,10 @@
 //! error cells as values for criteria ranges.
 
 use super::preview_limits::RangeRead;
+use super::range_view::{LiteralColumns, RangeView};
 use super::{not_loaded, EvalAt, EvalPass, LiteralSources};
 
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{CellRange, FormulaError, Value, KIND_EMPTY};
 
@@ -43,7 +45,7 @@ impl From<crate::store::CellOut> for CellResult {
 
 /// A one-pass cursor over a rectangle of cells in row-major order.
 pub(crate) struct RangeReader<'a> {
-    view: super::range_view::RangeView<'a>,
+    view: RangeView<'a>,
     /// Present when dense literal sources may bypass `eval_at`.
     literals: Option<LiteralSources<'a>>,
     row: usize,
@@ -58,9 +60,8 @@ pub(crate) struct RangeReader<'a> {
 
 impl<'a> RangeReader<'a> {
     /// Prepares a walk over `range`. The structural checks match
-    /// `eval_range_values`: a missing sheet or a range that starts outside the
-    /// sheet is `#REF!`. The walk keeps no values, so unlike the list it has
-    /// no cell limit, as Excel has none.
+    /// `eval_range_values`: a missing sheet is `#REF!`. The walk keeps no
+    /// values, so unlike the list it has no cell limit, as Excel has none.
     pub(crate) fn new(
         store: &'a CellStore,
         range: CellRange,
@@ -84,7 +85,7 @@ impl<'a> RangeReader<'a> {
         depth: usize,
         read: RangeRead,
     ) -> Result<Self, FormulaError> {
-        let view = super::range_view::RangeView::clipped(store, range, depth)?;
+        let view = RangeView::clipped(store, range, depth)?;
         let (rows, columns) = view.shape();
         view.charge_preview(read)?;
 
@@ -113,12 +114,17 @@ impl<'a> RangeReader<'a> {
         )
     }
 
+    /// Whether the sheet stores none of the range's cells, so all are empty.
+    pub(crate) const fn is_past_edge(&self) -> bool {
+        self.view.is_past_edge
+    }
+
     /// The range's cells as dense column slices of raw kinds and payloads,
     /// when every cell is a literal number, text or boolean, or a blank that
     /// no spill writes into. `None` sends the caller to the cell-by-cell walk:
     /// paged storage, formula or spill cells, and reads at the depth limit,
     /// where literals go through `eval_at` and fail. Call it before reading.
-    pub(crate) fn literal_columns(&self) -> Option<super::range_view::LiteralColumns<'a>> {
+    pub(crate) fn literal_columns(&self) -> Option<LiteralColumns<'a>> {
         self.view.literal_columns()
     }
 
@@ -162,6 +168,11 @@ impl<'a> RangeReader<'a> {
             return Ok(None);
         }
 
+        if self.view.is_past_edge {
+            self.advance();
+            return Ok(Some(Value::Blank));
+        }
+
         let index = self.view.data.cells.index(self.row, self.column);
         let value = if self.view.data.cells.is_paged() {
             self.paged_value_at(index, pass)?
@@ -172,46 +183,28 @@ impl<'a> RangeReader<'a> {
             {
                 value
             } else {
-                self.dense_value_at(self.row, self.column, pass)
+                let RangeView {
+                    store,
+                    sheet,
+                    depth,
+                    ..
+                } = self.view;
+                store.dense_value_at(sheet, depth, (self.row, self.column), pass)
             }
         };
 
+        self.advance();
+        Ok(Some(value))
+    }
+
+    #[inline]
+    const fn advance(&mut self) {
         self.column += 1;
 
         if self.column > self.col_end {
             self.column = self.col_start;
             self.row += 1;
         }
-
-        Ok(Some(value))
-    }
-
-    /// The value of a dense cell that is not a literal source: a formula is
-    /// evaluated, and spill output, which shares the dense source slot, is
-    /// read directly even when the source is empty.
-    pub(crate) fn dense_value_at(
-        &self,
-        row: usize,
-        column: usize,
-        pass: &mut EvalPass<'_>,
-    ) -> Value {
-        let index = self.view.data.cells.index(row, column);
-        if self.view.data.cells.source_kind_at(index) != KIND_EMPTY {
-            return self.view.store.eval_at(
-                EvalAt::new(self.view.sheet, self.view.depth + 1),
-                row,
-                column,
-                pass,
-            );
-        }
-
-        let (kind, payload) = self
-            .view
-            .data
-            .cells
-            .calculated_cell_at(index)
-            .unwrap_or((KIND_EMPTY, 0));
-        super::literal_cell_value(&self.view.store.strings, kind, payload)
     }
 
     /// The value of a paged cell, or `Loading` when it is not resident. Out
@@ -245,6 +238,28 @@ impl<'a> RangeReader<'a> {
             self.column,
             pass,
         ))
+    }
+}
+
+impl CellStore {
+    /// The value of a dense cell that is not a literal source: a formula is
+    /// evaluated, and spill output, which shares the dense source slot, is
+    /// read directly even when the source is empty.
+    pub(super) fn dense_value_at(
+        &self,
+        sheet: SheetHandle,
+        depth: usize,
+        (row, column): (usize, usize),
+        pass: &mut EvalPass<'_>,
+    ) -> Value {
+        let cells = &self.sheets[sheet].cells;
+        let index = cells.index(row, column);
+        if cells.source_kind_at(index) != KIND_EMPTY {
+            return self.eval_at(EvalAt::new(sheet, depth + 1), row, column, pass);
+        }
+
+        let (kind, payload) = cells.calculated_cell_at(index).unwrap_or((KIND_EMPTY, 0));
+        super::literal_cell_value(&self.strings, kind, payload)
     }
 }
 

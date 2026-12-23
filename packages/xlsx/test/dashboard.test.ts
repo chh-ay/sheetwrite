@@ -7,6 +7,7 @@ import {
   book,
   cellTexts,
   collectWarnings,
+  editParts,
   partNames,
   partText,
   range,
@@ -187,6 +188,30 @@ it("writes a dashboard as a worksheet of its values and a chart, and opens it as
     charts: authored.charts,
   });
   expect(reopen_warnings.warnings).toEqual([]);
+});
+
+it("opens a dashboard whose pivot lost its table, and names the pivot", async () => {
+  const saved = await backend.toXlsxWorkbook(snapshot(), undefined, { dashboards: DASHBOARDS });
+  // Table Design > Convert to Range in Excel leaves the cells and takes the table's part away.
+  const without_table = editParts(saved, {
+    "[Content_Types].xml": (xml) => xml.replace(/<Override PartName="\/xl\/tables\/[^>]*>/gu, ""),
+    "xl/tables/table1.xml": null,
+    "xl/worksheets/_rels/sheet1.xml.rels": null,
+    "xl/worksheets/sheet1.xml": (xml) => xml.replace(/<tableParts.*<\/tableParts>/u, ""),
+  });
+  const { warnings, onWarning: on_warning } = collectWarnings();
+
+  const opened = await backend.fromXlsxWorkbook(without_table, { onWarning: on_warning });
+
+  expect(sheetNamed(opened, "Dash").pivots?.map(({ source }) => source)).toEqual([
+    { table: "orders", invalid: true },
+  ]);
+  expect(warnings).toContainEqual({
+    code: "unsupported-feature",
+    message:
+      "The dashboard's pivot table By region shows #REF! because its source is not in the file",
+    sheet: "Dash",
+  });
 });
 
 it("writes an empty worksheet for a dashboard exported without computed values", async () => {

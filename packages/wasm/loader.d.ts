@@ -149,6 +149,12 @@ export declare const families: {
   onResident(listener: (mask: number) => void): () => void;
   /** Calls `listener` once per outage of {@link loadPending}, when its own tries are used up. */
   onFailure(listener: (names: EngineFamily[], error: unknown) => void): () => void;
+  /**
+   * Calls `listener` with `true` when a {@link loadPending} begins to wait for a family, and with
+   * `false` once all of them have arrived or an outage is reported. Tells
+   * `true` at once if that wait has already begun.
+   */
+  onAwaiting(listener: (isAwaiting: boolean) => void): () => void;
   /** Whether such an outage was reported and lasts. */
   hasFailed(): boolean;
 };

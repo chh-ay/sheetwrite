@@ -116,7 +116,7 @@ pub use formula_rewrite::remove_formula_sheet;
 pub use formula_rewrite::rename_formula_sheet;
 pub use formula_rewrite::rename_structured_reference;
 pub use formula_rewrite::translate_formula;
-pub use formula_tokens::{check_formula_syntax, formula_tokens, FormulaSyntaxError};
+pub use formula_tokens::{check_formula_syntax, formula_tokens, local_names, FormulaSyntaxError};
 pub use formula_xlsx::{convert_xlsx_formulas, export_xlsx_formulas, xlsx_array_formulas};
 pub use query::distinct::DistinctColumn;
 pub use query::find::FindSession;

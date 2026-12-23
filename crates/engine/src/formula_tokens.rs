@@ -7,7 +7,7 @@
 //! Offsets cross the boundary as UTF-16 code units, the offsets of a
 //! JavaScript string and of the caret in a text field.
 
-use crate::calc::{first_parse_error, lex_token, Tok};
+use crate::calc::{first_parse_error, lex_token, names_used_only_locally, parse, Tok};
 
 /// The `u32` fields per token; [`formula_tokens`] lists them.
 const TOKEN_FIELDS: usize = 4;
@@ -271,6 +271,13 @@ fn first_error(source: &str) -> Option<ByteSyntaxError> {
             message,
         },
     })
+}
+
+/// The names that `LET` and `LAMBDA` declare in the formula and that it uses for nothing else. In
+/// `=LET(x,x+1,x)` the second `x` is another name, so the list is empty.
+#[must_use]
+pub fn local_names(source: &str) -> Vec<String> {
+    parse(source).map_or_else(|_unreadable| Vec::new(), names_used_only_locally)
 }
 
 #[must_use]
