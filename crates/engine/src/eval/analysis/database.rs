@@ -73,7 +73,7 @@ pub(crate) fn evaluate_ast(
     if arguments.len() != ARGUMENT_COUNT {
         return Value::Error(FormulaError::Value);
     }
-    let database = match store.stored_matrix_arg(&arguments[0], sheet, pass, depth + 1) {
+    let database = match store.eval_matrix_arg(&arguments[0], sheet, pass, depth + 1) {
         Ok(matrix) => matrix,
         Err(error) => return Value::Error(error),
     };

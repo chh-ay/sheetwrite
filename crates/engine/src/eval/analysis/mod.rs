@@ -707,8 +707,10 @@ const RSQ_ID: u16 = known_id("RSQ");
 const SLOPE_ID: u16 = known_id("SLOPE");
 const STEYX_ID: u16 = known_id("STEYX");
 const CHISQ_TEST_ID: u16 = known_id("CHISQ.TEST");
+const CHITEST_ID: u16 = known_id("CHITEST");
 const PROB_ID: u16 = known_id("PROB");
 const T_TEST_ID: u16 = known_id("T.TEST");
+const TTEST_ID: u16 = known_id("TTEST");
 const XIRR_ID: u16 = known_id("XIRR");
 const XNPV_ID: u16 = known_id("XNPV");
 
@@ -830,8 +832,8 @@ fn is_seasonal_forecast(id: u16) -> bool {
 
 pub(super) fn pairing(id: u16) -> Pairing {
     match id {
-        T_TEST_ID => Pairing::Filled,
-        CHISQ_TEST_ID | PROB_ID | XIRR_ID | XNPV_ID => Pairing::All,
+        T_TEST_ID | TTEST_ID => Pairing::Filled,
+        CHISQ_TEST_ID | CHITEST_ID | PROB_ID | XIRR_ID | XNPV_ID => Pairing::All,
         _ if is_paired_sum(id) || is_seasonal_forecast(id) => Pairing::Filled,
         _ => Pairing::None,
     }

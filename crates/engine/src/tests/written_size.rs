@@ -324,6 +324,15 @@ fn whole_columns_need_no_million_values() {
         ("=TAKE(FILTER(Data!A:C,Data!A:A=\"x\"),1,1)", "x"),
         ("=TAKE(Data!B:C,1,1)", "1"),
         ("=CHOOSEROWS(CHOOSECOLS(Data!A:C,2),2)", "2"),
+        ("=TEXTJOIN(\"-\",FALSE,Data!B1:B5)", "1-2-3--"),
+        (
+            "=CHITEST(Data!B1:B5,Data!B1:B5)=CHISQ.TEST(Data!B1:B5,Data!B1:B5)",
+            "TRUE",
+        ),
+        (
+            "=ISNUMBER(TTEST(Data!B1:B5,IF(TRUE,Data!B1:B5)*2,2,1))",
+            "TRUE",
+        ),
         // These need every row.
         ("=COUNT(Data!B:B*1)", "1048576"),
         ("=SUM(--(Data!A:A=\"\"))", "1048573"),

@@ -53,6 +53,16 @@ impl ReadSize {
         arguments: &[Ast],
         sheet: SheetHandle,
     ) -> Self {
+        // It writes a delimiter for each empty cell, unless it leaves them out.
+        let keeps_empty = func == Func::TextJoin
+            && !matches!(
+                arguments.get(1),
+                None | Some(Ast::Bool(true) | Ast::Missing)
+            );
+        if keeps_empty {
+            return Self::Written;
+        }
+
         match Pairing::of(func) {
             Pairing::None => Self::Stored,
             Pairing::Filled => {
