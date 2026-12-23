@@ -5,6 +5,7 @@ use std::ops::Range;
 
 use super::areas::has_areas;
 use super::argument::{ArgumentList, ArgumentSlot};
+use super::cells::{Cells, ColumnRows, Few, Rows};
 use super::clipped_range::ClippedRange;
 use super::functions::{treats_cell_as_reference, ReductionFold};
 use super::preview_limits::{self, RangeRead};
@@ -20,8 +21,8 @@ use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{
-    CellRange, EvalResult, FormulaError, Value, FORMULA_RECURSION_LIMIT, KIND_BOOL, KIND_EMPTY,
-    KIND_ERROR, KIND_NUMBER, KIND_STRING, MAX_FUNCTION_ARGS,
+    CellRange, EvalResult, FormulaError, FormulaResult, Value, FORMULA_RECURSION_LIMIT, KIND_BOOL,
+    KIND_EMPTY, KIND_ERROR, KIND_NUMBER, KIND_STRING, MAX_FUNCTION_ARGS,
 };
 
 impl CellStore {
@@ -300,6 +301,48 @@ impl CellStore {
             fold.push(&value)?;
         }
         Ok(false)
+    }
+}
+
+impl ReductionFold {
+    /// Folds the cells of an array row by row. Empty rows cost nothing.
+    pub(super) fn push_cells(&mut self, cells: &Cells<'_>) -> FormulaResult<()> {
+        if let Some(values) = cells.short_values() {
+            return values.iter().try_for_each(|value| self.push(value));
+        }
+
+        let columns = cells.size().columns;
+        for run in cells.runs() {
+            match run.rows {
+                Rows::Empty => {}
+                Rows::Same([value]) if columns == 1 => self.push_repeated(value, run.count)?,
+                Rows::Each(held) if columns == 1 => {
+                    self.push_column(held.column(0), run.count)?;
+                }
+                Rows::Each(_) | Rows::Same(_) | Rows::Counting(_) => {
+                    let shown: Few<_> = (0..columns).map(|index| run.rows.column(index)).collect();
+                    for row in 0..run.count {
+                        for column in shown.as_slice() {
+                            self.push(&column.value(row))?;
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn push_column(&mut self, rows: ColumnRows<'_>, count: usize) -> FormulaResult<()> {
+        let values = match rows {
+            ColumnRows::Same(value) => return self.push_repeated(value, count),
+            ColumnRows::Each(values) => values,
+        };
+        let (kinds, payloads) = values.raw();
+        if let Some(folded) = self.push_number_column(kinds, payloads) {
+            return folded;
+        }
+
+        (0..count).try_for_each(|row| self.push(&values.value(row)))
     }
 }
 

@@ -1381,16 +1381,58 @@ impl CellStore {
     ) -> Option<EvalResult> {
         let EvalAt { sheet, depth } = at;
         let mut fold = ReductionFold::new(func)?;
-        let mut ranges = Vec::with_capacity(arguments.len());
-        for argument in arguments {
-            ranges.push(range_from_ast(argument, self.name_scope(sheet))?);
+        let names = self.name_scope(sheet);
+        let is_read_whole = |argument: &Ast| {
+            range_from_ast(argument, names).is_some()
+                || (!has_areas(argument, names)
+                    && produces_array_with(argument, || pass.shapes(names)))
+        };
+        if !arguments.iter().all(is_read_whole) {
+            return None;
         }
-        for range in ranges {
-            if let Err(error) = self.fold_range(range, &mut fold, pass, depth) {
+
+        for argument in arguments {
+            let folded = match range_from_ast(argument, names) {
+                Some(range) => self
+                    .fold_range(range, &mut fold, pass, depth)
+                    .map(|_is_literal| ()),
+                None => self.fold_array(argument, &mut fold, at, pass)?,
+            };
+            if let Err(error) = folded {
                 return Some(Value::Error(error));
             }
         }
         Some(fold.finish())
+    }
+
+    /// Folds a calculated array, or `None` when `argument` gives none after all.
+    #[inline(never)]
+    fn fold_array(
+        &self,
+        argument: &Ast,
+        fold: &mut ReductionFold,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Option<FormulaResult<()>> {
+        let found = self.eval_dynamic_array(argument, at.sheet, pass, at.depth)?;
+        Some(match found {
+            Ok(matrix) => matrix
+                .validate_copies(2)
+                .and_then(|()| fold.push_cells(matrix.cells())),
+            // An array that fails as a whole is one error, given directly.
+            // `#NUM!` can also be a size that the engine refuses, which the
+            // counting functions must not count.
+            Err(error)
+                if fold.counts_errors()
+                    && !matches!(
+                        error,
+                        FormulaError::Loading | FormulaError::Circular | FormulaError::Num
+                    ) =>
+            {
+                fold.push(&Value::Error(error))
+            }
+            Err(error) => Err(error),
+        })
     }
 
     /// Pushes the cells of `range` as one argument.

@@ -40,6 +40,21 @@ enum Block {
     Empty,
 }
 
+impl Block {
+    #[inline]
+    fn value(&self, row: usize, column: usize) -> Value {
+        match self {
+            Self::Columns(columns) => {
+                let held = columns.as_slice();
+                held.get(column)
+                    .or_else(|| held.last())
+                    .map_or(Value::Blank, |found| found.value(row))
+            }
+            Self::Empty => Value::Blank,
+        }
+    }
+}
+
 /// What a row of a [`Tail`] shows.
 #[derive(Clone)]
 pub(super) enum TailRow {
@@ -332,7 +347,13 @@ impl<'a> Cells<'a> {
 
     /// The value at `row` and `column`. The block is found without a search.
     pub(super) fn value(&self, row: usize, column: usize) -> Value {
-        self.run_from(row).rows.value(0, column)
+        match &self.body {
+            Body::Short(values) => values.as_slice()[row * self.size.columns + column].clone(),
+            Body::Long(long) if row < long.rows => {
+                long.blocks.as_slice()[row >> BLOCK_SHIFT].value(row % BLOCK_ROWS, column)
+            }
+            Body::Stored { .. } | Body::Long(_) => self.run_from(row).rows.value(0, column),
+        }
     }
 
     /// All rows from the first to the last.

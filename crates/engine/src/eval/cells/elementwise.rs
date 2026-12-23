@@ -188,6 +188,9 @@ impl<'c> Element<'c> {
             RowsOfColumn::Cells(ColumnRows::Same(Value::Number(number))) if number.is_finite() => {
                 Some(Numbers::Same(*number))
             }
+            RowsOfColumn::Cells(ColumnRows::Same(Value::Bool(is_true))) if reads_booleans => {
+                Some(Numbers::Same(f64::from(u8::from(*is_true))))
+            }
             RowsOfColumn::Cells(_) | RowsOfColumn::Counting(_) => None,
         }
     }
@@ -203,6 +206,22 @@ pub(in crate::eval) struct OfNumbers<F> {
 }
 
 impl<F: Fn(f64, f64) -> Value> OfNumbers<F> {
+    /// The result of two single elements, or `None` when one is no number.
+    #[inline]
+    fn one(&self, elements: &[Element<'_>]) -> Option<Value> {
+        let [left, right] = elements else {
+            return None;
+        };
+        match (
+            left.numbers(self.reads_booleans)?,
+            right.numbers(self.reads_booleans)?,
+        ) {
+            (Numbers::Same(left_number), Numbers::Same(right_number)) => {
+                Some((self.apply)(left_number, right_number))
+            }
+            (Numbers::Each(_), _) | (_, Numbers::Each(_)) => None,
+        }
+    }
     /// The first `count` results of two columns, or `None` when one of them
     /// holds something else than numbers.
     fn column(&self, columns: &[Element<'_>], count: usize) -> Option<ColumnValues> {
@@ -356,6 +375,7 @@ impl<'c> OperandRows<'c> {
 fn calculate_short(
     operands: &[Source<'_>],
     size: Extent,
+    of_numbers: Option<&OfNumbers<impl Fn(f64, f64) -> Value>>,
     mut calculate: impl FnMut(&Elements<'_, '_>) -> FormulaResult<Value>,
 ) -> FormulaResult<Cells<'static>> {
     let has_read_count = Cell::new(false);
@@ -372,6 +392,9 @@ fn calculate_short(
     let mut at = |row, column| {
         for (element, operand) in elements.iter_mut().zip(operands) {
             *element = operand.element(row, column);
+        }
+        if let Some(value) = of_numbers.and_then(|short| short.one(elements)) {
+            return Ok(value);
         }
         calculate(&Elements {
             columns: elements,
@@ -413,7 +436,7 @@ pub(in crate::eval) fn calculate_pairs(
     mut calculate: impl FnMut(&Elements<'_, '_>) -> FormulaResult<Value>,
 ) -> FormulaResult<Cells<'static>> {
     if size.cells() <= SHORT_CELLS {
-        return calculate_short(operands, size, calculate);
+        return calculate_short(operands, size, of_numbers.as_ref(), calculate);
     }
 
     let mut result = CellsBuilder::new(size);

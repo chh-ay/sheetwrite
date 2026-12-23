@@ -61,6 +61,12 @@ impl<'c> ValueSlice<'c> {
         })
     }
 
+    /// The kinds and payloads as they are held. A formula's result in a sheet
+    /// has a mark in its kind.
+    pub(in crate::eval) const fn raw(self) -> (&'c [u8], &'c [u64]) {
+        (self.kinds, self.payloads)
+    }
+
     /// The payloads, when each is a finite number, or also `TRUE` or `FALSE`
     /// with `reads_booleans`: those are stored as 1 and 0.
     pub(super) fn numbers(self, reads_booleans: bool) -> Option<&'c [u64]> {
@@ -193,6 +199,17 @@ pub(super) enum Column {
 }
 
 impl Column {
+    #[inline]
+    pub(super) fn value(&self, row: usize) -> Value {
+        match self {
+            Self::Each(values) => cell_value_of(values.kinds[row], values.payloads[row], |id| {
+                let text = values.texts.get(usize_from_u32(id))?;
+                Some(Value::Text(Rc::clone(text)))
+            }),
+            Self::Same(value) => value.clone(),
+        }
+    }
+
     /// How many values are written out.
     pub(super) const fn len(&self) -> usize {
         match self {

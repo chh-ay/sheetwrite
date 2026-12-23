@@ -788,6 +788,26 @@ impl ReductionFold {
         }
     }
 
+    /// [`Self::push`] for the same value `times` times.
+    pub(super) fn push_repeated(
+        &mut self,
+        value: &Value,
+        times: usize,
+    ) -> Result<(), FormulaError> {
+        // Adding one after the other rounds as Excel does; only zeros and what
+        // isn't a number can be taken together.
+        let is_added = matches!(value, Value::Number(number) if *number != 0.0)
+            && matches!(self.kind, ReductionKind::Sum | ReductionKind::Average);
+        if is_added {
+            return (0..times).try_for_each(|_| self.push(value));
+        }
+
+        let before = self.count;
+        self.push(value)?;
+        self.count = before + (self.count - before) * times as u64;
+        Ok(())
+    }
+
     /// Folds a column of numbers and empty cells in row order, as
     /// [`Self::push_number`] would cell by cell, an empty cell adding nothing.
     /// Returns `None`, having folded nothing, when a cell holds anything else;
