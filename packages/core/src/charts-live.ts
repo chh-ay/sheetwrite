@@ -8,6 +8,7 @@ import { isChartLiteral, MAX_CHART_POINTS } from "./chart-definition.js";
 import { isDevelopmentBuild } from "./development-build.js";
 import type { StoreDataEngine } from "./store/data-engine.js";
 import { storeEngine } from "./store/engine-registry.js";
+import { cellNumberFormat } from "./style-in-column.js";
 import type { CellScalar } from "./types/cell.js";
 import type {
   ChartCategoryLevel,
@@ -170,8 +171,7 @@ function read_range(
     // The same precedence the grid paints with, so axis labels match the cells.
     const style = window.styles[window.styleIds[index] ?? 0];
     const column = sheet.columns[rect.c0 + (index % width)];
-    formats[index] =
-      style?.numberFormat ?? column?.cellStyle?.numberFormat ?? column?.numberFormat ?? null;
+    formats[index] = cellNumberFormat(style, column) ?? null;
   }
 
   const locale = sheet.columns[rect.c0]?.numberLocale ?? null;
