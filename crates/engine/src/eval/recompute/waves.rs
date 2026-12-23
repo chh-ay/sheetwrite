@@ -80,9 +80,17 @@ impl SpillSettle {
     }
 }
 
+/// A pass whose spills run in waves.
+pub(super) struct WavePass<'a> {
+    pub(super) affected: &'a mut FormulaWork,
+    pub(super) results: &'a mut FormulaResults,
+    pub(super) settle: &'a mut SpillSettle,
+}
+
 /// An anchor that a wave runs.
 #[derive(Clone, Copy)]
 pub(super) struct PendingAnchor {
+    pub(super) id: FormulaId,
     pub(super) key: AbsCellKey,
     /// Whether the result can be one value instead of an array: the formula
     /// reads a spill, or it has one from before an edit left it no array.
@@ -111,42 +119,46 @@ pub(super) struct Turns<'a> {
     pub(super) started: FormulaBits,
 }
 
+impl Turns<'_> {
+    /// Whether the formula `id` is a spill that has yet to start.
+    pub(super) fn is_to_come(&self, id: FormulaId) -> bool {
+        self.spills.ids.contains(id) && !self.finished.contains(id) && !self.started.contains(id)
+    }
+}
+
 impl CellStore {
-    /// Runs the spills of `affected` until none has to run again, and adds the
-    /// formulas that their cells reach to `affected`. Returns `false` when the
+    /// Runs the spills of the pass until none has to run again, and adds the
+    /// formulas that their cells reach to it. Returns `false` when the
     /// dependency index went away, which ends the pass.
-    pub(super) fn settle_dynamic_arrays(
-        &mut self,
-        affected: &mut FormulaWork,
-        memo: &mut FormulaResults,
-        settle: &mut SpillSettle,
-    ) -> bool {
-        memo.waves = Some(Box::default());
+    pub(super) fn settle_dynamic_arrays(&mut self, pass: &mut WavePass<'_>) -> bool {
+        pass.results.waves = Some(Box::default());
         let mut wave = FormulaWork::default();
-        wave.extend(affected.ids());
+        wave.extend(pass.affected.ids());
         let has_index = loop {
             let spills = self.pending_array_anchors(&wave);
-            let looping = match settle.swing.phase() {
-                _ if spills.reach.is_empty() => self.loops_through_spills(memo, settle),
-                Phase::Swinging => self.swinging_spills(&spills, memo, settle),
+            let looping = match pass.settle.swing.phase() {
+                _ if spills.reach.is_empty() => {
+                    self.loops_through_spills(pass.results, pass.settle)
+                }
+                Phase::Swinging => self.swinging_spills(&spills, pass.results, pass.settle),
                 Phase::Settling | Phase::Watched => Vec::new(),
             };
 
             let still_waiting = if !looping.is_empty() {
-                self.break_loops(looping, memo, settle);
+                self.break_loops(looping, pass.results, pass.settle);
                 wave
             } else if spills.reach.is_empty() {
                 break true;
             } else {
-                self.run_wave(&wave, &spills, affected, memo, settle);
+                self.run_wave(&wave, &spills, pass);
                 FormulaWork::default()
             };
-            let Some(next) = self.next_wave(still_waiting, affected, memo, settle) else {
+            let Some(next) = self.next_wave(still_waiting, pass) else {
                 break false;
             };
             wave = next;
         };
-        memo.waves = None;
+        pass.results.waves = None;
         has_index
     }
 
@@ -176,9 +188,10 @@ impl CellStore {
                 let extent = bound?.largest()?;
                 SpillRange::new(key.local(), extent.rows, extent.columns)
             });
-            let cells = expected.map_or(CellRange::of_cell(key), |range| {
-                spill_cells(key.sheet, range)
-            });
+            let cells = match expected {
+                Some(range) => spill_cells(key.sheet, range),
+                None => CellRange::of_cell(key),
+            };
             spills.reach.push((cells, id));
             spills.ids.insert(id);
             if entry.has_spill_refs() || bound.is_none() {
@@ -192,26 +205,20 @@ impl CellStore {
     }
 
     /// Runs `spills` and the formulas of `wave` that they need.
-    fn run_wave(
-        &mut self,
-        wave: &FormulaWork,
-        spills: &PendingAnchors,
-        affected: &mut FormulaWork,
-        memo: &mut FormulaResults,
-        settle: &mut SpillSettle,
-    ) {
+    fn run_wave(&mut self, wave: &FormulaWork, spills: &PendingAnchors, pass: &mut WavePass<'_>) {
+        let settle = &mut *pass.settle;
         settle.swing.waves += 1;
         settle.spill_work = 0;
         settle.swing.spills.extend(spills.ids());
         let is_watched = matches!(settle.swing.phase(), Phase::Watched);
-        let (Some(index), Some(record)) = (self.graph.index(), memo.waves.as_deref_mut()) else {
+        let Some((index, record)) = self.graph.index().zip(pass.results.waves.as_deref_mut())
+        else {
             return;
         };
         if is_watched && record.watched.is_none() {
             record.watched = Some(ChosenReads::default());
         }
 
-        let reach = Rectangles::new(spills.reach.clone());
         let inputs = OrderInputs {
             sheets: &self.sheets,
             slots: &self.formula_slots,
@@ -220,120 +227,139 @@ impl CellStore {
             circular: self.circular.formulas(),
         };
         let edges = SpillEdges {
-            reach: &reach,
+            reach: &Rectangles::new(spills.reach.clone()),
             chosen: &record.chosen,
             counts: Counts::Possible,
         };
         let order = order_wave(inputs, wave, spills.ids(), edges);
         settle.may_loop |= order.skipped_an_edge;
+
         let mut turns = Turns {
             spills,
             finished: FormulaBits::default(),
             started: FormulaBits::default(),
         };
         // Those on or behind a loop of written references have their result.
-        for id in spills.ids().filter(|&id| memo.is_settled(id)) {
+        for id in spills.ids().filter(|&id| pass.results.is_settled(id)) {
             if let Some(key) = self.formula_slots.location(id) {
                 self.empty_spill(key, settle);
             }
             turns.finished.insert(id);
         }
-
-        let mut waiting = Vec::new();
         for id in order.formulas {
-            if !spills.ids.contains(id) {
-                self.evaluate_one(id, affected, memo);
-                continue;
-            }
-            waiting.push(id);
-            while let Some(&id) = waiting.last() {
-                let key = self.formula_slots.location(id);
-                let Some(key) = key.filter(|_| !turns.finished.contains(id)) else {
-                    waiting.pop();
-                    continue;
-                };
-                let anchor = PendingAnchor {
-                    key,
-                    can_be_one_value: spills.can_be_one_value.contains(id),
-                };
-                turns.started.insert(id);
-                let early = self.run_before_clearing(id, anchor, &turns, affected, memo, settle);
-                let result = match early {
-                    EarlyRun::Meets(others) => {
-                        waiting.extend(others);
-                        continue;
-                    }
-                    EarlyRun::Gives(result) => Some(result),
-                    EarlyRun::Unsuitable => None,
-                };
-                self.settle_array_anchor(id, anchor, result, affected, memo, settle);
-                turns.finished.insert(id);
+            if spills.ids.contains(id) {
+                self.run_in_turn(id, &mut turns, pass);
+            } else {
+                self.evaluate_one(id, pass.affected, pass.results);
             }
         }
+
         if is_watched {
-            let wanted = spills.reach.iter().filter_map(|&(cells, id)| {
-                let anchor = (cells.row_start, cells.col_start);
-                let range = self.sheets[cells.sheet].spill.attempt(anchor)?;
-                Some((spill_cells(cells.sheet, range), id))
-            });
-            settle.swing.wanted.extend(wanted);
+            self.note_wanted_ranges(spills, pass);
         }
-        if let Some(record) = memo.waves.as_deref().filter(|_| is_watched) {
-            settle.swing.ran.extend(record.runs.iter().copied());
+    }
+
+    /// Runs the spill `id`, after the spills it meets that have yet to start.
+    fn run_in_turn(&mut self, id: FormulaId, turns: &mut Turns<'_>, pass: &mut WavePass<'_>) {
+        let mut waiting = vec![id];
+        while let Some(&next) = waiting.last() {
+            let key = self.formula_slots.location(next);
+            let Some(anchor) =
+                key.filter(|_| !turns.finished.contains(next))
+                    .map(|cell| PendingAnchor {
+                        id: next,
+                        key: cell,
+                        can_be_one_value: turns.spills.can_be_one_value.contains(next),
+                    })
+            else {
+                waiting.pop();
+                continue;
+            };
+
+            turns.started.insert(next);
+            let early = match self.run_before_clearing(anchor, turns, pass) {
+                EarlyRun::Meets(others) => {
+                    waiting.extend(others);
+                    continue;
+                }
+                EarlyRun::Gives(result) => Some(result),
+                EarlyRun::Unsuitable => None,
+            };
+            self.settle_array_anchor(anchor, early, pass);
+            turns.finished.insert(next);
+        }
+    }
+
+    /// Keeps the range that each of `spills` wanted, and what ran in the wave.
+    fn note_wanted_ranges(&self, spills: &PendingAnchors, pass: &mut WavePass<'_>) {
+        let wanted = spills.reach.iter().filter_map(|&(cells, id)| {
+            let anchor = (cells.row_start, cells.col_start);
+            let range = self.sheets[cells.sheet].spill.attempt(anchor)?;
+            Some((spill_cells(cells.sheet, range), id))
+        });
+        pass.settle.swing.wanted.extend(wanted);
+        if let Some(record) = pass.results.waves.as_deref() {
+            pass.settle.swing.ran.extend(record.runs.iter().copied());
         }
     }
 
     /// The formulas that have to run after the last wave: `wave`, those that
     /// read a cell before it changed, and all that used one of them. `None`
     /// without a dependency index.
-    fn next_wave(
-        &mut self,
-        mut wave: FormulaWork,
-        affected: &mut FormulaWork,
-        memo: &mut FormulaResults,
-        settle: &mut SpillSettle,
-    ) -> Option<FormulaWork> {
+    fn next_wave(&mut self, mut wave: FormulaWork, pass: &mut WavePass<'_>) -> Option<FormulaWork> {
         let index = self.graph.index()?;
-        let record = memo.waves.as_deref_mut()?;
+        let record = pass.results.waves.as_deref_mut()?;
         let runs = std::mem::take(&mut record.runs);
-        let choices = record.chosen.iter();
-        let choices = choices.flat_map(|(&id, reads)| reads.ranges.iter().map(move |&it| (it, id)));
+        let choices = record.chosen.iter().flat_map(|(&id, reads)| {
+            let ranges = reads.ranges.iter();
+            ranges.map(move |&range| (range, id))
+        });
         let choosers = Rectangles::new(choices.collect());
-        let has_run = |id| affected.contains(id) && memo.has(id);
-        let is_due = |id| affected.contains(id) && !memo.has(id);
-        let mut stale = Vec::new();
-        settle.take_early_runs(index, &runs, &choosers, has_run, is_due, &mut stale);
-        settle.ran.extend(runs);
+        let readers = Readers {
+            index,
+            choosers: &choosers,
+        };
 
-        let mut cells: Vec<AbsCellKey> = Vec::new();
+        let mut stale = readers.that_ran_early(&runs, pass);
+        pass.settle.ran.extend(runs);
         while !stale.is_empty() {
-            cells.clear();
-            for id in stale.drain(..) {
-                if !affected.insert(id) {
-                    if !memo.has(id) || settle.looping.contains(id) {
-                        continue;
-                    }
-                    memo.unsettle(id);
-                    settle.may_loop = true;
-                }
-                wave.insert(id);
-                cells.extend(self.formula_slots.location(id));
-            }
-            stale.extend(readers_of(index, &mut cells));
-            stale.extend(
-                cells
-                    .iter()
-                    .flat_map(|&cell| choosers.all_meeting(CellRange::of_cell(cell))),
-            );
+            stale.retain(|&id| pass.has_to_run(id));
+            wave.extend(stale.iter().copied());
+            let mut cells: Vec<AbsCellKey> = stale
+                .iter()
+                .filter_map(|&id| self.formula_slots.location(id))
+                .collect();
+            stale = readers.of_cells(&mut cells);
         }
         if wave.is_empty() {
             return Some(wave);
         }
 
         // Written references alone can close a loop, whatever its cells hold.
-        self.order_affected(&wave, memo, self.circular.is_iterating());
-        self.flush_circular(memo);
+        self.order_affected(&wave, pass.results, self.circular.is_iterating());
+        self.flush_circular(pass.results);
         Some(wave)
+    }
+}
+
+impl WavePass<'_> {
+    fn has_run(&self, id: FormulaId) -> bool {
+        self.affected.contains(id) && self.results.has(id)
+    }
+
+    /// Takes back the result of `id`, or adds it to the pass. `false` when it
+    /// has yet to run anyway, or shows a loop for good.
+    fn has_to_run(&mut self, id: FormulaId) -> bool {
+        if self.affected.insert(id) {
+            return true;
+        }
+        if !self.results.has(id) || self.settle.looping.contains(id) {
+            return false;
+        }
+
+        self.results.unsettle(id);
+        self.settle.may_loop = true;
+        true
     }
 }
 
@@ -348,89 +374,72 @@ pub(super) const fn spill_cells(sheet: SheetHandle, range: SpillRange) -> CellRa
     )
 }
 
-/// The formulas that read one of `cells` by a written reference. Sorts them.
-fn readers_of(index: &DepIndex, cells: &mut [AbsCellKey]) -> Vec<FormulaId> {
-    cells.sort_unstable_by_key(|cell| cell.sheet.raw());
-    let of_one_sheet = cells.chunk_by(|left, right| left.sheet == right.sheet);
-    of_one_sheet
-        .flat_map(|cells| {
-            let locals: Vec<CellKey> = cells.iter().map(|cell| cell.local()).collect();
-            direct_readers(index, cells[0].sheet, &locals)
-        })
-        .collect()
+/// Finds the formulas that read a cell, by a written reference or by one that
+/// OFFSET or INDIRECT chose.
+struct Readers<'a> {
+    index: &'a DepIndex,
+    choosers: &'a Rectangles<FormulaId>,
 }
 
-impl SpillSettle {
-    /// Adds to `stale` the formulas that ran before a cell they read changed, or
-    /// before a spill asked them to run again, and those that no edit had
-    /// reached. `has_run` tells a formula with a result, and `is_due` one that
-    /// still runs in this pass.
-    fn take_early_runs(
-        &mut self,
-        index: &DepIndex,
-        runs: &[FormulaId],
-        choosers: &Rectangles<FormulaId>,
-        has_run: impl Fn(FormulaId) -> bool,
-        is_due: impl Fn(FormulaId) -> bool,
-        stale: &mut Vec<FormulaId>,
-    ) {
-        let changes = std::mem::take(&mut self.changes);
-        let cells = std::mem::take(&mut self.changed_cells);
-        let again = std::mem::take(&mut self.again);
+impl Readers<'_> {
+    /// Sorts `cells` by sheet.
+    fn of_cells(&self, cells: &mut [AbsCellKey]) -> Vec<FormulaId> {
+        cells.sort_unstable_by_key(|cell| cell.sheet.raw());
+        let chosen = cells
+            .iter()
+            .flat_map(|&cell| self.choosers.all_meeting(CellRange::of_cell(cell)));
+        let mut readers: Vec<FormulaId> = chosen.collect();
+        for on_sheet in cells.chunk_by(|left, right| left.sheet == right.sheet) {
+            let locals: Vec<CellKey> = on_sheet.iter().map(|cell| cell.local()).collect();
+            readers.extend(direct_readers(self.index, on_sheet[0].sheet, &locals));
+        }
+        readers
+    }
 
-        // Most readers run after the last change, or haven't run yet. One search
-        // for all changes shows whether it takes a closer look.
+    /// The formulas that ran before a cell they read changed, or before a spill
+    /// asked them to run again, and those that the pass had not reached. `runs`
+    /// lists the last wave.
+    fn that_ran_early(&self, runs: &[FormulaId], pass: &mut WavePass<'_>) -> Vec<FormulaId> {
+        let changes = std::mem::take(&mut pass.settle.changes);
+        let cells = std::mem::take(&mut pass.settle.changed_cells);
+        let again = std::mem::take(&mut pass.settle.again);
         let cells_of = |at: usize| {
-            let end = changes
-                .get(at + 1)
-                .map_or(cells.len(), |next| next.first_cell);
+            let next: Option<&SpillChange> = changes.get(at + 1);
+            let end = next.map_or(cells.len(), |change| change.first_cell);
             &cells[changes[at].first_cell..end]
         };
-        let mut all: Vec<AbsCellKey> = Vec::with_capacity(cells.len());
+
+        // Most readers run after the last change, or have yet to run. One search
+        // for all changes shows whether it takes a closer look.
+        let mut changed: Vec<AbsCellKey> = Vec::with_capacity(cells.len());
         for (at, change) in changes.iter().enumerate() {
-            let sheet = change.bounds.sheet;
-            all.extend(
-                cells_of(at)
-                    .iter()
-                    .map(|&cell| AbsCellKey::from_local(sheet, cell)),
-            );
+            let on_sheet = |&cell: &CellKey| AbsCellKey::from_local(change.bounds.sheet, cell);
+            changed.extend(cells_of(at).iter().map(on_sheet));
         }
-        let mut readers = readers_of(index, &mut all);
-        for change in &changes {
-            readers.extend(choosers.all_meeting(change.bounds));
-        }
-        let is_read = readers.iter().any(|&id| has_run(id));
-        let ran_at: FxHashMap<FormulaId, usize> = if is_read || !again.is_empty() {
-            runs.iter().copied().zip(0..).collect()
-        } else {
-            FxHashMap::default()
-        };
-        // One not in `runs` ran in an earlier wave, or has not run yet.
+        let mut stale = self.of_cells(&mut changed);
+        let takes_positions = !again.is_empty() || stale.iter().any(|&id| pass.has_run(id));
+        let listed = if takes_positions { runs } else { &[] };
+        let ran_at: FxHashMap<FormulaId, usize> = listed.iter().copied().zip(0..).collect();
+        // One not in `runs` ran in an earlier wave, or has yet to run.
         let ran_before = |id, after| ran_at.get(&id).is_none_or(|&at| at < after);
         let last = changes.last().map_or(0, |change| change.after);
-        if again.is_empty()
-            && !readers
-                .iter()
-                .any(|&id| has_run(id) && ran_before(id, last))
-        {
-            stale.extend(
-                readers
-                    .into_iter()
-                    .filter(|&id| !has_run(id) && !is_due(id)),
-            );
-            return;
+        let is_early = |&id: &FormulaId| pass.has_run(id) && ran_before(id, last);
+        if again.is_empty() && !stale.iter().any(is_early) {
+            stale.retain(|&id| !pass.affected.contains(id));
+            return stale;
         }
 
+        stale.clear();
+        for (at, change) in changes.iter().enumerate() {
+            let written = direct_readers(self.index, change.bounds.sheet, cells_of(at));
+            let chosen = self.choosers.all_meeting(change.bounds);
+            let readers = written.into_iter().chain(chosen);
+            stale.extend(readers.filter(|&id| ran_before(id, change.after)));
+        }
         let asked = again
             .iter()
             .filter(|spill| ran_before(spill.id, spill.after));
         stale.extend(asked.map(|spill| spill.id));
-        for (at, change) in changes.iter().enumerate() {
-            let written = direct_readers(index, change.bounds.sheet, cells_of(at));
-            let readers = written
-                .into_iter()
-                .chain(choosers.all_meeting(change.bounds));
-            stale.extend(readers.filter(|&id| ran_before(id, change.after)));
-        }
+        stale
     }
 }

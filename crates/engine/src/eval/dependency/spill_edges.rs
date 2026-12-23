@@ -58,19 +58,20 @@ impl SpillEdges<'_> {
         // formulas in each chosen range.
         let written = edges.cells.len() + usize::from(edges.range.is_some());
         let filled = written + chosen.len();
+        let node_of = |spill| formulas.node(slots.location(spill)?);
         loop {
             let area = place.area as usize;
             let from = place.next as usize;
             let found = if area < filled {
-                let read = match (edges.cells.get(area), edges.range) {
-                    (Some(&cell), _) => CellRange::of_cell(cell),
-                    (None, Some(range)) => range,
-                    (None, None) => chosen[area - written],
+                let read = match area.checked_sub(written) {
+                    Some(at) => chosen[at],
+                    None => match edges.cells.get(area) {
+                        Some(&cell) => CellRange::of_cell(cell),
+                        None => edges.range?,
+                    },
                 };
-                self.reach.next_meeting(read, from).map(|(at, spill)| {
-                    let cell = slots.location(spill);
-                    (at, cell.and_then(|key| formulas.node(key)))
-                })
+                let meeting = self.reach.next_meeting(read, from);
+                meeting.map(|(at, spill)| (at, node_of(spill)))
             } else {
                 let read = *chosen.get(area - filled)?;
                 formulas.next_in(read, from).map(|node| (node, Some(node)))

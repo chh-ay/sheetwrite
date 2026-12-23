@@ -75,7 +75,7 @@ impl RandomSource {
     }
 
     /// Goes on from `state`, and returns where the sequence was.
-    pub(super) fn replace_state(&self, state: u64) -> u64 {
+    pub(super) const fn replace_state(&self, state: u64) -> u64 {
         self.0.replace(SplitMix64::new(state)).state()
     }
 

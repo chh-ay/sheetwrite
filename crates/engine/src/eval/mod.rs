@@ -479,7 +479,7 @@ impl CellStore {
         let _origin = place::FormulaOriginGuard::push(local);
         let calculation = not_loaded::Calculation::start();
         let record = pass.results.waves.as_deref_mut();
-        let run = record
+        let recorded = record
             .filter(|_| entry.volatile() || entry.reads_at_runtime())
             .map(|waves| waves.start(id, entry, &self.random));
         let result = if entry.has_spill_refs() {
@@ -494,7 +494,7 @@ impl CellStore {
         } else {
             self.eval_ast(ast, sheet, pass, 1)
         };
-        if let (Some(waves), Some(run)) = (pass.results.waves.as_deref_mut(), run) {
+        if let Some((waves, run)) = pass.results.waves.as_deref_mut().zip(recorded) {
             waves.finish(run, &self.random);
         }
 

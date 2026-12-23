@@ -32,7 +32,7 @@ pub(super) enum Phase {
 }
 
 impl Swing {
-    pub(super) fn phase(&self) -> Phase {
+    pub(super) const fn phase(&self) -> Phase {
         // One wave for each spill is enough without a loop. The few more spare
         // small sheets, where evictions take turns, a search for loops.
         let expected = self.spills.len() + 4;
@@ -142,8 +142,7 @@ impl CellStore {
             .collect()
     }
 
-    /// Clears the spills of `loops`. A loop whose spills were all cleared before
-    /// shows a circular reference from now on.
+    /// Clears the spills of `loops`.
     pub(super) fn break_loops(
         &mut self,
         loops: Vec<SpillLoop>,
@@ -155,27 +154,40 @@ impl CellStore {
             record.watched = None;
         }
 
-        for SpillLoop { formulas, spills } in loops {
-            let mut came_back = true;
-            for &id in &spills {
-                came_back &= !settle.restarted.insert(id);
-            }
-            for id in spills {
-                let Some(key) = self.formula_slots.location(id) else {
-                    continue;
-                };
-                self.empty_spill(key, settle);
-                if came_back {
-                    settle.looping.insert(id);
-                    self.settle_result(id, Value::Error(FormulaError::Circular), memo);
-                } else {
-                    self.store_formula_result(id, Value::Blank);
-                    settle.again.push(RunAgain { id, after: 0 });
-                }
-            }
+        for spill_loop in loops {
+            self.break_loop(spill_loop, memo, settle);
+        }
+    }
+
+    /// Clears the spills of one loop and runs them again. If they were all
+    /// cleared before, the loop shows a circular reference from now on.
+    fn break_loop(
+        &mut self,
+        SpillLoop { formulas, spills }: SpillLoop,
+        memo: &mut FormulaResults,
+        settle: &mut SpillSettle,
+    ) {
+        let mut came_back = true;
+        for &id in &spills {
+            came_back &= !settle.restarted.insert(id);
+        }
+
+        for id in spills {
+            let Some(key) = self.formula_slots.location(id) else {
+                continue;
+            };
+            self.empty_spill(key, settle);
             if came_back {
-                self.circular.add_spill_loop(formulas);
+                settle.looping.insert(id);
+                self.settle_result(id, Value::Error(FormulaError::Circular), memo);
+            } else {
+                self.store_formula_result(id, Value::Blank);
+                settle.again.push(RunAgain { id, after: 0 });
             }
+        }
+
+        if came_back {
+            self.circular.add_spill_loop(formulas);
         }
     }
 

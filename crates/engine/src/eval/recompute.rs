@@ -18,28 +18,28 @@ mod wave_record;
 mod waves;
 
 pub(crate) use wave_record::WaveRecord;
-use waves::SpillSettle;
+use waves::{SpillSettle, WavePass};
 
 /// What the cell of a circular formula holds during a pass, and after it.
 const CIRCULAR_MARK: (u8, u64) = (KIND_ERROR, FormulaError::CIRCULAR_PAYLOAD);
 const CIRCULAR_SHOWN: (u8, u64) = (KIND_NUMBER, 0);
 
 impl CellStore {
-    /// Recalculates the formulas that the dirty cells of the `seeds` sheets
+    /// Recalculates the formulas that the dirty cells of the `edited` sheets
     /// affect. It does not settle pivot tables, which is why the pivot settle
     /// loops call it between their own steps.
-    pub(crate) fn recompute_formulas(&mut self, seeds: &[SheetHandle]) {
-        if seeds.is_empty() {
+    pub(crate) fn recompute_formulas(&mut self, edited: &[SheetHandle]) {
+        if edited.is_empty() {
             return;
         }
 
         if !self.has_formulas() {
-            self.finish_formula_free_pass(seeds);
+            self.finish_formula_free_pass(edited);
             return;
         }
 
-        let with_loops = self.seed_spill_loops(seeds);
-        let seeds = with_loops.as_deref().unwrap_or(seeds);
+        let with_loops = self.seed_spill_loops(edited);
+        let seeds = with_loops.as_deref().unwrap_or(edited);
 
         let _iteration_pass = IterationPassGuard::begin(self.circular.is_iterating());
 
@@ -98,7 +98,12 @@ impl CellStore {
         }
 
         let mut settle = SpillSettle::new(seeds);
-        if !self.settle_dynamic_arrays(&mut affected, &mut memo, &mut settle) {
+        let mut pass = WavePass {
+            affected: &mut affected,
+            results: &mut memo,
+            settle: &mut settle,
+        };
+        if !self.settle_dynamic_arrays(&mut pass) {
             // The dependency index went away during the settle.
             self.flush_pulled(&mut memo);
             if !self.circular.formulas().is_empty() {

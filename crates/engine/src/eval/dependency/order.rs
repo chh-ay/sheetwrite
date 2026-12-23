@@ -91,8 +91,8 @@ pub(in crate::eval) fn order_wave(
             skipped_an_edge: false,
         };
         for spill in spills {
-            let node = inputs.slots.location(spill);
-            if let Some(node) = node.and_then(|key| walk.formulas.node(key)) {
+            let cell = inputs.slots.location(spill);
+            if let Some(node) = cell.and_then(|key| walk.formulas.node(key)) {
                 walk.finish(node);
             }
         }
