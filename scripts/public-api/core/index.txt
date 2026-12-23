@@ -2492,6 +2492,10 @@ interface GridEvents
     "engine-failed": {
       error: SheetwriteError
     };
+    "engine-family-error": {
+      families: readonly EngineFamily[];
+      error: SheetwriteError
+    };
     "key-bindings-change": {
       bindings: KeyBindings
     };
