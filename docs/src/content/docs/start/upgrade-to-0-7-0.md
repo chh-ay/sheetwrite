@@ -844,14 +844,10 @@ const grid = createGridFromSnapshot(host, untrusted);
 After, in 0.7 and 0.8 (0.9.0 replaces both limits by
 [`maxFilledCells`](/docs/reference/compatibility-limits/)):
 
-```ts partial="0.7 code" title="Keep 0.6.1's ceiling for untrusted snapshots"
-import { createGridFromSnapshot } from "@sheetwrite/core";
-
-export function openUntrusted(host: HTMLElement, untrusted: unknown) {
-  return createGridFromSnapshot(host, untrusted, {
-    snapshotResourceLimits: { maxLocalPagedCells: 0 },
-  });
-}
+```js partial="0.7 code"
+const grid = createGridFromSnapshot(host, untrusted, {
+  snapshotResourceLimits: { maxLocalPagedCells: 0 },
+});
 ```
 
 ## How 0.7.0 compares with 0.5.4 and 0.6.1
