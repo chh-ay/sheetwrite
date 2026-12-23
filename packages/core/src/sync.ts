@@ -23,7 +23,7 @@ import { upgradeOldCommit } from "./old-saves.js";
 import { cloneJsonValue } from "./plain-data.js";
 import { changesStructure, type RebaseConflict, rebaseDocumentOperations } from "./rebase.js";
 import { restoreProvenanceOf } from "./restore-commit.js";
-import { RestoredEdits } from "./restored-edits.js";
+import { onSheetsOf, RestoredEdits, writesCells } from "./restored-edits.js";
 import { storeEngine } from "./store/engine-registry.js";
 import { withoutPendingMarks } from "./store/spill-holders.js";
 import {
@@ -821,6 +821,8 @@ export class SyncCoordinator {
         this.reject_inbound(error, response.version);
         throw error;
       }
+
+      this.keep_newer_on_top(record);
     }
 
     this.grid.store.acknowledgeOperations?.(record.operations, entry?.storageRevision);
@@ -1633,7 +1635,21 @@ export class SyncCoordinator {
       entry.storageRevision = transactionStorageRevision(transaction);
       entry.isReplayed = true;
     }
+    if (is_whole) this.keep_newer_on_top(record);
     return is_whole;
+  }
+
+  /** `late` was applied after edits that came later: their cells get their contents again. */
+  private keep_newer_on_top(late: SyncMutationRecord): void {
+    if (!this.restored.hasNewer) return;
+    const records = this.queue.toArray();
+    const newer = records.slice(records.indexOf(late) + 1);
+    const share_sheets = onSheetsOf(late.operations);
+    const writes = this.restored
+      .shownOf(newer)
+      .flatMap(({ operations }) => operations)
+      .filter((operation) => writesCells(operation) && share_sheets(operation));
+    if (writes.length > 0) this.grid.applyRemoteOperations(writes, { localReplay: true });
   }
 
   private schedule_persistence(

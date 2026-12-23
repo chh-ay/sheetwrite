@@ -1,4 +1,4 @@
-import { cellsReadToApply, patchSheetId } from "./operation-facts.js";
+import { cellsReadToApply, isAxisEdit, patchSheetId } from "./operation-facts.js";
 import { rowSourceOf, storeEngine } from "./store/engine-registry.js";
 import { normalizedRange, rangeInSheet } from "./store/ranges.js";
 import type { Range, SheetId } from "./types/coordinates.js";
@@ -17,11 +17,23 @@ const NOTICE =
   "Changes from your last visit are still waiting to be saved, and some aren't on the screen yet. " +
   "They aren't lost: each appears when its rows are loaded or when it is saved.";
 
+const AFTER_A_MOVE =
+  "A change from your last visit moves cells on this sheet and isn't on the screen yet, so a new " +
+  "change could land in the wrong place. Try again when it is saved.";
+const BEFORE_A_MOVE =
+  "Changes from your last visit aren't all on this sheet yet, so its cells can't be moved now. " +
+  "Try again when they are. You can still type.";
+
 /** `null` for an operation of the whole workbook. */
 type EditedSheets = ReadonlySet<SheetId> | null;
 
-interface WaitingEdit {
+interface UnseenEdit {
   readonly sheets: EditedSheets;
+  /** It changes where cells are, so a newer edit could land in another place than the user sees. */
+  readonly movesCells: boolean;
+}
+
+interface WaitingEdit extends UnseenEdit {
   /** The grid refused it. It only appears when the server has confirmed it. */
   isRefused: boolean;
 }
@@ -35,7 +47,8 @@ interface WaitingEdit {
 export class RestoredEdits {
   private readonly waiting = new Map<SyncMutationRecord, WaitingEdit>();
   /** Edits that the server may have already. The rows can contain them, so they are never applied. */
-  private readonly unclear = new Set<SyncMutationRecord>();
+  private readonly unclear = new Map<SyncMutationRecord, UnseenEdit>();
+  private has_newer = false;
   private notice: Notice | null = null;
   private are_rows_late = false;
   private late_timer: ReturnType<typeof setTimeout> | undefined;
@@ -66,9 +79,9 @@ export class RestoredEdits {
     records: readonly SyncMutationRecord[],
     unclear: readonly SyncMutationRecord[] = [],
   ): void {
-    for (const record of unclear) this.unclear.add(record);
+    for (const record of unclear) this.unclear.set(record, unseen_edit(record.operations));
     for (const record of records) {
-      this.waiting.set(record, { sheets: edited_sheets(record.operations), isRefused: false });
+      this.waiting.set(record, { ...unseen_edit(record.operations), isRefused: false });
     }
     this.show();
     if (this.is_done) return;
@@ -88,21 +101,29 @@ export class RestoredEdits {
     if (this.unclear.delete(record) || this.waiting.delete(record)) this.show();
   }
 
-  /** Why new `operations` can't be made on top of edits that the user doesn't see. */
+  /** Whether the user made edits while others weren't on the screen: those must not cover them. */
+  get hasNewer(): boolean {
+    return this.has_newer;
+  }
+
+  /** Why new `operations` can't be made while the user doesn't see all earlier edits. */
   refusal(operations: readonly DocumentOp[]): MutationIssue | null {
-    if (this.waiting.size === 0) return null;
-    const waiting = [...this.waiting.values()];
-    const index = operations.findIndex((operation) => {
-      const sheets = edited_sheets([operation]);
-      return waiting.some((edit) => share_a_sheet(edit.sheets, sheets));
-    });
-    if (index < 0) return null;
-    return {
-      kind: "invalid-operation",
-      severity: "error",
-      operationIndex: index,
-      message: "Changes from your last visit aren't on this sheet yet. Try again when they are.",
-    };
+    if (this.is_done) return null;
+    const unseen = [...this.unclear.values(), ...this.waiting.values()];
+    for (const [index, operation] of operations.entries()) {
+      const { sheets, movesCells: moves_cells } = unseen_edit([operation]);
+      const earlier = unseen.filter((edit) => share_a_sheet(edit.sheets, sheets));
+      const message = earlier.some((edit) => edit.movesCells)
+        ? AFTER_A_MOVE
+        : moves_cells && earlier.length > 0
+          ? BEFORE_A_MOVE
+          : null;
+      if (message === null) continue;
+      return { kind: "invalid-operation", severity: "error", operationIndex: index, message };
+    }
+
+    this.has_newer = true;
+    return null;
   }
 
   private get is_done(): boolean {
@@ -222,6 +243,35 @@ function changed_cells(
       return read === "sheet" ? [] : read;
     }
   }
+}
+
+function unseen_edit(operations: readonly DocumentOp[]): UnseenEdit {
+  return { sheets: edited_sheets(operations), movesCells: operations.some(moves_cells) };
+}
+
+/** Tells whether an operation edits a sheet that `operations` edit too. */
+export function onSheetsOf(operations: readonly DocumentOp[]): (other: DocumentOp) => boolean {
+  const sheets = edited_sheets(operations);
+  return (other) => share_a_sheet(sheets, edited_sheets([other]));
+}
+
+/** Whether `operation` only writes cells in place, so that applying it twice changes nothing. */
+export function writesCells({ op }: DocumentOp): boolean {
+  return (
+    op === "set" ||
+    op === "setRange" ||
+    op === "setBlock" ||
+    op === "restoreBlock" ||
+    op === "setRangeStyle" ||
+    op === "clearRange"
+  );
+}
+
+function moves_cells(operation: DocumentOp): boolean {
+  const { op } = operation;
+  return (
+    op === "moveCells" || op === "permuteRows" || op === "removeSheet" || isAxisEdit(operation)
+  );
 }
 
 function edited_sheets(operations: readonly DocumentOp[]): EditedSheets {

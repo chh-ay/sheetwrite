@@ -329,7 +329,9 @@ describe("edits from before a reload", () => {
     expect(shown_cells(store)).toEqual(after([typed]));
   });
 
-  it("open the sheet for new edits after a second when they are only values", async () => {
+  const new_row: DocumentOp = { op: "addRows", sheet: "s", at: 0, count: 1 };
+
+  it("open the sheet for all edits after a second when they are only values", async () => {
     jest.useFakeTimers();
     try {
       const far: DocumentOp = { ...typed, addr: { sheet: "s", row: NEVER_BROUGHT, col: 1 } };
@@ -339,14 +341,60 @@ describe("edits from before a reload", () => {
       });
       await sync.ready();
       await answer();
-      expect(grid.applyTransaction({ patches: [typed] }).status).toBe("rejected");
+      expect(grid.applyTransaction({ patches: [new_row] }).status).toBe("rejected");
 
       jest.advanceTimersByTime(1_000);
-      expect(grid.applyTransaction({ patches: [typed] }).status).toBe("applied");
+      expect(grid.applyTransaction({ patches: [new_row] }).status).toBe("applied");
       expect(notices()).toBe("");
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it("let the user type offline, and never cover what was typed", async () => {
+    jest.useFakeTimers();
+    try {
+      // Both were sent before the reload; the server has only the first.
+      const clear: DocumentOp = { op: "clearRange", range: range(0, 0, 3, 1) };
+      const { grid, store, sync, sent, notices, answer } = reopen([bold, clear], {
+        serverVersion: 2,
+        initialConnection: "offline",
+      });
+      await sync.ready();
+      await answer();
+      expect(grid.applyTransaction({ patches: [typed] }).status).toBe("applied");
+      expect(grid.applyTransaction({ patches: cut })).toMatchObject({
+        status: "rejected",
+        issues: [{ message: expect.stringContaining("You can still type") }],
+      });
+      jest.advanceTimersByTime(60_000);
+      expect(notices()).toContain("still waiting to be saved");
+
+      sync.setOnline(true);
+      expect(await sync.flush()).toMatchObject({ status: "saved" });
+      expect(sent).toHaveLength(3);
+      expect(shown_cells(store)).toEqual(after([clear, typed]));
+      expect(grid.applyTransaction({ patches: cut }).status).toBe("applied");
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("refuse any edit of a sheet whose cells may have moved on the server", async () => {
+    const sort = edits.find(([name]) => name.startsWith("a sort"))![1][1]!;
+    const { grid, sync, answer } = reopen([sort], {
+      serverVersion: 2,
+      initialConnection: "offline",
+    });
+    await sync.ready();
+    await answer();
+    expect(grid.applyTransaction({ patches: [typed] })).toMatchObject({
+      status: "rejected",
+      issues: [{ message: expect.stringContaining("could land in the wrong place") }],
+    });
+    sync.setOnline(true);
+    await sync.flush();
+    expect(grid.applyTransaction({ patches: [typed] }).status).toBe("applied");
   });
 
   it("stay closed when a listener of the grid closes the synchronization", async () => {
@@ -491,7 +539,6 @@ describe("edits from before a reload", () => {
       const { grid, sync, notices, answer } = reopen([bold]);
       await sync.ready();
       await settle();
-      const new_row: DocumentOp = { op: "addRows", sheet: "s", at: 0, count: 1 };
       expect(grid.applyTransaction({ patches: [new_row] })).toMatchObject({
         status: "rejected",
         issues: [{ message: expect.stringContaining("Changes from your last visit") }],
