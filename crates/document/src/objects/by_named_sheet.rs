@@ -294,4 +294,6 @@ fn object_of<'l>(lists: &'l [ObjectList], key: &ObjectKey) -> Option<&'l Documen
 }
 
 #[cfg(test)]
+mod random_stories;
+#[cfg(test)]
 mod tests;
