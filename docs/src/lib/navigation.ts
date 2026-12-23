@@ -652,6 +652,12 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
     glyph: "site:upgrading",
     items: [
       {
+        label: "Upgrade to 0.9.0",
+        href: "/docs/start/upgrade-to-0-9-0/",
+        icon: "arrow-up",
+        added: FIRST_LOAD_RELEASE,
+      },
+      {
         label: "Upgrade to 0.8.0",
         href: "/docs/start/upgrade-to-0-8-0/",
         icon: "arrow-up",

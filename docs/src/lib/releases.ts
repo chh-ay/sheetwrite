@@ -49,6 +49,31 @@ type Release = PublishedRelease | UnreleasedRelease;
 
 const RELEASES: readonly Release[] = [
   {
+    version: "0.9.0",
+    unreleased: true,
+    summary:
+      "Saved workbooks that open again, undo that keeps your work, more formulas with Excel's results, CSV files and Insert Function.",
+    highlights: [
+      "Workbooks that 0.8.1 saved and could not open again open now",
+      "Undo that brings back every step, and leaves alone what others have written since",
+      "Excel files with hidden columns, overlapping merges or unreadable formulas open",
+      "Running balances of any length, lists as criteria, and many more results as in Excel",
+      "Insert Function with its arguments, and rows and columns that can be dragged",
+      "CSV files with a preview, and PivotCharts from Excel",
+    ],
+    figure: {
+      headline: ["Saved work stays", ["Workbooks open again, and", "undo keeps every step"]],
+      tiles: [
+        ["Opens again", "Saved workbooks", ["Merges, tables and sizes", "no longer lock you out"]],
+        ["Every step", "Undo", ["Also beside other", "people's edits"]],
+        ["Any length", "Running balances", ["Were #NUM! after", "256 rows"]],
+        ["Step by step", "Insert Function", ["Each argument explained,", "with its value"]],
+        ["CSV", "Files", ["Open with a preview,", "correct what was guessed"]],
+      ],
+      after: "highlights",
+    },
+  },
+  {
     version: "0.8.1",
     date: "2026-12-19",
     summary:
