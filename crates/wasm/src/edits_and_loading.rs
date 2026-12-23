@@ -15,13 +15,6 @@ impl CellStore {
         self.0.is_paged(sheet)
     }
 
-    /// Whether `sheet` keeps its cells in local pages: a dense sheet that
-    /// grew past the dense cell cap. `isPaged` is false for such a sheet.
-    #[wasm_bindgen(js_name = isLocalPaged)]
-    pub fn is_local_paged(&self, sheet: u32) -> bool {
-        self.0.is_local_paged(sheet)
-    }
-
     /// `[chunks, loaded cells, dirty cells, clean chunk bytes, fully loaded, dirty bytes]`.
     #[wasm_bindgen(js_name = pagedStats)]
     pub fn paged_stats(&self, sheet: u32) -> Vec<f64> {

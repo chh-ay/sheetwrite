@@ -108,7 +108,7 @@ import {
   registerTableCommands,
 } from "./grid-dialogs.js";
 import type { StepNumber } from "./history.js";
-import { announceDataProblem } from "./host-data.js";
+import { announceDataProblem, tellOpenedAboveLimit } from "./host-data.js";
 import { hyperlinkAt, resolveHyperlinkTarget, sanitizeCellHyperlink } from "./hyperlink.js";
 import { type InteractionDependencies, InteractionSessions } from "./interaction-sessions.js";
 import { Keymap } from "./keymap.js";
@@ -1108,6 +1108,7 @@ export class GridImpl implements Grid {
         onDataProblem: (problem) =>
           announceDataProblem(problem, this.listeners["data-problem"], this.lifetime),
       });
+    tellOpenedAboveLimit(this.store, this.listeners["data-problem"], this.lifetime);
 
     this.loadable = this.store instanceof SheetwriteStore ? this.store : null;
     // A host store keeps the generation of the engine it was built on.

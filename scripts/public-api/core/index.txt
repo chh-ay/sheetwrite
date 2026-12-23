@@ -3089,8 +3089,7 @@ type MutationIssue
       | "paged-dirty-cells"
       | "sheet-rows"
       | "sheet-columns"
-      | "sheet-cells"
-      | "local-paged-cells"
+      | "filled-cells"
       | "validation-checks";
     actual: number;
     max: number;
@@ -3701,7 +3700,8 @@ type ProblemCode
     | "guessed-encoding"
     | "rows-left-out"
     | "formula-like-text"
-    | "missing-character";
+    | "missing-character"
+    | "above-cell-limit";
 
 interface ProtectedRange
   export interface ProtectedRange {
@@ -5097,9 +5097,7 @@ interface SnapshotResourceLimits
     maxColumnsPerSheet: number;
     maxMetadataEntries: number;
     maxSerializedBytes: number;
-    maxLogicalCellsPerSheet: number;
-    maxDenseCells: number;
-    maxLocalPagedCells: number;
+    maxFilledCells: number;
   }
 
 type SnapshotStorageMode

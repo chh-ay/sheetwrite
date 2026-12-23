@@ -22,9 +22,8 @@ export const DEFAULT_XLSX_RESOURCE_LIMITS: Readonly<XlsxResourceLimits> = Object
   maxSheets: 256,
   maxRowsPerSheet: 1_048_576,
   maxColumnsPerSheet: 16_384,
-  // Bound aggregate conversion collections. Four whole columns at Excel's row
-  // limit; importing that many numbers into a store peaks at about 1.6 GB.
-  maxCells: 4_194_304,
+  // Bound aggregate conversion collections. As many cells as a workbook's edits may fill.
+  maxCells: 25_000_000,
   maxMerges: 100_000,
   maxStyles: 65_536,
   // Bound each hand-parsed XML part independently. A worksheet's rows are

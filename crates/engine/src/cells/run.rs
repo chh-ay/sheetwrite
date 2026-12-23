@@ -51,6 +51,26 @@ impl CellStorage {
         self.contains_cell(row, column) && self.kind_at(self.index(row, column)) != KIND_EMPTY
     }
 
+    /// How many loaded cells of these rows and columns have content or a format of
+    /// their own. Calculated values that spill into empty cells don't count.
+    pub(crate) fn stored_cells(&self, rows: Range<usize>, columns: Range<usize>) -> usize {
+        let rows_here = rows.start..rows.end.min(self.row_count);
+        if rows_here.is_empty() {
+            return 0;
+        }
+
+        (columns.start..columns.end.min(self.n_cols))
+            .map(|column| {
+                let first = self.index(rows_here.start, column);
+                let end = first + rows_here.len();
+                let run_from = |start: usize| (start < end).then(|| self.tile_run(start, end));
+                std::iter::successors(run_from(first), |run| run_from(run.end))
+                    .map(|run| run.stored_cells())
+                    .sum::<usize>()
+            })
+            .sum()
+    }
+
     /// The rows of `rows` whose cell in `column` holds a value, ascending. Pages
     /// without any are skipped whole. Rows past the sheet's end hold none.
     pub(crate) fn filled_rows(
@@ -206,6 +226,70 @@ impl CellRun<'_> {
             kinds: &self.kinds[offset..offset + span],
             payloads: &self.payloads[offset..offset + span],
         })
+    }
+
+    /// How many of the run's cells have content or a format of their own.
+    fn stored_cells(&self) -> usize {
+        let is_stored = |kind: u8, style: u32| kind & !CALCULATED != KIND_EMPTY || style != 0;
+        if self.dirty.is_some() {
+            return (self.start..self.end)
+                .filter_map(|index| self.paged_source(index))
+                .filter(|cell| is_stored(cell.kind, cell.style))
+                .count();
+        }
+        if self.kinds.is_empty() {
+            return 0;
+        }
+
+        let offset = self.start - self.source_base;
+        let cells = offset..offset + (self.end - self.start);
+        self.kinds[cells.clone()]
+            .iter()
+            .zip(&self.styles[cells])
+            .filter(|&(&kind, &style)| is_stored(kind, style))
+            .count()
+    }
+
+    /// Writes the cells of a local sheet's run into the slots of a dense column,
+    /// which are empty. Returns how many of them hold a calculated value.
+    pub(super) fn copy_to_dense(
+        &self,
+        kinds: &mut [u8],
+        payloads: &mut [u64],
+        styles: &mut [u32],
+    ) -> usize {
+        debug_assert!(
+            self.is_local && self.dirty.is_none(),
+            "a local sheet's cells are all loaded and saved"
+        );
+
+        if !self.kinds.is_empty() {
+            let offset = self.start - self.source_base;
+            let cells = offset..offset + (self.end - self.start);
+            kinds.copy_from_slice(&self.kinds[cells.clone()]);
+            payloads.copy_from_slice(&self.payloads[cells.clone()]);
+            styles.copy_from_slice(&self.styles[cells]);
+        }
+
+        if self.calculated.is_empty() {
+            return 0;
+        }
+
+        let offset = self.start - self.calculated_base;
+        let mut calculated_cells = 0;
+        for ((kind, payload), &value) in kinds
+            .iter_mut()
+            .zip(payloads)
+            .zip(&self.calculated[offset..])
+        {
+            if value != ABSENT_TAG {
+                *kind |= CALCULATED;
+                *payload = value;
+                calculated_cells += 1;
+            }
+        }
+
+        calculated_cells
     }
 
     /// Visits every cell of a paged run; `None` marks an unloaded cell. Dense

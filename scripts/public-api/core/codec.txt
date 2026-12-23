@@ -89,6 +89,9 @@ variable DEFAULT_MAX_CHANGE
 variable DEFAULT_MAX_ITERATIONS
   100
 
+variable DEFAULT_SNAPSHOT_RESOURCE_LIMITS
+  Readonly<SnapshotResourceLimits>
+
 variable DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS
   Readonly<WorkbookTableResourceLimits>
 
@@ -296,7 +299,7 @@ interface XlsxCellToWrite
 
 class XlsxCells
   class XlsxCells {
-    constructor(engine: EngineInstance, file: Uint8Array, cells_max: number);
+    constructor(engine: EngineInstance, file: Uint8Array, filled_cells_max: number);
     #call: <T>(work: (file: XlsxImport) => T) => T;
     #file: XlsxImport | undefined;
     #generation: number;
@@ -324,7 +327,7 @@ class XlsxCells
     }[];
     takeMarkup: (sheet: number) => Uint8Array;
     valuesIn: (sheet: number, area: XlsxArea) => XlsxValue[];
-    static read: (file: Uint8Array, cellsMax: number, unpackedBytes: number) => Promise<XlsxCells>
+    static read: (file: Uint8Array, filledCellsMax: number, unpackedBytes: number) => Promise<XlsxCells>
   }
 
 class XlsxFile
@@ -636,7 +639,7 @@ function validWorkbookTableXmlElement
     characters: number;
   }): boolean
 
-function validateBuiltWorkbookSnapshot
+function validatePlainWorkbookSnapshot
   (input: unknown, options?: SnapshotValidationOptions): DocumentValidationResult
 
 function validateSheetName

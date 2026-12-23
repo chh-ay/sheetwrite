@@ -1,5 +1,6 @@
 import { validVersionOperationCounts } from "./atomic-batch.js";
 import {
+  openingLimits,
   type SnapshotResourceLimits,
   SnapshotValidationError,
   validateWorkbookSnapshot,
@@ -148,7 +149,7 @@ export class MemoryPersistenceAdapter implements PersistenceAdapter {
    */
   constructor(...snapshots: readonly WorkbookSnapshot[]) {
     for (const snapshot of snapshots) {
-      const checked = validateWorkbookSnapshot(snapshot);
+      const checked = validateWorkbookSnapshot(snapshot, { resourceLimits: openingLimits() });
       if (!checked.ok) {
         const cause = new SnapshotValidationError(checked.errors);
         throw new PersistenceError(

@@ -1021,6 +1021,19 @@ describe("sync coordinator", () => {
     ]);
   });
 
+  it("takes the server's document after a conflict, however large it is", async () => {
+    const { grid, coordinator, events } = harness(["m1"], { limits: { maxBufferedBytes: 64 } });
+    grid.applyTransaction({ patches: [local_set(2)] });
+
+    await coordinator.handleResponse(
+      { status: "conflict", currentVersion: 8, snapshot: { ...snapshot(), version: 8 } },
+      "m1",
+    );
+
+    expect(events.filter(({ type }) => type === "conflict")).toHaveLength(1);
+    expect(coordinator.pendingCommits()[0]?.status).toBe("conflicted");
+  });
+
   it("rejects canonical response operations and applies later remote operations", async () => {
     const { grid, coordinator, events } = harness();
     const remote_events: ChangeEvent[] = [];
