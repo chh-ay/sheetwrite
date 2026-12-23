@@ -1,6 +1,17 @@
 use super::{PageState, PagedStorage, FREE_SLOT};
+use crate::cells::count_set;
 
 impl PagedStorage {
+    /// How many cells of the clean pages have a value or a style.
+    pub(in crate::cells) fn count_set(&self) -> usize {
+        let pages = self.live_records().filter(|record| record.clean.is_some());
+        let counts = pages.map(|record| {
+            let clean = &self.clean[record.clean];
+            count_set(&clean.kind, &clean.style)
+        });
+        counts.sum()
+    }
+
     /// Visits every stored style id: clean pages and dirty slots.
     pub(in crate::cells) fn visit_styles_mut(&mut self, mut visit: impl FnMut(&mut u32)) {
         for record in self

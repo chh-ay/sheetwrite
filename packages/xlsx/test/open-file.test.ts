@@ -14,6 +14,7 @@ import { installCanvasTestStubs } from "@sheetwrite/core/testing";
 
 import { xlsxAddon } from "../src/index.js";
 import { trimCellStyles } from "../src/reader-cells.js";
+import { openFile } from "./open-file.js";
 import { book, sheet } from "./workbook-fixtures.js";
 
 const FIXTURES = [
@@ -43,22 +44,6 @@ afterEach(() => {
   restore();
 });
 
-/** Chooses `file` in the picker File > Open shows; settles as the open does. */
-async function open_file(file: File): Promise<void> {
-  const shown = Promise.withResolvers<HTMLInputElement>();
-  const observer = new MutationObserver(() => {
-    const added = host.querySelector('input[type="file"]');
-    if (added instanceof HTMLInputElement) shown.resolve(added);
-  });
-  observer.observe(host, { childList: true, subtree: true });
-  const opened = grid.actions.importXlsx();
-  const picker = await shown.promise;
-  observer.disconnect();
-  Object.defineProperty(picker, "files", { value: { item: () => file } });
-  picker.dispatchEvent(new Event("change"));
-  await opened;
-}
-
 it.each(FIXTURES)("opens %s as the document its snapshot loads", async (name) => {
   const bytes = await Bun.file(new URL(`./fixtures/${name}`, import.meta.url)).arrayBuffer();
   const file = new File([bytes], name);
@@ -67,7 +52,7 @@ it.each(FIXTURES)("opens %s as the document its snapshot loads", async (name) =>
   const loaded = createGridFromSnapshot(other_host, await fromXlsxWorkbookFile(file));
 
   try {
-    await open_file(file);
+    await openFile(grid, host, file);
 
     // Cells that go straight to the store also name what their column says anyway.
     const [opened, expected] = [grid.exportSnapshot(), loaded.exportSnapshot()];

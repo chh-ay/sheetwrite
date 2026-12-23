@@ -385,14 +385,16 @@ export async function readCheckedWorkbook(
 ): Promise<() => CheckedSnapshot> {
   const { snapshot, cells } = await assemble_workbook(data, context, {}, "store");
   return () => {
-    const read = checkReadSnapshot(snapshot, context, cells);
-    if (!read.ok) {
-      cells?.cells.dispose();
-      throw invalid_import(read.errors);
-    }
+    try {
+      const read = checkReadSnapshot(snapshot, context, cells);
+      if (!read.ok) throw invalid_import(read.errors);
 
-    warnRepairs(read.repairs, snapshot, context);
-    return read.checked;
+      warnRepairs(read.repairs, snapshot, context);
+      return read.checked;
+    } catch (error) {
+      cells?.cells.dispose();
+      throw error;
+    }
   };
 }
 
