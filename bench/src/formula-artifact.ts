@@ -75,7 +75,7 @@ const HARNESS_SOURCE_URLS = {
 } as const;
 const ENGINE_SOURCE_FILENAMES = ["sheetwrite_wasm.js", "sheetwrite_wasm_bg.wasm"] as const;
 /** A resident capture of an engine split into families also hashes each family it loaded. */
-const FAMILY_SOURCE_FILE = /^packages\/wasm\/pkg\/families\/[a-z]+\.wasm$/u;
+const FAMILY_SOURCE_FILE = /^packages\/wasm\/pkg\/families\/[a-zA-Z]+\.wasm$/u;
 
 /** The provenance keys of a capture that measured the engine in `packages/<engine_package>`. */
 function formula_source_files(

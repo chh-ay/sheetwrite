@@ -222,29 +222,6 @@ function display_text(cell: SnapshotCell, column: Column | undefined): string | 
 }
 
 /**
- * The body cells of each column that has a value list, read in one pass over
- * the sheet's cells however many filtered columns there are; a long pass
- * stops when the import is aborted.
- */
-function body_cells_by_column(
-  parsed_columns: readonly ParsedFilterColumn[],
-  body: { start: number; end: number },
-  cells: readonly SnapshotCell[],
-  context: XlsxCodecContext,
-): Map<number, SnapshotCell[]> {
-  const by_column = new Map<number, SnapshotCell[]>();
-  for (const column of parsed_columns) if (column.kind === "values") by_column.set(column.col, []);
-  if (by_column.size === 0) return by_column;
-
-  for (const [index, cell] of cells.entries()) {
-    if ((index & 4_095) === 0) checkAbort(context);
-    if (cell.rowOffset < body.start || cell.rowOffset > body.end) continue;
-    by_column.get(cell.colOffset)?.push(cell);
-  }
-  return by_column;
-}
-
-/**
  * The values a value list keeps. Excel names each value by the text its cells
  * show, so the list keeps the value of every body cell of the column whose
  * text is on it, compared without case as Excel does. Text that names no
@@ -284,25 +261,19 @@ function values_showing(
 export function columnFilters(
   parsedColumns: readonly ParsedFilterColumn[],
   body: { start: number; end: number },
-  cells: readonly SnapshotCell[],
+  valuesIn: (area: CellRect) => SnapshotCell[],
   columns: readonly Column[],
   context: XlsxCodecContext,
 ): [number, ColumnFilter][] {
-  const cells_by_column = body_cells_by_column(parsedColumns, body, cells, context);
-  return parsedColumns.map((column) => [
-    column.col,
-    column.kind === "filter"
-      ? column.filter
-      : {
-          kind: "values",
-          values: values_showing(
-            column.texts,
-            column.blanks,
-            cells_by_column.get(column.col) ?? [],
-            columns[column.col],
-          ),
-        },
-  ]);
+  return parsedColumns.map((column) => {
+    if (column.kind === "filter") return [column.col, column.filter];
+
+    checkAbort(context);
+    const { col, texts, blanks } = column;
+    const cells =
+      body.start > body.end ? [] : valuesIn({ r0: body.start, c0: col, r1: body.end, c1: col });
+    return [col, { kind: "values", values: values_showing(texts, blanks, cells, columns[col]) }];
+  });
 }
 
 /**
@@ -316,7 +287,7 @@ export function snapshotAutoFilter(
   parsed: ParsedAutoFilter | undefined,
   meta: SheetSnapshot | undefined,
   sheet: SheetId,
-  cells: readonly SnapshotCell[],
+  valuesIn: (area: CellRect) => SnapshotCell[],
   columns: readonly Column[],
   rowCount: number,
   context: XlsxCodecContext,
@@ -354,7 +325,7 @@ export function snapshotAutoFilter(
   const filters = columnFilters(
     parsed.columns.filter((column) => column.col <= c1),
     { start: range.start.row + 1, end: range.end.row },
-    cells,
+    valuesIn,
     columns,
     context,
   );

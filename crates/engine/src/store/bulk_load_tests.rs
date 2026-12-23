@@ -52,11 +52,34 @@ fn an_edit_between_two_blocks_leaves_the_loaded_texts_alone() {
     load.append(second).expect("room for six rows");
 
     let sheet = store.try_add_sheet(2, 6).expect("a small sheet");
-    load.attach(&mut store, sheet, &[0, 7]);
+    load.attach(&mut store, sheet, &[0, 7])
+        .expect("no cell is lost");
     assert_eq!(shown_text(&store, sheet, 0, 0).as_deref(), Some("text 0"));
     assert_eq!(shown_text(&store, sheet, 5, 0).as_deref(), Some("text 5"));
     assert_eq!(shown_text(&store, other, 1, 0).as_deref(), Some("kept"));
     assert_eq!(store.cell_style_id(sheet.raw(), 5, 1), 7);
+}
+
+/// The sheet has room for two pages of cells that it can load again.
+#[test]
+fn a_sheet_with_a_small_page_cache_keeps_every_loaded_cell() {
+    const ROWS: usize = 50_000;
+    let mut load = SheetLoad::new(MAX_DENSE_CELLS);
+    let loaded = block(&mut load, 0, ROWS);
+    load.append(loaded).expect("room");
+
+    let mut store = CellStore::new();
+    let sheet = store
+        .new_paged_sheet(2, ROWS, 1024, 2 * 1024 * 13, 0)
+        .map(SheetHandle::from_raw)
+        .expect("a paged sheet");
+    load.attach(&mut store, sheet, &[0, 1])
+        .expect("no cell is lost");
+    for row in 0..ROWS {
+        assert_eq!(store.get_cell(sheet.raw(), row, 1).num(), row as f64);
+    }
+
+    assert_eq!(shown_text(&store, sheet, 0, 0).as_deref(), Some("text 0"));
 }
 
 /// A header over every column, then one cell far down.
@@ -80,7 +103,8 @@ fn a_wide_sheet_with_few_cells_takes_little_memory() {
 
     let mut store = CellStore::new();
     let sheet = store.try_add_sheet(COLUMNS, ROWS).expect("a paged sheet");
-    load.attach(&mut store, sheet, &[0, 1]);
+    load.attach(&mut store, sheet, &[0, 1])
+        .expect("no cell is lost");
     assert_eq!(store.get_cell(sheet.raw(), ROWS - 1, 0).num(), -1.0);
     let paged = store.sheets[sheet].cells.paged_stats();
     let clean_bytes = paged.map(|stats| stats.clean_bytes);
@@ -121,7 +145,8 @@ fn a_load_past_the_dense_limit_keeps_every_cell() {
     let sheet = store
         .try_add_sheet(COLUMNS + 1, ROWS + 5)
         .expect("room for a paged sheet");
-    load.attach(&mut store, sheet, &[]);
+    load.attach(&mut store, sheet, &[])
+        .expect("no cell is lost");
     assert_eq!(store.row_count(sheet.raw()), ROWS + 5);
     assert!(store.sheets[sheet].cells.is_local_paged());
     for row in (0..ROWS).step_by(499) {

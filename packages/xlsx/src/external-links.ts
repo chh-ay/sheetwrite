@@ -1,10 +1,6 @@
 import type { ExternalLink, ExternalLinkValue } from "@sheetwrite/core";
 import { cellA1, MAX_EXTERNAL_SHEET_AREA } from "@sheetwrite/core/codec";
-import {
-  externalSheetText,
-  formulaCallsExternalData,
-  rewriteExternalSheets,
-} from "@sheetwrite/core/external-links";
+import { externalSheetText, rewriteExternalSheets } from "@sheetwrite/core/external-links";
 
 import { parseCellReference } from "./cell-reference.js";
 import { MAIN_NS, RELATIONSHIPS_NS } from "./format.js";
@@ -56,8 +52,6 @@ const EURO_TOOLS_LIBRARY_REL =
   "http://schemas.microsoft.com/office/2006/relationships/xlExternalLinkPath/xlLibrary";
 /** The add-in's function name where a formula calls it. */
 const EURO_TOOLS_CALL = /(?<![\p{L}\p{N}_.!\]])EUROCONVERT(?=\s*\()/giu;
-/** A link index before the add-in's function, as a file writes the call. */
-const LINKED_EURO_TOOLS_CALL = /\[(\d+)\]!(?=EUROCONVERT\s*\()/giu;
 /** Formula text in double or single quotes, which a rewrite leaves alone. */
 const QUOTED_TEXT = /("(?:[^"]|"")*"|'(?:[^']|'')*')/u;
 
@@ -216,28 +210,6 @@ export async function readExternalLinks(
     parts.set(link.book, relationship.target);
   }
   return { links, books, parts };
-}
-
-/**
- * An imported formula with each `[n]` link index replaced by the book name,
- * or undefined when it calls a live external-data function or names a link
- * that was not read. A defined name of a link, `[1]!Total`, becomes
- * `Budget.xlsx!Total`, as Excel shows it.
- */
-export function linkedFormula(
-  formula: string,
-  books: readonly (string | undefined)[] = [],
-): string | undefined {
-  if (formulaCallsExternalData(formula)) return undefined;
-  const unlinked = outside_quotes(formula, (text) =>
-    text.replace(LINKED_EURO_TOOLS_CALL, (qualifier, index: string) =>
-      is_euro_tools(books[Number(index) - 1]) ? "" : qualifier,
-    ),
-  );
-  return rewriteExternalSheets(unlinked, ({ book, sheet }) => {
-    const name = /^\d+$/.test(book) ? books[Number(book) - 1] : undefined;
-    return name ? externalSheetText(name, sheet) : undefined;
-  });
 }
 
 /** The links an export writes from the model, with the `[n]` indexes formulas use. */
