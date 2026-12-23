@@ -1,6 +1,12 @@
 import type { CellStore, XlsxCells, XlsxExport } from "@sheetwrite/wasm";
 
-import { availableEngine, engineGeneration, holdEngine, loadEngineFamilies } from "./engine.js";
+import {
+  availableEngine,
+  engineFailure,
+  engineGeneration,
+  holdEngine,
+  loadEngineFamilies,
+} from "./engine.js";
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import type { CellStyle } from "./types/cell.js";
@@ -63,7 +69,7 @@ export class XlsxStoreCells {
       this.#cells = new (availableEngine().XlsxCells)(store);
     } catch (error) {
       this.#release();
-      throw error;
+      throw engineFailure(error, this.#generation);
     }
   }
 
