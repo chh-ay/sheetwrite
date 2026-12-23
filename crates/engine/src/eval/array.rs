@@ -1025,9 +1025,9 @@ impl ArrayResult for Operand {
 
 impl ArrayResult for ValueRows {
     fn computed(matrix: EvalMatrix) -> Result<Self, FormulaError> {
-        let matrix = matrix.settled()?;
-        matrix.validate_copies(1)?;
-        Ok(Self::matrix(matrix))
+        let settled = matrix.settled()?;
+        settled.validate_copies(1)?;
+        Ok(Self::matrix(settled))
     }
 
     fn rows(rows: Self) -> Result<Self, FormulaError> {
@@ -1042,7 +1042,7 @@ impl ArrayResult for ValueRows {
         values: &Rc<[Value]>,
         past_end: Option<&Rc<PastEnd>>,
     ) -> Result<Self, FormulaError> {
-        if past_end.is_some_and(|past_end| past_end.is_listed) {
+        if past_end.is_some_and(|rest| rest.is_listed) {
             return Self::computed(Operand::shared(extent, values, past_end)?.into_matrix());
         }
         Ok(Self::shared(extent.rows, extent.columns, Rc::clone(values)))

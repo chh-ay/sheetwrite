@@ -191,11 +191,11 @@ impl Operand {
         match self {
             Self::Scalar(value) => Some(value),
             Self::Array(matrix) => {
-                let row = if matrix.rows == 1 { 0 } else { row };
-                let column = if matrix.columns == 1 { 0 } else { column };
+                let own_row = if matrix.rows == 1 { 0 } else { row };
+                let own_column = if matrix.columns == 1 { 0 } else { column };
                 matrix
-                    .get(row, column)
-                    .or_else(|| matrix.element_past(row, column))
+                    .get(own_row, own_column)
+                    .or_else(|| matrix.element_past(own_row, own_column))
             }
         }
     }

@@ -21,6 +21,9 @@ use crate::calc::{Ast, Func};
 use crate::store::CellStore;
 use crate::types::{FormulaResult, Value};
 
+/// Calculates the element of an operation at a row and column.
+type ElementRule<'a> = dyn Fn(&[Operand], usize, usize) -> Option<Value> + 'a;
+
 #[derive(Clone, Debug)]
 pub(crate) enum Rest {
     /// The same value in every cell.
@@ -44,7 +47,7 @@ impl EvalMatrix {
     #[inline]
     pub(super) fn with_past_end(self, past_end: Option<Rc<PastEnd>>) -> Self {
         match past_end {
-            Some(past_end) => self.going_on(past_end),
+            Some(rest) => self.going_on(rest),
             None => self,
         }
     }
@@ -207,7 +210,7 @@ fn goes_on(operand: &Operand, held: Extent, extent: Extent) -> bool {
 #[inline]
 pub(super) fn rest_of_result(
     operands: &mut [Operand],
-    element: &dyn Fn(&[Operand], usize, usize) -> Option<Value>,
+    element: &ElementRule<'_>,
 ) -> FormulaResult<Option<Rc<PastEnd>>> {
     let ends_here = |operand: &Operand| match operand {
         Operand::Array(matrix) => matrix.past_end.is_none(),
@@ -225,7 +228,7 @@ pub(super) fn rest_of_result(
 #[inline(never)]
 fn combined_rest(
     operands: &mut [Operand],
-    element: &dyn Fn(&[Operand], usize, usize) -> Option<Value>,
+    element: &ElementRule<'_>,
 ) -> FormulaResult<Option<Rc<PastEnd>>> {
     let arrays = || {
         operands.iter().filter_map(|operand| match operand {
@@ -245,7 +248,7 @@ fn combined_rest(
         matrix
             .past_end
             .as_ref()
-            .map_or(matrix.held_extent(), |past_end| past_end.extent)
+            .map_or_else(|| matrix.held_extent(), |past_end| past_end.extent)
     }));
     let is_listed = arrays().any(|matrix| {
         matrix
@@ -273,18 +276,22 @@ fn combined_rest(
     }
 
     if is_listed {
-        for operand in operands {
-            if let Operand::Array(matrix) = operand {
-                if matrix
-                    .past_end
-                    .as_ref()
-                    .is_some_and(|past_end| past_end.is_listed)
-                {
-                    let list = std::mem::replace(matrix, EvalMatrix::new(0, 0, Vec::new()));
-                    *matrix = list.settled()?;
-                }
-            }
-        }
+        write_out_lists(operands)?;
     }
     Ok(None)
+}
+
+/// The operands with the lists among them written out in place.
+fn write_out_lists(operands: &mut [Operand]) -> FormulaResult<()> {
+    for operand in operands {
+        let Operand::Array(matrix) = operand else {
+            continue;
+        };
+        if matrix.past_end.as_ref().is_some_and(|rest| rest.is_listed) {
+            let list = std::mem::replace(matrix, EvalMatrix::new(0, 0, Vec::new()));
+            *matrix = list.settled()?;
+        }
+    }
+
+    Ok(())
 }

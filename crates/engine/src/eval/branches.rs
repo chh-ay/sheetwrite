@@ -158,14 +158,20 @@ impl Branching {
     }
 }
 
-/// The elements of a lifted call in `rows` and `columns`, row by row: `#N/A`
-/// outside an operand with fewer of them. `bytes` counts their texts.
+/// The part of a lifted call's result to calculate.
+struct Area {
+    rows: Range<usize>,
+    columns: Range<usize>,
+}
+
+/// The elements of a lifted call in `area`, row by row: `#N/A` outside an
+/// operand with fewer rows or columns. `bytes` counts their texts.
 #[inline(never)]
 fn lifted_elements(
     kind: Branching,
     arguments: &[Ast],
     operands: &[Operand],
-    (rows, columns): (Range<usize>, Range<usize>),
+    area: Area,
     bytes: &mut usize,
 ) -> FormulaResult<Vec<Value>> {
     let element = |row: usize, column: usize, index: usize| {
@@ -176,9 +182,9 @@ fn lifted_elements(
             .unwrap_or(Value::Error(FormulaError::Na))
     };
 
-    let mut values = Vec::with_capacity(rows.len() * columns.len());
-    for row in rows {
-        for column in columns.clone() {
+    let mut values = Vec::with_capacity(area.rows.len() * area.columns.len());
+    for row in area.rows {
+        for column in area.columns.clone() {
             let value = match kind.pick(arguments, |index| element(row, column, index)) {
                 Pick::Argument(index) => element(row, column, index),
                 Pick::Value(value) => value,
@@ -450,7 +456,10 @@ impl CellStore {
         let past_end = rest_of_result(&mut operands, &|rest, row, column| {
             let is_answered = matches!(kind, Branching::IfError | Branching::IfNa);
             let has_list = rest.iter().any(|operand| operand.at(row, column).is_none());
-            let cell = (row..row + 1, column..column + 1);
+            let cell = Area {
+                rows: row..row + 1,
+                columns: column..column + 1,
+            };
             let value = lifted_elements(kind, arguments, rest, cell, &mut 0)
                 .ok()?
                 .pop()?;
@@ -471,7 +480,10 @@ impl CellStore {
 
         let cells = EvalMatrix::validate_shape(rows, columns, 1, operand_bytes)?;
         let mut bytes = operand_bytes + cells * size_of::<Value>();
-        let area = (0..rows, 0..columns);
+        let area = Area {
+            rows: 0..rows,
+            columns: 0..columns,
+        };
         let values = lifted_elements(kind, arguments, &operands, area, &mut bytes)?;
 
         Ok(EvalMatrix::new(rows, columns, values).with_past_end(past_end))
