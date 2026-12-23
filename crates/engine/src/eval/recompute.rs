@@ -1,8 +1,8 @@
 //! Recalculation: the entry points the store calls on an edit or a clock
 //! tick, and one pass over the formulas that dirty cells affect: select the
 //! affected formulas, evaluate them without dynamic arrays in one pass, or
-//! settle the spilling anchors first, round after round, and then evaluate
-//! the rest, writing each result back to its cell.
+//! run the spills first, in waves, and then evaluate the rest, writing each
+//! result back to its cell.
 //!
 //! The steps of the pass are split for reading, not for the compiled engine:
 //! the ones `recompute_formulas` calls are `#[inline(always)]`, so the pass
