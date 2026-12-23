@@ -8,7 +8,7 @@ use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{CellKey, CellRange, FormulaError, Value};
 
-use super::cells::Cells;
+use super::cells::{Cells, Few};
 use super::place::{placed_cell, placed_range};
 use super::shape::Extent;
 use super::{range_view, EvalPass};
@@ -105,8 +105,18 @@ impl EvalMatrix {
     /// so a function that can use [`Cells::runs`] is faster with that.
     pub(super) fn values(&self) -> impl Iterator<Item = Value> + '_ {
         self.cells.runs().flat_map(move |run| {
-            (0..run.count).flat_map(move |row| {
-                (0..self.columns).map(move |column| run.rows.value(row, column))
+            let columns: Few<_> = (0..self.columns)
+                .map(|index| run.rows.column(index))
+                .collect();
+            let (mut row, mut column) = (0, 0);
+            std::iter::from_fn(move || {
+                let value = (row < run.count).then(|| columns.as_slice()[column].value(row))?;
+                column += 1;
+                if column == columns.len() {
+                    column = 0;
+                    row += 1;
+                }
+                Some(value)
             })
         })
     }

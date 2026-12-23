@@ -50,6 +50,7 @@ impl<'c> ValueSlice<'c> {
         dense_resolved(self.kinds[row], self.payloads[row])
     }
 
+    #[inline]
     pub(in crate::eval) fn value(self, row: usize) -> Value {
         let (kind, payload) = self.cell(row);
         cell_value_of(kind, payload, |id| match self.texts {
@@ -81,6 +82,7 @@ pub(in crate::eval) enum ColumnRows<'c> {
 impl ColumnRows<'_> {
     pub(super) const EMPTY: Self = Self::Same(&Value::Blank);
 
+    #[inline]
     pub(in crate::eval) fn value(self, row: usize) -> Value {
         match self {
             Self::Each(values) => values.value(row),
@@ -110,6 +112,7 @@ impl ColumnValues {
         self.kinds.len()
     }
 
+    #[inline]
     pub(in crate::eval) fn push(&mut self, value: Value) {
         let (kind, payload) = match value {
             Value::Number(number) => (KIND_NUMBER, encode_num(number)),

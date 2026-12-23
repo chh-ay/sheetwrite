@@ -148,15 +148,43 @@ impl Rows<'_> {
         }
     }
 
-    /// The value at `row`, counted from the first of these rows.
+    /// The value at `row`, counted from the first of these rows. To read many,
+    /// find the [`Self::column`] once.
     pub(super) fn value(self, row: usize, column: usize) -> Value {
-        match self {
-            Self::Each(columns) => columns.column(column).value(row),
-            Self::Empty => Value::Blank,
+        self.column(column).value(row)
+    }
+}
+
+impl<'c> Rows<'c> {
+    pub(super) fn column(self, index: usize) -> RowsOfColumn<'c> {
+        RowsOfColumn::Cells(match self {
+            Self::Each(columns) => columns.column(index),
+            Self::Empty => ColumnRows::EMPTY,
             Self::Same(values) => values
-                .get(column)
+                .get(index)
                 .or_else(|| values.last())
-                .map_or(Value::Blank, Clone::clone),
+                .map_or(ColumnRows::EMPTY, ColumnRows::Same),
+            Self::Counting(first) => return RowsOfColumn::Counting(first),
+        })
+    }
+}
+
+/// One column of [`Rows`].
+#[expect(
+    variant_size_differences,
+    reason = "it lives on the stack while a column is read, and a pointer would cost a read for each value"
+)]
+#[derive(Clone, Copy)]
+pub(super) enum RowsOfColumn<'c> {
+    Cells(ColumnRows<'c>),
+    Counting(f64),
+}
+
+impl RowsOfColumn<'_> {
+    #[inline]
+    pub(super) fn value(self, row: usize) -> Value {
+        match self {
+            Self::Cells(cells) => cells.value(row),
             Self::Counting(first) => Value::number(first + f64::from(u32_from_usize(row))),
         }
     }
@@ -206,6 +234,11 @@ impl<'a> Cells<'a> {
     pub(super) fn from_rows(size: Extent, values: Vec<Value>) -> Cells<'static> {
         debug_assert_eq!(values.len(), size.cells(), "a value for each cell");
         let mut cells = CellsBuilder::new(size, Origin::Array);
+        if size.rows == 1 {
+            cells.push_tail(TailRow::Same(values.into()), 1);
+            return cells.finish();
+        }
+
         let mut values = values.into_iter();
         let mut left = size.rows;
         while left > 0 {
@@ -241,7 +274,12 @@ impl<'a> Cells<'a> {
     /// The memory of the values that are written out, without their texts.
     pub(super) fn held_bytes(&self) -> usize {
         const VALUE_BYTES: usize = size_of::<u8>() + size_of::<u64>();
+        let in_tail = |tail: &Tail| match &tail.row {
+            TailRow::Same(values) => values.len() * size_of::<Value>(),
+            TailRow::Empty | TailRow::Counting(_) => 0,
+        };
         self.sum_columns(Column::len) * VALUE_BYTES
+            + self.tails.as_slice().iter().map(in_tail).sum::<usize>()
     }
 
     /// The bytes of the texts that the array holds.

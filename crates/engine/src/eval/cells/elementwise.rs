@@ -7,7 +7,9 @@ use crate::types::{FormulaError, FormulaResult, Value};
 
 use super::super::shape::Extent;
 use super::column::ColumnValues;
-use super::{Cells, CellsBuilder, Few, Origin, Rows, Run, TailRow, BLOCK_ROWS};
+use super::{
+    Cells, CellsBuilder, ColumnRows, Few, Origin, Rows, RowsOfColumn, Run, TailRow, BLOCK_ROWS,
+};
 
 /// Outside a smaller array there is no value.
 const OUTSIDE: Value = Value::Error(FormulaError::Na);
@@ -112,13 +114,11 @@ impl<'c> Part<'c> {
         let column = if self.columns == 1 { 0 } else { index };
         match self.rows {
             Some(rows) if column < self.columns => Element {
-                rows,
-                column,
+                rows: rows.column(column),
                 is_one_row: self.is_one_row,
             },
             _ => Element {
-                rows: Rows::Same(std::slice::from_ref(&OUTSIDE)),
-                column: 0,
+                rows: RowsOfColumn::Cells(ColumnRows::Same(&OUTSIDE)),
                 is_one_row: true,
             },
         }
@@ -128,8 +128,7 @@ impl<'c> Part<'c> {
 /// One column of an operand, in rows that lie next to each other.
 #[derive(Clone, Copy)]
 struct Element<'c> {
-    rows: Rows<'c>,
-    column: usize,
+    rows: RowsOfColumn<'c>,
     is_one_row: bool,
 }
 
@@ -143,28 +142,24 @@ pub(in crate::eval) struct Elements<'e, 'c> {
 
 impl Elements<'_, '_> {
     /// The value of operand `index`; empty for one that wasn't given.
+    #[inline]
     pub(in crate::eval) fn value(&self, index: usize) -> Value {
-        let Some(&Element {
-            rows,
-            column,
-            is_one_row,
-        }) = self.columns.get(index)
-        else {
+        let Some(&Element { rows, is_one_row }) = self.columns.get(index) else {
             return Value::Blank;
         };
-        if self.counts(index) {
+        if matches!(rows, RowsOfColumn::Counting(_)) && !is_one_row {
             self.has_read_count.set(true);
         }
 
-        rows.value(if is_one_row { 0 } else { self.row }, column)
+        rows.value(if is_one_row { 0 } else { self.row })
     }
 
     /// Whether operand `index` is a number that counts up from row to row.
     /// What doesn't read it is the same in all of them.
     pub(in crate::eval) fn counts(&self, index: usize) -> bool {
-        self.columns
-            .get(index)
-            .is_some_and(|element| !element.is_one_row && matches!(element.rows, Rows::Counting(_)))
+        self.columns.get(index).is_some_and(|element| {
+            !element.is_one_row && matches!(element.rows, RowsOfColumn::Counting(_))
+        })
     }
 }
 
@@ -203,17 +198,22 @@ impl<'c> OperandRows<'c> {
         }
     }
 
+    fn shows_one_row(&self) -> bool {
+        self.parts.iter().all(|part| part.is_one_row)
+    }
+
     fn column(&self, index: usize) -> Vec<Element<'c>> {
         self.parts.iter().map(|part| part.column(index)).collect()
     }
 
-    /// The one row that all these rows show, or `None` when a number that
-    /// counts up makes them differ.
+    /// The one row that all these rows show, or `None` when they differ, or a
+    /// number that counts up may make them differ.
     fn repeated_row(
         &self,
         calculate: &mut impl FnMut(&Elements<'_, '_>) -> FormulaResult<Value>,
     ) -> FormulaResult<Option<Few<Value>>> {
-        if !self.parts.iter().all(|part| part.may_repeat()) {
+        let is_one_row = self.count == 1;
+        if !is_one_row && !self.parts.iter().all(|part| part.may_repeat()) {
             return Ok(None);
         }
 
@@ -225,7 +225,7 @@ impl<'c> OperandRows<'c> {
                 row: 0,
                 has_read_count: &has_read_count,
             })?);
-            if has_read_count.get() {
+            if has_read_count.get() && !is_one_row {
                 return Ok(None);
             }
         }
@@ -270,9 +270,13 @@ pub(in crate::eval) fn calculate_elements(
     let mut row = 0;
     while row < size.rows {
         let rows = OperandRows::from(operands, size, row);
-        let same = match repeats {
-            Repeats::Once => rows.repeated_row(&mut calculate)?,
-            Repeats::EachRow => None,
+        // A single row at the end of a longer array belongs to its last block.
+        let may_be_same =
+            size.rows == 1 || repeats == Repeats::Once && (rows.count > 1 || rows.shows_one_row());
+        let same = if may_be_same {
+            rows.repeated_row(&mut calculate)?
+        } else {
+            None
         };
 
         row += if let Some(values) = same {

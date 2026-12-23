@@ -48,6 +48,19 @@ impl<T> Few<T> {
     }
 }
 
+impl<T> From<Vec<T>> for Few<T> {
+    fn from(mut entries: Vec<T>) -> Self {
+        match entries.pop() {
+            Some(entry) if entries.is_empty() => Self::One(entry),
+            Some(entry) => {
+                entries.push(entry);
+                Self::Many(entries)
+            }
+            None => Self::new(),
+        }
+    }
+}
+
 impl<T> FromIterator<T> for Few<T> {
     fn from_iter<I: IntoIterator<Item = T>>(entries: I) -> Self {
         let mut few = Self::new();
