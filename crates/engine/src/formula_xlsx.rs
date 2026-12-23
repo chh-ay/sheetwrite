@@ -291,6 +291,7 @@ impl<'t, 's> TokenView<'t, 's> {
         if matches!(tok, Tok::LParen | Tok::LBrace) {
             return Some(self.close(start)? + 1);
         }
+
         if matches!(tok, Tok::Ident(_, false)) && matches!(self.tok(start + 1), Some(Tok::LParen)) {
             let mut end = self.close(start + 1)? + 1;
             // `LAMBDA(x,x*2)(A1)`
@@ -299,6 +300,7 @@ impl<'t, 's> TokenView<'t, 's> {
             }
             return Some(end);
         }
+
         if matches!(tok, Tok::Str(_)) {
             return Some(start + 1);
         }
@@ -601,6 +603,7 @@ fn push_bindings<'a>(
         } else {
             Given::Value(arguments[position + 1])
         };
+
         bindings.push(Binding {
             name: strip_prefix(parameter),
             declaration: start,
