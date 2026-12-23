@@ -66,7 +66,6 @@ export type SheetPart =
 export type Step =
   /** Only core's document has parts, so the engine's own cases never take this step. */
   | { op: "part"; sheet: number; part: SheetPart }
-  | { op: "limits"; dense: number; local: number }
   | { op: "sheet"; name: string; rows: number; cols: number; storage: Storage }
   | {
       op: "write";

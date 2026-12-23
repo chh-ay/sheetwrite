@@ -69,6 +69,7 @@ export {
   type RangeRule,
 } from "./pivot-group-items.js";
 export {
+  DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
   DEFAULT_MAX_CHANGE,
   DEFAULT_MAX_ITERATIONS,
   MAX_ITERATIONS,

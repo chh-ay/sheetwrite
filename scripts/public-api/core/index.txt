@@ -3082,8 +3082,7 @@ type MutationIssue
       | "paged-dirty-cells"
       | "sheet-rows"
       | "sheet-columns"
-      | "sheet-cells"
-      | "local-paged-cells"
+      | "filled-cells"
       | "validation-checks";
     actual: number;
     max: number;
@@ -5090,9 +5089,7 @@ interface SnapshotResourceLimits
     maxColumnsPerSheet: number;
     maxMetadataEntries: number;
     maxSerializedBytes: number;
-    maxLogicalCellsPerSheet: number;
-    maxDenseCells: number;
-    maxLocalPagedCells: number;
+    maxFilledCells: number;
   }
 
 type SnapshotStorageMode

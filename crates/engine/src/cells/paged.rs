@@ -18,6 +18,7 @@ use std::cell::Cell;
 
 mod columns;
 mod directory;
+mod room;
 mod rows;
 mod styles;
 mod transfer;

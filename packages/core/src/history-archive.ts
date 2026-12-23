@@ -1,7 +1,6 @@
 import { MAX_ATOMIC_BATCH_VERSIONS } from "./atomic-batch.js";
 import { DISPOSE } from "./dispose.js";
 import {
-  DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
   DEFAULT_TRANSACTION_RESOURCE_LIMITS,
   validateDocumentOperationShape,
 } from "./document-protocol.js";
@@ -137,8 +136,8 @@ export type {
 const MAX_OPERATIONS =
   DEFAULT_TRANSACTION_RESOURCE_LIMITS.maxOperations * MAX_ATOMIC_BATCH_VERSIONS;
 
-/** Clean page cache of the paged replay store. */
-const REPLAY_WINDOW_BYTES = 4 * 1024 * 1024;
+/** What a replay store takes beside its operations, for the memory a replay reserves. */
+const REPLAY_STORE_BYTES = 4 * 1024 * 1024;
 
 /**
  * Encoded operation bytes applied as one replay transaction: the default
@@ -337,7 +336,7 @@ async function read_commit(
     );
   }
 
-  const reservation = operation_bytes * TRANSACTION_RESERVATION_MULTIPLIER + REPLAY_WINDOW_BYTES;
+  const reservation = operation_bytes * TRANSACTION_RESERVATION_MULTIPLIER + REPLAY_STORE_BYTES;
   if (reservation > limits.maxWorkingBytes) {
     throw new HistoryError(
       "capacity",
@@ -465,21 +464,6 @@ function version_response(
   return value;
 }
 
-/**
- * Dense storage when the historical workbook fits the dense-cell ceiling that
- * documents use: in the eight-hour history bench a dense store replays the log
- * more than ten times faster than a paged one. Larger sparse sheets use paged
- * storage.
- */
-function replay_storage(snapshot: WorkbookSnapshot): "dense" | "paged" {
-  let logical_cells = 0;
-  for (const sheet of snapshot.sheets) {
-    logical_cells += sheet.rowCount * sheet.columns.length;
-  }
-
-  return logical_cells <= DEFAULT_SNAPSHOT_RESOURCE_LIMITS.maxDenseCells ? "dense" : "paged";
-}
-
 function apply_batch(store: SheetwriteStore, operations: DocumentOp[]): void {
   if (operations.length === 0) {
     return;
@@ -526,8 +510,6 @@ async function rebuild_version(
   try {
     store = buildOnEngineInstance(instance, () =>
       SheetwriteStore.fromSnapshot(checkpoint, {
-        storage: replay_storage(checkpoint.snapshot),
-        cacheBytes: REPLAY_WINDOW_BYTES,
         transactionResourceLimits: {
           maxOperations: MAX_OPERATIONS,
           maxEncodedBytes: limits.maxTransactionBytes,

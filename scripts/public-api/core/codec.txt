@@ -83,6 +83,9 @@ variable DEFAULT_MAX_CHANGE
 variable DEFAULT_MAX_ITERATIONS
   100
 
+variable DEFAULT_SNAPSHOT_RESOURCE_LIMITS
+  Readonly<SnapshotResourceLimits>
+
 variable DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS
   Readonly<WorkbookTableResourceLimits>
 
@@ -270,7 +273,7 @@ interface XlsxCellProblem
 
 class XlsxCells
   class XlsxCells {
-    constructor(engine: EngineInstance, file: Uint8Array, cells_max: number);
+    constructor(engine: EngineInstance, file: Uint8Array, filled_cells_max: number);
     #file: XlsxImport | undefined;
     #generation: number;
     #open: XlsxImport;
@@ -298,7 +301,7 @@ class XlsxCells
     }[];
     takeMarkup: (sheet: number) => Uint8Array;
     valuesIn: (sheet: number, area: XlsxArea) => XlsxValue[];
-    static read: (file: Uint8Array, cellsMax: number) => Promise<XlsxCells>
+    static read: (file: Uint8Array, filledCellsMax: number) => Promise<XlsxCells>
   }
 
 class XlsxResourceError

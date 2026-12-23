@@ -50,6 +50,8 @@ pub enum ImportError {
     File(sheetwrite_xlsx::Error),
     /// The sheet with this name doesn't fit.
     Sheet(String, LoadRefusal),
+    /// All sheets together have more filled cells than the caller takes.
+    TooManyFilledCells,
     /// The store refuses a sheet, with the reason.
     Store(String),
 }
@@ -62,8 +64,8 @@ impl From<sheetwrite_xlsx::Error> for ImportError {
 
 #[derive(Clone, Copy, Debug)]
 pub struct ImportOptions {
-    /// Rows times columns of one sheet.
-    pub cells_max: usize,
+    /// The most cells of all sheets that have a value, a formula or a format.
+    pub filled_cells_max: usize,
     pub limits: Limits,
     /// For a caller that reads what the engine doesn't: see [`LoadedWorkbook::take_markup`].
     pub keeps_markup: bool,
@@ -134,7 +136,6 @@ pub struct LoadedWorkbook {
     tables: Vec<Table>,
     links: LinkedWorkbooks,
     format_count: u32,
-    cells_max: usize,
     problems: Vec<Problem>,
 }
 
@@ -153,8 +154,9 @@ impl LoadedWorkbook {
         let dates = DateShift::of(&workbook);
         let links = LinkedWorkbooks::new(workbook.linked_workbooks());
         let mut sheets = Vec::with_capacity(names.len());
+        let mut cells_left = options.filled_cells_max;
         for (index, name) in names.into_iter().enumerate() {
-            let mut sheet = LoadedSheet::new(name, options.cells_max);
+            let mut sheet = LoadedSheet::new(name, cells_left);
             let on_sheet = workbook
                 .tables()
                 .iter()
@@ -174,7 +176,8 @@ impl LoadedWorkbook {
                 sheet.add_table(table);
             }
 
-            sheet.check_size(options.cells_max)?;
+            sheet.check_size()?;
+            cells_left -= sheet.cell_count();
             sheets.push(sheet);
         }
 
@@ -184,7 +187,6 @@ impl LoadedWorkbook {
             tables: workbook.tables().to_vec(),
             links,
             format_count: workbook.cell_format_count(),
-            cells_max: options.cells_max,
             problems: workbook.problems().copied().collect(),
         })
     }
@@ -387,7 +389,7 @@ impl LoadedWorkbook {
             .unzip();
 
         // The sheets of the file have no cells yet, so none has to move.
-        let reach = Reach::of(&formulas, store, self.cells_max);
+        let reach = Reach::of(&formulas, store);
         reach.make_room(store, problems);
         let set = handles.iter().zip(set_columns);
         let last_columns = set.filter_map(|(handle, column)| Some((*handle, column?)));

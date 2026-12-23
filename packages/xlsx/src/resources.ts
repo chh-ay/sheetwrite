@@ -226,7 +226,7 @@ export function assertResource(
   }
 }
 
-/** The snapshot options of the codec: its own limits, without live dense-store allocation ceilings. */
+/** The snapshot options of the codec: its own limits. */
 function codec_snapshot_options(context: XlsxCodecContext): SnapshotValidationOptions {
   return {
     storage: "paged",
@@ -234,8 +234,6 @@ function codec_snapshot_options(context: XlsxCodecContext): SnapshotValidationOp
       maxSheets: context.limits.maxSheets,
       maxRowsPerSheet: context.limits.maxRowsPerSheet,
       maxColumnsPerSheet: context.limits.maxColumnsPerSheet,
-      maxLogicalCellsPerSheet: context.limits.maxRowsPerSheet * context.limits.maxColumnsPerSheet,
-      maxDenseCells: 0,
       maxMetadataEntries: Number.MAX_SAFE_INTEGER,
       maxSerializedBytes: context.limits.maxTotalUncompressedBytes,
     },

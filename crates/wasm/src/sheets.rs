@@ -69,12 +69,44 @@ impl CellStore {
         self.0.reads_row_visibility()
     }
 
-    /// Allocate a sheet grid and return its numeric handle.
+    /// Allocate a sheet grid and return its numeric handle. `expected_cells` is how
+    /// many cells the caller is about to fill, when it knows: a large sheet with
+    /// few of them then takes memory only for the parts it uses.
     #[wasm_bindgen(js_name = addSheet)]
-    pub fn add_sheet(&mut self, n_cols: usize, row_count: usize) -> Result<u32, JsError> {
-        self.0
-            .new_sheet(n_cols, row_count)
-            .map_err(javascript_error)
+    pub fn add_sheet(
+        &mut self,
+        n_cols: usize,
+        row_count: usize,
+        expected_cells: Option<usize>,
+    ) -> Result<u32, JsError> {
+        match expected_cells {
+            Some(cells) => self.0.new_sheet_to_fill(n_cols, row_count, cells),
+            None => self.0.new_sheet(n_cols, row_count),
+        }
+        .map_err(javascript_error)
+    }
+
+    /// How many cells of the workbook have content or a format of their own. It
+    /// looks at every cell.
+    #[wasm_bindgen(js_name = storedCells)]
+    pub fn stored_cells(&self) -> usize {
+        self.0.stored_cells()
+    }
+
+    /// At least as many as `storedCells`, without a look at the cells.
+    #[wasm_bindgen(js_name = storedCellsAtMost)]
+    pub fn stored_cells_at_most(&self) -> usize {
+        self.0.stored_cells_at_most()
+    }
+
+    /// Like `storedCells`, for the cells from (`r0`, `c0`) to (`r1`, `c1`).
+    #[wasm_bindgen(js_name = storedCellsIn)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a WebAssembly export: JavaScript passes the range as numbers, without building an object per call"
+    )]
+    pub fn stored_cells_in(&self, sheet: u32, r0: usize, c0: usize, r1: usize, c1: usize) -> usize {
+        self.0.stored_cells_in(sheet, r0, c0, r1, c1)
     }
 
     /// Allocate a logical sheet whose cell chunks materialize on page load or edit.

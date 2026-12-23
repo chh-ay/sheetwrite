@@ -105,20 +105,20 @@ export class XlsxCells {
   private constructor(
     readonly engine: EngineInstance,
     file: Uint8Array,
-    cells_max: number,
+    filled_cells_max: number,
   ) {
     try {
-      this.#file = new engine.XlsxImport(file, cells_max);
+      this.#file = new engine.XlsxImport(file, filled_cells_max);
     } catch (error) {
       this.#release();
       throw error;
     }
   }
 
-  /** `cellsMax` is rows times columns of one sheet. */
-  static async read(file: Uint8Array, cellsMax: number): Promise<XlsxCells> {
+  /** `filledCellsMax` is the most cells of all sheets with a value, a formula or a format. */
+  static async read(file: Uint8Array, filledCellsMax: number): Promise<XlsxCells> {
     await loadEngineFamilies(["xlsxImport"]);
-    const cells = new XlsxCells(availableEngine(), file, cellsMax);
+    const cells = new XlsxCells(availableEngine(), file, filledCellsMax);
 
     // A sheet gets its size when the cells go to a store, and that has to know every spill. A
     // module that doesn't load now is asked for again when its formulas calculate.

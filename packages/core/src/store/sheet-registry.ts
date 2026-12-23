@@ -36,6 +36,11 @@ export class SheetRegistry {
     return handle;
   }
 
+  /** Whether the engine holds `sheet` now. */
+  isBound(sheet: SheetId): boolean {
+    return this.handles.has(sheet);
+  }
+
   /** Record that the engine holds `sheet` at `handle`. */
   bind(sheet: SheetId, handle: number): void {
     this.handles.set(sheet, handle);

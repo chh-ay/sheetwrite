@@ -16,9 +16,9 @@ use crate::store::bulk_load::LoadRefusal;
 use crate::store::CellStore;
 use crate::types::{FormulaError, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_NUMBER, KIND_STRING};
 
-fn read(file: Vec<u8>, cells_max: usize) -> Result<LoadedWorkbook, ImportError> {
+fn read(file: Vec<u8>, filled_cells_max: usize) -> Result<LoadedWorkbook, ImportError> {
     let options = ImportOptions {
-        cells_max,
+        filled_cells_max,
         limits: Limits::default(),
         keeps_markup: true,
     };
@@ -444,12 +444,13 @@ fn only_cells_of_the_file_get_its_first_format() {
     assert_eq!(styles, [7, 0, 0, 7]);
 }
 
+/// The last column with a cell in it and the last row can't both be Excel's last ones.
 #[test]
-fn refuses_a_sheet_that_is_too_large() {
+fn refuses_a_sheet_with_more_places_than_the_engine_numbers() {
     let first = "<row r=\"1\"><c r=\"A1\"><v>1</v></c></row>";
     let far_cells = [
-        "<row r=\"900\"><c r=\"Z900\"><v>1</v></c></row>",
-        "<row r=\"900\"><c r=\"Z900\"><f>1+1</f></c></row>",
+        "<row r=\"1048576\"><c r=\"XFD1048576\"><v>1</v></c></row>",
+        "<row r=\"1048576\"><c r=\"XFD1048576\"><f>1+1</f></c></row>",
     ];
 
     for far in far_cells {
@@ -457,8 +458,28 @@ fn refuses_a_sheet_that_is_too_large() {
         let ImportError::Sheet(name, LoadRefusal::TooManyCells { rows_that_fit }) = refused else {
             panic!("unexpected {refused:?}");
         };
-        assert_eq!((name.as_str(), rows_that_fit), ("Sheet2", 38));
+        assert_eq!((name.as_str(), rows_that_fit), ("Sheet2", 262_143));
     }
+}
+
+#[test]
+fn counts_the_filled_cells_of_all_sheets_and_not_the_empty_ones() {
+    let two_cells = "<row r=\"1\"><c r=\"A1\"><v>1</v></c></row>\
+         <row r=\"1048576\"><c r=\"T1048576\"><f>1+1</f></c></row>";
+    let sheets = [two_cells; 3];
+
+    let workbook = read(write_workbook(&sheets), 6).expect("six cells are allowed");
+    let mut store = CellStore::new();
+    let attached = workbook.attach(&mut store, &[]).expect("the cells fit");
+    for sheet in attached.sheets {
+        assert_eq!(store.get_cell(sheet, 1_048_575, 19).num(), 2.0);
+    }
+
+    let refused = read(write_workbook(&sheets), 5).unwrap_err();
+    assert!(
+        matches!(refused, ImportError::TooManyFilledCells),
+        "{refused:?}"
+    );
 }
 
 #[test]
