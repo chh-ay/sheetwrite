@@ -1315,7 +1315,6 @@ export class CaseDriver {
     observation.saved[`${index}`] =
       `${store.rowCount(handle)} rows, ${store.colCount(handle)} columns${loaded}`;
     const filled = readRanges(store.spillRanges(handle), sheet, observation.spills);
-    readRanges(store.blockedSpillRanges(handle), sheet, observation.blocked);
 
     if (this.definitions.pivots.has(index)) {
       filled.push(...this.observe_pivots(sheet, observation.pivots));
@@ -1324,6 +1323,9 @@ export class CaseDriver {
     const { values, formats } = observation;
     if (!readValues(store, sheet, saved, filled, this.window, values, formats)) {
       this.partlyRead += 1;
+    }
+    for (const [label, value] of Object.entries(values)) {
+      if (value === "#SPILL!") observation.blocked[label] = value;
     }
     // A cell of a page that is not loaded shows an error nobody entered; `saved` counts those cells.
     for (const [label, value] of Object.entries(observation.values)) {

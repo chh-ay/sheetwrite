@@ -127,14 +127,6 @@ impl CellStore {
         self.0.spill_ranges(sheet)
     }
 
-    /// `[row, column, row_end, col_end]` of each spill on `sheet` that something
-    /// blocks, as `spillRanges` lists installed ones: the range its anchor
-    /// would cover, which can run past the sheet's edge.
-    #[wasm_bindgen(js_name = blockedSpillRanges)]
-    pub fn blocked_spill_ranges(&self, sheet: u32) -> Vec<u32> {
-        self.0.blocked_spill_ranges(sheet)
-    }
-
     /// Row-major mask aligned with render-window layout; `1` marks a derived
     /// spill cell and deliberately excludes the anchor.
     #[wasm_bindgen(js_name = spillDerivedMask)]
