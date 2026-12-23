@@ -34,6 +34,7 @@ mod query;
 mod recalculation;
 mod recursive_names;
 mod reference_operators;
+mod reference_sheets;
 mod sort_order;
 mod spill;
 mod storage;

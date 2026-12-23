@@ -47,13 +47,10 @@ pub(super) fn bottom_up(table: &NameTable, names: &FxHashSet<NameId>) -> Vec<For
 }
 
 fn enter_used_names(entry: &NameEntry, steps: &mut Vec<Step>) {
-    if let Some(qualified) = entry.qualified() {
-        steps.push(Step::Enter(qualified.name));
-    }
     for (_, _, formula) in entry.formulas() {
         walk(&formula.expression, &mut |node| {
-            if let Ast::DefinedName(id, _) = node {
-                steps.push(Step::Enter(*id));
+            if let Ast::DefinedName(used, _) = node {
+                steps.push(Step::Enter(used.name));
             }
         });
     }

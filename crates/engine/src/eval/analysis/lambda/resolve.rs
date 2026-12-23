@@ -90,10 +90,9 @@ fn resolve_in(ast: &mut Ast, scopes: &mut Vec<Scope>) {
         | Ast::UnresolvedStructured(_)
         | Ast::Structured(_)
         | Ast::Cell(..)
-        | Ast::SheetCell(_)
+        | Ast::Detached(_)
         | Ast::AbsCell(..)
         | Ast::Range(..)
-        | Ast::SheetRange(_)
         | Ast::AbsRange(..)
         | Ast::SheetSpan(_)
         | Ast::InvalidRef

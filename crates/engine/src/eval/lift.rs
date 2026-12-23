@@ -707,7 +707,7 @@ impl CellStore {
         let mut inner = |argument: &Ast| self.gives_reference(argument, at.deeper(), pass);
 
         match ast {
-            Ast::SheetRange(_) => true,
+            Ast::Detached(reference) => matches!(reference.target, Ast::Range(..)),
             Ast::LetSlot { expression, .. } => inner(expression),
             Ast::Parameter { .. } => parameter_reference(pass.results.call_frame(), ast).is_some(),
             Ast::UnknownFunc(_) => self.eval_argument(ast, at, pass).into_reference().is_ok(),

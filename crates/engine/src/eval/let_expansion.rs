@@ -304,10 +304,9 @@ fn used_let_name(ast: &Ast) -> Option<&str> {
         | Ast::UnresolvedStructured(_)
         | Ast::Structured(_)
         | Ast::Cell(..)
-        | Ast::SheetCell(..)
+        | Ast::Detached(_)
         | Ast::AbsCell(..)
         | Ast::Range(..)
-        | Ast::SheetRange(..)
         | Ast::AbsRange(..)
         | Ast::SheetSpan(_)
         | Ast::InvalidRef
@@ -540,10 +539,9 @@ fn shift_parameters(ast: &mut Ast, by: u16) {
             | Ast::UnresolvedStructured(_)
             | Ast::Structured(_)
             | Ast::Cell(..)
-            | Ast::SheetCell(_)
+            | Ast::Detached(_)
             | Ast::AbsCell(..)
             | Ast::Range(..)
-            | Ast::SheetRange(_)
             | Ast::AbsRange(..)
             | Ast::SheetSpan(_)
             | Ast::InvalidRef

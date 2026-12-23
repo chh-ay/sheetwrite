@@ -2918,6 +2918,11 @@ export class StoreDataEngine {
     return cells;
   }
 
+  /** Sheet handle, row and column of each formula that refers to a missing sheet called `name`. */
+  formulasAwaitingSheet(name: string): Uint32Array {
+    return this.wasm.formulasAwaitingSheet(name);
+  }
+
   /** Sources for a whole logical sheet, without reading every resolved cell. */
   captureSheetSources(sheet: SheetId): RangeSourceProjection | null {
     const metadata = this.sheets.sheetMeta(sheet);

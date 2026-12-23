@@ -397,7 +397,7 @@ fn sum_scalar_or_range<'s>(
         Ast::Range(..) | Ast::AbsRange(..) | Ast::Structured(_) => {
             super::matrix::range_from_ast(argument, names).map(SumArg::Range)
         }
-        Ast::DefinedName(id, _) => match names.range_family(*id) {
+        Ast::DefinedName(used, _) => match names.range_family(*used) {
             Some(range) => Some(SumArg::Range(range)),
             None if produces_array_with(argument, &shapes) || has_areas(argument, names) => None,
             None => Some(SumArg::Scalar { reference: false }),
@@ -413,8 +413,7 @@ fn sum_scalar_or_range<'s>(
         | Ast::Error(_)
         | Ast::Name(_)
         | Ast::UnresolvedStructured(_)
-        | Ast::SheetCell(..)
-        | Ast::SheetRange(..)
+        | Ast::Detached(_)
         | Ast::InvalidRef
         | Ast::Func(..)
         | Ast::UnknownFunc(..)

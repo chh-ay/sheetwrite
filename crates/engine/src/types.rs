@@ -4,11 +4,10 @@
 mod shared_formula;
 
 use crate::calc::{
-    bind_sheet_refs, follow_edit, follow_edit_back, has_unresolved_local_sheets,
-    invalidate_sheet_refs, refresh_sheet_spans, refresh_table_refs, relink_sheet_refs,
-    rename_sheet_refs, resolve_structured_refs, Ast, Func, LostReferences, NameId, ParseFeatures,
-    RangeFlags, RefFlags, SheetResolver, SheetSpanRef, SpanPlacer, StructuralEdit, TableRefresh,
-    WrittenNames, WrittenTableRef,
+    follow_edit, follow_edit_back, has_unresolved_local_sheets, invalidate_sheet_refs,
+    refresh_sheet_spans, refresh_table_refs, relink_sheet_refs, rename_sheet_refs,
+    resolve_structured_refs, Ast, Func, LostReferences, NameUse, ParseFeatures, RangeFlags,
+    RefFlags, SheetSpanRef, StructuralEdit, TableRefresh, WrittenNames, WrittenTableRef,
 };
 use crate::cell_move::{move_cell_refs, CellMove};
 use crate::convert::{u32_from_usize, usize_from_u32};
@@ -182,7 +181,7 @@ impl ReadSet {
             };
         match ast {
             Ast::LetSlot { expression, .. } => self.collect(expression, names, shift),
-            Ast::DefinedName(id, _) => self.collect_name(*id, names, shift),
+            Ast::DefinedName(used, _) => self.collect_name(*used, names, shift),
             Ast::Cell(row, column, flags) => {
                 self.push_cell(placed_cell(names.sheet, *row, *column, *flags));
             }
@@ -207,8 +206,7 @@ impl ReadSet {
             // dependency on them would only invent cycles and wasted work.
             // A runtime reference inside it is volatile and refreshes anyway.
             Ast::Func(Func::Areas, ..)
-            | Ast::SheetCell(..)
-            | Ast::SheetRange(..)
+            | Ast::Detached(_)
             | Ast::InvalidRef
             | Ast::Str(_)
             | Ast::Bool(_)
@@ -316,11 +314,11 @@ impl ReadSet {
         }
     }
 
-    /// Add the reads of the defined name `id`. A formula read in place
+    /// Add the reads of the defined name `used`. A formula read in place
     /// moves its references by its own shift, which the walks of
     /// [`crate::eval::static_range`] read from the reference shift.
-    fn collect_name(&mut self, id: NameId, names: NameScope<'_>, shift: (u32, u32)) {
-        match names.in_place(id) {
+    fn collect_name(&mut self, used: NameUse, names: NameScope<'_>, shift: (u32, u32)) {
+        match names.in_place(used) {
             Some(InPlace::Range(range)) => return self.push_range(range),
             Some(InPlace::Formula(expression)) => return self.collect(expression, names, shift),
             Some(InPlace::Shifted(expression, own)) => {
@@ -328,7 +326,7 @@ impl ReadSet {
             }
             None => {}
         }
-        let read = names.read(id);
+        let read = names.read(used);
         if let Some(range) = read.range() {
             self.push_range(range);
         } else {
@@ -357,7 +355,7 @@ impl ReadSet {
 fn is_written_address(ast: &Ast, names: NameScope<'_>) -> bool {
     match ast {
         Ast::LetSlot { expression, .. } => is_written_address(expression, names),
-        Ast::DefinedName(id, _) => names.range_family(*id).is_some(),
+        Ast::DefinedName(used, _) => names.range_family(*used).is_some(),
         Ast::Cell(..)
         | Ast::AbsCell(..)
         | Ast::Range(..)
@@ -388,9 +386,9 @@ fn ast_is_plain(ast: &Ast) -> bool {
         | Ast::Bool(_)
         | Ast::Missing
         | Ast::Cell(..)
-        | Ast::SheetCell(..)
         | Ast::AbsCell(..)
         | Ast::InvalidRef => true,
+        Ast::Detached(reference) => matches!(reference.target, Ast::Cell(..)),
         Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => {
             ast_is_plain(left) && ast_is_plain(right)
         }
@@ -445,8 +443,8 @@ fn any_with_names(
     if node(ast) {
         return true;
     }
-    if let Ast::DefinedName(id, _) = ast {
-        return names.facts(*id).has(fact);
+    if let Ast::DefinedName(used, _) = ast {
+        return names.facts(*used).has(fact);
     }
     ast.any_child(&mut |child| any_with_names(child, names, node, fact))
 }
@@ -570,6 +568,8 @@ impl FormulaEntry {
     const VOLATILE: u16 = 1 << 4;
     const SPILL_REFS: u16 = 1 << 5;
     const PRODUCES_ARRAY: u16 = 1 << 6;
+    /// The tree refers to a sheet this workbook misses.
+    const WAITS_FOR_SHEET: u16 = 1 << 7;
     const CALLS_SUBTOTAL: u16 = 1 << 8;
     /// An edit changed the references of the tree after `source` was set.
     const STALE_REFERENCES: u16 = 1 << 9;
@@ -583,6 +583,13 @@ impl FormulaEntry {
     /// among their users.
     pub(crate) const fn uses_tables(&self) -> bool {
         self.flags & Self::TABLE_REFS != 0
+    }
+
+    /// Whether the tree refers to a sheet this workbook misses, so the formula
+    /// is parsed again when a sheet gets that name. Until then only the
+    /// reference is `#REF!`: `IFERROR(Late!A1,0)` is 0.
+    pub(crate) const fn waits_for_sheet(&self) -> bool {
+        self.flags & Self::WAITS_FOR_SHEET != 0
     }
 
     /// Whether the tree may use a defined name, so a name change looks at it.
@@ -619,7 +626,7 @@ impl FormulaEntry {
         write_references(&self.source, &rewritten, names)
     }
 
-    /// Parse rejection or an unresolved local sheet; binding can clear the latter.
+    /// Why the source has no tree.
     pub(crate) fn source_error(&self) -> Option<FormulaError> {
         let encoded = self.flags & Self::ERROR_MASK;
 
@@ -694,7 +701,7 @@ impl FormulaEntry {
         source: String,
         features: ParseFeatures,
     ) -> Self {
-        let missing_local = features.detached_sheets && has_unresolved_local_sheets(&ast);
+        let waits_for_sheet = features.detached_sheets && has_unresolved_local_sheets(&ast);
         // A formula of values, cells and operators has no function, range,
         // name or array: every flag below stays clear, and its reads are the
         // only metadata that needs a walk.
@@ -707,7 +714,7 @@ impl FormulaEntry {
                 flags: 0,
             };
             entry.set_flag(Self::NAME_REFS, features.names);
-            entry.set_source_error(missing_local.then_some(FormulaError::Ref));
+            entry.set_flag(Self::WAITS_FOR_SHEET, waits_for_sheet);
             return entry;
         }
 
@@ -748,7 +755,7 @@ impl FormulaEntry {
         if contains_let && !entry.has_spill_refs() {
             crate::eval::resolve_let_names(&mut ast, names);
         }
-        entry.set_source_error(missing_local.then_some(FormulaError::Ref));
+        entry.set_flag(Self::WAITS_FOR_SHEET, waits_for_sheet);
         entry.ast = Some(ast);
 
         entry
@@ -781,6 +788,10 @@ impl FormulaEntry {
         };
         entry.set_flag(Self::TABLE_REFS, features.table_refs);
         entry.set_flag(Self::NAME_REFS, features.names);
+        entry.set_flag(
+            Self::WAITS_FOR_SHEET,
+            features.detached_sheets && entry.ast.as_ref().is_some_and(has_unresolved_local_sheets),
+        );
         entry.set_flag(
             Self::CALLS_SUBTOTAL,
             entry
@@ -840,24 +851,9 @@ impl FormulaEntry {
         true
     }
 
-    /// Bind only retained detached sheet references. The text stays as typed;
-    /// [`Self::rebound`] builds the replacement.
-    pub(crate) fn bind_sheets(
-        &mut self,
-        names: NameScope<'_>,
-        resolve: &SheetResolver<'_>,
-        place: &SpanPlacer<'_>,
-    ) -> Option<Self> {
-        let ast = self.ast.as_mut()?;
-        if !bind_sheet_refs(ast, resolve, place) {
-            return None;
-        }
-        self.rebound(names)
-    }
-
     /// Bind the table references that no table bound when the formula in
-    /// cell `at` was written, to the tables of `names`. Like
-    /// [`Self::bind_sheets`], the text stays as typed.
+    /// cell `at` was written, to the tables of `names`. The text stays as
+    /// typed.
     pub(crate) fn bind_tables(&mut self, at: AbsCellKey, names: NameScope<'_>) -> Option<Self> {
         let ast = self.ast.as_mut()?;
         let tables = names.tables();
@@ -941,11 +937,7 @@ impl FormulaEntry {
         name: &str,
         names: NameScope<'_>,
     ) -> bool {
-        let uses_names = self.uses_names();
-        self.rewrite_ast(names, |ast| {
-            rename_sheet_refs(ast, handle, name)
-                | (uses_names && names.table().uses_qualifying_sheet(ast, handle))
-        })
+        self.rewrite_ast(names, |ast| rename_sheet_refs(ast, handle, name))
     }
 
     /// Writes the references of a text that an edit marked as the workbook
@@ -961,13 +953,8 @@ impl FormulaEntry {
 
     /// Make the references to the removed sheet `handle` `#REF!`, as Excel
     /// does; a name qualified by it reads and is written as `#REF!` too.
-    /// Only a formula that may use a name is walked for qualified names.
     pub(crate) fn invalidate_sheet(&mut self, handle: SheetHandle, names: NameScope<'_>) -> bool {
-        let uses_names = self.uses_names();
-        self.rewrite_ast(names, |ast| {
-            invalidate_sheet_refs(ast, handle)
-                | (uses_names && names.table().uses_qualifying_sheet(ast, handle))
-        })
+        self.rewrite_ast(names, |ast| invalidate_sheet_refs(ast, handle))
     }
 
     /// Follow a block of cells that moved; see [`move_cell_refs`]. The

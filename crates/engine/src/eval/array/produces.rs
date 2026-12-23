@@ -177,11 +177,12 @@ pub(crate) fn node_shape(ast: &Ast) -> Shape {
         | Ast::Percent(_, shape)
         | Ast::Chain(_, shape) => shape.get(),
         Ast::LetSlot { expression, .. } => node_shape(expression),
+        Ast::Detached(reference) if matches!(reference.target, Ast::Cell(..)) => Shape::Scalar,
         Ast::Name(_)
         | Ast::DefinedName(..)
+        | Ast::Detached(_)
         | Ast::UnresolvedStructured(_)
         | Ast::Structured(_)
-        | Ast::SheetRange(_)
         | Ast::SheetSpan(_)
         | Ast::UnknownFunc(_)
         | Ast::LetName { .. }
@@ -193,7 +194,6 @@ pub(crate) fn node_shape(ast: &Ast) -> Shape {
         | Ast::Missing
         | Ast::Cell(..)
         | Ast::AbsCell(..)
-        | Ast::SheetCell(_)
         | Ast::InvalidRef
         | Ast::Lambda(_)
         | Ast::RegexPattern(_) => Shape::Scalar,
@@ -237,10 +237,9 @@ pub(in crate::eval) fn static_integer(ast: Option<&Ast>) -> Option<i64> {
         | Ast::UnresolvedStructured(_)
         | Ast::Structured(_)
         | Ast::Cell(..)
-        | Ast::SheetCell(..)
+        | Ast::Detached(_)
         | Ast::AbsCell(..)
         | Ast::Range(..)
-        | Ast::SheetRange(..)
         | Ast::AbsRange(..)
         | Ast::SheetSpan(_)
         | Ast::InvalidRef

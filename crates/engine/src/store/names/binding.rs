@@ -2,13 +2,15 @@
 //! themselves after some of them changed.
 
 use super::*;
+use crate::calc::DetachedRef;
 
 impl CellStore {
     /// Bind the defined names of a formula on `formula_sheet`: each name
     /// becomes its table id, the name of a workbook table becomes a reference
     /// to that table, and a call of a name that holds a formula becomes a
-    /// call of that formula's value. LET and LAMBDA names stay. Each use's
-    /// shape is left clear for [`shapes::mark`].
+    /// call of that formula's value. LET and LAMBDA names stay, and so does a
+    /// name on a sheet that the workbook misses. Each use's shape is left clear
+    /// for [`shapes::mark`].
     /// `reads_tables` is set when a name stands for a table.
     pub(in crate::store) fn bind_formula_names(
         &self,
@@ -17,49 +19,51 @@ impl CellStore {
         reads_tables: &mut bool,
     ) -> Ast {
         let table = &self.bindings.names;
-        bind_defined_names(ast, &mut |name, call| {
-            if let Some(id) = (!call).then(|| self.sheet_qualified_name(name)).flatten() {
-                return Some(Ast::DefinedName(id, false));
-            }
-            if let Some(whole) = (!call)
-                .then(|| self.whole_table(name, formula_sheet))
-                .flatten()
-            {
+        bind_defined_names(ast, &mut |written| {
+            let used = if let Some(reference) = written.on_sheet {
+                self.name_on_sheet(reference, written.name)?
+            } else if written.is_called {
+                let id = table.id(&workbook_name_key(written.name))?;
+                Some(NameUse::unqualified(id))
+                    .filter(|&used| table.holds_formula(used, formula_sheet))?
+            } else if let Some(whole) = self.whole_table(written.name, formula_sheet) {
                 *reads_tables = true;
                 return Some(whole);
-            }
-
-            let key = workbook_name_key(name);
-            if call {
-                let id = table.id(&key)?;
-                return table
-                    .holds_formula(id, formula_sheet)
-                    .then_some(Ast::DefinedName(id, false));
-            }
-            table
-                .intern(key, name)
-                .map(|id| Ast::DefinedName(id, false))
+            } else {
+                let key = workbook_name_key(written.name);
+                NameUse::unqualified(table.intern(key, written.name)?)
+            };
+            Some(Ast::DefinedName(used, false))
         })
     }
 
-    /// The id of `text` when it is a name qualified by a live sheet of this
-    /// workbook, as `Sheet2!Rate` or `'5 Day Roll'!RollLiquids` (the parser
-    /// keeps the quotes); `None` for any other text, such as a name of a
-    /// linked workbook.
-    fn sheet_qualified_name(&self, text: &str) -> Option<NameId> {
-        let (qualifier, name) = text.rsplit_once('!')?;
-        let sheet_name = unquoted_sheet_name(qualifier);
+    /// Bind the names of `ast`, a name's formula, that a sheet of the workbook
+    /// or a linked workbook qualifies (`Sheet2!Rate`), so they follow that sheet
+    /// as its cells do. The other names stay as written.
+    pub(super) fn bind_qualified_names(&self, ast: Ast) -> Ast {
+        bind_defined_names(ast, &mut |written| {
+            let used = self.name_on_sheet(written.on_sheet?, written.name)?;
+            Some(Ast::DefinedName(used, false))
+        })
+    }
+
+    /// The use of `name` that `reference` writes: on a sheet of this workbook,
+    /// or in a linked workbook that defines it. `None` while there is neither.
+    fn name_on_sheet(&self, reference: &DetachedRef, name: &str) -> Option<NameUse> {
+        let names = &self.bindings.names;
+        let sheet_name = &reference.sheet.name;
         // A sheet of a linked workbook (`[Budget.xlsx]Annual`) is the link's.
-        if is_external_sheet(&sheet_name) {
-            return None;
+        let own_sheet = (!is_external_sheet(sheet_name))
+            .then(|| self.sheet_called(sheet_name))
+            .flatten();
+        if let Some(sheet) = own_sheet.filter(|&sheet| self.is_live(sheet)) {
+            let id = names.intern(workbook_name_key(name), name)?;
+            return Some(NameUse { name: id, sheet });
         }
-        let sheet = self.sheet_called(&sheet_name)?;
-        if !self.is_live(sheet) {
-            return None;
-        }
-        self.bindings
-            .names
-            .intern_qualified(sheet, workbook_name_key(name), name, text)
+
+        let key = workbook_name_key(&reference.written_name()?);
+        let id = names.id(&key).filter(|_| names.defines(&key))?;
+        Some(NameUse::unqualified(id))
     }
 
     /// After the names in `changed` changed, give the formulas that use one, or
@@ -91,11 +95,11 @@ impl CellStore {
                 Some((formula, ast))
             });
             for (formula, ast) in asts {
-                let callable = |id: NameId| self.bindings.names.holds_formula(id, sheet);
+                let callable = |used: NameUse| self.bindings.names.holds_formula(used, sheet);
                 let parse_again = match name_use(ast, &changed_names, &callable) {
-                    NameUse::None => continue,
-                    NameUse::Read => false,
-                    NameUse::Bound => true,
+                    ChangeEffect::None => continue,
+                    ChangeEffect::Read => false,
+                    ChangeEffect::Bound => true,
                 };
                 users.push((formula, parse_again));
             }
@@ -114,7 +118,7 @@ impl CellStore {
     /// The entry of the formula `formula` at `at` with its names bound
     /// again: parsed again from its text when `parse_again`, else its tree
     /// rebound in place.
-    fn rebound_entry(
+    pub(in crate::store) fn rebound_entry(
         &mut self,
         formula: FormulaId,
         at: AbsCellKey,
