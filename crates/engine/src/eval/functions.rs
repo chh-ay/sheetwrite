@@ -9,6 +9,7 @@ use crate::calc::{
 };
 use crate::cells::payload_num;
 use crate::convert::excel_integer;
+use crate::families::{is_resident, Module};
 use crate::store::CellStore;
 use crate::types::{
     CellRange, EvalResult, FormulaError, FormulaResult, Value, KIND_EMPTY, KIND_NUMBER,
@@ -512,7 +513,12 @@ pub(super) fn apply_func_inline(func: Func, values: &FuncAccumulator) -> EvalRes
         | Func::Irr
         | Func::Rate
         | Func::Ipmt
-        | Func::Ppmt => financial_family(func, values),
+        | Func::Ppmt => {
+            if !is_resident(Module::Finance) {
+                return Value::Error(FormulaError::Loading);
+            }
+            financial_family(func, values)
+        }
         _ => Value::Error(FormulaError::Value),
     }
 }
@@ -525,11 +531,70 @@ fn math_family(func: Func, values: &FuncAccumulator) -> EvalResult {
     math::apply(func, values).unwrap_or(Value::Error(FormulaError::Value))
 }
 
+/// The module with the code of `func`, `None` when that is in the first one. The
+/// calculation asks for the same module where it calls the function.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "the code of every other function is in the first module"
+)]
+pub(super) fn module_of(func: Func) -> Option<Module> {
+    match func {
+        Func::Analysis(id) => Some(super::analysis::module(id)),
+        Func::Pv
+        | Func::Fv
+        | Func::Pmt
+        | Func::Npv
+        | Func::Irr
+        | Func::Rate
+        | Func::Ipmt
+        | Func::Ppmt => Some(Module::Finance),
+        Func::Clean
+        | Func::Rept
+        | Func::Char
+        | Func::Code
+        | Func::Unicode
+        | Func::UniChar
+        | Func::Proper
+        | Func::NumberValue => Some(Module::Text),
+        Func::WeekNum | Func::Workday | Func::NetworkDays | Func::YearFrac | Func::Days360 => {
+            Some(Module::Dates)
+        }
+        Func::Sin
+        | Func::Cos
+        | Func::Tan
+        | Func::Cot
+        | Func::Csc
+        | Func::Sec
+        | Func::Asin
+        | Func::Acos
+        | Func::Atan
+        | Func::Atan2
+        | Func::Acot
+        | Func::Sinh
+        | Func::Cosh
+        | Func::Tanh
+        | Func::Coth
+        | Func::Csch
+        | Func::Sech
+        | Func::Asinh
+        | Func::Acosh
+        | Func::Atanh
+        | Func::Acoth
+        | Func::Degrees
+        | Func::Radians
+        | Func::Roman
+        | Func::Arabic
+        | Func::Base
+        | Func::Decimal => Some(Module::Math),
+        _ => None,
+    }
+}
+
 /// Trigonometry and numeral conversion: no measured workload or first load
 /// calls them, so `wasm-split` moves them out of the primary module.
 #[inline]
 fn math_family_resident() -> bool {
-    crate::families::is_resident(crate::families::Module::Math)
+    is_resident(Module::Math)
 }
 
 #[inline(never)]

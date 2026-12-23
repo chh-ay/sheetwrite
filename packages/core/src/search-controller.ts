@@ -428,7 +428,7 @@ export class SearchController {
     const engine = this.deps.loadable ? storeEngine(this.deps.loadable) : undefined;
     if (!engine) return false;
 
-    if (!engine.hasSearchCode()) {
+    if (!engine.askForSearchCode()) {
       this.go_on_when_code_arrives("search");
       return false;
     }
@@ -463,7 +463,7 @@ export class SearchController {
     const engine = this.deps.loadable ? storeEngine(this.deps.loadable) : undefined;
     if (!engine) return false;
 
-    if (!engine.hasSearchCode()) {
+    if (!engine.askForSearchCode()) {
       this.go_on_when_code_arrives("search");
       return false;
     }

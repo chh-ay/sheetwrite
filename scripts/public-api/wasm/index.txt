@@ -692,6 +692,7 @@ interface InitOutput
       number];
     readonly renameStructuredReference: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number,
       number];
+    readonly requestCodeOf: (a: number, b: number) => void;
     readonly setFamilyStack: (a: number, b: number, c: number) => void;
     readonly setResidentFamilies: (a: number) => void;
     readonly sourcesnapshot_formulaOffsets: (a: number) => [number,
@@ -974,6 +975,9 @@ function renameFormulaSheet
 
 function renameStructuredReference
   (source: string, table: string, column: string, to: string): string
+
+function requestCodeOf
+  (formula: string): void
 
 function setBlockCells
   (store: Pick<WasmExports.CellStore, "setBlockPacked">, sheet: number, cells: CellBlock): number

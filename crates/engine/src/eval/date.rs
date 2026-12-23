@@ -4,6 +4,7 @@ use crate::calc::Func;
 use crate::clock::local_milliseconds;
 use crate::convert::div_floor;
 use crate::convert::{div_floor_nonnegative, excel_integer, f64_from_i64, rem_floor_nonnegative};
+use crate::families::{is_resident, Module};
 use crate::types::FormulaError;
 use crate::types::{EvalResult, Value};
 
@@ -955,11 +956,12 @@ pub(super) fn apply(func: Func, values: &FuncAccumulator) -> Option<EvalResult> 
             )
         }),
         Func::Weekday => weekday_function(values),
-        Func::WeekNum => week_num_function(values),
-        Func::Workday => workday(values),
-        Func::NetworkDays => networkdays(values),
-        Func::YearFrac => yearfrac(values),
-        Func::Days360 => days_360_function(values),
+        Func::WeekNum | Func::Workday | Func::NetworkDays | Func::YearFrac | Func::Days360 => {
+            if !is_resident(Module::Dates) {
+                return Some(Value::Error(FormulaError::Loading));
+            }
+            rare_dates_family(func, values)
+        }
         _ => return None,
     };
     Some(result.map_or_else(Value::Error, Value::number))
@@ -1043,4 +1045,21 @@ fn days_360_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     } else {
         days_360_worksheet(start, end)
     })
+}
+
+/// The functions few workbooks use, which load on demand.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "`apply` sends only the functions listed here"
+)]
+#[inline(never)]
+fn rare_dates_family(func: Func, values: &FuncAccumulator) -> Result<f64, FormulaError> {
+    match func {
+        Func::WeekNum => week_num_function(values),
+        Func::Workday => workday(values),
+        Func::NetworkDays => networkdays(values),
+        Func::YearFrac => yearfrac(values),
+        Func::Days360 => days_360_function(values),
+        _ => Err(FormulaError::Value),
+    }
 }

@@ -1,17 +1,17 @@
 {
-  "reason": "First load and primary: #2252's build in CI (584,861 B and 569,210 B) plus the 3,223 B that the next merge batch adds (the difference between two builds on one machine), plus the fixed headroom of 2,048 B that pull requests share. The growth is mostly the count of moved cells near the limit of unsaved cells (#2244) and the links from names to their users (#2247). The other modules keep the budgets they had.",
+  "reason": "First load and primary: the budgets of develop at #2253 less what two builds on one machine differ by, 9,250 B and 9,297 B: eight financial, eight text and five date functions left the first module. `finance`, `text` and `dates` hold them now; their budgets are that build plus the fixed headroom of 2,048 B that pull requests share. The other modules keep the budgets they had.",
   "engine": {
-    "firstLoadBrotliBytes": 590132,
+    "firstLoadBrotliBytes": 580882,
     "modules": {
-      "primary": 574481,
+      "primary": 565184,
       "stats": 27472,
-      "finance": 19164,
+      "finance": 24313,
       "engineering": 15029,
       "math": 17796,
       "array": 23383,
       "lambda": 10653,
-      "text": 70798,
-      "dates": 4903,
+      "text": 62919,
+      "dates": 8197,
       "database": 5508,
       "pivot": 111361,
       "xlsx": 17931,

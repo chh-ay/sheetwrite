@@ -731,6 +731,11 @@ pub(crate) fn names() -> impl Iterator<Item = &'static str> {
         .flat_map(|family| family.names.iter().copied())
 }
 
+/// The module with the function's code.
+pub(super) fn module(id: u16) -> Module {
+    family(id).module
+}
+
 pub(super) fn family(id: u16) -> &'static Family {
     &FAMILIES[usize::from(id >> FAMILY_SHIFT)]
 }

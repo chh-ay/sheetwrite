@@ -92,6 +92,7 @@ import {
   isEngineFamilyLoaded,
   isEngineLoaded as isLoaded,
   isEngineTrap,
+  requestEngineFamilies,
   requestEngineFamily,
 } from "../engine.js";
 import { errorMessage } from "../error-text.js";
@@ -754,7 +755,12 @@ export class StoreDataEngine {
           : null,
       );
       this.view = new StoreViewState(this.wasm, this.sheets);
-      this.window_reader = new StoreWindowReader(this.wasm, this.sheets, this.styles);
+      this.window_reader = new StoreWindowReader(
+        this.wasm,
+        this.sheets,
+        this.styles,
+        requestEngineFamilies,
+      );
       this.snapshot_codec = new StoreSnapshotCodec(workbook, this.window_reader);
 
       for (const sheet of workbook.sheets) {
@@ -2792,7 +2798,7 @@ export class StoreDataEngine {
 
   /**
    * The cells that Find's `query` matches as row-major `[row, col, ...]` pairs.
-   * Needs {@link hasSearchCode}; `searchStore` in `scan-cells.ts` works without.
+   * Needs {@link askForSearchCode}; `searchStore` in `scan-cells.ts` works without.
    */
   searchCellsFlat(sheet: SheetId, query: string, opts: FindScanOptions = {}): Uint32Array {
     this.requireCompleteQuery(sheet);
@@ -2809,8 +2815,8 @@ export class StoreDataEngine {
     );
   }
 
-  /** Whether the code of `searchCells` and `findTexts…` is there; asks for it when it isn't. */
-  hasSearchCode(): boolean {
+  /** Asks for the code of `searchCells` and `findTexts…` unless it is there; whether it is. */
+  askForSearchCode(): boolean {
     const is_loaded = isEngineFamilyLoaded("search");
     if (!is_loaded) requestEngineFamily("search");
     return is_loaded;
