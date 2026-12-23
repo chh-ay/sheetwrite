@@ -14,7 +14,6 @@
 use super::analysis::{HSTACK_ID, SORTBY_ID};
 use super::array::{ast_produces_array, written_range};
 use super::clipped_range::ClippedRange;
-use super::lift::ValueArgs;
 use super::matrix::{range_from_ast, EvalMatrix, SPILL_MAX_COLS};
 use super::reference::range_ast;
 use super::shape::Extent;
@@ -22,6 +21,7 @@ use super::value::{bool_from_value, number_from_value};
 use super::{EvalAt, EvalPass, Shapes};
 use crate::calc::{value_args, Ast, BinaryOperator, ChainStep, Func, Op, OperatorChain};
 use crate::convert::u32_from_usize;
+use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{CellRange, EvalResult, FormulaError, Value};
@@ -120,6 +120,7 @@ impl Axis {
 /// The walk that proves that an argument is calculated element by element.
 struct Proof<'a> {
     store: &'a CellStore,
+    sheet: SheetHandle,
     shapes: Shapes<'a>,
     names: NameScope<'a>,
     rows: Axis,
@@ -136,6 +137,16 @@ const fn keeps_rows_together(func: Func) -> bool {
         func,
         Func::ChooseCols | Func::Sort | Func::Analysis(HSTACK_ID | SORTBY_ID)
     )
+}
+
+/// Whether every element of a call of `func` reads the argument at `index`
+/// whole, such as the list of `COUNTIF(A:A,A:A)`, so that a copy keeps it.
+fn is_shared(func: Func, index: usize) -> bool {
+    let pairs_all = matches!(
+        func,
+        Func::If | Func::IfError | Func::IfNa | Func::Ifs | Func::Switch | Func::Row
+    );
+    !pairs_all && !value_args(func).takes(index)
 }
 
 impl Proof<'_> {
@@ -218,6 +229,15 @@ impl Proof<'_> {
             .all(|argument| !ast_produces_array(argument, self.shapes))
     }
 
+    /// Whether the arguments of `func` that take one value are lists, so that
+    /// it is called once for each element.
+    fn is_called_per_element(&self, func: Func, arguments: &[Ast]) -> bool {
+        self.store
+            .lifted_bound(func, arguments, self.sheet)
+            .known()
+            .is_some_and(|size| size.cells() > 1)
+    }
+
     fn chosen_columns_hold(&mut self, arguments: &[Ast]) -> bool {
         let [source, chosen @ ..] = arguments else {
             return false;
@@ -286,16 +306,14 @@ impl Proof<'_> {
                 .first()
                 .and_then(|reference| range_from_ast(reference, self.names))
                 .is_some_and(|range| self.add_row_list(range)),
-            _ => {
-                let one_value: ValueArgs = value_args(func);
-                arguments.iter().enumerate().all(|(index, argument)| {
-                    if one_value.takes(index) {
-                        self.holds(argument)
-                    } else {
-                        !ast_produces_array(argument, self.shapes)
-                    }
-                })
-            }
+            _ => arguments.iter().enumerate().all(|(index, argument)| {
+                if is_shared(func, index) {
+                    !ast_produces_array(argument, self.shapes)
+                        || self.is_called_per_element(func, arguments)
+                } else {
+                    self.holds(argument)
+                }
+            }),
         }
     }
 }
@@ -382,7 +400,14 @@ impl Kept {
                 Ast::Func(*func, copies.collect(), *shape)
             }
             Ast::Func(func, arguments, shape) => {
-                Ast::Func(*func, arguments.iter().map(copied).collect(), *shape)
+                let copies = arguments.iter().enumerate().map(|(index, part)| {
+                    if is_shared(*func, index) {
+                        part.clone()
+                    } else {
+                        copied(part)
+                    }
+                });
+                Ast::Func(*func, copies.collect(), *shape)
             }
             _ => ast.clone(),
         }
@@ -409,6 +434,7 @@ impl<'a> Shortened<'a> {
         let names = store.name_scope(at.sheet);
         let mut proof = Proof {
             store,
+            sheet: at.sheet,
             shapes: pass.shapes(names),
             names,
             rows: Axis::EMPTY,

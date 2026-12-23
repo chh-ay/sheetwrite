@@ -93,6 +93,17 @@ const FORMULAS: &[&str] = &[
     "=FORECAST.ETS(9,Data!C1:C3,Data!B1:B3)",
     "=FORECAST.ETS(9,Data!C1:C20,Data!B1:B20)",
     "=FORECAST.ETS(9,Data!C1:C199,Data!B2:B200)",
+    // Lists that the call for each element reads whole.
+    "=SUM(SUMIF(Data!A1:A200,Data!A1:A200,Data!B1:B200))",
+    "=SUM(COUNTIF(Data!A1:A200,Data!A1:A200))",
+    "=SUM(COUNTIF(Data!A1:A200,Data!A1:A50)*Data!B1:B200)",
+    "=SUM(IFERROR(RANK.EQ(Data!B1:B200,Data!B1:B200),0))",
+    "=SUM(IFERROR(LARGE(Data!B1:B200,Data!B1:B200),0))",
+    "=SUM(IFNA(MATCH(Data!A1:A200,Data!A1:A200,0),100))",
+    "=SUM(IFERROR(VLOOKUP(Data!B1:B200,Data!B1:C200,2,FALSE),7))",
+    "=SUM(IFNA(XLOOKUP(Data!B1:B200,Data!B1:B200,Data!C1:C200),7))",
+    "=SUM(IFERROR(INDEX(Data!B1:B200,Data!B1:B200),7))",
+    "=SUM(XLOOKUP({1},Data!B1:B200,Data!B1:C200)*(Data!A1:A200=\"x\"))",
     // Row numbers.
     "=SUM(ROW(Data!A1:A200))",
     "=MAX((Data!A1:A200<>\"\")*ROW(Data!A1:A200))",
