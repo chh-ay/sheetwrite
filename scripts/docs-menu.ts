@@ -1,7 +1,7 @@
 import { basename, dirname, extname, join, relative } from "node:path";
 
 import { ICON_NAMES, type IconName } from "../docs/src/icons/icon-names.js";
-import { type GlyphName, isGlyphName } from "../docs/src/lib/glyphs.js";
+import type { GlyphName } from "../docs/src/lib/glyphs.js";
 import type { NavigationItem, NavigationSection } from "../docs/src/lib/navigation.js";
 import { routeForContentPath } from "./docs-paths.js";
 import { contentRoot, isGeneratedContent, type MarkdownDocument, posix } from "./docs-shared.js";
@@ -143,6 +143,7 @@ function page_head(document: MarkdownDocument): Partial<Record<HeadField, string
 
 function menu_page(path: string, document: MarkdownDocument): MenuPage {
   const { title, menu, order, section, icon, glyph, added, updated } = page_head(document);
+  if (title === undefined) throw new Error('needs "title" in its head');
   const is_top_folder =
     section === undefined && dirname(path) !== "." && parent_folder(path) === "";
   if (is_top_folder && order !== undefined) {
@@ -156,15 +157,13 @@ function menu_page(path: string, document: MarkdownDocument): MenuPage {
   if (typeof icon !== "string" || !is_icon(icon)) {
     throw new Error(`needs an "icon" of docs/src/icons/icon-names.ts in its head, not ${icon}`);
   }
-  if (glyph !== undefined && !isGlyphName(String(glyph))) {
-    throw new Error(`has the unknown glyph ${glyph} in its head`);
-  }
   return {
     path,
     label: String(menu ?? title),
     icon,
     ...(typeof order === "number" && { order }),
     ...(section !== undefined && { section: String(section) }),
+    // The glyph sheet is built with the core package; docs/test/icons.test.ts checks the names against it.
     ...(glyph !== undefined && { glyph: glyph as GlyphName }),
     ...(added !== undefined && { added: String(added) }),
     ...(updated !== undefined && { updated: String(updated) }),
