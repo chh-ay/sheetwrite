@@ -490,24 +490,44 @@ fn intersected(text: &str, shapes: Shapes<'_>, names: OtherNames<'_>) -> Option<
     let tokens = lex_tolerant(text);
     let view = TokenView::new(&tokens);
     let mut edits = bare_tables(&tokens);
-    let mut rows = Vec::new();
     let uses = NameUses::find(text, &view, shapes, names);
     if let Some(reading) = LegacyReading::of(&view, text, shapes, &uses) {
-        rows = reading
-            .implicit
-            .iter()
-            .filter_map(|operand| row_of_column(text, &tokens, (operand.start, operand.end)))
-            .collect();
         for edit in reading.insertions(0, text.len()) {
-            if rows.iter().all(|row: &Respelled| row.start != edit.0) {
-                add_edit(&mut edits, edit);
-            }
+            add_edit(&mut edits, edit);
         }
     }
-    for row in &rows {
-        add_edit(&mut edits, (row.start, row.end, &row.text));
-    }
     replaced(text, &edits)
+}
+
+/// An old-style formula with `Sales[@h]` for `@Sales[h]`, as Excel 16.0.20625 shows it for a table
+/// of several data rows. With one data row it keeps the `@` in front, and the two differ:
+/// `@Sales[h]` is that row's value everywhere, `Sales[@h]` only beside the row. `None` when nothing
+/// changes. `has_several_rows` gets a table's name, or `None` for the one that holds the formula.
+pub(crate) fn with_rows_of_columns(
+    source: &str,
+    has_several_rows: impl Fn(Option<&str>) -> bool,
+) -> Option<String> {
+    if !source.contains('@') || !source.contains('[') {
+        return None;
+    }
+
+    let tokens = lex_tolerant(source);
+    let view = TokenView::new(&tokens);
+    let rows: Vec<_> = (0..tokens.len())
+        .filter(|&index| matches!(view.tok(index), Some(Tok::Op('@'))))
+        .filter_map(|index| {
+            let end = view.intersection_end(index + 1)?;
+            let operand = view.bytes(index + 1, end)?;
+            let row = row_of_column(source, &tokens, operand, &has_several_rows)?;
+            Some((tokens[index].start, row))
+        })
+        .collect();
+
+    let edits: Vec<_> = rows
+        .iter()
+        .map(|(at, row)| (*at, row.end, row.text.as_str()))
+        .collect();
+    replaced(source, &edits)
 }
 
 fn changed_names_from_xlsx(source: &str, tables: &FormulaTables<'_>) -> Option<String> {
@@ -1427,7 +1447,7 @@ mod tests {
             for (xlsx, shown) in [
                 ("=SUM(Sales[])", "=SUM(Sales)"),
                 ("=Sales[]", "=@Sales"),
-                ("=Sales[h]*2", "=Sales[@h]*2"),
+                ("=Sales[h]*2", "=@Sales[h]*2"),
                 ("=Sales[[h]:[q]]", "=@Sales[[h]:[q]]"),
                 ("=Sales[[#Totals],[h]]", "=Sales[[#Totals],[h]]"),
             ] {

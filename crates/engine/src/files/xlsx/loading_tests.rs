@@ -16,6 +16,8 @@ use crate::store::bulk_load::LoadRefusal;
 use crate::store::CellStore;
 use crate::types::{FormulaError, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_NUMBER, KIND_STRING};
 
+mod tables;
+
 fn read(file: Vec<u8>, filled_cells_max: usize) -> Result<LoadedWorkbook, ImportError> {
     let options = ImportOptions {
         filled_cells_max,
@@ -654,33 +656,6 @@ fn reports_only_the_names_that_are_lost() {
         store.sheets[SheetHandle::from_raw(sheet)].cells.row_count(),
         1
     );
-}
-
-#[test]
-fn formulas_read_a_table() {
-    let table = format!(
-        "<table xmlns=\"{MAIN}\" id=\"1\" name=\"Sales\" displayName=\"Sales\" ref=\"A1:B3\">\
-         <tableColumns count=\"2\"><tableColumn id=\"1\" name=\"Price\"/>\
-         <tableColumn id=\"2\" name=\"Twice\"/></tableColumns></table>"
-    );
-    let file = write_workbook_with(
-        &["<row r=\"1\"><c r=\"A1\" t=\"str\"><v>Price</v></c>\
-             <c r=\"B1\" t=\"str\"><v>Twice</v></c><c r=\"D1\"><f>SUM(Sales[Price])</f></c></row>\
-             <row r=\"2\"><c r=\"A2\"><v>3</v></c>\
-             <c r=\"B2\"><f>Sales[[#This Row],[Price]]*2</f></c></row>\
-             <row r=\"3\"><c r=\"A3\"><v>4</v></c></row>"],
-        &Extras {
-            table: Some(&table),
-            ..Extras::default()
-        },
-    );
-
-    let (store, attached) = load(file);
-    assert_eq!(attached.problems, []);
-    let sheet = attached.sheets[0];
-    assert_eq!(shown(&store, sheet, 0, 3), "7");
-    assert_eq!(shown(&store, sheet, 1, 1), "6");
-    assert_eq!(formula(&store, sheet, 1, 1).as_deref(), Some("=[@Price]*2"));
 }
 
 /// Both would be `[Budget 2024.xlsx]` in formulas.

@@ -8,12 +8,14 @@ use super::outside_data::reads_outside_data;
 use crate::convert::usize_from_u32;
 use crate::eval::analysis;
 use crate::formula_rewrite::translate_formula;
-use crate::formula_xlsx::{formula_from_file, old_formula_from_file, with_intersections};
+use crate::formula_xlsx::{
+    formula_from_file, old_formula_from_file, with_intersections, with_rows_of_columns,
+};
 use crate::sheet_handle::SheetHandle;
 use crate::store::bulk_load::{LoadedFormula, SavedResult};
 use crate::store::names::NamesOnSheet;
 use crate::store::CellStore;
-use crate::types::{CellKey, FormulaEntry};
+use crate::types::{AbsCellKey, CellKey, FormulaEntry};
 
 /// The formulas of a sheet in the order of the file. They wait here until every sheet, name and
 /// table of the workbook is in the store.
@@ -68,8 +70,8 @@ enum Calculation {
 }
 
 impl Written {
-    /// `None` for a formula that Sheetwrite can't calculate. Only here are the names of the
-    /// workbook known, so an old-style formula gets its `@` now, in its text too.
+    /// `None` for a formula that Sheetwrite can't calculate. Only here are the names and tables of
+    /// the workbook known, so an old-style formula gets its `@` and `[@Price]` now, in its text too.
     fn intersect_and_parse(
         &mut self,
         store: &CellStore,
@@ -80,6 +82,13 @@ impl Written {
             Calculation::Outside => return None,
             Calculation::OldStyle => {
                 if let Some(changed) = with_intersections(&self.text, names) {
+                    self.text = changed;
+                }
+                let (row, column) = at;
+                let sheet = names.sheet();
+                let cell = AbsCellKey { sheet, row, column };
+                let has_several_rows = |table: Option<&str>| store.has_several_rows(table, cell);
+                if let Some(changed) = with_rows_of_columns(&self.text, has_several_rows) {
                     self.text = changed;
                 }
             }

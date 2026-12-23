@@ -3,7 +3,7 @@ import { afterEach, beforeAll, beforeEach, expect, it } from "bun:test";
 import { GridImpl, initSheetwrite } from "../src/grid.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
-import type { CellStyle, Workbook } from "../src/types.js";
+import type { ColumnCellStyle, Workbook } from "../src/types.js";
 import { mountHost } from "./fixtures.js";
 
 let restore: () => void;
@@ -20,7 +20,7 @@ afterEach(() => {
   restore();
 });
 
-function setup(column_style?: CellStyle) {
+function setup(column_style?: ColumnCellStyle) {
   const workbook: Workbook = {
     activeSheet: "s1",
     sheets: [

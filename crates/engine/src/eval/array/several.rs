@@ -67,8 +67,9 @@ fn call_gives_several(call: &Ast, func: Func, arguments: &[Ast], shapes: Shapes<
         Func::If | Func::Choose | Func::IfError | Func::IfNa | Func::Hyperlink => arguments
             .iter()
             .any(|argument| gives_several(argument, shapes)),
-        // `SWITCH(1,1,"a","c")` gets the array mark in Excel.
-        Func::Ifs | Func::Switch | Func::Indirect | Func::Cell => true,
+        // `SWITCH(1,1,"a","c")` gets the array mark in Excel, and `REDUCE(…)` even if its LAMBDA
+        // gives one number.
+        Func::Ifs | Func::Switch | Func::Indirect | Func::Cell | Func::Analysis(REDUCE_ID) => true,
         Func::Row | Func::Column => arguments
             .iter()
             .any(|argument| gives_several(argument, shapes)),
@@ -77,8 +78,6 @@ fn call_gives_several(call: &Ast, func: Func, arguments: &[Ast], shapes: Shapes<
 
         // A LAMBDA that isn't called. Excel saves `LAMBDA(x,x)` without the mark.
         Func::Analysis(LAMBDA_ID) => false,
-        // Excel shows `=@REDUCE(…)` even if the LAMBDA gives one number.
-        Func::Analysis(REDUCE_ID) => true,
         _ => {
             let is_open = call_shape(func, arguments) == Shape::Dynamic;
             ast_produces_array(call, shapes) || (is_open && arguments.iter().any(is_unknown))
