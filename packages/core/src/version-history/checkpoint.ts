@@ -1,4 +1,4 @@
-import { validateWorkbookSnapshot } from "../document-protocol.js";
+import { openingLimits, validateWorkbookSnapshot } from "../document-protocol.js";
 import { errorMessage } from "../error-text.js";
 import { CheckedSnapshot } from "../snapshot-check.js";
 import type { SheetSnapshot, SnapshotCell, WorkbookSnapshot } from "../types/document.js";
@@ -230,7 +230,7 @@ export async function writeCheckpoint(
 
   const checked = validateWorkbookSnapshot(input, {
     storage: "paged",
-    resourceLimits: { maxSerializedBytes: limits.maxSnapshotBytes },
+    resourceLimits: openingLimits({ maxSerializedBytes: limits.maxSnapshotBytes }),
   });
 
   if (!checked.ok) {
@@ -642,7 +642,7 @@ export async function readCheckpointCells(
 
   const checked = validateWorkbookSnapshot(input, {
     storage: "paged",
-    resourceLimits: { maxSerializedBytes: limits.maxSnapshotBytes },
+    resourceLimits: openingLimits({ maxSerializedBytes: limits.maxSnapshotBytes }),
   });
 
   if (!checked.ok) {

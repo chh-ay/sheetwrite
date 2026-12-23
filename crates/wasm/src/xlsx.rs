@@ -19,7 +19,9 @@ fn failure(error: ImportError) -> JsError {
         ImportError::File(fault) => format!("file {fault}"),
         ImportError::Sheet(name, refusal) => {
             let reason = match refusal {
-                LoadRefusal::TooManyCells { .. } => "TooManyCells",
+                LoadRefusal::TooManyCells { rows_that_fit } => {
+                    return javascript_error(format!("rows {rows_that_fit}"));
+                }
                 LoadRefusal::OutOfMemory => "OutOfMemory",
                 LoadRefusal::LostCells { read, stored } => {
                     return javascript_error(lost_cells(read, stored));
@@ -27,6 +29,7 @@ fn failure(error: ImportError) -> JsError {
             };
             format!("sheet {reason} {name}")
         }
+        ImportError::TooManyFilledCells => "cells".to_owned(),
         ImportError::Store(reason) => format!("store {reason}"),
     })
 }
@@ -133,11 +136,12 @@ pub struct XlsxImport {
 
 #[wasm_bindgen]
 impl XlsxImport {
-    /// Reads the bytes of an `.xlsx` file. `cells_max` is rows times columns of one sheet.
+    /// Reads the bytes of an `.xlsx` file. `filled_cells_max` is the most cells of all sheets that
+    /// have a value, a formula or a format.
     #[wasm_bindgen(constructor)]
-    pub fn new(file: Vec<u8>, cells_max: usize) -> Result<Self, JsError> {
+    pub fn new(file: Vec<u8>, filled_cells_max: usize) -> Result<Self, JsError> {
         let options = ImportOptions {
-            cells_max,
+            filled_cells_max,
             limits: Limits::default(),
             keeps_markup: true,
         };

@@ -228,15 +228,17 @@ impl CellStore {
             .is_some_and(|data| data.cells.is_datasource_paged())
     }
 
-    pub fn is_local_paged(&self, sheet: u32) -> bool {
+    #[cfg(test)]
+    pub(crate) fn is_local_paged(&self, sheet: u32) -> bool {
         let handle = SheetHandle::from_raw(sheet);
         self.sheets
             .get(handle.index())
             .is_some_and(|data| data.cells.is_local_paged())
     }
 
-    pub fn set_storage_limits(&mut self, dense_cells: usize, local_paged_cells: usize) {
-        self.limits = self.limits.with_sheet_cells(dense_cells, local_paged_cells);
+    #[cfg(test)]
+    pub(crate) fn set_dense_cells_max(&mut self, cells: usize) {
+        self.limits = self.limits.with_dense_cells(cells);
     }
 
     pub fn paged_stats(&self, sheet: u32) -> Vec<f64> {
@@ -908,6 +910,7 @@ impl CellStore {
     #[inline(never)]
     pub fn commit_sources(&mut self) -> i32 {
         let ended_load = self.edit.end_load();
+        self.move_filled_sheets_to_dense();
 
         // The file saved values for its circular formulas.
         if ended_load == Some(WriteMode::Load) {

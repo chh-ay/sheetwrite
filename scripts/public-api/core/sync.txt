@@ -459,8 +459,7 @@ class SyncPendingCapacityError
         | "paged-dirty-cells"
         | "sheet-rows"
         | "sheet-columns"
-        | "sheet-cells"
-        | "local-paged-cells"
+        | "filled-cells"
         | "validation-checks";
       actual: number;
       max: number;
