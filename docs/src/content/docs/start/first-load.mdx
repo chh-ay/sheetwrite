@@ -1,0 +1,92 @@
+---
+title: Make the first load faster
+headTitle: Make the first load faster (Vite, Next.js, webpack)
+description: "Let a page that starts with a sheet download the engine beside its JavaScript. One line for Vite, Next.js or webpack."
+added: "0.9.0"
+---
+
+A sheet needs two downloads: your app's JavaScript and Sheetwrite's engine, a WebAssembly file. The
+JavaScript asks for the engine, so by default the second download starts when the first has ended.
+A short script in the page's HTML starts both at the same time.
+
+Add it to pages that show a sheet as soon as they open. A page that opens a sheet later, for example
+after a click, doesn't need it: it would download the engine for visitors who never open the sheet.
+
+## Vite
+
+Add the plugin. It finds the pages that start with a sheet and leaves the others as they are.
+
+```ts prelude="none" partial="a Vite config file" title="vite.config.ts"
+import { sheetwrite } from "@sheetwrite/core/vite";
+import { defineConfig } from "vite";
+
+export default defineConfig({ plugins: [sheetwrite()] });
+```
+
+The plugin changes the HTML files that Vite builds. A framework that renders its HTML on a server,
+such as Nuxt or SvelteKit, needs the script in its own page template: see
+[Any other setup](#any-other-setup).
+
+## Next.js
+
+Put the script into each page that starts with a sheet. This works with Turbopack and with webpack.
+
+```tsx prelude="none" partial="a Next.js page with its own sheet component" title="app/page.tsx"
+import { engineDownloadScript } from "@sheetwrite/core/engine-download";
+
+import { Sheet } from "./sheet";
+
+const engine = new URL("@sheetwrite/wasm/engine.wasm", import.meta.url);
+
+export default function Page() {
+  return (
+    <>
+      <script dangerouslySetInnerHTML={{ __html: engineDownloadScript(engine) }} />
+      <Sheet />
+    </>
+  );
+}
+```
+
+## webpack
+
+With `html-webpack-plugin`, put the script into the template of the page:
+
+```html title="index.ejs"
+<script>sheetwriteEngineDownload=fetch("<%= require("@sheetwrite/wasm/engine.wasm") %>").catch(()=>{})</script>
+```
+
+Tell webpack to copy `.wasm` files, so that the template can name one:
+
+```js title="webpack.config.js"
+module: { rules: [{ test: /\.wasm$/, type: "asset/resource" }] },
+```
+
+## Any other setup
+
+`engineDownloadScript(address)` returns the text of the script. Put it into a `<script>` in the
+page's `<head>`, before stylesheets and other scripts. The address must be the one your app loads the
+engine from: your bundler's address of `@sheetwrite/wasm/engine.wasm`, or the `source` you pass to
+`initSheetwrite()`.
+
+## Content Security Policy
+
+A policy without `'unsafe-inline'` blocks scripts that are written into the page. There are two ways
+to allow this one:
+
+- **Nonce:** with Vite, set `html.cspNonce`. Vite adds the nonce to the script. In Next.js and other
+  setups, set the `nonce` of the `<script>` yourself.
+- **A file:** `sheetwrite({ script: "file" })` loads the script from a small file of your own site,
+  which `script-src 'self'` allows. The engine then starts one short request later.
+
+## When the early download fails
+
+Nothing breaks. Sheetwrite downloads the engine itself, as it does without the script, when the
+early answer is an error, an HTML page, the engine of another version, or stops halfway.
+
+`<link rel="preload">` does not replace the script. Safari downloads the engine a second time with it.
+
+## See also
+
+- [Formulas that load on demand](/docs/start/engine-families/): what the first download holds.
+- [Runtime initialization](/docs/start/installation/#runtime-initialization): how the engine starts.
