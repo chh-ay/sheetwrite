@@ -68,7 +68,7 @@ async function write_hook(
       ? power_query.withPowerQuery(preserved, validated, context, model?.queryTables)
       : preserved;
     return model && data_model
-      ? data_model.withDataModel(queried, model, validated, content)
+      ? data_model.withDataModel(queried, model, validated, content, context)
       : queried;
   };
 }
