@@ -1,4 +1,4 @@
-use super::{assert_results_on, assert_spills};
+use super::{assert_results_on, assert_spills, formula_mismatches, write_cells, CellStore, DATA};
 
 #[test]
 fn sizes_count_before_an_error_in_a_value() {
@@ -178,4 +178,55 @@ fn array_functions_take_an_argument_of_any_size() {
         ("=DROP(Data!A1:B3,0)", 2, &["1", "10", "2", "20", "3", "30"]),
         ("=DROP(Data!A1:B3,3)", 1, &["#CALC!"]),
     ]);
+}
+
+/// A sheet's empty rows below its data change no result, whether it stores each
+/// cell or has Excel's full size and pages.
+#[test]
+fn whole_columns_give_the_same_on_a_short_and_on_a_full_sheet() {
+    const COLUMNS: usize = 8;
+    const LAST_ROW: usize = 2999;
+    let cases = [
+        // The empty cell is one of the values.
+        ("=ROWS(UNIQUE(Data!A:A))", "6"),
+        ("=SUM(UNIQUE(Data!A:A))", "91"),
+        ("=INDEX(SORT(Data!A:A),4)", "42"),
+        ("=INDEX(SORT(Data!A:A,1,-1),1)", "43"),
+        ("=SUM(FILTER(Data!A:B,Data!A:A<>\"\"))", "151"),
+        ("=SUM(VLOOKUP({3;1},Data!A:B,2,FALSE))", "40"),
+        (
+            "=SUM(IFERROR(VLOOKUP(Data!A1:A1048576,Data!A:B,2,FALSE),0))",
+            "60",
+        ),
+        ("=SUM(CHOOSEROWS(Data!A:B,1,3))", "44"),
+        ("=SUM(BYCOL(Data!A:B,LAMBDA(c,MAX(c))))", "73"),
+        ("=SUM(TOCOL(Data!A:A,1))", "91"),
+        ("=MAX(IF(Data!A:A<>\"\",ROW(Data!A:A)))", "3001"),
+        ("=COUNTA(Data!A:B+0)", "2097152"),
+        ("=COUNTBLANK(Data!A:A)", "1048571"),
+        (
+            "=ROWS(FILTER(Data!A5:A1048576,Data!A5:A1048576<>\"\"))",
+            "2",
+        ),
+        ("=SUM(--ISBLANK(SORT(Data!A:A)))", "1048571"),
+    ];
+
+    for rows in [4000, 1_048_576] {
+        let mut store = CellStore::new();
+        let report = store.add_sheet(2, cases.len());
+        let data = store.add_sheet(COLUMNS, rows);
+        store.set_sheet_name(report, "report", "Report");
+        store.set_sheet_name(data, "data", "Data");
+        write_cells(&mut store, data, DATA);
+        // Spills into the last two rows with content.
+        store.set_formula(data, LAST_ROW, 0, "=SEQUENCE(2,1,42)", 0);
+        store.commit_sources();
+
+        let mismatches = formula_mismatches(&mut store, report, 0, &cases);
+        assert!(
+            mismatches.is_empty(),
+            "{rows} rows:\n{}",
+            mismatches.join("\n")
+        );
+    }
 }
