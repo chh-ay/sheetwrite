@@ -1,7 +1,7 @@
 //! Formula help's tokens and syntax errors (`formula_tokens.rs`).
 
 use crate::calc::parse;
-use crate::formula_tokens::{check_formula_syntax, formula_tokens, TokenKind};
+use crate::formula_tokens::{check_formula_syntax, formula_tokens, local_names, TokenKind};
 
 /// One decoded token: kind, UTF-16 `from` and `to`, and whitespace before it.
 type Token = (TokenKind, u32, u32, bool);
@@ -216,5 +216,21 @@ fn rejects_exactly_what_the_parser_rejects() {
         if let (Some(found), Err(message)) = (syntax_error, parse(source)) {
             assert_eq!(found.message(), message, "{source}");
         }
+    }
+}
+
+#[test]
+fn names_are_local_where_the_engine_binds_them_to_a_parameter() {
+    for (source, names) in [
+        ("=LET(x,1,rate,x*2,rate+Rate2)", "x rate"),
+        ("=LAMBDA(a,[b],IF(ISOMITTED(b),a,a+b))(1)", "a b"),
+        ("=LET(double,LAMBDA(n,n*2),double(4))", "double n"),
+        ("=LET(x,x+1,x)", ""),
+        ("=LET(zz,1,zz)+ZZ", ""),
+        ("=LET(f,LAMBDA(n,n),f(1))+f(2)", "n"),
+        ("=Rate+SUM(A1)", ""),
+        ("=LET(x,1", ""),
+    ] {
+        assert_eq!(local_names(source).join(" "), names, "{source}");
     }
 }

@@ -77,18 +77,12 @@ impl<'a> FormulaTokens<'a> {
         found
     }
 
-    /// The names of the functions it calls, with a name for each call. A variable of `LET` may be
-    /// called too, but is no function of its own.
+    /// The names of the functions it calls, with a name for each call.
     pub(crate) fn calls(&self) -> impl Iterator<Item = &'a str> + '_ {
-        let variables = self.variables();
         let positions = 0..self.0.len();
         positions
             .filter(|position| self.is_name(*position) && self.at(position + 1) == Some("("))
-            .filter_map(move |position| {
-                let name = self.at(position)?;
-                let is_variable = variables.iter().any(|known| known.is_meant(name, position));
-                (!is_variable).then_some(name)
-            })
+            .filter_map(|position| self.at(position))
     }
 
     /// The linked workbooks it names inside quotes, `[1]` for `'[1]My data'!A1`. Without quotes
@@ -126,19 +120,16 @@ impl<'a> FormulaTokens<'a> {
             })
     }
 
-    /// The names that aren't cells, calls, sheets or variables of `LET` and `LAMBDA`.
+    /// The names that aren't cells, calls or sheets.
     pub(crate) fn bare_names(&self) -> impl Iterator<Item = BareName<'a>> + '_ {
-        let variables = self.variables();
         let positions = 0..self.0.len();
         positions
             .filter(|position| self.is_name(*position) && !self.is_reference(*position))
             .filter(|position| !matches!(self.at(position + 1), Some("(" | "!")))
             .filter(|position| !self.is_column_of_table(*position))
-            .filter_map(move |position| {
-                let name = self.at(position)?;
-                let is_variable = variables.iter().any(|known| known.is_meant(name, position));
-                (!is_variable).then(|| BareName {
-                    name,
+            .filter_map(|position| {
+                Some(BareName {
+                    name: self.at(position)?,
                     given_to: self.function_around(position),
                 })
             })
@@ -162,52 +153,6 @@ impl<'a> FormulaTokens<'a> {
         }
 
         None
-    }
-
-    fn variables(&self) -> Vec<Variable<'a>> {
-        let mut variables: Vec<Variable<'a>> = Vec::new();
-        let mut open: Vec<OpenBracket> = Vec::new();
-
-        for (position, token) in self.0.iter().enumerate() {
-            match *token {
-                "(" => {
-                    let function = position.checked_sub(1).and_then(|before| self.at(before));
-                    let declaring = Declaring::of(function);
-                    open.push(OpenBracket::of(declaring, variables.len()));
-                }
-                "{" => open.push(OpenBracket::of(Declaring::Nothing, variables.len())),
-                ")" | "}" => {
-                    let closed = open
-                        .pop()
-                        .map_or(variables.len(), |bracket| bracket.first_variable);
-                    let ended = variables.iter_mut().skip(closed);
-                    ended.for_each(|variable| variable.end = variable.end.min(position));
-                }
-                "," => open
-                    .iter_mut()
-                    .rev()
-                    .take(1)
-                    .for_each(OpenBracket::pass_comma),
-                name if self.is_whole_argument(position)
-                    && open.last().is_some_and(OpenBracket::declares_here) =>
-                {
-                    variables.push(Variable {
-                        name,
-                        start: position,
-                        end: self.0.len(),
-                    });
-                }
-                _ => {}
-            }
-        }
-
-        variables
-    }
-
-    /// Whether the token is an argument by itself, with another one after it.
-    fn is_whole_argument(&self, position: usize) -> bool {
-        let before = position.checked_sub(1).and_then(|index| self.at(index));
-        matches!(before, Some("(" | ",")) && self.at(position + 1) == Some(",")
     }
 
     fn at(&self, position: usize) -> Option<&'a str> {
@@ -248,71 +193,6 @@ impl<'a> FormulaTokens<'a> {
         let is_call = self.at(position + 1) == Some("(");
         let end = self.at(position).and_then(AreaEnd::read);
         end.filter(|_| !is_call)
-    }
-}
-
-/// A name that `LET` or `LAMBDA` declares, and the tokens between which it is known.
-#[derive(Debug)]
-struct Variable<'a> {
-    name: &'a str,
-    start: usize,
-    end: usize,
-}
-
-impl Variable<'_> {
-    fn is_meant(&self, name: &str, position: usize) -> bool {
-        (self.start..self.end).contains(&position)
-            && self.name.to_lowercase() == name.to_lowercase()
-    }
-}
-
-#[derive(Debug)]
-struct OpenBracket {
-    declaring: Declaring,
-    comma_count: u32,
-    /// How many variables there were before it.
-    first_variable: usize,
-}
-
-impl OpenBracket {
-    const fn of(declaring: Declaring, first_variable: usize) -> Self {
-        Self {
-            declaring,
-            comma_count: 0,
-            first_variable,
-        }
-    }
-
-    const fn pass_comma(&mut self) {
-        self.comma_count += 1;
-    }
-
-    const fn declares_here(&self) -> bool {
-        match self.declaring {
-            Declaring::EveryOther => self.comma_count.is_multiple_of(2),
-            Declaring::Every => true,
-            Declaring::Nothing => false,
-        }
-    }
-}
-
-/// Which arguments of a call can be the names of variables, all but the last.
-#[derive(Clone, Copy, Debug)]
-enum Declaring {
-    Nothing,
-    /// `LET(name, value, name, value, result)`
-    EveryOther,
-    /// `LAMBDA(name, name, result)`
-    Every,
-}
-
-impl Declaring {
-    const fn of(function: Option<&str>) -> Self {
-        match function {
-            Some(name) if name.eq_ignore_ascii_case("LET") => Self::EveryOther,
-            Some(name) if name.eq_ignore_ascii_case("LAMBDA") => Self::Every,
-            Some(_) | None => Self::Nothing,
-        }
     }
 }
 

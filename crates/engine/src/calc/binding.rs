@@ -222,6 +222,41 @@ pub(crate) fn bind_defined_names(mut ast: Ast, resolve: &mut NameBinder<'_>) -> 
     ast
 }
 
+/// The names that LET and LAMBDA declare, without those that also stand for a defined name.
+pub(crate) fn names_used_only_locally(ast: Ast) -> Vec<String> {
+    let mut declared = Vec::new();
+    collect_declared_names(&ast, &mut declared);
+
+    if !declared.is_empty() {
+        bind_defined_names(ast, &mut |used_outside, _is_called| {
+            declared.retain(|name| !name.eq_ignore_ascii_case(used_outside));
+            None
+        });
+    }
+    declared
+}
+
+fn collect_declared_names(ast: &Ast, found: &mut Vec<String>) {
+    if let Ast::Func(function, arguments, _) = ast {
+        let is_lambda = matches!(function, Func::Analysis(crate::eval::analysis::LAMBDA_ID));
+        // In LET a value follows each name.
+        let distance = if *function == Func::Let {
+            Some(2)
+        } else {
+            is_lambda.then_some(1)
+        };
+        if let (Some(step), Some((_result, declaring))) = (distance, arguments.split_last()) {
+            let names = declaring.iter().step_by(step);
+            found.extend(names.filter_map(Ast::declared_parameter).map(str::to_owned));
+        }
+    }
+
+    ast.any_child(&mut |child| {
+        collect_declared_names(child, found);
+        false
+    });
+}
+
 fn is_local(locals: &[Box<str>], name: &str) -> bool {
     locals.iter().any(|local| local.eq_ignore_ascii_case(name))
 }

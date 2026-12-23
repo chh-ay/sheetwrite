@@ -5,10 +5,10 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 use sheetwrite_base::Area;
 use sheetwrite_document::{A1Reference, Problem, ProblemCode};
-use sheetwrite_engine::{check_formula_syntax, function_names};
+use sheetwrite_engine::{check_formula_syntax, function_names, local_names};
 use sheetwrite_xlsx::{Skipped, SkippedEffect};
 
-use crate::formula_tokens::{FirstArgument, FormulaTokens};
+use crate::formula_tokens::{BareName, FirstArgument, FormulaTokens};
 use crate::workbook_file::{SheetCell, WorkbookFile};
 
 /// The questions to `CELL` and `INFO` that don't ask for a format or for the program.
@@ -106,7 +106,32 @@ impl<'a> FormulaReasons<'a> {
         }
 
         let tokens = FormulaTokens::of(formula);
-        for bare in tokens.bare_names() {
+        self.check_names(&tokens, &local_names(formula), &location);
+        self.check_questions(&tokens, &location);
+    }
+
+    /// `local_names` are those that the formula itself gives a value.
+    fn check_names(
+        &mut self,
+        tokens: &FormulaTokens<'_>,
+        local_names: &[String],
+        location: impl Fn() -> A1Reference,
+    ) {
+        let is_local = |name: &str| {
+            let optional = name
+                .strip_prefix('[')
+                .and_then(|rest| rest.strip_suffix(']'));
+            let parameter = optional.unwrap_or(name);
+            local_names
+                .iter()
+                .any(|local| local.eq_ignore_ascii_case(parameter))
+        };
+        let bare_names: Vec<BareName<'_>> = tokens
+            .bare_names()
+            .filter(|bare| !is_local(bare.name))
+            .collect();
+
+        for bare in &bare_names {
             let is_function = self.known_functions.contains(&bare.name.to_uppercase());
             let is_taken = bare.given_to.is_some_and(|function| {
                 let mut taking = TAKING_FUNCTION_NAMES.iter();
@@ -121,8 +146,8 @@ impl<'a> FormulaReasons<'a> {
             }
         }
 
-        let bare_names = tokens.bare_names().map(|bare| bare.name);
-        let names = tokens.calls().chain(bare_names);
+        let called = tokens.calls().filter(|name| !is_local(name));
+        let names = called.chain(bare_names.iter().map(|bare| bare.name));
         for name in names.chain(tokens.quoted_workbooks()) {
             let function = name.to_uppercase();
             let is_function = self.known_functions.contains(&function);
@@ -136,7 +161,9 @@ impl<'a> FormulaReasons<'a> {
             let message = format!("This program doesn't know {name}, which a formula uses.");
             self.add(ProblemCode::UnknownName, message, location());
         }
+    }
 
+    fn check_questions(&mut self, tokens: &FormulaTokens<'_>, location: impl Fn() -> A1Reference) {
         for (function, answered) in [
             ("CELL", ANSWERED_BY_CELL.as_slice()),
             ("INFO", ANSWERED_BY_INFO.as_slice()),
