@@ -72,8 +72,7 @@ export function assertRoomForSnapshot(engine: EngineInstance, snapshot: Workbook
   throw noRoomError();
 }
 
-const ALLOCATION_MESSAGE =
-  /allocation|capacity|memory|resource limit|out of bounds memory access/i;
+const ALLOCATION_MESSAGE = /allocation|capacity|memory|resource limit|out of bounds memory access/i;
 
 /** Whether creating or filling a store failed for want of memory. */
 export function isAllocationFailure(error: unknown): boolean {
