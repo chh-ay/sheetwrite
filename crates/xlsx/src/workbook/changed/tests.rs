@@ -146,6 +146,18 @@ fn a_cleared_cell_still_hides_the_format_of_its_column() {
 }
 
 #[test]
+fn a_cleared_cell_still_hides_the_format_of_its_row() {
+    let rows = "<row r=\"1\" s=\"1\" customFormat=\"1\"><c r=\"A1\"><v>1</v></c></row>";
+    let clear = CellChange {
+        at: cell("A1"),
+        content: NewContent::Value(WrittenValue::Blank),
+    };
+
+    let blank = "<row r=\"1\" s=\"1\" customFormat=\"1\"><c r=\"A1\"/></row>";
+    assert_eq!(change_rows(rows, &[clear]), blank);
+}
+
+#[test]
 fn a_cleared_cell_keeps_its_format_and_one_without_a_format_goes() {
     let rows = "<row r=\"1\"><c r=\"A1\" s=\"2\"><v>1</v></c><c r=\"B1\"><v>2</v></c></row>";
     let clear = |address| CellChange {

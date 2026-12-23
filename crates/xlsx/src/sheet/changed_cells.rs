@@ -257,6 +257,7 @@ impl Rewriter<'_, '_> {
                 at: own_place,
                 start,
                 end: self.position(),
+                row_style: style,
                 kept,
                 formula,
             })?;
@@ -495,15 +496,8 @@ impl<'a> Rewriter<'a, '_> {
                 continue;
             }
 
-            let column = at.col.index();
-            let of_column = self
-                .column_styles
-                .iter()
-                .find(|styled| styled.columns.contains(&column));
-            let style = row_style.or_else(|| of_column.map(|styled| styled.style));
-
             let cell = WrittenCell {
-                style: style.unwrap_or_default(),
+                style: self.outer_style(row_style, at),
                 formula,
                 ..WrittenCell::new(at, value)
             };
@@ -511,6 +505,19 @@ impl<'a> Rewriter<'a, '_> {
         }
 
         Ok(())
+    }
+
+    /// The format of the row, or else the column, which shows where the file has no cell.
+    fn outer_style(&self, row_style: Option<u32>, at: CellPos) -> u32 {
+        let column = at.col.index();
+        let of_column = || {
+            let mut runs = self.column_styles.iter();
+            runs.find(|run| run.columns.contains(&column))
+        };
+
+        row_style
+            .or_else(|| of_column().map(|run| run.style))
+            .unwrap_or_default()
     }
 
     fn replace_cell(
@@ -527,13 +534,11 @@ impl<'a> Rewriter<'a, '_> {
             }
             _ => cell.kept.of_cell.clone(),
         };
-        let column = cell.at.col.index();
-        let mut styled = self.column_styles.iter();
 
         let written = WrittenCell {
             other_attributes: &attributes,
             formula,
-            hides_column_format: styled.any(|run| run.style != 0 && run.columns.contains(&column)),
+            hides_outer_format: self.outer_style(cell.row_style, cell.at) != 0,
             ..WrittenCell::new(cell.at, value)
         };
         write_cell(&mut self.output, &self.prefix, &written);

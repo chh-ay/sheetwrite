@@ -318,7 +318,7 @@ impl SheetExport {
 
         let mut written = WrittenCell::new(position, value);
         written.style = style;
-        written.hides_column_format = cell.shown.style != 0;
+        written.hides_outer_format = cell.shown.style != 0;
         writer.write_cell(&written)
     }
 

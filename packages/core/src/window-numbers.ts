@@ -11,7 +11,7 @@ import {
   type NumberFormatTexts,
   type ShownNumber,
 } from "./number-texts.js";
-import { columnStyleUnder } from "./style-in-column.js";
+import { cellNumberFormat, columnStyleUnder } from "./style-in-column.js";
 import type { Column } from "./types/cell.js";
 import type { PaintedWindow, VisibleWindowView, WindowNumbers } from "./types/store.js";
 
@@ -63,10 +63,7 @@ export function withNumberTexts(
     let format = formats.get(key);
     if (format === undefined) {
       const column = columns[cols[position] ?? -1];
-      format = numberFormatTexts(
-        styles[style_id]?.numberFormat ?? column?.cellStyle?.numberFormat ?? column?.numberFormat,
-        column?.numberLocale,
-      );
+      format = numberFormatTexts(cellNumberFormat(styles[style_id], column), column?.numberLocale);
       formats.set(key, format);
     }
 

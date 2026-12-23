@@ -30,8 +30,8 @@ pub struct WrittenCell<'a> {
     /// formula. A blocked spill needs no mark.
     pub is_always_calculated: bool,
     pub value: WrittenValue<'a>,
-    /// Written even with nothing in it, so that the format of its column doesn't show there.
-    pub hides_column_format: bool,
+    /// Written even with nothing in it, so that the format of its row or column doesn't show there.
+    pub hides_outer_format: bool,
     /// Why the formula itself returns the `#SPILL!` or `#CALC!` in `value`, if it does.
     pub error_reason: Option<ErrorReason>,
 }
@@ -109,7 +109,7 @@ impl<'a> WrittenCell<'a> {
             formula: None,
             is_always_calculated: false,
             value,
-            hides_column_format: false,
+            hides_outer_format: false,
             error_reason: None,
         }
     }
@@ -121,7 +121,7 @@ impl WrittenCell<'_> {
         self.is_empty()
             && self.style == 0
             && self.other_attributes.is_empty()
-            && !self.hides_column_format
+            && !self.hides_outer_format
     }
 
     fn is_empty(&self) -> bool {
