@@ -192,7 +192,7 @@ export function createBusinessWorkbook(): Workbook {
           {
             range: total_range,
             when: { kind: "greaterThan", value: 400_000 },
-            style: { font: { bold: true }, fill: { solid: "#42b88324" } },
+            style: { font: { bold: true }, fill: { solid: "#e4f5ee" } },
           },
         ],
       },

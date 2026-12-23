@@ -112,7 +112,7 @@ export function createAnalyticsWorkbook(): Workbook {
             // Enterprise contracts draw a tinted, bold value.
             range: arr_range,
             when: { kind: "greaterThan", value: 200_000 },
-            style: { font: { bold: true }, fill: { solid: "#58c4dc24" } },
+            style: { font: { bold: true }, fill: { solid: "#e8f7fa" } },
           },
           {
             // Self-serve bands top out at $522, so red marks floor deals under $1,000.

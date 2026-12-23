@@ -165,7 +165,7 @@ fn unreadable(place: &str, error: &RecordError) -> Problem {
             "{place} is not a list, such as [{{\"action\": …}}]."
         )),
         RecordError::InvalidField(field) => invalid(format!(
-            "{} is twice there, or has the wrong type.",
+            "{} has a value that isn't allowed there, or is there twice.",
             at(field)
         )),
         RecordError::Explained { field, reason } => invalid(format!("{} {reason}.", at(field))),

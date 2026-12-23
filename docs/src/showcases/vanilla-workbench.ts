@@ -94,7 +94,7 @@ export interface Workbench {
 }
 
 /** Fill the "Highlight cell" menu item paints; readers expect Undo to remove it. */
-const HIGHLIGHT_FILL = "#d946ef4d";
+const HIGHLIGHT_FILL = "#f4c7fa";
 
 function is_highlighted(style: Style | null | undefined): boolean {
   const fill = style?.fill;

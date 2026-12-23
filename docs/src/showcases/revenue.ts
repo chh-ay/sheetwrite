@@ -94,7 +94,7 @@ function build_revenue_data(): ColumnarData {
 
 export const REVENUE_DATA = build_revenue_data();
 
-export function createRevenueWorkbook(positiveFill = "#34d39924"): Workbook {
+export function createRevenueWorkbook(positiveFill = "#e2f9f1"): Workbook {
   const arr_range = {
     sheet: "pipeline",
     start: { row: 0, col: REVENUE_AMOUNT_COLUMN },

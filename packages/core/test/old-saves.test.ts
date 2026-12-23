@@ -19,6 +19,7 @@ import type {
   Workbook,
   WorkbookSnapshot,
 } from "../src/types/document.js";
+import type { Style } from "../src/types/style.js";
 
 /**
  * The published 0.8.1 packages wrote the file: one edit for each kind of object
@@ -297,6 +298,36 @@ test("cells of 0.8.1 look as they did there, with and without a format of their 
   expect(looks_of(formatted)).toEqual(over_columns);
   // Saved again, it isn't an old workbook any more, and looks the same.
   expect(looks_of(open(formatted.exportSnapshot()))).toEqual(over_columns);
+});
+
+// Nothing checked a format in 0.8, so all of these were saved.
+const unchecked_formats: [old: object, today: Style][] = [
+  [{ backgroundColor: "#34d39924" }, { fill: { solid: "#e2f9f1" } }],
+  [{ backgroundColor: "#0000", italic: true }, { font: { italic: true } }],
+  [{ color: "#abc", bold: true }, { font: { color: "#aabbcc", bold: true } }],
+  [{ color: "Red" }, { font: { color: "#ff0000" } }],
+  [{ color: "rgb(1, 2, 3)" }, { font: { color: "#010203" } }],
+  [{ color: "var(--ink)", italic: true }, { font: { italic: true } }],
+  [
+    { border: { top: { color: "rgba(0, 0, 0, 0.5)", width: 1 } } },
+    { borders: { top: { style: "thin", color: "#808080" } } },
+  ],
+  [{ fontSize: 600 }, { font: { size: 409.55 } }],
+  [{ fontSize: 0.5 }, { font: { size: 1 } }],
+  [{ textRotation: 120.4 }, { alignment: { rotation: { degrees: 90 } } }],
+  [{ indent: 1.6 }, { alignment: { indent: 2 } }],
+];
+
+test.each(unchecked_formats)("a workbook opens with the format %j", (old, today) => {
+  const { alignment, ...rest } = today;
+  const store = open(
+    with_cells([{ rowOffset: 0, colOffset: 1, value: { kind: "literal", value: 1 }, style: old }]),
+  );
+
+  expect(store.getCell({ sheet: "s1", row: 0, col: 1 }).style).toEqual({
+    ...rest,
+    alignment: { ...alignment, vertical: "center" },
+  });
 });
 
 const first_row = { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 0, col: 2 } };

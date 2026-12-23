@@ -83,6 +83,12 @@ function over(color: RgbaColor, base: RgbaColor): RgbaColor {
   };
 }
 
+/** `color` as `#rrggbb`: a translucent one as it looks on white. */
+export function opaqueHexColor(color: RgbaColor): string {
+  const { red, green, blue } = over(color, OPAQUE_WHITE);
+  return `#${hex_byte(red)}${hex_byte(green)}${hex_byte(blue)}`;
+}
+
 /** WCAG relative luminance, from 0 (black) to 1 (white). */
 export function relativeLuminance(color: RgbaColor): number {
   const linear = (value: number): number => {
