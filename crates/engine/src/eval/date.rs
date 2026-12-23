@@ -1,5 +1,7 @@
 //! Excel serial date conversion, parsing, and formatting.
 
+use std::cell::Cell;
+
 use crate::calc::Func;
 use crate::clock::local_milliseconds;
 use crate::convert::div_floor;
@@ -36,9 +38,34 @@ pub(crate) struct YearMonthDay {
 /// What the user's wall clock shows, as a serial. `recalculateVolatile` of the
 /// TypeScript store converts its date the same way, so both agree in every time
 /// zone.
-pub(crate) fn host_clock_serial() -> f64 {
+pub(super) fn host_clock_serial() -> f64 {
     // Whole milliseconds, so only the division rounds, as in core's `dateToSerial`.
     (local_milliseconds() + UNIX_EPOCH_SERIAL as f64 * MILLISECONDS_PER_DAY) / MILLISECONDS_PER_DAY
+}
+
+/// The time that TODAY and NOW give, in cells, conditional formats and all other
+/// rules. The first one that asks after [`Self::forget`] reads the clock, and the
+/// others get the same moment. An edit that nobody asks for the time never leaves the
+/// engine for it, which would cost more than the edit.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct SharedTime(Cell<Option<f64>>);
+
+impl SharedTime {
+    pub(crate) const fn at(serial: f64) -> Self {
+        Self(Cell::new(Some(serial)))
+    }
+
+    pub(crate) fn serial(&self) -> f64 {
+        self.0.get().unwrap_or_else(|| {
+            let serial = host_clock_serial();
+            self.0.set(Some(serial));
+            serial
+        })
+    }
+
+    pub(crate) fn forget(&mut self) {
+        *self = Self::default();
+    }
 }
 
 /// The days from 1970-01-01 to a date of the real (proleptic Gregorian)
