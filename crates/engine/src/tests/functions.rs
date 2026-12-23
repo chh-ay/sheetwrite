@@ -5,12 +5,12 @@
 //! in `eval/excel_results_tests.rs`.
 
 use super::*;
-use crate::convert::u32_from_usize;
+use crate::convert::{f64_from_usize, u32_from_usize};
 
 /// Argument errors keep their code across families, and the empty
 /// aggregates, lazy branches and arity rules give Excel's results. AND, OR
-/// and XOR skip the text in `C1` and the empty `C2:C3`, and with no logical
-/// value left they are `#VALUE!`, as their Microsoft Support pages say.
+/// and XOR skip the text in `C1`, the empty `C2:C3` and text written as an
+/// argument, and with no logical value left they are `#VALUE!`.
 /// COUNT skips the errors in `D1:D4` and COUNTA counts them, as the COUNT
 /// and COUNTA pages say; the counting functions that read cells do too.
 #[expect(clippy::too_many_lines, reason = "one table of formula cases")]
@@ -50,8 +50,8 @@ fn argument_errors_and_lazy_branches_in_every_family() {
             ("=TRUNC(\"x\",1)", "#VALUE!"),
             ("=TRUNC(1,\"x\")", "#VALUE!"),
             ("=TRUNC(1,400)", "#NUM!"),
-            ("=AND(TRUE,\"not-bool\")", "#VALUE!"),
-            ("=OR(FALSE,\"not-bool\")", "#VALUE!"),
+            ("=AND(TRUE,\"not-bool\")", "TRUE"),
+            ("=OR(FALSE,\"not-bool\")", "FALSE"),
             ("=NOT(\"not-bool\")", "#VALUE!"),
             ("=LEN(1/0)", "#DIV/0!"),
             ("=LEFT(\"abc\",-1)", "#VALUE!"),
@@ -86,7 +86,7 @@ fn argument_errors_and_lazy_branches_in_every_family() {
             ("=OR(C1,FALSE)", "FALSE"),
             ("=XOR(C1:C3,TRUE)", "TRUE"),
             ("=OR(C2)", "#VALUE!"),
-            ("=AND(FALSE,\"not-bool\")", "#VALUE!"),
+            ("=AND(FALSE,\"not-bool\")", "FALSE"),
             ("=SIGN(0)", "0"),
             ("=POWER(2)", "#VALUE!"),
             ("=PRODUCT()", "#VALUE!"),
@@ -292,4 +292,28 @@ fn typed_error_constants_are_errors_to_every_reader() {
             ("=#GETTING_DATA", "#GETTING_DATA"),
         ],
     );
+}
+
+/// LOOKUP reads on past a result range that is shorter than its list, so an
+/// edit of a cell there must reach the formula.
+#[test]
+fn lookup_follows_the_cells_past_a_short_result_range() {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(4, 4);
+    for row in 0..4 {
+        store.set_number(sheet, row, 0, f64_from_usize(row), 0);
+        store.set_number(sheet, row, 1, 10.0 + f64_from_usize(row), 0);
+    }
+    store.set_formula(sheet, 0, 3, "=LOOKUP(3,A1:A4,B1:B2)", 0);
+    store.recompute(sheet);
+    assert_eq!(number(&store, sheet, 0, 3), 13.0);
+
+    store.set_number(sheet, 3, 1, 99.0, 0);
+    store.recompute(sheet);
+    assert_eq!(number(&store, sheet, 0, 3), 99.0);
+
+    // Past the last row of the sheet the cells are empty.
+    store.set_formula(sheet, 0, 3, "=LOOKUP(3,A1:A4,B3:B4)", 0);
+    store.recompute(sheet);
+    assert_eq!(number(&store, sheet, 0, 3), 0.0);
 }

@@ -29,11 +29,13 @@ use super::{EvalAt, EvalPass, FORMULA_RECURSION_LIMIT};
 const FIRST_REPEATED: usize = u16::BITS as usize - 2;
 
 /// Bit `i` of `positions` is argument `i`; the last two bits repeat, for the up
-/// to 255 arguments of SUMIFS. A range in one of `refused_ranges` is `#VALUE!`.
+/// to 255 arguments of SUMIFS. A range in one of `refused_ranges` is `#VALUE!`,
+/// and so is TRUE or FALSE in one of `refused_logicals`.
 #[derive(Clone, Copy)]
 pub(crate) struct ValueArgs {
     positions: u16,
     refused_ranges: u16,
+    refused_logicals: u16,
     from_tool_pak: bool,
 }
 
@@ -47,6 +49,7 @@ impl ValueArgs {
         Self {
             positions,
             refused_ranges: 0,
+            refused_logicals: 0,
             from_tool_pak: false,
         }
     }
@@ -73,6 +76,7 @@ impl ValueArgs {
         Self {
             positions: self.positions & !(1 << index),
             refused_ranges: self.refused_ranges & !(1 << index),
+            refused_logicals: self.refused_logicals & !(1 << index),
             ..self
         }
     }
@@ -87,10 +91,11 @@ impl ValueArgs {
     }
 
     /// The same arguments for a function that came from the Analysis ToolPak:
-    /// it refuses ranges, and reads an empty argument in its own way, see
-    /// [`super::functions::empty_is_left_out`].
+    /// it refuses ranges, TRUE and FALSE, and reads an empty argument in its
+    /// own way, see [`super::functions::empty_is_left_out`].
     pub(crate) const fn of_tool_pak(self) -> Self {
         Self {
+            refused_logicals: self.positions,
             from_tool_pak: true,
             ..self.refusing_ranges()
         }
@@ -101,6 +106,15 @@ impl ValueArgs {
     pub(super) const fn lifting_ranges_at(self, index: usize) -> Self {
         Self {
             refused_ranges: self.refused_ranges & !(1 << index),
+            ..self
+        }
+    }
+
+    /// The same arguments, where TRUE and FALSE are a choice at `index`, which
+    /// is below [`FIRST_REPEATED`].
+    pub(super) const fn taking_logicals_at(self, index: usize) -> Self {
+        Self {
+            refused_logicals: self.refused_logicals & !(1 << index),
             ..self
         }
     }
@@ -119,8 +133,14 @@ impl ValueArgs {
         self.positions & Self::bit(index) != 0
     }
 
-    const fn refuses_range(self, index: usize) -> bool {
+    /// Whether a range in the argument at `index` makes the call `#VALUE!`.
+    pub(super) const fn refuses_range(self, index: usize) -> bool {
         self.refused_ranges & Self::bit(index) != 0
+    }
+
+    /// Whether TRUE or FALSE in the argument at `index` makes the call `#VALUE!`.
+    pub(super) const fn refuses_logical(self, index: usize) -> bool {
+        self.refused_logicals & Self::bit(index) != 0
     }
 
     const fn bit(index: usize) -> u16 {

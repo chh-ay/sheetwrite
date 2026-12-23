@@ -3,7 +3,7 @@
 use std::hash::Hasher;
 
 use super::*;
-use crate::convert::{u32_from_usize, usize_from_u32};
+use crate::convert::usize_from_u32;
 use crate::eval::analysis::lookup_pattern_matches_family;
 use crate::families::{self, Module};
 use crate::sorting::{key_index, number_key, sort_u64};

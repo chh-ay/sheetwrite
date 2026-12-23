@@ -647,24 +647,18 @@ mod tests {
     #[test]
     fn a_formula_nested_in_range_arguments_is_worked_out_once() {
         const LEVELS: usize = 20;
-        let calls: [(fn(&str) -> String, &str); 5] = [
-            (|inner| format!("COUNTIF(IF({inner}>5,A1:A2,B1:B2),1)"), "0"),
-            (
-                |inner| format!("SUMIFS(IF({inner}>5,A1:A2,B1:B2),B1:B2,1)"),
-                "0",
-            ),
-            (
-                |inner| format!("COUNTBLANK(IF({inner}>5,A1:A2,B1:B2))"),
-                "2",
-            ),
-            (|inner| format!("XMATCH(1,IF({inner}>5,A1:A2,1))"), "1"),
-            (|inner| format!("EDATE(LAMBDA(x,x)({inner}),0)"), "1"),
+        let calls = [
+            ("COUNTIF(IF(?>5,A1:A2,B1:B2),1)", "0"),
+            ("SUMIFS(IF(?>5,A1:A2,B1:B2),B1:B2,1)", "0"),
+            ("COUNTBLANK(IF(?>5,A1:A2,B1:B2))", "2"),
+            ("XMATCH(1,IF(?>5,A1:A2,1))", "1"),
+            ("EDATE(LAMBDA(x,x)(?),0)", "1"),
         ];
         let mut store = CellStore::new();
         let sheet = store.add_sheet(3, calls.len());
 
         for (row, (call, _)) in calls.iter().enumerate() {
-            let formula = (0..LEVELS).fold("1".to_owned(), |inner, _| call(&inner));
+            let formula = (0..LEVELS).fold("1".to_owned(), |inner, _| call.replace('?', &inner));
             store.set_formula(sheet, row, 2, &format!("={formula}"), 0);
         }
         store.recompute(sheet);
