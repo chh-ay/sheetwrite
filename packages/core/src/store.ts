@@ -5,7 +5,7 @@
 // it directly or through `createGrid`; the grid, its controllers and the
 // panels read and write through it.
 
-import { atomicBatchLimits, isAtomicBatch, markAtomicBatch } from "./atomic-batch.js";
+import { atomicBatchLimits, isAtomicBatch } from "./atomic-batch.js";
 import { settledResizes } from "./axis-resize.js";
 import { readBlockArraysOnce } from "./block-ingress.js";
 import { chartSourceRanges } from "./chart-definition.js";
@@ -1156,7 +1156,8 @@ export class SheetwriteStore implements Store {
         ? { commitReason: reason_or_options }
         : reason_or_options;
     const source = options.source ?? "local";
-    const tx = source === "remote" ? this.settled_resizes(input) : input;
+    const tx =
+      source === "remote" ? settledResizes(input, (id) => this.engine.sheets.find(id)) : input;
     if (tx.patches.length === 0 && input.patches.length > 0) {
       return { status: "applied", epoch: this.epoch, transaction: tx };
     }
@@ -1515,18 +1516,6 @@ export class SheetwriteStore implements Store {
     }
 
     return undefined;
-  }
-
-  private settled_resizes(tx: Transaction): Transaction {
-    const patches = settledResizes(tx.patches, (id, axis) => {
-      const sheet = this.engine.sheets.find(id);
-      return axis === "row" ? sheet?.rowCount : sheet?.columns.length;
-    });
-    if (patches === tx.patches) return tx;
-
-    const settled = [...patches];
-    if (isAtomicBatch(tx.patches)) markAtomicBatch(settled);
-    return { ...tx, patches: settled };
   }
 
   /** Every sheet's dimensions now, and where its cells live, for {@link SheetGrowth}. */

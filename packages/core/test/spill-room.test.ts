@@ -151,9 +151,9 @@ describe("undo beside someone else", () => {
 describe("two people who paste below the last row at the same time", () => {
   async function paste_both(bob_column: number) {
     const adapter = new MemoryPersistenceAdapter(snapshot());
-    const [alice, bob] = ["alice", "bob"].map((authorId) => {
+    const [alice, bob] = ["alice", "bob"].map((author_id) => {
       const grid = open_grid();
-      const options = { documentId: DOCUMENT, serverVersion: 0, authorId };
+      const options = { documentId: DOCUMENT, serverVersion: 0, authorId: author_id };
       const sync = new SyncCoordinator(grid, adapter, options);
       releases.push(() => sync.destroy());
       return { grid, sync };
@@ -195,12 +195,12 @@ describe("two people whose spills need more rows", () => {
       [9, 9],
     ] as const) {
       const adapter = new MemoryPersistenceAdapter(snapshot());
-      const people = ["alice", "bob"].map((authorId) => {
+      const people = ["alice", "bob"].map((author_id) => {
         const grid = open_grid();
         const sync = new SyncCoordinator(grid, adapter, {
           documentId: DOCUMENT,
           serverVersion: 0,
-          authorId,
+          authorId: author_id,
         });
         releases.push(() => sync.destroy());
         return { grid, sync };

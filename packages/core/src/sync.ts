@@ -11,7 +11,6 @@ import {
   operationArrayBytes,
   partitionVersionOperations,
 } from "./atomic-batch.js";
-import { isAutomaticResize } from "./axis-resize.js";
 import { DISPOSE } from "./dispose.js";
 import { errorMessage } from "./error-text.js";
 import {
@@ -21,7 +20,7 @@ import {
 } from "./errors.js";
 import { JsonByteLengthError } from "./json-bytes.js";
 import { upgradeOldCommit } from "./old-saves.js";
-import { PendingEdits } from "./pending-edits.js";
+import { leftOut, PendingEdits } from "./pending-edits.js";
 import { cloneJsonValue } from "./plain-data.js";
 import { changesStructure, type RebaseConflict, rebaseDocumentOperations } from "./rebase.js";
 import { restoreProvenanceOf } from "./restore-commit.js";
@@ -1603,7 +1602,7 @@ export class SyncCoordinator {
           outcome.status === "conflict" ||
           outcome.status === "rejected" ||
           (outcome.status === "noop" && record.operations.length > 0) ||
-          (outcome.status === "applied" && left_out(outcome.transaction.patches, replay))
+          (outcome.status === "applied" && leftOut(outcome.transaction.patches, replay))
         ) {
           throw new Error(`Durable mutation ${record.clientMutationId} could not be restored`);
         }
@@ -2254,12 +2253,6 @@ interface BatchAssembly {
 interface QueueBase {
   records: SyncMutationRecord[];
   replacements: PendingCommit[];
-}
-
-/** Whether the grid left out an operation other than room that the document has already. */
-function left_out(applied: readonly DocumentOp[], replay: readonly DocumentOp[]): boolean {
-  const needed = replay.filter((operation) => !isAutomaticResize(operation)).length;
-  return applied.filter((operation) => !isAutomaticResize(operation)).length !== needed;
 }
 
 /** Groups consecutive versions so each atomic batch applies as one transaction. */

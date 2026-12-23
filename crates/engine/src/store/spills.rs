@@ -110,9 +110,6 @@ impl CellStore {
     }
 }
 
-/// The most cells of a sheet, counted as rows times columns.
-const SHEET_CELLS_MAX: usize = u32::MAX as usize;
-
 impl CellStore {
     /// The sheets that are too small for a spill with nothing in its way: the handle of each, and
     /// the rows and columns it needs. A spill that needs more than a sheet can have is left out, and
@@ -127,10 +124,9 @@ impl CellStore {
 
             let size = (data.cells.row_count(), data.cells.n_cols());
             let larger = data.size_with_spills(|rows, columns| {
-                let cells = rows.checked_mul(columns);
-                rows <= usize_from_u32(SHEET_ROWS)
-                    && columns <= usize_from_u32(SHEET_COLS)
-                    && cells.is_some_and(|count| count <= SHEET_CELLS_MAX)
+                // A sheet counts its cells, rows times columns, in a `u32`.
+                let (height, width) = (u32_from_usize(rows), u32_from_usize(columns));
+                height <= SHEET_ROWS && width <= SHEET_COLS && height.checked_mul(width).is_some()
             });
             if larger != size {
                 let (rows, columns) = larger;

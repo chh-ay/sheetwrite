@@ -155,3 +155,9 @@ export class PendingEdits {
       .filter(isResizeOperation);
   }
 }
+
+/** Whether the grid left out an operation other than room that the document has already. */
+export function leftOut(applied: readonly DocumentOp[], replay: readonly DocumentOp[]): boolean {
+  const needed = replay.filter((operation) => !isAutomaticResize(operation)).length;
+  return applied.filter((operation) => !isAutomaticResize(operation)).length !== needed;
+}

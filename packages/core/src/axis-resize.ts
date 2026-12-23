@@ -1,8 +1,10 @@
 // Row and column inserts, deletes and moves, and how an insert or delete moves
 // past another edit that was made at the same time.
 
+import { isAtomicBatch, markAtomicBatch } from "./atomic-batch.js";
 import type { SheetId } from "./types/coordinates.js";
-import type { DocumentOp } from "./types/document.js";
+import type { DocumentOp, Sheet } from "./types/document.js";
+import type { Transaction } from "./types/transaction.js";
 
 /** A row or column insert (`delta > 0`) or delete (`delta < 0`) at `at`, in data space. */
 export interface AxisResize {
@@ -444,32 +446,36 @@ function settled_resize(operation: ResizeOperation, length: number): ResizeOpera
 }
 
 /**
- * Someone else's `operations`, with the automatic resizes as this document needs them: rows that are
- * there already aren't added again, so everyone gets the same size, whoever was first. `length` as
- * for {@link placedAtEnds}.
+ * Someone else's transaction, with the automatic resizes as this document needs them: rows that are
+ * there already aren't added again, so everyone gets the same size, whoever was first. `sheet` gives
+ * a sheet as it is before the transaction, or `undefined` for one that the transaction adds.
  */
 export function settledResizes(
-  operations: readonly DocumentOp[],
-  length: (sheet: SheetId, axis: AxisResize["axis"]) => number | undefined,
-): readonly DocumentOp[] {
-  if (!operations.some(isAutomaticResize)) return operations;
+  transaction: Transaction,
+  sheet: (id: SheetId) => Pick<Sheet, "rowCount" | "columns"> | undefined,
+): Transaction {
+  const { patches } = transaction;
+  if (!patches.some(isAutomaticResize)) return transaction;
 
   const lengths = new Map<string, number>();
 
-  return operations.flatMap((operation): DocumentOp[] => {
+  const settled = patches.flatMap((operation): DocumentOp[] => {
     if (!isResizeOperation(operation)) return [operation];
 
-    const { sheet, axis } = axisResize(operation);
-    const key = `${axis} ${sheet}`;
-    const before = lengths.get(key) ?? length(sheet, axis);
+    const { sheet: id, axis } = axisResize(operation);
+    const key = `${axis} ${id}`;
+    const stored = sheet(id);
+    const before = lengths.get(key) ?? (axis === "row" ? stored?.rowCount : stored?.columns.length);
     if (before === undefined) return [operation];
 
-    const settled = isAutomaticResize(operation) ? settled_resize(operation, before) : operation;
-    if (settled === null) return [];
+    const resize = isAutomaticResize(operation) ? settled_resize(operation, before) : operation;
+    if (resize === null) return [];
 
-    lengths.set(key, before + axisResize(settled).delta);
-    return [settled];
+    lengths.set(key, before + axisResize(resize).delta);
+    return [resize];
   });
+
+  return { ...transaction, patches: isAtomicBatch(patches) ? markAtomicBatch(settled) : settled };
 }
 
 /**

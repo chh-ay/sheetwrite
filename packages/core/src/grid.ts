@@ -186,6 +186,7 @@ import {
 } from "./sheet-commands.js";
 import { planSheetCopy } from "./sheet-copy.js";
 import { validateSheetName } from "./sheet-name.js";
+import { roomForOutputs } from "./sheet-room.js";
 import type { SheetTabs } from "./sheet-tabs.js";
 import { mountSidePanel, PanelWidth } from "./side-panel.js";
 import { slicerSelectionOps, workbookSlicers } from "./slicers.js";
@@ -5910,38 +5911,13 @@ export class GridImpl implements Grid {
     return additions.length > 0 ? [...additions, ...patches] : patches;
   }
 
-  /**
-   * The rows and columns that let each pivot `applied` set place its whole
-   * output, and each spill its result, up to Excel's sheet limits. A data
-   * grid's size comes from its data, and a dashboard has no cells, so neither
-   * grows.
-   */
+  /** See {@link roomForOutputs}. */
   private fit_outputs(applied: readonly DocumentOp[]): DocumentOp[] {
+    // The size of a data grid comes from its data.
     if (this.presentation === "data-grid") return [];
+
     const engine = storeEngine(this.store);
-    if (!engine) return [];
-
-    const with_pivots = new Set<SheetId>();
-    for (const patch of applied) if (patch.op === "setPivot") with_pivots.add(patch.sheet);
-    const needed = [
-      ...Array.from(with_pivots, (sheet) => ({ sheet, ...engine.pivotExtent(sheet) })),
-      ...engine.sheetsWithoutRoom(),
-    ];
-    if (needed.length === 0) return [];
-
-    const growth: DocumentOp[] = [];
-    for (const stored of this.store.getWorkbook().sheets) {
-      if (isDashboard(stored)) continue;
-      const sizes = needed.filter(({ sheet }) => sheet === stored.id);
-      const last_row = Math.max(0, ...sizes.map(({ rows }) => rows));
-      const rows = Math.min(last_row, EXCEL_ROWS);
-      if (rows > stored.rowCount) growth.push(growToRows(stored, rows));
-
-      const last_col = Math.max(0, ...sizes.map(({ cols }) => cols));
-      const columns = Math.min(last_col, EXCEL_COLUMNS);
-      if (columns > stored.columns.length) growth.push(growToColumns(stored, columns));
-    }
-    return growth;
+    return engine ? roomForOutputs(engine, this.store.getWorkbook().sheets, applied) : [];
   }
 
   /**

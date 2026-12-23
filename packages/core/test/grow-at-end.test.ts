@@ -332,8 +332,8 @@ describe("growing a sheet at its end", () => {
           {
             op: "setRange",
             range: wide,
-            cells: [0, 2].map((rowOffset) => ({
-              rowOffset,
+            cells: [0, 2].map((row_offset) => ({
+              rowOffset: row_offset,
               colOffset: 0,
               value: { kind: "literal" as const, value: 7 },
             })),

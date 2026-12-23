@@ -21,13 +21,18 @@
   "raises": [
     {
       "file": "packages/core/src/document-controller.ts",
-      "lines": 1691,
-      "reason": "The operation `setSpillHolders` needs its undo here."
+      "lines": 1709,
+      "reason": "The operation `setSpillHolders` needs its undo here. A sheet grows for spills in the same step, and undo leaves the rows that others use."
     },
     {
       "file": "packages/core/src/document-protocol.ts",
-      "lines": 4243,
-      "reason": "The checks of the operation `setSpillHolders` and the list `spillHolders`."
+      "lines": 4251,
+      "reason": "The checks of the operation `setSpillHolders` and the list `spillHolders`. The resize operations have the field `automatic`."
+    },
+    {
+      "file": "packages/core/src/store.ts",
+      "lines": 1612,
+      "reason": "Others' automatic resizes are matched to the sheet's size where a transaction starts."
     },
     {
       "file": "packages/core/src/store/data-engine.ts",
