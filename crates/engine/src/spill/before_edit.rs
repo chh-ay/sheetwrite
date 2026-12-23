@@ -61,11 +61,9 @@ impl SpillState {
 
     fn spill_now(&self, anchor: CellKey) -> SpillBefore {
         let range = self.attempt(anchor);
-        let owners = self.owners.as_deref();
-        let runs = range.zip(owners).into_iter().flat_map(|(range, owners)| {
-            owners
-                .runs_over(range.rect())
-                .filter(|(_, run)| run.anchor == anchor)
+        let runs = self.owners.iter().zip(range).flat_map(|(owners, tried)| {
+            let nearby = owners.runs_over(tried.rect());
+            nearby.filter(|(_, run)| run.anchor == anchor)
         });
 
         SpillBefore {

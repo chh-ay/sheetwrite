@@ -31,12 +31,12 @@ struct ShownPivot {
 /// Notes what a pivot shows now, unless nobody asked for it or an older state is
 /// noted. Everything that changes a pivot in an edit calls this first.
 pub(super) fn note_pivot(
-    before_edit: &mut Option<PivotsBeforeEdit>,
+    notes: Option<&mut PivotsBeforeEdit>,
     key: PivotKey,
     pivot: &Pivot,
     was_waiting: bool,
 ) {
-    let Some(noted) = before_edit else {
+    let Some(noted) = notes else {
         return;
     };
     noted.0.entry(key).or_insert_with(|| ShownPivot {
@@ -125,7 +125,7 @@ impl PivotRegistry {
         let noted = self.before_edit.take().unwrap_or_default();
         for ((sheet, index), before) in noted.0 {
             let pivots = self.sheets.get_mut(&sheet);
-            let Some(pivot) = pivots.and_then(|pivots| pivots.get_mut(index)) else {
+            let Some(pivot) = pivots.and_then(|on_sheet| on_sheet.get_mut(index)) else {
                 continue;
             };
             pivot.source = before.source;

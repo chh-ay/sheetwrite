@@ -15,10 +15,9 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use super::measures::MeasureValue;
 use super::model_layout::LaidOutPivot;
 use super::model_source::ModelSource;
-use super::pivot_output::{attempt_cut, shift_anchor, OutputPlacement};
+use super::pivot_output::{attempt_cut, OutputPlacement};
 use super::relationships::ColumnRef;
 use super::CellStore;
-use crate::calc::carry_bounds;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::eval::{calculated_slot, settled_cell_value};
 use crate::formula_slots::{FormulaStore, FormulaWork};
@@ -37,8 +36,8 @@ use crate::sheet_handle::SheetHandle;
 use crate::spill::SpillRange;
 use crate::tables::{Table, TableColumn};
 use crate::types::{AbsCellKey, CellKey, FormulaError, StringStorage, Value, KIND_EMPTY};
-use sheetwrite_base::{Axis, LineShift};
 
+mod moved;
 mod payload;
 pub(super) mod shown;
 pub(super) mod source;
@@ -259,7 +258,7 @@ struct Pivot {
 // retained several times over per sheet with pivots. Only the shipped
 // target is pinned: native test builds carry test-only fields.
 #[cfg(target_arch = "wasm32")]
-assert_size!(Pivot, 1288);
+assert_size!(Pivot, 1100);
 
 impl Pivot {
     /// Whether `next` changes only the row filters of this pivot, which its
@@ -1021,14 +1020,11 @@ impl CellStore {
             for (index, pivot) in pivots.iter_mut().enumerate() {
                 let was_waiting = !pivot.pending.is_empty();
                 capture_pivot_change(pivot, owner, changes, &finished);
-                if !pivot.pending.is_empty() {
-                    note_pivot(
-                        &mut registry.before_edit,
-                        (owner, index),
-                        pivot,
-                        was_waiting,
-                    );
-                }
+                let notes = registry
+                    .before_edit
+                    .as_mut()
+                    .filter(|_| !pivot.pending.is_empty());
+                note_pivot(notes, (owner, index), pivot, was_waiting);
             }
         }
     }
@@ -1155,14 +1151,17 @@ impl CellStore {
             for (place, pivot) in pivots.iter_mut().enumerate() {
                 let collided = !detached && anchor_counts[&pivot.saved.anchor] > 1;
                 let is_waiting = !pivot.pending.is_empty();
-                if collided || is_waiting {
-                    note_pivot(&mut registry.before_edit, (owner, place), pivot, is_waiting);
-                }
+                let notes = registry
+                    .before_edit
+                    .as_mut()
+                    .filter(|_| collided || is_waiting);
+                note_pivot(notes, (owner, place), pivot, is_waiting);
+
                 // A collided pivot shows #SPILL!; any other updates when pending.
                 owner_changed |= (collided
                     && self.show_anchor_collision(owner, pivot, &mut registry.footprints[index]))
                     || (!collided
-                        && !pivot.pending.is_empty()
+                        && is_waiting
                         && self.update_pivot(owner, pivot, &mut registry.footprints, index));
                 index += 1;
             }
@@ -1464,38 +1463,6 @@ impl CellStore {
         changed
     }
 
-    /// Moves range sources and anchors with a row or column insert or delete
-    /// on `sheet`. Core also remaps or drops field indices and sends the
-    /// definitions again; this step only moves the spans and marks the moved
-    /// pivots pending. The edit cleared the sheet's spills, so the moved
-    /// pivots rebuild and place their output again.
-    pub(crate) fn shift_pivots(&mut self, sheet: SheetHandle, shift: LineShift) {
-        let extent_after = match shift.axis() {
-            Axis::Row => self.sheets[sheet].cells.row_count(),
-            Axis::Column => self.sheets[sheet].cells.n_cols(),
-        };
-        let Some(registry) = self.pivots.as_deref_mut() else {
-            return;
-        };
-        let edit = PivotShift {
-            sheet,
-            shift,
-            extent_after,
-        };
-        for (&owner, pivots) in &mut registry.sheets {
-            for (index, pivot) in pivots.iter_mut().enumerate() {
-                let was_waiting = !pivot.pending.is_empty();
-                note_pivot(
-                    &mut registry.before_edit,
-                    (owner, index),
-                    pivot,
-                    was_waiting,
-                );
-                edit.apply(owner, pivot);
-            }
-        }
-    }
-
     /// Drops the pivots of a removed sheet; pivots that read it show `#REF!`.
     pub(crate) fn forget_pivot_sheet(&mut self, sheet: SheetHandle) {
         let Some(registry) = self.pivots.as_deref_mut() else {
@@ -1656,65 +1623,6 @@ fn update_cache(
         cache: listed.cache,
         changes: updated.changes.followed_by(listed.changes),
     })
-}
-
-/// One row or column insert or delete on `sheet`, as pivots move with it.
-#[derive(Clone, Copy)]
-struct PivotShift {
-    sheet: SheetHandle,
-    shift: LineShift,
-    /// The sheet's row or column count after the edit.
-    extent_after: usize,
-}
-
-impl PivotShift {
-    /// Moves the range source and the anchor of `pivot`, owned by sheet
-    /// `owner`, and marks it pending when either moved.
-    fn apply(self, owner: SheetHandle, pivot: &mut Pivot) {
-        let definition = &mut pivot.saved;
-        let source_moved = self.move_source(&mut definition.source);
-
-        if owner == self.sheet {
-            let coordinate = match self.shift.axis() {
-                Axis::Row => &mut definition.anchor.0,
-                Axis::Column => &mut definition.anchor.1,
-            };
-            *coordinate = shift_anchor(*coordinate, self.shift, self.extent_after);
-            pivot.layout = None;
-            pivot.attempt = None;
-        }
-
-        if source_moved || owner == self.sheet {
-            pivot.pending.rebuild = true;
-            pivot.pending.readmit = true;
-        }
-    }
-
-    /// Follows the edit in a range source; whether the source is on the edited
-    /// sheet.
-    fn move_source(self, source: &mut SourceRef) -> bool {
-        let SourceRef::Range {
-            sheet,
-            rows,
-            columns,
-        } = source
-        else {
-            return false;
-        };
-        if *sheet != self.sheet {
-            return false;
-        }
-
-        let (first, last) = match self.shift.axis() {
-            Axis::Row => rows,
-            Axis::Column => columns,
-        };
-        if !carry_bounds(self.shift, first, last) {
-            *source = SourceRef::Invalid;
-        }
-
-        true
-    }
 }
 
 /// Records the pass's changes to `pivot`, owned by sheet `owner`, whose
