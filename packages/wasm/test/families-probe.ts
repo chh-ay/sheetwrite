@@ -31,6 +31,8 @@ const listen = (): void => {
   });
 };
 listen();
+await families.load(["math"]);
+const calls_per_arrival = calls;
 const array = await families.load(["array"]);
 
 console.log(
@@ -42,6 +44,6 @@ console.log(
     // The array family requires LAMBDA, so both arrive together.
     arrayWithLambda: array === ((1 << FAMILY_BITS.array) | (1 << FAMILY_BITS.lambda)),
     // A listener that listens again waits for the next arrival.
-    callsPerArrival: calls,
+    callsPerArrival: calls_per_arrival,
   }),
 );

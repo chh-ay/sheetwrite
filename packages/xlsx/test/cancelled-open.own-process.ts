@@ -1,5 +1,7 @@
 // Until a store takes them, the cells of an opened file lie in the engine's memory. A grid that
 // closes during the open has to free them: otherwise that memory can never be released.
+// `own-process.test.ts` in core runs this file alone, because a release waits for everything in
+// the process that still holds the engine.
 
 import { afterAll, beforeAll, expect, it } from "bun:test";
 

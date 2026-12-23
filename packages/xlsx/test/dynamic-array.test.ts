@@ -104,6 +104,40 @@ describe("dynamic arrays in XLSX", () => {
     expect(mixed_xml).toContain('<c r="C1"><f>SUM(_xlfn.SINGLE(A2:A3))</f></c>');
   });
 
+  it("keeps which of two overlapping spills holds the cells, as Excel saves it in their ranges", async () => {
+    // B1 spills down and A2 to the right; both want B2.
+    const down = { row: 0, col: 1, src: "=SEQUENCE(3)" };
+    const across = { row: 1, col: 0, src: "=SEQUENCE(1,3)" };
+    for (const [first, second, holders] of [
+      [down, across, undefined],
+      [across, down, [{ row: 1, col: 0 }]],
+    ] as const) {
+      const store = SheetwriteStore.fromSnapshot(
+        book([sheet("s1", "Spill", [[null, null, null]], { rowCount: 4 })]),
+      );
+      for (const { row, col, src } of [first, second]) {
+        const patch = { op: "set", addr: { sheet: "s1", row, col }, value: formula(src) } as const;
+        expect(store.applyTransaction({ patches: [patch] }).status).toBe("applied");
+      }
+      const bytes = await toXlsxWorkbook(store);
+      store.dispose();
+
+      const [held, blocked] = [first, second].map(({ row, col }) => cellA1(row, col));
+      const xml = partText(bytes, "xl/worksheets/sheet1.xml");
+      expect(xml).toMatch(new RegExp(`<c r="${held}" cm="1"><f t="array" ref="${held}:`, "u"));
+      expect(xml).toMatch(new RegExp(`<c r="${blocked}" t="e" cm="1" vm="1">`, "u"));
+
+      const imported = await fromXlsxWorkbook(bytes);
+      expect(imported.sheets[0]?.spillHolders).toEqual(holders && [...holders]);
+      const reopened = SheetwriteStore.fromSnapshot(imported);
+      const shown = [first, second].map(
+        ({ row, col }) => reopened.getCell({ sheet: imported.sheets[0]!.id, row, col }).resolved,
+      );
+      reopened.dispose();
+      expect(shown).toEqual([1, "#SPILL!"]);
+    }
+  });
+
   it("writes a grid's spill with Excel's range and cached values, and reads it back as the same spill", async () => {
     const store = SheetwriteStore.fromSnapshot(spill_book());
     const bytes = await toXlsxWorkbook(store);

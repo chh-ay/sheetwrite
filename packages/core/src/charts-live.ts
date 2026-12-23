@@ -685,6 +685,7 @@ function classify_patch(patch: DocumentOp, context: PatchContext): void {
     case "removeValidationRule":
     case "setProtectedRange":
     case "removeProtectedRange":
+    case "setSpillHolders":
     case "setRowMeta":
     case "addMerge":
     case "removeMerge":

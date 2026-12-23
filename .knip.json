@@ -74,7 +74,7 @@
       "project": ["src/**/*.ts", "test/**/*.ts"]
     },
     "packages/xlsx": {
-      "entry": ["src/index.ts", "test/**/*.test.ts"],
+      "entry": ["src/index.ts", "test/**/*.test.ts", "test/*.own-process.ts"],
       "project": ["src/**/*.ts", "test/**/*.ts"]
     },
     "packages/charts": {

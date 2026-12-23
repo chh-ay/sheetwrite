@@ -529,6 +529,13 @@ pub(super) fn find_stored_number(
     })
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The entries put into indexes, so tests can limit them.
+    pub(in crate::eval) static ENTRIES_INDEXED: std::cell::Cell<usize> =
+        const { std::cell::Cell::new(0) };
+}
+
 /// The hash of an entry that lookups can find, the same for all entries that
 /// `=` calls equal. `text_key` is room for the key of a text.
 fn equality_hash(entry: Entry<'_>, text_key: &mut Vec<u8>) -> Option<u64> {
@@ -579,6 +586,8 @@ impl HashIndex {
             }
         }
         sort_u64(&mut entries);
+        #[cfg(test)]
+        ENTRIES_INDEXED.with(|count| count.set(count.get() + entries.len()));
         Self { entries }
     }
 

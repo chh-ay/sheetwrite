@@ -93,7 +93,7 @@ fn a_wide_sheet_with_few_cells_takes_little_memory() {
     const ROWS: usize = 1_200;
     let mut rows = RowBlock::default();
     for column in 0..COLUMNS {
-        rows.push_cell(number(column as f64));
+        rows.push_cell(number(f64_from_usize(column)));
     }
 
     for _ in 0..ROWS - 1 {

@@ -654,6 +654,7 @@ const SHEET_METADATA_ARRAY_KEYS = [
   "hyperlinks",
   "validationRules",
   "protectedRanges",
+  "spillHolders",
   "notes",
   "sortKeys",
   "filters",
@@ -1056,6 +1057,7 @@ export function assertWorkbookAllocationLimits(
       (sheet.hyperlinks?.length ?? 0) +
       (sheet.validationRules?.length ?? 0) +
       (sheet.protectedRanges?.length ?? 0) +
+      (sheet.spillHolders?.length ?? 0) +
       (sheet.notes?.length ?? 0) +
       (sheet.sortKeys?.length ?? 0) +
       (sheet.filters?.length ?? 0) +
@@ -1970,6 +1972,34 @@ function validate_filter_tuple(
   validate_filter_shape(entry[1], `${path}[1]`, errors);
 }
 
+function validate_spill_holder_shape(
+  entry: unknown,
+  path: string,
+  errors: DocumentValidationError[],
+): void {
+  const holder = recordAt(entry, path, errors);
+  if (holder) validate_coordinate(holder, path, errors);
+}
+
+function validate_spill_holder_changes(
+  value: unknown,
+  path: string,
+  errors: DocumentValidationError[],
+): void {
+  if (!Array.isArray(value)) {
+    invalid(errors, path, "Spill holders must be a list");
+    return;
+  }
+
+  for (const [index, entry] of value.entries()) {
+    const change = recordAt(entry, `${path}[${index}]`, errors);
+    if (!change) continue;
+
+    validate_coordinate(change, `${path}[${index}]`, errors);
+    checkValue(ownValue(change, "holds"), `${path}[${index}]`, errors, "holds", "boolean");
+  }
+}
+
 function validate_note_shape(
   entry: unknown,
   path: string,
@@ -2070,6 +2100,7 @@ function validate_sheet_shape(
     "Data validation rule",
   );
   checkEntries(sheet, "protectedRanges", path, errors, validate_protected_range_shape);
+  checkEntries(sheet, "spillHolders", path, errors, validate_spill_holder_shape);
   checkEntries(sheet, "notes", path, errors, validate_note_shape);
   checkEntries(sheet, "sortKeys", path, errors, validate_sort_key);
   const sort_state = ownValue(sheet, "sortState");
@@ -2584,6 +2615,7 @@ const OPERATION_SCHEMAS: Readonly<Record<DocumentOp["op"], OperationSchema>> = {
   removeValidationRule: SHEET_ITEM_ID,
   setProtectedRange: on_sheet("protectedRange", validate_protected_range_shape),
   removeProtectedRange: SHEET_ITEM_ID,
+  setSpillHolders: on_sheet("cells", validate_spill_holder_changes),
   setNote: {},
   setNamedRange: { payload: ["namedRange", validate_named_range_shape] },
   removeNamedRange: { fields: fieldRules({ name: "id", scope: "string?" }) },
@@ -3175,6 +3207,7 @@ const OPTIONAL_SHEET_FIELDS = [
   "hyperlinks",
   "validationRules",
   "protectedRanges",
+  "spillHolders",
   "notes",
   "filters",
   "autoFilter",
@@ -3868,6 +3901,9 @@ function validate_json_safe_snapshot(
         : undefined,
       protectedRanges: sheet.protectedRanges
         ? [...sheet.protectedRanges].sort((a, b) => compareCodeUnits(a.id, b.id))
+        : undefined,
+      spillHolders: sheet.spillHolders
+        ? [...sheet.spillHolders].sort((a, b) => a.row - b.row || a.col - b.col)
         : undefined,
       notes: sheet.notes
         ? [...sheet.notes].sort((a, b) => a.addr.row - b.addr.row || a.addr.col - b.addr.col)

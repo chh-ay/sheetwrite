@@ -6,9 +6,14 @@ use rustc_hash::FxHashSet;
 use super::{PagedStorage, SourceCell};
 use crate::convert::{u32_from_usize, usize_from_u32};
 
-/// The revision of cells that a rollback writes. They need no room, since the edit it
-/// takes back wrote them, and [`PagedStorage::restore_unsaved`] then replaces it.
+/// Set in the revision of an edit that only writes cells which an edit before it wrote,
+/// as undo and redo do. They need no room: what they write was held already.
+pub(crate) const NEEDS_NO_ROOM: u64 = 1 << 63;
+
+/// The revision of cells that a rollback writes, until
+/// [`PagedStorage::restore_unsaved`] replaces it.
 pub(crate) const TAKEN_BACK: u64 = u64::MAX - 1;
+const _: () = assert!(TAKEN_BACK & NEEDS_NO_ROOM != 0, "a rollback needs no room");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct UnsavedCell {
@@ -21,7 +26,7 @@ pub(crate) struct UnsavedCell {
 impl PagedStorage {
     /// How many more cells an edit with `revision` may leave unsaved.
     pub(super) const fn room_for(&self, revision: u64) -> usize {
-        if self.local || revision == TAKEN_BACK {
+        if self.local || revision & NEEDS_NO_ROOM != 0 {
             return usize::MAX;
         }
 

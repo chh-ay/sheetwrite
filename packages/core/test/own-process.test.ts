@@ -6,7 +6,8 @@ const OWN_PROCESS_SUITES_TIMEOUT_MS = 30_000;
 /**
  * Suites whose state is process-wide, each run by `bun test` in a process of
  * its own, with the environment it needs before the engine package loads:
- * add-ons installed for every grid, or engine families that load on demand.
+ * add-ons installed for every grid, engine families that load on demand, or
+ * a release of the engine's memory.
  */
 const SUITES: ReadonlyArray<{ path: string; env?: Record<string, string> }> = [
   ...[
@@ -30,6 +31,7 @@ const SUITES: ReadonlyArray<{ path: string; env?: Record<string, string> }> = [
     env: { SHEETWRITE_ENGINE_FAMILIES: "lazy" },
   },
   { path: "packages/core/test/pivots-addon.own-process.ts" },
+  { path: "packages/xlsx/test/cancelled-open.own-process.ts" },
 ];
 
 async function failures_of({ path, env }: (typeof SUITES)[number]) {
