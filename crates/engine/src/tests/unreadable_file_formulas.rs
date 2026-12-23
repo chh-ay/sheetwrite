@@ -176,7 +176,7 @@ fn a_spill_after_a_chain_of_ranges_is_written_as_the_parser_reads_it() {
             .flat_map(|rest| anchors(&format!("{}#", rest.split(')').next().unwrap())))
             .collect();
         assert_eq!(stored, anchors(&source), "{source} as {written}");
-        let opened = formula_from_file(&written, true, "").unwrap_or(written.clone());
+        let opened = formula_from_file(&written, true, "").unwrap_or_else(|| written.clone());
         assert_eq!(anchors(&opened), anchors(&source), "{source} as {written}");
         checked += 1;
     }
