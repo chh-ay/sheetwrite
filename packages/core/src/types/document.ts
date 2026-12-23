@@ -982,8 +982,11 @@ export type DocumentOp =
    * does in Excel, and `{}` removes it.
    */
   | { op: "set"; addr: CellAddress; value: CellValue; style?: CellStyle }
+  /** Write the values, formulas and styles of a range, one entry per cell. */
   | { op: "setRange"; range: Range; cells: SnapshotCell[] }
+  /** Write a range from packed lists, which is shorter than one entry per cell. */
   | { op: "setBlock"; range: Range; block: PackedCellBlock }
+  /** Write a range from compressed data. */
   | {
       op: "restoreBlock";
       range: Range;
@@ -991,7 +994,9 @@ export type DocumentOp =
       decodedBytes: number;
       data: string;
     }
+  /** Change the style of a range, or remove it with `null`. */
   | { op: "setRangeStyle"; range: Range; style: Partial<CellStyle> | null }
+  /** Empty a range: its contents, its styles or both. */
   | { op: "clearRange"; range: Range; contents?: boolean; style?: boolean }
   /**
    * Move the rows of `range` by a permutation, as an in-place sort does. Target
@@ -1000,16 +1005,22 @@ export type DocumentOp =
    */
   | { op: "permuteRows"; range: Range; encoding: "u32le-base64-v1"; order: string }
   /**
-   * Insert or remove rows; references follow, as in Excel. With `atEnd`, the
-   * sheet only grows or shrinks and every formula stays as written. The rows are
-   * then the last ones, and `removeRows` is refused when one of them holds data.
+   * Insert rows; references follow, as in Excel. With `atEnd`, the sheet only grows
+   * and every formula stays as written.
    */
   | { op: "addRows"; sheet: SheetId; at: number; count: number; atEnd?: boolean }
+  /**
+   * Delete rows; references follow, as in Excel. With `atEnd`, the rows are the
+   * last ones, and the operation is refused when one of them holds data.
+   */
   | { op: "removeRows"; sheet: SheetId; at: number; count: number; atEnd?: boolean }
+  /** Move rows to another place on the sheet. */
   | { op: "moveRows"; sheet: SheetId; from: number; count: number; to: number }
-  /** Insert or remove columns; `atEnd` as for rows. */
+  /** Insert columns. `atEnd` works as for rows. */
   | { op: "addColumns"; sheet: SheetId; at: number; columns: Column[]; atEnd?: boolean }
+  /** Delete columns. `atEnd` works as for rows. */
   | { op: "removeColumns"; sheet: SheetId; at: number; count: number; atEnd?: boolean }
+  /** Move columns to another place on the sheet. */
   | { op: "moveColumns"; sheet: SheetId; from: number; count: number; to: number }
   /**
    * Move the cells of `range` so that its top-left cell lands on `to`, which
@@ -1026,18 +1037,34 @@ export type DocumentOp =
    * references to them become `#REF!`.
    */
   | { op: "moveCells"; range: Range; to: CellAddress; shift?: true }
+  /** Change a column's width, title, number format or other settings. */
   | { op: "setColumn"; sheet: SheetId; col: number; patch: Partial<Column> }
+  /** Change a row's height or hide it. */
   | { op: "setRowMeta"; sheet: SheetId; row: number; meta: RowMetadata | null }
+  /** Merge cells. */
   | { op: "addMerge"; sheet: SheetId; merge: MergeRange }
+  /** Unmerge cells. */
   | { op: "removeMerge"; sheet: SheetId; merge: MergeRange }
+  /** Add a sheet with everything on it. */
   | { op: "addSheet"; sheet: SheetSnapshot }
+  /** Delete a sheet. */
   | { op: "removeSheet"; sheet: SheetId }
+  /** Rename a sheet. */
   | { op: "renameSheet"; sheet: SheetId; name: string }
+  /** Move a sheet to another place among the tabs. */
   | { op: "moveSheet"; sheet: SheetId; to: number }
+  /** Show or hide a sheet. */
   | { op: "setSheetVisibility"; sheet: SheetId; visibility: SheetVisibility }
+  /** Make a table. */
   | { op: "addTable"; table: WorkbookTable }
+  /** Change a table. */
   | { op: "updateTable"; sheet: SheetId; tableId: string; patch: WorkbookTablePatch }
+  /** Remove a table. */
   | { op: "removeTable"; sheet: SheetId; tableId: string }
+  /**
+   * Change what belongs to the whole sheet: frozen rows and columns, conditional
+   * formats, row groups, sorting, filters, AutoFilter and the tab's color.
+   */
   | {
       op: "setSheetMeta";
       sheet: SheetId;
@@ -1054,11 +1081,17 @@ export type DocumentOp =
         tabColor?: string | null;
       };
     }
+  /** Add a data validation rule, or replace the one with the same id. */
   | { op: "setValidationRule"; sheet: SheetId; rule: DataValidationRule }
+  /** Remove a data validation rule. */
   | { op: "removeValidationRule"; sheet: SheetId; id: string }
+  /** Add a link, or replace the one with the same id. */
   | { op: "setHyperlink"; sheet: SheetId; hyperlink: CellHyperlink }
+  /** Remove a link. */
   | { op: "removeHyperlink"; sheet: SheetId; id: string }
+  /** Lock ranges, or change the lock with the same id. */
   | { op: "setProtectedRange"; sheet: SheetId; protectedRange: ProtectedRange }
+  /** Remove a lock. */
   | { op: "removeProtectedRange"; sheet: SheetId; id: string }
   /** Which formulas keep the cells they spill into. An edit adds it where it is needed. */
   | { op: "setSpillHolders"; sheet: SheetId; cells: readonly SpillHolderChange[] }
@@ -1068,13 +1101,17 @@ export type DocumentOp =
    * does; left out, the note keeps its visibility, and a new note is hidden.
    */
   | { op: "setNote"; addr: CellAddress; text: string | null; visible?: boolean }
+  /** Give a range a name, or change what a name means. */
   | { op: "setNamedRange"; namedRange: NamedRangeSnapshot }
+  /** Remove a name. */
   | { op: "removeNamedRange"; name: string; scope?: SheetId }
+  /** Change how the workbook calculates, for example circular references. */
   | { op: "setCalculation"; calculation: CalculationSettings }
   /** Replace the saved values of every linked workbook; an empty list removes them. */
   | { op: "setExternalLinks"; links: ExternalLink[] }
   /** Insert or replace the relationship with `relationship.id`. */
   | { op: "setRelationship"; relationship: TableRelationship }
+  /** Remove a relationship. */
   | { op: "removeRelationship"; id: string }
   /** Insert or replace a model measure by its stable identity. */
   | { op: "setMeasure"; measure: Measure }
@@ -1096,15 +1133,19 @@ export type DocumentOp =
   | { op: "setQuery"; query: SavedQuery }
   /** Remove a saved query; its output table and values stay. */
   | { op: "removeQuery"; id: string }
+  /** Add a chart, or replace the one with the same id. */
   | { op: "setChart"; sheet: SheetId; chart: ChartDefinition }
+  /** Remove a chart. */
   | { op: "removeChart"; sheet: SheetId; id: string }
 
   /** Insert or replace the pivot with `pivot.id` on `sheet`. */
   | { op: "setPivot"; sheet: SheetId; pivot: PivotDefinition }
+  /** Remove a pivot table. */
   | { op: "removePivot"; sheet: SheetId; id: string }
 
   /** Insert or replace the slicer or timeline with `slicer.id` on `sheet`. */
   | { op: "setSlicer"; sheet: SheetId; slicer: SheetSlicer }
+  /** Remove a slicer or timeline. */
   | { op: "removeSlicer"; sheet: SheetId; id: string }
 
   /** Add an image to `Workbook.media`; one with the same ID already there makes it a no-op. */
@@ -1115,8 +1156,10 @@ export type DocumentOp =
    * place or last. Its media must be in the workbook.
    */
   | { op: "setPicture"; sheet: SheetId; picture: SheetPicture; index?: number }
+  /** Remove a picture. */
   | { op: "removePicture"; sheet: SheetId; id: string }
 
   /** Insert or replace the item with `item.id` on the dashboard `sheet`. */
   | { op: "setDashboardItem"; sheet: SheetId; item: DashboardItem }
+  /** Remove an item from a dashboard. */
   | { op: "removeDashboardItem"; sheet: SheetId; id: string };

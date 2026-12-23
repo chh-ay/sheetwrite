@@ -316,6 +316,33 @@ describe("API reference pages", () => {
     expect(row("options-limits-most")).toContain('<code class="tok-number">10,000</code>');
   });
 
+  it("a union of named objects is a table of its cases, each with its comment and what it takes", async () => {
+    const change = api_export(
+      "Change",
+      "type",
+      'type Change = { op: "add"; at: number; count?: number } | { op: "clear" };',
+      "A change.",
+      [{ name: '"add"', documentation: "Insert rows." }],
+    );
+    const entry = entry_point(".", [change]);
+    const pkg: ApiPackage = { name: "@sheetwrite/core", entryPoints: [entry] };
+    const page = await renderSymbolPage(pkg, entry, change);
+    const add = section(
+      page,
+      /<tr class="api-row api-row--case[^>]* id="change-add"[\s\S]*?<\/tr>/,
+    );
+    expect(add).toContain(">at</span>");
+    expect(add).toContain(">[count]</span>");
+    expect(add).toContain('<td class="api-row__about">Insert rows.</td>');
+    expect(section(page, /<tr class="api-row"[^>]* id="change-add-count"[\s\S]*?<\/tr>/)).toContain(
+      "Can be left out.",
+    );
+    // A case that takes nothing has nothing to open.
+    expect(section(page, /<tr class="api-row[^>]* id="change-clear"[^>]*>/)).not.toContain(
+      "data-opens",
+    );
+  });
+
   it("leaves wasm-bindgen glue off the count: InitOutput's members, and free() on generated classes", async () => {
     const output = api_export(
       "InitOutput",

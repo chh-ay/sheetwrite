@@ -203,6 +203,52 @@ export function readTypeField(node: Node, file: SourceFile): TypeField | undefin
   return new TypeReader(file).field(node);
 }
 
+/** One case of a union of objects: `"set"` and what it takes beside its name. */
+export interface TypeCase {
+  readonly name: string;
+  readonly field: TypeField;
+}
+
+/**
+ * The cases of a union whose every variant is an object that starts with the
+ * literal it is told apart by; undefined for any other union.
+ */
+export function readTypeCases(
+  variants: Iterable<Node>,
+  file: SourceFile,
+): readonly TypeCase[] | undefined {
+  const reader = new TypeReader(file);
+  const cases: TypeCase[] = [];
+  let key: string | undefined;
+  for (const variant of variants) {
+    if (!isTypeLiteralNode(variant)) return undefined;
+    const [own, ...fields] = [...variant.members].flatMap((member) => reader.field(member) ?? []);
+    const [value] = own?.words ?? [];
+    if (own === undefined || own.words.length !== 1 || value?.role !== "string") return undefined;
+    if (key !== undefined && key !== own.name) return undefined;
+    key = own.name;
+    cases.push({
+      name: value.text,
+      field: {
+        name: value.text,
+        words: comma_separated(
+          fields.map((field) =>
+            word(field.isOptional ? `[${field.name}]` : field.name, "property"),
+          ),
+        ),
+        groups: fields.length === 0 ? [] : [{ kind: "fields", fields }],
+        isOptional: false,
+        isReadonly: false,
+        plain: variant.getText(file).replace(/\s+/g, " ").trim(),
+      },
+    });
+  }
+  // Two variants can share a name; each needs its own row, and one name can't have two.
+  return new Set(cases.map(({ name }) => name)).size === cases.length && cases.length > 1
+    ? cases
+    : undefined;
+}
+
 /** A return type in words. */
 export function readTypeWords(node: Node, file: SourceFile): TypeWord[] {
   return new TypeReader(file).type(node, []);
@@ -237,7 +283,12 @@ export interface TypeTableContext {
   readonly named: (name: string) => NamedType | undefined;
   /** Inline Markdown and `{@link}` as HTML. */
   readonly prose: (text: string) => string;
+  /** What a field of this name means wherever it has no comment, such as the `sheet` of every operation. */
+  readonly common?: Readonly<Record<string, string>>;
 }
+
+/** The columns of a table: a type's fields, or the cases of a union and what each takes. */
+export type TypeTableForm = "fields" | "cases";
 
 /** A row's comment: the first sentence for the closed row, the rest, and the default. */
 interface RowText {
@@ -371,7 +422,13 @@ function open_groups(
         },
       ];
     }
-    return [{ title: "", rows: nested(group.fields, () => undefined), isGiven: is_given }];
+    return [
+      {
+        title: "",
+        rows: nested(group.fields, (name) => context.common?.[name]),
+        isGiven: is_given,
+      },
+    ];
   });
 }
 
@@ -385,6 +442,7 @@ function row_html(
   parent: string | undefined,
   is_given: boolean,
   context: TypeTableContext,
+  form: TypeTableForm,
 ): string {
   const [only] = row.field.groups;
   const documentation =
@@ -422,13 +480,21 @@ function row_html(
     level === 0
       ? ` data-member="${name}" data-pagefind-weight="${row.weight ?? 1}"`
       : " data-pagefind-ignore";
+  const is_case = form === "cases" && level === 0;
+  // A union's cases have no Default column: a field that can be left out says so.
+  const left_out =
+    form === "cases" && level > 0 && row.field.isOptional && !is_given
+      ? '<span class="tok-say">Can be left out.</span> '
+      : "";
   const lines = [
-    `<tr class="api-row${level === 0 ? " api-member" : ""}" data-level="${level}" data-plain="${html(row.field.plain)}" id="${row.id}"${opens ? " data-opens" : ""}${inside}${search}>`,
+    `<tr class="api-row${is_case ? " api-row--case" : ""}${level === 0 ? " api-member" : ""}" data-level="${level}" data-plain="${html(row.field.plain)}" id="${row.id}"${opens ? " data-opens" : ""}${inside}${search}>`,
     '<td class="api-row__sign"></td>',
     `<th scope="row">${label}</th>`,
     `<td class="api-row__type">${wordsHtml(row.field.words, context)}</td>`,
-    `<td class="api-row__default">${standard_html(row.field, text.standard, is_given)}</td>`,
-    `<td class="api-row__about">${context.prose(about)}${row.searchAnchor ?? ""}</td>`,
+    ...(form === "cases"
+      ? []
+      : [`<td class="api-row__default">${standard_html(row.field, text.standard, is_given)}</td>`]),
+    `<td class="api-row__about">${left_out}${context.prose(about)}${row.searchAnchor ?? ""}</td>`,
     "</tr>",
   ];
   const rest = [
@@ -438,12 +504,12 @@ function row_html(
   ].join("");
   if (rest !== "") {
     lines.push(
-      `<tr class="api-row-rest" data-in="${row.id}" data-level="${level + 1}" hidden${level === 0 ? "" : " data-pagefind-ignore"}><td class="api-row__sign"></td><td colspan="4">${rest}</td></tr>`,
+      `<tr class="api-row-rest" data-in="${row.id}" data-level="${level + 1}" hidden${level === 0 ? "" : " data-pagefind-ignore"}><td class="api-row__sign"></td><td colspan="${form === "cases" ? 3 : 4}">${rest}</td></tr>`,
     );
   }
   for (const group of groups) {
     for (const inner of group.rows) {
-      lines.push(row_html(inner, level + 1, row.id, group.isGiven, context));
+      lines.push(row_html(inner, level + 1, row.id, group.isGiven, context, form));
     }
   }
   return lines.join("");
@@ -457,18 +523,23 @@ export function renderTypeTable(
   label: string,
   groups: readonly TypeRowGroup[],
   context: TypeTableContext,
+  form: TypeTableForm = "fields",
 ): string {
+  const columns =
+    form === "cases"
+      ? ["Name", "Takes", "What it does"]
+      : ["Name", "Type", "Default", "What it does"];
   const bodies = groups.map(({ title, id, rows, isGiven = false }) => {
     const heading =
       title === undefined
         ? ""
-        : `<tr class="api-row-group"><td class="api-row__sign"></td><th colspan="4" scope="rowgroup"><h3 class="api-member-group"${id === undefined ? "" : ` id="${id}"`}>${html(title)}</h3></th></tr>`;
-    return `<tbody>${heading}${rows.map((row) => row_html(row, 0, undefined, isGiven, context)).join("")}</tbody>`;
+        : `<tr class="api-row-group"><td class="api-row__sign"></td><th colspan="${columns.length}" scope="rowgroup"><h3 class="api-member-group"${id === undefined ? "" : ` id="${id}"`}>${html(title)}</h3></th></tr>`;
+    return `<tbody>${heading}${rows.map((row) => row_html(row, 0, undefined, isGiven, context, form)).join("")}</tbody>`;
   });
   return [
-    `<table aria-label="${html(label)}" class="api-type">`,
+    `<table aria-label="${html(label)}" class="api-type api-type--${form}">`,
     '<thead><tr><td class="api-row__sign"><button aria-label="Open all rows" aria-pressed="false" class="api-type__all" type="button"></button></td>',
-    '<th scope="col">Name</th><th scope="col">Type</th><th scope="col">Default</th><th scope="col">What it does</th></tr></thead>',
+    `${columns.map((column) => `<th scope="col">${column}</th>`).join("")}</tr></thead>`,
     ...bodies,
     "</table>",
   ].join("");

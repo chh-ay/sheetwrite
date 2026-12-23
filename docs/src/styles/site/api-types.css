@@ -46,6 +46,18 @@
 .api-type thead th:nth-child(4) {
   width: var(--sw-type-default-width);
 }
+.api-type--cases thead th:nth-child(2) {
+  width: 24%;
+}
+.api-type--cases thead th:nth-child(3) {
+  width: 30%;
+}
+.api-type--cases thead th:nth-child(4) {
+  width: auto;
+}
+.sw-docs .sw-prose .api-row--case > th :is(a, button) {
+  color: var(--sw-code-string);
+}
 .sw-docs .sw-prose .api-type tbody .api-row__sign {
   position: relative;
 }

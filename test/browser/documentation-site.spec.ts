@@ -451,10 +451,6 @@ test("generated API pages filter their outline and show member signatures", asyn
   // Signatures carry no copy control; examples keep theirs after in-site navigation.
   await expect(page.locator(".api-member .copy, .api-declaration .copy")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Copy to clipboard" }).first()).toBeVisible();
-  // Member signatures are visible without a click.
-  await expect(page.locator("#grid-get-cell-at-point pre")).toContainText(
-    "clientX: number, clientY: number",
-  );
   await expect(page.locator(".api-declaration")).not.toHaveAttribute("open");
   await page.locator(".api-declaration summary").click();
   await expect(page.locator(".api-declaration .expressive-code")).toBeVisible();
@@ -463,7 +459,7 @@ test("generated API pages filter their outline and show member signatures", asyn
   await page.goto("/docs/api/charts/create-chart-renderer/");
   expect(
     await page
-      .locator(".api-sig__type a")
+      .locator(".api-row__type a")
       .first()
       .evaluate((element) => getComputedStyle(element).textDecorationLine),
   ).toBe("underline");
@@ -473,6 +469,36 @@ test("generated API pages filter their outline and show member signatures", asyn
   const member = page.locator("#grid-apply-transaction");
   await expect(member).toHaveAttribute("data-revealed", "");
   await expect(member).toBeInViewport();
+});
+
+test("a type's rows open in place, the selected one stands in the formula bar, and a link opens what is around its row @portability", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/docs/api/core/grid-options/");
+  await waitForHydration(page);
+  const table = page.getByRole("table", { name: "GridOptions" });
+  const limits = table.getByRole("button", { name: "transactionResourceLimits", exact: true });
+  const inner = page.locator("#grid-options-transaction-resource-limits-max-operations");
+  await expect(inner).toBeHidden();
+  await limits.focus();
+  await page.keyboard.press("Enter");
+  await expect(limits).toHaveAttribute("aria-expanded", "true");
+  await expect(inner).toBeVisible();
+  const bar = page.locator(".sw-formula-bar > summary");
+  await expect(bar).toContainText("transactionResourceLimits?: Partial<TransactionResourceLimits>");
+  // The bar goes back to the section being read.
+  await page.keyboard.press("Escape");
+  await expect(bar).toContainText("Members");
+  await limits.click();
+  await expect(inner).toBeHidden();
+
+  // A link to a row inside another one.
+  await page.goto(
+    "/docs/api/core/grid-options/#grid-options-transaction-resource-limits-max-operations",
+  );
+  await expect(inner).toBeInViewport();
+  await expect(limits).toHaveAttribute("aria-expanded", "true");
 });
 
 /** The first Pagefind query loads the index; a cold load can take a while in CI. */

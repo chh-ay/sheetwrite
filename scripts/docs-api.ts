@@ -27,6 +27,7 @@ import { SEARCH_TITLE_LIMIT } from "../docs/src/lib/seo.js";
 import { formatDeclaration, formatTypeExpression } from "../docs/src/lib/sheetwrite-code-names.js";
 import {
   API_ENTRY_GUIDES,
+  API_COMMON_FIELDS,
   API_ENTRY_PURPOSES,
   API_IMPORT_CHOICES,
   API_MEMBER_TASKS,
@@ -37,10 +38,12 @@ import {
 } from "./docs-api-guide.js";
 import {
   type NamedType,
+  readTypeCases,
   readTypeField,
   readTypeMeaning,
   readTypeWords,
   renderTypeTable,
+  type TypeCase,
   type TypeField,
   type TypeMeaning,
   type TypeRow,
@@ -112,6 +115,8 @@ interface DeclarationShape {
   formatted: string;
   members: DeclarationMember[];
   variants: string[];
+  /** The variants as rows, when each is an object with a name of its own. */
+  cases?: readonly TypeCase[];
   /** A function's arguments as rows, and what it gives back. */
   call?: { parameters: TypeField[]; returns: TypeWord[] };
   /** What an alias stands for. */
@@ -567,6 +572,10 @@ async function read_declaration_shape(
       signature: member.getText(source_file).replace(/\s+/g, " ").trim(),
       field: readTypeField(member, source_file),
     })),
+    cases:
+      isTypeAliasDeclaration(declaration) && isUnionTypeNode(declaration.type)
+        ? readTypeCases(declaration.type.types, source_file)
+        : undefined,
     call:
       isFunctionDeclaration(declaration) && declaration.type !== undefined
         ? {
@@ -1224,6 +1233,48 @@ function render_members(
 }
 
 /**
+ * The cases of a union of objects, such as the operations of a transaction:
+ * one row for each, with what it takes.
+ */
+function render_cases(
+  pkg: ApiPackage,
+  entry: ApiEntryPoint,
+  item: ApiExport,
+  cases: readonly TypeCase[],
+  routes: DocumentationLinkRoutes,
+): string {
+  const docs = new Map(item.memberDocs.map((member) => [member.name, member.documentation]));
+  const rows = cases.map(({ name, field }) => ({
+    name: name.slice(1, -1),
+    row: {
+      id: `${anchor(item.name)}-${anchor(name.slice(1, -1))}`,
+      field,
+      documentation: docs.get(name),
+    } satisfies TypeRow,
+  }));
+  const tasks = API_MEMBER_TASKS[item.name];
+  const groups =
+    tasks === undefined
+      ? [{ rows: rows.map(({ row }) => row) }]
+      : tasks.map((task) => ({
+          title: task.task,
+          id: `cases-${anchor(task.task)}`,
+          rows: task.members.flatMap((name) => rows.find((each) => each.name === name)?.row ?? []),
+        }));
+  return [
+    "## Variants",
+    "",
+    renderTypeTable(
+      item.name,
+      groups,
+      { ...type_table_context(pkg, entry, item, routes), common: API_COMMON_FIELDS[item.name] },
+      "cases",
+    ),
+    "",
+  ].join("\n");
+}
+
+/**
  * A member's row. The checker writes a named list of values out at every use;
  * a long one gets its name back. A constructor or an index signature has no
  * parts to read: its row is its signature.
@@ -1347,26 +1398,9 @@ export async function renderSymbolPage(
   if (members.length > 0) {
     body.push(render_members(pkg, entry, item, members, routes, aliases), "");
   }
-  if (parts.examples.length > 0) {
-    body.push(
-      "## Examples",
-      "",
-      ...parts.examples.map((example) =>
-        resolve_documentation_links(example, pkg, entry, item, routes),
-      ),
-      "",
-    );
-  }
-  if (parts.related.length > 0) {
-    body.push(
-      "## See also",
-      "",
-      resolve_documentation_links(parts.related.join("\n"), pkg, entry, item, routes),
-      "",
-    );
-  }
-
-  if (structured_variants.length > 0) {
+  if (shape.cases !== undefined) {
+    body.push(render_cases(pkg, entry, item, shape.cases, routes), "");
+  } else if (structured_variants.length > 0) {
     body.push(
       `## Variants <span class="api-count" data-pagefind-ignore>${structured_variants.length}</span>`,
       "",
@@ -1386,6 +1420,25 @@ export async function renderSymbolPage(
       );
     }
     body.push("</div>", "");
+  }
+
+  if (parts.examples.length > 0) {
+    body.push(
+      "## Examples",
+      "",
+      ...parts.examples.map((example) =>
+        resolve_documentation_links(example, pkg, entry, item, routes),
+      ),
+      "",
+    );
+  }
+  if (parts.related.length > 0) {
+    body.push(
+      "## See also",
+      "",
+      resolve_documentation_links(parts.related.join("\n"), pkg, entry, item, routes),
+      "",
+    );
   }
 
   body.push(
@@ -1545,7 +1598,12 @@ export function apiGuideIssues(manifest: PublicApiManifest): string[] {
       issues.push(`API_MEMBER_TASKS: @sheetwrite/core exports no ${name}`);
       continue;
     }
-    const members = new Set(rendered_members(item).map((member) => member.name));
+    // A union's cases are listed by task as members are.
+    const cases = declaration_shape(parseableDeclaration(item)).cases ?? [];
+    const members = new Set([
+      ...rendered_members(item).map((member) => member.name),
+      ...cases.map(({ name }) => name.slice(1, -1)),
+    ]);
     const placed = tasks.flatMap((task) => task.members);
     for (const member of members) {
       if (!placed.includes(member)) issues.push(`API_MEMBER_TASKS: ${name}.${member} has no task`);
