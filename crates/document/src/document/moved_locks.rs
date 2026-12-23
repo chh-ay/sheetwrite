@@ -35,9 +35,8 @@ pub(super) fn resident_after_move(
 /// The part on its own sheet and the part on the target sheet.
 type Parts = [Option<ProtectedRange>; 2];
 
-/// The areas follow as those
-/// of a range without a lock, and the lock is written again for the cell that is the
-/// first one then.
+/// The areas follow as those of a range without a lock, and the lock is written again
+/// for the cell that is the first one then.
 fn locked_range_after_move(
     range: &ProtectedRange,
     lock: &Formula,

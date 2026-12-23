@@ -232,6 +232,32 @@ fn an_edit_is_judged_after_the_ones_before_it() {
     assert_eq!(apply(&mut store, &row).0.status, EditStatus::Changed);
 }
 
+/// No cell has a formula, and the last edit was long ago.
+#[test]
+fn a_lock_and_a_rule_know_the_date_of_the_edit() {
+    let mut store = store();
+    let lock = r#"{"id":"r1","areas":["A1:A2"],"lockedWhen":"=$H1<TODAY()"}"#;
+    let rule = r#"{"id":"v1","areas":["C1"],"alert":{"style":"stop"},"condition":{"formula":"=C1<TODAY()"}}"#;
+    put(
+        &mut store,
+        &[("protectedRange", lock), ("validationRule", rule)],
+    );
+    // Dates of 1900 and of 2064.
+    store.set_number(0, 0, 7, 100.0, 0);
+    store.set_number(0, 1, 7, 60_000.0, 0);
+
+    for last_seen in [0.0, 50.0] {
+        store.volatile_serial = last_seen;
+        let places = |edit: &str, store: &mut CellStore| codes(&check(store, edit));
+
+        let locked = places(&write("Data!A1:A2", "1"), &mut store);
+        assert_eq!(locked, [(ProblemCode::Locked, "Data!A1".to_owned())]);
+        assert_eq!(places(&write("Data!C1", "100"), &mut store), []);
+        let invalid = places(&write("Data!C1", "60000"), &mut store);
+        assert_eq!(invalid, [(ProblemCode::Validation, "Data!C1".to_owned())]);
+    }
+}
+
 #[test]
 fn a_write_of_what_the_cells_hold_changes_nothing() {
     let mut store = store();

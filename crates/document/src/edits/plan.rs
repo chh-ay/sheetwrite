@@ -9,6 +9,7 @@ use crate::cell_block::{BlockCell, BlockSize, CellBlock, CellOffset};
 use crate::change::Change;
 use crate::edits::apply::{EditOptions, OnRefusedCell};
 use crate::edits::cell_input::{CellInput, CellInputs};
+use crate::edits::changed_cells::ChangedCells;
 use crate::edits::closed_cells::closed_ranges;
 use crate::edits::edit::Edit;
 use crate::edits::formula_inputs::{inputs_of_lock, inputs_of_rule};
@@ -37,7 +38,7 @@ pub(super) struct PlannedList {
     /// Those that the workbook hasn't made yet.
     pub(super) changes: Vec<Change>,
     /// The cells of these changes.
-    unmade: Vec<SheetArea>,
+    unmade: ChangedCells,
     pub(super) written_cells: Vec<A1Reference>,
     pub(super) problems: Vec<Problem>,
     pub(super) is_refused: bool,
@@ -83,7 +84,7 @@ impl Planner<'_> {
 
     /// Whether the answer about the edit can depend on changes that aren't made
     /// yet: a lock or a rule for its cells reads what they write.
-    pub(super) fn needs_changes_first(&self, edit: &Edit) -> bool {
+    pub(super) fn needs_changes_first(&mut self, edit: &Edit) -> bool {
         if self.list.unmade.is_empty() {
             return false;
         }
@@ -104,12 +105,10 @@ impl Planner<'_> {
             .iter()
             .flat_map(|rule| inputs_of_rule(self.workbook, sheet_id, rule));
 
-        of_locks.chain(of_rules).any(|inputs| {
-            self.list
-                .unmade
-                .iter()
-                .any(|cells| inputs.can_change_with(cells))
-        })
+        let unmade = &mut self.list.unmade;
+        of_locks
+            .chain(of_rules)
+            .any(|inputs| inputs.can_change_with(unmade))
     }
 
     /// `None` when planning the edit will refuse it.
@@ -204,7 +203,7 @@ impl Planner<'_> {
         }
 
         if self.list.changes.len() > change_count {
-            self.list.unmade.extend(areas);
+            self.list.unmade.add(areas);
         }
         if is_all_there {
             let message = format!("{address} already holds this.");
@@ -244,7 +243,7 @@ impl Planner<'_> {
         }
 
         if self.list.changes.len() > change_count {
-            self.list.unmade.extend(areas);
+            self.list.unmade.add(areas);
         }
         if is_all_there {
             let message = format!("{address} already holds this.");
@@ -524,12 +523,8 @@ impl Planner<'_> {
     }
 
     /// Whether no earlier edit of the list changes something in its cells there.
-    fn is_untouched(&self, area: &SheetArea) -> bool {
-        !self
-            .list
-            .unmade
-            .iter()
-            .any(|earlier| earlier.area.intersects(area.area) && earlier.sheet_id == area.sheet_id)
+    fn is_untouched(&mut self, area: &SheetArea) -> bool {
+        !self.list.unmade.meet(area)
     }
 
     /// Leaves out a write that would change nothing, and returns whether it did.

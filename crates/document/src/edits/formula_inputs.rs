@@ -4,6 +4,7 @@
 use sheetwrite_base::{Area, Axis};
 
 use crate::areas::Areas;
+use crate::edits::changed_cells::ChangedCells;
 use crate::edits::closed_cells::lock_of_each_cell;
 use crate::edits::workbook::{EditedWorkbook, ProtectedWorkbook};
 use crate::formula::Formula;
@@ -101,12 +102,11 @@ fn between(first: Area, last: Area) -> Option<Area> {
 }
 
 impl FormulaInputs {
-    pub(super) fn can_change_with(&self, written: &SheetArea) -> bool {
+    /// `changed` has at least one cell.
+    pub(super) fn can_change_with(&self, changed: &mut ChangedCells) -> bool {
         match self {
             Self::AnyCell => true,
-            Self::Cells(read) => read.iter().any(|cells| {
-                cells.sheet_id == written.sheet_id && cells.area.intersects(written.area)
-            }),
+            Self::Cells(read) => read.iter().any(|cells| changed.meet(cells)),
         }
     }
 }

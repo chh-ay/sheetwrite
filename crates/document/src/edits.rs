@@ -3,6 +3,7 @@
 
 pub(crate) mod apply;
 pub(crate) mod cell_input;
+mod changed_cells;
 mod closed_cells;
 pub(crate) mod edit;
 mod formula_inputs;
