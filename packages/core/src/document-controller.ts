@@ -7,7 +7,7 @@ import {
   markAtomicBatch,
   splitOversizedBlocks,
 } from "./atomic-batch.js";
-import { axisChange, isSwap, placedAtEnds } from "./axis-resize.js";
+import { axisChange, isSwap, placedAtEnds, yieldingRemovals } from "./axis-resize.js";
 import { readBlockArraysOnce } from "./block-ingress.js";
 import { chartTouchesSheet, cloneChartDefinition } from "./chart-definition.js";
 import { findDashboardItem } from "./dashboard.js";
@@ -77,6 +77,8 @@ import {
   incompleteIssue,
   type InverseApplicationOptions,
   TransactionInverses,
+  withoutKeptLines,
+  withPurposeOf,
 } from "./transaction-inverses.js";
 import { preparedHistoryBlock, TransactionPreparation } from "./transaction-preparation.js";
 import type { Column } from "./types/cell.js";
@@ -1512,15 +1514,17 @@ export class DocumentController {
     const applying = { step, way_back: null as HistoryAction | null };
     this.applying_history = applying;
     let outcome: ApplyTransactionResult;
+    let patches: DocumentOp[];
     const preparation = new TransactionPreparation();
     try {
-      const patches = placedAtEnds(
+      const placed = placedAtEnds(
         materializeHistoryAction(step.action, preparation),
         (id, axis) => {
           const sheet = this.sheet_by_id(id);
           return axis === "row" ? sheet?.rowCount : sheet?.columns.length;
         },
       );
+      patches = reason === "undo" ? yieldingRemovals(placed) : placed;
       if (patches.length === 0) return this.history.failed();
 
       const fitted = this.fit_history_patches(patches, preparation);
@@ -1537,7 +1541,9 @@ export class DocumentController {
       return;
     }
 
-    this.history.applied(step.spared ? step.action : null, applying.way_back);
+    const way_back = applying.way_back && withPurposeOf(step.action, applying.way_back);
+    const left = withoutKeptLines(step.action, patches, outcome.transaction.patches);
+    this.history.applied(left ?? (step.spared ? step.action : null), way_back);
     this.options.onHistoryApplied(outcome.transaction.patches, {
       direction: reason,
       name: step.name,

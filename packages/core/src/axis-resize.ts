@@ -409,6 +409,20 @@ function lines_before(index: number, deletion: AxisResize): number {
   return Math.max(0, Math.min(index, deletion.at - deletion.delta) - deletion.at);
 }
 
+/**
+ * The operations of an undo, where the last rows and columns that it takes away give way to what
+ * others wrote there: the rest of the step is still undone. A step that does nothing else keeps
+ * them as they are, so that its refusal names the cell in the way.
+ */
+export function yieldingRemovals(operations: DocumentOp[]): DocumentOp[] {
+  if (operations.every(isResizeOperation)) return operations;
+
+  return operations.map((operation) => {
+    const removes = operation.op === "removeRows" || operation.op === "removeColumns";
+    return removes && operation.atEnd ? { ...operation, automatic: true } : operation;
+  });
+}
+
 /** Someone else's automatic resize, as it applies to a sheet with `length` rows or columns. */
 function settled_resize(operation: ResizeOperation, length: number): ResizeOperation | null {
   const { at } = operation;

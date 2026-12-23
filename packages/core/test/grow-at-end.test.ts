@@ -23,15 +23,16 @@ function make_document() {
     sheets: [sheet("a", "Data"), sheet("b", "Other")],
   });
   const refusals: string[] = [];
+  const replayed: DocumentOp[] = [];
   const controller = new DocumentController({
     store,
     readOnly: () => false,
     epoch: () => 0,
     materializeVirtualColumns: (patches) => patches,
     onMutationRejected: (issues) => refusals.push(...issues.map((issue) => issue.message)),
-    onHistoryApplied: () => {},
+    onHistoryApplied: (operations) => replayed.push(...operations),
   });
-  return { store, controller, refusals };
+  return { store, controller, refusals, replayed };
 }
 
 const cell = (sheet: string, row: number, col: number) => ({ sheet, row, col });
@@ -318,6 +319,94 @@ describe("growing a sheet at its end", () => {
       expect(store.getCell(cell("a", ROWS + 3, 0)).resolved).toBe(1);
       controller.undo();
       expect(store.getCell(cell("a", ROWS + 3, 0)).resolved).toBeNull();
+      controller.destroy();
+      store.dispose();
+    });
+
+    const wide = { sheet: "a", start: { row: ROWS - 1, col: 0 }, end: { row: ROWS + 4, col: 1 } };
+    const pasted: [string, DocumentOp[]][] = [
+      ["cells", [write("a", ROWS - 1, 7), write("a", ROWS + 1, 7)]],
+      [
+        "a range",
+        [
+          {
+            op: "setRange",
+            range: wide,
+            cells: [0, 2].map((rowOffset) => ({
+              rowOffset,
+              colOffset: 0,
+              value: { kind: "literal" as const, value: 7 },
+            })),
+          },
+        ],
+      ],
+    ];
+    const growths: [string, DocumentOp][] = [
+      ["on purpose", { ...grow(ROWS), count: 5 } as DocumentOp],
+      ["automatic", room(ROWS, 5)],
+    ];
+    const cases = pasted.flatMap(([kind, paste]) =>
+      growths.map(([how, growth]) => [kind, how, paste, growth] as const),
+    );
+
+    test.each(cases)(
+      "undo of %s with rows added %s leaves the rows and values of others",
+      (_kind, _how, paste, growth) => {
+        const { store, controller, refusals } = make_document();
+        const read = (row: number) => store.getCell(cell("a", row, 0)).resolved;
+        controller.commit([growth, ...paste], "paste");
+        controller.applyRemoteOperations([
+          { ...growth, at: ROWS + 5, count: 3 } as DocumentOp,
+          write("a", ROWS + 6, 9),
+        ]);
+
+        controller.undo();
+        expect(refusals).toEqual([]);
+        expect([ROWS - 1, ROWS + 1, ROWS + 6].map(read)).toEqual([null, null, 9]);
+        expect(size(store)[0]).toBe(ROWS + 8);
+
+        controller.redo();
+        expect([ROWS - 1, ROWS + 1, ROWS + 6].map(read)).toEqual([7, 7, 9]);
+        expect(size(store)[0]).toBe(ROWS + 8);
+        controller.destroy();
+        store.dispose();
+      },
+    );
+
+    test.each(growths)(
+      "rows added %s that undo kept don't come or go with it later",
+      (_how, growth) => {
+        const { store, controller } = make_document();
+        controller.commit([growth, write("a", ROWS + 1, 7)], "paste");
+        controller.applyRemoteOperations([write("a", ROWS + 4, 9)]);
+        controller.undo();
+        expect(size(store)[0]).toBe(ROWS + 5);
+
+        const above: DocumentOp = { op: "addRows", sheet: "a", at: 0, count: 1 };
+        expect(controller.applyRemoteOperations([above]).status).toBe("applied");
+        controller.redo();
+        expect(store.getCell(cell("a", ROWS + 2, 0)).resolved).toBe(7);
+        controller.undo();
+        expect(store.getCell(cell("a", ROWS + 2, 0)).resolved).toBeNull();
+        expect([size(store)[0], store.getCell(cell("a", ROWS + 5, 0)).resolved]).toEqual([
+          ROWS + 6,
+          9,
+        ]);
+        controller.destroy();
+        store.dispose();
+      },
+    );
+
+    test("rows added on purpose stay so after undo and redo", () => {
+      const { store, controller, replayed } = make_document();
+      controller.commit([grow(ROWS), write("a", ROWS + 1, 7)], "api");
+      controller.applyRemoteOperations([write("b", 0, 1)]);
+      controller.undo();
+      expect(size(store)[0]).toBe(ROWS);
+      replayed.length = 0;
+      controller.redo();
+      expect(size(store)[0]).toBe(ROWS + 10);
+      expect(replayed.filter(({ op }) => op === "addRows")).toEqual([grow(ROWS)]);
       controller.destroy();
       store.dispose();
     });

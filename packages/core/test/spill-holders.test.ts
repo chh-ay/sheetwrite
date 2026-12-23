@@ -26,8 +26,8 @@ const DOWN_HOLDS = [1, 2, 3, "#SPILL!", null];
 
 /**
  * Random stories that once went wrong: marks for the same cell made two edits conflict, a mark or a
- * longer sheet that arrived late replaced a newer one, or a Delete was refused because someone's
- * spill was there.
+ * longer sheet that arrived late replaced a newer one, a Delete was refused because someone's spill
+ * was there, or an undo was refused because others had written below the rows it had added.
  */
 const STORIES: [string, StoryKind, number[]][] = [
   ["two", { people: 2, rows: ROWS, late: false }, [2, 5, 47, 96, 237, 259, 294, 325, 405, 470]],
@@ -36,6 +36,10 @@ const STORIES: [string, StoryKind, number[]][] = [
   ["three, with late messages,", { people: 3, rows: ROWS, late: true }, [30, 119, 120, 430, 845]],
   ["two on a short sheet", { people: 2, rows: 8, late: false }, [4, 331, 488, 494, 588, 648]],
   ["three on a short sheet,", { people: 3, rows: 8, late: true }, [1, 57, 103, 119, 164, 397]],
+  ["two who add rows", { people: 2, rows: 8, late: false, extends: true }, [1, 3, 77, 79]],
+  ["three who add rows", { people: 3, rows: 8, late: false, extends: true }, [1, 4, 33, 38]],
+  ["two who add rows, late,", { people: 2, rows: 8, late: true, extends: true }, [3, 7, 56, 90]],
+  ["three who add rows, late,", { people: 3, rows: 8, late: true, extends: true }, [3, 29, 65]],
 ];
 
 const releases: (() => void)[] = [];
@@ -210,16 +214,20 @@ interface StoryKind {
   rows: number;
   /** Others' versions also arrive one by one, late, and undo works on edits that aren't sent yet. */
   late: boolean;
+  /** People also add rows at the end on purpose, one after the other, and fill them. */
+  extends?: boolean;
 }
 
 const STORY_STEPS = 14;
-const STORY_ROWS = 16;
+/** Values from here on are in rows that someone added on purpose. Each is there once. */
+const ADDED = 1000;
 
 /**
  * Plays random edits, undos and exchanges, where no two people write the same cell, and returns
  * what everyone, the saved workbook and each reopened copy show at the end.
  */
-async function play(seed: number, { people: count, rows, late }: StoryKind): Promise<string[]> {
+async function play(seed: number, kind: StoryKind): Promise<string[]> {
+  const { people: count, rows, late } = kind;
   let state = seed * 7919;
   const pick = (below: number): number => {
     state = (state * 48271) % 2147483647;
@@ -248,8 +256,40 @@ async function play(seed: number, { people: count, rows, late }: StoryKind): Pro
     }
   };
 
+  /** Rows that were added on purpose have to arrive before the next edit: two at once ask for a reload. */
+  const deliver = async (): Promise<void> => {
+    for (const person of people) await person.exchange();
+    for (const who of people.keys()) await receive(who, adapter.sent.length);
+  };
+
+  const extend = (who: number, step: number): void => {
+    const { store } = people[who]!.grid;
+    const at = store.getWorkbook().sheets[0]!.rowCount;
+    const col = pick(2) * count + who;
+    const value = ADDED + step * count + who;
+    const filled: DocumentOp = {
+      op: "set",
+      addr: { sheet: "s1", row: at, col },
+      value: { kind: "literal", value },
+    };
+    people[who]!.grid.applyTransaction({
+      patches: [{ op: "addRows", sheet: "s1", at, count: 1 + pick(3), atEnd: true }, filled],
+    });
+  };
+
+  /** What others wrote in the rows they added, as `who` sees it. */
+  const others_added = (who: number): number[] => {
+    const { store } = people[who]!.grid;
+    const { rowCount: row_count } = store.getWorkbook().sheets[0]!;
+    return Array.from({ length: row_count * columns }, (_, at) => {
+      const addr = { sheet: "s1", row: Math.floor(at / columns), col: at % columns };
+      return addr.col % count === who ? null : store.getCell(addr).resolved;
+    }).filter((value) => typeof value === "number" && value >= ADDED) as number[];
+  };
+
   const steps = ["enter", "enter", "enter", "enter", "enter", "clear", "clear"];
   steps.push("enter", "enter", "undo", "redo", "sync", ...(late ? ["receive", "receive"] : []));
+  if (kind.extends) steps.push("extend", "extend", "extend", "undo", "undo");
   for (let step = 0; step < STORY_STEPS; step += 1) {
     const who = pick(count);
     const person = people[who]!;
@@ -266,9 +306,23 @@ async function play(seed: number, { people: count, rows, late }: StoryKind): Pro
       await person.exchange();
     } else if (action === "receive") {
       await receive(who, 1 + pick(3));
+    } else if (action === "extend") {
+      await deliver();
+      extend(who, step);
+      await deliver();
     } else {
+      if (kind.extends && action === "redo") await deliver();
+      const before = others_added(who);
+      const refused: string[] = [];
+      const stop = person.grid.on("mutation-rejected", ({ issues }) => {
+        refused.push(...issues.map(({ message }) => message));
+      });
       if (action === "undo") person.grid.undo();
       else person.grid.redo();
+      stop();
+      if (kind.extends) expect({ seed, action, refused }).toEqual({ seed, action, refused: [] });
+      expect({ seed, added: others_added(who) }).toEqual({ seed, added: before });
+      if (kind.extends && action === "redo") await deliver();
 
       if (!late) {
         await exchange_all(step);
@@ -278,21 +332,20 @@ async function play(seed: number, { people: count, rows, late }: StoryKind): Pro
   }
 
   // No new edit at the end: it would correct marks that differ, and so hide them.
-  for (const person of people) await person.exchange();
-  for (const who of people.keys()) await receive(who, adapter.sent.length);
+  await deliver();
 
   const view = (
     snapshot_shown: WorkbookSnapshot,
     store: Pick<SheetwriteStore, "getCell"> = opened(snapshot_shown),
   ): string => {
-    const cells = Array.from({ length: STORY_ROWS * columns }, (_, at) => {
+    const { rowCount: row_count, columns: all_columns } = snapshot_shown.sheets[0]!;
+    const cells = Array.from({ length: row_count * columns }, (_, at) => {
       const addr = { sheet: "s1", row: Math.floor(at / columns), col: at % columns };
       return store.getCell(addr).resolved ?? null;
     });
     const holders = (snapshot_shown.sheets[0]?.spillHolders ?? []).map(
       (holder) => `${holder.row},${holder.col}`,
     );
-    const { rowCount: row_count, columns: all_columns } = snapshot_shown.sheets[0]!;
     return JSON.stringify([cells, holders.toSorted(), row_count, all_columns.length]);
   };
 

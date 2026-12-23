@@ -1,6 +1,7 @@
 // What undoes a transaction. Each operation's inverse is read just before that operation applies,
 // so it describes the sheet that undoing the operations after it brings back.
 
+import { axisResize, isAutomaticResize, isResizeOperation } from "./axis-resize.js";
 import type { CapturedInverse, InversePart } from "./history-cells.js";
 import type { HistoryAction } from "./history.js";
 import { UnloadedCells, unloadedCellsIssue, type UnloadedIssue } from "./store/unloaded-cells.js";
@@ -100,4 +101,63 @@ export class TransactionInverses {
 export interface InverseApplicationOptions extends TransactionApplicationOptions {
   /** Filled while the transaction applies. */
   readonly inverses?: TransactionInverses;
+}
+
+/** `action`, which redoes an undo, with the rows and columns that `step` added on purpose. */
+export function withPurposeOf(step: HistoryAction, action: HistoryAction): HistoryAction {
+  const on_purpose = new Set<string>();
+  for (const part of step) {
+    if (part.kind !== "patches") continue;
+    for (const operation of part.patches) {
+      if (!isResizeOperation(operation) || isAutomaticResize(operation)) continue;
+      const { sheet, axis } = axisResize(operation);
+      on_purpose.add(`${axis} ${sheet}`);
+    }
+  }
+
+  if (on_purpose.size === 0) return action;
+
+  return action.map((part) => {
+    if (part.kind !== "patches") return part;
+
+    const patches = part.patches.map((operation) => {
+      if (!isAutomaticResize(operation)) return operation;
+      const { sheet, axis } = axisResize(operation);
+      if (!on_purpose.has(`${axis} ${sheet}`)) return operation;
+
+      const { automatic: _, ...purposeful } = operation;
+      return purposeful as DocumentOp;
+    });
+    return { ...part, patches };
+  });
+}
+
+/**
+ * `action` without the removals of last rows and columns that didn't apply, because others use
+ * them: `asked` is what the action became, and `applied` what is left of it. Null when all applied.
+ */
+export function withoutKeptLines(
+  action: HistoryAction,
+  asked: readonly DocumentOp[],
+  applied: readonly DocumentOp[],
+): HistoryAction | null {
+  const done = applied.filter(isResizeOperation);
+  // A step's resizes keep their order, also where the rest of it is split.
+  const kept = asked.filter(isResizeOperation).map((operation) => {
+    const [next] = done;
+    const is_done =
+      next?.op === operation.op && next.sheet === operation.sheet && next.at === operation.at;
+    if (is_done) done.shift();
+    return !is_done;
+  });
+  if (!kept.includes(true)) return null;
+
+  let at = 0;
+  return action.map((part) => {
+    if (part.kind !== "patches") return part;
+    return {
+      ...part,
+      patches: part.patches.filter((operation) => !isResizeOperation(operation) || !kept[at++]),
+    };
+  });
 }
