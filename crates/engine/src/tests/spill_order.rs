@@ -360,6 +360,12 @@ fn a_spill_over_cells_it_reads_shows_0_typed_and_loaded() {
     }
 }
 
+#[test]
+fn a_spill_may_count_the_rows_of_its_own_cells() {
+    let store = sheet_of(&[("B2", "=ROWS(A2:B3)*SEQUENCE(2)"), ("A1", "=B3+1")]);
+    assert_eq!(shown_at(&store, ["B2", "B3", "A1"]), ["2", "4", "5"]);
+}
+
 /// Each loop closes only through cells that a spill fills. In the third, the
 /// spill also runs because a formula of the loop reads it through OFFSET. The
 /// last column is what the spill shows first, in the loop and after the edit.

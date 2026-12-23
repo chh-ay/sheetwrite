@@ -4,6 +4,7 @@
 use super::waves::{spill_cells, PendingAnchor};
 use super::CIRCULAR_MARK;
 use crate::convert::usize_from_u32;
+use crate::eval::info::reads_own_value;
 use crate::eval::matrix::count_cells_built;
 use crate::eval::place::FormulaOriginGuard;
 use crate::eval::*;
@@ -49,11 +50,17 @@ impl CellStore {
         }
     }
 
-    /// Whether a written reference of the formula `id` meets `cells`.
-    fn reads_written(&self, id: FormulaId, cells: CellRange) -> bool {
+    /// Whether the formula `id` reads the value of one of its `own` cells by a
+    /// written reference.
+    fn reads_written(&self, id: FormulaId, own: CellRange) -> bool {
         self.formula_slots.get(id).is_some_and(|entry| {
-            entry.reads.cells.iter().any(|&cell| cells.contains(cell))
-                || entry.reads.ranges.iter().any(|&read| cells.meets(read))
+            let is_met = entry.reads.cells.iter().any(|&cell| own.contains(cell))
+                || entry.reads.ranges.iter().any(|&read| own.meets(read));
+            is_met
+                && entry
+                    .ast
+                    .as_ref()
+                    .is_some_and(|ast| reads_own_value(ast, own))
         })
     }
 
