@@ -5,6 +5,8 @@
 // process's families, so each one uses families no earlier test loaded.
 import { describe, expect, it } from "bun:test";
 
+import { families } from "@sheetwrite/wasm";
+
 import { isEngineFamilyLoaded } from "../src/engine.js";
 import {
   type ChangeEvent,
@@ -34,6 +36,12 @@ function family_arrival(store: SheetwriteStore): Promise<ChangeEvent> {
     resolve(event);
   });
   return promise;
+}
+
+/** Loads `family` before returning, so that it arrives before any other. */
+function load_now(family: string): void {
+  const loader = families as unknown as { preloadSync(names: readonly string[]): void };
+  loader.preloadSync([family]);
 }
 
 /** The search of a grid over `store`; `found` gets the match count of each answer. */
@@ -176,14 +184,34 @@ describe("engine families", () => {
       const gone_search = search_controller(store, found_when_gone);
       gone_search.search("??", { wholeCell: true });
       gone_search.destroy();
+
+      // A second grid waits too, and one whose Find closes while it waits.
+      const found_by_other: number[] = [];
+      const other_search = search_controller(store, found_by_other);
+      other_search.openSession();
+      other_search.search("??", { wholeCell: true });
+      const found_when_closed: number[] = [];
+      const closed_search = search_controller(store, found_when_closed);
+      closed_search.openSession();
+      closed_search.search("??", { wholeCell: true });
+      closed_search.clearSearch();
+      closed_search.closeSession();
+      const answers_at_close = [...found_when_closed];
       expect(found).toEqual([0]);
       expect(isEngineFamilyLoaded("search")).toBe(false);
+
+      // Another module that arrives first leaves the searches waiting.
+      load_now("database");
+      expect(isEngineFamilyLoaded("search")).toBe(false);
+      expect(found).toEqual([0]);
 
       // The searches asked for it.
       await loadEngineFamilies(["search"]);
       expect(search()).toEqual(before);
       expect(found).toEqual([0, 1]);
+      expect(found_by_other).toEqual([0, 1]);
       expect(found_when_gone).toEqual([0]);
+      expect(found_when_closed).toEqual(answers_at_close);
     } finally {
       store.dispose();
     }

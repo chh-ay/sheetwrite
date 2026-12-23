@@ -1,3 +1,4 @@
+use super::edits::undo_record::block_cells;
 use super::*;
 use crate::cells::StyledCell;
 use crate::transfer::Writer;
@@ -453,16 +454,14 @@ impl CellStore {
             return false;
         };
 
-        let revision = self.edit.next_cell_revision();
-        let snapshot_rect = DirtyRect::of_block(r0, c0, snapshot.rows, snapshot.columns);
-        if let (Some(dirty_revision), Some(rect)) = (revision, snapshot_rect) {
-            if !self.sheets[handle]
-                .cells
-                .prepare_dirty_rect(rect, dirty_revision)
-            {
+        let mode = self.edit.block_mode();
+        if let Some(cells) = block_cells((r0, c0), (snapshot.rows, snapshot.columns)) {
+            let parts = BlockParts::ContentAndStyles;
+            if self.prepare_edit(handle, cells, parts, mode).is_err() {
                 return false;
             }
         }
+        let revision = mode.revision();
 
         // Every id below the pool's length has text, so the default never shows.
         let string_ids: Vec<u32> = (0..snapshot.strings.len())

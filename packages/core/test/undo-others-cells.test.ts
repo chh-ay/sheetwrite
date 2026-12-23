@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 
 import { DocumentController } from "../src/document-controller.js";
-import { initSheetwrite, SheetwriteStore } from "../src/index.js";
+import { initSheetwrite, releaseEngineMemory, SheetwriteStore } from "../src/index.js";
 import { encodeRowOrder } from "../src/row-order.js";
 import type { Range } from "../src/types/coordinates.js";
 import type { DocumentOp } from "../src/types/document.js";
@@ -94,6 +94,28 @@ describe("undo and redo leave a cell alone that someone else has written since",
       ["undo", 1],
       ["redo", 0],
       ["undo", 0],
+    ]);
+  });
+
+  test("also after the engine's memory was released in between", async () => {
+    const { me, peer, controller, value, steps } = open_document();
+    me(type(2, 1, "mine"), type(5, 0, "mine"));
+    me(clear(area(0, 0, 1, 3)));
+    peer(insert_rows(0, 2), type(4, 1, "theirs"));
+    controller.undo();
+    await releaseEngineMemory();
+
+    controller.redo();
+    await releaseEngineMemory();
+    controller.undo();
+    expect([value(2, 0), value(3, 3)]).toEqual(["0,0", "1,3"]);
+    controller.undo();
+    expect([value(4, 1), value(7, 0)]).toEqual(["theirs", "5,0"]);
+    expect(steps).toEqual([
+      ["undo", 0],
+      ["redo", 0],
+      ["undo", 0],
+      ["undo", 1],
     ]);
   });
 

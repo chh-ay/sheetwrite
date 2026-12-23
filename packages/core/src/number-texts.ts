@@ -244,6 +244,15 @@ export class TypedTexts {
   }
 }
 
+/**
+ * What the texts of a host's column of numbers are, or of dates with
+ * `holdsDates`: a kind and a number for each, {@link ENTRY_TEXT} for a text
+ * that doesn't fit.
+ */
+export function readColumnTexts({ text, spans }: CellTexts, holdsDates: boolean): Float64Array {
+  return formatter_with([]).readColumn(text, spans, holdsDates);
+}
+
 const entry_formats = new Map<string, readonly string[]>();
 
 /** The number formats typed text can give a cell of `locale`, which never change. */

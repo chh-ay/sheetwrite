@@ -7,6 +7,7 @@
 // measurement (panels/pivot-fit-widths.ts), so the grid's own chunk carries
 // only this seam.
 
+import type { StepNumber } from "./history.js";
 import type { CellStyle, Column } from "./types/cell.js";
 import type { Range } from "./types/coordinates.js";
 import type { DocumentOp } from "./types/document.js";
@@ -34,21 +35,21 @@ export type FitWidths = (
 
 export interface PivotFitHost {
   /** The token of the undo step the last local commit made; null once anything else changed history. */
-  joinToken(): object | null;
+  joinToken(): StepNumber | null;
   /**
    * Fit the columns of `range`, on the active sheet, to the cells of
    * `range` as `widths` measures them, in the undo step `join` names, or in
    * a step of their own when it cannot join. Does nothing when no width
    * changes.
    */
-  fitColumns(range: Range, join: object | null, widths: FitWidths): void;
+  fitColumns(range: Range, join: StepNumber | null, widths: FitWidths): void;
   /** Commit `patches` in the undo step `join` names, or in one of their own when it cannot join. */
-  commitJoined(patches: DocumentOp[], join: object | null): ApplyTransactionResult;
+  commitJoined(patches: DocumentOp[], join: StepNumber | null): ApplyTransactionResult;
   /**
    * Undo the step `join` names and leave nothing to redo, as Excel's Cancel
    * does; nothing when another step came after it.
    */
-  revertLast(join: object): void;
+  revertLast(join: StepNumber): void;
 }
 
 const hosts = new WeakMap<Grid, PivotFitHost>();

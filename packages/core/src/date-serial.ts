@@ -31,7 +31,7 @@ export const FICTIONAL_LEAP_DAY_SERIAL = 60;
  * Convert a real UTC `Date` to the Excel 1900-system serial. It is the inverse
  * of {@link serialToDate} except for synthetic serial 60, which JavaScript
  * cannot represent as a Date. Construct calendar dates with `Date.UTC(...)`
- * (or via {@link parseDateInput}) to avoid host-timezone shifts.
+ * to avoid host-timezone shifts.
  *
  * @param date - The moment to convert, read in UTC.
  * @returns The serial: 1 is 1900-01-01, and the fraction is the time of day.
@@ -112,75 +112,4 @@ export function componentsToSerial(
   }
 
   return dateToSerial(new Date(ms));
-}
-
-const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
-const ISO_DATETIME = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?$/;
-const SLASH_DATE = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/;
-
-/**
- * Parse a user-typed date string into a serial, or `null` when it is not a date.
- * Accepted forms:
- *
- * - ISO `yyyy-mm-dd` (e.g. `2026-07-06`);
- * - ISO date-time `yyyy-mm-dd hh:mm` or `yyyy-mm-dd hh:mm:ss` (a `T` separator is
- *   also accepted); the fractional serial carries the time;
- * - slash `dd/mm/yyyy` and `mm/dd/yyyy`, disambiguated **conservatively**: if one
- *   component exceeds 12 it must be the day and the layout is unambiguous; when
- *   both are ≤ 12 the value is ambiguous (e.g. `04/05/2026`) and is read as
- *   **mm/dd** — Google Sheets' default (US) locale. Both > 12 is rejected.
- *
- * Anything else (bare numbers, free text) returns `null` so callers can fall back
- * to a text literal.
- *
- * @param raw - Text the user typed, such as `2026-05-04`.
- * @returns The date serial, or `null` when the text is not a date.
- */
-export function parseDateInput(raw: string): number | null {
-  const s = raw.trim();
-
-  const date_time = ISO_DATETIME.exec(s);
-  if (date_time) {
-    return componentsToSerial(
-      Number(date_time[1]),
-      Number(date_time[2]),
-      Number(date_time[3]),
-      Number(date_time[4]),
-      Number(date_time[5]),
-      date_time[6] ? Number(date_time[6]) : 0,
-    );
-  }
-
-  const date = ISO_DATE.exec(s);
-  if (date) {
-    return componentsToSerial(Number(date[1]), Number(date[2]), Number(date[3]), 0, 0, 0);
-  }
-
-  const slash = SLASH_DATE.exec(s);
-  if (slash) {
-    const a = Number(slash[1]);
-    const b = Number(slash[2]);
-    const year = Number(slash[3]);
-
-    let month: number;
-    let day: number;
-    if (a > 12 && b <= 12) {
-      // dd/mm/yyyy — the first field cannot be a month.
-      day = a;
-      month = b;
-    } else if (a <= 12 && b <= 12) {
-      // Ambiguous or mm/dd/yyyy — default to month-first (US locale).
-      month = a;
-      day = b;
-    } else {
-      // b > 12 with a ≤ 12 is mm/dd; anything else (both > 12) is invalid.
-      if (a > 12) return null;
-      month = a;
-      day = b;
-    }
-
-    return componentsToSerial(year, month, day, 0, 0, 0);
-  }
-
-  return null;
 }

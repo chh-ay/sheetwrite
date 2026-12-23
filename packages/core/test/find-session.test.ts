@@ -178,6 +178,8 @@ describe("Find session texts", () => {
         controller.closeSession();
       }
     },
+    // It takes 4 of Bun's 5 seconds in CI's coverage job.
+    30_000,
   );
 
   /**

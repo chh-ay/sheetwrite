@@ -48,6 +48,9 @@ export interface GridControllerHandlers<Id extends RowBridgeId = RowBridgeId> {
   /** Forwarded when a datasource request fails. */
   onDatasourceError?(event: GridEvents["datasource-error"]): void;
 
+  /** Forwarded when texts of the data don't fit their column. */
+  onDataProblem?(problem: GridEvents["data-problem"]): void;
+
   /** Forwarded when the shown rows start or stop waiting on the datasource. */
   onLoadingChange?(event: GridEvents["loading-change"]): void;
 
@@ -190,6 +193,7 @@ export function createGridController<Id extends RowBridgeId = RowBridgeId>(
     grid.on("mutation-rejected", (event) => handlers.onMutationRejected?.(event)),
     grid.on("renderer-fallback", (event) => handlers.onRendererFallback?.(event)),
     grid.on("datasource-error", (event) => handlers.onDatasourceError?.(event)),
+    grid.on("data-problem", (problem) => handlers.onDataProblem?.(problem)),
     grid.on("loading-change", (event) => handlers.onLoadingChange?.(event)),
     grid.on("export-error", (event) => handlers.onExportError?.(event)),
     grid.on("key-bindings-change", (event) => handlers.onKeyBindingsChange?.(event)),

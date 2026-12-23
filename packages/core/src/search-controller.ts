@@ -429,7 +429,7 @@ export class SearchController {
     if (!engine) return false;
 
     if (!engine.hasSearchCode()) {
-      this.go_on_when_code_arrives();
+      this.go_on_when_code_arrives("search");
       return false;
     }
 
@@ -464,7 +464,7 @@ export class SearchController {
     if (!engine) return false;
 
     if (!engine.hasSearchCode()) {
-      this.go_on_when_code_arrives();
+      this.go_on_when_code_arrives("search");
       return false;
     }
 
@@ -472,7 +472,7 @@ export class SearchController {
     // search reads the cells in JavaScript, and the formats go once it does.
     const state = engine.findTextsFormats(sheet, look_in);
     if (state === "loading") {
-      this.go_on_when_code_arrives();
+      this.go_on_when_code_arrives("text");
       return false;
     }
 
@@ -485,13 +485,14 @@ export class SearchController {
   }
 
   /**
-   * Goes on once engine code arrives, the search code or the text family's: with
-   * the session's texts, and with the open search, which JavaScript answered.
-   * The two agree except for `?` on an emoji and percentages above 1e21.
+   * Goes on once the code of `family` arrives: with the session's texts, and
+   * with the open search, which JavaScript answered. The two agree except for
+   * `?` on an emoji and percentages above 1e21.
    */
-  private go_on_when_code_arrives(): void {
+  private go_on_when_code_arrives(family: "search" | "text"): void {
     if (this.stop_family_wait) return;
     this.stop_family_wait = onEngineFamilies(() => {
+      if (!isEngineFamilyLoaded(family)) return;
       this.stop_family_wait?.();
       this.stop_family_wait = null;
 
