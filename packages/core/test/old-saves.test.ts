@@ -342,6 +342,17 @@ test.each(unchecked_formats)("a workbook opens with the format %j", (old, today)
   });
 });
 
+test("a column of 0.8.1 with an empty format keeps its text in the middle", () => {
+  const workbook = with_cells([]);
+  const [sheet] = workbook.sheets;
+  const store = open({
+    ...workbook,
+    sheets: [{ ...sheet, columns: [{ key: "a", header: "A", width: 80, cellStyle: {} }, ...formatted_columns.slice(1)] }],
+  });
+
+  expect(looks_of(store)[0]).toEqual({ verticalAlign: "middle" });
+});
+
 const first_row = { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 0, col: 2 } };
 const old_block = {
   rowCount: 1,

@@ -193,6 +193,21 @@ function upgrade_operation(operation: unknown): unknown {
   }
 }
 
+/** `column` without a format that sets nothing: today that is a plain one, not none. */
+function without_empty_style(column: unknown): unknown {
+  if (!is_fields(column)) return column;
+
+  const { cellStyle: style, ...rest } = column;
+  return is_fields(style) && Object.keys(style).length === 0 ? rest : column;
+}
+
+function upgrade_saved_sheet(sheet: unknown): unknown {
+  if (!is_fields(sheet)) return sheet;
+  return upgrade_sheet(
+    with_field(sheet, "columns", (columns) => upgraded(columns, without_empty_style)),
+  );
+}
+
 /**
  * A workbook, to be checked like any other afterwards. Since 0.9 every saved workbook says
  * what a plain cell looks like, so one that doesn't is old.
@@ -204,7 +219,7 @@ export function upgradeOldSnapshot(snapshot: unknown): unknown {
   if (!is_fields(workbook) || Object.hasOwn(workbook, "plainStyle")) return snapshot;
 
   return {
-    ...with_field(snapshot, "sheets", (sheets) => upgraded(sheets, upgrade_sheet)),
+    ...with_field(snapshot, "sheets", (sheets) => upgraded(sheets, upgrade_saved_sheet)),
     workbook: { ...workbook, plainStyle: OLD_PLAIN_STYLE },
   };
 }
