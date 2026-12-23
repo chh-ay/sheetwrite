@@ -597,10 +597,9 @@ fn sort_by(
     };
     check_sort_work(work, item_count, keys.len())?;
 
-    let read_keys: Vec<Value> = (0..item_count)
+    let key_values: Vec<Value> = (0..item_count)
         .flat_map(|item| keys.iter().map(move |key| key.values.value_at(item)))
         .collect();
-    let key_values: Vec<&Value> = read_keys.iter().collect();
     let descending: Vec<bool> = keys.iter().map(|key| key.is_descending).collect();
     let order = order_by_keys(&key_values, &descending);
 

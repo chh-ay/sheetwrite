@@ -12,10 +12,9 @@ use crate::types::{FormulaError, Value};
 use super::super::range_view::RowReader;
 use super::super::value::compare_values;
 
-/// The hash of UNIQUE item `item`: a row, or a column when `by_col`. A row
-/// is read as one slice, a column value by value. A number hashes `-0` as
-/// `0` and text hashes its text key, so equal numbers and equal texts hash
-/// alike. `text_key` is a buffer that the items of one call share.
+/// The hash of UNIQUE item `item`: a row, or a column when `by_col`. A number
+/// hashes `-0` as `0` and text hashes its text key, so equal numbers and equal
+/// texts hash alike. `text_key` is a buffer that the items of one call share.
 pub(super) fn item_hash(
     array: RowReader<'_>,
     item: usize,
@@ -25,11 +24,11 @@ pub(super) fn item_hash(
     let mut hasher = DefaultHasher::new();
     if by_col {
         for row in 0..array.shape().0 {
-            hash_item_value(array.value(row, item), &mut hasher, text_key);
+            hash_item_value(array.value(row, item).as_ref(), &mut hasher, text_key);
         }
     } else {
         for value in array.row(item) {
-            hash_item_value(Some(value), &mut hasher, text_key);
+            hash_item_value(Some(&value), &mut hasher, text_key);
         }
     }
     hasher.finish()
@@ -76,8 +75,8 @@ pub(super) fn items_equal(
     by_col: bool,
 ) -> Result<bool, FormulaError> {
     if !by_col {
-        for (left, right) in array.row(left_index).iter().zip(array.row(right_index)) {
-            if !item_values_equal(left, right)? {
+        for (left, right) in array.row(left_index).zip(array.row(right_index)) {
+            if !item_values_equal(&left, &right)? {
                 return Ok(false);
             }
         }
@@ -86,7 +85,7 @@ pub(super) fn items_equal(
     for row in 0..array.shape().0 {
         let left = array.value(row, left_index).ok_or(FormulaError::Ref)?;
         let right = array.value(row, right_index).ok_or(FormulaError::Ref)?;
-        if !item_values_equal(left, right)? {
+        if !item_values_equal(&left, &right)? {
             return Ok(false);
         }
     }

@@ -348,7 +348,6 @@ impl CellStore {
         Ok(cells
             .reader()
             .value(row, column)
-            .cloned()
             .unwrap_or(Value::Blank))
     }
 }

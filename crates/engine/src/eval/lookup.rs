@@ -1405,7 +1405,7 @@ impl CellStore {
 
         let cell = CellRange::new(read.sheet, row, column, row, column);
         let matrix = self.eval_range_matrix(cell, pass, at.depth)?;
-        matrix.values.first().cloned().ok_or(FormulaError::Na)
+        Ok(matrix.value(0, 0))
     }
 }
 

@@ -9,6 +9,7 @@ use crate::store::CellStore;
 use crate::types::{CellKey, CellRange, FormulaError, Value};
 
 use super::cells::Cells;
+use super::shape::Extent;
 use super::place::{placed_cell, placed_range};
 use super::{range_view, EvalPass};
 

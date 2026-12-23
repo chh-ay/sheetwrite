@@ -21,7 +21,7 @@ pub(super) struct SortKey {
 /// The order of the items whose keys `values` holds, item after item. `descending`
 /// has one entry for each key of an item.
 #[inline(never)]
-pub(in crate::eval) fn order_by_keys(values: &[&Value], descending: &[bool]) -> Vec<u32> {
+pub(in crate::eval) fn order_by_keys(values: &[Value], descending: &[bool]) -> Vec<u32> {
     if let &[is_descending] = descending {
         if let Some(numbers) = numbers_only(values) {
             return positions_by_number(&numbers, is_descending);
@@ -56,7 +56,7 @@ pub(in crate::eval) fn order_by_keys(values: &[&Value], descending: &[bool]) -> 
     order
 }
 
-fn numbers_only(values: &[&Value]) -> Option<Vec<f64>> {
+fn numbers_only(values: &[Value]) -> Option<Vec<f64>> {
     values
         .iter()
         .map(|value| {

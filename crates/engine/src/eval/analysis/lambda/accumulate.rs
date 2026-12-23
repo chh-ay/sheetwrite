@@ -70,7 +70,7 @@ pub(super) fn reduce(
         let result = if is_array {
             context
                 .body_matrix(body)
-                .map(|matrix| Slot::array(matrix, None))
+                .map(|matrix| Slot::array(&matrix, None))
         } else {
             Ok(Slot::element(context.body_scalar(body), None))
         };

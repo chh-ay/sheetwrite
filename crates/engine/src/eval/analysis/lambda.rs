@@ -887,7 +887,7 @@ impl<'a, 'p> Context<'a, 'p> {
                 if is_array {
                     let depth = self.depth + 1;
                     let cells = self.store.eval_range_matrix(source, self.pass, depth)?;
-                    Slot::array(cells, Some(source))
+                    Slot::array(&cells, Some(source))
                 } else {
                     let value = self
                         .store
@@ -895,11 +895,11 @@ impl<'a, 'p> Context<'a, 'p> {
                     Slot::element(value, Some(source))
                 }
             }
-            Argument::Array(matrix) => Slot::array(matrix, None),
+            Argument::Array(matrix) => Slot::array(&matrix, None),
             Argument::Value(Value::Error(error)) if is_array => return Err(error),
             // The body was shaped for an array here.
             Argument::Value(value) if is_array => {
-                Slot::array(EvalMatrix::new(1, 1, vec![value]), None)
+                Slot::array(&EvalMatrix::new(1, 1, vec![value]), None)
             }
             // The body can handle an error: `LAMBDA(x,IFERROR(x,0))(1/0)` is 0.
             Argument::Value(value) => Slot::element(value, None),

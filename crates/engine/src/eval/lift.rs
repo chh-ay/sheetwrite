@@ -16,6 +16,7 @@ use super::argument::{Argument, Reference};
 use super::array::{ast_produces_array, call_shape, xlookup_returns_array, Shapes};
 use super::branches::{branches_are_lifted, returnable_arguments};
 use super::cells::{calculate_elements, Repeats, Source};
+use super::shape::Extent;
 use super::index::index_selects_whole_axis;
 use super::lookup::integer_arg;
 use super::matrix::{add_text_bytes, count_cells_built, range_from_ast, EvalMatrix};

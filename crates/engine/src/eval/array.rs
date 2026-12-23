@@ -667,7 +667,7 @@ impl CellStore {
         for item in 0..item_count {
             key_values.extend(sort_keys.iter().map(|key| {
                 let (row, column) = position(item, key.line);
-                reader.value(row, column).unwrap_or(&Value::Blank)
+                reader.value(row, column).unwrap_or(Value::Blank)
             }));
         }
         let descending: Vec<bool> = sort_keys.iter().map(|key| key.is_descending).collect();
