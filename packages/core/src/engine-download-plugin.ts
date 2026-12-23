@@ -103,7 +103,8 @@ export function engine_download_plugin(script: "inline" | "file"): EngineDownloa
         const address = address_of(file, path);
         return [
           is_file
-            ? { tag: "script", attrs: { async: true, src: address }, injectTo: "head-prepend" }
+            ? // Not `async`: Safari would run it only after the app's own modules have loaded.
+              { tag: "script", attrs: { src: address }, injectTo: "head-prepend" }
             : { tag: "script", children: engineDownloadScript(address), injectTo: "head-prepend" },
         ];
       },

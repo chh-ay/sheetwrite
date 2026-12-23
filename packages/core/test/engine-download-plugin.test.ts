@@ -81,9 +81,7 @@ describe("the Vite plugin", () => {
     const { tags, emitted } = tags_of("sheet.js", { script: "file", base: "./" });
     const file = "assets/sheetwrite-engine-download-x1.js";
 
-    expect(tags).toEqual([
-      { tag: "script", attrs: { async: true, src: file }, injectTo: "head-prepend" },
-    ]);
+    expect(tags).toEqual([{ tag: "script", attrs: { src: file }, injectTo: "head-prepend" }]);
     // The engine lies beside the script, so its address needs no base.
     expect(emitted).toEqual({
       [file]: `sheetwriteEngineDownload=fetch(new URL("sheetwrite_wasm_bg-abc.wasm",document.currentScript.src)).catch(()=>{})`,
