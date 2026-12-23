@@ -90,7 +90,13 @@ impl Circular {
         &self.spill_loops
     }
 
+    /// Adds a loop, unless it is part of a listed one.
     pub(crate) fn add_spill_loop(&mut self, formulas: Vec<FormulaId>) {
+        let is_in = |listed: &Vec<FormulaId>| formulas.iter().all(|id| listed.contains(id));
+        if self.spill_loops.iter().any(is_in) {
+            return;
+        }
+
         self.spill_loops.push(formulas);
         self.count_change();
     }

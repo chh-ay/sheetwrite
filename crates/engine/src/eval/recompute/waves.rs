@@ -14,9 +14,11 @@
 //!
 //! A loop can be left over from an earlier state of the workbook. So its spills
 //! start once more from empty cells, which no earlier state can influence. If
-//! they are in a loop again, it belongs to the sheet: they show a circular
-//! reference and are settled for the rest of the pass. Each spill thus takes both
-//! steps at most once, and between two such steps the waves are limited.
+//! they are in a loop again, it belongs to the sheet. As in Excel, its formulas
+//! that don't spill then show 0 for the rest of the pass, and its spills run
+//! again with that 0. Spills that form a loop on their own show 0 themselves.
+//! Each step empties a spill for the first time or settles a formula for good,
+//! so there are only so many, and between two of them the waves are limited.
 
 use super::run_spill::EarlyRun;
 use super::spill_loops::{Phase, Swing};
@@ -52,7 +54,7 @@ pub(super) struct SpillSettle {
     pub(super) may_loop: bool,
     /// Spills in a loop that started again from empty cells.
     pub(super) restarted: FormulaBits,
-    /// Spills that show a circular reference.
+    /// Formulas that show 0 for the rest of the pass, because of a loop.
     pub(super) looping: FormulaBits,
     pub(super) swing: Swing,
 }

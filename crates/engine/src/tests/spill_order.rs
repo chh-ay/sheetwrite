@@ -117,15 +117,14 @@ fn after_each_edit_every_formula_shows_what_it_gives_alone() {
             }
             store.commit_sources();
 
-            // Beside a loop, COUNT or IFERROR can read the loop's error, which
-            // its cell doesn't show.
+            // Beside some loops, COUNT or IFERROR can read an error that the
+            // loop's cells don't show.
             let loops = store.circular_references();
+            with_loops += usize::from(!loops.is_empty());
             if store.circular.formulas().is_empty() {
                 let alone = store.check_alone();
                 assert!(alone.wrong.is_empty(), "{:?}\n{inputs:?}", alone.wrong);
                 checked += alone.checked;
-            } else {
-                with_loops += 1;
             }
 
             let mut fresh = sheet_with(&inputs);
@@ -232,17 +231,43 @@ fn readers_of_a_blocked_spill_see_it_once_it_has_room() {
     assert_eq!(read(&store), blocked);
 }
 
-/// Each loop closes only through cells that a spill fills. In the third, the
-/// spill also runs because a formula of the loop reads it through OFFSET.
+/// What Excel shows without iteration, whichever formula was typed last: the
+/// spill keeps its cells, and the formula that closes the loop shows 0.
 #[test]
-fn a_loop_through_a_spill_shows_0_and_is_listed_until_an_edit_ends_it() {
-    let cases: [(&[(&str, &str)], &str, (&str, &str), &str); 4] = [
-        (&[("B4", "=C3:D5*2")], "B4", ("B4", "=D3:E5*2"), "0"),
+fn a_loop_through_a_spill_shows_0_only_beside_the_spill() {
+    let cases = [
+        ("=SEQUENCE(3)+B1*0", "=A2", ["1", "2", "3"]),
+        ("=SEQUENCE(IF(B1=0,3,1))", "=A2", ["1", "2", "3"]),
+        ("=SEQUENCE(2)+B1", "=A2/2", ["1", "2", ""]),
+    ];
+    for (spill, reader, expected) in cases {
+        let typed = [("A1", spill), ("B1", reader)];
+        for order in [[0, 1], [1, 0]] {
+            let mut store = sheet_of(&[]);
+            for (name, input) in order.map(|at| typed[at]) {
+                write(&mut store, cell_named(name), input);
+                store.commit_sources();
+            }
+
+            let spilled = [0, 1, 2].map(|row| shown(&store, 0, row, 0));
+            assert_eq!(spilled, expected, "{spill}, {order:?}");
+            assert_eq!(shown(&store, 0, 0, 1), "0", "{spill}, {order:?}");
+        }
+    }
+}
+
+/// Each loop closes only through cells that a spill fills. In the third, the
+/// spill also runs because a formula of the loop reads it through OFFSET. The
+/// last column is what the spill shows first, in the loop and after the edit.
+#[test]
+fn a_loop_through_a_spill_is_listed_until_an_edit_ends_it() {
+    let cases: [(&[(&str, &str)], &str, (&str, &str), [&str; 2]); 4] = [
+        (&[("B4", "=C3:D5*2")], "B4", ("B4", "=D3:E5*2"), ["0", "0"]),
         (
             &[("A1", "=SEQUENCE(2)*0+B1"), ("B1", "=A2+1")],
             "A1 B1",
             ("B1", "=A3+1"),
-            "1",
+            ["0", "1"],
         ),
         (
             &[
@@ -252,17 +277,17 @@ fn a_loop_through_a_spill_shows_0_and_is_listed_until_an_edit_ends_it() {
             ],
             "C5 B6 C9",
             ("B6", "3"),
-            "1",
+            ["1", "1"],
         ),
         (
             &[("A1", "=SEQUENCE(C9)*0+B1"), ("B1", "=A2+1"), ("C9", "2")],
             "A1 B1",
             ("C9", "1"),
-            "1",
+            ["0", "1"],
         ),
     ];
 
-    for (cells, in_loop, (edited, input), after) in cases {
+    for (cells, in_loop, (edited, input), [during, after]) in cases {
         let mut store = sheet_of(cells);
         let names: Vec<_> = in_loop.split(' ').map(cell_named).collect();
         let mut listed = vec![names.len() as u32];
@@ -276,7 +301,7 @@ fn a_loop_through_a_spill_shows_0_and_is_listed_until_an_edit_ends_it() {
             .iter()
             .find(|(_, formula)| formula.contains("SEQUENCE") || formula.contains("*2"));
         let (row, column) = cell_named(spill.unwrap().0);
-        assert_eq!(shown(&store, 0, row, column), "0", "{cells:?}");
+        assert_eq!(shown(&store, 0, row, column), during, "{cells:?}");
 
         // An edit elsewhere finds the loop again.
         write(&mut store, (13, 9), "1");
