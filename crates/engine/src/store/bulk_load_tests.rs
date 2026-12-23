@@ -1,6 +1,7 @@
 use super::bulk_load::{RowBlock, SheetLoad};
 use super::CellStore;
 use crate::cells::{encode_num, StyledCell, MAX_DENSE_CELLS, MAX_LOCAL_PAGED_CELLS};
+use crate::convert::f64_from_usize;
 use crate::sheet_handle::SheetHandle;
 use crate::types::{KIND_NUMBER, KIND_STRING};
 
@@ -66,7 +67,7 @@ fn a_wide_sheet_with_few_cells_takes_little_memory() {
     const ROWS: usize = 1_200;
     let mut rows = RowBlock::default();
     for column in 0..COLUMNS {
-        rows.push_cell(number(column as f64));
+        rows.push_cell(number(f64_from_usize(column)));
     }
 
     for _ in 0..ROWS - 1 {
