@@ -3,6 +3,8 @@
 import { CellStore, FAMILY_BITS, families, load } from "../loader-node.mjs";
 
 await load();
+// Every formula needs it, and only a formula that was read asks for the family of its function.
+await families.load(["calculation"]);
 const store = new CellStore();
 const sheet = store.addSheet(1, 1);
 const read = (): string | number | undefined => {

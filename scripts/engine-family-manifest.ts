@@ -168,7 +168,8 @@ function closure_entries(
     const parents = [readable, readable.slice(1)]
       .map((text) => CLOSURE_PARENT.exec(text)?.[1])
       .flatMap((parent) => (parent === undefined ? [] : (by_readable.get(parent) ?? [])));
-    if (parents.length > 0 && parents.every((parent) => !primary.has(parent))) {
+    // The maker of a closure without a parent was merged into another function.
+    if ((parents.length > 0 || family === "calculation") && parents.every((parent) => !primary.has(parent))) {
       entries.set(name, family);
     }
   }
@@ -198,7 +199,7 @@ export function familyManifest(
     return reachable(graph, roots, new Set(stops.keys()));
   };
   const guarded = guarded_entries(graph, rules);
-  const entries = new Map([...guarded, ...closure_entries(graph, rules, primary_of(guarded))]);
+  const entries = new Map([...closure_entries(graph, rules, primary_of(guarded)), ...guarded]);
   const primary = primary_of(entries);
 
   // A walk stops at another family's entry: that call is guarded, and the entry's code
