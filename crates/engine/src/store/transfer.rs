@@ -337,6 +337,9 @@ impl CellStore {
             random,
             limits,
             circular,
+            // Of one edit.
+            keeps_spill_holders: _,
+            spill_holder_changes: _,
             bindings: _, // `write_defined_names` and `write_tables` below
             // Rebuilt when needed.
             formula_results: _,

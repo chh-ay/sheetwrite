@@ -43,6 +43,8 @@ export type DocumentRebaseResult =
   | { status: "rebased"; operations: readonly DocumentOp[] }
   | { status: "conflict"; conflict: RebaseConflict };
 
+type SetSpillHolders = Extract<DocumentOp, { op: "setSpillHolders" }>;
+
 type Axis = "row" | "column";
 
 type RestoreOperation = Extract<DocumentOp, { op: "restoreBlock" }>;
@@ -606,6 +608,18 @@ function transform_direct_target(
     case "setChart":
       return transform_chart(operation.chart, operation.sheet, change, operation.op);
 
+    case "setSpillHolders": {
+      if (operation.sheet !== change.sheet) return null;
+      // A mark on a deleted cell is gone with its formula.
+      operation.cells = operation.cells.flatMap((cell) => {
+        const index = transform_index(change.axis === "row" ? cell.row : cell.col, change);
+        if (index === null) return [];
+
+        return [change.axis === "row" ? { ...cell, row: index } : { ...cell, col: index }];
+      });
+      return null;
+    }
+
     case "setSlicer": {
       if (operation.sheet !== change.sheet) return null;
       const anchor = operation.slicer.anchor;
@@ -1118,7 +1132,18 @@ function operation_touches_sheet(operation: DocumentOp, sheet: string): boolean 
   }
 }
 
+/** Marks for different cells, or the same one twice, give the same result in any order. */
+const marks_disagree = (one: SetSpillHolders, other: SetSpillHolders): boolean =>
+  one.sheet === other.sheet &&
+  one.cells.some(({ row, col, holds }) =>
+    other.cells.some((cell) => cell.row === row && cell.col === col && cell.holds !== holds),
+  );
+
 function operations_overlap(local: DocumentOp, remote: DocumentOp): boolean {
+  if (local.op === "setSpillHolders" && remote.op === "setSpillHolders") {
+    return marks_disagree(local, remote);
+  }
+
   const local_ranges = mutation_ranges(local);
   const remote_ranges = mutation_ranges(remote);
   for (const a of local_ranges) {

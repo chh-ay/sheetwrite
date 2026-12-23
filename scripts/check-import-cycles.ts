@@ -437,6 +437,8 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "SheetSplit",
       "SheetVisibility",
       "SnapshotCell",
+      "SpillHolder",
+      "SpillHolderChange",
       "SortKey",
       "ValidationErrorStyle",
       "ValidationPolicy",

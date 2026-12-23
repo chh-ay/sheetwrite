@@ -142,6 +142,7 @@ fn cells_of_object(object: &DocumentObject) -> BTreeSet<CellPos> {
         DocumentObject::Link(link) => cells_of(link.areas.as_slice()),
         DocumentObject::Merge(merge) => cells_of(&[merge.area.area()]),
         DocumentObject::ProtectedRange(range) => cells_of(range.areas.as_slice()),
+        DocumentObject::SpillHolder(holder) => BTreeSet::from([holder.cell]),
         DocumentObject::OnDemand(on_demand) => match on_demand.object() {
             // They float over the cells; `anchor/tests.rs` has their cases.
             OnDemandObject::Picture(_)

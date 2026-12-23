@@ -500,6 +500,15 @@ function plan_sheet_in_place(
     plan,
   );
 
+  // Setting comes last, so a cell marked in both versions keeps its mark.
+  const spill_holders = [
+    ...(current.spillHolders ?? []).map((cell) => ({ ...cell, holds: false })),
+    ...(historical.spillHolders ?? []).map((cell) => ({ ...cell, holds: true })),
+  ];
+  if (spill_holders.length > 0) {
+    plan.additions.push({ op: "setSpillHolders", sheet: id, cells: spill_holders });
+  }
+
   keyed_objects(
     current.charts ?? [],
     historical.charts ?? [],

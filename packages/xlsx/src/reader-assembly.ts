@@ -419,6 +419,7 @@ export function buildWorkbookSheets(
       ...(!source.hasProtection && meta?.protectedRanges
         ? { protectedRanges: structuredClone(meta.protectedRanges) }
         : {}),
+      ...(source.spillHolders.length > 0 ? { spillHolders: [...source.spillHolders] } : {}),
       ...(notes.length > 0 ? { notes } : {}),
       ...(sort_keys.length > 0 ? { sortKeys: sort_keys } : {}),
       ...(sort_state ? { sortState: structuredClone(sort_state) } : {}),

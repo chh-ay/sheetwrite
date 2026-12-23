@@ -88,6 +88,7 @@ export async function parseSheet(
     columnCells: column_cells,
     sharedFormulas: shared_formulas,
     dynamicArrays: dynamic_arrays,
+    spillHolders: spill_holders,
     savedValues: saved_values,
     rowMeta: row_meta,
     outlineLevels: outline_levels,
@@ -350,6 +351,7 @@ export async function parseSheet(
     columnCells: column_cells,
     sharedFormulas: shared_formulas,
     dynamicArrays: dynamic_arrays,
+    spillHolders: spill_holders,
     savedValues: saved_values,
     // Excel freezes panes past the used range, as on an empty sheet with its top row frozen.
     rowCount: Math.max(0, max_row + 1, frozen_rows),

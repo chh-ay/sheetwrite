@@ -36,6 +36,7 @@ mod recursive_names;
 mod reference_operators;
 mod sort_order;
 mod spill;
+mod spill_holders;
 mod storage;
 mod structural;
 mod structural_edit;
