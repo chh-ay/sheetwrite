@@ -60,6 +60,15 @@ export interface EngineModules {
   readonly families: Readonly<Record<EngineFamily, WebAssembly.Module>>;
 }
 
+declare global {
+  /**
+   * The engine download that the page's HTML started, for the loader to take
+   * over; it sets `null` then. `engineDownloadScript` from
+   * `@sheetwrite/core/engine-download` writes the script that sets it.
+   */
+  var sheetwriteEngineDownload: Promise<Response | void> | null | undefined;
+}
+
 /**
  * Whether the WASM module has finished initializing.
  *
