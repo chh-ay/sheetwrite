@@ -267,6 +267,81 @@ describe("growing a sheet at its end", () => {
     store.dispose();
   });
 
+  describe("two people at the same time", () => {
+    const wider = (at: number, keys: string[]): DocumentOp => ({
+      op: "addColumns",
+      sheet: "a",
+      at,
+      columns: keys.map(column),
+      atEnd: true,
+    });
+    const size = (store: SheetwriteStore) => {
+      const sheet = store.getWorkbook().sheets[0]!;
+      return [sheet.rowCount, sheet.columns.map(({ key }) => key).slice(COLUMNS)];
+    };
+
+    test.each([
+      ["both need the same", grow(ROWS), grow(ROWS), ROWS + 10],
+      ["one needs more", grow(ROWS), { ...grow(ROWS), count: 25 } as DocumentOp, ROWS + 25],
+    ])("%s: the sheet gets the larger size, whoever was first", (_name, own, theirs, rows) => {
+      for (const [mine, others] of [
+        [own, theirs],
+        [theirs, own],
+      ] as const) {
+        const { store, controller } = make_document();
+        controller.commit([mine], "api");
+        controller.commit([wider(COLUMNS, ["x", "y"])], "api");
+        const outcome = controller.applyRemoteOperations([others, wider(COLUMNS, ["x"])]);
+        expect(outcome.status).toBe("applied");
+        expect(size(store)).toEqual([rows, ["x", "y"]]);
+        controller.destroy();
+        store.dispose();
+      }
+    });
+
+    test("undo still finds its cells after the same rows came from someone else", () => {
+      const { store, controller } = make_document();
+      controller.commit([grow(ROWS)], "api");
+      controller.commit([write("a", ROWS + 3, 1)], "api");
+      controller.commit([write("a", ROWS + 3, 2)], "api");
+      controller.applyRemoteOperations([grow(ROWS)]);
+      controller.undo();
+      expect(store.getCell(cell("a", ROWS + 3, 0)).resolved).toBe(1);
+      controller.undo();
+      expect(store.getCell(cell("a", ROWS + 3, 0)).resolved).toBeNull();
+      controller.destroy();
+      store.dispose();
+    });
+
+    test("rows that were taken away, or that others have extended, aren't taken twice", () => {
+      const take: DocumentOp = {
+        op: "removeRows",
+        sheet: "a",
+        at: ROWS - 5,
+        count: 5,
+        atEnd: true,
+      };
+      const { store, controller } = make_document();
+      controller.applyRemoteOperations([take]);
+      expect(controller.applyRemoteOperations([take]).status).toBe("applied");
+      expect(size(store)[0]).toBe(ROWS - 5);
+      controller.applyRemoteOperations([grow(ROWS)]);
+      expect(size(store)[0]).toBe(ROWS + 10);
+      controller.applyRemoteOperations([take]);
+      expect(size(store)[0]).toBe(ROWS + 10);
+      controller.destroy();
+      store.dispose();
+    });
+
+    test("an edit on its way keeps its place", () => {
+      const own = [grow(ROWS), write("a", ROWS + 3, 1)];
+      expect(rebaseDocumentOperations(own, [grow(ROWS)])).toEqual({
+        status: "rebased",
+        operations: own,
+      });
+    });
+  });
+
   test("a value of `atEnd` that isn't a boolean is invalid", () => {
     expect(validateDocumentOperationShape(grow(ROWS), "operation")).toEqual([]);
     expect(validateDocumentOperationShape({ ...grow(ROWS), atEnd: "no" }, "operation")).not.toEqual(

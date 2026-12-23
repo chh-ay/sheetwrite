@@ -5,7 +5,8 @@
 // it directly or through `createGrid`; the grid, its controllers and the
 // panels read and write through it.
 
-import { atomicBatchLimits, isAtomicBatch } from "./atomic-batch.js";
+import { atomicBatchLimits, isAtomicBatch, markAtomicBatch } from "./atomic-batch.js";
+import { settledAtEnds } from "./axis-resize.js";
 import { readBlockArraysOnce } from "./block-ingress.js";
 import { chartSourceRanges } from "./chart-definition.js";
 import { dashboardFields } from "./dashboard.js";
@@ -1146,10 +1147,20 @@ export class SheetwriteStore implements Store {
 
   /** Admission, policy, application and notification for one transaction, in that order. */
   private apply_prepared_transaction(
-    tx: Transaction,
+    input: Transaction,
     reason_or_options: CommitReason | InverseApplicationOptions,
     preparation: TransactionPreparation,
   ): ApplyTransactionResult {
+    const options =
+      typeof reason_or_options === "string"
+        ? { commitReason: reason_or_options }
+        : reason_or_options;
+    const source = options.source ?? "local";
+    const tx = source === "remote" ? this.settled_at_ends(input) : input;
+    if (tx.patches.length === 0 && input.patches.length > 0) {
+      return { status: "applied", epoch: this.epoch, transaction: tx };
+    }
+
     // A transaction built and measured by an engine layer carries its resource
     // record; without one, direct callers pay the full payload walk. An
     // engine-built atomic batch is bounded by the batch ceilings instead.
@@ -1165,13 +1176,8 @@ export class SheetwriteStore implements Store {
     const rejected = this.admission_rejection(tx, resource_resolution.result);
     if (rejected) return rejected;
 
-    const options =
-      typeof reason_or_options === "string"
-        ? { commitReason: reason_or_options }
-        : reason_or_options;
     const requested_inverses = options.inverses;
     const commit_reason = options.commitReason ?? "api";
-    const source = options.source ?? "local";
     if (tx.epoch !== undefined && tx.epoch !== this.epoch) {
       return { status: "conflict", expectedEpoch: tx.epoch, actualEpoch: this.epoch };
     }
@@ -1509,6 +1515,18 @@ export class SheetwriteStore implements Store {
     }
 
     return undefined;
+  }
+
+  private settled_at_ends(tx: Transaction): Transaction {
+    const patches = settledAtEnds(tx.patches, (id, axis) => {
+      const sheet = this.engine.sheets.find(id);
+      return axis === "row" ? sheet?.rowCount : sheet?.columns.length;
+    });
+    if (patches === tx.patches) return tx;
+
+    const settled = [...patches];
+    if (isAtomicBatch(tx.patches)) markAtomicBatch(settled);
+    return { ...tx, patches: settled };
   }
 
   /** Every sheet's dimensions now, and where its cells live, for {@link SheetGrowth}. */

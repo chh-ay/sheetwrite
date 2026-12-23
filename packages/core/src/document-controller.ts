@@ -37,6 +37,7 @@ import { itemsOf, PeerItems, type StepItem } from "./history-items.js";
 import {
   type HistoryAction,
   type HistoryDirection,
+  type HistoryPart,
   type HistoryResourceStats,
   type HistoryStep,
   historyStepName,
@@ -98,6 +99,9 @@ import type {
   TransactionResourceLimits,
 } from "./types/transaction.js";
 
+/** A spill with room can feed another one that then needs room too. */
+const GROWTH_ROUNDS_MAX = 16;
+
 export interface ReportedStep extends Pick<HistoryStep, "name" | "shortened"> {
   readonly direction: HistoryDirection;
   /** How many cells it left alone, because someone else has written them since. */
@@ -110,10 +114,10 @@ export interface DocumentControllerOptions {
   epoch: () => number;
   materializeVirtualColumns: (patches: DocumentOp[]) => DocumentOp[];
   /**
-   * The rows and columns to add after `applied` so that each pivot it set
-   * fits its sheet; they apply in the same undo step. Empty when all fit.
+   * The rows and columns to add after `applied` so that each pivot it set and
+   * every spill fits its sheet. Empty when all fit.
    */
-  fitPivotOutputs?: (applied: readonly DocumentOp[]) => DocumentOp[];
+  fitOutputs?: (applied: readonly DocumentOp[]) => DocumentOp[];
   onMutationRejected: (issues: MutationIssue[]) => void;
   onUnloadedRefused?: (issue: UnloadedIssue, reason: CommitReason) => void;
   /**
@@ -318,6 +322,11 @@ export class DocumentController {
       }
 
       const opposite = outcome.status === "applied" && replaced?.take(outcome.transaction.patches);
+      // Someone else's spill can need rows that this step took away.
+      if (outcome.status === "applied") {
+        disposeParts(this.grow_for_outputs(outcome.transaction.patches, reason).inverse ?? []);
+      }
+
       if (!opposite) replaced?.dispose();
       else if (opposite.unread.length > 0) disposeParts(opposite.action);
       else this.applying_history.way_back = opposite.action;
@@ -355,7 +364,7 @@ export class DocumentController {
 
     const applied = outcome.transaction.patches;
     const taken = inverses.take(applied);
-    const grown = this.apply_pivot_growth(applied, reason);
+    const grown = this.grow_for_outputs(applied, reason);
 
     // Earlier steps need this one undone first, which a missing inverse or a deleted sheet with
     // unread cells prevents.
@@ -366,7 +375,8 @@ export class DocumentController {
       return outcome;
     }
 
-    const inverse: HistoryAction = [...grown.inverse, ...taken.action];
+    // The added rows go last: until the edit is back, its output is still in them.
+    const inverse: HistoryAction = [...taken.action, ...grown.inverse];
     const recorded = grown.applied.length > 0 ? [...applied, ...grown.applied] : applied;
     this.history.push(inverse, recorded, historyStepName(reason, applied), join);
 
@@ -547,21 +557,44 @@ export class DocumentController {
     return store.applyTransaction(transaction, options);
   }
 
-  /** Excel grows the sheet for a pivot that runs past its edge, instead of showing #SPILL!. */
-  private apply_pivot_growth(
+  /** In Excel a sheet has room for every pivot and spill, so it grows for them here after an edit. */
+  private grow_for_outputs(
     applied: readonly DocumentOp[],
     reason: CommitReason,
   ): { inverse: HistoryAction | null; applied: readonly DocumentOp[] } {
-    const growth = this.options.fitPivotOutputs?.(applied) ?? [];
-    if (growth.length === 0) return { inverse: [], applied: [] };
-    const inverses = this.inverses("undo");
-    const outcome = this.store_apply(growth, reason, undefined, inverses);
-    if (outcome.status !== "applied") {
-      inverses.dispose();
-      return { inverse: [], applied: [] };
+    const inverse: HistoryPart[] = [];
+    const grown: DocumentOp[] = [];
+    for (let round = 0; round < GROWTH_ROUNDS_MAX; round++) {
+      const growth = this.options.fitOutputs?.(applied) ?? [];
+      if (growth.length === 0) break;
+
+      const admission = this.options.admitTransaction?.(growth);
+      if (admission && !admission.ok) break;
+
+      const inverses = this.inverses("undo");
+      let outcome: ApplyTransactionResult;
+      try {
+        outcome = this.store_apply(growth, reason, undefined, inverses);
+      } catch (error) {
+        admission?.reservation?.cancel();
+        inverses.dispose();
+        throw error;
+      }
+
+      admission?.reservation?.finish(outcome);
+      if (outcome.status !== "applied") {
+        inverses.dispose();
+        break;
+      }
+
+      const { patches } = outcome.transaction;
+      const taken = inverses.take(patches);
+      grown.push(...patches);
+      if (!taken) return { inverse: null, applied: grown };
+      inverse.unshift(...taken.action);
     }
-    const grown = outcome.transaction.patches;
-    return { inverse: inverses.take(grown)?.action ?? null, applied: grown };
+
+    return { inverse, applied: grown };
   }
 
   private read_inverses(operations: readonly DocumentOp[]): CapturedInverse[] {

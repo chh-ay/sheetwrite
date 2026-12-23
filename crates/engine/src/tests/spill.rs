@@ -52,6 +52,26 @@ fn dynamic_arrays_spill_their_results_below_the_anchor() {
 }
 
 #[test]
+fn a_sheet_says_how_large_its_spills_need_it() {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(4, 6);
+    let mut needed = |row, column, source: &str| {
+        store.set_formula(sheet, row, column, source, 0);
+        store.recompute(sheet);
+        store.sheets_without_room()
+    };
+
+    assert_eq!(needed(1, 0, "=SEQUENCE(5)"), []);
+    assert_eq!(needed(1, 0, "=SEQUENCE(9)"), [sheet, 10, 4]);
+    assert_eq!(needed(0, 1, "=SEQUENCE(1,6)"), [sheet, 10, 7]);
+    // Past Excel's last row, and past the most cells of a sheet with the rest.
+    assert_eq!(needed(2, 2, "=SEQUENCE(1048576)"), [sheet, 10, 7]);
+    assert_eq!(needed(2, 3, "=SEQUENCE(1,16381)"), [sheet, 10, 16384]);
+    // Something is in the way of A2.
+    assert_eq!(needed(4, 0, "=1"), [sheet, 6, 16384]);
+}
+
+#[test]
 fn an_obstructed_spill_is_an_error_until_the_obstruction_is_cleared() {
     let (mut store, sheet) = spill_store();
     assert_eq!(string(&store, sheet, 0, 7).as_deref(), Some("#SPILL!"));

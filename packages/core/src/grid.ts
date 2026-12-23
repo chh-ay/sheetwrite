@@ -1153,7 +1153,7 @@ export class GridImpl implements Grid {
       readOnly: () => this.read_only,
       epoch: () => this.store_epoch,
       materializeVirtualColumns: (patches) => this.materialize_virtual_columns(patches),
-      fitPivotOutputs: (applied) => this.fit_pivot_outputs(applied),
+      fitOutputs: (applied) => this.fit_outputs(applied),
       onMutationRejected: (issues) => {
         for (const fn of this.listeners["mutation-rejected"]) fn({ issues });
       },
@@ -5906,24 +5906,33 @@ export class GridImpl implements Grid {
 
   /**
    * The rows and columns that let each pivot `applied` set place its whole
-   * output, up to Excel's sheet limits. A data grid's size comes from its
-   * data, and a dashboard has no cells, so neither grows.
+   * output, and each spill its result, up to Excel's sheet limits. A data
+   * grid's size comes from its data, and a dashboard has no cells, so neither
+   * grows.
    */
-  private fit_pivot_outputs(applied: readonly DocumentOp[]): DocumentOp[] {
+  private fit_outputs(applied: readonly DocumentOp[]): DocumentOp[] {
     if (this.presentation === "data-grid") return [];
     const engine = storeEngine(this.store);
     if (!engine) return [];
-    const sheets = new Set<SheetId>();
-    for (const patch of applied) if (patch.op === "setPivot") sheets.add(patch.sheet);
+
+    const with_pivots = new Set<SheetId>();
+    for (const patch of applied) if (patch.op === "setPivot") with_pivots.add(patch.sheet);
+    const needed = [
+      ...Array.from(with_pivots, (sheet) => ({ sheet, ...engine.pivotExtent(sheet) })),
+      ...engine.sheetsWithoutRoom(),
+    ];
+    if (needed.length === 0) return [];
 
     const growth: DocumentOp[] = [];
-    for (const sheet_id of sheets) {
-      const stored = this.store.getWorkbook().sheets.find((sheet) => sheet.id === sheet_id);
-      if (!stored || isDashboard(stored)) continue;
-      const extent = engine.pivotExtent(sheet_id);
-      const rows = Math.min(extent.rows, EXCEL_ROWS) - stored.rowCount;
+    for (const stored of this.store.getWorkbook().sheets) {
+      if (isDashboard(stored)) continue;
+      const sizes = needed.filter(({ sheet }) => sheet === stored.id);
+      const last_row = Math.max(0, ...sizes.map(({ rows }) => rows));
+      const rows = Math.min(last_row, EXCEL_ROWS) - stored.rowCount;
       if (rows > 0) growth.push(addBlankRows(stored, stored.rowCount, rows));
-      const cols = Math.min(extent.cols, EXCEL_COLUMNS) - stored.columns.length;
+
+      const last_col = Math.max(0, ...sizes.map(({ cols }) => cols));
+      const cols = Math.min(last_col, EXCEL_COLUMNS) - stored.columns.length;
       if (cols > 0) growth.push(addBlankColumns(stored, stored.columns.length, cols));
     }
     return growth;

@@ -1,0 +1,197 @@
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
+
+import {
+  createGridFromSnapshot,
+  type DocumentOp,
+  type Grid,
+  initSheetwrite,
+  MemoryPersistenceAdapter,
+  SheetwriteStore,
+  type WorkbookSnapshot,
+} from "../src/index.js";
+import { SyncCoordinator } from "../src/sync-entry.js";
+import { installCanvasTestStubs } from "../src/testing.js";
+
+const DOCUMENT = "shared";
+const ROWS = 6;
+const COLUMNS = 3;
+
+const releases: (() => void)[] = [];
+
+beforeAll(async () => {
+  await initSheetwrite();
+});
+
+beforeEach(() => {
+  releases.push(installCanvasTestStubs());
+});
+
+afterEach(() => {
+  for (const release of releases.splice(0).reverse()) release();
+});
+
+function enter(row: number, col: number, src: string): DocumentOp {
+  return { op: "set", addr: { sheet: "s1", row, col }, value: { kind: "formula", src } };
+}
+
+function type(row: number, col: number, value: number): DocumentOp {
+  return { op: "set", addr: { sheet: "s1", row, col }, value: { kind: "literal", value } };
+}
+
+function snapshot(): WorkbookSnapshot {
+  return {
+    schemaVersion: 1,
+    documentId: DOCUMENT,
+    version: 0,
+    workbook: { activeSheet: "s1" },
+    sheets: [
+      {
+        id: "s1",
+        name: "Sheet 1",
+        order: 0,
+        rowCount: ROWS,
+        columns: Array.from({ length: COLUMNS }, (_, column) => {
+          const key = `c${column}`;
+          return { key, header: key, width: 80, type: "general" as const };
+        }),
+        cells: [],
+      },
+    ],
+  };
+}
+
+function open_grid(from = snapshot()): Grid {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const grid = createGridFromSnapshot(host, from);
+  releases.push(() => {
+    grid.destroy();
+    host.remove();
+  });
+  return grid;
+}
+
+function size(grid: Grid): [rows: number, columns: number] {
+  const sheet = grid.store.getWorkbook().sheets[0]!;
+  return [sheet.rowCount, sheet.columns.length];
+}
+
+function shown(grid: Pick<Grid, "store">, row: number, col: number): unknown {
+  return grid.store.getCell({ sheet: "s1", row, col }).resolved ?? null;
+}
+
+function commit(grid: Grid, ...patches: DocumentOp[]): void {
+  expect(grid.applyTransaction({ patches }).status).toBe("applied");
+}
+
+describe("a sheet grows for a spill", () => {
+  it("to the rows and columns it needs, in one undo step", () => {
+    const grid = open_grid();
+    commit(grid, enter(1, 1, "=SEQUENCE(9,4)"));
+    expect(size(grid)).toEqual([10, 5]);
+    expect(shown(grid, 9, 4)).toBe(36);
+
+    grid.undo();
+    expect([size(grid), shown(grid, 1, 1)]).toEqual([[ROWS, COLUMNS], null]);
+    grid.redo();
+    expect([size(grid), shown(grid, 9, 4)]).toEqual([[10, 5], 36]);
+  });
+
+  it("also for one that gets longer, and for one that feeds on it", () => {
+    const grid = open_grid();
+    commit(grid, type(0, 0, 2));
+    commit(grid, enter(0, 1, "=SEQUENCE(A1)"));
+    commit(grid, enter(0, 2, "=TRANSPOSE(B1#)"));
+    expect(size(grid)).toEqual([ROWS, 4]);
+
+    commit(grid, type(0, 0, 8));
+    expect(size(grid)).toEqual([8, 10]);
+    expect([shown(grid, 7, 1), shown(grid, 0, 9)]).toEqual([8, 8]);
+  });
+
+  it("but not when something is in its way, or past Excel's last row", () => {
+    const grid = open_grid();
+    commit(grid, type(4, 0, 1), enter(0, 0, "=SEQUENCE(9)"));
+    commit(grid, enter(1, 2, "=SEQUENCE(1048576)"));
+    expect([shown(grid, 0, 0), shown(grid, 1, 2)]).toEqual(["#SPILL!", "#SPILL!"]);
+    expect(size(grid)).toEqual([ROWS, COLUMNS]);
+  });
+
+  it("leaves the values of circular formulas as they were", () => {
+    const grid = open_grid();
+    commit(grid, {
+      op: "setCalculation",
+      calculation: { iterate: true, maxIterations: 1, maxChange: 0 },
+    });
+    commit(grid, enter(0, 0, "=A1+1"));
+    const before = shown(grid, 0, 0);
+    commit(grid, enter(0, 1, "=SEQUENCE(9)"));
+    expect([before, shown(grid, 0, 0)]).toEqual([1, 1]);
+  });
+});
+
+describe("undo beside someone else", () => {
+  it("keeps the rows that hold someone else's value", () => {
+    const grid = open_grid();
+    commit(grid, enter(0, 0, "=SEQUENCE(9)"));
+    grid.applyRemoteOperations([type(7, 1, 5)]);
+    grid.undo();
+    expect([size(grid)[0], shown(grid, 0, 0), shown(grid, 7, 1)]).toEqual([9, null, 5]);
+  });
+
+  it("keeps the rows that someone else's spill needs", () => {
+    const grid = open_grid();
+    commit(grid, enter(0, 0, "=SEQUENCE(9)"));
+    grid.applyRemoteOperations([enter(0, 1, "=SEQUENCE(8)")]);
+    grid.undo();
+    expect([size(grid)[0], shown(grid, 0, 0), shown(grid, 7, 1)]).toEqual([8, null, 8]);
+  });
+});
+
+describe("two people whose spills need more rows", () => {
+  it("get the larger size, keep what they haven't sent, and nobody has to reload", async () => {
+    for (const [first, second] of [
+      [9, 12],
+      [12, 9],
+      [9, 9],
+    ] as const) {
+      const adapter = new MemoryPersistenceAdapter(snapshot());
+      const people = ["alice", "bob"].map((authorId) => {
+        const grid = open_grid();
+        const sync = new SyncCoordinator(grid, adapter, {
+          documentId: DOCUMENT,
+          serverVersion: 0,
+          authorId,
+        });
+        releases.push(() => sync.destroy());
+        return { grid, sync };
+      });
+      const [alice, bob] = people as [(typeof people)[0], (typeof people)[0]];
+      commit(alice.grid, enter(0, 0, `=SEQUENCE(${first})`));
+      commit(bob.grid, enter(0, 1, `=SEQUENCE(${second})`));
+      commit(bob.grid, type(8, 2, 7));
+
+      for (const { sync } of [alice, bob, alice, bob]) {
+        await sync.flush();
+        const { status } = await sync.recoverConflict();
+        expect(["no-conflict", "recovered"]).toContain(status);
+        await sync.flush();
+      }
+      commit(alice.grid, type(5, 2, 1));
+      await alice.sync.flush();
+      await alice.sync.recoverConflict();
+      await alice.sync.flush();
+
+      const saved = SheetwriteStore.fromSnapshot(await adapter.load(DOCUMENT));
+      releases.push(() => saved.dispose());
+      for (const reader of [alice.grid, bob.grid, { store: saved }]) {
+        expect(size(reader as Grid)[0]).toBe(Math.max(first, second));
+        expect([shown(reader, first - 1, 0), shown(reader, second - 1, 1)]).toEqual([
+          first,
+          second,
+        ]);
+        expect(shown(reader, 8, 2)).toBe(7);
+      }
+    }
+  });
+});

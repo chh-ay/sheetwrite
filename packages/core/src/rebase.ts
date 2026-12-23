@@ -203,10 +203,17 @@ function conflict(
 
 /** Whether an operation inserts, deletes, or moves rows or columns, or moves a block of cells. */
 export function changesStructure(operation: DocumentOp): boolean {
-  return isAxisEdit(operation) || operation.op === "moveCells";
+  return (isAxisEdit(operation) && !grows_at_end(operation)) || operation.op === "moveCells";
+}
+
+/** Whether an operation only makes a sheet longer or wider, which moves nothing. */
+function grows_at_end(operation: DocumentOp): boolean {
+  return (operation.op === "addRows" || operation.op === "addColumns") && operation.atEnd === true;
 }
 
 function structural_change(operation: DocumentOp): AxisChange | null {
+  if (grows_at_end(operation)) return null;
+
   switch (operation.op) {
     case "addRows":
       return {

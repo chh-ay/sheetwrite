@@ -3,7 +3,8 @@
 //! installed spills, and the mask of derived spill cells for a window.
 
 use super::*;
-use crate::convert::usize_from_u32;
+use crate::calc::{SHEET_COLS, SHEET_ROWS};
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::spill::SpillRange;
 
 impl CellStore {
@@ -109,7 +110,54 @@ impl CellStore {
     }
 }
 
+/// The most cells of a sheet, counted as rows times columns.
+const SHEET_CELLS_MAX: usize = u32::MAX as usize;
+
+impl CellStore {
+    /// The sheets that are too small for a spill with nothing in its way: the handle of each, and
+    /// the rows and columns it needs. A spill that needs more than a sheet can have is left out, and
+    /// so is a sheet whose rows are still loading.
+    #[must_use]
+    pub fn sheets_without_room(&self) -> Vec<u32> {
+        let mut needed = Vec::new();
+        for (sheet, data) in SheetHandle::enumerate(self.sheets.iter()) {
+            if data.spill.is_empty() || !data.cells.is_fully_loaded() {
+                continue;
+            }
+
+            let size = (data.cells.row_count(), data.cells.n_cols());
+            let larger = data.size_with_spills(|rows, columns| {
+                let cells = rows.checked_mul(columns);
+                rows <= usize_from_u32(SHEET_ROWS)
+                    && columns <= usize_from_u32(SHEET_COLS)
+                    && cells.is_some_and(|count| count <= SHEET_CELLS_MAX)
+            });
+            if larger != size {
+                let (rows, columns) = larger;
+                needed.extend([sheet.raw(), u32_from_usize(rows), u32_from_usize(columns)]);
+            }
+        }
+
+        needed
+    }
+}
+
 impl SheetData {
+    /// The rows and columns with which the sheet has room for its spills. One is left out when the
+    /// size with it doesn't pass `fits`.
+    pub(crate) fn size_with_spills(&self, fits: impl Fn(usize, usize) -> bool) -> (usize, usize) {
+        let mut size = (self.cells.row_count(), self.cells.n_cols());
+        for range in self.spills_without_room() {
+            let rows = size.0.max(usize_from_u32(range.row_end) + 1);
+            let columns = size.1.max(usize_from_u32(range.col_end) + 1);
+            if fits(rows, columns) {
+                size = (rows, columns);
+            }
+        }
+
+        size
+    }
+
     /// The spills that run past the sheet's end and have nothing in their way up to there, row by
     /// row. With enough rows and columns more, each of them fits.
     pub(crate) fn spills_without_room(&self) -> Vec<SpillRange> {

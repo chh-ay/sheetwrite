@@ -402,6 +402,57 @@ function lines_before(index: number, deletion: AxisResize): number {
   return Math.max(0, Math.min(index, deletion.at - deletion.delta) - deletion.at);
 }
 
+/** Someone else's operation at a sheet's end, as it applies to a sheet with `length` rows or columns. */
+function settled_at_end(operation: ResizeOperation, length: number): ResizeOperation | null {
+  const { at } = operation;
+  if (operation.op === "removeRows" || operation.op === "removeColumns") {
+    // More was added after them, or they are gone already.
+    if (at + operation.count > length && at < length) return { ...operation, count: length - at };
+    return at + operation.count === length ? operation : null;
+  }
+
+  if (operation.op === "addRows") {
+    const missing = at + operation.count - length;
+    return missing > 0 ? { ...operation, at: length, count: missing } : null;
+  }
+
+  // Past a gap, the columns before them aren't known, and the store refuses it.
+  if (at > length) return operation;
+  const columns = operation.columns.slice(length - at);
+  return columns.length > 0 ? { ...operation, at: length, columns } : null;
+}
+
+/**
+ * Someone else's `operations`, with those that are `atEnd` as this document needs them: an insert
+ * says how long the sheet has to be at least, so rows that are there already aren't added again.
+ * Everyone gets the same size, whoever was first. `length` as for {@link placedAtEnds}.
+ */
+export function settledAtEnds(
+  operations: readonly DocumentOp[],
+  length: (sheet: SheetId, axis: AxisResize["axis"]) => number | undefined,
+): readonly DocumentOp[] {
+  if (!operations.some((operation) => isResizeOperation(operation) && operation.atEnd)) {
+    return operations;
+  }
+
+  const lengths = new Map<string, number>();
+
+  return operations.flatMap((operation) => {
+    if (!isResizeOperation(operation)) return [operation];
+
+    const { sheet, axis } = axisResize(operation);
+    const key = `${axis} ${sheet}`;
+    const before = lengths.get(key) ?? length(sheet, axis);
+    if (before === undefined) return [operation];
+
+    const settled = operation.atEnd ? settled_at_end(operation, before) : operation;
+    if (settled === null) return [];
+
+    lengths.set(key, before + axisResize(settled).delta);
+    return [settled];
+  });
+}
+
 /**
  * `operations` with each one that is `atEnd` placed at the end its sheet has by
  * then. A stored step can lie elsewhere, because a peer has added rows since.

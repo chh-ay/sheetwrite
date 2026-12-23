@@ -51,17 +51,11 @@ pub(super) fn make_room_for_spills(
 
 /// The size a sheet needs for its spills, and how many cells that adds: at most `spare`.
 fn size_with_spills(data: &SheetData, spare: usize) -> (SheetSize, usize) {
-    let size = size_of(data);
-    let mut needed = size;
-    for range in data.spills_without_room() {
-        let mut larger = needed;
-        larger.reach(range.row_end, range.col_end);
-        if larger.cells() - size.cells() <= spare {
-            needed = larger;
-        }
-    }
-
-    (needed, needed.cells() - size.cells())
+    let before = size_of(data).cells();
+    let (rows, columns) = data
+        .size_with_spills(|rows, columns| SheetSize { rows, columns }.cells() - before <= spare);
+    let needed = SheetSize { rows, columns };
+    (needed, needed.cells() - before)
 }
 
 fn grow(

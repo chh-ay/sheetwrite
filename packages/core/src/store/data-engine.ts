@@ -621,6 +621,8 @@ export class StoreDataEngine {
   /** Set by {@link refuse} while one operation applies. */
   private refusal: string | null = null;
   private own_edit = false;
+  /** Whether the transaction being applied has more than one operation. */
+  private has_other_operations = false;
   /** Whether an undo, a redo or someone else's edit applies now: all did apply once before. */
   private is_replay = false;
 
@@ -1978,6 +1980,20 @@ export class StoreDataEngine {
       });
     }
     return outputs;
+  }
+
+  /** The size each sheet needs for its spills, for those that are too small. */
+  sheetsWithoutRoom(): { sheet: SheetId; rows: number; cols: number }[] {
+    const numbers = this.wasm.sheetsWithoutRoom();
+    const needed: { sheet: SheetId; rows: number; cols: number }[] = [];
+    for (let at = 0; at < numbers.length; at += 3) {
+      const sheet = this.sheetIdOfHandle(numbers[at]!);
+      // A data source says how long its sheet is.
+      if (sheet === undefined || this.isPaged(sheet)) continue;
+      needed.push({ sheet, rows: numbers[at + 1]!, cols: numbers[at + 2]! });
+    }
+
+    return needed;
   }
 
   /**
@@ -3580,6 +3596,7 @@ export class StoreDataEngine {
     this.validation_reads_cache?.invalidate();
     this.list_drafts = new ListDrafts();
     this.own_edit = ownEdit;
+    this.has_other_operations = patches.length > 1;
     this.keeps_spill_holders = keepsSpillHolders;
     this.is_replay = replayPivotSources;
     const changes: ChangeEvent["changes"] | null = captureChanges ? [] : null;
@@ -4061,7 +4078,7 @@ export class StoreDataEngine {
         const applied = patch.atEnd
           ? this.wasm.resizeRows(handle, patch.at)
           : this.edited_lines(this.wasm.removeRows(handle, patch.at, patch.count));
-        if (!applied) return patch.atEnd ? this.refuse_filled(patch) : false;
+        if (!applied) return patch.atEnd ? this.keep_filled(patch) : false;
 
         meta.rowCount -= patch.count;
         this.rebase_sheet_axis(patch.sheet, "row", deleteRemap(patch.at, patch.count), {
@@ -4154,7 +4171,7 @@ export class StoreDataEngine {
         const applied = patch.atEnd
           ? this.wasm.resizeColumns(handle, patch.at)
           : this.edited_lines(this.wasm.removeCols(handle, patch.at, patch.count));
-        if (!applied) return patch.atEnd ? this.refuse_filled(patch) : false;
+        if (!applied) return patch.atEnd ? this.keep_filled(patch) : false;
 
         meta.columns.splice(patch.at, patch.count);
         this.rebase_sheet_axis(patch.sheet, "column", deleteRemap(patch.at, patch.count), {
@@ -5201,6 +5218,14 @@ export class StoreDataEngine {
    */
   private forbid(broken: boolean, message: string): boolean {
     return broken && this.own_edit && !this.refuse(message);
+  }
+
+  /**
+   * The last rows or columns stay when one of them holds data. An edit that takes nothing else away
+   * is refused then; the undo of a larger one, such as a paste, still takes back the rest.
+   */
+  private keep_filled(patch: Extract<DocumentOp, { op: "removeRows" | "removeColumns" }>): false {
+    return this.has_other_operations ? false : this.refuse_filled(patch);
   }
 
   /** Refuses to take away the sheet's last rows or columns, and names a cell there that holds data. */

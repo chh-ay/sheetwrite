@@ -136,6 +136,14 @@ impl CellStore {
         self.0.blocked_spill_ranges(sheet)
     }
 
+    /// The sheets that are too small for their spills, three numbers each: the handle, and the
+    /// rows and columns with which every spill that fits in an Excel sheet has room.
+    #[wasm_bindgen(js_name = sheetsWithoutRoom)]
+    #[must_use]
+    pub fn sheets_without_room(&self) -> Vec<u32> {
+        self.0.sheets_without_room()
+    }
+
     /// Row-major mask aligned with render-window layout; `1` marks a derived
     /// spill cell and deliberately excludes the anchor.
     #[wasm_bindgen(js_name = spillDerivedMask)]

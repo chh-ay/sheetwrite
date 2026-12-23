@@ -29,10 +29,10 @@ const DOWN_HOLDS = [1, 2, 3, "#SPILL!", null];
  * arrived late replaced a newer one, or a Delete was refused because someone's spill was there.
  */
 const STORIES: [string, StoryKind, number[]][] = [
-  ["two", { people: 2, late: false }, [2, 5, 47, 96, 237, 259, 294, 325, 405, 470]],
-  ["three", { people: 3, late: false }, [2, 282]],
-  ["two, with late messages,", { people: 2, late: true }, [7, 30]],
-  ["three, with late messages,", { people: 3, late: true }, [30, 120, 845]],
+  ["two", { people: 2, rows: ROWS, late: false }, [2, 5, 47, 96, 237, 259, 294, 325, 405, 470]],
+  ["three", { people: 3, rows: ROWS, late: false }, [2, 282]],
+  ["two, with late messages,", { people: 2, rows: ROWS, late: true }, [7, 30]],
+  ["three, with late messages,", { people: 3, rows: ROWS, late: true }, [30, 120, 845]],
 ];
 
 const releases: (() => void)[] = [];
@@ -58,7 +58,7 @@ function clear(row: number, col: number): DocumentOp {
   return { op: "clearRange", range: { sheet: "s1", start: at, end: at }, contents: true };
 }
 
-function snapshot(columns = COLUMNS): WorkbookSnapshot {
+function snapshot(columns = COLUMNS, rows = ROWS): WorkbookSnapshot {
   return {
     schemaVersion: 1,
     documentId: DOCUMENT,
@@ -69,7 +69,7 @@ function snapshot(columns = COLUMNS): WorkbookSnapshot {
         id: "s1",
         name: "Sheet 1",
         order: 0,
-        rowCount: ROWS,
+        rowCount: rows,
         columns: Array.from({ length: columns }, (_, column) => {
           const key = `c${column}`;
           return { key, header: key, width: 80, type: "general" as const };
@@ -203,6 +203,8 @@ class MailingAdapter extends MemoryPersistenceAdapter {
 
 interface StoryKind {
   people: number;
+  /** Of the sheet. With 8, most spills need more. */
+  rows: number;
   /** Others' versions also arrive one by one, late, and undo works on edits that aren't sent yet. */
   late: boolean;
 }
@@ -214,7 +216,7 @@ const STORY_ROWS = 16;
  * Plays random edits, undos and exchanges, where no two people write the same cell, and returns
  * what everyone, the saved workbook and each reopened copy show at the end.
  */
-async function play(seed: number, { people: count, late }: StoryKind): Promise<string[]> {
+async function play(seed: number, { people: count, rows, late }: StoryKind): Promise<string[]> {
   let state = seed * 7919;
   const pick = (below: number): number => {
     state = (state * 48271) % 2147483647;
@@ -222,15 +224,15 @@ async function play(seed: number, { people: count, late }: StoryKind): Promise<s
   };
 
   const columns = 2 * count;
-  const adapter = new MailingAdapter(snapshot(columns));
+  const adapter = new MailingAdapter(snapshot(columns, rows));
   const people = Array.from({ length: count }, (_, at) =>
-    client(adapter, `person ${at}`, snapshot(columns)),
+    client(adapter, `person ${at}`, snapshot(columns, rows)),
   );
   const received = people.map(() => 0);
 
   const exchange_all = async (value: number): Promise<void> => {
     for (const [col, person] of people.entries()) {
-      const addr = { sheet: "s1", row: 26, col };
+      const addr = { sheet: "s1", row: Math.min(26, rows - 1), col };
       person.enter({ op: "set", addr, value: { kind: "literal", value } });
       await person.exchange();
     }
@@ -287,7 +289,8 @@ async function play(seed: number, { people: count, late }: StoryKind): Promise<s
     const holders = (snapshot_shown.sheets[0]?.spillHolders ?? []).map(
       (holder) => `${holder.row},${holder.col}`,
     );
-    return JSON.stringify([cells, holders.toSorted()]);
+    const { rowCount: row_count, columns: all_columns } = snapshot_shown.sheets[0]!;
+    return JSON.stringify([cells, holders.toSorted(), row_count, all_columns.length]);
   };
 
   return [
