@@ -53,7 +53,7 @@ const MALFORMED: readonly [string, Uint8Array, XlsxWorkbookOptions, RegExp][] = 
     "a worksheet whose declared size is wrong",
     with_wrong_size(numbers_xlsx(), "xl/worksheets/sheet1.xml"),
     {},
-    /inflated size mismatch/,
+    /does not have its declared size in xl\/worksheets\/sheet1\.xml/,
   ],
   [
     "a snapshot larger than the import size limit",
@@ -69,7 +69,7 @@ const MALFORMED: readonly [string, Uint8Array, XlsxWorkbookOptions, RegExp][] = 
       ],
     }),
     {},
-    /cell reference A0 is invalid/,
+    /impossible address in xl\/worksheets\/sheet1\.xml/,
   ],
   [
     "two defined names that differ only in case",

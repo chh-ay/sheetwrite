@@ -293,7 +293,13 @@ impl CellStore {
         }
     }
 
-    fn write_block(&mut self, sheet: SheetHandle, area: Area, block: &CellBlock) {
+    /// Needs reserved room, and then it can't fail.
+    pub(in crate::store) fn write_block(
+        &mut self,
+        sheet: SheetHandle,
+        area: Area,
+        block: &CellBlock,
+    ) {
         let first = place(area.first());
         let size = block.size();
         let mut sources = FxHashMap::default();
@@ -386,27 +392,22 @@ impl CellStore {
         block: &CellBlock,
         offset: CellOffset,
     ) -> (StyledCell, Option<FormulaEntry>) {
-        let (row, column) = (usize_from_u32(place.0), usize_from_u32(place.1));
-        let held = self.sheets.get(sheet.index()).map(|data| {
-            let index = data.cells.index(row, column);
-            (
-                data.cells.loaded_source_at(row, column),
-                data.cells.style_at(index),
-                data.formulas.get(place, &self.formula_slots).cloned(),
-            )
-        });
-        let (held_source, held_style, held_formula) = held.unwrap_or((None, 0, None));
         let own_style = block.styles().and_then(|styles| styles.style(offset));
-        let style = own_style.unwrap_or(held_style);
+        let style = own_style.unwrap_or_else(|| self.held_style(sheet, place));
 
         let Some(content) = block.content().and_then(|all| all.cell(offset)) else {
-            let (kind, payload) = held_source.unwrap_or((KIND_EMPTY, 0));
+            let data = &self.sheets[sheet];
+            let held = data
+                .cells
+                .loaded_source_at(usize_from_u32(place.0), usize_from_u32(place.1));
+            let (kind, payload) = held.unwrap_or((KIND_EMPTY, 0));
             let cell = StyledCell {
                 kind,
                 payload,
                 style,
             };
-            return (cell, held_formula);
+            let formula = data.formulas.get(place, &self.formula_slots);
+            return (cell, formula.cloned());
         };
 
         let mut source = None;

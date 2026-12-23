@@ -1,5 +1,5 @@
 import { heapStats } from "bun:jsc";
-import { beforeAll, describe, expect, it, spyOn } from "bun:test";
+import { beforeAll, describe, expect, it } from "bun:test";
 
 import {
   type CellValue,
@@ -18,7 +18,6 @@ import { deflateSync, strToU8, unzipSync, Zip, ZipDeflate, type ZipInputFile } f
 
 import { xlsxAddon } from "../src/index.js";
 import { createCodecContext } from "../src/resources.js";
-import { sheetwriteWorkbookBackend } from "../src/workbook.js";
 import { storedEntryFromBytes, validateStoredEntry, writeZip, ZipReader } from "../src/zip.js";
 import { FIXED_ZIP_TIME, rawXlsx, rawZip, worksheet } from "./raw-opc.js";
 import { book, cellsOf, patchEntries, sheet, sheetAt } from "./workbook-fixtures.js";
@@ -83,9 +82,6 @@ const CHUNK_BYTES = 8 * 1024;
 const stored_workbook = (sheet_xml: string) =>
   new Blob([new Uint8Array(rawXlsx({ sheets: [{ xml: sheet_xml }], compressionLevel: 0 }))]);
 
-/** A snapshot cell and its value object: the representation import must return. */
-const OUTPUT_OBJECTS_PER_CELL = 2;
-const PER_CELL_SLACK = 0.25;
 const FIXED_OBJECT_SLACK = 20_000;
 
 function live_objects(): number {
@@ -215,32 +211,23 @@ describe("XLSX streaming", () => {
         `split ${split}`,
       ).rejects.toMatchObject({
         code: "xlsx-import-failed",
-        message: expect.stringMatching(/DTDs and entities are forbidden/),
+        message: expect.stringMatching(/declares a document type/),
       });
     }
   });
 
-  it("accepts or rejects a long character reference the same way at every chunk split", async () => {
-    for (const [reference, accepted] of [
-      [`&#${"0".repeat(27)}65;`, true],
-      [`&#${"0".repeat(40)}65;`, false],
-    ] as const) {
+  it("reads a long character reference the same way at every chunk split", async () => {
+    for (const reference of [`&#${"0".repeat(27)}65;`, `&#${"0".repeat(40)}65;`]) {
       const body = `<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>${reference}</t></is></c></row></sheetData>`;
       const offset = worksheet(`<!---->${body}`).indexOf(reference);
       for (const split of [0, 1, Math.floor(reference.length / 2), reference.length - 1]) {
         const xml = worksheet(`<!--${"p".repeat(CHUNK_BYTES - split - offset)}-->${body}`);
         expect(xml.indexOf(reference), `split ${split}`).toBe(CHUNK_BYTES - split);
-        const result = fromXlsxWorkbookFile(stored_workbook(xml));
-        if (accepted) {
-          expect(sheetAt(await result).cells[0]?.cells[0]?.value, `split ${split}`).toEqual({
-            kind: "literal",
-            value: "A",
-          });
-        } else {
-          await expect(result, `split ${split}`).rejects.toMatchObject({
-            code: "xlsx-import-failed",
-          });
-        }
+        const imported = await fromXlsxWorkbookFile(stored_workbook(xml));
+        expect(sheetAt(imported).cells[0]?.cells[0]?.value, `split ${split}`).toEqual({
+          kind: "literal",
+          value: "A",
+        });
       }
     }
   });
@@ -255,7 +242,7 @@ describe("XLSX streaming", () => {
     ]);
   });
 
-  it("keeps one object representation per cell when the worksheet ends", async () => {
+  it("holds no object per cell when the worksheet ends", async () => {
     const row_count = 20_000;
     const columns = ["A", "B", "C", "D"];
     const rows = Array.from(
@@ -285,12 +272,8 @@ describe("XLSX streaming", () => {
     });
 
     expect(sheetAt(imported).cells[0]?.cells).toHaveLength(cells);
-    expect(at_worksheet_end).toBeGreaterThan(before);
-    // Each output cell is two objects, a cell and its value. A second per-cell
-    // record or a retained row tree adds at least one more object per cell.
-    expect(at_worksheet_end - before).toBeLessThan(
-      cells * (OUTPUT_OBJECTS_PER_CELL + PER_CELL_SLACK) + FIXED_OBJECT_SLACK,
-    );
+    expect(at_worksheet_end).toBeGreaterThan(0);
+    expect(at_worksheet_end - before).toBeLessThan(FIXED_OBJECT_SLACK);
   });
 });
 
@@ -512,8 +495,7 @@ describe("ZIP deflate", () => {
   });
 });
 
-/** Worksheets of 64 KiB or less, by the size that the archive declares, are parsed in one step. */
-const ONE_STEP_PARSE_BYTES = 64 * 1024;
+const SHEET_BYTES = 64 * 1024;
 const SHEET_PART = "xl/worksheets/sheet1.xml";
 const SMALL_SHEET_DATA =
   '<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>hello</t></is></c><c r="B1"><v>42</v></c></row></sheetData>';
@@ -537,81 +519,49 @@ function sized_package(size: number, body = SMALL_SHEET_DATA): Uint8Array {
   return rawXlsx({ sheets: [{ xml }] });
 }
 
-// The archive controls the declared size, so each limit must hold on both sides of the boundary.
-describe.each([ONE_STEP_PARSE_BYTES, ONE_STEP_PARSE_BYTES + 1])(
-  "at a declared worksheet size of %d bytes",
-  (size) => {
-    it("reads the cells on the path that the size selects", async () => {
-      const buffered = spyOn(ZipReader.prototype, "read");
-      try {
-        // This file's codec, directly: the spy watches this module's ZipReader, and the
-        // installed add-on may come from another copy of the package in the test run.
-        const cells = JSON.stringify(
-          sheetAt(await sheetwriteWorkbookBackend.fromXlsxWorkbook(sized_package(size))).cells,
-        );
-        expect(cells).toContain('"hello"');
-        expect(cells).toContain("42");
-        const sheet_reads = buffered.mock.calls.filter(([part]) => part === SHEET_PART);
-        expect(sheet_reads.length).toBe(size > ONE_STEP_PARSE_BYTES ? 0 : 1);
-      } finally {
-        buffered.mockRestore();
-      }
-    });
+describe("the limits of a worksheet", () => {
+  it("enforces XML depth and entry size limits", async () => {
+    const depth = createCodecContext("import").limits.maxXmlDepth + 1;
+    const cases: [string, string, Record<string, number>][] = [
+      ["maxXmlDepth", `${SMALL_SHEET_DATA}${"<a>".repeat(depth)}${"</a>".repeat(depth)}`, {}],
+      [
+        "maxEntryUncompressedBytes",
+        SMALL_SHEET_DATA,
+        { maxEntryUncompressedBytes: SHEET_BYTES - 1 },
+      ],
+    ];
 
-    it("enforces XML depth, text, element and entry size limits", async () => {
-      const depth = createCodecContext("import").limits.maxXmlDepth + 1;
-      const rows = Array.from(
-        { length: 100 },
-        (_, index) => `<row r="${index + 1}"><c r="A${index + 1}"><v>1</v></c></row>`,
-      );
-      const wide_row = Array.from(
-        { length: 100 },
-        (_, index) => `<c r="${colToA1(index)}1"><v>1</v></c>`,
-      );
-      const cases: [string, string, Record<string, number>][] = [
-        ["maxXmlDepth", `${SMALL_SHEET_DATA}${"<a>".repeat(depth)}${"</a>".repeat(depth)}`, {}],
-        [
-          "maxXmlTextBytes",
-          `<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>${letters(2_000)}</t></is></c></row></sheetData>`,
-          { maxXmlTextBytes: 1_999 },
-        ],
-        // The other parts of this package have far fewer elements than the limit.
-        [
-          "maxXmlElements",
-          `<sheetData><row r="1">${wide_row.join("")}</row></sheetData>`,
-          { maxXmlElements: 100 },
-        ],
-        ["maxEntryUncompressedBytes", SMALL_SHEET_DATA, { maxEntryUncompressedBytes: size - 1 }],
-      ];
-      for (const [resource, body, resource_limits] of cases) {
-        await expect(
-          fromXlsxWorkbook(sized_package(size, body), { resourceLimits: resource_limits }),
-          resource,
-        ).rejects.toMatchObject({
-          resource,
-        });
-      }
-      // A row's elements are released once it is read, so only one row counts.
-      const many_rows = await fromXlsxWorkbook(
-        sized_package(size, `<sheetData>${rows.join("")}</sheetData>`),
-        { resourceLimits: { maxXmlElements: 100 } },
-      );
-      expect(sheetAt(many_rows).rowCount).toBeGreaterThanOrEqual(100);
-    });
+    for (const [resource, body, resource_limits] of cases) {
+      await expect(
+        fromXlsxWorkbook(sized_package(SHEET_BYTES, body), { resourceLimits: resource_limits }),
+        resource,
+      ).rejects.toMatchObject({ resource });
+    }
+  });
 
-    it("rejects worksheet data longer or shorter than the declared size", async () => {
-      for (const actual of [size + 1, size - 1]) {
-        const archive = patchEntries(sized_package(actual), ({ view, central, local, name }) => {
-          if (name !== SHEET_PART) return;
-          view.setUint32(central + CENTRAL_UNCOMPRESSED_SIZE, size, true);
-          view.setUint32(local + LOCAL_UNCOMPRESSED_SIZE, size, true);
-        });
-        await expect(fromXlsxWorkbook(archive)).rejects.toThrow(
-          actual > size
-            ? `inflated size exceeds declaration for ${SHEET_PART}`
-            : `inflated size mismatch for ${SHEET_PART}`,
-        );
-      }
-    });
-  },
-);
+  it("doesn't count its cells as XML elements", async () => {
+    const cells = Array.from(
+      { length: 200 },
+      (_, index) => `<c r="${colToA1(index)}1"><v>1</v></c>`,
+    );
+    const imported = await fromXlsxWorkbook(
+      sized_package(SHEET_BYTES, `<sheetData><row r="1">${cells.join("")}</row></sheetData>`),
+      { resourceLimits: { maxXmlElements: 100 } },
+    );
+
+    expect(cellsOf(imported)).toHaveLength(200);
+  });
+
+  it("rejects worksheet data longer or shorter than the declared size", async () => {
+    for (const actual of [SHEET_BYTES + 1, SHEET_BYTES - 1]) {
+      const archive = patchEntries(sized_package(actual), ({ view, central, local, name }) => {
+        if (name !== SHEET_PART) return;
+        view.setUint32(central + CENTRAL_UNCOMPRESSED_SIZE, SHEET_BYTES, true);
+        view.setUint32(local + LOCAL_UNCOMPRESSED_SIZE, SHEET_BYTES, true);
+      });
+      await expect(fromXlsxWorkbook(archive)).rejects.toThrow(
+        `does not have its declared size in ${SHEET_PART}`,
+      );
+    }
+  });
+});

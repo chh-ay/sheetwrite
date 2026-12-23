@@ -155,27 +155,50 @@ impl NameId {
     }
 }
 
-/// A sheet-qualified cell whose sheet is not one of this workbook's: an
-/// external link, a missing sheet, or standalone syntax. It keeps the
-/// written sheet text so the formula writes back exactly.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct DetachedCellRef {
-    pub(crate) sheet: UnresolvedSheetRef,
-    pub(crate) row: u32,
-    pub(crate) column: u32,
-    pub(crate) flags: RefFlags,
+/// A use of a defined name, and the sheet that qualifies it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct NameUse {
+    pub(crate) name: NameId,
+    /// The sheet of `Sheet2!Rate`, which reads the name as a formula on that
+    /// sheet does. [`SheetHandle::NONE`] for `Rate`, read for the formula's
+    /// own sheet.
+    pub(crate) sheet: SheetHandle,
 }
 
-/// A sheet-qualified range whose sheet is not one of this workbook's; see
-/// [`DetachedCellRef`].
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct DetachedRangeRef {
+impl NameUse {
+    pub(crate) const fn unqualified(name: NameId) -> Self {
+        Self {
+            name,
+            sheet: SheetHandle::NONE,
+        }
+    }
+}
+
+/// A reference to a sheet that is not one of this workbook's: a missing sheet,
+/// a linked workbook's, or any sheet in a formula parsed without a workbook.
+/// It keeps the written sheet name, so the formula writes back exactly.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct DetachedRef {
     pub(crate) sheet: UnresolvedSheetRef,
-    pub(crate) row_start: u32,
-    pub(crate) col_start: u32,
-    pub(crate) row_end: u32,
-    pub(crate) col_end: u32,
-    pub(crate) flags: RangeFlags,
+    /// What it names on that sheet: [`Ast::Cell`], [`Ast::Range`] or
+    /// [`Ast::Name`].
+    pub(crate) target: Ast,
+}
+
+impl DetachedRef {
+    /// The name it uses with its sheet, as written (`'Q1 Plan'!Rate`); `None`
+    /// for a cell or a range.
+    pub(crate) fn written_name(&self) -> Option<String> {
+        let Ast::Name(name) = &self.target else {
+            return None;
+        };
+
+        let mut written = String::new();
+        write_sheet_name(&self.sheet.name, self.sheet.quoted, &mut written);
+        written.push('!');
+        written.push_str(name);
+        Some(written)
+    }
 }
 
 /// The name of the [`UnknownCall`] that runs a LAMBDA value, `f(2)` or
@@ -259,20 +282,21 @@ pub(crate) enum Ast {
     /// A name the store does not bind: as parsed, a LET or LAMBDA name, or
     /// a defined name before binding.
     Name(Box<str>),
-    /// A use of a defined name, bound to its id in the store's name table.
-    /// It reads the name's definition for its formula's sheet through the
-    /// table (`NameScope::read`), defined yet or not. The flag records
+    /// A use of a defined name, bound to its id in the store's name table and,
+    /// when a sheet qualifies it, to that sheet. It reads the name's
+    /// definition through the table (`NameScope::read`), defined yet or not.
+    /// The flag records
     /// whether the name evaluates to an array there, so shape checks need no
     /// name table (`store::names::shapes`).
-    DefinedName(NameId, bool),
+    DefinedName(NameUse, bool),
     /// A table reference that no table of the workbook binds.
     UnresolvedStructured(Box<WrittenTableRef<'static>>),
     Structured(StructuredRef),
     Cell(u32, u32, RefFlags),
-    SheetCell(Box<DetachedCellRef>),
+    /// Boxed, as few formulas have one.
+    Detached(Box<DetachedRef>),
     AbsCell(SheetRef, u32, u32, RefFlags),
     Range(u32, u32, u32, u32, RangeFlags),
-    SheetRange(Box<DetachedRangeRef>),
     AbsRange(SheetRef, u32, u32, u32, u32, RangeFlags),
     /// Boxed: a span holds two sheet names and its handles, which would
     /// otherwise grow every node of every formula.
@@ -562,10 +586,9 @@ impl Ast {
             | Self::UnresolvedStructured(_)
             | Self::Structured(_)
             | Self::Cell(..)
-            | Self::SheetCell(_)
+            | Self::Detached(_)
             | Self::AbsCell(..)
             | Self::Range(..)
-            | Self::SheetRange(_)
             | Self::AbsRange(..)
             | Self::SheetSpan(_)
             | Self::InvalidRef
@@ -620,10 +643,9 @@ impl Ast {
             | Self::UnresolvedStructured(_)
             | Self::Structured(_)
             | Self::Cell(..)
-            | Self::SheetCell(..)
+            | Self::Detached(_)
             | Self::AbsCell(..)
             | Self::Range(..)
-            | Self::SheetRange(..)
             | Self::AbsRange(..)
             | Self::SheetSpan(_)
             | Self::InvalidRef
@@ -681,10 +703,9 @@ impl Ast {
             | Self::UnresolvedStructured(_)
             | Self::Structured(_)
             | Self::Cell(..)
-            | Self::SheetCell(..)
+            | Self::Detached(_)
             | Self::AbsCell(..)
             | Self::Range(..)
-            | Self::SheetRange(..)
             | Self::AbsRange(..)
             | Self::SheetSpan(_)
             | Self::InvalidRef
@@ -731,15 +752,11 @@ impl Ast {
                 out.add_payload(bytes, bytes);
                 reference.heap_memory_stats(out);
             }
-            Self::SheetCell(reference) => {
-                let bytes = size_of::<DetachedCellRef>();
+            Self::Detached(reference) => {
+                let bytes = size_of::<DetachedRef>();
                 out.add_payload(bytes, bytes);
                 add_string_memory(&reference.sheet.name, out);
-            }
-            Self::SheetRange(reference) => {
-                let bytes = size_of::<DetachedRangeRef>();
-                out.add_payload(bytes, bytes);
-                add_string_memory(&reference.sheet.name, out);
+                reference.target.heap_memory_stats(out);
             }
             Self::SheetSpan(span) => add_sheet_span_memory(span, out),
             Self::Func(_, arguments, _) => add_ast_slice_memory(arguments, out),

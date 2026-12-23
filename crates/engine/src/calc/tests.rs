@@ -124,7 +124,7 @@ fn heap_memory_stats_accounts_text_name_and_structured_ref_shapes() {
         ("name", Ast::Name("Total".to_owned().into()), 5),
         (
             "defined name",
-            Ast::DefinedName(NameId::at(0).unwrap(), false),
+            Ast::DefinedName(NameUse::unqualified(NameId::at(0).unwrap()), false),
             0,
         ),
         (
@@ -160,31 +160,18 @@ fn heap_memory_stats_accounts_cell_and_range_reference_shapes() {
     for (label, ast, logical_bytes) in [
         (
             "sheet cell",
-            Ast::SheetCell(Box::new(DetachedCellRef {
-                sheet: UnresolvedSheetRef {
-                    name: "Data".to_owned(),
-                    quoted: false,
-                },
-                row: 0,
-                column: 0,
-                flags: RefFlags::default(),
-            })),
-            size_of::<DetachedCellRef>() + 4,
+            parse("=Data!A1").unwrap(),
+            size_of::<DetachedRef>() + 4,
         ),
         (
             "sheet range",
-            Ast::SheetRange(Box::new(DetachedRangeRef {
-                sheet: UnresolvedSheetRef {
-                    name: "Data".to_owned(),
-                    quoted: false,
-                },
-                row_start: 0,
-                col_start: 0,
-                row_end: 1,
-                col_end: 1,
-                flags: RangeFlags::default(),
-            })),
-            size_of::<DetachedRangeRef>() + 4,
+            parse("=Data!A1:B2").unwrap(),
+            size_of::<DetachedRef>() + 4,
+        ),
+        (
+            "sheet name",
+            parse("=Data!Rate").unwrap(),
+            size_of::<DetachedRef>() + 8,
         ),
         (
             "absolute cell",

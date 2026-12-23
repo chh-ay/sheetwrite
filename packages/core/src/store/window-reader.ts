@@ -270,6 +270,8 @@ export class StoreWindowReader {
     private wasm: CellStore,
     private readonly sheets: SheetRegistry,
     private readonly styles: StyleDictionary,
+    /** Loads the engine code that calls so far asked for. */
+    private readonly load_missing_code: () => void,
   ) {
     // Colour scales, data bars, icon sets and the formula rules' formulas
     // start loading with the document, so they usually arrive before the
@@ -670,6 +672,8 @@ export class StoreWindowReader {
     this.merge_hyperlink_styles(overlay, sheet);
     this.merge_pivot_formats(overlay, sheet);
 
+    // Only reading a rule shows which engine families its formula needs.
+    if (has_cond_rules) this.load_missing_code();
     if (has_cond_rules && decoded.condMatches.length > 0) {
       this.merge_cond_matches(sheet, decoded, conditional_values, window_styles);
     }

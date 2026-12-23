@@ -14,6 +14,7 @@ pub(crate) use paged::UnsavedCell;
 pub(crate) use paged::TAKEN_BACK;
 use paged::{PagedCell, PagedStorage};
 
+mod filled;
 mod paged;
 mod run;
 mod structural;

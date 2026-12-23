@@ -40,7 +40,7 @@ pub(crate) fn ast_calls_subtotal(ast: &Ast, names: NameScope<'_>) -> bool {
         Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => calls(inner),
         Ast::Chain(chain, _) => chain.operands().any(calls),
         Ast::LetSlot { expression, .. } => calls(expression),
-        Ast::DefinedName(id, _) => names.facts(*id).has(NameFacts::CALLS_SUBTOTAL),
+        Ast::DefinedName(used, _) => names.facts(*used).has(NameFacts::CALLS_SUBTOTAL),
         _ => false,
     }
 }

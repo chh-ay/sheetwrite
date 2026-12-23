@@ -179,15 +179,14 @@ fn can_be_reference(ast: &Ast, names: NameScope<'_>) -> bool {
     match ast {
         Ast::Cell(..)
         | Ast::AbsCell(..)
-        | Ast::SheetCell(_)
+        | Ast::Detached(_)
         | Ast::Range(..)
         | Ast::AbsRange(..)
-        | Ast::SheetRange(_)
         | Ast::Structured(_)
         | Ast::Parameter { .. }
         | Ast::InvalidRef => true,
-        Ast::DefinedName(id, _) => {
-            let name = names.read(*id);
+        Ast::DefinedName(used, _) => {
+            let name = names.read(*used);
             name.range().is_some()
                 || name
                     .with_formula(|formula| can_be_reference(formula, names))
@@ -347,16 +346,14 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
     ) -> Argument {
         match argument {
-            Ast::InvalidRef | Ast::SheetCell(_) | Ast::SheetRange(_) => {
-                Argument::error(FormulaError::Ref)
-            }
+            Ast::InvalidRef | Ast::Detached(_) => Argument::error(FormulaError::Ref),
 
             // Its table has no such rows; `range_from_ast` found the others.
             Ast::Structured(reference) => Argument::range(reference.cells()),
 
             Ast::LetSlot { expression, .. } => self.eval_argument(expression, at.deeper(), pass),
-            Ast::DefinedName(id, _) => {
-                let formula = self.name_scope(at.sheet).read(*id).placed_formula();
+            Ast::DefinedName(used, _) => {
+                let formula = self.name_scope(at.sheet).read(*used).placed_formula();
                 match formula {
                     Some(expression) => self.eval_argument(&expression, at.deeper(), pass),
                     None => self.eval_computed(argument, at, pass),

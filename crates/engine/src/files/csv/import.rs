@@ -202,12 +202,19 @@ impl LoadedFile {
 
     /// `sheet` holds nothing yet and is at least as large as [`Self::size`];
     /// `styles` has the store's style of each [`EntryFormat`].
-    pub fn attach(self, store: &mut CellStore, sheet: SheetHandle, styles: &[u32]) {
+    pub fn attach(
+        self,
+        store: &mut CellStore,
+        sheet: SheetHandle,
+        styles: &[u32],
+    ) -> Result<(), LoadRefusal> {
         let CellSink { load, formulas, .. } = self.cells;
-        load.attach(store, sheet, styles);
+        load.attach(store, sheet, styles)?;
         for formula in formulas {
             store.enter_file_formula(sheet, formula);
         }
+
+        Ok(())
     }
 }
 

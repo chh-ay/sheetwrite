@@ -508,8 +508,9 @@ impl Aggregator {
         // defines.
         let written_name = if let Ast::Name(name) = expression {
             Some(name.to_ascii_uppercase())
-        } else if let Ast::DefinedName(id, _) = expression {
-            Some(names.spelling(*id).to_ascii_uppercase())
+        } else if let Ast::DefinedName(used, _) = expression {
+            let is_bare = used.sheet.is_none();
+            is_bare.then(|| names.spelling(used.name).to_ascii_uppercase())
         } else {
             None
         };

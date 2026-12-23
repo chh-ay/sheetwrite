@@ -136,12 +136,9 @@ pub(crate) struct FormulaRule {
 pub(crate) fn same_across_row(ast: &Ast) -> bool {
     match ast {
         Ast::Cell(.., flags) | Ast::AbsCell(.., flags) => flags.col_abs(),
-        Ast::SheetCell(reference) => reference.flags.col_abs(),
+        Ast::Detached(reference) => same_across_row(&reference.target),
         Ast::Range(.., flags) | Ast::AbsRange(.., flags) => {
             flags.start.col_abs() && flags.end.col_abs()
-        }
-        Ast::SheetRange(reference) => {
-            reference.flags.start.col_abs() && reference.flags.end.col_abs()
         }
         Ast::SheetSpan(span) => span.flags.start.col_abs() && span.flags.end.col_abs(),
         Ast::Func(Func::Column | Func::Cell | Func::Indirect, ..)

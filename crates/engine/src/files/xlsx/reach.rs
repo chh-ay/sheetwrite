@@ -14,7 +14,7 @@ use crate::types::CellRange;
 const WHOLE_RANGE_CELLS_MAX: u64 = 100_000;
 
 /// A tenth of what the store holds for all sheets together. The rest is for rows to come.
-const BLANK_CELLS_MAX: usize = 2_000_000;
+pub(super) const BLANK_CELLS_MAX: usize = 2_000_000;
 
 /// The size that each sheet of the store needs for the formulas that read it.
 pub(super) struct Reach {

@@ -1,3 +1,4 @@
+import { movedCellBounds } from "./operation-facts.js";
 import { normalizedRange } from "./store/ranges.js";
 import type { CellAddress, Range } from "./types/coordinates.js";
 import type { DocumentOp } from "./types/document.js";
@@ -70,12 +71,12 @@ export class MutationRevisionIndex {
         case "setBlock":
         case "restoreBlock":
         case "permuteRows":
+        case "clearRange":
+        case "setRangeStyle":
           this.rectangles.push({ range: normalizedRange(operation.range), revision });
           break;
-        case "clearRange":
-          if (operation.contents ?? true) {
-            this.rectangles.push({ range: normalizedRange(operation.range), revision });
-          }
+        case "moveCells":
+          for (const range of movedCellBounds(operation)) this.rectangles.push({ range, revision });
           break;
       }
     }

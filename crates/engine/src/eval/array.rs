@@ -284,7 +284,7 @@ impl CellStore {
                     EvalAt::new(sheet, depth + 1),
                     pass,
                 ),
-            Ast::InvalidRef => Err(FormulaError::Ref),
+            Ast::InvalidRef | Ast::Detached(_) => Err(FormulaError::Ref),
             // An array argument shares its values with the call frame, so a
             // row step over it copies none.
             Ast::Parameter { depth, index, .. } => {
@@ -360,8 +360,8 @@ impl CellStore {
                 };
                 return self.eval_let_slot_array(name, sheet, pass, depth);
             }
-            Ast::DefinedName(id, _) => {
-                let read = self.name_scope(sheet).read(*id);
+            Ast::DefinedName(used, _) => {
+                let read = self.name_scope(sheet).read(*used);
                 if read.range().is_none() {
                     return read
                         .with_formula(|expression| self.eval_array(expression, sheet, pass, depth))

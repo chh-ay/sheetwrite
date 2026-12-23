@@ -1,10 +1,8 @@
 //! Copies of a range that can be put back or sent elsewhere.
 
-use sheetwrite_engine::SheetHandle;
 use wasm_bindgen::prelude::*;
 
 use crate::cell_store::CellStore;
-use crate::javascript::{javascript_error, JavaScriptBytes};
 
 /// The saved formulas and spill anchors of one range, in a compact form you
 /// can serialize. Offsets are row-major and sorted.
@@ -12,53 +10,16 @@ use crate::javascript::{javascript_error, JavaScriptBytes};
 #[derive(Debug)]
 pub struct SourceSnapshot(pub(crate) sheetwrite_engine::SourceSnapshot);
 
-/// A copy of one rectangle of cells for undo history, used only by the store that made it.
+/// A copy of one rectangle of cells, to put back or to compare.
 ///
 /// Your app may keep this object in undo history, but it is not part of the
-/// saved document. Its text lives in its own dictionary, apart from the store's
-/// string pool. Formula text is written out when the copy is taken, so history
-/// needs no record of sheet names.
+/// saved document. Later changes of the store don't change it.
 #[wasm_bindgen]
 #[derive(Debug)]
 pub struct RangeSnapshot(pub(crate) sheetwrite_engine::RangeSnapshot);
 
 #[wasm_bindgen]
 impl CellStore {
-    /// Rebuilds a range snapshot from the bytes `exportMemoryState` wrote, for
-    /// the range that starts at row `row_start`, column `col_start` of `sheet`.
-    /// Throws when the bytes are not a valid range transfer.
-    #[wasm_bindgen(js_name = importRangeMemoryState)]
-    pub fn import_range_memory_state(
-        &self,
-        bytes: js_sys::Uint8Array,
-        sheet: u32,
-        row_start: u32,
-        col_start: u32,
-    ) -> Result<RangeSnapshot, JsError> {
-        let handle = SheetHandle::from_raw(sheet);
-        let source = JavaScriptBytes(bytes);
-
-        self.0
-            .read_range_memory(&source, handle, row_start, col_start)
-            .map(RangeSnapshot)
-            .map_err(javascript_error)
-    }
-
-    /// Each cell payload of `snapshot` read as a number, row-major. Only
-    /// number and boolean cells give meaningful values, and typed errors,
-    /// whose number is their error slot.
-    #[wasm_bindgen(js_name = snapshotNumbers)]
-    pub fn snapshot_numbers(&self, snapshot: &RangeSnapshot) -> Vec<f64> {
-        self.0.snapshot_numbers(&snapshot.0)
-    }
-
-    /// The text of each cell of `snapshot`, row-major; an empty string for a
-    /// cell without text.
-    #[wasm_bindgen(js_name = snapshotTexts)]
-    pub fn snapshot_texts(&self, snapshot: &RangeSnapshot) -> Vec<String> {
-        self.0.snapshot_texts(&snapshot.0)
-    }
-
     /// Capture only the formulas of a rectangle. The returned opaque object is
     /// compact in formula count, not cell count.
     #[wasm_bindgen(js_name = captureSources)]
@@ -134,15 +95,39 @@ impl CellStore {
     ) -> bool {
         self.0.restore_range(sheet, r0, c0, &snapshot.0)
     }
+
+    /// The number of each cell of `snapshot`, column by column, as in
+    /// [`RangeSnapshot::kinds`]: 0 or 1 for a boolean, the error slot for a typed
+    /// error, and 0 for the other kinds.
+    #[wasm_bindgen(js_name = snapshotNumbers)]
+    pub fn snapshot_numbers(&self, snapshot: &RangeSnapshot) -> Vec<f64> {
+        snapshot.0.numbers()
+    }
+
+    /// The text of each cell of `snapshot`, column by column; empty for a cell
+    /// without text.
+    #[wasm_bindgen(js_name = snapshotTexts)]
+    pub fn snapshot_texts(&self, snapshot: &RangeSnapshot) -> Vec<String> {
+        snapshot.0.texts()
+    }
 }
 
 #[wasm_bindgen]
 impl RangeSnapshot {
-    /// Transfer packed scalars and the local dictionary, never JS cell patches.
+    /// The snapshot as bytes, for `fromMemoryState` and for the comparison of
+    /// versions. The layout can change with every release.
     #[wasm_bindgen(js_name = exportMemoryState)]
     #[must_use]
     pub fn export_memory_state(&self) -> Vec<u8> {
-        self.0.export_memory_state()
+        self.0.to_bytes()
+    }
+
+    /// Throws when the bytes don't come from `exportMemoryState` of this release.
+    #[wasm_bindgen(js_name = fromMemoryState)]
+    pub fn from_memory_state(bytes: &[u8]) -> Result<Self, JsError> {
+        sheetwrite_engine::RangeSnapshot::from_bytes(bytes)
+            .map(Self)
+            .ok_or_else(|| JsError::new("invalid range snapshot"))
     }
 
     /// Packed `[row, column]` pairs, relative to the range's first cell, of the
@@ -172,6 +157,10 @@ impl RangeSnapshot {
     /// counts it against its memory budget.
     #[wasm_bindgen(js_name = byteLength)]
     #[must_use]
+    #[expect(
+        clippy::missing_const_for_fn,
+        reason = "wasm-bindgen can't export a const function"
+    )]
     pub fn byte_length(&self) -> usize {
         self.0.byte_length()
     }

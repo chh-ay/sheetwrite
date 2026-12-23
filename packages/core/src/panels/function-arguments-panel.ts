@@ -7,6 +7,7 @@
 import { h } from "../dom.js";
 import type { EditDraftChannel } from "../edit-draft.js";
 import { EDIT_SURFACE_ATTRIBUTE } from "../editor-textarea.js";
+import { onEngineFamilies } from "../engine.js";
 import { analyzeFormula } from "../formula-analysis.js";
 import { previewLine } from "../formula-preview-text.js";
 import {
@@ -336,9 +337,12 @@ export function functionArgumentsPanel(grid: Grid, options: FunctionArgumentsOpt
       covers.observe(panel);
     }
     show();
+    // The code of a function can arrive after its first preview.
+    const stop_families = onEngineFamilies(schedule_results);
 
     return () => {
       stop();
+      stop_families();
       covers?.disconnect();
       clearTimeout(preview_timer);
       if (frame !== null) frame.style.top = frame_top;

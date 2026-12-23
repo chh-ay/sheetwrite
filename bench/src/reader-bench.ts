@@ -217,7 +217,6 @@ interface CellSnapshotHandle {
   free(): void;
 }
 interface RangeSnapshotHandle {
-  byteLength(): number;
   kinds(): Uint8Array;
   free(): void;
 }
@@ -918,7 +917,7 @@ function build_reader_cases(store: Engine): ReaderCase[] {
         MAIN_COLUMNS,
       );
       if (snapshot === undefined) throw new Error("captureRange returned nothing");
-      sink.number(snapshot.byteLength());
+      // Not its `byteLength`: each engine keeps the cells in its own layout.
       sink.integers(snapshot.kinds());
       sink.numbers(store.snapshotNumbers(snapshot));
       snapshot.free();

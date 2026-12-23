@@ -3,10 +3,11 @@
 // the new name, as Excel rewrites them. The store applies the rewrite when
 // it renames the sheet; the document controller records what an undo needs.
 
+import { getEngine } from "./engine.js";
 import { rewriteRuleFormulas, ruleFormulaRestores } from "./rule-formulas.js";
 import { renameSheetReferences } from "./sheet-reference.js";
 import type { SheetId } from "./types/coordinates.js";
-import type { DocumentOp, Sheet } from "./types/document.js";
+import type { DocumentOp, Sheet, Workbook } from "./types/document.js";
 
 /**
  * Write the name `to` where a rule formula of `sheets` names the sheet
@@ -28,17 +29,28 @@ export function renameSheetInRules(
 }
 
 /**
- * The operations that give the rule formulas of `sheets` back their text
- * once the sheet is called `from` again. Renaming back writes the name as a
- * reference spells it; these restore what the author wrote, such as
- * `'data'!A1` for `Data!A1`.
+ * The operations that give defined names and rule formulas back their text
+ * once the sheet is called `from` again, where the rename there and back
+ * writes another one: `Data!A1` for `'data'!A1`, and for a reference that
+ * was waiting for a sheet called `to`.
  */
-export function renamedSheetRestores(
-  sheets: readonly Sheet[],
-  from: string,
-  to: string,
-): DocumentOp[] {
-  return sheets.flatMap((owner) =>
-    ruleFormulaRestores(owner, (formula) => renameSheetReferences(formula, from, to)),
-  );
+export function renamedSheetRestores(workbook: Workbook, from: string, to: string): DocumentOp[] {
+  const engine = getEngine();
+  const restores: DocumentOp[] = [];
+  for (const named_range of workbook.namedRanges ?? []) {
+    const { formula } = named_range;
+    if (formula === undefined) continue;
+
+    const renamed = engine.renameFormulaSheet(formula, from, to);
+    if (engine.renameFormulaSheet(renamed, to, from) !== formula) {
+      restores.push({ op: "setNamedRange", namedRange: { ...named_range } });
+    }
+  }
+
+  const there_and_back = (formula: string): string =>
+    renameSheetReferences(renameSheetReferences(formula, from, to), to, from);
+  for (const owner of workbook.sheets) {
+    restores.push(...ruleFormulaRestores(owner, there_and_back));
+  }
+  return restores;
 }

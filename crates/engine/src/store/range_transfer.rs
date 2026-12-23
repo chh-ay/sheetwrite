@@ -1,115 +1,9 @@
-use super::edits::room::block_cells;
+use sheetwrite_base::CellKind;
+use sheetwrite_document::{BlockContent, BlockFormula, BlockSize, CellBlock};
+
 use super::*;
 use crate::cells::StyledCell;
-use crate::transfer::Writer;
-use crate::transfer::{Reader, TransferResult, TransferSource};
-
-const RANGE_TAG: u32 = 0x3348_4d53;
-
-impl RangeSnapshot {
-    #[must_use]
-    pub fn export_memory_state(&self) -> Vec<u8> {
-        let mut out = Writer::new(RANGE_TAG);
-
-        out.usize(self.rows);
-        out.usize(self.columns);
-        out.bytes(&self.kind);
-        out.words(&self.payload);
-        out.ints(&self.style);
-        out.strings(&self.strings);
-        out.usize(self.formulas.len());
-
-        for SnapshotFormula { row, column, entry } in &self.formulas {
-            out.u32(*row);
-            out.u32(*column);
-            // Captured entries hold written text, so no names are needed.
-            transfer::write_formula(&mut out, entry, &WrittenNames::NONE);
-        }
-
-        out.0
-    }
-}
-
-/// Check each cell's source kind, and that each string payload names a
-/// string of the range's own pool, before any cell reaches the store.
-fn check_range_cells(kind: &[u8], payload: &[u64], strings: usize) -> TransferResult<()> {
-    let kinds_valid = kind
-        .iter()
-        .all(|&cell_kind| crate::types::is_source_kind(cell_kind));
-    let strings_valid = payload.iter().all(|&cell_payload| {
-        let id = payload_str_id(cell_payload);
-        id == NO_STRING || (id as usize) < strings
-    });
-    if !kinds_valid || !strings_valid {
-        return Err("invalid transferred history cells".into());
-    }
-
-    Ok(())
-}
-
-impl CellStore {
-    /// The range starts at (`row_start`, `col_start`), which `bytes` don't hold.
-    pub fn read_range_memory(
-        &self,
-        bytes: &dyn TransferSource,
-        sheet: SheetHandle,
-        row_start: u32,
-        col_start: u32,
-    ) -> Result<RangeSnapshot, String> {
-        let mut input = Reader::new(bytes, RANGE_TAG)?;
-        let rows = input.usize()?;
-        let columns = input.usize()?;
-        let kind = input.bytes()?;
-        let payload = input.words()?;
-        let style = input.ints()?;
-
-        // `capture_range` never writes an empty range, and restoring one would
-        // take its last row or column as one before its first.
-        if rows == 0
-            || columns == 0
-            || rows.checked_mul(columns) != Some(kind.len())
-            || kind.len() != payload.len()
-            || kind.len() != style.len()
-        {
-            return Err("invalid transferred history dimensions".into());
-        }
-
-        let strings = input.strings()?;
-        check_range_cells(&kind, &payload, strings.len())?;
-        let mut formulas = Vec::new();
-
-        for _ in 0..input.count()? {
-            let row = input.u32()?;
-            let column = input.u32()?;
-            if row as usize >= rows || column as usize >= columns {
-                return Err("invalid transferred history formula cell".into());
-            }
-
-            let entry = self.read_transfer_formula(
-                &mut input,
-                sheet,
-                row_start.checked_add(row).ok_or("history row overflow")?,
-                col_start
-                    .checked_add(column)
-                    .ok_or("history column overflow")?,
-            )?;
-
-            formulas.push(SnapshotFormula { row, column, entry });
-        }
-
-        input.finish()?;
-
-        Ok(RangeSnapshot {
-            rows,
-            columns,
-            kind,
-            payload,
-            style,
-            formulas,
-            strings,
-        })
-    }
-}
+use crate::convert::usize_from_u32;
 
 /// The saved formulas and spill anchors of one range, in a compact form you
 /// can serialize. Offsets are row-major and sorted.
@@ -147,83 +41,101 @@ impl SourceSnapshot {
     }
 }
 
-/// A copy of one rectangle of cells for undo history, used only by the store that made it.
-///
-/// Your app may keep this object in undo history, but it is not part of the
-/// saved document. Its text lives in its own dictionary, apart from the store's
-/// string pool. Formula text is written out when the copy is taken, so history
-/// needs no record of sheet names.
-pub struct RangeSnapshot {
-    rows: usize,
-    columns: usize,
-    pub(super) kind: Vec<u8>,
-    pub(super) payload: Vec<u64>,
-    style: Vec<u32>,
-    formulas: Vec<SnapshotFormula>,
-    pub(super) strings: StringStorage,
-}
-
-/// One formula cell of a [`RangeSnapshot`], at a row and column from the
-/// range's first cell.
-pub(super) struct SnapshotFormula {
-    row: u32,
-    column: u32,
-    entry: FormulaEntry,
-}
+/// A copy of one rectangle of cells, to put back or to compare. It isn't part of
+/// the saved document. Its texts and formulas are its own, so later changes of
+/// the store don't change it.
+pub struct RangeSnapshot(CellBlock);
 
 /// A summary: the snapshot holds every cell of the block.
 impl std::fmt::Debug for RangeSnapshot {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("RangeSnapshot")
-            .field("rows", &self.rows)
-            .field("cols", &self.columns)
-            .field("formulas", &self.formulas.len())
+            .field("size", &self.0.size())
             .finish_non_exhaustive()
     }
 }
 
+/// Lists have an entry for each cell, column by column.
 impl RangeSnapshot {
+    /// For another copy of this module, or for the comparison of versions.
     #[must_use]
-    pub fn formula_offsets(&self) -> Vec<u32> {
-        self.formulas
-            .iter()
-            .flat_map(|formula| [formula.row, formula.column])
-            .collect()
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.0.to_bytes()
     }
 
+    /// `None` when the bytes don't come from [`Self::to_bytes`].
+    #[must_use]
+    pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        let block = CellBlock::from_bytes(bytes, BlockSize::CELLS_MAX).ok()?;
+        (block.content().is_some() && block.styles().is_some()).then_some(Self(block))
+    }
+
+    /// A cell that wasn't loaded reads as an empty one.
     #[must_use]
     pub fn kinds(&self) -> Vec<u8> {
-        self.kind.clone()
+        let byte = |kind: Option<CellKind>| kind.map_or(KIND_EMPTY, CellKind::byte);
+        let content = self.0.content();
+        content.map_or_else(Vec::new, |all| all.kinds().map(byte).collect())
+    }
+
+    /// The number of a number, 0 or 1 of a boolean, the slot of an error, and 0
+    /// for the others.
+    #[must_use]
+    pub fn numbers(&self) -> Vec<f64> {
+        let content = self.0.content();
+        content.map_or_else(Vec::new, |all| all.numbers().collect())
+    }
+
+    /// Empty for a cell without a typed text.
+    #[must_use]
+    pub fn texts(&self) -> Vec<String> {
+        let content = self.0.content();
+        content.map_or_else(Vec::new, |all| all.texts().map(str::to_owned).collect())
     }
 
     #[must_use]
     pub fn style_ids(&self) -> Vec<u32> {
-        self.style.clone()
+        let mut style_ids = Vec::new();
+        if let Some(styles) = self.0.styles() {
+            for column in styles.columns() {
+                style_ids.extend_from_slice(column);
+            }
+        }
+
+        style_ids
     }
 
+    /// Row and column of each formula in the range; [`Self::formula_sources`] has
+    /// their texts.
     #[must_use]
-    pub fn byte_length(&self) -> usize {
-        self.kind.len()
-            + self.payload.len() * size_of::<u64>()
-            + self.style.len() * size_of::<u32>()
-            + self.strings.retained_bytes()
-            + self.strings.index_memory_stats().logical_bytes
-            + self
-                .formulas
-                .iter()
-                .map(|SnapshotFormula { entry, .. }| {
-                    size_of::<(u32, u32)>() + entry.captured_source().len()
-                })
-                .sum::<usize>()
+    pub fn formula_offsets(&self) -> Vec<u32> {
+        let row_count = self.0.size().rows.get();
+        let mut offsets = Vec::new();
+        for (position, _) in self.formulas() {
+            offsets.push(position % row_count);
+            offsets.push(position.div_euclid(row_count));
+        }
+
+        offsets
     }
 
     #[must_use]
     pub fn formula_sources(&self) -> Vec<String> {
-        self.formulas
-            .iter()
-            .map(|formula| formula.entry.captured_source().to_owned())
-            .collect()
+        let texts = self
+            .formulas()
+            .map(|(_, formula)| formula.text().to_owned());
+        texts.collect()
+    }
+
+    fn formulas(&self) -> impl Iterator<Item = (u32, BlockFormula<'_>)> {
+        let content = self.0.content().into_iter();
+        content.flat_map(BlockContent::formulas)
+    }
+
+    #[must_use]
+    pub const fn byte_length(&self) -> usize {
+        self.0.byte_length()
     }
 }
 
@@ -379,54 +291,13 @@ impl CellStore {
         columns: usize,
     ) -> Option<RangeSnapshot> {
         let handle = SheetHandle::from_raw(sheet);
-        let data = self.sheets.get(handle.index())?;
-        if rows == 0
-            || columns == 0
-            || r0
-                .checked_add(rows)
-                .is_none_or(|end| end > data.cells.row_count())
-            || c0
-                .checked_add(columns)
-                .is_none_or(|end| end > data.cells.n_cols())
-        {
-            return None;
-        }
-        let cell_count = rows.checked_mul(columns)?;
-        let mut kind = Vec::with_capacity(cell_count);
-        let mut payload = Vec::with_capacity(cell_count);
-        let mut style = Vec::with_capacity(cell_count);
-        let mut strings = StringStorage::new();
-        for col_offset in 0..columns {
-            let column = c0 + col_offset;
-            for row_offset in 0..rows {
-                let row = r0 + row_offset;
-                let index = data.cells.index(row, column);
-                kind.push(data.cells.source_kind_at(index));
-                payload.push(
-                    self.captured_payload(data.cells.source_payload_at(index), &mut strings)?,
-                );
-                style.push(data.cells.style_at(index));
-            }
-        }
-        let captured = DirtyRect::of_block(r0, c0, rows, columns)?;
-        let formulas = data
-            .formulas
-            .iter_in(captured, &self.formula_slots)
-            .map(|((row, column), entry)| SnapshotFormula {
-                row: row - captured.row_start,
-                column: column - captured.col_start,
-                entry: entry.captured(&self.written_names()),
-            })
-            .collect();
-        Some(RangeSnapshot {
-            rows,
-            columns,
-            kind,
-            payload,
-            style,
-            formulas,
-            strings,
-        })
+        let last = (
+            r0.checked_add(rows.checked_sub(1)?)?,
+            c0.checked_add(columns.checked_sub(1)?)?,
+        );
+        let area = self.area_in_sheet(handle, (r0, c0), last)?;
+        let block = self.block_before(handle, area, BlockParts::ContentAndStyles);
+        block.ok().map(RangeSnapshot)
     }
 
     pub fn restore_range(
@@ -437,86 +308,25 @@ impl CellStore {
         snapshot: &RangeSnapshot,
     ) -> bool {
         let handle = SheetHandle::from_raw(sheet);
-        let Some(existing) = self.sheets.get(handle.index()) else {
-            return false;
-        };
-        if r0
-            .checked_add(snapshot.rows)
-            .is_none_or(|end| end > existing.cells.row_count())
-            || c0
-                .checked_add(snapshot.columns)
-                .is_none_or(|end| end > existing.cells.n_cols())
-        {
-            return false;
-        }
-
-        let Some(sources) = self.restored_sources(snapshot, handle, r0, c0) else {
+        let size = snapshot.0.size();
+        let last = (
+            r0.saturating_add(usize_from_u32(size.rows.get() - 1)),
+            c0.saturating_add(usize_from_u32(size.columns.get() - 1)),
+        );
+        let Some(area) = self.area_in_sheet(handle, (r0, c0), last) else {
             return false;
         };
 
         let mode = self.edit.block_mode();
-        if let Some(cells) = block_cells((r0, c0), (snapshot.rows, snapshot.columns)) {
-            let parts = BlockParts::ContentAndStyles;
-            if self.prepare_edit(handle, cells, parts, mode).is_err() {
-                return false;
-            }
+        let parts = BlockParts::ContentAndStyles;
+        if self
+            .prepare_edit(handle, EditedCells::Area(area), parts, mode)
+            .is_err()
+        {
+            return false;
         }
-        let revision = mode.revision();
-
-        // Every id below the pool's length has text, so the default never shows.
-        let string_ids: Vec<u32> = (0..snapshot.strings.len())
-            .map(|id| {
-                self.strings
-                    .intern(snapshot.strings.get(id as u32).unwrap_or_default())
-            })
-            .collect();
-
-        let at = RangeWriteAt {
-            sheet: handle,
-            start: (r0, c0),
-            revision,
-        };
-        self.replace_range_sources(
-            at,
-            (snapshot.rows, snapshot.columns),
-            sources,
-            |row, column| {
-                let offset = column * snapshot.rows + row;
-                let payload = snapshot.payload[offset];
-                let id = payload_str_id(payload);
-                StyledCell {
-                    kind: snapshot.kind[offset],
-                    payload: if id == NO_STRING {
-                        payload
-                    } else {
-                        encode_str_id(string_ids[id as usize])
-                    },
-                    style: snapshot.style[offset],
-                }
-            },
-        )
-    }
-
-    /// The entries the formulas of `snapshot` get when it is restored on
-    /// `sheet` from the cell `(r0, c0)`, where they are parsed again. `None`
-    /// when a cell falls outside the grid.
-    fn restored_sources(
-        &self,
-        snapshot: &RangeSnapshot,
-        sheet: SheetHandle,
-        r0: usize,
-        c0: usize,
-    ) -> Option<FxHashMap<CellKey, FormulaEntry>> {
-        let mut sources =
-            FxHashMap::with_capacity_and_hasher(snapshot.formulas.len(), FxBuildHasher);
-        for SnapshotFormula { row, column, entry } in &snapshot.formulas {
-            let key = cell_key(r0 + *row as usize, c0 + *column as usize)?;
-            sources.insert(
-                key,
-                self.parse_formula_entry(entry.captured_source(), sheet, key.0, key.1),
-            );
-        }
-        Some(sources)
+        self.write_block(handle, area, &snapshot.0);
+        true
     }
 
     /// Packed writes and history restores share source replacement so a local
@@ -630,20 +440,8 @@ impl CellStore {
             );
         }
     }
-
-    /// A captured cell's payload: a string moves into the snapshot's own pool.
-    fn captured_payload(&self, source_payload: u64, strings: &mut StringStorage) -> Option<u64> {
-        let source_string = payload_str_id(source_payload);
-        if source_string == NO_STRING {
-            return Some(source_payload);
-        }
-        Some(encode_str_id(
-            strings.intern(self.strings.get(source_string)?),
-        ))
-    }
 }
 
-/// Append `text`'s UTF-8 bytes as little-endian 32-bit words, one per `f64`.
 fn push_text_words(cells: &mut Vec<f64>, text: &str) {
     for chunk in text.as_bytes().chunks(4) {
         let mut word = 0u32;
@@ -651,95 +449,5 @@ fn push_text_words(cells: &mut Vec<f64>, text: &str) {
             word |= u32::from(*byte) << (shift * 8);
         }
         cells.push(f64::from(word));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A one-cell range transfer with no formulas.
-    fn one_cell_range(kind: u8, payload: u64) -> Vec<u8> {
-        let mut out = Writer::new(RANGE_TAG);
-        out.usize(1);
-        out.usize(1);
-        out.bytes(&[kind]);
-        out.words(&[payload]);
-        out.ints(&[0]);
-        out.strings(&StringStorage::new());
-        out.usize(0);
-        out.0
-    }
-
-    #[test]
-    fn range_transfer_rejects_string_ids_outside_its_pool_and_unknown_kinds() {
-        let mut store = CellStore::new();
-        store.add_sheet(1, 1);
-
-        let empty = one_cell_range(KIND_EMPTY, 0);
-        assert!(store
-            .read_range_memory(&empty, SheetHandle::from_raw(0), 0, 0)
-            .is_ok());
-
-        let missing_string = one_cell_range(KIND_STRING, encode_str_id(5));
-        assert!(store
-            .read_range_memory(&missing_string, SheetHandle::from_raw(0), 0, 0)
-            .is_err());
-
-        let unknown_kind = one_cell_range(KIND_FORMULA + 1, 0);
-        assert!(store
-            .read_range_memory(&unknown_kind, SheetHandle::from_raw(0), 0, 0)
-            .is_err());
-    }
-
-    #[test]
-    fn range_transfer_rejects_formulas_outside_the_range() {
-        let mut store = CellStore::new();
-        store.add_sheet(2, 2);
-        store.set_formula(0, 0, 0, "=1+1", 0);
-        let snapshot = store.capture_range(0, 0, 0, 1, 1).expect("captured range");
-        let mut bytes = snapshot.export_memory_state();
-        assert!(store
-            .read_range_memory(&bytes, SheetHandle::from_raw(0), 0, 0)
-            .is_ok());
-
-        // The formula's row follows the cells, the strings and the formula count.
-        let mut prefix = Writer::new(RANGE_TAG);
-        prefix.usize(snapshot.rows);
-        prefix.usize(snapshot.columns);
-        prefix.bytes(&snapshot.kind);
-        prefix.words(&snapshot.payload);
-        prefix.ints(&snapshot.style);
-        prefix.strings(&snapshot.strings);
-        prefix.usize(snapshot.formulas.len());
-        let row = prefix.0.len();
-        bytes[row..row + 4].copy_from_slice(&1u32.to_le_bytes());
-
-        assert!(store
-            .read_range_memory(&bytes, SheetHandle::from_raw(0), 0, 0)
-            .is_err());
-    }
-
-    #[test]
-    fn range_transfer_rejects_a_range_without_rows_or_columns() {
-        let mut store = CellStore::new();
-        store.add_sheet(2, 2);
-
-        for (rows, columns) in [(0, 2), (2, 0), (0, 0)] {
-            let mut out = Writer::new(RANGE_TAG);
-            out.usize(rows);
-            out.usize(columns);
-            out.bytes(&[]);
-            out.words(&[]);
-            out.ints(&[]);
-            out.strings(&StringStorage::new());
-            out.usize(0);
-            assert!(
-                store
-                    .read_range_memory(&out.0, SheetHandle::from_raw(0), 0, 0)
-                    .is_err(),
-                "{rows} by {columns}"
-            );
-        }
     }
 }
