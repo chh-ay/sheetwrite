@@ -166,10 +166,7 @@ test("one choice of the package manager counts for every install command, and Co
 });
 
 test("a package manager chosen before the page's code has loaded counts", async ({ page }) => {
-  let release = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { promise: held, resolve: release } = Promise.withResolvers<void>();
   await page.route("**/*.js", async (route) => {
     await held;
     await route.continue();
