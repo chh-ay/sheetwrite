@@ -242,7 +242,7 @@ A locale tag in a date code, such as `[$-407]mmmm`, shows the month and day name
 | `="1,500"+1` | 1501, because `,` separates groups |
 | `=DATEVALUE("31.12.2026")` | `#VALUE!` |
 
-This is on purpose. People with different languages and a server can calculate the same document, and all of them must get the same number. Excel may follow the regional settings of the computer instead, so the same file can give different results on two computers.
+This is on purpose. People with different languages and a server can calculate the same document, and all of them must get the same number. Excel follows the regional settings of the computer instead, so the same file can give different results on two computers.
 
 To read text in another format, name its separators with `NUMBERVALUE(text, decimal separator, group separator)`. The result is the same everywhere:
 

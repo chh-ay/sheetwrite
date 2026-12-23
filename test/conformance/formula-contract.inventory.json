@@ -7374,7 +7374,7 @@
       "googleSheets": "unverified",
       "openFormula": "unverified",
       "divergences": [
-        "Text counts as a number or a date by one rule for everybody, US English: VALUE(\"1,5\") and DATEVALUE(\"31.12.2026\") return #VALUE!, and NUMBERVALUE without separators takes . for decimals and , for groups. Excel may follow the regional settings of the computer. [Text in calculations](/docs/features/formatting/number-formats/#text-in-calculations) says why, and how to read other formats."
+        "Text counts as a number or a date by one rule for everybody, US English: VALUE(\"1,5\") and DATEVALUE(\"31.12.2026\") return #VALUE!, and NUMBERVALUE without separators takes . for decimals and , for groups. Excel follows the regional settings of the computer. [Text in calculations](/docs/features/formatting/number-formats/#text-in-calculations) says why, and how to read other formats."
       ]
     },
     "analysis-text-width": {
