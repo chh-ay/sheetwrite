@@ -96,10 +96,6 @@ impl ProtectedWorkbook for FileEdits<'_> {
         // A cell without an answer counts as locked.
         Vec::new()
     }
-
-    fn has_calculated_cells(&self, _area: &SheetArea) -> bool {
-        true
-    }
 }
 
 impl EditedWorkbook for FileEdits<'_> {

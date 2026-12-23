@@ -19,8 +19,9 @@ use crate::formula_rewrite::translate_formula;
 use crate::sheet_handle::SheetHandle;
 use crate::store::edits::changes_in_steps::ChangesInSteps;
 use crate::store::edits::made_changes::MadeChanges;
+use crate::store::edits::room::rect_of;
 use crate::store::pivots::STATUS_STRIDE;
-use crate::store::{CellStore, DirtyRect};
+use crate::store::CellStore;
 
 /// The workbook while a list of edits is planned and made. Dropped before
 /// [`EditableWorkbook::finish`], it leaves everything as it was.
@@ -126,10 +127,6 @@ impl ProtectedWorkbook for OpenWorkbook<'_> {
             })
         })
     }
-
-    fn has_calculated_cells(&self, area: &SheetArea) -> bool {
-        self.read_results(|store| store.has_calculated_cells(area))
-    }
 }
 
 impl EditedWorkbook for OpenWorkbook<'_> {
@@ -200,12 +197,16 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         areas: &[Area],
         is_clear: bool,
     ) -> Option<CalculatedCells> {
-        let is_hit = |cells: &Area| areas.iter().any(|area| cells.intersects(*area));
-        // With its formula, a spill can go.
-        let keeps_formula = |spill: &Area| !areas.iter().any(|area| area.contains(spill.first()));
+        // Calculating for each edit of a list would cost far more than the edit.
+        let has_none =
+            self.read(|store| store.pivots.is_none() && !(is_clear && store.can_have_spills()));
+        if has_none {
+            return None;
+        }
 
         self.read_results(|store| {
             let sheet = store.tabs.with_id(sheet_id)?;
+            let is_hit = |pivot: &Area| areas.iter().any(|area| pivot.intersects(*area));
             if let Some(area) = store.pivot_areas(sheet).into_iter().find(is_hit) {
                 return Some(CalculatedCells::Pivot { id: None, area });
             }
@@ -213,8 +214,13 @@ impl EditedWorkbook for OpenWorkbook<'_> {
                 return None;
             }
 
-            let mut spills = store.spill_areas(sheet);
-            let area = spills.find(|spill| is_hit(spill) && keeps_formula(spill))?;
+            // With its formula, a spill can go.
+            let keeps_formula =
+                |spill: &Area| !areas.iter().any(|area| area.contains(spill.first()));
+            let mut spills = areas
+                .iter()
+                .flat_map(|area| store.spills_over(sheet, *area));
+            let area = spills.find(keeps_formula)?;
             Some(CalculatedCells::Spill { area })
         })
     }
@@ -324,34 +330,10 @@ impl CellStore {
             .collect()
     }
 
-    fn spill_areas(&self, sheet: SheetHandle) -> impl Iterator<Item = Area> + '_ {
+    fn spills_over(&self, sheet: SheetHandle, area: Area) -> impl Iterator<Item = Area> + '_ {
         let data = self.sheets.get(sheet.index()).into_iter();
-        let installed = data.flat_map(|own| own.spill.installed_ranges());
+        let installed = data.flat_map(move |own| own.spill.installed_over(rect_of(area)));
 
         installed.filter_map(|range| area_between(range.anchor, (range.row_end, range.col_end)))
-    }
-
-    fn has_calculated_cells(&self, cells: &SheetArea) -> bool {
-        let Some(sheet) = self.tabs.with_id(&cells.sheet_id) else {
-            return false;
-        };
-        let (first, last) = (cells.area.first(), cells.area.last());
-        let rect = DirtyRect {
-            row_start: first.row.index(),
-            col_start: first.col.index(),
-            row_end: last.row.index(),
-            col_end: last.col.index(),
-        };
-
-        let mut formulas = self.sheets[sheet]
-            .formulas
-            .iter_in(rect, &self.formula_slots);
-        let mut spills = self.spill_areas(sheet);
-        formulas.next().is_some()
-            || spills.any(|spill| spill.intersects(cells.area))
-            || self
-                .pivot_areas(sheet)
-                .iter()
-                .any(|pivot| pivot.intersects(cells.area))
     }
 }

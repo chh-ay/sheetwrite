@@ -5,7 +5,8 @@ use std::iter::repeat;
 use sheetwrite_base::{Area, Axis, CellPos};
 
 use crate::edits::apply::Permissions;
-use crate::edits::target::cells_of;
+use crate::edits::problems::{refused_by_reason, RefusedCells};
+use crate::edits::target::{cells_of, Target};
 use crate::edits::workbook::{LockState, ProtectedWorkbook};
 use crate::formula::{EndFromCell, Formula, ReferenceFromCell};
 use crate::ids::SheetId;
@@ -45,9 +46,27 @@ impl ClosedBy {
     }
 }
 
+/// The cells of the target that the caller may not write, by range and reason.
+pub(super) fn refused_cells(
+    target: &Target<'_>,
+    workbook: &dyn ProtectedWorkbook,
+    given: &Permissions,
+) -> Vec<RefusedCells> {
+    let formulas = workbook.formula_references();
+    let sheet_id = &target.sheet.sheet_id;
+
+    closed_ranges(workbook, given, sheet_id, &[target.area])
+        .iter()
+        .flat_map(|range| {
+            let closed = closed_cells(workbook, sheet_id, range, target.area);
+            refused_by_reason(range, target.sheet, &closed, formulas)
+        })
+        .collect()
+}
+
 /// The ranges on the areas that the caller has no permission for, neither from the
 /// workbook nor `given` for this call.
-pub(super) fn closed_ranges(
+fn closed_ranges(
     workbook: &dyn ProtectedWorkbook,
     given: &Permissions,
     sheet_id: &SheetId,
@@ -65,7 +84,7 @@ pub(super) fn closed_ranges(
 }
 
 /// The cells of the area that the range closes, as they are now.
-pub(super) fn closed_cells(
+fn closed_cells(
     workbook: &dyn ProtectedWorkbook,
     sheet_id: &SheetId,
     range: &ProtectedRange,
@@ -113,7 +132,7 @@ pub(super) fn closed_cells(
 }
 
 /// The lock that says for each cell whether it is closed, or why all of them are.
-pub(super) fn lock_of_each_cell<'r>(
+fn lock_of_each_cell<'r>(
     workbook: &dyn ProtectedWorkbook,
     range: &'r ProtectedRange,
 ) -> Result<&'r Formula, ClosedBy> {
@@ -132,7 +151,7 @@ pub(super) fn lock_of_each_cell<'r>(
 
 /// What the lock reads, as seen from each cell. Not all of it when the workbook
 /// says that the lock doesn't name all.
-pub(super) fn lock_references(
+fn lock_references(
     workbook: &dyn ProtectedWorkbook,
     range: &ProtectedRange,
     lock: &Formula,

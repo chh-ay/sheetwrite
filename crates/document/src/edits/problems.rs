@@ -17,10 +17,10 @@ pub(super) const PLACES_LISTED_MAX: usize = 1_000;
 
 /// Cells that an edit may not change for one reason.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RefusedCells {
+pub(super) struct RefusedCells {
     /// Names the first of the areas and counts them.
-    pub problem: Problem,
-    pub areas: Vec<Area>,
+    pub(super) problem: Problem,
+    pub(super) areas: Vec<Area>,
 }
 
 /// One entry for each code, however many places there are.

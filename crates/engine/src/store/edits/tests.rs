@@ -13,6 +13,8 @@ use crate::store::CellStore;
 use crate::types::KIND_EMPTY;
 use crate::{translate_formula, KIND_BOOL, KIND_FORMULA};
 
+mod lists_and_single_edits;
+
 const ROW_COUNT: u32 = 12;
 const COLUMN_COUNT: u32 = 8;
 

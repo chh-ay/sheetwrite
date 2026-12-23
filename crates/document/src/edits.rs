@@ -3,17 +3,13 @@
 
 pub(crate) mod apply;
 pub(crate) mod cell_input;
-mod changed_cells;
 mod closed_cells;
 pub(crate) mod edit;
-mod formula_inputs;
 mod open_cells;
 mod plan;
-pub(crate) mod problems;
-pub(crate) mod refused_cells;
+mod problems;
 pub(crate) mod result;
 mod target;
 mod validation;
 mod value_problems;
-mod whole_rows;
 pub(crate) mod workbook;

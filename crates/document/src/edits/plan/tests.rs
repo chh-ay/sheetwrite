@@ -446,13 +446,16 @@ fn one_value_is_stored_once_for_all_its_cells() {
 #[test]
 fn the_texts_of_filled_formulas_add_up_over_the_list() {
     let fill = write("Data!A1:F8", r#"{"formula":"=@"}"#);
+    let clear_all = clear("Data!A1:F8");
     let options = EditOptions::default();
 
     let one = Model::default().apply_json(&format!("[{fill}]"), &options);
     assert_eq!(one.status, EditStatus::Changed);
 
-    let list = [fill.as_str(); 4].join(",");
-    let four = Model::default().apply_json(&format!("[{list}]"), &options);
+    // Cleared in between, so that each fill changes the cells.
+    let list = format!("{fill},{clear_all}");
+    let four =
+        Model::default().apply_json(&format!("[{}]", [list.as_str(); 4].join(",")), &options);
     assert_eq!(problems(&four)[0].0, ProblemCode::TooManyCells);
 }
 

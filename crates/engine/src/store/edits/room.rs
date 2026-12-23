@@ -198,7 +198,7 @@ pub(super) fn corners(area: Area) -> [usize; 4] {
     .map(usize_from_u32)
 }
 
-const fn rect_of(area: Area) -> DirtyRect {
+pub(super) const fn rect_of(area: Area) -> DirtyRect {
     let (first, last) = (area.first(), area.last());
     DirtyRect {
         row_start: first.row.index(),

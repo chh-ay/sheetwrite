@@ -118,8 +118,9 @@ pub fn apply_edits(
     }
 }
 
-/// Plans each edit after the ones before it. Where an answer can depend on them,
-/// they are made first; the changes that are left in the list aren't made yet.
+/// Plans each edit when the ones before it are made: a lock or a rule can read what
+/// they wrote, or what was calculated from it. The changes of the last edit are left
+/// in the list.
 fn plan_edits(
     edits: Vec<Edit>,
     workbook: &mut impl EditableWorkbook,
@@ -132,14 +133,9 @@ fn plan_edits(
     }
 
     for (index, edit) in (0..).zip(edits) {
-        let needs_changes_first = Planner {
-            workbook,
-            options,
-            list: &mut list,
-        }
-        .needs_changes_first(&edit);
-        if needs_changes_first {
-            if let Err(refusal) = workbook.make(list.take_changes()) {
+        let earlier = list.take_changes();
+        if !earlier.is_empty() {
+            if let Err(refusal) = workbook.make(earlier) {
                 list.refuse(change_problem(refusal));
                 return list;
             }

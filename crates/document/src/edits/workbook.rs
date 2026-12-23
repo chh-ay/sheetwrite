@@ -125,10 +125,6 @@ pub trait ProtectedWorkbook {
         written_at: CellPos,
         area: Area,
     ) -> Vec<LockState>;
-
-    /// Whether a formula, a spill or a pivot table fills one of the cells. An edit
-    /// elsewhere can then change it.
-    fn has_calculated_cells(&self, area: &SheetArea) -> bool;
 }
 
 /// What planning asks of a workbook. It changes nothing.

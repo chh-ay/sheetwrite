@@ -9,20 +9,16 @@ use crate::cell_block::{BlockCell, BlockSize, CellBlock, CellOffset};
 use crate::change::Change;
 use crate::edits::apply::{EditOptions, OnRefusedCell};
 use crate::edits::cell_input::{CellInput, CellInputs};
-use crate::edits::changed_cells::ChangedCells;
-use crate::edits::closed_cells::closed_ranges;
+use crate::edits::closed_cells::refused_cells;
 use crate::edits::edit::Edit;
-use crate::edits::formula_inputs::{inputs_of_lock, inputs_of_rule};
 use crate::edits::open_cells::open_cells;
 use crate::edits::problems::{fixed_problem, no_room_problem, RefusedCells};
 use crate::edits::target::{cells_of, sheet_of, Refusal, Target};
 use crate::edits::validation::{failing_cells, ActiveRule, NewContent};
 use crate::edits::value_problems::value_problems;
-use crate::edits::whole_rows::check_removal;
 use crate::edits::workbook::{area_of_block, EditedSheet, EditedWorkbook, NoRoom};
 use crate::ids::SheetId;
 use crate::problem::{Problem, ProblemCode};
-use crate::sheet_area::SheetArea;
 use crate::style_runs::StyleRuns;
 use crate::validation_rule::{AlertStyle, ValidationRule};
 
@@ -37,8 +33,6 @@ const FORMULA_BYTES_MAX: usize = if cfg!(test) { 1024 } else { 256 * 1024 * 1024
 pub(super) struct PlannedList {
     /// Those that the workbook hasn't made yet.
     pub(super) changes: Vec<Change>,
-    /// The cells of these changes.
-    unmade: ChangedCells,
     pub(super) written_cells: Vec<A1Reference>,
     pub(super) problems: Vec<Problem>,
     pub(super) is_refused: bool,
@@ -50,7 +44,6 @@ pub(super) struct PlannedList {
 impl PlannedList {
     /// The changes so far, to make them before the next edit is planned.
     pub(super) fn take_changes(&mut self) -> Vec<Change> {
-        self.unmade.clear();
         std::mem::take(&mut self.changes)
     }
 
@@ -59,11 +52,6 @@ impl PlannedList {
         self.problems.push(problem);
         self.is_refused = true;
     }
-}
-
-struct AskedCells {
-    sheet: EditedSheet,
-    areas: Vec<Area>,
 }
 
 /// Plans one edit on the workbook as it is now.
@@ -80,61 +68,6 @@ impl Planner<'_> {
             self.report(*refusal);
             self.list.is_refused = true;
         }
-    }
-
-    /// Whether the answer about the edit can depend on changes that aren't made
-    /// yet: a lock or a rule for its cells reads what they write.
-    pub(super) fn needs_changes_first(&mut self, edit: &Edit) -> bool {
-        if self.list.unmade.is_empty() {
-            return false;
-        }
-        let Some(AskedCells { sheet, areas }) = self.cells_of_edit(edit) else {
-            return false;
-        };
-
-        let sheet_id = &sheet.sheet_id;
-        let ranges = closed_ranges(self.workbook, &self.options.permissions, sheet_id, &areas);
-        let of_locks = ranges
-            .iter()
-            .filter_map(|range| inputs_of_lock(self.workbook, sheet_id, range));
-        let rules = match edit {
-            Edit::WriteCells { .. } => self.active_rules(sheet_id, &areas),
-            Edit::ClearCells { .. } | Edit::StyleCells { .. } | Edit::NotSupported(_) => Vec::new(),
-        };
-        let of_rules = rules
-            .iter()
-            .flat_map(|rule| inputs_of_rule(self.workbook, sheet_id, rule));
-
-        let unmade = &mut self.list.unmade;
-        of_locks
-            .chain(of_rules)
-            .any(|inputs| inputs.can_change_with(unmade))
-    }
-
-    /// `None` when planning the edit will refuse it.
-    fn cells_of_edit(&self, edit: &Edit) -> Option<AskedCells> {
-        let (sheet, areas) = match edit {
-            Edit::WriteCells {
-                target,
-                values: CellInputs::Block(block),
-            } => (
-                sheet_of(self.workbook, target),
-                vec![area_for_block(target, block.size()).ok()?],
-            ),
-            Edit::WriteCells { target, .. } | Edit::ClearCells { target } => {
-                (sheet_of(self.workbook, target), target.areas().to_vec())
-            }
-            Edit::StyleCells { sheet_name, styles } => {
-                let target = A1Reference::new(Some(sheet_name), styles.area());
-                (sheet_of(self.workbook, &target), vec![styles.area()])
-            }
-            Edit::NotSupported(_) => return None,
-        };
-
-        Some(AskedCells {
-            sheet: sheet.ok()?,
-            areas,
-        })
     }
 
     fn active_rules(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ValidationRule> {
@@ -172,9 +105,7 @@ impl Planner<'_> {
 
     fn add_write(&mut self, address: &A1Reference, values: CellInputs) -> Result<(), Refusal> {
         let sheet = sheet_of(self.workbook, address)?;
-        let change_count = self.list.changes.len();
         let mut is_all_there = true;
-        let mut areas = Vec::new();
 
         match values {
             CellInputs::Nothing => {
@@ -189,7 +120,6 @@ impl Planner<'_> {
                         area: without_unused_lines(area, sheet.size),
                     };
                     is_all_there &= self.write_one(&target, &value)?;
-                    areas.push(target.sheet_area(target.area));
                 }
             }
             CellInputs::Block(block) => {
@@ -198,13 +128,9 @@ impl Planner<'_> {
                     area: area_for_block(address, block.size())?,
                 };
                 is_all_there = self.write_block(&target, block)?;
-                areas.push(target.sheet_area(target.area));
             }
         }
 
-        if self.list.changes.len() > change_count {
-            self.list.unmade.add(areas);
-        }
         if is_all_there {
             let message = format!("{address} already holds this.");
             self.report(Problem::new(ProblemCode::NoChange, message).at(address.clone()));
@@ -214,9 +140,7 @@ impl Planner<'_> {
 
     fn add_clear(&mut self, address: &A1Reference) -> Result<(), Refusal> {
         let sheet = sheet_of(self.workbook, address)?;
-        let change_count = self.list.changes.len();
         let mut is_all_there = true;
-        let mut areas = Vec::new();
         let mut pieces = Vec::new();
 
         // Past the end of the sheet there is nothing to clear.
@@ -226,10 +150,6 @@ impl Planner<'_> {
                 let open = self.open_cells(&sheet, inside, NewContent::Cleared);
                 is_all_there &= open == [inside];
                 pieces.extend(open);
-                areas.push(SheetArea {
-                    sheet_id: sheet.sheet_id.clone(),
-                    area: inside,
-                });
             }
         }
 
@@ -242,9 +162,6 @@ impl Planner<'_> {
             is_all_there &= self.clear(&target)?;
         }
 
-        if self.list.changes.len() > change_count {
-            self.list.unmade.add(areas);
-        }
         if is_all_there {
             let message = format!("{address} already holds this.");
             self.report(Problem::new(ProblemCode::NoChange, message).at(address.clone()));
@@ -268,7 +185,6 @@ impl Planner<'_> {
             return Ok(());
         }
 
-        // No lock and no rule reads a style, so the cells don't count as unmade.
         self.list.changes.push(Change::Styles {
             sheet: sheet.sheet_id.clone(),
             styles: styles.without(&closed),
@@ -289,7 +205,7 @@ impl Planner<'_> {
             ));
         }
 
-        let is_there = self.workbook.is_blank(&cleared) && self.is_untouched(&cleared);
+        let is_there = self.workbook.is_blank(&cleared);
         if !is_there {
             self.keep(Change::ClearCells(cleared), target.reference(target.area));
         }
@@ -490,7 +406,7 @@ impl Planner<'_> {
     /// The cells that protected ranges close, which it reports.
     fn closed_areas(&mut self, sheet: &EditedSheet, area: Area) -> Vec<Area> {
         let target = Target { sheet, area };
-        let refused = check_removal(&target, self.workbook, &self.options.permissions);
+        let refused = refused_cells(&target, self.workbook, &self.options.permissions);
         let mut closed = Vec::new();
         for RefusedCells { problem, areas } in refused {
             closed.extend(areas);
@@ -522,17 +438,10 @@ impl Planner<'_> {
         fixed.map_or(Ok(()), |cells| Err(Box::new(fixed_problem(cells, sheet))))
     }
 
-    /// Whether no earlier edit of the list changes something in its cells there.
-    fn is_untouched(&mut self, area: &SheetArea) -> bool {
-        !self.list.unmade.meet(area)
-    }
-
     /// Leaves out a write that would change nothing, and returns whether it did.
-    /// After an earlier step on the same cells it always counts: what they hold
-    /// now isn't what they will hold then.
     fn keep_write(&mut self, target: &Target<'_>, piece: Area, block: CellBlock) -> bool {
         let area = target.sheet_area(piece);
-        let is_there = self.workbook.holds(&area, &block) && self.is_untouched(&area);
+        let is_there = self.workbook.holds(&area, &block);
 
         if !is_there {
             let write = Change::Cells {

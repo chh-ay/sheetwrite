@@ -35,9 +35,13 @@ impl CellStorage {
     /// The cells have the sources that they had at [`Self::note_replaced_results`], and
     /// now show the same results again.
     pub(crate) fn restore_replaced_results(&mut self) {
-        let noted = self.replaced_results.take().unwrap_or_default();
-        // The oldest result of a cell comes last, so it stays.
-        for ReplacedResult { index, shown } in noted.into_iter().rev() {
+        let mut noted = self.replaced_results.take().unwrap_or_default();
+        // Only the oldest of each cell counts. A later one can be of a spill that
+        // covered a typed value, and the cell has that value again.
+        noted.sort_by_key(|result| result.index);
+        noted.dedup_by_key(|result| result.index);
+
+        for ReplacedResult { index, shown } in noted {
             match shown {
                 Some((kind, payload)) => {
                     let is_set = self.set_derived(index, kind, payload);

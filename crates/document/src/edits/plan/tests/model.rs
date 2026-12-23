@@ -394,13 +394,6 @@ impl ProtectedWorkbook for Model {
             .take(self.answer_count_max)
             .collect()
     }
-
-    fn has_calculated_cells(&self, area: &SheetArea) -> bool {
-        Self::places(area).any(|(place, _)| {
-            let held = self.cells.get(&place);
-            held.is_some_and(|text| text.starts_with('='))
-        })
-    }
 }
 
 impl EditedWorkbook for Model {
@@ -593,10 +586,6 @@ impl ProtectedWorkbook for ModelInSteps<'_> {
         area: Area,
     ) -> Vec<LockState> {
         self.model.lock_states(sheet_id, lock, written_at, area)
-    }
-
-    fn has_calculated_cells(&self, area: &SheetArea) -> bool {
-        self.model.has_calculated_cells(area)
     }
 }
 
