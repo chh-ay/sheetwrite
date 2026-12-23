@@ -86,6 +86,7 @@ impl CellStorage {
             style,
             paged,
             dense_calculated_cells,
+            replaced_results: None,
         })
     }
 }

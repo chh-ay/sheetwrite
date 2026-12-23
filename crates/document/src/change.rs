@@ -1,12 +1,10 @@
-use std::num::NonZeroU32;
-
 use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::{Axis, CellPos, Cut, Shift};
+use sheetwrite_base::{CellPos, Cut, Shift};
 
 use crate::cell_block::CellBlock;
+use crate::document::{DocumentChanges, DocumentRefusal};
 use crate::edits::workbook::{CellStep, NoRoom};
 use crate::ids::SheetId;
-use crate::object::change::ObjectChanges;
 use crate::sheet_area::SheetArea;
 use crate::sorted_rows::RowOrder;
 use crate::style_runs::StyleRuns;
@@ -60,18 +58,6 @@ pub enum Change {
         target: SheetId,
         cut: Cut,
     },
-    /// A count, not the new size: when two people grow a sheet at once, it gets
-    /// the lines of both.
-    Grow {
-        sheet: SheetId,
-        axis: Axis,
-        count: NonZeroU32,
-    },
-    Shrink {
-        sheet: SheetId,
-        axis: Axis,
-        count: NonZeroU32,
-    },
     Permute {
         area: SheetArea,
         order: RowOrder,
@@ -92,7 +78,8 @@ pub enum Change {
         sheet: SheetId,
         styles: StyleRuns,
     },
-    Objects(ObjectChanges),
+    /// Tabs, settings of sheets and objects, which change together.
+    Document(DocumentChanges),
 }
 
 impl From<CellStep> for Change {
@@ -120,8 +107,10 @@ pub enum ChangeRefusal {
     /// Only the style of a cell would change whose content isn't loaded. It can work
     /// later, when the cell is loaded.
     NotLoaded(SheetArea),
-    /// It moves cells or changes objects, which isn't done here. It never works.
-    NotOnlyCells,
+    /// The document refuses it, for example a move that would tear a merge apart.
+    Document(DocumentRefusal),
+    /// The engine can't make this kind of change. It never works.
+    NotMadeHere,
 }
 
 /// The reverse change, then objects and cells: each is written in terms of the

@@ -238,7 +238,7 @@ impl OwnedRun {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct ColumnRuns {
     column: u32,
     runs: Vec<OwnedRun>,
@@ -251,7 +251,7 @@ const VACANT_RUN_SLACK: usize = 64;
 /// runs): runs sorted by row that never overlap. A cell belongs to the live
 /// run that covers it; a cell a source write detached is cut out of its run.
 /// One run per column of a spill costs far less than one map entry per cell.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 struct OwnerRuns {
     columns: Vec<ColumnRuns>,
     /// Cells the live runs cover, anchors included.
@@ -463,7 +463,7 @@ thread_local! {
     static EXAMINED_ATTEMPTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct SpillState {
     /// Attempted ranges by anchor, obstructed ones included ([`Self::admit`]).
     ranges: FxHashMap<CellKey, SpillRange>,

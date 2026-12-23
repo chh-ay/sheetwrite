@@ -36,10 +36,10 @@ use crate::sheet_handle::SheetHandle;
 use crate::spill::SpillRange;
 use crate::tables::{Table, TableColumn};
 use crate::types::{AbsCellKey, CellKey, FormulaError, StringStorage, Value, KIND_EMPTY};
-use sheetwrite_base::Axis;
-use sheetwrite_base::LineShift;
+use sheetwrite_base::{Axis, LineShift};
 
 mod payload;
+pub(super) mod shown;
 pub(super) mod source;
 
 use source::{SourceRect, StoreSource};

@@ -1,0 +1,336 @@
+//! Changes after which cells are in other places, or that change the document beside
+//! the cells. Each is made alone, because the changes after it are written in terms of
+//! what it leaves.
+//!
+//! Names, tables and pivots follow here, but the undo doesn't bring back what they
+//! lost: they aren't objects of the document yet, and their owner sends them again.
+
+use std::collections::BTreeMap;
+
+use sheetwrite_base::{Area, Axis, CellPos, LineMove, LineShift, Lines, Shift};
+use sheetwrite_document::{
+    BlockError, BlockParts, BlockSize, CellBlockBuilder, CellOffset, CellSource, Change,
+    ChangeRefusal, DocumentChanges, MadeBy, NewFormula, NoRoom, ScatteredCells, SheetArea, SheetId,
+};
+
+use super::made_changes::no_memory;
+use super::undo_record::cell_at;
+use crate::cell_area::area_between;
+use crate::convert::usize_from_u32;
+use crate::sheet_handle::SheetHandle;
+use crate::store::blocks::BLOCK_OK;
+use crate::store::lost_formulas::CellBefore;
+use crate::store::CellStore;
+
+/// Whether the change is made alone, with [`CellStore::make_structural_change`].
+pub(super) const fn is_structural(change: &Change) -> bool {
+    match change {
+        Change::Shift { .. }
+        | Change::CutToSheet { .. }
+        | Change::Permute { .. }
+        | Change::Document(_) => true,
+        Change::Cells { .. }
+        | Change::ScatteredCells { .. }
+        | Change::ClearCells(_)
+        | Change::Styles { .. } => false,
+    }
+}
+
+/// Whether other cells are in the places of the sheet after the change.
+pub(super) const fn moves_cells(change: &Change) -> bool {
+    is_structural(change) && !matches!(change, Change::Document(_))
+}
+
+impl CellStore {
+    /// Makes the change, or nothing. Returns what undoes it, in its order: the change
+    /// back, then cells and objects that this doesn't restore.
+    pub(super) fn make_structural_change(
+        &mut self,
+        change: &Change,
+    ) -> Result<Vec<Change>, ChangeRefusal> {
+        match change {
+            Change::Shift {
+                sheet,
+                shift: Shift::Lines(shift),
+            } => self.make_line_shift(sheet, *shift),
+            Change::Document(changes) => self.make_document_change(changes),
+            Change::Shift { .. }
+            | Change::CutToSheet { .. }
+            | Change::Permute { .. }
+            | Change::Cells { .. }
+            | Change::ScatteredCells { .. }
+            | Change::ClearCells(_)
+            | Change::Styles { .. } => Err(ChangeRefusal::NotMadeHere),
+        }
+    }
+
+    /// Notes every result of the sheets whose cells the change moves, for an edit that
+    /// may be taken back.
+    pub(super) fn note_results_before_move(&mut self, change: &Change) {
+        let sheet_ids = match change {
+            Change::Shift { sheet, .. } => vec![sheet],
+            Change::CutToSheet { source, target, .. } => vec![source, target],
+            Change::Permute { area, .. } => vec![&area.sheet_id],
+            Change::Document(_)
+            | Change::Cells { .. }
+            | Change::ScatteredCells { .. }
+            | Change::ClearCells(_)
+            | Change::Styles { .. } => Vec::new(),
+        };
+
+        for sheet in sheet_ids.into_iter().filter_map(|id| self.tabs.with_id(id)) {
+            let places = self.places_with_results(sheet);
+            self.sheets[sheet]
+                .cells
+                .note_all_results(places.into_iter());
+        }
+    }
+
+    /// Formulas, and the cells that spills and pivots fill.
+    fn places_with_results(&self, sheet: SheetHandle) -> Vec<(usize, usize)> {
+        let data = &self.sheets[sheet];
+        let formulas = data.formulas.iter(&self.formula_slots);
+        let mut places: Vec<_> = formulas
+            .map(|((row, column), _)| (usize_from_u32(row), usize_from_u32(column)))
+            .collect();
+
+        let pivots = self.pivots.as_deref().into_iter();
+        let filled = pivots
+            .flat_map(|registry| registry.output_ranges(sheet))
+            .chain(data.spill.installed_ranges());
+        for range in filled {
+            let rows = range.anchor.0..=range.row_end;
+            places.extend(rows.flat_map(|row| {
+                (range.anchor.1..=range.col_end)
+                    .map(move |column| (usize_from_u32(row), usize_from_u32(column)))
+            }));
+        }
+
+        places
+    }
+
+    fn make_document_change(
+        &mut self,
+        changes: &DocumentChanges,
+    ) -> Result<Vec<Change>, ChangeRefusal> {
+        if !changes.tabs.is_empty() || !changes.settings.is_empty() {
+            return Err(ChangeRefusal::NotMadeHere);
+        }
+
+        let undo = self
+            .change_document_objects(changes.objects.clone())
+            .map_err(ChangeRefusal::Document)?;
+        Ok(vec![Change::Document(undo.into())])
+    }
+
+    fn make_line_shift(
+        &mut self,
+        sheet_id: &SheetId,
+        shift: LineShift,
+    ) -> Result<Vec<Change>, ChangeRefusal> {
+        let sheet = self
+            .tabs
+            .with_id(sheet_id)
+            .ok_or_else(|| ChangeRefusal::NoSuchSheet(sheet_id.clone()))?;
+
+        let mut undo = vec![Change::Shift {
+            sheet: sheet_id.clone(),
+            shift: Shift::Lines(shift.reversed()),
+        }];
+        match shift {
+            LineShift::Insert(lines) => {
+                self.check_lines(sheet_id, sheet, lines.axis(), lines.first())?;
+                let (first, count) = first_and_count(lines);
+                let Some(lost) = self.insert_lines(sheet, lines.axis(), first, count) else {
+                    return Err(self.why_not_moved());
+                };
+                undo.extend(self.formulas_back(lost)?);
+            }
+            LineShift::Remove(lines) => {
+                let removed = self.area_of_lines(sheet_id, sheet, lines)?;
+                let block = self
+                    .block_before(sheet, removed, BlockParts::ContentAndStyles)
+                    .map_err(no_memory)?;
+                let (first, count) = first_and_count(lines);
+                let Some(lost) = self.remove_lines(sheet, lines.axis(), first, count) else {
+                    return Err(self.why_not_moved());
+                };
+                undo.push(Change::Cells {
+                    sheet: sheet_id.clone(),
+                    first: removed.first(),
+                    block: Box::new(block),
+                });
+                undo.extend(self.formulas_back(lost)?);
+            }
+            LineShift::Move(moved) => {
+                self.area_of_lines(sheet_id, sheet, moved.from())?;
+                self.area_of_lines(sheet_id, sheet, moved.landing())?;
+                undo.extend(self.move_lines(sheet, moved)?);
+            }
+        }
+
+        undo.extend(
+            self.take_objects_back()
+                .map(|objects| Change::Document(objects.into())),
+        );
+        Ok(undo)
+    }
+
+    fn move_lines(
+        &mut self,
+        sheet: SheetHandle,
+        moved: LineMove,
+    ) -> Result<Vec<Change>, ChangeRefusal> {
+        let from = moved.from();
+        let is_columns = from.axis() == Axis::Column;
+        let losses = self.move_losses(
+            sheet.raw(),
+            is_columns,
+            from.first(),
+            from.count(),
+            moved.landing().first(),
+        );
+
+        let mut places: BTreeMap<u32, Vec<CellPos>> = BTreeMap::new();
+        for &[handle, row, column] in losses.cells().as_chunks().0 {
+            if let Some(cell) = cell_at(row, column) {
+                places.entry(handle).or_default().push(cell);
+            }
+        }
+        let mut undo = Vec::with_capacity(places.len());
+        for (handle, lost) in places {
+            let on_sheet = SheetHandle::from_raw(handle);
+            let cells = self
+                .scattered_before(on_sheet, lost, BlockParts::Content)
+                .map_err(no_memory)?;
+            if let Some(sheet_id) = self.tabs.id(on_sheet).cloned() {
+                undo.push(Change::ScatteredCells {
+                    sheet: sheet_id,
+                    cells,
+                });
+            }
+        }
+
+        let (first, count) = first_and_count(from);
+        let to = usize_from_u32(moved.landing().first());
+        // Another person's document has the move already, so a merge gives way here.
+        let status = if is_columns {
+            self.move_cols(sheet.raw(), first, count, to, MadeBy::Peer)
+        } else {
+            self.move_rows(sheet.raw(), first, count, to, MadeBy::Peer)
+        };
+        if status == BLOCK_OK {
+            Ok(undo)
+        } else {
+            Err(self.why_not_moved())
+        }
+    }
+
+    /// Formulas that the change back doesn't restore, as they were.
+    fn formulas_back(&self, lost: Vec<CellBefore>) -> Result<Vec<Change>, ChangeRefusal> {
+        let mut by_sheet: BTreeMap<u32, Vec<CellBefore>> = BTreeMap::new();
+        for cell in lost {
+            by_sheet.entry(cell.at.sheet.raw()).or_default().push(cell);
+        }
+
+        let mut changes = Vec::with_capacity(by_sheet.len());
+        for (sheet, cells) in by_sheet {
+            // Nobody can undo an edit on a sheet that is gone.
+            if let Some(sheet_id) = self.tabs.id(SheetHandle::from_raw(sheet)) {
+                changes.push(Change::ScatteredCells {
+                    sheet: sheet_id.clone(),
+                    cells: scattered_formulas(&cells).map_err(no_memory)?,
+                });
+            }
+        }
+
+        Ok(changes)
+    }
+
+    /// Lines can be inserted at `first`, at most right behind the last one.
+    fn check_lines(
+        &self,
+        sheet_id: &SheetId,
+        sheet: SheetHandle,
+        axis: Axis,
+        first: u32,
+    ) -> Result<(), ChangeRefusal> {
+        if first == 0 {
+            return Ok(());
+        }
+
+        let before = Lines::new(axis, first - 1, 1).ok_or(ChangeRefusal::NotMadeHere)?;
+        self.area_of_lines(sheet_id, sheet, before).map(|_| ())
+    }
+
+    /// The cells of whole lines, when the sheet has all of them.
+    fn area_of_lines(
+        &self,
+        sheet_id: &SheetId,
+        sheet: SheetHandle,
+        lines: Lines,
+    ) -> Result<Area, ChangeRefusal> {
+        let cells = &self.sheets[sheet].cells;
+        let last_of = |length: usize| u32::try_from(length).ok()?.checked_sub(1);
+        let sheet_end = last_of(cells.row_count()).zip(last_of(cells.n_cols()));
+        let (last_row, last_column) = sheet_end.ok_or(ChangeRefusal::NotMadeHere)?;
+
+        let (corners, is_on_sheet) = match lines.axis() {
+            Axis::Row => (
+                ((lines.first(), 0), (lines.last(), last_column)),
+                lines.last() <= last_row,
+            ),
+            Axis::Column => (
+                ((0, lines.first()), (last_row, lines.last())),
+                lines.last() <= last_column,
+            ),
+        };
+        let area = area_between(corners.0, corners.1).ok_or(ChangeRefusal::NotMadeHere)?;
+
+        if is_on_sheet {
+            Ok(area)
+        } else {
+            Err(ChangeRefusal::OutsideSheet(SheetArea {
+                sheet_id: sheet_id.clone(),
+                area,
+            }))
+        }
+    }
+
+    /// Called when a move changed nothing.
+    fn why_not_moved(&mut self) -> ChangeRefusal {
+        self.take_objects_refusal().map_or(
+            ChangeRefusal::NoRoom(NoRoom::Memory),
+            ChangeRefusal::Document,
+        )
+    }
+}
+
+const fn first_and_count(lines: Lines) -> (usize, usize) {
+    (usize_from_u32(lines.first()), usize_from_u32(lines.count()))
+}
+
+fn scattered_formulas(cells: &[CellBefore]) -> Result<ScatteredCells, BlockError> {
+    let row_count = u32::try_from(cells.len()).ok();
+    let size = row_count.and_then(|count| BlockSize::new(count, 1));
+    let mut block = CellBlockBuilder::new(size.ok_or(BlockError::TooLarge)?, BlockParts::Content)?;
+    let mut places = Vec::with_capacity(cells.len());
+
+    for (row, cell) in (0..).zip(cells) {
+        let text = block.add_text(&cell.source)?;
+        let formula = block.add_formula(NewFormula {
+            text,
+            held_spill: None,
+            saved: None,
+        })?;
+        block.set_content(CellOffset { row, column: 0 }, CellSource::Formula(formula))?;
+
+        let (sheet_row, sheet_column) = cell.at.local();
+        places.extend(cell_at(sheet_row, sheet_column));
+    }
+
+    ScatteredCells::new(places, block.finish()).ok_or(BlockError::TooLarge)
+}
+
+#[cfg(test)]
+mod tests;
