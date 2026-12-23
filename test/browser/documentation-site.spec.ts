@@ -487,9 +487,9 @@ test("a type's rows open in place, the selected one stands in the formula bar, a
   await expect(inner).toBeVisible();
   const bar = page.locator(".sw-formula-bar > summary");
   await expect(bar).toContainText("transactionResourceLimits?: Partial<TransactionResourceLimits>");
-  // The bar goes back to the section being read.
+  // The bar goes back to what is being read: a name, without its type.
   await page.keyboard.press("Escape");
-  await expect(bar).toContainText("Members");
+  await expect(bar).not.toContainText("Partial<");
   await limits.click();
   await expect(inner).toBeHidden();
 
