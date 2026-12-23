@@ -229,7 +229,7 @@ import type {
   Workbook,
   WorkbookSnapshot,
 } from "../types/document.js";
-import type { PaintedStyle } from "../types/painted-style.js";
+import { type PaintedStyle, PLAIN_LOOK } from "../types/painted-style.js";
 import type { SheetPicture } from "../types/picture.js";
 import type {
   PivotAxisLine,
@@ -3224,6 +3224,21 @@ export class StoreDataEngine {
       this.wasm.cellSnapshots(this.sheets.handleOf(sheet), rows, columns),
       (number) => this.styles.own(number),
     );
+  }
+
+  /** What a cell with this format looks like. */
+  lookOf(format: Style): PaintedStyle {
+    return this.styles.painted(Uint32Array.of(this.styles.numberOf(format)))[0] ?? PLAIN_LOOK;
+  }
+
+  /** A style from outside, such as another app's clipboard; null when it isn't valid. */
+  checkedStyle(value: unknown): Style | null {
+    if (typeof value !== "object" || value === null) return null;
+    try {
+      return this.styles.get(this.styles.numberOf(value));
+    } catch {
+      return null;
+    }
   }
 
   /** How each column's header looks, where it isn't the usual bold and centered one. */

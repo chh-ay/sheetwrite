@@ -17,11 +17,11 @@ import {
 import type { CellCommand } from "./cell-commands.js";
 import { entryStyle, entryText, type OpenedCell, typedEntry } from "./cell-entry.js";
 import { cellEditText } from "./cell-input.js";
-import { cellLook } from "./cell-look.js";
 import type { ClientBox, ContextMenu } from "./context-menu.js";
 import type { CustomEditorController } from "./custom-editor.js";
 import type { CustomList } from "./custom-lists.js";
 import { isDashboard } from "./dashboard.js";
+import { shownLook } from "./data-window-reads.js";
 import { datePickerChoice } from "./date-entry.js";
 import { dateToSerial } from "./date-serial.js";
 import type { DialogSurface } from "./dialog.js";
@@ -59,7 +59,7 @@ import { storeEngine } from "./store/engine-registry.js";
 import { rangeContains } from "./store/ranges.js";
 import type { UnloadedCells } from "./store/unloaded-cells.js";
 import { TapMenu } from "./tap-menu.js";
-import type { CellScalar, CellStyle, CellValue, Column } from "./types/cell.js";
+import type { CellScalar, CellValue, Column } from "./types/cell.js";
 import type { CellAddress, HighlightRange, SheetId } from "./types/coordinates.js";
 import type { CommitReason, DataValidationRule, DocumentOp, Sheet } from "./types/document.js";
 import type { KeyboardOptions } from "./types/grid.js";
@@ -73,8 +73,10 @@ import type {
   GridConfig,
   GridEvents,
 } from "./types/grid.js";
+import type { PaintedStyle } from "./types/painted-style.js";
 import type { Theme } from "./types/render.js";
 import type { Store } from "./types/store.js";
+import type { Style } from "./types/style.js";
 import type { ApplyTransactionResult } from "./types/transaction.js";
 import type { ValidationCellFormat } from "./validation-alert.js";
 import type { ValidationEditor } from "./validation-editor.js";
@@ -589,7 +591,7 @@ export class InteractionSessions {
           cell.error ??
           cellEditText(
             cell.resolved,
-            cellLook(column, cell.style).numberFormat,
+            shownLook(this.deps.store, address).numberFormat,
             column.numberLocale,
           ),
         label: this.editor_label(view_row, address.col),
@@ -857,9 +859,9 @@ export class InteractionSessions {
       }
 
       const column = this.deps.sheet().columns[address.col];
-      const { style } = this.deps.store.getCell(address);
+      const look = shownLook(this.deps.store, address);
       const parsed =
-        typeof input === "string" ? typedEntry(input, style, column, opened) : { value: input };
+        typeof input === "string" ? typedEntry(input, look, column, opened) : { value: input };
       const value = parsed.value;
       // An entry keeps the cell's formatting, as in Excel. A General entry
       // gives an unformatted cell the format that shows it as typed, so the
@@ -872,7 +874,7 @@ export class InteractionSessions {
                 op: "set",
                 addr: { ...address },
                 value,
-                style: entryStyle(style, column, parsed.numberFormat),
+                style: this.entered_format(address, column, parsed.numberFormat),
               },
             ];
       const entry: CellEntry = { address, value, patches, navigate };
@@ -880,7 +882,7 @@ export class InteractionSessions {
         const rule = this.broken_rule(patches);
         if (rule) {
           const shown = {
-            numberFormat: cellLook(column, style).numberFormat,
+            numberFormat: look.numberFormat,
             locale: column?.numberLocale,
           };
           const text =
@@ -1032,7 +1034,8 @@ export class InteractionSessions {
     const formula = this.deps.store.getFormula(data_addr);
     const cell = this.deps.store.getCell(data_addr);
     const current = cell.resolved;
-    const { numberFormat: number_format } = cellLook(column, cell.style);
+    const look = shownLook(this.deps.store, data_addr);
+    const { numberFormat: number_format } = look;
     const text =
       initial ?? formula ?? cell.error ?? cellEditText(current, number_format, column.numberLocale);
 
@@ -1174,8 +1177,7 @@ export class InteractionSessions {
       label: this.editor_label(edit_cell.row, edit_cell.col),
       theme: this.deps.theme(),
       look: this.editor_look(
-        column,
-        cell.style,
+        look,
         // A formula edits left-aligned under General alignment, as in Excel;
         // a typed entry is not a value yet, so only a column type aligns it.
         initial !== undefined || formula !== null ? null : current,
@@ -1223,13 +1225,11 @@ export class InteractionSessions {
 
   /**
    * How the cell editor shows the cell, as Excel's in-cell editor does: the
-   * cell's font, colour and alignment over its column's. Under General
-   * alignment the text being edited aligns by Excel's rule for it: `shown`
-   * is the value the editor opened on, or null for a typed entry or a
-   * formula, which edit left-aligned unless the column type is numeric.
+   * cell's font, colour and alignment. Under General alignment the text being
+   * edited aligns by Excel's rule for it: `shown` is the value the editor
+   * opened on, or null for a typed entry or a formula, which edit left-aligned.
    */
-  private editor_look(column: Column, own: CellStyle, shown: CellScalar): EditorLook {
-    const style = cellLook(column, own);
+  private editor_look(style: PaintedStyle, shown: CellScalar): EditorLook {
     const theme = this.deps.theme();
     const underline = style.underline;
     const lines = [
@@ -1366,7 +1366,7 @@ export class InteractionSessions {
           patches.push({
             op: "set",
             addr,
-            style: entryStyle(this.deps.store.getCell(addr).style, columns[col], entry_format),
+            style: this.entered_format(addr, columns[col], entry_format),
             value:
               value.kind === "formula"
                 ? {
@@ -1385,13 +1385,21 @@ export class InteractionSessions {
             op: "set",
             addr: { ...address },
             value,
-            style: entryStyle(
-              this.deps.store.getCell(address).style,
-              columns[address.col],
-              entry_format,
-            ),
+            style: this.entered_format(address, columns[address.col], entry_format),
           },
         ];
+  }
+
+  /** The format an entry gives the cell at `addr`; `undefined` keeps the one it has. */
+  private entered_format(
+    addr: Readonly<CellAddress>,
+    column: Column | undefined,
+    entry_format: string | undefined,
+  ): Style | undefined {
+    if (entry_format === undefined) return undefined;
+
+    const { store } = this.deps;
+    return entryStyle(store.getCell(addr).style, shownLook(store, addr), column, entry_format);
   }
 
   private move_after_commit(row: number, col: number, navigate: EditNavigate): void {
@@ -2604,7 +2612,7 @@ export class InteractionSessions {
         {
           op: "setRangeStyle",
           range: { sheet, start: at, end: at },
-          style: { numberFormat: date ? SHORT_DATE_FORMAT : SHORT_TIME_FORMAT },
+          style: { numberFormat: { code: date ? SHORT_DATE_FORMAT : SHORT_TIME_FORMAT } },
         },
       ],
       "edit-enter",

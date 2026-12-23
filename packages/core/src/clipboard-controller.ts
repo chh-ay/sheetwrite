@@ -7,7 +7,7 @@
 import { shiftA1Refs } from "./a1.js";
 import { addBlankRows } from "./blank-lines.js";
 import { cellErrorCode } from "./cell-error.js";
-import { isCellFontFamily, isCellVerticalAlign, sanitizeCellStyle } from "./cell-style-fields.js";
+import { shownFormat } from "./cell-look.js";
 import { commitRefusalReason, copyRefusalReason } from "./clipboard-refusals.js";
 import {
   assertPasteBytes,
@@ -18,7 +18,7 @@ import {
 } from "./clipboard-text.js";
 import type { ClipboardCell, ClipboardSnapshot } from "./clipboard.js";
 import { cssFontFamily, firstFontFamily } from "./css-font-family.js";
-import { OwnStyles } from "./data-window-reads.js";
+import { CellFormats } from "./data-window-reads.js";
 import type { StepNumber } from "./history.js";
 import {
   cloneCellHyperlink,
@@ -56,9 +56,7 @@ import type {
   CellErrorCode,
   CellHyperlink,
   CellScalar,
-  CellStyle,
   CellValue,
-  CellVerticalAlign,
 } from "./types/cell.js";
 import type { CellAddress, Range, SheetId } from "./types/coordinates.js";
 import type {
@@ -69,7 +67,14 @@ import type {
   Sheet,
 } from "./types/document.js";
 import type { ClipboardOutcome, PasteSpecialOptions } from "./types/grid.js";
+import {
+  type PaintedAlign,
+  type PaintedStyle,
+  type PaintedVerticalAlign,
+  PLAIN_LOOK,
+} from "./types/painted-style.js";
 import type { ResolvedCell, Store } from "./types/store.js";
+import type { Alignment, FontStyle, NumberFormat, Style } from "./types/style.js";
 import type { ApplyTransactionResult, ChangeEvent } from "./types/transaction.js";
 import {
   failingValidationRule,
@@ -86,7 +91,7 @@ type PasteSpecialModule = typeof import("./paste-special.js");
  * Selection and Distributed have no CSS of their own, so they go as the
  * nearest alignment CSS has.
  */
-const CSS_TEXT_ALIGN: Readonly<Record<CellAlign, string>> = {
+const CSS_TEXT_ALIGN: Readonly<Record<PaintedAlign, string>> = {
   left: "left",
   center: "center",
   right: "right",
@@ -96,7 +101,12 @@ const CSS_TEXT_ALIGN: Readonly<Record<CellAlign, string>> = {
   distributed: "justify",
 };
 
-const CSS_VERTICAL_ALIGN: Readonly<Record<CellVerticalAlign, string>> = {
+/** Counted up when what a payload holds changes; 4 is the first with `Style`. */
+const CLIPBOARD_VERSION = 4;
+/** Excel's Text format. */
+const TEXT: NumberFormat = { code: "@" };
+
+const CSS_VERTICAL_ALIGN: Readonly<Record<PaintedVerticalAlign, string>> = {
   top: "top",
   middle: "middle",
   bottom: "bottom",
@@ -339,12 +349,16 @@ function widest_row(rows: readonly (readonly unknown[])[]): number {
   return rows.reduce((widest, row) => Math.max(widest, row.length), 0);
 }
 
-function clipboard_html(snapshot: ClipboardSnapshot, token: string): string {
+function clipboard_html(
+  snapshot: ClipboardSnapshot,
+  token: string,
+  look_of: (format: Style) => PaintedStyle,
+): string {
   let html = `<table ${CLIPBOARD_TOKEN_ATTRIBUTE}="${token}"><tbody>`;
   for (const row of snapshot.cells) {
     html += "<tr>";
     for (const cell of row) {
-      const style = cell.style;
+      const style = look_of(cell.style);
       const css: string[] = [];
       if (style.bold) css.push("font-weight:bold");
       if (style.italic) css.push("font-style:italic");
@@ -361,8 +375,7 @@ function clipboard_html(snapshot: ClipboardSnapshot, token: string): string {
       if (color) css.push(`color:${color}`);
       if (background_color) css.push(`background-color:${background_color}`);
       if (style.align) css.push(`text-align:${CSS_TEXT_ALIGN[style.align]}`);
-      if (style.verticalAlign)
-        css.push(`vertical-align:${CSS_VERTICAL_ALIGN[style.verticalAlign]}`);
+      css.push(`vertical-align:${CSS_VERTICAL_ALIGN[style.verticalAlign]}`);
       if (style.fontFamily) css.push(`font-family:${cssFontFamily(style.fontFamily)}`);
 
       const style_attr = css.length > 0 ? ` style="${escape_html(css.join(";"))}"` : "";
@@ -385,7 +398,7 @@ function clipboard_html(snapshot: ClipboardSnapshot, token: string): string {
 
 function clipboard_json(snapshot: ClipboardSnapshot, token: string): string {
   return JSON.stringify({
-    version: 3,
+    version: CLIPBOARD_VERSION,
     token,
     anchor: snapshot.anchor,
     cells: snapshot.cells,
@@ -399,7 +412,10 @@ function clipboard_json(snapshot: ClipboardSnapshot, token: string): string {
  * Another grid's payload, or null when it is not one.
  * @throws {@link PasteTooLargeError}
  */
-function parse_clipboard_json(text: string): TrustedClipboard | null {
+function parse_clipboard_json(
+  text: string,
+  checked_style: (value: unknown) => Style | null,
+): TrustedClipboard | null {
   assertPasteBytes(text);
   try {
     const value = JSON.parse(text) as {
@@ -413,7 +429,7 @@ function parse_clipboard_json(text: string): TrustedClipboard | null {
     };
 
     if (
-      value.version !== 3 ||
+      value.version !== CLIPBOARD_VERSION ||
       typeof value.token !== "string" ||
       value.token.length < 16 ||
       value.token.length > 256 ||
@@ -460,7 +476,7 @@ function parse_clipboard_json(text: string): TrustedClipboard | null {
         row.push({
           value: cell_value,
           resolved,
-          style: sanitizeCellStyle(cell.style) ?? {},
+          style: checked_style(cell.style) ?? {},
         });
       }
 
@@ -563,45 +579,58 @@ function spreadsheet_formula(cell: Element): string | null {
   }
 }
 
+/** As `#rrggbb`, which is how a cell holds it. */
 function safe_css_color(value: string): string | undefined {
   const color = value.trim();
-  if (/^#[0-9a-f]{3,8}$/i.test(color)) return color;
+  const short = /^#([0-9a-f])([0-9a-f])([0-9a-f])[0-9a-f]?$/i.exec(color);
+  if (short)
+    return `#${short
+      .slice(1, 4)
+      .map((digit) => digit + digit)
+      .join("")}`;
+  const long = /^(#[0-9a-f]{6})(?:[0-9a-f]{2})?$/i.exec(color);
+  if (long) return long[1];
   const rgb = /^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})/i.exec(color);
   if (!rgb) return undefined;
   const channels = rgb.slice(1, 4).map((channel) => Math.min(255, Number(channel)));
   return `#${channels.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
 }
 
-/** The first family of a CSS `font-family` list, when it is a safe cell font family. */
-function html_font_family(value: string): string | undefined {
-  const first = firstFontFamily(value);
-  return isCellFontFamily(first) ? first : undefined;
-}
+const HTML_VERTICAL: Readonly<Record<string, "top" | "center" | "bottom">> = {
+  top: "top",
+  middle: "center",
+  bottom: "bottom",
+};
 
-function style_from_html(cell: HTMLElement): CellStyle | undefined {
-  const decoration = cell.style.textDecoration.toLowerCase();
-  const align = cell.style.textAlign;
-  const font_family = html_font_family(cell.style.fontFamily);
-  const style: CellStyle = {
-    ...(cell.style.fontWeight === "bold" || Number(cell.style.fontWeight) >= 600
-      ? { bold: true }
-      : {}),
-    ...(cell.style.fontStyle === "italic" ? { italic: true } : {}),
-    ...(decoration.includes("underline") ? { underline: true } : {}),
-    ...(decoration.includes("line-through") ? { strikethrough: true } : {}),
-    ...(safe_css_color(cell.style.color) ? { color: safe_css_color(cell.style.color) } : {}),
-    ...(safe_css_color(cell.style.backgroundColor)
-      ? { backgroundColor: safe_css_color(cell.style.backgroundColor) }
-      : {}),
-    ...(align === "left" || align === "center" || align === "right" || align === "justify"
-      ? { align }
-      : {}),
-    ...(isCellVerticalAlign(cell.style.verticalAlign)
-      ? { verticalAlign: cell.style.verticalAlign }
-      : {}),
-    ...(font_family ? { fontFamily: font_family } : {}),
-    ...(cell.style.whiteSpace.includes("pre-wrap") ? { wrap: true } : {}),
-  };
+/** Longest font name that a cell can have. */
+const FONT_NAME_MAX = 31;
+
+function style_from_html({ style: css }: HTMLElement): Style | undefined {
+  const decoration = css.textDecoration.toLowerCase();
+  const font: FontStyle = {};
+  if (css.fontWeight === "bold" || Number(css.fontWeight) >= 600) font.bold = true;
+  if (css.fontStyle === "italic") font.italic = true;
+  if (decoration.includes("underline")) font.underline = "single";
+  if (decoration.includes("line-through")) font.strikethrough = true;
+  const color = safe_css_color(css.color);
+  if (color !== undefined) font.color = color;
+  const name = firstFontFamily(css.fontFamily);
+  if (name !== "" && name.length <= FONT_NAME_MAX) font.name = name;
+
+  const alignment: Alignment = {};
+  const align = css.textAlign;
+  if (align === "left" || align === "center" || align === "right" || align === "justify") {
+    alignment.horizontal = align;
+  }
+  const vertical = HTML_VERTICAL[css.verticalAlign];
+  if (vertical !== undefined) alignment.vertical = vertical;
+  if (css.whiteSpace.includes("pre-wrap")) alignment.wrapText = true;
+
+  const style: Style = {};
+  if (Object.keys(font).length > 0) style.font = font;
+  if (Object.keys(alignment).length > 0) style.alignment = alignment;
+  const fill = safe_css_color(css.backgroundColor);
+  if (fill !== undefined) style.fill = { solid: fill };
   return Object.keys(style).length > 0 ? style : undefined;
 }
 
@@ -670,7 +699,7 @@ function parse_clipboard_html(html: string, values_only: boolean): CellWrite[][]
       // unless only values are pasted.
       values.push(
         !formula && excel_text_cell(cell, text_classes)
-          ? { value, style: values_only ? style : { ...style, numberFormat: "@" }, text: true }
+          ? { value, style: values_only ? style : { ...style, numberFormat: TEXT }, text: true }
           : { value, style },
       );
     }
@@ -936,7 +965,9 @@ export class ClipboardController {
     const clipboard = navigator.clipboard;
     if (typeof clipboard.write === "function" && typeof ClipboardItem !== "undefined") {
       const plain = new Blob([snapshot.tsv], { type: "text/plain" });
-      const html = new Blob([clipboard_html(snapshot, token)], { type: "text/html" });
+      const engine = storeEngine(this.deps.store);
+      const look_of = (format: Style): PaintedStyle => engine?.lookOf(format) ?? PLAIN_LOOK;
+      const html = new Blob([clipboard_html(snapshot, token, look_of)], { type: "text/html" });
       try {
         await clipboard.write([
           new ClipboardItem({
@@ -1206,7 +1237,10 @@ export class ClipboardController {
             (leading === this.pending_cut?.token ||
               leading === this.ended_cut_token ||
               leading === this.trusted?.token);
-          const envelope = own ? null : limited(() => parse_clipboard_json(json));
+          const engine = storeEngine(this.deps.store);
+          const checked_style = (value: unknown): Style | null =>
+            engine?.checkedStyle(value) ?? null;
+          const envelope = own ? null : limited(() => parse_clipboard_json(json, checked_style));
           if (envelope instanceof PasteTooLargeError) {
             too_large ??= envelope;
             continue;
@@ -1486,15 +1520,14 @@ export class ClipboardController {
   /** A target cell as it is before a paste: its content, value and format. */
   private target_cell(view_row: number, col: number): TargetCell {
     const addr = { sheet: this.deps.activeSheet(), row: this.deps.toDataRow(view_row), col };
-    const resolved = this.deps.store.getCell(addr);
+    const { resolved, style } = this.deps.store.getCell(addr);
     const formula = this.deps.store.getFormula(addr);
     return {
       value:
-        formula !== null
-          ? { kind: "formula", src: formula }
-          : { kind: "literal", value: resolved.resolved },
-      resolved: resolved.resolved,
-      style: resolved.style,
+        formula !== null ? { kind: "formula", src: formula } : { kind: "literal", value: resolved },
+      resolved,
+      style,
+      shown: shownFormat(style, this.deps.sheet().columns[col]),
     };
   }
 
@@ -1661,8 +1694,8 @@ export class ClipboardController {
     if (pasted.rowCount === 0) return null;
 
     const sheet = this.deps.sheet();
-    const own_styles = new OwnStyles(this.deps.store, sheet);
-    const writes = new PlainTextWrites(pasted.cells, sheet, own_styles);
+    const formats = new CellFormats(this.deps.store, sheet);
+    const writes = new PlainTextWrites(pasted.cells, sheet, formats);
     return this.commit_block(
       focus,
       pasted.rowCount,
@@ -1845,12 +1878,11 @@ export class ClipboardController {
       const values: CellScalar[] = new Array(available_rows * width);
       const formulas: Array<[number, string]> = [];
       const errors: Array<[number, CellErrorCode]> = [];
-      const style_table: CellStyle[] = [];
+      const style_table: (Style | null)[] = [];
       const style_lookup = new Map<string, number>();
       // Most cells share a style object (none, or one per pasted format), so
       // the id is found by identity before the style is serialized.
-      const style_id_of = new Map<CellStyle, number>();
-      const no_style: CellStyle = {};
+      const style_id_of = new Map<Style | null, number>();
       const style_ids: number[] = new Array(available_rows * width);
       let can_pack = true;
       for (let row = 0; row < available_rows && can_pack; row++) {
@@ -1879,7 +1911,7 @@ export class ClipboardController {
             values[offset] = write.value.value;
           }
 
-          const style = write.style ?? no_style;
+          const style = write.style ?? null;
           let style_id = style_id_of.get(style);
           if (style_id === undefined) {
             const style_key = JSON.stringify(style);
@@ -2083,7 +2115,15 @@ export class ClipboardController {
     const hyperlinks = links_inside(sheet, source);
     return {
       anchor: at,
-      cells: [[{ value, resolved: cell.resolved, style: cell.style }]],
+      cells: [
+        [
+          {
+            value,
+            resolved: cell.resolved,
+            style: shownFormat(cell.style, sheet.columns[addr.col]),
+          },
+        ],
+      ],
       hyperlinks,
       tsv: rowsToTsv([[cell.resolved]]),
       cut,
@@ -2241,7 +2281,7 @@ export class ClipboardController {
             ? this.deps.store.getCell(addr)
             : {
                 resolved: bulk_resolved === undefined ? null : bulk_resolved,
-                style: bulk.styles[bulk.styleIds[offset] ?? 0] ?? {},
+                style: bulk.styles[bulk.styleIds[offset] ?? 0] ?? null,
                 error: bulk_errors.get(offset),
               };
 
@@ -2258,7 +2298,8 @@ export class ClipboardController {
               : error !== undefined
                 ? { kind: "error", error }
                 : { kind: "literal", value: cell.resolved };
-        cell_line.push({ value, resolved: cell.resolved, style: cell.style });
+        const style = shownFormat(cell.style, this.deps.sheet().columns[c]);
+        cell_line.push({ value, resolved: cell.resolved, style });
         value_line.push(cell.resolved);
       }
 
