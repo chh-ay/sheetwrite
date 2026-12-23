@@ -127,6 +127,12 @@ fn a_range_shows_its_sheet_and_empty_cells_after_it() {
         let range = CellRange::new(SheetHandle::from_index(0), row_start, 0, row_end, 3);
         let cells = Cells::of_range(range, &sheet, &texts).expect("a sheet held whole");
         assert_eq!(cells.origin(), Origin::Range(range));
+        for run in cells.runs() {
+            // Two columns in the sheet, and the empty ones after them.
+            if let Rows::Each(columns) = run.rows {
+                assert_eq!(columns.distinct_count(), 3);
+            }
+        }
 
         for (index, shown) in rows_of(&cells).iter().enumerate() {
             let row = usize_from_u32(row_start) + index;

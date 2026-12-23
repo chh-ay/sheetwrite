@@ -105,6 +105,13 @@ enum ColumnsOf<'c> {
 }
 
 impl<'c> Columns<'c> {
+    /// How many columns may differ. The last of them stands for all after it.
+    pub(super) fn distinct_count(self) -> usize {
+        match self.0 {
+            ColumnsOf::Stored { cells, .. } => cells.distinct_columns(),
+            ColumnsOf::Calculated { columns, .. } => columns.len(),
+        }
+    }
     pub(super) fn column(self, index: usize) -> ColumnRows<'c> {
         match self.0 {
             ColumnsOf::Stored {
