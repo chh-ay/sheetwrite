@@ -2,6 +2,7 @@ import type { CellStore } from "@sheetwrite/wasm";
 
 import { tooManyFilledCells } from "../filled-cells-text.js";
 import { cellCount } from "../range-pieces.js";
+import { setsFormat } from "../style-dictionary.js";
 import type { SheetId } from "../types/coordinates.js";
 import type { ColumnarData } from "../types/data.js";
 import type {
@@ -160,7 +161,9 @@ function cells_written(operation: DocumentOp): number {
     case "restoreBlock":
       return cellCount(normalizedRange(operation.range));
     case "setRangeStyle":
-      return operation.style === null ? 0 : cellCount(normalizedRange(operation.range));
+      return operation.style !== null && setsFormat(operation.style)
+        ? cellCount(normalizedRange(operation.range))
+        : 0;
     case "addSheet":
       return filledCellsOf(operation.sheet);
     default:

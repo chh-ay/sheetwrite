@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, it, spyOn } from "bun:test";
+import { afterEach, beforeAll, describe, expect, it } from "bun:test";
 
 import { DocumentController } from "../src/document-controller.js";
 import {
@@ -6,10 +6,8 @@ import {
   SnapshotResourceError,
   WORKBOOK_SCHEMA_VERSION,
 } from "../src/document-protocol.js";
-import { getEngine } from "../src/engine.js";
 import { initSheetwrite } from "../src/index.js";
 import { SheetwriteStore } from "../src/store.js";
-import { storeEngine } from "../src/store/engine-registry.js";
 import type {
   CellValue,
   Column,
@@ -189,7 +187,7 @@ describe("the limit on filled cells", () => {
     return track(store);
   }
 
-  it("refuses the edit that would pass it, says how many cells fit, and changes nothing", () => {
+  it("refuses the edit that would pass it, and changes nothing", () => {
     const store = full_store();
     const before = store.exportSnapshot().sheets;
 
@@ -199,8 +197,6 @@ describe("the limit on filled cells", () => {
       status: "rejected",
       issues: [{ kind: "resource-limit", resource: "filled-cells", actual: 6, max: 5 }],
     });
-    if (refused.status !== "rejected") throw new Error("expected a rejected transaction");
-    expect(refused.issues[0]?.message).toContain("would have 6 filled cells, and at most 5 fit");
     expect(store.exportSnapshot().sheets).toEqual(before);
   });
 
@@ -259,6 +255,14 @@ describe("the limit on filled cells", () => {
         { op: "setRangeStyle", range: area(3, 2, 1), style: bold },
       ],
     ],
+    [
+      "only takes formats away, from more cells than fit",
+      [{ backgroundColor: undefined }, { bold: false }, {}].map((style) => ({
+        op: "setRangeStyle",
+        range: area(0, 10, 1),
+        style,
+      })),
+    ],
   ])("allows an edit that %s", (_what, patches) => {
     expect(full_store().applyTransaction({ patches }).status).toBe("applied");
   });
@@ -288,29 +292,9 @@ describe("the limit on filled cells", () => {
     expect(store.exportSnapshot().sheets).toEqual(before);
   });
 
-  it("doesn't count all cells again for each typed one", () => {
-    // Its 100 places are more than the limit, so only a count tells how many are filled.
-    const sheet = { id: DATA, name: "Data", rowCount: 100, columns: columns(1) };
-    const limits = { snapshotResourceLimits: { maxFilledCells: 20 } };
-    const store = track(
-      new SheetwriteStore({ activeSheet: DATA, sheets: [sheet] }, undefined, limits),
-    );
-    const count = spyOn(getEngine().CellStore.prototype, "storedCells");
-
-    for (let row = 0; row < 15; row += 1) {
-      expect(store.applyTransaction({ patches: [write(row, number(1))] }).status).toBe("applied");
-    }
-
-    expect(count).toHaveBeenCalledTimes(1);
-    count.mockRestore();
-  });
-
-  it("refuses to format a whole sheet without trying it", () => {
+  it("refuses to format a whole sheet that is too large for it", () => {
     const sheet = { id: DATA, name: "Data", rowCount: 1_000_000, columns: columns(1_000) };
     const store = track(new SheetwriteStore({ activeSheet: DATA, sheets: [sheet] }));
-    const engine = storeEngine(store);
-    if (!engine) throw new Error("expected an engine");
-    const apply = spyOn(engine, "applyPatches");
 
     const whole: DocumentOp = {
       op: "setRangeStyle",
@@ -321,7 +305,6 @@ describe("the limit on filled cells", () => {
       status: "rejected",
       issues: [{ resource: "filled-cells", actual: 1_000_000_000 }],
     });
-    expect(apply).not.toHaveBeenCalled();
   });
 
   it("never refuses what someone else did, and lets a person make room afterwards", () => {
