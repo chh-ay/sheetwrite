@@ -64,6 +64,17 @@ export class PendingRecordQueue {
     return this.status_counts[status];
   }
 
+  /** The newest records up to the last one that `matches` refuses, in queue order. */
+  newestWhile(matches: (record: SyncMutationRecord) => boolean): SyncMutationRecord[] {
+    const newest: SyncMutationRecord[] = [];
+    for (let index = this.order.length - 1; index >= this.start; index -= 1) {
+      const record = this.records.get(this.order[index]!)!;
+      if (!matches(record)) break;
+      newest.push(record);
+    }
+    return newest.reverse();
+  }
+
   /** Records in queue order, in a new array. */
   toArray(): SyncMutationRecord[] {
     return Array.from(this.records.values());

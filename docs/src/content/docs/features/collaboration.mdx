@@ -256,8 +256,9 @@ With a data source, the rows that a restored edit changes may not be loaded yet.
 - The `restored` event lists its ID in `notShown`, next to all restored commits in `pending`.
 - After a second, the grid shows a notice that changes from the last visit are still waiting to be saved. It disappears when nothing waits any more.
 - A restored value no longer waits for its row after that second. The cell's format follows when the row is loaded.
-- Typing, formatting and clearing still work on the cells that are loaded, also offline. An earlier edit that appears later doesn't cover them.
+- Typing, formatting and clearing still work on the cells that are loaded, also offline. So do notes, column widths and row heights. An earlier edit that appears later doesn't cover them.
 - Cutting, sorting, and inserting, removing or moving rows and columns are refused on the same sheet until the earlier edits are on the screen.
+- Changing merged cells, links, tables, charts and similar objects is refused only while an earlier change of such an object isn't on that sheet yet. On the server, the two could contradict each other.
 - If an earlier edit itself moves cells and the server hasn't answered for it, all new edits to that sheet are refused until it does. They could land in another row than the one on the screen.
 
 The grid loads up to 100,000 missing cells of the open sheet to show an edit. An edit that needs more, such as a format for a million rows, appears when the server has confirmed it. If the grid can't apply a confirmed edit at all, the queue stops and `reload-required` is emitted; after the reload the server recognizes that edit, and the queue continues with the next one. An edit that the server may have already isn't applied again and isn't in `notShown`, because the loaded rows can contain it; the notice stays until the server has answered for it. No edit holds back the sending of the others, and none is removed from the storage because it couldn't be shown.

@@ -23,7 +23,7 @@ import { upgradeOldCommit } from "./old-saves.js";
 import { cloneJsonValue } from "./plain-data.js";
 import { changesStructure, type RebaseConflict, rebaseDocumentOperations } from "./rebase.js";
 import { restoreProvenanceOf } from "./restore-commit.js";
-import { onSheetsOf, RestoredEdits, writesCells } from "./restored-edits.js";
+import { onlyRemovesNotes, onSheetsOf, RestoredEdits, writesInPlace } from "./restored-edits.js";
 import { storeEngine } from "./store/engine-registry.js";
 import { withoutPendingMarks } from "./store/spill-holders.js";
 import {
@@ -798,8 +798,7 @@ export class SyncCoordinator {
 
     const entry = this.pending.get(id);
     const is_unseen =
-      this.restored.has(record) ||
-      (response.status === "applied" && entry?.ambiguousRestore === true);
+      this.restored.has(record) || (response.status === "applied" && entry?.origin === "unclear");
     const operations = is_unseen ? record.operations : undefined;
     if (operations && operations.length > 0) {
       assertCommitOperations(record, this.limits);
@@ -809,7 +808,7 @@ export class SyncCoordinator {
       if (
         outcome.status === "conflict" ||
         outcome.status === "rejected" ||
-        outcome.status === "noop"
+        (outcome.status === "noop" && !onlyRemovesNotes(operations))
       ) {
         const error = new SyncProtocolError(
           "remote-operations-rejected",
@@ -825,7 +824,9 @@ export class SyncCoordinator {
       this.keep_newer_on_top(record);
     }
 
-    this.grid.store.acknowledgeOperations?.(record.operations, entry?.storageRevision);
+    for (const revision of entry?.storageRevisions ?? [undefined]) {
+      this.grid.store.acknowledgeOperations?.(record.operations, revision);
+    }
 
     const storage = this.options.pendingStorage;
     if (storage) {
@@ -868,7 +869,7 @@ export class SyncCoordinator {
     // Another tab restored and sent it too, maybe before the rows here were read.
     const is_from_elsewhere =
       requested_mutation_id === undefined || response.status === "duplicate";
-    if (entry?.isReplayed && is_from_elsewhere) {
+    if (entry?.origin === "replayed" && is_from_elsewhere) {
       for (const operation of record.operations) loads?.askAgainForMoved(operation);
     }
     if (loads?.hasStale) this.grid.refresh();
@@ -1355,8 +1356,8 @@ export class SyncCoordinator {
       this.queue.add(record);
       const entry: PendingEntry = {
         bytes: encoded_bytes,
-        storageRevision: reservation.storageRevision,
-        ambiguousRestore: false,
+        storageRevisions: [reservation.storageRevision],
+        origin: "new",
         persistence: undefined,
         storageError: undefined,
       };
@@ -1587,8 +1588,8 @@ export class SyncCoordinator {
       this.queue.add(record);
       this.pending.set(record.clientMutationId, {
         bytes,
-        storageRevision: undefined,
-        ambiguousRestore: ambiguous_ids.has(record.clientMutationId),
+        storageRevisions: [undefined],
+        origin: ambiguous_ids.has(record.clientMutationId) ? "unclear" : "waiting",
         persistence: undefined,
         storageError: undefined,
       });
@@ -1632,24 +1633,33 @@ export class SyncCoordinator {
     rollback?.dispose();
     const entry = this.pending.get(record.clientMutationId);
     if (is_whole && entry) {
-      entry.storageRevision = transactionStorageRevision(transaction);
-      entry.isReplayed = true;
+      entry.storageRevisions = [transactionStorageRevision(transaction)];
+      entry.origin = "replayed";
     }
     if (is_whole) this.keep_newer_on_top(record);
     return is_whole;
   }
 
-  /** `late` was applied after edits that came later: their cells get their contents again. */
+  /** `late` was applied after edits that the user made since the reload: they are written again. */
   private keep_newer_on_top(late: SyncMutationRecord): void {
-    if (!this.restored.hasNewer) return;
-    const records = this.queue.toArray();
-    const newer = records.slice(records.indexOf(late) + 1);
-    const share_sheets = onSheetsOf(late.operations);
-    const writes = this.restored
-      .shownOf(newer)
-      .flatMap(({ operations }) => operations)
-      .filter((operation) => writesCells(operation) && share_sheets(operation));
-    if (writes.length > 0) this.grid.applyRemoteOperations(writes, { localReplay: true });
+    const newer = this.queue.newestWhile(
+      ({ clientMutationId: id }) => this.pending.get(id)?.origin === "new",
+    );
+    if (newer.length === 0) return;
+
+    const shares_a_sheet = onSheetsOf(late.operations);
+    for (const { clientMutationId: id, operations, versionOperationCounts: is_batch } of newer) {
+      const writes = operations.filter(
+        (operation) => writesInPlace(operation) && shares_a_sheet(operation),
+      );
+      if (writes.length === 0) continue;
+      const outcome = this.grid.applyRemoteOperations(is_batch ? markAtomicBatch(writes) : writes, {
+        localReplay: true,
+      });
+      if (outcome.status !== "applied") continue;
+      // Cells that weren't written again still belong to the first revision.
+      this.pending.get(id)?.storageRevisions.push(transactionStorageRevision(outcome.transaction));
+    }
   }
 
   private schedule_persistence(
@@ -2170,7 +2180,7 @@ export class SyncCoordinator {
   }
 
   private has_ambiguous_restore(): boolean {
-    for (const entry of this.pending.values()) if (entry.ambiguousRestore) return true;
+    for (const entry of this.pending.values()) if (entry.origin === "unclear") return true;
     return false;
   }
 
@@ -2214,12 +2224,13 @@ export class SyncCoordinator {
 interface PendingEntry {
   /** Encoded size counted against the pending limits. */
   readonly bytes: number;
-  /** Store revision of the record's operations, when the store reported one. */
-  storageRevision?: bigint;
-  /** Restored from storage and applied to the grid again. */
-  isReplayed?: boolean;
-  /** Restored from storage without knowing whether the server applied it. */
-  readonly ambiguousRestore: boolean;
+  /** Store revision of each time that the grid applied the record; undefined when it has none. */
+  storageRevisions: Array<bigint | undefined>;
+  /**
+   * `new` was made in this session. The others were restored from the storage: `waiting` isn't on
+   * the grid yet, `replayed` is, and `unclear` may be on the server already.
+   */
+  origin: "new" | "waiting" | "replayed" | "unclear";
   /** The save to `pendingStorage` in progress or last run. */
   persistence?: Promise<void>;
   /** Why the last save failed; set through `set_storage_error`. */

@@ -20,17 +20,25 @@ const NOTICE =
 const AFTER_A_MOVE =
   "A change from your last visit moves cells on this sheet and isn't on the screen yet, so a new " +
   "change could land in the wrong place. Try again when it is saved.";
-const BEFORE_A_MOVE =
-  "Changes from your last visit aren't all on this sheet yet, so its cells can't be moved now. " +
+const NOT_YET =
+  "Changes from your last visit aren't all on this sheet yet, so this change can't be made now. " +
   "Try again when they are. You can still type.";
 
 /** `null` for an operation of the whole workbook. */
 type EditedSheets = ReadonlySet<SheetId> | null;
 
+/**
+ * What an edit does to its sheets, which decides what the user can do before it is on the screen:
+ * - `writes`: it replaces what is at one place, so a newer edit there wins when it is repeated.
+ * - `objects`: it changes a list, such as the merges or links. A newer change of a list that the
+ *   user doesn't see completely can drop or contradict it.
+ * - `moves`: it changes where cells are, so a newer edit could land in another place than shown.
+ */
+type EditEffect = "writes" | "objects" | "moves";
+
 interface UnseenEdit {
   readonly sheets: EditedSheets;
-  /** It changes where cells are, so a newer edit could land in another place than the user sees. */
-  readonly movesCells: boolean;
+  readonly effect: EditEffect;
 }
 
 interface WaitingEdit extends UnseenEdit {
@@ -48,7 +56,6 @@ export class RestoredEdits {
   private readonly waiting = new Map<SyncMutationRecord, WaitingEdit>();
   /** Edits that the server may have already. The rows can contain them, so they are never applied. */
   private readonly unclear = new Map<SyncMutationRecord, UnseenEdit>();
-  private has_newer = false;
   private notice: Notice | null = null;
   private are_rows_late = false;
   private late_timer: ReturnType<typeof setTimeout> | undefined;
@@ -101,28 +108,18 @@ export class RestoredEdits {
     if (this.unclear.delete(record) || this.waiting.delete(record)) this.show();
   }
 
-  /** Whether the user made edits while others weren't on the screen: those must not cover them. */
-  get hasNewer(): boolean {
-    return this.has_newer;
-  }
-
   /** Why new `operations` can't be made while the user doesn't see all earlier edits. */
   refusal(operations: readonly DocumentOp[]): MutationIssue | null {
     if (this.is_done) return null;
     const unseen = [...this.unclear.values(), ...this.waiting.values()];
     for (const [index, operation] of operations.entries()) {
-      const { sheets, movesCells: moves_cells } = unseen_edit([operation]);
+      const { sheets, effect } = unseen_edit([operation]);
       const earlier = unseen.filter((edit) => share_a_sheet(edit.sheets, sheets));
-      const message = earlier.some((edit) => edit.movesCells)
-        ? AFTER_A_MOVE
-        : moves_cells && earlier.length > 0
-          ? BEFORE_A_MOVE
-          : null;
+      const message = refusal_after(earlier, effect);
       if (message === null) continue;
       return { kind: "invalid-operation", severity: "error", operationIndex: index, message };
     }
 
-    this.has_newer = true;
     return null;
   }
 
@@ -245,8 +242,18 @@ function changed_cells(
   }
 }
 
+/** Why the user can't make an edit with `effect` while `earlier` ones of its sheet are unseen. */
+function refusal_after(earlier: readonly UnseenEdit[], effect: EditEffect): string | null {
+  if (earlier.some((edit) => edit.effect === "moves")) return AFTER_A_MOVE;
+  if (effect === "moves") return earlier.length > 0 ? NOT_YET : null;
+  if (effect === "objects" && earlier.some((edit) => edit.effect === "objects")) return NOT_YET;
+  return null;
+}
+
 function unseen_edit(operations: readonly DocumentOp[]): UnseenEdit {
-  return { sheets: edited_sheets(operations), movesCells: operations.some(moves_cells) };
+  const effects = new Set(operations.map(effect_of));
+  const effect = effects.has("moves") ? "moves" : effects.has("objects") ? "objects" : "writes";
+  return { sheets: edited_sheets(operations), effect };
 }
 
 /** Tells whether an operation edits a sheet that `operations` edit too. */
@@ -255,23 +262,36 @@ export function onSheetsOf(operations: readonly DocumentOp[]): (other: DocumentO
   return (other) => share_a_sheet(sheets, edited_sheets([other]));
 }
 
-/** Whether `operation` only writes cells in place, so that applying it twice changes nothing. */
-export function writesCells({ op }: DocumentOp): boolean {
-  return (
-    op === "set" ||
-    op === "setRange" ||
-    op === "setBlock" ||
-    op === "restoreBlock" ||
-    op === "setRangeStyle" ||
-    op === "clearRange"
-  );
+/** Whether `operation` replaces what is at one place, so that applying it twice changes nothing. */
+export function writesInPlace(operation: DocumentOp): boolean {
+  return effect_of(operation) === "writes";
 }
 
-function moves_cells(operation: DocumentOp): boolean {
-  const { op } = operation;
-  return (
-    op === "moveCells" || op === "permuteRows" || op === "removeSheet" || isAxisEdit(operation)
-  );
+function effect_of(operation: DocumentOp): EditEffect {
+  switch (operation.op) {
+    case "set":
+    case "setRange":
+    case "setBlock":
+    case "restoreBlock":
+    case "setRangeStyle":
+    case "clearRange":
+    case "setSpillHolders":
+    case "setNote":
+    case "setColumn":
+    case "setRowMeta":
+      return "writes";
+    case "moveCells":
+    case "permuteRows":
+    case "removeSheet":
+      return "moves";
+    default:
+      return isAxisEdit(operation) ? "moves" : "objects";
+  }
+}
+
+/** Whether `operations` only remove notes. Where a newer edit removed them, nothing is left to do. */
+export function onlyRemovesNotes(operations: readonly DocumentOp[]): boolean {
+  return operations.every((operation) => operation.op === "setNote" && !operation.text);
 }
 
 function edited_sheets(operations: readonly DocumentOp[]): EditedSheets {

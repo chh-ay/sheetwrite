@@ -380,6 +380,77 @@ describe("edits from before a reload", () => {
     }
   });
 
+  const link: DocumentOp = {
+    op: "setHyperlink",
+    sheet: "s",
+    hyperlink: {
+      id: "link",
+      target: { kind: "external", url: "https://example.com/" },
+      ranges: [range(4, 0, 4, 0)],
+    },
+  };
+  const merge = { r0: 6, c0: 0, r1: 6, c1: 1 };
+  const old_width: DocumentOp = { op: "setColumn", sheet: "s", col: 0, patch: { width: 50 } };
+  /** Its rows don't come, so it holds back all edits after it until the server has confirmed it. */
+  const never_shown: DocumentOp = {
+    ...bold,
+    range: range(NEVER_BROUGHT, 0, NEVER_BROUGHT, 1),
+  };
+  const old_note: DocumentOp = { op: "setNote", addr: { sheet: "s", row: 0, col: 0 }, text: "old" };
+
+  it.each<[name: string, late: DocumentOp, newer: DocumentOp]>([
+    ["a value", typed, { ...typed, value: { kind: "literal", value: "newer" } }],
+    ["a column width", old_width, { ...old_width, patch: { width: 200 } }],
+    ["a note", old_note, { ...old_note, text: "newer" }],
+    ["a removed note", { ...old_note, text: null }, { ...old_note, text: null }],
+  ])("never cover %s that is newer, and leave nothing unsaved", async (_name, late, newer) => {
+    const { grid, store, sync, answer } = reopen([never_shown, late], {
+      rowCount: 1_000,
+      initialConnection: "offline",
+    });
+    grid.applyRemoteOperations([old_note]);
+    await sync.ready();
+    await answer();
+    expect(grid.applyTransaction({ patches: [newer] }).status).toBe("applied");
+    sync.setOnline(true);
+    expect(await sync.flush()).toMatchObject({ status: "saved" });
+
+    const server = new SheetwriteStore(workbook(SMALL));
+    server.loadPage("s", 0, [{ start: 0, end: KEYS.length, keys: KEYS }], rows_from(0, SMALL));
+    for (const operation of [old_note, late, newer]) {
+      server.applyTransaction({ patches: [operation] });
+    }
+    const around = ({
+      columns,
+      notes,
+    }: ReturnType<typeof store.getWorkbook>["sheets"][number]) => ({
+      widths: columns.map(({ width }) => width),
+      notes: notes ?? [],
+    });
+    expect(shown_cells(store)).toEqual(shown_cells(server));
+    expect(around(store.getWorkbook().sheets[0]!)).toEqual(around(server.getWorkbook().sheets[0]!));
+    expect(store.getPagedStats("s").dirtyCells).toBe(0);
+    server.dispose();
+  });
+
+  it.each<[name: string, late: DocumentOp, newer: DocumentOp]>([
+    ["merge", { op: "addMerge", sheet: "s", merge }, { op: "removeMerge", sheet: "s", merge }],
+    ["link", link, { op: "removeHyperlink", sheet: "s", id: "link" }],
+  ])(
+    "refuse a newer change of a %s only until the earlier one is there",
+    async (_name, late, newer) => {
+      const { grid, sync } = reopen([never_shown, late], {
+        rowCount: 1_000,
+        initialConnection: "offline",
+      });
+      await sync.ready();
+      expect(grid.applyTransaction({ patches: [newer] }).status).toBe("rejected");
+      sync.setOnline(true);
+      await sync.flush();
+      expect(grid.applyTransaction({ patches: [newer] }).status).toBe("applied");
+    },
+  );
+
   it("refuse any edit of a sheet whose cells may have moved on the server", async () => {
     const sort = edits.find(([name]) => name.startsWith("a sort"))![1][1]!;
     const { grid, sync, answer } = reopen([sort], {
