@@ -3,7 +3,6 @@ import type {
   Column,
   ColumnFilter,
   SheetSnapshot,
-  WorkbookSnapshot,
   WorkbookTable,
 } from "@sheetwrite/core";
 import { sheetNameKey, workbookTableNameKey } from "@sheetwrite/core/codec";
