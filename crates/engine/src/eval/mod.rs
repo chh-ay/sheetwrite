@@ -115,7 +115,6 @@ pub(crate) use array::{ast_produces_array, call_shape, node_shape, produces_arra
 use clipped_range::ClippedRange;
 pub(crate) use criteria::{sum_range_extent, Criterion};
 pub(crate) use date::excel_date_parts;
-use date::host_clock_serial;
 pub(crate) use date::YearMonthDay;
 pub(crate) use dependency::{
     always_calculated_formulas, build_dep_index, direct_readers, DepIndex,
@@ -1356,9 +1355,9 @@ impl CellStore {
                 return Value::Error(FormulaError::Value);
             }
             return Value::number(if func == Func::Today {
-                self.volatile_serial.floor()
+                self.time.serial().floor()
             } else {
-                self.volatile_serial
+                self.time.serial()
             });
         }
 
