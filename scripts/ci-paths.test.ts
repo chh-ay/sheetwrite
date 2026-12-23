@@ -29,7 +29,7 @@ const on = (folder: string, kind: string | null = null) => ({ name: `sheetwrite-
 /** The workspace's shape: three WASM modules, and two crates in none of them. */
 const CRATES = [
   crate("wasm", [on("engine"), on("base"), { name: "serde", kind: null }], "cdylib"),
-  crate("history", [on("base")], "cdylib"),
+  crate("history", [on("base"), on("document")], "cdylib"),
   crate("queries", [on("base")], "cdylib"),
   crate("engine", [on("base"), on("tables", "build"), on("xlsx", "dev")]),
   crate("tables", []),

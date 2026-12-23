@@ -93,8 +93,8 @@
   "memory": {
     "paths": [],
     "entries": [
-      "^cellstore_(importMemoryState|exportMemoryState|importRangeMemoryState|memoryStats)\\b",
-      "^undosteps_(exportMemoryState|fromMemoryState)\\b"
+      "^cellstore_(importMemoryState|exportMemoryState|memoryStats)\\b",
+      "^(undosteps_exportMemoryState|(undosteps|rangesnapshot)_fromMemoryState)\\b"
     ]
   },
   "dax": {

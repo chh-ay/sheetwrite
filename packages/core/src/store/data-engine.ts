@@ -657,7 +657,7 @@ export class StoreDataEngine {
 
   private readonly range_history = new Map<
     CompactRangeHistory,
-    { sheetHandle: number; replace(resource: RangeSnapshot): void }
+    { replace(resource: RangeSnapshot): void }
   >();
 
   private pending_page_requests = 0;
@@ -1872,7 +1872,6 @@ export class StoreDataEngine {
     };
 
     this.range_history.set(history, {
-      sheetHandle: this.sheets.handleOf(range.sheet),
       replace: (replacement) => {
         const previous = resource;
         resource = replacement;
@@ -1884,9 +1883,8 @@ export class StoreDataEngine {
   }
 
   /**
-   * Engine transfer bytes of one rectangle: source kinds, payloads, style IDs,
-   * strings and formula sources, with no JavaScript object per cell. The
-   * history diff kernel reads them; the engine copy is freed before return.
+   * The cells of one rectangle as bytes, with no JavaScript object per cell. The
+   * comparison of versions reads them; the engine copy is freed before return.
    */
   captureRangeTransfer(input: Range): Uint8Array | null {
     const range = normalizedRange(input);
@@ -6036,11 +6034,8 @@ export class StoreDataEngine {
     try {
       for (const [snapshot, owner] of this.range_history) {
         history.push({
-          replacement: replacement.importRangeMemoryState(
+          replacement: instance.RangeSnapshot.fromMemoryState(
             snapshot.resource.exportMemoryState(),
-            owner.sheetHandle,
-            snapshot.range.start.row,
-            snapshot.range.start.col,
           ),
           replace: owner.replace,
         });

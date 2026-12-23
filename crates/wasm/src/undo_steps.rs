@@ -290,8 +290,11 @@ impl UndoSteps {
     #[must_use]
     pub fn others_cells(&self, step: u32, sheet_id: &str) -> Vec<u32> {
         let cells = self.0.others_cells(StepId::from_number(step));
-        let areas = SheetId::new(sheet_id).and_then(|sheet| Some(cells?.on_sheet(&sheet)));
-        corners_of(areas.into_iter().flatten().copied())
+        let sheet = SheetId::new(sheet_id);
+        let areas = cells
+            .zip(sheet.as_ref())
+            .map(|(all, own)| all.on_sheet(own));
+        corners_of(areas.into_iter().flatten())
     }
 
     /// Removes the actions that someone else's edit left empty. A step that can't
