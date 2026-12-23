@@ -188,26 +188,29 @@ fn a_reference_to_a_removed_sheet_stays_an_error() {
     assert_eq!(shown(&store, formulas, 0, 0), "#REF!");
 }
 
-/// Only a sheet whose content is known has empty cells past its edge. A gap
-/// between the saved cells of a link reads as empty: Excel saves no cell for it.
+/// Excel saves no cell for an empty one, so what a link didn't save is empty,
+/// between the saved cells and past them.
 #[test]
-fn a_cell_that_was_not_saved_with_a_link_stays_unknown() {
+fn a_cell_that_was_not_saved_with_a_link_is_empty() {
     let formulas = [
         ("=[Budget.xlsx]Annual!A2", "0"),
-        ("=[Budget.xlsx]Annual!A9", "#REF!"),
-        ("=[Budget.xlsx]Annual!D1", "#REF!"),
-        ("=IFERROR([Budget.xlsx]Annual!A9,\"unknown\")", "unknown"),
-        ("=SUM([Budget.xlsx]Annual!A9:A11)", "#REF!"),
-        ("=SUMSQ([Budget.xlsx]Annual!D1:D3)", "#REF!"),
-        ("=COUNTIF([Budget.xlsx]Annual!A9:A11,5)", "#REF!"),
-        ("=INDEX([Budget.xlsx]Annual!A1:A12,9)", "#REF!"),
-        ("=OFFSET([Budget.xlsx]Annual!A1,8,0)", "#REF!"),
+        ("=[Budget.xlsx]Annual!A9", "0"),
+        ("=[Budget.xlsx]Annual!D1", "0"),
+        ("=IF(ISBLANK([Budget.xlsx]Annual!A9),\"empty\",1)", "empty"),
+        ("=SUM([Budget.xlsx]Annual!A9:A11)", "0"),
+        ("=SUM([Budget.xlsx]Annual!A1:A11)", "16"),
+        ("=SUMSQ([Budget.xlsx]Annual!D1:D3)", "0"),
+        ("=COUNTIF([Budget.xlsx]Annual!A9:A11,5)", "0"),
+        ("=COUNTBLANK([Budget.xlsx]Annual!A1:B7)", "11"),
+        ("=INDEX([Budget.xlsx]Annual!A1:A12,9)", "0"),
+        ("=OFFSET([Budget.xlsx]Annual!A1,8,0)", "0"),
         ("=VLOOKUP(7,[Budget.xlsx]Annual!A1:E3,2,FALSE)", "8"),
-        ("=VLOOKUP(7,[Budget.xlsx]Annual!A1:E3,5,FALSE)", "#REF!"),
+        ("=VLOOKUP(7,[Budget.xlsx]Annual!A1:E3,5,FALSE)", "0"),
         (
             "=XLOOKUP(7,[Budget.xlsx]Annual!A1:A3,[Budget.xlsx]Annual!D1:D3)",
-            "#REF!",
+            "0",
         ),
+        ("=[Budget.xlsx]Missing!A9", "#REF!"),
     ];
     let mut store = CellStore::new();
     let report = store.add_sheet(1, formulas.len());
