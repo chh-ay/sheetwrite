@@ -1089,7 +1089,7 @@ function scalar(value: unknown): boolean {
 }
 
 // Every cell operation checks a style, so these fields are read inline, not through `checkFields`.
-const STYLE_FLAGS = ["bold", "italic", "strikethrough", "wrap", "shrinkToFit"];
+const STYLE_FLAGS = ["bold", "italic", "strikethrough", "wrap", "shrinkToFit", "ignoresColumn"];
 const STYLE_COLORS = ["color", "backgroundColor", "patternColor"];
 const DIAGONAL_BORDER_FIELDS = fieldRules({
   up: "boolean?",

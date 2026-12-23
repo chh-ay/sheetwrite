@@ -527,10 +527,13 @@ impl<'a> Rewriter<'a, '_> {
             }
             _ => cell.kept.of_cell.clone(),
         };
+        let column = cell.at.col.index();
+        let mut styled = self.column_styles.iter();
 
         let written = WrittenCell {
             other_attributes: &attributes,
             formula,
+            hides_column_format: styled.any(|run| run.style != 0 && run.columns.contains(&column)),
             ..WrittenCell::new(cell.at, value)
         };
         write_cell(&mut self.output, &self.prefix, &written);

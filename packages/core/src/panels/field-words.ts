@@ -79,6 +79,7 @@ export const STYLE_FIELD_WORDS: Readonly<Record<keyof CellStyle, string>> = {
   numberFormat: "number format",
   wrap: "text wrapping",
   border: "borders",
+  ignoresColumn: "column format",
 };
 
 const LIST = new Intl.ListFormat("en", { type: "conjunction" });

@@ -15,13 +15,7 @@ import {
   fontFor,
 } from "./canvas-paint.js";
 import type { CellCommand } from "./cell-commands.js";
-import {
-  cellNumberFormat,
-  entryStyle,
-  entryText,
-  type OpenedCell,
-  typedEntry,
-} from "./cell-entry.js";
+import { entryStyle, entryText, type OpenedCell, typedEntry } from "./cell-entry.js";
 import { cellEditText } from "./cell-input.js";
 import type { ClientBox, ContextMenu } from "./context-menu.js";
 import type { CustomEditorController } from "./custom-editor.js";
@@ -63,6 +57,7 @@ import { filterScopeAt } from "./store/autofilter.js";
 import { storeEngine } from "./store/engine-registry.js";
 import { rangeContains } from "./store/ranges.js";
 import type { UnloadedCells } from "./store/unloaded-cells.js";
+import { cellNumberFormat, styleInColumn } from "./style-in-column.js";
 import { TapMenu } from "./tap-menu.js";
 import type { CellScalar, CellStyle, CellValue, Column } from "./types/cell.js";
 import type { CellAddress, HighlightRange, SheetId } from "./types/coordinates.js";
@@ -1241,7 +1236,7 @@ export class InteractionSessions {
    * formula, which edit left-aligned unless the column type is numeric.
    */
   private editor_look(column: Column, own: CellStyle, shown: CellScalar): EditorLook {
-    const style = column.cellStyle === undefined ? own : { ...column.cellStyle, ...own };
+    const style = styleInColumn(column, own);
     const theme = this.deps.theme();
     const underline = style.underline;
     const lines = [

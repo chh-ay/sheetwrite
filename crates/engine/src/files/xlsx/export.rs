@@ -106,6 +106,8 @@ pub enum ExportWarning {
     /// The formula reads live data from outside, such as `RTD`. A file must not start that where it
     /// is opened, so the cell has the formula's text.
     LiveData { at: CellKey },
+    /// A typed `#GETTING_DATA`, which a file can't hold, was written as `#N/A`.
+    GettingData { at: CellKey },
 }
 
 /// Writes the cells of a sheet.
@@ -295,7 +297,12 @@ impl SheetExport {
 
         let value = match cell.content {
             Content::Blank => WrittenValue::Blank,
-            Content::Typed => typed_value(source.store, cell.shown, false),
+            Content::Typed => {
+                if error_of(cell.shown).is_some_and(is_on_its_way) {
+                    self.warnings.push(ExportWarning::GettingData { at });
+                }
+                typed_value(source.store, cell.shown, false)
+            }
             Content::Filled => typed_value(source.store, cell.shown, true),
             Content::Formula(place) => {
                 let (text, spilling) = source.cells.formula(place);
@@ -308,7 +315,11 @@ impl SheetExport {
                 );
             }
         };
-        write_value(writer, (position, style), value)
+
+        let mut written = WrittenCell::new(position, value);
+        written.style = style;
+        written.hides_column_format = cell.shown.style != 0;
+        writer.write_cell(&written)
     }
 
     fn write_formula<W: Write>(

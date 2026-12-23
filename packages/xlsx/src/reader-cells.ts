@@ -1,7 +1,9 @@
-import type { CellStyle, SheetSnapshot, SnapshotCell } from "@sheetwrite/core";
+import type { CellStyle, Column, SheetSnapshot, SnapshotCell } from "@sheetwrite/core";
 import {
   cellA1,
   type SnapshotCells,
+  styleInColumn,
+  styleKey,
   type XlsxCellProblem,
   XlsxCells,
   XlsxResourceError,
@@ -154,28 +156,66 @@ export function warnOldArrays(
 }
 
 /**
- * The style of each cell format of the file. A cell's style stands over its column's, so where some
- * column sets a number format or `bottom`, a format without them says so itself.
+ * Whether the column's style would show in a cell with the style `own`, as it does not in Excel.
+ * The two settings whose default has a name, `General` and `middle`, don't count.
+ */
+function shows_column(column: Column | undefined, own: CellStyle | undefined): boolean {
+  const { numberFormat: _format, verticalAlign: _align, ...rest } = column?.cellStyle ?? {};
+  return Object.keys(rest).some((key) => own?.[key as keyof CellStyle] === undefined);
+}
+
+/** Whether the column's text stands elsewhere than in the middle, the default. */
+function aligns_vertically(column: Column | undefined): boolean {
+  return (column?.cellStyle?.verticalAlign ?? "middle") !== "middle";
+}
+
+/** The formats that lack something the style of a column has in which a cell uses them. */
+function formats_ignoring_columns(
+  cells: XlsxCells,
+  sheets: readonly SheetSnapshot[],
+  sheet_order: readonly number[],
+  styles: ParsedStyles,
+): ReadonlySet<number> {
+  const found = new Set<number>();
+  for (const [index, { columns }] of sheets.entries()) {
+    const place = sheet_order[index];
+    if (place === undefined) continue;
+
+    for (const [col, formats] of cells.columnFormats(place)) {
+      for (const format of formats) {
+        if (shows_column(columns[col], styles.at(format).style)) found.add(format);
+      }
+    }
+  }
+  return found;
+}
+
+/**
+ * The style of each cell format of the file. In Excel a cell shows nothing of its column's format.
+ * Here its style stands over the column's, so what the column has and the cell doesn't has to be
+ * said: `General` and `middle` where some column has another one, and `ignoresColumn` for the rest.
  */
 function whole_styles(
   sheets: readonly SheetSnapshot[],
   format_count: number,
   styles: ParsedStyles,
+  ignoring_columns: ReadonlySet<number>,
 ): (CellStyle | undefined)[] {
   const columns = sheets.flatMap((sheet) => sheet.columns);
   const has_number_formats = columns.some((column) => column.numberFormat !== undefined);
-  const has_bottom = columns.some((column) => column.cellStyle?.verticalAlign === "bottom");
+  const has_vertical = columns.some(aligns_vertically);
 
   return Array.from({ length: format_count }, (_, format) => {
     const { style, numberFormat: number_format } = styles.at(format);
     const shown_format = number_format ?? (has_number_formats ? "General" : undefined);
-    const is_middle = has_bottom && style?.verticalAlign === undefined;
-    if (style === undefined && shown_format === undefined && !is_middle) return undefined;
-    return {
+    const is_middle = has_vertical && style?.verticalAlign === undefined;
+    const whole: CellStyle = {
       ...structuredClone(style),
-      ...(is_middle ? { verticalAlign: "middle" as const } : {}),
+      ...(is_middle ? { verticalAlign: "middle" } : {}),
       ...(shown_format === undefined ? {} : { numberFormat: shown_format }),
+      ...(ignoring_columns.has(format) ? { ignoresColumn: true } : {}),
     };
+    return Object.keys(whole).length > 0 ? whole : undefined;
   });
 }
 
@@ -193,10 +233,11 @@ export function cellsForSnapshot(
     if (place !== undefined && sheet.kind !== "dashboard") targets[place] = sheet.id;
   }
 
+  const ignoring_columns = formats_ignoring_columns(cells, sheets, sheet_order, styles);
   return {
     cells,
     sheets: targets,
-    styles: whole_styles(sheets, cells.formatCount(), styles),
+    styles: whole_styles(sheets, cells.formatCount(), styles, ignoring_columns),
     onProblem: ({ kind, name, cell, formula }) => {
       if (kind === "spillRoom") {
         emitWarning(context, {
@@ -219,7 +260,7 @@ export function cellsForSnapshot(
 
 /**
  * Takes out of the cells' styles what their column says anyway, since each cell format has one
- * style for all columns. Blank cells that said nothing else go too.
+ * style for all columns. Blank cells that look like their column go too.
  */
 export function trimCellStyles(sheets: readonly SheetSnapshot[]): void {
   for (const { cells: blocks, columns } of sheets) {
@@ -229,17 +270,18 @@ export function trimCellStyles(sheets: readonly SheetSnapshot[]): void {
         if (style === undefined) return true;
 
         const column = columns[block.startCol + cell.colOffset];
-        const is_text = value.kind === "literal" && typeof value.value !== "number";
         const { numberFormat: format } = style;
-        const says_general = format === "General" && (is_text || !column?.numberFormat);
+        const says_general = format === "General" && !column?.numberFormat;
         if (says_general || format === column?.numberFormat) delete style.numberFormat;
-        if (style.verticalAlign === "middle" && column?.cellStyle?.verticalAlign !== "bottom") {
+        if (!shows_column(column, style)) delete style.ignoresColumn;
+        if (style.verticalAlign === "middle" && !aligns_vertically(column)) {
           delete style.verticalAlign;
         }
-        if (Object.keys(style).length > 0) return true;
+        if (Object.keys(style).length === 0) delete cell.style;
 
-        delete cell.style;
-        return value.kind !== "literal" || value.value !== null;
+        const is_blank = value.kind === "literal" && value.value === null;
+        if (!is_blank) return true;
+        return styleKey(styleInColumn(column, style)) !== styleKey(column?.cellStyle ?? {});
       });
     }
   }
