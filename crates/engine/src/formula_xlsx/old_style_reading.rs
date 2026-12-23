@@ -468,7 +468,13 @@ impl LegacyWalk<'_, '_> {
         };
         match self.view.called_name(at + 1) {
             Some(name) if self.view.close(at + 2) == Some(end - 1) => {
-                self.arguments(&name, at + 1, end, operand)
+                // What a choice decides by is read by where the choice stands.
+                let place = if CHOICE_FUNCTIONS.contains(&name.as_str()) {
+                    position
+                } else {
+                    operand
+                };
+                self.arguments(&name, at + 1, end, place)
             }
             _ => self.primary(at + 1, end, operand),
         }
