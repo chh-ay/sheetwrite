@@ -8,7 +8,7 @@ use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{CellKey, CellRange, FormulaError, Value};
 
-use super::cells::{Cells, Few};
+use super::cells::Cells;
 use super::place::{placed_cell, placed_range};
 use super::shape::Extent;
 use super::{range_view, EvalPass};
@@ -102,24 +102,7 @@ impl EvalMatrix {
     /// Every value, row by row. The rows that repeat are given again each time,
     /// so a function that can use [`Cells::runs`] is faster with that.
     pub(super) fn values(&self) -> impl Iterator<Item = Value> + '_ {
-        let short = self.cells.short_values();
-        let runs = short.is_none().then(|| self.cells.runs());
-        let in_blocks = runs.into_iter().flatten().flat_map(move |run| {
-            let columns: Few<_> = (0..self.columns)
-                .map(|index| run.rows.column(index))
-                .collect();
-            let (mut row, mut column) = (0, 0);
-            std::iter::from_fn(move || {
-                let value = (row < run.count).then(|| columns.as_slice()[column].value(row))?;
-                column += 1;
-                if column == columns.len() {
-                    column = 0;
-                    row += 1;
-                }
-                Some(value)
-            })
-        });
-        short.unwrap_or_default().iter().cloned().chain(in_blocks)
+        self.cells.values()
     }
 }
 
@@ -220,7 +203,14 @@ impl EvalMatrix {
         Ok(cells)
     }
 
+    /// Whether one or two copies of the array stay within the byte limit. A
+    /// short array's always do, even with the longest texts.
     pub(super) fn validate_copies(&self, copies: usize) -> Result<(), FormulaError> {
+        debug_assert!(copies <= 2, "short arrays aren't measured");
+        if self.cells.short_values().is_some() {
+            return Ok(());
+        }
+
         if self
             .bytes()
             .checked_mul(copies)

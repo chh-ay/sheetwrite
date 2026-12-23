@@ -12,6 +12,7 @@ use crate::types::{CellRange, StringStorage, Value};
 use super::shape::Extent;
 use column::{Column, ValueSlice};
 use stored::StoredCells;
+use values::Values;
 
 mod build;
 mod column;
@@ -20,6 +21,7 @@ mod few;
 mod stored;
 #[cfg(test)]
 mod tests;
+mod values;
 
 pub(super) use build::CellsBuilder;
 pub(super) use column::{ColumnRows, ColumnValues};
@@ -354,6 +356,11 @@ impl<'a> Cells<'a> {
             }
             Body::Stored { .. } | Body::Long(_) => self.run_from(row).rows.value(0, column),
         }
+    }
+
+    /// Every value, row by row, the repeated ones each time.
+    pub(super) fn values(&self) -> Values<'_> {
+        Values::of(self)
     }
 
     /// All rows from the first to the last.

@@ -212,8 +212,14 @@ pub(in crate::eval) trait NumberRule {
     /// holds something else than numbers.
     fn column(&self, columns: &[Element<'_>], count: usize) -> Option<ColumnValues>;
 
-    /// The result of two single elements, or `None` when one is no number.
-    fn one(&self, elements: &[Element<'_>]) -> Option<Value>;
+    /// The array of up to [`SHORT_CELLS`] that two short operands give, with
+    /// `calculate` for the elements that aren't both numbers.
+    fn short(
+        &self,
+        operands: [ShortOperand<'_>; 2],
+        size: Extent,
+        calculate: &mut Calculate<'_>,
+    ) -> FormulaResult<Cells<'static>>;
 }
 
 impl<F: Fn(f64, f64) -> Value> NumberRule for OfNumbers<F> {
@@ -226,10 +232,91 @@ impl<F: Fn(f64, f64) -> Value> NumberRule for OfNumbers<F> {
         Some(values)
     }
 
-    fn one(&self, elements: &[Element<'_>]) -> Option<Value> {
-        let (left, right) = number_pair(elements, self.reads_booleans)?;
-        Some((self.apply)(left.at(0), right.at(0)))
+    fn short(
+        &self,
+        [left, right]: [ShortOperand<'_>; 2],
+        size: Extent,
+        calculate: &mut Calculate<'_>,
+    ) -> FormulaResult<Cells<'static>> {
+        let number_of = |value: &Value| match value {
+            Value::Number(number) if number.is_finite() => Some(*number),
+            Value::Bool(is_true) if self.reads_booleans => Some(f64::from(u8::from(*is_true))),
+            Value::Number(_) | Value::Bool(_) | Value::Text(_) | Value::Blank | Value::Error(_) => {
+                None
+            }
+        };
+        short_cells(size, |row, column| {
+            let pair = [left.at(row, column), right.at(row, column)];
+            match pair.map(number_of) {
+                [Some(left_number), Some(right_number)] => {
+                    Ok((self.apply)(left_number, right_number))
+                }
+                [None, _] | [_, None] => calculate_pair(pair, calculate),
+            }
+        })
     }
+}
+
+/// Out of line: most elements are numbers.
+#[inline(never)]
+fn calculate_pair(pair: [&Value; 2], calculate: &mut Calculate<'_>) -> FormulaResult<Value> {
+    let columns = pair.map(|value| Element::one(RowsOfColumn::Cells(ColumnRows::Same(value))));
+    calculate(&Elements {
+        columns: &columns,
+        row: 0,
+        has_read_count: &Cell::new(false),
+    })
+}
+
+/// A short operand, read in the order of a result that may be larger.
+#[derive(Clone, Copy)]
+pub(in crate::eval) struct ShortOperand<'c> {
+    values: &'c [Value],
+    /// From one row, or column, of the result to the next in `values`.
+    row_step: usize,
+    column_step: usize,
+}
+
+impl<'c> ShortOperand<'c> {
+    /// `None` for an operand that isn't short, or that ends inside a result of
+    /// `size`.
+    fn of(source: Source<'c>, size: Extent) -> Option<Self> {
+        let values = match source {
+            Source::Value(value) => std::slice::from_ref(value),
+            Source::Cells(cells) => cells.short_values()?,
+        };
+        let Extent { rows, columns } = source.size();
+        let fits = (rows == 1 || rows == size.rows) && (columns == 1 || columns == size.columns);
+        fits.then_some(Self {
+            values,
+            row_step: if rows == 1 { 0 } else { columns },
+            column_step: usize::from(columns != 1),
+        })
+    }
+
+    #[inline]
+    fn at(self, row: usize, column: usize) -> &'c Value {
+        &self.values[row * self.row_step + column * self.column_step]
+    }
+}
+
+/// The array of up to [`SHORT_CELLS`] with the value `at` each row and column.
+#[inline]
+fn short_cells(
+    size: Extent,
+    mut at: impl FnMut(usize, usize) -> FormulaResult<Value>,
+) -> FormulaResult<Cells<'static>> {
+    if size.cells() == 1 {
+        return Ok(Cells::short(size, Few::One(at(0, 0)?)));
+    }
+
+    let mut values = Vec::with_capacity(size.cells());
+    for row in 0..size.rows {
+        for column in 0..size.columns {
+            values.push(at(row, column)?);
+        }
+    }
+    Ok(Cells::short(size, Few::Many(values)))
 }
 
 fn number_pair<'c>(
@@ -385,6 +472,13 @@ fn calculate_short(
     of_numbers: Option<&dyn NumberRule>,
     calculate: &mut Calculate<'_>,
 ) -> FormulaResult<Cells<'static>> {
+    if let (Some(rule), &[left, right]) = (of_numbers, operands) {
+        let pair = ShortOperand::of(left, size).zip(ShortOperand::of(right, size));
+        if let Some((left_operand, right_operand)) = pair {
+            return rule.short([left_operand, right_operand], size, calculate);
+        }
+    }
+
     let has_read_count = Cell::new(false);
     // Operators have two operands; calls with more get a list.
     let mut two = [Element::OUTSIDE; 2];
@@ -396,30 +490,16 @@ fn calculate_short(
             more.as_mut_slice()
         }
     };
-    let mut at = |row, column| {
+    short_cells(size, |row, column| {
         for (element, operand) in elements.iter_mut().zip(operands) {
             *element = operand.element(row, column);
-        }
-        if let Some(value) = of_numbers.and_then(|short| short.one(elements)) {
-            return Ok(value);
         }
         calculate(&Elements {
             columns: elements,
             row: 0,
             has_read_count: &has_read_count,
         })
-    };
-
-    if size.cells() == 1 {
-        return Ok(Cells::short(size, Few::One(at(0, 0)?)));
-    }
-    let mut values = Vec::with_capacity(size.cells());
-    for row in 0..size.rows {
-        for column in 0..size.columns {
-            values.push(at(row, column)?);
-        }
-    }
-    Ok(Cells::short(size, Few::Many(values)))
+    })
 }
 
 /// The array of `size` that `calculate` gives for each element of `operands`.

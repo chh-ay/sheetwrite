@@ -7,7 +7,9 @@ use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value, FORMULA_RECURSION_LIMIT};
 
-use super::cells::{calculate_pairs, Elements, NumberRule, OfNumbers, Repeats, Source};
+use super::cells::{
+    calculate_pairs, Elements, NumberRule, OfNumbers, Repeats, Source, SHORT_CELLS,
+};
 use super::math::excel_power;
 use super::matrix::{add_text_bytes, EvalMatrix};
 use super::shape::Extent;
@@ -361,6 +363,14 @@ fn element_by_element(
         rows: left_size.rows.max(right_size.rows),
         columns: left_size.columns.max(right_size.columns),
     };
+    // Sixteen of the longest texts are far below the byte limit.
+    if size.cells() <= SHORT_CELLS {
+        return calculate_pairs(&sources, size, Repeats::Once, of_numbers, &mut |elements| {
+            Ok(apply(elements))
+        })
+        .map(EvalMatrix::from);
+    }
+
     let operand_bytes = left
         .bytes()
         .checked_add(right.bytes())
