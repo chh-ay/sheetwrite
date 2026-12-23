@@ -75,7 +75,7 @@ function shown_cells(store: SheetwriteStore) {
 /** Loads all cells as they are before any edit; those in `BOLD_ROW` are bold. */
 function load_all(store: SheetwriteStore): void {
   const rows = Array.from({ length: ROWS }, (_, row) => {
-    const style = { bold: row === BOLD_ROW };
+    const style = { font: { bold: row === BOLD_ROW } };
     const cell = (value: number | string) => ({ value: { kind: "literal", value }, style });
     return { a: cell(row), b: cell(100 + row), c: cell(`t${row}`) };
   });

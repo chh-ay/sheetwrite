@@ -715,7 +715,7 @@ describe("compressed restore rebasing", () => {
     rowCount: 1,
     colCount: 1,
     values: [null],
-    styleTable: [{ bold: true }],
+    styleTable: [{ font: { bold: true } }],
     styleIds: [0],
   };
 

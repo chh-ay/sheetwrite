@@ -5,6 +5,7 @@ import { errorMessage, type SheetwriteErrorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import { isPlainRecord, ownValue, type PlainRecord } from "./plain-data.js";
 import type { Column } from "./types/cell.js";
+import type { Style } from "./types/style.js";
 import { type DocumentValidationError, invalid, recordAt } from "./validation-schema.js";
 
 const NUMBER_FORMAT_PLACE =
@@ -17,6 +18,24 @@ const NO_COLUMN_TYPE =
 const accepted = new Set<string>();
 const ACCEPTED_MAX = 4_096;
 
+/** What is wrong with `style`: the path of its property in the first line, then the words. */
+function style_problem(style: PlainRecord): string | undefined {
+  const text = JSON.stringify(style);
+  if (accepted.has(text)) return undefined;
+
+  const problem = getEngine().styleProblem(text);
+  if (problem === undefined) {
+    if (accepted.size >= ACCEPTED_MAX) accepted.clear();
+    accepted.add(text);
+  }
+  return problem;
+}
+
+/** Whether `value`, which has to be plain data already, is a style. */
+export function isStyle(value: unknown): value is Style {
+  return isPlainRecord(value) && style_problem(value) === undefined;
+}
+
 /** Adds what is wrong with `value` as a style. It has to be plain data already. */
 export function validateStyle(
   value: unknown,
@@ -26,15 +45,8 @@ export function validateStyle(
   const style = recordAt(value, path, errors);
   if (!style) return;
 
-  const text = JSON.stringify(style);
-  if (accepted.has(text)) return;
-
-  const problem = getEngine().styleProblem(text);
-  if (problem === undefined) {
-    if (accepted.size >= ACCEPTED_MAX) accepted.clear();
-    accepted.add(text);
-    return;
-  }
+  const problem = style_problem(style);
+  if (problem === undefined) return;
 
   const line_end = problem.indexOf("\n");
   const property = problem.slice(0, line_end);

@@ -311,7 +311,7 @@ describe("Grid worksheet lifecycle", () => {
       const cell = { sheet, row, col: 0 };
       return { sheet, start: cell, end: cell };
     };
-    const style = { backgroundColor: "#00FF00" };
+    const style = { fill: { solid: "#00FF00" } };
     model.sheets[0]!.conditionalFormats = [
       { range: at("one", 0), when: { kind: "formula", source: "= two!$A$1 > 5" }, style },
       { range: at("one", 1), when: { kind: "formula", source: "=Three!$A$1>5" }, style },

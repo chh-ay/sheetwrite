@@ -5,7 +5,7 @@ import { numberFormatCode, numberFormatLabel, numberFormatParts } from "../src/f
 import { GridImpl, initSheetwrite } from "../src/grid.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
-import type { CellStyle, Renderer } from "../src/types.js";
+import type { PaintedStyle, Renderer } from "../src/types.js";
 import {
   answerDialog,
   elementAdded,
@@ -164,13 +164,13 @@ describe("Format Cells", () => {
     await answerDialog(host, "OK");
 
     expect(cell(1, 1).style).toMatchObject({ numberFormat: { code: "0.0%" }, font: { bold: true }, fill: { solid: "#ffcc00" }, alignment: { horizontal: "center" } });
-    expect(cell(0, 1).style?.borders?.top).toMatchObject({ style: "solid" });
-    expect(cell(1, 1).style?.borders?.bottom).toMatchObject({ style: "solid" });
+    expect(cell(0, 1).style?.borders?.top).toMatchObject({ style: "thin" });
+    expect(cell(1, 1).style?.borders?.bottom).toMatchObject({ style: "thin" });
     expect(cell(1, 1).style?.font?.italic).toBeUndefined();
 
     grid.actions.undo();
-    expect(cell(0, 1).style).toEqual({});
-    expect(cell(1, 1).style).toEqual({});
+    expect(cell(0, 1).style).toBeNull();
+    expect(cell(1, 1).style).toBeNull();
   });
 
   // Excel's dialogs: Alt+Down opens a drop-down list, arrow keys move in it and
@@ -262,7 +262,7 @@ describe("Format Cells", () => {
     press(again, "Vertical text");
     expect(control(again, "Degrees", HTMLInputElement).disabled).toBe(true);
     await answerDialog(host, "OK");
-    expect(cell(1, 1).style?.alignment?.rotation).toBe("vertical");
+    expect(cell(1, 1).style?.alignment?.rotation).toEqual({ stacked: true });
   });
 
   it("shows a custom code's sample in its section's color, and keeps OK from closing while the code is empty", async () => {
@@ -285,7 +285,7 @@ describe("Format Cells", () => {
     expectSame(document.activeElement, code);
     type('0.0 "kg"');
     await answerDialog(host, "OK");
-    expect(cell(0, 1).style.numberFormat).toBe('0.0 "kg"');
+    expect(cell(0, 1).style?.numberFormat).toEqual({ code: '0.0 "kg"' });
   });
 
   it("offers Excel's Fraction types and the Text category", async () => {
@@ -296,7 +296,7 @@ describe("Format Cells", () => {
     choose(dialog, "Type", "# ?/4");
     expect(control(dialog, "Sample", HTMLOutputElement).textContent).toBe(" 2/4");
     await answerDialog(host, "OK");
-    expect(cell(0, 1).style.numberFormat).toBe("# ?/4");
+    expect(cell(0, 1).style?.numberFormat).toEqual({ code: "# ?/4" });
 
     dialog = await open_format_cells();
     expect(chosen(dialog, "Category")).toBe("Fraction");
@@ -310,12 +310,12 @@ describe("Format Cells", () => {
     expect(chosen(dialog, "Category")).toBe("Text");
     expect(control(dialog, "Sample", HTMLOutputElement).textContent).toBe("0.5");
     await answerDialog(host, "OK");
-    expect(cell(1, 1).style.numberFormat).toBe("@");
+    expect(cell(1, 1).style?.numberFormat).toEqual({ code: "@" });
   });
 
   it("previews a change on the selected cells while it is open, and Cancel puts them back", async () => {
     // The style the grid paints for B1 in each frame.
-    const painted: Array<CellStyle | undefined> = [];
+    const painted: Array<PaintedStyle | undefined> = [];
     const recorder: Renderer = {
       mount() {},
       setLayout() {},
@@ -376,7 +376,7 @@ describe("Format Cells", () => {
     press(border, "Outline");
     press(border, "Inside");
     await answerDialog(host, "OK");
-    const dashed = { width: 1, style: "dashed" };
+    const dashed = { style: "dashed" };
     // B1:C2: the outline on the outer edges, the inside lines between the cells.
     expect(cell(0, 1).style?.borders).toMatchObject({
       top: dashed,
@@ -411,7 +411,7 @@ describe("Format Cells", () => {
     let dialog = await open_format_cells();
     press(show_tab(dialog, "Fill"), "Blue, Accent 1");
     await answerDialog(host, "OK");
-    expect(cell(1, 1).style?.fill).toBe("#4472c4");
+    expect(cell(1, 1).style?.fill).toEqual({ solid: "#4472c4" });
 
     dialog = await open_format_cells();
     const fill = show_tab(dialog, "Fill");
@@ -446,7 +446,7 @@ describe("Format Cells", () => {
     press(border, "Diagonal up border");
     press(border, "Diagonal down border");
     await answerDialog(host, "OK");
-    const crossed = { width: 1, style: "dashed", up: true, down: true };
+    const crossed = { line: { style: "dashed" }, up: true, down: true };
     for (const [row, col] of [
       [0, 1],
       [1, 2],
@@ -459,7 +459,7 @@ describe("Format Cells", () => {
     choose(dialog, "Style", "dashed");
     press(border, "Diagonal down border");
     await answerDialog(host, "OK");
-    expect(cell(1, 2).style?.borders?.diagonal).toMatchObject({ style: "dashed", up: true });
+    expect(cell(1, 2).style?.borders?.diagonal).toMatchObject({ line: { style: "dashed" }, up: true });
     expect(cell(1, 2).style?.borders?.diagonal?.down).toBeFalsy();
   });
 
@@ -470,7 +470,7 @@ describe("Format Cells", () => {
       "darkVertical",
     );
     await answerDialog(host, "OK");
-    expect(cell(1, 1).style.patternStyle).toBe("darkVertical");
+    expect(cell(1, 1).style?.fill).toMatchObject({ pattern: { style: "darkVertical" } });
 
     dialog = await open_format_cells();
     press(show_tab(dialog, "Fill"), "Fill Effects…");
@@ -487,10 +487,9 @@ describe("Format Cells", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     await answerDialog(host, "OK");
     // The gradient replaces the pattern, as Excel's Fill Effects does.
-    expect(cell(1, 1).style).toMatchObject({
-      gradientFill: { type: "path", left: 0.5, right: 0.5, top: 0.5, bottom: 0.5 },
-    });
-    expect(cell(1, 1).style.patternStyle).toBeUndefined();
+    const middle = { left: 0.5, right: 0.5, top: 0.5, bottom: 0.5 };
+    expect(cell(1, 1).style?.fill).toMatchObject({ gradient: { shape: { from: middle } } });
+    expect(cell(1, 1).style?.fill).not.toHaveProperty("pattern");
   });
 });
 

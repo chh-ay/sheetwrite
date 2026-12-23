@@ -31,6 +31,7 @@ import type {
   WorkbookSnapshot,
 } from "../src/types.js";
 import { setXlsxTableExportBackend } from "../src/xlsx-slots.js";
+import { PLAIN_LOOK } from "../src/types/painted-style.js";
 import {
   coveredPage,
   keepXlsxSlots,
@@ -69,7 +70,7 @@ function make_fake_store(
         cols,
         values,
         styleIds: new Uint32Array(n),
-        styles: [{}],
+        styles: [PLAIN_LOOK],
       };
     },
     ensureColumns: () => {},
@@ -1366,7 +1367,7 @@ describe("Grid search over a custom store", () => {
         cols,
         values,
         styleIds: new Uint32Array(values.length),
-        styles: [{}],
+        styles: [PLAIN_LOOK],
       };
     };
     // The store shows its rows in descending order: data row 4 is view row 0.

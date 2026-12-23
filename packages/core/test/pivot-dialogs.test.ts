@@ -13,6 +13,7 @@ import {
 import type { Grid } from "../src/types/grid.js";
 import type { PivotDefinition } from "../src/types/pivot.js";
 import type { ApplyTransactionResult } from "../src/types/transaction.js";
+import { PLAIN_LOOK } from "../src/types/painted-style.js";
 import { elementAdded } from "./fixtures.js";
 
 const pivot = (id: string, name: string): PivotDefinition => ({
@@ -55,7 +56,7 @@ function grid_with_pivots() {
       // The source's Region column: East on odd rows, West on even ones.
       getCell: ({ row, col }: { row: number; col: number }) => ({
         resolved: col === 0 ? (row % 2 === 1 ? "East" : "West") : row,
-        style: {},
+        style: null,
       }),
     },
   } as unknown as Grid;
@@ -67,6 +68,7 @@ function grid_with_pivots() {
       returnFocus: () => {},
       adopt: () => {},
       icons: () => undefined,
+      lookOf: () => PLAIN_LOOK,
     },
     () => {},
   );

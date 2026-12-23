@@ -6,6 +6,7 @@ import { validateWorkbookSnapshot } from "../src/document-protocol.js";
 import { initSheetwrite } from "../src/grid.js";
 import { SheetwriteStore } from "../src/store.js";
 import type { ConditionalFormatRule } from "../src/types.js";
+import { PLAIN_LOOK } from "../src/types/painted-style.js";
 import { makeWorkbook } from "./fixtures.js";
 
 beforeAll(async () => {
@@ -15,7 +16,7 @@ beforeAll(async () => {
 
 function style_at(store: SheetwriteStore, row: number) {
   const view = store.getVisibleWindow("s1", { start: row, end: row + 1 }, [1]);
-  return view.styles[view.styleIds[0]!] ?? {};
+  return view.styles[view.styleIds[0]!] ?? PLAIN_LOOK;
 }
 
 describe("conditional formula formats", () => {

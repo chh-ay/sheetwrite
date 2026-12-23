@@ -200,9 +200,8 @@ it("shows the focus cell's size in points and applies typed points as pixels", a
   size.value = "14";
   key(size, "Enter");
 
-  const fourteen_points = (14 * 96) / 72;
-  expect(cell(0, 0).style?.font?.size).toBeCloseTo(fourteen_points);
-  expect(cell(1, 0).style?.font?.size).toBeCloseTo(fourteen_points);
+  expect(cell(0, 0).style?.font?.size).toBe(14);
+  expect(cell(1, 0).style?.font?.size).toBe(14);
   expect(size.value).toBe("14");
   expectSame(document.activeElement, host);
 });
@@ -358,7 +357,7 @@ it("keeps a folded group open while its list opens and closes, then applies the 
     );
     if (percentage === undefined) throw new Error("no Percentage option");
     click(percentage);
-    expect(cell(0, 0).style.numberFormat).toBe("0.00%");
+    expect(cell(0, 0).style?.numberFormat).toEqual({ code: "0.00%" });
     expect(popups()).toHaveLength(0);
     // The group's controls are back in the ribbon, not lost with the popup.
     expect(group_button.parentElement?.contains(control("Number Format list"))).toBe(true);
@@ -471,7 +470,7 @@ it("fills from a palette pick and clears with No Fill", async () => {
 
   select(0, 0);
   pick("#c00000");
-  expect(cell(0, 0).style?.fill).toBe("#c00000");
+  expect(cell(0, 0).style?.fill).toEqual({ solid: "#c00000" });
   expect(host.querySelector(".sheetwrite-ribbon-popup")).toBeNull();
   // A command ignores a second start while it runs, so let the first pick settle.
   await Promise.resolve();
@@ -1310,7 +1309,7 @@ it("keeps every rule type as it is through Edit Formatting Rule and OK, and dupl
     style:
       when.kind === "colorScale" || when.kind === "dataBar" || when.kind === "iconSet"
         ? {}
-        : { bold: true },
+        : { font: { bold: true } },
   }));
   grid.setConditionalFormats(rules);
   select(0, 0);

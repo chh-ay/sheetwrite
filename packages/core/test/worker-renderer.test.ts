@@ -8,6 +8,7 @@ import type { GridEvents, PanePaint, RenderLayout, VisibleWindowView } from "../
 import type { PaintedWindow } from "../src/types/store.js";
 import { WorkerRenderer } from "../src/worker-renderer.js";
 import { createWorkerMessageHandler, type WorkerAcknowledgement } from "../src/worker.js";
+import { PLAIN_LOOK } from "../src/types/painted-style.js";
 import { makeColumnarData, makeWorkbook, mountHost } from "./fixtures.js";
 
 let latest_constructed_worker: RecordingWorker | null = null;
@@ -95,7 +96,7 @@ function make_packed_view(): PaintedWindow {
     cols: [0, 1],
     values: ["alpha", 42],
     styleIds: new Uint32Array([0, 1]),
-    styles: [{}, { bold: true }],
+    styles: [PLAIN_LOOK, { ...PLAIN_LOOK, bold: true }],
     valueKinds: new Uint8Array([2, 1]),
     numberValues: new Float64Array([0, 42]),
     stringPoolIds: new Uint32Array([7, 0xffffffff]),
@@ -201,7 +202,7 @@ describe("WorkerRenderer", () => {
       cols: [0],
       values: ["fallback"],
       styleIds: new Uint32Array([0]),
-      styles: [{}],
+      styles: [PLAIN_LOOK],
       numbers: { texts: [undefined], colors: new Uint8Array(1), narrow: new Map() },
     };
     const clip = { x: 0, y: 0, w: 100, h: 40 };

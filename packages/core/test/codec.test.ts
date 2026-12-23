@@ -4,7 +4,7 @@ import { claimStoreBuiltSnapshot, validatePlainWorkbookSnapshot } from "../src/c
 import { validateWorkbookSnapshot } from "../src/document-protocol.js";
 import { markStoreBuiltSnapshot } from "../src/snapshot-check.js";
 import { type SnapshotValidationOptions } from "../src/snapshot-limits.js";
-import type { CellStyle, SnapshotCell, WorkbookSnapshot } from "../src/types.js";
+import type { Style, SnapshotCell, WorkbookSnapshot } from "../src/types.js";
 
 function book(cells: unknown[]): WorkbookSnapshot {
   return {
@@ -28,11 +28,7 @@ function book(cells: unknown[]): WorkbookSnapshot {
   };
 }
 
-const style: CellStyle = {
-  bold: true,
-  color: "#112233",
-  border: { all: { width: 1, style: "solid" } },
-};
+const style: Style = { font: { color: "#112233", bold: true }, borders: { left: { style: "thin" }, right: { style: "thin" }, top: { style: "thin" }, bottom: { style: "thin" } } };
 const text: SnapshotCell = {
   rowOffset: 0,
   colOffset: 0,

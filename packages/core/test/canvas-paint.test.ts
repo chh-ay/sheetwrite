@@ -29,13 +29,14 @@ import { SheetwriteStore } from "../src/store.js";
 import { KIND_ERROR, KIND_STRING } from "../src/store/wire-tags.js";
 import type {
   CellScalar,
-  CellStyle,
+  PaintedStyle,
   RenderLayout,
   Theme,
   Viewport,
   VisibleWindowView,
 } from "../src/types.js";
 import { withNumberTexts } from "../src/window-numbers.js";
+import { PLAIN_LOOK } from "../src/types/painted-style.js";
 
 // happy-dom has no 2D canvas context, so paint against a recording stub and
 // read back the rectangles, text and stroked lines `paintFrame` emitted.
@@ -220,15 +221,20 @@ function text_columns(widths: number[]): RenderLayout["columns"] {
   });
 }
 
+/** What a test says of a look; the rest is a plain cell's. */
+type Look = Partial<PaintedStyle>;
+const looks = (styles: readonly Look[]): PaintedStyle[] =>
+  styles.map((style) => ({ ...PLAIN_LOOK, ...style }));
+
 function make_view(
   style_ids: Uint32Array,
-  styles: readonly CellStyle[],
+  styles: readonly Look[],
   cols: readonly number[] = [0, 1],
 ): VisibleWindowView {
   const rows = { start: 0, end: 3 };
   const cell_count = (rows.end - rows.start) * cols.length;
   const values = new Array<string>(cell_count).fill("x");
-  return { sheet: "s1", stringPoolEpoch: 0, rows, cols, values, styleIds: style_ids, styles };
+  return { sheet: "s1", stringPoolEpoch: 0, rows, cols, values, styleIds: style_ids, styles: looks(styles) };
 }
 
 /** Paint `view` against a fresh recording context and return it for inspection. */
@@ -250,7 +256,7 @@ const UNIFORM_VIEWPORT: Viewport = { scrollTop: 0, scrollLeft: 0, width: 400, he
 
 /** Paint one column with a row per style, row `i` holding `values[i]` in `styles[i]`. */
 function paint_column(
-  styles: readonly CellStyle[],
+  styles: readonly Look[],
   values: VisibleWindowView["values"] = styles.map((_, row) => `r${row}`),
   {
     theme = make_theme(),
@@ -264,7 +270,7 @@ function paint_column(
     cols: [0],
     values,
     styleIds: Uint32Array.from(styles, (_, row) => row),
-    styles,
+    styles: looks(styles),
   };
   const layout: RenderLayout = {
     ...make_layout([{ key: "a", header: "A", width: 100, ...column }]),
@@ -340,7 +346,7 @@ it("fills an error value too wide for its cell with #, as a number, and text spi
     cols: [0],
     values: ["#DIV/0!", "#N/A", "#DIV/0!", "#GETTING_DATA", "#GETTING_DATA"],
     styleIds: new Uint32Array(5),
-    styles: [{}],
+    styles: [PLAIN_LOOK],
     // The fourth is a typed constant; the fifth a formula still loading.
     valueKinds: Uint8Array.from([KIND_STRING, KIND_STRING, KIND_STRING, KIND_ERROR, KIND_STRING]),
     stringLocalIds: Int32Array.from([0, 1, -1, 2, 2]),
@@ -370,17 +376,6 @@ it("examines only visible merge intersections with thousands offscreen", () => {
   const stats = getMergeIndexResourceStatsForTest();
   expect(stats.indexConstructions).toBe(1);
   expect(stats.candidatesExamined).toBeLessThanOrEqual(20);
-});
-
-it("lets a per-cell style override the column cellStyle", () => {
-  const layout = make_layout([
-    { key: "a", header: "A", width: 100, cellStyle: { backgroundColor: "#ff0000" } },
-  ]);
-  // Row 0 overrides the column fill with its own; rows 1-2 keep the column's.
-  const view = make_view(Uint32Array.from([1, 0, 0]), [{}, { backgroundColor: "#0000ff" }], [0]);
-  const ctx = render(view, layout, UNIFORM_VIEWPORT);
-  expect(ctx.fillRects.find((r) => r.y === HEADER_HEIGHT)?.fillStyle).toBe("#0000ff");
-  expect(ctx.fillRects.filter((r) => r.fillStyle === "#ff0000").length).toBe(2);
 });
 
 it.each([
@@ -675,24 +670,24 @@ it.each([
 it("repaints a sideways scroll in full when text can spill, and shifts borders", () => {
   const dense = make_view(new Uint32Array(9), [{}], [0, 1, 2]);
   const layout = make_layout(text_columns([20, 20, 20, 20, 20]));
-  expect(sidewaysBlitSafe(dense, layout)).toBe(true);
+  expect(sidewaysBlitSafe(dense)).toBe(true);
   // Text beside an empty cell spills only as far as the painted window
   // reaches, so shifted pixels need not match the next full repaint.
   const values = Array.from(dense.values);
   values[4] = null;
-  expect(sidewaysBlitSafe({ ...dense, values }, layout)).toBe(false);
+  expect(sidewaysBlitSafe({ ...dense, values })).toBe(false);
   // Not beside it when the empty cell's column is not the next one.
-  expect(sidewaysBlitSafe({ ...dense, cols: [0, 2, 4], values }, layout)).toBe(true);
+  expect(sidewaysBlitSafe({ ...dense, cols: [0, 2, 4], values })).toBe(true);
   // Text centered across a selection spans the cells beside it, as spilled text does.
   const across = make_view(new Uint32Array(9), [{ align: "centerAcrossSelection" }], [0, 1, 2]);
-  expect(sidewaysBlitSafe(across, layout)).toBe(false);
+  expect(sidewaysBlitSafe(across)).toBe(false);
   // Borders shift with their cells; the strip grows past its seam instead.
   const bordered = make_view(
     new Uint32Array(9).fill(1),
     [{}, { border: { all: { color: "#000000" } } }],
     [0, 1, 2],
   );
-  expect(sidewaysBlitSafe(bordered, layout)).toBe(true);
+  expect(sidewaysBlitSafe(bordered)).toBe(true);
 
   const sideways = run_blit({ scrollLeft: 100 }, { scrollLeft: 130 }, false);
   expect(sideways.damage).toBeUndefined();
@@ -917,7 +912,7 @@ it("applies Column.headerStyle, contrasting a label with its own fill", () => {
 
 // As Excel does.
 it("paints a number in its section's color, over the font color", () => {
-  const styles: CellStyle[] = [
+  const styles: Look[] = [
     { numberFormat: "#,##0;[Red]-#,##0" },
     { numberFormat: "#,##0;[Red]-#,##0" },
     { numberFormat: "[Blue]0", color: "#123456" },
@@ -1103,7 +1098,7 @@ it("paints such text level until its painter loads, then tells the grid to repai
   resetExcelTextLayoutForTest();
   const installed = Promise.withResolvers<void>();
   const stop = onExcelTextLayoutInstalled(installed.resolve);
-  const styles: CellStyle[] = [{ textRotation: 90 }, { align: "justify" }, { indent: 1 }];
+  const styles: Look[] = [{ textRotation: 90 }, { align: "justify" }, { indent: 1 }];
   const values = ["up", "aaaa bbbb cccc dddd", "plain"];
   const level = paint_column(styles, values);
   expect(level.rotations).toEqual([]);

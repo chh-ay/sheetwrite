@@ -67,7 +67,7 @@ function mount(
                   rowOffset: row_offset,
                   colOffset: col_offset,
                   value: { kind: "literal" as const, value },
-                  ...(number_format ? { style: { numberFormat: number_format } } : {}),
+                  ...(number_format ? { style: { numberFormat: { code: number_format } } } : {}),
                 };
               }),
             ),

@@ -8,7 +8,7 @@ import {
 import { initSheetwrite } from "../src/grid.js";
 import { encodeRestoreBlock } from "../src/restore-block.js";
 import { IncompleteDataError, SheetwriteStore } from "../src/store.js";
-import type { CellAddress, CellStyle, ChangeEvent, DocumentOp, Workbook } from "../src/types.js";
+import type { CellAddress, Style, ChangeEvent, DocumentOp, Workbook } from "../src/types.js";
 import { makeColumnarData, makeWorkbook } from "./fixtures.js";
 
 const addr = (row: number, col: number) => ({ sheet: "s1", row, col });
@@ -16,14 +16,14 @@ const at = (sheet: string, row: number, col: number) => ({ sheet, row, col });
 const set_literal = (
   address: CellAddress,
   value: string | number | boolean | null,
-  style?: CellStyle,
+  style?: Style,
 ): DocumentOp => ({
   op: "set",
   addr: address,
   value: { kind: "literal", value },
   ...(style && { style }),
 });
-const set_formula = (address: CellAddress, src: string, style?: CellStyle): DocumentOp => ({
+const set_formula = (address: CellAddress, src: string, style?: Style): DocumentOp => ({
   op: "set",
   addr: address,
   value: { kind: "formula", src },
@@ -93,7 +93,7 @@ describe("SheetwriteStore", () => {
       store.applyTransaction({
         patches: [
           set_literal(addr(0, 0), "original"),
-          set_formula(addr(1, 0), '=A1&"!"', { underline: true }),
+          set_formula(addr(1, 0), '=A1&"!"', { font: { underline: "single" } }),
         ],
       });
       const before = store.getVisibleWindow("s1", { start: 0, end: 1 }, [0]);
@@ -218,7 +218,7 @@ describe("SheetwriteStore", () => {
     it(`preserves resolved before-values and styles in ${operation} rollback events`, () => {
       const store = new SheetwriteStore(makeWorkbook(3));
       const initial_values = ["雪😀", true, null, 7, null, null] as const;
-      const bold_style = { bold: true };
+      const bold_style = { font: { bold: true } };
       store.applyTransaction({
         patches: [
           {
@@ -710,9 +710,9 @@ describe("SheetwriteStore", () => {
 
   it("gives each cell of a packed block the style its table id names", () => {
     const store = new SheetwriteStore(makeWorkbook(3));
-    const italic: CellStyle = { italic: true };
-    const bold: CellStyle = { bold: true };
-    const style_table = [italic, {}, bold, { bold: true }, { color: "#ff0000" }];
+    const italic: Style = { font: { italic: true } };
+    const bold: Style = { font: { bold: true } };
+    const style_table = [italic, {}, bold, { font: { bold: true } }, { font: { color: "#ff0000" } }];
     const style_ids = [2, 0, 1, 3, 2, 0];
     const range = { sheet: "s1", start: addr(0, 0), end: addr(1, 2) };
     // The formulas take their own table ids, not the first cell's.
@@ -740,7 +740,7 @@ describe("SheetwriteStore", () => {
 
   it("writes consecutive cell sets with one engine write, each keeping its style, the later of two writes last", () => {
     const store = new SheetwriteStore(makeWorkbook(20));
-    const bold = { bold: true };
+    const bold = { font: { bold: true } };
     expect(store.applyTransaction({ patches: [set_literal(addr(5, 2), 0, bold)] }).status).toBe(
       "applied",
     );
@@ -922,13 +922,13 @@ describe("range-native mutations", () => {
 
   it("keeps styles that differ only in font family, vertical alignment, or number format apart", () => {
     const store = new SheetwriteStore(makeWorkbook(4));
-    const styles: CellStyle[] = [
-      { numberFormat: "0.0%" },
-      { numberFormat: "0.00" },
-      { fontFamily: "Calibri" },
-      { fontFamily: "Georgia" },
-      { verticalAlign: "top" },
-      { verticalAlign: "bottom" },
+    const styles: Style[] = [
+      { numberFormat: { code: "0.0%" } },
+      { numberFormat: { code: "0.00" } },
+      { font: { name: "Calibri" } },
+      { font: { name: "Georgia" } },
+      { alignment: { vertical: "top" } },
+      { alignment: { vertical: "bottom" } },
     ];
     const address_of = (index: number) => ({ sheet: "s1", row: index % 4, col: index >> 2 });
     store.applyTransaction({
@@ -955,9 +955,9 @@ describe("paged datasource storage", () => {
         { name: "source target", amount: 2, city: "B" },
       ],
     });
-    const literal: DocumentOp = set_literal(addr(0, 0), "local literal", { bold: true });
-    const formula: DocumentOp = set_formula(addr(0, 1), "=40+2", { italic: true });
-    const reference: DocumentOp = set_formula(addr(0, 2), "=A2", { underline: true });
+    const literal: DocumentOp = set_literal(addr(0, 0), "local literal", { font: { bold: true } });
+    const formula: DocumentOp = set_formula(addr(0, 1), "=40+2", { font: { italic: true } });
+    const reference: DocumentOp = set_formula(addr(0, 2), "=A2", { font: { underline: "single" } });
     store.applyTransaction({ patches: [literal, formula, reference] });
     store.acknowledgeOperations([literal]);
 
@@ -1191,16 +1191,16 @@ describe("paged datasource storage", () => {
       rowOffset: row_offset,
       colOffset: 0,
       value: { kind: "literal" as const, value: row_offset },
-      style: { bold: true },
+      style: { font: { bold: true } },
     }));
     const operation: DocumentOp = { op: "setRange", range, cells };
     store.applyTransaction({ patches: [operation] });
     store.applyTransaction({
       patches: [
-        set_literal(addr(3, 1), 300, { bold: true }),
-        set_formula(addr(7, 1), "=7", { bold: true }),
-        set_formula(addr(8, 1), "=B1", { bold: true }),
-        set_literal(addr(9, 1), 9, { italic: true }),
+        set_literal(addr(3, 1), 300, { font: { bold: true } }),
+        set_formula(addr(7, 1), "=7", { font: { bold: true } }),
+        set_formula(addr(8, 1), "=B1", { font: { bold: true } }),
+        set_literal(addr(9, 1), 9, { font: { italic: true } }),
       ],
     });
 

@@ -212,7 +212,7 @@ test.each([
   expect(added).toEqual({ ...column, ...(format && { numberFormat: format }) } as never);
 });
 
-const old_style = { bold: true, numberFormat: "0%" };
+const old_style = { numberFormat: { code: "0%" }, font: { bold: true } };
 const old_column = { key: "rate", type: "number", numberFormat: "0.00", cellStyle: old_style };
 const todays_column = { key: "rate", numberFormat: "0%", cellStyle: { font: { bold: true } } };
 

@@ -1,10 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, mock } from "bun:test";
 
-import {
-  MAX_CELL_FONT_SIZE,
-  MIN_CELL_FONT_SIZE,
-  sanitizeCellStyle,
-} from "../src/cell-style-fields.js";
 import { ContextMenu } from "../src/context-menu.js";
 import { SheetwriteError } from "../src/errors.js";
 import { DEFAULT_THEME, GridImpl, initSheetwrite } from "../src/grid.js";
@@ -93,61 +88,6 @@ describe("hyperlink policy", () => {
     ]) {
       expect(isSafeExternalHyperlink(unsafe)).toBe(false);
     }
-  });
-
-  it("sanitizes cell styles without invoking accessors or cloning hostile graphs", () => {
-    expect(
-      sanitizeCellStyle({
-        color: "#123456",
-        bold: true,
-        fontSize: 16,
-        border: { bottom: { color: "#654321", width: 2, style: "solid" } },
-      }),
-    ).toEqual({
-      color: "#123456",
-      bold: true,
-      fontSize: 16,
-      border: { bottom: { color: "#654321", width: 2, style: "solid" } },
-    });
-    for (const font_size of [MIN_CELL_FONT_SIZE, MAX_CELL_FONT_SIZE]) {
-      expect(sanitizeCellStyle({ fontSize: font_size })).toEqual({ fontSize: font_size });
-    }
-    for (const font_size of [Number.POSITIVE_INFINITY, 546, 1]) {
-      expect(sanitizeCellStyle({ fontSize: font_size })).toBeNull();
-    }
-    const excel_alignment = {
-      align: "centerAcrossSelection",
-      verticalAlign: "distributed",
-      shrinkToFit: true,
-      textRotation: "vertical",
-    } as const;
-    expect(sanitizeCellStyle(excel_alignment)).toEqual(excel_alignment);
-    for (const text_rotation of [91, 1.5, "up"]) {
-      expect(sanitizeCellStyle({ textRotation: text_rotation })).toBeNull();
-    }
-    expect(sanitizeCellStyle({ color: "x".repeat(1_000_000) })).toBeNull();
-    expect(sanitizeCellStyle({ unknown: { deep: { graph: new Array(10_000) } } })).toBeNull();
-
-    let getter_calls = 0;
-    const getter_style = Object.defineProperty({}, "color", {
-      enumerable: true,
-      get() {
-        getter_calls += 1;
-        return "#123456";
-      },
-    });
-    expect(sanitizeCellStyle(getter_style)).toBeNull();
-    expect(getter_calls).toBe(0);
-    const throwing_proxy = new Proxy(
-      {},
-      {
-        ownKeys() {
-          throw new Error("hostile");
-        },
-      },
-    );
-    expect(sanitizeCellStyle(throwing_proxy)).toBeNull();
-    expect(sanitizeCellHyperlink({ ...external_link(), style: getter_style })).toBeNull();
   });
 
   it("keeps internal targets on stable sheet IDs across rename and rejects removal", () => {

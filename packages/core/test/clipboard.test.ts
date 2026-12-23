@@ -13,7 +13,7 @@ import { SelectionModel, type SelRect } from "../src/selection.js";
 import { SheetwriteStore } from "../src/store.js";
 import type {
   CellAddress,
-  CellStyle,
+  Style,
   DocumentOp,
   PasteSpecialOptions,
   Range,
@@ -244,7 +244,7 @@ function clipboard_harness(
     style: (row: number, col: number) => store.getCell(at(row, col)).style,
     apply: (patches: DocumentOp[]) => document.commit(patches, "api"),
     /** Set a cell of `s1`; a string that starts with `=` is a formula. */
-    set: (row: number, col: number, input: number | string, style?: CellStyle) =>
+    set: (row: number, col: number, input: number | string, style?: Style) =>
       document.commit(
         [
           {
@@ -444,7 +444,7 @@ describe("ClipboardController", () => {
     "round-trips formulas and styles through the browser custom clipboard format (per-cell reads: %p)",
     async (per_cell_reads) => {
       const h = clipboard_harness({ perCellReads: per_cell_reads });
-      h.set(0, 0, "=B1", { bold: true, backgroundColor: "#abcdef" });
+      h.set(0, 0, "=B1", { font: { bold: true }, fill: { solid: "#abcdef" } });
       h.apply([
         {
           op: "set",
@@ -470,12 +470,7 @@ describe("ClipboardController", () => {
 
   it("exports safe colors and both text decorations in copied HTML", async () => {
     const h = clipboard_harness();
-    h.set(0, 0, "styled", {
-      underline: true,
-      strikethrough: true,
-      color: "red;background-image:url(https://example.test/pixel)",
-      backgroundColor: "#123456",
-    });
+    h.set(0, 0, "styled", { font: { color: "red;background-image:url(https://example.test/pixel)", underline: "single", strikethrough: true }, fill: { solid: "#123456" } });
     await h.copy(0, 0);
     const html = await (await h.clip.items[0]!.getType("text/html")).text();
 
@@ -547,7 +542,7 @@ describe("ClipboardController", () => {
     await expect(h.paste(0, 0)).resolves.toBe("done");
 
     expect(texts.map((_, row) => h.value(row, 1))).toEqual(texts);
-    expect(texts.map((_, row) => h.style(row, 1).numberFormat)).toEqual(texts.map(() => "@"));
+    expect(texts.map((_, row) => h.style(row, 1)?.numberFormat)).toEqual(texts.map(() => ({ code: "@" })));
     expect([h.value(0, 0), h.value(3, 0), h.value(4, 0)]).toEqual([7, 1.5, true]);
   });
 
@@ -570,11 +565,11 @@ describe("ClipboardController", () => {
       }),
     ];
     const row = (r: number) => [0, 1, 2].map((col) => h.value(r, col));
-    const formats = (r: number) => [0, 1, 2].map((col) => h.style(r, col).numberFormat);
+    const formats = (r: number) => [0, 1, 2].map((col) => h.style(r, col)?.numberFormat);
 
     await expect(h.paste(1, 0)).resolves.toBe("done");
     expect(row(1)).toEqual(["007", "1/15/2026", "15%"]);
-    expect(formats(1)).toEqual(["@", "@", "@"]);
+    expect(formats(1)).toEqual([{ code: "@" }, { code: "@" }, { code: "@" }]);
     // Cells without the mark still read as General reads a typed entry.
     expect(row(2)).toEqual([7, 46037, 0.15]);
 
@@ -1125,9 +1120,9 @@ describe("moveCells operation", () => {
 describe("Paste Special", () => {
   it("adds copied values to the target's numbers and keeps the target's formats, as one undo step", async () => {
     const h = clipboard_harness();
-    h.set(0, 0, 10, { bold: true });
+    h.set(0, 0, 10, { font: { bold: true } });
     h.set(1, 0, "=A1*2");
-    h.set(0, 2, 1, { italic: true });
+    h.set(0, 2, 1, { font: { italic: true } });
     h.set(1, 2, "=5");
     await h.copy(0, 0, 1, 0);
 
@@ -1169,7 +1164,7 @@ describe("Paste Special", () => {
 
   it("pastes formats, notes, column widths or validation alone", async () => {
     const h = clipboard_harness();
-    h.set(0, 0, 7, { bold: true, numberFormat: "0.00" });
+    h.set(0, 0, 7, { numberFormat: { code: "0.00" }, font: { bold: true } });
     h.apply([
       { op: "setNote", addr: h.at(0, 0), text: "Checked" },
       { op: "setColumn", sheet: "s1", col: 0, patch: { width: 150 } },

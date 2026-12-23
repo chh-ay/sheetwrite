@@ -102,11 +102,11 @@ describe("StyleActions merge policy", () => {
 
     grid.actions.toggleUnderline();
     expect(grid.store.getCell(anchor).style).toEqual({ font: { italic: true, underline: "single" } });
-    expect(grid.store.getCell(adjacent).style?.font?.underline).toBe(true);
+    expect(grid.store.getCell(adjacent).style?.font?.underline).toBe("single");
     expect(grid.store.getCell(child)).toEqual(child_before);
     expect(grid.store.getFormula(anchor)).toBe("=2+3");
     expect(grid.store.getFormula(adjacent)).toBe("=A1*2");
-    expect(grid.store.getCell({ ...anchor, row: 2, col: 1 }).style?.font?.underline).toBe(true);
+    expect(grid.store.getCell({ ...anchor, row: 2, col: 1 }).style?.font?.underline).toBe("single");
     expect(grid.store.getCell({ ...anchor, row: 2 }).style?.font?.underline).toBeUndefined();
     const addresses = [
       anchor,
@@ -139,7 +139,7 @@ describe("StyleActions merge policy", () => {
     expect(grid.store.getFormula(adjacent)).toBe("=A1*2");
     grid.actions.undo();
     expect(grid.store.getCell(anchor).style).toEqual({ font: { italic: true, underline: "single" } });
-    expect(grid.store.getCell({ ...anchor, row: 2, col: 1 }).style?.font?.underline).toBe(true);
+    expect(grid.store.getCell({ ...anchor, row: 2, col: 1 }).style?.font?.underline).toBe("single");
     grid.destroy();
   });
 

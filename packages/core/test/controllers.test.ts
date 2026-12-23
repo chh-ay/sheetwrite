@@ -111,7 +111,7 @@ describe("DocumentController", () => {
     const store = new SheetwriteStore(makeWorkbook(2));
     const dated = { sheet: "s1", row: 0, col: 0 };
     const plain = { ...dated, col: 1 };
-    const month = { numberFormat: "mmm yyyy" };
+    const month = { numberFormat: { code: "mmm yyyy" } };
     store.applyTransaction({
       patches: [{ op: "set", addr: dated, value: { kind: "literal", value: 1 }, style: month }],
     });

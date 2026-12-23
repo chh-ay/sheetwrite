@@ -567,7 +567,7 @@ describe("pointer input: touch policy", () => {
   it("clears contents with Delete and keeps the cells' formats, as Excel does, in a merge too", () => {
     const { grid, store, host } = make_grid();
     const cell = (row: number, col: number) => ({ sheet: "s1", row, col });
-    const style = { numberFormat: "0%", bold: true };
+    const style = { numberFormat: { code: "0%" }, font: { bold: true } };
     store.applyTransaction({
       patches: [
         { op: "set", addr: cell(1, 1), value: { kind: "literal", value: 0.15 }, style },

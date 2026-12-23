@@ -12,9 +12,9 @@ import { scanCells } from "../src/scan-cells.js";
 import { SheetwriteStore } from "../src/store.js";
 import { storeEngine } from "../src/store/engine-registry.js";
 import { installCanvasTestStubs } from "../src/testing.js";
-import type { CellStyle } from "../src/types/cell.js";
 import type { DocumentOp, SheetSnapshot, WorkbookSnapshot } from "../src/types/document.js";
 import type { PivotDefinition } from "../src/types/pivot.js";
+import type { Style } from "../src/types/style.js";
 import { withNumberTexts } from "../src/window-numbers.js";
 import { elementAdded, mountHost } from "./fixtures.js";
 
@@ -50,11 +50,11 @@ afterEach(() => {
 interface SavedFormats {
   readonly numberFormat?: string;
   /** Up to 0.8 a number format could be here too. */
-  readonly cellStyle?: CellStyle;
+  readonly cellStyle?: Style;
 }
 
 /** A grid with a header and one number below it. */
-function open(column: SavedFormats, style?: CellStyle, row_count = 2): Grid {
+function open(column: SavedFormats, style?: Style, row_count = 2): Grid {
   const cells = [
     { rowOffset: 0, colOffset: 0, value: { kind: "literal", value: "Header" } },
     { rowOffset: 1, colOffset: 0, value: { kind: "literal", value: VALUE }, style },
@@ -155,17 +155,17 @@ const READERS: readonly [name: string, read: (from: Grid, shown: string) => unkn
 describe("a number shows the same everywhere", () => {
   const COLUMNS: readonly [name: string, column: SavedFormats, text: string][] = [
     ["the column's format", { numberFormat: "0.0%" }, "4535150.0%"],
-    ["a format saved in cellStyle", { cellStyle: { numberFormat: "0.0%" } }, "4535150.0%"],
+    ["a format saved in cellStyle", { cellStyle: { numberFormat: { code: "0.0%" } } }, "4535150.0%"],
     [
       "both, where cellStyle won",
-      { numberFormat: "0.000", cellStyle: { numberFormat: "0.0%", bold: true } },
+      { numberFormat: "0.000", cellStyle: { numberFormat: { code: "0.0%" }, font: { bold: true } } },
       "4535150.0%",
     ],
   ];
-  const STYLES: readonly [name: string, style: CellStyle | undefined, own_text?: string][] = [
+  const STYLES: readonly [name: string, style: Style | undefined, own_text?: string][] = [
     ["no style", undefined],
-    ["its own format", { numberFormat: "0.00" }, "45351.50"],
-    ["a style that ignores the column", { ignoresColumn: true }],
+    ["its own format", { numberFormat: { code: "0.00" } }, "45351.50"],
+    ["a format of its own without a number format", { font: { bold: true } }, "45351.5"],
   ];
   const cases = COLUMNS.flatMap(([column_name, column, text]) =>
     STYLES.map(

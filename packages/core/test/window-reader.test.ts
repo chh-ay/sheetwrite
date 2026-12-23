@@ -3,10 +3,11 @@ import { describe, expect, it } from "bun:test";
 import type { CellStore } from "@sheetwrite/wasm";
 
 import { SheetRegistry } from "../src/store/sheet-registry.js";
+import { StyleList } from "../src/store/style-list.js";
 import { decodePackedWindow, StoreWindowReader } from "../src/store/window-reader.js";
 import { KIND_BOOL, KIND_EMPTY, KIND_NUMBER, KIND_STRING } from "../src/store/wire-tags.js";
-import { StyleDictionary } from "../src/style-dictionary.js";
 import type { Workbook } from "../src/types.js";
+import { PLAIN_LOOK } from "../src/types/painted-style.js";
 import { makeWorkbook } from "./fixtures.js";
 
 function sheet_registry(
@@ -116,12 +117,13 @@ function make_epoch_reader() {
         if (id !== 0) throw new Error(`Unexpected fixture pool ID ${id}`);
         return pool.text;
       }),
+    paintedStylesAsJson: (numbers: number[]) => JSON.stringify(numbers.map(() => PLAIN_LOOK)),
     persistedCellData: () => new Float64Array([1, 0, KIND_STRING, 0, 0, 0, 0]),
   };
   const reader = new StoreWindowReader(
     wasm as unknown as CellStore,
     sheet_registry(makeWorkbook(2), [["s1", 0]]),
-    new StyleDictionary(),
+    new StyleList(() => wasm as unknown as CellStore),
     () => {},
   );
   const read_visible = () => reader.read("s1", { start: 0, end: 2 }, [0, 1], undefined, false);

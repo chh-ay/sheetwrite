@@ -5,7 +5,7 @@ import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type {
   CellScalar,
-  CellStyle,
+  PaintedStyle,
   Renderer,
   WorkbookSnapshot,
   WorkbookTable,
@@ -110,7 +110,7 @@ async function create_table_dialog(host: HTMLElement): Promise<HTMLDialogElement
 }
 
 /** The style the grid paints at data `row`, `col` in its last frame. */
-function record_paint(grid: GridImpl): (row: number, col: number) => CellStyle | undefined {
+function record_paint(grid: GridImpl): (row: number, col: number) => PaintedStyle | undefined {
   let last: Parameters<Renderer["paint"]>[0] | null = null;
   const recorder: Renderer = {
     mount() {},

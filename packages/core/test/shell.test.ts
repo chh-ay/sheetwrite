@@ -142,12 +142,12 @@ describe("createToolbar", () => {
 
     await click("border");
     // The pre-0.7 one-click toggle: an all-sides border on every selected cell.
-    expect(store.getCell({ sheet: "s1", row: 1, col: 1 }).style?.borders?.all).toBeDefined();
-    expect(store.getCell({ sheet: "s1", row: 0, col: 0 }).style?.borders?.all).toBeDefined();
+    expect(store.getCell({ sheet: "s1", row: 1, col: 1 }).style?.borders?.top).toBeDefined();
+    expect(store.getCell({ sheet: "s1", row: 0, col: 0 }).style?.borders?.top).toBeDefined();
     // A second click removes it again, so the item is a toggle, not a one-way setter.
     await click("border");
-    expect(store.getCell({ sheet: "s1", row: 1, col: 1 }).style?.borders?.all).toBeUndefined();
-    expect(store.getCell({ sheet: "s1", row: 0, col: 0 }).style?.borders?.all).toBeUndefined();
+    expect(store.getCell({ sheet: "s1", row: 1, col: 1 }).style?.borders?.top).toBeUndefined();
+    expect(store.getCell({ sheet: "s1", row: 0, col: 0 }).style?.borders?.top).toBeUndefined();
     await click("merge");
     // A1:B2 holds values, so the merge asks first, as in Excel.
     await answerDialog(host, "Merge");

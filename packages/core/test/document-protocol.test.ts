@@ -734,7 +734,7 @@ describe("workbook document protocol", () => {
   });
 
   it("accepts a workbook default font a cell style could name and rejects any other", () => {
-    const valid = { fontFamily: "等线", fontSize: (11 * 96) / 72 };
+    const valid = { font: { name: "等线", size: (11 * 96) / 72 * 0.75 } };
     expect(validateWorkbookSnapshot(with_workbook({ defaultFont: valid })).ok).toBe(true);
 
     const invalid: Array<[field: string, value: unknown]> = [
@@ -1120,7 +1120,7 @@ describe("compressed restore operation admission", () => {
     colCount: 2,
     values: ["résumé", null, 42, true],
     formulas: [[1, "=A1"]] as [number, string][],
-    styleTable: [{ bold: true }],
+    styleTable: [{ font: { bold: true } }],
     styleIds: [0, 0, 0, 0],
   };
 

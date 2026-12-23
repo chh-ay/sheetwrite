@@ -59,19 +59,19 @@ function setup(column_style?: ColumnCellStyle) {
 
 it("keeps other border sides and undoes a whole edge preset once", () => {
   const { grid, select, cell } = setup();
-  const left = { color: "#ff0000", width: 1 };
+  const left = { style: "thin", color: "#ff0000" } as const;
   grid.styleRange(
     { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 1, col: 1 } },
-    { border: { left } },
+    { borders: { left } },
   );
   select(0, 0, 1, 1);
   grid.actions.setBorders("outside");
   expect(cell(0, 1).style?.borders).toMatchObject({
     left,
-    top: { style: "solid" },
-    right: { style: "solid" },
+    top: { style: "thin" },
+    right: { style: "thin" },
   });
-  expect(cell(1, 0).style?.borders).toMatchObject({ bottom: { style: "solid" } });
+  expect(cell(1, 0).style?.borders).toMatchObject({ bottom: { style: "thin" } });
   grid.undo();
   expect(cell(0, 1).style?.borders).toEqual({ left });
   expect(cell(1, 0).style?.borders).toEqual({ left });
@@ -123,7 +123,7 @@ it("AutoSum prefers adjacent numbers above, falls back left, and otherwise does 
 });
 
 it("steps the focus font and number format over the selection and restores column format", () => {
-  const { grid, select, cell } = setup({ fontSize: 16 });
+  const { grid, select, cell } = setup({ font: { size: 12 } });
   grid.styleRange(
     { sheet: "s1", start: { row: 1, col: 1 }, end: { row: 1, col: 1 } },
     { numberFormat: { code: "0.0000" }, font: { size: 15 } },
@@ -131,18 +131,18 @@ it("steps the focus font and number format over the selection and restores colum
   // B2 is the active cell, as when the user selects from B2 back to A1.
   select(1, 1, 0, 0);
   grid.actions.stepFontSize(1);
-  expect(cell(0, 0).style?.font?.size).toBeCloseTo(64 / 3);
-  expect(cell(1, 1).style?.font?.size).toBeCloseTo(64 / 3);
+  expect(cell(0, 0).style?.font?.size).toBe(16);
+  expect(cell(1, 1).style?.font?.size).toBe(16);
   grid.actions.stepDecimals(1);
-  expect(cell(0, 0).style.numberFormat).toBe("0.00000");
-  expect(cell(1, 1).style.numberFormat).toBe("0.00000");
+  expect(cell(0, 0).style?.numberFormat).toEqual({ code: "0.00000" });
+  expect(cell(1, 1).style?.numberFormat).toEqual({ code: "0.00000" });
   grid.actions.setNumberFormat(null);
-  expect(cell(0, 0).style.numberFormat).toBeUndefined();
+  expect(cell(0, 0).style?.numberFormat).toBeUndefined();
   grid.actions.stepDecimals(-1);
-  expect(cell(1, 1).style.numberFormat).toBe("0.0");
+  expect(cell(1, 1).style?.numberFormat).toEqual({ code: "0.0" });
   grid.actions.setNumberFormat("General");
   grid.actions.stepDecimals(-1);
-  expect(cell(1, 1).style.numberFormat).toBe("General");
+  expect(cell(1, 1).style?.numberFormat).toEqual({ code: "General" });
 });
 
 // Excel's Increase Indent, Decrease Indent and Orientation (Home › Alignment):
@@ -169,7 +169,7 @@ it("steps the indent as Excel does, making centered text Left (Indent), and turn
   expect(cell(1, 0).style).toMatchObject({ alignment: { horizontal: "right", indent: 1 } });
 
   grid.actions.setTextRotation(45);
-  expect(cell(1, 0).style?.alignment?.rotation).toBe(45);
+  expect(cell(1, 0).style?.alignment?.rotation).toEqual({ degrees: 45 });
   grid.actions.setTextRotation(null);
   expect(cell(1, 0).style?.alignment?.rotation).toBeUndefined();
 });
