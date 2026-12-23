@@ -237,9 +237,9 @@ impl StatisticArgs {
 
     /// A value that is not an error, read from a range when `from_range`.
     fn push_value(&mut self, value: &Value, from_range: bool) {
-        let from_range = from_range || self.skips_written_values;
+        let skips_text = from_range || self.skips_written_values;
         match &mut self.cells {
-            Cells::Numbers(numbers) => match aggregate_number(value, from_range) {
+            Cells::Numbers(numbers) => match aggregate_number(value, skips_text) {
                 Ok(Some(number)) => numbers.push(number),
                 Ok(None) => {}
                 Err(error) => self.defer(error),

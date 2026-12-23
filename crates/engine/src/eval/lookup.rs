@@ -1335,10 +1335,12 @@ impl CellStore {
                 ListPart::Whole,
                 pass,
             )?;
-            return match result.value(self, found) {
-                Some(value) => Ok(value),
-                None => self.value_past_results(&arguments[1..], found, sheet, pass, depth + 1),
-            };
+            if let Some(value) = result.value(self, found) {
+                return Ok(value);
+            }
+
+            let at = EvalAt::new(sheet, depth + 1);
+            return self.value_past_results(&arguments[1..], found, at, pass);
         }
 
         let part = if columns > rows {
@@ -1374,11 +1376,10 @@ impl CellStore {
         &self,
         lists: &[Ast],
         found: usize,
-        sheet: SheetHandle,
+        at: EvalAt,
         pass: &mut EvalPass<'_>,
-        depth: usize,
     ) -> Result<Value, FormulaError> {
-        let names = self.name_scope(sheet);
+        let names = self.name_scope(at.sheet);
         let [Some(list), Some(results)] =
             [&lists[0], &lists[1]].map(|ast| range_from_ast(ast, names))
         else {
@@ -1397,7 +1398,7 @@ impl CellStore {
         }
 
         let cell = CellRange::new(read.sheet, row, column, row, column);
-        let matrix = self.eval_range_matrix(cell, pass, depth)?;
+        let matrix = self.eval_range_matrix(cell, pass, at.depth)?;
         matrix.values.first().cloned().ok_or(FormulaError::Na)
     }
 }
@@ -1406,20 +1407,20 @@ impl CellStore {
 /// `list` along its line (verified in Excel 16.0.20625). One cell has no
 /// direction of its own and continues in that of the list.
 pub(crate) fn lookup_result_extent(list: CellRange, results: CellRange) -> CellRange {
-    let list = WrittenShape::of(list);
+    let searched = WrittenShape::of(list);
     let written = WrittenShape::of(results);
     if written.rows > 1 && written.columns > 1 {
         return results;
     }
 
     let line = if written.rows == written.columns {
-        list
+        searched
     } else {
         written
     };
-    let length = list
+    let length = searched
         .rows
-        .max(list.columns)
+        .max(searched.columns)
         .max(written.rows)
         .max(written.columns) as u32;
     if line.rows == 1 {

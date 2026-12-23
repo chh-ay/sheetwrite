@@ -558,7 +558,6 @@ fn count_blank(values: &FuncAccumulator) -> Value {
     if let [FuncValue {
         from_range: false,
         value,
-        ..
     }] = entries
     {
         return Value::Error(match value {

@@ -453,7 +453,9 @@ fn parse_value(value: &Value) -> FormulaResult<SuffixedComplex> {
 /// time. Text that is neither, empty text too, is `#NUM!`.
 fn parse(text: &str) -> FormulaResult<SuffixedComplex> {
     let Some(body) = text.strip_suffix(['i', 'j']) else {
-        let real = number_from_text(text).map_err(|_| FormulaError::Num)?;
+        let Ok(real) = number_from_text(text) else {
+            return Err(FormulaError::Num);
+        };
         return Ok(SuffixedComplex::plain(Complex::new(real, 0.0)));
     };
     let suffix = text.chars().next_back();
