@@ -22,13 +22,10 @@ import { DISPOSE } from "./dispose.js";
 import { DocumentController } from "./document-controller.js";
 import {
   assertWorkbookAllocationLimits,
-  DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
   isEngineBuiltTransaction,
-  openingLimits,
   resolveTransactionResourceLimits,
   resolveTransactionResourceValidation,
   SnapshotResourceError,
-  type SnapshotResourceLimits,
   takeAdmittedTransactionResources,
   type TransactionResourceValidationResult,
   validateDocumentOperationShape,
@@ -70,6 +67,7 @@ import {
   type SheetLifecycleState,
 } from "./sheet-lifecycle.js";
 import type { CheckedSnapshot } from "./snapshot-check.js";
+import { filledCellsMax, openingLimits, type SnapshotResourceLimits } from "./snapshot-limits.js";
 import {
   type CompactRangeHistory,
   IncompleteDataError,
@@ -264,14 +262,13 @@ export class SheetwriteStore implements Store {
       resourceLimits: openingLimits(options.snapshotResourceLimits),
     });
 
-    const { maxFilledCells: opening_max } = this.snapshot_resource_limits;
-    const max = Math.min(opening_max, DEFAULT_SNAPSHOT_RESOURCE_LIMITS.maxFilledCells);
+    const max = filledCellsMax(this.snapshot_resource_limits);
     // With a data source, the store holds only the cells in view.
     this.filled_cells_max = storage === "paged" ? Infinity : max;
     const filled_cells = cellsToFill(workbook, data);
     const is_above_max = filled_cells > this.filled_cells_max;
     // Columns of data are new to the workbook, like an edit; a saved document has its cells already.
-    if (is_above_max && (data || filled_cells > opening_max)) {
+    if (is_above_max && (data || filled_cells > this.snapshot_resource_limits.maxFilledCells)) {
       throw new SnapshotResourceError("maxFilledCells", max, filled_cells);
     }
 

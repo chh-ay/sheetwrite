@@ -1,16 +1,20 @@
 //! What TODAY and NOW give while time passes. This test binary has a clock of its
-//! own, which is a day further each time someone reads it.
+//! own, which is a day further each time a test reads it.
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::cell::Cell;
 
 use sheetwrite_engine::{CellStore, ChosenClock, Clock};
 
 const DAY_IN_MILLISECONDS: f64 = 86_400_000.0;
 const FORMULA_KIND: u8 = 6;
 
-static DAYS: AtomicU32 = AtomicU32::new(0);
+thread_local! {
+    /// Since 1970-01-01. Every test runs in a thread of its own.
+    static DAYS: Cell<u32> = const { Cell::new(0) };
+}
+
 static PASSING_TIME: Clock = Clock::new(|| {
-    let days = DAYS.fetch_add(1, Ordering::Relaxed);
+    let days = DAYS.replace(DAYS.get() + 1);
     f64::from(days) * DAY_IN_MILLISECONDS
 });
 
@@ -61,6 +65,11 @@ fn a_rule_follows_the_date_and_agrees_with_the_cells() {
     assert!(is_marked(&mut store, sheet, "=TODAY()=25569"));
     edit(&mut store, sheet);
     assert!(is_marked(&mut store, sheet, "=TODAY()=25570"));
+    // Another person's edit, too.
+    store.begin_peer_edit();
+    store.set_number(sheet, 3, 0, 2.0, 0);
+    store.commit_sources();
+    assert!(is_marked(&mut store, sheet, "=TODAY()=25571"));
 
     store.set_formula(sheet, 0, 0, "=NOW()", 0);
     store.set_formula(sheet, 1, 0, "=NOW()", 0);
@@ -69,4 +78,23 @@ fn a_rule_follows_the_date_and_agrees_with_the_cells() {
         // All cells of a calculation, and the rules after it, have one time.
         assert!(is_marked(&mut store, sheet, "=AND(A1=A2,A1=NOW())"));
     }
+}
+
+/// Such an edit calculates nothing. The cells follow with the next calculation.
+#[test]
+fn after_an_edit_of_styles_only_rules_can_be_ahead_of_the_cells() {
+    let clock = ChosenClock::choose(&PASSING_TIME).unwrap();
+    let mut store = CellStore::for_host(clock, 0);
+    let sheet = store.new_sheet(2, 4).unwrap();
+    store.set_formula(sheet, 0, 0, "=TODAY()", 0);
+    edit(&mut store, sheet);
+    assert!(is_marked(&mut store, sheet, "=A1=TODAY()"));
+
+    store.begin_mutation();
+    assert!(store.remap_range_styles(sheet, 1, 1, 1, 1, &[0], &[7]));
+    store.commit_sources();
+    assert!(is_marked(&mut store, sheet, "=A1<TODAY()"));
+
+    edit(&mut store, sheet);
+    assert!(is_marked(&mut store, sheet, "=A1=TODAY()"));
 }
