@@ -13,8 +13,8 @@ use crate::cells::{payload_num, payload_str_id};
 use crate::convert::f64_from_usize;
 use crate::store::CellStore;
 use crate::types::{
-    string_from_pool_ref, EvalResult, FormulaError, StringStorage, Value, KIND_BOOL, KIND_NUMBER,
-    KIND_STRING,
+    string_from_pool_ref, CellRange, EvalResult, FormulaError, StringStorage, Value, KIND_BOOL,
+    KIND_NUMBER, KIND_STRING,
 };
 
 #[cfg(test)]
@@ -85,6 +85,16 @@ impl CriteriaRead<'_, '_, '_> {
             (shape.0.max(rows), shape.1.max(columns))
         });
         let cells = rows * columns;
+
+        let counts_empty = self
+            .criteria
+            .iter()
+            .all(|(_, one)| one.matches(&Value::Blank));
+        let unread = if counts_empty {
+            written_cells(written) - f64_from_usize(cells)
+        } else {
+            0.0
+        };
 
         if columns == 1 {
             let whole = self.whole_columns_result(store, rows, pass);
