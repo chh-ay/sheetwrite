@@ -345,6 +345,7 @@ impl CellStore {
             unsaved_before: _, // likewise
             // Rebuilt when needed.
             formula_results: _,
+            text_users: _,
             _formula_templates: _,
             regex_patterns: _,
             // The host sends these to the new store again.

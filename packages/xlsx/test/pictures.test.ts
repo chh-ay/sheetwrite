@@ -9,11 +9,13 @@ import {
   type WorkbookSnapshot,
 } from "@sheetwrite/core";
 import { mediaId } from "@sheetwrite/core/codec";
+import { unzipSync } from "fflate";
 
 import { xlsxAddon } from "../src/index.js";
 import { packageProblems } from "./raw-opc.js";
 import {
   book,
+  cellTexts,
   collectWarnings,
   columns,
   editParts,
@@ -22,6 +24,7 @@ import {
   partText,
   sheet,
   sheetAt,
+  sidecarPart,
   withoutSidecar,
 } from "./workbook-fixtures.js";
 
@@ -193,12 +196,10 @@ describe("pictures in XLSX", () => {
   it("keeps images out of the Sheetwrite metadata sheet", async () => {
     const snapshot = await authored();
     const bytes = await toXlsxWorkbook(snapshot);
-    const metadata = partNames(bytes)
-      .filter((name) => name.startsWith("xl/worksheets/sheet"))
-      .map((name) => partText(bytes, name))
-      .find((text) => text.includes("sheetwrite-workbook-metadata-v1"));
+    const part = sidecarPart(unzipSync(bytes)) ?? "";
+    const metadata = [...cellTexts(bytes, part).values()].join("");
 
-    expect(metadata).toBeDefined();
+    expect(metadata).toContain("sheetwrite-workbook-metadata-v1");
     expect(metadata).not.toContain(snapshot.workbook.media?.[0]?.data);
   });
 

@@ -98,9 +98,9 @@ export class StoredTableLoader {
    * Starts reading the rows of `model`'s stored tables from `source` with
    * the XLSX add-on's reader. Each table is `loading` until they arrive,
    * then `ok`; it is `unavailable` with the reason when there is no model
-   * part or reader, or the read fails.
+   * part or reader, or the read fails. Resolves in each of these cases.
    */
-  load(model: DataModel | undefined, source: XlsxSourceSnapshot | undefined): void {
+  async load(model: DataModel | undefined, source: XlsxSourceSnapshot | undefined): Promise<void> {
     const tables: readonly StoredTable[] = model?.storedTables ?? [];
     this.statuses.clear();
     if (tables.length === 0) return;
@@ -119,7 +119,7 @@ export class StoredTableLoader {
       return;
     }
     for (const table of tables) this.statuses.set(table.id, { status: "loading" });
-    reader.decodeStoredTables(part, tables).then(
+    await reader.decodeStoredTables(part, tables).then(
       (decoded) => {
         if (this.host.disposed()) return;
         this.host.deliver((wasm) => send_stored_tables(wasm, tables, decoded));

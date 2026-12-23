@@ -262,8 +262,9 @@ export function readExcelModelTables(
  * same name keeps its ID and takes Excel's formula. Calculated columns join
  * the same way, by table and name. Date table marks and hierarchies follow
  * the rule of relationships, by table; a saved hierarchy of Excel's table
- * and name keeps its ID. `stored`, the tables only Excel's model holds, take
- * part in the merge as model tables and become the model's stored tables.
+ * and name keeps its ID. `listedStored`, the tables only Excel's model holds,
+ * take part in the merge as model tables and become the model's stored
+ * tables, with the ID of the saved one of the same name.
  * Undefined when neither has relationships, measures, calculated columns,
  * date tables, hierarchies or stored tables.
  */
@@ -273,12 +274,19 @@ export function readExcelDataModel(
   saved: DataModel | undefined,
   context: XlsxCodecContext,
   excelPart?: ExcelModelPart,
-  stored: readonly StoredTable[] = [],
+  listedStored: readonly StoredTable[] = [],
 ): DataModel | undefined {
   const model = dataModelElement(workbookRoot);
   if (model === undefined || tables === undefined) return saved;
   const listed = xmlChild(model, "modelRelationships");
   const model_tables = new Map<string, ModelTableShape>(tables.worksheet);
+  const saved_ids = new Map(
+    (saved?.storedTables ?? []).map((table) => [table.name.toLowerCase(), table.id]),
+  );
+  const stored = listedStored.map((table) => ({
+    ...table,
+    id: saved_ids.get(table.name.toLowerCase()) ?? table.id,
+  }));
   for (const table of stored) model_tables.set(table.name, table);
 
   const excel = excel_relationships(listedRelationships(listed), model_tables, context);
@@ -366,7 +374,7 @@ export function readExcelDataModel(
   if (hierarchies.length > 0) merged.hierarchies = hierarchies;
   else delete merged.hierarchies;
   // The stored tables are the ones Excel's model has now.
-  if (stored.length > 0) merged.storedTables = [...stored];
+  if (stored.length > 0) merged.storedTables = stored;
   else delete merged.storedTables;
   const empty =
     relationships.length === 0 &&

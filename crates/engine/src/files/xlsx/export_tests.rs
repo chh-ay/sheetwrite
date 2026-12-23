@@ -1,0 +1,355 @@
+//! A sheet goes into a file and comes back through the import.
+
+use std::io::Cursor;
+
+use sheetwrite_xlsx::{Limits, NewSheet, NewWorkbook, PackageReader};
+
+use super::export::{
+    ExportWarning, HostSpelling, ReplacedCell, ReplacedValue, SheetExport, SheetOptions,
+    SheetWriter, WorkbookCells,
+};
+use super::loading_tests::{formula, load, shown};
+use super::test_workbook::write_workbook;
+use crate::sheet_handle::SheetHandle;
+use crate::store::{pivot_tests, CellStore};
+
+/// Knows one other workbook.
+struct Host;
+
+impl HostSpelling for Host {
+    fn spell(&mut self, formula: &str) -> Option<String> {
+        formula
+            .contains("[Budget.xlsx]")
+            .then(|| formula.replace("[Budget.xlsx]", "[1]"))
+    }
+}
+
+struct Exported {
+    file: Vec<u8>,
+    warnings: Vec<ExportWarning>,
+}
+
+fn started_sheet() -> SheetWriter<Vec<u8>> {
+    let mut formats = vec![sheetwrite_document::Style::default(); 3];
+    formats[1].font.bold = Some(true);
+    formats[2].font.italic = Some(true);
+    let workbook = NewWorkbook {
+        sheets: vec![NewSheet::new("Sheet1")],
+        cell_formats: sheetwrite_xlsx::CellFormats::Listed(formats),
+        ..NewWorkbook::default()
+    };
+    workbook
+        .write_to(Vec::new())
+        .unwrap()
+        .start_sheet()
+        .unwrap()
+}
+
+fn export(store: &mut CellStore, sheet: u32, options: SheetOptions, slice: usize) -> Exported {
+    let mut writer = started_sheet();
+    let mut cells = WorkbookCells::start(store);
+    let mut export = SheetExport::new(sheet, options);
+    while export
+        .rows((&mut cells, store), &mut writer, &mut Host, slice)
+        .unwrap()
+    {}
+
+    Exported {
+        file: writer.finish().unwrap().finish().unwrap(),
+        warnings: export.take_warnings(),
+    }
+}
+
+fn sheet_xml(file: &[u8]) -> String {
+    let mut package = PackageReader::open(Cursor::new(file), &Limits::default()).unwrap();
+    let mut part = package.part("xl/worksheets/sheet1.xml").unwrap();
+    let mut bytes = Vec::new();
+    let mut chunk = [0; 4096];
+    loop {
+        match sheetwrite_xlsx::Input::read(&mut part, &mut chunk).unwrap() {
+            0 => return String::from_utf8(bytes).unwrap(),
+            count => bytes.extend_from_slice(&chunk[..count]),
+        }
+    }
+}
+
+/// Every cell's formula and shown value, row by row.
+fn content(store: &CellStore, sheet: u32) -> Vec<String> {
+    let columns = store.sheets[SheetHandle::from_raw(sheet)].cells.n_cols();
+    let places = (0..12).flat_map(|row| (0..columns).map(move |column| (row, column)));
+    places
+        .map(|(row, column)| {
+            let source = formula(store, sheet, row, column).unwrap_or_default();
+            format!("{source} {}", shown(store, sheet, row, column))
+        })
+        .collect()
+}
+
+const ROWS: &str = "<row r=\"1\"><c r=\"A1\"><v>1.5</v></c><c r=\"B1\" t=\"str\"><v> a&lt;b </v></c>\
+     <c r=\"C1\" t=\"b\"><v>1</v></c><c r=\"D1\" t=\"e\"><v>#DIV/0!</v></c></row>\
+     <row r=\"3\"><c r=\"A3\"><f>A1*2</f></c><c r=\"B3\"><f>B1&amp;\"x\"</f></c>\
+     <c r=\"C3\"><f>_xlfn.LET(_xlpm.x,A1,_xlpm.x+1)</f></c><c r=\"D3\"><f>1/0</f></c></row>\
+     <row r=\"5\"><c r=\"A5\" cm=\"1\"><f t=\"array\" ref=\"A5:B7\">_xlfn.SEQUENCE(3,2)</f></c></row>\
+     <row r=\"9\"><c r=\"C9\"><v>7</v></c></row>\
+     <row r=\"12\"><c r=\"D12\"><v>8</v></c></row>";
+
+fn loaded() -> (CellStore, u32) {
+    let (mut store, attached) = load(write_workbook(&[ROWS]));
+    let sheet = attached.sheets[0];
+    store.set_formula(sheet, 4, 0, "=SEQUENCE(3,2)", 0);
+    store.recompute(sheet);
+    (store, sheet)
+}
+
+type Change = fn(&mut CellStore, u32);
+
+/// Whatever happens to the workbook after a few rows, the file has what was there before.
+#[test]
+fn a_file_has_the_state_at_its_start() {
+    let changes: [(&str, Change); 6] = [
+        ("a value", |store, sheet| {
+            store.set_number(sheet, 8, 2, 70.0, 0);
+            store.recompute(sheet);
+        }),
+        ("an input of formulas and a spill", |store, sheet| {
+            store.set_number(sheet, 0, 0, 99.0, 0);
+            store.set_formula(sheet, 4, 0, "=SEQUENCE(2,2,50)", 0);
+            store.recompute(sheet);
+        }),
+        ("columns", |store, sheet| {
+            assert!(store.insert_cols(sheet, 1, 3).is_some());
+            store.recompute(sheet);
+        }),
+        ("the sheet's name", |store, sheet| {
+            assert!(store.rename_sheet(sheet, "s", "Other"));
+        }),
+        ("the sheet itself", |store, sheet| {
+            assert!(store.remove_sheet(sheet));
+        }),
+        ("its texts, which get new numbers", |store, sheet| {
+            store.set_string(sheet, 0, 1, "something else", 0);
+            store.set_string(sheet, 11, 2, "new", 0);
+            store.recompute(sheet);
+            store.compact_string_storage();
+            store.set_string(sheet, 11, 1, "newer", 0);
+        }),
+    ];
+
+    for (name, change) in changes {
+        for rows_before in 0..5 {
+            let (mut store, sheet) = loaded();
+            assert!(store.set_sheet_name(sheet, "s", "Sheet1"));
+            store.set_formula(sheet, 11, 1, "=Sheet1!A1+1", 0);
+            store.recompute(sheet);
+            let expected = export(&mut store, sheet, SheetOptions::default(), 1000).file;
+
+            let mut writer = started_sheet();
+            let mut cells = WorkbookCells::start(&mut store);
+            let mut export = SheetExport::new(sheet, SheetOptions::default());
+            for _ in 0..rows_before {
+                let slice = export.rows((&mut cells, &store), &mut writer, &mut Host, 1);
+                assert_eq!(slice, Ok(true));
+            }
+            cells.before_change(&store);
+            change(&mut store, sheet);
+            while export
+                .rows((&mut cells, &store), &mut writer, &mut Host, 1)
+                .unwrap()
+            {
+                cells.before_change(&store);
+                store.set_number(sheet, 11, 3, 0.5, 0);
+            }
+
+            let file = writer.finish().unwrap().finish().unwrap();
+            assert!(file == expected, "{name} changed after {rows_before} rows");
+        }
+    }
+}
+
+/// A cancelled export keeps nothing: the pool of texts is cleaned again as soon as it is gone.
+#[test]
+fn an_export_that_ends_halfway_lets_the_store_clean_its_texts() {
+    let (mut store, sheet) = loaded();
+    let epoch = store.string_pool_epoch();
+    {
+        let mut writer = started_sheet();
+        let mut cells = WorkbookCells::start(&mut store);
+        let mut export = SheetExport::new(sheet, SheetOptions::default());
+        let slice = export.rows((&mut cells, &store), &mut writer, &mut Host, 1);
+        assert_eq!(slice, Ok(true));
+        cells.before_change(&store);
+        store.set_string(sheet, 0, 1, "in place of another text", 0);
+        store.compact_string_storage();
+        assert_eq!(store.string_pool_epoch(), epoch, "the export has texts");
+    }
+
+    store.compact_string_storage();
+    assert_ne!(store.string_pool_epoch(), epoch);
+}
+
+/// A slice may end anywhere, and the file is the same.
+#[test]
+fn a_sheet_comes_back_whatever_the_slices() {
+    let (mut store, sheet) = loaded();
+    let whole = export(&mut store, sheet, SheetOptions::default(), 1000);
+    assert_eq!(whole.warnings, []);
+
+    for slice in [1, 2, 3] {
+        let sliced = export(&mut store, sheet, SheetOptions::default(), slice);
+        assert_eq!(sliced.file, whole.file, "{slice} rows a time");
+    }
+
+    let (read, attached) = load(whole.file);
+    assert_eq!(attached.problems, []);
+    let (before, after) = (content(&store, sheet), content(&read, attached.sheets[0]));
+    assert_eq!(after, before);
+}
+
+#[test]
+fn a_spill_fills_its_area_and_a_blocked_one_says_why() {
+    let (mut store, sheet) = loaded();
+    let xml = sheet_xml(&export(&mut store, sheet, SheetOptions::default(), 5).file);
+    assert!(
+        xml.contains("ref=\"A5:B7\">_xlfn.SEQUENCE(3,2)</f><v>1</v></c><c r=\"B5\"><v>2</v>"),
+        "{xml}"
+    );
+
+    store.set_number(sheet, 5, 1, 9.0, 0);
+    store.recompute(sheet);
+    let xml = sheet_xml(&export(&mut store, sheet, SheetOptions::default(), 5).file);
+    assert!(
+        xml.contains(
+            "<c r=\"A5\" vm=\"1\" cm=\"1\" t=\"e\"><f t=\"array\" aca=\"1\" ca=\"1\" ref=\"A5\">"
+        ),
+        "{xml}"
+    );
+}
+
+#[test]
+fn formats_go_by_column_and_a_blank_cell_keeps_its_own() {
+    let (mut store, sheet) = loaded();
+    store.set_number(sheet, 0, 0, 1.0, 5);
+    store.set_number(sheet, 0, 2, 1.0, 5);
+    store.clear_cell(sheet, 1, 2, 5);
+    let styles = WorkbookCells::start(&mut store).column_styles(&store, sheet);
+    assert!(styles.contains(&(0, 5)) && styles.contains(&(2, 5)) && !styles.contains(&(1, 5)));
+
+    let options = SheetOptions {
+        formats: [((0, 5), 1), ((2, 5), 2)].into_iter().collect(),
+        ..SheetOptions::default()
+    };
+    let xml = sheet_xml(&export(&mut store, sheet, options, 5).file);
+    assert!(xml.contains("<c r=\"A1\" s=\"1\"><v>1</v></c>"), "{xml}");
+    assert!(
+        xml.contains("<row r=\"2\"><c r=\"C2\" s=\"2\"/></row>"),
+        "{xml}"
+    );
+}
+
+/// A file numbers its formats in this order, so equal workbooks give equal files.
+#[test]
+fn styles_are_listed_by_column_and_number() {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(2, 40);
+    for (row, style) in (0..40).rev().enumerate() {
+        store.set_number(sheet, row, 0, 1.0, style);
+        store.set_number(sheet, row, 1, 1.0, style);
+    }
+
+    let styles = WorkbookCells::start(&mut store).column_styles(&store, sheet);
+
+    let expected = [0, 1].map(|column| (0..40).map(move |style| (column, style)));
+    assert!(styles.into_iter().eq(expected.into_iter().flatten()));
+}
+
+#[test]
+fn formulas_that_excel_refuses_or_that_start_something_are_not_written() {
+    let (mut store, sheet) = loaded();
+    store.set_formula(sheet, 9, 0, "=RTD(\"a\",,\"b\")", 0);
+    store.set_formula(sheet, 9, 1, "=1+", 0);
+    store.set_formula(sheet, 9, 2, "=[Budget.xlsx]Plan!A1", 0);
+    store.set_formula(sheet, 9, 3, "=NOW()", 0);
+    store.recompute(sheet);
+
+    let exported = export(&mut store, sheet, SheetOptions::default(), 5);
+
+    let xml = sheet_xml(&exported.file);
+    let row = &xml[xml.find("<row r=\"10\">").unwrap()..];
+    assert!(!row.contains("RTD(") && !row.contains("1+"), "{row}");
+    assert!(row.contains("<f>[1]Plan!A1</f>"), "{row}");
+    assert!(row.contains("<f ca=\"1\">NOW()</f>"), "{row}");
+    assert!(
+        matches!(
+            exported.warnings.as_slice(),
+            [
+                ExportWarning::LiveData { at: (9, 0) },
+                ExportWarning::RefusedFormula { at: (9, 1), .. },
+            ]
+        ),
+        "{:?}",
+        exported.warnings
+    );
+}
+
+/// A pivot table's output reaches past the store's cells, and a link has a format of its own.
+#[test]
+fn replaced_cells_take_the_place_of_the_stores() {
+    let (mut store, sheet) = loaded();
+    let cell = |at, format, value| ReplacedCell { at, format, value };
+    let text = |text: &str| Some(ReplacedValue::Text(text.to_owned()));
+    let options = || SheetOptions {
+        replaced: vec![
+            cell((0, 0), 1, None),
+            cell((0, 2), 2, text("over")),
+            cell((0, 5), 0, text("beside")),
+            cell((1, 1), 0, Some(ReplacedValue::Number(5.0))),
+            cell((2, 0), 1, None),
+            cell((20, 0), 2, Some(ReplacedValue::Blank)),
+        ],
+        ..SheetOptions::default()
+    };
+
+    let whole = export(&mut store, sheet, options(), 1000).file;
+    for slice in [1, 2, 3] {
+        assert_eq!(export(&mut store, sheet, options(), slice).file, whole);
+    }
+
+    let xml = sheet_xml(&whole);
+    for expected in [
+        "<c r=\"A1\" s=\"1\"><v>1.5</v></c><c r=\"B1\" t=\"s\">",
+        "</c><c r=\"C1\" s=\"2\" t=\"s\"><v>1</v></c><c r=\"D1\" t=\"e\">",
+        "</c><c r=\"F1\" t=\"s\"><v>2</v></c></row><row r=\"2\"><c r=\"B2\"><v>5</v></c></row>",
+        "<c r=\"A3\" s=\"1\"><f>A1*2</f>",
+        "<row r=\"21\"><c r=\"A21\" s=\"2\"/></row></sheetData>",
+    ] {
+        assert!(xml.contains(expected), "{expected} in {xml}");
+    }
+}
+
+/// The engine says in the first cell of a pivot table that it can't show it. Excel has no such
+/// error.
+#[test]
+fn a_pivot_table_without_output_leaves_its_cell_blank() {
+    let first_row = |store: &mut CellStore, sheet| {
+        let xml = sheet_xml(&export(store, sheet, SheetOptions::default(), 5).file);
+        let end = xml.find("</row>").unwrap_or(xml.len());
+        xml[xml.find("<sheetData").unwrap()..end].to_owned()
+    };
+
+    let (mut store, source, output) = pivot_tests::fixture(6);
+    pivot_tests::install(&mut store, source, output, 6, &[0]);
+    assert!(first_row(&mut store, output).contains("<c r=\"A1\""));
+
+    store.set_number(output, 1, 1, 5.0, 0);
+    store.recompute(output);
+    assert_eq!(shown(&store, output, 0, 0), "#SPILL!");
+    let blocked = first_row(&mut store, output);
+    assert!(!blocked.contains("A1"), "{blocked}");
+
+    store.clear_cell(output, 1, 1, 0);
+    assert!(store.remove_sheet(source));
+    store.recompute(output);
+    assert_eq!(shown(&store, output, 0, 0), "#REF!");
+    let lost = first_row(&mut store, output);
+    assert!(!lost.contains("A1"), "{lost}");
+}
