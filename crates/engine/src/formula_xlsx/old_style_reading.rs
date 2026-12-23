@@ -146,6 +146,7 @@ fn argument_position(name: &str, func: Option<Func>, index: usize, call: Positio
     if call == Position::Array || array_argument(name, index) {
         return Position::Array;
     }
+
     let chosen = match name {
         "IF" | "CHOOSE" | "SWITCH" => index > 0,
         "IFS" => index % 2 == 1,
@@ -157,6 +158,7 @@ fn argument_position(name: &str, func: Option<Func>, index: usize, call: Positio
     if CHOICE_FUNCTIONS.contains(&name) || matches!(name, "IFERROR" | "IFNA") {
         return Position::InnerValue;
     }
+
     let takes_value = match name {
         "INDIRECT" | "TRANSPOSE" => true,
         "INDEX" | "OFFSET" => index > 0,
@@ -240,6 +242,7 @@ impl LegacyReading {
         {
             return None;
         }
+
         // Their own names could hide the workbook's.
         let declares_names = (0..view.tokens.len())
             .any(|index| view.calls(index, "LET") || view.calls(index, "LAMBDA"));
@@ -253,6 +256,7 @@ impl LegacyReading {
                 explicit: Vec::new(),
             },
         };
+
         walk.expression(0, view.tokens.len(), Position::Value)?;
         Some(walk.reading)
     }
