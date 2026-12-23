@@ -1,0 +1,111 @@
+// The user can go on editing while a file is written, and the file has one state of the workbook.
+
+import { beforeAll, describe, expect, it } from "bun:test";
+
+import {
+  fromXlsxWorkbook,
+  initSheetwrite,
+  SheetwriteStore,
+  toXlsxWorkbook,
+  toXlsxWorkbookStream,
+  type WorkbookSnapshot,
+} from "@sheetwrite/core";
+
+import { xlsxAddon } from "../src/index.js";
+import { book, cellsOf, formula, sheet, valuesOf } from "./workbook-fixtures.js";
+
+/** Enough that an export pauses many times. */
+const ROWS = 20_000;
+
+beforeAll(async () => {
+  await initSheetwrite({ addons: [xlsxAddon()] });
+});
+
+function long_book(): WorkbookSnapshot {
+  const rows = Array.from({ length: ROWS }, (_, row) => [
+    row,
+    `text ${row}`,
+    formula(`=A${row + 1}*2`),
+  ]);
+  return book([sheet("first", "First", rows), sheet("second", "Second", rows)]);
+}
+
+/** Changes a value, a text, the rows and a sheet's name, each differently every time. */
+function edit(store: SheetwriteStore, round: number): void {
+  const at = (row: number, col: number) => ({ sheet: "second", row, col });
+  const { status } = store.applyTransaction({
+    patches: [
+      { op: "set", addr: at(ROWS - 1, 0), value: { kind: "literal", value: -round } },
+      { op: "set", addr: at(ROWS - 2, 1), value: { kind: "literal", value: `edited ${round}` } },
+      { op: "addRows", sheet: "second", at: ROWS >> 1, count: 1 },
+      { op: "renameSheet", sheet: "second", name: `Renamed ${round}` },
+    ],
+  });
+  expect(status).toBe("applied");
+}
+
+/** Edits `store` in every turn of the event loop until `work` is done. */
+async function while_editing<T>(store: SheetwriteStore, work: Promise<T>): Promise<[T, number]> {
+  let is_done = false;
+  const settled = work.finally(() => {
+    is_done = true;
+  });
+  let round = 0;
+  while (!is_done) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    if (!is_done) edit(store, ++round);
+  }
+  return [await settled, round];
+}
+
+/** That the name, the row count and the last value of `file` all come from the same edit. */
+async function expect_one_state(file: Uint8Array): Promise<void> {
+  const read = await fromXlsxWorkbook(file);
+  const second = read.sheets[1]!;
+  // Each edit adds one row, above the value that it has just written.
+  const edits = second.rowCount - ROWS;
+  const cells = cellsOf(read, 1);
+
+  expect(second.name).toBe(edits === 0 ? "Second" : `Renamed ${edits}`);
+  expect(cells.length).toBe(ROWS * 3);
+  const last = cells.find(({ row, col }) => row === (edits === 0 ? ROWS - 1 : ROWS) && col === 0);
+  expect(last?.value).toEqual({ kind: "literal", value: edits === 0 ? ROWS - 1 : -edits });
+  expect(cellsOf(read, 0)).toEqual(cellsOf(long_book(), 0));
+}
+
+describe("an export while the user edits", () => {
+  it("has one state of the workbook", async () => {
+    using store = SheetwriteStore.fromSnapshot(long_book());
+    const [file, rounds] = await while_editing(store, toXlsxWorkbook(store));
+    expect(rounds).toBeGreaterThan(0);
+    await expect_one_state(file);
+  }, 30_000);
+
+  it("streams the workbook as it was at the first chunk", async () => {
+    using store = SheetwriteStore.fromSnapshot(long_book());
+    const chunks: Uint8Array[] = [];
+    for await (const chunk of toXlsxWorkbookStream(store)) {
+      chunks.push(chunk);
+      edit(store, chunks.length);
+    }
+    expect(chunks.length).toBeGreaterThan(2);
+
+    const read = await fromXlsxWorkbook(await new Blob(chunks as BlobPart[]).arrayBuffer());
+    expect(read.sheets.map(({ name }) => name)).toEqual(["First", "Second"]);
+    expect(cellsOf(read, 0)).toEqual(cellsOf(long_book(), 0));
+    expect(cellsOf(read, 1)).toEqual(cellsOf(long_book(), 1));
+  }, 30_000);
+
+  it("leaves the store as usable as before when the reader stops", async () => {
+    using store = SheetwriteStore.fromSnapshot(long_book());
+    const reader = toXlsxWorkbookStream(store).getReader();
+    await reader.read();
+    edit(store, 1);
+    await reader.cancel();
+    edit(store, 2);
+
+    const next = await fromXlsxWorkbook(await toXlsxWorkbook(store));
+    expect(next.sheets[1]!.name).toBe("Renamed 2");
+    expect(valuesOf(next, 0)).toEqual(valuesOf(long_book(), 0));
+  }, 30_000);
+});

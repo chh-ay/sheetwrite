@@ -1,5 +1,11 @@
-import type { CellErrorCode, CellScalar, SheetSnapshot, SnapshotCell } from "@sheetwrite/core";
-import type { XlsxCellToWrite, XlsxFile } from "@sheetwrite/core/codec";
+import type {
+  CellErrorCode,
+  CellScalar,
+  MergeRange,
+  SheetSnapshot,
+  SnapshotCell,
+} from "@sheetwrite/core";
+import type { XlsxCellToWrite } from "@sheetwrite/core/codec";
 import { formulaCallsExternalData } from "@sheetwrite/core/external-links";
 
 import { formulaSpelling, formulaTable } from "./formula.js";
@@ -110,12 +116,12 @@ export function plainCells(
 /**
  * The cells of `sheet` that the file shows in another way than the store, by row and column: the
  * outputs of pivot tables that `shown` adds, and links, which get the colour and line of a link. A
- * pivot whose current output is in the store keeps it.
+ * pivot whose current output is in the store keeps it. `pivot_areas` is where the store shows output.
  */
 export function cellsShownOtherwise(
   sheet: SheetSnapshot,
   shown: SheetSnapshot,
-  file: XlsxFile,
+  pivot_areas: readonly MergeRange[],
   styles: StylesRegistry,
   has_outputs: boolean,
 ): XlsxCellToWrite[] {
@@ -128,9 +134,9 @@ export function cellsShownOtherwise(
   }));
   // The store's own output may reach further than an added one, and the file must not have the rest.
   // Without outputs in the export's content, the pivot's part says nothing of the store's either.
-  const hidden = file
-    .pivotAreas(sheet.id)
-    .filter(({ r0, c0 }) => !has_outputs || added.some((area) => area.r0 === r0 && area.c0 === c0));
+  const hidden = pivot_areas.filter(
+    ({ r0, c0 }) => !has_outputs || added.some((area) => area.r0 === r0 && area.c0 === c0),
+  );
   const areas = [...hidden, ...added];
   const has_links = (sheet.hyperlinks?.length ?? 0) > 0;
   if (areas.length === 0 && !has_links) return [];

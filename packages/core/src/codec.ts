@@ -130,8 +130,6 @@ export {
 } from "./xlsx-cells.js";
 export { PageTurns } from "./page-turns.js";
 export {
-  type SpellFormula,
-  storeOfSnapshot,
   type XlsxCellToWrite,
   XlsxFile,
   xlsxFileExcess,
@@ -141,4 +139,5 @@ export {
   type XlsxSheetParts,
   type XlsxWorkbookParts,
 } from "./xlsx-file.js";
+export { cellsOfSnapshot, type SpellFormula, type XlsxStoreCells } from "./xlsx-store-cells.js";
 export { DEFAULT_XLSX_RESOURCE_LIMITS, XlsxResourceError } from "./xlsx-resource-limits.js";

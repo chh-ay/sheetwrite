@@ -4,7 +4,7 @@ import type {
   XlsxWorkbookExportContext,
   XlsxWorkbookOptions,
 } from "@sheetwrite/core";
-import { borrowEngine, storeOfSnapshot } from "@sheetwrite/core/codec";
+import { borrowEngine, cellsOfSnapshot, type XlsxStoreCells } from "@sheetwrite/core/codec";
 
 import { admitPreserved, keptDataModelFresh, preparePreserved } from "./preservation.js";
 import { readCheckedWorkbook, readWorkbook } from "./reader.js";
@@ -89,16 +89,16 @@ async function* workbook_bytes(
   export_context: XlsxWorkbookExportContext = {},
 ): AsyncGenerator<Uint8Array> {
   const release = await borrowEngine();
-  let copy: Awaited<ReturnType<typeof storeOfSnapshot>> | undefined;
+  let copy: XlsxStoreCells | undefined;
   try {
     const context = createCodecContext("export", options);
     const snapshot = checkedSnapshot(input, context);
     const hook = await write_hook(snapshot, context, export_context.sourceTracked === true);
-    copy = export_context.store
-      ? undefined
-      : await storeOfSnapshot(snapshot, engineSnapshotLimits(context));
-    const store = export_context.store ?? copy;
-    yield* streamWorkbook(snapshot, context, hook, export_context, store);
+    if (export_context.cells === undefined) {
+      copy = await cellsOfSnapshot(snapshot, engineSnapshotLimits(context));
+    }
+    const cells = export_context.cells ?? copy;
+    yield* streamWorkbook(snapshot, context, hook, export_context, cells);
   } finally {
     copy?.dispose();
     release();
@@ -111,6 +111,7 @@ export const sheetwriteWorkbookBackend: XlsxWorkbookBackend &
     Pick<XlsxWorkbookBackend, "toXlsxWorkbookStream" | "fromXlsxWorkbookFile" | "readCheckedFile">
   > = {
   name: "sheetwrite-ooxml",
+  writesStoreCells: true,
   verifySource(snapshot) {
     return admitPreserved(snapshot, createCodecContext("import"));
   },

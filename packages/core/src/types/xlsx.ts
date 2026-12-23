@@ -2,6 +2,7 @@
 // No runtime values live here.
 
 import type { CheckedSnapshot } from "../snapshot-check.js";
+import type { XlsxStoreCells } from "../xlsx-store-cells.js";
 import type { CellScalar } from "./cell.js";
 import type { ChartView } from "./chart.js";
 import type { SheetId } from "./coordinates.js";
@@ -180,12 +181,12 @@ export interface XlsxFormulaValueExport {
 export interface XlsxWorkbookExportContext {
   readonly sourceTracked?: boolean;
   /**
-   * The live store with the snapshot's cells. The export reads the cells from it, and fails if it
-   * changes meanwhile. Without one the export uses a copy.
+   * The cells of the workbook, which the snapshot then has only in part. Only a backend with
+   * `writesStoreCells` gets them.
    *
    * @internal
    */
-  readonly store?: Store;
+  readonly cells?: XlsxStoreCells;
   /** Static content of each dashboard sheet, which only core can compute. */
   readonly dashboards?: readonly DashboardExport[];
   /**
@@ -221,6 +222,13 @@ export interface XlsxWorkbookExportContext {
 export interface XlsxWorkbookBackend {
   /** Short backend name; failures carry it in their `context.backend`. */
   name: string;
+  /**
+   * Whether the backend writes the cells of `XlsxWorkbookExportContext.cells`. Any other backend
+   * gets snapshots with all cells.
+   *
+   * @internal
+   */
+  readonly writesStoreCells?: boolean;
   /** Writes a whole workbook snapshot, formulas included, to `.xlsx` bytes. */
   toXlsxWorkbook(
     snapshot: WorkbookSnapshot,

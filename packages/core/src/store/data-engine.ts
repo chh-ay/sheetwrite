@@ -6009,32 +6009,10 @@ export class StoreDataEngine {
     return file.rows(this.wasm, this.sheets.handleOf(sheet), rows);
   }
 
-  /** Each column with a style that a cell of it has, two numbers for each. */
-  xlsxColumnStyles(sheet: SheetId): Uint32Array {
-    // An export can run on a borrowed engine, before core has loaded one.
-    return availableEngine().xlsxColumnStyles(this.wasm, this.sheets.handleOf(sheet));
-  }
-
-  startXlsxSheet(
-    file: XlsxExport,
-    sheet: SheetId,
-    formats: Uint32Array,
-    merged: Uint32Array,
-    places: Uint32Array,
-    numbers: Float64Array,
-    texts: string[],
-  ): void {
-    const handle = this.sheets.handleOf(sheet);
-    file.startSheet(this.wasm, handle, formats, merged, places, numbers, texts);
-  }
-
-  /** Writes up to `count` more rows of the open sheet; false after the last one. */
-  writeXlsxRows(
-    file: XlsxExport,
-    count: number,
-    spell: ((formula: string) => string | undefined) | undefined,
-  ): boolean {
-    return file.rows(this.wasm, count, spell);
+  /** What an XLSX export reads: the engine's store, and its number for each sheet. */
+  xlsxSource(): { readonly store: CellStore; readonly handles: ReadonlyMap<SheetId, number> } {
+    const sheets = this.workbook.sheets.map(({ id }) => [id, this.sheets.handleOf(id)] as const);
+    return { store: this.wasm, handles: new Map(sheets) };
   }
 
   beginPageRequest(): void {

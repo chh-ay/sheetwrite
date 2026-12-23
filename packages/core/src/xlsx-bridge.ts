@@ -1,6 +1,11 @@
 import { resolveChartView } from "./charts-live.js";
 import { isDashboard } from "./dashboard.js";
-import { hasCause, loadEngineFamilies, requestedFamiliesLoaded } from "./engine.js";
+import {
+  type EngineFamily,
+  isEngineFamilyLoaded,
+  loadEngineFamilies,
+  requestedFamiliesLoaded,
+} from "./engine.js";
 import { errorMessage } from "./error-text.js";
 import { normalizeSheetwriteError, SheetwriteError } from "./errors.js";
 import { readableBytes } from "./export-stream.js";
@@ -28,13 +33,13 @@ import type {
   XlsxWorkbookExportContext,
   XlsxWorkbookOptions,
 } from "./types/xlsx.js";
-import { WorkbookChangedError } from "./xlsx-file.js";
 import {
   xlsxTableExportBackend,
   xlsxTableImportBackend,
   xlsxWorkbookBackend,
 } from "./xlsx-slots.js";
 import { hasAdmittedXlsxSource } from "./xlsx-source.js";
+import { XlsxStoreCells } from "./xlsx-store-cells.js";
 
 function missing_xlsx_backend(
   function_name: string,
@@ -218,6 +223,14 @@ function cells_read_from(
     filterScopes(sheet).some(({ filters }) => filters.size > 0);
 }
 
+/** What an export writes: all of it is from one state of the workbook. */
+interface ExportSource {
+  readonly snapshot: WorkbookSnapshot;
+  readonly context: XlsxWorkbookExportContext;
+}
+
+type StoreInput = Pick<Grid, "exportSnapshot">;
+
 /**
  * Only a SheetwriteStore drops stale XLSX graphs as edits commit, so the
  * export is tracked only when core itself builds the snapshot from one, through
@@ -232,22 +245,12 @@ function cells_read_from(
  * With `reads_store`, the export takes the cells from the store, and the snapshot
  * has only those of `cells_read_from`.
  */
-function workbook_snapshot_of(
-  input: WorkbookSnapshot | Pick<Grid, "exportSnapshot">,
+function store_snapshot(
+  input: StoreInput,
+  store: SheetwriteStore,
+  engine: StoreDataEngine,
   reads_store: boolean,
-): {
-  snapshot: WorkbookSnapshot;
-  context: XlsxWorkbookExportContext;
-  /** The store with an engine that built the snapshot, if any. */
-  store?: SheetwriteStore;
-} {
-  if ("schemaVersion" in input) return { snapshot: input, context: {} };
-  const store = "store" in input ? input.store : input;
-  const engine = store instanceof SheetwriteStore ? storeEngine(store) : null;
-  if (!(store instanceof SheetwriteStore) || engine === null) {
-    return { snapshot: input.exportSnapshot(), context: {} };
-  }
-
+): WorkbookSnapshot {
   const take = () => SheetwriteStore.prototype.exportSnapshot.call(store);
   const snapshot = reads_store ? engine.withoutCells(cells_read_from(store, engine), take) : take();
   // A Grid may show a different tab than the store's stored active sheet.
@@ -266,33 +269,27 @@ function workbook_snapshot_of(
     sheets: withSheetViews(input, snapshot.sheets),
   };
   markStoreBuiltSnapshot(viewed);
-  return { snapshot: viewed, context: { sourceTracked: hasAdmittedXlsxSource(store) }, store };
+  return viewed;
 }
 
 /**
- * The export context with what only the store's engine can compute: the
+ * The snapshot of `store` with what only its engine can compute: the
  * rows AutoFilters hide, the spills, the formula values, the values of the
  * data model's calculated columns, the current output of worksheet pivots,
  * the static content of dashboards and the values of charts over pivots.
- * The pivot module loads only for a workbook with a pivot or a dashboard.
+ * It runs in one step, so that no edit comes between two of them.
  */
-async function with_engine_content(
-  source: ReturnType<typeof workbook_snapshot_of>,
-): Promise<XlsxWorkbookExportContext> {
-  const store = source.store;
-  if (store === undefined) {
-    const filtered_rows = snapshot_filtered_rows(source.snapshot);
-    return {
-      ...source.context,
-      ...(filtered_rows.size > 0 ? { filteredRows: filtered_rows } : {}),
-      ...(await snapshot_pivot_content(source.snapshot)),
-    };
-  }
-  const sheets = source.snapshot.sheets;
+function store_source(
+  input: StoreInput,
+  store: SheetwriteStore,
+  engine: StoreDataEngine,
+  reads_store: boolean,
+): ExportSource {
+  const snapshot = store_snapshot(input, store, engine, reads_store);
+  const { sheets } = snapshot;
   const filtered_rows = auto_filtered_rows(store, sheets);
-  const engine = storeEngine(store);
   // Excel's data model holds the values of its tables a second time.
-  const model_engine = source.snapshot.workbook.dataModel ? engine : null;
+  const model_engine = snapshot.workbook.dataModel ? engine : null;
   const spills = model_engine
     ? sheet_spills(model_engine, sheets)
     : new Map<SheetId, XlsxSpillExport[]>();
@@ -300,38 +297,104 @@ async function with_engine_content(
     ? sheet_formula_values(model_engine, sheets)
     : new Map<SheetId, XlsxFormulaValueExport[]>();
   const chart_views = cell_chart_views(store, sheets);
-  const calculated_columns = await calculated_column_values(store, source.snapshot);
-  const context = {
-    ...source.context,
+  const calculated_columns = calculated_column_values(engine, snapshot);
+  const context: XlsxWorkbookExportContext = {
+    sourceTracked: hasAdmittedXlsxSource(store),
     ...(chart_views.size > 0 ? { chartViews: chart_views } : {}),
     ...(filtered_rows.size > 0 ? { filteredRows: filtered_rows } : {}),
     ...(spills.size > 0 ? { spills } : {}),
     ...(formula_values.size > 0 ? { formulaValues: formula_values } : {}),
     ...(calculated_columns.size > 0 ? { calculatedColumns: calculated_columns } : {}),
+    ...pivot_content(store, sheets),
   };
-  return { ...context, ...(await pivot_content(store, sheets)) };
+  if (!reads_store) return { snapshot, context };
+  return { snapshot, context: { ...context, cells: new XlsxStoreCells(engine) } };
+}
+
+/** The source of a snapshot that no live store gave. */
+async function snapshot_source(snapshot: WorkbookSnapshot): Promise<ExportSource> {
+  const filtered_rows = snapshot_filtered_rows(snapshot);
+  const context = {
+    ...(filtered_rows.size > 0 ? { filteredRows: filtered_rows } : {}),
+    ...(await snapshot_pivot_content(snapshot)),
+  };
+  return { snapshot, context };
+}
+
+let dashboard_exports: typeof import("./dashboard/dashboard-export.js") | undefined;
+
+async function load_dashboard_exports(): Promise<void> {
+  dashboard_exports = await import("./dashboard/dashboard-export.js");
+}
+
+/** Starts loading what the export of `store` calls and isn't there yet. */
+function missing_modules(store: SheetwriteStore, reads_store: boolean): Promise<void>[] {
+  const { sheets, dataModel: model } = store.getWorkbook();
+  const families: EngineFamily[] = reads_store ? ["xlsxExport", "xlsx"] : [];
+  if ((model?.calculatedColumns?.length ?? 0) > 0) families.push("pivot", "dax");
+  const missing = families.filter((family) => !isEngineFamilyLoaded(family));
+  const loads = missing.length > 0 ? [loadEngineFamilies(missing)] : [];
+  if (has_pivot_content(sheets) && dashboard_exports === undefined) {
+    loads.push(load_dashboard_exports());
+  }
+  return loads;
+}
+
+/**
+ * What the export of `input` writes: the workbook as it is when everything the export needs is
+ * loaded and calculated. Later edits don't change it.
+ */
+async function export_source(
+  input: WorkbookSnapshot | StoreInput,
+  backend: XlsxWorkbookBackend,
+  signal: AbortSignal | undefined,
+): Promise<ExportSource> {
+  if ("schemaVersion" in input) return snapshot_source(input);
+  const store = "store" in input ? input.store : input;
+  const engine = store instanceof SheetwriteStore ? storeEngine(store) : null;
+  if (!(store instanceof SheetwriteStore) || engine === null) {
+    return snapshot_source(input.exportSnapshot());
+  }
+
+  // Another backend knows nothing of the store's cells, so its snapshot has them all.
+  const reads_store = backend.writesStoreCells === true;
+  // An edit during a wait can need another module.
+  for (;;) {
+    await engine.modelRowsRead;
+    await requestedFamiliesLoaded();
+    signal?.throwIfAborted();
+    throw_if_disposed(engine);
+    const loads = missing_modules(store, reads_store);
+    if (loads.length === 0) return store_source(input, store, engine, reads_store);
+    await Promise.all(loads);
+  }
 }
 
 function charts_pivots(sheets: readonly SheetSnapshot[]): boolean {
   return sheets.some((sheet) => sheet.charts?.some((chart) => chart.pivot !== undefined));
 }
 
-/** The output of worksheet pivots, the content of dashboards and the views of charts over pivots. */
-async function pivot_content(
+function has_pivot_content(sheets: readonly (Sheet | SheetSnapshot)[]): boolean {
+  return sheets.some((sheet) => isDashboard(sheet) || (sheet.pivots?.length ?? 0) > 0);
+}
+
+/**
+ * The output of worksheet pivots, the content of dashboards and the views of charts over pivots.
+ * `load_dashboard_exports` comes first.
+ */
+function pivot_content(
   store: SheetwriteStore,
   sheets: readonly SheetSnapshot[],
-): Promise<XlsxWorkbookExportContext> {
-  const pivots = sheets.some((sheet) => !isDashboard(sheet) && (sheet.pivots?.length ?? 0) > 0);
-  const dashboards = sheets.some(isDashboard);
-  if (!pivots && !dashboards) return {};
-
+): XlsxWorkbookExportContext {
+  if (!has_pivot_content(sheets)) return {};
+  if (dashboard_exports === undefined) throw new Error("the module for pivot output isn't loaded");
   const { pivotViewExports: pivot_view_exports, worksheetPivotExports: worksheet_pivot_exports } =
-    await import("./dashboard/dashboard-export.js");
-  // The store can be disposed, with its grid, while the module loads.
-  throw_if_disposed(store);
+    dashboard_exports;
+  const has_pivots = sheets.some((sheet) => !isDashboard(sheet) && (sheet.pivots?.length ?? 0) > 0);
+  const has_views = sheets.some(isDashboard) || charts_pivots(sheets);
   return {
-    ...(pivots ? { pivotOutputs: worksheet_pivot_exports(store) } : {}),
-    ...(dashboards || charts_pivots(sheets) ? pivot_view_exports(store) : {}),
+    ...(has_pivots ? { pivotOutputs: worksheet_pivot_exports(store) } : {}),
+    ...(has_views ? pivot_view_exports(store) : {}),
   };
 }
 
@@ -344,43 +407,37 @@ async function snapshot_pivot_content(
 ): Promise<XlsxWorkbookExportContext> {
   if (!charts_pivots(snapshot.sheets)) return {};
 
-  await loadEngineFamilies(["pivot"]);
+  await Promise.all([loadEngineFamilies(["pivot"]), load_dashboard_exports()]);
   const store = SheetwriteStore.fromSnapshot(snapshot);
   try {
-    return await pivot_content(store, snapshot.sheets);
+    return pivot_content(store, snapshot.sheets);
   } finally {
     store.dispose();
   }
 }
 
 /** Stops an export whose store was disposed, with its grid, while a module loaded. */
-function throw_if_disposed(store: SheetwriteStore): void {
-  if (storeEngine(store)?.isDisposed) {
-    throw new SheetwriteError(
-      "aborted",
-      "xlsx-export",
-      errorMessage("xlsx-export-store-disposed", "The store was disposed during the export"),
-    );
-  }
+function throw_if_disposed(engine: StoreDataEngine): void {
+  if (!engine.isDisposed) return;
+  throw new SheetwriteError(
+    "aborted",
+    "xlsx-export",
+    errorMessage("xlsx-export-store-disposed", "The store was disposed during the export"),
+  );
 }
 
 /**
  * The values of each calculated column of the data model, by ID, which the
- * export writes into Excel's model. They need the pivot and DAX families.
+ * export writes into Excel's model. The pivot and DAX families come first.
  */
-async function calculated_column_values(
-  store: SheetwriteStore,
+function calculated_column_values(
+  engine: StoreDataEngine,
   snapshot: WorkbookSnapshot,
-): Promise<Map<string, CellScalar[]>> {
+): Map<string, CellScalar[]> {
   const values = new Map<string, CellScalar[]>();
-  const columns = snapshot.workbook.dataModel?.calculatedColumns ?? [];
-  if (columns.length === 0) return values;
-  await loadEngineFamilies(["pivot", "dax"]);
-  throw_if_disposed(store);
-  const engine = storeEngine(store);
-  for (const column of columns) {
-    const column_values = engine?.calculatedColumnValues(column.id);
-    if (column_values !== undefined) values.set(column.id, column_values);
+  for (const { id } of snapshot.workbook.dataModel?.calculatedColumns ?? []) {
+    const column_values = engine.calculatedColumnValues(id);
+    if (column_values !== undefined) values.set(id, column_values);
   }
   return values;
 }
@@ -503,47 +560,6 @@ function sheet_formula_values(
   return values;
 }
 
-/** An export that the user's edits restarted this often goes on from a copy of the cells. */
-const RESTARTS_MAX = 2;
-
-/** Waits for what the workbook's formulas and pivot tables still need to show their results. */
-async function calculated(input: WorkbookSnapshot | Pick<Grid, "exportSnapshot">): Promise<void> {
-  const store = "store" in input ? input.store : input;
-  if (store instanceof SheetwriteStore) await storeEngine(store)?.modelRowsRead;
-  await requestedFamiliesLoaded();
-}
-
-/** The bytes of one state of the workbook: an edit meanwhile restarts the export. */
-async function unchanged_workbook_bytes(
-  backend: XlsxWorkbookBackend,
-  input: WorkbookSnapshot | Pick<Grid, "exportSnapshot">,
-  options: XlsxWorkbookOptions | undefined,
-): Promise<Uint8Array> {
-  for (let restarts = 0; ; restarts++) {
-    options?.signal?.throwIfAborted();
-    await calculated(input);
-    options?.signal?.throwIfAborted();
-    const source = workbook_snapshot_of(input, restarts < RESTARTS_MAX);
-    const { store } = source;
-    const reads_store = store !== undefined && restarts < RESTARTS_MAX;
-    let has_changed = false;
-    const forget = store?.on("change", () => {
-      has_changed = true;
-    });
-    try {
-      const content = await with_engine_content(source);
-      const context = reads_store ? { ...content, store } : content;
-      const bytes = await backend.toXlsxWorkbook(source.snapshot, options, context);
-      if (!reads_store || !has_changed) return bytes;
-    } catch (error) {
-      const is_change = hasCause(error, (cause) => cause instanceof WorkbookChangedError);
-      if (!reads_store || !is_change || storeEngine(store)?.isDisposed) throw error;
-    } finally {
-      forget?.();
-    }
-  }
-}
-
 /**
  * Export the workbook as an XLSX file. All sheets are written and formulas are
  * kept, through the optional XLSX backend.
@@ -559,8 +575,9 @@ async function unchanged_workbook_bytes(
  *   downloadBytes(bytes, "workbook.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
  * }
  * ```
- * @param input - The workbook to write: a `WorkbookSnapshot`, or a grid, whose
- *   `exportSnapshot()` is called first. A plain snapshot with an active filter
+ * @param input - The workbook to write: a `WorkbookSnapshot`, or a grid or store. Its file has one
+ *   state of the workbook, as it is once the export's modules are loaded and all formulas have
+ *   their results; the user can go on editing. A plain snapshot with an active filter
  *   loads a temporary engine to find the rows the filter hides; a host with a
  *   live grid or store should export from it, which skips that step.
  * @param options - A signal that stops the export, resource limits, and a warning callback.
@@ -574,7 +591,13 @@ export async function toXlsxWorkbook(
   const backend = xlsxWorkbookBackend();
   if (!backend) throw missing_xlsx_backend("toXlsxWorkbook", "xlsx-export");
   try {
-    return await unchanged_workbook_bytes(backend, input, options);
+    options?.signal?.throwIfAborted();
+    const { snapshot, context } = await export_source(input, backend, options?.signal);
+    try {
+      return await backend.toXlsxWorkbook(snapshot, options, context);
+    } finally {
+      context.cells?.dispose();
+    }
   } catch (error) {
     throw xlsx_call_failure(error, options?.signal, {
       operation: "xlsx-export",
@@ -587,8 +610,9 @@ export async function toXlsxWorkbook(
 /**
  * Stream formula-preserving workbook XLSX with backpressure and cancellation.
  *
- * @param input - The workbook to write: a `WorkbookSnapshot`, or a grid, whose
- *   `exportSnapshot()` is called first. A plain snapshot with an active filter
+ * @param input - The workbook to write: a `WorkbookSnapshot`, or a grid or store. Its file has one
+ *   state of the workbook, as it is once the export's modules are loaded and all formulas have
+ *   their results; the user can go on editing. A plain snapshot with an active filter
  *   loads a temporary engine to find the rows the filter hides; a host with a
  *   live grid or store should export from it, which skips that step.
  * @param options - A signal that stops the export, resource limits, and a warning callback.
@@ -600,14 +624,17 @@ export function toXlsxWorkbookStream(
   options?: XlsxWorkbookOptions,
 ): ReadableStream<Uint8Array> {
   const backend = xlsxWorkbookBackend();
-  if (!backend?.toXlsxWorkbookStream)
+  if (backend?.toXlsxWorkbookStream === undefined)
     throw missing_xlsx_backend("toXlsxWorkbookStream", "xlsx-export");
-  const source = workbook_snapshot_of(input, false);
   const stream = backend.toXlsxWorkbookStream.bind(backend);
+  const take_source = () => export_source(input, backend, options?.signal);
   async function* chunks(): AsyncGenerator<Uint8Array> {
-    await calculated(input);
-    // Bytes that are read can't be taken back, so a stream goes on from a copy of the cells.
-    yield* stream(source.snapshot, options, await with_engine_content(source));
+    const { snapshot, context } = await take_source();
+    try {
+      yield* stream(snapshot, options, context);
+    } finally {
+      context.cells?.dispose();
+    }
   }
   return readableBytes(chunks(), (error) =>
     xlsx_call_failure(error, options?.signal, {

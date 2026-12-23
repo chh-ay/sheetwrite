@@ -1,23 +1,10 @@
 import type { XlsxExport } from "@sheetwrite/wasm";
 
-import type { SnapshotValidationOptions } from "./document-protocol.js";
-import {
-  availableEngine,
-  buildOnLentEngine,
-  engineFailedError,
-  engineGeneration,
-  holdEngine,
-  loadEngineFamilies,
-  requestedFamiliesLoaded,
-} from "./engine.js";
-import type { SheetwriteStore } from "./store.js";
-import type { StoreDataEngine } from "./store/data-engine.js";
-import { storeEngine } from "./store/engine-registry.js";
+import { availableEngine, engineFailedError, engineGeneration, holdEngine } from "./engine.js";
 import type { CellErrorCode, CellScalar, CellStyle } from "./types/cell.js";
 import type { MergeRange, SheetId } from "./types/coordinates.js";
-import type { WorkbookSnapshot } from "./types/document.js";
-import type { Store } from "./types/store.js";
 import type { XlsxRowRun } from "./xlsx-cells.js";
+import { loadXlsxExport, type SpellFormula, type XlsxStoreCells } from "./xlsx-store-cells.js";
 
 /**
  * A link from a sheet, the workbook or a part to something else. XML names it by `name` between two
@@ -105,13 +92,6 @@ interface XlsxLostFormula {
   readonly reason: string;
 }
 
-/** The workbook changed while its file was being written, so the file would mix two states. */
-export class WorkbookChangedError extends Error {
-  constructor() {
-    super("Sheetwrite: the workbook changed during the XLSX export");
-  }
-}
-
 /** How large one part and the whole file may be, unpacked. */
 export interface XlsxFileLimits {
   readonly partBytes: number;
@@ -127,24 +107,6 @@ export function xlsxFileExcess(
   const [limit = 0, actual = 0] = excess;
   return { limit, actual };
 }
-
-/** A store of its own with the cells of `snapshot`, which fits `limits`. The caller disposes it. */
-export async function storeOfSnapshot(
-  snapshot: WorkbookSnapshot,
-  limits: SnapshotValidationOptions["resourceLimits"],
-): Promise<SheetwriteStore> {
-  const { SheetwriteStore } = await import("./store.js");
-  // What the workbook keeps of the file it came from isn't about its cells.
-  const { xlsxSource: _source, ...workbook } = snapshot.workbook;
-  const store = buildOnLentEngine(availableEngine(), () =>
-    SheetwriteStore.fromSnapshot({ ...snapshot, workbook }, { snapshotResourceLimits: limits }),
-  );
-  await requestedFamiliesLoaded();
-  return store;
-}
-
-/** Gives a formula's text another form, or `undefined` to leave it. */
-export type SpellFormula = (formula: string) => string | undefined;
 
 const VISIBILITIES = ["visible", "hidden", "veryHidden"] as const;
 const KIND = { number: 0, bool: 1, text: 2, error: 3, blank: 4, kept: 5 } as const;
@@ -211,13 +173,10 @@ export class XlsxFile {
   readonly #file: XlsxExport;
   readonly #lost: XlsxLostFormula[] = [];
   #cell_count = 0;
-  readonly #forget: () => void;
-  #has_changed = false;
   #is_disposed = false;
 
   private constructor(
-    store: Store | undefined,
-    private readonly engine: StoreDataEngine | undefined,
+    private readonly cells: XlsxStoreCells | undefined,
     has_macros: boolean,
     limits: XlsxFileLimits,
   ) {
@@ -231,22 +190,16 @@ export class XlsxFile {
       this.#release();
       throw error;
     }
-    const heard = store?.on("change", () => {
-      this.#has_changed = true;
-    });
-    this.#forget = heard ?? (() => {});
   }
 
-  /** `store` has the cells of the sheets that `writeSheet` writes. */
+  /** `cells` are those that `writeSheet` writes. */
   static async open(
-    store: Store | undefined,
+    cells: XlsxStoreCells | undefined,
     hasMacros: boolean,
     limits: XlsxFileLimits,
   ): Promise<XlsxFile> {
-    await loadEngineFamilies(["xlsxExport", "xlsx"]);
-    const engine = store && storeEngine(store);
-    if (engine === null) throw new Error("the store of an XLSX export has no engine");
-    return new XlsxFile(store, engine, hasMacros, limits);
+    await loadXlsxExport();
+    return new XlsxFile(cells, hasMacros, limits);
   }
 
   get #open(): XlsxExport {
@@ -267,7 +220,7 @@ export class XlsxFile {
   }
 
   /**
-   * Writes the next sheet with the cells of `sheet` in the store, and stops after every few rows.
+   * Writes the next sheet with the store's cells of `sheet`, and stops after every few rows.
    * `formatOf` gives the number of the cell format for a column and a cell's own style. `replaced`
    * goes by row and column.
    */
@@ -278,10 +231,10 @@ export class XlsxFile {
     replaced: readonly XlsxCellToWrite[],
     spell?: SpellFormula,
   ): Generator<void, void> {
-    const { engine } = this;
-    if (engine === undefined) throw new Error("the XLSX file has no store");
-    const styles = engine.styleTable();
-    const pairs = engine.xlsxColumnStyles(sheet);
+    const { cells: store_cells } = this;
+    if (store_cells === undefined) throw new Error("the XLSX file has no store");
+    const { styles } = store_cells;
+    const pairs = store_cells.columnStyles(sheet);
     const formats = new Uint32Array((pairs.length / 2) * 3);
     for (let pair = 0; 2 * pair < pairs.length; pair++) {
       const column = pairs[2 * pair]!;
@@ -291,10 +244,11 @@ export class XlsxFile {
     }
 
     const merged = Uint32Array.from(merges.flatMap(({ r0, c0, r1, c1 }) => [r0, c0, r1, c1]));
-    engine.startXlsxSheet(this.#open, sheet, formats, merged, ...cell_lists(replaced));
+    const handle = store_cells.handleOf(sheet);
+    this.#open.startSheet(handle, formats, merged, ...cell_lists(replaced));
     const count_before = this.#cell_count;
     for (let has_more = true; has_more;) {
-      has_more = engine.writeXlsxRows(this.#open, SLICE_ROWS, spell);
+      has_more = store_cells.writeRows(this.#open, SLICE_ROWS, spell);
       this.#cell_count = count_before + this.#open.cellCount();
       yield;
     }
@@ -305,24 +259,6 @@ export class XlsxFile {
   /** How many cells of the store are written so far. */
   get cellCount(): number {
     return this.#cell_count;
-  }
-
-  /** Throws `WorkbookChangedError` when the store no longer has what it had as the file was opened. */
-  assertUnchanged(): void {
-    if (this.#has_changed || this.engine?.isDisposed || !this.#open.isCurrent()) {
-      throw new WorkbookChangedError();
-    }
-  }
-
-  /** Where the store shows the output of pivot tables. */
-  pivotAreas(sheet: SheetId): MergeRange[] {
-    const outputs = this.engine?.pivotOutputs(sheet) ?? [];
-    return outputs.map(({ range: { start, end } }) => ({
-      r0: start.row,
-      c0: start.col,
-      r1: end.row,
-      c1: end.col,
-    }));
   }
 
   /** Writes the next sheet with cells that no store has. Each group goes on by row and column. */
@@ -369,7 +305,6 @@ export class XlsxFile {
   dispose(): void {
     if (this.#is_disposed) return;
     this.#is_disposed = true;
-    this.#forget();
     if (engineGeneration() === this.#generation) this.#file.free();
     this.#release();
   }

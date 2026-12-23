@@ -3,7 +3,6 @@ import type {
   PivotDefinition,
   SheetSnapshot,
   SnapshotCell,
-  Store,
   WorkbookSnapshot,
   WorkbookTable,
   XlsxWorkbookExportContext,
@@ -21,6 +20,7 @@ import {
   xlsxFileExcess,
   XlsxResourceError,
   type XlsxRelationship,
+  type XlsxStoreCells,
 } from "@sheetwrite/core/codec";
 
 import type { PivotChartData, writeCharts } from "./chart-write.js";
@@ -649,7 +649,13 @@ function* write_workbook(
         sheet.id,
         (column, style) => styles.cellStyleId(sheet.columns[column]!, style),
         sheet.merges ?? [],
-        cellsShownOtherwise(sheet, shown, target, styles, content.pivotOutputs !== undefined),
+        cellsShownOtherwise(
+          sheet,
+          shown,
+          content.cells?.pivotAreas(sheet.id) ?? [],
+          styles,
+          content.pivotOutputs !== undefined,
+        ),
         spell,
       );
   };
@@ -806,14 +812,14 @@ function* plain_groups(
 
 /**
  * The bytes of the file, made while they are read. `snapshot` comes from `checkedSnapshot`, and
- * `store` has its cells; it isn't needed when a hook gives the rows.
+ * `cells` are its cells; they aren't needed when a hook gives the rows.
  */
 export async function* streamWorkbook(
   snapshot: WorkbookSnapshot,
   context: XlsxCodecContext,
   resolve_hook: WorkbookWriteHookResolver | undefined,
   content: XlsxWorkbookExportContext,
-  store: Store | undefined,
+  cells: XlsxStoreCells | undefined,
 ): AsyncGenerator<Uint8Array> {
   const [formulas, write_charts] = await Promise.all([
     exportWorkbookFormulas(snapshot),
@@ -825,7 +831,7 @@ export async function* streamWorkbook(
   const has_macros =
     hook?.contentTypeOverrides?.some(({ part }) => part === "xl/workbook.xml") === true;
 
-  const file = await XlsxFile.open(store, has_macros, {
+  const file = await XlsxFile.open(cells, has_macros, {
     partBytes: context.limits.maxEntryUncompressedBytes,
     fileBytes: context.limits.maxTotalUncompressedBytes,
   });
@@ -840,13 +846,15 @@ export async function* streamWorkbook(
   }
   try {
     const turns = new PageTurns();
-    for (const _ of write_workbook(file, snapshot, file_context, write_charts, hook, content)) {
+    for (const _ of write_workbook(file, snapshot, file_context, write_charts, hook, {
+      ...content,
+      cells,
+    })) {
       checkAbort(context);
       assertResource(context, "maxCells", file.cellCount);
       if (!turns.isOver) continue;
       yield* taken();
       await turns.pause();
-      file.assertUnchanged();
     }
     yield* taken();
   } catch (error) {
