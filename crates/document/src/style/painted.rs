@@ -3,18 +3,25 @@
 
 use sheetwrite_base::number_conversion::excel_integer;
 
+use crate::record::record;
 use crate::style::{Color, LineStyle, PaletteIndex, Rgb, ThemeColor, Tint};
 
-/// The colors of a workbook's theme.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ThemePalette {
-    pub background1: Rgb,
-    pub text1: Rgb,
-    pub background2: Rgb,
-    pub text2: Rgb,
-    pub accents: [Rgb; 6],
-    pub hyperlink: Rgb,
-    pub followed_hyperlink: Rgb,
+record! {
+    /// The colors of a workbook's theme, under the names that its file has for them.
+    ThemePalette {
+        text1: Rgb = "dark1",
+        background1: Rgb = "light1",
+        text2: Rgb = "dark2",
+        background2: Rgb = "light2",
+        accent1: Rgb = "accent1",
+        accent2: Rgb = "accent2",
+        accent3: Rgb = "accent3",
+        accent4: Rgb = "accent4",
+        accent5: Rgb = "accent5",
+        accent6: Rgb = "accent6",
+        hyperlink: Rgb = "hyperlink",
+        followed_hyperlink: Rgb = "followedHyperlink",
+    }
 }
 
 impl Default for ThemePalette {
@@ -26,14 +33,16 @@ impl Default for ThemePalette {
         };
 
         Self {
-            background1: color(0xff_ffff),
             text1: color(0x00_0000),
-            background2: color(0xe7_e6e6),
+            background1: color(0xff_ffff),
             text2: color(0x44_546a),
-            accents: [
-                0x44_72c4, 0xed_7d31, 0xa5_a5a5, 0xff_c000, 0x5b_9bd5, 0x70_ad47,
-            ]
-            .map(color),
+            background2: color(0xe7_e6e6),
+            accent1: color(0x44_72c4),
+            accent2: color(0xed_7d31),
+            accent3: color(0xa5_a5a5),
+            accent4: color(0xff_c000),
+            accent5: color(0x5b_9bd5),
+            accent6: color(0x70_ad47),
             hyperlink: color(0x05_63c1),
             followed_hyperlink: color(0x95_4f72),
         }
@@ -76,12 +85,12 @@ impl ThemePalette {
             ThemeColor::Text1 => self.text1,
             ThemeColor::Background2 => self.background2,
             ThemeColor::Text2 => self.text2,
-            ThemeColor::Accent1 => self.accents[0],
-            ThemeColor::Accent2 => self.accents[1],
-            ThemeColor::Accent3 => self.accents[2],
-            ThemeColor::Accent4 => self.accents[3],
-            ThemeColor::Accent5 => self.accents[4],
-            ThemeColor::Accent6 => self.accents[5],
+            ThemeColor::Accent1 => self.accent1,
+            ThemeColor::Accent2 => self.accent2,
+            ThemeColor::Accent3 => self.accent3,
+            ThemeColor::Accent4 => self.accent4,
+            ThemeColor::Accent5 => self.accent5,
+            ThemeColor::Accent6 => self.accent6,
             ThemeColor::Hyperlink => self.hyperlink,
             ThemeColor::FollowedHyperlink => self.followed_hyperlink,
         }

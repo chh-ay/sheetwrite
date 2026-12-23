@@ -25,6 +25,40 @@ fn a_change_starts_from_what_each_cell_shows() {
 }
 
 #[test]
+fn painted_styles_have_the_colors_of_the_workbooks_theme() {
+    let mut store = CellStore::new();
+    let accent = store
+        .style_number(r#"{"font":{"color":{"theme":"accent1"}}}"#)
+        .unwrap();
+    let painted = |color: &str| {
+        format!(r#"[{{"verticalAlign":"bottom"}},{{"color":"{color}","verticalAlign":"bottom"}}]"#)
+    };
+
+    let office = store.painted_styles_as_json(&[0, accent], None).unwrap();
+    assert_eq!(office, painted("#4472c4"));
+
+    let names = [
+        "dark1",
+        "light1",
+        "dark2",
+        "light2",
+        "accent2",
+        "accent3",
+        "accent4",
+        "accent5",
+        "accent6",
+        "hyperlink",
+        "followedHyperlink",
+    ];
+    let others: Vec<_> = names.map(|name| format!(r##""{name}":"#000000""##)).into();
+    let theme = format!(r##"{{"accent1":"#123456",{}}}"##, others.join(","));
+    let own = store.painted_styles_as_json(&[0, accent], Some(&theme));
+    assert_eq!(own.unwrap(), painted("#123456"));
+
+    assert!(store.painted_styles_as_json(&[accent], Some("{}")).is_err());
+}
+
+#[test]
 fn the_plain_style_moves_to_a_new_engine() {
     let mut store = CellStore::new();
     let centered = r#"{"alignment":{"vertical":"center"}}"#;

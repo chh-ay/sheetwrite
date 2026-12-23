@@ -1,7 +1,7 @@
 //! The workbook's list of styles. Cells hold only their numbers.
 
 use rustc_hash::FxHashMap;
-use sheetwrite_document::{from_json, to_json, RecordError, Style, StyleId};
+use sheetwrite_document::{from_json, to_json, RecordError, Style, StyleId, ThemePalette};
 
 use crate::store::CellStore;
 
@@ -54,11 +54,30 @@ impl CellStore {
     /// reads as the plain style.
     #[must_use]
     pub fn styles_as_json(&self, numbers: &[u32]) -> String {
+        self.styles_as_list(numbers, to_json)
+    }
+
+    /// The same list in the form that the painters read, with the colors of `theme`.
+    /// Without one they are those of Excel's Office theme.
+    ///
+    /// # Errors
+    ///
+    /// Why the text is no theme.
+    pub fn painted_styles_as_json(
+        &self,
+        numbers: &[u32],
+        theme: Option<&str>,
+    ) -> Result<String, RecordError> {
+        let colors: ThemePalette = theme.map(from_json).transpose()?.unwrap_or_default();
+        Ok(self.styles_as_list(numbers, |style| style.painted_as_json(&colors)))
+    }
+
+    fn styles_as_list(&self, numbers: &[u32], as_json: impl Fn(&Style) -> String) -> String {
         let texts: Vec<_> = numbers
             .iter()
             .map(|&number| {
                 let style = self.styles.get(StyleId::from_number(number));
-                to_json(style.unwrap_or_else(|| self.styles.plain()))
+                as_json(style.unwrap_or_else(|| self.styles.plain()))
             })
             .collect();
 

@@ -33,6 +33,18 @@ impl CellStore {
     pub fn styles_as_json(&self, numbers: &[u32]) -> String {
         self.0.styles_as_json(numbers)
     }
+
+    /// The same list for the painters: colors as `#rrggbb` from the workbook's theme,
+    /// sizes in CSS pixels. Ask again when the theme changes.
+    #[wasm_bindgen(js_name = paintedStylesAsJson)]
+    pub fn painted_styles_as_json(
+        &self,
+        numbers: &[u32],
+        theme: Option<String>,
+    ) -> Result<String, JsError> {
+        let painted = self.0.painted_styles_as_json(numbers, theme.as_deref());
+        painted.map_err(|error| told(&error))
+    }
 }
 
 fn told(error: &RecordError) -> JsError {
