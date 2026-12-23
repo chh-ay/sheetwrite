@@ -14,7 +14,7 @@ describe("boundedJsonByteLength", () => {
 
 describe.each([
   ["from outside", {}],
-  ["its caller built", { builtByCaller: true }],
+  ["that is plain data", { isPlainData: true }],
 ])("measureJson of a value %s", (_name, options) => {
   test.each([
     ["a number", 123_456],
@@ -35,7 +35,7 @@ describe("measureJson of a value its caller built", () => {
     const value = [{ 'quote"é': 1 }, { 'quote"é': 2 }];
     const exact = new TextEncoder().encode(JSON.stringify(value)).length;
 
-    expect(measureJson(value, ENOUGH_BYTES, { builtByCaller: true })).toEqual({ bytes: exact });
+    expect(measureJson(value, ENOUGH_BYTES, { isPlainData: true })).toEqual({ bytes: exact });
   });
 
   test("measures a key whole after a smaller limit cut its first count short", () => {
@@ -43,9 +43,9 @@ describe("measureJson of a value its caller built", () => {
     const exact = JSON.stringify(value).length;
 
     for (let limit = 0; limit < exact; limit++) {
-      expect(measureJson(value, limit, { builtByCaller: true }).issue?.kind).toBe("limit");
+      expect(measureJson(value, limit, { isPlainData: true }).issue?.kind).toBe("limit");
     }
-    expect(measureJson(value, exact, { builtByCaller: true })).toEqual({ bytes: exact });
+    expect(measureJson(value, exact, { isPlainData: true })).toEqual({ bytes: exact });
   });
 
   /** An object that holds itself, beside text that passes `limit` on the second time round. */
@@ -59,7 +59,7 @@ describe("measureJson of a value its caller built", () => {
     ["inside the limit", 10, ENOUGH_BYTES],
     ["when going round it passes the limit", 600, ENOUGH_BYTES],
   ])("reports a cycle %s as a cycle", (_name, text_bytes, limit) => {
-    const { issue } = measureJson(cycle(text_bytes), limit, { builtByCaller: true });
+    const { issue } = measureJson(cycle(text_bytes), limit, { isPlainData: true });
 
     expect(issue?.kind).toBe("invalid");
     expect(issue?.segments).toEqual(["self"]);
@@ -69,7 +69,7 @@ describe("measureJson of a value its caller built", () => {
     let value: unknown = 1;
     for (let depth = 0; depth < 200; depth++) value = depth % 2 === 0 ? [value] : { next: value };
 
-    expect(measureJson(value, ENOUGH_BYTES * ENOUGH_BYTES, { builtByCaller: true })).toEqual({
+    expect(measureJson(value, ENOUGH_BYTES * ENOUGH_BYTES, { isPlainData: true })).toEqual({
       bytes: JSON.stringify(value).length,
     });
   });

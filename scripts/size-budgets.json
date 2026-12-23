@@ -1,9 +1,9 @@
 {
-  "reason": "First load and primary: #2249's build in CI (590,534 B and 572,647 B) plus the 1,651 B that the next merge batch adds (the difference between two builds on one machine), plus the fixed headroom of 2,048 B that pull requests share. The growth is mostly #2268: a range is cut to its sheet in one place, and cells past the edge are empty. The other modules keep the budgets they had. `xlsxExport` is new (#2249): it writes the cells of .xlsx files and loads only for an export. What import and export share moves from `xlsxImport` to `xlsx`, and a table that only `engineering` reads moves there from the primary; these budgets follow the difference between two builds on one machine.",
+  "reason": "First load and primary: their size in CI with #2275 and #2283 (595,008 B and 576,865 B) plus the fixed headroom of 2,048 B that pull requests share. The growth since the last reset is #2279, everyday functions read unusual arguments as Excel does, and #2275, the size limit counts filled cells. The other modules keep the budgets they had. `xlsxExport` is new (#2249): it writes the cells of .xlsx files and loads only for an export. What import and export share moves from `xlsxImport` to `xlsx`, and a table that only `engineering` reads moves there from the primary; these budgets follow the difference between two builds on one machine.",
   "engine": {
-    "firstLoadBrotliBytes": 594233,
+    "firstLoadBrotliBytes": 597056,
     "modules": {
-      "primary": 576346,
+      "primary": 578913,
       "stats": 27472,
       "finance": 24291,
       "engineering": 17532,

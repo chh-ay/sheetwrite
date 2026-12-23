@@ -21,10 +21,15 @@ export function styleKey(style: CellStyle): string {
     style.verticalAlign ?? ""
   }|${style.indent || ""}|${style.wrap ? 1 : 0}|${style.shrinkToFit ? 1 : 0}|${
     style.textRotation || ""
-  }|${number_format}|${border}`;
+  }|${number_format}|${border}|${style.ignoresColumn ? 1 : 0}`;
 }
 
 const EMPTY_KEY = styleKey(EMPTY);
+
+/** Whether the style differs from an unformatted cell's: "No Fill" or bold off sets nothing. */
+export function setsFormat(style: CellStyle): boolean {
+  return styleKey(style) !== EMPTY_KEY;
+}
 
 /**
  * Interns `CellStyle` objects to dense `u32` ids. The store keeps only the id

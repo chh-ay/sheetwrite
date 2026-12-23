@@ -11,7 +11,8 @@ export type ProblemCode =
   | "guessed-encoding"
   | "rows-left-out"
   | "formula-like-text"
-  | "missing-character";
+  | "missing-character"
+  | "above-cell-limit";
 
 /** Something a call noticed that the caller should know about, with its place and what to do. */
 export interface Problem {
