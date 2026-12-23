@@ -190,11 +190,11 @@ impl CellStore {
             cells.extend(
                 place(entry)
                     .zip(touch)
-                    .map(|((sheet, area), touch)| TouchedCells {
+                    .map(|((sheet, area), done)| TouchedCells {
                         operation: entry[0],
                         sheet,
                         area,
-                        touch,
+                        touch: done,
                     }),
             );
         }

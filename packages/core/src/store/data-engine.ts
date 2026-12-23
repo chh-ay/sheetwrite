@@ -4435,6 +4435,7 @@ export class StoreDataEngine {
         )
           return false;
         renameSheetInRules(this.workbook.sheets, sheet.name, name.name, this.window_reader);
+        this.read_moved_objects();
         sheet.name = name.name;
         this.refresh_named_formulas();
         return true;
