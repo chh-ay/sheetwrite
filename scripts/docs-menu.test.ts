@@ -42,9 +42,13 @@ describe("docsMenu", () => {
       page("start/nowhere.md", "icon: table"),
       page("start/text.md", 'order: "10"', "icon: table"),
       page("start/picture.md", "order: 40", "icon: no-such-icon"),
+      {
+        path: join(contentRoot, "start/unnamed.md"),
+        content: "---\ndescription: No title.\norder: 50\nicon: table\n---\n",
+      },
     ];
     const read = () => docsMenu([REFERENCE, ...wrong]);
-    for (const name of ["index", "typo", "nowhere", "text", "picture"]) {
+    for (const name of ["index", "typo", "nowhere", "text", "picture", "unnamed"]) {
       expect(read).toThrow(`start/${name}.md`);
     }
   });

@@ -143,6 +143,7 @@ function page_head(document: MarkdownDocument): Partial<Record<HeadField, string
 
 function menu_page(path: string, document: MarkdownDocument): MenuPage {
   const { title, menu, order, section, icon, glyph, added, updated } = page_head(document);
+  if (title === undefined) throw new Error('needs "title" in its head');
   const is_top_folder =
     section === undefined && dirname(path) !== "." && parent_folder(path) === "";
   if (is_top_folder && order !== undefined) {
