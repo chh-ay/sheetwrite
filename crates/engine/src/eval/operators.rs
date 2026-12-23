@@ -7,7 +7,7 @@ use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value, FORMULA_RECURSION_LIMIT};
 
-use super::cells::{calculate_elements, Elements, Repeats, Source};
+use super::cells::{calculate_elements, calculate_pairs, Elements, OfNumbers, Repeats, Source};
 use super::math::excel_power;
 use super::matrix::{add_text_bytes, EvalMatrix};
 use super::shape::Extent;
@@ -292,13 +292,37 @@ fn combined(
     // One loop for each kind of operator, so that none asks for every element
     // which kind it is.
     match operator {
-        BinaryOperator::Arithmetic(Op::Mul) => element_by_element(left, right, product),
-        BinaryOperator::Arithmetic(op) => element_by_element(left, right, |elements| {
-            binary(op, &elements.value(0), || elements.value(1))
-        }),
-        BinaryOperator::Comparison(op) => element_by_element(left, right, |elements| {
-            comparison(op, &elements.value(0), &elements.value(1))
-        }),
+        BinaryOperator::Arithmetic(op) => {
+            let of_numbers = (op != Op::Concat).then_some(OfNumbers {
+                apply: |left_number, right_number| {
+                    binary(op, &Value::Number(left_number), || {
+                        Value::Number(right_number)
+                    })
+                },
+                reads_booleans: true,
+            });
+            element_by_element(left, right, of_numbers, |elements| match op {
+                Op::Mul => product(elements),
+                Op::Add | Op::Sub | Op::Div | Op::Pow | Op::Concat => {
+                    binary(op, &elements.value(0), || elements.value(1))
+                }
+            })
+        }
+        BinaryOperator::Comparison(op) => {
+            let of_numbers = Some(OfNumbers {
+                apply: |left_number, right_number| {
+                    comparison(
+                        op,
+                        &Value::Number(left_number),
+                        &Value::Number(right_number),
+                    )
+                },
+                reads_booleans: false,
+            });
+            element_by_element(left, right, of_numbers, |elements| {
+                comparison(op, &elements.value(0), &elements.value(1))
+            })
+        }
     }
     .map(Operand::Array)
 }
@@ -322,6 +346,7 @@ fn product(elements: &Elements<'_, '_>) -> Value {
 fn element_by_element(
     left: &Operand,
     right: &Operand,
+    of_numbers: Option<OfNumbers<impl Fn(f64, f64) -> Value>>,
     apply: impl Fn(&Elements<'_, '_>) -> Value,
 ) -> FormulaResult<EvalMatrix> {
     let sources = [left.source(), right.source()];
@@ -337,7 +362,7 @@ fn element_by_element(
     let cells = EvalMatrix::validate_shape(size.rows, size.columns, 1, operand_bytes)?;
 
     let mut bytes = operand_bytes + cells * size_of::<Value>();
-    let result = calculate_elements(&sources, size, Repeats::Once, |elements| {
+    let result = calculate_pairs(&sources, size, Repeats::Once, of_numbers, |elements| {
         let value = apply(elements);
         add_text_bytes(&mut bytes, &value)?;
         Ok(value)

@@ -61,6 +61,16 @@ impl<'c> ValueSlice<'c> {
         })
     }
 
+    /// The payloads, when each is a finite number, or also `TRUE` or `FALSE`
+    /// with `reads_booleans`: those are stored as 1 and 0.
+    pub(super) fn numbers(self, reads_booleans: bool) -> Option<&'c [u64]> {
+        let is_number = |kind: u8| kind == KIND_NUMBER || (reads_booleans && kind == KIND_BOOL);
+        let mut cells = self.kinds.iter().zip(self.payloads);
+        cells
+            .all(|(&kind, &payload)| is_number(kind) && f64::from_bits(payload).is_finite())
+            .then_some(self.payloads)
+    }
+
     /// The text that `payload` stands for, without a copy.
     pub(in crate::eval) fn text(self, payload: u64) -> Option<&'c str> {
         match self.texts {
@@ -106,6 +116,18 @@ impl ColumnValues {
             payloads: Vec::with_capacity(rows),
             texts: Vec::new(),
         }
+    }
+
+    /// The cells of a sheet's column, copied as they are stored. `None` when one
+    /// holds a text, whose id belongs to the workbook, or a formula.
+    pub(in crate::eval) fn copied(kinds: &[u8], payloads: &[u64]) -> Option<Self> {
+        let is_plain =
+            |kind: &u8| matches!(*kind, KIND_EMPTY | KIND_NUMBER | KIND_BOOL | KIND_ERROR);
+        kinds.iter().all(is_plain).then(|| Self {
+            kinds: kinds.to_vec(),
+            payloads: payloads.to_vec(),
+            texts: Vec::new(),
+        })
     }
 
     pub(super) const fn len(&self) -> usize {

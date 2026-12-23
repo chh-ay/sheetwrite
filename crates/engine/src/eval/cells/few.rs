@@ -18,7 +18,7 @@ impl<T> Few<T> {
         }
     }
 
-    pub(super) const fn as_mut_slice(&mut self) -> &mut [T] {
+    pub(in crate::eval) const fn as_mut_slice(&mut self) -> &mut [T] {
         match self {
             Self::One(entry) => std::slice::from_mut(entry),
             Self::Many(entries) => entries.as_mut_slice(),

@@ -4,6 +4,7 @@
 //! touches only that cell, and nothing is copied until a caller asks for the
 //! whole range as an `EvalMatrix`.
 
+use std::ops::Range;
 use std::rc::Rc;
 
 use crate::cells::{payload_num, payload_str_id, RawCells};
@@ -16,6 +17,7 @@ use crate::types::{
     KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING, LITERAL_KIND_BITS,
 };
 
+use super::cells::{CellsBuilder, ColumnValues, Few, Origin, BLOCK_ROWS};
 use super::clipped_range::ClippedRange;
 use super::matrix::{EvalMatrix, SPILL_MAX_BYTES};
 use super::not_loaded;
@@ -507,14 +509,63 @@ impl<'a> RangeView<'a> {
         self.check_text_budget(total)?;
 
         let literals = LiteralSources::new(self.data, self.depth);
-        let mut values = Vec::with_capacity(total);
-        for row in self.row_start..self.row_start + self.rows {
+        if self.rows == 1 {
+            let mut values = Vec::with_capacity(total);
             for column in self.col_start..self.col_start + self.columns {
+                self.check_loaded(self.row_start, column)?;
+                values.push(self.loaded_value(literals, self.row_start, column, pass));
+            }
+            return Ok(EvalMatrix::new(1, self.columns, values));
+        }
+
+        let size = Extent {
+            rows: self.rows,
+            columns: self.columns,
+        };
+        let mut cells = CellsBuilder::new(size, Origin::Array);
+        for first in (0..self.rows).step_by(BLOCK_ROWS) {
+            let count = BLOCK_ROWS.min(self.rows - first);
+            let start = self.row_start + first;
+            let rows = start..start + count;
+            let columns = match literals.and_then(|_| self.copied_columns(rows.clone())) {
+                Some(copied) => copied,
+                None => self.evaluated_columns(literals, rows, pass)?,
+            };
+            cells.push_columns(columns, count);
+        }
+        Ok(cells.finish().into())
+    }
+
+    /// `rows` of the sheet in the view's columns, or `None` when a cell there
+    /// can't be copied as it is stored.
+    fn copied_columns(&self, rows: Range<usize>) -> Option<Few<ColumnValues>> {
+        (self.col_start..self.col_start + self.columns)
+            .map(|column| {
+                let RawCells { kinds, payloads } =
+                    self.data.cells.dense_column(column)?.raw_slices();
+                ColumnValues::copied(&kinds[rows.clone()], &payloads[rows.clone()])
+            })
+            .collect()
+    }
+
+    /// `rows` of the sheet in the view's columns, read row by row.
+    fn evaluated_columns(
+        &self,
+        literals: Option<LiteralSources<'_>>,
+        rows: Range<usize>,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<Few<ColumnValues>, FormulaError> {
+        let mut columns: Few<ColumnValues> = (0..self.columns)
+            .map(|_| ColumnValues::with_capacity(rows.len()))
+            .collect();
+        for row in rows {
+            for (index, values) in columns.as_mut_slice().iter_mut().enumerate() {
+                let column = self.col_start + index;
                 self.check_loaded(row, column)?;
                 values.push(self.loaded_value(literals, row, column, pass));
             }
         }
-        Ok(EvalMatrix::new(self.rows, self.columns, values))
+        Ok(columns)
     }
 
     /// Out of line, so that [`Self::materialize`] stays small.

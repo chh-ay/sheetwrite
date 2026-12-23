@@ -3,6 +3,7 @@
 
 use std::cell::Cell;
 
+use crate::convert::flush_subnormal;
 use crate::types::{FormulaError, FormulaResult, Value};
 
 use super::super::shape::Extent;
@@ -132,6 +133,64 @@ struct Element<'c> {
     is_one_row: bool,
 }
 
+/// One column of an operand that holds only numbers.
+#[derive(Clone, Copy)]
+enum Numbers<'c> {
+    Each(&'c [u64]),
+    Same(f64),
+}
+
+impl Numbers<'_> {
+    #[inline]
+    fn at(self, row: usize) -> f64 {
+        match self {
+            Self::Each(payloads) => flush_subnormal(f64::from_bits(payloads[row])),
+            Self::Same(number) => number,
+        }
+    }
+}
+
+impl<'c> Element<'c> {
+    fn numbers(self, reads_booleans: bool) -> Option<Numbers<'c>> {
+        match self.rows {
+            RowsOfColumn::Cells(ColumnRows::Each(values)) if !self.is_one_row => {
+                values.numbers(reads_booleans).map(Numbers::Each)
+            }
+            RowsOfColumn::Cells(ColumnRows::Same(Value::Number(number))) if number.is_finite() => {
+                Some(Numbers::Same(*number))
+            }
+            RowsOfColumn::Cells(_) | RowsOfColumn::Counting(_) => None,
+        }
+    }
+}
+
+/// A shorter way to calculate where both operands are numbers. It gives what the
+/// calculation gives for any two values.
+#[derive(Clone, Copy)]
+pub(in crate::eval) struct OfNumbers<F> {
+    pub(in crate::eval) apply: F,
+    /// Whether `TRUE` and `FALSE` count as 1 and 0.
+    pub(in crate::eval) reads_booleans: bool,
+}
+
+impl<F: Fn(f64, f64) -> Value> OfNumbers<F> {
+    /// The first `count` results of two columns, or `None` when one of them
+    /// holds something else than numbers.
+    fn column(&self, columns: &[Element<'_>], count: usize) -> Option<ColumnValues> {
+        let [left, right] = columns else {
+            return None;
+        };
+        let left_numbers = left.numbers(self.reads_booleans)?;
+        let right_numbers = right.numbers(self.reads_booleans)?;
+
+        let mut values = ColumnValues::with_capacity(count);
+        for row in 0..count {
+            values.push((self.apply)(left_numbers.at(row), right_numbers.at(row)));
+        }
+        Some(values)
+    }
+}
+
 /// The operands' values at one place of the result.
 pub(in crate::eval) struct Elements<'e, 'c> {
     columns: &'e [Element<'c>],
@@ -237,12 +296,18 @@ impl<'c> OperandRows<'c> {
     fn written(
         &self,
         count: usize,
+        of_numbers: Option<&OfNumbers<impl Fn(f64, f64) -> Value>>,
         calculate: &mut impl FnMut(&Elements<'_, '_>) -> FormulaResult<Value>,
     ) -> FormulaResult<Few<ColumnValues>> {
         let has_read_count = Cell::new(false);
         let mut block = Few::new();
         for index in 0..self.distinct_columns {
             let columns = self.column(index);
+            if let Some(values) = of_numbers.and_then(|short| short.column(&columns, count)) {
+                block.push(values);
+                continue;
+            }
+
             let mut values = ColumnValues::with_capacity(count);
             for row in 0..count {
                 values.push(calculate(&Elements {
@@ -264,6 +329,18 @@ pub(in crate::eval) fn calculate_elements(
     operands: &[Source<'_>],
     size: Extent,
     repeats: Repeats,
+    calculate: impl FnMut(&Elements<'_, '_>) -> FormulaResult<Value>,
+) -> FormulaResult<Cells<'static>> {
+    let of_numbers = None::<OfNumbers<fn(f64, f64) -> Value>>;
+    calculate_pairs(operands, size, repeats, of_numbers, calculate)
+}
+
+/// [`calculate_elements`] with a shorter way for two columns of numbers.
+pub(in crate::eval) fn calculate_pairs(
+    operands: &[Source<'_>],
+    size: Extent,
+    repeats: Repeats,
+    of_numbers: Option<OfNumbers<impl Fn(f64, f64) -> Value>>,
     mut calculate: impl FnMut(&Elements<'_, '_>) -> FormulaResult<Value>,
 ) -> FormulaResult<Cells<'static>> {
     let mut result = CellsBuilder::new(size, Origin::Array);
@@ -284,7 +361,8 @@ pub(in crate::eval) fn calculate_elements(
             rows.count
         } else {
             let count = rows.count.min(BLOCK_ROWS);
-            result.push_columns(rows.written(count, &mut calculate)?, count);
+            let written = rows.written(count, of_numbers.as_ref(), &mut calculate)?;
+            result.push_columns(written, count);
             count
         };
     }
