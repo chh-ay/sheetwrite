@@ -455,7 +455,7 @@ const FAMILIES: &[Family] = &[
         names: securities::NAMES,
         module: Module::Finance,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: EVERY_TOOLPAK_ARGUMENT,
+        value_args: |id| securities::value_args(securities::Function::of(id)),
         evaluate: Some(scalar_hook!(securities_scalar: securities::evaluate)),
         evaluate_ast: None,
         array: None,
@@ -690,7 +690,6 @@ pub(crate) const QUARTILE_EXC_ID: u16 = known_id("QUARTILE.EXC");
 pub(crate) const REGEXEXTRACT_ID: u16 = known_id("REGEXEXTRACT");
 pub(crate) const REGEXREPLACE_ID: u16 = known_id("REGEXREPLACE");
 pub(crate) const REGEXTEST_ID: u16 = known_id("REGEXTEST");
-pub(super) const ACCRINT_ID: u16 = known_id("ACCRINT");
 const MODE_ID: u16 = known_id("MODE");
 const STDEV_ID: u16 = known_id("STDEV");
 const STDEVP_ID: u16 = known_id("STDEVP");

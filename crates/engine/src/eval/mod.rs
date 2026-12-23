@@ -1025,11 +1025,11 @@ impl CellStore {
     ) -> EvalResult {
         let mut values = FuncAccumulator::for_func(func);
         let keeps_errors = values.keeps_errors();
-        // An argument's error ends the collection; the list goes back for
-        // the next call either way.
         // An error in a later argument wins over a refused TRUE or FALSE:
         // `OCT2BIN(FALSE,#N/A)` is `#N/A`.
         let mut refuses_argument = false;
+        // An argument's error ends the collection; the list goes back for
+        // the next call either way.
         let collected = 'collect: {
             for argument in arguments {
                 // A number written in the call needs none of the checks below.

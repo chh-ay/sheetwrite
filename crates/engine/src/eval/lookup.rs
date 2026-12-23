@@ -12,6 +12,7 @@ use std::cmp::Ordering;
 use std::ops::Range;
 
 use crate::cells::{payload_num, CellStorage, RawCells};
+use crate::convert::u32_from_usize;
 use crate::sheet_handle::SheetHandle;
 use crate::types::{
     string_from_pool_ref, FormulaError, FormulaResult, StringStorage, Value, KIND_BOOL, KIND_ERROR,
@@ -1428,11 +1429,13 @@ pub(crate) fn lookup_result_extent(list: CellRange, results: CellRange) -> CellR
     } else {
         written
     };
-    let length = searched
-        .rows
-        .max(searched.columns)
-        .max(written.rows)
-        .max(written.columns) as u32;
+    let length = u32_from_usize(
+        searched
+            .rows
+            .max(searched.columns)
+            .max(written.rows)
+            .max(written.columns),
+    );
     if line.rows == 1 {
         sum_range_extent(results, 1, length)
     } else {
