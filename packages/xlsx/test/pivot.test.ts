@@ -388,6 +388,37 @@ describe("XLSX pivot tables", () => {
     expect(sheetNamed(await fromXlsxWorkbook(edited), "Report").pivots).toEqual([metadata_only]);
   });
 
+  it("leaves out a pivot whose source sheet is gone, and keeps the values it showed", async () => {
+    const distinct = pivot_on({
+      name: "Distinct products",
+      values: [{ field: 1, aggregation: "DISTINCTCOUNT" }],
+    });
+    const store = SheetwriteStore.fromSnapshot(authored([distinct]));
+    const shown = store.getPivotResult("report", distinct.id)?.cells ?? [];
+    const saved = await toXlsxWorkbook(store);
+    store.dispose();
+    const without_source = editParts(saved, {
+      "xl/workbook.xml": (xml) => xml.replace(/<sheet name="Data"[^>]*>/u, ""),
+    });
+    const { warnings, onWarning: on_warning } = collectWarnings();
+
+    const report = sheetNamed(
+      await fromXlsxWorkbook(without_source, { onWarning: on_warning }),
+      "Report",
+    );
+
+    expect(report.pivots).toBeUndefined();
+    const kept = report.cells.flatMap(({ cells }) => cells.map(({ value }) => value));
+    expect(shown).toHaveLength(10);
+    expect(kept).toEqual(shown.map((value) => ({ kind: "literal", value })));
+    expect(warnings).toContainEqual({
+      code: "unsupported-feature",
+      message:
+        "Pivot table Distinct products was left out because its source is not in the file; its cells keep their values",
+      sheet: "Report",
+    });
+  });
+
   it("gives each written cache its own x14 pivotCacheId, which slicer caches name", async () => {
     // A grouping of its own keeps the second pivot off the first one's cache.
     const second = pivot_on({

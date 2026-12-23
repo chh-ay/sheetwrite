@@ -1006,7 +1006,6 @@ export class GridImpl implements Grid {
   /** Set once the engine stopped; read-only stays on until the host recreates the grid. */
   private engine_failure: SheetwriteError | null = null;
   private readonly remove_engine_failure_listener: () => void;
-  /** Repaints with paint code that loaded after earlier frames (`lazy-paint.ts`). */
   private store_epoch = 0;
   private window_content_revision = 0;
   private source_sheet: SheetId | null = null;

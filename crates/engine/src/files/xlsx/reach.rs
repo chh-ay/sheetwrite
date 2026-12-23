@@ -1,8 +1,8 @@
-//! In Excel every sheet has 1,048,576 rows. Here a reference that starts past a sheet's last cell is
-//! `#REF!`, so a sheet has to reach as far as the formulas look.
+//! In Excel every sheet has 1,048,576 rows. Here a range that ends past a sheet's last cell is cut
+//! short, and a formula that counts its empty cells sees too few. So a sheet gets room as far as
+//! the formulas look.
 
 use super::sheet_size::{SheetSize, PLACES_MAX};
-use super::LoadProblem;
 use crate::calc::{SHEET_COLS, SHEET_ROWS};
 use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
@@ -19,26 +19,17 @@ pub(super) const BLANK_CELLS_MAX: usize = 2_000_000;
 
 /// The size that each sheet of the store needs for the formulas that read it.
 pub(super) struct Reach {
-    sheets: Vec<SheetReach>,
-}
-
-struct SheetReach {
-    size: SheetSize,
-    /// Whether a formula reads a cell so far away that the sheet would get too large.
-    is_exceeded: bool,
+    sizes: Vec<SheetSize>,
 }
 
 impl Reach {
     pub(super) fn of(formulas: &[Vec<LoadedFormula>], store: &CellStore) -> Self {
-        let sheets = store.sheets.iter().map(|sheet| SheetReach {
-            size: SheetSize {
-                rows: sheet.cells.row_count(),
-                columns: sheet.cells.n_cols(),
-            },
-            is_exceeded: false,
+        let sizes = store.sheets.iter().map(|sheet| SheetSize {
+            rows: sheet.cells.row_count(),
+            columns: sheet.cells.n_cols(),
         });
         let mut reach = Self {
-            sheets: sheets.collect(),
+            sizes: sizes.collect(),
         };
         let entries = formulas
             .iter()
@@ -60,26 +51,22 @@ impl Reach {
 
     /// Leaves out a cell that doesn't fit, so that nearer ones still get their room.
     fn extend(&mut self, sheet: SheetHandle, row: u32, column: u32) {
-        let Some(reach) = self.sheets.get_mut(sheet.index()) else {
+        let Some(size) = self.sizes.get_mut(sheet.index()) else {
             return;
         };
 
-        let mut size = reach.size;
-        size.reach(row, column);
-        if size.cells() <= PLACES_MAX {
-            reach.size = size;
-        } else {
-            reach.is_exceeded = true;
+        let mut reached = *size;
+        reached.reach(row, column);
+        if reached.cells() <= PLACES_MAX {
+            *size = reached;
         }
     }
 
-    pub(super) fn make_room(&self, store: &mut CellStore, problems: &mut Vec<LoadProblem>) {
-        for (sheet, reach) in SheetHandle::enumerate(self.sheets.iter()) {
-            let has_room = store.resize_rows(sheet.raw(), reach.size.rows)
-                && store.resize_columns(sheet.raw(), reach.size.columns);
-            if reach.is_exceeded || !has_room {
-                let name = store.tabs.names()[sheet].clone();
-                problems.push(LoadProblem::FarReference(name));
+    /// A sheet that can't grow stays as it is: its missing cells are empty.
+    pub(super) fn make_room(&self, store: &mut CellStore) {
+        for (sheet, size) in SheetHandle::enumerate(self.sizes.iter()) {
+            if store.resize_rows(sheet.raw(), size.rows) {
+                store.resize_columns(sheet.raw(), size.columns);
             }
         }
     }

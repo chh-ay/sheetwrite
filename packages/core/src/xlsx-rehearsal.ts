@@ -52,9 +52,15 @@ async function workbook_memory(
   try {
     const cells = new rehearsal.XlsxImport(file, filled_cells_max);
     const sizes = cells.sheetSizes();
+    const cell_counts = cells.cellCounts();
     const store = new rehearsal.CellStore();
     const handles = cells.sheetNames().map((name, sheet) => {
-      const handle = store.addSheet(sizes[2 * sheet + 1] ?? 0, sizes[2 * sheet] ?? 0);
+      // The count decides whether a sheet takes memory for its whole area, so the import gives it too.
+      const handle = store.addSheet(
+        sizes[2 * sheet + 1] ?? 0,
+        sizes[2 * sheet] ?? 0,
+        cell_counts[sheet],
+      );
       store.setSheetName(handle, name, name);
       return handle;
     });
