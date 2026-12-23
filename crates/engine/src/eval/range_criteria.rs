@@ -72,8 +72,7 @@ impl<'a, 'c, 'r> CriteriaRead<'a, 'c, 'r> {
     }
 
     /// The rows from `start` on that the same ranges store, as wide as the
-    /// widest of them. Out of line: two loops ask for it, once per strip.
-    #[inline(never)]
+    /// widest of them.
     fn strip(&self, start: usize) -> Option<Strip> {
         let shapes = || {
             self.readers()
@@ -239,7 +238,7 @@ struct Folded {
 }
 
 /// Whether two ranges are written with the same rows and columns.
-pub(super) const fn have_written_shape(left: CellRange, right: CellRange) -> bool {
+pub(super) const fn same_written_shape(left: CellRange, right: CellRange) -> bool {
     left.row_end - left.row_start == right.row_end - right.row_start
         && left.col_end - left.col_start == right.col_end - right.col_start
 }
@@ -641,6 +640,27 @@ mod tests {
 
         store.set_number(sheet, 3, 1, f64::INFINITY, 0);
         (store, sheet)
+    }
+
+    /// A range argument that is worked out twice doubles the time with every
+    /// level, so this formula would keep the test busy for minutes.
+    #[test]
+    fn a_formula_nested_in_range_arguments_is_worked_out_once() {
+        const LEVELS_OF_EACH: usize = 6;
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(3, 3);
+
+        let mut formula = "1".to_owned();
+        for _ in 0..LEVELS_OF_EACH {
+            formula = format!("COUNTIF(IF({formula}>5,A1:A2,B1:B2),1)");
+            formula = format!("SUMIF(IF({formula}>5,A1:A2,B1:B2),1)");
+            formula = format!("SUMIFS(IF({formula}>5,A1:A2,B1:B2),B1:B2,1)");
+            formula = format!("COUNTBLANK(IF({formula}>5,A1:A2,B1:B2))");
+        }
+        store.set_formula(sheet, 0, 2, &format!("={formula}"), 0);
+        store.recompute(sheet);
+
+        assert_eq!(shown(&store, sheet, 0, 2), "2");
     }
 
     fn formulas() -> Vec<String> {

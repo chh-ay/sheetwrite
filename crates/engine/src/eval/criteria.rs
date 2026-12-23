@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use crate::calc::{Ast, CmpOp, Func, SHEET_COLS, SHEET_ROWS};
 use crate::cells::RawCells;
-use crate::convert::f64_from_usize;
+use crate::convert::{f64_from_usize, u32_from_usize};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{
@@ -13,12 +13,13 @@ use crate::types::{
 };
 
 use super::argument::{Argument, Reference};
+use super::array::ast_produces_array;
 use super::clipped_range::{written_cells, ClippedRange};
 use super::info::{error_from_text, error_number};
-use super::matrix::{range_from_ast, EvalMatrix};
-use super::range_criteria::{have_written_shape, CriteriaFold, CriteriaRead};
+use super::matrix::EvalMatrix;
+use super::range_criteria::{same_written_shape, CriteriaFold, CriteriaRead};
 use super::range_reader::RangeReader;
-use super::value::{read_number, NumberBand};
+use super::value::{number_from_value, read_number, NumberBand};
 use super::wildcard::Wildcard;
 use super::{EvalAt, EvalPass};
 use sheetwrite_base::compare_texts;
@@ -508,6 +509,36 @@ fn matched_rows<'a>(
         })
 }
 
+/// A range argument of a criteria function.
+enum CriteriaRange {
+    /// Read in place.
+    Reference(CellRange),
+    Array(EvalMatrix),
+}
+
+impl CriteriaRange {
+    /// Rows and columns, of a reference as the formula writes it.
+    fn size(&self) -> (u32, u32) {
+        match self {
+            Self::Reference(range) => (
+                range.row_end - range.row_start + 1,
+                range.col_end - range.col_start + 1,
+            ),
+            Self::Array(matrix) => (u32_from_usize(matrix.rows), u32_from_usize(matrix.columns)),
+        }
+    }
+}
+
+/// A criteria function and its arguments, each worked out once.
+struct CriteriaCall {
+    fold: CriteriaFold,
+    /// The range to sum or take the extreme of, when it isn't the criteria range.
+    values: Option<CriteriaRange>,
+    criteria: Vec<(CriteriaRange, Criterion)>,
+    /// See [`CriteriaRead::value_first`].
+    value_first: bool,
+}
+
 impl CellStore {
     fn eval_criterion(
         &self,
@@ -519,94 +550,63 @@ impl CellStore {
         Criterion::parse_argument(self.eval_ast(ast, sheet, pass, depth + 1))
     }
 
-    /// Walks the criteria functions over their ranges instead of
-    /// materializing them. `None` keeps the materialized path, which also
-    /// handles computed arguments, missing arguments and dynamic arrays.
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "functions outside this family are left to the caller; listing the 200 other Func variants adds nothing"
-    )]
-    fn streamed_criteria(
-        &self,
-        func: Func,
-        arguments: &[Ast],
-        at: EvalAt,
-        pass: &mut EvalPass<'_>,
-    ) -> Option<EvalResult> {
-        let EvalAt { sheet, depth } = at;
-        match func {
-            Func::CountIf => self.streamed_count_if(arguments, sheet, pass, depth),
-            Func::CountIfs => self.streamed_count_ifs(arguments, sheet, pass, depth),
-            Func::SumIf | Func::AverageIf => self.streamed_sum_if(func, arguments, at, pass),
-            Func::SumIfs | Func::AverageIfs | Func::MaxIfs | Func::MinIfs => {
-                self.streamed_sum_ifs_or_extreme(func, arguments, at, pass)
-            }
-            _ => None,
-        }
-    }
-
-    /// `COUNTBLANK` of a reference: its empty cells and its cells with empty text,
-    /// which `COUNTIF(range,"")` counts too. `None` for any other argument.
-    pub(super) fn count_blank_range(
-        &self,
-        arguments: &[Ast],
-        at: EvalAt,
-        pass: &mut EvalPass<'_>,
-    ) -> Option<EvalResult> {
-        let [argument] = arguments else {
-            return None;
-        };
-        let range = self.criteria_range(argument, at.sheet, pass, at.depth)?;
-        let empty = Value::Text("".into());
-        Some(
-            Criterion::parse_argument(empty)
-                .and_then(|criterion| self.count_range(range, &criterion, at.depth + 1, pass))
-                .unwrap_or_else(Value::Error),
-        )
-    }
-
-    /// The range that a criteria function reads: a written one, or the one that
-    /// a function such as `OFFSET` gives.
+    /// One range argument. The caller works each argument out once: formulas
+    /// nested in it would take twice as long with every level otherwise.
     fn criteria_range(
         &self,
-        ast: &Ast,
-        sheet: SheetHandle,
+        argument: &Ast,
+        at: EvalAt,
         pass: &mut EvalPass<'_>,
-        depth: usize,
-    ) -> Option<CellRange> {
-        let written = range_from_ast(ast, self.name_scope(sheet));
-        if written.is_some() {
-            return written;
-        }
-
-        let at = EvalAt::new(sheet, depth + 1);
-        if !self.gives_reference(ast, at, pass) {
-            return None;
-        }
-        match self.eval_argument(ast, at, pass) {
-            Argument::Reference(Reference::Range(range)) => Some(range),
-            Argument::Reference(Reference::Union(_)) | Argument::Array(_) | Argument::Value(_) => {
-                None
-            }
-        }
+    ) -> Result<CriteriaRange, FormulaError> {
+        let evaluated = self.eval_argument(argument, at.deeper(), pass);
+        self.criteria_range_of(argument, evaluated, at, pass)
     }
 
-    fn streamed_count_if(
+    /// The range that `argument` gave. One value stands for an array only where
+    /// the argument can give one, as in `IF(A1>5,A1:A9,1)`.
+    fn criteria_range_of(
+        &self,
+        argument: &Ast,
+        evaluated: Argument,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<CriteriaRange, FormulaError> {
+        match evaluated {
+            Argument::Reference(Reference::Range(range)) => {
+                return Ok(CriteriaRange::Reference(range))
+            }
+            Argument::Value(Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank)
+                if !ast_produces_array(argument, pass.shapes(self.name_scope(at.sheet))) =>
+            {
+                return Err(FormulaError::Value)
+            }
+            Argument::Reference(Reference::Union(_)) | Argument::Array(_) | Argument::Value(_) => {}
+        }
+
+        self.argument_matrix(evaluated, at, pass)
+            .map(CriteriaRange::Array)
+    }
+
+    /// The pairs of a range and its criterion in `arguments`.
+    fn criteria_pairs(
         &self,
         arguments: &[Ast],
-        sheet: SheetHandle,
+        at: EvalAt,
         pass: &mut EvalPass<'_>,
-        depth: usize,
-    ) -> Option<EvalResult> {
-        if arguments.len() != 2 {
-            return None;
-        }
-        let range = self.criteria_range(&arguments[0], sheet, pass, depth)?;
-        Some(
-            self.eval_criterion(&arguments[1], sheet, pass, depth + 1)
-                .and_then(|criterion| self.count_range(range, &criterion, depth + 1, pass))
-                .unwrap_or_else(Value::Error),
-        )
+    ) -> Result<Vec<(CriteriaRange, Criterion)>, FormulaError> {
+        let (pairs, []) = arguments.as_chunks::<2>() else {
+            return Err(FormulaError::Value);
+        };
+
+        pairs
+            .iter()
+            .map(|[range, criterion]| {
+                Ok((
+                    self.criteria_range(range, at, pass)?,
+                    self.eval_criterion(criterion, at.sheet, pass, at.depth + 1)?,
+                ))
+            })
+            .collect()
     }
 
     /// The cells of `range` that match one criterion.
@@ -685,150 +685,106 @@ impl CellStore {
         Some(f64_from_usize(count) + unread)
     }
 
-    fn streamed_count_ifs(
+    fn fold_criteria(
         &self,
-        arguments: &[Ast],
-        sheet: SheetHandle,
-        pass: &mut EvalPass<'_>,
-        depth: usize,
-    ) -> Option<EvalResult> {
-        if arguments.is_empty() || !arguments.len().is_multiple_of(2) {
-            return None;
-        }
-        let mut readers = Vec::with_capacity(arguments.len().div_euclid(2));
-        let mut criteria = Vec::with_capacity(arguments.len().div_euclid(2));
-        for pair in arguments.as_chunks::<2>().0 {
-            let range = self.criteria_range(&pair[0], sheet, pass, depth)?;
-            let reader = match RangeReader::new(self, range, depth + 1) {
-                Ok(reader) => reader,
-                Err(error) => return Some(Value::Error(error)),
-            };
-            if readers
-                .first()
-                .is_some_and(|first: &RangeReader<'_>| !have_written_shape(first.written(), range))
-            {
-                return Some(Value::Error(FormulaError::Value));
-            }
-            let criterion = match self.eval_criterion(&pair[1], sheet, pass, depth + 1) {
-                Ok(criterion) => criterion,
-                Err(error) => return Some(Value::Error(error)),
-            };
-            readers.push(reader);
-            criteria.push(criterion);
-        }
-        let mut pairs: Vec<_> = readers.into_iter().zip(&criteria).collect();
-        Some(
-            CriteriaRead {
-                fold: CriteriaFold::Count,
-                values: None,
-                criteria: &mut pairs,
-                value_first: false,
-            }
-            .finish(self, pass),
-        )
-    }
-
-    fn streamed_sum_if(
-        &self,
-        func: Func,
-        arguments: &[Ast],
+        call: CriteriaCall,
         at: EvalAt,
         pass: &mut EvalPass<'_>,
-    ) -> Option<EvalResult> {
-        let EvalAt { sheet, depth } = at;
-        if !(2..=3).contains(&arguments.len()) {
-            return None;
+    ) -> Result<EvalResult, FormulaError> {
+        if let Some(result) = self.fold_references(&call, at, pass)? {
+            return Ok(result);
         }
-        let criteria_range = self.criteria_range(&arguments[0], sheet, pass, depth)?;
-        let criteria_reader = match RangeReader::new(self, criteria_range, depth + 1) {
-            Ok(reader) => reader,
-            Err(error) => return Some(Value::Error(error)),
-        };
-        let criterion = match self.eval_criterion(&arguments[1], sheet, pass, depth + 1) {
-            Ok(criterion) => criterion,
-            Err(error) => return Some(Value::Error(error)),
-        };
-        let value_range = match arguments.get(2) {
-            Some(ast) => sum_range_extent(
-                self.criteria_range(ast, sheet, pass, depth)?,
-                criteria_range.row_end - criteria_range.row_start + 1,
-                criteria_range.col_end - criteria_range.col_start + 1,
-            ),
-            None => criteria_range,
-        };
-        let mut value_reader = match RangeReader::new(self, value_range, depth + 1) {
-            Ok(reader) => reader,
-            Err(error) => return Some(Value::Error(error)),
-        };
-        if !have_written_shape(criteria_range, value_range) {
-            return Some(Value::Error(FormulaError::Value));
-        }
-        Some(
-            CriteriaRead {
-                fold: CriteriaFold::Sum {
-                    average: func == Func::AverageIf,
-                },
-                values: Some(&mut value_reader),
-                criteria: &mut [(criteria_reader, &criterion)],
-                value_first: false,
-            }
-            .finish(self, pass),
-        )
+
+        self.fold_arrays(call, at, pass)
     }
 
-    fn streamed_sum_ifs_or_extreme(
+    /// Reads the ranges in place, `None` when one of them is an array.
+    fn fold_references(
         &self,
-        func: Func,
-        arguments: &[Ast],
+        call: &CriteriaCall,
         at: EvalAt,
         pass: &mut EvalPass<'_>,
-    ) -> Option<EvalResult> {
-        let EvalAt { sheet, depth } = at;
-        if arguments.len() < 3 || arguments.len().is_multiple_of(2) {
-            return None;
-        }
-        let value_range = self.criteria_range(&arguments[0], sheet, pass, depth)?;
-        let mut value_reader = match RangeReader::new(self, value_range, depth + 1) {
-            Ok(reader) => reader,
-            Err(error) => return Some(Value::Error(error)),
+    ) -> Result<Option<EvalResult>, FormulaError> {
+        let reader = |range: &CriteriaRange| match range {
+            CriteriaRange::Reference(area) => RangeReader::new(self, *area, at.depth + 1).map(Some),
+            CriteriaRange::Array(_) => Ok(None),
         };
-        let mut readers = Vec::with_capacity((arguments.len() - 1).div_euclid(2));
-        let mut criteria = Vec::with_capacity((arguments.len() - 1).div_euclid(2));
-        for pair in arguments[1..].as_chunks::<2>().0 {
-            let range = self.criteria_range(&pair[0], sheet, pass, depth)?;
-            let reader = match RangeReader::new(self, range, depth + 1) {
-                Ok(reader) => reader,
-                Err(error) => return Some(Value::Error(error)),
+
+        let mut criteria = Vec::with_capacity(call.criteria.len());
+        for (range, criterion) in &call.criteria {
+            let Some(criteria_reader) = reader(range)? else {
+                return Ok(None);
             };
-            if !have_written_shape(value_range, range) {
-                return Some(Value::Error(FormulaError::Value));
-            }
-            let criterion = match self.eval_criterion(&pair[1], sheet, pass, depth + 1) {
-                Ok(criterion) => criterion,
-                Err(error) => return Some(Value::Error(error)),
-            };
-            readers.push(reader);
-            criteria.push(criterion);
+            criteria.push((criteria_reader, criterion));
         }
-        let fold = if matches!(func, Func::MaxIfs | Func::MinIfs) {
-            CriteriaFold::Extreme {
-                maximum: func == Func::MaxIfs,
-            }
-        } else {
-            CriteriaFold::Sum {
-                average: func == Func::AverageIfs,
+        let Some((first, _)) = call.criteria.first() else {
+            return Err(FormulaError::Value);
+        };
+
+        let mut values = match call.fold {
+            CriteriaFold::Count => None,
+            CriteriaFold::Sum { .. } | CriteriaFold::Extreme { .. } => {
+                let Some(value_reader) = reader(call.values.as_ref().unwrap_or(first))? else {
+                    return Ok(None);
+                };
+                Some(value_reader)
             }
         };
-        let mut pairs: Vec<_> = readers.into_iter().zip(&criteria).collect();
-        Some(
-            CriteriaRead {
-                fold,
-                values: Some(&mut value_reader),
-                criteria: &mut pairs,
-                value_first: true,
+
+        let written = values.as_ref().unwrap_or(&criteria[0].0).written();
+        if criteria
+            .iter()
+            .any(|(range, _)| !same_written_shape(range.written(), written))
+        {
+            return Err(FormulaError::Value);
+        }
+
+        let read = CriteriaRead {
+            fold: call.fold,
+            values: values.as_mut(),
+            criteria: &mut criteria,
+            value_first: call.value_first,
+        };
+        Ok(Some(read.finish(self, pass)))
+    }
+
+    fn fold_arrays(
+        &self,
+        call: CriteriaCall,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<EvalResult, FormulaError> {
+        let mut matrix = |range: CriteriaRange| match range {
+            CriteriaRange::Reference(area) => self.eval_range_matrix(area, pass, at.depth + 1),
+            CriteriaRange::Array(array) => Ok(array),
+        };
+        let values = call.values.map(&mut matrix).transpose()?;
+        let ranges: Vec<_> = call
+            .criteria
+            .into_iter()
+            .map(|(range, criterion)| Ok((matrix(range)?, criterion)))
+            .collect::<Result<_, FormulaError>>()?;
+
+        let criteria: Vec<_> = ranges
+            .iter()
+            .map(|(range, criterion)| (range, criterion))
+            .collect();
+        let folded = match (&values, criteria.first()) {
+            (Some(value_range), _) => value_range,
+            (None, Some((first, _))) => first,
+            (None, None) => return Err(FormulaError::Value),
+        };
+        if criteria.iter().any(|(range, _)| !range.same_shape(folded)) {
+            return Err(FormulaError::Value);
+        }
+
+        Ok(match call.fold {
+            CriteriaFold::Count => {
+                Value::number(f64_from_usize(matched_rows(folded, &criteria).count()))
             }
-            .finish(self, pass),
-        )
+            CriteriaFold::Sum { average } => aggregate_if(folded, &criteria, average),
+            CriteriaFold::Extreme { maximum } => extreme_if(folded, &criteria, maximum),
+        })
     }
 
     #[inline(never)]
@@ -843,21 +799,58 @@ impl CellStore {
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> EvalResult {
-        if let Some(result) = self.streamed_criteria(func, arguments, at, pass) {
-            return result;
-        }
         let result = match func {
+            Func::CountBlank => self.count_blank(arguments, at, pass),
             Func::CountIf => self.count_if(arguments, at, pass),
             Func::CountIfs => self.count_ifs(arguments, at, pass),
-            Func::SumIf | Func::AverageIf => {
-                self.sum_if(arguments, at, pass, func == Func::AverageIf)
+            Func::SumIf => self.sum_if(arguments, at, pass, false),
+            Func::AverageIf => self.sum_if(arguments, at, pass, true),
+            Func::SumIfs => {
+                self.fold_ifs(CriteriaFold::Sum { average: false }, arguments, at, pass)
             }
-            Func::SumIfs | Func::AverageIfs | Func::MaxIfs | Func::MinIfs => {
-                self.aggregate_ifs(func, arguments, at, pass)
+            Func::AverageIfs => {
+                self.fold_ifs(CriteriaFold::Sum { average: true }, arguments, at, pass)
             }
+            Func::MaxIfs => {
+                self.fold_ifs(CriteriaFold::Extreme { maximum: true }, arguments, at, pass)
+            }
+            Func::MinIfs => self.fold_ifs(
+                CriteriaFold::Extreme { maximum: false },
+                arguments,
+                at,
+                pass,
+            ),
             _ => Err(FormulaError::Value),
         };
         result.unwrap_or_else(Value::Error)
+    }
+
+    /// `COUNTBLANK(range)`: the empty cells and those with empty text, which
+    /// `COUNTIF(range,"")` counts too. It alone takes several areas.
+    fn count_blank(
+        &self,
+        arguments: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<EvalResult, FormulaError> {
+        let [argument] = arguments else {
+            return Err(FormulaError::Value);
+        };
+        let criterion = Criterion::parse_argument(Value::Text("".into()))?;
+
+        match self.eval_argument(argument, at.deeper(), pass) {
+            Argument::Reference(Reference::Union(areas)) => areas
+                .into_iter()
+                .try_fold(0.0, |total, area| {
+                    let count = self.count_range(area, &criterion, at.depth + 1, pass)?;
+                    Ok(total + number_from_value(&count)?)
+                })
+                .map(Value::number),
+            evaluated => {
+                let range = self.criteria_range_of(argument, evaluated, at, pass)?;
+                self.count_matching(range, criterion, at, pass)
+            }
+        }
     }
 
     /// COUNTIF(range, criterion).
@@ -866,20 +859,33 @@ impl CellStore {
         arguments: &[Ast],
         at: EvalAt,
         pass: &mut EvalPass<'_>,
-    ) -> Result<Value, FormulaError> {
-        let EvalAt { sheet, depth } = at;
-        if arguments.len() != 2 {
+    ) -> Result<EvalResult, FormulaError> {
+        let [argument, condition] = arguments else {
             return Err(FormulaError::Value);
+        };
+        let range = self.criteria_range(argument, at, pass)?;
+        let criterion = self.eval_criterion(condition, at.sheet, pass, at.depth + 1)?;
+        self.count_matching(range, criterion, at, pass)
+    }
+
+    fn count_matching(
+        &self,
+        range: CriteriaRange,
+        criterion: Criterion,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<EvalResult, FormulaError> {
+        if let CriteriaRange::Reference(area) = range {
+            return self.count_range(area, &criterion, at.depth + 1, pass);
         }
-        let range = self.eval_matrix_arg(&arguments[0], sheet, pass, depth + 1)?;
-        let criterion = self.eval_criterion(&arguments[1], sheet, pass, depth + 1)?;
-        Ok(Value::number(
-            range
-                .values
-                .iter()
-                .filter(|value| criterion.matches(value))
-                .count() as f64,
-        ))
+
+        let call = CriteriaCall {
+            fold: CriteriaFold::Count,
+            values: None,
+            criteria: vec![(range, criterion)],
+            value_first: false,
+        };
+        self.fold_arrays(call, at, pass)
     }
 
     /// COUNTIFS(range, criterion, ...): ranges of one shape, counted where
@@ -889,34 +895,14 @@ impl CellStore {
         arguments: &[Ast],
         at: EvalAt,
         pass: &mut EvalPass<'_>,
-    ) -> Result<Value, FormulaError> {
-        let EvalAt { sheet, depth } = at;
-        if arguments.is_empty() || !arguments.len().is_multiple_of(2) {
-            return Err(FormulaError::Value);
-        }
-        let mut ranges = Vec::with_capacity(arguments.len().div_euclid(2));
-        let mut criteria = Vec::with_capacity(arguments.len().div_euclid(2));
-        for pair in arguments.as_chunks::<2>().0 {
-            let range = self.eval_matrix_arg(&pair[0], sheet, pass, depth + 1)?;
-            if ranges
-                .first()
-                .is_some_and(|first: &EvalMatrix| !first.same_shape(&range))
-            {
-                return Err(FormulaError::Value);
-            }
-            let criterion = self.eval_criterion(&pair[1], sheet, pass, depth + 1)?;
-            ranges.push(range);
-            criteria.push(criterion);
-        }
-        let count = (0..ranges[0].values.len())
-            .filter(|&index| {
-                ranges
-                    .iter()
-                    .zip(&criteria)
-                    .all(|(range, criterion)| criterion.matches(&range.values[index]))
-            })
-            .count();
-        Ok(Value::number(count as f64))
+    ) -> Result<EvalResult, FormulaError> {
+        let call = CriteriaCall {
+            fold: CriteriaFold::Count,
+            values: None,
+            criteria: self.criteria_pairs(arguments, at, pass)?,
+            value_first: false,
+        };
+        self.fold_criteria(call, at, pass)
     }
 
     /// SUMIF or `AVERAGEIF(range, criterion, [sum_range])`. A sum range given
@@ -927,75 +913,52 @@ impl CellStore {
         arguments: &[Ast],
         at: EvalAt,
         pass: &mut EvalPass<'_>,
-        is_average: bool,
-    ) -> Result<Value, FormulaError> {
-        let EvalAt { sheet, depth } = at;
-        if !(2..=3).contains(&arguments.len()) {
-            return Err(FormulaError::Value);
-        }
-        let criteria_range = self.eval_matrix_arg(&arguments[0], sheet, pass, depth + 1)?;
-        let criterion = self.eval_criterion(&arguments[1], sheet, pass, depth + 1)?;
-        let sum_range = match arguments.get(2) {
-            Some(ast) => Some(match range_from_ast(ast, self.name_scope(sheet)) {
-                Some(range) => {
-                    let (rows, columns) =
-                        match range_from_ast(&arguments[0], self.name_scope(sheet)) {
-                            Some(criteria) => (
-                                criteria.row_end - criteria.row_start + 1,
-                                criteria.col_end - criteria.col_start + 1,
-                            ),
-                            None => (criteria_range.rows as u32, criteria_range.columns as u32),
-                        };
-                    let extent = sum_range_extent(range, rows, columns);
-                    self.eval_range_matrix(extent, pass, depth + 1)?
+        average: bool,
+    ) -> Result<EvalResult, FormulaError> {
+        let (pair, sum_range) = match arguments {
+            [_, _] => (arguments, None),
+            [pair @ .., sum_range] if pair.len() == 2 => (pair, Some(sum_range)),
+            _ => return Err(FormulaError::Value),
+        };
+        let criteria = self.criteria_pairs(pair, at, pass)?;
+        let (rows, columns) = criteria[0].0.size();
+
+        let values = match sum_range {
+            Some(argument) => Some(match self.criteria_range(argument, at, pass)? {
+                CriteriaRange::Reference(range) => {
+                    CriteriaRange::Reference(sum_range_extent(range, rows, columns))
                 }
-                None => self.eval_matrix_arg(ast, sheet, pass, depth + 1)?,
+                array @ CriteriaRange::Array(_) => array,
             }),
             None => None,
         };
-        // Without a sum range the criteria range is summed: borrowed, not
-        // copied, so a text cell costs no reference count.
-        let value_range = sum_range.as_ref().unwrap_or(&criteria_range);
-        if !criteria_range.same_shape(value_range) {
-            return Err(FormulaError::Value);
-        }
-        Ok(aggregate_if(
-            value_range,
-            &[(&criteria_range, &criterion)],
-            is_average,
-        ))
+        let call = CriteriaCall {
+            fold: CriteriaFold::Sum { average },
+            values,
+            criteria,
+            value_first: false,
+        };
+        self.fold_criteria(call, at, pass)
     }
 
     /// SUMIFS, AVERAGEIFS, MAXIFS or MINIFS(values, range, criterion, ...):
     /// every range the shape of the values.
-    fn aggregate_ifs(
+    fn fold_ifs(
         &self,
-        func: Func,
+        fold: CriteriaFold,
         arguments: &[Ast],
         at: EvalAt,
         pass: &mut EvalPass<'_>,
-    ) -> Result<Value, FormulaError> {
-        let EvalAt { sheet, depth } = at;
-        if arguments.len() < 3 || arguments.len().is_multiple_of(2) {
+    ) -> Result<EvalResult, FormulaError> {
+        let [value_range, pairs @ ..] = arguments else {
             return Err(FormulaError::Value);
-        }
-        let value_range = self.eval_matrix_arg(&arguments[0], sheet, pass, depth + 1)?;
-        let mut ranges = Vec::with_capacity((arguments.len() - 1).div_euclid(2));
-        let mut criteria = Vec::with_capacity((arguments.len() - 1).div_euclid(2));
-        for pair in arguments[1..].as_chunks::<2>().0 {
-            let range = self.eval_matrix_arg(&pair[0], sheet, pass, depth + 1)?;
-            if !value_range.same_shape(&range) {
-                return Err(FormulaError::Value);
-            }
-            let criterion = self.eval_criterion(&pair[1], sheet, pass, depth + 1)?;
-            ranges.push(range);
-            criteria.push(criterion);
-        }
-        let pairs: Vec<_> = ranges.iter().zip(&criteria).collect();
-        Ok(if matches!(func, Func::MaxIfs | Func::MinIfs) {
-            extreme_if(&value_range, &pairs, func == Func::MaxIfs)
-        } else {
-            aggregate_if(&value_range, &pairs, func == Func::AverageIfs)
-        })
+        };
+        let call = CriteriaCall {
+            fold,
+            values: Some(self.criteria_range(value_range, at, pass)?),
+            criteria: self.criteria_pairs(pairs, at, pass)?,
+            value_first: true,
+        };
+        self.fold_criteria(call, at, pass)
     }
 }

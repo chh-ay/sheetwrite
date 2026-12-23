@@ -954,11 +954,9 @@ impl CellStore {
             | Func::AverageIfs
             | Func::AverageIf
             | Func::MaxIfs
-            | Func::MinIfs => return self.eval_criteria_family(func, arguments, at.deeper(), pass),
-            Func::CountBlank => {
-                if let Some(count) = self.count_blank_range(arguments, at.deeper(), pass) {
-                    return count;
-                }
+            | Func::MinIfs
+            | Func::CountBlank => {
+                return self.eval_criteria_family(func, arguments, at.deeper(), pass)
             }
             Func::Lookup => return self.eval_vector_lookup(arguments, sheet, pass, depth + 1),
             Func::Index

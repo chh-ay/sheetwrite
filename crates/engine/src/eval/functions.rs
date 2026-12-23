@@ -141,11 +141,11 @@ impl FuncAccumulator {
 
 impl FuncAccumulator {
     /// The accumulator for a call of `func`, filling a kept argument list
-    /// (`ARGUMENT_LISTS`); [`Self::finish_call`] returns it. COUNT, COUNTA
-    /// and COUNTBLANK keep error values to skip or count, and some analysis
-    /// functions to choose among; every other call stops at the first error.
+    /// (`ARGUMENT_LISTS`); [`Self::finish_call`] returns it. COUNT and COUNTA
+    /// keep error values to skip or count, and some analysis functions to
+    /// choose among; every other call stops at the first error.
     pub(super) fn for_func(func: Func) -> Self {
-        let keeps_errors = matches!(func, Func::Count | Func::CountA | Func::CountBlank)
+        let keeps_errors = matches!(func, Func::Count | Func::CountA)
             || matches!(func, Func::Analysis(id) if super::analysis::keeps_errors(id));
 
         Self::new(keeps_errors, take_argument_list())
@@ -496,7 +496,6 @@ pub(super) fn apply_func_inline(func: Func, values: &FuncAccumulator) -> EvalRes
         | Func::Correl
         | Func::CovarianceS
         | Func::CovarianceP
-        | Func::CountBlank
         | Func::MaxIfs
         | Func::MinIfs
         | Func::AverageA

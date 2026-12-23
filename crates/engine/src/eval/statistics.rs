@@ -5,7 +5,7 @@ use crate::convert::{excel_integer, f64_from_usize};
 use crate::types::{EvalResult, FormulaError, Value, MAX_FUNCTION_ARGS, RANGE_CELL_LIMIT};
 
 use super::criteria::Criterion;
-use super::functions::{require_arity, FuncAccumulator, FuncValue};
+use super::functions::{require_arity, FuncAccumulator};
 use super::paired_sums::{check_lone_value, PairedSums};
 use super::statistic_args::StatisticArgs;
 use super::value::{aggregate_number, number_from_value};
@@ -77,7 +77,6 @@ impl NumberStatistic {
 
 enum Statistic {
     Numbers(NumberStatistic),
-    CountBlank,
     ConditionalExtreme { maximum: bool },
     CountedAverage,
     CountedExtreme { maximum: bool },
@@ -109,7 +108,6 @@ const fn statistic(func: Func) -> Option<Statistic> {
         Func::CovarianceP => {
             Statistic::Numbers(NumberStatistic::Paired(PairedKind::PopulationCovariance))
         }
-        Func::CountBlank => Statistic::CountBlank,
         Func::MaxIfs => Statistic::ConditionalExtreme { maximum: true },
         Func::MinIfs => Statistic::ConditionalExtreme { maximum: false },
         Func::AverageA => Statistic::CountedAverage,
@@ -127,8 +125,7 @@ pub(super) const fn number_statistic(func: Func) -> Option<NumberStatistic> {
     match statistic(func) {
         Some(Statistic::Numbers(statistic)) => Some(statistic),
         Some(
-            Statistic::CountBlank
-            | Statistic::ConditionalExtreme { .. }
+            Statistic::ConditionalExtreme { .. }
             | Statistic::CountedAverage
             | Statistic::CountedExtreme { .. }
             | Statistic::CountedVariance(_),
@@ -143,7 +140,6 @@ pub(super) fn apply(func: Func, values: &FuncAccumulator) -> Option<EvalResult> 
             statistic,
             &mut StatisticArgs::from_accumulator(values, statistic.is_paired()),
         ),
-        Statistic::CountBlank => count_blank(values),
         Statistic::ConditionalExtreme { maximum } => conditional_extreme(values, maximum),
         Statistic::CountedAverage => aggregate_result(counted_average(values)),
         Statistic::CountedExtreme { maximum } => aggregate_result(counted_extreme(values, maximum)),
@@ -543,32 +539,6 @@ fn paired_result(values: &StatisticArgs, kind: PairedKind) -> Result<f64, Formul
         values.paired(1).iter().copied(),
     )?;
     kind.result(&sums)
-}
-
-/// COUNTBLANK: the empty cells and empty text of its range. An error cell is
-/// a value that is not blank. A value written as the argument, which Excel
-/// refuses at entry since the argument must be a range, is `#VALUE!`, as
-/// ROW and COUNTIF give for one.
-fn count_blank(values: &FuncAccumulator) -> Value {
-    if let Err(error) = require_arity(values, 1, 1) {
-        return Value::Error(error);
-    }
-    let entries = values.arg(0).unwrap_or_default();
-    if let [FuncValue {
-        from_range: false, ..
-    }] = entries
-    {
-        return Value::Error(FormulaError::Value);
-    }
-    Value::number(
-        entries
-            .iter()
-            .filter(|entry| {
-                matches!(entry.value, Value::Blank)
-                    || matches!(&entry.value, Value::Text(text) if text.is_empty())
-            })
-            .count() as f64,
-    )
 }
 
 fn conditional_extreme(values: &FuncAccumulator, maximum: bool) -> Value {

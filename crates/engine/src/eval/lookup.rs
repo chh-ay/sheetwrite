@@ -838,7 +838,7 @@ impl CellStore {
     }
 
     /// The values of an evaluated argument. One value is a 1 × 1 array.
-    fn argument_matrix(
+    pub(super) fn argument_matrix(
         &self,
         argument: Argument,
         at: EvalAt,
