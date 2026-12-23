@@ -1319,7 +1319,7 @@ impl CellStore {
             pass,
         )?;
         let written = list.written();
-        let WrittenShape { rows, columns } = written;
+        let WrittenShape { rows, columns, .. } = written;
         let is_vector = written.is_vector();
 
         if !is_vector && arguments.len() == 3 {

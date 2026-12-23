@@ -71,7 +71,7 @@ impl CriteriaRead<'_, '_, '_> {
     /// Ranges can reach past what their sheets store, each a different way. The
     /// walk covers the most rows and columns that one of them stores; past
     /// those, every cell of every range is empty and is only counted.
-    pub(super) fn finish(mut self, store: &CellStore, pass: &mut EvalPass<'_>) -> EvalResult {
+    pub(super) fn finish(self, store: &CellStore, pass: &mut EvalPass<'_>) -> EvalResult {
         let Some((first, _)) = self.criteria.first() else {
             return Value::Error(FormulaError::Value);
         };
@@ -84,14 +84,12 @@ impl CriteriaRead<'_, '_, '_> {
         let (rows, columns) = stored.fold((0, 0), |(rows, columns), shape| {
             (shape.0.max(rows), shape.1.max(columns))
         });
-        let cells = rows * columns;
-
         let counts_empty = self
             .criteria
             .iter()
             .all(|(_, one)| one.matches(&Value::Blank));
         let unread = if counts_empty {
-            written_cells(written) - f64_from_usize(cells)
+            written_cells(written) - f64_from_usize(rows * columns)
         } else {
             0.0
         };
@@ -107,6 +105,19 @@ impl CriteriaRead<'_, '_, '_> {
             }
         }
 
+        self.walk((rows, columns), unread, pass)
+    }
+
+    /// Folds `rows` and `columns` from the start of every range cell by cell.
+    /// `unread` empty cells that match come on top of the count.
+    fn walk(
+        mut self,
+        (rows, columns): (usize, usize),
+        unread: f64,
+        pass: &mut EvalPass<'_>,
+    ) -> EvalResult {
+        let cells = rows * columns;
+
         if cells > 0 {
             let values = self.values.iter_mut().map(|reader| &mut **reader);
             let criteria = self.criteria.iter_mut().map(|(reader, _)| reader);
@@ -114,10 +125,12 @@ impl CriteriaRead<'_, '_, '_> {
                 .chain(values)
                 .for_each(|reader| reader.cover(rows, columns));
         }
+
         let mut count = unread;
         let mut sums = IfSum::new();
         let mut extremes =
             IfExtreme::new(matches!(self.fold, CriteriaFold::Extreme { maximum: true }));
+
         for _ in 0..cells {
             let mut value = None;
             if self.value_first {
@@ -126,6 +139,7 @@ impl CriteriaRead<'_, '_, '_> {
                     Err(error) => return Value::Error(error),
                 }
             }
+
             let mut matched = true;
             for (reader, criterion) in self.criteria.iter_mut() {
                 match reader.next_allow_errors(pass) {
@@ -134,15 +148,18 @@ impl CriteriaRead<'_, '_, '_> {
                     Err(error) => return Value::Error(error),
                 }
             }
+
             if !self.value_first {
                 match self.read_value(pass) {
                     Ok(cell) => value = cell,
                     Err(error) => return Value::Error(error),
                 }
             }
+
             if !matched {
                 continue;
             }
+
             let result = match (self.fold, value) {
                 (CriteriaFold::Count, _) => {
                     count += 1.0;
@@ -152,10 +169,12 @@ impl CriteriaRead<'_, '_, '_> {
                 (CriteriaFold::Extreme { .. }, Some(cell)) => extremes.add(&cell),
                 (_, None) => Err(FormulaError::Value),
             };
+
             if let Err(error) = result {
                 return Value::Error(error);
             }
         }
+
         match self.fold {
             CriteriaFold::Count => Value::number(count),
             CriteriaFold::Sum { average } => sums.finish(average),
