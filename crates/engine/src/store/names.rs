@@ -39,6 +39,7 @@ mod size;
 mod tables;
 mod users;
 mod uses;
+mod values;
 
 pub use defining::NameInput;
 pub use defining::NameRefusal;
@@ -46,6 +47,7 @@ pub use defining::NameTarget;
 pub use defining::RefusedName;
 pub(super) use definition::DefinedName;
 pub(crate) use definition::NameFacts;
+pub(crate) use values::{NameValues, NamesOnSheet};
 
 use definition::{add_definition_memory, set_bound_expression, Definition, SheetFacts};
 use order::FormulaPosition;
