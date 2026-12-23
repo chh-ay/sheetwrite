@@ -23,7 +23,6 @@ import {
   CHART_AUTOMATIC_TITLE_POINTS,
   chartFitsSheets,
   chartSourceRanges,
-  isChartLiteral,
   labelToCol,
   MAX_CHART_POINTS,
   sanitizeChartDefinition,
