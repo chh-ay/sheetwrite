@@ -1,5 +1,5 @@
 {
-  "reason": "First load and primary: #2252's build in CI (584,861 B and 569,210 B) plus the 3,223 B that the next merge batch adds (the difference between two builds on one machine), plus the fixed headroom of 2,048 B that pull requests share. The growth is mostly the count of moved cells near the limit of unsaved cells (#2244) and the links from names to their users (#2247). The other modules keep the budgets they had. The budgets of xlsxExport and xlsxImport are new: a build of #2249 (65,084 B and 89,421 B) plus the headroom.",
+  "reason": "First load and primary: #2252's build in CI (584,861 B and 569,210 B) plus the 3,223 B that the next merge batch adds (the difference between two builds on one machine), plus the fixed headroom of 2,048 B that pull requests share. The growth is mostly the count of moved cells near the limit of unsaved cells (#2244) and the links from names to their users (#2247). The other modules keep the budgets they had. The budgets of xlsxExport and xlsxImport are new: a build of #2249 (65,012 B and 91,859 B) plus the headroom.",
   "engine": {
     "firstLoadBrotliBytes": 590132,
     "modules": {
@@ -21,8 +21,8 @@
       "csv": 35450,
       "objects": 117031,
       "search": 12466,
-      "xlsxExport": 67132,
-      "xlsxImport": 91469
+      "xlsxExport": 67060,
+      "xlsxImport": 93907
     }
   }
 }

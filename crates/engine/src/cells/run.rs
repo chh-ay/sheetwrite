@@ -4,7 +4,7 @@
 use std::ops::Range;
 
 use super::paged::{all_bits, bit, DirtyView};
-use super::{dense_resolved, dense_source, CellStorage, RawCells, StyledCell};
+use super::{dense_resolved, dense_source, CellStorage, RawCells, StyledCell, CALCULATED};
 use crate::derived::{decode_cell, ABSENT_TAG};
 use crate::types::KIND_EMPTY;
 
@@ -34,6 +34,19 @@ pub(crate) struct CellRun<'a> {
 }
 
 impl CellStorage {
+    /// How many cells [`Self::persisted_coordinates`] has.
+    pub(crate) fn persisted_count(&self) -> usize {
+        self.paged.as_ref().map_or_else(
+            || {
+                let cells = self.kind.iter().zip(&self.style);
+                let persisted = cells
+                    .filter(|(kind, style)| **kind & !CALCULATED != KIND_EMPTY || **style != 0);
+                persisted.count()
+            },
+            |paged| paged.persisted_cells().count(),
+        )
+    }
+
     pub(crate) fn holds_value(&self, row: usize, column: usize) -> bool {
         self.contains_cell(row, column) && self.kind_at(self.index(row, column)) != KIND_EMPTY
     }

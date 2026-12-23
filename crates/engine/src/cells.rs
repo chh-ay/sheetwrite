@@ -539,19 +539,6 @@ impl CellStorage {
         (index % self.row_count, index.div_euclid(self.row_count))
     }
 
-    /// How many cells [`Self::persisted_coordinates`] has.
-    pub(crate) fn persisted_count(&self) -> usize {
-        self.paged.as_ref().map_or_else(
-            || {
-                let cells = self.kind.iter().zip(&self.style);
-                let persisted = cells
-                    .filter(|(kind, style)| **kind & !CALCULATED != KIND_EMPTY || **style != 0);
-                persisted.count()
-            },
-            |paged| paged.persisted_cells().count(),
-        )
-    }
-
     /// Unordered source coordinates holding a value or explicit style. Calculated
     /// output has no source coordinate; explicit spill-child styles remain.
     pub(crate) fn persisted_coordinates(&self) -> Vec<CellKey> {
