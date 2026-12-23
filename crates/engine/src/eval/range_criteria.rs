@@ -122,7 +122,7 @@ impl<'a, 'c, 'r> CriteriaRead<'a, 'c, 'r> {
             rows = strip.rows.end;
         }
 
-        let counts_unread = known == (usize::MAX, usize::MAX)
+        let counts_unread = self.readers().all(RangeReader::has_empty_end)
             && self
                 .criteria
                 .iter()
