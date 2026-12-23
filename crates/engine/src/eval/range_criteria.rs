@@ -3,6 +3,7 @@
 use super::criteria::{Criterion, IfExtreme, IfSum};
 use super::range_reader::RangeReader;
 use super::range_view::{LiteralColumn, LiteralColumns};
+use super::settled_columns::SettledRange;
 use super::value::NumberBand;
 use super::EvalPass;
 
@@ -31,19 +32,34 @@ pub(super) struct CriteriaRead<'a, 'c, 'r> {
 }
 
 impl CriteriaRead<'_, '_, '_> {
-    /// The result from whole literal columns, when every range of this
-    /// single-column read is one and the literal kernel takes it.
-    fn literal_columns_result(&self, store: &CellStore) -> Option<EvalResult> {
-        let criteria: Vec<_> = self
+    /// The result from whole columns, when every range of this single-column
+    /// read holds literals or settled results and the literal kernel takes it.
+    fn whole_columns_result(
+        &self,
+        store: &CellStore,
+        rows: usize,
+        pass: &mut EvalPass<'_>,
+    ) -> Option<EvalResult> {
+        let sources: Vec<_> = self
             .criteria
             .iter()
-            .map(|(range, criterion)| Some((range.literal_columns()?, *criterion)))
+            .map(|(range, _)| ColumnSource::of(range, pass))
             .collect::<Option<_>>()?;
-        let values = match &self.values {
-            Some(range) => Some(range.literal_columns()?),
+        let criteria: Vec<_> = sources
+            .iter()
+            .zip(self.criteria.iter())
+            .map(|(source, (_, criterion))| Some((source.column(rows)?, *criterion)))
+            .collect::<Option<_>>()?;
+
+        let value_source = match &self.values {
+            Some(range) => Some(ColumnSource::of(range, pass)?),
             None => None,
         };
-        store.criteria_literals_family(self.fold, values.as_ref(), &criteria)
+        let values = match &value_source {
+            Some(source) => Some(source.column(rows)?),
+            None => None,
+        };
+        store.criteria_columns_family(self.fold, values, &criteria, rows)
     }
 
     /// Folds in row-major order. Single-column ranges of dense literals are
@@ -56,7 +72,7 @@ impl CriteriaRead<'_, '_, '_> {
         let (rows, columns) = first.shape();
 
         if columns == 1 {
-            if let Some(result) = self.literal_columns_result(store) {
+            if let Some(result) = self.whole_columns_result(store, rows, pass) {
                 return result;
             }
         }
@@ -117,6 +133,30 @@ impl CriteriaRead<'_, '_, '_> {
                 .map(Some)
                 .ok_or(FormulaError::Value)
         })
+    }
+}
+
+/// Where the column of a criteria range stands: in the sheet, or in the results
+/// a pass keeps.
+enum ColumnSource<'a> {
+    Stored(LiteralColumns<'a>),
+    Settled(SettledRange),
+}
+
+impl<'a> ColumnSource<'a> {
+    fn of(range: &RangeReader<'a>, pass: &mut EvalPass<'_>) -> Option<Self> {
+        range
+            .literal_columns()
+            .map(Self::Stored)
+            .or_else(|| range.settled_range(pass).map(Self::Settled))
+    }
+
+    /// The only column, cut to its first `rows` rows.
+    fn column(&self, rows: usize) -> Option<LiteralColumn<'_>> {
+        match self {
+            Self::Stored(columns) => column_rows(columns, rows),
+            Self::Settled(range) => range.only_column()?.first_rows(rows),
+        }
     }
 }
 
@@ -333,37 +373,28 @@ impl CellStore {
     ///
     /// Out of line, and named `*_family`, so its loops stay out of `eval_ast`.
     #[inline(never)]
-    pub(super) fn criteria_literals_family(
+    pub(super) fn criteria_columns_family(
         &self,
         fold: CriteriaFold,
-        values: Option<&LiteralColumns<'_>>,
-        criteria: &[(LiteralColumns<'_>, &Criterion)],
+        values: Option<LiteralColumn<'_>>,
+        criteria: &[(LiteralColumn<'_>, &Criterion)],
+        rows: usize,
     ) -> Option<EvalResult> {
-        let rows = criteria.first()?.0.rows;
-        let mut tests = Vec::new();
-        tests.try_reserve_exact(criteria.len()).ok()?;
-        tests.extend(
+        let mut columns = Vec::new();
+        columns.try_reserve_exact(criteria.len()).ok()?;
+        columns.extend(
             criteria
                 .iter()
-                .map(|(range, criterion)| (range, CellTest::new(criterion))),
+                .map(|&(column, criterion)| (column, CellTest::new(criterion))),
         );
-
-        let columns: Vec<_> = tests
-            .iter()
-            .map(|(range, test)| Some((column_rows(range, rows)?, test)))
-            .collect::<Option<_>>()?;
-        let column_values = match values {
-            Some(source) => Some(column_rows(source, rows)?),
-            None => None,
-        };
 
         #[cfg(test)]
         KERNEL_CALLS.with(|calls| calls.set(calls.get() + 1));
 
-        Some(self.fold_matched_rows(fold, column_values, &columns, rows))
+        Some(self.fold_matched_rows(fold, values, &columns, rows))
     }
 
-    /// [`Self::criteria_literals_family`]'s mask and fold over matched rows.
+    /// [`Self::criteria_columns_family`]'s mask and fold over matched rows.
     /// Always inlined: as a separate wasm function, JavaScriptCore's
     /// optimizing tier ran `criteria-multi-range-edit` about 15% slower.
     #[inline(always)]
@@ -371,7 +402,7 @@ impl CellStore {
         &self,
         fold: CriteriaFold,
         values: Option<LiteralColumn<'_>>,
-        criteria: &[(LiteralColumn<'_>, &CellTest<'_>)],
+        criteria: &[(LiteralColumn<'_>, CellTest<'_>)],
         rows: usize,
     ) -> EvalResult {
         let strings = &self.strings;
@@ -382,8 +413,8 @@ impl CellStore {
         }
         mask.resize(words, 0);
 
-        for (index, &(column, test)) in criteria.iter().enumerate() {
-            test.mask_column(strings, column, &mut mask, index == 0);
+        for (index, (column, test)) in criteria.iter().enumerate() {
+            test.mask_column(strings, *column, &mut mask, index == 0);
         }
 
         if matches!(fold, CriteriaFold::Count) {

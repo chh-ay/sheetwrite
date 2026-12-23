@@ -312,6 +312,10 @@ class XlsxCells
       readonly rows: number;
       readonly columns: number;
     }[];
+    spillHolders: (sheet: number) => {
+      readonly row: number;
+      readonly col: number;
+    }[];
     takeMarkup: (sheet: number) => Uint8Array;
     valuesIn: (sheet: number, area: XlsxArea) => XlsxValue[];
     static read: (file: Uint8Array, cellsMax: number) => Promise<XlsxCells>

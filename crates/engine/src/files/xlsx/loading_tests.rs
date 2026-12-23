@@ -268,6 +268,37 @@ fn a_sheet_grows_for_its_spills() {
     assert_eq!(size(&store, sheets[1]), (1, 1));
 }
 
+/// B1 comes first, so it gets B2 unless the file says that A2 had it.
+#[test]
+fn a_spill_keeps_the_cells_that_it_had_in_the_file() {
+    let rows = |b1: &str, a2: &str| {
+        format!(
+            "<row r=\"1\"><c r=\"B1\" t=\"e\"><f t=\"array\" ref=\"{b1}\">SEQUENCE(3)</f><v>{}</v></c></row>\
+             <row r=\"2\"><c r=\"A2\" t=\"e\"><f t=\"array\" ref=\"{a2}\">SEQUENCE(1,3)</f><v>{}</v></c></row>",
+            if b1 == "B1" { "#SPILL!" } else { "#N/A" },
+            if a2 == "A2" { "#SPILL!" } else { "#N/A" },
+        )
+    };
+
+    for (b1, a2, holders, expected) in [
+        ("B1", "A2:C2", vec![(1, 0)], ["#SPILL!", "1", "2"]),
+        ("B1:B3", "A2", vec![], ["1", "#SPILL!", "2"]),
+        ("B1", "A2", vec![], ["1", "#SPILL!", "2"]),
+    ] {
+        let file = write_workbook(&[&rows(b1, a2)]);
+        let workbook = read(file.clone(), 1000).unwrap();
+        assert_eq!(workbook.spill_holders(0).collect::<Vec<_>>(), holders);
+
+        let (store, attached) = load(file);
+        let shown_at = |row, column| shown(&store, attached.sheets[0], row, column);
+        assert_eq!(
+            [shown_at(0, 1), shown_at(1, 0), shown_at(1, 1)],
+            expected,
+            "{b1} {a2}"
+        );
+    }
+}
+
 #[test]
 fn a_sheet_grows_for_no_spill_with_a_cell_in_its_way() {
     let spill = array("A1", "A1", "SEQUENCE(9)");

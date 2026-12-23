@@ -186,6 +186,46 @@ describe("Find session texts", () => {
   );
 
   /**
+   * Goal: writing the texts loses no match. Method: a number longer than 255
+   * characters keeps no text; search for one before and after the texts are
+   * written, and compare with a cell-by-cell scan.
+   */
+  it.each([
+    ["1E+300", [2, 1e300], ["1", "10"]],
+    ["1E-300", [2, 1e-300], ["1", "0.0"]],
+  ] as const)("finds %s after the texts are written", (_name, numbers, queries) => {
+    const store = new SheetwriteStore(
+      {
+        activeSheet: SHEET,
+        sheets: [
+          {
+            id: SHEET,
+            name: "Find",
+            rowCount: numbers.length,
+            columns: [{ key: "n", header: "N", type: "general" }],
+          },
+        ],
+      } as Workbook,
+      { rowCount: numbers.length, columns: { n: [...numbers] } },
+    );
+    stores.push(store);
+
+    const searches = (controller: SearchController) =>
+      (["formulas", "values"] as const).flatMap((look_in) =>
+        queries.map((query) => controller.search(query, { lookIn: look_in }).matches),
+      );
+    const reference = searches(controller_of(store, false).controller);
+
+    const { controller, prefill } = controller_of(store);
+    controller.openSession();
+    expect(searches(controller)).toEqual(reference);
+
+    prefill();
+    expect(searches(controller)).toEqual(reference);
+    controller.closeSession();
+  });
+
+  /**
    * Goal: an edit or a format change during a session drops the texts it
    * changes. Method: write the texts, change a cell's value and a cell's
    * format, and compare each search with a store that never had a session.

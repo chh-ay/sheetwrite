@@ -36,6 +36,7 @@ use crate::types::{CellKey, KIND_EMPTY};
 use directory::Directory;
 use sheetwrite_base::{Col, Row};
 pub(crate) use unsaved::UnsavedCell;
+pub(crate) use unsaved::NEEDS_NO_ROOM;
 pub(crate) use unsaved::TAKEN_BACK;
 
 pub(super) const BITS_PER_WORD: usize = 64;
