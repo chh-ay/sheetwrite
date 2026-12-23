@@ -10,5 +10,5 @@ function part_of(pathname: string): DocsTabId | "home" | undefined {
 
 /** The frame of a page outside the documentation: home, the showcases and the 404 page. */
 export function SiteTopbar(props: { readonly pathname: string }) {
-  return <SiteFrame section={part_of(props.pathname)} />;
+  return <SiteFrame activeHref={props.pathname} section={part_of(props.pathname)} />;
 }

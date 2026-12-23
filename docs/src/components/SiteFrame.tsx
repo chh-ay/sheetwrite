@@ -12,7 +12,7 @@ import { ThemeToggle } from "./ThemeToggle.js";
 interface SiteFrameProps {
   /** The part of the site the page belongs to; none on the 404 page. */
   readonly section?: DocsTabId | "home";
-  /** The page's address, when it is one of the documentation's pages. */
+  /** The page's address: its own links in the tabs and in Contents are current. */
   readonly activeHref?: string;
   /** The page's outline: with it the formula bar says where the reader is, and opens the outline. */
   readonly outline?: readonly OutlineItem[];

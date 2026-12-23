@@ -15,7 +15,7 @@ export const VERSION_LABEL = `v${releaseFacts.latest.version}`;
 export interface SitePlace {
   /** The section the page belongs to; none on the home page. */
   readonly section?: DocsTabId;
-  /** The page's address, when it is one of the documentation's pages. */
+  /** The page's address: its own links are current. */
   readonly activeHref?: string;
 }
 
