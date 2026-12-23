@@ -81,6 +81,7 @@ import {
   isEngineLoaded as isLoaded,
   loadEngine,
   onEngineFailure,
+  onEngineFamilyFailure,
   type EngineOptions,
   type EngineSource,
   stopEngine,
@@ -922,6 +923,7 @@ export class GridImpl implements Grid {
     "picture-select": new Set(),
     "chart-activate": new Set(),
     "engine-failed": new Set(),
+    "engine-family-error": new Set(),
     "key-bindings-change": new Set(),
     "custom-lists-change": new Set(),
     "row-selection-change": new Set(),
@@ -2028,6 +2030,14 @@ export class GridImpl implements Grid {
     });
     // The lazy grid UI loads once this first frame has painted and the page is idle.
     schedulePreload(this.host, this.lifetime.signal, () => this.preload_ui());
+    this.lifetime.add(
+      onEngineFamilyFailure((families, error) => {
+        // The cells that wait for the code now show their text, not a loading bar.
+        this.read_windows.invalidateData();
+        this.read_windows.schedule();
+        for (const fn of this.listeners["engine-family-error"]) fn({ families, error });
+      }),
+    );
     // Registered last: a constructor that throws earlier leaves no listener
     // behind. A trap in the first paint reaches `on_engine_failed` through `onEngineTrap`.
     this.remove_engine_failure_listener = onEngineFailure((failure, store) => {
