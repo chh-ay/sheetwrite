@@ -10,7 +10,7 @@ use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::types::{CellRange, StringStorage, Value};
 
 use super::shape::Extent;
-use column::{Column, ValueSlice};
+use column::Column;
 use short::ShortValues;
 use stored::StoredCells;
 use values::Values;
@@ -18,6 +18,7 @@ use values::Values;
 mod build;
 mod column;
 mod elementwise;
+mod few;
 mod part;
 mod short;
 mod stored;
@@ -26,11 +27,12 @@ mod tests;
 mod values;
 
 pub(super) use build::CellsBuilder;
-pub(super) use column::{ColumnRows, ColumnValues};
+pub(super) use column::{ColumnRows, ColumnValues, ValueSlice};
 pub(super) use elementwise::{
     calculate_elements, calculate_pairs, Elements, NumberRule, OfNumbers, Repeats, ShortOperand,
     Source,
 };
+pub(super) use few::Few;
 pub(super) use part::{cut_groups, RowGroup, ValueList};
 
 /// The most rows of a block, a power of two.

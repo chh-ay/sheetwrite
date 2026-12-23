@@ -337,7 +337,7 @@ impl ReductionFold {
             ColumnRows::Same(value) => return self.push_repeated(value, count),
             ColumnRows::Each(values) => values,
         };
-        let (kinds, payloads) = values.raw();
+        let RawCells { kinds, payloads } = values.raw();
         if let Some(folded) = self.push_number_column(kinds, payloads) {
             return folded;
         }

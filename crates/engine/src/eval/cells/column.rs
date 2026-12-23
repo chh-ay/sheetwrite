@@ -3,7 +3,7 @@
 
 use std::rc::Rc;
 
-use crate::cells::{dense_resolved, encode_num, encode_str_id, payload_str_id};
+use crate::cells::{dense_resolved, encode_num, encode_str_id, payload_str_id, RawCells};
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::types::{
     string_from_pool_ref, StringStorage, Value, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_NUMBER,
@@ -28,10 +28,11 @@ pub(in crate::eval) struct ValueSlice<'c> {
     kinds: &'c [u8],
     payloads: &'c [u64],
     texts: Texts<'c>,
+    has_only_numbers: bool,
 }
 
 impl<'c> ValueSlice<'c> {
-    pub(super) const fn stored(
+    pub(in crate::eval) const fn stored(
         kinds: &'c [u8],
         payloads: &'c [u64],
         texts: &'c StringStorage,
@@ -40,6 +41,37 @@ impl<'c> ValueSlice<'c> {
             kinds,
             payloads,
             texts: Texts::Workbook(texts),
+            has_only_numbers: false,
+        }
+    }
+
+    pub(in crate::eval) const fn with_only_numbers(self, has_only_numbers: bool) -> Self {
+        Self {
+            has_only_numbers,
+            ..self
+        }
+    }
+
+    pub(in crate::eval) fn rows(self, rows: std::ops::Range<usize>) -> Self {
+        Self {
+            kinds: &self.kinds[rows.clone()],
+            payloads: &self.payloads[rows],
+            ..self
+        }
+    }
+
+    /// Whether all are known to be numbers, so that nobody has to look at their
+    /// kinds again. `false` says nothing.
+    pub(in crate::eval) const fn has_only_numbers(self) -> bool {
+        self.has_only_numbers
+    }
+
+    /// The kinds and payloads, for values without a mark: typed cells, copied
+    /// results and calculated arrays.
+    pub(in crate::eval) const fn raw(self) -> RawCells<'c> {
+        RawCells {
+            kinds: self.kinds,
+            payloads: self.payloads,
         }
     }
 
@@ -59,12 +91,6 @@ impl<'c> ValueSlice<'c> {
                 .get(usize_from_u32(id))
                 .map(|text| Value::Text(Rc::clone(text))),
         })
-    }
-
-    /// The kinds and payloads as they are held. A formula's result in a sheet
-    /// has a mark in its kind.
-    pub(in crate::eval) const fn raw(self) -> (&'c [u8], &'c [u64]) {
-        (self.kinds, self.payloads)
     }
 
     /// The payloads, when each is a finite number, or also `TRUE` or `FALSE`
@@ -96,7 +122,7 @@ pub(in crate::eval) enum ColumnRows<'c> {
 }
 
 impl ColumnRows<'_> {
-    pub(super) const EMPTY: Self = Self::Same(&Value::Blank);
+    pub(in crate::eval) const EMPTY: Self = Self::Same(&Value::Blank);
 
     #[inline]
     pub(in crate::eval) fn value(self, row: usize) -> Value {
@@ -157,12 +183,13 @@ impl ColumnValues {
         self.payloads.push(payload);
     }
 
-    pub(super) fn slice(&self, first: usize, count: usize) -> ValueSlice<'_> {
+    pub(in crate::eval) fn slice(&self, first: usize, count: usize) -> ValueSlice<'_> {
         let rows = first..first + count;
         ValueSlice {
             kinds: &self.kinds[rows.clone()],
             payloads: &self.payloads[rows],
             texts: Texts::Own(&self.texts),
+            has_only_numbers: false,
         }
     }
 

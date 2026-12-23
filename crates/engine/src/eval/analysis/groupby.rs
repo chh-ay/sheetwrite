@@ -5,6 +5,7 @@ use std::cmp::Ordering;
 use super::super::calc_reason::CalcReason;
 use super::super::lift::ValueArgs;
 use super::super::matrix::{optional_ast, EvalMatrix, SPILL_MAX_BYTES, SPILL_MAX_RECOMPUTE_CELLS};
+use super::super::near_zero;
 use super::super::value::{bool_from_value, compare_sorted, number_from_value, text_from_value};
 use super::super::Shapes;
 use super::super::{EvalAt, EvalPass};
@@ -137,9 +138,13 @@ impl Context<'_, '_> {
             return Ok(sum.clone());
         }
         let mut total = 0.0;
+        let mut last = 0.0;
         for &row in rows {
             match range_number(&values.value(row, column)) {
-                Ok(Some(number)) => total += number,
+                Ok(Some(number)) => {
+                    total += number;
+                    last = number;
+                }
                 Err(error) => {
                     let result = Value::Error(error);
                     self.sums.insert(key, result.clone());
@@ -148,7 +153,7 @@ impl Context<'_, '_> {
                 Ok(None) => {}
             }
         }
-        let sum = Value::number(total);
+        let sum = Value::number(near_zero::total(total, last));
         self.sums.insert(key, sum.clone());
         Ok(sum)
     }

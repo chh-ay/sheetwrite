@@ -17,6 +17,7 @@ use crate::types::{
 };
 
 use super::argument::ArgumentList;
+use super::near_zero;
 use super::read_size::ReadSize;
 use super::shape::Extent;
 use super::value::{aggregate_number, bool_from_value, number_from_value, text_from_value};
@@ -681,15 +682,18 @@ fn aggregate_numbers(values: &FuncAccumulator) -> Result<NumericAggregate, Formu
         min: f64::INFINITY,
         max: f64::NEG_INFINITY,
     };
+    let mut last = 0.0;
     for entry in values.entries() {
         if let Some(value) = aggregate_number(&entry.value, entry.from_range)? {
             out.count += 1;
             out.sum += value;
+            last = value;
             out.min = out.min.min(value);
             out.max = out.max.max(value);
         }
     }
     if out.sum.is_finite() {
+        out.sum = near_zero::total(out.sum, last);
         Ok(out)
     } else {
         Err(FormulaError::Num)
@@ -715,6 +719,8 @@ pub(super) struct ReductionFold {
     kind: ReductionKind,
     count: u64,
     sum: f64,
+    /// The number added last, which [`near_zero::total`] asks for.
+    last: f64,
     min: f64,
     max: f64,
 }
@@ -739,6 +745,7 @@ impl ReductionFold {
             kind,
             count: 0,
             sum: 0.0,
+            last: 0.0,
             min: f64::INFINITY,
             max: f64::NEG_INFINITY,
         })
@@ -770,6 +777,7 @@ impl ReductionFold {
                 if let Some(number) = aggregate_number(value, true)? {
                     self.count += 1;
                     self.sum += number;
+                    self.last = number;
                     self.min = self.min.min(number);
                     self.max = self.max.max(number);
                 }
@@ -789,6 +797,7 @@ impl ReductionFold {
             | ReductionKind::Maximum => {
                 self.count += 1;
                 self.sum += number;
+                self.last = number;
                 self.min = self.min.min(number);
                 self.max = self.max.max(number);
             }
@@ -816,10 +825,26 @@ impl ReductionFold {
     }
 
     /// Folds a column of numbers and empty cells in row order, as
-    /// [`Self::push_number`] would cell by cell, an empty cell adding nothing.
-    /// Returns `None`, having folded nothing, when a cell holds anything else;
-    /// the caller then reads it cell by cell. The running sum stays one
-    /// accumulator, so it adds in the same order and rounds the same.
+    /// [`Self::push_number`] would cell by cell. Returns `None`, having folded
+    /// nothing, when a cell holds anything else; the caller then reads it cell
+    /// by cell.
+    pub(super) fn push_number_column(
+        &mut self,
+        kinds: &[u8],
+        payloads: &[u64],
+    ) -> Option<Result<(), FormulaError>> {
+        let folded = self.fold_number_column(kinds, payloads)?;
+        let last_number = kinds.iter().rposition(|&kind| kind == KIND_NUMBER);
+        if let Some(&payload) = last_number.and_then(|last| payloads.get(last)) {
+            self.last = payload_num(payload);
+        }
+        Some(folded)
+    }
+
+    /// The loops of [`Self::push_number_column`], an empty cell adding
+    /// nothing. The running sum stays one accumulator, so it adds in the same
+    /// order and rounds the same. Out of line, so that nothing its caller
+    /// still needs takes a register from the loops.
     ///
     /// The column is read once, with one loop per reduction that keeps only
     /// what its result needs. A cell of another kind or a non-finite number is
@@ -833,7 +858,8 @@ impl ReductionFold {
                   faster than one shared loop on Apple Silicon's JavaScriptCore (a SUM over a \
                   100,000-row column)"
     )]
-    pub(super) fn push_number_column(
+    #[inline(never)]
+    fn fold_number_column(
         &mut self,
         kinds: &[u8],
         payloads: &[u64],
@@ -903,12 +929,12 @@ impl ReductionFold {
             // The accumulator path rejects a non-finite running sum for every
             // reduction, before it looks at the chosen op.
             _ if !self.sum.is_finite() => Value::Error(FormulaError::Num),
-            ReductionKind::Sum => Value::number(self.sum),
+            ReductionKind::Sum => Value::number(near_zero::total(self.sum, self.last)),
             ReductionKind::Average => {
                 if self.count == 0 {
                     Value::Error(FormulaError::DivZero)
                 } else {
-                    Value::number(self.sum / self.count as f64)
+                    Value::number(near_zero::total(self.sum, self.last) / self.count as f64)
                 }
             }
             ReductionKind::Minimum => Value::number(if self.count == 0 { 0.0 } else { self.min }),

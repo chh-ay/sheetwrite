@@ -249,10 +249,6 @@ impl EvalMatrix {
     pub(super) fn get(&self, row: usize, column: usize) -> Option<Value> {
         (row < self.rows && column < self.columns).then(|| self.value(row, column))
     }
-
-    pub(super) const fn same_shape(&self, other: &Self) -> bool {
-        self.rows == other.rows && self.columns == other.columns
-    }
 }
 
 /// Adds the bytes of `value`'s text to `bytes`, the running size of a matrix

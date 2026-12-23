@@ -4,26 +4,25 @@ use std::cmp::Ordering;
 use std::rc::Rc;
 
 use crate::calc::{Ast, CmpOp, Func, SHEET_COLS, SHEET_ROWS};
-use crate::cells::RawCells;
-use crate::convert::{f64_from_usize, u32_from_usize};
+use crate::convert::u32_from_usize;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::types::{
-    CellRange, EvalResult, FormulaError, Value, FORMULA_RECURSION_LIMIT, KIND_NUMBER,
-};
+use crate::types::{CellRange, EvalResult, FormulaError, Value, FORMULA_RECURSION_LIMIT};
 
 use super::argument::{Argument, Reference};
 use super::array::ast_produces_array;
-use super::clipped_range::{written_cells, ClippedRange};
+use super::cells::Few;
 use super::equal_numbers::{EqualNumbers, NumberBand};
 use super::info::{error_from_text, error_number};
-use super::matrix::EvalMatrix;
-use super::range_criteria::{same_written_shape, CriteriaFold, CriteriaRead};
-use super::range_reader::RangeReader;
+use super::matrix::{range_from_ast, EvalMatrix};
 use super::value::read_number;
 use super::wildcard::Wildcard;
 use super::{EvalAt, EvalPass};
+use scan::{count_area, count_matching, CriteriaCall, CriteriaFold};
 use sheetwrite_base::compare_texts;
+
+mod marks;
+mod scan;
 
 #[derive(Debug)]
 pub(super) enum CriterionOperand {
@@ -179,6 +178,11 @@ impl Criterion {
         self.op == CmpOp::Ne
     }
 
+    /// Whether it compares numbers, so that they get different answers.
+    fn compares_numbers(&self) -> bool {
+        matches!(self.typed_operand(), CriterionOperand::Number(_))
+    }
+
     /// How a column with `payloads` compares to the criterion. `None` when every
     /// finite number gets the same answer.
     pub(super) fn number_comparison(&self, payloads: &[u64]) -> Option<(CmpOp, NumberBand)> {
@@ -219,29 +223,6 @@ impl Criterion {
             | CriterionOperand::Bool(_)
             | CriterionOperand::Error(_)
             | CriterionOperand::Nothing => self.matches_other_type(),
-        }
-    }
-
-    /// Counts the matches among dense cells given as their raw kinds and
-    /// payloads, with the result of [`Self::matches`] on each number. `None`
-    /// when a cell is not a number literal or holds a stored infinity or NaN,
-    /// which the cell reader reads as `#NUM!`, or when the criterion is not a
-    /// plain number: text and wildcard criteria need each cell's value.
-    pub(super) fn count_numbers(&self, kinds: &[u8], numbers: &[u64]) -> Option<usize> {
-        let (op, NumberBand { low, high }) = self.number_comparison(numbers)?;
-
-        // One loop per operator keeps the operator match out of the loop.
-        match op {
-            CmpOp::Eq => {
-                count_numbers_where(kinds, numbers, |number| (low..=high).contains(&number))
-            }
-            CmpOp::Ne => {
-                count_numbers_where(kinds, numbers, |number| !(low..=high).contains(&number))
-            }
-            CmpOp::Lt => count_numbers_where(kinds, numbers, |number| number < low),
-            CmpOp::Le => count_numbers_where(kinds, numbers, |number| number <= high),
-            CmpOp::Gt => count_numbers_where(kinds, numbers, |number| number > high),
-            CmpOp::Ge => count_numbers_where(kinds, numbers, |number| number >= low),
         }
     }
 }
@@ -286,35 +267,6 @@ fn criteria_number(text: &str) -> Option<f64> {
         .any(|byte| byte.is_ascii_digit() || !byte.is_ascii())
         .then(|| read_number(text))
         .flatten()
-}
-
-/// The exponent bits of an `f64`, all set for an infinity or NaN.
-const EXPONENT_BITS: u64 = 0x7FF0_0000_0000_0000;
-/// The lowest exponent bit.
-const EXPONENT_UNIT: u64 = 1 << 52;
-const SIGN_BIT: u64 = 1 << 63;
-
-/// One pass over the kinds and payloads. A cell of another kind, or a
-/// non-finite number, is noted without leaving the loop and sends the column
-/// to the cell reader, which reads the number as `#NUM!`. JavaScriptCore runs
-/// this shape faster than a separate pass over the kinds or a finite check in
-/// the comparison (see `ReductionFold::push_number_column`).
-fn count_numbers_where(
-    kinds: &[u8],
-    numbers: &[u64],
-    matches: impl Fn(f64) -> bool,
-) -> Option<usize> {
-    let mut other_kinds = 0u8;
-    // One more than an all-ones exponent carries into the sign bit, and no
-    // other exponent does, so the sign bit of the OR marks a non-finite number.
-    let mut exponent_carries = 0u64;
-    let mut count = 0usize;
-    for (&kind, &bits) in kinds.iter().zip(numbers) {
-        other_kinds |= kind ^ KIND_NUMBER;
-        exponent_carries |= (bits & EXPONENT_BITS) + EXPONENT_UNIT;
-        count += usize::from(matches(f64::from_bits(bits)));
-    }
-    (other_kinds == 0 && exponent_carries & SIGN_BIT == 0).then_some(count)
 }
 
 /// The sum range of SUMIF and AVERAGEIF. Excel reads as many rows and columns
@@ -363,149 +315,6 @@ fn ordering_matches(ordering: Ordering, op: CmpOp) -> bool {
     }
 }
 
-/// Owns the numeric and error rules for matched rows in the `*IF` family,
-/// shared by streamed and materialized ranges.
-pub(super) struct IfSum {
-    sum: f64,
-    count: u64,
-}
-
-impl IfSum {
-    pub(super) const fn new() -> Self {
-        Self { sum: 0.0, count: 0 }
-    }
-
-    /// Folds one matched row: a matched error stops the walk, and only
-    /// numeric values sum.
-    pub(super) fn add(&mut self, value: &Value) -> Result<(), FormulaError> {
-        match value {
-            Value::Number(number) => {
-                self.sum += number;
-                self.count += 1;
-            }
-            Value::Error(error) => return Err(*error),
-            Value::Text(_) | Value::Bool(_) | Value::Blank => {}
-        }
-        Ok(())
-    }
-
-    /// [`Self::add`] for a matched finite number, without building a value.
-    #[inline]
-    pub(super) fn add_number(&mut self, value: f64) {
-        self.sum += value;
-        self.count += 1;
-    }
-
-    /// The `SUMIF` result, or `AVERAGEIF`'s when `average` is set.
-    pub(super) fn finish(self, average: bool) -> Value {
-        if average {
-            if self.count == 0 {
-                Value::Error(FormulaError::DivZero)
-            } else {
-                Value::number(self.sum / self.count as f64)
-            }
-        } else {
-            Value::number(self.sum)
-        }
-    }
-}
-
-/// Owns the numeric and error rules for matched rows in `MAXIFS`/`MINIFS`,
-/// shared by streamed and materialized ranges.
-pub(super) struct IfExtreme {
-    found: Option<f64>,
-    maximum: bool,
-}
-
-#[inline]
-const fn extreme(maximum: bool, current: f64, number: f64) -> f64 {
-    if maximum {
-        current.max(number)
-    } else {
-        current.min(number)
-    }
-}
-
-impl IfExtreme {
-    pub(super) const fn new(maximum: bool) -> Self {
-        Self {
-            found: None,
-            maximum,
-        }
-    }
-
-    /// Folds one matched row: an error or a non-finite number stops the walk,
-    /// and only finite numbers count.
-    pub(super) fn add(&mut self, value: &Value) -> Result<(), FormulaError> {
-        match value {
-            Value::Number(number) if number.is_finite() => {
-                let maximum = self.maximum;
-                self.found = Some(
-                    self.found
-                        .map_or(*number, |current| extreme(maximum, current, *number)),
-                );
-            }
-            Value::Number(_) => return Err(FormulaError::Num),
-            Value::Error(error) => return Err(*error),
-            Value::Text(_) | Value::Bool(_) | Value::Blank => {}
-        }
-        Ok(())
-    }
-
-    pub(super) fn finish(self) -> Value {
-        Value::number(self.found.unwrap_or_default())
-    }
-}
-
-/// `SUMIF`/`SUMIFS`, or `AVERAGEIF`/`AVERAGEIFS` when `average` is set, over
-/// the rows of a materialized range whose criteria all match.
-pub(super) fn aggregate_if(
-    sum_range: &EvalMatrix,
-    criteria: &[(&EvalMatrix, &Criterion)],
-    average: bool,
-) -> Value {
-    let mut aggregate = IfSum::new();
-    let folded = if let [(range, criterion)] = criteria {
-        sum_range
-            .values()
-            .zip(range.values())
-            .filter(|(_, candidate)| criterion.matches(candidate))
-            .try_for_each(|(value, _)| aggregate.add(&value))
-    } else {
-        matched_rows(sum_range, criteria).try_for_each(|value| aggregate.add(&value))
-    };
-    match folded {
-        Ok(()) => aggregate.finish(average),
-        Err(error) => Value::Error(error),
-    }
-}
-
-/// `MAXIFS`, or `MINIFS` when `maximum` is unset, over a materialized range.
-pub(super) fn extreme_if(
-    value_range: &EvalMatrix,
-    criteria: &[(&EvalMatrix, &Criterion)],
-    maximum: bool,
-) -> Value {
-    let mut aggregate = IfExtreme::new(maximum);
-    match matched_rows(value_range, criteria).try_for_each(|value| aggregate.add(&value)) {
-        Ok(()) => aggregate.finish(),
-        Err(error) => Value::Error(error),
-    }
-}
-
-/// The cells of `aggregated` whose row matches every criterion.
-fn matched_rows<'a>(
-    aggregated: &'a EvalMatrix,
-    criteria: &'a [(&EvalMatrix, &Criterion)],
-) -> impl Iterator<Item = Value> + 'a {
-    aggregated.values().enumerate().filter_map(|(index, cell)| {
-        criteria
-            .iter()
-            .all(|(range, criterion)| criterion.matches(&range.value_at(index)))
-            .then_some(cell)
-    })
-}
-
 /// A range argument of a criteria function.
 enum CriteriaRange {
     /// Read in place.
@@ -526,17 +335,7 @@ impl CriteriaRange {
     }
 }
 
-type RangeCriteria = Vec<(CriteriaRange, Criterion)>;
-
-/// A criteria function and its arguments, each worked out once.
-struct CriteriaCall {
-    fold: CriteriaFold,
-    /// The range to sum or take the extreme of, when it isn't the criteria range.
-    values: Option<CriteriaRange>,
-    criteria: RangeCriteria,
-    /// See [`CriteriaRead::value_first`].
-    value_first: bool,
-}
+type RangeCriteria = Few<(CriteriaRange, Criterion)>;
 
 impl CellStore {
     fn eval_criterion(
@@ -549,6 +348,16 @@ impl CellStore {
         Criterion::parse_argument(self.eval_ast(ast, sheet, pass, depth + 1))
     }
 
+    /// The range that nearly every argument is, without the general way, which
+    /// gives the same for it.
+    #[inline]
+    fn plain_range(&self, argument: &Ast, at: EvalAt) -> Option<CellRange> {
+        if at.deeper().depth > FORMULA_RECURSION_LIMIT {
+            return None;
+        }
+        range_from_ast(argument, self.name_scope(at.sheet))
+    }
+
     /// One range argument, worked out once: twice would take twice as long with
     /// every level of formulas nested in it. One value stands for an array only
     /// where the argument can give one, as in `IF(A1>5,A1:A9,1)`.
@@ -558,6 +367,10 @@ impl CellStore {
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> Result<CriteriaRange, FormulaError> {
+        if let Some(range) = self.plain_range(argument, at) {
+            return Ok(CriteriaRange::Reference(range));
+        }
+
         // Excel gives #VALUE! for a LAMBDA that isn't called, not its #CALC!.
         if matches!(argument, Ast::Lambda(_)) {
             return Err(FormulaError::Value);
@@ -600,184 +413,6 @@ impl CellStore {
                 ))
             })
             .collect()
-    }
-
-    /// The cells of `range` that match one criterion.
-    fn count_range(
-        &self,
-        range: CellRange,
-        criterion: &Criterion,
-        depth: usize,
-        pass: &mut EvalPass<'_>,
-    ) -> Result<EvalResult, FormulaError> {
-        let reader = RangeReader::new(self, range, depth)?;
-        if let Some(count) = self.dense_number_count_if_family(range, criterion, depth) {
-            return Ok(Value::number(count));
-        }
-
-        let read = CriteriaRead {
-            fold: CriteriaFold::Count,
-            values: None,
-            criteria: &mut [(reader, criterion)],
-            value_first: false,
-        };
-        Ok(read.finish(self, pass))
-    }
-
-    /// COUNTIF with a numeric criterion over dense columns that hold only
-    /// number literals: it compares the stored payloads directly instead of
-    /// reading each cell as a `Value`. `None` sends the caller to the cell
-    /// reader, for paged storage, any other cell kind, a stored infinity or
-    /// NaN, or any other criterion.
-    /// Call it only after `RangeReader::new` accepted `range`: it clamps the
-    /// range to the used extent the same way.
-    ///
-    /// Out of line, and named `*_family`, so neither LLVM nor wasm-opt puts
-    /// its loops into `eval_ast`. The scan is scalar: enabling `simd128` for
-    /// one function enables it for the whole module, which makes other range
-    /// formulas up to 1.8x slower on x86-64.
-    #[inline(never)]
-    fn dense_number_count_if_family(
-        &self,
-        range: CellRange,
-        criterion: &Criterion,
-        reader_depth: usize,
-    ) -> Option<f64> {
-        // At the depth limit the reader reads literals through `eval_at`,
-        // which fails; see `LiteralSources::new`.
-        if reader_depth >= FORMULA_RECURSION_LIMIT {
-            return None;
-        }
-
-        let clipped = ClippedRange::of(self, range).ok()?;
-        if clipped.is_past_edge {
-            return None;
-        }
-
-        let cells = &self.sheets[range.sheet].cells;
-        let rows = clipped.row_start..clipped.row_start + clipped.rows;
-
-        let mut count = 0;
-        for column in clipped.col_start..clipped.col_start + clipped.columns {
-            let dense = cells.dense_column(column)?;
-            let RawCells {
-                kinds: column_kinds,
-                payloads: numbers,
-            } = dense.raw_slices();
-            let kinds = column_kinds.get(rows.clone())?;
-            // A literal's raw kind is its kind, and a number's payload is its
-            // `f64` bits. Formulas and blanks have other raw kinds.
-            count += criterion.count_numbers(kinds, numbers.get(rows.clone())?)?;
-        }
-
-        let unread = if criterion.matches(&Value::Blank) {
-            written_cells(range) - f64_from_usize(clipped.cell_count())
-        } else {
-            0.0
-        };
-        Some(f64_from_usize(count) + unread)
-    }
-
-    fn fold_criteria(
-        &self,
-        call: CriteriaCall,
-        at: EvalAt,
-        pass: &mut EvalPass<'_>,
-    ) -> Result<EvalResult, FormulaError> {
-        if let Some(result) = self.fold_references(&call, at, pass)? {
-            return Ok(result);
-        }
-
-        self.fold_arrays(call, at, pass)
-    }
-
-    /// Reads the ranges in place, `None` when one of them is an array.
-    fn fold_references(
-        &self,
-        call: &CriteriaCall,
-        at: EvalAt,
-        pass: &mut EvalPass<'_>,
-    ) -> Result<Option<EvalResult>, FormulaError> {
-        let reader = |range: &CriteriaRange| match range {
-            CriteriaRange::Reference(area) => RangeReader::new(self, *area, at.depth + 1).map(Some),
-            CriteriaRange::Array(_) => Ok(None),
-        };
-
-        let mut criteria = Vec::with_capacity(call.criteria.len());
-        for (range, criterion) in &call.criteria {
-            let Some(criteria_reader) = reader(range)? else {
-                return Ok(None);
-            };
-            criteria.push((criteria_reader, criterion));
-        }
-        let Some((first, _)) = call.criteria.first() else {
-            return Err(FormulaError::Value);
-        };
-
-        let mut values = match call.fold {
-            CriteriaFold::Count => None,
-            CriteriaFold::Sum { .. } | CriteriaFold::Extreme { .. } => {
-                let Some(value_reader) = reader(call.values.as_ref().unwrap_or(first))? else {
-                    return Ok(None);
-                };
-                Some(value_reader)
-            }
-        };
-
-        let written = values.as_ref().unwrap_or(&criteria[0].0).written();
-        if criteria
-            .iter()
-            .any(|(range, _)| !same_written_shape(range.written(), written))
-        {
-            return Err(FormulaError::Value);
-        }
-
-        let read = CriteriaRead {
-            fold: call.fold,
-            values: values.as_mut(),
-            criteria: &mut criteria,
-            value_first: call.value_first,
-        };
-        Ok(Some(read.finish(self, pass)))
-    }
-
-    fn fold_arrays(
-        &self,
-        call: CriteriaCall,
-        at: EvalAt,
-        pass: &mut EvalPass<'_>,
-    ) -> Result<EvalResult, FormulaError> {
-        let mut matrix = |range: CriteriaRange| match range {
-            CriteriaRange::Reference(area) => self.eval_range_matrix(area, pass, at.depth + 1),
-            CriteriaRange::Array(array) => Ok(array),
-        };
-        let values = call.values.map(&mut matrix).transpose()?;
-        let ranges: Vec<_> = call
-            .criteria
-            .into_iter()
-            .map(|(range, criterion)| Ok((matrix(range)?, criterion)))
-            .collect::<Result<_, FormulaError>>()?;
-
-        let criteria: Vec<_> = ranges
-            .iter()
-            .map(|(range, criterion)| (range, criterion))
-            .collect();
-        let folded = match (&values, criteria.first()) {
-            (Some(value_range), _) => value_range,
-            (None, Some((first, _))) => first,
-            (None, None) => return Err(FormulaError::Value),
-        };
-        if criteria.iter().any(|(range, _)| !range.same_shape(folded)) {
-            return Err(FormulaError::Value);
-        }
-
-        Ok(match call.fold {
-            CriteriaFold::Count => {
-                Value::number(f64_from_usize(matched_rows(folded, &criteria).count()))
-            }
-            CriteriaFold::Sum { average } => aggregate_if(folded, &criteria, average),
-            CriteriaFold::Extreme { maximum } => extreme_if(folded, &criteria, maximum),
-        })
     }
 
     #[inline(never)]
@@ -830,8 +465,11 @@ impl CellStore {
             return Err(FormulaError::Value);
         };
         let range = self.criteria_range(argument, at, pass)?;
-        let criterion = Criterion::parse_argument(Value::Text("".into()))?;
-        self.count_matching(range, criterion, at, pass)
+        let criterion = Criterion {
+            op: CmpOp::Eq,
+            operand: CriterionOperand::Text("".into()),
+        };
+        count_matching(self, range, &criterion, at.depth + 1, pass)
     }
 
     /// COUNTIF(range, criterion).
@@ -844,29 +482,14 @@ impl CellStore {
         let [argument, condition] = arguments else {
             return Err(FormulaError::Value);
         };
-        let range = self.criteria_range(argument, at, pass)?;
-        let criterion = self.eval_criterion(condition, at.sheet, pass, at.depth + 1)?;
-        self.count_matching(range, criterion, at, pass)
-    }
-
-    fn count_matching(
-        &self,
-        range: CriteriaRange,
-        criterion: Criterion,
-        at: EvalAt,
-        pass: &mut EvalPass<'_>,
-    ) -> Result<EvalResult, FormulaError> {
-        if let CriteriaRange::Reference(area) = range {
-            return self.count_range(area, &criterion, at.depth + 1, pass);
+        if let Some(area) = self.plain_range(argument, at) {
+            let criterion = self.eval_criterion(condition, at.sheet, pass, at.depth + 1)?;
+            return count_area(self, area, &criterion, at.depth + 1, pass);
         }
 
-        let call = CriteriaCall {
-            fold: CriteriaFold::Count,
-            values: None,
-            criteria: vec![(range, criterion)],
-            value_first: false,
-        };
-        self.fold_arrays(call, at, pass)
+        let range = self.criteria_range(argument, at, pass)?;
+        let criterion = self.eval_criterion(condition, at.sheet, pass, at.depth + 1)?;
+        count_matching(self, range, &criterion, at.depth + 1, pass)
     }
 
     /// COUNTIFS(range, criterion, ...): ranges of one shape, counted where
@@ -881,9 +504,8 @@ impl CellStore {
             fold: CriteriaFold::Count,
             values: None,
             criteria: self.criteria_pairs(arguments, at, pass)?,
-            value_first: false,
         };
-        self.fold_criteria(call, at, pass)
+        call.result(self, at.depth + 1, pass)
     }
 
     /// SUMIF or `AVERAGEIF(range, criterion, [sum_range])`. A sum range given
@@ -902,7 +524,7 @@ impl CellStore {
             _ => return Err(FormulaError::Value),
         };
         let criteria = self.criteria_pairs(pair, at, pass)?;
-        let (rows, columns) = criteria[0].0.size();
+        let (rows, columns) = criteria.as_slice()[0].0.size();
 
         let values = match sum_range {
             Some(argument) => Some(match self.criteria_range(argument, at, pass)? {
@@ -917,9 +539,8 @@ impl CellStore {
             fold: CriteriaFold::Sum { average },
             values,
             criteria,
-            value_first: false,
         };
-        self.fold_criteria(call, at, pass)
+        call.result(self, at.depth + 1, pass)
     }
 
     /// SUMIFS, AVERAGEIFS, MAXIFS or MINIFS(values, range, criterion, ...):
@@ -938,8 +559,7 @@ impl CellStore {
             fold,
             values: Some(self.criteria_range(value_range, at, pass)?),
             criteria: self.criteria_pairs(pairs, at, pass)?,
-            value_first: true,
         };
-        self.fold_criteria(call, at, pass)
+        call.result(self, at.depth + 1, pass)
     }
 }

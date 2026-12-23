@@ -7,6 +7,7 @@ use super::matrix::{written_range, EvalMatrix};
 use super::shape::Extent;
 use super::{produces_array_with, EvalAt, EvalPass};
 
+use crate::cells::RawCells;
 use crate::calc::Ast;
 use crate::convert::{flush_subnormal, u32_from_usize};
 use crate::families::{is_resident, Module};
@@ -82,7 +83,7 @@ fn first_error(cells: &Cells<'_>) -> Option<FormulaError> {
         RowsOfColumn::Counting(_) => false,
         RowsOfColumn::Cells(ColumnRows::Same(value)) => error_of(value).is_some(),
         RowsOfColumn::Cells(ColumnRows::Each(values)) => {
-            let (kinds, payloads) = values.raw();
+            let RawCells { kinds, payloads } = values.raw();
             kinds.iter().zip(payloads).any(|(&kind, &payload)| {
                 kind == KIND_ERROR || (kind == KIND_NUMBER && !f64::from_bits(payload).is_finite())
             })
@@ -176,7 +177,7 @@ fn add_products(mut total: f64, runs: &[Run<'_>], size: Extent) -> f64 {
 fn factor(rows: RowsOfColumn<'_>, row: usize) -> f64 {
     match rows {
         RowsOfColumn::Cells(ColumnRows::Each(values)) => {
-            let (kinds, payloads) = values.raw();
+            let RawCells { kinds, payloads } = values.raw();
             if kinds[row] == KIND_NUMBER {
                 flush_subnormal(f64::from_bits(payloads[row]))
             } else {

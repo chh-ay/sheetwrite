@@ -12,6 +12,7 @@ use super::cells::{
 };
 use super::math::excel_power;
 use super::matrix::{add_text_bytes, EvalMatrix};
+use super::near_zero;
 use super::shape::Extent;
 use super::value::{compare_operands, number_from_value, text_from_value};
 use super::EvalPass;
@@ -73,6 +74,8 @@ pub(super) fn binary<Right: std::borrow::Borrow<Value>>(
     match op {
         Op::Add => Value::number(left + right),
         Op::Sub => Value::number(left - right),
+        Op::LastAdd => near_zero::last_sum(left, left + right),
+        Op::LastSub => near_zero::last_sum(left, left - right),
         Op::Mul => Value::number(left * right),
         Op::Div if right == 0.0 => Value::Error(FormulaError::DivZero),
         Op::Div => Value::number(left / right),
@@ -339,9 +342,13 @@ fn combined(
                 &pair,
                 &|elements| match op {
                     Op::Mul => product(elements),
-                    Op::Add | Op::Sub | Op::Div | Op::Pow | Op::Concat => {
-                        binary(op, &elements.value(0), || elements.value(1))
-                    }
+                    Op::Add
+                    | Op::Sub
+                    | Op::LastAdd
+                    | Op::LastSub
+                    | Op::Div
+                    | Op::Pow
+                    | Op::Concat => binary(op, &elements.value(0), || elements.value(1)),
                 },
             )
         }
