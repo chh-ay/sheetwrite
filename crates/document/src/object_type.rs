@@ -29,6 +29,7 @@ object_types! {
     Link = "link" on Sheet,
     Merge = "merge" on Sheet,
     ProtectedRange = "protectedRange" on Sheet,
+    SpillHolder = "spillHolder" on Sheet,
     ValidationRule = "validationRule" on Sheet,
     ConditionalFormat = "conditionalFormat" on Sheet,
     Table = "table" on Sheet,

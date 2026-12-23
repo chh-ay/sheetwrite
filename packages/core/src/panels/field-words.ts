@@ -23,6 +23,7 @@ export const SHEET_FIELD_WORDS: Readonly<Record<Exclude<keyof Sheet, "id"> | "or
   hyperlinks: "links",
   validationRules: "data validation",
   protectedRanges: "protected ranges",
+  spillHolders: "spilled arrays",
   notes: "notes",
   sortKeys: "sort",
   sortState: "sort",

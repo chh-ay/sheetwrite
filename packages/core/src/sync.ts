@@ -23,6 +23,7 @@ import { upgradeOldCommit } from "./old-saves.js";
 import { cloneJsonValue } from "./plain-data.js";
 import { changesStructure, type RebaseConflict, rebaseDocumentOperations } from "./rebase.js";
 import { restoreProvenanceOf } from "./restore-commit.js";
+import { withoutPendingMarks } from "./store/spill-holders.js";
 import {
   connectionFailure,
   sendsLocalEdits,
@@ -1052,7 +1053,10 @@ export class SyncCoordinator {
     for (const group of group_atomic_batches(
       missed.filter((entry) => entry.version > applied_version),
     )) {
-      const operations = group.flatMap((entry) => entry.operations as DocumentOp[]);
+      const operations = withoutPendingMarks(
+        group.flatMap((entry) => entry.operations as DocumentOp[]),
+        this.queue.toArray(),
+      );
       if (operations.length === 0) continue;
       const outcome = this.grid.applyRemoteOperations(
         group.length > 1 ? markAtomicBatch(operations) : operations,
@@ -1814,7 +1818,9 @@ export class SyncCoordinator {
     }
 
     if (operation.operations.length > 0) {
-      const outcome = this.grid.applyRemoteOperations(operation.operations);
+      const outcome = this.grid.applyRemoteOperations(
+        withoutPendingMarks(operation.operations, this.queue.toArray()),
+      );
       if (
         outcome.status === "conflict" ||
         outcome.status === "rejected" ||
@@ -1929,7 +1935,10 @@ export class SyncCoordinator {
     }
 
     const operations = markAtomicBatch(
-      assembly.members.flatMap((member) => member.operations as DocumentOp[]),
+      withoutPendingMarks(
+        assembly.members.flatMap((member) => member.operations as DocumentOp[]),
+        this.queue.toArray(),
+      ),
     );
     if (operations.length > 0) {
       const outcome = this.grid.applyRemoteOperations(operations);

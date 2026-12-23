@@ -1,5 +1,5 @@
 /**
- * Notes, hyperlinks, merged cells and protected ranges. The engine holds them and
+ * Notes, hyperlinks, merged cells, protected ranges and spill holders. The engine holds them and
  * moves them with their cells. The lists of `Sheet` are copies to draw and check
  * from: a change of one object changes its list here too, and an edit that moves
  * cells makes the lists outdated that the engine names.
@@ -10,7 +10,13 @@ import { cellA1 } from "../a1.js";
 import { compareCodeUnits } from "../plain-data.js";
 import type { CellHyperlink } from "../types/cell.js";
 import type { CellAddress, MergeRange, Range, SheetId } from "../types/coordinates.js";
-import type { CellNote, DocumentOp, ProtectedRange, Sheet } from "../types/document.js";
+import type {
+  CellNote,
+  DocumentOp,
+  ProtectedRange,
+  Sheet,
+  SpillHolderChange,
+} from "../types/document.js";
 import {
   linkObject,
   linkOf,
@@ -25,6 +31,8 @@ import {
   protectedRangeOf,
   putOperation,
   removeOperation,
+  type SpillHolderObject,
+  spillHolderOf,
 } from "./object-changes.js";
 import type { SheetRegistry } from "./sheet-registry.js";
 
@@ -46,6 +54,7 @@ const LIST_NAMES = {
   merge: "merges",
   link: "hyperlinks",
   protectedRange: "protectedRanges",
+  spillHolder: "spillHolders",
 } as const satisfies Record<ObjectType, keyof Sheet>;
 
 /** The lists of a `Sheet` that the engine holds. */
@@ -168,6 +177,9 @@ export class SheetObjects {
     protectedRange: (sheet, ranges) => {
       sheet.protectedRanges = ranges.map((range) => protectedRangeOf(sheet.id, range));
     },
+    spillHolder: (sheet, holders) => {
+      sheet.spillHolders = holders.map(spillHolderOf);
+    },
   };
 
   /** Gives the objects of the list new places. */
@@ -202,6 +214,9 @@ export class SheetObjects {
         ranges: [range_at(sheet.id, areas, position)],
       }));
     },
+    spillHolder: (sheet, holders, areas) => {
+      sheet.spillHolders = holders.map((_, position) => range_at(sheet.id, areas, position).start);
+    },
   };
 
   constructor(
@@ -235,6 +250,12 @@ export class SheetObjects {
         const ranges = sheet.protectedRanges.map(protectedRangeObject).sort(by_id);
         for (const put of ranges) changes.push({ type: "protectedRange", sheetId: sheet_id, put });
         shows.push(() => this.show.protectedRange(sheet, ranges));
+      }
+
+      if (sheet.spillHolders?.length) {
+        const holders = sheet.spillHolders.map(({ row, col }) => this.new_holder(row, col));
+        for (const put of holders) changes.push({ type: "spillHolder", sheetId: sheet_id, put });
+        shows.push(() => this.show.spillHolder(sheet, holders));
       }
     }
 
@@ -388,6 +409,37 @@ export class SheetObjects {
     return true;
   }
 
+  /** False when nothing changes, because every cell has or lacks its mark already. */
+  setSpillHolders(sheetId: SheetId, cells: readonly SpillHolderChange[]): boolean {
+    const sheet = this.sheets.sheetMeta(sheetId);
+    const ids = new Map<string, string[]>();
+    for (const { id, cell } of this.engine_list(this.sheets.handleOf(sheetId), "spillHolder")) {
+      ids.set(cell, [...(ids.get(cell) ?? []), id]);
+    }
+    const changes = cells.flatMap(({ row, col, holds }): ObjectChange[] => {
+      const there = ids.get(cellA1(row, col)) ?? [];
+      if (!holds) return there.map((remove) => ({ type: "spillHolder", sheetId, remove }));
+      if (there.length > 0) return [];
+
+      return [{ type: "spillHolder", sheetId, put: this.new_holder(row, col) }];
+    });
+    if (changes.length === 0 || !this.change(changes)) return false;
+
+    this.outdate(sheet, "spillHolder", false);
+
+    return true;
+  }
+
+  private new_holder(row: number, col: number): SpillHolderObject {
+    return { id: this.next_id(), cell: cellA1(row, col) };
+  }
+
+  private engine_list<Type extends ObjectType>(handle: number, type: Type): ObjectTypes[Type][] {
+    const list = this.wasm().sheetObjects(handle, type);
+
+    return list === undefined ? [] : (JSON.parse(list) as ObjectTypes[Type][]);
+  }
+
   /**
    * Marks the lists as outdated that the last insert, delete, move, cut or sort changed.
    * Null when it changed none, or when the engine refused the edit.
@@ -475,10 +527,7 @@ export class SheetObjects {
     const areas = before ? this.wasm().sheetObjectAreas(handle, type) : undefined;
     if (before && areas) return this.place[type](sheet, before, areas);
 
-    const list = this.wasm().sheetObjects(handle, type);
-    const objects = list === undefined ? [] : (JSON.parse(list) as ObjectTypes[Type][]);
-
-    this.show[type](sheet, objects);
+    this.show[type](sheet, this.engine_list(handle, type));
   }
 
   private forget(sheet: SheetId): void {
