@@ -199,6 +199,24 @@ const old_column = {
   cellStyle: { bold: true, numberFormat: "0%" },
 };
 
+const { cellStyle: _old, ...bare_column } = old_column;
+const todays_column = { ...bare_column, numberFormat: "0%", cellStyle: { bold: true } };
+
+test.each([
+  ["addSheet", { sheet: { columns: [old_column] } }, { sheet: { columns: [todays_column] } }],
+  ["addColumns", { columns: [old_column] }, { columns: [todays_column] }],
+  [
+    "setColumn",
+    { col: 0, patch: { cellStyle: old_column.cellStyle } },
+    { col: 0, patch: { cellStyle: { bold: true }, numberFormat: "0%" } },
+  ],
+  ["setColumn", { col: 0, patch: { width: 90 } }, { col: 0, patch: { width: 90 } }],
+])("an old %s keeps the number format that the grid painted", (op, before, after) => {
+  const commit = { operations: [{ op, ...before }] };
+
+  expect(upgradeOldCommit<unknown>(commit)).toEqual({ operations: [{ op, ...after }] });
+});
+
 test("an app that still puts a number format in a column's cellStyle is told where it belongs", () => {
   const workbook = {
     activeSheet: "s1",
@@ -208,7 +226,7 @@ test("an app that still puts a number format in a column's cellStyle is told whe
     "A column's number format is its numberFormat",
   );
 
-  const { cellStyle: _style, ...column } = old_column;
+  const column = bare_column;
   using store = new SheetwriteStore({
     activeSheet: "s1",
     sheets: [{ id: "s1", name: "Sheet", rowCount: 1, columns: [column as Column] }],

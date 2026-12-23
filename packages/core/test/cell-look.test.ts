@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
 import { filterColumnKind } from "../src/autofilter-actions.js";
+import type { FillController } from "../src/fill-controller.js";
 import { createGridFromSnapshot, exportCsv, type Grid, initSheetwrite } from "../src/index.js";
 import { formatNumber } from "../src/number-texts.js";
 import { chartSourceReader } from "../src/panels/chart-model.js";
@@ -51,7 +52,7 @@ interface SavedFormats {
 }
 
 /** A grid with a header and one number below it. */
-function open(column: SavedFormats, style?: CellStyle): Grid {
+function open(column: SavedFormats, style?: CellStyle, row_count = 2): Grid {
   const cells = [
     { rowOffset: 0, colOffset: 0, value: { kind: "literal", value: "Header" } },
     { rowOffset: 1, colOffset: 0, value: { kind: "literal", value: VALUE }, style },
@@ -60,7 +61,7 @@ function open(column: SavedFormats, style?: CellStyle): Grid {
     id: SHEET,
     name: "Sheet",
     order: 0,
-    rowCount: 2,
+    rowCount: row_count,
     columns: ["a", "b"].map((key) => ({
       key,
       header: key,
@@ -79,6 +80,21 @@ function open(column: SavedFormats, style?: CellStyle): Grid {
   grid = createGridFromSnapshot(mountHost(), saved);
   return grid;
 }
+
+it.each([
+  ["the column", { numberFormat: "yyyy-mm-dd" }, undefined],
+  ["the cell", {}, { numberFormat: "yyyy-mm-dd" }],
+])("dragging a date down counts the days when %s has the date format", (_what, column, style) => {
+  const { interactions, store } = open(column, style, 4) as unknown as {
+    interactions: { fills: FillController };
+    store: Grid["store"];
+  };
+
+  interactions.fills.fill({ r0: 1, c0: 0, r1: 1, c1: 0 }, { r0: 1, c0: 0, r1: 3, c1: 0 });
+
+  const dates = [1, 2, 3].map((row) => store.getCell({ sheet: SHEET, row, col: 0 }).resolved);
+  expect(dates).toEqual([VALUE, VALUE + 1, VALUE + 2]);
+});
 
 const sheet_of = ({ store }: Grid) => store.getWorkbook().sheets[0]!;
 
