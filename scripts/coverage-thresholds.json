@@ -203,10 +203,6 @@
     {
       "path": "crates/engine/src/lib.rs",
       "reason": "Module wiring only; behavior is covered through crate contract tests"
-    },
-    {
-      "path": "packages/xlsx/src/reader-types.ts",
-      "reason": "Type-only module is verified by package and consumer typechecks"
     }
   ]
 }
