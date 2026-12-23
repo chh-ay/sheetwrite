@@ -83,8 +83,12 @@ impl CellStore {
 
         self.tabs.rename(handle, sheet_id, name, name_key);
         let affected = self.bind_pending_sheet_formulas(name);
-        if !affected.is_empty() {
+        if self.bind_names_awaiting_sheet(name) {
+            self.recompute_all_sheets();
+        } else if !affected.is_empty() {
             self.recompute_seed_sheets(&affected);
+        } else {
+            // Nothing waited for the sheet.
         }
 
         true
@@ -140,7 +144,11 @@ impl CellStore {
         }
         self.graph.invalidate();
 
-        self.recompute_with_volatile_sheets(affected);
+        if self.bind_names_awaiting_sheet(name) {
+            self.recompute_all_sheets();
+        } else {
+            self.recompute_with_volatile_sheets(affected);
+        }
 
         true
     }
@@ -172,11 +180,11 @@ impl CellStore {
         }
 
         let mut changed_names = Vec::new();
-        self.bindings.names.settled().retain(&mut |scope, spelling, definition| {
+        self.bindings.names.settled().retain(&mut |name, scope, definition| {
             let removed = scope == Some(handle)
                 || matches!(definition, names::DefinedName::Range(range) if range.sheet == handle);
             if removed {
-                changed_names.push(workbook_name_key(spelling));
+                changed_names.push(name);
             }
             !removed
         });
@@ -215,7 +223,7 @@ impl CellStore {
         if changed_names.is_empty() {
             self.recompute_with_volatile_sheets(affected);
         } else {
-            self.rebind_name_users(changed_names);
+            self.rebind_name_users(&changed_names);
             self.recompute_all_sheets();
         }
 

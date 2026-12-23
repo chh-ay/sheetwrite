@@ -213,7 +213,7 @@ impl CellStore {
         store.read_tables(&mut input)?;
 
         // The formulas below read the names' formulas, so bind them first.
-        store.bind_name_definitions();
+        store.bind_all_names();
 
         store.graph = FormulaGraph::read_transfer(&mut input)?;
         store.edit = EditState::read_transfer(&mut input)?;

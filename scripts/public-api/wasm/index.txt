@@ -153,8 +153,7 @@ class CellStore
     setFrozenLines: (sheet: number, rows: number, columns: number) => void;
     setHostFunction: (name: string, callback: Function | null | undefined, volatile: boolean, recalculate: boolean) => boolean;
     setIterativeCalculation: (enabled: boolean, max_iterations: number, max_change: number) => boolean;
-    setNamedFormula: (name: string, scope: number, source: string) => boolean;
-    setNamedRange: (name: string, scope: number, sheet: number, row_start: number, col_start: number, row_end: number, col_end: number) => boolean;
+    setNames: (strings: string[], numbers: Int32Array | number[]) => Uint32Array;
     setNumber: (sheet: number, row: number, column: number, value: number, style: number) => void;
     setPivots: (sheet: number, numbers: Float64Array | number[], strings: string[]) => boolean;
     setRecalculationTracking: (enabled: boolean) => void;
@@ -508,8 +507,8 @@ interface InitOutput
     readonly cellstore_setFrozenLines: (a: number, b: number, c: number, d: number) => void;
     readonly cellstore_setHostFunction: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_setIterativeCalculation: (a: number, b: number, c: number, d: number) => number;
-    readonly cellstore_setNamedFormula: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
-    readonly cellstore_setNamedRange: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;
+    readonly cellstore_setNames: (a: number, b: number, c: number, d: number, e: number) => [number,
+      number];
     readonly cellstore_setNumber: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly cellstore_setPivots: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_setRecalculationTracking: (a: number, b: number) => void;

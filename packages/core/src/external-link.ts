@@ -1,3 +1,4 @@
+import { type EngineName, type NameEngine, setEngineNames } from "./engine-names.js";
 import { isPlainRecord, ownValue } from "./plain-data.js";
 import type {
   ExternalLink,
@@ -29,8 +30,6 @@ const ERROR_VALUE = /^#(?:DIV\/0!|NULL!|SPILL!|CALC!|VALUE!|REF!|NAME\?|NUM!|N\/
 
 /** A sheet before `!` in a link name's reference: quoted, or plain. */
 const SHEET_QUALIFIER = /(?:'((?:[^']|'')*)'|([\p{L}\p{N}_.\\]+))(?=!)/gu;
-/** The scope argument of the engine for a name of the whole workbook. */
-const WORKBOOK_SCOPE = -1;
 
 /** `'[book]sheet'`: a sheet of a linked workbook, quoted as a formula writes it. */
 function link_sheet(book: string, sheet: string): string {
@@ -102,7 +101,7 @@ function valid_names(names: unknown): boolean {
 }
 
 /** The engine calls that hold link values; `CellStore` implements them. */
-export interface ExternalLinkEngine {
+export interface ExternalLinkEngine extends NameEngine {
   addExternalSheet(book: string, sheet: string, columns: number, rows: number): number;
   setNumber(sheet: number, row: number, col: number, value: number, style: number): void;
   setString(sheet: number, row: number, col: number, value: string, style: number): void;
@@ -111,7 +110,6 @@ export interface ExternalLinkEngine {
   clearCell(sheet: number, row: number, col: number, style: number): void;
   recompute(sheet: number): void;
   removeExternalSheet(book: string, sheet: string): boolean;
-  setNamedFormula(name: string, scope: number, source: string): boolean;
 }
 
 /**
@@ -198,24 +196,22 @@ function rewrite_cells(
 }
 
 /**
- * Give the engine the names of `link`. A name is a defined name of this
+ * The names of `link` for the engine. A name is a defined name of this
  * workbook named as formulas write it, `'[Budget.xlsx]'!Total` or
  * `'[Budget.xlsx]Annual'!Total`, whose sheet references name the link's
  * sheets. A reference to a sheet the link does not hold reads `#REF!`, as
  * in Excel.
  */
-function install_names(engine: ExternalLinkEngine, link: ExternalLink): void {
-  for (const { name, refersTo: refers_to, sheet } of link.names ?? []) {
-    const qualified = `${link_sheet(link.book, sheet ?? "")}!${name}`;
+function link_names(link: ExternalLink): EngineName[] {
+  return (link.names ?? []).map(({ name, refersTo: refers_to, sheet }) => {
     const source = refers_to.replace(SHEET_QUALIFIER, (_, quoted?: string, plain?: string) =>
       link_sheet(link.book, quoted?.replaceAll("''", "'") ?? plain ?? ""),
     );
-    engine.setNamedFormula(
-      qualified,
-      WORKBOOK_SCOPE,
-      source.startsWith("=") ? source : `=${source}`,
-    );
-  }
+    return {
+      name: `${link_sheet(link.book, sheet ?? "")}!${name}`,
+      target: source.startsWith("=") ? source : `=${source}`,
+    };
+  });
 }
 
 /**
@@ -253,9 +249,10 @@ function write_links(
         engine.recompute(handle);
       }
     }
-
-    if (!previous) install_names(engine, link);
   }
+
+  const added = links.filter((link) => !kept.has(link));
+  setEngineNames(engine, added.flatMap(link_names));
   return true;
 }
 

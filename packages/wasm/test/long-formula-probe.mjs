@@ -17,7 +17,7 @@ function shown(row, column) {
 }
 
 try {
-  if (place === "name") store.setNamedFormula("Long", -1, formula);
+  if (place === "name") store.setNames(["Long", formula], Int32Array.of(-1, -1, 0, 0, 0, 0));
   store.setFormula(sheet, 3, 3, place === "name" ? "=Long" : formula, 0);
   store.recompute(sheet);
   console.log(shown(3, 3));

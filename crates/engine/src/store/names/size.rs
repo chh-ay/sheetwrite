@@ -1,15 +1,42 @@
 //! How large a name's formula is to read, so that one too large is refused.
 
-use crate::calc::{Ast, NameId};
-use crate::sheet_handle::SheetHandle;
+use std::rc::Rc;
 
-use super::{DefinedName, NameTable};
+use crate::calc::{ArrayLiteral, Ast, NameId};
+use crate::sheet_handle::SheetHandle;
+use crate::types::{FormulaError, Value};
+
+use super::order::FormulaPosition;
+use super::{DefinedName, NameTable, EXPANSION_NODE_LIMIT};
+
+/// Works out the size of the formulas at `positions`, each after the formulas
+/// it uses. One past [`EXPANSION_NODE_LIMIT`] becomes `#NUM!`.
+pub(super) fn measure(table: &mut NameTable, positions: &[FormulaPosition]) {
+    for &at in positions {
+        let (scope, definition) = &table.entries()[at.0].definitions[at.1];
+        let DefinedName::Formula(formula) = definition else {
+            continue;
+        };
+        let nodes = read_size(table, &formula.expression, *scope);
+        let Some(formula) = table.formula_at_position(at) else {
+            continue;
+        };
+
+        formula.nodes = nodes;
+        if nodes > EXPANSION_NODE_LIMIT {
+            formula.expression = Ast::Array(Box::new(ArrayLiteral {
+                columns: 1,
+                values: Rc::from([Value::Error(FormulaError::Num)]),
+            }));
+        }
+    }
+}
 
 /// The nodes a read of `ast` walks, counting each name in it at its own size,
 /// saturating. `scope` is the sheet the formula belongs to, or none for the
 /// workbook. The names it uses are sized before it; one that uses this formula
 /// too counts as one node, as it reads as undefined.
-pub(super) fn read_size(table: &NameTable, ast: &Ast, scope: Option<SheetHandle>) -> usize {
+fn read_size(table: &NameTable, ast: &Ast, scope: Option<SheetHandle>) -> usize {
     if let Ast::DefinedName(id, _) = ast {
         return name_size(table, *id, scope);
     }

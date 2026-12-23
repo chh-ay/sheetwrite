@@ -9,7 +9,7 @@ function evaluate(name: string, source: string, formula: string): (string | numb
   const store = new CellStore();
   const sheet = store.addSheet(2, 2);
   store.setNumber(sheet, 0, 1, 1, 0);
-  store.setNamedFormula(name, -1, source);
+  store.setNames([name, source], Int32Array.of(-1, -1, 0, 0, 0, 0));
   store.setFormula(sheet, 0, 0, formula, 0);
   store.setFormula(sheet, 1, 0, "=1+1", 0);
   store.recompute(sheet);
