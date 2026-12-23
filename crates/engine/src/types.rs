@@ -219,8 +219,8 @@ impl ReadSet {
             | Ast::Array(_)
             | Ast::Parameter { .. }
             | Ast::RegexPattern(_) => {}
-            Ast::Func(Func::SumIf | Func::AverageIf, arguments, _) if arguments.len() == 3 => {
-                self.collect_conditional_sum(arguments, names, shift);
+            Ast::Func(func @ (Func::Lookup | Func::SumIf | Func::AverageIf), arguments, _) => {
+                self.collect_resized(*func, arguments, names, shift);
             }
             Ast::Func(Func::Offset, arguments, _) => self.collect_offset(arguments, names, shift),
             Ast::Func(Func::Intersect, operands, _) => {
@@ -281,26 +281,40 @@ impl ReadSet {
         }
     }
 
-    /// Add the reads of the three `args` of SUMIF or AVERAGEIF. Besides its
-    /// arguments, it reads as many sum cells as the criteria range has,
-    /// whatever size the sum range is written with.
-    fn collect_conditional_sum(
+    /// Add the reads of a function whose third argument is read in the size
+    /// of another one, whatever size it is written with: SUMIF and AVERAGEIF
+    /// read as many sum cells as the criteria range has, and LOOKUP reads on
+    /// past a result range that is shorter than its list.
+    fn collect_resized(
         &mut self,
+        func: Func,
         arguments: &[Ast],
         names: NameScope<'_>,
         shift: (u32, u32),
     ) {
         self.collect_all(arguments, names, shift);
-        if let (Some(criteria), Some(sum)) = (
-            crate::eval::static_range(&arguments[0], names),
-            crate::eval::static_range(&arguments[2], names),
-        ) {
-            self.push_range(crate::eval::sum_range_extent(
-                sum,
-                criteria.row_end - criteria.row_start + 1,
-                criteria.col_end - criteria.col_start + 1,
-            ));
-        }
+        let [first, second, third] = arguments else {
+            return;
+        };
+
+        let is_lookup = func == Func::Lookup;
+        let sized_by = if is_lookup { second } else { first };
+        let (Some(size), Some(values)) = (
+            crate::eval::static_range(sized_by, names),
+            crate::eval::static_range(third, names),
+        ) else {
+            return;
+        };
+
+        self.push_range(if is_lookup {
+            crate::eval::lookup_result_extent(size, values)
+        } else {
+            crate::eval::sum_range_extent(
+                values,
+                size.row_end - size.row_start + 1,
+                size.col_end - size.col_start + 1,
+            )
+        });
     }
 
     /// Add the reads of an intersection. Static operands read only the

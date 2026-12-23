@@ -26,14 +26,19 @@ const utf8 = new TextEncoder();
 /**
  * Binding of one output table to its connection, for the writer's table part:
  * a new queryTable part for a saved query's connection, or a queryTable part
- * kept from the imported file with its `name` and the `queryTableField` id of
- * each column. A table the data model loads is filled from the model: its
+ * kept from the imported file with the connection it names, its `name` and the
+ * `queryTableField` id of each column. A table the data model loads is filled from the model: its
  * connection is the model's, and `sourceDataName` names the query's own
  * connection, as Excel writes a query loaded to a table and to the model.
  */
 export type QueryTableBinding =
   | { readonly connectionId: number; readonly sourceDataName?: string }
-  | { readonly part: Uint8Array; readonly name: string; readonly fieldIds: readonly number[] };
+  | {
+      readonly part: Uint8Array;
+      readonly connectionId: number;
+      readonly name: string;
+      readonly fieldIds: readonly number[];
+    };
 
 /** [MS-XLSX] 2.2.4.6: the `x15:queryTable` extension of `<queryTable>`. */
 const QUERY_TABLE_EXTENSION = "{883FBD77-0823-4a55-B5E3-86C4891E6966}";
@@ -158,6 +163,7 @@ export function keptQueryTable(
         : utf8.encode(
             `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>${elementXml(updated)}`,
           ),
+    connectionId: Number(xmlAttribute(root, "connectionId")),
     name,
     fieldIds: field_ids,
   };

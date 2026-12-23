@@ -51,9 +51,13 @@ pub(crate) fn convert_typed(
             .or_else(|| exact_number(text.trim_matches(' '), conventions))
             .map(FieldValue::Entry)
             .or_else(|| {
+                // First, because trying every form of typed text costs far more.
+                if !groups_by_thousands(text, conventions) {
+                    return None;
+                }
+
                 read_entry(text, conventions)
                     .filter(|entry| !entry.format.is_date() && !entry.format.is_time())
-                    .filter(|_| groups_by_thousands(text, conventions))
                     .map(FieldValue::Entry)
             }),
         ColumnType::Date => typed_date(text, conventions).map(FieldValue::Entry),
