@@ -21,7 +21,7 @@ const OBJECTS: &str = r#"[
 ]"#;
 
 /// A sheet with the formulas that a move changes, and another one that reads it.
-fn two_sheets() -> CellStore {
+pub(super) fn two_sheets() -> CellStore {
     let mut store = store(None);
     let other = store.add_sheet(COLUMNS, ROWS);
     store.set_sheet_name(other, "s2", "Other");
@@ -81,7 +81,7 @@ fn with_a_pivot() -> CellStore {
 }
 
 /// All cells of all sheets, however many they are now, and the objects.
-fn everything(store: &CellStore) -> Vec<String> {
+pub(super) fn everything(store: &CellStore) -> Vec<String> {
     let objects = ["note", "merge", "protectedRange"]
         .map(|object_type| format!("{:?}", store.sheet_objects(0, object_type)));
     let sheets = store.sheets.iter().zip(0..);
@@ -123,7 +123,7 @@ fn shift_of(shift: LineShift) -> Change {
     shift_on("s1", shift)
 }
 
-fn shift_on(sheet: &str, shift: LineShift) -> Change {
+pub(super) fn shift_on(sheet: &str, shift: LineShift) -> Change {
     Change::Shift {
         sheet: SheetId::new(sheet).unwrap(),
         shift: Shift::Lines(shift),
@@ -131,7 +131,7 @@ fn shift_on(sheet: &str, shift: LineShift) -> Change {
 }
 
 /// Lines that the sheet has, inserted, removed or moved.
-fn random_line_shift(random: &mut Random, store: &CellStore, sheet: u32) -> LineShift {
+pub(super) fn random_line_shift(random: &mut Random, store: &CellStore, sheet: u32) -> LineShift {
     let cells = &store.sheets[SheetHandle::from_raw(sheet)].cells;
     let (axis, line_count) = if random.below(2) == 0 {
         (Axis::Row, cells.row_count())
@@ -281,7 +281,7 @@ fn an_edit_of_cells_and_moves_is_undone_as_one_and_taken_back_whole() {
 }
 
 /// Rows in another order, or cells cut to another place, perhaps on the other sheet.
-fn random_sort_or_cut(random: &mut Random, store: &CellStore) -> Change {
+pub(super) fn random_sort_or_cut(random: &mut Random, store: &CellStore) -> Change {
     let sheet_ids = ["s1", "s2"].map(|id| SheetId::new(id).unwrap());
     let from = random.below(2);
     let cells = &store.sheets[from].cells;

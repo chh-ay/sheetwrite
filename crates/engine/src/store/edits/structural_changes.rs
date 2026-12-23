@@ -356,4 +356,6 @@ fn scattered_formulas(cells: &[CellBefore]) -> Result<ScatteredCells, BlockError
 }
 
 #[cfg(test)]
+mod carried_tests;
+#[cfg(test)]
 mod tests;

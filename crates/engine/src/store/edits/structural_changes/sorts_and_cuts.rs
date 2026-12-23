@@ -1,6 +1,6 @@
 //! Rows in a new order, and cells that are cut and pasted.
 
-use sheetwrite_base::{Area, Axis, Cut, Shift};
+use sheetwrite_base::{Area, Axis, Cut};
 use sheetwrite_document::{BlockParts, Change, ChangeRefusal, RowOrder, SheetArea, SheetId};
 
 use crate::convert::usize_from_u32;
@@ -77,7 +77,7 @@ impl CellStore {
         let from = self.sheet_with(source, cut.source())?;
         let to = self.sheet_with(target, cut.target())?;
 
-        let mut undo = vec![cut_between(target, source, cut.reversed())];
+        let mut undo = vec![Change::cut_between(target, source, cut.reversed())];
         // In this order: where the two areas overlap, both hold the same.
         undo.push(self.area_before(target, to, cut.target())?);
         undo.push(self.area_before(source, from, cut.source())?);
@@ -148,21 +148,6 @@ impl CellStore {
 
         undo.extend(self.objects_back());
         Ok(undo)
-    }
-}
-
-fn cut_between(source: &SheetId, target: &SheetId, cut: Cut) -> Change {
-    if source == target {
-        Change::Shift {
-            sheet: source.clone(),
-            shift: Shift::Cut(cut),
-        }
-    } else {
-        Change::CutToSheet {
-            source: source.clone(),
-            target: target.clone(),
-            cut,
-        }
     }
 }
 

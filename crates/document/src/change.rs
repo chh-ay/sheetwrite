@@ -82,6 +82,25 @@ pub enum Change {
     Document(DocumentChanges),
 }
 
+impl Change {
+    /// Also for a cut inside of one sheet.
+    #[must_use]
+    pub fn cut_between(source: &SheetId, target: &SheetId, cut: Cut) -> Self {
+        if source == target {
+            Self::Shift {
+                sheet: source.clone(),
+                shift: Shift::Cut(cut),
+            }
+        } else {
+            Self::CutToSheet {
+                source: source.clone(),
+                target: target.clone(),
+                cut,
+            }
+        }
+    }
+}
+
 impl From<CellStep> for Change {
     fn from(step: CellStep) -> Self {
         match step {
