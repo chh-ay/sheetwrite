@@ -19,7 +19,7 @@ use super::info::{error_from_text, error_number};
 use super::matrix::EvalMatrix;
 use super::range_criteria::{same_written_shape, CriteriaFold, CriteriaRead};
 use super::range_reader::RangeReader;
-use super::value::{number_from_value, read_number, NumberBand};
+use super::value::{read_number, NumberBand};
 use super::wildcard::Wildcard;
 use super::{EvalAt, EvalPass};
 use sheetwrite_base::compare_texts;
@@ -529,12 +529,14 @@ impl CriteriaRange {
     }
 }
 
+type RangeCriteria = Vec<(CriteriaRange, Criterion)>;
+
 /// A criteria function and its arguments, each worked out once.
 struct CriteriaCall {
     fold: CriteriaFold,
     /// The range to sum or take the extreme of, when it isn't the criteria range.
     values: Option<CriteriaRange>,
-    criteria: Vec<(CriteriaRange, Criterion)>,
+    criteria: RangeCriteria,
     /// See [`CriteriaRead::value_first`].
     value_first: bool,
 }
@@ -550,27 +552,21 @@ impl CellStore {
         Criterion::parse_argument(self.eval_ast(ast, sheet, pass, depth + 1))
     }
 
-    /// One range argument. The caller works each argument out once: formulas
-    /// nested in it would take twice as long with every level otherwise.
+    /// One range argument, worked out once: twice would take twice as long with
+    /// every level of formulas nested in it. One value stands for an array only
+    /// where the argument can give one, as in `IF(A1>5,A1:A9,1)`.
     fn criteria_range(
         &self,
         argument: &Ast,
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> Result<CriteriaRange, FormulaError> {
-        let evaluated = self.eval_argument(argument, at.deeper(), pass);
-        self.criteria_range_of(argument, evaluated, at, pass)
-    }
+        // Excel gives #VALUE! for a LAMBDA that isn't called, not its #CALC!.
+        if matches!(argument, Ast::Lambda(_)) {
+            return Err(FormulaError::Value);
+        }
 
-    /// The range that `argument` gave. One value stands for an array only where
-    /// the argument can give one, as in `IF(A1>5,A1:A9,1)`.
-    fn criteria_range_of(
-        &self,
-        argument: &Ast,
-        evaluated: Argument,
-        at: EvalAt,
-        pass: &mut EvalPass<'_>,
-    ) -> Result<CriteriaRange, FormulaError> {
+        let evaluated = self.eval_argument(argument, at.deeper(), pass);
         match evaluated {
             Argument::Reference(Reference::Range(range)) => {
                 return Ok(CriteriaRange::Reference(range))
@@ -593,7 +589,7 @@ impl CellStore {
         arguments: &[Ast],
         at: EvalAt,
         pass: &mut EvalPass<'_>,
-    ) -> Result<Vec<(CriteriaRange, Criterion)>, FormulaError> {
+    ) -> Result<RangeCriteria, FormulaError> {
         let (pairs, []) = arguments.as_chunks::<2>() else {
             return Err(FormulaError::Value);
         };
@@ -826,7 +822,7 @@ impl CellStore {
     }
 
     /// `COUNTBLANK(range)`: the empty cells and those with empty text, which
-    /// `COUNTIF(range,"")` counts too. It alone takes several areas.
+    /// `COUNTIF(range,"")` counts too.
     fn count_blank(
         &self,
         arguments: &[Ast],
@@ -836,21 +832,9 @@ impl CellStore {
         let [argument] = arguments else {
             return Err(FormulaError::Value);
         };
+        let range = self.criteria_range(argument, at, pass)?;
         let criterion = Criterion::parse_argument(Value::Text("".into()))?;
-
-        match self.eval_argument(argument, at.deeper(), pass) {
-            Argument::Reference(Reference::Union(areas)) => areas
-                .into_iter()
-                .try_fold(0.0, |total, area| {
-                    let count = self.count_range(area, &criterion, at.depth + 1, pass)?;
-                    Ok(total + number_from_value(&count)?)
-                })
-                .map(Value::number),
-            evaluated => {
-                let range = self.criteria_range_of(argument, evaluated, at, pass)?;
-                self.count_matching(range, criterion, at, pass)
-            }
-        }
+        self.count_matching(range, criterion, at, pass)
     }
 
     /// COUNTIF(range, criterion).
