@@ -752,7 +752,7 @@ impl CellStore {
     /// Shows the value a loaded file saved for the formula at `cell` until
     /// the load's pass calculates it. A circular formula keeps it, as in
     /// Excel, which calculates no circular reference when it opens a file.
-    pub(super) fn show_saved_value(
+    pub(crate) fn show_saved_value(
         &mut self,
         sheet: SheetHandle,
         (row, column): (usize, usize),

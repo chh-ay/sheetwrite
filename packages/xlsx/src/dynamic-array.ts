@@ -13,7 +13,6 @@ import {
   RICH_VALUE_METADATA_TYPE,
   RICH_VALUE_TYPE,
 } from "./rich-errors.js";
-import { type XmlElement, xmlAttribute, xmlBoolean, xmlChild, xmlChildren } from "./xml.js";
 
 export const SHEET_METADATA_REL = `${RELATIONSHIPS_NS}/sheetMetadata`;
 export const SHEET_METADATA_CONTENT =
@@ -63,41 +62,4 @@ export function sheetMetadataXml(dynamicArrays: boolean, richValues: number): st
     `<metadata xmlns="${MAIN_NS}"${namespaces}><metadataTypes count="${types.length}">${types.join("")}</metadataTypes>` +
     `${body}${value_metadata}</metadata>`
   );
-}
-
-/** Whether a future metadata block holds dynamic-array properties with `fDynamic` set. */
-function is_dynamic_block(block: XmlElement): boolean {
-  const extensions = xmlChild(block, "extLst");
-  return (extensions ? xmlChildren(extensions, "ext") : []).some((extension) => {
-    if (xmlAttribute(extension, "uri") !== DYNAMIC_ARRAY_EXTENSION) return false;
-    const properties = xmlChild(extension, "dynamicArrayProperties");
-    return properties !== undefined && xmlBoolean(xmlAttribute(properties, "fDynamic"));
-  });
-}
-
-/**
- * The `cm` values that mark a formula cell as a dynamic array in the metadata
- * part `root`: each is the 1-based number of a cell metadata block with a
- * record of the XLDAPR type whose future metadata block sets `fDynamic`.
- */
-export function dynamicArrayCellMetadata(root: XmlElement): ReadonlySet<string> {
-  const types = xmlChild(root, "metadataTypes");
-  const type_names = (types ? xmlChildren(types, "metadataType") : []).map((type) =>
-    xmlAttribute(type, "name"),
-  );
-  const future = xmlChildren(root, "futureMetadata").find(
-    (element) => xmlAttribute(element, "name") === DYNAMIC_ARRAY_TYPE,
-  );
-  const dynamic_blocks = (future ? xmlChildren(future, "bk") : []).map(is_dynamic_block);
-  const cell_metadata = xmlChild(root, "cellMetadata");
-  const marked = new Set<string>();
-  for (const [index, block] of (cell_metadata ? xmlChildren(cell_metadata, "bk") : []).entries()) {
-    const dynamic = xmlChildren(block, "rc").some(
-      (record) =>
-        type_names[Number(xmlAttribute(record, "t")) - 1] === DYNAMIC_ARRAY_TYPE &&
-        dynamic_blocks[Number(xmlAttribute(record, "v"))] === true,
-    );
-    if (dynamic) marked.add(String(index + 1));
-  }
-  return marked;
 }

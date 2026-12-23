@@ -1,4 +1,4 @@
-import type { CellValue, Column } from "@sheetwrite/core";
+import type { Column } from "@sheetwrite/core";
 import { colToA1 } from "@sheetwrite/core/codec";
 
 import { columnWidthPixels } from "./format.js";
@@ -15,7 +15,7 @@ import { type XmlElement, xmlAttribute, xmlBoolean, xmlChild, xmlChildren } from
  * last to first and each column is claimed once, so overlapping full-width
  * declarations cost one pass over the columns, not one per declaration.
  */
-export function lastColumnDeclarations(spans: readonly number[]): Int32Array {
+function last_column_declarations(spans: readonly number[]): Int32Array {
   let column_count = 0;
   for (let at = 1; at < spans.length; at += 2) {
     column_count = Math.max(column_count, (spans[at] ?? 0) + 1);
@@ -116,7 +116,7 @@ export function parseColumns(
   }
 
   // Readers copy a definition before they change it, so columns of one declaration share it.
-  lastColumnDeclarations(spans).forEach((declaration, col) => {
+  last_column_declarations(spans).forEach((declaration, col) => {
     const definition = definitions[declaration];
     if (definition) columns.set(col, definition);
   });
@@ -132,8 +132,7 @@ export function columnFromParsed(
   const definition = sheet.columns.get(col);
   const formats = new Set<string>();
   const semantic_types = new Set<Column["type"]>();
-  const cells = sheet.columnCells.get(col);
-  for (const style_index of cells?.styleIndices ?? []) {
+  for (const style_index of sheet.columnFormats.get(col) ?? []) {
     const record = styles.at(style_index);
     if (record.numberFormat) formats.add(record.numberFormat);
     const type = format_type(record);
@@ -163,22 +162,4 @@ export function columnFromParsed(
       : {}),
     ...(definition?.visible === false ? { visible: false } : {}),
   };
-}
-
-/**
- * The number format a cell must carry itself because its column default would
- * render it differently: its own code, or `General` for an unformatted number
- * in a formatted column. Text literals ignore number formats, so they never
- * need an override.
- */
-export function cellNumberFormatOverride(
-  record: ParsedCellStyle,
-  value: CellValue,
-  columnFormat: string | undefined,
-): string | undefined {
-  const own = record.numberFormat;
-  if (own === columnFormat) return undefined;
-  if (own !== undefined) return own;
-  if (value.kind === "literal" && typeof value.value !== "number") return undefined;
-  return "General";
 }

@@ -357,6 +357,22 @@ export function buildOnEngineInstance<T>(
   build: () => T,
 ): T {
   const document_instance = getEngine();
+  return build_on(instance, document_instance, build);
+}
+
+/**
+ * `buildOnEngineInstance` on `instance`, the document's engine or a borrowed one, so it also works
+ * before core has loaded an engine.
+ */
+export function buildOnLentEngine<T>(instance: defaultEngine.EngineInstance, build: () => T): T {
+  return build_on(instance, engine_instance, build);
+}
+
+function build_on<T>(
+  instance: defaultEngine.EngineInstance,
+  document_instance: defaultEngine.EngineInstance | undefined,
+  build: () => T,
+): T {
   engine_instance = instance;
   try {
     return build();

@@ -262,7 +262,8 @@ type EngineFamily
     | "forecast"
     | "csv"
     | "objects"
-    | "search";
+    | "search"
+    | "xlsxImport";
 
 type EngineInstance
   export type EngineInstance = Omit<typeof WasmExports, "default"> & {
@@ -333,6 +334,8 @@ interface InitOutput
     readonly __wbg_sourcesnapshot_free: (a: number, b: number) => void;
     readonly __wbg_undosteps_free: (a: number, b: number) => void;
     readonly __wbg_windowview_free: (a: number, b: number) => void;
+    readonly __wbg_xlsximport_free: (a: number, b: number) => void;
+    readonly __wbg_xlsxvalues_free: (a: number, b: number) => void;
     readonly cellout_kind: (a: number) => number;
     readonly cellout_num: (a: number) => number;
     readonly cellout_string: (a: number) => [number,
@@ -587,7 +590,8 @@ interface InitOutput
     readonly csvimport_stop: (a: number) => [number,
       number,
       number];
-    readonly csvsheet_attach: (a: number, b: number, c: number, d: number, e: number) => void;
+    readonly csvsheet_attach: (a: number, b: number, c: number, d: number, e: number) => [number,
+      number];
     readonly csvsheet_columns: (a: number) => [number,
       number];
     readonly csvsheet_firstRowLengths: (a: number) => [number,
@@ -755,6 +759,40 @@ interface InitOutput
       number,
       number,
       number];
+    readonly xlsximport_cellCounts: (a: number) => [number,
+      number];
+    readonly xlsximport_columnFormats: (a: number, b: number) => [number,
+      number];
+    readonly xlsximport_fill: (a: number, b: number, c: number, d: number, e: number, f: number) => [number,
+      number,
+      number,
+      number];
+    readonly xlsximport_formatCount: (a: number) => number;
+    readonly xlsximport_modulesForSpills: (a: number) => number;
+    readonly xlsximport_new: (a: number, b: number, c: number) => [number,
+      number,
+      number];
+    readonly xlsximport_oldArrays: (a: number, b: number) => [number,
+      number];
+    readonly xlsximport_problems: (a: number) => [number,
+      number];
+    readonly xlsximport_rowSettings: (a: number, b: number) => [number,
+      number];
+    readonly xlsximport_sheetNames: (a: number) => [number,
+      number];
+    readonly xlsximport_sheetSizes: (a: number) => [number,
+      number];
+    readonly xlsximport_takeMarkup: (a: number, b: number) => [number,
+      number];
+    readonly xlsximport_valuesIn: (a: number, b: number, c: number, d: number) => [number,
+      number,
+      number];
+    readonly xlsxvalues_numbers: (a: number) => [number,
+      number];
+    readonly xlsxvalues_places: (a: number) => [number,
+      number];
+    readonly xlsxvalues_texts: (a: number) => [number,
+      number];
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;
@@ -883,6 +921,34 @@ class WindowView
     takeConditionalValues: () => Float64Array;
     takePacked: () => Uint8Array;
     takeStrings: () => string[]
+  }
+
+class XlsxImport
+  class XlsxImport {
+    constructor(file: Uint8Array | number[], cells_max: number);
+    [Symbol.dispose]: () => void;
+    cellCounts: () => Uint32Array;
+    columnFormats: (sheet: number) => Uint32Array;
+    fill: (store: CellStore, sheets: Uint32Array | number[], styles: Uint32Array | number[]) => string[];
+    formatCount: () => number;
+    free: () => void;
+    modulesForSpills: () => number;
+    oldArrays: (sheet: number) => Uint32Array;
+    problems: () => Uint32Array;
+    rowSettings: (sheet: number) => Float64Array;
+    sheetNames: () => string[];
+    sheetSizes: () => Uint32Array;
+    takeMarkup: (sheet: number) => Uint8Array;
+    valuesIn: (sheet: number, area: Uint32Array | number[]) => XlsxValues
+  }
+
+class XlsxValues
+  class XlsxValues {
+    [Symbol.dispose]: () => void;
+    free: () => void;
+    numbers: () => Float64Array;
+    places: () => Uint32Array;
+    texts: () => string[]
   }
 
 function arrayFormulaIndices

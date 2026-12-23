@@ -740,7 +740,11 @@ pub(super) fn family(id: u16) -> &'static Family {
 /// resident are placeholders until the loader instantiates its module.
 #[inline]
 pub(crate) fn resident(id: u16) -> bool {
-    crate::families::is_resident(family(id).module)
+    crate::families::is_resident(module(id))
+}
+
+pub(crate) fn module(id: u16) -> Module {
+    family(id).module
 }
 
 /// The array hooks of the family of `id` when they evaluate this call as an

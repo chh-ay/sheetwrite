@@ -261,8 +261,10 @@ import {
   validWorkbookTable,
   workbookTableNameKey,
 } from "../workbook-table.js";
+import type { SnapshotCells } from "../xlsx-cells.js";
 import type { ApplyOptions } from "./apply-options.js";
 import { dropInactiveTableFilters, tableHidesRows } from "./autofilter.js";
+import { fillFromCsv, fillFromXlsx } from "./file-cells.js";
 import { decodePreview, type FormulaPreview, PREVIEW_FIELDS } from "./formula-preview-result.js";
 import {
   followLines,
@@ -5901,7 +5903,7 @@ export class StoreDataEngine {
     if (!accepted) throw new Error("datasource page contains invalid persisted sources");
   }
 
-  hydrateSnapshot(snapshot: WorkbookSnapshot): void {
+  hydrateSnapshot(snapshot: WorkbookSnapshot, cells?: SnapshotCells): void {
     let accepted = true;
     this.wasm.beginPageLoad();
     try {
@@ -5937,6 +5939,7 @@ export class StoreDataEngine {
     }
 
     if (!accepted) throw new Error("snapshot hydration contains invalid persisted sources");
+    if (cells) fillFromXlsx(cells, this.wasm, this.sheets, this.styles, this.view);
     this.snapshot_authoritative = true;
     for (const sheet of snapshot.sheets) {
       this.loads.snapshotLoaded(sheet.id);
@@ -5948,12 +5951,7 @@ export class StoreDataEngine {
 
   /** Gives the cells of a CSV file to `sheet`, which holds nothing and has at least its size. */
   loadCsv(sheet: SheetId, file: CsvSheet): void {
-    const used = file.usedFormats();
-    const styles = Uint32Array.from(file.formats(), (code, place) =>
-      (used & (1 << place)) !== 0 && code !== "" ? this.styles.intern({ numberFormat: code }) : 0,
-    );
-    this.wasm.beginPageLoad();
-    file.attach(this.wasm, this.sheets.handleOf(sheet), styles);
+    fillFromCsv(file, this.wasm, this.sheets.handleOf(sheet), this.styles);
     this.commit_engine_sources();
   }
 

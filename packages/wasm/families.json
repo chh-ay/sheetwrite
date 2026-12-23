@@ -129,5 +129,9 @@
     "entries": [
       "^cellstore_(search|findTextsFormats|findTextsStart|findTextsBuild|findTextsEnd)\\b"
     ]
+  },
+  "xlsxImport": {
+    "paths": ["files::xlsx::", "sheetwrite_xlsx::"],
+    "entries": ["^(__wbg_)?xlsximport_"]
   }
 }
