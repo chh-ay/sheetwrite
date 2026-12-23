@@ -119,6 +119,7 @@ export function decodeWorkbookSnapshot(
         hyperlinks: cloneJsonValue(source.hyperlinks),
         validationRules: cloneJsonValue(source.validationRules),
         protectedRanges: cloneJsonValue(source.protectedRanges),
+        spillHolders: cloneJsonValue(source.spillHolders),
         notes: cloneJsonValue(source.notes),
         sortKeys: cloneJsonValue(source.sortKeys),
         sortState: cloneJsonValue(source.sortState),
@@ -228,6 +229,7 @@ export class StoreSnapshotCodec {
         ...(sheet.protectedRanges?.length
           ? { protectedRanges: cloneJsonValue(sheet.protectedRanges) }
           : {}),
+        ...(sheet.spillHolders?.length ? { spillHolders: cloneJsonValue(sheet.spillHolders) } : {}),
         ...(sheet.notes?.length ? { notes: cloneJsonValue(sheet.notes) } : {}),
         ...(sheet.sortKeys?.length ? { sortKeys: cloneJsonValue(sheet.sortKeys) } : {}),
         ...(sheet.sortState ? { sortState: cloneJsonValue(sheet.sortState) } : {}),

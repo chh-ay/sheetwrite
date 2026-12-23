@@ -1,4 +1,4 @@
-import type { CellValue, SheetSnapshot, SnapshotCell } from "@sheetwrite/core";
+import type { CellValue, SheetSnapshot, SnapshotCell, SpillHolder } from "@sheetwrite/core";
 import { cellA1 } from "@sheetwrite/core/codec";
 import { formulaContainsExternalReference } from "@sheetwrite/core/external-links";
 
@@ -84,6 +84,8 @@ export interface WorksheetRows {
    * formula is a legacy one, which Excel reads with implicit intersection.
    */
   readonly dynamicArrays: readonly SnapshotCell[];
+  /** The spills that held cells which an earlier one, saved as `#SPILL!`, wants too. */
+  readonly spillHolders: readonly SpillHolder[];
   /** Each formula cell's saved value, read only if the engine refuses its formula. */
   readonly savedValues: ReadonlyMap<SnapshotCell, SavedFormulaValue>;
   readonly rowMeta: NonNullable<SheetSnapshot["rowMeta"]>;
@@ -115,6 +117,8 @@ export async function ingestWorksheetRows(
   const pending_shared_formulas: PendingSharedFormula[] = [];
   const shared_masters = new Map<string, SharedFormulaMaster>();
   const dynamic_arrays: SnapshotCell[] = [];
+  const spill_holders: SpillHolder[] = [];
+  let has_blocked_spill = false;
   const saved_values = new Map<SnapshotCell, SavedFormulaValue>();
   let inferred_row = 0;
   let max_row = -1;
@@ -220,9 +224,16 @@ export async function ingestWorksheetRows(
         // spill here.
         dynamic_array = formula_type === "array";
         const spill_area = dynamic_array ? parseCellRect(cell_formula.ref ?? "") : undefined;
-        const legacy_range =
+        const has_spilled =
           spill_area !== undefined &&
-          (spill_area.r1 > spill_area.r0 || spill_area.c1 > spill_area.c0) &&
+          (spill_area.r1 > spill_area.r0 || spill_area.c1 > spill_area.c0);
+        // Rows and cells come in the order in which spills take cells.
+        if (has_spilled && has_blocked_spill) spill_holders.push(address);
+        if (dynamic_array && context.richErrorCodes?.[Number(sheet_cell.vm) - 1] === "#SPILL!") {
+          has_blocked_spill = true;
+        }
+        const legacy_range =
+          has_spilled &&
           (cell_metadata === undefined ||
             context.dynamicArrayMetadata?.has(cell_metadata) !== true);
         if (legacy_range) {
@@ -445,6 +456,7 @@ export async function ingestWorksheetRows(
     columnCells: column_cells,
     sharedFormulas: shared_formulas,
     dynamicArrays: dynamic_arrays,
+    spillHolders: spill_holders,
     savedValues: saved_values,
     rowMeta: row_meta,
     outlineLevels: outline_levels,

@@ -7,6 +7,7 @@ import type {
   SheetSnapshot,
   SheetSplit,
   SnapshotCell,
+  SpillHolder,
   WorkbookTable,
   WorkbookTableXmlElement,
 } from "@sheetwrite/core";
@@ -114,6 +115,8 @@ export interface ParsedSheet {
    * formula is a legacy one, which Excel reads with implicit intersection.
    */
   readonly dynamicArrays: readonly SnapshotCell[];
+  /** The spills that held cells which an earlier one, saved as `#SPILL!`, wants too. */
+  readonly spillHolders: readonly SpillHolder[];
   /** Each formula cell's saved value, read only if the engine refuses its formula. */
   readonly savedValues: ReadonlyMap<SnapshotCell, SavedFormulaValue>;
   readonly rowCount: number;

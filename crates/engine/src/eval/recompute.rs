@@ -13,7 +13,11 @@ use super::place::FormulaOriginGuard;
 use super::stale_readers::{stale_runtime_readers, ChangedOutputs, SpillChange, StaleReader};
 use super::*;
 use crate::convert::usize_from_u32;
+use crate::formula_slots::FormulaBits;
 use crate::sorting::{key96, sort_by_key96};
+use crate::types::CellKey;
+
+mod spill_holders;
 
 /// The state of one dynamic-array settle: which anchors ran and when, which
 /// readers came back, and the work spent on spills. Dropped with the pass.
@@ -41,6 +45,12 @@ struct SpillSettle {
     runtime_readers: FxHashMap<AbsCellKey, RuntimeReads>,
     /// The spill each anchor held before it runs again, reused by every anchor.
     vacated_spill: VacatedSpill,
+    /// The range each resized spill had before an own edit, `None` for a new one, and
+    /// where each anchor's is.
+    ranges_before: Vec<Option<SpillRange>>,
+    resized: FxHashMap<AbsCellKey, usize>,
+    /// The marked spills, read when a spill first wants another's cells.
+    marked: Option<FormulaBits>,
     round: RoundChanges,
 }
 
@@ -357,7 +367,12 @@ impl CellStore {
                 memo.pull(id, cell_value(matrix.into_first()));
                 Vec::new()
             }
-            result => self.install_spill_result(key, result, &settle.vacated_spill, memo),
+            result => {
+                if let Ok(matrix) = &result {
+                    self.make_room(key, matrix, affected, settle);
+                }
+                self.install_spill_result(key, result, &settle.vacated_spill, memo)
+            }
         };
         if self.circular.is_iterating() {
             if let Some(value) = self.finish_runtime_formula(key, affected, memo) {
@@ -537,45 +552,65 @@ impl CellStore {
                 .spill
                 .anchors_colliding_with(local, vacated);
 
-            for anchor in colliding {
-                let dependent = AbsCellKey::from_local(output_sheet, anchor);
-                affected.select(&self.sheets, dependent);
-                settle.processed_arrays.remove(&dependent);
-            }
+            self.run_again(output_sheet, colliding, affected, settle);
         }
 
         // The install reported the cells whose value changed; the vacated cells
         // it did not write back were cleared.
         let cleared = settle.vacated_spill.cleared_outside(installed_range);
         if !cleared.is_empty() {
-            settle.round.spill_changes.push(SpillChange {
-                sheet: output_sheet,
-                sequence: settle.sequence,
-                cells: cleared.clone(),
-                output_cells: cleared.len(),
-            });
-            self.record_recalculated_cells(output_sheet, &cleared);
-            self.sheets[output_sheet].formulas.mark_cells_dirty(cleared);
-            settle.round.changed_sheets.insert(output_sheet);
-            settle.seeded_sheets.insert(output_sheet);
+            self.note_spill_change(output_sheet, cleared, None, settle);
         }
 
-        if installed_range != vacated_range || !changed.is_empty() {
-            let mut cells = changed.clone();
-            cells.push(local);
-            settle.round.spill_changes.push(SpillChange {
-                sheet: output_sheet,
-                sequence: settle.sequence,
-                cells,
-                output_cells: changed.len(),
-            });
+        let is_resized = installed_range != vacated_range;
+        if self.keeps_spill_holders && is_resized {
+            settle.note_resize(key, vacated_range);
         }
+        if is_resized || !changed.is_empty() {
+            self.note_spill_change(output_sheet, changed, Some(local), settle);
+        }
+    }
 
-        if !changed.is_empty() {
-            self.record_recalculated_cells(output_sheet, &changed);
-            self.sheets[output_sheet].formulas.mark_cells_dirty(changed);
-            settle.round.changed_sheets.insert(output_sheet);
-            settle.seeded_sheets.insert(output_sheet);
+    /// Has the spills of `anchors` run in the next round.
+    #[inline(never)]
+    fn run_again(
+        &self,
+        sheet: SheetHandle,
+        anchors: Vec<CellKey>,
+        affected: &mut FormulaWork,
+        settle: &mut SpillSettle,
+    ) {
+        for anchor in anchors {
+            let dependent = AbsCellKey::from_local(sheet, anchor);
+            affected.select(&self.sheets, dependent);
+            settle.processed_arrays.remove(&dependent);
+        }
+    }
+
+    /// Has the readers of the spilled `cells`, and of `anchor` with its `A1#`, run in
+    /// the next round.
+    #[inline(never)]
+    fn note_spill_change(
+        &mut self,
+        sheet: SheetHandle,
+        cells: Vec<CellKey>,
+        anchor: Option<CellKey>,
+        settle: &mut SpillSettle,
+    ) {
+        let mut read_cells = cells.clone();
+        read_cells.extend(anchor);
+        settle.round.spill_changes.push(SpillChange {
+            sheet,
+            sequence: settle.sequence,
+            cells: read_cells,
+            output_cells: cells.len(),
+        });
+
+        if !cells.is_empty() {
+            self.record_recalculated_cells(sheet, &cells);
+            self.sheets[sheet].formulas.mark_cells_dirty(cells);
+            settle.round.changed_sheets.insert(sheet);
+            settle.seeded_sheets.insert(sheet);
         }
     }
 }

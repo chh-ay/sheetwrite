@@ -1202,6 +1202,8 @@ export class SheetwriteStore implements Store {
       effects = this.engine.applyPatches(effective_tx.patches, {
         remoteLoad: remote_load,
         ownEdit: source === "local",
+        keepsSpillHolders:
+          source === "local" && commit_reason !== "undo" && commit_reason !== "redo",
         captureChanges: this.listeners.size > 0,
         captureDetailedChanges: this.detailed_change_capture,
         trustedHistory:

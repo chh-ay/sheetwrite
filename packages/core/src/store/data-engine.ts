@@ -319,6 +319,7 @@ import { SheetObjects } from "./sheet-objects.js";
 import { SheetRegistry } from "./sheet-registry.js";
 import { reportUnloadableSnapshot, StoreSnapshotCodec } from "./snapshot-codec.js";
 import { sortKeyArguments } from "./sort-key-arguments.js";
+import { spillHolderOperations } from "./spill-holders.js";
 import { isRecorded, UndoRecord } from "./undo-record.js";
 import { CellLoads, type UnloadedIssue } from "./unloaded-cells.js";
 import { type StoreValidationReads, storeValidationReads } from "./validation-reads.js";
@@ -614,6 +615,8 @@ export class StoreDataEngine {
 
   /** Set while a row or column edit that undo has to take back applies. */
   private undo_record: UndoRecord | null = null;
+  /** Whether the edit being applied is new and made here, so spills keep the cells they hold. */
+  private keeps_spill_holders = false;
 
   /** What undoing the operation being applied needs for notes, links, merges and protected ranges. */
   private object_restores: readonly DocumentOp[] = [];
@@ -2668,7 +2671,7 @@ export class StoreDataEngine {
    * recalculation report with it, so a commit costs no extra boundary call.
    */
   private commit_engine_sources(): void {
-    this.recalculated_rect_count = this.wasm.commitSources();
+    this.recalculated_rect_count = this.wasm.commitSources(this.keeps_spill_holders);
   }
 
   /** Keep one bounded engine report per commit only while charts are observed. */
@@ -3565,6 +3568,7 @@ export class StoreDataEngine {
     {
       remoteLoad,
       ownEdit = false,
+      keepsSpillHolders = false,
       captureChanges,
       captureDetailedChanges = false,
       trustedHistory = false,
@@ -3579,6 +3583,8 @@ export class StoreDataEngine {
        * Unlike `origin`, it leaves out one's own edits that are replayed.
        */
       ownEdit?: boolean;
+      /** Whether spills keep the cells they hold. An edit that is undone or redone brings its own marks. */
+      keepsSpillHolders?: boolean;
       captureChanges: boolean;
       captureDetailedChanges?: boolean;
       trustedHistory?: boolean;
@@ -3594,6 +3600,7 @@ export class StoreDataEngine {
     this.validation_reads_cache?.invalidate();
     this.list_drafts = new ListDrafts();
     this.own_edit = ownEdit;
+    this.keeps_spill_holders = keepsSpillHolders;
     this.is_replay = replayPivotSources;
     const changes: ChangeEvent["changes"] | null = captureChanges ? [] : null;
     const applied_patches: DocumentOp[] = [];
@@ -3713,9 +3720,20 @@ export class StoreDataEngine {
       // measured a 27% slower edit median.
       if (this.view.hasQueuedHiddenRows()) this.flush_hidden_rows_and_commit();
       else this.commit_engine_sources();
+      this.keeps_spill_holders = false;
     }
 
     if (origin === "undo") this.finish_undo();
+    const missing_marks = keepsSpillHolders ? this.wasm.takeSpillHolderChanges() : undefined;
+    if (missing_marks && !refused) {
+      for (const marks of spillHolderOperations(missing_marks, (at) => this.sheetIdOfHandle(at))) {
+        beforeApply?.([marks], patches.length);
+        if (!this.objects.setSpillHolders(marks.sheet, marks.cells)) continue;
+
+        applied_patches.push(marks);
+        afterApply?.(marks, []);
+      }
+    }
 
     return {
       appliedPatches: applied_patches,
@@ -4390,6 +4408,9 @@ export class StoreDataEngine {
         this.spill_blockers_dirty.add(patch.sheet);
         return true;
       }
+
+      case "setSpillHolders":
+        return this.objects.setSpillHolders(patch.sheet, patch.cells);
 
       case "setNote": {
         if (!this.is_cell_in_bounds(patch.addr)) return false;

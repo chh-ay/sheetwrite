@@ -18,5 +18,26 @@
     "packages/core/src/types/grid.ts": 2371,
     "packages/xlsx/src/pivot.ts": 2984
   },
-  "raises": []
+  "raises": [
+    {
+      "file": "packages/core/src/document-controller.ts",
+      "lines": 1691,
+      "reason": "The operation `setSpillHolders` needs its undo here."
+    },
+    {
+      "file": "packages/core/src/document-protocol.ts",
+      "lines": 4243,
+      "reason": "The checks of the operation `setSpillHolders` and the list `spillHolders`."
+    },
+    {
+      "file": "packages/core/src/store.ts",
+      "lines": 1606,
+      "reason": "Only a new edit keeps the spills it finds; undo and redo follow the marks."
+    },
+    {
+      "file": "packages/core/src/store/data-engine.ts",
+      "lines": 6380,
+      "reason": "An own edit adds the marks for overlapping spills; the rest is in `spill-holders.ts`."
+    }
+  ]
 }
