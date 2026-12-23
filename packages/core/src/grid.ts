@@ -1006,7 +1006,6 @@ export class GridImpl implements Grid {
   private engine_failure: SheetwriteError | null = null;
   private readonly remove_engine_failure_listener: () => void;
   /** Repaints with paint code that loaded after earlier frames (`lazy-paint.ts`). */
-  private readonly remove_paint_module_listener: () => void;
   private store_epoch = 0;
   private window_content_revision = 0;
   private source_sheet: SheetId | null = null;
@@ -2024,17 +2023,13 @@ export class GridImpl implements Grid {
     if (this.active_renderer_kind === "canvas") this.first_frame_painted();
     // Paint code that arrives later (colour scales, data bars, icon sets)
     // needs the windows read again: they carry what it draws.
-    this.remove_paint_module_listener = onPaintModuleLoaded(() => {
-      this.read_windows.invalidateData();
-      this.read_windows.schedule();
-    });
+    this.lifetime.add(onPaintModuleLoaded(() => this.read_windows.readAgain()));
     // The lazy grid UI loads once this first frame has painted and the page is idle.
     schedulePreload(this.host, this.lifetime.signal, () => this.preload_ui());
     this.lifetime.add(
       onEngineFamilyFailure((families, error) => {
         // The cells that wait for the code now show their text, not a loading bar.
-        this.read_windows.invalidateData();
-        this.read_windows.schedule();
+        this.read_windows.readAgain();
         for (const fn of this.listeners["engine-family-error"]) fn({ families, error });
       }),
     );
@@ -7217,7 +7212,6 @@ export class GridImpl implements Grid {
   destroy(): void {
     if (this.lifetime.closed) return;
     this.remove_engine_failure_listener();
-    this.remove_paint_module_listener();
     const failures = new FirstFailure();
     const cleanup = (operation: () => void): void => failures.run(operation);
 

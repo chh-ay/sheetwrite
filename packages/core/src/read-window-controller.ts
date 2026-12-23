@@ -381,6 +381,12 @@ export class ReadWindowController {
     this.invalidateData();
   }
 
+  /** Reads the painted windows again in the next frame. */
+  readAgain(): void {
+    this.invalidateData();
+    this.schedule();
+  }
+
   schedule(): void {
     if (this.cancel_scheduled_frame || this.destroyed || this.frozen) return;
 

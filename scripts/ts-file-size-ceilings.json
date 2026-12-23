@@ -18,5 +18,16 @@
     "packages/core/src/types/grid.ts": 2374,
     "packages/xlsx/src/pivot.ts": 2984
   },
-  "raises": []
+  "raises": [
+    {
+      "file": "packages/core/src/grid.ts",
+      "lines": 7370,
+      "reason": "Tells the app and paints again when an engine family can't be loaded"
+    },
+    {
+      "file": "packages/core/src/types/grid.ts",
+      "lines": 2383,
+      "reason": "The new event `engine-family-error` and its description"
+    }
+  ]
 }
