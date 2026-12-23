@@ -83,7 +83,7 @@ describe("the jobs a change needs", () => {
   });
 
   it("runs only the Rust tests for a crate no package contains", () => {
-    expect(picked(["crates/xlsx/src/sheet.rs", "crates/document/src/lib.rs"])).toEqual(RUST_ONLY);
+    expect(picked(["crates/xlsx/src/sheet.rs"])).toEqual(RUST_ONLY);
     expect(picked(["crates/xlsx/src/sheet.rs", "Cargo.lock"])).toEqual(RUST_ONLY);
   });
 
@@ -93,6 +93,7 @@ describe("the jobs a change needs", () => {
     expect(picked(["crates/history/src/lib.rs"])).toEqual(jobs);
     expect(picked(["crates/queries/src/lib.rs"])).toEqual(jobs);
     expect(picked(["crates/base/src/lib.rs"])).toEqual(jobs);
+    expect(picked(["crates/document/src/lib.rs"])).toEqual(jobs);
   });
 
   it("counts a crate as published once it becomes a WASM module, with all it links", () => {
