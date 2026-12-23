@@ -3,7 +3,7 @@
 
 use std::rc::Rc;
 
-use crate::cells::{dense_resolved, encode_num, encode_str_id, payload_str_id};
+use crate::cells::{dense_resolved, encode_num, encode_str_id, payload_str_id, RawCells};
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::types::{
     string_from_pool_ref, StringStorage, Value, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_NUMBER,
@@ -67,8 +67,11 @@ impl<'c> ValueSlice<'c> {
 
     /// The kinds and payloads, for values without a mark: typed cells, copied
     /// results and calculated arrays.
-    pub(in crate::eval) const fn kinds_and_payloads(self) -> (&'c [u8], &'c [u64]) {
-        (self.kinds, self.payloads)
+    pub(in crate::eval) const fn raw(self) -> RawCells<'c> {
+        RawCells {
+            kinds: self.kinds,
+            payloads: self.payloads,
+        }
     }
 
     /// The kind and the payload of what the cell at `row` shows, typed or

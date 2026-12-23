@@ -167,7 +167,7 @@ fn a_block_is_matched_as_its_values_are() {
     for text in written {
         let criterion = Criterion::parse(Value::text(text)).expect("a criterion");
         // Alone, among numbers only, and all together.
-        for block in [&values[..1], &values[..6], &values[..]] {
+        for block in [&values[..1], &values[..6], &*values] {
             let column: ColumnValues = block.iter().cloned().collect();
             let rows = ColumnRows::Each(column.slice(0, block.len()));
             let expected: Vec<u8> = block
@@ -178,7 +178,10 @@ fn a_block_is_matched_as_its_values_are() {
             let mut marks = vec![1; block.len()];
             criterion.mark(rows, &mut marks);
             assert_eq!(marks, expected, "{text}");
-            let count = expected.iter().filter(|&&mark| mark == 1).count();
+            let count = expected
+                .iter()
+                .map(|&mark| usize::from(mark))
+                .sum::<usize>();
             assert_eq!(criterion.count(rows, block.len()), count, "{text}");
         }
     }
@@ -273,6 +276,7 @@ fn non_finite_numbers_read_as_errors_in_both_storage_modes() {
         ("=MAXIFS(A1:A10,B1:B10,\">7\")", "10"),
         ("=MINIFS(A1:A10,B1:B10,\">0\")", "#NUM!"),
     ];
+
     for paged in [false, true] {
         let mut store = CellStore::new();
         let sheet = if paged {
@@ -286,6 +290,7 @@ fn non_finite_numbers_read_as_errors_in_both_storage_modes() {
             store.set_number(sheet, row, 0, (row + 1) as f64, 0);
             store.set_number(sheet, row, 1, (row + 1) as f64, 0);
         }
+
         store.set_number(sheet, 2, 0, f64::INFINITY, 0);
         store.set_number(sheet, 6, 0, f64::NEG_INFINITY, 0);
         store.commit_sources();
@@ -294,6 +299,7 @@ fn non_finite_numbers_read_as_errors_in_both_storage_modes() {
         }
         store.commit_sources();
         store.recompute(sheet);
+
         let failures: Vec<String> = CASES
             .iter()
             .enumerate()

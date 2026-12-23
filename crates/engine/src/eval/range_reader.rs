@@ -115,7 +115,7 @@ impl<'a> RangeReader<'a> {
     }
 
     /// The rows and columns the sheet stores of the range.
-    pub(super) const fn stored_shape(&self) -> (usize, usize) {
+    const fn stored_shape(&self) -> (usize, usize) {
         if self.view.is_past_edge {
             (0, 0)
         } else {

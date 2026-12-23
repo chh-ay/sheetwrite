@@ -88,17 +88,19 @@ impl<'a> RangeBlocks<'a> {
             is_past_edge,
         } = ClippedRange::of(store, range)?;
         let data = &store.sheets[range.sheet];
-        let (rows, columns) = if is_past_edge {
+        let (stored_rows, stored_columns) = if is_past_edge {
             (0, 0)
         } else {
+            (rows, columns)
+        };
+        if !is_past_edge {
             preview_limits::range(
                 data,
                 (row_start, col_start),
                 (rows, columns),
                 RangeRead::Typed,
             )?;
-            (rows, columns)
-        };
+        }
 
         Ok(Self {
             store,
@@ -106,8 +108,8 @@ impl<'a> RangeBlocks<'a> {
             sheet: range.sheet,
             first_row: row_start,
             first_column: col_start,
-            rows,
-            columns,
+            rows: stored_rows,
+            columns: stored_columns,
             depth,
             written: range,
             settled: OnceCell::new(),
@@ -117,12 +119,16 @@ impl<'a> RangeBlocks<'a> {
     /// Whether cells may be read without [`CellStore::eval_at`], which gives an
     /// error for each cell when formulas are nested too deep.
     #[inline]
-    fn reads_storage(&self) -> bool {
-        #[cfg(test)]
-        if super::range_reader::LITERAL_COLUMNS_OFF.with(std::cell::Cell::get) {
-            return false;
-        }
+    #[cfg(not(test))]
+    const fn reads_storage(&self) -> bool {
         self.depth < FORMULA_RECURSION_LIMIT
+    }
+
+    /// Tests turn it off, to compare it with reading cell by cell.
+    #[cfg(test)]
+    fn reads_storage(&self) -> bool {
+        let is_off = super::range_reader::LITERAL_COLUMNS_OFF.with(std::cell::Cell::get);
+        self.depth < FORMULA_RECURSION_LIMIT && !is_off
     }
 
     #[inline(never)]

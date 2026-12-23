@@ -21,7 +21,9 @@ mod stored;
 mod tests;
 
 pub(super) use build::CellsBuilder;
-pub(super) use column::{ColumnRows, ColumnValues, ValueSlice};
+pub(super) use column::ColumnRows;
+pub(super) use column::ColumnValues;
+pub(super) use column::ValueSlice;
 pub(super) use few::Few;
 
 /// The most rows of a block, a power of two.

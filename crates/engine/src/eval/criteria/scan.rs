@@ -163,6 +163,31 @@ struct Tile {
     columns: usize,
 }
 
+impl Tile {
+    /// The blocks of `rows` of `columns` columns, in the order of the rows: a
+    /// block has whole rows if they fit, because sums add row by row.
+    fn all(rows: Range<usize>, columns: usize) -> impl Iterator<Item = Self> {
+        let block_rows = BLOCK_CELLS.div_euclid(columns).max(1);
+        rows.clone().step_by(block_rows).flat_map(move |first| {
+            (0..columns)
+                .step_by(BLOCK_CELLS)
+                .map(move |first_column| Self {
+                    first,
+                    rows: block_rows.min(rows.end - first),
+                    first_column,
+                    columns: BLOCK_CELLS.min(columns - first_column),
+                })
+        })
+    }
+
+    /// The row and column of each cell, row by row.
+    fn cells(self) -> impl Iterator<Item = (usize, usize)> {
+        (self.first..self.first + self.rows).flat_map(move |row| {
+            (self.first_column..self.first_column + self.columns).map(move |column| (row, column))
+        })
+    }
+}
+
 struct Scan<'a> {
     fold: CriteriaFold,
     values: Option<Source<'a>>,
@@ -344,25 +369,27 @@ impl Scan<'_> {
         let mut start = 0;
         while let Some((end, columns)) = self.strip(start) {
             read += f64_from_usize(end - start) * f64_from_usize(columns);
-            // Sums add row by row, so a block has whole rows if they fit.
-            let block_rows = (BLOCK_CELLS / columns).max(1);
-            while start < end {
-                let rows = block_rows.min(end - start);
-                for first_column in (0..columns).step_by(BLOCK_CELLS) {
-                    let tile = Tile {
-                        first: start,
-                        rows,
-                        first_column,
-                        columns: BLOCK_CELLS.min(columns - first_column),
-                    };
-                    if !self.fold_finished(tile, folded, marks, pass)? {
-                        self.fold_cell_by_cell(tile, folded, pass)?;
-                    }
-                }
-                start += rows;
+            for tile in Tile::all(start..end, columns) {
+                self.fold_tile(tile, folded, marks, pass)?;
             }
+            start = end;
         }
+
         Ok(read)
+    }
+
+    fn fold_tile(
+        &self,
+        tile: Tile,
+        folded: &mut Folded,
+        marks: &mut Marks,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<(), FormulaError> {
+        if self.fold_finished(tile, folded, marks, pass)? {
+            Ok(())
+        } else {
+            self.fold_cell_by_cell(tile, folded, pass)
+        }
     }
 
     fn values(&self) -> Option<&Source<'_>> {
@@ -384,30 +411,29 @@ impl Scan<'_> {
             CriteriaFold::Count => None,
             CriteriaFold::Sum { .. } | CriteriaFold::Extreme { .. } => self.values(),
         };
-        for row in tile.first..tile.first + tile.rows {
-            for column in tile.first_column..tile.first_column + tile.columns {
-                let read_value = |pass: &mut EvalPass<'_>| {
-                    values.map_or(Ok(Value::Blank), |source| source.cell(row, column, pass))
-                };
-                let early = if self.reads_values_first {
-                    Some(read_value(pass)?)
-                } else {
-                    None
-                };
+        let (values_first, values_last) = if self.reads_values_first {
+            (values, None)
+        } else {
+            (None, values)
+        };
 
-                // All ranges are read, also where a criterion doesn't match.
-                let mut is_match = true;
-                for (source, criterion) in self.criteria.as_slice() {
-                    is_match &= criterion.matches(&source.cell(row, column, pass)?);
-                }
+        for (row, column) in tile.cells() {
+            let mut value = match values_first {
+                Some(source) => source.cell(row, column, pass)?,
+                None => Value::Blank,
+            };
 
-                let value = match early {
-                    Some(value) => value,
-                    None => read_value(pass)?,
-                };
-                if is_match {
-                    folded.add_value(&value)?;
-                }
+            // All ranges are read, also where a criterion doesn't match.
+            let mut is_match = true;
+            for (source, criterion) in self.criteria.as_slice() {
+                is_match &= criterion.matches(&source.cell(row, column, pass)?);
+            }
+
+            if let Some(source) = values_last {
+                value = source.cell(row, column, pass)?;
+            }
+            if is_match {
+                folded.add_value(&value)?;
             }
         }
         Ok(())
@@ -425,15 +451,20 @@ impl Scan<'_> {
         let rows = tile.first..tile.first + tile.rows;
         let marks_here = &mut marks[..tile.rows * tile.columns];
         marks_here.fill(1);
-        for (source, criterion) in self.criteria.as_slice() {
-            for (at, column_marks) in marks_here.chunks_mut(tile.rows).enumerate() {
+        let criteria = self.criteria.as_slice().iter();
+        let is_marked = criteria.into_iter().all(|(source, criterion)| {
+            let mut columns = marks_here.chunks_mut(tile.rows).enumerate();
+            columns.all(|(at, column_marks)| {
                 let mut copy = None;
                 let column = tile.first_column + at;
-                let Some(cells) = source.column(column, rows.clone(), &mut copy, pass) else {
-                    return Ok(false);
-                };
-                criterion.mark(cells, column_marks);
-            }
+                let cells = source.column(column, rows.clone(), &mut copy, pass);
+                cells
+                    .map(|found| criterion.mark(found, column_marks))
+                    .is_some()
+            })
+        });
+        if !is_marked {
+            return Ok(false);
         }
 
         if matches!(self.fold, CriteriaFold::Count) {
@@ -457,19 +488,19 @@ impl Scan<'_> {
         }
 
         let mut copies: Vec<_> = (0..tile.columns).map(|_| None).collect();
-        let columns: Option<Vec<_>> = copies
+        let read: Option<Vec<_>> = copies
             .iter_mut()
             .enumerate()
             .map(|(at, copy)| values.column(tile.first_column + at, rows.clone(), copy, pass))
             .collect();
-        let Some(columns) = columns else {
+        let Some(columns) = read else {
             return Ok(false);
         };
-        for row in 0..tile.rows {
-            for (at, &cells) in columns.iter().enumerate() {
-                if marks_here[at * tile.rows + row] != 0 {
-                    folded.add_cell(cells, row)?;
-                }
+
+        for (row, column) in tile.cells() {
+            let (row_here, column_here) = (row - tile.first, column - tile.first_column);
+            if marks_here[column_here * tile.rows + row_here] != 0 {
+                folded.add_cell(columns[column_here], row_here)?;
             }
         }
         Ok(true)
@@ -549,14 +580,9 @@ impl Folded {
                 self.added += 1;
             }
             CriteriaFold::Extreme { maximum } => {
-                let better = |known: f64| {
-                    if maximum {
-                        known.max(number)
-                    } else {
-                        known.min(number)
-                    }
-                };
-                self.extreme = Some(self.extreme.map_or(number, better));
+                let better = if maximum { f64::max } else { f64::min };
+                let known = self.extreme.unwrap_or(number);
+                self.extreme = Some(better(known, number));
             }
             CriteriaFold::Count => {}
         }

@@ -1,7 +1,7 @@
 //! One criterion over the rows of one column: how many match, or which.
 
 use crate::calc::CmpOp;
-use crate::cells::{payload_num, payload_str_id};
+use crate::cells::{payload_num, payload_str_id, RawCells};
 use crate::types::{FormulaError, Value, KIND_BOOL, KIND_ERROR, KIND_NUMBER, KIND_STRING};
 
 use super::super::cells::{ColumnRows, ValueSlice};
@@ -20,20 +20,19 @@ impl Criterion {
     /// How many of `count` rows match.
     #[inline]
     pub(super) fn count(&self, rows: ColumnRows<'_>, count: usize) -> usize {
-        match rows {
-            ColumnRows::Each(values) => {
-                if let Some(is_match) = self.one_answer(values) {
-                    return if is_match { count } else { 0 };
-                }
-                let known = if values.has_only_numbers() {
-                    self.count_numbers(values.kinds_and_payloads().1)
-                } else {
-                    None
-                };
-                known.unwrap_or_else(|| self.count_cells(values))
-            }
-            ColumnRows::Same(value) if self.matches(value) => count,
-            ColumnRows::Same(_) => 0,
+        let values = match rows {
+            ColumnRows::Each(values) => values,
+            ColumnRows::Same(value) if self.matches(value) => return count,
+            ColumnRows::Same(_) => return 0,
+        };
+        match self.one_answer(values) {
+            Some(true) => count,
+            Some(false) => 0,
+            None => values
+                .has_only_numbers()
+                .then(|| self.count_numbers(values.raw().payloads))
+                .flatten()
+                .unwrap_or_else(|| self.count_cells(values)),
         }
     }
 
@@ -76,7 +75,7 @@ impl Criterion {
 
     #[inline(never)]
     fn count_cells(&self, values: ValueSlice<'_>) -> usize {
-        let (kinds, payloads) = values.kinds_and_payloads();
+        let RawCells { kinds, payloads } = values.raw();
         // Marks are faster among numbers with a few other cells.
         if self.number_comparison(payloads).is_some() {
             let mut count = 0;
@@ -116,9 +115,9 @@ impl Criterion {
             return;
         }
 
-        let (kinds, payloads) = values.kinds_and_payloads();
+        let cells @ RawCells { kinds, payloads } = values.raw();
         let has_others = match self.number_comparison(payloads) {
-            Some((op, band)) => mark_numbers(op, band, kinds, payloads, marks),
+            Some((op, band)) => mark_numbers(op, band, cells, marks),
             None => true,
         };
         if !has_others {
@@ -153,6 +152,7 @@ impl Criterion {
                     self.matches(&Value::Error(FormulaError::Num))
                 }
             }
+
             KIND_STRING => texts.answer(payload_str_id(payload), || {
                 values.text(payload).map_or_else(
                     || self.matches(&Value::Error(FormulaError::Ref)),
@@ -174,31 +174,25 @@ const fn is_finite_number(kind: u8, payload: u64) -> bool {
 
 /// Clears the marks of numbers that don't match, and says whether there are
 /// other cells, whose marks it leaves.
-fn mark_numbers(
-    op: CmpOp,
-    band: NumberBand,
-    kinds: &[u8],
-    payloads: &[u64],
-    marks: &mut [u8],
-) -> bool {
+fn mark_numbers(op: CmpOp, band: NumberBand, cells: RawCells<'_>, marks: &mut [u8]) -> bool {
     // One loop per operator keeps the operator match out of the loop.
-    let cells = (kinds, payloads, marks);
     let NumberBand { low, high } = band;
     match (op, band.bits(op)) {
-        (CmpOp::Ne, Some(bits)) => mark_numbers_where(cells, |cell| !bits.contains(cell)),
-        (_, Some(bits)) => mark_numbers_where(cells, |cell| bits.contains(cell)),
-        (CmpOp::Eq, None) => mark_numbers_where(cells, |cell| band.contains(f64::from_bits(cell))),
-        (CmpOp::Ne, None) => mark_numbers_where(cells, |cell| !band.contains(f64::from_bits(cell))),
-        (CmpOp::Lt, None) => mark_numbers_where(cells, |cell| f64::from_bits(cell) < low),
-        (CmpOp::Le, None) => mark_numbers_where(cells, |cell| f64::from_bits(cell) <= high),
-        (CmpOp::Gt, None) => mark_numbers_where(cells, |cell| f64::from_bits(cell) > high),
-        (CmpOp::Ge, None) => mark_numbers_where(cells, |cell| f64::from_bits(cell) >= low),
+        (CmpOp::Ne, Some(bits)) => mark_where(cells, marks, |cell| !bits.contains(cell)),
+        (_, Some(bits)) => mark_where(cells, marks, |cell| bits.contains(cell)),
+        (CmpOp::Eq, None) => mark_where(cells, marks, |cell| band.contains(f64::from_bits(cell))),
+        (CmpOp::Ne, None) => mark_where(cells, marks, |cell| !band.contains(f64::from_bits(cell))),
+        (CmpOp::Lt, None) => mark_where(cells, marks, |cell| f64::from_bits(cell) < low),
+        (CmpOp::Le, None) => mark_where(cells, marks, |cell| f64::from_bits(cell) <= high),
+        (CmpOp::Gt, None) => mark_where(cells, marks, |cell| f64::from_bits(cell) > high),
+        (CmpOp::Ge, None) => mark_where(cells, marks, |cell| f64::from_bits(cell) >= low),
     }
 }
 
 #[inline]
-fn mark_numbers_where(
-    (kinds, payloads, marks): (&[u8], &[u64], &mut [u8]),
+fn mark_where(
+    RawCells { kinds, payloads }: RawCells<'_>,
+    marks: &mut [u8],
     matches: impl Fn(u64) -> bool,
 ) -> bool {
     let mut has_others = false;
