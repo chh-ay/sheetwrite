@@ -98,3 +98,24 @@ fn after_an_edit_of_styles_only_rules_can_be_ahead_of_the_cells() {
     edit(&mut store, sheet);
     assert!(is_marked(&mut store, sheet, "=A1=TODAY()"));
 }
+
+/// The clock is the host's, and asking it costs more than a typed number.
+#[test]
+fn an_edit_that_needs_no_time_does_not_ask_the_clock() {
+    let clock = ChosenClock::choose(&PASSING_TIME).unwrap();
+    let mut store = CellStore::for_host(clock, 0);
+    let sheet = store.new_sheet(2, 4).unwrap();
+    store.set_formula(sheet, 0, 0, "=A4+RAND()", 0);
+    assert!(is_marked(&mut store, sheet, "=A1<2"));
+
+    for _ in 0..10 {
+        edit(&mut store, sheet);
+    }
+    assert_eq!(DAYS.get(), 0, "nobody asked for the time");
+
+    store.set_formula(sheet, 1, 0, "=NOW()", 0);
+    store.set_formula(sheet, 2, 0, "=TODAY()", 0);
+    edit(&mut store, sheet);
+    assert!(is_marked(&mut store, sheet, "=AND(A2=NOW(),A3=TODAY())"));
+    assert_eq!(DAYS.get(), 1, "all of them share one moment");
+}

@@ -228,7 +228,7 @@ impl CellStore {
 
         store.graph = FormulaGraph::read_transfer(&mut input)?;
         store.edit = EditState::read_transfer(&mut input)?;
-        store.volatile_serial = f64::from_bits(input.u64()?);
+        store.time = SharedTime::at(f64::from_bits(input.u64()?));
         store.random = RandomSource::from_state(input.u64()?);
         store.limits = StorageLimits::read_transfer(&mut input)?;
 
@@ -345,7 +345,7 @@ impl CellStore {
             formula_slots: _, // as `sheets`
             graph,
             edit,
-            volatile_serial,
+            time,
             random,
             limits,
             circular,
@@ -383,7 +383,7 @@ impl CellStore {
 
         graph.write_transfer(&mut out);
         edit.write_transfer(&mut out);
-        out.u64(volatile_serial.to_bits());
+        out.u64(time.serial().to_bits());
         out.u64(random.state());
         limits.write_transfer(&mut out);
         self.write_sheets(&mut out);

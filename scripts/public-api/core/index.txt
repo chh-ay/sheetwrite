@@ -2455,6 +2455,7 @@ interface GridConfig
       keepValidation?: boolean;
     };
     tabs?: boolean;
+    freezeBars?: boolean;
     keyboard?: boolean | KeyboardOptions | ((e: KeyboardEvent, grid: Grid) => boolean);
     keyboardSettings?: boolean | KeyboardSettingsOptions;
     customLists?: readonly (readonly string[])[];
