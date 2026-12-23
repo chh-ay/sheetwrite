@@ -17,7 +17,7 @@ use crate::types::{
     KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING, LITERAL_KIND_BITS,
 };
 
-use super::cells::{CellsBuilder, ColumnValues, Few, BLOCK_ROWS, SHORT_CELLS};
+use super::cells::{Cells, CellsBuilder, ColumnValues, Few, BLOCK_ROWS, SHORT_CELLS};
 use super::clipped_range::ClippedRange;
 use super::matrix::{EvalMatrix, SPILL_MAX_BYTES};
 use super::not_loaded;
@@ -509,6 +509,11 @@ impl<'a> RangeView<'a> {
         self.check_text_budget(total)?;
 
         let literals = LiteralSources::new(self.data, self.depth);
+        if total == 1 {
+            self.check_loaded(self.row_start, self.col_start)?;
+            let value = self.loaded_value(literals, self.row_start, self.col_start, pass);
+            return Ok(Cells::one(value).into());
+        }
         if self.rows == 1 || total <= SHORT_CELLS {
             let mut values = Vec::with_capacity(total);
             for row in self.row_start..self.row_start + self.rows {

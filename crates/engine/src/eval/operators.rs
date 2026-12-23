@@ -363,7 +363,7 @@ fn element_by_element(
         rows: left_size.rows.max(right_size.rows),
         columns: left_size.columns.max(right_size.columns),
     };
-    // Sixteen of the longest texts are far below the byte limit.
+    // Even with the longest texts, short arrays are far below the byte limit.
     if size.cells() <= SHORT_CELLS {
         return calculate_pairs(&sources, size, Repeats::Once, of_numbers, &mut |elements| {
             Ok(apply(elements))

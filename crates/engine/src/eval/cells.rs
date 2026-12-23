@@ -75,7 +75,7 @@ struct Tail {
 
 /// The most cells of an array that is kept without blocks. Most calculated
 /// arrays are this short, and setting up blocks takes longer than their values.
-pub(super) const SHORT_CELLS: usize = 16;
+pub(super) const SHORT_CELLS: usize = 64;
 
 #[derive(Clone)]
 enum Body<'a> {
@@ -257,13 +257,17 @@ impl<'a> Cells<'a> {
             return Cells::short(size, values.into());
         }
 
-        let mut cells = CellsBuilder::new(size);
         if size.rows == 1 {
+            let mut cells = CellsBuilder::new(size);
             cells.push_tail(TailRow::Same(values.into()), 1);
             return cells.finish();
         }
+        Self::blocks_of(size, values.into_iter())
+    }
 
-        let mut values = values.into_iter();
+    /// An array of `size` in blocks, however short it is.
+    fn blocks_of(size: Extent, mut values: impl Iterator<Item = Value>) -> Cells<'static> {
+        let mut cells = CellsBuilder::new(size);
         let mut left = size.rows;
         while left > 0 {
             let count = left.min(BLOCK_ROWS);
@@ -280,6 +284,11 @@ impl<'a> Cells<'a> {
         }
 
         cells.finish()
+    }
+
+    /// An array of one cell.
+    pub(super) const fn one(value: Value) -> Cells<'static> {
+        Cells::short(Extent::CELL, Few::One(value))
     }
 
     /// An array of up to [`SHORT_CELLS`] `values`, row by row.
@@ -374,7 +383,7 @@ impl<'a> Cells<'a> {
     }
 
     /// `row` and those after it up to the end of its block or tail.
-    fn run_from(&self, row: usize) -> Run<'_> {
+    pub(super) fn run_from(&self, row: usize) -> Run<'_> {
         let (count, rows) = match &self.body {
             Body::Short(values) => {
                 let start = row * self.size.columns;

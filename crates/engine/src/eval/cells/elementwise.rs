@@ -42,6 +42,16 @@ struct Part<'c> {
 }
 
 impl<'c> Source<'c> {
+    /// A copy in blocks of a short array with several rows.
+    fn in_blocks(&self) -> Option<Cells<'static>> {
+        match self {
+            Self::Cells(cells) if cells.size().rows > 1 => {
+                let values = cells.short_values()?;
+                Some(Cells::blocks_of(cells.size(), values.iter().cloned()))
+            }
+            Self::Cells(_) | Self::Value(_) => None,
+        }
+    }
     /// The operand's one element at `row` and `column` of the result.
     #[inline]
     fn element(self, row: usize, column: usize) -> Element<'c> {
@@ -525,10 +535,18 @@ pub(in crate::eval) fn calculate_pairs(
         return calculate_short(operands, size, of_numbers, calculate);
     }
 
+    // A short array gives its rows one at a time, which would cut the others.
+    let in_blocks: Vec<Option<Cells<'_>>> = operands.iter().map(Source::in_blocks).collect();
+    let operands: Vec<Source<'_>> = operands
+        .iter()
+        .zip(&in_blocks)
+        .map(|(&operand, copy)| copy.as_ref().map_or(operand, Source::Cells))
+        .collect();
+
     let mut result = CellsBuilder::new(size);
     let mut row = 0;
     while row < size.rows {
-        let rows = OperandRows::from(operands, size, row);
+        let rows = OperandRows::from(&operands, size, row);
         // A single row at the end of a longer array belongs to its last block.
         let may_be_same =
             size.rows == 1 || repeats == Repeats::Once && (rows.count > 1 || rows.shows_one_row());

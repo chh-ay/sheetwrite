@@ -6,6 +6,7 @@ pub(crate) mod analysis;
 mod areas;
 mod argument;
 mod array;
+mod array_products;
 mod branches;
 mod calc_reason;
 #[expect(
@@ -992,6 +993,7 @@ impl CellStore {
             if let Some(result) = self
                 .sum_product_range_family(arguments, sheet, depth + 1)
                 .or_else(|| self.sum_product_streamed_family(arguments, sheet, pass, depth + 1))
+                .or_else(|| self.sum_product_array_family(arguments, at.deeper(), pass))
             {
                 return result;
             }
