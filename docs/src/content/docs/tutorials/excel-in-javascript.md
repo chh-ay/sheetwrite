@@ -1,6 +1,8 @@
 ---
 title: Excel in JavaScript
 description: Open an XLSX table, edit it in a browser Grid, and download a workbook without a framework.
+order: 10
+icon: framework-vanilla
 ---
 
 ```ts prelude="core" partial="file handler excerpt; options and workbookFor are defined in Full setup"

@@ -1,6 +1,9 @@
 ---
 title: Editing and clipboard
 description: Edit cells inline, copy and paste with other spreadsheet apps, and undo or redo changes.
+order: 50
+icon: copy
+glyph: paste
 ---
 
 Users edit cells in place, copy and paste with Excel and Google Sheets, and undo or redo each change.

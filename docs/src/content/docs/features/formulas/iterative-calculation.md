@@ -1,6 +1,8 @@
 ---
 title: Iterative calculation
 description: "Calculate circular references as Excel does: turn on iterative calculation, set the iteration limit and maximum change, and save it in XLSX files."
+order: 60
+icon: loop
 ---
 
 Enable iterative calculation to let a circular formula run until its value settles.

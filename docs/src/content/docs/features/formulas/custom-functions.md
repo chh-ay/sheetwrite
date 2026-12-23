@@ -1,6 +1,8 @@
 ---
 title: Custom functions
 description: Give formulas JavaScript functions, synchronous or async, through the functions add-on, with metadata that formula help reads.
+order: 90
+icon: function
 ---
 
 ```ts prelude="core" partial="requires a grid created after this call with the inputs shown below" title="Give every grid a custom function"

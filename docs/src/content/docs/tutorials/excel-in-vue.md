@@ -1,6 +1,8 @@
 ---
 title: Excel in Vue
 description: Open an XLSX table, edit it in Vue, and download the current workbook.
+order: 30
+icon: framework-vue
 ---
 
 ```vue prelude="vue" partial="adapter element; the complete component in Full setup owns input"

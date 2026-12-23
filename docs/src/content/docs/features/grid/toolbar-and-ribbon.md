@@ -1,6 +1,8 @@
 ---
 title: Toolbar and ribbon
 description: Show the built-in toolbar or the Excel-style ribbon in a full or compact layout, and build your own buttons that stay in step with the grid's commands.
+order: 20
+icon: ribbon
 ---
 
 Set `config` to show the built-in toolbar, or `config: { ribbon: true }` to show an Excel-style ribbon instead. The toolbar, the full ribbon and the compact ribbon render one command model: the same commands, glyphs, enabled and pressed state, keyboard behavior and accessible names.

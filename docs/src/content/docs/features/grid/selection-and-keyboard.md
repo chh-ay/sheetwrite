@@ -1,6 +1,8 @@
 ---
 title: Selection and keyboard
 description: Read and set the selection, navigate with the keyboard, and rebind or add shortcuts.
+order: 30
+icon: keyboard
 ---
 
 The grid selects cells with the mouse, the keyboard, or code, and runs Excel's keyboard shortcuts when it has focus.

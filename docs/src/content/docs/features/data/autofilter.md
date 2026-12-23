@@ -1,6 +1,9 @@
 ---
 title: AutoFilter
 description: "Filter rows from buttons on a header row, as with Excel's AutoFilter: value lists, number, text and date conditions, sorting, undo and XLSX."
+order: 20
+icon: filter
+glyph: filter
 ---
 
 An AutoFilter puts a filter button on each cell of a range's first row, the header. Its filters hide only the rows below the header. The header row, and any rows above or below the range, always show. As in Excel, a sheet has one worksheet AutoFilter, and each [table](#tables) has its own beside it. As in Excel, a header cell's text, and its editor, end before the button, whatever the alignment, so the button never covers a right-aligned header.

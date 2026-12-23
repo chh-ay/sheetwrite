@@ -1,6 +1,8 @@
 ---
 title: Data operations
 description: Sort, filter, hide, group and aggregate rows, then set frozen panes and zoom.
+order: 10
+icon: sort
 ---
 
 ```ts prelude="core" partial="requires an initialized grid with Customer and Total columns" title="Show highest totals first"

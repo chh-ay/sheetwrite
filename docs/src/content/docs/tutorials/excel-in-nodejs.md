@@ -1,6 +1,8 @@
 ---
 title: Excel in Node.js
 description: Read real XLSX file bytes and save a workbook snapshot on the server without a DOM.
+order: 50
+icon: terminal
 ---
 
 ```ts prelude="xlsx" partial="Node file paths and options are declared in Full setup"

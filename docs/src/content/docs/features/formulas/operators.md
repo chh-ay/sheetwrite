@@ -1,6 +1,9 @@
 ---
 title: Operators
 description: Combine values and references with spreadsheet operators, intersections, unions, and 3-D sheet spans.
+menu: Operators and reference operators
+order: 20
+icon: plus
 ---
 
 Operators combine values and references in a formula: arithmetic such as `+` and `^`, text joining with `&`, comparisons such as `<`, and the reference operators that join or overlap ranges. This example adds the cells two ranges share, then two separate areas:

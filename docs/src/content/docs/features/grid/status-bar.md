@@ -1,6 +1,8 @@
 ---
 title: Status bar
 description: Show Excel's cell mode and Average, Count and Sum for the selected cells, or read the totals yourself.
+order: 110
+icon: status-bar
 ---
 
 The status bar names Excel's cell mode (Ready, Enter, Edit or Point) and shows Average, Count and Sum for the selected cells, next to the size of the selection.

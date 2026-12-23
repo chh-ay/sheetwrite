@@ -1,6 +1,9 @@
 ---
 title: Spreadsheet app with a ribbon
 description: Build a full spreadsheet app with a ribbon, formula bar, sheet tabs and buttons to open and save XLSX files, and tear it down cleanly.
+menu: Spreadsheet app with the ribbon
+order: 60
+icon: laptop
 ---
 
 ```ts prelude="core" partial="host, workbook and data are declared in Full setup"

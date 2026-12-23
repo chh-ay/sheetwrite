@@ -1,6 +1,8 @@
 ---
 title: Getting started
 description: "Install Sheetwrite, build your first grid, see how formulas load as they are used, and upgrade from an earlier release."
+icon: play
+glyph: "site:start"
 ---
 
 New to Sheetwrite? Install it, then build your first grid. If a page uses many

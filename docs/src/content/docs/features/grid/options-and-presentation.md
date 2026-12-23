@@ -1,6 +1,9 @@
 ---
 title: Grid options and presentation
 description: Configure a grid with GridOptions and choose spreadsheet or data-grid headers.
+menu: Options and presentation
+order: 10
+icon: sliders
 ---
 
 Everything you pass to `createGrid(host, opts)` is a `GridOptions` field.
