@@ -257,6 +257,12 @@ impl<'t, 's> TokenView<'t, 's> {
         Some((first.start, last.end))
     }
 
+    /// Whether `span` is one token that isn't a table column. Unless it is a name, that is one
+    /// value or a cell.
+    fn is_one_value_or_cell(&self, (start, end): TokenSpan) -> bool {
+        end == start + 1 && !matches!(self.tok(start), Some(Tok::Structured(_)))
+    }
+
     /// Whether the token at `index` calls `name`: the name, then `(`.
     fn calls(&self, index: usize, name: &str) -> bool {
         matches!(self.tok(index), Some(Tok::Ident(called, false)) if called.eq_ignore_ascii_case(name))

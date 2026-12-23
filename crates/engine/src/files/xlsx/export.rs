@@ -299,8 +299,7 @@ impl SheetExport {
             Content::Filled => typed_value(source.store, cell.shown, true),
             Content::Formula(place) => {
                 let (text, spilling) = source.cells.formula(place);
-                let fills_area = spilling.installed.is_some() || spilling.blocked.is_some();
-                let spelled = self.spell(source.facts, host, (at, fills_area), text);
+                let spelled = self.spell(source.facts, host, (at, &spilling), text);
                 return self.write_formula(
                     source,
                     (at, position, style),
@@ -356,7 +355,7 @@ impl SheetExport {
         &mut self,
         facts: &WorkbookFacts,
         host: &mut impl HostSpelling,
-        (at, fills_area): (CellKey, bool),
+        (at, spilling): (CellKey, &Spilling),
         formula: &str,
     ) -> Spelled {
         if reads_live_data(formula) {
@@ -380,7 +379,7 @@ impl SheetExport {
         let place = FormulaPlace {
             sheet: self.sheet,
             table: holder,
-            fills_area,
+            fills_area: spilling.needs_area(),
         };
         let spelled = facts.spelling.spell(formula, &place);
         let by_host = may_need_host(&spelled.text)

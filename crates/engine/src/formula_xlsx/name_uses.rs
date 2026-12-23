@@ -61,7 +61,7 @@ impl NameUses {
         span: TokenSpan,
     ) -> impl Iterator<Item = Edit<'static>> + 'a {
         let inside = self.0.iter().filter(move |found| is_inside(**found, span));
-        inside.filter_map(|found| as_cells(view, *found))
+        inside.filter_map(|found| cells_in_place_of(view, *found))
     }
 }
 
@@ -69,7 +69,7 @@ const fn is_inside(inner: TokenSpan, outer: TokenSpan) -> bool {
     outer.0 <= inner.0 && inner.1 <= outer.1
 }
 
-fn as_cells(view: &TokenView<'_, '_>, name: TokenSpan) -> Option<Edit<'static>> {
+fn cells_in_place_of(view: &TokenView<'_, '_>, name: TokenSpan) -> Option<Edit<'static>> {
     let (from, to) = view.bytes(name.0, name.1)?;
     Some((from, to, SEVERAL_CELLS))
 }
@@ -112,9 +112,9 @@ impl NameSearch<'_> {
     fn use_at(&self, index: usize) -> Option<NameUse> {
         let tokens = self.view.tokens;
         let name = tokens.get(index).and_then(identifier)?;
-        let is_called = matches!(self.view.tok(index + 1), Some(Tok::LParen));
+        let is_call_or_sheet = matches!(self.view.tok(index + 1), Some(Tok::LParen | Tok::Bang));
         let is_declared_here = self.own_names.iter().any(|own| own.declaration == index);
-        if is_called || is_declared_here {
+        if is_call_or_sheet || is_declared_here {
             return None;
         }
 
@@ -131,23 +131,20 @@ impl NameSearch<'_> {
             }
         }
 
+        let names = self.names?;
         let is_after_sheet = index >= 2 && matches!(self.view.tok(index - 1), Some(Tok::Bang));
         let first = if is_after_sheet { index - 2 } else { index };
-        let span = (first, index + 1);
-        self.is_workbook_name_for_several(span).then_some(NameUse {
-            span,
+        let is_several = if is_after_sheet {
+            let (from, to) = self.view.bytes(first, index + 1)?;
+            let with_sheet = parse(self.source.get(from..to)?).ok()?;
+            names.qualified_stands_for_several(&with_sheet)
+        } else {
+            names.stands_for_several(name)
+        };
+        is_several.then_some(NameUse {
+            span: (first, index + 1),
             name: UsedName::OfWorkbook,
         })
-    }
-
-    fn is_workbook_name_for_several(&self, span: TokenSpan) -> bool {
-        let Some(names) = self.names else {
-            return false;
-        };
-        let written = self.view.bytes(span.0, span.1);
-        let text = written.and_then(|(from, to)| self.source.get(from..to));
-        let operand = text.and_then(|name| parse(name).ok());
-        operand.is_some_and(|ast| names.stands_for_several(&ast))
     }
 
     fn find_own_values(&mut self) {
@@ -219,7 +216,12 @@ impl NameSearch<'_> {
 
     fn gives_several(&self, span: TokenSpan) -> bool {
         let names = self.several_in(span);
-        let edits: Vec<_> = names.filter_map(|name| as_cells(self.view, name)).collect();
+        let edits: Vec<_> = names
+            .filter_map(|name| cells_in_place_of(self.view, name))
+            .collect();
+        if edits.is_empty() && self.view.is_one_value_or_cell(span) {
+            return false;
+        }
         let written = self.view.bytes(span.0, span.1);
         let text = written.and_then(|(from, to)| edited(self.source, from, to, &edits));
         text.and_then(|value| parse(&value).ok())

@@ -246,6 +246,7 @@ fn a_formula_over_a_name_is_marked_like_one_over_its_cells() {
          <definedName name=\"Same\">Prices</definedName>\
          <definedName name=\"Moved\">OFFSET(Sheet1!$A$1,0,0,3,1)</definedName>\
          <definedName name=\"Top\">{1,2}</definedName>\
+         <definedName name=\"Sheet1\">Sheet1!$A$1:$A$3</definedName>\
          <definedName name=\"Rate\">Sheet1!$A$1</definedName>\
          <definedName name=\"Own\">Sheet1!$A$1</definedName>\
          <definedName name=\"Own\" localSheetId=\"0\">Sheet1!$A$1:$A$3</definedName>";
@@ -272,6 +273,7 @@ fn a_formula_over_a_name_is_marked_like_one_over_its_cells() {
         "=SUMPRODUCT(Prices*2)",
         "=SUMPRODUCT(LARGE(Prices,Top))",
         "=SUM(LARGE(Prices,{1,2}))",
+        "=SUM(Sheet1!A1*2)",
         "=LET(Prices,A1,Prices*2)",
         "=LAMBDA(Prices,SUM(Prices*2))(2)",
         "=LAMBDA(x,SUBTOTAL(109,x))(Prices)",

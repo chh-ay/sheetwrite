@@ -88,7 +88,7 @@ impl NamesByValues {
         NamesOnSheet { names: self, sheet }
     }
 
-    fn stands_for_several(&self, name: &str, sheet: SheetHandle) -> bool {
+    fn stands_for_several_on(&self, sheet: SheetHandle, name: &str) -> bool {
         let Some(several) = self.names.get(&workbook_name_key(name)) else {
             return false;
         };
@@ -108,11 +108,13 @@ impl NamesOnSheet<'_> {
         self.names.names.is_empty()
     }
 
-    /// Whether `operand` is a name for several values, with or without its sheet.
-    pub(crate) fn stands_for_several(self, operand: &Ast) -> bool {
-        if let Ast::Name(name) = operand {
-            return self.names.stands_for_several(name, self.sheet);
-        }
+    /// Whether `name`, written without a sheet, stands for several values.
+    pub(crate) fn stands_for_several(self, name: &str) -> bool {
+        self.names.stands_for_several_on(self.sheet, name)
+    }
+
+    /// Whether `operand` is a name with its sheet or workbook, for several values.
+    pub(crate) fn qualified_stands_for_several(self, operand: &Ast) -> bool {
         let Ast::Detached(reference) = operand else {
             return false;
         };
@@ -122,10 +124,10 @@ impl NamesOnSheet<'_> {
 
         let sheet_key = sheet_name_key(&reference.sheet.name);
         if let Some(sheet) = self.names.sheets.get(&sheet_key) {
-            return self.names.stands_for_several(name, *sheet);
+            return self.names.stands_for_several_on(*sheet, name);
         }
         // A name of a linked workbook is defined together with the workbook's own name.
         let written = reference.written_name();
-        written.is_some_and(|linked| self.names.stands_for_several(&linked, self.sheet))
+        written.is_some_and(|linked| self.stands_for_several(&linked))
     }
 }

@@ -510,13 +510,12 @@ impl LegacyWalk<'_, '_> {
     }
 
     /// Whether the operand from `start` to `end`, with the `@` recorded
-    /// inside it, can stand for more than one value. One token other than a
-    /// table column or a name is one value or a cell.
+    /// inside it, can stand for more than one value.
     fn reads_many(&self, start: usize, end: usize) -> bool {
         if self.names.contains((start, end)) {
             return true;
         }
-        if end == start + 1 && !matches!(self.view.tok(start), Some(Tok::Structured(_))) {
+        if self.view.is_one_value_or_cell((start, end)) {
             return false;
         }
         let Some((from, to)) = self.view.bytes(start, end) else {
