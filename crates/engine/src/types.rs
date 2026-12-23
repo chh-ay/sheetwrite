@@ -114,6 +114,10 @@ pub(crate) struct CellRange {
 }
 
 impl CellRange {
+    pub(crate) const fn of_cell(cell: AbsCellKey) -> Self {
+        Self::new(cell.sheet, cell.row, cell.column, cell.row, cell.column)
+    }
+
     pub(crate) const fn new(
         sheet: SheetHandle,
         row_start: u32,

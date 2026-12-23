@@ -63,9 +63,7 @@ impl SpillEdges<'_> {
             let from = place.next as usize;
             let found = if area < filled {
                 let read = match (edges.cells.get(area), edges.range) {
-                    (Some(&cell), _) => {
-                        CellRange::new(cell.sheet, cell.row, cell.column, cell.row, cell.column)
-                    }
+                    (Some(&cell), _) => CellRange::of_cell(cell),
                     (None, Some(range)) => range,
                     (None, None) => chosen[area - written],
                 };

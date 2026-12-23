@@ -55,6 +55,8 @@ mod range_reader;
 mod range_view;
 mod recompute;
 mod rectangles;
+#[cfg(test)]
+mod rectangles_tests;
 mod reference;
 pub(crate) mod regex_patterns;
 mod shape;

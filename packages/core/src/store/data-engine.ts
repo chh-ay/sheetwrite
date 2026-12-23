@@ -319,7 +319,6 @@ import { endOfSets, type SetRun, setRunAt } from "./set-runs.js";
 import { SheetObjects } from "./sheet-objects.js";
 import { SheetRegistry } from "./sheet-registry.js";
 import { reportUnloadableSnapshot, StoreSnapshotCodec } from "./snapshot-codec.js";
-import { spillHolderOperations } from "./spill-holders.js";
 import { sortKeyArguments } from "./sort-key-arguments.js";
 import { spillHolderOperations } from "./spill-holders.js";
 import { isRecorded, UndoRecord } from "./undo-record.js";

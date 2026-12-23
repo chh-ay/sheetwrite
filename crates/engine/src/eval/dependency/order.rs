@@ -293,6 +293,7 @@ impl<'a> OrderWalk<'a> {
                 )?,
                 (dependency, _) => dependency?,
             };
+
             match self.states.get(dependency) {
                 Some(Progress::Finished(outcome)) => {
                     current.outcome = current.outcome.max(outcome);

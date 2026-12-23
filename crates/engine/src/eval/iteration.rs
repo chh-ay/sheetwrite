@@ -283,6 +283,7 @@ impl CellStore {
                 runs.extend([cell.sheet.raw(), cell.row, cell.column]);
             }
         };
+
         let through_spills = self.circular.spill_loops();
         for formulas in through_spills {
             let cells = formulas
@@ -294,6 +295,7 @@ impl CellStore {
         if self.circular.formulas().is_empty() {
             return runs;
         }
+
         // Removed formulas leave the set before their ids are freed.
         let mut cyclic: Vec<AbsCellKey> = self
             .circular
@@ -310,6 +312,7 @@ impl CellStore {
             chosen: &chosen,
             counts: Counts::Proven,
         };
+
         let slots = &self.formula_slots;
         let components = circular_components(&self.sheets, slots, index, &cyclic, Some(edges));
         for (members, circular) in components.iter() {
@@ -341,10 +344,9 @@ impl CellStore {
             };
             self.eval_formula_body(id, &mut pass);
             let read = results.unfinished.take_missing();
-            let one_cell =
-                |it: AbsCellKey| CellRange::new(it.sheet, it.row, it.column, it.row, it.column);
+            let cells = read.keys(&self.formula_slots);
             let reads = RuntimeReads {
-                ranges: read.keys(&self.formula_slots).map(one_cell).collect(),
+                ranges: cells.map(CellRange::of_cell).collect(),
                 merged: false,
             };
             Some((id, reads))
