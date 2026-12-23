@@ -234,8 +234,8 @@ impl Proof<'_> {
     fn is_called_per_element(&self, func: Func, arguments: &[Ast]) -> bool {
         self.store
             .lifted_bound(func, arguments, self.sheet)
-            .known()
-            .is_some_and(|size| size.cells() > 1)
+            .cells()
+            .is_some_and(|cells| cells > 1)
     }
 
     fn chosen_columns_hold(&mut self, arguments: &[Ast]) -> bool {
