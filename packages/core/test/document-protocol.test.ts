@@ -91,7 +91,7 @@ function rich_snapshot(): WorkbookSnapshot {
           {
             range: { sheet: "sheet-a", start: { row: 0, col: 1 }, end: { row: 3, col: 1 } },
             when: { kind: "greaterThan", value: 10 },
-            style: { color: "#ff0000" },
+            style: { font: { color: "#ff0000" } },
           },
         ],
         rowGroups: [{ start: 1, end: 3, collapsed: true }],
@@ -111,17 +111,7 @@ function rich_snapshot(): WorkbookSnapshot {
                 rowOffset: 1,
                 colOffset: 1,
                 value: { kind: "formula", src: "=SUM(B1:B1)" },
-                style: {
-                  bold: true,
-                  fontSize: 18,
-                  fontFamily: "Calibri Light",
-                  verticalAlign: "top",
-                  align: "distributed",
-                  indent: 1,
-                  shrinkToFit: true,
-                  textRotation: -45,
-                  numberFormat: "0.00%",
-                },
+                style: { numberFormat: { code: "0.00%" }, font: { name: "Calibri Light", size: 13.5, bold: true }, alignment: { horizontal: "distributed", vertical: "top", rotation: { degrees: -45 }, shrinkToFit: true, indent: 1 } },
               },
               { rowOffset: 0, colOffset: 0, value: { kind: "literal", value: "title" } },
             ],
@@ -237,17 +227,7 @@ describe("workbook document protocol", () => {
     ]);
     expect(result.value.sheets[0]?.cells[0]?.cells[1]).toMatchObject({
       value: { kind: "formula", src: "=SUM(B1:B1)" },
-      style: {
-        bold: true,
-        fontSize: 18,
-        fontFamily: "Calibri Light",
-        verticalAlign: "top",
-        align: "distributed",
-        indent: 1,
-        shrinkToFit: true,
-        textRotation: -45,
-        numberFormat: "0.00%",
-      },
+      style: { numberFormat: { code: "0.00%" }, font: { name: "Calibri Light", size: 13.5, bold: true }, alignment: { horizontal: "distributed", vertical: "top", rotation: { degrees: -45 }, shrinkToFit: true, indent: 1 } },
     });
     expect(result.value).not.toHaveProperty("selection");
     expect(result.value).not.toHaveProperty("scrollTop");
@@ -302,7 +282,7 @@ describe("workbook document protocol", () => {
     const conditional_format = {
       range: { sheet: "sheet-b", start: { row: 0, col: 0 }, end: { row: 1, col: 0 } },
       when: { kind: "greaterThan", value: 0 },
-      style: { bold: true },
+      style: { font: { bold: true } },
     };
     const cell_path = "sheets[0].cells[0].cells[0]";
     const outside_range = (sheet: string, end_row: number) => ({
@@ -326,38 +306,38 @@ describe("workbook document protocol", () => {
         path: `${cell_path}.value.kind`,
       },
       { value: with_first_cell({ style: null }), path: `${cell_path}.style` },
-      { value: with_first_cell({ style: { bold: "yes" } }), path: `${cell_path}.style.bold` },
+      { value: with_first_cell({ style: { font: { bold: "yes" } } }), path: `${cell_path}.style.bold` },
       {
         // Families land inside a canvas font string; quotes and separators would inject.
-        value: with_first_cell({ style: { fontFamily: 'Arial"; color: red' } }),
+        value: with_first_cell({ style: { font: { name: 'Arial"; color: red' } } }),
         path: `${cell_path}.style.fontFamily`,
       },
       {
-        value: with_first_cell({ style: { fontFamily: "Arial, serif" } }),
+        value: with_first_cell({ style: { font: { name: "Arial, serif" } } }),
         path: `${cell_path}.style.fontFamily`,
       },
       {
-        value: with_first_cell({ style: { verticalAlign: "center" } }),
+        value: with_first_cell({ style: { alignment: { vertical: "center" } } }),
         path: `${cell_path}.style.verticalAlign`,
       },
       {
-        value: with_first_cell({ style: { textRotation: 91 } }),
+        value: with_first_cell({ style: { alignment: { rotation: { degrees: 91 } } } }),
         path: `${cell_path}.style.textRotation`,
       },
       {
-        value: with_first_cell({ style: { shrinkToFit: "yes" } }),
+        value: with_first_cell({ style: { alignment: { shrinkToFit: "yes" } } }),
         path: `${cell_path}.style.shrinkToFit`,
       },
       {
-        value: with_first_cell({ style: { numberFormat: "0".repeat(256) } }),
+        value: with_first_cell({ style: { numberFormat: { code: "0".repeat(256) } } }),
         path: `${cell_path}.style.numberFormat`,
       },
       {
-        value: with_first_cell({ style: { underline: "triple" } }),
+        value: with_first_cell({ style: { font: { underline: "triple" } } }),
         path: `${cell_path}.style.underline`,
       },
       {
-        value: with_first_cell({ style: { patternStyle: "solid" } }),
+        value: with_first_cell({ style: { fill: { pattern: { style: "solid" } } } }),
         path: `${cell_path}.style.patternStyle`,
       },
       {
@@ -365,7 +345,7 @@ describe("workbook document protocol", () => {
         path: `${cell_path}.style.gradientFill`,
       },
       {
-        value: with_first_cell({ style: { border: { diagonal: { up: "yes" } } } }),
+        value: with_first_cell({ style: { borders: { diagonal: { line: { style: "thin" }, up: "yes" } } } }),
         path: `${cell_path}.style.border.diagonal.up`,
       },
       { value: with_first_sheet({ zoom: 5 }), path: "sheets[0].zoom" },
@@ -778,7 +758,7 @@ describe("workbook document protocol", () => {
     const format = {
       range: { sheet: "sheet-a", start: { row: 0, col: 1 }, end: { row: 3, col: 1 } },
       when: { kind: "greaterThan", value: 10 },
-      style: { color: "#ff0000" },
+      style: { font: { color: "#ff0000" } },
       stopIfTrue: "yes",
     };
     const snapshot = validateWorkbookSnapshot(with_first_sheet({ conditionalFormats: [format] }));
@@ -1269,14 +1249,14 @@ describe("restore protocol store boundary", () => {
         rowCount: 2,
         colCount: 1,
         values: ["restored", 42],
-        styleTable: [{ bold: true }],
+        styleTable: [{ font: { bold: true } }],
         styleIds: [0, 0],
       },
     );
     expect(store.applyTransaction({ patches: [operation] }).status).toBe("applied");
     expect(store.getCell({ sheet: "s1", row: 0, col: 0 }).resolved).toBe("restored");
     expect(store.getCell({ sheet: "s1", row: 1, col: 0 }).resolved).toBe(42);
-    expect(store.getCell({ sheet: "s1", row: 1, col: 0 }).style).toMatchObject({ bold: true });
+    expect(store.getCell({ sheet: "s1", row: 1, col: 0 }).style).toMatchObject({ font: { bold: true } });
     expect(emitted).toEqual([operation]);
 
     const rejected = store.applyTransaction({

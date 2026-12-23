@@ -145,7 +145,7 @@ it("paints virtual columns without borrowing the first real cell's fill or borde
       {
         op: "setRangeStyle",
         range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 0, col: 0 } },
-        style: { backgroundColor: fill, border: { all: { color: border, width: 1 } } },
+        style: { fill: { solid: fill }, borders: { left: { style: "thin", color: border }, right: { style: "thin", color: border }, top: { style: "thin", color: border }, bottom: { style: "thin", color: border } } },
       },
     ],
   });
@@ -178,12 +178,12 @@ it("strokes a border without a colour in the theme's automatic border colour", (
       {
         op: "setRangeStyle",
         range: { sheet: "s1", ...cell(0) },
-        style: { border: { bottom: {} } },
+        style: { borders: { bottom: { style: "thin" } } },
       },
       {
         op: "setRangeStyle",
         range: { sheet: "s1", ...cell(1) },
-        style: { border: { bottom: { color: "#ff0000" } } },
+        style: { borders: { bottom: { style: "thin", color: "#ff0000" } } },
       },
     ],
   });
@@ -892,13 +892,13 @@ it("applies Column.headerStyle, contrasting a label with its own fill", () => {
       key: "a",
       header: "A",
       width: 100,
-      headerStyle: { backgroundColor: "#fde047" },
+      headerStyle: { fill: { solid: "#fde047" } },
     },
     {
       key: "b",
       header: "B",
       width: 80,
-      headerStyle: { backgroundColor: "#112233", color: "#ffcc00" },
+      headerStyle: { font: { color: "#ffcc00" }, fill: { solid: "#112233" } },
     },
     { key: "c", header: "C", width: 100 },
   ]);

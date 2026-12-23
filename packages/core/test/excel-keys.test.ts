@@ -234,7 +234,7 @@ describe("the cell editor", () => {
           op: "set",
           addr: { sheet: "s1", row: 1, col: 0 },
           value: { kind: "literal", value: "Bold" },
-          style: { bold: true },
+          style: { font: { bold: true } },
         },
       ],
     });

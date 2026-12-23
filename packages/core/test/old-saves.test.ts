@@ -214,7 +214,7 @@ test.each([
 
 const old_style = { bold: true, numberFormat: "0%" };
 const old_column = { key: "rate", type: "number", numberFormat: "0.00", cellStyle: old_style };
-const todays_column = { key: "rate", numberFormat: "0%", cellStyle: { bold: true } };
+const todays_column = { key: "rate", numberFormat: "0%", cellStyle: { font: { bold: true } } };
 
 test.each([
   ["addSheet", { sheet: { columns: [old_column] } }, { sheet: { columns: [todays_column] } }],

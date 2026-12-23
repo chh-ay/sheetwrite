@@ -130,7 +130,7 @@ describe("SheetwriteStore", () => {
         expect(store.getFormula(addr(1, 0))).toBe('=A1&"!"');
         expect(store.getCell(addr(1, 0))).toMatchObject({
           resolved: "original!",
-          style: { underline: true },
+          style: { font: { underline: "single" } },
         });
       } finally {
         history.dispose();
@@ -981,17 +981,17 @@ describe("paged datasource storage", () => {
     expect(revision_addresses.size).toBe(1);
     expect(store.getCell(addr(0, 0))).toMatchObject({
       resolved: "local literal",
-      style: { bold: true },
+      style: { font: { bold: true } },
     });
     expect(store.getFormula(addr(0, 1))).toBe("=40+2");
     expect(store.getCell(addr(0, 1))).toMatchObject({
       resolved: 42,
-      style: { italic: true },
+      style: { font: { italic: true } },
     });
     expect(store.getFormula(addr(0, 2))).toBe("=A2");
     expect(store.getCell(addr(0, 2))).toMatchObject({
       resolved: "server target",
-      style: { underline: true },
+      style: { font: { underline: "single" } },
     });
     store.dispose();
   });
@@ -1141,7 +1141,7 @@ describe("paged datasource storage", () => {
     store.resetRangeMutationAllocationStats();
     expect(
       store.applyTransaction({
-        patches: [{ op: "setRangeStyle", range, style: { bold: true } }],
+        patches: [{ op: "setRangeStyle", range, style: { font: { bold: true } } }],
       }),
     ).toMatchObject({
       status: "rejected",
@@ -1166,7 +1166,7 @@ describe("paged datasource storage", () => {
     store.resetRangeMutationAllocationStats();
     expect(
       store.applyTransaction({
-        patches: [{ op: "setRangeStyle", range, style: { bold: true } }],
+        patches: [{ op: "setRangeStyle", range, style: { font: { bold: true } } }],
       }).status,
     ).toBe("applied");
     expect(store.getRangeMutationAllocationStats()).toMatchObject({
@@ -1354,12 +1354,12 @@ it("bounds hostile bulk ranges before enumeration or WASM mutation", () => {
       start: throwing_start_row,
       end: { row: 0, col: 0 },
     },
-    style: { bold: true },
+    style: { font: { bold: true } },
   };
 
   for (const patch of [
     1,
-    { op: "setRangeStyle", range: {}, style: { bold: true } },
+    { op: "setRangeStyle", range: {}, style: { font: { bold: true } } },
     set_literal(addr(0, 0), Number.NaN),
     cyclic,
     throwing_accessor,
@@ -1439,7 +1439,7 @@ it("rejects unknown sheets and refused cell values before policy or engine acces
       range,
       block: { rowCount: 1, colCount: 1, values: [1] },
     },
-    { op: "setRangeStyle", range, style: { bold: true } },
+    { op: "setRangeStyle", range, style: { font: { bold: true } } },
     { op: "clearRange", range },
     { op: "addRows", sheet: missing, at: 0, count: 1 },
     {

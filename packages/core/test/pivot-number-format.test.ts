@@ -181,7 +181,7 @@ it("paints a value field's number format on its value cells only, as Excel does,
 function sales_snapshot(pivots: PivotDefinition[]): WorkbookSnapshot {
   const dated = (row: number, serial: number) => ({
     ...snapshotLiteral(row, 0, serial),
-    style: { numberFormat: "yyyy-mm-dd" },
+    style: { numberFormat: { code: "yyyy-mm-dd" } },
   });
   return {
     schemaVersion: 1,

@@ -228,7 +228,7 @@ describe("pointer input: mouse parity", () => {
           op: "set",
           addr: text,
           value: { kind: "literal", value: null },
-          style: { numberFormat: "@" },
+          style: { numberFormat: { code: "@" } },
         },
       ],
     });
@@ -242,7 +242,7 @@ describe("pointer input: mouse parity", () => {
     type(0, "0123");
     expect(store.getCell(text).resolved).toBe("0123");
     // The entry keeps the cell's format, as in Excel, so the next one is text too.
-    expect(store.getCell(text).style).toEqual({ numberFormat: "@" });
+    expect(store.getCell(text).style).toEqual({ numberFormat: { code: "@" } });
     type(0, "=1+2");
     expect(store.getCell(text).resolved).toBe("=1+2");
     type(1, "0123");
@@ -283,7 +283,7 @@ describe("pointer input: touch policy", () => {
     store.applyTransaction({
       patches: [
         { op: "set", addr: at(0), value: { kind: "literal", value: 1 } },
-        { op: "set", addr: at(1), value: { kind: "literal", value: 2 }, style: { bold: true } },
+        { op: "set", addr: at(1), value: { kind: "literal", value: 2 }, style: { font: { bold: true } } },
       ],
     });
     grid.setSelection({
@@ -294,10 +294,10 @@ describe("pointer input: touch policy", () => {
     fill_drag({ scroller, workbook }, [1, 1], [1, 2]);
 
     expect(store.getCell(at(2)).resolved).toBe(3);
-    expect(store.getCell(at(2)).style.bold).toBeUndefined();
+    expect(store.getCell(at(2)).style?.font?.bold).toBeUndefined();
     grid.setSelection({ kind: "cell", addr: at(1) });
     fill_drag({ scroller, workbook }, [1, 1], [3, 1]);
-    expect(store.getCell({ sheet: "s1", row: 3, col: 1 }).style.bold).toBe(true);
+    expect(store.getCell({ sheet: "s1", row: 3, col: 1 }).style?.font?.bold).toBe(true);
   });
 
   describe("fill handle feedback", () => {
@@ -475,7 +475,7 @@ describe("pointer input: touch policy", () => {
       const { grid, store, scroller, workbook, host } = make_grid();
       store.applyTransaction({
         patches: [
-          { op: "set", addr: at(1), value: { kind: "literal", value: 10 }, style: { bold: true } },
+          { op: "set", addr: at(1), value: { kind: "literal", value: 10 }, style: { font: { bold: true } } },
         ],
       });
       grid.setSelection({ kind: "cell", addr: at(1) });
@@ -490,19 +490,19 @@ describe("pointer input: touch policy", () => {
 
       choose(host, "Fill Series");
       expect([2, 3, 4].map((row) => store.getCell(at(row)).resolved)).toEqual([11, 12, 13]);
-      expect(store.getCell(at(4)).style.bold).toBe(true);
+      expect(store.getCell(at(4)).style?.font?.bold).toBe(true);
 
       choose(host, "Fill Formatting Only");
       expect([2, 3, 4].map((row) => store.getCell(at(row)).resolved)).toEqual(before);
-      expect(store.getCell(at(4)).style.bold).toBe(true);
+      expect(store.getCell(at(4)).style?.font?.bold).toBe(true);
 
       choose(host, "Fill Without Formatting");
       expect(store.getCell(at(4)).resolved).toBe(10);
-      expect(store.getCell(at(4)).style.bold).toBeUndefined();
+      expect(store.getCell(at(4)).style?.font?.bold).toBeUndefined();
 
       grid.actions.undo();
       expect([2, 3, 4].map((row) => store.getCell(at(row)).resolved)).toEqual(before);
-      expect(store.getCell(at(4)).style.bold).toBeUndefined();
+      expect(store.getCell(at(4)).style?.font?.bold).toBeUndefined();
       // Another edit ends the offer.
       expect(button?.hidden).toBe(true);
     });
@@ -601,7 +601,7 @@ describe("pointer input: touch policy", () => {
           op: "set",
           addr: { sheet: "s1", row: 0, col: 1 },
           value: { kind: "formula", src: "=A1" },
-          style: { bold: true },
+          style: { font: { bold: true } },
         },
       ],
     });
@@ -614,7 +614,7 @@ describe("pointer input: touch policy", () => {
     );
 
     expect(store.getFormula({ sheet: "s1", row: 2, col: 1 })).toBe("=A3");
-    expect(store.getCell({ sheet: "s1", row: 2, col: 1 }).style.bold).toBe(true);
+    expect(store.getCell({ sheet: "s1", row: 2, col: 1 }).style?.font?.bold).toBe(true);
   });
 
   it.each([

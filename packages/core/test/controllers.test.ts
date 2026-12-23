@@ -62,13 +62,13 @@ describe("DocumentController", () => {
             op: "set",
             addr: formula,
             value: { kind: "formula", src: "=SEQUENCE(3)" },
-            style: { bold: true },
+            style: { font: { bold: true } },
           },
           {
             op: "set",
             addr: reference,
             value: { kind: "formula", src: "=A1" },
-            style: { italic: true },
+            style: { font: { italic: true } },
           },
         ],
       });
@@ -94,8 +94,8 @@ describe("DocumentController", () => {
 
       expect(store.getFormula(formula)).toBe("=SEQUENCE(3)");
       expect(store.getFormula(reference)).toBe("=A1");
-      expect(store.getCell(formula).style).toEqual({ bold: true });
-      expect(store.getCell(reference).style).toEqual({ italic: true });
+      expect(store.getCell(formula).style).toEqual({ font: { bold: true } });
+      expect(store.getCell(reference).style).toEqual({ font: { italic: true } });
       expect(store.getCell({ ...formula, row: 2 }).resolved).toBe(3);
       expect(store.getSpillAnchor({ ...formula, row: 1 })).toEqual(formula);
 
@@ -120,7 +120,7 @@ describe("DocumentController", () => {
     controller.commit(
       [
         { op: "set", addr: dated, value: { kind: "formula", src: "=DATE(2026,1,1)" } },
-        { op: "set", addr: plain, value: { kind: "literal", value: 2 }, style: { bold: true } },
+        { op: "set", addr: plain, value: { kind: "literal", value: 2 }, style: { font: { bold: true } } },
       ],
       "api",
     );
@@ -176,7 +176,7 @@ describe("DocumentController", () => {
                   op: "set",
                   addr: { sheet: "s1", row, col: 2 },
                   value: { kind: "literal", value: 'saved "text" — 😀' },
-                  style: { italic: true },
+                  style: { font: { italic: true } },
                 },
               ],
             }).status,
@@ -189,7 +189,7 @@ describe("DocumentController", () => {
                 op: "set",
                 addr: formula,
                 value: { kind: "formula", src: "=SEQUENCE(3)" },
-                style: { bold: true },
+                style: { font: { bold: true } },
               },
               { op: "set", addr: reference, value: { kind: "formula", src: "=A1" } },
             ],
@@ -219,8 +219,8 @@ describe("DocumentController", () => {
           ).toEqual(expected);
           expect(target.getFormula(formula)).toBe("=SEQUENCE(3)");
           expect(target.getFormula(reference)).toBe("=A1");
-          expect(target.getCell(formula).style).toEqual({ bold: true });
-          expect(target.getCell({ sheet: "s1", row: 127, col: 2 }).style).toEqual({ italic: true });
+          expect(target.getCell(formula).style).toEqual({ font: { bold: true } });
+          expect(target.getCell({ sheet: "s1", row: 127, col: 2 }).style).toEqual({ font: { italic: true } });
         }
         controller.redo();
         expect(peer.getCell(formula).resolved).toBeNull();
@@ -286,7 +286,7 @@ describe("DocumentController", () => {
           op: "set",
           addr: { sheet: "s1", row: 1, col: 0 },
           value: { kind: "literal", value: "row-one" },
-          style: { bold: true },
+          style: { font: { bold: true } },
         },
         {
           op: "set",
@@ -311,7 +311,7 @@ describe("DocumentController", () => {
     controller.undo();
     expect(store.getCell({ sheet: "s1", row: 1, col: 0 })).toMatchObject({
       resolved: "row-one",
-      style: { bold: true },
+      style: { font: { bold: true } },
     });
     expect(store.getFormula({ sheet: "s1", row: 2, col: 1 })).toBe("=A2");
 

@@ -134,7 +134,7 @@ function shown_cells(store: SheetwriteStore) {
   return Array.from({ length: ROWS }, (_, row) =>
     KEYS.map((_key, col) => {
       const { resolved, style } = store.getCell({ sheet: "s", row, col });
-      return { resolved, is_bold: style?.bold === true };
+      return { resolved, is_bold: style?.font?.bold === true };
     }),
   );
 }
@@ -208,7 +208,7 @@ const edits: Array<[name: string, patches: DocumentOp[], unread: Range[]]> = [
     [block],
   ],
   ["clearRange", [{ op: "clearRange", range: block }], [block]],
-  ["setRangeStyle", [{ op: "setRangeStyle", range: block, style: { bold: true } }], [block]],
+  ["setRangeStyle", [{ op: "setRangeStyle", range: block, style: { font: { bold: true } } }], [block]],
   ["addMerge", [{ op: "addMerge", sheet: "s", merge: { r0: 20, c0: 0, r1: 21, c1: 1 } }], [block]],
   [
     "moveCells onto cells that are not loaded",

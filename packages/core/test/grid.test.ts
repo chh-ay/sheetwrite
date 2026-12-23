@@ -673,7 +673,7 @@ describe("setBlock arrays at every entry point", () => {
       rowCount: 1,
       colCount: 2,
       values,
-      ...(style_ids ? { styleTable: [{}, { bold: true }], styleIds: style_ids } : {}),
+      ...(style_ids ? { styleTable: [{}, { font: { bold: true } }], styleIds: style_ids } : {}),
     },
   });
   const cell_at = (grid: GridImpl, col: number) =>
@@ -729,9 +729,7 @@ describe("setBlock arrays at every entry point", () => {
       expect(values.counter.reads).toBe(1);
       expect(style_ids.counter.reads).toBe(1);
       expect(cell_at(grid, 1)).toBe(10);
-      expect(grid.store.getCell({ sheet: "s1", row: 0, col: 1 }).style).toMatchObject({
-        bold: true,
-      });
+      expect(grid.store.getCell({ sheet: "s1", row: 0, col: 1 }).style).toMatchObject({ font: { bold: true } });
       const operation = emitted[0];
       if (operation?.op !== "setBlock") throw new Error("expected the copied setBlock");
       expect(operation.block.values).toEqual(["kept", 10]);
@@ -1020,7 +1018,7 @@ describe("Grid theme contract: setTheme merges, replaceTheme replaces", () => {
                     rowOffset: 0,
                     colOffset: 1,
                     value: { kind: "literal", value: "bold" },
-                    style: { bold: true },
+                    style: { font: { bold: true } },
                   },
                 ],
               },
@@ -1140,7 +1138,7 @@ describe("Grid auto-fit", () => {
           op: "set",
           addr: { sheet: "s1", row: 0, col: 0 },
           value: { kind: "literal", value: text },
-          style: { wrap: true, fontSize: 18 },
+          style: { font: { size: 13.5 }, alignment: { wrapText: true } },
         },
       ],
     });
@@ -1163,7 +1161,7 @@ describe("Grid auto-fit", () => {
           op: "set",
           addr: { sheet: "s1", row: row_count - 1, col: 0 },
           value: { kind: "literal", value: text },
-          style: { wrap: true, fontSize: 18 },
+          style: { font: { size: 13.5 }, alignment: { wrapText: true } },
         },
       ],
     });
@@ -1327,7 +1325,7 @@ describe("Grid auto-fit", () => {
           op: "set",
           addr: { sheet: "s1", row: 0, col: 0 },
           value: { kind: "literal", value: `${"wide ".repeat(40)}\nsecond wrapped line` },
-          style: { wrap: true, fontSize: 18 },
+          style: { font: { size: 13.5 }, alignment: { wrapText: true } },
         },
       ],
     });
@@ -1459,7 +1457,7 @@ describe("transactional document metadata", () => {
     const rule = {
       range: { sheet: "s1", start: { row: 0, col: 1 }, end: { row: 9, col: 1 } },
       when: { kind: "greaterThan" as const, value: 10 },
-      style: { color: "#ff0000" },
+      style: { font: { color: "#ff0000" } },
     };
     grid.setConditionalFormats([rule]);
     expect(workbook.sheets[0]!.conditionalFormats).toEqual([rule]);

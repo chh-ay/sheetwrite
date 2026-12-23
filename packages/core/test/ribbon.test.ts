@@ -123,7 +123,7 @@ it.each(["full", "compact"] as const)(
     expect(bold.getAttribute("aria-pressed")).toBe("false");
     press(bold);
     await settle();
-    expect(cell(0, 0).style.bold).toBe(true);
+    expect(cell(0, 0).style?.font?.bold).toBe(true);
     expect(bold.getAttribute("aria-pressed")).toBe("true");
     expect(undo.disabled).toBe(false);
     // A1 is bold and A2 is not: Bold shows mixed, as Excel's does.
@@ -133,7 +133,7 @@ it.each(["full", "compact"] as const)(
 
     press(undo);
     await settle();
-    expect(cell(0, 0).style.bold).not.toBe(true);
+    expect(cell(0, 0).style?.font?.bold).not.toBe(true);
     select(1, 0);
     expect(bold.getAttribute("aria-pressed")).toBe("false");
     grid.setReadOnly(true);
@@ -190,7 +190,7 @@ it("shows the focus cell's size in points and applies typed points as pixels", a
   const { grid, host, control, select, cell, key } = await setup();
   grid.styleRange(
     { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 1, col: 0 } },
-    { fontSize: 16 },
+    { font: { size: 12 } },
   );
   select(0, 0, 1);
   const size = control<HTMLInputElement>("Font Size");
@@ -201,8 +201,8 @@ it("shows the focus cell's size in points and applies typed points as pixels", a
   key(size, "Enter");
 
   const fourteen_points = (14 * 96) / 72;
-  expect(cell(0, 0).style.fontSize).toBeCloseTo(fourteen_points);
-  expect(cell(1, 0).style.fontSize).toBeCloseTo(fourteen_points);
+  expect(cell(0, 0).style?.font?.size).toBeCloseTo(fourteen_points);
+  expect(cell(1, 0).style?.font?.size).toBeCloseTo(fourteen_points);
   expect(size.value).toBe("14");
   expectSame(document.activeElement, host);
 });
@@ -215,7 +215,7 @@ it("shows the format a cell displays, its column's when it has none of its own",
   });
   grid.styleRange(
     { sheet: "s1", start: { row: 1, col: 1 }, end: { row: 1, col: 1 } },
-    { numberFormat: "$#,##0.00" },
+    { numberFormat: { code: "$#,##0.00" } },
   );
   const box = () => {
     const input = host.querySelector<HTMLInputElement>('[aria-label="Number Format"]');
@@ -267,8 +267,8 @@ it.each(["full", "compact"] as const)(
       expect(document.activeElement?.textContent).toBe("Top Border");
       press(document.activeElement as HTMLElement);
 
-      expect(cell(0, 0).style.border?.top).toBeDefined();
-      expect(cell(0, 0).style.border?.bottom).toBeUndefined();
+      expect(cell(0, 0).style?.borders?.top).toBeDefined();
+      expect(cell(0, 0).style?.borders?.bottom).toBeUndefined();
       expect(host.querySelector(".sheetwrite-ribbon-popup")).toBeNull();
       expectSame(document.activeElement, options);
 
@@ -471,13 +471,13 @@ it("fills from a palette pick and clears with No Fill", async () => {
 
   select(0, 0);
   pick("#c00000");
-  expect(cell(0, 0).style.backgroundColor).toBe("#c00000");
+  expect(cell(0, 0).style?.fill).toBe("#c00000");
   expect(host.querySelector(".sheetwrite-ribbon-popup")).toBeNull();
   // A command ignores a second start while it runs, so let the first pick settle.
   await Promise.resolve();
 
   pick("No Fill");
-  expect(cell(0, 0).style.backgroundColor).toBeUndefined();
+  expect(cell(0, 0).style?.fill).toBeUndefined();
 });
 
 it("breaks a large label onto at most two lines, only between phrases", async () => {
@@ -1032,7 +1032,7 @@ it("adds a Highlight Cells rule from Excel's dialog, its typed formula written f
     {
       range: area(0, 0, 2, 0),
       when: { kind: "compare", operator: "greaterThan", value: "=B1" },
-      style: { backgroundColor: "#FFC7CE", color: "#9C0006" },
+      style: { font: { color: "#9C0006" }, fill: { solid: "#FFC7CE" } },
     },
   ]);
 });
@@ -1209,8 +1209,8 @@ it("manages rules as Excel's Rules Manager: order, Applies to, Stop If True, del
   const { host, grid, press, select } = harness;
   const menu = conditional_formatting(harness);
   grid.setConditionalFormats([
-    { range: area(0, 0, 2, 0), when: { kind: "greaterThan", value: 2 }, style: { bold: true } },
-    { range: area(0, 1), when: { kind: "formula", source: "=B1>4" }, style: { italic: true } },
+    { range: area(0, 0, 2, 0), when: { kind: "greaterThan", value: 2 }, style: { font: { bold: true } } },
+    { range: area(0, 1), when: { kind: "formula", source: "=B1>4" }, style: { font: { italic: true } } },
     { range: area(2, 1), when: { kind: "duplicates" }, style: {} },
   ]);
   select(0, 0);
@@ -1248,12 +1248,12 @@ it("manages rules as Excel's Rules Manager: order, Applies to, Stop If True, del
   dialog_button(dialog, "OK").click();
   await closed(dialog);
   expect(menu.rules()).toEqual([
-    { range: area(0, 1), when: { kind: "formula", source: "=B1>4" }, style: { italic: true } },
+    { range: area(0, 1), when: { kind: "formula", source: "=B1>4" }, style: { font: { italic: true } } },
     {
       range: area(0, 0),
       ranges: [area(2, 0)],
       when: { kind: "greaterThan", value: 2 },
-      style: { bold: true },
+      style: { font: { bold: true } },
       stopIfTrue: true,
     },
   ]);

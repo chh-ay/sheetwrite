@@ -68,25 +68,25 @@ describe("Grid worksheet lifecycle", () => {
           op: "set",
           addr: anchor,
           value: { kind: "formula", src: "=SEQUENCE(3)" },
-          style: { bold: true },
+          style: { font: { bold: true } },
         },
         {
           op: "setRangeStyle",
           range: { sheet: "one", start: { row: 1, col: 0 }, end: { row: 1, col: 0 } },
-          style: { italic: true },
+          style: { font: { italic: true } },
         },
         {
           op: "set",
           addr: outgoing,
           value: { kind: "formula", src: "=Two!A1" },
-          style: { italic: true },
+          style: { font: { italic: true } },
         },
         { op: "set", addr: external_formula, value: { kind: "formula", src: "='One'!A2+1" } },
         {
           op: "set",
           addr: incoming,
           value: { kind: "formula", src: "=One!A3" },
-          style: { underline: true },
+          style: { font: { underline: "single" } },
         },
       ],
     });
@@ -102,13 +102,13 @@ describe("Grid worksheet lifecycle", () => {
     expect(grid.store.getSpillAnchor({ ...anchor, row: 2 })).toEqual(anchor);
     expect(grid.store.getCell({ ...anchor, row: 1 })).toMatchObject({
       resolved: 2,
-      style: { italic: true },
+      style: { font: { italic: true } },
     });
     expect(grid.store.getFormula(outgoing)).toBe("=Two!A1");
     expect(grid.store.getFormula(incoming)).toBe("=One!A3");
     expect(grid.store.getFormula(external_formula)).toBe("='One'!A2+1");
     expect(grid.store.getCell(external_formula).resolved).toBe(3);
-    expect(grid.store.getCell(incoming)).toMatchObject({ resolved: 3, style: { underline: true } });
+    expect(grid.store.getCell(incoming)).toMatchObject({ resolved: 3, style: { font: { underline: "single" } } });
 
     grid.actions.redo();
     expect(model.sheets.map((sheet) => sheet.id)).toEqual(["two"]);
@@ -156,7 +156,7 @@ describe("Grid worksheet lifecycle", () => {
           {
             op: "setRangeStyle",
             range: { sheet: addr.sheet, start: addr, end: addr },
-            style: { bold: true },
+            style: { font: { bold: true } },
           },
         ],
       });
@@ -171,7 +171,7 @@ describe("Grid worksheet lifecycle", () => {
     grid.actions.undo();
 
     for (const addr of [across, within]) {
-      expect(grid.store.getCell(addr).style?.bold).toBeUndefined();
+      expect(grid.store.getCell(addr).style?.font?.bold).toBeUndefined();
       expect(grid.store.getFormula(addr)).toBe("=Two!A1");
     }
     grid.destroy();
@@ -206,7 +206,7 @@ describe("Grid worksheet lifecycle", () => {
       {
         range: { sheet: "one", start: cell, end: cell },
         when: { kind: "formula", source: "=Two!$A$1>5" },
-        style: { backgroundColor: "#00FF00" },
+        style: { fill: { solid: "#00FF00" } },
       },
     ];
     const grid = new GridImpl(mountHost(), { workbook: model });
@@ -245,9 +245,9 @@ describe("Grid worksheet lifecycle", () => {
       {
         range: at(0),
         when: { kind: "formula", source: "= 'Two Data'!$A$1 > Three!$A$1" },
-        style: { bold: true },
+        style: { font: { bold: true } },
       },
-      { range: at(1), when: { kind: "formula", source: "=Three!$A$1>5" }, style: { bold: true } },
+      { range: at(1), when: { kind: "formula", source: "=Three!$A$1>5" }, style: { font: { bold: true } } },
     ];
     const policy = "reject" as const;
     model.sheets[0]!.validationRules = [

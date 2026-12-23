@@ -163,15 +163,10 @@ describe("Format Cells", () => {
     fill.dispatchEvent(new Event("input", { bubbles: true }));
     await answerDialog(host, "OK");
 
-    expect(cell(1, 1).style).toMatchObject({
-      numberFormat: "0.0%",
-      align: "center",
-      bold: true,
-      backgroundColor: "#ffcc00",
-    });
-    expect(cell(0, 1).style.border?.top).toMatchObject({ style: "solid" });
-    expect(cell(1, 1).style.border?.bottom).toMatchObject({ style: "solid" });
-    expect(cell(1, 1).style.italic).toBeUndefined();
+    expect(cell(1, 1).style).toMatchObject({ numberFormat: { code: "0.0%" }, font: { bold: true }, fill: { solid: "#ffcc00" }, alignment: { horizontal: "center" } });
+    expect(cell(0, 1).style?.borders?.top).toMatchObject({ style: "solid" });
+    expect(cell(1, 1).style?.borders?.bottom).toMatchObject({ style: "solid" });
+    expect(cell(1, 1).style?.font?.italic).toBeUndefined();
 
     grid.actions.undo();
     expect(cell(0, 1).style).toEqual({});
@@ -228,7 +223,7 @@ describe("Format Cells", () => {
     expect(horizontal.value).toBe("right");
     expect(horizontal.textContent).toBe("Right (Indent)");
     await answerDialog(host, "OK");
-    expect(cell(1, 1).style.align).toBe("right");
+    expect(cell(1, 1).style?.alignment?.horizontal).toBe("right");
   });
 
   // Excel's Alignment tab: an indent for Left, Right and Distributed, Shrink
@@ -260,19 +255,14 @@ describe("Format Cells", () => {
     shrink.click();
     set_value(degrees, "-30");
     await answerDialog(host, "OK");
-    expect(cell(1, 1).style).toEqual({
-      align: "right",
-      indent: 2,
-      shrinkToFit: true,
-      textRotation: -30,
-    });
+    expect(cell(1, 1).style).toEqual({ alignment: { horizontal: "right", rotation: { degrees: -30 }, shrinkToFit: true, indent: 2 } });
 
     const again = await open_format_cells();
     show_tab(again, "Alignment");
     press(again, "Vertical text");
     expect(control(again, "Degrees", HTMLInputElement).disabled).toBe(true);
     await answerDialog(host, "OK");
-    expect(cell(1, 1).style.textRotation).toBe("vertical");
+    expect(cell(1, 1).style?.alignment?.rotation).toBe("vertical");
   });
 
   it("shows a custom code's sample in its section's color, and keeps OK from closing while the code is empty", async () => {
@@ -347,7 +337,7 @@ describe("Format Cells", () => {
     choose(dialog, "Font style", "bold");
     grid.refresh();
     expect(painted.at(-1)?.bold).toBe(true);
-    expect(cell(0, 1).style.bold).toBeUndefined();
+    expect(cell(0, 1).style?.font?.bold).toBeUndefined();
 
     await answerDialog(host, "Cancel");
     grid.refresh();
@@ -357,7 +347,7 @@ describe("Format Cells", () => {
 
   it("maps Excel's Font style list to bold and italic", async () => {
     /** B1's bold and italic, each on or off. */
-    const face = () => [cell(0, 1).style.bold === true, cell(0, 1).style.italic === true];
+    const face = () => [cell(0, 1).style?.font?.bold === true, cell(0, 1).style?.font?.italic === true];
     let dialog = await open_format_cells();
     show_tab(dialog, "Font");
     expect(chosen(dialog, "Font style")).toBe("regular");
@@ -388,13 +378,13 @@ describe("Format Cells", () => {
     await answerDialog(host, "OK");
     const dashed = { width: 1, style: "dashed" };
     // B1:C2: the outline on the outer edges, the inside lines between the cells.
-    expect(cell(0, 1).style.border).toMatchObject({
+    expect(cell(0, 1).style?.borders).toMatchObject({
       top: dashed,
       left: dashed,
       right: dashed,
       bottom: dashed,
     });
-    expect(cell(1, 2).style.border).toMatchObject({ bottom: dashed, right: dashed });
+    expect(cell(1, 2).style?.borders).toMatchObject({ bottom: dashed, right: dashed });
 
     dialog = await open_format_cells(0, 1, 1, 2);
     border = show_tab(dialog, "Border");
@@ -407,21 +397,21 @@ describe("Format Cells", () => {
     expect(top.getAttribute("aria-pressed")).toBe("false");
     await answerDialog(host, "OK");
     // Only the top line came off; the cell's other lines stay.
-    expect(cell(0, 1).style.border?.top).toBeUndefined();
-    expect(cell(0, 1).style.border).toMatchObject({ left: dashed, bottom: dashed });
+    expect(cell(0, 1).style?.borders?.top).toBeUndefined();
+    expect(cell(0, 1).style?.borders).toMatchObject({ left: dashed, bottom: dashed });
 
     dialog = await open_format_cells(0, 1, 1, 2);
     press(show_tab(dialog, "Border"), "None");
     await answerDialog(host, "OK");
-    expect(cell(0, 1).style.border).toBeUndefined();
-    expect(cell(1, 2).style.border).toBeUndefined();
+    expect(cell(0, 1).style?.borders).toBeUndefined();
+    expect(cell(1, 2).style?.borders).toBeUndefined();
   });
 
   it("fills from Excel's palette, and No Color takes the fill off", async () => {
     let dialog = await open_format_cells();
     press(show_tab(dialog, "Fill"), "Blue, Accent 1");
     await answerDialog(host, "OK");
-    expect(cell(1, 1).style.backgroundColor).toBe("#4472c4");
+    expect(cell(1, 1).style?.fill).toBe("#4472c4");
 
     dialog = await open_format_cells();
     const fill = show_tab(dialog, "Fill");
@@ -429,7 +419,7 @@ describe("Format Cells", () => {
     expect(chosen_swatch?.getAttribute("aria-label")).toBe("Blue, Accent 1");
     press(fill, "No Color");
     await answerDialog(host, "OK");
-    expect(cell(1, 1).style.backgroundColor).toBeUndefined();
+    expect(cell(1, 1).style?.fill).toBeUndefined();
   });
 
   // https://support.microsoft.com/en-us/office/underline-cell-contents-entire-cells-or-rows-on-a-worksheet-417059bf-a786-4654-b7da-a9c7a337d5cb
@@ -438,7 +428,7 @@ describe("Format Cells", () => {
     show_tab(dialog, "Font");
     set_value(control(dialog, "Underline", HTMLButtonElement), "doubleAccounting");
     await answerDialog(host, "OK");
-    expect(cell(0, 1).style.underline).toBe("doubleAccounting");
+    expect(cell(0, 1).style?.font?.underline).toBe("doubleAccounting");
 
     dialog = await open_format_cells();
     show_tab(dialog, "Font");
@@ -446,7 +436,7 @@ describe("Format Cells", () => {
     expect(underline.value).toBe("doubleAccounting");
     set_value(underline, "none");
     await answerDialog(host, "OK");
-    expect(cell(0, 1).style.underline).toBeFalsy();
+    expect(cell(0, 1).style?.font?.underline).toBeFalsy();
   });
 
   it("draws Excel's diagonal borders across every selected cell, and a diagonal's button takes it off", async () => {
@@ -461,7 +451,7 @@ describe("Format Cells", () => {
       [0, 1],
       [1, 2],
     ] as const) {
-      expect(cell(row, col).style.border?.diagonal).toMatchObject(crossed);
+      expect(cell(row, col).style?.borders?.diagonal).toMatchObject(crossed);
     }
 
     dialog = await open_format_cells(0, 1, 1, 2);
@@ -469,8 +459,8 @@ describe("Format Cells", () => {
     choose(dialog, "Style", "dashed");
     press(border, "Diagonal down border");
     await answerDialog(host, "OK");
-    expect(cell(1, 2).style.border?.diagonal).toMatchObject({ style: "dashed", up: true });
-    expect(cell(1, 2).style.border?.diagonal?.down).toBeFalsy();
+    expect(cell(1, 2).style?.borders?.diagonal).toMatchObject({ style: "dashed", up: true });
+    expect(cell(1, 2).style?.borders?.diagonal?.down).toBeFalsy();
   });
 
   it("fills with Excel's Pattern Style and with a Fill Effects gradient", async () => {

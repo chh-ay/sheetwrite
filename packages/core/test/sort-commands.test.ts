@@ -162,7 +162,7 @@ it("the Sort dialog orders a date column Oldest to Newest", async () => {
       {
         op: "setRangeStyle",
         range: { sheet: "s1", start: { row: 1, col: 1 }, end: { row: 3, col: 1 } },
-        style: { numberFormat: "m/d/yyyy" },
+        style: { numberFormat: { code: "m/d/yyyy" } },
       },
     ],
   });

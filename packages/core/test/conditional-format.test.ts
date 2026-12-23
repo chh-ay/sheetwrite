@@ -25,7 +25,7 @@ describe("conditional formula formats", () => {
       {
         range: { sheet: "s1", start: { row: 0, col: 1 }, end: { row: 2, col: 1 } },
         when: { kind: "formula", source: "=A1>$C$1" },
-        style: { backgroundColor: "#00FF00" },
+        style: { fill: { solid: "#00FF00" } },
       },
     ];
     const store = new SheetwriteStore(workbook);
@@ -58,12 +58,12 @@ describe("conditional formula formats", () => {
       {
         range,
         when: { kind: "formula", source: "=TRUE" },
-        style: { color: "#111111", bold: true },
+        style: { font: { color: "#111111", bold: true } },
       },
       {
         range,
         when: { kind: "formula", source: "=TRUE" },
-        style: { color: "#222222", italic: true },
+        style: { font: { color: "#222222", italic: true } },
       },
     ];
     const store = new SheetwriteStore(workbook);
@@ -141,7 +141,7 @@ describe("conditional formula formats", () => {
       {
         range: { sheet: "s1", start: { row: 0, col: 1 }, end: { row: 3, col: 1 } },
         when,
-        style: { bold: true },
+        style: { font: { bold: true } },
       },
     ];
     const store = new SheetwriteStore(workbook);
@@ -201,13 +201,13 @@ describe("conditional formula formats", () => {
         range: area(4, 5),
         ranges: [area(0, 1)],
         when: { kind: "top", rank: 2 },
-        style: { bold: true },
+        style: { font: { bold: true } },
       },
       {
         range: area(4, 5),
         ranges: [area(0, 1)],
         when: { kind: "formula", source: "=B5>1" },
-        style: { italic: true },
+        style: { font: { italic: true } },
       },
     ];
     const store = new SheetwriteStore(workbook);
@@ -247,7 +247,7 @@ describe("conditional formula formats", () => {
       (): ConditionalFormatRule => ({
         range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 0, col: 0 } },
         when: { kind: "greaterThan", value: 0 },
-        style: { bold: true },
+        style: { font: { bold: true } },
       }),
     );
     const validation = validateWorkbookSnapshot(snapshot);

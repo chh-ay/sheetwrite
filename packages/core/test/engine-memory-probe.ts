@@ -69,7 +69,7 @@ dense.applyTransaction({
       op: "set",
       addr: address,
       value: { kind: "literal", value: "survives" },
-      style: { italic: true },
+      style: { font: { italic: true } },
     },
     { op: "set", addr: { ...address, col: 1 }, value: { kind: "formula", src: "=NOW()" } },
   ],

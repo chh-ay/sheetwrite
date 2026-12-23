@@ -55,7 +55,7 @@ function rich_snapshot(): WorkbookSnapshot {
           {
             range: { sheet: "source", start: { row: 1, col: 0 }, end: { row: 3, col: 0 } },
             when: { kind: "greaterThan", value: 10 },
-            style: { backgroundColor: "#fef3c7" },
+            style: { fill: { solid: "#fef3c7" } },
           },
         ],
         rowGroups: [{ start: 2, end: 3, collapsed: true }],
@@ -70,13 +70,13 @@ function rich_snapshot(): WorkbookSnapshot {
                 rowOffset: 0,
                 colOffset: 0,
                 value: { kind: "literal", value: 4 },
-                style: { bold: true, backgroundColor: "#fef3c7" },
+                style: { font: { bold: true }, fill: { solid: "#fef3c7" } },
               },
               {
                 rowOffset: 0,
                 colOffset: 1,
                 value: { kind: "formula", src: "=A1" },
-                style: { italic: true },
+                style: { font: { italic: true } },
               },
               {
                 rowOffset: 3,
@@ -107,7 +107,7 @@ function rich_snapshot(): WorkbookSnapshot {
                 rowOffset: 0,
                 colOffset: 0,
                 value: { kind: "formula", src: "=Sales!A1+1" },
-                style: { underline: true },
+                style: { font: { underline: "single" } },
               },
               {
                 rowOffset: 0,
@@ -132,7 +132,7 @@ describe("snapshot persistence boundary", () => {
     expect(store.getWorkbook().sheets.map((sheet) => sheet.id)).toEqual(["source", "summary"]);
     expect(store.getCell({ sheet: "source", row: 0, col: 0 })).toEqual({
       resolved: 4,
-      style: { bold: true, backgroundColor: "#fef3c7" },
+      style: { font: { bold: true }, fill: { solid: "#fef3c7" } },
     });
     expect(store.getFormula({ sheet: "source", row: 0, col: 1 })).toBe("=A1");
     expect(store.getCell({ sheet: "source", row: 0, col: 1 }).resolved).toBe(4);

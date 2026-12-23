@@ -450,7 +450,7 @@ describe("ClipboardController", () => {
           op: "set",
           addr: h.at(0, 1),
           value: { kind: "formula", src: "=$B$2" },
-          style: { italic: true },
+          style: { font: { italic: true } },
         },
       ]);
       await h.copy(0, 0, 0, 1);
@@ -462,9 +462,9 @@ describe("ClipboardController", () => {
       ]);
       await expect(h.paste(2, 0)).resolves.toBe("done");
       expect(h.formula(2, 0)).toBe("=B3");
-      expect(h.style(2, 0)).toEqual({ bold: true, backgroundColor: "#abcdef" });
+      expect(h.style(2, 0)).toEqual({ font: { bold: true }, fill: { solid: "#abcdef" } });
       expect(h.formula(2, 1)).toBe("=$B$2");
-      expect(h.style(2, 1)).toEqual({ italic: true });
+      expect(h.style(2, 1)).toEqual({ font: { italic: true } });
     },
   );
 
@@ -529,7 +529,7 @@ describe("ClipboardController", () => {
 
     await expect(h.paste(1, 0)).resolves.toBe("done");
     expect([h.formula(1, 0), h.value(1, 0)]).toEqual([null, "=A1+1"]);
-    expect(h.style(1, 0)).toMatchObject({ bold: true, color: "#123456" });
+    expect(h.style(1, 0)).toMatchObject({ font: { color: "#123456", bold: true } });
     expect(h.formula(1, 1)).toBeNull();
     expect(h.value(1, 1)).toStartWith("=IF(1,WEBSERVICE");
     expect((globalThis as Record<string, unknown>).__clipboardExecuted).toBeUndefined();
@@ -540,7 +540,7 @@ describe("ClipboardController", () => {
     const texts = ["007", "1/2", "=A1", "1.50", "TRUE"];
     const area = { sheet: "s1", start: { row: 0, col: 1 }, end: { row: 4, col: 1 } };
     h.store.applyTransaction({
-      patches: [{ op: "setRangeStyle", range: area, style: { numberFormat: "@" } }],
+      patches: [{ op: "setRangeStyle", range: area, style: { numberFormat: { code: "@" } } }],
     });
     h.clip.items = [item("text/plain", texts.map((text) => `${text}\t${text}`).join("\r\n"))];
 
@@ -617,7 +617,7 @@ describe("ClipboardController", () => {
 
   it("uses resolved literals for pasteValues from an untrusted rich payload", async () => {
     const h = clipboard_harness();
-    const cell = { value: { kind: "formula", src: "=A1+1" }, resolved: 7, style: { italic: true } };
+    const cell = { value: { kind: "formula", src: "=A1+1" }, resolved: 7, style: { font: { italic: true } } };
     h.clip.items = [item(SHEETWRITE_CLIPBOARD_MIME, envelope([[cell]]))];
     h.select(5, 0);
 
@@ -750,20 +750,20 @@ describe("SheetwriteStore clipboard bulk reads", () => {
             op: "set",
             addr: { sheet: "s1", row: 0, col: 1 },
             value: { kind: "formula", src: "=1+1" },
-            style: { bold: true },
+            style: { font: { bold: true } },
           },
           {
             op: "set",
             addr: { sheet: "s1", row: 1, col: 1 },
             value: { kind: "literal", value: 5 },
-            style: { italic: true },
+            style: { font: { italic: true } },
           },
         ],
       });
       const rich = store.getClipboardWindow("s1", { start: 0, end: 2 }, [1]);
       expect(rich.formulas).toEqual([{ offset: 0, source: "=1+1" }]);
-      expect(rich.styles[rich.styleIds[0]!]).toMatchObject({ bold: true });
-      expect(rich.styles[rich.styleIds[1]!]).toMatchObject({ italic: true });
+      expect(rich.styles[rich.styleIds[0]!]).toMatchObject({ font: { bold: true } });
+      expect(rich.styles[rich.styleIds[1]!]).toMatchObject({ font: { italic: true } });
 
       store.setViewSort("s1", [{ col: 1, ascending: false }]);
       const sorted = store.getClipboardWindow("s1", { start: 0, end: 10 }, [1]);
@@ -937,7 +937,7 @@ describe("cut and paste", () => {
       { op: "set", addr: { sheet: "s1", row: 1, col: 0 }, value: { kind: "literal", value: 9 } },
     ],
     ["clear", { op: "clearRange", range: range("s1", 0, 0, 2, 3) }],
-    ["format", { op: "setRangeStyle", range: range("s1", 0, 0, 2, 3), style: { bold: true } }],
+    ["format", { op: "setRangeStyle", range: range("s1", 0, 0, 2, 3), style: { font: { bold: true } } }],
     ["note", { op: "setNote", addr: { sheet: "s1", row: 0, col: 0 }, text: "peer" }],
   ])(
     "ends the cut when a peer's %s reaches its cells, and not for other cells (#1074)",
@@ -989,10 +989,10 @@ describe("cut and paste", () => {
     const format = {
       range: range("s1", 0, 0, 2, 0),
       when: { kind: "formula" as const, source: "=A1>B1" },
-      style: { bold: true },
+      style: { font: { bold: true } },
     };
     // One rule over A1:A3 in the block and A20:A22 outside it.
-    const split = { ...format, ranges: [range("s1", 19, 0, 21, 0)], style: { italic: true } };
+    const split = { ...format, ranges: [range("s1", 19, 0, 21, 0)], style: { font: { italic: true } } };
     const rule = (id: string, at: Range, values: number[]): DocumentOp => ({
       op: "setValidationRule",
       sheet: "s1",
@@ -1135,7 +1135,7 @@ describe("Paste Special", () => {
     expect([h.value(0, 2), h.value(1, 2)]).toEqual([11, 25]);
     // A number stays a number; a formula on either side becomes a formula.
     expect([h.formula(0, 2), h.formula(1, 2)]).toEqual([null, "=(5)+20"]);
-    expect(h.style(0, 2)).toEqual({ italic: true });
+    expect(h.style(0, 2)).toEqual({ font: { italic: true } });
 
     h.document.undo();
     expect([h.value(0, 2), h.formula(1, 2)]).toEqual([1, "=5"]);
@@ -1189,7 +1189,7 @@ describe("Paste Special", () => {
     const meta = () => h.sheetOf("s1");
 
     expect(await h.pasteSpecial({ paste: "formats" }, 3, 2)).toBe("done");
-    expect([h.value(3, 2), h.style(3, 2)]).toEqual([3, { bold: true, numberFormat: "0.00" }]);
+    expect([h.value(3, 2), h.style(3, 2)]).toEqual([3, { numberFormat: { code: "0.00" }, font: { bold: true } }]);
     expect(await h.pasteSpecial({ paste: "comments" }, 3, 2)).toBe("done");
     expect(meta().notes?.map((note) => [note.addr.row, note.addr.col, note.text])).toEqual([
       [0, 0, "Checked"],
@@ -1225,7 +1225,7 @@ describe("Paste Special", () => {
     const rule = (r0: number, r1: number) => ({
       range: range("s1", r0, 0, r1, 0),
       when: { kind: "greaterThan" as const, value: 1 },
-      style: { bold: true },
+      style: { font: { bold: true } },
     });
     h.set(0, 0, 2);
     h.apply([

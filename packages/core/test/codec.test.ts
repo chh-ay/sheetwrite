@@ -62,7 +62,7 @@ const SNAPSHOTS: readonly [string, unknown[], SnapshotValidationOptions][] = [
   ["an unknown value kind", [{ ...text, value: { kind: "other" } }], {}],
   ["a non-finite literal", [{ ...text, value: { kind: "literal", value: Number.NaN } }], {}],
   ["an undefined field", [{ ...formula, value: { kind: "formula", src: undefined } }], {}],
-  ["an invalid style", [{ ...text, style: { bold: "yes", align: "middle" } }], {}],
+  ["an invalid style", [{ ...text, style: { font: { bold: "yes" }, alignment: { horizontal: "middle" } } }], {}],
   ["an invalid border", [{ ...text, style: { border: { top: { width: -1 } } } }], {}],
   [
     "a reference value of an earlier version",

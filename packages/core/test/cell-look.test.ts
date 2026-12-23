@@ -213,7 +213,7 @@ const CELL_OF_KIND: Record<string, (row: number) => CellWrite> = {
   e: () => ({ value: { kind: "error", error: "#N/A" } }),
   d: (row) => ({
     value: { kind: "literal", value: 46_000 + row },
-    style: { numberFormat: "m/d/yyyy" },
+    style: { numberFormat: { code: "m/d/yyyy" } },
   }),
 };
 

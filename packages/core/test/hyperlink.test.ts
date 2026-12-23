@@ -212,7 +212,7 @@ describe("hyperlink policy", () => {
         {
           op: "setRangeStyle",
           range: link.ranges[0]!,
-          style: { color: "#123456", underline: false },
+          style: { font: { color: "#123456", underline: "none" } },
         },
       ],
     });

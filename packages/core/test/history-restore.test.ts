@@ -178,7 +178,7 @@ describe("restore a range", () => {
       {
         op: "setRangeStyle",
         range: { sheet: "data", start: { row: 0, col: 0 }, end: { row: 0, col: 0 } },
-        style: { bold: true },
+        style: { font: { bold: true } },
       },
     ]);
 
@@ -194,7 +194,7 @@ describe("restore a range", () => {
     expect(changes).toBe(1);
     expect(value(alice.grid, "data", 0, 0)).toBe(1);
     expect(value(alice.grid, "data", 1, 1)).toBeNull();
-    expect(alice.grid.store.getCell({ sheet: "data", row: 0, col: 0 }).style.bold).toBeUndefined();
+    expect(alice.grid.store.getCell({ sheet: "data", row: 0, col: 0 }).style?.font?.bold).toBeUndefined();
 
     alice.grid.undo();
     expect(value(alice.grid, "data", 0, 0)).toBe(100);
@@ -469,7 +469,7 @@ describe("restore the workbook", () => {
           case 3:
             return { op: "clearRange", range, contents: true, style: random() < 0.5 };
           case 4:
-            return { op: "setRangeStyle", range, style: { bold: random() < 0.5 } };
+            return { op: "setRangeStyle", range, style: { font: { bold: random() < 0.5 } } };
           default:
             return { op: "setNote", addr, text: random() < 0.3 ? null : `n${row % 3}` };
         }

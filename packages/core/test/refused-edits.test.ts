@@ -48,7 +48,7 @@ function state(store: SheetwriteStore) {
     cells: Array.from({ length: row_count }, (_, row) =>
       columns.map((_column, col) => {
         const { resolved, style } = store.getCell({ sheet: id, row, col });
-        return [resolved, style?.bold === true, store.getCellLoadState({ sheet: id, row, col })];
+        return [resolved, style?.font?.bold === true, store.getCellLoadState({ sheet: id, row, col })];
       }),
     ),
   }));
@@ -83,7 +83,7 @@ describe("an edit that is refused near the limit of unsaved cells", () => {
     const store = store_near_limit(8);
     const prepare: DocumentOp[] = [
       { op: "addMerge", sheet: "s", merge: { r0: 9, c0: 2, r1: 10, c1: 2 } },
-      { op: "setRangeStyle", range: area(3, 0, 3, 1), style: { bold: true } },
+      { op: "setRangeStyle", range: area(3, 0, 3, 1), style: { font: { bold: true } } },
     ];
     expect(store.applyTransaction({ patches: prepare }).status).toBe("applied");
     const before = state(store);
@@ -128,7 +128,7 @@ describe("a grid with as many unsaved cells as it can hold", () => {
   const steps: Array<[name: string, operation: DocumentOp]> = [
     ["a paste", paste(1)],
     ["a cut", { op: "moveCells", range: area(1, 0, 1, 0), to: { sheet: "s", row: 4, col: 0 } }],
-    ["a format", { op: "setRangeStyle", range: area(1, 0, 1, 2), style: { bold: true } }],
+    ["a format", { op: "setRangeStyle", range: area(1, 0, 1, 2), style: { font: { bold: true } } }],
     ["moved rows", { op: "moveRows", sheet: "s", from: 1, count: 1, to: 2 }],
   ];
 

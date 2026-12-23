@@ -167,7 +167,7 @@ describe("SUBTOTAL over hidden rows", () => {
               {
                 range: { sheet: "s1", start: { row: 0, col: 1 }, end: { row: ROWS - 1, col: 1 } },
                 when: { kind: "formula", source: "=SUBTOTAL(9,$B$1:$B$6)<100" },
-                style: { bold: true },
+                style: { font: { bold: true } },
               },
             ],
           },

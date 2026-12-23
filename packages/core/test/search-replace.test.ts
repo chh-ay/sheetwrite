@@ -170,8 +170,8 @@ describe("replaceAll", () => {
     grid.search("match");
 
     expect(grid.replaceAll("changed").replaced).toBe(2);
-    expect(store.getCell(A(1, 0))).toMatchObject({ resolved: "changed", style: { bold: true } });
-    expect(store.getCell(A(8, 2))).toMatchObject({ resolved: "changed", style: { italic: true } });
+    expect(store.getCell(A(1, 0))).toMatchObject({ resolved: "changed", style: { font: { bold: true } } });
+    expect(store.getCell(A(8, 2))).toMatchObject({ resolved: "changed", style: { font: { italic: true } } });
     expect(store.getFormula(A(2, 2))).toBe("=A2");
     expect(store.getCell(A(2, 2)).resolved).toBe("changed");
     grid.actions.undo();
