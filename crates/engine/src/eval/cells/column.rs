@@ -1,0 +1,176 @@
+//! Values of one column that lie next to each other: a kind and a payload each,
+//! as a sheet stores them.
+
+use std::rc::Rc;
+
+use crate::cells::{dense_resolved, encode_num, encode_str_id, payload_str_id};
+use crate::convert::{u32_from_usize, usize_from_u32};
+use crate::types::{
+    string_from_pool_ref, StringStorage, Value, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_NUMBER,
+    KIND_STRING,
+};
+
+use super::super::cell_value_of;
+
+/// What the text ids in payloads stand for.
+#[derive(Clone, Copy)]
+enum Texts<'c> {
+    Workbook(&'c StringStorage),
+    Own(&'c [Rc<str>]),
+}
+
+/// Values next to each other.
+#[derive(Clone, Copy)]
+pub(in crate::eval) struct ValueSlice<'c> {
+    /// As the sheet stores them, where a formula's result has a mark; see
+    /// [`Self::cell`].
+    kinds: &'c [u8],
+    payloads: &'c [u64],
+    texts: Texts<'c>,
+}
+
+impl<'c> ValueSlice<'c> {
+    pub(super) const fn stored(
+        kinds: &'c [u8],
+        payloads: &'c [u64],
+        texts: &'c StringStorage,
+    ) -> Self {
+        Self {
+            kinds,
+            payloads,
+            texts: Texts::Workbook(texts),
+        }
+    }
+
+    /// The kind and the payload of what the cell at `row` shows, typed or
+    /// calculated.
+    #[inline]
+    pub(in crate::eval) fn cell(self, row: usize) -> (u8, u64) {
+        dense_resolved(self.kinds[row], self.payloads[row])
+    }
+
+    pub(in crate::eval) fn value(self, row: usize) -> Value {
+        let (kind, payload) = self.cell(row);
+        cell_value_of(kind, payload, |id| match self.texts {
+            Texts::Workbook(texts) => string_from_pool_ref(texts, id).map(Value::text),
+            Texts::Own(texts) => texts
+                .get(usize_from_u32(id))
+                .map(|text| Value::Text(Rc::clone(text))),
+        })
+    }
+
+    /// The text that `payload` stands for, without a copy.
+    pub(in crate::eval) fn text(self, payload: u64) -> Option<&'c str> {
+        match self.texts {
+            Texts::Workbook(texts) => string_from_pool_ref(texts, payload_str_id(payload)),
+            Texts::Own(texts) => texts
+                .get(usize_from_u32(payload_str_id(payload)))
+                .map(|text| &**text),
+        }
+    }
+}
+
+/// The rows of one column in a block.
+#[derive(Clone, Copy)]
+pub(in crate::eval) enum ColumnRows<'c> {
+    Each(ValueSlice<'c>),
+    Same(&'c Value),
+}
+
+impl ColumnRows<'_> {
+    pub(super) const EMPTY: Self = Self::Same(&Value::Blank);
+
+    pub(in crate::eval) fn value(self, row: usize) -> Value {
+        match self {
+            Self::Each(values) => values.value(row),
+            Self::Same(value) => value.clone(),
+        }
+    }
+}
+
+/// Calculated values of one column.
+#[derive(Clone, Default)]
+pub(in crate::eval) struct ColumnValues {
+    kinds: Vec<u8>,
+    payloads: Vec<u64>,
+    texts: Vec<Rc<str>>,
+}
+
+impl ColumnValues {
+    pub(in crate::eval) fn with_capacity(rows: usize) -> Self {
+        Self {
+            kinds: Vec::with_capacity(rows),
+            payloads: Vec::with_capacity(rows),
+            texts: Vec::new(),
+        }
+    }
+
+    pub(super) const fn len(&self) -> usize {
+        self.kinds.len()
+    }
+
+    pub(in crate::eval) fn push(&mut self, value: Value) {
+        let (kind, payload) = match value {
+            Value::Number(number) => (KIND_NUMBER, encode_num(number)),
+            Value::Bool(is_true) => (KIND_BOOL, encode_num(f64::from(u8::from(is_true)))),
+            Value::Blank => (KIND_EMPTY, 0),
+            Value::Error(error) => (KIND_ERROR, u64::from(u32_from_usize(error.slot()))),
+            Value::Text(text) => {
+                let id = u32_from_usize(self.texts.len());
+                self.texts.push(text);
+                (KIND_STRING, encode_str_id(id))
+            }
+        };
+        self.kinds.push(kind);
+        self.payloads.push(payload);
+    }
+
+    pub(super) fn slice(&self, first: usize, count: usize) -> ValueSlice<'_> {
+        let rows = first..first + count;
+        ValueSlice {
+            kinds: &self.kinds[rows.clone()],
+            payloads: &self.payloads[rows],
+            texts: Texts::Own(&self.texts),
+        }
+    }
+
+    /// Adds `count` rows of `added`, from its row `first` on.
+    pub(super) fn extend_from(&mut self, added: ColumnRows<'_>, count: usize) {
+        if let ColumnRows::Each(values) = added {
+            // Without texts, whose ids belong to one list, the lists are copied.
+            if matches!(values.texts, Texts::Own([])) {
+                self.kinds.extend_from_slice(values.kinds);
+                self.payloads.extend_from_slice(values.payloads);
+                return;
+            }
+        }
+
+        (0..count).for_each(|row| self.push(added.value(row)));
+    }
+}
+
+impl FromIterator<Value> for ColumnValues {
+    fn from_iter<I: IntoIterator<Item = Value>>(values: I) -> Self {
+        let rows = values.into_iter();
+        let mut column = Self::with_capacity(rows.size_hint().0);
+        rows.for_each(|value| column.push(value));
+        column
+    }
+}
+
+/// One column of a calculated block.
+#[derive(Clone)]
+pub(super) enum Column {
+    Each(ColumnValues),
+    /// The same value in every row.
+    Same(Value),
+}
+
+impl Column {
+    pub(super) fn rows(&self, first: usize, count: usize) -> ColumnRows<'_> {
+        match self {
+            Self::Each(values) => ColumnRows::Each(values.slice(first, count)),
+            Self::Same(value) => ColumnRows::Same(value),
+        }
+    }
+}

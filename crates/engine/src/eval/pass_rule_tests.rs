@@ -223,7 +223,7 @@ const SCENARIOS: &[Scenario] = &[
         formulas: &[("B1", "=INDIRECT(\"B2\")+A1"), ("B2", "=B1+1"), ("B3", "=B2*2")],
         edit: ("A1", 5.0),
         shown: &["B1", "B2", "B3"],
-        expected: "B1=0 B2=0 B3=0 #4|B1=0 B2=0 B3=0 #4",
+        expected: "B1=0 B2=0 B3=0 #6|B1=0 B2=0 B3=0 #3",
     },
     Scenario {
         name: "INDIRECT pulls a chain whose formulas come later in reading order",
@@ -298,7 +298,7 @@ const SCENARIOS: &[Scenario] = &[
         edit: ("A1", 3.0),
         shown: &["B1", "C1", "D1", "D2", "D3", "D4", "E1", "E2"],
         // The spill grows but D2 keeps its value, so E2 does not run again.
-        expected: "B1=2 C1=3 D1=1 D2=2 D3=3 D4= E1=9 E2=4 #7|B1=3 C1=4 D1=1 D2=2 D3=3 D4=4 E1=14 E2=4 #6",
+        expected: "B1=2 C1=3 D1=1 D2=2 D3=3 D4= E1=9 E2=4 #5|B1=3 C1=4 D1=1 D2=2 D3=3 D4=4 E1=14 E2=4 #4",
     },
     Scenario {
         name: "an error read through a chain and caught at its end",

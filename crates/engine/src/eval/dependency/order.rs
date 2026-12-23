@@ -16,23 +16,18 @@ pub(in crate::eval) struct OrderInputs<'a> {
 }
 
 /// Lists the formulas of the pass in `results.order`, and those on or behind a
-/// circular reference in `results.circular`; with `keeps_results`, only those
-/// without a result. Returns whether there is a circular reference.
-pub(in crate::eval) fn order_formulas(
-    inputs: OrderInputs<'_>,
-    results: &mut FormulaResults,
-    keeps_results: bool,
-) -> bool {
+/// circular reference in `results.circular`, unless they have a result.
+pub(in crate::eval) fn order_formulas(inputs: OrderInputs<'_>, results: &mut FormulaResults) {
+    results.circular.clear();
     let index = inputs.index;
     if !index.has_formula_dependencies {
-        return false;
+        return;
     }
 
     with_group_marks(index, |ranges| {
-        let mut walk = OrderWalk::new(inputs, ranges);
+        let mut walk = OrderWalk::new(inputs, results, ranges);
         walk.order = std::mem::take(&mut results.order);
         walk.order.clear();
-        let mut found_cycle = false;
         // Column by column, so a column whose formulas read the cell above
         // never has more than one of them waiting.
         for node in 0..walk.formulas.len() {
@@ -41,9 +36,8 @@ pub(in crate::eval) fn order_formulas(
                 continue;
             }
 
-            found_cycle = true;
             let id = walk.formulas[node].1;
-            if !keeps_results || !results.has(id) {
+            if !results.has(id) {
                 results.circular.push(id);
             }
         }
@@ -51,8 +45,7 @@ pub(in crate::eval) fn order_formulas(
         walk.order.append(&mut walk.reads_at_runtime);
         results.order = std::mem::take(&mut walk.order);
         results.ordered = true;
-        found_cycle
-    })
+    });
 }
 
 #[derive(Clone, Copy)]
@@ -101,7 +94,7 @@ struct OrderWalk<'a> {
 }
 
 impl<'a> OrderWalk<'a> {
-    fn new(inputs: OrderInputs<'a>, ranges: &'a mut GroupMarks) -> Self {
+    fn new(inputs: OrderInputs<'a>, results: &FormulaResults, ranges: &'a mut GroupMarks) -> Self {
         let OrderInputs {
             sheets,
             slots,
@@ -122,10 +115,11 @@ impl<'a> OrderWalk<'a> {
             Some((key, id))
         };
         let start = |&(_, id): &(AbsCellKey, FormulaId)| {
-            if affected.contains(id) {
-                Progress::Waiting
-            } else {
+            let is_known = !affected.contains(id) || results.has(id);
+            if is_known && circular.contains(id) {
                 Progress::Finished(Outcome::Circular)
+            } else {
+                Progress::Waiting
             }
         };
         let (formulas, states, circular_pass) = if circular.is_empty() {
@@ -135,7 +129,7 @@ impl<'a> OrderWalk<'a> {
         } else {
             // As in Excel, a formula that reads one that showed a circular
             // reference shows it too, also when this pass does not calculate
-            // the one it reads.
+            // the one it reads, or has already.
             let outside = circular.ids().filter(|&id| !affected.contains(id));
             let formulas =
                 WalkFormulas::new(affected.ids().chain(outside).filter_map(located).collect());

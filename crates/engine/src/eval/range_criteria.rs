@@ -4,10 +4,10 @@ use std::ops::Range;
 
 use super::clipped_range::written_cells;
 use super::criteria::{Criterion, IfExtreme, IfSum};
+use super::equal_numbers::NumberBand;
 use super::range_reader::RangeReader;
 use super::range_view::{LiteralColumn, LiteralColumns};
 use super::settled_columns::SettledRange;
-use super::value::NumberBand;
 use super::EvalPass;
 
 use crate::calc::CmpOp;
@@ -304,10 +304,11 @@ struct CellTest<'c> {
 }
 
 impl<'c> CellTest<'c> {
-    fn new(criterion: &'c Criterion) -> Self {
+    /// The test of `criterion` for the cells of one column.
+    fn new(criterion: &'c Criterion, LiteralColumn { payloads, .. }: LiteralColumn<'_>) -> Self {
         // Any finite number answers like `matches_number` when there is no
         // comparison; zero is one.
-        let number = criterion.number_comparison().map_or_else(
+        let number = criterion.number_comparison(payloads).map_or_else(
             || NumberTest::Always(criterion.matches_number(0.0)),
             |(op, band)| NumberTest::Compare(op, band),
         );
@@ -492,7 +493,7 @@ impl CellStore {
         columns.extend(
             criteria
                 .iter()
-                .map(|&(column, criterion)| (column, CellTest::new(criterion))),
+                .map(|&(column, criterion)| (column, CellTest::new(criterion, column))),
         );
 
         #[cfg(test)]

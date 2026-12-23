@@ -806,8 +806,12 @@ export interface XlsxSourceDependency {
   readonly name: string;
   /** `layout` graphs (images) only follow row/column structure; `values` graphs (charts, pivots) read cells. */
   readonly scope: "layout" | "values";
-  /** 64-bit hex fingerprint of the sheet at import, for snapshots edited outside a Store. */
-  readonly digest: string;
+  /**
+   * 64-bit hex fingerprint of the sheet at import, for snapshots that are exported without a
+   * Store. A `values` graph has none when its file was opened straight into a Store; exporting
+   * a snapshot without a Store then drops the graph.
+   */
+  readonly digest?: string;
 }
 
 /**

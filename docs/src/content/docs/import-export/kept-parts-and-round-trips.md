@@ -111,9 +111,11 @@ Excel keeps its data model in a binary part (`powerPivotData`, [MS-XLDM](https:/
 
 A `SheetwriteStore`, or a `Grid` over one, drops a graph when an invalidating edit commits. It adds no per-cell cost. Undo cannot restore the graph because the original package is not retained.
 
-A directly passed `WorkbookSnapshot` has no edit history. The backend compares each sheet's source values against its import-time 64-bit fingerprint. This reads all cells once, O(cells), and a difference drops the dependent graph.
+A directly passed `WorkbookSnapshot` has no edit history. The backend compares each sheet's source values against the 64-bit fingerprint that `fromXlsxWorkbook` or `fromXlsxWorkbookFile` took. This reads all cells once, O(cells), and a difference drops the dependent graph. A file opened with the grid's File > Open gets no fingerprint of its values, so a snapshot of it that you export without its store loses kept charts and pivot tables, with a warning. Export the store or the grid instead.
 
-Import, and loading a snapshot into a store, check each part's CRC and size by decompressing it in small chunks that are then discarded. Loading also checks the cell values against their fingerprints before edits can start dropping parts. The result of the check is remembered for each part in memory and never saved. Direct external snapshots are checked on save. Corrupt payloads drop their graphs with warnings.
+A store that loads a saved document trusts its kept parts, because the store that saved it had already dropped the stale ones. If you change cells in a saved document outside a store, remove `workbook.xlsxSource` from it, or a kept chart can show its old values in Excel.
+
+Import, and loading a snapshot into a store, check each part's CRC and size by decompressing it in small chunks that are then discarded. The result of the check is remembered for each part in memory and never saved. Direct external snapshots are checked on save. Corrupt payloads drop their graphs with warnings.
 
 `xlsxSource` objects are frozen and shared between snapshots from one store. Clone them before changing them.
 
