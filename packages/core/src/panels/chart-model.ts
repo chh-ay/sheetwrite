@@ -1,12 +1,13 @@
 // Chart definitions that Insert › Chart and the Chart panel build, as plain
 // data, so the rules are tested without a DOM.
 
+import { CellLooks } from "../cell-look.js";
 import { MAX_CHART_POINTS, MAX_CHART_SERIES } from "../chart-definition.js";
 import { scanColumnValues, scanRowValues } from "../data-window-reads.js";
 import { numberFormatDateKind } from "../number-format-kind.js";
 import { pivotValueCaption } from "../pivot-calculations.js";
 import { cellRange, normalizedRange } from "../store/ranges.js";
-import type { CellScalar } from "../types/cell.js";
+import type { CellScalar, CellStyle } from "../types/cell.js";
 import type { ChartAnchor, ChartDefinition, ChartKind, ChartSeries } from "../types/chart.js";
 import type { CellAddress, Range, Selection, SheetId } from "../types/coordinates.js";
 import type { Sheet } from "../types/document.js";
@@ -377,24 +378,20 @@ function split_table(table: SourceTable, sheet: SheetId, read: ChartSourceRead):
  * of `source` it reads the first row, and each column it asks for up to
  * `MAX_CHART_POINTS` rows below that row, each in bulk once; a cell is read
  * through the first range that holds it. A number is a label when it shows
- * as a date: its column is a date column, or its format (the cell's own, else
- * its column's, the precedence the grid paints with) shows a date.
+ * as a date: its column is a date column, or the format it shows in is a date's.
  */
 export function chartSourceReader(
   store: Store,
   sheet: Pick<Sheet, "id" | "columns">,
   source: ChartSource,
 ): ChartSourceRead {
-  const kind_of = (
-    value: CellScalar,
-    own_format: string | undefined,
-    col: number,
-  ): ChartSourceCell => {
+  const looks = new CellLooks();
+  const kind_of = (value: CellScalar, own: CellStyle | undefined, col: number): ChartSourceCell => {
     if (value === null || value === "") return "blank";
     if (typeof value === "string") return "label";
     if (typeof value === "boolean") return "value";
     const column = sheet.columns[col];
-    const format = own_format ?? column?.cellStyle?.numberFormat ?? column?.numberFormat;
+    const { numberFormat: format } = looks.of(column, own);
     return column?.type === "date" || numberFormatDateKind(format) === "date" ? "label" : "value";
   };
 
@@ -402,8 +399,8 @@ export function chartSourceReader(
     const { start, end } = range;
     const header: ChartSourceCell[] = [];
     const header_span = { sheet: sheet.id, row: start.row, startCol: start.col, endCol: end.col };
-    scanRowValues(store, header_span, (value, own_format) => {
-      header.push(kind_of(value, own_format, start.col + header.length));
+    scanRowValues(store, header_span, (value, own) => {
+      header.push(kind_of(value, own, start.col + header.length));
       return true;
     });
 
@@ -416,8 +413,8 @@ export function chartSourceReader(
 
       const cells: ChartSourceCell[] = [];
       const span = { sheet: sheet.id, col, startRow: first_row, endRow: last_row };
-      scanColumnValues(store, span, (value, own_format) => {
-        cells.push(kind_of(value, own_format, col));
+      scanColumnValues(store, span, (value, own) => {
+        cells.push(kind_of(value, own, col));
         return true;
       });
       columns.set(col, cells);

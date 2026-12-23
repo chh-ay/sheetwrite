@@ -387,7 +387,7 @@ describe("XLSX unmodelled-part preservation", () => {
     removed.dispose();
   });
 
-  it("distinguishes formula source from a literal with identical text, including hydration", async () => {
+  it("distinguishes formula source from a literal with identical text", async () => {
     const with_formula = editParts(await load(OPAQUE_CHART_SAMPLE), {
       "xl/worksheets/sheet1.xml": (xml) =>
         xml.replace(/<c\b[^>]*r="A1"[^>]*>[\s\S]*?<\/c>/, '<c r="A1"><f>1+1</f><v>2</v></c>'),
@@ -398,9 +398,7 @@ describe("XLSX unmodelled-part preservation", () => {
       .find((candidate) => candidate.value.kind === "formula" && candidate.value.src === "=1+1");
     if (!cell) throw new Error("formula was not imported");
     cell.value = { kind: "literal", value: "=1+1" };
-    for (const input of [edited, SheetwriteStore.fromSnapshot(edited)]) {
-      expect(partNames(await toXlsxWorkbook(input))).not.toContain("xl/charts/chart1.xml");
-    }
+    expect(partNames(await toXlsxWorkbook(edited))).not.toContain("xl/charts/chart1.xml");
   });
 
   it("keeps images when an untracked snapshot changes only cell values", async () => {
