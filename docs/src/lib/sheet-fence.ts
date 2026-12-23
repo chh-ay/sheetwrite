@@ -26,7 +26,7 @@ export interface SheetFence {
   readonly cells: SheetCells;
 }
 
-/** `| --- | ---: |`, the line that Markdown editors put below a table's first row. */
+/** `| --- | ---: |`, which Markdown editors put below a table's first row; further down it is a row of dashes. */
 const RULE_LINE = /^\|(?:\s*:?-+:?\s*\|)+$/;
 
 /** The opening line after its language: `label="…"`, then `rows=…` if the sheet has empty rows. */
@@ -38,8 +38,12 @@ export function parseSheetFence(meta: string, body: string): SheetFence {
   if (label === undefined)
     throw new Error(`A sheet opens with label="…", then rows=… if it needs them, not: ${meta}`);
   const cells: string[][] = [];
-  for (const line of body.split("\n").map((each) => each.trim())) {
-    if (line === "" || RULE_LINE.test(line)) continue;
+  const lines = body
+    .split("\n")
+    .map((each) => each.trim())
+    .filter((line) => line !== "");
+  for (const [index, line] of lines.entries()) {
+    if (index === 1 && RULE_LINE.test(line)) continue;
     if (!/^\|.*\|$/.test(line)) throw new Error(`Sheet line "${line}" needs a | at both ends`);
     // `\|` is a bar inside a cell.
     cells.push(

@@ -122,6 +122,8 @@ function toggle_explanation(name: HTMLElement): void {
   const block = name.closest("pre");
   const explanation = was_open ? undefined : explanation_of(name);
   if (block !== null && explanation !== undefined) {
+    // A screen reader says which name the group explains.
+    explanation.ariaLabel = name.textContent;
     const column = name.getBoundingClientRect().left - block.getBoundingClientRect().left;
     explanation.style.setProperty("--sw-column", `${column}px`);
     explanation.style.setProperty("--sw-shown", `${block.clientWidth}px`);

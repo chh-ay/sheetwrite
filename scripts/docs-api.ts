@@ -22,7 +22,7 @@ import { glyphMarkup, type GlyphName } from "../docs/src/lib/glyphs.js";
 import { MOVED_PAGES, type MovedPage } from "../docs/src/lib/moved-pages.js";
 import { repositorySourceUrl } from "../docs/src/lib/repository.js";
 import { SEARCH_TITLE_LIMIT } from "../docs/src/lib/seo.js";
-import { formatDeclaration, formatTypeExpression } from "../docs/src/lib/sheetwrite-code-hovers.js";
+import { formatDeclaration, formatTypeExpression } from "../docs/src/lib/sheetwrite-code-names.js";
 import {
   API_ENTRY_GUIDES,
   API_ENTRY_PURPOSES,

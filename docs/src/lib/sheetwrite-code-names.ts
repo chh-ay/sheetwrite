@@ -836,7 +836,7 @@ class SheetwriteReferenceLinkAnnotation extends ExpressiveCodeAnnotation {
   }
 }
 
-export function sheetwriteCodeHovers(options: SheetwriteCodeHoverOptions) {
+export function sheetwriteCodeNames(options: SheetwriteCodeHoverOptions) {
   const analyzer = new SheetwriteTypeEngine({
     cwd: options.cwd,
     fsMap: options.fsMap,
@@ -870,7 +870,7 @@ export function sheetwriteCodeHovers(options: SheetwriteCodeHoverOptions) {
     })());
 
   return definePlugin({
-    name: "sheetwrite-code-hovers",
+    name: "sheetwrite-code-names",
     hooks: {
       async preprocessCode({ codeBlock: code_block, config }) {
         // Generated declaration fences carry no imports, so the type engine

@@ -5,7 +5,7 @@ import {
   collectFenceHovers,
   isHighQualityHover,
   referenceRouteForHover,
-} from "../docs/src/lib/sheetwrite-code-hovers.js";
+} from "../docs/src/lib/sheetwrite-code-names.js";
 import {
   SheetwriteTypeEngine,
   type SheetwriteTypeHover,

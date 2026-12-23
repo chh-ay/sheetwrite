@@ -7,7 +7,7 @@ import { createFileSystemLayer } from "typescript/fs";
 import { MOVED_PAGES, type MovedPage } from "../docs/src/lib/moved-pages.js";
 import { DOCS_NAVIGATION, navigationPages } from "../docs/src/lib/navigation.js";
 import { isRunnableMeta, RUNNABLE_IMPORTS } from "../docs/src/lib/runnable-code.js";
-import { collectFenceHovers, isHighQualityHover } from "../docs/src/lib/sheetwrite-code-hovers.js";
+import { collectFenceHovers, isHighQualityHover } from "../docs/src/lib/sheetwrite-code-names.js";
 import { SheetwriteTypeEngine } from "../docs/src/lib/sheetwrite-type-engine.js";
 import { routeForContentPath } from "./docs-paths.js";
 import {

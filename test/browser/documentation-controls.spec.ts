@@ -200,7 +200,7 @@ test("resting on a code name shows a note beside the code; a click explains it u
   await waitForHydration(page);
   const { code, name } = await first_grid_code(page);
   const note = code.locator(".sw-code-note");
-  const explanation = code.getByRole("group");
+  const explanation = code.getByRole("group", { name: "createGrid", exact: true });
   const height = (await code.boundingBox())?.height;
 
   await name.hover();

@@ -31,7 +31,7 @@ import { rovingCodeFocus } from "./roving-code-focus.ts";
 import { runnableCodeBlocks } from "./runnable-code.ts";
 import { renderSectionCards } from "./section-cards.ts";
 import { sheetFences } from "./sheet-fence.ts";
-import { sheetwriteCodeHovers } from "./sheetwrite-code-hovers.ts";
+import { sheetwriteCodeNames } from "./sheetwrite-code-names.ts";
 import { isVersionCompare, renderVersionCompare } from "./version-bars.ts";
 
 interface HastNode {
@@ -532,7 +532,7 @@ const expressive_code_options: RehypeExpressiveCodeOptions = {
   themeCssSelector: (theme: ExpressiveCodeTheme) => `[data-theme='${theme.type}']`,
   plugins: [
     codeHangingIndent(),
-    sheetwriteCodeHovers({
+    sheetwriteCodeNames({
       // The docs package: the samples resolve its packages and its tsconfig.
       cwd: new URL("../..", import.meta.url).pathname,
       shouldTransform: (code_block) => !/\bgenerated\b/.test(code_block.meta),

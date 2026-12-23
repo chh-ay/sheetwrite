@@ -6,7 +6,7 @@ import { selectAll } from "@expressive-code/core/hast";
 import { ExpressiveCode } from "expressive-code";
 
 import { splitDocumentation } from "../src/lib/api-reference-routes.js";
-import { sheetwriteCodeHovers } from "../src/lib/sheetwrite-code-hovers.js";
+import { sheetwriteCodeNames } from "../src/lib/sheetwrite-code-names.js";
 
 /** The link targets in `code` rendered with hovers from a manifest of `exports` in @sheetwrite/core. */
 async function hover_links(exports: readonly object[], code: string): Promise<string[]> {
@@ -21,7 +21,7 @@ async function hover_links(exports: readonly object[], code: string): Promise<st
       join(cwd, "src/generated/public-api.json"),
       JSON.stringify({ packages: [{ name: "@sheetwrite/core", entryPoints: entry_points }] }),
     );
-    const renderer = new ExpressiveCode({ plugins: [sheetwriteCodeHovers({ cwd })] });
+    const renderer = new ExpressiveCode({ plugins: [sheetwriteCodeNames({ cwd })] });
     const rendered = await renderer.render({ language: "ts", code });
     return selectAll("a", rendered.renderedGroupAst).map((link) => String(link.properties.href));
   } finally {
