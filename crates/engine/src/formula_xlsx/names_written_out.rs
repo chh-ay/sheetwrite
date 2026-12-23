@@ -26,9 +26,9 @@ pub(super) fn with_names_written_out(
     shapes: Shapes<'_>,
     names: Option<NamesOnSheet<'_>>,
 ) -> Option<String> {
-    let names = names.filter(|known| !known.all_stand_for_one());
+    let names_for_several = names.filter(|known| !known.all_stand_for_one());
     let own_names = bindings(view.tokens);
-    if names.is_none() && own_names.is_empty() {
+    if names_for_several.is_none() && own_names.is_empty() {
         return None;
     }
 
@@ -36,7 +36,7 @@ pub(super) fn with_names_written_out(
         source,
         view,
         shapes,
-        names,
+        names: names_for_several,
         own_values: vec![None; own_names.len()],
         own_names,
     };
@@ -49,10 +49,10 @@ struct NameWriter<'a> {
     view: &'a TokenView<'a, 'a>,
     shapes: Shapes<'a>,
     names: Option<NamesOnSheet<'a>>,
+    /// What each of `own_names` stands for, once it was asked.
+    own_values: Vec<Option<NameValues>>,
     /// The names that the formula declares itself.
     own_names: Vec<Binding<'a>>,
-    /// What each of them stands for, once it was asked.
-    own_values: Vec<Option<NameValues>>,
 }
 
 impl NameWriter<'_> {
@@ -89,7 +89,7 @@ impl NameWriter<'_> {
                 .filter(|(_, own)| own.covers(index) && own.name.eq_ignore_ascii_case(name))
                 .max_by_key(|(_, own)| own.start);
             if let Some((own, _)) = innermost {
-                return self.own_values(own);
+                return self.values_of_own_name(own);
             }
         }
         self.workbook_values((self.first_token(index), index + 1))
@@ -97,11 +97,11 @@ impl NameWriter<'_> {
 
     /// The first token of the name at token `index`, with its sheet or workbook: `Sheet1!Prices`.
     fn first_token(&self, index: usize) -> usize {
-        let mut first = index;
         if index >= 2 && matches!(self.view.tok(index - 1), Some(Tok::Bang)) {
-            first = index - 2;
+            index - 2
+        } else {
+            index
         }
-        first
     }
 
     fn workbook_values(&self, span: TokenSpan) -> NameValues {
@@ -114,7 +114,7 @@ impl NameWriter<'_> {
         operand.map_or(NameValues::One, |ast| names.values(&ast))
     }
 
-    fn own_values(&mut self, own: usize) -> NameValues {
+    fn values_of_own_name(&mut self, own: usize) -> NameValues {
         if let Some(known) = self.own_values[own] {
             return known;
         }
