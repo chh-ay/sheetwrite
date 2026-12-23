@@ -8,7 +8,7 @@ beforeAll(async () => {
   await initSheetwrite();
 });
 
-function workbook(namedRanges: NamedRangeSnapshot[]): Workbook {
+function workbook(named_ranges: NamedRangeSnapshot[]): Workbook {
   const columns = [..."ab"].map((key) => ({
     key,
     header: key,
@@ -21,7 +21,7 @@ function workbook(namedRanges: NamedRangeSnapshot[]): Workbook {
       { id: "a", name: "Data", rowCount: 6, columns },
       { id: "b", name: "Other", rowCount: 2, columns },
     ],
-    namedRanges,
+    namedRanges: named_ranges,
   };
 }
 
@@ -75,9 +75,9 @@ test("a commit skips a name the engine can't take, and undo and redo leave no tr
     onHistoryApplied: () => {},
   });
   const before = store.exportSnapshot();
-  const name = (namedRange: NamedRangeSnapshot): DocumentOp => ({
+  const name = (named_range: NamedRangeSnapshot): DocumentOp => ({
     op: "setNamedRange",
-    namedRange,
+    namedRange: named_range,
   });
 
   controller.commit(
