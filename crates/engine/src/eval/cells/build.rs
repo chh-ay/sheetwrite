@@ -1,7 +1,5 @@
 //! Puts a calculated array together, from the first row to the last.
 
-use crate::types::Value;
-
 use super::super::shape::Extent;
 use super::column::{Column, ColumnRows, ColumnValues};
 use super::{Block, Body, Cells, Few, Origin, Rows, Tail, TailRow, BLOCK_ROWS};
