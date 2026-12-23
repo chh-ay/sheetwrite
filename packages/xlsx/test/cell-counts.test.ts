@@ -8,13 +8,14 @@ import {
   fromXlsxWorkbook,
   fromXlsxWorkbookFile,
   initSheetwrite,
+  SheetwriteStore,
   type WorkbookSnapshot,
 } from "@sheetwrite/core";
 import { installCanvasTestStubs } from "@sheetwrite/core/testing";
 
 import { xlsxAddon } from "../src/index.js";
 import { openFile } from "./open-file.js";
-import { rawXlsx, worksheet } from "./raw-opc.js";
+import { EXCEL_METADATA_PARTS, rawXlsx, worksheet } from "./raw-opc.js";
 import { book, sheet } from "./workbook-fixtures.js";
 
 const LAST_ROW = 1_048_576;
@@ -107,6 +108,29 @@ describe.each(Object.keys(WAYS_IN))("%s", (way) => {
     const snapshot = await WAYS_IN[way]!(new Blob([new Uint8Array(file_with(places))]));
 
     expect(count(snapshot, places)).toEqual({ right: places.length, all: places.length });
+  });
+});
+
+describe("a spill that ends below and right of the data", () => {
+  const spill = (cell: string, formula: string) =>
+    `<c r="${cell}" cm="1"><f t="array" ref="${cell}">${formula}</f><v>1</v></c>`;
+  // VSTACK is in a module that loads on demand.
+  const stacked = spill("A1", "_xlfn.VSTACK(_xlfn.SEQUENCE(3),9)");
+  const row = `${stacked}${spill("C1", "_xlfn.SEQUENCE(1,3)")}`;
+  const file = rawXlsx({
+    ...EXCEL_METADATA_PARTS,
+    sheets: [{ xml: worksheet(`<sheetData><row r="1">${row}</row></sheetData>`) }],
+  });
+
+  it.each(Object.keys(WAYS_IN))("has its room with %s", async (way) => {
+    const snapshot = await WAYS_IN[way]!(new Blob([new Uint8Array(file)]));
+    const { id, rowCount: row_count, columns } = snapshot.sheets[0]!;
+    expect([row_count, columns.length]).toEqual([4, 5]);
+
+    const store = SheetwriteStore.fromSnapshot(snapshot);
+    const shown = (row: number, col: number) => store.getCell({ sheet: id, row, col }).resolved;
+    expect([shown(0, 0), shown(3, 0), shown(0, 4)]).toEqual([1, 9, 3]);
+    store.dispose();
   });
 });
 

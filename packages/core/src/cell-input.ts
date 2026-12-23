@@ -1,6 +1,5 @@
 import { cellErrorCode } from "./cell-error.js";
 import { CellTexts } from "./cell-texts.js";
-import { parseDateInput } from "./date-serial.js";
 import { numberFormatDateKind } from "./number-format-kind.js";
 import { numberLocale } from "./number-locales.js";
 import {
@@ -302,7 +301,7 @@ function entry_without_reading(
   const trimmed = raw.trim();
   if (trimmed === "") return literal(null);
   if (number_format === "@") return literal(raw);
-  if (type === "general" && trimmed.startsWith("'")) return literal(trimmed.slice(1));
+  if (type === "general" && raw.startsWith("'")) return literal(trimmed.slice(1));
   return trimmed.length > 1 && trimmed.startsWith("=")
     ? { value: { kind: "formula", src: trimmed } }
     : null;
@@ -329,63 +328,4 @@ function literal(value: CellScalar): ParsedEntry {
 export function parseTypedNumber(text: string, type: CellFormat, locale?: string): number | null {
   const { value } = parseCellEntry(text, type, undefined, locale);
   return value.kind === "literal" && typeof value.value === "number" ? value.value : null;
-}
-
-/** Spreadsheet booleans; ASCII-only, matching the interactive input rule. */
-const BOOLEAN_TEXT = /^(TRUE|FALSE)$/i;
-const EQUALS_CODE_UNIT = 0x3d;
-
-/**
- * Parse imported text as a literal using the same boolean, number, date, and
- * currency rules as {@link parseCellEntry}. Unlike interactive entry, a leading
- * `=` remains inert text. Declared date columns also accept an existing finite
- * date serial so delimited export/import preserves numeric dates.
- *
- * @param raw - One field of imported text.
- * @param type - The column's format, which decides how dates and currency are read.
- */
-export function parseCellLiteralInput(raw: string, type: CellFormat): CellScalar {
-  // Imports call this once per field, so the rules are applied directly here
-  // instead of building a `CellValue` through `parseCellEntry` and trimming twice.
-  const trimmed = raw.trim();
-
-  if (trimmed === "") return null;
-  // Interactive entry turns this into a formula; imports keep the raw text.
-  if (trimmed.length > 1 && trimmed.charCodeAt(0) === EQUALS_CODE_UNIT) return raw;
-
-  if ((trimmed.length === 4 || trimmed.length === 5) && BOOLEAN_TEXT.test(trimmed)) {
-    return trimmed.toUpperCase() === "TRUE";
-  }
-  if (type === "number" || type === "currency" || type === "date") {
-    const parsed = Number(trimmed);
-    if (Number.isFinite(parsed)) return parsed;
-  }
-  if (type === "date") {
-    const serial = parseDateInput(trimmed);
-    if (serial !== null) return serial;
-  }
-  if (type === "currency") {
-    const amount = parseAmount(trimmed);
-    if (amount !== null) return amount;
-  }
-  return raw;
-}
-
-/**
- * An amount with any currency sign, spaces and grouping, or in parentheses
- * for a negative, as US English writes it.
- */
-export function parseAmount(raw: string): number | null {
-  let body = raw.replace(/[$€£¥¤,\s]/g, "");
-  if (body === "") return null;
-
-  let sign = 1;
-  if (body.startsWith("(") && body.endsWith(")")) {
-    sign = -1;
-    body = body.slice(1, -1);
-  }
-  if (body === "") return null;
-
-  const parsed = Number(body);
-  return Number.isFinite(parsed) ? sign * parsed : null;
 }

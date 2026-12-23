@@ -1,0 +1,189 @@
+// Cells that the host passes in, as columnar data or pages of a data source.
+// The column says what its texts are, and the engine reads them all at once.
+
+import { cellA1, colToA1 } from "./a1.js";
+import { CellTexts } from "./cell-texts.js";
+import { ENTRY_BOOLEAN, ENTRY_NUMBER, readColumnTexts } from "./number-texts.js";
+import { referenceSheetName } from "./sheet-reference.js";
+import type { CellFormat, CellScalar, CellValue } from "./types/cell.js";
+import type { Problem } from "./types/problem.js";
+
+/** A value of host data; a `{ kind: "literal" }` one is unwrapped. */
+export type HostValue = CellScalar | Exclude<CellValue, { kind: "literal" }> | undefined;
+
+type TypedColumn = "number" | "currency" | "date";
+
+const HOLDS: Readonly<Record<TypedColumn, string>> = {
+  number: "numbers",
+  currency: "amounts",
+  date: "dates",
+};
+
+const HINTS: Readonly<Record<TypedColumn, string>> = {
+  number: "Pass numbers, or text such as 1234.5 or 1,234.50; or give the column the type `text`.",
+  currency:
+    "Pass numbers, or text such as 1234.5 or $1,234.50; or give the column the type `text`.",
+  date: "Pass text such as 2026-01-15 or 2026-01-15T09:30:00, or a date serial; or give the column the type `text`.",
+};
+
+/** Most places that a {@link Problem} names. */
+const PLACES = 10;
+const EXAMPLE_LENGTH = 40;
+
+function is_typed(type: CellFormat): type is TypedColumn {
+  return type === "number" || type === "currency" || type === "date";
+}
+
+const MINUS = 0x2d;
+const ZERO = 0x30;
+const NINE = 0x39;
+
+/**
+ * The number of a text such as `-1234.50` or `1e-7`, which JavaScript reads to
+ * the same bit as the engine, so it needn't get there. NaN for any other text.
+ */
+export function plainNumber(text: string): number {
+  const first = text.charCodeAt(0);
+  if (first !== MINUS && !(first >= ZERO && first <= NINE)) return Number.NaN;
+
+  const number = Number(text);
+  // `0x10` is a number in JavaScript only.
+  const is_other_base = first === ZERO && /^0[a-z]/i.test(text);
+  return Number.isFinite(number) && !is_other_base ? number + 0 : Number.NaN;
+}
+
+/** What a text is without its column's help: blank, a boolean or itself. */
+function untyped_value(text: string): CellScalar {
+  const trimmed = text.trim();
+  if (trimmed === "") return null;
+  if (trimmed.length === 4 && trimmed.toUpperCase() === "TRUE") return true;
+  if (trimmed.length === 5 && trimmed.toUpperCase() === "FALSE") return false;
+  return text;
+}
+
+/** What one column's texts are, which the engine reads all at once. */
+export class HostTexts {
+  private readonly typed: boolean;
+  private readonly places: number[] = [];
+  private readonly texts: string[] = [];
+  /** The texts as given, of those that something surrounds. */
+  private readonly originals = new Map<number, string>();
+
+  constructor(private readonly type: CellFormat) {
+    this.typed = is_typed(type);
+  }
+
+  /** Takes the text of the cell at `place`, and gives its value when it needs no reading. */
+  add(place: number, text: string): CellScalar | undefined {
+    if (!this.typed) return untyped_value(text);
+
+    const number = plainNumber(text);
+    if (!Number.isNaN(number)) return number;
+
+    // The engine leaves out spaces only, not a tab or a line break.
+    const trimmed = text.trim();
+    if (trimmed === "") return null;
+    if (trimmed.length !== text.length) {
+      const inner = plainNumber(trimmed);
+      if (!Number.isNaN(inner)) return inner;
+
+      this.originals.set(place, text);
+    }
+
+    this.places.push(place);
+    this.texts.push(trimmed);
+    return undefined;
+  }
+
+  /**
+   * Gives `write` the value of each text that {@link add} kept, in that order.
+   * One that doesn't fit the column stays text as given, also one that starts
+   * with `=`: host data runs nothing.
+   */
+  read(write: (place: number, value: CellScalar) => void): void {
+    const { places, texts, originals } = this;
+    if (texts.length === 0) return;
+
+    const read = readColumnTexts(CellTexts.from(texts), this.type === "date");
+    for (let index = 0; index < places.length; index++) {
+      const kind = read[2 * index];
+      const number = read[2 * index + 1]!;
+      const place = places[index]!;
+      if (kind === ENTRY_NUMBER) write(place, number);
+      else if (kind === ENTRY_BOOLEAN) write(place, number === 1);
+      else write(place, originals.get(place) ?? texts[index]!);
+    }
+  }
+}
+
+/** Replaces the texts among `values`, the cells of one column of `type`, by what they are. */
+export function readHostTexts(values: HostValue[], type: CellFormat): void {
+  const texts = new HostTexts(type);
+  for (let place = 0; place < values.length; place++) {
+    const value = values[place];
+    if (typeof value === "string") values[place] = texts.add(place, value);
+  }
+
+  texts.read((place, value) => {
+    values[place] = value;
+  });
+}
+
+/** The texts of one column that don't fit its type. */
+export class UnreadTexts {
+  private count = 0;
+  private example = "";
+  private readonly rows: number[] = [];
+
+  constructor(private readonly type: CellFormat) {}
+
+  /** Counts `value`, the cell of `row` after {@link readHostTexts}, if it is such a text. */
+  note(value: HostValue, row: number): void {
+    if (typeof value !== "string" || !is_typed(this.type)) return;
+
+    if (this.count === 0) this.example = value;
+    if (this.count < PLACES) this.rows.push(row);
+    this.count += 1;
+  }
+
+  /** What to tell the host about column `col` of the sheet named `sheet`. */
+  problem(sheet: string, col: number): Problem | undefined {
+    if (this.count === 0 || !is_typed(this.type)) return undefined;
+
+    const places = this.rows.map((row) => `${referenceSheetName(sheet)}!${cellA1(row, col)}`);
+    const example =
+      this.example.length > EXAMPLE_LENGTH
+        ? `${this.example.slice(0, EXAMPLE_LENGTH)}…`
+        : this.example;
+    return {
+      code: "not-converted",
+      severity: "warning",
+      at: places[0]!,
+      ...(this.count > 1 ? { count: this.count, places } : {}),
+      message: `Column ${colToA1(col)} holds ${HOLDS[this.type]}, but ${JSON.stringify(example)} isn't one and stays text.`,
+      hint: HINTS[this.type],
+    };
+  }
+}
+
+/**
+ * Tells the console, and then a grid's listeners: the store may load in the
+ * grid's constructor, before a host can listen.
+ */
+export function announceDataProblem(
+  problem: Problem,
+  listeners: ReadonlySet<(problem: Problem) => void>,
+  lifetime: { readonly closed: boolean },
+): void {
+  warnDataProblem(problem);
+  queueMicrotask(() => {
+    if (lifetime.closed) return;
+    for (const listener of listeners) listener(problem);
+  });
+}
+
+/** Tells a developer about a problem that no one listens for. */
+export function warnDataProblem({ at, count, message, hint }: Problem): void {
+  const others = count === undefined ? "" : ` (${count} cells)`;
+  console.warn(`Sheetwrite: ${at}${others}: ${message} ${hint}`);
+}

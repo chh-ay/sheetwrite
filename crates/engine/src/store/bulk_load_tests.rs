@@ -106,12 +106,10 @@ fn a_wide_sheet_with_few_cells_takes_little_memory() {
     load.attach(&mut store, sheet, &[0, 1])
         .expect("no cell is lost");
     assert_eq!(store.get_cell(sheet.raw(), ROWS - 1, 0).num(), -1.0);
-    let clean_bytes = store.sheets[sheet]
-        .cells
-        .paged_stats()
-        .map(|stats| stats.clean_bytes);
+    let paged = store.sheets[sheet].cells.paged_stats();
+    let clean_bytes = paged.map(|stats| stats.clean_bytes);
     assert!(
-        clean_bytes.is_some_and(|bytes| bytes < 80_000_000),
+        clean_bytes.is_some_and(|bytes| bytes < 20_000_000),
         "{clean_bytes:?}"
     );
 }

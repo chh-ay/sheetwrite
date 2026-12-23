@@ -2476,6 +2476,7 @@ interface GridEvents
       error: SheetwriteError
     };
     "datasource-error": DataSourceErrorEvent;
+    "data-problem": Problem;
     "loading-change": {
       sheet: SheetId;
       waiting: boolean
@@ -5006,6 +5007,7 @@ interface SheetwriteStoreOptions
     chunkRows?: number;
     dirtyCellLimit?: number;
     mutationPolicy?: MutationPolicyMode;
+    onDataProblem?: (problem: Problem) => void;
     protectionResolver?: ProtectionResolver;
     storage?: "dense"
       | "paged";
@@ -5968,10 +5970,6 @@ function openCsv
 
 function parseCellEntry
   (raw: string, type: CellFormat, numberFormat?: string, locale?: string): ParsedEntry
-
-function parseDateInput
-  (raw: string): number
-    | null
 
 function previewCsv
   (source: CsvSource, options?: CsvPreviewOptions): Promise<CsvPreview>

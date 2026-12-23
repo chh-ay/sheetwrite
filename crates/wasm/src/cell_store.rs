@@ -3,6 +3,7 @@ use std::mem::ManuallyDrop;
 use std::ops::{Deref, DerefMut};
 use std::rc::{Rc, Weak};
 
+use sheetwrite_engine::FindSession;
 use wasm_bindgen::prelude::*;
 
 /// Someone who reads the store over several calls.
@@ -16,7 +17,11 @@ type WeakReader = Weak<RefCell<dyn Reader>>;
 /// The workbook-wide store: every sheet, one string pool.
 #[wasm_bindgen]
 #[derive(Debug)]
-pub struct CellStore(pub(crate) WatchedStore);
+pub struct CellStore(
+    pub(crate) WatchedStore,
+    /// Its find bar's session.
+    pub(crate) FindSession,
+);
 
 /// The engine's store. Its fields are private, so every change goes through [`DerefMut`], and no
 /// method of this crate can change the store behind a reader's back.
@@ -67,11 +72,12 @@ impl DerefMut for WatchedStore {
 }
 
 impl CellStore {
-    pub(crate) const fn of(store: sheetwrite_engine::CellStore) -> Self {
-        Self(WatchedStore {
+    pub(crate) fn of(store: sheetwrite_engine::CellStore) -> Self {
+        let watched = WatchedStore {
             store: ManuallyDrop::new(store),
             readers: Vec::new(),
-        })
+        };
+        Self(watched, FindSession::default())
     }
 }
 

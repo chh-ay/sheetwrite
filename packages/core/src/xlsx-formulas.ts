@@ -7,6 +7,7 @@ import {
   type FormulaTables,
 } from "@sheetwrite/wasm";
 
+import { setEngineNames } from "./engine-names.js";
 import { lendEngine, loadEngineFamilies } from "./engine.js";
 import { formulaLexes } from "./formula-token-kinds.js";
 import type { NamedRangeSnapshot, WorkbookSnapshot } from "./types/document.js";
@@ -120,7 +121,7 @@ function refused_formulas(
 }
 
 /**
- * Defines each name of `snapshot` in a scratch store that holds the
+ * Defines the names of `snapshot` in a scratch store that holds the
  * workbook's sheets by name, one cell each: a formula resolves its sheets
  * there as in the real store. A range name is checked against its sheet's
  * size here, and its spelling by defining it on the first sheet's first cell.
@@ -141,21 +142,26 @@ function refused_names(
       scratch.setSheetName(handle, sheet.id, sheet.name);
       handles.set(sheet.id, handle);
     }
-    const refusal = (named: NamedRangeSnapshot): string | undefined => {
-      const scope = named.scope === undefined ? -1 : (handles.get(named.scope) ?? -1);
-      if (named.range === undefined) {
-        if (scratch.setNamedFormula(named.name, scope, named.formula)) return undefined;
-        const syntax = engine.checkFormulaSyntax(named.formula);
-        if (syntax !== undefined) {
-          return `its formula ${named.formula} does not parse: ${syntax.message}`;
-        }
+    const first_cell = { row: 0, col: 0 };
+    const reasons = setEngineNames(
+      scratch,
+      named_ranges.map(({ name, scope, formula }) => ({
+        name,
+        scope: scope === undefined ? undefined : handles.get(scope),
+        target: formula ?? { sheet: 0, start: first_cell, end: first_cell },
+      })),
+    );
+    const refusal = (named: NamedRangeSnapshot, index: number): string | undefined => {
+      const reason = reasons.get(index);
+      if (reason === "formula") {
+        const syntax = engine.checkFormulaSyntax(named.formula ?? "");
+        return syntax === undefined
+          ? `its formula ${named.formula} refers to a sheet the workbook does not have`
+          : `its formula ${named.formula} does not parse: ${syntax.message}`;
       }
-      if (!scratch.setNamedRange(named.name, scope, 0, 0, 0, 0, 0)) {
-        return `Sheetwrite does not accept ${named.name} as a name`;
-      }
-      if (named.range === undefined) {
-        return `its formula ${named.formula} refers to a sheet the workbook does not have`;
-      }
+      if (reason !== undefined) return `Sheetwrite does not accept ${named.name} as a name`;
+      if (named.range === undefined) return undefined;
+
       const { sheet: sheet_id, end } = named.range;
       const sheet = snapshot.sheets.find((candidate) => candidate.id === sheet_id);
       if (sheet === undefined) return "its range is on no sheet of the workbook";
@@ -163,8 +169,8 @@ function refused_names(
         ? undefined
         : `its range ends outside sheet ${sheet.name}`;
     };
-    for (const named of named_ranges) {
-      const reason = refusal(named);
+    for (const [index, named] of named_ranges.entries()) {
+      const reason = refusal(named, index);
       if (reason !== undefined) refused.set(named, reason);
     }
   } finally {

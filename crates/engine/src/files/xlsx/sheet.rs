@@ -321,6 +321,10 @@ impl LoadedSheet {
         self.room.covering(self.load.rows(), self.load.columns())
     }
 
+    pub(super) const fn formulas(&self) -> &SheetFormulas {
+        &self.formulas
+    }
+
     /// Everything but the formulas, which need the other sheets first.
     pub(super) fn into_parts(self) -> (SheetContent, SheetFormulas) {
         let content = SheetContent {

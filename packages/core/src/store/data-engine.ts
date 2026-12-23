@@ -22,7 +22,6 @@ import {
 
 import { cellA1, type FormulaAxisEdit } from "../a1.js";
 import { cellErrorCode } from "../cell-error.js";
-import { parseCellLiteralInput } from "../cell-input.js";
 import {
   assertWorkbookCharts,
   type ChartAxisEdit,
@@ -81,8 +80,13 @@ import {
   isValidCalculationSettings,
   type SnapshotResourceLimits,
   storedCalculationSettings,
-  REFERENCE_VALUE_REFUSED,
 } from "../document-protocol.js";
+import {
+  type EngineName,
+  type NameRefusal,
+  nameRefusalText,
+  setEngineNames,
+} from "../engine-names.js";
 import {
   getEngine,
   isEngineFamilyLoaded,
@@ -104,6 +108,8 @@ import {
   replaceExternalLinks,
 } from "../external-link.js";
 import {
+  endFindTexts,
+  type FindFormatsState,
   type FindLookIn,
   type FindScanOptions,
   numberFormatTable,
@@ -111,6 +117,7 @@ import {
 } from "../find-formatted-texts.js";
 import type { FormulaFunctionMetadata } from "../functions/types.js";
 import { DEFAULT_DISTINCT_VALUES_LIMIT } from "../grid-constants.js";
+import { HostTexts, UnreadTexts, warnDataProblem } from "../host-data.js";
 import {
   cloneCellHyperlink,
   MAX_HYPERLINKS_PER_SHEET,
@@ -193,7 +200,6 @@ import { StyleDictionary } from "../style-dictionary.js";
 import { preparedHistoryBlock, type TransactionPreparation } from "../transaction-preparation.js";
 import type {
   CellErrorCode,
-  CellFormat,
   CellScalar,
   CellStyle,
   CellValue,
@@ -209,13 +215,7 @@ import type {
   TableColumnRef,
   TableRelationship,
 } from "../types/data-model.js";
-import type {
-  AggregateOp,
-  ColumnarData,
-  DataCell,
-  DataSourceColumnBand,
-  RowData,
-} from "../types/data.js";
+import type { AggregateOp, ColumnarData, DataSourceColumnBand, RowData } from "../types/data.js";
 import type {
   CalculationSettings,
   DocumentOp,
@@ -240,6 +240,7 @@ import type {
   PivotResultView,
   PivotSourceField,
 } from "../types/pivot.js";
+import type { Problem } from "../types/problem.js";
 import type { SheetSlicer } from "../types/slicer.js";
 import type {
   CellLoadState,
@@ -261,7 +262,7 @@ import {
   workbookTableNameKey,
 } from "../workbook-table.js";
 import type { SnapshotCells } from "../xlsx-cells.js";
-import type { EditOrigin } from "./applied-rows.js";
+import type { ApplyOptions } from "./apply-options.js";
 import { dropInactiveTableFilters, tableHidesRows } from "./autofilter.js";
 import { fillFromCsv, fillFromXlsx } from "./file-cells.js";
 import { decodePreview, type FormulaPreview, PREVIEW_FIELDS } from "./formula-preview-result.js";
@@ -282,7 +283,7 @@ import {
   type MoveCellsOperation,
   pushesOffSheet,
 } from "./move-cells.js";
-import { PagedDirtyPreflight } from "./paged-dirty-preflight.js";
+import { hostValue, readPageCells } from "./page-cells.js";
 import {
   MERGED_CELLS_SORT_MESSAGE,
   type SortRangePlan,
@@ -322,7 +323,8 @@ import { SheetRegistry } from "./sheet-registry.js";
 import { reportUnloadableSnapshot, StoreSnapshotCodec } from "./snapshot-codec.js";
 import { sortKeyArguments } from "./sort-key-arguments.js";
 import { isRecorded, UndoRecord } from "./undo-record.js";
-import { CellLoads, type UnloadedIssue } from "./unloaded-cells.js";
+import { CellLoads } from "./unloaded-cells.js";
+import { UnsavedCells } from "./unsaved-cells.js";
 import { type StoreValidationReads, storeValidationReads } from "./validation-reads.js";
 import { StoreViewState } from "./view-state.js";
 import { StoreWindowReader } from "./window-reader.js";
@@ -426,6 +428,12 @@ export interface RangeMutationAllocationStats {
 export interface SheetwriteStoreOptions {
   /** Storage engine; defaults to eager `dense` allocation. */
   storage?: "dense" | "paged";
+  /**
+   * Hears of texts in `data` or a loaded page that don't fit their `number`,
+   * `currency` or `date` column and stay text: once for each column, with an
+   * example. A console warning when left out.
+   */
+  onDataProblem?: (problem: Problem) => void;
   /** Paged row chunk size; defaults to 4,096 and is normalized to a power of two. */
   chunkRows?: number;
   /** Per-sheet clean-chunk budget; defaults to 32 MiB. Dirty and pinned chunks may exceed it. */
@@ -600,6 +608,7 @@ export interface HostFunctionHooks {
 export class StoreDataEngine {
   private wasm: CellStore;
   private readonly workbook: Workbook;
+  private readonly reported_columns = new WeakSet<Column>();
   private readonly storage_options: SheetwriteStoreOptions;
   /** The lists of rules this transaction changed; see `ListDrafts`. */
   private list_drafts = new ListDrafts();
@@ -623,7 +632,6 @@ export class StoreDataEngine {
   private readonly snapshot_codec: StoreSnapshotCodec;
   /** Resolves when the rows of the stored tables are read, or can't be. */
   modelRowsRead: Promise<void> = Promise.resolve();
-  private readonly paged_dirty_preflight: PagedDirtyPreflight | null;
   private readonly boundary_accounting = new BoundaryResourceAccounting();
   private resource_operation: RuntimeResourceOperation | null = "startup";
   private disposed = false;
@@ -677,6 +685,7 @@ export class StoreDataEngine {
   hostFunctions: HostFunctionHooks | undefined;
 
   readonly loads: CellLoads;
+  readonly unsaved: UnsavedCells;
   private snapshot_authoritative = false;
 
   private readonly range_mutation_stats = {
@@ -741,17 +750,16 @@ export class StoreDataEngine {
         this.boundary_accounting.record("startup", "js-to-wasm", 0, "scalar");
       }
       this.loads = new CellLoads(this.wasm, this.sheets, this.storage_options.storage === "paged");
+      this.unsaved = new UnsavedCells(
+        this.wasm,
+        this.sheets,
+        options.storage === "paged"
+          ? (options.dirtyCellLimit ?? DEFAULT_PAGED_DIRTY_CELL_LIMIT)
+          : null,
+      );
       this.view = new StoreViewState(this.wasm, this.sheets);
       this.window_reader = new StoreWindowReader(this.wasm, this.sheets, this.styles);
       this.snapshot_codec = new StoreSnapshotCodec(workbook, this.window_reader);
-      this.paged_dirty_preflight =
-        options.storage === "paged"
-          ? new PagedDirtyPreflight(
-              this.wasm,
-              this.sheets,
-              options.dirtyCellLimit ?? DEFAULT_PAGED_DIRTY_CELL_LIMIT,
-            )
-          : null;
 
       for (const sheet of workbook.sheets) {
         const handle = this.allocate_sheet(sheet.id, sheet.columns.length, sheet.rowCount);
@@ -820,16 +828,17 @@ export class StoreDataEngine {
         }
       }
 
-      for (const named_range of workbook.namedRanges ?? []) {
-        if (!this.sync_named_range(named_range)) {
-          throw store_failure(
-            "invalid-snapshot",
-            errorMessage("store-named-range-invalid", `invalid named range: ${named_range.name}`),
-            {
-              name: named_range.name,
-            },
-          );
-        }
+      const named_ranges = workbook.namedRanges ?? [];
+      for (const [index, reason] of this.sync_named_ranges(named_ranges)) {
+        const { name } = named_ranges[index]!;
+        throw store_failure(
+          "invalid-snapshot",
+          errorMessage(
+            "store-named-range-invalid",
+            `invalid named range: ${name}, because ${nameRefusalText(reason)}`,
+          ),
+          { name },
+        );
       }
 
       // A new engine holds no relationships, measures or date tables.
@@ -1456,34 +1465,26 @@ export class StoreDataEngine {
     );
   }
 
-  private sync_named_range(named_range: NamedRangeSnapshot): boolean {
-    const scope = this.named_range_scope(named_range.scope);
-    if (named_range.range === undefined) {
-      this.boundary_accounting.record(
-        this.resource_operation ?? "edit",
-        "js-to-wasm",
-        (named_range.name.length + named_range.formula.length) * 2,
-        "scalar",
-      );
-      return this.wasm.setNamedFormula(named_range.name, scope, named_range.formula);
-    }
+  /** Sets `named_ranges` in one engine call. Returns why names were left out, by their place. */
+  private sync_named_ranges(named_ranges: readonly NamedRangeSnapshot[]): Map<number, NameRefusal> {
+    let characters = 0;
+    const names = named_ranges.map((named_range): EngineName => {
+      const { name, formula } = named_range;
+      const scope = this.named_range_scope(named_range.scope);
+      characters += name.length + (formula?.length ?? 0);
+      if (named_range.range === undefined) return { name, scope, target: named_range.formula };
 
-    const range = normalizedRange(named_range.range);
+      const { sheet, start, end } = normalizedRange(named_range.range);
+      return { name, scope, target: { sheet: this.sheets.handleOf(sheet), start, end } };
+    });
+
     this.boundary_accounting.record(
       this.resource_operation ?? "edit",
       "js-to-wasm",
-      named_range.name.length * 2,
+      characters * 2,
       "scalar",
     );
-    return this.wasm.setNamedRange(
-      named_range.name,
-      scope,
-      this.sheets.handleOf(range.sheet),
-      range.start.row,
-      range.start.col,
-      range.end.row,
-      range.end.col,
-    );
+    return setEngineNames(this.wasm, names);
   }
 
   /**
@@ -1708,10 +1709,6 @@ export class StoreDataEngine {
     } finally {
       this.commit_engine_sources();
     }
-  }
-
-  pagedDirtyCapacityIssue(patches: readonly DocumentOp[]): MutationIssue | null {
-    return this.paged_dirty_preflight?.issue(patches) ?? null;
   }
 
   /** Throw `IncompleteDataError` while a paged sheet has unloaded cells a query would need. */
@@ -2762,17 +2759,10 @@ export class StoreDataEngine {
     return this.view.dataEdge(sheet, row, col, dRow, dCol);
   }
 
-  /** Cells that Find's `query` matches, scanned in WASM and returned row-major. */
-  searchCells(sheet: SheetId, query: string, opts: FindScanOptions = {}): CellAddress[] {
-    const flat = this.searchCellsFlat(sheet, query, opts);
-    const out: CellAddress[] = [];
-    for (let i = 0; i + 1 < flat.length; i += 2) {
-      out.push({ sheet, row: flat[i]!, col: flat[i + 1]! });
-    }
-    return out;
-  }
-
-  /** Flat row-major `[row, col, ...]` pairs for internal consumers that must not allocate cells. */
+  /**
+   * The cells that Find's `query` matches as row-major `[row, col, ...]` pairs.
+   * Needs {@link hasSearchCode}; `searchStore` in `scan-cells.ts` works without.
+   */
   searchCellsFlat(sheet: SheetId, query: string, opts: FindScanOptions = {}): Uint32Array {
     this.requireCompleteQuery(sheet);
     const handle = this.sheets.handleOf(sheet);
@@ -2788,6 +2778,13 @@ export class StoreDataEngine {
     );
   }
 
+  /** Whether the code of `searchCells` and `findTexts…` is there; asks for it when it isn't. */
+  hasSearchCode(): boolean {
+    const is_loaded = isEngineFamilyLoaded("search");
+    if (!is_loaded) requestEngineFamily("search");
+    return is_loaded;
+  }
+
   /**
    * Find's number texts, written ahead: start for `sheet`, write `cells` more (true once done), drop.
    */
@@ -2798,18 +2795,16 @@ export class StoreDataEngine {
     return this.wasm.findTextsBuild(cells);
   }
   findTextsEnd(): void {
-    this.wasm.findTextsEnd();
+    endFindTexts(this.wasm);
   }
 
-  /** {@link sendFindFormats} for `sheet`; on false it asks for the engine's text family. */
-  findTextsFormats(sheet: SheetId, lookIn: FindLookIn): boolean {
-    const sheet_formats = {
-      styles: this.styles.table,
-      columns: this.sheets.sheetMeta(sheet).columns,
-    };
-    const sent = sendFindFormats(this.wasm, this.sheets.handleOf(sheet), sheet_formats, lookIn);
-    if (!sent) requestEngineFamily("text");
-    return sent;
+  /** {@link sendFindFormats} for `sheet`; it asks for the text family when that is missing. */
+  findTextsFormats(sheet: SheetId, lookIn: FindLookIn): FindFormatsState {
+    const columns = this.sheets.sheetMeta(sheet).columns;
+    const sheet_formats = { styles: this.styles.table, columns };
+    const state = sendFindFormats(this.wasm, this.sheets.handleOf(sheet), sheet_formats, lookIn);
+    if (state === "loading") requestEngineFamily("text");
+    return state;
   }
 
   viewRowCount(sheet: SheetId): number {
@@ -3531,6 +3526,7 @@ export class StoreDataEngine {
     patches: readonly DocumentOp[],
     {
       remoteLoad,
+      isRollback = false,
       ownEdit = false,
       captureChanges,
       captureDetailedChanges = false,
@@ -3539,23 +3535,7 @@ export class StoreDataEngine {
       replayPivotSources = false,
       beforeApply,
       afterApply,
-    }: {
-      remoteLoad: boolean;
-      /**
-       * A person's new edit here, which Excel's refusals stop: see {@link StoreDataEngine.forbid}.
-       * Unlike `origin`, it leaves out one's own edits that are replayed.
-       */
-      ownEdit?: boolean;
-      captureChanges: boolean;
-      captureDetailedChanges?: boolean;
-      trustedHistory?: boolean;
-      origin: EditOrigin;
-      replayPivotSources?: boolean;
-      /** Runs just before `operations`, one operation or a run of `set`s, apply; an issue refuses them. */
-      beforeApply?: (operations: readonly DocumentOp[], index: number) => UnloadedIssue | null;
-      /** Gets what undoing `operation` needs besides the operation back. */
-      afterApply?: (operation: DocumentOp, restores: readonly DocumentOp[]) => void;
-    },
+    }: ApplyOptions,
   ): StoreDataEngineEffects {
     // A check that spans this write reads its lists again after it.
     this.validation_reads_cache?.invalidate();
@@ -3568,18 +3548,15 @@ export class StoreDataEngine {
     const touched_sheets = new Set<SheetId>();
     let has_structural_patch = false;
     const tracks_paged_revision = !remoteLoad && this.storage_options.storage === "paged";
-    const mutation_revision = remoteLoad ? 0n : this.wasm.beginMutation();
+    const mutation_revision = remoteLoad || isRollback ? 0n : this.wasm.beginMutation();
     const storage_revision = tracks_paged_revision ? mutation_revision : 0n;
 
     if (remoteLoad) this.wasm.beginRemoteLoad();
+    else if (isRollback) this.wasm.beginRollback();
     try {
       this.view.startTransaction(origin);
       if (replayPivotSources) this.release_replayed_pivot_outputs(patches);
-      // Consecutive `set` operations make one engine write. A run the engine
-      // refuses, which writes nothing, falls back to a write per operation.
-      // A paged sheet can refuse a block midway, once its dirty cells run out.
-      const writes_runs = this.storage_options.storage !== "paged";
-      let single_until = 0;
+      // Consecutive `set` operations make one engine write.
       let announced_until = 0;
       for (let operation_index = 0; operation_index < patches.length; operation_index++) {
         const patch = patches[operation_index];
@@ -3593,21 +3570,25 @@ export class StoreDataEngine {
           if (refused) break;
         }
         const run =
-          patch.op === "set" &&
-          writes_runs &&
-          operation_index >= single_until &&
-          this.sheet_takes(patch)
+          patch.op === "set" && this.sheet_takes(patch)
             ? setRunAt(patches, operation_index, (addr) => this.is_cell_in_bounds(addr))
             : null;
         if (run && run.patches.length > 1) {
-          if (this.write_set_run(run, changes)) {
-            applied_patches.push(...run.patches);
-            for (const written of run.patches) this.loads.follow(written);
-            touched_sheets.add(run.bounds.sheet);
-            operation_index += run.patches.length - 1;
-            continue;
+          operation_index += run.patches.length - 1;
+          // The engine writes all of a run or nothing, and its room was counted before.
+          if (!this.write_set_run(run, changes)) {
+            refused = {
+              kind: "invalid-operation",
+              severity: "error",
+              operationIndex: operation_index + 1 - run.patches.length,
+              message: "The engine has no room for these cells.",
+            };
+            break;
           }
-          single_until = operation_index + run.patches.length;
+          applied_patches.push(...run.patches);
+          for (const written of run.patches) this.loads.follow(written);
+          touched_sheets.add(run.bounds.sheet);
+          continue;
         }
 
         const pivot_plan = planPivotEdit(patch, this.workbook.sheets);
@@ -4711,7 +4692,7 @@ export class StoreDataEngine {
             ? { ...patch.namedRange }
             : { ...patch.namedRange, range: normalizedRange(patch.namedRange.range) };
 
-        if (!this.sync_named_range(named_range)) return false;
+        if (this.sync_named_ranges([named_range]).size > 0) return false;
         this.upsert_named_range(named_range);
 
         return true;
@@ -5122,11 +5103,10 @@ export class StoreDataEngine {
     this.refresh_named_formulas();
     if (move.shift) {
       // The engine lets a named range run past the sheet's last row or column.
-      for (const [index, name] of (this.workbook.namedRanges ?? []).entries()) {
-        if (names_before?.[index]?.range && name !== names_before[index]) {
-          this.sync_named_range(name);
-        }
-      }
+      const moved = (this.workbook.namedRanges ?? []).filter(
+        (name, index) => names_before?.[index]?.range && name !== names_before[index],
+      );
+      this.sync_named_ranges(moved);
     }
 
     for (const sheet of new Set([from.sheet, to.sheet])) {
@@ -5851,34 +5831,18 @@ export class StoreDataEngine {
 
     const block_start = columns[0]!.start;
     const block_end = columns[columns.length - 1]!.end;
-    const block_width = block_end - block_start;
 
-    const cells: Array<{ offset: number; value: CellValue; style?: CellStyle }> = [];
     const address: CellAddress = { sheet, row: start, col: block_start };
-    for (let row_offset = 0; row_offset < row_count; row_offset++) {
-      address.row = start + row_offset;
-      const row = rows[row_offset]!;
-      for (const band of columns) {
-        for (let col = band.start; col < band.end; col++) {
-          address.col = col;
-          if (protect?.(address)) continue;
-          const column = meta.columns[col]!;
-          const data_cell = row[column.key];
-          const wrapped = is_styled_data_cell(data_cell) ? data_cell : undefined;
-
-          const source = columnar_scalar(data_cell_value(data_cell), column.type);
-          const value: CellValue =
-            source && typeof source === "object"
-              ? source
-              : { kind: "literal", value: source ?? null };
-          cells.push({
-            offset: row_offset * block_width + col - block_start,
-            value,
-            style: wrapped?.style,
-          });
-        }
-      }
-    }
+    const cells = readPageCells(
+      meta.columns,
+      { start, bands: columns, rows, rowCount: row_count },
+      (row, col) => {
+        address.row = row;
+        address.col = col;
+        return protect?.(address) ?? false;
+      },
+      (col, unread) => this.report_unread(meta, col, unread),
+    );
 
     this.loads.pageLoaded(sheet, columns, start, start + row_count);
     if (cells.length === 0) return;
@@ -5944,7 +5908,7 @@ export class StoreDataEngine {
     }
 
     if (!accepted) throw new Error("snapshot hydration contains invalid persisted sources");
-    if (cells) fillFromXlsx(cells, this.wasm, this.sheets, this.styles);
+    if (cells) fillFromXlsx(cells, this.wasm, this.sheets, this.styles, this.view);
     this.snapshot_authoritative = true;
     for (const sheet of snapshot.sheets) {
       this.loads.snapshotLoaded(sheet.id);
@@ -5983,7 +5947,6 @@ export class StoreDataEngine {
     });
 
     const created = getEngine().CsvExport.create(
-      this.wasm,
       this.sheets.handleOf(sheet),
       settings.delimiter,
       settings.encoding,
@@ -6112,7 +6075,7 @@ export class StoreDataEngine {
         this.view.replaceEngine(replacement);
         this.window_reader.replaceEngine(replacement);
         this.loads.replaceEngine(replacement);
-        this.paged_dirty_preflight?.replaceEngine(replacement);
+        this.unsaved.replaceEngine(replacement);
 
         for (const snapshot of history) snapshot.replace(snapshot.replacement);
 
@@ -6140,6 +6103,16 @@ export class StoreDataEngine {
     this.loads.clear();
     this.wasm.free();
     this.disposed = true;
+  }
+
+  /** Tells the host once per column about texts that don't fit the column. */
+  private report_unread(sheet: Sheet, col: number, unread: UnreadTexts): void {
+    const problem = unread.problem(sheet.name, col);
+    const column = sheet.columns[col];
+    if (problem === undefined || column === undefined || this.reported_columns.has(column)) return;
+
+    this.reported_columns.add(column);
+    (this.storage_options.onDataProblem ?? warnDataProblem)(problem);
   }
 
   /**
@@ -6170,24 +6143,36 @@ export class StoreDataEngine {
         write_number_column(kinds, numbers, base, source, row_count);
         continue;
       }
+      if (source === undefined) continue;
+
+      const host_texts = new HostTexts(column.type);
       for (let row = 0; row < row_count; row++) {
-        const value = source?.[row];
         const offset = base + row;
-        // A number, the most common cell, needs no parsing.
-        if (typeof value === "number") {
+        const cell = source[row];
+        // A number, the most common cell, needs no reading.
+        if (typeof cell === "number") {
           kinds[offset] = KIND_NUMBER;
-          numbers[offset] = value;
+          numbers[offset] = cell;
           continue;
         }
-        const parsed = columnar_scalar(value, column.type);
-        if (parsed && typeof parsed === "object") {
-          if (parsed.kind === "formula") formulas.push([offset, parsed.src]);
-          else if (parsed.kind === "error") write_error_wire(kinds, numbers, offset, parsed.error);
-          else write_columnar_value(kinds, numbers, texts, offset, parsed.value);
+
+        const given = hostValue(cell);
+        const value = typeof given === "string" ? host_texts.add(row, given) : given;
+        if (value === null || typeof value !== "object") {
+          write_columnar_value(kinds, numbers, texts, offset, value);
+        } else if (value.kind === "formula") {
+          formulas.push([offset, value.src]);
         } else {
-          write_columnar_value(kinds, numbers, texts, offset, parsed);
+          write_error_wire(kinds, numbers, offset, value.error);
         }
       }
+
+      const unread = new UnreadTexts(column.type);
+      host_texts.read((row, value) => {
+        if (typeof value === "string") unread.note(value, row);
+        write_columnar_value(kinds, numbers, texts, base + row, value);
+      });
+      this.report_unread(meta, col, unread);
     }
 
     // Column-major, as the column block takes its text.
@@ -6314,35 +6299,6 @@ function consume_cell_snapshots(
   } finally {
     snapshot.free();
   }
-}
-
-/** Whether a data cell is the `{ value, style }` form rather than a bare value. */
-function is_styled_data_cell(
-  value: DataCell | undefined,
-): value is { value: CellValue; style?: CellStyle } {
-  return value !== null && typeof value === "object" && !("kind" in value) && "value" in value;
-}
-
-function data_cell_value(value: DataCell | undefined): CellScalar | CellValue | undefined {
-  return is_styled_data_cell(value) ? value.value : value;
-}
-
-function columnar_scalar(
-  value: CellScalar | CellValue | undefined,
-  type: CellFormat,
-): CellScalar | CellValue | undefined {
-  const unwrapped = data_cell_value(value);
-  if (unwrapped && typeof unwrapped === "object" && unwrapped.kind === "literal") {
-    return columnar_scalar(unwrapped.value, type);
-  }
-  // Host data is untyped at run time, and an unknown kind would load as a blank cell.
-  if (unwrapped && typeof unwrapped === "object" && (unwrapped.kind as string) === "ref") {
-    throw store_failure(
-      "invalid-argument",
-      errorMessage("store-reference-value-refused", `Sheetwrite: ${REFERENCE_VALUE_REFUSED}`),
-    );
-  }
-  return typeof unwrapped === "string" ? parseCellLiteralInput(unwrapped, type) : unwrapped;
 }
 
 /** The engine's number for the kind of a trial value: 0 blank, 1 number, 2 text, 3 logical. */

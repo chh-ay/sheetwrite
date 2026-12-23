@@ -4,7 +4,7 @@
  * use with its command (`data-validation-command.ts`).
  */
 
-import { parseDateInput } from "./date-serial.js";
+import { parseTypedNumber } from "./cell-input.js";
 import type { DialogHost } from "./dialog-host.js";
 import { h } from "./dom.js";
 import { dropdown } from "./dropdown.js";
@@ -80,21 +80,6 @@ function bound_labels(allow: Allow): { min: string; max: string; value: string }
   return { min: "Minimum", max: "Maximum", value: "Value" };
 }
 
-/** `h:mm`, `h:mm:ss` or either with AM/PM as a fraction of a day. */
-function parse_time_text(text: string): number | null {
-  const match = /^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AaPp][Mm])?$/.exec(text.trim());
-  if (!match) return null;
-  let hours = Number(match[1]);
-  const minutes = Number(match[2]);
-  const seconds = Number(match[3] ?? 0);
-  const half = match[4]?.toUpperCase();
-  if (half !== undefined && (hours < 1 || hours > 12)) return null;
-  if (half === "PM" && hours < 12) hours += 12;
-  if (half === "AM" && hours === 12) hours = 0;
-  if (hours > 23 || minutes > 59 || seconds > 59) return null;
-  return (hours * 3600 + minutes * 60 + seconds) / SECONDS_PER_DAY;
-}
-
 function time_text(fraction: number): string {
   const total = Math.round(fraction * SECONDS_PER_DAY) % SECONDS_PER_DAY;
   const hours = Math.floor(total / 3600);
@@ -120,13 +105,8 @@ function parse_operand(text: string, allow: Allow): DataValidationOperand | unde
   const trimmed = text.trim();
   if (trimmed.length > 1 && trimmed.startsWith("=")) return trimmed;
   if (trimmed === "") return undefined;
-  if (allow === "date") return parseDateInput(trimmed) ?? undefined;
-  if (allow === "time") {
-    const number = Number(trimmed);
-    return Number.isFinite(number) ? number : (parse_time_text(trimmed) ?? undefined);
-  }
-  const number = Number(trimmed);
-  if (!Number.isFinite(number)) return undefined;
+  const number = parseTypedNumber(trimmed, "general");
+  if (number === null) return undefined;
   if ((allow === "whole" || allow === "textLength") && !Number.isInteger(number)) return undefined;
   if (allow === "textLength" && number < 0) return undefined;
   return number;

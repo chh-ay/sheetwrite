@@ -99,14 +99,10 @@ impl std::fmt::Debug for Export {
 }
 
 impl Export {
-    /// `None` when the format table doesn't fit the sheet.
-    pub fn new(
-        store: &CellStore,
-        sheet: SheetHandle,
-        options: ExportOptions,
-        table: FormatTable,
-    ) -> Option<Self> {
-        let formats = FindFormats::new(store, sheet, table)?;
+    /// `None` when the format table isn't whole.
+    #[must_use]
+    pub fn new(sheet: SheetHandle, options: ExportOptions, table: FormatTable) -> Option<Self> {
+        let formats = FindFormats::new(sheet, table)?;
         let forms = formats
             .codes()
             .iter()

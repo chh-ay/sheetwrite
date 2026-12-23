@@ -10,8 +10,6 @@
 
 /** How packages/wasm/families.json describes one family. */
 interface FamilyRule {
-  /** The family's bit in the engine's resident and pending masks. */
-  bit: number;
   /** Rust module paths whose evaluator hooks and closures belong to the family. */
   paths: string[];
   /** Name patterns of entries the engine guards itself, such as `settle_pivots_family$`. */
@@ -27,6 +25,19 @@ interface FamilyRule {
 }
 
 export type FamilyRules = Record<string, FamilyRule>;
+
+/**
+ * Each family's bit in the engine's resident and pending masks: its place in
+ * families.json, so two families can't share one.
+ */
+export function familyBits(rules: FamilyRules): ReadonlyMap<string, number> {
+  const names = Object.keys(rules);
+  if (names.length > MASK_BITS) {
+    throw new Error(`families.json has ${names.length} families; the masks have ${MASK_BITS} bits`);
+  }
+
+  return new Map(names.map((name, place) => [name, place]));
+}
 
 interface CallGraph {
   defined: Set<string>;
@@ -44,6 +55,9 @@ export interface FamilyManifest {
   shared: Map<string, string[]>;
   copied: Map<string, string[]>;
 }
+
+/** The bits of the engine's family masks, two `u32`s. */
+const MASK_BITS = 32;
 
 const NODE_LINE = /^\s*"((?:[^"\\]|\\.)*)" \[style="([^"]*)"(?:, fillcolor="([^"]*)")?\];/u;
 const EDGE_LINE = /^\s*"((?:[^"\\]|\\.)*)" -> "((?:[^"\\]|\\.)*)"; \/\/ call/u;

@@ -12,6 +12,7 @@ import {
 } from "./engine.js";
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
+import { movedWithEngine, type PreparedMove } from "./moved-with-engine.js";
 import type { PreparedEngineMemoryRelease } from "./store/data-engine.js";
 import { liveStoreEngines } from "./store/engine-registry.js";
 
@@ -96,15 +97,23 @@ async function release(): Promise<EngineMemoryReleaseReport> {
   const previous = getEngine();
   const before = previous.getMemory().buffer.byteLength;
   const prepared: PreparedEngineMemoryRelease[] = [];
+  const prepared_others: PreparedMove[] = [];
   const engines = liveStoreEngines(owner);
+  const abort = (): void => {
+    for (const migration of [...prepared, ...prepared_others]) migration.abort();
+  };
 
   try {
     for (const engine of engines) {
       const migration = engine.prepareMemoryRelease(replacement);
       if (migration) prepared.push(migration);
     }
+    for (const holder of movedWithEngine()) {
+      const move = holder.prepareMove(replacement);
+      if (move) prepared_others.push(move);
+    }
   } catch (cause) {
-    for (const migration of prepared) migration.abort();
+    abort();
 
     replacement.retire();
 
@@ -130,7 +139,7 @@ async function release(): Promise<EngineMemoryReleaseReport> {
   const after = replacement.getMemory().buffer.byteLength;
 
   if (after > before) {
-    for (const migration of prepared) migration.abort();
+    abort();
     replacement.retire();
 
     return {
@@ -142,7 +151,7 @@ async function release(): Promise<EngineMemoryReleaseReport> {
   }
 
   // No await, callbacks, or fallible reconstruction inside the cutover.
-  for (const migration of prepared) migration.commit();
+  for (const migration of [...prepared, ...prepared_others]) migration.commit();
   replaceEngineInstance(replacement);
   previous.retire();
 

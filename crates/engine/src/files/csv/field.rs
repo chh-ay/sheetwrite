@@ -1,4 +1,6 @@
-use crate::eval::text_entry::{may_start_entry, read_entry, Conventions, Entry, EntryFormat};
+use crate::eval::text_entry::{
+    may_start_entry, read_entry, read_iso_date, Conventions, Entry, EntryFormat,
+};
 use crate::types::FormulaError;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,7 +46,9 @@ pub(crate) fn convert_typed(
 ) -> Option<FieldValue> {
     match column_type {
         ColumnType::Text => Some(FieldValue::Text),
-        ColumnType::Number => exact_number(text.trim_matches(' '), conventions)
+        ColumnType::Number => conventions
+            .read_common(text)
+            .or_else(|| exact_number(text.trim_matches(' '), conventions))
             .map(FieldValue::Entry)
             .or_else(|| {
                 read_entry(text, conventions)
@@ -60,6 +64,10 @@ pub(crate) fn convert_typed(
 /// Also `2024-01-02T03:04:05`, which Excel keeps as text.
 fn typed_date(text: &str, conventions: &Conventions) -> Option<Entry> {
     let trimmed = text.trim_matches(' ');
+    if let Some(entry) = read_iso_date(trimmed) {
+        return Some(entry);
+    }
+
     let entry = match trimmed.split_once('T') {
         Some((day, time)) if day.bytes().last().is_some_and(|last| last.is_ascii_digit()) => {
             read_entry(&format!("{day} {time}"), conventions)

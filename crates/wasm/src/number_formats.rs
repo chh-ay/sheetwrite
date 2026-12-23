@@ -47,6 +47,20 @@ impl NumberFormatter {
         Ok(self.0.read_entries(text, spans, locale, chosen_clock()?))
     }
 
+    /// Reads the texts of a column of numbers, or of dates with `holds_dates`:
+    /// two numbers for each, as [`Self::read_entries`] gives them.
+    #[wasm_bindgen(js_name = readColumn)]
+    pub fn read_column(
+        &self,
+        text: &str,
+        spans: &[u32],
+        holds_dates: bool,
+    ) -> Result<Vec<f64>, JsError> {
+        Ok(self
+            .0
+            .read_column(text, spans, holds_dates, chosen_clock()?))
+    }
+
     /// The number formats typed text can give a cell, empty for General.
     #[wasm_bindgen(js_name = entryFormats)]
     #[must_use]

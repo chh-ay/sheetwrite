@@ -1,3 +1,4 @@
+use crate::cells::TAKEN_BACK;
 use crate::transfer::{Reader, TransferResult, Writer};
 
 /// How a write changes its cell, and what recalculates after it.
@@ -15,13 +16,23 @@ pub(super) enum WriteMode {
     RangeEdit { revision: Option<u64> },
 }
 
+impl WriteMode {
+    /// `None` for a write that doesn't have to be saved.
+    pub(super) const fn revision(self) -> Option<u64> {
+        match self {
+            Self::Load | Self::PeerEdit => None,
+            Self::Edit { revision } | Self::RangeEdit { revision } => revision,
+        }
+    }
+}
+
 /// What runs on a store until [`super::CellStore::commit_sources`] ends it.
 #[derive(Clone, Copy, Debug, Default)]
 enum Running {
     #[default]
     Idle,
     /// All writes of the edit share its revision, by which the host confirms
-    /// that they are saved.
+    /// that they are saved. That of a rollback is [`TAKEN_BACK`].
     Edit { revision: u64 },
     /// `depth` loads, one inside the other. An edit can need cells that the engine
     /// doesn't hold yet: it loads them, and goes on when the load ends.
@@ -45,6 +56,13 @@ impl EditState {
         let revision = self.next_revision();
         self.running = Running::Edit { revision };
         revision
+    }
+
+    pub(super) const fn begin_rollback(&mut self) {
+        debug_assert!(self.is_idle(), "a rollback starts inside an edit or a load");
+        self.running = Running::Edit {
+            revision: TAKEN_BACK,
+        };
     }
 
     pub(super) const fn end_edit(&mut self) {

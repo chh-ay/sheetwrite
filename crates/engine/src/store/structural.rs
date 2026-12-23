@@ -246,7 +246,7 @@ impl CellStore {
             .retain_mut(|table| table.sheet != sheet || move_table(table, removed));
 
         let changed = self.cut_named_ranges(removed, sheet);
-        self.rebind_name_users(changed);
+        self.rebind_name_users(&changed);
         self.shift_pivots(sheet, removed);
         // Whole lines at the end tear no merge, so no object refuses.
         self.objects_follow([sheet; 2], ObjectMove::Shift(Shift::Lines(removed)));
@@ -295,7 +295,7 @@ impl CellStore {
             .retain_mut(|table| table.sheet != edited_sheet || move_table(table, shift));
 
         let changed = self.follow_lines_in_names(shift, edited_sheet);
-        self.rebind_name_users(changed);
+        self.rebind_name_users(&changed);
         self.graph.invalidate();
     }
 
@@ -312,9 +312,8 @@ impl CellStore {
             sheet.formulas.mark_all_dirty();
         }
 
-        let mut changed = Vec::new();
-        self.move_named_cells(edit, &mut changed);
-        self.rebind_name_users(changed);
+        let changed = self.move_named_cells(edit);
+        self.rebind_name_users(&changed);
     }
 }
 

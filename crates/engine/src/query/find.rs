@@ -7,14 +7,35 @@ pub(crate) mod formats;
 mod number_texts;
 mod scan;
 
-impl CellStore {
+/// What Find keeps between the searches of one store. The host holds one for
+/// each store, so that grids on one page can't change each other's.
+#[derive(Default)]
+pub struct FindSession {
+    /// The number formats of each searched sheet; none while the find bar is closed.
+    formats: Vec<formats::FindFormats>,
+    /// The number texts of the sheet the find bar searches.
+    texts: Option<number_texts::NumberTexts>,
+    /// The last scan's matches, so that a query that narrows it reads only them.
+    last_scan: Option<scan::FindMemo>,
+}
+
+impl std::fmt::Debug for FindSession {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("FindSession")
+            .finish_non_exhaustive()
+    }
+}
+
+impl FindSession {
     #[expect(
         clippy::too_many_arguments,
         clippy::fn_params_excessive_bools,
         reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn search(
-        &self,
+        &mut self,
+        store: &CellStore,
         sheet: u32,
         columns: &[u32],
         query: &str,
@@ -36,7 +57,7 @@ impl CellStore {
             return Vec::new();
         };
 
-        scan::search(self, handle, columns, &find)
+        scan::search(self, store, (handle, columns), &find)
     }
 }
 

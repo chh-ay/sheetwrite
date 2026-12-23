@@ -1,9 +1,9 @@
 {
-  "reason": "First load and primary: #2234's build in CI (570,663 B and 555,934 B) plus the 5,288 B that the next merge batch adds (the difference between two builds on one machine), most of it #2229: the engine reads what people type and paste, so that reader moved from the csv module into the first one, plus the fixed headroom of 2,048 B that pull requests share. The objects budget is #2196's. The xlsx budget is its 15,883 B with #2137, for the spelling of table references and the reading of old-style array constants, plus the headroom. The csv budget is its 35,242 B with #2210, for the preview of a CSV file and its warnings, plus about 200 B. The pivot budget is its 110,964 B with #2234, minus 103 B with the next merge batch, plus 500 B. The other budgets are those of #2136. A pull request doesn't edit this file; after each merge batch that used headroom, one pull request resets every budget and rewrites this reason.",
+  "reason": "First load and primary: #2252's build in CI (584,861 B and 569,210 B) plus the 3,223 B that the next merge batch adds (the difference between two builds on one machine), plus the fixed headroom of 2,048 B that pull requests share. The growth is mostly the count of moved cells near the limit of unsaved cells (#2244) and the links from names to their users (#2247). The other modules keep the budgets they had. The budgets of xlsxExport and xlsxImport are new: a build of #2249 (65,084 B and 89,421 B) plus the headroom.",
   "engine": {
-    "firstLoadBrotliBytes": 577999,
+    "firstLoadBrotliBytes": 590132,
     "modules": {
-      "primary": 563270,
+      "primary": 574481,
       "stats": 27472,
       "finance": 19164,
       "engineering": 15029,
@@ -15,11 +15,14 @@
       "database": 5508,
       "pivot": 111361,
       "xlsx": 17931,
-      "memory": 31881,
+      "memory": 39065,
       "dax": 55536,
       "forecast": 22219,
       "csv": 35450,
-      "objects": 117031
+      "objects": 117031,
+      "search": 12466,
+      "xlsxExport": 67132,
+      "xlsxImport": 91469
     }
   }
 }

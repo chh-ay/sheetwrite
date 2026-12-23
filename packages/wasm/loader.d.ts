@@ -111,6 +111,7 @@ export type EngineFamily =
   | "forecast"
   | "csv"
   | "objects"
+  | "search"
   | "xlsxImport"
   | "xlsxExport";
 

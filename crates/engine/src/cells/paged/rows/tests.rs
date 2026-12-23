@@ -1,5 +1,7 @@
 //! A coordinate model checks rows independently of page layout and directories.
 
+use std::collections::BTreeSet;
+
 use super::super::tests::{source, Residency};
 use super::super::{PagedStorage, SourceCell};
 use crate::slab_id::SlabId;
@@ -53,7 +55,7 @@ fn check(storage: &PagedStorage, columns: &ModelColumns) {
             "row {row} past the last column"
         );
     }
-    let mut dirty: Vec<(usize, usize)> = columns
+    let unsaved: BTreeSet<(usize, usize)> = columns
         .iter()
         .enumerate()
         .flat_map(|(column, cells)| {
@@ -63,12 +65,7 @@ fn check(storage: &PagedStorage, columns: &ModelColumns) {
             })
         })
         .collect();
-    dirty.sort_unstable();
-    let coordinates: Vec<f64> = dirty
-        .into_iter()
-        .flat_map(|(row, column)| [row as f64, column as f64])
-        .collect();
-    assert_eq!(storage.dirty_coordinates(), coordinates);
+    assert_eq!(storage.unsaved_places().collect::<BTreeSet<_>>(), unsaved);
     assert_eq!(
         storage.loaded_cells(),
         columns

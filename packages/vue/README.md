@@ -76,7 +76,7 @@ Omitted `renderer` and `"canvas"` are equivalent. Changing an explicit
 `wasmSource` after readiness preserves the Grid and retains the loader's
 first-source warning.
 
-Events are `grid-change`, `row-delta`, `viewport-change`, `selection-change`, `edit-begin`, `edit-commit`, `search`, `command-state-change`, `active-sheet-change`, `mutation-rejected`, `renderer-fallback`, `datasource-error`, `export-error`, `key-bindings-change`, `ready`, and `initialization-error`. Native DOM change/scroll listeners remain available on the host.
+Events are `grid-change`, `row-delta`, `viewport-change`, `selection-change`, `edit-begin`, `edit-commit`, `search`, `command-state-change`, `active-sheet-change`, `mutation-rejected`, `renderer-fallback`, `datasource-error`, `data-problem`, `export-error`, `key-bindings-change`, `ready`, and `initialization-error`. Native DOM change/scroll listeners remain available on the host.
 
 For vanilla/preload control, use `initSheetwrite()` and `createGrid()` from `@sheetwrite/core`. See [installation](https://www.sheetwrite.dev/docs/start/installation/), [Vue tutorial](https://www.sheetwrite.dev/docs/tutorials/excel-in-vue/), and [collaboration](https://www.sheetwrite.dev/docs/features/collaboration/).
 

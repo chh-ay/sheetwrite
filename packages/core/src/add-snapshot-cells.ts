@@ -11,6 +11,11 @@ export async function addSnapshotCells(
   cells: SnapshotCells,
 ): Promise<void> {
   const { snapshotCells: snapshot_cells } = await import("./xlsx-cell-snapshot.js");
-  const blocks = buildOnLentEngine(cells.cells.engine, () => snapshot_cells(snapshot, cells));
-  for (const [index, sheet] of snapshot.sheets.entries()) sheet.cells = blocks[index] ?? [];
+  const filled = buildOnLentEngine(cells.cells.engine, () => snapshot_cells(snapshot, cells));
+  for (const [index, sheet] of snapshot.sheets.entries()) {
+    const { cells: blocks = [], rowCount: row_count = 0, columns = [] } = filled[index] ?? {};
+    sheet.cells = blocks;
+    sheet.rowCount = Math.max(sheet.rowCount, row_count);
+    sheet.columns.push(...columns.slice(sheet.columns.length));
+  }
 }

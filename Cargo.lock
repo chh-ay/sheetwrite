@@ -392,6 +392,7 @@ dependencies = [
  "js-sys",
  "sheetwrite-base",
  "sheetwrite-delimited",
+ "sheetwrite-document",
  "sheetwrite-engine",
  "wasm-bindgen",
 ]

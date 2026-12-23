@@ -1,5 +1,6 @@
 //! Physical source cells, calculated slots, paging and borrowed read runs.
 
+use crate::convert::u32_from_usize;
 use crate::derived::{decode_cell, encode_cell};
 use crate::graph::DirtyRect;
 use crate::memory::{StoreMemoryStats, DENSE_KINDS, DENSE_PAYLOADS, DENSE_STYLES};
@@ -9,8 +10,11 @@ use crate::types::{
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
+pub(crate) use paged::UnsavedCell;
+pub(crate) use paged::TAKEN_BACK;
 use paged::{PagedCell, PagedStorage};
 
+mod filled;
 mod paged;
 mod run;
 mod structural;
@@ -171,7 +175,7 @@ pub(crate) const MAX_LOCAL_PAGED_CELLS: usize = 20_000_000;
 
 /// Each column with a cell in a chunk of rows takes a whole page, so one filled row of a local
 /// sheet costs this many cells at most.
-const LOCAL_CHUNK_CELLS_MAX: usize = 1 << 22;
+const LOCAL_CHUNK_CELLS_MAX: usize = 1 << 20;
 
 const fn local_chunk_rows(n_cols: usize) -> usize {
     let columns = if n_cols == 0 { 1 } else { n_cols };
@@ -349,12 +353,6 @@ pub(crate) fn values_changed() {
     VALUES_REVISION.fetch_add(1, Ordering::Relaxed);
 }
 
-fn count_set(kinds: &[u8], styles: &[u32]) -> usize {
-    let cells = kinds.iter().zip(styles);
-    let set = cells.filter(|(kind, style)| **kind != KIND_EMPTY || **style != 0);
-    set.count()
-}
-
 impl CellStorage {
     /// Visits every string id a payload holds. Paged storage visits whole
     /// clean pages, including rows that a dirty edit shadows, because
@@ -389,14 +387,6 @@ impl CellStorage {
         if let Some(paged) = &mut self.paged {
             paged.remap_payloads(remap_payload);
         }
-    }
-
-    /// How many cells of a sheet without edits have a value or a style.
-    pub(crate) fn count_set(&self) -> usize {
-        self.paged.as_ref().map_or_else(
-            || count_set(&self.kind, &self.style),
-            |paged| paged.count_set(),
-        )
     }
 
     /// Replaces each style id with the one `styles` has at its place; an id
@@ -789,20 +779,31 @@ impl CellStorage {
         }
     }
 
-    pub(crate) fn can_dirty_cell(&self, row: usize, column: usize) -> bool {
-        self.paged
-            .as_ref()
-            .is_none_or(|paged| paged.can_dirty_cell(row, column))
+    /// Whether a write with `revision` may leave the cell unsaved. `None` leaves none.
+    pub(crate) fn can_dirty_cell(&self, row: usize, column: usize, revision: Option<u64>) -> bool {
+        match (&self.paged, revision) {
+            (Some(paged), Some(edit)) => paged.can_dirty_cell(row, column, edit),
+            (None, _) | (_, None) => true,
+        }
     }
 
-    pub(crate) fn can_dirty_rect(&self, r0: usize, c0: usize, rows: usize, columns: usize) -> bool {
-        DirtyRect::of_block(r0, c0, rows, columns).is_none_or(|rect| self.can_dirty_rects(&[rect]))
+    /// As [`Self::can_dirty_cell`], for all cells of rectangles that may overlap.
+    pub(crate) fn can_dirty_rects(&self, rects: &[DirtyRect], revision: Option<u64>) -> bool {
+        match (&self.paged, revision) {
+            (Some(paged), Some(edit)) => paged.can_dirty_rects(rects, edit),
+            (None, _) | (_, None) => true,
+        }
     }
 
-    pub(crate) fn can_dirty_rects(&self, overlapping: &[DirtyRect]) -> bool {
-        self.paged
-            .as_ref()
-            .is_none_or(|paged| paged.can_dirty_rects(overlapping))
+    /// As [`Self::can_dirty_cell`], for a block.
+    pub(crate) fn can_dirty_rect(
+        &self,
+        (row, column): (usize, usize),
+        (rows, columns): (usize, usize),
+        revision: Option<u64>,
+    ) -> bool {
+        DirtyRect::of_block(row, column, rows, columns)
+            .is_none_or(|rect| self.can_dirty_rects(&[rect], revision))
     }
 
     /// Reserves the dirty overlay for every cell of `rect` under `revision`.
@@ -955,10 +956,25 @@ impl CellStorage {
         (!paged.local).then_some(paged.max_dirty_cells)
     }
 
-    pub(crate) fn dirty_coordinates(&self) -> Vec<f64> {
+    /// The cells that a data source hasn't saved yet, in no order.
+    pub(crate) fn unsaved_cells(&self) -> Vec<UnsavedCell> {
         self.paged
             .as_ref()
-            .map_or_else(Vec::new, |paged| paged.dirty_coordinates())
+            .map_or_else(Vec::new, |own| own.unsaved_cells())
+    }
+
+    pub(crate) fn restore_unsaved(&mut self, before: &[UnsavedCell]) {
+        if let Some(own) = &mut self.paged {
+            own.restore_unsaved(before);
+        }
+    }
+
+    /// The cells that a data source hasn't saved yet, in no order.
+    pub(crate) fn unsaved_places(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
+        let paged = self.paged.iter();
+        paged
+            .flat_map(|own| own.unsaved_places())
+            .map(|(row, column)| (u32_from_usize(row), u32_from_usize(column)))
     }
 
     pub(crate) fn mark_range_clean(

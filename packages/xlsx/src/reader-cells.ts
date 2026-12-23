@@ -15,6 +15,8 @@ import type { ParsedStyles } from "./styles.js";
 
 /** Rows times columns of one sheet that a store can hold. */
 const SHEET_CELLS_MAX = 20_000_000;
+/** The engine gives all sheets of a file together this many blank cells for spills. */
+const SPILL_CELLS_MAX = 2_000_000;
 
 /** The number of a link that the engine didn't read, as a file writes it: `[1]`. */
 const READS_LINK = /\[\d+\]/;
@@ -195,6 +197,14 @@ export function cellsForSnapshot(
     sheets: targets,
     styles: whole_styles(sheets, cells.formatCount(), styles),
     onProblem: ({ kind, name, cell, formula }) => {
+      if (kind === "spillRoom") {
+        emitWarning(context, {
+          code: "unsupported-feature",
+          message: `The result of a formula needs more than ${SPILL_CELLS_MAX} new cells and shows #SPILL!`,
+          sheet: name,
+        });
+      }
+
       if (kind !== "formula") return;
       emitWarning(context, {
         code: reads_outside(formula) ? "external-formula" : "formula-loss",

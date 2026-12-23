@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it } from "bun:test";
 
+import { releaseEngineMemory } from "../src/engine-memory.js";
 import { initSheetwrite } from "../src/grid.js";
 import { SearchController, type SearchControllerDeps } from "../src/search-controller.js";
 import { SheetwriteStore } from "../src/store.js";
@@ -32,15 +33,18 @@ const CELL_FORMATS = [
  * `cell_formats` on two single cells, words in the percent column, and a
  * formula in the amount column.
  */
-function make_store(cell_formats: readonly [string, string] = CELL_FORMATS[0]): SheetwriteStore {
+function make_store(
+  cell_formats: readonly [string, string] = CELL_FORMATS[0],
+  rows = ROWS,
+): SheetwriteStore {
   const words = ["apple", "n/a", "Item 12", "15%", "1/15"];
   const columns = {
-    name: Array.from({ length: ROWS }, (_, row) => words[row % words.length]!),
-    share: Array.from({ length: ROWS }, (_, row) =>
+    name: Array.from({ length: rows }, (_, row) => words[row % words.length]!),
+    share: Array.from({ length: rows }, (_, row) =>
       row % 97 === 0 ? "n/a" : ((row * 37) % 1000) / 1000,
     ),
-    amount: Array.from({ length: ROWS }, (_, row) => (row * 7919) / 100),
-    plain: Array.from({ length: ROWS }, (_, row) => row * 3),
+    amount: Array.from({ length: rows }, (_, row) => (row * 7919) / 100),
+    plain: Array.from({ length: rows }, (_, row) => row * 3),
   };
   const workbook: Workbook = {
     activeSheet: SHEET,
@@ -48,7 +52,7 @@ function make_store(cell_formats: readonly [string, string] = CELL_FORMATS[0]): 
       {
         id: SHEET,
         name: "Find",
-        rowCount: ROWS,
+        rowCount: rows,
         columns: [
           { key: "name", header: "Name", type: "text" },
           { key: "share", header: "Share", type: "general", numberFormat: "0.0%" },
@@ -58,12 +62,12 @@ function make_store(cell_formats: readonly [string, string] = CELL_FORMATS[0]): 
       },
     ],
   } as Workbook;
-  const store = new SheetwriteStore(workbook, { rowCount: ROWS, columns });
+  const store = new SheetwriteStore(workbook, { rowCount: rows, columns });
   stores.push(store);
   store.applyTransaction({
     patches: [
       style_patch(5, 3, cell_formats[0]),
-      style_patch(9_000, 3, cell_formats[1]),
+      style_patch(Math.min(9_000, rows - 1), 3, cell_formats[1]),
       {
         op: "set",
         addr: { sheet: SHEET, row: 4, col: 2 },
@@ -177,6 +181,8 @@ describe("Find session texts", () => {
         controller.closeSession();
       }
     },
+    // It takes 4 of Bun's 5 seconds in CI's coverage job.
+    30_000,
   );
 
   /**
@@ -209,5 +215,80 @@ describe("Find session texts", () => {
     expect(every_search(controller, "values")).toEqual(cold);
     prefill();
     expect(every_search(controller, "values")).toEqual(cold);
+  });
+});
+
+/** Changes some numbers of `store`, so that its cells differ from another store's. */
+function change_numbers(store: SheetwriteStore): SheetwriteStore {
+  const patches = Array.from({ length: 40 }, (_, row): DocumentOp => {
+    const value = { kind: "literal", value: row * 12.5 } as const;
+    return { op: "set", addr: { sheet: SHEET, row: row + 1, col: 2 }, value };
+  });
+  store.applyTransaction({ patches });
+  return store;
+}
+
+describe("Find with two grids", () => {
+  const look_in = "values";
+  /** A few rows show the same faults, and the reference search reads each cell in JavaScript. */
+  const small_store = (cell_formats?: readonly [string, string]) => make_store(cell_formats, 300);
+  const cold_search = (store: SheetwriteStore) =>
+    every_search(controller_of(store, false).controller, look_in);
+
+  it("keeps each store's number formats while both are searched in turn", () => {
+    const first = controller_of(small_store(CELL_FORMATS[0])).controller;
+    const second = controller_of(change_numbers(small_store(CELL_FORMATS[1]))).controller;
+    const cold = [
+      cold_search(small_store(CELL_FORMATS[0])),
+      cold_search(change_numbers(small_store(CELL_FORMATS[1]))),
+    ];
+
+    for (let turn = 0; turn < 2; turn++) {
+      expect(every_search(first, look_in)).toEqual(cold[0]!);
+      expect(every_search(second, look_in)).toEqual(cold[1]!);
+    }
+  });
+
+  it("writes each store's texts from its own cells", () => {
+    const first = controller_of(small_store());
+    const second = controller_of(change_numbers(small_store()));
+    const cold = [cold_search(small_store()), cold_search(change_numbers(small_store()))];
+    for (const { controller } of [first, second]) {
+      controller.search("", { lookIn: look_in });
+      controller.openSession();
+    }
+
+    first.prefill();
+    expect(every_search(second.controller, look_in)).toEqual(cold[1]!);
+
+    second.prefill();
+    first.controller.closeSession();
+    expect(every_search(second.controller, look_in)).toEqual(cold[1]!);
+    expect(every_search(first.controller, look_in)).toEqual(cold[0]!);
+  });
+
+  it("finds formatted numbers after another grid on the same store closes Find", () => {
+    const store = small_store();
+    const [open, closing] = [controller_of(store), controller_of(store)];
+    const cold = cold_search(small_store());
+    for (const { controller, prefill } of [open, closing]) {
+      controller.search("", { lookIn: look_in });
+      controller.openSession();
+      prefill();
+      expect(every_search(controller, look_in)).toEqual(cold);
+    }
+
+    closing.controller.closeSession();
+    expect(every_search(open.controller, look_in)).toEqual(cold);
+  });
+
+  it("finds formatted numbers after the engine moves to fresh memory", async () => {
+    const { controller } = controller_of(small_store());
+    const cold = cold_search(small_store());
+    expect(every_search(controller, look_in)).toEqual(cold);
+
+    await releaseEngineMemory();
+
+    expect(every_search(controller, look_in)).toEqual(cold);
   });
 });
