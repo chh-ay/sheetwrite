@@ -315,7 +315,8 @@ Never acknowledge or discard a conflicted mutation implicitly. First call
 `sync.recoverConflict()`. It recovers on the live Grid, without a reload, when
 the server returns `operationsSinceBase`, the pending work and the server
 versions it did not see change different cells and sheets, and neither side
-inserts, deletes, or moves rows or columns. It applies the missed versions,
+inserts, deletes, or moves rows or columns. Rows and columns that an edit only
+needed as room, such as those below a paste, don't count. It applies the missed versions,
 moves the queue onto the server head, and emits `recovered`; call
 `sync.flush()` to resend:
 
