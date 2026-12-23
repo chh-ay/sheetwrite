@@ -8,9 +8,8 @@ use super::made_changes::MadeChanges;
 use super::room::UnsavedLimit;
 use super::structural_changes::{is_structural, moves_cells};
 use crate::eval::RandomSource;
+use crate::formula_slots::{FormulaId, SavedFormula};
 use crate::graph::DirtyState;
-use crate::spill::SpillState;
-use crate::store::pivots::shown::ShownPivot;
 use crate::store::CellStore;
 use crate::types::AbsCellKey;
 
@@ -29,25 +28,24 @@ pub struct ChangesInSteps<'s> {
 
 struct UndoOfStep {
     changes: Vec<Change>,
+    /// The formulas that the step changed or removed, as they were.
+    formulas: Vec<SavedFormula>,
     /// For a step that moved cells.
     carried: Option<CarriedAlong>,
 }
 
-/// What the changes back don't restore. The cells note their results themselves.
+/// What the changes back don't restore. Cells, spills and pivots note their old state
+/// themselves when it changes, so that an edit doesn't pay for all of them.
 struct BeforeSteps {
-    sheets: Vec<SheetBefore>,
+    /// Of each sheet, the cells that waited for a calculation already. The edit
+    /// calculates them, so there are never more than it has to do.
+    waiting: Vec<DirtyState>,
     circular: Vec<AbsCellKey>,
+    spill_loops: Vec<Vec<AbsCellKey>>,
     circular_revision: u32,
-    pivots: Vec<ShownPivot>,
     volatile_serial: f64,
     random_state: u64,
     spill_holder_changes: Vec<u32>,
-}
-
-struct SheetBefore {
-    spill: SpillState,
-    /// Cells that waited for a calculation already.
-    waiting: DirtyState,
 }
 
 impl CellStore {
@@ -57,6 +55,10 @@ impl CellStore {
         self.keep_unsaved_cells();
         for sheet in &mut self.sheets {
             sheet.cells.note_replaced_results();
+            sheet.spill.note_changes();
+        }
+        if let Some(registry) = self.pivots.as_deref_mut() {
+            registry.note_changes();
         }
 
         // Its writes pass the limit of unsaved cells, which is asked at the end.
@@ -108,23 +110,39 @@ impl ChangesInSteps<'_> {
     /// Makes changes that are all checked before the first one, or one that is made
     /// alone.
     fn make_run(&mut self, run: &[Change]) -> Result<UndoOfStep, ChangeRefusal> {
-        if let [change] = run {
-            if is_structural(change) {
-                self.store.note_results_before_move(change);
-                let carried = moves_cells(change).then(|| CarriedAlong::of(self.store));
-                let changes = self.store.make_structural_change(change)?;
-                return Ok(UndoOfStep { changes, carried });
-            }
-        }
+        let moved = match run {
+            [change] if is_structural(change) => Some(change),
+            _ => None,
+        };
+        let carried = moved
+            .filter(|change| moves_cells(change))
+            .map(|_| CarriedAlong::of(self.store));
 
-        let checked = self.store.checked(run, UnsavedLimit::OfWholeEdit)?;
+        self.store.formula_slots.begin_saving();
+        let made = match moved {
+            Some(change) => self.make_alone(change),
+            None => self.write_all(run),
+        };
+        let formulas = self.store.formula_slots.end_saving();
+
+        Ok(UndoOfStep {
+            changes: made?,
+            formulas,
+            carried,
+        })
+    }
+
+    fn make_alone(&mut self, change: &Change) -> Result<Vec<Change>, ChangeRefusal> {
+        self.store.note_results_before_move(change);
+        self.store.make_structural_change(change)
+    }
+
+    fn write_all(&mut self, changes: &[Change]) -> Result<Vec<Change>, ChangeRefusal> {
+        let checked = self.store.checked(changes, UnsavedLimit::OfWholeEdit)?;
         let undo = self.store.changes_back(&checked)?;
         self.store.note_results_of(&checked);
         self.store.write_checked(&checked, self.revision)?;
-        Ok(UndoOfStep {
-            changes: undo,
-            carried: None,
-        })
+        Ok(undo)
     }
 
     fn take_back_to(&mut self, step_count: usize) {
@@ -133,6 +151,9 @@ impl ChangesInSteps<'_> {
             if let Some(carried) = step.carried {
                 carried.restore(self.store);
             }
+
+            // In place of what the way back made of them.
+            self.store.restore_formulas(step.formulas);
         }
     }
 
@@ -200,6 +221,10 @@ impl Drop for ChangesInSteps<'_> {
         self.take_back_to(0);
         for sheet in &mut self.store.sheets {
             sheet.cells.restore_replaced_results();
+            sheet.spill.restore_changes();
+        }
+        if let Some(registry) = self.store.pivots.as_deref_mut() {
+            registry.restore_changes();
         }
         before.restore(self.store);
         self.store.restore_unsaved_cells();
@@ -209,25 +234,27 @@ impl Drop for ChangesInSteps<'_> {
 
 impl BeforeSteps {
     fn of(store: &CellStore) -> Self {
+        let sheets = store.sheets.iter();
         let circular = store.circular.formulas().ids();
+        let places = |ids: &[FormulaId]| {
+            let found = ids
+                .iter()
+                .filter_map(|&id| store.formula_slots.location(id));
+            found.collect()
+        };
 
         Self {
-            sheets: store
-                .sheets
-                .iter()
-                .map(|sheet| SheetBefore {
-                    spill: sheet.spill.clone(),
-                    waiting: sheet.formulas.dirty().clone(),
-                })
-                .collect(),
+            waiting: sheets.map(|sheet| sheet.formulas.dirty().clone()).collect(),
             circular: circular
                 .filter_map(|id| store.formula_slots.location(id))
                 .collect(),
+            spill_loops: store
+                .circular
+                .spill_loops()
+                .iter()
+                .map(|ids| places(ids))
+                .collect(),
             circular_revision: store.circular.revision(),
-            pivots: store
-                .pivots
-                .as_deref()
-                .map_or_else(Vec::new, |registry| registry.shown()),
             volatile_serial: store.volatile_serial,
             random_state: store.random.state(),
             spill_holder_changes: store.spill_holder_changes.clone(),
@@ -235,20 +262,20 @@ impl BeforeSteps {
     }
 
     fn restore(self, store: &mut CellStore) {
-        for (sheet, before) in store.sheets.iter_mut().zip(self.sheets) {
-            sheet.spill = before.spill;
-            sheet.formulas.set_dirty(before.waiting);
+        for (sheet, waiting) in store.sheets.iter_mut().zip(self.waiting) {
+            sheet.formulas.set_dirty(waiting);
         }
 
         // A formula that was put back has a new id.
         let sheets = &store.sheets;
-        let places = self.circular.into_iter();
-        let ids = places.filter_map(|key| sheets[key.sheet].formulas.id(key.local()));
-        store.circular.restore(ids, self.circular_revision);
+        let id_at = |key: AbsCellKey| sheets[key.sheet].formulas.id(key.local());
+        let ids = self.circular.into_iter().filter_map(id_at);
+        let loops = self.spill_loops.into_iter();
+        let spill_loops = loops.map(|places| places.into_iter().filter_map(id_at).collect());
+        store
+            .circular
+            .restore(ids, spill_loops.collect(), self.circular_revision);
 
-        if let Some(registry) = store.pivots.as_deref_mut() {
-            registry.restore(self.pivots);
-        }
         store.volatile_serial = self.volatile_serial;
         store.random = RandomSource::from_state(self.random_state);
         store.spill_holder_changes = self.spill_holder_changes;

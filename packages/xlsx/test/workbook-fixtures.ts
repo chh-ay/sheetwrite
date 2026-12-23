@@ -42,16 +42,15 @@ export function block(
   };
 }
 
-export function columns(count: number, type: Column["type"] = "text"): Column[] {
+export function columns(count: number): Column[] {
   return Array.from({ length: count }, (_, index) => ({
     key: `c${index}`,
     header: `C${index}`,
     width: 80,
-    type,
   }));
 }
 
-/** A worksheet holding `rows` from A1, with one text column per grid column. */
+/** A worksheet holding `rows` from A1, with one column per grid column. */
 export function sheet(
   id: string,
   name: string,

@@ -1,8 +1,10 @@
-use sheetwrite_base::{Axis, LineMove, LineShift, Lines, Shift};
-use sheetwrite_document::{Change, ChangeRefusal, SheetId, Undo};
+use sheetwrite_base::{Area, Axis, Cut, LineMove, LineShift, Lines, Shift};
+use sheetwrite_document::{Change, ChangeRefusal, RowOrder, SheetArea, SheetId, Undo};
 
 use crate::sheet_handle::SheetHandle;
-use crate::store::edits::made_changes::tests::{random_change, store, Random, COLUMNS, ROWS};
+use crate::store::edits::made_changes::tests::{
+    at, index, random_change, store, Random, COLUMNS, ROWS,
+};
 use crate::store::edits::whole_store::whole_store;
 use crate::store::pivot_tests::{fixture, install, SUM};
 use crate::store::CellStore;
@@ -19,7 +21,7 @@ const OBJECTS: &str = r#"[
 ]"#;
 
 /// A sheet with the formulas that a move changes, and another one that reads it.
-fn two_sheets() -> CellStore {
+pub(super) fn two_sheets() -> CellStore {
     let mut store = store(None);
     let other = store.add_sheet(COLUMNS, ROWS);
     store.set_sheet_name(other, "s2", "Other");
@@ -40,7 +42,7 @@ fn two_sheets() -> CellStore {
 
 /// [`two_sheets`] with a table and names that a removal can cut, and formulas that
 /// read them. The undo of an edit leaves these to their owner.
-fn with_names_and_a_table() -> CellStore {
+pub(super) fn with_names_and_a_table() -> CellStore {
     let mut store = two_sheets();
     let columns = [("c1", "Item"), ("c2", "Amount")];
     assert!(set_header_table(
@@ -69,7 +71,7 @@ fn with_names_and_a_table() -> CellStore {
 }
 
 /// A pivot on the second sheet that reads the first one.
-fn with_a_pivot() -> CellStore {
+pub(super) fn with_a_pivot() -> CellStore {
     const SOURCE_ROWS: usize = 12;
     let (mut store, source, output) = fixture(SOURCE_ROWS);
     store.set_sheet_name(source, "s1", "Data");
@@ -79,7 +81,7 @@ fn with_a_pivot() -> CellStore {
 }
 
 /// All cells of all sheets, however many they are now, and the objects.
-fn everything(store: &CellStore) -> Vec<String> {
+pub(super) fn everything(store: &CellStore) -> Vec<String> {
     let objects = ["note", "merge", "protectedRange"]
         .map(|object_type| format!("{:?}", store.sheet_objects(0, object_type)));
     let sheets = store.sheets.iter().zip(0..);
@@ -109,7 +111,11 @@ fn everything(store: &CellStore) -> Vec<String> {
 /// Without the random number, which every edit changes.
 fn repeatable(store: &CellStore) -> Vec<String> {
     let mut cells = everything(store);
-    cells.retain(|cell| !cell.starts_with("1 2,0 "));
+    for cell in &mut cells {
+        if let Some(formula) = cell.find("=RAND()") {
+            cell.truncate(formula);
+        }
+    }
     cells
 }
 
@@ -117,7 +123,7 @@ fn shift_of(shift: LineShift) -> Change {
     shift_on("s1", shift)
 }
 
-fn shift_on(sheet: &str, shift: LineShift) -> Change {
+pub(super) fn shift_on(sheet: &str, shift: LineShift) -> Change {
     Change::Shift {
         sheet: SheetId::new(sheet).unwrap(),
         shift: Shift::Lines(shift),
@@ -125,7 +131,7 @@ fn shift_on(sheet: &str, shift: LineShift) -> Change {
 }
 
 /// Lines that the sheet has, inserted, removed or moved.
-fn random_line_shift(random: &mut Random, store: &CellStore, sheet: u32) -> LineShift {
+pub(super) fn random_line_shift(random: &mut Random, store: &CellStore, sheet: u32) -> LineShift {
     let cells = &store.sheets[SheetHandle::from_raw(sheet)].cells;
     let (axis, line_count) = if random.below(2) == 0 {
         (Axis::Row, cells.row_count())
@@ -272,6 +278,114 @@ fn an_edit_of_cells_and_moves_is_undone_as_one_and_taken_back_whole() {
         took_back_after_refusal > 0,
         "some lists are refused halfway"
     );
+}
+
+/// Rows in another order, or cells cut to another place, perhaps on the other sheet.
+pub(super) fn random_sort_or_cut(random: &mut Random, store: &CellStore) -> Change {
+    let sheet_ids = ["s1", "s2"].map(|id| SheetId::new(id).unwrap());
+    let from = random.below(2);
+    let cells = &store.sheets[from].cells;
+    let size = (cells.row_count(), cells.n_cols());
+    let (row, column) = (random.below(size.0), random.below(size.1));
+    let rows = 1 + random.below((size.0 - row).min(4));
+    let columns = 1 + random.below((size.1 - column).min(3));
+    let area = Area::new(at(row, column), at(row + rows - 1, column + columns - 1));
+
+    if random.below(3) == 0 {
+        let mut order: Vec<_> = (0..index(rows)).collect();
+        for last in (1..rows).rev() {
+            order.swap(last, random.below(last + 1));
+        }
+        return Change::Permute {
+            area: SheetArea {
+                sheet_id: sheet_ids[from].clone(),
+                area,
+            },
+            order: RowOrder::from_permutation(order).unwrap(),
+        };
+    }
+
+    let to = random.below(2);
+    let target = &store.sheets[to].cells;
+    let first = at(
+        random.below(target.row_count().saturating_sub(rows) + 1),
+        random.below(target.n_cols().saturating_sub(columns) + 1),
+    );
+    let cut = Cut::new(area, first).unwrap();
+    if from == to {
+        Change::Shift {
+            sheet: sheet_ids[from].clone(),
+            shift: Shift::Cut(cut),
+        }
+    } else {
+        Change::CutToSheet {
+            source: sheet_ids[from].clone(),
+            target: sheet_ids[to].clone(),
+            cut,
+        }
+    }
+}
+
+#[test]
+fn undo_and_redo_of_sorts_and_cuts_lead_back_and_forth() {
+    let mut made_count = 0;
+    for seed in 1..=STORIES {
+        let mut random = Random(seed);
+        let mut store = two_sheets();
+        // Cuts take the random number into ranges that others read.
+        store.set_number(1, 2, 0, 1.0, 0);
+        let mut states = vec![repeatable(&store)];
+        let mut undos: Vec<Undo> = Vec::new();
+        for _ in 0..4 {
+            let change = random_sort_or_cut(&mut random, &store);
+            let before = whole_store(&store);
+            match store.make_changes(std::slice::from_ref(&change)) {
+                Ok(made) => {
+                    undos.push(made.undo);
+                    states.push(repeatable(&store));
+                }
+                // It would tear a merge apart, for example.
+                Err(_) => assert_eq!(whole_store(&store), before, "{change:?} in {seed}"),
+            }
+        }
+        made_count += undos.len();
+
+        let mut redos = Vec::new();
+        for (undo, before) in undos.iter().zip(&states).rev() {
+            redos.push(store.make_changes(undo.changes()).unwrap().undo);
+            assert_eq!(&repeatable(&store), before, "undo in story {seed}");
+        }
+        for (redo, after) in redos.iter().rev().zip(&states[1..]) {
+            store.make_changes(redo.changes()).unwrap();
+            assert_eq!(&repeatable(&store), after, "redo in story {seed}");
+        }
+    }
+    assert!(made_count > 1_000, "most of them are made: {made_count}");
+}
+
+#[test]
+fn sorts_and_cuts_that_are_taken_back_leave_everything_as_it_was() {
+    for seed in 1..=STORIES {
+        take_sorts_and_cuts_back(two_sheets(), seed);
+        take_sorts_and_cuts_back(with_names_and_a_table(), seed);
+        take_sorts_and_cuts_back(with_a_pivot(), seed);
+    }
+}
+
+fn take_sorts_and_cuts_back(mut store: CellStore, seed: u64) {
+    let mut random = Random(seed);
+    let before = whole_store(&store);
+
+    let mut steps = store.changes_in_steps();
+    for _ in 0..3 {
+        let change = random_sort_or_cut(&mut random, steps.store());
+        let _is_refused = steps.make(&[change]).is_err();
+        if random.below(2) == 0 {
+            let _calculated = steps.calculated_store();
+        }
+    }
+    steps.take_back();
+    assert_eq!(whole_store(&store), before, "story {seed}");
 }
 
 #[test]

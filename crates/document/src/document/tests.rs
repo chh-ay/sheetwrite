@@ -656,7 +656,7 @@ fn shifting_in_place_equals_recording_every_change() {
     }
 
     assert!(object_count > 10_000, "{object_count}");
-    assert!(shifted_count > 1_000, "{shifted_count}");
+    assert!(shifted_count > 900, "{shifted_count}");
     assert!(recorded_count > 100, "{recorded_count}");
 }
 

@@ -163,7 +163,7 @@ describe("engine failure", () => {
     expect_engine_failed(stop_through(stopped));
     expect_engine_failed(caught(() => stopped.applyTransaction({ patches: [set_text("again")] })));
     expect_engine_failed(caught(() => stopped.recalculateVolatile()));
-    expect_engine_failed(caught(() => stopped.loadPage("s1", 0, [], [])));
+    expect_engine_failed(caught(() => stopped.loadPage("s1", { start: 0, columns: [], rows: [] })));
     expect(() => createGrid(mountHost(), { workbook: makeWorkbook(5) })).toThrow(
       expect.objectContaining({ code: "initialization-required" }),
     );

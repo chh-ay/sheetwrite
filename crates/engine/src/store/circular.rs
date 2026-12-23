@@ -86,6 +86,50 @@ impl Circular {
         self.count_change();
     }
 
+    /// Its formulas are named by their cells: one that was put back has a new id.
+    #[cfg(test)]
+    pub(crate) fn described(
+        &self,
+        place: impl Fn(FormulaId) -> Option<AbsCellKey> + Copy,
+    ) -> String {
+        let Self {
+            limits,
+            formulas,
+            spill_loops,
+            revision,
+            keeps_values,
+        } = self;
+        let mut places: Vec<_> = formulas.ids().filter_map(place).collect();
+        places.sort_unstable_by_key(|at| (at.sheet, at.row, at.column));
+        let loops: Vec<Vec<_>> = spill_loops
+            .iter()
+            .map(|ids| ids.iter().map(|&id| place(id)).collect())
+            .collect();
+        let own_limits = limits
+            .as_deref()
+            .map(|own| (own.max_iterations(), own.max_change()));
+        format!("circular {own_limits:?} {places:?} {loops:?} {revision} {keeps_values}")
+    }
+
+    pub(crate) const fn revision(&self) -> u32 {
+        self.revision
+    }
+
+    /// Back to what the host has seen with this revision.
+    pub(crate) fn restore(
+        &mut self,
+        ids: impl Iterator<Item = FormulaId>,
+        spill_loops: Vec<Vec<FormulaId>>,
+        revision: u32,
+    ) {
+        self.formulas = FormulaBits::default();
+        for id in ids {
+            self.formulas.insert(id);
+        }
+        self.spill_loops = spill_loops;
+        self.revision = revision;
+    }
+
     pub(crate) fn spill_loops(&self) -> &[Vec<FormulaId>] {
         &self.spill_loops
     }
@@ -106,19 +150,6 @@ impl Circular {
             self.count_change();
         }
         std::mem::take(&mut self.spill_loops)
-    }
-
-    pub(crate) const fn revision(&self) -> u32 {
-        self.revision
-    }
-
-    /// Back to a set that the host has seen with this revision.
-    pub(crate) fn restore(&mut self, ids: impl Iterator<Item = FormulaId>, revision: u32) {
-        self.formulas = FormulaBits::default();
-        for id in ids {
-            self.formulas.insert(id);
-        }
-        self.revision = revision;
     }
 
     /// Whether the running pass keeps the value each circular formula holds

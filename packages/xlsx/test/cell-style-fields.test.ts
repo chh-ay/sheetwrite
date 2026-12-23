@@ -223,7 +223,7 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
       const bytes = await backend.toXlsxWorkbook(
         book([
           sheet("s", "Prices", [], {
-            columns: [{ key: "a", header: "A", width: 100, type: "number", cellStyle: style }],
+            columns: [{ key: "a", header: "A", width: 100, cellStyle: style }],
             cells: [cells],
             conditionalFormats: [
               {

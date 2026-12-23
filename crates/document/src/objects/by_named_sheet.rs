@@ -7,6 +7,7 @@ use sheetwrite_base::CellPos;
 
 use super::ObjectList;
 use crate::areas::Areas;
+use crate::defined_name::NameTarget;
 use crate::formula::{FormulaReferences, ReferenceFromCell};
 use crate::ids::{ObjectId, ObjectScope, SheetId};
 use crate::object::change::ObjectKey;
@@ -42,7 +43,7 @@ struct ReadObject {
 }
 
 /// Whether the objects of this type can only be changed by edits of their own
-/// sheet and of those that they name in a formula, a link or a name.
+/// sheet and of those that they name in a formula or a name.
 pub(super) const fn is_found_by_sheet(object_type: ObjectType) -> bool {
     matches!(
         object_type,
@@ -62,8 +63,7 @@ pub(super) const fn is_found_by_sheet(object_type: ObjectType) -> bool {
 pub(super) const fn can_name_sheets(object_type: ObjectType) -> bool {
     matches!(
         object_type,
-        ObjectType::Link
-            | ObjectType::ProtectedRange
+        ObjectType::ProtectedRange
             | ObjectType::ValidationRule
             | ObjectType::ConditionalFormat
             | ObjectType::DefinedName
@@ -243,8 +243,10 @@ impl ReadObject {
         for reference in references.iter().flat_map(|all| all.iter().flatten()) {
             reference.sheet_id.iter().for_each(&mut add);
         }
-        if let Some(cells) = object.target() {
-            add(&cells.sheet_id);
+        if let DocumentObject::DefinedName(name) = object {
+            if let NameTarget::Cells(cells) = &name.target {
+                add(&cells.sheet_id);
+            }
         }
 
         Self {
@@ -260,7 +262,10 @@ const fn list_of((named, key): &(SheetId, ObjectKey)) -> (&SheetId, &ObjectScope
     (named, &key.scope, key.object_type)
 }
 
-fn references_of(object: &DocumentObject, formulas: &dyn FormulaReferences) -> ObjectReferences {
+pub(crate) fn references_of(
+    object: &DocumentObject,
+    formulas: &dyn FormulaReferences,
+) -> ObjectReferences {
     let written_for = if let DocumentObject::ProtectedRange(range) = object {
         range.areas.first_cell()
     } else {

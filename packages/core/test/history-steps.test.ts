@@ -50,7 +50,7 @@ function open_document() {
         id: SHEET,
         name: "A",
         rowCount: ROWS,
-        columns: [{ key: "value", header: "Value", width: 80, type: "number" }],
+        columns: [{ key: "value", header: "Value", width: 80 }],
       },
     ],
   });
@@ -306,9 +306,7 @@ describe("undo and redo step by step", () => {
     const addr = { sheet: SHEET, row: 0, col: 0 };
     edit({ op: "set", addr, value: { kind: "formula", src: "=Late!A1" } });
     edit(type_number(0, 40));
-    const columns: Sheet["columns"] = [
-      { key: "value", header: "Value", width: 80, type: "number" },
-    ];
+    const columns: Sheet["columns"] = [{ key: "value", header: "Value", width: 80 }];
     const sheet = { id: "late", name: "Late", order: 1, rowCount: 3, columns, cells: [] };
     edit({ op: "addSheet", sheet });
     peer_edits(peer);

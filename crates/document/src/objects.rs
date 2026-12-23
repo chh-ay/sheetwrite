@@ -15,6 +15,7 @@ use by_named_sheet::{can_name_sheets, is_found_by_sheet, ObjectsByNamedSheet};
 use by_row::ObjectsByRow;
 
 pub(crate) use by_name::name_in_formulas;
+pub(crate) use by_named_sheet::references_of;
 pub(crate) use by_named_sheet::ObjectReferences;
 pub(crate) use by_row::exclusive_area;
 
@@ -283,10 +284,10 @@ impl ObjectList {
     fn shift(&mut self, edit: &LineEdit, concerned: &Concerned) -> bool {
         let mut is_changed = false;
         let mut shift = |object: &mut SharedObject| {
-            if let Shifted::To(places) = object.shifted(&self.scope, edit) {
+            if let Shifted::To(place) = object.shifted(&self.scope, edit) {
                 // It holds the objects too, and each would be copied.
                 self.by_row = None;
-                object.to_mut().shift_to(places);
+                object.to_mut().shift_to(place);
                 is_changed = true;
             }
         };

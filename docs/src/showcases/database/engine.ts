@@ -318,8 +318,8 @@ function make_tight_limit_snapshot() {
         order: 0,
         rowCount: 1,
         columns: [
-          { key: "receipt", header: "Invoice audit receipt", width: 320, type: "text" },
-          { key: "note", header: "Review note", width: 200, type: "text" },
+          { key: "receipt", header: "Invoice audit receipt", width: 320 },
+          { key: "note", header: "Review note", width: 200 },
         ],
         cells: [
           {

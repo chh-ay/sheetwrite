@@ -11,7 +11,7 @@ beforeAll(async () => {
 });
 
 const [ROWS, COLUMNS] = [10, 4];
-const column = (key: string) => ({ key, header: key, width: 80, type: "general" as const });
+const column = (key: string) => ({ key, header: key, width: 80 });
 const at = (row: number, col: number) => ({ sheet: "a", row, col });
 const area = (r0: number, c0: number, r1: number, c1: number): Range => ({
   sheet: "a",

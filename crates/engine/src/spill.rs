@@ -5,6 +5,9 @@
 //! sheet's calculated slots, so every output write and removal goes through
 //! [`CellStorage`]; this module decides which cells a spill may own.
 
+mod before_edit;
+
+use before_edit::SpillsBeforeEdit;
 use rustc_hash::FxHashMap;
 
 use crate::calc::SHEET_COLS;
@@ -238,7 +241,7 @@ impl OwnedRun {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 struct ColumnRuns {
     column: u32,
     runs: Vec<OwnedRun>,
@@ -251,7 +254,7 @@ const VACANT_RUN_SLACK: usize = 64;
 /// runs): runs sorted by row that never overlap. A cell belongs to the live
 /// run that covers it; a cell a source write detached is cut out of its run.
 /// One run per column of a spill costs far less than one map entry per cell.
-#[derive(Clone, Debug, Default)]
+#[derive(Debug, Default)]
 struct OwnerRuns {
     columns: Vec<ColumnRuns>,
     /// Cells the live runs cover, anchors included.
@@ -296,15 +299,19 @@ impl OwnerRuns {
     }
 
     /// Gives `anchor` the rows from its own row to `row_end` in column `column`.
-    /// A vacated run over exactly those rows is taken in place; otherwise the
-    /// rows are cut from whatever covered them and a new run is inserted.
     fn own(&mut self, column: u32, anchor: CellKey, row_end: u32) {
-        let row_start = anchor.0;
         let run = OwnedRun {
-            row_start,
+            row_start: anchor.0,
             row_end,
             anchor,
         };
+        self.insert_run(column, run);
+    }
+
+    /// A vacated run over exactly the same rows is taken in place; otherwise the
+    /// rows are cut from whatever covered them and the new run is inserted.
+    fn insert_run(&mut self, column: u32, run: OwnedRun) {
+        let (row_start, row_end) = (run.row_start, run.row_end);
         let Some(column_runs) = runs_mut(&mut self.columns, column) else {
             return;
         };
@@ -463,7 +470,7 @@ thread_local! {
     static EXAMINED_ATTEMPTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub(crate) struct SpillState {
     /// Attempted ranges by anchor, obstructed ones included ([`Self::admit`]).
     ranges: FxHashMap<CellKey, SpillRange>,
@@ -478,6 +485,8 @@ pub(crate) struct SpillState {
     /// Host-owned rectangles that a spill must never cover: merges, protected
     /// ranges and validation ranges.
     blockers: Vec<SpillBlocker>,
+    /// While an edit may be taken back.
+    before_edit: Option<Box<SpillsBeforeEdit>>,
 }
 
 impl SpillState {
@@ -646,10 +655,12 @@ impl SpillState {
             return;
         };
 
+        self.note(anchor);
         self.incomplete.insert(anchor, range);
     }
 
     fn remove_attempt(&mut self, anchor: CellKey) {
+        self.note(anchor);
         self.ranges.remove(&anchor);
         self.mark_complete(anchor);
     }
@@ -769,6 +780,7 @@ impl SpillState {
             return;
         };
 
+        self.note(anchor);
         let mut remove = |cell: CellKey| {
             if cell == anchor || !cells.contains_cell(cell.0 as usize, cell.1 as usize) {
                 return;
@@ -822,6 +834,7 @@ impl SpillState {
         let anchors: Vec<CellKey> = self.anchors().collect();
         let mut changed = Vec::new();
         for anchor in anchors {
+            self.note(anchor);
             changed.extend(self.clear(anchor, cells));
         }
         self.ranges.clear();
@@ -872,6 +885,7 @@ impl SpillState {
     /// whose anchor shows an error keeps its anchor cell registered, so the
     /// error is spill state that a write there detaches.
     pub(crate) fn register_attempt(&mut self, range: SpillRange) {
+        self.note(range.anchor);
         self.ranges.insert(range.anchor, range);
         self.mark_incomplete(range.anchor);
     }
@@ -1063,6 +1077,11 @@ impl SpillState {
 
     /// Releases run storage after spills shrink, and empty calculated chunks.
     pub(crate) fn compact(&mut self, cells: &mut CellStorage) {
+        self.release_vacant_runs();
+        cells.compact_calculated();
+    }
+
+    fn release_vacant_runs(&mut self) {
         if self
             .owners
             .as_ref()
@@ -1074,7 +1093,6 @@ impl SpillState {
         } else {
             // No spill owns a cell run: nothing to release.
         }
-        cells.compact_calculated();
     }
 
     pub(crate) fn add_memory_stats(&self, stats: &mut StoreMemoryStats) {

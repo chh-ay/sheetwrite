@@ -10,7 +10,7 @@ use super::linked_workbooks::LinkedWorkbooks;
 use super::sheet_size::{SheetSize, PLACES_MAX};
 use super::{cell_values, FoundCell, FoundValue, ImportError};
 use crate::cells::{payload_num, payload_str_id, StyledCell};
-use crate::convert::usize_from_u32;
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
 use crate::store::bulk_load::{LoadRefusal, PlacedCells, SavedResult, SheetLoad};
 use crate::store::CellStore;
@@ -193,6 +193,34 @@ impl LoadedSheet {
                 },
             })
             .collect()
+    }
+
+    pub(super) fn has_formula_in(&self, area: Area) -> bool {
+        self.keys(area).any(|at| self.formulas.has(at))
+    }
+
+    /// The cells of an area within the sheet.
+    fn keys(&self, area: Area) -> impl Iterator<Item = CellKey> + use<> {
+        let (first, last) = (area.first(), area.last());
+        let size = self.size();
+        let rows = first.row.index()..=last.row.index().min(u32_from_usize(size.rows));
+        let columns = first.col.index()..=last.col.index().min(u32_from_usize(size.columns));
+        rows.flat_map(move |row| columns.clone().map(move |column| (row, column)))
+    }
+
+    /// Takes the cells of an area out: values, formulas and formats. The sheet keeps its size.
+    pub(super) fn clear(&mut self, area: Area) {
+        self.load.clear(area);
+        let mut has_removed = false;
+        for at in self.keys(area) {
+            has_removed |= self.formulas.remove(at);
+        }
+
+        if has_removed {
+            let formulas = &self.formulas;
+            self.old_arrays.retain(|at| !formulas.is_removed(*at));
+            self.spills.retain(|(at, _)| !formulas.is_removed(*at));
+        }
     }
 
     pub(super) fn take_markup(&mut self) -> Vec<u8> {

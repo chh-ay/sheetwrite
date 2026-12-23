@@ -97,7 +97,8 @@
     "paths": [],
     "entries": [
       "^cellstore_(importMemoryState|exportMemoryState|memoryStats)\\b",
-      "^(undosteps_exportMemoryState|(undosteps|rangesnapshot)_fromMemoryState)\\b"
+      "^(undosteps_exportMemoryState|(undosteps|rangesnapshot)_fromMemoryState)\\b",
+      "(SpillState>::note_once|FormulaStore>::save_once)$"
     ]
   },
   "dax": {

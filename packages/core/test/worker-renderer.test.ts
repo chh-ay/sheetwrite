@@ -132,7 +132,7 @@ function text_drawing_worker() {
   handler({
     type: "layout",
     layout: {
-      columns: [{ key: "name", header: "Name", width: 160, type: "text" }],
+      columns: [{ key: "name", header: "Name", width: 160 }],
       rowHeight: 20,
       headerHeight: 24,
       totalRows: 1,

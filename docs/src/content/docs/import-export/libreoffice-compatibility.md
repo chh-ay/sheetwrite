@@ -1,6 +1,9 @@
 ---
 title: LibreOffice compatibility
 description: Which LibreOffice round trips are tested, what the test compares, the display fixes, and the one known LibreOffice difference.
+section: compatibility
+order: 50
+icon: compare
 ---
 
 ```ts prelude="core" partial="bytes contains an XLSX workbook saved by LibreOffice" title="Read producer output and retain warnings"

@@ -56,8 +56,8 @@ function store_of(row_count: number, values?: ColumnarData["columns"]): Sheetwri
           name: "Sheet 1",
           rowCount: row_count,
           columns: [
-            { key: "name", header: "Name", width: 100, type: "text" },
-            { key: "amount", header: "Amount", width: 100, type: "number" },
+            { key: "name", header: "Name", width: 100 },
+            { key: "amount", header: "Amount", width: 100 },
           ],
         },
       ],

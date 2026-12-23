@@ -1,6 +1,8 @@
 ---
 title: Reference
 description: The exact rules behind Sheetwrite's API, document operations, events and limits.
+icon: book
+glyph: "site:reference"
 ---
 
 Look up the exact rules here: what the public API promises, how edits travel as

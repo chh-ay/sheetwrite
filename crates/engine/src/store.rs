@@ -18,7 +18,7 @@ use crate::cells::{
 use crate::clock::ChosenClock;
 use crate::eval::date::host_clock_serial;
 use crate::eval::{IterationLimits, RandomSource};
-use crate::formula_slots::{FormulaId, FormulaResults, FormulaStore};
+use crate::formula_slots::{FormulaId, FormulaResults, FormulaStore, SavedFormula};
 use crate::graph::{DirtyRect, FormulaGraph};
 use crate::memory::{
     StoreMemoryStats, SHEET_INDEXES_METADATA, STRING_INDEX, STRING_POOL_SPANS, STRING_POOL_UTF8,
@@ -448,7 +448,8 @@ impl CellStore {
         self.edit.begin_load();
     }
 
-    pub const fn begin_peer_edit(&mut self) {
+    pub fn begin_peer_edit(&mut self) {
+        self.read_clock();
         self.edit.begin_peer_edit();
     }
 
@@ -1305,6 +1306,14 @@ impl CellStore {
             Some(entry),
         );
         data.formulas.mark_cell_dirty(location.local());
+    }
+
+    /// Puts each formula into its cell as it was saved, once the cells are in their places
+    /// and the names and tables that it uses are there.
+    pub(crate) fn restore_formulas(&mut self, saved: Vec<SavedFormula>) {
+        for (place, formula) in saved {
+            self.replace_bound_formula(place, formula);
+        }
     }
 
     pub(crate) fn parse_formula_entry(

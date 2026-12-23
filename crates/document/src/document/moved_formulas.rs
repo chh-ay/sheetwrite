@@ -15,14 +15,14 @@ type FormulaText<'c> = dyn FnMut(&Formula) -> String + 'c;
 
 /// What an edit makes of one object: usually one piece, none if it goes.
 #[derive(Default)]
-pub(super) struct Pieces {
-    pub(super) on_own_sheet: Vec<DocumentObject>,
+pub(crate) struct Pieces {
+    pub(crate) on_own_sheet: Vec<DocumentObject>,
     pub(super) on_target_sheet: Vec<DocumentObject>,
 }
 
 /// `None` when the edit leaves the object as it is. `references` are those of its
 /// formulas, if it has any.
-pub(super) fn pieces_after_move(
+pub(crate) fn pieces_after_move(
     object: &DocumentObject,
     scope: &ObjectScope,
     moved: &MovedCells<'_>,

@@ -18,8 +18,8 @@ function workbook(): Workbook {
         name: "S",
         rowCount: 3,
         columns: [
-          { key: "a", header: "A", width: 80, type: "text" },
-          { key: "b", header: "B", width: 75, type: "number" },
+          { key: "a", header: "A", width: 80 },
+          { key: "b", header: "B", width: 75 },
         ],
       },
     ],

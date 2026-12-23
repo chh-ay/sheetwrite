@@ -1,6 +1,8 @@
 ---
 title: Concepts
 description: "How Sheetwrite works: who owns the runtime and the data, how the calculation engine recalculates, how documents change, and how errors surface."
+icon: lightbulb
+glyph: "site:concepts"
 ---
 
 These pages explain the model under the API: which part owns each piece of

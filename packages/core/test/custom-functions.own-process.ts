@@ -127,7 +127,7 @@ describe("host formula functions", () => {
           name: "New",
           order: 0,
           rowCount: 2,
-          columns: [{ key: "a", header: "A", width: 100, type: "number" }],
+          columns: [{ key: "a", header: "A", width: 100 }],
           cells: [
             {
               startRow: 0,

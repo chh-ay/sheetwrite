@@ -61,7 +61,7 @@ function setup(config: GridConfig = { keyboardSettings: true }) {
         id: "s1",
         name: "Sheet",
         rowCount: 3,
-        columns: [{ key: "a", header: "A", type: "text", width: 100 }],
+        columns: [{ key: "a", header: "A", width: 100 }],
       },
     ],
   };
@@ -489,7 +489,7 @@ describe("where the panel opens", () => {
               id: "s1",
               name: "Sheet",
               rowCount: 1,
-              columns: [{ key: "a", header: "A", type: "text", width: 80 }],
+              columns: [{ key: "a", header: "A", width: 80 }],
             },
           ],
         },

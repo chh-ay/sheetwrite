@@ -28,17 +28,13 @@ export { shortDateFormat } from "./number-locales.js";
 export {
   DEFAULT_MAX_CHANGE,
   DEFAULT_MAX_ITERATIONS,
-  DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
   DEFAULT_TRANSACTION_RESOURCE_LIMITS,
   type DocumentValidationError,
   type DocumentValidationResult,
   documentOpTarget,
   resolveTransactionResourceLimits,
   SnapshotResourceError,
-  type SnapshotResourceLimits,
-  type SnapshotStorageMode,
   SnapshotValidationError,
-  type SnapshotValidationOptions,
   type TransactionResourceValidationResult,
   MAX_ITERATIONS,
   MAX_VALIDATION_FORMULA_LENGTH,
@@ -46,6 +42,12 @@ export {
   validateWorkbookSnapshot,
   WORKBOOK_SCHEMA_VERSION,
 } from "./document-protocol.js";
+export {
+  DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
+  type SnapshotResourceLimits,
+  type SnapshotStorageMode,
+  type SnapshotValidationOptions,
+} from "./snapshot-limits.js";
 
 export {
   type EngineFamily,
@@ -211,7 +213,6 @@ export type {
   CellEditorNavigation,
   CellEditorRect,
   CellErrorCode,
-  CellFormat,
   CellGradientFill,
   CellGradientStop,
   CellHyperlink,
@@ -314,6 +315,8 @@ export type {
   DataModel,
   DataSource,
   DataSourceCapabilities,
+  DataColumnType,
+  DataColumnTypes,
   DataSourceColumnBand,
   DataSourceErrorEvent,
   DataSourcePage,

@@ -345,7 +345,6 @@ function workbook(config: ScaleConfig): Workbook {
           key: `c${column}`,
           header: `C${column}`,
           width: 96,
-          type: "number" as const,
         })),
       },
     ],

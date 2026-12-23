@@ -28,7 +28,7 @@ async function open(page: Page, width: number, extra_sheets: readonly string[]):
         id: name.toLowerCase(),
         name,
         rowCount: 5,
-        columns: [{ key: "a", header: "A", width: 80, type: "general" }],
+        columns: [{ key: "a", header: "A", width: 80 }],
       });
     }
     grid?.setActiveSheet("sales");

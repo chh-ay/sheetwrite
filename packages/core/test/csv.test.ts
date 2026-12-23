@@ -34,7 +34,6 @@ function store_of(rows: readonly (readonly CellScalar[])[]): SheetwriteStore {
           key: `c${index}`,
           header: `Column ${index}`,
           width: 80,
-          type: "general",
         })),
       },
     ],

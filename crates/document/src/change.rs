@@ -1,3 +1,7 @@
+pub(crate) mod after_earlier_lines;
+mod line_order;
+pub(crate) mod passed_edits;
+
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{CellPos, Cut, Shift};
 
@@ -80,6 +84,25 @@ pub enum Change {
     },
     /// Tabs, settings of sheets and objects, which change together.
     Document(DocumentChanges),
+}
+
+impl Change {
+    /// Also for a cut inside of one sheet.
+    #[must_use]
+    pub fn cut_between(source: &SheetId, target: &SheetId, cut: Cut) -> Self {
+        if source == target {
+            Self::Shift {
+                sheet: source.clone(),
+                shift: Shift::Cut(cut),
+            }
+        } else {
+            Self::CutToSheet {
+                source: source.clone(),
+                target: target.clone(),
+                cut,
+            }
+        }
+    }
 }
 
 impl From<CellStep> for Change {

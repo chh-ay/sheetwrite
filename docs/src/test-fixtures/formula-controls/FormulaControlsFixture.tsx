@@ -39,15 +39,15 @@ export function FormulaControlsFixture() {
             id: "sheet1",
             name: "Sheet1",
             rowCount: 2,
-            columns: [{ key: "item", header: "Item", type: "text", width: 140 }],
+            columns: [{ key: "item", header: "Item", width: 140 }],
           },
           {
             id: "sheet2",
             name: "Sheet2",
             rowCount: 4,
             columns: [
-              { key: "item", header: "Item", type: "text", width: 140 },
-              { key: "stock", header: "Stock", type: "number", width: 140 },
+              { key: "item", header: "Item", width: 140 },
+              { key: "stock", header: "Stock", width: 140 },
             ],
             tables: [
               {

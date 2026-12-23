@@ -48,7 +48,6 @@ function mount(pivot: PivotDefinition): Grid {
           key,
           header: key,
           width: 80,
-          type: "text" as const,
         })),
         pivots: [pivot],
         cells: [

@@ -2,6 +2,8 @@
 title: XLSX import
 headTitle: Import Excel XLSX files in JavaScript
 description: Open Excel XLSX files as whole workbooks or as plain tables, with an explicit warning for anything that does not come through.
+order: 10
+icon: upload
 ---
 
 ## Open a file from the ribbon
@@ -105,7 +107,7 @@ const source: WorkbookSnapshot = {
   workbook: { activeSheet: "s" },
   sheets: [{
     id: "s", name: "Sales", order: 0, rowCount: 3,
-    columns: [{ key: "amount", header: "Amount", width: 100, type: "number" }],
+    columns: [{ key: "amount", header: "Amount", width: 100 }],
     cells: [{ startRow: 0, startCol: 0, rowCount: 3, colCount: 1, cells: [
       { rowOffset: 0, colOffset: 0, value: { kind: "literal", value: 10 } },
       { rowOffset: 1, colOffset: 0, value: { kind: "literal", value: 20 } },
@@ -167,7 +169,7 @@ Each sheet takes the view of the file's first window: its frozen panes, active c
 
 ## Hyperlinks
 
-Hyperlinks retain stable IDs in Sheetwrite metadata. Internal targets use stable sheet IDs: a sheet rename does not retarget a link. Removing the destination atomically removes inbound links; undo restores them with the sheet. Activating a link whose target no longer exists is refused.
+Hyperlinks retain stable IDs in Sheetwrite metadata. Internal targets use stable sheet IDs, so a link still leads to its sheet after a rename. The target keeps its address when rows, columns or cells are inserted, deleted or moved, as in Excel. When its sheet is removed, the link stays with a broken target; undo restores both. Activating a link whose target no longer exists is refused.
 
 External targets may be absolute `http://` and `https://` URLs with a host, as Excel saves them, and `mailto:` addresses. Every other scheme (`javascript:`, `vbscript:`, `data:`, `file:` and the rest), user names and passwords in a URL, control characters, malformed URLs and internal OOXML relationship traversal are rejected before document mutation or activation. Import drops such a link with a `hyperlink` warning; the same rule applies to `setHyperlink`, synced operations, pasted links and the ribbon's **Link** form.
 

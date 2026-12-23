@@ -1,11 +1,9 @@
 import { expect, it } from "bun:test";
 
 import { claimStoreBuiltSnapshot, validatePlainWorkbookSnapshot } from "../src/codec.js";
-import {
-  type SnapshotValidationOptions,
-  validateWorkbookSnapshot,
-} from "../src/document-protocol.js";
+import { validateWorkbookSnapshot } from "../src/document-protocol.js";
 import { markStoreBuiltSnapshot } from "../src/snapshot-check.js";
+import { type SnapshotValidationOptions } from "../src/snapshot-limits.js";
 import type { CellStyle, SnapshotCell, WorkbookSnapshot } from "../src/types.js";
 
 function book(cells: unknown[]): WorkbookSnapshot {
@@ -19,8 +17,8 @@ function book(cells: unknown[]): WorkbookSnapshot {
         order: 0,
         rowCount: 4,
         columns: [
-          { key: "a", header: "A", width: 80, type: "text" },
-          { key: "b", header: "B", width: 80, type: "number" },
+          { key: "a", header: "A", width: 80 },
+          { key: "b", header: "B", width: 80 },
         ],
         cells: [
           { startRow: 0, startCol: 0, rowCount: 4, colCount: 2, cells: cells as SnapshotCell[] },

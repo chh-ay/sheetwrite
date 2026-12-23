@@ -3,15 +3,15 @@
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, type Mock, spyOn } from "bun:test";
 
-import {
-  DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
-  type SnapshotResourceLimits,
-} from "../src/document-protocol.js";
 import { getEngine } from "../src/engine.js";
 import { SheetwriteError } from "../src/errors.js";
 import { GridImpl } from "../src/grid.js";
 import { reportOpenedAboveLimit } from "../src/host-data.js";
 import { createGridFromSnapshot, initSheetwrite } from "../src/index.js";
+import {
+  DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
+  type SnapshotResourceLimits,
+} from "../src/snapshot-limits.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { CellValue, DocumentOp, Problem, Workbook, WorkbookSnapshot } from "../src/types.js";
@@ -37,7 +37,7 @@ const { maxSheets: SHEETS, maxMetadataEntries: ENTRIES } = DEFAULT_SNAPSHOT_RESO
 const ROWS = 1_048_576;
 
 function workbook(): Workbook {
-  const columns = [{ key: "a", header: "A", width: 80, type: "text" as const }];
+  const columns = [{ key: "a", header: "A", width: 80 }];
   return { activeSheet: "s", sheets: [{ id: "s", name: "S", rowCount: ROWS, columns }] };
 }
 
@@ -64,7 +64,7 @@ describe("a saved document opens again", () => {
       name: `More ${index}`,
       order: index + 1,
       rowCount: 1,
-      columns: [{ key: "a", header: "A", width: 80, type: "text" }],
+      columns: [{ key: "a", header: "A", width: 80 }],
       cells: [],
     },
   });
@@ -154,7 +154,6 @@ describe("the memory for a saved document", () => {
       key: `c${column}`,
       header: "",
       width: 80,
-      type: "number" as const,
     }));
     const block = { startRow: 0, startCol: 0, rowCount: ROWS, colCount: WIDTH, cells };
     return {

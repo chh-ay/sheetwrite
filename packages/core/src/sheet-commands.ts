@@ -3,6 +3,7 @@
 // palette are in `sheet-tab-panels.ts`, which loads on first use.
 
 import { colToA1 } from "./a1.js";
+import { actionFeedbackFor } from "./action-feedback.js";
 import { sheetNameKey } from "./name-key.js";
 import type { SheetTabCommand, SheetTabs } from "./sheet-tabs.js";
 import type { Column } from "./types/cell.js";
@@ -76,7 +77,7 @@ export function newSheetShape(): Pick<SheetSnapshot, "rowCount" | "columns"> {
   const columns: Column[] = [];
   for (let col = 0; col < NEW_SHEET_COLUMNS; col++) {
     const label = colToA1(col);
-    columns.push({ key: label, header: label, width: NEW_SHEET_COLUMN_WIDTH, type: "general" });
+    columns.push({ key: label, header: label, width: NEW_SHEET_COLUMN_WIDTH });
   }
   return { rowCount: NEW_SHEET_ROWS, columns };
 }
@@ -104,10 +105,14 @@ export function insertSheet(grid: Grid, index: number): SheetLifecycleResult {
 export function runSheetKey(grid: Grid, key: SheetKey): void {
   const sheets = grid.store.getWorkbook().sheets;
   if (key === "insertSheet") {
-    insertSheet(
+    const result = insertSheet(
       grid,
       sheets.findIndex((sheet) => sheet.id === grid.getActiveSheet()),
     );
+    if (result.status === "rejected") {
+      const issue = result.issues.find(({ kind }) => kind === "sheet-lifecycle");
+      if (issue) actionFeedbackFor(grid)?.show(issue.message, "warning");
+    }
     return;
   }
 

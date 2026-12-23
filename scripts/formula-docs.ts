@@ -76,6 +76,11 @@ function cell(value: string): string {
   return value.replaceAll("|", "\\|").replaceAll("\n", " ").trim();
 }
 
+/** A note as HTML, with its Markdown links to other docs pages as links. */
+function note_html(note: string): string {
+  return html(note).replaceAll(/\[([^\]]+)\]\((\/docs\/[^)\s]+)\)/gu, '<a href="$2">$1</a>');
+}
+
 function anchor(value: string): string {
   return value
     .toLowerCase()
@@ -670,7 +675,7 @@ export function renderFormulaFunctionPages(
         `<ul class="sw-formula-differences">${differences
           .map(
             (difference) =>
-              `<li id="${difference_anchor(difference.id)}"><b>${html(difference.names.join(", "))}</b> ${html(difference.notes.join(" "))}</li>`,
+              `<li id="${difference_anchor(difference.id)}"><b>${html(difference.names.join(", "))}</b> ${note_html(difference.notes.join(" "))}</li>`,
           )
           .join("")}</ul>`,
         "",
