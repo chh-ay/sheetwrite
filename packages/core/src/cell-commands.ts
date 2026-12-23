@@ -202,8 +202,6 @@ export function insertOrDelete(
 /** Excel's messages when Insert or Delete cannot shift the cells. */
 export const SHIFT_OFF_SHEET =
   "To prevent possible loss of data, cells that are not blank can't be shifted off the sheet.";
-const SHIFT_BLOCKED =
-  "The cells can't be shifted: a table, PivotTable, merged cell or spill range is in the way.";
 const SHIFT_IN_VIEW = "Cells can't be shifted while the sheet is sorted or filtered.";
 
 /**
@@ -348,7 +346,7 @@ function shift_cells(host: CellCommandsHost, rect: SelRect, insert: boolean, dow
       shift: true,
     };
   }
-  if (!host.commit([patch])) host.alert(insert ? "Insert" : "Delete", SHIFT_BLOCKED);
+  host.commit([patch]);
 }
 
 /**

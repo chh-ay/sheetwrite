@@ -1,6 +1,7 @@
-import { openingLimits, validateWorkbookSnapshot } from "../document-protocol.js";
+import { validateWorkbookSnapshot } from "../document-protocol.js";
 import { errorMessage } from "../error-text.js";
 import { CheckedSnapshot } from "../snapshot-check.js";
+import { openingLimits } from "../snapshot-limits.js";
 import type { SheetSnapshot, SnapshotCell, WorkbookSnapshot } from "../types/document.js";
 import {
   decodeRecord,
