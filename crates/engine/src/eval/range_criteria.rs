@@ -1,11 +1,9 @@
 //! Criteria folds over shared range views, with typed literal-column scans.
 
-use std::rc::Rc;
-
 use super::criteria::{Criterion, IfExtreme, IfSum};
 use super::range_reader::RangeReader;
 use super::range_view::{LiteralColumn, LiteralColumns};
-use super::settled_columns::SettledColumns;
+use super::settled_columns::SettledRange;
 use super::value::NumberBand;
 use super::EvalPass;
 
@@ -142,7 +140,7 @@ impl CriteriaRead<'_, '_, '_> {
 /// a pass keeps.
 enum ColumnSource<'a> {
     Stored(LiteralColumns<'a>),
-    Settled(Rc<SettledColumns>),
+    Settled(SettledRange),
 }
 
 impl<'a> ColumnSource<'a> {
@@ -150,14 +148,14 @@ impl<'a> ColumnSource<'a> {
         range
             .literal_columns()
             .map(Self::Stored)
-            .or_else(|| range.settled_columns(pass).map(Self::Settled))
+            .or_else(|| range.settled_range(pass).map(Self::Settled))
     }
 
     /// The only column, cut to its first `rows` rows.
     fn column(&self, rows: usize) -> Option<LiteralColumn<'_>> {
         match self {
             Self::Stored(columns) => column_rows(columns, rows),
-            Self::Settled(columns) => columns.only_column()?.first_rows(rows),
+            Self::Settled(range) => range.only_column()?.first_rows(rows),
         }
     }
 }

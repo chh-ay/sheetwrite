@@ -887,6 +887,7 @@ pub(crate) struct FormulaResults {
     pub(crate) unfinished: crate::eval::UnfinishedFormulas,
     range_sums: RangeSums,
     lookups: crate::eval::LookupStates,
+    settled_ranges: crate::eval::SettledStore,
     /// Pass state most passes never use. Boxed and created on first use, so
     /// the workspace the store keeps between passes grows by one pointer, and
     /// dropped with the pass.
@@ -1014,10 +1015,12 @@ impl FormulaResults {
         self.has_final_inputs = true;
     }
 
-    /// Settled columns hold only settled results, so they go with one.
+    /// Settled ranges hold only settled results, so they go with one, and so do
+    /// the searches that rest on them.
     fn forget_settled(&mut self, id: FormulaId) {
-        if self.settled.remove(id) {
-            self.lookups.forget_settled();
+        if self.settled.remove(id) && !self.settled_ranges.is_empty() {
+            self.settled_ranges.clear();
+            self.lookups.clear();
         }
     }
 
@@ -1132,6 +1135,22 @@ impl FormulaResults {
 
     pub(crate) const fn lookup_states(&mut self) -> &mut crate::eval::LookupStates {
         &mut self.lookups
+    }
+
+    /// Whether the search state of a list with formulas may hold an index over
+    /// its `entries`. The first call counts the bytes.
+    pub(crate) fn has_index_room(&mut self, list: crate::eval::ListKey, entries: usize) -> bool {
+        let is_counted = self.lookups.is_index_counted(list);
+        if !*is_counted {
+            *is_counted = self
+                .settled_ranges
+                .charge(entries * crate::eval::INDEX_ENTRY_BYTES);
+        }
+        *is_counted
+    }
+
+    pub(crate) const fn settled_store(&mut self) -> &mut crate::eval::SettledStore {
+        &mut self.settled_ranges
     }
 
     /// The sorted numbers this pass keeps for range group `group`.
@@ -1263,6 +1282,7 @@ impl FormulaResults {
         self.range_sums.sums.clear();
         self.range_sums.last = None;
         self.lookups.clear();
+        self.settled_ranges.clear();
         self.scratch = None;
     }
 
@@ -1307,6 +1327,7 @@ impl FormulaResults {
         self.visiting.add_memory_stats(formulas);
         self.work.add_memory_stats(formulas);
         self.lookups.add_memory_stats(formulas);
+        self.settled_ranges.add_memory_stats(formulas);
         if let Some(frame) = self.let_frame() {
             frame.add_memory_stats(formulas);
         }

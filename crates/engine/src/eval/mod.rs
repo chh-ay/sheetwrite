@@ -117,6 +117,7 @@ pub(crate) use let_expansion::expand_let_reachable_ast;
 use let_expansion::{expand_let_ast, valid_let_name};
 pub(crate) use let_slots::{resolve_let_names, CallId, KeptBinding, LetFrame};
 pub(crate) use lift::ValueArgs;
+pub(crate) use lookup::ListKey;
 pub(crate) use lookup::LookupStates;
 pub(crate) use matrix::range_from_ast as static_range;
 use matrix::{argument_range, range_from_ast, EvalMatrix};
@@ -124,6 +125,8 @@ pub(crate) use matrix::{intersection_range, matrix_resource_stats, reset_matrix_
 pub(crate) use random::RandomSource;
 pub(crate) use range_operator::read_envelopes;
 use reference::{finish_runtime_reads, start_runtime_reads, RewriteAt, RewriteScope, RuntimeReads};
+pub(crate) use settled_columns::SettledStore;
+pub(crate) use settled_columns::INDEX_ENTRY_BYTES;
 use shape::Extent;
 use statistic_args::StatisticCall;
 pub(crate) use statistic_args::{OrderedRange, OrderedRanges};

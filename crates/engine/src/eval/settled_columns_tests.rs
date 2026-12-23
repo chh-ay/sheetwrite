@@ -1,8 +1,9 @@
 //! Lists of formulas, such as `=IF(B1="","",B1)`, that many lookups read: each
 //! is read once per recalculation, with the results of reading it cell by cell.
 
+use super::lookup::ENTRIES_INDEXED;
 use super::range_reader::LITERAL_COLUMNS_OFF;
-use super::settled_columns::CELLS_READ;
+use super::settled_columns::{BYTE_LIMIT, CELLS_READ};
 use crate::store::CellStore;
 use crate::tests::support::shown;
 
@@ -147,4 +148,70 @@ fn a_list_that_waits_for_another_list_is_read_when_it_is_done() {
         assert_eq!(shown(&store, sheet, row, 2), (row + 1).to_string());
     }
     assert_eq!(read, 2 * ROWS);
+}
+
+/// Two columns of running ranges, `A$1:A5` in row 5, over a list of formulas:
+/// each cell is read once, and no row builds an index of its own.
+#[test]
+fn running_ranges_read_and_index_a_list_once() {
+    const RUNNING_ROWS: usize = 400;
+    const RUNNING: [[&str; 2]; 2] = [
+        [
+            "=MATCH(A#,A$1:A#,0)",
+            "=IF(MATCH(A#,A$1:A#,0)=#,\"first\",\"again\")",
+        ],
+        ["=COUNTIF(A$1:A#,A#)", "=SUMIF(A$1:A#,A#)"],
+    ];
+
+    for formulas in RUNNING {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(4, RUNNING_ROWS);
+        store.set_number(sheet, 0, 3, 1.0, 0);
+        for row in 0..RUNNING_ROWS {
+            store.set_formula(sheet, row, 0, &format!("=MOD({row}*7,97)+D$1"), 0);
+            for (column, formula) in formulas.iter().enumerate() {
+                let source = formula.replace('#', &(row + 1).to_string());
+                store.set_formula(sheet, row, column + 1, &source, 0);
+            }
+        }
+        store.recompute(sheet);
+
+        ENTRIES_INDEXED.with(|count| count.set(0));
+        let read = cells_read(&mut store, sheet, |edited| {
+            edited.set_number(sheet, 0, 3, 2.0, 0);
+        });
+        assert_eq!(read, RUNNING_ROWS, "{formulas:?}");
+        assert_eq!(
+            ENTRIES_INDEXED.with(std::cell::Cell::get),
+            0,
+            "{formulas:?}"
+        );
+        assert_eq!(
+            shown(&store, sheet, 97, 1),
+            if formulas[0].contains("MATCH") {
+                "1"
+            } else {
+                "2"
+            }
+        );
+    }
+}
+
+/// Past the byte limit a list is neither read ahead nor kept, and the lookups
+/// give the same results. The second limit has room for one list, not two.
+#[test]
+fn lists_past_the_byte_limit_are_read_by_each_lookup() {
+    for lookup in LOOKUPS {
+        let kept = results_after_edits(lookup);
+        for limit in [ROWS, 12 * ROWS] {
+            let usual = BYTE_LIMIT.with(|now| now.replace(limit));
+            CELLS_READ.with(|count| count.set(0));
+            let limited = results_after_edits(lookup);
+            BYTE_LIMIT.with(|now| now.set(usual));
+
+            assert_eq!(kept, limited, "{lookup} with {limit} bytes");
+            let read = CELLS_READ.with(std::cell::Cell::get);
+            assert!(limit > ROWS || read == 0, "{lookup}: {read} cells read");
+        }
+    }
 }

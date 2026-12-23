@@ -122,14 +122,14 @@ impl<'a> RangeReader<'a> {
         self.view.literal_columns()
     }
 
-    /// The range's results, when [`CellStore::settled_columns`] keeps them.
-    pub(crate) fn settled_columns(
+    /// The range's results, when [`CellStore::settled_range`] keeps them.
+    pub(super) fn settled_range(
         &self,
         pass: &mut EvalPass<'_>,
-    ) -> Option<std::rc::Rc<super::settled_columns::SettledColumns>> {
+    ) -> Option<super::settled_columns::SettledRange> {
         self.view
             .store
-            .settled_columns(self.view.written, self.view.depth, pass)
+            .settled_range(self.view.written, self.view.depth, pass)
     }
 
     /// The next value in row-major order, or `None` once the range is spent.

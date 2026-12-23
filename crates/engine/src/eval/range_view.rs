@@ -500,7 +500,7 @@ impl<'a> RangeView<'a> {
 
     /// Charges `cells` values plus the text stored in the view against the
     /// array byte budget.
-    pub(super) fn check_text_budget(&self, cells: usize) -> Result<(), FormulaError> {
+    fn check_text_budget(&self, cells: usize) -> Result<(), FormulaError> {
         let mut bytes = cells
             .checked_mul(size_of::<Value>())
             .ok_or(FormulaError::Num)?;

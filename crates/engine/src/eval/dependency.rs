@@ -339,6 +339,11 @@ impl DepIndex {
         (self.group_readers(group).len() > 1).then_some((group, self.range_groups.len()))
     }
 
+    /// How many formulas read the range of `group`.
+    pub(crate) fn range_reader_count(&self, group: usize) -> usize {
+        self.group_readers(group).len()
+    }
+
     fn find_range_group(&self, range: CellRange) -> Result<usize, usize> {
         self.range_groups
             .binary_search_by(|group| group.range.cmp(&range))
