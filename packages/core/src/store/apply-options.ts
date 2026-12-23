@@ -7,11 +7,15 @@ export interface ApplyOptions {
   remoteLoad: boolean;
   /** Takes back a refused transaction, which no limit of unsaved cells may stop. */
   isRollback?: boolean;
+  /** An undo or redo, which no limit of unsaved cells may stop either. */
+  isHistoryStep?: boolean;
   /**
    * A person's new edit here, which Excel's refusals stop: see `StoreDataEngine.forbid`.
    * Unlike `origin`, it leaves out one's own edits that are replayed.
    */
   ownEdit?: boolean;
+  /** Whether spills keep the cells they hold. An edit that is undone or redone brings its own marks. */
+  keepsSpillHolders?: boolean;
   captureChanges: boolean;
   captureDetailedChanges?: boolean;
   trustedHistory?: boolean;

@@ -12,6 +12,7 @@ pub(crate) const fn exclusive_area(object: &DocumentObject) -> Option<Area> {
         DocumentObject::Merge(merge) => Some(merge.area.area()),
         DocumentObject::Link(_)
         | DocumentObject::ProtectedRange(_)
+        | DocumentObject::SpillHolder(_)
         | DocumentObject::OnDemand(_) => None,
     }
 }
