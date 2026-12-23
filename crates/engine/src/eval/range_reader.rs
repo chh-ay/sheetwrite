@@ -127,6 +127,11 @@ impl<'a> RangeReader<'a> {
         &self,
         pass: &mut EvalPass<'_>,
     ) -> Option<super::settled_columns::SettledRange> {
+        let (_, is_repeated) = self.view.store.known_list(self.view.written, pass);
+        if !is_repeated {
+            return None;
+        }
+
         self.view
             .store
             .settled_range(self.view.written, self.view.depth, pass)

@@ -28,14 +28,16 @@ use super::value::{case_hash, differ_only_in_case, number_from_value};
 use sheetwrite_base::compare_texts;
 
 mod search;
+mod states;
 #[cfg(test)]
 pub(super) use search::ENTRIES_INDEXED;
 #[cfg(test)]
 mod search_tests;
 
-use search::{
-    find_match, find_stored_number, Fallback, Occurrence, PagedList, Search, SearchState,
-};
+pub(crate) use search::SearchState;
+use search::{find_match, find_stored_number, Fallback, Occurrence, PagedList, Search};
+pub(crate) use states::KnownList;
+pub(crate) use states::LookupStates;
 
 /// A position, a count or a mode. Excel rounds it down, so `CHOOSE(1.5,…)`
 /// picks the first choice and a row of -0.1 is as wrong as one of -1.
@@ -162,13 +164,6 @@ impl LookupQuery<'_> {
         self
     }
 }
-
-/// The fewest formulas over one range that get an index: sorting a list's hashes
-/// costs a few plain searches.
-const INDEX_READERS: usize = 8;
-
-/// Search states per range group: one for each part.
-const LIST_PARTS: usize = 3;
 
 /// One list entry, borrowed from storage or from a value.
 #[derive(Clone, Copy, Debug)]
@@ -352,84 +347,6 @@ impl SearchList for ListView<'_> {
     }
 }
 
-/// A range group, the number of groups, and the part that is searched.
-pub(crate) type ListKey = (usize, usize, ListPart);
-
-/// The search states of one pass, by range group and list part. `slots` maps
-/// a key to its state and is valid only where `states` holds that key, so a
-/// pass clears only `states`.
-#[derive(Default)]
-pub(crate) struct LookupStates {
-    slots: Vec<u32>,
-    states: Vec<(u32, LookupRangeState)>,
-}
-
-/// What one pass knows about a lookup range: its storage check and the
-/// search state of its list.
-#[derive(Default)]
-pub(crate) struct LookupRangeState {
-    pub(super) source: Option<FormulaResult<Option<StorageRange>>>,
-    pub(super) search: SearchState,
-    is_index_counted: bool,
-}
-
-impl LookupStates {
-    /// The state of `group` and `part`, created on first use. `groups` is
-    /// the index's group count.
-    pub(super) fn get(
-        &mut self,
-        group: usize,
-        groups: usize,
-        part: ListPart,
-    ) -> &mut LookupRangeState {
-        let key = group * LIST_PARTS + part as usize;
-        let slots = groups * LIST_PARTS;
-        if self.slots.len() != slots {
-            self.slots.resize(slots, 0);
-            self.slots.shrink_to_fit();
-        }
-
-        let slot = self.slots[key] as usize;
-        if self
-            .states
-            .get(slot)
-            .is_none_or(|(stored, _)| *stored as usize != key)
-        {
-            self.slots[key] = self.states.len() as u32;
-            self.states.push((key as u32, LookupRangeState::default()));
-        }
-        let slot = self.slots[key] as usize;
-        &mut self.states[slot].1
-    }
-
-    /// Whether an index over this list of settled values is counted.
-    pub(crate) fn is_index_counted(&mut self, (group, groups, part): ListKey) -> &mut bool {
-        &mut self.get(group, groups, part).is_index_counted
-    }
-
-    /// Drops this pass's states; the slot array stays for the next pass.
-    pub(crate) fn clear(&mut self) {
-        self.states.clear();
-    }
-
-    /// Frees the state list's capacity after a wide pass. [`Self::clear`]
-    /// keeps it.
-    pub(crate) fn release(&mut self) {
-        self.states = Vec::new();
-    }
-
-    pub(crate) fn add_memory_stats(&self, stats: &mut crate::memory::MemoryOwnerStats) {
-        stats.add_vec::<u32>(self.slots.len(), self.slots.capacity());
-        stats.add_vec::<(u32, LookupRangeState)>(self.states.len(), self.states.capacity());
-        for (_, state) in &self.states {
-            let indexes = [&state.search.equal, &state.search.letters];
-            for index in indexes.into_iter().filter_map(OnceCell::get) {
-                index.add_memory_stats(stats);
-            }
-        }
-    }
-}
-
 /// A clamped range of literal sources, on a dense sheet or a loaded paged
 /// one, which lookups read in place. `first` is the slot of its top-left
 /// cell.
@@ -466,14 +383,13 @@ use crate::types::{CellRange, EvalResult, FORMULA_RECURSION_LIMIT, LITERAL_KIND_
 enum LookupArg {
     Storage {
         range: StorageRange,
-        /// The pass state of a range that enough formulas read.
-        indexed: Option<(usize, usize)>,
+        known: KnownList,
         written: WrittenShape,
     },
     /// The settled results of a range several formulas read.
     Settled {
         settled: SettledRange,
-        indexed: Option<(usize, usize)>,
+        known: KnownList,
         written: WrittenShape,
     },
     Values {
@@ -974,14 +890,12 @@ impl CellStore {
         match argument {
             LookupArg::Storage {
                 range,
-                indexed,
+                known,
                 written,
             } => {
                 let cells = &self.sheets[range.sheet].cells;
                 let entries = range.entries(part);
-                let state = indexed.map(|(group, groups)| {
-                    &pass.results.lookup_states().get(group, groups, part).search
-                });
+                let state = pass.results.list_index((*known, part), None);
                 let Some(sources) = cells.dense_sources() else {
                     let list = PagedList {
                         cells,
@@ -998,18 +912,12 @@ impl CellStore {
             }
             LookupArg::Settled {
                 settled,
-                indexed,
+                known,
                 written,
             } => {
                 let entries = settled.entries(part);
                 let list = self.raw_list(settled.raw(), entries, written.len(part));
-                let has_room = |&(group, groups): &(usize, usize)| {
-                    pass.results
-                        .has_index_room((group, groups, part), entries.2)
-                };
-                let state = indexed.filter(has_room).map(|(group, groups)| {
-                    &pass.results.lookup_states().get(group, groups, part).search
-                });
+                let state = pass.results.list_index((*known, part), Some(entries.2));
                 find_match(&list, key, search, state, pattern)
             }
             LookupArg::Values {
@@ -1043,13 +951,18 @@ impl CellStore {
         }
     }
 
-    /// Whether so many formulas read the range group that an index over it costs
-    /// less than their searches. Running ranges, such as `A$1:A5`, make a group
-    /// in every row, each with few readers: an index for each would take
-    /// memory with the square of the rows.
-    fn has_index_readers(&self, group: usize) -> bool {
+    /// How this pass finds what it knows about `range`, and whether it reads the
+    /// range, or one with the same start, more than once.
+    pub(super) fn known_list(
+        &self,
+        range: CellRange,
+        pass: &mut EvalPass<'_>,
+    ) -> (KnownList, bool) {
         let index = self.graph.index();
-        index.is_some_and(|known| known.range_reader_count(group) >= INDEX_READERS)
+        match index.and_then(|known| known.shared_range_group(range)) {
+            Some((group, groups)) => (KnownList::Shared(group, groups), true),
+            None => (KnownList::Alone(range), pass.results.remember_list(range)),
+        }
     }
 
     /// Reads a lookup argument. A range of literal sources is kept in place,
@@ -1066,31 +979,25 @@ impl CellStore {
         let reference = range_from_ast(ast, self.name_scope(sheet));
         if let Some(range) = reference {
             let written = WrittenShape::of(range);
-            let shared = self
-                .graph
-                .index()
-                .and_then(|index| index.shared_range_group(range));
-            let source = match shared {
-                Some((group, groups)) => {
-                    let state = pass.results.lookup_states().get(group, groups, part);
-                    *state
-                        .source
-                        .get_or_insert_with(|| self.storage_range(range, depth))
-                }
+            let (known, is_repeated) = self.known_list(range, pass);
+            let source = match pass.results.lookup_states().known(known, part) {
+                Some(state) => *state
+                    .source
+                    .get_or_insert_with(|| self.storage_range(range, depth)),
                 None => self.storage_range(range, depth),
             };
-            let indexed = shared.filter(|&(group, _)| self.has_index_readers(group));
             if let Some(range) = source? {
                 return Ok(LookupArg::Storage {
                     range,
-                    indexed,
+                    known,
                     written,
                 });
             }
-            if let Some(settled) = self.settled_range(range, depth, pass) {
+            let read_once = || self.settled_range(range, depth, pass);
+            if let Some(settled) = is_repeated.then(read_once).flatten() {
                 return Ok(LookupArg::Settled {
                     settled,
-                    indexed,
+                    known,
                     written,
                 });
             }

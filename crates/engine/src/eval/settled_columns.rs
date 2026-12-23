@@ -155,6 +155,10 @@ impl SettledStore {
         fits
     }
 
+    pub(crate) const fn give_back(&mut self, bytes: usize) {
+        self.room += bytes;
+    }
+
     pub(crate) const fn is_empty(&self) -> bool {
         self.kept.is_empty()
     }
@@ -210,8 +214,8 @@ impl SettledRange {
 }
 
 impl CellStore {
-    /// The values of `range` when several formulas read it and none of them can
-    /// change any more in this pass. `None` sends the caller to its own read,
+    /// The values of `range` when none of them can change any more in this pass,
+    /// for a range that is read more than once. `None` sends the caller to its own read,
     /// which also gives the errors of a range that is too large or not loaded.
     pub(super) fn settled_range(
         &self,
@@ -227,7 +231,6 @@ impl CellStore {
         if !pass.results.has_final_inputs() || depth >= FORMULA_RECURSION_LIMIT {
             return None;
         }
-        self.graph.index()?.shared_range_group(range)?;
 
         let view = RangeView::new(self, range, depth).ok()?;
         let (rows, columns) = view.shape();
@@ -262,17 +265,34 @@ impl CellStore {
             return;
         }
 
-        let store = pass.results.settled_store();
-        let room = store.room;
-        let mut values = store.take(place);
+        let mut values = pass.results.settled_store().take(place);
         // `None` while a formula still reads a shorter part of these columns.
         if let Some(settled) = Rc::get_mut(&mut values) {
-            if let Some(bytes) = settled.grow(view.shape().0 * view.shape().1, room) {
-                store.room -= bytes;
-                self.append_rows(view, settled, pass);
-            }
+            self.extend_settled(view, settled, pass);
         }
         pass.results.settled_store().put(place, values);
+    }
+
+    /// Makes room for the rows that `settled` lacks and appends them.
+    fn extend_settled(
+        &self,
+        view: &RangeView<'_>,
+        settled: &mut SettledColumns,
+        pass: &mut EvalPass<'_>,
+    ) {
+        let (rows, columns) = view.shape();
+        let store = pass.results.settled_store();
+        let Some(bytes) = settled.grow(rows * columns, store.room) else {
+            return;
+        };
+        store.room -= bytes;
+
+        self.append_rows(view, settled, pass);
+        // The first cell still waits, so nothing is kept.
+        if settled.cell_count() == 0 {
+            *settled = SettledColumns::default();
+            pass.results.settled_store().give_back(bytes);
+        }
     }
 
     fn is_view_loaded(&self, view: &RangeView<'_>) -> bool {

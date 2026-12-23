@@ -327,6 +327,8 @@ impl CellStore {
         memo.unfinished.forget_host_calls();
         let work_before = settle.spill_work;
         let evaluated = loop {
+            // One formula changes nothing that it reads.
+            memo.set_final_inputs(!self.circular.is_iterating());
             let result = self.run_anchor(
                 id,
                 anchor,
@@ -336,6 +338,7 @@ impl CellStore {
                 },
                 settle,
             );
+            memo.set_final_inputs(false);
             if memo.unfinished.is_run_complete() {
                 break result;
             }
@@ -978,9 +981,7 @@ impl CellStore {
             }
             _ => self.flush_pulled(results),
         }
-        if !self.circular.is_iterating() {
-            results.finish_inputs();
-        }
+        results.set_final_inputs(!self.circular.is_iterating());
 
         if results.ordered {
             // Without the circular formulas, whose results are written.

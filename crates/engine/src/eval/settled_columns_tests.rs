@@ -215,3 +215,56 @@ fn lists_past_the_byte_limit_are_read_by_each_lookup() {
         }
     }
 }
+
+/// A sheet with a list in column A, typed or as formulas, and the same texts in
+/// the opposite order in column B.
+fn searched_store(is_typed: bool) -> (CellStore, u32) {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(10, ROWS);
+    for row in 0..ROWS {
+        if is_typed {
+            store.set_string(sheet, row, 0, &format!("Item {row}"), 0);
+        } else {
+            store.set_formula(sheet, row, 0, &format!("=\"Item \"&{row}"), 0);
+        }
+        store.set_string(sheet, row, 1, &format!("item {}", ROWS - 1 - row), 0);
+    }
+    (store, sheet)
+}
+
+/// Formulas that look up many keys count every key as a search: one index serves
+/// all keys, over typed values and over formulas, also for one formula alone. A
+/// few formulas with one key each build none.
+#[test]
+fn an_index_depends_on_searches_not_on_formulas() {
+    let many = format!("=MATCH(B1:B{ROWS},A1:A{ROWS},0)");
+    let mapped = format!("=MAP(B1:B{ROWS},LAMBDA(key,XMATCH(key,A1:A{ROWS})))");
+    let one = format!("=MATCH(B1,A1:A{ROWS},0)");
+    let cases = [
+        (vec![many.clone()], ROWS),
+        (vec![many.clone(), many], 2 * ROWS),
+        (vec![mapped], ROWS),
+        (vec![one; 7], 0),
+    ];
+
+    for (formulas, most_indexed) in cases {
+        for is_typed in [true, false] {
+            let (mut store, sheet) = searched_store(is_typed);
+            ENTRIES_INDEXED.with(|count| count.set(0));
+            for (column, source) in formulas.iter().enumerate() {
+                store.set_formula(sheet, 0, column + 2, source, 0);
+            }
+            store.recompute(sheet);
+
+            let case = format!("{formulas:?}, typed: {is_typed}");
+            assert_eq!(
+                shown(&store, sheet, 0, formulas.len() + 1),
+                ROWS.to_string(),
+                "{case}"
+            );
+            let indexed = ENTRIES_INDEXED.with(std::cell::Cell::get);
+            assert!(indexed <= most_indexed, "{case}: {indexed} entries indexed");
+            assert_eq!(indexed == 0, most_indexed == 0, "{case}");
+        }
+    }
+}

@@ -1010,17 +1010,26 @@ impl FormulaResults {
         self.has_final_inputs
     }
 
-    /// From here on, the pass only evaluates the formulas it has selected.
-    pub(crate) const fn finish_inputs(&mut self) {
-        self.has_final_inputs = true;
+    /// Starts or ends a time in which nothing changes that formulas read, but
+    /// for formulas that are not settled yet. No settled range outlives it.
+    pub(crate) fn set_final_inputs(&mut self, is_final: bool) {
+        self.has_final_inputs = is_final;
+        self.lookups.forget_remembered();
+        self.drop_settled_ranges();
+    }
+
+    fn drop_settled_ranges(&mut self) {
+        if !self.settled_ranges.is_empty() {
+            self.settled_ranges.clear();
+            self.lookups.clear();
+        }
     }
 
     /// Settled ranges hold only settled results, so they go with one, and so do
     /// the searches that rest on them.
     fn forget_settled(&mut self, id: FormulaId) {
-        if self.settled.remove(id) && !self.settled_ranges.is_empty() {
-            self.settled_ranges.clear();
-            self.lookups.clear();
+        if self.settled.remove(id) {
+            self.drop_settled_ranges();
         }
     }
 
@@ -1137,16 +1146,34 @@ impl FormulaResults {
         &mut self.lookups
     }
 
-    /// Whether the search state of a list with formulas may hold an index over
-    /// its `entries`. The first call counts the bytes.
-    pub(crate) fn has_index_room(&mut self, list: crate::eval::ListKey, entries: usize) -> bool {
-        let is_counted = self.lookups.is_index_counted(list);
-        if !*is_counted {
-            *is_counted = self
-                .settled_ranges
-                .charge(entries * crate::eval::INDEX_ENTRY_BYTES);
+    /// Counts a search of `list`, and gives its search state once it is searched
+    /// so often that an index pays off. An index over `settled` values counts
+    /// towards their limit; without room there is none.
+    pub(crate) fn list_index(
+        &mut self,
+        (list, part): (crate::eval::KnownList, crate::eval::ListPart),
+        settled: Option<usize>,
+    ) -> Option<&crate::eval::SearchState> {
+        let state = self.lookups.known(list, part)?;
+        if !state.counts_to_index() {
+            return None;
         }
-        *is_counted
+        let needed = settled.map_or(0, |entries| entries * crate::eval::INDEX_ENTRY_BYTES);
+        if *state.index_bytes() < needed {
+            if !self.settled_ranges.charge(needed) {
+                return None;
+            }
+            *state.index_bytes() = needed;
+        }
+        Some(&state.search)
+    }
+
+    /// Remembers a range that one formula reads. Gives whether the pass has just
+    /// read a range with the same start.
+    pub(crate) fn remember_list(&mut self, range: CellRange) -> bool {
+        let (is_repeated, freed) = self.lookups.remember(range);
+        self.settled_ranges.give_back(freed);
+        is_repeated
     }
 
     pub(crate) const fn settled_store(&mut self) -> &mut crate::eval::SettledStore {
