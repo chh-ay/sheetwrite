@@ -328,9 +328,7 @@ async function datasource_revision_workload(
     // The store has every row while the grid still waits for its page.
     store.loadPage(
       SHEET,
-      0,
-      [{ start: 0, end: keys.length, keys }],
-      new Array(rows).fill(row_of(null)),
+      { start: 0, columns: [{ start: 0, end: keys.length, keys }], rows: new Array(rows).fill(row_of(null)) },
     );
     store.resetRangeMutationAllocationStats();
     const outcome = store.applyTransaction({ patches: operations });

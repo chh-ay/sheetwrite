@@ -26,9 +26,7 @@ function run_facade_contract(restore_block: boolean): void {
   expect(store.queryCapability("s1").status).toBe("incomplete");
   store.loadPage(
     "s1",
-    0,
-    [{ start: 0, end: 3, keys: ["name", "amount", "city"] }],
-    Array.from({ length: 4 }, () => ({ name: null, amount: 0, city: null })),
+    { start: 0, columns: [{ start: 0, end: 3, keys: ["name", "amount", "city"] }], rows: Array.from({ length: 4 }, () => ({ name: null, amount: 0, city: null })) },
   );
   expect(store.queryCapability("s1")).toEqual({ status: "complete" });
 

@@ -35,7 +35,7 @@ function store_near_limit(limit: number): SheetwriteStore {
     ["other", 4],
   ] as const) {
     const rows = Array.from({ length: count }, (_, row) => ({ a: `n${row}`, b: row, c: null }));
-    store.loadPage(sheet, 0, [{ start: 0, end: 3, keys: KEYS }], rows);
+    store.loadPage(sheet, { start: 0, columns: [{ start: 0, end: 3, keys: KEYS }], rows });
   }
   return store;
 }
@@ -153,7 +153,7 @@ describe("a grid with as many unsaved cells as it can hold", () => {
     const { store } = grid;
     if (!(store instanceof SheetwriteStore)) throw new Error("the grid made another store");
     const rows = Array.from({ length: ROWS }, (_, row) => ({ a: `n${row}`, b: row, c: null }));
-    store.loadPage("s", 0, [{ start: 0, end: 3, keys: KEYS }], rows);
+    store.loadPage("s", { start: 0, columns: [{ start: 0, end: 3, keys: KEYS }], rows });
 
     const to_save: Array<() => void> = [];
     store.on("change", ({ transaction }) => {

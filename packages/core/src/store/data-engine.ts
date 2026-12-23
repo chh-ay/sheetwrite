@@ -215,13 +215,7 @@ import type {
   TableColumnRef,
   TableRelationship,
 } from "../types/data-model.js";
-import type {
-  AggregateOp,
-  ColumnarData,
-  DataColumnTypes,
-  DataSourceColumnBand,
-  RowData,
-} from "../types/data.js";
+import type { AggregateOp, ColumnarData, DataColumnTypes, DataSourcePage } from "../types/data.js";
 import type {
   CalculationSettings,
   DocumentOp,
@@ -5777,9 +5771,7 @@ export class StoreDataEngine {
   /** Bulk-load one rectangular datasource page in one Rust-owned source transaction. */
   loadPage(
     sheet: SheetId,
-    start: number,
-    columns: readonly DataSourceColumnBand[],
-    rows: readonly RowData[],
+    { start, columns, rows }: DataSourcePage,
     protect?: (addr: CellAddress) => boolean,
     column_types?: DataColumnTypes,
   ): void {

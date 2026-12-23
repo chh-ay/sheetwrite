@@ -33,4 +33,5 @@ data: { rowCount: 1, columns: { code: ["007"], day: ["2026-01-15"] }, columnType
 - **Texts that are numbers or dates:** `columnTypes` of the data or the `DataSource` names their columns, as `"number"` or `"date"`. A column of numbers doesn't need it.
 - **The simple columns of the framework adapters** keep `type`, as `"number"`, `"date"` or `"text"`. Use `"number"` with a `numberFormat` instead of `"currency"`, and leave `"general"` out.
 - **`parseCellEntry(text, numberFormat, locale)`** no longer takes a type, and `getCellInput()` returns the cell's `numberFormat` in place of `format`.
+- **`store.loadPage(sheet, page, protect, columnTypes)`** takes the page as one value, `{ start, columns, rows }`, the same one a `DataSource` returns.
 - **On a phone,** the editor always opens the full keyboard, since any cell can take a formula. It showed the number pad in `number` and `currency` columns.

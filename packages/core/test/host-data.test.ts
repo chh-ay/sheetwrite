@@ -159,9 +159,7 @@ describe("texts with a space, a tab or a line break around them", () => {
     const paged = new SheetwriteStore(book(), undefined, { storage: "paged", ...quiet });
     paged.loadPage(
       "s",
-      0,
-      [{ start: 0, end: 1, keys: ["a"] }],
-      texts.map((a) => ({ a })),
+      { start: 0, columns: [{ start: 0, end: 1, keys: ["a"] }], rows: texts.map((a) => ({ a })) },
       undefined,
       { a: type },
     );
@@ -195,7 +193,7 @@ describe("a text that doesn't fit its column", () => {
     });
     const bands = [{ start: 0, end: 2, keys: ["price", "due"] }];
     const load = (start: number, rows: RowData[]) =>
-      store.loadPage("s", start, bands, rows, undefined, COLUMN_TYPES);
+      store.loadPage("s", { start, columns: bands, rows }, undefined, COLUMN_TYPES);
     load(0, [
       { price: "1", due: null },
       { price: "59,00", due: null },

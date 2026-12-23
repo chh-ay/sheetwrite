@@ -125,9 +125,7 @@ describe("paged formula closures and residency", () => {
         // Only the off-screen dependency is missing, not the source formula.
         store.loadPage(
           "s1",
-          root_row,
-          [{ start: 0, end: 1, keys: ["c0"] }],
-          [{ c0: { kind: "formula", src: "=T901+1" } }],
+          { start: root_row, columns: [{ start: 0, end: 1, keys: ["c0"] }], rows: [{ c0: { kind: "formula", src: "=T901+1" } }] },
         );
         const scroller = scrollerOf(host);
         scroller.scrollTop = 200 * DEFAULT_THEME.rowHeight;
@@ -157,19 +155,19 @@ describe("paged formula closures and residency", () => {
       scroller.scrollTop = 100 * DEFAULT_THEME.rowHeight;
       scroller.dispatchEvent(new Event("scroll"));
       const columns = [{ start: 0, end: 1, keys: ["name"] }];
-      store.loadPage("s1", 0, columns, [{ name: "frozen" }]);
-      store.loadPage("s1", 100, columns, [{ name: "visible" }]);
+      store.loadPage("s1", { start: 0, columns, rows: [{ name: "frozen" }] });
+      store.loadPage("s1", { start: 100, columns, rows: [{ name: "visible" }] });
       expect(store.getCell({ sheet: "s1", row: 100, col: 0 }).resolved).toBe("visible");
       for (const row of [400, 500, 600, 700]) {
         store.getVisibleWindow("s1", { start: row, end: row + 1 }, [0]);
-        store.loadPage("s1", row, columns, [{ name: `bulk-${row}` }]);
+        store.loadPage("s1", { start: row, columns, rows: [{ name: `bulk-${row}` }] });
         expect(store.getCell({ sheet: "s1", row: 100, col: 0 }).resolved).toBe("visible");
         expect(store.getCell({ sheet: "s1", row: 0, col: 0 }).resolved).toBe("frozen");
       }
       expect(store.getCellLoadState({ sheet: "s1", row: 400, col: 0 })).toBe("unloaded");
       grid.addSheet({ id: "other", name: "Other", rowCount: 1 });
       grid.setActiveSheet("other");
-      store.loadPage("s1", 800, columns, [{ name: "after-switch" }]);
+      store.loadPage("s1", { start: 800, columns, rows: [{ name: "after-switch" }] });
       expect(store.getCellLoadState({ sheet: "s1", row: 0, col: 0 })).toBe("unloaded");
       expect(store.getCellLoadState({ sheet: "s1", row: 100, col: 0 })).toBe("unloaded");
       grid.setActiveSheet("s1");
@@ -183,11 +181,11 @@ describe("paged formula closures and residency", () => {
     const { grid, store } = mount_paged_name_column();
     try {
       const columns = [{ start: 0, end: 1, keys: ["name"] }];
-      store.loadPage("s1", 0, columns, [{ name: { kind: "formula", src: "=A901+1" } }]);
-      store.loadPage("s1", 900, columns, [{ name: 41 }]);
+      store.loadPage("s1", { start: 0, columns, rows: [{ name: { kind: "formula", src: "=A901+1" } }] });
+      store.loadPage("s1", { start: 900, columns, rows: [{ name: 41 }] });
       grid.setOverscan(1);
       for (const row of [400, 500, 600, 700]) {
-        store.loadPage("s1", row, columns, [{ name: row }]);
+        store.loadPage("s1", { start: row, columns, rows: [{ name: row }] });
       }
       expect(store.getCellLoadState({ sheet: "s1", row: 900, col: 0 })).toBe("loaded-value");
       expect(store.getCell({ sheet: "s1", row: 0, col: 0 }).resolved).toBe(42);

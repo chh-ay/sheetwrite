@@ -74,7 +74,7 @@ export interface DataSourcePage {
   /** Exact column runs represented by every returned row. */
   columns: readonly DataSourceColumnBand[];
   /** One object per row from `start` on, keyed by the column keys in `columns`. */
-  rows: RowData[];
+  rows: readonly RowData[];
   /** Your own version tag for the data the page was read from; the grid does not read it. */
   revision?: string | number;
 }

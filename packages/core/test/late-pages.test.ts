@@ -80,7 +80,7 @@ function load_all(store: SheetwriteStore): void {
     return { a: cell(row), b: cell(100 + row), c: cell(`t${row}`) };
   });
   const columns = [{ start: 0, end: KEYS.length, keys: KEYS }];
-  store.loadPage("s", 0, columns, rows as DataSourcePage["rows"]);
+  store.loadPage("s", { start: 0, columns, rows: rows as DataSourcePage["rows"] });
 }
 
 function new_server(): SheetwriteStore {

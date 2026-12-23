@@ -387,9 +387,7 @@ async function memory() {
       } else if (scenario === "paged-dirty") {
         fresh.loadPage(
           "s1",
-          199_744,
-          [{ start: 0, end: 3, keys: ["name", "amount", "other"] }],
-          Array.from({ length: 256 }, () => ({ name: "resident page", amount: 17, other: 5 })),
+          { start: 199_744, columns: [{ start: 0, end: 3, keys: ["name", "amount", "other"] }], rows: Array.from({ length: 256 }, () => ({ name: "resident page", amount: 17, other: 5 })) },
         );
         fresh.applyTransaction({
           patches: [
@@ -535,9 +533,7 @@ async function memory() {
       const bands = [{ start: 0, end: 3, keys: ["name", "amount", "other"] }];
       paged.loadPage(
         "s1",
-        0,
-        bands,
-        Array.from({ length: 200_000 }, () => ({ name: "resident page", amount: 17, other: 5 })),
+        { start: 0, columns: bands, rows: Array.from({ length: 200_000 }, () => ({ name: "resident page", amount: 17, other: 5 })) },
       );
       assert.equal(
         paged.applyTransaction({
@@ -554,7 +550,7 @@ async function memory() {
         assert.equal(paged.getCellLoadState(address(0, 1)), "local-edit");
         assert.equal(paged.getCellLoadState(address(400_000, 1)), "unloaded");
       });
-      paged.loadPage("s1", 400_000, bands, [{ name: "reloaded", amount: 23, other: 4 }]);
+      paged.loadPage("s1", { start: 400_000, columns: bands, rows: [{ name: "reloaded", amount: 23, other: 4 }] });
       assert.equal(paged.getCell(address(400_000, 1)).resolved, 23);
     } finally {
       paged.dispose();

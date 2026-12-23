@@ -70,7 +70,7 @@ function load_datasource_page(
     bands = [{ start: 0, end: columns.length, keys: columns.map((column) => column.key) }];
     by_sheet.set(sheet, bands);
   }
-  store.loadPage(sheet, start, bands, page_rows);
+  store.loadPage(sheet, { start, columns: bands, rows: page_rows });
 }
 
 interface ResourceGrid extends Grid {

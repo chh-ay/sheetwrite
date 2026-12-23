@@ -495,6 +495,8 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "AggregateOp",
       "ColumnarData",
       "DataCell",
+      "DataColumnType",
+      "DataColumnTypes",
       "DataSource",
       "DataSourceCapabilities",
       "DataSourceColumnBand",
