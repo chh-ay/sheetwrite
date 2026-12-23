@@ -31,6 +31,7 @@ export class StyleList {
   readonly #styles = new Map<number, Style>();
   readonly #painted = new Map<number, PaintedStyle>();
   #columns = new WeakMap<Column, ColumnNumber>();
+  #headers = new WeakMap<Style, number>();
   #theme: string | undefined;
   /** The highest number so far. */
   #last = PLAIN;
@@ -43,6 +44,19 @@ export class StyleList {
   numberOf(format: Style | null | undefined): number {
     if (format == null) return NOT_LISTED;
     return this.#given(this.#engine().styleNumber(JSON.stringify(format)));
+  }
+
+  /** How the header of `column` looks, when it isn't the usual bold and centered one. */
+  headerLook({ headerStyle: style }: Column): PaintedStyle | undefined {
+    if (style === undefined) return undefined;
+
+    let number = this.#headers.get(style);
+    if (number === undefined) {
+      const usual = this.numberOf({ font: { bold: true }, alignment: { horizontal: "center" } });
+      number = this.changed(Uint32Array.of(usual), style)[0]!;
+      this.#headers.set(style, number);
+    }
+    return this.painted(Uint32Array.of(number))[0];
   }
 
   /** What to store in a cell of `column`: a plain cell needs no format where the column has none. */
@@ -125,6 +139,7 @@ export class StyleList {
     this.#styles.clear();
     this.#painted.clear();
     this.#columns = new WeakMap();
+    this.#headers = new WeakMap();
     this.#last = PLAIN;
   }
 

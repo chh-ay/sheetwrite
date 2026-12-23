@@ -1,7 +1,6 @@
 // Chart definitions that Insert › Chart and the Chart panel build, as plain
 // data, so the rules are tested without a DOM.
 
-import { CellLooks } from "../cell-look.js";
 import { MAX_CHART_POINTS, MAX_CHART_SERIES } from "../chart-definition.js";
 import { scanColumnValues, scanRowValues } from "../data-window-reads.js";
 import { numberFormatDateKind } from "../number-format-kind.js";
@@ -382,16 +381,13 @@ function split_table(table: SourceTable, sheet: SheetId, read: ChartSourceRead):
  */
 export function chartSourceReader(
   store: Store,
-  sheet: Pick<Sheet, "id" | "columns">,
+  sheet: Pick<Sheet, "id">,
   source: ChartSource,
 ): ChartSourceRead {
-  const looks = new CellLooks();
-  const kind_of = (value: CellScalar, own: CellStyle | undefined, col: number): ChartSourceCell => {
+  const kind_of = (value: CellScalar, { numberFormat: format }: PaintedStyle): ChartSourceCell => {
     if (value === null || value === "") return "blank";
     if (typeof value === "string") return "label";
     if (typeof value === "boolean") return "value";
-    const column = sheet.columns[col];
-    const { numberFormat: format } = looks.of(column, own);
     return numberFormatDateKind(format) === "date" ? "label" : "value";
   };
 
@@ -399,8 +395,8 @@ export function chartSourceReader(
     const { start, end } = range;
     const header: ChartSourceCell[] = [];
     const header_span = { sheet: sheet.id, row: start.row, startCol: start.col, endCol: end.col };
-    scanRowValues(store, header_span, (value, own) => {
-      header.push(kind_of(value, own, start.col + header.length));
+    scanRowValues(store, header_span, (value, look) => {
+      header.push(kind_of(value, look));
       return true;
     });
 
@@ -413,8 +409,8 @@ export function chartSourceReader(
 
       const cells: ChartSourceCell[] = [];
       const span = { sheet: sheet.id, col, startRow: first_row, endRow: last_row };
-      scanColumnValues(store, span, (value, own) => {
-        cells.push(kind_of(value, own, col));
+      scanColumnValues(store, span, (value, look) => {
+        cells.push(kind_of(value, look));
         return true;
       });
       columns.set(col, cells);

@@ -32,7 +32,7 @@ export interface RowSpan {
 /** Visits a cell's resolved value and what it looks like; returns false to stop the scan. */
 export type CellVisitor = (value: CellScalar, look: PaintedStyle) => boolean;
 
-function read_window(
+export function readDataWindow(
   store: Store,
   sheet: SheetId,
   rows: { start: number; end: number },
@@ -43,7 +43,7 @@ function read_window(
 
 /** What a cell looks like: its own format, or that of its column. */
 export function shownLook(store: Store, { sheet, row, col }: CellAddress): PaintedStyle {
-  const { styles, styleIds: places } = read_window(store, sheet, { start: row, end: row + 1 }, [
+  const { styles, styleIds: places } = readDataWindow(store, sheet, { start: row, end: row + 1 }, [
     col,
   ]);
   return styles[places[0] ?? 0] ?? PLAIN_LOOK;
@@ -85,7 +85,7 @@ export class CellFormats {
 
   private read_run(col: number, start: number, end: number): FormatRun {
     const { id } = this.sheet;
-    const window = read_window(this.store, id, { start, end }, [col]);
+    const window = readDataWindow(this.store, id, { start, end }, [col]);
     const places = Array.from({ length: end - start }, (_, offset) => ({
       row: start + offset,
       col,
@@ -110,7 +110,7 @@ export function scanColumnValues(store: Store, span: ColumnSpan, visit: CellVisi
 
   for (let chunk_start = start_row; chunk_start <= end_row; chunk_start += COLUMN_SCAN_CHUNK_ROWS) {
     const chunk_end = Math.min(end_row + 1, chunk_start + COLUMN_SCAN_CHUNK_ROWS);
-    const window = read_window(store, sheet, { start: chunk_start, end: chunk_end }, columns);
+    const window = readDataWindow(store, sheet, { start: chunk_start, end: chunk_end }, columns);
 
     for (let row = chunk_start; row < chunk_end; row++) {
       const index = row - chunk_start;
@@ -125,7 +125,7 @@ export function scanRowValues(store: Store, span: RowSpan, visit: CellVisitor): 
   const { sheet, row, startCol: start_col, endCol: end_col } = span;
   const width = Math.max(0, end_col - start_col + 1);
   const columns = Array.from({ length: width }, (_, offset) => start_col + offset);
-  const window = read_window(store, sheet, { start: row, end: row + 1 }, columns);
+  const window = readDataWindow(store, sheet, { start: row, end: row + 1 }, columns);
 
   for (let offset = 0; offset < width; offset++) {
     const look = window.styles[window.styleIds[offset] ?? 0] ?? PLAIN_LOOK;

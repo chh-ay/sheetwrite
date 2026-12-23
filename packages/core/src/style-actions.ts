@@ -1,5 +1,6 @@
 import { shownLook } from "./data-window-reads.js";
 import type { SelectionModel, SelRect } from "./selection.js";
+import type { SheetwriteStore } from "./store.js";
 import { mergesOverlap } from "./store/ranges.js";
 import { dataRanges, NO_BORDERS, selectionBorderPatches } from "./style-borders.js";
 import type { SheetId } from "./types/coordinates.js";
@@ -14,6 +15,7 @@ const ALL_BORDERS: Borders = { left: THIN, right: THIN, top: THIN, bottom: THIN 
 
 export interface StyleActionsDeps {
   store: Store;
+  loadable: SheetwriteStore | null;
   selection: () => SelectionModel;
   activeSheet: () => SheetId;
   sheet: () => Sheet;

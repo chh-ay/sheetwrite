@@ -1,6 +1,6 @@
 //! The workbook's list of styles, as JSON.
 
-use sheetwrite_document::{style_problem, RecordError};
+use sheetwrite_document::{style_problem, BuiltInFormat, RecordError};
 use wasm_bindgen::prelude::*;
 
 use crate::cell_store::CellStore;
@@ -45,6 +45,13 @@ impl CellStore {
         let painted = self.0.painted_styles_as_json(numbers, theme.as_deref());
         painted.map_err(|error| told(&error))
     }
+}
+
+/// The code of a number format that Excel has built in, by its number.
+#[wasm_bindgen(js_name = builtInFormatCode)]
+pub fn built_in_format_code(number: u8) -> Option<String> {
+    let format = BuiltInFormat::new(number)?;
+    format.code().map(str::to_owned)
 }
 
 fn told(error: &RecordError) -> JsError {

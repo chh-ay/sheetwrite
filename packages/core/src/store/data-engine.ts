@@ -3226,9 +3226,14 @@ export class StoreDataEngine {
     );
   }
 
+  /** How each column's header looks, where it isn't the usual bold and centered one. */
+  headerLooks(sheet: SheetId): (PaintedStyle | undefined)[] {
+    return this.sheets.sheetMeta(sheet).columns.map((column) => this.styles.headerLook(column));
+  }
+
   /**
-   * The distinct styles of a rectangle of data rows and columns, collected
-   * inside the engine. A paged sheet leaves its unloaded cells out.
+   * The distinct looks of a rectangle of data rows, whose columns look alike. A paged
+   * sheet leaves its unloaded cells out.
    */
   rangeLooks(sheet: SheetId, r0: number, c0: number, r1: number, c1: number): PaintedStyle[] {
     const own = this.wasm.rangeStyleIds(this.sheets.handleOf(sheet), r0, c0, r1, c1);
