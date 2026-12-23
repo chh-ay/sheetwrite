@@ -9,7 +9,7 @@ use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{CellRange, FormulaError, FormulaResult, Value};
 
-use super::super::argument::{Reference, ReferenceCall};
+use super::super::argument::{Argument, Reference, ReferenceCall};
 use super::super::matrix::{optional_ast, EvalMatrix};
 use super::super::range_view::ValueRows;
 use super::super::shape::Extent;
@@ -261,11 +261,12 @@ impl CellStore {
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> FormulaResult<ListedSource> {
-        if self.gives_reference(source, at, pass) {
-            return self.listed_reference(func, source, at, pass);
+        let evaluated = self.eval_argument(source, at.deeper(), pass);
+        if let Argument::Reference(Reference::Range(range)) = evaluated {
+            return self.listed_reference(func, range, at, pass);
         }
 
-        let cells = self.eval_rows_arg(source, at.sheet, pass, at.depth + 1)?;
+        let cells = ValueRows::matrix(self.argument_matrix(evaluated, at, pass)?);
         let extent = cells.extent();
         let selecting = if func == Func::TrimRange {
             let reader = cells.reader();
@@ -288,17 +289,10 @@ impl CellStore {
     fn listed_reference(
         &self,
         func: Func,
-        source: &Ast,
+        range: CellRange,
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> FormulaResult<ListedSource> {
-        let Reference::Range(range) = self
-            .eval_argument(source, at.deeper(), pass)
-            .into_reference()?
-        else {
-            return Err(FormulaError::Value);
-        };
-
         let selecting = if func == Func::TrimRange {
             let cells = self.eval_range_matrix(range, pass, at.depth + 1)?;
             Selecting::Trimmed(FilledAxes::of(cells.rows, cells.columns, |row, column| {

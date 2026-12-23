@@ -6,6 +6,7 @@ import type {
   Workbook,
   WorkbookSnapshot,
 } from "@sheetwrite/core";
+import { styleInColumn } from "@sheetwrite/core/codec";
 
 import { assertResource, checkAbort, type XlsxCodecContext } from "./resources.js";
 import {
@@ -134,8 +135,7 @@ export function* projectedRows(
         if (covered[col]) return;
         const flat = (row - start) * columns.length + col;
         const style: CellStyle = {
-          ...sheet.columns[source]?.cellStyle,
-          ...window.styles[window.styleIds[flat] ?? 0],
+          ...styleInColumn(sheet.columns[source], window.styles[window.styleIds[flat] ?? 0] ?? {}),
         };
         const value = window.values[flat] ?? null;
         if (value === null && Object.keys(style).length === 0) return;
