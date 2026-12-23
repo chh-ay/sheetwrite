@@ -365,17 +365,6 @@ function engine_search_text(value: CellScalar): string | null {
 }
 
 /**
- * What the number formats the engine compares with depend on: the Look in,
- * the style table (which only grows), and each column's format and locale.
- */
-function formats_signature(sheet: Sheet, styles: number, look_in: FindLookIn): string {
-  const columns = sheet.columns.map(
-    (column) => `${column.numberFormat}\u0001${column.numberLocale}`,
-  );
-  return `${look_in}\u0002${styles}\u0002${columns.join("\u0002")}`;
-}
-
-/**
  * Owns find state and match scanning, then asks the grid shell to reveal and
  * repaint the active match.
  */
@@ -390,8 +379,6 @@ export class SearchController {
   private search_scope: { sheet: SheetId; rects: readonly SelRect[] } | null = null;
   private revision = 0;
   private session: FindSession | null = null;
-  /** Each sheet's last number formats sent to the engine ({@link formats_signature}). */
-  private readonly sent_formats = new Map<SheetId, string>();
   /** Whether the open search read cells in JavaScript, so the engine's code runs it again. */
   private answered_in_javascript = false;
   /** Stops waiting for engine code; null while not waiting. */
@@ -460,7 +447,6 @@ export class SearchController {
   private end_engine_texts(): void {
     const engine = this.deps.loadable ? storeEngine(this.deps.loadable) : undefined;
     if (isEngineFamilyLoaded("search")) engine?.findTextsEnd();
-    this.sent_formats.clear();
   }
 
   /** The text Find compares for a number in a number format, by the last search's Look in. */
@@ -469,9 +455,9 @@ export class SearchController {
   }
 
   /**
-   * Sends the engine the number formats of `sheet`'s cells and columns, so
-   * it compares a number in one by the text it shows, when they changed
-   * since they were last sent. New formats start the session's texts over.
+   * Gives the engine the number formats of `sheet`'s cells and columns, so it
+   * compares a number in one by the text it shows; whether it has them. New
+   * formats start the session's texts over.
    */
   private send_formats(sheet: SheetId, look_in: FindLookIn): boolean {
     const engine = this.deps.loadable ? storeEngine(this.deps.loadable) : undefined;
@@ -482,21 +468,16 @@ export class SearchController {
       return false;
     }
 
-    const signature = formats_signature(
-      this.deps.sheet(sheet),
-      engine.styleTable().length,
-      look_in,
-    );
-    if (this.sent_formats.get(sheet) === signature) return true;
     // The engine formats numbers with its text family; until that arrives a
     // search reads the cells in JavaScript, and the formats go once it does.
-    if (!engine.findTextsFormats(sheet, look_in)) {
+    const state = engine.findTextsFormats(sheet, look_in);
+    if (state === "loading") {
       this.go_on_when_code_arrives("text");
       return false;
     }
-    this.sent_formats.set(sheet, signature);
+
     const session = this.session;
-    if (session?.sheet === sheet && session.done) {
+    if (state === "sent" && session?.sheet === sheet && session.done) {
       session.done = false;
       this.schedule_prefill();
     }

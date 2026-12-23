@@ -7,8 +7,7 @@
       "eval::analysis::discrete::",
       "eval::analysis::hypothesis::",
       "eval::analysis::regression::"
-    ],
-    "bit": 0
+    ]
   },
   "finance": {
     "paths": [
@@ -16,8 +15,7 @@
       "eval::analysis::depreciation::",
       "eval::analysis::euro::",
       "eval::analysis::securities::"
-    ],
-    "bit": 1
+    ]
   },
   "engineering": {
     "paths": [
@@ -25,8 +23,7 @@
       "eval::analysis::complex::",
       "eval::analysis::bessel::",
       "eval::analysis::units::"
-    ],
-    "bit": 2
+    ]
   },
   "math": {
     "paths": [
@@ -35,19 +32,16 @@
       "eval::analysis::aggregate::",
       "eval::analysis::random_array::"
     ],
-    "entries": ["eval::functions::(trigonometry|numeral)_family$"],
-    "bit": 3
+    "entries": ["eval::functions::(trigonometry|numeral)_family$"]
   },
   "array": {
     "paths": ["eval::analysis::reshape::", "eval::analysis::groupby::"],
     "entries": ["CellStore>::eval_(branches|transpose|trim_range|trimmed_reference|choose_axis)$"],
-    "requires": ["lambda"],
-    "bit": 4
+    "requires": ["lambda"]
   },
   "lambda": {
     "paths": ["eval::analysis::lambda::"],
-    "entries": ["eval::analysis::lambda::(evaluate|evaluate_matrix|reference)_family$"],
-    "bit": 5
+    "entries": ["eval::analysis::lambda::(evaluate|evaluate_matrix|reference)_family$"]
   },
   "text": {
     "paths": [
@@ -59,19 +53,16 @@
     ],
     "entries": [
       "eval::analysis::text::lookup_pattern(_matches|_end)?_family$",
-      "query::find::formats::find_(text|formats|formats_drop)_family$",
+      "query::find::formats::find_(text|formats)_family$",
       "query::find::number_texts::find_formatted_run_family$",
       "query::find::scan::find_(formatted_column|column_formatted|formatted_texts)_family$"
-    ],
-    "bit": 6
+    ]
   },
   "dates": {
-    "paths": ["eval::analysis::dates::"],
-    "bit": 7
+    "paths": ["eval::analysis::dates::"]
   },
   "database": {
-    "paths": ["eval::analysis::database::"],
-    "bit": 8
+    "paths": ["eval::analysis::database::"]
   },
   "pivot": {
     "paths": [
@@ -93,42 +84,27 @@
       "^eval::value::compare_sorted$",
       "^<eval::analysis::groupby::grouping::KeyPart as core::hash::Hash>::hash::<",
       "^core::ptr::drop_glue::<core::option::Option<alloc::boxed::Box<alloc::collections::btree::map::BTreeMap<\\(u8, u64\\), u32>>>>$"
-    ],
-    "bit": 9
-  },
-  "dax": {
-    "paths": ["dax::", "store::measures::"],
-    "entries": ["(dax_syntax|dax_rename|dax_measure_cells|calculated_values)_family$"],
-    "requires": ["pivot", "lambda"],
-    "bit": 13
-  },
-  "forecast": {
-    "paths": ["eval::analysis::forecast_ets::"],
-    "requires": ["stats"],
-    "bit": 14
-  },
-  "objects": {
-    "paths": [],
-    "entries": [
-      "^<sheetwrite_document::on_demand_object::OnDemandObject as sheetwrite_document::on_demand_object::OnDemand>::",
-      "^core::ptr::drop_glue::<sheetwrite_document::on_demand_object::OnDemandObject>$",
-      "^sheetwrite_document::(on_demand_object::read|rules::check_on_demand|rules::check_tables|document::on_demand_move::follow)_family$",
-      "^<{0,2}(sheetwrite_engine::store::object_formulas::|sheetwrite_document::document::(moved_formulas|moved_rules)::|dyn sheetwrite_document::formula::FormulaReferences>::)"
-    ],
-    "bit": 16
+    ]
   },
   "xlsx": {
     "paths": ["formula_xlsx::"],
-    "entries": ["^convertXlsxFormulas", "^exportXlsxFormulas", "^xlsxArrayFormulas"],
-    "bit": 10
+    "entries": ["^convertXlsxFormulas", "^exportXlsxFormulas", "^xlsxArrayFormulas"]
   },
   "memory": {
     "paths": [],
     "entries": [
       "^cellstore_(importMemoryState|exportMemoryState|importRangeMemoryState|memoryStats)\\b",
       "^undosteps_(exportMemoryState|fromMemoryState)\\b"
-    ],
-    "bit": 11
+    ]
+  },
+  "dax": {
+    "paths": ["dax::", "store::measures::"],
+    "entries": ["(dax_syntax|dax_rename|dax_measure_cells|calculated_values)_family$"],
+    "requires": ["pivot", "lambda"]
+  },
+  "forecast": {
+    "paths": ["eval::analysis::forecast_ets::"],
+    "requires": ["stats"]
   },
   "csv": {
     "paths": [
@@ -137,14 +113,21 @@
       "store::bulk_load::",
       "eval::value::text_entry::"
     ],
-    "entries": ["^(__wbg_)?csv(import|sheet|export)_", "^csvUsedSize\\b"],
-    "bit": 15
+    "entries": ["^(__wbg_)?csv(import|sheet|export)_", "^csvUsedSize\\b"]
+  },
+  "objects": {
+    "paths": [],
+    "entries": [
+      "^<sheetwrite_document::on_demand_object::OnDemandObject as sheetwrite_document::on_demand_object::OnDemand>::",
+      "^core::ptr::drop_glue::<sheetwrite_document::on_demand_object::OnDemandObject>$",
+      "^sheetwrite_document::(on_demand_object::read|rules::check_on_demand|rules::check_tables|document::on_demand_move::follow)_family$",
+      "^<{0,2}(sheetwrite_engine::store::object_formulas::|sheetwrite_document::document::(moved_formulas|moved_rules)::|dyn sheetwrite_document::formula::FormulaReferences>::)"
+    ]
   },
   "search": {
     "paths": ["query::find::"],
     "entries": [
       "^cellstore_(search|findTextsFormats|findTextsStart|findTextsBuild|findTextsEnd)\\b"
-    ],
-    "bit": 17
+    ]
   }
 }

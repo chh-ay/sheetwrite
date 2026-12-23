@@ -3,10 +3,10 @@
   "command-line": {},
   "document": {},
   "engine": {
-    "clippy::as_conversions": 1309,
-    "clippy::cast_possible_truncation": 324,
+    "clippy::as_conversions": 1283,
+    "clippy::cast_possible_truncation": 316,
     "clippy::cast_possible_wrap": 32,
-    "clippy::cast_precision_loss": 276,
+    "clippy::cast_precision_loss": 273,
     "clippy::cast_sign_loss": 74,
     "clippy::cognitive_complexity": 3,
     "clippy::else_if_without_else": 10,

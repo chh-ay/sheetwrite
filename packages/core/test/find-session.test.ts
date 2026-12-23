@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it } from "bun:test";
 
+import { releaseEngineMemory } from "../src/engine-memory.js";
 import { initSheetwrite } from "../src/grid.js";
 import { SearchController, type SearchControllerDeps } from "../src/search-controller.js";
 import { SheetwriteStore } from "../src/store.js";
@@ -211,5 +212,78 @@ describe("Find session texts", () => {
     expect(every_search(controller, "values")).toEqual(cold);
     prefill();
     expect(every_search(controller, "values")).toEqual(cold);
+  });
+});
+
+/** Changes some numbers of `store`, so that its cells differ from another store's. */
+function change_numbers(store: SheetwriteStore): SheetwriteStore {
+  const patches = Array.from({ length: 40 }, (_, row): DocumentOp => {
+    const value = { kind: "literal", value: row * 12.5 } as const;
+    return { op: "set", addr: { sheet: SHEET, row: row + 1, col: 2 }, value };
+  });
+  store.applyTransaction({ patches });
+  return store;
+}
+
+describe("Find with two grids", () => {
+  const look_in = "values";
+  const cold_search = (store: SheetwriteStore) =>
+    every_search(controller_of(store, false).controller, look_in);
+
+  it("keeps each store's number formats while both are searched in turn", () => {
+    const first = controller_of(make_store(CELL_FORMATS[0])).controller;
+    const second = controller_of(change_numbers(make_store(CELL_FORMATS[1]))).controller;
+    const cold = [
+      cold_search(make_store(CELL_FORMATS[0])),
+      cold_search(change_numbers(make_store(CELL_FORMATS[1]))),
+    ];
+
+    for (let turn = 0; turn < 2; turn++) {
+      expect(every_search(first, look_in)).toEqual(cold[0]!);
+      expect(every_search(second, look_in)).toEqual(cold[1]!);
+    }
+  });
+
+  it("writes each store's texts from its own cells", () => {
+    const first = controller_of(make_store());
+    const second = controller_of(change_numbers(make_store()));
+    const cold = [cold_search(make_store()), cold_search(change_numbers(make_store()))];
+    for (const { controller } of [first, second]) {
+      controller.search("", { lookIn: look_in });
+      controller.openSession();
+    }
+
+    first.prefill();
+    expect(every_search(second.controller, look_in)).toEqual(cold[1]!);
+
+    second.prefill();
+    first.controller.closeSession();
+    expect(every_search(second.controller, look_in)).toEqual(cold[1]!);
+    expect(every_search(first.controller, look_in)).toEqual(cold[0]!);
+  });
+
+  it("finds formatted numbers after another grid on the same store closes Find", () => {
+    const store = make_store();
+    const [open, closing] = [controller_of(store), controller_of(store)];
+    const cold = cold_search(make_store());
+    for (const { controller, prefill } of [open, closing]) {
+      controller.search("", { lookIn: look_in });
+      controller.openSession();
+      prefill();
+      expect(every_search(controller, look_in)).toEqual(cold);
+    }
+
+    closing.controller.closeSession();
+    expect(every_search(open.controller, look_in)).toEqual(cold);
+  });
+
+  it("finds formatted numbers after the engine moves to fresh memory", async () => {
+    const { controller } = controller_of(make_store());
+    const cold = cold_search(make_store());
+    expect(every_search(controller, look_in)).toEqual(cold);
+
+    await releaseEngineMemory();
+
+    expect(every_search(controller, look_in)).toEqual(cold);
   });
 });

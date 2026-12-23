@@ -3,10 +3,8 @@
 //! the matches are written out row by row. The last scan's matches are kept
 //! so a query that narrows it re-reads only them.
 
-use super::formats::{with_find_formats, FindFormats, FormattedText};
-use super::number_texts::{
-    build_formatted_columns, char_mask, with_number_texts, NumberTexts, TextWalk,
-};
+use super::formats::{formats_of, FindFormats, FormattedText};
+use super::number_texts::{char_mask, texts_of, NumberTexts, TextWalk};
 use super::*;
 use crate::cells::{values_revision, CellStorage};
 use crate::convert::{u32_from_usize, u32_halves};
@@ -19,63 +17,63 @@ const STRING_UNREAD: u8 = 0;
 const STRING_MISSES: u8 = 1;
 const STRING_MATCHES: u8 = 2;
 
-thread_local! {
-    /// The last Find scan's matches, so the next query can re-read only
-    /// them when it narrows this one ([`FindMemo::narrows`]).
-    static FIND_MEMO: Cell<Option<FindMemo>> = const { Cell::new(None) };
-}
-
 /// Find's matches of `find` in `columns` of `sheet` of `store`, as a flat
 /// `[row, column, ...]` list, row by row and each row's by column number.
 pub(super) fn search(
+    session: &mut FindSession,
     store: &CellStore,
-    sheet: SheetHandle,
-    columns: &[u32],
+    (sheet, columns): (SheetHandle, &[u32]),
     find: &FindQuery,
 ) -> Vec<u32> {
     let Some(data) = store.sheets.get(sheet.index()) else {
         return Vec::new();
     };
-    with_find_formats(store, sheet, |formats| {
-        if let Some(table) = formats {
-            find_formatted_texts_family(store, sheet, table, (columns, find));
-        }
-        let key = FindKey {
-            store: std::ptr::from_ref(store).addr(),
-            sheet,
-            settings: find.settings,
-            revision: values_revision(),
-            formats: formats.map_or(0, FindFormats::generation),
-        };
-        with_number_texts(store, sheet, key.formats, |texts| {
-            scan_sheet(
-                FindScan::new(store, data, find, columns, (texts, formats)),
-                key,
-            )
-        })
-    })
+
+    let formats = formats_of(&session.formats, sheet);
+    if let (Some(table), Some(texts)) = (formats, texts_of(&mut session.texts, sheet)) {
+        find_formatted_texts_family(texts, store, table, (columns, find));
+    }
+
+    let key = FindKey {
+        sheet,
+        settings: find.settings,
+        revision: values_revision(),
+        formats: formats.map_or(0, FindFormats::generation),
+    };
+    let texts = session
+        .texts
+        .as_ref()
+        .filter(|texts| texts.are_current(sheet, key.formats));
+
+    scan_sheet(
+        FindScan::new(store, data, find, columns, (texts, formats)),
+        key,
+        &mut session.last_scan,
+    )
 }
 
 /// Marks every searched column of `scan`, narrowing from the last scan's
 /// matches when `key` allows, then writes the matches out and keeps them.
-fn scan_sheet(mut scan: FindScan<'_>, key: FindKey) -> Vec<u32> {
+fn scan_sheet(mut scan: FindScan<'_>, key: FindKey, last_scan: &mut Option<FindMemo>) -> Vec<u32> {
     let find = scan.find;
-    let previous = FIND_MEMO
+    let previous = last_scan
         .take()
         .filter(|memo| memo.narrows(&key, &scan.columns, find));
     let earlier = previous.as_ref().map(|memo| memo.marks.as_slice());
     for slot in 0..scan.columns.len() {
         scan.mark_column(slot, earlier);
     }
+
     let found = scan.emit();
     if let FindText::Plain(needle) = &find.text {
-        FIND_MEMO.set(Some(FindMemo {
+        *last_scan = Some(FindMemo {
             key,
             columns: scan.columns,
             needle: needle.clone(),
             marks: scan.marks,
-        }));
+        });
     }
+
     found
 }
 
@@ -83,14 +81,11 @@ fn scan_sheet(mut scan: FindScan<'_>, key: FindKey) -> Vec<u32> {
 /// the number formats of its cells and columns.
 type SessionTables<'a> = (Option<&'a NumberTexts>, Option<&'a FindFormats>);
 
-/// What a Find scan's matches hold for: the store and sheet, the settings,
+/// What a Find scan's matches hold for: the sheet, the settings,
 /// the value revision ([`values_revision`]) they were read at, and the
 /// generation of the number formats they compared ([`FindFormats::generation`]).
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct FindKey {
-    /// The store's address. A store that takes a freed one's address
-    /// starts with a new sheet, which takes a new revision.
-    store: usize,
     sheet: SheetHandle,
     settings: FindSettings,
     revision: u64,
@@ -98,7 +93,7 @@ struct FindKey {
 }
 
 /// A Find scan's matches, kept for the next query.
-struct FindMemo {
+pub(super) struct FindMemo {
     key: FindKey,
     columns: Vec<u32>,
     /// The plain text searched for, as compared (lowercased when the
@@ -574,13 +569,12 @@ fn find_column_formatted_family(
 }
 
 /// Before a search of `columns` for `find`: writes the texts of the
-/// formatted columns it would format
-/// ([`build_formatted_columns`]). The text family's code: formats are set
-/// only while that family is resident.
+/// formatted columns it would format ([`NumberTexts::build_formatted`]). The
+/// text family's code: formats are set only while that family is resident.
 #[inline(never)]
 fn find_formatted_texts_family(
+    texts: &mut NumberTexts,
     store: &CellStore,
-    sheet: SheetHandle,
     formats: &FindFormats,
     (columns, find): (&[u32], &FindQuery),
 ) {
@@ -589,7 +583,8 @@ fn find_formatted_texts_family(
         columns.contains(&u32_from_usize(column))
             && !chars.is_some_and(|query| formats.rules_out(0, column, query))
     };
-    build_formatted_columns(store, sheet, formats, needed);
+
+    texts.build_formatted(store, formats, needed);
 }
 
 /// Sets the bit of each row from `first` on whose mask in `masks` holds

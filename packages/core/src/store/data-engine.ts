@@ -102,6 +102,8 @@ import {
   replaceExternalLinks,
 } from "../external-link.js";
 import {
+  endFindTexts,
+  type FindFormatsState,
   type FindLookIn,
   type FindScanOptions,
   numberFormatTable,
@@ -2825,18 +2827,16 @@ export class StoreDataEngine {
     return this.wasm.findTextsBuild(cells);
   }
   findTextsEnd(): void {
-    this.wasm.findTextsEnd();
+    endFindTexts(this.wasm);
   }
 
-  /** {@link sendFindFormats} for `sheet`; on false it asks for the engine's text family. */
-  findTextsFormats(sheet: SheetId, lookIn: FindLookIn): boolean {
-    const sheet_formats = {
-      styles: this.styles.table,
-      columns: this.sheets.sheetMeta(sheet).columns,
-    };
-    const sent = sendFindFormats(this.wasm, this.sheets.handleOf(sheet), sheet_formats, lookIn);
-    if (!sent) requestEngineFamily("text");
-    return sent;
+  /** {@link sendFindFormats} for `sheet`; it asks for the text family when that is missing. */
+  findTextsFormats(sheet: SheetId, lookIn: FindLookIn): FindFormatsState {
+    const columns = this.sheets.sheetMeta(sheet).columns;
+    const sheet_formats = { styles: this.styles.table, columns };
+    const state = sendFindFormats(this.wasm, this.sheets.handleOf(sheet), sheet_formats, lookIn);
+    if (state === "loading") requestEngineFamily("text");
+    return state;
   }
 
   viewRowCount(sheet: SheetId): number {
@@ -5965,7 +5965,6 @@ export class StoreDataEngine {
     });
 
     const created = getEngine().CsvExport.create(
-      this.wasm,
       this.sheets.handleOf(sheet),
       settings.delimiter,
       settings.encoding,
