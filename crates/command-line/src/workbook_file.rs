@@ -141,19 +141,31 @@ impl SheetIndexes {
         }
     }
 
-    /// `written` is a name as formulas spell it: `Data`, or `'It''s'` in quotes.
     fn index_of(&self, written: &str) -> Option<usize> {
-        let quoted = written.strip_prefix('\'');
-        let name = match quoted.and_then(|name| name.strip_suffix('\'')) {
-            Some(inner) => inner.replace("''", "'"),
-            None => written.to_owned(),
-        };
+        self.index_of_name(&without_quotes(written))
+    }
 
-        self.index_of_name(&name)
+    /// Whether the workbook has the sheet, or both sheets of `'Jan:Mar'`. Those of a linked
+    /// workbook, as in `[1]Data`, aren't asked for here.
+    pub(crate) fn has_all_of(&self, written: &str) -> bool {
+        let names = without_quotes(written);
+        names.contains('[')
+            || names
+                .split(':')
+                .all(|name| self.index_of_name(name).is_some())
     }
 
     pub(crate) fn index_of_name(&self, name: &str) -> Option<usize> {
         self.0.get(&name.to_lowercase()).copied()
+    }
+}
+
+/// The name that formulas spell as `Data`, or as `'It''s'` in quotes.
+fn without_quotes(written: &str) -> Cow<'_, str> {
+    let quoted = written.strip_prefix('\'');
+    match quoted.and_then(|name| name.strip_suffix('\'')) {
+        Some(inner) => Cow::Owned(inner.replace("''", "'")),
+        None => Cow::Borrowed(written),
     }
 }
 

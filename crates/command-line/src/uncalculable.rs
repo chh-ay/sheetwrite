@@ -5,11 +5,11 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 use sheetwrite_base::Area;
 use sheetwrite_document::{A1Reference, Problem, ProblemCode};
-use sheetwrite_engine::{check_formula_syntax, function_names};
+use sheetwrite_engine::{check_formula_syntax, function_names, local_names};
 use sheetwrite_xlsx::{Skipped, SkippedEffect};
 
-use crate::formula_tokens::{FirstArgument, FormulaTokens};
-use crate::workbook_file::{SheetCell, WorkbookFile};
+use crate::formula_tokens::{BareName, FirstArgument, FormulaTokens};
+use crate::workbook_file::{SheetCell, SheetIndexes, WorkbookFile};
 
 /// The questions to `CELL` and `INFO` that don't ask for a format or for the program.
 const ANSWERED_BY_CELL: [&str; 5] = ["address", "col", "contents", "row", "type"];
@@ -21,7 +21,7 @@ const TAKING_FUNCTION_NAMES: [&str; 2] = ["GROUPBY", "PIVOTBY"];
 /// One problem for each reason, at the first formula it concerns. Empty when every formula can be
 /// calculated.
 pub(crate) fn reasons_not_to_calculate(workbook: &WorkbookFile) -> Vec<Problem> {
-    let mut formulas = FormulaReasons::new(&workbook.own_names);
+    let mut formulas = FormulaReasons::new(workbook);
     for sheet in &workbook.sheets {
         for (at, formula) in sheet.formulas() {
             formulas.check(formula, || {
@@ -40,7 +40,7 @@ pub(crate) fn reasons_not_to_calculate(workbook: &WorkbookFile) -> Vec<Problem> 
 pub(crate) fn replaced_formulas_without_result(
     workbook: &WorkbookFile,
 ) -> Option<FxHashSet<SheetCell>> {
-    let mut reasons = FormulaReasons::new(&workbook.own_names);
+    let mut reasons = FormulaReasons::new(workbook);
     let mut found = FxHashSet::default();
     for (index, sheet) in workbook.sheets.iter().enumerate() {
         for (at, formula) in sheet.replaced_formulas() {
@@ -66,6 +66,7 @@ struct FormulaReasons<'a> {
     /// Those that the workbook defines. Whether it can be calculated with them is said once for the
     /// workbook, not for each name.
     own_names: &'a FxHashSet<String>,
+    sheet_indexes: SheetIndexes,
     /// In capitals.
     called_functions: FxHashSet<String>,
     count: usize,
@@ -80,10 +81,11 @@ struct FoundReason {
 }
 
 impl<'a> FormulaReasons<'a> {
-    fn new(own_names: &'a FxHashSet<String>) -> Self {
+    fn new(workbook: &'a WorkbookFile) -> Self {
         Self {
             known_functions: function_names().into_iter().collect(),
-            own_names,
+            own_names: &workbook.own_names,
+            sheet_indexes: workbook.sheet_indexes(),
             called_functions: FxHashSet::default(),
             count: 0,
             found: Vec::new(),
@@ -106,7 +108,18 @@ impl<'a> FormulaReasons<'a> {
         }
 
         let tokens = FormulaTokens::of(formula);
-        for bare in tokens.bare_names() {
+        self.check_names(&tokens, &local_names(formula), &location);
+        self.check_questions(&tokens, &location);
+    }
+
+    fn check_names(
+        &mut self,
+        tokens: &FormulaTokens<'_>,
+        local_names: &[String],
+        location: impl Fn() -> A1Reference,
+    ) {
+        let bare_names: Vec<BareName<'_>> = tokens.bare_names(local_names).collect();
+        for bare in &bare_names {
             let is_function = self.known_functions.contains(&bare.name.to_uppercase());
             let is_taken = bare.given_to.is_some_and(|function| {
                 let mut taking = TAKING_FUNCTION_NAMES.iter();
@@ -121,8 +134,8 @@ impl<'a> FormulaReasons<'a> {
             }
         }
 
-        let bare_names = tokens.bare_names().map(|bare| bare.name);
-        let names = tokens.calls().chain(bare_names);
+        let bare = bare_names.iter().map(|bare| bare.name);
+        let names = tokens.calls(local_names).chain(bare);
         for name in names.chain(tokens.quoted_workbooks()) {
             let function = name.to_uppercase();
             let is_function = self.known_functions.contains(&function);
@@ -137,6 +150,15 @@ impl<'a> FormulaReasons<'a> {
             self.add(ProblemCode::UnknownName, message, location());
         }
 
+        for name in tokens.sheet_names() {
+            if !self.sheet_indexes.has_all_of(name) {
+                let message = format!("The workbook has no sheet {name}, which a formula uses.");
+                self.add(ProblemCode::SheetNotFound, message, location());
+            }
+        }
+    }
+
+    fn check_questions(&mut self, tokens: &FormulaTokens<'_>, location: impl Fn() -> A1Reference) {
         for (function, answered) in [
             ("CELL", ANSWERED_BY_CELL.as_slice()),
             ("INFO", ANSWERED_BY_INFO.as_slice()),
