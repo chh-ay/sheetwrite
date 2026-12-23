@@ -8,7 +8,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use sheetwrite_xlsx::{Error, SheetFault};
 
 use super::taken_cells::{TakenCell, TakenCells};
-use super::ColumnStyle;
+use super::{ColumnStyle, RowSource};
 use crate::convert::u32_from_usize;
 use crate::formula_xlsx::FileSpelling;
 use crate::sheet::SheetData;
@@ -133,18 +133,17 @@ impl WorkbookCells {
         for chunk in &cells.chunks {
             found.extend(chunk.styles());
         }
-        let data = store.sheets.get(SheetHandle::from_raw(sheet).index());
+        let Some(data) = store.sheets.get(SheetHandle::from_raw(sheet).index()) else {
+            return found;
+        };
         for &(column, next_row) in &cells.waiting {
+            // Cells below each other mostly have the same style.
             let mut last_style = None;
-            let used = data.into_iter();
-            for (_, cell) in
-                used.flat_map(|data| data.cells.used_cells(column, next_row..usize::MAX))
-            {
-                if last_style != Some(cell.style) {
-                    found.insert((u32_from_usize(column), cell.style));
-                    last_style = Some(cell.style);
-                }
-            }
+            let used = data.cells.used_cells(column, next_row..usize::MAX);
+            let styles = used
+                .map(|(_, cell)| cell.style)
+                .filter(|&style| last_style.replace(style) != Some(style));
+            found.extend(styles.map(|style| (u32_from_usize(column), style)));
         }
 
         found
@@ -166,12 +165,12 @@ impl WorkbookCells {
 
     /// Gives out the cells of `row`, the next one, into the empty `cells`, and what their formulas
     /// refer to.
-    pub(super) fn give_row(
-        &mut self,
-        store: &CellStore,
+    pub(super) fn give_row<'a>(
+        &'a mut self,
+        store: &'a CellStore,
         (sheet, row): (u32, u32),
         cells: &mut Vec<(u32, TakenCell)>,
-    ) -> Result<Option<(&TakenCells, &WorkbookFacts)>, Error> {
+    ) -> Result<Option<RowSource<'a>>, Error> {
         let Some(waiting) = self.sheets.get_mut(&sheet) else {
             return Ok(None);
         };
@@ -181,7 +180,11 @@ impl WorkbookCells {
 
         Ok(waiting.chunks.front_mut().map(|chunk| {
             chunk.give_row(row, cells);
-            (&*chunk, &self.facts)
+            RowSource {
+                store,
+                cells: chunk,
+                facts: &self.facts,
+            }
         }))
     }
 
@@ -195,12 +198,12 @@ impl WorkbookFacts {
     /// The table that has the cell.
     pub(super) fn table_at(&self, sheet: SheetHandle, at: CellKey) -> Option<&str> {
         let mut tables = self.tables.iter();
-        let table = tables.find(|table| {
+        let found = tables.find(|table| {
             table.sheet == sheet
                 && (table.first.0..=table.last.0).contains(&at.0)
                 && (table.first.1..=table.last.1).contains(&at.1)
         });
-        table.map(|table| table.name.as_str())
+        found.map(|table| table.name.as_str())
     }
 
     pub(super) fn is_always_calculated(&self, sheet: u32, at: CellKey) -> bool {
@@ -241,8 +244,8 @@ impl SheetCells {
             return Ok(());
         }
 
-        let first = self.waiting.iter().map(|&(_, row)| row).min();
-        let (Some(first), Some(data)) = (first, store.sheets.get(sheet.index())) else {
+        let next = self.waiting.iter().map(|&(_, row)| row).min();
+        let (Some(first), Some(data)) = (next, store.sheets.get(sheet.index())) else {
             return Ok(());
         };
         let end = first + CHUNK_ROWS;
@@ -250,12 +253,12 @@ impl SheetCells {
         let columns: Vec<_> = near.map(|&(column, _)| column).collect();
         let chunk = TakenCells::take(store, sheet, &columns, first..end)?;
 
-        self.waiting.retain_mut(|(column, next)| {
-            if *next >= end {
+        self.waiting.retain_mut(|(column, next_row)| {
+            if *next_row >= end {
                 return true;
             }
             next_used(data, *column, end).is_some_and(|row| {
-                *next = row;
+                *next_row = row;
                 true
             })
         });

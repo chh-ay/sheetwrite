@@ -101,10 +101,12 @@ fn loaded() -> (CellStore, u32) {
     (store, sheet)
 }
 
+type Change = fn(&mut CellStore, u32);
+
 /// Whatever happens to the workbook after a few rows, the file has what was there before.
 #[test]
 fn a_file_has_the_state_at_its_start() {
-    let changes: [(&str, fn(&mut CellStore, u32)); 6] = [
+    let changes: [(&str, Change); 6] = [
         ("a value", |store, sheet| {
             store.set_number(sheet, 8, 2, 70.0, 0);
             store.recompute(sheet);
@@ -168,23 +170,19 @@ fn a_file_has_the_state_at_its_start() {
 #[test]
 fn an_export_that_ends_halfway_lets_the_store_clean_its_texts() {
     let (mut store, sheet) = loaded();
-    let mut writer = started_sheet();
-    let mut cells = WorkbookCells::start(&mut store);
-    let mut export = SheetExport::new(sheet, SheetOptions::default());
-    let slice = export.rows((&mut cells, &store), &mut writer, &mut Host, 1);
-    assert_eq!(slice, Ok(true));
-    cells.before_change(&store);
-    store.set_string(sheet, 0, 1, "in place of another text", 0);
-
     let epoch = store.string_pool_epoch();
-    store.compact_string_storage();
-    assert_eq!(
-        store.string_pool_epoch(),
-        epoch,
-        "the export needs its texts"
-    );
+    {
+        let mut writer = started_sheet();
+        let mut cells = WorkbookCells::start(&mut store);
+        let mut export = SheetExport::new(sheet, SheetOptions::default());
+        let slice = export.rows((&mut cells, &store), &mut writer, &mut Host, 1);
+        assert_eq!(slice, Ok(true));
+        cells.before_change(&store);
+        store.set_string(sheet, 0, 1, "in place of another text", 0);
+        store.compact_string_storage();
+        assert_eq!(store.string_pool_epoch(), epoch, "the export has texts");
+    }
 
-    drop(cells);
     store.compact_string_storage();
     assert_ne!(store.string_pool_epoch(), epoch);
 }

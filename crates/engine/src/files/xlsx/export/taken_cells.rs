@@ -7,13 +7,14 @@ use std::sync::Arc;
 use sheetwrite_xlsx::SpillObstacle;
 
 use super::error_of;
+use crate::calc::WrittenNames;
 use crate::cells::StyledCell;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
 use crate::spill::SpillRange;
 use crate::store::CellStore;
-use crate::types::{CellKey, FormulaEntry, FormulaError, KIND_EMPTY, KIND_FORMULA};
+use crate::types::{CellKey, FormulaError, KIND_EMPTY, KIND_FORMULA};
 
 /// What a taken cell shows besides its style.
 #[derive(Clone, Copy)]
@@ -37,12 +38,20 @@ pub(super) struct TakenCell {
     pub(super) shown: StyledCell,
 }
 
+/// A result that has no room.
+#[derive(Clone, Copy)]
+pub(super) struct Blocked {
+    /// The area that it needs.
+    pub(super) needed: SpillRange,
+    /// What is in its way, unless that is a cell.
+    pub(super) by: Option<SpillObstacle>,
+}
+
 /// What only few formulas have.
 #[derive(Clone, Copy, Default)]
 pub(super) struct Spilling {
     pub(super) installed: Option<SpillRange>,
-    /// The area that the result needs, and what is in its way, unless that is a cell.
-    pub(super) blocked: Option<(SpillRange, Option<SpillObstacle>)>,
+    pub(super) blocked: Option<Blocked>,
     /// Why a formula shows `#CALC!`, as Excel numbers it.
     pub(super) calculation_error: u8,
 }
@@ -69,6 +78,14 @@ pub(super) struct TakenCells {
     _texts: Arc<()>,
 }
 
+/// The sheet whose cells are taken.
+struct SheetSource<'a> {
+    store: &'a CellStore,
+    data: &'a SheetData,
+    sheet: SheetHandle,
+    names: WrittenNames<'a>,
+}
+
 impl TakenCells {
     /// Takes the cells in `rows` of `columns`. It only reads, so a failure changes nothing.
     pub(super) fn take(
@@ -87,65 +104,91 @@ impl TakenCells {
             return Ok(taken);
         };
 
-        let names = store.written_names();
+        let source = SheetSource {
+            store,
+            data,
+            sheet,
+            names: store.written_names(),
+        };
         for &column in columns {
-            let mut cells = Vec::new();
-            for (row, shown) in data.cells.used_cells(column, rows.clone()) {
-                let at = (u32_from_usize(row), u32_from_usize(column));
-                let index = data.cells.index(row, column);
-                let source_kind = data.cells.source_kind_at(index);
-                let entry = (source_kind == KIND_FORMULA)
-                    .then(|| data.formulas.get(at, &store.formula_slots))
-                    .flatten();
-
-                let mut cell = TakenCell {
-                    row: at.0,
-                    is_own: source_kind != KIND_EMPTY || data.cells.style_at(index) != 0,
-                    content: Content::Typed,
-                    shown,
-                };
-                if let Some(entry) = entry {
-                    let (kind, payload) = data.resolved_cell(row, column, &store.formula_slots);
-                    cell.shown = StyledCell {
-                        kind,
-                        payload,
-                        style: shown.style,
-                    };
-                    cell.content = Content::Formula(u32_from_usize(taken.formulas.len()));
-                    taken.add_formula(entry.source(&names).as_ref(), || {
-                        spilling(store, data, sheet, at, cell.shown, entry)
-                    })?;
-                } else if source_kind == KIND_EMPTY && shown.kind != KIND_EMPTY {
-                    // A pivot table without output says why in its first cell. Excel has no such
-                    // error, and the cell itself is blank.
-                    let is_of_pivot = error_of(shown).is_some() && data.spill.owner(at).is_none();
-                    cell.content = if is_of_pivot {
-                        Content::Blank
-                    } else {
-                        Content::Filled
-                    };
-                }
-
-                push(&mut cells, cell)?;
-            }
-
+            let cells = taken.take_column(&source, column, rows.clone())?;
             if !cells.is_empty() {
-                let column = TakenColumn {
+                let taken_column = TakenColumn {
                     column: u32_from_usize(column),
                     cells,
                     next: 0,
                 };
-                push(&mut taken.columns, column)?;
+                push(&mut taken.columns, taken_column)?;
             }
         }
 
         Ok(taken)
     }
 
+    fn take_column(
+        &mut self,
+        source: &SheetSource<'_>,
+        column: usize,
+        rows: Range<usize>,
+    ) -> Result<Vec<TakenCell>, TryReserveError> {
+        let mut cells = Vec::new();
+        for (row, shown) in source.data.cells.used_cells(column, rows) {
+            let cell = self.take_cell(source, (row, column), shown)?;
+            push(&mut cells, cell)?;
+        }
+        Ok(cells)
+    }
+
+    fn take_cell(
+        &mut self,
+        source: &SheetSource<'_>,
+        (row, column): (usize, usize),
+        shown: StyledCell,
+    ) -> Result<TakenCell, TryReserveError> {
+        let SheetSource { store, data, .. } = source;
+        let at = (u32_from_usize(row), u32_from_usize(column));
+        let index = data.cells.index(row, column);
+        let source_kind = data.cells.source_kind_at(index);
+        let mut cell = TakenCell {
+            row: at.0,
+            is_own: source_kind != KIND_EMPTY || data.cells.style_at(index) != 0,
+            content: Content::Typed,
+            shown,
+        };
+
+        let formula = (source_kind == KIND_FORMULA)
+            .then(|| data.formulas.get(at, &store.formula_slots))
+            .flatten();
+        if let Some(entry) = formula {
+            let (kind, payload) = data.resolved_cell(row, column, &store.formula_slots);
+            cell.shown = StyledCell {
+                kind,
+                payload,
+                style: shown.style,
+            };
+            cell.content = Content::Formula(u32_from_usize(self.formulas.len()));
+            let text = entry.source(&source.names);
+            self.add_formula(&text, source.spilling(at, cell.shown, &text))?;
+            return Ok(cell);
+        }
+
+        if source_kind == KIND_EMPTY && shown.kind != KIND_EMPTY {
+            // A pivot table without output says why in its first cell. Excel has no such error, and
+            // the cell itself is blank.
+            let is_of_pivot = error_of(shown).is_some() && data.spill.owner(at).is_none();
+            cell.content = if is_of_pivot {
+                Content::Blank
+            } else {
+                Content::Filled
+            };
+        }
+        Ok(cell)
+    }
+
     fn add_formula(
         &mut self,
         text: &str,
-        spilling: impl FnOnce() -> Option<Box<Spilling>>,
+        spilling: Option<Box<Spilling>>,
     ) -> Result<(), TryReserveError> {
         let start = self.formula_texts.len();
         self.formula_texts.try_reserve(text.len())?;
@@ -153,7 +196,7 @@ impl TakenCells {
 
         let formula = TakenFormula {
             text: start..self.formula_texts.len(),
-            spilling: spilling(),
+            spilling,
         };
         push(&mut self.formulas, formula)
     }
@@ -205,49 +248,39 @@ fn push<T>(list: &mut Vec<T>, item: T) -> Result<(), TryReserveError> {
     Ok(())
 }
 
-fn spilling(
-    store: &CellStore,
-    data: &SheetData,
-    sheet: SheetHandle,
-    at: CellKey,
-    shown: StyledCell,
-    entry: &FormulaEntry,
-) -> Option<Box<Spilling>> {
-    let installed = data.spill.installed(at);
-    let error = error_of(shown);
-    let needed = data
-        .spill
-        .attempt(at)
-        .filter(|_| installed.is_none() && error == Some(FormulaError::Spill));
-    let calculation_error = if error == Some(FormulaError::Calc) {
-        let source = entry.source(&store.written_names());
-        store.calc_error_sub_type(&[sheet.raw(), at.0, at.1], &source)
-    } else {
-        0
-    };
+impl SheetSource<'_> {
+    fn spilling(&self, at: CellKey, shown: StyledCell, formula: &str) -> Option<Box<Spilling>> {
+        let installed = self.data.spill.installed(at);
+        let error = error_of(shown);
+        let is_blocked = installed.is_none() && error == Some(FormulaError::Spill);
+        let needed = self.data.spill.attempt(at).filter(|_| is_blocked);
+        let calculation_error = if error == Some(FormulaError::Calc) {
+            let place = [self.sheet.raw(), at.0, at.1];
+            self.store.calc_error_sub_type(&place, formula)
+        } else {
+            0
+        };
 
-    let found = Spilling {
-        installed,
-        blocked: needed.map(|range| (range, obstacle(store, data, sheet, range))),
-        calculation_error,
-    };
-    let is_plain = installed.is_none() && needed.is_none() && calculation_error == 0;
-    (!is_plain).then(|| Box::new(found))
-}
+        let is_plain = installed.is_none() && needed.is_none() && calculation_error == 0;
+        (!is_plain).then(|| {
+            Box::new(Spilling {
+                installed,
+                blocked: needed.map(|range| Blocked {
+                    needed: range,
+                    by: self.obstacle(range),
+                }),
+                calculation_error,
+            })
+        })
+    }
 
-fn obstacle(
-    store: &CellStore,
-    data: &SheetData,
-    sheet: SheetHandle,
-    range: SpillRange,
-) -> Option<SpillObstacle> {
-    let is_past_edge = usize_from_u32(range.row_end) >= data.cells.row_count()
-        || usize_from_u32(range.col_end) >= data.cells.n_cols();
-    if is_past_edge {
-        Some(SpillObstacle::SheetEdge)
-    } else {
-        store
-            .spill_meets_table(sheet, range)
-            .then_some(SpillObstacle::Table)
+    fn obstacle(&self, range: SpillRange) -> Option<SpillObstacle> {
+        let is_past_edge = usize_from_u32(range.row_end) >= self.data.cells.row_count()
+            || usize_from_u32(range.col_end) >= self.data.cells.n_cols();
+        if is_past_edge {
+            return Some(SpillObstacle::SheetEdge);
+        }
+        let meets_table = self.store.spill_meets_table(self.sheet, range);
+        meets_table.then_some(SpillObstacle::Table)
     }
 }

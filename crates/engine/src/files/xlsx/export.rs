@@ -33,7 +33,7 @@ pub use sheetwrite_xlsx::WorkbookWriter;
 pub use sheetwrite_xlsx::WrittenCell;
 pub use sheetwrite_xlsx::WrittenValue;
 
-use self::taken_cells::{Content, Spilling, TakenCell, TakenCells};
+use self::taken_cells::{Blocked, Content, Spilling, TakenCell, TakenCells};
 use self::workbook_cells::WorkbookFacts;
 use crate::cells::{payload_num, payload_str_id, StyledCell};
 use crate::formula_tokens::check_formula_syntax;
@@ -151,7 +151,7 @@ struct RowSource<'a> {
 
 impl SheetExport {
     #[must_use]
-    pub fn new(sheet: u32, options: SheetOptions) -> Self {
+    pub const fn new(sheet: u32, options: SheetOptions) -> Self {
         Self {
             sheet: SheetHandle::from_raw(sheet),
             options,
@@ -192,21 +192,7 @@ impl SheetExport {
             };
 
             if in_store == Some(row) {
-                let mut in_row = std::mem::take(&mut self.row);
-                let source = cells.give_row(store, (sheet, row), &mut in_row)?;
-                if let Some((cells, facts)) = source {
-                    let source = RowSource {
-                        store,
-                        cells,
-                        facts,
-                    };
-                    for &(column, cell) in &in_row {
-                        self.write_replaced(writer, |next| next < (row, column))?;
-                        self.write_cell(source, (row, column), cell, writer, host)?;
-                    }
-                }
-                in_row.clear();
-                self.row = in_row;
+                self.write_row((cells, store), row, writer, host)?;
             }
             self.write_replaced(writer, |next| next.0 == row)?;
         }
@@ -218,6 +204,28 @@ impl SheetExport {
         } else {
             self.end(cells, writer)
         }
+    }
+
+    /// Writes the cells that the store has in `row`, and the replaced ones before each.
+    fn write_row<W: Write>(
+        &mut self,
+        (cells, store): (&mut WorkbookCells, &CellStore),
+        row: u32,
+        writer: &mut SheetWriter<W>,
+        host: &mut impl HostSpelling,
+    ) -> sheetwrite_xlsx::Result<()> {
+        let mut in_row = std::mem::take(&mut self.row);
+        if let Some(source) = cells.give_row(store, (self.sheet.raw(), row), &mut in_row)? {
+            for &(column, cell) in &in_row {
+                let at = (row, column);
+                self.write_replaced(writer, |next| next < at)?;
+                self.write_cell(source, (at, cell), writer, host)?;
+            }
+        }
+
+        in_row.clear();
+        self.row = in_row;
+        Ok(())
     }
 
     /// Fails if the store has more cells than the file, which nobody would notice in the file.
@@ -262,8 +270,7 @@ impl SheetExport {
     fn write_cell<W: Write>(
         &mut self,
         source: RowSource<'_>,
-        at: CellKey,
-        cell: TakenCell,
+        (at, cell): (CellKey, TakenCell),
         writer: &mut SheetWriter<W>,
         host: &mut impl HostSpelling,
     ) -> sheetwrite_xlsx::Result<()> {
@@ -296,8 +303,7 @@ impl SheetExport {
                 return self.write_formula(
                     source,
                     (at, position, style),
-                    (cell.shown, spilling),
-                    &spelled,
+                    (cell.shown, spilling, &spelled),
                     writer,
                 );
             }
@@ -309,8 +315,7 @@ impl SheetExport {
         &self,
         source: RowSource<'_>,
         (at, position, style): (CellKey, CellPos, u32),
-        (shown, spilling): (StyledCell, Spilling),
-        spelled: &Spelled,
+        (shown, spilling, spelled): (StyledCell, Spilling, &Spelled),
         writer: &mut SheetWriter<W>,
     ) -> sheetwrite_xlsx::Result<()> {
         let store = source.store;
@@ -339,7 +344,7 @@ impl SheetExport {
         let calculation_error = u32::from(spilling.calculation_error);
         let blocked = spilling.blocked;
         written.error_reason = blocked
-            .map(|(range, by)| self.obstacle(range, by))
+            .map(|Blocked { needed, by }| self.obstacle(needed, by))
             .or_else(|| {
                 (calculation_error > 0).then_some(ErrorReason::Calculation(calculation_error))
             });
