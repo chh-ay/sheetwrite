@@ -15,6 +15,7 @@ use super::{literal_cell_value, produces_array_with, EvalAt, EvalPass, Shapes};
 
 use crate::calc::{Ast, Func};
 use crate::cells::{payload_num, CellStorage, RawCells};
+use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
@@ -213,23 +214,7 @@ impl CellStore {
         let data = &self.sheets[range.sheet];
         let dense = data.cells.dense_sources();
         let (Some(sources), true) = (dense, depth < FORMULA_RECURSION_LIMIT) else {
-            let mut reader = RangeReader::new(self, range, depth)?;
-            if columns == 1 && dense.is_none() && depth < FORMULA_RECURSION_LIMIT {
-                let start = data.cells.index(row_start, col_start);
-                let cells = start..start + rows;
-                if let Some(result) = fold_paged_number_column(&data.cells, cells, fold) {
-                    return result.map(|()| true);
-                }
-            }
-
-            while let Some(value) = if fold.counts_errors() {
-                reader.next_allow_errors(pass)?
-            } else {
-                reader.next(pass)?
-            } {
-                fold.push(&value)?;
-            }
-            return Ok(false);
+            return self.fold_by_cell(range, fold, pass, depth);
         };
 
         let first_cell = (row_start, col_start);
@@ -281,6 +266,40 @@ impl CellStore {
             }
         }
         Ok(literal_only)
+    }
+
+    /// [`Self::fold_range`] for a sheet with a data source, and at the depth
+    /// limit, where every cell fails.
+    #[inline(never)]
+    fn fold_by_cell(
+        &self,
+        range: CellRange,
+        fold: &mut ReductionFold,
+        pass: &mut EvalPass<'_>,
+        depth: usize,
+    ) -> Result<bool, FormulaError> {
+        let mut reader = RangeReader::new(self, range, depth)?;
+
+        let cells = &self.sheets[range.sheet].cells;
+        let (rows, columns) = reader.shape();
+        if columns == 1 && cells.is_paged() && depth < FORMULA_RECURSION_LIMIT {
+            let start = cells.index(
+                usize_from_u32(range.row_start),
+                usize_from_u32(range.col_start),
+            );
+            if let Some(result) = fold_paged_number_column(cells, start..start + rows, fold) {
+                return result.map(|()| true);
+            }
+        }
+
+        while let Some(value) = if fold.counts_errors() {
+            reader.next_allow_errors(pass)?
+        } else {
+            reader.next(pass)?
+        } {
+            fold.push(&value)?;
+        }
+        Ok(false)
     }
 }
 
