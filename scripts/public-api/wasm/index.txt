@@ -49,7 +49,6 @@ class CellStore
     beginPageLoad: () => void;
     beginRemoteLoad: () => void;
     beginRollback: () => void;
-    blockedSpillRanges: (sheet: number) => Uint32Array;
     captureRange: (sheet: number, r0: number, c0: number, rows: number, columns: number) => RangeSnapshot | undefined;
     captureSources: (sheet: number, r0: number, c0: number, rows: number, columns: number) => SourceSnapshot | undefined;
     captureSourcesForRows: (sheet: number, rows: Uint32Array | number[], columns: Uint32Array | number[]) => SourceSnapshot | undefined;
@@ -374,8 +373,6 @@ interface InitOutput
     readonly cellstore_beginPageLoad: (a: number) => void;
     readonly cellstore_beginRemoteLoad: (a: number) => void;
     readonly cellstore_beginRollback: (a: number) => void;
-    readonly cellstore_blockedSpillRanges: (a: number, b: number) => [number,
-      number];
     readonly cellstore_captureRange: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_captureSources: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_captureSourcesForRows: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
