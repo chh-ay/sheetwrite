@@ -261,18 +261,18 @@ function with_role_classes(nodes: readonly ElementContent[]): ElementContent[] {
  * The highlighted lines of a signature. A member stands in its interface only
  * so that the highlighter can read it; the lines around it and its indent go.
  */
-function code_line_contents(ast: Element, isMember: boolean): ElementContent[] {
+function code_line_contents(ast: Element, is_member: boolean): ElementContent[] {
   const all = selectAll(".ec-line > .code", ast);
-  const lines = isMember ? all.slice(1, -1) : all;
+  const lines = is_member ? all.slice(1, -1) : all;
   const output: ElementContent[] = [];
   for (const [index, line] of lines.entries()) {
     // Block lines use a newline placeholder; flattened code has separators below.
     const [first] = line.children;
-    if (isMember && first?.type === "element" && first.children[0]?.type === "text") {
+    if (is_member && first?.type === "element" && first.children[0]?.type === "text") {
       first.children[0].value = first.children[0].value.replace(MEMBER_INDENT, "");
     }
     const last = line.children.at(-1);
-    if (isMember && last?.type === "element" && last.children[0]?.type === "text") {
+    if (is_member && last?.type === "element" && last.children[0]?.type === "text") {
       last.children[0].value = last.children[0].value.replace(/;$/, "");
     }
     const placeholder =
@@ -713,7 +713,13 @@ class SheetwriteHoverAnnotation extends ExpressiveCodeAnnotation {
   }
 
   override render({ nodesToTransform }: AnnotationRenderOptions): Element[] {
-    const { isApiName, navigable, note, referenceRoute: reference_route, symbol } = this.rendered;
+    const {
+      isApiName: is_api_name,
+      navigable,
+      note,
+      referenceRoute: reference_route,
+      symbol,
+    } = this.rendered;
     // A link even though a click opens the explanation: it leads to the page
     // without script and with a modifier key, and a crawler follows it.
     const is_link = navigable === true && reference_route !== undefined;
@@ -732,7 +738,7 @@ class SheetwriteHoverAnnotation extends ExpressiveCodeAnnotation {
             ariaExpanded: "false",
             dataSwExplains: this.explanationId,
             // An exported Sheetwrite API name: the only kind marked at rest.
-            ...(isApiName === true ? { dataSwApi: "" } : {}),
+            ...(is_api_name === true ? { dataSwApi: "" } : {}),
             ...(symbol === undefined ? {} : { dataSwSymbol: symbol }),
           },
           [node],

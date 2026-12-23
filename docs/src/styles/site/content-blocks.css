@@ -122,8 +122,8 @@
    like the one Excel shows at a validated cell; Copy; and the command. */
 .sw-install {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 6rem;
-  max-width: 34rem;
+  grid-template-columns: minmax(0, 1fr) var(--sw-space-24);
+  max-width: calc(2 * var(--sw-control-group-min));
   margin: var(--sw-space-6) 0;
   border: var(--sw-hairline) solid var(--sw-border-strong);
   background: var(--sw-surface-1);
@@ -160,13 +160,13 @@
 .sw-install__manager::before {
   inset-block: var(--sw-space-1);
   right: var(--sw-space-1);
-  width: 1.5rem;
+  width: var(--sw-icon-lg);
   border: var(--sw-hairline) solid var(--sw-border-strong);
 }
 .sw-install__manager::after {
-  top: calc(50% - 2px);
-  right: calc(var(--sw-space-1) + 0.75rem - 5px);
-  border: 5px solid transparent;
+  top: calc(50% - var(--sw-space-1) / 2);
+  right: var(--sw-space-3);
+  border: var(--sw-space-1) solid transparent;
   border-top-color: currentColor;
   border-bottom: 0;
 }
