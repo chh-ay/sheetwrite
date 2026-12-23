@@ -402,7 +402,7 @@ struct Reference {
     name: Option<NameText>,
     /// Byte offset of the reference, with its sheet or workbook qualifier.
     start: usize,
-    /// Byte offset of the coordinates.
+    /// Byte offset of the coordinates, or of a qualified name after its `!`.
     coordinates_start: usize,
     end: usize,
 }
@@ -433,6 +433,7 @@ impl Reference {
     fn name(lexemes: &[Lexeme<'_>], first: usize, last: usize) -> Self {
         Self {
             name: Some(NameText::Qualified),
+            coordinates_start: lexemes[last].start,
             ..Self::whole(lexemes, first, last)
         }
     }
@@ -578,6 +579,20 @@ pub(crate) fn write_references(source: &str, ast: &Ast, names: &WrittenNames<'_>
     write_references_as(source, ast, names, Spelling::Typed)
 }
 
+/// Writes the name of the qualified name at `start` of `out` as `typed`, when
+/// it is the same: a sheet's new name changes only the part before the `!`.
+fn keep_typed_name(out: &mut String, start: usize, typed: &str) {
+    let Some(bang) = out[start..].rfind('!') else {
+        return;
+    };
+    let name = start + bang + 1;
+
+    if same_name(&out[name..], typed) {
+        out.truncate(name);
+        out.push_str(typed);
+    }
+}
+
 /// How [`write_references_as`] writes a reference whose text names the same
 /// cells as the tree in another spelling, as `data!a1` does for `Data!A1`.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -631,6 +646,9 @@ pub(crate) fn write_references_as(
         out.push_str(&source[copied..span.start]);
         let written = out.len();
         write_ast_with_names(node, &mut out, names);
+        if span.name == Some(NameText::Qualified) {
+            keep_typed_name(&mut out, written, &source[span.coordinates_start..span.end]);
+        }
 
         // A deleted spill anchor writes as `#REF!`, without the suffix.
         if span.spills() && !matches!(node, Ast::InvalidRef) {
@@ -673,21 +691,18 @@ struct NamePairing<'n> {
 }
 
 impl NamePairing<'_> {
-    /// Whether the text of `node` is right whatever the tree says. A bound
-    /// name of another workbook stays as written; a sheet-qualified one
-    /// writes its sheet's name now, and an unbound one (in a defined name's
-    /// formula) writes its text, which a sheet rename may have changed.
+    /// Whether the text of `node` is right whatever the tree says: a name
+    /// stays as written, unless it writes the name of a sheet of this
+    /// workbook, which a rename may have changed.
     #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "every other node is no name"
     )]
     fn stays_as_written(self, node: &Ast) -> bool {
         match node {
-            Ast::DefinedName(id, _) => !self
-                .table
-                .is_some_and(|names| names.is_sheet_qualified(*id)),
-            Ast::Name(name) => !name.contains('!'),
-            Ast::LetName { .. } | Ast::Parameter { .. } => true,
+            Ast::DefinedName(used, _) => used.sheet.is_none(),
+            Ast::Detached(reference) => matches!(reference.target, Ast::Name(_)),
+            Ast::Name(_) | Ast::LetName { .. } | Ast::Parameter { .. } => true,
             _ => false,
         }
     }
@@ -708,11 +723,11 @@ impl NamePairing<'_> {
     )]
     fn takes(self, node: &Ast) -> bool {
         let is_qualified = match node {
-            Ast::Name(name) => name.contains('!'),
-            Ast::DefinedName(id, _) => self
-                .table
-                .is_some_and(|names| names.is_written_qualified(*id)),
-            Ast::LetName { .. } | Ast::Parameter { .. } => false,
+            Ast::Detached(reference) => matches!(reference.target, Ast::Name(_)),
+            Ast::DefinedName(used, _) => {
+                !used.sheet.is_none() || self.table.is_some_and(|names| names.is_linked(used.name))
+            }
+            Ast::Name(_) | Ast::LetName { .. } | Ast::Parameter { .. } => false,
             _ => return false,
         };
         if is_qualified {
@@ -732,16 +747,15 @@ impl NamePairing<'_> {
 fn for_each_reference(ast: &Ast, pairing: NamePairing<'_>, visit: &mut NodeVisit<'_>) {
     match ast {
         Ast::Cell(..)
-        | Ast::SheetCell(..)
         | Ast::AbsCell(..)
         | Ast::Range(..)
-        | Ast::SheetRange(..)
         | Ast::AbsRange(..)
         | Ast::SheetSpan(_)
         | Ast::UnresolvedStructured(_)
         | Ast::Structured(_)
         | Ast::InvalidRef
         | Ast::Func(Func::TrimRef(_), ..) => visit(ast),
+        Ast::Detached(reference) if !matches!(reference.target, Ast::Name(_)) => visit(ast),
         name if pairing.takes(name) => visit(name),
         // The text declares the parameters before the body.
         Ast::Lambda(definition) => {
@@ -751,10 +765,11 @@ fn for_each_reference(ast: &Ast, pairing: NamePairing<'_>, visit: &mut NodeVisit
             for_each_reference(&definition.body, pairing, visit);
         }
         // `TAX(A1)`, a call of a defined name, starts with a function's name
-        // in the text.
+        // in the text; `Sheet2!TAX(A1)` with a name on a sheet.
         Ast::UnknownFunc(call)
             if call.name == LAMBDA_CALL
-                && matches!(call.args.first(), Some(Ast::DefinedName(..))) =>
+                && matches!(call.args.first(), Some(Ast::DefinedName(used, _))
+                    if used.sheet.is_none()) =>
         {
             for argument in call.args.iter().skip(1) {
                 for_each_reference(argument, pairing, visit);

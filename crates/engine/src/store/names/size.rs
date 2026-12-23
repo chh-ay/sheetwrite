@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use crate::calc::{ArrayLiteral, Ast, NameId};
+use crate::calc::{ArrayLiteral, Ast, NameUse};
 use crate::sheet_handle::SheetHandle;
 use crate::types::{FormulaError, Value};
 
@@ -37,8 +37,8 @@ pub(super) fn measure(table: &mut NameTable, positions: &[FormulaPosition]) {
 /// workbook. The names it uses are sized before it; one that uses this formula
 /// too counts as one node, as it reads as undefined.
 fn read_size(table: &NameTable, ast: &Ast, scope: Option<SheetHandle>) -> usize {
-    if let Ast::DefinedName(id, _) = ast {
-        return name_size(table, *id, scope);
+    if let Ast::DefinedName(used, _) = ast {
+        return name_size(table, *used, scope);
     }
     let mut size: usize = 1;
     if let Ast::Lambda(definition) = ast {
@@ -51,15 +51,15 @@ fn read_size(table: &NameTable, ast: &Ast, scope: Option<SheetHandle>) -> usize 
     size
 }
 
-/// The size of the definition that a formula in `scope` reads for `id`. A
+/// The size of the definition that a formula in `scope` reads for `used`. A
 /// workbook formula reads the definition of the sheet that uses it, so the
 /// largest one counts.
-fn name_size(table: &NameTable, id: NameId, scope: Option<SheetHandle>) -> usize {
+fn name_size(table: &NameTable, used: NameUse, scope: Option<SheetHandle>) -> usize {
     let size_of = |definition: &DefinedName| match definition {
         DefinedName::Formula(formula) => formula.nodes,
         DefinedName::Range(_) => 1,
     };
-    let Some((entry, sheet)) = table.entry_on(id, scope.unwrap_or(SheetHandle::NONE)) else {
+    let Some((entry, sheet)) = table.entry_on(used, scope.unwrap_or(SheetHandle::NONE)) else {
         return 1;
     };
     if sheet.is_none() {

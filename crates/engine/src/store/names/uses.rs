@@ -4,8 +4,8 @@
 
 use super::*;
 
-/// How a formula uses the changed names.
-pub(super) enum NameUse {
+/// What a change of names does to a formula that may use them.
+pub(super) enum ChangeEffect {
     None,
     /// It reads a changed name through its id: its reads and flags change.
     Read,
@@ -53,32 +53,37 @@ impl ChangedNames<'_> {
 pub(super) fn name_use(
     ast: &Ast,
     changed: &ChangedNames<'_>,
-    callable: &dyn Fn(NameId) -> bool,
-) -> NameUse {
+    callable: &dyn Fn(NameUse) -> bool,
+) -> ChangeEffect {
     let mut reads = false;
     let mut binds = false;
     let mut has_let = false;
     let mut visit = |node: &Ast| match node {
-        Ast::DefinedName(id, _) => {
-            reads |= changed.ids.contains(id);
-            binds |= changed.tables.contains(id);
+        Ast::DefinedName(used, _) => {
+            reads |= changed.ids.contains(&used.name);
+            binds |= used.sheet.is_none() && changed.tables.contains(&used.name);
         }
         Ast::Name(name) => binds |= changed.holds(name),
+        Ast::Detached(reference) => {
+            binds |= reference
+                .written_name()
+                .is_some_and(|written| changed.holds(&written));
+        }
         Ast::UnknownFunc(call) => {
             binds |= changed.holds(&call.name)
-                || matches!(call.args.first(), Some(Ast::DefinedName(id, _))
-                    if changed.ids.contains(id) && !callable(*id));
+                || matches!(call.args.first(), Some(Ast::DefinedName(used, _))
+                    if changed.ids.contains(&used.name) && !callable(*used));
         }
         Ast::Func(crate::calc::Func::Let, ..) => has_let = true,
         _ => {}
     };
     walk(ast, &mut visit);
     if binds || (reads && has_let) {
-        NameUse::Bound
+        ChangeEffect::Bound
     } else if reads {
-        NameUse::Read
+        ChangeEffect::Read
     } else {
-        NameUse::None
+        ChangeEffect::None
     }
 }
 
@@ -136,8 +141,10 @@ pub(super) fn reference_target(
 /// variables in scope at the node it walks.
 #[derive(Default)]
 pub(super) struct NameUses<'a> {
-    /// The names, in the order the walk meets them.
-    pub(super) names: Vec<&'a str>,
+    /// The names that are not bound, as written, in the order the walk meets
+    /// them.
+    pub(super) names: Vec<Cow<'a, str>>,
+    pub(super) bound: Vec<NameId>,
     locals: Vec<&'a str>,
 }
 
@@ -151,7 +158,7 @@ impl<'a> NameUses<'a> {
             .iter()
             .any(|local| local.eq_ignore_ascii_case(name))
         {
-            self.names.push(name);
+            self.names.push(Cow::Borrowed(name));
         }
     }
 }
@@ -167,6 +174,8 @@ impl<'a> NameUses<'a> {
 pub(super) fn used_names<'a>(ast: &'a Ast, uses: &mut NameUses<'a>) {
     match ast {
         Ast::Name(name) => uses.add(name),
+        Ast::DefinedName(used, _) => uses.bound.push(used.name),
+        Ast::Detached(reference) => uses.names.extend(reference.written_name().map(Cow::Owned)),
         Ast::UnknownFunc(call) => {
             uses.add(&call.name);
             for argument in &call.args {
@@ -224,10 +233,7 @@ pub(super) fn is_positional(ast: &Ast) -> bool {
         Ast::Range(.., flags) | Ast::AbsRange(.., flags) => [flags.start, flags.end]
             .iter()
             .any(|corner| !corner.row_abs() || !corner.col_abs()),
-        Ast::SheetCell(reference) => !reference.flags.row_abs() || !reference.flags.col_abs(),
-        Ast::SheetRange(reference) => [reference.flags.start, reference.flags.end]
-            .iter()
-            .any(|corner| !corner.row_abs() || !corner.col_abs()),
+        Ast::Detached(reference) => is_positional(&reference.target),
         Ast::SheetSpan(span) => [span.flags.start, span.flags.end]
             .iter()
             .any(|corner| !corner.row_abs() || !corner.col_abs()),

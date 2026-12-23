@@ -14,7 +14,7 @@
 //! a data validation custom formula checks a typed value before it is
 //! stored, and puts the cell's own content back afterwards.
 
-use crate::calc::{Ast, NameId};
+use crate::calc::{Ast, NameUse};
 use crate::cells::{encode_num, encode_str_id};
 use crate::convert::usize_from_u32;
 use crate::formula_slots::{FormulaResults, FormulaWork};
@@ -384,20 +384,20 @@ struct SafetyWalk<'a> {
     sheet: SheetHandle,
     scope: &'a PreviewScope,
     /// Defined names already walked: a name used many times is walked once.
-    named: Vec<NameId>,
+    named: Vec<NameUse>,
     refusal: Option<FormulaPreviewStatus>,
 }
 
 impl SafetyWalk<'_> {
-    /// Walks the formula of defined name `id` the first time the walk meets
+    /// Walks the formula of defined name `used` the first time the walk meets
     /// it; returns true once the formula is refused.
-    fn name_refused(&mut self, id: NameId, depth: usize) -> bool {
-        if self.named.contains(&id) {
+    fn name_refused(&mut self, used: NameUse, depth: usize) -> bool {
+        if self.named.contains(&used) {
             return false;
         }
-        self.named.push(id);
+        self.named.push(used);
         let names = self.store.name_scope(self.sheet);
-        let read = names.read(id);
+        let read = names.read(used);
         read.formula()
             .is_some_and(|expression| self.visit(expression, depth + 1))
     }
@@ -411,8 +411,8 @@ impl SafetyWalk<'_> {
         if matches!(ast, Ast::Func(func, ..) if func.draws_random()) {
             return self.refuse(FormulaPreviewStatus::UnsafeFunction);
         }
-        if let Ast::DefinedName(id, _) = ast {
-            if self.name_refused(*id, depth) {
+        if let Ast::DefinedName(used, _) = ast {
+            if self.name_refused(*used, depth) {
                 return true;
             }
         }
@@ -438,7 +438,8 @@ impl SafetyWalk<'_> {
 
         if let Some(id) = self.store.bindings.names.formula_id(name, self.sheet) {
             // Only walked for what it calls, so its shape is not marked.
-            return self.visit(&Ast::DefinedName(id, false), depth + 1);
+            let used = NameUse::unqualified(id);
+            return self.visit(&Ast::DefinedName(used, false), depth + 1);
         }
 
         false

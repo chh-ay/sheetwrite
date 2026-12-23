@@ -1161,6 +1161,9 @@ export class DatasourceController {
           );
           if (!this.is_out(active_request)) return;
           this.loaded.add(response_columns, page.start, loaded_end);
+          // Cells that changed since the request and aren't known completely are asked for again.
+          const loads = storeEngine(loadable)?.loads;
+          loads?.removeIncomplete(this.loaded, request.sheet, page.columns, page.start, loaded_end);
           this.record_completed_waits(response_columns, page.start, loaded_end);
           this.record_fetch_time(this.now() - active_request.startedAt);
           this.options.onRowsLoaded();
@@ -1674,11 +1677,12 @@ export class DatasourceController {
     if (!loadable || columns.length === 0) return;
     const sheet = this.options.activeSheet();
     if (!loadable.isPaged(sheet)) return;
+    const engine = storeEngine(loadable);
     if (loadable.areColumnsFullyLoaded(sheet, start, end, columns)) {
       this.loaded.add(columns, start, end);
+      engine?.loads.removeUnformatted(this.loaded, sheet, columns, start, end);
       return;
     }
-    const engine = storeEngine(loadable);
     for (const column of columns) {
       const resident = this.loaded.rows(column);
       if (!resident) continue;
@@ -1686,7 +1690,7 @@ export class DatasourceController {
       for (const band of resident.intersections(start, end)) {
         if (spans === undefined)
           this.probe_loaded_residency(loadable, sheet, column, band.start, band.end);
-        else this.retain_loaded_runs(column, band.start, band.end, spans);
+        else this.loaded.retainRuns(column, band.start, band.end, spans);
       }
     }
   }
@@ -1720,24 +1724,6 @@ export class DatasourceController {
       schema.singletonIndices.set(column, singleton);
     }
     return singleton;
-  }
-
-  /** Drop every row of `[start, end)` that the ascending `spans` pairs miss. */
-  private retain_loaded_runs(column: number, start: number, end: number, spans: Uint32Array): void {
-    let cursor = start;
-    for (let index = 0; index < spans.length; index += 2) {
-      const span_start = spans[index];
-      const span_end = spans[index + 1];
-      if (span_start === undefined || span_end === undefined) {
-        throw new Error("Sheetwrite: loaded row spans are not a pair sequence");
-      }
-      if (span_end <= cursor) continue;
-      if (span_start >= end) break;
-      if (span_start > cursor) this.loaded.removeColumn(column, cursor, Math.min(span_start, end));
-      cursor = Math.min(span_end, end);
-      if (cursor >= end) return;
-    }
-    if (cursor < end) this.loaded.removeColumn(column, cursor, end);
   }
 
   private cancel_obsolete_speculation(

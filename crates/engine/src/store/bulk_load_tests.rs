@@ -1,6 +1,7 @@
 use super::bulk_load::{RowBlock, SheetLoad};
 use super::CellStore;
 use crate::cells::{encode_num, StyledCell, MAX_DENSE_CELLS, MAX_LOCAL_PAGED_CELLS};
+use crate::convert::f64_from_usize;
 use crate::sheet_handle::SheetHandle;
 use crate::types::{KIND_NUMBER, KIND_STRING};
 
@@ -76,7 +77,10 @@ fn a_sheet_with_a_small_page_cache_keeps_every_loaded_cell() {
     load.attach(&mut store, sheet, &[0, 1])
         .expect("no cell is lost");
     for row in 0..ROWS {
-        assert_eq!(store.get_cell(sheet.raw(), row, 1).num(), row as f64);
+        assert_eq!(
+            store.get_cell(sheet.raw(), row, 1).num(),
+            f64_from_usize(row)
+        );
     }
 
     assert_eq!(shown_text(&store, sheet, 0, 0).as_deref(), Some("text 0"));

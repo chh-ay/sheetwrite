@@ -1,49 +1,32 @@
-//! Defined names follow a sheet that gets another name or is removed.
+//! Defined names follow a sheet that is added, gets another name or is removed.
 
-use std::borrow::Cow;
-
-use super::NameEntry;
+use super::Definition;
 use crate::calc::{
-    invalidate_sheet_refs, rename_sheet_refs, sheet_name_key, sheet_name_needs_quotes,
-    write_sheet_name, Ast, NameId,
+    invalidate_sheet_refs, rename_sheet_refs, sheet_name_key, unresolved_sheet_names, Ast, NameId,
+    WrittenNames,
 };
-use crate::formula_rewrite::Spelling;
+use crate::formula_rewrite::{write_references_as, Spelling};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 
+/// Changes a tree, and tells whether it did.
+type TreeRewrite<'a> = dyn Fn(&mut Ast) -> bool + 'a;
+
 impl CellStore {
     /// Follow the rename of the sheet `handle` from `old_name` to `name` in
-    /// every named formula: its references, and the names it qualifies by
-    /// that sheet (`Sheet2!Rate`), which a definition keeps unbound.
+    /// every named formula.
     pub(in crate::store) fn rename_sheet_in_named_formulas(
         &mut self,
         handle: SheetHandle,
         old_name: &str,
         name: &str,
     ) {
-        let sheets = self.tabs.names();
-        let formulas = self
-            .bindings
-            .names
-            .entries_mut()
-            .iter_mut()
-            .flat_map(NameEntry::formulas_mut);
-        for formula in formulas {
-            let renamed = formula.rewrite(sheets, |ast| {
-                rename_sheet_refs(ast, handle, name) | rename_qualified_names(ast, old_name, name)
-            });
-            if renamed && sheet_name_key(old_name) == sheet_name_key(name) {
-                formula.source = formula.source_of(&formula.ast, sheets, Spelling::Current);
-            }
-        }
-    }
-
-    /// Binds the names that wait for the sheet `name`, which the workbook has
-    /// now, as in `=Sheet2!Rate`. Whether there were any.
-    pub(in crate::store) fn bind_names_awaiting_sheet(&mut self, name: &str) -> bool {
-        let waiting = self.bindings.names.settled().uses_awaiting_sheet(name);
-        self.rebind_name_users(&waiting);
-        !waiting.is_empty()
+        let spelling = if sheet_name_key(old_name) == sheet_name_key(name) {
+            Spelling::Current
+        } else {
+            Spelling::Typed
+        };
+        self.rewrite_named_formulas(spelling, &|ast| rename_sheet_refs(ast, handle, name));
     }
 
     /// Turn a removed sheet's references into `#REF!`, adding the names
@@ -54,46 +37,77 @@ impl CellStore {
         handle: SheetHandle,
         changed: &mut Vec<NameId>,
     ) {
-        let sheets = self.tabs.names();
-        for (entry, index) in self.bindings.names.entries_mut().iter_mut().zip(0..) {
-            let mut invalidated = false;
-            for formula in entry.formulas_mut() {
-                invalidated |= formula.rewrite(sheets, |ast| invalidate_sheet_refs(ast, handle));
-            }
-            if invalidated {
-                changed.extend(NameId::at(index));
-            }
-        }
+        let rewritten =
+            self.rewrite_named_formulas(Spelling::Typed, &|ast| invalidate_sheet_refs(ast, handle));
+        changed.extend(rewritten);
     }
-}
 
-/// The sheet name a qualifier writes, without its quotes: `'5 Day Roll'`
-/// is `5 Day Roll`, and `'Bob''s'` is `Bob's`.
-pub(super) fn unquoted_sheet_name(qualifier: &str) -> Cow<'_, str> {
-    qualifier
-        .strip_prefix('\'')
-        .and_then(|inner| inner.strip_suffix('\''))
-        .map_or(Cow::Borrowed(qualifier), |inner| {
-            Cow::Owned(inner.replace("''", "'"))
-        })
-}
-
-/// Write the names in `ast` qualified by the sheet `old_name` with the
-/// sheet's new `name`; whether any changed.
-fn rename_qualified_names(ast: &mut Ast, old_name: &str, name: &str) -> bool {
-    if let Ast::Name(text) = ast {
-        let Some((qualifier, local)) = text.rsplit_once('!') else {
-            return false;
+    /// Binds the names whose formula waits for the sheet `name`, which the
+    /// workbook has now, as in `=Sheet2!Rate`. Whether there were any.
+    pub(in crate::store) fn bind_names_awaiting_sheet(&mut self, name: &str) -> bool {
+        let key = sheet_name_key(name);
+        let awaits_sheet = |formula: &Definition| {
+            let mut missing = Vec::new();
+            unresolved_sheet_names(&formula.ast, &mut missing);
+            missing.contains(&key)
         };
-        if sheet_name_key(&unquoted_sheet_name(qualifier)) != sheet_name_key(old_name) {
-            return false;
+        let positions = self
+            .bindings
+            .names
+            .settled()
+            .formula_positions(awaits_sheet);
+
+        let mut waiting = Vec::with_capacity(positions.len());
+        for at in positions {
+            let Some(formula) = self.bindings.names.formula_at_position(at) else {
+                continue;
+            };
+            let ast = formula.ast.clone();
+            let bound = self.bind_qualified_names(ast);
+
+            if let Some(formula) = self.bindings.names.formula_at_position(at) {
+                formula.ast = bound;
+            }
+            waiting.extend(NameId::at(at.0));
         }
-        let mut renamed = String::new();
-        write_sheet_name(name, sheet_name_needs_quotes(name), &mut renamed);
-        renamed.push('!');
-        renamed.push_str(local);
-        *text = renamed.into_boxed_str();
-        return true;
+
+        self.rebind_name_users(&waiting);
+        !waiting.is_empty()
     }
-    ast.fold_children_mut(&mut |child| rename_qualified_names(child, old_name, name))
+
+    /// Runs `rewrite` on every named formula, and writes the text of those it
+    /// changed. Returns their names.
+    fn rewrite_named_formulas(
+        &mut self,
+        spelling: Spelling,
+        rewrite: &TreeRewrite<'_>,
+    ) -> Vec<NameId> {
+        let mut changed = Vec::new();
+        for at in self.bindings.names.formula_positions(|_| true) {
+            let Some(formula) = self.bindings.names.formula_at_position(at) else {
+                continue;
+            };
+            if !rewrite(&mut formula.ast) {
+                continue;
+            }
+
+            // The text spells other names through the table that holds this one.
+            let ast = std::mem::replace(&mut formula.ast, Ast::Missing);
+            let source = std::mem::take(&mut formula.source);
+            let names = WrittenNames {
+                sheets: self.tabs.names(),
+                tables: None,
+                names: Some(&self.bindings.names),
+            };
+            let written = write_references_as(&source, &ast, &names, spelling);
+
+            if let Some(rewritten) = self.bindings.names.formula_at_position(at) {
+                rewritten.ast = ast;
+                rewritten.source = written;
+            }
+            changed.extend(NameId::at(at.0));
+        }
+
+        changed
+    }
 }
