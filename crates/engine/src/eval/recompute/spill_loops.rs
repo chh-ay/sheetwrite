@@ -76,9 +76,6 @@ impl CellStore {
 
         let mut ran = FormulaWork::default();
         ran.extend(settle.ran.iter().copied());
-        if !ran.ids().any(|id| held(id).is_some()) {
-            return Vec::new();
-        }
         if has_new_edges {
             self.add_readers_of_spills(&Readers::new(index, &record.chosen), &mut ran);
         }
@@ -89,7 +86,9 @@ impl CellStore {
             chosen: &record.chosen,
             counts: Counts::Proven,
         };
-        self.loops_with(index, (&ran, settle), edges, |id| held(id).is_some())
+        self.loops_with(index, (&ran, settle), edges, |id| {
+            settle.anchors.contains(id) || held(id).is_some()
+        })
     }
 
     /// Whether a dirty cell of the `seeds` sheets holds a formula.

@@ -392,6 +392,19 @@ fn a_loop_that_changes_no_cell_is_found() {
     }
 }
 
+/// COUNT leaves the loop's error out, so its cell shows the same with and
+/// without the loop.
+#[test]
+fn a_loop_through_an_offset_that_gives_one_cell_stays_listed() {
+    let mut store = sheet_of(&[("E4", "=COUNT(D8:E9)"), ("D8", "=OFFSET(E4,0,0,1,1)")]);
+    let listed = [2, 0, 3, 4, 0, 7, 3];
+    assert_eq!(store.circular_references(), listed);
+
+    write(&mut store, cell_named("C2"), "4");
+    store.commit_sources();
+    assert_eq!(store.circular_references(), listed);
+}
+
 /// A size that is drawn anew each time its formula runs would never settle.
 #[test]
 fn a_random_size_is_drawn_once_in_a_calculation() {

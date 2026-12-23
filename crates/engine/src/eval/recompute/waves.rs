@@ -47,6 +47,8 @@ pub(super) struct SpillSettle {
     pub(super) changes: Vec<SpillChange>,
     pub(super) changed_cells: Vec<CellKey>,
     pub(super) again: Vec<RunAgain>,
+    /// The formulas that ran as spills, also when they gave one cell.
+    pub(super) anchors: FormulaBits,
     /// Every formula that ran in a wave, once for each run.
     pub(super) ran: Vec<FormulaId>,
     /// Whether a formula ran twice, or before one it may read. Without either
@@ -218,6 +220,9 @@ impl CellStore {
         settle.swing.waves += 1;
         settle.spill_work = 0;
         settle.swing.spills.extend(spills.ids());
+        for id in spills.ids() {
+            settle.anchors.insert(id);
+        }
         let is_watched = matches!(settle.swing.phase(), Phase::Watched);
         let Some((index, record)) = self.graph.index().zip(pass.results.waves.as_deref_mut())
         else {
