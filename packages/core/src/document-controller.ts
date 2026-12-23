@@ -798,7 +798,11 @@ export class DocumentController {
         return [{ op: "addMerge", sheet: patch.sheet, merge: patch.merge }];
 
       case "addSheet":
-        return [{ op: "removeSheet", sheet: patch.sheet.id }];
+        return [
+          { op: "removeSheet", sheet: patch.sheet.id },
+          ...this.awaiting_formulas(patch.sheet.name, cells),
+          ...removedSheetRestores(this.options.store.getWorkbook(), patch.sheet),
+        ];
 
       case "removeSheet": {
         const snapshot = this.sheet_snapshot(patch.sheet, cells);
@@ -815,10 +819,10 @@ export class DocumentController {
       case "renameSheet": {
         const sheet = this.sheet_by_id(patch.sheet);
         if (!sheet) return [];
-        const { sheets } = this.options.store.getWorkbook();
         return [
           { op: "renameSheet", sheet: patch.sheet, name: sheet.name },
-          ...renamedSheetRestores(sheets, sheet.name, patch.name),
+          ...this.awaiting_formulas(patch.name, cells),
+          ...renamedSheetRestores(this.options.store.getWorkbook(), sheet.name, patch.name),
         ];
       }
 
@@ -1401,6 +1405,18 @@ export class DocumentController {
     }
 
     return patches;
+  }
+
+  /**
+   * The formulas that a sheet called `name` will connect. The opposite edit would leave
+   * another sheet's name or `#REF!` in them. Their styles stay out: nothing changes those.
+   */
+  private awaiting_formulas(name: string, cells: HistoryCells): DocumentOp[] {
+    const awaiting = storeEngine(this.options.store)?.formulasAwaitingSheet(name) ?? [];
+
+    return [...awaiting].flatMap(([sheet, addresses]) =>
+      cells.cells(sheet, addresses).map(({ op, addr, value }) => ({ op, addr, value })),
+    );
   }
 
   private snapshot_span_formulas(cells: HistoryCells): DocumentOp[] {

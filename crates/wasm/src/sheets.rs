@@ -148,6 +148,15 @@ impl CellStore {
         self.0.sheet_span_formula_cells(sheet)
     }
 
+    /// Sheet, row and column of each formula that refers to a sheet called
+    /// `name` while the workbook has none. The sheet that gets the name
+    /// connects them, so the host records their sources before to undo it
+    /// exactly.
+    #[wasm_bindgen(js_name = formulasAwaitingSheet)]
+    pub fn formulas_awaiting_sheet(&self, name: &str) -> Vec<u32> {
+        self.0.formulas_awaiting_sheet(name)
+    }
+
     /// Rows in `sheet`; 0 when there is no such sheet.
     ///
     /// @enginePublic Engine hosts can read sheet dimensions without core metadata.

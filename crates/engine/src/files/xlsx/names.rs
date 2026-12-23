@@ -129,27 +129,23 @@ pub(super) struct FixedRange {
 }
 
 pub(super) fn fixed_range(ast: &Ast) -> Option<FixedRange> {
-    let (sheet, corners) = if let Ast::SheetCell(cell) = ast {
-        let flags = RangeFlags {
-            start: cell.flags,
-            end: cell.flags,
+    let Ast::Detached(reference) = ast else {
+        return None;
+    };
+    let (corners, flags) = if let Ast::Cell(row, column, flags) = reference.target {
+        let both = RangeFlags {
+            start: flags,
+            end: flags,
         };
-        let corners = [cell.row, cell.column, cell.row, cell.column];
-        is_fixed(flags).then_some((&cell.sheet, corners))?
-    } else if let Ast::SheetRange(range) = ast {
-        let corners = [
-            range.row_start,
-            range.col_start,
-            range.row_end,
-            range.col_end,
-        ];
-        is_fixed(range.flags).then_some((&range.sheet, corners))?
+        ([row, column, row, column], both)
+    } else if let Ast::Range(r0, c0, r1, c1, flags) = reference.target {
+        ([r0, c0, r1, c1], flags)
     } else {
         return None;
     };
 
-    Some(FixedRange {
-        sheet: sheet.name.clone(),
+    is_fixed(flags).then(|| FixedRange {
+        sheet: reference.sheet.name.clone(),
         corners: corners.map(usize_from_u32),
     })
 }

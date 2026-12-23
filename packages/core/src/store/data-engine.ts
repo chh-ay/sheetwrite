@@ -2916,6 +2916,23 @@ export class StoreDataEngine {
     return cells;
   }
 
+  /** Cells by sheet whose formula refers to a sheet called `name`, while there is none. */
+  formulasAwaitingSheet(name: string): Map<SheetId, { row: number; col: number }[]> {
+    const found = this.wasm.formulasAwaitingSheet(name);
+    const cells = new Map<SheetId, { row: number; col: number }[]>();
+
+    for (let index = 0; index + 2 < found.length; index += 3) {
+      const sheet = this.sheetIdOfHandle(found[index]!);
+      if (sheet === undefined) continue;
+
+      const on_sheet = cells.get(sheet) ?? [];
+      on_sheet.push({ row: found[index + 1]!, col: found[index + 2]! });
+      cells.set(sheet, on_sheet);
+    }
+
+    return cells;
+  }
+
   /** Sources for a whole logical sheet, without reading every resolved cell. */
   captureSheetSources(sheet: SheetId): RangeSourceProjection | null {
     const metadata = this.sheets.sheetMeta(sheet);

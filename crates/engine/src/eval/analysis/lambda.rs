@@ -726,17 +726,17 @@ impl<'a, 'p> Context<'a, 'p> {
     /// evaluation reads it.
     fn lambda(&self, expression: &Ast) -> Option<Rc<LambdaDefinition>> {
         let names = self.names();
-        let Ast::DefinedName(id, _) = expression else {
+        let Ast::DefinedName(used, _) = expression else {
             return definition(expression, names).ok().cloned();
         };
         // A formula read in place holds no LAMBDA when it is shifted: a
         // name's LAMBDA is always placed in a copy.
         let read;
-        let formula = match names.in_place(*id) {
+        let formula = match names.in_place(*used) {
             Some(InPlace::Formula(formula) | InPlace::Shifted(formula, _)) => formula,
             Some(InPlace::Range(_)) => return None,
             None => {
-                read = names.read(*id);
+                read = names.read(*used);
                 read.formula()?
             }
         };
@@ -831,6 +831,9 @@ impl<'a, 'p> Context<'a, 'p> {
     /// The LAMBDA `function` names: one written in place, one a name or a
     /// LET binding holds, or one a parameter holds.
     fn callee(&self, function: &Ast) -> Result<Callee, FormulaError> {
+        if matches!(function, Ast::Detached(_) | Ast::InvalidRef) {
+            return Err(FormulaError::Ref);
+        }
         if let Ast::Parameter { depth, index, .. } = function {
             let Some(Slot::Closure {
                 definition,

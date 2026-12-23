@@ -84,8 +84,8 @@ impl CellStore {
             }
         }
 
-        if let Ast::DefinedName(id, _) = ast {
-            let read = names.read(*id);
+        if let Ast::DefinedName(used, _) = ast {
+            let read = names.read(*used);
             if let Some(bound) = read.with_formula(|formula| self.spill_bound(formula, sheet)) {
                 return bound;
             }
@@ -185,8 +185,8 @@ impl CellStore {
                 self.call_bound(*func, arguments, sheet)
             }
             Ast::LetSlot { expression, .. } => self.size_bound(expression, sheet),
-            Ast::DefinedName(id, _) => names
-                .read(*id)
+            Ast::DefinedName(used, _) => names
+                .read(*used)
                 .with_formula(|formula| self.size_bound(formula, sheet))
                 .unwrap_or(SizeBound::UNKNOWN),
             Ast::Array(array) => SizeBound::exactly(array.rows(), array.columns()),

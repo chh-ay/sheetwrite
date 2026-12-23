@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 
 use crate::calc::{
-    ast_contains_sheet_span, bind_sheet_refs, has_unresolved_local_sheets, parse,
+    ast_contains_sheet_span, bind_sheet_refs, has_unresolved_local_cells, parse,
     parse_bound_with_features, place_span, sheet_name_key, workbook_name_key, Ast, ParseFeatures,
     ParsedFormula, StructuredRef, WrittenNames,
 };
