@@ -28,6 +28,12 @@ pub struct MadeChanges {
     pub revision: u64,
 }
 
+/// Changes that can be made on the store as it is now.
+pub(super) struct CheckedChanges<'c> {
+    writes: Vec<CellWrite<'c>>,
+    room: NeededRoom<'c>,
+}
+
 /// A change whose cells are on a sheet that exists.
 struct CellWrite<'c> {
     sheet_id: &'c SheetId,
@@ -53,6 +59,33 @@ impl CellStore {
     ///
     /// Why nothing was changed.
     pub fn make_changes(&mut self, changes: &[Change]) -> Result<MadeChanges, ChangeRefusal> {
+        let checked = self.checked(changes)?;
+        let undo = self.changes_back(&checked)?;
+
+        let revision = self.begin_mutation();
+        let written = self.write_checked(&checked, revision);
+        self.commit_sources();
+
+        written.map(|()| MadeChanges {
+            undo: Undo::new(undo),
+            revision,
+        })
+    }
+
+    /// Whether [`Self::make_changes`] would make these changes now. It changes
+    /// nothing.
+    ///
+    /// # Errors
+    ///
+    /// Why they can't be made.
+    pub fn check_changes(&self, changes: &[Change]) -> Result<(), ChangeRefusal> {
+        self.checked(changes).map(drop)
+    }
+
+    pub(super) fn checked<'c>(
+        &self,
+        changes: &'c [Change],
+    ) -> Result<CheckedChanges<'c>, ChangeRefusal> {
         let writes: Vec<_> = changes
             .iter()
             .map(|change| self.cell_write(change))
@@ -60,28 +93,37 @@ impl CellStore {
         self.check_kept_content(&writes)?;
         let room = self.room_for(&writes).map_err(ChangeRefusal::NoRoom)?;
 
-        // Each holds what its cells had before the first write, so an undo gives
-        // the same in every order.
-        let mut undo = Vec::with_capacity(writes.len());
-        for write in &writes {
+        Ok(CheckedChanges { writes, room })
+    }
+
+    /// Each holds what its cells have before the first write, so an undo gives the
+    /// same in every order.
+    pub(super) fn changes_back(
+        &self,
+        checked: &CheckedChanges<'_>,
+    ) -> Result<Vec<Change>, ChangeRefusal> {
+        let mut undo = Vec::with_capacity(checked.writes.len());
+        for write in &checked.writes {
             undo.extend(self.change_back(write).map_err(no_memory)?);
         }
 
-        let revision = self.begin_mutation();
-        let has_room = self.reserve_room(&room, revision);
-        if has_room {
-            for write in &writes {
-                self.write_cells(write);
-            }
-        }
-        self.commit_sources();
+        Ok(undo)
+    }
 
-        has_room
-            .then(|| MadeChanges {
-                undo: Undo::new(undo),
-                revision,
-            })
-            .ok_or(NO_MEMORY)
+    /// Writes all of them, or none when there is no memory. It doesn't calculate.
+    pub(super) fn write_checked(
+        &mut self,
+        checked: &CheckedChanges<'_>,
+        revision: u64,
+    ) -> Result<(), ChangeRefusal> {
+        if !self.reserve_room(&checked.room, revision) {
+            return Err(NO_MEMORY);
+        }
+        for write in &checked.writes {
+            self.write_cells(write);
+        }
+
+        Ok(())
     }
 
     fn cell_write<'c>(&self, change: &'c Change) -> Result<CellWrite<'c>, ChangeRefusal> {
