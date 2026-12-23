@@ -8,7 +8,7 @@ use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value, FORMULA_RECURSION_LIMIT};
 
 use super::cells::{
-    calculate_pairs, Elements, NumberRule, OfNumbers, Repeats, ShortArray, Source, SHORT_CELLS,
+    calculate_pairs, Elements, NumberRule, OfNumbers, Repeats, ShortOperand, Source, SHORT_CELLS,
 };
 use super::math::excel_power;
 use super::matrix::{add_text_bytes, EvalMatrix};
@@ -108,7 +108,7 @@ pub(super) enum Operand {
 
 impl Operand {
     /// `op` applied to every element.
-    fn with_unary(self, op: UnaryOp) -> FormulaResult<Self> {
+    fn with_unary(mut self, op: UnaryOp) -> FormulaResult<Self> {
         if let Self::Scalar(value) = &self {
             return Ok(Self::Scalar(unary(op, value)));
         }
@@ -118,12 +118,13 @@ impl Operand {
             apply: |number, _| op.of_number(number),
             reads_booleans: true,
         };
-        if self.is_short() {
-            let values = self.into_short().ok_or(FormulaError::Value)?;
-            let unread = ShortArray::one(Value::Number(0.0));
-            let pair = |value: &Value, _: &Value| unary(op, value);
-            let cells = ShortArray::combined(values, unread, &of_numbers, &pair);
-            return Ok(Self::Array(cells.into()));
+        let columns = self.source().size().columns;
+        if let Some(values) = self.short_values_mut() {
+            if let Some(unread) = ShortOperand::of(Source::Value(&Value::Number(0.0))) {
+                let pair = |value: &Value, _: &Value| unary(op, value);
+                of_numbers.in_place(values, columns, unread, true, &pair);
+                return Ok(self);
+            }
         }
 
         let operands = [self.source(), Source::Value(&Value::Number(0.0))];
@@ -137,17 +138,11 @@ impl Operand {
         .map(|cells| Self::Array(cells.into()))
     }
 
-    fn is_short(&self) -> bool {
+    /// The values of a short array, to be overwritten; `None` for one value.
+    const fn short_values_mut(&mut self) -> Option<&mut [Value]> {
         match self {
-            Self::Scalar(_) => true,
-            Self::Array(matrix) => matrix.cells().short_values().is_some(),
-        }
-    }
-
-    fn into_short(self) -> Option<ShortArray> {
-        match self {
-            Self::Scalar(value) => Some(ShortArray::one(value)),
-            Self::Array(matrix) => matrix.into_short(),
+            Self::Scalar(_) => None,
+            Self::Array(matrix) => matrix.short_values_mut(),
         }
     }
 
@@ -382,14 +377,62 @@ fn product(elements: &Elements<'_, '_>) -> Value {
     binary(Op::Mul, &elements.value(0), || elements.value(1))
 }
 
+/// [`combined`] for two short operands, or `None` for others. The result takes
+/// the place of the operand that has its size, so a chain of operators needs no
+/// new list for each step.
+fn in_place(
+    left: &mut Operand,
+    right: &mut Operand,
+    rule: &dyn NumberRule,
+    pair: &dyn Fn(&Value, &Value) -> Value,
+) -> Option<EvalMatrix> {
+    let [left_size, right_size] = [
+        ShortOperand::of(left.source())?,
+        ShortOperand::of(right.source())?,
+    ]
+    .map(ShortOperand::size);
+    let size = Extent {
+        rows: left_size.rows.max(right_size.rows),
+        columns: left_size.columns.max(right_size.columns),
+    };
+    if size.cells() > SHORT_CELLS {
+        return None;
+    }
+
+    let has_size =
+        |operand: &Operand, own: Extent| own == size && matches!(operand, Operand::Array(_));
+    let is_left = has_size(left, left_size) || !has_size(right, right_size);
+    let (kept, other) = if is_left {
+        (left, right)
+    } else {
+        (right, left)
+    };
+    if !has_size(kept, kept.source().size()) {
+        let stretched = ShortOperand::of(kept.source())?.stretched(size);
+        *kept = Operand::Array(stretched.into());
+    }
+    let read = ShortOperand::of(other.source())?;
+    rule.in_place(kept.short_values_mut()?, size.columns, read, is_left, pair);
+    match std::mem::replace(kept, Operand::Scalar(Value::Blank)) {
+        Operand::Array(matrix) => Some(matrix),
+        Operand::Scalar(_) => None,
+    }
+}
+
 /// [`combined`] for an array operand and the operator `apply`.
 fn element_by_element(
-    left: Operand,
-    right: Operand,
+    mut left: Operand,
+    mut right: Operand,
     of_numbers: Option<&dyn NumberRule>,
     pair: &dyn Fn(&Value, &Value) -> Value,
     apply: &dyn Fn(&Elements<'_, '_>) -> Value,
 ) -> FormulaResult<EvalMatrix> {
+    if let Some(rule) = of_numbers {
+        if let Some(result) = in_place(&mut left, &mut right, rule, pair) {
+            return Ok(result);
+        }
+    }
+
     let sources = [left.source(), right.source()];
     let [left_size, right_size] = sources.map(Source::size);
     let size = Extent {
@@ -398,12 +441,6 @@ fn element_by_element(
     };
     // Even with the longest texts, short arrays are far below the byte limit.
     if size.cells() <= SHORT_CELLS {
-        if let (Some(rule), true, true) = (of_numbers, left.is_short(), right.is_short()) {
-            let short = left.into_short().zip(right.into_short());
-            let (kept, other) = short.ok_or(FormulaError::Value)?;
-            return Ok(ShortArray::combined(kept, other, rule, pair).into());
-        }
-
         return calculate_pairs(&sources, size, Repeats::Once, of_numbers, &mut |elements| {
             Ok(apply(elements))
         })

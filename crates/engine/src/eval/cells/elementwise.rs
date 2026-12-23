@@ -280,65 +280,6 @@ impl<F: Fn(f64, f64) -> Value> NumberRule for OfNumbers<F> {
     }
 }
 
-/// An array of up to [`SHORT_CELLS`], or one value, that nobody else reads.
-pub(in crate::eval) struct ShortArray {
-    values: ShortValues,
-    size: Extent,
-}
-
-impl ShortArray {
-    pub(in crate::eval) const fn one(value: Value) -> Self {
-        Self {
-            values: ShortValues::One(value),
-            size: Extent::CELL,
-        }
-    }
-
-    pub(super) const fn new(values: ShortValues, size: Extent) -> Self {
-        Self { values, size }
-    }
-
-    const fn operand(&self) -> ShortOperand<'_> {
-        ShortOperand {
-            values: self.values.as_slice(),
-            size: self.size,
-        }
-    }
-
-    /// `left operator right`. The result takes the place of the operand that has
-    /// its size, so a chain of operators needs no new list for each step.
-    pub(in crate::eval) fn combined(
-        left: Self,
-        right: Self,
-        rule: &dyn NumberRule,
-        pair: &dyn Fn(&Value, &Value) -> Value,
-    ) -> Cells<'static> {
-        let size = Extent {
-            rows: left.size.rows.max(right.size.rows),
-            columns: left.size.columns.max(right.size.columns),
-        };
-        let is_left = left.size == size || right.size != size;
-        let (kept, other) = if is_left {
-            (left, right)
-        } else {
-            (right, left)
-        };
-        let mut values = if kept.size == size {
-            kept.values
-        } else {
-            let stretched = kept.operand();
-            let rows = 0..size.rows;
-            let all = rows.flat_map(|row| {
-                (0..size.columns).map(move |column| stretched.at(row, column).clone())
-            });
-            all.collect::<Vec<Value>>().into()
-        };
-        let slice = values.as_mut_slice();
-        rule.in_place(slice, size.columns, other.operand(), is_left, pair);
-        Cells::short(size, values)
-    }
-}
-
 /// A short operand, read in the order of a result that may be larger.
 #[derive(Clone, Copy)]
 pub(in crate::eval) struct ShortOperand<'c> {
@@ -347,6 +288,30 @@ pub(in crate::eval) struct ShortOperand<'c> {
 }
 
 impl<'c> ShortOperand<'c> {
+    /// `None` for an array that isn't short.
+    #[inline]
+    pub(in crate::eval) fn of(source: Source<'c>) -> Option<Self> {
+        let values = match source {
+            Source::Value(value) => std::slice::from_ref(value),
+            Source::Cells(cells) => cells.short_values()?,
+        };
+        Some(Self {
+            values,
+            size: source.size(),
+        })
+    }
+
+    pub(in crate::eval) const fn size(self) -> Extent {
+        self.size
+    }
+
+    /// The operand's values in a result of `size`.
+    pub(in crate::eval) fn stretched(self, size: Extent) -> Cells<'static> {
+        let all = (0..size.rows)
+            .flat_map(|row| (0..size.columns).map(move |column| self.at(row, column).clone()));
+        Cells::from_rows(size, all.collect())
+    }
+
     /// One row or column repeats; outside a smaller array there is no value.
     #[inline]
     fn at(self, row: usize, column: usize) -> &'c Value {

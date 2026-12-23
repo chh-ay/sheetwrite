@@ -116,16 +116,18 @@ impl CellStore {
     /// cells, because nobody knows the ones after them.
     pub(super) fn array_size(&self, range: CellRange) -> Result<Extent, FormulaError> {
         let ClippedRange { rows, columns, .. } = ClippedRange::of(self, range)?;
-        let stored = Extent { rows, columns };
-        let written = Extent::written(range);
+        Ok(self.written_size(range, Extent { rows, columns }))
+    }
 
-        Ok(
-            if stored == written || self.unstored_cells_are_empty(range.sheet) {
-                written
-            } else {
-                stored
-            },
-        )
+    /// [`Self::array_size`] of a `range` whose sheet stores the `stored` part.
+    #[inline]
+    pub(super) fn written_size(&self, range: CellRange, stored: Extent) -> Extent {
+        let written = Extent::written(range);
+        if stored == written || self.unstored_cells_are_empty(range.sheet) {
+            written
+        } else {
+            stored
+        }
     }
 
     /// Whether a cell past the last row or column of `sheet` is known to be

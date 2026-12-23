@@ -236,14 +236,15 @@ impl CellStore {
     }
 
     fn range_bound(&self, range: CellRange) -> SizeBound {
-        let Ok(written) = self.array_size(range) else {
+        let Ok(clipped) = ClippedRange::of(self, range) else {
             return SizeBound::UNKNOWN;
         };
-        let is_stored = ClippedRange::of(self, range).is_ok_and(|clipped| {
-            !clipped.is_past_edge
-                && (clipped.rows, clipped.columns) == (written.rows, written.columns)
-        });
-        if is_stored {
+        let stored = Extent {
+            rows: clipped.rows,
+            columns: clipped.columns,
+        };
+        let written = self.written_size(range, stored);
+        if stored == written && !clipped.is_past_edge {
             SizeBound::exactly(written.rows, written.columns)
         } else {
             SizeBound::past_sheet(written)

@@ -28,7 +28,7 @@ mod values;
 pub(super) use build::CellsBuilder;
 pub(super) use column::{ColumnRows, ColumnValues};
 pub(super) use elementwise::{
-    calculate_elements, calculate_pairs, Elements, NumberRule, OfNumbers, Repeats, ShortArray,
+    calculate_elements, calculate_pairs, Elements, NumberRule, OfNumbers, Repeats, ShortOperand,
     Source,
 };
 pub(super) use part::{cut_groups, RowGroup, ValueList};
@@ -444,9 +444,9 @@ impl<'a> Cells<'a> {
     }
 
     /// The values of a short array, to be overwritten.
-    pub(super) fn into_short(self) -> Option<ShortArray> {
-        match self.body {
-            Body::Short(values) => Some(ShortArray::new(values, self.size)),
+    pub(super) const fn short_values_mut(&mut self) -> Option<&mut [Value]> {
+        match &mut self.body {
+            Body::Short(values) => Some(values.as_mut_slice()),
             Body::Stored { .. } | Body::Long(_) => None,
         }
     }

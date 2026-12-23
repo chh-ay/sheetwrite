@@ -8,7 +8,7 @@ use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{CellKey, CellRange, FormulaError, Value};
 
-use super::cells::{Cells, ShortArray};
+use super::cells::Cells;
 use super::place::{placed_cell, placed_range};
 use super::shape::Extent;
 use super::{range_view, EvalPass};
@@ -136,8 +136,8 @@ impl From<Cells<'static>> for EvalMatrix {
 
 impl EvalMatrix {
     /// The values of a short array, to be overwritten.
-    pub(super) fn into_short(mut self) -> Option<ShortArray> {
-        std::mem::replace(&mut self.cells, Cells::one(Value::Blank)).into_short()
+    pub(super) const fn short_values_mut(&mut self) -> Option<&mut [Value]> {
+        self.cells.short_values_mut()
     }
 
     pub(super) fn into_first(self) -> Value {
@@ -611,8 +611,10 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<EvalMatrix, FormulaError> {
-        let size = self.array_size(range)?;
-        range_view::RangeView::clipped(self, range, depth)?.materialize(size, pass)
+        let view = range_view::RangeView::clipped(self, range, depth)?;
+        let (rows, columns) = view.shape();
+        let size = self.written_size(range, Extent { rows, columns });
+        view.materialize(size, pass)
     }
 
     /// [`Self::eval_matrix_arg`] for a reader that skips empty cells at the end
