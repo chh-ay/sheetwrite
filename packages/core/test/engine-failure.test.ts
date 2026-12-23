@@ -180,7 +180,7 @@ describe("engine failure", () => {
   });
 
   it("stops the engine when it traps while an XLSX file is written", async () => {
-    const file = await XlsxFile.open(undefined, false, { partBytes: 1_000, fileBytes: 1_000 });
+    const file = await XlsxFile.open(false, { partBytes: 1_000, fileBytes: 1_000 });
     const { prototype } = getEngine().XlsxExport;
     const start_sheet = spyOn(prototype, "startPlainSheet").mockImplementation(trap);
     // After a real trap the file stays borrowed.

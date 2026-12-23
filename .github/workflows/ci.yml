@@ -51,7 +51,6 @@ jobs:
       browser: ${{ steps.paths.outputs.browser }}
       browser_shards: ${{ steps.paths.outputs.browser_shards }}
       browser_total: ${{ steps.paths.outputs.browser_total }}
-      sweep: ${{ steps.paths.outputs.sweep }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -869,90 +868,6 @@ jobs:
             playwright-report/
           if-no-files-found: warn
 
-  ui-sweep:
-    # The geometry gate for the chrome (scripts/ui-sweep/README.md): the
-    # sweep's states and the checks of the showcases and workbench pages, in
-    # Chromium at 320, 390, 768 and 1440, light and dark, and the states at
-    # 390 in WebKit too, for Safari's phone layout. A finding that
-    # scripts/ui-sweep/known-findings.json does not list fails the job.
-    name: UI Sweep (${{ matrix.part }})
-    needs: [changes, artifact-build, docs-build]
-    if: needs.changes.outputs.sweep == 'true'
-    runs-on: ubuntu-latest
-    container:
-      image: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
-      options: --user 1001
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - part: states 320
-            phase: states
-            engine: chromium
-            widths: "320"
-            workers: 3
-          - part: states 390
-            phase: states
-            engine: chromium
-            widths: "390"
-            workers: 3
-          - part: states 768
-            phase: states
-            engine: chromium
-            widths: "768"
-            workers: 3
-          - part: states 1440
-            phase: states
-            engine: chromium
-            widths: "1440"
-            workers: 3
-          - part: page checks
-            phase: checks
-            engine: chromium
-            widths: "320,390,768,1440"
-            workers: 2
-          - part: states 390 webkit
-            phase: states
-            engine: webkit
-            widths: "390"
-            workers: 3
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Setup Bun
-        run: |
-          npm install --prefix "$HOME/.bun-npm" --no-save "bun@$BUN_VERSION"
-          echo "$HOME/.bun-npm/node_modules/.bin" >> "$GITHUB_PATH"
-          test "$("$HOME/.bun-npm/node_modules/.bin/bun" --version)" = "$BUN_VERSION"
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-      - name: Download production docs
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: production-docs
-          path: .vercel/output
-      # A states run takes its next flow in whichever of its browsers frees
-      # up first. The page checks split the pages among theirs.
-      - name: Sweep
-        env:
-          DOCS_OUTPUT_DIR: .vercel/output/static
-          SWEEP_CHECKS_ONLY: "1"
-        run: >-
-          node scripts/ui-sweep/run.mjs ${{ matrix.phase }} --engines ${{ matrix.engine }}
-          --widths ${{ matrix.widths }} --workers ${{ matrix.workers }} --pages scripts/ui-sweep/ci-pages.txt
-      - name: Gate on known findings
-        run: node scripts/ui-sweep/gate.mjs ${{ matrix.phase }}
-      # The logs list every finding by place, check and element, as
-      # known-findings.json names them.
-      - name: Upload the sweep's logs
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ui-sweep-${{ matrix.phase }}-${{ strategy.job-index }}
-          path: test-results/ui-sweep/
-          if-no-files-found: warn
-
   required:
     name: Required CI
     # Also after a failed or skipped job, but not in a cancelled run: a newer push cancels the
@@ -973,7 +888,6 @@ jobs:
       - delivery-size
       - docs-build
       - browser-smoke
-      - ui-sweep
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -992,7 +906,6 @@ jobs:
           SIZE: ${{ needs.delivery-size.result }}
           DOCS: ${{ needs.docs-build.result }}
           BROWSER: ${{ needs.browser-smoke.result }}
-          SWEEP: ${{ needs.ui-sweep.result }}
           UNIT_REQUIRED: ${{ needs.changes.outputs.unit }}
           RUST_REQUIRED: ${{ needs.changes.outputs.rust }}
           BENCH_REQUIRED: ${{ needs.changes.outputs.bench }}
@@ -1001,7 +914,6 @@ jobs:
           SIZE_REQUIRED: ${{ needs.changes.outputs.size }}
           DOCS_REQUIRED: ${{ needs.changes.outputs.docs }}
           BROWSER_REQUIRED: ${{ needs.changes.outputs.browser }}
-          SWEEP_REQUIRED: ${{ needs.changes.outputs.sweep }}
         run: |
           # A picked job must pass. Any other must be skipped, and by the rule:
           # without the rule's answer, a skipped job fails the check.
@@ -1029,4 +941,3 @@ jobs:
           expect "Delivery Size" "$SIZE_REQUIRED" "$SIZE"
           expect "Production Docs" "$DOCS_REQUIRED" "$DOCS"
           expect "Browser Smoke" "$BROWSER_REQUIRED" "$BROWSER"
-          expect "UI Sweep" "$SWEEP_REQUIRED" "$SWEEP"

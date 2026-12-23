@@ -235,7 +235,10 @@ pub(super) fn significant_bounds(magnitude: f64) -> (f64, f64) {
     }
 
     // Just below a power of ten the last digit is worth a tenth.
-    let half_above = 0.5 * 10.0f64.powi(rounded.exponent - 14);
+    // The power in two halves, because `powi` gives 0 for one below 1e-308.
+    let half_power = rounded.exponent.div_euclid(2);
+    let half_above =
+        0.5 * 10.0f64.powi(half_power) * 10.0f64.powi(rounded.exponent - half_power - 14);
     let half_below = if rounded.digits == 1 {
         half_above * 0.1
     } else {

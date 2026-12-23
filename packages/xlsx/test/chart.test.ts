@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "bun:test";
+import { beforeAll, describe, expect, it, spyOn } from "bun:test";
 
 import {
   type ChartDefinition,
@@ -926,6 +926,44 @@ describe("native XLSX charts", () => {
       width: 300 * 64 + (75 - 64) + (140 - 64) + 1,
       height: 1_000 * 20 + (40 - 20) + 1,
     });
+  });
+
+  it("keeps the charts of a worksheet editable in a workbook with a dashboard", async () => {
+    const [worksheet] = authored().sheets;
+    if (!worksheet) throw new Error("authored workbook has no sheet");
+    const board = sheet("board", "Board", [], { kind: "dashboard", rowCount: 0, columns: [] });
+    const bytes = await toXlsxWorkbook(book([worksheet, board]));
+
+    const opened = await fromXlsxWorkbook(bytes);
+    const again = await fromXlsxWorkbook(await toXlsxWorkbook(opened));
+
+    const kinds = (snapshot: WorkbookSnapshot) =>
+      sheetAt(snapshot).charts?.map((chart) => chart.kind);
+    expect({ opened: kinds(opened), again: kinds(again) }).toEqual({ opened: KINDS, again: KINDS });
+  });
+
+  it("reads a chart without checking the columns of the workbook again", async () => {
+    /** How many fields of untrusted data the import of `charts` charts beside `count` columns checks. */
+    const checks = async (charts: number, count: number): Promise<number> => {
+      const snapshot = authored();
+      const owner = sheetAt(snapshot);
+      const [chart] = owner.charts ?? [];
+      if (!chart) throw new Error("authored workbook has no chart");
+      owner.columns = columns(count);
+      owner.charts = Array.from({ length: charts }, (_, index) => ({ ...chart, id: `c${index}` }));
+      const bytes = withoutSidecar(await toXlsxWorkbook(snapshot));
+
+      const check = spyOn(Object, "getPrototypeOf");
+      try {
+        await fromXlsxWorkbook(bytes);
+        return check.mock.calls.length;
+      } finally {
+        check.mockRestore();
+      }
+    };
+
+    const for_columns = (await checks(1, 210)) - (await checks(1, 10));
+    expect((await checks(20, 210)) - (await checks(20, 10))).toBe(for_columns);
   });
 
   it("does not parse further chart parts once the sheet chart limit is full", async () => {

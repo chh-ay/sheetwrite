@@ -5750,7 +5750,7 @@ interface XlsxSourceDependency
     readonly name: string;
     readonly scope: "layout"
       | "values";
-    readonly digest: string;
+    readonly digest?: string;
   }
 
 interface XlsxSourceGraph
