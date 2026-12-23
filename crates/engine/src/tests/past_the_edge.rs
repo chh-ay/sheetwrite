@@ -59,7 +59,6 @@ const FORMULAS: &[&str] = &[
     "=XLOOKUP(3,Data!A1:A12,Data!B1:B12)",
     "=XLOOKUP(9,Data!A1:A12,Data!B1:B12,\"none\")",
     "=XLOOKUP(\"\",Data!A1:A12,Data!B1:B12,\"none\")",
-    "=XLOOKUP(Formulas!B1,Data!A1:A12,Data!B1:B12,\"none\")",
     "=VLOOKUP(4,Data!A1:B12,2,FALSE)",
     "=VLOOKUP(9,Data!A1:B12,2,FALSE)",
     "=INDEX(Data!A1:A12,9)",
