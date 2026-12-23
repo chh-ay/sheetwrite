@@ -34,8 +34,8 @@ export const LIVE_WORKBOOKS: Readonly<Record<string, () => LiveWorkbook>> = {
           name: "Sales",
           rowCount: 4,
           columns: [
-            { key: "product", header: "Product", width: 180, type: "text" },
-            { key: "amount", header: "Amount", width: 100, type: "number" },
+            { key: "product", header: "Product", width: 180 },
+            { key: "amount", header: "Amount", width: 100 },
           ],
         },
       ],
@@ -61,9 +61,9 @@ export const LIVE_WORKBOOKS: Readonly<Record<string, () => LiveWorkbook>> = {
           name: "Orders",
           rowCount: 12,
           columns: [
-            { key: "month", header: "Month", width: 80, type: "text" },
-            { key: "region", header: "Region", width: 96, type: "text" },
-            { key: "revenue", header: "Revenue", width: 120, type: "number" },
+            { key: "month", header: "Month", width: 80 },
+            { key: "region", header: "Region", width: 96 },
+            { key: "revenue", header: "Revenue", width: 120 },
           ],
           pivots: [
             {
@@ -103,8 +103,8 @@ export const LIVE_WORKBOOKS: Readonly<Record<string, () => LiveWorkbook>> = {
           name: "Revenue",
           rowCount: CHART_SHEET_ROWS,
           columns: [
-            { key: "month", header: "Month", width: 96, type: "text" },
-            { key: "revenue", header: "Revenue", width: 120, type: "number" },
+            { key: "month", header: "Month", width: 96 },
+            { key: "revenue", header: "Revenue", width: 120 },
           ],
           charts: [
             {
@@ -158,10 +158,10 @@ export const LIVE_WORKBOOKS: Readonly<Record<string, () => LiveWorkbook>> = {
           name: "Order",
           rowCount: 6,
           columns: [
-            { key: "item", header: "Item", width: 84, type: "text" },
-            { key: "units", header: "Units", width: 56, type: "number" },
-            { key: "price", header: "Price", width: 64, type: "number" },
-            { key: "total", header: "Total", width: 72, type: "number" },
+            { key: "item", header: "Item", width: 84 },
+            { key: "units", header: "Units", width: 56 },
+            { key: "price", header: "Price", width: 64 },
+            { key: "total", header: "Total", width: 72 },
           ],
         },
       ],

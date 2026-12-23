@@ -55,16 +55,16 @@ const workbook: Workbook = {
       name: "Orders",
       rowCount: 5,
       columns: [
-        { key: "month", header: "Month", width: 96, type: "text" },
-        { key: "region", header: "Region", width: 96, type: "text" },
-        { key: "revenue", header: "Revenue", width: 96, type: "number" },
+        { key: "month", header: "Month", width: 96 },
+        { key: "region", header: "Region", width: 96 },
+        { key: "revenue", header: "Revenue", width: 96 },
       ],
     },
     {
       id: "summary",
       name: "Summary",
       rowCount: 10,
-      columns: ["a", "b", "c", "d"].map((key) => ({ key, header: "", width: 96, type: "text" as const })),
+      columns: ["a", "b", "c", "d"].map((key) => ({ key, header: "", width: 96 })),
     },
   ],
 };

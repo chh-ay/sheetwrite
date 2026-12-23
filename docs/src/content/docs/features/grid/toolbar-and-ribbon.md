@@ -67,8 +67,8 @@ const workbook: Workbook = {
       name: "Budget",
       rowCount: 100,
       columns: [
-        { key: "item", header: "Item", width: 200, type: "text" },
-        { key: "cost", header: "Cost", width: 120, type: "number" },
+        { key: "item", header: "Item", width: 200 },
+        { key: "cost", header: "Cost", width: 120 },
       ],
     },
   ],

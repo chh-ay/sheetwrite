@@ -70,7 +70,7 @@ function new_columns(columns: readonly Column[], count: number): Column[] {
     for (let suffix = 2; keys.has(key); suffix++) key = `${stem}_${suffix}`;
 
     keys.add(key);
-    return { key, header: colToA1(index), width: 75, type: "general" };
+    return { key, header: colToA1(index), width: 75 };
   });
 }
 

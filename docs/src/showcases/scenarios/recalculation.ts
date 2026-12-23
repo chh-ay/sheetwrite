@@ -43,13 +43,13 @@ const CONTROLS = {
 } as const;
 
 const COLUMNS = [
-  { key: "sku", header: "SKU", width: 112, type: "text" },
-  { key: "price", header: "Price", width: 88, type: "number", numberFormat: "$#,##0.00" },
-  { key: "units", header: "Units", width: 72, type: "number" },
-  { key: "revenue", header: "Revenue", width: 112, type: "number", numberFormat: "$#,##0.00" },
-  { key: "lookup", header: "Looked up", width: 104, type: "number", numberFormat: "$#,##0.00" },
-  { key: "control", header: "Control", width: 152, type: "text" },
-  { key: "value", header: "Value", width: 120, type: "number" },
+  { key: "sku", header: "SKU", width: 112 },
+  { key: "price", header: "Price", width: 88, numberFormat: "$#,##0.00" },
+  { key: "units", header: "Units", width: 72 },
+  { key: "revenue", header: "Revenue", width: 112, numberFormat: "$#,##0.00" },
+  { key: "lookup", header: "Looked up", width: 104, numberFormat: "$#,##0.00" },
+  { key: "control", header: "Control", width: 152 },
+  { key: "value", header: "Value", width: 120 },
 ] as const;
 
 type ColumnKey = (typeof COLUMNS)[number]["key"];

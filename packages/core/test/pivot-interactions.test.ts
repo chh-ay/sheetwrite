@@ -74,7 +74,6 @@ function mount(pivot: PivotDefinition = sales_pivot(), options: SnapshotGridOpti
       key: `c${index}`,
       header: `C${index}`,
       width: 100,
-      type: "text" as const,
     }));
   const snapshot: WorkbookSnapshot = {
     schemaVersion: 1,

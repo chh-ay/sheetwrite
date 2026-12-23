@@ -118,9 +118,7 @@ export function createInjectionSnapshot(): WorkbookSnapshot {
         name: "Security probe",
         order: 0,
         rowCount: 1,
-        columns: [
-          { key: "probe", header: "Untrusted text (not a formula)", width: 480, type: "text" },
-        ],
+        columns: [{ key: "probe", header: "Untrusted text (not a formula)", width: 480 }],
         cells: [
           {
             startRow: 0,
@@ -148,25 +146,23 @@ export function createInteropSnapshot(): WorkbookSnapshot {
         rowCount: ORDER_ROWS.length + 1,
         frozenRows: 1,
         columns: [
-          { key: "sku", header: "Order", width: 150, type: "text" },
-          { key: "item", header: "Product", width: 300, type: "text" },
-          { key: "qty", header: "Qty", width: 90, type: "number" },
+          { key: "sku", header: "Order", width: 150 },
+          { key: "item", header: "Product", width: 300 },
+          { key: "qty", header: "Qty", width: 90 },
           {
             key: "price",
             header: "Unit price",
             width: 170,
-            type: "currency",
             numberFormat: "$#,##0.00",
           },
           {
             key: "total",
             header: "Line total",
             width: 200,
-            type: "currency",
             numberFormat: "$#,##0.00",
           },
-          { key: "month", header: "Month", width: 160, type: "text" },
-          { key: "customer", header: "Customer", width: 370, type: "text" },
+          { key: "month", header: "Month", width: 160 },
+          { key: "customer", header: "Customer", width: 370 },
         ],
         cells: [
           {
@@ -200,15 +196,14 @@ export function createInteropSnapshot(): WorkbookSnapshot {
         order: 1,
         rowCount: 12,
         columns: [
-          { key: "label", header: "Q1 2026 sales", width: 240, type: "text" },
+          { key: "label", header: "Q1 2026 sales", width: 240 },
           {
             key: "amount",
             header: "Amount",
             width: 130,
-            type: "currency",
             numberFormat: "$#,##0.00",
           },
-          { key: "trend", header: "Monthly revenue trend", width: 220, type: "text" },
+          { key: "trend", header: "Monthly revenue trend", width: 220 },
         ],
         merges: [{ r0: 4, c0: 0, r1: 4, c1: 1 }],
         cells: [
@@ -251,14 +246,13 @@ export function createInteropSnapshot(): WorkbookSnapshot {
         rowCount: 5,
         frozenRows: 1,
         columns: [
-          { key: "assumption", header: "Assumption", width: 180, type: "text" },
-          { key: "input", header: "Selected input", width: 120, type: "number" },
-          { key: "scenario", header: "Scenario", width: 120, type: "text" },
+          { key: "assumption", header: "Assumption", width: 180 },
+          { key: "input", header: "Selected input", width: 120 },
+          { key: "scenario", header: "Scenario", width: 120 },
           {
             key: "annualRate",
             header: "Annual rate",
             width: 110,
-            type: "number",
             numberFormat: "0.0%",
           },
         ],
@@ -300,19 +294,17 @@ export function createInteropSnapshot(): WorkbookSnapshot {
             key: "date",
             header: "Cash-flow date",
             width: 125,
-            type: "date",
             numberFormat: "yyyy-mm-dd",
           },
           {
             key: "cashFlow",
             header: "Cash flow",
             width: 110,
-            type: "currency",
             numberFormat: "$#,##0.00",
           },
-          { key: "metric", header: "Analytical result", width: 230, type: "text" },
-          { key: "result", header: "Value", width: 135, type: "number" },
-          { key: "projection", header: "Bounded spill", width: 110, type: "number" },
+          { key: "metric", header: "Analytical result", width: 230 },
+          { key: "result", header: "Value", width: 135 },
+          { key: "projection", header: "Bounded spill", width: 110 },
         ],
         cells: [
           {
@@ -356,11 +348,11 @@ export function createInteropSnapshot(): WorkbookSnapshot {
         order: 4,
         rowCount: 8,
         columns: [
-          { key: "west", header: "West allocation", width: 150, type: "number" },
-          { key: "east", header: "East allocation", width: 150, type: "number" },
-          { key: "label", header: "Exchange sample", width: 190, type: "text" },
-          { key: "result", header: "Engine result", width: 130, type: "number" },
-          { key: "sorted", header: "Sorted spill", width: 130, type: "number" },
+          { key: "west", header: "West allocation", width: 150 },
+          { key: "east", header: "East allocation", width: 150 },
+          { key: "label", header: "Exchange sample", width: 190 },
+          { key: "result", header: "Engine result", width: 130 },
+          { key: "sorted", header: "Sorted spill", width: 130 },
         ],
         cells: [
           {
@@ -402,7 +394,7 @@ export async function probeXlsxRegistration(): Promise<{
           name: "Probe",
           order: 0,
           rowCount: 1,
-          columns: [{ key: "a", header: "A", width: 40, type: "text" }],
+          columns: [{ key: "a", header: "A", width: 40 }],
           cells: [],
         },
       ],

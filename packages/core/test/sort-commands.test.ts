@@ -34,7 +34,6 @@ function setup() {
         columns: ["Name", "Qty", "Gap", "Other"].map((header, col) => ({
           key: `c${col}`,
           header,
-          type: "text" as const,
           width: 100,
         })),
       },

@@ -80,7 +80,6 @@ function begin_edit(source = store): {
   editor.begin({
     row: 0,
     col: 0,
-    type: "text",
     initial: "",
     selectAll: false,
     entering: false,

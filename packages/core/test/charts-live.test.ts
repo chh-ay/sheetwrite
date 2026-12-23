@@ -130,7 +130,7 @@ describe("chart change events", () => {
         op: "addColumns",
         sheet: "data",
         at: 0,
-        columns: [{ key: "new", header: "New", width: 80, type: "number" }],
+        columns: [{ key: "new", header: "New", width: 80 }],
       },
       row: 2,
       col: 2,

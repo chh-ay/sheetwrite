@@ -325,6 +325,7 @@ export const REMOVED_API_PAGES: Readonly<Record<string, string>> = {
   "/docs/api/charts/render-chart-svg/": "/docs/api/charts-svg/render-chart-svg/",
   "/docs/api/core-functions/register-function/": "/docs/api/core-functions/functions-addon/",
   "/docs/api/core-functions/unregister-function/": "/docs/api/core-functions/functions-addon/",
+  "/docs/api/core/cell-format/": "/docs/api/core/column/",
   "/docs/api/core/default-delimited-text-resource-limits/": "/docs/api/core/csv-limits/",
   "/docs/api/core/delimited-text-operation/": "/docs/api/core/csv-read-options/",
   "/docs/api/core/delimited-text-options-error/": "/docs/api/core/sheetwrite-error/",
