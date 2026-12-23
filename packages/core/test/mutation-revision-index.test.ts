@@ -51,7 +51,7 @@ describe("MutationRevisionIndex", () => {
 
     expect(index.stats()).toEqual({
       points: 3,
-      rectangles: 2,
+      rectangles: 4,
       retainedRequests: 1,
       retainedRevisions: 1,
     });
@@ -59,7 +59,8 @@ describe("MutationRevisionIndex", () => {
     expect(index.isNewerThan(address(500, 50), 0)).toBe(false);
     expect(index.isNewerThan(address(30, 2), 0)).toBe(true);
     expect(index.isNewerThan(address(900_000, 0), 0)).toBe(true);
-    expect(index.isNewerThan(address(900_000, 1), 0)).toBe(false);
+    expect(index.isNewerThan(address(900_000, 1), 0)).toBe(true);
+    expect(index.isNewerThan(address(900_000, 3), 0)).toBe(true);
 
     release();
     release();

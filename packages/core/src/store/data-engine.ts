@@ -321,7 +321,7 @@ import { SheetRegistry } from "./sheet-registry.js";
 import { reportUnloadableSnapshot, StoreSnapshotCodec } from "./snapshot-codec.js";
 import { sortKeyArguments } from "./sort-key-arguments.js";
 import { isRecorded, UndoRecord } from "./undo-record.js";
-import { CellLoads } from "./unloaded-cells.js";
+import { CellLoads, type SkippedCell } from "./unloaded-cells.js";
 import { UnsavedCells } from "./unsaved-cells.js";
 import { type StoreValidationReads, storeValidationReads } from "./validation-reads.js";
 import { StoreViewState } from "./view-state.js";
@@ -3608,6 +3608,7 @@ export class StoreDataEngine {
             : null;
         if (run && run.patches.length > 1) {
           operation_index += run.patches.length - 1;
+          for (const written of run.patches) this.loads.beforeWrite(written);
           // The engine writes all of a run or nothing, and its room was counted before.
           if (!this.write_set_run(run, changes)) {
             refused = {
@@ -3630,6 +3631,7 @@ export class StoreDataEngine {
         this.object_restores = [];
         this.undo_record = afterApply && isRecorded(patch) ? new UndoRecord(this.workbook) : null;
 
+        this.loads.beforeWrite(patch);
         if (!this.apply_patch(patch, changes, captureDetailedChanges, trustedHistory)) {
           if (this.refusal === null) continue;
           const message = this.refusal;
@@ -5841,18 +5843,22 @@ export class StoreDataEngine {
     const block_end = columns[columns.length - 1]!.end;
 
     const address: CellAddress = { sheet, row: start, col: block_start };
+    const skipped: SkippedCell[] = [];
     const cells = readPageCells(
       meta.columns,
       { start, bands: columns, rows, rowCount: row_count },
       (row, col) => {
         address.row = row;
         address.col = col;
-        return protect?.(address) ?? false;
+        if (!protect?.(address)) return false;
+        const incomplete = this.loads.incomplete(sheet, row, col);
+        if (incomplete) skipped.push(incomplete);
+        return true;
       },
       (col, unread) => this.report_unread(meta, col, unread),
     );
 
-    this.loads.pageLoaded(sheet, columns, start, start + row_count);
+    this.loads.pageLoaded(sheet, columns, start, start + row_count, skipped);
     if (cells.length === 0) return;
     const bounds: Range = {
       sheet,
