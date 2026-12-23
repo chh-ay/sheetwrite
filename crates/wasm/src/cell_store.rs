@@ -1,15 +1,20 @@
 use std::mem::ManuallyDrop;
 
+use sheetwrite_engine::FindSession;
 use wasm_bindgen::prelude::*;
 
 /// The workbook-wide store: every sheet, one string pool.
 #[wasm_bindgen]
 #[derive(Debug)]
-pub struct CellStore(pub(crate) ManuallyDrop<sheetwrite_engine::CellStore>);
+pub struct CellStore(
+    pub(crate) ManuallyDrop<sheetwrite_engine::CellStore>,
+    /// Its find bar's session.
+    pub(crate) FindSession,
+);
 
 impl CellStore {
-    pub(crate) const fn of(store: sheetwrite_engine::CellStore) -> Self {
-        Self(ManuallyDrop::new(store))
+    pub(crate) fn of(store: sheetwrite_engine::CellStore) -> Self {
+        Self(ManuallyDrop::new(store), FindSession::default())
     }
 }
 

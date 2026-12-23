@@ -53,19 +53,19 @@ enum Texts {
 
 const TEXT_STATES: [Texts; 3] = [Texts::Cold, Texts::Part, Texts::Warm];
 
-fn build_texts(store: &CellStore, sheet: u32, state: Texts) {
-    store.find_texts_end();
+fn build_texts(session: &mut FindSession, store: &CellStore, sheet: u32, state: Texts) {
+    session.end();
     let rows = store.sheets[SheetHandle::from_raw(sheet)].cells.row_count();
     match state {
         Texts::Cold => {}
         Texts::Part => {
-            store.find_texts_start(sheet);
-            store.find_texts_build(rows + rows.div_euclid(2) + 7);
+            session.start_texts(store, sheet);
+            session.build_texts(store, rows + rows.div_euclid(2) + 7);
         }
         Texts::Warm => {
-            store.find_texts_start(sheet);
-            while !store.find_texts_build(rows.div_euclid(3) + 1) {}
-            assert!(number_texts::built_text_bytes() > 0, "the texts are built");
+            session.start_texts(store, sheet);
+            while !session.build_texts(store, rows.div_euclid(3) + 1) {}
+            assert!(session.built_text_bytes() > 0, "the texts are built");
         }
     }
 }
@@ -203,14 +203,14 @@ fn cell_by_cell(
 
 /// One search: the query, whether it ignores case, whole cell, formulas.
 type Search = (&'static str, bool, bool, bool);
-/// What a sequence of searches does to the store before the search at an
-/// index.
-type Between<'a> = dyn FnMut(&mut CellStore, usize) + 'a;
+/// What a sequence of searches does to the store and its session before the
+/// search at an index.
+type Between<'a> = dyn FnMut(&mut CellStore, &mut FindSession, usize) + 'a;
 
 /// `searches` in order on `store`, each checked against the cell-by-cell
 /// reading; `between` runs before the search at its index.
 fn check_sequence(
-    store: &mut CellStore,
+    (store, session): (&mut CellStore, &mut FindSession),
     sheet: u32,
     searches: &[Search],
     between: &mut Between<'_>,
@@ -218,8 +218,9 @@ fn check_sequence(
     let columns = [0, 1, 2, 3];
     let mut failures = Vec::new();
     for (step, &(query, case_insensitive, whole_cell, formulas)) in searches.iter().enumerate() {
-        between(store, step);
-        let found = store.search(
+        between(store, session, step);
+        let found = session.search(
+            store,
             sheet,
             &columns,
             query,
@@ -281,19 +282,47 @@ fn narrowed_searches_find_what_a_fresh_scan_finds() {
     let mut failures = Vec::new();
     for (local, rows) in [(false, DENSE_ROWS), (true, LOCAL_ROWS)] {
         let (mut store, sheet) = mixed_store(local, rows);
+        let mut session = FindSession::default();
         for state in TEXT_STATES {
-            build_texts(&store, sheet, state);
-            failures.extend(check_sequence(&mut store, sheet, &typed, &mut |_, _| {}));
-            failures.extend(check_sequence(&mut store, sheet, &switches, &mut |_, _| {}));
-            failures.extend(check_sequence(&mut store, sheet, &digits, &mut |_, _| {}));
+            build_texts(&mut session, &store, sheet, state);
+            failures.extend(check_sequence(
+                (&mut store, &mut session),
+                sheet,
+                &typed,
+                &mut |_, _, _| {},
+            ));
+            failures.extend(check_sequence(
+                (&mut store, &mut session),
+                sheet,
+                &switches,
+                &mut |_, _, _| {},
+            ));
+            failures.extend(check_sequence(
+                (&mut store, &mut session),
+                sheet,
+                &digits,
+                &mut |_, _, _| {},
+            ));
         }
         // An edit between keystrokes, with the texts warm before it and
         // built again, in part, after it.
-        let mut edit = |store: &mut CellStore, step: usize| edit_at_step_two(store, sheet, step);
+        let mut edit = |store: &mut CellStore, session: &mut FindSession, step: usize| {
+            edit_at_step_two(store, session, sheet, step);
+        };
         for state in TEXT_STATES {
-            build_texts(&store, sheet, state);
-            failures.extend(check_sequence(&mut store, sheet, &typed, &mut edit));
-            failures.extend(check_sequence(&mut store, sheet, &digits, &mut edit));
+            build_texts(&mut session, &store, sheet, state);
+            failures.extend(check_sequence(
+                (&mut store, &mut session),
+                sheet,
+                &typed,
+                &mut edit,
+            ));
+            failures.extend(check_sequence(
+                (&mut store, &mut session),
+                sheet,
+                &digits,
+                &mut edit,
+            ));
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
@@ -301,14 +330,14 @@ fn narrowed_searches_find_what_a_fresh_scan_finds() {
 
 /// Before the search at index 2, edits a text and a number of `sheet` and
 /// builds part of its number texts again.
-fn edit_at_step_two(store: &mut CellStore, sheet: u32, step: usize) {
+fn edit_at_step_two(store: &mut CellStore, session: &mut FindSession, sheet: u32, step: usize) {
     if step != 2 {
         return;
     }
     let rows = store.sheets[SheetHandle::from_raw(sheet)].cells.row_count();
     store.set_string(sheet, rows - 1, 0, "apple", 0);
     store.set_number(sheet, 0, 3, 112.5, 0);
-    store.find_texts_build(rows + 3);
+    session.build_texts(store, rows + 3);
 }
 
 /// A renamed sheet or table changes the text of a formula that names it
@@ -317,6 +346,7 @@ fn edit_at_step_two(store: &mut CellStore, sheet: u32, step: usize) {
 #[test]
 fn narrowed_searches_read_renamed_formula_text() {
     let mut failures = Vec::new();
+    let mut session = FindSession::default();
     let mut store = CellStore::new();
     let sheet = store.add_sheet(COLUMNS, DENSE_ROWS);
     let data = store.add_sheet(1, 1);
@@ -328,7 +358,7 @@ fn narrowed_searches_read_renamed_formula_text() {
     let _ = store.set_formula(sheet, 5, 2, "=Data!A1", 0);
     store.recompute(sheet);
     let renamed: [Search; 2] = [("ne", true, false, true), ("new", true, false, true)];
-    let mut rename = |store: &mut CellStore, step: usize| {
+    let mut rename = |store: &mut CellStore, _: &mut FindSession, step: usize| {
         if step == 1 {
             assert!(
                 store.rename_sheet(data, "data", "NewData"),
@@ -336,7 +366,12 @@ fn narrowed_searches_read_renamed_formula_text() {
             );
         }
     };
-    failures.extend(check_sequence(&mut store, sheet, &renamed, &mut rename));
+    failures.extend(check_sequence(
+        (&mut store, &mut session),
+        sheet,
+        &renamed,
+        &mut rename,
+    ));
 
     // A renamed table changes the text of a formula that names it.
     let table = |store: &mut CellStore, name: &str| {
@@ -351,13 +386,13 @@ fn narrowed_searches_read_renamed_formula_text() {
     let _ = store.set_formula(sheet, 6, 2, "=SUM(Sales[Amount])", 0);
     store.recompute(sheet);
     let retabled: [Search; 2] = [("re", true, false, true), ("reve", true, false, true)];
-    let mut rename_table = |store: &mut CellStore, step: usize| {
+    let mut rename_table = |store: &mut CellStore, _: &mut FindSession, step: usize| {
         if step == 1 {
             table(store, "Revenue");
         }
     };
     failures.extend(check_sequence(
-        &mut store,
+        (&mut store, &mut session),
         sheet,
         &retabled,
         &mut rename_table,
@@ -381,7 +416,8 @@ fn scan_finds_what_the_cell_by_cell_reading_finds() {
             local,
             "the sheet's storage"
         );
-        build_texts(&store, sheet, state);
+        let mut session = FindSession::default();
+        build_texts(&mut session, &store, sheet, state);
         let settings = [false, true].into_iter().flat_map(|case_insensitive| {
             [false, true].into_iter().flat_map(move |whole_cell| {
                 [LookIn::Values, LookIn::Formulas].map(|look_in| FindSettings {
@@ -398,7 +434,8 @@ fn scan_finds_what_the_cell_by_cell_reading_finds() {
         });
         for (settings, query, columns) in cases {
             let formulas = settings.look_in == LookIn::Formulas;
-            let found = store.search(
+            let found = session.search(
+                &store,
                 sheet,
                 columns,
                 query,
@@ -447,11 +484,11 @@ fn formatted_store(local: bool, rows: usize) -> (CellStore, u32) {
 /// Passes `formatted_store`'s formats for Look in: Formulas or Values, in
 /// US English: style 1 `0.0%`, style 2 `d-mmm-yy`, style 3 `0 "kg"`,
 /// column 1 `#,##0.00`.
-fn pass_formatted_store_formats(store: &CellStore, sheet: u32, formulas: bool) {
+fn pass_formatted_store_formats(session: &mut FindSession, sheet: u32, formulas: bool) {
     let codes = ["0.0%", "d-mmm-yy", "#,##0.00", "0 \"kg\""]
         .map(str::to_owned)
         .to_vec();
-    assert!(store.find_texts_formats(
+    assert!(session.set_formats(
         sheet,
         Vec::new(),
         codes,
@@ -494,17 +531,17 @@ fn scan_compares_a_formatted_number_by_the_text_it_shows() {
         .flat_map(|(sheet, state)| looks.map(move |look| (sheet, state, look)))
     {
         let (store, sheet) = formatted_store(local, rows);
-        store.find_texts_end();
-        pass_formatted_store_formats(&store, sheet, look_in_formulas);
+        let mut session = FindSession::default();
+        pass_formatted_store_formats(&mut session, sheet, look_in_formulas);
         match state {
             Texts::Cold => {}
             Texts::Part => {
-                store.find_texts_start(sheet);
-                store.find_texts_build(rows + rows.div_euclid(2));
+                session.start_texts(&store, sheet);
+                session.build_texts(&store, rows + rows.div_euclid(2));
             }
             Texts::Warm => {
-                store.find_texts_start(sheet);
-                while !store.find_texts_build(rows) {}
+                session.start_texts(&store, sheet);
+                while !session.build_texts(&store, rows) {}
             }
         }
         for (query, whole_cell, top_rows) in cases {
@@ -521,7 +558,15 @@ fn scan_compares_a_formatted_number_by_the_text_it_shows() {
                 )
                 .flat_map(<[u32; 2]>::from)
                 .collect();
-            let found = store.search(sheet, &[0, 1], query, false, *whole_cell, look_in_formulas);
+            let found = session.search(
+                &store,
+                sheet,
+                &[0, 1],
+                query,
+                false,
+                *whole_cell,
+                look_in_formulas,
+            );
             if found != expected {
                 failures.push(format!(
                     "local={local} texts={state:?} formulas={look_in_formulas} {query:?} whole_cell={whole_cell}: {found:?}, expected {expected:?}"

@@ -1,5 +1,8 @@
 //! Whether the unsaved cells of a transaction fit, before any of them is written.
 //! Sheets with a data source keep a limited number of them.
+//!
+//! A bridge: it goes once one engine call makes a whole transaction, because that
+//! call sees the changes themselves.
 
 use rustc_hash::FxHashSet;
 use sheetwrite_base::{Axis, LineMove, LineShift, Lines};
@@ -150,7 +153,12 @@ impl PlannedSheet {
                 self.write(store, &mut places, count_max)
             }
             PlannedStep::Area { first, size } => self.write_area(store, first, size, count_max),
-            PlannedStep::Shift(Some(shift)) => self.shift(store, shift),
+            PlannedStep::Shift(Some(shift)) => match self.shift(store, shift) {
+                PlannedRoom::Fits => self.rewrite_moved_lines(store, shift, count_max),
+                refused @ (PlannedRoom::TooMany { .. }
+                | PlannedRoom::OutsideSheet { .. }
+                | PlannedRoom::Unreadable) => refused,
+            },
             PlannedStep::Shift(None) => PlannedRoom::OutsideSheet { step: 0 },
         }
     }
@@ -255,6 +263,31 @@ impl PlannedSheet {
         self.unsaved_count = self.unsaved.len();
 
         PlannedRoom::Fits
+    }
+
+    /// Inserted and removed lines only renumber the others. Moved lines, and those
+    /// they pass, are written again over the whole sheet.
+    fn rewrite_moved_lines(
+        &mut self,
+        store: &CellStore,
+        shift: LineShift,
+        count_max: usize,
+    ) -> PlannedRoom {
+        let LineShift::Move(moved) = shift else {
+            return PlannedRoom::Fits;
+        };
+        let (from, landing) = (moved.from(), moved.landing());
+        if from == landing {
+            return PlannedRoom::Fits;
+        }
+
+        let line = from.first().min(landing.first());
+        let count = from.last().max(landing.last()) - line + 1;
+        let (first, size) = match shift.axis() {
+            Axis::Row => ((line, 0), (count, self.column_count)),
+            Axis::Column => ((0, line), (self.row_count, count)),
+        };
+        self.write_area(store, first, size, count_max)
     }
 }
 

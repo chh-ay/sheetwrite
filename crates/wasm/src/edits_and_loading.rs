@@ -28,6 +28,31 @@ impl CellStore {
         self.0.paged_stats(sheet)
     }
 
+    /// Keeps which cells wait to be saved, until the next call or
+    /// `forgetUnsavedCells`.
+    #[wasm_bindgen(js_name = keepUnsavedCells)]
+    pub fn keep_unsaved_cells(&mut self) {
+        self.0.keep_unsaved_cells();
+    }
+
+    #[wasm_bindgen(js_name = forgetUnsavedCells)]
+    pub fn forget_unsaved_cells(&mut self) {
+        self.0.forget_unsaved_cells();
+    }
+
+    /// Begins an edit that takes back what a refused one wrote. No limit of unsaved
+    /// cells stops it. `commitSources` ends it.
+    #[wasm_bindgen(js_name = beginRollback)]
+    pub fn begin_rollback(&mut self) {
+        self.0.begin_rollback();
+    }
+
+    /// After a rollback: the cells of `keepUnsavedCells` wait to be saved, and no others.
+    #[wasm_bindgen(js_name = restoreUnsavedCells)]
+    pub fn restore_unsaved_cells(&mut self) {
+        self.0.restore_unsaved_cells();
+    }
+
     /// Whether the unsaved cells of a transaction fit, without changing anything.
     /// `steps` are the numbers of `crates/engine/src/store/planned_unsaved_cells.rs`,
     /// and `count_max` is the limit of each sheet. Returns nothing when they fit,
