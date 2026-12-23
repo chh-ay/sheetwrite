@@ -17,7 +17,8 @@ use crate::eval::not_loaded;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 
-/// A family's module; its value is its bit in the resident and pending masks.
+/// A family's module; its value is its place in `packages/wasm/families.json`, from 0,
+/// and its bit in the resident and pending masks.
 /// Bit 10 is the XLSX formula conversion, whose exports only `@sheetwrite/xlsx`
 /// calls; it loads that family before it converts, so the engine never asks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,19 +34,19 @@ pub(crate) enum Module {
     Database = 8,
     Pivot = 9,
     /// DAX: the measures of model pivots.
-    Dax = 13,
+    Dax = 12,
     /// `FORECAST.ETS` and its interval, seasonality and statistics.
-    Forecast = 14,
+    Forecast = 13,
     /// The objects a sheet can be shown without, in
     /// `crates/document/src/on_demand_object.rs`.
-    /// The engine never asks for 15 (`csv`) and 17 (`search`) itself.
-    Objects = 16,
+    /// The engine never asks for 14 (`csv`) and 16 (`search`) itself.
+    Objects = 15,
 }
 
 impl Module {
     #[expect(
         clippy::as_conversions,
-        reason = "a fieldless enum's discriminant needs `as`, and the variants run 0 to 16"
+        reason = "a fieldless enum's discriminant needs `as`, and the variants run 0 to 15"
     )]
     pub(crate) const fn bit(self) -> u32 {
         1 << self as u32
