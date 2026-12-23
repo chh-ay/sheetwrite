@@ -6,9 +6,9 @@ use sheetwrite_engine::CellStore;
 
 use crate::arguments::CalculationArguments;
 use crate::cell_content::CellContent;
-use crate::moment::{stop_clock_at, Moment};
+use crate::moment::{stop_clock_at, MissingZone, Moment};
 use crate::sheet_size::{sizes_of_sheets, SheetSize};
-use crate::uncalculable::{reasons_not_to_calculate, replaced_formulas_without_result};
+use crate::uncalculable::{check_formulas, replaced_formulas_without_result};
 use crate::workbook_file::{last_filled_by, FileSheet, SheetCell, WorkbookFile};
 
 /// How far the clock is moved to find results that follow it: days back to files of the nineties,
@@ -22,6 +22,8 @@ const NO_STYLE: u32 = 0;
 #[derive(Debug)]
 pub(crate) struct Calculation<'a> {
     pub(crate) moment: Moment,
+    /// Only when a formula asks for the date.
+    pub(crate) missing_zone: Option<MissingZone>,
     pub(crate) seed: u64,
     /// By sheet, then by row and column.
     pub(crate) formulas: Vec<CalculatedFormula<'a>>,
@@ -85,9 +87,12 @@ impl<'a> Calculation<'a> {
         workbook: &'a WorkbookFile,
         asked: &CalculationArguments,
     ) -> Result<Self, Vec<Problem>> {
-        let moment = asked.now.unwrap_or_else(Moment::of_this_machine);
+        let (moment, missing_zone) = asked
+            .now
+            .map_or_else(Moment::of_this_machine, |given| (given, None));
         let mut calculation = Self {
             moment,
+            missing_zone: None,
             seed: asked.seed,
             formulas: Vec::new(),
             circles: Vec::new(),
@@ -97,9 +102,8 @@ impl<'a> Calculation<'a> {
             return Ok(calculation);
         }
 
-        let reasons = reasons_not_to_calculate(workbook);
-        if !reasons.is_empty() {
-            return Err(reasons);
+        if check_formulas(workbook)? {
+            calculation.missing_zone = missing_zone;
         }
 
         let sizes = sizes_of_sheets(workbook);

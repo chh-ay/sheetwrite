@@ -18,9 +18,12 @@ const ANSWERED_BY_INFO: [&str; 2] = ["numfile", "recalc"];
 /// The engine takes a function by its name alone, as in `GROUPBY(A1:A9,B1:B9,SUM)`, only here.
 const TAKING_FUNCTION_NAMES: [&str; 2] = ["GROUPBY", "PIVOTBY"];
 
-/// One problem for each reason, at the first formula it concerns. Empty when every formula can be
-/// calculated.
-pub(crate) fn reasons_not_to_calculate(workbook: &WorkbookFile) -> Vec<Problem> {
+/// The functions whose result follows the date.
+const ASKING_FOR_THE_DATE: [&str; 2] = ["NOW", "TODAY"];
+
+/// Whether a formula asks for the date, or else one problem for each reason not to calculate, at
+/// the first formula it concerns.
+pub(crate) fn check_formulas(workbook: &WorkbookFile) -> Result<bool, Vec<Problem>> {
     let mut formulas = FormulaReasons::new(workbook);
     for sheet in &workbook.sheets {
         for (at, formula) in sheet.formulas() {
@@ -30,9 +33,15 @@ pub(crate) fn reasons_not_to_calculate(workbook: &WorkbookFile) -> Vec<Problem> 
         }
     }
 
+    let mut date_functions = ASKING_FOR_THE_DATE.iter();
+    let asks_for_date = date_functions.any(|&name| formulas.called_functions.contains(name));
     let mut problems = unread_content(workbook, &formulas.called_functions);
     problems.extend(formulas.into_problems());
-    problems
+    if problems.is_empty() {
+        Ok(asks_for_date)
+    } else {
+        Err(problems)
+    }
 }
 
 /// The formulas of the file that edits replaced and that can't be calculated. `None` when one of
