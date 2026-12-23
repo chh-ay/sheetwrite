@@ -249,7 +249,7 @@ impl CellStore {
         Ok(area)
     }
 
-    fn check_inside(&self, sheet_id: &SheetId, area: Area) -> Result<(), ChangeRefusal> {
+    pub(super) fn check_inside(&self, sheet_id: &SheetId, area: Area) -> Result<(), ChangeRefusal> {
         let sheet = self.tabs.with_id(sheet_id);
         let data = sheet.and_then(|handle| self.sheets.get(handle.index()));
         let cells = data

@@ -5,6 +5,8 @@
 //! Names, tables and pivots follow here, but the undo doesn't bring back what they
 //! lost: they aren't objects of the document yet, and their owner sends them again.
 
+mod sorts_and_cuts;
+
 use std::collections::BTreeMap;
 
 use sheetwrite_base::{Area, Axis, CellPos, LineMove, LineShift, Lines, Shift};
@@ -19,7 +21,7 @@ use crate::cell_area::area_between;
 use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
 use crate::store::blocks::BLOCK_OK;
-use crate::store::lost_formulas::CellBefore;
+use crate::store::lost_formulas::{CellBefore, MoveLosses};
 use crate::store::CellStore;
 
 /// Whether the change is made alone, with [`CellStore::make_structural_change`].
@@ -53,10 +55,21 @@ impl CellStore {
                 sheet,
                 shift: Shift::Lines(shift),
             } => self.make_line_shift(sheet, *shift),
+            Change::Shift {
+                sheet,
+                shift: Shift::Cut(cut),
+            } => self.make_cut(sheet, sheet, *cut),
+            Change::CutToSheet {
+                source,
+                target,
+                cut,
+            } => self.make_cut(source, target, *cut),
+            Change::Permute { area, order } => self.make_sort(area, order),
             Change::Document(changes) => self.make_document_change(changes),
-            Change::Shift { .. }
-            | Change::CutToSheet { .. }
-            | Change::Permute { .. }
+            Change::Shift {
+                shift: Shift::Part(_),
+                ..
+            }
             | Change::Cells { .. }
             | Change::ScatteredCells { .. }
             | Change::ClearCells(_)
@@ -169,11 +182,14 @@ impl CellStore {
             }
         }
 
-        undo.extend(
-            self.take_objects_back()
-                .map(|objects| Change::Document(objects.into())),
-        );
+        undo.extend(self.objects_back());
         Ok(undo)
+    }
+
+    /// The objects that the last move changed and that the move back doesn't restore.
+    fn objects_back(&mut self) -> Option<Change> {
+        let objects = self.take_objects_back()?;
+        Some(Change::Document(objects.into()))
     }
 
     fn move_lines(
@@ -191,6 +207,25 @@ impl CellStore {
             moved.landing().first(),
         );
 
+        let undo = self.formulas_before(&losses)?;
+
+        let (first, count) = first_and_count(from);
+        let to = usize_from_u32(moved.landing().first());
+        // Another person's document has the move already, so a merge gives way here.
+        let status = if is_columns {
+            self.move_cols(sheet.raw(), first, count, to, MadeBy::Peer)
+        } else {
+            self.move_rows(sheet.raw(), first, count, to, MadeBy::Peer)
+        };
+        if status == BLOCK_OK {
+            Ok(undo)
+        } else {
+            Err(self.why_not_moved())
+        }
+    }
+
+    /// The formulas that a move back would leave different, as they are now.
+    fn formulas_before(&self, losses: &MoveLosses) -> Result<Vec<Change>, ChangeRefusal> {
         let mut places: BTreeMap<u32, Vec<CellPos>> = BTreeMap::new();
         for &[handle, row, column] in losses.cells().as_chunks().0 {
             if let Some(cell) = cell_at(row, column) {
@@ -211,19 +246,7 @@ impl CellStore {
             }
         }
 
-        let (first, count) = first_and_count(from);
-        let to = usize_from_u32(moved.landing().first());
-        // Another person's document has the move already, so a merge gives way here.
-        let status = if is_columns {
-            self.move_cols(sheet.raw(), first, count, to, MadeBy::Peer)
-        } else {
-            self.move_rows(sheet.raw(), first, count, to, MadeBy::Peer)
-        };
-        if status == BLOCK_OK {
-            Ok(undo)
-        } else {
-            Err(self.why_not_moved())
-        }
+        Ok(undo)
     }
 
     /// Formulas that the change back doesn't restore, as they were.
