@@ -170,7 +170,7 @@ impl CellStore {
     /// to local pages when the new size passes the dense-cell limit. Then
     /// detaches spills and drops calculated values, which the edit moves.
     /// Returns `false`, changing nothing, when the new size passes Excel's
-    /// sheet or the local-cell limit, or the move to local pages fails.
+    /// sheet or the places a cell index can count, or the move to local pages fails.
     fn begin_structural_edit(&mut self, sheet: SheetHandle, rows: usize, columns: usize) -> bool {
         if sheets::check_sheet_size(rows, columns).is_err() {
             return false;
@@ -181,11 +181,6 @@ impl CellStore {
         // Dense sheets share the dense-cell limit across the workbook; a
         // dense sheet that would pass it continues in local pages.
         let to_local = !data.cells.is_paged() && !self.dense_cells_fit(Some(sheet), cells);
-        if (to_local || data.cells.is_local_paged())
-            && !self.local_paged_cells_fit(Some(sheet), cells)
-        {
-            return false;
-        }
         let data = &mut self.sheets[sheet];
         if to_local && data.cells.convert_to_local_paged().is_err() {
             return false;

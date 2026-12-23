@@ -13,7 +13,7 @@ import {
   errorMessage,
   isSheetwriteError,
   SheetwriteError,
-  validateBuiltWorkbookSnapshot,
+  validatePlainWorkbookSnapshot,
   validateWorkbookSnapshot,
   XlsxResourceError,
   type SnapshotCells,
@@ -107,7 +107,19 @@ export function createCodecContext(
   const overrides = options?.resourceLimits;
   if (overrides) {
     for (const key of Object.keys(overrides)) {
-      if (!RESOURCE_KEYS.includes(key as keyof XlsxResourceLimits) || key === "maxCells") {
+      if (key === "maxCells") {
+        throw new SheetwriteError(
+          "xlsx-invalid-options",
+          XLSX_OPERATION[operation],
+          errorMessage(
+            "xlsx-max-cells-misplaced",
+            "Sheetwrite: pass maxCells beside resourceLimits, not inside it",
+          ),
+          { context: { format: "xlsx", resource: key } },
+        );
+      }
+
+      if (!RESOURCE_KEYS.includes(key as keyof XlsxResourceLimits)) {
         const resource = boundedErrorText(key);
         throw new SheetwriteError(
           "xlsx-invalid-options",
@@ -228,18 +240,14 @@ export function engineSnapshotLimits(
     maxSheets: context.limits.maxSheets,
     maxRowsPerSheet: context.limits.maxRowsPerSheet,
     maxColumnsPerSheet: context.limits.maxColumnsPerSheet,
-    maxLogicalCellsPerSheet: context.limits.maxRowsPerSheet * context.limits.maxColumnsPerSheet,
     maxMetadataEntries: Number.MAX_SAFE_INTEGER,
     maxSerializedBytes: context.limits.maxTotalUncompressedBytes,
   };
 }
 
-/** The snapshot options of the codec: its own limits, without live dense-store allocation ceilings. */
+/** The snapshot options of the codec: its own limits. */
 function codec_snapshot_options(context: XlsxCodecContext): SnapshotValidationOptions {
-  return {
-    storage: "paged",
-    resourceLimits: { ...engineSnapshotLimits(context), maxDenseCells: 0 },
-  };
+  return { storage: "paged", resourceLimits: engineSnapshotLimits(context) };
 }
 
 /** Validate a sparse codec snapshot from outside the codec, such as one passed to export. */
@@ -255,7 +263,7 @@ export function validateCodecSnapshot(input: unknown, context: XlsxCodecContext)
  */
 export function validateExportSnapshot(snapshot: WorkbookSnapshot, context: XlsxCodecContext) {
   return claimStoreBuiltSnapshot(snapshot)
-    ? validateBuiltWorkbookSnapshot(snapshot, codec_snapshot_options(context))
+    ? validatePlainWorkbookSnapshot(snapshot, codec_snapshot_options(context))
     : validateCodecSnapshot(snapshot, context);
 }
 
@@ -264,7 +272,7 @@ export function validateExportSnapshot(snapshot: WorkbookSnapshot, context: Xlsx
  * XML, which no other code has reached: the same checks, with direct reads.
  */
 export function validateReadSnapshot(snapshot: WorkbookSnapshot, context: XlsxCodecContext) {
-  return validateBuiltWorkbookSnapshot(snapshot, codec_snapshot_options(context));
+  return validatePlainWorkbookSnapshot(snapshot, codec_snapshot_options(context));
 }
 
 /**

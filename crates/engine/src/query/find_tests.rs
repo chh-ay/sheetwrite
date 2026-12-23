@@ -91,7 +91,7 @@ impl Random {
 fn mixed_store(local: bool, rows: usize) -> (CellStore, u32) {
     let mut store = CellStore::new();
     if local {
-        store.set_storage_limits(0, LOCAL_ROWS * COLUMNS);
+        store.set_dense_cells_max(0);
     }
     let sheet = store.add_sheet(COLUMNS, rows);
     let mut random = Random(0x2545_f491_4f6c_dd1d);
@@ -462,7 +462,7 @@ fn scan_finds_what_the_cell_by_cell_reading_finds() {
 fn formatted_store(local: bool, rows: usize) -> (CellStore, u32) {
     let mut store = CellStore::new();
     if local {
-        store.set_storage_limits(0, rows * 2);
+        store.set_dense_cells_max(0);
     }
     let sheet = store.add_sheet(2, rows);
     for row in 0..rows {

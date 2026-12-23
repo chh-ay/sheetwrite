@@ -10,7 +10,6 @@ import type { Step, StepOp } from "./types.js";
 
 /** Every step the driver knows, so the report can name the ones a run never took. */
 const STEP_OPS: Record<Exclude<StepOp, "part">, true> = {
-  limits: true,
   sheet: true,
   write: true,
   fill: true,

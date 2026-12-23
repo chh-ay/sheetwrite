@@ -118,10 +118,9 @@ describe("row and column inserts are held to the document limits", () => {
     expect(store.getWorkbook().sheets[0]?.columns).toHaveLength(4);
   });
 
-  it("continues a dense sheet past the dense cell limit in local pages", () => {
-    const max_dense = DEFAULT_SNAPSHOT_RESOURCE_LIMITS.maxDenseCells;
-    // Ten columns reach the dense limit at 500,000 rows, well below the row limit.
-    const rows = max_dense / 10;
+  it("keeps the cells of a sheet that grows past the engine's room for dense cells", () => {
+    // Five million cells, as many as the engine keeps in one piece.
+    const rows = 500_000;
     const store = track(new SheetwriteStore(workbook(rows, 10)));
     const last = { sheet: SHEET, row: rows - 1, col: 9 };
     store.applyTransaction({
@@ -133,7 +132,6 @@ describe("row and column inserts are held to the document limits", () => {
     });
     expect(grown.status).toBe("applied");
     expect(row_count_of(store)).toBe(rows + 1);
-    // A local sheet is still not datasource-backed, and keeps its cells.
     expect(store.isPaged(SHEET)).toBe(false);
     expect(store.getCell({ ...last, row: rows }).resolved).toBe(7);
   });
@@ -213,18 +211,14 @@ describe("a refused operation leaves the workbook usable", () => {
           ],
         }),
     ],
-  ];
-
-  // A paged sheet holds only the pages in use, so its cells have no limit.
-  const dense_only: typeof operations = [
     [
-      "a sheet with too many cells",
-      (grid) => grid.addSheet({ name: "X", rowCount: 1_048_576, columns: columns(100) }),
+      "a sheet with more cells than the engine can number",
+      (grid) => grid.addSheet({ name: "X", rowCount: 1_048_576, columns: columns(4_096) }),
     ],
   ];
 
   it.each([
-    ...[...operations, ...dense_only].map(([name, run]) => [name, "dense", run] as const),
+    ...operations.map(([name, run]) => [name, "dense", run] as const),
     ...operations.map(([name, run]) => [name, "paged", run] as const),
   ])("%s, with %s sheets", (_, mode, operation) => {
     const host = mountHost();
