@@ -46,7 +46,7 @@ function cells_failure(error: unknown, context: XlsxCodecContext): unknown {
   if (error.message.startsWith("sheet TooManyCells")) {
     return new XlsxResourceError(
       "maxCells",
-      context.limits.maxCells,
+      SHEET_CELLS_MAX,
       SHEET_CELLS_MAX + 1,
       context.operation,
     );
@@ -198,7 +198,7 @@ export function cellsForSnapshot(
       if (kind !== "formula") return;
       emitWarning(context, {
         code: reads_outside(formula) ? "external-formula" : "formula-loss",
-        message: `Formula ${formula} can't be calculated here; the cell keeps its saved value`,
+        message: `Formula ${formula} can't be calculated here; the cell keeps its saved value, or the formula if the file has no value`,
         sheet: name,
         cell,
       });

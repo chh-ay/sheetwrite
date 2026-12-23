@@ -590,7 +590,7 @@ export function toXlsxWorkbookStream(
 }
 
 /**
- * Import a File/Blob. The built-in backend reads it without buffering the compressed workbook.
+ * Import a File/Blob. The whole file is read into memory.
  *
  * @param file - The `.xlsx` file, such as one picked through `<input type="file">`.
  * @param options - A signal that stops the import, resource limits, and a warning callback.
