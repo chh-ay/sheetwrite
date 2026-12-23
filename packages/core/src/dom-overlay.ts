@@ -5,14 +5,13 @@ import {
   type PreparedMergeIndex,
   prepareMergeIndex,
 } from "./canvas-paint.js";
-import { CellLooks } from "./cell-look.js";
-import { EMPTY_STYLE } from "./cell-style-fields.js";
 import { h } from "./dom.js";
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import type { GeometryLayoutController } from "./geometry-layout-controller.js";
 import { FirstFailure } from "./scope.js";
-import type { CellScalar, CellStyle } from "./types/cell.js";
+import type { CellScalar } from "./types/cell.js";
+import { type PaintedStyle, PLAIN_LOOK } from "./types/painted-style.js";
 import type {
   CellPaintContext,
   CellRenderer,
@@ -40,7 +39,6 @@ interface DomEntry {
   readonly bounds: HTMLDivElement;
   readonly context: CellPaintContext;
   node: HTMLElement;
-  sourceStyle: CellStyle;
   frame: number;
 }
 
@@ -71,7 +69,6 @@ export class DomOverlay {
   private theme: Theme | null = null;
   private merge_index: PreparedMergeIndex | null = null;
   private frame = 0;
-  private frame_looks = new CellLooks();
   private frame_view: VisibleWindowView | null = null;
   private frame_panes: readonly PanePaint[] | null = null;
   private frame_anchor_views: readonly VisibleWindowView[] = EMPTY_WINDOW_VIEWS;
@@ -174,7 +171,6 @@ export class DomOverlay {
     if (this.destroyed || this.layout === null || this.theme === null) return false;
     this.frame += 1;
     this.merge_map.clear();
-    this.frame_looks = new CellLooks();
     return true;
   }
 
@@ -288,13 +284,8 @@ export class DomOverlay {
         const index = row_offset * n_cols + col_offset;
         const has_fresh_style = index < view.styleIds.length;
         const style_id = has_fresh_style ? view.styleIds[index]! : 0;
-        const source_style = has_fresh_style
-          ? (view.styles[style_id] ?? EMPTY_STYLE)
-          : (entry?.sourceStyle ?? EMPTY_STYLE);
         const style =
-          !has_fresh_style && entry
-            ? entry.context.style
-            : this.frame_looks.of(column, source_style);
+          !has_fresh_style && entry ? entry.context.style : (view.styles[style_id] ?? PLAIN_LOOK);
         const value = view.values[index] ?? null;
         const row_end = merge?.r1 ?? row;
         const col_end = merge?.c1 ?? col;
@@ -305,19 +296,10 @@ export class DomOverlay {
 
         if (entry === undefined) {
           const context: CellPaintContext = { value, x, y, w, h, theme, style };
-          entry = this.create_entry(
-            key,
-            renderer_name,
-            renderer,
-            context,
-            source_style,
-            row,
-            col,
-            view.sheet,
-          );
+          entry = this.create_entry(key, renderer_name, renderer, context, row, col, view.sheet);
           this.entries.set(key, entry);
         } else {
-          this.update_entry(entry, value, x, y, w, h, theme, style, source_style);
+          this.update_entry(entry, value, x, y, w, h, theme, style);
         }
         entry.frame = this.frame;
         this.position_entry(entry, x, y, w, h, pane, theme);
@@ -345,13 +327,10 @@ export class DomOverlay {
     if (index < 0) return;
     const has_fresh_style = index < anchor_view.styleIds.length;
     const style_id = has_fresh_style ? anchor_view.styleIds[index]! : 0;
-    const source_style = has_fresh_style
-      ? (anchor_view.styles[style_id] ?? EMPTY_STYLE)
-      : (entry?.sourceStyle ?? EMPTY_STYLE);
     const style =
       !has_fresh_style && entry
         ? entry.context.style
-        : this.frame_looks.of(layout.columns[merge.c0], source_style);
+        : (anchor_view.styles[style_id] ?? PLAIN_LOOK);
     const value = anchor_view.values[index] ?? null;
     const x = theme.rowHeaderWidth + this.geometry.columnLeft(merge.c0) - pane.scrollLeft;
     const y = theme.headerHeight + this.geometry.rowOffset(merge.r0) - pane.scrollTop;
@@ -365,14 +344,13 @@ export class DomOverlay {
         renderer_name,
         renderer,
         context,
-        source_style,
         merge.r0,
         merge.c0,
         current_view.sheet,
       );
       this.entries.set(key, entry);
     } else {
-      this.update_entry(entry, value, x, y, w, h, theme, style, source_style);
+      this.update_entry(entry, value, x, y, w, h, theme, style);
     }
     entry.frame = this.frame;
     this.position_entry(entry, x, y, w, h, pane, theme);
@@ -448,7 +426,6 @@ export class DomOverlay {
     renderer_name: string,
     renderer: CellRenderer,
     context: CellPaintContext,
-    source_style: CellStyle,
     row: number,
     col: number,
     sheet: string,
@@ -488,7 +465,6 @@ export class DomOverlay {
       bounds,
       context,
       node,
-      sourceStyle: source_style,
       frame: this.frame,
     };
 
@@ -516,8 +492,7 @@ export class DomOverlay {
     w: number,
     h: number,
     theme: Theme,
-    style: CellStyle,
-    source_style: CellStyle,
+    style: PaintedStyle,
   ): void {
     const context = entry.context;
     const needs_new_element =
@@ -533,7 +508,6 @@ export class DomOverlay {
     context.h = h;
     context.theme = theme;
     context.style = style;
-    entry.sourceStyle = source_style;
 
     if (entry.renderer.update) {
       entry.renderer.update(entry.node, context);

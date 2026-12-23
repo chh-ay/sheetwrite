@@ -1,7 +1,7 @@
 // Visible-window and storage contracts for @sheetwrite/core.
 // No runtime values live here.
 
-import type { CellErrorCode, CellScalar, CellStyle, Column } from "./cell.js";
+import type { CellErrorCode, CellScalar, Column } from "./cell.js";
 import type { ChartRenderer, ChartViewProvider } from "./chart.js";
 import type { CellAddress, SheetId } from "./coordinates.js";
 import type {
@@ -11,6 +11,8 @@ import type {
   Workbook,
   WorkbookSnapshot,
 } from "./document.js";
+import type { PaintedStyle } from "./painted-style.js";
+import type { Style } from "./style.js";
 import type {
   ApplyTransactionResult,
   ChangeEvent,
@@ -66,8 +68,8 @@ export interface VisibleWindowView {
   values: ArrayLike<CellScalar>;
   /** row-major view-local style ids, same length as `values` */
   styleIds: Uint32Array;
-  /** compact window style dictionary indexed by `styleIds` */
-  styles: readonly CellStyle[];
+  /** How the cells look, that of their column included; indexed by `styleIds`. */
+  styles: readonly PaintedStyle[];
   /** Raw cell tags for worker transfer; internal fast path. */
   valueKinds?: Uint8Array;
   /** Raw numeric payloads for worker transfer; internal fast path. */
@@ -127,7 +129,7 @@ export interface ClipboardWindowView {
   readonly cols: readonly number[];
   readonly values: ArrayLike<CellScalar>;
   readonly styleIds: Uint32Array;
-  readonly styles: readonly CellStyle[];
+  readonly styles: readonly Style[];
   /** `1` for runtime spill children that have no independent clipboard identity. */
   readonly spillDerived: Uint8Array;
   readonly formulas: readonly ClipboardFormulaEntry[];
@@ -140,12 +142,12 @@ export interface ClipboardWindowView {
   readonly transferredElements: number;
 }
 
-/** The value a cell shows and the cell's own style. */
+/** The value a cell shows and the cell's own format. */
 export interface ResolvedCell {
   /** The value shown in the cell: a formula's result, or the literal itself. */
   resolved: CellScalar;
-  /** The cell's own style, without its column's default; empty when it has none. */
-  style: CellStyle;
+  /** The cell's own format, or `undefined` where it shows that of its column. */
+  style: Style | undefined;
   /**
    * The typed error constant the cell holds, such as `#N/A`; `resolved` is
    * its text. Absent for any other cell, a formula's error result included.
