@@ -23,7 +23,7 @@ jiff = { version = "0.2", default-features = false, features = ["std", "tz-syste
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 # Shared formulas by their number (`formula_text.rs`), circular cells (`calculation.rs`).
-rustc-hash = "2"
+rustc-hash = "2.1.5"
 # Cell positions, errors and number conversions.
 sheetwrite-base = { path = "../base" }
 # Addresses, problems and the blocks of cells.

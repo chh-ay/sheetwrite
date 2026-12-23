@@ -1,4 +1,4 @@
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::hash::{Hash, Hasher};
 
 use super::{Border, Borders, Fill, Font, FontSize, PatternFill, Style, Tint};
 use crate::record::{from_json, to_json, RecordError};
@@ -76,8 +76,12 @@ fn a_part_without_a_setting_is_a_part_left_out() {
     }
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test only compares two hashes, and this crate has no hasher of its own"
+)]
 fn hash_of(json: &str) -> u64 {
-    let mut hasher = DefaultHasher::new();
+    let mut hasher = std::hash::DefaultHasher::new();
     style(json).hash(&mut hasher);
     hasher.finish()
 }
