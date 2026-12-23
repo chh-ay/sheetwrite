@@ -253,17 +253,12 @@ describe("hyperlink policy", () => {
     grid.redo();
     expect(store.exportSnapshot().sheets[0]!.hyperlinks).toEqual([hyperlink]);
 
+    // The target keeps its address, as in Excel.
     store.applyTransaction({
       patches: [{ op: "addRows", sheet: "destination", at: 0, count: 1 }],
     });
-    expect(store.getWorkbook().sheets[0]!.hyperlinks![0]!.target).toMatchObject({
-      range: { start: { row: 2, col: 1 }, end: { row: 2, col: 1 } },
-    });
     store.applyTransaction({
       patches: [{ op: "moveRows", sheet: "destination", from: 2, count: 1, to: 0 }],
-    });
-    expect(store.getWorkbook().sheets[0]!.hyperlinks![0]!.target).toMatchObject({
-      range: { start: { row: 0, col: 1 }, end: { row: 0, col: 1 } },
     });
     store.applyTransaction({
       patches: [
@@ -275,15 +270,13 @@ describe("hyperlink policy", () => {
         },
       ],
     });
-    expect(store.getWorkbook().sheets[0]!.hyperlinks![0]!.target).toMatchObject({
-      range: { start: { row: 0, col: 2 }, end: { row: 0, col: 2 } },
-    });
     store.applyTransaction({
       patches: [{ op: "moveColumns", sheet: "destination", from: 2, count: 1, to: 0 }],
     });
-    expect(store.getWorkbook().sheets[0]!.hyperlinks![0]!.target).toMatchObject({
-      range: { start: { row: 0, col: 0 }, end: { row: 0, col: 0 } },
+    store.applyTransaction({
+      patches: [{ op: "removeRows", sheet: "destination", at: 1, count: 1 }],
     });
+    expect(store.getWorkbook().sheets[0]!.hyperlinks).toEqual([hyperlink]);
     const before_removal = store.getWorkbook().sheets[0]!.hyperlinks;
     expect(grid.removeSheet("destination").status).toBe("applied");
     expect(store.getWorkbook().sheets[0]!.hyperlinks![0]!.target).toEqual({ kind: "broken" });
