@@ -189,7 +189,8 @@ macro_rules! on_demand_objects {
                 ObjectType::Note
                 | ObjectType::Link
                 | ObjectType::Merge
-                | ObjectType::ProtectedRange => return None,
+                | ObjectType::ProtectedRange
+                | ObjectType::SpillHolder => return None,
             };
 
             Some(BoxedOnDemandObject::new(object))

@@ -506,6 +506,7 @@ export class CellLoads {
       case "removeHyperlink":
       case "setProtectedRange":
       case "removeProtectedRange":
+      case "setSpillHolders":
       case "setNamedRange":
       case "removeNamedRange":
       case "setCalculation":

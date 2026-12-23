@@ -10,12 +10,12 @@ import { intersectingMerges, prepareMergeIndex, themeFontSize } from "./canvas-p
 import { LOADING_VALUE } from "./cell-error.js";
 import type { DatasourceController } from "./datasource-controller.js";
 import type { DomMergeAnchorRequest, DomOverlay } from "./dom-overlay.js";
-import { isEngineTrap } from "./engine.js";
+import { haveEngineFamiliesFailed, isEngineTrap } from "./engine.js";
 import { trailingScroll, type GeometryLayoutController } from "./geometry-layout-controller.js";
 import type { OverlayPainter } from "./overlay-painter.js";
 import { scheduleFrame } from "./scope.js";
 import { storeEngine } from "./store/engine-registry.js";
-import { KIND_STRING, NO_STRING } from "./store/wire-tags.js";
+import { KIND_ERROR, KIND_STRING, NO_STRING } from "./store/wire-tags.js";
 import type { CellScalar, Column } from "./types/cell.js";
 import type { SheetId } from "./types/coordinates.js";
 import type {
@@ -84,6 +84,24 @@ function encode_loading_cells(
     stringLocalIds: local_ids,
     localStrings: local_strings,
   };
+}
+
+/**
+ * `view` with each `#GETTING_DATA` marked as an error, which paints its text
+ * instead of the loading bar: the code it waits for can't be loaded for now.
+ */
+function without_loading_bars(view: VisibleWindowView): VisibleWindowView {
+  const { values, valueKinds: value_kinds } = view;
+  if (!value_kinds) return view;
+
+  let kinds: Uint8Array | undefined;
+  for (let index = 0; index < values.length; index++) {
+    if (values[index] !== LOADING_VALUE) continue;
+
+    kinds ??= value_kinds.slice();
+    kinds[index] = KIND_ERROR;
+  }
+  return kinds ? { ...view, valueKinds: kinds } : view;
 }
 
 /**
@@ -361,6 +379,12 @@ export class ReadWindowController {
     this.datasource_lead_start = -1;
     this.datasource_lead_end = -1;
     this.invalidateData();
+  }
+
+  /** Reads the painted windows again in the next frame. */
+  readAgain(): void {
+    this.invalidateData();
+    this.schedule();
   }
 
   schedule(): void {
@@ -1073,7 +1097,10 @@ export class ReadWindowController {
 
   /** `view` in its final styles, with its numbers' texts. */
   private previewed(view: VisibleWindowView): PaintedWindow {
-    const styled = this.options.regionStyles?.()?.(view) ?? view;
+    // In a sheet with a datasource, rows that still load look the same.
+    const is_waiting_in_vain = haveEngineFamiliesFailed() && !this.options.datasourceEnabled;
+    const read = is_waiting_in_vain ? without_loading_bars(view) : view;
+    const styled = this.options.regionStyles?.()?.(read) ?? read;
     return this.numbered(this.options.previewWindow?.()?.(styled) ?? styled);
   }
 

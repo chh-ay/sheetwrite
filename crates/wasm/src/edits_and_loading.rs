@@ -160,6 +160,13 @@ impl CellStore {
         self.0.begin_mutation()
     }
 
+    /// Starts an undo or redo and returns its revision, as `beginMutation` does for an
+    /// edit. No limit of unsaved cells stops it.
+    #[wasm_bindgen(js_name = beginHistoryStep)]
+    pub fn begin_history_step(&mut self) -> u64 {
+        self.0.begin_history_step()
+    }
+
     /// Starts loading a page from the host. Until `commitSources`, writes are
     /// stored values, not local edits, so they don't become dirty.
     #[wasm_bindgen(js_name = beginPageLoad)]
@@ -185,9 +192,27 @@ impl CellStore {
     ///
     /// Returns [`Self::recalculated_rect_count`] for the commit, so a chart
     /// tracker learns whether there is a report without another call.
+    ///
+    /// `own_edit` is for a new edit made here, not one that comes from someone else,
+    /// is undone, redone or loaded. A spill then keeps the cells it holds, as in
+    /// Excel, even when another one that wants them starts earlier in the sheet.
     #[wasm_bindgen(js_name = commitSources)]
-    pub fn commit_sources(&mut self) -> i32 {
-        self.0.commit_sources()
+    pub fn commit_sources(&mut self, own_edit: Option<bool>) -> i32 {
+        if own_edit == Some(true) {
+            self.0.commit_own_edit()
+        } else {
+            self.0.commit_sources()
+        }
+    }
+
+    /// The marks that the last own edit has to set or remove, so that
+    /// everyone who gets the edit sees the same spills. Four numbers each: sheet,
+    /// row, column, and 1 to set the mark or 0. `undefined` when there are none.
+    ///
+    /// @internal
+    #[wasm_bindgen(js_name = takeSpillHolderChanges)]
+    pub fn take_spill_holder_changes(&mut self) -> Option<Vec<u32>> {
+        self.0.take_spill_holder_changes()
     }
 
     /// Whether a source rectangle can replace its spill cells without cutting

@@ -140,6 +140,7 @@ function item_of(operation: Exclude<DocumentOp, SheetMetaOperation>): StepItem |
     case "renameSheet":
     case "moveSheet":
     case "setSheetVisibility":
+    case "setSpillHolders":
     case "addTable":
     case "updateTable":
     case "removeTable":

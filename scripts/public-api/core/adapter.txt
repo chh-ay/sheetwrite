@@ -285,6 +285,7 @@ interface RowBridgeMetadataDelta
       | "validation"
       | "hyperlink"
       | "protected-range"
+      | "spill-holders"
       | "note"
       | "named-range"
       | "calculation"

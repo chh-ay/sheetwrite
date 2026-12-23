@@ -7,8 +7,8 @@ use crate::convert::f64_from_usize;
 use crate::store::CellStore;
 use crate::tests::support::shown;
 
-/// Copies of a formula that make its ranges shared by several readers.
-const SHARED_COPIES: usize = 4;
+/// Copies of a formula, so many that the last one searches an index.
+const SHARED_COPIES: usize = 8;
 
 /// L, the first column without a list.
 const RESULT_COLUMN: usize = 11;

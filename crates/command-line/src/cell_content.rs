@@ -4,7 +4,6 @@ use serde::{Serialize, Serializer};
 use sheetwrite_base::number_conversion::excel_integer;
 use sheetwrite_base::CellError;
 use sheetwrite_document::BlockCell;
-use sheetwrite_engine::CellOut;
 
 /// The largest whole number up to which every one has a number of its own.
 const EXACT_WHOLE_NUMBER_MAX: f64 = 9_007_199_254_740_992.0;
@@ -55,45 +54,31 @@ impl CellContent {
         }
     }
 
-    pub(crate) fn from_engine(cell: &CellOut) -> Self {
-        const LOGICAL: u8 = sheetwrite_base::CellKind::Bool.byte();
-        const BLANK: u8 = sheetwrite_base::CellKind::Empty.byte();
-
-        match cell.string() {
-            // The engine gives an error as its text.
-            Some(text) => match error_shown_as(&text) {
-                Some(error) => Self::Error(error),
-                None => Self::from_text(&text),
-            },
-            None if cell.kind() == LOGICAL => Self::Logical(cell.num() != 0.0),
-            None if cell.kind() == BLANK => Self::Blank,
-            None => Self::Number(cell.num()),
-        }
-    }
-
     pub(crate) const fn is_error(&self) -> bool {
         matches!(self, Self::Error(_))
     }
 
-    /// Whether a person would call `calculated` the result that this one of a file is.
-    pub(crate) fn is_same_result(&self, calculated: &Self) -> bool {
+    /// Whether this result of a file is what Excel saves for `calculated`.
+    pub(crate) fn is_saved_form_of(&self, calculated: &Self) -> bool {
         match (self, calculated) {
-            (Self::Number(one), Self::Number(two)) => {
-                let distance = (one - two).abs();
-                let size = one.abs().max(two.abs());
-                distance <= size * RELATIVE_NOISE || distance <= ABSOLUTE_NOISE
-            }
             // Excel saves its newer errors as `#VALUE!`, for the programs that don't know them.
             (Self::Error(CellError::Value), Self::Error(CellError::Spill | CellError::Calc)) => {
                 true
             }
-            // Excel saves the blank that a formula gives as 0 or as an empty text.
-            (Self::Blank, result) | (result, Self::Blank) => {
-                matches!(result, Self::Blank | Self::Number(0.0))
-                    || matches!(result, Self::Text(text) if text.is_empty())
-            }
             _ => self == calculated,
         }
+    }
+
+    /// Whether a person would call `calculated` the result that this one of a file is. This is for
+    /// reports alone: a result that an edit changes by as little has to be saved.
+    pub(crate) fn is_nearly(&self, calculated: &Self) -> bool {
+        if let (Self::Number(one), Self::Number(two)) = (self, calculated) {
+            let distance = (one - two).abs();
+            let size = one.abs().max(two.abs());
+            return distance <= size * RELATIVE_NOISE || distance <= ABSOLUTE_NOISE;
+        }
+
+        self.is_saved_form_of(calculated)
     }
 
     fn from_text(text: &str) -> Self {
@@ -103,16 +88,6 @@ impl CellContent {
             Self::Text(text.to_owned())
         }
     }
-}
-
-fn error_shown_as(text: &str) -> Option<CellError> {
-    if !text.starts_with('#') {
-        return None;
-    }
-
-    (0..)
-        .map_while(CellError::from_stored)
-        .find(|error| error.shown_text() == text)
 }
 
 impl Serialize for CellContent {
