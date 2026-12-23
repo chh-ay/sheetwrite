@@ -9,9 +9,24 @@ const OWN_PROCESS_SUITES_TIMEOUT_MS = 30_000;
  * add-ons installed for every grid, or engine families that load on demand.
  */
 const SUITES: ReadonlyArray<{ path: string; env?: Record<string, string> }> = [
+  ...[
+    "search,text,dates",
+    "search,dates,text",
+    "text,search,dates",
+    "text,dates,search",
+    "dates,search,text",
+    "dates,text,search",
+  ].map((order) => ({
+    path: "packages/core/test/arrival-order.own-process.ts",
+    env: { SHEETWRITE_ENGINE_FAMILIES: "lazy", ARRIVAL_ORDER: order },
+  })),
   { path: "packages/core/test/custom-functions.own-process.ts" },
   {
     path: "packages/core/test/engine-families.own-process.ts",
+    env: { SHEETWRITE_ENGINE_FAMILIES: "lazy" },
+  },
+  {
+    path: "packages/core/test/functions-on-demand.own-process.ts",
     env: { SHEETWRITE_ENGINE_FAMILIES: "lazy" },
   },
   { path: "packages/core/test/pivots-addon.own-process.ts" },

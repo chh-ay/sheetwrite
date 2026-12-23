@@ -1,28 +1,28 @@
 {
-  "reason": "First load and primary: #2252's build in CI (584,861 B and 569,210 B) plus the 3,223 B that the next merge batch adds (the difference between two builds on one machine), plus the fixed headroom of 2,048 B that pull requests share. The growth is mostly the count of moved cells near the limit of unsaved cells (#2244) and the links from names to their users (#2247). The other modules keep the budgets they had. The budgets of xlsxExport and xlsxImport are new: a build of #2249 (65,012 B and 91,859 B) plus the headroom.",
+  "reason": "First load and primary: #2241's build in CI (594,620 B and 578,549 B) less the 10,510 B that the next merge batch saves (the difference between two builds on one machine), plus the fixed headroom of 2,048 B that pull requests share. Functions that load on demand save about 9,300 B (#2256); the stored cells of undo, restore and compare (#2255) take part of that back. `finance`, `text` and `dates` got those functions; they and `memory` are that batch's build plus 2,048 B. The other modules keep the budgets they had. `xlsxExport` is new: it writes the cells of .xlsx files and loads only for an export; its budget is a build of #2249 (65,012 B) plus the headroom.",
   "engine": {
-    "firstLoadBrotliBytes": 590132,
+    "firstLoadBrotliBytes": 586158,
     "modules": {
-      "primary": 574481,
+      "primary": 570087,
       "stats": 27472,
-      "finance": 19164,
+      "finance": 24291,
       "engineering": 15029,
       "math": 17796,
       "array": 23383,
       "lambda": 10653,
-      "text": 70798,
-      "dates": 4903,
+      "text": 63068,
+      "dates": 8217,
       "database": 5508,
       "pivot": 111361,
       "xlsx": 17931,
-      "memory": 39065,
+      "memory": 36781,
       "dax": 55536,
       "forecast": 22219,
       "csv": 35450,
       "objects": 117031,
       "search": 12466,
       "xlsxExport": 67060,
-      "xlsxImport": 93907
+      "xlsxImport": 105773
     }
   }
 }

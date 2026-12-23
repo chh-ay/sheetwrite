@@ -1,0 +1,76 @@
+// Circular formulas and those that read one can't be calculated again, so their snapshot cells have
+// to carry the results that the file saved. Other formulas carry none.
+
+import { beforeAll, expect, it } from "bun:test";
+
+import { strToU8, zipSync } from "fflate";
+
+import { addSnapshotCells } from "../src/add-snapshot-cells.js";
+import { initSheetwrite } from "../src/grid.js";
+import type { WorkbookSnapshot } from "../src/types.js";
+import { XlsxCells } from "../src/xlsx-cells.js";
+
+const NS = "http://schemas.openxmlformats.org";
+const OFFICE = `${NS}/officeDocument/2006/relationships`;
+
+/** An `.xlsx` file with one sheet, whose first row has `cells`. */
+function file(cells: string): Uint8Array {
+  const type = "application/vnd.openxmlformats-officedocument.spreadsheetml";
+  const parts = {
+    "[Content_Types].xml": `<Types xmlns="${NS}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/xl/workbook.xml" ContentType="${type}.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="${type}.worksheet+xml"/></Types>`,
+    "_rels/.rels": `<Relationships xmlns="${NS}/package/2006/relationships"><Relationship Id="rId1" Type="${OFFICE}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+    "xl/workbook.xml": `<workbook xmlns="${NS}/spreadsheetml/2006/main" xmlns:r="${OFFICE}"><sheets><sheet name="Loop" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    "xl/_rels/workbook.xml.rels": `<Relationships xmlns="${NS}/package/2006/relationships"><Relationship Id="rId1" Type="${OFFICE}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+    "xl/worksheets/sheet1.xml": `<worksheet xmlns="${NS}/spreadsheetml/2006/main"><sheetData><row r="1">${cells}</row></sheetData></worksheet>`,
+  };
+  return zipSync(
+    Object.fromEntries(Object.entries(parts).map(([name, text]) => [name, strToU8(text)])),
+  );
+}
+
+beforeAll(async () => {
+  await initSheetwrite();
+});
+
+it("saves the results of circular formulas and of those that read one", async () => {
+  const cells = await XlsxCells.read(
+    file(
+      '<c r="A1"><f>A1+1</f><v>7</v></c>' +
+        '<c r="B1"><f>A1*2</f><v>14</v></c>' +
+        '<c r="C1" t="e"><f>1/(A1-A1)</f><v>#DIV/0!</v></c>' +
+        '<c r="D1"><f>1+2</f><v>99</v></c>' +
+        '<c r="E1"><v>5</v></c>',
+    ),
+    1_000,
+  );
+  const columns = ["a", "b", "c", "d", "e"].map((key) => ({
+    key,
+    header: key,
+    width: 100,
+    type: "general" as const,
+  }));
+  const snapshot: WorkbookSnapshot = {
+    schemaVersion: 1,
+    workbook: { activeSheet: "loop" },
+    sheets: [{ id: "loop", name: "Loop", order: 0, rowCount: 1, columns, cells: [] }],
+  };
+  await addSnapshotCells(snapshot, {
+    cells,
+    sheets: ["loop"],
+    styles: [undefined],
+    onProblem: (problem) => {
+      throw new Error(`${problem.kind} ${problem.name}`);
+    },
+  });
+
+  const found = snapshot.sheets[0]?.cells.flatMap((block) =>
+    block.cells.map((cell) => [block.startCol + cell.colOffset, cell.value.kind, cell.saved]),
+  );
+  expect(found).toEqual([
+    [0, "formula", { kind: "literal", value: 7 }],
+    [1, "formula", { kind: "literal", value: 14 }],
+    [2, "formula", { kind: "error", error: "#DIV/0!" }],
+    [3, "formula", undefined],
+    [4, "literal", undefined],
+  ]);
+});

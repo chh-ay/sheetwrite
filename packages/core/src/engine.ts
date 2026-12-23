@@ -347,9 +347,21 @@ export function requestEngineFamilies(): void {
   watch_family_load(families.loadPending());
 }
 
-/** Starts loading `name` without waiting, as {@link requestEngineFamilies} does. */
+/** How long a family that failed to load isn't asked for again: a search asks at each letter typed. */
+const RETRY_PAUSE_MS = 5_000;
+const failed_at = new Map<EngineFamily, number>();
+
+/**
+ * Starts loading `name` without waiting, as {@link requestEngineFamilies} does;
+ * nothing for a few seconds after it failed.
+ */
 export function requestEngineFamily(name: EngineFamily): void {
-  watch_family_load(families.load([name]));
+  const failure = failed_at.get(name);
+  if (failure !== undefined && performance.now() - failure < RETRY_PAUSE_MS) return;
+
+  const load = families.load([name]);
+  load.catch(() => failed_at.set(name, performance.now()));
+  watch_family_load(load);
 }
 
 const family_loads = new Set<Promise<unknown>>();
@@ -377,8 +389,18 @@ export async function requestedFamiliesLoaded(): Promise<void> {
   }
 }
 
+const reported_failures = new Set<string>();
+
+/** Reports each failure once: every edit retries the load, and mostly fails the same way. */
 function report_family_failure(error: unknown): void {
-  console.warn("Sheetwrite: an engine family failed to load; the next edit retries it.", error);
+  const message = String(error);
+  if (reported_failures.has(message)) return;
+
+  reported_failures.add(message);
+  console.error(
+    "Sheetwrite: an engine family failed to load. Formulas that need it show #GETTING_DATA until a later edit loads it.",
+    error,
+  );
 }
 
 /** Calls `listener` with the bits of the families that arrive, after every engine has them. */

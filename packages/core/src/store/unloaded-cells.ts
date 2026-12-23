@@ -107,6 +107,18 @@ class RangeCollector {
   }
 }
 
+/** A cell that a page skipped although the grid doesn't know it completely. */
+export interface SkippedCell {
+  readonly row: number;
+  readonly col: number;
+  /** Otherwise only its format is unknown. */
+  readonly isUnread: boolean;
+}
+
+function moved_blocks(patch: Extract<DocumentOp, { op: "moveCells" | "permuteRows" }>): Range[] {
+  return patch.op === "moveCells" ? movedCellBounds(patch) : [normalizedRange(patch.range)];
+}
+
 export class CellLoads {
   private readonly complete = new Set<SheetId>();
   /**
@@ -115,6 +127,12 @@ export class CellLoads {
    * `null` when every cell is known.
    */
   private blanks: Map<SheetId, SparseColumnIntervals> | null;
+  /** Cells whose value someone else wrote before their page came, so their format is unknown. */
+  private readonly unformatted = new Map<SheetId, SparseColumnIntervals>();
+  /** Whether the cut or sort that applies now moves and covers only known cells. */
+  private moves_known_cells = false;
+  /** Whether it moves or covers a cell whose format is unknown. */
+  private moves_unformatted_cells = false;
 
   constructor(
     private wasm: CellStore,
@@ -145,14 +163,114 @@ export class CellLoads {
     return this.complete.has(sheet);
   }
 
+  /** `skipped` are cells of the page that changed since it was asked for, and stay incomplete. */
   pageLoaded(
     sheet: SheetId,
     bands: readonly DataSourceColumnBand[],
     start: number,
     end: number,
+    skipped: readonly SkippedCell[] = [],
   ): void {
     const blanks = this.blanks?.get(sheet);
-    if (blanks) for (const band of bands) this.written(blanks, band.start, band.end, start, end);
+    const unformatted = this.unformatted.get(sheet);
+    for (const band of bands) {
+      if (blanks) this.written(blanks, band.start, band.end, start, end);
+      unformatted?.remove(column_indices(band.start, band.end), start, end);
+    }
+
+    for (const { row, col, isUnread: is_unread } of skipped) {
+      if (!is_unread) unformatted?.add([col], row, row + 1);
+      else if (!this.paged) blanks?.removeColumn(col, row, row + 1);
+    }
+  }
+
+  /** Null for a cell that is known with its value and its format. */
+  incomplete(sheet: SheetId, row: number, col: number): SkippedCell | null {
+    if (this.isUnread(sheet, row, col)) return { row, col, isUnread: true };
+    const rows = this.unformatted.get(sheet)?.rows(col);
+    return rows?.intersects(row, row + 1) ? { row, col, isUnread: false } : null;
+  }
+
+  /** Takes the cells that a loaded page left incomplete out of `loaded`. */
+  removeIncomplete(
+    loaded: SparseColumnIntervals,
+    sheet: SheetId,
+    bands: readonly DataSourceColumnBand[],
+    start: number,
+    end: number,
+  ): void {
+    for (const band of bands) {
+      const range = {
+        sheet,
+        start: { row: start, col: band.start },
+        end: { row: end - 1, col: band.end - 1 },
+      };
+      for (const unread of this.within(range, Number.POSITIVE_INFINITY)?.ranges ?? []) {
+        const columns = column_indices(unread.start.col, unread.end.col + 1);
+        loaded.remove(columns, unread.start.row, unread.end.row + 1);
+      }
+
+      this.removeUnformatted(loaded, sheet, column_indices(band.start, band.end), start, end);
+    }
+  }
+
+  /** Takes the cells whose value is known and whose format is not out of `loaded`. */
+  removeUnformatted(
+    loaded: SparseColumnIntervals,
+    sheet: SheetId,
+    columns: readonly number[],
+    start: number,
+    end: number,
+  ): void {
+    const unformatted = this.unformatted.get(sheet);
+    if (!unformatted) return;
+    for (const column of columns) {
+      for (const rows of unformatted.rows(column)?.intersections(start, end) ?? []) {
+        loaded.removeColumn(column, rows.start, rows.end);
+      }
+    }
+  }
+
+  /** Before `patch` applies: a value it writes into an unread cell comes without the format. */
+  beforeWrite(patch: DocumentOp): void {
+    if (this.blanks === null) return;
+    if (patch.op === "moveCells" || patch.op === "permuteRows") {
+      const blocks = moved_blocks(patch);
+      this.moves_known_cells = blocks.every((block) => this.within(block, 1) === null);
+      this.moves_unformatted_cells = blocks.some((block) => this.has_unformatted(block));
+      return;
+    }
+
+    // `setRange` and `setBlock` replace the format too, also when they name none.
+    if (patch.op === "set") {
+      const { sheet, row, col } = patch.addr;
+      if (patch.style !== undefined || !this.isUnread(sheet, row, col)) return;
+      this.unformatted_in(sheet).add([col], row, row + 1);
+      return;
+    }
+
+    if (patch.op !== "clearRange" || patch.contents === false || patch.style !== false) return;
+    for (const { sheet, start, end } of this.within(patch.range, Number.POSITIVE_INFINITY)
+      ?.ranges ?? []) {
+      const columns = column_indices(start.col, end.col + 1);
+      this.unformatted_in(sheet).add(columns, start.row, end.row + 1);
+    }
+  }
+
+  private has_unformatted({ sheet, start, end }: Range): boolean {
+    const unformatted = this.unformatted.get(sheet);
+    return column_indices(start.col, end.col + 1).some((column) =>
+      unformatted?.rows(column)?.intersects(start.row, end.row + 1),
+    );
+  }
+
+  private unformatted_in(sheet: SheetId): SparseColumnIntervals {
+    let cells = this.unformatted.get(sheet);
+    if (!cells) {
+      cells = new SparseColumnIntervals();
+      this.unformatted.set(sheet, cells);
+    }
+    return cells;
   }
 
   isUnread(sheet: SheetId, row: number, col: number): boolean {
@@ -288,10 +406,8 @@ export class CellLoads {
         blanks.set(patch.sheet.id, this.added_sheet_blanks(patch.sheet));
         return;
       case "permuteRows":
-        this.follow_moved_cells([normalizedRange(patch.range)]);
-        return;
       case "moveCells":
-        this.follow_moved_cells(movedCellBounds(patch));
+        this.follow_moved_cells(moved_blocks(patch));
         return;
       case "setRange": {
         const known = blanks.get(patch.range.sheet);
@@ -401,7 +517,9 @@ export class CellLoads {
   }
 
   forget({ sheet, start, end }: Range): void {
-    this.blanks?.get(sheet)?.remove(column_indices(start.col, end.col + 1), start.row, end.row + 1);
+    const columns = column_indices(start.col, end.col + 1);
+    this.blanks?.get(sheet)?.remove(columns, start.row, end.row + 1);
+    this.unformatted.get(sheet)?.remove(columns, start.row, end.row + 1);
     if (this.paged) {
       this.wasm.unloadRange(this.sheets.handleOf(sheet), start.row, start.col, end.row, end.col);
     }
@@ -410,11 +528,13 @@ export class CellLoads {
   removeSheet(sheet: SheetId): void {
     this.complete.delete(sheet);
     this.blanks?.delete(sheet);
+    this.unformatted.delete(sheet);
   }
 
   clear(): void {
     this.complete.clear();
     this.blanks?.clear();
+    this.unformatted.clear();
   }
 
   private written(
@@ -450,39 +570,30 @@ export class CellLoads {
       known = new SparseColumnIntervals();
       blanks?.set(patch.sheet, known);
     }
-    switch (patch.op) {
-      case "addRows":
-        known.changeRows((rows) => rows.insert(patch.at, patch.count));
-        known.add(column_indices(0, columns.length), patch.at, patch.at + patch.count);
-        return;
-      case "removeRows":
-        known.changeRows((rows) => rows.delete(patch.at, patch.count));
-        return;
-      case "moveRows":
-        known.changeRows((rows) => rows.move(patch.from, patch.count, patch.to));
-        return;
-      case "addColumns":
-        known.remapColumns(insertRemap(patch.at, patch.columns.length));
-        known.add(column_indices(patch.at, patch.at + patch.columns.length), 0, row_count);
-        return;
-      case "removeColumns":
-        known.remapColumns(deleteRemap(patch.at, patch.count));
-        return;
-      case "moveColumns":
-        known.remapColumns(moveRemap(patch.from, patch.count, patch.to));
-        return;
+
+    shift_cells(known, patch);
+    const unformatted = this.unformatted.get(patch.sheet);
+    if (unformatted) shift_cells(unformatted, patch);
+
+    if (patch.op === "addRows") {
+      known.add(column_indices(0, columns.length), patch.at, patch.at + patch.count);
+    } else if (patch.op === "addColumns") {
+      known.add(column_indices(patch.at, patch.at + patch.columns.length), 0, row_count);
     }
   }
 
   /** Where any cell of `blocks` was unread, none of their blanks is known any more. */
   private follow_moved_cells(blocks: readonly Range[]): void {
-    const { blanks } = this;
-    const is_known = ({ sheet, start, end }: Range): boolean =>
-      blanks?.get(sheet)?.covers(start.row, end.row + 1, column_indices(start.col, end.col + 1)) ===
-      true;
-    if (blocks.every(is_known)) return;
-    for (const { sheet, start, end } of blocks) {
-      blanks?.get(sheet)?.remove(column_indices(start.col, end.col + 1), start.row, end.row + 1);
+    for (const block of blocks) {
+      const { sheet, start, end } = block;
+      const columns = column_indices(start.col, end.col + 1);
+      // Asking again for a whole block is simpler than following each cell, and rare.
+      if (this.moves_unformatted_cells) {
+        this.unformatted_in(sheet).add(columns, start.row, end.row + 1);
+      }
+
+      if (this.moves_known_cells) this.blanksWritten(block);
+      else this.blanks?.get(sheet)?.remove(columns, start.row, end.row + 1);
     }
   }
 }
@@ -498,6 +609,30 @@ function row_runs(cells: readonly SnapshotCell[]): Map<number, RowBand[]> {
     else runs.push({ start: row, end: row + 1 });
   }
   return columns;
+}
+
+/** Moves the places in `cells` with the lines that `patch` inserts, removes or moves. */
+function shift_cells(cells: SparseColumnIntervals, patch: AxisEditOp): void {
+  switch (patch.op) {
+    case "addRows":
+      cells.changeRows((rows) => rows.insert(patch.at, patch.count));
+      return;
+    case "removeRows":
+      cells.changeRows((rows) => rows.delete(patch.at, patch.count));
+      return;
+    case "moveRows":
+      cells.changeRows((rows) => rows.move(patch.from, patch.count, patch.to));
+      return;
+    case "addColumns":
+      cells.remapColumns(insertRemap(patch.at, patch.columns.length));
+      return;
+    case "removeColumns":
+      cells.remapColumns(deleteRemap(patch.at, patch.count));
+      return;
+    case "moveColumns":
+      cells.remapColumns(moveRemap(patch.from, patch.count, patch.to));
+      return;
+  }
 }
 
 function column_indices(start: number, end: number): number[] {
