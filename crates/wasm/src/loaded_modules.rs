@@ -20,6 +20,13 @@ pub fn take_pending_families() -> u32 {
     sheetwrite_engine::take_pending_families()
 }
 
+/// Asks for the families that `formula` needs, without calculating it;
+/// `families.loadPending()` loads them.
+#[wasm_bindgen(js_name = requestCodeOf)]
+pub fn request_code_of(formula: &str) {
+    sheetwrite_engine::request_code_of(formula)
+}
+
 /// Records the stack the loader gave the family of bit `bit`: `bottom`
 /// up to `top`. Only the package's loader calls it.
 #[wasm_bindgen(js_name = setFamilyStack, skip_typescript)]

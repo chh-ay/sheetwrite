@@ -38,7 +38,6 @@ import {
   getEngine,
   isEngineTrap,
   loadEngineFamilies,
-  requestEngineFamilies,
   stopEngine,
   stopStore,
 } from "./engine.js";
@@ -85,6 +84,7 @@ import {
   registerHostCallerRecalculation,
   registerStoreEngine,
 } from "./store/engine-registry.js";
+import { requestMissingCode } from "./store/missing-code.js";
 import { StoreMutationPolicy } from "./store/mutation-policy.js";
 import { addRowGroup, collapseRowGroup, removeRowGroup } from "./store/ranges.js";
 import { type SheetDimensions, SheetGrowth } from "./store/sheet-growth.js";
@@ -306,7 +306,7 @@ export class SheetwriteStore implements Store {
     );
     watchEngineFamilies(this.family_watcher);
     // Loading a workbook can call functions of families not loaded yet.
-    requestEngineFamilies();
+    requestMissingCode(this.workbook.sheets);
   }
 
   /**
@@ -1263,7 +1263,7 @@ export class SheetwriteStore implements Store {
         : { ...effective_tx, patches: effects.appliedPatches };
     setTransactionStorageRevision(transaction, effects.storageRevision);
     // A formula of this commit may call a family that is not loaded yet.
-    requestEngineFamilies();
+    requestMissingCode(this.workbook.sheets);
 
     if (this.listeners.size > 0) {
       const event: ChangeEvent = {

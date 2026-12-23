@@ -442,12 +442,43 @@ export function renderFunctionPage(input: FunctionPageInput): string {
 const FAMILY_FUNCTION = /^\s*([A-Z][A-Z0-9_]*)\s*(?:=\s*"([^"]+)")?\s*,/gmu;
 const FAMILY_FUNCTIONS_CALL = /family_functions!\s*\{([\s\S]*?)\n\}/gu;
 const ANALYSIS_DIRECTORY = "crates/engine/src/eval/analysis";
+/** A function of the engine's own table: `WeekNum => "WEEKNUM", …`. */
+const TABLE_FUNCTION = /^\s+(\w+) => "([^"]+)",/gmu;
+/** An arm of `module_of`: `Func::Pv | Func::Fv => Some(Module::Finance)`, in braces or not. */
+const MODULE_ARM = /((?:Func::\w+\s*\|?\s*)+)=>\s*\{?\s*Some\(Module::(\w+)\)/gu;
+
+/** The engine family of each function outside `eval/analysis`, from the list the engine asks by. */
+async function families_of_table_functions(
+  repository_root: string,
+): Promise<ReadonlyMap<string, string>> {
+  const engine = join(repository_root, "crates/engine/src");
+  const [table, evaluation] = await Promise.all([
+    readFile(join(engine, "calc/functions.rs"), "utf8"),
+    readFile(join(engine, "eval/functions.rs"), "utf8"),
+  ]);
+  const names = new Map(
+    [...table.matchAll(TABLE_FUNCTION)].map(([, variant, name]) => [variant, name]),
+  );
+
+  const families = new Map<string, string>();
+  for (const [, functions = "", module = ""] of evaluation.matchAll(MODULE_ARM)) {
+    for (const [, variant] of functions.matchAll(/Func::(\w+)/gu)) {
+      const name = names.get(variant);
+      if (name === undefined) throw new Error(`calc/functions.rs has no name for ${variant}`);
+      families.set(name, module.toLowerCase());
+    }
+  }
+
+  if (families.size === 0) throw new Error("eval/functions.rs lists no function by its module");
+  return families;
+}
 
 /**
  * The engine family of every function a family module holds, by Excel name.
  * Each module under `eval/analysis` names its functions in `family_functions!`,
- * and `packages/wasm/families.json` puts the module in a family by its path.
- * A function in no family module is in the primary module.
+ * and `packages/wasm/families.json` puts the module in a family by its path;
+ * `module_of` in `eval/functions.rs` names the others. A function in neither is
+ * in the primary module.
  */
 export async function engineFamiliesByFunction(
   repositoryRoot: string,
@@ -466,7 +497,7 @@ export async function engineFamiliesByFunction(
   }
 
   const directory = join(repositoryRoot, ANALYSIS_DIRECTORY);
-  const families = new Map<string, string>();
+  const families = new Map(await families_of_table_functions(repositoryRoot));
   for (const file of (await readdir(directory)).filter((entry) => entry.endsWith(".rs")).sort()) {
     const family = family_of_module.get(`eval::analysis::${file.replace(/\.rs$/u, "")}::`);
     if (family === undefined) continue;

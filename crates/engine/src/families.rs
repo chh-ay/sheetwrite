@@ -19,8 +19,8 @@ use crate::store::CellStore;
 
 /// A family's module; its value is its place in `packages/wasm/families.json`, from 0,
 /// and its bit in the resident and pending masks.
-/// Bit 10 is the XLSX formula conversion, whose exports only `@sheetwrite/xlsx`
-/// calls; it loads that family before it converts, so the engine never asks.
+/// `xlsx` isn't here: only `@sheetwrite/xlsx` calls its exports, and loads the
+/// family before it converts, so the engine never asks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Module {
     Stats = 0,
