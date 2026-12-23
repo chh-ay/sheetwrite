@@ -587,13 +587,14 @@ impl Folded {
             }
 
             let number = f64::from_bits(payload);
-            if kind == KIND_NUMBER && number.is_finite() {
-                sum += number;
-                added += 1;
-            } else if kind == KIND_NUMBER {
-                return Err(FormulaError::Num);
-            } else if kind == KIND_ERROR {
-                return Err(FormulaError::from_calculated_or_value_error(payload));
+            match kind {
+                KIND_NUMBER if number.is_finite() => {
+                    sum += number;
+                    added += 1;
+                }
+                KIND_NUMBER => return Err(FormulaError::Num),
+                KIND_ERROR => return Err(FormulaError::from_calculated_or_value_error(payload)),
+                _ => {}
             }
         }
         (self.sum, self.added) = (sum, added);
