@@ -1081,7 +1081,10 @@ impl CellStore {
                 } else if produces_array_with(argument, || pass.shapes(self.name_scope(sheet))) {
                     match self.eval_dynamic_array(argument, sheet, pass, depth + 1) {
                         Some(Ok(matrix)) => {
-                            if let Err(error) = matrix.validate_copies(2) {
+                            let listed = matrix.validate_copies(2).and_then(|()| {
+                                work_budget::charge(matrix.values.len(), READ_VALUE)
+                            });
+                            if let Err(error) = listed {
                                 break 'collect Err(error);
                             }
                             let shape = Extent {
