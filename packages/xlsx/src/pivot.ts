@@ -1255,18 +1255,37 @@ function rendered_output(
 }
 
 function source_exists(snapshot: WorkbookSnapshot, pivot: PivotDefinition): boolean {
-  const source = pivot.source;
-  if ("model" in source) {
-    return snapshot.sheets.some((sheet) =>
-      sheet.tables?.some((table) => table.id === source.model.table),
-    );
+  const { source } = pivot;
+  if ("range" in source) {
+    return snapshot.sheets.some((sheet) => sheet.id === source.range.sheet);
   }
-  if ("table" in source) {
-    return snapshot.sheets.some((sheet) =>
-      sheet.tables?.some((table) => table.id === source.table),
-    );
+
+  const id = "model" in source ? source.model.table : source.table;
+  if (snapshot.sheets.some((sheet) => sheet.tables?.some((table) => table.id === id))) return true;
+
+  const stored = snapshot.workbook.dataModel?.storedTables ?? [];
+  return "model" in source && stored.some((table) => table.id === id);
+}
+
+/**
+ * Marks the pivots of a dashboard whose source is no longer in the file. They stay, because the
+ * dashboard has a place for each and the file holds no cells to show instead.
+ */
+function mark_missing_sources(
+  snapshot: WorkbookSnapshot,
+  dashboard: SheetSnapshot,
+  context: XlsxCodecContext,
+): void {
+  for (const pivot of dashboard.pivots ?? []) {
+    if (pivot.source.invalid || source_exists(snapshot, pivot)) continue;
+
+    pivot.source = { ...pivot.source, invalid: true };
+    emitWarning(context, {
+      code: "unsupported-feature",
+      message: `The dashboard's pivot table ${pivot.name} shows #REF! because its source is not in the file`,
+      sheet: dashboard.name,
+    });
   }
-  return snapshot.sheets.some((sheet) => sheet.id === source.range.sheet);
 }
 
 /** What the reader knows about the imported workbook when it maps pivots. */
@@ -1340,7 +1359,10 @@ export async function readPivots(
 
   for (const [order, sheet] of snapshot.sheets.entries()) {
     // A dashboard's pivots come from metadata, and its worksheet has no native pivot.
-    if (sheet.kind === "dashboard") continue;
+    if (sheet.kind === "dashboard") {
+      mark_missing_sources(snapshot, sheet, context);
+      continue;
+    }
     const sheet_part = sheetParts[order];
     const meta_pivots =
       metadata?.sheets.find((candidate) => candidate.id === sheet.id)?.pivots ?? [];
@@ -1385,6 +1407,9 @@ export async function readPivots(
               ? await read_model_pivot(table, cache, order, meta_pivots, matched)
               : pivot_from_xml(table, cache, snapshot, numberFormat)
             : "its XML could not be read";
+        if (typeof read !== "string" && !source_exists(snapshot, read.pivot)) {
+          read = "its source is not in the file";
+        }
         if (typeof read !== "string") users.modelled += 1;
       }
       if (typeof read === "string") {
@@ -1442,9 +1467,16 @@ export async function readPivots(
       // A model pivot written natively has no saved output in metadata; missing
       // from the file, it was deleted in another application.
       if ("model" in meta.source && meta.savedOutput === undefined) continue;
+      if (!meta.source.invalid && !source_exists(snapshot, meta)) {
+        emitWarning(context, {
+          code: "unsupported-feature",
+          message: `Pivot table ${meta.name} was left out because its source is not in the file; its cells keep their values`,
+          sheet: sheet.name,
+        });
+        continue;
+      }
+
       const restored = structuredClone(meta);
-      if (!source_exists(snapshot, restored))
-        restored.source = { ...restored.source, invalid: true };
       drop_saved_output_cells(sheet, restored);
       pivots.push(restored);
     }
