@@ -14,4 +14,11 @@ glyph: insertFunction
 Each total in column D multiplies its units by its price, and D6 adds the
 totals. Change a number, or type a formula of your own in an empty cell.
 
-<LiveGrid name="formulas-order" height={264} label="Three order lines, their totals and the order total" caption="Change the units in B3: its total and the order total update." />
+```sheet label="Three order lines, their totals and the order total" caption="Change the units in B3: its total and the order total update." rows=6
+| Item        | Units | Price | Total       |
+| Notebook    | 3     | 12    | =B2*C2      |
+| Pen         | 10    | 1.5   | =B3*C3      |
+| Folder      | 4     | 4.25  | =B4*C4      |
+|             |       |       |             |
+| Order total |       |       | =SUM(D2:D4) |
+```

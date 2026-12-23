@@ -231,9 +231,7 @@
 }
 
 /* The blocks inside are cells of the pane: no frame, corner or gap of their own. */
-.sw-prose
-  .sw-compare[data-kind="code"]
-  :is(.expressive-code pre, .expressive-code .frame) {
+.sw-prose .sw-compare[data-kind="code"] :is(.expressive-code pre, .expressive-code .frame) {
   margin: 0;
   border: 0;
   border-radius: 0;

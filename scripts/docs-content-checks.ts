@@ -148,7 +148,7 @@ export function trackerReferenceIssues(documents: readonly MarkdownDocument[]): 
 /**
  * Fence languages the site highlights: Shiki's grammars for most, and the
  * site's own `formula`, `ts-member` and `ts-type` grammars (code-theme.ts). A
- * `perf-lanes` fence becomes a figure, not code. A fence with any other
+ * `perf-lanes` fence becomes a figure and a `sheet` fence a grid, not code. A fence with any other
  * language, `text` included, or with none renders as plain monochrome text.
  */
 const HIGHLIGHTED_FENCE_LANGUAGES = new Set([
@@ -157,6 +157,7 @@ const HIGHLIGHTED_FENCE_LANGUAGES = new Set([
   "html",
   "js",
   "perf-lanes",
+  "sheet",
   "sh",
   "sql",
   "svelte",

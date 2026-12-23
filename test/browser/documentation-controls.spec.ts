@@ -191,7 +191,7 @@ test("resting on a code name shows a note beside the code; a click explains it u
   expect((await code.boundingBox())?.height).toBe(height);
   const text_end = await name.evaluate((element) => {
     const range = document.createRange();
-    range.selectNodeContents(element.closest(".ec-line") ?? element);
+    range.selectNodeContents(element.closest(".code") ?? element);
     return range.getBoundingClientRect().right;
   });
   expect((await note.boundingBox())?.x).toBeGreaterThan(text_end);

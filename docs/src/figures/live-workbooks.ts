@@ -1,4 +1,12 @@
-import type { ColumnarData, SheetwriteAddon, Workbook } from "@sheetwrite/core";
+import type {
+  CellScalar,
+  CellValue,
+  ColumnarData,
+  SheetwriteAddon,
+  Workbook,
+} from "@sheetwrite/core";
+
+import type { SheetCells } from "../lib/sheet-fence.js";
 
 /** The empty rows under the five orders, where their pivot is written. */
 const EMPTY_ROWS: readonly null[] = Array.from({ length: 6 }, () => null);
@@ -23,31 +31,7 @@ export interface LiveWorkbook {
  * The workbooks of the live grids on docs pages, by name. Each loads only
  * when its grid scrolls into view.
  */
-export const LIVE_WORKBOOKS: Readonly<Record<string, () => LiveWorkbook>> = {
-  /** The Sales sheet of "Your first grid", with its total. */
-  "first-grid": () => ({
-    workbook: {
-      activeSheet: "sales",
-      sheets: [
-        {
-          id: "sales",
-          name: "Sales",
-          rowCount: 4,
-          columns: [
-            { key: "product", header: "Product", width: 180, type: "text" },
-            { key: "amount", header: "Amount", width: 100, type: "number" },
-          ],
-        },
-      ],
-    },
-    data: {
-      rowCount: 4,
-      columns: {
-        product: ["Notebook", "Pen", "Folder", null],
-        amount: [12, 4, 9, null],
-      },
-    },
-  }),
+const LIVE_WORKBOOKS: Readonly<Record<string, () => LiveWorkbook>> = {
   /**
    * Pivot tables: five orders and, under them, their pivot of revenue by
    * region, so a phone shows both without scrolling sideways.
@@ -145,42 +129,57 @@ export const LIVE_WORKBOOKS: Readonly<Record<string, () => LiveWorkbook>> = {
       return [charts_addon()];
     },
   }),
-  /**
-   * Formulas: three order lines, each total a formula over its units and
-   * price, and a sum of the totals under them.
-   */
-  "formulas-order": () => ({
+};
+
+/** Empty columns beside the cells, so a reader can type there. */
+const FREE_COLUMNS = 2;
+const COLUMN_WIDTH = { least: 72, character: 9, padding: 24 } as const;
+
+/** A cell as it was written: a formula, a number, or text. */
+function cell_value(text: string): CellScalar | CellValue {
+  if (text === "") return null;
+  if (text.startsWith("=")) return { kind: "formula", src: text };
+  const number = Number(text);
+  return Number.isNaN(number) ? text : number;
+}
+
+/** The document of a sheet that a page writes as a table (lib/sheet-fence.ts). */
+function workbook_of_cells(cells: SheetCells, rows: number): LiveWorkbook {
+  const used = cells[0]?.length ?? 0;
+  const columns = Array.from({ length: used + FREE_COLUMNS }, (_, column) => {
+    // A formula is as wide as its result, which is short.
+    const texts = cells.map((row) => row[column] ?? "").filter((text) => !text.startsWith("="));
+    const longest = Math.max(0, ...texts.map((text) => text.length));
+    const { least, character, padding } = COLUMN_WIDTH;
+    return {
+      key: `column${column}`,
+      header: "",
+      width: Math.max(least, longest * character + padding),
+      type: "general" as const,
+    };
+  });
+  return {
     workbook: {
-      activeSheet: "order",
-      sheets: [
-        {
-          id: "order",
-          name: "Order",
-          rowCount: 6,
-          columns: [
-            { key: "item", header: "Item", width: 84, type: "text" },
-            { key: "units", header: "Units", width: 56, type: "number" },
-            { key: "price", header: "Price", width: 64, type: "number" },
-            { key: "total", header: "Total", width: 72, type: "number" },
-          ],
-        },
-      ],
+      activeSheet: "sheet",
+      sheets: [{ id: "sheet", name: "Sheet1", rowCount: rows, columns }],
     },
     data: {
-      rowCount: 6,
-      columns: {
-        item: ["Item", "Notebook", "Pen", "Folder", null, "Order total"],
-        units: ["Units", 3, 10, 4, null, null],
-        price: ["Price", 12, 1.5, 4.25, null, null],
-        total: [
-          "Total",
-          { kind: "formula", src: "=B2*C2" },
-          { kind: "formula", src: "=B3*C3" },
-          { kind: "formula", src: "=B4*C4" },
-          null,
-          { kind: "formula", src: "=SUM(D2:D4)" },
-        ],
-      },
+      rowCount: cells.length,
+      columns: Object.fromEntries(
+        columns.map(({ key }, column) => [key, cells.map((row) => cell_value(row[column] ?? ""))]),
+      ),
     },
-  }),
-};
+  };
+}
+
+/** What a `<LiveGrid>` shows: a workbook of this file by name, or the cells its page wrote. */
+export type LiveGridSource =
+  | { readonly name: string }
+  | { readonly cells: SheetCells; readonly rows: number };
+
+export function liveWorkbook(source: LiveGridSource): LiveWorkbook {
+  if ("cells" in source) return workbook_of_cells(source.cells, source.rows);
+  const load = LIVE_WORKBOOKS[source.name];
+  if (load === undefined) throw new Error(`No live workbook named "${source.name}"`);
+  return load();
+}

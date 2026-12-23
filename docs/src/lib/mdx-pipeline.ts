@@ -29,6 +29,7 @@ import { parseReleaseLanes, renderReleaseLanes } from "./release-lanes.ts";
 import { rovingCodeFocus } from "./roving-code-focus.ts";
 import { runnableCodeBlocks } from "./runnable-code.ts";
 import { renderSectionCards } from "./section-cards.ts";
+import { sheetFences } from "./sheet-fence.ts";
 import { sheetwriteCodeHovers } from "./sheetwrite-code-hovers.ts";
 import { isVersionCompare, renderVersionCompare } from "./version-bars.ts";
 
@@ -601,7 +602,9 @@ export const DOCS_MDX_OPTIONS = {
     remarkGfm,
   ],
   rehypePlugins: [
-    // First: Steps, Cards, callouts and the figures become static HTML, and
+    // A sheet becomes a component before contentComponents imports the ones a page uses.
+    sheetFences,
+    // Steps, Cards, callouts and the figures become static HTML, and
     // CodeGroup becomes Tabs, before fences are highlighted.
     contentComponents,
     install_commands,
