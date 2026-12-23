@@ -3,7 +3,7 @@
 // format is whole. Nothing checked a format then, so values that are not valid today are
 // brought to the nearest valid one: a workbook has to open.
 
-import { opaqueHexColor, parseRgbColor } from "./color-contrast.js";
+import { solidHexColor } from "./color-contrast.js";
 import { ownValue } from "./plain-data.js";
 
 type Fields = Record<string, unknown>;
@@ -87,10 +87,7 @@ function color_of(color: unknown): string | undefined {
 
   const name = color.trim().toLowerCase();
   const known = Object.hasOwn(COLOR_NAMES, name) ? COLOR_NAMES[name] : undefined;
-  if (known !== undefined) return known;
-
-  const parsed = parseRgbColor(color);
-  return parsed === undefined || parsed.alpha === 0 ? undefined : opaqueHexColor(parsed);
+  return known ?? solidHexColor(color);
 }
 
 function number_within(value: unknown, min: number, max: number): number | undefined {

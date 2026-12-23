@@ -293,6 +293,7 @@ import {
 } from "./permute-rows.js";
 import { computesPivots, readAxisLines, splitCellPath } from "./pivot-queries.js";
 import { type PivotStatusRecord, type PivotStyleLayout, pivotStatusAt } from "./pivot-status.js";
+import { RangeStyles } from "./range-styles.js";
 import {
   blockRange,
   deleteRemap,
@@ -324,7 +325,7 @@ import { SheetRegistry } from "./sheet-registry.js";
 import { reportUnloadableSnapshot, StoreSnapshotCodec } from "./snapshot-codec.js";
 import { sortKeyArguments } from "./sort-key-arguments.js";
 import { spillHolderOperations } from "./spill-holders.js";
-import { LINK_STYLE, NOT_LISTED, StyleList } from "./style-list.js";
+import { NOT_LISTED, StyleList } from "./style-list.js";
 import { isRecorded, UndoRecord } from "./undo-record.js";
 import { CellLoads, type SkippedCell } from "./unloaded-cells.js";
 import { UnsavedCells } from "./unsaved-cells.js";
@@ -615,6 +616,15 @@ export class StoreDataEngine {
   readonly sheets: SheetRegistry;
   private readonly objects: SheetObjects;
   private readonly styles = new StyleList(() => this.wasm);
+  private readonly range_styles = new RangeStyles(
+    () => this.wasm,
+    this.styles,
+    (formats) => {
+      this.note_range_mutation_ffi(formats);
+      const stats = this.range_mutation_stats;
+      stats.distinctStyleIds = Math.max(stats.distinctStyleIds, formats);
+    },
+  );
   private readonly view: StoreViewState;
   /** Set by {@link refuse} while one operation applies. */
   private refusal: string | null = null;
@@ -2537,14 +2547,7 @@ export class StoreDataEngine {
 
   /** The whole format behind each look of a window that this store gave. */
   formatsOf(window: VisibleWindowView): Style[] {
-    const { styleNumbers: numbers = [] } = window as Partial<InstrumentedVisibleWindowView>;
-    return numbers.map((number, place) => {
-      const format = this.styles.get(number);
-      // A color scale draws a fill that no format has.
-      const drawn = window.styles[place]?.backgroundColor;
-      const is_drawn = drawn !== this.styles.painted(Uint32Array.of(number))[0]?.backgroundColor;
-      return is_drawn && drawn !== undefined ? { ...format, fill: { solid: drawn } } : format;
-    });
+    return this.styles.behind(window as Partial<InstrumentedVisibleWindowView>);
   }
 
   getDataWindow(
@@ -3250,12 +3253,7 @@ export class StoreDataEngine {
 
   /** A style from outside, such as another app's clipboard; null when it isn't valid. */
   checkedStyle(value: unknown): Style | null {
-    if (typeof value !== "object" || value === null) return null;
-    try {
-      return this.styles.get(this.styles.numberOf(value));
-    } catch {
-      return null;
-    }
+    return this.styles.checked(value);
   }
 
   /** How each column's header looks, where it isn't the usual bold and centered one. */
@@ -3470,67 +3468,6 @@ export class StoreDataEngine {
         formula_sources,
       ) === 0
     );
-  }
-
-  /**
-   * Gives the linked cells of `bounds` that have no format the one they show, for a change
-   * to start from. Returns whether there are linked cells.
-   */
-  private format_links(bounds: Range): boolean {
-    const { sheet, start, end } = bounds;
-    const { hyperlinks = [], columns } = this.sheets.sheetMeta(sheet);
-    const linked = hyperlinks.flatMap(({ ranges }) =>
-      ranges.filter((range) => rangesIntersect(range, bounds)),
-    );
-
-    const handle = this.sheets.handleOf(sheet);
-    for (const range of linked) {
-      const first_row = Math.max(range.start.row, start.row);
-      const last_row = Math.min(range.end.row, end.row);
-      const last_col = Math.min(range.end.col, end.col);
-      for (let col = Math.max(range.start.col, start.col); col <= last_col; col++) {
-        const shown = Uint32Array.of(this.styles.ofColumn(columns[col]));
-        const link = this.styles.changed(shown, LINK_STYLE);
-        const unlisted = Uint32Array.of(NOT_LISTED);
-        this.wasm.remapRangeStyles(handle, first_row, col, last_row, col, unlisted, link);
-      }
-    }
-    return linked.length > 0;
-  }
-
-  /**
-   * Changes the formats of some columns of `bounds`, which have the same column format.
-   * With `keep_plain`, a format that becomes plain stays the cell's own: without one, a
-   * linked cell would look like a link again.
-   */
-  private restyle_columns(
-    { sheet, start, end }: Range,
-    first: number,
-    last: number,
-    change: Style | null,
-    keep_plain: boolean,
-  ): boolean {
-    const handle = this.sheets.handleOf(sheet);
-    const column = this.sheets.sheetMeta(sheet).columns[first];
-    this.note_range_mutation_ffi();
-    const own = this.wasm.rangeStyleIds(handle, start.row, first, end.row, last);
-    const stats = this.range_mutation_stats;
-    stats.distinctStyleIds = Math.max(stats.distinctStyleIds, own.length);
-    stats.maxTransferredArrayLength = Math.max(stats.maxTransferredArrayLength, own.length);
-
-    let changed = new Uint32Array(own.length);
-    if (change !== null) {
-      const of_column = this.styles.ofColumn(column);
-      const shown = own.map((number) => (number === NOT_LISTED ? of_column : number));
-      changed = this.styles
-        .changed(shown, change)
-        .map((number, place) =>
-          keep_plain && own[place] !== NOT_LISTED ? number : this.styles.stored(number, column),
-        );
-    }
-
-    this.note_range_mutation_ffi(own.length);
-    return this.wasm.remapRangeStyles(handle, start.row, first, end.row, last, own, changed);
   }
 
   /** Writes `run` with one engine call; see `setRunAt`. */
@@ -3970,22 +3907,9 @@ export class StoreDataEngine {
         const sheet = this.sheets.sheetMeta(bounds.sheet);
         if (!rangeInSheet(bounds, sheet)) return false;
 
-        const has_links = patch.style !== null && this.format_links(bounds);
-
-        // Cells without a format of their own start from that of their column, so columns
-        // with different formats are changed one after the other.
-        const { start, end } = bounds;
-        for (let first = start.col; first <= end.col;) {
-          const column = sheet.columns[first];
-          const number = this.styles.ofColumn(column);
-          let last = first;
-          while (last < end.col && this.styles.ofColumn(sheet.columns[last + 1]) === number) {
-            last++;
-          }
-
-          if (!this.restyle_columns(bounds, first, last, patch.style, has_links)) return false;
-          first = last + 1;
-        }
+        const { columns, hyperlinks } = sheet;
+        const restyled = { handle: this.sheets.handleOf(bounds.sheet), columns, hyperlinks };
+        if (!this.range_styles.apply(restyled, bounds, patch.style)) return false;
 
         this.refresh_date_keys(bounds);
         return true;

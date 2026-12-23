@@ -533,6 +533,18 @@ describe("ClipboardController", () => {
     expect((globalThis as Record<string, unknown>).__clipboardExecuted).toBeUndefined();
   });
 
+  it("pastes a transparent background as none, and a translucent one as it looks on white", async () => {
+    const h = clipboard_harness();
+    const html =
+      '<table><tbody><tr><td style="background-color:rgba(0, 0, 0, 0)">none</td>' +
+      '<td style="background-color:rgba(0, 0, 0, 0.5)">gray</td></tr></tbody></table>';
+    h.clip.items = [item("text/html", html)];
+
+    await expect(h.paste(1, 0)).resolves.toBe("done");
+    expect(h.style(1, 0)?.fill).toBeUndefined();
+    expect(h.style(1, 1)?.fill).toEqual({ solid: "#808080" });
+  });
+
   it("keeps plain text pasted into Text cells as text and their format, as Excel does", async () => {
     const h = clipboard_harness();
     const texts = ["007", "1/2", "=A1", "1.50", "TRUE"];

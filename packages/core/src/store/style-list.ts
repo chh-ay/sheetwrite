@@ -157,6 +157,29 @@ export class StyleList {
     this.#painted.clear();
   }
 
+  /** The whole format behind each look of a painted window. */
+  behind(window: { styleNumbers?: readonly number[]; styles?: readonly PaintedStyle[] }): Style[] {
+    const { styleNumbers: numbers = [], styles = [] } = window;
+    const looks = this.painted(Uint32Array.from(numbers));
+    return numbers.map((number, place) => {
+      const format = this.get(number);
+      // A color scale draws a fill that no format has.
+      const drawn = styles[place]?.backgroundColor;
+      const is_drawn = drawn !== undefined && drawn !== looks[place]?.backgroundColor;
+      return is_drawn ? { ...format, fill: { solid: drawn } } : format;
+    });
+  }
+
+  /** A style from outside; null when it isn't valid. */
+  checked(value: unknown): Style | null {
+    if (typeof value !== "object" || value === null) return null;
+    try {
+      return this.get(this.numberOf(value));
+    } catch {
+      return null;
+    }
+  }
+
   /** For another workbook, whose numbers mean other styles. */
   clear(): void {
     this.#styles.clear();

@@ -83,8 +83,14 @@ function over(color: RgbaColor, base: RgbaColor): RgbaColor {
   };
 }
 
-/** `color` as `#rrggbb`: a translucent one as it looks on white. */
-export function opaqueHexColor(color: RgbaColor): string {
+/**
+ * A color as a cell holds it, `#rrggbb`: a translucent one as it looks on white. Nothing
+ * for one that is invisible, or that {@link parseRgbColor} can't read.
+ */
+export function solidHexColor(input: string): string | undefined {
+  const color = parseRgbColor(input);
+  if (color === undefined || color.alpha === 0) return undefined;
+
   const { red, green, blue } = over(color, OPAQUE_WHITE);
   return `#${hex_byte(red)}${hex_byte(green)}${hex_byte(blue)}`;
 }
