@@ -1093,14 +1093,15 @@ describe("Grid.setMinColumns", () => {
       chunkRows: 4,
       cacheBytes: 1024,
     });
-    store.loadPage(
-      "s1",
-      { start: 0, columns: [{ start: 0, end: 3, keys: ["name", "amount", "city"] }], rows: Array.from({ length: 5 }, (_, row) => ({
+    store.loadPage("s1", {
+      start: 0,
+      columns: [{ start: 0, end: 3, keys: ["name", "amount", "city"] }],
+      rows: Array.from({ length: 5 }, (_, row) => ({
         name: `Customer ${row}`,
         amount: row * 10 + 0.5,
         city: "Tokyo",
-      })) },
-    );
+      })),
+    });
     const grid = new GridImpl(mountHost(), { workbook }, store);
     const reached_backend = new Error("active sheet passed completeness guard");
     setXlsxTableExportBackend({

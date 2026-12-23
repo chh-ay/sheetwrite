@@ -326,10 +326,11 @@ async function datasource_revision_workload(
     const keys = COLUMNS.map((column) => column.key);
     const row_of = (value: string | null) => Object.fromEntries(keys.map((key) => [key, value]));
     // The store has every row while the grid still waits for its page.
-    store.loadPage(
-      SHEET,
-      { start: 0, columns: [{ start: 0, end: keys.length, keys }], rows: new Array(rows).fill(row_of(null)) },
-    );
+    store.loadPage(SHEET, {
+      start: 0,
+      columns: [{ start: 0, end: keys.length, keys }],
+      rows: new Array(rows).fill(row_of(null)),
+    });
     store.resetRangeMutationAllocationStats();
     const outcome = store.applyTransaction({ patches: operations });
     if (outcome.status !== "applied") {

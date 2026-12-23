@@ -98,7 +98,11 @@ function partly_loaded_grid(mode: "paged" | "dense") {
   const { store } = grid;
   if (!(store instanceof SheetwriteStore)) throw new Error("the grid made another store");
   const load = (start: number, end: number) =>
-    store.loadPage("s", { start, columns: [{ start: 0, end: 2, keys: KEYS }], rows: rows.slice(start, end) });
+    store.loadPage("s", {
+      start,
+      columns: [{ start: 0, end: 2, keys: KEYS }],
+      rows: rows.slice(start, end),
+    });
   load(0, LOADED_ROWS);
 
   const sent: DocumentOp[] = [];
@@ -137,7 +141,11 @@ function shown_cells(store: SheetwriteStore) {
 
 function with_server<T>(sent: readonly DocumentOp[], read: (server: SheetwriteStore) => T): T {
   const server = new SheetwriteStore(workbook());
-  server.loadPage("s", { start: 0, columns: [{ start: 0, end: 2, keys: KEYS }], rows: server_rows() });
+  server.loadPage("s", {
+    start: 0,
+    columns: [{ start: 0, end: 2, keys: KEYS }],
+    rows: server_rows(),
+  });
   for (const patch of sent) {
     expect(server.applyTransaction({ patches: [patch] }).status).toBe("applied");
   }

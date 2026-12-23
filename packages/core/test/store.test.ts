@@ -772,7 +772,11 @@ describe("SheetwriteStore", () => {
 describe("datasource row hydration", () => {
   it("keeps empty numeric cells and boolean text cells during page hydration", () => {
     const store = new SheetwriteStore(makeWorkbook(5));
-    store.loadPage("s1", { start: 0, columns: ALL_SOURCE_COLUMN_BANDS, rows: [{ name: true, amount: null, city: false }] });
+    store.loadPage("s1", {
+      start: 0,
+      columns: ALL_SOURCE_COLUMN_BANDS,
+      rows: [{ name: true, amount: null, city: false }],
+    });
 
     expect(store.getCell(addr(0, 0)).resolved).toBe(true);
     expect(store.getCell(addr(0, 1)).resolved).toBeNull();
@@ -943,10 +947,14 @@ describe("range-native mutations", () => {
 describe("paged datasource storage", () => {
   it("hydrates pages without overwriting dirty or revision-protected rich cells", () => {
     const store = paged_store(4, { chunkRows: 4, cacheBytes: 1_000_000 });
-    store.loadPage("s1", { start: 0, columns: ALL_SOURCE_COLUMN_BANDS, rows: [
-      { name: "source zero", amount: 1, city: "A" },
-      { name: "source target", amount: 2, city: "B" },
-    ] });
+    store.loadPage("s1", {
+      start: 0,
+      columns: ALL_SOURCE_COLUMN_BANDS,
+      rows: [
+        { name: "source zero", amount: 1, city: "A" },
+        { name: "source target", amount: 2, city: "B" },
+      ],
+    });
     const literal: DocumentOp = set_literal(addr(0, 0), "local literal", { bold: true });
     const formula: DocumentOp = set_formula(addr(0, 1), "=40+2", { italic: true });
     const reference: DocumentOp = set_formula(addr(0, 2), "=A2", { underline: true });
@@ -956,10 +964,14 @@ describe("paged datasource storage", () => {
     const revision_addresses = new Set<object>();
     store.loadPage(
       "s1",
-      { start: 0, columns: ALL_SOURCE_COLUMN_BANDS, rows: [
-        { name: "stale literal", amount: 3, city: "stale ref" },
-        { name: "server target", amount: 4, city: "server" },
-      ] },
+      {
+        start: 0,
+        columns: ALL_SOURCE_COLUMN_BANDS,
+        rows: [
+          { name: "stale literal", amount: 3, city: "stale ref" },
+          { name: "server target", amount: 4, city: "server" },
+        ],
+      },
       (address) => {
         revision_addresses.add(address);
         return address.row === 0 && address.col === 0;
@@ -986,16 +998,17 @@ describe("paged datasource storage", () => {
 
   it("hydrates disjoint bands without marking the physical holes in their bounding rectangle", () => {
     const store = paged_store(4, { chunkRows: 2, cacheBytes: 1_000_000 });
-    store.loadPage(
-      "s1",
-      { start: 0, columns: [
+    store.loadPage("s1", {
+      start: 0,
+      columns: [
         { start: 0, end: 1, keys: ["name"] },
         { start: 2, end: 3, keys: ["city"] },
-      ], rows: [
+      ],
+      rows: [
         { name: "alpha", city: "A" },
         { name: "beta", city: null },
-      ] },
-    );
+      ],
+    });
 
     expect(store.areColumnsFullyLoaded("s1", 0, 2, [0])).toBe(true);
     expect(store.areColumnsFullyLoaded("s1", 0, 2, [2])).toBe(true);
@@ -1034,39 +1047,53 @@ describe("paged datasource storage", () => {
     };
 
     expect(() =>
-      store.loadPage("s1", { start: 0, columns: ALL_SOURCE_COLUMN_BANDS, rows: [{ name: "missing", amount: 1 }] }),
+      store.loadPage("s1", {
+        start: 0,
+        columns: ALL_SOURCE_COLUMN_BANDS,
+        rows: [{ name: "missing", amount: 1 }],
+      }),
     ).toThrow(Error);
     expect_row_unloaded(0);
 
     expect(() =>
-      store.loadPage("s1", { start: 1, columns: NAME_SOURCE_COLUMN_BAND, rows: [{ name: "extra", amount: null }] }),
+      store.loadPage("s1", {
+        start: 1,
+        columns: NAME_SOURCE_COLUMN_BAND,
+        rows: [{ name: "extra", amount: null }],
+      }),
     ).toThrow(Error);
     expect_row_unloaded(1);
 
     expect(() =>
-      store.loadPage(
-        "s1",
-        { start: 2, columns: [
+      store.loadPage("s1", {
+        start: 2,
+        columns: [
           { start: 2, end: 3, keys: ["city"] },
           { start: 0, end: 1, keys: ["name"] },
-        ], rows: [{ name: "reordered", city: "C" }] },
-      ),
+        ],
+        rows: [{ name: "reordered", city: "C" }],
+      }),
     ).toThrow(Error);
     expect_row_unloaded(2);
 
     expect(() =>
-      store.loadPage("s1", { start: 2, columns: [{ start: 0, end: 1, keys: ["city"] }], rows: [{ city: "wrong-position" }] }),
+      store.loadPage("s1", {
+        start: 2,
+        columns: [{ start: 0, end: 1, keys: ["city"] }],
+        rows: [{ city: "wrong-position" }],
+      }),
     ).toThrow(Error);
     expect_row_unloaded(2);
 
     expect(() =>
-      store.loadPage(
-        "s1",
-        { start: 3, columns: [
+      store.loadPage("s1", {
+        start: 3,
+        columns: [
           { start: 0, end: 2, keys: ["name", "amount"] },
           { start: 1, end: 3, keys: ["amount", "city"] },
-        ], rows: [{ name: "overlap", amount: 3, city: "D" }] },
-      ),
+        ],
+        rows: [{ name: "overlap", amount: 3, city: "D" }],
+      }),
     ).toThrow(Error);
     expect_row_unloaded(3);
     expect(store.queryCapability("s1")).toEqual({
@@ -1079,10 +1106,11 @@ describe("paged datasource storage", () => {
 
   it("keeps whole-sheet reads and unloaded formula dependencies incomplete after a partial page", () => {
     const store = paged_store(2, { chunkRows: 2, cacheBytes: 1_000_000 });
-    store.loadPage(
-      "s1",
-      { start: 0, columns: [{ start: 1, end: 2, keys: ["amount"] }], rows: [{ amount: 10 }, { amount: null }] },
-    );
+    store.loadPage("s1", {
+      start: 0,
+      columns: [{ start: 1, end: 2, keys: ["amount"] }],
+      rows: [{ amount: 10 }, { amount: null }],
+    });
 
     expect(store.areColumnsFullyLoaded("s1", 0, 2, [1])).toBe(true);
     expect(store.areColumnsFullyLoaded("s1", 0, 2, [0, 1, 2])).toBe(false);
@@ -1125,12 +1153,16 @@ describe("paged datasource storage", () => {
       maxTransferredArrayLength: 0,
     });
 
-    store.loadPage("s1", { start: 0, columns: ALL_SOURCE_COLUMN_BANDS, rows: [
-      { name: "a", amount: 1, city: "A" },
-      { name: "b", amount: 2, city: "B" },
-      { name: "c", amount: 3, city: "C" },
-      { name: "d", amount: 4, city: "D" },
-    ] });
+    store.loadPage("s1", {
+      start: 0,
+      columns: ALL_SOURCE_COLUMN_BANDS,
+      rows: [
+        { name: "a", amount: 1, city: "A" },
+        { name: "b", amount: 2, city: "B" },
+        { name: "c", amount: 3, city: "C" },
+        { name: "d", amount: 4, city: "D" },
+      ],
+    });
     store.resetRangeMutationAllocationStats();
     expect(
       store.applyTransaction({
@@ -1236,7 +1268,11 @@ describe("paged datasource storage", () => {
     expect(store.getCellLoadState(addr(0, 2))).toBe("local-edit");
     expect(store.getCellLoadState(addr(1, 2))).toBe("local-edit");
 
-    store.loadPage("s1", { start: 5000, columns: ALL_SOURCE_COLUMN_BANDS, rows: [{ name: null, amount: 41, city: null }] });
+    store.loadPage("s1", {
+      start: 5000,
+      columns: ALL_SOURCE_COLUMN_BANDS,
+      rows: [{ name: null, amount: 41, city: null }],
+    });
     expect(store.getCell(addr(0, 2)).resolved).toBe(42);
     expect(store.getCell(addr(1, 2)).resolved).toBe(41);
     expect(store.getCellLoadState(addr(0, 2))).toBe("local-edit");

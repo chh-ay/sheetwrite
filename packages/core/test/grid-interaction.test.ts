@@ -123,10 +123,11 @@ describe("paged formula closures and residency", () => {
         const store = grid.store;
         if (!(store instanceof SheetwriteStore)) throw new Error("expected public paged store");
         // Only the off-screen dependency is missing, not the source formula.
-        store.loadPage(
-          "s1",
-          { start: root_row, columns: [{ start: 0, end: 1, keys: ["c0"] }], rows: [{ c0: { kind: "formula", src: "=T901+1" } }] },
-        );
+        store.loadPage("s1", {
+          start: root_row,
+          columns: [{ start: 0, end: 1, keys: ["c0"] }],
+          rows: [{ c0: { kind: "formula", src: "=T901+1" } }],
+        });
         const scroller = scrollerOf(host);
         scroller.scrollTop = 200 * DEFAULT_THEME.rowHeight;
         scroller.dispatchEvent(new Event("scroll"));
@@ -181,7 +182,11 @@ describe("paged formula closures and residency", () => {
     const { grid, store } = mount_paged_name_column();
     try {
       const columns = [{ start: 0, end: 1, keys: ["name"] }];
-      store.loadPage("s1", { start: 0, columns, rows: [{ name: { kind: "formula", src: "=A901+1" } }] });
+      store.loadPage("s1", {
+        start: 0,
+        columns,
+        rows: [{ name: { kind: "formula", src: "=A901+1" } }],
+      });
       store.loadPage("s1", { start: 900, columns, rows: [{ name: 41 }] });
       grid.setOverscan(1);
       for (const row of [400, 500, 600, 700]) {
