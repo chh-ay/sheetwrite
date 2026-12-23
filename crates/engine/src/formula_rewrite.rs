@@ -82,10 +82,19 @@ pub fn formula_after_edit(
     on_edited_sheet: bool,
     edits: &[u32],
 ) -> String {
-    let Some(shifts) = shifts_from(edits) else {
-        return source.to_owned();
-    };
+    shifts_from(edits).map_or_else(
+        || source.to_owned(),
+        |shifts| formula_after_shifts(source, edited_sheet, on_edited_sheet, &shifts),
+    )
+}
 
+/// [`formula_after_edit`] for edits that are read already.
+pub(crate) fn formula_after_shifts(
+    source: &str,
+    edited_sheet: &str,
+    on_edited_sheet: bool,
+    shifts: &[Shift],
+) -> String {
     let edited_key = sheet_name_key(edited_sheet);
 
     rewrite_references(source, &mut |reference, on_sheet| {
@@ -96,13 +105,25 @@ pub fn formula_after_edit(
         };
 
         if follows {
-            for &shift in &shifts {
+            for &shift in shifts {
                 follow_shift(reference, shift);
             }
         }
 
         WrittenSheet::AsBefore
     })
+}
+
+/// The edits of rows and columns that [`formula_after_edit`] gets as numbers.
+/// `None` when one of them can't exist, or edits only a part of the lines.
+#[must_use]
+pub fn line_edits(edits: &[u32]) -> Option<Vec<LineShift>> {
+    let shifts = shifts_from(edits)?.into_iter();
+    let lines = shifts.map(|shift| match shift {
+        Shift::Lines(edit) => Some(edit),
+        Shift::Part(_) | Shift::Cut(_) => None,
+    });
+    lines.collect()
 }
 
 /// The edits that [`formula_after_edit`] gets as numbers; `None` when one of

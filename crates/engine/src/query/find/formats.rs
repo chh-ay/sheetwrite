@@ -1,17 +1,13 @@
 //! The number formats and locales of a Find session: the text a formatted
 //! number shows, which Find compares in place of the number's own text. The
-//! host passes them for each searched sheet ([`CellStore::find_texts_formats`])
+//! host passes them for each searched sheet ([`FindSession::set_formats`])
 //! before a search, in the style ids the cells carry and each column's own
 //! format and locale, and again when any of them changes.
 
 use super::*;
 use crate::eval::number_locale::{formula_bar_shows, locale_of, NumberLocales, LOCALE_FIELDS};
-use std::cell::RefCell;
 
 thread_local! {
-    /// The formats of each sheet of the Find session, which a workbook
-    /// search reads in turn; none while the find bar is closed.
-    static FIND_FORMATS: RefCell<Vec<FindFormats>> = const { RefCell::new(Vec::new()) };
     /// The tables passed so far, which numbers each table.
     static GENERATIONS: Cell<u64> = const { Cell::new(0) };
 }
@@ -19,8 +15,6 @@ thread_local! {
 /// What a formatted number of the searched sheet shows, by its style id and
 /// column.
 pub(crate) struct FindFormats {
-    /// The store's address, and the sheet.
-    store: usize,
     sheet: SheetHandle,
     generation: u64,
     locales: NumberLocales,
@@ -61,9 +55,9 @@ pub struct FormatTable {
 }
 
 impl FindFormats {
-    /// The formats of `sheet` of `store`, or `None` when an index points
-    /// past its table or the locale table is not whole.
-    pub(crate) fn new(store: &CellStore, sheet: SheetHandle, table: FormatTable) -> Option<Self> {
+    /// The formats of `sheet`, or `None` when an index points past its table
+    /// or the locale table is not whole.
+    pub(crate) fn new(sheet: SheetHandle, table: FormatTable) -> Option<Self> {
         let (rows, rest) = table.locales.as_chunks::<LOCALE_FIELDS>();
         if !rest.is_empty() {
             return None;
@@ -107,7 +101,6 @@ impl FindFormats {
         let generation = GENERATIONS.get() + 1;
         GENERATIONS.set(generation);
         Some(Self {
-            store: std::ptr::from_ref(store).addr(),
             sheet,
             generation,
             locales: NumberLocales::new(locales),
@@ -123,7 +116,7 @@ impl FindFormats {
         })
     }
 
-    /// Numbers the table: every [`CellStore::find_texts_formats`] call gives
+    /// Numbers the table: every [`FindSession::set_formats`] call gives
     /// a new one, so texts kept from an earlier table can tell they are stale.
     pub(super) const fn generation(&self) -> u64 {
         self.generation
@@ -273,19 +266,21 @@ const fn is_general(code: &str) -> bool {
     code.is_empty() || code.eq_ignore_ascii_case("general")
 }
 
-/// The text family's body of [`CellStore::find_texts_formats`]: reading
+/// The text family's body of [`FindSession::set_formats`]: reading
 /// the locales and the codes, and replacing the sheet's table, is its code
 /// too. Whether the table was whole and is set.
 #[inline(never)]
-fn find_formats_family(store: &CellStore, sheet: SheetHandle, table: FormatTable) -> bool {
-    let Some(formats) = FindFormats::new(store, sheet, table) else {
+fn find_formats_family(
+    tables: &mut Vec<FindFormats>,
+    sheet: SheetHandle,
+    table: FormatTable,
+) -> bool {
+    let Some(formats) = FindFormats::new(sheet, table) else {
         return false;
     };
-    FIND_FORMATS.with_borrow_mut(|tables| {
-        // One store searches at a time: another's tables are stale.
-        tables.retain(|kept| kept.store == formats.store && kept.sheet != formats.sheet);
-        tables.push(formats);
-    });
+
+    tables.retain(|kept| kept.sheet != sheet);
+    tables.push(formats);
     true
 }
 
@@ -317,51 +312,18 @@ pub(crate) enum FormattedText {
     Filled,
 }
 
-/// Calls `read` with the formats of `sheet` of `store`, or `None` when the
-/// host has passed none for them.
-pub(super) fn with_find_formats<R>(
-    store: &CellStore,
-    sheet: SheetHandle,
-    read: impl FnOnce(Option<&FindFormats>) -> R,
-) -> R {
-    let address = std::ptr::from_ref(store).addr();
-    FIND_FORMATS.with_borrow(|tables| {
-        read(
-            tables
-                .iter()
-                .find(|table| table.store == address && table.sheet == sheet),
-        )
-    })
+/// The formats of `sheet`, or `None` when the host has passed none.
+pub(super) fn formats_of(tables: &[FindFormats], sheet: SheetHandle) -> Option<&FindFormats> {
+    tables.iter().find(|table| table.sheet == sheet)
 }
 
-/// Drops the formats of every sheet, as the find bar closes.
-pub(super) fn clear_find_formats() {
-    let tables = FIND_FORMATS.take();
-    // Tables are set only while the text family is resident, whose code
-    // drops them.
-    if !tables.is_empty() {
-        find_formats_drop_family(tables);
-    }
-}
-
-/// Drops `tables`: the text family's code, so the primary module carries
-/// none of their drop glue.
-#[inline(never)]
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "taking the tables by value is what drops them here"
-)]
-fn find_formats_drop_family(tables: Vec<FindFormats>) {
-    _ = tables;
-}
-
-impl CellStore {
+impl FindSession {
     #[expect(
         clippy::too_many_arguments,
         reason = "takes its JavaScript export's flat arguments"
     )]
-    pub fn find_texts_formats(
-        &self,
+    pub fn set_formats(
+        &mut self,
         sheet: u32,
         locales: Vec<String>,
         codes: Vec<String>,
@@ -381,7 +343,7 @@ impl CellStore {
         // A table of General alone formats nothing: with no table set, none
         // is kept or dropped, and the text family isn't needed.
         let formats_any = table.codes.iter().any(|code| !is_general(code));
-        if !formats_any && FIND_FORMATS.with_borrow(Vec::is_empty) {
+        if !formats_any && self.formats.is_empty() {
             return true;
         }
         // The formatter and the table are the text family's code: a table
@@ -390,7 +352,7 @@ impl CellStore {
         if formats_any && !crate::families::is_resident(crate::families::Module::Text) {
             return false;
         }
-        find_formats_family(self, SheetHandle::from_raw(sheet), table)
+        find_formats_family(&mut self.formats, SheetHandle::from_raw(sheet), table)
     }
 }
 

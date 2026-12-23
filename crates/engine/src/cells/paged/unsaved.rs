@@ -1,0 +1,73 @@
+//! The unsaved cells of a sheet, kept before an edit so that a refused one leaves
+//! the same cells unsaved.
+
+use rustc_hash::FxHashSet;
+
+use super::{PagedStorage, SourceCell};
+use crate::convert::{u32_from_usize, usize_from_u32};
+
+/// The revision of cells that a rollback writes. They need no room, since the edit it
+/// takes back wrote them, and [`PagedStorage::restore_unsaved`] then replaces it.
+pub(crate) const TAKEN_BACK: u64 = u64::MAX - 1;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct UnsavedCell {
+    row: u32,
+    column: u32,
+    /// The edit that the host confirms once it is saved.
+    revision: u64,
+}
+
+impl PagedStorage {
+    /// How many more cells an edit with `revision` may leave unsaved.
+    pub(super) const fn room_for(&self, revision: u64) -> usize {
+        if self.local || revision == TAKEN_BACK {
+            return usize::MAX;
+        }
+
+        self.max_dirty_cells.saturating_sub(self.dirty_cells())
+    }
+
+    pub(in crate::cells) fn can_dirty_cell(
+        &self,
+        row: usize,
+        column: usize,
+        revision: u64,
+    ) -> bool {
+        self.is_dirty(row, column) || self.room_for(revision) > 0
+    }
+
+    pub(in crate::cells) fn unsaved_cells(&self) -> Vec<UnsavedCell> {
+        self.live_slots()
+            .map(|slot| {
+                let (row, column) = self.slot_cell(slot);
+                UnsavedCell {
+                    row: u32_from_usize(row),
+                    column: u32_from_usize(column),
+                    revision: slot.revision,
+                }
+            })
+            .collect()
+    }
+
+    /// Makes `before` the unsaved cells. The cells hold what they held then.
+    pub(in crate::cells) fn restore_unsaved(&mut self, before: &[UnsavedCell]) {
+        let kept: FxHashSet<(u32, u32)> =
+            before.iter().map(|cell| (cell.row, cell.column)).collect();
+        let edited_since: Vec<(usize, usize)> = self
+            .unsaved_places()
+            .filter(|&(row, column)| !kept.contains(&(u32_from_usize(row), u32_from_usize(column))))
+            .collect();
+        for (row, column) in edited_since {
+            self.mark_clean(row, column);
+        }
+
+        for cell in before {
+            let (row, column) = (usize_from_u32(cell.row), usize_from_u32(cell.column));
+            let held = self.read(row, column);
+            let source = SourceCell::new(held.kind, held.payload, held.style);
+            let is_unsaved = self.write_dirty(row, column, source, cell.revision);
+            debug_assert!(is_unsaved, "there was room for the cell before the edit");
+        }
+    }
+}

@@ -339,6 +339,7 @@ export const REMOVED_API_PAGES: Readonly<Record<string, string>> = {
   "/docs/api/core/parse-cell-literal-input/": "/docs/api/core/parse-cell-entry/",
   "/docs/api/core/parse-csv/": "/docs/api/core/preview-csv/",
   "/docs/api/core/parse-currency-input/": "/docs/api/core/parse-cell-entry/",
+  "/docs/api/core/parse-date-input/": "/docs/api/core/parse-cell-entry/",
   "/docs/api/core/ref-cycle/": "/docs/api/core/store/",
   "/docs/api/core/revision-adapter/": "/docs/api/core-history/history-storage-adapter/",
   "/docs/api/core/revision-coordinator-event/": "/docs/api/core-history/history-archive/",

@@ -1,4 +1,4 @@
-use super::{read_entry, Conventions, DateOrder, Entry, EntryFormat};
+use super::{read_any, read_entry, read_iso_date, Conventions, DateOrder, Entry, EntryFormat};
 
 pub(crate) fn us() -> Conventions {
     Conventions::us()
@@ -307,4 +307,69 @@ fn a_locale_reads_the_sign_of_its_currency() {
     for (currency, text) in [("", "£5"), ("", "¤5"), ("£", "¤5"), ("kr", "5 kronor")] {
         assert_eq!(read_entry(text, &with(us(), currency)), None, "{text:?}");
     }
+}
+
+/// Texts of few characters that can stand in a number, an amount or a date,
+/// in an order that a small generator gives.
+fn generated_texts(count: usize) -> Vec<String> {
+    const PARTS: [&str; 16] = [
+        "0", "1", "9", "12", "123", "000", "2024", "1899", ",", ",", ".", "-", "$", "-", ":", " ",
+    ];
+    let mut state = 7_u32;
+    let mut next = |limit: usize| {
+        state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        usize::try_from(state >> 16).unwrap_or(0) % limit
+    };
+
+    (0..count)
+        .map(|_| {
+            let parts = 1 + next(7);
+            (0..parts).map(|_| PARTS[next(PARTS.len())]).collect()
+        })
+        .collect()
+}
+
+/// Reading directly is only faster: each result is what the long way gives.
+#[test]
+fn common_texts_read_the_same_either_way() {
+    let conventions = us();
+    let mut common = 0;
+    let mut check = |text: &str| {
+        let direct = conventions
+            .read_common(text)
+            .or_else(|| super::iso_date_and_time(text, b' '));
+        if direct.is_some() {
+            common += 1;
+            assert_eq!(direct, read_any(text, &conventions), "{text:?}");
+        }
+    };
+
+    for text in generated_texts(300_000) {
+        check(&text);
+    }
+    for number in 0..100_000_u32 {
+        check(&format!("-${}.{:02}", number * 7, number % 100));
+        check(&format!("{}.{number}", number % 991));
+        check(&format!(
+            "{},{:03}.{}",
+            1 + number % 999,
+            number % 1000,
+            number % 10
+        ));
+        check(&format!(
+            "{}-{:02}-{:02} {:02}:{:02}:{:02}",
+            1895 + number % 200,
+            number % 14,
+            number % 33,
+            number % 25,
+            number % 61,
+            number % 62,
+        ));
+    }
+
+    assert!(common > 300_000, "{common} common texts");
+    assert_eq!(
+        read_iso_date("2026-01-15T09:30:15"),
+        read_any("2026-01-15 09:30:15", &conventions),
+    );
 }

@@ -16,7 +16,7 @@ import {
 import { cellCount, operationPieces, type RangePiece, wholeRange } from "./range-pieces.js";
 import { decodeRestoreBlock } from "./restore-block.js";
 import { cellRange, normalizedRange, rangesIntersect, SHEET_LAST } from "./store/ranges.js";
-import type { Range } from "./types/coordinates.js";
+import type { CellAddress, Range } from "./types/coordinates.js";
 import type { DocumentOp } from "./types/document.js";
 import type { Store } from "./types/store.js";
 
@@ -135,8 +135,9 @@ function spared_operation(
 }
 
 /**
- * A cell that others wrote and that `operation` can't spare. The sheet still
- * shows it where it is before the `earlier` operations of the step.
+ * The first cell in reading order that others wrote and that `operation` can't
+ * spare: the same refusal names the same cell, however the areas are split. The
+ * sheet still shows it where it is before the `earlier` operations of the step.
  */
 function blocking_cell(
   store: Store,
@@ -144,18 +145,32 @@ function blocking_cell(
   earlier: readonly DocumentOp[],
   operation: DocumentOp,
 ): string | null {
+  let first: FilledCell | null = null;
+
   for (const range of written) {
-    for (const { sheet, name, row, col } of filled_cells(store, range)) {
-      const cell = cellRange({ sheet, row, col });
-      const then = earlier.reduce<readonly Range[]>(areasAfter, [cell]);
-      if (not_spared(then, operation).length > 0) return `${name}!${cellA1(row, col)}`;
+    // The areas of one sheet follow each other.
+    if (first && first.sheet !== range.sheet) break;
+
+    for (const cell of filled_cells(store, range)) {
+      if (first && !is_before(cell, first)) break;
+
+      const then = earlier.reduce<readonly Range[]>(areasAfter, [cellRange(cell)]);
+      if (not_spared(then, operation).length > 0) first = cell;
     }
   }
 
-  return null;
+  return first && `${first.name}!${cellA1(first.row, first.col)}`;
 }
 
-function* filled_cells(store: Store, { sheet, start, end }: Range) {
+interface FilledCell extends CellAddress {
+  /** Of the sheet. */
+  readonly name: string;
+}
+
+const is_before = (a: CellAddress, b: CellAddress) =>
+  a.row < b.row || (a.row === b.row && a.col < b.col);
+
+function* filled_cells(store: Store, { sheet, start, end }: Range): Generator<FilledCell> {
   const meta = store.getWorkbook().sheets.find(({ id }) => id === sheet);
   if (!meta) return;
 

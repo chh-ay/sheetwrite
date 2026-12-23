@@ -166,11 +166,24 @@ instance again:
 - Every store on that instance throws `engine-failed` from `applyTransaction`, `recalculateVolatile` and `loadPage`. `isSheetwriteReady()` returns `false`.
 - A trap while `releaseEngineMemory()` prepares its copy also stops the engine, because the trap can come from the live instance.
 
+One grid can also stop alone. When an edit is refused and Sheetwrite can't take
+back the part it already applied, only the grid of that workbook emits
+`engine-failed`, and only its store throws it. The message names the reason, and
+`cause` holds the error. `isSheetwriteReady()` stays `true` and other grids go on.
+Neither the refused edit nor any part of it was sent to your data source or to
+other people.
+
 To continue, destroy the grid, call `initSheetwrite()` again and create a new
 grid from a document that you saved, for example through persistence or sync.
 The restart uses the same compiled module and does not download it again. Do
 not read the failed grid or store to get the document: its engine state is not
 reliable.
+
+Edits that were applied before the failure but not saved yet are not lost if
+your app has them outside the engine:
+
+- **With `SyncCoordinator`**, `sync.pendingCommits()` still returns them after the failure. With a `pendingStorage`, a new coordinator for the same document restores and sends them; see [Durable pending commits](/docs/features/collaboration/#durable-pending-commits). Without one, keep the result before you dispose the coordinator.
+- **With your own saving**, use the operations from the `change` events that your server has not confirmed.
 
 ```ts prelude="wasm" partial="requires surrounding host state" title="Restart after an engine failure"
 import {

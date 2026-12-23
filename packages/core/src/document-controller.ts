@@ -36,11 +36,14 @@ import { type CapturedInverse, HistoryCells, type InversePart } from "./history-
 import { itemsOf, PeerItems, type StepItem } from "./history-items.js";
 import {
   type HistoryAction,
+  type HistoryDirection,
   type HistoryResourceStats,
   type HistoryStep,
   historyStepName,
   materializeHistoryAction,
-  UndoManager,
+  StepHistory,
+  type StepNumber,
+  type StepRefusal,
 } from "./history.js";
 import { cloneCellHyperlink } from "./hyperlink.js";
 import { formulaNameKey } from "./name-key.js";
@@ -96,7 +99,7 @@ import type {
 } from "./types/transaction.js";
 
 export interface ReportedStep extends Pick<HistoryStep, "name" | "shortened"> {
-  readonly direction: "undo" | "redo";
+  readonly direction: HistoryDirection;
   /** How many cells it left alone, because someone else has written them since. */
   readonly spared: number;
 }
@@ -124,17 +127,20 @@ export interface DocumentControllerOptions {
   trustedResourceCallbacks?: true;
 }
 
-/** Whether undo of `step` is refused for good: it is too large, or refused twice for the same reason. */
-function never_applies(issue: MutationIssue, step: HistoryStep): boolean {
-  return (
-    is_too_large(issue) || (issue.kind === "invalid-operation" && issue.message === step.refusal)
-  );
+function refusal_of(issue: MutationIssue): StepRefusal {
+  const reason = issue.message;
+  if (is_too_large(issue)) return { reason, nextTry: "never-works" };
+  return { reason, nextTry: issue.kind === "invalid-operation" ? "may-work" : "can-work" };
 }
 
 export class DocumentController {
-  private readonly history = new UndoManager();
+  private readonly history = new StepHistory();
   /** The undo or redo that applies now. */
-  private applying_history: (HistoryStep & { readonly direction: "undo" | "redo" }) | null = null;
+  private applying_history: {
+    readonly step: HistoryStep;
+    /** What leads back, when others wrote since the step was made. */
+    way_back: HistoryAction | null;
+  } | null = null;
   private readonly transaction_resource_limits: Readonly<TransactionResourceLimits>;
 
   constructor(private readonly options: DocumentControllerOptions) {
@@ -236,14 +242,14 @@ export class DocumentController {
    * Commit `input` as one undoable transaction. `join`, the {@link historyJoin} taken right after the commit before it,
    * records this one in that commit's undo step instead of a step of its
    * own; anything between the two makes it a step of its own (see
-   * `UndoManager.push`). Grid-internal: it is not reachable from
+   * `StepHistory.push`). Grid-internal: it is not reachable from
    * `applyTransaction`.
    */
   commit(
     input: DocumentOp[],
     reason: CommitReason,
     admitted?: AdmittedTransactionResources,
-    join?: object | null,
+    join?: StepNumber | null,
   ): ApplyTransactionResult {
     const atomic = isAtomicBatch(input);
     const limits = atomic
@@ -295,7 +301,7 @@ export class DocumentController {
 
     if (this.applying_history) {
       // After others wrote, only what this step replaces now leads back to the same document.
-      const replaced = this.applying_history.othersWrote ? this.inverses("undo") : undefined;
+      const replaced = this.applying_history.step.othersWrote ? this.inverses("undo") : undefined;
       let outcome: ApplyTransactionResult;
 
       try {
@@ -314,7 +320,7 @@ export class DocumentController {
       const opposite = outcome.status === "applied" && replaced?.take(outcome.transaction.patches);
       if (!opposite) replaced?.dispose();
       else if (opposite.unread.length > 0) disposeParts(opposite.action);
-      else this.history.replaceOpposite(this.applying_history.direction, opposite.action);
+      else this.applying_history.way_back = opposite.action;
 
       return outcome;
     }
@@ -371,11 +377,11 @@ export class DocumentController {
     return this.history.canUndo;
   }
 
-  get lastUndo(): object | null {
+  get lastUndo(): StepNumber | null {
     return this.history.lastUndo;
   }
 
-  get historyJoin(): object | null {
+  get historyJoin(): StepNumber | null {
     return this.history.joinToken;
   }
 
@@ -384,41 +390,40 @@ export class DocumentController {
   }
 
   undo(): void {
-    const step = this.history.undo();
+    this.apply_step("undo");
+  }
+
+  redo(): void {
+    this.apply_step("redo");
+  }
+
+  private apply_step(direction: HistoryDirection): void {
+    const step = this.history.take(direction);
     if (!step) return;
-    if (step.givenUp) return this.report_given_up(step, "undo");
-
-    const left = this.spare_others_cells(step, "undo");
-    if (!left) return;
-    if (left.action.length === 0) return this.report_empty_step(left, "undo");
-
-    let outcome: ApplyTransactionResult | null;
+    if (step.givenUp) return this.report_given_up(step, direction);
 
     try {
-      outcome = this.apply_history_patches(left, "undo");
+      const left = this.spare_others_cells(step, direction);
+      if (!left) return;
+
+      if (left.action.length === 0) {
+        this.history.applied(left.spared ? [] : null, null);
+        this.report_empty_step(left, direction);
+        return;
+      }
+
+      this.apply_history_patches(left, direction);
     } catch (error) {
-      this.history.restoreUndo();
+      this.history.failed();
       throw error;
     }
-
-    if (outcome?.status === "applied") {
-      if (left.spared) this.history.spare("undo", left.action);
-      return;
-    }
-
-    // A step that can apply later stays: it holds the only copy of what it restores. One that never
-    // applies would block every step before it.
-    const issue = outcome?.status === "rejected" ? outcome.issues[0] : undefined;
-    if (issue && never_applies(issue, left)) this.history.giveUpUndone();
-    else if (issue) this.history.refuseUndo(issue.message);
-    else this.history.restoreUndo();
   }
 
   /**
    * The step without the cells that others wrote since. Null when it can't
    * leave them alone: the step then waits until the cell is empty.
    */
-  private spare_others_cells(step: HistoryStep, direction: "undo" | "redo"): HistoryStep | null {
+  private spare_others_cells(step: HistoryStep, direction: HistoryDirection): HistoryStep | null {
     if (!step.othersCells?.length) return step;
 
     const { store } = this.options;
@@ -427,10 +432,7 @@ export class DocumentController {
       spared,
       blockedBy: blocked_by,
     } = spareOthersCells(store, step.action, step.othersCells);
-    if (!blocked_by) {
-      if (action.length === 0) this.history.spare(direction, action);
-      return { ...step, action, spared };
-    }
+    if (!blocked_by) return { ...step, action, spared };
 
     const done = direction === "undo" ? "undone" : "redone";
     const message = `"${step.name}" can't be ${done} while ${blocked_by} holds what someone else wrote.`;
@@ -441,54 +443,24 @@ export class DocumentController {
       message,
     };
 
-    if (direction === "redo") this.history.restoreRedo();
-    else if (never_applies(issue, step)) {
-      this.options.onMutationRejected([this.with_note(issue)]);
-      this.history.giveUpUndone();
-      return null;
-    } else this.history.refuseUndo(message);
-
-    this.options.onMutationRejected([issue]);
+    const reported = this.with_undo_note(issue);
+    this.history.refused(refusal_of(issue));
+    this.options.onMutationRejected([reported]);
     return null;
   }
 
-  /** Adds to the refusal of an undo that the step is given up with it. */
+  /** Adds to the refusal of a step that it is given up with it. */
   private with_undo_note(issue: MutationIssue): MutationIssue {
-    const step = this.applying_history;
-    const is_given_up = step?.direction === "undo" && never_applies(issue, step);
-    return is_given_up ? this.with_note(issue) : issue;
-  }
+    const after = this.history.afterRefusal(refusal_of(issue));
+    if (after === "kept") return issue;
 
-  private with_note(issue: MutationIssue): MutationIssue {
-    const change = this.history.undoneMovesCells
-      ? "This change and the ones before it"
-      : "This change";
+    const change =
+      after === "given-up-with-steps-before" ? "This change and the ones before it" : "This change";
     const message = issue.message.replace(/\.$/u, "");
     return { ...issue, message: `${message}. ${change} can no longer be undone.` };
   }
 
-  redo(): void {
-    const step = this.history.redo();
-    if (!step) return;
-    if (step.givenUp) return this.report_given_up(step, "redo");
-
-    const left = this.spare_others_cells(step, "redo");
-    if (!left) return;
-    if (left.action.length === 0) return this.report_empty_step(left, "redo");
-
-    try {
-      if (this.apply_history_patches(left, "redo")?.status !== "applied") {
-        this.history.restoreRedo();
-      } else if (left.spared) {
-        this.history.spare("redo", left.action);
-      }
-    } catch (error) {
-      this.history.restoreRedo();
-      throw error;
-    }
-  }
-
-  private report_given_up({ name }: HistoryStep, direction: "undo" | "redo"): void {
+  private report_given_up({ name }: HistoryStep, direction: HistoryDirection): void {
     const [done, others] = direction === "undo" ? ["undone", "before"] : ["redone", "after"];
     const message =
       `"${name}" can't be ${done}, because someone else moved the same cells. ` +
@@ -501,7 +473,7 @@ export class DocumentController {
 
   private report_empty_step(
     { name, shortened, spared = 0 }: HistoryStep,
-    direction: "undo" | "redo",
+    direction: HistoryDirection,
   ): void {
     this.options.onHistoryApplied([], { direction, name, shortened, spared });
   }
@@ -511,7 +483,7 @@ export class DocumentController {
   }
 
   destroy(): void {
-    this.history.clear();
+    this.history.dispose();
   }
 
   /**
@@ -519,10 +491,10 @@ export class DocumentController {
    * to redo, as Excel's Cancel in "There's already data here" takes back the
    * pivot change it asked about. Does nothing once another step came after it.
    */
-  revert(join: object): void {
+  revert(join: StepNumber): void {
     if (this.history.lastUndo !== join) return;
     this.undo();
-    if (this.history.lastRedo === join) this.history.discardUndone();
+    this.history.forgetUndone(join);
   }
 
   /** Collects what undoes a transaction while the store applies it. */
@@ -1507,11 +1479,9 @@ export class DocumentController {
     return moves;
   }
 
-  private apply_history_patches(
-    step: HistoryStep,
-    reason: "undo" | "redo",
-  ): ApplyTransactionResult | null {
-    this.applying_history = { ...step, direction: reason };
+  private apply_history_patches(step: HistoryStep, reason: HistoryDirection): void {
+    const applying = { step, way_back: null as HistoryAction | null };
+    this.applying_history = applying;
     let outcome: ApplyTransactionResult;
     const preparation = new TransactionPreparation();
     try {
@@ -1522,7 +1492,7 @@ export class DocumentController {
           return axis === "row" ? sheet?.rowCount : sheet?.columns.length;
         },
       );
-      if (patches.length === 0) return null;
+      if (patches.length === 0) return this.history.failed();
 
       const fitted = this.fit_history_patches(patches, preparation);
       outcome = this.commit(fitted.patches, reason, fitted.admitted);
@@ -1530,14 +1500,21 @@ export class DocumentController {
       preparation.dispose();
       this.applying_history = null;
     }
-    if (outcome.status !== "applied") return outcome;
+
+    if (outcome.status !== "applied") {
+      const issue = outcome.status === "rejected" ? outcome.issues[0] : undefined;
+      if (issue) this.history.refused(refusal_of(issue));
+      else this.history.failed();
+      return;
+    }
+
+    this.history.applied(step.spared ? step.action : null, applying.way_back);
     this.options.onHistoryApplied(outcome.transaction.patches, {
       direction: reason,
       name: step.name,
       shortened: step.shortened,
       spared: step.spared ?? 0,
     });
-    return outcome;
   }
 
   /** A restore can be larger than its edit: past the limits it becomes an atomic batch of `restoreBlock` pieces. */

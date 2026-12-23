@@ -49,6 +49,10 @@ impl Texts {
         self.joined.get(usize_from_u32(start)..usize_from_u32(end))
     }
 
+    pub(super) const fn byte_length(&self) -> usize {
+        self.joined.len() + size_of_val(self.ends.as_slice())
+    }
+
     pub(crate) fn joined(&self) -> &str {
         &self.joined
     }

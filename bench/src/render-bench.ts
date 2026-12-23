@@ -20,7 +20,7 @@ import {
   prepareMergeIndex,
   resetMergeIndexResourceStatsForTest,
 } from "../../packages/core/src/canvas-paint.js";
-import { parseCellLiteralInput } from "../../packages/core/src/cell-input.js";
+import { type HostValue, readHostTexts } from "../../packages/core/src/host-data.js";
 import type { InstrumentedVisibleWindowView } from "../../packages/core/src/store/window-reader.js";
 import type { PanePaint } from "../../packages/core/src/types/render.js";
 
@@ -162,9 +162,13 @@ function ingested_value_at(dataset: ColumnarDataset, row: number, col: number): 
   const column = COLUMNS[col];
   if (!column) throw new RangeError(`benchmark column ${col} is missing`);
   const value = dataset_value_at(dataset, row, col);
-  return typeof value === "string"
-    ? parseCellLiteralInput(value, sheetwrite_column_type(column))
-    : value;
+  const read: HostValue[] = [value];
+  readHostTexts(read, sheetwrite_column_type(column));
+  const [ingested] = read;
+  if (typeof ingested === "object" && ingested !== null) {
+    throw new TypeError("the benchmark has no formulas");
+  }
+  return ingested ?? null;
 }
 
 /** Signature of the built-in renderer's frozen-pane paint hook. */

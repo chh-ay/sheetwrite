@@ -4,16 +4,17 @@ use sheetwrite_document::{
     ChangeRefusal, NewFormula, NoRoom, ScatteredCells, SheetArea, SheetId, Undo,
 };
 
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 
-const ROWS: usize = 9;
-const COLUMNS: usize = 5;
+pub(in crate::store) const ROWS: usize = 9;
+pub(in crate::store) const COLUMNS: usize = 5;
 
 /// Repeats for the same seed.
-struct Random(u64);
+pub(in crate::store) struct Random(pub(in crate::store) u64);
 
 impl Random {
-    fn below(&mut self, end: usize) -> usize {
+    pub(in crate::store) fn below(&mut self, end: usize) -> usize {
         self.0 = self
             .0
             .wrapping_mul(6_364_136_223_846_793_005)
@@ -22,11 +23,11 @@ impl Random {
     }
 }
 
-fn index(number: usize) -> u32 {
+pub(in crate::store) fn index(number: usize) -> u32 {
     u32::try_from(number).unwrap()
 }
 
-fn at(row: usize, column: usize) -> CellPos {
+pub(in crate::store) fn at(row: usize, column: usize) -> CellPos {
     CellPos {
         row: Row::new(index(row)).unwrap(),
         col: Col::new(index(column)).unwrap(),
@@ -37,7 +38,7 @@ fn sheet_id() -> SheetId {
     SheetId::new("s1").unwrap()
 }
 
-fn area(first: (usize, usize), last: (usize, usize)) -> SheetArea {
+pub(in crate::store) fn area(first: (usize, usize), last: (usize, usize)) -> SheetArea {
     SheetArea {
         sheet_id: sheet_id(),
         area: Area::new(at(first.0, first.1), at(last.0, last.1)),
@@ -45,7 +46,7 @@ fn area(first: (usize, usize), last: (usize, usize)) -> SheetArea {
 }
 
 /// `unsaved_max` makes a sheet with a data source, on which nothing is loaded.
-fn store(unsaved_max: Option<usize>) -> CellStore {
+pub(in crate::store) fn store(unsaved_max: Option<usize>) -> CellStore {
     let mut store = CellStore::new();
     let sheet = match unsaved_max {
         None => store.add_sheet(COLUMNS, ROWS),
@@ -57,7 +58,7 @@ fn store(unsaved_max: Option<usize>) -> CellStore {
     store
 }
 
-fn load_all(store: &mut CellStore) {
+pub(in crate::store) fn load_all(store: &mut CellStore) {
     store.begin_page_load();
     for row in 0..ROWS {
         for column in 0..COLUMNS {
@@ -71,7 +72,7 @@ fn load_all(store: &mut CellStore) {
 
 /// What someone can see of each cell: its content, result, style, and whether
 /// it is loaded.
-fn seen(store: &CellStore) -> Vec<String> {
+pub(in crate::store) fn seen(store: &CellStore) -> Vec<String> {
     let places = (0..ROWS).flat_map(|row| (0..COLUMNS).map(move |column| (row, column)));
     places
         .map(|(row, column)| {
@@ -340,7 +341,7 @@ fn cells_that_were_not_loaded_are_not_loaded_after_the_undo() {
     assert_eq!(store.get_cell(0, 3, 3).num(), 1.0);
     let redo = take_back(&mut store, &undo);
     assert_eq!(seen(&store), before);
-    assert!(store.paged_dirty_coordinates(0).is_empty());
+    assert!(store.unsaved_cells(SheetHandle::from_raw(0)).is_empty());
 
     take_back(&mut store, &redo);
     assert_eq!(store.get_cell(0, 4, 3).string().as_deref(), Some("a"));
@@ -357,7 +358,7 @@ fn a_clear_needs_room_only_for_filled_cells() {
         .make_changes(&[Change::ClearCells(area((0, 0), (ROWS - 1, COLUMNS - 1)))])
         .unwrap()
         .undo;
-    assert_eq!(store.paged_dirty_coordinates(0).len(), 4);
+    assert_eq!(store.unsaved_cells(SheetHandle::from_raw(0)).len(), 2);
     take_back(&mut store, &undo);
     assert_eq!(
         store.get_cell(0, 1, 1).string().as_deref(),
@@ -381,10 +382,10 @@ fn a_list_is_saved_as_one() {
         Change::ClearCells(area((0, 0), (0, 1))),
     ];
     let made = store.make_changes(&changes).unwrap();
-    assert_eq!(store.paged_dirty_coordinates(0).len(), 2 * 4);
+    assert_eq!(store.unsaved_cells(SheetHandle::from_raw(0)).len(), 4);
 
     store.acknowledge_revision(made.revision);
-    assert!(store.paged_dirty_coordinates(0).is_empty());
+    assert!(store.unsaved_cells(SheetHandle::from_raw(0)).is_empty());
 }
 
 fn colour(number: u32) -> CellBlock {
@@ -415,7 +416,7 @@ fn a_cell_that_is_not_loaded_gets_no_colour() {
         let not_loaded = ChangeRefusal::NotLoaded(area((1, 1), (1, 1)));
         assert_eq!(refused, Err(not_loaded));
         assert_eq!(seen(&store), before);
-        assert!(store.paged_dirty_coordinates(0).is_empty());
+        assert!(store.unsaved_cells(SheetHandle::from_raw(0)).is_empty());
 
         load_all(&mut store);
         let undo = store.make_changes(&changes).unwrap().undo;

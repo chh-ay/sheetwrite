@@ -101,20 +101,28 @@ pub fn range_without(
 ) -> Vec<u32> {
     let mut left = Vec::new();
     for area in areas_of(range) {
-        for piece in area.without_all(&areas_of(holes)) {
-            let (first, last) = (piece.first(), piece.last());
-            left.extend_from_slice(&[
-                first.row.index(),
-                first.col.index(),
-                last.row.index(),
-                last.col.index(),
-            ]);
-        }
+        left.extend(corners_of(area.without_all(&areas_of(holes)).into_iter()));
     }
     left
 }
 
-fn areas_of(corners: &[u32]) -> Vec<Area> {
+/// First row, first column, last row and last column of each area.
+pub(crate) fn corners_of(areas: impl Iterator<Item = Area>) -> Vec<u32> {
+    let mut corners = Vec::new();
+    for area in areas {
+        let (first, last) = (area.first(), area.last());
+        corners.extend_from_slice(&[
+            first.row.index(),
+            first.col.index(),
+            last.row.index(),
+            last.col.index(),
+        ]);
+    }
+    corners
+}
+
+/// The areas that [`corners_of`] writes. Those that can't exist are left out.
+pub(crate) fn areas_of(corners: &[u32]) -> Vec<Area> {
     let ranges = corners.as_chunks().0;
     let mut areas = Vec::with_capacity(ranges.len());
     for &[top, left, bottom, right] in ranges {
