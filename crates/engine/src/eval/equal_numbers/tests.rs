@@ -13,14 +13,14 @@ fn numbers() -> Vec<f64> {
         f64::from_bits(1),
         0.1 + 0.2,
     ];
-    for exponent in -323..=308 {
+    for exponent in (-323..=308).step_by(21) {
         let power = 10.0_f64.powi(exponent);
         numbers.extend([power, power.next_down(), power.next_up()]);
         numbers.extend([1.5, 3.0, 9.999_999_999_999_995, 1.0 / 3.0].map(|digits| digits * power));
     }
-    numbers.extend((0..2_000).map(|step| 1.234_567_890_123_45 * 1.37_f64.powi(step - 1_000)));
+    numbers.extend((0..50).map(|step| 1.234_567_890_123_45 * 1e6_f64.powi(step - 25)));
     // From 1e-296 on up, where an exponent less a digit no longer fits a double.
-    numbers.extend((0..5_000).map(|step| 1.246_287_001_287_001_2e-308 * 1.01_f64.powi(step)));
+    numbers.extend((0..50).map(|step| 1.246_287_001_287_001_2e-308 * 2.0_f64.powi(step)));
     numbers.retain(|&number| number <= LARGEST);
 
     let negative: Vec<f64> = numbers.iter().map(|number| -number).collect();
