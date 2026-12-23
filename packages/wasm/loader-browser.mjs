@@ -1,9 +1,11 @@
 import { createFamilyLoader, FAMILY_URLS } from "./families.mjs";
 import { createLoader, engineModulesOf } from "./loader-state.mjs";
+import { takePageDownload } from "./page-download.mjs";
 import init from "./pkg/sheetwrite_wasm.js";
 import {
   adoptPublishedModule,
   createInstance,
+  engineUrl,
   setFamilyHook,
 } from "./pkg/sheetwrite_wasm_factory.js";
 
@@ -58,13 +60,27 @@ function primary_source(source) {
   return modules.engine;
 }
 
-const loader = createLoader(async (source) => {
-  if (source === undefined) {
-    await init();
-    return;
+/**
+ * Runs wasm-bindgen's `initialize` with the download the page has started, or with a fetch of
+ * its own.
+ * @param {(input?: { module_or_path: unknown }) => Promise<unknown>} initialize
+ * @param {Parameters<typeof createEngine>[0]} source
+ */
+async function initialize_from(initialize, source) {
+  const response = await takePageDownload(source ?? engineUrl());
+  if (response !== undefined) {
+    try {
+      await initialize({ module_or_path: response });
+      return;
+    } catch {
+      // It broke off, for example. The fetch below tries again and reports what is wrong.
+    }
   }
-  await init({ module_or_path: primary_source(source) });
-});
+
+  await initialize(source === undefined ? undefined : { module_or_path: primary_source(source) });
+}
+
+const loader = createLoader((source) => initialize_from(init, source));
 
 export const { load, isLoaded } = loader;
 
@@ -78,7 +94,7 @@ export function createEngineFromModule(module) {
 /** Create an independently collectible engine, optionally reusing compiled code. */
 export async function createEngine(source) {
   const engine = createInstance();
-  await engine.init(source === undefined ? undefined : { module_or_path: primary_source(source) });
+  await initialize_from(engine.init, source);
   await loader.adopt(source, () => adoptPublishedModule(engine.getModule()));
   return engine;
 }
