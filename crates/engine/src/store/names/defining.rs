@@ -117,6 +117,7 @@ impl CellStore {
         let parsed = parse_name(source).ok();
         let resolved = parsed
             .and_then(|ast| self.resolve_sheets(ast).ok())
+            .map(|ast| self.bind_qualified_names(ast))
             .ok_or(NameRefusal::Formula)?;
         let definition = Definition::parsed(name.to_owned(), source.to_owned(), resolved);
         Ok(DefinedName::Formula(Box::new(definition)))
@@ -174,7 +175,13 @@ impl CellStore {
         name: &str,
         scope: i32,
     ) -> Result<Option<SheetHandle>, NameRefusal> {
-        if name.is_empty() || !matches!(parse(name), Ok(Ast::Name(_))) {
+        // A linked workbook's name holds its workbook: `[Budget.xlsx]!Total`.
+        let is_name = match parse(name) {
+            Ok(Ast::Name(_)) => true,
+            Ok(Ast::Detached(reference)) => matches!(reference.target, Ast::Name(_)),
+            _ => false,
+        };
+        if name.is_empty() || !is_name {
             return Err(NameRefusal::Spelling);
         }
         if self.bindings.tables.named(name).is_some() {

@@ -5,7 +5,7 @@
 use super::matrix::EvalMatrix;
 use super::place::current_formula_origin;
 use super::{ast_produces_array, range_from_ast, CellStore, EvalAt, EvalPass};
-use crate::calc::{parse, Ast};
+use crate::calc::{parse, Ast, NameUse};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::types::{CellKey, FormulaError, Value, FORMULA_RECURSION_LIMIT};
@@ -280,7 +280,7 @@ impl CellStore {
         };
         let mut call = Vec::with_capacity(arguments.len() + 1);
         // The callee of the call: a name that holds a LAMBDA, so no array.
-        call.push(Ast::DefinedName(id, false));
+        call.push(Ast::DefinedName(NameUse::unqualified(id), false));
         call.extend_from_slice(arguments);
         let invocation = super::analysis::lambda::Invocation::Call;
         super::analysis::lambda::evaluate(self, invocation, &call, at, pass)
@@ -336,7 +336,7 @@ fn calls_custom(ast: &Ast, names: NameScope<'_>, depth: usize, functions: &[Stri
         Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => deeper(inner),
         Ast::Chain(chain, _) => chain.operands().any(deeper),
         Ast::LetSlot { expression, .. } => deeper(expression),
-        Ast::DefinedName(id, _) => names.read(*id).formula().is_some_and(deeper),
+        Ast::DefinedName(used, _) => names.read(*used).formula().is_some_and(deeper),
         Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)
@@ -346,10 +346,9 @@ fn calls_custom(ast: &Ast, names: NameScope<'_>, depth: usize, functions: &[Stri
         | Ast::UnresolvedStructured(_)
         | Ast::Structured(_)
         | Ast::Cell(..)
-        | Ast::SheetCell(..)
+        | Ast::Detached(_)
         | Ast::AbsCell(..)
         | Ast::Range(..)
-        | Ast::SheetRange(..)
         | Ast::AbsRange(..)
         | Ast::SheetSpan(_)
         | Ast::InvalidRef

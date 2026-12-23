@@ -10,8 +10,8 @@ use crate::tables::Table;
 fn rename_whole_table(ast: &mut Ast, old: &str, name: &str) -> bool {
     let mut names_table = false;
     let written = std::mem::replace(ast, Ast::Missing);
-    *ast = bind_defined_names(written, &mut |used, call| {
-        if call || !same_name(used, old) {
+    *ast = bind_defined_names(written, &mut |used| {
+        if used.is_called || used.on_sheet.is_some() || !same_name(used.name, old) {
             return None;
         }
         names_table = true;

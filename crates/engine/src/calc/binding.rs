@@ -15,30 +15,13 @@ pub(crate) fn bind_sheet_refs(
 ) -> bool {
     // Every node other than a sheet reference binds through its children. A
     // defined name's formula binds its sheets when it is defined.
-    if let Ast::SheetCell(reference) = ast {
-        let Some(handle) = resolve(&reference.sheet.name) else {
+    if let Ast::Detached(reference) = ast {
+        let Some(bound) =
+            resolve(&reference.sheet.name).and_then(|handle| bound_target(reference, handle))
+        else {
             return false;
         };
-        *ast = Ast::AbsCell(
-            SheetRef { handle },
-            reference.row,
-            reference.column,
-            reference.flags,
-        );
-        return true;
-    }
-    if let Ast::SheetRange(reference) = ast {
-        let Some(handle) = resolve(&reference.sheet.name) else {
-            return false;
-        };
-        *ast = Ast::AbsRange(
-            SheetRef { handle },
-            reference.row_start,
-            reference.col_start,
-            reference.row_end,
-            reference.col_end,
-            reference.flags,
-        );
+        *ast = bound;
         return true;
     }
     if let Ast::SheetSpan(span) = ast {
@@ -58,23 +41,48 @@ pub(crate) fn bind_sheet_refs(
     ast.fold_children_mut(&mut |child| bind_sheet_refs(child, resolve, place_span))
 }
 
-pub(crate) fn has_unresolved_local_sheets(ast: &Ast) -> bool {
-    if let Ast::SheetCell(reference) = ast {
-        return !is_external_sheet(&reference.sheet.name);
+/// The cell or range of `reference` on the sheet with `handle`; `None` for a
+/// name, which only the name table binds (`CellStore::bind_formula_names`).
+pub(super) const fn bound_target(reference: &DetachedRef, handle: SheetHandle) -> Option<Ast> {
+    let sheet = SheetRef { handle };
+    if let Ast::Cell(row, column, flags) = reference.target {
+        return Some(Ast::AbsCell(sheet, row, column, flags));
     }
-    if let Ast::SheetRange(reference) = ast {
-        return !is_external_sheet(&reference.sheet.name);
+    if let Ast::Range(r0, c0, r1, c1, flags) = reference.target {
+        return Some(Ast::AbsRange(sheet, r0, c0, r1, c1, flags));
+    }
+
+    None
+}
+
+/// Whether `ast` refers to a sheet that this workbook misses.
+pub(crate) fn has_unresolved_local_sheets(ast: &Ast) -> bool {
+    misses_sheet(ast, &|_| true)
+}
+
+/// Whether `ast` reads cells of a sheet that this workbook misses, which a
+/// defined name can't; it can use a name there, and waits for the sheet.
+pub(crate) fn has_unresolved_local_cells(ast: &Ast) -> bool {
+    misses_sheet(ast, &|reference| !matches!(reference.target, Ast::Name(_)))
+}
+
+/// Which references to a missing sheet count.
+type Counts<'a> = dyn Fn(&DetachedRef) -> bool + 'a;
+
+fn misses_sheet(ast: &Ast, counts: &Counts<'_>) -> bool {
+    if let Ast::Detached(reference) = ast {
+        return !is_external_sheet(&reference.sheet.name) && counts(reference);
     }
     if let Ast::SheetSpan(span) = ast {
         return span.first.name.is_some() || span.last.name.is_some();
     }
-    ast.any_child(&mut has_unresolved_local_sheets)
+    ast.any_child(&mut |child| misses_sheet(child, counts))
 }
 
+/// Adds the keys of the sheets that `ast` waits for, for a cell, a range, a 3-D
+/// reference or a name.
 pub(crate) fn unresolved_sheet_names(ast: &Ast, out: &mut Vec<String>) {
-    if let Ast::SheetCell(reference) = ast {
-        out.push(sheet_name_key(&reference.sheet.name));
-    } else if let Ast::SheetRange(reference) = ast {
+    if let Ast::Detached(reference) = ast {
         out.push(sheet_name_key(&reference.sheet.name));
     } else if let Ast::SheetSpan(span) = ast {
         for endpoint in [&span.first, &span.last] {
@@ -146,10 +154,9 @@ pub(crate) fn refresh_sheet_spans(ast: &mut Ast, order: &[SheetHandle], names: &
         | Ast::UnresolvedStructured(_)
         | Ast::Structured(_)
         | Ast::Cell(..)
-        | Ast::SheetCell(..)
+        | Ast::Detached(_)
         | Ast::AbsCell(..)
         | Ast::Range(..)
-        | Ast::SheetRange(..)
         | Ast::AbsRange(..)
         | Ast::InvalidRef
         | Ast::Func(..)
@@ -211,9 +218,18 @@ fn refresh_span(span: &mut SheetSpanRef, order: &[SheetHandle], names: &[String]
     Some(true)
 }
 
-/// Gives a name of a formula what it binds to: `call` says the name is
-/// called (`MYFN(A1)`). `None` leaves the name as written.
-pub(crate) type NameBinder<'a> = dyn FnMut(&str, bool) -> Option<Ast> + 'a;
+/// A name as a formula writes it.
+#[derive(Clone, Copy)]
+pub(crate) struct WrittenName<'a> {
+    pub(crate) name: &'a str,
+    /// The reference that holds it when a sheet qualifies it (`Sheet2!Rate`).
+    pub(crate) on_sheet: Option<&'a DetachedRef>,
+    /// Whether the formula calls it (`MYFN(A1)`).
+    pub(crate) is_called: bool,
+}
+
+/// Gives a name of a formula what it binds to. `None` leaves it as written.
+pub(crate) type NameBinder<'a> = dyn FnMut(WrittenName<'_>) -> Option<Ast> + 'a;
 
 /// Needs sheet references with stable handles. A LET or LAMBDA name shadows a
 /// defined name in its scope and stays as written.
@@ -269,7 +285,24 @@ fn bind_names_in(ast: &mut Ast, resolve: &mut NameBinder<'_>, locals: &mut Vec<B
     match ast {
         Ast::Name(name) => {
             if !is_local(locals, name) {
-                if let Some(bound) = resolve(name, false) {
+                let written = WrittenName {
+                    name,
+                    on_sheet: None,
+                    is_called: false,
+                };
+                if let Some(bound) = resolve(written) {
+                    *ast = bound;
+                }
+            }
+        }
+        Ast::Detached(reference) => {
+            if let Ast::Name(name) = &reference.target {
+                let written = WrittenName {
+                    name,
+                    on_sheet: Some(reference),
+                    is_called: false,
+                };
+                if let Some(bound) = resolve(written) {
                     *ast = bound;
                 }
             }
@@ -302,7 +335,12 @@ fn bind_names_in(ast: &mut Ast, resolve: &mut NameBinder<'_>, locals: &mut Vec<B
             }
             // `MYFN(A1)` calls the LAMBDA that the defined name MYFN holds.
             if !is_local(locals, &call.name) {
-                if let Some(callee) = resolve(&call.name, true) {
+                let written = WrittenName {
+                    name: &call.name,
+                    on_sheet: None,
+                    is_called: true,
+                };
+                if let Some(callee) = resolve(written) {
                     let arguments = std::mem::take(&mut call.args);
                     *ast = named_lambda_call(callee, arguments);
                 }

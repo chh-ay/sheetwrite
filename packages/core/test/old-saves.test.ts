@@ -5,12 +5,13 @@ import saved from "../../../test/fixtures/saved-by-0.8.1.json" with { type: "jso
 import { validateWorkbookSnapshot } from "../src/document-protocol.js";
 import {
   HistoryArchive,
+  HistoryDiffFlag,
   type HistoryPutRequest,
   MemoryHistoryStorage,
 } from "../src/history-archive.js";
 import { initSheetwrite, type PendingCommit, SheetwriteStore } from "../src/index.js";
 import { upgradeOldCommit } from "../src/old-saves.js";
-import type { SheetSnapshot, WorkbookSnapshot } from "../src/types/document.js";
+import type { DocumentOp, SheetSnapshot, WorkbookSnapshot } from "../src/types/document.js";
 
 /**
  * The published 0.8.1 packages wrote the file: one edit for each kind of object
@@ -109,6 +110,63 @@ test.each([
   expect(version.sheets.map(objects_of)).toEqual(
     (in_todays_form() as WorkbookSnapshot).sheets.map(objects_of),
   );
+});
+
+test("a version that 0.8.1 saved can be compared with one saved today", async () => {
+  const storage = new MemoryHistoryStorage();
+  for (const request of history) await storage.put(with_bytes(request) as HistoryPutRequest);
+  const archive = await HistoryArchive.open({ documentId: document_id, storage });
+  const [newest] = (await archive.listVersions()).versions;
+  const { revision, time } = newest!;
+  const operations: DocumentOp[] = [
+    {
+      op: "set",
+      addr: { sheet: "data", row: 0, col: 0 },
+      value: { kind: "literal", value: "new" },
+    },
+    {
+      op: "clearRange",
+      range: { sheet: "data", start: { row: 1, col: 1 }, end: { row: 1, col: 1 } },
+      contents: true,
+    },
+    {
+      op: "set",
+      addr: { sheet: "third", row: 4, col: 0 },
+      value: { kind: "formula", src: "=1+1" },
+    },
+  ];
+  const store = open(snapshot);
+  expect(store.applyTransaction({ patches: operations }, { source: "remote" }).status).toBe(
+    "applied",
+  );
+  await archive.record(
+    {
+      baseRevision: revision,
+      revision: revision + 1,
+      mutationId: "today",
+      authorId: "bob",
+      time: time + 1,
+      operations,
+    },
+    () => ({ ...store.exportSnapshot(), documentId: document_id, version: revision + 1 }),
+  );
+  const today = await archive.saveVersion("Today", "bob", time + 2);
+
+  const page = await archive.diffVersions({ from: version_id, to: today.id });
+
+  const { sheet, row, col, flags } = page.cells;
+  const changes = Array.from(flags, (flag, at) => [
+    page.sheetIds[sheet[at]!],
+    row[at],
+    col[at],
+    flag,
+  ]);
+  expect(changes).toEqual([
+    ["data", 0, 0, HistoryDiffFlag.value],
+    ["data", 1, 1, HistoryDiffFlag.removed],
+    ["third", 4, 0, HistoryDiffFlag.added | HistoryDiffFlag.formula],
+  ]);
+  expect(page.details[1]).toMatchObject({ before: { value: 11 } });
 });
 
 test("edits that waited for a server in 0.8.1 can still be applied", () => {

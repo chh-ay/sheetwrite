@@ -3,8 +3,9 @@
 use super::*;
 
 /// Update the quote flag of each reference to the sheet with `handle` after
-/// that sheet is renamed to `name`. A bound reference holds the handle, not
-/// the name, so only its quoting changes. Returns whether any reference changed.
+/// that sheet is renamed to `name`. A bound reference or name holds the handle,
+/// not the sheet's name, so only its quoting changes. Returns whether `ast` uses
+/// the sheet, so its text has to be written again.
 pub(crate) fn rename_sheet_refs(ast: &mut Ast, handle: SheetHandle, name: &str) -> bool {
     match ast {
         Ast::AbsCell(sheet, _, _, flags) if sheet.handle == handle => {
@@ -15,6 +16,7 @@ pub(crate) fn rename_sheet_refs(ast: &mut Ast, handle: SheetHandle, name: &str) 
             flags.start = flags.start.with_quoted(sheet_name_needs_quotes(name));
             true
         }
+        Ast::DefinedName(used, _) if used.sheet == handle => true,
         Ast::SheetSpan(span) => {
             let mut changed = false;
             for endpoint in [&mut span.first, &mut span.last] {
@@ -35,10 +37,9 @@ pub(crate) fn rename_sheet_refs(ast: &mut Ast, handle: SheetHandle, name: &str) 
         | Ast::UnresolvedStructured(_)
         | Ast::Structured(_)
         | Ast::Cell(..)
-        | Ast::SheetCell(..)
+        | Ast::Detached(_)
         | Ast::AbsCell(..)
         | Ast::Range(..)
-        | Ast::SheetRange(..)
         | Ast::AbsRange(..)
         | Ast::InvalidRef
         | Ast::Func(..)
@@ -143,41 +144,22 @@ pub(crate) fn relink_sheet_refs(
     names: &[String],
 ) -> bool {
     let relinked = match (&*ast, handle) {
-        (Ast::SheetCell(reference), Some(linked))
+        (Ast::Detached(reference), Some(linked))
             if sheet_name_key(&reference.sheet.name) == key =>
         {
-            Some(Ast::AbsCell(
-                SheetRef { handle: linked },
-                reference.row,
-                reference.column,
-                reference.flags,
-            ))
-        }
-        (Ast::SheetRange(reference), Some(linked))
-            if sheet_name_key(&reference.sheet.name) == key =>
-        {
-            Some(Ast::AbsRange(
-                SheetRef { handle: linked },
-                reference.row_start,
-                reference.col_start,
-                reference.row_end,
-                reference.col_end,
-                reference.flags,
-            ))
+            bound_target(reference, linked)
         }
         (Ast::AbsCell(sheet, row, column, flags), None)
             if names
                 .get(sheet.handle.index())
                 .is_some_and(|name| sheet_name_key(name) == key) =>
         {
-            Some(Ast::SheetCell(Box::new(DetachedCellRef {
+            Some(Ast::Detached(Box::new(DetachedRef {
                 sheet: UnresolvedSheetRef {
                     name: names[sheet.handle].clone(),
                     quoted: flags.quoted(),
                 },
-                row: *row,
-                column: *column,
-                flags: *flags,
+                target: Ast::Cell(*row, *column, *flags),
             })))
         }
         (Ast::AbsRange(sheet, r0, c0, r1, c1, flags), None)
@@ -185,16 +167,12 @@ pub(crate) fn relink_sheet_refs(
                 .get(sheet.handle.index())
                 .is_some_and(|name| sheet_name_key(name) == key) =>
         {
-            Some(Ast::SheetRange(Box::new(DetachedRangeRef {
+            Some(Ast::Detached(Box::new(DetachedRef {
                 sheet: UnresolvedSheetRef {
                     name: names[sheet.handle].clone(),
                     quoted: flags.start.quoted(),
                 },
-                row_start: *r0,
-                col_start: *c0,
-                row_end: *r1,
-                col_end: *c1,
-                flags: *flags,
+                target: Ast::Range(*r0, *c0, *r1, *c1, *flags),
             })))
         }
         _ => None,
@@ -207,15 +185,16 @@ pub(crate) fn relink_sheet_refs(
     }
 }
 
-/// Replace every cell, range and table reference to the removed sheet with
-/// `handle` with `#REF!`. Returns whether any reference changed. 3-D
+/// Replace every cell, range, name and table reference to the removed sheet
+/// with `handle` with `#REF!`. Returns whether any reference changed. 3-D
 /// references are left to [`refresh_sheet_spans`]: removing one of their
 /// sheets shrinks the span instead.
 pub(crate) fn invalidate_sheet_refs(ast: &mut Ast, handle: SheetHandle) -> bool {
     let invalid = matches!(
         ast,
         Ast::AbsCell(sheet, ..) | Ast::AbsRange(sheet, ..) if sheet.handle == handle
-    ) || matches!(ast, Ast::Structured(reference) if reference.sheet == handle);
+    ) || matches!(ast, Ast::Structured(reference) if reference.sheet == handle)
+        || matches!(ast, Ast::DefinedName(used, _) if used.sheet == handle);
     if invalid {
         *ast = Ast::InvalidRef;
         return true;

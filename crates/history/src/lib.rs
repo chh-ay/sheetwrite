@@ -6,13 +6,14 @@
 
 mod axis;
 mod compare;
+#[cfg(test)]
+mod test_blocks;
 mod touch;
-mod transfer;
 
 use axis::{Axis, AxisOp, NONE};
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
+use sheetwrite_document::{BlockSize, CellBlock, CellOffset};
 use touch::{Touch, Touches};
-use transfer::{read_block, Block};
 use wasm_bindgen::prelude::*;
 
 /// Rows, columns and writers of one sheet of the later version.
@@ -67,8 +68,8 @@ pub struct DiffKernel {
     sheets: Vec<Option<Sheet>>,
     before_styles: Vec<u32>,
     after_styles: Vec<u32>,
-    before: Block,
-    after: Block,
+    before: Option<CellBlock>,
+    after: Option<CellBlock>,
     page: Page,
     limit: usize,
 }
@@ -83,8 +84,8 @@ impl DiffKernel {
             sheets: Vec::new(),
             before_styles: Vec::new(),
             after_styles: Vec::new(),
-            before: Block::default(),
-            after: Block::default(),
+            before: None,
+            after: None,
             page: Page::default(),
             limit: usize_from_u32(limit.max(1)),
         }
@@ -196,18 +197,21 @@ impl DiffKernel {
         self.segments(slot, false)
     }
 
-    /// Decode one window of the later version. Returns `false` for bytes that
-    /// are not an engine range transfer.
+    /// Decode one window of the later version, from `RangeSnapshot.exportMemoryState`.
+    /// Returns `false` for other bytes.
     #[wasm_bindgen(js_name = loadAfter)]
     pub fn load_after(&mut self, bytes: &[u8]) -> bool {
-        read_block(bytes, &mut self.after).is_ok()
+        self.after = window(bytes);
+
+        self.after.is_some()
     }
 
-    /// Decode the earlier cells of the next piece. Returns `false` for bytes
-    /// that are not an engine range transfer.
+    /// Decode the earlier cells of the next piece, as [`Self::load_after`].
     #[wasm_bindgen(js_name = loadBefore)]
     pub fn load_before(&mut self, bytes: &[u8]) -> bool {
-        read_block(bytes, &mut self.before).is_ok()
+        self.before = window(bytes);
+
+        self.before.is_some()
     }
 
     /// Compare a `rows` by `columns` piece of the loaded later window, at
@@ -241,38 +245,39 @@ impl DiffKernel {
         let Some(Some(sheet)) = self.sheets.get(usize_from_u32(slot)) else {
             return total;
         };
-        if !self.after.holds(piece_row, piece_col, rows, columns)
-            || (earlier && !self.before.holds(0, 0, rows, columns))
-        {
+        let size = (rows, columns);
+        let Some(after_window) = holding(self.after.as_ref(), (piece_row, piece_col), size) else {
             return total;
-        }
+        };
+        let before_window = if earlier {
+            let Some(held) = holding(self.before.as_ref(), (0, 0), size) else {
+                return total;
+            };
+            Some(held)
+        } else {
+            None
+        };
+
         if self.page.read {
             self.page.clear();
         }
 
-        let window_rows = self.after.rows;
         let mut ordinal = from;
         let run_start = self.page.len();
 
         while ordinal < total && self.page.len() < self.limit {
             let row = ordinal.div_euclid(columns);
             let column = ordinal % columns;
-            // In range: both windows hold the piece, checked above.
-            let after_index =
-                usize_from_u32(piece_col + column) * window_rows + usize_from_u32(piece_row + row);
-            let after = compare::Cell {
-                block: &self.after,
-                index: after_index,
-                style: compare::style(&self.after_styles, self.after.styles[after_index]),
+            let place = CellOffset {
+                row: piece_row + row,
+                column: piece_col + column,
             };
-            let before = earlier.then(|| {
-                let index = usize_from_u32(column) * self.before.rows + usize_from_u32(row);
-                compare::Cell {
-                    block: &self.before,
-                    index,
-                    style: compare::style(&self.before_styles, self.before.styles[index]),
-                }
-            });
+            // Both windows hold the piece, checked above.
+            let Some(after) = cell_at(after_window, place, &self.after_styles) else {
+                return total;
+            };
+            let before = before_window
+                .and_then(|cells| cell_at(cells, CellOffset { row, column }, &self.before_styles));
             let flags = compare::flags(before, after);
             ordinal += 1;
             if flags == 0 {
@@ -407,10 +412,40 @@ impl DiffKernel {
     }
 }
 
+/// The cells of the sheet that the store handed out, with their styles.
+fn window(bytes: &[u8]) -> Option<CellBlock> {
+    let block = CellBlock::from_bytes(bytes, BlockSize::CELLS_MAX).ok()?;
+
+    (block.content().is_some() && block.styles().is_some()).then_some(block)
+}
+
+/// The window, when `size` rows and columns from `first` lie inside it.
+fn holding(window: Option<&CellBlock>, first: (u32, u32), size: (u32, u32)) -> Option<&CellBlock> {
+    let block = window?;
+    let inside = |start: u32, count: u32, length: u32| {
+        start.checked_add(count).is_some_and(|end| end <= length)
+    };
+    let held = block.size();
+
+    (inside(first.0, size.0, held.rows.get()) && inside(first.1, size.1, held.columns.get()))
+        .then_some(block)
+}
+
+fn cell_at<'a>(
+    window: &'a CellBlock,
+    place: CellOffset,
+    styles: &[u32],
+) -> Option<compare::Cell<'a>> {
+    Some(compare::Cell {
+        source: window.content()?.cell(place)?,
+        style: compare::style(styles, window.styles()?.style(place)?),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::transfer::tests::{block_bytes, Cell};
+    use crate::test_blocks::{block, Input as Cell};
 
     /// The later and the earlier window's bytes.
     type Versions = (Vec<u8>, Vec<u8>);
@@ -419,7 +454,7 @@ mod tests {
     /// row by row, differs from the earlier one.
     fn changed_every(rows: u32, columns: u32, stride: u32) -> Versions {
         let count = rows * columns;
-        // `block_bytes` takes cells row by row, so a cell's index is its ordinal.
+        // `block` takes cells row by row, so a cell's index is its ordinal.
         let cell_at = |ordinal: u32, changed: bool| {
             Cell::Number(
                 f64::from(ordinal)
@@ -433,8 +468,8 @@ mod tests {
         let after: Vec<Cell> = (0..count).map(|index| cell_at(index, true)).collect();
         let before: Vec<Cell> = (0..count).map(|index| cell_at(index, false)).collect();
         (
-            block_bytes(usize_from_u32(rows), usize_from_u32(columns), &after, &[]),
-            block_bytes(usize_from_u32(rows), usize_from_u32(columns), &before, &[]),
+            block(rows, columns, &after).to_bytes(),
+            block(rows, columns, &before).to_bytes(),
         )
     }
 
@@ -477,12 +512,7 @@ mod tests {
     fn a_read_page_hands_its_columns_over_and_the_next_compare_starts_anew() {
         let mut kernel = DiffKernel::new(1);
         let sheet = kernel.add_sheet(1, 3, false);
-        let after = block_bytes(
-            1,
-            3,
-            &[Cell::Number(1.0), Cell::Empty, Cell::Number(3.0)],
-            &[],
-        );
+        let after = block(1, 3, &[Cell::Number(1.0), Cell::Empty, Cell::Number(3.0)]).to_bytes();
         assert!(kernel.load_after(&after));
 
         assert_eq!(
@@ -529,8 +559,8 @@ mod tests {
         let mut kernel = DiffKernel::new(10);
         let sheet = kernel.add_sheet(2, 2, true);
         let cells = vec![Cell::Number(1.0); 4];
-        assert!(kernel.load_after(&block_bytes(2, 2, &cells, &[])));
-        assert!(kernel.load_before(&block_bytes(1, 1, &cells[..1], &[])));
+        assert!(kernel.load_after(&block(2, 2, &cells).to_bytes()));
+        assert!(kernel.load_before(&block(1, 1, &cells[..1]).to_bytes()));
 
         // (earlier, piece_row, piece_col, rows, cols): past the later window's
         // rows, columns or the u32 range, or larger than the earlier cells.
@@ -546,6 +576,22 @@ mod tests {
                 rows.saturating_mul(columns)
             );
         }
+        assert!(kernel.page_rows().is_empty());
+    }
+
+    #[test]
+    fn bytes_that_are_no_window_are_refused_and_compare_nothing() {
+        let mut kernel = DiffKernel::new(10);
+        let sheet = kernel.add_sheet(1, 1, false);
+        let bytes = block(1, 1, &[Cell::Text("north")]).to_bytes();
+        assert!(kernel.load_after(&bytes));
+
+        assert!(!kernel.load_after(&bytes[..bytes.len() - 1]));
+
+        assert_eq!(
+            kernel.compare(sheet, false, 0, 0, 1, 1, 0, 0, NONE, NONE, 0),
+            1
+        );
         assert!(kernel.page_rows().is_empty());
     }
 }

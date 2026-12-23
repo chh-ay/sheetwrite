@@ -1,6 +1,7 @@
 //! Unicode code-point text functions with bounded output growth.
 
 use crate::calc::Func;
+use crate::families::{is_resident, Module};
 use crate::types::{EvalResult, FormulaError, Value};
 
 use super::functions::{bool_arg, integer_arg, require_arity, text_arg, FuncAccumulator};
@@ -68,6 +69,26 @@ fn cut_text(mut text: String) -> Value {
     Value::text(text)
 }
 
+/// The functions few workbooks use, which load on demand.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "`apply` sends only the functions listed here"
+)]
+#[inline(never)]
+fn rare_text_family(func: Func, values: &FuncAccumulator) -> EvalResult {
+    match func {
+        Func::Clean => unary_text(values, clean_text),
+        Func::Rept => repeat(values),
+        Func::Char => character(values),
+        Func::Code => code(values),
+        Func::Unicode => code_point(values),
+        Func::UniChar => unicode_character(values),
+        Func::Proper => proper(values),
+        Func::NumberValue => number_value(values),
+        _ => Value::Error(FormulaError::Value),
+    }
+}
+
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "functions outside this family are left to the caller; listing the 200 other Func variants adds nothing"
@@ -116,14 +137,19 @@ pub(super) fn apply(func: Func, values: &FuncAccumulator) -> Option<EvalResult> 
         Func::Find => find_search(values, true),
         Func::Search => find_search(values, false),
         Func::Value => value(values),
-        Func::Clean => unary_text(values, clean_text),
-        Func::Rept => repeat(values),
-        Func::Char => character(values),
-        Func::Code => code(values),
-        Func::Unicode => code_point(values),
-        Func::UniChar => unicode_character(values),
-        Func::Proper => proper(values),
-        Func::NumberValue => number_value(values),
+        Func::Clean
+        | Func::Rept
+        | Func::Char
+        | Func::Code
+        | Func::Unicode
+        | Func::UniChar
+        | Func::Proper
+        | Func::NumberValue => {
+            if !is_resident(Module::Text) {
+                return Some(Value::Error(FormulaError::Loading));
+            }
+            rare_text_family(func, values)
+        }
         _ => return None,
     };
     Some(result)

@@ -128,10 +128,9 @@ pub(crate) fn scalar_binding(expression: &Ast, names: NameScope<'_>) -> bool {
         | Ast::UnresolvedStructured(_)
         | Ast::Structured(_)
         | Ast::Cell(..)
-        | Ast::SheetCell(..)
+        | Ast::Detached(_)
         | Ast::AbsCell(..)
         | Ast::Range(..)
-        | Ast::SheetRange(..)
         | Ast::AbsRange(..)
         | Ast::SheetSpan(_)
         | Ast::InvalidRef
@@ -153,8 +152,8 @@ fn scalar_operand(ast: &Ast, names: NameScope<'_>) -> bool {
         | Ast::Error(_)
         | Ast::Name(_)
         | Ast::Cell(..)
-        | Ast::AbsCell(..)
-        | Ast::SheetCell(..) => true,
+        | Ast::AbsCell(..) => true,
+        Ast::Detached(reference) => matches!(reference.target, Ast::Cell(..)),
         Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => {
             scalar_operand(left, names) && scalar_operand(right, names)
         }
@@ -170,7 +169,6 @@ fn scalar_operand(ast: &Ast, names: NameScope<'_>) -> bool {
         | Ast::UnresolvedStructured(_)
         | Ast::Structured(_)
         | Ast::Range(..)
-        | Ast::SheetRange(..)
         | Ast::AbsRange(..)
         | Ast::SheetSpan(_)
         | Ast::InvalidRef
