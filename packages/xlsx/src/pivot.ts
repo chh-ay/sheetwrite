@@ -57,6 +57,13 @@ import {
 } from "./opc.js";
 import { type PivotAreaFields, sortScopeXml, VALUES_REFERENCE } from "./pivot-area.js";
 import { axisItemsXml, isCollapsedItem } from "./pivot-axis-items.js";
+import {
+  dropSavedOutput,
+  MAX_SAVED_OUTPUT_CELLS,
+  type PivotSheetCells,
+  readPivotSource,
+  renderedOutput,
+} from "./pivot-cells.js";
 import { chartFormatsXml, chartsOfPivot, type PivotTableChart } from "./pivot-chart-formats.js";
 import type { ChartedPivot } from "./pivot-chart-source.js";
 import { readPivotSeries } from "./pivot-columns-read.js";
@@ -124,8 +131,6 @@ const PIVOT_MIN_VERSION = 3;
 const PIVOT_APP_VERSION = 8;
 /** Excel puts one blank row between the page filters and the pivot body. */
 export const PAGE_FILTER_GAP_ROWS = 1;
-/** Most rendered cells kept as one pivot's saved output; core's output bound. */
-const MAX_SAVED_OUTPUT_CELLS = 1_000_000;
 /** Date parts from finest to coarsest, the order Excel links a date field's levels in. */
 const DATE_PART_FINENESS: readonly PivotDateGroupBy[] = [
   "seconds",
@@ -1217,51 +1222,14 @@ async function read_pivot_xml(
   return xmlLocalName(parsed.name) === root ? parsed : undefined;
 }
 
-function drop_output_cells(sheet: SheetSnapshot, rects: readonly CellRect[]): void {
-  for (const block of sheet.cells) {
-    block.cells = block.cells.filter((cell) => {
-      const row = block.startRow + cell.rowOffset;
-      const col = block.startCol + cell.colOffset;
-      return !rects.some(
-        (rect) => row >= rect.r0 && row <= rect.r1 && col >= rect.c0 && col <= rect.c1,
-      );
-    });
-  }
-}
-
-/**
- * The literal values the producing application rendered in `body`, row-major,
- * as `savedOutput`. Undefined when the body holds no value (a one-cell
- * location that only names the anchor) or more cells than a pivot may hold.
- */
-function rendered_output(
-  sheet: SheetSnapshot,
-  body: CellRect,
-): PivotDefinition["savedOutput"] | undefined {
-  const rows = body.r1 - body.r0 + 1;
-  const cols = body.c1 - body.c0 + 1;
-  if (rows * cols > MAX_SAVED_OUTPUT_CELLS) return undefined;
-
-  let cells: CellScalar[] | undefined;
-  for (const block of sheet.cells) {
-    for (const cell of block.cells) {
-      const row = block.startRow + cell.rowOffset;
-      const col = block.startCol + cell.colOffset;
-      if (row < body.r0 || row > body.r1 || col < body.c0 || col > body.c1) continue;
-      if (cell.value.kind !== "literal" || cell.value.value === null) continue;
-      cells ??= Array.from({ length: rows * cols }, (): CellScalar => null);
-      cells[(row - body.r0) * cols + col - body.c0] = cell.value.value;
-    }
-  }
-  return cells ? { rows, cols, cells } : undefined;
-}
-
 /** What the reader knows about the imported workbook when it maps pivots. */
 export interface PivotReadInput {
   readonly snapshot: WorkbookSnapshot;
   /** `sheetParts[i]` is the worksheet part of `snapshot.sheets[i]`. */
   readonly sheetParts: readonly string[];
   readonly metadata: WorkbookSnapshot | null;
+  /** The cells of `snapshot.sheets[i]`; the snapshot has none yet. */
+  cellsOf(index: number): PivotSheetCells;
   /** Grows a sheet so a reference past its last cell stays inside it. */
   extendSheet(sheet: SheetSnapshot, row: number, col: number): void;
   /** The format code of a `numFmtId` in `styles.xml`, or undefined for General. */
@@ -1284,6 +1252,11 @@ export interface PivotReadResult {
   readonly modelled: ReadonlySet<string>;
   /** Each modelled PivotTable part, by part name. */
   readonly tables: ReadonlyMap<string, ReadPivotTable>;
+  /**
+   * Spells the names of a data model in the formulas that read its pivots, once the snapshot has
+   * its cells. Undefined when no pivot is over a data model.
+   */
+  readonly nameCaptions?: () => Promise<void>;
 }
 
 /**
@@ -1297,6 +1270,7 @@ export async function readPivots(
     snapshot,
     sheetParts,
     metadata,
+    cellsOf,
     extendSheet,
     numberFormat,
     sheetIds,
@@ -1314,7 +1288,7 @@ export async function readPivots(
     matched: ReadonlySet<PivotDefinition>,
   ): Promise<ReadPivot | string> => {
     model_reader ??= import("./model/model-pivot-read.js").then(({ modelPivotReader: reader }) =>
-      reader({ packageFile, snapshot, modelTables, sheetIds }, context),
+      reader({ packageFile, snapshot, modelTables, sheetIds, cellsOf }, context),
     );
     return model_reader.then((reader) => reader.read(table, cache, sheet, saved, matched));
   };
@@ -1402,7 +1376,7 @@ export async function readPivots(
       // Saved output runs from the anchor, so it holds the report filter
       // rows Excel rendered above the body.
       const from_anchor = { ...read.body, r0: read.pivot.anchor.row };
-      const saved_output = kept_output ?? rendered_output(sheet, from_anchor);
+      const saved_output = kept_output ?? renderedOutput(cellsOf(order), from_anchor);
       if (saved_output) {
         extendSheet(
           sheet,
@@ -1430,7 +1404,7 @@ export async function readPivots(
     // A natively writable pivot missing from the file was deleted in another
     // application; only pivots the writer kept in metadata come back from it.
     for (const meta of meta_pivots) {
-      if (matched.has(meta) || native_write_blocker(snapshot, meta, context) === undefined)
+      if (matched.has(meta) || native_write_blocker(snapshot, meta, cellsOf) === undefined)
         continue;
       // A model pivot written natively has no saved output in metadata; missing
       // from the file, it was deleted in another application.
@@ -1445,7 +1419,7 @@ export async function readPivots(
       }
 
       const restored = structuredClone(meta);
-      drop_saved_output_cells(sheet, restored);
+      dropSavedOutput(cellsOf(order), restored);
       pivots.push(restored);
     }
 
@@ -1466,10 +1440,10 @@ export async function readPivots(
       }
     }
     if (pivots.length > 0) sheet.pivots = pivots;
-    if (output.length > 0) drop_output_cells(sheet, output);
+    for (const area of output) cellsOf(order).clear(area);
   }
 
-  if (formula_targets.length > 0) {
+  const name_captions = async (): Promise<void> => {
     const { captionNamesFormula: caption_names } = await import("./model/model-formula.js");
     for (const sheet of snapshot.sheets) {
       for (const cell of sheet.cells.flatMap((block) => block.cells)) {
@@ -1478,13 +1452,17 @@ export async function readPivots(
         if (src !== cell.value.src) cell.value = { ...cell.value, src };
       }
     }
-  }
+  };
 
   // A cache stays opaque while any pivot table that shares it stays opaque.
   for (const [cache_part, users] of cache_users) {
     if (users.modelled === users.tables) modelled.add(cache_part);
   }
-  return { modelled, tables };
+  return {
+    modelled,
+    tables,
+    ...(formula_targets.length > 0 ? { nameCaptions: name_captions } : {}),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -1987,18 +1965,21 @@ function cache_layout(plan: WritePlan, source_names: readonly string[]): CacheLa
   return layout;
 }
 
-/** Why `pivot` cannot be written as native OOXML, or undefined when it can. */
+/**
+ * Why `pivot`, of a file that is being read, cannot be written as native
+ * OOXML, or undefined when it can.
+ */
 function native_write_blocker(
   snapshot: WorkbookSnapshot,
   pivot: PivotDefinition,
-  context: XlsxCodecContext,
+  cells_of: (index: number) => PivotSheetCells,
 ): string | undefined {
   const source = resolve_write_source(snapshot, pivot);
   if (typeof source === "string") return source;
   const blocker = definition_blocker(pivot, source.width);
   if (blocker !== undefined) return blocker;
   const plan = new_plan(source.sheet, pivot, source, true);
-  scan_sources([plan], context);
+  readPivotSource(plan, cells_of(snapshot.sheets.indexOf(source.sheet)));
   const names = field_names(plan);
   if (typeof names === "string") return names;
   const layout = cache_layout(plan, names);
@@ -2213,26 +2194,6 @@ function output_block(pivot: PivotDefinition, output: DashboardItemExport): Cell
     colCount: cols,
     cells,
   };
-}
-
-/**
- * Remove the cells of `sheet` that hold `pivot`'s saved output: the values
- * the writer wrote for a pivot it kept in metadata. A cell another
- * application changed stays, as user data that blocks the pivot.
- */
-function drop_saved_output_cells(sheet: SheetSnapshot, pivot: PivotDefinition): void {
-  const saved = pivot.savedOutput;
-  if (!saved) return;
-  for (const block of sheet.cells) {
-    block.cells = block.cells.filter((cell) => {
-      const row = block.startRow + cell.rowOffset - pivot.anchor.row;
-      const col = block.startCol + cell.colOffset - pivot.anchor.col;
-      if (row < 0 || row >= saved.rows || col < 0 || col >= saved.cols) return true;
-      return (
-        cell.value.kind !== "literal" || cell.value.value !== saved.cells[row * saved.cols + col]
-      );
-    });
-  }
 }
 
 /** The saved output as one cell block; blank values write no cell. */

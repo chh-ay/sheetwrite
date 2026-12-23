@@ -3,15 +3,15 @@
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, type Mock, spyOn } from "bun:test";
 
-import {
-  DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
-  type SnapshotResourceLimits,
-} from "../src/document-protocol.js";
 import { getEngine } from "../src/engine.js";
 import { SheetwriteError } from "../src/errors.js";
 import { GridImpl } from "../src/grid.js";
 import { reportOpenedAboveLimit } from "../src/host-data.js";
 import { createGridFromSnapshot, initSheetwrite } from "../src/index.js";
+import {
+  DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
+  type SnapshotResourceLimits,
+} from "../src/snapshot-limits.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { CellValue, DocumentOp, Problem, Workbook, WorkbookSnapshot } from "../src/types.js";

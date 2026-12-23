@@ -212,10 +212,6 @@ export function moveBlock(host: MoveLinesHost, block: LineBlock, gap: number): b
   const outcome = host.commit([
     { op: axis === "rows" ? "moveRows" : "moveColumns", sheet: host.sheet().id, from, count, to },
   ]);
-  if (outcome.status === "rejected") {
-    report_refusal(host, axis, outcome.issues);
-    return false;
-  }
   if (outcome.status !== "applied") return false;
 
   if (is_selected) {
@@ -263,15 +259,4 @@ export function moveSelected(host: MoveLinesHost, axis: LineAxis, step: 1 | -1):
   }
 
   moveBlock(host, block, step === 1 ? block.last + 2 : block.first - 1);
-}
-
-function report_refusal(
-  host: MoveLinesHost,
-  axis: LineAxis,
-  issues: Extract<ApplyTransactionResult, { status: "rejected" }>["issues"],
-): void {
-  // The grid already says when cells are still loading.
-  const issue = issues.find(({ kind }) => kind !== "incomplete-data");
-  if (issue === undefined) return;
-  host.notify(issue.kind === "protection" ? `Protected ${axis} can't be moved.` : issue.message);
 }

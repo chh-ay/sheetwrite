@@ -5,7 +5,7 @@ use std::ops::Range;
 use sheetwrite_base::Area;
 
 use super::{Cells, PlacedCells, SheetLoad};
-use crate::cells::StyledCell;
+use crate::cells::{CellStorage, SourceCell, StyledCell};
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::types::{CellKey, KIND_EMPTY};
 
@@ -39,10 +39,32 @@ impl PlacedCells {
             (place, (row, column))
         })
     }
+
+    /// Empties the cells of `area`, and returns how many weren't empty.
+    fn clear(&mut self, area: Area) -> usize {
+        let mut cleared = 0;
+        for (place, _) in self.places(area) {
+            let cell = std::mem::replace(&mut self.cells[place], StyledCell::EMPTY);
+            cleared += usize::from(cell != StyledCell::EMPTY);
+        }
+
+        cleared
+    }
 }
 
 fn each_place(rows: Range<usize>, columns: Range<usize>) -> impl Iterator<Item = (usize, usize)> {
     columns.flat_map(move |column| rows.clone().map(move |row| (row, column)))
+}
+
+/// Returns whether the cell had anything.
+fn clear_cell(cells: &mut CellStorage, (row, column): Place) -> bool {
+    let index = cells.index(row, column);
+    let is_set = cells.source_kind_at(index) != KIND_EMPTY || cells.style_at(index) != 0;
+    if is_set {
+        cells.write_cell(row, column, SourceCell::new(KIND_EMPTY, 0, 0), None);
+    }
+
+    is_set
 }
 
 impl SheetLoad<PlacedCells> {
@@ -53,6 +75,16 @@ impl SheetLoad<PlacedCells> {
             overlap(rows, 0, self.rows),
             overlap(columns, 0, self.columns),
         )
+    }
+
+    /// Takes the cells of `area` out of the load, with their formats.
+    pub(crate) fn clear(&mut self, area: Area) {
+        let places = self.places(area);
+        let cleared: usize = match &mut self.cells {
+            Cells::Staged(blocks) => blocks.iter_mut().map(|block| block.clear(area)).sum(),
+            Cells::Paged(cells) => places.map(|at| usize::from(clear_cell(cells, at))).sum(),
+        };
+        self.set_cells -= cleared;
     }
 
     /// The cells of `area` with a value. Formulas aren't among them.
