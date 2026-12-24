@@ -4,7 +4,7 @@
 import type { Page } from "@playwright/test";
 
 import type * as Core from "../packages/core/src/index.js";
-import type { Grid, Sheet } from "../packages/core/src/index.js";
+import type { DataColumnType, Grid, Sheet } from "../packages/core/src/index.js";
 import type * as Engine from "../packages/wasm/loader.js";
 
 type Job = (page: Page) => Promise<void>;
@@ -14,6 +14,8 @@ type Cell = string | number | { kind: "formula"; src: string };
 interface SheetToOpen {
   sheet?: Partial<Sheet>;
   columns: Cell[][];
+  /** How the texts of a column are read, by its number. */
+  types?: Record<number, DataColumnType>;
   formulas?: [row: number, column: number, formula: string][];
 }
 
@@ -61,7 +63,7 @@ const EVERYDAY_FORMULAS = [
 /** Opens `content` in a grid that fills the page, and waits until it stands still. */
 async function open_sheet(page: Page, content: SheetToOpen): Promise<void> {
   const input = { ...content, address: CORE };
-  await page.evaluate(async ({ address, sheet, columns, formulas }: typeof input) => {
+  await page.evaluate(async ({ address, sheet, columns, types = {}, formulas }: typeof input) => {
     // Only the page can load the package: it's the one with the engine that records.
     const core: typeof Core = await import(address);
     const host = document.querySelector<HTMLElement>("#grid");
@@ -69,7 +71,7 @@ async function open_sheet(page: Page, content: SheetToOpen): Promise<void> {
 
     await core.initSheetwrite();
     const row_count = Math.max(...columns.map((cells) => cells.length));
-    const grid = core.createGrid(host, {
+    const grid = await core.createGrid(host, {
       workbook: {
         activeSheet: "one",
         sheets: [
@@ -89,6 +91,9 @@ async function open_sheet(page: Page, content: SheetToOpen): Promise<void> {
       data: {
         rowCount: row_count,
         columns: Object.fromEntries(columns.map((cells, column) => [`c${column}`, cells])),
+        columnTypes: Object.fromEntries(
+          Object.entries(types).map(([column, type]) => [`c${column}`, type]),
+        ),
       },
     });
     Reflect.set(globalThis, "jobGrid", grid);
@@ -194,6 +199,34 @@ export const ENGINE_JOBS: Readonly<Record<string, Job>> = {
         ],
       },
     });
+    await look_around(page);
+  },
+
+  async "texts read as dates and numbers"(page) {
+    const days = rows(
+      (row) =>
+        `2026-${String((row % 12) + 1).padStart(2, "0")}-${String((row % 28) + 1).padStart(2, "0")}`,
+    );
+    const amounts = rows((row) => (row % 5 === 0 ? `1,${100 + (row % 900)}.50` : `${row}`));
+    await open_sheet(page, {
+      columns: [...PRODUCTS, days, amounts, rows((row) => 10 ** (row % 30))],
+      types: { 4: "date", 5: "number" },
+    });
+    await look_around(page);
+  },
+
+  async "a saved document"(page) {
+    await open_sheet(page, { columns: WITH_FORMULA_COLUMN, formulas: EVERYDAY_FORMULAS });
+    await page.evaluate(async (address) => {
+      const core: typeof Core = await import(address);
+      const before: Grid = Reflect.get(globalThis, "jobGrid");
+      const snapshot = before.exportSnapshot();
+      before.destroy();
+      const host = document.querySelector<HTMLElement>("#grid");
+      if (host === null) throw new Error("the page has no place for the grid");
+      Reflect.set(globalThis, "jobGrid", await core.createGrid(host, { snapshot }));
+    }, CORE);
+    await page.waitForTimeout(SETTLE_MS);
     await look_around(page);
   },
 

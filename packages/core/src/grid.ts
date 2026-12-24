@@ -190,7 +190,7 @@ import { currentRegion, looksLikeHeader } from "./sort-target.js";
 import type { SplitBars, SplitPlacement } from "./split-bars.js";
 import { IncompleteDataError, SHEET_LIFECYCLE_MESSAGES, SheetwriteStore } from "./store.js";
 import { autoFilterBody, filterScopes } from "./store/autofilter.js";
-import { addedSheetId, isStore, storeEngine, storeGeneration } from "./store/engine-registry.js";
+import { addedSheetId, storeEngine, storeGeneration } from "./store/engine-registry.js";
 import type { SortRangePlan } from "./store/permute-rows.js";
 import {
   addRowGroup,
