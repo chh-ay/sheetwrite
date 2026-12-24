@@ -38,6 +38,8 @@ const STORE_EDGES: Readonly<Record<string, readonly string[]>> = {
     "list-drafts.ts",
     // Where protected ranges are after a move, by the engine's rule.
     "object-changes.ts",
+    // The link that an operation removes, by its id.
+    "object-lists.ts",
     // Protected ranges by row, so a write is checked only against those on its rows.
     "protection-index.ts",
     "ranges.ts",

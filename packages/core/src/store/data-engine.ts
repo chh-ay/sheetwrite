@@ -284,6 +284,7 @@ import {
   type MoveCellsOperation,
   pushesOffSheet,
 } from "./move-cells.js";
+import { listOf, shownObject } from "./object-lists.js";
 import { hostValue, readPageCells } from "./page-cells.js";
 import {
   MERGED_CELLS_SORT_MESSAGE,
@@ -309,7 +310,6 @@ import {
   rangesIntersect,
   rebaseRangeSpan,
   type SheetAxis,
-  sameMerge,
   staysWholeAfterMove,
   uniqueColumnKeys,
   validAutoFilter,
@@ -4206,9 +4206,9 @@ export class StoreDataEngine {
           }
         }
 
-        const links = sheet.hyperlinks ?? [];
-        const is_new = !links.some((link) => link.id === hyperlink.id);
-        if (is_new && links.length >= MAX_HYPERLINKS_PER_SHEET) return false;
+        const links = listOf(sheet, "link");
+        const is_new = links.find(hyperlink.id) === undefined;
+        if (is_new && links.size >= MAX_HYPERLINKS_PER_SHEET) return false;
         if (!this.objects.setHyperlink(patch.sheet, hyperlink)) return false;
         return true;
       }
@@ -4367,13 +4367,8 @@ export class StoreDataEngine {
         // Left out, `visible` keeps the note's own.
         const is_shown =
           patch.visible ??
-          this.sheets
-            .sheetMeta(addr.sheet)
-            .notes?.some(
-              (note) =>
-                note.addr.row === addr.row && note.addr.col === addr.col && note.visible === true,
-            ) ??
-          false;
+          shownObject(this.sheets.sheetMeta(addr.sheet), "note", cellA1(addr.row, addr.col))
+            ?.visible === true;
 
         return this.objects.setNote(addr, patch.text ?? "", is_shown);
       }
@@ -4391,10 +4386,7 @@ export class StoreDataEngine {
       }
 
       case "removeMerge": {
-        const sheet = this.sheets.sheetMeta(patch.sheet);
-        const merge = normalizeMerge(patch.merge);
-        const is_there = sheet.merges?.some((existing) => sameMerge(existing, merge)) ?? false;
-        if (!is_there || !this.objects.removeMerge(patch.sheet, merge)) return false;
+        if (!this.objects.removeMerge(patch.sheet, normalizeMerge(patch.merge))) return false;
 
         this.spill_blockers_dirty.add(patch.sheet);
         return true;

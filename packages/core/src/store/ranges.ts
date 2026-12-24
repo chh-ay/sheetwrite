@@ -147,16 +147,6 @@ export function mergesOverlap(left: MergeRange, right: MergeRange): boolean {
   return left.r0 <= right.r1 && right.r0 <= left.r1 && left.c0 <= right.c1 && right.c0 <= left.c1;
 }
 
-export function sameMerge(left: MergeRange, right: MergeRange): boolean {
-  const normalized = normalizeMerge(left);
-  return (
-    normalized.r0 === right.r0 &&
-    normalized.c0 === right.c0 &&
-    normalized.r1 === right.r1 &&
-    normalized.c1 === right.c1
-  );
-}
-
 export function mergeCrossesFreeze(sheet: Sheet, merge: MergeRange): boolean {
   const frozen_rows = sheet.frozenRows ?? 0;
   const frozen_cols = sheet.frozenCols ?? 0;

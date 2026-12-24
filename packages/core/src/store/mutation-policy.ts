@@ -22,6 +22,7 @@ import {
 } from "../validation-rule.js";
 import { ListDrafts } from "./list-drafts.js";
 import { protectedRangesAfterMove } from "./object-changes.js";
+import { shownObject } from "./object-lists.js";
 import { ProtectionIndex } from "./protection-index.js";
 import {
   cellRange,
@@ -400,9 +401,7 @@ export class StoreMutationPolicy {
         return patch.hyperlink.ranges.map(normalizedRange);
 
       case "removeHyperlink": {
-        const hyperlink = this.sheet(patch.sheet)?.hyperlinks?.find(
-          (candidate) => candidate.id === patch.id,
-        );
+        const hyperlink = shownObject(this.sheet(patch.sheet), "link", patch.id);
         return hyperlink?.ranges.map(normalizedRange) ?? [];
       }
 
