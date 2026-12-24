@@ -259,6 +259,29 @@ fn element_args(
         .collect()
 }
 
+fn arguments_of(call: Ast) -> Option<Box<[Ast]>> {
+    let Ast::Func(_, arguments, _) = call else {
+        return None;
+    };
+    Some(arguments)
+}
+
+/// Puts the values of another element into the arguments that [`element_args`]
+/// made, so that a call needs no new list for each element.
+fn set_element_args(
+    element: &mut [Ast],
+    operands: &[Option<Operand>],
+    value_of: &dyn Fn(usize) -> Value,
+) {
+    let lifted = element
+        .iter_mut()
+        .zip(operands)
+        .filter(|(_, operand)| operand.is_some());
+    for (index, (argument, _)) in lifted.enumerate() {
+        *argument = literal(&value_of(index));
+    }
+}
+
 /// [`element_args`] for the first element.
 fn first_element_args(arguments: &[Ast], operands: &[Option<Operand>]) -> Box<[Ast]> {
     let firsts: Vec<Value> = operands.iter().flatten().map(Operand::first).collect();
@@ -551,9 +574,16 @@ impl CellStore {
             Repeats::Once
         };
         let size = Extent { rows, columns };
+        let mut last_element: Option<Box<[Ast]>> = None;
         let result = calculate_elements(&sources, size, repeats, &mut |elements| {
-            let element =
-                element_args(&shared.arguments, &operands, &|index| elements.value(index));
+            let value_of = |index: usize| elements.value(index);
+            let element = match last_element.take() {
+                Some(mut reused) => {
+                    set_element_args(&mut reused, &operands, &value_of);
+                    reused
+                }
+                None => element_args(&shared.arguments, &operands, &value_of),
+            };
             let value = match &source {
                 Some(listed) => listed
                     .as_ref()
@@ -564,7 +594,12 @@ impl CellStore {
                     || self.eval_index_element(&element, at.deeper(), pass),
                     Value::Error,
                 ),
-                None => self.charged_element(&Ast::call(func, element), at, &mut steps, pass)?,
+                None => {
+                    let element_call = Ast::call(func, element);
+                    let value = self.charged_element(&element_call, at, &mut steps, pass)?;
+                    last_element = arguments_of(element_call);
+                    value
+                }
             };
             add_text_bytes(&mut bytes, &value)?;
             Ok(value)
