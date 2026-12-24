@@ -938,6 +938,7 @@ struct PassScratch {
     /// The results of ranges with formulas.
     settled_ranges: crate::eval::SettledStore,
     remembered_lists: crate::eval::RememberedLists,
+    running_folds: crate::eval::RunningFolds,
 }
 
 /// Compiled regex programs one pass keeps at once. Formulas that alternate
@@ -1064,11 +1065,19 @@ impl FormulaResults {
         let Some(scratch) = &mut self.scratch else {
             return;
         };
+        scratch.running_folds.clear();
         if !scratch.settled_ranges.is_empty() {
             scratch.settled_ranges.clear();
             scratch.remembered_lists.clear();
             self.lookups.clear();
         }
+    }
+
+    /// The reductions that go on from row to row, while nothing they read can
+    /// change any more.
+    pub(crate) fn running_folds(&mut self) -> Option<&mut crate::eval::RunningFolds> {
+        self.has_final_inputs
+            .then(|| &mut self.scratch.get_or_insert_with(Box::default).running_folds)
     }
 
     /// Settled ranges hold only settled results, so they go with one, and so do

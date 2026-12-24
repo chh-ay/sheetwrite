@@ -18,6 +18,7 @@ mod direct_reads;
 mod dirty_walk;
 mod node_states;
 mod order;
+mod passed;
 mod spill_edges;
 
 pub(super) use circular::circular_components;
@@ -28,6 +29,7 @@ pub(crate) use dirty_walk::visit_direct_readers;
 use node_states::NodeStates;
 pub(super) use order::order_formulas;
 pub(super) use order::OrderInputs;
+use passed::Passed;
 pub(super) use spill_edges::ChosenReads;
 pub(super) use spill_edges::Counts;
 pub(super) use spill_edges::SpillEdges;
@@ -262,6 +264,24 @@ struct RangeGroup {
     end: u32,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The edges of the order walk and the intervals of the dirty walk that were
+    /// looked at, so tests can limit them.
+    static STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// What [`DepIndex::collect_matching_range_groups`] finds, and what it keeps
+/// from cell to cell.
+#[derive(Default)]
+struct RangeMatches {
+    groups: Vec<usize>,
+    row_matches: Vec<usize>,
+    /// For each sheet, the column and row intervals of fired groups, counted
+    /// from the last interval down, as the scans run.
+    passed: Vec<(Passed, Passed)>,
+}
+
 /// How a rebuild of the range groups moved them: each old group's new id,
 /// or `None` when it lost every reader, and the ids of the new groups.
 struct RangeRegroup {
@@ -274,13 +294,19 @@ impl DepIndex {
     /// order (start, end and group, descending). Both axes are stabbed a step
     /// at a time and the scan that ends first gives the candidates: ranges
     /// that share their columns, as a SUM across each row does, would make a
-    /// column scan visit every range for every cell.
+    /// column scan visit every range for every cell. Groups in `fired` are left
+    /// out.
     fn collect_matching_range_groups(
         &self,
         cell: AbsCellKey,
-        matches: &mut Vec<usize>,
-        row_matches: &mut Vec<usize>,
+        fired: &GroupMarks,
+        found: &mut RangeMatches,
     ) {
+        let RangeMatches {
+            groups: matches,
+            row_matches,
+            passed,
+        } = found;
         matches.clear();
         row_matches.clear();
 
@@ -288,15 +314,19 @@ impl DepIndex {
             return;
         };
 
+        if passed.is_empty() {
+            passed.resize_with(self.range_sheets.len(), Default::default);
+        }
+        let (passed_columns, passed_rows) = &mut passed[cell.sheet.index()];
         let mut columns = IntervalStab::new(&sheet.col_intervals, cell.column);
         let mut rows = IntervalStab::new(&sheet.row_intervals, cell.row);
         let row_scan_ended = loop {
-            match columns.step() {
+            match columns.step(fired, passed_columns) {
                 Stab::Done => break false,
                 Stab::Match(group) => matches.push(group),
                 Stab::Miss => {}
             }
-            match rows.step() {
+            match rows.step(fired, passed_rows) {
                 Stab::Done => break true,
                 Stab::Match(group) => row_matches.push(group),
                 Stab::Miss => {}
@@ -1151,6 +1181,10 @@ struct IntervalStab<'a> {
     cursor: usize,
 }
 
+/// So many fired groups are looked at again for each cell before a walk keeps
+/// jumps over them, so a small edit sets up none.
+const FIRED_WITHOUT_JUMPS: usize = 64;
+
 /// What one step of an [`IntervalStab`] found.
 enum Stab {
     Match(usize),
@@ -1169,22 +1203,33 @@ impl<'a> IntervalStab<'a> {
     }
 
     /// Looks at the next interval, by descending start, that starts at or
-    /// before the point. The scan is done once no earlier interval reaches it.
-    fn step(&mut self) -> Stab {
-        let Some(next) = self.cursor.checked_sub(1) else {
-            return Stab::Done;
-        };
-        let Some(interval) = self.intervals.get(next) else {
-            return Stab::Done;
-        };
-        if interval.max_end < self.point {
-            return Stab::Done;
-        }
-        self.cursor = next;
-        if interval.end >= self.point {
-            Stab::Match(interval.group)
-        } else {
-            Stab::Miss
+    /// before the point and whose group isn't in `fired`. The scan is done once
+    /// no earlier interval reaches it.
+    fn step(&mut self, fired: &GroupMarks, passed: &mut Passed) -> Stab {
+        loop {
+            #[cfg(test)]
+            STEPS.with(|count| count.set(count.get() + 1));
+            // `passed` counts from the last interval down.
+            let from_last = passed.first_from(self.intervals.len() - self.cursor);
+            let Some(next) = self.intervals.len().checked_sub(from_last + 1) else {
+                return Stab::Done;
+            };
+            let interval = &self.intervals[next];
+            if interval.max_end < self.point {
+                return Stab::Done;
+            }
+
+            self.cursor = next;
+            let is_fired = fired.position(interval.group).is_some();
+            if !is_fired && interval.end >= self.point {
+                return Stab::Match(interval.group);
+            }
+            if !is_fired {
+                return Stab::Miss;
+            }
+            if fired.members.len() >= FIRED_WITHOUT_JUMPS {
+                passed.pass(from_last, self.intervals.len());
+            }
         }
     }
 }
@@ -1310,8 +1355,21 @@ impl WalkFormulas {
     ///
     /// Members are contiguous per column, so rows outside the range and the
     /// rest of a column are skipped by binary search rather than scanned.
-    fn next_member(&self, range: CellRange, mut next: usize) -> Option<usize> {
+    fn next_member(&self, range: CellRange, next: usize) -> Option<usize> {
+        self.next_member_from(range, next, |position| position)
+    }
+
+    /// [`Self::next_member`] without the members that `jump` leads past.
+    #[inline]
+    fn next_member_from(
+        &self,
+        range: CellRange,
+        first: usize,
+        mut jump: impl FnMut(usize) -> usize,
+    ) -> Option<usize> {
         let members = &self.0;
+        let mut next = jump(first);
+
         while let Some(&(key, _)) = members.get(next) {
             let past_range = key.column > range.col_end;
             if key.sheet != range.sheet || past_range {
@@ -1321,10 +1379,12 @@ impl WalkFormulas {
                 let range_start = (key.sheet, key.column, range.row_start);
                 next +=
                     members[next..].partition_point(|&(cell, _)| column_major(cell) < range_start);
+                next = jump(next);
             } else if key.row > range.row_end {
                 let key_column = (key.sheet, key.column);
                 next += members[next..]
                     .partition_point(|&(cell, _)| (cell.sheet, cell.column) <= key_column);
+                next = jump(next);
             } else {
                 return Some(next);
             }
@@ -1397,20 +1457,34 @@ impl<'a> EdgeCursor<'a> {
     }
 
     /// The next dependency inside the walked graph: direct reads of walked
-    /// formulas, every indexed range read, and the members of a range.
+    /// formulas, every indexed range read, and the members of a range that
+    /// aren't `passed`.
     fn next_dependency(
         &mut self,
         slots: &FormulaStore,
         index: &DepIndex,
         formulas: &WalkFormulas,
+        passed: &mut Passed,
     ) -> Option<DependencyNode> {
+        #[cfg(test)]
+        STEPS.with(|count| count.set(count.get() + 1));
         let Some(range) = self.range else {
             return self.next_direct_read(slots, index, formulas);
         };
 
-        let node = formulas.next_member(range, self.next)?;
+        let jump = |position| passed.first_from(position);
+        let node = formulas.next_member_from(range, self.next, jump)?;
         self.next = node + 1;
         Some(DependencyNode::Formula(node))
+    }
+
+    /// Has later ranges jump over `dependency`, when this node is a range: it
+    /// changes nothing for them.
+    #[inline]
+    fn pass(&self, dependency: DependencyNode, formulas: &WalkFormulas, passed: &mut Passed) {
+        if let (Some(_), DependencyNode::Formula(position)) = (self.range, dependency) {
+            passed.pass(position, formulas.len());
+        }
     }
 }
 
@@ -1545,6 +1619,41 @@ mod tests {
         (store, sheet)
     }
 
+    /// Ranges that overlap from row to row: a walk looks at each formula and each
+    /// range a few times, not once for each range that holds it.
+    #[test]
+    fn overlapping_ranges_take_steps_with_the_rows() {
+        const ROWS: usize = 1_000;
+        type Range = fn(usize) -> String;
+        const SHAPES: [(&str, Range); 4] = [
+            ("the same first row", |row| format!("A$1:A{row}")),
+            ("the same last row", |row| format!("A{row}:A${ROWS}")),
+            ("a sliding window", |row| {
+                format!("A{row}:A{}", (row + 99).min(ROWS))
+            }),
+            ("two columns", |row| format!("A$1:B{row}")),
+        ];
+
+        for (shape, range) in SHAPES {
+            let mut store = CellStore::new();
+            let sheet = store.add_sheet(5, ROWS);
+            store.set_number(sheet, 0, 4, 1.0, 0);
+            for row in 1..=ROWS {
+                store.set_formula(sheet, row - 1, 0, &format!("={row}*E$1"), 0);
+                store.set_formula(sheet, row - 1, 1, &format!("=A{row}+1"), 0);
+                let sum = format!("=SUM({})", range(row));
+                store.set_formula(sheet, row - 1, 2, &sum, 0);
+            }
+            store.recompute(sheet);
+
+            STEPS.with(|count| count.set(0));
+            store.set_number(sheet, 0, 4, 2.0, 0);
+            store.recompute(sheet);
+            let steps = STEPS.with(std::cell::Cell::get);
+            assert!(steps <= 20 * ROWS, "{shape}: {steps} steps for {ROWS} rows");
+        }
+    }
+
     #[test]
     fn range_matches_come_from_the_shorter_axis_in_column_index_order() {
         let mut store = CellStore::new();
@@ -1563,11 +1672,11 @@ mod tests {
         store.set_formula(sheet, 21, 11, "=SUM(C5:C40)", 0);
         let index = build_dep_index(&store.sheets, &store.formula_slots);
 
-        let (mut matches, mut scratch) = (Vec::new(), Vec::new());
+        let (unfired, mut found) = (GroupMarks::default(), RangeMatches::default());
         let cells = (0..40).flat_map(|row| (0..9).map(move |column| (row, column)));
         for (row, column) in cells {
             let cell = AbsCellKey::new(SheetHandle::from_raw(sheet), row, column);
-            index.collect_matching_range_groups(cell, &mut matches, &mut scratch);
+            index.collect_matching_range_groups(cell, &unfired, &mut found);
             let mut expected: Vec<usize> = (0..index.range_groups.len())
                 .filter(|&group| index.range_groups[group].range.contains(cell))
                 .collect();
@@ -1575,7 +1684,7 @@ mod tests {
                 let range = index.range_groups[group].range;
                 Reverse(((range.col_start, range.col_end), group))
             });
-            assert_eq!(matches, expected, "cell {row}:{column}");
+            assert_eq!(found.groups, expected, "cell {row}:{column}");
         }
     }
 

@@ -21,8 +21,7 @@ pub(in crate::eval) fn collect_affected_formulas(
             slots,
             index,
             affected,
-            range_matches: Vec::new(),
-            row_matches: Vec::new(),
+            found: RangeMatches::default(),
             fired,
         };
         for &seed in seeds {
@@ -65,8 +64,7 @@ pub(crate) fn always_calculated_formulas(
             slots,
             index,
             affected: FormulaWork::default(),
-            range_matches: Vec::new(),
-            row_matches: Vec::new(),
+            found: RangeMatches::default(),
             fired,
         };
         for &seed in &seeds {
@@ -82,8 +80,7 @@ struct DirtyWalk<'a> {
     slots: &'a FormulaStore,
     index: &'a DepIndex,
     affected: FormulaWork,
-    range_matches: Vec<usize>,
-    row_matches: Vec<usize>,
+    found: RangeMatches,
     /// Range groups whose readers are already selected.
     fired: &'a mut GroupMarks,
 }
@@ -127,9 +124,9 @@ impl DirtyWalk<'_> {
     fn readers(&mut self, cell: AbsCellKey) {
         let index = self.index;
         self.select_readers(index.exact_readers(cell));
-        index.collect_matching_range_groups(cell, &mut self.range_matches, &mut self.row_matches);
+        index.collect_matching_range_groups(cell, self.fired, &mut self.found);
         let mut offset = 0;
-        while let Some(&group) = self.range_matches.get(offset) {
+        while let Some(&group) = self.found.groups.get(offset) {
             offset += 1;
             debug_assert!(
                 index
@@ -277,14 +274,14 @@ pub(crate) fn visit_direct_readers(
     visit: &mut dyn FnMut(FormulaId, u32),
 ) {
     with_group_marks(index, |fired| {
-        let mut range_matches: Vec<usize> = Vec::new();
-        let mut row_matches: Vec<usize> = Vec::new();
+        let mut found = RangeMatches::default();
         for &(cell, number) in cells {
             let mut visit_all = |ids: &[FormulaId]| ids.iter().for_each(|&id| visit(id, number));
             visit_all(index.exact_readers(cell));
-            index.collect_matching_range_groups(cell, &mut range_matches, &mut row_matches);
+            index.collect_matching_range_groups(cell, fired, &mut found);
             // A group visits its readers the first time it fires.
-            let first_fired = range_matches
+            let first_fired = found
+                .groups
                 .iter()
                 .filter(|&&group| fired.insert(group).is_some());
             for &group in first_fired {

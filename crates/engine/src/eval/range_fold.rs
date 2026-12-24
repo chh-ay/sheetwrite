@@ -9,6 +9,7 @@ use super::clipped_range::ClippedRange;
 use super::functions::{treats_cell_as_reference, ReductionFold};
 use super::preview_limits::{self, RangeRead};
 use super::range_reader::RangeReader;
+use super::running_folds::Reduced;
 use super::shape::Extent;
 use super::value::aggregate_number;
 use super::{literal_cell_value, produces_array_with, EvalAt, EvalPass, Shapes};
@@ -23,6 +24,12 @@ use crate::types::{
     CellRange, EvalResult, FormulaError, Value, FORMULA_RECURSION_LIMIT, KIND_BOOL, KIND_EMPTY,
     KIND_ERROR, KIND_NUMBER, KIND_STRING, MAX_FUNCTION_ARGS,
 };
+
+#[cfg(test)]
+thread_local! {
+    /// The cells read by [`CellStore::fold_cells`] from a dense sheet, so tests can limit them.
+    static CELLS_FOLDED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 impl CellStore {
     /// `SUM` arguments that the streamed reduction does not take: one range,
@@ -199,27 +206,72 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<bool, FormulaError> {
+        let cells = ClippedRange::of(self, range)?;
+        if cells.is_past_edge {
+            // No reduction reads an empty cell.
+            return Ok(true);
+        }
+
+        let at = EvalAt::new(range.sheet, depth);
+        if !fold.is_unused() {
+            return self.fold_cells(cells, at, fold, pass);
+        }
+
+        let kept = pass.results.running_folds();
+        let known = kept.and_then(|folds| folds.longest_within(range.sheet, cells, fold));
+        let (reduced_rows, mut reduced) = known.unwrap_or((
+            0,
+            Reduced {
+                fold: *fold,
+                literal_only: true,
+            },
+        ));
+        if reduced_rows < cells.rows {
+            let rest = ClippedRange {
+                row_start: cells.row_start + reduced_rows,
+                rows: cells.rows - reduced_rows,
+                ..cells
+            };
+            reduced.literal_only &= self.fold_cells(rest, at, &mut reduced.fold, pass)?;
+        }
+        *fold = reduced.fold;
+
+        // A cell that still waits was read as a placeholder.
+        if pass.results.unfinished.is_run_complete() {
+            if let Some(folds) = pass.results.running_folds() {
+                folds.keep(range.sheet, cells, reduced);
+            }
+        }
+        Ok(reduced.literal_only)
+    }
+
+    /// [`Self::fold_range`] for `cells` that the sheet of `at` stores.
+    fn fold_cells(
+        &self,
+        cells: ClippedRange,
+        at: EvalAt,
+        fold: &mut ReductionFold,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<bool, FormulaError> {
+        let EvalAt { sheet, depth } = at;
+        let data = &self.sheets[sheet];
+        let dense = data.cells.dense_sources();
+        let (Some(sources), true) = (dense, depth < FORMULA_RECURSION_LIMIT) else {
+            return self.fold_by_cell(cells.range_on(sheet), fold, pass, depth);
+        };
+
         let ClippedRange {
             row_start,
             col_start,
             rows,
             columns,
-            is_past_edge,
-        } = ClippedRange::of(self, range)?;
-        if is_past_edge {
-            // No reduction reads an empty cell.
-            return Ok(true);
-        }
-
-        let data = &self.sheets[range.sheet];
-        let dense = data.cells.dense_sources();
-        let (Some(sources), true) = (dense, depth < FORMULA_RECURSION_LIMIT) else {
-            return self.fold_by_cell(range, fold, pass, depth);
-        };
-
+            ..
+        } = cells;
         let first_cell = (row_start, col_start);
         preview_limits::range(data, first_cell, (rows, columns), RangeRead::Typed)?;
         let RawCells { kinds, payloads } = sources.raw();
+        #[cfg(test)]
+        CELLS_FOLDED.with(|count| count.set(count.get() + rows * columns));
 
         // A single column is one contiguous run of storage: fold it as a
         // slice when it holds only numbers and empty cells.
@@ -229,7 +281,7 @@ impl CellStore {
                 .get(start..start + rows)
                 .zip(payloads.get(start..start + rows));
             if let Some(result) =
-                column.and_then(|(kinds, payloads)| fold.push_number_column(kinds, payloads))
+                column.and_then(|(run_kinds, numbers)| fold.push_number_column(run_kinds, numbers))
             {
                 return result.map(|()| true);
             }
@@ -252,7 +304,7 @@ impl CellStore {
                     )?;
                 }
                 _ => {
-                    let value = self.dense_value_at(range.sheet, depth, (row, column), pass);
+                    let value = self.dense_value_at(sheet, depth, (row, column), pass);
                     push_cell(fold, &value)?;
                     return Ok(false);
                 }
@@ -473,6 +525,7 @@ const fn sum_value(sum: Result<f64, FormulaError>) -> EvalResult {
 
 #[cfg(test)]
 mod tests {
+    use super::CELLS_FOLDED;
     use crate::store::CellStore;
 
     /// A: 0.1, "7", TRUE, blank, 0.2, =A1*3, =1/0 in rows 1-7. B1:B3 hold
@@ -498,6 +551,46 @@ mod tests {
         store.recompute(sheet);
         let cell = store.get_cell(sheet, 0, 3);
         (cell.num(), cell.string())
+    }
+
+    const REDUCTIONS: [&str; 6] = ["SUM", "COUNT", "COUNTA", "AVERAGE", "MIN", "MAX"];
+
+    /// Column A holds formulas or typed numbers, and the columns from B on running
+    /// reductions over it.
+    fn running_reductions(rows: usize, is_over_formulas: bool) -> CellStore {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(1 + REDUCTIONS.len(), rows);
+        let cells = (0..rows).flat_map(|row| (0..REDUCTIONS.len()).map(move |at| (row, at)));
+        for (row, at) in cells {
+            let formula = format!("={}(A$1:A{})", REDUCTIONS[at], row + 1);
+            store.set_formula(sheet, row, 1 + at, &formula, 0);
+        }
+        for row in 0..rows {
+            if is_over_formulas {
+                store.set_formula(sheet, row, 0, &format!("={row}*2"), 0);
+            } else {
+                store.set_number(sheet, row, 0, 7.0, 0);
+            }
+        }
+        store
+    }
+
+    /// Each formula reads the row it adds, not all rows above it once more.
+    #[test]
+    fn running_reductions_read_each_cell_a_few_times() {
+        const ROWS: usize = 500;
+        for is_over_formulas in [false, true] {
+            let mut store = running_reductions(ROWS, is_over_formulas);
+            CELLS_FOLDED.with(|count| count.set(0));
+            store.recompute(0);
+
+            let read = CELLS_FOLDED.with(std::cell::Cell::get);
+            let most = 2 * ROWS * REDUCTIONS.len();
+            assert!(
+                read <= most,
+                "{read} cells, over formulas: {is_over_formulas}"
+            );
+        }
     }
 
     #[test]

@@ -377,6 +377,7 @@ impl CellStore {
         if !self.circular.formulas().is_empty() {
             self.forget_circular_formulas_in(affected);
         }
+        memo.set_final_inputs(true);
         for id in affected.ids() {
             let mut pass = EvalPass {
                 affected,

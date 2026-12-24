@@ -70,6 +70,7 @@ mod rectangles;
 mod rectangles_tests;
 mod reference;
 pub(crate) mod regex_patterns;
+mod running_folds;
 mod settled_columns;
 #[cfg(test)]
 mod settled_columns_tests;
@@ -148,6 +149,7 @@ pub(crate) use random::RandomSource;
 pub(crate) use range_operator::read_envelopes;
 pub(crate) use recompute::Waves;
 use reference::{RewriteAt, RewriteScope};
+pub(crate) use running_folds::RunningFolds;
 pub(crate) use settled_columns::SettledStore;
 pub(crate) use settled_columns::INDEX_ENTRY_BYTES;
 use shape::Extent;
