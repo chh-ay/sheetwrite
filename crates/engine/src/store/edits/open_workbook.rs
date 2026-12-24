@@ -5,11 +5,10 @@ use std::cell::RefCell;
 
 use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::{
-    Areas, BlockSize, CalculatedCells, CellBlock, Change, ChangeRefusal, DocumentObject,
-    EditableWorkbook, EditedSheet, EditedWorkbook, Formula, FormulaReference, FormulaReferences,
-    LockState, ObjectScope, ObjectType, OnDemandObject, Permissions, ProtectedRange,
-    ProtectedWorkbook, RuleAnswer, RuleValue, SheetArea, SheetId, TriedCell, UndoList,
-    ValidationRule,
+    BlockSize, CalculatedCells, CellBlock, Change, ChangeRefusal, DocumentObject, EditableWorkbook,
+    EditedSheet, EditedWorkbook, Formula, FormulaReference, FormulaReferences, LockState,
+    ObjectScope, ObjectType, OnDemandObject, Permissions, ProtectedRange, ProtectedWorkbook,
+    RuleAnswer, RuleValue, SheetArea, SheetId, TriedCell, UndoList, ValidationRule,
 };
 
 use crate::calc::parse;
@@ -88,12 +87,10 @@ impl FormulaReferences for OpenWorkbook<'_> {
 impl ProtectedWorkbook for OpenWorkbook<'_> {
     fn protected_ranges(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ProtectedRange> {
         self.read(|store| {
-            let ranges = store.objects_on(sheet_id, ObjectType::ProtectedRange);
-            ranges
-                .filter_map(protected_range)
-                .filter(|range| meets(&range.areas, areas))
-                .cloned()
-                .collect()
+            let found = store
+                .objects_on(sheet_id, ObjectType::ProtectedRange, areas)
+                .into_iter();
+            found.filter_map(protected_range).cloned().collect()
         })
     }
 
@@ -152,12 +149,10 @@ impl EditedWorkbook for OpenWorkbook<'_> {
 
     fn validation_rules(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ValidationRule> {
         self.read(|store| {
-            let rules = store.objects_on(sheet_id, ObjectType::ValidationRule);
-            rules
-                .filter_map(validation_rule)
-                .filter(|rule| meets(&rule.areas, areas))
-                .cloned()
-                .collect()
+            let found = store
+                .objects_on(sheet_id, ObjectType::ValidationRule, areas)
+                .into_iter();
+            found.filter_map(validation_rule).cloned().collect()
         })
     }
 
@@ -300,19 +295,17 @@ fn validation_rule(object: &DocumentObject) -> Option<&ValidationRule> {
     }
 }
 
-fn meets(own: &Areas, areas: &[Area]) -> bool {
-    let mut own_areas = own.as_slice().iter();
-    own_areas.any(|cells| areas.iter().any(|area| area.intersects(*cells)))
-}
-
 impl CellStore {
     fn objects_on(
         &self,
         sheet_id: &SheetId,
         object_type: ObjectType,
-    ) -> impl Iterator<Item = &DocumentObject> {
+        areas: &[Area],
+    ) -> Vec<&DocumentObject> {
         let scope = ObjectScope::Sheet(sheet_id.clone());
-        self.objects.document().objects().iter(&scope, object_type)
+        let objects = self.objects.document().objects();
+
+        objects.meeting(&scope, object_type, areas)
     }
 
     fn pivot_areas(&self, sheet: SheetHandle) -> Vec<Area> {
