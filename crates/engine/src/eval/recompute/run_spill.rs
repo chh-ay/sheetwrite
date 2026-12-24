@@ -360,15 +360,16 @@ impl CellStore {
         // none: it runs without its own.
         let obstacle = if self.reads_written(anchor.id, spill_cells(key.sheet, range)) {
             Some(FormulaError::Circular)
-        } else if self.spill_meets_table(key.sheet, range) {
+        } else if self.spill_meets_table(key.sheet, range)
+            || self.spill_meets_merge(key.sheet, range)
+        {
             Some(FormulaError::Spill)
         } else {
             None
         };
         if let Some(error) = obstacle {
             let data = &mut self.sheets[key.sheet];
-            data.spill.register_attempt(range);
-            data.spill.compact(&mut data.cells);
+            data.spill.refuse(range, &mut data.cells);
             return refused(error);
         }
 

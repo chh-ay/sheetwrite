@@ -1,6 +1,7 @@
 mod formulas;
 mod tables;
 
+pub(crate) use formulas::ReadByLock;
 pub(crate) use formulas::SameFormulas;
 pub(crate) use tables::ColumnEdit;
 pub(crate) use tables::TableAfter;
@@ -130,6 +131,10 @@ impl LineEdit {
             there: self.back,
             back: self.there,
         }
+    }
+
+    pub(crate) const fn sheet_id(&self) -> &SheetId {
+        &self.sheet_id
     }
 
     pub(crate) fn is_on(&self, sheet_id: &SheetId) -> bool {
@@ -414,6 +419,18 @@ impl<'a> MovedCells<'a> {
                 cut,
             }),
             Movement::OnSheet { .. } | Movement::Sort { .. } => None,
+        }
+    }
+
+    /// The sheets whose cells move or are pasted over.
+    pub(crate) fn sheet_ids(&self) -> Vec<&SheetId> {
+        match self.movement {
+            Movement::OnSheet { sheet_id, .. } | Movement::Sort { sheet_id, .. } => vec![sheet_id],
+            Movement::ToOtherSheet {
+                source_sheet_id,
+                target_sheet_id,
+                ..
+            } => vec![source_sheet_id, target_sheet_id],
         }
     }
 

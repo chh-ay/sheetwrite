@@ -142,13 +142,17 @@ pub(crate) fn edit(document: &mut Document, words: &str) -> Result<(), ObjectRef
         Edit::Sort(rows) => MovedCells::sort(&own, rows),
     };
 
-    let move_cells = |document: &mut Document, how: &MovedCells<'_>| {
+    let move_with = |document: &mut Document, how: &MovedCells<'_>, changes: ObjectChanges| {
         document
-            .move_cells(how, ObjectChanges::default(), &A1Text)
+            .move_cells(how, changes, &A1Text)
             .map_err(|refusal| match refusal {
                 DocumentRefusal::Object(why) => why,
                 DocumentRefusal::Tab(_) | DocumentRefusal::NoSuchSheet(_) => panic!("{refusal:?}"),
             })
+    };
+
+    let move_cells = |document: &mut Document, how: &MovedCells<'_>| {
+        move_with(document, how, ObjectChanges::default())
     };
 
     let before = objects(document);
@@ -166,8 +170,7 @@ pub(crate) fn edit(document: &mut Document, words: &str) -> Result<(), ObjectRef
     assert_eq!(rest.objects, of_record.not_restored_by_moving_back);
 
     let mut undone = document.clone();
-    move_cells(&mut undone, &moved.reversed()).unwrap();
-    undone.change(rest).unwrap();
+    move_with(&mut undone, &moved.reversed(), rest.objects).unwrap();
     assert_eq!(objects(&undone), before, "undo of {words}");
 
     Ok(())

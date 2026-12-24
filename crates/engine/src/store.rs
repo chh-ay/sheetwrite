@@ -26,7 +26,6 @@ use crate::memory::{
 use crate::sheet::{formula_error_at, SheetData};
 use crate::sheet_handle::SheetHandle;
 use crate::sorting::sort_by_key96;
-use crate::spill::SpillBlocker;
 use crate::tables::{Table, TableColumn};
 use crate::types::{
     cell_key, string_from_pool, AbsCellKey, CellKey, FormulaEntry, FormulaError, StringCollection,

@@ -12,7 +12,8 @@ use crate::object::shared::SharedObject;
 use crate::object::DocumentObject;
 
 /// Adds to `changes`, which has those of all other objects, what the edit does to
-/// the ones that follow it on demand.
+/// the ones that follow it on demand. Their formulas have been read, see
+/// [`crate::objects::Objects::read_formulas`].
 #[inline(never)]
 pub(super) fn follow_family(
     document: &Document,
@@ -21,20 +22,22 @@ pub(super) fn follow_family(
     mut changes: ObjectChanges,
 ) -> Result<ObjectChanges, ObjectRefusal> {
     let mut arrivals = Vec::new();
-    for (scope, object) in document.objects.all() {
+    for (scope, object) in document.objects.concerned_by(&moved.sheet_ids()) {
         if !object.follows_on_demand() {
             continue;
         }
 
-        let after = pieces_after_move(object, scope, moved, formulas)
-            .map_err(|refusal| refusal_of(refusal, ObjectKey::of(object, scope)))?;
+        let key = ObjectKey::of(object, scope);
+        let references = document.objects.references(&key);
+        let after = pieces_after_move(object, scope, moved, references, formulas)
+            .map_err(|refusal| refusal_of(refusal, key.clone()))?;
         let Some(pieces) = after else {
             continue;
         };
 
         let mut on_own_sheet = pieces.on_own_sheet.into_iter();
         let first = on_own_sheet.next().map(SharedObject::from);
-        changes.insert(ObjectKey::of(object, scope), first);
+        changes.insert(key, first);
         for piece in on_own_sheet {
             document.add_with_free_id(&mut changes, scope, piece);
         }
