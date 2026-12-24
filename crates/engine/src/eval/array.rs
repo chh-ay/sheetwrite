@@ -9,9 +9,10 @@ use std::ops::Range;
 use rustc_hash::FxHashMap;
 use std::rc::Rc;
 
-use crate::calc::{Ast, Func, Shape, LAMBDA_CALL};
+use super::functions::module_of;
+use crate::calc::{Ast, Func, LAMBDA_CALL};
 use crate::convert::{u32_from_usize, usize_from_u32};
-use crate::families::{is_loaded, is_resident, Module};
+use crate::families::{is_resident, Module};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value};
@@ -262,9 +263,6 @@ impl CellStore {
     /// The one array dispatch, built once per result form so that a caller
     /// that wants a matrix gets a computed one as it is, and a row step's
     /// argument keeps the rows of its base.
-    ///
-    /// The code that calculates arrays is the array family; see
-    /// `families.json`. This is the way into it.
     pub(super) fn eval_array<T: ArrayResult>(
         &self,
         ast: &Ast,
@@ -272,15 +270,7 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Option<Result<T, FormulaError>> {
-        if is_loaded(Module::Array) {
-            return T::calculate(self, ast, EvalAt::new(sheet, depth), pass);
-        }
-        if node_shape(ast) == Shape::Scalar {
-            return None;
-        }
-
-        is_resident(Module::Array);
-        Some(Err(FormulaError::Loading))
+        T::calculate(self, ast, EvalAt::new(sheet, depth), pass)
     }
 
     #[expect(
@@ -319,6 +309,13 @@ impl CellStore {
                     pass,
                 ),
             Ast::InvalidRef | Ast::Detached(_) => Err(FormulaError::Ref),
+            // The functions that return lists are the array family; see
+            // `families.json`.
+            Ast::Func(func, ..)
+                if module_of(*func) == Some(Module::Array) && !is_resident(Module::Array) =>
+            {
+                Err(FormulaError::Loading)
+            }
             // An array argument shares its values with the call frame, so a
             // row step over it copies none.
             Ast::Parameter { depth, index, .. } => {
@@ -1040,7 +1037,7 @@ impl CellStore {
 /// budget: a matrix for callers that read every value, a spill included, or
 /// rows of one base for a row step's argument.
 pub(super) trait ArrayResult: Sized {
-    /// [`CellStore::eval_array`] for this form, in the array family.
+    /// [`CellStore::eval_array`] for this form.
     fn calculate(
         store: &CellStore,
         ast: &Ast,

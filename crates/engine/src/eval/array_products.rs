@@ -11,7 +11,6 @@ use super::{produces_array_with, EvalAt, EvalPass};
 use crate::calc::Ast;
 use crate::cells::RawCells;
 use crate::convert::{flush_subnormal, u32_from_usize};
-use crate::families::{is_resident, Module};
 use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, Value, KIND_ERROR, KIND_NUMBER};
 
@@ -32,9 +31,6 @@ impl CellStore {
         };
         if arguments.is_empty() || !arguments.iter().all(is_read_whole) {
             return None;
-        }
-        if !is_resident(Module::Array) {
-            return Some(Value::Error(FormulaError::Loading));
         }
         self.sum_product_array_family(arguments, at, pass)
     }

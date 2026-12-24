@@ -2,7 +2,7 @@
 
 use super::array::node_shape;
 use super::functions::module_of;
-use crate::calc::{parse, Ast, Shape};
+use crate::calc::{parse, Ast, Func, Shape};
 use crate::families::{is_resident, Module};
 
 /// Asks for the code of every function in `formula` without calculating it: a
@@ -14,12 +14,15 @@ pub fn request_code_of(formula: &str) {
 }
 
 fn request_code_in(ast: &Ast) {
-    // Reading a range needs no code of its own; calculating with one does.
-    let is_range = matches!(ast, Ast::Range(..) | Ast::AbsRange(..));
-    if !is_range && node_shape(ast) != Shape::Scalar {
-        is_resident(Module::Array);
-    }
     if let Ast::Func(func, ..) = ast {
+        // One condition or value needs no other module, an array of them does.
+        let is_branch = matches!(
+            func,
+            Func::If | Func::IfError | Func::IfNa | Func::Ifs | Func::Switch | Func::Choose
+        );
+        if is_branch && node_shape(ast) != Shape::Scalar {
+            is_resident(Module::Array);
+        }
         if let Some(module) = module_of(*func) {
             is_resident(module);
         }

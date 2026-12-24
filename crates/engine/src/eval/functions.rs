@@ -602,6 +602,16 @@ pub(super) fn module_of(func: Func) -> Option<Module> {
         | Func::Arabic
         | Func::Base
         | Func::Decimal => Some(Module::Math),
+        Func::Filter
+        | Func::Sort
+        | Func::Unique
+        | Func::Sequence
+        | Func::Take
+        | Func::Drop
+        | Func::ChooseCols
+        | Func::ChooseRows
+        | Func::Transpose
+        | Func::TrimRange => Some(Module::Array),
         _ => None,
     }
 }

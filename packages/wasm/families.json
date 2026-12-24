@@ -38,8 +38,8 @@
   "array": {
     "paths": ["eval::analysis::reshape::", "eval::analysis::groupby::"],
     "entries": [
-      "CellStore>::(calculate_rows|fold_array|sum_product_array)_family$",
-      "CellStore>::eval_(branches|trimmed_reference)$"
+      "CellStore>::eval_(choose_axis|cut|filter|sequence|sort|transpose|unique)_family$",
+      "CellStore>::eval_(branches|trim_range|trimmed_reference)$"
     ],
     "requires": ["lambda"]
   },

@@ -152,7 +152,6 @@ pub(crate) use range_operator::read_envelopes;
 use range_view::RangeView;
 use read_size::ReadSize;
 
-use crate::families::{is_resident, Module};
 pub(crate) use recompute::Waves;
 use reference::{RewriteAt, RewriteScope};
 pub(crate) use settled_columns::SettledStore;
@@ -1398,14 +1397,6 @@ impl CellStore {
         if !arguments.iter().all(is_read_whole) {
             return None;
         }
-        if arguments
-            .iter()
-            .any(|argument| range_from_ast(argument, names).is_none())
-            && !is_resident(Module::Array)
-        {
-            return Some(Value::Error(FormulaError::Loading));
-        }
-
         for argument in arguments {
             let folded = match range_from_ast(argument, names) {
                 Some(range) => self
