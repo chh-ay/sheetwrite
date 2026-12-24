@@ -167,7 +167,11 @@ export const ENGINE_JOBS: Readonly<Record<string, Job>> = {
         notes: [{ addr: { sheet: "one", row: 1, col: 1 }, text: "Check this" }],
         conditionalFormats: [
           { range: area(1, 500), when: { kind: "greaterThan", value: 3 }, style: { bold: true } },
-          { range: area(2, 500), when: { kind: "formula", source: "=C1>B1" }, style: { bold: true } },
+          {
+            range: area(2, 500),
+            when: { kind: "formula", source: "=C1>B1" },
+            style: { bold: true },
+          },
         ],
         tables: [
           {

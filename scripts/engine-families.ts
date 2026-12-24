@@ -60,10 +60,7 @@ async function split(
 ): Promise<{ full: Uint8Array; primary: Uint8Array; families: Map<string, Uint8Array> }> {
   await ensureBinaryen();
   const dot = run([binaryenTool("wasm-opt"), named_path, "--print-call-graph", "-o", "/dev/null"]);
-  const copied = withFamilyCopies(
-    await readFile(named_path),
-    familyManifest(dot, rules, recorded),
-  );
+  const copied = withFamilyCopies(await readFile(named_path), familyManifest(dot, rules, recorded));
   const input_path = resolve(work, "full.wasm");
   const manifest_path = resolve(work, "manifest.txt");
   await writeFile(input_path, copied.module);

@@ -263,7 +263,8 @@ type EngineFamily
     | "objects"
     | "search"
     | "xlsxImport"
-    | "xlsxExport";
+    | "xlsxExport"
+    | "rest";
 
 type EngineInstance
   export type EngineInstance = Omit<typeof WasmExports, "default"> & {

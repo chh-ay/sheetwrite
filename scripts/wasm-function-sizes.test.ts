@@ -83,7 +83,10 @@ describe("a split engine", () => {
 
   it("is complete when its files together define every function of the whole", () => {
     const full = with_functions("shared", "first", "later", "shared");
-    const parts = [with_functions("shared", "first", "connection"), with_functions("later", "shared")];
+    const parts = [
+      with_functions("shared", "first", "connection"),
+      with_functions("later", "shared"),
+    ];
     expect(() => assertEveryFunction(full, parts)).not.toThrow();
   });
 
