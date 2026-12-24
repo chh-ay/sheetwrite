@@ -12,6 +12,7 @@ use crate::types::{
     RANGE_CELL_LIMIT,
 };
 
+use super::almost_whole::almost_whole;
 use super::math::{SubtotalCode, SubtotalFold};
 use super::range_view::{CellSink, RangeView};
 use super::value::number_from_value;
@@ -101,7 +102,7 @@ fn subtotal_code(value: &Value, missing: bool) -> SubtotalCode {
         return Err(FormulaError::Value);
     }
     let number = number_from_value(value)?;
-    match excel_integer(number)? {
+    match excel_integer(almost_whole(number))? {
         code @ 1..=11 => Ok((code, SkippedRows::Filtered)),
         code @ 101..=111 => Ok((code - 100, SkippedRows::Hidden)),
         _ => Err(FormulaError::Value),

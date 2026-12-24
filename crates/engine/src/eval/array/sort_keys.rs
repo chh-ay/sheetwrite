@@ -6,7 +6,7 @@ use crate::sorting::{positions_by_number, sort_indices_by};
 use crate::store::CellStore;
 use crate::types::{FormulaError, Value};
 
-use super::super::lookup::integer_arg;
+use super::super::almost_whole::position_from;
 use super::super::matrix::optional_ast;
 use super::super::operators::Operand;
 use super::super::value::compare_sorted;
@@ -104,14 +104,14 @@ impl CellStore {
             .iter()
             .enumerate()
             .map(|(index, position)| {
-                let line = integer_arg(position)
+                let line = position_from(position)
                     .ok()
                     .and_then(|number| usize::try_from(number).ok())
                     .and_then(|number| number.checked_sub(1))
                     .filter(|&line| line < lines)
                     .ok_or(FormulaError::Value)?;
                 let order = orders.get(index).or_else(|| orders.first());
-                let is_descending = match order.map_or(Ok(1), integer_arg) {
+                let is_descending = match order.map_or(Ok(1), position_from) {
                     Ok(1) => false,
                     Ok(-1) => true,
                     _ => return Err(FormulaError::Value),

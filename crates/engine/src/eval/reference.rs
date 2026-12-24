@@ -32,8 +32,9 @@ use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{CellRange, EvalResult, FormulaError, Value};
 
+use super::almost_whole::position_from;
 use super::argument::Reference;
-use super::lookup::{integer_arg, positive_index};
+use super::lookup::positive_index;
 use super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_COLS, SPILL_MAX_ROWS};
 use super::place::{current_formula_origin, read_shifted};
 use super::value::{bool_from_value, number_from_value, text_from_value};
@@ -894,10 +895,14 @@ impl CellStore {
         }
         let scalar =
             |ast: &Ast, pass: &mut EvalPass<'_>| self.eval_ast(ast, sheet, pass, depth + 1);
-        let row = positive_index(&scalar(&arguments[0], pass))?;
-        let column = positive_index(&scalar(&arguments[1], pass))?;
+        let index = |ast: &Ast, pass: &mut EvalPass<'_>| {
+            let position = position_from(&scalar(ast, pass))?;
+            usize::try_from(position - 1).map_err(|_not_positive| FormulaError::Value)
+        };
+        let row = index(&arguments[0], pass)?;
+        let column = index(&arguments[1], pass)?;
         let abs = match optional_ast(arguments, 2) {
-            Some(ast) => match integer_arg(&scalar(ast, pass))? {
+            Some(ast) => match position_from(&scalar(ast, pass))? {
                 value @ 1..=4 => value,
                 _ => return Err(FormulaError::Value),
             },

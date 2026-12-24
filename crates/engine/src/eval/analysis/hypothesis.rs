@@ -1,6 +1,7 @@
 //! Hypothesis tests that return the probability of a test statistic:
 //! chi-squared, F, Student's t and z tests.
 
+use super::super::almost_whole::almost_whole;
 use super::super::functions::ensure;
 use super::super::functions::{
     number_arg, numeric_entries, require_arity, FuncAccumulator, FuncValue,
@@ -215,8 +216,8 @@ fn t_test(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 4, 4)?;
     let left = values.arg(0).unwrap_or_default();
     let right = values.arg(1).unwrap_or_default();
-    let tails = number_arg(values, 2, None)?.trunc();
-    let kind = number_arg(values, 3, None)?.trunc();
+    let tails = almost_whole(number_arg(values, 2, None)?);
+    let kind = almost_whole(number_arg(values, 3, None)?);
 
     ensure(tails == ONE_TAIL || tails == TWO_TAILS)?;
 
