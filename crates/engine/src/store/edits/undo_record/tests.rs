@@ -168,7 +168,7 @@ fn write(store: &mut CellStore, write: &Write) {
 }
 
 fn take_back(store: &mut CellStore, undo: &Undo) -> Undo {
-    store.make_changes(undo.changes()).unwrap().undo
+    store.make_undo(undo).unwrap().undo
 }
 
 /// The undo of a step, with what is seen before and after it.

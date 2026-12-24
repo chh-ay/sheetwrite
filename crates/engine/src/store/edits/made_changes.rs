@@ -10,7 +10,7 @@ use sheetwrite_document::{
 use super::cells_before::parts_of;
 use super::held_cells::{cells_of, Place};
 use super::room::{NeededRoom, UnsavedLimit};
-use super::structural_changes::is_structural;
+use super::structural_changes::{is_structural, parts};
 use crate::cell_area::area_between;
 use crate::cells::{encode_num, encode_str_id, StyledCell};
 use crate::convert::{u32_from_usize, usize_from_u32};
@@ -65,6 +65,25 @@ impl CellStore {
             steps.make(changes)?;
             return steps.finish();
         }
+        self.make_cell_changes(changes)
+    }
+
+    /// Makes an undo or a redo. It may do what an edit may not: a row that was moved
+    /// into a table can leave it again.
+    ///
+    /// # Errors
+    ///
+    /// Why nothing was changed.
+    pub fn make_undo(&mut self, undo: &Undo) -> Result<MadeChanges, ChangeRefusal> {
+        if undo.changes().iter().any(is_structural) {
+            let mut steps = self.changes_in_steps();
+            steps.make_undo(undo)?;
+            return steps.finish();
+        }
+        self.make_cell_changes(undo.changes())
+    }
+
+    fn make_cell_changes(&mut self, changes: &[Change]) -> Result<MadeChanges, ChangeRefusal> {
         let checked = self.checked(changes, UnsavedLimit::OfThisList)?;
         let undo = self.changes_back(&checked)?;
 
@@ -139,13 +158,18 @@ impl CellStore {
     /// Writes what [`Self::changes_back`] gave for changes that are made. It needs no
     /// check: the cells held this before.
     pub(super) fn write_back(&mut self, undo: &[Change]) {
-        for change in undo {
-            if is_structural(change) {
-                let made = self.make_structural_change(change);
+        for part in parts(undo) {
+            if part.first().is_some_and(is_structural) {
+                let made = self.make_structural_part(part, true);
                 debug_assert!(made.is_ok(), "the change was made on this sheet: {made:?}");
-                continue;
+            } else {
+                self.write_cells_back(part);
             }
+        }
+    }
 
+    fn write_cells_back(&mut self, changes: &[Change]) {
+        for change in changes {
             let checked = self.cell_write(change);
             debug_assert!(checked.is_ok(), "the change was made on this sheet");
             if let Ok(write) = checked {

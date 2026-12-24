@@ -12,7 +12,8 @@ use std::collections::BTreeMap;
 use sheetwrite_base::{Area, Axis, CellPos, LineMove, LineShift, Lines, Shift};
 use sheetwrite_document::{
     BlockError, BlockParts, BlockSize, CellBlockBuilder, CellOffset, CellSource, Change,
-    ChangeRefusal, DocumentChanges, MadeBy, NewFormula, NoRoom, ScatteredCells, SheetArea, SheetId,
+    ChangeRefusal, DocumentChanges, MadeBy, NewFormula, NoRoom, ObjectChanges, ScatteredCells,
+    SheetArea, SheetId,
 };
 
 use super::made_changes::no_memory;
@@ -22,6 +23,7 @@ use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
 use crate::store::blocks::BLOCK_OK;
 use crate::store::lost_formulas::{CellBefore, MoveLosses};
+use crate::store::objects::WithMove;
 use crate::store::CellStore;
 
 /// Whether the change is made alone, with [`CellStore::make_structural_change`].
@@ -43,28 +45,83 @@ pub(super) const fn moves_cells(change: &Change) -> bool {
     is_structural(change) && !matches!(change, Change::Document(_))
 }
 
+/// Whether objects that change right behind this one are checked together with it.
+/// Inserted and removed lines never bring objects onto each other, and a sheet with many
+/// objects would pay for all of them.
+const fn takes_objects_along(change: &Change) -> bool {
+    match change {
+        Change::Shift { shift, .. } => !matches!(
+            shift,
+            Shift::Lines(LineShift::Insert(_) | LineShift::Remove(_))
+        ),
+        Change::CutToSheet { .. } | Change::Permute(_) => true,
+        Change::Document(_)
+        | Change::Cells { .. }
+        | Change::ScatteredCells { .. }
+        | Change::ClearCells(_)
+        | Change::Styles { .. } => false,
+    }
+}
+
+/// The parts that are made one after the other: changes of cells that are all checked
+/// before the first one, or one structural change, perhaps with the objects behind it.
+pub(super) fn parts(changes: &[Change]) -> impl Iterator<Item = &[Change]> {
+    changes.chunk_by(|left, right| {
+        let are_cells = !is_structural(left) && !is_structural(right);
+        are_cells || (takes_objects_along(left) && matches!(right, Change::Document(_)))
+    })
+}
+
+const fn only_objects(changes: &DocumentChanges) -> Result<&ObjectChanges, ChangeRefusal> {
+    if changes.tabs.is_empty() && changes.settings.is_empty() {
+        Ok(&changes.objects)
+    } else {
+        Err(ChangeRefusal::NotMadeHere)
+    }
+}
+
 impl CellStore {
-    /// Makes the change, or nothing. Returns what undoes it, in its order: the change
-    /// back, then cells and objects that this doesn't restore.
-    pub(super) fn make_structural_change(
+    /// Makes one of the [`parts`] that begins with a structural change, or nothing.
+    /// Returns what undoes it, in its order: the change back, then objects and cells
+    /// that this doesn't restore.
+    pub(super) fn make_structural_part(
+        &mut self,
+        part: &[Change],
+        brings_back: bool,
+    ) -> Result<Vec<Change>, ChangeRefusal> {
+        let (change, behind) = match part {
+            [change] => (change, None),
+            [change, Change::Document(behind)] => (change, Some(only_objects(behind)?)),
+            _ => return Err(ChangeRefusal::NotMadeHere),
+        };
+
+        let with_move = WithMove {
+            objects: behind.cloned().unwrap_or_default(),
+            brings_back,
+        };
+        self.make_structural_change(change, with_move)
+    }
+
+    fn make_structural_change(
         &mut self,
         change: &Change,
+        with_move: WithMove,
     ) -> Result<Vec<Change>, ChangeRefusal> {
         match change {
             Change::Shift {
                 sheet,
                 shift: Shift::Lines(shift),
-            } => self.make_line_shift(sheet, *shift),
+            } => self.make_line_shift(sheet, *shift, with_move),
             Change::Shift {
                 sheet,
                 shift: Shift::Cut(cut),
-            } => self.make_cut(sheet, sheet, *cut),
+            } => self.make_cut(sheet, sheet, *cut, with_move),
             Change::CutToSheet {
                 source,
                 target,
                 cut,
-            } => self.make_cut(source, target, *cut),
-            Change::Permute(sort) => self.make_sort(sort),
+            } => self.make_cut(source, target, *cut, with_move),
+            Change::Permute(sort) => self.make_sort(sort, with_move),
             Change::Document(changes) => self.make_document_change(changes),
             Change::Shift {
                 shift: Shift::Part(_),
@@ -126,20 +183,22 @@ impl CellStore {
         &mut self,
         changes: &DocumentChanges,
     ) -> Result<Vec<Change>, ChangeRefusal> {
-        if !changes.tabs.is_empty() || !changes.settings.is_empty() {
-            return Err(ChangeRefusal::NotMadeHere);
-        }
+        self.change_objects_alone(only_objects(changes)?.clone())
+            .map(|undo| vec![undo])
+    }
 
+    fn change_objects_alone(&mut self, changes: ObjectChanges) -> Result<Change, ChangeRefusal> {
         let undo = self
-            .change_document_objects(changes.objects.clone())
+            .change_document_objects(changes)
             .map_err(ChangeRefusal::Document)?;
-        Ok(vec![Change::Document(undo.into())])
+        Ok(Change::Document(undo.into()))
     }
 
     fn make_line_shift(
         &mut self,
         sheet_id: &SheetId,
         shift: LineShift,
+        with_move: WithMove,
     ) -> Result<Vec<Change>, ChangeRefusal> {
         let sheet = self
             .tabs
@@ -154,6 +213,7 @@ impl CellStore {
             LineShift::Insert(lines) => {
                 self.check_lines(sheet_id, sheet, lines.axis(), lines.first())?;
                 let (first, count) = first_and_count(lines);
+                self.set_with_next_move(with_move);
                 let Some(lost) = self.insert_lines(sheet, lines.axis(), first, count) else {
                     return Err(self.why_not_moved());
                 };
@@ -173,6 +233,7 @@ impl CellStore {
                     .transpose()
                     .map_err(no_memory)?;
                 let (first, count) = first_and_count(lines);
+                self.set_with_next_move(with_move);
                 let Some(lost) = self.remove_lines(sheet, lines.axis(), first, count) else {
                     return Err(self.why_not_moved());
                 };
@@ -182,24 +243,32 @@ impl CellStore {
             LineShift::Move(moved) => {
                 self.area_of_lines(sheet_id, sheet, moved.from())?;
                 self.area_of_lines(sheet_id, sheet, moved.landing())?;
-                undo.extend(self.move_lines(sheet, moved)?);
+                undo.extend(self.move_lines(sheet, moved, with_move)?);
             }
         }
 
-        undo.extend(self.objects_back());
+        // Right behind the change back, so that both are checked together.
+        undo.splice(1..1, self.objects_back()?);
         Ok(undo)
     }
 
     /// The objects that the last move changed and that the move back doesn't restore.
-    fn objects_back(&mut self) -> Option<Change> {
-        let objects = self.take_objects_back()?;
-        Some(Change::Document(objects.into()))
+    fn objects_back(&mut self) -> Result<Option<Change>, ChangeRefusal> {
+        // The move left all cells in place, so its objects are still to be changed.
+        let left = self.take_with_move().objects;
+        if !left.is_empty() {
+            return self.change_objects_alone(left).map(Some);
+        }
+
+        let objects = self.take_objects_back();
+        Ok(objects.map(|changes| Change::Document(changes.into())))
     }
 
     fn move_lines(
         &mut self,
         sheet: SheetHandle,
         moved: LineMove,
+        with_move: WithMove,
     ) -> Result<Vec<Change>, ChangeRefusal> {
         let from = moved.from();
         let is_columns = from.axis() == Axis::Column;
@@ -215,6 +284,7 @@ impl CellStore {
 
         let (first, count) = first_and_count(from);
         let to = usize_from_u32(moved.landing().first());
+        self.set_with_next_move(with_move);
         // Another person's document has the move already, so a merge gives way here.
         let status = if is_columns {
             self.move_cols(sheet.raw(), first, count, to, MadeBy::Peer)
@@ -322,6 +392,8 @@ impl CellStore {
 
     /// Called when a move changed nothing.
     fn why_not_moved(&mut self) -> ChangeRefusal {
+        // It can fail before it asks the objects.
+        self.take_with_move();
         self.take_objects_refusal().map_or(
             ChangeRefusal::NoRoom(NoRoom::Memory),
             ChangeRefusal::Document,
@@ -363,3 +435,5 @@ mod carried_tests;
 mod exact_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod with_objects_tests;

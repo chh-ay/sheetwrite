@@ -1,17 +1,22 @@
 //! Rows in a new order, and cells that are cut and pasted.
 
 use sheetwrite_base::{Area, Axis, CellPos, Cut};
-use sheetwrite_document::{BlockParts, Change, ChangeRefusal, RowSort, SheetId};
+use sheetwrite_document::{BlockParts, Change, ChangeRefusal, ObjectChanges, RowSort, SheetId};
 
 use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
 use crate::store::blocks::BLOCK_OK;
 use crate::store::edits::made_changes::no_memory;
 use crate::store::edits::undo_record::cell_at;
+use crate::store::objects::WithMove;
 use crate::store::CellStore;
 
 impl CellStore {
-    pub(super) fn make_sort(&mut self, sort: &RowSort) -> Result<Vec<Change>, ChangeRefusal> {
+    pub(super) fn make_sort(
+        &mut self,
+        sort: &RowSort,
+        mut with_move: WithMove,
+    ) -> Result<Vec<Change>, ChangeRefusal> {
         let any = Area::new(CellPos::A1, CellPos::A1).with_lines(sort.rows());
         let areas: Vec<_> = sort
             .columns()
@@ -31,6 +36,16 @@ impl CellStore {
             let sheet = self.sheet_with(sort.sheet_id(), area)?;
             let (row, column) = first_of(area);
             let column_count = usize_from_u32(area.lines(Axis::Column).count());
+            // The other objects are in their places once all columns are sorted.
+            let is_last = index + 1 == areas.len();
+            self.set_with_next_move(WithMove {
+                objects: if is_last {
+                    std::mem::take(&mut with_move.objects)
+                } else {
+                    ObjectChanges::default()
+                },
+                brings_back: with_move.brings_back,
+            });
             // Whoever plans a sort refuses one that takes a spill apart. Here it is
             // decided already, perhaps by someone who saw no spill.
             let status = self.permute_rows(sheet.raw(), row, column, column_count, rows, true);
@@ -39,10 +54,10 @@ impl CellStore {
                 self.take_back_sorted(sort, &areas[..index], &objects);
                 return Err(refusal);
             }
-            objects.splice(0..0, self.objects_back());
+            objects.splice(0..0, self.objects_back()?);
         }
 
-        undo.append(&mut objects);
+        undo.splice(1..1, objects);
         Ok(undo)
     }
 
@@ -56,6 +71,11 @@ impl CellStore {
             };
             let (row, column) = first_of(area);
             let column_count = usize_from_u32(area.lines(Axis::Column).count());
+
+            self.set_with_next_move(WithMove {
+                objects: ObjectChanges::default(),
+                brings_back: true,
+            });
             let status = self.permute_rows(
                 sheet.raw(),
                 row,
@@ -107,6 +127,7 @@ impl CellStore {
         source: &SheetId,
         target: &SheetId,
         cut: Cut,
+        with_move: WithMove,
     ) -> Result<Vec<Change>, ChangeRefusal> {
         let from = self.sheet_with(source, cut.source())?;
         let to = self.sheet_with(target, cut.target())?;
@@ -133,6 +154,7 @@ impl CellStore {
         );
         undo.extend(self.formulas_before(&losses)?);
 
+        self.set_with_next_move(with_move);
         let status = self.move_cells(
             from_handle,
             row,
@@ -180,7 +202,7 @@ impl CellStore {
             return Err(self.why_not_moved());
         }
 
-        undo.extend(self.objects_back());
+        undo.splice(1..1, self.objects_back()?);
         Ok(undo)
     }
 }
