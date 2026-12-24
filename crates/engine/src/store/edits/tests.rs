@@ -273,6 +273,34 @@ fn a_lock_goes_with_its_row_when_a_row_is_inserted_above() {
     );
 }
 
+/// Row 1 is locked and row 2 isn't, as long as the other sheet is there.
+#[test]
+fn a_lock_follows_the_sheet_that_it_reads() {
+    let mut store = store();
+    let status = store.add_sheet(1, 2);
+    store.set_sheet_name(status, "s2", "Status");
+    store.set_string(status, 0, 0, "Done", 0);
+    let lock =
+        r#"{"id":"r1","areas":["A1:B2"],"lockedWhen":"=Status!$A1=\"Done\"","permission":"p"}"#;
+    put(&mut store, &[("protectedRange", lock)]);
+
+    let locked_rows = |store: &mut CellStore| {
+        ["Data!A1", "Data!A2"].map(|cell| !codes(&check(store, &write(cell, "7"))).is_empty())
+    };
+    let ranges = |store: &CellStore| store.sheet_objects(0, "protectedRange").unwrap();
+    assert_eq!(locked_rows(&mut store), [true, false]);
+
+    assert!(store.rename_sheet(status, "s2", "New status"));
+    assert!(ranges(&store).contains("='New status'!$A1="));
+    assert_eq!(locked_rows(&mut store), [true, false], "renamed");
+
+    assert!(store.remove_sheet(status));
+    assert!(ranges(&store).contains("=#REF!"), "{}", ranges(&store));
+    assert_eq!(locked_rows(&mut store), [true, true], "removed");
+    let undo = store.take_moved_objects().unwrap();
+    assert!(undo.contains("'New status'!$A1="), "{undo}");
+}
+
 /// No cell has a formula, and the last edit was long ago.
 #[test]
 fn a_lock_and_a_rule_know_the_date_of_the_edit() {
