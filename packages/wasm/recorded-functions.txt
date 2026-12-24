@@ -7,15 +7,16 @@
 <alloc::raw_vec::RawVec<alloc::rc::Rc<dax::filter::Filter>>>::grow_one
 <alloc::raw_vec::RawVec<alloc::vec::Vec<formula_slots::FormulaSlot>>>::grow_one
 <alloc::raw_vec::RawVec<alloc::vec::Vec<sheetwrite_base::area::Area>>>::grow_one
+<alloc::raw_vec::RawVec<calc::template::Template>>::grow_one
 <alloc::raw_vec::RawVec<core::option::Option<dax::filter::ValueKey>>>::grow_one
 <alloc::raw_vec::RawVec<core::option::Option<eval::operators::Operand>>>::grow_one
 <alloc::raw_vec::RawVec<core::option::Option<sheetwrite_base::cell_error::CellError>>>::grow_one
 <alloc::raw_vec::RawVec<core::option::Option<sheetwrite_document::sheet_area::SheetArea>>>::grow_one
-<alloc::raw_vec::RawVec<core::option::Option<spill::SpillRange>>>::grow_one
 <alloc::raw_vec::RawVec<eval::dependency::circular::ComponentFrame>>::grow_one
 <alloc::raw_vec::RawVec<f64>>::grow_one
 <alloc::raw_vec::RawVec<formula_slots::FormulaSlot>>::grow_one
 <alloc::raw_vec::RawVec<formula_slots::GroupSum>>::grow_one
+<alloc::raw_vec::RawVec<formula_xlsx::Frame>>::grow_one
 <alloc::raw_vec::RawVec<sheet::SheetData>>::grow_one
 <alloc::raw_vec::RawVec<sheetwrite_document::formula::ReferenceFromCell>>::grow_one
 <alloc::raw_vec::RawVec<sheetwrite_document::line_runs::Run<sheetwrite_document::line_settings::ColumnPatch>>>::grow_one
@@ -49,7 +50,6 @@
 <alloc::string::String as wasm_bindgen::convert::traits::VectorIntoWasmAbi>::vector_into_abi
 <alloc::string::String>::try_reserve
 <alloc::vec::Vec<&sheetwrite_document::rules::overlap::Placed>>::insert
-<alloc::vec::Vec<(eval::range_reader::RangeReader, &eval::criteria::Criterion)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(eval::range_reader::RangeReader, &eval::criteria::Criterion), core::iter::adapters::zip::Zip<alloc::vec::into_iter::IntoIter<eval::range_reader::RangeReader>, core::slice::iter::Iter<eval::criteria::Criterion>>>>::from_iter
 <alloc::vec::Vec<bool>>::extend_with
 <alloc::vec::Vec<sheetwrite_document::cell_block::BlockKind>>::try_reserve_exact
 <alloc::vec::Vec<sheetwrite_document::ids::SheetId> as core::ops::drop::Drop>::drop
@@ -83,10 +83,13 @@
 <calc::lexer::Cursor>::lex_next
 <calc::lexer::Cursor>::next
 <calc::lexer::Cursor>::peek_at
-<calc::parser::Parser>::binary_at
 <calc::parser::Parser>::close_paren
+<calc::parser::Parser>::expr_at
+<calc::parser::Parser>::formula_at
+<calc::parser::Parser>::joined_at
 <calc::parser::Parser>::operator_at_level
 <calc::parser::Parser>::percent_suffix
+<calc::parser::Parser>::postfix_at
 <calc::parser::Parser>::primary_at
 <calc::parser::Parser>::reference_at
 <calc::parser::Parser>::spill_suffix
@@ -107,7 +110,6 @@
 <core::fmt::Formatter>::pad
 <core::fmt::Formatter>::pad_integral
 <core::fmt::Formatter>::pad_integral::write_prefix
-<core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 <core::iter::adapters::GenericShunt<core::iter::adapters::map::Map<core::iter::adapters::zip::Zip<core::ops::range::RangeFrom<u32>, core::slice::iter::Iter<[u32; 4usize]>>, <sheetwrite_document::document::Document>::open_merges::{closure#0}>, core::option::Option<!>> as core::iter::traits::iterator::Iterator>::next
 <core::iter::adapters::GenericShunt<core::iter::adapters::map::Map<core::iter::adapters::zip::Zip<core::slice::iter::Iter<[u32; 2usize]>, alloc::vec::into_iter::IntoIter<sheetwrite_document::note::NoteText>>, <sheetwrite_document::document::Document>::open_notes::{closure#0}>, core::option::Option<!>> as core::iter::traits::iterator::Iterator>::next
 <core::iter::adapters::GenericShunt<core::iter::adapters::map::Map<core::slice::iter::Iter<sheetwrite_document::object::shared::SharedObject>, <sheetwrite_document::objects::by_row::ObjectsByRow>::new::{closure#0}>, core::option::Option<!>> as core::iter::traits::iterator::Iterator>::try_fold::<(), core::iter::traits::iterator::Iterator::try_for_each::call<sheetwrite_base::area::Area, core::ops::control_flow::ControlFlow<sheetwrite_base::area::Area>, core::ops::control_flow::ControlFlow<sheetwrite_base::area::Area>::Break>::{closure#0}, core::ops::control_flow::ControlFlow<sheetwrite_base::area::Area>>
@@ -124,20 +126,28 @@
 <dlmalloc::dlmalloc::Dlmalloc<dlmalloc::sys::System>>::malloc
 <dlmalloc::dlmalloc::Dlmalloc<dlmalloc::sys::System>>::memalign
 <dlmalloc::dlmalloc::Dlmalloc<dlmalloc::sys::System>>::unlink_chunk
-<eval::criteria::Criterion>::matches
+<eval::cells::few::Few<(eval::criteria::CriteriaRange, eval::criteria::Criterion)>>::push
+<eval::criteria::Criterion>::count
+<eval::criteria::Criterion>::mark
+<eval::criteria::Criterion>::matches_cell
 <eval::criteria::Criterion>::matches_text
 <eval::criteria::Criterion>::of_operand
 <eval::criteria::Criterion>::parse
+<eval::criteria::scan::CriteriaCall>::result
+<eval::criteria::scan::CriteriaCall>::result::{closure#2}
+<eval::criteria::scan::Source as eval::range_blocks::Blocks>::column
 <eval::dependency::DepIndex>::collect_matching_range_groups
 <eval::dependency::DepIndex>::exact_readers
 <eval::dependency::EdgeCursor>::next_dependency
 <eval::dependency::ExactBand>::from_edges
 <eval::dependency::GroupMarks>::reset
+<eval::dependency::WalkFormulas>::next_member
 <eval::dependency::dirty_walk::DirtyWalk>::fire_group
 <eval::dependency::dirty_walk::DirtyWalk>::follow_readers
 <eval::dependency::dirty_walk::DirtyWalk>::seed_cell
+<eval::equal_numbers::EqualNumbers>::band_among
 <eval::functions::FuncAccumulator>::arg_value
-<eval::functions::ReductionFold>::push_number_column
+<eval::functions::ReductionFold>::fold_number_column
 <eval::lookup::ListView as eval::lookup::SearchList>::entry
 <eval::lookup::LookupArg>::cell
 <eval::lookup::search::Search>::of_modes
@@ -149,14 +159,10 @@
 <eval::number_locale::NumberLocales>::cell_text
 <eval::number_locale::NumberLocales>::conventions
 <eval::number_locale::NumberLocales>::shown
-<eval::range_criteria::CellTest>::mask_word
-<eval::range_criteria::CellTest>::matches
-<eval::range_criteria::ColumnSource>::column
-<eval::range_criteria::CriteriaRead>::finish
-<eval::range_reader::RangeReader>::with_read
+<eval::range_blocks::TypedCells>::open
+<eval::range_blocks::TypedCells>::typed_column
 <eval::range_view::RangeView>::cell
 <eval::range_view::RangeView>::literal_columns
-<eval::value::NumberBand>::around
 <eval::value::text_entry::Conventions>::own_amount
 <eval::value::text_entry::Conventions>::read_common
 <eval::value::text_entry::EntryFormat>::code
@@ -281,22 +287,26 @@
 <spill::SpillState>::complete_over
 <spill::SpillState>::installed
 <std::sys::sync::once::no_threads::Once>::call::<<std::sync::once::Once>::call_once_force<<std::sync::lazy_lock::LazyLock<sheetwrite_base::text_order::table::Table>>::force::{closure#0}>::{closure#0}>
+<store::CellStore>::add_sheet_for
 <store::CellStore>::area_at
 <store::CellStore>::begin_structural_edit
 <store::CellStore>::bind_names_awaiting_sheet
 <store::CellStore>::bind_pending_sheet_formulas
 <store::CellStore>::block_before
+<store::CellStore>::circular_references
 <store::CellStore>::collect_strings
 <store::CellStore>::commit_sources
-<store::CellStore>::criteria_columns_family
+<store::CellStore>::criteria_pairs::{closure#0}
+<store::CellStore>::criteria_range
 <store::CellStore>::data_edge
 <store::CellStore>::data_edge::{closure#0}
-<store::CellStore>::dense_number_count_if_family
+<store::CellStore>::dense_value_at
 <store::CellStore>::distinct_values_in_rows
+<store::CellStore>::eval_argument
 <store::CellStore>::eval_ast
 <store::CellStore>::eval_at
 <store::CellStore>::eval_chain_family
-<store::CellStore>::eval_conditional_ast_family
+<store::CellStore>::eval_conditional_ast
 <store::CellStore>::eval_criteria_family
 <store::CellStore>::eval_formula_body
 <store::CellStore>::eval_func_family
@@ -309,6 +319,7 @@
 <store::CellStore>::finish_formula_free_pass
 <store::CellStore>::finish_recompute::<core::iter::adapters::copied::Copied<core::slice::iter::Iter<sheet_handle::SheetHandle>>>
 <store::CellStore>::first_selected
+<store::CellStore>::fold_ifs
 <store::CellStore>::fold_range
 <store::CellStore>::follow_lines
 <store::CellStore>::for_host
@@ -320,13 +331,11 @@
 <store::CellStore>::lookup_arg
 <store::CellStore>::objects_follow
 <store::CellStore>::parse_formula_entry
-<store::CellStore>::parse_formula_entry_family
 <store::CellStore>::permutation_fits
 <store::CellStore>::permute_block_rows
 <store::CellStore>::prepare_edit
 <store::CellStore>::read_moved_cell
 <store::CellStore>::rebind_name_users
-<store::CellStore>::recompute_at_volatile_serial
 <store::CellStore>::recompute_changed
 <store::CellStore>::recompute_formulas
 <store::CellStore>::recompute_seed_sheets
@@ -347,9 +356,9 @@
 <store::CellStore>::start_formula
 <store::CellStore>::storage_range
 <store::CellStore>::store_formula_result
+<store::CellStore>::sum_if
 <store::CellStore>::sum_product_range_family
 <store::CellStore>::table_lookup
-<store::CellStore>::try_add_sheet
 <store::CellStore>::with_custom_volatile_seeds
 <store::CellStore>::write_moved_column
 <store::CellStore>::write_packed_block
@@ -417,6 +426,7 @@ calc::functions::value_args
 calc::lexer::ident_token
 calc::lexer::number_token
 calc::lexer::quoted_token
+calc::parser::binary_operator
 calc::parser::parse_body
 calc::parser::with_unary_steps
 calc::relative::add_relative_reach
@@ -464,7 +474,6 @@ cellstore_formulaSource multivalue shim
 cellstore_getCell
 cellstore_getWindow
 cellstore_getWindowRows
-cellstore_isLocalPaged
 cellstore_isPaged
 cellstore_new multivalue shim
 cellstore_openMerges
@@ -490,16 +499,18 @@ cellstore_setSpillBlockers
 cellstore_snapshotNumbers multivalue shim
 cellstore_snapshotTexts multivalue shim
 cellstore_sortRowsMulti multivalue shim
+cellstore_storedCellsAtMost
 cellstore_takeMovedObjects multivalue shim
 cellstore_takeSpillHolderChanges multivalue shim
 checkFormulaSyntax
 core::fmt::write
+core::iter::adapters::try_process::<core::iter::adapters::map::Map<core::slice::iter::Iter<[calc::ast::Ast; 2usize]>, <store::CellStore>::criteria_pairs::{closure#0}>, (eval::criteria::CriteriaRange, eval::criteria::Criterion), core::result::Result<!, sheetwrite_base::cell_error::CellError>, <core::result::Result<eval::cells::few::Few<(eval::criteria::CriteriaRange, eval::criteria::Criterion)>, sheetwrite_base::cell_error::CellError> as core::iter::traits::collect::FromIterator<core::result::Result<(eval::criteria::CriteriaRange, eval::criteria::Criterion), sheetwrite_base::cell_error::CellError>>>::from_iter<core::iter::adapters::map::Map<core::slice::iter::Iter<[calc::ast::Ast; 2usize]>, <store::CellStore>::criteria_pairs::{closure#0}>>::{closure#0}, eval::cells::few::Few<(eval::criteria::CriteriaRange, eval::criteria::Criterion)>>
+core::ptr::drop_glue::<(eval::criteria::scan::Source, eval::criteria::Criterion)>
 core::ptr::drop_glue::<(sheetwrite_document::object::change::ObjectKey, core::option::Option<sheetwrite_document::object::shared::SharedObject>)>
 core::ptr::drop_glue::<alloc::vec::Vec<(sheetwrite_document::ids::SheetId, sheetwrite_document::undo_steps::others_cells::SortedAreas)>>
 core::ptr::drop_glue::<alloc::vec::Vec<(sheetwrite_document::object::change::ObjectKey, core::option::Option<sheetwrite_document::object::shared::SharedObject>)>>
 core::ptr::drop_glue::<alloc::vec::Vec<alloc::string::String>>
 core::ptr::drop_glue::<alloc::vec::Vec<core::option::Option<query::sort_keys::CustomList>>>
-core::ptr::drop_glue::<alloc::vec::Vec<eval::criteria::Criterion>>
 core::ptr::drop_glue::<alloc::vec::Vec<eval::unfinished::HostCall>>
 core::ptr::drop_glue::<alloc::vec::Vec<sheetwrite_document::object::DocumentObject>>
 core::ptr::drop_glue::<alloc::vec::Vec<sheetwrite_document::tabs::TabChange>>
@@ -516,7 +527,9 @@ core::ptr::drop_glue::<core::option::Option<core::iter::adapters::map::Map<core:
 core::ptr::drop_glue::<core::option::Option<eval::dependency::DepIndex>>
 core::ptr::drop_glue::<core::option::Option<sheetwrite_document::document::ShiftedObjects>>
 core::ptr::drop_glue::<core::option::Option<sheetwrite_document::objects::by_row::ObjectsByRow>>
+core::ptr::drop_glue::<eval::argument::Argument>
 core::ptr::drop_glue::<eval::criteria::Criterion>
+core::ptr::drop_glue::<eval::criteria::scan::Source>
 core::ptr::drop_glue::<eval::lookup::LookupArg>
 core::ptr::drop_glue::<eval::lookup::states::RememberedList>
 core::ptr::drop_glue::<eval::number_locale::NumberLocales>
@@ -545,6 +558,8 @@ core::slice::sort::shared::smallsort::sort8_stable::<u128, <u128 as core::cmp::P
 core::slice::sort::shared::smallsort::sort8_stable::<u32, <[u32]>::sort_by<sorting::sort_indices_by::{closure#0}>::{closure#0}>
 core::slice::sort::stable::drift::sort::<u32, <[u32]>::sort_by<sorting::sort_indices_by::{closure#0}>::{closure#0}>
 core::slice::sort::stable::quicksort::quicksort::<u32, <[u32]>::sort_by<sorting::sort_indices_by::{closure#0}>::{closure#0}>
+core::slice::sort::unstable::ipnsort::<(types::CellRange, formula_slots::FormulaId), <(types::CellRange, formula_slots::FormulaId) as core::cmp::PartialOrd>::lt>
+core::slice::sort::unstable::ipnsort::<eval::dependency::RangeInterval, <[eval::dependency::RangeInterval]>::sort_unstable_by<eval::dependency::interval_order>::{closure#0}>
 core::slice::sort::unstable::ipnsort::<u64, <u64 as core::cmp::PartialOrd>::lt>
 core::slice::sort::unstable::quicksort::quicksort::<(types::AbsCellKey, formula_slots::FormulaId), <[(types::AbsCellKey, formula_slots::FormulaId)]>::sort_unstable_by_key<(sheet_handle::SheetHandle, u32, u32, formula_slots::FormulaId), sorting::sort_cell_formulas_column_major::{closure#0}>::{closure#0}>
 core::slice::sort::unstable::quicksort::quicksort::<u128, <u128 as core::cmp::PartialOrd>::lt>
@@ -567,9 +582,9 @@ eval::array::produces::static_integer
 eval::array::produces::value_args_shape
 eval::array::produces::xlookup_returns_array
 eval::array::produces::xlookup_returns_array::{closure#0}
+eval::criteria::scan::count_area
 eval::criteria::typed_operand
 eval::date::apply
-eval::dependency::dirty_walk::collect_affected_formulas
 eval::dependency::order::order_formulas
 eval::dependency::remove_reader
 eval::functions::integer_arg
@@ -668,9 +683,9 @@ sorting::sort_u64
 sourcesnapshot_formulaOffsets multivalue shim
 sourcesnapshot_formulaSources multivalue shim
 store::prepare_rect_write
+store::sheets::check_sheet_size
 types::ast_is_plain
 types::rewritten_reads
-types::string_hash
 undosteps_finishApplied
 undosteps_fromNewest multivalue shim
 undosteps_nameOf multivalue shim

@@ -69,22 +69,29 @@ function tags_of(
 }
 
 /** Runs a script on the page at `path`; returns what it fetched and what the loader finds later. */
-function run_on_page(script: string | undefined, path: string, engine?: unknown) {
+async function run_on_page(script: string | undefined, path: string, engine?: unknown) {
   const fetched: string[] = [];
   const page: {
     document: object;
     sheetwriteEngineDownload?: typeof globalThis.sheetwriteEngineDownload;
   } = { document: { baseURI: SITE + path, currentScript: { dataset: { engine } } } };
-  const fetch = (address: string | URL) => {
+  let arrived = 0;
+  const fetch = async (address: string | URL) => {
+    // Beside the first file, the second would delay it.
+    expect(arrived).toBe(fetched.length);
     fetched.push(String(address));
-    return Promise.resolve();
+    const arrayBuffer = async () => {
+      arrived += 1;
+    };
+    return { clone: () => ({ arrayBuffer }) };
   };
   runInNewContext(script ?? "", Object.assign(page, { URL, fetch }));
   // The app's router shows another page before the loader runs.
   page.document = { baseURI: `${SITE}/sheets/1/` };
 
-  const found = page.sheetwriteEngineDownload?.map(({ address }) => address.href);
-  return { fetched, found: found && [...found] };
+  const downloads = [...(page.sheetwriteEngineDownload ?? [])];
+  await Promise.all(downloads.map(({ response }) => response));
+  return { fetched, found: downloads.map(({ address }) => address.href) };
 }
 
 describe("the Vite plugin", () => {
@@ -100,12 +107,13 @@ describe("the Vite plugin", () => {
       ["https://cdn.example/", "/index.html", "https://cdn.example/"],
       ["./", "/index.html", `${SITE}/`],
       ["", "/admin/users/index.html", `${SITE}/`],
-    ])("asks for both engine files with base %p on the page %p", (base, path, folder) => {
+    ])("asks for both engine files with base %p on the page %p", async (base, path, folder) => {
       const { tags, emitted } = tags_of("sheet.js", { base, path, script });
       const [tag] = tags ?? [];
       const [file_script] = Object.values(emitted);
 
-      const page = run_on_page(tag?.children ?? file_script, path, tag?.attrs?.["data-engine"]);
+      const engine = tag?.attrs?.["data-engine"];
+      const page = await run_on_page(tag?.children ?? file_script, path, engine);
       const addresses = [folder + ENGINE, folder + REST];
       expect(page).toEqual({ fetched: addresses, found: addresses });
     });
@@ -114,18 +122,18 @@ describe("the Vite plugin", () => {
       ["another address", (file: string) => `https://cdn.example/${file}`, "https://cdn.example/"],
       ["an address beside the page", () => ({ relative: true }), `${SITE}/shop/`],
       ["no address of its own", () => undefined, "https://files.example/"],
-    ])("asks for both files when Vite's renderBuiltUrl gives %s", (_, render_built_url, folder) => {
+    ])("asks for both files when Vite's renderBuiltUrl gives %s", async (_, built_url, folder) => {
       const { tags, emitted } = tags_of("sheet.js", {
         base: "https://files.example/",
         script,
-        experimental: { renderBuiltUrl: render_built_url },
+        experimental: { renderBuiltUrl: built_url },
       });
       const [tag] = tags ?? [];
       const [file_script] = Object.values(emitted);
 
       const page_path = "/shop/index.html";
       const engine = tag?.attrs?.["data-engine"];
-      const page = run_on_page(tag?.children ?? file_script, page_path, engine);
+      const page = await run_on_page(tag?.children ?? file_script, page_path, engine);
       expect(page.fetched).toEqual([folder + ENGINE, folder + REST]);
     });
   });

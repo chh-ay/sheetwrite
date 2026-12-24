@@ -55,7 +55,11 @@ export async function takePageDownload(source) {
 
   const downloads = globalThis.sheetwriteEngineDownload;
   const place = downloads?.findIndex((download) => download.address.href === address) ?? -1;
-  if (!downloads || place < 0) return undefined;
+  if (!downloads || place < 0) {
+    // The page asks for a file only when the one before it is there, and that may never come.
+    stopOtherPageDownloads();
+    return undefined;
+  }
 
   const [download] = downloads.splice(place, 1);
   const response = await download?.response;

@@ -10,7 +10,7 @@ added: "0.9.0"
 
 A sheet needs your app's JavaScript and Sheetwrite's engine, which is two WebAssembly files. The
 JavaScript asks for the engine, so by default those downloads start when the first has ended. A
-short script in the page's HTML starts all of them at the same time.
+short script in the page's HTML asks for the engine at once, first the file for the first values.
 
 **If you upgrade from 0.8, add it.** The engine of 0.9.0 is larger. In our measurement of a first
 visit ("Fast 4G", a slow processor), the first values came about 0.2 seconds later than with 0.8.1
@@ -63,7 +63,7 @@ export default function Page() {
 With `html-webpack-plugin`, put the script into the template of the page:
 
 ```html partial="one line of a webpack template" title="index.ejs"
-<script>sheetwriteEngineDownload=["<%= require("@sheetwrite/wasm/engine.wasm") %>","<%= require("@sheetwrite/wasm/families/rest.wasm") %>"].map((file,later)=>{const address=new URL(file,document.baseURI);return{address,response:fetch(address,{priority:later?"low":"auto"}).catch(()=>{})}})</script>
+<script>{let before=Promise.resolve();sheetwriteEngineDownload=["<%= require("@sheetwrite/wasm/engine.wasm") %>","<%= require("@sheetwrite/wasm/families/rest.wasm") %>"].map(file=>{const address=new URL(file,document.baseURI),response=before.then(()=>fetch(address)).catch(()=>{});before=response.then(answer=>answer?.clone().arrayBuffer()).catch(()=>{});return{address,response}})}</script>
 ```
 
 Tell webpack to copy `.wasm` files, so that the template can name them:
