@@ -96,6 +96,7 @@ mod storage_limits;
 mod stored_table_tests;
 pub(crate) mod stored_tables;
 mod structural;
+mod styles;
 mod tables;
 mod tabs;
 mod transfer;
@@ -113,7 +114,7 @@ use edit_state::{EditState, WriteMode};
 use edits::room::EditedCells;
 use edits::undo_record::UndoRecorder;
 use sheetwrite_base::Area;
-use sheetwrite_document::BlockParts;
+use sheetwrite_document::{BlockParts, StyleTable};
 use storage_limits::StorageLimits;
 use tabs::Tabs;
 
@@ -123,6 +124,8 @@ pub struct CellStore {
     pub(crate) tabs: Tabs,
     objects: Box<WorkbookObjects>,
     pub(crate) strings: StringStorage,
+    /// What the style numbers of the cells mean.
+    pub(crate) styles: StyleTable,
     /// Shared with everyone who keeps numbers of texts, such as a file that is being written.
     text_users: Arc<()>,
     /// Stable ids keep formula passes independent of address-index allocation.
@@ -194,6 +197,7 @@ impl CellStore {
             tabs: Tabs::default(),
             objects: Box::default(),
             strings: StringStorage::new(),
+            styles: StyleTable::default(),
             text_users: Arc::default(),
             formula_slots: FormulaStore::default(),
             formula_results: None,

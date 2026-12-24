@@ -69,7 +69,7 @@ dense.applyTransaction({
       op: "set",
       addr: address,
       value: { kind: "literal", value: "survives" },
-      style: { italic: true },
+      style: { font: { italic: true } },
     },
     { op: "set", addr: { ...address, col: 1 }, value: { kind: "formula", src: "=NOW()" } },
   ],
@@ -130,7 +130,7 @@ try {
   dense.applyTransaction({ patches: [{ op: "clearRange", range, contents: true, style: true }] });
   dense.applyTransaction({ patches: [history.toDocumentOp(range)] });
   assert.equal(dense.getCell(address).resolved, "survives");
-  assert.deepEqual(dense.getCell(address).style, { italic: true });
+  assert.deepEqual(dense.getCell(address).style, { font: { italic: true } });
 
   const page = Promise.withResolvers<DataSourcePage>();
   const errors: unknown[] = [];

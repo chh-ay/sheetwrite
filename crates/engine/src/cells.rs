@@ -313,7 +313,7 @@ pub(crate) struct CellStorage {
     /// skips its scan, so a literal-only sheet invalidates in constant time.
     dense_calculated_cells: usize,
     /// `None` unless an edit may be taken back.
-    replaced_results: Option<replaced_results::ReplacedResults>,
+    replaced_results: Option<Box<replaced_results::ReplacedResults>>,
 }
 
 /// The value revision: it changes with every call that can change a value
@@ -865,11 +865,11 @@ impl CellStorage {
     }
 
     /// A calculated slot may exist only over an empty or formula source, so every
-    /// source replacement removes it.
+    /// source replacement removes it. An edit that may be taken back has noted the
+    /// result before its writes.
     #[inline]
     fn remove_source_calculation(&mut self, row: usize, column: usize) {
-        self.changed();
-        self.remove_calculated(self.index(row, column));
+        self.drop_calculated(self.index(row, column));
     }
 
     pub(crate) fn is_loaded(&self, row: usize, column: usize) -> bool {
@@ -1176,8 +1176,12 @@ impl CellStorage {
     }
 
     pub(crate) fn remove_calculated(&mut self, index: usize) {
-        self.changed();
         self.note_result(index);
+        self.drop_calculated(index);
+    }
+
+    fn drop_calculated(&mut self, index: usize) {
+        self.changed();
         let row_count = self.row_count;
 
         if let Some(paged) = &mut self.paged {

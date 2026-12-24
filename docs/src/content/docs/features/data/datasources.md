@@ -60,7 +60,7 @@ const datasource: DataSource = {
           price: record.price,
           total: {
             value: { kind: "formula", src: `=B${row}*C${row}` },
-            style: { numberFormat: "$#,##0.00", bold: true },
+            style: { numberFormat: { code: "$#,##0.00" }, font: { bold: true } },
           },
         };
         // Return exactly the column runs the grid asked for.
@@ -94,7 +94,7 @@ Each request covers the rows in view at that moment, and a newer request cancels
 | `columns` | request and page | Exact visible, frozen, or prefetched column runs. Each run has `start`, exclusive `end`, and the stable column `keys`. |
 | `signal` | request | Aborted when the request is no longer needed. Stop work when it aborts. |
 | `revision` | request and page | The request carries a number; a page may return a string or number revision. |
-| `rows` | page | Each value is a plain value, a `CellValue` object, or a `{ value: CellValue, style?: CellStyle }` wrapper. |
+| `rows` | page | Each value is a plain value, a `CellValue` object, or a `{ value: CellValue, style?: Style }` wrapper. |
 
 ## Storage
 

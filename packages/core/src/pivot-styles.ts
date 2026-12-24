@@ -14,9 +14,8 @@
  */
 
 import { pivotLabelPlace, pivotRowForm } from "./pivot-buttons.js";
-import { OFFICE_ACCENT_1, type StyledRegion, themeTint } from "./region-styles.js";
+import { OFFICE_ACCENT_1, type RegionLook, type StyledRegion, themeTint } from "./region-styles.js";
 import type { PivotStyleLayout } from "./store/pivot-status.js";
-import type { CellStyle } from "./types/cell.js";
 import type { SheetId } from "./types/coordinates.js";
 import type { PivotDefinition } from "./types/pivot.js";
 import type { Theme } from "./types/render.js";
@@ -118,12 +117,13 @@ export function pivotCellPlace(
 }
 
 /** The style of a cell at `place` in `theme`, or null for a plain cell. */
-function place_style(place: number, theme: Theme): CellStyle | null {
+function place_style(place: number, theme: Theme): RegionLook | null {
   if (place === 0) return null;
 
-  const style: CellStyle = {};
+  const style: RegionLook = {};
   const fill = themeTint(OFFICE_ACCENT_1, theme, FILL_TINT);
-  const line = { color: themeTint(OFFICE_ACCENT_1, theme, LINE_TINT) };
+  const color = themeTint(OFFICE_ACCENT_1, theme, LINE_TINT);
+  const line = { color, width: 1, style: "solid" } as const;
   if (place & BAND) style.backgroundColor = fill;
   if (place & (HEADER | GRAND_TOTAL_ROW)) {
     style.backgroundColor = fill;
@@ -142,7 +142,7 @@ function place_style(place: number, theme: Theme): CellStyle | null {
 /** The region `layout` draws in `theme`. */
 export function pivotRegion(sheet: SheetId, layout: PivotStyleLayout, theme: Theme): StyledRegion {
   const { pivot, shape } = layout;
-  const styles = new Map<number, CellStyle | null>();
+  const styles = new Map<number, RegionLook | null>();
   return {
     range: {
       sheet,

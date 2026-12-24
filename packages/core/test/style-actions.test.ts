@@ -3,7 +3,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test
 import { expectSame } from "../../../test/expect-same.js";
 import { createGrid, initSheetwrite } from "../src/grid.js";
 import { installCanvasTestStubs } from "../src/testing.js";
-import type { CellChange, DocumentOp, Grid } from "../src/types.js";
+import type { DocumentOp, Grid } from "../src/types.js";
 import {
   answerDialog,
   elementAdded,
@@ -48,13 +48,13 @@ describe("StyleActions merge policy", () => {
           op: "set",
           addr: anchor,
           value: { kind: "formula", src: "=B1*2" },
-          style: { bold: true },
+          style: { font: { bold: true } },
         },
         {
           op: "set",
           addr: covered,
           value: { kind: "formula", src: "=B1" },
-          style: { italic: true },
+          style: { font: { italic: true } },
         },
       ],
     });
@@ -68,14 +68,20 @@ describe("StyleActions merge policy", () => {
     grid.actions.undo();
     expect(grid.store.getFormula(anchor)).toBe("=B1*2");
     expect(grid.store.getFormula(covered)).toBe("=B1");
-    expect(grid.store.getCell(anchor)).toMatchObject({ resolved: 14, style: { bold: true } });
-    expect(grid.store.getCell(covered)).toMatchObject({ resolved: 7, style: { italic: true } });
+    expect(grid.store.getCell(anchor)).toMatchObject({
+      resolved: 14,
+      style: { font: { bold: true } },
+    });
+    expect(grid.store.getCell(covered)).toMatchObject({
+      resolved: 7,
+      style: { font: { italic: true } },
+    });
     grid.actions.redo();
     expect(grid.store.getCell(covered).resolved).toBeNull();
     grid.destroy();
   });
 
-  it("styles distinct merge anchors and adjacent formulas without styling covered cells", () => {
+  it("formats merged areas whole, with the cells under them, and formulas beside them, as Excel does", () => {
     const grid = make_grid(4);
     const anchor = { sheet: "s1", row: 0, col: 0 };
     const adjacent = { ...anchor, col: 2 };
@@ -86,60 +92,45 @@ describe("StyleActions merge policy", () => {
           op: "set",
           addr: anchor,
           value: { kind: "formula", src: "=2+3" },
-          style: { italic: true },
+          style: { font: { italic: true } },
         },
         { op: "set", addr: adjacent, value: { kind: "formula", src: "=A1*2" } },
         { op: "addMerge", sheet: "s1", merge: { r0: 0, r1: 0, c0: 0, c1: 1 } },
       ],
     });
-    const child_before = grid.store.getCell(child);
     grid.setSelection({
       kind: "range",
       range: { sheet: "s1", start: { row: 0, col: 1 }, end: { row: 2, col: 2 } },
     });
-    const effects: CellChange[][] = [];
-    grid.on("change", ({ changes }) => effects.push(changes));
 
     grid.actions.toggleUnderline();
-    expect(grid.store.getCell(anchor).style).toEqual({ italic: true, underline: true });
-    expect(grid.store.getCell(adjacent).style.underline).toBe(true);
-    expect(grid.store.getCell(child)).toEqual(child_before);
+    expect(grid.store.getCell(anchor).style).toEqual({
+      font: { italic: true, underline: "single" },
+    });
+    expect(grid.store.getCell(adjacent).style?.font?.underline).toBe("single");
+    expect(grid.store.getCell(child).style).toEqual({ font: { underline: "single" } });
     expect(grid.store.getFormula(anchor)).toBe("=2+3");
     expect(grid.store.getFormula(adjacent)).toBe("=A1*2");
-    expect(grid.store.getCell({ ...anchor, row: 2, col: 1 }).style.underline).toBe(true);
-    expect(grid.store.getCell({ ...anchor, row: 2 }).style.underline).toBeUndefined();
-    const addresses = [
-      anchor,
-      adjacent,
-      { ...anchor, row: 1, col: 1 },
-      { ...anchor, row: 1, col: 2 },
-      { ...anchor, row: 2, col: 1 },
-      { ...anchor, row: 2, col: 2 },
-    ];
-    expect(effects[0]?.map(({ addr }) => addr)).toEqual(addresses);
-    expect(effects[0]?.[0]).toMatchObject({
-      newValue: { kind: "formula", src: "=2+3" },
-      oldStyle: { italic: true },
-      newStyle: { italic: true, underline: true },
-    });
+    expect(grid.store.getCell({ ...anchor, row: 2, col: 1 }).style?.font?.underline).toBe("single");
+    expect(grid.store.getCell({ ...anchor, row: 2 }).style?.font?.underline).toBeUndefined();
 
     grid.actions.undo();
-    expect(grid.store.getCell(anchor).style).toEqual({ italic: true });
-    expect(grid.store.getCell(adjacent).style.underline).toBeUndefined();
-    expect(grid.store.getCell({ ...anchor, row: 2, col: 1 }).style.underline).toBeUndefined();
-    expect(effects[1]?.map(({ addr }) => addr)).toEqual(addresses);
+    expect(grid.store.getCell(anchor).style).toEqual({ font: { italic: true } });
+    expect(grid.store.getCell(adjacent).style?.font?.underline).toBeUndefined();
+    expect(
+      grid.store.getCell({ ...anchor, row: 2, col: 1 }).style?.font?.underline,
+    ).toBeUndefined();
     grid.actions.redo();
     expect(grid.store.getCell(adjacent).resolved).toBe(10);
-    expect(grid.store.getCell(child)).toEqual(child_before);
 
     grid.actions.clearFormat();
-    expect(grid.store.getCell(anchor).style).toEqual({});
-    expect(grid.store.getCell(adjacent).style).toEqual({});
-    expect(grid.store.getCell(child)).toEqual(child_before);
+    for (const cell of [anchor, adjacent, child]) expect(grid.store.getCell(cell).style).toBeNull();
     expect(grid.store.getFormula(adjacent)).toBe("=A1*2");
     grid.actions.undo();
-    expect(grid.store.getCell(anchor).style).toEqual({ italic: true, underline: true });
-    expect(grid.store.getCell({ ...anchor, row: 2, col: 1 }).style.underline).toBe(true);
+    expect(grid.store.getCell(anchor).style).toEqual({
+      font: { italic: true, underline: "single" },
+    });
+    expect(grid.store.getCell({ ...anchor, row: 2, col: 1 }).style?.font?.underline).toBe("single");
     grid.destroy();
   });
 
@@ -187,7 +178,10 @@ describe("StyleActions merge policy", () => {
       expect(host.querySelector(".sheetwrite-dialog")).toBeNull();
       expectSame(document.activeElement, host);
       expect(merges(grid)).toEqual([{ r0: 5, c0: 0, r1: 5, c1: 1 }]);
-      expect(grid.store.getCell(a6)).toMatchObject({ resolved: "m1", style: { align: "center" } });
+      expect(grid.store.getCell(a6)).toMatchObject({
+        resolved: "m1",
+        style: { alignment: { horizontal: "center" } },
+      });
       expect(grid.store.getCell(b6).resolved).toBeNull();
       grid.actions.undo();
       expect(merges(grid)).toEqual([]);
@@ -214,7 +208,7 @@ describe("StyleActions merge policy", () => {
       patches.push({
         op: "setRangeStyle",
         range: { sheet: "s1", start: b1, end: b1 },
-        style: { numberFormat: "0%" },
+        style: { numberFormat: { code: "0%" } },
       });
       grid.applyTransaction({ patches });
       grid.setSelection({

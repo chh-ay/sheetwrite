@@ -9,7 +9,7 @@ import {
 import { cloneJsonValue } from "../plain-data.js";
 import { CheckedSnapshot, claimOpenedSnapshot } from "../snapshot-check.js";
 import type { SnapshotValidationOptions } from "../snapshot-limits.js";
-import type { CellStyle, CellValue } from "../types/cell.js";
+import type { CellValue } from "../types/cell.js";
 import type { SheetId } from "../types/coordinates.js";
 import type {
   Sheet,
@@ -20,6 +20,7 @@ import type {
   XlsxSourceSnapshot,
 } from "../types/document.js";
 import type { WorkbookMedia } from "../types/picture.js";
+import type { Style } from "../types/style.js";
 import type { StoreWindowReader } from "./window-reader.js";
 
 /**
@@ -71,6 +72,7 @@ export function workbookOf(snapshot: WorkbookSnapshot): Workbook {
     // The engine copies non-default settings and drops defaults, so re-encoding never grows the snapshot.
     calculation: snapshot.workbook.calculation,
     defaultFont: snapshot.workbook.defaultFont && { ...snapshot.workbook.defaultFont },
+    plainStyle: snapshot.workbook.plainStyle,
     themeColors: snapshot.workbook.themeColors && { ...snapshot.workbook.themeColors },
     // An empty model and no model are the same document, so only a non-empty one is kept.
     dataModel:
@@ -139,14 +141,6 @@ export function workbookOf(snapshot: WorkbookSnapshot): Workbook {
   };
 }
 
-/** Whether `style` sets any field, without listing its keys for each cell. */
-function has_own_field(style: CellStyle): boolean {
-  for (const key in style) {
-    if (Object.hasOwn(style, key)) return true;
-  }
-  return false;
-}
-
 /**
  * Encodes the live workbook as a snapshot. It holds the store's workbook,
  * window reader and handle-to-sheet list by reference and copies nothing
@@ -163,6 +157,8 @@ export class StoreSnapshotCodec {
   private persisted_cells(sheet: SheetId): SnapshotCell[] {
     const persisted = this.windowReader.capturePersistedCells(sheet);
     const cells: SnapshotCell[] = [];
+    // Cells with the same format share one copy of it, which is apart from the store's.
+    const copies = new Map<Style, Style>();
     // Formula offsets ascend with the cells, so one cursor finds each cell's source.
     let next_formula = 0;
     for (let index = 0; index < persisted.values.length; index++) {
@@ -173,7 +169,15 @@ export class StoreSnapshotCodec {
         formula = persisted.formulaSources[next_formula];
         next_formula += 1;
       }
-      const style = persisted.styles[index] ?? {};
+      const own_style = persisted.styles[index];
+      let style: Style | undefined;
+      if (own_style) {
+        style = copies.get(own_style);
+        if (style === undefined) {
+          style = cloneJsonValue(own_style);
+          copies.set(own_style, style);
+        }
+      }
       const error = persisted.errors.get(index);
       const value: CellValue = formula
         ? { kind: "formula", src: formula }
@@ -181,8 +185,8 @@ export class StoreSnapshotCodec {
           ? { kind: "error", error }
           : { kind: "literal", value: persisted.values[index] ?? null };
       cells.push(
-        has_own_field(style)
-          ? { rowOffset: row, colOffset: col, value, style: cloneJsonValue(style) }
+        style
+          ? { rowOffset: row, colOffset: col, value, style }
           : { rowOffset: row, colOffset: col, value },
       );
     }
@@ -288,6 +292,8 @@ export class StoreSnapshotCodec {
         ...(this.workbook.xlsxSource ? { xlsxSource: this.workbook.xlsxSource } : {}),
         ...(this.workbook.calculation ? { calculation: { ...this.workbook.calculation } } : {}),
         ...(this.workbook.defaultFont ? { defaultFont: { ...this.workbook.defaultFont } } : {}),
+        // Always there: a workbook without it is one that 0.8 saved.
+        ...(this.workbook.plainStyle ? { plainStyle: this.workbook.plainStyle } : {}),
         ...(this.workbook.themeColors ? { themeColors: { ...this.workbook.themeColors } } : {}),
         ...(this.workbook.dataModel ? { dataModel: cloneJsonValue(this.workbook.dataModel) } : {}),
         ...(this.workbook.queries ? { queries: cloneJsonValue(this.workbook.queries) } : {}),

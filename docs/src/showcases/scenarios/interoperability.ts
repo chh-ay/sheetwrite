@@ -110,7 +110,7 @@ function formula(row_offset: number, col_offset: number, src: string) {
 /** A literal attack sample is loaded only from the security lab. */
 export function createInjectionSnapshot(): WorkbookSnapshot {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: INTEROP_ORDERS_SHEET },
     sheets: [
       {
@@ -136,7 +136,7 @@ export function createInjectionSnapshot(): WorkbookSnapshot {
 /** Q1 sales ledger and its equipment-financing model share one portable workbook. */
 export function createInteropSnapshot(): WorkbookSnapshot {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: INTEROP_ORDERS_SHEET },
     sheets: [
       {
@@ -174,7 +174,7 @@ export function createInteropSnapshot(): WorkbookSnapshot {
               ...["Order", "Product", "Qty", "Unit price", "Line total", "Month", "Customer"].map(
                 (header, col) => ({
                   ...literal(0, col, header),
-                  style: { bold: true },
+                  style: { font: { bold: true } },
                 }),
               ),
               ...ORDER_ROWS.flatMap((order, row) => [
@@ -219,7 +219,7 @@ export function createInteropSnapshot(): WorkbookSnapshot {
               formula(1, 1, "=B1*0.1"),
               literal(2, 0, "Net sales"),
               formula(2, 1, "=B1-B2"),
-              { ...literal(3, 0, "Reporting period"), style: { bold: true } },
+              { ...literal(3, 0, "Reporting period"), style: { font: { bold: true } } },
               literal(3, 1, "Q1 2026"),
               literal(4, 0, "48 fulfilled orders · four business customers"),
               ...MONTHS.flatMap((month, index) => [
@@ -386,7 +386,7 @@ export async function probeXlsxRegistration(): Promise<{
 }> {
   try {
     const probe = toXlsxWorkbook({
-      schemaVersion: 1,
+      schemaVersion: 2,
       workbook: { activeSheet: "p" },
       sheets: [
         {

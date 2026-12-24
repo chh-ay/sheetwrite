@@ -83,7 +83,7 @@ function style_patch(row: number, col: number, number_format: string): DocumentO
   return {
     op: "setRangeStyle",
     range: { sheet: SHEET, start: addr, end: addr },
-    style: { numberFormat: number_format },
+    style: { numberFormat: { code: number_format } },
   };
 }
 

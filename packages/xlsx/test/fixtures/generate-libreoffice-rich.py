@@ -116,7 +116,7 @@ sheets.insertNewByName("__sheetwrite_meta__", 3)
 metadata = sheets.getByName("__sheetwrite_meta__")
 
 meta_snapshot = {
-    "schemaVersion": 1,
+    "schemaVersion": 2,
     "documentId": "libreoffice-rich-oracle",
     "version": 42,
     "workbook": {"activeSheet": "calc"},

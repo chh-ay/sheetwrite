@@ -1,4 +1,3 @@
-use rustc_hash::FxHashSet;
 use sheetwrite_base::{Area, CellError};
 use sheetwrite_document::{BlockCell, BlockFormula};
 use sheetwrite_xlsx::{Input, PlacedBlock, Problem, RowSettings, SheetReader, Table};
@@ -29,7 +28,8 @@ pub(super) struct LoadedSheet {
     rows: Vec<RowSettings>,
     markup: Vec<u8>,
     problems: Vec<Problem>,
-    column_formats: ColumnFormats,
+    /// Cells with a value, a formula or a format of their own.
+    cell_count: usize,
     /// Array formulas entered with Ctrl+Shift+Enter that fill several cells.
     old_arrays: Vec<CellKey>,
     /// The array formulas that fill several cells or were saved as `#SPILL!`.
@@ -40,35 +40,6 @@ pub(super) struct LoadedSheet {
 enum SavedSpill {
     Filled,
     Blocked,
-}
-
-/// Each column with each cell format that its cells have.
-#[derive(Default)]
-struct ColumnFormats {
-    found: FxHashSet<(u32, u32)>,
-    cell_count: usize,
-    /// Cells below each other mostly share their format, which saves the look-up.
-    last: Option<(u32, u32)>,
-}
-
-impl ColumnFormats {
-    fn add_plain_blank(&mut self, column: u32) {
-        self.cell_count += 1;
-        self.found.insert((column, 0));
-    }
-
-    fn add(&mut self, column: u32, format: u32, cell: &BlockCell<'_>) {
-        if format == 0 && matches!(cell, BlockCell::Blank | BlockCell::NotLoaded) {
-            return;
-        }
-
-        self.cell_count += 1;
-        let added = Some((column, format));
-        if self.last != added {
-            self.last = added;
-            self.found.extend(added);
-        }
-    }
 }
 
 impl std::fmt::Debug for LoadedSheet {
@@ -93,7 +64,7 @@ impl LoadedSheet {
             rows: Vec::new(),
             markup: Vec::new(),
             problems: Vec::new(),
-            column_formats: ColumnFormats::default(),
+            cell_count: 0,
             old_arrays: Vec::new(),
             spills: Vec::new(),
         }
@@ -161,11 +132,7 @@ impl LoadedSheet {
 
     /// How many cells have a value, a formula or a format of their own.
     pub(super) const fn cell_count(&self) -> usize {
-        self.column_formats.cell_count
-    }
-
-    pub(super) fn column_formats(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
-        self.column_formats.found.iter().copied()
+        self.cell_count
     }
 
     pub(super) fn rows(&self) -> &[RowSettings] {
@@ -267,7 +234,8 @@ impl LoadedSheet {
         let format_columns = formats.flat_map(|styles| styles.columns());
         for ((column, column_formats), column_index) in columns.zip(format_columns).zip(first.1..) {
             for ((cell, style), row) in column.zip(column_formats).zip(first.0..) {
-                self.column_formats.add(column_index, *style, &cell);
+                let is_blank = matches!(cell, BlockCell::Blank | BlockCell::NotLoaded);
+                self.cell_count += usize::from(*style != 0 || !is_blank);
                 let loaded_style = loaded_style(*style, &cell);
                 let shifted = shift(cell, *style, dates);
                 let (kind, payload) = self.value(shifted, (row, column_index), *style, dates);
@@ -283,7 +251,7 @@ impl LoadedSheet {
             let (row, column) = (at.row.index() - first.0, at.col.index() - first.1);
             let index = usize_from_u32(column * size.rows.get() + row);
             cells[index].style = FIRST_FORMAT;
-            self.column_formats.add_plain_blank(at.col.index());
+            self.cell_count += 1;
         }
 
         PlacedCells {

@@ -7,24 +7,19 @@
 
 import { LOADING_VALUE } from "./cell-error.js";
 import { paintGradientFill, paintPatternFill } from "./cell-fill-paint.js";
-import { CellLooks, cellLook } from "./cell-look.js";
-import { EMPTY_STYLE } from "./cell-style-fields.js";
 import { automaticTextColor } from "./color-contrast.js";
 import { conditionalDraw } from "./conditional-draw-slot.js";
 import type { ConditionalPaint } from "./conditional-draw.js";
+import { cssFontFamily } from "./css-font-family.js";
 import type { ExcelTextLayout, TextFrame, TextPaintKit } from "./excel-text-layout.js";
 import { formatColor } from "./number-colors.js";
+import { PLAIN_LOOK } from "./plain-look.js";
 import { paintCornerCheck, paintRowCheckAt } from "./row-check-paint.js";
 import { farEdgeBand, type PaintDamage, scrollStrip } from "./scroll-strip.js";
 import { KIND_ERROR } from "./store/wire-tags.js";
-import type {
-  CellAlign,
-  CellBorder,
-  CellScalar,
-  CellStyle,
-  CellTextRotation,
-  CellVerticalAlign,
-} from "./types/cell.js";
+import { FONT_PX_RE, LINE_HEIGHT_EM, textBlockTop, VERTICAL_TEXT_PAD } from "./text-lines.js";
+import type { CellScalar } from "./types/cell.js";
+import type { PaintedAlign, PaintedLine, PaintedStyle } from "./types/painted-style.js";
 import type { CellRenderer, RenderLayout, Theme, Viewport } from "./types/render.js";
 import type { PaintedWindow, VisibleWindowView, WindowNumbers } from "./types/store.js";
 
@@ -293,16 +288,9 @@ export function filterTextRight(cell: CellBox, zoom: number): number {
   return filterButtonRect(cell, zoom).x - FILTER_TEXT_GAP * zoom;
 }
 
-const FONT_PX_RE = /(\d+(?:\.\d+)?)px/;
 const FONT_WEIGHT_TOKEN_RE = /^(?:normal|bold|bolder|lighter|[1-9]\d{0,2}|1000)$/;
 const FONT_STYLE_TOKEN_RE = /^(?:normal|italic|oblique)$/;
 const FONT_ANGLE_TOKEN_RE = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:deg|grad|rad|turn)$/;
-
-/** Gap between a top- or bottom-aligned text block and the cell edge, unzoomed. */
-const VERTICAL_TEXT_PAD = 2;
-
-/** A text line's height, in ems of its font size. */
-const LINE_HEIGHT_EM = 1.2;
 
 // Border dash patterns, hoisted so paint_borders allocates no array per cell.
 const SOLID_DASH: number[] = [];
@@ -402,7 +390,6 @@ function column_edges(layout: RenderLayout): number[] {
 /**
  * Put `family` in front of the font string's family list. The theme families
  * stay as fallbacks, so a family the browser lacks renders in the theme font.
- * `family` is validated (see cell-style-fields.ts) to need only quoting.
  */
 function with_font_family(font: string, family: string): string {
   const size_match = FONT_PX_RE.exec(font);
@@ -410,7 +397,8 @@ function with_font_family(font: string, family: string): string {
   const from_size = font.slice(size_match.index);
   const size_token = /^\S+/.exec(from_size)?.[0] ?? from_size;
   const theme_families = from_size.slice(size_token.length).trim();
-  const families = theme_families ? `"${family}", ${theme_families}` : `"${family}"`;
+  const own_family = cssFontFamily(family);
+  const families = theme_families ? `${own_family}, ${theme_families}` : own_family;
   return `${font.slice(0, size_match.index)}${size_token} ${families}`;
 }
 
@@ -427,7 +415,7 @@ const RIGHT_TO_LEFT_START =
  * The others are laid out by excel-text-layout.ts, which paints in the
  * cell's own unmirrored space.
  */
-const MIRRORED_ALIGN: Readonly<Record<CellAlign, CellAlign>> = {
+const MIRRORED_ALIGN: Readonly<Record<PaintedAlign, PaintedAlign>> = {
   left: "right",
   center: "center",
   right: "left",
@@ -444,7 +432,7 @@ const MIRRORED_ALIGN: Readonly<Record<CellAlign, CellAlign>> = {
  * direction: left-to-right text left, right-to-left text right
  * (verified in Excel 16.0.20625).
  */
-export function cellAlign(style: Pick<CellStyle, "align">, value: CellScalar): CellAlign {
+export function cellAlign(style: Pick<PaintedStyle, "align">, value: CellScalar): PaintedAlign {
   if (style.align !== undefined) return style.align;
   if (typeof value === "boolean") return "center";
   if (typeof value === "number") return "right";
@@ -458,7 +446,7 @@ export function cellAlign(style: Pick<CellStyle, "align">, value: CellScalar): C
  */
 export function fontFor(
   theme: Theme,
-  style: Pick<CellStyle, "bold" | "italic" | "fontSize" | "fontFamily">,
+  style: Pick<PaintedStyle, "bold" | "italic" | "fontSize" | "fontFamily">,
   zoom = 1,
   cache?: Map<string, string>,
 ): string {
@@ -679,26 +667,6 @@ export function layoutTextLines(ctx: Ctx, text: string, width: number): string[]
 }
 
 /**
- * Top edge of a text block `block_height` tall inside a cell at `y` of height
- * `h`. A block taller than the cell is top-anchored whatever the alignment, so
- * its first lines stay readable.
- */
-function text_block_top(
-  vertical_align: CellVerticalAlign | undefined,
-  y: number,
-  h: number,
-  block_height: number,
-  zoom: number,
-): number {
-  const free = h - block_height;
-  if (free <= 0) return y;
-  const pad = Math.min(VERTICAL_TEXT_PAD * zoom, free / 2);
-  if (vertical_align === "top") return y + pad;
-  if (vertical_align === "bottom") return y + free - pad;
-  return y + free / 2;
-}
-
-/**
  * Draw horizontally-aligned text inside a cell or header rect. `cy` is the
  * vertical center (baseline is "middle"). Deliberately omit Canvas's
  * `maxWidth`: browsers satisfy it by horizontally distorting glyphs.
@@ -706,7 +674,7 @@ function text_block_top(
 function fill_aligned_text(
   ctx: Ctx,
   text: string,
-  align: CellAlign,
+  align: PaintedAlign,
   x: number,
   w: number,
   cy: number,
@@ -746,9 +714,9 @@ const DOUBLE_UNDERLINE_GAP = 2;
  */
 function paint_text_decoration(
   ctx: Ctx,
-  style: CellStyle,
+  style: PaintedStyle,
   text: string,
-  align: CellAlign,
+  align: PaintedAlign,
   x: number,
   w: number,
   cy: number,
@@ -772,7 +740,7 @@ function paint_text_decoration(
  */
 function paint_decoration_run(
   ctx: Ctx,
-  style: CellStyle,
+  style: PaintedStyle,
   left: number,
   run_width: number,
   cy: number,
@@ -787,9 +755,17 @@ function paint_decoration_run(
     const line_left = accounting ? span.left : left;
     const line_width = accounting ? span.width : run_width;
     // Just under the baseline, which sits ~0.4em below the "middle" text origin.
-    const line_y = Math.round(
-      cy + effective_font_px * (accounting ? ACCOUNTING_UNDERLINE_EM : UNDERLINE_EM),
-    );
+    const under_baseline = cy + effective_font_px * UNDERLINE_EM;
+    let line_y = under_baseline;
+    if (accounting) {
+      // The lowest line is at the end of the text line, so a double one stays in its cell.
+      const lowest = cy + effective_font_px * ACCOUNTING_UNDERLINE_EM;
+      line_y =
+        underline === "doubleAccounting"
+          ? Math.max(under_baseline, lowest - DOUBLE_UNDERLINE_GAP)
+          : lowest;
+    }
+    line_y = Math.round(line_y);
     ctx.fillRect(line_left, line_y, line_width, 1);
     if (underline === "double" || underline === "doubleAccounting") {
       ctx.fillRect(line_left, line_y + DOUBLE_UNDERLINE_GAP, line_width, 1);
@@ -832,7 +808,7 @@ interface PaintState {
    * The frame's border lines, as x0, y0, x1, y1 runs per border side; equal
    * sides share one object, so a frame strokes each kind of line once.
    */
-  borders: Map<CellBorder, number[]>;
+  borders: Map<PaintedLine, number[]>;
   /** What excel-text-layout.ts needs from this frame; made by the first cell that uses it. */
   textFrame: TextFrame | undefined;
   /** The device pixel ratio when the screen mirrors this frame (a right-to-left sheet), else 0. */
@@ -890,11 +866,8 @@ function empty_value(value: CellScalar | undefined): boolean {
  * full. Borders shift with their cells; the strip a shift exposes grows past
  * its seam to repaint the strokes on it.
  */
-export function sidewaysBlitSafe(view: VisibleWindowView, layout: RenderLayout): boolean {
+export function sidewaysBlitSafe(view: VisibleWindowView): boolean {
   for (const style of view.styles) if (style.align === "centerAcrossSelection") return false;
-  for (const col of view.cols) {
-    if (cellLook(layout.columns[col]).align === "centerAcrossSelection") return false;
-  }
   const n_cols = view.cols.length;
   for (let index = 0; index < view.values.length; index++) {
     const value = view.values[index];
@@ -1239,7 +1212,6 @@ export function paintFrame(
     dpr,
   };
 
-  const looks = new CellLooks();
   const merges = layout.merges;
   const merge_index = merges === undefined ? undefined : prepareMergeIndex(merges);
   const visible_merges =
@@ -1260,10 +1232,7 @@ export function paintFrame(
 
   // Center Across Selection is rare, so the cells look for it only in a frame
   // whose styles have it.
-  let centers_across = view.styles.some((style) => style.align === "centerAcrossSelection");
-  for (const col of view.cols) {
-    if (cellLook(layout.columns[col]).align === "centerAcrossSelection") centers_across = true;
-  }
+  const centers_across = view.styles.some((style) => style.align === "centerAcrossSelection");
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.save();
@@ -1308,7 +1277,7 @@ export function paintFrame(
   // fills side by side as one rectangle, and then their text. A frame then
   // switches the fill colour once a run, not twice a cell.
   const job_value: CellScalar[] = new Array(n_cols);
-  const job_style: CellStyle[] = new Array(n_cols);
+  const job_style: PaintedStyle[] = new Array(n_cols);
   const job_text_right: (number | undefined)[] = new Array(n_cols);
   const job_col = new Int32Array(n_cols);
   const job_offset = new Int32Array(n_cols);
@@ -1345,7 +1314,7 @@ export function paintFrame(
       // An error value keeps its cell, as a number does (Excel 16.0.20625).
       const error = (view.stringLocalIds?.[i] ?? -1) >= 0;
       const style_id = view.styleIds[i]!;
-      const style = view.styles[style_id] ?? EMPTY_STYLE;
+      const style = view.styles[style_id] ?? PLAIN_LOOK;
       // A header cell with a filter button (an AutoFilter's or a pivot
       // field's) lays out its text in a box that ends a gap before the
       // button, for every alignment, as in Excel.
@@ -1370,7 +1339,7 @@ export function paintFrame(
         !merge &&
         text_right === undefined &&
         !empty_value(value) &&
-        looks.of(layout.columns[col], style).align === "centerAcrossSelection"
+        style.align === "centerAcrossSelection"
       ) {
         for (let k = cj + 1; k < n_cols; k++) {
           const next_col = view.cols[k]!;
@@ -1379,7 +1348,7 @@ export function paintFrame(
           if (
             next_col !== view.cols[k - 1]! + 1 ||
             view.values[next] != null ||
-            looks.of(layout.columns[next_col], next_style).align !== "centerAcrossSelection"
+            next_style?.align !== "centerAcrossSelection"
           )
             break;
           spill_right = col_x[next_col + 1]! - scroll_left + g;
@@ -1411,7 +1380,7 @@ export function paintFrame(
         continue;
 
       job_value[jobs] = value;
-      job_style[jobs] = looks.of(layout.columns[col], style);
+      job_style[jobs] = style;
       job_text_right[jobs] = text_right;
       job_col[jobs] = col;
       job_offset[jobs] = i;
@@ -1757,7 +1726,7 @@ function hash_run(state: PaintState, available: number): string {
 }
 
 /** How far a style's indent moves its text, in canvas px at `zoom`. */
-function indent_width(style: CellStyle, zoom: number): number {
+function indent_width(style: PaintedStyle, zoom: number): number {
   return style.indent ? style.indent * INDENT_STEP * zoom : 0;
 }
 
@@ -1777,8 +1746,8 @@ interface MarkBox {
  */
 function paint_text_mark(
   ctx: Ctx,
-  style: CellStyle,
-  align: CellAlign,
+  style: PaintedStyle,
+  align: PaintedAlign,
   text: string,
   font_px: number,
   box: MarkBox,
@@ -1798,9 +1767,9 @@ function paint_text_mark(
         : box.x + pad + indent_px;
   const line_height = font_px * LINE_HEIGHT_EM;
   const cy =
-    style.verticalAlign === undefined || style.verticalAlign === "middle"
+    style.verticalAlign === "middle"
       ? box.y + box.h / 2
-      : text_block_top(style.verticalAlign, box.y, box.h, line_height, zoom) + line_height / 2;
+      : textBlockTop(style.verticalAlign, box.y, box.h, line_height, zoom) + line_height / 2;
   ctx.fillRect(left, Math.round(cy), width, 1);
 }
 
@@ -1819,7 +1788,7 @@ function paint_cell_content(
   /** The texts of the window's numbers, and this cell's place in them. */
   numbers: WindowNumbers,
   offset: number,
-  effective: CellStyle & ConditionalPaint,
+  effective: PaintedStyle & ConditionalPaint,
   x: number,
   y: number,
   w: number,
@@ -2009,7 +1978,7 @@ function paint_cell_content(
     const lines = layout_text_lines_into(ctx, text, available_text_width, max_lines, []);
     const block_height = lines.length * line_height;
     const first_cy =
-      text_block_top(effective.verticalAlign, y, h, block_height, zoom) + line_height / 2;
+      textBlockTop(effective.verticalAlign, y, h, block_height, zoom) + line_height / 2;
 
     for (let line = 0; line < lines.length; line++) {
       const cy = first_cy + line * line_height;
@@ -2036,12 +2005,12 @@ function paint_cell_content(
       }
     }
 
-    // Unset or "middle" puts the line on the cell's exact middle; top and bottom
-    // place it as a one-line block, as wrapped text does.
+    // "middle" puts the line on the cell's exact middle; top and bottom place it as a
+    // one-line block, as wrapped text does.
     const cy =
-      effective.verticalAlign === undefined || effective.verticalAlign === "middle"
+      effective.verticalAlign === "middle"
         ? y + h / 2
-        : text_block_top(effective.verticalAlign, y, h, line_height, zoom) + line_height / 2;
+        : textBlockTop(effective.verticalAlign, y, h, line_height, zoom) + line_height / 2;
     // A filter header's text clips at its text box, the gap before the button.
     if (text_right !== undefined) text_clip_w = Math.min(text_clip_w, text_right - text_clip_x);
     clip_cell(ctx, text_clip_x, y, text_clip_w, h);
@@ -2120,7 +2089,7 @@ export function resetExcelTextLayoutForTest(): void {
  * Whether a cell's text wraps onto lines: Wrap text, or Justify or
  * Distributed alignment, which Excel always lays out in lines.
  */
-export function cellWrapsText(style: CellStyle): boolean {
+export function cellWrapsText(style: PaintedStyle): boolean {
   return (
     style.wrap === true ||
     style.align === "justify" ||
@@ -2138,7 +2107,7 @@ export function cellWrapsText(style: CellStyle): boolean {
 export function turnedTextSize(
   ctx: Ctx,
   text: string,
-  rotation: CellTextRotation,
+  rotation: NonNullable<PaintedStyle["textRotation"]>,
   font_px: number,
 ): { readonly width: number; readonly height: number } {
   const line_height = font_px * LINE_HEIGHT_EM;
@@ -2170,7 +2139,7 @@ const TEXT_PAINT_KIT: TextPaintKit = {
   clip: clip_cell,
   layoutLines: (ctx, text, width, max_lines) =>
     layout_text_lines_into(ctx, text, width, max_lines, []),
-  blockTop: text_block_top,
+  blockTop: textBlockTop,
   // The painter draws in a cell's unmirrored space (see paint_cell_content).
   fillAligned: (ctx, text, align, x, w, cy, pad) =>
     fill_aligned_text(ctx, text, align, x, w, cy, pad, 0),
@@ -2221,7 +2190,7 @@ function paint_loading_placeholder(
 /** Queue the borders of the cell at `x`, `y`, `w`, `h` for `stroke_borders`. */
 function queue_borders(
   state: PaintState,
-  style: CellStyle,
+  style: PaintedStyle,
   x: number,
   y: number,
   w: number,
@@ -2229,10 +2198,10 @@ function queue_borders(
 ): void {
   const b = style.border;
   if (!b) return;
-  queue_line(state, b.top ?? b.all, x, y, x + w, y);
-  queue_line(state, b.bottom ?? b.all, x, y + h, x + w, y + h);
-  queue_line(state, b.left ?? b.all, x, y, x, y + h);
-  queue_line(state, b.right ?? b.all, x + w, y, x + w, y + h);
+  queue_line(state, b.top, x, y, x + w, y);
+  queue_line(state, b.bottom, x, y + h, x + w, y + h);
+  queue_line(state, b.left, x, y, x, y + h);
+  queue_line(state, b.right, x + w, y, x + w, y + h);
   // Excel's diagonals run corner to corner in their one line.
   const diagonal = b.diagonal;
   if (diagonal?.down) queue_line(state, diagonal, x, y, x + w, y + h);
@@ -2241,7 +2210,7 @@ function queue_borders(
 
 function queue_line(
   state: PaintState,
-  side: CellBorder | undefined,
+  side: PaintedLine | undefined,
   x0: number,
   y0: number,
   x1: number,
@@ -2268,16 +2237,16 @@ function queue_line(
  */
 function stroke_borders(ctx: Ctx, state: PaintState, automatic: string): void {
   if (state.borders.size === 0) return;
-  const kinds = new Map<string, { side: CellBorder; runs: number[][] }>();
+  const kinds = new Map<string, { side: PaintedLine; runs: number[][] }>();
   for (const [side, lines] of state.borders) {
-    const key = `${side.color ?? automatic} ${side.width ?? 1} ${side.style ?? "solid"}`;
+    const key = `${side.color ?? automatic} ${side.width} ${side.style}`;
     const kind = kinds.get(key);
     if (kind === undefined) kinds.set(key, { side, runs: [lines] });
     else kind.runs.push(lines);
   }
   for (const { side, runs } of kinds.values()) {
     ctx.strokeStyle = side.color ?? automatic;
-    ctx.lineWidth = side.width ?? 1;
+    ctx.lineWidth = side.width;
     if (side.style === "dashed") ctx.setLineDash(DASHED_DASH);
     else if (side.style === "dotted") ctx.setLineDash(DOTTED_DASH);
     else ctx.setLineDash(SOLID_DASH);
@@ -2293,6 +2262,9 @@ function stroke_borders(ctx: Ctx, state: PaintState, automatic: string): void {
   ctx.setLineDash(SOLID_DASH);
   state.borders.clear();
 }
+
+/** A header's label stands in the middle of its bar, whatever its vertical alignment. */
+const PLAIN_HEADER_LOOK: PaintedStyle = { bold: true, align: "center", verticalAlign: "middle" };
 
 /** The canvas width, and the band from `left` to `right` that a frame paints. */
 interface PaintStrip {
@@ -2314,7 +2286,7 @@ function paint_header(
 ): void {
   const h = theme.headerHeight;
 
-  // Default header bar; any per-column `headerStyle` background paints over it.
+  // Default header bar; a column's own header background paints over it.
   apply_fill(ctx, state, theme.headerBg);
   ctx.fillRect(0, 0, strip.width, h);
 
@@ -2327,30 +2299,19 @@ function paint_header(
     const w = col_x[c + 1]! - col_x[c]!;
     if (x + w <= left || x >= right) continue;
 
-    const header_style = column.headerStyle;
+    const header_style = layout.headerLooks?.[c] ?? PLAIN_HEADER_LOOK;
 
-    if (header_style?.backgroundColor) {
+    if (header_style.backgroundColor) {
       apply_fill(ctx, state, header_style.backgroundColor);
       ctx.fillRect(x, 0, w, h);
     }
 
-    // Theme header defaults are bold and centered; `header_style` overrides where set.
-    const bold = header_style?.bold ?? true;
-    apply_font(
-      ctx,
-      state,
-      fontFor(
-        theme,
-        { bold, italic: header_style?.italic, fontSize: header_style?.fontSize },
-        layout.zoom ?? 1,
-        state.fontCache,
-      ),
-    );
+    apply_font(ctx, state, fontFor(theme, header_style, layout.zoom ?? 1, state.fontCache));
     apply_fill(
       ctx,
       state,
-      header_style?.color ??
-        (header_style?.backgroundColor
+      header_style.color ??
+        (header_style.backgroundColor
           ? text_on_fill(
               ctx,
               state,
@@ -2362,7 +2323,7 @@ function paint_header(
           : theme.headerFg),
     );
 
-    const screen_align = header_style?.align ?? "center";
+    const screen_align = header_style.align ?? "left";
     const align = state.mirrorDpr === 0 ? screen_align : MIRRORED_ALIGN[screen_align];
     ctx.save();
     clip_cell(ctx, x, 0, w, h);

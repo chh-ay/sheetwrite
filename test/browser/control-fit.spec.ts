@@ -162,7 +162,7 @@ async function spreadsheet_problems(page: Page): Promise<string[]> {
       Array.from({ length: count }, (_rule, index) => ({
         range,
         when: { kind: "greaterThan" as const, value: index },
-        style: { bold: true },
+        style: { font: { bold: true } },
       })),
     );
     grid.setSelection({ kind: "range", range });
@@ -240,7 +240,7 @@ async function spreadsheet_problems(page: Page): Promise<string[]> {
           op: "set",
           addr,
           value: { kind: "literal", value: 46_349.6 },
-          style: { numberFormat: "m/d/yyyy h:mm:ss AM/PM" },
+          style: { numberFormat: { code: "m/d/yyyy h:mm:ss AM/PM" } },
         },
       ],
     });

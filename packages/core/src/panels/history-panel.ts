@@ -1,13 +1,14 @@
 import { colToA1 } from "../a1.js";
 import { cellDisplayText } from "../cell-input.js";
-import { cellLook } from "../cell-look.js";
+import { shownNumberFormat } from "../cell-look.js";
 import { h } from "../dom.js";
 import { dropdown } from "../dropdown.js";
 import { isGeneralCode } from "../number-format-kind.js";
 import { createGridFromSnapshot } from "../persistence.js";
 import type { SyncCoordinator } from "../sync.js";
-import type { CellStyle, Column } from "../types/cell.js";
+import type { Column } from "../types/cell.js";
 import type { Grid, GridPanel } from "../types/grid.js";
+import type { Style } from "../types/style.js";
 import {
   HISTORY_DIFF_NONE,
   type HistoryDiffCell,
@@ -63,7 +64,7 @@ function cell_text(cell: HistoryDiffCell | null, column: Column | undefined): st
   const { value } = cell;
   if (value === null || value === "") return "Empty";
 
-  const { numberFormat: format } = cellLook(column, cell.style);
+  const format = shownNumberFormat(cell.style ?? null, column);
   if (typeof value === "number" && isGeneralCode(format)) {
     return value.toLocaleString(column?.numberLocale, { maximumSignificantDigits: GENERAL_DIGITS });
   }
@@ -72,16 +73,22 @@ function cell_text(cell: HistoryDiffCell | null, column: Column | undefined): st
 }
 
 /** The style properties that differ between two versions of a cell, as words. */
-function style_change_text(before: CellStyle | undefined, after: CellStyle | undefined): string {
-  const keys = new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})]);
-  const changed = [...keys].filter(
-    (key) =>
-      JSON.stringify(before && Reflect.get(before, key)) !==
-      JSON.stringify(after && Reflect.get(after, key)),
-  );
+function style_change_text(before: Style = {}, after: Style = {}): string {
+  const changed = [
+    ...changed_keys(before, after).filter((key) => key !== "font" && key !== "alignment"),
+    ...changed_keys(before.font, after.font),
+    ...changed_keys(before.alignment, after.alignment),
+  ];
   return changed.length === 0
     ? "Format changed"
     : `Format changed: ${fieldList(changed, STYLE_FIELD_WORDS)}`;
+}
+
+function changed_keys(before: object = {}, after: object = {}): string[] {
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+  return [...keys].filter(
+    (key) => JSON.stringify(Reflect.get(before, key)) !== JSON.stringify(Reflect.get(after, key)),
+  );
 }
 
 /** All DOM and requests of one open history panel; no state survives its close. */

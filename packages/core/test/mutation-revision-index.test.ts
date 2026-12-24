@@ -44,7 +44,7 @@ describe("MutationRevisionIndex", () => {
       {
         op: "setRangeStyle",
         range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 999_999, col: 3 } },
-        style: { bold: true },
+        style: { font: { bold: true } },
       },
     ];
     index.record(operations, 1);

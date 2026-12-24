@@ -337,7 +337,7 @@ export function formulaDashboardOps(): DocumentOp[] {
       start: { row: panel.row - 1, col: panel.col },
       end: { row: panel.row - 1, col: panel.col },
     },
-    style: { bold: true, align: "left" },
+    style: { font: { bold: true }, alignment: { horizontal: "left" } },
   }));
   // A spill can put text in a numeric column; keep those cells left-aligned.
   const text_styles = LEFT_ALIGNED_TEXT.flatMap((entry): DocumentOp[] => {
@@ -352,7 +352,7 @@ export function formulaDashboardOps(): DocumentOp[] {
           start: { row: panel.row, col },
           end: { row: panel.row + entry.rows - 1, col },
         },
-        style: { align: "left" },
+        style: { alignment: { horizontal: "left" } },
       },
     ];
   });
@@ -367,7 +367,7 @@ export function formulaDashboardOps(): DocumentOp[] {
             start: { row: monthly.row, col: monthly.col },
             end: { row: monthly.row + LEDGER_MONTHS - 1, col: monthly.col },
           },
-          style: { numberFormat: "mmm yyyy" },
+          style: { numberFormat: { code: "mmm yyyy" } },
         },
       ]
     : [];

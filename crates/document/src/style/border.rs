@@ -2,7 +2,7 @@ use super::color::Color;
 use crate::record::{choice, record, Choice, Fields, Input, ObjectWriter, Record};
 
 record! {
-    #[derive(Default, Hash)]
+    #[derive(Default)]
     Borders {
         left: Option<Border> = "left",
         right: Option<Border> = "right",
@@ -18,7 +18,7 @@ record! {
 
 record! {
     /// One line for both directions, as in Excel.
-    #[derive(Default, Hash)]
+    #[derive(Default)]
     DiagonalBorder {
         line: Option<Border> = "line",
         /// From the bottom left corner to the top right one.
@@ -27,7 +27,7 @@ record! {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Border {
     /// No line, also over a column that has one.
     None,

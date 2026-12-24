@@ -10,8 +10,9 @@ import {
   holdEngine,
   loadEngineFamilies,
 } from "./engine.js";
-import type { CellErrorCode, CellStyle } from "./types/cell.js";
+import type { CellErrorCode } from "./types/cell.js";
 import type { SheetId } from "./types/coordinates.js";
+import type { Style } from "./types/style.js";
 
 /** The engine's number for no sheet and no cell. */
 const NONE = 0xffff_ffff;
@@ -204,20 +205,6 @@ export class XlsxCells {
     });
   }
 
-  /** The cell formats that the cells of each column have. */
-  columnFormats(sheet: number): Map<number, Set<number>> {
-    const numbers = this.#call((file) => file.columnFormats(sheet));
-    const formats = new Map<number, Set<number>>();
-    for (let at = 0; at < numbers.length; at += 2) {
-      const column = numbers[at]!;
-      const held = formats.get(column);
-      if (held) held.add(numbers[at + 1]!);
-      else formats.set(column, new Set([numbers[at + 1]!]));
-    }
-
-    return formats;
-  }
-
   /** The values in `area`, in no fixed order. */
   valuesIn(sheet: number, area: XlsxArea): XlsxValue[] {
     const found = this.#call((file) =>
@@ -326,7 +313,7 @@ export interface SnapshotCells {
   /** The snapshot's sheet for each sheet of the file; `undefined` leaves the sheet out. */
   readonly sheets: readonly (SheetId | undefined)[];
   /** The whole style of each cell format of the file. */
-  readonly styles: readonly (CellStyle | undefined)[];
+  readonly styles: readonly (Style | undefined)[];
   /** Hears what the store couldn't take. */
   readonly onProblem: (problem: XlsxLoadProblem) => void;
 }

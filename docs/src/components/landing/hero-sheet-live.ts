@@ -4,7 +4,7 @@
 import "@sheetwrite/core/styles.css";
 import "@sheetwrite/core/shell.css";
 import {
-  type CellStyle,
+  type Style,
   type DocumentOp,
   type Grid,
   initSheetwrite,
@@ -38,8 +38,8 @@ import {
 const PLAN_SHEET = "plan";
 const TOTAL_ROW = PLAN_REGIONS.length + 1;
 const CURRENCY = "$#,##0";
-const HEADER_STYLE: CellStyle = { bold: true };
-const TOTAL_STYLE: CellStyle = { bold: true, border: { top: { width: 1 } } };
+const HEADER_STYLE: Style = { font: { bold: true } };
+const TOTAL_STYLE: Style = { font: { bold: true }, borders: { top: { style: "thin" } } };
 const DATA_COLUMNS = PLAN_HEADERS.length;
 /** Excel's Office theme with Sheetwrite's green as the first accent, so the chart matches the site. */
 const WORKBOOK_THEME_COLORS = {
@@ -132,7 +132,7 @@ function plan_operations(): DocumentOp[] {
     addr: { sheet: PLAN_SHEET, row, col },
     value: { kind: "formula", src },
   });
-  const style = (rows: [number, number], cols: [number, number], patch: CellStyle): DocumentOp => ({
+  const style = (rows: [number, number], cols: [number, number], patch: Style): DocumentOp => ({
     op: "setRangeStyle",
     range: {
       sheet: PLAN_SHEET,
@@ -156,8 +156,8 @@ function plan_operations(): DocumentOp[] {
     formula(TOTAL_ROW, 1, `=SUM(B2:B${TOTAL_ROW})`),
     formula(TOTAL_ROW, 3, `=SUM(D2:D${TOTAL_ROW})`),
     style([0, 0], [0, 3], HEADER_STYLE),
-    style([0, 0], [1, 3], { align: "right" }),
-    style([1, TOTAL_ROW], [2, 3], { numberFormat: CURRENCY }),
+    style([0, 0], [1, 3], { alignment: { horizontal: "right" } }),
+    style([1, TOTAL_ROW], [2, 3], { numberFormat: { code: CURRENCY } }),
     style([TOTAL_ROW, TOTAL_ROW], [0, 3], TOTAL_STYLE),
   );
   return ops;
