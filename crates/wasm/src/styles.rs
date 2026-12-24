@@ -38,26 +38,18 @@ impl CellStore {
     /// The same list for the painters: colors as `#rrggbb` from the workbook's theme,
     /// sizes in CSS pixels. Ask again when the theme changes.
     #[wasm_bindgen(js_name = paintedStylesAsJson)]
-    pub fn painted_styles_as_json(
-        &self,
-        numbers: &[u32],
-        theme: Option<String>,
-    ) -> Result<String, JsError> {
-        let painted = self.0.painted_styles_as_json(numbers, theme.as_deref());
-        painted.map_err(|error| told(&error))
+    #[must_use]
+    pub fn painted_styles_as_json(&self, numbers: &[u32], theme: &[u32]) -> String {
+        self.0.painted_styles_as_json(numbers, theme)
     }
 }
 
 /// What a cell with this style looks like, as `paintedStylesAsJson` says it. The style
 /// gets no number, so it can be one that a dialog only previews.
 #[wasm_bindgen(js_name = styleLook)]
-pub fn style_look(style: &str, theme: Option<String>) -> Result<String, JsError> {
-    let look = || {
-        let colors: Option<ThemePalette> = theme.as_deref().map(from_json).transpose()?;
-        let format: Style = from_json(style)?;
-        Ok(format.painted_as_json(&colors.unwrap_or_default()))
-    };
-    look().map_err(|error| told(&error))
+pub fn style_look(style: &str, theme: &[u32]) -> Result<String, JsError> {
+    let format: Style = from_json(style).map_err(|error| told(&error))?;
+    Ok(format.painted_as_json(&ThemePalette::new(theme).unwrap_or_default()))
 }
 
 /// What is wrong with a style, or nothing. The first line is the path of the property,
@@ -66,9 +58,8 @@ pub fn style_look(style: &str, theme: Option<String>) -> Result<String, JsError>
 #[wasm_bindgen(js_name = styleProblem)]
 pub fn style_problem_of(style: &str) -> Option<String> {
     let error = from_json::<Style>(style).err()?;
-    let problem = style_problem(&error);
     let path = error.field().unwrap_or_default();
-    Some(format!("{path}\n{} {}", problem.message, problem.hint))
+    Some([path, "\n", &style_problem(&error)].concat())
 }
 
 /// The code of a number format that Excel has built in, by its number.
@@ -80,6 +71,5 @@ pub fn built_in_format_code(number: u8) -> Option<String> {
 }
 
 fn told(error: &RecordError) -> JsError {
-    let problem = style_problem(error);
-    JsError::new(&format!("{} {}", problem.message, problem.hint))
+    JsError::new(&style_problem(error))
 }

@@ -3,7 +3,7 @@ use crate::text_rules::is_within;
 
 const CODE_UNITS_MAX: usize = 255;
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NumberFormat {
     /// Kept as a number, because the code of some depends on the user's
     /// language: 14 is `m/d/yyyy` in one country and `dd.mm.yyyy` in another.
@@ -47,7 +47,7 @@ impl BuiltInFormat {
 
 /// A format code such as `0.00%`. It isn't parsed here. It can hold a line
 /// break, so it isn't a `ShortText`.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FormatCode(Box<str>);
 
 impl FormatCode {

@@ -26,22 +26,12 @@ fn a_change_starts_from_what_each_cell_shows() {
 
 #[test]
 fn painted_styles_have_the_colors_of_the_workbooks_theme() {
-    let mut store = CellStore::new();
-    let accent = store
-        .style_number(r#"{"font":{"color":{"theme":"accent1"}}}"#)
-        .unwrap();
-    let painted = |color: &str| {
-        format!(r#"[{{"verticalAlign":"bottom"}},{{"color":"{color}","verticalAlign":"bottom"}}]"#)
-    };
-
-    let office = store.painted_styles_as_json(&[0, accent], None).unwrap();
-    assert_eq!(office, painted("#4472c4"));
-
     let names = [
-        "dark1",
-        "light1",
-        "dark2",
-        "light2",
+        "text1",
+        "background1",
+        "text2",
+        "background2",
+        "accent1",
         "accent2",
         "accent3",
         "accent4",
@@ -50,12 +40,25 @@ fn painted_styles_have_the_colors_of_the_workbooks_theme() {
         "hyperlink",
         "followedHyperlink",
     ];
-    let others: Vec<_> = names.map(|name| format!(r##""{name}":"#000000""##)).into();
-    let theme = format!(r##"{{"accent1":"#123456",{}}}"##, others.join(","));
-    let own = store.painted_styles_as_json(&[0, accent], Some(&theme));
-    assert_eq!(own.unwrap(), painted("#123456"));
+    let theme: Vec<u32> = (1..=12).collect();
+    let mut store = CellStore::new();
 
-    assert!(store.painted_styles_as_json(&[accent], Some("{}")).is_err());
+    for (name, color) in names.into_iter().zip(&theme) {
+        let format = format!(r#"{{"font":{{"color":{{"theme":"{name}"}}}}}}"#);
+        let number = store.style_number(&format).unwrap();
+        let painted = format!(r##"[{{"color":"#{color:06x}","verticalAlign":"bottom"}}]"##);
+        assert_eq!(
+            store.painted_styles_as_json(&[number], &theme),
+            painted,
+            "{name}"
+        );
+    }
+
+    let accent = store
+        .style_number(r#"{"font":{"color":{"theme":"accent1"}}}"#)
+        .unwrap();
+    let office = store.painted_styles_as_json(&[accent], &[]);
+    assert!(office.contains("#4472c4"), "{office}");
 }
 
 #[test]

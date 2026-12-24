@@ -1,7 +1,5 @@
-use super::{edits_from_json, style_problem, Edit, EditAction};
+use super::{edits_from_json, Edit, EditAction};
 use crate::problem::{Problem, ProblemCode};
-use crate::record::from_json;
-use crate::style::Style;
 
 fn problem(edit: &str) -> Problem {
     let valid = r#"{"action":"clearCells","target":"Data!A1"}"#;
@@ -132,29 +130,4 @@ fn refuses_a_text_that_is_no_list_of_edits() {
         assert_eq!(problem.code, ProblemCode::InvalidEdit, "{text}");
         assert_eq!(problem.edit_index, None, "{text}");
     }
-}
-
-#[test]
-fn a_flat_style_is_told_where_the_property_stands() {
-    let told = |json: &str| {
-        let error = from_json::<Style>(json).unwrap_err();
-        let problem = style_problem(&error);
-        (problem.message, problem.hint)
-    };
-
-    assert_eq!(
-        told(r#"{"bold":true}"#),
-        (
-            "style.bold doesn't exist.".to_owned(),
-            "In a style, it is font.bold.".to_owned()
-        )
-    );
-    assert_eq!(
-        told(r##"{"backgroundColor":"#ff0000"}"##).1,
-        "In a style, it is fill.solid."
-    );
-    assert_eq!(
-        told(r#"{"sparkle":true}"#).1,
-        "The fields there are numberFormat, font, fill, borders, alignment, protection."
-    );
 }

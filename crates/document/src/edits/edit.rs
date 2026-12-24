@@ -143,12 +143,6 @@ fn unknown_edit(place: &str, unknown: &UnknownAction) -> Problem {
     Problem::new(ProblemCode::UnknownEdit, message)
 }
 
-/// What is wrong with a style that someone wrote.
-#[must_use]
-pub fn style_problem(error: &RecordError) -> Problem {
-    unreadable("style", error)
-}
-
 /// `place` is that of the edit, or of the list.
 fn unreadable(place: &str, error: &RecordError) -> Problem {
     let invalid = |message: String| Problem::new(ProblemCode::InvalidEdit, message);

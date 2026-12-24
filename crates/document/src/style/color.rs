@@ -6,7 +6,7 @@ use crate::record::{Fields, Input, ObjectWriter, Record};
 
 /// A colour as the file has it. Turned into red, green and blue, it would stop
 /// following the theme.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Color {
     /// The window's text or background colour, by where it is used.
     Automatic,
@@ -105,7 +105,7 @@ choice! {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rgb {
     pub red: u8,
     pub green: u8,
@@ -145,7 +145,7 @@ impl Record for Rgb {
 
 /// How much lighter or darker a colour is, in the steps Excel stores: 32,767
 /// is white, -32,767 black.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Tint(i16);
 
 impl Tint {

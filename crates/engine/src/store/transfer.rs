@@ -1,7 +1,7 @@
 //! Same-build instance migration; never exposed as the document persistence format.
 
 use super::*;
-use sheetwrite_document::{from_json, to_json};
+use sheetwrite_document::{from_json, style_problem, to_json};
 
 use crate::calc::NamedRangeRef;
 use crate::transfer::Writer;
@@ -210,7 +210,7 @@ impl CellStore {
         store.strings.epoch = store.strings.epoch.wrapping_add(1);
         let read_style = |input: &mut Reader<'_>| {
             from_json(&input.text()?)
-                .map_err(|error| format!("invalid transferred style: {error:?}"))
+                .map_err(|error| ["invalid transferred style: ", &style_problem(&error)].concat())
         };
         store.styles.set_plain(read_style(&mut input)?);
         for _ in 0..input.count()? {

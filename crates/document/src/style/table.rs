@@ -1,11 +1,10 @@
 //! The styles of a workbook. Each has one number, which cells, rows and columns hold.
 
-use std::rc::Rc;
-
 use rustc_hash::FxHashMap;
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
 
 use super::Style;
+use crate::record::to_json;
 
 /// A number means the same style for as long as the workbook is open, and nothing in
 /// another workbook.
@@ -35,16 +34,18 @@ impl StyleId {
 #[derive(Clone, Debug)]
 pub struct StyleTable {
     /// The first is that of [`StyleId::PLAIN`], which Excel calls "Normal".
-    styles: Vec<Rc<Style>>,
-    ids: FxHashMap<Rc<Style>, StyleId>,
+    styles: Vec<Style>,
+    /// By a format's text: equal formats are written alike.
+    ids: FxHashMap<Box<str>, StyleId>,
 }
 
 impl Default for StyleTable {
     fn default() -> Self {
-        let plain = Rc::new(Style::default());
+        let plain = Style::default();
+        let ids = FxHashMap::from_iter([(to_json(&plain).into(), StyleId::PLAIN)]);
         Self {
-            styles: vec![Rc::clone(&plain)],
-            ids: FxHashMap::from_iter([(plain, StyleId::PLAIN)]),
+            styles: vec![plain],
+            ids,
         }
     }
 }
@@ -58,23 +59,24 @@ impl StyleTable {
 
     /// Changes the look of every plain cell. All other numbers keep their style.
     pub fn set_plain(&mut self, format: Style) {
-        let plain = Rc::new(format.as_whole_format());
-        let before = std::mem::replace(&mut self.styles[0], Rc::clone(&plain));
-        self.ids.remove(&before);
-        self.ids.insert(plain, StyleId::PLAIN);
+        self.ids.remove(to_json(self.plain()).as_str());
+
+        let plain = format.as_whole_format();
+        self.ids.insert(to_json(&plain).into(), StyleId::PLAIN);
+        self.styles[0] = plain;
     }
 
     /// The number of a cell's whole format. It is never [`StyleId::NOT_LISTED`].
     pub fn add(&mut self, format: Style) -> StyleId {
         let whole = format.as_whole_format();
-        if let Some(known) = self.ids.get(&whole) {
+        let text = to_json(&whole);
+        if let Some(known) = self.ids.get(text.as_str()) {
             return *known;
         }
 
-        let style = Rc::new(whole);
-        self.styles.push(Rc::clone(&style));
+        self.styles.push(whole);
         let id = StyleId(u32_from_usize(self.styles.len()));
-        self.ids.insert(style, id);
+        self.ids.insert(text.into(), id);
         id
     }
 
@@ -83,13 +85,13 @@ impl StyleTable {
     #[must_use]
     pub fn get(&self, id: StyleId) -> Option<&Style> {
         let place = usize_from_u32(id.0).checked_sub(1)?;
-        self.styles.get(place).map(Rc::as_ref)
+        self.styles.get(place)
     }
 
     /// In the order of their numbers, without the plain one. Added to an empty list in
     /// this order, each gets its number again.
     pub fn formats(&self) -> impl Iterator<Item = &Style> {
-        self.styles.iter().skip(1).map(Rc::as_ref)
+        self.styles.iter().skip(1)
     }
 
     /// The number of what `shown` looks like after a change. `shown` is what the cell

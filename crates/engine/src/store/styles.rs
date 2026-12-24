@@ -59,17 +59,10 @@ impl CellStore {
 
     /// The same list in the form that the painters read, with the colors of `theme`.
     /// Without one they are those of Excel's Office theme.
-    ///
-    /// # Errors
-    ///
-    /// Why the text is no theme.
-    pub fn painted_styles_as_json(
-        &self,
-        numbers: &[u32],
-        theme: Option<&str>,
-    ) -> Result<String, RecordError> {
-        let colors: ThemePalette = theme.map(from_json).transpose()?.unwrap_or_default();
-        Ok(self.styles_as_list(numbers, |style| style.painted_as_json(&colors)))
+    #[must_use]
+    pub fn painted_styles_as_json(&self, numbers: &[u32], theme: &[u32]) -> String {
+        let colors = ThemePalette::new(theme).unwrap_or_default();
+        self.styles_as_list(numbers, |style| style.painted_as_json(&colors))
     }
 
     fn styles_as_list(&self, numbers: &[u32], as_json: impl Fn(&Style) -> String) -> String {

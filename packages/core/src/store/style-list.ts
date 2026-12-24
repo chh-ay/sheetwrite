@@ -15,6 +15,25 @@ const PLAIN = 1;
 /** What a linked cell shows over its column's format while it has none of its own. */
 export const LINK_STYLE: Style = { font: { color: "#0563c1", underline: "single" } };
 
+/** Texts of formats whose numbers are kept. */
+const KNOWN_TEXTS_MAX = 4_096;
+
+/** The order in which the engine takes the colors of a theme. */
+const THEME_ORDER = [
+  "dark1",
+  "light1",
+  "dark2",
+  "light2",
+  "accent1",
+  "accent2",
+  "accent3",
+  "accent4",
+  "accent5",
+  "accent6",
+  "hyperlink",
+  "followedHyperlink",
+] as const satisfies readonly (keyof WorkbookThemeColors)[];
+
 /** A column's number, for as long as the column has these two. */
 interface ColumnNumber {
   readonly style: Style | undefined;
@@ -35,9 +54,11 @@ export class StyleList {
   readonly #engine: () => StyleCalls;
   readonly #styles = new Map<number, Style>();
   readonly #painted = new Map<number, PaintedStyle>();
+  readonly #numbers_by_text = new Map<string, number>();
   #columns = new WeakMap<Column, ColumnNumber>();
   #headers = new WeakMap<Style, number>();
-  #theme: string | undefined;
+  /** The twelve colors as numbers; without any, the engine takes Excel's Office theme. */
+  #theme = new Uint32Array();
   #plain: Style | undefined;
   /** The highest number so far. */
   #last = PLAIN;
@@ -49,7 +70,15 @@ export class StyleList {
   /** The number of a cell's whole format. Throws where a property isn't valid. */
   numberOf(format: Style | null | undefined): number {
     if (format == null) return NOT_LISTED;
-    return this.#given(this.#engine().styleNumber(JSON.stringify(format)));
+
+    // A document has a format for each cell, and few different ones.
+    const text = JSON.stringify(format);
+    const known = this.#numbers_by_text.get(text);
+    if (known !== undefined) return known;
+
+    const number = this.#given(this.#engine().styleNumber(text));
+    if (this.#numbers_by_text.size < KNOWN_TEXTS_MAX) this.#numbers_by_text.set(text, number);
+    return number;
   }
 
   /** How the header of `column` looks, when it isn't the usual bold and centered one. */
@@ -153,7 +182,9 @@ export class StyleList {
 
   /** Theme colors are worked out in the engine, so every painted style is asked for again. */
   setTheme(colors: WorkbookThemeColors | undefined): void {
-    this.#theme = colors && JSON.stringify(colors);
+    this.#theme = Uint32Array.from(colors ? THEME_ORDER : [], (name) =>
+      Number.parseInt(colors?.[name].slice(1) ?? "", 16),
+    );
     this.#painted.clear();
   }
 
@@ -184,6 +215,7 @@ export class StyleList {
   clear(): void {
     this.#styles.clear();
     this.#painted.clear();
+    this.#numbers_by_text.clear();
     this.#columns = new WeakMap();
     this.#headers = new WeakMap();
     this.#last = PLAIN;

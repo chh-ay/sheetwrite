@@ -3,49 +3,66 @@
 
 use sheetwrite_base::number_conversion::excel_integer;
 
-use crate::record::record;
 use crate::style::{Color, LineStyle, PaletteIndex, Rgb, ThemeColor, Tint};
 
-record! {
-    /// The colors of a workbook's theme, under the names that its file has for them.
-    ThemePalette {
-        text1: Rgb = "dark1",
-        background1: Rgb = "light1",
-        text2: Rgb = "dark2",
-        background2: Rgb = "light2",
-        accent1: Rgb = "accent1",
-        accent2: Rgb = "accent2",
-        accent3: Rgb = "accent3",
-        accent4: Rgb = "accent4",
-        accent5: Rgb = "accent5",
-        accent6: Rgb = "accent6",
-        hyperlink: Rgb = "hyperlink",
-        followed_hyperlink: Rgb = "followedHyperlink",
+const THEME_COLORS: usize = 12;
+
+/// The colors of a workbook's theme, in the order of its file: dark 1, light 1, dark 2,
+/// light 2, the six accents, hyperlink and followed hyperlink.
+#[derive(Clone, Copy, Debug)]
+pub struct ThemePalette([Rgb; THEME_COLORS]);
+
+impl ThemePalette {
+    /// Each color is `0xrrggbb`. A list with another number of them is no theme.
+    #[must_use]
+    pub fn new(colors: &[u32]) -> Option<Self> {
+        let all: [u32; THEME_COLORS] = colors.try_into().ok()?;
+        Some(Self(all.map(|hex| {
+            let [_, red, green, blue] = hex.to_be_bytes();
+            Rgb { red, green, blue }
+        })))
+    }
+
+    const fn color(&self, name: ThemeColor) -> Rgb {
+        let Self(
+            [text1, background1, text2, background2, accent1, accent2, accent3, accent4, accent5, accent6, hyperlink, followed],
+        ) = *self;
+
+        match name {
+            ThemeColor::Background1 => background1,
+            ThemeColor::Text1 => text1,
+            ThemeColor::Background2 => background2,
+            ThemeColor::Text2 => text2,
+            ThemeColor::Accent1 => accent1,
+            ThemeColor::Accent2 => accent2,
+            ThemeColor::Accent3 => accent3,
+            ThemeColor::Accent4 => accent4,
+            ThemeColor::Accent5 => accent5,
+            ThemeColor::Accent6 => accent6,
+            ThemeColor::Hyperlink => hyperlink,
+            ThemeColor::FollowedHyperlink => followed,
+        }
     }
 }
 
 impl Default for ThemePalette {
     /// Excel's Office theme, for a workbook that brings none.
     fn default() -> Self {
-        let color = |hex: u32| {
-            let [_, red, green, blue] = hex.to_be_bytes();
-            Rgb { red, green, blue }
-        };
-
-        Self {
-            text1: color(0x00_0000),
-            background1: color(0xff_ffff),
-            text2: color(0x44_546a),
-            background2: color(0xe7_e6e6),
-            accent1: color(0x44_72c4),
-            accent2: color(0xed_7d31),
-            accent3: color(0xa5_a5a5),
-            accent4: color(0xff_c000),
-            accent5: color(0x5b_9bd5),
-            accent6: color(0x70_ad47),
-            hyperlink: color(0x05_63c1),
-            followed_hyperlink: color(0x95_4f72),
-        }
+        let rgb = |red, green, blue| Rgb { red, green, blue };
+        Self([
+            rgb(0x00, 0x00, 0x00),
+            rgb(0xff, 0xff, 0xff),
+            rgb(0x44, 0x54, 0x6a),
+            rgb(0xe7, 0xe6, 0xe6),
+            rgb(0x44, 0x72, 0xc4),
+            rgb(0xed, 0x7d, 0x31),
+            rgb(0xa5, 0xa5, 0xa5),
+            rgb(0xff, 0xc0, 0x00),
+            rgb(0x5b, 0x9b, 0xd5),
+            rgb(0x70, 0xad, 0x47),
+            rgb(0x05, 0x63, 0xc1),
+            rgb(0x95, 0x4f, 0x72),
+        ])
     }
 }
 
@@ -75,25 +92,6 @@ impl Color {
         };
 
         Some(plain.tinted(tint))
-    }
-}
-
-impl ThemePalette {
-    const fn color(&self, name: ThemeColor) -> Rgb {
-        match name {
-            ThemeColor::Background1 => self.background1,
-            ThemeColor::Text1 => self.text1,
-            ThemeColor::Background2 => self.background2,
-            ThemeColor::Text2 => self.text2,
-            ThemeColor::Accent1 => self.accent1,
-            ThemeColor::Accent2 => self.accent2,
-            ThemeColor::Accent3 => self.accent3,
-            ThemeColor::Accent4 => self.accent4,
-            ThemeColor::Accent5 => self.accent5,
-            ThemeColor::Accent6 => self.accent6,
-            ThemeColor::Hyperlink => self.hyperlink,
-            ThemeColor::FollowedHyperlink => self.followed_hyperlink,
-        }
     }
 }
 
@@ -192,7 +190,7 @@ impl Rgb {
         let changed = if fraction < 0.0 {
             light * (1.0 + fraction)
         } else {
-            light.mul_add(1.0 - fraction, STEPS * fraction)
+            light * (1.0 - fraction) + STEPS * fraction
         };
         from_hue(hue, saturation, nearest(changed) / STEPS)
     }
@@ -221,9 +219,9 @@ fn from_hue(hue: f64, saturation: f64, light: f64) -> Rgb {
     let high = if light < 0.5 {
         light * (1.0 + saturation)
     } else {
-        light.mul_add(-saturation, light + saturation)
+        light + saturation - light * saturation
     };
-    let low = 2.0f64.mul_add(light, -high);
+    let low = 2.0 * light - high;
 
     let channel = |offset: f64| {
         let place = (hue + offset).rem_euclid(1.0);

@@ -1,5 +1,3 @@
-use std::hash::{DefaultHasher, Hash, Hasher};
-
 use super::{Border, Borders, Fill, Font, FontSize, PatternFill, Style, Tint};
 use crate::record::{from_json, to_json, RecordError};
 
@@ -87,14 +85,8 @@ fn a_part_without_a_setting_is_a_part_left_out() {
     }
 }
 
-fn hash_of(json: &str) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    style(json).hash(&mut hasher);
-    hasher.finish()
-}
-
 #[test]
-fn equal_styles_have_one_hash_however_they_were_written() {
+fn equal_styles_are_written_alike_however_they_were_read() {
     let zero = r#"{"fill":{"gradient":{"shape":{"angle":0},"stops":[{"position":0,"color":{"automatic":true}}]}}}"#;
     let negative_zero = zero.replace(":0", ":-0");
 
@@ -106,10 +98,10 @@ fn equal_styles_have_one_hash_however_they_were_written() {
         (zero, &negative_zero),
     ] {
         assert_eq!(style(one), style(other), "{other}");
-        assert_eq!(hash_of(one), hash_of(other), "{other}");
+        assert_eq!(to_json(&style(one)), to_json(&style(other)), "{other}");
     }
 
-    assert_ne!(hash_of(zero), hash_of("{}"));
+    assert_ne!(to_json(&style(zero)), "{}");
 }
 
 #[test]
