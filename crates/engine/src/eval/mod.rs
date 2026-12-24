@@ -1397,6 +1397,7 @@ impl CellStore {
         if !arguments.iter().all(is_read_whole) {
             return None;
         }
+
         for argument in arguments {
             let folded = match range_from_ast(argument, names) {
                 Some(range) => self
