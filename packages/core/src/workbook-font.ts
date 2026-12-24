@@ -1,8 +1,30 @@
 // The canvas font of cells without their own family or size, from the
 // workbook default font (Excel's Normal style font) and the host theme.
 
+import { cssFontFamily } from "./css-font-family.js";
 import type { WorkbookFont } from "./types/document.js";
 import type { Theme } from "./types/render.js";
+
+/** Longest font family name a cell style may carry. */
+export const MAX_FONT_FAMILY_LENGTH = 128;
+
+// A family name is spliced into a canvas/CSS font string, so it may only hold
+// characters that cannot close the family token or start another one: no
+// quotes, commas, semicolons, slashes or control characters.
+const FONT_FAMILY_RE = /^[\p{L}\p{N}](?:[\p{L}\p{N} ._-]*[\p{L}\p{N}._-])?$/u;
+
+/**
+ * Whether a workbook's default font may have this name. A valid name has 1-128
+ * letters, digits, spaces, `.`, `_` or `-`, starts with a letter or digit and
+ * does not end in a space. The same rule guards snapshots and
+ * XLSX import.
+ *
+ * @param value - A font family name, such as `Courier New`.
+ * @returns `true` when it may.
+ */
+export function isWorkbookFontFamily(value: string): boolean {
+  return value.length <= MAX_FONT_FAMILY_LENGTH && FONT_FAMILY_RE.test(value);
+}
 
 const CJK_SANS = ["PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC"];
 const CJK_SERIF = ["Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC"];
@@ -44,7 +66,7 @@ function workbook_cell_font(theme_font: string, font: WorkbookFont): string {
     font.fontFamily,
     ...(FALLBACK_FAMILIES.get(font.fontFamily.toLowerCase()) ?? []),
   ]
-    .map((family) => `"${family}"`)
+    .map(cssFontFamily)
     .join(", ");
   const px = Math.round(font.fontSize * SIZE_PRECISION) / SIZE_PRECISION;
   return theme_families ? `${px}px ${families}, ${theme_families}` : `${px}px ${families}`;

@@ -200,7 +200,7 @@ test.each<[string, DocumentOp]>([
         {
           range: { sheet: "a", start: at, end: at },
           when: { kind: "formula", source: "=late!$A$1>5" },
-          style: { bold: true },
+          style: { font: { bold: true } },
         },
       ],
       validationRules: [

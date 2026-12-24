@@ -2,7 +2,6 @@ import type { CellStore } from "@sheetwrite/wasm";
 
 import { tooManyFilledCells } from "../filled-cells-text.js";
 import { cellCount } from "../range-pieces.js";
-import { setsFormat } from "../style-dictionary.js";
 import type { SheetId } from "../types/coordinates.js";
 import type { ColumnarData } from "../types/data.js";
 import type {
@@ -12,6 +11,7 @@ import type {
   Workbook,
   WorkbookSnapshot,
 } from "../types/document.js";
+import type { Style } from "../types/style.js";
 import type { SnapshotCells } from "../xlsx-cells.js";
 import { normalizedRange } from "./ranges.js";
 
@@ -70,7 +70,11 @@ export class FilledCells {
    */
   private at_most = Infinity;
 
-  constructor(private readonly engine: () => CellStore) {}
+  constructor(
+    private readonly engine: () => CellStore,
+    /** Whether a change of format fills cells that have none. */
+    private readonly formats_plain_cells: (change: Style) => boolean,
+  ) {}
 
   /** Takes note of operations that were applied, whoever made them. */
   applied(operations: readonly DocumentOp[]): void {
@@ -85,7 +89,7 @@ export class FilledCells {
    * it fills more cells than `max`. A format for a whole sheet is one of those.
    */
   issueBefore(operations: readonly DocumentOp[], max: number): FilledCellsIssue | undefined {
-    const at_least = filled_at_least(operations);
+    const at_least = filled_at_least(operations, this.formats_plain_cells);
     if (at_least <= max || this.engine().storedCells() >= at_least) return undefined;
     return filled_cells_issue(at_least, max);
   }
@@ -161,9 +165,7 @@ function cells_written(operation: DocumentOp): number {
     case "restoreBlock":
       return cellCount(normalizedRange(operation.range));
     case "setRangeStyle":
-      return operation.style !== null && setsFormat(operation.style)
-        ? cellCount(normalizedRange(operation.range))
-        : 0;
+      return operation.style !== null ? cellCount(normalizedRange(operation.range)) : 0;
     case "addSheet":
       return filledCellsOf(operation.sheet);
     default:
@@ -176,14 +178,19 @@ function cells_written(operation: DocumentOp): number {
  * Only formats count: they take little room in an edit, however many cells
  * they fill. Every other operation carries what it writes.
  */
-function filled_at_least(operations: readonly DocumentOp[]): number {
+function filled_at_least(
+  operations: readonly DocumentOp[],
+  formats_plain_cells: (style: Style) => boolean,
+): number {
   let filled = 0;
   for (const operation of operations) {
     const written = cells_written(operation);
     // An operation that fills nothing may free any cell, and a value may be empty.
     if (written === 0) filled = 0;
-    else if (operation.op === "setRangeStyle") filled = Math.max(filled, written);
-    else filled = Math.max(0, filled - written);
+    else if (operation.op !== "setRangeStyle") filled = Math.max(0, filled - written);
+    else if (operation.style !== null && formats_plain_cells(operation.style))
+      filled = Math.max(filled, written);
+    else filled = 0;
   }
 
   return filled;

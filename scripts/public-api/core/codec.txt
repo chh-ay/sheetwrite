@@ -55,12 +55,6 @@ variable CHART_AUTOMATIC_TITLE_POINTS
 variable CHART_PALETTES
   readonly ChartColors[]
 
-class CellLooks
-  class CellLooks {
-    #by_column: Map<StyledColumn, Map<CellStyle, CellStyle>>;
-    of: (column: StyledColumn | undefined, own?: CellStyle) => CellStyle
-  }
-
 interface ChartPaletteColor
   export interface ChartPaletteColor {
     readonly theme: string;
@@ -271,7 +265,7 @@ interface SnapshotCells
   export interface SnapshotCells {
     readonly cells: XlsxCells;
     readonly sheets: readonly (SheetId | undefined)[];
-    readonly styles: readonly (CellStyle | undefined)[];
+    readonly styles: readonly (Style | undefined)[];
     readonly onProblem: (problem: XlsxLoadProblem) => void;
   }
 
@@ -309,7 +303,6 @@ class XlsxCells
     #release: () => void;
     cellCounts: () => Uint32Array;
     clear: (sheet: number, area: XlsxArea) => void;
-    columnFormats: (sheet: number) => Map<number, Set<number>>;
     dispose: () => void;
     engine: EngineInstance;
     fill: (store: CellStore, handles: readonly (number | undefined)[], styles: Uint32Array) => XlsxLoadProblem[];
@@ -359,7 +352,7 @@ class XlsxFile
     lostContent: () => readonly XlsxLostContent[];
     take: () => Uint8Array;
     writePlainSheet: (groups: Iterable<readonly XlsxCellToWrite[]>) => Generator<void, void>;
-    writeSheet: (sheet: SheetId, formatOf: (column: number, style: CellStyle | undefined) => number, merges: readonly MergeRange[], replaced: readonly XlsxCellToWrite[], spell?: SpellFormula) => Generator<void, void>;
+    writeSheet: (sheet: SheetId, formatOf: (column: number, style: Style | undefined) => number, merges: readonly MergeRange[], replaced: readonly XlsxCellToWrite[], spell?: SpellFormula) => Generator<void, void>;
     static open: (hasMacros: boolean, limits: XlsxFileLimits) => Promise<XlsxFile>
   }
 
@@ -440,7 +433,7 @@ class XlsxStoreCells
     handleOf: (sheet: SheetId) => number;
     openFile: (hasMacros: boolean, limits: XlsxFileLimits) => Promise<XlsxFile>;
     pivotAreas: (sheet: SheetId) => readonly MergeRange[];
-    styles: readonly CellStyle[];
+    styles: readonly Style[];
     writeRows: (file: XlsxExport, count: number, spell: SpellFormula | undefined) => boolean
   }
 
@@ -474,9 +467,6 @@ function borrowEngine
 
 function cellA1
   (row: number, col: number): string
-
-function cellLook
-  (column: StyledColumn | undefined, own?: CellStyle): CellStyle
 
 function cellsOfSnapshot
   (snapshot: WorkbookSnapshot, limits: SnapshotValidationOptions["resourceLimits"]): Promise<XlsxStoreCells>
@@ -526,6 +516,9 @@ function claimStoreBuiltSnapshot
 function colToA1
   (col: number): string
 
+function columnsLookAlike
+  (left: Column, right: Column): boolean
+
 function conditionalPredicateProblem
   (value: Fields): string
     | undefined
@@ -536,21 +529,16 @@ function dateToSerial
 function errorMessage
   (id: string, text: string): SheetwriteErrorMessage
 
+function formatCode
+  (format: NumberFormat | undefined): string
+    | undefined
+
 function formatNumber
   (value: number | string, format?: string, locale?: string): string
 
 function iconSetSize
   (name: unknown): number
     | undefined
-
-function isCellFontFamily
-  (value: string): boolean
-
-function isCellIndent
-  (value: unknown): value is number
-
-function isCellPatternStyle
-  (value: unknown): value is CellPatternStyle
 
 function isChartLiteral
   (source: ChartSource | undefined): source is ChartLiteral
@@ -576,6 +564,9 @@ function isVisualPredicate
       | "dataBar"
       | "iconSet";
   }>
+
+function isWorkbookFontFamily
+  (value: string): boolean
 
 function labelToCol
   (label: string): number
@@ -629,10 +620,6 @@ function sanitizeChartDefinition
   (value: unknown): ChartDefinition
     | null
 
-function sanitizeGradientFill
-  (value: unknown): CellGradientFill
-    | null
-
 function sanitizePicture
   (value: unknown): SheetPicture
     | null
@@ -646,11 +633,15 @@ function setChartThemeColors
 function sheetNameKey
   (name: string): string
 
+function shownFormat
+  (own: Style | null, column: Column | undefined, plain: Style | undefined): Style
+
+function shownNumberFormat
+  (own: Style | null, column: Column | undefined): string
+    | undefined
+
 function sortScalars
   (values: Iterable<CellScalar>): CellScalar[]
-
-function styleKey
-  (style: CellStyle): string
 
 function validWorkbookTableXmlElement
   (value: unknown, expectedName: string, budget?: {
@@ -669,6 +660,9 @@ function validateWorkbookSnapshot
 
 function validateWorkbookTableName
   (input: string, existingNames?: readonly string[], maxLength?: number): WorkbookTableNameValidationResult
+
+function windowFormats
+  (store: Store, window: VisibleWindowView): readonly Style[]
 
 function withXlsxFormulaEngine
   <T>(use: (formulas: XlsxFormulaEngine) => T): Promise<T>

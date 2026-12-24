@@ -138,16 +138,16 @@ describe("createToolbar", () => {
     };
     const range = { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 1, col: 1 } };
     grid.setSelection({ kind: "range", range });
-    grid.styleRange(range, { bold: true });
+    grid.styleRange(range, { font: { bold: true } });
 
     await click("border");
     // The pre-0.7 one-click toggle: an all-sides border on every selected cell.
-    expect(store.getCell({ sheet: "s1", row: 1, col: 1 }).style.border?.all).toBeDefined();
-    expect(store.getCell({ sheet: "s1", row: 0, col: 0 }).style.border?.all).toBeDefined();
+    expect(store.getCell({ sheet: "s1", row: 1, col: 1 }).style?.borders?.top).toBeDefined();
+    expect(store.getCell({ sheet: "s1", row: 0, col: 0 }).style?.borders?.top).toBeDefined();
     // A second click removes it again, so the item is a toggle, not a one-way setter.
     await click("border");
-    expect(store.getCell({ sheet: "s1", row: 1, col: 1 }).style.border?.all).toBeUndefined();
-    expect(store.getCell({ sheet: "s1", row: 0, col: 0 }).style.border?.all).toBeUndefined();
+    expect(store.getCell({ sheet: "s1", row: 1, col: 1 }).style?.borders?.top).toBeUndefined();
+    expect(store.getCell({ sheet: "s1", row: 0, col: 0 }).style?.borders?.top).toBeUndefined();
     await click("merge");
     // A1:B2 holds values, so the merge asks first, as in Excel.
     await answerDialog(host, "Merge");
@@ -155,7 +155,7 @@ describe("createToolbar", () => {
     await click("unmerge");
     expect(grid.store.getWorkbook().sheets[0]?.merges ?? []).toHaveLength(0);
     await click("clearFormat");
-    expect(store.getCell({ sheet: "s1", row: 0, col: 0 }).style.bold).not.toBe(true);
+    expect(store.getCell({ sheet: "s1", row: 0, col: 0 }).style?.font?.bold).not.toBe(true);
   });
 
   it("draws no separator that an unavailable command leaves, from its first paint", () => {

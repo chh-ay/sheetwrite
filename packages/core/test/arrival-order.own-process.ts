@@ -70,7 +70,7 @@ function make_store(): SheetwriteStore {
     op: "set",
     addr: { sheet: "s1", row, col: 0 },
     value: { kind: "literal", value },
-    ...(format === undefined ? {} : { style: { numberFormat: format } }),
+    ...(format === undefined ? {} : { style: { numberFormat: { code: format } } }),
   });
   const formulas = FORMULAS.map(([src], row): DocumentOp => ({
     op: "set",

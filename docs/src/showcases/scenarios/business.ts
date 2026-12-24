@@ -192,7 +192,7 @@ export function createBusinessWorkbook(): Workbook {
           {
             range: total_range,
             when: { kind: "greaterThan", value: 400_000 },
-            style: { backgroundColor: "#42b88324", bold: true },
+            style: { font: { bold: true }, fill: { solid: "#e4f5ee" } },
           },
         ],
       },
@@ -219,7 +219,7 @@ export function businessSuppliersSeedOps(): DocumentOp[] {
       op: "set",
       addr: { sheet: BUSINESS_SUPPLIERS_SHEET_ID, row: 0, col: 0 },
       value: { kind: "literal", value: "Approved supplier directory — FY26" },
-      style: { bold: true },
+      style: { font: { bold: true } },
     },
   ];
   BUSINESS_SUPPLIER_ROWS.forEach(([name, region, rating], index) => {
@@ -267,7 +267,7 @@ export function createBusinessSeedSnapshot(): WorkbookSnapshot {
   }
 
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     documentId: BUSINESS_DOCUMENT_ID,
     version: 0,
     workbook: { activeSheet: BUSINESS_SHEET_ID },

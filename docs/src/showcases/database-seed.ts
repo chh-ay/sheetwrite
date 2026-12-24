@@ -39,7 +39,7 @@ export function makeDatabaseSeedSnapshot(): WorkbookSnapshot {
     })),
   );
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     documentId: DATABASE_DOCUMENT_ID,
     version: 0,
     workbook: { activeSheet: "ledger" },

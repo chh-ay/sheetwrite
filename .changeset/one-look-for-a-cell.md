@@ -11,5 +11,5 @@ A number shows the same text everywhere. `getCellText`, Find, filter lists, the 
 // Before
 { key: "share", header: "Share", width: 80, type: "number", cellStyle: { numberFormat: "0%", bold: true } }
 // After
-{ key: "share", header: "Share", width: 80, type: "number", numberFormat: "0%", cellStyle: { bold: true } }
+{ key: "share", header: "Share", width: 80, numberFormat: "0%", cellStyle: { font: { bold: true } } }
 ```

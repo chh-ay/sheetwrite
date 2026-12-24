@@ -294,14 +294,6 @@ impl XlsxImport {
         places.flat_map(<[u32; 2]>::from).collect()
     }
 
-    /// Each column of a sheet with each cell format that its cells have, in turn.
-    #[wasm_bindgen(js_name = columnFormats)]
-    #[must_use]
-    pub fn column_formats(&self, sheet: usize) -> Vec<u32> {
-        let formats = self.workbook.column_formats(sheet);
-        formats.flat_map(<[u32; 2]>::from).collect()
-    }
-
     /// Gives the cells to `sheets` of `store`, which hold nothing yet; the largest number leaves
     /// a sheet of the file out. `styles` has the store's style of each cell format of the file.
     /// Returns what the store couldn't take: in turn what it is, its name or cell, and the

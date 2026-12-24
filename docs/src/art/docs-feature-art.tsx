@@ -294,22 +294,22 @@ export function FontFieldsDiagram() {
     <PairsFigure
       pairs={[
         {
-          from: { title: "Font", code: ['fontFamily: "Georgia"', "fontSize: 16, bold: true"] },
-          to: { title: "A bold 16 px Georgia title", tone: "accent" },
+          from: { title: "Font", code: ['name: "Georgia"', "size: 12, bold: true"] },
+          to: { title: "A bold 12 pt Georgia title", tone: "accent" },
         },
         {
-          from: { title: "Alignment", code: ['align: "right"', 'verticalAlign: "top"'] },
+          from: { title: "Alignment", code: ['horizontal: "right"', 'vertical: "top"'] },
           to: { title: "Text at the cell's top right" },
         },
         {
-          from: { title: "Wrap", code: ["wrap: true"] },
+          from: { title: "Wrap", code: ["wrapText: true"] },
           to: { title: "Long text wraps in the cell" },
         },
       ]}
       text={{
         title: "Font and alignment fields, and what each paints",
         description:
-          'fontFamily "Georgia" with fontSize 16 and bold true paints a bold 16 px Georgia title. align "right" with verticalAlign "top" puts the text at the top right of the cell. wrap true wraps long text onto more lines inside the cell.',
+          'A font with the name "Georgia", size 12 and bold true paints a bold 12 pt Georgia title. horizontal "right" with vertical "top" puts the text at the top right of the cell. wrapText true wraps long text onto more lines inside the cell.',
       }}
     />
   );

@@ -121,7 +121,7 @@ function sources(definition: ChartDefinition | undefined): ChartSource[] {
 
 function snapshot_with(charts: unknown[], row_count = ROWS): unknown {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: "data" },
     sheets: [{ ...sheet("data", row_count), order: 0, charts, cells: [] }],
   };

@@ -13,3 +13,7 @@ export const TAP_SLOP = 10;
 export const DEFAULT_SHEET_ID = "sheet1";
 /** Default maximum number of distinct values read for filters and pivots. */
 export const DEFAULT_DISTINCT_VALUES_LIMIT = 1000;
+
+/** Excel's limits for the alignment of a cell. */
+export const MAX_CELL_INDENT = 250;
+export const MAX_TEXT_ROTATION = 90;

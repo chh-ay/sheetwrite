@@ -148,7 +148,7 @@ describe("functions whose code loads on demand", () => {
       {
         range: { sheet: "s1", start: cell, end: cell },
         when: { kind: "formula", source: '=ROMAN(9)="IX"' },
-        style: { backgroundColor: "#00FF00" },
+        style: { fill: { solid: "#00FF00" } },
       },
     ];
     const store = new SheetwriteStore(workbook);
@@ -166,7 +166,7 @@ describe("functions whose code loads on demand", () => {
       await arrival;
       stop();
       expect(changes).toBe(1);
-      expect(color()).toBe("#00FF00");
+      expect(color()).toBe("#00ff00");
     } finally {
       store.dispose();
     }

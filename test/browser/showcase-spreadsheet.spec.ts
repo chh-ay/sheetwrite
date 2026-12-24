@@ -56,7 +56,7 @@ function cell(page: Page, sheet: string, row: number, col: number) {
         row: r,
         col: c,
       });
-      return { resolved: stored?.resolved ?? null, bold: stored?.style.bold === true };
+      return { resolved: stored?.resolved ?? null, bold: stored?.style?.font?.bold === true };
     },
     [sheet, row, col] as const,
   );
@@ -929,7 +929,7 @@ test("Excel's keys reach the grid and its dialogs: cut and paste, formats, hide,
       return {
         moved: { source: [value(2, 0), value(3, 0)], target: [value(2, 3), value(3, 3)] },
         movedFormula: shown.store.getFormula({ sheet, row: 2, col: 2 }),
-        format: shown.store.getCell({ sheet, row: 5, col: 0 }).style.numberFormat ?? null,
+        format: shown.store.getCell({ sheet, row: 5, col: 0 }).style?.numberFormat ?? null,
         rows: [...shown.hiddenRows()],
         columns: [...shown.hiddenColumns()],
         merges: (meta?.merges ?? []).filter((merge) => merge.r0 === 5).length,
@@ -984,9 +984,10 @@ test("Excel's keys reach the grid and its dialogs: cut and paste, formats, hide,
   // Format, hide and unhide keys.
   await select_range(page, 5, 0);
   await page.keyboard.press("Control+Shift+Digit4");
-  await expect.poll(async () => (await sheet_state()).format).toBe("$#,##0.00_);($#,##0.00)");
+  const currency = { code: "$#,##0.00_);($#,##0.00)" };
+  await expect.poll(async () => (await sheet_state()).format).toEqual(currency);
   await page.keyboard.press("Control+Shift+Backquote");
-  await expect.poll(async () => (await sheet_state()).format).toBe("General");
+  await expect.poll(async () => (await sheet_state()).format).toEqual({ code: "General" });
   await page.keyboard.press("Control+Digit9");
   await expect.poll(async () => (await sheet_state()).rows).toEqual([5]);
   await select_range(page, 4, 0, 6, 0);

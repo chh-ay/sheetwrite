@@ -50,7 +50,7 @@ interface HistoryDiffCell
   export interface HistoryDiffCell {
     value: CellScalar;
     formula?: string;
-    style?: CellStyle;
+    style?: Style;
   }
 
 interface HistoryDiffCells
