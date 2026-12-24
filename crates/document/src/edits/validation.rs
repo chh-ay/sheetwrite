@@ -1,6 +1,6 @@
 //! Which new values break a validation rule. Formulas and errors aren't checked,
-//! as in Excel. Rules read the cells as they were before the list of edits, with
-//! the new value in its own cell.
+//! as in Excel. Rules read the cells as the earlier edits of the list left them,
+//! with the new value in its own cell.
 
 use std::iter::repeat;
 
@@ -43,19 +43,11 @@ pub(super) enum NewContent<'a> {
     Values(&'a dyn Fn(CellPos) -> Option<CellInput<'a>>),
 }
 
-pub(super) fn active_rules<'w>(
-    workbook: &'w dyn EditedWorkbook,
-    sheet_id: &SheetId,
-) -> Vec<ActiveRule<'w>> {
-    let rules = workbook.validation_rules(sheet_id).into_iter();
-
-    rules
-        .filter(|rule| !rule.alert.is_off)
-        .filter_map(|rule| {
-            let condition = rule.condition.as_ref()?;
-            Some(ActiveRule { rule, condition })
-        })
-        .collect()
+impl<'w> ActiveRule<'w> {
+    pub(super) fn new(rule: &'w ValidationRule) -> Option<Self> {
+        let condition = rule.condition.as_ref()?;
+        (!rule.alert.is_off).then_some(Self { rule, condition })
+    }
 }
 
 /// The cells of the pieces whose new content doesn't pass.

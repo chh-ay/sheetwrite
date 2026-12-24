@@ -341,9 +341,7 @@ fn result_value(result: &CellContent) -> WrittenValue<'_> {
         CellContent::Blank => WrittenValue::Number(0.0),
         CellContent::Number(number) => WrittenValue::Number(*number),
         CellContent::Logical(is_true) => WrittenValue::Bool(*is_true),
-        CellContent::Text(text) | CellContent::FormulaLikeText(text) => {
-            WrittenValue::ResultText(text)
-        }
+        CellContent::Text(text) | CellContent::Formula(text) => WrittenValue::ResultText(text),
         CellContent::Error(error) => WrittenValue::Error(*error),
     }
 }

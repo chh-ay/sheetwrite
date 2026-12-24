@@ -270,3 +270,27 @@ fn conditional_formula_rules_give_ref_errors_past_the_last_row() {
     ));
     assert_eq!(window.cond_matches, vec![0, 1]);
 }
+
+/// A workbook without a formula in a cell has a date, too.
+#[test]
+fn conditional_formula_rules_know_the_date() {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(1, 2);
+    // Dates of 1900 and of 2064.
+    store.set_number(sheet, 0, 0, 100.0, 0);
+    store.set_number(sheet, 1, 0, 60_000.0, 0);
+    store.set_conditional_rules(
+        sheet,
+        &[6],
+        &[0, 0, 1, 0],
+        &[0.0],
+        vec!["=A1<TODAY()".to_owned()],
+        &[0],
+        &[],
+        Vec::new(),
+        &[],
+    );
+
+    let window = decode_window(store.get_window(sheet, 0, 2, &[0]));
+    assert_eq!(window.cond_matches, vec![1, 0]);
+}

@@ -10,10 +10,10 @@ use super::model::{
     area, clear, number_in, place, skipping, write, Cells, Model, Place, COLUMN_COUNT,
     READS_BY_ROW, READS_THE_NEXT_ROW, ROW_COUNT, TOTALS,
 };
+use super::places_of;
 use crate::address::A1Reference;
 use crate::document::tests::Random;
-use crate::edits::apply::{check_edits, EditOptions, OnRefusedCell};
-use crate::edits::edit::edits_from_json;
+use crate::edits::apply::{EditOptions, OnRefusedCell};
 use crate::edits::result::{EditResult, EditStatus};
 use crate::ids::SheetId;
 use crate::problem::ProblemCode;
@@ -54,8 +54,8 @@ fn random_value(random: &mut Random) -> &'static str {
         0..=14 => "null",
         15..=34 => "1",
         35..=49 => "2",
-        50..=58 => "\"=@\"",
-        _ => "\"=(\"",
+        50..=58 => r#"{"formula":"=@"}"#,
+        _ => r#"{"formula":"=("}"#,
     }
 }
 
@@ -135,9 +135,9 @@ impl RandomEdit {
         let is_moved = self.values.len() == 1 && (row, column) != (0, 0);
         match value {
             "null" => Ok(None),
-            "\"=@\"" if is_moved => Ok(Some(format!("=@+{row},{column}"))),
-            "\"=@\"" => Ok(Some("=@".to_owned())),
-            "\"=(\"" => Err(()),
+            r#"{"formula":"=@"}"# if is_moved => Ok(Some(format!("=@+{row},{column}"))),
+            r#"{"formula":"=@"}"# => Ok(Some("=@".to_owned())),
+            r#"{"formula":"=("}"# => Err(()),
             number => Ok(Some(format!("Number({number}.0)"))),
         }
     }
@@ -147,7 +147,7 @@ impl RandomEdit {
 struct RandomRule {
     id: &'static str,
     json: &'static str,
-    /// With the cells before the list, the cell, its new content as text, and
+    /// With the cells before the edit, the cell, its new content as text, and
     /// whether the edit is a clear.
     is_broken: IsBroken,
 }
@@ -208,6 +208,7 @@ fn broken_rules(model: &Model, edit: &RandomEdit, at: CellPos) -> Vec<&'static s
         .collect()
 }
 
+/// Each edit is judged by the cells as the ones before it left them.
 fn expected(model: &Model, edits: &[RandomEdit]) -> Expected {
     let mut expected = Expected {
         cells: model.cells.clone(),
@@ -219,17 +220,21 @@ fn expected(model: &Model, edits: &[RandomEdit]) -> Expected {
         let sheet_id = SheetId::new(edit.sheet_id).unwrap();
         let mut holds_all = true;
         let mut is_first_on_cells = true;
+        let before = Model {
+            cells: expected.cells.clone(),
+            ..model.clone()
+        };
 
         for at in edit.cells() {
             let place = place(&sheet_id, at);
             is_first_on_cells &= named.insert(place.clone());
 
-            if edit.sheet_id == "s1" && model.is_closed(at) {
+            if edit.sheet_id == "s1" && before.is_closed(at) {
                 expected.skipped.insert(place);
                 holds_all = false;
                 continue;
             }
-            let broken = broken_rules(model, edit, at);
+            let broken = broken_rules(&before, edit, at);
             if broken.contains(&"warns") {
                 expected.warned.insert(place.clone());
             }
@@ -301,15 +306,16 @@ fn random_model(random: &mut Random) -> Model {
     model
 }
 
-/// The cells that the result names with this code.
-fn places_with(code: ProblemCode, result: &EditResult) -> BTreeSet<Place> {
+/// The cells that the result names with one of these codes.
+fn places_with(codes: &[ProblemCode], result: &EditResult) -> BTreeSet<Place> {
     let sheet_id = SheetId::new("s1").unwrap();
     let skipped = result.problems.as_slice().iter();
 
     skipped
-        .filter(|problem| problem.code == code)
-        .flat_map(|problem| problem.location.as_ref().unwrap().areas())
-        .flat_map(|area| cells_of(*area))
+        .filter(|problem| codes.contains(&problem.code))
+        .flat_map(places_of)
+        .flat_map(|place| place.areas().to_vec())
+        .flat_map(cells_of)
         .map(|at| place(&sheet_id, at))
         .collect()
 }
@@ -321,7 +327,6 @@ fn assert_as_expected(
     options: &EditOptions,
 ) -> EditStatus {
     let mut edited = model.clone();
-    let checked = check_edits(edits_from_json(json).unwrap(), &edited, options);
     let result = edited.apply_json(json, options);
 
     // A refused list leaves the undo list and the revision alone too.
@@ -342,12 +347,13 @@ fn assert_as_expected(
     }
 
     if !is_refused {
-        for (code, places) in [
-            (ProblemCode::Protected, &expected.skipped),
-            (ProblemCode::Validation, &expected.invalid),
-            (ProblemCode::ValidationAlert, &expected.warned),
+        let closed = [ProblemCode::Protected, ProblemCode::Locked];
+        for (codes, places) in [
+            (&closed[..], &expected.skipped),
+            (&[ProblemCode::Validation], &expected.invalid),
+            (&[ProblemCode::ValidationAlert], &expected.warned),
         ] {
-            assert_eq!(&places_with(code, &result), places, "{json}");
+            assert_eq!(&places_with(codes, &result), places, "{json}");
         }
 
         let reported = result.problems.as_slice().iter();
@@ -358,11 +364,6 @@ fn assert_as_expected(
         assert!(unchanged.is_superset(&expected.without_change), "{json}");
         assert!(unchanged.is_disjoint(&expected.with_change), "{json}");
     }
-
-    // The check gave the same answer beforehand.
-    assert_eq!(checked.status, result.status, "{json}");
-    assert_eq!(checked.problems, result.problems, "{json}");
-    assert_eq!(checked.effects, result.effects, "{json}");
 
     status
 }

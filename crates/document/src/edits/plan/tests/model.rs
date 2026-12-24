@@ -6,14 +6,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use sheetwrite_base::{Area, CellError, CellPos, Col, Row};
 
 use super::super::{cells_of, offset_in};
+use crate::areas::Areas;
 use crate::cell_block::{BlockCell, BlockSize, CellBlock};
-use crate::edits::apply::{apply_edits, EditOptions, OnRefusedCell, Permissions};
+use crate::change::{Change, ChangeRefusal, NoRoom};
+use crate::edits::apply::{apply_edits, check_edits, EditOptions, OnRefusedCell, Permissions};
 use crate::edits::cell_input::CellInput;
-use crate::edits::edit::edits_from_json;
+use crate::edits::edit::{edits_from_json, Edit};
 use crate::edits::result::EditResult;
 use crate::edits::workbook::{
-    CalculatedCells, CellStep, EditableWorkbook, EditedSheet, EditedWorkbook, LockState, NoRoom,
-    RuleAnswer, RuleValue, TriedCell, UndoList,
+    area_of_block, CalculatedCells, EditableWorkbook, EditedSheet, EditedWorkbook, LockState,
+    ProtectedWorkbook, RuleAnswer, RuleValue, TriedCell, UndoList,
 };
 use crate::formula::a1_text::A1Text;
 use crate::formula::{EndFromCell, Formula, FormulaReferences};
@@ -40,6 +42,7 @@ pub(in crate::edits) type Cells = BTreeMap<Place, String>;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(in crate::edits) struct Model {
+    pub(in crate::edits) size: BlockSize,
     pub(in crate::edits) cells: Cells,
     pub(in crate::edits) not_loaded: BTreeSet<Place>,
     pub(in crate::edits) undo: Vec<Cells>,
@@ -48,7 +51,9 @@ pub(in crate::edits) struct Model {
     pub(in crate::edits) rules: Vec<ValidationRule>,
     pub(in crate::edits) pivot: Option<Area>,
     pub(in crate::edits) spill: Option<Area>,
+    pub(in crate::edits) unsaved: BTreeSet<Place>,
     pub(in crate::edits) unsaved_cells_max: usize,
+    pub(in crate::edits) styles: BTreeMap<Place, u32>,
     pub(in crate::edits) has_memory: bool,
     pub(in crate::edits) permissions: Permissions,
     /// Whether locks are asked once for each row.
@@ -60,6 +65,7 @@ pub(in crate::edits) struct Model {
 impl Default for Model {
     fn default() -> Self {
         Self {
+            size: BlockSize::new(ROW_COUNT, COLUMN_COUNT).unwrap(),
             cells: Cells::new(),
             not_loaded: BTreeSet::new(),
             undo: Vec::new(),
@@ -68,7 +74,9 @@ impl Default for Model {
             rules: Vec::new(),
             pivot: None,
             spill: None,
+            unsaved: BTreeSet::new(),
             unsaved_cells_max: 1_000,
+            styles: BTreeMap::new(),
             has_memory: true,
             permissions: Permissions::new(Vec::new()).unwrap(),
             knows_same_rows: true,
@@ -210,15 +218,44 @@ impl Model {
         }
     }
 
-    pub(in crate::edits) fn make(&mut self, step: CellStep) {
-        let contents = match step {
-            CellStep::Write { area, block } => block_cells(&area, &block),
-            CellStep::Clear(area) => Self::places(&area)
-                .map(|(place, _)| (place, None))
-                .collect(),
-        };
+    /// What the change gives the cells that it touches.
+    fn contents(&self, change: &Change) -> Vec<Content> {
+        match change {
+            Change::Cells {
+                sheet,
+                first,
+                block,
+            } => {
+                let area = SheetArea {
+                    sheet_id: sheet.clone(),
+                    area: area_of_block(*first, block.size()).unwrap(),
+                };
 
-        for (place, content) in contents {
+                block_cells(&area, block)
+            }
+            Change::ClearCells(area) => {
+                let filled = self.cells.keys().chain(&self.not_loaded);
+                let cleared = filled.filter(|place| is_in(area, place));
+
+                cleared.map(|place| (place.clone(), None)).collect()
+            }
+            Change::Styles { .. } => Vec::new(),
+            Change::Shift { .. }
+            | Change::CutToSheet { .. }
+            | Change::Permute { .. }
+            | Change::ScatteredCells { .. }
+            | Change::Document(_) => panic!("the plan of cell edits gave {change:?}"),
+        }
+    }
+
+    fn make(&mut self, change: &Change) {
+        if let Change::Styles { sheet, styles } = change {
+            let of_cells = cells_of(styles.area()).zip(styles.styles());
+            let changed = of_cells.filter_map(|(at, style)| Some((place(sheet, at), style?)));
+            self.styles.extend(changed);
+        }
+
+        for (place, content) in self.contents(change) {
             self.not_loaded.remove(&place);
             match content {
                 Some(held) => self.cells.insert(place, held),
@@ -257,32 +294,59 @@ impl Model {
         edits: &str,
         options: &EditOptions,
     ) -> EditResult {
-        apply_edits(edits_from_json(edits).unwrap(), self, options)
+        self.apply_list(edits_from_json(edits).unwrap(), options)
+    }
+
+    /// Also checks the list first, which has to say the same and to change nothing.
+    pub(in crate::edits) fn apply_list(
+        &mut self,
+        edits: Vec<Edit>,
+        options: &EditOptions,
+    ) -> EditResult {
+        let before = self.clone();
+        let checked = check_edits(edits.clone(), self.in_steps(), options);
+        assert_eq!(*self, before, "a check leaves nothing behind");
+
+        let result = apply_edits(edits, self.in_steps(), options);
+        if self.has_memory {
+            assert_eq!(checked.status, result.status);
+            assert_eq!(checked.problems, result.problems);
+            assert_eq!(checked.effects, result.effects);
+        }
+        result
+    }
+
+    pub(in crate::edits) fn check_json(
+        &mut self,
+        edits: &str,
+        options: &EditOptions,
+    ) -> EditResult {
+        check_edits(edits_from_json(edits).unwrap(), self.in_steps(), options)
+    }
+
+    fn in_steps(&mut self) -> ModelInSteps<'_> {
+        ModelInSteps {
+            before: self.clone(),
+            model: self,
+        }
     }
 }
 
-impl EditedWorkbook for Model {
-    fn local_revision(&self) -> u32 {
-        self.revision
-    }
+fn is_in(area: &SheetArea, (sheet, row, column): &Place) -> bool {
+    area.sheet_id.as_str() == sheet && area.area.contains(position(*row, *column))
+}
 
-    fn sheet(&self, typed_name: &str) -> Option<EditedSheet> {
-        let (id, name) = match typed_name.to_lowercase().as_str() {
-            "data" => ("s1", "Data"),
-            "other" => ("s2", "Other"),
-            _ => return None,
-        };
+fn is_on(own: &Areas, areas: &[Area]) -> bool {
+    let mut own_areas = own.as_slice().iter();
+    own_areas.any(|cells| areas.iter().any(|area| area.intersects(*cells)))
+}
 
-        Some(EditedSheet {
-            sheet_id: SheetId::new(id).unwrap(),
-            name: name.to_owned(),
-            size: BlockSize::new(ROW_COUNT, COLUMN_COUNT).unwrap(),
-        })
-    }
-
-    fn protected_ranges(&self, sheet_id: &SheetId) -> Vec<&ProtectedRange> {
+impl ProtectedWorkbook for Model {
+    fn protected_ranges(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ProtectedRange> {
         let is_here = sheet_id.as_str() == "s1";
-        self.protected.iter().filter(|_| is_here).collect()
+        let mut ranges = self.protected.clone();
+        ranges.retain(|range| is_here && is_on(&range.areas, areas));
+        ranges
     }
 
     fn permissions(&self) -> &Permissions {
@@ -330,10 +394,32 @@ impl EditedWorkbook for Model {
             .take(self.answer_count_max)
             .collect()
     }
+}
 
-    fn validation_rules(&self, sheet_id: &SheetId) -> Vec<&ValidationRule> {
+impl EditedWorkbook for Model {
+    fn local_revision(&self) -> u32 {
+        self.revision
+    }
+
+    fn sheet(&self, typed_name: &str) -> Option<EditedSheet> {
+        let (id, name) = match typed_name.to_lowercase().as_str() {
+            "data" => ("s1", "Data"),
+            "other" => ("s2", "Other"),
+            _ => return None,
+        };
+
+        Some(EditedSheet {
+            sheet_id: SheetId::new(id).unwrap(),
+            name: name.to_owned(),
+            size: self.size,
+        })
+    }
+
+    fn validation_rules(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ValidationRule> {
         let is_here = sheet_id.as_str() == "s1";
-        self.rules.iter().filter(|_| is_here).collect()
+        let mut rules = self.rules.clone();
+        rules.retain(|rule| is_here && is_on(&rule.areas, areas));
+        rules
     }
 
     fn rule_values(
@@ -411,9 +497,10 @@ impl EditedWorkbook for Model {
     }
 
     fn cells_not_loaded(&self, area: &SheetArea) -> Option<Area> {
-        Self::places(area)
-            .find(|(place, _)| self.not_loaded.contains(place))
-            .map(|(_, at)| Area::new(at, at))
+        let mut unknown = self.not_loaded.iter();
+        unknown
+            .find(|place| is_in(area, place))
+            .map(|&(_, row, column)| Area::new(position(row, column), position(row, column)))
     }
 
     fn holds(&self, area: &SheetArea, block: &CellBlock) -> bool {
@@ -425,8 +512,8 @@ impl EditedWorkbook for Model {
     }
 
     fn is_blank(&self, area: &SheetArea) -> bool {
-        Self::places(area)
-            .all(|(place, _)| !self.not_loaded.contains(&place) && !self.cells.contains_key(&place))
+        let mut held = self.cells.keys().chain(&self.not_loaded);
+        !held.any(|place| is_in(area, place))
     }
 
     /// `=@` stands for a formula with references: it says how far it moved.
@@ -449,38 +536,160 @@ impl EditedWorkbook for Model {
         Ok(Cow::Owned(format!("=@+{rows},{columns}")))
     }
 
-    fn check_room(&self, steps: &[CellStep]) -> Result<(), NoRoom> {
-        let changed: BTreeSet<Place> = steps
-            .iter()
-            .map(CellStep::area)
-            .flat_map(Self::places)
-            .map(|(place, _)| place)
-            .collect();
+    fn check_changes(&self, changes: &[Change]) -> Result<(), ChangeRefusal> {
+        let contents = changes.iter().flat_map(|change| self.contents(change));
+        let written: BTreeSet<Place> = contents.map(|(place, _)| place).collect();
+        let unsaved = self.unsaved.union(&written).count();
         let count_max = self.unsaved_cells_max;
 
-        if changed.len() > count_max {
-            Err(NoRoom::UnsavedCells { count_max })
+        if unsaved > count_max {
+            let no_room = NoRoom::UnsavedCells { count_max };
+            Err(ChangeRefusal::NoRoom(no_room))
         } else {
             Ok(())
         }
     }
 }
 
-impl EditableWorkbook for Model {
-    fn apply(&mut self, steps: Vec<CellStep>, undo_list: UndoList) -> Result<(), NoRoom> {
-        if !self.has_memory {
-            return Err(NoRoom::Memory);
+/// The model while a list of edits is made.
+struct ModelInSteps<'m> {
+    before: Model,
+    model: &'m mut Model,
+}
+
+impl ProtectedWorkbook for ModelInSteps<'_> {
+    fn protected_ranges(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ProtectedRange> {
+        self.model.protected_ranges(sheet_id, areas)
+    }
+
+    fn permissions(&self) -> &Permissions {
+        self.model.permissions()
+    }
+
+    fn formula_references(&self) -> &dyn FormulaReferences {
+        self.model.formula_references()
+    }
+
+    fn names_all_it_reads(&self, formula: &Formula) -> bool {
+        self.model.names_all_it_reads(formula)
+    }
+
+    fn is_same_across_row(&self, formula: &Formula) -> bool {
+        self.model.is_same_across_row(formula)
+    }
+
+    fn lock_states(
+        &self,
+        sheet_id: &SheetId,
+        lock: &Formula,
+        written_at: CellPos,
+        area: Area,
+    ) -> Vec<LockState> {
+        self.model.lock_states(sheet_id, lock, written_at, area)
+    }
+}
+
+impl EditedWorkbook for ModelInSteps<'_> {
+    fn local_revision(&self) -> u32 {
+        self.model.local_revision()
+    }
+
+    fn sheet(&self, typed_name: &str) -> Option<EditedSheet> {
+        self.model.sheet(typed_name)
+    }
+
+    fn validation_rules(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ValidationRule> {
+        self.model.validation_rules(sheet_id, areas)
+    }
+
+    fn rule_values(
+        &self,
+        sheet_id: &SheetId,
+        formula: &Formula,
+        written_at: CellPos,
+        cells: &[TriedCell<'_>],
+    ) -> Vec<RuleValue> {
+        self.model.rule_values(sheet_id, formula, written_at, cells)
+    }
+
+    fn list_answers(
+        &self,
+        sheet_id: &SheetId,
+        source: &Formula,
+        written_at: CellPos,
+        cells: &[TriedCell<'_>],
+    ) -> Vec<RuleAnswer> {
+        self.model.list_answers(sheet_id, source, written_at, cells)
+    }
+
+    fn fixed_cells(
+        &self,
+        sheet_id: &SheetId,
+        areas: &[Area],
+        is_clear: bool,
+    ) -> Option<CalculatedCells> {
+        self.model.fixed_cells(sheet_id, areas, is_clear)
+    }
+
+    fn cells_not_loaded(&self, area: &SheetArea) -> Option<Area> {
+        self.model.cells_not_loaded(area)
+    }
+
+    fn holds(&self, area: &SheetArea, block: &CellBlock) -> bool {
+        self.model.holds(area, block)
+    }
+
+    fn is_blank(&self, area: &SheetArea) -> bool {
+        self.model.is_blank(area)
+    }
+
+    fn formula_at<'t>(
+        &self,
+        sheet_id: &SheetId,
+        text: &'t str,
+        written_at: CellPos,
+        at: CellPos,
+    ) -> Result<Cow<'t, str>, String> {
+        self.model.formula_at(sheet_id, text, written_at, at)
+    }
+
+    fn check_changes(&self, changes: &[Change]) -> Result<(), ChangeRefusal> {
+        self.model.check_changes(changes)
+    }
+}
+
+impl EditableWorkbook for ModelInSteps<'_> {
+    fn make(&mut self, changes: Vec<Change>) -> Result<(), ChangeRefusal> {
+        if !self.model.has_memory {
+            return Err(ChangeRefusal::NoRoom(NoRoom::Memory));
+        }
+
+        for change in &changes {
+            for (place, _) in self.model.contents(change) {
+                self.model.unsaved.insert(place);
+            }
+            self.model.make(change);
+        }
+        Ok(())
+    }
+
+    fn finish(self, undo_list: UndoList) -> Result<u32, ChangeRefusal> {
+        if let Err(refusal) = self.model.check_changes(&[]) {
+            self.take_back();
+            return Err(refusal);
         }
 
         if undo_list == UndoList::Added {
-            self.undo.push(self.cells.clone());
+            self.model.undo.push(self.before.cells);
         }
-        self.revision += 1;
-        for step in steps {
-            self.make(step);
-        }
+        // Each list of a test has all the room.
+        self.model.unsaved.clear();
+        self.model.revision += 1;
+        Ok(self.model.revision)
+    }
 
-        Ok(())
+    fn take_back(self) {
+        *self.model = self.before;
     }
 }
 

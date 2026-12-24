@@ -1,26 +1,26 @@
 use std::borrow::Cow;
 use std::num::NonZeroU32;
 
-use sheetwrite_base::number_conversion::u32_from_usize;
 use sheetwrite_base::{Area, Axis, CellPos, Col, Row};
 
 use crate::address::A1Reference;
 use crate::cell_block::builder::{BlockError, BlockParts, CellBlockBuilder, CellSource};
 use crate::cell_block::{BlockCell, BlockSize, CellBlock, CellOffset};
+use crate::change::{Change, NoRoom};
 use crate::edits::apply::{EditOptions, OnRefusedCell};
 use crate::edits::cell_input::{CellInput, CellInputs};
-use crate::edits::closed_cells::{closed_cells, closed_ranges};
+use crate::edits::closed_cells::refused_cells;
 use crate::edits::edit::Edit;
 use crate::edits::open_cells::open_cells;
-use crate::edits::problems::{closed_problems, fixed_problem, no_room_problem};
-use crate::edits::result::EditStatus;
+use crate::edits::problems::{fixed_problem, no_room_problem, RefusedCells};
 use crate::edits::target::{cells_of, sheet_of, Refusal, Target};
-use crate::edits::validation::{active_rules, failing_cells, NewContent};
+use crate::edits::validation::{failing_cells, ActiveRule, NewContent};
 use crate::edits::value_problems::value_problems;
-use crate::edits::workbook::{area_of_block, CellStep, EditedSheet, EditedWorkbook, NoRoom};
+use crate::edits::workbook::{area_of_block, EditedSheet, EditedWorkbook};
+use crate::ids::SheetId;
 use crate::problem::{Problem, ProblemCode};
-use crate::sheet_area::SheetArea;
-use crate::validation_rule::AlertStyle;
+use crate::style_runs::StyleRuns;
+use crate::validation_rule::{AlertStyle, ValidationRule};
 
 /// As many as the largest sheet that the engine holds in memory.
 const CELLS_MAX: u64 = 20_000_000;
@@ -28,75 +28,61 @@ const CELLS_MAX: u64 = 20_000_000;
 /// The tests reach a small limit without filling memory.
 const FORMULA_BYTES_MAX: usize = if cfg!(test) { 1024 } else { 256 * 1024 * 1024 };
 
-pub(super) struct EditPlan {
-    pub(super) status: EditStatus,
-    /// Empty when the list is refused.
-    pub(super) steps: Vec<CellStep>,
+/// What the edits of a list come to, as far as they are planned.
+#[derive(Default)]
+pub(super) struct PlannedList {
+    /// Those that the workbook hasn't made yet.
+    pub(super) changes: Vec<Change>,
     pub(super) written_cells: Vec<A1Reference>,
     pub(super) problems: Vec<Problem>,
-}
-
-pub(super) fn plan_edits(
-    edits: Vec<Edit>,
-    workbook: &dyn EditedWorkbook,
-    options: &EditOptions,
-) -> EditPlan {
-    let mut planner = Planner {
-        workbook,
-        options,
-        edit_index: 0,
-        written_cell_count: 0,
-        formula_byte_count: 0,
-        changed: Vec::new(),
-        is_refused: false,
-        plan: EditPlan {
-            status: EditStatus::Unchanged,
-            steps: Vec::new(),
-            written_cells: Vec::new(),
-            problems: Vec::new(),
-        },
-    };
-
-    if let Some(problem) = changed_since(options.expected_local_revision, workbook) {
-        planner.plan.problems.push(problem);
-        planner.is_refused = true;
-        return planner.finish();
-    }
-
-    for (index, edit) in edits.into_iter().enumerate() {
-        planner.edit_index = u32_from_usize(index);
-        if let Err(refusal) = planner.add(edit) {
-            planner.report(*refusal);
-            planner.is_refused = true;
-        }
-    }
-
-    planner.finish()
-}
-
-fn changed_since(expected: Option<u32>, workbook: &dyn EditedWorkbook) -> Option<Problem> {
-    let current = workbook.local_revision();
-    let earlier = expected.filter(|revision| *revision != current)?;
-
-    let message = format!("The workbook is at revision {current}, not {earlier}.");
-    Some(Problem::new(ProblemCode::WorkbookChanged, message))
-}
-
-struct Planner<'w> {
-    workbook: &'w dyn EditedWorkbook,
-    options: &'w EditOptions,
+    pub(super) is_refused: bool,
     edit_index: u32,
     written_cell_count: u64,
     formula_byte_count: usize,
-    /// The targets of the edits so far that change something.
-    changed: Vec<SheetArea>,
-    is_refused: bool,
-    plan: EditPlan,
+}
+
+impl PlannedList {
+    /// The changes so far, to make them before the next edit is planned.
+    pub(super) fn take_changes(&mut self) -> Vec<Change> {
+        std::mem::take(&mut self.changes)
+    }
+
+    /// For the whole list, whatever its other edits are.
+    pub(super) fn refuse(&mut self, problem: Problem) {
+        self.problems.push(problem);
+        self.is_refused = true;
+    }
+}
+
+/// Plans one edit on the workbook as it is now.
+pub(super) struct Planner<'w> {
+    pub(super) workbook: &'w dyn EditedWorkbook,
+    pub(super) options: &'w EditOptions,
+    pub(super) list: &'w mut PlannedList,
 }
 
 impl Planner<'_> {
+    pub(super) fn plan(&mut self, edit_index: u32, edit: Edit) {
+        self.list.edit_index = edit_index;
+        if let Err(refusal) = self.add(edit) {
+            self.report(*refusal);
+            self.list.is_refused = true;
+        }
+    }
+
+    fn active_rules(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ValidationRule> {
+        if self.options.ignores_validation {
+            return Vec::new();
+        }
+
+        let mut rules = self.workbook.validation_rules(sheet_id, areas);
+        rules.retain(|rule| !rule.alert.is_off && rule.condition.is_some());
+        rules
+    }
+
     fn report(&mut self, problem: Problem) {
-        self.plan.problems.push(problem.in_edit(self.edit_index));
+        let of_edit = problem.in_edit(self.list.edit_index);
+        self.list.problems.push(of_edit);
     }
 
     fn report_all(&mut self, problems: Vec<Problem>) {
@@ -109,6 +95,7 @@ impl Planner<'_> {
         match edit {
             Edit::WriteCells { target, values } => self.add_write(&target, values),
             Edit::ClearCells { target } => self.add_clear(&target),
+            Edit::StyleCells { sheet_name, styles } => self.add_styles(&sheet_name, &styles),
             Edit::NotSupported(action) => Err(Box::new(Problem::new(
                 ProblemCode::EditNotSupported,
                 format!("The edit {} isn't possible here yet.", action.word()),
@@ -118,9 +105,7 @@ impl Planner<'_> {
 
     fn add_write(&mut self, address: &A1Reference, values: CellInputs) -> Result<(), Refusal> {
         let sheet = sheet_of(self.workbook, address)?;
-        let step_count = self.plan.steps.len();
         let mut is_all_there = true;
-        let mut areas = Vec::new();
 
         match values {
             CellInputs::Nothing => {
@@ -135,7 +120,6 @@ impl Planner<'_> {
                         area: without_unused_lines(area, sheet.size),
                     };
                     is_all_there &= self.write_one(&target, &value)?;
-                    areas.push(target.sheet_area(target.area));
                 }
             }
             CellInputs::Block(block) => {
@@ -144,13 +128,9 @@ impl Planner<'_> {
                     area: area_for_block(address, block.size())?,
                 };
                 is_all_there = self.write_block(&target, block)?;
-                areas.push(target.sheet_area(target.area));
             }
         }
 
-        if self.plan.steps.len() > step_count {
-            self.changed.extend(areas);
-        }
         if is_all_there {
             let message = format!("{address} already holds this.");
             self.report(Problem::new(ProblemCode::NoChange, message).at(address.clone()));
@@ -160,9 +140,7 @@ impl Planner<'_> {
 
     fn add_clear(&mut self, address: &A1Reference) -> Result<(), Refusal> {
         let sheet = sheet_of(self.workbook, address)?;
-        let step_count = self.plan.steps.len();
         let mut is_all_there = true;
-        let mut areas = Vec::new();
         let mut pieces = Vec::new();
 
         // Past the end of the sheet there is nothing to clear.
@@ -172,10 +150,6 @@ impl Planner<'_> {
                 let open = self.open_cells(&sheet, inside, NewContent::Cleared);
                 is_all_there &= open == [inside];
                 pieces.extend(open);
-                areas.push(SheetArea {
-                    sheet_id: sheet.sheet_id.clone(),
-                    area: inside,
-                });
             }
         }
 
@@ -188,13 +162,35 @@ impl Planner<'_> {
             is_all_there &= self.clear(&target)?;
         }
 
-        if self.plan.steps.len() > step_count {
-            self.changed.extend(areas);
-        }
         if is_all_there {
             let message = format!("{address} already holds this.");
             self.report(Problem::new(ProblemCode::NoChange, message).at(address.clone()));
         }
+        Ok(())
+    }
+
+    /// The styles of closed cells stay. Nobody asks a validation rule about a style.
+    fn add_styles(&mut self, sheet_name: &str, styles: &StyleRuns) -> Result<(), Refusal> {
+        let address = A1Reference::new(Some(sheet_name), styles.area());
+        let sheet = sheet_of(self.workbook, &address)?;
+        let target = Target {
+            sheet: &sheet,
+            area: styles.area(),
+        };
+        self.check_size(&target)?;
+
+        let closed = self.closed_areas(&sheet, target.area);
+        let open = open_cells(target.area, &closed);
+        if open.is_empty() {
+            return Ok(());
+        }
+
+        self.list.changes.push(Change::Styles {
+            sheet: sheet.sheet_id.clone(),
+            styles: styles.without(&closed),
+        });
+        let references = open.into_iter().map(|piece| target.reference(piece));
+        self.list.written_cells.extend(references);
         Ok(())
     }
 
@@ -209,9 +205,9 @@ impl Planner<'_> {
             ));
         }
 
-        let is_there = self.workbook.is_blank(&cleared) && self.is_untouched(&cleared);
+        let is_there = self.workbook.is_blank(&cleared);
         if !is_there {
-            self.keep(CellStep::Clear(cleared), target.reference(target.area));
+            self.keep(Change::ClearCells(cleared), target.reference(target.area));
         }
 
         Ok(is_there)
@@ -311,8 +307,8 @@ impl Planner<'_> {
         }
 
         let size = size_of(target.area);
-        self.written_cell_count += u64::from(size.rows.get()) * u64::from(size.columns.get());
-        if self.written_cell_count > CELLS_MAX {
+        self.list.written_cell_count += u64::from(size.rows.get()) * u64::from(size.columns.get());
+        if self.list.written_cell_count > CELLS_MAX {
             let message = format!("The edits write more than {CELLS_MAX} cells.");
             return Err(too_much(message, target));
         }
@@ -326,8 +322,8 @@ impl Planner<'_> {
         target: &Target<'_>,
         byte_count: usize,
     ) -> Result<(), Refusal> {
-        self.formula_byte_count += byte_count;
-        if self.formula_byte_count > FORMULA_BYTES_MAX {
+        self.list.formula_byte_count += byte_count;
+        if self.list.formula_byte_count > FORMULA_BYTES_MAX {
             let message = format!("The filled formulas are longer than {FORMULA_BYTES_MAX} bytes.");
             return Err(too_much(message, target));
         }
@@ -380,23 +376,13 @@ impl Planner<'_> {
     ) -> Vec<Area> {
         let formulas = self.workbook.formula_references();
         let target = Target { sheet, area };
-        let mut closed = Vec::new();
-
-        for range in closed_ranges(self.workbook, self.options, &sheet.sheet_id) {
-            let places = closed_cells(self.workbook, &sheet.sheet_id, range, area);
-            closed.extend(places.iter().map(|place| place.area));
-            self.refuse(closed_problems(range, &target, &places, formulas));
-        }
+        let mut closed = self.closed_areas(sheet, area);
 
         // Nobody wants to hear about a value that isn't written anyway.
         let open = open_cells(area, &closed);
         let closed_count = closed.len();
-        let rules = if self.options.ignores_validation {
-            Vec::new()
-        } else {
-            active_rules(self.workbook, &sheet.sheet_id)
-        };
-        for active in rules {
+        let rules = self.active_rules(&sheet.sheet_id, &[area]);
+        for active in rules.iter().filter_map(ActiveRule::new) {
             let places = failing_cells(self.workbook, &sheet.sheet_id, active, &open, content);
             let problems = value_problems(active, &target, &places, content, formulas);
             match active.rule.alert.style {
@@ -417,10 +403,23 @@ impl Planner<'_> {
         }
     }
 
+    /// The cells that protected ranges close, which it reports.
+    fn closed_areas(&mut self, sheet: &EditedSheet, area: Area) -> Vec<Area> {
+        let target = Target { sheet, area };
+        let refused = refused_cells(&target, self.workbook, &self.options.permissions);
+        let mut closed = Vec::new();
+        for RefusedCells { problem, areas } in refused {
+            closed.extend(areas);
+            self.refuse(vec![problem]);
+        }
+
+        closed
+    }
+
     /// For cells that stay as they are. What is left out doesn't stop the rest.
     fn refuse(&mut self, problems: Vec<Problem>) {
         let is_skipping = self.options.on_refused_cell == OnRefusedCell::Skip;
-        self.is_refused |= !problems.is_empty() && !is_skipping;
+        self.list.is_refused |= !problems.is_empty() && !is_skipping;
 
         self.report_all(if is_skipping {
             problems.into_iter().map(Problem::as_warning).collect()
@@ -439,57 +438,26 @@ impl Planner<'_> {
         fixed.map_or(Ok(()), |cells| Err(Box::new(fixed_problem(cells, sheet))))
     }
 
-    /// Whether no earlier edit of the list changes something in its cells there.
-    fn is_untouched(&self, area: &SheetArea) -> bool {
-        !self
-            .changed
-            .iter()
-            .any(|earlier| earlier.area.intersects(area.area) && earlier.sheet_id == area.sheet_id)
-    }
-
     /// Leaves out a write that would change nothing, and returns whether it did.
-    /// After an earlier step on the same cells it always counts: what they hold
-    /// now isn't what they will hold then.
     fn keep_write(&mut self, target: &Target<'_>, piece: Area, block: CellBlock) -> bool {
         let area = target.sheet_area(piece);
-        let is_there = self.workbook.holds(&area, &block) && self.is_untouched(&area);
+        let is_there = self.workbook.holds(&area, &block);
 
         if !is_there {
-            let step = CellStep::Write {
-                area,
+            let write = Change::Cells {
+                sheet: area.sheet_id,
+                first: piece.first(),
                 block: Box::new(block),
             };
-            self.keep(step, target.reference(piece));
+            self.keep(write, target.reference(piece));
         }
 
         is_there
     }
 
-    fn keep(&mut self, step: CellStep, reference: A1Reference) {
-        self.plan.steps.push(step);
-        self.plan.written_cells.push(reference);
-    }
-
-    fn finish(mut self) -> EditPlan {
-        if !self.is_refused {
-            if let Err(no_room) = self.workbook.check_room(&self.plan.steps) {
-                self.plan.problems.push(no_room_problem(no_room));
-                self.is_refused = true;
-            }
-        }
-
-        if self.is_refused {
-            self.plan.steps.clear();
-            self.plan.written_cells.clear();
-        }
-
-        self.plan.status = match (self.is_refused, self.plan.steps.is_empty()) {
-            (true, _) => EditStatus::Refused,
-            (false, true) => EditStatus::Unchanged,
-            (false, false) => EditStatus::Changed,
-        };
-
-        self.plan
+    fn keep(&mut self, change: Change, reference: A1Reference) {
+        self.list.changes.push(change);
+        self.list.written_cells.push(reference);
     }
 }
 

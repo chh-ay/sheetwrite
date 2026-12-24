@@ -532,6 +532,15 @@ impl SpillState {
             .filter(|range| self.owner(range.anchor) == Some(range.anchor))
     }
 
+    /// The installed spills with a cell in `rect`, once for each column they have there.
+    pub(crate) fn installed_over(&self, rect: DirtyRect) -> impl Iterator<Item = SpillRange> + '_ {
+        let runs = self
+            .owners
+            .iter()
+            .flat_map(move |owners| owners.runs_over(rect));
+        runs.filter_map(|(_, run)| self.installed(run.anchor))
+    }
+
     /// The attempted ranges that no spill holds: a `#SPILL!` anchor's
     /// obstructed range, or a pivot's blocked output.
     pub(crate) fn blocked_ranges(&self) -> impl Iterator<Item = SpillRange> + '_ {
