@@ -19,6 +19,9 @@ fn row_and_column_list_every_row_or_column() {
             &["1", "2", "3", "4", "5", "6"],
         ),
         ("=ROW(IF(TRUE,Data!A2:A3))", 1, &["2", "3"]),
+        // N reads only the first cell of a reference, but ROW gives a list.
+        ("=N(ROW(Data!A1:A3))", 1, &["1", "2", "3"]),
+        ("=SUM(N(ROW(Data!A1:A3)))", 1, &["6"]),
         (
             "=ROW(CHOOSE(1,Data!A1:A6,Data!A1))",
             1,

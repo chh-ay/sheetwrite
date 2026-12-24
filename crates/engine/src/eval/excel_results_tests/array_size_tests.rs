@@ -180,6 +180,36 @@ fn array_functions_take_an_argument_of_any_size() {
     ]);
 }
 
+/// An operator gives `#N/A` outside the smaller of its two arrays and doesn't
+/// look at what the larger one holds there; a function does.
+#[test]
+fn operators_give_na_outside_the_smaller_array() {
+    assert_spills(&[
+        ("={1,2,\"a\"}*{1,2}", 3, &["1", "4", "#N/A"]),
+        ("={1,2}*{1,2,\"a\"}", 3, &["1", "4", "#N/A"]),
+        ("={1,2,#DIV/0!}&{1,2}", 3, &["11", "22", "#N/A"]),
+        ("={1,2,#DIV/0!}={1,2}", 3, &["TRUE", "TRUE", "#N/A"]),
+        ("=ERROR.TYPE({1,2,\"a\"}*{1,2})", 3, &["#N/A", "#N/A", "7"]),
+        ("=ROUND({1,2,#DIV/0!},{1,2})", 3, &["1", "2", "#DIV/0!"]),
+        ("=IF({1,1,#DIV/0!},{1,2})", 3, &["1", "2", "#DIV/0!"]),
+        ("=NA()*\"a\"", 1, &["#N/A"]),
+        ("=\"a\"*NA()", 1, &["#VALUE!"]),
+    ]);
+}
+
+#[test]
+fn an_error_in_an_argument_comes_before_a_spill_past_the_last_column() {
+    assert_spills(&[
+        ("=SEQUENCE(1,20000)", 1, &["#SPILL!"]),
+        ("=SEQUENCE(1,20000,NA())", 1, &["#N/A"]),
+        ("=SEQUENCE(1,20000,\"a\")", 1, &["#VALUE!"]),
+        ("=IFERROR(SEQUENCE(1,20000,NA()),5)", 1, &["5"]),
+        ("=IFERROR(SEQUENCE(1,20000),5)", 1, &["#SPILL!"]),
+        ("=SEQUENCE(1,20000)*NA()", 1, &["#SPILL!"]),
+        ("=TAKE(SEQUENCE(1,20000),1,3)", 3, &["1", "2", "3"]),
+    ]);
+}
+
 /// A sheet's empty rows below its data change no result, whether it stores each
 /// cell or has Excel's full size and pages.
 #[test]

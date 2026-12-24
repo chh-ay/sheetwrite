@@ -277,7 +277,7 @@ fn a_random_condition_is_drawn_once() {
     assert_eq!(seen, ["0", "200"]);
 }
 
-/// Formulas over whole columns, with their results.
+/// Formulas over whole columns and rows, with their results.
 const WHOLE_COLUMNS: &[(&str, &str)] = &[
     ("=SUMPRODUCT((Data!A:A=\"x\")*Data!B:B)", "4"),
     ("=SUMPRODUCT(--(Data!A:A=\"x\"),Data!B:B)", "4"),
@@ -332,6 +332,11 @@ const WHOLE_COLUMNS: &[(&str, &str)] = &[
         "=ISNUMBER(TTEST(Data!B1:B5,IF(TRUE,Data!B1:B5)*2,2,1))",
         "TRUE",
     ),
+    ("=SUM((Data!1:3=2)*1)", "1"),
+    ("=SUMPRODUCT(--(Data!1:3<>\"\"))", "6"),
+    ("=SUMPRODUCT((Data!1:3=\"x\")*1)", "2"),
+    ("=SUM(IF(Data!1:3>1,1,0))", "5"),
+    ("=COUNT(Data!1:3*1)", "49149"),
     // These need every row.
     ("=COUNT(Data!B:B*1)", "1048576"),
     ("=SUM(--(Data!A:A=\"\"))", "1048573"),
