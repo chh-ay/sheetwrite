@@ -910,6 +910,13 @@ impl SpillState {
         admitted
     }
 
+    /// Keeps `range` as an attempt that something the sheet's cells don't show is
+    /// in the way of, such as a table or a merge.
+    pub(crate) fn refuse(&mut self, range: SpillRange, cells: &mut CellStorage) {
+        self.register_attempt(range);
+        self.compact(cells);
+    }
+
     /// Out of line, so its callers share one copy.
     #[inline(never)]
     pub(crate) fn owns_any_of(&self, range: SpillRange) -> bool {

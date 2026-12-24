@@ -10,6 +10,7 @@ use std::cmp::Ordering;
 use sheetwrite_base::{Area, Axis, Lines};
 
 use super::sorted_blocks::SortedBlocks;
+use crate::areas::Areas;
 use crate::ids::ObjectId;
 use crate::object::shared::SharedObject;
 use crate::object::DocumentObject;
@@ -190,17 +191,20 @@ pub(crate) fn for_each_area(object: &DocumentObject, visit: &mut dyn FnMut(Area)
             range.areas.as_slice().iter().copied().for_each(visit);
         }
         DocumentObject::DefinedName(_) => {}
-        DocumentObject::OnDemand(on_demand) => for_each_on_demand_area(on_demand.object(), visit),
-    }
-
-    if let Some(areas) = object.rule_areas() {
-        areas.as_slice().iter().copied().for_each(visit);
+        DocumentObject::OnDemand(on_demand) => {
+            for_each_on_demand_area(on_demand.object(), object.rule_areas(), visit);
+        }
     }
 }
 
-/// The areas of rules come from [`DocumentObject::rule_areas`].
-fn for_each_on_demand_area(object: &OnDemandObject, visit: &mut dyn FnMut(Area)) {
-    if let OnDemandObject::Table(table) = object {
+fn for_each_on_demand_area(
+    object: &OnDemandObject,
+    rule_areas: Option<&Areas>,
+    visit: &mut dyn FnMut(Area),
+) {
+    if let Some(areas) = rule_areas {
+        areas.as_slice().iter().copied().for_each(visit);
+    } else if let OnDemandObject::Table(table) = object {
         visit(table.area);
     } else if let OnDemandObject::SparklineGroup(group) = object {
         for sparkline in group.sparklines.as_slice() {

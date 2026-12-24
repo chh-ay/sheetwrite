@@ -349,8 +349,7 @@ impl CellStore {
         };
         if let Some(error) = obstacle {
             let data = &mut self.sheets[key.sheet];
-            data.spill.register_attempt(range);
-            data.spill.compact(&mut data.cells);
+            data.spill.refuse(range, &mut data.cells);
             return refused(error);
         }
 

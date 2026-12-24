@@ -134,8 +134,7 @@ impl CellStore {
             };
         }
         let admitted = if meets_obstacle {
-            data.spill.register_attempt(range);
-            data.spill.compact(&mut data.cells);
+            data.spill.refuse(range, &mut data.cells);
             Err(FormulaError::Spill)
         } else {
             data.spill.admit(range, &mut data.cells, &data.formulas)
