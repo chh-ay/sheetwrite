@@ -11,11 +11,11 @@ import {
   INSTALL_COMMAND,
   PACKAGE_MANAGERS,
   PLAN_TEXT,
-} from "@docs/home/plan.js";
-import ReactSnippet from "@docs/home/snippets/react.mdx";
-import SvelteSnippet from "@docs/home/snippets/svelte.mdx";
-import TypeScriptSnippet from "@docs/home/snippets/typescript.mdx";
-import VueSnippet from "@docs/home/snippets/vue.mdx";
+} from "@docs/home-page/plan.js";
+import ReactSnippet from "@docs/home-page/snippets/react.mdx";
+import SvelteSnippet from "@docs/home-page/snippets/svelte.mdx";
+import TypeScriptSnippet from "@docs/home-page/snippets/typescript.mdx";
+import VueSnippet from "@docs/home-page/snippets/vue.mdx";
 import { landingStructuredData, pageMeta, SITE_TITLE, siteDescription } from "@docs/lib/seo.js";
 import { createFileRoute } from "@tanstack/solid-router";
 import { type Component, For, type JSX, Show } from "solid-js";
@@ -588,7 +588,7 @@ function Home() {
           <ExcelFile />
           <TwoPeople />
           <MillionRows />
-          <nav aria-label="Start here" class="ways">
+          <nav aria-label="Start here" class="ways" id="ways">
             <h2 class="cells left">What do you want to do?</h2>
             <ul>
               <For each={WAYS}>

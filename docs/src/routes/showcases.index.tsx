@@ -1,11 +1,7 @@
 import { pageMeta } from "@docs/lib/seo.js";
 import { HUB_INDEX, type IndexedCapability } from "@docs/showcases/capability-index.js";
 import { CAPABILITY_OWNERS } from "@docs/showcases/hub-inventory.js";
-import {
-  HUB_STILL_SIZE,
-  hubStillKey,
-  hubStillUrl,
-} from "@docs/showcases/hub-stills.js";
+import { HUB_STILL_SIZE, hubStillKey, hubStillUrl } from "@docs/showcases/hub-stills.js";
 import { createFileRoute } from "@tanstack/solid-router";
 import { For } from "solid-js";
 import { NoHydration } from "solid-js/web";
@@ -53,11 +49,7 @@ if (unlisted.length > 0) {
 function HubRow(props: { readonly row: IndexedCapability }) {
   return (
     <li>
-      <a
-        class="sw-hub-row"
-        data-owner={props.row.owner}
-        href={props.row.href}
-      >
+      <a class="sw-hub-row" data-owner={props.row.owner} href={props.row.href}>
         <span class="sw-hub-row__name">{props.row.name}</span>
         <span class="sw-hub-row__summary">{props.row.summary}</span>
         <For each={["light", "dark"] as const}>

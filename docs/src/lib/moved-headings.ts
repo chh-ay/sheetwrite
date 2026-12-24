@@ -9,6 +9,17 @@ import { MOVED_PAGES, type MovedPage } from "./moved-pages.js";
  * generated docs.
  */
 export const MOVED_HEADINGS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  "/": {
+    "landing-index": "/#ways",
+    "landing-claims": "/#ways",
+    "landing-how": "/#follow",
+    "landing-stories": "/#reports",
+    "landing-code": "/#code",
+    "landing-engine": "/docs/start/engine-families/",
+    "landing-new": "/docs/releases/",
+    "landing-bench": "/docs/performance/release-comparison/",
+    "landing-close": "/#ways",
+  },
   "/docs/reference/formula-functions/": formulaHeadingTargets,
   "/docs/concepts/runtime-ownership/": {
     "document-protocol-and-storage-transactions":

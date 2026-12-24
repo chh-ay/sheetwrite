@@ -365,7 +365,7 @@ if (forwarded === undefined || forwards_in_page) {
   installDocsShell();
   const home = document.querySelector<HTMLElement>(".sw-home");
   if (home !== null) {
-    void import("../home/home.js").then(({ startHome: start_home }) => start_home(home));
+    void import("../home-page/home.js").then(({ startHome: start_home }) => start_home(home));
   }
   const hub_preview = document.querySelector<HTMLElement>(".sw-hub-preview");
   if (hub_preview !== null) {

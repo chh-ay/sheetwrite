@@ -135,8 +135,7 @@
 
 .sw-showcase__try-extra {
   margin: 0;
-  padding: var(--sw-space-4) var(--sw-space-4) var(--sw-space-4)
-    calc(3rem + var(--sw-space-4));
+  padding: var(--sw-space-4) var(--sw-space-4) var(--sw-space-4) calc(3rem + var(--sw-space-4));
 }
 
 /* The showcase's tabs: sheet tabs on the line of the workbook's own. */
