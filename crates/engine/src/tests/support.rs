@@ -52,6 +52,17 @@ impl CellStore {
         self.set_names(&[input]).is_empty()
     }
 
+    /// A table is on a sheet with an id, which a host gives each one at once.
+    pub(crate) fn give_ids(&mut self) {
+        for index in 0..self.tabs.names().len() {
+            let sheet = SheetHandle::from_index(index);
+            if self.tabs.is_live(sheet) && self.tabs.names()[sheet].is_empty() {
+                let name = format!("Unnamed{index}");
+                assert!(self.set_sheet_name(sheet.raw(), &name, &name));
+            }
+        }
+    }
+
     pub(crate) fn add_sheet(&mut self, columns: usize, rows: usize) -> u32 {
         self.new_sheet(columns, rows).unwrap()
     }
@@ -283,6 +294,7 @@ pub(crate) fn set_header_table(
         .iter()
         .map(|&(column_id, column_name)| (column_id.to_owned(), column_name.to_owned()))
         .unzip();
+    store.give_ids();
     store.set_table(
         id,
         name,

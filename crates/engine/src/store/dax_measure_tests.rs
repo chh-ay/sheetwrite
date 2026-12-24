@@ -332,6 +332,7 @@ pub(super) fn install_table(
     rows: usize,
 ) {
     let names: Vec<String> = columns.iter().map(|name| (*name).to_owned()).collect();
+    store.give_ids();
     assert!(
         store.set_table(
             id,

@@ -5,6 +5,8 @@
 
 use std::cell::Cell;
 
+use rustc_hash::FxHashMap;
+
 use crate::calc::{
     same_name, RowSpan, StructuredRef, TableColumns, TableRefForm, TableRows, WrittenTableRef,
 };
@@ -104,13 +106,15 @@ impl Table {
     }
 }
 
-/// Tables by slot. A removed table's slot is reused: the formulas that used
-/// it no longer name it. Names are found by scanning the few tables of a
-/// workbook, the last table found first, so a column of formulas that name
-/// one table builds no name key, and the store needs no map by name.
+/// Tables by slot. A removed table's slot stays with its id: an edit that is taken
+/// back restores formulas that name the slot. Names are found by scanning the few
+/// tables of a workbook, the last table found first, so a column of formulas that
+/// name one table builds no name key, and the store needs no map by name.
 #[derive(Clone, Default)]
 pub(crate) struct TableSlots {
     slots: Vec<Option<Table>>,
+    /// Of removed tables, too.
+    slot_by_id: FxHashMap<String, u16>,
     last_named: Cell<Option<u16>>,
 }
 
@@ -141,7 +145,9 @@ impl TableSlots {
     }
 
     pub(crate) fn with_id(&self, id: &str) -> Option<(u16, &Table)> {
-        self.iter().find(|(_, table)| table.id == id)
+        let slot = *self.slot_by_id.get(id)?;
+
+        Some((slot, self.get(slot)?))
     }
 
     /// Live tables in slot order.
@@ -180,44 +186,32 @@ impl TableSlots {
         Some(table.reference(slot, columns, spelled, at.row))
     }
 
-    /// Store `table` in a free slot. The store's table limit keeps slots far
-    /// below `u16::MAX`.
-    pub(crate) fn insert(&mut self, table: Table) -> u16 {
-        let index = if let Some(free) = self.slots.iter().position(Option::is_none) {
-            self.slots[free] = Some(table);
-            free
-        } else {
-            self.slots.push(Some(table));
-            self.slots.len() - 1
-        };
-        u16_from_usize(index)
-    }
+    /// Puts the table into the slot of its id. Returns the slot and the table that was
+    /// in it; `None` when every slot belongs to another id.
+    pub(crate) fn put(&mut self, table: Table) -> Option<(u16, Option<Table>)> {
+        if let Some(&slot) = self.slot_by_id.get(&table.id) {
+            let previous = self.slots[usize::from(slot)].replace(table);
+            return Some((slot, previous));
+        }
 
-    /// Put `table` in place of the table in `slot`. Returns the table it
-    /// replaced.
-    pub(crate) fn replace(&mut self, slot: u16, table: Table) -> Option<Table> {
-        self.slots.get_mut(usize::from(slot))?.replace(table)
+        let slot = u16::try_from(self.slots.len()).ok()?;
+        self.slot_by_id.insert(table.id.clone(), slot);
+        self.slots.push(Some(table));
+
+        Some((slot, None))
     }
 
     pub(crate) fn remove(&mut self, slot: u16) -> Option<Table> {
-        let table = self.slots.get_mut(usize::from(slot))?.take()?;
-        self.release_if_empty();
-        Some(table)
+        self.slots.get_mut(usize::from(slot))?.take()
     }
 
-    /// Keep the tables for which `keep` returns true; it may edit them.
-    pub(crate) fn retain_mut(&mut self, mut keep: impl FnMut(&mut Table) -> bool) {
+    /// Whether there was one.
+    pub(crate) fn remove_on_sheet(&mut self, sheet: SheetHandle) -> bool {
+        let mut had_one = false;
         for slot in &mut self.slots {
-            if slot.as_mut().is_some_and(|table| !keep(table)) {
-                *slot = None;
-            }
+            had_one |= slot.take_if(|table| table.sheet == sheet).is_some();
         }
-        self.release_if_empty();
-    }
 
-    fn release_if_empty(&mut self) {
-        if self.slots.iter().all(Option::is_none) {
-            self.slots = Vec::new();
-        }
+        had_one
     }
 }

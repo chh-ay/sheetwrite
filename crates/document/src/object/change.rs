@@ -28,7 +28,8 @@ impl ObjectKey {
         self.object_type == object_type && self.scope == *scope
     }
 
-    pub(crate) fn of(object: &DocumentObject, scope: &ObjectScope) -> Self {
+    #[must_use]
+    pub fn of(object: &DocumentObject, scope: &ObjectScope) -> Self {
         Self {
             scope: scope.clone(),
             object_type: object.object_type(),

@@ -58,7 +58,7 @@ fn structured_references_cover_body_headers_totals_current_row_and_dependencies(
 #[test]
 fn stable_table_and_column_identities_rewrite_formula_source_on_rename_and_removal() {
     let mut store = CellStore::new();
-    let sheet = store.add_sheet(4, 4);
+    let sheet = store.add_sheet(4, 5);
     store.set_number(sheet, 1, 0, 7.0, 0);
     let sales = [0, 0, 2, 1];
     let columns = |amount| [("amount-id", amount), ("calc-id", "Calc")];
@@ -78,7 +78,7 @@ fn stable_table_and_column_identities_rewrite_formula_source_on_rename_and_remov
         &mut store,
         ("other-id", "Archive"),
         sheet,
-        [3, 0, 3, 0],
+        [3, 0, 4, 0],
         &[("archive-id", "Archived")]
     ));
     assert!(!set_header_table(
@@ -180,7 +180,7 @@ fn table_registry_rejects_ambiguous_names_columns_and_resource_overflow() {
     store.recompute(sheet);
     assert_close(number(&store, sheet, 0, 1), 9.0);
     assert!(!store.set_named_range("CAFÉ", -1, sheet, 0, 1, 1, 1));
-    let oversized_id = "x".repeat(129);
+    let oversized_id = "x".repeat(256);
     for (table, cells, columns) in [
         (
             ("second", "café"),
@@ -191,7 +191,7 @@ fn table_registry_rejects_ambiguous_names_columns_and_resource_overflow() {
         (
             ("duplicate-column-id", "Other"),
             [2, 0, 3, 1],
-            &[("Å-id", "Left"), ("å-ID", "Right")],
+            &[("same-id", "Left"), ("same-id", "Right")],
         ),
         (
             ("oversized", "Third"),
@@ -216,6 +216,68 @@ fn table_registry_rejects_ambiguous_names_columns_and_resource_overflow() {
     ));
 }
 
+/// Two sheets, with a table over `A1:B3` of the first one that formulas on the second
+/// one read.
+fn sales_read_from_the_other_sheet() -> (CellStore, [u32; 2]) {
+    let mut store = CellStore::new();
+    let sheets = [("data", "Data"), ("report", "Report")].map(|(id, name)| {
+        let sheet = store.add_sheet(6, 12);
+        store.set_sheet_name(sheet, id, name);
+        sheet
+    });
+    for (row, amount) in [(1, 7.0), (2, 5.0)] {
+        store.set_number(sheets[0], row, 0, amount, 0);
+    }
+
+    let columns = [("amount-id", "Amount"), ("calc-id", "Calc")];
+    let table = ("table-id", "Sales");
+    assert!(set_header_table(
+        &mut store,
+        table,
+        sheets[0],
+        [0, 0, 2, 1],
+        &columns
+    ));
+    store.set_formula(sheets[0], 1, 1, "=[@Amount]*2", 0);
+    store.set_formula(sheets[1], 0, 5, "=SUM(Sales[Amount])", 0);
+    store.recompute_changed();
+
+    (store, sheets)
+}
+
+#[test]
+fn formulas_follow_a_table_that_is_cut_to_another_sheet() {
+    let (mut store, [data, report]) = sales_read_from_the_other_sheet();
+
+    let status = store.move_cells(data, 0, 0, 3, 2, report, 4, 1, false);
+    assert_eq!(status, 0);
+    store.recompute_changed();
+
+    let sum = store.formula_source(report, 0, 5);
+    assert_eq!(sum.as_deref(), Some("=SUM(Sales[Amount])"));
+    assert_close(number(&store, report, 0, 5), 12.0);
+    let own_row = store.formula_source(report, 5, 2);
+    assert_eq!(own_row.as_deref(), Some("=[@Amount]*2"));
+
+    store.set_number(report, 5, 1, 10.0, 0);
+    store.recompute_changed();
+    assert_close(number(&store, report, 0, 5), 15.0);
+    assert_close(number(&store, report, 5, 2), 20.0);
+}
+
+#[test]
+fn an_edit_that_would_tear_a_table_changes_nothing() {
+    let (mut store, [data, report]) = sales_read_from_the_other_sheet();
+
+    // Its header row, without its data.
+    assert!(store.remove_rows(data, 0, 1).is_none());
+    assert_eq!(store.row_count(data), 12);
+
+    store.set_number(data, 1, 0, 8.0, 0);
+    store.recompute_changed();
+    assert_close(number(&store, report, 0, 5), 13.0);
+}
+
 /// A table's references follow its totals row off and on, as recorded in Excel.
 #[test]
 fn references_follow_a_totals_row_that_is_turned_off_and_on() {
@@ -237,6 +299,7 @@ fn references_follow_a_totals_row_that_is_turned_off_and_on() {
     let set_totals = |store: &mut CellStore, on: bool| {
         let columns = || vec!["h".into(), "q".into(), "r".into()];
         let row_end = if on { 5 } else { 4 };
+        store.give_ids();
         store.set_table(
             "t",
             "Sales",

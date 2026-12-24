@@ -200,6 +200,7 @@ impl Book {
 
 #[test]
 fn an_edit_back_and_the_lost_formulas_restore_the_workbook() {
+    let mut made_count = 0;
     for seed in 1..=RUNS {
         let mut random = Random(seed.wrapping_mul(2_654_435_761) | 1);
         let mut book = Book::new(&mut random);
@@ -218,14 +219,18 @@ fn an_edit_back_and_the_lost_formulas_restore_the_workbook() {
 
             book.store.begin_mutation();
             let removed = removed_cells(&book.store, sheet, axis, at, count);
-            let lost = if inserts {
+            let made = if inserts {
                 book.store.insert_lines(handle, axis, at, count)
             } else {
                 book.store.remove_lines(handle, axis, at, count)
-            }
-            .expect("the sheet has room for the edit");
+            };
             book.store.commit_sources();
             let edited = book.read();
+            let Some(lost) = made else {
+                assert_eq!(edited, expected, "refused by the table in seed {seed}");
+                continue;
+            };
+            made_count += 1;
 
             book.store.begin_mutation();
             let back = if inserts {
@@ -251,6 +256,8 @@ fn an_edit_back_and_the_lost_formulas_restore_the_workbook() {
             );
         }
     }
+
+    assert!(made_count > 1_500, "most of them are made: {made_count}");
 }
 
 fn columns(store: &CellStore, sheet: u32) -> usize {

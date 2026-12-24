@@ -71,6 +71,7 @@ impl RelatedFixture {
             ),
             ("regions", self.regions, 4, vec!["id", "name"]),
         ] {
+            self.store.give_ids();
             assert!(
                 self.store.set_table(
                     table_id,

@@ -879,6 +879,7 @@ fn a_sheets_own_name_binds_the_formulas_on_that_sheet() {
 fn a_name_over_a_table_follows_the_table() {
     let (mut store, sheet) = data_store();
     let table = |store: &mut CellStore, last_row: usize| {
+        store.give_ids();
         store.set_table(
             "amounts",
             "Amounts",

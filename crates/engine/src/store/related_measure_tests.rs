@@ -144,6 +144,7 @@ fn install_tables(
         ),
     ] {
         let names: Vec<String> = ids.map(String::from).to_vec();
+        store.give_ids();
         assert!(
             store.set_table(
                 table,

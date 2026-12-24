@@ -4,7 +4,7 @@
 use super::lost_formulas::{CellBefore, LostFormulas, LostSources};
 use super::objects::ObjectMove;
 use super::*;
-use crate::calc::{carry_bounds, inserted_or_removed, AxisEdit};
+use crate::calc::{inserted_or_removed, AxisEdit};
 use crate::eval::place::FormulaOriginGuard;
 use sheetwrite_base::{Axis, LineMove, LineShift, Lines, Shift};
 
@@ -146,6 +146,7 @@ impl CellStore {
         }
 
         self.follow_lines(sheet, shift, &mut lost_cells);
+        self.bind_moved_tables();
         self.shift_pivots(sheet, shift);
 
         Some(lost_cells)
@@ -214,19 +215,28 @@ impl CellStore {
             Axis::Row => (length, data.cells.n_cols()),
             Axis::Column => (data.cells.row_count(), length),
         };
-        if (!inserted && data.holds_cells_in(lines))
-            || !self.begin_structural_edit(sheet, rows, columns)
-        {
+        if !inserted && data.holds_cells_in(lines) {
             return false;
         }
 
-        let resized = self.sheets[sheet].shift_cells(lines, inserted).is_ok();
+        let removed = LineShift::Remove(lines);
+        let moved_cells = ObjectMove::Shift(Shift::Lines(removed));
+        if !inserted && !self.objects_follow([sheet; 2], moved_cells) {
+            return false;
+        }
+
+        let resized = self.begin_structural_edit(sheet, rows, columns)
+            && self.sheets[sheet].shift_cells(lines, inserted).is_ok();
         for data in &mut self.sheets {
             data.formulas.mark_all_dirty();
         }
 
-        if resized && !inserted {
-            self.cut_items_at_end(sheet, LineShift::Remove(lines));
+        if !inserted {
+            if resized {
+                self.cut_items_at_end(sheet, removed);
+            } else {
+                self.take_back_objects();
+            }
         }
 
         self.graph.invalidate();
@@ -236,15 +246,10 @@ impl CellStore {
     /// Cuts tables, named ranges and pivots where the sheet lost its last lines.
     /// The formulas of names keep what they read, as in cells.
     fn cut_items_at_end(&mut self, sheet: SheetHandle, removed: LineShift) {
-        self.bindings
-            .tables
-            .retain_mut(|table| table.sheet != sheet || move_table(table, removed));
-
         let changed = self.cut_named_ranges(removed, sheet);
         self.rebind_name_users(&changed);
+        self.follow_moved_tables();
         self.shift_pivots(sheet, removed);
-        // Whole lines at the end tear no merge, so no object refuses.
-        self.objects_follow([sheet; 2], ObjectMove::Shift(Shift::Lines(removed)));
     }
 
     /// Follows a change of the rows or columns of `edited_sheet` in every
@@ -282,12 +287,8 @@ impl CellStore {
                 .rewrite_entries(slots, |cell, entry| lost.follow(entry, &edit, names, cell));
         }
 
-        // A table's references followed the change in each formula tree, so
-        // moving or removing the table here leaves no formula naming a removed
-        // slot.
-        self.bindings
-            .tables
-            .retain_mut(|table| table.sheet != edited_sheet || move_table(table, shift));
+        // After the formula trees, which name the columns of the tables as they were.
+        self.read_shifted_tables();
 
         let changed = self.follow_lines_in_names(shift, edited_sheet);
         self.rebind_name_users(&changed);
@@ -310,60 +311,4 @@ impl CellStore {
         let changed = self.move_named_cells(edit);
         self.rebind_name_users(&changed);
     }
-}
-
-/// Follows a change of the rows or columns of the table's sheet; `false` when
-/// the change removes the table.
-fn move_table(table: &mut Table, shift: LineShift) -> bool {
-    let (start, end) = (table.row_start, table.row_end);
-    match shift {
-        LineShift::Remove(removed) if removed.axis() == Axis::Row => {
-            table.header_row &= !removed.contains(start);
-            table.totals_row &= !removed.contains(end);
-        }
-        // Rows that move inside a table trade places there.
-        LineShift::Move(moved) if moved.from().axis() == Axis::Row => {
-            let from = moved.from();
-            let meets_the_table = from.first() <= end && start <= from.last();
-            if meets_the_table && !(from.contains(start) && from.contains(end)) {
-                return true;
-            }
-        }
-        LineShift::Insert(_) | LineShift::Remove(_) | LineShift::Move(_) => {}
-    }
-
-    let (first, last) = match shift.axis() {
-        Axis::Row => (&mut table.row_start, &mut table.row_end),
-        Axis::Column => (&mut table.col_start, &mut table.col_end),
-    };
-    if !carry_bounds(shift, first, last) {
-        return false;
-    }
-    if shift.axis() == Axis::Row {
-        return true;
-    }
-
-    table.columns.retain_mut(|column| {
-        shift.carry_line(column.column).is_some_and(|moved| {
-            column.column = moved;
-            true
-        })
-    });
-    swap_moved_columns(&mut table.columns);
-
-    !table.columns.is_empty()
-}
-
-/// Puts the columns of a table in order after a move. Core refuses a move that
-/// splits a table, so a move inside it only swaps two blocks next to each other.
-fn swap_moved_columns(columns: &mut [TableColumn]) {
-    let Some(second) = (1..columns.len()).find(|&at| columns[at].column < columns[at - 1].column)
-    else {
-        return;
-    };
-
-    let (lowest, highest) = (columns[second].column, columns[second - 1].column);
-    let start = columns[..second].partition_point(|column| column.column < lowest);
-    let end = second + columns[second..].partition_point(|column| column.column < highest);
-    columns[start..end].rotate_left(second - start);
 }

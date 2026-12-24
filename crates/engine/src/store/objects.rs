@@ -4,6 +4,7 @@
 mod merges_in_spills;
 
 use super::object_formulas::ObjectFormulas;
+use super::tables::{tables_among, TableEdit};
 use super::*;
 use crate::families::{is_loaded, request, Module};
 use crate::formula_rewrite::shift_from;
@@ -29,6 +30,8 @@ pub(crate) struct WorkbookObjects {
     /// Where merges came or went since the last calculation. The spills there run
     /// again.
     pub(in crate::store) moved_merges: Vec<(SheetId, DirtyRect)>,
+    /// Of a move whose cells aren't in their places yet.
+    pub(in crate::store) moved_tables: Vec<TableEdit>,
 }
 
 /// What belongs to a move of cells and is checked together with it.
@@ -119,6 +122,19 @@ impl CellStore {
     fn objects_changed(&mut self, undo: &ObjectChanges) {
         self.spill_holders_changed(undo);
         self.objects.note_merges(undo);
+        self.tables_have_changed(undo);
+    }
+
+    pub(super) const fn document(&self) -> &Document {
+        &self.objects.document
+    }
+
+    /// `None` when the last move changed no object or was refused.
+    pub(super) const fn last_moved_objects(&self) -> Option<&MovedObjects> {
+        match &self.objects.last_move {
+            LastMove::Moved(moved) => Some(moved),
+            LastMove::Untouched | LastMove::Refused(_) => None,
+        }
     }
 
     /// Has the spills run again that new or removed marks can move, given what `undo`
@@ -158,6 +174,10 @@ impl CellStore {
         match changed {
             Ok(undo) => {
                 self.objects_changed(&undo);
+                if !tables_among(&undo).is_empty() {
+                    self.recompute_all_sheets();
+                }
+
                 change_answer(&undo)
             }
             Err(error) => {
@@ -306,7 +326,11 @@ impl CellStore {
     /// Puts the objects back when their cells couldn't move after all.
     pub(crate) fn take_back_objects(&mut self) {
         if let LastMove::Moved(moved) = std::mem::take(&mut self.objects.last_move) {
+            let tables = self.tables_moved_by(&moved);
             self.objects.document.take_back_objects(moved);
+
+            self.objects.moved_tables.clear();
+            self.read_changed_tables(&tables);
         }
     }
 }

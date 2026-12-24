@@ -134,6 +134,7 @@ impl CellStore {
         }
 
         if self.permute_block_rows(block, order, revision, true) {
+            self.follow_moved_tables();
             BLOCK_OK
         } else {
             self.take_back_objects();
@@ -591,6 +592,7 @@ impl CellStore {
             };
         self.graph.invalidate();
         if written {
+            self.bind_moved_tables();
             BLOCK_OK
         } else {
             self.take_back_objects();
