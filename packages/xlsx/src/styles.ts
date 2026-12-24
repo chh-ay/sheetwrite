@@ -41,36 +41,18 @@ import {
   xmlChildren,
 } from "./xml.js";
 
-const BUILTIN_NUMBER_FORMATS: Readonly<Record<number, string>> = {
-  0: "General",
-  1: "0",
-  2: "0.00",
-  3: "#,##0",
-  4: "#,##0.00",
-  9: "0%",
-  10: "0.00%",
-  11: "0.00E+00",
-  12: "# ?/?",
-  13: "# ??/??",
-  14: "mm-dd-yy",
-  15: "d-mmm-yy",
-  16: "d-mmm",
-  17: "mmm-yy",
-  18: "h:mm AM/PM",
-  19: "h:mm:ss AM/PM",
-  20: "h:mm",
-  21: "h:mm:ss",
-  22: "m/d/yy h:mm",
-  37: "#,##0 ;(#,##0)",
-  38: "#,##0 ;[Red](#,##0)",
-  39: "#,##0.00;(#,##0.00)",
-  40: "#,##0.00;[Red](#,##0.00)",
-  45: "mm:ss",
-  46: "[h]:mm:ss",
-  47: "mmss.0",
-  48: "##0.0E+0",
-  49: "@",
-};
+/** The last built-in number format that has a code in English (US). */
+const LAST_BUILT_IN_FORMAT = 49;
+
+/** The code of each built-in number format by its number, as the engine knows them. */
+function built_in_formats(): Map<number, string> {
+  const codes = new Map<number, string>();
+  for (let id = 0; id <= LAST_BUILT_IN_FORMAT; id += 1) {
+    const code = formatCode({ builtIn: id });
+    if (code !== undefined) codes.set(id, code);
+  }
+  return codes;
+}
 
 const INDEXED_COLORS = [
   "000000",
@@ -646,6 +628,8 @@ export class StylesRegistry {
   readonly #style_ids = new Map<string, number>();
   readonly #differentials: Style[] = [];
   readonly #differential_ids = new Map<string, number>();
+  /** The numbers of the built-in number formats by their codes. */
+  #built_in_ids: Map<string, number> | undefined;
   readonly #custom_formats: string[] = [];
   readonly #custom_format_ids = new Map<string, number>();
   readonly #column_style_ids = new WeakMap<Column, ColumnStyleIds>();
@@ -672,8 +656,9 @@ export class StylesRegistry {
    * `styles.xml` lists. Cell styles and pivot value fields share the ids.
    */
   numberFormatId(format: string): number {
-    const builtin = Object.entries(BUILTIN_NUMBER_FORMATS).find(([, value]) => value === format);
-    if (builtin) return Number(builtin[0]);
+    this.#built_in_ids ??= new Map([...built_in_formats()].map(([id, code]) => [code, id]));
+    const built_in = this.#built_in_ids.get(format);
+    if (built_in !== undefined) return built_in;
     let custom = this.#custom_format_ids.get(format);
     if (custom === undefined) {
       custom = 164 + this.#custom_formats.length;
@@ -1104,9 +1089,7 @@ export class ParsedStyles {
     const theme = parsed_theme_colors(themeRoot, themePart);
     this.#theme = theme;
     const formats = this.#formats;
-    for (const [id, value] of Object.entries(BUILTIN_NUMBER_FORMATS)) {
-      formats.set(Number(id), value);
-    }
+    for (const [id, code] of built_in_formats()) formats.set(id, code);
     const number_formats = xmlChildren(
       xmlChild(root, "numFmts") ?? { attributes: {}, children: [], name: "", text: "" },
       "numFmt",

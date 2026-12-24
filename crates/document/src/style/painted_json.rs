@@ -231,7 +231,8 @@ impl NumberFormat {
 }
 
 impl BuiltInFormat {
-    /// In English (US). `None` for a number that has a format in other languages only.
+    /// As Excel shows it in English (US), recorded there. The file format's standard names other
+    /// codes for some. `None` for a number that has a format in other languages only.
     #[must_use]
     pub const fn code(self) -> Option<&'static str> {
         Some(match self.get() {
@@ -240,12 +241,16 @@ impl BuiltInFormat {
             2 => "0.00",
             3 => "#,##0",
             4 => "#,##0.00",
+            5 => "$#,##0_);($#,##0)",
+            6 => "$#,##0_);[Red]($#,##0)",
+            7 => "$#,##0.00_);($#,##0.00)",
+            8 => "$#,##0.00_);[Red]($#,##0.00)",
             9 => "0%",
             10 => "0.00%",
             11 => "0.00E+00",
             12 => "# ?/?",
             13 => "# ??/??",
-            14 => "mm-dd-yy",
+            14 => "m/d/yyyy",
             15 => "d-mmm-yy",
             16 => "d-mmm",
             17 => "mmm-yy",
@@ -253,14 +258,18 @@ impl BuiltInFormat {
             19 => "h:mm:ss AM/PM",
             20 => "h:mm",
             21 => "h:mm:ss",
-            22 => "m/d/yy h:mm",
-            37 => "#,##0 ;(#,##0)",
-            38 => "#,##0 ;[Red](#,##0)",
-            39 => "#,##0.00;(#,##0.00)",
-            40 => "#,##0.00;[Red](#,##0.00)",
+            22 => "m/d/yyyy h:mm",
+            37 => "#,##0_);(#,##0)",
+            38 => "#,##0_);[Red](#,##0)",
+            39 => "#,##0.00_);(#,##0.00)",
+            40 => "#,##0.00_);[Red](#,##0.00)",
+            41 => r#"_(* #,##0_);_(* (#,##0);_(* "-"_);_(@_)"#,
+            42 => r#"_($* #,##0_);_($* (#,##0);_($* "-"_);_(@_)"#,
+            43 => r#"_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)"#,
+            44 => r#"_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)"#,
             45 => "mm:ss",
             46 => "[h]:mm:ss",
-            47 => "mmss.0",
+            47 => "mm:ss.0",
             48 => "##0.0E+0",
             49 => "@",
             _ => return None,
