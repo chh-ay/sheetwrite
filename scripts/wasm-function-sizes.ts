@@ -48,14 +48,10 @@ function read_function_names(reader: Reader, names: Map<number, string>): void {
   }
 }
 
-/**
- * Check the exact optimized bodies before names are removed for publication.
- * Keeping the names through wasm-opt avoids a second optimization pipeline
- * whose functions would need to be matched back to the shipped artifact.
- */
-export function checkWasmFunctionSizes(bytes: Uint8Array): {
+/** The functions `bytes` defines, in order, and the module without its names. */
+export function namedFunctions(bytes: Uint8Array): {
   wasm: Uint8Array;
-  largestFunctions: readonly WasmFunctionSize[];
+  functions: readonly WasmFunctionSize[];
 } {
   let imported_functions = 0;
   const body_sizes: number[] = [];
@@ -89,14 +85,30 @@ export function checkWasmFunctionSizes(bytes: Uint8Array): {
         "Engine WASM is missing function names; keep wasm-opt -g before finalization",
       );
     }
-    return {
+    return { name, bytes: size };
+  });
+
+  return { wasm: Buffer.concat(published_sections), functions };
+}
+
+/**
+ * Check the exact optimized bodies before names are removed for publication.
+ * Keeping the names through wasm-opt avoids a second optimization pipeline
+ * whose functions would need to be matched back to the shipped artifact.
+ */
+export function checkWasmFunctionSizes(bytes: Uint8Array): {
+  wasm: Uint8Array;
+  largestFunctions: readonly WasmFunctionSize[];
+} {
+  const named = namedFunctions(bytes);
+  const functions = named.functions
+    .map(({ name, bytes: size }) => ({
       name: name
         .replace(/\[[0-9a-f]{8,16}\]|::h[0-9a-f]{16}/g, "")
         .replaceAll("sheetwrite_engine::", ""),
       bytes: size,
-    };
-  });
-  functions.sort((left, right) => right.bytes - left.bytes);
+    }))
+    .sort((left, right) => right.bytes - left.bytes);
 
   const oversized = functions.filter((entry) => entry.bytes > WASM_FUNCTION_BUDGET_BYTES);
   if (oversized.length > 0) {
@@ -112,8 +124,24 @@ export function checkWasmFunctionSizes(bytes: Uint8Array): {
     );
   }
 
-  return {
-    wasm: Buffer.concat(published_sections),
-    largestFunctions: functions.slice(0, TOP_FUNCTION_COUNT),
-  };
+  return { wasm: named.wasm, largestFunctions: functions.slice(0, TOP_FUNCTION_COUNT) };
+}
+
+/** Fails when a function of `full` is in none of its `parts`, so splitting has lost it. */
+export function assertEveryFunction(full: Uint8Array, parts: readonly Uint8Array[]): void {
+  const left = new Map<string, number>();
+  for (const { name } of parts.flatMap((part) => namedFunctions(part).functions)) {
+    left.set(name, (left.get(name) ?? 0) + 1);
+  }
+
+  const lost = namedFunctions(full).functions.filter(({ name }) => {
+    const count = left.get(name) ?? 0;
+    left.set(name, count - 1);
+    return count <= 0;
+  });
+  if (lost.length > 0) {
+    throw new Error(
+      `The split engine lost ${lost.length} functions: ${lost.map(({ name }) => name).join(", ")}`,
+    );
+  }
 }

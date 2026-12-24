@@ -29,7 +29,7 @@ import {
   withoutFamilyData,
 } from "./engine-family-modules.js";
 import { generateWasmFactory } from "./wasm-factory.js";
-import { checkWasmFunctionSizes } from "./wasm-function-sizes.js";
+import { assertEveryFunction, checkWasmFunctionSizes } from "./wasm-function-sizes.js";
 
 const EXPORT_PREFIX = "%";
 const IMPORT_NAMESPACE = "primary";
@@ -57,7 +57,7 @@ async function split(
   rules: FamilyRules,
   recorded: ReadonlySet<string>,
   work: string,
-): Promise<{ primary: Uint8Array; families: Map<string, Uint8Array> }> {
+): Promise<{ full: Uint8Array; primary: Uint8Array; families: Map<string, Uint8Array> }> {
   await ensureBinaryen();
   const dot = run([binaryenTool("wasm-opt"), named_path, "--print-call-graph", "-o", "/dev/null"]);
   const copied = withFamilyCopies(
@@ -91,7 +91,11 @@ async function split(
   for (const family of manifest.families.keys()) {
     families.set(family, await readFile(resolve(work, `${family}.wasm`)));
   }
-  return { primary: await readFile(resolve(work, "primary.wasm")), families };
+  return {
+    full: copied.module,
+    primary: await readFile(resolve(work, "primary.wasm")),
+    families,
+  };
 }
 
 /** The placeholder functions the primary imports, by namespace. */
@@ -268,6 +272,7 @@ async function package_engine(package_dir: string): Promise<void> {
     IMPORT_NAMESPACE,
   );
 
+  assertEveryFunction(modules.full, [published.primary, ...published.families.values()]);
   assertOwnData("", published.primary, data);
   for (const [family, module] of published.families) assertOwnData(family, module, data);
 

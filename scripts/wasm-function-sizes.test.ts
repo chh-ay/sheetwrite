@@ -1,6 +1,10 @@
 import { describe, expect, it } from "bun:test";
 
-import { checkWasmFunctionSizes, WASM_FUNCTION_BUDGET_BYTES } from "./wasm-function-sizes.js";
+import {
+  assertEveryFunction,
+  checkWasmFunctionSizes,
+  WASM_FUNCTION_BUDGET_BYTES,
+} from "./wasm-function-sizes.js";
 
 const WASM_HEADER = [0, 97, 115, 109, 1, 0, 0, 0];
 const SECTION_CUSTOM = 0;
@@ -71,6 +75,24 @@ function module_with_bodies(
   expect(WebAssembly.validate(bytes)).toBe(true);
   return bytes;
 }
+
+describe("a split engine", () => {
+  /** A module whose functions have these names. */
+  const with_functions = (...names: string[]) =>
+    module_with_bodies(names.map((name) => ({ name, bytes: BODY_FRAMING_BYTES })));
+
+  it("is complete when its files together define every function of the whole", () => {
+    const full = with_functions("shared", "first", "later", "shared");
+    const parts = [with_functions("shared", "first", "connection"), with_functions("later", "shared")];
+    expect(() => assertEveryFunction(full, parts)).not.toThrow();
+  });
+
+  it("fails by name for a function that is in no file, or in fewer than in the whole", () => {
+    const full = with_functions("shared", "first", "later", "shared");
+    const parts = [with_functions("shared", "first")];
+    expect(() => assertEveryFunction(full, parts)).toThrow("lost 2 functions: later, shared");
+  });
+});
 
 describe("optimized WASM function budget", () => {
   it("rejects an oversized body with its name, accounting for imported function indices", () => {
