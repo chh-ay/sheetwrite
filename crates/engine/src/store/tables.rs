@@ -15,7 +15,8 @@ use super::names::Bindings;
 use super::*;
 use crate::calc::same_name;
 use crate::spill::SpillRange;
-pub(super) use from_document::{tables_among, TableEdit};
+pub(super) use from_document::tables_among;
+pub(super) use from_document::TableEdit;
 
 const MAX_TABLES: usize = 1_024;
 

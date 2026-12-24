@@ -221,13 +221,13 @@ fn without_rows(removed: Lines, before: TableCells, after: TableCells) -> AfterE
 /// Without a row for data, there is no table.
 fn after_torn_rows(shift: LineShift, table: TableCells) -> TableAfter {
     let rows = table.rows();
-    let left = match shift {
+    let rows_left = match shift {
         LineShift::Move(moved) => LineShift::Remove(moved.from())
             .carry(rows)
             .and_then(|closed| LineShift::Insert(moved.landing()).carry(closed)),
         LineShift::Insert(_) | LineShift::Remove(_) => shift.carry(rows),
     };
-    let Some(left) = left else {
+    let Some(left) = rows_left else {
         return TableAfter::Gone;
     };
 

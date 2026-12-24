@@ -134,7 +134,7 @@ class CellStore
     removeCols: (sheet: number, at: number, count: number) => LostFormulas | undefined;
     removeExternalSheet: (book: string, sheet: string) => boolean;
     removeNamedRange: (name: string, scope: number) => boolean;
-    removeRows: (sheet: number, at: number, count: number) => LostFormulas | undefined;
+    removeRows: (sheet: number, at: number, count: number, made_by_peer: boolean) => LostFormulas | undefined;
     removeSheet: (sheet: number) => boolean;
     removeTable: (id: string) => boolean;
     renameSheet: (sheet: number, id: string, name: string) => boolean;
@@ -504,7 +504,7 @@ interface InitOutput
     readonly cellstore_removeCols: (a: number, b: number, c: number, d: number) => number;
     readonly cellstore_removeExternalSheet: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly cellstore_removeNamedRange: (a: number, b: number, c: number, d: number) => number;
-    readonly cellstore_removeRows: (a: number, b: number, c: number, d: number) => number;
+    readonly cellstore_removeRows: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly cellstore_removeSheet: (a: number, b: number) => number;
     readonly cellstore_removeTable: (a: number, b: number, c: number) => number;
     readonly cellstore_renameSheet: (a: number, b: number, c: number, d: number, e: number, f: number) => number;

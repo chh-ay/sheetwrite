@@ -580,7 +580,7 @@ export class CaseDriver {
       return applied(
         delta > 0
           ? store.addRows(sheet.handle, at, count)
-          : store.removeRows(sheet.handle, at, count),
+          : store.removeRows(sheet.handle, at, count, false),
       );
     }
 

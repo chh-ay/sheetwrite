@@ -1812,7 +1812,7 @@ function row_insert_names_fixture(count: number): TimedFixture {
     check: () => last_named_formula(store, sheet, count, 1),
     dispose: () => store.free(),
     restore: () => {
-      assert(store.removeRows(sheet, 0, 1), "row removed");
+      assert(store.removeRows(sheet, 0, 1, false), "row removed");
       store.recompute(sheet);
     },
   };
@@ -3617,7 +3617,8 @@ function paged_insert_row_fixture(rows: number): TimedFixture {
     run: () => assert(store.addRows(sheet, PAGED_INSERT_AT, 1), "paged-insert-row: insert"),
     check: () => paged_insert_row_check(store, sheet),
     dispose: () => store.free(),
-    restore: () => assert(store.removeRows(sheet, PAGED_INSERT_AT, 1), "paged-insert-row: restore"),
+    restore: () =>
+      assert(store.removeRows(sheet, PAGED_INSERT_AT, 1, false), "paged-insert-row: restore"),
   };
 }
 

@@ -49,10 +49,7 @@ export function lineMove({ op, sheet, from, count, to }: MoveLinesOperation): Li
 }
 
 /** `range` after the edit, as a formula's range changes; null when none of it is left. */
-export function rangeAfterLines(
-  range: Range,
-  { sheet, axis, remap, formulas }: LineEdit,
-): Range | null {
+function range_after_lines(range: Range, { sheet, axis, remap, formulas }: LineEdit): Range | null {
   if (range.sheet !== sheet) return range;
 
   return formulas.kind === "move"
@@ -167,7 +164,7 @@ function name_after(
     return formula === name.formula ? name : { ...name, formula };
   }
 
-  const range = rangeAfterLines(name.range, edit);
+  const range = range_after_lines(name.range, edit);
   if (range === null) return nameWithoutCells(name);
 
   return range === name.range ? name : { ...name, range };
@@ -178,7 +175,7 @@ function follow_sheet_settings(sheet: Sheet, edit: LineEdit): void {
   const { axis, remap } = edit;
 
   if (edit.formulas.kind === "move") {
-    const filtered = sheet.autoFilter && rangeAfterLines(sheet.autoFilter.range, edit);
+    const filtered = sheet.autoFilter && range_after_lines(sheet.autoFilter.range, edit);
     if (filtered) sheet.autoFilter = { range: filtered };
     return;
   }

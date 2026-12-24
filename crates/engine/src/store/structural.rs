@@ -27,7 +27,7 @@ impl CellStore {
             ..WithMove::default()
         });
         let made = make_move(self);
-        self.take_with_move();
+        self.forget_with_next_move();
 
         made
     }

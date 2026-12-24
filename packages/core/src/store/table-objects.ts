@@ -84,14 +84,19 @@ export function tableRestores(
     if (!table) return [];
     if (!after.has(table.id)) return [{ op: "addTable", table }];
 
-    const { range, headerRow, totalsRow, columns, autoFilter = null, sortState = null } = table;
-
     return [
       {
         op: "updateTable",
         sheet: change.sheetId,
         tableId: table.id,
-        patch: { range, headerRow, totalsRow, columns, autoFilter, sortState },
+        patch: {
+          range: table.range,
+          headerRow: table.headerRow,
+          totalsRow: table.totalsRow,
+          columns: table.columns,
+          autoFilter: table.autoFilter ?? null,
+          sortState: table.sortState ?? null,
+        },
       },
     ];
   });

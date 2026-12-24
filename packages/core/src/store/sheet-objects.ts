@@ -379,7 +379,7 @@ export class SheetObjects {
     }
 
     // A removed sheet comes back with its own objects.
-    const here = moved.undo.filter(({ sheetId }) => this.sheets.find(sheetId) !== undefined);
+    const here = moved.undo.filter((change) => this.sheets.find(change.sheetId) !== undefined);
     const after_back = (moved.afterMovingBack ?? []).filter(
       (change): change is ObjectChange =>
         !is_of_table(change) && this.sheets.find(change.sheetId) !== undefined,
