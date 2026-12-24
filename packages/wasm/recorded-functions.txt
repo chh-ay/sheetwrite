@@ -2,6 +2,7 @@
 <&str as core::fmt::Display>::fmt
 <[&sheetwrite_document::rules::overlap::Placed]>::partition_point::<sheetwrite_document::rules::overlap::first_overlap::{closure#3}>
 <alloc::boxed::Box<[calc::ast::Ast]> as core::iter::traits::collect::FromIterator<calc::ast::Ast>>::from_iter::<alloc::vec::drain::Drain<calc::ast::Ast>>
+<alloc::boxed::Box<str> as core::convert::From<alloc::string::String>>::from
 <alloc::raw_vec::RawVec<[u32; 2usize]>>::grow_one
 <alloc::raw_vec::RawVec<[u32; 4usize]>>::grow_one
 <alloc::raw_vec::RawVec<alloc::rc::Rc<dax::filter::Filter>>>::grow_one
@@ -12,6 +13,7 @@
 <alloc::raw_vec::RawVec<core::option::Option<eval::operators::Operand>>>::grow_one
 <alloc::raw_vec::RawVec<core::option::Option<sheetwrite_base::cell_error::CellError>>>::grow_one
 <alloc::raw_vec::RawVec<core::option::Option<sheetwrite_document::sheet_area::SheetArea>>>::grow_one
+<alloc::raw_vec::RawVec<core::option::Option<tables::Table>>>::grow_one
 <alloc::raw_vec::RawVec<eval::dependency::circular::ComponentFrame>>::grow_one
 <alloc::raw_vec::RawVec<f64>>::grow_one
 <alloc::raw_vec::RawVec<formula_slots::FormulaSlot>>::grow_one
@@ -37,6 +39,7 @@
 <alloc::rc::Rc<[u8]>>::allocate_for_slice
 <alloc::rc::Rc<[u8]>>::drop_slow
 <alloc::rc::Rc<sheetwrite_document::object::DocumentObject>>::new
+<alloc::rc::Rc<wasm_bindgen::__rt::WasmRefCell<sheetwrite_wasm::cell_store::CellStore>>>::drop_slow
 <alloc::rc::Rc<wasm_bindgen::__rt::WasmRefCell<sheetwrite_wasm::cells::CellOut>>>::drop_slow
 <alloc::rc::Rc<wasm_bindgen::__rt::WasmRefCell<sheetwrite_wasm::cells::CellSnapshot>>>::drop_slow
 <alloc::rc::Rc<wasm_bindgen::__rt::WasmRefCell<sheetwrite_wasm::moving_cells::LostFormulas>>>::drop_slow
@@ -49,6 +52,7 @@
 <alloc::string::String as core::fmt::Write>::write_str
 <alloc::string::String as wasm_bindgen::convert::traits::VectorIntoWasmAbi>::vector_into_abi
 <alloc::string::String>::try_reserve
+<alloc::sync::Arc<()>>::drop_slow
 <alloc::vec::Vec<&sheetwrite_document::rules::overlap::Placed>>::insert
 <alloc::vec::Vec<bool>>::extend_with
 <alloc::vec::Vec<sheetwrite_document::cell_block::BlockKind>>::try_reserve_exact
@@ -189,10 +193,12 @@
 <graph::SheetFormulas>::id
 <graph::SheetFormulas>::index_id
 <graph::SheetFormulas>::mark_all_dirty
+<graph::SheetFormulas>::mark_cells_dirty::<alloc::vec::Vec<(u32, u32)>>
 <graph::SheetFormulas>::mark_dirty_rect
 <graph::SheetFormulas>::replace
 <hashbrown::map::HashMap<(u32, u32), types::FormulaEntry, rustc_hash::FxBuildHasher>>::insert
 <hashbrown::map::HashMap<(u32, u32), types::FormulaEntry, rustc_hash::FxBuildHasher>>::remove_entry::<(u32, u32)>
+<hashbrown::map::HashMap<alloc::string::String, (), rustc_hash::FxBuildHasher>>::insert
 <hashbrown::map::HashMap<alloc::string::String, eval::number_locale::NumberLocale, rustc_hash::FxBuildHasher>>::insert
 <hashbrown::map::HashMap<alloc::string::String, sheet_handle::SheetHandle, rustc_hash::FxBuildHasher>>::insert
 <hashbrown::map::HashMap<u32, (), rustc_hash::FxBuildHasher>>::insert
@@ -287,7 +293,9 @@
 <spill::SpillState>::complete_over
 <spill::SpillState>::installed
 <std::sys::sync::once::no_threads::Once>::call::<<std::sync::once::Once>::call_once_force<<std::sync::lazy_lock::LazyLock<sheetwrite_base::text_order::table::Table>>::force::{closure#0}>::{closure#0}>
+<store::CellStore>::add_names_over_tables
 <store::CellStore>::add_sheet_for
+<store::CellStore>::after_table_edit
 <store::CellStore>::area_at
 <store::CellStore>::begin_structural_edit
 <store::CellStore>::bind_names_awaiting_sheet
@@ -327,6 +335,7 @@
 <store::CellStore>::get_cell
 <store::CellStore>::get_window::{closure#0}
 <store::CellStore>::index_area
+<store::CellStore>::invalidate_table_pivots
 <store::CellStore>::known_list
 <store::CellStore>::lookup_arg
 <store::CellStore>::objects_follow
@@ -336,6 +345,8 @@
 <store::CellStore>::prepare_edit
 <store::CellStore>::read_moved_cell
 <store::CellStore>::rebind_name_users
+<store::CellStore>::rebind_table_users
+<store::CellStore>::recompute_all_sheets
 <store::CellStore>::recompute_changed
 <store::CellStore>::recompute_formulas
 <store::CellStore>::recompute_seed_sheets
@@ -348,6 +359,7 @@
 <store::CellStore>::search_lookup_arg
 <store::CellStore>::search_table
 <store::CellStore>::selected_range
+<store::CellStore>::set_formula
 <store::CellStore>::settle_result
 <store::CellStore>::shift_lines
 <store::CellStore>::shift_pivots
@@ -367,6 +379,7 @@
 <store::lost_formulas::LostSources>::follow::<calc::structural::AxisEdit>
 <store::lost_formulas::MoveLosses>::cells
 <store::lost_formulas::MoveLosses>::names
+<store::names::NameTable>::id
 <store::names::NameTable>::settle
 <store::objects::WorkbookObjects>::change_tabs
 <store::objects::WorkbookObjects>::follow::{closure#0}
@@ -376,6 +389,7 @@
 <store::tabs::Tabs>::rename
 <str>::replacen::<char>
 <str>::to_lowercase
+<str>::to_uppercase
 <str>::trim_matches::<<char>::is_whitespace>
 <str>::trim_matches::<char>
 <str>::trim_start_matches::<<char>::is_whitespace>
@@ -407,6 +421,7 @@ __multi3
 __powidf2
 __wbg_cellout_free
 __wbg_cellsnapshot_free
+__wbg_cellstore_free
 __wbg_distinctcolumn_free
 __wbg_lostformulas_free
 __wbg_rangesnapshot_free
@@ -429,6 +444,7 @@ calc::lexer::quoted_token
 calc::parser::binary_operator
 calc::parser::parse_body
 calc::parser::with_unary_steps
+calc::parser::workbook_name_key
 calc::relative::add_relative_reach
 calc::signatures::cannot_be_reference
 calc::structural::follow_edit::<calc::structural::AxisEdit>::{closure#0}
@@ -492,10 +508,14 @@ cellstore_search multivalue shim
 cellstore_setBlockPacked
 cellstore_setColumnBlockPacked
 cellstore_setConditionalRules
+cellstore_setFormula
 cellstore_setFrozenLines
+cellstore_setNumber
 cellstore_setSheetName
 cellstore_setSparseBlock
 cellstore_setSpillBlockers
+cellstore_setString
+cellstore_setTable
 cellstore_snapshotNumbers multivalue shim
 cellstore_snapshotTexts multivalue shim
 cellstore_sortRowsMulti multivalue shim
@@ -517,8 +537,11 @@ core::ptr::drop_glue::<alloc::vec::Vec<sheetwrite_document::tabs::TabChange>>
 core::ptr::drop_glue::<calc::ast::Ast>
 core::ptr::drop_glue::<calc::lexer::Cursor>
 core::ptr::drop_glue::<calc::template::Templates>
+core::ptr::drop_glue::<cells::CellStorage>
+core::ptr::drop_glue::<core::iter::adapters::enumerate::Enumerate<core::iter::adapters::zip::Zip<alloc::vec::into_iter::IntoIter<alloc::string::String>, alloc::vec::into_iter::IntoIter<alloc::string::String>>>>
 core::ptr::drop_glue::<core::iter::adapters::filter::Filter<core::iter::adapters::flatten::Flatten<core::iter::adapters::flatten::Flatten<core::array::iter::IntoIter<core::option::Option<alloc::vec::Vec<sheetwrite_document::undo_steps::StepPart>>, 2usize>>>, <sheetwrite_document::undo_steps::UndoSteps>::keep_applied::{closure#3}>>
 core::ptr::drop_glue::<core::ops::control_flow::ControlFlow<sheetwrite_document::undo_steps::StepPart>>
+core::ptr::drop_glue::<core::option::Option<alloc::boxed::Box<eval::regex_patterns::PatternIndex>>>
 core::ptr::drop_glue::<core::option::Option<alloc::boxed::Box<formula_slots::PassScratch>>>
 core::ptr::drop_glue::<core::option::Option<alloc::boxed::Box<formula_slots::ReferenceUsers>>>
 core::ptr::drop_glue::<core::option::Option<alloc::vec::Vec<sheetwrite_document::undo_steps::StepPart>>>
@@ -527,6 +550,7 @@ core::ptr::drop_glue::<core::option::Option<core::iter::adapters::map::Map<core:
 core::ptr::drop_glue::<core::option::Option<eval::dependency::DepIndex>>
 core::ptr::drop_glue::<core::option::Option<sheetwrite_document::document::ShiftedObjects>>
 core::ptr::drop_glue::<core::option::Option<sheetwrite_document::objects::by_row::ObjectsByRow>>
+core::ptr::drop_glue::<core::result::Result<calc::ast::Ast, alloc::string::String>>
 core::ptr::drop_glue::<eval::argument::Argument>
 core::ptr::drop_glue::<eval::criteria::Criterion>
 core::ptr::drop_glue::<eval::criteria::scan::Source>
@@ -535,14 +559,22 @@ core::ptr::drop_glue::<eval::lookup::states::RememberedList>
 core::ptr::drop_glue::<eval::number_locale::NumberLocales>
 core::ptr::drop_glue::<formula_slots::FormulaResults>
 core::ptr::drop_glue::<formula_slots::FormulaStore>
+core::ptr::drop_glue::<graph::SheetFormulas>
 core::ptr::drop_glue::<query::find::formats::FormatTable>
+core::ptr::drop_glue::<sheet::SheetData>
 core::ptr::drop_glue::<sheetwrite_document::cell_block::Content>
 core::ptr::drop_glue::<sheetwrite_document::document::MovedObjects>
 core::ptr::drop_glue::<sheetwrite_document::object::change::ObjectChanges>
 core::ptr::drop_glue::<sheetwrite_document::object::change::ObjectKey>
+core::ptr::drop_glue::<spill::SpillState>
 core::ptr::drop_glue::<std::collections::hash::map::HashMap<(u32, u32), types::FormulaEntry, rustc_hash::FxBuildHasher>>
+core::ptr::drop_glue::<std::collections::hash::map::HashMap<alloc::string::String, sheet_handle::SheetHandle, rustc_hash::FxBuildHasher>>
+core::ptr::drop_glue::<store::CellStore>
+core::ptr::drop_glue::<store::circular::Circular>
+core::ptr::drop_glue::<store::names::Bindings>
+core::ptr::drop_glue::<store::tabs::Tabs>
+core::ptr::drop_glue::<types::StringStorage>
 core::ptr::drop_glue::<types::Value>
-core::ptr::drop_glue::<window::CondPred>
 core::slice::memchr::memchr_aligned
 core::slice::memchr::memrchr_aligned
 core::slice::sort::shared::pivot::median3_rec::<(types::AbsCellKey, formula_slots::FormulaId), <[(types::AbsCellKey, formula_slots::FormulaId)]>::sort_unstable_by_key<(sheet_handle::SheetHandle, u32, u32, formula_slots::FormulaId), sorting::sort_cell_formulas_column_major::{closure#0}>::{closure#0}>
@@ -696,9 +728,7 @@ undosteps_take
 undosteps_takeDropped multivalue shim
 wasm_bindgen::__wbindgen_string_get::__wbg___wbindgen_string_get_7ce8eee7fd327545 externref shim
 wasm_bindgen::convert::impls::try_js_value_vector_from_abi::<alloc::string::String>
-window::conditional::visit_rule_values
-window::range_numbers::{closure#0}
 window::same_across_row
-window::visit_area_values::{closure#0}
+window::same_across_row::{closure#0}
 windowview_stringPoolEpoch
 windowview_takeStrings multivalue shim

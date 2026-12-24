@@ -46,6 +46,7 @@
     "typecheck:packages": "bun scripts/workspace-tooling.ts typecheck-packages",
     "typecheck:verification": "bun run docs:generate && tsc --noEmit -p tsconfig.verification.json",
     "typecheck": "bun scripts/workspace-tooling.ts typecheck",
+    "record:engine": "bun scripts/record-engine-functions.ts",
     "size:report": "bun scripts/size-report.ts report",
     "size:record": "bun scripts/size-report.ts record",
     "release:prepare": "bun scripts/release-artifacts.ts prepare",
