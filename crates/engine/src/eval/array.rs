@@ -33,6 +33,7 @@ use super::{EvalAt, EvalPass};
 
 mod items;
 mod produces;
+mod several;
 mod size;
 pub(super) mod sort_keys;
 mod spill_reference;
@@ -46,6 +47,8 @@ pub(crate) use produces::produces_array_with;
 pub(super) use produces::static_integer;
 pub(super) use produces::xlookup_returns_array;
 pub(crate) use produces::Shapes;
+pub(crate) use several::gives_several;
+pub(crate) use several::written_extent;
 use sort_keys::{order_by_keys, SortKey};
 
 #[derive(Clone, Copy)]
@@ -178,8 +181,6 @@ struct UniqueItems<'v> {
     /// Collision chains in insertion order, without an allocation per hash.
     buckets: FxHashMap<u64, Chain>,
     representatives: Vec<Representative>,
-    /// Item comparisons so far, bounded by `SPILL_MAX_RECOMPUTE_CELLS`.
-    comparisons: usize,
     /// The text key of the value being hashed, one buffer for all of them.
     text_key: Vec<u8>,
 }
@@ -191,7 +192,6 @@ impl<'v> UniqueItems<'v> {
             width,
             buckets: FxHashMap::default(),
             representatives: Vec::new(),
-            comparisons: 0,
             text_key: Vec::new(),
         }
     }
@@ -201,8 +201,8 @@ impl<'v> UniqueItems<'v> {
     }
 
     /// Counts `item` `times` times on the representative with its values, or makes
-    /// it a new one at the end of its hash chain. `#NUM!` once the comparisons pass
-    /// the recompute limit.
+    /// it a new one at the end of its hash chain. Without a limit on the
+    /// comparisons: items that share a hash make it slower, never wrong.
     #[inline]
     fn meet(&mut self, item: usize, times: usize) -> Result<(), FormulaError> {
         let values = self.item(item);
@@ -210,10 +210,6 @@ impl<'v> UniqueItems<'v> {
         let mut position = self.buckets.get(&hash).map(|chain| chain.first);
         while let Some(index) = position {
             let candidate = self.representatives[index];
-            self.comparisons = self.comparisons.checked_add(1).ok_or(FormulaError::Num)?;
-            if self.comparisons > SPILL_MAX_RECOMPUTE_CELLS {
-                return Err(FormulaError::Num);
-            }
             if items_equal(self.item(candidate.item), values)? {
                 self.representatives[index].count += times;
                 return Ok(());
@@ -1148,11 +1144,11 @@ mod tests {
     fn unique_equality_agrees_with_its_hash() {
         use super::items::{hash_item_value, item_values_equal};
         use crate::types::Value;
-        use std::collections::hash_map::DefaultHasher;
+        use rustc_hash::FxHasher;
         use std::hash::Hasher;
 
         let hash = |value: &Value| {
-            let mut hasher = DefaultHasher::new();
+            let mut hasher = FxHasher::default();
             hash_item_value(value, &mut hasher, &mut Vec::new());
             hasher.finish()
         };
@@ -1171,6 +1167,65 @@ mod tests {
         for (left, right) in pairs.filter(|&(left, right)| item_values_equal(left, right).unwrap())
         {
             assert_eq!(hash(left), hash(right), "{left:?} and {right:?}");
+        }
+    }
+
+    /// Rows of whole numbers differ only in the highest bits of their floats.
+    /// When these rows shared few hashes, UNIQUE ran into a limit on its
+    /// comparisons and gave `#NUM!`.
+    #[test]
+    fn unique_counts_many_rows_of_few_small_numbers() {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(1, 1);
+        let codes = "2^MOD(INT(SEQUENCE(130000)/5^SEQUENCE(1,8,0)),5)";
+        store.set_formula(sheet, 0, 0, &format!("=ROWS(UNIQUE({codes}))"), 0);
+        store.recompute(sheet);
+
+        assert_eq!(number(&store, sheet, 0, 0), 130_000.0);
+    }
+
+    /// Rows that share a hash are compared one by one, so ordinary data must
+    /// hardly ever share one.
+    #[test]
+    fn different_rows_of_ordinary_numbers_rarely_share_a_hash() {
+        use super::items::hash_item_value;
+        use crate::convert::{div_floor, f64_from_usize};
+        use crate::types::Value;
+        use rustc_hash::{FxHashSet, FxHasher};
+        use std::hash::Hasher;
+
+        const ROWS: usize = 20_000;
+        const COLUMNS: u32 = 16;
+        type Cell = fn(usize, u32) -> f64;
+        let kinds: [(&str, Cell); 5] = [
+            ("0 and 1", |row, column| f64_from_usize((row >> column) & 1)),
+            ("1, 2, 4, 8 and 16", |row, column| {
+                f64_from_usize(1 << (div_floor(row, 5usize.pow(column)) % 5))
+            }),
+            ("multiples of 1,000", |row, column| {
+                1000.0 * f64_from_usize(div_floor(row, 5usize.pow(column)) % 5)
+            }),
+            ("dates in a row", |row, column| {
+                45_000.0 + f64_from_usize(row) + f64::from(column)
+            }),
+            ("prices", |row, column| {
+                f64_from_usize(row) / 100.0 + f64::from(column)
+            }),
+        ];
+
+        let row_hash = |cell: Cell, row| {
+            let mut hasher = FxHasher::default();
+            for column in 0..COLUMNS {
+                let value = Value::Number(cell(row, column));
+                hash_item_value(&value, &mut hasher, &mut Vec::new());
+            }
+            hasher.finish()
+        };
+
+        for (kind, cell) in kinds {
+            let hashes: FxHashSet<u64> = (0..ROWS).map(|row| row_hash(cell, row)).collect();
+
+            assert!(hashes.len() > ROWS - 100, "{kind}: {} hashes", hashes.len());
         }
     }
 

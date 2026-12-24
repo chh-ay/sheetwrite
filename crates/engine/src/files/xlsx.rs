@@ -386,11 +386,13 @@ impl LoadedWorkbook {
         let last_set = self.sheets.iter().map(LoadedSheet::last_set_column);
         let set_columns: Vec<_> = last_set.collect();
         let sheets = self.sheets.into_iter().zip(handles);
+        let names = store.names_by_values();
         let (contents, formulas): (Vec<_>, Vec<_>) = sheets
             .map(|(sheet, handle)| {
                 let (content, formulas) = sheet.into_parts();
                 let mut unreadable = Vec::new();
-                let bound = formulas.bind(store, *handle, styles, &mut unreadable);
+                let on_sheet = names.on_sheet(*handle);
+                let bound = formulas.bind(store, on_sheet, styles, &mut unreadable);
 
                 let name = &store.tabs.names()[*handle];
                 let left_out = unreadable.into_iter();

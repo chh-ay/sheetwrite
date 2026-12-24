@@ -17,7 +17,9 @@ use crate::formula_rewrite::{write_references, write_references_as, Spelling};
 use crate::memory::MemoryOwnerStats;
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::{shapes, InPlace, NameFacts, NameScope};
+use rustc_hash::FxBuildHasher;
 use std::borrow::Cow;
+use std::hash::{BuildHasher, Hasher};
 use std::rc::Rc;
 
 // Open branches still use these paths and the old name of `CellError`.
@@ -1069,9 +1071,8 @@ pub(crate) enum InternSlot {
     Many(Vec<u32>),
 }
 
-/// The intern map's keys are already 64-bit string hashes; re-hashing them
-/// through `SipHash` on every probe is unnecessary. This hasher passes the key
-/// through untouched.
+/// The intern map's keys are already hashes of the texts, so this hasher
+/// passes them through untouched.
 #[derive(Default)]
 pub(crate) struct IdentityHasher(u64);
 
@@ -1089,12 +1090,8 @@ impl Hasher for IdentityHasher {
     }
 }
 fn string_hash(text: &str) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    text.hash(&mut hasher);
-    hasher.finish()
+    FxBuildHasher.hash_one(text)
 }
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
 
 const STRING_COLLECTION_FLOOR_BYTES: usize = 256 * 1024;
 

@@ -37,7 +37,7 @@ use self::taken_cells::{Blocked, Content, Spilling, TakenCell, TakenCells};
 use self::workbook_cells::WorkbookFacts;
 use crate::cells::{payload_num, payload_str_id, StyledCell};
 use crate::formula_tokens::check_formula_syntax;
-use crate::formula_xlsx::reads_live_data;
+use crate::formula_xlsx::{reads_live_data, FormulaPlace};
 use crate::sheet_handle::SheetHandle;
 use crate::spill::SpillRange;
 use crate::store::CellStore;
@@ -306,7 +306,7 @@ impl SheetExport {
             Content::Filled => typed_value(source.store, cell.shown, true),
             Content::Formula(place) => {
                 let (text, spilling) = source.cells.formula(place);
-                let spelled = self.spell(source.facts, host, at, text);
+                let spelled = self.spell(source.facts, host, (at, &spilling), text);
                 return self.write_formula(
                     source,
                     (at, position, style),
@@ -346,7 +346,7 @@ impl SheetExport {
 
         let mut written = WrittenCell::new(position, result_value(store, shown));
         written.style = style;
-        written.formula = Some(if is_dynamic || installed.is_some() {
+        written.formula = Some(if is_dynamic {
             WrittenFormula::Spilling { area, text }
         } else {
             WrittenFormula::Normal(text)
@@ -366,7 +366,7 @@ impl SheetExport {
         &mut self,
         facts: &WorkbookFacts,
         host: &mut impl HostSpelling,
-        at: CellKey,
+        (at, spilling): (CellKey, &Spilling),
         formula: &str,
     ) -> Spelled {
         if reads_live_data(formula) {
@@ -387,7 +387,12 @@ impl SheetExport {
             .contains('[')
             .then(|| facts.table_at(self.sheet, at))
             .flatten();
-        let spelled = facts.spelling.spell(formula, holder);
+        let place = FormulaPlace {
+            sheet: self.sheet,
+            table: holder,
+            fills_area: spilling.needs_area(),
+        };
+        let spelled = facts.spelling.spell(formula, &place);
         let by_host = may_need_host(&spelled.text)
             .then(|| host.spell(&spelled.text))
             .flatten();

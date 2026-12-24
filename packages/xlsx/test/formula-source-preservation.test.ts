@@ -235,8 +235,9 @@ it("strips prefixes after expanding shared formulas without shifting local names
     ],
   });
   expect(valuesOf(await fromXlsxWorkbook(encoded))).toEqual([
-    formula("=LET(x,A1,LAMBDA(v,v+x)(2))"),
-    formula("=LET(x,A2,LAMBDA(v,v+x)(2))"),
+    // Excel shows an `@` before a parameter and before a called LAMBDA's result.
+    formula("=@LET(x,A1,LAMBDA(v,@v+x)(2))"),
+    formula("=@LET(x,A2,LAMBDA(v,@v+x)(2))"),
   ]);
 });
 

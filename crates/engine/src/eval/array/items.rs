@@ -2,9 +2,9 @@
 //! equality that settles a shared hash.
 
 use std::cmp::Ordering;
-use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
+use rustc_hash::FxHasher;
 use sheetwrite_base::push_text_key;
 
 use crate::types::{FormulaError, Value};
@@ -15,7 +15,7 @@ use super::super::value::compare_values;
 /// text hashes its text key, so equal numbers and equal texts hash alike.
 /// `text_key` is a buffer that the items of one call share.
 pub(super) fn item_hash(values: &[Value], text_key: &mut Vec<u8>) -> u64 {
-    let mut hasher = DefaultHasher::new();
+    let mut hasher = FxHasher::default();
     for value in values {
         hash_item_value(value, &mut hasher, text_key);
     }
@@ -23,12 +23,15 @@ pub(super) fn item_hash(values: &[Value], text_key: &mut Vec<u8>) -> u64 {
 }
 
 /// Feeds one value of a UNIQUE item to `hasher`.
-pub(super) fn hash_item_value(value: &Value, hasher: &mut DefaultHasher, text_key: &mut Vec<u8>) {
+pub(super) fn hash_item_value(value: &Value, hasher: &mut FxHasher, text_key: &mut Vec<u8>) {
     match value {
         Value::Number(number) => {
             0u8.hash(hasher);
             let bits = if *number == 0.0 { 0 } else { number.to_bits() };
-            bits.hash(hasher);
+            // As bytes, which `FxHasher` mixes. As a `u64` it is only added and
+            // multiplied, and small whole numbers differ in the highest bits
+            // alone, so their rows would share few hashes.
+            hasher.write(&bits.to_le_bytes());
         }
         Value::Text(text) => {
             1u8.hash(hasher);
