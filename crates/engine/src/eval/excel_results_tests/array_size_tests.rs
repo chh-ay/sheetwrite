@@ -203,6 +203,10 @@ fn chosen_rows_and_columns_can_be_a_list() {
         ("=SUM(CHOOSEROWS(Data!A1:B3,{1,2;3,1}))", 1, &["#VALUE!"]),
         ("=SUM(CHOOSEROWS(Data!A1:B3,{1;9}))", 1, &["#VALUE!"]),
         ("=CHOOSECOLS(Data!A1:B3,{1,2;2,1})", 1, &["#VALUE!"]),
+        // The first entry of a list that is wrong decides, and 9 is.
+        ("=CHOOSEROWS(Data!A1:B3,{9,#N/A})", 1, &["#VALUE!"]),
+        ("=CHOOSEROWS(Data!A1:B3,{#N/A,0})", 1, &["#N/A"]),
+        ("=CHOOSEROWS(Data!A1:B3,9,#N/A)", 1, &["#N/A"]),
         // No recording has these: a list from cells, one that is calculated,
         // and both kinds of argument together.
         ("=CHOOSEROWS(Data!B1:B3,Data!A2:A3)", 1, &["20", "30", ""]),

@@ -972,37 +972,37 @@ impl CellStore {
     }
 
     /// The rows or columns that CHOOSEROWS or CHOOSECOLS are asked for. An
-    /// argument is a number, or a list of them in one row or one column.
+    /// argument is a number, or a list of them in one row or one column. The
+    /// error of an entry in a list counts only once those before it are found.
     fn chosen_positions(
         &self,
         arguments: &[Ast],
         at: EvalAt,
         pass: &mut EvalPass<'_>,
-    ) -> FormulaResult<Vec<i32>> {
+    ) -> FormulaResult<Vec<FormulaResult<i32>>> {
         let EvalAt { sheet, depth } = at;
         let mut positions = Vec::with_capacity(arguments.len());
-        let mut add = |value: Value| {
-            // These drop the fraction: -2.5 is the second from the end.
-            let position = number_from_value(&value)?;
-            let position = integer_arg(&Value::Number(position.trunc()))?;
-            if position == 0 {
-                return Err(FormulaError::Value);
-            }
-
-            positions.push(position);
-            Ok(())
-        };
         for ast in arguments {
-            let Some(list) = self.eval_dynamic_array(ast, sheet, pass, depth + 1) else {
-                add(self.scalar_array_arg(ast, sheet, pass, depth + 1))?;
+            let Some(evaluated) = self.eval_dynamic_array(ast, sheet, pass, depth + 1) else {
+                let value = self.scalar_array_arg(ast, sheet, pass, depth + 1);
+                positions.push(Ok(chosen_position(&value)?));
                 continue;
             };
 
-            let list = list?;
+            let list = evaluated?;
             if list.rows > 1 && list.columns > 1 {
                 return Err(FormulaError::Value);
             }
-            list.try_each(&mut add)?;
+            // One cell is read like a value; in a list only numbers count.
+            let read = if list.cell_count() > 1 {
+                chosen_position_in_list
+            } else {
+                chosen_position
+            };
+            list.try_each(&mut |value| {
+                positions.push(read(&value));
+                Ok(())
+            })?;
         }
         Ok(positions)
     }
@@ -1020,10 +1020,10 @@ impl CellStore {
         if arguments.len() < 2 {
             return Err(FormulaError::Value);
         }
-        let mut indices = self.chosen_positions(&arguments[1..], at, pass)?;
-        let selector_count = indices.len();
+        let positions = self.chosen_positions(&arguments[1..], at, pass)?;
+        let selector_count = positions.len();
         let index_bytes = selector_count
-            .checked_mul(size_of::<i32>())
+            .checked_mul(size_of::<FormulaResult<i32>>())
             .ok_or(FormulaError::Num)?;
         let output_size = |source: Extent| {
             if rows_axis {
@@ -1041,27 +1041,45 @@ impl CellStore {
         let source = self.eval_rows_arg(&arguments[0], sheet, pass, depth + 1)?;
         let dimension = source.extent().items(!rows_axis);
         source.validate_copies(2)?;
-        for index in &mut indices {
-            let normalized = if *index > 0 {
-                *index as usize - 1
-            } else if *index < 0 {
-                dimension
-                    .checked_sub(index.unsigned_abs() as usize)
-                    .ok_or(FormulaError::Value)?
+        let index_of = |position: FormulaResult<i32>| {
+            let signed = position?;
+            let distance = usize_from_u32(signed.unsigned_abs());
+            let index = if signed > 0 {
+                distance - 1
             } else {
-                return Err(FormulaError::Value);
+                dimension.checked_sub(distance).ok_or(FormulaError::Value)?
             };
-            if normalized >= dimension {
-                return Err(FormulaError::Value);
-            }
-            *index = i32::try_from(normalized)?;
-        }
-        let chosen: Vec<usize> = indices.into_iter().map(|index| index as usize).collect();
+            (index < dimension)
+                .then_some(index)
+                .ok_or(FormulaError::Value)
+        };
+        let chosen: Vec<usize> = positions
+            .into_iter()
+            .map(index_of)
+            .collect::<FormulaResult<_>>()?;
         if rows_axis {
             let rows: Vec<RowGroup> = chosen.into_iter().map(RowGroup::one).collect();
             return Ok(source.pick(&rows));
         }
         Ok(source.with_columns(&chosen))
+    }
+}
+
+/// A row or column that CHOOSEROWS or CHOOSECOLS are asked for, never 0. They
+/// drop the fraction: -2.5 is the second from the end.
+fn chosen_position(value: &Value) -> FormulaResult<i32> {
+    let number = number_from_value(value)?;
+    let position = integer_arg(&Value::Number(number.trunc()))?;
+
+    (position != 0)
+        .then_some(position)
+        .ok_or(FormulaError::Value)
+}
+
+fn chosen_position_in_list(value: &Value) -> FormulaResult<i32> {
+    match value {
+        Value::Text(_) | Value::Bool(_) => Err(FormulaError::Value),
+        Value::Number(_) | Value::Blank | Value::Error(_) => chosen_position(value),
     }
 }
 
