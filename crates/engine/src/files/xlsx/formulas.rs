@@ -8,9 +8,12 @@ use super::outside_data::reads_outside_data;
 use crate::convert::usize_from_u32;
 use crate::eval::analysis;
 use crate::formula_rewrite::translate_formula;
-use crate::formula_xlsx::{formula_from_file, with_rows_of_columns};
+use crate::formula_xlsx::{
+    formula_from_file, old_formula_from_file, with_intersections, with_rows_of_columns,
+};
 use crate::sheet_handle::SheetHandle;
 use crate::store::bulk_load::{LoadedFormula, SavedResult};
+use crate::store::names::NamesOnSheet;
 use crate::store::CellStore;
 use crate::types::{AbsCellKey, CellKey, FormulaEntry};
 
@@ -54,34 +57,46 @@ enum Source {
 struct Written {
     /// In the editor's spelling, with `=`.
     text: String,
+    calculation: Calculation,
+}
+
+/// How Excel gets the result of a formula.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Calculation {
     /// It reads another file's cells, or a server or program, and only its saved result is there.
-    is_outside: bool,
-    /// Excel takes one value of a range in it where a value is asked for.
-    is_old_style: bool,
+    Outside,
+    /// It takes one value of a range where a value is asked for. Its text has no `@` there yet.
+    OldStyle,
+    /// It calculates over whole ranges.
+    WholeRanges,
 }
 
 impl Written {
-    /// `None` for a formula that Sheetwrite can't calculate. The tables of the workbook are known
-    /// only here, so a column gets its `[@Price]` now, in the text too.
-    fn parse(
+    /// `None` for a formula that Sheetwrite can't calculate. Only here are the names and tables of
+    /// the workbook known, so an old-style formula gets its `@` and `[@Price]` now, in its text too.
+    fn intersect_and_parse(
         &mut self,
         store: &CellStore,
-        sheet: SheetHandle,
+        names: NamesOnSheet<'_>,
         at: CellKey,
     ) -> Option<FormulaEntry> {
-        if self.is_outside {
-            return None;
-        }
-
-        if self.is_old_style {
-            let (row, column) = at;
-            let cell = AbsCellKey { sheet, row, column };
-            let has_several_rows = |table: Option<&str>| store.has_several_rows(table, cell);
-            if let Some(changed) = with_rows_of_columns(&self.text, has_several_rows) {
-                self.text = changed;
+        match self.calculation {
+            Calculation::Outside => return None,
+            Calculation::OldStyle => {
+                if let Some(changed) = with_intersections(&self.text, names) {
+                    self.text = changed;
+                }
+                let (row, column) = at;
+                let sheet = names.sheet();
+                let cell = AbsCellKey { sheet, row, column };
+                let has_several_rows = |table: Option<&str>| store.has_several_rows(table, cell);
+                if let Some(changed) = with_rows_of_columns(&self.text, has_several_rows) {
+                    self.text = changed;
+                }
             }
+            Calculation::WholeRanges => {}
         }
-        Some(store.parse_file_formula(&self.text, sheet, at))
+        Some(store.parse_file_formula(&self.text, names.sheet(), at))
     }
 }
 
@@ -113,20 +128,30 @@ impl FormulaText for FormulaReader<'_> {
         } else {
             ""
         };
-        let spelled = |is_dynamic| {
+        let spelled = |calculation| {
             let linked = self.links.spell(formula.text);
-            let changed = formula_from_file(&linked.text, is_dynamic, table);
+            let is_outside = linked.has_unread_link || reads_outside_data(formula.text);
+            let found = if is_outside {
+                Calculation::Outside
+            } else {
+                calculation
+            };
+            let changed = match found {
+                Calculation::OldStyle => old_formula_from_file(&linked.text, table),
+                Calculation::Outside | Calculation::WholeRanges => {
+                    formula_from_file(&linked.text, table)
+                }
+            };
             Written {
                 text: format!("={}", changed.as_deref().unwrap_or(&linked.text)),
-                is_outside: linked.has_unread_link || reads_outside_data(formula.text),
-                is_old_style: !is_dynamic,
+                calculation: found,
             }
         };
 
         let source = match formula.kind {
-            FormulaKind::Normal => Source::Own(spelled(false)),
+            FormulaKind::Normal => Source::Own(spelled(Calculation::OldStyle)),
             // Excel calculates one entered with Ctrl+Shift+Enter over whole ranges too.
-            FormulaKind::Array => Source::Own(spelled(true)),
+            FormulaKind::Array => Source::Own(spelled(Calculation::WholeRanges)),
             // Excel takes the text of the first cell, whatever the others say.
             FormulaKind::Shared(group)
                 if formula.text.is_empty() || self.formulas.shared_groups.contains(&group) =>
@@ -134,7 +159,7 @@ impl FormulaText for FormulaReader<'_> {
                 Source::SharedUse(group)
             }
             FormulaKind::Shared(group) => {
-                let first = spelled(false);
+                let first = spelled(Calculation::OldStyle);
                 self.formulas.shared_groups.insert(group);
                 Source::SharedFirst(group, first)
             }
@@ -197,20 +222,21 @@ impl SheetFormulas {
     pub(super) fn bind(
         mut self,
         store: &CellStore,
-        sheet: SheetHandle,
+        names: NamesOnSheet<'_>,
         styles: &[u32],
         unreadable: &mut Vec<Unreadable>,
     ) -> Vec<LoadedFormula> {
+        let sheet = names.sheet();
         let mut groups: FxHashMap<u32, SharedFirst> = FxHashMap::default();
         let mut bound = Vec::with_capacity(self.formulas.len());
         for (at, source) in self.formulas {
             let (entry, own_text, group) = match source {
                 Source::Own(mut written) => {
-                    let entry = written.parse(store, sheet, at);
+                    let entry = written.intersect_and_parse(store, names, at);
                     (entry, Some(written.text), None)
                 }
                 Source::SharedFirst(group, mut written) => {
-                    let entry = written.parse(store, sheet, at);
+                    let entry = written.intersect_and_parse(store, names, at);
                     let first = SharedFirst {
                         at,
                         text: written.text,

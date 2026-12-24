@@ -90,7 +90,7 @@ impl WorkbookCells {
 
         Self {
             facts: WorkbookFacts {
-                spelling: FileSpelling::new(&names),
+                spelling: FileSpelling::new(&names, store.names_by_values()),
                 tables,
                 always_calculated: cells
                     .iter()

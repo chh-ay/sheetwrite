@@ -680,6 +680,7 @@ pub(crate) const SUMX2MY2_ID: u16 = known_id("SUMX2MY2");
 pub(crate) const SUMX2PY2_ID: u16 = known_id("SUMX2PY2");
 pub(crate) const SUMXMY2_ID: u16 = known_id("SUMXMY2");
 pub(crate) const LAMBDA_ID: u16 = known_id("LAMBDA");
+pub(crate) const REDUCE_ID: u16 = known_id("REDUCE");
 /// RANDARRAY draws from the store's generator, so it is volatile like RAND.
 pub(crate) const RANDARRAY_ID: u16 = known_id("RANDARRAY");
 /// `GETPIVOTDATA` reads pivot output through no reference; a pivot update
