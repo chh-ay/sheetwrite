@@ -443,6 +443,34 @@ describe("raw spec-authored OOXML fidelity", () => {
       ]);
     });
 
+    it("tells a linked sheet that was never read from an empty one", async () => {
+      const part = link_part
+        .replace(
+          "</sheetNames>",
+          '<sheetName val="Empty"/><sheetName val="Failed"/><sheetName val="Listed"/></sheetNames>',
+        )
+        .replace(
+          "</sheetDataSet>",
+          '<sheetData sheetId="1"/><sheetData sheetId="2" refreshError="1"/></sheetDataSet>',
+        );
+      const unread_sheets = async (bytes: Uint8Array) => {
+        const { workbook } = await backend.fromXlsxWorkbook(bytes);
+        const sheets = workbook.externalLinks?.[0]?.sheets ?? [];
+        return sheets.filter((sheet) => sheet.isUnread).map((sheet) => sheet.name);
+      };
+      const file = linked(["[1]Empty!A9", "[1]Failed!A9"], part);
+      expect(await unread_sheets(file)).toEqual(["Failed", "Listed"]);
+
+      const changed = await backend.fromXlsxWorkbook(file);
+      const linked_cell = changed.workbook.externalLinks?.[0]?.sheets[0]?.cells[0];
+      if (!linked_cell) throw new Error("the link has no saved cell");
+      linked_cell.value = 9;
+      expect(await unread_sheets(await backend.toXlsxWorkbook(changed))).toEqual([
+        "Failed",
+        "Listed",
+      ]);
+    });
+
     it("writes an unchanged link back byte for byte and a changed one from its values", async () => {
       const imported = await backend.fromXlsxWorkbook(linked(["SUM('[1]Annual Plan'!C10:C11)"]));
       const kept = await backend.toXlsxWorkbook(imported);

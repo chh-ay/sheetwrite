@@ -2054,6 +2054,7 @@ interface ExternalLinkSheet
   export interface ExternalLinkSheet {
     name: string;
     cells: ExternalLinkCell[];
+    isUnread?: boolean;
   }
 
 type ExternalLinkValue

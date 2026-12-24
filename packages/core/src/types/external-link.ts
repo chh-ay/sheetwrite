@@ -23,6 +23,12 @@ export interface ExternalLinkSheet {
   name: string;
   /** Saved cells in any order; a cell that is not listed reads as blank. */
   cells: ExternalLinkCell[];
+  /**
+   * Nothing is known about this sheet, so formulas that read it show `#REF!` and not the
+   * values of blank cells. `cells` is empty. XLSX import sets it for a sheet that Excel
+   * couldn't read when it last updated the link, or whose values it left out.
+   */
+  isUnread?: boolean;
 }
 
 /**

@@ -5,7 +5,13 @@ import {
   changeExternalLinkSource,
   updateExternalLinks,
 } from "../src/external-links.js";
-import { createGrid, type ExternalLink, type Grid, initSheetwrite } from "../src/index.js";
+import {
+  createGrid,
+  type ExternalLink,
+  type ExternalLinkSheet,
+  type Grid,
+  initSheetwrite,
+} from "../src/index.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import { makeWorkbook } from "./fixtures.js";
 
@@ -217,7 +223,7 @@ describe("external link commands", () => {
         { op: "set", addr: at(2), value: { kind: "formula", src: "=[Budget.xlsx]Annual!A3" } },
       ],
     });
-    expect(shown(grid, 2)).toBe("#REF!");
+    expect(shown(grid, 2)).toBe(0);
 
     const links = grid.store.getWorkbook().externalLinks ?? [];
     const grown = links.map((entry) =>
@@ -227,5 +233,19 @@ describe("external link commands", () => {
     );
     grid.applyTransaction({ patches: [{ op: "setExternalLinks", links: grown }] });
     expect([shown(grid, 0), shown(grid, 2)]).toEqual([0, 4]);
+  });
+
+  it("reads a linked sheet once an update knows its cells", () => {
+    const grid = linked_grid();
+    const links = grid.store.getWorkbook().externalLinks ?? [];
+    const with_sheet = (sheet: ExternalLinkSheet) =>
+      links.map((entry) => (entry.book === "Budget.xlsx" ? { ...entry, sheets: [sheet] } : entry));
+    const show = (sheet: ExternalLinkSheet) => {
+      grid.applyTransaction({ patches: [{ op: "setExternalLinks", links: with_sheet(sheet) }] });
+      return shown(grid, 0);
+    };
+
+    expect(show({ name: "Annual", cells: [], isUnread: true })).toBe("#REF!");
+    expect(show({ name: "Annual", cells: [] })).toBe(0);
   });
 });

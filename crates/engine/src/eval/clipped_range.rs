@@ -4,10 +4,11 @@
 //! fixed grid. A cell between the two edges is empty, as in Excel. Only past
 //! Excel's edge does no cell exist; no reference can name one.
 //!
-//! A linked workbook's sheet has only the cells that were saved with the link.
-//! What lies past them is unknown, which is `#REF!` and not empty.
+//! A linked workbook's sheet has the cells that were saved with the link, and
+//! Excel saves none for an empty cell. So the others count as empty, as when
+//! Excel calculates such a file. A linked sheet that was never read isn't in
+//! the store at all, and a reference to it is `#REF!`.
 
-use crate::calc::is_external_sheet;
 use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
@@ -26,8 +27,7 @@ pub(super) struct ClippedRange {
 }
 
 impl ClippedRange {
-    /// Cuts `range` to its sheet; `#REF!` when the sheet doesn't exist or the
-    /// range starts past the saved cells of a linked workbook.
+    /// Cuts `range` to its sheet; `#REF!` when the sheet doesn't exist.
     ///
     /// Past an edge the range keeps its written size, up to that of the
     /// sheet: `A2:A1048576` under a lone header row doesn't become a million
@@ -60,7 +60,7 @@ impl ClippedRange {
     #[cold]
     #[inline(never)]
     fn past_edge(store: &CellStore, range: CellRange) -> Result<Self, FormulaError> {
-        if !store.unstored_cells_are_empty(range.sheet) {
+        if !store.is_live(range.sheet) {
             return Err(FormulaError::Ref);
         }
 
@@ -92,18 +92,12 @@ fn empty_length(start: usize, end: u32, count: usize) -> usize {
 }
 
 impl CellStore {
-    /// Whether a cell past the last row or column of `sheet` is known to be
-    /// empty: not when the sheet is gone or belongs to a linked workbook.
-    fn unstored_cells_are_empty(&self, sheet: SheetHandle) -> bool {
-        self.is_live(sheet) && !is_external_sheet(&self.tabs.names()[sheet])
-    }
-
     /// The value of a cell that `sheet` doesn't store: empty, or `#REF!` when
-    /// nobody knows it.
+    /// the sheet was removed.
     #[cold]
     #[inline(never)]
     pub(super) fn unstored_cell(&self, sheet: SheetHandle) -> Value {
-        if self.unstored_cells_are_empty(sheet) {
+        if self.is_live(sheet) {
             Value::Blank
         } else {
             Value::Error(FormulaError::Ref)
