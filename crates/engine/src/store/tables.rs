@@ -3,12 +3,14 @@
 
 mod from_document;
 
+use sheetwrite_base::{Axis, LineShift};
 use sheetwrite_document::{
     ColumnId, HeaderText, ObjectChange, ObjectChanges, ObjectId, ObjectKey, ObjectScope,
     ObjectType, OnDemandObject, Table as TableInDocument, TableColumn as ColumnInDocument,
     TableColumns, TableName,
 };
 
+use super::lost_formulas::CellBefore;
 use super::names::Bindings;
 use super::*;
 use crate::calc::same_name;
@@ -255,8 +257,32 @@ impl CellStore {
     /// [`Self::follow_moved_tables`] for whole lines: the references in the formulas
     /// name the columns where they are now. [`Self::bind_moved_tables`] does the rest,
     /// once the cells are in their places.
-    pub(super) fn read_shifted_tables(&mut self) {
+    ///
+    /// Adds the formulas to `lost_cells` that lose a table without losing cells, such as
+    /// `Sales[#Totals]` of a table without totals.
+    pub(super) fn read_shifted_tables(
+        &mut self,
+        sheet: SheetHandle,
+        shift: LineShift,
+        lost_cells: &mut Vec<CellBefore>,
+    ) {
+        self.note_users_of_lost_tables(sheet, shift, lost_cells);
         let mut edits = self.read_last_moved_tables();
+        // Rows that trade places inside a table leave it as it is. But the references of
+        // formulas are ranges, whose edge goes along with a moved row.
+        if matches!(shift, LineShift::Move(_)) {
+            let tables = self.bindings.tables.iter();
+            let on_sheet = tables.filter(|(_, table)| table.sheet == sheet);
+            let unchanged =
+                on_sheet.filter(|(slot, _)| !edits.iter().any(|edit| edit.slot == *slot));
+            let kept: Vec<_> = unchanged
+                .map(|(slot, table)| TableEdit {
+                    slot,
+                    previous: Some(table.clone()),
+                })
+                .collect();
+            edits.extend(kept);
+        }
         for TableEdit { slot, previous } in &mut edits {
             let now = self.bindings.tables.get(*slot);
             if let (Some(previous), Some(now)) = (previous, now) {
@@ -265,6 +291,46 @@ impl CellStore {
         }
 
         self.objects.moved_tables = edits;
+    }
+
+    /// Before the tables are read again: the formulas are written with their names.
+    fn note_users_of_lost_tables(
+        &self,
+        sheet: SheetHandle,
+        shift: LineShift,
+        lost_cells: &mut Vec<CellBefore>,
+    ) {
+        let Some(moved) = self.last_moved_objects() else {
+            return;
+        };
+
+        let keys = tables_among(&moved.previous);
+        let gone = keys
+            .iter()
+            .filter(|key| self.document().objects().object(key).is_none())
+            .filter_map(|key| self.bindings.tables.with_id(key.id.as_str()));
+        let back = shift.reversed();
+        let names = self.written_names();
+
+        for (slot, _) in gone {
+            for formula in self.formula_slots.table_users(slot, true) {
+                let entry = self.formula_slots.get(formula);
+                let Some((entry, mut at)) = entry.zip(self.formula_slots.location(formula)) else {
+                    continue;
+                };
+
+                if at.sheet == sheet {
+                    let line = match shift.axis() {
+                        Axis::Row => &mut at.row,
+                        Axis::Column => &mut at.column,
+                    };
+                    *line = back.carry_line(*line).unwrap_or(*line);
+                }
+
+                let source = entry.source(&names).into_owned();
+                lost_cells.push(CellBefore { at, source });
+            }
+        }
     }
 
     pub(crate) fn bind_moved_tables(&mut self) {

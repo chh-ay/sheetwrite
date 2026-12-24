@@ -317,6 +317,25 @@ fn a_peers_row_move_takes_a_merge_apart_and_never_refuses() {
     }
 }
 
+/// Recorded in Excel: Insert Cut Cells among the data, up to its last row.
+#[test]
+fn a_table_keeps_its_rows_when_they_trade_places() {
+    let sheet = SheetId::new("s1").unwrap();
+    let scope = ObjectScope::Sheet(sheet.clone());
+
+    for has_totals in [false, true] {
+        let table = TableCells {
+            area: area(if has_totals { "C3:D7" } else { "C3:D6" }),
+            has_header: true,
+            has_totals,
+        };
+        for edit in [move_rows(4, 4, 7), move_rows(6, 6, 4), move_rows(4, 5, 7)] {
+            let moved = MovedCells::on_sheet(&sheet, edit);
+            assert_eq!(moved.follow_table(&scope, table), Ok(None), "{edit:?}");
+        }
+    }
+}
+
 /// A table on `C3:D7` with a header and totals. Excel refuses all of these edits.
 #[test]
 fn a_table_gives_way_to_a_peers_edit_of_rows() {

@@ -301,7 +301,7 @@ impl CellStore {
         }
 
         // After the formula trees, which name the columns of the tables as they were.
-        self.read_shifted_tables();
+        self.read_shifted_tables(edited_sheet, shift, lost_cells);
 
         let changed = self.follow_lines_in_names(shift, edited_sheet);
         self.rebind_name_users(&changed);

@@ -266,6 +266,40 @@ fn formulas_follow_a_table_that_is_cut_to_another_sheet() {
 }
 
 #[test]
+fn a_deleted_table_leaves_the_text_of_each_formula_that_read_it() {
+    let (mut store, [data, report]) = sales_read_from_the_other_sheet();
+    let source = "=ROWS(Sales[#Totals])";
+    store.set_formula(report, 1, 5, source, 0);
+    store.set_formula(data, 9, 0, source, 0);
+    store.recompute_changed();
+
+    let lost = store.remove_rows(data, 0, 3).unwrap();
+    let mut texts: Vec<_> = lost.sources().iter().map(ToString::to_string).collect();
+    texts.sort();
+    assert_eq!(texts, [source, source, "=SUM(Sales[Amount])"]);
+    // Three numbers each: sheet, row and column, as before the edit.
+    let places: Vec<_> = lost.cells().chunks(3).map(<[u32]>::to_vec).collect();
+    assert!(places.contains(&vec![data, 9, 0]), "{places:?}");
+    assert_eq!(
+        store.formula_source(report, 1, 5).as_deref(),
+        Some("=ROWS(#REF!)")
+    );
+}
+
+#[test]
+fn formulas_read_the_whole_table_after_its_rows_traded_places() {
+    let (mut store, [data, report]) = sales_read_from_the_other_sheet();
+
+    // The last row of data goes before the first one.
+    let status = store.move_rows(data, 2, 1, 1, MadeBy::ThisPerson);
+    assert_eq!(status, 0);
+    store.recompute_changed();
+
+    assert_close(number(&store, data, 1, 0), 5.0);
+    assert_close(number(&store, report, 0, 5), 12.0);
+}
+
+#[test]
 fn an_edit_that_would_tear_a_table_changes_nothing() {
     let (mut store, [data, report]) = sales_read_from_the_other_sheet();
 

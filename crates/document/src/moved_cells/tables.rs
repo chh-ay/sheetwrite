@@ -151,6 +151,10 @@ impl MovedCells<'_> {
             (LineShift::Insert(_), Axis::Row) => Ok(Some(on_own_sheet(cells))),
             (LineShift::Remove(removed), Axis::Row) => without_rows(removed, table, cells),
             (LineShift::Move(moved), Axis::Row) => {
+                if stays_among_data(moved, table) {
+                    return Ok(None);
+                }
+
                 if !self.brings_back && moves_out_of(moved, table) {
                     return Err(MoveRefusal::TearsTable);
                 }
@@ -240,17 +244,20 @@ fn after_torn_rows(shift: LineShift, table: TableCells) -> TableAfter {
     }
 }
 
+/// Whether rows of data only trade places. The table stays as it is then, also where a
+/// range would lose the row at its edge.
+fn stays_among_data(moved: LineMove, table: TableCells) -> bool {
+    let holds = |data: Lines| data.covers(moved.from()) && data.covers(moved.landing());
+
+    table.data_rows().is_some_and(holds)
+}
+
 /// The header and the totals keep their places, and data rows stay between them.
 /// Rows from elsewhere may be moved in.
-fn moves_out_of(moved: LineMove, table: TableCells) -> bool {
+const fn moves_out_of(moved: LineMove, table: TableCells) -> bool {
     let (from, rows) = (moved.from(), table.rows());
-    if !from.meets(rows) || from.covers(rows) {
-        return false;
-    }
 
-    !table
-        .data_rows()
-        .is_some_and(|data| data.covers(from) && data.covers(moved.landing()))
+    from.meets(rows) && !from.covers(rows)
 }
 
 fn column_edit(shift: LineShift, columns: Lines) -> Result<ColumnEdit, MoveRefusal> {

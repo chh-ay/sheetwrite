@@ -171,29 +171,24 @@ test.each([
   remote.store.dispose();
 });
 
-test.each([
-  ["header", 3, "Item", { headerRow: true, totalsRow: false }],
-  ["totals", 7, "all", { headerRow: false, totalsRow: true }],
-])(
-  "a workbook that 0.8.1 saved with only a table's %s row left opens again",
-  (_row, row, text, flags) => {
-    const { store } = table_document(true);
-    const snapshot = store.exportSnapshot();
-    const [sheet] = snapshot.sheets;
-    const table = { ...sheet!.tables![0]!, range: area("a", row, 1, row, 2) };
-    const saved = { ...snapshot, sheets: snapshot.sheets.with(0, { ...sheet!, tables: [table] }) };
+test("a workbook whose table was saved without a row for data opens without that table", () => {
+  const { store } = table_document(true);
+  const snapshot = store.exportSnapshot();
+  const [sheet] = snapshot.sheets;
+  const table = { ...sheet!.tables![0]!, range: area("a", TOP, 1, TOP, 2), totalsRow: false };
+  const saved = { ...snapshot, sheets: snapshot.sheets.with(0, { ...sheet!, tables: [table] }) };
 
-    const warn = spyOn(console, "warn").mockImplementation(() => {});
-    const opened = SheetwriteStore.fromSnapshot(saved);
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(opened.getWorkbook().sheets[0]!.tables![0]).toMatchObject(flags);
-    expect(opened.getCell(at("a", row, 1)).resolved).toBe(text);
+  const warn = spyOn(console, "warn").mockImplementation(() => {});
+  const opened = SheetwriteStore.fromSnapshot(saved);
+  expect(warn).toHaveBeenCalledTimes(1);
+  expect(warn.mock.calls[0]?.join(" ")).toContain("Sales");
+  expect(opened.getWorkbook().sheets[0]!.tables ?? []).toEqual([]);
+  expect(opened.getCell(at("a", TOP, 1)).resolved).toBe("Item");
 
-    warn.mockRestore();
-    opened.dispose();
-    store.dispose();
-  },
-);
+  warn.mockRestore();
+  opened.dispose();
+  store.dispose();
+});
 
 test("a development build reports a saved workbook that can't be opened again", () => {
   const { store } = table_document(true);

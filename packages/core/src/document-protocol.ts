@@ -119,7 +119,7 @@ import {
   DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS,
   validWorkbookTable,
   validWorkbookTableXmlElement,
-  tableWithItsRows,
+  tableHasDataRow,
 } from "./workbook-table.js";
 
 /** Current workbook snapshot schema version accepted by Sheetwrite. */
@@ -3535,16 +3535,16 @@ function validate_json_safe_snapshot(
       );
     }
 
-    const tables = sheet.tables?.map((table) => tableWithItsRows(table, sheet));
-    for (const [index, table] of (tables ?? []).entries()) {
-      if (table !== sheet.tables![index]) {
+    // Sheetwrite 0.8.1 let people delete all rows of data.
+    const tables = sheet.tables?.filter(tableHasDataRow);
+    for (const [index, table] of (sheet.tables ?? []).entries()) {
+      if (!tableHasDataRow(table)) {
         invalid(
           repairs,
           `${path}.tables[${index}]`,
-          `Table ${table.name} had one row left for its header and its totals`,
+          `Table ${table.name} had no row for data, so its cells are an ordinary range now`,
         );
-      }
-      if (!validWorkbookTable(table, sheet, accepted_tables)) {
+      } else if (!validWorkbookTable(table, sheet, accepted_tables)) {
         invalid(
           errors,
           `${path}.tables[${index}]`,
