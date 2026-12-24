@@ -6,20 +6,35 @@ use crate::on_demand_object::OnDemandObject;
 use crate::sorted_positions::sorted_positions;
 use crate::text_rules::folded;
 
-/// The name that formulas use the object by.
-pub(crate) fn name_in_formulas(object: &DocumentObject) -> Option<&str> {
+/// The name that some others may not have.
+pub(crate) fn own_name(object: &DocumentObject) -> Option<&str> {
     if let DocumentObject::DefinedName(defined) = object {
         return Some(defined.name.as_str());
     }
 
-    if let Some(OnDemandObject::Table(table)) = object.on_demand() {
-        Some(table.name.as_str())
-    } else {
-        None
+    match object.on_demand()? {
+        OnDemandObject::Table(table) => Some(table.name.as_str()),
+        OnDemandObject::NamedView(view) => Some(view.name.as_str()),
+        OnDemandObject::Slicer(slicer) => Some(slicer.name.as_str()),
+        OnDemandObject::Timeline(timeline) => Some(timeline.name.as_str()),
+        OnDemandObject::Measure(measure) => Some(measure.name.as_str()),
+        OnDemandObject::CalculatedColumn(column) => Some(column.name.as_str()),
+        OnDemandObject::Hierarchy(hierarchy) => Some(hierarchy.name.as_str()),
+        OnDemandObject::StoredTable(table) => Some(table.name.as_str()),
+        OnDemandObject::SavedQuery(query) => Some(query.name.as_str()),
+        OnDemandObject::ValidationRule(_)
+        | OnDemandObject::ConditionalFormat(_)
+        | OnDemandObject::Picture(_)
+        | OnDemandObject::SparklineGroup(_)
+        | OnDemandObject::Chart(_)
+        | OnDemandObject::DashboardItem(_)
+        | OnDemandObject::Relationship(_)
+        | OnDemandObject::DateTable(_)
+        | OnDemandObject::Pivot(_) => None,
     }
 }
 
-/// Finds the objects of a list by the name that formulas use, in any letter case.
+/// Finds the objects of a list by their own name, in any letter case.
 /// Without the objects themselves, so that they can change in place.
 #[derive(Clone, Debug, Default)]
 pub(super) struct IdsByName {
@@ -61,5 +76,5 @@ impl IdsByName {
 }
 
 fn entry(object: &SharedObject) -> Option<(String, ObjectId)> {
-    Some((folded(name_in_formulas(object)?), object.id().clone()))
+    Some((folded(own_name(object)?), object.id().clone()))
 }

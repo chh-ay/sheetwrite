@@ -17,7 +17,8 @@ use by_area::IdsByArea;
 use by_name::IdsByName;
 use by_named_sheet::{can_name_sheets, is_found_by_sheet, ObjectsByNamedSheet};
 
-pub(crate) use by_name::name_in_formulas;
+pub(crate) use by_area::for_each_area;
+pub(crate) use by_name::own_name;
 pub(crate) use by_named_sheet::references_of;
 pub(crate) use by_named_sheet::ObjectReferences;
 
@@ -117,18 +118,26 @@ impl Objects {
         concerned
     }
 
+    pub(crate) fn count(&self, scope: &ObjectScope, object_type: ObjectType) -> usize {
+        self.list(scope, object_type)
+            .map_or(0, |list| list.objects.len())
+    }
+
     pub(crate) fn has(&self, object_type: ObjectType) -> bool {
         self.lists
             .iter()
             .any(|list| list.object_type == object_type)
     }
 
-    /// The tables and defined names, on every sheet, with this name in formulas.
+    /// The objects of these types, on every sheet, with this name of their own.
     pub(crate) fn named<'n>(
         &'n self,
+        object_types: &'n [ObjectType],
         folded_name: &'n str,
     ) -> impl Iterator<Item = ObjectKey> + 'n {
-        self.lists.iter().flat_map(move |list| {
+        let of_types = move |list: &&ObjectList| object_types.contains(&list.object_type);
+
+        self.lists.iter().filter(of_types).flat_map(move |list| {
             list.by_name.ids(folded_name).map(|id| ObjectKey {
                 scope: list.scope.clone(),
                 object_type: list.object_type,

@@ -172,7 +172,7 @@ impl IdsByArea {
 
 /// The cells of its sheet that the object is on. None for one that floats over them
 /// or belongs to the workbook.
-fn for_each_area(object: &DocumentObject, visit: &mut dyn FnMut(Area)) {
+pub(crate) fn for_each_area(object: &DocumentObject, visit: &mut dyn FnMut(Area)) {
     match object {
         DocumentObject::Note(note) => visit(Area::new(note.cell, note.cell)),
         DocumentObject::SpillHolder(holder) => visit(Area::new(holder.cell, holder.cell)),
@@ -185,6 +185,10 @@ fn for_each_area(object: &DocumentObject, visit: &mut dyn FnMut(Area)) {
         DocumentObject::OnDemand(on_demand) => {
             if let OnDemandObject::Table(table) = on_demand.object() {
                 visit(table.area);
+            } else if let OnDemandObject::SparklineGroup(group) = on_demand.object() {
+                for sparkline in group.sparklines.as_slice() {
+                    visit(Area::new(sparkline.cell, sparkline.cell));
+                }
             } else if let Some(areas) = object.rule_areas() {
                 areas.as_slice().iter().copied().for_each(visit);
             } else {

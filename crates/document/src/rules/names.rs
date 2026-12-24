@@ -1,42 +1,52 @@
-use std::borrow::Cow;
-
-use super::other_than_changed;
-use crate::ids::{ObjectId, ObjectScope};
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::refusal::ObjectRefusal;
 use crate::object::DocumentObject;
-use crate::repeats::first_repeat;
-use crate::text_rules;
+use crate::object_type::ObjectType;
+use crate::objects::{own_name, Objects};
+use crate::text_rules::folded;
 
-/// Names that differ only in case are the same name.
-pub(super) fn folded(name: &str) -> Cow<'_, str> {
-    Cow::Owned(text_rules::folded(name))
-}
+pub(super) type Named<'o> = (&'o ObjectKey, &'o DocumentObject);
+type ExcludeEachOther<'f> = dyn Fn(Named<'_>, Named<'_>) -> bool + 'f;
 
-#[derive(Clone)]
-pub(super) struct NamedObject<'o> {
-    /// The name is its own in this table; without one, among all in the list.
-    pub(super) table_id: Option<&'o ObjectId>,
-    pub(super) name: Cow<'o, str>,
-    pub(super) scope: &'o ObjectScope,
-    pub(super) object: &'o DocumentObject,
-}
-
-impl NamedObject<'_> {
-    pub(super) fn key(&self) -> ObjectKey {
-        ObjectKey::of(self.object, self.scope)
-    }
-}
-
+/// Refuses a changed object of these types when another one has its name, in any
+/// letter case, and the two exclude each other. Costs what has changed, not what
+/// the workbook holds.
 pub(super) fn check_names(
-    named: &[NamedObject<'_>],
+    objects: &Objects,
     previous: &ObjectChanges,
+    object_types: &[ObjectType],
+    exclude_each_other: &ExcludeEachOther<'_>,
 ) -> Result<(), ObjectRefusal> {
-    let name_of = |position: usize| (named[position].table_id, &named[position].name);
-    let repeat = first_repeat(named.len(), &|one, other| name_of(one).cmp(&name_of(other)));
+    let mut also_changed = None;
+    for (key, _) in previous.iter() {
+        if !object_types.contains(&key.object_type) {
+            continue;
+        }
 
-    repeat.map_or(Ok(()), |(one, other)| {
-        let in_the_way = other_than_changed(previous, named[one].key(), named[other].key());
-        Err(ObjectRefusal::NameTaken(in_the_way))
-    })
+        let Some((object, name)) = objects
+            .object(key)
+            .and_then(|object| Some((object, own_name(object)?)))
+        else {
+            continue;
+        };
+
+        for other_key in objects.named(object_types, &folded(name)) {
+            let is_in_the_way = other_key != *key
+                && objects
+                    .object(&other_key)
+                    .is_some_and(|other| exclude_each_other((key, object), (&other_key, other)));
+            if !is_in_the_way {
+                continue;
+            }
+
+            // The person sees it best on one that was there before.
+            if previous.get(&other_key).is_none() {
+                return Err(ObjectRefusal::NameTaken(other_key));
+            }
+
+            also_changed.get_or_insert(other_key);
+        }
+    }
+
+    also_changed.map_or(Ok(()), |key| Err(ObjectRefusal::NameTaken(key)))
 }
