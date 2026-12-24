@@ -341,6 +341,10 @@ impl ElementSteps {
     }
 }
 
+/// The arguments of a lifted call, `None` for one that doesn't take one value,
+/// and the bytes of all of them.
+type LiftedOperands = (Vec<Option<Operand>>, usize);
+
 impl CellStore {
     /// A lifted `call` as an array, or `None` when no argument that takes
     /// one value is an array. Out of line, like every `*_family` handler, so
@@ -460,15 +464,14 @@ impl CellStore {
         })
     }
 
-    /// The arguments that take one value, each evaluated once, and their bytes.
-    /// `None` stands for the others.
+    /// The arguments that take one value, each evaluated once.
     fn lifted_operands(
         &self,
         func: Func,
         arguments: &[Ast],
         at: EvalAt,
         pass: &mut EvalPass<'_>,
-    ) -> Result<(Vec<Option<Operand>>, usize), FormulaError> {
+    ) -> FormulaResult<LiftedOperands> {
         let value_args = value_args(func);
         let mut operands = Vec::with_capacity(arguments.len());
         let mut bytes = 0_usize;
