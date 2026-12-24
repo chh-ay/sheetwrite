@@ -4,7 +4,16 @@
 import type { Page } from "@playwright/test";
 
 import type * as Core from "../packages/core/src/index.js";
-import type { ColumnCellStyle, DataColumnType, Grid, Sheet } from "../packages/core/src/index.js";
+import type {
+  CellValue,
+  ColumnCellStyle,
+  DataColumnType,
+  Grid,
+  Sheet,
+  SheetSnapshot,
+  Style,
+  WorkbookSnapshot,
+} from "../packages/core/src/index.js";
 import type * as Engine from "../packages/wasm/loader.js";
 
 type Job = (page: Page) => Promise<void>;
@@ -67,6 +76,137 @@ const LOOK: ColumnCellStyle = {
   borders: { bottom: { style: "thin", color: "#999999" }, right: { style: "medium" } },
   alignment: { horizontal: "left", indent: 1 },
 };
+
+/** A sheet of {@link BUDGET}, from the value and look of each of its cells. */
+function saved_sheet(
+  id: string,
+  order: number,
+  cells: { value: CellValue; style?: Style }[][],
+  more: Partial<SheetSnapshot> = {},
+): SheetSnapshot {
+  const width = Math.max(...cells.map((row) => row.length));
+  return {
+    id,
+    name: id,
+    order,
+    rowCount: 200,
+    columns: Array.from({ length: width }, (_, column) => ({
+      key: `c${column}`,
+      header: `C${column}`,
+      width: 90 + 20 * column,
+    })),
+    cells: [
+      {
+        startRow: 0,
+        startCol: 0,
+        rowCount: cells.length,
+        colCount: width,
+        cells: cells.flatMap((row, rowOffset) =>
+          row.map((cell, colOffset) => ({ rowOffset, colOffset, ...cell })),
+        ),
+      },
+    ],
+    ...more,
+  };
+}
+
+/** A workbook as people have them: several sheets, names, looks, heights, rules, links and notes. */
+const BUDGET: WorkbookSnapshot = (() => {
+  const literal = (value: string | number | boolean, style?: Style) => ({
+    value: { kind: "literal" as const, value },
+    ...(style === undefined ? {} : { style }),
+  });
+  const written = (src: string, style?: Style) => ({
+    value: { kind: "formula" as const, src },
+    ...(style === undefined ? {} : { style }),
+  });
+  const area = (sheet: string, row: number, col: number, end_row = row, end_col = col) => ({
+    sheet,
+    start: { row, col },
+    end: { row: end_row, col: end_col },
+  });
+  const head: Style = {
+    font: { bold: true, color: "#ffffff" },
+    fill: { solid: { theme: "accent1" } },
+    alignment: { horizontal: "center", vertical: "center", wrapText: true },
+  };
+  const money: Style = { numberFormat: { code: '#,##0.00 "EUR"' } };
+  const bodies = Array.from({ length: 60 }, (_, row) => [
+    literal(`${NAMES[row % NAMES.length]} ${row}`),
+    literal(row * 12.5, money),
+    literal(row % 3 === 0),
+    written(`=B${row + 2}*(1+Tax)`, money),
+    written(`=Rates!B${(row % 4) + 1}`),
+  ]);
+  return {
+    schemaVersion: 2,
+    workbook: {
+      activeSheet: "Budget",
+      namedRanges: [
+        { name: "Tax", formula: "=0.2" },
+        { name: "Amounts", range: area("Budget", 1, 1, 60, 1) },
+      ],
+      defaultFont: { fontFamily: "Aptos Narrow", fontSize: 14 },
+      plainStyle: { alignment: { vertical: "bottom" } },
+    },
+    sheets: [
+      saved_sheet(
+        "Budget",
+        0,
+        [
+          ["Item", "Amount", "Paid", "With tax", "Rate"].map((text) => literal(text, head)),
+          ...bodies,
+          [
+            literal("Total", { font: { bold: true } }),
+            written("=SUM(Amounts)", money),
+            { value: { kind: "error" as const, error: "#N/A" as const } },
+            written("=SUM(D2:D61)", money),
+          ],
+        ],
+        {
+          frozenRows: 1,
+          zoom: 1.1,
+          rowMeta: [
+            [0, { height: 36 }],
+            [5, { hidden: true }],
+          ],
+          rowGroups: [{ start: 10, end: 14, collapsed: false }],
+          merges: [{ r0: 63, c0: 0, r1: 63, c1: 2 }],
+          autoFilter: { range: area("Budget", 0, 0, 60, 4) },
+          notes: [{ addr: { sheet: "Budget", row: 2, col: 1 }, text: "Ask first" }],
+          hyperlinks: [
+            {
+              id: "shop",
+              ranges: [area("Budget", 3, 0)],
+              target: { kind: "external", url: "https://example.com/" },
+            },
+          ],
+          validationRules: [
+            {
+              id: "names",
+              range: area("Budget", 1, 0, 60),
+              condition: { kind: "list", source: "=Rates!$A$1:$A$4" },
+              policy: "warn",
+            },
+          ],
+          conditionalFormats: [
+            {
+              range: area("Budget", 1, 1, 60, 1),
+              when: { kind: "greaterThan", value: 500 },
+              style: { font: { color: "#9c0006" }, fill: { solid: "#ffc7ce" } },
+            },
+          ],
+        },
+      ),
+      saved_sheet(
+        "Rates",
+        1,
+        ["North", "South", "East", "West"].map((name, row) => [literal(name), literal(row / 10)]),
+      ),
+      saved_sheet("Notes", 2, [[literal("Internal")]], { visibility: "hidden" }),
+    ],
+  };
+})();
 
 /** Opens `content` in a grid that fills the page, and waits until it stands still. */
 async function open_sheet(page: Page, content: SheetToOpen): Promise<void> {
@@ -228,6 +368,19 @@ export const ENGINE_JOBS: Readonly<Record<string, Job>> = {
       types: { 4: "date", 5: "number" },
     });
     await look_around(page);
+  },
+
+  async "a saved workbook"(page) {
+    const input = { address: CORE, snapshot: BUDGET };
+    await page.evaluate(async ({ address, snapshot }: typeof input) => {
+      const core: typeof Core = await import(address);
+      const host = document.querySelector<HTMLElement>("#grid");
+      if (host === null) throw new Error("the page has no place for the grid");
+      Reflect.set(globalThis, "jobGrid", await core.createGrid(host, { snapshot }));
+    }, input);
+    await page.waitForTimeout(SETTLE_MS);
+    await look_around(page);
+    await with_grid(page, (grid) => grid.setActiveSheet("Rates"));
   },
 
   async "a saved document"(page) {

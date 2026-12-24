@@ -24,6 +24,7 @@
 <alloc::raw_vec::RawVec<formula_slots::FormulaSlot>>::grow_one
 <alloc::raw_vec::RawVec<formula_slots::GroupSum>>::grow_one
 <alloc::raw_vec::RawVec<formula_xlsx::Frame>>::grow_one
+<alloc::raw_vec::RawVec<permute::MovedColumn>>::grow_one
 <alloc::raw_vec::RawVec<sheet::SheetData>>::grow_one
 <alloc::raw_vec::RawVec<sheetwrite_document::formula::ReferenceFromCell>>::grow_one
 <alloc::raw_vec::RawVec<sheetwrite_document::line_runs::Run<sheetwrite_document::line_settings::ColumnPatch>>>::grow_one
@@ -79,6 +80,7 @@
 <alloc::vec::into_iter::IntoIter<&sheetwrite_document::object::shared::SharedObject> as core::iter::traits::iterator::Iterator>::try_fold::<(), core::iter::traits::iterator::Iterator::find_map::check<&sheetwrite_document::object::shared::SharedObject, sheetwrite_document::rules::overlap::Placed, &mut sheetwrite_document::rules::overlap::object_in_the_way::{closure#0}::{closure#3}>::{closure#0}, core::ops::control_flow::ControlFlow<sheetwrite_document::rules::overlap::Placed>>
 <alloc::vec::into_iter::IntoIter<sheetwrite_document::ids::SheetId> as core::ops::drop::Drop>::drop
 <alloc::vec::into_iter::IntoIter<sheetwrite_document::object::DocumentObject> as core::ops::drop::Drop>::drop
+<alloc::vec::into_iter::IntoIter<sheetwrite_document::object::change::ObjectChange> as core::ops::drop::Drop>::drop
 <alloc::vec::into_iter::IntoIter<sheetwrite_document::tabs::TabChange> as core::ops::drop::Drop>::drop
 <alloc::vec::into_iter::IntoIter<sheetwrite_document::undo_steps::Step> as core::ops::drop::Drop>::drop
 <alloc::vec::into_iter::IntoIter<sheetwrite_document::undo_steps::StepPart> as core::iter::traits::iterator::Iterator>::try_fold::<(), core::iter::traits::iterator::Iterator::find_map::check<sheetwrite_document::undo_steps::StepPart, sheetwrite_document::undo_steps::ActionId, &mut <sheetwrite_document::undo_steps::UndoSteps>::drop_parts::{closure#0}>::{closure#0}, core::ops::control_flow::ControlFlow<sheetwrite_document::undo_steps::ActionId>>
@@ -97,6 +99,7 @@
 <calc::lexer::Cursor>::lex_next
 <calc::lexer::Cursor>::next
 <calc::lexer::Cursor>::peek_at
+<calc::parser::Parser>::area_end
 <calc::parser::Parser>::close_paren
 <calc::parser::Parser>::expr_at
 <calc::parser::Parser>::formula_at
@@ -106,6 +109,8 @@
 <calc::parser::Parser>::postfix_at
 <calc::parser::Parser>::primary_at
 <calc::parser::Parser>::reference_at
+<calc::parser::Parser>::sheet_cell_at
+<calc::parser::Parser>::sheet_ref_at
 <calc::parser::Parser>::spill_suffix
 <calc::parser::Parser>::unary_at
 <calc::parser::Parser>::written_range_at
@@ -134,7 +139,11 @@
 <core::iter::adapters::cloned::Cloned<core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::iter::adapters::map::Map<core::slice::iter::Iter<(sheetwrite_document::object::change::ObjectKey, core::option::Option<sheetwrite_document::object::shared::SharedObject>)>, <sheetwrite_document::object::change::ObjectChanges>::iter::{closure#0}>, <store::objects::WorkbookObjects>::merges_across_frozen_lines::{closure#1}>, <store::objects::WorkbookObjects>::merges_across_frozen_lines::{closure#2}>> as core::iter::traits::iterator::Iterator>::next
 <core::iter::adapters::filter::Filter<core::iter::adapters::flatten::Flatten<core::iter::adapters::flatten::Flatten<core::array::iter::IntoIter<core::option::Option<alloc::vec::Vec<sheetwrite_document::undo_steps::StepPart>>, 2usize>>>, <sheetwrite_document::undo_steps::UndoSteps>::keep_applied::{closure#3}> as core::iter::traits::iterator::Iterator>::next
 <core::iter::adapters::flatten::FlattenCompat<core::iter::adapters::map::Map<core::option::IntoIter<sheetwrite_document::cell_block::BlockContent>, <sheetwrite_document::cell_block::BlockContent>::formulas>, core::iter::adapters::filter_map::FilterMap<core::iter::adapters::zip::Zip<core::ops::range::RangeFrom<u32>, core::iter::adapters::map::Map<core::iter::adapters::zip::Zip<core::slice::iter::Iter<sheetwrite_document::cell_block::BlockKind>, core::slice::iter::Iter<u64>>, <sheetwrite_document::cell_block::BlockContent>::stored::{closure#0}>>, <sheetwrite_document::cell_block::BlockContent>::formulas::{closure#0}>> as core::iter::traits::iterator::Iterator>::next
+<core::option::Option<alloc::string::String> as sheetwrite_document::record::Record>::read
 <core::option::Option<bool> as sheetwrite_document::record::Record>::read
+<core::option::Option<sheetwrite_document::ids::SheetId> as sheetwrite_document::record::Record>::read
+<core::option::Option<sheetwrite_document::sheet_area::SheetArea> as sheetwrite_document::record::Record>::read
+<core::option::Option<sheetwrite_document::short_text::ShortText> as sheetwrite_document::record::Record>::read
 <core::option::Option<sheetwrite_document::style::alignment::HorizontalAlignment> as sheetwrite_document::record::Record>::read
 <core::option::Option<sheetwrite_document::style::alignment::Indent> as sheetwrite_document::record::Record>::read
 <core::option::Option<sheetwrite_document::style::alignment::ReadingOrder> as sheetwrite_document::record::Record>::read
@@ -153,6 +162,7 @@
 <core::option::Option<sheetwrite_document::style::number_format::FormatCode> as sheetwrite_document::record::Record>::read
 <core::option::Option<sheetwrite_document::style::number_format::NumberFormat> as sheetwrite_document::record::Record>::read
 <core::option::Option<u8> as sheetwrite_document::record::Record>::read
+<core::str::iter::SplitInternal<char>>::next
 <core::str::pattern::StrSearcher as core::str::pattern::Searcher>::next_match
 <core::str::pattern::StrSearcher>::new
 <dlmalloc::dlmalloc::Dlmalloc<dlmalloc::sys::System>>::dispose_chunk
@@ -231,14 +241,17 @@
 <graph::SheetFormulas>::replace
 <hashbrown::map::HashMap<(u32, u32), types::FormulaEntry, rustc_hash::FxBuildHasher>>::insert
 <hashbrown::map::HashMap<(u32, u32), types::FormulaEntry, rustc_hash::FxBuildHasher>>::remove_entry::<(u32, u32)>
+<hashbrown::map::HashMap<alloc::boxed::Box<str>, calc::ast::NameId, rustc_hash::FxBuildHasher>>::insert
 <hashbrown::map::HashMap<alloc::boxed::Box<str>, sheetwrite_document::style::table::StyleId, rustc_hash::FxBuildHasher>>::insert
 <hashbrown::map::HashMap<alloc::string::String, (), rustc_hash::FxBuildHasher>>::insert
 <hashbrown::map::HashMap<alloc::string::String, eval::number_locale::NumberLocale, rustc_hash::FxBuildHasher>>::insert
 <hashbrown::map::HashMap<alloc::string::String, sheet_handle::SheetHandle, rustc_hash::FxBuildHasher>>::insert
+<hashbrown::map::HashMap<calc::ast::NameId, (), rustc_hash::FxBuildHasher>>::insert
 <hashbrown::map::HashMap<u32, (), rustc_hash::FxBuildHasher>>::insert
 <hashbrown::raw::RawTable<((u32, u32), types::FormulaEntry)>>::reserve_rehash::<hashbrown::map::make_hasher<(u32, u32), types::FormulaEntry, rustc_hash::FxBuildHasher>::{closure#0}>
 <hashbrown::raw::RawTable<(alloc::boxed::Box<str>, sheetwrite_document::style::table::StyleId)>>::reserve_rehash::<hashbrown::map::make_hasher<alloc::boxed::Box<str>, sheetwrite_document::style::table::StyleId, rustc_hash::FxBuildHasher>::{closure#0}>
 <hashbrown::raw::RawTable<(alloc::string::String, eval::number_locale::NumberLocale)>>::reserve_rehash::<hashbrown::map::make_hasher<alloc::string::String, eval::number_locale::NumberLocale, rustc_hash::FxBuildHasher>::{closure#0}>
+<hashbrown::raw::RawTable<(calc::ast::NameId, ())>>::reserve_rehash::<hashbrown::map::make_hasher<calc::ast::NameId, (), rustc_hash::FxBuildHasher>::{closure#0}>
 <hashbrown::raw::RawTable<(formula_slots::FormulaId, formula_slots::TableUses)>>::reserve_rehash::<hashbrown::map::make_hasher<formula_slots::FormulaId, formula_slots::TableUses, rustc_hash::FxBuildHasher>::{closure#0}>
 <hashbrown::raw::RawTable<(sheet_handle::SheetHandle, ())>>::reserve_rehash::<hashbrown::map::make_hasher<sheet_handle::SheetHandle, (), rustc_hash::FxBuildHasher>::{closure#0}>
 <hashbrown::raw::RawTable<(sheet_handle::SheetHandle, alloc::vec::Vec<window::CondRule>)>>::reserve_rehash::<hashbrown::map::make_hasher<sheet_handle::SheetHandle, alloc::vec::Vec<window::CondRule>, rustc_hash::FxBuildHasher>::{closure#0}>
@@ -257,12 +270,16 @@
 <query::sort_keys::SortKeyBuilder>::rank
 <query::sort_keys::SortKeyBuilder>::rank::{closure#0}
 <query::sort_keys::SortKeyBuilder>::with_capacity
+<row_visibility::RowVisibility>::store
+<rustc_hash::FxBuildHasher as core::hash::BuildHasher>::hash_one::<&alloc::boxed::Box<str>>
 <rustc_hash::FxBuildHasher as core::hash::BuildHasher>::hash_one::<&alloc::string::String>
 <rustc_hash::FxBuildHasher as core::hash::BuildHasher>::hash_one::<&query::distinct::DistinctKey>
 <rustc_hash::FxBuildHasher as core::hash::BuildHasher>::hash_one::<&str>
 <sheet::SheetData>::finish_recompute
 <sheet::SheetData>::prepare_cell_write
 <sheet::SheetData>::shift_cells
+<sheetwrite_base::a1_notation::AreaEnd>::read
+<sheetwrite_base::area::Area as sheetwrite_document::record::Record>::read
 <sheetwrite_base::json::JsonReader>::enter_array
 <sheetwrite_base::json::JsonReader>::kind
 <sheetwrite_base::json::JsonReader>::next_item
@@ -275,6 +292,8 @@
 <sheetwrite_base::text_order::table::Reader>::number
 <sheetwrite_base::text_order::table::Table>::read
 <sheetwrite_base::text_order::table::Table>::set
+<sheetwrite_document::areas::Areas as sheetwrite_document::record::Record>::read
+<sheetwrite_document::areas::Areas>::new
 <sheetwrite_document::cell_block::BlockContent>::cell
 <sheetwrite_document::cell_block::BlockFormula>::text
 <sheetwrite_document::cell_block::BlockStyles>::columns
@@ -289,6 +308,7 @@
 <sheetwrite_document::cell_block::builder::CellBlockBuilder>::set_style
 <sheetwrite_document::cell_block::texts::Texts>::get
 <sheetwrite_document::document::Document>::change_after_move
+<sheetwrite_document::document::Document>::change_from_json_with
 <sheetwrite_document::document::Document>::change_tabs_and_objects
 <sheetwrite_document::document::Document>::changes_of_move
 <sheetwrite_document::document::Document>::check_sheet
@@ -302,12 +322,18 @@
 <sheetwrite_document::object::DocumentObject>::id
 <sheetwrite_document::object::DocumentObject>::object_type
 <sheetwrite_document::object::DocumentObject>::without_missing_sheets
+<sheetwrite_document::object::change::ObjectChanges as sheetwrite_document::record::Record>::read
+<sheetwrite_document::object::change::ObjectChanges as sheetwrite_document::record::Record>::write
 <sheetwrite_document::object::change::ObjectChanges>::joined_with
+<sheetwrite_document::object::change::ObjectChanges>::new
 <sheetwrite_document::object::change::ObjectChanges>::scopes
 <sheetwrite_document::object::change::ObjectKey>::is_in
 <sheetwrite_document::object::change::ObjectKey>::of
+<sheetwrite_document::object_type::ObjectType as sheetwrite_document::record::Record>::write
+<sheetwrite_document::object_type::ObjectType>::can_be_on
 <sheetwrite_document::objects::ObjectList>::place
 <sheetwrite_document::objects::Objects>::apply
+<sheetwrite_document::objects::Objects>::object
 <sheetwrite_document::objects::Objects>::place
 <sheetwrite_document::objects::Objects>::shared
 <sheetwrite_document::objects::Objects>::shift
@@ -322,6 +348,7 @@
 <sheetwrite_document::record::Input>::string
 <sheetwrite_document::record::Input>::whole_number::<u8>
 <sheetwrite_document::record::ObjectWriter>::close
+<sheetwrite_document::record::ObjectWriter>::field::<bool>
 <sheetwrite_document::record::ObjectWriter>::field::<core::option::Option<bool>>
 <sheetwrite_document::record::ObjectWriter>::field::<core::option::Option<sheetwrite_document::chart::Overlap>>
 <sheetwrite_document::record::ObjectWriter>::field::<core::option::Option<sheetwrite_document::line_settings::GroupDepth>>
@@ -362,6 +389,7 @@
 <sheetwrite_document::style::table::StyleTable>::add
 <sheetwrite_document::style::table::StyleTable>::get
 <sheetwrite_document::style::table::StyleTable>::plain
+<sheetwrite_document::style::table::StyleTable>::set_plain
 <sheetwrite_document::tabs::Tabs>::apply
 <sheetwrite_document::tabs::Tabs>::change
 <sheetwrite_document::tabs::Tabs>::tab
@@ -384,6 +412,8 @@
 <store::CellStore>::after_table_edit
 <store::CellStore>::area_at
 <store::CellStore>::begin_structural_edit
+<store::CellStore>::bind_formula_names::{closure#0}
+<store::CellStore>::bind_names
 <store::CellStore>::bind_names_awaiting_sheet
 <store::CellStore>::bind_pending_sheet_formulas
 <store::CellStore>::block_before
@@ -394,6 +424,7 @@
 <store::CellStore>::criteria_range
 <store::CellStore>::data_edge
 <store::CellStore>::data_edge::{closure#0}
+<store::CellStore>::data_edge_ordered::{closure#0}
 <store::CellStore>::dense_value_at
 <store::CellStore>::distinct_values_in_rows
 <store::CellStore>::eval_argument
@@ -402,6 +433,7 @@
 <store::CellStore>::eval_chain_family
 <store::CellStore>::eval_conditional_ast
 <store::CellStore>::eval_criteria_family
+<store::CellStore>::eval_defined_name_family
 <store::CellStore>::eval_formula_body
 <store::CellStore>::eval_func_family
 <store::CellStore>::eval_lookup_family
@@ -439,13 +471,16 @@
 <store::CellStore>::recompute_with_volatile_sheets
 <store::CellStore>::replace_cell_source
 <store::CellStore>::resolve_formula_ast
+<store::CellStore>::resolve_sheets
 <store::CellStore>::resolve_unbound_formula
+<store::CellStore>::resolve_unbound_formula::{closure#0}
 <store::CellStore>::run_formula
 <store::CellStore>::search_list
 <store::CellStore>::search_lookup_arg
 <store::CellStore>::search_table
 <store::CellStore>::selected_range
 <store::CellStore>::set_formula
+<store::CellStore>::set_row_visibility
 <store::CellStore>::settle_result
 <store::CellStore>::shift_lines
 <store::CellStore>::shift_pivots
@@ -465,13 +500,18 @@
 <store::lost_formulas::LostSources>::follow::<calc::structural::AxisEdit>
 <store::lost_formulas::MoveLosses>::cells
 <store::lost_formulas::MoveLosses>::names
+<store::names::NameScope>::range_family
+<store::names::NameScope>::read
 <store::names::NameTable>::id
+<store::names::NameTable>::insert
+<store::names::NameTable>::intern
 <store::names::NameTable>::settle
 <store::objects::WorkbookObjects>::change_tabs
 <store::objects::WorkbookObjects>::follow::{closure#0}
 <store::objects::WorkbookObjects>::name_sheet
 <store::tabs::Tabs>::add
 <store::tabs::Tabs>::admitted_name_key
+<store::tabs::Tabs>::called
 <store::tabs::Tabs>::rename
 <str>::replacen::<char>
 <str>::to_lowercase
@@ -482,6 +522,7 @@
 <types::FormulaEntry>::parsed_source
 <types::FormulaEntry>::source
 <types::ReadSet>::collect
+<types::ReadSet>::push_range
 <types::StringStorage>::intern
 <types::Value>::text::<alloc::string::String>
 <types::ast_contains_let as core::ops::function::FnMut<(&calc::ast::Ast,)>>::call_mut
@@ -524,6 +565,9 @@ alloc::str::join_generic_copy::<str, u8, alloc::string::String>
 alloc::vec::from_elem::<bool>
 calc::address::area
 calc::address::parse_a1
+calc::binding::bind_names_in
+calc::binding::bind_names_in::{closure#0}
+calc::binding::bind_sheet_refs
 calc::functions::func_profile
 calc::functions::lookup_func
 calc::functions::value_args
@@ -531,7 +575,9 @@ calc::lexer::ident_token
 calc::lexer::number_token
 calc::lexer::quoted_token
 calc::parser::binary_operator
+calc::parser::detached
 calc::parser::parse_body
+calc::parser::parse_name
 calc::parser::with_unary_steps
 calc::parser::workbook_name_key
 calc::relative::add_relative_reach
@@ -566,6 +612,7 @@ cellstore_captureSources
 cellstore_captureSourcesForRows
 cellstore_cellSnapshots
 cellstore_cellStyleId
+cellstore_changeObjects multivalue shim
 cellstore_changedStyles multivalue shim
 cellstore_circularReferences multivalue shim
 cellstore_circularRevision
@@ -574,6 +621,7 @@ cellstore_commitSources
 cellstore_compactStringStorage
 cellstore_currentRegion multivalue shim
 cellstore_dataEdge
+cellstore_dataEdgeOrdered
 cellstore_distinctValuesInRows
 cellstore_filterRows multivalue shim
 cellstore_findTextsFormats
@@ -603,7 +651,10 @@ cellstore_setColumnBlockPacked
 cellstore_setConditionalRules
 cellstore_setFormula
 cellstore_setFrozenLines
+cellstore_setNames multivalue shim
 cellstore_setNumber
+cellstore_setPlainStyle multivalue shim
+cellstore_setRowVisibility
 cellstore_setSheetName
 cellstore_setSparseBlock
 cellstore_setSpillBlockers
@@ -670,6 +721,7 @@ core::ptr::drop_glue::<sheetwrite_document::object::change::ObjectKey>
 core::ptr::drop_glue::<sheetwrite_document::style::Style>
 core::ptr::drop_glue::<spill::SpillState>
 core::ptr::drop_glue::<std::collections::hash::map::HashMap<(u32, u32), types::FormulaEntry, rustc_hash::FxBuildHasher>>
+core::ptr::drop_glue::<std::collections::hash::map::HashMap<alloc::boxed::Box<str>, calc::ast::NameId, rustc_hash::FxBuildHasher>>
 core::ptr::drop_glue::<std::collections::hash::map::HashMap<alloc::string::String, sheet_handle::SheetHandle, rustc_hash::FxBuildHasher>>
 core::ptr::drop_glue::<store::CellStore>
 core::ptr::drop_glue::<store::circular::Circular>
@@ -685,6 +737,7 @@ core::slice::sort::shared::pivot::median3_rec::<u128, <u128 as core::cmp::Partia
 core::slice::sort::shared::pivot::median3_rec::<u32, <[u32]>::sort_by<sorting::sort_indices_by::{closure#0}>::{closure#0}>
 core::slice::sort::shared::pivot::median3_rec::<u64, <u64 as core::cmp::PartialOrd>::lt>
 core::slice::sort::shared::smallsort::bidirectional_merge::<(types::AbsCellKey, formula_slots::FormulaId), <[(types::AbsCellKey, formula_slots::FormulaId)]>::sort_unstable_by_key<(sheet_handle::SheetHandle, u32, u32, formula_slots::FormulaId), sorting::sort_cell_formulas_column_major::{closure#0}>::{closure#0}>
+core::slice::sort::shared::smallsort::insert_tail::<&str, <&str as core::cmp::PartialOrd>::lt>
 core::slice::sort::shared::smallsort::insertion_sort_shift_left::<(types::CellRange, formula_slots::FormulaId), <(types::CellRange, formula_slots::FormulaId) as core::cmp::PartialOrd>::lt>
 core::slice::sort::shared::smallsort::insertion_sort_shift_left::<eval::dependency::RangeInterval, <[eval::dependency::RangeInterval]>::sort_unstable_by<eval::dependency::interval_order>::{closure#0}>
 core::slice::sort::shared::smallsort::insertion_sort_shift_left::<u64, <u64 as core::cmp::PartialOrd>::lt>
@@ -712,6 +765,9 @@ distinctcolumn_takeNumbers multivalue shim
 distinctcolumn_takeStyles multivalue shim
 distinctcolumn_takeTextJoined multivalue shim
 distinctcolumn_takeTextLengths multivalue shim
+eval::analysis::lambda::resolve::resolve_in
+eval::analysis::pivot_data::ast_calls_pivot_data
+eval::analysis::pivot_data::ast_calls_pivot_data::{closure#0}
 eval::areas::has_areas
 eval::array::produces::call_shape
 eval::array::produces::node_produces_array
@@ -740,7 +796,9 @@ eval::lookup::compare
 eval::lookup::search::find_match::<eval::lookup::ListView>
 eval::lookup::search::scan::<eval::lookup::ListView>
 eval::matrix::argument_range
+eval::matrix::name_reference_family
 eval::matrix::range_from_ast
+eval::needed_code::request_code_in
 eval::number_format::filled_left
 eval::number_format::format_number_shown
 eval::number_format::general_in_places
@@ -806,8 +864,13 @@ rangesnapshot_formulaOffsets multivalue shim
 rangesnapshot_formulaSources multivalue shim
 rangesnapshot_kinds multivalue shim
 rangesnapshot_styleIds multivalue shim
+requestCodeOf
 round
+row_visibility::parse_runs
 sheet::formula_error_at
+sheetwrite_base::a1_notation::read_written_area
+sheetwrite_base::a1_notation::write_area
+sheetwrite_base::a1_notation::write_area::{closure#0}
 sheetwrite_base::a1_notation::write_column_letters
 sheetwrite_base::excel_decimal::finite_decimal
 sheetwrite_base::sheet_name_key::sheet_name_key
@@ -816,6 +879,10 @@ sheetwrite_base::text_order::push_first_weight
 sheetwrite_base::text_order::push_text_key
 sheetwrite_document::cell_block::builder::blank_content
 sheetwrite_document::cell_block::builder::filled::<u32>
+sheetwrite_document::json_answers::write_changed_places
+sheetwrite_document::json_answers::write_changes
+sheetwrite_document::link::after_scheme
+sheetwrite_document::object::change::is_in_order
 sheetwrite_document::opening::counted_id
 sheetwrite_document::record::from_json_with::<sheetwrite_document::style::Style>
 sheetwrite_document::record::numbers::write_number
@@ -834,10 +901,21 @@ sorting::sort_u128
 sorting::sort_u64
 sourcesnapshot_formulaOffsets multivalue shim
 sourcesnapshot_formulaSources multivalue shim
+store::blocks::packed_error
+store::names::shapes::mark_uses
+store::names::shapes::mark_uses::{closure#0}
+store::names::shapes::name_facts
+store::names::size::read_size
+store::names::uses::is_positional
+store::names::uses::used_names
 store::prepare_rect_write
 store::sheets::check_sheet_size
 styleLook multivalue shim
 styleProblem multivalue shim
+types::any_with_names::<types::calls_spill_ref>
+types::any_with_names::<types::calls_spill_ref>::{closure#0}
+types::any_with_names::<types::calls_volatile>
+types::any_with_names::<types::calls_volatile>::{closure#0}
 types::ast_is_plain
 types::rewritten_reads
 undosteps_clear
