@@ -638,8 +638,9 @@
 /* ── Light theme ──────────────────────────────────────────────────────────
    White cells, the grey of a sheet's row and column heads, and one deep
    green for what is selected and what a reader can act on. Text on every surface clears 4.5:1; borders that mark a field
-   clear 3:1. */
-:root {
+   clear 3:1. `.sw-light` marks a part that keeps these colours in either theme. */
+:root,
+.sw-light {
   color-scheme: light;
 
   --sw-surface-0: #f7f8f7;

@@ -42,9 +42,11 @@ const SUPPORTED_LANGUAGES = new Set(["ts", "tsx", "vue", "svelte"]);
  */
 const GENERATED_LANGUAGES = new Set(["ts", "ts-member", "ts-type"]);
 /** An explanation's text column holds this many characters of code. */
-const SIGNATURE_WIDTH = 64;
+const SIGNATURE_WIDTH = 44;
 const MOST_PREVIEW_LINES = 16;
 const MEMBER_INDENT = /^ {2}/;
+/** An option or a prop on its own: `columns: readonly SimpleColumn[]`. */
+const BARE_OPTION = /^[a-z_$][\w$]*: /;
 const LOW_QUALITY_HOVER = /\bany\b|\/\*unresolved\*\//;
 const LEADING_KIND = /^\(([\w-]+)\)\s+/gm;
 const IMPORT_SUFFIX = /\nimport .*$/s;
@@ -149,7 +151,7 @@ function normalize_quick_info(raw: string): string {
 function renderable_signature(signature: string): string {
   const member = signature.match(MEMBER_PATH);
   if (member) return `interface ${member[1]} { ${member[2]}${member[3]}: ${member[4]} }`;
-  if (/^[a-z_$][\w$]*: /.test(signature)) return `let ${signature}`;
+  if (BARE_OPTION.test(signature)) return `let ${signature}`;
   return signature;
 }
 
@@ -257,13 +259,31 @@ function with_role_classes(nodes: readonly ElementContent[]): ElementContent[] {
   return output;
 }
 
+/** Takes the `let` away that `renderable_signature` put before an option. */
+function without_added_let(line: Element | undefined): void {
+  let rest = "let ";
+  while (line !== undefined && rest !== "") {
+    const [first] = line.children;
+    const text = first?.type === "element" ? first.children[0] : first;
+    if (text?.type !== "text") return;
+    const taken = text.value.slice(0, rest.length);
+    if (!rest.startsWith(taken)) return;
+    text.value = text.value.slice(taken.length);
+    rest = rest.slice(taken.length);
+    if (text.value === "") line.children.shift();
+  }
+}
+
 /**
- * The highlighted lines of a signature. A member stands in its interface only
- * so that the highlighter can read it; the lines around it and its indent go.
+ * The highlighted lines of a signature. A member stands in its interface, and
+ * an option behind a `let`, only so that the highlighter can read it; the
+ * lines around a member, its indent and that `let` go.
  */
-function code_line_contents(ast: Element, is_member: boolean): ElementContent[] {
+function code_line_contents(ast: Element, signature: string): ElementContent[] {
+  const is_member = MEMBER_PATH.test(signature);
   const all = selectAll(".ec-line > .code", ast);
   const lines = is_member ? all.slice(1, -1) : all;
+  if (BARE_OPTION.test(signature)) without_added_let(lines[0]);
   const output: ElementContent[] = [];
   for (const [index, line] of lines.entries()) {
     // Block lines use a newline placeholder; flattened code has separators below.
@@ -909,7 +929,10 @@ export function sheetwriteCodeNames(options: SheetwriteCodeHoverOptions) {
               });
               parts = {
                 note: codeNote(preview.signature, false).type,
-                signature: code_line_contents(rendered_signature.renderedGroupAst, false),
+                signature: code_line_contents(
+                  rendered_signature.renderedGroupAst,
+                  preview.signature,
+                ),
               };
               preview_parts.set(name, parts);
             }
@@ -1021,7 +1044,7 @@ export function sheetwriteCodeNames(options: SheetwriteCodeHoverOptions) {
                 need: short.need,
                 signature: code_line_contents(
                   rendered_signature.renderedGroupAst,
-                  MEMBER_PATH.test(accessible_signature),
+                  accessible_signature,
                 ),
                 docs: hover.docs ?? docs_from_member?.docs,
                 tags,

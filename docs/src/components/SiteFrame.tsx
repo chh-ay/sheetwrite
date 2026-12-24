@@ -51,8 +51,15 @@ export function SiteFrame(props: SiteFrameProps) {
         </div>
         <Show
           fallback={
-            <Show when={props.api !== undefined || outline().length >= MIN_OUTLINE_ENTRIES}>
-              <FormulaBar api={props.api} outline={outline()} />
+            <Show
+              fallback={
+                <Show when={props.api !== undefined || outline().length >= MIN_OUTLINE_ENTRIES}>
+                  <FormulaBar api={props.api} outline={outline()} />
+                </Show>
+              }
+              when={props.section === "home"}
+            >
+              <CellBar />
             </Show>
           }
           when={props.api?.find}
@@ -112,6 +119,31 @@ function FormulaBar(props: { readonly outline: readonly OutlineItem[]; readonly 
         </nav>
       </details>
     </Show>
+  );
+}
+
+/** The home page's formula bar: the cell that the reader chose in any of its sheets (home/home.ts). */
+function CellBar() {
+  return (
+    <div class="sw-formula-bar" data-pagefind-ignore>
+      <label class="sw-formula-bar__line">
+        <span class="sw-formula-bar__name" data-cell-name>
+          B9
+        </span>
+        <span aria-hidden="true" class="sw-formula-bar__fx">
+          fx
+        </span>
+        <span class="sw-visually-hidden">Content of the chosen cell</span>
+        <input
+          autocomplete="off"
+          class="sw-formula-bar__text"
+          data-cell-input
+          spellcheck={false}
+          type="text"
+          value="140"
+        />
+      </label>
+    </div>
   );
 }
 

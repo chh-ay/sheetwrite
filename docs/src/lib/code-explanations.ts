@@ -18,6 +18,9 @@ const NAME_SELECTOR = "[data-sw-explains]";
 const STORE_SELECTOR = "template.sw-code-explanations";
 const EXPLANATION_CLASS = "sw-code-explanation";
 const NOTED_ATTRIBUTE = "data-noted";
+/** Code with a place of its own for the type of the chosen name; its value is the name chosen first. */
+const BESIDE_SELECTOR = "[data-types-beside]";
+const PLACE_SELECTOR = "[data-type-place]";
 
 /** Time to cross the gap between two names without the note blinking. */
 const LEAVE_MS = 100;
@@ -91,6 +94,7 @@ function show_note(name: HTMLElement): void {
   hide_note();
   noted = name;
   name.setAttribute(NOTED_ATTRIBUTE, "");
+  if (name.closest(BESIDE_SELECTOR) !== null) return;
   const block = name.closest("pre");
   const text = name.ariaDescription;
   if (block === null || !text || name === opened?.name) return;
@@ -114,7 +118,34 @@ function explanation_of(name: HTMLElement): HTMLElement | undefined {
   return undefined;
 }
 
+/** Shows what `name` is in the place beside its code, where it stays until another name is chosen. */
+function choose_beside(name: HTMLElement, beside: Element): void {
+  const explanation = explanation_of(name);
+  if (explanation === undefined) return;
+  for (const other of beside.querySelectorAll(`${NAME_SELECTOR}[aria-expanded="true"]`)) {
+    other.setAttribute("aria-expanded", "false");
+  }
+  explanation.ariaLabel = name.textContent;
+  beside.querySelector(PLACE_SELECTOR)?.replaceChildren(explanation);
+  name.setAttribute("aria-expanded", "true");
+}
+
+/** Fills the places beside code on this page with the name that each one starts with. */
+export function showFirstTypes(): void {
+  for (const beside of document.querySelectorAll<HTMLElement>(BESIDE_SELECTOR)) {
+    const name = Array.from(beside.querySelectorAll<HTMLElement>(NAME_SELECTOR)).find(
+      (each) => each.textContent === beside.dataset.typesBeside,
+    );
+    if (name !== undefined) choose_beside(name, beside);
+  }
+}
+
 function toggle_explanation(name: HTMLElement): void {
+  const beside = name.closest(BESIDE_SELECTOR);
+  if (beside !== null) {
+    choose_beside(name, beside);
+    return;
+  }
   const was_open = opened?.name === name;
   const top_before = name.getBoundingClientRect().top;
   close_explanation();

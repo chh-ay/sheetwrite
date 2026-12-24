@@ -395,6 +395,7 @@ export function landingBenchPayload(
       commit: evidence.metadata.commit,
       timestamp: evidence.metadata.timestamp,
       browser: `Chromium ${evidence.metadata.browserVersion}`,
+      processor: evidence.metadata.cpu,
       rounds: evidence.metadata.rounds,
       engineVersions: {
         ...evidence.metadata.engineVersions,
