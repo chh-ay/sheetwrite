@@ -217,11 +217,11 @@ fn lines_move_like_before_and_undo_and_redo_lead_back_and_forth() {
 
         let mut redos = Vec::new();
         for (undo, before) in undos.iter().zip(&states).rev() {
-            redos.push(by_change.make_changes(undo.changes()).unwrap().undo);
+            redos.push(by_change.make_undo(undo).unwrap().undo);
             assert_eq!(&repeatable(&by_change), before, "undo in story {seed}");
         }
         for (redo, after) in redos.iter().rev().zip(&states[1..]) {
-            by_change.make_changes(redo.changes()).unwrap();
+            by_change.make_undo(redo).unwrap();
             assert_eq!(&repeatable(&by_change), after, "redo in story {seed}");
         }
     }
@@ -268,9 +268,9 @@ fn an_edit_of_cells_and_moves_is_undone_as_one_and_taken_back_whole() {
         } else {
             let made = steps.finish().unwrap();
             let after = repeatable(&store);
-            let redo = store.make_changes(made.undo.changes()).unwrap().undo;
+            let redo = store.make_undo(&made.undo).unwrap().undo;
             assert_eq!(repeatable(&store), before, "undo of story {seed}");
-            store.make_changes(redo.changes()).unwrap();
+            store.make_undo(&redo).unwrap();
             assert_eq!(repeatable(&store), after, "redo of story {seed}");
         }
     }
@@ -355,11 +355,11 @@ fn undo_and_redo_of_sorts_and_cuts_lead_back_and_forth() {
 
         let mut redos = Vec::new();
         for (undo, before) in undos.iter().zip(&states).rev() {
-            redos.push(store.make_changes(undo.changes()).unwrap().undo);
+            redos.push(store.make_undo(undo).unwrap().undo);
             assert_eq!(&repeatable(&store), before, "undo in story {seed}");
         }
         for (redo, after) in redos.iter().rev().zip(&states[1..]) {
-            store.make_changes(redo.changes()).unwrap();
+            store.make_undo(redo).unwrap();
             assert_eq!(&repeatable(&store), after, "redo in story {seed}");
         }
     }

@@ -83,9 +83,9 @@ fn steps_end_like_one_edit_after_the_other_and_have_one_undo() {
         let made = steps.finish().unwrap();
         assert_eq!(seen(&in_steps), seen(&one_by_one), "story {seed}");
 
-        let redo = in_steps.make_changes(made.undo.changes()).unwrap().undo;
+        let redo = in_steps.make_undo(&made.undo).unwrap().undo;
         assert_eq!(seen(&in_steps), before, "undo of story {seed}");
-        in_steps.make_changes(redo.changes()).unwrap();
+        in_steps.make_undo(&redo).unwrap();
         assert_eq!(seen(&in_steps), seen(&one_by_one), "redo of story {seed}");
     }
 }
@@ -251,9 +251,9 @@ fn blocked_count(store: &CellStore) -> usize {
 #[track_caller]
 fn check_undo_and_redo(store: &mut CellStore, undo: &Undo, shown_before: &[String]) {
     let shown = seen(store);
-    let redo = store.make_changes(undo.changes()).unwrap().undo;
+    let redo = store.make_undo(undo).unwrap().undo;
     assert_eq!(seen(store), shown_before, "undo");
-    store.make_changes(redo.changes()).unwrap();
+    store.make_undo(&redo).unwrap();
     assert_eq!(seen(store), shown, "redo");
 }
 
