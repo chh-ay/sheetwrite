@@ -12,10 +12,9 @@ A sheet needs two downloads: your app's JavaScript and Sheetwrite's engine, a We
 JavaScript asks for the engine, so by default the second download starts when the first has ended.
 A short script in the page's HTML starts both at the same time.
 
-**If you upgrade from 0.8, add it.** The engine of 0.9.0 is larger. In our measurement of a first
-visit ("Fast 4G", a slow processor), the first values came about 0.2 seconds later than with 0.8.1
-without the script, and about 0.1 seconds sooner with it. Later visits, with files from the cache,
-don't change.
+In our measurement of a first visit ("Fast 4G", a slow processor), the script brought the first values
+about 0.2 seconds forward. They came about 0.4 seconds sooner than with 0.8.1, and without the script
+about 0.2 seconds sooner. For later visits, with files from the cache, it makes no real difference.
 
 Add it to pages that show a sheet as soon as they open. A page that opens a sheet later, for example
 after a click, doesn't need it: it would download the engine for visitors who never open the sheet.
