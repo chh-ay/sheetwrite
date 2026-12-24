@@ -63,7 +63,7 @@ function mask_of(names) {
 }
 
 /**
- * @param {{ compile(name: string): Promise<WebAssembly.Module>, compileSync?(name: string): WebAssembly.Module }} source
+ * @param {{ compile(name: string): Promise<WebAssembly.Module>, compileSync(name: string): WebAssembly.Module }} source
  */
 export function createFamilyLoader(source) {
   /** @type {Map<string, WebAssembly.Module>} */
@@ -248,8 +248,6 @@ export function createFamilyLoader(source) {
 
   /** Compiles and installs `names` before returning: Node, tests and headless hosts. @param {readonly string[]} names */
   function preload_sync(names) {
-    if (source.compileSync === undefined)
-      throw new Error("Sheetwrite: this loader cannot compile synchronously");
     const arrived = with_requirements(names).filter((name) => !compiled.has(name));
     for (const name of arrived) fetched.set(name, source.compileSync(name));
     install_fetched();

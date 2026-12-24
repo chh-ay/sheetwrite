@@ -1,12 +1,12 @@
 import { createFamilyLoader, FAMILY_URLS } from "./families.mjs";
 import { createLoader, engineModulesOf } from "./loader-state.mjs";
 import { takePageDownload } from "./page-download.mjs";
-import init from "./pkg/sheetwrite_wasm.js";
 import {
   adoptPublishedModule,
   createInstance,
   engineUrl,
   setFamilyHook,
+  singleton,
 } from "./pkg/sheetwrite_wasm_factory.js";
 
 export * from "./pkg/sheetwrite_wasm.js";
@@ -45,7 +45,19 @@ async function compile_family(name) {
   return WebAssembly.compile(await response.arrayBuffer());
 }
 
-export const families = createFamilyLoader({ compile: compile_family });
+/** A browser can't fetch a file without waiting, so only a compiled engine that was handed over has it. @param {string} name */
+function compiled_family(name) {
+  const compiled = handed_over?.[name];
+  if (compiled !== undefined) return compiled;
+  throw new Error(
+    `Sheetwrite: the engine's file families/${name}.wasm isn't loaded. Await load() first, or pass the whole compiled engine ({ engine, families }).`,
+  );
+}
+
+export const families = createFamilyLoader({
+  compile: compile_family,
+  compileSync: compiled_family,
+});
 setFamilyHook(families.attach);
 
 /**
@@ -83,13 +95,15 @@ async function initialize_from(initialize, source) {
 
 const loader = createLoader(async (source) => {
   // The first call comes first: it hands over the rest of a compiled engine.
-  await Promise.all([initialize_from(init, source), families.load(["rest"])]);
+  await Promise.all([initialize_from(singleton.init, source), families.load(["rest"])]);
 });
 
 export const { load, isLoaded } = loader;
 
-/** Like `createEngine` with the compiled primary of a running engine, but at once. */
-export function createEngineFromModule(module) {
+/** Like `createEngine` with a compiled engine, but at once. */
+export function createEngineFromModule(source) {
+  const module = primary_source(source);
+  families.preloadSync(["rest"]);
   const engine = createInstance();
   engine.initSync({ module });
   return engine;

@@ -1,14 +1,10 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 
-import { CellStore, FAMILY_NAMES, families, initSync } from "../loader-node.mjs";
+import { createEngine } from "../loader-node.mjs";
 
 const ROWS = 2_048;
-families.preloadSync(FAMILY_NAMES);
-const wasm = initSync({
-  module: readFileSync(new URL("../pkg/sheetwrite_wasm_bg.wasm", import.meta.url)),
-});
-const store = new CellStore();
+const engine = await createEngine();
+const store = new engine.CellStore();
 
 try {
   const sheet = store.addSheet(2, ROWS);
@@ -20,9 +16,9 @@ try {
 
   // Linear memory cannot shrink, so its high-water mark includes temporary
   // dependency edges even after the depth check frees them.
-  const beforeBytes = wasm.memory.buffer.byteLength;
+  const beforeBytes = engine.getMemory().buffer.byteLength;
   store.recompute(sheet);
-  const afterBytes = wasm.memory.buffer.byteLength;
+  const afterBytes = engine.getMemory().buffer.byteLength;
   const first = store.getCell(sheet, 0, 1);
   const last = store.getCell(sheet, ROWS - 1, 1);
   try {

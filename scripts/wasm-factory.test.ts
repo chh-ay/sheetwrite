@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { generateWasmFactory } from "./wasm-factory.js";
+import { generateWasmFactory, withoutSyncStart } from "./wasm-factory.js";
 
 /** One empty function named `f`: type, function, code and name sections. */
 const NAMED_WASM = new Uint8Array([
@@ -70,8 +70,24 @@ describe("generateWasmFactory", () => {
   it("gives each instance the family placeholders and hands it to the family loader", async () => {
     const factory = await generated_factory(GLUE);
 
-    expect(factory.split("withFamilyPlaceholders(__wbg_get_imports())").length).toBe(3);
+    expect(factory.split("withFamilyPlaceholders(__wbg_get_imports(), ").length).toBe(3);
     expect(factory).toContain("wasm.__wbindgen_start();\n    familyHook?.(instance);");
+  });
+
+  it("takes the start in one call out of the types, and nothing else", () => {
+    const before = "export type InitInput = string;\n\n";
+    const sync = `export type SyncInitInput = BufferSource;
+
+/**
+ * Instantiates the given \`module\`.
+ */
+export function initSync(module: { module: SyncInitInput } | SyncInitInput): InitOutput;
+
+`;
+    const after =
+      "/**\n * Fetches it.\n */\nexport default function __wbg_init(): Promise<void>;\n";
+
+    expect(withoutSyncStart(before + sync + after)).toBe(before + after);
   });
 
   it("names the engine's address once, for the glue and the loader", async () => {

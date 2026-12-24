@@ -15,6 +15,7 @@ import {
   familyBits,
   familyManifest,
   manifestText,
+  readableName,
   REST,
   type FamilyRules,
 } from "./engine-family-manifest.js";
@@ -28,15 +29,22 @@ import {
   withFamilyCopies,
   withoutFamilyData,
 } from "./engine-family-modules.js";
-import { generateWasmFactory } from "./wasm-factory.js";
-import { assertEveryFunction, checkWasmFunctionSizes } from "./wasm-function-sizes.js";
+import { generateWasmFactory, withoutSyncStart } from "./wasm-factory.js";
+import {
+  assertEveryFunction,
+  checkWasmFunctionSizes,
+  namedFunctions,
+} from "./wasm-function-sizes.js";
 
 const EXPORT_PREFIX = "%";
 const IMPORT_NAMESPACE = "primary";
 const PLACEHOLDER_PREFIX = "placeholder";
 /** Vite puts a smaller file into the JavaScript as a `data:` URL, which `connect-src 'self'` blocks. */
 const MIN_MODULE_BYTES = 4096;
-const GLUE_FILES = ["sheetwrite_wasm.js", "sheetwrite_wasm.d.ts", "sheetwrite_wasm_bg.wasm.d.ts"];
+const GLUE_FILES = ["sheetwrite_wasm.js", "sheetwrite_wasm_bg.wasm.d.ts"];
+const GLUE_TYPES = "sheetwrite_wasm.d.ts";
+/** More recorded names than this share may not be gone from the engine: their code is in the second file. */
+const MAX_LOST_SHARE = 0.02;
 const ENGINE_FAMILIES_SOURCE = resolve(import.meta.dir, "../crates/engine/src/families.rs");
 
 function run(command: string[]): string {
@@ -240,6 +248,22 @@ async function check_declared_families(package_dir: string, rules: FamilyRules):
   }
 }
 
+/** Fails when Rust changes have renamed too much of the code that the first file should hold. */
+function assert_recorded_names(recorded: ReadonlySet<string>, engine: Uint8Array): void {
+  const names = new Set(namedFunctions(engine).functions.map(({ name }) => readableName(name)));
+  const lost = [...recorded].filter((name) => !names.has(name));
+  if (lost.length === 0) return;
+
+  const what = `${lost.length} of ${recorded.size} functions in recorded-functions.txt are gone from the engine, so their new code is in the second file and shows later: ${lost.slice(0, 10).join(", ")}`;
+  if (lost.length <= recorded.size * MAX_LOST_SHARE) {
+    process.stdout.write(`${what}\n`);
+    return;
+  }
+  throw new Error(
+    `${what}. The engine is built. Record again: bun run --filter @sheetwrite/core build && bun run record:engine, then build the engine again.`,
+  );
+}
+
 async function package_engine(package_dir: string): Promise<void> {
   const full = resolve(package_dir, "pkg-full");
   const pkg = resolve(package_dir, "pkg");
@@ -277,6 +301,8 @@ async function package_engine(package_dir: string): Promise<void> {
   await mkdir(resolve(pkg, "families"), { recursive: true });
   for (const file of GLUE_FILES) await copyFile(resolve(full, file), resolve(pkg, file));
   await writeFile(resolve(pkg, "sheetwrite_wasm_bg.wasm"), published.primary);
+  const types = await readFile(resolve(full, GLUE_TYPES), "utf8");
+  await writeFile(resolve(pkg, GLUE_TYPES), withoutSyncStart(types));
   await generateWasmFactory(package_dir, placeholders(published.primary));
 
   const primary = await readFile(resolve(pkg, "sheetwrite_wasm_bg.wasm"));
@@ -296,6 +322,8 @@ async function package_engine(package_dir: string): Promise<void> {
   await write_modules_entries(pkg, [...published.families.keys()]);
   await rm(work, { recursive: true, force: true });
   process.stdout.write(`Engine modules (${basename(resolve(package_dir))})\n${sizes.join("\n")}\n`);
+  // Last, because recording again needs the engine that this wrote.
+  assert_recorded_names(recorded, modules.full);
 }
 
 if (import.meta.main) {

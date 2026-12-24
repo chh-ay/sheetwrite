@@ -22,9 +22,9 @@ test("a real Grid loads the stats family on demand and evaluates the distributio
   // the standard normal cumulative probability P(1.0) is 0.841344746068543.
   const value = await page.locator("#formula-engine-value").textContent();
   expect(Number(value)).toBeCloseTo(0.841344746068543, 12);
-  // The primary module and the one family the formula needs, nothing else.
+  // The engine's two files and the one family the formula needs, nothing else.
   const families = wasm_paths.flatMap((path) => FAMILY_PATH.exec(path)?.[1] ?? []);
-  expect(families).toEqual(["stats"]);
+  expect(families.toSorted()).toEqual(["rest", "stats"]);
   expect(wasm_paths.filter((path) => FAMILY_PATH.exec(path) === null)).toHaveLength(1);
   await expect(page.locator('[aria-label="Distribution grid"] canvas')).toBeVisible();
 });

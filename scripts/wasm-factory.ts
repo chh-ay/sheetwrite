@@ -48,6 +48,17 @@ const ENGINE_URL = "new URL('sheetwrite_wasm_bg.wasm', import.meta.url)";
  * `placeholders` names, by import namespace, the functions the primary imports
  * in place of each family's functions until the family is instantiated.
  */
+/** wasm-bindgen's types without its start in one call, which can't bring the engine's second file. */
+export function withoutSyncStart(types: string): string {
+  const kept = types
+    .replace(/^export type SyncInitInput = [^;]*;\n+/m, "")
+    .replace(/^\/\*\*\n(?: \*.*\n)*? \*\/\nexport function initSync\([^;]*;\n+/m, "");
+  if (/initSync|SyncInitInput/.test(kept)) {
+    throw new Error("Unrecognized start in one call in wasm-bindgen's types");
+  }
+  return kept;
+}
+
 export async function generateWasmFactory(
   packageDirectory: string,
   placeholders: Readonly<Record<string, readonly string[]>> = {},
@@ -104,7 +115,9 @@ export async function generateWasmFactory(
   ) {
     throw new Error(`Unrecognized wasm-bindgen instantiation in ${glue_path}`);
   }
-  const exports = [...new Set([...declarations, "initSync"])];
+  // Only the loaders start an engine; the package's entry has no way to do it in one call,
+  // because the engine is in two files.
+  const exports = declarations.filter((name) => name !== "initSync");
   const memory_caches = [...source.matchAll(/^let (cached\w+Memory\d+) = null;/gm)].map(
     (match) => `${match[1]} = null;`,
   );
@@ -167,8 +180,11 @@ if (lazy) {
     wasm = lazyWasm;
 }
 
-return { ${exports.join(", ")}, init: __wbg_init, hasMissedCode: () => missedCode, getModule: () => { if (!wasmModule) throw new Error("Engine is not initialized or has been retired"); return wasmModule; }, getMemory: () => { if (!wasm) throw new Error("Engine is not initialized or has been retired"); return wasm.memory; }, retire: () => { ${retire} } };
+return { ${exports.join(", ")}, init: __wbg_init, initSync, hasMissedCode: () => missedCode, getModule: () => { if (!wasmModule) throw new Error("Engine is not initialized or has been retired"); return wasmModule; }, getMemory: () => { if (!wasm) throw new Error("Engine is not initialized or has been retired"); return wasm.memory; }, retire: () => { ${retire} } };
 }
+
+// The engine that the package's own exports use.
+export const singleton = createInstance(true);
 `,
   );
 
@@ -176,7 +192,7 @@ return { ${exports.join(", ")}, init: __wbg_init, hasMissedCode: () => missedCod
   // the glue implementation. Core uses independent instances from the same factory.
   await writeFile(
     glue_path,
-    `// Generated singleton loader; do not edit.\nimport { createInstance } from "./sheetwrite_wasm_factory.js";\nconst singleton = createInstance(true);\nexport const { ${exports.join(", ")} } = singleton;\nexport default singleton.init;\n`,
+    `// Generated singleton loader; do not edit.\nimport { singleton } from "./sheetwrite_wasm_factory.js";\nexport const { ${exports.join(", ")} } = singleton;\nexport default singleton.init;\n`,
   );
 }
 

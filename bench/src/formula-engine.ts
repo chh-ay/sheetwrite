@@ -78,7 +78,7 @@ export const engine: typeof WasmEngine =
     : await import(
         pathToFileURL(resolve(ENGINE_CHECKOUT, `packages/${ENGINE_PACKAGE}/loader-node.mjs`)).href
       );
-export const { CellStore, initSync } = engine;
+export const { CellStore } = engine;
 export type CellStore = InstanceType<WasmEngine.EngineInstance["CellStore"]>;
 
 /** The family loader of a split engine; older engines have none. */
@@ -88,10 +88,12 @@ if (families !== undefined) await engine.load();
 const resident_families =
   families === undefined ? [] : engine.FAMILY_NAMES.filter((name) => families.isResident(name));
 if (families !== undefined) {
+  // From 0.9.0 on, the engine's second file, `rest`, always loads with it.
+  const chosen = ["rest", ...(preloaded?.split(",") ?? [])];
   const expected =
     preloaded === undefined
       ? engine.FAMILY_NAMES
-      : engine.FAMILY_NAMES.filter((name) => preloaded.split(",").includes(name));
+      : engine.FAMILY_NAMES.filter((name) => chosen.includes(name));
   // A module that imported the engine before this one would have preloaded every family.
   if (resident_families.join() !== expected.join()) {
     throw new Error(

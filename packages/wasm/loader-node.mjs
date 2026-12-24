@@ -4,11 +4,11 @@ import { engineFile, familyFile } from "#engine-files";
 
 import { createFamilyLoader, FAMILY_BITS, FAMILY_NAMES } from "./families.mjs";
 import { createLoader, engineModulesOf } from "./loader-state.mjs";
-import init, { initSync } from "./pkg/sheetwrite_wasm.js";
 import {
   adoptPublishedModule,
   createInstance,
   setFamilyHook,
+  singleton,
 } from "./pkg/sheetwrite_wasm_factory.js";
 
 export * from "./pkg/sheetwrite_wasm.js";
@@ -58,23 +58,26 @@ const loader = createLoader(async (source) => {
   if (modules !== undefined) handed_over = modules.families;
   families.preloadSync(preloaded_families);
   if (modules !== undefined) {
-    initSync({ module: modules.engine });
+    singleton.initSync({ module: modules.engine });
     return;
   }
   if (source !== undefined) {
-    await init({ module_or_path: source });
+    await singleton.init({ module_or_path: source });
     return;
   }
 
-  initSync({ module: read_bundled_engine() });
+  singleton.initSync({ module: read_bundled_engine() });
 });
 
 export const { load, isLoaded } = loader;
 
-/** Like `createEngine` with the compiled primary of a running engine, but at once. */
-export function createEngineFromModule(module) {
+/** Like `createEngine` with a compiled engine, but at once. */
+export function createEngineFromModule(source) {
+  const modules = engineModulesOf(source);
+  if (modules !== undefined) handed_over = modules.families;
+  families.preloadSync(preloaded_families);
   const engine = createInstance();
-  engine.initSync({ module });
+  engine.initSync({ module: modules?.engine ?? source });
   return engine;
 }
 
