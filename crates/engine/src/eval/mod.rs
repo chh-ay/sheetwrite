@@ -1122,7 +1122,7 @@ impl CellStore {
                             // One calculated error counts as given directly, not as read
                             // from a cell.
                             let is_one = matrix.cell_count() == 1;
-                            let pushed = matrix.try_each(|value| match value {
+                            let pushed = matrix.try_each(&mut |value| match value {
                                 Value::Error(error) if !keeps_errors => Err(error),
                                 Value::Error(_) if is_one => values.push_scalar(value),
                                 Value::Error(_)
@@ -1434,7 +1434,7 @@ impl CellStore {
         let matrix = RangeView::clipped(self, range, at.depth)?.materialize(size, pass)?;
         values.reserve(size.cells())?;
         let keeps_errors = values.keeps_errors();
-        matrix.try_each(|value| match value {
+        matrix.try_each(&mut |value| match value {
             Value::Error(error) if !keeps_errors => Err(error),
             Value::Error(_) | Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => {
                 values.push_range(value)

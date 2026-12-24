@@ -135,7 +135,7 @@ impl Slot {
         Self::Array {
             rows: matrix.rows,
             columns: matrix.columns,
-            values: matrix.values().collect(),
+            values: matrix.written_out().into(),
             source,
         }
     }

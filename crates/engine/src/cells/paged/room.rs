@@ -8,6 +8,11 @@ impl PagedStorage {
         (self.clean.len() - self.free_clean.len()) * self.chunk_rows
     }
 
+    /// The column after the last one that ever had a page or calculated block.
+    pub(in crate::cells) fn columns_end(&self) -> usize {
+        self.pages.columns.len().max(self.calculated.columns.len())
+    }
+
     /// The row after the last page or calculated block of `column`. A local
     /// sheet holds nothing from there on.
     pub(in crate::cells) fn pages_end(&self, column: usize) -> usize {

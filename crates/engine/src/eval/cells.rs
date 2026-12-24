@@ -13,7 +13,6 @@ use super::shape::Extent;
 use column::Column;
 use short::ShortValues;
 use stored::StoredCells;
-use values::Values;
 
 mod build;
 mod column;
@@ -44,6 +43,7 @@ pub(super) use few::Few;
 pub(super) use part::cut_groups;
 pub(super) use part::RowGroup;
 pub(super) use part::ValueList;
+pub(super) use values::EachValue;
 
 /// The most rows of a block, a power of two.
 pub(super) const BLOCK_ROWS: usize = 1 << BLOCK_SHIFT;
@@ -180,7 +180,7 @@ pub(super) enum Rows<'c> {
 
 impl Rows<'_> {
     /// How many columns there are before the last one repeats.
-    fn distinct_columns(self) -> usize {
+    pub(super) fn distinct_columns(self) -> usize {
         match self {
             Self::Each(columns) => columns.distinct_count(),
             Self::Same(values) => values.len(),
@@ -338,7 +338,7 @@ impl<'a> Cells<'a> {
             return self;
         }
 
-        let values: Vec<Value> = self.values().collect();
+        let values = self.written_out();
         Cells::short(self.size, values.into())
     }
 
@@ -391,11 +391,6 @@ impl<'a> Cells<'a> {
             }
             Body::Stored { .. } | Body::Long(_) => self.run_from(row).rows.value(0, column),
         }
-    }
-
-    /// Every value, row by row, the repeated ones each time.
-    pub(super) fn values(&self) -> Values<'_> {
-        Values::of(self)
     }
 
     /// All rows from the first to the last.

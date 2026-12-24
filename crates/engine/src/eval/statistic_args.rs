@@ -422,7 +422,7 @@ impl Reader<'_> {
         let size = self.read_size.of_range(self.store, area, stored)?;
         if size != stored {
             let matrix = view.materialize(size, pass)?;
-            self.push_matrix_values(matrix.values())?;
+            self.push_matrix_values(matrix.written_out().into_iter())?;
             return Ok(matrix.into_first());
         }
         let cells = (rows as u64).saturating_mul(columns as u64);
@@ -541,7 +541,7 @@ impl Reader<'_> {
                     Err(error) => return self.lone_error(error),
                 };
                 matrix.validate_copies(2)?;
-                self.push_matrix_values(matrix.values())?;
+                self.push_matrix_values(matrix.written_out().into_iter())?;
                 return Ok(matrix.value(0, 0));
             }
         }

@@ -604,7 +604,7 @@ impl CellStore {
         if self.reads_values_in_place(name.expression, sheet) {
             return self.eval_array(name.expression, sheet, pass, depth);
         }
-        let shared = self.shared_let_array(name, sheet, pass, depth)?;
+        let shared = self.shared_let_array_family(name, sheet, pass, depth)?;
         Some(shared.and_then(|array| T::shared(array.rows, array.columns, &array.values)))
     }
 
@@ -619,7 +619,7 @@ impl CellStore {
     /// Apart from the generic dispatch, so that each result form does not
     /// carry a copy of it.
     #[inline(never)]
-    fn shared_let_array(
+    fn shared_let_array_family(
         &self,
         name: LetUse<'_>,
         sheet: SheetHandle,
@@ -639,7 +639,7 @@ impl CellStore {
             .map(|matrix| SharedArray {
                 rows: matrix.rows,
                 columns: matrix.columns,
-                values: matrix.values().collect(),
+                values: matrix.written_out().into(),
             });
         if let Some(kept) = pass.results.kept_let_binding_mut(name.slot, owner) {
             kept.array = Some(array.clone());

@@ -188,7 +188,7 @@ fn push_data(
         (_, Argument::Reference(reference)) => push_reference(&reference, options, context, values),
         (Form::Array, Argument::Array(matrix)) => {
             values.reserve(matrix.cell_count())?;
-            for value in matrix.values() {
+            for value in matrix.written_out() {
                 values.push_range(options.kept(value))?;
             }
             values.finish_arg_with_missing(matrix.rows, matrix.columns, false)

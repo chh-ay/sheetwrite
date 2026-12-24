@@ -39,6 +39,27 @@ impl CellStorage {
         }
     }
 
+    /// [`Self::held_end`] for `columns`: their end without those that hold
+    /// nothing in `rows`.
+    pub(crate) fn held_columns_end(&self, columns: Range<usize>, rows: Range<usize>) -> usize {
+        let last = match &self.paged {
+            Some(paged) if !paged.local => return columns.end,
+            Some(paged) => columns.end.min(paged.columns_end()).max(columns.start),
+            None => columns.end,
+        };
+        let is_held = |column: usize| {
+            if let Some(paged) = &self.paged {
+                return paged.pages_end(column) > rows.start;
+            }
+
+            let kinds = &self.kind[self.index(rows.start, column)..self.index(rows.end, column)];
+            kinds.iter().any(|&kind| kind != KIND_EMPTY)
+        };
+        (columns.start..last)
+            .rfind(|&column| is_held(column))
+            .map_or(columns.start, |column| column + 1)
+    }
+
     /// How many cells of a sheet without edits have a value of their own or a style. What a formula
     /// or pivot shows doesn't count.
     pub(crate) fn count_set(&self) -> usize {

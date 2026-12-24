@@ -8,7 +8,7 @@ use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{CellKey, CellRange, FormulaError, FormulaResult, Value};
 
-use super::cells::Cells;
+use super::cells::{Cells, EachValue};
 use super::place::{placed_cell, placed_range};
 use super::shape::Extent;
 use super::{range_view, EvalPass};
@@ -99,17 +99,13 @@ impl EvalMatrix {
         }
     }
 
-    /// Every value, row by row. The rows that repeat are given again each time,
-    /// so a function that can use [`Cells::runs`] is faster with that.
-    pub(super) fn values(&self) -> impl Iterator<Item = Value> + '_ {
-        self.cells.values()
+    /// [`Cells::written_out`].
+    pub(super) fn written_out(&self) -> Vec<Value> {
+        self.cells.written_out()
     }
 
     /// [`Cells::try_each`].
-    pub(super) fn try_each(
-        &self,
-        each: impl FnMut(Value) -> FormulaResult<()>,
-    ) -> FormulaResult<()> {
+    pub(super) fn try_each(&self, each: &mut EachValue<'_>) -> FormulaResult<()> {
         self.cells.try_each(each)
     }
 }
@@ -157,7 +153,7 @@ impl EvalMatrix {
     pub(super) fn into_node(self) -> Ast {
         Ast::Array(Box::new(ArrayLiteral {
             columns: u32_from_usize(self.columns),
-            values: self.values().collect(),
+            values: self.written_out().into(),
         }))
     }
 }
@@ -587,7 +583,7 @@ impl CellStore {
         if calculation.waits() {
             return Err(FormulaError::Loading);
         }
-        matrix.map(|found| found.values().collect())
+        matrix.map(|found| found.written_out())
     }
 
     pub(super) fn eval_matrix_arg(

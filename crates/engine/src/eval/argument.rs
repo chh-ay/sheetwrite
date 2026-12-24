@@ -273,14 +273,12 @@ impl CellStore {
 
         Some(match returned {
             Argument::Value(value) => list.push_value(value, false).map(|()| Extent::CELL),
-            Argument::Array(matrix) => {
-                matrix
-                    .try_each(|value| list.push_value(value, true))
-                    .map(|()| Extent {
-                        rows: matrix.rows,
-                        columns: matrix.columns,
-                    })
-            }
+            Argument::Array(matrix) => matrix
+                .try_each(&mut |value| list.push_value(value, true))
+                .map(|()| Extent {
+                    rows: matrix.rows,
+                    columns: matrix.columns,
+                }),
             Argument::Reference(Reference::Range(area)) => {
                 list.push_area(area, at.depth, self, pass)
             }

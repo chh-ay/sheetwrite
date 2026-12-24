@@ -160,7 +160,7 @@ impl Context<'_, '_> {
         let matrix = self.matrix(ast)?;
         let mut delimiters = Vec::new();
         let mut bytes = 0usize;
-        for value in matrix.values() {
+        for value in matrix.written_out() {
             let delimiter = text_from_value(&value)?.into_owned();
             bytes = bytes
                 .checked_add(delimiter.len())

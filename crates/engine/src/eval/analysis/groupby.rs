@@ -696,7 +696,7 @@ fn sort_codes(
         return Err(FormulaError::Value);
     }
     let mut codes = Vec::with_capacity(matrix.cell_count());
-    for value in matrix.values() {
+    for value in matrix.written_out() {
         let number = number_from_value(&value)?;
         if number.fract() != 0.0 || number == 0.0 || number.abs() > (fields + values) as f64 {
             return Err(FormulaError::Value);

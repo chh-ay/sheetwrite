@@ -305,7 +305,7 @@ impl CellStore {
             | Ast::Chain(..)
                 if ast_produces_array(ast, pass.shapes(self.name_scope(sheet))) =>
             {
-                self.eval_operator_array(ast, sheet, pass, depth + 1)
+                self.eval_operator_array_family(ast, sheet, pass, depth + 1)
             }
             Ast::Func(Func::AnchorArray, arguments, _) => {
                 let range = self.spill_reference(arguments, sheet);
@@ -418,26 +418,26 @@ impl CellStore {
             }
             Ast::Func(Func::Filter, arguments, _) => {
                 return Some(
-                    self.eval_filter(arguments, sheet, pass, depth + 1)
+                    self.eval_filter_family(arguments, sheet, pass, depth + 1)
                         .and_then(T::rows),
                 )
             }
             Ast::Func(Func::Sort, arguments, _) => {
                 return Some(
-                    self.eval_sort(arguments, sheet, pass, depth + 1)
+                    self.eval_sort_family(arguments, sheet, pass, depth + 1)
                         .and_then(T::rows),
                 )
             }
             Ast::Func(Func::Unique, arguments, _) => {
                 return Some(
-                    self.eval_unique(arguments, sheet, pass, depth + 1)
+                    self.eval_unique_family(arguments, sheet, pass, depth + 1)
                         .and_then(T::rows),
                 )
             }
             Ast::Func(func @ (Func::Take | Func::Drop), arguments, _) => {
                 let Some(lifted) = self.eval_lifted_family(ast, sheet, pass, depth + 1) else {
                     return Some(
-                        self.eval_cut(*func, arguments, EvalAt::new(sheet, depth + 1), pass)
+                        self.eval_cut_family(*func, arguments, EvalAt::new(sheet, depth + 1), pass)
                             .and_then(T::rows),
                     );
                 };
@@ -446,18 +446,28 @@ impl CellStore {
             }
             Ast::Func(Func::ChooseCols, arguments, _) => {
                 return Some(
-                    self.eval_choose_axis(arguments, false, EvalAt::new(sheet, depth + 1), pass)
-                        .and_then(T::rows),
+                    self.eval_choose_axis_family(
+                        arguments,
+                        false,
+                        EvalAt::new(sheet, depth + 1),
+                        pass,
+                    )
+                    .and_then(T::rows),
                 )
             }
             Ast::Func(Func::ChooseRows, arguments, _) => {
                 return Some(
-                    self.eval_choose_axis(arguments, true, EvalAt::new(sheet, depth + 1), pass)
-                        .and_then(T::rows),
+                    self.eval_choose_axis_family(
+                        arguments,
+                        true,
+                        EvalAt::new(sheet, depth + 1),
+                        pass,
+                    )
+                    .and_then(T::rows),
                 )
             }
             Ast::Func(Func::Transpose, arguments, _) => {
-                self.eval_transpose(arguments, sheet, pass, depth + 1)
+                self.eval_transpose_family(arguments, sheet, pass, depth + 1)
             }
             Ast::Func(Func::TrimRange, arguments, _) => self
                 .eval_lifted_family(ast, sheet, pass, depth + 1)
@@ -474,7 +484,7 @@ impl CellStore {
             }
             Ast::Func(Func::Sequence, arguments, _) => self
                 .eval_lifted_family(ast, sheet, pass, depth + 1)
-                .unwrap_or_else(|| self.eval_sequence(arguments, sheet, pass, depth + 1)),
+                .unwrap_or_else(|| self.eval_sequence_family(arguments, sheet, pass, depth + 1)),
             // Out of line; `eval_branches_family` says why.
             Ast::Func(
                 Func::If | Func::IfError | Func::IfNa | Func::Ifs | Func::Switch | Func::Choose,
@@ -600,7 +610,8 @@ impl CellStore {
         bool_from_value(&self.scalar_array_arg(ast, at.sheet, pass, at.depth + 1))
     }
 
-    fn eval_filter(
+    #[inline(never)]
+    fn eval_filter_family(
         &self,
         arguments: &[Ast],
         sheet: SheetHandle,
@@ -631,7 +642,7 @@ impl CellStore {
         } else {
             let mut lines = Vec::with_capacity(include.cell_count());
             let mut line = 0;
-            include.try_each(|value| {
+            include.try_each(&mut |value| {
                 let is_kept = bool_from_value(&value)?;
                 lines.extend(is_kept.then(|| RowGroup::one(line)));
                 line += 1;
@@ -659,7 +670,8 @@ impl CellStore {
         Ok(array.with_columns(&columns))
     }
 
-    fn eval_sort(
+    #[inline(never)]
+    fn eval_sort_family(
         &self,
         arguments: &[Ast],
         sheet: SheetHandle,
@@ -712,7 +724,7 @@ impl CellStore {
         if let (ValueRows::Matrix(matrix), [key], None, false) =
             (&array, sort_keys.as_slice(), &groups, by_col)
         {
-            matrix.cells().try_each_in_column(key.line, |value| {
+            matrix.cells().try_each_in_column(key.line, &mut |value| {
                 key_values.push(value);
                 Ok(())
             })?;
@@ -743,7 +755,8 @@ impl CellStore {
         Ok(array.with_columns(&columns))
     }
 
-    fn eval_unique(
+    #[inline(never)]
+    fn eval_unique_family(
         &self,
         arguments: &[Ast],
         sheet: SheetHandle,
@@ -793,7 +806,7 @@ impl CellStore {
             reader.value(first_row(row), column).unwrap_or(Value::Blank)
         };
         if let (ValueRows::Matrix(matrix), None, false) = (&array, &groups, by_col) {
-            matrix.try_each(|value| {
+            matrix.try_each(&mut |value| {
                 listed.push(value);
                 Ok(())
             })?;
@@ -831,7 +844,7 @@ impl CellStore {
         Ok(array.with_columns(&retained))
     }
     #[inline(never)]
-    fn eval_transpose(
+    fn eval_transpose_family(
         &self,
         arguments: &[Ast],
         sheet: SheetHandle,
@@ -856,7 +869,8 @@ impl CellStore {
         Ok(EvalMatrix::new(source.columns, source.rows, values))
     }
 
-    pub(super) fn eval_sequence(
+    #[inline(never)]
+    pub(super) fn eval_sequence_family(
         &self,
         arguments: &[Ast],
         sheet: SheetHandle,
@@ -915,7 +929,8 @@ impl CellStore {
     }
 
     /// `func` is TAKE or DROP.
-    pub(super) fn eval_cut(
+    #[inline(never)]
+    pub(super) fn eval_cut_family(
         &self,
         func: Func,
         arguments: &[Ast],
@@ -948,7 +963,7 @@ impl CellStore {
     }
 
     #[inline(never)]
-    fn eval_choose_axis(
+    fn eval_choose_axis_family(
         &self,
         arguments: &[Ast],
         rows_axis: bool,
@@ -1041,16 +1056,6 @@ pub(super) trait ArrayResult: Sized {
 
 impl CellStore {
     #[inline(never)]
-    fn calculate_matrix_family(
-        &self,
-        ast: &Ast,
-        at: EvalAt,
-        pass: &mut EvalPass<'_>,
-    ) -> Option<Result<EvalMatrix, FormulaError>> {
-        self.calculate_array(ast, at, pass)
-    }
-
-    #[inline(never)]
     fn calculate_rows_family(
         &self,
         ast: &Ast,
@@ -1068,7 +1073,9 @@ impl ArrayResult for EvalMatrix {
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> Option<Result<Self, FormulaError>> {
-        store.calculate_matrix_family(ast, at, pass)
+        // Calculated as rows, so that the dispatch is compiled once.
+        let calculated = store.calculate_rows_family(ast, at, pass)?;
+        Some(calculated.and_then(Self::rows))
     }
     fn computed(matrix: Self) -> Result<Self, FormulaError> {
         matrix.validate_copies(1)?;

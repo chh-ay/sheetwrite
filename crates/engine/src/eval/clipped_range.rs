@@ -15,12 +15,13 @@ use crate::types::{CellRange, FormulaError, Value};
 
 use super::shape::Extent;
 
-/// The rows that a range may have before the search for its last filled one is
-/// worth it.
-const SEARCHED_FROM: usize = 1024;
+/// The rows and columns that a range may have before the search for the last
+/// filled ones is worth it.
+const SEARCHED_ROWS: usize = 1024;
+const SEARCHED_COLUMNS: usize = 64;
 
 /// A written range cut to what its sheet holds: to its size, and a long range
-/// also to the last row that isn't empty.
+/// also to the last row and column that aren't empty.
 #[derive(Clone, Copy)]
 pub(super) struct ClippedRange {
     pub(super) row_start: usize,
@@ -55,19 +56,30 @@ impl ClippedRange {
         let row_end = usize_from_u32(range.row_end).min(data.cells.row_count() - 1);
         let col_end = usize_from_u32(range.col_end).min(data.cells.n_cols() - 1);
         let mut rows = row_end - row_start + 1;
-        if rows > SEARCHED_FROM && store.unstored_cells_are_empty(range.sheet) {
-            let held_end = data
-                .cells
-                .held_end(col_start..col_end + 1, row_start..row_end + 1);
-            // Never one row: a function may read a single cell in another way.
-            rows = (held_end - row_start).max(2);
+        let mut columns = col_end - col_start + 1;
+        let is_long = rows > SEARCHED_ROWS || columns > SEARCHED_COLUMNS;
+        if is_long && store.unstored_cells_are_empty(range.sheet) {
+            let in_rows = row_start..row_end + 1;
+            let mut in_columns = col_start..col_end + 1;
+            // Never one row or column: a function may read a single cell in
+            // another way.
+            if columns > SEARCHED_COLUMNS {
+                in_columns.end = data
+                    .cells
+                    .held_columns_end(in_columns.clone(), in_rows.clone())
+                    .max(col_start + 2);
+                columns = in_columns.len();
+            }
+            if rows > SEARCHED_ROWS {
+                rows = (data.cells.held_end(in_columns, in_rows) - row_start).max(2);
+            }
         }
 
         Ok(Self {
             row_start,
             col_start,
             rows,
-            columns: col_end - col_start + 1,
+            columns,
             is_past_edge: false,
         })
     }

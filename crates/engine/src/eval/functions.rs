@@ -711,6 +711,24 @@ enum ReductionKind {
     CountA,
 }
 
+/// `sum` with `number` added `times` times, rounded as one addition after the
+/// other rounds. Whole numbers are added in one step, as far as they are exact.
+pub(super) fn repeated_sum(sum: f64, number: f64, times: usize) -> f64 {
+    const EXACT: f64 = (1_u64 << f64::MANTISSA_DIGITS) as f64;
+    if number == 0.0 {
+        return sum;
+    }
+
+    let together = number * times as f64;
+    let total = sum + together;
+    let is_whole = sum.fract() == 0.0 && number.fract() == 0.0;
+    if is_whole && sum.abs().max(together.abs()).max(total.abs()) <= EXACT {
+        return total;
+    }
+
+    (0..times).fold(sum, |added, _| added + number)
+}
+
 /// A running fold for [`ReductionKind`], fed one value at a time. It mirrors
 /// the accumulator path's error order and empty-input results, so a streamed
 /// range and a materialized one answer the same. It keeps no values, so it
@@ -810,17 +828,13 @@ impl ReductionFold {
         value: &Value,
         times: usize,
     ) -> Result<(), FormulaError> {
-        // Adding one after the other rounds as Excel does; only zeros and what
-        // isn't a number can be taken together.
-        let is_added = matches!(value, Value::Number(number) if *number != 0.0)
-            && matches!(self.kind, ReductionKind::Sum | ReductionKind::Average);
-        if is_added {
-            return (0..times).try_for_each(|_| self.push(value));
-        }
-
         let before = self.count;
         self.push(value)?;
-        self.count = before + (self.count - before) * times as u64;
+        let counted = self.count - before;
+        self.count = before + counted * times as u64;
+        if let (Value::Number(number), 1) = (value, counted) {
+            self.sum = repeated_sum(self.sum, *number, times - 1);
+        }
         Ok(())
     }
 

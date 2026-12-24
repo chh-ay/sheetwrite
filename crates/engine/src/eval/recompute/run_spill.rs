@@ -161,7 +161,11 @@ impl CellStore {
         // that block the spill.
         let circular = Value::Error(FormulaError::Circular);
         result.and_then(|matrix| {
-            if matrix.values().any(|value| value == circular) {
+            if matrix
+                .written_out()
+                .into_iter()
+                .any(|value| value == circular)
+            {
                 Err(FormulaError::Circular)
             } else {
                 Ok(matrix)
@@ -202,14 +206,13 @@ impl CellStore {
         };
 
         bound.refuse_too_large()?;
-        // It fits nowhere, so it isn't worth a calculation or a part of the budget.
-        if bound
-            .known()
-            .is_some_and(|size| size.columns > SPILL_MAX_COLS)
-        {
-            return Err(FormulaError::Spill);
-        }
-        let charged = bound.cells().unwrap_or(1);
+        // An array wider than a sheet never spills, so it takes no part of the
+        // budget. It is calculated, because an error in an argument comes first.
+        let is_too_wide = |columns: usize| columns > SPILL_MAX_COLS;
+        let charged = match bound.known() {
+            Some(size) if is_too_wide(size.columns) => 0,
+            Some(_) | None => bound.cells().unwrap_or(1),
+        };
         let work_before = pass.results.waves().spill_work;
         let work = dynamic_recompute_within_limit(work_before, charged).ok_or(FormulaError::Num)?;
         let _origin = FormulaOriginGuard::push(key.local());
@@ -234,6 +237,9 @@ impl CellStore {
             }
             Ok(matrix)
         });
+        if matches!(&evaluated, Ok(matrix) if is_too_wide(matrix.columns)) {
+            return Err(FormulaError::Spill);
+        }
         let uncharged = match &evaluated {
             Ok(matrix) => {
                 debug_assert!(

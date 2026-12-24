@@ -182,7 +182,8 @@ pub(super) fn lifts(func: Func, arguments: &[Ast], shapes: Shapes<'_>) -> bool {
 
 /// Whether `func` is N or T and its argument may be a reference, of which they
 /// read the first cell: `N(A1:A3)` is one number, and `N(+A1:A3)` a list (both
-/// verified in Excel 16.0.20625).
+/// verified in Excel 16.0.20625). ROW and COLUMN give numbers, no reference:
+/// `SUM(N(ROW(A1:A3)))` is 6.
 pub(super) const fn reads_first_cell(func: Func, arguments: &[Ast]) -> bool {
     matches!(func, Func::ToNumber | Func::ToText)
         && !matches!(
@@ -193,6 +194,7 @@ pub(super) const fn reads_first_cell(func: Func, arguments: &[Ast]) -> bool {
                 | Ast::Pos(..)
                 | Ast::Percent(..)
                 | Ast::Chain(..)
+                | Ast::Func(Func::Row | Func::Column, ..)
                 | Ast::Array(_)]
         )
 }
@@ -646,10 +648,12 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
     ) -> Result<EvalMatrix, FormulaError> {
         let id = match func {
-            Func::Sequence => return self.eval_sequence(element, at.sheet, pass, at.depth + 1),
+            Func::Sequence => {
+                return self.eval_sequence_family(element, at.sheet, pass, at.depth + 1)
+            }
             Func::Take | Func::Drop => {
                 return self
-                    .eval_cut(func, element, at.deeper(), pass)
+                    .eval_cut_family(func, element, at.deeper(), pass)
                     .map(ValueRows::into_matrix)
             }
             Func::TrimRange => {

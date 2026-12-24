@@ -32,7 +32,7 @@ impl CustomArgument {
 
     /// Every value, row by row.
     pub fn values(&self) -> impl Iterator<Item = Value> + '_ {
-        self.block.values()
+        self.block.written_out().into_iter()
     }
 }
 
@@ -244,7 +244,8 @@ impl CellStore {
                 EvalMatrix::new(1, 1, vec![self.eval_ast(argument, sheet, pass, depth + 1)])
             };
             let error = block
-                .values()
+                .written_out()
+                .into_iter()
                 .find(|value| matches!(value, Value::Error(_)));
             if let Some(found) = error {
                 return found;

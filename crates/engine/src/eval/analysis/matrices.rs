@@ -79,7 +79,7 @@ impl Context<'_, '_> {
             .eval_matrix_arg(ast, self.sheet, self.pass, self.depth + 1)?;
         let mut numbers = Vec::new();
         numbers.try_reserve_exact(matrix.cell_count())?;
-        matrix.try_each(|value| {
+        matrix.try_each(&mut |value| {
             numbers.push(strict_number(&value)?);
             Ok(())
         })?;

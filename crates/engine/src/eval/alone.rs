@@ -102,7 +102,7 @@ impl CellStore {
             return fits.then(|| "shows #SPILL!, but nothing is in its way".to_owned());
         }
 
-        let mut values = matrix.values().enumerate();
+        let mut values = matrix.written_out().into_iter().enumerate();
         values.find_map(|(at, value)| {
             let (down, right) = place_in(&matrix, at);
             let shows = shown(self, sheet, row + down, column + right);

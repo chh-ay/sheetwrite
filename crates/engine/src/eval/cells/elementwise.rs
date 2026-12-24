@@ -152,6 +152,7 @@ impl<'c> Part<'c> {
             Some(rows) if column < self.columns => Element {
                 rows: rows.column(column),
                 is_one_row: self.is_one_row,
+                is_outside: false,
             },
             _ => Element::OUTSIDE,
         }
@@ -163,6 +164,9 @@ impl<'c> Part<'c> {
 pub(in crate::eval) struct Element<'c> {
     rows: RowsOfColumn<'c>,
     is_one_row: bool,
+    /// The operand is smaller than the result and has nothing here. Read as a
+    /// value it is `#N/A`.
+    is_outside: bool,
 }
 
 /// One column of an operand that holds only numbers.
@@ -183,13 +187,25 @@ impl Numbers<'_> {
 }
 
 impl<'c> Element<'c> {
-    const OUTSIDE: Self = Self::one(RowsOfColumn::Cells(ColumnRows::Same(&OUTSIDE)));
+    const OUTSIDE: Self = Self {
+        is_outside: true,
+        ..Self::one(RowsOfColumn::Cells(ColumnRows::Same(&OUTSIDE)))
+    };
+
+    /// `value` in every row, or a place outside the operand.
+    #[inline]
+    fn shown(value: Option<&'c Value>) -> Self {
+        value.map_or(Self::OUTSIDE, |held| {
+            Self::one(RowsOfColumn::Cells(ColumnRows::Same(held)))
+        })
+    }
 
     /// The first of `rows`, wherever the result is.
     const fn one(rows: RowsOfColumn<'c>) -> Self {
         Self {
             rows,
             is_one_row: true,
+            is_outside: false,
         }
     }
     fn numbers(self, reads_booleans: bool) -> Option<Numbers<'c>> {
@@ -274,7 +290,7 @@ impl<F: Fn(f64, f64) -> Value> NumberRule for OfNumbers<F> {
 
         for (row, in_row) in values.chunks_exact_mut(columns).enumerate() {
             for (column, value) in in_row.iter_mut().enumerate() {
-                *value = result(value, other.values.at(row, column));
+                *value = result(value, other.values.value(row, column));
             }
         }
     }
@@ -318,20 +334,31 @@ impl<'c> ShortOperand<'c> {
     /// The operand's values in a result of `size`.
     pub(in crate::eval) fn stretched(self, size: Extent) -> Cells<'static> {
         let all = (0..size.rows)
-            .flat_map(|row| (0..size.columns).map(move |column| self.at(row, column).clone()));
+            .flat_map(|row| (0..size.columns).map(move |column| self.value(row, column).clone()));
         Cells::from_rows(size, all.collect())
+    }
+
+    #[inline]
+    fn value(self, row: usize, column: usize) -> &'c Value {
+        self.at(row, column).unwrap_or(&OUTSIDE)
+    }
+
+    /// Whether the operand has a value for each cell of a result of `size`.
+    pub(in crate::eval) const fn covers(self, size: Extent) -> bool {
+        (self.size.rows == 1 || self.size.rows == size.rows)
+            && (self.size.columns == 1 || self.size.columns == size.columns)
     }
 
     /// One row or column repeats; outside a smaller array there is no value.
     #[inline]
-    const fn at(self, row: usize, column: usize) -> &'c Value {
+    const fn at(self, row: usize, column: usize) -> Option<&'c Value> {
         let Extent { rows, columns } = self.size;
         let own_row = if rows == 1 { 0 } else { row };
         let own_column = if columns == 1 { 0 } else { column };
         if own_row < rows && own_column < columns {
-            &self.values[own_row * columns + own_column]
+            Some(&self.values[own_row * columns + own_column])
         } else {
-            &OUTSIDE
+            None
         }
     }
 }
@@ -380,7 +407,10 @@ impl Elements<'_, '_> {
     /// The value of operand `index`; empty for one that wasn't given.
     #[inline]
     pub(in crate::eval) fn value(&self, index: usize) -> Value {
-        let Some(&Element { rows, is_one_row }) = self.columns.get(index) else {
+        let Some(&Element {
+            rows, is_one_row, ..
+        }) = self.columns.get(index)
+        else {
             return Value::Blank;
         };
         if matches!(rows, RowsOfColumn::Counting(_)) && !is_one_row {
@@ -388,6 +418,11 @@ impl Elements<'_, '_> {
         }
 
         rows.value(if is_one_row { 0 } else { self.row })
+    }
+
+    /// Whether an operand is smaller than the result and has nothing here.
+    pub(in crate::eval) fn has_outside(&self) -> bool {
+        self.columns.iter().any(|element| element.is_outside)
     }
 
     /// Whether operand `index` is a number that counts up from row to row.
@@ -526,8 +561,7 @@ fn calculate_short(
     short_cells(size, |row, column| {
         if let Some(lists) = &short {
             for (element, list) in elements.iter_mut().zip(lists) {
-                *element =
-                    Element::one(RowsOfColumn::Cells(ColumnRows::Same(list.at(row, column))));
+                *element = Element::shown(list.at(row, column));
             }
         } else {
             for (element, operand) in elements.iter_mut().zip(operands) {

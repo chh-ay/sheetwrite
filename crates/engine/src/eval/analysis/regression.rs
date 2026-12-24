@@ -396,7 +396,8 @@ pub(crate) fn evaluate_array(
 
 fn numeric_values(matrix: &EvalMatrix) -> Result<Vec<f64>, FormulaError> {
     matrix
-        .values()
+        .written_out()
+        .into_iter()
         .filter_map(|value| match value {
             Value::Number(number) => Some(Ok(number)),
             Value::Error(error) => Some(Err(error)),
@@ -444,7 +445,8 @@ fn frequency(
         return Err(error);
     }
     let bins: Vec<f64> = bins_matrix
-        .values()
+        .written_out()
+        .into_iter()
         .filter_map(|value| match value {
             Value::Number(number) => Some(number),
             Value::Text(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => None,
@@ -502,7 +504,7 @@ fn modes(
         if matrix.cell_count() == 1 && matches!(matrix.value(0, 0), Value::Blank) {
             return Err(FormulaError::Value);
         }
-        for value in matrix.values() {
+        for value in matrix.written_out() {
             if let Some(number) = aggregate_number(&value, true)? {
                 // -0 and 0 are the same value.
                 numbers.push(number + 0.0);
@@ -685,7 +687,7 @@ impl CenteredData {
     ) -> Result<Self, FormulaError> {
         let mut responses = Vec::with_capacity(layout.observations);
         let mut columns = vec![Vec::with_capacity(layout.observations); layout.predictors];
-        for (observation, y_value) in y_matrix.values().enumerate() {
+        for (observation, y_value) in y_matrix.written_out().into_iter().enumerate() {
             let response = strict_number(&y_value)?;
             if options.is_exponential && response <= 0.0 {
                 return Err(FormulaError::Num);

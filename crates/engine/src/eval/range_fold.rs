@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use super::areas::has_areas;
 use super::argument::{ArgumentList, ArgumentSlot};
-use super::cells::{Cells, ColumnRows, Rows};
+use super::cells::{Cells, ColumnRows, Rows, Run};
 use super::clipped_range::ClippedRange;
 use super::functions::{treats_cell_as_reference, ReductionFold};
 use super::preview_limits::{self, RangeRead};
@@ -351,12 +351,24 @@ impl ReductionFold {
                     self.push_column(held.column(0), run.count)?;
                 }
                 Rows::Each(_) | Rows::Same(_) | Rows::Counting(_) => {
-                    let shown: Vec<_> = (0..columns).map(|index| run.rows.column(index)).collect();
-                    (0..run.count)
-                        .flat_map(|row| shown.iter().map(move |column| column.value(row)))
-                        .try_for_each(|value| self.push(&value))?;
+                    self.push_rows(run, columns)?;
                 }
             }
+        }
+        Ok(())
+    }
+
+    /// Folds the rows of `run`, `columns` in each. `1:100` has 16,384 columns, of
+    /// which only the filled ones differ; the last of them stands for the rest.
+    fn push_rows(&mut self, run: Run<'_>, columns: usize) -> FormulaResult<()> {
+        let differing = run.rows.distinct_columns().min(columns);
+        let last = differing - 1;
+        let shown: Vec<_> = (0..differing).map(|index| run.rows.column(index)).collect();
+        for row in 0..run.count {
+            for column in &shown[..last] {
+                self.push(&column.value(row))?;
+            }
+            self.push_repeated(&shown[last].value(row), columns - last)?;
         }
         Ok(())
     }

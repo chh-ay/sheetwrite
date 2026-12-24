@@ -497,6 +497,7 @@ impl<'a> RangeView<'a> {
     /// The view as an array of `size`, empty where the sheet stores no cell.
     /// Fails with `#NUM!` when the values and their stored text exceed the array
     /// byte budget, and with `#GETTING_DATA` when any cell isn't loaded.
+    #[inline(never)]
     pub(super) fn materialize(
         &self,
         size: Extent,

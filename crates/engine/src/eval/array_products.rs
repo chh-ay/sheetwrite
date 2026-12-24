@@ -3,6 +3,7 @@
 
 use super::areas::has_areas;
 use super::cells::{Cells, ColumnRows, Rows, RowsOfColumn, Run};
+use super::functions::repeated_sum;
 use super::matrix::{written_range, EvalMatrix};
 use super::shape::Extent;
 use super::{produces_array_with, EvalAt, EvalPass};
@@ -90,11 +91,17 @@ fn first_error(cells: &Cells<'_>) -> Option<FormulaError> {
         }
     };
     let columns = cells.size().columns;
-    let has_errors = cells
-        .runs()
-        .any(|run| (0..columns).any(|index| may_have_errors(run.rows.column(index))));
+    let has_errors = cells.runs().any(|run| {
+        let differing = run.rows.distinct_columns().min(columns);
+        (0..differing).any(|index| may_have_errors(run.rows.column(index)))
+    });
     has_errors
-        .then(|| cells.values().find_map(|value| error_of(&value)))
+        .then(|| {
+            cells
+                .written_out()
+                .into_iter()
+                .find_map(|value| error_of(&value))
+        })
         .flatten()
 }
 
@@ -161,17 +168,38 @@ fn short_total(lists: &[&[Value]], count: usize) -> f64 {
 }
 
 /// `total` and the products of `size.rows` rows of each run, item by item: the
-/// order decides how the sum rounds.
-fn add_products(mut total: f64, runs: &[Run<'_>], size: Extent) -> f64 {
-    let factors: Vec<RowsOfColumn<'_>> = (0..size.columns)
+/// order decides how the sum rounds. The last column that differs stands for
+/// those after it.
+fn add_products(total: f64, runs: &[Run<'_>], size: Extent) -> f64 {
+    let differing = runs
+        .iter()
+        .map(|run| run.rows.distinct_columns())
+        .max()
+        .map_or(1, |columns| columns.min(size.columns));
+    let last = differing - 1;
+    let factors: Vec<RowsOfColumn<'_>> = (0..differing)
         .flat_map(|column| runs.iter().map(move |run| run.rows.column(column)))
         .collect();
-    for row in 0..size.rows {
-        for item in factors.chunks_exact(runs.len()) {
-            total += item.iter().map(|&rows| factor(rows, row)).product::<f64>();
-        }
+    let row_total = |before: f64, row: usize| {
+        let products = factors
+            .chunks_exact(runs.len())
+            .map(|item| item.iter().map(|&rows| factor(rows, row)).product::<f64>());
+        products.enumerate().fold(before, |sum, (column, product)| {
+            let times = if column == last {
+                size.columns - last
+            } else {
+                1
+            };
+            repeated_sum(sum, product, times)
+        })
+    };
+
+    // The empty rest of a whole column adds a million times nothing.
+    let is_one_row = |run: &Run<'_>| matches!(run.rows, Rows::Same(_) | Rows::Empty);
+    if runs.iter().all(is_one_row) && row_total(0.0, 0) == 0.0 && row_total(1.0, 0) == 1.0 {
+        return total;
     }
-    total
+    (0..size.rows).fold(total, row_total)
 }
 
 /// The number at `row`. What isn't a number counts as 0.

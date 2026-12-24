@@ -740,7 +740,8 @@ impl CellStore {
         let lookup = self.table_lookup(call.func, call.args, at, pass)?;
         let found = self.search_table(&lookup, call.args.get(3), at, pass)?;
         let values = numbers
-            .values()
+            .written_out()
+            .into_iter()
             .map(|number| {
                 let whole = position_arg(&number).ok().ok_or(FormulaError::Ref)?;
                 lookup.value(self, whole, found)
@@ -1034,7 +1035,7 @@ impl CellStore {
 
         let rows = matrix.rows;
         let columns = matrix.columns;
-        let values = matrix.values().collect();
+        let values = matrix.written_out();
         let computed = WrittenShape {
             rows,
             columns,
