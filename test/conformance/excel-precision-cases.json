@@ -4785,12 +4785,7 @@
       "excel": {
         "type": "number",
         "value": -1.963351707292562e-10
-      },
-      "sheetwrite": {
-        "type": "number",
-        "value": -2.955990386421429e-18
-      },
-      "reason": "financial-iteration"
+      }
     },
     {
       "subject": {
@@ -4802,12 +4797,7 @@
       "excel": {
         "type": "number",
         "value": 0.005850253376759637
-      },
-      "sheetwrite": {
-        "type": "number",
-        "value": 0.005850253376759661
-      },
-      "reason": "financial-iteration"
+      }
     },
     {
       "subject": {
@@ -4831,12 +4821,7 @@
       "excel": {
         "type": "number",
         "value": -0.28778801311799057
-      },
-      "sheetwrite": {
-        "type": "number",
-        "value": -0.2877880131180892
-      },
-      "reason": "financial-iteration"
+      }
     },
     {
       "subject": {
@@ -4863,7 +4848,7 @@
       },
       "sheetwrite": {
         "type": "number",
-        "value": -1.7047774564010932e-17
+        "value": -1.5817978263700191e-9
       },
       "reason": "financial-iteration"
     },
@@ -4877,12 +4862,7 @@
       "excel": {
         "type": "number",
         "value": -1.7291650632818369e-9
-      },
-      "sheetwrite": {
-        "type": "number",
-        "value": 1.574725733829023e-17
-      },
-      "reason": "financial-iteration"
+      }
     },
     {
       "subject": {
@@ -4894,12 +4874,7 @@
       "excel": {
         "type": "error",
         "error": "#NUM!"
-      },
-      "sheetwrite": {
-        "type": "number",
-        "value": 2.1453579419783928e-5
-      },
-      "reason": "financial-iteration"
+      }
     },
     {
       "subject": {
@@ -4911,12 +4886,7 @@
       "excel": {
         "type": "number",
         "value": -6.718535751025569e-9
-      },
-      "sheetwrite": {
-        "type": "number",
-        "value": 6.944034293746847e-17
-      },
-      "reason": "financial-iteration"
+      }
     },
     {
       "subject": {
@@ -4928,12 +4898,7 @@
       "excel": {
         "type": "error",
         "error": "#NUM!"
-      },
-      "sheetwrite": {
-        "type": "number",
-        "value": 0.007701472488202037
-      },
-      "reason": "financial-iteration"
+      }
     },
     {
       "subject": {
