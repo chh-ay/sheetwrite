@@ -101,7 +101,7 @@ class CellStore
     openMerges: (sheet: number, start: number, areas: Uint32Array | number[]) => boolean;
     openNotes: (sheet: number, start: number, cells: Uint32Array | number[], texts: string, shown: Uint32Array | number[]) => boolean;
     pagedStats: (sheet: number) => Float64Array;
-    paintedStylesAsJson: (numbers: Uint32Array | number[], theme?: string | null) => string;
+    paintedStylesAsJson: (numbers: Uint32Array | number[], theme: Uint32Array | number[]) => string;
     permuteRows: (sheet: number, start_row: number, start_col: number, columns: number, order: Uint32Array | number[], takes_spills_apart: boolean) => number;
     permuteRowsLosses: (sheet: number, start_row: number, start_col: number, columns: number, order: Uint32Array | number[]) => Uint32Array;
     persistedCellData: (sheet: number) => Float64Array;
@@ -457,8 +457,6 @@ interface InitOutput
     readonly cellstore_pagedStats: (a: number, b: number) => [number,
       number];
     readonly cellstore_paintedStylesAsJson: (a: number, b: number, c: number, d: number, e: number) => [number,
-      number,
-      number,
       number];
     readonly cellstore_permuteRows: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => number;
     readonly cellstore_permuteRowsLosses: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number,
@@ -1175,7 +1173,7 @@ function setSparseCells
   (store: Pick<WasmExports.CellStore, "setSparseBlock">, sheet: number, cells: SparseCellBlock): number
 
 function styleLook
-  (style: string, theme?: string | null): string
+  (style: string, theme: Uint32Array | number[]): string
 
 function styleProblem
   (style: string): string

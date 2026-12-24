@@ -65,6 +65,7 @@ const STORE_EDGES: Readonly<Record<string, readonly string[]>> = {
     "../types/document.ts",
     // The images a saved copy keeps: those some picture shows.
     "../types/picture.ts",
+    "../types/style.ts",
     "window-reader.ts",
   ],
   // How sort keys reach the engine's sortRowsMulti, shared by the range sort and the view sort.

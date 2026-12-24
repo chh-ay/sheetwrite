@@ -37,7 +37,7 @@ interface EditorFieldMetrics {
 }
 
 /** Null when the line height is not a length (`normal`). */
-function readEditorFieldMetrics(field: HTMLTextAreaElement): EditorFieldMetrics | null {
+function read_editor_field_metrics(field: HTMLTextAreaElement): EditorFieldMetrics | null {
   const style = getComputedStyle(field);
   const line_height = Number.parseFloat(style.lineHeight);
   if (!Number.isFinite(line_height)) return null;
@@ -53,15 +53,15 @@ function readEditorFieldMetrics(field: HTMLTextAreaElement): EditorFieldMetrics 
 
 /**
  * The height that shows `lines` explicit lines, up to eight, and never less
- * than `minimumHeight`. Past eight lines the field scrolls.
+ * than `minimum_height`. Past eight lines the field scrolls.
  */
-function editorTextareaHeight(
+function editor_textarea_height(
   lines: number,
-  minimumHeight: number,
+  minimum_height: number,
   metrics: EditorFieldMetrics,
 ): number {
   return Math.max(
-    minimumHeight,
+    minimum_height,
     Math.min(MAX_VISIBLE_EDITOR_LINES, lines) * metrics.lineHeight + metrics.inset,
   );
 }
@@ -73,9 +73,9 @@ function editorTextareaHeight(
  * field's CSS min-height keeps it at least one control high.
  */
 export function sizeEditorTextarea(field: HTMLTextAreaElement): void {
-  const metrics = readEditorFieldMetrics(field);
+  const metrics = read_editor_field_metrics(field);
   if (metrics === null) return;
-  const height = editorTextareaHeight(editorLineCount(field.value), 0, metrics);
+  const height = editor_textarea_height(editorLineCount(field.value), 0, metrics);
   field.style.height = `${height}px`;
   // Classic scrollbars consume a line's space; overlay scrollbars do not.
   const scrollbar_height = field.offsetHeight - field.clientHeight - metrics.borders;
@@ -87,13 +87,13 @@ export function sizeEditorTextarea(field: HTMLTextAreaElement): void {
  * and up to eight before it scrolls.
  */
 export function sizeWrappedTextarea(field: HTMLTextAreaElement, minimumLines: number): void {
-  const metrics = readEditorFieldMetrics(field);
+  const metrics = read_editor_field_metrics(field);
   if (metrics === null) return;
 
-  const minimum_height = editorTextareaHeight(minimumLines, 0, metrics);
+  const minimum_height = editor_textarea_height(minimumLines, 0, metrics);
   field.style.height = `${minimum_height}px`;
 
   const padding = metrics.inset - metrics.borders;
   const lines = Math.round((field.scrollHeight - padding) / metrics.lineHeight);
-  field.style.height = `${editorTextareaHeight(lines, minimum_height, metrics)}px`;
+  field.style.height = `${editor_textarea_height(lines, minimum_height, metrics)}px`;
 }
