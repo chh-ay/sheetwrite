@@ -257,7 +257,9 @@ fn made_both_ways(theirs: &[Change], mine: &[Vec<Change>], texts: [&str; 3]) -> 
             let moves_columns = earlier.iter().any(is_column_move);
             let passed = PassedEdit::new(change, earlier, &formulas).unwrap();
             let is_dropped = passed.left.is_empty() && change.iter().any(is_cut_or_sort);
-            dropped = dropped.or(is_dropped.then_some(index));
+            if is_dropped && dropped.is_none() {
+                dropped = Some(index);
+            }
             if moves_columns {
                 let count = sorted_column_count(&passed.left);
                 sorted_along += count.saturating_sub(sorted_column_count(change));
@@ -424,8 +426,8 @@ fn each_column_of_a_sort_is_sorted_once_wherever_others_move_it() {
                     let moved: Vec<_> = columns.names.drain(from..from + width).collect();
                     columns.names.splice(to..to, moved);
                     // A move to the same place puts nothing between.
-                    let landed = if to == from { to..to } else { to..to + width };
-                    columns.sort_along(landed);
+                    let landed_count = width * usize::from(to != from);
+                    columns.sort_along(to..to + landed_count);
                     LineShift::Move(LineMove::new(lines, index(to)).unwrap())
                 }
             };

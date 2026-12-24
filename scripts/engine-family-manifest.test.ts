@@ -14,7 +14,6 @@ const RULES: FamilyRules = {
 /** The families that the engine asks for before it calls them. */
 const ASKED = new Set(Object.keys(RULES));
 
-
 /** A call graph as `wasm-opt --print-call-graph` writes it. */
 function call_graph(
   nodes: { exported?: string[]; defined?: string[]; table?: string[] },
