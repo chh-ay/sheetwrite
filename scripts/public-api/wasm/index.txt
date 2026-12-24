@@ -275,6 +275,7 @@ type EngineInstance
   export type EngineInstance = Omit<typeof WasmExports, "default"> & {
     getModule(): WebAssembly.Module;
     getMemory(): WebAssembly.Memory;
+    hasMissedCode(): boolean;
     retire(): void;
   };
 
@@ -1163,6 +1164,12 @@ function setColumnBlockCells
 
 function setSparseCells
   (store: Pick<WasmExports.CellStore, "setSparseBlock">, sheet: number, cells: SparseCellBlock): number
+
+function startEngine
+  (source?: EngineSource | WebAssembly.Module): Promise<{
+    readonly engine: EngineInstance;
+    complete(): Promise<void>;
+  }>
 
 function styleLook
   (style: string, theme: Uint32Array | number[]): string

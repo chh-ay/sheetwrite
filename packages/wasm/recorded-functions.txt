@@ -52,6 +52,7 @@
 <alloc::rc::Rc<wasm_bindgen::__rt::WasmRefCell<sheetwrite_wasm::range_snapshots::RangeSnapshot>>>::drop_slow
 <alloc::rc::Rc<wasm_bindgen::__rt::WasmRefCell<sheetwrite_wasm::range_snapshots::SourceSnapshot>>>::drop_slow
 <alloc::rc::Rc<wasm_bindgen::__rt::WasmRefCell<sheetwrite_wasm::searching_and_sorting::DistinctColumn>>>::drop_slow
+<alloc::rc::Rc<wasm_bindgen::__rt::WasmRefCell<sheetwrite_wasm::undo_steps::UndoSteps>>>::drop_slow
 <alloc::string::String as core::clone::Clone>::clone
 <alloc::string::String as core::fmt::Display>::fmt
 <alloc::string::String as core::fmt::Write>::write_char
@@ -203,6 +204,7 @@
 <eval::wildcard::Wildcard>::parse_with
 <f64 as core::fmt::Display>::fmt
 <f64 as core::str::traits::FromStr>::from_str
+<float_text::Big>::mul_pow
 <float_text::Scaled>::of
 <formula_slots::FormulaBits>::grow_to
 <formula_slots::FormulaResults>::clear
@@ -511,6 +513,7 @@ __wbg_distinctcolumn_free
 __wbg_lostformulas_free
 __wbg_rangesnapshot_free
 __wbg_sourcesnapshot_free
+__wbg_undosteps_free
 __wbg_windowview_free
 __wbindgen_free
 __wbindgen_malloc
@@ -557,6 +560,7 @@ cellstore_addSheet multivalue shim
 cellstore_admitSourceRange
 cellstore_beginHistoryStep
 cellstore_beginMutation
+cellstore_beginPageLoad
 cellstore_captureRange
 cellstore_captureSources
 cellstore_captureSourcesForRows
@@ -585,6 +589,7 @@ cellstore_pagedStats multivalue shim
 cellstore_paintedStylesAsJson multivalue shim
 cellstore_permuteRows
 cellstore_permuteRowsLosses multivalue shim
+cellstore_persistedCellData multivalue shim
 cellstore_poolStrings multivalue shim
 cellstore_rangeStyleIds multivalue shim
 cellstore_readsRowVisibility
@@ -608,10 +613,12 @@ cellstore_snapshotNumbers multivalue shim
 cellstore_snapshotTexts multivalue shim
 cellstore_sortRowsMulti multivalue shim
 cellstore_storedCellsAtMost
+cellstore_stringPoolEpoch
 cellstore_styleNumber multivalue shim
 cellstore_stylesAsJson multivalue shim
 cellstore_takeMovedObjects multivalue shim
 cellstore_takeSpillHolderChanges multivalue shim
+cellstore_wasmCommittedBytes
 checkFormulaSyntax
 core::fmt::write
 core::iter::adapters::try_process::<core::iter::adapters::map::Map<core::slice::iter::Iter<[calc::ast::Ast; 2usize]>, <store::CellStore>::criteria_pairs::{closure#0}>, (eval::criteria::CriteriaRange, eval::criteria::Criterion), core::result::Result<!, sheetwrite_base::cell_error::CellError>, <core::result::Result<eval::cells::few::Few<(eval::criteria::CriteriaRange, eval::criteria::Criterion)>, sheetwrite_base::cell_error::CellError> as core::iter::traits::collect::FromIterator<core::result::Result<(eval::criteria::CriteriaRange, eval::criteria::Criterion), sheetwrite_base::cell_error::CellError>>>::from_iter<core::iter::adapters::map::Map<core::slice::iter::Iter<[calc::ast::Ast; 2usize]>, <store::CellStore>::criteria_pairs::{closure#0}>>::{closure#0}, eval::cells::few::Few<(eval::criteria::CriteriaRange, eval::criteria::Criterion)>>
@@ -626,6 +633,7 @@ core::ptr::drop_glue::<alloc::vec::Vec<core::option::Option<query::sort_keys::Cu
 core::ptr::drop_glue::<alloc::vec::Vec<eval::unfinished::HostCall>>
 core::ptr::drop_glue::<alloc::vec::Vec<sheetwrite_document::object::DocumentObject>>
 core::ptr::drop_glue::<alloc::vec::Vec<sheetwrite_document::tabs::TabChange>>
+core::ptr::drop_glue::<alloc::vec::Vec<sheetwrite_document::undo_steps::Step>>
 core::ptr::drop_glue::<calc::ast::Ast>
 core::ptr::drop_glue::<calc::lexer::Cursor>
 core::ptr::drop_glue::<calc::template::Templates>
@@ -673,6 +681,7 @@ core::ptr::drop_glue::<types::Value>
 core::slice::memchr::memchr_aligned
 core::slice::memchr::memrchr_aligned
 core::slice::sort::shared::pivot::median3_rec::<(types::AbsCellKey, formula_slots::FormulaId), <[(types::AbsCellKey, formula_slots::FormulaId)]>::sort_unstable_by_key<(sheet_handle::SheetHandle, u32, u32, formula_slots::FormulaId), sorting::sort_cell_formulas_column_major::{closure#0}>::{closure#0}>
+core::slice::sort::shared::pivot::median3_rec::<(usize, usize), <(usize, usize) as core::cmp::PartialOrd>::lt>
 core::slice::sort::shared::pivot::median3_rec::<u128, <u128 as core::cmp::PartialOrd>::lt>
 core::slice::sort::shared::pivot::median3_rec::<u32, <[u32]>::sort_by<sorting::sort_indices_by::{closure#0}>::{closure#0}>
 core::slice::sort::shared::pivot::median3_rec::<u64, <u64 as core::cmp::PartialOrd>::lt>
@@ -686,9 +695,11 @@ core::slice::sort::shared::smallsort::sort8_stable::<u32, <[u32]>::sort_by<sorti
 core::slice::sort::stable::drift::sort::<u32, <[u32]>::sort_by<sorting::sort_indices_by::{closure#0}>::{closure#0}>
 core::slice::sort::stable::quicksort::quicksort::<u32, <[u32]>::sort_by<sorting::sort_indices_by::{closure#0}>::{closure#0}>
 core::slice::sort::unstable::ipnsort::<(types::CellRange, formula_slots::FormulaId), <(types::CellRange, formula_slots::FormulaId) as core::cmp::PartialOrd>::lt>
+core::slice::sort::unstable::ipnsort::<(usize, usize), <(usize, usize) as core::cmp::PartialOrd>::lt>
 core::slice::sort::unstable::ipnsort::<eval::dependency::RangeInterval, <[eval::dependency::RangeInterval]>::sort_unstable_by<eval::dependency::interval_order>::{closure#0}>
 core::slice::sort::unstable::ipnsort::<u64, <u64 as core::cmp::PartialOrd>::lt>
 core::slice::sort::unstable::quicksort::quicksort::<(types::AbsCellKey, formula_slots::FormulaId), <[(types::AbsCellKey, formula_slots::FormulaId)]>::sort_unstable_by_key<(sheet_handle::SheetHandle, u32, u32, formula_slots::FormulaId), sorting::sort_cell_formulas_column_major::{closure#0}>::{closure#0}>
+core::slice::sort::unstable::quicksort::quicksort::<(usize, usize), <(usize, usize) as core::cmp::PartialOrd>::lt>
 core::slice::sort::unstable::quicksort::quicksort::<u128, <u128 as core::cmp::PartialOrd>::lt>
 core::slice::sort::unstable::quicksort::quicksort::<u64, <u64 as core::cmp::PartialOrd>::lt>
 core::str::converts::from_utf8
@@ -712,6 +723,8 @@ eval::array::produces::xlookup_returns_array::{closure#0}
 eval::criteria::scan::count_area
 eval::criteria::typed_operand
 eval::date::apply
+eval::date::date_serial
+eval::date::exact_date
 eval::dependency::order::order_formulas
 eval::dependency::remove_reader
 eval::functions::integer_arg
@@ -758,10 +771,13 @@ eval::value::differ_only_in_case
 eval::value::text_entry::read_entry
 eval::value::text_from_value
 eval::value::text_value::decimal
+eval::value::text_value::iso_date_and_time
 eval::value::text_value::word_token
 files::csv::field::convert
+files::csv::field::convert_typed
 files::csv::field::word
 float_text::rounded_digits
+float_text::scale_big
 formulaTokens multivalue shim
 formula_rewrite::coordinates_lead
 formula_rewrite::for_each_reference
@@ -778,6 +794,7 @@ lostformulas_sources multivalue shim
 memcmp
 numberformatter_entryFormats multivalue shim
 numberformatter_new
+numberformatter_readColumn multivalue shim
 numberformatter_readEntries multivalue shim
 numberformatter_setLocales
 numberformatter_showNumbers multivalue shim
@@ -824,6 +841,7 @@ styleLook multivalue shim
 styleProblem multivalue shim
 types::ast_is_plain
 types::rewritten_reads
+undosteps_clear
 undosteps_finishApplied
 undosteps_fromNewest multivalue shim
 undosteps_nameOf multivalue shim

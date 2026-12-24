@@ -2,7 +2,13 @@ import { fileURLToPath } from "node:url";
 
 import type { Page } from "@playwright/test";
 
-import type { CreateGridOptions, Grid } from "../../packages/core/src/index.js";
+import type {
+  CellScalar,
+  CellValue,
+  ColumnCellStyle,
+  CreateGridOptions,
+  Grid,
+} from "../../packages/core/src/index.js";
 import { expect, test } from "./fixtures.js";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -10,6 +16,7 @@ const ORIGIN = "http://grid-start.test";
 
 declare global {
   interface Window {
+    drawn: string[];
     start(options: CreateGridOptions): void;
     run: {
       state: "starting" | "started" | "failed";
@@ -20,6 +27,8 @@ declare global {
     };
   }
 }
+
+type CellInput = CellScalar | CellValue;
 
 /** Opens the page with the engine's second file held back until the returned function is called. */
 async function open(page: Page): Promise<() => void> {
@@ -34,7 +43,7 @@ async function open(page: Page): Promise<() => void> {
   return resolve;
 }
 
-function sales(numberFormat?: string): CreateGridOptions {
+function sales(cellStyle?: ColumnCellStyle, last: CellInput = 9): CreateGridOptions {
   return {
     workbook: {
       activeSheet: "sales",
@@ -45,20 +54,20 @@ function sales(numberFormat?: string): CreateGridOptions {
           rowCount: 20,
           columns: [
             { key: "product", header: "Product", width: 160 },
-            { key: "amount", header: "Amount", width: 100, numberFormat },
+            { key: "amount", header: "Amount", width: 100, cellStyle },
           ],
         },
       ],
     },
     data: {
       rowCount: 3,
-      columns: { product: ["Notebook", "Pen", "Folder"], amount: [12, 4, 9] },
+      columns: { product: ["Notebook", "Pen", "Folder"], amount: [12, 4, last] },
     },
   };
 }
 
 const start = (page: Page, options: CreateGridOptions) =>
-  page.evaluate((given) => window.start(given), options);
+  page.evaluate((given) => window.start(given as CreateGridOptions), options as unknown);
 const state = (page: Page) => page.evaluate(() => window.run.state);
 const amounts = (page: Page) =>
   page.evaluate(() =>
@@ -102,8 +111,8 @@ test("a workbook that needs the second file at once starts again, unseen @portab
   page.on("pageerror", (error) => errors.push(error));
 
   const release = await open(page);
-  // Fractions are rare, so their code is in the second file.
-  await start(page, sales("# ?/?"));
+  // Patterns are rare, so their code is in the second file.
+  await start(page, sales({ fill: { pattern: { style: "lightTrellis" } } }));
   await expect(canvas(page)).toHaveCount(0);
   expect(await state(page)).toBe("starting");
   release();
@@ -113,6 +122,72 @@ test("a workbook that needs the second file at once starts again, unseen @portab
   await expect(page.locator("#host > p")).toHaveCount(1);
   await expect(canvas(page)).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+/** A formula over ranges, whose code is in the second file, with the wrong result that a file saved. */
+const OVER_RANGES = '=SUMPRODUCT((A1:A2="Pen")*B1:B2)';
+const drawn = (page: Page) => page.evaluate(() => window.drawn);
+
+test("a formula that needs the second file doesn't hold back the other cells @portability", async ({
+  page,
+}) => {
+  const release = await open(page);
+  await start(page, sales(undefined, { kind: "formula", src: OVER_RANGES }));
+  await expect.poll(() => drawn(page)).toContain("Notebook");
+  expect(await drawn(page)).toContain("12");
+  expect(await state(page)).toBe("starting");
+
+  release();
+  await expect.poll(() => state(page)).toBe("started");
+  expect(await amounts(page)).toEqual([12, 4, 4]);
+});
+
+test("such a formula shows the result that the document saved until it has its own", async ({
+  page,
+}) => {
+  const release = await open(page);
+  const cell = (rowOffset: number, colOffset: number, value: CellValue) => ({
+    rowOffset,
+    colOffset,
+    value,
+  });
+  await start(page, {
+    snapshot: {
+      schemaVersion: 2,
+      workbook: { activeSheet: "sales" },
+      sheets: [
+        {
+          id: "sales",
+          name: "Sales",
+          order: 0,
+          rowCount: 20,
+          columns: ["Product", "Amount"].map((header) => ({ key: header, header, width: 120 })),
+          cells: [
+            {
+              startRow: 0,
+              startCol: 0,
+              rowCount: 3,
+              colCount: 2,
+              cells: [
+                cell(0, 0, { kind: "literal", value: "Pen" }),
+                cell(0, 1, { kind: "literal", value: 5 }),
+                {
+                  ...cell(2, 1, { kind: "formula", src: OVER_RANGES }),
+                  saved: { kind: "literal", value: 777 },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  });
+  await expect.poll(() => drawn(page)).toContain("777");
+  expect(await state(page)).toBe("starting");
+
+  release();
+  await expect.poll(() => state(page)).toBe("started");
+  expect(await amounts(page)).toEqual([5, null, 5]);
 });
 
 test("a start that is given up leaves the element as it was", async ({ page }) => {
