@@ -163,13 +163,11 @@ impl CellStore {
         let circular = Value::Error(FormulaError::Circular);
         let matrix = result?;
         if matrix.cells().has_errors() {
-            matrix.try_each(&mut |value| {
-                if value == circular {
-                    Err(FormulaError::Circular)
-                } else {
-                    Ok(())
-                }
-            })?;
+            let mut refuse_loop = |value: Value| {
+                let is_right = value != circular;
+                is_right.then_some(()).ok_or(FormulaError::Circular)
+            };
+            matrix.try_each(&mut refuse_loop)?;
         }
         Ok(matrix)
     }
