@@ -786,18 +786,18 @@ impl CellStore {
         // each other.
         let mut listed: Vec<Value> = Vec::new();
         listed.try_reserve_exact(compared.cells())?;
+        let reader = array.reader();
+        let value_of = |place: usize| {
+            let (item, line) = (place.div_euclid(width), place % width);
+            let (row, column) = if by_col { (line, item) } else { (item, line) };
+            reader.value(first_row(row), column).unwrap_or(Value::Blank)
+        };
         if let (ValueRows::Matrix(matrix), None, false) = (&array, &groups, by_col) {
             matrix.try_each(|value| {
                 listed.push(value);
                 Ok(())
             })?;
         } else {
-            let reader = array.reader();
-            let value_of = |place: usize| {
-                let (item, line) = (place.div_euclid(width), place % width);
-                let (row, column) = if by_col { (line, item) } else { (item, line) };
-                reader.value(first_row(row), column).unwrap_or(Value::Blank)
-            };
             listed.extend((0..compared.cells()).map(value_of));
         }
 
