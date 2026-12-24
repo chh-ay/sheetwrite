@@ -971,6 +971,42 @@ impl CellStore {
         Ok(kept.with_columns(&kept_columns))
     }
 
+    /// The rows or columns that CHOOSEROWS or CHOOSECOLS are asked for. An
+    /// argument is a number, or a list of them in one row or one column.
+    fn chosen_positions(
+        &self,
+        arguments: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> FormulaResult<Vec<i32>> {
+        let EvalAt { sheet, depth } = at;
+        let mut positions = Vec::with_capacity(arguments.len());
+        let mut add = |value: Value| {
+            // These drop the fraction: -2.5 is the second from the end.
+            let position = number_from_value(&value)?;
+            let position = integer_arg(&Value::Number(position.trunc()))?;
+            if position == 0 {
+                return Err(FormulaError::Value);
+            }
+
+            positions.push(position);
+            Ok(())
+        };
+        for ast in arguments {
+            let Some(list) = self.eval_dynamic_array(ast, sheet, pass, depth + 1) else {
+                add(self.scalar_array_arg(ast, sheet, pass, depth + 1))?;
+                continue;
+            };
+
+            let list = list?;
+            if list.rows > 1 && list.columns > 1 {
+                return Err(FormulaError::Value);
+            }
+            list.try_each(&mut add)?;
+        }
+        Ok(positions)
+    }
+
     #[inline(never)]
     fn eval_choose_axis_family(
         &self,
@@ -984,27 +1020,11 @@ impl CellStore {
         if arguments.len() < 2 {
             return Err(FormulaError::Value);
         }
-        let selector_count = arguments.len() - 1;
+        let mut indices = self.chosen_positions(&arguments[1..], at, pass)?;
+        let selector_count = indices.len();
         let index_bytes = selector_count
             .checked_mul(size_of::<i32>())
             .ok_or(FormulaError::Num)?;
-        let selector_shape = if rows_axis {
-            (selector_count, 1)
-        } else {
-            (1, selector_count)
-        };
-        EvalMatrix::validate_shape(selector_shape.0, selector_shape.1, 0, index_bytes)?;
-        let mut indices = Vec::new();
-        indices.try_reserve_exact(selector_count)?;
-        for ast in &arguments[1..] {
-            // These drop the fraction: -2.5 is the second from the end.
-            let position = number_from_value(&self.scalar_array_arg(ast, sheet, pass, depth + 1))?;
-            let index = integer_arg(&Value::Number(position.trunc()))?;
-            if index == 0 {
-                return Err(FormulaError::Value);
-            }
-            indices.push(index);
-        }
         let output_size = |source: Extent| {
             if rows_axis {
                 (selector_count, source.columns)

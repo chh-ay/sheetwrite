@@ -180,6 +180,40 @@ fn array_functions_take_an_argument_of_any_size() {
     ]);
 }
 
+/// A list may stand in a row or a column for both functions, and an entry may
+/// count from the end. The rules come from results recorded in Excel
+/// 16.0.20625 over a sheet of five rows.
+#[test]
+fn chosen_rows_and_columns_can_be_a_list() {
+    assert_spills(&[
+        (
+            "=CHOOSEROWS(Data!A1:B3,{1;3})",
+            2,
+            &["1", "10", "3", "30", ""],
+        ),
+        ("=SUM(CHOOSEROWS(Data!A1:B3,{1,3}))", 1, &["44"]),
+        ("=SUM(CHOOSEROWS(Data!A:B,{1;3}))", 1, &["44"]),
+        ("=SUM(CHOOSEROWS(Data!A1:B3,{1;-1}))", 1, &["44"]),
+        (
+            "=CHOOSECOLS(Data!A1:B3,{2,1})",
+            2,
+            &["10", "1", "20", "2", "30", "3", ""],
+        ),
+        ("=SUM(CHOOSECOLS(Data!A1:B3,{2;1}))", 1, &["66"]),
+        ("=SUM(CHOOSEROWS(Data!A1:B3,{1,2;3,1}))", 1, &["#VALUE!"]),
+        ("=SUM(CHOOSEROWS(Data!A1:B3,{1;9}))", 1, &["#VALUE!"]),
+        ("=CHOOSECOLS(Data!A1:B3,{1,2;2,1})", 1, &["#VALUE!"]),
+        // No recording has these: a list from cells, one that is calculated,
+        // and both kinds of argument together.
+        ("=CHOOSEROWS(Data!B1:B3,Data!A2:A3)", 1, &["20", "30", ""]),
+        (
+            "=CHOOSEROWS(Data!B1:B3,SEQUENCE(2,,3,-1),1)",
+            1,
+            &["30", "20", "10", ""],
+        ),
+    ]);
+}
+
 /// An operator gives `#N/A` outside the smaller of its two arrays and doesn't
 /// look at what the larger one holds there; a function does.
 #[test]
