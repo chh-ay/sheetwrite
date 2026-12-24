@@ -186,6 +186,12 @@ impl Definition {
         self.sheet_shapes.is_some()
     }
 
+    /// The sheets that may read the formula differently from the workbook.
+    pub(super) fn sheets_with_own_facts(&self) -> impl Iterator<Item = SheetHandle> + '_ {
+        let by_sheet = self.sheet_shapes.iter();
+        by_sheet.flat_map(|facts| facts.0.iter().map(|(sheet, _)| *sheet))
+    }
+
     /// The facts of the formula as a formula on `sheet` reads it.
     pub(super) fn facts_on(&self, sheet: SheetHandle) -> NameFacts {
         self.sheet_shapes

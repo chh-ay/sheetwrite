@@ -92,10 +92,11 @@ pub(crate) struct Ran {
 }
 
 pub(crate) fn run(arguments: &[&str]) -> Ran {
-    let ran = Command::new(env!("CARGO_BIN_EXE_sheetwrite"))
-        .args(arguments)
-        .output()
-        .unwrap();
+    run_command(Command::new(env!("CARGO_BIN_EXE_sheetwrite")).args(arguments))
+}
+
+pub(crate) fn run_command(command: &mut Command) -> Ran {
+    let ran = command.output().unwrap();
 
     Ran {
         exit_code: ran.status.code().unwrap(),
