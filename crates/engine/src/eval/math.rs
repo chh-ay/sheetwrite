@@ -1,9 +1,11 @@
 //! Bounded math, rounding, and numeric aggregation functions.
 
 use crate::calc::Func;
+use crate::convert::excel_integer;
 use crate::row_visibility::SkippedRows;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
+use super::almost_whole::almost_whole_places;
 use super::functions::{integer_arg, number_arg, require_arity, FuncAccumulator};
 use super::near_zero;
 use super::number_format::{self, round_decimal, Rounding};
@@ -206,6 +208,16 @@ fn excel_log10(value: f64) -> Result<f64, FormulaError> {
     }
 }
 
+/// `number` at 15 significant digits if it has a fraction, so that
+/// 2.999999999999999 is 3. Larger whole numbers keep their last digits.
+fn without_rounding_error(number: f64) -> f64 {
+    if number.fract() == 0.0 {
+        number
+    } else {
+        number_format::significant(number)
+    }
+}
+
 /// MROUND: 0 when either argument is 0, and `#NUM!` when their signs differ
 /// or the quotient overflows (`MROUND(9E307,1E-300)` in Excel 16).
 fn excel_mround(number: f64, multiple: f64) -> Result<f64, FormulaError> {
@@ -215,7 +227,8 @@ fn excel_mround(number: f64, multiple: f64) -> Result<f64, FormulaError> {
     if number.is_sign_negative() != multiple.is_sign_negative() {
         return Err(FormulaError::Num);
     }
-    finite(finite(number / multiple)?.round() * multiple)
+    let multiples = without_rounding_error(finite(number / multiple)?).round();
+    finite(multiples * multiple)
 }
 
 /// QUOTIENT: the integer part of the division, `#DIV/0!` for a zero
@@ -260,7 +273,10 @@ const ROUND_PLACES: std::ops::RangeInclusive<i64> = -308..=308;
 fn round(values: &FuncAccumulator, rounding: Rounding) -> Value {
     let result = require_arity(values, 2, 2).and_then(|_| {
         let number = number_arg(values, 0, None)?;
-        let places = integer_arg(values, 1, None)?;
+        let places = excel_integer(match rounding {
+            Rounding::Nearest => almost_whole_places(number_arg(values, 1, None)?),
+            Rounding::Away | Rounding::Toward => number_arg(values, 1, None)?,
+        })?;
         if !ROUND_PLACES.contains(&places) {
             return Err(FormulaError::Num);
         }
@@ -269,10 +285,17 @@ fn round(values: &FuncAccumulator, rounding: Rounding) -> Value {
     result.map_or_else(Value::Error, Value::number)
 }
 
+/// The multiple of `significance` that `operation` rounds `number` to. The
+/// quotient is read at 15 significant digits, so `FLOOR(0.3,0.1)` sees exactly
+/// 3 multiples rather than 2.9999999999999996.
+pub(super) fn nearby_multiple(number: f64, significance: f64, operation: fn(f64) -> f64) -> f64 {
+    let multiples = operation(number_format::significant(number / significance));
+    number_format::significant(multiples * significance)
+}
+
 /// FLOOR and CEILING: a multiple of `significance`. A positive number with a
 /// negative significance is `#NUM!`; `zero_significance` is the result for a
-/// zero significance. The quotient is read at 15 significant digits, so
-/// `FLOOR(0.3,0.1)` sees exactly 3 multiples rather than 2.9999999999999996.
+/// zero significance.
 fn significance(
     values: &FuncAccumulator,
     operation: fn(f64) -> f64,
@@ -285,8 +308,7 @@ fn significance(
         if number > 0.0 && significance < 0.0 {
             return Err(FormulaError::Num);
         }
-        let multiples = operation(number_format::significant(number / significance));
-        finite(number_format::significant(multiples * significance))
+        finite(nearby_multiple(number, significance, operation))
     });
     result.map_or_else(Value::Error, Value::number)
 }
@@ -299,7 +321,7 @@ fn parity(values: &FuncAccumulator, is_odd: bool) -> Value {
             return Err(FormulaError::Value);
         }
 
-        let number = number_arg(values, 0, None)?.trunc();
+        let number = without_rounding_error(number_arg(values, 0, None)?).trunc();
 
         Ok((number.rem_euclid(2.0) != 0.0) == is_odd)
     });
@@ -319,11 +341,9 @@ fn precise(values: &FuncAccumulator, operation: fn(f64) -> f64) -> Value {
             return Ok(0.0);
         }
 
-        let multiples = operation(number_format::significant(number / significance));
-
         // Adding zero turns a negative zero, such as the ceiling of -0.5,
         // into 0.
-        finite(number_format::significant(multiples * significance) + 0.0)
+        finite(nearby_multiple(number, significance, operation) + 0.0)
     });
 
     result.map_or_else(Value::Error, Value::number)
