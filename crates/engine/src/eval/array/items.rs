@@ -5,7 +5,7 @@ use std::cmp::Ordering;
 use std::hash::{Hash, Hasher};
 
 use rustc_hash::FxHasher;
-use sheetwrite_base::push_text_key;
+use sheetwrite_base::{push_text_key, NumberKey};
 
 use crate::types::{FormulaError, Value};
 
@@ -27,11 +27,7 @@ pub(super) fn hash_item_value(value: &Value, hasher: &mut FxHasher, text_key: &m
     match value {
         Value::Number(number) => {
             0u8.hash(hasher);
-            let bits = if *number == 0.0 { 0 } else { number.to_bits() };
-            // As bytes, which `FxHasher` mixes. As a `u64` it is only added and
-            // multiplied, and small whole numbers differ in the highest bits
-            // alone, so their rows would share few hashes.
-            hasher.write(&bits.to_le_bytes());
+            NumberKey::of(*number).hash(hasher);
         }
         Value::Text(text) => {
             1u8.hash(hasher);
