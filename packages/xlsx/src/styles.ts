@@ -44,6 +44,12 @@ import {
 /** The last built-in number format that has a code in English (US). */
 const LAST_BUILT_IN_FORMAT = 49;
 
+/**
+ * Amounts. Excel takes their currency from the computer when a file has only the number, so
+ * it writes the code beside it, and so do we: as a format of the file.
+ */
+const LOCAL_BUILT_IN_FORMATS: ReadonlySet<number> = new Set([5, 6, 7, 8, 41, 42, 43, 44]);
+
 /** The code of each built-in number format by its number, as the engine knows them. */
 function built_in_formats(): Map<number, string> {
   const codes = new Map<number, string>();
@@ -310,6 +316,26 @@ function parsed_theme_colors(
   return colors;
 }
 
+/** The tint of a color, from -1 to 1, or nothing for none. */
+function imported_tint(
+  element: XmlElement,
+  context: XlsxCodecContext,
+  part: string,
+): number | undefined {
+  const raw_tint = xmlAttribute(element, "tint");
+  if (raw_tint === undefined) return undefined;
+
+  const tint = Number(raw_tint);
+  if (Number.isFinite(tint) && Math.abs(tint) <= 1) return tint || undefined;
+  emitWarning(context, {
+    code: "format-loss",
+    message: `Invalid style color tint ${raw_tint} was ignored`,
+    part,
+  });
+  return undefined;
+}
+
+/** A color as `#RRGGBB`, for what can't follow the theme. */
 function resolved_color(
   element: XmlElement | undefined,
   theme: ReadonlyMap<number, string>,
@@ -338,20 +364,53 @@ function resolved_color(
     }
     return undefined;
   }
-  const raw_tint = xmlAttribute(element, "tint");
-  if (raw_tint !== undefined) {
-    const tint = Number(raw_tint);
-    if (!Number.isFinite(tint) || tint < -1 || tint > 1) {
-      emitWarning(context, {
-        code: "format-loss",
-        message: `Invalid style color tint ${raw_tint} was ignored`,
-        part,
-      });
-    } else {
-      six_digit = tint_color(six_digit, tint);
-    }
-  }
-  return `#${six_digit}`;
+  const tint = imported_tint(element, context, part);
+  return `#${tint === undefined ? six_digit : tint_color(six_digit, tint)}`;
+}
+
+/** A cell's color as the file says it, so that a theme color still follows the theme. */
+function imported_color(
+  element: XmlElement | undefined,
+  theme: ReadonlyMap<number, string>,
+  context: XlsxCodecContext,
+  warnings: Set<string>,
+  part: string,
+): Color | undefined {
+  if (!element) return undefined;
+
+  const rgb = sheetwrite_color(xmlAttribute(element, "rgb"));
+  const theme_color = THEME_COLORS[Number(xmlAttribute(element, "theme") ?? -1)];
+  const indexed = Number(xmlAttribute(element, "indexed") ?? -1);
+  // A file without a theme has Office's. The workbook takes one only with all of its colors.
+  const follows_theme = theme.size === 0 || theme.size === THEME_COLORS.length;
+
+  let color: { rgb: string } | { theme: ThemeColor } | { indexed: number };
+  if (rgb) color = { rgb };
+  else if (theme_color && follows_theme) color = { theme: theme_color };
+  else if (!theme_color && INDEXED_COLORS[indexed]) color = { indexed };
+  else return resolved_color(element, theme, context, warnings, part);
+
+  const tint = imported_tint(element, context, part);
+  if (tint !== undefined) return { ...color, tint };
+  return "rgb" in color ? color.rgb : color;
+}
+
+/** Text in the theme's first color is ordinary text, if the file has no theme that says another. */
+function imported_font_color(
+  font: XmlElement | undefined,
+  theme: ReadonlyMap<number, string>,
+  context: XlsxCodecContext,
+  warnings: Set<string>,
+  part: string,
+): Color | undefined {
+  const color = imported_color(font && xmlChild(font, "color"), theme, context, warnings, part);
+  const is_ordinary =
+    theme.size === 0 &&
+    typeof color === "object" &&
+    "theme" in color &&
+    color.theme === "text1" &&
+    color.tint === undefined;
+  return is_ordinary ? undefined : color;
 }
 
 function imported_border(
@@ -364,7 +423,7 @@ function imported_border(
   const style = element && xmlAttribute(element, "style");
   if (!style || !is_key(LINES, style)) return undefined;
 
-  const color = resolved_color(xmlChild(element, "color"), theme, context, warnings, part);
+  const color = imported_color(xmlChild(element, "color"), theme, context, warnings, part);
   return color ? { style, color } : { style };
 }
 
@@ -529,6 +588,22 @@ function color_xml(name: string, color: Color | undefined): string {
   return `<${name} rgb="${argb(color.rgb)}"${tint}/>`;
 }
 
+/** Each at the number that XLSX has for it. */
+const FONT_FAMILIES: readonly NonNullable<FontStyle["family"]>[] = [
+  "notApplicable",
+  "roman",
+  "swiss",
+  "modern",
+  "script",
+  "decorative",
+];
+
+const THEME_FONTS: Readonly<Record<NonNullable<FontStyle["themeFont"]>, string>> = {
+  none: "none",
+  headings: "major",
+  body: "minor",
+};
+
 /** With `defaults`, a whole font. Without, a change, which writes what it turns off too. */
 function font_xml(font: FontStyle, defaults?: WorkbookFont): string {
   const flag = (name: string, value: boolean | undefined): string =>
@@ -545,6 +620,9 @@ function font_xml(font: FontStyle, defaults?: WorkbookFont): string {
   if (size !== undefined) xml += `<sz val="${size}"/>`;
   xml += color_xml("color", font.color);
   if (name !== undefined) xml += `<name val="${escapeXml(name)}"/>`;
+  if (font.family) xml += `<family val="${FONT_FAMILIES.indexOf(font.family)}"/>`;
+  if (font.characterSet !== undefined) xml += `<charset val="${font.characterSet}"/>`;
+  if (font.themeFont) xml += `<scheme val="${THEME_FONTS[font.themeFont]}"/>`;
   return `${xml}</font>`;
 }
 
@@ -631,6 +709,7 @@ export class StylesRegistry {
   /** The numbers of the built-in number formats by their codes. */
   #built_in_ids: Map<string, number> | undefined;
   readonly #custom_formats: string[] = [];
+  #uses_theme: boolean;
   readonly #custom_format_ids = new Map<string, number>();
   readonly #column_style_ids = new WeakMap<Column, ColumnStyleIds>();
 
@@ -649,6 +728,7 @@ export class StylesRegistry {
     this.metrics = defaultFontMetrics(defaultFont);
     this.#styles = [plainStyle];
     this.#style_ids.set(JSON.stringify(plainStyle), 0);
+    this.#uses_theme = JSON.stringify(plainStyle).includes('"theme":');
   }
 
   /**
@@ -656,7 +736,11 @@ export class StylesRegistry {
    * `styles.xml` lists. Cell styles and pivot value fields share the ids.
    */
   numberFormatId(format: string): number {
-    this.#built_in_ids ??= new Map([...built_in_formats()].map(([id, code]) => [code, id]));
+    this.#built_in_ids ??= new Map(
+      [...built_in_formats()].flatMap(([id, code]) =>
+        LOCAL_BUILT_IN_FORMATS.has(id) ? [] : [[code, id]],
+      ),
+    );
     const built_in = this.#built_in_ids.get(format);
     if (built_in !== undefined) return built_in;
     let custom = this.#custom_format_ids.get(format);
@@ -668,6 +752,11 @@ export class StylesRegistry {
     return custom;
   }
 
+  /** Whether a format has a color of the theme, so the file needs one. */
+  get usesTheme(): boolean {
+    return this.#uses_theme;
+  }
+
   /** The id of a whole format. */
   register(style: Style): number {
     const key = JSON.stringify(style);
@@ -675,6 +764,7 @@ export class StylesRegistry {
     if (existing !== undefined) return existing;
 
     const id = this.#styles.length;
+    this.#uses_theme ||= key.includes('"theme":');
     assertResource(this.#context, "maxStyles", id + 1);
     this.#styles.push(style);
     this.#style_ids.set(key, id);
@@ -712,6 +802,7 @@ export class StylesRegistry {
     if (existing !== undefined) return existing;
 
     const id = this.#differentials.length;
+    this.#uses_theme ||= key.includes('"theme":');
     assertResource(this.#context, "maxStyles", this.#styles.length + id + 1);
     this.#differentials.push(style);
     this.#differential_ids.set(key, id);
@@ -827,8 +918,48 @@ function imported_position(font: XmlElement | undefined): FontStyle["position"] 
   return value === "superscript" || value === "subscript" ? value : undefined;
 }
 
-/** What a font says besides its name and size. */
-function imported_font(font: XmlElement | undefined, color: string | undefined): FontStyle {
+/** What a font says about its typeface besides the name. */
+function imported_typeface(
+  font: XmlElement | undefined,
+): Pick<FontStyle, "family" | "characterSet" | "themeFont"> {
+  const value_of = (name: string): string | undefined => {
+    const element = font && xmlChild(font, name);
+    return element && xmlAttribute(element, "val");
+  };
+  const character_set = Number(value_of("charset") ?? -1);
+  const scheme = value_of("scheme");
+  return {
+    family: FONT_FAMILIES[Number(value_of("family") ?? -1)],
+    characterSet:
+      Number.isInteger(character_set) && character_set >= 0 && character_set <= 255
+        ? character_set
+        : undefined,
+    themeFont: scheme === "major" ? "headings" : scheme === "minor" ? "body" : undefined,
+  };
+}
+
+/** The typeface details of `font`, without those of the workbook's own font when it has its name. */
+function own_typeface(
+  font: XmlElement,
+  workbook_font: XmlElement | undefined,
+): ReturnType<typeof imported_typeface> {
+  const name_of = (element: XmlElement | undefined): string | undefined => {
+    const name = element && xmlChild(element, "name");
+    return name && xmlAttribute(name, "val");
+  };
+  const typeface = imported_typeface(font);
+  if (name_of(font) !== name_of(workbook_font)) return typeface;
+
+  const usual = imported_typeface(workbook_font);
+  return {
+    family: typeface.family === usual.family ? undefined : typeface.family,
+    characterSet: typeface.characterSet === usual.characterSet ? undefined : typeface.characterSet,
+    themeFont: typeface.themeFont === usual.themeFont ? undefined : typeface.themeFont,
+  };
+}
+
+/** What a font says besides its typeface and size. */
+function imported_font(font: XmlElement | undefined, color: Color | undefined): FontStyle {
   return {
     color,
     bold: font_flag(font, "b"),
@@ -836,6 +967,8 @@ function imported_font(font: XmlElement | undefined, color: string | undefined):
     underline: imported_underline(font),
     strikethrough: font_flag(font, "strike"),
     position: imported_position(font),
+    condense: font_flag(font, "condense"),
+    extend: font_flag(font, "extend"),
     outline: font_flag(font, "outline"),
     shadow: font_flag(font, "shadow"),
   };
@@ -863,11 +996,11 @@ function pattern_color(
   context: XlsxCodecContext,
   warnings: Set<string>,
   part: string,
-): string | undefined {
+): Color | undefined {
   if (!element || xmlBoolean(xmlAttribute(element, "auto"))) return undefined;
   const indexed = xmlAttribute(element, "indexed");
   if (indexed === "64" || indexed === "65") return undefined;
-  return resolved_color(element, theme, context, warnings, part);
+  return imported_color(element, theme, context, warnings, part);
 }
 
 /** A `<gradientFill>`, or undefined when a stop has no color or the gradient breaks a rule. */
@@ -882,7 +1015,7 @@ function imported_gradient(
   const is_part = (value: number): boolean => value >= 0 && value <= 1;
   const stops = xmlChildren(element, "stop").map((stop) => ({
     position: Number(xmlAttribute(stop, "position")),
-    color: resolved_color(xmlChild(stop, "color"), theme, context, warnings, part) ?? "",
+    color: imported_color(xmlChild(stop, "color"), theme, context, warnings, part) ?? "",
   }));
   const from = { left: at("left"), right: at("right"), top: at("top"), bottom: at("bottom") };
   const angle = at("degree");
@@ -920,7 +1053,7 @@ function imported_fill(
   if (!pattern) return undefined;
   const type = xmlAttribute(pattern, "patternType") ?? "none";
   if (type === "solid") {
-    const solid = resolved_color(xmlChild(pattern, "fgColor"), theme, context, warnings, part);
+    const solid = imported_color(xmlChild(pattern, "fgColor"), theme, context, warnings, part);
     return solid ? { solid } : undefined;
   }
 
@@ -982,8 +1115,8 @@ function parsed_differential_style(
   warnings: Set<string>,
   part: string,
 ): Style {
-  const color_of = (element: XmlElement | undefined): string | undefined =>
-    resolved_color(element, theme, context, warnings, part);
+  const color_of = (element: XmlElement | undefined): Color | undefined =>
+    imported_color(element, theme, context, warnings, part);
 
   const font = xmlChild(dxf, "font");
   const fill = xmlChild(dxf, "fill");
@@ -1194,12 +1327,13 @@ export class ParsedStyles {
         });
       }
 
-      const color = resolved_color(xmlChild(font, "color"), theme, context, color_warnings, part);
+      const color = imported_font_color(font, theme, context, color_warnings, part);
       const style =
         given<ColumnCellStyle>({
           font: without_off({
             name: has_valid_name && name !== default_font_name ? name : undefined,
             size: size === default_font_size ? undefined : size,
+            ...own_typeface(font, normal_font),
             ...imported_font(font, color),
           }),
           fill: fill_id > 1 ? imported_fill(fill, theme, context, color_warnings, part) : undefined,

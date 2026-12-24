@@ -814,7 +814,7 @@ describe("raw spec-authored OOXML fidelity", () => {
     );
   });
 
-  it("resolves theme tint and indexed colors for font, solid fill, and border zero", async () => {
+  it("keeps theme, tint and indexed colors for font, solid fill, and border zero", async () => {
     const theme = `<?xml version="1.0"?><a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:themeElements><a:clrScheme name="Raw"><a:dk1><a:sysClr val="windowText" lastClr="000000"/></a:dk1><a:lt1><a:sysClr val="window" lastClr="FFFFFF"/></a:lt1><a:dk2><a:srgbClr val="1F497D"/></a:dk2><a:lt2><a:srgbClr val="EEECE1"/></a:lt2><a:accent1><a:srgbClr val="4472C4"/></a:accent1><a:accent2><a:srgbClr val="ED7D31"/></a:accent2><a:accent3><a:srgbClr val="A5A5A5"/></a:accent3><a:accent4><a:srgbClr val="FFC000"/></a:accent4><a:accent5><a:srgbClr val="5B9BD5"/></a:accent5><a:accent6><a:srgbClr val="70AD47"/></a:accent6><a:hlink><a:srgbClr val="0563C1"/></a:hlink><a:folHlink><a:srgbClr val="954F72"/></a:folHlink></a:clrScheme></a:themeElements></a:theme>`;
     const styles = stylesXml(
       '<fonts count="1"><font><color theme="1"/><sz val="12"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor theme="4" tint="0.4"/></patternFill></fill></fills><borders count="1"><border><left style="thin"><color indexed="2"/></left></border></borders><cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="2" borderId="0"/></cellXfs>',
@@ -827,9 +827,9 @@ describe("raw spec-authored OOXML fidelity", () => {
     );
     const style = sheetAt(imported).cells[0]?.cells[0]?.style;
     expect(style).toMatchObject({
-      font: { color: "#000000" },
-      fill: { solid: "#8ea9db" },
-      borders: { left: { style: "thin", color: "#ff0000" } },
+      font: { color: { theme: "text1" } },
+      fill: { solid: { theme: "accent1", tint: 0.3999755851924192 } },
+      borders: { left: { style: "thin", color: { indexed: 2 } } },
     });
     // Font 0 is the workbook default, so its 12pt size is not a per-cell style.
     expect(style?.font?.size).toBeUndefined();

@@ -10,6 +10,7 @@ import {
   toXlsxWorkbook,
   type WorkbookSnapshot,
 } from "@sheetwrite/core";
+import { formatCode } from "@sheetwrite/core/codec";
 
 import { xlsxAddon } from "../src/index.js";
 import { sheetwriteWorkbookBackend as backend } from "../src/workbook.js";
@@ -98,6 +99,117 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
     expect(styleAt(imported, 0, 0)).toBeUndefined();
   });
 
+  const THEME = [
+    "background1",
+    "text1",
+    "background2",
+    "text2",
+    "accent1",
+    "accent2",
+    "accent3",
+    "accent4",
+    "accent5",
+    "accent6",
+    "hyperlink",
+    "followedHyperlink",
+  ] as const;
+
+  it("keeps theme colors with their tint, and their look, in a workbook without a theme", async () => {
+    const styles: Style[] = THEME.flatMap((theme) => [
+      { font: { color: { theme } } },
+      { fill: { solid: { theme, tint: -0.249977111117893 } } },
+    ]);
+    styles.push({ borders: { top: { style: "thin", color: { indexed: 10 } } } });
+    styles.push({ font: { color: { rgb: "#4472c4", tint: 0.499984740745262 } } });
+    const cells = styles.map((style, row) => ({
+      rowOffset: row,
+      colOffset: 0,
+      value: { kind: "literal" as const, value: row },
+      style,
+    }));
+    const source = book([
+      {
+        ...sheet("s", "Colors", [[0]]),
+        rowCount: styles.length,
+        cells: [{ startRow: 0, startCol: 0, rowCount: styles.length, colCount: 1, cells }],
+      },
+    ]);
+
+    const opened = await backend.fromXlsxWorkbook(await backend.toXlsxWorkbook(source));
+    const opened_again = await backend.fromXlsxWorkbook(await backend.toXlsxWorkbook(opened));
+
+    const looks_of = (snapshot: WorkbookSnapshot) => {
+      const rows = { start: 0, end: styles.length };
+      const { styleIds: ids, styles: looks } = SheetwriteStore.fromSnapshot(
+        snapshot,
+      ).getVisibleWindow(sheetAt(snapshot).id, rows, [0]);
+      return Array.from(ids, (id) => looks[id]);
+    };
+    for (const snapshot of [opened, opened_again]) {
+      expect(styles.map((_, row) => styleAt(snapshot, row, 0))).toEqual(styles);
+      expect(looks_of(snapshot)).toEqual(looks_of(source));
+    }
+  });
+
+  it("keeps a font's typeface details, but not those of the workbook's own font", async () => {
+    const font: Style["font"] = {
+      name: "Courier New",
+      family: "modern",
+      characterSet: 161,
+      themeFont: "body",
+      condense: true,
+      extend: true,
+    };
+    const xml = (details: string) =>
+      `<font><sz val="11"/>${details}<family val="2"/><scheme val="minor"/></font>`;
+    const file = rawXlsx({
+      styles: stylesXml(
+        `<fonts count="2">${xml('<name val="Calibri"/>')}<font><b/><sz val="11"/><name val="Calibri"/><family val="2"/><scheme val="minor"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0"/></cellXfs>`,
+      ),
+      sheets: [
+        {
+          name: "Fonts",
+          xml: worksheet('<sheetData><row r="1"><c r="A1" s="1"><v>1</v></c></row></sheetData>'),
+        },
+      ],
+    });
+
+    const opened = await backend.fromXlsxWorkbook(file);
+    expect(styleAt(opened, 0, 0)).toEqual({ font: { bold: true } });
+
+    sheetAt(opened).cells[0]!.cells[0]!.style = { font };
+    const saved_again = await backend.fromXlsxWorkbook(await backend.toXlsxWorkbook(opened));
+    expect(styleAt(saved_again, 0, 0)).toEqual({ font });
+  });
+
+  // Excel takes the currency of its built-in amounts from the computer when the code is missing.
+  it("writes the code of an amount, so its currency stays, and only the number of a date", async () => {
+    const amounts = [5, 6, 7, 8, 41, 42, 43, 44].map((id) => formatCode({ builtIn: id })!);
+    const cells = [...amounts, "m/d/yyyy"].map((code, row) => ({
+      rowOffset: row,
+      colOffset: 0,
+      value: { kind: "literal" as const, value: 1 },
+      style: { numberFormat: { code } },
+    }));
+    const source = book([
+      {
+        ...sheet("s", "Amounts", [[0]]),
+        rowCount: 9,
+        cells: [{ startRow: 0, startCol: 0, rowCount: 9, colCount: 1, cells }],
+      },
+    ]);
+
+    const file = await backend.toXlsxWorkbook(source);
+
+    const styles = partText(file, "xl/styles.xml");
+    const written = [...styles.matchAll(/numFmtId="(\d+)" formatCode="([^"]*)"/g)];
+    expect(written.map(([, , code]) => code!.replaceAll("&quot;", '"'))).toEqual(amounts);
+    expect(written.every(([, id]) => Number(id) >= 164)).toBe(true);
+    expect(styles).toContain('<xf numFmtId="14" ');
+    const opened = await backend.fromXlsxWorkbook(file);
+    expect(cells.map((_, row) => styleAt(opened, row, 0))).toEqual(cells.map(({ style }) => style));
+  });
+
   it("keeps an unlocked cell, a hidden formula and the lesser alignment settings", async () => {
     const xf = (inner: string) =>
       `<xf numFmtId="0" fontId="0" fillId="0" borderId="0" applyAlignment="1" applyProtection="1">${inner}</xf>`;
@@ -160,8 +272,9 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
     }
   });
 
-  // The published 0.8.1 wrote this one too. Its protected range is only in the hidden sheet.
-  it("keeps the protected range, the link and the looks of a file from 0.8.1", async () => {
+  // The published 0.8.1 wrote this one too. The protected range and the dashboard are only in its
+  // hidden sheet, whose version 1 is translated.
+  it("keeps the structure and the looks of a file from 0.8.1", async () => {
     const { warnings, onWarning: on_warning } = collectWarnings();
     const file = await Bun.file(
       new URL("../../../test/fixtures/structure-by-0.8.1.xlsx", import.meta.url),
@@ -171,13 +284,33 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
 
     const orders = sheetAt(imported);
     const amounts = { sheet: "s", start: { row: 0, col: 1 }, end: { row: 5, col: 1 } };
-    expect(warnings).toEqual([]);
+    expect(warnings).toEqual([
+      {
+        code: "format-loss",
+        message: "The format of these column headers, saved by Sheetwrite 0.8, was dropped: Code",
+        sheet: "Orders",
+      },
+    ]);
     expect(imported.workbook.plainStyle).toEqual({ alignment: { vertical: "center" } });
     expect(orders.columns.map(({ key, numberFormat: code }) => [key, code])).toEqual([
       ["code", "@"],
       ["amount", "0.00"],
       ["site", undefined],
+      ["region", "@"],
+      ["units", undefined],
     ]);
+    expect(parseCellEntry("007", orders.columns[0]!.numberFormat).value).toEqual({
+      kind: "literal",
+      value: "007",
+    });
+    expect(imported.sheets[1]).toMatchObject({
+      name: "Overview",
+      kind: "dashboard",
+      dashboard: { items: [{ kind: "slicer", title: "Regions", selected: ["North"] }] },
+    });
+    expect(JSON.stringify(orders.tables?.[0]?.autoFilter)).toContain(
+      '{"fill":{"solid":"#FFCC00"}}',
+    );
     expect(orders.protectedRanges).toEqual([{ id: "sums", ranges: [amounts] }]);
     expect(orders.hyperlinks).toMatchObject([
       { target: { kind: "external", url: "https://example.com/" } },

@@ -5,7 +5,7 @@
 "@sheetwrite/queries": patch
 ---
 
-A style has Excel's properties, names and units, and XLSX files keep all of it: theme colors with their tint, all 13 border styles, superscript, a font's family and character set, the reading order, and whether a cell is locked or hides its formula. Before, a file lost them when it was opened and saved.
+A style has Excel's properties, names and units, and the cells of XLSX files keep all of it: theme colors with their tint, all 13 border styles, superscript, a font's family and character set, the reading order, and whether a cell is locked or hides its formula. Before, a file lost them when it was opened and saved.
 
 - **Off stays off.** In a bold column, the Bold button can turn bold off for a cell. The same goes for italic, underline, strikethrough and wrap, also after saving, in XLSX files and after undo.
 - **A cell's format is whole, as in Excel.** A cell shows its own format, else its column's, else the workbook's `plainStyle`, and never a mix. So a later change of a column's format doesn't reach cells that have their own. `styleRange` and the ribbon start from what a cell shows, so making a cell bold keeps its column's fill.
@@ -54,7 +54,7 @@ grid.styleRange(range, {
 const workbook: Workbook = { ...rest, plainStyle: { alignment: { vertical: "center" } } };
 ```
 
-**Breaking:** 0.9.0 doesn't open workbooks, edits or version histories that 0.8 or older saved. Save each workbook as an XLSX file with 0.8 and open that file. `schemaVersion` in a snapshot is now `2`; one with `1` is refused with a message that says this.
+**Breaking:** 0.9.0 doesn't open workbooks, edits or version histories that 0.8 or older saved. Save each workbook as an XLSX file with 0.8 and open that file. Everything in it comes along except the format of column headers (`headerStyle`), which the import's warnings name. `schemaVersion` in a snapshot is now `2`; one with `1` is refused with a message that says this.
 
 **Also breaking:**
 

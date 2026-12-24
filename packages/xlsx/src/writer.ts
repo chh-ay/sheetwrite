@@ -59,7 +59,13 @@ import {
 } from "./resources.js";
 import { type SlicerLists, slicerListExtensions } from "./slicers.js";
 import { StylesRegistry } from "./styles.js";
-import { THEME_CONTENT, THEME_PART, THEME_REL, themeXml } from "./theme-xml.js";
+import {
+  OFFICE_THEME_COLORS,
+  THEME_CONTENT,
+  THEME_PART,
+  THEME_REL,
+  themeXml,
+} from "./theme-xml.js";
 import { cellsShownOtherwise, plainCells, quotedSheet, sheetRows } from "./writer-cells.js";
 import { describeSheet, type SheetDescription } from "./writer-sheet.js";
 import { encodeXstring, escapeXml, XmlBuffer } from "./xml.js";
@@ -738,7 +744,8 @@ function* write_workbook(
   ];
   // A workbook's theme colors live in its theme part. A kept part already holds them; a
   // workbook without one gets a part, so Excel colors its charts with them too.
-  const theme_colors = snapshot.workbook.themeColors;
+  const theme_colors =
+    snapshot.workbook.themeColors ?? (styles.usesTheme ? OFFICE_THEME_COLORS : undefined);
   const kept_theme = hook?.workbookRelationships?.some(({ type }) =>
     relationshipTypeMatches(type, "theme"),
   );
