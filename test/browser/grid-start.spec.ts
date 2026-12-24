@@ -1,8 +1,8 @@
 import { fileURLToPath } from "node:url";
 
 import type { Page } from "@playwright/test";
-import type { CreateGridOptions, Grid } from "@sheetwrite/core";
 
+import type { CreateGridOptions, Grid } from "../../packages/core/src/index.js";
 import { expect, test } from "./fixtures.js";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));

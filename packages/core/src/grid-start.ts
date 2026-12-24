@@ -9,6 +9,7 @@ import {
   onEngineFailure,
 } from "./engine.js";
 import { normalizeSheetwriteError } from "./errors.js";
+import { withoutFormulas } from "./first-picture.js";
 import {
   areAddonsInstalled,
   GridImpl,
@@ -30,6 +31,11 @@ export interface GridStartHooks {
   made?(grid: Grid): void;
   /** The grid's first picture is drawn, but the app can't have the grid yet. */
   paintedEarly?(): void;
+}
+
+interface ScrollPlace {
+  readonly scrollLeft: number;
+  readonly scrollTop: number;
 }
 
 /** A grid that is ready for the app. */
@@ -200,9 +206,9 @@ export async function startGrid(
   let input: EarlyInput | undefined;
   let changes: HostChanges | undefined;
   let stop_recording: (() => () => void) | undefined;
-  const make = (): GridImpl => {
+  const make = (shown_options: CreateGridOptions): GridImpl => {
     changes = new HostChanges(host);
-    grid = buildGrid(host, options);
+    grid = buildGrid(host, shown_options);
     changes.settle();
     stop_recording = grid.recordEvents();
     hooks.made?.(grid);
@@ -214,6 +220,8 @@ export async function startGrid(
     grid = changes = undefined;
   };
 
+  const scroller = (): Element | null => host.querySelector(".sheetwrite-scroller");
+
   const given_up = Promise.withResolvers<never>();
   given_up.promise.catch(() => {});
   // The element is free at once: the caller may start another grid in it in the same task.
@@ -224,43 +232,71 @@ export async function startGrid(
   };
   signal?.addEventListener("abort", give_up, { once: true });
 
+  /** Shows a grid on the engine's first file until all of it is there. False: it met missing code and is gone. */
+  const show_early = async (shown_options: CreateGridOptions): Promise<boolean> => {
+    const generation = engineGeneration();
+    const stopped = Promise.withResolvers<void>();
+    // Registered before the grid's own listener, so a grid that goes away shows no notice.
+    const forget_failure = onEngineFailure((_failure, store) => {
+      if (store !== null) return;
+      if (endIncompleteEngine(generation)) queueMicrotask(unmake);
+      stopped.resolve();
+    });
+    try {
+      const picture = shown(make(shown_options), hooks.paintedEarly);
+      await Promise.race([
+        picture.then(() => complete_engine()),
+        stopped.promise,
+        given_up.promise,
+      ]);
+    } catch (error) {
+      if (signal?.aborted || !endIncompleteEngine(generation)) throw error;
+    } finally {
+      forget_failure();
+    }
+
+    if (endIncompleteEngine(generation)) {
+      unmake();
+      return false;
+    }
+    // The engine failed for a reason of its own, which another start wouldn't change.
+    if (generation !== engineGeneration()) throw engineFailedError();
+    return true;
+  };
+
+  /**
+   * Shows the sheet without its formulas, because one of them needs the
+   * second file and must not hold back the other cells. Then the grid goes,
+   * and this gives where it was scrolled to.
+   */
+  const show_without_formulas = async (): Promise<ScrollPlace | undefined> => {
+    const picture = withoutFormulas(options);
+    if (picture === undefined || isEngineComplete()) return undefined;
+    if (!(await show_early(picture))) {
+      await Promise.race([start(), given_up.promise]);
+      return undefined;
+    }
+    const { scrollLeft = 0, scrollTop = 0 } = scroller() ?? {};
+    unmake();
+    return { scrollLeft, scrollTop };
+  };
+
   try {
     await Promise.race([start(), given_up.promise]);
 
+    let scrolled: ScrollPlace | undefined;
     if (!isEngineComplete() && can_start_early(options)) {
-      const generation = engineGeneration();
-      const stopped = Promise.withResolvers<void>();
-      // Registered before the grid's own listener, so a grid that goes away shows no notice.
-      const forget_failure = onEngineFailure((_failure, store) => {
-        if (store !== null) return;
-        if (endIncompleteEngine(generation)) queueMicrotask(unmake);
-        stopped.resolve();
-      });
-      input = new EarlyInput(host, () => host.querySelector(".sheetwrite-scroller"));
-      try {
-        const picture = shown(make(), hooks.paintedEarly);
-        await Promise.race([picture, stopped.promise, given_up.promise]);
-      } catch (error) {
-        if (signal?.aborted || !endIncompleteEngine(generation)) throw error;
-      }
-
-      try {
-        await Promise.race([complete_engine(), given_up.promise]);
-        if (endIncompleteEngine(generation)) {
-          note_second_start();
-          unmake();
-          await Promise.race([start(), given_up.promise]);
-        } else if (generation !== engineGeneration()) {
-          // The engine failed for a reason of its own, which another start wouldn't change.
-          throw engineFailedError();
-        }
-      } finally {
-        forget_failure();
+      input = new EarlyInput(host, scroller);
+      if (!(await show_early(options))) {
+        note_second_start();
+        await Promise.race([start(), given_up.promise]);
+        scrolled = await show_without_formulas();
       }
     }
 
     await Promise.race([complete_engine(), given_up.promise]);
-    const started = grid ?? make();
+    const started = grid ?? make(options);
+    if (scrolled) scroller()?.scrollTo({ left: scrolled.scrollLeft, top: scrolled.scrollTop });
     input?.release(started);
     // A new grid tells its first events one microtask later.
     await Promise.resolve();
@@ -285,7 +321,7 @@ async function complete_engine(): Promise<void> {
 function note_second_start(): void {
   if (!isDevelopmentBuild()) return;
   console.info(
-    "Sheetwrite: showing this workbook needed engine code from families/rest.wasm, so the grid waited for that file. " +
+    "Sheetwrite: this workbook needed engine code from families/rest.wasm at once, so its formulas, or all of it, showed after that file. " +
       "This happens only on a first start and is not an error.",
   );
 }

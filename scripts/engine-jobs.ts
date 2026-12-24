@@ -60,27 +60,6 @@ const EVERYDAY_FORMULAS = [
   "=SUMPRODUCT(B1:B50,C1:C50)",
 ].map((src, row): [number, number, string] => [row, 4, src]);
 
-const FORMULAS_OVER_RANGES = [
-  '=SUMPRODUCT((LEFT(A2:A100,3)="Pen")*B2:B100)',
-  '=SUMPRODUCT((A2:A100="Pen 1")*1,C2:C100)',
-  "=SUM((B2:B100>0)*C2:C100)",
-  "=SUMPRODUCT(--(B2:B100=3),C2:C100)",
-  "=SUMPRODUCT(B2:B100*C2:C100)",
-  '=LOOKUP(2,1/(A2:A100<>""),C2:C100)',
-  "=SUM(LARGE(C2:C100,{1,2,3}))",
-  "=OR(B2={1,2,3})",
-  "=SUM(ROUND(C2:C100,1))",
-  "=SUMPRODUCT((MOD(ROW(B2:B100),2)=0)*B2:B100)",
-  "=SUM(INDEX(B2:C100,0,2))",
-  "=INDEX(C2:C100,MATCH(1,(B2:B100>0)*(C2:C100>5000),0))",
-  "=SUM(COUNTIF(B:B,{-2,0.5}))",
-  "=SUM({1,2,3})",
-  "=SUM(LEN(A2:A100))",
-  "=MAX(ABS(B2:B100))",
-  // Last, because its results fill the cells below it.
-  "=B2:B9*C2:C9",
-].map((src, row): [number, number, string] => [row, 4, src]);
-
 /** What people give a column that they want to stand out. */
 const LOOK: ColumnCellStyle = {
   font: { bold: true, color: "#1f4e79", size: 12 },
@@ -274,11 +253,6 @@ export const ENGINE_JOBS: Readonly<Record<string, Job>> = {
 
   async "everyday formulas"(page) {
     await open_sheet(page, { columns: WITH_FORMULA_COLUMN, formulas: EVERYDAY_FORMULAS });
-    await look_around(page);
-  },
-
-  async "formulas over ranges"(page) {
-    await open_sheet(page, { columns: WITH_FORMULA_COLUMN, formulas: FORMULAS_OVER_RANGES });
     await look_around(page);
   },
 
