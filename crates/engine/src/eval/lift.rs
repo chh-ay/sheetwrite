@@ -237,10 +237,11 @@ pub(super) fn literal(value: &Value) -> Ast {
 /// handles it as it handles any error: GETPIVOTDATA's `"Product",{"A","B","A"}`
 /// beside two regions is `#REF!` in the third element (verified in Excel
 /// 16.0.20625).
+#[inline(never)]
 fn element_args(
     arguments: &[Ast],
     operands: &[Option<Operand>],
-    value_of: impl Fn(usize) -> Value,
+    value_of: &dyn Fn(usize) -> Value,
 ) -> Box<[Ast]> {
     let mut lifted_count = 0;
     arguments
@@ -261,7 +262,7 @@ fn element_args(
 /// [`element_args`] for the first element.
 fn first_element_args(arguments: &[Ast], operands: &[Option<Operand>]) -> Box<[Ast]> {
     let firsts: Vec<Value> = operands.iter().flatten().map(Operand::first).collect();
-    element_args(arguments, operands, |index| firsts[index].clone())
+    element_args(arguments, operands, &|index| firsts[index].clone())
 }
 
 /// The argument of `VLOOKUP` and `HLOOKUP` that numbers the columns or rows
@@ -551,7 +552,8 @@ impl CellStore {
         };
         let size = Extent { rows, columns };
         let result = calculate_elements(&sources, size, repeats, &mut |elements| {
-            let element = element_args(&shared.arguments, &operands, |index| elements.value(index));
+            let element =
+                element_args(&shared.arguments, &operands, &|index| elements.value(index));
             let value = match &source {
                 Some(listed) => listed
                     .as_ref()

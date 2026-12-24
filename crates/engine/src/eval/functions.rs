@@ -776,6 +776,7 @@ impl ReductionFold {
         matches!(self.kind, ReductionKind::Count | ReductionKind::CountA)
     }
 
+    #[inline(never)]
     pub(super) fn push(&mut self, value: &Value) -> Result<(), FormulaError> {
         match self.kind {
             ReductionKind::Count => {

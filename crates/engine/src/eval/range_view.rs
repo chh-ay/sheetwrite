@@ -18,7 +18,9 @@ use crate::types::{
     KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING, LITERAL_KIND_BITS,
 };
 
-use super::cells::{Cells, CellsBuilder, ColumnValues, RowGroup, TailRow, BLOCK_ROWS, SHORT_CELLS};
+use super::cells::{
+    text_length, Cells, CellsBuilder, ColumnValues, RowGroup, TailRow, BLOCK_ROWS, SHORT_CELLS,
+};
 use super::clipped_range::ClippedRange;
 use super::matrix::{EvalMatrix, SPILL_MAX_BYTES};
 use super::not_loaded;
@@ -1050,11 +1052,9 @@ impl ValueRows {
         let mut bytes = (written * base.columns)
             .checked_mul(size_of::<Value>())
             .ok_or(FormulaError::Num)?;
-        let values = (0..written).flat_map(|row| reader.row(row));
-        for value in values {
-            if let Value::Text(text) = value {
-                bytes = bytes.checked_add(text.len()).ok_or(FormulaError::Num)?;
-            }
+        for row in 0..written {
+            let texts: usize = reader.row(row).map(|value| text_length(&value)).sum();
+            bytes = bytes.checked_add(texts).ok_or(FormulaError::Num)?;
         }
 
         if bytes

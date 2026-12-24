@@ -177,9 +177,10 @@ fn add_products(total: f64, runs: &[Run<'_>], size: Extent) -> f64 {
         .max()
         .map_or(1, |columns| columns.min(size.columns));
     let last = differing - 1;
-    let factors: Vec<RowsOfColumn<'_>> = (0..differing)
-        .flat_map(|column| runs.iter().map(move |run| run.rows.column(column)))
-        .collect();
+    let mut factors: Vec<RowsOfColumn<'_>> = Vec::with_capacity(differing * runs.len());
+    for column in 0..differing {
+        factors.extend(runs.iter().map(|run| run.rows.column(column)));
+    }
     let row_total = |before: f64, row: usize| {
         let products = factors
             .chunks_exact(runs.len())

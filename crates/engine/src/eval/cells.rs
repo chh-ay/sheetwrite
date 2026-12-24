@@ -484,7 +484,7 @@ impl Blocks {
     }
 }
 
-fn text_length(value: &Value) -> usize {
+pub(super) fn text_length(value: &Value) -> usize {
     match value {
         Value::Text(text) => text.len(),
         Value::Number(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => 0,

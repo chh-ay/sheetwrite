@@ -333,9 +333,11 @@ impl<'c> ShortOperand<'c> {
 
     /// The operand's values in a result of `size`.
     pub(in crate::eval) fn stretched(self, size: Extent) -> Cells<'static> {
-        let all = (0..size.rows)
-            .flat_map(|row| (0..size.columns).map(move |column| self.value(row, column).clone()));
-        Cells::from_rows(size, all.collect())
+        let mut all = Vec::with_capacity(size.cells());
+        for row in 0..size.rows {
+            all.extend((0..size.columns).map(|column| self.value(row, column).clone()));
+        }
+        Cells::from_rows(size, all)
     }
 
     #[inline]

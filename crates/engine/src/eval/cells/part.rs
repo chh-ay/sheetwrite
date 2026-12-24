@@ -16,15 +16,13 @@ fn push_columns_of(result: &mut CellsBuilder, columns: &[RowsOfColumn<'_>], coun
         return;
     }
 
-    let one_row: Option<Vec<Value>> = columns
-        .iter()
-        .map(|column| match column {
-            RowsOfColumn::Cells(ColumnRows::Same(value)) => Some((*value).clone()),
-            RowsOfColumn::Cells(ColumnRows::Each(_)) if count == 1 => Some(column.value(0)),
-            RowsOfColumn::Cells(ColumnRows::Each(_)) | RowsOfColumn::Counting(_) => None,
-        })
-        .collect();
-    if let Some(row) = one_row {
+    let is_same = |column: &RowsOfColumn<'_>| match column {
+        RowsOfColumn::Cells(ColumnRows::Same(_)) => true,
+        RowsOfColumn::Cells(ColumnRows::Each(_)) => count == 1,
+        RowsOfColumn::Counting(_) => false,
+    };
+    if columns.iter().all(is_same) {
+        let row = columns.iter().map(|column| column.value(0)).collect();
         result.push_tail(TailRow::Same(row), count);
         return;
     }
@@ -229,10 +227,10 @@ impl Cells<'_> {
                 .map(|(run, _)| run.count)
                 .min()
                 .unwrap_or(size.rows - row);
-            let columns: Vec<RowsOfColumn<'_>> = runs
-                .iter()
-                .flat_map(|&(run, width)| (0..width).map(move |index| run.rows.column(index)))
-                .collect();
+            let mut columns: Vec<RowsOfColumn<'_>> = Vec::with_capacity(size.columns);
+            for &(run, width) in &runs {
+                columns.extend((0..width).map(|index| run.rows.column(index)));
+            }
 
             push_columns_of(&mut result, &columns, count);
             row += count;
@@ -257,13 +255,12 @@ impl Cells<'_> {
             columns: columns.len(),
         };
         if let Some(values) = self.short_values() {
-            let picked = rows.flat_map(|row| {
-                let start = row * self.size.columns;
-                columns
-                    .iter()
-                    .map(move |column| values[start + column].clone())
-            });
-            return Cells::from_rows(size, picked.collect());
+            let mut picked = Vec::with_capacity(size.cells());
+            for row in rows {
+                let in_row = &values[row * self.size.columns..];
+                picked.extend(columns.iter().map(|&column| in_row[column].clone()));
+            }
+            return Cells::from_rows(size, picked);
         }
 
         let mut copy = CellsBuilder::new(size);
@@ -291,7 +288,7 @@ impl Cells<'_> {
                     let start = usize_from_u32(row) * size.columns;
                     values.extend_from_slice(&held[start..start + size.columns]);
                 }),
-                None => values.extend(rows.iter().flat_map(|&row| row_values(row))),
+                None => rows.iter().for_each(|&row| values.extend(row_values(row))),
             }
             return Self::with_repeated_end(size, values);
         }

@@ -3,9 +3,7 @@
 
 use std::rc::Rc;
 
-use crate::cells::{
-    dense_resolved, encode_num, encode_str_id, payload_num, payload_str_id, RawCells,
-};
+use crate::cells::{dense_resolved, encode_num, encode_str_id, payload_str_id, RawCells};
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::types::{
     string_from_pool_ref, StringStorage, Value, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_NUMBER,
@@ -87,15 +85,6 @@ impl<'c> ValueSlice<'c> {
     #[inline]
     pub(in crate::eval) fn value(self, row: usize) -> Value {
         let (kind, payload) = self.cell(row);
-        if kind == KIND_NUMBER {
-            return Value::number(payload_num(payload));
-        }
-        self.other_value(kind, payload)
-    }
-
-    /// Out of line: most values are numbers, and many loops read values.
-    #[inline(never)]
-    fn other_value(self, kind: u8, payload: u64) -> Value {
         cell_value_of(kind, payload, |id| match self.texts {
             Texts::Workbook(texts) => string_from_pool_ref(texts, id).map(Value::text),
             Texts::Own(texts) => texts
@@ -183,17 +172,6 @@ impl ColumnValues {
 
     #[inline]
     pub(in crate::eval) fn push(&mut self, value: Value) {
-        if let Value::Number(number) = value {
-            self.kinds.push(KIND_NUMBER);
-            self.payloads.push(encode_num(number));
-        } else {
-            self.push_other(value);
-        }
-    }
-
-    /// Out of line, as [`ValueSlice::other_value`].
-    #[inline(never)]
-    fn push_other(&mut self, value: Value) {
         let (kind, payload) = match value {
             Value::Number(number) => (KIND_NUMBER, encode_num(number)),
             Value::Bool(is_true) => (KIND_BOOL, encode_num(f64::from(u8::from(is_true)))),
@@ -207,6 +185,7 @@ impl ColumnValues {
 
     /// The id of `text`, which joins the list unless it is the last one there:
     /// `IF(A:A=5,B:B,"")` gives one text again and again.
+    #[inline(never)]
     fn id_of(&mut self, text: Rc<str>) -> u32 {
         let is_again = |last: &Rc<str>| Rc::ptr_eq(last, &text);
         if !self.texts.last().is_some_and(is_again) {
