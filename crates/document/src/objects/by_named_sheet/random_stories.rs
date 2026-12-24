@@ -61,6 +61,8 @@ fn change(random: &mut Random, id: usize) -> String {
         "validationRule",
         "conditionalFormat",
         "table",
+        "table",
+        "table",
         "note",
         "sparklineGroup",
         "namedView",
@@ -158,12 +160,25 @@ fn words(random: &mut Random) -> String {
     let row = random.under(12) + 1;
     let last = row + random.under(2);
     let column = random.pick(&["A", "B", "C", "D"]);
-    let what = match random.under(7) {
+    let what = match random.under(12) {
         0 | 1 => format!("insert rows {row}:{last}"),
         2 => format!("delete rows {row}:{last}"),
         3 => format!("insert columns {column}:{column}"),
         4 => format!("delete columns {column}:{column}"),
-        5 => format!("move rows {row}:{row} before {}", row + 2 + random.under(4)),
+        5 => format!(
+            "move rows {row}:{last} before {}",
+            last + 2 + random.under(4)
+        ),
+        6 => {
+            let before = random.pick(&["F", "G", "H"]);
+            format!("move columns {column}:{column} before {before}")
+        }
+        7 => format!("sort {}", area(random)),
+        8 | 9 => {
+            let way = random.pick(&["insert down", "insert right", "delete up", "delete left"]);
+            let (verb, towards) = way.split_once(' ').unwrap();
+            format!("{verb} {} {towards}", area(random))
+        }
         _ => {
             let target = random.pick(&SHEETS);
             format!("cut {} to {target}!{column}{row}", area(random))
