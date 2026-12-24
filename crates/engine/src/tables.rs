@@ -108,7 +108,7 @@ impl Table {
 /// it no longer name it. Names are found by scanning the few tables of a
 /// workbook, the last table found first, so a column of formulas that name
 /// one table builds no name key, and the store needs no map by name.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct TableSlots {
     slots: Vec<Option<Table>>,
     last_named: Cell<Option<u16>>,

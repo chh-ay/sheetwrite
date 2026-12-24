@@ -167,7 +167,6 @@ class CellStore
     setSheetName: (sheet: number, id: string, name: string) => boolean;
     setSheetOrder: (order: Uint32Array | number[]) => boolean;
     setSparseBlock: (sheet: number, start_row: number, start_col: number, rows: number, columns: number, offsets: Uint32Array | number[], kinds: Uint8Array | number[], numbers: Float64Array | number[], text_buf: Uint8Array | number[], text_offsets: Uint32Array | number[], styles: Uint32Array | number[], formula_offsets: Uint32Array | number[], formula_sources: string[]) => number;
-    setSpillBlockers: (sheet: number, bounds: Uint32Array | number[]) => boolean;
     setStoredArithmeticColumn: (table: string, column: number, kind: number, ids: Int32Array | number[], base: number, magnitude: number) => boolean;
     setStoredNumberColumn: (table: string, column: number, kind: number, ids: Int32Array | number[], numbers: Float64Array | number[]) => boolean;
     setStoredTable: (id: string, name: string, rows: number, column_ids: string[]) => boolean;
@@ -543,7 +542,6 @@ interface InitOutput
     readonly cellstore_setSheetName: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_setSheetOrder: (a: number, b: number, c: number) => number;
     readonly cellstore_setSparseBlock: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number, u: number, v: number) => number;
-    readonly cellstore_setSpillBlockers: (a: number, b: number, c: number, d: number) => number;
     readonly cellstore_setStoredArithmeticColumn: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;
     readonly cellstore_setStoredNumberColumn: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;
     readonly cellstore_setStoredTable: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => number;

@@ -85,6 +85,19 @@ impl<'a> TypedCells<'a> {
     /// `#REF!` for a sheet that is gone.
     #[inline]
     pub(super) fn open(store: &'a CellStore, range: CellRange) -> Result<Self, FormulaError> {
+        let typed = Self::open_charged(store, range)?;
+        if typed.rows > 0 {
+            let first = (typed.first_row, typed.first_column);
+            let size = (typed.rows, typed.columns);
+            let data = &store.sheets[range.sheet];
+            preview_limits::range(data, first, size, RangeRead::Typed)?;
+        }
+        Ok(typed)
+    }
+
+    /// [`Self::open`] for a read that the preview's limits already count.
+    #[inline]
+    fn open_charged(store: &'a CellStore, range: CellRange) -> Result<Self, FormulaError> {
         let clipped = ClippedRange::of(store, range)?;
         let data = &store.sheets[range.sheet];
         let first = (clipped.row_start, clipped.col_start);
@@ -93,9 +106,6 @@ impl<'a> TypedCells<'a> {
         } else {
             (clipped.rows, clipped.columns)
         };
-        if rows > 0 {
-            preview_limits::range(data, first, (rows, columns), RangeRead::Typed)?;
-        }
 
         Ok(Self {
             cells: &data.cells,
@@ -165,6 +175,16 @@ impl<'a> RangeBlocks<'a> {
         depth: usize,
     ) -> Result<Self, FormulaError> {
         let stored = TypedCells::open(store, range)?;
+        Ok(Self::around(stored, store, range, depth))
+    }
+
+    /// [`Self::open`] for a read that the preview's limits already count.
+    pub(super) fn open_charged(
+        store: &'a CellStore,
+        range: CellRange,
+        depth: usize,
+    ) -> Result<Self, FormulaError> {
+        let stored = TypedCells::open_charged(store, range)?;
         Ok(Self::around(stored, store, range, depth))
     }
 

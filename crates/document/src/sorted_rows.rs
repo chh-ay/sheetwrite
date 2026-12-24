@@ -23,6 +23,14 @@ impl RowOrder {
     pub fn as_slice(&self) -> &[u32] {
         &self.0
     }
+
+    /// The order that brings each row back.
+    #[must_use]
+    pub fn reversed(&self) -> Self {
+        let mut back: Vec<_> = (0..).zip(&self.0).collect();
+        back.sort_unstable_by_key(|&(_, &before)| before);
+        Self(back.into_iter().map(|(place, _)| place).collect())
+    }
 }
 
 /// The rows of an area in a new order, as a sort leaves them.

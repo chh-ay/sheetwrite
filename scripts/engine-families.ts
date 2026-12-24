@@ -63,12 +63,16 @@ function brotli_bytes(bytes: Uint8Array): number {
 async function split(
   named_path: string,
   rules: FamilyRules,
+  asked: ReadonlySet<string>,
   recorded: ReadonlySet<string>,
   work: string,
 ): Promise<{ full: Uint8Array; primary: Uint8Array; families: Map<string, Uint8Array> }> {
   await ensureBinaryen();
   const dot = run([binaryenTool("wasm-opt"), named_path, "--print-call-graph", "-o", "/dev/null"]);
-  const copied = withFamilyCopies(await readFile(named_path), familyManifest(dot, rules, recorded));
+  const copied = withFamilyCopies(
+    await readFile(named_path),
+    familyManifest(dot, rules, asked, recorded),
+  );
   const input_path = resolve(work, "full.wasm");
   const manifest_path = resolve(work, "manifest.txt");
   await writeFile(input_path, copied.module);
@@ -225,8 +229,14 @@ async function write_modules_entries(pkg: string, families: readonly string[]): 
   }
 }
 
-/** Fails when `loader.d.ts`'s `EngineFamily` names other families than `families.json`. */
-async function check_declared_families(package_dir: string, rules: FamilyRules): Promise<void> {
+/**
+ * Fails when `loader.d.ts`'s `EngineFamily` names other families than `families.json`. Returns
+ * the families that the engine asks for itself.
+ */
+async function check_declared_families(
+  package_dir: string,
+  rules: FamilyRules,
+): Promise<ReadonlySet<string>> {
   const declarations = await readFile(resolve(package_dir, "loader.d.ts"), "utf8");
   const union = /export type EngineFamily =([^;]*);/u.exec(declarations)?.[1] ?? "";
   const declared = [...union.matchAll(/"(\w+)"/gu)].map((match) => match[1]).sort();
@@ -240,12 +250,15 @@ async function check_declared_families(package_dir: string, rules: FamilyRules):
   // The engine's own `Module` enum names the bits its residency checks use.
   const bits = familyBits(rules);
   const engine_source = await readFile(ENGINE_FAMILIES_SOURCE, "utf8");
+  const asked = new Set<string>();
   for (const [, variant, bit] of engine_source.matchAll(/^\s+(\w+) = (\d+),$/gmu)) {
     const family = variant?.toLowerCase() ?? "";
     if (bits.get(family) !== Number(bit)) {
       throw new Error(`families.rs gives ${variant} bit ${bit}, families.json ${bits.get(family)}`);
     }
+    asked.add(family);
   }
+  return asked;
 }
 
 /** Fails when Rust changes have renamed too much of the code that the first file should hold. */
@@ -271,14 +284,20 @@ async function package_engine(package_dir: string): Promise<void> {
   const rules = JSON.parse(
     await readFile(resolve(package_dir, "families.json"), "utf8"),
   ) as FamilyRules;
-  await check_declared_families(package_dir, rules);
+  const asked = await check_declared_families(package_dir, rules);
   await rm(work, { recursive: true, force: true });
   await mkdir(work, { recursive: true });
 
   const recorded = new Set(
     (await readFile(resolve(package_dir, "recorded-functions.txt"), "utf8")).trimEnd().split("\n"),
   );
-  const modules = await split(resolve(full, "sheetwrite_wasm_bg.wasm"), rules, recorded, work);
+  const modules = await split(
+    resolve(full, "sheetwrite_wasm_bg.wasm"),
+    rules,
+    asked,
+    recorded,
+    work,
+  );
   const map = await readFile(resolve(full, "link.map"), "utf8");
   const data = familyData(map, modules.primary, modules.families);
   const published = shortenSplitNames(

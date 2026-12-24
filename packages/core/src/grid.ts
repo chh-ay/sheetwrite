@@ -197,6 +197,7 @@ import type { SplitBars, SplitPlacement } from "./split-bars.js";
 import { IncompleteDataError, SHEET_LIFECYCLE_MESSAGES, SheetwriteStore } from "./store.js";
 import { autoFilterBody, filterScopes } from "./store/autofilter.js";
 import { addedSheetId, isStore, storeEngine, storeGeneration } from "./store/engine-registry.js";
+import { shownObject } from "./store/object-lists.js";
 import type { SortRangePlan } from "./store/permute-rows.js";
 import {
   addRowGroup,
@@ -821,6 +822,7 @@ export class GridImpl implements Grid {
       this.read_windows.noteViewportMoved();
       this.schedule_render();
     },
+    reachColumn: (col) => void this.reach_column(col),
   });
   private base_theme: Theme;
   /**
@@ -935,12 +937,10 @@ export class GridImpl implements Grid {
   private dashboard_view: DashboardViewHook | null = null;
   /** Pre-change worksheet state retained for deterministic session fallback through remote batches. */
   private session_sheets: Array<{ id: SheetId; visibility?: SheetVisibility }> = [];
-  /**
-   * The columns each sheet shows: its own and the empty ones that fill the
-   * width. It never shrinks, so deleting a column keeps the sheet as wide. A
-   * sheet gets its entry when the grid first reads it.
-   */
-  private readonly virtual_column_targets = new Map<SheetId, number>();
+  /** How many columns a sheet keeps open, because the reader went to an empty one. */
+  private readonly reached_columns = new Map<SheetId, number>();
+  /** The host's width as last observed, so counting columns forces no layout. */
+  private host_width: number;
   /** Format Cells' preview of the selection while the dialog is open; nothing reaches the document. */
   private format_preview: PaintedWindowTransform | null = null;
   /**
@@ -1121,14 +1121,14 @@ export class GridImpl implements Grid {
     this.overscan = opts.overscan ?? DEFAULT_OVERSCAN;
     host.classList.add("sheetwrite");
     this.base_theme = { ...DEFAULT_THEME, ...resolveThemeFromCss(host), ...opts.theme };
-
+    this.host_width = host.clientWidth;
     this.active_sheet = resolveActiveSheet(workbook.sheets, opts.workbook.activeSheet);
 
     this.session_sheets = workbook.sheets.map(({ id, visibility }) => ({ id, visibility }));
+    this.zoom = this.view_states.savedZoom(this.active_sheet);
     this.displayed_hidden_rows = new Set(this.sheet().hiddenRows);
     this.displayed_has_view = this.loadable?.hasView(this.active_sheet) ?? false;
     this.content_theme = withWorkbookFont(this.base_theme, this.store.getWorkbook().defaultFont);
-    this.zoom = this.view_states.savedZoom(this.active_sheet);
     this.row_selection_option = opts.rowSelection;
     this.has_protection_resolver = opts.protectionResolver !== undefined;
     this.theme = this.with_adaptive_gutter(
@@ -2105,7 +2105,8 @@ export class GridImpl implements Grid {
 
     if (effects & (REBUILD_ROWS | RECONCILE_VIEW)) this.rebuild_index();
     else if (effects & RESIZE_ROWS) this.resize_rows(event.transaction.patches);
-    if (effects & REBUILD_COLUMNS) this.rebuild_column_index();
+    // More rows can widen the row numbers, so the columns have less room.
+    if (effects & (REBUILD_COLUMNS | REBUILD_ROWS)) this.rebuild_column_index();
     if (effects & (REBUILD_COLUMNS | APPLY_LAYOUT)) this.apply_layout();
     if (effects & GEOMETRY_CHANGED) this.read_windows.invalidateData();
     this.search_controller.refreshAfterChange(
@@ -2485,20 +2486,47 @@ export class GridImpl implements Grid {
 
     const stored = this.store.getWorkbook().sheets.find((sheet) => sheet.id === id);
     if (!stored) throw unknownSheetError(id);
-    let target = this.virtual_column_targets.get(id);
-    if (target === undefined) {
-      target = Math.max(
-        stored.columns.length,
-        pad_target(this.host, this.min_columns, this.presentation),
-      );
-      this.virtual_column_targets.set(id, target);
-    }
-
+    const target = this.column_count(stored);
     const sheet =
       target > stored.columns.length ? { ...stored, columns: [...stored.columns] } : stored;
     if (sheet !== stored) append_pad_columns(sheet.columns, target);
     if (id === this.active_sheet) this.active_sheet_cache = sheet;
     return sheet;
+  }
+
+  /**
+   * How many columns `stored` shows: its own, `min_columns`, up to the reader's or the file's cell, and
+   * in a spreadsheet for the free width, with one past the edge; an exact fit does not scroll sideways.
+   */
+  private column_count(stored: Sheet): number {
+    const own = stored.columns.length;
+    const reached = this.reached_columns.get(stored.id) ?? (stored.activeCell?.col ?? -1) + 1;
+    const open = Math.max(own, this.min_columns ?? 0, reached);
+    if (this.presentation === "data-grid") return Math.max(own, this.min_columns ?? 0);
+    let free = this.host_width / this.zoom;
+    free -= adaptiveRowHeaderWidth(this.base_theme, stored.rowCount);
+    for (const column of stored.columns) {
+      if (free <= 0) return open;
+      if (column.visible !== false) free -= column.width;
+    }
+    return free <= 0 ? open : Math.max(open, own + Math.ceil(free / DEFAULT_COL_WIDTH) + 1);
+  }
+
+  /** Counts the active sheet's columns again and shows as many. */
+  private refill_columns(): void {
+    const shown = this.sheet().columns.length;
+    this.active_sheet_cache = null;
+    if (this.sheet().columns.length === shown) return;
+    this.rebuild_column_index();
+    this.apply_layout();
+    this.schedule_render();
+  }
+
+  /** Keeps the selected column open when a smaller width or zoom would no longer need it. */
+  private keep_selected_column(): void {
+    const selected = this.selection.focusCell?.col ?? 0;
+    const own = this.sheet_by_id(this.active_sheet)?.columns.length ?? 0;
+    if (selected >= own) this.reached_columns.set(this.active_sheet, selected + 1);
   }
 
   private sheet_by_id(id: SheetId): Sheet | null {
@@ -3977,18 +4005,7 @@ export class GridImpl implements Grid {
 
   setMinColumns(minColumns?: number): void {
     this.min_columns = minColumns;
-    const stored = this.store.getWorkbook().sheets.find((sheet) => sheet.id === this.active_sheet);
-    if (!stored) return;
-    const target = Math.max(
-      stored.columns.length,
-      pad_target(this.host, minColumns, this.presentation),
-    );
-    if (target === this.virtual_column_targets.get(this.active_sheet)) return;
-    this.virtual_column_targets.set(this.active_sheet, target);
-    this.active_sheet_cache = null;
-    this.rebuild_column_index();
-    this.apply_layout();
-    this.schedule_render();
+    this.refill_columns();
   }
 
   setOverscan(overscan?: number): void {
@@ -5093,7 +5110,7 @@ export class GridImpl implements Grid {
             this.find_bar = null;
           },
           activate: (workbook, active_sheet) => {
-            this.virtual_column_targets.clear();
+            this.reached_columns.clear();
             this.session_sheets = workbook.sheets.map(({ id, visibility }) => ({ id, visibility }));
 
             this.store_epoch += 1;
@@ -5141,6 +5158,7 @@ export class GridImpl implements Grid {
     view.top *= ratio;
     view.left *= ratio;
     this.geometry.paneVersion += 1;
+    this.keep_selected_column();
     this.zoom = next;
     this.view_states.zooms.set(this.active_sheet, next);
     this.apply_zoomed_theme();
@@ -5162,6 +5180,7 @@ export class GridImpl implements Grid {
    */
   private apply_zoomed_theme(): void {
     this.content_theme = withWorkbookFont(this.base_theme, this.store.getWorkbook().defaultFont);
+    this.active_sheet_cache = null;
     this.theme = this.with_adaptive_gutter(this.sheet().rowCount);
     this.renderer.setTheme(this.theme);
     this.dom_overlay.setTheme(this.theme);
@@ -5817,11 +5836,7 @@ export class GridImpl implements Grid {
   }
 
   private note_at(addr: CellAddress): CellNote | null {
-    return (
-      this.sheet_by_id(addr.sheet)?.notes?.find(
-        (note) => note.addr.row === addr.row && note.addr.col === addr.col,
-      ) ?? null
-    );
+    return shownObject(this.sheet_by_id(addr.sheet), "note", cellA1(addr.row, addr.col)) ?? null;
   }
 
   private materialize_virtual_columns(patches: DocumentOp[]): DocumentOp[] {
@@ -6726,18 +6741,13 @@ export class GridImpl implements Grid {
   }
 
   /**
-   * Whether column `col` of the active sheet exists, widening a spreadsheet
-   * to reach it: any column up to Excel's XFD can hold a cell, also one the
-   * grid is too narrow to draw. A data grid's columns come from its data.
+   * Whether column `col` of the active sheet exists. A spreadsheet widens to reach any up to Excel's XFD.
    */
   private reach_column(col: number): boolean {
     if (this.sheet().columns[col]) return true;
     if (this.presentation === "data-grid" || col >= EXCEL_COLUMNS) return false;
-    this.virtual_column_targets.set(this.active_sheet, col + 1);
-    this.active_sheet_cache = null;
-    this.rebuild_column_index();
-    this.apply_layout();
-    this.schedule_render();
+    this.reached_columns.set(this.active_sheet, col + 1);
+    this.refill_columns();
     return true;
   }
 
@@ -6984,6 +6994,9 @@ export class GridImpl implements Grid {
     // A narrower grid can lower the panel's widest width, or make it cover the grid.
     this.place_panel();
     this.panel_width.resized();
+    this.host_width = this.host.clientWidth;
+    this.keep_selected_column();
+    this.refill_columns();
     this.read_windows.noteViewportMoved();
     this.sync_sizer();
     this.render();
@@ -7224,22 +7237,6 @@ function append_pad_columns(columns: Column[], target: number): void {
   for (let c = columns.length; c < target; c++) {
     columns.push({ key: `__pad_${c}`, header: "", width: DEFAULT_COL_WIDTH });
   }
-}
-
-/**
- * Columns needed to satisfy `min_columns` and, for a spreadsheet, to fill the
- * host width. A data grid's columns come from the data, so it adds empty
- * columns only when the host asks for them with `min_columns`.
- */
-function pad_target(
-  host: HTMLElement,
-  min_columns: number | undefined,
-  presentation: GridPresentation,
-): number {
-  if (presentation === "data-grid") return min_columns ?? 0;
-  const fill_width = host.clientWidth - DEFAULT_THEME.rowHeaderWidth;
-  const fill_cols = fill_width > 0 ? Math.ceil(fill_width / DEFAULT_COL_WIDTH) + 1 : 0;
-  return Math.max(min_columns ?? 0, fill_cols);
 }
 
 /** Whether `range` holds `addr`; ranges here are normalized. */

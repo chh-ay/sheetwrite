@@ -16,8 +16,7 @@ pub(super) fn check(objects: &Objects, previous: &ObjectChanges) -> Result<(), O
         return Ok(());
     }
 
-    let pivot_count = objects.iter(scope, ObjectType::Pivot).count();
-    if pivot_count > COUNT_MAX {
+    if objects.count(scope, ObjectType::Pivot) > COUNT_MAX {
         return Err(ObjectRefusal::TooMany(ObjectType::Pivot));
     }
 

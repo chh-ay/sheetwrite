@@ -180,7 +180,7 @@ fn validate_prediction_resources(
     input_cells: usize,
     new_x: &EvalMatrix,
 ) -> Result<(), FormulaError> {
-    let new_cells = new_x.values.len();
+    let new_cells = new_x.cell_count();
     if new_cells > SPILL_MAX_RECOMPUTE_CELLS {
         return Err(FormulaError::Num);
     }
@@ -262,6 +262,21 @@ impl Evaluation<'_, '_> {
             .eval_ast(ast, self.sheet, self.pass, self.depth + 1);
         Ok(EvalMatrix::new(1, 1, vec![value]))
     }
+
+    /// [`Self::matrix`] for a reader that skips empty cells.
+    fn stored_matrix(&mut self, ast: &Ast) -> Result<EvalMatrix, FormulaError> {
+        let shapes = self.pass.shapes(self.store.name_scope(self.sheet));
+        let is_range = range_from_ast(ast, shapes.names()).is_some();
+        if is_range && ast_produces_array(ast, shapes) {
+            let depth = self.depth + 1;
+            return self
+                .store
+                .stored_matrix_arg(ast, self.sheet, self.pass, depth);
+        }
+
+        self.matrix(ast)
+    }
+
     fn boolean(
         &mut self,
         arguments: &[Ast],
@@ -322,7 +337,7 @@ pub(crate) fn evaluate_array(
         EvalMatrix::new(
             y_matrix.rows,
             y_matrix.columns,
-            (1..=y_matrix.values.len())
+            (1..=y_matrix.cell_count())
                 .map(|index| Value::number(index as f64))
                 .collect(),
         )
@@ -339,8 +354,8 @@ pub(crate) fn evaluate_array(
     // Excel checks these two sizes first, then an argument that is an error,
     // then the options, then the values.
     for matrix in [&y_matrix, &x_matrix] {
-        if let [Value::Error(error)] = matrix.values.as_slice() {
-            return Err(*error);
+        if let Some(error) = matrix.lone_error() {
+            return Err(error);
         }
     }
 
@@ -375,17 +390,17 @@ pub(crate) fn evaluate_array(
         predicted_x.columns,
     )?;
 
-    validate_prediction_resources(y_matrix.values.len() + x_matrix.values.len(), predicted_x)?;
+    validate_prediction_resources(y_matrix.cell_count() + x_matrix.cell_count(), predicted_x)?;
     fit.predict(predicted_x, output, options)
 }
 
 fn numeric_values(matrix: &EvalMatrix) -> Result<Vec<f64>, FormulaError> {
     matrix
-        .values
-        .iter()
+        .written_out()
+        .into_iter()
         .filter_map(|value| match value {
-            Value::Number(number) => Some(Ok(*number)),
-            Value::Error(error) => Some(Err(*error)),
+            Value::Number(number) => Some(Ok(number)),
+            Value::Error(error) => Some(Err(error)),
             Value::Text(_) | Value::Bool(_) | Value::Blank => None,
         })
         .collect()
@@ -407,27 +422,33 @@ fn frequency(
         return Err(FormulaError::Value);
     }
 
-    if let (Some(data), Some(bins)) = (
-        evaluation.known_size(data_ast),
-        evaluation.known_size(bins_ast),
-    ) {
-        validate_frequency_resources(data.cells(), bins.cells())?;
+    // Empty cells are neither data nor bins, so a range is read as far as the
+    // sheet stores it.
+    let names = evaluation.store.name_scope(evaluation.sheet);
+    let is_range = |ast: &Ast| range_from_ast(ast, names).is_some();
+    if !is_range(data_ast) && !is_range(bins_ast) {
+        if let (Some(data), Some(bins)) = (
+            evaluation.known_size(data_ast),
+            evaluation.known_size(bins_ast),
+        ) {
+            validate_frequency_resources(data.cells(), bins.cells())?;
+        }
     }
 
-    let data_matrix = evaluation.matrix(data_ast)?;
-    let bins_matrix = evaluation.matrix(bins_ast)?;
-    validate_frequency_resources(data_matrix.values.len(), bins_matrix.values.len())?;
+    let data_matrix = evaluation.stored_matrix(data_ast)?;
+    let bins_matrix = evaluation.stored_matrix(bins_ast)?;
+    validate_frequency_resources(data_matrix.cell_count(), bins_matrix.cell_count())?;
     let numbers = numeric_values(&data_matrix)?;
     let is_reference =
         range_from_ast(bins_ast, evaluation.store.name_scope(evaluation.sheet)).is_some();
-    if let ([Value::Error(error)], false) = (bins_matrix.values.as_slice(), is_reference) {
-        return Err(*error);
+    if let (Some(error), false) = (bins_matrix.lone_error(), is_reference) {
+        return Err(error);
     }
     let bins: Vec<f64> = bins_matrix
-        .values
-        .iter()
+        .written_out()
+        .into_iter()
         .filter_map(|value| match value {
-            Value::Number(number) => Some(*number),
+            Value::Number(number) => Some(number),
             Value::Text(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => None,
         })
         .collect();
@@ -476,15 +497,15 @@ fn modes(
     for argument in arguments {
         let matrix = evaluation.matrix(argument)?;
         cells = cells
-            .checked_add(matrix.values.len())
+            .checked_add(matrix.cell_count())
             .ok_or(FormulaError::Num)?;
         validate_mode_resources(cells)?;
         // An empty cell given alone is #VALUE!, as in MODE.SNGL.
-        if matches!(matrix.values.as_slice(), [Value::Blank]) {
+        if matrix.cell_count() == 1 && matches!(matrix.value(0, 0), Value::Blank) {
             return Err(FormulaError::Value);
         }
-        for value in &matrix.values {
-            if let Some(number) = aggregate_number(value, true)? {
+        for value in matrix.written_out() {
+            if let Some(number) = aggregate_number(&value, true)? {
                 // -0 and 0 are the same value.
                 numbers.push(number + 0.0);
             }
@@ -614,7 +635,7 @@ fn fit(
     predictor_count: usize,
     options: FitOptions,
 ) -> Result<Fit, FormulaError> {
-    let observation_count = y_matrix.values.len();
+    let observation_count = y_matrix.cell_count();
     validate_fit_resources(observation_count, predictor_count)?;
     let layout = PredictorLayout {
         predictors: predictor_count,
@@ -666,8 +687,8 @@ impl CenteredData {
     ) -> Result<Self, FormulaError> {
         let mut responses = Vec::with_capacity(layout.observations);
         let mut columns = vec![Vec::with_capacity(layout.observations); layout.predictors];
-        for (observation, y_value) in y_matrix.values.iter().enumerate() {
-            let response = strict_number(y_value)?;
+        for (observation, y_value) in y_matrix.written_out().into_iter().enumerate() {
+            let response = strict_number(&y_value)?;
             if options.is_exponential && response <= 0.0 {
                 return Err(FormulaError::Num);
             }
@@ -678,7 +699,7 @@ impl CenteredData {
             });
             for (predictor, column) in columns.iter_mut().enumerate() {
                 let index = layout.index(observation, predictor);
-                column.push(strict_number(&x_matrix.values[index])?);
+                column.push(strict_number(&x_matrix.value_at(index))?);
             }
         }
         let count = responses.len() as f64;
@@ -906,7 +927,7 @@ impl Fit {
             let mut prediction = self.intercept;
             for (predictor, coefficient) in self.coefficients.iter().enumerate() {
                 let index = layout.index(observation, predictor);
-                prediction += coefficient * strict_number(&predictions.values[index])?;
+                prediction += coefficient * strict_number(&predictions.value_at(index))?;
             }
             let result = if options.is_exponential {
                 prediction.exp()

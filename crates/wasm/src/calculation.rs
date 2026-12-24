@@ -97,14 +97,6 @@ impl CellStore {
         self.0.recalculated_rects()
     }
 
-    /// Replace the host-owned merge/protection collision ranges. Packed as
-    /// `[row_start, col_start, row_end, col_end, ...]`; invalid input fails
-    /// without weakening the old gate.
-    #[wasm_bindgen(js_name = setSpillBlockers)]
-    pub fn set_spill_blockers(&mut self, sheet: u32, bounds: &[u32]) -> bool {
-        self.0.set_spill_blockers(sheet, bounds)
-    }
-
     /// Stable spill owner row, or `u32::MAX` when the cell is not part of a
     /// materialized spill; the column comes from `spillAnchorCol`.
     #[wasm_bindgen(js_name = spillAnchorRow)]

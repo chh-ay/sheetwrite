@@ -1,11 +1,11 @@
 //! The engine checks that the tables and columns named here exist.
 
-use super::names::{check_names, folded, NamedObject};
-use super::other_than_changed;
+use super::names::check_names;
 use crate::data_model::Relationship;
 use crate::ids::{ObjectId, ObjectScope};
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::refusal::ObjectRefusal;
+use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use crate::objects::Objects;
 use crate::on_demand_object::OnDemandObject;
@@ -35,12 +35,14 @@ pub(crate) fn check(objects: &Objects, previous: &ObjectChanges) -> Result<(), O
     }
 
     for object_type in MODEL_TYPES {
-        if objects.iter(&ObjectScope::Workbook, object_type).count() > COUNT_MAX {
+        if objects.count(&ObjectScope::Workbook, object_type) > COUNT_MAX {
             return Err(ObjectRefusal::TooMany(object_type));
         }
     }
 
-    check_model_names(objects, previous)?;
+    check_names(objects, previous, &MODEL_TYPES, &|(_, one), (_, other)| {
+        exclude_each_other(one, other)
+    })?;
 
     if is_concerned(ObjectType::Relationship) {
         check_relationships(objects, previous)?;
@@ -51,53 +53,33 @@ pub(crate) fn check(objects: &Objects, previous: &ObjectChanges) -> Result<(), O
 
 /// A formula writes a measure as `[Name]` and a column as `Table[Name]`, or
 /// also `[Name]` in its own table. So a measure shares its name with neither.
-fn check_model_names(objects: &Objects, previous: &ObjectChanges) -> Result<(), ObjectRefusal> {
-    let mut measures = Vec::new();
-    let mut columns = Vec::new();
-    let mut in_tables = Vec::new();
-    let mut stored_tables = Vec::new();
+fn exclude_each_other(one: &DocumentObject, other: &DocumentObject) -> bool {
+    let (Some(first), Some(second)) = (one.on_demand(), other.on_demand()) else {
+        return false;
+    };
 
-    for (_, object) in objects.of_types(&MODEL_TYPES) {
-        let named = |table_id, name| NamedObject {
-            table_id,
-            name: folded(name),
-            scope: &ObjectScope::Workbook,
-            object,
-        };
-
-        if let Some(OnDemandObject::Measure(measure)) = object.on_demand() {
-            measures.push(named(None, measure.name.as_str()));
-        } else if let Some(OnDemandObject::CalculatedColumn(column)) = object.on_demand() {
-            let name = column.name.as_str();
-            columns.push(named(None, name));
-            in_tables.push(named(Some(&column.table_id), name));
-        } else if let Some(OnDemandObject::Hierarchy(hierarchy)) = object.on_demand() {
-            in_tables.push(named(Some(&hierarchy.table_id), hierarchy.name.as_str()));
-        } else if let Some(OnDemandObject::StoredTable(table)) = object.on_demand() {
-            stored_tables.push(named(None, table.name.as_str()));
-        } else {
-            // Relationships and date tables have no name.
-        }
+    if let (Some(table), Some(other_table)) = (table_with(first), table_with(second)) {
+        return table == other_table;
     }
 
-    for named in [&measures, &in_tables, &stored_tables] {
-        check_names(named, previous)?;
-    }
+    let is_measure = |object| matches!(object, &OnDemandObject::Measure(_));
+    let is_column = |object| matches!(object, &OnDemandObject::CalculatedColumn(_));
+    let is_stored_table = |object| matches!(object, &OnDemandObject::StoredTable(_));
 
-    // Columns of two tables can have the same name, so this isn't one list.
-    let by_name = sorted_positions(columns.len(), &|one, other| {
-        columns[one].name.cmp(&columns[other].name)
-    });
-    for measure in &measures {
-        let found = by_name.binary_search_by(|&column| columns[column].name.cmp(&measure.name));
-        if let Ok(position) = found {
-            let column = columns[by_name[position]].key();
-            let in_the_way = other_than_changed(previous, column, measure.key());
-            return Err(ObjectRefusal::NameTaken(in_the_way));
-        }
-    }
+    (is_measure(first) && (is_measure(second) || is_column(second)))
+        || (is_column(first) && is_measure(second))
+        || (is_stored_table(first) && is_stored_table(second))
+}
 
-    Ok(())
+/// The table whose columns and hierarchies this is one of.
+const fn table_with(object: &OnDemandObject) -> Option<&ObjectId> {
+    if let OnDemandObject::CalculatedColumn(column) = object {
+        Some(&column.table_id)
+    } else if let OnDemandObject::Hierarchy(hierarchy) = object {
+        Some(&hierarchy.table_id)
+    } else {
+        None
+    }
 }
 
 fn check_relationships(objects: &Objects, previous: &ObjectChanges) -> Result<(), ObjectRefusal> {
@@ -107,6 +89,7 @@ fn check_relationships(objects: &Objects, previous: &ObjectChanges) -> Result<()
         id: relationship.id.clone(),
     };
 
+    // A cycle can go through all of them, and there are at most `COUNT_MAX`.
     let mut old = Vec::new();
     let mut new = Vec::new();
     for object in objects.iter(&ObjectScope::Workbook, ObjectType::Relationship) {

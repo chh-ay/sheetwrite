@@ -1,15 +1,12 @@
-use std::borrow::Cow;
-
-use super::names::{check_names, NamedObject};
+use super::names::check_names;
 use crate::ids::ObjectScope;
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::refusal::ObjectRefusal;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
-use crate::objects::Objects;
+use crate::objects::{own_name, Objects};
 use crate::on_demand_object::OnDemandObject;
 use crate::pivot::PivotSource;
-use crate::short_text::ShortText;
 use crate::slicer::SlicerConnections;
 
 const COUNT_ON_SHEET_MAX: usize = 100;
@@ -19,41 +16,57 @@ const SLICER_TYPES: [ObjectType; 2] = [ObjectType::Slicer, ObjectType::Timeline]
 /// A slicer and a timeline differ in name from all others in the workbook, and
 /// all pivots that one filters read the same source.
 pub(super) fn check(objects: &Objects, previous: &ObjectChanges) -> Result<(), ObjectRefusal> {
-    let concerns_slicers = previous.iter().any(|(key, _)| {
-        SLICER_TYPES.contains(&key.object_type) || key.object_type == ObjectType::Pivot
-    });
-    if !concerns_slicers {
-        return Ok(());
-    }
-
-    check_counts(objects, previous)?;
-
-    let mut named = Vec::new();
-    for (scope, object) in objects.of_types(&SLICER_TYPES) {
-        let Some((name, connections)) = name_and_connections(object) else {
-            continue;
-        };
-
-        named.push(NamedObject {
-            table_id: None,
-            name: Cow::Borrowed(name.as_str()),
-            scope,
-            object,
-        });
-
-        let mut sources = connections
-            .as_slice()
+    let changes = |object_types: &[ObjectType]| {
+        previous
             .iter()
-            .filter_map(|connection| source_of(objects, connection.pivot_id.clone()));
-        if let Some(first) = sources.next() {
-            if sources.any(|source| source != first) {
-                let key = ObjectKey::of(object, scope);
-                return Err(ObjectRefusal::PivotsReadDifferentSources(key));
+            .any(|(key, _)| object_types.contains(&key.object_type))
+    };
+
+    if changes(&SLICER_TYPES) {
+        check_counts(objects, previous)?;
+        // Two that differ in letter case only are allowed.
+        check_names(objects, previous, &SLICER_TYPES, &|(_, one), (_, other)| {
+            own_name(one) == own_name(other)
+        })?;
+
+        for (key, _) in previous.iter() {
+            if let Some(object) = objects.object(key) {
+                check_sources(objects, &key.scope, object)?;
             }
         }
     }
 
-    check_names(&named, previous)
+    // A pivot doesn't know its slicers.
+    if changes(&[ObjectType::Pivot]) {
+        for (scope, object) in objects.of_types(&SLICER_TYPES) {
+            check_sources(objects, scope, object)?;
+        }
+    }
+
+    Ok(())
+}
+
+fn check_sources(
+    objects: &Objects,
+    scope: &ObjectScope,
+    object: &DocumentObject,
+) -> Result<(), ObjectRefusal> {
+    let Some(connections) = connections_of(object) else {
+        return Ok(());
+    };
+
+    let mut sources = connections
+        .as_slice()
+        .iter()
+        .filter_map(|connection| source_of(objects, connection.pivot_id.clone()));
+    if let Some(first) = sources.next() {
+        if sources.any(|source| source != first) {
+            let key = ObjectKey::of(object, scope);
+            return Err(ObjectRefusal::PivotsReadDifferentSources(key));
+        }
+    }
+
+    Ok(())
 }
 
 /// Cells cut to another sheet can bring more slicers than can be added there.
@@ -75,7 +88,7 @@ fn check_counts(objects: &Objects, previous: &ObjectChanges) -> Result<(), Objec
             }
         }
 
-        let on_sheet = SLICER_TYPES.map(|object_type| objects.iter(scope, object_type).count());
+        let on_sheet = SLICER_TYPES.map(|object_type| objects.count(scope, object_type));
         if added > removed && on_sheet.into_iter().sum::<usize>() > COUNT_ON_SHEET_MAX {
             return Err(ObjectRefusal::TooMany(ObjectType::Slicer));
         }
@@ -84,11 +97,11 @@ fn check_counts(objects: &Objects, previous: &ObjectChanges) -> Result<(), Objec
     Ok(())
 }
 
-fn name_and_connections(object: &DocumentObject) -> Option<(&ShortText, &SlicerConnections)> {
+fn connections_of(object: &DocumentObject) -> Option<&SlicerConnections> {
     if let Some(OnDemandObject::Slicer(slicer)) = object.on_demand() {
-        Some((&slicer.name, &slicer.connections))
+        Some(&slicer.connections)
     } else if let Some(OnDemandObject::Timeline(timeline)) = object.on_demand() {
-        Some((&timeline.name, &timeline.connections))
+        Some(&timeline.connections)
     } else {
         None
     }

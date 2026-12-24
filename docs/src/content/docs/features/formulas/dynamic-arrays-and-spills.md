@@ -126,14 +126,16 @@ The formula cell is the **anchor**, and the whole spilled range belongs to it. T
 of the range hold no formula and are not saved on their own. `store.getSpillAnchor(address)` returns
 the anchor for either the anchor or a child, and returns `null` for an ordinary cell.
 
-A spill appears all at once or not at all. If any cell it needs is not empty, or holds another
-spill, a merge, validation or a protected range, or has not loaded yet, or the range would go past
-the edge of the sheet, the anchor shows `#SPILL!` and none of the range appears. Styles, conditional formatting and hidden rows or columns do not block it.
+A spill appears all at once or not at all. If any cell it needs is not empty, is merged, holds
+another spill or has not loaded yet, or the range would go past the edge of the sheet, the anchor
+shows `#SPILL!` and none of the range appears. A formula in a merged cell can't spill either.
+Styles, conditional formatting, data validation, protected ranges and hidden rows or columns do not
+block it.
 Typing a value into a cell of the range, or filling or pasting into one, keeps the new value.
 That value blocks the array: the anchor shows `#SPILL!`, and the rest of the range
 disappears. Clear or move the blocking value to let the formula spill again. This follows
 Microsoft's [nonblank spill range rule](https://support.microsoft.com/en-us/excel/how-to-correct-a-spill-error).
-Inserting or deleting rows and columns, and changes to merges or validation, recalculate the spill.
+Inserting or deleting rows and columns, and merging or unmerging cells, recalculate the spill.
 
 When two arrays want the same cell, the one that held it first keeps it, as in Excel, and the other
 shows `#SPILL!`. Once the first one shrinks or is cleared, the other takes its place, and keeps it

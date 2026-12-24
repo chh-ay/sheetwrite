@@ -4,9 +4,10 @@ use sheetwrite_base::CellPos;
 
 use crate::areas::Areas;
 use crate::formula::{Formula, FormulaReferences, ReferenceFromCell};
-use crate::ids::{ObjectScope, SheetId};
-use crate::moved_cells::{AfterMove, MoveRefusal, MovedCells, SameFormulas};
+use crate::ids::ObjectScope;
+use crate::moved_cells::{AfterMove, MoveRefusal, MovedCells, ReadByLock, SameFormulas};
 use crate::object::DocumentObject;
+use crate::objects::ObjectReferences;
 use crate::protected_range::ProtectedRange;
 
 /// The new text of a formula.
@@ -14,35 +15,38 @@ type FormulaText<'c> = dyn FnMut(&Formula) -> String + 'c;
 
 /// What an edit makes of one object: usually one piece, none if it goes.
 #[derive(Default)]
-pub(super) struct Pieces {
-    pub(super) on_own_sheet: Vec<DocumentObject>,
+pub(crate) struct Pieces {
+    pub(crate) on_own_sheet: Vec<DocumentObject>,
     pub(super) on_target_sheet: Vec<DocumentObject>,
 }
 
-/// `None` when the edit leaves the object as it is.
-pub(super) fn pieces_after_move(
+/// `None` when the edit leaves the object as it is. `references` are those of its
+/// formulas, if it has any.
+pub(crate) fn pieces_after_move(
     object: &DocumentObject,
     scope: &ObjectScope,
     moved: &MovedCells<'_>,
+    references: ObjectReferences,
     formulas: &dyn FormulaReferences,
 ) -> Result<Option<Pieces>, MoveRefusal> {
+    let Some(read) = references else {
+        return without_formulas(object.after_move(scope, moved));
+    };
+
     if let (DocumentObject::ProtectedRange(range), ObjectScope::Sheet(sheet_id)) = (object, scope) {
         if let Some(lock) = &range.locked_when {
-            return locked_range_after_move(range, lock, sheet_id, moved, formulas);
+            let after = moved.read_by_lock_after_edit(sheet_id, &range.areas, &read)?;
+            return locked_range_after_move(
+                range,
+                lock,
+                after,
+                moved.follow_areas(scope, &range.areas),
+                formulas,
+            );
         }
     }
 
-    let first_cell = first_cell_of(object.rule_areas());
-    let mut references = Vec::new();
-    let with_formulas = object.with_formulas(None, &mut |formula| {
-        references.push(formulas.references_from(formula, first_cell));
-        formula.clone()
-    });
-    if with_formulas.is_none() {
-        return without_formulas(object.after_move(scope, moved));
-    }
-
-    let after = moved.formulas_after_edit(scope, object.rule_areas(), references)?;
+    let after = moved.formulas_after_edit(scope, object.rule_areas(), &read)?;
     let Some(groups) = after else {
         return Ok(None);
     };
@@ -68,14 +72,11 @@ pub(super) fn pieces_after_move(
 fn locked_range_after_move(
     range: &ProtectedRange,
     lock: &Formula,
-    sheet_id: &SheetId,
-    moved: &MovedCells<'_>,
+    read: ReadByLock,
+    cells_after: AfterMove<Areas>,
     formulas: &dyn FormulaReferences,
 ) -> Result<Option<Pieces>, MoveRefusal> {
-    let scope = ObjectScope::Sheet(sheet_id.clone());
-    let references = formulas.references_from(lock, range.areas.first_cell());
-    let read = moved.read_by_lock_after_edit(sheet_id, &range.areas, references)?;
-    let (own_areas, target_areas) = match moved.follow_areas(&scope, &range.areas) {
+    let (own_areas, target_areas) = match cells_after {
         AfterMove::Same => (Some(range.areas.clone()), None),
         AfterMove::Changed {
             on_own_sheet,

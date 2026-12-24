@@ -6,8 +6,10 @@ use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{CellRange, FORMULA_RECURSION_LIMIT, KIND_EMPTY, KIND_NUMBER};
 
+use super::super::almost_whole::almost_whole;
 use super::super::functions::{require_arity, FuncAccumulator, FuncValue};
 use super::super::lift::ValueArgs;
+use super::super::math::nearby_multiple;
 use super::super::matrix::{is_range_argument, range_from_ast};
 use super::super::not_loaded;
 use super::super::range_reader::RangeReader;
@@ -228,13 +230,17 @@ pub(in crate::eval) fn streamed_paired_squares(
         (Err(error), _) | (_, Err(error)) => return Some(Value::Error(error)),
     };
 
-    let [length, right_length] = [&left_reader, &right_reader].map(|reader| {
-        let (rows, columns) = reader.shape();
-        rows * columns
-    });
-    if length != right_length {
-        return Some(Value::Error(FormulaError::Na));
+    match (store.array_size(left_range), store.array_size(right_range)) {
+        (Ok(left_size), Ok(right_size)) if left_size.cells() != right_size.cells() => {
+            return Some(Value::Error(FormulaError::Na));
+        }
+        // The general path adds the empty cells that one of the sheets doesn't store.
+        _ if left_reader.shape() != right_reader.shape() => return None,
+        _ => {}
     }
+
+    let (rows, columns) = left_reader.shape();
+    let length = rows * columns;
     if length.saturating_mul(2) > crate::types::RANGE_CELL_LIMIT as usize {
         return None;
     }
@@ -272,7 +278,11 @@ fn calculate(function: Function, values: &FuncAccumulator) -> FormulaResult<f64>
     match function {
         Function::FACT => {
             require_arity(values, 1, 1)?;
-            factorial(number_arg(values, 0, None)?, false)
+            let number = number_arg(values, 0, None)?;
+            if number < 0.0 {
+                return Err(FormulaError::Num);
+            }
+            factorial(almost_whole(number), false)
         }
         Function::FACTDOUBLE => double_factorial(values),
         Function::SQRTPI => sqrt_pi(values),
@@ -326,12 +336,8 @@ fn round_math(values: &FuncAccumulator, is_ceiling: bool) -> FormulaResult<f64> 
         return Ok(0.0);
     }
     let rounds_up = is_ceiling != (number < 0.0 && reverses_negative);
-    let multiples = number / significance;
-    Ok(if rounds_up {
-        multiples.ceil()
-    } else {
-        multiples.floor()
-    } * significance)
+    let rounding = if rounds_up { f64::ceil } else { f64::floor };
+    Ok(nearby_multiple(number, significance, rounding))
 }
 
 /// SUMSQ(number, ...).

@@ -323,6 +323,35 @@ describe("object layer editing", () => {
   });
 });
 
+describe("the wheel over an object", () => {
+  it("scrolls the cells, and goes on to the page where they end", () => {
+    const grid = mount_grid();
+    grid.setChart(chart("c1"), "s1");
+    const scroller = host_of(grid).querySelector<HTMLElement>(".sheetwrite-scroller");
+    if (!scroller) throw new Error("expected the scroller");
+    // The test DOM has no layout; a browser keeps the offset inside this range.
+    const LAST = 100;
+    let offset = 0;
+    Object.defineProperty(scroller, "scrollTop", {
+      configurable: true,
+      get: () => offset,
+      set: (value: number) => {
+        offset = Math.min(LAST, Math.max(0, value));
+      },
+    });
+    const wheel = (delta: number) => {
+      const event = new WheelEvent("wheel", { deltaY: delta, bubbles: true, cancelable: true });
+      frame_of(grid, "c1").dispatchEvent(event);
+      return { offset, isTaken: event.defaultPrevented };
+    };
+    expect(wheel(60)).toEqual({ offset: 60, isTaken: true });
+    expect(wheel(60)).toEqual({ offset: LAST, isTaken: true });
+    expect(wheel(60)).toEqual({ offset: LAST, isTaken: false });
+    expect(wheel(-LAST)).toEqual({ offset: 0, isTaken: true });
+    expect(wheel(-60)).toEqual({ offset: 0, isTaken: false });
+  });
+});
+
 describe("object layer mounting", () => {
   it("uses the active sheet for chart edits and finds the owner for removal, returning transaction outcomes", () => {
     const grid = mount_grid({}, two_sheet_workbook());

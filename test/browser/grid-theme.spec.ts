@@ -95,6 +95,8 @@ for (const scheme of ["light", "dark"]) {
         content: `html .sheetwrite.sheetwrite { ${DEFAULTS.map((name) => `--sheetwrite-${name}: ${default_color};`).join(" ")} }`,
       });
       await page.locator(".sheetwrite-viewport").click({ position: { x: 100, y: 60 } });
+      // The toolbar's code loads on its own. Until then, a stand-in has other elements.
+      await expect(page.locator(".sheetwrite-chrome-placeholder")).toHaveCount(0);
       const by_part: Record<string, string[]> = {};
       for (const [part, open] of PARTS) {
         await open(page);

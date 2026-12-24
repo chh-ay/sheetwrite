@@ -55,6 +55,8 @@ export class StyleList {
   readonly #styles = new Map<number, Style>();
   readonly #painted = new Map<number, PaintedStyle>();
   readonly #numbers_by_text = new Map<string, number>();
+  /** The number after a change, by the change as JSON and the number before. */
+  readonly #after = new Map<string, Map<number, number>>();
   #columns = new WeakMap<Column, ColumnNumber>();
   #headers = new WeakMap<Style, number>();
   /** The twelve colors as numbers; without any, the engine takes Excel's Office theme. */
@@ -119,9 +121,17 @@ export class StyleList {
    * its own number, or that of its column.
    */
   changed(shown: Uint32Array, change: Style): Uint32Array {
-    const changed = this.#engine().changedStyles(shown, JSON.stringify(change));
-    for (const number of changed) this.#given(number);
-    return changed;
+    // Edits often make the same change one cell after the other.
+    const text = JSON.stringify(change);
+    const after = this.#after.get(text) ?? new Map<number, number>();
+    const missing = shown.filter((number) => !after.has(number));
+    if (missing.length > 0) {
+      const changed = this.#engine().changedStyles(missing, text);
+      for (const [place, number] of changed.entries())
+        after.set(missing[place]!, this.#given(number));
+      if (this.#after.size < KNOWN_TEXTS_MAX) this.#after.set(text, after);
+    }
+    return shown.map((number) => after.get(number)!);
   }
 
   /** Whether `change` gives a plain cell a format. One that only takes something away doesn't. */
@@ -177,6 +187,7 @@ export class StyleList {
   /** What cells show that nothing gives a format. For a new workbook, before its cells. */
   setPlain(style: Style | undefined): void {
     this.#plain = style;
+    this.#after.clear();
     if (style !== undefined) this.#engine().setPlainStyle(JSON.stringify(style));
   }
 
@@ -216,6 +227,7 @@ export class StyleList {
     this.#styles.clear();
     this.#painted.clear();
     this.#numbers_by_text.clear();
+    this.#after.clear();
     this.#columns = new WeakMap();
     this.#headers = new WeakMap();
     this.#last = PLAIN;

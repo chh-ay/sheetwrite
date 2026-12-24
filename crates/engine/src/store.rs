@@ -18,7 +18,7 @@ use crate::cells::{
 use crate::clock::ChosenClock;
 use crate::eval::date::SharedTime;
 use crate::eval::{IterationLimits, RandomSource};
-use crate::formula_slots::{FormulaId, FormulaResults, FormulaStore};
+use crate::formula_slots::{FormulaId, FormulaResults, FormulaStore, SavedFormula};
 use crate::graph::{DirtyRect, FormulaGraph};
 use crate::memory::{
     StoreMemoryStats, SHEET_INDEXES_METADATA, STRING_INDEX, STRING_POOL_SPANS, STRING_POOL_UTF8,
@@ -26,7 +26,6 @@ use crate::memory::{
 use crate::sheet::{formula_error_at, SheetData};
 use crate::sheet_handle::SheetHandle;
 use crate::sorting::sort_by_key96;
-use crate::spill::SpillBlocker;
 use crate::tables::{Table, TableColumn};
 use crate::types::{
     cell_key, string_from_pool, AbsCellKey, CellKey, FormulaEntry, FormulaError, StringCollection,
@@ -424,6 +423,12 @@ impl CellStore {
         self.reset_recalculation();
         self.time.forget();
         self.edit.begin_edit()
+    }
+
+    /// Ends an edit that was taken back, as if it had never begun.
+    pub(crate) fn drop_mutation(&mut self, revision: u64) {
+        self.reset_recalculation();
+        self.edit.drop_edit(revision);
     }
 
     /// Begins an undo or redo and returns its revision. No limit of unsaved cells stops
@@ -1303,6 +1308,14 @@ impl CellStore {
             Some(entry),
         );
         data.formulas.mark_cell_dirty(location.local());
+    }
+
+    /// Puts each formula into its cell as it was saved, once the cells are in their places
+    /// and the names and tables that it uses are there.
+    pub(crate) fn restore_formulas(&mut self, saved: Vec<SavedFormula>) {
+        for (place, formula) in saved {
+            self.replace_bound_formula(place, formula);
+        }
     }
 
     pub(crate) fn parse_formula_entry(

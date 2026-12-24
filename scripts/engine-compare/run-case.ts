@@ -29,7 +29,6 @@ const OUTSIDE_HISTORY: ReadonlySet<StepOp> = new Set([
   "clear",
   "links",
   "hide",
-  "blockers",
   "iterate",
   "tick",
   "transfer",
