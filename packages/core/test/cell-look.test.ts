@@ -2,11 +2,12 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test
 
 import { filterColumnKind } from "../src/autofilter-actions.js";
 import type { FillController } from "../src/fill-controller.js";
-import { createGridFromSnapshot, exportCsv, type Grid, initSheetwrite } from "../src/index.js";
+import { exportCsv, type Grid, initSheetwrite } from "../src/index.js";
 import { formatNumber } from "../src/number-texts.js";
 import { chartSourceReader } from "../src/panels/chart-model.js";
 import { openRecommendedPivots } from "../src/panels/pivot-dialogs.js";
 import type { CellWrite } from "../src/pasted-cells.js";
+import { gridFromSnapshot } from "../src/persistence.js";
 import { pivotFieldIsDate } from "../src/pivot-labels.js";
 import { scanCells } from "../src/scan-cells.js";
 import { SheetwriteStore } from "../src/store.js";
@@ -78,7 +79,7 @@ function open(column: SavedFormats, style?: CellStyle, row_count = 2): Grid {
     sheets: [sheet],
   };
 
-  grid = createGridFromSnapshot(mountHost(), saved);
+  grid = gridFromSnapshot(mountHost(), saved);
   return grid;
 }
 
@@ -264,7 +265,7 @@ it("recommends pivots by a column that shows dates only by its format", async ()
     [45_352, 7],
   ];
   const rows = [["Day", "Amount"], ...numbers];
-  grid = createGridFromSnapshot(mountHost(), {
+  grid = gridFromSnapshot(mountHost(), {
     schemaVersion: 1,
     workbook: { activeSheet: SHEET },
     sheets: [

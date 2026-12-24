@@ -2,7 +2,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, spyOn } from "b
 
 import { expectDifferent, expectSame } from "../../../test/expect-same.js";
 import { openCsv } from "../src/csv/read-csv.js";
-import { createGrid, initSheetwrite } from "../src/grid.js";
+import { buildGrid } from "../src/grid-start.js";
+import { initSheetwrite } from "../src/grid.js";
 import { MemoryPersistenceAdapter } from "../src/persistence.js";
 import { SheetwriteStore } from "../src/store.js";
 import { storeEngine } from "../src/store/engine-registry.js";
@@ -48,7 +49,7 @@ beforeEach(() => {
   restore = installCanvasTestStubs();
   host = document.createElement("div");
   document.body.append(host);
-  grid = createGrid(host, { workbook: makeWorkbook(), data: makeColumnarData() });
+  grid = buildGrid(host, { workbook: makeWorkbook(), data: makeColumnarData() });
 });
 afterEach(() => {
   grid.destroy();
@@ -272,7 +273,7 @@ it.each(["host signal", "destroy", "a newer import"])(
 it("stops an old-document summary before it can read the replacement", async () => {
   const rows = 100_000;
   grid.destroy();
-  grid = createGrid(host, { workbook: makeWorkbook(rows), data: makeColumnarData(rows) });
+  grid = buildGrid(host, { workbook: makeWorkbook(rows), data: makeColumnarData(rows) });
   grid.setSelection({
     kind: "range",
     range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: rows - 1, col: 2 } },

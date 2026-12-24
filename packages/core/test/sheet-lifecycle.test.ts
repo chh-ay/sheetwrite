@@ -2,7 +2,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test
 
 import { conditionalFormulas, conditionalPaint } from "../src/conditional-paint-loader.js";
 import { GridImpl, initSheetwrite } from "../src/grid.js";
-import { createGridFromSnapshot } from "../src/persistence.js";
+import { gridFromSnapshot } from "../src/persistence.js";
 import { rebaseDocumentOperations } from "../src/rebase.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { DocumentOp, SheetLifecycleResult, Workbook } from "../src/types.js";
@@ -420,7 +420,7 @@ describe("Grid worksheet lifecycle", () => {
     expect(snapshot.sheets.find((sheet) => sheet.id === "secret")!.visibility).toBe("veryHidden");
     expect(snapshot.sheets.find((sheet) => sheet.id === "left")!.visibility).toBe("veryHidden");
 
-    const hydrated = createGridFromSnapshot(mountHost(), snapshot);
+    const hydrated = gridFromSnapshot(mountHost(), snapshot);
     expect(hydrated.getActiveSheet()).toBe("hidden");
     expect(
       hydrated.exportSnapshot().sheets.find((sheet) => sheet.id === "secret")!.visibility,

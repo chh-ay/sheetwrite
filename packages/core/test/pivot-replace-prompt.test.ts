@@ -1,19 +1,19 @@
-// Excel's prompt when a PivotTable change would place its output over data:
-// "There's already data in Sheet1!$A$3:$C$20. Do you want to replace it?".
-// OK replaces the cells, in the change's undo step; Cancel reverts the
-// change. An output over another PivotTable is refused: "A PivotTable report
-// cannot overlap another PivotTable report." (parity checklist 8.8; Excel's
-// "Move a PivotTable", https://support.microsoft.com/en-us/office/move-a-pivottable-58c726fd-a86d-41e1-bf63-a210883b016b).
 import { afterEach, beforeAll, beforeEach, expect, it } from "bun:test";
 
 import {
-  createGridFromSnapshot,
   type Grid,
   initSheetwrite,
   type PivotDefinition,
   type WorkbookSnapshot,
 } from "../src/index.js";
 import { updatePivot } from "../src/panels/pivot-update.js";
+// Excel's prompt when a PivotTable change would place its output over data:
+// "There's already data in Sheet1!$A$3:$C$20. Do you want to replace it?".
+// OK replaces the cells, in the change's undo step; Cancel reverts the
+// change. An output over another PivotTable is refused: "A PivotTable report
+// cannot overlap another PivotTable report." (parity checklist 8.8; Excel's
+// "Move a PivotTable", https://support.microsoft.com/en-us/office/move-a-pivottable-58c726fd-a86d-41e1-bf63-a210883b016b).
+import { gridFromSnapshot } from "../src/persistence.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import { answerDialog, elementAdded, snapshotLiteral } from "./fixtures.js";
 
@@ -94,7 +94,7 @@ function mount(pivots: PivotDefinition[], note = true): { grid: Grid; host: HTML
   Object.defineProperty(host, "clientWidth", { value: 800, configurable: true });
   Object.defineProperty(host, "clientHeight", { value: 600, configurable: true });
   document.body.appendChild(host);
-  const grid = createGridFromSnapshot(host, snapshot(pivots, note));
+  const grid = gridFromSnapshot(host, snapshot(pivots, note));
   grids.push(grid);
   return { grid, host };
 }

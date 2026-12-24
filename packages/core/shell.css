@@ -50,7 +50,13 @@
   min-width: 0;
 }
 
+/* The height it has with its fields, whose frames add a hairline on each side:
+   the cells show before the fields do and must not move. */
 .sheetwrite-shell-formula-row {
+  box-sizing: border-box;
+  min-height: calc(
+    var(--sheetwrite-size-control) + 2 * var(--sheetwrite-space-xs) + 3 * var(--sheetwrite-hairline)
+  );
   padding: var(--sheetwrite-space-xs) var(--sheetwrite-space-sm);
   border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
 }

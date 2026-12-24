@@ -3,7 +3,6 @@ import { afterEach, beforeAll, beforeEach, expect, it } from "bun:test";
 import { dashboardPivotResult } from "../src/dashboard/dashboard-view.js";
 import { dashboardsAddon } from "../src/dashboards.js";
 import {
-  createGridFromSnapshot,
   type DashboardExport,
   type Grid,
   initSheetwrite,
@@ -12,6 +11,7 @@ import {
   type PivotDefinition,
   type WorkbookSnapshot,
 } from "../src/index.js";
+import { gridFromSnapshot } from "../src/persistence.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import { setXlsxWorkbookBackend } from "../src/xlsx-slots.js";
 import { dashboardShown } from "./fixtures.js";
@@ -115,7 +115,7 @@ function snapshot(): WorkbookSnapshot {
 function mount(): Grid {
   const host = document.createElement("div");
   document.body.appendChild(host);
-  const grid = createGridFromSnapshot(host, snapshot());
+  const grid = gridFromSnapshot(host, snapshot());
   grids.push(grid);
   return grid;
 }
@@ -205,7 +205,7 @@ function workbook_of_measures(): WorkbookSnapshot {
 it("shows measure values in a dashboard pivot, equal to the same pivot on a worksheet", () => {
   const host = document.createElement("div");
   document.body.appendChild(host);
-  const grid = createGridFromSnapshot(host, workbook_of_measures());
+  const grid = gridFromSnapshot(host, workbook_of_measures());
   grids.push(grid);
 
   const on_sheet = grid.getPivotResult("data", "measure-on-sheet");
@@ -218,7 +218,7 @@ it("shows measure values in a dashboard pivot, equal to the same pivot on a work
 it("shows #REF! in pivots of measures once their table is deleted, and undo brings them back", () => {
   const host = document.createElement("div");
   document.body.appendChild(host);
-  const grid = createGridFromSnapshot(host, workbook_of_measures());
+  const grid = gridFromSnapshot(host, workbook_of_measures());
   grids.push(grid);
   const before = grid.getPivotResult("data", "measure-on-sheet");
 
@@ -271,7 +271,7 @@ it("charts only the chosen values of a dashboard pivot, measures included, as th
   ];
   const host = document.createElement("div");
   document.body.appendChild(host);
-  const grid = createGridFromSnapshot(host, input);
+  const grid = gridFromSnapshot(host, input);
   grids.push(grid);
   grid.setActiveSheet("dash");
   const { insertPivotChart: insert_pivot_chart } =
@@ -324,7 +324,7 @@ for (const { name, value, shown } of [
     dash.pivots = [{ ...by_region(0), values: [value] }];
     const host = document.createElement("div");
     document.body.appendChild(host);
-    const grid = createGridFromSnapshot(host, input);
+    const grid = gridFromSnapshot(host, input);
     grids.push(grid);
     grid.setActiveSheet("dash");
     await dashboardShown();
@@ -355,7 +355,7 @@ async function with_slicer(read_only = false) {
   };
   const host = document.createElement("div");
   document.body.appendChild(host);
-  const grid = createGridFromSnapshot(host, input, { readOnly: read_only });
+  const grid = gridFromSnapshot(host, input, { readOnly: read_only });
   grids.push(grid);
   grid.setActiveSheet("dash");
   await dashboardShown();
@@ -443,7 +443,7 @@ it("dims the slicer values that no row has under the other slicers, or hides the
   dash.dashboard = { items: [amount, region] };
   const host = document.createElement("div");
   document.body.appendChild(host);
-  const grid = createGridFromSnapshot(host, input);
+  const grid = gridFromSnapshot(host, input);
   grids.push(grid);
   grid.setActiveSheet("dash");
   await dashboardShown();
@@ -536,7 +536,7 @@ it("shows a measure on a KPI card in the slicers' filter context", async () => {
   };
   const host = document.createElement("div");
   document.body.appendChild(host);
-  const grid = createGridFromSnapshot(host, input);
+  const grid = gridFromSnapshot(host, input);
   grids.push(grid);
   grid.setActiveSheet("dash");
   await dashboardShown();

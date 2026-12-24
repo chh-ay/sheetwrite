@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>The first grid of a page</title>
+    <link rel="stylesheet" href="../../../packages/core/dist/styles.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "@sheetwrite/core": "../../../packages/core/dist/index.js",
+          "@sheetwrite/core/adapter": "../../../packages/core/dist/adapter.js",
+          "@sheetwrite/wasm": "../../../packages/wasm/loader-browser.mjs",
+          "fflate": "../../../packages/core/node_modules/fflate/esm/browser.js"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <div id="host" class="mine" style="height: 360px"><p>Loading sales</p></div>
+    <script type="module">
+      import { createGridController } from "@sheetwrite/core/adapter";
+
+      /** Starts a grid and keeps what happens to it, for grid-start.spec.ts to read. */
+      window.start = (options) => {
+        const abort = new AbortController();
+        const run = { state: "starting", error: null, changes: [], grid: null, abort };
+        window.run = run;
+        createGridController(
+          document.getElementById("host"),
+          { ...options, signal: abort.signal },
+          {
+            onGridChange: (event) => run.changes.push(event.transaction.patches.length),
+            onSelectionChange: () => run.changes.push(`selection while ${run.state}`),
+          },
+        ).then(
+          (controller) => {
+            run.grid = controller.grid;
+            run.state = "started";
+          },
+          (error) => {
+            run.error = { name: error.name, code: error.code };
+            run.state = "failed";
+          },
+        );
+      };
+      document.documentElement.dataset.loaded = "";
+    </script>
+  </body>
+</html>

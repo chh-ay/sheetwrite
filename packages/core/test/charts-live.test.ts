@@ -2,7 +2,8 @@ import { afterEach, beforeAll, describe, expect, it } from "bun:test";
 
 import { MAX_CHART_POINTS } from "../src/chart-definition.js";
 import { resolveChartView, subscribeChartChanges } from "../src/charts-live.js";
-import { createGrid, initSheetwrite } from "../src/grid.js";
+import { buildGrid } from "../src/grid-start.js";
+import { initSheetwrite } from "../src/grid.js";
 import type {
   ChartChangeEvent,
   ChartDefinition,
@@ -214,7 +215,7 @@ it("calls no engine when its grid is destroyed while the pivot views load", asyn
     series: [],
     pivot: "sales",
   };
-  const grid = createGrid(host, {
+  const grid = buildGrid(host, {
     workbook: { activeSheet: "data", sheets: [{ ...sheet("data"), charts: [pivot_chart] }] },
   });
   const engine = storeEngine(grid.store);

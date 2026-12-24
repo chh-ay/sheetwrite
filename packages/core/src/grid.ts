@@ -79,12 +79,13 @@ import { type EditDraftSink, registerEditDraft } from "./edit-draft.js";
 import {
   engineFailedError,
   engineGeneration,
-  isEngineLoaded as isLoaded,
+  isEngineComplete,
   loadEngine,
   onEngineFailure,
   onEngineFamilyFailure,
   type EngineOptions,
   type EngineSource,
+  startLoadingEngine,
   stopEngine,
 } from "./engine.js";
 import { errorMessage } from "./error-text.js";
@@ -571,6 +572,10 @@ export interface InitSheetwriteOptions {
  */
 let addons: AddonRegistry | undefined;
 
+export function areAddonsInstalled(): boolean {
+  return addons !== undefined;
+}
+
 /**
  * Load the WASM engine and install add-ons before `createGrid`. Every
  * function and pivot table computes; a family of functions loads when a
@@ -588,11 +593,23 @@ let addons: AddonRegistry | undefined;
  * @see createGrid
  */
 export async function initSheetwrite(options: InitSheetwriteOptions = {}): Promise<void> {
+  await prepare_page(options, () => loadEngine(options.source, options.engine));
+}
+
+/** `initSheetwrite` up to the point where a grid can show: the rest of the engine's code still loads. */
+export async function startPage(options: InitSheetwriteOptions): Promise<void> {
+  await prepare_page(options, () => startLoadingEngine(options.source));
+}
+
+async function prepare_page(
+  options: InitSheetwriteOptions,
+  load: () => Promise<void>,
+): Promise<void> {
   // The sheet tabs' code loads alongside the engine, and is here before a grid
   // paints its first frame; the engine takes far longer.
   const tabs = preloadSheetTabs();
   try {
-    await loadEngine(options.source, options.engine);
+    await load();
   } catch (error) {
     throw normalizeSheetwriteError(error, "initialization-failed", "initialize");
   }
@@ -612,7 +629,7 @@ export async function initSheetwrite(options: InitSheetwriteOptions = {}): Promi
  *   for a missing engine; add-ons may still be installing.
  */
 export function isSheetwriteReady(): boolean {
-  return isLoaded();
+  return isEngineComplete();
 }
 
 /**
@@ -667,54 +684,6 @@ export function whenFirstFramePainted(grid: Grid, callback: () => void): void {
   const waiters = first_frame_waiters.get(grid);
   if (waiters) waiters.push(callback);
   else callback();
-}
-
-/**
- * Creates a Grid and shows it in the element you pass.
- *
- * @example
- * ```ts
- * import { createGrid, initSheetwrite } from "@sheetwrite/core";
- *
- * await initSheetwrite();
- * const host = document.createElement("div");
- * host.style.height = "400px";
- * document.body.append(host);
- * const grid = createGrid(host, {
- *   workbook: {
- *     activeSheet: "sales",
- *     sheets: [{ id: "sales", name: "Sales", rowCount: 2,
- *       columns: [{ key: "amount", header: "Amount", width: 120 }] }],
- *   },
- *   data: { rowCount: 2, columns: { amount: [12, 18] } },
- * });
- * grid.scrollToCell({ sheet: "sales", row: 1, col: 0 });
- * // Call when the host view is removed.
- * grid.destroy();
- * ```
- * @param host - Element the grid renders into. The grid fills it and follows its
- *   size, so give it a height.
- * @param opts - The workbook, its data or datasource, and the grid's settings
- *   and callbacks.
- * @see Grid
- * @see GridOptions
- */
-export function createGrid(host: HTMLElement, opts: GridOptions): Grid {
-  if (!isLoaded()) {
-    throw new SheetwriteError(
-      "initialization-required",
-      "create-grid",
-      errorMessage(
-        "grid-engine-initialization-required",
-        "Sheetwrite: await initSheetwrite() before createGrid(). Calling load() from @sheetwrite/wasm does not initialize core.",
-      ),
-    );
-  }
-
-  const { workbook } = opts;
-  return isStore(workbook)
-    ? new GridImpl(host, { ...opts, workbook: workbook.getWorkbook() }, workbook)
-    : new GridImpl(host, { ...opts, workbook });
 }
 
 /** Options once the store, when the caller gave one, is apart from its workbook. */
@@ -4667,6 +4636,11 @@ export class GridImpl implements Grid {
         failed(error);
       },
     );
+  }
+
+  /** Acts on a key that was pressed on the grid before it could act on it. */
+  replayKey(event: KeyboardEvent): void {
+    this.interactions.replayKey(event);
   }
 
   /** Once no command's code is loading, the keys pressed meanwhile act, in order. */

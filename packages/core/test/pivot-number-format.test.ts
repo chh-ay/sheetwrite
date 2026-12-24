@@ -2,7 +2,6 @@ import { afterEach, beforeAll, beforeEach, expect, it } from "bun:test";
 
 import { cellDisplayText } from "../src/cell-input.js";
 import {
-  createGridFromSnapshot,
   type DashboardExport,
   type Grid,
   initSheetwrite,
@@ -11,6 +10,7 @@ import {
   type WorkbookSnapshot,
 } from "../src/index.js";
 import { loadPanels } from "../src/panels/panel-loader.js";
+import { gridFromSnapshot } from "../src/persistence.js";
 import { pivotsAddon } from "../src/pivots.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { CellStyle, Renderer } from "../src/types.js";
@@ -88,7 +88,7 @@ function snapshot(): WorkbookSnapshot {
 function mount(): Grid {
   const host = document.createElement("div");
   document.body.appendChild(host);
-  const grid = createGridFromSnapshot(host, snapshot());
+  const grid = gridFromSnapshot(host, snapshot());
   grids.push(grid);
   return grid;
 }
@@ -252,7 +252,7 @@ function painted(grid: Grid, rows: number, cols: readonly number[]): string[][] 
 }
 
 it("paints compact row labels in each row field's source number format, as Excel does", () => {
-  const grid = createGridFromSnapshot(
+  const grid = gridFromSnapshot(
     document.body.appendChild(document.createElement("div")),
     sales_snapshot([sales_pivot("by-date", { rows: [0, 1], columns: [] })]),
   );
@@ -271,7 +271,7 @@ it("paints compact row labels in each row field's source number format, as Excel
 });
 
 it("paints column labels in the column field's source number format, as Excel does", () => {
-  const grid = createGridFromSnapshot(
+  const grid = gridFromSnapshot(
     document.body.appendChild(document.createElement("div")),
     sales_snapshot([sales_pivot("by-price", { rows: [1], columns: [2] })]),
   );
@@ -282,7 +282,7 @@ it("paints column labels in the column field's source number format, as Excel do
 });
 
 it("passes each label's source number format with the pivot's output to the XLSX export", async () => {
-  const grid = createGridFromSnapshot(
+  const grid = gridFromSnapshot(
     document.body.appendChild(document.createElement("div")),
     sales_snapshot([sales_pivot("by-date", { rows: [0, 1], columns: [2] })]),
   );
@@ -353,7 +353,7 @@ function painted_styles(
 }
 
 it("paints Excel's default PivotTable style: an accent header row, bold subtotals and Grand Total, indented compact levels", () => {
-  const grid = createGridFromSnapshot(
+  const grid = gridFromSnapshot(
     document.body.appendChild(document.createElement("div")),
     sales_snapshot([sales_pivot("by-date", { rows: [0, 1], columns: [] })]),
   );
@@ -406,7 +406,7 @@ it("paints Excel's default PivotTable style: an accent header row, bold subtotal
 });
 
 it("left-aligns compact row labels, dates and numbers too, and leaves outline labels and column labels to their type, as Excel does", () => {
-  const grid = createGridFromSnapshot(
+  const grid = gridFromSnapshot(
     document.body.appendChild(document.createElement("div")),
     sales_snapshot([
       sales_pivot("compact", { rows: [0, 1], columns: [] }),

@@ -1,7 +1,8 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
 import { expectSame } from "../../../test/expect-same.js";
-import { createGrid, initSheetwrite } from "../src/grid.js";
+import { buildGrid } from "../src/grid-start.js";
+import { initSheetwrite } from "../src/grid.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { CellChange, DocumentOp, Grid } from "../src/types.js";
 import {
@@ -28,7 +29,7 @@ afterEach(() => {
 });
 
 function make_grid(row_count = 10, host = mountHost()): Grid {
-  return createGrid(host, {
+  return buildGrid(host, {
     workbook: makeWorkbook(row_count),
     data: makeColumnarData(row_count),
     config: { toolbar: false, find: false, contextMenu: false },

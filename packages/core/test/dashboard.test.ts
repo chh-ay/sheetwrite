@@ -2,7 +2,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test
 
 import { dashboardsAddon } from "../src/dashboards.js";
 import {
-  createGridFromSnapshot,
   type DashboardItem,
   type DocumentOp,
   type Grid,
@@ -12,6 +11,7 @@ import {
   validateWorkbookSnapshot,
   type WorkbookSnapshot,
 } from "../src/index.js";
+import { gridFromSnapshot } from "../src/persistence.js";
 import { rebaseDocumentOperations } from "../src/sync-entry.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import { dashboardShown } from "./fixtures.js";
@@ -103,7 +103,7 @@ function snapshot(): WorkbookSnapshot {
 
 function mount(input: WorkbookSnapshot = snapshot(), host = document.createElement("div")): Grid {
   document.body.appendChild(host);
-  const grid = createGridFromSnapshot(host, input);
+  const grid = gridFromSnapshot(host, input);
   grids.push(grid);
   return grid;
 }

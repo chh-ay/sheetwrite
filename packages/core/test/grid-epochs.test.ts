@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, expect, it, setSystemTime, spyOn } from "bun:test";
 
-import { createGrid, initSheetwrite } from "../src/grid.js";
+import { buildGrid } from "../src/grid-start.js";
+import { initSheetwrite } from "../src/grid.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { CellValue, DocumentOp, Grid, Sheet, Workbook } from "../src/types.js";
 
@@ -78,7 +79,7 @@ function mount(
   Object.defineProperty(host, "clientWidth", { value: HOST_WIDTH });
   Object.defineProperty(host, "clientHeight", { value: HOST_HEIGHT });
   document.body.appendChild(host);
-  const grid = createGrid(host, {
+  const grid = buildGrid(host, {
     workbook,
     data: {
       rowCount: ROW_COUNT,

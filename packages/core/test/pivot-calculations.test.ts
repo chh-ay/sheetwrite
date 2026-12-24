@@ -1,7 +1,6 @@
 import { afterEach, beforeAll, beforeEach, expect, it } from "bun:test";
 
 import {
-  createGridFromSnapshot,
   type Grid,
   initSheetwrite,
   PIVOT_CALCULATED_FIELD_BASE,
@@ -9,6 +8,7 @@ import {
   type PivotDefinition,
   type WorkbookSnapshot,
 } from "../src/index.js";
+import { gridFromSnapshot } from "../src/persistence.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import { snapshotLiteral } from "./fixtures.js";
 
@@ -71,7 +71,7 @@ function mount(pivot: PivotDefinition): Grid {
   };
   const host = document.createElement("div");
   document.body.appendChild(host);
-  const grid = createGridFromSnapshot(host, snapshot);
+  const grid = gridFromSnapshot(host, snapshot);
   grids.push(grid);
   return grid;
 }

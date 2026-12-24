@@ -1,9 +1,9 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
 import { validateDocumentOperationShape } from "../src/document-protocol.js";
+import { buildGrid } from "../src/grid-start.js";
 import {
   type Column,
-  createGrid,
   type DocumentOp,
   type Grid,
   initSheetwrite,
@@ -98,7 +98,7 @@ const grids: Grid[] = [];
 const mount_grid = (): Grid => {
   const host = document.createElement("div");
   document.body.appendChild(host);
-  const grid = createGrid(host, { workbook: workbook() });
+  const grid = buildGrid(host, { workbook: workbook() });
   grids.push(grid);
   return grid;
 };

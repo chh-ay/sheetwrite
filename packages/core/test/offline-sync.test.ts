@@ -4,7 +4,6 @@ import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 
 import { MAX_ATOMIC_BATCH_VERSIONS } from "../src/atomic-batch.js";
 import {
-  createGridFromSnapshot,
   type Grid,
   initSheetwrite,
   MemoryPersistenceAdapter,
@@ -18,6 +17,7 @@ import {
   type WorkbookSnapshot,
 } from "../src/index.js";
 import { IndexedDbPendingCommitStorage } from "../src/indexeddb.js";
+import { gridFromSnapshot } from "../src/persistence.js";
 import { encodeRestoreBlock } from "../src/restore-block.js";
 import {
   type PendingCommitLoadOptions,
@@ -185,7 +185,7 @@ function set_value(value: number) {
 function mount_grid(version = 4, row_count = 2, paged = false) {
   const host = document.createElement("div");
   document.body.appendChild(host);
-  const grid = createGridFromSnapshot(host, snapshot(version, row_count), {
+  const grid = gridFromSnapshot(host, snapshot(version, row_count), {
     ...(paged
       ? { datasourceStorage: { mode: "paged" as const, chunkRows: 4, cacheBytes: 104 } }
       : {}),

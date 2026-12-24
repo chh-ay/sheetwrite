@@ -1,5 +1,5 @@
 import type * as defaultEngine from "@sheetwrite/wasm";
-import { createEngine, families, FAMILY_NAMES } from "@sheetwrite/wasm";
+import { createEngine, families, FAMILY_NAMES, startEngine } from "@sheetwrite/wasm";
 
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
@@ -41,6 +41,10 @@ export interface EngineOptions {
 let engine_instance: defaultEngine.EngineInstance | undefined;
 let initialization: Promise<void> | undefined;
 let selected_source: EngineSource | undefined;
+/** Loads the rest of the running engine's code; undefined once all of it is there. */
+let load_rest: (() => Promise<void>) | undefined;
+/** The generation that stopped because a call needed code that wasn't there yet. */
+let missed_generation: number | undefined;
 
 /**
  * Counts engine stops. A store or grid keeps the value from its construction;
@@ -175,6 +179,11 @@ export function isEngineLoaded(): boolean {
   return engine_instance !== undefined;
 }
 
+/** Whether the engine runs and all of its code is there, so any call can be made. */
+export function isEngineComplete(): boolean {
+  return engine_instance !== undefined && load_rest === undefined;
+}
+
 export function engineGeneration(): number {
   return generation;
 }
@@ -211,6 +220,7 @@ export function stopEngine(cause: unknown, owner: number): SheetwriteError {
   const failure = engineFailedError(cause);
   if (owner !== generation || !engine_instance) return failure;
 
+  if (engine_instance.hasMissedCode()) missed_generation = generation;
   stopped_module = engine_instance.getModule();
   engine_instance = undefined;
   generation += 1;
@@ -262,10 +272,38 @@ export function onEngineFailure(listener: FailureListener): () => void {
   return () => failure_listeners.delete(listener);
 }
 
+/**
+ * Whether the engine of `owner` (a value from `engineGeneration()`) met code
+ * that wasn't there yet. It ended halfway in that call, so it stops here even
+ * if whoever made the call kept the error to itself.
+ */
+export function endIncompleteEngine(owner: number): boolean {
+  if (owner === generation && engine_instance?.hasMissedCode()) stopEngine(undefined, owner);
+  return missed_generation === owner;
+}
+
+/** Resolves when the running engine has all of its code; a failed load can be tried again. */
+export async function completeEngine(): Promise<void> {
+  const load = load_rest;
+  if (load === undefined) return;
+
+  await load();
+  if (load_rest === load) load_rest = undefined;
+}
+
+/** Loads the engine with all of its code, and the families in `options.preload`. */
 export async function loadEngine(
   source: EngineSource | undefined,
   options: EngineOptions = {},
 ): Promise<void> {
+  // The start comes first: a compiled engine brings the rest of its code along.
+  await Promise.all([startLoadingEngine(source), families.load(["rest"])]);
+  await completeEngine();
+  await preload_families(options.preload);
+}
+
+/** Resolves as soon as the engine's first file runs; {@link completeEngine} loads the rest. */
+export async function startLoadingEngine(source: EngineSource | undefined): Promise<void> {
   assertSupportedRuntime();
 
   if (initialization) {
@@ -280,7 +318,7 @@ export async function loadEngine(
       );
     }
 
-    return initialization.then(() => preload_families(options.preload));
+    return initialization;
   }
 
   const selected = engine_instance !== undefined || stopped_module !== undefined;
@@ -290,27 +328,26 @@ export async function loadEngine(
     );
   }
 
-  if (engine_instance) return preload_families(options.preload);
+  if (engine_instance) return;
 
   const restart = stopped_module;
   if (!restart) selected_source = source;
   initialization = (async () => {
     try {
-      const instance = await createEngine(restart ?? source);
-      engine_instance = instance;
+      const { engine, complete } = await startEngine(restart ?? source);
+      engine_instance = engine;
+      load_rest = families.isResident("rest") ? undefined : complete;
       stopped_module = undefined;
     } finally {
       initialization = undefined;
     }
   })();
 
-  await initialization;
-  return preload_families(options.preload);
+  return initialization;
 }
 
-function preload_families(preload: EngineOptions["preload"]): Promise<void> {
-  if (preload === undefined) return Promise.resolve();
-  return loadEngineFamilies(preload === "all" ? FAMILY_NAMES : preload);
+async function preload_families(preload: EngineOptions["preload"]): Promise<void> {
+  if (preload !== undefined) await loadEngineFamilies(preload === "all" ? FAMILY_NAMES : preload);
 }
 
 /**

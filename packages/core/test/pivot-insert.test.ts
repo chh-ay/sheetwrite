@@ -1,8 +1,6 @@
-// Insert › PivotTable and pivot placement on the engine, every family loaded.
 import { afterEach, beforeAll, beforeEach, expect, it } from "bun:test";
 
 import {
-  createGridFromSnapshot,
   type Grid,
   initSheetwrite,
   type PivotDefinition,
@@ -10,6 +8,8 @@ import {
 } from "../src/index.js";
 import { insertPivot } from "../src/panels/panel-controller.js";
 import { pivotSourceText } from "../src/panels/pivot-source.js";
+// Insert › PivotTable and pivot placement on the engine, every family loaded.
+import { gridFromSnapshot } from "../src/persistence.js";
 import { pivotInsertForm } from "../src/ribbon/pivot-insert-form.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import { snapshotLiteral } from "./fixtures.js";
@@ -155,7 +155,7 @@ function mount(): Grid {
   Object.defineProperty(host, "clientWidth", { value: HOST_WIDTH, configurable: true });
   Object.defineProperty(host, "clientHeight", { value: HOST_HEIGHT, configurable: true });
   document.body.appendChild(host);
-  const grid = createGridFromSnapshot(host, snapshot());
+  const grid = gridFromSnapshot(host, snapshot());
   grids.push(grid);
   return grid;
 }
@@ -244,7 +244,7 @@ it("bases a Data Model pivot on a table only Excel's model holds, when it is the
   Object.defineProperty(host, "clientWidth", { value: HOST_WIDTH, configurable: true });
   Object.defineProperty(host, "clientHeight", { value: HOST_HEIGHT, configurable: true });
   document.body.appendChild(host);
-  const grid = createGridFromSnapshot(host, {
+  const grid = gridFromSnapshot(host, {
     ...base,
     workbook: {
       ...base.workbook,

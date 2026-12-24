@@ -78,6 +78,11 @@ export function createEngineFromModule(module) {
   return engine;
 }
 
+/** An engine. Node reads all of its code at once, so nothing is left to load. */
+export async function startEngine(source) {
+  return { engine: await createEngine(source), complete: async () => {} };
+}
+
 /** Create an independently collectible engine, optionally reusing compiled code. */
 export async function createEngine(source) {
   const modules = engineModulesOf(source);

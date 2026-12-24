@@ -1,7 +1,7 @@
 // Grid configuration, events, actions, search, and imperative API contracts.
 // No runtime values live here.
 
-import type { EngineFamily } from "../engine.js";
+import type { EngineFamily, EngineOptions, EngineSource } from "../engine.js";
 import type { SheetwriteError } from "../errors.js";
 import type { ResolvedHyperlinkTarget } from "../hyperlink.js";
 import type { IconName } from "../icons/icon-names.js";
@@ -11,6 +11,8 @@ import type {
   RuntimeResourcePhase,
   RuntimeResourceSnapshot,
 } from "../resource-accounting.js";
+import type { SnapshotResourceLimits } from "../snapshot-limits.js";
+import type { SheetwriteAddon } from "./addon.js";
 import type {
   CellAlign,
   CellHyperlink,
@@ -1186,7 +1188,7 @@ export type SheetwriteAddonSettings = Readonly<Record<string, unknown>>;
  * @see createGrid
  * @see GridConfig
  */
-export interface GridOptions {
+export interface GridOptions extends GridSettings {
   /**
    * The workbook to show: its schema, or a store, such as the one `openCsv`
    * returns. The grid makes its own store for a schema, which it adopts and
@@ -1196,6 +1198,56 @@ export interface GridOptions {
   workbook: Workbook | Store;
   /** Eager column-major values loaded into `workbook.activeSheet`; use instead of `datasource`. */
   data?: ColumnarData;
+}
+
+/** What {@link createGrid} loads before the grid: the engine and the page's add-ons. */
+export interface GridEngineOptions {
+  /** WASM location or bytes for bundlers that miss the asset, or the whole engine compiled. */
+  source?: EngineSource;
+  /** Engine families to load before the grid shows, or `"all"`; the others load when needed. */
+  preload?: EngineOptions["preload"];
+  /**
+   * Add-ons to install, in this order. They are installed once per page: a
+   * name that is installed already is kept.
+   */
+  addons?: readonly SheetwriteAddon[];
+}
+
+/** How {@link createGrid} starts, beside what the grid shows. */
+export interface GridStartOptions {
+  /** The engine and add-ons of the page. Only the first grid of a page starts them. */
+  engine?: GridEngineOptions;
+  /**
+   * Gives up the start, for example when the component goes away while the
+   * engine loads. The promise then rejects with the signal's reason, and the
+   * element is as it was. Without effect once the grid is there.
+   */
+  signal?: AbortSignal;
+}
+
+/**
+ * Everything {@link createGrid} takes: a workbook with its data, or a saved
+ * document as `snapshot`, never both.
+ */
+export type CreateGridOptions = GridStartOptions &
+  (
+    | (GridOptions & { snapshot?: undefined; snapshotResourceLimits?: undefined })
+    | (GridSettings & {
+        /**
+         * A saved `WorkbookSnapshot`, as `Grid.exportSnapshot` or
+         * `fromXlsxWorkbook` returns it. It is checked first: a broken one
+         * rejects with a `PersistenceError` whose code is `invalid-snapshot`.
+         */
+        snapshot: object;
+        /** Overrides the limits for reading this snapshot. */
+        snapshotResourceLimits?: Partial<SnapshotResourceLimits>;
+        workbook?: undefined;
+        data?: undefined;
+      })
+  );
+
+/** The settings of a grid, whatever it shows. */
+export interface GridSettings {
   /** Lazy row provider requested for visible windows; use instead of eager `data`. */
   datasource?: DataSource;
   /** Allocation and cache policy for datasource-backed cell storage. */

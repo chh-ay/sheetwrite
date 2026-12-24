@@ -1,6 +1,6 @@
 import type { EngineSource } from "./engine.js";
 import { errorMessage } from "./error-text.js";
-import { SheetwriteError } from "./errors.js";
+import { isSheetwriteError, SheetwriteError } from "./errors.js";
 import { initSheetwrite, isSheetwriteReady, whenFirstFramePainted } from "./grid.js";
 import { Scope, ScopeSlot } from "./scope.js";
 
@@ -70,7 +70,11 @@ export {
 } from "./grid-controller.js";
 
 import { DEFAULT_SHEET_ID } from "./grid-constants.js";
-import { createGridController, type GridController } from "./grid-controller.js";
+import {
+  buildGridController,
+  type GridController,
+  startGridController,
+} from "./grid-controller.js";
 
 /** Classification of adapter options as live-updatable or reset-sensitive. */
 export const GRID_OPTION_POLICY = {
@@ -452,6 +456,16 @@ export function createAdapterGridController<Id extends RowBridgeId = RowBridgeId
   let generation = 0;
   let lifetime = new Scope();
   let initialization = new ScopeSlot(lifetime);
+  /** Gives up the page's first start while it runs; its options are what the grid is made with. */
+  let starting: { readonly options: GridOptions; readonly abort: AbortController } | null = null;
+
+  /** The engine could not start from this source, so only another source is worth a try. */
+  let is_source_refused = false;
+
+  function give_up_start(): void {
+    starting?.abort.abort();
+    starting = null;
+  }
 
   /**
    * Publishes the initialization state. While the engine loads, and until the
@@ -491,14 +505,61 @@ export function createAdapterGridController<Id extends RowBridgeId = RowBridgeId
     if (failed) throw failure;
   }
 
+  /** Makes the grid at once when the engine is complete; otherwise it starts with the engine. */
   function create(): void {
-    if (!host || !input || owned || !isSheetwriteReady()) return;
-    const options = input.options;
+    if (!host || !input || owned || starting) return;
+    const { options, rowBridge } = input;
+    if (isSheetwriteReady()) {
+      adopt(buildGridController(host, options, handlers, rowBridge), options);
+    } else if (!is_source_refused) {
+      start(host, input);
+    }
+  }
+
+  function start(
+    element: HTMLElement,
+    { options, rowBridge, wasmSource }: AdapterGridInput<Id>,
+  ): void {
+    const abort = new AbortController();
+    const attempt = { options, abort };
+    const operation = initialization.next();
+    const attachment = lifetime;
+    starting = attempt;
+    set_initialization_state("loading");
+    const start_options = { ...options, engine: { source: wasmSource }, signal: abort.signal };
+    const uncover = (): void => {
+      if (starting === attempt) set_initialization_state("ready");
+    };
+    startGridController(element, start_options, handlers, rowBridge, uncover)
+      .then(
+        (created) => {
+          if (starting !== attempt) return created.destroy();
+          starting = null;
+          // Options may have changed while it started; those that need a new grid gave up the start.
+          const latest = input?.options ?? options;
+          applyChangedLiveGridOptions(created, options, latest);
+          adopt(created, latest);
+        },
+        (error: unknown) => {
+          if (starting !== attempt) return;
+          starting = null;
+          if (!(isSheetwriteError(error) && error.operation === "initialize")) throw error;
+          is_source_refused = true;
+          if (operation.closed) return;
+          set_initialization_state("error");
+          handlers.onInitializationError?.(error as SheetwriteError);
+        },
+      )
+      .catch((error) => {
+        if (!attachment.closed) publication.reportConsumerFailure(error);
+      });
+  }
+
+  function adopt(created: GridController, options: GridOptions): void {
     const reason =
       generation === 0
         ? "initial"
         : ((previous && getGridResetReason(previous, options)) ?? "input-reset");
-    const created = createGridController(host, options, handlers, input.rowBridge);
     owned = created;
     applied = previous = options;
     const current_generation = ++generation;
@@ -548,23 +609,16 @@ export function createAdapterGridController<Id extends RowBridgeId = RowBridgeId
     }
   }
 
-  function initialize(): void {
-    if (!input) return;
+  /** Checks a source beside an engine that runs or starts already; it keeps the one it has. */
+  function check_source(source: SheetwriteInitializationProps["wasmSource"]): void {
     const operation = initialization.next();
-    const already_ready = isSheetwriteReady();
-    if (!already_ready) set_initialization_state("loading");
-    const pending = initSheetwrite({ source: input.wasmSource });
     const attachment = lifetime;
-    void pending
+    const was_ready = isSheetwriteReady();
+    initSheetwrite({ source })
       .then(
         () => {
-          // Initialization is shared: an earlier source can make this attachment ready.
-          if (already_ready || attachment.closed) return;
-          try {
-            create();
-          } catch (error) {
-            if (!attachment.closed) publication.reportConsumerFailure(error);
-          }
+          // The source can work where the one before it was refused.
+          if (!was_ready) create();
         },
         (error: SheetwriteError) => {
           if (operation.closed) return;
@@ -575,7 +629,6 @@ export function createAdapterGridController<Id extends RowBridgeId = RowBridgeId
       .catch((error) => {
         if (!attachment.closed) publication.reportConsumerFailure(error);
       });
-    create();
   }
 
   function update(next: AdapterGridInput<Id>): void {
@@ -591,18 +644,21 @@ export function createAdapterGridController<Id extends RowBridgeId = RowBridgeId
     if (!host) return;
     const source_changed = !old || old.wasmSource !== input.wasmSource;
     if (
-      owned &&
       old &&
       (getGridResetReason(old.options, input.options) || old.rowBridge !== input.rowBridge)
     ) {
       retire();
+      give_up_start();
     }
     if (owned && applied) {
       applyChangedLiveGridOptions(owned, applied, input.options);
       applied = input.options;
     }
-    if (source_changed) initialize();
-    else create();
+    if (source_changed) {
+      is_source_refused = false;
+      if (starting || isSheetwriteReady()) check_source(input.wasmSource);
+    }
+    create();
   }
 
   return {
@@ -618,6 +674,7 @@ export function createAdapterGridController<Id extends RowBridgeId = RowBridgeId
     unmount() {
       host?.removeAttribute("aria-busy");
       host = null;
+      give_up_start();
       lifetime.close();
       retire();
     },

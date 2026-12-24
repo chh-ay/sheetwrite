@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
+import { buildGrid } from "../src/grid-start.js";
 import {
-  createGrid,
   type DataSource,
   type DataSourcePage,
   type DocumentOp,
@@ -123,7 +123,7 @@ function open_grid(mode: "paged" | "dense") {
   const host = document.createElement("div");
   Object.defineProperties(host, { clientWidth: { value: 600 }, clientHeight: { value: 900 } });
   document.body.appendChild(host);
-  const grid = createGrid(host, {
+  const grid = buildGrid(host, {
     workbook: workbook(),
     datasource,
     datasourceStorage: { mode, chunkRows: 16 },

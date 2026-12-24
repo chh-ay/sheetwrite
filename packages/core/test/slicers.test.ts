@@ -1,4 +1,3 @@
-// Worksheet slicers and timelines filter PivotTables through the engine.
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
 import {
@@ -7,7 +6,6 @@ import {
   timelineDatesOf,
 } from "../src/dashboard/dashboard-engine.js";
 import {
-  createGridFromSnapshot,
   type Grid,
   initSheetwrite,
   type PivotDefinition,
@@ -15,6 +13,8 @@ import {
   type Timeline,
   type WorkbookSnapshot,
 } from "../src/index.js";
+// Worksheet slicers and timelines filter PivotTables through the engine.
+import { gridFromSnapshot } from "../src/persistence.js";
 import { reportConnectionOps } from "../src/slicers.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import { snapshotLiteral } from "./fixtures.js";
@@ -141,7 +141,7 @@ function mount(slicers: (Slicer | Timeline)[] = [SEGMENT_SLICER, DATE_TIMELINE])
   };
   const host = document.createElement("div");
   document.body.appendChild(host);
-  const grid = createGridFromSnapshot(host, snapshot);
+  const grid = gridFromSnapshot(host, snapshot);
   grids.push(grid);
   applyPivotViews(grid.store, []);
   return grid;

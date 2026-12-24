@@ -61,23 +61,12 @@ function primary_source(source) {
 }
 
 /**
- * Starts the engine and loads the rest of its code. It resolves when both are there: any call may
- * need a function of the rest.
- * @param {(input?: { module_or_path: unknown }) => Promise<unknown>} initialize
- * @param {Parameters<typeof createEngine>[0]} source
- */
-async function initialize_from(initialize, source) {
-  // The first call comes first: it hands over the rest of a compiled engine.
-  await Promise.all([initialize_primary(initialize, source), families.load(["rest"])]);
-}
-
-/**
  * Runs wasm-bindgen's `initialize` with the download the page has started, or with a fetch of
  * its own.
  * @param {(input?: { module_or_path: unknown }) => Promise<unknown>} initialize
  * @param {Parameters<typeof createEngine>[0]} source
  */
-async function initialize_primary(initialize, source) {
+async function initialize_from(initialize, source) {
   const given = primary_source(source);
   const response = await takePageDownload(source ?? engineUrl());
   if (response !== undefined) {
@@ -92,7 +81,10 @@ async function initialize_primary(initialize, source) {
   await initialize(given === undefined ? undefined : { module_or_path: given });
 }
 
-const loader = createLoader((source) => initialize_from(init, source));
+const loader = createLoader(async (source) => {
+  // The first call comes first: it hands over the rest of a compiled engine.
+  await Promise.all([initialize_from(init, source), families.load(["rest"])]);
+});
 
 export const { load, isLoaded } = loader;
 
@@ -103,10 +95,23 @@ export function createEngineFromModule(module) {
   return engine;
 }
 
-/** Create an independently collectible engine, optionally reusing compiled code. */
-export async function createEngine(source) {
+/** An engine as soon as its first file is there, and what loads the rest of its code. */
+export async function startEngine(source) {
   const engine = createInstance();
   await initialize_from(engine.init, source);
-  await loader.adopt(source, () => adoptPublishedModule(engine.getModule()));
+  return {
+    engine,
+    async complete() {
+      await families.load(["rest"]);
+      await loader.adopt(source, () => adoptPublishedModule(engine.getModule()));
+    },
+  };
+}
+
+/** Create an independently collectible engine, optionally reusing compiled code. */
+export async function createEngine(source) {
+  // The start comes first: it hands over the rest of a compiled engine.
+  const [{ engine, complete }] = await Promise.all([startEngine(source), families.load(["rest"])]);
+  await complete();
   return engine;
 }

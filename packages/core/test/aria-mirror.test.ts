@@ -1,7 +1,8 @@
 import { afterEach, beforeAll, beforeEach, expect, it } from "bun:test";
 
 import { expectSame } from "../../../test/expect-same.js";
-import { createGrid, DEFAULT_THEME, initSheetwrite } from "../src/grid.js";
+import { buildGrid } from "../src/grid-start.js";
+import { DEFAULT_THEME, initSheetwrite } from "../src/grid.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { Column, Grid, GridEvents, GridOptions } from "../src/types.js";
 import { coveredPage, scrollerOf } from "./fixtures.js";
@@ -90,7 +91,7 @@ function mount(
   Object.defineProperty(host, "clientWidth", { value: HOST_WIDTH });
   Object.defineProperty(host, "clientHeight", { value: HOST_HEIGHT });
   document.body.appendChild(host);
-  const grid = createGrid(host, {
+  const grid = buildGrid(host, {
     workbook: {
       activeSheet: "s1",
       sheets: [
@@ -367,7 +368,7 @@ for (const [mode, stored] of [
     Object.defineProperty(host, "clientWidth", { value: HOST_WIDTH });
     Object.defineProperty(host, "clientHeight", { value: HOST_HEIGHT });
     document.body.appendChild(host);
-    const grid = createGrid(host, {
+    const grid = buildGrid(host, {
       workbook: {
         activeSheet: "s1",
         sheets: [{ id: "s1", name: "One", rowCount: ROW_COUNT, columns: PRODUCTS.columns }],

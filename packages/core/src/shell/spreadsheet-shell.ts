@@ -17,9 +17,9 @@ import type { SheetTabs } from "../sheet-tabs.js";
 import type { Selection, SheetId } from "../types/coordinates.js";
 import type {
   CommandFlags,
+  CreateGridOptions,
   Grid,
   GridConfig,
-  GridOptions,
   IconOverrides,
   RibbonConfig,
   ToolbarItem,
@@ -125,8 +125,8 @@ function mount_ribbon(
 
 /** Options for {@link createSpreadsheetShell}: its grid, toolbar or ribbon, and event callbacks. */
 export interface SpreadsheetShellOptions {
-  /** Options for the single grid the shell owns. `initSheetwrite` must already be awaited. */
-  grid: GridOptions;
+  /** Options for the single grid the shell owns, as for `createGrid`. */
+  grid: CreateGridOptions;
   /** Toolbar items (default: every command the grid config's flags show, with Export). */
   toolbar?: readonly ToolbarItem[];
   /** Use an Excel-style ribbon instead of the toolbar; an object sets its layout. */
@@ -197,16 +197,17 @@ function shell_grid_config(config: GridConfig | undefined): GridConfig {
  * Mount a complete spreadsheet shell into `host`. It has a toolbar row, a
  * formula row (name box + formula bar), the grid, and a bottom row with sheet
  * tabs and a selection status. The host must have a real size; the shell
- * fills it.
+ * fills it. It starts the engine as `createGrid` does, and the cells show
+ * before the promise resolves.
  *
  * @param host - Element the shell is appended to and fills; give it a size.
  * @param options - Options for the grid the shell creates, the toolbar or
  *   ribbon, and event callbacks.
  */
-export function createSpreadsheetShell(
+export async function createSpreadsheetShell(
   host: HTMLElement,
   options: SpreadsheetShellOptions,
-): SpreadsheetShell {
+): Promise<SpreadsheetShell> {
   assertRibbonConfig(options.ribbon);
 
   const toolbar_row = h("div", "sheetwrite-shell-row sheetwrite-shell-toolbar-row");
@@ -232,9 +233,17 @@ export function createSpreadsheetShell(
   let base_theme: Theme = { ...DEFAULT_THEME, ...options.grid.theme };
   seedWidgetTheme(root, base_theme);
 
+  // Holds the toolbar's place while the cells show already, so they don't move when it comes.
+  const { ribbon } = options;
+  const toolbar_place = chromePlaceholder(
+    ribbon ? (typeof ribbon === "object" ? ribbon : {}) : null,
+    toolbar_row.clientWidth,
+  );
+  toolbar_row.append(toolbar_place);
+
   let controller: GridController;
   try {
-    controller = createGridController(
+    controller = await createGridController(
       grid_host,
       { ...options.grid, config: shell_grid_config(options.grid.config) },
       {
@@ -246,6 +255,7 @@ export function createSpreadsheetShell(
     lifetime.close();
     throw error;
   }
+  toolbar_place.remove();
   lifetime.add(() => controller.destroy());
   const grid = controller.grid;
   try {

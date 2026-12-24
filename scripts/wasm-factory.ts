@@ -92,7 +92,7 @@ export async function generateWasmFactory(
     )
     .replaceAll(
       "const imports = __wbg_get_imports();",
-      "const imports = withFamilyPlaceholders(__wbg_get_imports());",
+      "const imports = withFamilyPlaceholders(__wbg_get_imports(), () => { missedCode = true; });",
     )
     .replace(
       "    wasm.__wbindgen_start();\n",
@@ -138,11 +138,13 @@ export function setFamilyHook(hook) {
     familyHook = hook;
 }
 
-function withFamilyPlaceholders(imports) {
+// A call that meets a placeholder ends halfway, as at a trap, so it throws a trap's error.
+function withFamilyPlaceholders(imports, onMissing) {
     for (const [namespace, names] of Object.entries(FAMILY_PLACEHOLDERS)) {
         const family = namespace.slice(namespace.indexOf(".") + 1);
         const missing = () => {
-            throw new Error(\`Sheetwrite: the \${family} engine family is not loaded\`);
+            onMissing();
+            throw new WebAssembly.RuntimeError(\`Sheetwrite: the \${family} engine family is not loaded\`);
         };
         imports[namespace] = Object.fromEntries(names.map((name) => [name, missing]));
     }
@@ -151,6 +153,7 @@ function withFamilyPlaceholders(imports) {
 
 export function createInstance(lazy = false) {
 let lazyWasm;
+let missedCode = false;
 ${implementation}
 if (lazy) {
     // Public singleton exports stay synchronous without a second eager instance.
@@ -164,7 +167,7 @@ if (lazy) {
     wasm = lazyWasm;
 }
 
-return { ${exports.join(", ")}, init: __wbg_init, getModule: () => { if (!wasmModule) throw new Error("Engine is not initialized or has been retired"); return wasmModule; }, getMemory: () => { if (!wasm) throw new Error("Engine is not initialized or has been retired"); return wasm.memory; }, retire: () => { ${retire} } };
+return { ${exports.join(", ")}, init: __wbg_init, hasMissedCode: () => missedCode, getModule: () => { if (!wasmModule) throw new Error("Engine is not initialized or has been retired"); return wasmModule; }, getMemory: () => { if (!wasm) throw new Error("Engine is not initialized or has been retired"); return wasm.memory; }, retire: () => { ${retire} } };
 }
 `,
   );

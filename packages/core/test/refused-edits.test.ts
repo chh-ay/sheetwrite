@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it, spyOn } from "bun:test";
 
-import { createGrid, initSheetwrite, SheetwriteStore } from "../src/index.js";
+import { buildGrid } from "../src/grid-start.js";
+import { initSheetwrite, SheetwriteStore } from "../src/index.js";
 import { storeEngine } from "../src/store/engine-registry.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import { transactionStorageRevision } from "../src/transaction-admission.js";
@@ -139,7 +140,7 @@ describe("a grid with as many unsaved cells as it can hold", () => {
     const restore_canvas = installCanvasTestStubs();
     const columns = KEYS.map((key) => ({ key, header: key, width: 80 }));
     const host = document.createElement("div");
-    const grid = createGrid(host, {
+    const grid = buildGrid(host, {
       workbook: {
         activeSheet: "s",
         sheets: [{ id: "s", name: "S", rowCount: ROWS, columns }],
@@ -249,7 +250,7 @@ it("stops only the grid whose edit can be neither finished nor taken back", asyn
       activeSheet: "s",
       sheets: [{ id: "s", name: "S", rowCount: ROWS, columns }],
     };
-    const grid = createGrid(document.createElement("div"), { workbook });
+    const grid = buildGrid(document.createElement("div"), { workbook });
     grid.on("engine-failed", ({ error }) => events.push(`${name}: ${error.message}`));
     return grid;
   };

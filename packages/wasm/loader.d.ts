@@ -90,6 +90,12 @@ export type EngineInstance = Omit<typeof WasmExports, "default"> & {
 
   getMemory(): WebAssembly.Memory;
 
+  /**
+   * Whether a call ended halfway because its code was in a file that wasn't
+   * there. Only an engine from {@link startEngine} can say yes.
+   */
+  hasMissedCode(): boolean;
+
   /** Drop all glue roots after releasing owned resources. This instance is then unusable. */
   retire(): void;
 };
@@ -106,6 +112,19 @@ export type EngineInstance = Omit<typeof WasmExports, "default"> & {
 export declare function createEngine(
   source?: EngineSource | WebAssembly.Module,
 ): Promise<EngineInstance>;
+
+/**
+ * `createEngine` without waiting for `families/rest.wasm`, which holds the
+ * code that everyday work doesn't run. Until `complete()` resolves, a call
+ * that needs that code ends with a `WebAssembly.RuntimeError`, and the engine
+ * is then no longer usable (`hasMissedCode()`).
+ *
+ * @param source - As for `createEngine`.
+ * @returns The engine, and what loads the rest of its code.
+ */
+export declare function startEngine(
+  source?: EngineSource | WebAssembly.Module,
+): Promise<{ readonly engine: EngineInstance; complete(): Promise<void> }>;
 
 /**
  * `createEngine` with the compiled primary of a running engine, without waiting.
