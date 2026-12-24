@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use sheetwrite_base::CellPos;
 
+use super::sorted_blocks::SortedBlocks;
 use super::ObjectList;
 use crate::areas::Areas;
 use crate::defined_name::NameTarget;
@@ -13,7 +14,6 @@ use crate::ids::{ObjectId, ObjectScope, SheetId};
 use crate::object::change::ObjectKey;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
-use crate::sorted_positions::sorted_positions;
 
 /// The references of each formula of an object, in the order of
 /// `FollowsCells::with_formulas`, seen from the cell it is written for. `None`
@@ -25,9 +25,9 @@ pub(crate) type ObjectReferences = Option<Rc<[Vec<ReferenceFromCell>]>>;
 #[derive(Clone, Debug, Default)]
 pub(super) struct ObjectsByNamedSheet {
     /// In the order of the keys.
-    read: Vec<ReadObject>,
+    read: SortedBlocks<ReadObject>,
     /// The objects that name a sheet other than their own, by sheet and key.
-    elsewhere: Vec<(SheetId, ObjectKey)>,
+    elsewhere: SortedBlocks<(SheetId, ObjectKey)>,
     /// Changed since they were read. Some may be gone, some are here twice.
     unread: Vec<ObjectKey>,
     /// Without it, no object was read yet.
@@ -88,8 +88,12 @@ impl ObjectsByNamedSheet {
     }
 
     pub(super) fn references(&self, key: &ObjectKey) -> ObjectReferences {
-        let place = self.place(key).ok()?;
-        self.read.get(place)?.references.clone()
+        self.read_object(key)?.references.clone()
+    }
+
+    fn read_object(&self, key: &ObjectKey) -> Option<&ReadObject> {
+        let mut from_key = self.read.from(&|object| object.key < *key);
+        from_key.next().filter(|object| object.key == *key)
     }
 
     /// The ids of the objects of a list that name this sheet, which isn't theirs.
@@ -99,133 +103,54 @@ impl ObjectsByNamedSheet {
         list: &'k ObjectList,
     ) -> impl Iterator<Item = &'k ObjectId> {
         let wanted = (sheet_id, &list.scope, list.object_type);
-        let first = self
-            .elsewhere
-            .partition_point(|entry| list_of(entry) < wanted);
 
-        self.elsewhere[first..]
-            .iter()
+        self.elsewhere
+            .from(&|entry| list_of(entry) < wanted)
             .take_while(move |entry| list_of(entry) == wanted)
             .map(|(_, key)| &key.id)
     }
 
     pub(super) fn update(&mut self, lists: &[ObjectList], formulas: &dyn FormulaReferences) {
         if !self.is_current {
-            self.read_all(lists, formulas);
-            return;
-        }
-
-        let unread = std::mem::take(&mut self.unread);
-        // Each one that changes on its own moves the ones after it.
-        if unread.len() > 16 && unread.len() * 16 > self.read.len() {
-            self.read_many(&unread, lists, formulas);
-        } else {
-            for key in &unread {
-                self.read_one(key, lists, formulas);
-            }
-        }
-    }
-
-    fn read_all(&mut self, lists: &[ObjectList], formulas: &dyn FormulaReferences) {
-        self.read = lists
-            .iter()
-            .filter(|list| can_name_sheets(list.object_type))
-            .flat_map(|list| {
-                list.objects.iter().map(|object| {
-                    ReadObject::new(ObjectKey::of(object, &list.scope), object, formulas)
+            self.is_current = true;
+            self.unread = lists
+                .iter()
+                .filter(|list| can_name_sheets(list.object_type))
+                .flat_map(|list| {
+                    let objects = list.objects.iter();
+                    objects.map(|object| ObjectKey::of(object, &list.scope))
                 })
-            })
-            .collect();
-        self.unread.clear();
-        self.is_current = true;
-        self.sort_elsewhere();
-    }
+                .collect();
+        }
 
-    fn read_many(
-        &mut self,
-        changed: &[ObjectKey],
-        lists: &[ObjectList],
-        formulas: &dyn FormulaReferences,
-    ) {
-        let order = sorted_positions(changed.len(), &|one, other| {
-            changed.get(one).cmp(&changed.get(other))
-        });
-        let mut keys: Vec<&ObjectKey> =
-            order.into_iter().filter_map(|at| changed.get(at)).collect();
-        keys.dedup();
-
-        let mut unchanged = std::mem::take(&mut self.read).into_iter().peekable();
-        for key in keys {
-            while let Some(object) = unchanged.next_if(|object| object.key < *key) {
-                self.read.push(object);
+        for key in std::mem::take(&mut self.unread) {
+            self.drop_one(&key);
+            if let Some(object) = object_of(lists, &key) {
+                self.add(ReadObject::new(key, object, formulas));
             }
-
-            unchanged.next_if(|object| object.key == *key);
-            let object = object_of(lists, key);
-            self.read
-                .extend(object.map(|now| ReadObject::new(key.clone(), now, formulas)));
         }
-
-        self.read.extend(unchanged);
-        self.sort_elsewhere();
     }
 
-    fn read_one(
-        &mut self,
-        key: &ObjectKey,
-        lists: &[ObjectList],
-        formulas: &dyn FormulaReferences,
-    ) {
-        self.drop_one(key);
-        let Some(object) = object_of(lists, key) else {
-            return;
-        };
-
-        let new = ReadObject::new(key.clone(), object, formulas);
+    fn add(&mut self, new: ReadObject) {
         for sheet_id in &new.named_sheets {
-            let added = (sheet_id.clone(), key.clone());
-            let entry = self.elsewhere.partition_point(|other| *other < added);
-            self.elsewhere.insert(entry, added);
+            let entry = (sheet_id.clone(), new.key.clone());
+            self.elsewhere.insert(entry, Ord::cmp);
         }
-        if let Err(place) = self.place(key) {
-            self.read.insert(place, new);
-        }
+
+        self.read.insert(new, |one, other| one.key.cmp(&other.key));
     }
 
     fn drop_one(&mut self, key: &ObjectKey) {
-        let Ok(place) = self.place(key) else {
+        let Some(old) = self.read_object(key) else {
             return;
         };
 
-        for sheet_id in self.read.remove(place).named_sheets {
-            if let Ok(entry) = self.elsewhere.binary_search(&(sheet_id, key.clone())) {
-                self.elsewhere.remove(entry);
-            }
+        for sheet_id in old.named_sheets.clone() {
+            let entry = (sheet_id, key.clone());
+            self.elsewhere.remove(&|other| other.cmp(&entry), &|_| true);
         }
-    }
 
-    fn sort_elsewhere(&mut self) {
-        let named: Vec<_> = self
-            .read
-            .iter()
-            .flat_map(|object| {
-                let sheets = object.named_sheets.iter();
-                sheets.map(|sheet_id| (sheet_id, &object.key))
-            })
-            .collect();
-        let order = sorted_positions(named.len(), &|one, other| {
-            named.get(one).cmp(&named.get(other))
-        });
-
-        self.elsewhere = order
-            .into_iter()
-            .filter_map(|at| named.get(at))
-            .map(|(sheet_id, key)| ((*sheet_id).clone(), (*key).clone()))
-            .collect();
-    }
-
-    fn place(&self, key: &ObjectKey) -> Result<usize, usize> {
-        self.read.binary_search_by(|object| object.key.cmp(key))
+        self.read.remove(&|object| object.key.cmp(key), &|_| true);
     }
 }
 
