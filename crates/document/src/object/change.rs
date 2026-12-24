@@ -125,6 +125,15 @@ impl ObjectChanges {
         }
     }
 
+    /// The same changes, but these objects go.
+    #[must_use]
+    pub fn removing(mut self, keys: Vec<ObjectKey>) -> Self {
+        for key in keys {
+            self.insert(key, None);
+        }
+        self
+    }
+
     pub(crate) fn remove(&mut self, key: &ObjectKey) {
         if let Ok(place) = self.place(key) {
             self.0.remove(place);
