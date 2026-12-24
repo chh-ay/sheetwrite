@@ -65,7 +65,7 @@ impl EvalMatrix {
     }
 
     pub(super) const fn cell_count(&self) -> usize {
-        self.rows * self.columns
+        self.rows.saturating_mul(self.columns)
     }
 
     /// The value at `row` and `column`, which must lie in the array.
@@ -224,6 +224,7 @@ impl EvalMatrix {
             .checked_mul(columns)
             .filter(|cells| *cells <= SPILL_MAX_CELLS)
             .ok_or(FormulaError::Num)?;
+
         let value_bytes = cells
             .checked_mul(size_of::<Value>())
             .and_then(|bytes| bytes.checked_mul(value_buffers))

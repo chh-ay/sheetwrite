@@ -13,8 +13,10 @@ impl Extent {
         columns: 1,
     };
 
+    /// How many cells there are, or the largest number when it doesn't fit: two
+    /// whole columns against each other are 2^40, and WebAssembly counts to 2^32.
     pub(in crate::eval) const fn cells(self) -> usize {
-        self.rows * self.columns
+        self.rows.saturating_mul(self.columns)
     }
 
     /// The columns, or the rows, that SORT and UNIQUE compare.

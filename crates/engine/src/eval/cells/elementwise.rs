@@ -6,7 +6,7 @@ use std::cell::Cell;
 use crate::convert::flush_subnormal;
 use crate::types::{FormulaError, FormulaResult, Value};
 
-use super::super::matrix::EvalMatrix;
+use super::super::matrix::{EvalMatrix, SPILL_MAX_CELLS, SPILL_MAX_COLS};
 use super::super::shape::Extent;
 use super::column::ColumnValues;
 use super::short::ShortValues;
@@ -565,6 +565,10 @@ pub(in crate::eval) fn calculate_pairs(
 ) -> FormulaResult<Cells<'static>> {
     if size.cells() <= SHORT_CELLS {
         return calculate_short(operands, size, calculate);
+    }
+    // Only a single row or a few are wider than a sheet.
+    if size.columns > SPILL_MAX_COLS && size.cells() > SPILL_MAX_CELLS {
+        return Err(FormulaError::Num);
     }
 
     // A short array gives its rows one at a time, which would cut the others.

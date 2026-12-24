@@ -210,6 +210,8 @@ fn whole_columns_give_the_same_on_a_short_and_on_a_full_sheet() {
         ),
         ("=SUM(--ISBLANK(SORT(Data!A:A)))", "1048571"),
         ("=SUM(TOROW(Data!A:A))", "91"),
+        // More cells than 32 bits can count.
+        ("=SUM(Data!A:A*TRANSPOSE(Data!A:A))", "#NUM!"),
         // Wider than a sheet.
         ("=TOROW(Data!A:A)", "#SPILL!"),
         ("=WRAPCOLS(Data!A:A,4)", "#SPILL!"),
