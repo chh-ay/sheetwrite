@@ -61,6 +61,7 @@
 <alloc::sync::Arc<()>>::drop_slow
 <alloc::vec::Vec<&sheetwrite_document::rules::overlap::Placed>>::insert
 <alloc::vec::Vec<bool>>::extend_with
+<alloc::vec::Vec<char> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<char, core::str::iter::Chars>>::from_iter
 <alloc::vec::Vec<sheetwrite_document::cell_block::BlockKind>>::try_reserve_exact
 <alloc::vec::Vec<sheetwrite_document::ids::SheetId> as core::ops::drop::Drop>::drop
 <alloc::vec::Vec<sheetwrite_document::tabs::Tab>>::insert
@@ -242,6 +243,7 @@
 <hashbrown::raw::RawTable<(u32, sheetwrite_document::cell_block::builder::TextId)>>::reserve_rehash::<hashbrown::map::make_hasher<u32, sheetwrite_document::cell_block::builder::TextId, rustc_hash::FxBuildHasher>::{closure#0}>
 <hashbrown::raw::RawTable<(u64, types::InternSlot)>>::reserve_rehash::<hashbrown::map::make_hasher<u64, types::InternSlot, core::hash::BuildHasherDefault<types::IdentityHasher>>::{closure#0}>
 <hashbrown::raw::RawTableInner>::fallible_with_capacity::<alloc::alloc::Global>
+<i32 as core::fmt::Display>::fmt
 <i64 as alloc::string::SpecToString>::spec_to_string
 <query::distinct::DistinctScan>::list
 <query::distinct::DistinctScan>::meet_key
@@ -312,9 +314,11 @@
 <sheetwrite_document::record::Fields>::input_of
 <sheetwrite_document::record::Fields>::open
 <sheetwrite_document::record::Input>::has_entry
+<sheetwrite_document::record::Input>::integer
 <sheetwrite_document::record::Input>::number
 <sheetwrite_document::record::Input>::place_in
 <sheetwrite_document::record::Input>::string
+<sheetwrite_document::record::Input>::whole_number::<u8>
 <sheetwrite_document::record::ObjectWriter>::close
 <sheetwrite_document::record::ObjectWriter>::field::<core::option::Option<bool>>
 <sheetwrite_document::record::ObjectWriter>::field::<core::option::Option<sheetwrite_document::chart::Overlap>>
@@ -348,6 +352,7 @@
 <sheetwrite_document::style::fill::Fill as core::cmp::PartialEq>::eq
 <sheetwrite_document::style::font::Font as sheetwrite_document::record::Record>::is_left_out
 <sheetwrite_document::style::font::Font as sheetwrite_document::record::Record>::read
+<sheetwrite_document::style::font::FontName>::new
 <sheetwrite_document::style::font::FontSize>::from_points
 <sheetwrite_document::style::painted::ThemePalette as core::default::Default>::default
 <sheetwrite_document::style::painted::ThemePalette>::new
@@ -724,9 +729,11 @@ eval::lookup::search::find_match::<eval::lookup::ListView>
 eval::lookup::search::scan::<eval::lookup::ListView>
 eval::matrix::argument_range
 eval::matrix::range_from_ast
+eval::number_format::filled_left
 eval::number_format::format_number_shown
 eval::number_format::general_in_places
 eval::number_format::grouped
+eval::number_format::literal_part
 eval::number_format::parse_section
 eval::number_format::push_exponent_digits
 eval::number_format::push_plain
@@ -796,6 +803,7 @@ sheetwrite_document::cell_block::builder::filled::<u32>
 sheetwrite_document::opening::counted_id
 sheetwrite_document::record::from_json_with::<sheetwrite_document::style::Style>
 sheetwrite_document::record::numbers::write_number
+sheetwrite_document::record::numbers::write_whole_number
 sheetwrite_document::record::write_string
 sheetwrite_document::rules::overlap::object_in_the_way
 sheetwrite_document::sorted_positions::sorted_positions
