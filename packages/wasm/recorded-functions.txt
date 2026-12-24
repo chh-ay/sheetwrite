@@ -668,7 +668,6 @@ core::ptr::drop_glue::<sheetwrite_document::document::MovedObjects>
 core::ptr::drop_glue::<sheetwrite_document::object::change::ObjectChanges>
 core::ptr::drop_glue::<sheetwrite_document::object::change::ObjectKey>
 core::ptr::drop_glue::<sheetwrite_document::style::Style>
-core::ptr::drop_glue::<sheetwrite_document::style::fill::Fill>
 core::ptr::drop_glue::<spill::SpillState>
 core::ptr::drop_glue::<std::collections::hash::map::HashMap<(u32, u32), types::FormulaEntry, rustc_hash::FxBuildHasher>>
 core::ptr::drop_glue::<std::collections::hash::map::HashMap<alloc::string::String, sheet_handle::SheetHandle, rustc_hash::FxBuildHasher>>

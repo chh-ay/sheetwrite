@@ -142,52 +142,71 @@ test("a formula that needs the second file doesn't hold back the other cells @po
   expect(await amounts(page)).toEqual([12, 4, 4]);
 });
 
-test("such a formula shows the result that the document saved until it has its own", async ({
+test("no cell shows a number that was calculated without such a formula's result", async ({
   page,
 }) => {
   const release = await open(page);
-  const cell = (rowOffset: number, colOffset: number, value: CellValue) => ({
-    rowOffset,
-    colOffset,
-    value,
+  const literal = (value: CellScalar): CellValue => ({ kind: "literal", value });
+  const formula = (src: string): CellValue => ({ kind: "formula", src });
+  const sheet = (id: string, order: number, values: CellValue[]) => ({
+    id,
+    name: id,
+    order,
+    rowCount: 20,
+    columns: [{ key: "a", header: "A", width: 160 }],
+    cells: [
+      {
+        startRow: 0,
+        startCol: 0,
+        rowCount: values.length,
+        colCount: 1,
+        cells: values.map((value, rowOffset) => ({
+          rowOffset,
+          colOffset: 0,
+          value,
+          // The file saved a result for the waiting formula alone.
+          ...(rowOffset === 1 && order === 0 ? { saved: { kind: "literal", value: 777 } } : {}),
+        })),
+      },
+    ],
   });
   await start(page, {
     snapshot: {
       schemaVersion: 2,
-      workbook: { activeSheet: "sales" },
+      workbook: {
+        activeSheet: "first",
+        namedRanges: [
+          {
+            name: "Waiting",
+            range: { sheet: "first", start: { row: 1, col: 0 }, end: { row: 1, col: 0 } },
+          },
+        ],
+      },
       sheets: [
-        {
-          id: "sales",
-          name: "Sales",
-          order: 0,
-          rowCount: 20,
-          columns: ["Product", "Amount"].map((header) => ({ key: header, header, width: 120 })),
-          cells: [
-            {
-              startRow: 0,
-              startCol: 0,
-              rowCount: 3,
-              colCount: 2,
-              cells: [
-                cell(0, 0, { kind: "literal", value: "Pen" }),
-                cell(0, 1, { kind: "literal", value: 5 }),
-                {
-                  ...cell(2, 1, { kind: "formula", src: OVER_RANGES }),
-                  saved: { kind: "literal", value: 777 },
-                },
-              ],
-            },
-          ],
-        },
+        sheet("first", 0, [
+          literal(5_000),
+          formula("=SUMPRODUCT((A1:A1>1)*A1:A1)"),
+          formula("=A2*2+100"),
+          formula("=SUM(A1:A2)+200"),
+          formula("=Waiting+300"),
+          formula("=second!A1+400"),
+        ]),
+        sheet("second", 1, [formula("=first!A2+50")]),
       ],
     },
   });
   await expect.poll(() => drawn(page)).toContain("777");
   expect(await state(page)).toBe("starting");
+  // The numbers of the rows are small.
+  const numbers = (await drawn(page)).map(Number).filter((value) => value > 20);
+  expect([...new Set(numbers)].toSorted((a, b) => a - b)).toEqual([777, 5_000]);
 
   release();
   await expect.poll(() => state(page)).toBe("started");
-  expect(await amounts(page)).toEqual([5, null, 5]);
+  const texts = await page.evaluate(() =>
+    [0, 1, 2, 3, 4, 5].map((row) => window.run.grid?.getCellText({ sheet: "first", row, col: 0 })),
+  );
+  expect(texts).toEqual(["5000", "5000", "10100", "10200", "5300", "5450"]);
 });
 
 test("a start that is given up leaves the element as it was", async ({ page }) => {

@@ -272,7 +272,15 @@ export async function startGrid(
   const show_without_formulas = async (): Promise<ScrollPlace | undefined> => {
     const picture = withoutFormulas(options);
     if (picture === undefined || isEngineComplete()) return undefined;
-    if (!(await show_early(picture))) {
+    try {
+      if (!(await show_early(picture))) {
+        await Promise.race([start(), given_up.promise]);
+        return undefined;
+      }
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      // Only the picture failed. The real grid follows and tells its own errors.
+      unmake();
       await Promise.race([start(), given_up.promise]);
       return undefined;
     }
