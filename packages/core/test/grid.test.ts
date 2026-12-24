@@ -1056,8 +1056,8 @@ describe("Grid.setMinColumns", () => {
       grid.destroy();
       return count;
     };
-    // The 800 px test host fits 9 default-width columns.
-    expect(column_count({})).toBe("9");
+    // The sheet's own three columns leave room for four more in the 800 px test host, and one past its edge.
+    expect(column_count({})).toBe("8");
     // A data grid shows its own three columns, and pads only on request.
     expect(column_count({ presentation: "data-grid" })).toBe("3");
     expect(column_count({ presentation: "data-grid", minColumns: 6 })).toBe("6");
@@ -1078,6 +1078,27 @@ describe("Grid.setMinColumns", () => {
     grid.setMinColumns(undefined);
     expect(host.querySelector('[role="grid"]')?.getAttribute("aria-colcount")).toBe("3");
     grid.destroy();
+  });
+
+  it("adds empty columns only for the width that the sheet's own columns leave free", () => {
+    const column_count = (widths: number[], theme: GridOptions["theme"] = {}) => {
+      const host = mountHost();
+      const columns = widths.map((width, index) => ({ key: `c${index}`, header: "", width }));
+      const grid = new GridImpl(host, {
+        workbook: { activeSheet: "s", sheets: [{ id: "s", name: "S", rowCount: 5, columns }] },
+        theme,
+      });
+      const count = host.querySelector('[role="grid"]')?.getAttribute("aria-colcount");
+      grid.destroy();
+      return count;
+    };
+    // The 800 px test host less the 48 px of row numbers: these fill it exactly, or more.
+    expect(column_count([376, 376])).toBe("2");
+    expect(column_count([800])).toBe("1");
+    // Row numbers as wide as the theme makes them.
+    expect(column_count([350, 350], { rowHeaderWidth: 100 })).toBe("2");
+    // Many narrow columns leave room, which their number alone would hide.
+    expect(column_count(Array.from({ length: 9 }, () => 20))).toBe("16");
   });
 
   it("guards table XLSX export by the backend-selected active sheet only", async () => {

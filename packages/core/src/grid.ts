@@ -2475,10 +2475,7 @@ export class GridImpl implements Grid {
     if (!stored) throw unknownSheetError(id);
     let target = this.virtual_column_targets.get(id);
     if (target === undefined) {
-      target = Math.max(
-        stored.columns.length,
-        pad_target(this.host, this.min_columns, this.presentation),
-      );
+      target = this.pad_target(stored);
       this.virtual_column_targets.set(id, target);
     }
 
@@ -2487,6 +2484,28 @@ export class GridImpl implements Grid {
     if (sheet !== stored) append_pad_columns(sheet.columns, target);
     if (id === this.active_sheet) this.active_sheet_cache = sheet;
     return sheet;
+  }
+
+  /**
+   * How many columns `stored` shows: its own, at least `min_columns`, and in a
+   * spreadsheet empty ones for the width that its own leave free, with one more
+   * past the edge. Own columns that fill the width get none, so such a sheet
+   * does not scroll sideways.
+   */
+  private pad_target(stored: Sheet): number {
+    const own = stored.columns.length;
+    const requested = Math.max(own, this.min_columns ?? 0);
+    if (this.presentation === "data-grid") return requested;
+
+    const gutter = adaptiveRowHeaderWidth(this.base_theme, stored.rowCount);
+    let free = this.host.clientWidth / this.zoom - gutter;
+    for (const column of stored.columns) {
+      if (free <= 0) return requested;
+      if (column.visible !== false) free -= column.width;
+    }
+    return free <= 0
+      ? requested
+      : Math.max(requested, own + Math.ceil(free / DEFAULT_COL_WIDTH) + 1);
   }
 
   private sheet_by_id(id: SheetId): Sheet | null {
@@ -3967,10 +3986,7 @@ export class GridImpl implements Grid {
     this.min_columns = minColumns;
     const stored = this.store.getWorkbook().sheets.find((sheet) => sheet.id === this.active_sheet);
     if (!stored) return;
-    const target = Math.max(
-      stored.columns.length,
-      pad_target(this.host, minColumns, this.presentation),
-    );
+    const target = this.pad_target(stored);
     if (target === this.virtual_column_targets.get(this.active_sheet)) return;
     this.virtual_column_targets.set(this.active_sheet, target);
     this.active_sheet_cache = null;
@@ -7226,22 +7242,6 @@ function append_pad_columns(columns: Column[], target: number): void {
   for (let c = columns.length; c < target; c++) {
     columns.push({ key: `__pad_${c}`, header: "", width: DEFAULT_COL_WIDTH });
   }
-}
-
-/**
- * Columns needed to satisfy `min_columns` and, for a spreadsheet, to fill the
- * host width. A data grid's columns come from the data, so it adds empty
- * columns only when the host asks for them with `min_columns`.
- */
-function pad_target(
-  host: HTMLElement,
-  min_columns: number | undefined,
-  presentation: GridPresentation,
-): number {
-  if (presentation === "data-grid") return min_columns ?? 0;
-  const fill_width = host.clientWidth - DEFAULT_THEME.rowHeaderWidth;
-  const fill_cols = fill_width > 0 ? Math.ceil(fill_width / DEFAULT_COL_WIDTH) + 1 : 0;
-  return Math.max(min_columns ?? 0, fill_cols);
 }
 
 /** Whether `range` holds `addr`; ranges here are normalized. */
