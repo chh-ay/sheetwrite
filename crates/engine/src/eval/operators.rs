@@ -7,12 +7,13 @@ use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value, FORMULA_RECURSION_LIMIT};
 
+use super::array::ast_produces_array;
 use super::cells::{
     calculate_pairs, Elements, NumberRule, OfNumbers, OtherOperand, PairRule, Repeats,
     ShortOperand, Source, SHORT_CELLS,
 };
 use super::math::excel_power;
-use super::matrix::{add_text_bytes, EvalMatrix};
+use super::matrix::{add_text_bytes, range_from_ast, EvalMatrix};
 use super::near_zero;
 use super::shape::Extent;
 use super::value::{compare_operands, number_from_value, text_from_value};
@@ -210,6 +211,12 @@ impl Operand {
 }
 
 impl CellStore {
+    /// One operand. A range and an operator are read here and not through the
+    /// array dispatch, which has nothing to choose for them.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other node goes through the array dispatch"
+    )]
     pub(super) fn operator_operand(
         &self,
         ast: &Ast,
@@ -217,6 +224,29 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<Operand, FormulaError> {
+        match ast {
+            Ast::Range(..) | Ast::AbsRange(..) => {
+                let range = range_from_ast(ast, self.name_scope(sheet)).ok_or(FormulaError::Ref)?;
+                let matrix = self.eval_range_matrix(range, pass, depth + 1)?;
+                matrix.validate_copies(1)?;
+                return Ok(Operand::Array(matrix));
+            }
+            Ast::Bin(..)
+            | Ast::Cmp(..)
+            | Ast::Neg(..)
+            | Ast::Pos(..)
+            | Ast::Percent(..)
+            | Ast::Chain(..)
+                if ast_produces_array(ast, pass.shapes(self.name_scope(sheet))) =>
+            {
+                if super::analysis::stack_low(pass) {
+                    return Err(FormulaError::Num);
+                }
+                return self.operator_result(ast, sheet, pass, depth + 1);
+            }
+            _ => {}
+        }
+
         match self.eval_dynamic_array(ast, sheet, pass, depth + 1) {
             Some(matrix) => matrix.map(Operand::Array),
             None => Ok(Operand::Scalar(self.eval_ast(ast, sheet, pass, depth + 1))),
@@ -224,10 +254,6 @@ impl CellStore {
     }
 
     /// An operator node with an array operand, element by element.
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "every other node is no operator"
-    )]
     #[inline(never)]
     pub(super) fn eval_operator_array_family(
         &self,
@@ -236,34 +262,47 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<EvalMatrix, FormulaError> {
+        // The result covers each operand, so none inside is larger.
+        self.size_bound(ast, sheet).refuse_too_large()?;
+
+        Ok(match self.operator_result(ast, sheet, pass, depth)? {
+            Operand::Array(matrix) => matrix,
+            Operand::Scalar(value) => EvalMatrix::new(1, 1, vec![value]),
+        })
+    }
+
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other node is no operator"
+    )]
+    fn operator_result(
+        &self,
+        ast: &Ast,
+        sheet: SheetHandle,
+        pass: &mut EvalPass<'_>,
+        depth: usize,
+    ) -> Result<Operand, FormulaError> {
         if depth > FORMULA_RECURSION_LIMIT {
             return Err(FormulaError::Num);
         }
 
         let mut operand = |inner: &Ast| self.operator_operand(inner, sheet, pass, depth + 1);
-        let result = match ast {
+        match ast {
             Ast::Bin(op, left, right, _) => {
-                self.operator_bound(left, right, sheet).refuse_too_large()?;
                 let operator = BinaryOperator::Arithmetic(*op);
-                combined(operator, operand(left)?, operand(right)?)?
+                combined(operator, operand(left)?, operand(right)?)
             }
             Ast::Cmp(op, left, right, _) => {
-                self.operator_bound(left, right, sheet).refuse_too_large()?;
                 let operator = BinaryOperator::Comparison(*op);
-                combined(operator, operand(left)?, operand(right)?)?
+                combined(operator, operand(left)?, operand(right)?)
             }
             // Excel's unary plus returns its operand unchanged: text stays text.
-            Ast::Pos(inner, _) => operand(inner)?,
-            Ast::Neg(inner, _) => operand(inner)?.with_unary(UnaryOp::Neg)?,
-            Ast::Percent(inner, _) => operand(inner)?.with_unary(UnaryOp::Percent)?,
-            Ast::Chain(chain, _) => self.eval_chain_operand(chain, sheet, pass, depth)?,
-            _ => return Err(FormulaError::Value),
-        };
-
-        Ok(match result {
-            Operand::Array(matrix) => matrix,
-            Operand::Scalar(value) => EvalMatrix::new(1, 1, vec![value]),
-        })
+            Ast::Pos(inner, _) => operand(inner),
+            Ast::Neg(inner, _) => operand(inner)?.with_unary(UnaryOp::Neg),
+            Ast::Percent(inner, _) => operand(inner)?.with_unary(UnaryOp::Percent),
+            Ast::Chain(chain, _) => self.eval_chain_operand(chain, sheet, pass, depth),
+            _ => Err(FormulaError::Value),
+        }
     }
 
     /// The steps of a chain with an array operand, one after another.
@@ -274,8 +313,6 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<Operand, FormulaError> {
-        self.chain_bound(chain, sheet).refuse_too_large()?;
-
         let mut result = self.operator_operand(&chain.first, sheet, pass, depth + 1)?;
         for step in &chain.steps {
             result = match step {

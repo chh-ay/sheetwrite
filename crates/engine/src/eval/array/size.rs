@@ -178,7 +178,7 @@ impl CellStore {
         clippy::wildcard_enum_match_arm,
         reason = "every other node tells nothing about its size"
     )]
-    fn size_bound(&self, ast: &Ast, sheet: SheetHandle) -> SizeBound {
+    pub(in crate::eval) fn size_bound(&self, ast: &Ast, sheet: SheetHandle) -> SizeBound {
         let names = self.name_scope(sheet);
         if let Some(range) = range_from_ast(ast, names) {
             return self.range_bound(range);
