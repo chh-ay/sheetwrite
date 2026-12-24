@@ -4,13 +4,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use sheetwrite_base::{Area, Axis, LineShift, Lines, Shift};
-use sheetwrite_document::{Change, PassedEdit};
+use sheetwrite_document::{Change, PassedEdit, RowSort};
 
 use super::carried_tests::{new_text, plain_sheets, sheets_with_formulas};
 use super::tests::{everything, random_line_shift, random_sort_or_cut, shift_on};
 use crate::convert::usize_from_u32;
 use crate::store::edits::made_changes::tests::Random;
 use crate::store::object_formulas::ObjectFormulas;
+use crate::store::CellStore;
 
 const STORIES: u64 = 3_000;
 
@@ -40,14 +41,7 @@ fn story(seed: u64) -> Story {
     for typed in ["first", "second", "third"] {
         let mut edit = Vec::new();
         for number in 0..random.below(3) {
-            let mut change = shift_on("s1", random_line_shift(&mut random, &my_sheets, 0));
-            if random.below(3) == 0 {
-                let other = random_sort_or_cut(&mut random, &my_sheets);
-                // A sort begins its edit: `with_sorted_along` looks for it there.
-                if number == 0 || !matches!(other, Change::Permute(_)) {
-                    change = other;
-                }
-            }
+            let change = random_part(&mut random, &my_sheets, number == 0);
             my_sheets
                 .make_changes(std::slice::from_ref(&change))
                 .unwrap();
@@ -62,6 +56,21 @@ fn story(seed: u64) -> Story {
     }
 
     Story { text, theirs, mine }
+}
+
+/// A sort only begins an edit: [`sorted_from_the_start`] looks for it there.
+fn random_part(random: &mut Random, sheets: &CellStore, is_first: bool) -> Change {
+    let lines = shift_on("s1", random_line_shift(random, sheets, 0));
+    if random.below(3) > 0 {
+        return lines;
+    }
+
+    let other = random_sort_or_cut(random, sheets);
+    if is_first || !matches!(other, Change::Permute(_)) {
+        other
+    } else {
+        lines
+    }
 }
 
 /// The rows and columns of the first sheet by names that stay with them.
@@ -84,8 +93,8 @@ struct Meaning {
     /// The lines of each move.
     moved: Vec<BTreeSet<Line>>,
     typed: BTreeSet<NamedCell>,
-    /// Where each cut cell goes.
-    cut: BTreeMap<NamedCell, NamedCell>,
+    /// Each cut cell and where it goes. An edit can cut a cell twice.
+    cut: BTreeSet<(NamedCell, NamedCell)>,
     /// Which row comes to the place of another one.
     sorted_rows: BTreeMap<u32, u32>,
     sorted_columns: BTreeSet<u32>,
@@ -126,6 +135,7 @@ impl Named {
             &mut self.columns
         };
         let places = |lines: Lines| usize_from_u32(lines.first())..=usize_from_u32(lines.last());
+
         match shift {
             LineShift::Insert(lines) => {
                 let first = *new;
@@ -154,6 +164,7 @@ impl Named {
     /// Makes the edit. Its new lines get the names from `new` on.
     fn make(&mut self, edit: &[Change], mut new: u32) -> Meaning {
         let mut meaning = Meaning::default();
+
         for change in edit {
             match change {
                 Change::Shift {
@@ -184,26 +195,34 @@ impl Named {
                     let cell = self.cell(true, first.row.index(), first.col.index());
                     meaning.typed.insert(cell);
                 }
-                Change::Permute(sort) => {
-                    let is_first = sort.sheet_id().as_str() == "s1";
-                    meaning.is_sort_on_first = is_first;
-                    let first = sort.rows().first();
-                    for (row, &from) in (first..).zip(sort.order().as_slice()) {
-                        let [to, source] =
-                            [row, first + from].map(|place| self.cell(is_first, place, 0).1);
-                        if to != source {
-                            meaning.sorted_rows.insert(to, source);
-                        }
-                    }
-                    let columns = sort.columns().iter();
-                    let places = columns.flat_map(|part| part.first()..=part.last());
-                    let names = places.map(|place| self.cell(is_first, 0, place).2);
-                    meaning.sorted_columns.extend(names);
-                }
-                other => panic!("no story makes {other:?}"),
+                Change::Permute(sort) => self.sort(sort, &mut meaning),
+                Change::Shift { .. }
+                | Change::ScatteredCells { .. }
+                | Change::ClearCells(_)
+                | Change::Styles { .. }
+                | Change::Document(_) => panic!("no story makes {change:?}"),
             }
         }
+
         meaning
+    }
+
+    fn sort(&self, sort: &RowSort, meaning: &mut Meaning) {
+        let is_first = sort.sheet_id().as_str() == "s1";
+        meaning.is_sort_on_first = is_first;
+
+        let first = sort.rows().first();
+        for (row, &from) in (first..).zip(sort.order().as_slice()) {
+            let [to, source] = [row, first + from].map(|place| self.cell(is_first, place, 0).1);
+            if to != source {
+                meaning.sorted_rows.insert(to, source);
+            }
+        }
+
+        let columns = sort.columns().iter();
+        let places = columns.flat_map(|part| part.first()..=part.last());
+        let names = places.map(|place| self.cell(is_first, 0, place).2);
+        meaning.sorted_columns.extend(names);
     }
 
     fn cut(&self, on_first: [bool; 2], source: Area, target: Area, meaning: &mut Meaning) {
@@ -213,10 +232,10 @@ impl Named {
                 .flat_map(move |row| (columns.first()..=columns.last()).map(move |at| (row, at)))
         };
         for ((row, column), (to_row, to_column)) in cells(source).zip(cells(target)) {
-            meaning.cut.insert(
+            meaning.cut.insert((
                 self.cell(on_first[0], row, column),
                 self.cell(on_first[1], to_row, to_column),
-            );
+            ));
         }
     }
 }
@@ -224,7 +243,8 @@ impl Named {
 impl Meaning {
     /// All lines of the first sheet that the edit names.
     fn lines(&self) -> BTreeSet<Line> {
-        let cells = self.cut.iter().flat_map(|(from, to)| [from, to]);
+        let sources = self.cut.iter().map(|pair| &pair.0);
+        let cells = sources.chain(self.cut.iter().map(|pair| &pair.1));
         let on_first = cells.chain(&self.typed).filter(|cell| cell.0);
         let of_cells = on_first.flat_map(|&(_, row, column)| [(true, row), (false, column)]);
         let rows = self.sorted_rows.keys().map(|&row| (true, row));
@@ -244,7 +264,8 @@ impl Meaning {
         if !is_made {
             // Others can also have put lines between its own. A move doesn't fit then, nor
             // a cut that is pasted over a part of itself.
-            let is_onto_itself = self.cut.values().any(|to| self.cut.contains_key(to));
+            let sources: BTreeSet<_> = self.cut.iter().map(|pair| pair.0).collect();
+            let is_onto_itself = self.cut.iter().any(|(_, to)| sources.contains(to));
             let is_all_there = self.lines().iter().all(is_there);
             let has_reason = !self.moved.is_empty() || is_onto_itself || !is_all_there;
             return has_reason
@@ -307,6 +328,32 @@ fn sorted_column_count(edit: &[Change]) -> u32 {
     }
 }
 
+/// An edit of mine that names the columns from the start that others moved between those
+/// that it sorts.
+struct SortedAlong {
+    index: usize,
+    edit: Vec<Change>,
+}
+
+/// `edit` with the columns that `sort`, which is left of it, takes along by now. `None`
+/// when others have just inserted them, so that they weren't there.
+fn sorted_from_the_start(
+    edit: &[Change],
+    sort: &Change,
+    passed_by: &[Vec<Change>],
+    formulas: &ObjectFormulas<'_>,
+) -> Option<Vec<Change>> {
+    let mut in_my_places = vec![sort.clone()];
+    for past in passed_by.iter().rev() {
+        let back = PassedEdit::taking_back(past);
+        in_my_places = PassedEdit::new(&in_my_places, back, formulas).unwrap().left;
+    }
+
+    let has_more = sorted_column_count(&in_my_places) > sorted_column_count(edit);
+    in_my_places.extend_from_slice(&edit[1..]);
+    has_more.then_some(in_my_places)
+}
+
 struct BothWays {
     /// An edit that doesn't mean what it did.
     fault: Option<String>,
@@ -315,9 +362,7 @@ struct BothWays {
     /// Whether a cut or sort of mine wasn't made. My edits alone leave the cells in other
     /// places then.
     is_dropped: bool,
-    /// An edit of mine whose sort takes others' columns along, because they were moved
-    /// between mine: the same edit when it names them from the start.
-    with_sorted_along: Option<(usize, Vec<Change>)>,
+    sorted_along: Option<SortedAlong>,
 }
 
 fn made_both_ways(theirs: &[Change], mine: &[Vec<Change>], texts: [&str; 3]) -> BothWays {
@@ -333,7 +378,7 @@ fn made_both_ways(theirs: &[Change], mine: &[Vec<Change>], texts: [&str; 3]) -> 
     let mut waiting = mine.to_vec();
     // What each edit of mine has gone past, in the places before it.
     let mut passed_by = vec![Vec::new(); mine.len()];
-    let (mut is_dropped, mut with_sorted_along, mut fault) = (false, None, None);
+    let (mut is_dropped, mut sorted_along, mut fault) = (false, None, None);
     let mut lines = Named::new();
     for (number, edit) in theirs.iter().enumerate() {
         theirs_first
@@ -350,16 +395,10 @@ fn made_both_ways(theirs: &[Change], mine: &[Vec<Change>], texts: [&str; 3]) -> 
             let passed = PassedEdit::new(waits, earlier, &formulas).unwrap();
             is_dropped |= passed.left.is_empty() && waits.iter().any(is_cut_or_sort);
             let has_more = sorted_column_count(&passed.left) > sorted_column_count(waits);
-            if has_more && with_sorted_along.is_none() {
-                let mut sort = vec![passed.left[0].clone()];
-                for back in passed_by[index].iter().rev().map(|past| reversed(past)) {
-                    sort = PassedEdit::new(&sort, back, &formulas).unwrap().left;
-                }
-                // Columns that others have just inserted aren't there yet.
-                if sorted_column_count(&sort) > sorted_column_count(&mine[index]) {
-                    let others = mine[index][1..].iter().cloned();
-                    with_sorted_along = Some((index, sort.into_iter().chain(others).collect()));
-                }
+            if has_more && sorted_along.is_none() {
+                let sort = &passed.left[0];
+                let named = sorted_from_the_start(&mine[index], sort, &passed_by[index], &formulas);
+                sorted_along = named.map(|edit| SortedAlong { index, edit });
             }
             *waits = passed.left;
             earlier = passed.earlier;
@@ -375,7 +414,7 @@ fn made_both_ways(theirs: &[Change], mine: &[Vec<Change>], texts: [&str; 3]) -> 
         if !mine[index].is_empty() {
             let checked = meaning.check(&left, !edit.is_empty(), &before);
             let described = |what| format!("edit {index}: {what}, {meaning:?} became {left:?}");
-            fault = fault.or(checked.err().map(described));
+            fault = fault.or_else(|| checked.err().map(described));
         }
         theirs_first.make_changes(edit).unwrap();
     }
@@ -385,16 +424,12 @@ fn made_both_ways(theirs: &[Change], mine: &[Vec<Change>], texts: [&str; 3]) -> 
         theirs_first: everything(&theirs_first),
         mine_first: everything(&mine_first),
         is_dropped,
-        with_sorted_along,
+        sorted_along,
     }
 }
 
 fn new_names(edit: usize) -> u32 {
     1_000 * u32::try_from(edit + 1).unwrap()
-}
-
-fn reversed(edits: &[Change]) -> Vec<Change> {
-    PassedEdit::taking_back(edits)
 }
 
 fn first_difference(both: &BothWays) -> Option<String> {
@@ -418,7 +453,7 @@ fn others_edits_that_arrive_one_by_one_leave_mine_what_they_mean() {
         } = story(seed);
 
         let mut both = made_both_ways(&theirs, &mine, RELATIVE);
-        while let Some((index, edit)) = both.with_sorted_along {
+        while let Some(SortedAlong { index, edit }) = both.sorted_along {
             sorted_along_count += 1;
             mine[index] = edit;
             both = made_both_ways(&theirs, &mine, RELATIVE);
@@ -440,5 +475,5 @@ fn others_edits_that_arrive_one_by_one_leave_mine_what_they_mean() {
     }
     assert!(dropped_count > 50, "{dropped_count}");
     assert!(sorted_along_count > 0, "{sorted_along_count}");
-    assert!(relative_count < STORIES / 100, "{relative_count}");
+    assert!(relative_count * 100 < STORIES, "{relative_count}");
 }

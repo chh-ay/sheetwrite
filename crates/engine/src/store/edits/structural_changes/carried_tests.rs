@@ -6,7 +6,7 @@ use sheetwrite_document::{
     AfterEarlier, Change, EarlierLines, PassedEdit, RowOrder, RowSort, SheetId,
 };
 
-use super::tests::{everything, random_line_shift, random_sort_or_cut, shift_on, two_sheets};
+use super::tests::{everything, random_line_shift, shift_on, two_sheets};
 use crate::store::edits::made_changes::tests::{
     area, at, block, cells, index, random_change, store, Content, Random,
 };
@@ -152,6 +152,51 @@ struct ColumnNames {
 }
 
 impl ColumnNames {
+    /// A sheet whose cells say the name of their column and their row.
+    fn sheet(&self) -> CellStore {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(self.names.len(), 6);
+        store.set_sheet_name(sheet, "s1", "Data");
+        store.begin_mutation();
+        for (column, name) in self.names.iter().enumerate() {
+            for row in 0..3 {
+                store.set_string(0, row, column, &format!("{name} {row}"), 0);
+            }
+        }
+        store.commit_sources();
+        store
+    }
+
+    /// Makes others' edit `number` in the names, and gives the edit for the sheet.
+    fn edit_at_random(&mut self, random: &mut Random, number: u32) -> LineShift {
+        let count = self.names.len();
+        let width = 1 + random.below(2);
+        let from = random.below(count - width);
+        let lines = Lines::new(Axis::Column, index(from), index(width)).unwrap();
+
+        match random.below(5) {
+            0 => {
+                let new = [100, 200].map(|name| name + number);
+                self.names.splice(from..from, new[..width].to_vec());
+                self.sort_along(from..from + width);
+                LineShift::Insert(lines)
+            }
+            1 if count > 5 => {
+                self.names.drain(from..from + width);
+                LineShift::Remove(lines)
+            }
+            _ => {
+                let to = random.below(count - width);
+                let moved: Vec<_> = self.names.drain(from..from + width).collect();
+                self.names.splice(to..to, moved);
+                // A move to the same place puts nothing between.
+                let landed_count = width * usize::from(to != from);
+                self.sort_along(to..to + landed_count);
+                LineShift::Move(LineMove::new(lines, index(to)).unwrap())
+            }
+        }
+    }
+
     /// The columns at `landed` are sorted, too, when they are all that is between two
     /// sorted ones.
     fn sort_along(&mut self, landed: std::ops::Range<usize>) {
@@ -169,24 +214,14 @@ impl ColumnNames {
 
 #[test]
 fn each_column_of_a_sort_is_sorted_once_wherever_others_move_it() {
-    const COLUMNS_AT_FIRST: usize = 8;
     let (mut sorted_along, mut apart) = (0, 0);
     for seed in 1..=STORIES * 4 {
         let mut random = Random(seed);
-        let mut store = CellStore::new();
-        let sheet = store.add_sheet(COLUMNS_AT_FIRST, 6);
-        store.set_sheet_name(sheet, "s1", "Data");
         let mut columns = ColumnNames {
             names: (0..8).collect(),
             sorted: std::collections::BTreeSet::new(),
         };
-        store.begin_mutation();
-        for (column, name) in columns.names.iter().enumerate() {
-            for row in 0..3 {
-                store.set_string(0, row, column, &format!("{name} {row}"), 0);
-            }
-        }
-        store.commit_sources();
+        let mut store = columns.sheet();
 
         let first = random.below(4);
         let last = first + 1 + random.below(3);
@@ -198,31 +233,7 @@ fn each_column_of_a_sort_is_sorted_once_wherever_others_move_it() {
         let mut waiting = vec![sort];
         let mut story = format!("story {seed}, sorted {first} to {last}");
         for number in 0..=index(random.below(5)) {
-            let count = columns.names.len();
-            let width = 1 + random.below(2);
-            let from = random.below(count - width);
-            let lines = Lines::new(Axis::Column, index(from), index(width)).unwrap();
-            let edit = match random.below(5) {
-                0 => {
-                    let new = [100, 200].map(|name| name + number);
-                    columns.names.splice(from..from, new[..width].to_vec());
-                    columns.sort_along(from..from + width);
-                    LineShift::Insert(lines)
-                }
-                1 if count > 5 => {
-                    columns.names.drain(from..from + width);
-                    LineShift::Remove(lines)
-                }
-                _ => {
-                    let to = random.below(count - width);
-                    let moved: Vec<_> = columns.names.drain(from..from + width).collect();
-                    columns.names.splice(to..to, moved);
-                    // A move to the same place puts nothing between.
-                    let landed_count = width * usize::from(to != from);
-                    columns.sort_along(to..to + landed_count);
-                    LineShift::Move(LineMove::new(lines, index(to)).unwrap())
-                }
-            };
+            let edit = columns.edit_at_random(&mut random, number);
             story.push_str(&format!("\n{edit:?}"));
             let change = lines_on_first(edit);
             store.make_changes(std::slice::from_ref(&change)).unwrap();
