@@ -1,9 +1,9 @@
 {
-  "reason": "First load and primary: their size with #2317, #2318, #2319 and #2320 merged into develop with #2314 (605,294 B and 587,045 B, a local build; CI's is about 0.1 KB larger) plus the fixed headroom of 2,048 B that pull requests share. The growth since the last reset is mostly #2320, one loop in blocks for all counting functions, and #2319, sums near zero as in Excel. `xlsxImport` (97,153 B, a local build) grows by 1.5 KB with #2308, which takes the cells of pivot tables from the engine, and by 1.0 KB with #2310, which reads the columns of tables with one data row as Excel does; its headroom stays 1.5 KB. The other modules keep the budgets they had. `xlsxExport` is new (#2249): it writes the cells of .xlsx files and loads only for an export. What import and export share moves from `xlsxImport` to `xlsx`, and a table that only `engineering` reads moves there from the primary; these budgets follow the difference between two builds on one machine.",
+  "reason": "The engine's own code is split in two: `primary` holds what recorded everyday work runs (300,508 B), `rest` everything else (323,929 B). First load (319,581 B) is what a page needs for its first values: the primary with its scripts, without `rest`. `pivot` and `objects` grew by up to 0.4 KB, because they call into two files. Each is a local build's size plus the fixed headroom of 2,048 B that pull requests share. The other modules keep their budgets.",
   "engine": {
-    "firstLoadBrotliBytes": 607342,
+    "firstLoadBrotliBytes": 321629,
     "modules": {
-      "primary": 589093,
+      "primary": 302556,
       "stats": 27472,
       "finance": 24291,
       "engineering": 17532,
@@ -13,16 +13,17 @@
       "text": 63068,
       "dates": 8217,
       "database": 5508,
-      "pivot": 111361,
+      "pivot": 113492,
       "xlsx": 26500,
       "memory": 36781,
       "dax": 55536,
       "forecast": 22219,
       "csv": 35450,
-      "objects": 117031,
+      "objects": 119480,
       "search": 12466,
       "xlsxExport": 67938,
-      "xlsxImport": 98700
+      "xlsxImport": 98700,
+      "rest": 325977
     }
   }
 }
