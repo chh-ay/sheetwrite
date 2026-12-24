@@ -28,7 +28,7 @@ export function insertEditorLineBreak(event: KeyboardEvent, field: HTMLTextAreaE
 }
 
 /** The vertical box of an editor field. It changes only with the field's styles. */
-export interface EditorFieldMetrics {
+interface EditorFieldMetrics {
   readonly lineHeight: number;
   /** Top and bottom padding and borders. */
   readonly inset: number;
@@ -37,7 +37,7 @@ export interface EditorFieldMetrics {
 }
 
 /** Null when the line height is not a length (`normal`). */
-export function readEditorFieldMetrics(field: HTMLTextAreaElement): EditorFieldMetrics | null {
+function readEditorFieldMetrics(field: HTMLTextAreaElement): EditorFieldMetrics | null {
   const style = getComputedStyle(field);
   const line_height = Number.parseFloat(style.lineHeight);
   if (!Number.isFinite(line_height)) return null;
@@ -55,7 +55,7 @@ export function readEditorFieldMetrics(field: HTMLTextAreaElement): EditorFieldM
  * The height that shows `lines` explicit lines, up to eight, and never less
  * than `minimumHeight`. Past eight lines the field scrolls.
  */
-export function editorTextareaHeight(
+function editorTextareaHeight(
   lines: number,
   minimumHeight: number,
   metrics: EditorFieldMetrics,

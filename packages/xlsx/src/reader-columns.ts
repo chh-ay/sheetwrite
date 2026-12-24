@@ -136,15 +136,7 @@ export function columnFromParsed(
   key: string,
 ): Column {
   const definition = sheet.columns.get(col);
-  const formats = new Set<string>();
-  for (const style_index of sheet.columnFormats.get(col) ?? []) {
-    const record = styles.at(style_index);
-    if (record.numberFormat) formats.add(record.numberFormat);
-  }
-  // The column's own format counts. Without one, it gets the format that all its formatted
-  // cells agree on. Cells that differ keep their own.
-  const number_format =
-    definition?.numberFormat ?? (formats.size === 1 ? formats.values().next().value : undefined);
+  const number_format = definition?.numberFormat;
   const cell_style = definition?.cellStyle;
   return {
     key,

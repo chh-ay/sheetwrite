@@ -178,9 +178,9 @@ describe("independent XLSX corpus", () => {
     const inputs = sheetAt(imported);
     expect([inputs.frozenRows, inputs.frozenCols]).toEqual([1, 1]);
     expect(inputs.merges).toContainEqual({ r0: 1, c0: 3, r1: 1, c1: 4 });
-    const currency = inputs.columns[1];
-    expect(currency?.numberFormat).toContain("$#,##0.00");
-    expect(formatNumber(2, currency?.numberFormat ?? "")).toBe("$2.00");
+    const currency = styleAt(imported, 1, 1)?.numberFormat;
+    expect(currency).toEqual({ code: "[$-409]\\$#,##0.00" });
+    expect(formatNumber(2, "[$-409]\\$#,##0.00")).toBe("$2.00");
     expect(inputs.columns[4]?.visible).toBe(false);
     expect(inputs.validationRules?.[0]).toMatchObject({
       range: range("inputs", 1, 0, 3, 0),

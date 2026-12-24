@@ -303,7 +303,6 @@ class XlsxCells
     #release: () => void;
     cellCounts: () => Uint32Array;
     clear: (sheet: number, area: XlsxArea) => void;
-    columnFormats: (sheet: number) => Map<number, Set<number>>;
     dispose: () => void;
     engine: EngineInstance;
     fill: (store: CellStore, handles: readonly (number | undefined)[], styles: Uint32Array) => XlsxLoadProblem[];

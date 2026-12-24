@@ -5,6 +5,7 @@ import {
   type Style,
   type ColumnCellStyle,
   initSheetwrite,
+  parseCellEntry,
   SheetwriteStore,
   toXlsxWorkbook,
   type WorkbookSnapshot,
@@ -66,10 +67,11 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
       alignment: { vertical: "top" },
     });
     expect(styleAt(imported, 2, 0)).toEqual({ alignment: { vertical: "center" } });
-    // Column B agrees on one format; its General number has the plain format as its own.
-    expect(prices.columns[1]?.numberFormat).toBe("$#,##0.00");
-    expect(styleAt(imported, 0, 1)).toBeUndefined();
-    expect(styleAt(imported, 2, 1)).toEqual({});
+    // Column B has no format in the file, whatever its cells have in common: as in Excel,
+    // a number typed into an empty cell of it is General.
+    expect(prices.columns[1]?.numberFormat).toBeUndefined();
+    expect(styleAt(imported, 0, 1)).toEqual({ numberFormat: { code: "$#,##0.00" } });
+    expect(styleAt(imported, 2, 1)).toBeUndefined();
     expect(warnings.filter((warning) => warning.code === "format-loss")).toEqual([]);
   });
 
@@ -94,6 +96,25 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
     const imported = await backend.fromXlsxWorkbook(file);
     expect(sheetAt(imported).columns[0]?.numberFormat).toBe("0.00");
     expect(styleAt(imported, 0, 0)).toBeUndefined();
+  });
+
+  // The published 0.8.1 wrote the file. Its columns: Text without a format, Text with `@`, a
+  // number with `0.00`, a number with one cell in `0%`, and a date.
+  it("keeps the columns of a file from 0.8.1, so 007 typed into a Text column stays 007", async () => {
+    const file = await Bun.file(
+      new URL("../../../test/fixtures/columns-by-0.8.1.xlsx", import.meta.url),
+    ).bytes();
+    const imported = await backend.fromXlsxWorkbook(file);
+    const saved_again = await backend.fromXlsxWorkbook(await backend.toXlsxWorkbook(imported));
+
+    for (const snapshot of [imported, saved_again]) {
+      const codes = sheetAt(snapshot).columns.map((column) => column.numberFormat);
+      expect(codes).toEqual(["@", "@", "0.00", undefined, "m/d/yyyy"]);
+      const typed = codes.map((code) => parseCellEntry("007", code).value);
+      expect(typed.slice(0, 4)).toEqual(
+        ["007", "007", 7, 7].map((value) => ({ kind: "literal", value })),
+      );
+    }
   });
 
   it("exports font family, vertical alignment, and per-cell number formats natively", async () => {
@@ -177,9 +198,10 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
       expect(blank).toEqual({});
       expect(absent).toBeUndefined();
 
-      // The format of C3, the only one in its column, becomes the column's.
-      expect(sheetAt(snapshot).columns[2]?.numberFormat).toBe("0.00%");
-      expect(styleAt(snapshot, 1, 2)).toEqual({});
+      // C3 is the only formatted cell of its column, which stays without a format.
+      expect(sheetAt(snapshot).columns[2]?.numberFormat).toBeUndefined();
+      expect(styleAt(snapshot, 1, 2)).toBeUndefined();
+      expect(styleAt(snapshot, 2, 2)).toMatchObject({ numberFormat: { code: "0.00%" } });
     };
 
     const imported = await backend.fromXlsxWorkbook(rawXlsx({ styles, sheets: [{ xml }] }));

@@ -205,20 +205,6 @@ export class XlsxCells {
     });
   }
 
-  /** The cell formats that the cells of each column have. */
-  columnFormats(sheet: number): Map<number, Set<number>> {
-    const numbers = this.#call((file) => file.columnFormats(sheet));
-    const formats = new Map<number, Set<number>>();
-    for (let at = 0; at < numbers.length; at += 2) {
-      const column = numbers[at]!;
-      const held = formats.get(column);
-      if (held) held.add(numbers[at + 1]!);
-      else formats.set(column, new Set([numbers[at + 1]!]));
-    }
-
-    return formats;
-  }
-
   /** The values in `area`, in no fixed order. */
   valuesIn(sheet: number, area: XlsxArea): XlsxValue[] {
     const found = this.#call((file) =>

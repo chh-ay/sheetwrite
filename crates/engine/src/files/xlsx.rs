@@ -235,12 +235,6 @@ impl LoadedWorkbook {
         self.sheets.iter().map(LoadedSheet::cell_count)
     }
 
-    /// Each column of a sheet with each cell format that its cells have, in no fixed order.
-    pub fn column_formats(&self, sheet: usize) -> impl Iterator<Item = (u32, u32)> + '_ {
-        let sheets = self.sheets.get(sheet).into_iter();
-        sheets.flat_map(LoadedSheet::column_formats)
-    }
-
     /// The settings of a sheet's rows; none if there is no such sheet.
     #[must_use]
     pub fn rows(&self, sheet: usize) -> &[RowSettings] {

@@ -823,8 +823,6 @@ interface InitOutput
       number];
     readonly xlsximport_clear: (a: number, b: number, c: number, d: number) => [number,
       number];
-    readonly xlsximport_columnFormats: (a: number, b: number) => [number,
-      number];
     readonly xlsximport_fill: (a: number, b: number, c: number, d: number, e: number, f: number) => [number,
       number,
       number,
@@ -1031,7 +1029,6 @@ class XlsxImport
     [Symbol.dispose]: () => void;
     cellCounts: () => Uint32Array;
     clear: (sheet: number, area: Uint32Array | number[]) => void;
-    columnFormats: (sheet: number) => Uint32Array;
     fill: (store: CellStore, sheets: Uint32Array | number[], styles: Uint32Array | number[]) => string[];
     formatCount: () => number;
     free: () => void;

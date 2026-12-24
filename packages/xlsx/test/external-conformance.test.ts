@@ -35,6 +35,7 @@ import {
   range,
   sheet,
   sheetAt,
+  styleAt,
   sheetNamed,
   valuesOf,
   withoutSidecar,
@@ -270,7 +271,9 @@ describe("pinned external XLSX behavioral vectors", () => {
         styles,
       }),
     );
-    expect(sheetAt(imported).columns.map((column) => column.numberFormat)).toEqual([...vectors]);
+    expect(vectors.map((_, col) => styleAt(imported, 0, col))).toEqual(
+      vectors.map((code) => ({ numberFormat: { code } })),
+    );
   });
 
   it("ports cases 23-25 and 45: preserves dimensions and outlines, and gives a cell without a format none of its row's or column's, as Excel does", async () => {
