@@ -1,6 +1,8 @@
 ---
 title: Authoring and references
 description: How Sheetwrite stores formulas, how references and names work, how values convert between types, and which errors a formula can show.
+order: 10
+icon: cell-reference
 ---
 
 ```ts prelude="core" partial="requires an initialized grid with the inputs shown below" title="Add a range"
@@ -41,8 +43,8 @@ const grid = createGrid(host, {
     sheets: [{
       id: "sheet1", name: "Sheet1", rowCount: 3,
       columns: [
-        { key: "a", header: "A", type: "number", width: 120 },
-        { key: "result", header: "Result", type: "number", width: 120 },
+        { key: "a", header: "A", width: 120 },
+        { key: "result", header: "Result", width: 120 },
       ],
     }],
   },
@@ -114,7 +116,7 @@ Errors are values for display and dependency propagation, not `NaN` or blank ren
 
 Coercion follows these documented rules:
 
-- Arithmetic converts numeric text and booleans (`TRUE = 1`, `FALSE = 0`); nonnumeric text returns `#VALUE!`. Numeric text is what `VALUE` reads, as Excel (English, United States) reads it:
+- Arithmetic converts numeric text and booleans (`TRUE = 1`, `FALSE = 0`); nonnumeric text returns `#VALUE!`. Numeric text is what `VALUE` reads, as Excel (English, United States) reads it. The rule is the same in every country, so `="1,5"+1` is `#VALUE!`; [Text in calculations](/docs/features/formatting/number-formats/#text-in-calculations) says why and what to use instead:
   - a number with `,` group separators, a sign, `$` or `€`, parentheses for a negative, or `%` (`1,234.5%`, `-$5`, `($1,234.50)`, `5 €`);
   - a whole number and a fraction (`1 1/2`);
   - a date in digits or with a month name (`2024-01-31`, `1/31/2024`, `1/31/24`, `Jan 15, 2024`, `15-Jan-2024`, `Sept-2024`); a month and a day without a year (`1/31`, `Jan 15`) fall in the current year;
@@ -125,6 +127,10 @@ Coercion follows these documented rules:
 - An empty single value counts as zero in arithmetic. Empty cells in a range are skipped.
 - Comparisons are case-insensitive for text and use spreadsheet type ordering.
 - A number that becomes text, as in `=(0.1+0.2)&""`, keeps 15 significant digits, as in Excel: the result is `0.3`. Exponents from -9 to 14 give plain digits, and other numbers use scientific notation, such as `1E+15`.
+- When a formula ends in `+` or `-` and almost nothing is left of the number on the left, the result is 0, as in Excel: `=0.5-0.4-0.1` is 0 and not -2.78E-17. "Almost nothing" means that the result's power of two is at least 50 lower.
+- Only the last operator does this. With parentheses around the formula, inside a function or in a comparison, the rest stays: `=(0.5-0.4-0.1)` is -2.78E-17, and `=0.5-0.4-0.1=0` is `FALSE`. The body of a `LAMBDA` counts as a formula of its own.
+- `SUM`, `AVERAGE`, `AVERAGEA`, `SUBTOTAL` and `AGGREGATE` do the same with the last number they add. `SUMIF`, `SUMPRODUCT` and `DSUM` don't.
+- `INT`, `TRUNC` and the rounding functions read their number at 15 significant digits, so `=INT(100*1.15)` is 115. `MOD` and `QUOTIENT` calculate with every digit.
 - `AND`, `OR`, `NOT`, and `IF` accept booleans, numbers, and the text `TRUE`/`FALSE`.
 
 ## LET bindings

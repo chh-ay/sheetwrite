@@ -1,6 +1,8 @@
 ---
 title: Excel in Svelte
 description: Open an XLSX table, edit it in Svelte, and download the current workbook.
+order: 40
+icon: framework-svelte
 ---
 
 ```svelte prelude="svelte" partial="adapter element; the complete component in Full setup owns input"
@@ -56,7 +58,6 @@ function workbookFor(data: ColumnarData): Workbook {
     id: "sales", name: "Sales", rowCount: data.rowCount,
     columns: Object.keys(data.columns).map((key) => ({
       key, header: key, width: 160,
-      type: typeof data.columns[key]?.[0] === "number" ? "number" : "text",
     })),
   }] };
 }

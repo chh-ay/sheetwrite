@@ -75,7 +75,6 @@ function make_store(formatted: boolean): SheetwriteStore {
         columns: Array.from({ length: COLUMNS }, (_, col) => ({
           key: `c${col}`,
           header: `C${col}`,
-          type: col < TEXT_COLUMNS ? "text" : "general",
           ...(formatted && FORMATS[col] ? { numberFormat: FORMATS[col] } : {}),
         })),
       },

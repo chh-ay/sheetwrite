@@ -16,6 +16,8 @@ use crate::store::bulk_load::LoadRefusal;
 use crate::store::CellStore;
 use crate::types::{FormulaError, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_NUMBER, KIND_STRING};
 
+mod tables;
+
 fn read(file: Vec<u8>, filled_cells_max: usize) -> Result<LoadedWorkbook, ImportError> {
     let options = ImportOptions {
         filled_cells_max,
@@ -507,6 +509,108 @@ fn formulas_use_the_names_of_the_file() {
     assert_eq!(shown(&store, attached.sheets[1], 0, 1), "5");
 }
 
+/// An older Excel takes one value of a name for several cells: the one in the formula's row or
+/// column. Excel shows that as `@`.
+#[test]
+fn an_old_formula_takes_one_value_of_a_name_for_several_cells() {
+    let names = "<definedName name=\"Prices\">Sheet1!$A$1:$A$3</definedName>\
+         <definedName name=\"Across\">Sheet1!$A$1:$C$1</definedName>\
+         <definedName name=\"Block\">Sheet1!$A$1:$B$2</definedName>\
+         <definedName name=\"Same\">Prices</definedName>\
+         <definedName name=\"Moved\">OFFSET(Sheet1!$A$1,0,0,3,1)</definedName>\
+         <definedName name=\"Rate\">Sheet1!$C$1</definedName>\
+         <definedName name=\"Own\">Sheet1!$C$1</definedName>\
+         <definedName name=\"Own\" localSheetId=\"1\">Sheet1!$A$1:$A$3</definedName>";
+    let cases = [
+        ("Prices", "=@Prices", "2"),
+        ("prices*2", "=@prices*2", "4"),
+        ("IF(A1=1,Prices,0)", "=@IF(A1=1,Prices,0)", "2"),
+        ("SUM(Prices*2)", "=SUM(@Prices*2)", "4"),
+        ("SUM(Prices)", "=SUM(Prices)", "6"),
+        ("SUMPRODUCT(Prices*2)", "=SUMPRODUCT(Prices*2)", "12"),
+        ("Block", "=@Block", "#VALUE!"),
+        ("Same", "=@Same", "2"),
+        ("Moved+1", "=@Moved+1", "3"),
+        ("Sheet1!Prices", "=@Sheet1!Prices", "2"),
+        ("Sheet2!Own", "=@Sheet2!Own", "2"),
+        ("Own", "=Own", "7"),
+        ("Rate*2", "=Rate*2", "14"),
+        ("SUM(@Prices)", "=SUM(@Prices)", "2"),
+    ];
+    let row: String = cases
+        .iter()
+        .map(|(written, _, _)| format!("<c><f>{written}</f></c>"))
+        .collect();
+    let file = write_workbook_with(
+        &[
+            &format!(
+                "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"B1\"><v>5</v></c>\
+                 <c r=\"C1\"><v>7</v></c></row>\
+                 <row r=\"2\"><c r=\"A2\"><v>2</v></c><c r=\"D2\"/>{row}</row>\
+                 <row r=\"3\"><c r=\"A3\"><v>3</v></c></row>\
+                 <row r=\"9\"><c r=\"A9\"><f>Prices</f></c><c r=\"B9\"><f>Across</f></c></row>"
+            ),
+            "<row r=\"3\"><c r=\"B3\"><f>Own</f></c></row>",
+        ],
+        &Extras {
+            names,
+            ..Extras::default()
+        },
+    );
+
+    let (store, attached) = load(file);
+    assert_eq!(attached.problems, []);
+    let sheet = attached.sheets[0];
+    for (column, (written, text, value)) in (4..).zip(cases) {
+        assert_eq!(formula(&store, sheet, 1, column).as_deref(), Some(text));
+        assert_eq!(shown(&store, sheet, 1, column), value, "{written}");
+    }
+    assert_eq!(shown(&store, sheet, 8, 0), "#VALUE!");
+    assert_eq!(shown(&store, sheet, 8, 1), "5");
+    assert_eq!(shown(&store, attached.sheets[1], 2, 1), "3");
+}
+
+#[test]
+fn a_shared_formula_takes_one_value_of_a_name_in_every_cell() {
+    let file = write_workbook_with(
+        &[
+            "<row r=\"1\"><c r=\"A1\"><v>1</v></c>\
+             <c r=\"B1\"><f t=\"shared\" si=\"0\" ref=\"B1:B2\">Prices+A1</f></c></row>\
+             <row r=\"2\"><c r=\"A2\"><v>2</v></c><c r=\"B2\"><f t=\"shared\" si=\"0\"/></c></row>",
+        ],
+        &Extras {
+            names: "<definedName name=\"Prices\">Sheet1!$A$1:$A$2</definedName>",
+            ..Extras::default()
+        },
+    );
+
+    let (store, attached) = load(file);
+    let sheet = attached.sheets[0];
+    assert_eq!(formula(&store, sheet, 1, 1).as_deref(), Some("=@Prices+A2"));
+    assert_eq!(shown(&store, sheet, 0, 1), "2");
+    assert_eq!(shown(&store, sheet, 1, 1), "4");
+}
+
+#[test]
+fn an_array_formula_keeps_every_value_of_a_name() {
+    let file = write_workbook_with(
+        &["<row r=\"1\"><c r=\"A1\"><v>1</v></c>\
+             <c r=\"B1\" cm=\"1\"><f t=\"array\" ref=\"B1:B2\">Prices</f></c>\
+             <c r=\"C1\"><f t=\"array\" ref=\"C1\">SUM(Prices*2)</f></c></row>\
+             <row r=\"2\"><c r=\"A2\"><v>2</v></c></row>"],
+        &Extras {
+            names: "<definedName name=\"Prices\">Sheet1!$A$1:$A$2</definedName>",
+            ..Extras::default()
+        },
+    );
+
+    let (store, attached) = load(file);
+    let sheet = attached.sheets[0];
+    assert_eq!(formula(&store, sheet, 0, 1).as_deref(), Some("=Prices"));
+    assert_eq!(shown(&store, sheet, 1, 1), "2");
+    assert_eq!(shown(&store, sheet, 0, 2), "6");
+}
+
 /// Binding each name on its own goes through all others every time: minutes for these.
 #[test]
 fn many_names_load_in_one_pass() {
@@ -551,109 +655,6 @@ fn reports_only_the_names_that_are_lost() {
     assert_eq!(
         store.sheets[SheetHandle::from_raw(sheet)].cells.row_count(),
         1
-    );
-}
-
-#[test]
-fn formulas_read_a_table() {
-    let table = format!(
-        "<table xmlns=\"{MAIN}\" id=\"1\" name=\"Sales\" displayName=\"Sales\" ref=\"A1:B3\">\
-         <tableColumns count=\"2\"><tableColumn id=\"1\" name=\"Price\"/>\
-         <tableColumn id=\"2\" name=\"Twice\"/></tableColumns></table>"
-    );
-    let file = write_workbook_with(
-        &["<row r=\"1\"><c r=\"A1\" t=\"str\"><v>Price</v></c>\
-             <c r=\"B1\" t=\"str\"><v>Twice</v></c><c r=\"D1\"><f>SUM(Sales[Price])</f></c></row>\
-             <row r=\"2\"><c r=\"A2\"><v>3</v></c>\
-             <c r=\"B2\"><f>Sales[[#This Row],[Price]]*2</f></c></row>\
-             <row r=\"3\"><c r=\"A3\"><v>4</v></c></row>"],
-        &Extras {
-            table: Some(&table),
-            ..Extras::default()
-        },
-    );
-
-    let (store, attached) = load(file);
-    assert_eq!(attached.problems, []);
-    let sheet = attached.sheets[0];
-    assert_eq!(shown(&store, sheet, 0, 3), "7");
-    assert_eq!(shown(&store, sheet, 1, 1), "6");
-    assert_eq!(formula(&store, sheet, 1, 1).as_deref(), Some("=[@Price]*2"));
-}
-
-/// As recorded in Excel 16.0.20625: one data row is one value wherever the formula is, and only
-/// several rows are read beside it.
-#[test]
-fn an_old_style_formula_reads_a_column_by_the_rows_of_its_table() {
-    let with_rows = |last_row: u32| {
-        let table = format!(
-            "<table xmlns=\"{MAIN}\" id=\"1\" name=\"Rates\" displayName=\"Rates\" ref=\"A1:B{last_row}\">\
-             <tableColumns count=\"2\"><tableColumn id=\"1\" name=\"Code\"/>\
-             <tableColumn id=\"2\" name=\"Rate\"/></tableColumns></table>"
-        );
-        let formulas = |row: u32| {
-            format!(
-                "<c r=\"D{row}\"><f>Rates[Rate]</f></c><c r=\"E{row}\"><f>SUM(Rates[Rate]*2)</f></c>\
-                 <c r=\"F{row}\"><f>Rates[[#This Row],[Rate]]</f></c><c r=\"G{row}\"><f>SUM(Rates[Rate])</f></c>"
-            )
-        };
-        let (beside, below) = (formulas(2), formulas(6));
-        let file = write_workbook_with(
-            &[&format!(
-                "<row r=\"1\"><c r=\"A1\" t=\"str\"><v>Code</v></c><c r=\"B1\" t=\"str\"><v>Rate</v></c></row>\
-                 <row r=\"2\"><c r=\"A2\"><v>1</v></c><c r=\"B2\"><v>5</v></c>{beside}</row>\
-                 <row r=\"3\"><c r=\"A3\"><v>2</v></c><c r=\"B3\"><v>8</v></c></row>\
-                 <row r=\"6\">{below}</row>"
-            )],
-            &Extras {
-                table: Some(&table),
-                ..Extras::default()
-            },
-        );
-
-        let (store, attached) = load(file);
-        let sheet = attached.sheets[0];
-        [1, 5].map(|row| {
-            [3, 4, 5, 6].map(|column| {
-                let text = formula(&store, sheet, row, column).unwrap_or_default();
-                format!("{text} {}", shown(&store, sheet, row, column))
-            })
-        })
-    };
-
-    assert_eq!(
-        with_rows(2),
-        [
-            [
-                "=@Rates[Rate] 5",
-                "=SUM(@Rates[Rate]*2) 10",
-                "=Rates[@Rate] 5",
-                "=SUM(Rates[Rate]) 5"
-            ],
-            [
-                "=@Rates[Rate] 5",
-                "=SUM(@Rates[Rate]*2) 10",
-                "=Rates[@Rate] #VALUE!",
-                "=SUM(Rates[Rate]) 5"
-            ],
-        ]
-    );
-    assert_eq!(
-        with_rows(3),
-        [
-            [
-                "=Rates[@Rate] 5",
-                "=SUM(Rates[@Rate]*2) 10",
-                "=Rates[@Rate] 5",
-                "=SUM(Rates[Rate]) 13"
-            ],
-            [
-                "=Rates[@Rate] #VALUE!",
-                "=SUM(Rates[@Rate]*2) #VALUE!",
-                "=Rates[@Rate] #VALUE!",
-                "=SUM(Rates[Rate]) 13"
-            ],
-        ]
     );
 }
 
@@ -820,7 +821,7 @@ fn formulas_read_what_a_linked_workbook_had_last() {
     assert_eq!(shown(&store, sheet, 0, 0), "24");
     assert_eq!(
         formula(&store, sheet, 0, 1).as_deref(),
-        Some("='Budget 2024.xlsx'!Total+1")
+        Some("=@'Budget 2024.xlsx'!Total+1")
     );
     assert_eq!(shown(&store, sheet, 0, 1), "13");
     assert_eq!(

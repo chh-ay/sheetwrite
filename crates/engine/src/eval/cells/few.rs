@@ -36,6 +36,20 @@ impl<T> Few<T> {
         }
     }
 
+    pub(in crate::eval) fn try_map<U, E>(
+        self,
+        change: impl Fn(T) -> Result<U, E>,
+    ) -> Result<Few<U>, E> {
+        match self {
+            Self::One(entry) => change(entry).map(Few::One),
+            Self::Many(entries) => entries
+                .into_iter()
+                .map(change)
+                .collect::<Result<_, _>>()
+                .map(Few::Many),
+        }
+    }
+
     pub(in crate::eval) fn push(&mut self, entry: T) {
         *self = match std::mem::replace(self, Self::new()) {
             Self::One(first) => Self::Many(vec![first, entry]),

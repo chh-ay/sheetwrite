@@ -1,6 +1,8 @@
 ---
 title: Excel in Vue
 description: Open an XLSX table, edit it in Vue, and download the current workbook.
+order: 30
+icon: framework-vue
 ---
 
 ```vue prelude="vue" partial="adapter element; the complete component in Full setup owns input"
@@ -62,7 +64,6 @@ function workbookFor(data: ColumnarData): Workbook {
     id: "sales", name: "Sales", rowCount: data.rowCount,
     columns: Object.keys(data.columns).map((key) => ({
       key, header: key, width: 160,
-      type: typeof data.columns[key]?.[0] === "number" ? "number" : "text",
     })),
   }] };
 }

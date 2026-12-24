@@ -1,9 +1,9 @@
 {
-  "reason": "First load and primary: their size with #2281 merged into develop with #2291 (601,478 B and 583,247 B, a local build; CI's is about 0.1 KB larger) plus the fixed headroom of 2,048 B that pull requests share. The growth since the last reset is mostly #2281: formulas beside spilled arrays run in the order of their dependencies, so that they always show the current value. `xlsxImport` (97,153 B, a local build) grows by 1.5 KB with #2308, which takes the cells of pivot tables from the engine, and by 1.0 KB with #2310, which reads the columns of tables with one data row as Excel does; its headroom stays 1.5 KB. The other modules keep the budgets they had. `xlsxExport` is new (#2249): it writes the cells of .xlsx files and loads only for an export. What import and export share moves from `xlsxImport` to `xlsx`, and a table that only `engineering` reads moves there from the primary; these budgets follow the difference between two builds on one machine.",
+  "reason": "First load and primary: their size with #2317, #2318, #2319 and #2320 merged into develop with #2314 (605,294 B and 587,045 B, a local build; CI's is about 0.1 KB larger) plus the fixed headroom of 2,048 B that pull requests share. The growth since the last reset is mostly #2320, one loop in blocks for all counting functions, and #2319, sums near zero as in Excel. `xlsxImport` (97,153 B, a local build) grows by 1.5 KB with #2308, which takes the cells of pivot tables from the engine, and by 1.0 KB with #2310, which reads the columns of tables with one data row as Excel does; its headroom stays 1.5 KB. The other modules keep the budgets they had. `xlsxExport` is new (#2249): it writes the cells of .xlsx files and loads only for an export. What import and export share moves from `xlsxImport` to `xlsx`, and a table that only `engineering` reads moves there from the primary; these budgets follow the difference between two builds on one machine.",
   "engine": {
-    "firstLoadBrotliBytes": 603526,
+    "firstLoadBrotliBytes": 607342,
     "modules": {
-      "primary": 585295,
+      "primary": 589093,
       "stats": 27472,
       "finance": 24291,
       "engineering": 17532,
@@ -14,7 +14,7 @@
       "dates": 8217,
       "database": 5508,
       "pivot": 111361,
-      "xlsx": 23367,
+      "xlsx": 26500,
       "memory": 36781,
       "dax": 55536,
       "forecast": 22219,

@@ -156,15 +156,30 @@ impl<'a> Parser<'a, '_> {
         }
     }
 
-    fn expr(&mut self) -> Result<Ast, String> {
-        self.expr_at(0)
+    /// A whole formula.
+    fn formula(&mut self) -> Result<Ast, String> {
+        self.formula_at(0)
+    }
+
+    /// A whole formula or the body of a LAMBDA. Its last operator is marked
+    /// ([`Op::LastAdd`]) unless parentheses close the formula, as in
+    /// `=(A1-A2)`: there the operator isn't what Excel calculates last.
+    fn formula_at(&mut self, depth: usize) -> Result<Ast, String> {
+        Self::guard_depth(depth)?;
+        let first = self.postfix_at(depth)?;
+        if self.peek().and_then(binary_operator).is_none() {
+            return Ok(first);
+        }
+
+        let joined = self.joined_at(first, COMPARISON, depth)?;
+        Ok(joined.with_last_operator())
     }
 
     /// A defined name's formula. In a name, unlike a cell, a comma outside
     /// parentheses joins areas into a union, as Excel writes
     /// `Sheet1!$A$1,Sheet1!$A$3`.
     fn name_expr(&mut self) -> Result<Ast, String> {
-        let first = self.expr()?;
+        let first = self.expr_at(0)?;
         if matches!(self.peek(), Some(Tok::Comma)) {
             return self.union_at(first, 0);
         }
@@ -191,8 +206,13 @@ impl<'a> Parser<'a, '_> {
     /// Operands joined by binary operators of level `min_level` or tighter.
     /// Each level is left-associative.
     fn binary_at(&mut self, min_level: u8, depth: usize) -> Result<Ast, String> {
-        let mut left = self.postfix_at(depth)?;
+        let first = self.postfix_at(depth)?;
+        self.joined_at(first, min_level, depth)
+    }
 
+    /// `left` and the operators of level `min_level` or tighter after it.
+    #[inline]
+    fn joined_at(&mut self, mut left: Ast, min_level: u8, depth: usize) -> Result<Ast, String> {
         while let Some((level, operator)) = self.peek().and_then(binary_operator) {
             if level < min_level {
                 break;
@@ -719,6 +739,15 @@ impl<'a> Parser<'a, '_> {
         self.expr_at(depth + 1)
     }
 
+    /// One argument of a LAMBDA. The last one is its body, a formula of its
+    /// own; the others are names, which have no operator to mark.
+    fn lambda_argument_at(&mut self, depth: usize) -> Result<Ast, String> {
+        if matches!(self.peek(), Some(Tok::Comma | Tok::RParen)) {
+            return Ok(Ast::Missing);
+        }
+        self.formula_at(depth + 1)
+    }
+
     /// Takes the comma after an argument; whether another argument follows.
     #[inline]
     fn comma_follows(&mut self) -> bool {
@@ -735,10 +764,15 @@ impl<'a> Parser<'a, '_> {
         if let Some(Func::Analysis(id)) = func {
             self.note_analysis_call(id);
         }
+        let is_lambda = func == Some(Func::Analysis(crate::eval::analysis::LAMBDA_ID));
         let first = self.args.len();
         let mut more = !matches!(self.peek(), Some(Tok::RParen));
         while more {
-            let argument = self.argument_at(depth)?;
+            let argument = if is_lambda {
+                self.lambda_argument_at(depth)?
+            } else {
+                self.argument_at(depth)?
+            };
             self.args.push(argument);
             more = self.comma_follows();
         }
@@ -1180,7 +1214,7 @@ fn parse_source(source: &str, sheets: Option<SheetBinding<'_>>) -> ParseResult {
 
 /// Parses formula text without its `=`.
 fn parse_body(body: &str, sheets: Option<SheetBinding<'_>>) -> ParseResult {
-    parse_body_with(body, sheets, Parser::expr)
+    parse_body_with(body, sheets, Parser::formula)
 }
 
 /// Parses formula text without its `=` with `read`, which reads the whole
@@ -1227,7 +1261,7 @@ pub(crate) fn first_parse_error(toks: Vec<Tok<'_>>) -> Option<(String, usize)> {
         args: Vec::new(),
     };
 
-    let result = parser.expr();
+    let result = parser.formula();
     let read = parser.cursor.consumed;
     match result {
         Ok(_) => match parser.peek() {

@@ -582,7 +582,7 @@ describe("the Excel workbook", () => {
           id: "s",
           name: "S",
           rowCount: 1,
-          columns: [{ key: "a", header: "", width: 100, type: "text" }],
+          columns: [{ key: "a", header: "", width: 100 }],
         },
       ],
     });

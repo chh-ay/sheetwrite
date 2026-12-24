@@ -9,7 +9,7 @@ use super::export::{
     SheetWriter, WorkbookCells,
 };
 use super::loading_tests::{formula, load, shown};
-use super::test_workbook::write_workbook;
+use super::test_workbook::{write_workbook, write_workbook_with, Extras};
 use crate::sheet_handle::SheetHandle;
 use crate::store::{pivot_tests, CellStore};
 
@@ -71,6 +71,20 @@ fn sheet_xml(file: &[u8]) -> String {
             count => bytes.extend_from_slice(&chunk[..count]),
         }
     }
+}
+
+/// The sheet as it is after saving and opening again in a workbook with the same `names`.
+fn saved_and_opened(store: &mut CellStore, sheet: u32, names: &str) -> (CellStore, u32) {
+    let xml = sheet_xml(&export(store, sheet, SheetOptions::default(), 5).file);
+    let (_, from_rows) = xml.split_once("<sheetData>").unwrap();
+    let (rows, _) = from_rows.split_once("</sheetData>").unwrap();
+    let extras = Extras {
+        names,
+        ..Extras::default()
+    };
+
+    let (opened, attached) = load(write_workbook_with(&[rows], &extras));
+    (opened, attached.sheets[0])
 }
 
 /// Every cell's formula and shown value, row by row.
@@ -223,6 +237,257 @@ fn a_spill_fills_its_area_and_a_blocked_one_says_why() {
         ),
         "{xml}"
     );
+}
+
+const NAMES_OF_EVERY_KIND: &str = "<definedName name=\"Prices\">Sheet1!$A$1:$A$3</definedName>\
+     <definedName name=\"Same\">Prices</definedName>\
+     <definedName name=\"Moved\">OFFSET(Sheet1!$A$1,0,0,3,1)</definedName>\
+     <definedName name=\"Top\">{1,2}</definedName>\
+     <definedName name=\"Sheet1\">Sheet1!$A$1:$A$3</definedName>\
+     <definedName name=\"Double\">_xlfn.LAMBDA(_xlpm.v,_xlpm.v*2)</definedName>\
+     <definedName name=\"Rate\">Sheet1!$A$1</definedName>\
+     <definedName name=\"Own\">Sheet1!$A$1</definedName>\
+     <definedName name=\"Own\" localSheetId=\"0\">Sheet1!$A$1:$A$3</definedName>";
+
+/// Without the mark, Excel takes one value of each name for several cells, and the result changes.
+#[test]
+fn a_formula_over_a_name_is_marked_like_one_over_its_cells() {
+    let marked = [
+        "=SUM(prices*2)",
+        "=SUM(Same*2)",
+        "=SUM(Moved*2)",
+        "=SUM(Own*2)",
+        "=SUM(Sheet1!Own*2)",
+        "=IFERROR(LET(x,Prices,SUM(x*2)),0)",
+        "=IFERROR(LET(x,A1:A3,SUM(x*2)),0)",
+        "=LAMBDA(x,SUM(x*2))(Prices)",
+        "=LAMBDA(x,SUM(x*2))(A1:A3)",
+        "=LAMBDA(x,SUM(Prices*x))(2)",
+        "=LAMBDA(x,LET(y,x,SUM(y*2)))(Prices)",
+        "=SUM(BYROW(Prices,LAMBDA(x,SUM(x*2))))",
+        "=SUM(Prices*2)+@Prices",
+        "=SUM(LARGE(Prices,Top))",
+        "=SUM(Double(Prices)*2)",
+        "=SUM(Unheard(Prices)*2)",
+        "=LAMBDA(Prices,SUM(Prices*2))(2)",
+        "=LAMBDA(x,SUBTOTAL(109,x))(Prices)",
+        "=REDUCE(0,Prices,LAMBDA(a,b,a+b))",
+        "=SUMPRODUCT(IF(Prices>2,1,0))",
+        "=SUM(Undefined*2)",
+        "=LAMBDA(x,x+1)",
+        "=LAMBDA(x,x)(A1)",
+        "=REDUCE(0,A1:A3,LAMBDA(a,b,VSTACK(a,b)))",
+    ];
+    let plain = [
+        "=SUM(Prices)",
+        "=SUM(Rate*2)",
+        "=SUM(@Prices*2)",
+        "=SUMPRODUCT(Prices*2)",
+        "=SUMPRODUCT(LARGE(Prices,Top))",
+        "=SUM(LARGE(Prices,{1,2}))",
+        "=SUM(Sheet1!A1*2)",
+        "=LET(Prices,A1,Prices*2)",
+        "=SUM(Double(Prices))",
+        "=INDEX(Prices,2)",
+        "=INDEX(Prices,MATCH(2,Prices,0))",
+        "=LAMBDA(x,x)",
+    ];
+    let file = write_workbook_with(
+        &[
+            "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"AZ1\"><v>0</v></c></row>\
+           <row r=\"2\"><c r=\"A2\"><v>2</v></c></row>\
+           <row r=\"3\"><c r=\"A3\"><v>3</v></c></row>",
+        ],
+        &Extras {
+            names: NAMES_OF_EVERY_KIND,
+            ..Extras::default()
+        },
+    );
+
+    let (mut store, attached) = load(file);
+    let sheet = attached.sheets[0];
+    let formulas = marked.iter().chain(&plain);
+    for (column, source) in (1..).zip(formulas) {
+        store.set_formula(sheet, 0, column, source, 0);
+    }
+    store.recompute(sheet);
+    let xml = sheet_xml(&export(&mut store, sheet, SheetOptions::default(), 5).file);
+
+    let cells: Vec<_> = xml
+        .split("<c ")
+        .filter(|cell| cell.contains("<f"))
+        .collect();
+    assert_eq!(cells.len(), marked.len() + plain.len());
+    let (with_mark, without) = cells.split_at(marked.len());
+    for (cell, source) in with_mark.iter().zip(marked) {
+        assert!(cell.contains("cm=\"1\""), "{source}: {cell}");
+    }
+    for (cell, source) in without.iter().zip(plain) {
+        assert!(!cell.contains("cm=\"1\""), "{source}: {cell}");
+    }
+}
+
+/// Excel puts an `@` back where it cuts a name for several cells, so a file from Excel keeps its
+/// text.
+#[test]
+fn an_intersected_name_is_written_as_in_a_file_from_excel() {
+    let file = write_workbook_with(
+        &[
+            "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"B1\"><f>Prices*2</f></c>\
+           <c r=\"C1\"><v>0</v></c></row><row r=\"3\"><c r=\"A3\"><v>3</v></c></row>",
+        ],
+        &Extras {
+            names: "<definedName name=\"Prices\">Sheet1!$A$1:$A$3</definedName>",
+            ..Extras::default()
+        },
+    );
+
+    let (mut store, attached) = load(file);
+    let sheet = attached.sheets[0];
+    assert_eq!(formula(&store, sheet, 0, 1).as_deref(), Some("=@Prices*2"));
+    store.set_formula(sheet, 0, 2, "=LET(x,1,x+@Prices)", 0);
+    store.recompute(sheet);
+
+    let xml = sheet_xml(&export(&mut store, sheet, SheetOptions::default(), 5).file);
+    assert!(xml.contains("<f>Prices*2</f>"), "{xml}");
+    assert!(xml.contains("_xlpm.x+Prices)</f>"), "{xml}");
+}
+
+/// Recorded in Excel 16.0.20625: every name for several values gets an `@`, also one for an array
+/// written out. The same array written in the formula keeps its values.
+#[test]
+fn an_old_formula_over_a_name_for_an_array_reads_as_in_excel_and_is_saved_unchanged() {
+    let names = "<definedName name=\"Prices\">Sheet1!$A$1:$A$5</definedName>\
+         <definedName name=\"Top\">{1,2}</definedName>\
+         <definedName name=\"Doubled\">Sheet1!$A$1:$A$5/10</definedName>";
+    let recorded = [
+        ("Top", "=@Top", "1"),
+        ("Top*2", "=@Top*2", "2"),
+        ("SUM(Top*2)", "=SUM(@Top*2)", "2"),
+        ("SUM(LARGE(Prices,Top))", "=SUM(LARGE(Prices,@Top))", "50"),
+        (
+            "SUM(LARGE(Prices,{1,2}))",
+            "=SUM(LARGE(Prices,{1,2}))",
+            "90",
+        ),
+        ("SUM(INDEX(Prices,Top))", "=SUM(INDEX(Prices,@Top))", "10"),
+        ("Doubled", "=@Doubled", "1"),
+        ("SUM(Doubled*2)", "=SUM(@Doubled*2)", "2"),
+        (
+            "SUM(LARGE(Prices,Doubled))",
+            "=SUM(LARGE(Prices,@Doubled))",
+            "50",
+        ),
+        ("IF(Top>1,1,0)", "=IF(@Top>1,1,0)", "0"),
+        ("SUM(IF(Top>1,1,0))", "=SUM(IF(@Top>1,1,0))", "0"),
+        (
+            "SUMPRODUCT(LARGE(Prices,Top))",
+            "=SUMPRODUCT(LARGE(Prices,Top))",
+            "90",
+        ),
+    ];
+    let rows: String = (1..)
+        .zip(recorded)
+        .map(|(row, (written, _, _))| {
+            let price = if row <= 5 { format!("<v>{}</v>", row * 10) } else { String::new() };
+            let text = written.replace('>', "&gt;");
+            format!("<row r=\"{row}\"><c r=\"A{row}\">{price}</c><c r=\"C{row}\"><f>{text}</f></c></row>")
+        })
+        .collect();
+    let extras = Extras {
+        names,
+        ..Extras::default()
+    };
+    let (mut store, attached) = load(write_workbook_with(&[&rows], &extras));
+    let sheet = attached.sheets[0];
+    let (opened, opened_sheet) = saved_and_opened(&mut store, sheet, names);
+
+    for (row, (written, text, value)) in (0..).zip(recorded) {
+        for (read, of) in [(&store, sheet), (&opened, opened_sheet)] {
+            assert_eq!(
+                formula(read, of, row, 2).as_deref(),
+                Some(text),
+                "{written}"
+            );
+            assert_eq!(shown(read, of, row, 2), value, "{written}");
+        }
+    }
+}
+
+/// `@` is left out of the file only where the import puts it back, which it doesn't in a formula
+/// with the array mark.
+#[test]
+fn typed_formulas_over_names_show_the_same_after_saving_and_opening() {
+    let names = "<definedName name=\"Prices\">Sheet1!$A$1:$A$3</definedName>\
+         <definedName name=\"Top\">{1,2}</definedName>\
+         <definedName name=\"Double\">_xlfn.LAMBDA(_xlpm.v,_xlpm.v*2)</definedName>";
+    let formulas = [
+        "=Double(Prices)+@Prices",
+        "=LAMBDA(x,x)(A1:A3)+@A1:A3",
+        "=SUM(Double(Prices))+@Prices",
+        "=SUM(Top*2)+@Top",
+        "=SUM(LARGE(Prices,Top))",
+        "=SUM(IF(Top>1,1,0))",
+    ];
+    let extras = Extras {
+        names,
+        ..Extras::default()
+    };
+    let numbers = "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"Z1\"><v>0</v></c></row>\
+         <row r=\"2\"><c r=\"A2\"><v>2</v></c></row><row r=\"3\"><c r=\"A3\"><v>3</v></c></row>\
+         <row r=\"12\"><c r=\"A12\"><v>0</v></c></row>";
+    let (mut store, attached) = load(write_workbook_with(&[numbers], &extras));
+    let sheet = attached.sheets[0];
+    for (column, source) in (1..).zip(formulas) {
+        store.set_formula(sheet, 0, column, source, 0);
+        store.set_formula(sheet, 5, column, source, 0);
+        // No result of several cells has room in the second place.
+        store.set_number(sheet, 6, column, 9.0, 0);
+    }
+    store.recompute(sheet);
+    assert_eq!(shown(&store, sheet, 2, 1), "7");
+    assert_eq!(shown(&store, sheet, 5, 1), "#SPILL!");
+
+    let (opened, opened_sheet) = saved_and_opened(&mut store, sheet, names);
+    assert_eq!(content(&opened, opened_sheet), content(&store, sheet));
+}
+
+/// The first formula has more brackets than the engine reads, so it shows an error. In the second,
+/// each `LAMBDA` gets its value from the next one, a chain far longer than the brackets are deep.
+#[test]
+fn long_chains_of_lambdas_are_saved_with_the_stack_of_a_browser() {
+    const BROWSER_STACK_BYTES: usize = 1 << 20;
+
+    let saving = std::thread::Builder::new()
+        .stack_size(BROWSER_STACK_BYTES)
+        .spawn(save_long_chains_of_lambdas);
+    saving.unwrap().join().unwrap();
+}
+
+fn save_long_chains_of_lambdas() {
+    let names = "<definedName name=\"Prices\">Sheet1!$A$1:$A$3</definedName>";
+    let nested = (0..300).fold("Prices*2".to_owned(), |inner, _| {
+        format!("LAMBDA(q,SUM(q*2))({inner})")
+    });
+    let chained = (0..24).fold("SUM(Prices*2)".to_owned(), |inner, _| {
+        let steps = (0..24).fold("s".to_owned(), |body, _| format!("LAMBDA(s,{body})(s)"));
+        format!("LAMBDA(s,{steps})({inner})")
+    });
+    let extras = Extras {
+        names,
+        ..Extras::default()
+    };
+    let numbers = "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"C1\"><v>0</v></c></row>\
+         <row r=\"12\"><c r=\"A12\"><v>0</v></c></row>";
+    let (mut store, attached) = load(write_workbook_with(&[numbers], &extras));
+    let sheet = attached.sheets[0];
+    store.set_formula(sheet, 0, 1, &format!("={nested}"), 0);
+    store.set_formula(sheet, 0, 2, &format!("={chained}"), 0);
+    store.recompute(sheet);
+
+    let (opened, opened_sheet) = saved_and_opened(&mut store, sheet, names);
+    assert_eq!(shown(&opened, opened_sheet, 0, 1), "#VALUE!");
+    assert_eq!(shown(&opened, opened_sheet, 0, 2), "2");
 }
 
 #[test]

@@ -11,7 +11,12 @@ const READ_WHEN_USED: readonly (keyof GridConfig)[] = [
 ];
 
 /** Settings the toolbar and the ribbon do not show. */
-const NOT_IN_TOOLBAR: readonly (keyof GridConfig)[] = [...READ_WHEN_USED, "contextMenu", "tabs"];
+const NOT_IN_TOOLBAR: readonly (keyof GridConfig)[] = [
+  ...READ_WHEN_USED,
+  "contextMenu",
+  "freezeBars",
+  "tabs",
+];
 
 /**
  * Whether no chrome changes between two configurations, by shallow

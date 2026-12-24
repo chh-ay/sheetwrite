@@ -70,7 +70,7 @@ const FILTER_CUSTOM = 5;
 /** Past this many rows, an undo does not load a paged sheet's empty cells again. */
 const LOADED_ROWS_LIMIT = 1_000;
 /** A column as the pivot planner needs it, which only counts them. */
-const BLANK_COLUMN = { key: "", header: "", width: 0, type: "general" as const };
+const BLANK_COLUMN = { key: "", header: "", width: 0 };
 /** The handle of a sheet that a rebuilt workbook leaves out; the engine gives out none so high. */
 const NO_HANDLE = 0xffff_ffff;
 

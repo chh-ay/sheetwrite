@@ -1,6 +1,8 @@
 ---
 title: Dynamic arrays and spills
 description: Formulas that return many values spill them into the cells beside them, as in Excel. See when a spill is blocked and how to refer to a spilled range.
+order: 30
+icon: spill
 ---
 
 ```ts prelude="core" partial="requires an initialized grid with the inputs shown below" title="Create a sequence"
@@ -41,8 +43,8 @@ const grid = createGrid(host, {
     sheets: [{
       id: "sheet1", name: "Sheet1", rowCount: 3,
       columns: [
-        { key: "a", header: "A", type: "number", width: 120 },
-        { key: "b", header: "B", type: "number", width: 120 },
+        { key: "a", header: "A", width: 120 },
+        { key: "b", header: "B", width: 120 },
       ],
     }],
   },

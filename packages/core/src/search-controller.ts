@@ -873,12 +873,12 @@ export class SearchController {
 
   /**
    * The value a changed cell holds: the new formula, or the new text read as
-   * if typed into its column, so numbers stay numbers.
+   * if typed into a General cell, as Excel's Replace does in every cell, also
+   * in one with the Text format.
    */
-  private value_of({ change: { addr, kind, after }, locale }: Planned): CellValue {
+  private value_of({ change: { kind, after }, locale }: Planned): CellValue {
     if (kind === "formula" && after.startsWith("=")) return { kind: "formula", src: after };
-    const type = this.deps.sheet(addr.sheet).columns[addr.col]?.type ?? "text";
-    return parseCellEntry(after, type, undefined, locale).value;
+    return parseCellEntry(after, undefined, locale).value;
   }
 
   /** The change that rewrites a note's text, or null when nothing in it matches. */

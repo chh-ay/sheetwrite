@@ -1,6 +1,9 @@
 ---
 title: Editing and clipboard
 description: Edit cells inline, copy and paste with other spreadsheet apps, and undo or redo changes.
+order: 50
+icon: copy
+glyph: paste
 ---
 
 Users edit cells in place, copy and paste with Excel and Google Sheets, and undo or redo each change.
@@ -40,8 +43,8 @@ const workbook: Workbook = {
     name: "Sheet1",
     rowCount: 2,
     columns: [
-      { key: "a", header: "A", type: "number", width: 120 },
-      { key: "b", header: "B", type: "number", width: 120 },
+      { key: "a", header: "A", width: 120 },
+      { key: "b", header: "B", width: 120 },
     ],
   }],
 };
@@ -130,7 +133,7 @@ As in Excel, **Alt+Down** on a cell, or **Pick From Drop-down List…** in its c
 
 ### Date and time picker
 
-Excel's desktop app has no date picker: you type a date, and typing still works exactly that way here. A cell whose number format shows a date or a time, or a `date` column without a format, also gets a picker under the editor. It opens on **F2**, a double-click or a tap. When you start typing in a cell it stays closed, so fast entry down a column sees no popup, until you press **Alt+Down**. The picker writes the text Excel's formula bar shows for the day you pick (`11/23/2026 9:00:00 AM`), so Enter, Tab and a click away commit it as typed text, with the same checks. Typing in the editor moves the picked day as you type.
+Excel's desktop app has no date picker: you type a date, and typing still works exactly that way here. A cell whose number format shows a date or a time also gets a picker under the editor. It opens on **F2**, a double-click or a tap. When you start typing in a cell it stays closed, so fast entry down a column sees no popup, until you press **Alt+Down**. The picker writes the text Excel's formula bar shows for the day you pick (`11/23/2026 9:00:00 AM`), so Enter, Tab and a click away commit it as typed text, with the same checks. Typing in the editor moves the picked day as you type.
 
 - **Keyboard.** **Alt+Down** moves into the calendar. The arrow keys move a day or a week, **Page Up** and **Page Down** move a month (with **Shift**, a year) and **Home** and **End** go to the ends of the week. **Enter** commits, **Escape** cancels the edit and **Alt+Up** returns to the text. **Tab** goes round the picker's controls. The month title switches to a grid of the year's months.
 - **Formats.** A date with a time (`yyyy-mm-dd hh:mm`) adds hour and minute fields, and a seconds field when the format shows seconds. An `AM/PM` format adds the AM/PM choice; a 24-hour format shows none. A format that shows only a time has only the time row, with **Now**. Picking a day keeps the cell's time, and setting the time keeps its day. Month and weekday names and the first day of the week follow the column's `numberLocale`.

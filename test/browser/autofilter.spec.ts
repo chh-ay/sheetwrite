@@ -35,7 +35,6 @@ async function open(page: Page, rows: readonly (readonly (string | number | null
           key: `c${col}`,
           header: String.fromCharCode(65 + col),
           width: col === 0 ? 120 : 80,
-          type: values.some((row) => typeof row[col] === "number") ? "number" : "text",
         })),
       });
       grid.setActiveSheet(sheet);

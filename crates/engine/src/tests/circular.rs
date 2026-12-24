@@ -157,6 +157,35 @@ fn a_spill_over_its_own_cell_is_a_loop_before_it_is_blocked() {
     }
 }
 
+/// SUMIFS and SUMIF add the matching rows only, so a row that doesn't match may
+/// read the result. Excel stored such results in a real workbook, where INDIRECT
+/// gives the summed column.
+#[test]
+fn conditional_sums_read_only_the_rows_that_match() {
+    for formula in [
+        "=SUMIFS(INDIRECT(\"B1:B3\"),A1:A3,\"x\")",
+        "=SUMIF(A1:A3,\"x\",INDIRECT(\"B1:B3\"))",
+        "=MAXIFS(INDIRECT(\"B1:B3\"),A1:A3,\"x\")",
+        "=AVERAGEIFS(INDIRECT(\"B1:B3\"),A1:A3,\"x\")",
+    ] {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(5, 5);
+        for (row, text) in ["x", "y", "z"].into_iter().enumerate() {
+            store.set_string(sheet, row, 0, text, 0);
+        }
+
+        store.set_number(sheet, 0, 1, 10.0, 0);
+        store.set_formula(sheet, 1, 1, "=C1+1", 0);
+        store.set_number(sheet, 2, 1, 30.0, 0);
+        store.set_formula(sheet, 0, 2, formula, 0);
+        store.commit_sources();
+
+        let values = shown(&store, sheet, &["C1", "B2"]);
+        assert_eq!(values, "C1=10 B2=11", "{formula}");
+        assert!(store.circular_references().is_empty(), "{formula}");
+    }
+}
+
 /// Each loop's cells, sheet-qualified, in row-major order; a formula that
 /// only reads a loop is in none.
 #[test]

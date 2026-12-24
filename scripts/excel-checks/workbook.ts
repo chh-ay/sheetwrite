@@ -318,7 +318,6 @@ class CheckSheet {
         key: `c${col}`,
         header: columnName(col),
         width: this.widths.get(col) ?? DEFAULT_WIDTH,
-        type: "text" as const,
       })),
       cells: [{ startRow: 0, startCol: 0, rowCount: row_count, colCount: col_count, cells }],
       ...(this.tables.length > 0 ? { tables: this.tables } : {}),

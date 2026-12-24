@@ -49,8 +49,8 @@ function snapshot(data_name = "Data"): WorkbookSnapshot {
         order: 0,
         rowCount: 8,
         columns: [
-          { key: "a", header: "A", width: 100, type: "number" },
-          { key: "b", header: "B", width: 100, type: "number" },
+          { key: "a", header: "A", width: 100 },
+          { key: "b", header: "B", width: 100 },
         ],
         cells: [
           {
@@ -71,7 +71,7 @@ function snapshot(data_name = "Data"): WorkbookSnapshot {
         name: "Summary",
         order: 1,
         rowCount: 4,
-        columns: [{ key: "total", header: "Total", width: 100, type: "number" }],
+        columns: [{ key: "total", header: "Total", width: 100 }],
         cells: [
           {
             startRow: 0,
@@ -351,7 +351,7 @@ describe("restore the workbook", () => {
           name: "Extra",
           order: 1,
           rowCount: 2,
-          columns: [{ key: "x", header: "X", width: 80, type: "text" }],
+          columns: [{ key: "x", header: "X", width: 80 }],
           cells: [],
         },
       },

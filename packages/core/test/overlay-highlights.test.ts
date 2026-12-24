@@ -46,8 +46,8 @@ function fixture(): { workbook: Workbook; data: ColumnarData } {
           name: "Sheet 1",
           rowCount: ROW_COUNT,
           columns: [
-            { key: "hits", header: "Hits", width: COL_WIDTH, type: "text" },
-            { key: "rank", header: "Rank", width: 80, type: "number" },
+            { key: "hits", header: "Hits", width: COL_WIDTH },
+            { key: "rank", header: "Rank", width: 80 },
           ],
         },
       ],

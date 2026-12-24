@@ -36,7 +36,7 @@ export function makeConformanceWorkbook(label = "Lifecycle"): Workbook {
         id: "lifecycle",
         name: label,
         rowCount: 3,
-        columns: [{ key: "name", header: "Name", width: 140, type: "text" }],
+        columns: [{ key: "name", header: "Name", width: 140 }],
       },
     ],
   };

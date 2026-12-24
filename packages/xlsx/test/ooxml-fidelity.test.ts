@@ -42,7 +42,7 @@ const one_sheet = (body: string, options: Omit<RawXlsxOptions, "sheets"> = {}) =
 const number_sheet = () =>
   sheet("s", "Sheet1", [], {
     rowCount: 2,
-    columns: [{ key: "a", header: "A", width: 80, type: "number" }],
+    columns: [{ key: "a", header: "A", width: 80 }],
   });
 const round_trip = async (bytes: Uint8Array) =>
   backend.fromXlsxWorkbook(await backend.toXlsxWorkbook(await backend.fromXlsxWorkbook(bytes)));
@@ -332,7 +332,8 @@ describe("raw spec-authored OOXML fidelity", () => {
       ),
     );
     expect(valuesOf(imported)).toEqual(
-      ["=SUM(A:A)+XYZ1", "=SUM(B:B)+XYZ1", "=SUM(1:1)*XFD1", "=SUM(2:2)*XFD2"].map(formula),
+      // XYZ1 is an undefined name. Excel shows `=@Undefined*2` for one.
+      ["=SUM(A:A)+@XYZ1", "=SUM(B:B)+@XYZ1", "=SUM(1:1)*XFD1", "=SUM(2:2)*XFD2"].map(formula),
     );
   });
 
@@ -498,8 +499,9 @@ describe("raw spec-authored OOXML fidelity", () => {
       ];
       expect(imported.workbook.externalLinks?.[0]?.names).toEqual(names);
       expect(valuesOf(imported)).toEqual([
-        formula("='Budget 2024.xlsx'!Total*2"),
-        formula("='[Budget 2024.xlsx]Annual Plan'!Local"),
+        // As in Excel, although each name stands for one cell.
+        formula("=@'Budget 2024.xlsx'!Total*2"),
+        formula("=@'[Budget 2024.xlsx]Annual Plan'!Local"),
       ]);
 
       const kept = await backend.toXlsxWorkbook(imported);

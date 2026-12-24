@@ -1,6 +1,8 @@
 ---
 title: Excel in React
 description: Open an XLSX table, edit it in React, and download the current workbook.
+order: 20
+icon: framework-react
 ---
 
 ```tsx prelude="react" partial="adapter element from the complete component in Full setup"
@@ -58,7 +60,6 @@ function workbookFor(data: ColumnarData): Workbook {
     id: "sales", name: "Sales", rowCount: data.rowCount,
     columns: Object.keys(data.columns).map((key) => ({
       key, header: key, width: 160,
-      type: typeof data.columns[key]?.[0] === "number" ? "number" : "text",
     })),
   }] };
 }

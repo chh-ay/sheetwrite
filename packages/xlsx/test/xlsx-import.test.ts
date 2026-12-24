@@ -5,6 +5,7 @@ import {
   fromXlsxTable,
   fromXlsxWorkbook,
   initSheetwrite,
+  parseCellEntry,
   SheetwriteStore,
   toXlsxTable,
   toXlsxWorkbook,
@@ -59,7 +60,6 @@ function round_trip_workbook(): WorkbookSnapshot {
               key: "when",
               header: "When",
               width: 111,
-              type: "date",
               numberFormat: "mmm d, yyyy h:mm AM/PM",
               numberLocale: "en-US",
               headerStyle: { bold: true, backgroundColor: "#EEEEEE" },
@@ -69,7 +69,6 @@ function round_trip_workbook(): WorkbookSnapshot {
               key: "amount",
               header: "Amount",
               width: 88,
-              type: "currency",
               numberFormat: '$#,##0.00;[Red]($#,##0.00);"-"',
             },
           ],
@@ -107,9 +106,7 @@ function round_trip_workbook(): WorkbookSnapshot {
           cells: [inputs],
         }),
         sheet("calc", "Calc", [[formula("=SUM(Inputs!B1:B2)")], [formula("=Inputs!B1")]], {
-          columns: [
-            { key: "result", header: "Result", width: 100, type: "number", numberFormat: "0.00" },
-          ],
+          columns: [{ key: "result", header: "Result", width: 100, numberFormat: "0.00" }],
         }),
       ],
       { activeSheet: "calc", namedRanges: [{ name: "InputAmounts", range: amounts }] },
@@ -176,7 +173,6 @@ describe("independent XLSX corpus", () => {
     expect([inputs.frozenRows, inputs.frozenCols]).toEqual([1, 1]);
     expect(inputs.merges).toContainEqual({ r0: 1, c0: 3, r1: 1, c1: 4 });
     const currency = inputs.columns[1];
-    expect(currency?.type).toBe("currency");
     expect(currency?.numberFormat).toContain("$#,##0.00");
     expect(formatNumber(2, currency?.numberFormat ?? "")).toBe("$2.00");
     expect(inputs.columns[4]?.visible).toBe(false);
@@ -213,6 +209,61 @@ describe("independent XLSX corpus", () => {
   );
 });
 
+/** What typing 007 gives in a cell of each column of a sheet. */
+function typed_007(snapshot: WorkbookSnapshot, row: number, index = 0): Record<string, unknown> {
+  const { id, columns } = sheetAt(snapshot, index);
+  using store = SheetwriteStore.fromSnapshot(snapshot);
+  return Object.fromEntries(
+    columns.map(({ header, numberFormat: format }, col) => {
+      const { style } = store.getCell({ sheet: id, row, col });
+      const { value } = parseCellEntry("007", style.numberFormat ?? format);
+      return [header, value.kind === "literal" ? value.value : value.kind];
+    }),
+  );
+}
+
+// Made by `toXlsxWorkbook` of 0.8.1 from npm. It wrote the cells of a `text` column as General.
+it("keeps a text column of a file that 0.8.1 saved, in filled and in empty cells", async () => {
+  const opened = await fromXlsxWorkbook(await fixture("sheetwrite-0.8.1-column-types.xlsx"));
+
+  const numbers = { date: 7, dated: 7, number: 7, money: 7, general: 7, coded: 7, styled: 7 };
+  expect(typed_007(opened, 0)).toEqual({ text: "007", ...numbers });
+  expect(typed_007(opened, 4)).toEqual({ text: "007", ...numbers });
+  expect(styleAt(opened, 0, 1)?.numberFormat).toBeUndefined();
+});
+
+// Made by 0.8.1, too. On the second sheet, A3 has the format 0.00 and C2 yyyy.
+it("keeps the text and date columns of 0.8.1 beside a cell with a format of its own", async () => {
+  const opened = await fromXlsxWorkbook(await fixture("sheetwrite-0.8.1-cell-formats.xlsx"));
+
+  const formats = sheetAt(opened, 1).columns.map((column) => column.numberFormat);
+  expect(formats).toEqual(["@", undefined, "m/d/yyyy"]);
+  expect(typed_007(opened, 0, 1)).toEqual({ t: "007", g: 7, d: 7 });
+  expect(typed_007(opened, 2, 1)).toEqual({ t: 7, g: 7, d: 7 });
+  expect(typed_007(opened, 5, 1)).toEqual({ t: "007", g: 7, d: 7 });
+});
+
+it("keeps a column's Text format beside a cell with a format of its own", async () => {
+  const column = { key: "code", header: "Code", width: 80, numberFormat: "@" };
+  const codes = sheet("s", "S", [["007"], [5]], { columns: [column], rowCount: 3 });
+  codes.cells[0]!.cells[1]!.style = { numberFormat: "0.00" };
+
+  const opened = await fromXlsxWorkbook(await toXlsxWorkbook(book([codes])));
+
+  expect([0, 1, 2].map((row) => typed_007(opened, row).Code)).toEqual(["007", 7, "007"]);
+});
+
+it("takes General from a file of today, where Excel changed a Text column to it", async () => {
+  const column = { key: "code", header: "Code", width: 80, numberFormat: "@" };
+  const saved = await toXlsxWorkbook(book([sheet("s", "S", [["007"]], { columns: [column] })]));
+  const edited = editParts(saved, {
+    "xl/styles.xml": (xml) => xml.replaceAll('numFmtId="49"', 'numFmtId="0"'),
+  });
+
+  expect(typed_007(await fromXlsxWorkbook(saved), 0)).toEqual({ Code: "007" });
+  expect(typed_007(await fromXlsxWorkbook(edited), 0)).toEqual({ Code: 7 });
+});
+
 describe("table XLSX interchange", () => {
   it("round-trips values, empty cells, and reserved or duplicate headers", async () => {
     const store = new SheetwriteStore({
@@ -223,9 +274,9 @@ describe("table XLSX interchange", () => {
           name: "S",
           rowCount: 3,
           columns: [
-            { key: "a", header: "__proto__", width: 80, type: "text" },
-            { key: "b", header: "__proto__", width: 80, type: "number" },
-            { key: "c", header: "constructor", width: 80, type: "text" },
+            { key: "a", header: "__proto__", width: 80 },
+            { key: "b", header: "__proto__", width: 80 },
+            { key: "c", header: "constructor", width: 80 },
           ],
         },
       ],

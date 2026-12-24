@@ -387,7 +387,7 @@ export class DatePicker {
   private parse(text: string): number | null {
     const entry = this.options?.entry;
     if (entry === undefined || text.trim() === "" || text.trimStart().startsWith("=")) return null;
-    const { value } = parseCellEntry(text, entry.type, entry.format, entry.locale);
+    const { value } = parseCellEntry(text, entry.format, entry.locale);
     return value.kind === "literal" &&
       typeof value.value === "number" &&
       value.value >= 0 &&
@@ -742,7 +742,7 @@ export class DatePicker {
     this.value = value;
     const { entry } = options;
     this.render();
-    options.onPick(cellEditText(value, entry.type, entry.format, entry.locale));
+    options.onPick(cellEditText(value, entry.format, entry.locale));
   }
 
   private set_clock(clock: Clock): void {

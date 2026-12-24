@@ -337,7 +337,7 @@ describe("native XLSX workbook tables", () => {
       const bytes = await backend.toXlsxWorkbook(
         book([
           sheet("s", "Data", [["x"], [1], [2], [value]], {
-            columns: [{ key: "x", header: "x", width: 80, type: "number", numberFormat: "0.00" }],
+            columns: [{ key: "x", header: "x", width: 80, numberFormat: "0.00" }],
             tables: [
               {
                 id: "t",

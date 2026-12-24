@@ -42,7 +42,7 @@ function open_document(before: readonly DocumentOp[], messages?: string[]) {
       id: name.toLowerCase(),
       name,
       rowCount: ROWS,
-      columns: KEYS.map((key) => ({ key, header: key, width: 80, type: "number" as const })),
+      columns: KEYS.map((key) => ({ key, header: key, width: 80 })),
     })),
   });
   const cells = ["data", "other"].flatMap((sheet) =>

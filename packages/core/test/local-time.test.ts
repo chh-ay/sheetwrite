@@ -33,7 +33,7 @@ describe("TODAY and NOW show the user's wall clock", () => {
           id: SHEET,
           name: "Data",
           rowCount: 1,
-          columns: ["a", "b"].map((key) => ({ key, header: key, width: 80, type: "general" })),
+          columns: ["a", "b"].map((key) => ({ key, header: key, width: 80 })),
         },
       ],
     });

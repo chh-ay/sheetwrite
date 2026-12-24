@@ -17,6 +17,7 @@ import {
   rowsToTsv,
 } from "./clipboard-text.js";
 import type { ClipboardCell, ClipboardSnapshot } from "./clipboard.js";
+import { OwnStyles } from "./data-window-reads.js";
 import type { StepNumber } from "./history.js";
 import {
   cloneCellHyperlink,
@@ -26,6 +27,7 @@ import {
 } from "./hyperlink.js";
 import { markOwnedArray } from "./json-bytes.js";
 import { editedCells, isAxisEdit } from "./operation-facts.js";
+import { blockRows, type PasteRows, type PasteView, shownRowsFrom } from "./paste-rows.js";
 import {
   conditionalFormatPastePatches,
   copyConditionalFormats,
@@ -34,7 +36,13 @@ import {
   type PasteArea,
 } from "./paste-rules.js";
 import type { PasteSourceCells, TargetCell } from "./paste-special.js";
-import { type CellWrite, ExternalCells, ExternalWrites, pastedColumn } from "./pasted-cells.js";
+import {
+  type CellWrite,
+  ExternalCells,
+  ExternalWrites,
+  pastedColumn,
+  PlainTextWrites,
+} from "./pasted-cells.js";
 import { PICTURE_TOKEN_TYPE } from "./picture.js";
 import { type Scope, ScopeSlot } from "./scope.js";
 import type { CellRef, SelectionModel, SelRect } from "./selection.js";
@@ -168,13 +176,6 @@ export interface ClipboardControllerDeps {
    */
   pastePicture: (image: Blob, token: string | null) => Promise<ClipboardOutcome>;
 }
-
-/**
- * The rows a pasted block takes: consecutive sheet rows (`sheet`), the
- * view's rows (`view`), or the rows neither a filter nor Hide Rows hides
- * (`shown`).
- */
-type PasteRows = "sheet" | "view" | "shown";
 
 /**
  * A paste's commit; a paste refused before it commits, and why (a sentence
@@ -1470,7 +1471,7 @@ export class ClipboardController {
     } else {
       const data_rows =
         block_rows === "shown"
-          ? this.shown_rows_from(target.row, filled_rows).data
+          ? shownRowsFrom(this.paste_view(), target.row, filled_rows).data
           : Array.from({ length: filled_rows }, (_, row) => this.deps.toDataRow(target.row + row));
       if (target.row + filled_rows > this.deps.store.viewRowCount(sheet)) return null;
       if (data_rows.length < filled_rows || data_rows.some((row, index) => row !== first + index)) {
@@ -1663,26 +1664,34 @@ export class ClipboardController {
     if (pasted.rowCount === 0) return null;
 
     const sheet = this.deps.sheet();
-    const writes = new ExternalWrites(pasted.cells);
+    const own_styles = new OwnStyles(this.deps.store, sheet);
+    const writes = new PlainTextWrites(pasted.cells, sheet, own_styles);
     return this.commit_block(
       focus,
       pasted.rowCount,
       (row) => pasted.widthAt(row),
-      (row, col, target_col) =>
-        writes.at(pasted.indexOf(row, col), pastedColumn(sheet, target_col)),
+      (row, col, target_col, _repeat, data_row) =>
+        writes.at(pasted.indexOf(row, col), data_row, target_col),
     );
   }
 
   /**
    * Paste a `height`×`width_at(r)` block at `target`. When the selection is a
    * whole multiple of a rectangular block, the block repeats to fill it, as
-   * in Excel; `cell_at` then also gets the repeat's offset from the first copy.
+   * in Excel; `cell_at` then also gets the repeat's offset from the first copy,
+   * and the data row it writes.
    */
   private commit_block(
     target: PasteTarget,
     height: number,
     width_at: (r: number) => number,
-    cell_at: (r: number, c: number, targetCol: number, repeat: CellRef) => CellWrite | null,
+    cell_at: (
+      r: number,
+      c: number,
+      targetCol: number,
+      repeat: CellRef,
+      dataRow: number,
+    ) => CellWrite | null,
     extra_patches: DocumentOp[] = [],
   ): PasteCommit {
     const width = height > 0 ? width_at(0) : 0;
@@ -1697,7 +1706,7 @@ export class ClipboardController {
         target,
         height,
         width_at,
-        (r, c, target_col) => cell_at(r, c, target_col, { row: 0, col: 0 }),
+        (r, c, target_col, data_row) => cell_at(r, c, target_col, { row: 0, col: 0 }, data_row),
         extra_patches,
         this.block_rows(),
       );
@@ -1707,8 +1716,14 @@ export class ClipboardController {
       target,
       height * repeats.rows,
       () => width * repeats.cols,
-      (r, c, target_col) =>
-        cell_at(r % height, c % width, target_col, { row: r - (r % height), col: c - (c % width) }),
+      (r, c, target_col, data_row) =>
+        cell_at(
+          r % height,
+          c % width,
+          target_col,
+          { row: r - (r % height), col: c - (c % width) },
+          data_row,
+        ),
       extra_patches,
     );
   }
@@ -1725,30 +1740,18 @@ export class ClipboardController {
     return (this.deps.sheet().sortKeys?.length ?? 0) === 0 ? "sheet" : "view";
   }
 
-  /**
-   * The first `count` rows from view row `view_row` that neither a filter nor
-   * Hide Rows hides, as data rows and view rows.
-   */
-  private shown_rows_from(
-    view_row: number,
-    count: number,
-  ): { readonly data: number[]; readonly view: number[] } {
-    const hidden = new Set(this.deps.sheet().hiddenRows ?? []);
-    const view_rows = this.deps.store.viewRowCount(this.deps.activeSheet());
-    const data: number[] = [];
-    const view: number[] = [];
-    for (let row = view_row; row < view_rows && data.length < count; row++) {
-      const data_row = this.deps.toDataRow(row);
-      if (hidden.has(data_row)) continue;
-      data.push(data_row);
-      view.push(row);
-    }
-    return { data, view };
+  private paste_view(): PasteView {
+    return {
+      toDataRow: this.deps.toDataRow,
+      toViewRow: this.deps.toViewRow,
+      rowCount: this.deps.store.viewRowCount(this.deps.activeSheet()),
+      hiddenRows: this.deps.sheet().hiddenRows ?? new Set(),
+    };
   }
 
   /**
    * Walk a `height`×`width_at(r)` block anchored at `focus`, resolving each cell to
-   * a `set` patch via `cell_at`. Honors the row mapping (`rows`, see
+   * a `set` patch via `cell_at`, which gets its data row. Honors the row mapping (`rows`, see
    * {@link block_rows}), the visible-column order, the row limit, and
    * merge-anchor skipping, then commits one transaction.
    * A paste that keeps the target's validation rules checks its cells and
@@ -1758,7 +1761,7 @@ export class ClipboardController {
     focus: CellRef,
     height: number,
     width_at: (r: number) => number,
-    cell_at: (r: number, c: number, targetCol: number) => CellWrite | null,
+    cell_at: (r: number, c: number, targetCol: number, dataRow: number) => CellWrite | null,
     extra_patches: DocumentOp[] = [],
     rows: PasteRows = "view",
   ): PasteCommit {
@@ -1777,38 +1780,22 @@ export class ClipboardController {
     focus: CellRef,
     height: number,
     width_at: (r: number) => number,
-    cell_at: (r: number, c: number, targetCol: number) => CellWrite | null,
+    cell_at: (r: number, c: number, targetCol: number, dataRow: number) => CellWrite | null,
     extra_patches: DocumentOp[] = [],
     rows: PasteRows = "view",
   ): PasteCommit {
     const active_sheet = this.deps.activeSheet();
     const first_data_row = this.deps.toDataRow(focus.row);
-    const shown = rows === "shown" ? this.shown_rows_from(focus.row, height) : null;
-    const row_in = (list: readonly number[], r: number): number => {
-      const row = list[r];
-      if (row === undefined) throw new Error(`Paste has no shown row ${r}`);
-      return row;
-    };
-    const data_row_at = shown
-      ? (r: number) => row_in(shown.data, r)
-      : rows === "sheet"
-        ? (r: number) => first_data_row + r
-        : (r: number) => this.deps.toDataRow(focus.row + r);
-    // The view row of block row `r`; `null` for a sheet row a filter hides.
-    const view_row_at = shown
-      ? (r: number): number | null => row_in(shown.view, r)
-      : rows === "sheet"
-        ? (r: number) => this.deps.toViewRow(first_data_row + r)
-        : (r: number): number | null => focus.row + r;
+    const placed = blockRows(rows, this.paste_view(), focus.row, height);
+    const { dataRowAt: data_row_at, viewRowAt: view_row_at } = placed;
     // With `paste.keepValidation`, a value a reject rule refuses is not pasted.
     const check = this.deps.keepValidation?.() ? this.validation_check() : null;
-    const write_at = check
-      ? (r: number, c: number, target_col: number): CellWrite | null => {
-          const write = cell_at(r, c, target_col);
-          const addr = { sheet: active_sheet, row: data_row_at(r), col: target_col };
-          return write && check.admits(write, addr) ? write : null;
-        }
-      : cell_at;
+    const write_at = (r: number, c: number, target_col: number): CellWrite | null => {
+      const row = data_row_at(r);
+      const write = cell_at(r, c, target_col, row);
+      if (!write || !check) return write;
+      return check.admits(write, { sheet: active_sheet, row, col: target_col }) ? write : null;
+    };
     const col_indices = this.deps.colIndices();
     const start_pos = col_indices.indexOf(focus.col);
     if (start_pos < 0) return null;
@@ -1824,22 +1811,19 @@ export class ClipboardController {
     const added_rows = rows === "sheet" ? this.rows_to_add(first_data_row, height) : 0;
     const available_rows = Math.min(
       height,
-      shown
-        ? shown.data.length
-        : rows === "sheet"
-          ? sheet_rows + added_rows - first_data_row
-          : this.deps.store.viewRowCount(active_sheet) - focus.row,
+      rows === "sheet" ? sheet_rows + added_rows - first_data_row : placed.room,
     );
     // A sorted view's rows, and the shown rows of Paste into visible rows
     // only, cannot grow as the sheet's rows do: a block taller than the rows
     // below the selected cell is refused, not cut off.
     if (available_rows < height) {
       const left = Math.max(0, available_rows);
-      const rows = `${left.toLocaleString("en-US")} ${shown ? "visible row" : "row"}${left === 1 ? " is" : "s are"}`;
+      const shown = rows === "shown";
+      const left_text = `${left.toLocaleString("en-US")} ${shown ? "visible row" : "row"}${left === 1 ? " is" : "s are"}`;
       return {
         status: "refused",
         reason:
-          `the paste has ${height.toLocaleString("en-US")} rows, but only ${rows} left ` +
+          `the paste has ${height.toLocaleString("en-US")} rows, but only ${left_text} left ` +
           `from the selected cell down${shown ? "" : " in the sorted view"}.`,
       };
     }

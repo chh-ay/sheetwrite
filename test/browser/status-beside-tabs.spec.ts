@@ -27,7 +27,7 @@ test("the tabs give way to half the row, then the status drops parts, Sum last",
         id: name.toLowerCase(),
         name,
         rowCount: 5,
-        columns: [{ key: "a", header: "A", width: 80, type: "general" }],
+        columns: [{ key: "a", header: "A", width: 80 }],
       });
     }
     grid?.setActiveSheet("sales");

@@ -298,7 +298,7 @@ import type { XlsxWorkbookWarning } from "./types/xlsx.js";
 import { hasInputMessage } from "./validation-rule.js";
 import { ViewStateController } from "./view-state-controller.js";
 import { registerVisibleCells, type VisibleCells } from "./visible-cells.js";
-import { seedWidgetTheme } from "./widget-theme.js";
+import { seedViewportTheme, seedWidgetTheme, THEME_COLOR_VARS } from "./widget-theme.js";
 import { withWorkbookFont } from "./workbook-font.js";
 import { WorkerRenderer } from "./worker-renderer.js";
 
@@ -629,24 +629,9 @@ export function resolveThemeFromCss(el: HTMLElement): Partial<Theme> {
   const theme: Partial<Theme> = {};
   const read = (name: string): string => cs.getPropertyValue(name).trim();
 
-  const map: Array<[keyof Theme, string]> = [
-    ["bg", "--sheetwrite-bg"],
-    ["fg", "--sheetwrite-fg"],
-    ["gridLine", "--sheetwrite-grid-line"],
-    ["automaticBorder", "--sheetwrite-automatic-border"],
-    ["headerBg", "--sheetwrite-header-bg"],
-    ["headerFg", "--sheetwrite-header-fg"],
-    ["accent", "--sheetwrite-accent"],
-    ["selection", "--sheetwrite-selection"],
-    ["selectionBorder", "--sheetwrite-selection-border"],
-    ["fillHandle", "--sheetwrite-fill-handle"],
-    ["searchMatch", "--sheetwrite-search-match"],
-    ["searchActiveMatch", "--sheetwrite-search-active"],
-    ["highlight", "--sheetwrite-highlight"],
-  ];
-  for (const [key, prop] of map) {
+  for (const [key, prop] of Object.entries(THEME_COLOR_VARS)) {
     const value = read(prop);
-    if (value) (theme[key] as string) = value;
+    if (value) theme[key as keyof typeof THEME_COLOR_VARS] = value;
   }
 
   const rh = read("--sheetwrite-row-height");
@@ -699,7 +684,7 @@ export function whenFirstFramePainted(grid: Grid, callback: () => void): void {
  *   workbook: {
  *     activeSheet: "sales",
  *     sheets: [{ id: "sales", name: "Sales", rowCount: 2,
- *       columns: [{ key: "amount", header: "Amount", type: "number", width: 120 }] }],
+ *       columns: [{ key: "amount", header: "Amount", width: 120 }] }],
  *   },
  *   data: { rowCount: 2, columns: { amount: [12, 18] } },
  * });
@@ -1480,6 +1465,7 @@ export class GridImpl implements Grid {
       },
     });
     host.appendChild(this.viewport_el);
+    this.seed_theme_colors();
 
     this.sizer = h("div", "sheetwrite-sizer");
     this.scroller = h(
@@ -2659,7 +2645,11 @@ export class GridImpl implements Grid {
         geometry: this.geometry,
         grid: this.host,
         theme: () => this.theme,
-        canFreeze: () => !this.read_only && !this.geometry.split() && !isDashboard(this.sheet()),
+        canFreeze: () =>
+          this.config?.freezeBars !== false &&
+          !this.read_only &&
+          !this.geometry.split() &&
+          !isDashboard(this.sheet()),
         setFrozen: (rows, cols) => this.setFrozen(rows, cols),
       });
       this.lifetime.add(() => this.freeze_bars?.destroy());
@@ -4253,18 +4243,12 @@ export class GridImpl implements Grid {
   private cell_input_at(address: CellAddress, column: Column): CellInputSnapshot {
     const formula = this.loadable?.getFormula(address) ?? this.store.getFormula(address);
     const stored = this.store.getCell(address);
+    const { numberFormat: number_format } = cellLook(column, stored.style);
     // The text the cell editor opens with, so the formula bar reads it back the same.
     const text =
-      formula ??
-      stored.error ??
-      cellEditText(
-        stored.resolved,
-        column.type,
-        cellLook(column, stored.style).numberFormat,
-        column.numberLocale,
-      );
+      formula ?? stored.error ?? cellEditText(stored.resolved, number_format, column.numberLocale);
 
-    return { address, text, format: column.type, numberLocale: column.numberLocale };
+    return { address, text, numberFormat: number_format, numberLocale: column.numberLocale };
   }
 
   scrollToCell(addr: CellAddress): void {
@@ -4397,7 +4381,7 @@ export class GridImpl implements Grid {
   setTheme(theme: Partial<Theme>): void {
     this.base_theme = { ...this.base_theme, ...theme };
     this.apply_zoomed_theme();
-    this.reseed_widget_theme();
+    this.seed_theme_colors();
     this.emit_theme_change();
   }
 
@@ -4406,19 +4390,18 @@ export class GridImpl implements Grid {
     // then host CSS custom properties, then the new option value.
     this.base_theme = { ...DEFAULT_THEME, ...resolveThemeFromCss(this.host), ...(theme ?? {}) };
     this.apply_zoomed_theme();
-    this.reseed_widget_theme();
+    this.seed_theme_colors();
     this.emit_theme_change();
   }
 
   /**
-   * The built-in widgets (toolbar, find bar, context menu, note card) read
-   * their palette from custom properties seeded on the grid root when they are
-   * created. The note card always exists, so seed them again from the new base
-   * theme so a theme switch (for example to dark) repaints the widgets too, not
-   * only the canvas.
+   * Everything outside the canvas reads its colours from custom properties:
+   * the widgets around the cells from the host, the parts over them from the
+   * viewport. Set at the start and on every theme change, so they match it.
    */
-  private reseed_widget_theme(): void {
+  private seed_theme_colors(): void {
     seedWidgetTheme(this.host, this.base_theme);
+    seedViewportTheme(this.viewport_el, this.base_theme);
   }
 
   /**
@@ -4883,9 +4866,6 @@ export class GridImpl implements Grid {
 
   /** Chrome sits first in the host, so keyboard users reach it before the grid. */
   private place_chrome(element: HTMLElement): void {
-    // The grid owns widget theming: seed now, reseed on every theme change.
-    seedWidgetTheme(this.host, this.base_theme);
-
     // Grid layout offsets the viewport by the chrome's height, so chrome must leave normal flow.
     element.style.position = "absolute";
     element.style.top = "0";
@@ -5338,7 +5318,7 @@ export class GridImpl implements Grid {
   addSheet(input: AddSheetInput): SheetLifecycleResult {
     const id = addedSheetId(this.store, input.id);
     const columns = input.columns?.map((column) => ({ ...column })) ?? [
-      { key: "a", header: "A", width: DEFAULT_COL_WIDTH, type: "general" as const },
+      { key: "a", header: "A", width: DEFAULT_COL_WIDTH },
     ];
     const name = validateSheetName(
       input.name,
@@ -7244,7 +7224,7 @@ function changed_cells(patch: DocumentOp): Range | null {
 
 function append_pad_columns(columns: Column[], target: number): void {
   for (let c = columns.length; c < target; c++) {
-    columns.push({ key: `__pad_${c}`, header: "", width: DEFAULT_COL_WIDTH, type: "general" });
+    columns.push({ key: `__pad_${c}`, header: "", width: DEFAULT_COL_WIDTH });
   }
 }
 

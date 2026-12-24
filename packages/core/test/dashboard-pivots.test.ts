@@ -58,7 +58,7 @@ function snapshot(): WorkbookSnapshot {
         name: "Data",
         order: 0,
         rowCount: 20,
-        columns: ["a", "b"].map((key) => ({ key, header: key, width: 80, type: "text" as const })),
+        columns: ["a", "b"].map((key) => ({ key, header: key, width: 80 })),
         tables: [
           {
             id: "orders",

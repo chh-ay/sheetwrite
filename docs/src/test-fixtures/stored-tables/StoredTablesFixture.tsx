@@ -64,7 +64,6 @@ function with_report(opened: WorkbookSnapshot): WorkbookSnapshot {
           key,
           header: key,
           width: 120,
-          type: "text" as const,
         })),
         cells: [],
         pivots: [

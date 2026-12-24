@@ -49,7 +49,6 @@ function fixture_workbook(): Workbook {
     key: `c${index}`,
     header: `Column ${index + 1}`,
     width: 100,
-    type: "text",
   }));
   return {
     activeSheet: "oracle",
@@ -116,7 +115,7 @@ const FEATURE_CHECKS: Readonly<Record<string, (context: FeatureContext) => boole
         op: "addColumns",
         sheet: "oracle",
         at: 31,
-        columns: [{ key: "inserted", header: "Inserted", width: 80, type: "text" }],
+        columns: [{ key: "inserted", header: "Inserted", width: 80 }],
       },
     ]);
     const inserted = store.getWorkbook().sheets[0]!.columns.length === 33;
@@ -131,7 +130,7 @@ const FEATURE_CHECKS: Readonly<Record<string, (context: FeatureContext) => boole
         op: "addColumns",
         sheet: "oracle",
         at: 31,
-        columns: [{ key: "c31", header: "Column 32", width: 100, type: "text" }],
+        columns: [{ key: "c31", header: "Column 32", width: 100 }],
       },
     ]);
     return removed && store.getWorkbook().sheets[0]!.columns.length === 32;

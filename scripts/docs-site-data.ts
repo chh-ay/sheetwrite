@@ -1,8 +1,14 @@
 import { join } from "node:path";
 
 import { releaseFacts } from "../docs/src/lib/releases.js";
+import { docsMenu } from "./docs-menu.js";
 import { entrySlug } from "./docs-paths.js";
-import { type ExpectedFile, generatedDataRoot, stableJson } from "./docs-shared.js";
+import {
+  type ExpectedFile,
+  generatedDataRoot,
+  type MarkdownDocument,
+  stableJson,
+} from "./docs-shared.js";
 import { type FormulaReferencePage, formulaFamilyNavigation } from "./formula-docs.js";
 import { headingAnchors } from "./markdown-anchors.js";
 import type { PublicApiManifest } from "./public-api.js";
@@ -63,8 +69,10 @@ function api_navigation(manifest: PublicApiManifest): { label: string; href: str
 export function siteDataFiles(
   manifest: PublicApiManifest,
   formulaPages: readonly FormulaReferencePage[],
+  documents: readonly MarkdownDocument[],
 ): ExpectedFile[] {
   return [
+    { path: join(generatedDataRoot, "docs-menu.json"), content: stableJson(docsMenu(documents)) },
     {
       path: join(generatedDataRoot, "api-nav.json"),
       content: stableJson(api_navigation(manifest)),

@@ -1,6 +1,9 @@
 ---
 title: Your first grid
 description: Put a grid on a page, add a formula, then save the workbook and open it again, in a few lines of TypeScript.
+menu: First grid
+order: 20
+icon: table
 ---
 
 This example uses `@sheetwrite/core` directly, in TypeScript. The React, Vue and Svelte components give you the same `Grid` once they have started in the browser.
@@ -40,8 +43,8 @@ const workbook: Workbook = {
       // Three products and one free row for the total below.
       rowCount: 4,
       columns: [
-        { key: "product", header: "Product", width: 180, type: "text" },
-        { key: "amount", header: "Amount", width: 100, type: "number" },
+        { key: "product", header: "Product", width: 180 },
+        { key: "amount", header: "Amount", width: 100 },
       ],
     },
   ],
