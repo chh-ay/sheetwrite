@@ -4,7 +4,7 @@ use std::rc::Rc;
 use sheetwrite_base::{Axis, LineShift, Lines, Shift};
 use sheetwrite_document::{
     from_json, Change, DocumentObject, ObjectChange, ObjectChanges, ObjectId, ObjectKey,
-    ObjectScope, ObjectType, SheetId,
+    ObjectScope, ObjectType, SheetId, Undo,
 };
 
 use crate::eval::custom::CustomFunction;
@@ -223,44 +223,57 @@ fn change_of_merges_near_spills(random: &mut Random) -> Change {
     Change::Document(ObjectChanges::new(vec![change]).unwrap().into())
 }
 
+fn with_merges_and_spills(seed: u64) -> (CellStore, Random) {
+    let mut random = Random(seed);
+    let mut store = store_of_story(seed);
+    store.set_sheet_name(0, "s1", "Data");
+    for _ in 0..8 {
+        let change = change_of_merges_near_spills(&mut random);
+        let _is_refused = store.make_changes(&[change]).is_err();
+    }
+
+    // A merge that the spills there haven't met yet: nothing is calculated.
+    if seed.is_multiple_of(2) {
+        let area = ["A2:B2", "B2:C2", "C3:D3"][random.below(3)];
+        let put = format!(r#"{{"id":"waiting","area":"{area}"}}"#);
+        let change = format!(r#"[{{"type":"merge","sheetId":"s1","put":{put}}}]"#);
+        let _answer = store.change_objects(&change);
+    }
+
+    (store, random)
+}
+
+fn blocked_count(store: &CellStore) -> usize {
+    let shown = seen(store);
+    shown.iter().filter(|cell| cell.contains("#SPILL!")).count()
+}
+
+#[track_caller]
+fn check_undo_and_redo(store: &mut CellStore, undo: &Undo, shown_before: &[String]) {
+    let shown = seen(store);
+    let redo = store.make_changes(undo.changes()).unwrap().undo;
+    assert_eq!(seen(store), shown_before, "undo");
+    store.make_changes(redo.changes()).unwrap();
+    assert_eq!(seen(store), shown, "redo");
+}
+
 #[test]
 fn merges_that_stop_spills_are_the_same_after_taking_back_and_after_undo() {
-    let blocked = |store: &CellStore| {
-        let shown = seen(store);
-        shown.iter().filter(|cell| cell.contains("#SPILL!")).count()
-    };
     let (mut stopped, mut freed) = (0, 0);
 
-    for seed in 1..=STORIES * 5 {
-        let start = || {
-            let mut random = Random(seed);
-            let mut store = store_of_story(seed);
-            store.set_sheet_name(0, "s1", "Data");
-            for _ in 0..8 {
-                let change = change_of_merges_near_spills(&mut random);
-                let _is_refused = store.make_changes(&[change]).is_err();
-            }
-            // A merge that the spills there haven't met yet: nothing is calculated.
-            if seed.is_multiple_of(2) {
-                let area = ["A2:B2", "B2:C2", "C3:D3"][random.below(3)];
-                let put = format!(r#"{{"id":"waiting","area":"{area}"}}"#);
-                let change = format!(r#"[{{"type":"merge","sheetId":"s1","put":{put}}}]"#);
-                let _answer = store.change_objects(&change);
-            }
-            (store, random)
-        };
-        let (mut tried, mut random) = start();
-        let (mut untouched, _) = start();
+    for seed in 1..=STORIES * 10 {
+        let (mut tried, mut random) = with_merges_and_spills(seed);
+        let (mut untouched, _) = with_merges_and_spills(seed);
         let before = whole_store(&tried);
         assert_eq!(whole_store(&untouched), before, "same start in {seed}");
 
         let mut steps = tried.changes_in_steps();
         for _ in 0..=random.below(6) {
-            let blocked_before = blocked(steps.calculated_store());
+            let blocked_before = blocked_count(steps.calculated_store());
             let change = change_of_merges_near_spills(&mut random);
             let is_of_merges = matches!(change, Change::Document(_));
             let is_made = steps.make(&[change]).is_ok();
-            let blocked_after = blocked(steps.calculated_store());
+            let blocked_after = blocked_count(steps.calculated_store());
             if is_made && is_of_merges {
                 stopped += usize::from(blocked_after > blocked_before);
                 freed += usize::from(blocked_after < blocked_before);
@@ -278,16 +291,12 @@ fn merges_that_stop_spills_are_the_same_after_taking_back_and_after_undo() {
         for number in 1..=3 {
             let next = [change_of_merges_near_spills(&mut random)];
             let shown_before = seen(&tried);
-            let made = [&mut tried, &mut untouched].map(|each| each.make_changes(&next).ok());
+            let both = [&mut tried, &mut untouched].map(|each| each.make_changes(&next).ok());
             let (after, expected) = (whole_store(&tried), whole_store(&untouched));
             assert_eq!(after, expected, "edit {number} after story {seed}");
 
-            if let [Some(made), _] = made {
-                let shown = seen(&tried);
-                let redo = tried.make_changes(made.undo.changes()).unwrap().undo;
-                assert_eq!(seen(&tried), shown_before, "undo in story {seed}");
-                tried.make_changes(redo.changes()).unwrap();
-                assert_eq!(seen(&tried), shown, "redo in story {seed}");
+            if let [Some(made), _] = both {
+                check_undo_and_redo(&mut tried, &made.undo, &shown_before);
                 // From here on, the revisions of the two differ.
                 break;
             }
