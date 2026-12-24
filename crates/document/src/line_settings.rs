@@ -3,6 +3,8 @@ use sheetwrite_base::Axis;
 use crate::line_runs::{LineSettings, LineValue};
 use crate::record::{choice, decimal_number, record, whole_number};
 use crate::record::{Fields, Input, ObjectWriter, Record};
+use crate::short_text::ShortText;
+use crate::style::Style;
 
 decimal_number! {
     HeightInPoints, 0.0..=409.5
@@ -125,6 +127,11 @@ line_settings! {
         group_depth: Option<GroupDepth> = "groupDepth",
         /// The group next to this column, which the column sums up, is collapsed.
         has_collapsed_group: bool = "hasCollapsedGroup",
+        /// What cells without a format of their own look like. `None` leaves them the
+        /// workbook's plain style, and an empty format stays empty when that changes.
+        format: Option<Style> = "format",
+        /// How typed numbers and dates read here, such as `de-DE`; US English without one.
+        number_locale: Option<ShortText> = "numberLocale",
     }
 }
 
