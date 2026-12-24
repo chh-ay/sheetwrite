@@ -644,7 +644,7 @@ interface SimpleColumn
     type?: DataColumnType
       | "text";
     numberFormat?: string;
-    headerStyle?: CellStyle;
+    headerStyle?: Style;
     editor?: string;
     cellStyle?: ColumnCellStyle;
     visible?: boolean;

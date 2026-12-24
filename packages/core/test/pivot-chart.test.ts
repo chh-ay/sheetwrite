@@ -88,7 +88,7 @@ function snapshot(pivot: PivotDefinition): WorkbookSnapshot {
     }));
   const headers = ["Region", "Segment", "Quarter", "Amount"];
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: "report" },
     sheets: [
       {

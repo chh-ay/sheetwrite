@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { crc32, deflateSync } from "node:zlib";
 
 import type {
-  CellStyle,
+  Style,
   SheetSlicer,
   SheetSnapshot,
   SnapshotCell,
@@ -28,7 +28,7 @@ export interface ExportedInput {
 
 /** A cell's value; null leaves the cell empty, with only its style. */
 type Value = string | number | null | { readonly formula: string };
-type Cell = readonly [row: number, col: number, value: Value, style?: CellStyle];
+type Cell = readonly [row: number, col: number, value: Value, style?: Style];
 
 const DEFAULT_COLUMNS = 12;
 const DEFAULT_WIDTH = 64;
@@ -75,7 +75,7 @@ function book(
   workbook: Partial<WorkbookSnapshot["workbook"]> = {},
 ): WorkbookSnapshot {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: sheets[0]?.id ?? "", ...workbook },
     sheets: sheets.map((entry, order) => ({ ...entry, order })),
   };
@@ -105,18 +105,18 @@ const QUICK_FOX = "The quick brown fox";
 
 /** alignment-options' step 1: column A 100 px wide and each cell's value and alignment. */
 function alignment_options(): WorkbookSnapshot {
-  const across: CellStyle = { align: "centerAcrossSelection" };
-  const rows: [string, CellStyle][] = [
-    ["ab", { align: "fill" }],
-    [`${QUICK_FOX} jumps over the lazy dog`, { align: "justify" }],
+  const across: Style = { alignment: { horizontal: "centerAcrossSelection" } };
+  const rows: [string, Style][] = [
+    ["ab", { alignment: { horizontal: "fill" } }],
+    [`${QUICK_FOX} jumps over the lazy dog`, { alignment: { horizontal: "justify" } }],
     ["Quarterly report", across],
-    [`${QUICK_FOX} jumps`, { align: "distributed", indent: 1 }],
-    [QUICK_FOX, { verticalAlign: "justify" }],
-    ["A long label in a narrow cell", { shrinkToFit: true }],
-    ["Turned", { textRotation: 45 }],
-    ["Turned", { textRotation: -45 }],
-    ["Stack", { textRotation: "vertical" }],
-    ["Indented", { align: "right", indent: 2 }],
+    [`${QUICK_FOX} jumps`, { alignment: { horizontal: "distributed", indent: 1 } }],
+    [QUICK_FOX, { alignment: { vertical: "justify" } }],
+    ["A long label in a narrow cell", { alignment: { shrinkToFit: true } }],
+    ["Turned", { alignment: { rotation: { degrees: 45 } } }],
+    ["Turned", { alignment: { rotation: { degrees: -45 } } }],
+    ["Stack", { alignment: { rotation: { stacked: true } } }],
+    ["Indented", { alignment: { horizontal: "right", indent: 2 } }],
   ];
   const cells = rows.map(([value, style], row): Cell => [row, 0, value, style]);
   // Center Across Selection on A3:C3 sets B3 and C3 too, and they stay empty.
@@ -160,7 +160,7 @@ function worksheet_slicers(): WorkbookSnapshot {
     return [
       [row, 0, REGIONS[index % REGIONS.length] ?? ""],
       [row, 1, SEGMENTS[index % SEGMENTS.length] ?? ""],
-      [row, 2, FIRST_ORDER + index * ORDER_SPACING, { numberFormat: "yyyy-mm-dd" }],
+      [row, 2, FIRST_ORDER + index * ORDER_SPACING, { numberFormat: { code: "yyyy-mm-dd" } }],
       [row, AMOUNT_FIELD, AMOUNT_BASE + (index % AMOUNT_CYCLE) * AMOUNT_STEP],
     ];
   }).flat();

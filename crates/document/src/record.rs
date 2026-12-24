@@ -574,6 +574,12 @@ impl<'o> ObjectWriter<'o> {
         value.write(self.out);
     }
 
+    /// `json` is a whole value.
+    pub(crate) fn json(&mut self, name: &str, json: &str) {
+        self.name(name);
+        self.out.push_str(json);
+    }
+
     pub(crate) fn string(&mut self, name: &str, text: &str) {
         self.name(name);
         write_string(self.out, text);

@@ -6,9 +6,10 @@
  */
 
 import { parseRgbColor } from "./color-contrast.js";
+import { PLAIN_LOOK } from "./plain-look.js";
 import type { PaintedWindowTransform } from "./read-window-controller.js";
-import type { CellBorders, CellStyle } from "./types/cell.js";
 import type { Range } from "./types/coordinates.js";
+import type { PaintedStyle } from "./types/painted-style.js";
 import type { Theme } from "./types/render.js";
 
 /** The Office theme's Accent 1, the colour of Excel's default table and PivotTable styles. */
@@ -30,6 +31,9 @@ export function themeTint(color: string, theme: Theme, amount: number): string {
   return `#${channel(from.red, to.red)}${channel(from.green, to.green)}${channel(from.blue, to.blue)}`;
 }
 
+/** What a region gives its cells. It says nothing about their vertical place. */
+export type RegionLook = Omit<PaintedStyle, "verticalAlign">;
+
 /** A rectangle of a sheet drawn in a region style. */
 export interface StyledRegion {
   /** The region's cells, in data rows. */
@@ -39,21 +43,13 @@ export interface StyledRegion {
    * region's top-left cell, or null for none. Equal styles should be the same
    * object, so the window keeps one style for them.
    */
-  styleAt(rowOffset: number, colOffset: number): CellStyle | null;
+  styleAt(rowOffset: number, colOffset: number): RegionLook | null;
 }
 
 /** `under` with `over` on top, side by side for the borders. */
-function layered(under: CellStyle, over: CellStyle): CellStyle {
-  const next: CellStyle = { ...under, ...over };
-  if (under.border !== undefined && over.border !== undefined) {
-    const border: CellBorders = { ...under.border };
-    for (const side of ["top", "right", "bottom", "left"] as const) {
-      const own = over.border[side] ?? over.border.all;
-      if (own !== undefined) border[side] = own;
-    }
-    if (over.border.diagonal !== undefined) border.diagonal = over.border.diagonal;
-    next.border = border;
-  }
+function layered(under: RegionLook, over: PaintedStyle): PaintedStyle {
+  const next = { ...under, ...over };
+  if (under.border && over.border) next.border = { ...under.border, ...over.border };
   return next;
 }
 
@@ -70,7 +66,7 @@ export function regionStylesTransform(
   return (view) => {
     const { rows, cols, styleIds: style_ids, styles } = view;
     const next_styles = [...styles];
-    const merged = new Map<CellStyle, Map<number, number>>();
+    const merged = new Map<RegionLook, Map<number, number>>();
     let next_ids: Uint32Array | null = null;
     for (let row = rows.start; row < rows.end; row++) {
       const data_row = toDataRow(row);
@@ -89,7 +85,7 @@ export function regionStylesTransform(
           if (by_base === undefined) merged.set(style, (by_base = new Map()));
           let id = by_base.get(base);
           if (id === undefined) {
-            id = next_styles.push(layered(style, styles[base] ?? {})) - 1;
+            id = next_styles.push(layered(style, styles[base] ?? PLAIN_LOOK)) - 1;
             by_base.set(base, id);
           }
           (next_ids ??= style_ids.slice())[cell] = id;

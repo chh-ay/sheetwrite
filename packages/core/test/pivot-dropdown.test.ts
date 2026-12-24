@@ -56,7 +56,7 @@ function mount(): { grid: Grid; host: AutoFilterHost } {
     ["North", 2],
   ];
   const snapshot: WorkbookSnapshot = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: "report" },
     sheets: [
       {

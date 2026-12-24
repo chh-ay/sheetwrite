@@ -62,7 +62,7 @@ const workbook = (tables: WorkbookTable[] = []): Workbook => ({
 });
 
 const snapshot = (tables: WorkbookTable[] = []): WorkbookSnapshot => ({
-  schemaVersion: 1,
+  schemaVersion: 2,
   workbook: { activeSheet: "data" },
   sheets: workbook(tables).sheets.map((sheet, order) => ({
     id: sheet.id,

@@ -128,9 +128,9 @@ describe("saved query refresh", () => {
     expect(cells(grid, [0, 0], [0, 1], [0, 2])).toEqual(["Region", "Total", "Day"]);
     expect(cells(grid, [1, 0], [1, 1], [1, 2])).toEqual(["North", 5, 45293]);
     // A loaded date shows in the short date, as Excel's `m/d/yyyy` in US English.
-    expect(grid.store.getCell({ sheet: "data", row: 1, col: 2 }).style.numberFormat).toBe(
-      "m/d/yyyy",
-    );
+    expect(grid.store.getCell({ sheet: "data", row: 1, col: 2 }).style?.numberFormat).toEqual({
+      code: "m/d/yyyy",
+    });
     expect(grid.store.getFormula({ sheet: "data", row: 2, col: 1 })).toBe("=#VALUE!");
     expect(cells(grid, [3, 2], [0, 5])).toEqual([1, 12]);
     expect(table_range(grid)).toEqual({
@@ -203,9 +203,9 @@ describe("saved query refresh", () => {
 
     expect(cells(grid, [1, 0], [1, 1], [1, 2], [2, 1])).toEqual([45293.5, "Open", true, "Count"]);
     expect(grid.store.getFormula({ sheet: "data", row: 2, col: 2 })).toBe("=#VALUE!");
-    expect(grid.store.getCell({ sheet: "data", row: 1, col: 0 }).style.numberFormat).toBe(
-      "yyyy-mm-dd hh:mm:ss",
-    );
+    expect(grid.store.getCell({ sheet: "data", row: 1, col: 0 }).style?.numberFormat).toEqual({
+      code: "yyyy-mm-dd hh:mm:ss",
+    });
   });
 
   it("does not overwrite unrelated cells when an output grows", async () => {
@@ -355,7 +355,7 @@ describe("query sources and definitions", () => {
 
   it("gives a synced peer the exact refreshed values without fetching", async () => {
     const base = {
-      schemaVersion: 1 as const,
+      schemaVersion: 2 as const,
       documentId: "query-sync",
       version: 0,
       workbook: { activeSheet: "data" },

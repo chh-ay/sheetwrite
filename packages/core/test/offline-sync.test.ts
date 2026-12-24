@@ -157,7 +157,7 @@ class ControlledAdapter implements PersistenceAdapter {
 
 function snapshot(version = 4, row_count = 2): WorkbookSnapshot {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     documentId: "offline-doc",
     version,
     workbook: { activeSheet: "s1" },

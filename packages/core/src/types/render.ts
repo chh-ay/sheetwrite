@@ -1,7 +1,8 @@
 // Theme, cell-renderer, layout, viewport, and backend contracts.
 // No runtime values live here.
 
-import type { CellScalar, CellStyle, Column } from "./cell.js";
+import type { CellScalar, Column } from "./cell.js";
+import type { PaintedStyle } from "./painted-style.js";
 import type { PaintedWindow } from "./store.js";
 
 /**
@@ -70,8 +71,8 @@ export interface CellPaintContext {
   h: number;
   /** The grid's current theme. */
   theme: Theme;
-  /** The cell's style, with its column's style merged under it. */
-  style: CellStyle;
+  /** How the cell looks, with conditional formats: colors as `#rrggbb`, sizes in CSS pixels. */
+  style: PaintedStyle;
 }
 
 /** Custom cell renderer hooks for the main-thread canvas or retained DOM overlay. */
@@ -88,6 +89,8 @@ export interface CellRenderer {
 
 export interface RenderLayout {
   columns: readonly Column[];
+  /** Per column with a `headerStyle`: how its header looks. The others are bold and centered. */
+  headerLooks?: readonly (PaintedStyle | undefined)[];
   rowHeight: number;
   headerHeight: number;
   /** Grid zoom used to scale base-unit per-cell typography exactly once. */

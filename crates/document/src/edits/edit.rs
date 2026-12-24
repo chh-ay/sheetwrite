@@ -6,6 +6,7 @@ use crate::edits::cell_input::{name_of, CellInputs};
 use crate::edits::result::Problems;
 use crate::problem::{Problem, ProblemCode};
 use crate::record::{choice, entries_from_json, Choice, Fields, Input, RecordError};
+use crate::style::place_in_style;
 
 choice! {
     EditAction {
@@ -158,7 +159,7 @@ fn unreadable(place: &str, error: &RecordError) -> Problem {
             "{place} is not a list, such as [{{\"action\": …}}]."
         )),
         RecordError::InvalidField(field) => invalid(format!(
-            "{} is twice there, or has the wrong type.",
+            "{} has a value that isn't allowed there, or is there twice.",
             at(field)
         )),
         RecordError::Explained { field, reason } => invalid(format!("{} {reason}.", at(field))),
@@ -173,11 +174,19 @@ fn unreadable(place: &str, error: &RecordError) -> Problem {
         RecordError::TooManyEntries { field, count_max } => {
             invalid(format!("{} has more than {count_max} entries.", at(field)))
         }
-        RecordError::UnknownField { field, known } => Problem::new(
-            ProblemCode::UnknownField,
-            format!("{} doesn't exist.", at(field)),
-        )
-        .with_hint(format!("The fields there are {}.", known.join(", "))),
+        RecordError::UnknownField { field, known } => {
+            let name = field.rsplit('.').next().unwrap_or(field);
+            let in_style = place_in_style(name).filter(|_| known.contains(&"font"));
+            let hint = in_style.map_or_else(
+                || format!("The fields there are {}.", known.join(", ")),
+                |place| format!("In a style, it is {place}."),
+            );
+            Problem::new(
+                ProblemCode::UnknownField,
+                format!("{} doesn't exist.", at(field)),
+            )
+            .with_hint(hint)
+        }
     }
 }
 

@@ -50,7 +50,7 @@ const by_region = (anchor_row: number): PivotDefinition => ({
 /** Orders A1:B4 on Data, a worksheet pivot below it, and the same pivot on the dashboard Dash. */
 function snapshot(): WorkbookSnapshot {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: "data" },
     sheets: [
       {

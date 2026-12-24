@@ -158,7 +158,7 @@ describe("the memory for a saved document", () => {
     }));
     const block = { startRow: 0, startCol: 0, rowCount: ROWS, colCount: WIDTH, cells };
     return {
-      schemaVersion: 1,
+      schemaVersion: 2,
       workbook: { activeSheet: "s" },
       sheets: [{ id: "s", name: "S", order: 0, rowCount: ROWS, columns, cells: [block] }],
     };

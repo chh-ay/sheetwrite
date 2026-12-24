@@ -44,7 +44,7 @@ const outcome = grid.applyTransaction({
       op: "set",
       addr,
       value: { kind: "literal", value: "authoritative input" },
-      style: { backgroundColor: "#fde68a" },
+      style: { fill: { solid: "#fde68a" } },
     },
   ],
 });

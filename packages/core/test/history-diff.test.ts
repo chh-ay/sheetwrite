@@ -30,7 +30,7 @@ beforeAll(async () => {
 /** Data has 6 rows and 3 columns; A1:A6 hold 1..6. Notes is empty. */
 function snapshot(): WorkbookSnapshot {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     documentId: DOCUMENT,
     version: 0,
     workbook: { activeSheet: "data" },
@@ -309,7 +309,7 @@ describe("history diff", () => {
       {
         op: "setRangeStyle",
         range: { sheet: "data", start: { row: 2, col: 0 }, end: { row: 2, col: 0 } },
-        style: { bold: true },
+        style: { font: { bold: true } },
       },
     ]);
     const end = await authority.save("End");
@@ -323,7 +323,7 @@ describe("history diff", () => {
     ]);
     expect(page.details[0]).toMatchObject({ before: { value: 1 }, after: { value: 100 } });
     expect(page.details[1]).toMatchObject({ after: { formula: "=A1*2", value: 200 } });
-    expect(page.details[2]?.after.style).toEqual({ bold: true });
+    expect(page.details[2]?.after.style).toMatchObject({ font: { bold: true } });
     expect(page.logComplete).toBe(true);
     expect(page.cursor).toBeUndefined();
   });
@@ -418,7 +418,7 @@ describe("history diff", () => {
       {
         op: "setRangeStyle",
         range: { sheet: "data", start: { row: 4, col: 0 }, end: { row: 4, col: 0 } },
-        style: { italic: true },
+        style: { font: { italic: true } },
       },
     ]);
     const start = await authority.save("Start");
@@ -427,7 +427,7 @@ describe("history diff", () => {
       {
         op: "setRangeStyle",
         range: { sheet: "data", start: { row: 0, col: 2 }, end: { row: 0, col: 2 } },
-        style: { bold: true },
+        style: { font: { bold: true } },
       },
     ]);
     await authority.commit("bob", [set("data", 1, 2, 5)]);
@@ -569,7 +569,7 @@ function random_operations(
     return [{ op: "clearRange", range: rect(), contents: true }];
   }
   if (choice < 0.6) {
-    return [{ op: "setRangeStyle", range: rect(), style: { bold: true } }];
+    return [{ op: "setRangeStyle", range: rect(), style: { font: { bold: true } } }];
   }
   if (choice < 0.63) {
     return [

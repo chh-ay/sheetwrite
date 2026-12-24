@@ -4,7 +4,7 @@
 import type { Page } from "@playwright/test";
 
 import type * as Core from "../packages/core/src/index.js";
-import type { DataColumnType, Grid, Sheet } from "../packages/core/src/index.js";
+import type { ColumnCellStyle, DataColumnType, Grid, Sheet } from "../packages/core/src/index.js";
 import type * as Engine from "../packages/wasm/loader.js";
 
 type Job = (page: Page) => Promise<void>;
@@ -80,6 +80,14 @@ const FORMULAS_OVER_RANGES = [
   // Last, because its results fill the cells below it.
   "=B2:B9*C2:C9",
 ].map((src, row): [number, number, string] => [row, 4, src]);
+
+/** What people give a column that they want to stand out. */
+const LOOK: ColumnCellStyle = {
+  font: { bold: true, color: "#1f4e79", size: 12 },
+  fill: { solid: { theme: "accent1", tint: 0.8 } },
+  borders: { bottom: { style: "thin", color: "#999999" }, right: { style: "medium" } },
+  alignment: { horizontal: "center" },
+};
 
 /** Opens `content` in a grid that fills the page, and waits until it stands still. */
 async function open_sheet(page: Page, content: SheetToOpen): Promise<void> {
@@ -188,15 +196,21 @@ export const ENGINE_JOBS: Readonly<Record<string, Job>> = {
           header: `C${column}`,
           width: 110,
           ...(format === undefined ? {} : { numberFormat: format }),
+          headerStyle: { font: { bold: true } },
+          ...(column === 2 ? { cellStyle: LOOK } : {}),
         })),
         merges: [{ r0: 4, c0: 3, r1: 5, c1: 3 }],
         notes: [{ addr: { sheet: "one", row: 1, col: 1 }, text: "Check this" }],
         conditionalFormats: [
-          { range: area(1, 500), when: { kind: "greaterThan", value: 3 }, style: { bold: true } },
+          {
+            range: area(1, 500),
+            when: { kind: "greaterThan", value: 3 },
+            style: { font: { bold: true }, fill: { solid: "#fff2cc" } },
+          },
           {
             range: area(2, 500),
             when: { kind: "formula", source: "=C1>B1" },
-            style: { bold: true },
+            style: { font: { bold: true }, fill: { solid: "#fff2cc" } },
           },
         ],
         tables: [

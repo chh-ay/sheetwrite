@@ -81,7 +81,7 @@ const customers_to_regions: TableRelationship = {
 };
 
 const snapshot = (relationships: TableRelationship[]): WorkbookSnapshot => ({
-  schemaVersion: 1,
+  schemaVersion: 2,
   workbook: { activeSheet: "data", dataModel: { relationships } },
   sheets: workbook().sheets.map((sheet, order) => ({
     id: sheet.id,
@@ -616,7 +616,7 @@ const orders: SavedQuery = {
 };
 
 const query_snapshot = (queries: SavedQuery[]): WorkbookSnapshot => ({
-  schemaVersion: 1,
+  schemaVersion: 2,
   workbook: { activeSheet: "data", queries },
   sheets: [{ id: "data", name: "Data", order: 0, rowCount: 20, columns: columns(6), cells: [] }],
 });
@@ -716,7 +716,7 @@ describe("saved query collaboration", () => {
 
 describe("kept Power Query members on a retained graph", () => {
   const snapshot_with = (unsupported_queries: unknown): unknown => ({
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: {
       activeSheet: "data",
       xlsxSource: {

@@ -213,7 +213,7 @@ function report_operations(): DocumentOp[] {
         start: { row, col: FORMULA_LABEL_COL + 1 },
         end: { row, col: FORMULA_LABEL_COL + 1 },
       },
-      style: { numberFormat: formula.format },
+      style: { numberFormat: { code: formula.format } },
     },
   ]);
 }

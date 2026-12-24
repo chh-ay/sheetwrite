@@ -85,7 +85,7 @@ const workbook = (pivots: PivotDefinition[] = []): Workbook => ({
 });
 
 const snapshot = (pivots: PivotDefinition[] = [range_pivot()]): WorkbookSnapshot => ({
-  schemaVersion: 1,
+  schemaVersion: 2,
   workbook: { activeSheet: "report" },
   // The report sheet comes first, so its pivot refers forward to "data".
   sheets: workbook(pivots).sheets.map((sheet, order) => ({

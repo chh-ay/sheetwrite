@@ -386,12 +386,8 @@ const style = sanitizeHyperlinkStyle(untrusted);
 
 After:
 
-```ts compile title="Check an untrusted cell style"
-import { sanitizeCellStyle } from "@sheetwrite/core";
-
-export function safeStyle(untrusted: unknown) {
-  return sanitizeCellStyle(untrusted) ?? {};
-}
+```js partial="0.7 code"
+const style = sanitizeCellStyle(untrusted) ?? {};
 ```
 
 ## Chart views are read-only

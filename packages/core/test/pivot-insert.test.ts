@@ -54,7 +54,7 @@ const by_name = (
  */
 function snapshot(): WorkbookSnapshot {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: "data" },
     sheets: [
       {

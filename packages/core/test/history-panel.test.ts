@@ -30,7 +30,7 @@ afterEach(() => {
 
 function snapshot(): WorkbookSnapshot {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     documentId: DOCUMENT,
     version: 0,
     workbook: { activeSheet: "data" },

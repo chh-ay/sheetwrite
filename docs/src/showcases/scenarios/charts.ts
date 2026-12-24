@@ -243,7 +243,7 @@ function sales_operations(): DocumentOp[] {
     {
       op: "setRangeStyle",
       range: { sheet: SALES_SHEET, start: { row: 0, col: 0 }, end: { row: 0, col: MARGIN_COL } },
-      style: { bold: true },
+      style: { font: { bold: true } },
     },
     {
       op: "setRangeStyle",
@@ -252,12 +252,12 @@ function sales_operations(): DocumentOp[] {
         start: { row: 1, col: 1 },
         end: { row: LAST_ROW, col: REGIONS.length },
       },
-      style: { numberFormat: MONEY },
+      style: { numberFormat: { code: MONEY } },
     },
     {
       op: "setRangeStyle",
       range: column_range(SALES_SHEET, MARGIN_COL),
-      style: { numberFormat: PERCENT },
+      style: { numberFormat: { code: PERCENT } },
     },
   );
   return operations;

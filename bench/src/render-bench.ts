@@ -1,6 +1,5 @@
 import {
   type CellScalar,
-  type CellStyle,
   type Column,
   createGrid,
   type DataColumnTypes,
@@ -588,7 +587,7 @@ class SheetwriteAdapter implements RenderBenchDiagnosticAdapter {
               WRAP_HEAVY_TEXT_LENGTH,
             ),
           },
-          style: { wrap: true },
+          style: { alignment: { wrapText: true } },
         });
       }
     }
@@ -618,7 +617,7 @@ class SheetwriteAdapter implements RenderBenchDiagnosticAdapter {
         op: "set",
         addr: { sheet: SHEET, row, col },
         value: { kind: "literal", value: text },
-        style: { wrap: true },
+        style: { alignment: { wrapText: true } },
       },
     ]);
   }
@@ -759,17 +758,17 @@ class SheetwriteAdapter implements RenderBenchDiagnosticAdapter {
       {
         range,
         when: { kind: "formula", source: `=$${amount_column}1>${CONDITIONAL_AMOUNT_THRESHOLD}` },
-        style: { backgroundColor: CONDITIONAL_HIGH_BACKGROUND },
+        style: { fill: { solid: CONDITIONAL_HIGH_BACKGROUND } },
       },
       {
         range,
         when: { kind: "formula", source: `=$${amount_column}1<=${CONDITIONAL_AMOUNT_THRESHOLD}` },
-        style: { color: CONDITIONAL_LOW_COLOR },
+        style: { font: { color: CONDITIONAL_LOW_COLOR } },
       },
       {
         range,
         when: { kind: "formula", source: "=$A1>0" },
-        style: { underline: true },
+        style: { font: { underline: "single" } },
       },
     ]);
   }
@@ -812,12 +811,12 @@ class SheetwriteAdapter implements RenderBenchDiagnosticAdapter {
 
   resolvedStyle(row: number, col: number): ResolvedStyleProbe {
     const view = this.grid.store.getVisibleWindow(SHEET, { start: row, end: row + 1 }, [col]);
-    const style: CellStyle = view.styles[view.styleIds[0] ?? 0] ?? {};
+    const look = view.styles[view.styleIds[0] ?? 0];
     return {
-      wrap: style.wrap === true,
-      underline: style.underline === true,
-      background: style.backgroundColor ?? null,
-      color: style.color ?? null,
+      wrap: look?.wrap === true,
+      underline: look?.underline === true,
+      background: look?.backgroundColor ?? null,
+      color: look?.color ?? null,
     };
   }
 

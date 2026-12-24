@@ -154,7 +154,7 @@ function related_model_workbook(): Snapshot {
     totalsRow: false,
   });
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: {
       activeSheet: "s",
       dataModel: {
@@ -233,7 +233,7 @@ function related_model_workbook(): Snapshot {
 /** Check external-links: a link with saved values, and a formula that names a book without a link. */
 function links_workbook(): Snapshot {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: {
       activeSheet: "report",
       externalLinks: [
@@ -285,7 +285,7 @@ function links_workbook(): Snapshot {
 /** The linked workbook of check external-links, with values that differ from the saved ones. */
 function budget_workbook(): Snapshot {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: "annual" },
     sheets: [
       {
@@ -311,7 +311,7 @@ function budget_workbook(): Snapshot {
 /** Checks measures-pivot and measures-model: the data sheet with the orders, a model pivot with measures, or none. */
 function measures_workbook(with_pivot: boolean): Snapshot {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: {
       activeSheet: "data",
       dataModel: { relationships: [], measures: MEASURES },
@@ -420,7 +420,7 @@ function chart_levels_workbook(): Snapshot {
     ],
   });
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: "sales" },
     sheets: [
       {
@@ -590,7 +590,7 @@ function pivot_calculations_workbook(): Snapshot {
     ...rest,
   });
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: "report" },
     sheets: [
       {
@@ -610,7 +610,7 @@ function pivot_calculations_workbook(): Snapshot {
               literal(0, 1, "Region"),
               literal(0, 2, "Units"),
               ...sales.flatMap(([date, region, units], index) => [
-                { ...literal(index + 1, 0, date), style: { numberFormat: "m/d/yyyy" } },
+                { ...literal(index + 1, 0, date), style: { numberFormat: { code: "m/d/yyyy" } } },
                 literal(index + 1, 1, region),
                 literal(index + 1, 2, units),
               ]),
@@ -734,7 +734,7 @@ function chart_format_workbook(): Snapshot {
     categories: range(1, 0, 4, 0),
   });
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: "sales" },
     sheets: [
       {
@@ -834,7 +834,7 @@ function number_format_workbook(): Snapshot {
   checked.forEach(([value, code, shown, note], index) => {
     const row = index + 1;
     cells.push(
-      { ...literal(row, 0, value), style: { numberFormat: code } },
+      { ...literal(row, 0, value), style: { numberFormat: { code } } },
       literal(row, 1, code),
       formula(row, 2, `="["&TEXT(A${row + 1},B${row + 1})&"]"`),
       literal(row, 3, `[${shown}]`),
@@ -843,7 +843,7 @@ function number_format_workbook(): Snapshot {
     );
   });
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: "cases" },
     sheets: [
       {

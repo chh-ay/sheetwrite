@@ -60,7 +60,7 @@ A commit response is `applied`, `duplicate`, or `conflict`. Applied and duplicat
 
 ## Serializable documents
 
-Use `WorkbookSnapshot` plus `validateWorkbookSnapshot()` at persistence boundaries. `schemaVersion: 1` rejects unsupported future schemas with structured errors. `DocumentOp` is the exhaustive reducer operation union, including metadata and sheet lifecycle operations.
+Use `WorkbookSnapshot` plus `validateWorkbookSnapshot()` at persistence boundaries. A snapshot with another `schemaVersion` than today's `2` is refused with a structured error. Sheetwrite 0.8 and older wrote `1`: save such a workbook as an XLSX file there, and [open that file](/docs/import-export/xlsx-import/). `DocumentOp` is the exhaustive reducer operation union, including metadata and sheet lifecycle operations.
 
 Whatever `exportSnapshot()` gave opens again. `createGrid` checks the snapshot itself and has no size limit of its own; it refuses a document only when the memory has no room for it. `validateWorkbookSnapshot()` does have [size limits](/docs/reference/compatibility-limits/#transactions-and-snapshots), because it also checks data from people you don't know. So don't put it before `createGrid` for your own documents.
 

@@ -23,7 +23,7 @@ const REFUSED = { code: "invalid-snapshot", context: { firstCode: "non-serializa
 /** A workbook of one cell, which holds `value`. */
 function workbook(value: number): WorkbookSnapshot {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: "opened" },
     sheets: [
       {

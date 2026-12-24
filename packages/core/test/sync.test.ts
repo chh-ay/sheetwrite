@@ -63,7 +63,7 @@ class ControlledAdapter implements PersistenceAdapter {
 
 function snapshot(): WorkbookSnapshot {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     documentId: "sync-doc",
     version: 7,
     workbook: { activeSheet: "s1" },

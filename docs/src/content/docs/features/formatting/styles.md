@@ -5,7 +5,7 @@ order: 10
 icon: palette
 ---
 
-Sheetwrite paints cells on a canvas, so it has two style layers: the **`Theme`** (colors, fonts, and geometry for the renderer) and **`CellStyle`** (formatting for one cell or one column). A small stylesheet styles the grid's element and declares CSS custom properties.
+Sheetwrite paints cells on a canvas, so it has two style layers: the **`Theme`** (colors, fonts, and geometry for the renderer) and **`Style`** (formatting for one cell, column or range, with Excel's properties and names). A small stylesheet styles the grid's element and declares CSS custom properties.
 
 ```ts prelude="theming" partial="requires the initialized grid from Full setup" title="Theme and cell style"
 grid.setTheme({ headerBg: "#e8eef7", headerFg: "#1f3a5f" });
@@ -15,9 +15,9 @@ grid.applyTransaction({
     addr: { sheet: "sheet1", row: 0, col: 0 },
     value: { kind: "literal", value: "Total" },
     style: {
-      bold: true,
-      backgroundColor: "#eef1f5",
-      border: { bottom: { color: "#111111", width: 2, style: "solid" } },
+      font: { bold: true },
+      fill: { solid: "#eef1f5" },
+      borders: { bottom: { style: "medium", color: "#111111" } },
     },
   }],
 });
@@ -32,7 +32,7 @@ grid.applyTransaction({
 | | |
 | | |
 
-<figcaption>Result: A1 is bold, with a light <code>#eef1f5</code> fill and a 2 px solid <code>#111111</code> bottom border. The grid headers use <code>#e8eef7</code> and <code>#1f3a5f</code>; Item is bold, and Qty cells are right-aligned.</figcaption>
+<figcaption>Result: A1 is bold, with a light <code>#eef1f5</code> fill and a medium <code>#111111</code> bottom border. The grid headers use <code>#e8eef7</code> and <code>#1f3a5f</code>; Item is bold, and Qty cells are right-aligned.</figcaption>
 
 </div>
 
@@ -55,8 +55,8 @@ const workbook: Workbook = {
       name: "Sheet1",
       rowCount: 5,
       columns: [
-        { key: "item", header: "Item", width: 160, headerStyle: { bold: true } },
-        { key: "qty", header: "Qty", width: 100, cellStyle: { align: "right" } },
+        { key: "item", header: "Item", width: 160, headerStyle: { font: { bold: true } } },
+        { key: "qty", header: "Qty", width: 100, cellStyle: { alignment: { horizontal: "right" } } },
       ],
     },
   ],
@@ -74,9 +74,9 @@ grid.applyTransaction({
       addr: { sheet: "sheet1", row: 0, col: 0 },
       value: { kind: "literal", value: "Total" },
       style: {
-        bold: true,
-        backgroundColor: "#eef1f5",
-        border: { bottom: { color: "#111111", width: 2, style: "solid" } },
+        font: { bold: true },
+        fill: { solid: "#eef1f5" },
+        borders: { bottom: { style: "medium", color: "#111111" } },
       },
     },
   ],
@@ -187,7 +187,7 @@ grid.setTheme(DARK);
 
 ### The workbook default font
 
-`font` is the font of cells without their own `fontFamily` or `fontSize` only in a workbook without a default font. A workbook imported from XLSX keeps the font of Excel's Normal cell style as `workbook.defaultFont` (see [XLSX import](/docs/import-export/xlsx-import/#default-font)), and the grid draws those cells, the row and column headers, the cell editor and column auto-fit in it, as Excel does. `getEffectiveTheme().font` is that font; `getTheme().font` stays yours, and the toolbar and panels keep it.
+`font` is the font of cells without a font name or size of their own only in a workbook without a default font. A workbook imported from XLSX keeps the font of Excel's Normal cell style as `workbook.defaultFont` (see [XLSX import](/docs/import-export/xlsx-import/#default-font)), and the grid draws those cells, the row and column headers, the cell editor and column auto-fit in it, as Excel does. `getEffectiveTheme().font` is that font; `getTheme().font` stays yours, and the toolbar and panels keep it.
 
 The workbook font comes first, then families with close metrics for a browser that lacks it, then the families of the theme `font`. The theme font's size, weight and style don't apply to it.
 
@@ -459,89 +459,109 @@ One component can be restyled without the others through its hooks. Each is an i
 
 The tokens use the `lh` and `cap` units and `color-mix()`, which the browsers Sheetwrite supports all have.
 
-## CellStyle
+## Cell styles
 
-`CellStyle` formats individual cells. It appears in three places:
+A `Style` has the parts of Excel's Format Cells dialog. All fields are optional.
+
+```ts prelude="theming" partial="shows the fields of the exported type" title="The parts of a style"
+const style: Style = {
+  numberFormat: { code: "#,##0.00" },
+  font: { name: "Calibri", size: 11, color: "#1f3a5f", bold: true },
+  fill: { solid: "#eef1f5" },
+  borders: { bottom: { style: "thin", color: "#111111" } },
+  alignment: { horizontal: "right", vertical: "center", wrapText: true },
+  protection: { locked: false },
+};
+```
+
+`font` and `alignment` are on [Fonts and alignment](/docs/features/formatting/fonts-and-alignment/), and `numberFormat` is on [Number formats](/docs/features/formatting/number-formats/).
+
+Styles are in these places:
 
 | Place | Effect |
 | --- | --- |
-| `style` on a `set` patch | Formatting for that one cell. |
-| `Column.cellStyle` | A column-wide default that the renderer paints under every body cell of the column. |
+| `style` on a `set` patch | The whole format of that one cell. `null` leaves it without one. |
+| `grid.styleRange(range, style)` | Changes the cells of a range: what `style` leaves out stays as it is. `null` takes their formats away. |
+| `Column.cellStyle` | How the cells of the column look that have no format of their own. Its number format is `Column.numberFormat`. |
 | `Column.headerStyle` | The style of that column's header cell. |
+| `workbook.plainStyle` | How cells look when neither they nor their columns have a format. |
 
-`Column.cellStyle` is a default, not a lock. A per-cell `set` style overrides the column default for that cell. A cell paints with its column's `cellStyle` until its own patch supplies styling.
+### Which style a cell shows
 
-```ts prelude="theming" partial="requires surrounding host state" title="CellStyle fields"
-import type { CellGradientFill, CellPatternStyle } from "@sheetwrite/core";
+A cell shows its own style. Without one, it shows that of its column, and without that the workbook's `plainStyle`. The three are never mixed, as in Excel: a cell with the style `{ font: { bold: true } }` has no fill, even in a column with one.
 
-interface CellStyle {
-  bold?: boolean;
-  italic?: boolean;
-  underline?: boolean | "double" | "singleAccounting" | "doubleAccounting"; // true = Single
-  strikethrough?: boolean;
-  fontSize?: number;
-  fontFamily?: string;       // e.g. "Calibri"; the workbook default font, else the theme font, is the fallback
-  color?: string;            // hex text color, e.g. "#111111"
-  backgroundColor?: string;  // hex fill, e.g. "#ffffff"; under a pattern, its background
-  patternStyle?: CellPatternStyle; // one of Excel's 17 patterns, e.g. "darkVertical"
-  patternColor?: string;     // hex color of the pattern; omitted = black (Excel's Automatic)
-  gradientFill?: CellGradientFill; // Excel's Fill Effects; replaces the fill color and pattern
-  align?: "left" | "center" | "right";
-  verticalAlign?: "top" | "middle" | "bottom"; // omitted = centered
-  indent?: number;           // 0-250 levels from the text's edge
-  numberFormat?: string;     // overrides the column's numberFormat
-  wrap?: boolean;
-  border?: CellBorders;
-}
-```
+`grid.styleRange` and the `grid.actions` commands start from what each cell shows. Making a cell bold in a column with a fill keeps the fill.
 
-The font, alignment and wrap fields are on [Fonts and alignment](/docs/features/formatting/fonts-and-alignment/). `numberFormat` is on [Number formats](/docs/features/formatting/number-formats/).
-
-`patternStyle` takes the XLSX names of Excel's Format Cells › Fill › Pattern Style: `darkGray`, `mediumGray`, `lightGray`, `gray125` and `gray0625` (75 % to 6.25 % gray), then `darkHorizontal`, `darkVertical`, `darkDown`, `darkUp`, `darkGrid`, `darkTrellis` and their `light` versions. `gradientFill` holds Excel's Fill Effects: a `linear` gradient at `degree` (0 runs left to right, 90 top to bottom), or a `path` gradient that runs from an inner rectangle out to the cell's edges, with 1 to 16 `stops` of `{ position, color }`. The rectangle's `left` and `right` edges are fractions of the cell's width from its left edge, and `top` and `bottom` fractions of its height from its top edge: 0.5 on all four is Excel's From center. XLSX files keep both.
-
-The grid draws a pattern as Excel's 8-pixel tile in `patternColor` (the text color when it is absent, as Excel's Automatic) over `backgroundColor` (the sheet when it is absent), and a gradient over the whole cell; automatic text takes its contrast from a gradient's first color.
-
-Apply a style to a cell with a transaction. A `set` replaces the value and the style, so pass the current value back when you only change the style:
-
-```ts prelude="theming" partial="requires surrounding host state" title="Style one cell"
+```ts prelude="theming" partial="requires surrounding host state" title="Change one property, or set the whole format"
+const total = { sheet: "sheet1", row: 0, col: 0 };
+// Turns bold on and keeps everything else that A1 shows.
+grid.styleRange({ sheet: "sheet1", start: total, end: total }, { font: { bold: true } });
+// A1 is bold and centered on a fill, and nothing else.
 grid.applyTransaction({
   patches: [
     {
       op: "set",
-      addr: { sheet: "sheet1", row: 0, col: 0 },
+      addr: total,
       value: { kind: "literal", value: "Total" },
-      style: { bold: true, align: "center", backgroundColor: "#eef1f5" },
+      style: {
+        font: { bold: true },
+        alignment: { horizontal: "center" },
+        fill: { solid: "#eef1f5" },
+      },
     },
   ],
 });
 ```
 
-### Borders
+### The workbook's plain style
 
-Borders are per side. `CellBorders.all` applies to each side that has no border of its own. `diagonal` is Excel's diagonal line, drawn from corner to corner where `up` or `down` is set; `all` does not apply to it:
+Text is at the bottom of its cell, as in Excel. To have it in the middle of every cell without a format, say so once for the workbook:
 
-```ts prelude="theming" partial="requires surrounding host state" title="Border types"
-interface CellBorders {
-  all?: CellBorder;
-  top?: CellBorder;
-  right?: CellBorder;
-  bottom?: CellBorder;
-  left?: CellBorder;
-  diagonal?: CellBorder & { up?: boolean; down?: boolean }; // CellDiagonalBorder
-}
-
-interface CellBorder {
-  color?: string;                          // hex, e.g. "#111111"
-  width?: number;
-  style?: "solid" | "dashed" | "dotted";
-}
+```ts prelude="theming" partial="requires surrounding host state" title="Text in the middle by default"
+const centered: Workbook = {
+  ...workbook,
+  plainStyle: { alignment: { vertical: "center" } },
+};
 ```
 
-```ts prelude="theming" partial="requires surrounding host state" title="Thin border with a thick bottom"
-const style: CellStyle = {
-  border: {
-    all: { color: "#cccccc", width: 1, style: "solid" },
-    bottom: { color: "#111111", width: 2, style: "solid" },
+A workbook saved by version 0.8 or earlier opens with this style, so it looks as it did. In a snapshot that you write by hand, set `plainStyle`, to `{}` for Excel's defaults: a snapshot without it counts as an old one.
+
+### Colors
+
+A color is `"#rrggbb"`, or one of these:
+
+| Color | Meaning |
+| --- | --- |
+| `{ theme: "accent1", tint: 0.4 }` | A color of the workbook's theme, here 40 % lighter. It follows the theme. A negative `tint` makes it darker, down to -1. |
+| `{ rgb: "#4472c4", tint: -0.25 }` | A fixed color, made lighter or darker. |
+| `{ indexed: 10 }` | A color of Excel's old palette, as older files have it. |
+| `{ automatic: true }` | Excel's Automatic. |
+
+Colors have no transparency, as in Excel.
+
+### Fills
+
+| Fill | Effect |
+| --- | --- |
+| `{ solid: "#eef1f5" }` | One color. |
+| `{ pattern: { style: "darkVertical", lineColor: "#4472c4", backgroundColor: "#ffffff" } }` | One of Excel's patterns, by its XLSX name: `darkGray`, `mediumGray`, `lightGray`, `gray125` and `gray0625` (75 % to 6.25 % gray), then `darkHorizontal`, `darkVertical`, `darkDown`, `darkUp`, `darkGrid`, `darkTrellis` and their `light` versions. |
+| `{ gradient: { shape: { angle: 90 }, stops: [{ position: 0, color: "#ffffff" }, { position: 1, color: "#4472c4" }] } }` | Excel's Fill Effects: along a line (0 runs left to right, 90 top to bottom), with 1 to 256 stops. `shape: { from: { left, right, top, bottom } }` runs from an inner rectangle out to the cell's edges. Its edges are fractions of the cell from its left and top edge: 0.5 for all four is Excel's From center. |
+| `{ none: true }` | No fill. It takes one away. |
+
+The grid draws a pattern as Excel's 8-pixel tile over its background, and a gradient over the whole cell; automatic text takes its contrast from a gradient's first color.
+
+### Borders
+
+Each side has its own line: one of Excel's 13 styles and a color. `diagonal` runs from corner to corner, `up`, `down` or both. `{ style: "none" }` takes a line away.
+
+```ts prelude="theming" partial="requires surrounding host state" title="Thin border with a thicker bottom"
+const thin = { style: "thin", color: "#cccccc" } as const;
+const boxed: Style = {
+  borders: {
+    left: thin,
+    right: thin,
+    top: thin,
+    bottom: { style: "medium", color: "#111111" },
   },
 };
 ```
@@ -559,4 +579,4 @@ const style: CellStyle = {
 - [Conditional formats](/docs/features/formatting/conditional-formats/)
 - [Grid options and presentation](/docs/features/grid/options-and-presentation/) for `theme` and `renderers`, and [Toolbar and ribbon](/docs/features/grid/toolbar-and-ribbon/) for the toolbar color controls.
 - [Concepts](/docs/concepts/runtime-ownership/#headers-letters-vs-field-names) for the styled row-0 field-header pattern.
-- [`Theme`](/docs/api/core/theme/) and [`CellStyle`](/docs/api/core/cell-style/) API reference.
+- [`Theme`](/docs/api/core/theme/) and [`Style`](/docs/api/core/style/) API reference.

@@ -135,8 +135,8 @@ describe("Insert", () => {
     enter(3, "=SUM(A1:A3)");
     const cell = (row: number) => store.getCell({ sheet: id, row, col: 0 });
     expect(cell(0).resolved).toBe(5);
-    expect([cell(1).resolved, cell(1).style.numberFormat]).toEqual([0.12, "0%"]);
-    expect([cell(2).resolved, cell(2).style.numberFormat]).toEqual([46_037, "m/d/yyyy"]);
+    expect([cell(1).resolved, cell(1).style?.numberFormat]).toEqual([0.12, { code: "0%" }]);
+    expect([cell(2).resolved, cell(2).style?.numberFormat]).toEqual([46_037, { code: "m/d/yyyy" }]);
     expect(cell(3).resolved).toBeCloseTo(46_042.12, 9);
   });
 });

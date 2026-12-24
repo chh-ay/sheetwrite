@@ -13,7 +13,7 @@ import { loadPanels } from "../src/panels/panel-loader.js";
 import { gridFromSnapshot } from "../src/persistence.js";
 import { pivotsAddon } from "../src/pivots.js";
 import { installCanvasTestStubs } from "../src/testing.js";
-import type { CellStyle, Renderer } from "../src/types.js";
+import type { PaintedStyle, Renderer } from "../src/types.js";
 import { setXlsxWorkbookBackend } from "../src/xlsx-slots.js";
 import { snapshotLiteral } from "./fixtures.js";
 
@@ -48,7 +48,7 @@ const pivot: PivotDefinition = {
 
 function snapshot(): WorkbookSnapshot {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: "data" },
     sheets: [
       {
@@ -181,10 +181,10 @@ it("paints a value field's number format on its value cells only, as Excel does,
 function sales_snapshot(pivots: PivotDefinition[]): WorkbookSnapshot {
   const dated = (row: number, serial: number) => ({
     ...snapshotLiteral(row, 0, serial),
-    style: { numberFormat: "yyyy-mm-dd" },
+    style: { numberFormat: { code: "yyyy-mm-dd" } },
   });
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: "sales" },
     sheets: [
       {
@@ -322,8 +322,8 @@ function painted_styles(
   grid: Grid,
   rows: readonly number[],
   cols: readonly number[],
-): (CellStyle | undefined)[][] {
-  let painted: (CellStyle | undefined)[][] = [];
+): (PaintedStyle | undefined)[][] {
+  let painted: (PaintedStyle | undefined)[][] = [];
   const recorder: Renderer = {
     mount() {},
     setLayout() {},
@@ -363,8 +363,8 @@ it("paints Excel's default PivotTable style: an accent header row, bold subtotal
 
   // Accent 1 at Lighter 80 % fills and Lighter 40 % lines, on the white sheet.
   const fill = "#dae3f3";
-  const line = { color: "#8faadc" };
-  const look = (style: CellStyle | undefined) => ({
+  const line = { style: "solid" as const, width: 1, color: "#8faadc" };
+  const look = (style: PaintedStyle | undefined) => ({
     bold: style?.bold,
     fill: style?.backgroundColor,
     top: style?.border?.top,

@@ -8,7 +8,12 @@ mod color;
 mod fill;
 mod font;
 mod number_format;
+mod painted;
+mod painted_json;
+mod problem;
 mod protection;
+mod table;
+mod whole_format;
 
 pub use alignment::Alignment;
 pub use alignment::HorizontalAlignment;
@@ -46,12 +51,18 @@ pub use font::Underline;
 pub use number_format::BuiltInFormat;
 pub use number_format::FormatCode;
 pub use number_format::NumberFormat;
+pub use painted::PaintedDash;
+pub use painted::PaintedLine;
+pub use painted::ThemePalette;
+pub use problem::style_problem;
 pub use protection::CellProtection;
+pub use table::StyleId;
+pub use table::StyleTable;
 
 use crate::record::record;
 
 record! {
-    #[derive(Default, Hash)]
+    #[derive(Default)]
     Style {
         number_format: Option<NumberFormat> = "numberFormat",
         font: Font = "font",
@@ -60,6 +71,30 @@ record! {
         alignment: Alignment = "alignment",
         protection: CellProtection = "protection",
     }
+}
+
+/// Where a property stands that someone looked for at the top, by the names that
+/// style sheets and other libraries have for it.
+pub(crate) fn place_in_style(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "bold" => "font.bold",
+        "italic" => "font.italic",
+        "underline" => "font.underline",
+        "strikethrough" | "strike" => "font.strikethrough",
+        "color" | "fontColor" => "font.color",
+        "size" | "fontSize" => "font.size",
+        "fontFamily" | "fontName" => "font.name",
+        "background" | "backgroundColor" | "fillColor" => "fill.solid",
+        "align" | "horizontalAlign" | "textAlign" => "alignment.horizontal",
+        "verticalAlign" => "alignment.vertical",
+        "wrap" | "wrapText" => "alignment.wrapText",
+        "indent" => "alignment.indent",
+        "rotation" | "textRotation" => "alignment.rotation",
+        "shrinkToFit" => "alignment.shrinkToFit",
+        "border" => "borders",
+        "locked" => "protection.locked",
+        _ => return None,
+    })
 }
 
 #[cfg(test)]

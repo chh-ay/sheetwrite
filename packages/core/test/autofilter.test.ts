@@ -51,7 +51,7 @@ function snapshot(
   tables?: WorkbookTable[],
 ): WorkbookSnapshot {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: "s1" },
     sheets: [
       {

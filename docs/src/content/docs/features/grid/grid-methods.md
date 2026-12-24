@@ -111,7 +111,7 @@ interface Grid {
   removeRows(at: number, count?: number): void;
   insertColumns(at: number, count?: number): void;
   removeColumns(at: number, count?: number): void;
-  styleRange(range: Range, style: Partial<CellStyle> | null): void;
+  styleRange(range: Range, style: Style | null): void;
   setConditionalFormats(rules: readonly ConditionalFormatRule[]): void;
   setValidationRule(rule: DataValidationRule): ApplyTransactionResult;
   removeValidationRule(id: string): ApplyTransactionResult;
@@ -241,7 +241,7 @@ interface Grid {
   setConfig(config: GridConfig | undefined): void;
   setReadOnly(readOnly: boolean): void;
   getCommandState(command: GridCommandName): GridCommandState;
-  getFocusCellStyle(): CellStyle;
+  getFocusCellStyle(): PaintedStyle;
   getShortcutLabel(action: KeyboardAction): string;
   openKeyboardSettings(): void;
   openPanel(panel: GridPanel | null): void;

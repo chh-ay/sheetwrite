@@ -153,7 +153,7 @@ async function store_workloads(
       {
         op: "setRangeStyle",
         range: { ...whole_column, end: { row: Math.floor(rows / 2) - 1, col: 0 } },
-        style: { italic: true },
+        style: { font: { italic: true } },
       },
     ],
   });
@@ -161,7 +161,7 @@ async function store_workloads(
   results.push(
     await profile(rows, "style merge and clear", rows, wasm_memory, () => {
       store.applyTransaction({
-        patches: [{ op: "setRangeStyle", range: whole_column, style: { bold: true } }],
+        patches: [{ op: "setRangeStyle", range: whole_column, style: { font: { bold: true } } }],
       });
       store.applyTransaction({
         patches: [{ op: "setRangeStyle", range: whole_column, style: null }],

@@ -67,17 +67,17 @@ describe("insertCells and deleteCells", () => {
 describe("formatCells", () => {
   it("applies a format to the selection as one undo step before the call returns", () => {
     select(0, 0, 1, 1);
-    grid.actions.formatCells({ style: { bold: true }, border: "all" });
+    grid.actions.formatCells({ style: { font: { bold: true } }, border: "all" });
 
     const style = grid.store.getCell({ sheet: "s1", row: 1, col: 1 }).style;
-    expect(style.bold).toBe(true);
-    expect(style.border).toBeDefined();
+    expect(style?.font?.bold).toBe(true);
+    expect(style?.borders).toBeDefined();
     expect(dialog()).toBeNull();
 
     grid.undo();
     const undone = grid.store.getCell({ sheet: "s1", row: 1, col: 1 }).style;
-    expect(undone.bold).toBeUndefined();
-    expect(undone.border).toBeUndefined();
+    expect(undone?.font?.bold).toBeUndefined();
+    expect(undone?.borders).toBeUndefined();
   });
 });
 

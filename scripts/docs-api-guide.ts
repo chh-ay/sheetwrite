@@ -221,7 +221,7 @@ export const API_ENTRY_GUIDES: Readonly<Record<string, ApiEntryGuide>> = {
       },
       {
         job: "Style and format",
-        names: ["CellStyle", "ConditionalFormatRule", "Theme"],
+        names: ["Style", "ConditionalFormatRule", "Theme"],
         guide: { label: "Formatting", href: "/docs/features/formatting/" },
       },
       {

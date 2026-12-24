@@ -36,7 +36,7 @@ afterEach(() => {
 
 function snapshot(version = 7): WorkbookSnapshot {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     documentId: "collab-doc",
     version,
     workbook: { activeSheet: "s1" },

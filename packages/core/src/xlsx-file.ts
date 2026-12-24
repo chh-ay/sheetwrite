@@ -7,8 +7,9 @@ import {
   engineGeneration,
   holdEngine,
 } from "./engine.js";
-import type { CellErrorCode, CellScalar, CellStyle } from "./types/cell.js";
+import type { CellErrorCode, CellScalar } from "./types/cell.js";
 import type { MergeRange, SheetId } from "./types/coordinates.js";
+import type { Style } from "./types/style.js";
 import type { XlsxRowRun } from "./xlsx-cells.js";
 import { loadXlsxExport } from "./xlsx-export-modules.js";
 
@@ -18,7 +19,7 @@ export type SpellFormula = (formula: string) => string | undefined;
 /** The cells of a store, as a file of the same engine takes them. */
 export interface XlsxCellSource {
   /** By the store's number of each style. */
-  readonly styles: readonly CellStyle[];
+  readonly styles: readonly Style[];
   /** Each column of `sheet` with a style that a cell of it has, two numbers for each. */
   columnStyles(sheet: SheetId): Uint32Array;
   /** The engine's number of `sheet`, also after the sheet was deleted. */
@@ -252,7 +253,7 @@ export class XlsxFile {
    */
   *writeSheet(
     sheet: SheetId,
-    formatOf: (column: number, style: CellStyle | undefined) => number,
+    formatOf: (column: number, style: Style | undefined) => number,
     merges: readonly MergeRange[],
     replaced: readonly XlsxCellToWrite[],
     spell?: SpellFormula,

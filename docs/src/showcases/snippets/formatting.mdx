@@ -14,8 +14,11 @@ const grid = await createGrid(host, { workbook });
 const revenue = { sheet: "budget", start: { row: 2, col: 1 }, end: { row: 2, col: 2 } };
 
 // Styles and number formats are cell metadata: one undo step each, kept in XLSX
-grid.styleRange(revenue, { bold: true, fontFamily: "Georgia", align: "right" });
-grid.styleRange(revenue, { numberFormat: "$#,##0.00" });
+grid.styleRange(revenue, {
+  font: { bold: true, name: "Georgia" },
+  alignment: { horizontal: "right" },
+});
+grid.styleRange(revenue, { numberFormat: { code: "$#,##0.00" } });
 
 // The display changes; the stored numbers stay the same
 console.info(grid.store.getCell({ sheet: "budget", row: 2, col: 1 }).resolved);

@@ -1,5 +1,5 @@
 import {
-  type CellStyle,
+  type Style,
   type DocumentOp,
   type Grid,
   type SavedQuery,
@@ -39,15 +39,17 @@ const PRODUCTS = [
 const FIRST_ORDER_SERIAL = 46024;
 const DAYS_BETWEEN_ORDERS = 2;
 
-const HEADER_STYLE: CellStyle = {
-  bold: true,
-  backgroundColor: "#e2efda",
-  color: "#1f3d2b",
-  border: { bottom: { color: "#5b8a6b", width: 1 } },
+const HEADER_STYLE: Style = {
+  font: { color: "#1f3d2b", bold: true },
+  fill: { solid: "#e2efda" },
+  borders: { bottom: { style: "thin", color: "#5b8a6b" } },
 };
-const TOTAL_STYLE: CellStyle = {
-  bold: true,
-  border: { top: { color: "#5b8a6b", width: 1 }, bottom: { color: "#5b8a6b", width: 2 } },
+const TOTAL_STYLE: Style = {
+  font: { bold: true },
+  borders: {
+    top: { style: "thin", color: "#5b8a6b" },
+    bottom: { style: "medium", color: "#5b8a6b" },
+  },
 };
 
 const CURRENCY = "$#,##0.00";
@@ -118,7 +120,7 @@ const style = (
   sheet: string,
   rows: [number, number],
   cols: [number, number],
-  patch: CellStyle,
+  patch: Style,
 ): DocumentOp => ({
   op: "setRangeStyle",
   range: {
@@ -166,8 +168,8 @@ export function salesOperations(): DocumentOp[] {
   }
   ops.push(
     style(SALES_SHEET, [0, 0], [0, 6], HEADER_STYLE),
-    style(SALES_SHEET, [1, SALES_ROWS], [0, 0], { numberFormat: "m/d/yyyy" }),
-    style(SALES_SHEET, [1, SALES_ROWS], [5, 6], { numberFormat: CURRENCY }),
+    style(SALES_SHEET, [1, SALES_ROWS], [0, 0], { numberFormat: { code: "m/d/yyyy" } }),
+    style(SALES_SHEET, [1, SALES_ROWS], [5, 6], { numberFormat: { code: CURRENCY } }),
   );
 
   const regions = `Sales!$B$2:$B$${last_sales_row}`;
@@ -191,8 +193,8 @@ export function salesOperations(): DocumentOp[] {
     formula(SUMMARY_SHEET, total_row, 2, `=SUM(C2:C${total_row})`),
     formula(SUMMARY_SHEET, total_row, 3, `=SUM(D2:D${total_row})`),
     style(SUMMARY_SHEET, [0, 0], [0, 3], HEADER_STYLE),
-    style(SUMMARY_SHEET, [1, total_row], [2, 2], { numberFormat: CURRENCY }),
-    style(SUMMARY_SHEET, [1, total_row], [3, 3], { numberFormat: SHARE }),
+    style(SUMMARY_SHEET, [1, total_row], [2, 2], { numberFormat: { code: CURRENCY } }),
+    style(SUMMARY_SHEET, [1, total_row], [3, 3], { numberFormat: { code: SHARE } }),
     style(SUMMARY_SHEET, [total_row, total_row], [0, 3], TOTAL_STYLE),
   );
   return ops;

@@ -158,7 +158,7 @@ describe("retained DOM cell renderer overlay", () => {
           op: "set",
           addr: { sheet: "s1", row: 20, col: 1 },
           value: { kind: "literal", value: "off-window-edit" },
-          style: { color: "#123456" },
+          style: { font: { color: "#123456" } },
         },
       ],
     });

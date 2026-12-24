@@ -39,7 +39,7 @@ function table(id: string, name: string, col: number, names: readonly string[]):
 }
 
 const workbook: WorkbookSnapshot = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   workbook: {
     activeSheet: "data",
     dataModel: {

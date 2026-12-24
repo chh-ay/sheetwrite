@@ -108,7 +108,7 @@ async function use_and_import(): Promise<{ grid: Grid; objects: TrackedObject[] 
     ...tracked("replaced merge index", merges ? prepareMergeIndex(merges) : undefined),
   ];
   await grid.importWorkbook({
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: "new" },
     sheets: [
       {

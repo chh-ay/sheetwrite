@@ -210,7 +210,7 @@ function workbook_tables(
 /** Imported queries must pass the same admission as saved ones; others are reported, not saved. */
 function admissible(snapshot: WorkbookSnapshot, queries: SavedQuery[]): boolean {
   const probe: WorkbookSnapshot = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: snapshot.workbook.activeSheet, queries },
     sheets: [],
   };

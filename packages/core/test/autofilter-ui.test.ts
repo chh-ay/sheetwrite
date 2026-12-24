@@ -42,7 +42,7 @@ function mount(
   formats: readonly (string | undefined)[] = [],
 ): { grid: GridImpl; host: HTMLElement; store: SheetwriteStore } {
   const snapshot: WorkbookSnapshot = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: "s1" },
     sheets: [
       {
@@ -67,7 +67,7 @@ function mount(
                   rowOffset: row_offset,
                   colOffset: col_offset,
                   value: { kind: "literal" as const, value },
-                  ...(number_format ? { style: { numberFormat: number_format } } : {}),
+                  ...(number_format ? { style: { numberFormat: { code: number_format } } } : {}),
                 };
               }),
             ),

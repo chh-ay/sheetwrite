@@ -12,7 +12,7 @@ import { siteGridTheme } from "@docs/showcases/site-grid-theme.js";
 import {
   createGrid,
   type Grid,
-  type CellStyle,
+  type Style,
   type Theme,
   type WorkbookSnapshot,
 } from "@sheetwrite/core";
@@ -35,7 +35,7 @@ export type RoundTrip = Awaited<ReturnType<typeof roundTripFormatting>>;
 
 export interface FormattingBudget {
   /** Styles the revenue pair, B3:C3, and flashes it. */
-  styleTarget(style: Partial<CellStyle>): void;
+  styleTarget(style: Style): void;
   /** Marks B3:C3 until the returned function runs. */
   markTarget(): () => void;
   /** Selects B3:C3 and opens Format Cells, as Ctrl+1 does. */

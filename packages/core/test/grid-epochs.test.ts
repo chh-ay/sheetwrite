@@ -191,7 +191,7 @@ it.each([
         {
           range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 0, col: 0 } },
           when: { kind: "formula", source: "=$B$1000>10" },
-          style: { backgroundColor: "#00ff00" },
+          style: { fill: { solid: "#00ff00" } },
         },
       ],
     },
@@ -226,7 +226,7 @@ it("marks a date that became overdue at midnight after another person's edit els
       {
         range: { sheet: "s1", start: { row: 0, col: 1 }, end: { row: 2, col: 1 } },
         when: { kind: "formula", source: "=B1<TODAY()" },
-        style: { backgroundColor: "#ff0000" },
+        style: { fill: { solid: "#ff0000" } },
       },
     ],
   });
