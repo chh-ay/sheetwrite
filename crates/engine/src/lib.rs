@@ -90,6 +90,8 @@ mod formula_rewrite_tests;
 #[cfg(test)]
 mod formula_tokens_tests;
 #[cfg(test)]
+mod number_keys_tests;
+#[cfg(test)]
 mod permute_tests;
 #[cfg(test)]
 mod tests;
