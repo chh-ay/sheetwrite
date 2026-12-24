@@ -4,6 +4,7 @@ import { getEngine } from "../../packages/core/src/engine.js";
 import {
   type DataSourceColumnBand,
   type DocumentOp,
+  type Style,
   initSheetwrite,
   type RowData,
   SheetwriteStore,
@@ -388,12 +389,12 @@ function dirty_patches(count: number, row_count: number): DocumentOp[] {
       row: Math.floor((index * row_count) / count),
       col: index % COLUMNS,
     };
-    const style =
+    const style: Style =
       index % 3 === 0
-        ? { bold: true }
+        ? { font: { bold: true } }
         : index % 3 === 1
-          ? { italic: true, color: "#2457c5" }
-          : { underline: true, backgroundColor: "#edf2ff" };
+          ? { font: { italic: true, color: "#2457c5" } }
+          : { font: { underline: "single" }, fill: { solid: "#edf2ff" } };
     switch (index % 5) {
       case 0:
         return { op: "set", addr, value: { kind: "literal", value: index }, style };
@@ -435,7 +436,7 @@ function verify_dirty_semantics(
     store.getFormula(formula_patch.addr) !== "=2+1" ||
     store.getCell(formula_patch.addr).resolved !== 3 ||
     store.getFormula(reference_patch.addr) !== "=A1" ||
-    store.getCell(string_patch.addr).style.italic !== true
+    store.getCell(string_patch.addr).style?.font?.italic !== true
   ) {
     throw new Error("dirty rich-cell read/formula/style semantics changed");
   }

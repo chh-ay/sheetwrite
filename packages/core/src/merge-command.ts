@@ -6,7 +6,6 @@
 
 import { colToA1 } from "./a1.js";
 import { cellDisplayText } from "./cell-input.js";
-import { cellLook } from "./cell-look.js";
 import { storeEngine } from "./store/engine-registry.js";
 import { mergeCrossesFreeze, mergesOverlap } from "./store/ranges.js";
 import type { StyleActionsDeps } from "./style-actions.js";
@@ -144,7 +143,7 @@ function merge_values(deps: StyleActionsDeps, merge: MergeBounds): MergeValues {
       result.discarded += 1;
       if (result.listed.length === LISTED_VALUES) continue;
       const column = columns[col];
-      const { numberFormat: format } = cellLook(column, styles[style_ids[index]!]);
+      const format = styles[style_ids[index]!]?.numberFormat;
       const text = cellDisplayText(value, format, column?.numberLocale);
       const shown =
         text.length > LISTED_TEXT_LENGTH ? `${text.slice(0, LISTED_TEXT_LENGTH - 1)}…` : text;
@@ -173,7 +172,8 @@ function commit_merge(deps: StyleActionsDeps, merge: MergeBounds, center: boolea
     end: { row: merge.r1, col: merge.c1 },
   };
   const engine = storeEngine(deps.store);
-  // One `set` per cell in the cases `StyleActions.applyStyle` explains.
+  // One `set` per cell with validation rules, protected ranges or spill children: each
+  // refusal then names its own cell, and a write into a spill can be refused alone.
   const scalar_writes =
     !engine ||
     Boolean(
@@ -188,12 +188,12 @@ function commit_merge(deps: StyleActionsDeps, merge: MergeBounds, center: boolea
       if (row === merge.r0 && col === merge.c0) continue;
       const value: CellValue = { kind: "literal", value: null };
       if (scalar_writes) {
-        // `{}` clears the covered cell's style, as the `setRange` below does.
+        // The covered cell loses its format, as with the `setRange` below.
         patches.push({
           op: "set",
           addr: { sheet: active_sheet, row: deps.toDataRow(row), col },
           value,
-          style: {},
+          style: null,
         });
       } else cells.push({ rowOffset: row - merge.r0, colOffset: col - merge.c0, value });
     }
@@ -208,7 +208,7 @@ function commit_merge(deps: StyleActionsDeps, merge: MergeBounds, center: boolea
         start: { row: merge.r0, col: merge.c0 },
         end: { row: merge.r0, col: merge.c0 },
       },
-      style: { align: "center" },
+      style: { alignment: { horizontal: "center" } },
     });
 
   deps.commit(patches);

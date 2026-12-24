@@ -13,7 +13,7 @@ beforeAll(async () => {
 /** B1 and B3 hold `formula` for their row; B2 is the cell typed in. */
 function store(formula: (row: number) => string): SheetwriteStore {
   return SheetwriteStore.fromSnapshot({
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: "s" },
     sheets: [
       {

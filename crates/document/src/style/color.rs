@@ -1,11 +1,12 @@
 use sheetwrite_base::number_conversion::excel_integer;
+use sheetwrite_base::JsonKind;
 
 use crate::record::{choice, whole_number, write_number, write_string};
 use crate::record::{Fields, Input, ObjectWriter, Record};
 
 /// A colour as the file has it. Turned into red, green and blue, it would stop
 /// following the theme.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Color {
     /// The window's text or background colour, by where it is used.
     Automatic,
@@ -24,7 +25,15 @@ pub enum Color {
 }
 
 impl Record for Color {
+    /// `"#4472c4"`, or an object that says where the color comes from.
     fn read(input: &mut Input<'_, '_>) -> Self {
+        if input.kind() == Some(JsonKind::String) {
+            return Self::Rgb {
+                color: Rgb::read(input),
+                tint: Tint::NONE,
+            };
+        }
+
         let fields = Fields::open(input, &["automatic", "indexed", "rgb", "theme", "tint"]);
         let is_automatic: bool = fields.field("automatic");
         let indexed: Option<PaletteIndex> = fields.field("indexed");
@@ -44,6 +53,15 @@ impl Record for Color {
     }
 
     fn write(&self, out: &mut String) {
+        if let Self::Rgb {
+            color,
+            tint: Tint::NONE,
+        } = self
+        {
+            color.write(out);
+            return;
+        }
+
         let mut object = ObjectWriter::open(out);
         match self {
             Self::Automatic => object.field("automatic", &true),
@@ -87,7 +105,7 @@ choice! {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rgb {
     pub red: u8,
     pub green: u8,
@@ -127,7 +145,7 @@ impl Record for Rgb {
 
 /// How much lighter or darker a colour is, in the steps Excel stores: 32,767
 /// is white, -32,767 black.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Tint(i16);
 
 impl Tint {

@@ -6,7 +6,7 @@
 // commits one undo step through the public Grid API, with Excel's update
 // options (pivot-update.ts).
 
-import { CellLooks } from "../cell-look.js";
+import { formatCode } from "../cell-look.js";
 import { scanColumnValues } from "../data-window-reads.js";
 import type { DialogTabs } from "../dialog-fields.js";
 import type { DialogCode } from "../dialog-host.js";
@@ -17,6 +17,7 @@ import { loadDialogHost } from "../grid-dialogs.js";
 import { numberFormatDateKind } from "../number-format-kind.js";
 import { AGGREGATION_LABELS, PIVOT_GROUP_FIELD_BASE } from "../pivot-calculations.js";
 import { sourceDataRange } from "../pivot-source-cells.js";
+import { PLAIN_LOOK } from "../plain-look.js";
 import { nextSheetName, newSheetShape } from "../sheet-commands.js";
 import { takenSheetIds } from "../store/engine-registry.js";
 import { checkStylePart } from "../style-parts.js";
@@ -189,14 +190,13 @@ export async function openValueFieldSettings(
     const typed = settings();
     const theme = context.host.theme();
     const format = await formatCellsDialog(context.host, {
-      style: number_format === undefined ? {} : { numberFormat: number_format },
+      style: { ...PLAIN_LOOK, numberFormat: number_format },
       sample: sample_value(grid, sheet, id),
       font: theme.font,
       lineColor: theme.fg,
       numberOnly: true,
     }).result;
-    if (format !== null && "numberFormat" in format.style)
-      number_format = format.style.numberFormat;
+    if (format?.style.numberFormat) number_format = formatCode(format.style.numberFormat);
     await openValueFieldSettings(grid, sheet, id, index, {
       ...typed,
       ...(number_format === undefined ? {} : { numberFormat: number_format }),
@@ -808,8 +808,6 @@ function read_columns(grid: Grid, source: PivotSource, headers: readonly string[
   );
   if (range === null) return { fields: [], values: [], rows: 0 };
 
-  const sheet_columns = sheets.find((sheet) => sheet.id === range.sheet)?.columns ?? [];
-  const looks = new CellLooks();
   const rows = range.end.row - range.start.row + 1;
   const read_rows = Math.min(rows, MAX_PREVIEW_ROWS);
   const values: CellScalar[][] = [];
@@ -825,11 +823,10 @@ function read_columns(grid: Grid, source: PivotSource, headers: readonly string[
         startRow: range.start.row,
         endRow: range.start.row + read_rows - 1,
       },
-      (value, own) => {
+      (value, { numberFormat: format }) => {
         column.push(value);
         if (typeof value === "number") {
           numbers += 1;
-          const { numberFormat: format } = looks.of(sheet_columns[range.start.col + index], own);
           if (numberFormatDateKind(format) === "date") dates += 1;
         }
         return true;

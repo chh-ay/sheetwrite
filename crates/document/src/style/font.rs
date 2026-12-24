@@ -5,7 +5,7 @@ use crate::record::{choice, record, write_number, write_string, Input, Record};
 use crate::text_rules::is_within;
 
 record! {
-    #[derive(Default, Hash)]
+    #[derive(Default)]
     Font {
         name: Option<FontName> = "name",
         size: Option<FontSize> = "size",
@@ -29,7 +29,7 @@ record! {
 
 const NAME_UNITS_MAX: usize = 31;
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FontName(Box<str>);
 
 impl FontName {
@@ -61,7 +61,7 @@ impl Record for FontName {
 }
 
 /// In twentieths of a point, the steps Excel stores.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FontSize(u16);
 
 impl FontSize {

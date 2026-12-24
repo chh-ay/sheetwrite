@@ -67,7 +67,7 @@ function shown_cells(store: SheetwriteStore) {
   return Array.from({ length: ROWS }, (_, row) =>
     KEYS.map((_key, col) => {
       const { resolved, style } = store.getCell({ sheet: "s", row, col });
-      return { value: resolved, is_bold: style?.bold === true };
+      return { value: resolved, is_bold: style?.font?.bold === true };
     }),
   );
 }
@@ -75,7 +75,7 @@ function shown_cells(store: SheetwriteStore) {
 /** Loads all cells as they are before any edit; those in `BOLD_ROW` are bold. */
 function load_all(store: SheetwriteStore): void {
   const rows = Array.from({ length: ROWS }, (_, row) => {
-    const style = { bold: row === BOLD_ROW };
+    const style = { font: { bold: row === BOLD_ROW } };
     const cell = (value: number | string) => ({ value: { kind: "literal", value }, style });
     return { a: cell(row), b: cell(100 + row), c: cell(`t${row}`) };
   });
@@ -104,7 +104,10 @@ function open_grid(mode: "paged" | "dense") {
           Object.fromEntries(
             cells
               .map(({ value, is_bold }, col) => {
-                const cell = { value: { kind: "literal", value }, style: { bold: is_bold } };
+                const cell = {
+                  value: { kind: "literal", value },
+                  style: { font: { bold: is_bold } },
+                };
                 return [KEYS[col]!, cell] as const;
               })
               .filter(([key]) => asked.has(key)),
@@ -174,7 +177,7 @@ function open_grid(mode: "paged" | "dense") {
 const NEW_VALUE = { kind: "literal", value: 999 } as const;
 
 const saved_edits: Array<[name: string, patch: DocumentOp]> = [
-  ["a format", { op: "setRangeStyle", range: range(1, 0, 2, 1), style: { bold: true } }],
+  ["a format", { op: "setRangeStyle", range: range(1, 0, 2, 1), style: { font: { bold: true } } }],
   [
     "a cleared format",
     { op: "clearRange", range: range(4, 0, 4, 1), contents: false, style: true },

@@ -38,7 +38,7 @@ const MAX_SHEETS = 256;
  */
 const SNAPSHOT_RESERVATION_MULTIPLIER = 8;
 
-const CHECKPOINT_SCHEMA_VERSION = 1;
+const CHECKPOINT_SCHEMA_VERSION = 2;
 
 /**
  * Every field of a snapshot's workbook record: what a checkpoint writes and
@@ -52,6 +52,7 @@ const WORKBOOK_FIELDS = {
   xlsxSource: true,
   calculation: true,
   defaultFont: true,
+  plainStyle: true,
   themeColors: true,
   dataModel: true,
   queries: true,
@@ -632,7 +633,7 @@ export async function readCheckpointCells(
   }
 
   const input = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     documentId: manifest.documentId,
     version: manifest.revision,
     workbook: manifest.workbook,

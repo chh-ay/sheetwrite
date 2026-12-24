@@ -20,18 +20,22 @@ pub(super) struct ReplacedResults {
 impl CellStorage {
     /// From now on, notes the result of a cell before something replaces it.
     pub(crate) fn note_replaced_results(&mut self) {
-        self.replaced_results = Some(ReplacedResults::default());
+        self.replaced_results = Some(Box::default());
     }
 
     /// Notes the result that a cell shows now, unless nobody asked for it. A write of
     /// a source drops a result without this, so its caller notes it first.
     #[inline]
     pub(crate) fn note_result(&mut self, index: usize) {
-        if self
-            .replaced_results
-            .as_ref()
-            .is_none_or(|results| results.has_all)
-        {
+        if self.replaced_results.is_some() {
+            self.note_shown(index);
+        }
+    }
+
+    /// Out of line, because most edits note nothing.
+    #[inline(never)]
+    fn note_shown(&mut self, index: usize) {
+        if self.has_noted_all() {
             return;
         }
 
@@ -41,13 +45,16 @@ impl CellStorage {
         }
     }
 
+    /// Also when nobody asked for them.
+    fn has_noted_all(&self) -> bool {
+        self.replaced_results
+            .as_deref()
+            .is_none_or(|results| results.has_all)
+    }
+
     /// Notes the results in `places`, which are all that the sheet has.
     pub(crate) fn note_all_results(&mut self, places: impl Iterator<Item = (usize, usize)>) {
-        if self
-            .replaced_results
-            .as_ref()
-            .is_none_or(|results| results.has_all)
-        {
+        if self.has_noted_all() {
             return;
         }
 
@@ -66,7 +73,7 @@ impl CellStorage {
     /// The cells have the sources that they had at [`Self::note_replaced_results`], and
     /// now show the same results again.
     pub(crate) fn restore_replaced_results(&mut self) {
-        let mut results = self.replaced_results.take().unwrap_or_default();
+        let mut results = *self.replaced_results.take().unwrap_or_default();
         if results.has_all {
             self.invalidate_derived();
         }

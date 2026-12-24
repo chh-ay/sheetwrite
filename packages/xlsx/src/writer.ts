@@ -1,5 +1,4 @@
 import type {
-  CellStyle,
   PivotDefinition,
   SheetSnapshot,
   SnapshotCell,
@@ -23,6 +22,7 @@ import {
   type XlsxStoreCells,
 } from "@sheetwrite/core/codec";
 
+import { canonicalValue } from "./canonical-json.js";
 import type { PivotChartData, writeCharts } from "./chart-write.js";
 import { staticDashboard, warnStaticDashboards } from "./dashboard.js";
 import type { DrawingObject } from "./drawing-write.js";
@@ -59,7 +59,13 @@ import {
 } from "./resources.js";
 import { type SlicerLists, slicerListExtensions } from "./slicers.js";
 import { StylesRegistry } from "./styles.js";
-import { THEME_CONTENT, THEME_PART, THEME_REL, themeXml } from "./theme-xml.js";
+import {
+  OFFICE_THEME_COLORS,
+  THEME_CONTENT,
+  THEME_PART,
+  THEME_REL,
+  themeXml,
+} from "./theme-xml.js";
 import { cellsShownOtherwise, plainCells, quotedSheet, sheetRows } from "./writer-cells.js";
 import { describeSheet, type SheetDescription } from "./writer-sheet.js";
 import { encodeXstring, escapeXml, XmlBuffer } from "./xml.js";
@@ -157,22 +163,6 @@ export interface WorkbookWriteHook {
   readonly queryConnections?: readonly QueryConnection[];
 }
 
-function canonical_json_value(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonical_json_value);
-  if (value === null || typeof value !== "object") return value;
-  const output: Record<string, unknown> = {};
-  for (const key of Object.keys(value).sort()) {
-    output[key] = canonical_json_value(Reflect.get(value, key));
-  }
-  return output;
-}
-
-function has_exact_border_width(style: CellStyle | undefined): boolean {
-  return Object.values(style?.border ?? {}).some(
-    (border) => border.width !== undefined && border.width !== 1 && border.width !== 2,
-  );
-}
-
 /** See `PivotWrite.keptOutputs`. */
 type KeptOutputs = ReadonlyMap<string, NonNullable<PivotDefinition["savedOutput"]>>;
 
@@ -206,17 +196,7 @@ function metadata_snapshot(
             }),
           }
         : {}),
-      cells: sheet.cells.flatMap((block) => {
-        const preserved = block.cells
-          .filter((cell) => has_exact_border_width(cell.style))
-          .map((cell) => ({
-            rowOffset: cell.rowOffset,
-            colOffset: cell.colOffset,
-            value: { kind: "literal", value: null } as const,
-            style: structuredClone(cell.style),
-          }));
-        return preserved.length > 0 ? [{ ...block, cells: preserved }] : [];
-      }),
+      cells: [],
     })),
   };
 }
@@ -284,7 +264,7 @@ function metadata_texts(
   kept_outputs: KeptOutputs,
 ): string[] {
   const json = JSON.stringify(
-    canonical_json_value(metadata_snapshot(snapshot, native_pivots, kept_outputs)),
+    canonicalValue(metadata_snapshot(snapshot, native_pivots, kept_outputs)),
   );
   const chunks = [META_MARKER];
   let chunk_parts: string[] = [];
@@ -595,7 +575,8 @@ function* write_workbook(
   if (hook?.modelFormula) context.modelFormula = hook.modelFormula;
   const ordered = [...snapshot.sheets].sort((left, right) => left.order - right.order);
   if (ordered.some((sheet) => sheet.kind === "dashboard")) warnStaticDashboards(context);
-  const styles = new StylesRegistry(context, snapshot.workbook.defaultFont);
+  const { defaultFont: default_font, plainStyle: plain_style } = snapshot.workbook;
+  const styles = new StylesRegistry(context, default_font, plain_style);
   const pivots = preparePivots(snapshot, ordered, styles, context, {
     outputs: content.pivotOutputs,
     itemizedFields: slicerFields(ordered),
@@ -763,7 +744,8 @@ function* write_workbook(
   ];
   // A workbook's theme colors live in its theme part. A kept part already holds them; a
   // workbook without one gets a part, so Excel colors its charts with them too.
-  const theme_colors = snapshot.workbook.themeColors;
+  const theme_colors =
+    snapshot.workbook.themeColors ?? (styles.usesTheme ? OFFICE_THEME_COLORS : undefined);
   const kept_theme = hook?.workbookRelationships?.some(({ type }) =>
     relationshipTypeMatches(type, "theme"),
   );

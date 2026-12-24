@@ -1,4 +1,4 @@
-import type { CellStyle, SheetSnapshot, SnapshotCell, WorkbookSnapshot } from "@sheetwrite/core";
+import type { Style, SheetSnapshot, SnapshotCell, WorkbookSnapshot } from "@sheetwrite/core";
 
 export type XlsxCorpusMode = "smoke" | "full";
 export type XlsxCorpusScenario = "scalar" | "rich" | "shared-style" | "sparse";
@@ -20,20 +20,32 @@ const SHARED_VALUES = [
   "complete",
 ] as const;
 
-const STYLES: readonly CellStyle[] = [
-  { bold: true, color: "#112233", backgroundColor: "#DDEEFF", align: "center" },
-  { italic: true, color: "#773311", backgroundColor: "#FFF2CC", wrap: true },
+const STYLES: readonly Style[] = [
   {
-    color: "#1F4E78",
-    align: "right",
-    border: { bottom: { color: "#5B9BD5", width: 1, style: "solid" } },
+    font: { color: "#112233", bold: true },
+    fill: { solid: "#DDEEFF" },
+    alignment: { horizontal: "center" },
   },
   {
-    bold: true,
-    color: "#FFFFFF",
-    backgroundColor: "#548235",
-    align: "left",
-    border: { all: { color: "#385723", width: 2, style: "dashed" } },
+    font: { color: "#773311", italic: true },
+    fill: { solid: "#FFF2CC" },
+    alignment: { wrapText: true },
+  },
+  {
+    font: { color: "#1F4E78" },
+    borders: { bottom: { style: "thin", color: "#5B9BD5" } },
+    alignment: { horizontal: "right" },
+  },
+  {
+    font: { color: "#FFFFFF", bold: true },
+    fill: { solid: "#548235" },
+    borders: {
+      left: { style: "mediumDashed", color: "#385723" },
+      right: { style: "mediumDashed", color: "#385723" },
+      top: { style: "mediumDashed", color: "#385723" },
+      bottom: { style: "mediumDashed", color: "#385723" },
+    },
+    alignment: { horizontal: "left" },
   },
 ] as const;
 
@@ -47,7 +59,7 @@ function columns(count: number) {
 
 function workbook(id: string, sheet: SheetSnapshot): WorkbookSnapshot {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     documentId: `xlsx-benchmark-${id}`,
     version: 1,
     workbook: { activeSheet: sheet.id },
@@ -222,7 +234,7 @@ export function createXlsxCorpus(mode: XlsxCorpusMode): XlsxCorpus {
     mode,
     scenarios: { scalar, rich, "shared-style": shared_style, sparse },
     combined: {
-      schemaVersion: 1,
+      schemaVersion: 2,
       documentId: `xlsx-benchmark-combined-${mode}`,
       version: 1,
       workbook: { activeSheet: sheets[0]!.id },

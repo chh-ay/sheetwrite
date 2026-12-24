@@ -1,3 +1,4 @@
+use super::super::almost_whole::almost_whole;
 use super::super::functions::{require_arity, FuncAccumulator, FuncValue};
 use super::super::lift::ValueArgs;
 use super::super::math::excel_power_of;
@@ -269,7 +270,7 @@ fn depreciation(arguments: &FuncAccumulator, is_fixed: bool) -> FormulaResult<f6
         return Err(FormulaError::Num);
     }
     if is_fixed {
-        let month = integer_arg(arguments, 4, Some(12))? as f64;
+        let month = almost_whole(number_arg(arguments, 4, Some(MONTHS_PER_YEAR))?);
         // A period below 1 is the first one.
         let whole_period = period.trunc();
         let is_rest_of_first_year = whole_period > life;

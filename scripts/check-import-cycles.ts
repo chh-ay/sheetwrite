@@ -67,6 +67,7 @@ const STORE_EDGES: Readonly<Record<string, readonly string[]>> = {
     "../types/document.ts",
     // The images a saved copy keeps: those some picture shows.
     "../types/picture.ts",
+    "../types/style.ts",
     "window-reader.ts",
   ],
   // How sort keys reach the engine's sortRowsMulti, shared by the range sort and the view sort.
@@ -107,7 +108,6 @@ const STORE_EDGES: Readonly<Record<string, readonly string[]>> = {
     "../conditional-paint-loader.ts",
     "../lazy-paint.ts",
     "../errors.ts",
-    "../style-dictionary.ts",
     "../utf8.ts",
     // Paints pivot labels in their source field's number format.
     "../pivot-labels.ts",
@@ -116,10 +116,15 @@ const STORE_EDGES: Readonly<Record<string, readonly string[]>> = {
     "../types/cell.ts",
     "../types/coordinates.ts",
     "../types/document.ts",
+    "../types/painted-style.ts",
     "../types/pivot.ts",
     "../types/store.ts",
+    "../types/style.ts",
     "pivot-status.ts",
     "sheet-registry.ts",
+    // What the engine paints for each style number, and conditional formats over it.
+    "style-list.ts",
+    "window-styles.ts",
     "wire-tags.ts",
   ],
 };
@@ -175,6 +180,42 @@ export interface PublicTypeDomain {
 
 /** Canonical source ownership of the public types, checked by the import checker and the public API manifest. */
 export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
+  style: {
+    source: "packages/core/src/types/style.ts",
+    dependencies: [],
+    exports: [
+      "Alignment",
+      "Border",
+      "Borders",
+      "CellProtection",
+      "Color",
+      "DiagonalBorder",
+      "Fill",
+      "FontStyle",
+      "Gradient",
+      "GradientStop",
+      "InnerRectangle",
+      "LineStyle",
+      "NumberFormat",
+      "PatternFill",
+      "PatternStyle",
+      "Style",
+      "TextRotation",
+      "ThemeColor",
+    ],
+  },
+  "painted-style": {
+    source: "packages/core/src/types/painted-style.ts",
+    dependencies: ["style"],
+    exports: [
+      "PaintedAlign",
+      "PaintedBorders",
+      "PaintedGradient",
+      "PaintedLine",
+      "PaintedStyle",
+      "PaintedVerticalAlign",
+    ],
+  },
   coordinates: {
     source: "packages/core/src/types/coordinates.ts",
     dependencies: [],
@@ -190,7 +231,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
   },
   table: {
     source: "packages/core/src/types/table.ts",
-    dependencies: ["cell", "coordinates"],
+    dependencies: ["cell", "coordinates", "style"],
     exports: [
       "WorkbookTable",
       "WorkbookTableColumn",
@@ -305,23 +346,12 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
   },
   cell: {
     source: "packages/core/src/types/cell.ts",
-    dependencies: ["coordinates"],
+    dependencies: ["coordinates", "style"],
     exports: [
-      "CellAlign",
-      "CellBorder",
-      "CellBorders",
-      "CellDiagonalBorder",
       "CellErrorCode",
-      "CellGradientFill",
-      "CellGradientStop",
-      "CellPatternStyle",
       "CellScalar",
       "CellHyperlink",
-      "CellStyle",
-      "CellTextRotation",
-      "CellUnderline",
       "CellValue",
-      "CellVerticalAlign",
       "Column",
       "ColumnCellStyle",
       "ColumnFilter",
@@ -411,6 +441,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "pivot",
       "query",
       "slicer",
+      "style",
       "table",
     ],
     exports: [
@@ -465,7 +496,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
   },
   transaction: {
     source: "packages/core/src/types/transaction.ts",
-    dependencies: ["cell", "coordinates", "document"],
+    dependencies: ["cell", "coordinates", "document", "style"],
     exports: [
       "ApplyTransactionResult",
       "CellChange",
@@ -493,7 +524,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
   },
   data: {
     source: "packages/core/src/types/data.ts",
-    dependencies: ["cell", "coordinates"],
+    dependencies: ["cell", "coordinates", "style"],
     exports: [
       "AggregateOp",
       "ColumnarData",
@@ -512,7 +543,15 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
   },
   store: {
     source: "packages/core/src/types/store.ts",
-    dependencies: ["cell", "chart", "coordinates", "document", "transaction"],
+    dependencies: [
+      "cell",
+      "chart",
+      "coordinates",
+      "document",
+      "painted-style",
+      "style",
+      "transaction",
+    ],
     exports: [
       "CellLoadState",
       "ClipboardWindowView",
@@ -530,7 +569,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
   },
   render: {
     source: "packages/core/src/types/render.ts",
-    dependencies: ["cell", "store"],
+    dependencies: ["cell", "painted-style", "store"],
     exports: [
       "CellPaintContext",
       "CellRenderer",
@@ -603,12 +642,14 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "data",
       "document",
       "notice",
+      "painted-style",
       "picture",
       "pivot",
       "problem",
       "render",
       "slicer",
       "store",
+      "style",
       "transaction",
       "view-state",
       "xlsx",

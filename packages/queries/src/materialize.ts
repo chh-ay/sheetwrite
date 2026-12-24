@@ -1,7 +1,7 @@
 import {
   type CellScalar,
-  type CellStyle,
   type PackedCellBlock,
+  type Style,
   shortDateFormat,
 } from "@sheetwrite/core";
 
@@ -144,7 +144,8 @@ export function packOutput(
   const col_count = batch.columns.length;
   const data_rows = Math.max(batch.rowCount, 1);
   const row_count = data_rows + 1;
-  const style_table: CellStyle[] = [{}, { numberFormat: DATE_TIME_FORMAT }];
+  const style_table: (Style | null)[] = [null, { numberFormat: { code: DATE_TIME_FORMAT } }];
+  const date_styles = new Map<string, number>();
   const cells: OutputCells = {
     values: new Array(row_count * col_count).fill(null),
     style_ids: new Array(row_count * col_count).fill(STYLE_PLAIN),
@@ -155,11 +156,12 @@ export function packOutput(
   batch.columns.forEach((column, col) => {
     cells.values[col] = column.name;
     const date_format = shortDateFormat(locales[col]);
-    cells.date_style = style_table.findIndex((style) => style.numberFormat === date_format);
-    if (cells.date_style < 0) {
-      cells.date_style = style_table.length;
-      style_table.push({ numberFormat: date_format });
+    let date_style = date_styles.get(date_format);
+    if (date_style === undefined) {
+      date_style = style_table.push({ numberFormat: { code: date_format } }) - 1;
+      date_styles.set(date_format, date_style);
     }
+    cells.date_style = date_style;
 
     // Error rows are sorted, so one cursor walks them beside the row loop.
     let next_error = 0;

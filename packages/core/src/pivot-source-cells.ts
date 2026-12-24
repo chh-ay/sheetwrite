@@ -2,7 +2,7 @@
 // of pivot output (pivot-labels.ts), so they live apart from the field list's
 // model (panels/pivot-model.ts), which the pivots add-on loads.
 
-import type { ColumnSpan } from "./data-window-reads.js";
+import type { ColumnSpan } from "./cell-spans.js";
 import type { Range } from "./types/coordinates.js";
 import type { PivotSource } from "./types/pivot.js";
 import type { WorkbookTable } from "./types/table.js";

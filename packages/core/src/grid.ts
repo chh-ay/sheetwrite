@@ -45,8 +45,7 @@ import {
   runCellCommand,
 } from "./cell-commands.js";
 import { cellDisplayText, cellEditText, cellScalarToText } from "./cell-input.js";
-import { CellLooks, cellLook, columnsLookAlike } from "./cell-look.js";
-import { EMPTY_STYLE, MAX_CELL_INDENT } from "./cell-style-fields.js";
+import { columnsLookAlike } from "./cell-look.js";
 import {
   CIRCULAR_REFERENCE_TITLE,
   CIRCULAR_REFERENCE_WARNING,
@@ -58,6 +57,7 @@ import { omittedByViewNotice } from "./csv/omitted-by-view.js";
 import { allCustomLists } from "./custom-lists.js";
 import { isDashboard } from "./dashboard.js";
 import type { DashboardViewHook } from "./dashboard/dashboard-loader.js";
+import { readDataWindow, shownLook } from "./data-window-reads.js";
 import { DatasourceController } from "./datasource-controller.js";
 import { datasourceRequestError } from "./datasource-failures.js";
 import { assertDatePicker } from "./date-entry.js";
@@ -91,9 +91,15 @@ import { errorMessage } from "./error-text.js";
 import { normalizeSheetwriteError, SheetwriteError, unknownSheetError } from "./errors.js";
 import type { FindBar } from "./find-bar.js";
 import { GRID_EXIT_HINT } from "./focus-exit.js";
-import { stepFontSizePx, stepNumberFormatDecimals } from "./format-presets.js";
+import {
+  fontShorthandParts,
+  pixelsToPoints,
+  steppedFontSize,
+  stepNumberFormatDecimals,
+} from "./format-presets.js";
 import type { FreezeBars } from "./freeze-bars.js";
 import { GeometryLayoutController } from "./geometry-layout-controller.js";
+import { MAX_CELL_INDENT } from "./grid-constants.js";
 import {
   ZOOM_MIN,
   ZOOM_MAX,
@@ -149,6 +155,7 @@ import { type FitWidths, registerPivotFitHost } from "./pivot-fit.js";
 import { pivotRegion } from "./pivot-styles.js";
 import { pivotsInstalled, pivotUiOf, placedPivotAt } from "./pivot-ui.js";
 import { clonePivots, pivotOwner, uncomputedPivotResult, withoutSavedOutput } from "./pivot.js";
+import { PLAIN_LOOK } from "./plain-look.js";
 import {
   type PaintedCells,
   type PaintedView,
@@ -211,6 +218,7 @@ import {
   viewSortPatch,
 } from "./store/view-patches.js";
 import { StyleActions, type StyleActionsDeps } from "./style-actions.js";
+import { dataRanges } from "./style-borders.js";
 import { checkStylePart } from "./style-parts.js";
 import {
   beginGridTransactionAdmission,
@@ -220,7 +228,6 @@ import type { SheetwriteAddon } from "./types/addon.js";
 import type {
   CellHyperlink,
   CellScalar,
-  CellStyle,
   Column,
   ColumnFilter,
   ConditionalFormatRule,
@@ -281,11 +288,13 @@ import type {
   WorkbookSource,
 } from "./types/grid.js";
 import type { Notice, NoticeOptions, ProgressOptions, ProgressTask } from "./types/notice.js";
+import type { PaintedStyle } from "./types/painted-style.js";
 import type { PictureRef, SheetPicture } from "./types/picture.js";
 import type { PivotDefinition, PivotResultView, PivotSourceField } from "./types/pivot.js";
 import type { CellRenderer, FilterHeaderSpan, Renderer, Theme } from "./types/render.js";
 import type { SheetSlicer } from "./types/slicer.js";
 import type { Store, VisibleWindowView } from "./types/store.js";
+import type { Style } from "./types/style.js";
 import type { WorkbookTable } from "./types/table.js";
 import type {
   ApplyTransactionResult,
@@ -338,6 +347,8 @@ export function measureMaxElementHeight(
   if (!Number.isFinite(measured) || measured < 1_000_000) return MAX_ELEMENT_HEIGHT_FALLBACK;
   return Math.floor(measured) - MAX_ELEMENT_HEIGHT_MARGIN;
 }
+/** In CSS pixels, for a theme whose font names no size. */
+const DEFAULT_FONT_SIZE = 13;
 /** Interaction-tuning default: paint six row and visible-column positions past each viewport edge. */
 const DEFAULT_OVERSCAN = 6;
 /** How long the cells an undo or redo changed stay tinted, in milliseconds. */
@@ -427,13 +438,14 @@ function is_formatting_command(command: GridCommandName): boolean {
   );
 }
 
-function formatting_command_active(command: GridCommandName, look: CellStyle): boolean {
+function formatting_command_active(command: GridCommandName, look: PaintedStyle): boolean {
   switch (command) {
     case "bold":
     case "italic":
-    case "underline":
     case "strikethrough":
       return look[command] === true;
+    case "underline":
+      return Boolean(look.underline);
     case "alignLeft":
       return look.align === "left";
     case "alignCenter":
@@ -443,7 +455,7 @@ function formatting_command_active(command: GridCommandName, look: CellStyle): b
     case "alignTop":
       return look.verticalAlign === "top";
     case "alignMiddle":
-      return (look.verticalAlign ?? "middle") === "middle";
+      return look.verticalAlign === "middle";
     case "alignBottom":
       return look.verticalAlign === "bottom";
     case "wrap":
@@ -810,6 +822,7 @@ export class GridImpl implements Grid {
       this.read_windows.noteViewportMoved();
       this.schedule_render();
     },
+    reachColumn: (col) => void this.reach_column(col),
   });
   private base_theme: Theme;
   /**
@@ -924,12 +937,10 @@ export class GridImpl implements Grid {
   private dashboard_view: DashboardViewHook | null = null;
   /** Pre-change worksheet state retained for deterministic session fallback through remote batches. */
   private session_sheets: Array<{ id: SheetId; visibility?: SheetVisibility }> = [];
-  /**
-   * The columns each sheet shows: its own and the empty ones that fill the
-   * width. It never shrinks, so deleting a column keeps the sheet as wide. A
-   * sheet gets its entry when the grid first reads it.
-   */
-  private readonly virtual_column_targets = new Map<SheetId, number>();
+  /** How many columns a sheet keeps open, because the reader went to an empty one. */
+  private readonly reached_columns = new Map<SheetId, number>();
+  /** The host's width as last observed, so counting columns forces no layout. */
+  private host_width: number;
   /** Format Cells' preview of the selection while the dialog is open; nothing reaches the document. */
   private format_preview: PaintedWindowTransform | null = null;
   /**
@@ -1110,14 +1121,14 @@ export class GridImpl implements Grid {
     this.overscan = opts.overscan ?? DEFAULT_OVERSCAN;
     host.classList.add("sheetwrite");
     this.base_theme = { ...DEFAULT_THEME, ...resolveThemeFromCss(host), ...opts.theme };
-
+    this.host_width = host.clientWidth;
     this.active_sheet = resolveActiveSheet(workbook.sheets, opts.workbook.activeSheet);
 
     this.session_sheets = workbook.sheets.map(({ id, visibility }) => ({ id, visibility }));
+    this.zoom = this.view_states.savedZoom(this.active_sheet);
     this.displayed_hidden_rows = new Set(this.sheet().hiddenRows);
     this.displayed_has_view = this.loadable?.hasView(this.active_sheet) ?? false;
     this.content_theme = withWorkbookFont(this.base_theme, this.store.getWorkbook().defaultFont);
-    this.zoom = this.view_states.savedZoom(this.active_sheet);
     this.row_selection_option = opts.rowSelection;
     this.has_protection_resolver = opts.protectionResolver !== undefined;
     this.theme = this.with_adaptive_gutter(
@@ -1356,7 +1367,6 @@ export class GridImpl implements Grid {
       activeSheet: () => this.active_sheet,
       sheet: () => this.sheet(),
       readOnly: () => this.read_only,
-      theme: () => this.theme,
       merges: () => this.sheet().merges ?? [],
       anchorCell: (row, col) => this.anchor_cell(row, col),
       toDataRow: (view_row) => this.to_data_row(view_row),
@@ -1373,6 +1383,7 @@ export class GridImpl implements Grid {
         this.dialogs.next().add(close);
       },
       icons: () => this.config?.icons,
+      lookOf: (style) => storeEngine(this.store)?.lookOf(style) ?? PLAIN_LOOK,
     };
     registerDialogHost(this, this.dialog_host, (title, message) => this.alert(title, message));
     registerDialogCode(this, {
@@ -2094,7 +2105,8 @@ export class GridImpl implements Grid {
 
     if (effects & (REBUILD_ROWS | RECONCILE_VIEW)) this.rebuild_index();
     else if (effects & RESIZE_ROWS) this.resize_rows(event.transaction.patches);
-    if (effects & REBUILD_COLUMNS) this.rebuild_column_index();
+    // More rows can widen the row numbers, so the columns have less room.
+    if (effects & (REBUILD_COLUMNS | REBUILD_ROWS)) this.rebuild_column_index();
     if (effects & (REBUILD_COLUMNS | APPLY_LAYOUT)) this.apply_layout();
     if (effects & GEOMETRY_CHANGED) this.read_windows.invalidateData();
     this.search_controller.refreshAfterChange(
@@ -2474,20 +2486,47 @@ export class GridImpl implements Grid {
 
     const stored = this.store.getWorkbook().sheets.find((sheet) => sheet.id === id);
     if (!stored) throw unknownSheetError(id);
-    let target = this.virtual_column_targets.get(id);
-    if (target === undefined) {
-      target = Math.max(
-        stored.columns.length,
-        pad_target(this.host, this.min_columns, this.presentation),
-      );
-      this.virtual_column_targets.set(id, target);
-    }
-
+    const target = this.column_count(stored);
     const sheet =
       target > stored.columns.length ? { ...stored, columns: [...stored.columns] } : stored;
     if (sheet !== stored) append_pad_columns(sheet.columns, target);
     if (id === this.active_sheet) this.active_sheet_cache = sheet;
     return sheet;
+  }
+
+  /**
+   * How many columns `stored` shows: its own, `min_columns`, up to the reader's or the file's cell, and
+   * in a spreadsheet for the free width, with one past the edge; an exact fit does not scroll sideways.
+   */
+  private column_count(stored: Sheet): number {
+    const own = stored.columns.length;
+    const reached = this.reached_columns.get(stored.id) ?? (stored.activeCell?.col ?? -1) + 1;
+    const open = Math.max(own, this.min_columns ?? 0, reached);
+    if (this.presentation === "data-grid") return Math.max(own, this.min_columns ?? 0);
+    let free = this.host_width / this.zoom;
+    free -= adaptiveRowHeaderWidth(this.base_theme, stored.rowCount);
+    for (const column of stored.columns) {
+      if (free <= 0) return open;
+      if (column.visible !== false) free -= column.width;
+    }
+    return free <= 0 ? open : Math.max(open, own + Math.ceil(free / DEFAULT_COL_WIDTH) + 1);
+  }
+
+  /** Counts the active sheet's columns again and shows as many. */
+  private refill_columns(): void {
+    const shown = this.sheet().columns.length;
+    this.active_sheet_cache = null;
+    if (this.sheet().columns.length === shown) return;
+    this.rebuild_column_index();
+    this.apply_layout();
+    this.schedule_render();
+  }
+
+  /** Keeps the selected column open when a smaller width or zoom would no longer need it. */
+  private keep_selected_column(): void {
+    const selected = this.selection.focusCell?.col ?? 0;
+    const own = this.sheet_by_id(this.active_sheet)?.columns.length ?? 0;
+    if (selected >= own) this.reached_columns.set(this.active_sheet, selected + 1);
   }
 
   private sheet_by_id(id: SheetId): Sheet | null {
@@ -2892,6 +2931,7 @@ export class GridImpl implements Grid {
       merges: this.loadable?.hasView(this.active_sheet) ? [] : (sheet.merges ?? []),
 
       domRendererColumns: dom_renderer_columns,
+      headerLooks: storeEngine(this.store)?.headerLooks(sheet.id),
       rightToLeft: sheet.rightToLeft === true,
     };
     this.sync_direction();
@@ -3524,7 +3564,7 @@ export class GridImpl implements Grid {
     this.overlay_painter.setPresenceOverlays(overlays);
   }
 
-  styleRange(range: Range, style: Partial<CellStyle> | null): void {
+  styleRange(range: Range, style: Style | null): void {
     if (this.read_only) return;
 
     this.document.commit(
@@ -3872,12 +3912,11 @@ export class GridImpl implements Grid {
     const context = this.measurement_context();
     if (!context) return;
     const widths = new Float64Array(targets.length);
+    const header_looks = storeEngine(this.store)?.headerLooks(sheet_id);
     for (let index = 0; index < targets.length; index++) {
       const column = sheet.columns[targets[index]!]!;
-      context.font = fontFor(this.content_theme, {
-        ...column.headerStyle,
-        bold: column.headerStyle?.bold ?? true,
-      });
+      const look = header_looks?.[targets[index]!] ?? { bold: true };
+      context.font = fontFor(this.content_theme, look);
 
       widths[index] = context.measureText(column.header).width + CELL_TEXT_HORIZONTAL_PADDING;
     }
@@ -3966,18 +4005,7 @@ export class GridImpl implements Grid {
 
   setMinColumns(minColumns?: number): void {
     this.min_columns = minColumns;
-    const stored = this.store.getWorkbook().sheets.find((sheet) => sheet.id === this.active_sheet);
-    if (!stored) return;
-    const target = Math.max(
-      stored.columns.length,
-      pad_target(this.host, minColumns, this.presentation),
-    );
-    if (target === this.virtual_column_targets.get(this.active_sheet)) return;
-    this.virtual_column_targets.set(this.active_sheet, target);
-    this.active_sheet_cache = null;
-    this.rebuild_column_index();
-    this.apply_layout();
-    this.schedule_render();
+    this.refill_columns();
   }
 
   setOverscan(overscan?: number): void {
@@ -4205,11 +4233,8 @@ export class GridImpl implements Grid {
   getCellText(addr: CellAddress): string {
     const cell = this.store.getCell(addr);
     const column = this.sheet(addr.sheet).columns[addr.col];
-    return cellDisplayText(
-      cell.resolved,
-      cellLook(column, cell.style).numberFormat,
-      column?.numberLocale,
-    );
+    const { numberFormat: format } = shownLook(this.store, addr);
+    return cellDisplayText(cell.resolved, format, column?.numberLocale);
   }
 
   /**
@@ -4244,7 +4269,7 @@ export class GridImpl implements Grid {
   private cell_input_at(address: CellAddress, column: Column): CellInputSnapshot {
     const formula = this.loadable?.getFormula(address) ?? this.store.getFormula(address);
     const stored = this.store.getCell(address);
-    const { numberFormat: number_format } = cellLook(column, stored.style);
+    const { numberFormat: number_format } = shownLook(this.store, address);
     // The text the cell editor opens with, so the formula bar reads it back the same.
     const text =
       formula ?? stored.error ?? cellEditText(stored.resolved, number_format, column.numberLocale);
@@ -5085,7 +5110,7 @@ export class GridImpl implements Grid {
             this.find_bar = null;
           },
           activate: (workbook, active_sheet) => {
-            this.virtual_column_targets.clear();
+            this.reached_columns.clear();
             this.session_sheets = workbook.sheets.map(({ id, visibility }) => ({ id, visibility }));
 
             this.store_epoch += 1;
@@ -5133,6 +5158,7 @@ export class GridImpl implements Grid {
     view.top *= ratio;
     view.left *= ratio;
     this.geometry.paneVersion += 1;
+    this.keep_selected_column();
     this.zoom = next;
     this.view_states.zooms.set(this.active_sheet, next);
     this.apply_zoomed_theme();
@@ -5154,6 +5180,7 @@ export class GridImpl implements Grid {
    */
   private apply_zoomed_theme(): void {
     this.content_theme = withWorkbookFont(this.base_theme, this.store.getWorkbook().defaultFont);
+    this.active_sheet_cache = null;
     this.theme = this.with_adaptive_gutter(this.sheet().rowCount);
     this.renderer.setTheme(this.theme);
     this.dom_overlay.setTheme(this.theme);
@@ -5921,34 +5948,34 @@ export class GridImpl implements Grid {
   }
 
   private build_actions(): GridActions {
+    const default_font_size = (): number =>
+      pixelsToPoints(fontShorthandParts(this.content_theme.font).px ?? DEFAULT_FONT_SIZE);
+    const set_font_size = (size: number): void => this.style_actions.applyStyle({ font: { size } });
+
     return {
       toggleBold: () => this.style_actions.toggleStyle("bold"),
       toggleItalic: () => this.style_actions.toggleStyle("italic"),
       toggleUnderline: () => this.style_actions.toggleStyle("underline"),
       toggleStrikethrough: () => this.style_actions.toggleStyle("strikethrough"),
-      setAlign: (align) => this.style_actions.applyStyle({ align }),
-      setTextColor: (color) => this.style_actions.applyStyle({ color: color ?? undefined }),
+      setAlign: (align) => this.style_actions.applyStyle({ alignment: { horizontal: align } }),
+      setTextColor: (color) =>
+        this.style_actions.applyStyle({ font: { color: color ?? { automatic: true } } }),
       // Excel's Fill Color and No Fill replace a pattern or a gradient with the plain fill.
       setFillColor: (color) =>
-        this.style_actions.applyStyle({
-          backgroundColor: color ?? undefined,
-          patternStyle: undefined,
-          patternColor: undefined,
-          gradientFill: undefined,
-        }),
-      setFontFamily: (family) => this.style_actions.applyStyle({ fontFamily: family ?? undefined }),
-      setFontSize: (px) => this.style_actions.applyStyle({ fontSize: px ?? undefined }),
-      stepFontSize: (direction) => {
-        const default_font_size = 13;
-        const theme_font_size =
-          Number.parseFloat(/(\d+(?:\.\d+)?)px/.exec(this.content_theme.font)?.[1] ?? "") ||
-          default_font_size;
-        this.style_actions.applyStyle({
-          fontSize: stepFontSizePx(this.getFocusCellStyle().fontSize ?? theme_font_size, direction),
-        });
+        this.style_actions.applyStyle({ fill: color === null ? { none: true } : { solid: color } }),
+      // A cell always has a font, so the default one is written by its name and size.
+      setFontFamily: (family) => {
+        const name = family ?? fontShorthandParts(this.content_theme.font).family;
+        this.style_actions.applyStyle({ font: { name } });
       },
-      setVerticalAlign: (vertical_align) =>
-        this.style_actions.applyStyle({ verticalAlign: vertical_align }),
+      setFontSize: (size) => set_font_size(size ?? default_font_size()),
+      stepFontSize: (direction) => {
+        const pixels = this.getFocusCellStyle().fontSize;
+        const current = pixels === undefined ? default_font_size() : pixelsToPoints(pixels);
+        set_font_size(steppedFontSize(current, direction));
+      },
+      setVerticalAlign: (align) =>
+        this.style_actions.applyStyle({ alignment: { vertical: align } }),
       stepIndent: (direction) => {
         const { indent = 0, align } = this.getFocusCellStyle();
         const next = indent + direction;
@@ -5957,14 +5984,18 @@ export class GridImpl implements Grid {
         // Excel's Increase Indent keeps Right and Distributed (Indent) and
         // makes every other alignment Left (Indent).
         const keeps_align = direction < 0 || align === "right" || align === "distributed";
-        this.style_actions.applyStyle(
-          keeps_align ? { indent: next || undefined } : { indent: next, align: "left" },
-        );
+        this.style_actions.applyStyle({
+          alignment: keeps_align ? { indent: next } : { indent: next, horizontal: "left" },
+        });
       },
       setTextRotation: (rotation) =>
-        this.style_actions.applyStyle({ textRotation: rotation || undefined }),
-      toggleWrap: () => this.style_actions.applyStyle({ wrap: !this.getFocusCellStyle().wrap }),
-      setNumberFormat: (code) => this.style_actions.applyStyle({ numberFormat: code ?? undefined }),
+        this.style_actions.applyStyle({ alignment: { rotation: rotation ?? { degrees: 0 } } }),
+      toggleWrap: () =>
+        this.style_actions.applyStyle({ alignment: { wrapText: !this.getFocusCellStyle().wrap } }),
+      setNumberFormat: (code) =>
+        code === null
+          ? this.style_actions.restoreNumberFormats()
+          : this.style_actions.applyStyle({ numberFormat: { code } }),
       stepDecimals: (direction) => {
         const focus = this.selection.focusCell;
         if (!focus) return;
@@ -5983,7 +6014,7 @@ export class GridImpl implements Grid {
         );
         if (number_format === undefined) return;
 
-        this.style_actions.applyStyle({ numberFormat: number_format });
+        this.style_actions.applyStyle({ numberFormat: { code: number_format } });
       },
       setBorders: (preset) => this.style_actions.setBorders(preset),
       mergeAndCenter: (options) => this.merge_cells(true, options),
@@ -6199,17 +6230,15 @@ export class GridImpl implements Grid {
     };
   }
 
-  getFocusCellStyle(): CellStyle {
+  getFocusCellStyle(): PaintedStyle {
     const focus = this.selection.focusCell;
-    if (!focus) return {};
+    if (!focus) return PLAIN_LOOK;
     const anchor = this.anchor_cell(focus.row, focus.col);
-    const cell = this.store.getCell({
+    return shownLook(this.store, {
       sheet: this.active_sheet,
       row: this.to_data_row(anchor.row),
       col: anchor.col,
     });
-    const column = this.sheet().columns[anchor.col];
-    return cellLook(column, cell.style);
   }
 
   async summarizeSelection(signal?: AbortSignal): Promise<SelectionSummary | null> {
@@ -6418,9 +6447,7 @@ export class GridImpl implements Grid {
       return summary;
     }
 
-    const looks = new CellLooks();
-    const add = (style: CellStyle, column: Column): void => {
-      const look = looks.of(column, style);
+    const add = (look: PaintedStyle): void => {
       for (const command of COMMAND_STATE_ACTIVITY_COMMANDS) {
         const bit = formatting_command_active(command, look) ? ACTIVITY_ON : ACTIVITY_OFF;
         summary[command] = (summary[command] ?? 0) | bit;
@@ -6439,32 +6466,21 @@ export class GridImpl implements Grid {
           const column = columns[first]!;
           let end = first;
           while (end < last_col && columnsLookAlike(columns[end + 1]!, column)) end++;
-          for (const style of engine.rangeStyles(sheet, rect.r0, first, rect.r1, end)) {
-            add(style, column);
-          }
+          engine.rangeLooks(sheet, rect.r0, first, rect.r1, end).forEach(add);
           first = end + 1;
         }
       }
       return summary;
     }
 
-    const coordinates: Array<{ row: number; col: number }> = [];
     for (const rect of rects) {
       const last_col = Math.min(rect.c1, columns.length - 1);
-      for (let row = rect.r0; row <= rect.r1; row++) {
-        const data_row = this.to_data_row(row);
-        for (let col = rect.c0; col <= last_col; col++) coordinates.push({ row: data_row, col });
+      const cols = Array.from({ length: last_col - rect.c0 + 1 }, (_, index) => rect.c0 + index);
+      for (const { start, end } of dataRanges(this.style_deps, rect)) {
+        const rows = { start: start.row, end: end.row + 1 };
+        const { styles, styleIds: places } = readDataWindow(this.store, sheet, rows, cols);
+        for (const place of new Set(places)) add(styles[place] ?? PLAIN_LOOK);
       }
-    }
-    // Custom stores without an engine retain their single-cell read contract.
-    const cells = engine
-      ? engine.captureResolvedCells(sheet, coordinates)
-      : coordinates.map(({ row, col }) => this.store.getCell({ sheet, row, col }));
-
-    for (const [index, coordinate] of coordinates.entries()) {
-      const cell = cells[index];
-      const column = columns[coordinate.col];
-      if (cell && column) add(cell.style, column);
     }
 
     return summary;
@@ -6725,18 +6741,13 @@ export class GridImpl implements Grid {
   }
 
   /**
-   * Whether column `col` of the active sheet exists, widening a spreadsheet
-   * to reach it: any column up to Excel's XFD can hold a cell, also one the
-   * grid is too narrow to draw. A data grid's columns come from its data.
+   * Whether column `col` of the active sheet exists. A spreadsheet widens to reach any up to Excel's XFD.
    */
   private reach_column(col: number): boolean {
     if (this.sheet().columns[col]) return true;
     if (this.presentation === "data-grid" || col >= EXCEL_COLUMNS) return false;
-    this.virtual_column_targets.set(this.active_sheet, col + 1);
-    this.active_sheet_cache = null;
-    this.rebuild_column_index();
-    this.apply_layout();
-    this.schedule_render();
+    this.reached_columns.set(this.active_sheet, col + 1);
+    this.refill_columns();
     return true;
   }
 
@@ -6983,6 +6994,9 @@ export class GridImpl implements Grid {
     // A narrower grid can lower the panel's widest width, or make it cover the grid.
     this.place_panel();
     this.panel_width.resized();
+    this.host_width = this.host.clientWidth;
+    this.keep_selected_column();
+    this.refill_columns();
     this.read_windows.noteViewportMoved();
     this.sync_sizer();
     this.render();
@@ -7225,22 +7239,6 @@ function append_pad_columns(columns: Column[], target: number): void {
   }
 }
 
-/**
- * Columns needed to satisfy `min_columns` and, for a spreadsheet, to fill the
- * host width. A data grid's columns come from the data, so it adds empty
- * columns only when the host asks for them with `min_columns`.
- */
-function pad_target(
-  host: HTMLElement,
-  min_columns: number | undefined,
-  presentation: GridPresentation,
-): number {
-  if (presentation === "data-grid") return min_columns ?? 0;
-  const fill_width = host.clientWidth - DEFAULT_THEME.rowHeaderWidth;
-  const fill_cols = fill_width > 0 ? Math.ceil(fill_width / DEFAULT_COL_WIDTH) + 1 : 0;
-  return Math.max(min_columns ?? 0, fill_cols);
-}
-
 /** Whether `range` holds `addr`; ranges here are normalized. */
 function range_holds(range: Range, addr: CellAddress): boolean {
   return (
@@ -7291,8 +7289,7 @@ function annotates_sheet(patch: DocumentOp): boolean {
 }
 
 /**
- * The non-empty cell an auto-fit measures at `row` of a window, with its
- * column style under its own; null for an empty cell.
+ * The non-empty cell an auto-fit measures at `row` of a window; null for an empty cell.
  */
 function auto_fit_cell(
   sheet: Sheet,
@@ -7300,7 +7297,7 @@ function auto_fit_cell(
   row: number,
   column_index: number,
   col: number,
-): { value: CellScalar; style: CellStyle; column: Column } | null {
+): { value: CellScalar; style: PaintedStyle; column: Column } | null {
   const value_index = (row - view.rows.start) * view.cols.length + column_index;
   const value = view.values[value_index];
   if (value === null || value === undefined || value === "") return null;
@@ -7308,6 +7305,5 @@ function auto_fit_cell(
   const column = sheet.columns[col];
   if (!column) return null;
 
-  const cell_style = view.styles[view.styleIds[value_index] ?? 0] ?? EMPTY_STYLE;
-  return { value, style: cellLook(column, cell_style), column };
+  return { value, style: view.styles[view.styleIds[value_index] ?? 0] ?? PLAIN_LOOK, column };
 }

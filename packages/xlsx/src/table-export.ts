@@ -1,12 +1,12 @@
 import type {
   CellScalar,
-  CellStyle,
   Store,
+  Style,
   Workbook,
   XlsxTableExportBackend,
   XlsxWorkbookOptions,
 } from "@sheetwrite/core";
-import { CellLooks } from "@sheetwrite/core/codec";
+import { shownNumberFormat } from "@sheetwrite/core/codec";
 
 import { createCodecContext, xlsxFailure } from "./resources.js";
 import { projectedRows, projectTable, streamTable, writeTable } from "./table-stream.js";
@@ -15,8 +15,8 @@ import { projectedRows, projectTable, streamTable, writeTable } from "./table-st
 export interface XlsxModelCell {
   /** The cell's value; `null` for a cell that only carries a style or anchors a merge. */
   value: CellScalar;
-  /** Header cells carry the column's header style; other cells their column's cell style under their own. */
-  style?: CellStyle;
+  /** The cell's whole format, on header cells the column's header style. Absent on a plain cell. */
+  style?: Style;
   /** Excel number-format code, from the cell's style or else its column; never set on header cells. */
   numberFormat?: string;
   /** Columns a merge anchored at this cell spans, this one included; absent outside merges. */
@@ -56,7 +56,6 @@ export function buildXlsxModel(
   if (!projection) return null;
 
   const { sheet, columns, merges } = projection;
-  const looks = new CellLooks();
   const rows: (XlsxModelCell | null)[][] = [];
   for (const { row, cells } of projectedRows(projection, store, context)) {
     const output = new Array<XlsxModelCell | null>(columns.length).fill(null);
@@ -72,7 +71,7 @@ export function buildXlsxModel(
       }
 
       const column = sheet.columns[columns[cell.col] ?? -1];
-      const { numberFormat: number_format } = looks.of(column, style);
+      const number_format = shownNumberFormat(style ?? null, column);
       output[cell.col] = {
         value,
         ...(style ? { style } : {}),
@@ -86,7 +85,7 @@ export function buildXlsxModel(
   for (const merge of merges) {
     const row = rows[merge.r0];
     if (!row) continue;
-    const { numberFormat: number_format } = looks.of(sheet.columns[columns[merge.c0] ?? -1]);
+    const number_format = shownNumberFormat(null, sheet.columns[columns[merge.c0] ?? -1]);
     row[merge.c0] = {
       ...(row[merge.c0] ?? {
         value: null,

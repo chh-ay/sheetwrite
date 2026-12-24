@@ -4,6 +4,7 @@
 //! A name whose contract is the same as its newer function evaluates with
 //! that function. The other names keep their own argument order or tail.
 
+use super::super::almost_whole::almost_whole;
 use super::super::functions::ensure;
 use super::super::functions::{apply_func, require_arity, FuncAccumulator};
 use super::super::lift::ValueArgs;
@@ -181,7 +182,7 @@ fn student_tails(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 3, 3)?;
     let point = number_arg(values, 0, None)?;
     let degrees = degrees_arg(values, 1)?;
-    let tails = number_arg(values, 2, None)?.trunc();
+    let tails = almost_whole(number_arg(values, 2, None)?);
 
     ensure(point >= 0.0)?;
     ensure(tails == ONE_TAIL || tails == TWO_TAILS)?;

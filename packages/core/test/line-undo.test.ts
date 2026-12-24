@@ -350,7 +350,7 @@ test("random edits: undo gives the document before, redo the one after", () => {
           op: "set",
           addr: at(sheet.id, row, col),
           value: { kind: "literal", value: random(9) },
-          style: { bold: true },
+          style: { font: { bold: true } },
         },
         deleteRows(sheet.id, row, 1 + random(Math.min(4, rows - row))),
         deleteColumns(sheet.id, col, 1 + random(Math.min(2, columns - col))),

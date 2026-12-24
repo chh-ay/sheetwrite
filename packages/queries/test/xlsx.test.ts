@@ -42,7 +42,7 @@ const ROWS = [
 /** One sheet with the Sales table in A1:B3, and `queries` saved in the workbook. */
 function snapshot(queries: SavedQuery[] = [sales]): WorkbookSnapshot {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: "s1", ...(queries.length ? { queries } : {}) },
     sheets: [
       {

@@ -20,6 +20,7 @@ import type {
   SheetId,
   WorkbookSnapshot,
   XlsxWorkbookWarning,
+  Style,
 } from "@sheetwrite/core";
 import {
   createGrid,
@@ -93,7 +94,12 @@ export interface Workbench {
 }
 
 /** Fill the "Highlight cell" menu item paints; readers expect Undo to remove it. */
-const HIGHLIGHT_FILL = "#d946ef4d";
+const HIGHLIGHT_FILL = "#f4c7fa";
+
+function is_highlighted(style: Style | null | undefined): boolean {
+  const fill = style?.fill;
+  return fill !== undefined && "solid" in fill && fill.solid === HIGHLIGHT_FILL;
+}
 
 function cell_range(cell: CellAddress): Range {
   return { sheet: cell.sheet, start: { row: cell.row, col: cell.col }, end: cell };
@@ -105,11 +111,11 @@ function cell_range(cell: CellAddress): Range {
  * cell's other formatting in the same transaction.
  */
 function set_highlight(grid: Grid, cell: CellAddress, on: boolean): void {
-  const { backgroundColor: _previous_fill, ...other_style } = grid.store.getCell(cell).style;
+  const { fill: _previous_fill, ...other_style } = grid.store.getCell(cell).style ?? {};
   const range = cell_range(cell);
   grid.applyTransaction({
     patches: on
-      ? [{ op: "setRangeStyle", range, style: { backgroundColor: HIGHLIGHT_FILL } }]
+      ? [{ op: "setRangeStyle", range, style: { fill: { solid: HIGHLIGHT_FILL } } }]
       : [
           { op: "setRangeStyle", range, style: null },
           { op: "setRangeStyle", range, style: other_style },
@@ -122,8 +128,7 @@ function workbench_grid_config(events: WorkbenchEvents, grid: () => Grid | null)
     toolbar: false,
     contextMenu: (context) => {
       const cell = context.cell;
-      const highlighted =
-        cell !== null && grid()?.store.getCell(cell).style.backgroundColor === HIGHLIGHT_FILL;
+      const highlighted = cell !== null && is_highlighted(grid()?.store.getCell(cell).style);
       return [
         { id: "copy", action: "copy", label: "Copy value", shortcut: "copy" },
         { action: "separator" },

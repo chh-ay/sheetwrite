@@ -1,7 +1,11 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use sheetwrite_document::Change;
+use sheetwrite_base::{Axis, LineShift, Lines, Shift};
+use sheetwrite_document::{
+    from_json, Change, DocumentObject, ObjectChange, ObjectChanges, ObjectId, ObjectKey,
+    ObjectScope, ObjectType, SheetId,
+};
 
 use crate::eval::custom::CustomFunction;
 use crate::store::edits::made_changes::tests::{
@@ -183,6 +187,115 @@ fn typed_values_and_spills_over_them_are_the_same_after_taking_back() {
             assert_eq!(after, expected, "next edit after story {seed}");
         }
     }
+}
+
+/// A merge that comes or goes among the spills, or rows that move both.
+fn change_of_merges_near_spills(random: &mut Random) -> Change {
+    let id = format!("m{}", random.below(3));
+    let scope = ObjectScope::Sheet(SheetId::new("s1").unwrap());
+    let change = match random.below(6) {
+        0..=2 => return change_near_spills(random),
+        3 => {
+            let first = u32::try_from(random.below(5)).unwrap();
+            let lines = Lines::new(Axis::Row, first, 1).unwrap();
+            let shift = [LineShift::Insert(lines), LineShift::Remove(lines)][random.below(2)];
+            return Change::Shift {
+                sheet: SheetId::new("s1").unwrap(),
+                shift: Shift::Lines(shift),
+            };
+        }
+        4 => ObjectChange::Remove(ObjectKey {
+            scope,
+            object_type: ObjectType::Merge,
+            id: ObjectId::new(&id).unwrap(),
+        }),
+        _ => {
+            let (row, column) = (1 + random.below(5), random.below(COLUMNS - 1));
+            let [left, right] = [column, column + 1].map(|at| ["A", "B", "C", "D", "E", "F"][at]);
+            let json = format!(r#"{{"id":"{id}","area":"{left}{row}:{right}{row}"}}"#);
+            ObjectChange::Put {
+                scope,
+                object: DocumentObject::Merge(from_json(&json).unwrap()),
+            }
+        }
+    };
+
+    Change::Document(ObjectChanges::new(vec![change]).unwrap().into())
+}
+
+#[test]
+fn merges_that_stop_spills_are_the_same_after_taking_back_and_after_undo() {
+    let blocked = |store: &CellStore| {
+        let shown = seen(store);
+        shown.iter().filter(|cell| cell.contains("#SPILL!")).count()
+    };
+    let (mut stopped, mut freed) = (0, 0);
+
+    for seed in 1..=STORIES * 5 {
+        let start = || {
+            let mut random = Random(seed);
+            let mut store = store_of_story(seed);
+            store.set_sheet_name(0, "s1", "Data");
+            for _ in 0..8 {
+                let change = change_of_merges_near_spills(&mut random);
+                let _is_refused = store.make_changes(&[change]).is_err();
+            }
+            // A merge that the spills there haven't met yet: nothing is calculated.
+            if seed.is_multiple_of(2) {
+                let area = ["A2:B2", "B2:C2", "C3:D3"][random.below(3)];
+                let put = format!(r#"{{"id":"waiting","area":"{area}"}}"#);
+                let change = format!(r#"[{{"type":"merge","sheetId":"s1","put":{put}}}]"#);
+                let _answer = store.change_objects(&change);
+            }
+            (store, random)
+        };
+        let (mut tried, mut random) = start();
+        let (mut untouched, _) = start();
+        let before = whole_store(&tried);
+        assert_eq!(whole_store(&untouched), before, "same start in {seed}");
+
+        let mut steps = tried.changes_in_steps();
+        for _ in 0..=random.below(6) {
+            let blocked_before = blocked(steps.calculated_store());
+            let change = change_of_merges_near_spills(&mut random);
+            let is_of_merges = matches!(change, Change::Document(_));
+            let is_made = steps.make(&[change]).is_ok();
+            let blocked_after = blocked(steps.calculated_store());
+            if is_made && is_of_merges {
+                stopped += usize::from(blocked_after > blocked_before);
+                freed += usize::from(blocked_after < blocked_before);
+            }
+        }
+        steps.take_back();
+        assert_eq!(whole_store(&tried), before, "taken back in story {seed}");
+
+        for each in [&mut tried, &mut untouched] {
+            each.recompute_changed();
+        }
+        let (after, expected) = (whole_store(&tried), whole_store(&untouched));
+        assert_eq!(after, expected, "the waiting merge in story {seed}");
+
+        for number in 1..=3 {
+            let next = [change_of_merges_near_spills(&mut random)];
+            let shown_before = seen(&tried);
+            let made = [&mut tried, &mut untouched].map(|each| each.make_changes(&next).ok());
+            let (after, expected) = (whole_store(&tried), whole_store(&untouched));
+            assert_eq!(after, expected, "edit {number} after story {seed}");
+
+            if let [Some(made), _] = made {
+                let shown = seen(&tried);
+                let redo = tried.make_changes(made.undo.changes()).unwrap().undo;
+                assert_eq!(seen(&tried), shown_before, "undo in story {seed}");
+                tried.make_changes(redo.changes()).unwrap();
+                assert_eq!(seen(&tried), shown, "redo in story {seed}");
+                // From here on, the revisions of the two differ.
+                break;
+            }
+        }
+    }
+
+    assert!(stopped > 100, "merges stop spills: {stopped}");
+    assert!(freed > 50, "and let them go again: {freed}");
 }
 
 #[test]

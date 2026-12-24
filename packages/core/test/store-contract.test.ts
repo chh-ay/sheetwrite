@@ -41,7 +41,7 @@ function run_facade_contract(restore_block: boolean): void {
       [1, "=A3*2"],
       [2, "=B3"],
     ],
-    styleTable: [{ bold: true }],
+    styleTable: [{ font: { bold: true } }],
     styleIds: [0, 0, 0],
   };
   const patches: DocumentOp[] = [
@@ -49,7 +49,7 @@ function run_facade_contract(restore_block: boolean): void {
       op: "set",
       addr: { sheet: "s1", row: 0, col: 0 },
       value: { kind: "literal", value: 2 },
-      style: { bold: true },
+      style: { font: { bold: true } },
     },
     {
       op: "setRange",
@@ -65,7 +65,7 @@ function run_facade_contract(restore_block: boolean): void {
     {
       op: "setRangeStyle",
       range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 2, col: 2 } },
-      style: { italic: true },
+      style: { font: { italic: true } },
     },
   ];
   const transaction = { epoch: 0, patches };
@@ -100,12 +100,10 @@ function run_facade_contract(restore_block: boolean): void {
   expect(store.getFormula({ sheet: "s1", row: 2, col: 1 })).toBe("=A3*2");
   expect(store.getFormula({ sheet: "s1", row: 2, col: 2 })).toBe("=B3");
   expect(store.getCell({ sheet: "s1", row: 0, col: 0 }).style).toMatchObject({
-    bold: true,
-    italic: true,
+    font: { bold: true, italic: true },
   });
   expect(store.getCell({ sheet: "s1", row: 2, col: 0 }).style).toMatchObject({
-    bold: true,
-    italic: true,
+    font: { bold: true, italic: true },
   });
 
   // A denied edit and an empty transaction reach no listener.

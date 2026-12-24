@@ -149,6 +149,8 @@ impl CellStore {
             let checked = self.cell_write(change);
             debug_assert!(checked.is_ok(), "the change was made on this sheet");
             if let Ok(write) = checked {
+                // A move rewrites formulas on other sheets, whose results nobody noted.
+                self.note_results_in(&write);
                 self.write_cells(&write);
             }
         }
@@ -157,21 +159,21 @@ impl CellStore {
     /// A write drops the result of a formula in its cells.
     pub(super) fn note_results_of(&mut self, checked: &CheckedChanges<'_>) {
         for write in &checked.writes {
-            let places: Vec<Place> = match write.cells {
-                WrittenCells::Block(area, _) | WrittenCells::Cleared(area) => {
-                    cells_of(area).collect()
-                }
-                WrittenCells::Scattered(cells) => {
-                    cells.places().iter().copied().map(place).collect()
-                }
-                WrittenCells::Styles(_) => Vec::new(),
-            };
+            self.note_results_in(write);
+        }
+    }
 
-            let cells = &mut self.sheets[write.sheet].cells;
-            for (row, column) in places {
-                let index = cells.index(usize_from_u32(row), usize_from_u32(column));
-                cells.note_result(index);
-            }
+    fn note_results_in(&mut self, write: &CellWrite<'_>) {
+        let places: Vec<Place> = match write.cells {
+            WrittenCells::Block(area, _) | WrittenCells::Cleared(area) => cells_of(area).collect(),
+            WrittenCells::Scattered(cells) => cells.places().iter().copied().map(place).collect(),
+            WrittenCells::Styles(_) => Vec::new(),
+        };
+
+        let cells = &mut self.sheets[write.sheet].cells;
+        for (row, column) in places {
+            let index = cells.index(usize_from_u32(row), usize_from_u32(column));
+            cells.note_result(index);
         }
     }
 

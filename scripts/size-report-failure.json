@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 2,
+  "tool": {
+    "name": "sheetwrite-delivery-size",
+    "version": "2.0.0"
+  },
+  "error": "Package file pattern matched nothing: dist/**/*.js",
+  "reproduction": "bun run size:report"
+}

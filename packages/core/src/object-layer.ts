@@ -1,6 +1,6 @@
 import { chartsInstalled, createChartRenderer } from "./chart-backend.js";
 import { CHART_KIND_LABELS } from "./chart-definition.js";
-import { h } from "./dom.js";
+import { h, wheelScale } from "./dom.js";
 import type { GeometryLayoutController } from "./geometry-layout-controller.js";
 import { iconNode } from "./icons/resolve.js";
 import { ChartTools, keepFieldButtonsShown } from "./object-tools.js";
@@ -36,8 +36,6 @@ const MIN_OBJECT_SIZE = 16;
 const DRAG_THRESHOLD = 3;
 /** Hidden data rows walked forward to find where a hidden anchor row collapses to. */
 const HIDDEN_ROW_WALK_LIMIT = 4_096;
-/** Pixels that one wheel "line" scrolls when the browser reports line deltas. */
-const WHEEL_LINE_PX = 16;
 /** Pixels that one wheel "page" scrolls when the browser reports page deltas. */
 const WHEEL_PAGE_PX = 400;
 
@@ -1047,15 +1045,13 @@ export class ObjectLayer {
   private readonly on_wheel = (event: WheelEvent): void => {
     // Objects sit outside the scroller, so a wheel over one would not scroll the cells.
     if (!(event.target instanceof Element) || !event.target.closest(".sheetwrite-object")) return;
-    const scale =
-      event.deltaMode === WheelEvent.DOM_DELTA_LINE
-        ? WHEEL_LINE_PX
-        : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
-          ? WHEEL_PAGE_PX
-          : 1;
-    event.preventDefault();
-    this.options.scroller.scrollTop += event.deltaY * scale;
-    this.options.scroller.scrollLeft += event.deltaX * scale;
+    const scale = wheelScale(event, WHEEL_PAGE_PX);
+    const { scroller } = this.options;
+    const { scrollTop: top, scrollLeft: left } = scroller;
+    scroller.scrollTop += event.deltaY * scale;
+    scroller.scrollLeft += event.deltaX * scale;
+    // Where the cells end, the wheel goes on to the page, as it does over the cells.
+    if (scroller.scrollTop !== top || scroller.scrollLeft !== left) event.preventDefault();
   };
 
   private on_object_pointer_down(event: PointerEvent, entry: ObjectEntry): void {

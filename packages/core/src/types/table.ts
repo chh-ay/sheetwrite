@@ -1,5 +1,6 @@
-import type { CellStyle, ColumnFilter } from "./cell.js";
+import type { ColumnFilter } from "./cell.js";
 import type { Range } from "./coordinates.js";
+import type { Style } from "./style.js";
 
 /** Stable identity for a workbook table. Names may change; IDs never do. */
 export type WorkbookTableId = string;
@@ -20,7 +21,7 @@ export interface WorkbookTableXmlElement {
   /** Child elements, in document order. */
   children: WorkbookTableXmlElement[];
   /** Style behind a color filter/sort rule; dxfId is regenerated on export. */
-  differentialStyle?: CellStyle;
+  differentialStyle?: Style;
 }
 
 /** Aggregate Excel offers for a totals-row cell. */
