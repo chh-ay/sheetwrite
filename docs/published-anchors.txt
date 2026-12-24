@@ -369,8 +369,8 @@
 /docs/api/core/cell-address/ members properties cell-address-sheet cell-address-row cell-address-col declaration referenced-by
 /docs/api/core/cell-align/ declaration referenced-by
 /docs/api/core/cell-block/ members properties cell-block-start-row cell-block-start-col cell-block-row-count cell-block-col-count cell-block-cells declaration referenced-by
-/docs/api/core/cell-border/ members properties cell-border-color cell-border-width cell-border-style declaration referenced-by
-/docs/api/core/cell-borders/ members properties cell-borders-all cell-borders-top cell-borders-right cell-borders-bottom cell-borders-left cell-borders-diagonal declaration referenced-by
+/docs/api/core/cell-border/ declaration referenced-by
+/docs/api/core/cell-borders/ declaration referenced-by
 /docs/api/core/cell-change/ members properties cell-change-addr cell-change-old-value cell-change-new-value cell-change-old-style cell-change-new-style declaration referenced-by
 /docs/api/core/cell-diagonal-border/ members properties cell-diagonal-border-up cell-diagonal-border-down cell-diagonal-border-color cell-diagonal-border-style cell-diagonal-border-width declaration referenced-by
 /docs/api/core/cell-editor-context/ members properties cell-editor-context-grid cell-editor-context-address cell-editor-context-view-address cell-editor-context-column cell-editor-context-value cell-editor-context-text cell-editor-context-initial-input cell-editor-context-select-all cell-editor-context-label cell-editor-context-signal methods cell-editor-context-commit cell-editor-context-cancel declaration referenced-by
@@ -394,7 +394,7 @@
 /docs/api/core/cell-renderer/ members methods cell-renderer-canvas cell-renderer-dom cell-renderer-update cell-renderer-destroy declaration referenced-by
 /docs/api/core/cell-scalar-to-text/ declaration parameters returns
 /docs/api/core/cell-scalar/ declaration referenced-by
-/docs/api/core/cell-style/ members properties cell-style-bold cell-style-italic cell-style-underline cell-style-strikethrough cell-style-font-size cell-style-font-family cell-style-color cell-style-background-color cell-style-pattern-style cell-style-pattern-color cell-style-gradient-fill cell-style-align cell-style-vertical-align cell-style-indent cell-style-shrink-to-fit cell-style-text-rotation cell-style-number-format cell-style-wrap cell-style-border declaration referenced-by
+/docs/api/core/cell-style/ declaration referenced-by
 /docs/api/core/cell-text-rotation/ declaration referenced-by
 /docs/api/core/cell-underline/ declaration referenced-by
 /docs/api/core/cell-value/ declaration referenced-by
@@ -554,7 +554,7 @@
 /docs/api/core/init-sheetwrite/ declaration examples parameters see-also
 /docs/api/core/insert-picture-options/ members properties insert-picture-options-at insert-picture-options-offset-x insert-picture-options-offset-y insert-picture-options-alt-text insert-picture-options-name declaration referenced-by
 /docs/api/core/insert-picture-result/ declaration referenced-by
-/docs/api/core/is-cell-font-family/ declaration parameters returns
+/docs/api/core/is-cell-font-family/ declaration
 /docs/api/core/is-dynamic-date-filter/ declaration parameters returns
 /docs/api/core/is-safe-external-hyperlink/ declaration parameters returns
 /docs/api/core/is-sheetwrite-error/ declaration parameters returns

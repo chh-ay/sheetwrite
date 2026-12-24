@@ -26,6 +26,14 @@ export const MOVED_HEADINGS: Readonly<Record<string, Readonly<Record<string, str
       "/docs/concepts/documents-and-operations/#document-protocol-and-storage-transactions",
     "cell-values": "/docs/concepts/documents-and-operations/#cell-values",
   },
+  "/docs/features/formatting/styles/": {
+    cellstyle: "/docs/features/formatting/styles/#cell-styles",
+  },
+  "/docs/features/formatting/fonts-and-alignment/": {
+    "font-family-names": "/docs/features/formatting/fonts-and-alignment/#font-and-alignment-fields",
+    "vertical-alignment-in-xlsx-and-libreoffice":
+      "/docs/features/formatting/fonts-and-alignment/#in-xlsx-files",
+  },
   "/docs/import-export/xlsx-import/": {
     "choose-an-import-contract": "/docs/import-export/xlsx-import/#choose-how-to-import",
   },

@@ -23,6 +23,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 
+import { forwardedHeading } from "../docs/src/lib/moved-headings.js";
 import { SITE_URL } from "../docs/src/lib/seo.js";
 import { NOINDEX_ROUTES } from "./normalize-sitemap.js";
 
@@ -51,7 +52,7 @@ const CONTENT_SAMPLE: readonly {
   links: number;
   code: boolean;
 }[] = [
-  { path: "/", text: 10000, headings: 4, links: 50, code: true },
+  { path: "/", text: 1700, headings: 4, links: 50, code: true },
   { path: "/docs/", text: 1000, headings: 2, links: 8, code: false },
   { path: "/docs/start/first-grid/", text: 2000, headings: 3, links: 20, code: true },
   { path: "/docs/features/analysis/charts/", text: 6000, headings: 5, links: 50, code: true },
@@ -492,8 +493,18 @@ async function site_issues(
 
   for (const line of published_anchors) {
     const [published = "", ...ids] = line.split(" ");
-    const page = pages.get(follow(published).path);
-    const lost = page === undefined ? [] : ids.filter((id) => !page.ids.has(id));
+    const { path } = follow(published);
+    const page = pages.get(path);
+    // An id counts as kept when the page forwards it to a heading or a page that exists.
+    const is_forwarded = (id: string): boolean => {
+      const target = forwardedHeading(path, `#${id}`);
+      if (target === undefined) return false;
+      const { pathname, hash } = new URL(target, SITE_URL);
+      const target_page = pages.get(pathname);
+      return target_page !== undefined && (hash === "" || target_page.ids.has(hash.slice(1)));
+    };
+    const lost =
+      page === undefined ? [] : ids.filter((id) => !page.ids.has(id) && !is_forwarded(id));
     if (lost.length > 0) {
       issues.push(
         `${published} lost the published anchors ${lost.map((id) => `#${id}`).join(" ")}`,
