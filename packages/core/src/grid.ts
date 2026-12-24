@@ -6479,6 +6479,37 @@ export class GridImpl implements Grid {
     return () => this.listeners[evt].delete(fn);
   }
 
+  /**
+   * Keeps every event from now on, while the app can't listen yet, except the
+   * command state, which is only worked out for a listener. The result stops
+   * it and returns what sends the kept events to the listeners of that time.
+   */
+  recordEvents(): () => () => void {
+    const kept: (() => void)[] = [];
+    const record = <E extends keyof GridEvents>(evt: E): (() => void) =>
+      this.on(evt, (event) => {
+        kept.push(() => {
+          for (const listener of this.listeners[evt]) {
+            try {
+              listener(event);
+            } catch (error) {
+              // One listener that throws must not cost the app the later events.
+              reportError(error);
+            }
+          }
+        });
+      });
+    const names = Object.keys(this.listeners) as (keyof GridEvents)[];
+    const stops = names.filter((name) => name !== "command-state-change").map(record);
+
+    return () => {
+      for (const stop of stops) stop();
+      return () => {
+        for (const send of kept.splice(0)) send();
+      };
+    };
+  }
+
   refresh(): void {
     this.datasource_controller.retryFailed();
     this.render();

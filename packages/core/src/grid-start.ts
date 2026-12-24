@@ -9,7 +9,13 @@ import {
   onEngineFailure,
 } from "./engine.js";
 import { normalizeSheetwriteError } from "./errors.js";
-import { areAddonsInstalled, GridImpl, startPage, whenFirstFramePainted } from "./grid.js";
+import {
+  areAddonsInstalled,
+  GridImpl,
+  initSheetwrite,
+  startPage,
+  whenFirstFramePainted,
+} from "./grid.js";
 import { gridFromSnapshot } from "./persistence.js";
 import { isStore } from "./store/engine-registry.js";
 import type { CreateGridOptions, Grid } from "./types/grid.js";
@@ -19,14 +25,17 @@ const FIRST_PICTURE_LIMIT_MS = 1_000;
 
 /** What a caller does with a grid before the app has it. */
 export interface GridStartHooks {
-  /**
-   * Runs right after the grid is made and before anything else can happen to
-   * it, so that no event is missed. If the grid has to be made again, it runs
-   * for the new one too, and nothing more comes from the old one.
-   */
+  /** Runs right after the grid is made, and again for the new one if it has to be made again. */
   made?(grid: Grid): void;
   /** The grid's first picture is drawn, but the app can't have the grid yet. */
   paintedEarly?(): void;
+}
+
+/** A grid that is ready for the app. */
+export interface StartedGrid {
+  readonly grid: GridImpl;
+  /** Sends what happened during the start to the listeners the grid has now. */
+  sendEvents(): void;
 }
 
 /**
@@ -96,7 +105,6 @@ export function buildGrid(host: HTMLElement, options: CreateGridOptions): GridIm
  */
 function can_start_early(options: CreateGridOptions): boolean {
   if (
-    options.engine?.preload !== undefined ||
     options.datasource !== undefined ||
     options.renderers !== undefined ||
     options.protectionResolver !== undefined ||
@@ -155,7 +163,10 @@ async function shown(grid: Grid, painted: (() => void) | undefined): Promise<voi
  * @see GridOptions
  */
 export async function createGrid(host: HTMLElement, options: CreateGridOptions): Promise<Grid> {
-  return await startGrid(host, options);
+  const { grid, sendEvents: send_events } = await startGrid(host, options);
+  // The code after the app's `await` runs first, so its listeners hear these events too.
+  setTimeout(send_events);
+  return grid;
 }
 
 /**
@@ -167,18 +178,23 @@ export async function startGrid(
   host: HTMLElement,
   options: CreateGridOptions,
   hooks: GridStartHooks = {},
-): Promise<GridImpl> {
+): Promise<StartedGrid> {
   const { signal, engine: { source, preload, addons } = {} } = options;
   signal?.throwIfAborted();
-  const start = (): Promise<void> => startPage({ source, addons, engine: { preload } });
+  const start = (): Promise<void> =>
+    preload === undefined
+      ? startPage({ source, addons })
+      : initSheetwrite({ source, addons, engine: { preload } });
 
   let grid: GridImpl | undefined;
   let input: EarlyInput | undefined;
   let changes: HostChanges | undefined;
+  let stop_recording: (() => () => void) | undefined;
   const make = (): GridImpl => {
     changes = new HostChanges(host);
     grid = buildGrid(host, options);
     changes.settle();
+    stop_recording = grid.recordEvents();
     hooks.made?.(grid);
     return grid;
   };
@@ -236,7 +252,9 @@ export async function startGrid(
     await Promise.race([complete_engine(), given_up.promise]);
     const started = grid ?? make();
     input?.release(started);
-    return started;
+    // A new grid tells its first events one microtask later.
+    await Promise.resolve();
+    return { grid: started, sendEvents: stop_recording?.() ?? (() => {}) };
   } catch (error) {
     input?.drop();
     unmake();

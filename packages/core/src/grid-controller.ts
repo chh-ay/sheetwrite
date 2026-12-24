@@ -104,9 +104,8 @@ export interface GridController {
  * adapters (and any plain host) share this single, drift-free implementation
  * instead of each re-deriving the same create → subscribe → teardown behavior.
  *
- * It starts the engine like {@link createGrid}. The handlers are attached when
- * the grid is made; what happens before the promise resolves reaches them, in
- * order, just before it does.
+ * It starts the engine like {@link createGrid}. What happens during the start
+ * reaches the handlers, in order, just before the promise resolves.
  *
  * ## Live handlers
  * `handlers` is held **by reference**, not copied. Every event reads the
@@ -137,15 +136,13 @@ export async function startGridController<Id extends RowBridgeId>(
   rowBridge?: RowBridge<Id>,
   paintedEarly?: () => void,
 ): Promise<GridController> {
-  let connection: GridConnection | undefined;
-  const grid = await startGrid(host, options, {
-    made: (made) => {
-      connection = connect(made, handlers, rowBridge);
-    },
+  const { grid, sendEvents: send_events } = await startGrid(host, options, {
+    // Input that waited is done before the grid is handed over, and the bridge needs its details.
+    made: (made) => capture_details(made, rowBridge),
     paintedEarly,
   });
-  const { controller, deliver } = connection ?? connect(grid, handlers, rowBridge);
-  deliver();
+  const controller = connect(grid, handlers, rowBridge);
+  send_events();
   return controller;
 }
 
@@ -156,33 +153,23 @@ export function buildGridController<Id extends RowBridgeId>(
   handlers: GridControllerHandlers<Id>,
   rowBridge?: RowBridge<Id>,
 ): GridController {
-  const { controller, deliver } = connect(buildGrid(host, options), handlers, rowBridge);
-  deliver();
-  return controller;
+  const grid = buildGrid(host, options);
+  capture_details(grid, rowBridge);
+  return connect(grid, handlers, rowBridge);
 }
 
-interface GridConnection {
-  readonly controller: GridController;
-  /** Hands over the events that waited; later ones go to the handlers at once. */
-  deliver(): void;
+function capture_details<Id extends RowBridgeId>(
+  grid: Grid,
+  bridge: RowBridge<Id> | undefined,
+): void {
+  grid.store.setDetailedChangeCapture?.(bridge !== undefined);
 }
 
 function connect<Id extends RowBridgeId>(
   grid: Grid,
   handlers: GridControllerHandlers<Id>,
   rowBridge: RowBridge<Id> | undefined,
-): GridConnection {
-  grid.store.setDetailedChangeCapture?.(rowBridge !== undefined);
-
-  /** Events of a grid that the app doesn't have yet; a grid that is made again drops them. */
-  let waiting: (() => void)[] | undefined = [];
-  const forward =
-    <Event>(handle: (event: Event) => void) =>
-    (event: Event): void => {
-      if (waiting) waiting.push(() => handle(event));
-      else handle(event);
-    };
-
+): GridController {
   // A command-state snapshot reads up to `COMMAND_STATE_CELL_LIMIT` selected
   // cells, so the grid must only compute one while a host handler can consume
   // it. Presence is read from `handlers` at each point that runs just before an
@@ -191,7 +178,7 @@ function connect<Id extends RowBridgeId>(
   let destroyed = false;
   let command_state_unsubscribe: (() => void) | undefined;
   const sync_command_state_subscription = (): void => {
-    if (destroyed || waiting) return;
+    if (destroyed) return;
     const wanted = handlers.onCommandStateChange !== undefined;
     if (wanted === (command_state_unsubscribe !== undefined)) return;
     if (!wanted) {
@@ -226,83 +213,37 @@ function connect<Id extends RowBridgeId>(
   // Each closure reads `handlers.*` lazily, so mutating a field on the passed
   // handlers object takes effect on the next event without resubscribing.
   const unsubscribes: Array<() => void> = [
-    grid.on(
-      "change",
-      forward((event) => {
-        sync_command_state_subscription();
-        handlers.onGridChange?.(event);
-        const projection = rowBridge?.project(event);
-        if (projection) handlers.onRowDelta?.(projection);
-        // A host callback may add or drop the handler just before the queued
-        // command-state emission, so reconcile again after calling it.
-        sync_command_state_subscription();
-      }),
-    ),
-    grid.on(
-      "selection",
-      forward((event) => {
-        sync_command_state_subscription();
-        handlers.onSelectionChange?.(event.selection);
-        sync_command_state_subscription();
-      }),
-    ),
-    grid.on(
-      "scroll",
-      forward((event) => handlers.onViewportChange?.(event)),
-    ),
-    grid.on(
-      "edit-begin",
-      forward((event) => handlers.onEditBegin?.(event)),
-    ),
-    grid.on(
-      "edit-commit",
-      forward((event) => handlers.onEditCommit?.(event)),
-    ),
-    grid.on(
-      "search",
-      forward((result) => handlers.onSearch?.(result)),
-    ),
-    grid.on(
-      "active-sheet",
-      forward((event) => handlers.onActiveSheetChange?.(event)),
-    ),
-    grid.on(
-      "mutation-rejected",
-      forward((event) => handlers.onMutationRejected?.(event)),
-    ),
-    grid.on(
-      "renderer-fallback",
-      forward((event) => handlers.onRendererFallback?.(event)),
-    ),
-    grid.on(
-      "datasource-error",
-      forward((event) => handlers.onDatasourceError?.(event)),
-    ),
-    grid.on(
-      "data-problem",
-      forward((problem) => handlers.onDataProblem?.(problem)),
-    ),
-    grid.on(
-      "loading-change",
-      forward((event) => handlers.onLoadingChange?.(event)),
-    ),
-    grid.on(
-      "export-error",
-      forward((event) => handlers.onExportError?.(event)),
-    ),
-    grid.on(
-      "key-bindings-change",
-      forward((event) => handlers.onKeyBindingsChange?.(event)),
-    ),
-    grid.on(
-      "custom-lists-change",
-      forward((event) => handlers.onCustomListsChange?.(event)),
-    ),
-    grid.on(
-      "row-selection-change",
-      forward((event) => handlers.onRowSelectionChange?.(event)),
-    ),
+    grid.on("change", (event) => {
+      sync_command_state_subscription();
+      handlers.onGridChange?.(event);
+      const projection = rowBridge?.project(event);
+      if (projection) handlers.onRowDelta?.(projection);
+      // A host callback may add or drop the handler just before the queued
+      // command-state emission, so reconcile again after calling it.
+      sync_command_state_subscription();
+    }),
+    grid.on("selection", (event) => {
+      sync_command_state_subscription();
+      handlers.onSelectionChange?.(event.selection);
+      sync_command_state_subscription();
+    }),
+    grid.on("scroll", (event) => handlers.onViewportChange?.(event)),
+    grid.on("edit-begin", (event) => handlers.onEditBegin?.(event)),
+    grid.on("edit-commit", (event) => handlers.onEditCommit?.(event)),
+    grid.on("search", (result) => handlers.onSearch?.(result)),
+    grid.on("active-sheet", (event) => handlers.onActiveSheetChange?.(event)),
+    grid.on("mutation-rejected", (event) => handlers.onMutationRejected?.(event)),
+    grid.on("renderer-fallback", (event) => handlers.onRendererFallback?.(event)),
+    grid.on("datasource-error", (event) => handlers.onDatasourceError?.(event)),
+    grid.on("data-problem", (problem) => handlers.onDataProblem?.(problem)),
+    grid.on("loading-change", (event) => handlers.onLoadingChange?.(event)),
+    grid.on("export-error", (event) => handlers.onExportError?.(event)),
+    grid.on("key-bindings-change", (event) => handlers.onKeyBindingsChange?.(event)),
+    grid.on("custom-lists-change", (event) => handlers.onCustomListsChange?.(event)),
+    grid.on("row-selection-change", (event) => handlers.onRowSelectionChange?.(event)),
   ];
+
+  sync_command_state_subscription();
 
   const destroy = (): void => {
     if (destroyed) return;
@@ -317,7 +258,7 @@ function connect<Id extends RowBridgeId>(
     grid.destroy();
   };
 
-  const controller: GridController = {
+  return {
     grid,
 
     setTheme(theme) {
@@ -339,22 +280,5 @@ function connect<Id extends RowBridgeId>(
     },
 
     destroy,
-  };
-
-  return {
-    controller,
-    deliver() {
-      const events = waiting ?? [];
-      waiting = undefined;
-      sync_command_state_subscription();
-      for (const handle of events) {
-        try {
-          handle();
-        } catch (error) {
-          // One handler that throws must not cost the app the later events, or the grid.
-          reportError(error);
-        }
-      }
-    },
   };
 }
