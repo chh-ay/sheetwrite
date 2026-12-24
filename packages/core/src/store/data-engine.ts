@@ -781,12 +781,7 @@ export class StoreDataEngine {
         }
 
         this.sheets.bind(sheet.id, handle);
-        if (
-          (sheet.merges?.length ?? 0) > 0 ||
-          (sheet.protectedRanges?.length ?? 0) > 0 ||
-          (sheet.validationRules?.length ?? 0) > 0
-        )
-          this.sync_spill_blockers(sheet);
+        if (sheet.validationRules?.length) this.sync_spill_blockers(sheet);
         if ((sheet.hiddenRows?.size ?? 0) > 0 || sheet.rowGroups?.some((group) => group.collapsed))
           this.view.queueHiddenRows(sheet.id);
       }
@@ -1010,18 +1005,9 @@ export class StoreDataEngine {
     );
   }
 
+  /** The engine has the merges and protected ranges, which a spill can't cover either. */
   private sync_spill_blockers(sheet: Sheet): void {
-    const merges = sheet.merges ?? [];
-    const protected_bounds = rangeBounds(sheet.protectedRanges ?? []);
-    const rule_bounds = rangeBounds(sheet.validationRules ?? []);
-    const bounds = new Uint32Array(
-      merges.length * 4 + protected_bounds.length + rule_bounds.length,
-    );
-    merges.forEach((merge, index) =>
-      bounds.set([merge.r0, merge.c0, merge.r1, merge.c1], index * 4),
-    );
-    bounds.set(protected_bounds, merges.length * 4);
-    bounds.set(rule_bounds, merges.length * 4 + protected_bounds.length);
+    const bounds = rangeBounds(sheet.validationRules ?? []);
     if (!this.wasm.setSpillBlockers(this.sheets.handleOf(sheet.id), bounds)) {
       throw store_failure(
         "resource-limit",
@@ -4346,16 +4332,11 @@ export class StoreDataEngine {
           return false;
         }
 
-        this.spill_blockers_dirty.add(patch.sheet);
         return true;
       }
 
-      case "removeProtectedRange": {
-        if (!this.objects.removeProtectedRange(patch.sheet, patch.id)) return false;
-
-        this.spill_blockers_dirty.add(patch.sheet);
-        return true;
-      }
+      case "removeProtectedRange":
+        return this.objects.removeProtectedRange(patch.sheet, patch.id);
 
       case "setSpillHolders":
         return this.objects.setSpillHolders(patch.sheet, patch.cells);
@@ -4381,16 +4362,11 @@ export class StoreDataEngine {
           return this.refuse(REFUSED_MERGE);
         }
 
-        this.spill_blockers_dirty.add(patch.sheet);
         return true;
       }
 
-      case "removeMerge": {
-        if (!this.objects.removeMerge(patch.sheet, normalizeMerge(patch.merge))) return false;
-
-        this.spill_blockers_dirty.add(patch.sheet);
-        return true;
-      }
+      case "removeMerge":
+        return this.objects.removeMerge(patch.sheet, normalizeMerge(patch.merge));
 
       case "addSheet":
         return this.add_sheet_snapshot(patch.sheet, changes);
@@ -4970,7 +4946,6 @@ export class StoreDataEngine {
     this.rebase_charts({ kind: "move", sheet: patch.sheet, axis, from, count, to });
     this.refresh_named_formulas();
     this.window_reader.conditionalRulesChanged(patch.sheet);
-    if (sheet.merges) this.spill_blockers_dirty.add(patch.sheet);
 
     if (axis === "row") this.view.rowsChanged(patch.sheet, { kind: "move", remap: move.remap });
     else this.view.columnsChanged(patch.sheet, move.remap);

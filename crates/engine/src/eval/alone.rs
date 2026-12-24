@@ -96,8 +96,10 @@ impl CellStore {
                 at == 0 || shown(self, sheet, row + down, column + right).is_empty()
             };
             let has_blockers = self.sheets[key.sheet].spill.has_blockers()
-                || SpillRange::new(key.local(), matrix.rows, matrix.columns)
-                    .is_none_or(|range| self.spill_meets_table(key.sheet, range));
+                || SpillRange::new(key.local(), matrix.rows, matrix.columns).is_none_or(|range| {
+                    self.spill_meets_table(key.sheet, range)
+                        || self.spill_meets_obstacle(key.sheet, range)
+                });
             let fits = !has_blockers && (0..matrix.values.len()).all(is_free);
             return fits.then(|| "shows #SPILL!, but nothing is in its way".to_owned());
         }

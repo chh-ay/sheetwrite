@@ -76,7 +76,7 @@ pub struct MovedDocument {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShiftedObjects {
     edit: LineEdit,
-    pub(crate) lists: Vec<(ObjectScope, ObjectType)>,
+    pub lists: Vec<(ObjectScope, ObjectType)>,
 }
 
 /// What moving cells did to the objects.

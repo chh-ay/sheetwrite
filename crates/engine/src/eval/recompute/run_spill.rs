@@ -340,7 +340,9 @@ impl CellStore {
         // none: it runs without its own.
         let obstacle = if self.reads_written(anchor.id, spill_cells(key.sheet, range)) {
             Some(FormulaError::Circular)
-        } else if self.spill_meets_table(key.sheet, range) {
+        } else if self.spill_meets_table(key.sheet, range)
+            || self.spill_meets_obstacle(key.sheet, range)
+        {
             Some(FormulaError::Spill)
         } else {
             None

@@ -1,5 +1,5 @@
-//! The spill queries and settings the host reads and writes: the merge and
-//! protection ranges a spill may not cover, each cell's spill owner, the
+//! The spill queries and settings the host reads and writes: the ranges of
+//! validation rules, which a spill may not cover, each cell's spill owner, the
 //! installed spills, and the mask of derived spill cells for a window.
 
 use sheetwrite_base::Axis;

@@ -482,8 +482,8 @@ pub(crate) struct SpillState {
     /// the first installed spill, so a sheet without spills keeps one
     /// pointer.
     owners: Option<Box<OwnerRuns>>,
-    /// Host-owned rectangles that a spill must never cover: merges, protected
-    /// ranges and validation ranges.
+    /// The rectangles of validation rules, which a spill must never cover. The
+    /// document has the other ones, see `CellStore::spill_meets_obstacle`.
     blockers: Vec<SpillBlocker>,
     /// While an edit may be taken back.
     before_edit: Option<Box<SpillsBeforeEdit>>,

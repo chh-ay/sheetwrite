@@ -235,6 +235,7 @@ impl CellStore {
     /// another sheet changed. A barrier without changes does no work,
     /// volatile formulas included.
     pub(crate) fn recompute_changed(&mut self) {
+        self.recheck_moved_obstacles();
         let mut seeds: Vec<SheetHandle> = SheetHandle::enumerate(self.sheets.iter())
             .filter_map(|(sheet, data)| data.formulas.has_dirty().then_some(sheet))
             .collect();

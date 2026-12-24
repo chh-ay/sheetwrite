@@ -149,6 +149,14 @@ impl IdsByArea {
         });
     }
 
+    pub(super) fn areas_meeting(&self, cells: Area, visit: &mut dyn FnMut(Area)) {
+        self.near(cells, &mut |placed| {
+            if placed.area.intersects(cells) {
+                visit(placed.area);
+            }
+        });
+    }
+
     /// The areas that can be on these cells.
     fn near(&self, cells: Area, visit: &mut VisitPlaced<'_>) {
         let first_after = |is_before: &IsPlacedBefore<'_>| {

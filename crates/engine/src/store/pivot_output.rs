@@ -100,6 +100,7 @@ impl CellStore {
         let current_owner_cells = self.sheets.iter().try_fold(0usize, |total, data| {
             total.checked_add(data.spill.owner_count())
         });
+        let meets_obstacle = self.spill_meets_obstacle(owner, range);
         let data = &mut self.sheets[owner];
         if !data
             .cells
@@ -132,7 +133,14 @@ impl CellStore {
                 placed: Err(FormulaError::Spill),
             };
         }
-        if let Err(error) = data.spill.admit(range, &mut data.cells, &data.formulas) {
+        let admitted = if meets_obstacle {
+            data.spill.register_attempt(range);
+            data.spill.compact(&mut data.cells);
+            Err(FormulaError::Spill)
+        } else {
+            data.spill.admit(range, &mut data.cells, &data.formulas)
+        };
+        if let Err(error) = admitted {
             vacated_cells(&mut changed);
             return OutputPlacement {
                 changed,

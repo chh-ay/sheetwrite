@@ -169,6 +169,20 @@ impl Objects {
             .collect()
     }
 
+    /// Calls `visit` with each area of these objects that is on some of these
+    /// cells, in no order that means something.
+    pub fn areas_meeting(
+        &self,
+        scope: &ObjectScope,
+        object_type: ObjectType,
+        cells: Area,
+        visit: &mut dyn FnMut(Area),
+    ) {
+        if let Some(list) = self.list(scope, object_type) {
+            list.by_area.areas_meeting(cells, visit);
+        }
+    }
+
     /// Those of one sheet come together.
     pub(crate) fn of_types<'o>(
         &'o self,
