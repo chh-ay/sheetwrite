@@ -263,7 +263,9 @@ impl CellStore {
         depth: usize,
     ) -> Result<EvalMatrix, FormulaError> {
         // The result covers each operand, so none inside is larger.
-        self.size_bound(ast, sheet).refuse_too_large()?;
+        if !reads_only_cells(ast) {
+            self.size_bound(ast, sheet).refuse_too_large()?;
+        }
 
         Ok(match self.operator_result(ast, sheet, pass, depth)? {
             Operand::Array(matrix) => matrix,
@@ -357,6 +359,32 @@ impl CellStore {
         }
 
         value
+    }
+}
+
+/// Whether `ast` calculates with nothing but cells and constants. Such operands
+/// hold no more than their sheets do, so nobody needs to know the size of the
+/// result before they are read.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other node can give an array of any size"
+)]
+pub(super) fn reads_only_cells(ast: &Ast) -> bool {
+    match ast {
+        Ast::Num(_)
+        | Ast::Str(_)
+        | Ast::Bool(_)
+        | Ast::Missing
+        | Ast::Cell(..)
+        | Ast::AbsCell(..)
+        | Ast::Range(..)
+        | Ast::AbsRange(..) => true,
+        Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => {
+            reads_only_cells(left) && reads_only_cells(right)
+        }
+        Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => reads_only_cells(inner),
+        Ast::Chain(chain, _) => chain.operands().all(reads_only_cells),
+        _ => false,
     }
 }
 

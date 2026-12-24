@@ -19,7 +19,7 @@ use super::cells::{calculate_elements, Repeats, Source};
 use super::index::index_selects_whole_axis;
 use super::lookup::integer_arg;
 use super::matrix::{add_text_bytes, count_cells_built, range_from_ast, EvalMatrix};
-use super::operators::Operand;
+use super::operators::{reads_only_cells, Operand};
 use super::range_view::ValueRows;
 use super::reference::{is_runtime_reference, is_single_cell};
 use super::shape::Extent;
@@ -531,8 +531,10 @@ impl CellStore {
             depth,
         } = call;
         let at = EvalAt::new(sheet, depth);
-        self.lifted_bound(func, arguments, sheet)
-            .refuse_too_large()?;
+        if !arguments.iter().all(reads_only_cells) {
+            self.lifted_bound(func, arguments, sheet)
+                .refuse_too_large()?;
+        }
 
         let (mut operands, operand_bytes) = self.lifted_operands(func, arguments, at, pass)?;
         if is_table_lookup(func) {
