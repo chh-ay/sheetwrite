@@ -6,10 +6,11 @@
 mod support;
 
 use std::path::PathBuf;
+use std::process::Command;
 
 use serde_json::json;
 
-use crate::support::{one_sheet, run, run_for_json, write_workbook, Written};
+use crate::support::{one_sheet, run, run_command, run_for_json, write_workbook, Ran, Written};
 
 #[test]
 fn inspect_describes_the_sheets_and_what_it_did_not_read() {
@@ -198,6 +199,56 @@ fn the_seed_decides_the_random_numbers() {
 
     assert_eq!(number("7"), number("7"));
     assert_ne!(number("7"), number("8"));
+}
+
+fn run_in_zone(zone: &str, arguments: &[&str]) -> Ran {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_sheetwrite"));
+    run_command(command.env("TZ", zone).args(arguments))
+}
+
+/// The two zones are 25 hours apart, so their dates differ at any moment. `--now` can't stand in
+/// for the clock here, because it also replaces the zone.
+#[test]
+fn today_is_the_date_in_the_zone_that_tz_names() {
+    let path = one_sheet(
+        "zones.xlsx",
+        "<row r=\"1\"><c r=\"A1\"><f>TODAY()</f></c></row>",
+    );
+    let today_in = |zone| {
+        let ran = run_in_zone(zone, &["recalc", &path, "--json"]);
+        assert_eq!(ran.messages, "", "{zone} is found");
+        let report: serde_json::Value = serde_json::from_str(&ran.output).unwrap();
+        report["changes"][0]["calculated"].as_f64().unwrap()
+    };
+
+    assert!(today_in("Pacific/Kiritimati") > today_in("Pacific/Pago_Pago"));
+}
+
+#[test]
+fn a_zone_that_is_not_found_is_named_once_when_a_formula_asks_for_the_date() {
+    let with_date = one_sheet(
+        "lost-zone.xlsx",
+        "<row r=\"1\"><c r=\"A1\"><f>NOW()</f></c><c r=\"B1\"><f>TODAY()</f></c></row>",
+    );
+    let without_date = one_sheet(
+        "lost-zone-unasked.xlsx",
+        "<row r=\"1\"><c r=\"A1\"><f>1+1</f></c></row>",
+    );
+
+    let lost = run_in_zone("Not/AZone", &["recalc", &with_date]);
+    assert_eq!(
+        lost.messages,
+        "warning: The time zone Not/AZone from TZ wasn't found, so NOW and TODAY use UTC.\n"
+    );
+    assert_eq!(lost.exit_code, 0);
+    assert!(!lost.output.contains("zone"), "{}", lost.output);
+
+    for unasked in [
+        run_in_zone("Not/AZone", &["recalc", &without_date]),
+        run_in_zone("Not/AZone", &["recalc", &with_date, "--now", "2026-12-24"]),
+    ] {
+        assert_eq!(unasked.messages, "");
+    }
 }
 
 #[test]

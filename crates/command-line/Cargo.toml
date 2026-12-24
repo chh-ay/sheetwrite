@@ -18,12 +18,13 @@ path = "src/main.rs"
 # Reads the arguments and writes the help (`arguments.rs`).
 clap = { version = "4", features = ["derive"] }
 # The local time of the machine and `--now` (`moment.rs`).
-jiff = { version = "0.2", default-features = false, features = ["std", "tz-system"] }
+# `tzdb-zoneinfo` finds the zone that `TZ` names, in the files of the system.
+jiff = { version = "1.1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 # The JSON output (`report.rs`). A `Problem` writes its own JSON, which `raw_value` takes over.
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 # Shared formulas by their number (`formula_text.rs`), circular cells (`calculation.rs`).
-rustc-hash = "2"
+rustc-hash = "2.1.5"
 # Cell positions, errors and number conversions.
 sheetwrite-base = { path = "../base" }
 # Addresses, problems and the blocks of cells.
