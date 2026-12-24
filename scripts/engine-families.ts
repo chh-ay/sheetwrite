@@ -323,7 +323,8 @@ async function package_engine(package_dir: string): Promise<void> {
   await rm(work, { recursive: true, force: true });
   process.stdout.write(`Engine modules (${basename(resolve(package_dir))})\n${sizes.join("\n")}\n`);
   // Last, because recording again needs the engine that this wrote.
-  assert_recorded_names(recorded, modules.full);
+  // `modules.full` has other names for the functions that families copy.
+  assert_recorded_names(recorded, await readFile(resolve(full, "sheetwrite_wasm_bg.wasm")));
 }
 
 if (import.meta.main) {
