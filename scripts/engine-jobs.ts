@@ -60,16 +60,16 @@ const EVERYDAY_FORMULAS = [
 
 /** Opens `content` in a grid that fills the page, and waits until it stands still. */
 async function open_sheet(page: Page, content: SheetToOpen): Promise<void> {
-  const input = { ...content, core: CORE };
-  await page.evaluate(async ({ core, sheet, columns, formulas }: typeof input) => {
+  const input = { ...content, address: CORE };
+  await page.evaluate(async ({ address, sheet, columns, formulas }: typeof input) => {
     // Only the page can load the package: it's the one with the engine that records.
-    const { createGrid, initSheetwrite }: typeof Core = await import(core);
+    const core: typeof Core = await import(address);
     const host = document.querySelector<HTMLElement>("#grid");
     if (host === null) throw new Error("the page has no place for the grid");
 
-    await initSheetwrite();
+    await core.initSheetwrite();
     const row_count = Math.max(...columns.map((cells) => cells.length));
-    const grid = createGrid(host, {
+    const grid = core.createGrid(host, {
       workbook: {
         activeSheet: "one",
         sheets: [
@@ -252,8 +252,8 @@ export const ENGINE_JOBS: Readonly<Record<string, Job>> = {
 
   async "the engine without a grid"(page) {
     await page.evaluate(async (address) => {
-      const { createEngine }: typeof Engine = await import(address);
-      const engine = await createEngine();
+      const wasm: typeof Engine = await import(address);
+      const engine = await wasm.createEngine();
       const store = new engine.CellStore();
       const sheet = store.addSheet(3, 100);
       store.beginMutation();
