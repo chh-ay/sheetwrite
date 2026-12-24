@@ -1,14 +1,14 @@
 {
-  "reason": "First load and primary: CI's size of #2327 (621,477 B and 602,914 B) plus 20,237 B for #2330 and the fixed headroom of 2,048 B that pull requests share. #2330 makes calculated arrays right and fast over whole columns: blocks of cells with one row for all that repeat, one calculation for each element, and separate loops for numbers. It stays in the primary module because everyday formulas such as SUMPRODUCT((A1:A9=3)*B1:B9) must show a number at once. Array: its size with #2330 (31,644 B, a local build) plus the same headroom; FILTER, SORT, UNIQUE, SEQUENCE, TAKE and DROP moved there from the primary module. `xlsxImport` (97,153 B, a local build) grows by 1.5 KB with #2308, which takes the cells of pivot tables from the engine, and by 1.0 KB with #2310, which reads the columns of tables with one data row as Excel does; its headroom stays 1.5 KB. The other modules keep the budgets they had. `xlsxExport` is new (#2249): it writes the cells of .xlsx files and loads only for an export. What import and export share moves from `xlsxImport` to `xlsx`, and a table that only `engineering` reads moves there from the primary; these budgets follow the difference between two builds on one machine.",
+  "reason": "First load and primary: CI's size of #2327 (621,477 B and 602,914 B) plus 896 B that develop grew since and 21,520 B for #2330 and the fixed headroom of 2,048 B that pull requests share. #2330 makes calculated arrays right and fast over whole columns: blocks of cells with one row for all that repeat, one calculation for each element, and separate loops for numbers. It stays in the primary module because everyday formulas such as SUMPRODUCT((A1:A9=3)*B1:B9) must show a number at once. Array: its size with #2330 (32,171 B, a local build) plus the same headroom; FILTER, SORT, UNIQUE, SEQUENCE, TAKE and DROP moved there from the primary module. `xlsxImport` (97,153 B, a local build) grows by 1.5 KB with #2308, which takes the cells of pivot tables from the engine, and by 1.0 KB with #2310, which reads the columns of tables with one data row as Excel does; its headroom stays 1.5 KB. The other modules keep the budgets they had. `xlsxExport` is new (#2249): it writes the cells of .xlsx files and loads only for an export. What import and export share moves from `xlsxImport` to `xlsx`, and a table that only `engineering` reads moves there from the primary; these budgets follow the difference between two builds on one machine.",
   "engine": {
-    "firstLoadBrotliBytes": 643762,
+    "firstLoadBrotliBytes": 645941,
     "modules": {
-      "primary": 625199,
+      "primary": 627378,
       "stats": 27472,
       "finance": 24291,
       "engineering": 17532,
       "math": 17796,
-      "array": 33692,
+      "array": 34219,
       "lambda": 10653,
       "text": 63068,
       "dates": 8217,

@@ -43,7 +43,8 @@ pub(super) use few::Few;
 pub(super) use part::cut_groups;
 pub(super) use part::RowGroup;
 pub(super) use part::ValueList;
-pub(super) use values::{CellsInOrder, EachValue};
+pub(super) use values::CellsInOrder;
+pub(super) use values::EachValue;
 
 /// The most rows of a block, a power of two.
 pub(super) const BLOCK_ROWS: usize = 1 << BLOCK_SHIFT;
