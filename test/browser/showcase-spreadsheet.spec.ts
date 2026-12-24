@@ -984,9 +984,10 @@ test("Excel's keys reach the grid and its dialogs: cut and paste, formats, hide,
   // Format, hide and unhide keys.
   await select_range(page, 5, 0);
   await page.keyboard.press("Control+Shift+Digit4");
-  await expect.poll(async () => (await sheet_state()).format).toBe("$#,##0.00_);($#,##0.00)");
+  const currency = { code: "$#,##0.00_);($#,##0.00)" };
+  await expect.poll(async () => (await sheet_state()).format).toEqual(currency);
   await page.keyboard.press("Control+Shift+Backquote");
-  await expect.poll(async () => (await sheet_state()).format).toBe("General");
+  await expect.poll(async () => (await sheet_state()).format).toEqual({ code: "General" });
   await page.keyboard.press("Control+Digit9");
   await expect.poll(async () => (await sheet_state()).rows).toEqual([5]);
   await select_range(page, 4, 0, 6, 0);
@@ -1259,7 +1260,7 @@ test("Excel's keys reach the grid and its dialogs: cut and paste, formats, hide,
   await page.keyboard.press(`${mod}+Alt+K`);
   await expect(panel.getByRole("status")).toContainText("Bold now uses");
   expect(await page.evaluate(() => window.__keyBindingEvents)).toEqual([
-    { font: { bold: ["Mod+Alt+K", "Mod+2"] } },
+    { bold: ["Mod+Alt+K", "Mod+2"] },
   ]);
   // A binding's remove button and the row's Add keys stay hidden until the
   // row has the pointer or the focus; Tab from the binding reaches them, and

@@ -610,7 +610,7 @@ function pivot_calculations_workbook(): Snapshot {
               literal(0, 1, "Region"),
               literal(0, 2, "Units"),
               ...sales.flatMap(([date, region, units], index) => [
-                { ...literal(index + 1, 0, date), style: { numberFormat: "m/d/yyyy" } },
+                { ...literal(index + 1, 0, date), style: { numberFormat: { code: "m/d/yyyy" } } },
                 literal(index + 1, 1, region),
                 literal(index + 1, 2, units),
               ]),

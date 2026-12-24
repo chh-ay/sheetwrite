@@ -46,7 +46,7 @@ test("formatting controls change the live budget and XLSX preserves the edited s
       (address) => window.__sheetwriteFormattingGrid?.store.getCell(address).style?.numberFormat,
       REVENUE,
     ),
-  ).toBe("General");
+  ).toEqual({ code: "General" });
 
   // Format Cells opens on B3:C3 with Excel's tabs; Ctrl+1 in the grid opens it too.
   const format_cells = page.getByRole("dialog", { name: "Format Cells", exact: true });

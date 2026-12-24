@@ -174,7 +174,7 @@ export function createInteropSnapshot(): WorkbookSnapshot {
               ...["Order", "Product", "Qty", "Unit price", "Line total", "Month", "Customer"].map(
                 (header, col) => ({
                   ...literal(0, col, header),
-                  style: { bold: true },
+                  style: { font: { bold: true } },
                 }),
               ),
               ...ORDER_ROWS.flatMap((order, row) => [
