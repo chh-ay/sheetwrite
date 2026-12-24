@@ -14,6 +14,7 @@ import {
 import { releaseEngineMemory } from "../src/index.js";
 import { fittedWidths } from "../src/panels/pivot-fit-widths.js";
 import { pivotFitHostOf } from "../src/pivot-fit.js";
+import { PLAIN_LOOK } from "../src/plain-look.js";
 import { IncompleteDataError, SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import { registerGridTransactionAdmission } from "../src/transaction-admission.js";
@@ -69,7 +70,7 @@ function make_fake_store(
         cols,
         values,
         styleIds: new Uint32Array(n),
-        styles: [{}],
+        styles: [PLAIN_LOOK],
       };
     },
     ensureColumns: () => {},
@@ -673,7 +674,7 @@ describe("setBlock arrays at every entry point", () => {
       rowCount: 1,
       colCount: 2,
       values,
-      ...(style_ids ? { styleTable: [{}, { bold: true }], styleIds: style_ids } : {}),
+      ...(style_ids ? { styleTable: [{}, { font: { bold: true } }], styleIds: style_ids } : {}),
     },
   });
   const cell_at = (grid: GridImpl, col: number) =>
@@ -730,7 +731,7 @@ describe("setBlock arrays at every entry point", () => {
       expect(style_ids.counter.reads).toBe(1);
       expect(cell_at(grid, 1)).toBe(10);
       expect(grid.store.getCell({ sheet: "s1", row: 0, col: 1 }).style).toMatchObject({
-        bold: true,
+        font: { bold: true },
       });
       const operation = emitted[0];
       if (operation?.op !== "setBlock") throw new Error("expected the copied setBlock");
@@ -996,7 +997,7 @@ describe("Grid theme contract: setTheme merges, replaceTheme replaces", () => {
     const paint = (workbook: Partial<WorkbookSnapshot["workbook"]>) => {
       drawn_fonts.clear();
       const store = SheetwriteStore.fromSnapshot({
-        schemaVersion: 1,
+        schemaVersion: 2,
         workbook: { activeSheet: "s1", ...workbook },
         sheets: [
           {
@@ -1020,7 +1021,7 @@ describe("Grid theme contract: setTheme merges, replaceTheme replaces", () => {
                     rowOffset: 0,
                     colOffset: 1,
                     value: { kind: "literal", value: "bold" },
-                    style: { bold: true },
+                    style: { font: { bold: true } },
                   },
                 ],
               },
@@ -1056,8 +1057,8 @@ describe("Grid.setMinColumns", () => {
       grid.destroy();
       return count;
     };
-    // The 800 px test host fits 9 default-width columns.
-    expect(column_count({})).toBe("9");
+    // The sheet's own three columns leave room for four more in the 800 px test host, and one past its edge.
+    expect(column_count({})).toBe("8");
     // A data grid shows its own three columns, and pads only on request.
     expect(column_count({ presentation: "data-grid" })).toBe("3");
     expect(column_count({ presentation: "data-grid", minColumns: 6 })).toBe("6");
@@ -1077,6 +1078,100 @@ describe("Grid.setMinColumns", () => {
     expect(host.querySelector('[role="grid"]')?.getAttribute("aria-colcount")).toBe("5");
     grid.setMinColumns(undefined);
     expect(host.querySelector('[role="grid"]')?.getAttribute("aria-colcount")).toBe("3");
+    grid.destroy();
+  });
+
+  it("adds empty columns only for the width that the sheet's own columns leave free", () => {
+    const column_count = (widths: number[], theme: GridOptions["theme"] = {}) => {
+      const host = mountHost();
+      const columns = widths.map((width, index) => ({ key: `c${index}`, header: "", width }));
+      const grid = new GridImpl(host, {
+        workbook: { activeSheet: "s", sheets: [{ id: "s", name: "S", rowCount: 5, columns }] },
+        theme,
+      });
+      const count = host.querySelector('[role="grid"]')?.getAttribute("aria-colcount");
+      grid.destroy();
+      return count;
+    };
+    // The 800 px test host less the 48 px of row numbers: these fill it exactly, or more.
+    expect(column_count([376, 376])).toBe("2");
+    expect(column_count([800])).toBe("1");
+    // Row numbers as wide as the theme makes them.
+    expect(column_count([350, 350], { rowHeaderWidth: 100 })).toBe("2");
+    // Many narrow columns leave room, which their number alone would hide.
+    expect(column_count(Array.from({ length: 9 }, () => 20))).toBe("16");
+  });
+
+  it("opens on the active cell that a file saved in an empty column", () => {
+    const host = mountHost();
+    const columns = [{ key: "a", header: "", width: 800 }];
+    const active_cell = { row: 1, col: 11 };
+    const grid = new GridImpl(host, {
+      workbook: {
+        activeSheet: "s",
+        sheets: [{ id: "s", name: "S", rowCount: 5, columns, activeCell: active_cell }],
+      },
+    });
+    expect(grid.getActiveSheetCell()).toEqual({ sheet: "s", ...active_cell });
+    grid.destroy();
+  });
+
+  it("fills the width again after a change of columns, zoom or window", () => {
+    // The grid hears of its host's new width from a ResizeObserver; keep the one watching the host.
+    const resized: Array<() => void> = [];
+    const native_observer = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class implements ResizeObserver {
+      constructor(private readonly callback: ResizeObserverCallback) {}
+      observe(target: Element): void {
+        if (target.parentElement === document.body) resized.push(() => this.callback([], this));
+      }
+      unobserve(): void {}
+      disconnect(): void {}
+    };
+    const host = mountHost();
+    const columns = ["a", "b"].map((key) => ({ key, header: "", width: 376 }));
+    let grid: GridImpl;
+    try {
+      grid = new GridImpl(host, {
+        workbook: { activeSheet: "s", sheets: [{ id: "s", name: "S", rowCount: 5, columns }] },
+      });
+    } finally {
+      globalThis.ResizeObserver = native_observer;
+    }
+    const shown = () => host.querySelector('[role="grid"]')?.getAttribute("aria-colcount");
+    const patch = (change: { width?: number; visible?: boolean }) =>
+      grid.applyTransaction({ patches: [{ op: "setColumn", sheet: "s", col: 0, patch: change }] });
+    const widen = (width: number) => {
+      Object.defineProperty(host, "clientWidth", { value: width, configurable: true });
+      for (const hear of resized) hear();
+    };
+    expect(shown()).toBe("2");
+
+    // 316 px are free: four columns of 100 px, and one past the edge.
+    patch({ width: 60 });
+    expect(shown()).toBe("7");
+    patch({ width: 376 });
+    expect(shown()).toBe("2");
+    // The hidden column itself does not count as shown.
+    patch({ visible: false });
+    expect(shown()).toBe("6");
+    patch({ visible: true });
+    expect(shown()).toBe("2");
+
+    widen(1_000);
+    expect(shown()).toBe("5");
+    widen(800);
+    expect(shown()).toBe("2");
+    grid.setZoom(0.5);
+    expect(shown()).toBe("11");
+    grid.setZoom(1);
+    expect(shown()).toBe("2");
+
+    // An empty column that the reader went to stays open.
+    expect(grid.goToCell({ sheet: "s", row: 0, col: 9 })).toBe(true);
+    expect(shown()).toBe("10");
+    patch({ width: 300 });
+    expect(shown()).toBe("10");
     grid.destroy();
   });
 
@@ -1140,7 +1235,7 @@ describe("Grid auto-fit", () => {
           op: "set",
           addr: { sheet: "s1", row: 0, col: 0 },
           value: { kind: "literal", value: text },
-          style: { wrap: true, fontSize: 18 },
+          style: { font: { size: 13.5 }, alignment: { wrapText: true } },
         },
       ],
     });
@@ -1163,7 +1258,7 @@ describe("Grid auto-fit", () => {
           op: "set",
           addr: { sheet: "s1", row: row_count - 1, col: 0 },
           value: { kind: "literal", value: text },
-          style: { wrap: true, fontSize: 18 },
+          style: { font: { size: 13.5 }, alignment: { wrapText: true } },
         },
       ],
     });
@@ -1327,7 +1422,7 @@ describe("Grid auto-fit", () => {
           op: "set",
           addr: { sheet: "s1", row: 0, col: 0 },
           value: { kind: "literal", value: `${"wide ".repeat(40)}\nsecond wrapped line` },
-          style: { wrap: true, fontSize: 18 },
+          style: { font: { size: 13.5 }, alignment: { wrapText: true } },
         },
       ],
     });
@@ -1368,7 +1463,7 @@ describe("Grid search over a custom store", () => {
         cols,
         values,
         styleIds: new Uint32Array(values.length),
-        styles: [{}],
+        styles: [PLAIN_LOOK],
       };
     };
     // The store shows its rows in descending order: data row 4 is view row 0.
@@ -1459,7 +1554,7 @@ describe("transactional document metadata", () => {
     const rule = {
       range: { sheet: "s1", start: { row: 0, col: 1 }, end: { row: 9, col: 1 } },
       when: { kind: "greaterThan" as const, value: 10 },
-      style: { color: "#ff0000" },
+      style: { font: { color: "#ff0000" } },
     };
     grid.setConditionalFormats([rule]);
     expect(workbook.sheets[0]!.conditionalFormats).toEqual([rule]);

@@ -45,7 +45,7 @@ describe("explicit engine memory release", () => {
             op: "set",
             addr: address(0, 0),
             value: { kind: "literal", value: "cached text" },
-            style: { bold: true },
+            style: { font: { bold: true } },
           },
           { op: "set", addr: address(0, 1), value: { kind: "literal", value: 20 } },
           { op: "set", addr: address(1, 0), value: { kind: "formula", src: "=B1" } },

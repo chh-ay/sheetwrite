@@ -3,15 +3,15 @@ import type { CellStore, XlsxCells, XlsxExport } from "@sheetwrite/wasm";
 import { availableEngine, engineFailure, engineGeneration, holdEngine } from "./engine.js";
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
-import type { CellStyle } from "./types/cell.js";
 import type { MergeRange, Range, SheetId } from "./types/coordinates.js";
+import type { Style } from "./types/style.js";
 import type { SpellFormula, XlsxCellSource, XlsxFile, XlsxFileLimits } from "./xlsx-file.js";
 
 /** The engine of the store with the cells. */
 interface CellSource {
   readonly isDisposed: boolean;
   xlsxSource(): { readonly store: CellStore; readonly handles: ReadonlyMap<SheetId, number> };
-  styleTable(): readonly CellStyle[];
+  styleTable(): readonly Style[];
   pivotOutputs(sheet: SheetId): readonly { readonly range: Range }[];
 }
 
@@ -27,7 +27,7 @@ export class XlsxStoreCells implements XlsxCellSource {
   readonly #store: CellStore;
   readonly #handles: ReadonlyMap<SheetId, number>;
   readonly #pivot_areas: ReadonlyMap<SheetId, readonly MergeRange[]>;
-  readonly styles: readonly CellStyle[];
+  readonly styles: readonly Style[];
   #is_disposed = false;
 
   /** `loadXlsxExport` comes first. `owned` is a store that nobody else has. */

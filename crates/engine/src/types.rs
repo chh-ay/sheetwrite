@@ -17,7 +17,9 @@ use crate::formula_rewrite::{write_references, write_references_as, Spelling};
 use crate::memory::MemoryOwnerStats;
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::{shapes, InPlace, NameFacts, NameScope};
+use rustc_hash::FxBuildHasher;
 use std::borrow::Cow;
+use std::hash::{BuildHasher, Hasher};
 use std::rc::Rc;
 
 // Open branches still use these paths and the old name of `CellError`.
@@ -636,6 +638,21 @@ impl FormulaEntry {
         }
     }
 
+    /// What the entry means, for comparing stores. Two entries that read the same can
+    /// differ in whether their text is written yet, so [`FormulaEntry::source`] is
+    /// compared instead of the raw text.
+    #[cfg(test)]
+    pub(crate) fn described(&self) -> String {
+        let Self {
+            ast,
+            source: _,
+            reads,
+            flags,
+        } = self;
+        let properties = flags & !Self::STALE_REFERENCES;
+        format!("{ast:?} reads {reads:?} flags {properties}")
+    }
+
     /// The text of the entry after `rewrite` changes a copy of its tree, for
     /// a formula that is about to be written where other references apply.
     pub(crate) fn source_with(
@@ -1069,9 +1086,8 @@ pub(crate) enum InternSlot {
     Many(Vec<u32>),
 }
 
-/// The intern map's keys are already 64-bit string hashes; re-hashing them
-/// through `SipHash` on every probe is unnecessary. This hasher passes the key
-/// through untouched.
+/// The intern map's keys are already hashes of the texts, so this hasher
+/// passes them through untouched.
 #[derive(Default)]
 pub(crate) struct IdentityHasher(u64);
 
@@ -1089,12 +1105,8 @@ impl Hasher for IdentityHasher {
     }
 }
 fn string_hash(text: &str) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    text.hash(&mut hasher);
-    hasher.finish()
+    FxBuildHasher.hash_one(text)
 }
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
 
 const STRING_COLLECTION_FLOOR_BYTES: usize = 256 * 1024;
 

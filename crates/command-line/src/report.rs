@@ -5,6 +5,8 @@ use serde::{Serialize, Serializer};
 use serde_json::value::RawValue;
 use sheetwrite_document::{to_json, Problem, ProblemSeverity};
 
+use crate::moment::MissingZone;
+
 /// What the program ends with. A script can tell the cases apart without reading the output.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExitStatus {
@@ -33,6 +35,7 @@ impl ExitStatus {
 pub(crate) struct Outcome {
     pub(crate) status: ExitStatus,
     pub(crate) report: Box<dyn Report>,
+    pub(crate) missing_zone: Option<MissingZone>,
 }
 
 pub(crate) trait Report {

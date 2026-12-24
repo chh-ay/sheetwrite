@@ -18,7 +18,7 @@ use crate::cells::{
 use crate::clock::ChosenClock;
 use crate::eval::date::SharedTime;
 use crate::eval::{IterationLimits, RandomSource};
-use crate::formula_slots::{FormulaId, FormulaResults, FormulaStore};
+use crate::formula_slots::{FormulaId, FormulaResults, FormulaStore, SavedFormula};
 use crate::graph::{DirtyRect, FormulaGraph};
 use crate::memory::{
     StoreMemoryStats, SHEET_INDEXES_METADATA, STRING_INDEX, STRING_POOL_SPANS, STRING_POOL_UTF8,
@@ -97,6 +97,7 @@ mod storage_limits;
 mod stored_table_tests;
 pub(crate) mod stored_tables;
 mod structural;
+mod styles;
 mod tables;
 mod tabs;
 mod transfer;
@@ -114,7 +115,7 @@ use edit_state::{EditState, WriteMode};
 use edits::room::EditedCells;
 use edits::undo_record::UndoRecorder;
 use sheetwrite_base::Area;
-use sheetwrite_document::BlockParts;
+use sheetwrite_document::{BlockParts, StyleTable};
 use storage_limits::StorageLimits;
 use tabs::Tabs;
 
@@ -124,6 +125,8 @@ pub struct CellStore {
     pub(crate) tabs: Tabs,
     objects: Box<WorkbookObjects>,
     pub(crate) strings: StringStorage,
+    /// What the style numbers of the cells mean.
+    pub(crate) styles: StyleTable,
     /// Shared with everyone who keeps numbers of texts, such as a file that is being written.
     text_users: Arc<()>,
     /// Stable ids keep formula passes independent of address-index allocation.
@@ -195,6 +198,7 @@ impl CellStore {
             tabs: Tabs::default(),
             objects: Box::default(),
             strings: StringStorage::new(),
+            styles: StyleTable::default(),
             text_users: Arc::default(),
             formula_slots: FormulaStore::default(),
             formula_results: None,
@@ -420,6 +424,12 @@ impl CellStore {
         self.reset_recalculation();
         self.time.forget();
         self.edit.begin_edit()
+    }
+
+    /// Ends an edit that was taken back, as if it had never begun.
+    pub(crate) fn drop_mutation(&mut self, revision: u64) {
+        self.reset_recalculation();
+        self.edit.drop_edit(revision);
     }
 
     /// Begins an undo or redo and returns its revision. No limit of unsaved cells stops
@@ -1299,6 +1309,14 @@ impl CellStore {
             Some(entry),
         );
         data.formulas.mark_cell_dirty(location.local());
+    }
+
+    /// Puts each formula into its cell as it was saved, once the cells are in their places
+    /// and the names and tables that it uses are there.
+    pub(crate) fn restore_formulas(&mut self, saved: Vec<SavedFormula>) {
+        for (place, formula) in saved {
+            self.replace_bound_formula(place, formula);
+        }
     }
 
     pub(crate) fn parse_formula_entry(

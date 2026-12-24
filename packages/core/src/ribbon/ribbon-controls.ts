@@ -4,6 +4,7 @@
 // render through `renderControl`, so they share look, state and keyboard.
 
 import { actionFeedbackFor, errorDetail } from "../action-feedback.js";
+import { cssFontFamily } from "../css-font-family.js";
 import { isDashboard } from "../dashboard.js";
 import { h } from "../dom.js";
 import { dropdown } from "../dropdown.js";
@@ -450,7 +451,9 @@ function render_combo(spec: RibbonComboSpec, context: RibbonContext): RibbonCont
       const option = menuRow("div", { label: value, role: "option" });
       option.setAttribute("aria-selected", String(value === current));
       // `inherit` is not valid inside a family list, so fall back to a generic.
-      if (spec.previewFont) option.style.fontFamily = `"${value}", system-ui, sans-serif`;
+      if (spec.previewFont) {
+        option.style.fontFamily = `${cssFontFamily(value)}, system-ui, sans-serif`;
+      }
       list.append(option);
     }
 

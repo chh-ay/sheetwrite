@@ -36,7 +36,7 @@ function mount(pivot: PivotDefinition): Grid {
     [45_662, "West", 40, 8],
   ];
   const snapshot: WorkbookSnapshot = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: "data" },
     sheets: [
       {

@@ -1246,7 +1246,9 @@
                     "source": "=$A5>50"
                   },
                   "style": {
-                    "bold": true
+                    "font": {
+                      "bold": true
+                    }
                   }
                 }
               ]
@@ -1281,7 +1283,9 @@
                   "source": "=$A5>50"
                 },
                 "style": {
-                  "bold": true
+                  "font": {
+                    "bold": true
+                  }
                 }
               }
             ]

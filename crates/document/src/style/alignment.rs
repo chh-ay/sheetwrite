@@ -1,7 +1,7 @@
 use crate::record::{choice, record, whole_number, Fields, Input, ObjectWriter, Record};
 
 record! {
-    #[derive(Default, Hash)]
+    #[derive(Default)]
     Alignment {
         horizontal: Option<HorizontalAlignment> = "horizontal",
         vertical: Option<VerticalAlignment> = "vertical",
@@ -62,7 +62,7 @@ whole_number! {
     RotationDegrees(i8), -90..=90
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextRotation {
     Degrees(RotationDegrees),
     /// Upright letters, one below the other.

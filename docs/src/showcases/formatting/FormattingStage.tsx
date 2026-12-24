@@ -105,7 +105,7 @@ export function FormattingStage(props: FormattingStageProps) {
               label="Number format"
               onChange={(code) =>
                 choose((current) => {
-                  current.styleTarget({ numberFormat: code });
+                  current.styleTarget({ numberFormat: { code } });
                   set_format(code);
                   set_status(`${format_label()} applied · B3:C3`);
                 })
@@ -138,7 +138,7 @@ export function FormattingStage(props: FormattingStageProps) {
               label="Font"
               onChange={(family) =>
                 choose((current) => {
-                  current.styleTarget({ fontFamily: family });
+                  current.styleTarget({ font: { name: family } });
                   set_font(family);
                   set_status(`${family} applied · B3:C3`);
                 })

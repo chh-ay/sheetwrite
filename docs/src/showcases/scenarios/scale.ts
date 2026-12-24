@@ -490,7 +490,7 @@ export function measureBulkMutation(
     });
   } else {
     grid.applyTransaction({
-      patches: [{ op: "setRangeStyle", range, style: { bold: true } }],
+      patches: [{ op: "setRangeStyle", range, style: { font: { bold: true } } }],
     });
   }
   const duration_ms = performance.now() - started_at;

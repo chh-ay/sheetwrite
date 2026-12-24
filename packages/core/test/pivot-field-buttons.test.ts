@@ -71,7 +71,7 @@ function mount(pivot: PivotDefinition = sales_pivot()): { grid: Grid; host: HTML
     }));
   const headers = ["Region", "Segment", "Quarter", "Amount"];
   const snapshot: WorkbookSnapshot = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: "report" },
     sheets: [
       {

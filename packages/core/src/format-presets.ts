@@ -3,6 +3,7 @@
 // Increase/Decrease buttons. Pure data and functions, shared by the grid's
 // actions and the ribbon so the two can never disagree.
 
+import { firstFontFamily } from "./css-font-family.js";
 import { formatNumber } from "./number-texts.js";
 
 /** One entry of the ribbon's number-format list. */
@@ -196,27 +197,18 @@ export function fontShorthandParts(font: string): { px?: number; family?: string
   const size = FONT_SIZE_PX.exec(font);
   if (size === null) return {};
   const px = Number(size[1]);
-  const family = font
-    .slice(size.index + size[0].length)
-    .split(",")[0]
-    ?.trim()
-    .replace(/^["']|["']$/g, "");
+  const family = firstFontFamily(font.slice(size.index + size[0].length));
   return family ? { px, family } : { px };
 }
 
 /**
- * The next standard size above (1) or below (-1) `currentPx`, in pixels. Past
- * either end of the list, Excel keeps stepping by 10 points up and stops at 1
- * point down.
+ * The next standard size above (1) or below (-1) `current`, in points. Past either
+ * end of the list, Excel keeps stepping by 10 points up and stops at 1 point down.
  */
-export function stepFontSizePx(currentPx: number, direction: 1 | -1): number {
-  const current = pixelsToPoints(currentPx);
-  const next =
-    direction === 1
-      ? (FONT_SIZES_PT.find((size) => size > current) ?? Math.ceil((current + 1) / 10) * 10)
-      : ([...FONT_SIZES_PT].reverse().find((size) => size < current) ??
-        Math.max(1, Math.floor(current) - 1));
-  return pointsToPixels(next);
+export function steppedFontSize(current: number, direction: 1 | -1): number {
+  return direction === 1
+    ? (FONT_SIZES_PT.find((size) => size > current) ?? Math.ceil((current + 1) / 10) * 10)
+    : (FONT_SIZES_PT.findLast((size) => size < current) ?? Math.max(1, Math.floor(current) - 1));
 }
 
 /**

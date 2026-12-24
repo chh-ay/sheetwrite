@@ -2,6 +2,7 @@ import type { DocumentController } from "./document-controller.js";
 import type { StoreDataEngine } from "./store/data-engine.js";
 import type { TransactionInverses } from "./transaction-inverses.js";
 import type { DocumentOp } from "./types/document.js";
+import type { Transaction } from "./types/transaction.js";
 
 /**
  * The operations the engine can refuse (see `StoreDataEngineEffects.refused`).
@@ -26,6 +27,18 @@ export function rollbackPrefix(patches: readonly DocumentOp[]): number {
     if (patch && REFUSABLE.has(patch.op)) return index;
   }
   return 0;
+}
+
+/**
+ * The transaction with the operations that were applied. One can be left out
+ * while the engine adds a spill mark, so their number says nothing.
+ */
+export function appliedTransaction(transaction: Transaction, applied: DocumentOp[]): Transaction {
+  const { patches } = transaction;
+  const is_whole =
+    applied.length === patches.length && applied.every((patch, index) => patch === patches[index]);
+
+  return is_whole ? transaction : { ...transaction, patches: applied };
 }
 
 /** Undoes `applied`, the operations before a refused one, in the engine alone. */

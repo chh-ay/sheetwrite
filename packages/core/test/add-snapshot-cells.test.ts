@@ -48,7 +48,7 @@ it("saves the results of circular formulas and of those that read one", async ()
     width: 100,
   }));
   const snapshot: WorkbookSnapshot = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: "loop" },
     sheets: [{ id: "loop", name: "Loop", order: 0, rowCount: 1, columns, cells: [] }],
   };

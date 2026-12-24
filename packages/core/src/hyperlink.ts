@@ -1,3 +1,4 @@
+import { EXCEL_COLUMNS, EXCEL_ROWS } from "./defined-name.js";
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import {
@@ -8,7 +9,7 @@ import {
   sanitizeRanges,
 } from "./plain-data.js";
 import type { CellHyperlink, HyperlinkTarget } from "./types/cell.js";
-import type { CellAddress } from "./types/coordinates.js";
+import type { CellAddress, Range } from "./types/coordinates.js";
 import type { Workbook } from "./types/document.js";
 
 /** Renderer/codec ceiling for one sheet's hyperlink metadata. */
@@ -163,6 +164,14 @@ export function hyperlinkAt(workbook: Workbook, address: CellAddress): CellHyper
 export type ResolvedHyperlinkTarget =
   | { readonly kind: "external"; readonly href: string }
   | { readonly kind: "internal"; readonly address: CellAddress };
+
+/**
+ * Whether a link can hold the address of `target`. It may lie past the last row or column
+ * of its sheet: a link keeps its address when they are deleted, as in Excel.
+ */
+export function isHyperlinkAddress({ start, end }: Range): boolean {
+  return Math.max(start.row, end.row) < EXCEL_ROWS && Math.max(start.col, end.col) < EXCEL_COLUMNS;
+}
 
 /** Check a link target again just before it is followed, so your app never receives an unsafe URL. */
 export function resolveHyperlinkTarget(

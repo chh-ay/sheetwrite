@@ -59,7 +59,7 @@ const slicer: DashboardItem = {
 /** Orders A1:B3 on Data; the dashboard Dash shows a pivot over it and a slicer. */
 function snapshot(): WorkbookSnapshot {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: "data" },
     sheets: [
       {

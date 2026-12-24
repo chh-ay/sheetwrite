@@ -97,6 +97,7 @@ pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
     Ok(Outcome {
         status: ExitStatus::Done,
         report: Box::new(report),
+        missing_zone: calculation.missing_zone,
     })
 }
 

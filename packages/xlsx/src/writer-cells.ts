@@ -4,8 +4,9 @@ import type {
   MergeRange,
   SheetSnapshot,
   SnapshotCell,
+  Style,
 } from "@sheetwrite/core";
-import { cellLook, type XlsxCellToWrite } from "@sheetwrite/core/codec";
+import type { XlsxCellToWrite } from "@sheetwrite/core/codec";
 import { formulaCallsExternalData } from "@sheetwrite/core/external-links";
 
 import { formulaSpelling, formulaTable } from "./formula.js";
@@ -46,6 +47,7 @@ export function savedFormula(
 
 function hyperlink_row_styles(
   sheet: SheetSnapshot,
+  styles: StylesRegistry,
 ): (row: number, cells: readonly AbsoluteCell[]) => readonly AbsoluteCell[] {
   const pending = (sheet.hyperlinks ?? [])
     .flatMap(({ ranges }) => ranges)
@@ -75,17 +77,15 @@ function hyperlink_row_styles(
       for (let index = low; index < cells.length; index++) {
         const cell = overlays.get(index) ?? cells[index];
         if (!cell || cell.col > end.col) break;
-        overlays.set(index, {
-          ...cell,
-          source: {
-            ...cell.source,
-            style: {
-              color: "#0563C1",
-              underline: true,
-              ...cellLook(sheet.columns[cell.col], cell.source.style),
-            },
-          },
-        });
+        // A format of its own hides a link's look, as in the grid.
+        if (cell.source.style != null) continue;
+
+        const shown = styles.shown(null, sheet.columns[cell.col]);
+        const style: Style = {
+          ...shown,
+          font: { ...shown.font, color: "#0563c1", underline: "single" },
+        };
+        overlays.set(index, { ...cell, source: { ...cell.source, style } });
       }
     }
     return overlays.size === 0 ? cells : cells.map((cell, index) => overlays.get(index) ?? cell);
@@ -149,7 +149,7 @@ export function cellsShownOtherwise(
     found.set(cell.row, row);
   };
   if (has_links) {
-    const link_styles = hyperlink_row_styles(shown);
+    const link_styles = hyperlink_row_styles(shown, styles);
     for (const [row, cells] of [...rows].sort(([left], [right]) => left - right)) {
       const linked = link_styles(row, cells);
       for (const [index, { col, source }] of linked.entries()) {

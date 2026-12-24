@@ -31,7 +31,7 @@ const text = (row: number, col: number, value: string) => ({
 
 /** A Regions table in E1:F3; the query writes its Sales table from A1. */
 const snapshot = (): WorkbookSnapshot => ({
-  schemaVersion: 1,
+  schemaVersion: 2,
   workbook: { activeSheet: "data" },
   sheets: [
     {

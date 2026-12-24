@@ -17,9 +17,9 @@
 
 import { colToA1 } from "./a1.js";
 import { type CellCommandsHost, selectedRegion } from "./cell-commands.js";
-import { cellLook } from "./cell-look.js";
 import { customListsDialog, type CustomListsDialogHost } from "./custom-lists-dialog.js";
 import type { CustomList } from "./custom-lists.js";
+import { shownLook } from "./data-window-reads.js";
 import { readRowValues } from "./data-window-reads.js";
 import type { DialogHost } from "./dialog-host.js";
 import { h } from "./dom.js";
@@ -149,7 +149,6 @@ export function sortDialogCommand(host: SortDialogHost): void {
     const names = has_header ? readRowValues(store, span(range.start.row)) : [];
     const first_row = range.start.row + (has_header ? 1 : 0);
     const first = first_row <= range.end.row ? readRowValues(store, span(first_row)) : [];
-    const sheet_columns = cells.style.sheet().columns;
     columns = [];
     column_orders = [];
     for (let offset = 0; offset < width; offset++) {
@@ -164,9 +163,11 @@ export function sortDialogCommand(host: SortDialogHost): void {
         column_orders.push(TEXT_ORDERS);
         continue;
       }
-      const column = sheet_columns[col];
-      const { style } = store.getCell({ sheet: range.sheet, row: first_row, col });
-      const { numberFormat: format } = cellLook(column, style);
+      const { numberFormat: format } = shownLook(store, {
+        sheet: range.sheet,
+        row: first_row,
+        col,
+      });
       column_orders.push(numberFormatDateKind(format) === "date" ? DATE_ORDERS : NUMBER_ORDERS);
     }
   };
