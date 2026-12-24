@@ -5,7 +5,7 @@ use super::waves::{spill_cells, PendingAnchor};
 use super::CIRCULAR_MARK;
 use crate::convert::usize_from_u32;
 use crate::eval::info::reads_own_value;
-use crate::eval::matrix::{count_cells_built, SPILL_MAX_CELLS};
+use crate::eval::matrix::{count_cells_built, SPILL_MAX_CELLS, SPILL_MAX_COLS};
 use crate::eval::place::FormulaOriginGuard;
 use crate::eval::*;
 use crate::types::CellKey;
@@ -202,6 +202,13 @@ impl CellStore {
         };
 
         bound.refuse_too_large()?;
+        // It fits nowhere, so it isn't worth a calculation or a part of the budget.
+        if bound
+            .known()
+            .is_some_and(|size| size.columns > SPILL_MAX_COLS)
+        {
+            return Err(FormulaError::Spill);
+        }
         let charged = bound.cells().unwrap_or(1);
         let work_before = pass.results.waves().spill_work;
         let work = dynamic_recompute_within_limit(work_before, charged).ok_or(FormulaError::Num)?;

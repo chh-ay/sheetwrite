@@ -215,7 +215,9 @@ impl EvalMatrix {
         value_buffers: usize,
         extra_bytes: usize,
     ) -> Result<usize, FormulaError> {
-        if rows == 0 || columns == 0 || rows > SPILL_MAX_ROWS || columns > SPILL_MAX_COLS {
+        // A row may be wider than a sheet, as TOROW of a whole column: only a
+        // spill needs the sheet's width, and gives `#SPILL!` without it.
+        if rows == 0 || columns == 0 {
             return Err(FormulaError::Num);
         }
         let cells = rows

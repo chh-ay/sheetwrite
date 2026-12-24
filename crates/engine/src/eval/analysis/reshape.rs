@@ -4,7 +4,7 @@ use super::super::calc_reason::CalcReason;
 use super::super::cells::{cut_groups, Cells, RowGroup, ValueList};
 use super::super::lift::ValueArgs;
 use super::super::matrix::{
-    optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_BYTES, SPILL_MAX_COLS,
+    optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_BYTES, SPILL_MAX_CELLS,
     SPILL_MAX_RECOMPUTE_CELLS, SPILL_MAX_ROWS,
 };
 use super::super::range_view::ValueRows;
@@ -264,7 +264,7 @@ pub(super) fn size_bound(
             Function::TOROW if keeps_all => SizeBound::exactly(1, rows * columns),
             Function::TOCOL => SizeBound::at_most(rows * columns, 1),
             // Skipping blanks can bring a longer source within the last column.
-            Function::TOROW => SizeBound::at_most(1, (rows * columns).min(SPILL_MAX_COLS)),
+            Function::TOROW => SizeBound::at_most(1, (rows * columns).min(SPILL_MAX_CELLS)),
             Function::WRAPCOLS | Function::WRAPROWS => wrap_bound(function, arguments, extent),
             Function::EXPAND => match (
                 literal_expand_size(static_argument(arguments, 1), rows),
@@ -483,18 +483,13 @@ fn flatten(
         Value::Error(_) => ignore & IGNORE_ERRORS == 0,
         Value::Number(_) | Value::Text(_) | Value::Bool(_) => true,
     };
-    let limit = if function == Function::TOCOL {
-        SPILL_MAX_ROWS
-    } else {
-        SPILL_MAX_COLS
-    };
     let groups = source.cells().row_groups(0..source.rows);
     let mut list = ValueList::default();
     let mut add = |value: Value, times: usize| {
         if is_kept(&value) {
             list.push(value, times);
         }
-        if list.len() > limit {
+        if list.len() > SPILL_MAX_CELLS {
             return Err(FormulaError::Num);
         }
         Ok(())
@@ -734,7 +729,7 @@ fn stack(function: Function, inputs: &Inputs) -> Result<EvalMatrix, FormulaError
 
     let first = extents.next().ok_or(FormulaError::Value)?;
     let size = extents.fold(first, |joined, next| stacked(function, joined, next));
-    if size.rows > SPILL_MAX_ROWS || size.columns > SPILL_MAX_COLS {
+    if size.rows.max(size.columns) > SPILL_MAX_CELLS {
         return Err(FormulaError::Num);
     }
 
