@@ -781,11 +781,11 @@ impl CellStore {
                 .as_ref()
                 .map_or(row, |found| usize_from_u32(found[row].first))
         };
+        let width = if by_col { compared.rows } else { columns };
         // Each item is read several times, so its values are listed once, next to
         // each other.
         let mut listed: Vec<Value> = Vec::new();
         listed.try_reserve_exact(compared.cells())?;
-        let width = if by_col { compared.rows } else { columns };
         if let (ValueRows::Matrix(matrix), None, false) = (&array, &groups, by_col) {
             matrix.try_each(|value| {
                 listed.push(value);
@@ -793,13 +793,12 @@ impl CellStore {
             })?;
         } else {
             let reader = array.reader();
-            let value_of = |item: usize, line: usize| {
+            let value_of = |place: usize| {
+                let (item, line) = (place.div_euclid(width), place % width);
                 let (row, column) = if by_col { (line, item) } else { (item, line) };
                 reader.value(first_row(row), column).unwrap_or(Value::Blank)
             };
-            let places = (0..compared.items(by_col))
-                .flat_map(|item| (0..width).map(move |line| (item, line)));
-            listed.extend(places.map(|(item, line)| value_of(item, line)));
+            listed.extend((0..compared.cells()).map(value_of));
         }
 
         let mut unique = UniqueItems::new(&listed, width);

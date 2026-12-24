@@ -177,18 +177,22 @@ impl ColumnValues {
             Value::Bool(is_true) => (KIND_BOOL, encode_num(f64::from(u8::from(is_true)))),
             Value::Blank => (KIND_EMPTY, 0),
             Value::Error(error) => (KIND_ERROR, u64::from(u32_from_usize(error.slot()))),
-            Value::Text(text) => {
-                // `IF(A:A=5,B:B,"")` gives one text again and again.
-                let is_again = |last: &Rc<str>| Rc::ptr_eq(last, &text);
-                if !self.texts.last().is_some_and(is_again) {
-                    self.texts.push(text);
-                }
-                let id = u32_from_usize(self.texts.len() - 1);
-                (KIND_STRING, encode_str_id(id))
-            }
+            Value::Text(text) => (KIND_STRING, encode_str_id(self.id_of(text))),
         };
         self.kinds.push(kind);
         self.payloads.push(payload);
+    }
+
+    /// The id of `text`, which joins the list unless it is the last one there:
+    /// `IF(A:A=5,B:B,"")` gives one text again and again. Out of line, so that
+    /// adding a number stays short.
+    #[inline(never)]
+    fn id_of(&mut self, text: Rc<str>) -> u32 {
+        let is_again = |last: &Rc<str>| Rc::ptr_eq(last, &text);
+        if !self.texts.last().is_some_and(is_again) {
+            self.texts.push(text);
+        }
+        u32_from_usize(self.texts.len() - 1)
     }
 
     /// Adds the value of `column` at `row`.
