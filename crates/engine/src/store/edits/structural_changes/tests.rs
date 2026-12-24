@@ -291,10 +291,14 @@ pub(super) fn random_sort_or_cut(random: &mut Random, store: &CellStore) -> Chan
     let columns = 1 + random.below((size.1 - column).min(3));
     let area = Area::new(at(row, column), at(row + rows - 1, column + columns - 1));
 
-    if random.below(3) == 0 {
+    if random.below(3) == 0 && rows > 1 {
         let mut order: Vec<_> = (0..index(rows)).collect();
         for last in (1..rows).rev() {
             order.swap(last, random.below(last + 1));
+        }
+        // Rows that all stay are no sort.
+        if order.is_sorted() {
+            order.rotate_left(1);
         }
         let sorted = SheetArea {
             sheet_id: sheet_ids[from].clone(),

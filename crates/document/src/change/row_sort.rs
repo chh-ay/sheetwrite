@@ -17,13 +17,15 @@ pub struct RowSort {
 }
 
 impl RowSort {
-    /// `None` when the order has more or fewer rows than the area.
+    /// `None` when the order has more or fewer rows than the area, or leaves every row in
+    /// its place: that is no change.
     #[must_use]
     pub fn new(area: &SheetArea, order: RowOrder) -> Option<Self> {
         let rows = area.area.lines(Axis::Row);
         let is_for_them = order.as_slice().len() == usize_from_u32(rows.count());
+        let moves_any = (0..).zip(order.as_slice()).any(|(row, &from)| row != from);
 
-        is_for_them.then(|| Self {
+        (is_for_them && moves_any).then(|| Self {
             sheet_id: area.sheet_id.clone(),
             rows,
             columns: vec![area.area.lines(Axis::Column)],
