@@ -129,10 +129,7 @@ impl Search {
         match_mode: Option<Value>,
         search_mode: Option<Value>,
     ) -> FormulaResult<Self> {
-        let code = |argument: Option<Value>, default: i32| {
-            argument.map_or(Ok(default), |value| integer_arg(&value))
-        };
-        let match_code = code(match_mode, 0)?;
+        let match_code = match_mode.map_or(Ok(0), |value| integer_arg(&value))?;
         let is_regex = match_code == 3;
         if is_regex && !families::is_resident(Module::Text) {
             return Err(FormulaError::Loading);
@@ -159,7 +156,7 @@ impl Search {
                 .map(|wanted| Self::Binary(wanted, order))
                 .ok_or(FormulaError::Value)
         };
-        match code(search_mode, 1)? {
+        match search_mode.map_or(Ok(1), |value| position_from(&value))? {
             1 => Ok(scan(Occurrence::First)),
             -1 => Ok(scan(Occurrence::Last)),
             2 => binary(SortOrder::Ascending),

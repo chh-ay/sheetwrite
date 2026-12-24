@@ -6,6 +6,7 @@ use crate::convert::excel_integer;
 use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
+use super::super::almost_whole::almost_whole;
 use super::super::calc_reason::CalcReason;
 use super::super::matrix::{optional_ast, EvalMatrix};
 use super::super::random::draw_between;
@@ -32,15 +33,19 @@ const MAX_COLUMNS: f64 = 16_384.0;
 
 /// Row and column counts as Excel checks them: a negative count is
 /// `#VALUE!`, then too many rows, then a count that drops to zero is
-/// `#CALC!`. The fraction is dropped.
+/// `#CALC!`. A hair below a whole number is that number.
 fn counts(rows: f64, columns: f64) -> FormulaResult<(f64, f64)> {
-    if rows < 0.0 || columns < 0.0 || rows.trunc() > MAX_ROWS {
+    if rows < 0.0 || columns < 0.0 {
         return Err(FormulaError::Value);
     }
-    if rows < 1.0 || columns < 1.0 {
+    let (whole_rows, whole_columns) = (almost_whole(rows), almost_whole(columns));
+    if whole_rows > MAX_ROWS {
+        return Err(FormulaError::Value);
+    }
+    if whole_rows < 1.0 || whole_columns < 1.0 {
         return Err(CalcReason::EmptyArray.error());
     }
-    Ok((rows.trunc(), columns.trunc()))
+    Ok((whole_rows, whole_columns))
 }
 
 /// The arguments, read left to right; the first one that is an error or
