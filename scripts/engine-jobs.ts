@@ -60,10 +60,10 @@ const EVERYDAY_FORMULAS = [
 
 /** What people give a column that they want to stand out. */
 const LOOK: ColumnCellStyle = {
-  font: { bold: true, color: "#1f4e79", size: 12 },
+  font: { name: "Calibri", bold: true, color: "#1f4e79", size: 12 },
   fill: { solid: { theme: "accent1", tint: 0.8 } },
   borders: { bottom: { style: "thin", color: "#999999" }, right: { style: "medium" } },
-  alignment: { horizontal: "center" },
+  alignment: { horizontal: "left", indent: 1 },
 };
 
 /** Opens `content` in a grid that fills the page, and waits until it stands still. */
@@ -154,14 +154,15 @@ export const ENGINE_JOBS: Readonly<Record<string, Job>> = {
   },
 
   async "formats, a table, a chart and rules"(page) {
-    const formats = [undefined, "0%", '[Red]-0.0;"$"0.00', "yyyy-mm-dd"];
+    const formats = [undefined, "0%", '[Red]-0.0;"$"0.00', "yyyy-mm-dd", "0.00E+00", "# ?/?"];
+    const shares = rows((row) => (row % 9) / 8);
     const area = (column: number, end_row: number, end_column = column) => ({
       sheet: "one",
       start: { row: 0, col: column },
       end: { row: end_row, col: end_column },
     });
     await open_sheet(page, {
-      columns: PRODUCTS,
+      columns: [...PRODUCTS, PRODUCTS[2] ?? [], shares],
       sheet: {
         frozenRows: 1,
         frozenCols: 1,

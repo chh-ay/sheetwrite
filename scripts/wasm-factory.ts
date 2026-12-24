@@ -43,11 +43,6 @@ const DOC_COMMENT = /^[ \t]*\/\*\*[\s\S]*?\*\/[ \t]*\n/gm;
 /** The engine's own address in the glue. Bundlers that move the file find it by this exact form. */
 const ENGINE_URL = "new URL('sheetwrite_wasm_bg.wasm', import.meta.url)";
 
-/**
- * Keep wasm-bindgen's closure-local caches and finalizers isolated per engine.
- * `placeholders` names, by import namespace, the functions the primary imports
- * in place of each family's functions until the family is instantiated.
- */
 /** wasm-bindgen's types without its start in one call, which can't bring the engine's second file. */
 export function withoutSyncStart(types: string): string {
   const kept = types
@@ -59,6 +54,11 @@ export function withoutSyncStart(types: string): string {
   return kept;
 }
 
+/**
+ * Keep wasm-bindgen's closure-local caches and finalizers isolated per engine.
+ * `placeholders` names, by import namespace, the functions the primary imports
+ * in place of each family's functions until the family is instantiated.
+ */
 export async function generateWasmFactory(
   packageDirectory: string,
   placeholders: Readonly<Record<string, readonly string[]>> = {},
