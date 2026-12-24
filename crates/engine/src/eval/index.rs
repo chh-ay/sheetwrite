@@ -16,10 +16,10 @@ use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{CellRange, EvalResult, FormulaError, FormulaResult, Value};
 
+use super::almost_whole::{almost_whole, position_from};
 use super::areas::IndexArea;
 use super::argument::Reference;
 use super::array::static_integer;
-use super::lookup::{almost_whole, position_arg};
 use super::matrix::{optional_ast, EvalMatrix};
 use super::range_view::{RangeView, ValueRows};
 use super::value::number_from_text;
@@ -129,7 +129,7 @@ impl IndexTarget {
 /// A non-negative position argument; zero means the whole axis.
 #[expect(clippy::map_err_ignore, reason = "negative positions are #VALUE!")]
 fn position(value: &Value) -> Result<usize, FormulaError> {
-    usize::try_from(position_arg(value)?).map_err(|_| FormulaError::Value)
+    usize::try_from(position_from(value)?).map_err(|_| FormulaError::Value)
 }
 
 /// The area number, from 1, as an index from 0.

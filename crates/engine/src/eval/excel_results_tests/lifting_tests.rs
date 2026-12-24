@@ -554,7 +554,8 @@ fn every_element_of_a_list_reads_one_shared_source() {
 }
 
 /// A position just below a whole number is that number in Excel, less than
-/// 2^-22 below it, or 2^-23 below zero. CHOOSE cuts exactly.
+/// 2^-22 below it, or 2^-23 below zero. CHOOSE cuts exactly, and so do MID,
+/// REPT and ROUNDDOWN. LEFT, FACT and REPT refuse any number below zero.
 #[test]
 fn a_position_almost_whole_counts_as_whole() {
     assert_results_on(
@@ -585,6 +586,38 @@ fn a_position_almost_whole_counts_as_whole() {
             ("=VLOOKUP(1,{1,2,3,4},3-2.336502E-07,FALSE)", "3"),
             ("=ROWS(SEQUENCE(3-2.336502E-07))", "3"),
             ("=CHOOSE(3-1E-15,1,2,3,4)", "2"),
+            ("=LEFT(\"abcdef\",3-2.336502E-07)", "abc"),
+            ("=LEFT(\"abcdef\",3-2.43187E-07)", "ab"),
+            ("=LEFT(\"abcdef\",-1E-9)", "#VALUE!"),
+            ("=RIGHT(\"abcdef\",3-1E-15)", "def"),
+            ("=MID(\"abcd\",2,3-1E-15)", "bc"),
+            ("=REPT(\"x\",3-1E-9)", "xx"),
+            ("=REPT(\"x\",-1E-300)", "#VALUE!"),
+            ("=FIND(\"a\",\"aaaaaa\",3-1E-15)", "3"),
+            ("=REPLACE(\"abcdef\",3-1E-15,1,\"-\")", "ab-def"),
+            ("=REPLACE(\"abcdef\",2,-1.19E-7,\"-\")", "a-bcdef"),
+            ("=REPLACE(\"abcdef\",2,-1.2E-7,\"-\")", "#VALUE!"),
+            ("=SUBSTITUTE(\"abab\",\"a\",\"x\",1-2.336E-7)", "xbab"),
+            ("=ADDRESS(3-1E-15,3-1E-10)", "$C$3"),
+            ("=ROUND(1.23456,3-2E-7)", "1.235"),
+            ("=ROUND(12.3,-1.2E-7)", "12"),
+            ("=ROUNDDOWN(1.23456,3-1E-15)", "1.23"),
+            ("=FIXED(1234.567,1-1E-15)", "1,234.6"),
+            ("=DOLLAR(1.23456,3-2E-7)", "$1.235"),
+            ("=FACT(3-2.336E-7)", "6"),
+            ("=FACT(-1.19E-7)", "#NUM!"),
+            ("=WEEKDAY(45000,3-1E-15)", "2"),
+            ("=CHAR(65-2.336E-7)", "A"),
+            ("=SUBTOTAL(9-1E-15,A1:A6)", "21"),
+            ("=TDIST(1,3,3-1E-15)", "#NUM!"),
+            ("=SORT(A1:B6,3-1E-15,1,FALSE)", "#VALUE!"),
+            ("=DATE(2021+(3-2E-7),1,1)", "45292"),
+            ("=ROWS(RANDARRAY(3-2E-7))", "3"),
+            ("=FLOOR.MATH(0.29*100)", "29"),
+            ("=MROUND(3-1E-15,2)", "4"),
+            ("=ISODD(3-1E-15)", "TRUE"),
+            ("=CEILING.MATH(8+2^-49)", "8"),
+            ("=FLOOR.MATH(8-3*2^-49)", "7"),
         ],
     );
 }

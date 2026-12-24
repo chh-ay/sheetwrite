@@ -17,12 +17,13 @@ use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value};
 
+use super::almost_whole::position_from;
 use super::calc_reason::CalcReason;
 use super::cells::{cut_groups, CellsBuilder, RowGroup, BLOCK_ROWS};
 use super::index::index_selects_whole_axis;
 use super::let_slots::LetUse;
 use super::lift::lifts;
-use super::lookup::{integer_arg, position_arg};
+use super::lookup::integer_arg;
 use super::matrix::{
     intersection_range, optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS,
 };
@@ -883,7 +884,7 @@ impl CellStore {
             })
         };
         let size = |index: usize, pass: &mut EvalPass<'_>| {
-            position_arg(&scalar(index, Value::Number(1.0), pass)).map(i64::from)
+            position_from(&scalar(index, Value::Number(1.0), pass)).map(i64::from)
         };
 
         let requested_rows = size(0, pass)?;

@@ -34,6 +34,8 @@ export interface ViewStateControllerDeps {
   setSelection: (selection: Selection | null) => void;
   /** The scroller moved: load and paint what now shows. */
   scrolled: () => void;
+  /** Widens the active sheet until column `col` shows, if a sheet can have it. */
+  reachColumn: (col: number) => void;
 }
 
 /**
@@ -176,6 +178,7 @@ export class ViewStateController {
   viewSelection(selection: Selection | null): Selection | null {
     const layout = this.deps.geometry();
     if (selection === null || layout.rowCount === 0) return null;
+    this.deps.reachColumn(selectionCell(selection)?.col ?? 0);
     const first = layout.firstColumn();
     const last = layout.lastColumn();
     return mapSelection(

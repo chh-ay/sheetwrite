@@ -7,6 +7,7 @@ use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{CellRange, EvalResult, FormulaError, Value};
 
+use super::super::almost_whole::almost_whole;
 use super::super::argument::{Argument, Reference};
 use super::super::functions::{apply_func, FuncAccumulator};
 use super::super::matrix::optional_ast;
@@ -123,11 +124,10 @@ impl Context<'_, '_> {
             .eval_ast(ast, self.sheet, self.pass, self.depth + 1)
     }
 
-    fn code(&mut self, ast: Option<&Ast>, default: i64) -> Result<i64, FormulaError> {
-        match ast {
-            Some(code_ast) => Ok(number_from_value(&self.scalar(code_ast))?.trunc() as i64),
-            None => Ok(default),
-        }
+    fn number(&mut self, ast: Option<&Ast>, default: f64) -> Result<f64, FormulaError> {
+        ast.map_or(Ok(default), |number| {
+            number_from_value(&self.scalar(number))
+        })
     }
 }
 
@@ -135,9 +135,10 @@ fn aggregate(arguments: &[Ast], context: &mut Context<'_, '_>) -> Result<Value, 
     if arguments.len() <= FIRST_DATA_ARGUMENT || arguments.len() > MAX_ARGUMENT_COUNT {
         return Err(FormulaError::Value);
     }
-    let function_number = context.code(optional_ast(arguments, FUNCTION_ARGUMENT), -1)?;
-    let options = Options::from_code(context.code(optional_ast(arguments, OPTIONS_ARGUMENT), 0)?)
-        .ok_or(FormulaError::Value)?;
+    let function_number =
+        almost_whole(context.number(optional_ast(arguments, FUNCTION_ARGUMENT), -1.0)?) as i64;
+    let option_code = context.number(optional_ast(arguments, OPTIONS_ARGUMENT), 0.0)?;
+    let options = Options::from_code(option_code.trunc() as i64).ok_or(FormulaError::Value)?;
     let func = operation(function_number).ok_or(FormulaError::Value)?;
     // PERCENTILE.EXC and QUARTILE.EXC live in the stats family.
     if let Func::Analysis(id) = func {

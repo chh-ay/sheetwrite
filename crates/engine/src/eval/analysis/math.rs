@@ -6,8 +6,10 @@ use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{CellRange, FORMULA_RECURSION_LIMIT, KIND_EMPTY, KIND_NUMBER};
 
+use super::super::almost_whole::almost_whole;
 use super::super::functions::{require_arity, FuncAccumulator, FuncValue};
 use super::super::lift::ValueArgs;
+use super::super::math::nearby_multiple;
 use super::super::matrix::{is_range_argument, range_from_ast};
 use super::super::not_loaded;
 use super::super::range_reader::RangeReader;
@@ -276,7 +278,11 @@ fn calculate(function: Function, values: &FuncAccumulator) -> FormulaResult<f64>
     match function {
         Function::FACT => {
             require_arity(values, 1, 1)?;
-            factorial(number_arg(values, 0, None)?, false)
+            let number = number_arg(values, 0, None)?;
+            if number < 0.0 {
+                return Err(FormulaError::Num);
+            }
+            factorial(almost_whole(number), false)
         }
         Function::FACTDOUBLE => double_factorial(values),
         Function::SQRTPI => sqrt_pi(values),
@@ -330,12 +336,8 @@ fn round_math(values: &FuncAccumulator, is_ceiling: bool) -> FormulaResult<f64> 
         return Ok(0.0);
     }
     let rounds_up = is_ceiling != (number < 0.0 && reverses_negative);
-    let multiples = number / significance;
-    Ok(if rounds_up {
-        multiples.ceil()
-    } else {
-        multiples.floor()
-    } * significance)
+    let rounding = if rounds_up { f64::ceil } else { f64::floor };
+    Ok(nearby_multiple(number, significance, rounding))
 }
 
 /// SUMSQ(number, ...).

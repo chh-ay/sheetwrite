@@ -8,6 +8,7 @@ use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{cell_key, CellRange, FormulaError, Value};
 
+use super::super::almost_whole::almost_whole;
 use super::super::criteria::{typed_operand, Criterion};
 use super::super::lift::ValueArgs;
 use super::super::matrix::{range_from_ast, EvalMatrix};
@@ -83,7 +84,7 @@ pub(crate) fn evaluate_ast(
     }
     // A field number drops its fraction, and TRUE is the first column.
     let field = match store.eval_ast(&arguments[1], sheet, pass, depth + 1) {
-        Value::Number(number) => Value::Number(number.trunc()),
+        Value::Number(number) => Value::Number(almost_whole(number)),
         Value::Bool(flag) => Value::Number(f64::from(u8::from(flag))),
         field @ (Value::Text(_) | Value::Blank | Value::Error(_)) => field,
     };
