@@ -6,7 +6,7 @@ use sheetwrite_document::{Change, ChangeRefusal, Undo};
 use super::carried_along::CarriedAlong;
 use super::made_changes::MadeChanges;
 use super::room::UnsavedLimit;
-use super::structural_changes::{is_structural, moves_cells};
+use super::structural_changes::{is_structural, moves_cells, parts};
 use crate::eval::date::SharedTime;
 use crate::eval::RandomSource;
 use crate::formula_slots::{ChangedFormulas, FormulaId};
@@ -91,11 +91,23 @@ impl ChangesInSteps<'_> {
     ///
     /// Why nothing was changed. The steps before stay as they are.
     pub fn make(&mut self, changes: &[Change]) -> Result<(), ChangeRefusal> {
+        self.make_list(changes, false)
+    }
+
+    /// [`Self::make`] for an undo or a redo, see [`CellStore::make_undo`].
+    ///
+    /// # Errors
+    ///
+    /// Why nothing was changed. The steps before stay as they are.
+    pub fn make_undo(&mut self, undo: &Undo) -> Result<(), ChangeRefusal> {
+        self.make_list(undo.changes(), true)
+    }
+
+    fn make_list(&mut self, changes: &[Change], brings_back: bool) -> Result<(), ChangeRefusal> {
         let steps_before = self.undo_of_steps.len();
         // The changes after a move are written in the places that it leaves.
-        let runs = changes.chunk_by(|left, right| !is_structural(left) && !is_structural(right));
-        for run in runs {
-            match self.make_run(run) {
+        for part in parts(changes) {
+            match self.make_part(part, brings_back) {
                 Ok(undo) => self.undo_of_steps.push(undo),
                 Err(refusal) => {
                     self.take_back_to(steps_before);
@@ -107,21 +119,23 @@ impl ChangesInSteps<'_> {
         Ok(())
     }
 
-    /// Makes changes that are all checked before the first one, or one that is made
-    /// alone.
-    fn make_run(&mut self, run: &[Change]) -> Result<UndoOfStep, ChangeRefusal> {
-        let moved = match run {
-            [change] if is_structural(change) => Some(change),
-            _ => None,
-        };
+    /// Makes one of the [`parts`].
+    fn make_part(
+        &mut self,
+        part: &[Change],
+        brings_back: bool,
+    ) -> Result<UndoOfStep, ChangeRefusal> {
+        let moved = part.first().filter(|change| is_structural(change));
         let carried = moved
             .filter(|change| moves_cells(change))
             .map(|_| CarriedAlong::of(self.store));
 
         self.store.formula_slots.begin_saving(std::iter::empty());
-        let made = match moved {
-            Some(change) => self.make_alone(change),
-            None => self.write_all(run),
+        let made = if let Some(change) = moved {
+            self.store.note_results_before_move(change);
+            self.store.make_structural_part(part, brings_back)
+        } else {
+            self.write_all(part)
         };
         let formulas = self.store.formula_slots.end_saving();
 
@@ -137,11 +151,6 @@ impl ChangesInSteps<'_> {
                 Err(refusal)
             }
         }
-    }
-
-    fn make_alone(&mut self, change: &Change) -> Result<Vec<Change>, ChangeRefusal> {
-        self.store.note_results_before_move(change);
-        self.store.make_structural_change(change)
     }
 
     fn write_all(&mut self, changes: &[Change]) -> Result<Vec<Change>, ChangeRefusal> {
