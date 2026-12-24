@@ -2,6 +2,8 @@
 //! that was read a moment ago and has none. Both must do the same.
 //!
 //! `STORIES` and `SEED` in the environment make it longer than a test should be.
+//! `SHOW` prints each step with the document before it, and `OUTCOMES` what became
+//! of each step, to compare two versions of the checks.
 
 use crate::document::recorded_edits::{edit, objects};
 use crate::document::tests::Random;
@@ -10,6 +12,7 @@ use crate::{ChangeError, Document};
 
 const SHEETS: [&str; 3] = ["s1", "Other", "Third"];
 const STEPS: usize = 25;
+const OF_WORKBOOK: [&str; 4] = ["measure", "calculatedColumn", "hierarchy", "pivot"];
 
 impl Random {
     fn pick<'p>(&mut self, from: &[&'p str]) -> &'p str {
@@ -59,8 +62,16 @@ fn change(random: &mut Random, id: usize) -> String {
         "conditionalFormat",
         "table",
         "note",
+        "sparklineGroup",
+        "namedView",
+        "slicer",
+        "pivot",
+        "measure",
+        "calculatedColumn",
+        "hierarchy",
     ]);
-    let is_of_workbook = object_type == "name" && random.under(2) == 0;
+    let is_of_workbook =
+        OF_WORKBOOK.contains(&object_type) || object_type == "name" && random.under(2) == 0;
     let place = if is_of_workbook {
         String::new()
     } else {
@@ -98,10 +109,48 @@ fn change(random: &mut Random, id: usize) -> String {
                 row + 1 + random.under(3)
             )
         }
-        _ => format!(r#""cell":"{}","text":"n""#, on.split(':').next().unwrap()),
+        "note" => format!(r#""cell":"{}","text":"n""#, on.split(':').next().unwrap()),
+        _ => on_demand_fields(random, object_type),
     };
 
     format!(r#"{{"type":"{object_type}",{place}"put":{{"id":"o{id}",{fields}}}}}"#)
+}
+
+/// The kinds whose rules ask for names and cells that others have.
+fn on_demand_fields(random: &mut Random, object_type: &str) -> String {
+    let name = random.pick(&["Net", "net", "Tax", "Rate"]);
+    let table = random.pick(&["o1", "o2"]);
+
+    match object_type {
+        "sparklineGroup" => {
+            let row = random.under(6) + 1;
+            let sparklines: Vec<_> = ["A", "B", "C"][random.under(3)..]
+                .iter()
+                .map(|column| format!(r#"{{"cell":"{column}{row}","source":{{"name":"N"}}}}"#))
+                .collect();
+            format!(
+                r#""sparklineType":"line","sparklines":[{}]"#,
+                sparklines.join(",")
+            )
+        }
+        "namedView" => format!(r#""name":"{name}","filters":[]"#),
+        "slicer" => {
+            let first = random.under(4);
+            format!(
+                r#""name":"{name}","anchor":{{"fixed":{{"fromLeftInEmu":0,"fromTopInEmu":0,"size":{{"widthInEmu":1,"heightInEmu":1}}}}}},"connections":[{{"pivotId":"o{first}","fieldId":0}},{{"pivotId":"o{}","fieldId":0}}]"#,
+                first + 1
+            )
+        }
+        "pivot" => format!(
+            r#""name":"P","source":{{"tableId":"{table}"}},"startCell":{{"sheetId":"s1","cell":"A1"}},"fields":[],"rows":[],"columns":[],"values":[]"#
+        ),
+        "measure" => format!(r#""name":"{name}","tableId":"{table}","formula":"=1""#),
+        "calculatedColumn" => {
+            format!(r#""name":"{name}","tableId":"{table}","formula":"=1","position":0"#)
+        }
+        "hierarchy" => format!(r#""name":"{name}","tableId":"{table}","levels":["a"]"#),
+        _ => panic!("no fields for {object_type}"),
+    }
 }
 
 fn words(random: &mut Random) -> String {
@@ -180,6 +229,9 @@ fn indexes_never_change_what_an_edit_does() {
                 .change_from_json(&document_as_changes(&document))
                 .unwrap();
             let done = [&mut document, &mut without_index].map(|each| make(each, &step));
+            if setting("OUTCOMES").is_some() {
+                show(&format!("seed {seed}: {:?} <= {step}", done[0]));
+            }
 
             counts[usize::from(is_change)][usize::from(done[0].is_ok())] += 1;
             assert_eq!(done[0], done[1], "seed {seed}: {story:#?}");
