@@ -105,7 +105,9 @@ fn interest_payment(arguments: &FuncAccumulator) -> FormulaResult<f64> {
     if periods == 0.0 {
         return Err(FormulaError::DivZero);
     }
-    Ok(present * rate * (period / periods - 1.0))
+    // In this order, numbers that are too large give #NUM! where they do in
+    // Excel 16.0.20625.
+    Ok(present * (period - periods) * rate / periods)
 }
 
 /// `EFFECT(nominal_rate, periods)` or `NOMINAL(effect_rate, periods)`.
@@ -117,10 +119,12 @@ fn annual_rate(arguments: &FuncAccumulator, is_effect: bool) -> FormulaResult<f6
         return Err(FormulaError::Num);
     }
     let periods = whole_periods as f64;
+    // Through `1 + rate / periods`, so a great many periods lose digits, as in
+    // Excel 16.0.20625: `EFFECT(0.05,1E+15)` is 0.
     Ok(if is_effect {
-        (periods * (rate / periods).ln_1p()).exp_m1()
+        excel_power_of(1.0 + rate / periods, periods) - 1.0
     } else {
-        periods * (rate.ln_1p() / periods).exp_m1()
+        (excel_power_of(1.0 + rate, 1.0 / periods) - 1.0) * periods
     })
 }
 
@@ -168,7 +172,7 @@ fn sum_of_years(arguments: &FuncAccumulator) -> FormulaResult<f64> {
     let salvage = number_arg(arguments, 1, None)?;
     let life = number_arg(arguments, 2, None)?;
     let period = number_arg(arguments, 3, None)?;
-    if life <= 0.0 || period <= 0.0 || period > life {
+    if salvage < 0.0 || life <= 0.0 || period <= 0.0 || period > life {
         return Err(FormulaError::Num);
     }
     Ok((cost - salvage) * (life - period + 1.0) * 2.0 / (life * (life + 1.0)))
@@ -276,6 +280,9 @@ fn depreciation(arguments: &FuncAccumulator, is_fixed: bool) -> FormulaResult<f6
         let is_rest_of_first_year = whole_period > life;
         if month < 1.0
             || month > MONTHS_PER_YEAR
+            // Excel 16.0.20625 counts the part of a year as one more period, up
+            // to 2,147,483,647 and one.
+            || (month < MONTHS_PER_YEAR && life > f64::from(i32::MAX))
             || whole_period > life + if month < MONTHS_PER_YEAR { 1.0 } else { 0.0 }
         {
             return Err(FormulaError::Num);
@@ -309,7 +316,7 @@ fn depreciation(arguments: &FuncAccumulator, is_fixed: bool) -> FormulaResult<f6
         })
     } else {
         let factor = number_arg(arguments, 4, Some(2.0))?;
-        if factor <= 0.0 || period > life {
+        if factor <= 0.0 || period > life || (cost / life * factor).is_infinite() {
             return Err(FormulaError::Num);
         }
         if cost <= salvage {
@@ -391,6 +398,9 @@ fn modified_return(arguments: &FuncAccumulator) -> FormulaResult<f64> {
         discount *= 1.0 + finance_rate;
         cash_count += 1;
     }
+    if discount.is_infinite() {
+        return Err(FormulaError::Num);
+    }
     if cash_count < 2 || negative_present == 0.0 || positive_future == 0.0 {
         return Err(FormulaError::DivZero);
     }
@@ -469,6 +479,10 @@ fn dated_return(arguments: &FuncAccumulator, is_internal: bool) -> FormulaResult
         None => discounted(flows, rate),
     };
     if !is_internal {
+        let longest = (last_date - first_date) / DAYS_PER_YEAR;
+        if (1.0 + rate).powf(longest).is_infinite() {
+            return Err(FormulaError::Num);
+        }
         return Ok(discount(rate).0);
     }
     // Dates before the first one are fine as long as one follows it.

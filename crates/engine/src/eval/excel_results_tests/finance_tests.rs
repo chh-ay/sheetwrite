@@ -502,3 +502,121 @@ fn yield_gives_up_where_excel_does() {
         ("=YIELD(44000,44200,0.05,95,3,2,0)", "#NUM!"),
     ]);
 }
+
+/// PV and FV go through `1 + rate` and lose the digits of a tiny rate, while
+/// PMT and IPMT keep them. PPMT doesn't lose a principal that is tiny beside
+/// the payment.
+#[test]
+fn loans_at_extreme_rates_and_terms() {
+    assert_results(&[
+        ("=PV(1E-300,10,-100,50,0)", "-50"),
+        (
+            "=PV(1E-10,10,-100,50,0)",
+            "950.0000817903708±0.000000000001",
+        ),
+        ("=FV(1E-10,10,-100,50,0)", "950.000082690371±0.000000000001"),
+        (
+            "=PMT(1E-10,10,1000,50,0)",
+            "-105.00000005275001±0.000000000001",
+        ),
+        ("=PPMT(1234,1,10,1000,0,0)", "-1.4950151157750045E-25±1E-38"),
+        (
+            "=PPMT(0.05,1,1234,1000,0,0)",
+            "-3.5593848863442673E-25±1E-36",
+        ),
+        // Half a period, and what is still owed when only a sliver is left.
+        (
+            "=PPMT(0.05,1,0.5,1000,0,0)",
+            "-2024.695076595959±0.00000000001",
+        ),
+        ("=IPMT(0.05,1,0.5,1000,0,0)", "-50±0.0000000000001"),
+        ("=IPMT(0.05,1,0,1000,0,0)", "#NUM!"),
+        ("=IPMT(0.05,1,10,1000,1E+307,0)", "0"),
+        // No payment at a rate of -100% or below, but a present value.
+        ("=PMT(-1,10,1000,50,0)", "#NUM!"),
+        ("=PMT(-2.5,10,1000,50,0)", "#NUM!"),
+        ("=IPMT(-2.5,1,10,1000,0,0)", "#NUM!"),
+        ("=PV(-2.5,10,-100,50,0)", "-40.1734±0.00005"),
+    ]);
+}
+
+/// RATE takes the steps of Excel's search, so it ends on the same digits and
+/// finds nothing where Excel finds nothing.
+#[test]
+fn rate_searches_as_excel_does() {
+    assert_results(&[
+        ("=RATE(10,-100,800,0,0,0)", "0.0427749780347±0.000000000001"),
+        ("=RATE(10,-100,800,0,0,59)", "0.04277497804213866±1E-14"),
+        ("=RATE(10,-100,800,0,0,32768)", "0.04277497803511212±1E-14"),
+        // The payments never pay the loan back within the numbers: 187 steps
+        // towards -100%.
+        ("=RATE(10,0,800,0,0,0.1)", "-0.999998742518659±1E-14"),
+        // Before its first period.
+        (
+            "=RATE(-8.519,-120,800,-2,0,0.28820695407977653)",
+            "60.00000000001478±0.000000000001",
+        ),
+        // One more step, as the balance is still above 1E-7.
+        (
+            "=RATE(48,-200,8000,0,0,0.1)",
+            "0.007701472488201368±0.00000000000001",
+        ),
+        // The last digits of a balance this large never get below 1E-7.
+        ("=RATE(360,-59955.05,10000000)", "0.005±0.00000001"),
+        // There is a rate, but the search leaves its reach.
+        ("=RATE(59,-100,800,0,0,0.1)", "#NUM!"),
+        ("=RATE(10,-100,1,0,0,0.1)", "#NUM!"),
+        ("=RATE(0.5,-100,800,0,0,0.1)", "#NUM!"),
+        // It takes 210 steps, or stops where the cashflows don't cancel.
+        ("=RATE(10,-100,800,0,0,2958465)", "#NUM!"),
+        ("=RATE(10,-100,800,1234,0,0.1)", "#NUM!"),
+        // -100% itself.
+        ("=RATE(10,-120,-95.049,0,14,1)", "#NUM!"),
+    ]);
+}
+
+#[test]
+fn finance_functions_refuse_what_excel_refuses() {
+    assert_results(&[
+        ("=TBILLEQ(44000,44200,1)", "2.0901±0.00005"),
+        ("=TBILLEQ(44000,44200,2)", "#NUM!"),
+        ("=DB(1000,100,2147483647,1,6)", "0"),
+        ("=DB(1000,100,2147483648,1,6)", "#NUM!"),
+        ("=DB(1000,10,1E+12,500000000000)", "0"),
+        ("=DDB(1000,100,5,1,1E+15)", "900"),
+        ("=DDB(1000,100,5,1,1E+307)", "#NUM!"),
+        ("=VDB(1000,100,5,0,2,1E+307,FALSE)", "#NUM!"),
+        ("=SYD(1000,-1,5,1)", "#NUM!"),
+        ("=ISPMT(0.05,1,1E+15,1000)", "-50±0.0000000000001"),
+        ("=ISPMT(0.05,1,1E+307,1000)", "#NUM!"),
+        ("=MIRR({-100;30;50;60},1E+307,0.07)", "#NUM!"),
+        (
+            "=XNPV(1E+307,{-100;30;50;60},{45000;45100;45300;45500})",
+            "#NUM!",
+        ),
+        (
+            "=ACCRINT(44000,44180,44300,0.05,1000,2,0,TRUE)",
+            "41.11111111111111±0.0000000001",
+        ),
+        (
+            "=ACCRINT(44000,44180,44300,0.05,1000,2,0,\"TRUE\")",
+            "#VALUE!",
+        ),
+        ("=EFFECT(0.05,1E+15)", "0"),
+        ("=EFFECT(0.05,2147483647)", "0.05127129680425857±1E-16"),
+        ("=NOMINAL(0.05,2147483647)", "0.048789978004624146±1E-16"),
+    ]);
+}
+
+/// Ordinary loans, recorded in Excel 16.0.20625: from 10,000 to 1E12, paid by
+/// day, month and year, with payments at the start and another first guess.
+/// The searches of many long loans end in `#NUM!`.
+#[test]
+fn rate_of_ordinary_loans() {
+    let cases: Vec<_> = include_str!("recorded_loans.tsv")
+        .lines()
+        .filter_map(|line| line.split_once('\t'))
+        .collect();
+    assert_eq!(cases.len(), 92);
+    assert_results(&cases);
+}

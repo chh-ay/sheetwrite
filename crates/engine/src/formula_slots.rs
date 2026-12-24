@@ -1,8 +1,13 @@
 //! Workbook-owned formula entries. Cell addresses locate slots; graph walks use ids.
 
+mod saved_formulas;
+
 use crate::convert::usize_from_u32;
 use crate::eval::KnownList;
 use rustc_hash::FxHashMap;
+pub(crate) use saved_formulas::ChangedFormulas;
+pub(crate) use saved_formulas::SavedFormula;
+use saved_formulas::SavedFormulas;
 
 use crate::calc::{for_each_table_ref, unresolved_sheet_names, Ast, TableRows};
 use crate::convert::{div_floor, rem_floor};
@@ -253,6 +258,8 @@ pub(crate) struct FormulaStore {
     /// table or call GETPIVOTDATA. Absent in the usual workbook, so it adds
     /// one word.
     references: Option<Box<ReferenceUsers>>,
+    /// During a step that may be taken back.
+    saved: Option<Box<SavedFormulas>>,
 }
 
 /// How one formula uses tables: the table slot it reads and how, or
@@ -426,6 +433,7 @@ impl FormulaStore {
 
     /// Let source edits update an entry without changing its stable id.
     pub(crate) fn get_mut(&mut self, id: FormulaId) -> Option<&mut FormulaEntry> {
+        self.save(id);
         match self.slot_mut(id)? {
             FormulaSlot::Occupied(entry) => Some(entry),
             FormulaSlot::Vacant(_) => None,
@@ -544,6 +552,7 @@ impl FormulaStore {
         } else {
             self.grow_slot_family(location, entry)?
         };
+        self.save_nothing_of(id);
 
         // A new or reused slot has no flag bits: retiring a slot clears them.
         if let Some(entry) = self.get(id) {
@@ -617,6 +626,7 @@ impl FormulaStore {
 
     /// Return the old source so the graph can own its previous read set.
     pub(crate) fn replace(&mut self, id: FormulaId, entry: FormulaEntry) -> Option<FormulaEntry> {
+        self.save(id);
         let previous = std::mem::replace(self.slot_mut(id)?, FormulaSlot::Occupied(entry));
         self.track(id);
         match previous {
@@ -628,6 +638,7 @@ impl FormulaStore {
     /// Delay reuse until pending graph edits own the removed source's reads.
     #[inline(never)]
     pub(crate) fn retire(&mut self, id: FormulaId) -> Option<FormulaEntry> {
+        self.save(id);
         let retired_head = self.retired_head.map_or(NO_FREE_SLOT, |head| head.0);
         let slot = self.slot_mut(id)?;
         if matches!(slot, FormulaSlot::Vacant(_)) {

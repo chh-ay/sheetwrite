@@ -134,10 +134,8 @@ impl KeptCells {
             Change::ClearCells(_)
             | Change::Shift { .. }
             | Change::CutToSheet { .. }
-            | Change::Grow { .. }
-            | Change::Shrink { .. }
-            | Change::Permute { .. }
-            | Change::Objects(_) => None,
+            | Change::Permute(_)
+            | Change::Document(_) => None,
         });
 
         kept.collect()

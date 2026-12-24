@@ -183,6 +183,13 @@ fn coupon(function: Function, values: &FuncAccumulator) -> FormulaResult<f64> {
 fn accrued_interest(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 6, 8)?;
 
+    // A text isn't a method, not even "TRUE" (verified in Excel 16.0.20625).
+    if matches!(
+        values.arg_value(ACCRINT_METHOD_ARGUMENT),
+        Some(Value::Text(_))
+    ) {
+        return Err(FormulaError::Value);
+    }
     let is_from_issue = bool_arg(values, ACCRINT_METHOD_ARGUMENT, Some(true))?;
     let issue = date_arg(values, 0)?;
     let first_interest = date_arg(values, 1)?;
@@ -665,6 +672,7 @@ fn bond_equivalent(discount: f64, days: f64) -> FormulaResult<f64> {
     }
 
     let price = 1.0 - discount * days / BILL_YEAR_DAYS;
+    ensure(price > 0.0)?;
     let year_days = if days == DAYS_PER_LEAP_YEAR {
         DAYS_PER_LEAP_YEAR
     } else {

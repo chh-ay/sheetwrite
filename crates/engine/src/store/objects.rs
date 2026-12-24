@@ -238,6 +238,38 @@ impl CellStore {
         self.objects.follow(&self.tabs, sheets, cells)
     }
 
+    /// Changes objects together, or none of them. Returns what undoes it.
+    pub(crate) fn change_document_objects(
+        &mut self,
+        changes: ObjectChanges,
+    ) -> Result<ObjectChanges, DocumentRefusal> {
+        let undo = self.objects.document.change(changes.into())?.objects;
+        self.spill_holders_changed(&undo);
+        Ok(undo)
+    }
+
+    /// The objects that moving the cells back doesn't restore after the last move;
+    /// `None` when it restores all.
+    pub(crate) fn take_objects_back(&mut self) -> Option<ObjectChanges> {
+        match std::mem::take(&mut self.objects.last_move) {
+            LastMove::Moved(moved) => {
+                let objects = moved.not_restored_by_moving_back;
+                (!objects.is_empty()).then_some(objects)
+            }
+            LastMove::Untouched | LastMove::Refused(_) => None,
+        }
+    }
+
+    /// Why an object refused the last move, if one did.
+    pub(crate) fn take_objects_refusal(&mut self) -> Option<DocumentRefusal> {
+        match std::mem::take(&mut self.objects.last_move) {
+            LastMove::Refused(ChangeError::Refused(refusal)) => Some(refusal),
+            LastMove::Refused(ChangeError::Unreadable(_))
+            | LastMove::Untouched
+            | LastMove::Moved(_) => None,
+        }
+    }
+
     /// Puts the objects back when their cells couldn't move after all.
     pub(crate) fn take_back_objects(&mut self) {
         if let LastMove::Moved(moved) = std::mem::take(&mut self.objects.last_move) {
