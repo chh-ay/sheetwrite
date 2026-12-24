@@ -10,6 +10,7 @@ import {
   openPivotOptions,
   openValueFieldSettings,
 } from "../src/panels/pivot-dialogs.js";
+import { PLAIN_LOOK } from "../src/plain-look.js";
 import type { Grid } from "../src/types/grid.js";
 import type { PivotDefinition } from "../src/types/pivot.js";
 import type { ApplyTransactionResult } from "../src/types/transaction.js";
@@ -55,8 +56,18 @@ function grid_with_pivots() {
       // The source's Region column: East on odd rows, West on even ones.
       getCell: ({ row, col }: { row: number; col: number }) => ({
         resolved: col === 0 ? (row % 2 === 1 ? "East" : "West") : row,
-        style: {},
+        style: null,
       }),
+      getVisibleWindow: (
+        _sheet: string,
+        { start, end }: { start: number; end: number },
+        cols: readonly number[],
+      ) => {
+        const values = Array.from({ length: end - start }, (_, at) =>
+          cols.map((col) => (col === 0 ? ((start + at) % 2 === 1 ? "East" : "West") : start + at)),
+        ).flat();
+        return { values, styleIds: new Uint32Array(values.length), styles: [PLAIN_LOOK] };
+      },
     },
   } as unknown as Grid;
   registerDialogHost(
@@ -67,6 +78,7 @@ function grid_with_pivots() {
       returnFocus: () => {},
       adopt: () => {},
       icons: () => undefined,
+      lookOf: () => PLAIN_LOOK,
     },
     () => {},
   );

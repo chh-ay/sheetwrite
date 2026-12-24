@@ -14,7 +14,7 @@ fn every_condition_reads_back_as_it_was_written() {
         ),
         r#"{"top":{"count":10,"countsPercent":true,"takesLowest":true}}"#,
         r#"{"dynamic":"aboveAverage"}"#,
-        r##"{"fillColor":{"color":{"rgb":"#ffff00"}}}"##,
+        r##"{"fillColor":{"color":"#ffff00"}}"##,
         r#"{"fontColor":{}}"#,
     ] {
         let condition: FilterCondition = from_json(json).expect(json);

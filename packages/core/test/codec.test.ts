@@ -4,11 +4,11 @@ import { claimStoreBuiltSnapshot, validatePlainWorkbookSnapshot } from "../src/c
 import { validateWorkbookSnapshot } from "../src/document-protocol.js";
 import { markStoreBuiltSnapshot } from "../src/snapshot-check.js";
 import { type SnapshotValidationOptions } from "../src/snapshot-limits.js";
-import type { CellStyle, SnapshotCell, WorkbookSnapshot } from "../src/types.js";
+import type { Style, SnapshotCell, WorkbookSnapshot } from "../src/types.js";
 
 function book(cells: unknown[]): WorkbookSnapshot {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: "s1" },
     sheets: [
       {
@@ -28,10 +28,14 @@ function book(cells: unknown[]): WorkbookSnapshot {
   };
 }
 
-const style: CellStyle = {
-  bold: true,
-  color: "#112233",
-  border: { all: { width: 1, style: "solid" } },
+const style: Style = {
+  font: { color: "#112233", bold: true },
+  borders: {
+    left: { style: "thin" },
+    right: { style: "thin" },
+    top: { style: "thin" },
+    bottom: { style: "thin" },
+  },
 };
 const text: SnapshotCell = {
   rowOffset: 0,
@@ -62,7 +66,11 @@ const SNAPSHOTS: readonly [string, unknown[], SnapshotValidationOptions][] = [
   ["an unknown value kind", [{ ...text, value: { kind: "other" } }], {}],
   ["a non-finite literal", [{ ...text, value: { kind: "literal", value: Number.NaN } }], {}],
   ["an undefined field", [{ ...formula, value: { kind: "formula", src: undefined } }], {}],
-  ["an invalid style", [{ ...text, style: { bold: "yes", align: "middle" } }], {}],
+  [
+    "an invalid style",
+    [{ ...text, style: { font: { bold: "yes" }, alignment: { horizontal: "middle" } } }],
+    {},
+  ],
   ["an invalid border", [{ ...text, style: { border: { top: { width: -1 } } } }], {}],
   [
     "a reference value of an earlier version",

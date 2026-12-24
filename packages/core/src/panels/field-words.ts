@@ -4,8 +4,8 @@
 // `frozenCols`. Each map is keyed by its type, so a new property does not
 // compile until it has a word.
 
-import type { CellStyle } from "../types/cell.js";
 import type { Sheet, Workbook } from "../types/document.js";
+import type { Alignment, FontStyle, Style } from "../types/style.js";
 
 /** Sheet settings; `order` is the sheet's place among the tabs. */
 export const SHEET_FIELD_WORDS: Readonly<Record<Exclude<keyof Sheet, "id"> | "order", string>> = {
@@ -50,6 +50,7 @@ export const WORKBOOK_FIELD_WORDS: Readonly<
 > = {
   namedRanges: "defined names",
   calculation: "calculation options",
+  plainStyle: "Normal style",
   defaultFont: "default font",
   themeColors: "theme colors",
   dataModel: "data model",
@@ -58,28 +59,38 @@ export const WORKBOOK_FIELD_WORDS: Readonly<
   media: "pictures' images",
 };
 
-/** Cell format properties. */
-export const STYLE_FIELD_WORDS: Readonly<Record<keyof CellStyle, string>> = {
+/** Cell format properties: those of a font and an alignment by their own names. */
+export const STYLE_FIELD_WORDS: Readonly<
+  Record<Exclude<keyof Style, "font" | "alignment"> | keyof FontStyle | keyof Alignment, string>
+> = {
   bold: "bold",
   italic: "italic",
   underline: "underline",
   strikethrough: "strikethrough",
-  fontSize: "font size",
-  fontFamily: "font",
+  size: "font size",
+  name: "font",
+  family: "font",
+  characterSet: "font",
+  themeFont: "font",
   color: "font color",
-  backgroundColor: "fill color",
-  patternStyle: "pattern style",
-  patternColor: "pattern color",
-  gradientFill: "fill effects",
-  align: "horizontal alignment",
-  verticalAlign: "vertical alignment",
+  position: "superscript or subscript",
+  outline: "font outline",
+  shadow: "font shadow",
+  condense: "font width",
+  extend: "font width",
+  fill: "fill",
+  horizontal: "horizontal alignment",
+  vertical: "vertical alignment",
   indent: "indent",
+  relativeIndent: "indent",
   shrinkToFit: "shrink to fit",
-  textRotation: "text orientation",
+  rotation: "text orientation",
+  justifyLastLine: "horizontal alignment",
+  readingOrder: "text direction",
   numberFormat: "number format",
-  wrap: "text wrapping",
-  border: "borders",
-  ignoresColumn: "column format",
+  wrapText: "text wrapping",
+  borders: "borders",
+  protection: "cell protection",
 };
 
 const LIST = new Intl.ListFormat("en", { type: "conjunction" });

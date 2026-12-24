@@ -1,4 +1,4 @@
-import type { CellStyle, Column, WorkbookSnapshot } from "@sheetwrite/core";
+import type { Column, WorkbookSnapshot } from "@sheetwrite/core";
 import { colToA1 } from "@sheetwrite/core/codec";
 
 import { columnWidthPixels } from "./format.js";
@@ -57,6 +57,7 @@ export function parseColumns(
   part: string,
 ): Map<number, Partial<Column>> {
   const columns = new Map<number, Partial<Column>>();
+  const plain = JSON.stringify(styles.at(0).style);
   const collection = xmlChild(root, "cols");
   if (!collection) return columns;
 
@@ -89,15 +90,15 @@ export function parseColumns(
     // Excel saves a hidden column with width 0; the width it had before is not in the file.
     const is_hidden = xmlBoolean(hidden_text) || width_chars === 0;
     const style_text = xmlAttribute(element, "style");
-    const style = styles.at(
-      style_text === undefined ? 0 : parseUnsigned(style_text, "column style"),
-    );
+    const style_index = style_text === undefined ? 0 : parseUnsigned(style_text, "column style");
+    const { style, numberFormat: number_format } = styles.at(style_index);
     spans.push(min - 1, max - 1);
     definitions.push({
       ...(width_chars ? { width: columnWidthPixels(width_chars, styles.digitWidth) } : {}),
       ...(hidden_text !== undefined || is_hidden ? { visible: !is_hidden } : {}),
-      cellStyle: structuredClone(style.style ?? {}),
-      ...(style?.numberFormat ? { numberFormat: style.numberFormat } : {}),
+      // The first format is the workbook's plain one, which a column shows anyway.
+      ...(JSON.stringify(style) === plain ? {} : { cellStyle: structuredClone(style) }),
+      ...(number_format ? { numberFormat: number_format } : {}),
     });
   }
 
@@ -118,7 +119,8 @@ export function columnsWithNewFormat(
   for (const [order, sheet] of snapshot.sheets.entries()) {
     for (const [col, column] of sheet.columns.entries()) {
       const before = saved.sheets[order]?.columns[col];
-      const old_style: CellStyle | undefined = before?.cellStyle;
+      // Up to 0.8 the number format could be here too.
+      const old_style: { numberFormat?: unknown } | undefined = before?.cellStyle;
       if (column.numberFormat && !before?.numberFormat && !old_style?.numberFormat) {
         found.add(column);
       }
@@ -134,24 +136,14 @@ export function columnFromParsed(
   key: string,
 ): Column {
   const definition = sheet.columns.get(col);
-  const formats = new Set<string>();
-  for (const style_index of sheet.columnFormats.get(col) ?? []) {
-    const record = styles.at(style_index);
-    if (record.numberFormat) formats.add(record.numberFormat);
-  }
-  // The column's own format counts. Without one, it gets the format that all its formatted
-  // cells agree on. Cells that differ keep their own.
-  const number_format =
-    definition?.numberFormat ?? (formats.size === 1 ? formats.values().next().value : undefined);
-  const default_style = definition?.cellStyle ?? styles.at(0).style;
+  const number_format = definition?.numberFormat;
+  const cell_style = definition?.cellStyle;
   return {
     key,
     header: colToA1(col),
     width: definition?.width ?? 75,
     ...(number_format ? { numberFormat: number_format } : {}),
-    ...(default_style && Object.keys(default_style).length > 0
-      ? { cellStyle: structuredClone(default_style) }
-      : {}),
+    ...(cell_style ? { cellStyle: structuredClone(cell_style) } : {}),
     ...(definition?.visible === false ? { visible: false } : {}),
   };
 }

@@ -51,7 +51,7 @@ function sheet(
 
 function workbook(...sheets: SheetSnapshot[]): SheetwriteStore {
   return SheetwriteStore.fromSnapshot({
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: sheets[0]?.id ?? "" },
     sheets: sheets.map((entry, order) => ({ ...entry, order })),
   });

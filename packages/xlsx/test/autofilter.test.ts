@@ -4,7 +4,6 @@ import {
   initSheetwrite,
   SheetwriteStore,
   toXlsxWorkbook,
-  type Column,
   type ColumnFilter,
   type WorkbookSnapshot,
 } from "@sheetwrite/core";
@@ -238,10 +237,7 @@ describe("AutoFilter XLSX interchange", () => {
   it("names a value in a list by the text it shows in its column's format, and finds it by that", async () => {
     const source = book([
       sheet("s", "Shares", [["Share"], [0.5], [0.25]], {
-        // As a version before 0.9 could save it.
-        columns: [
-          { key: "a", header: "A", width: 80, cellStyle: { numberFormat: "0%" } },
-        ] as unknown as Column[],
+        columns: [{ key: "a", header: "A", width: 80, numberFormat: "0%" }],
         autoFilter: { range: range("s", 0, 0, 2, 0) },
         filters: [[0, { kind: "values", values: [0.5] }]],
       }),

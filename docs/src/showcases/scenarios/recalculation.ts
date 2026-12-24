@@ -4,6 +4,7 @@ import {
   type CellValue,
   type DocumentOp,
   type Grid,
+  type Style,
   type Workbook,
 } from "@sheetwrite/core";
 
@@ -126,16 +127,11 @@ function* model_blocks(): Generator<BlockOperation> {
 }
 
 /** The control values mix a rate, a SKU number and two money totals, so each cell has its format. */
-const RATE = { numberFormat: "0%" };
-const MONEY = { numberFormat: "$#,##0" };
+const RATE = { numberFormat: { code: "0%" } };
+const MONEY = { numberFormat: { code: "$#,##0" } };
 
 function control_operations(): DocumentOp[] {
-  const cell = (
-    row: number,
-    col: number,
-    value: CellValue,
-    style?: { numberFormat: string },
-  ): DocumentOp => ({
+  const cell = (row: number, col: number, value: CellValue, style?: Style): DocumentOp => ({
     op: "set",
     addr: { sheet: MODEL_SHEET, row, col },
     value,

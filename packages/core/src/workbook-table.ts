@@ -1,5 +1,5 @@
 import { colToA1, labelToCol } from "./a1.js";
-import { sanitizeCellStyle } from "./cell-style-fields.js";
+import { isStyle } from "./cell-style-validation.js";
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import { formulaNameKey } from "./name-key.js";
@@ -225,7 +225,7 @@ export function validWorkbookTableXmlElement(
     if (element.differentialStyle !== undefined) {
       if (
         (element.name !== "colorFilter" && element.name !== "sortCondition") ||
-        sanitizeCellStyle(element.differentialStyle) === null
+        !isStyle(element.differentialStyle)
       )
         return false;
     }

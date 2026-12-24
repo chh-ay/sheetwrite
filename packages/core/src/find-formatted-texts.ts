@@ -1,7 +1,6 @@
 import type { CellStore } from "@sheetwrite/wasm";
 
 import { formulaBarText } from "./cell-input.js";
-import { cellLook } from "./cell-look.js";
 import { isGeneralCode } from "./number-format-kind.js";
 import { NAMED_LOCALES, packedNumberLocale } from "./number-locales.js";
 import { formatNumber } from "./number-texts.js";
@@ -35,9 +34,10 @@ export interface FindScanOptions {
   lookIn?: FindLookIn;
 }
 
-/** A sheet's number formats: its cell styles' by style id, and its columns'. */
+/** A sheet's number formats: those of its styles by number, and its columns'. */
 export interface FindSheetFormats {
-  readonly styles: readonly ({ readonly numberFormat?: string } | undefined)[];
+  /** The first is for cells that show the format of their column. */
+  readonly styles: readonly { readonly numberFormat?: string }[];
   readonly columns: readonly (
     | { readonly numberFormat?: string; readonly numberLocale?: string }
     | undefined
@@ -63,7 +63,7 @@ const held_formats = new WeakMap<FindFormatsEngine, Map<number, string>>();
 /** What the engine's Find reads of a sheet's formats, to tell when it changes. */
 function formats_signature({ styles, columns }: FindSheetFormats, look_in: FindLookIn): string {
   const column_formats = columns.map(
-    (column) => `${cellLook(column).numberFormat}\u0001${column?.numberLocale}`,
+    (column) => `${column?.numberFormat}\u0001${column?.numberLocale}`,
   );
 
   // The style table only grows.
@@ -122,14 +122,17 @@ export function numberFormatTable({ styles, columns }: FindSheetFormats): FindFo
     return index;
   };
   const style_codes = new Uint32Array(styles.length);
-  for (let id = 0; id < styles.length; id++) style_codes[id] = index_of(styles[id]?.numberFormat);
+  // A cell with a format of its own takes nothing from its column, so none means General.
+  for (let id = 1; id < styles.length; id++) {
+    style_codes[id] = index_of(styles[id]?.numberFormat ?? "General");
+  }
   const column_codes = new Uint32Array(columns.length);
   const column_tags = new Uint32Array(columns.length);
   const locales: string[] = [];
   const tag_index = new Map<string, number>();
   for (let col = 0; col < columns.length; col++) {
     const column = columns[col];
-    column_codes[col] = index_of(cellLook(column).numberFormat);
+    column_codes[col] = index_of(column?.numberFormat);
     const tag = column?.numberLocale;
     if (tag === undefined || tag === "en-US") continue;
     let index = tag_index.get(tag);

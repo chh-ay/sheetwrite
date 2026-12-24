@@ -1,9 +1,10 @@
 import { errorMessage } from "./error-text.js";
 import { boundedJsonByteLength, JsonByteLengthError } from "./json-bytes.js";
 import { preparedHistoryBlock } from "./transaction-preparation.js";
-import type { CellErrorCode, CellStyle } from "./types/cell.js";
+import type { CellErrorCode } from "./types/cell.js";
 import type { Range } from "./types/coordinates.js";
 import type { DocumentOp, PackedCellBlock } from "./types/document.js";
+import type { Style } from "./types/style.js";
 import type { TransactionResourceLimits } from "./types/transaction.js";
 
 /**
@@ -298,7 +299,7 @@ export function sliceBlock(
   const style_ids: number[] | undefined = source_styles
     ? new Array(row_count * col_count)
     : undefined;
-  const style_table: CellStyle[] = [];
+  const style_table: (Style | null)[] = [];
   const style_index = new Map<number, number>();
   for (let row = 0; row < row_count; row++) {
     const source_row = (row_offset + row) * block.colCount + col_offset;
@@ -311,7 +312,7 @@ export function sliceBlock(
       if (style === undefined) {
         style = style_table.length;
         style_index.set(source_style, style);
-        style_table.push(block.styleTable?.[source_style] ?? {});
+        style_table.push(block.styleTable?.[source_style] ?? null);
       }
 
       style_ids[target] = style;

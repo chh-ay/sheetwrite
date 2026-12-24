@@ -119,7 +119,7 @@ describe("host formula functions", () => {
     const grid = grid_with([define(TAX_RATE, tax_rate)]);
 
     await grid.importWorkbook({
-      schemaVersion: 1,
+      schemaVersion: 2,
       workbook: { activeSheet: "new" },
       sheets: [
         {

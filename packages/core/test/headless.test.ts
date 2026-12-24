@@ -78,15 +78,15 @@ describe("grid.styleRange", () => {
     const { store, grid } = mountGridWithData(5);
 
     const range = { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 1, col: 1 } };
-    grid.styleRange(range, { bold: true, color: "#123456" });
-    expect(store.getCell(A(0, 0)).style.bold).toBe(true);
+    grid.styleRange(range, { font: { color: "#123456", bold: true } });
+    expect(store.getCell(A(0, 0)).style?.font?.bold).toBe(true);
 
     grid.styleRange(range, null);
     for (let r = 0; r <= 1; r++) {
       for (let c = 0; c <= 1; c++) {
         const style = store.getCell(A(r, c)).style;
-        expect(style.bold).toBeUndefined();
-        expect(style.color).toBeUndefined();
+        expect(style?.font?.bold).toBeUndefined();
+        expect(style?.font?.color).toBeUndefined();
       }
     }
 
@@ -108,13 +108,13 @@ describe("grid.styleRange", () => {
           op: "set",
           addr: A(1, 1),
           value: { kind: "formula", src: "=A1*6" },
-          style: { color: "#123456" },
+          style: { font: { color: "#123456" } },
         },
         {
           op: "set",
           addr: A(9_999, 2),
           value: { kind: "formula", src: "=A1" },
-          style: { italic: true },
+          style: { font: { italic: true } },
         },
       ],
     });
@@ -125,7 +125,7 @@ describe("grid.styleRange", () => {
 
     grid.styleRange(
       { sheet: "s1", start: { row: 9_999, col: 3 }, end: { row: 0, col: 0 } },
-      { bold: true },
+      { font: { bold: true } },
     );
 
     expect(changes).toHaveLength(1);
@@ -133,19 +133,19 @@ describe("grid.styleRange", () => {
       {
         op: "setRangeStyle",
         range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 9_999, col: 3 } },
-        style: { bold: true },
+        style: { font: { bold: true } },
       },
     ]);
     expect(store.getCell(A(0, 0)).resolved).toBe(7);
     expect(store.getFormula(A(1, 1))).toBe("=A1*6");
     expect(store.getCell(A(1, 1))).toMatchObject({
       resolved: 42,
-      style: { color: "#123456", bold: true },
+      style: { font: { color: "#123456", bold: true } },
     });
     expect(store.getFormula(A(9_999, 2))).toBe("=A1");
     expect(store.getCell(A(9_999, 2))).toMatchObject({
       resolved: 7,
-      style: { italic: true, bold: true },
+      style: { font: { bold: true, italic: true } },
     });
 
     const allocation = store.getRangeMutationAllocationStats();

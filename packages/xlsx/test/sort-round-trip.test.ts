@@ -19,7 +19,7 @@ function fruit_snapshot(): WorkbookSnapshot {
     ["fig", 2],
   ];
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: "s1" },
     sheets: [
       {
