@@ -183,7 +183,11 @@ function applyFieldHeader(): void {
       op: "set",
       addr: { sheet: "sales", row: 0, col },
       value: { kind: "literal", value: label },
-      style: { bold: true, align: "center", backgroundColor: "#eef1f5" },
+      style: {
+        font: { bold: true },
+        alignment: { horizontal: "center" },
+        fill: { solid: "#eef1f5" },
+      },
     })),
   });
 }

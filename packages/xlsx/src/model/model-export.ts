@@ -25,7 +25,7 @@
 
 import type {
   CellScalar,
-  CellStyle,
+  Style,
   DashboardItemExport,
   DataModel,
   PivotDefinition,
@@ -36,7 +36,7 @@ import type {
   WorkbookTable,
   XlsxWorkbookExportContext,
 } from "@sheetwrite/core";
-import { CellLooks, numberFormatDateKind } from "@sheetwrite/core/codec";
+import { numberFormatDateKind, shownNumberFormat } from "@sheetwrite/core/codec";
 
 import { elementXml } from "../chart-xml.js";
 import { RELATIONSHIPS_NS } from "../format.js";
@@ -114,8 +114,7 @@ interface SourceTable {
 /** Values of each cell of a sheet, by row and column, for the cells a table covers. */
 class SheetValues {
   private readonly literals = new Map<string, CellScalar>();
-  private readonly styles = new Map<string, CellStyle>();
-  private readonly looks = new CellLooks();
+  private readonly styles = new Map<string, Style>();
 
   constructor(
     private readonly sheet: SheetSnapshot,
@@ -148,7 +147,7 @@ class SheetValues {
 
   isDate(row: number, col: number): boolean {
     const column = this.sheet.columns[col];
-    const { numberFormat: format } = this.looks.of(column, this.styles.get(`${row}:${col}`));
+    const format = shownNumberFormat(this.styles.get(`${row}:${col}`) ?? null, column);
     return numberFormatDateKind(format) === "date";
   }
 }

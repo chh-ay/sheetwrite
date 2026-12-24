@@ -5,7 +5,6 @@ import type {
   CellErrorCode,
   CellHyperlink,
   CellScalar,
-  CellStyle,
   CellValue,
   Column,
   ColumnFilter,
@@ -27,6 +26,7 @@ import type { SheetPicture, WorkbookMedia } from "./picture.js";
 import type { PivotDefinition } from "./pivot.js";
 import type { SavedQuery } from "./query.js";
 import type { SheetSlicer } from "./slicer.js";
+import type { Style } from "./style.js";
 import type { WorkbookTable, WorkbookTablePatch, WorkbookTableXmlElement } from "./table.js";
 
 /** Stable reason codes returned by worksheet-name validation. */
@@ -228,9 +228,9 @@ export interface CalculationSettings {
  * as Calibri 11.
  */
 export interface WorkbookFont {
-  /** Family name, such as `"Aptos Narrow"`; any name `CellStyle.fontFamily` accepts. */
+  /** Family name, such as `"Aptos Narrow"`; at most 128 letters, digits, spaces, `.`, `_` or `-`. */
   fontFamily: string;
-  /** Size in CSS pixels, as `CellStyle.fontSize`: 11pt is `11 * 96 / 72`. */
+  /** Size in CSS pixels: 11pt is `11 * 96 / 72`. */
   fontSize: number;
 }
 
@@ -272,6 +272,11 @@ export interface Workbook {
   calculation?: CalculationSettings;
   /** Font of cells without their own family or size; absent means `Theme.font`. */
   defaultFont?: WorkbookFont;
+  /**
+   * What a cell looks like when neither it nor its column has a format, as Excel's Normal
+   * style. Absent means Excel's defaults, with the text at the bottom.
+   */
+  plainStyle?: Style;
   /** Colors of the workbook theme; absent means Excel's default Office theme. */
   themeColors?: WorkbookThemeColors;
   /** Relationships between workbook tables; absent means none. */
@@ -639,8 +644,8 @@ export interface SnapshotCell {
   colOffset: number;
   /** The cell's content: a literal value, a typed error, a formula, or a reference. */
   value: CellValue;
-  /** The cell's own style, over its column's default. */
-  style?: CellStyle;
+  /** The cell's own format; without one it shows that of its column. */
+  style?: Style | null;
   /**
    * For a formula, the value a file saved as its result. While a circular
    * reference keeps the formula from calculating, the cell shows this value,
@@ -671,7 +676,7 @@ export interface PackedCellBlock {
    */
   errors?: Array<[offset: number, error: CellErrorCode]>;
   /** The distinct styles the block uses; `styleIds` points into it. */
-  styleTable?: CellStyle[];
+  styleTable?: (Style | null)[];
   /** One index into `styleTable` per cell, in the same order as `values`. */
   styleIds?: number[];
 }
@@ -942,8 +947,8 @@ export interface XlsxSourceSnapshot {
 
 /** Schema-versioned serializable workbook document. */
 export interface WorkbookSnapshot {
-  /** Format version of the snapshot; always `1`. */
-  schemaVersion: 1;
+  /** Format version of the snapshot. Sheetwrite 0.8 and older wrote `1`, which is refused. */
+  schemaVersion: 2;
   /** ID of the document in your storage, kept through sync and persistence. */
   documentId?: string;
   /** Document version the snapshot was taken at, as sync and persistence count it; absent means 0. */
@@ -959,6 +964,11 @@ export interface WorkbookSnapshot {
     calculation?: CalculationSettings;
     /** Font of cells without their own family or size; omitted when the workbook has none. */
     defaultFont?: WorkbookFont;
+    /**
+     * What a cell looks like when neither it nor its column has a format. A saved workbook
+     * always has it. One without it counts as saved by 0.8, whose text was in the middle.
+     */
+    plainStyle?: Style;
     /** Colors of the workbook theme; omitted when the workbook has none of its own. */
     themeColors?: WorkbookThemeColors;
     /** Relationships between workbook tables; omitted when there are none. */
@@ -979,9 +989,9 @@ export type DocumentOp =
   /**
    * Write a cell's value, reference or formula. `style` replaces the cell's
    * style; left out, the cell keeps its style, as entering a value or formula
-   * does in Excel, and `{}` removes it.
+   * does in Excel, and `null` removes it.
    */
-  | { op: "set"; addr: CellAddress; value: CellValue; style?: CellStyle }
+  | { op: "set"; addr: CellAddress; value: CellValue; style?: Style | null }
   | { op: "setRange"; range: Range; cells: SnapshotCell[] }
   | { op: "setBlock"; range: Range; block: PackedCellBlock }
   | {
@@ -991,7 +1001,7 @@ export type DocumentOp =
       decodedBytes: number;
       data: string;
     }
-  | { op: "setRangeStyle"; range: Range; style: Partial<CellStyle> | null }
+  | { op: "setRangeStyle"; range: Range; style: Style | null }
   | { op: "clearRange"; range: Range; contents?: boolean; style?: boolean }
   /**
    * Move the rows of `range` by a permutation, as an in-place sort does. Target

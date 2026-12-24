@@ -1,9 +1,10 @@
 // Transaction, persistence, synchronization, and change-event contracts.
 // No runtime values live here.
 
-import type { CellStyle, CellValue } from "./cell.js";
+import type { CellValue } from "./cell.js";
 import type { CellAddress } from "./coordinates.js";
 import type { CommitReason, DocumentOp, MutationIssue, WorkbookSnapshot } from "./document.js";
+import type { Style } from "./style.js";
 
 /**
  * Public ceilings shared by transaction producers, persistence, transport,
@@ -290,10 +291,10 @@ export interface CellChange {
   oldValue: CellValue | null;
   /** The cell's content after the commit. */
   newValue: CellValue;
-  /** The cell's own style before the commit, when it had one. */
-  oldStyle?: CellStyle;
-  /** The cell's own style after the commit, when it has one. */
-  newStyle?: CellStyle;
+  /** The cell's own format before the commit; `null` where it had none. */
+  oldStyle?: Style | null;
+  /** The cell's own format after the commit; `null` where it has none. */
+  newStyle?: Style | null;
 }
 
 /** Payload of the `change` event; flows OUT for API submission/reconcile. */

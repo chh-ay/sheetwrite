@@ -13,7 +13,7 @@ beforeAll(async () => {
 function grid_with_table(): { grid: GridImpl; store: SheetwriteStore } {
   installCanvasTestStubs();
   const store = SheetwriteStore.fromSnapshot({
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: "s1" },
     sheets: [
       {

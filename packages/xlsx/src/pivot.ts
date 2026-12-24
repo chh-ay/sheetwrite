@@ -19,6 +19,7 @@ import type {
   PivotShowValuesAs,
   PivotSort,
   PivotStyle,
+  Style,
   PivotValueField,
   PivotValueFilter,
   PivotValueOp,
@@ -28,7 +29,7 @@ import type {
 } from "@sheetwrite/core";
 import {
   cellA1,
-  cellLook,
+  shownNumberFormat,
   type GroupItem,
   PIVOT_CALCULATED_FIELD_BASE,
   PIVOT_GROUP_FIELD_BASE,
@@ -2000,7 +2001,8 @@ function shared_item_xml(value: CellScalar, dates = false): string {
  * so a date field lists dates.
  */
 function field_number_format({ source, styles }: WritePlan, field: number): string | undefined {
-  return cellLook(source.sheet.columns[source.firstCol + field], styles[field]).numberFormat;
+  const column = source.sheet.columns[source.firstCol + field];
+  return shownNumberFormat(styles[field] ?? null, column);
 }
 
 function cache_definition_xml(
@@ -2227,7 +2229,11 @@ function saved_output_block(
  * number format, as the grid shows the pivot. A cell that holds a value is
  * user data: it stays, and the output cell there is not written.
  */
-function with_output_cells(sheet: SheetSnapshot, blocks: readonly CellBlock[]): SheetSnapshot {
+function with_output_cells(
+  sheet: SheetSnapshot,
+  blocks: readonly CellBlock[],
+  styles: StylesRegistry,
+): SheetSnapshot {
   // Cells outside the sheet are not written, so in-sheet positions key them.
   const width = sheet.columns.length;
   const position = (block: CellBlock, cell: SnapshotCell): number | undefined => {
@@ -2250,6 +2256,12 @@ function with_output_cells(sheet: SheetSnapshot, blocks: readonly CellBlock[]): 
     c1: Math.max(...blocks.map((block) => block.startCol + block.colCount - 1)),
   };
 
+  /** An output says only its number format. The rest is what the cell under it shows. */
+  const formatted = (output: SnapshotCell, own: Style | null, col: number): SnapshotCell => {
+    if (output.style == null) return own === null ? output : { ...output, style: own };
+    return { ...output, style: { ...styles.shown(own, sheet.columns[col]), ...output.style } };
+  };
+
   // Each output cell a sheet cell covers: the cell it is written as, or null where a value stays.
   const covered = new Map<SnapshotCell, SnapshotCell | null>();
   const cells = sheet.cells.map((block) => {
@@ -2269,19 +2281,17 @@ function with_output_cells(sheet: SheetSnapshot, blocks: readonly CellBlock[]): 
         covered.set(output, null);
         return true;
       }
-      const style = cell.style && { ...cell.style, ...output.style };
-      covered.set(output, style ? { ...output, style } : output);
+      covered.set(output, formatted(output, cell.style ?? null, block.startCol + cell.colOffset));
       return false;
     });
     return kept.length === block.cells.length ? block : { ...block, cells: kept };
   });
-  if (covered.size === 0) return { ...sheet, cells: [...sheet.cells, ...blocks] };
-
   const written = blocks.map((block) => ({
     ...block,
     cells: block.cells.flatMap((cell) => {
       const replacement = covered.get(cell);
-      return replacement === null ? [] : [replacement ?? cell];
+      if (replacement === null) return [];
+      return [replacement ?? formatted(cell, null, block.startCol + cell.colOffset)];
     }),
   }));
   return { ...sheet, cells: [...cells, ...written] };
@@ -2928,7 +2938,7 @@ export function preparePivots(
     parts,
     withSavedOutput: (sheet) => {
       const blocks = saved_blocks.get(sheet.id);
-      return blocks ? with_output_cells(sheet, blocks) : sheet;
+      return blocks ? with_output_cells(sheet, blocks, styles) : sheet;
     },
     nativeIds: native_ids,
     pivotCacheIds: pivot_cache_ids,

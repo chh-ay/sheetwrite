@@ -51,7 +51,6 @@ import {
 } from "./row-bridge.js";
 import type {
   CellScalar,
-  CellStyle,
   ColumnCellStyle,
   ChangeEvent,
   ColumnarData,
@@ -62,6 +61,7 @@ import type {
   Selection,
   Workbook,
 } from "./types.js";
+import type { Style } from "./types/style.js";
 
 export {
   createGridController,
@@ -644,7 +644,7 @@ export interface SimpleColumn<Row extends Record<string, CellScalar>> {
   /** Excel number-format code, such as `$#,##0.00`. */
   numberFormat?: string;
   /** Style applied to the painted column header. */
-  headerStyle?: CellStyle;
+  headerStyle?: Style;
   /** Name of a custom editor registered through `GridOptions.editors`. */
   editor?: string;
   /** Base style merged beneath cell-specific styles. */

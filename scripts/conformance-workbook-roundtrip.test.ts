@@ -11,7 +11,7 @@ import {
 
 function linked_snapshot(): WorkbookSnapshot {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: "links" },
     sheets: [
       {

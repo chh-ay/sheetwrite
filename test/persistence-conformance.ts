@@ -14,7 +14,7 @@ export const PERSISTENCE_CONFORMANCE_DOCUMENT_ID = "persistence-conformance";
 /** Seed workbook every conforming adapter under test starts from. */
 export function makePersistenceConformanceSnapshot(): WorkbookSnapshot {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     documentId: PERSISTENCE_CONFORMANCE_DOCUMENT_ID,
     version: 0,
     workbook: { activeSheet: "s1" },

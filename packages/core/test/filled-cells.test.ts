@@ -196,7 +196,7 @@ describe("the limit on filled cells", () => {
     expect(store.exportSnapshot().sheets).toEqual(before);
   });
 
-  const bold = { bold: true };
+  const bold = { font: { bold: true } };
   it.each<[string, DocumentOp[]]>([
     ["overwrites a cell", [write(0, number(9))]],
     [
@@ -253,7 +253,7 @@ describe("the limit on filled cells", () => {
     ],
     [
       "only takes formats away, from more cells than fit",
-      [{ backgroundColor: undefined }, { bold: false }, {}].map((style) => ({
+      [{ fill: { none: true as const } }, { font: { bold: false } }, {}].map((style) => ({
         op: "setRangeStyle",
         range: area(0, 10, 1),
         style,

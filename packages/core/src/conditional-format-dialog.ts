@@ -8,13 +8,12 @@
 // code into this chunk too, and bundlers would then copy it into every
 // dialog's own.
 
-import type { BorderEdits } from "./border-edits.js";
 import type { DialogSurface } from "./dialog.js";
 import { h } from "./dom.js";
 import { dropdown, type DropdownOption } from "./dropdown.js";
 import type { DialogCodeLoads } from "./grid-dialogs.js";
 import { nestedDialogHost } from "./nested-dialog-host.js";
-import type { CellBorders, CellStyle } from "./types/cell.js";
+import type { Border, Style } from "./types/style.js";
 
 /**
  * Open Format Cells, nested in a rule dialog, on a rule's format `style`.
@@ -24,33 +23,35 @@ import type { CellBorders, CellStyle } from "./types/cell.js";
 export async function ruleFormatDialog(
   code: DialogCodeLoads,
   host: DialogSurface,
-  style: CellStyle,
-): Promise<CellStyle | null> {
+  style: Style,
+): Promise<Style | null> {
   const theme = host.theme();
+  const look = host.lookOf(style);
   const [dialogs, format] = await Promise.all([code.dialogs(), code.formatCells()]);
   const change = await format.formatCellsDialog(
     { ...host, code: dialogs },
     {
-      style,
+      style: look,
+      borders: look.border,
       sample: 1234.5,
       font: theme.font,
       lineColor: theme.fg,
       tab: "font",
     },
   ).result;
-  return change === null ? null : with_border_edits({ ...style, ...change.style }, change.borders);
-}
+  if (change === null) return null;
 
-function with_border_edits(style: CellStyle, edits: BorderEdits | null): CellStyle {
-  if (edits === null) return style;
-  const border: CellBorders = { ...style.border };
-  for (const side of ["top", "bottom", "left", "right"] as const) {
-    const line = edits[side];
-    if (line === null) delete border[side];
-    else if (line !== undefined) border[side] = line;
-  }
-  const { border: _old, ...rest } = style;
-  return Object.keys(border).length === 0 ? rest : { ...rest, border };
+  // What a rule leaves out stays as the cell has it, so each part joins the rule's own.
+  const { font, alignment, ...others } = change.style;
+  const { top, bottom, left, right } = change.borders ?? {};
+  const edges = Object.entries({ top, bottom, left, right }).filter(([, line]) => line);
+  return {
+    ...style,
+    ...others,
+    ...(font === undefined ? {} : { font: { ...style.font, ...font } }),
+    ...(alignment === undefined ? {} : { alignment: { ...style.alignment, ...alignment } }),
+    ...(edges.length === 0 ? {} : { borders: { ...style.borders, ...Object.fromEntries(edges) } }),
+  };
 }
 
 /** Words between a dialog's controls on one line, as Excel's "and" and "with". */
@@ -86,20 +87,21 @@ export interface RuleDialogResult {
   /** The boxes' text, trimmed, in order. */
   readonly values: readonly string[];
   readonly choice: string | undefined;
-  readonly style: CellStyle;
+  readonly style: Style;
 }
 
 const LIGHT_RED = "#FFC7CE";
 const DARK_RED = "#9C0006";
+const RED_LINE: Border = { style: "thin", color: "#FF0000" };
 
 /** Excel's formats for these rules, in its order; the first is the default. */
-const PRESETS: readonly (readonly [string, CellStyle])[] = [
-  ["Light Red Fill with Dark Red Text", { backgroundColor: LIGHT_RED, color: DARK_RED }],
-  ["Yellow Fill with Dark Yellow Text", { backgroundColor: "#FFEB9C", color: "#9C5700" }],
-  ["Green Fill with Dark Green Text", { backgroundColor: "#C6EFCE", color: "#006100" }],
-  ["Light Red Fill", { backgroundColor: LIGHT_RED }],
-  ["Red Text", { color: DARK_RED }],
-  ["Red Border", { border: { all: { color: "#FF0000" } } }],
+const PRESETS: readonly (readonly [string, Style])[] = [
+  ["Light Red Fill with Dark Red Text", { fill: { solid: LIGHT_RED }, font: { color: DARK_RED } }],
+  ["Yellow Fill with Dark Yellow Text", { fill: { solid: "#FFEB9C" }, font: { color: "#9C5700" } }],
+  ["Green Fill with Dark Green Text", { fill: { solid: "#C6EFCE" }, font: { color: "#006100" } }],
+  ["Light Red Fill", { fill: { solid: LIGHT_RED } }],
+  ["Red Text", { font: { color: DARK_RED } }],
+  ["Red Border", { borders: { left: RED_LINE, right: RED_LINE, top: RED_LINE, bottom: RED_LINE } }],
 ];
 
 /** Excel's longest value: a formula of 8,192 characters. */
@@ -167,7 +169,7 @@ export async function ruleDialog(
   row.append(h("span", "sheetwrite-rule-dialog-with", words(spec.with ?? "with"), preset));
   // Custom Format… opens Format Cells; Cancel there goes back to the last pick.
   const closers = new Set<() => void>();
-  let custom: CellStyle | null = null;
+  let custom: Style | null = null;
   let last = "0";
   // Every edit previews the answers as they stand, until the dialog closes;
   // refused ones preview nothing. The lists send `input` too.

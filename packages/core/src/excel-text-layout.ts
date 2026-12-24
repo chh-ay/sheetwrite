@@ -9,15 +9,16 @@
  * state (`TextFrame`), so this module imports none of canvas-paint.ts.
  */
 
-import type { CellAlign, CellScalar, CellStyle, CellVerticalAlign } from "./types/cell.js";
+import type { CellScalar } from "./types/cell.js";
+import type { PaintedAlign, PaintedStyle, PaintedVerticalAlign } from "./types/painted-style.js";
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
 /** A cell's text and the box the Excel alignment painter lays it out in. */
 interface AlignedText {
-  readonly style: CellStyle;
+  readonly style: PaintedStyle;
   /** The resolved alignment: General is already left, center or right. */
-  readonly align: CellAlign;
+  readonly align: PaintedAlign;
   readonly value: CellScalar;
   /** The text before it is fitted to the cell, a number in its format. */
   readonly text: string;
@@ -45,15 +46,15 @@ export interface TextPaintKit {
   /** Space between a cell's text and its gridlines at `zoom`. */
   padding(zoom: number): number;
   /** How far `style`'s indent moves its text at `zoom`. */
-  indentWidth(style: CellStyle, zoom: number): number;
+  indentWidth(style: PaintedStyle, zoom: number): number;
   /** Whether `style` lays its text out in lines. */
-  wrapsText(style: CellStyle): boolean;
+  wrapsText(style: PaintedStyle): boolean;
   clip(ctx: Ctx, x: number, y: number, w: number, h: number): void;
   /** At most `maxLines` lines of `text` wrapped to `width`. */
   layoutLines(ctx: Ctx, text: string, width: number, maxLines: number): string[];
   /** Top edge of a block `blockHeight` tall placed in the cell by `vertical`. */
   blockTop(
-    vertical: CellVerticalAlign | undefined,
+    vertical: PaintedVerticalAlign,
     y: number,
     h: number,
     blockHeight: number,
@@ -62,7 +63,7 @@ export interface TextPaintKit {
   fillAligned(
     ctx: Ctx,
     text: string,
-    align: CellAlign,
+    align: PaintedAlign,
     x: number,
     w: number,
     cy: number,
@@ -70,9 +71,9 @@ export interface TextPaintKit {
   ): void;
   decorate(
     ctx: Ctx,
-    style: CellStyle,
+    style: PaintedStyle,
     text: string,
-    align: CellAlign,
+    align: PaintedAlign,
     x: number,
     w: number,
     cy: number,
@@ -81,7 +82,7 @@ export interface TextPaintKit {
   ): void;
   decorateRun(
     ctx: Ctx,
-    style: CellStyle,
+    style: PaintedStyle,
     left: number,
     width: number,
     cy: number,
@@ -94,7 +95,7 @@ export interface TextPaintKit {
 /** What the frame being painted provides: its fonts, number fitting and gridline gaps. */
 export interface TextFrame {
   /** The canvas font of `style` at `fontPx` canvas pixels. */
-  fontAt(style: CellStyle, fontPx: number): string;
+  fontAt(style: PaintedStyle, fontPx: number): string;
   /** A number's text as it fits `width`: narrowed, or `#` marks. */
   fitNumber(
     value: number,
@@ -131,7 +132,7 @@ function text_span(
 }
 
 /** Where a line of each alignment sits when it is not spread or repeated. */
-function line_align(align: CellAlign): "left" | "center" | "right" {
+function line_align(align: PaintedAlign): "left" | "center" | "right" {
   if (align === "right") return "right";
   return align === "center" || align === "centerAcrossSelection" || align === "distributed"
     ? "center"
@@ -152,7 +153,7 @@ let grapheme_segmenter: Intl.Segmenter | undefined;
  */
 function line_rows(
   kit: TextPaintKit,
-  vertical: CellVerticalAlign | undefined,
+  vertical: PaintedVerticalAlign,
   y: number,
   h: number,
   count: number,
@@ -372,7 +373,7 @@ function paint_line(
   const vertical = style.verticalAlign;
   const line_height = font_px * kit.lineHeightEm;
   const cy =
-    vertical === undefined || vertical === "middle" || vertical === "distributed"
+    vertical === "middle" || vertical === "distributed"
       ? y + h / 2
       : kit.blockTop(vertical === "justify" ? "top" : vertical, y, h, line_height, zoom) +
         line_height / 2;

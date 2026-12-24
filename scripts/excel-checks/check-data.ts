@@ -4,7 +4,7 @@
  * addresses the steps name, so the person doing the checks starts from them instead of typing.
  * Values a step itself types, or a format a step sets, stay out: they are what the check checks.
  */
-import type { CellStyle, DataValidationCondition } from "../../packages/core/dist/index.js";
+import type { DataValidationCondition, Style } from "../../packages/core/dist/index.js";
 
 /** A literal, or a formula with its leading `=`. */
 export type DataValue = string | number | { readonly formula: string };
@@ -13,7 +13,7 @@ export type DataValue = string | number | { readonly formula: string };
 export interface DataBlock {
   readonly at: string;
   readonly rows: readonly (readonly DataValue[])[];
-  readonly style?: CellStyle;
+  readonly style?: Style;
 }
 
 export interface CheckData {
@@ -40,9 +40,9 @@ export interface CheckData {
 const column = (count: number, value: (index: number) => DataValue): DataValue[][] =>
   Array.from({ length: count }, (_, index) => [value(index)]);
 
-const DATE: CellStyle = { numberFormat: "m/d/yyyy" };
+const DATE: Style = { numberFormat: { code: "m/d/yyyy" } };
 /** Excel's Currency format in en-US, as Home › Number Format › Currency sets it. */
-const CURRENCY: CellStyle = { numberFormat: '"$"#,##0.00' };
+const CURRENCY: Style = { numberFormat: { code: '"$"#,##0.00' } };
 // Date serials of the dates the steps type.
 const JAN_1_2025 = 45_658;
 const FEB_1_2025 = 45_689;
@@ -131,7 +131,7 @@ export const CHECK_DATA: Readonly<Record<string, CheckData>> = {
     blocks: [
       { at: "A1", rows: column(LOW_ZOOM_ROWS, (index) => `Item ${index + 1}`) },
       { at: "B1", rows: column(LOW_ZOOM_ROWS, () => 12_345.67) },
-      { at: "D1", rows: column(LOW_ZOOM_ROWS, () => "Item 1"), style: { fontSize: 4 } },
+      { at: "D1", rows: column(LOW_ZOOM_ROWS, () => "Item 1"), style: { font: { size: 3 } } },
     ],
     newBook: `The check needs a new workbook's default font. ${SAVES_THE_FILE}`,
   },
@@ -142,7 +142,7 @@ export const CHECK_DATA: Readonly<Record<string, CheckData>> = {
       { at: "B2", rows: [[1], [2], [3]] },
       { at: "D1", rows: [["Score"], [0], [0.25], [0.3], [0.75]] },
       { at: "F1", rows: [["Time"]] },
-      { at: "F2", rows: [[NINE_05_09]], style: { numberFormat: "h:mm:ss" } },
+      { at: "F2", rows: [[NINE_05_09]], style: { numberFormat: { code: "h:mm:ss" } } },
       {
         at: "H1",
         rows: [

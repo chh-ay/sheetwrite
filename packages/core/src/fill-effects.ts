@@ -6,7 +6,8 @@
 import { colorButton } from "./color-palette.js";
 import type { DialogHost } from "./dialog-host.js";
 import { h } from "./dom.js";
-import type { CellGradientFill } from "./types/cell.js";
+import type { PaintedGradient } from "./types/painted-style.js";
+import type { Gradient } from "./types/style.js";
 
 /** Excel's Color 1 and Color 2 when the cell has no gradient: white and Blue, Accent 1. */
 const DEFAULT_COLORS = ["#ffffff", "#4472c4"] as const;
@@ -51,7 +52,7 @@ function shaded_gradient(
   variant: number,
   first: string,
   second: string,
-): CellGradientFill {
+): PaintedGradient {
   const two = [
     { position: 0, color: first },
     { position: 1, color: second },
@@ -88,16 +89,23 @@ function shaded_gradient(
   const [left, right, top, bottom] = CORNERS[variant] ?? [0, 0, 0, 0];
   return {
     type: "path",
-    ...(left ? { left } : {}),
-    ...(right ? { right } : {}),
-    ...(top ? { top } : {}),
-    ...(bottom ? { bottom } : {}),
+    left,
+    right,
+    top,
+    bottom,
     stops: two,
   };
 }
 
+/** The gradient as a cell's fill holds it. */
+export function gradientOf(painted: PaintedGradient): Gradient {
+  const { type, degree: angle = 0, left = 0, right = 0, top = 0, bottom = 0, stops } = painted;
+  const shape = type === "path" ? { from: { left, right, top, bottom } } : { angle };
+  return { shape, stops };
+}
+
 /** A CSS background that shows `gradient` in a sample; a path gradient as a radial one. */
-export function gradientCss(gradient: CellGradientFill): string {
+export function gradientCss(gradient: PaintedGradient): string {
   const stops = gradient.stops
     .map((stop) => `${stop.color} ${Math.round(stop.position * 100)}%`)
     .join(", ");
@@ -116,7 +124,7 @@ function variant_count(style: ShadingStyle): number {
 }
 
 /** The style and variant that make `gradient` from its first and last colors, if any does. */
-function shading_of(gradient: CellGradientFill | undefined): {
+function shading_of(gradient: PaintedGradient | undefined): {
   style: ShadingStyle;
   variant: number;
   first: string;
@@ -150,9 +158,9 @@ function shading_of(gradient: CellGradientFill | undefined): {
  */
 export function fillEffectsDialog(
   grid: DialogHost,
-  gradient: CellGradientFill | undefined,
+  gradient: PaintedGradient | undefined,
   opener: Promise<unknown>,
-): Promise<CellGradientFill | null> {
+): Promise<PaintedGradient | null> {
   const { dialogRadios: dialog_radios } = grid.code;
   const start = shading_of(gradient);
   const body = h("div", "sheetwrite-fill-effects");
@@ -194,7 +202,7 @@ export function fillEffectsDialog(
     role: "img",
     "aria-label": "Sample",
   });
-  const made = (): CellGradientFill =>
+  const made = (): PaintedGradient =>
     shaded_gradient(styles.value() as ShadingStyle, Number(variants.value()), first, second);
   styles.group.addEventListener("change", () => {
     variants = dialog_radios(

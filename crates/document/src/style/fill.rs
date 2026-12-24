@@ -3,7 +3,7 @@ use crate::finite_number::FiniteNumber;
 use crate::record::{choice, decimal_number, record};
 use crate::record::{write_list, Fields, Input, ObjectWriter, Record};
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Fill {
     /// No fill, also over a filled column.
     None,
@@ -46,7 +46,7 @@ impl Record for Fill {
 
 /// At least one of the three is set. A conditional format can change the
 /// colours of a pattern and leave the pattern as it is.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PatternFill {
     pattern: Option<Pattern>,
     line_color: Option<Color>,
@@ -140,14 +140,13 @@ choice! {
 }
 
 record! {
-    #[derive(Hash)]
     Gradient {
         shape: GradientShape = "shape",
         stops: GradientStops = "stops",
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GradientShape {
     /// Along a line at this many degrees, clockwise from left to right. Excel
     /// keeps any number, also 400.
@@ -184,7 +183,6 @@ impl Record for GradientShape {
 
 record! {
     /// Its edges, as fractions of the cell from its left and top edge.
-    #[derive(Hash)]
     InnerRectangle {
         left: Fraction = "left",
         right: Fraction = "right",
@@ -194,7 +192,7 @@ record! {
 }
 
 record! {
-    #[derive(Copy, Hash)]
+    #[derive(Copy)]
     GradientStop {
         position: Fraction = "position",
         color: Color = "color",
@@ -203,7 +201,7 @@ record! {
 
 const STOPS_MAX: usize = 256;
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GradientStops(Box<[GradientStop]>);
 
 impl GradientStops {

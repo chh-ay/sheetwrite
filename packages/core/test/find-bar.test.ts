@@ -269,7 +269,7 @@ describe("Find in numbers with a number format", () => {
           {
             op: "setRangeStyle",
             range: { sheet: "s1", start: A(row, 1), end: A(row, 1) },
-            style: { numberFormat: number_format },
+            style: { numberFormat: { code: number_format } },
           },
         ],
       });
@@ -290,7 +290,7 @@ describe("Find in numbers with a number format", () => {
     expect(grid.replaceAll("1/16").replaced).toBe(1);
     expect(grid.store.getCell(A(0, 1))).toMatchObject({
       resolved: 46038,
-      style: { numberFormat: "m/d/yyyy" },
+      style: { numberFormat: { code: "m/d/yyyy" } },
     });
 
     // A number format given to a found cell takes it out of the open search.

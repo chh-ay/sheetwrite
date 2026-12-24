@@ -10,10 +10,10 @@ import type { FormatSelection } from "./format-cells.js";
 import type { SelRect } from "./selection.js";
 import { currentRegion } from "./sort-target.js";
 import { StyleActions, type StyleActionsDeps } from "./style-actions.js";
-import type { CellStyle } from "./types/cell.js";
 import type { CellAddress, Range } from "./types/coordinates.js";
 import type { DocumentOp } from "./types/document.js";
 import type { BorderPreset, FormatCellsTab, Grid, KeyboardAction } from "./types/grid.js";
+import type { Style } from "./types/style.js";
 
 /** Excel's number-format keys, Ctrl+Shift+~ ! @ # $ % ^, and the en-US formats they apply. */
 const KEY_NUMBER_FORMATS = {
@@ -352,12 +352,11 @@ function shift_cells(host: CellCommandsHost, rect: SelRect, insert: boolean, dow
 /**
  * Format Cells' OK: merge `style` into the selection's styles, then apply
  * the border `preset` (Ctrl+1 with a format) or the Border tab's `borders`
- * patches, as one undoable step. The style operations come first, so the
- * border runs merge into the styles they leave.
+ * patches, as one undoable step.
  */
 function format_selection(
   deps: StyleActionsDeps,
-  style: Partial<CellStyle>,
+  style: Style,
   preset: BorderPreset | null,
   borders: readonly DocumentOp[] = [],
 ): void {
@@ -377,7 +376,7 @@ function format_selection(
 export function formatCells(
   host: CellCommandsHost,
   format?: {
-    readonly style?: Partial<CellStyle>;
+    readonly style?: Style;
     readonly border?: BorderPreset;
     readonly tab?: FormatCellsTab;
   },

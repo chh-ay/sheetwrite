@@ -19,7 +19,7 @@ const columns: Workbook["sheets"][number]["columns"] = [
 ];
 grid.styleRange(
   { sheet: "sheet1", start: { row: 0, col: 2 }, end: { row: 1, col: 2 } },
-  { numberFormat: "0.0%" },
+  { numberFormat: { code: "0.0%" } },
 );
 ```
 
@@ -86,7 +86,7 @@ const grid = createGrid(host, { workbook, data });
 // A cell style overrides the column format.
 grid.styleRange(
   { sheet: "sheet1", start: { row: 0, col: 2 }, end: { row: 1, col: 2 } },
-  { numberFormat: "0.0%" },
+  { numberFormat: { code: "0.0%" } },
 );
 
 console.log(formatNumber(1234.5, "#,##0.00", "de-DE")); // "1.234,50"
@@ -102,7 +102,7 @@ console.log(formatNumber(0.125, "0.0%")); // "12.5%"
 | --- | --- | --- |
 | `Column` | `numberFormat` | Format code for every cell of a numeric or date column. |
 | `Column` | `numberLocale` | BCP 47 locale for separators, for example `"de-DE"`. |
-| `CellStyle` | `numberFormat` | Format code for one cell. It overrides the column's format. |
+| `Style` | `numberFormat` | Format of one cell, `{ code: "0.0%" }`, or `{ builtIn: 10 }` with the number that Excel has for it. |
 
 The canvas renderer, auto-fit measurement and the exported formatter use the same UTC serial value and the same locale.
 
@@ -111,11 +111,11 @@ A cell style overrides the column format. To set a format on a range, use `style
 ```ts prelude="core" partial="requires an initialized grid" title="Percent for one range"
 grid.styleRange(
   { sheet: "sheet1", start: { row: 0, col: 2 }, end: { row: 9, col: 2 } },
-  { numberFormat: "0.0%" },
+  { numberFormat: { code: "0.0%" } },
 );
 ```
 
-The code `General` takes a cell out of its column's format.
+A cell with a style of its own shows that style's number format, and `General` when the style has none. `styleRange` starts from what a cell shows, so making a cell bold keeps its column's format.
 
 A number with no format, `General` or the Text format `@` shows as Excel's General format shows it: no thousands separators, up to 11 characters (the minus sign not counted), and scientific notation when its whole part does not fit or it is below 0.0001. So `2026` shows as `2026`, `0.0001234` as `0.0001234` and `123456789012` as `1.23457E+11`. In a narrow cell the number takes fewer decimals, then scientific notation, before it shows `####`.
 
@@ -261,11 +261,11 @@ For a date, use `DATE` with the year, the month and the day: `=DATE(2026,12,31)`
 
 - A color in the text section, such as `[Red]@`, does not color text.
 - Formula errors are explicit values such as `#DIV/0!` and `#N/A`. They are not non-finite numbers that the formatter hides. See [Formulas](/docs/features/formulas/authoring-and-references/#values-type-conversion-and-errors).
-- Native boolean values use the normal cell style model and render as uppercase `TRUE` or `FALSE`. They are centered unless `CellStyle.align` overrides it.
+- Native boolean values use the normal cell style model and render as uppercase `TRUE` or `FALSE`. They are centered unless `alignment.horizontal` overrides it.
 
 ## See also
 
-- [Styles and themes](/docs/features/formatting/styles/#cellstyle)
+- [Styles and themes](/docs/features/formatting/styles/#cell-styles)
 - [Fonts and alignment](/docs/features/formatting/fonts-and-alignment/)
 - [Conditional formats](/docs/features/formatting/conditional-formats/)
 - [`formatNumber`](/docs/api/core/format-number/) API reference.

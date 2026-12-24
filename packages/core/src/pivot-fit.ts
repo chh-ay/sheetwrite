@@ -8,10 +8,11 @@
 // only this seam.
 
 import type { StepNumber } from "./history.js";
-import type { CellStyle, Column } from "./types/cell.js";
+import type { Column } from "./types/cell.js";
 import type { Range } from "./types/coordinates.js";
 import type { DocumentOp } from "./types/document.js";
 import type { Grid } from "./types/grid.js";
+import type { PaintedStyle } from "./types/painted-style.js";
 import type { VisibleWindowView } from "./types/store.js";
 import type { ApplyTransactionResult } from "./types/transaction.js";
 
@@ -19,7 +20,7 @@ import type { ApplyTransactionResult } from "./types/transaction.js";
 export interface FitMeasure {
   readonly context: CanvasRenderingContext2D;
   /** The canvas font of a cell in `style`. */
-  readonly fontOf: (style: CellStyle) => string;
+  readonly fontOf: (style: PaintedStyle) => string;
   /** Pixels added to a text's width, as the grid pads a cell. */
   readonly padding: number;
   /** Text widths by font and text, kept by the grid across edits. */

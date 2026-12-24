@@ -35,7 +35,7 @@ const columns: Column[] = [
 ];
 
 const snapshot: WorkbookSnapshot = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   workbook: { activeSheet: "s" },
   sheets: [{ id: "s", name: "S", order: 0, rowCount: 1, columns, cells: [] }],
 };
