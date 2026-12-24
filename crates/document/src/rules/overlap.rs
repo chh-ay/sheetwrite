@@ -1,89 +1,39 @@
-use sheetwrite_base::Area;
-
-use super::other_than_changed;
 use crate::object::change::{ObjectChanges, ObjectKey};
-use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
-use crate::objects::{exclusive_area, Objects};
-use crate::sorted_positions::sorted_positions;
+use crate::objects::Objects;
 
-struct Placed<'a> {
-    area: Area,
-    object: &'a DocumentObject,
-}
-
-/// The object that is in the way of a changed one of the same type: the one that
-/// didn't change, if there is one.
+/// The object that is in the way of a changed one of the same type.
 pub(super) fn object_in_the_way(
     objects: &Objects,
     previous: &ObjectChanges,
     object_type: ObjectType,
 ) -> Option<ObjectKey> {
-    previous.scopes(object_type).into_iter().find_map(|scope| {
-        let changed = previous.keys(scope, object_type);
-        let changed_rows = changed
-            .filter_map(|key| exclusive_area(objects.object(key)?))
-            .map(|area| [first_row(area), last_row(area)])
-            .reduce(|one, other| [one[0].min(other[0]), one[1].max(other[1])]);
+    let changed = previous
+        .iter()
+        .map(|(key, _)| key)
+        .filter(|key| key.object_type == object_type);
 
-        // Only a changed object can overlap another one.
-        let near: Vec<_> = objects
-            .on_rows(scope, object_type, changed_rows?)
-            .into_iter()
-            .filter_map(|object| {
-                let area = exclusive_area(object)?;
-                Some(Placed { area, object })
-            })
-            .collect();
+    let mut in_the_way = Vec::new();
+    for key in changed {
+        let Some(area) = objects.object(key).and_then(|object| object.only_place()) else {
+            continue;
+        };
 
-        let [one_key, other_key] =
-            first_overlap(&near)?.map(|placed| ObjectKey::of(placed.object, scope));
-
-        Some(other_than_changed(previous, one_key, other_key))
-    })
-}
-
-/// Goes down the rows and keeps, by column, the areas that reach the current row.
-/// They don't overlap, so only the nearest one to the left of an area's end can
-/// overlap it.
-fn first_overlap<'a>(objects: &'a [Placed<'a>]) -> Option<[&'a Placed<'a>; 2]> {
-    let row_of = |position: usize| objects.get(position).map(|placed| first_row(placed.area));
-    let by_row = sorted_positions(objects.len(), &|one, other| row_of(one).cmp(&row_of(other)));
-
-    let mut open: Vec<&Placed<'_>> = Vec::new();
-    for placed in by_row
-        .into_iter()
-        .filter_map(|position| objects.get(position))
-    {
-        let last_column = placed.area.last().col;
-
-        loop {
-            let place = open.partition_point(|other| other.area.first().col <= last_column);
-            let nearest = place
-                .checked_sub(1)
-                .and_then(|left| open.get(left).copied());
-            match nearest {
-                Some(other) if last_row(other.area) < first_row(placed.area) => {
-                    open.remove(place - 1);
-                }
-                Some(other) if other.area.last().col >= placed.area.first().col => {
-                    return Some([other, placed]);
-                }
-                Some(_) | None => {
-                    open.insert(place, placed);
-                    break;
-                }
-            }
+        let others = objects.meeting(&key.scope, object_type, area);
+        in_the_way.extend(
+            others
+                .into_iter()
+                .map(|object| ObjectKey::of(object, &key.scope))
+                .find(|other| other != key),
+        );
+        // The person sees it best on one that was there before.
+        if let Some(unchanged) = in_the_way
+            .iter()
+            .find(|other| previous.get(other).is_none())
+        {
+            return Some(unchanged.clone());
         }
     }
 
-    None
-}
-
-const fn first_row(area: Area) -> u32 {
-    area.first().row.index()
-}
-
-const fn last_row(area: Area) -> u32 {
-    area.last().row.index()
+    in_the_way.into_iter().next()
 }

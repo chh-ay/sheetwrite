@@ -6,7 +6,7 @@
 use crate::document::recorded_edits::{edit, objects};
 use crate::document::tests::Random;
 use crate::json_answers::document_as_changes;
-use crate::Document;
+use crate::{ChangeError, Document};
 
 const SHEETS: [&str; 3] = ["s1", "Other", "Third"];
 const STEPS: usize = 25;
@@ -21,8 +21,12 @@ impl Random {
     }
 }
 
-fn number(name: &str, usual: u64) -> u64 {
-    std::env::var(name).map_or(usual, |text| text.parse().unwrap())
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a long run of this test is asked for from outside"
+)]
+fn setting(name: &str) -> Option<u64> {
+    std::env::var(name).ok().map(|text| text.parse().unwrap())
 }
 
 fn area(random: &mut Random) -> String {
@@ -30,12 +34,12 @@ fn area(random: &mut Random) -> String {
     let last_column = column + random.under(3);
     let letter = |index: usize| char::from(b'A' + u8::try_from(index).unwrap());
 
-    format!(
-        "{}{row}:{}{}",
-        letter(column),
-        letter(last_column),
-        row + random.under(4)
-    )
+    let last_row = row + random.under(4);
+    if (column, row) == (last_column, last_row) {
+        format!("{}{row}", letter(column))
+    } else {
+        format!("{}{row}:{}{last_row}", letter(column), letter(last_column))
+    }
 }
 
 fn formula(random: &mut Random) -> String {
@@ -47,9 +51,8 @@ fn formula(random: &mut Random) -> String {
 }
 
 /// An object that is put or removed; ids and names meet often.
-fn change(random: &mut Random) -> String {
+fn change(random: &mut Random, id: usize) -> String {
     let own_sheet = random.pick(&SHEETS);
-    let id = format!("o{}", random.under(5));
     let object_type = random.pick(&[
         "name",
         "validationRule",
@@ -64,13 +67,13 @@ fn change(random: &mut Random) -> String {
         format!(r#""sheetId":"{own_sheet}","#)
     };
     if random.under(5) == 0 {
-        return format!(r#"{{"type":"{object_type}",{place}"remove":"{id}"}}"#);
+        return format!(r#"{{"type":"{object_type}",{place}"remove":"o{id}"}}"#);
     }
 
     let (on, reads) = (area(random), formula(random));
     let fields = match object_type {
         "name" => {
-            let name = random.pick(&["Rate", "rate", "Net", "Tax", "T1"]);
+            let name = random.pick(&["Rate", "rate", "Net", "Tax", "Table_1"]);
             let target = if random.under(2) == 0 {
                 format!(r#"{{"formula":"{reads}"}}"#)
             } else {
@@ -86,16 +89,19 @@ fn change(random: &mut Random) -> String {
             format!(r#""areas":["{on}"],"priority":1,"condition":{{"formula":"{reads}"}}"#)
         }
         "table" => {
-            let (row, name) = (random.under(9) + 1, random.pick(&["T1", "T2", "Net"]));
+            let (row, name) = (
+                random.under(9) + 1,
+                random.pick(&["Table_1", "Table_2", "Net"]),
+            );
             format!(
                 r#""name":"{name}","area":"B{row}:C{}","columns":[{{"id":"a","name":"H1"}},{{"id":"b","name":"H2"}}]"#,
                 row + 1 + random.under(3)
             )
         }
-        _ => format!(r#""cell":"{}","text":"n""#, on.split_once(':').unwrap().0),
+        _ => format!(r#""cell":"{}","text":"n""#, on.split(':').next().unwrap()),
     };
 
-    format!(r#"{{"type":"{object_type}",{place}"put":{{"id":"{id}",{fields}}}}}"#)
+    format!(r#"{{"type":"{object_type}",{place}"put":{{"id":"o{id}",{fields}}}}}"#)
 }
 
 fn words(random: &mut Random) -> String {
@@ -118,12 +124,37 @@ fn words(random: &mut Random) -> String {
     format!("{own_sheet}: {what}")
 }
 
+#[expect(
+    clippy::disallowed_macros,
+    clippy::print_stdout,
+    reason = "who starts a long run reads what it did"
+)]
+fn show(text: &str) {
+    println!("{text}");
+}
+
+/// Makes changes or an edit; the reason when it is refused.
+fn make(document: &mut Document, step: &str) -> Result<(), String> {
+    if step.starts_with('[') {
+        let undo = document.change_from_json(step);
+        undo.map(|_| ()).map_err(|why| {
+            assert!(
+                !matches!(why, ChangeError::Unreadable(_)),
+                "{why:?}: {step}"
+            );
+            format!("{why:?}")
+        })
+    } else {
+        edit(document, step).map_err(|why| format!("{why:?}"))
+    }
+}
+
 #[test]
 fn indexes_never_change_what_an_edit_does() {
-    let first_seed = number("SEED", 1);
+    let first_seed = setting("SEED").unwrap_or(1);
     let mut counts = [[0_u64; 2]; 2];
 
-    for seed in first_seed..first_seed + number("STORIES", 60) {
+    for seed in first_seed..first_seed + setting("STORIES").unwrap_or(60) {
         let mut random = Random(seed << 32);
         let mut document = Document::with_sheets(&SHEETS);
         let mut story = Vec::new();
@@ -131,29 +162,24 @@ fn indexes_never_change_what_an_edit_does() {
         for _ in 0..STEPS {
             let is_change = random.under(2) == 0;
             let step = if is_change {
-                let together = (0..=random.under(3)).map(|_| change(&mut random));
+                // No list can have one object twice.
+                let first_id = random.under(5);
+                let ids = first_id..=first_id + random.under(3);
+                let together = ids.map(|id| change(&mut random, id % 5));
                 format!("[{}]", together.collect::<Vec<_>>().join(","))
             } else {
                 words(&mut random)
             };
             story.push(step.clone());
-            if std::env::var("SHOW").is_ok() {
-                println!("{} => {step}", document_as_changes(&document));
+            if setting("SHOW").is_some() {
+                show(&format!("{} => {step}", document_as_changes(&document)));
             }
 
             let mut without_index = Document::with_sheets(&SHEETS);
             without_index
                 .change_from_json(&document_as_changes(&document))
                 .unwrap();
-            let done = [&mut document, &mut without_index].map(|each| {
-                if is_change {
-                    each.change_from_json(&step)
-                        .map(drop)
-                        .map_err(|why| format!("{why:?}"))
-                } else {
-                    edit(each, &step).map_err(|why| format!("{why:?}"))
-                }
-            });
+            let done = [&mut document, &mut without_index].map(|each| make(each, &step));
 
             counts[usize::from(is_change)][usize::from(done[0].is_ok())] += 1;
             assert_eq!(done[0], done[1], "seed {seed}: {story:#?}");
@@ -166,6 +192,9 @@ fn indexes_never_change_what_an_edit_does() {
     }
 
     let [[edits_refused, edits_made], [changes_refused, changes_made]] = counts;
-    println!("edits: {edits_made} made, {edits_refused} refused; changes: {changes_made} made, {changes_refused} refused");
+    show(&format!(
+        "edits: {edits_made} made, {edits_refused} refused; \
+         changes: {changes_made} made, {changes_refused} refused"
+    ));
     assert!(edits_made > 0 && edits_refused > 0 && changes_made > 0 && changes_refused > 0);
 }
