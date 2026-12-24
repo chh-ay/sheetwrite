@@ -112,11 +112,13 @@ fn products_total(arrays: &[EvalMatrix]) -> Option<f64> {
         return None;
     }
 
-    let short: Option<Vec<&[Value]>> = arrays
-        .iter()
-        .map(|array| array.cells().short_values())
-        .collect();
-    if let Some(lists) = short {
+    let mut lists: Vec<&[Value]> = Vec::with_capacity(arrays.len());
+    lists.extend(
+        arrays
+            .iter()
+            .map_while(|array| array.cells().short_values()),
+    );
+    if lists.len() == arrays.len() {
         return Some(short_total(lists.as_slice(), size.cells()));
     }
 

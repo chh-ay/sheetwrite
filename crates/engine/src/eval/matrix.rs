@@ -6,7 +6,7 @@ use crate::formula_slots::{FormulaResults, FormulaWork};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
-use crate::types::{CellKey, CellRange, FormulaError, Value};
+use crate::types::{CellKey, CellRange, FormulaError, FormulaResult, Value};
 
 use super::cells::Cells;
 use super::place::{placed_cell, placed_range};
@@ -103,6 +103,14 @@ impl EvalMatrix {
     /// so a function that can use [`Cells::runs`] is faster with that.
     pub(super) fn values(&self) -> impl Iterator<Item = Value> + '_ {
         self.cells.values()
+    }
+
+    /// [`Cells::try_each`].
+    pub(super) fn try_each(
+        &self,
+        each: impl FnMut(Value) -> FormulaResult<()>,
+    ) -> FormulaResult<()> {
+        self.cells.try_each(each)
     }
 }
 

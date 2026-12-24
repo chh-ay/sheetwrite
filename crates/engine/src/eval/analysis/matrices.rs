@@ -79,18 +79,10 @@ impl Context<'_, '_> {
             .eval_matrix_arg(ast, self.sheet, self.pass, self.depth + 1)?;
         let mut numbers = Vec::new();
         numbers.try_reserve_exact(matrix.cell_count())?;
-        let mut first_error = None;
-        matrix
-            .values()
-            .for_each(|value| match strict_number(&value) {
-                Ok(number) => numbers.push(number),
-                Err(error) => {
-                    first_error.get_or_insert(error);
-                }
-            });
-        if let Some(error) = first_error {
-            return Err(error);
-        }
+        matrix.try_each(|value| {
+            numbers.push(strict_number(&value)?);
+            Ok(())
+        })?;
         Ok(NumberMatrix {
             rows: matrix.rows,
             columns: matrix.columns,

@@ -249,7 +249,7 @@ fn a_calculation_for_each_element_stretches_its_operands() {
         // The left value, and the right one where the left is an error.
         let pick = |left: Value, right: &dyn Fn() -> Value| match left {
             Value::Error(_) => right(),
-            other => other,
+            Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => left,
         };
         let operands = [Source::Cells(&left), Source::Cells(&right)];
         let result = calculate_elements(&operands, size, Repeats::Once, &mut |elements| {
@@ -287,7 +287,9 @@ fn rows_that_never_read_a_row_number_are_calculated_once() {
         calls += 1;
         Ok(match elements.value(0) {
             Value::Blank => Value::Number(0.0),
-            _ => elements.value(1),
+            Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Error(_) => {
+                elements.value(1)
+            }
         })
     });
 

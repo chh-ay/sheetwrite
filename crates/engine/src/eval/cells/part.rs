@@ -1,11 +1,12 @@
 use std::ops::Range;
 
-use crate::convert::u32_from_usize;
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::types::Value;
 
 use super::super::shape::Extent;
 use super::{
-    Block, Body, Cells, CellsBuilder, ColumnRows, Rows, RowsOfColumn, Run, TailRow, BLOCK_ROWS,
+    Block, Body, Cells, CellsBuilder, ColumnRows, ColumnValues, Rows, RowsOfColumn, Run, TailRow,
+    BLOCK_ROWS, BLOCK_SHIFT, SHORT_CELLS,
 };
 
 /// Adds `count` rows of `columns`, once when they all show the same.
@@ -195,6 +196,19 @@ impl Cells<'_> {
         result.finish().shortened()
     }
 
+    /// [`Self::run_from`], and rows of `pad` up to row `end` past the last one.
+    fn run_or<'c>(&'c self, pad: &'c Value, row: usize, end: usize) -> Run<'c> {
+        if row < self.size.rows {
+            return self.run_from(row);
+        }
+
+        Run {
+            first: row,
+            count: end - row,
+            rows: Rows::Same(std::slice::from_ref(pad)),
+        }
+    }
+
     /// `arrays` side by side, in a result of `size`; `pad` fills the rows that
     /// some of them lack.
     pub(in crate::eval) fn side_by_side(
@@ -207,18 +221,7 @@ impl Cells<'_> {
         while row < size.rows {
             let runs: Vec<(Run<'_>, usize)> = arrays
                 .iter()
-                .map(|cells| {
-                    let run = if row < cells.size.rows {
-                        cells.run_from(row)
-                    } else {
-                        Run {
-                            first: row,
-                            count: size.rows - row,
-                            rows: Rows::Same(std::slice::from_ref(pad)),
-                        }
-                    };
-                    (run, cells.size.columns)
-                })
+                .map(|cells| (cells.run_or(pad, row, size.rows), cells.size.columns))
                 .collect();
 
             let count = runs
@@ -272,6 +275,61 @@ impl Cells<'_> {
             push_columns_of(&mut copy, &picked, run.count);
         });
         copy.finish().shortened()
+    }
+
+    /// The `rows` of this array, in that order. The last of them fills the
+    /// result up to `size`.
+    pub(in crate::eval) fn picked(&self, rows: &[u32], size: Extent) -> Cells<'static> {
+        let row_values = |row: u32| {
+            let from = usize_from_u32(row);
+            (0..size.columns).map(move |column| self.value(from, column))
+        };
+        if size.rows == 1 || size.cells() <= SHORT_CELLS {
+            let mut values = Vec::with_capacity(rows.len() * size.columns);
+            match self.short_values() {
+                Some(held) => rows.iter().for_each(|&row| {
+                    let start = usize_from_u32(row) * size.columns;
+                    values.extend_from_slice(&held[start..start + size.columns]);
+                }),
+                None => values.extend(rows.iter().flat_map(|&row| row_values(row))),
+            }
+            return Self::with_repeated_end(size, values);
+        }
+
+        let mut result = CellsBuilder::new(size);
+        for in_block in rows.chunks(BLOCK_ROWS) {
+            let columns = (0..size.columns)
+                .map(|column| self.picked_column(column, in_block))
+                .collect();
+            result.push_columns(columns, in_block.len());
+        }
+        if let (Some(&last), true) = (rows.last(), rows.len() < size.rows) {
+            let filling = TailRow::Same(row_values(last).collect());
+            result.push_tail(filling, size.rows - rows.len());
+        }
+        result.finish()
+    }
+
+    fn picked_column(&self, column: usize, rows: &[u32]) -> ColumnValues {
+        let held = |row: usize| {
+            let Body::Long(long) = &self.body else {
+                return None;
+            };
+            let block = (row < long.rows).then(|| &long.blocks[row >> BLOCK_SHIFT])?;
+            let Block::Columns(columns) = block else {
+                return None;
+            };
+            columns.get(column).or_else(|| columns.last())
+        };
+
+        let mut values = ColumnValues::with_capacity(rows.len());
+        for row in rows.iter().map(|&row| usize_from_u32(row)) {
+            match held(row) {
+                Some(found) => values.push_from(found, row % BLOCK_ROWS),
+                None => values.push(self.value(row, column)),
+            }
+        }
+        values
     }
 
     /// An array whose first rows are `values`, row by row, and whose last one

@@ -53,7 +53,7 @@ impl CellsBuilder {
     pub(in crate::eval) fn push_columns(&mut self, columns: Vec<ColumnValues>, count: usize) {
         debug_assert!(count <= BLOCK_ROWS, "the rows of one block");
         debug_assert!(
-            columns.len() > 0
+            !columns.is_empty()
                 && columns
                     .as_slice()
                     .iter()
@@ -86,6 +86,9 @@ impl CellsBuilder {
         column_count: usize,
         values: &mut dyn Iterator<Item = Value>,
     ) {
+        let mut add_next = |column: &mut ColumnValues| {
+            column.push(values.next().unwrap_or(Value::Blank));
+        };
         let mut left = count;
         while left > 0 {
             let in_block = left.min(BLOCK_ROWS);
@@ -93,9 +96,7 @@ impl CellsBuilder {
                 .map(|_| ColumnValues::with_capacity(in_block))
                 .collect();
             for _ in 0..in_block {
-                for column in columns.as_mut_slice() {
-                    column.push(values.next().unwrap_or(Value::Blank));
-                }
+                columns.iter_mut().for_each(&mut add_next);
             }
             self.push_columns(columns, in_block);
             left -= in_block;
@@ -124,7 +125,7 @@ impl CellsBuilder {
 
     #[inline(never)]
     fn close_block(&mut self) {
-        let columns = std::mem::replace(&mut self.open, Vec::new());
+        let columns = std::mem::take(&mut self.open);
         self.open_rows = 0;
         self.push_block(Block::Columns(
             columns.into_iter().map(Column::Each).collect(),
@@ -138,7 +139,7 @@ impl CellsBuilder {
 
     /// Only the last rows are tails, so these become blocks when others follow.
     fn write_out_tails(&mut self) {
-        let tails = std::mem::replace(&mut self.tails, Vec::new());
+        let tails = std::mem::take(&mut self.tails);
         for Tail { end, row } in tails.as_slice() {
             let first = self.row_count();
             while self.row_count() < *end {

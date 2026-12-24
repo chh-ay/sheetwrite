@@ -183,7 +183,7 @@ pub(super) fn lifts(func: Func, arguments: &[Ast], shapes: Shapes<'_>) -> bool {
 /// Whether `func` is N or T and its argument may be a reference, of which they
 /// read the first cell: `N(A1:A3)` is one number, and `N(+A1:A3)` a list (both
 /// verified in Excel 16.0.20625).
-pub(super) fn reads_first_cell(func: Func, arguments: &[Ast]) -> bool {
+pub(super) const fn reads_first_cell(func: Func, arguments: &[Ast]) -> bool {
     matches!(func, Func::ToNumber | Func::ToText)
         && !matches!(
             arguments,

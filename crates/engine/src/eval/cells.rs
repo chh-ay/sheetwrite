@@ -35,6 +35,8 @@ pub(super) use elementwise::calculate_pairs;
 pub(super) use elementwise::Elements;
 pub(super) use elementwise::NumberRule;
 pub(super) use elementwise::OfNumbers;
+pub(super) use elementwise::OtherOperand;
+pub(super) use elementwise::PairRule;
 pub(super) use elementwise::Repeats;
 pub(super) use elementwise::ShortOperand;
 pub(super) use elementwise::Source;
@@ -331,7 +333,7 @@ impl<'a> Cells<'a> {
     }
 
     /// This array without blocks, when it is short.
-    fn shortened(self) -> Cells<'a> {
+    fn shortened(self) -> Self {
         if self.size.cells() > SHORT_CELLS || matches!(self.body, Body::Short(_)) {
             return self;
         }
@@ -456,7 +458,7 @@ impl<'a> Cells<'a> {
     }
 
     /// The values of a short array, row by row.
-    pub(super) fn short_values(&self) -> Option<&[Value]> {
+    pub(super) const fn short_values(&self) -> Option<&[Value]> {
         match &self.body {
             Body::Short(values) => Some(values.as_slice()),
             Body::Stored { .. } | Body::Long(_) => None,

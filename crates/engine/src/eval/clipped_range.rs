@@ -108,7 +108,7 @@ fn empty_length(start: usize, end: u32, count: usize) -> usize {
 
 impl Extent {
     /// The rows and columns that `range` names, whatever its sheet stores.
-    pub(super) fn written(range: CellRange) -> Self {
+    pub(super) const fn written(range: CellRange) -> Self {
         Self {
             rows: usize_from_u32(range.row_end - range.row_start) + 1,
             columns: usize_from_u32(range.col_end - range.col_start) + 1,

@@ -178,13 +178,29 @@ impl ColumnValues {
             Value::Blank => (KIND_EMPTY, 0),
             Value::Error(error) => (KIND_ERROR, u64::from(u32_from_usize(error.slot()))),
             Value::Text(text) => {
-                let id = u32_from_usize(self.texts.len());
-                self.texts.push(text);
+                // `IF(A:A=5,B:B,"")` gives one text again and again.
+                let is_again = |last: &Rc<str>| Rc::ptr_eq(last, &text);
+                if !self.texts.last().is_some_and(is_again) {
+                    self.texts.push(text);
+                }
+                let id = u32_from_usize(self.texts.len() - 1);
                 (KIND_STRING, encode_str_id(id))
             }
         };
         self.kinds.push(kind);
         self.payloads.push(payload);
+    }
+
+    /// Adds the value of `column` at `row`.
+    #[inline]
+    pub(super) fn push_from(&mut self, column: &Column, row: usize) {
+        match column {
+            Column::Each(held) if held.kinds[row] != KIND_STRING => {
+                self.kinds.push(held.kinds[row]);
+                self.payloads.push(held.payloads[row]);
+            }
+            Column::Each(_) | Column::Same(_) => self.push(column.value(row)),
+        }
     }
 
     pub(in crate::eval) fn slice(&self, first: usize, count: usize) -> ValueSlice<'_> {

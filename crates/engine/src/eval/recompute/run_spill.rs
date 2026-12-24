@@ -209,7 +209,7 @@ impl CellStore {
         // The formula tells an array, but the calculation can still leave one
         // value: once spill references are resolved, or for a LET too long to
         // write out.
-        let (evaluated, built) = count_cells_built(|| {
+        let (calculated, built) = count_cells_built(|| {
             self.eval_dynamic_array(ast, sheet, pass, 0)
                 .unwrap_or_else(|| match self.eval_ast(ast, sheet, pass, 0) {
                     Value::Error(error) => Err(error),
@@ -221,7 +221,7 @@ impl CellStore {
 
         // A calculation may have more cells than a spill, because it keeps rows
         // that repeat once.
-        let evaluated = evaluated.and_then(|matrix| {
+        let evaluated = calculated.and_then(|matrix| {
             if matrix.cell_count() > SPILL_MAX_CELLS {
                 return Err(FormulaError::Num);
             }

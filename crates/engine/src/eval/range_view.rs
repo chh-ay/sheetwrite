@@ -519,32 +519,7 @@ impl<'a> RangeView<'a> {
             return Ok(Cells::one(value).into());
         }
         if size.rows == 1 || total <= SHORT_CELLS {
-            let mut values = Vec::with_capacity(total);
-            let raw = literals.map(|found| found.sources.raw());
-            for row in self.row_start..self.row_start + self.rows {
-                let mut index = self.data.cells.index(row, self.col_start);
-                for column in self.col_start..self.col_start + self.columns {
-                    // Most cells are numbers, and a sheet with literals is loaded.
-                    let value = match raw {
-                        Some(RawCells { kinds, payloads }) if kinds[index] == KIND_NUMBER => {
-                            Value::number(payload_num(payloads[index]))
-                        }
-                        Some(_) => self.loaded_value(literals, row, column, pass),
-                        None => {
-                            self.check_loaded(row, column)?;
-                            self.loaded_value(literals, row, column, pass)
-                        }
-                    };
-                    values.push(value);
-                    if column + 1 < self.col_start + self.columns {
-                        index = self.data.cells.index(row, column + 1);
-                    }
-                }
-                if self.columns < size.columns {
-                    values.resize(values.len() + size.columns - self.columns, Value::Blank);
-                }
-            }
-            values.resize(total, Value::Blank);
+            let values = self.short_values(size, literals, pass)?;
             return Ok(EvalMatrix::new(size.rows, size.columns, values));
         }
 
@@ -561,6 +536,45 @@ impl<'a> RangeView<'a> {
         }
         cells.push_tail(TailRow::Empty, size.rows - self.rows);
         Ok(cells.finish().into())
+    }
+
+    /// The values of a short array of `size`, row by row.
+    fn short_values(
+        &self,
+        size: Extent,
+        literals: Option<LiteralSources<'_>>,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<Vec<Value>, FormulaError> {
+        let mut values = Vec::with_capacity(size.cells());
+        for row in self.row_start..self.row_start + self.rows {
+            for column in self.col_start..self.col_start + self.columns {
+                values.push(self.short_value(literals, row, column, pass)?);
+            }
+            values.resize(values.len() + size.columns - self.columns, Value::Blank);
+        }
+        values.resize(size.cells(), Value::Blank);
+        Ok(values)
+    }
+
+    #[inline]
+    fn short_value(
+        &self,
+        literals: Option<LiteralSources<'_>>,
+        row: usize,
+        column: usize,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<Value, FormulaError> {
+        // Most cells are numbers, and a sheet with literals is loaded.
+        if let Some(found) = literals {
+            let RawCells { kinds, payloads } = found.sources.raw();
+            let index = self.data.cells.index(row, column);
+            if kinds[index] == KIND_NUMBER {
+                return Ok(Value::number(payload_num(payloads[index])));
+            }
+        } else {
+            self.check_loaded(row, column)?;
+        }
+        Ok(self.loaded_value(literals, row, column, pass))
     }
 
     /// The cells of the view, without the empty ones that the sheet doesn't store.
@@ -1063,8 +1077,15 @@ impl ValueRows {
                         let rows = *start..start + base.len;
                         return matrix.cells().part(rows, &columns).into();
                     }
+                    (BaseValues::Computed(matrix), RowSet::List(list)) => {
+                        let size = Extent {
+                            rows: base.len,
+                            columns: base.columns,
+                        };
+                        return matrix.cells().picked(list, size).into();
+                    }
                     (BaseValues::Shared(_), RowSet::Span { .. }) => base.len,
-                    (_, RowSet::List(list)) => list.len(),
+                    (BaseValues::Shared(_), RowSet::List(list)) => list.len(),
                 };
 
                 let reader = base.reader();

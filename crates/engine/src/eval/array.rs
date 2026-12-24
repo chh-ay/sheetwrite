@@ -46,7 +46,7 @@ pub(crate) use produces::produces_array_with;
 pub(super) use produces::static_integer;
 pub(super) use produces::xlookup_returns_array;
 pub(crate) use produces::Shapes;
-use sort_keys::order_by_keys;
+use sort_keys::{order_by_keys, SortKey};
 
 #[derive(Clone, Copy)]
 enum Cut {
@@ -634,11 +634,13 @@ impl CellStore {
             marked_rows(&include, &array.row_groups())?
         } else {
             let mut lines = Vec::with_capacity(include.cell_count());
-            for (index, value) in include.values().enumerate() {
-                if bool_from_value(&value)? {
-                    lines.push(RowGroup::one(index));
-                }
-            }
+            let mut line = 0;
+            include.try_each(|value| {
+                let is_kept = bool_from_value(&value)?;
+                lines.extend(is_kept.then(|| RowGroup::one(line)));
+                line += 1;
+                Ok(())
+            })?;
             lines
         };
         if marked.is_empty() {
@@ -711,11 +713,21 @@ impl CellStore {
                 .as_ref()
                 .map_or(index, |found| usize_from_u32(found[index].first))
         };
-        for item in (0..item_count).map(first_line) {
-            key_values.extend(sort_keys.iter().map(|key| {
+        if let (ValueRows::Matrix(matrix), [key], None, false) =
+            (&array, sort_keys.as_slice(), &groups, by_col)
+        {
+            matrix.cells().try_each_in_column(key.line, |value| {
+                key_values.push(value);
+                Ok(())
+            })?;
+        } else {
+            let key_of = |item: usize, key: &SortKey| {
                 let (row, column) = position(item, key.line);
                 reader.value(row, column).unwrap_or(Value::Blank)
-            }));
+            };
+            for item in (0..item_count).map(first_line) {
+                key_values.extend(sort_keys.iter().map(|key| key_of(item, key)));
+            }
         }
         let descending: Vec<bool> = sort_keys.iter().map(|key| key.is_descending).collect();
         let order = order_by_keys(&key_values, &descending);
@@ -777,29 +789,23 @@ impl CellStore {
         // each other.
         let mut listed: Vec<Value> = Vec::new();
         listed.try_reserve_exact(compared.cells())?;
-        let mut list = |value| listed.push(value);
-        match &array {
-            ValueRows::Matrix(matrix) if groups.is_none() && !by_col => {
-                matrix.values().for_each(list);
-            }
-            ValueRows::Matrix(_) | ValueRows::Rows(_) => {
-                let reader = array.reader();
-                let mut list_cell = |row, column| {
-                    list(reader.value(first_row(row), column).unwrap_or(Value::Blank));
-                };
-                if by_col {
-                    for column in 0..columns {
-                        (0..compared.rows).for_each(|row| list_cell(row, column));
-                    }
-                } else {
-                    for row in 0..compared.rows {
-                        (0..columns).for_each(|column| list_cell(row, column));
-                    }
-                }
+        let width = if by_col { compared.rows } else { columns };
+        if let (ValueRows::Matrix(matrix), None, false) = (&array, &groups, by_col) {
+            matrix.try_each(|value| {
+                listed.push(value);
+                Ok(())
+            })?;
+        } else {
+            let reader = array.reader();
+            let value_of = |item: usize, line: usize| {
+                let (row, column) = if by_col { (line, item) } else { (item, line) };
+                reader.value(first_row(row), column).unwrap_or(Value::Blank)
+            };
+            for item in 0..compared.items(by_col) {
+                listed.extend((0..width).map(|line| value_of(item, line)));
             }
         }
 
-        let width = if by_col { compared.rows } else { columns };
         let mut unique = UniqueItems::new(&listed, width);
         for item in 0..compared.items(by_col) {
             let times = match &groups {

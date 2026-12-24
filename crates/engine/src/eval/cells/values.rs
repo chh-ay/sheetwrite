@@ -1,6 +1,5 @@
-use crate::types::Value;
+use crate::types::{FormulaResult, Value};
 
-use super::super::shape::Extent;
 use super::{Cells, Rows, RowsOfColumn};
 
 /// The values of an array, row by row.
@@ -73,49 +72,52 @@ impl Iterator for Values<'_> {
             Some(cells) => self.next_in_blocks(cells),
         }
     }
+}
 
-    /// Goes through whole runs, so that a value costs no search for its place.
-    fn fold<B, F: FnMut(B, Value) -> B>(mut self, init: B, mut fold_one: F) -> B {
-        let mut folded = self
-            .short
-            .by_ref()
-            .fold(init, |folded, value| fold_one(folded, value.clone()));
-        let Some(cells) = self.long else {
-            return folded;
-        };
-
-        while self.rows_left > 0 {
-            let Some(value) = self.next_in_blocks(cells) else {
-                break;
-            };
-            folded = fold_one(folded, value);
+impl Cells<'_> {
+    /// Gives every value to `each`, row by row, up to the first error. It goes
+    /// through whole runs, so a value costs no search for its place.
+    pub(in crate::eval) fn try_each(
+        &self,
+        mut each: impl FnMut(Value) -> FormulaResult<()>,
+    ) -> FormulaResult<()> {
+        if let Some(values) = self.short_values() {
+            return values.iter().cloned().try_for_each(each);
+        }
+        if self.size.columns == 1 {
+            return self.try_each_in_column(0, each);
         }
 
-        let Extent { rows, columns } = cells.size;
-        while self.next_run < rows {
-            let run = cells.run_from(self.next_run);
-            self.next_run += run.count;
-            match run.rows {
-                Rows::Same(values) if values.len() == columns => {
-                    for _ in 0..run.count {
-                        folded = values
-                            .iter()
-                            .fold(folded, |folded, value| fold_one(folded, value.clone()));
-                    }
-                }
-                Rows::Each(_) | Rows::Same(_) | Rows::Empty | Rows::Counting(_) => {
-                    self.columns.clear();
-                    self.columns
-                        .extend((0..columns).map(|index| run.rows.column(index)));
-                    for row in 0..run.count {
-                        folded = self
-                            .columns
-                            .iter()
-                            .fold(folded, |folded, column| fold_one(folded, column.value(row)));
-                    }
+        let mut columns = Vec::new();
+        for run in self.runs() {
+            if let (Rows::Same(values), 1) = (run.rows, run.count) {
+                // One wide row, as TRANSPOSE gives it.
+                if values.len() == self.size.columns {
+                    values.iter().cloned().try_for_each(&mut each)?;
+                    continue;
                 }
             }
+
+            columns.clear();
+            columns.extend((0..self.size.columns).map(|index| run.rows.column(index)));
+            (0..run.count).try_for_each(|row| {
+                columns
+                    .iter()
+                    .try_for_each(|column: &RowsOfColumn<'_>| each(column.value(row)))
+            })?;
         }
-        folded
+        Ok(())
+    }
+
+    /// [`Self::try_each`] for one column.
+    pub(in crate::eval) fn try_each_in_column(
+        &self,
+        index: usize,
+        mut each: impl FnMut(Value) -> FormulaResult<()>,
+    ) -> FormulaResult<()> {
+        self.runs().try_for_each(|run| {
+            let column = run.rows.column(index);
+            (0..run.count).try_for_each(|row| each(column.value(row)))
+        })
     }
 }

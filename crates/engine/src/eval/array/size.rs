@@ -31,6 +31,21 @@ impl WrittenCount {
     }
 }
 
+/// The size of the `chosen` columns of an array. A column that isn't there is
+/// `#VALUE!` for any size.
+fn chosen_columns_bound(array: Extent, chosen: &[Ast]) -> SizeBound {
+    let is_there = |column: &Ast| {
+        static_integer(Some(column))
+            .and_then(|number| usize::try_from(number.unsigned_abs()).ok())
+            .is_none_or(|number| number <= array.columns)
+    };
+    if chosen.iter().all(is_there) {
+        SizeBound::exactly(array.rows, chosen.len())
+    } else {
+        SizeBound::UNKNOWN
+    }
+}
+
 fn chosen_argument(call: &Ast) -> Option<&Ast> {
     let Ast::Func(Func::Choose, arguments, _) = call else {
         return None;
@@ -243,23 +258,10 @@ impl CellStore {
                 .argument_bound(source, sheet)
                 .or_unknown()
                 .and_then(|extent| SizeBound::exactly(arguments.len() - 1, extent.columns)),
-            Func::ChooseCols => {
-                self.argument_bound(source, sheet)
-                    .or_unknown()
-                    .and_then(|extent| {
-                        // A column that isn't there is #VALUE! for any size.
-                        let is_there = |chosen: &Ast| {
-                            static_integer(Some(chosen))
-                                .and_then(|column| usize::try_from(column.unsigned_abs()).ok())
-                                .is_none_or(|column| column <= extent.columns)
-                        };
-                        if arguments[1..].iter().all(is_there) {
-                            SizeBound::exactly(extent.rows, arguments.len() - 1)
-                        } else {
-                            SizeBound::UNKNOWN
-                        }
-                    })
-            }
+            Func::ChooseCols => self
+                .argument_bound(source, sheet)
+                .or_unknown()
+                .and_then(|extent| chosen_columns_bound(extent, &arguments[1..])),
             Func::Sequence => sequence_bound(arguments),
             Func::Let => expand_let_ast(arguments).map_or(SizeBound::UNKNOWN, |expanded| {
                 self.argument_bound(&expanded.ast, sheet)

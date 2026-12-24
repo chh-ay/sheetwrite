@@ -1116,24 +1116,20 @@ impl CellStore {
                                 rows: matrix.rows,
                                 columns: matrix.columns,
                             };
-                            for value in matrix.values() {
-                                if let (Value::Error(error), false) = (&value, keeps_errors) {
-                                    break 'collect Err(*error);
-                                }
-
-                                // One calculated error counts as given directly, not as read
-                                // from a cell.
-                                let given_directly =
-                                    matrix.cell_count() == 1 && matches!(value, Value::Error(_));
-                                let pushed = if given_directly {
-                                    values.push_scalar(value)
-                                } else {
-                                    values.push_range(value)
-                                };
-
-                                if let Err(error) = pushed {
-                                    break 'collect Err(error);
-                                }
+                            // One calculated error counts as given directly, not as read
+                            // from a cell.
+                            let is_one = matrix.cell_count() == 1;
+                            let pushed = matrix.try_each(|value| match value {
+                                Value::Error(error) if !keeps_errors => Err(error),
+                                Value::Error(_) if is_one => values.push_scalar(value),
+                                Value::Error(_)
+                                | Value::Number(_)
+                                | Value::Text(_)
+                                | Value::Bool(_)
+                                | Value::Blank => values.push_range(value),
+                            });
+                            if let Err(error) = pushed {
+                                break 'collect Err(error);
                             }
                             shape
                         }
@@ -1427,20 +1423,20 @@ impl CellStore {
     #[inline(never)]
     fn eval_longer_range_values(
         &self,
-        range: CellRange,
-        size: Extent,
+        (range, size): (CellRange, Extent),
         at: EvalAt,
         pass: &mut EvalPass<'_>,
         values: &mut FuncAccumulator,
     ) -> FormulaResult<Extent> {
         let matrix = RangeView::clipped(self, range, at.depth)?.materialize(size, pass)?;
         values.reserve(size.cells())?;
-        for value in matrix.values() {
-            if let (Value::Error(error), false) = (&value, values.keeps_errors()) {
-                return Err(*error);
+        let keeps_errors = values.keeps_errors();
+        matrix.try_each(|value| match value {
+            Value::Error(error) if !keeps_errors => Err(error),
+            Value::Error(_) | Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => {
+                values.push_range(value)
             }
-            values.push_range(value)?;
-        }
+        })?;
 
         Ok(size)
     }
@@ -1478,7 +1474,7 @@ impl CellStore {
         let size = values.read_size().of_range(self, range, extent)?;
         if size != extent {
             let at = EvalAt::new(sheet, depth);
-            return self.eval_longer_range_values(range, size, at, pass, values);
+            return self.eval_longer_range_values((range, size), at, pass, values);
         }
         if is_past_edge {
             values.reserve(total)?;

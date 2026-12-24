@@ -174,7 +174,7 @@ enum Numbers<'c> {
 
 impl Numbers<'_> {
     #[inline]
-    fn at(self, row: usize) -> f64 {
+    const fn at(self, row: usize) -> f64 {
         match self {
             Self::Each(payloads) => flush_subnormal(f64::from_bits(payloads[row])),
             Self::Same(number) => number,
@@ -230,9 +230,8 @@ pub(in crate::eval) trait NumberRule {
         &self,
         values: &mut [Value],
         columns: usize,
-        other: ShortOperand<'_>,
-        is_left: bool,
-        pair: &dyn Fn(&Value, &Value) -> Value,
+        other: OtherOperand<'_>,
+        pair: PairRule<'_>,
     );
 }
 
@@ -250,9 +249,8 @@ impl<F: Fn(f64, f64) -> Value> NumberRule for OfNumbers<F> {
         &self,
         values: &mut [Value],
         columns: usize,
-        other: ShortOperand<'_>,
-        is_left: bool,
-        pair: &dyn Fn(&Value, &Value) -> Value,
+        other: OtherOperand<'_>,
+        pair: PairRule<'_>,
     ) {
         let number_of = |value: &Value| match value {
             Value::Number(number) if number.is_finite() => Some(*number),
@@ -262,23 +260,34 @@ impl<F: Fn(f64, f64) -> Value> NumberRule for OfNumbers<F> {
             }
         };
 
+        let result = |own: &Value, other_value: &Value| {
+            let (left, right) = if other.is_right {
+                (own, other_value)
+            } else {
+                (other_value, own)
+            };
+            match (number_of(left), number_of(right)) {
+                (Some(left_number), Some(right_number)) => (self.apply)(left_number, right_number),
+                (None, _) | (_, None) => pair(left, right),
+            }
+        };
+
         for (row, in_row) in values.chunks_exact_mut(columns).enumerate() {
             for (column, value) in in_row.iter_mut().enumerate() {
-                let other_value = other.at(row, column);
-                let (left, right) = if is_left {
-                    (&*value, other_value)
-                } else {
-                    (other_value, &*value)
-                };
-                *value = match (number_of(left), number_of(right)) {
-                    (Some(left_number), Some(right_number)) => {
-                        (self.apply)(left_number, right_number)
-                    }
-                    (None, _) | (_, None) => pair(left, right),
-                };
+                *value = result(value, other.values.at(row, column));
             }
         }
     }
+}
+
+/// The result of an operator for its left and its right value.
+pub(in crate::eval) type PairRule<'p> = &'p dyn Fn(&Value, &Value) -> Value;
+
+/// The operand that a result doesn't overwrite.
+#[derive(Clone, Copy)]
+pub(in crate::eval) struct OtherOperand<'c> {
+    pub(in crate::eval) values: ShortOperand<'c>,
+    pub(in crate::eval) is_right: bool,
 }
 
 /// A short operand, read in the order of a result that may be larger.
@@ -315,7 +324,7 @@ impl<'c> ShortOperand<'c> {
 
     /// One row or column repeats; outside a smaller array there is no value.
     #[inline]
-    fn at(self, row: usize, column: usize) -> &'c Value {
+    const fn at(self, row: usize, column: usize) -> &'c Value {
         let Extent { rows, columns } = self.size;
         let own_row = if rows == 1 { 0 } else { row };
         let own_column = if columns == 1 { 0 } else { column };
@@ -507,12 +516,11 @@ fn calculate_short(
     // Operators have two operands; calls with more get a list.
     let mut two = [Element::OUTSIDE; 2];
     let mut more = Vec::new();
-    let elements = match two.get_mut(..operands.len()) {
-        Some(fitting) => fitting,
-        None => {
-            more.resize(operands.len(), Element::OUTSIDE);
-            more.as_mut_slice()
-        }
+    let elements = if let Some(fitting) = two.get_mut(..operands.len()) {
+        fitting
+    } else {
+        more.resize(operands.len(), Element::OUTSIDE);
+        more.as_mut_slice()
     };
 
     short_cells(size, |row, column| {
@@ -561,7 +569,7 @@ pub(in crate::eval) fn calculate_pairs(
 
     // A short array gives its rows one at a time, which would cut the others.
     let in_blocks: Vec<Option<Cells<'_>>> = operands.iter().map(Source::in_blocks).collect();
-    let operands: Vec<Source<'_>> = operands
+    let sources: Vec<Source<'_>> = operands
         .iter()
         .zip(&in_blocks)
         .map(|(&operand, copy)| copy.as_ref().map_or(operand, Source::Cells))
@@ -571,7 +579,7 @@ pub(in crate::eval) fn calculate_pairs(
     let mut held_cells = 0;
     let mut row = 0;
     while row < size.rows {
-        let rows = OperandRows::from(&operands, size, row);
+        let rows = OperandRows::from(&sources, size, row);
         // A single row at the end of a longer array belongs to its last block.
         let may_be_same =
             size.rows == 1 || repeats == Repeats::Once && (rows.count > 1 || rows.shows_one_row());

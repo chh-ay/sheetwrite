@@ -8,7 +8,8 @@ use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value, FORMULA_RECURSION_LIMIT};
 
 use super::cells::{
-    calculate_pairs, Elements, NumberRule, OfNumbers, Repeats, ShortOperand, Source, SHORT_CELLS,
+    calculate_pairs, Elements, NumberRule, OfNumbers, OtherOperand, PairRule, Repeats,
+    ShortOperand, Source, SHORT_CELLS,
 };
 use super::math::excel_power;
 use super::matrix::{add_text_bytes, EvalMatrix};
@@ -176,7 +177,7 @@ impl Operand {
         }
     }
 
-    pub(super) fn source(&self) -> Source<'_> {
+    pub(super) const fn source(&self) -> Source<'_> {
         match self {
             Self::Scalar(value) => Source::Value(value),
             Self::Array(matrix) => Source::Cells(matrix.cells()),
@@ -388,6 +389,9 @@ fn product(elements: &Elements<'_, '_>) -> Value {
     binary(Op::Mul, &elements.value(0), || elements.value(1))
 }
 
+/// The result of an operator for one element of its operands.
+type ElementRule<'r> = &'r dyn Fn(&Elements<'_, '_>) -> Value;
+
 /// [`combined`] for two short operands, or `None` for others. The result takes
 /// the place of the operand that has its size, so a chain of operators needs no
 /// new list for each step.
@@ -395,7 +399,7 @@ fn in_place(
     left: &mut Operand,
     right: &mut Operand,
     rule: &dyn NumberRule,
-    pair: &dyn Fn(&Value, &Value) -> Value,
+    pair: PairRule<'_>,
 ) -> Option<EvalMatrix> {
     let [left_size, right_size] = [
         ShortOperand::of(left.source())?,
@@ -423,7 +427,11 @@ fn in_place(
         *kept = Operand::Array(stretched.into());
     }
     let read = ShortOperand::of(other.source())?;
-    rule.in_place(kept.short_values_mut()?, size.columns, read, is_left, pair);
+    let other_operand = OtherOperand {
+        values: read,
+        is_right: is_left,
+    };
+    rule.in_place(kept.short_values_mut()?, size.columns, other_operand, pair);
     match std::mem::replace(kept, Operand::Scalar(Value::Blank)) {
         Operand::Array(matrix) => Some(matrix),
         Operand::Scalar(_) => None,
@@ -435,8 +443,8 @@ fn element_by_element(
     mut left: Operand,
     mut right: Operand,
     of_numbers: Option<&dyn NumberRule>,
-    pair: &dyn Fn(&Value, &Value) -> Value,
-    apply: &dyn Fn(&Elements<'_, '_>) -> Value,
+    pair: PairRule<'_>,
+    apply: ElementRule<'_>,
 ) -> FormulaResult<EvalMatrix> {
     if let Some(rule) = of_numbers {
         if let Some(result) = in_place(&mut left, &mut right, rule, pair) {

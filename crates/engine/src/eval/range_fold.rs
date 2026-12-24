@@ -352,11 +352,9 @@ impl ReductionFold {
                 }
                 Rows::Each(_) | Rows::Same(_) | Rows::Counting(_) => {
                     let shown: Vec<_> = (0..columns).map(|index| run.rows.column(index)).collect();
-                    for row in 0..run.count {
-                        for column in shown.as_slice() {
-                            self.push(&column.value(row))?;
-                        }
-                    }
+                    (0..run.count)
+                        .flat_map(|row| shown.iter().map(move |column| column.value(row)))
+                        .try_for_each(|value| self.push(&value))?;
                 }
             }
         }

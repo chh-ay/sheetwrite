@@ -513,11 +513,9 @@ fn flatten(
             match shown.as_slice() {
                 [] => {}
                 [value] => add(value.clone(), usize_from_u32(group.count))?,
-                several => {
-                    for _ in 0..group.count {
-                        several.iter().try_for_each(|value| add(value.clone(), 1))?;
-                    }
-                }
+                several => (0..group.count)
+                    .flat_map(|_| several)
+                    .try_for_each(|value| add(value.clone(), 1))?,
             }
         }
     }
