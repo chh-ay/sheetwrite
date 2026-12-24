@@ -137,7 +137,7 @@ describe("data validation error alert", () => {
     ];
     for (const [condition, number_format, entry, line] of cases) {
       grid.setSelection({ kind: "cell", addr: amount });
-      grid.actions.formatCells({ style: { numberFormat: number_format } });
+      grid.actions.formatCells({ style: { numberFormat: { code: number_format } } });
       grid.setValidationRule(amount_rule({ condition }));
       type_into_amount(host, grid, entry);
       const dialog = await elementAdded(host, ".sheetwrite-dialog", HTMLDialogElement);

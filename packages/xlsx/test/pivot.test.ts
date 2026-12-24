@@ -12,6 +12,7 @@ import {
   toXlsxWorkbook,
   type WorkbookSnapshot,
 } from "@sheetwrite/core";
+import { shownNumberFormat } from "@sheetwrite/core/codec";
 
 import { xlsxAddon } from "../src/index.js";
 import { preparePivots } from "../src/pivot.js";
@@ -734,7 +735,7 @@ describe("XLSX pivot value number formats", () => {
     const reread = await fromXlsxWorkbook(bytes);
     const first_units = cellsOf(reread).find((cell) => cell.row === 1 && cell.col === 2);
     expect(
-      first_units?.style?.numberFormat ?? sheetNamed(reread, "Data").columns[2]?.numberFormat,
+      shownNumberFormat(first_units?.style ?? null, sheetNamed(reread, "Data").columns[2]),
     ).toBe("$#,##0.00");
     expect(sheetNamed(reread, "Report").pivots?.[0]?.columns).toEqual([2]);
   });

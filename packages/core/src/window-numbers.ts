@@ -2,7 +2,6 @@
 // and the paint worker only read them, so neither calls the engine.
 
 import { INDENT_STEP } from "./canvas-paint.js";
-import { CellLooks } from "./cell-look.js";
 import {
   keepNarrowTexts,
   keepNumberText,
@@ -12,6 +11,7 @@ import {
   type NumberFormatTexts,
   type ShownNumber,
 } from "./number-texts.js";
+import { PLAIN_LOOK } from "./plain-look.js";
 import type { Column } from "./types/cell.js";
 import type { PaintedWindow, VisibleWindowView, WindowNumbers } from "./types/store.js";
 
@@ -55,7 +55,6 @@ export function withNumberTexts(
   const colors = new Uint8Array(values.length);
   const numbers: WindowNumbers = { texts, colors, narrow: new Map() };
 
-  const looks = new CellLooks();
   const formats = new Map<number, NumberFormatTexts>();
   const format_at = (offset: number): NumberFormatTexts => {
     const position = offset % cols.length;
@@ -64,8 +63,7 @@ export function withNumberTexts(
     let format = formats.get(key);
     if (format === undefined) {
       const column = columns[cols[position] ?? -1];
-      const { numberFormat: code } = looks.of(column, styles[style_id]);
-      format = numberFormatTexts(code, column?.numberLocale);
+      format = numberFormatTexts(styles[style_id]?.numberFormat, column?.numberLocale);
       formats.set(key, format);
     }
 
@@ -74,7 +72,7 @@ export function withNumberTexts(
 
   const may_overflow = (offset: number, text: string): boolean => {
     const column = columns[cols[offset % cols.length] ?? -1];
-    const { fontSize: size, indent: level = 0 } = looks.of(column, styles[style_ids[offset] ?? 0]);
+    const { fontSize: size, indent: level = 0 } = styles[style_ids[offset] ?? 0] ?? PLAIN_LOOK;
     const digit = WIDEST_DIGIT_EM * (size === undefined ? font_px : size * zoom);
 
     // Distributed text is indented on both sides.

@@ -73,7 +73,7 @@ function snapshot_columns(
       }
     }
     // 0.8 left a format from the type out of the file, so its cells say nothing about the column.
-    if (source.columnFormats.has(col) && !formats_from_type.has(meta_column)) {
+    if (!formats_from_type.has(meta_column)) {
       if (native_column.numberFormat) column.numberFormat = native_column.numberFormat;
       else delete column.numberFormat;
     }

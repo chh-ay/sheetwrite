@@ -195,7 +195,7 @@ export function structuralDifferences(expected: unknown, actual: unknown): strin
 
 function sheetwrite_workbook(): WorkbookSnapshot {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: "data" },
     sheets: [
       {
@@ -243,7 +243,7 @@ function sheetwrite_workbook(): WorkbookSnapshot {
           {
             range: { sheet: "data", start: { row: 0, col: 1 }, end: { row: 4, col: 1 } },
             when: { kind: "formula", source: '=A1<>""' },
-            style: { backgroundColor: "#ABCDEF", bold: true },
+            style: { font: { bold: true }, fill: { solid: "#ABCDEF" } },
             stopIfTrue: true,
           },
         ],

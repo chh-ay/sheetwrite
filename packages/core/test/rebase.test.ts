@@ -499,7 +499,7 @@ describe("metadata, identity, and sheet lifecycle", () => {
       "sheet-removed",
     );
     const sheet_scoped: DocumentOp[] = [
-      { op: "setRangeStyle", range: range("row", 0, 2), style: { bold: true } },
+      { op: "setRangeStyle", range: range("row", 0, 2), style: { font: { bold: true } } },
       { op: "setRowMeta", sheet: SHEET, row: 2, meta: { height: 24 } },
       { op: "removeNamedRange", name: "Local", scope: SHEET },
     ];
@@ -581,10 +581,10 @@ describe("metadata, identity, and sheet lifecycle", () => {
           range: range("row", 0, 2),
           cells: [{ rowOffset: 0, colOffset: 0, value: literal("local") }],
         },
-        { op: "setRangeStyle", range: range("row", 1, 3), style: { italic: true } },
+        { op: "setRangeStyle", range: range("row", 1, 3), style: { font: { italic: true } } },
       ],
       [
-        { op: "setRangeStyle", range: range("row", 0, 2), style: { bold: true } },
+        { op: "setRangeStyle", range: range("row", 0, 2), style: { font: { bold: true } } },
         { op: "clearRange", range: range("row", 1, 3), contents: true },
       ],
       [
@@ -715,7 +715,7 @@ describe("compressed restore rebasing", () => {
     rowCount: 1,
     colCount: 1,
     values: [null],
-    styleTable: [{ bold: true }],
+    styleTable: [{ font: { bold: true } }],
     styleIds: [0],
   };
 

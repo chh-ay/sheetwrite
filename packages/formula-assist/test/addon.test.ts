@@ -22,7 +22,7 @@ function doubled_column(): SheetwriteStore {
   const number = (value: number) => ({ kind: "literal", value }) as const;
   const formula = (src: string) => ({ kind: "formula", src }) as const;
   const snapshot: WorkbookSnapshot = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: "s" },
     sheets: [
       {

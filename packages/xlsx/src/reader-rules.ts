@@ -1,6 +1,5 @@
 import type {
   CellScalar,
-  CellStyle,
   ConditionalDatePeriod,
   ConditionalFormatPredicate,
   ConditionalFormatRule,
@@ -13,6 +12,7 @@ import type {
   DataValidationOperand,
   DataValidationRule,
   Range,
+  Style,
   ValidationErrorStyle,
 } from "@sheetwrite/core";
 import {
@@ -649,7 +649,7 @@ export function parseConditionalFormats(
       );
       return;
     }
-    const style: CellStyle = isVisualPredicate(when) ? {} : (differential ?? {});
+    const style: Style = isVisualPredicate(when) ? {} : (differential ?? {});
     const stop_if_true =
       !isVisualPredicate(when) && xmlBoolean(xmlAttribute(element, "stopIfTrue"));
     // One rule over every area of `sqref`, as Excel keeps it: its formulas

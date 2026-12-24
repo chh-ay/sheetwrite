@@ -35,7 +35,7 @@ function sheet(
 /** The sheet names the syntax signal completes from `typed` in the Budget sheet. */
 async function sheet_names(typed: string): Promise<string[]> {
   const store = SheetwriteStore.fromSnapshot({
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: "budget" },
     sheets: [
       sheet("budget", "Budget", 0, "visible"),
@@ -61,7 +61,7 @@ it("completes the names of visible sheets only, as the sheet tabs show them", as
 /** The brackets the syntax signal offers to close after `typed`, or `null` for none. */
 async function closing(typed: string): Promise<string | null> {
   const store = SheetwriteStore.fromSnapshot({
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: "budget" },
     sheets: [sheet("budget", "Budget", 0, "visible")],
   });

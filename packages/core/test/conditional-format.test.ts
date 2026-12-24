@@ -4,6 +4,7 @@ import { MAX_CONDITIONAL_FORMAT_RULES } from "../src/conditional-format.js";
 import { conditionalFormulas, conditionalPaint } from "../src/conditional-paint-loader.js";
 import { validateWorkbookSnapshot } from "../src/document-protocol.js";
 import { initSheetwrite } from "../src/grid.js";
+import { PLAIN_LOOK } from "../src/plain-look.js";
 import { SheetwriteStore } from "../src/store.js";
 import type { ConditionalFormatRule } from "../src/types.js";
 import { makeWorkbook } from "./fixtures.js";
@@ -15,7 +16,7 @@ beforeAll(async () => {
 
 function style_at(store: SheetwriteStore, row: number) {
   const view = store.getVisibleWindow("s1", { start: row, end: row + 1 }, [1]);
-  return view.styles[view.styleIds[0]!] ?? {};
+  return view.styles[view.styleIds[0]!] ?? PLAIN_LOOK;
 }
 
 describe("conditional formula formats", () => {
@@ -25,7 +26,7 @@ describe("conditional formula formats", () => {
       {
         range: { sheet: "s1", start: { row: 0, col: 1 }, end: { row: 2, col: 1 } },
         when: { kind: "formula", source: "=A1>$C$1" },
-        style: { backgroundColor: "#00FF00" },
+        style: { fill: { solid: "#00FF00" } },
       },
     ];
     const store = new SheetwriteStore(workbook);
@@ -39,8 +40,8 @@ describe("conditional formula formats", () => {
     });
 
     expect(style_at(store, 0).backgroundColor).toBeUndefined();
-    expect(style_at(store, 1).backgroundColor).toBe("#00FF00");
-    expect(style_at(store, 2).backgroundColor).toBe("#00FF00");
+    expect(style_at(store, 1).backgroundColor).toBe("#00ff00");
+    expect(style_at(store, 2).backgroundColor).toBe("#00ff00");
 
     store.applyTransaction({
       patches: [
@@ -48,7 +49,7 @@ describe("conditional formula formats", () => {
       ],
     });
     expect(style_at(store, 1).backgroundColor).toBeUndefined();
-    expect(style_at(store, 2).backgroundColor).toBe("#00FF00");
+    expect(style_at(store, 2).backgroundColor).toBe("#00ff00");
   });
 
   it("uses array order as precedence and applies stopIfTrue before mask folding", () => {
@@ -58,12 +59,12 @@ describe("conditional formula formats", () => {
       {
         range,
         when: { kind: "formula", source: "=TRUE" },
-        style: { color: "#111111", bold: true },
+        style: { font: { color: "#111111", bold: true } },
       },
       {
         range,
         when: { kind: "formula", source: "=TRUE" },
-        style: { color: "#222222", italic: true },
+        style: { font: { color: "#222222", italic: true } },
       },
     ];
     const store = new SheetwriteStore(workbook);
@@ -141,7 +142,7 @@ describe("conditional formula formats", () => {
       {
         range: { sheet: "s1", start: { row: 0, col: 1 }, end: { row: 3, col: 1 } },
         when,
-        style: { bold: true },
+        style: { font: { bold: true } },
       },
     ];
     const store = new SheetwriteStore(workbook);
@@ -201,13 +202,13 @@ describe("conditional formula formats", () => {
         range: area(4, 5),
         ranges: [area(0, 1)],
         when: { kind: "top", rank: 2 },
-        style: { bold: true },
+        style: { font: { bold: true } },
       },
       {
         range: area(4, 5),
         ranges: [area(0, 1)],
         when: { kind: "formula", source: "=B5>1" },
-        style: { italic: true },
+        style: { font: { italic: true } },
       },
     ];
     const store = new SheetwriteStore(workbook);
@@ -247,7 +248,7 @@ describe("conditional formula formats", () => {
       (): ConditionalFormatRule => ({
         range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 0, col: 0 } },
         when: { kind: "greaterThan", value: 0 },
-        style: { bold: true },
+        style: { font: { bold: true } },
       }),
     );
     const validation = validateWorkbookSnapshot(snapshot);

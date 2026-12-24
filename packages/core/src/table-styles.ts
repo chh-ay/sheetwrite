@@ -7,8 +7,8 @@
  * white background the tints are Excel's ("Lighter 80%").
  */
 
-import { OFFICE_ACCENT_1, type StyledRegion, themeTint } from "./region-styles.js";
-import type { CellBorder, CellStyle } from "./types/cell.js";
+import { OFFICE_ACCENT_1, type RegionLook, type StyledRegion, themeTint } from "./region-styles.js";
+import type { PaintedBorders, PaintedLine } from "./types/painted-style.js";
 import type { Theme } from "./types/render.js";
 import type { WorkbookTable } from "./types/table.js";
 import { TABLE_STYLE_FAMILIES } from "./workbook-table.js";
@@ -219,10 +219,14 @@ const BODY_BOTTOM = 2048;
  * The style a cell takes at `place` in a table drawn in `pattern`: each part
  * that covers it, in Excel's order, the later over the earlier.
  */
-function place_style(pattern: Pattern, place: number, color: (value: Tone) => string): CellStyle {
-  const style: CellStyle = {};
-  const border: NonNullable<CellStyle["border"]> = {};
-  const line = (value: Tone, width = LINE): CellBorder => ({ color: color(value), width });
+function place_style(pattern: Pattern, place: number, color: (value: Tone) => string): RegionLook {
+  const style: RegionLook = {};
+  const border: PaintedBorders = {};
+  const line = (value: Tone, width = LINE): PaintedLine => ({
+    color: color(value),
+    width,
+    style: "solid",
+  });
   const apply = (
     part: Part | undefined,
     edges: { top: boolean; bottom: boolean; left: boolean; right: boolean },
@@ -301,7 +305,7 @@ function built_region(table: WorkbookTable, theme: Theme): StyledRegion | null {
   const show = options(table);
   const color = resolver(theme, built_in.color);
   // One style per place bits, indexed directly: a cell costs no hashing.
-  const styles: (CellStyle | undefined)[] = [];
+  const styles: (RegionLook | undefined)[] = [];
   return {
     range,
     styleAt(row, col) {

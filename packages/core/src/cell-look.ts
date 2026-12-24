@@ -1,55 +1,35 @@
-// What a cell shows: its own style over its column's, and the column's number format where the cell
-// has none. This is the only code that puts the two together; `scripts/check-cell-look.ts` finds
-// any other.
+import { availableEngine } from "./engine.js";
+import type { Column } from "./types/cell.js";
+import type { NumberFormat, Style } from "./types/style.js";
 
-import type { CellStyle, Column } from "./types/cell.js";
-
-type StyledColumn = Pick<Column, "cellStyle" | "numberFormat">;
-
-const NO_STYLE: CellStyle = Object.freeze({});
-
-function shows_through(column: StyledColumn, own: CellStyle): boolean {
-  return (
-    (column.cellStyle !== undefined && !own.ignoresColumn) ||
-    (column.numberFormat !== undefined && own.numberFormat === undefined)
-  );
+/** The code of a number format, also of one that a file gives by its number. */
+export function formatCode(format: NumberFormat | undefined): string | undefined {
+  if (format === undefined || "code" in format) return format?.code;
+  return availableEngine().builtInFormatCode(format.builtIn);
 }
 
-/**
- * The look of a cell of `column` with the style `own`; without one, of a cell that has no style.
- * It is `own` itself where the column adds nothing. {@link CellLooks} is for many cells.
- */
-export function cellLook(column: StyledColumn | undefined, own: CellStyle = NO_STYLE): CellStyle {
-  if (column === undefined || !shows_through(column, own)) return own;
-
-  const look = own.ignoresColumn ? { ...own } : { ...column.cellStyle, ...own };
-  look.numberFormat = own.numberFormat ?? column.numberFormat;
-  return look;
-}
-
-/** The looks of many cells, for one frame or scan. Cells share few styles, so each is made once. */
-export class CellLooks {
-  readonly #by_column = new Map<StyledColumn, Map<CellStyle, CellStyle>>();
-
-  of(column: StyledColumn | undefined, own: CellStyle = NO_STYLE): CellStyle {
-    if (column === undefined || !shows_through(column, own)) return own;
-
-    let looks = this.#by_column.get(column);
-    if (looks === undefined) {
-      looks = new Map();
-      this.#by_column.set(column, looks);
-    }
-
-    let look = looks.get(own);
-    if (look === undefined) {
-      look = cellLook(column, own);
-      looks.set(own, look);
-    }
-    return look;
-  }
-}
-
-/** Whether cells with the same style look the same in both columns. */
-export function columnsLookAlike(left: StyledColumn, right: StyledColumn): boolean {
+/** Whether cells without a format of their own look the same in both columns. */
+export function columnsLookAlike(left: Column, right: Column): boolean {
   return left.cellStyle === right.cellStyle && left.numberFormat === right.numberFormat;
+}
+
+/** The whole format that a cell shows: its own one, else its column's, else the workbook's `plain` one. */
+export function shownFormat(
+  own: Style | null,
+  column: Column | undefined,
+  plain: Style | undefined,
+): Style {
+  if (own !== null) return own;
+
+  const style = column?.cellStyle ?? plain;
+  const code = column?.numberFormat;
+  return code === undefined ? { ...style } : { ...style, numberFormat: { code } };
+}
+
+/** The code of the number format that a cell shows. */
+export function shownNumberFormat(
+  own: Style | null,
+  column: Column | undefined,
+): string | undefined {
+  return own === null ? column?.numberFormat : formatCode(own.numberFormat);
 }

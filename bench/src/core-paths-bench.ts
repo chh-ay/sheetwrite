@@ -796,7 +796,7 @@ function queue_offline_commits(scale: CorePathScale, plan: SamplePlan): CorePath
   const mounted = mount_grid({ workbook: workbook(rows, number_columns(4)) });
   const { grid } = mounted;
   const snapshot: WorkbookSnapshot = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     documentId: DOCUMENT_ID,
     version: 0,
     workbook: { activeSheet: SHEET },
@@ -913,7 +913,7 @@ async function apply_remote_versions(
   const mounted = mount_row_sums(rows);
   const { grid, columns } = mounted;
   const snapshot: WorkbookSnapshot = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     documentId: DOCUMENT_ID,
     version: 0,
     workbook: { activeSheet: SHEET },

@@ -296,7 +296,7 @@ export class CellLoads {
     if (cell.resolved === LOADING_VALUE && cell.error === undefined) {
       const state = this.wasm.cellState(this.sheets.handleOf(sheet), row, col);
       if (state !== CELL_STATE_UNLOADED) return cell;
-      return this.isUnread(sheet, row, col) ? null : { resolved: null, style: {} };
+      return this.isUnread(sheet, row, col) ? null : { resolved: null, style: null };
     }
     return cell.resolved === null && this.isUnread(sheet, row, col) ? null : cell;
   }

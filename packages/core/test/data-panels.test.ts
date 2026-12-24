@@ -389,7 +389,7 @@ it("marks a table as a date table by a column of dates and removes the mark, eac
     op: "set",
     addr: { sheet: "s1", row: index + 1, col: 3 },
     value: { kind: "literal", value: day },
-    style: { numberFormat: "yyyy-mm-dd" },
+    style: { numberFormat: { code: "yyyy-mm-dd" } },
   }));
   expect(grid.applyTransaction({ patches: dates }).status).toBe("applied");
   press(save);

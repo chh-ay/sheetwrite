@@ -8,9 +8,10 @@ import type { ClipboardCell } from "./clipboard.js";
 import type { DialogHost } from "./dialog-host.js";
 import { h } from "./dom.js";
 import type { CellRef } from "./selection.js";
-import type { CellScalar, CellStyle, CellValue } from "./types/cell.js";
+import type { CellScalar, CellValue } from "./types/cell.js";
 import type { Range } from "./types/coordinates.js";
 import type { PasteSpecialKind, PasteSpecialOperation, PasteSpecialOptions } from "./types/grid.js";
+import type { Style } from "./types/style.js";
 
 /** What one Paste choice writes. */
 export interface PasteParts {
@@ -65,13 +66,16 @@ export const PASTE_PARTS: Record<PasteSpecialKind, PasteParts> = {
 export interface TargetCell {
   readonly value: CellValue;
   readonly resolved: CellScalar;
-  readonly style: CellStyle;
+  /** The cell's own format. */
+  readonly style: Style | null;
+  /** What it shows: its own format, or that of its column. */
+  readonly shown: Style;
 }
 
 /** What a paste writes into one cell, or null to leave the cell as it is. */
 export interface PasteWrite {
   readonly value: CellValue;
-  readonly style: CellStyle;
+  readonly style: Style | null;
 }
 
 /** The copied block, row by row; a cell may depend on the target column it lands in. */
@@ -166,22 +170,16 @@ function link_formula(link: NonNullable<PasteOrigin["link"]>, row: number, col: 
   return `=${link.sheet === null ? "" : `${link.sheet}!`}${ref}`;
 }
 
-/** The style a pasted cell gets: the copied cell's, the target's, or a mix. */
-function style_of(parts: PasteParts, copied: CellStyle, target: () => TargetCell): CellStyle {
+/** The format a pasted cell gets: the copied cell's, the target's, or parts of both. */
+function style_of(parts: PasteParts, copied: Style, target: () => TargetCell): Style | null {
   switch (parts.style) {
     case "all":
       return copied;
     case "noBorders": {
-      const { border: _, ...rest } = copied;
-      const border = target().style.border;
-      return border === undefined ? rest : { ...rest, border };
+      return { ...copied, borders: target().shown.borders };
     }
-    case "numberFormat": {
-      const { numberFormat: _, ...rest } = target().style;
-      return copied.numberFormat === undefined
-        ? rest
-        : { ...rest, numberFormat: copied.numberFormat };
-    }
+    case "numberFormat":
+      return { ...target().shown, numberFormat: copied.numberFormat };
     case null:
       return target().style;
   }

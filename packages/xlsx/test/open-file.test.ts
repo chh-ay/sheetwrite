@@ -84,8 +84,8 @@ async function opens_as_its_snapshot(bytes: Uint8Array): Promise<void> {
 
     // Cells that go straight to the store also name what their column says anyway.
     const [opened, expected] = [grid.exportSnapshot(), loaded.exportSnapshot()];
-    trimCellStyles(opened.sheets, new Set());
-    trimCellStyles(expected.sheets, new Set());
+    trimCellStyles(opened, new Set());
+    trimCellStyles(expected, new Set());
     expect(opened).toEqual(expected);
   } finally {
     loaded.destroy();

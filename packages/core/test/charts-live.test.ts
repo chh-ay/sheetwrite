@@ -246,7 +246,11 @@ describe("resolveChartView", () => {
     const { store } = setup();
     apply(store, [
       set("data", 1, 1, "n/a"),
-      { op: "setRangeStyle", range: range("data", 0, 1, 0, 1), style: { numberFormat: "0.0%" } },
+      {
+        op: "setRangeStyle",
+        range: range("data", 0, 1, 0, 1),
+        style: { numberFormat: { code: "0.0%" } },
+      },
       {
         op: "setColumn",
         sheet: "data",

@@ -94,7 +94,7 @@ export const AROUND_THE_CELLS: readonly DocumentOp[] = [
         {
           range: area("a", 3, 0, 8, 1),
           when: { kind: "formula", source: "=A4>$B$9" },
-          style: { bold: true },
+          style: { font: { bold: true } },
         },
       ],
     },

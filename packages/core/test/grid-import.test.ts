@@ -30,7 +30,7 @@ const IMPORTED_SHEET: WorkbookSnapshot["sheets"][number] = {
 };
 
 const IMPORTED: WorkbookSnapshot = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   workbook: { activeSheet: "new" },
   sheets: [IMPORTED_SHEET],
 };

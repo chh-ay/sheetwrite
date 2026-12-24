@@ -7,20 +7,20 @@ icon: conditional
 glyph: conditionalFormatting
 ---
 
-A conditional format is an ordered rule on a sheet: when a cell in the rule's range matches the predicate, the rule's `CellStyle` paints over the cell's own style.
+A conditional format is an ordered rule on a sheet: when a cell in the rule's range matches the predicate, the rule's [`Style`](/docs/features/formatting/styles/#cell-styles) paints over the cell's own style. It changes only what it sets, so `{ font: { bold: false } }` takes bold away and leaves the color.
 
 ```ts prelude="core" partial="requires the initialized grid and score data from Full setup" title="Style scores and late names"
 const scores = { sheet: "sheet1", start: { row: 0, col: 1 }, end: { row: 3, col: 1 } };
 grid.setConditionalFormats([
   {
     range: scores, when: { kind: "lessThan", value: 50 },
-    style: { color: "#b91c1c", bold: true }, stopIfTrue: true,
+    style: { font: { color: "#b91c1c", bold: true } }, stopIfTrue: true,
   },
-  { range: scores, when: { kind: "formula", source: "=B1>=90" }, style: { backgroundColor: "#dcfce7" } },
-  { range: scores, when: { kind: "equal", value: null }, style: { backgroundColor: "#fef3c7" } },
+  { range: scores, when: { kind: "formula", source: "=B1>=90" }, style: { fill: { solid: "#dcfce7" } } },
+  { range: scores, when: { kind: "equal", value: null }, style: { fill: { solid: "#fef3c7" } } },
   {
     range: { sheet: "sheet1", start: { row: 0, col: 0 }, end: { row: 3, col: 0 } },
-    when: { kind: "contains", text: "late" }, style: { italic: true },
+    when: { kind: "contains", text: "late" }, style: { font: { italic: true } },
   },
 ]);
 ```
@@ -60,16 +60,16 @@ const rules: ConditionalFormatRule[] = [
   {
     range: scores,
     when: { kind: "lessThan", value: 50 },
-    style: { color: "#b91c1c", bold: true },
+    style: { font: { color: "#b91c1c", bold: true } },
     stopIfTrue: true,
   },
   // Relative references move with each cell of the range: B1, B2, B3, B4.
-  { range: scores, when: { kind: "formula", source: "=B1>=90" }, style: { backgroundColor: "#dcfce7" } },
-  { range: scores, when: { kind: "equal", value: null }, style: { backgroundColor: "#fef3c7" } },
+  { range: scores, when: { kind: "formula", source: "=B1>=90" }, style: { fill: { solid: "#dcfce7" } } },
+  { range: scores, when: { kind: "equal", value: null }, style: { fill: { solid: "#fef3c7" } } },
   {
     range: { sheet: "sheet1", start: { row: 0, col: 0 }, end: { row: 3, col: 0 } },
     when: { kind: "contains", text: "late" },
-    style: { italic: true },
+    style: { font: { italic: true } },
   },
 ];
 
@@ -115,7 +115,7 @@ grid.setConditionalFormats([
   {
     range: { sheet: "sheet1", start: { row: 0, col: 1 }, end: { row: 99, col: 1 } },
     when: { kind: "greaterThan", value: 100 },
-    style: { backgroundColor: "#dbeafe" },
+    style: { fill: { solid: "#dbeafe" } },
   },
 ]);
 ```
@@ -277,7 +277,7 @@ Import reads the same rule types back, in priority order, joining each x14 exten
 
 Rule formulas (a `formula` source, formula operands and formula thresholds) use the file's spelling in the file and the editor's spelling in Sheetwrite, as cell formulas do: import reads `_xlfn.XOR(A1>1,B1>1)` as `=XOR(A1>1,B1>1)`, and export writes the prefix back ([Issue: An _xlfn. prefix is displayed in front of a formula](https://support.microsoft.com/en-us/office/issue-an-xlfn-prefix-is-displayed-in-front-of-a-formula-882f1ef7-68fb-4fcd-8d54-9fbb77fd5025)). Only the spelling changes: relative references stay written for the top-left cell of the rule's first area, in both directions, as in the file.
 
-Vertical alignment in a differential style maps as described in [Fonts and alignment](/docs/features/formatting/fonts-and-alignment/#vertical-alignment-in-xlsx-and-libreoffice).
+A rule's style in the file has only what the rule sets, and import and export keep it so.
 
 ## Edge cases and limits
 
@@ -291,7 +291,7 @@ Vertical alignment in a differential style maps as described in [Fonts and align
 
 ## See also
 
-- [Styles and themes](/docs/features/formatting/styles/#cellstyle) for `CellStyle`.
+- [Styles and themes](/docs/features/formatting/styles/#cell-styles) for what a `Style` can hold.
 - [XLSX export](/docs/import-export/xlsx-export/#workbook-interchange)
 - [Compatibility results](/docs/reference/compatibility-results/) for the checked conditional-format evidence.
 - [`ConditionalFormatRule`](/docs/api/core/conditional-format-rule/), [`ConditionalFormatPredicate`](/docs/api/core/conditional-format-predicate/) and [`MAX_CONDITIONAL_FORMAT_RULES`](/docs/api/core/max-conditional-format-rules/) API reference.

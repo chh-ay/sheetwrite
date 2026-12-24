@@ -141,7 +141,7 @@
       "id": 18,
       "status": "covered-existing",
       "source": "exceljs:spec/unit/xlsx/xform/style/color-xform.spec.js",
-      "testName": "raw spec-authored OOXML fidelity > resolves theme tint and indexed colors for font, solid fill, and border zero"
+      "testName": "raw spec-authored OOXML fidelity > keeps theme, tint and indexed colors for font, solid fill, and border zero"
     },
     {
       "id": 19,

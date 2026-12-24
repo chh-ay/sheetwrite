@@ -375,7 +375,6 @@ export function parseSheet(
     place,
     cellCount: cell_count,
     valuesIn: values_in,
-    columnFormats: cells.columnFormats(place),
     // Excel freezes panes past the used range, as on an empty sheet with its top row frozen.
     rowCount: Math.max(0, max_row + 1, frozen_rows),
     columnCount: Math.max(1, max_col + 1, frozen_cols),

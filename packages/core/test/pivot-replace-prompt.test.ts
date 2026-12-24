@@ -51,7 +51,7 @@ const BY_NAME: PivotDefinition = { ...EMPTY, rows: [0] };
 
 function snapshot(pivots: PivotDefinition[], note: boolean): WorkbookSnapshot {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: "data" },
     sheets: [
       {

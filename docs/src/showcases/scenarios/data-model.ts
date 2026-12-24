@@ -240,7 +240,7 @@ function model_operations(): DocumentOp[] {
     operations.push({
       op: "setRangeStyle",
       range: { sheet, start: { row: rows[0], col }, end: { row: rows[1], col } },
-      style: { numberFormat: number_format },
+      style: { numberFormat: { code: number_format } },
     });
   format(ORDERS_SHEET, [1, ORDER_ROWS], ORDERS_AMOUNT_COL, MONEY);
   // The pivot's Revenue and Average order columns, for every row a row field can produce.

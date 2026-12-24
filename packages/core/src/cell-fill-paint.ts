@@ -3,7 +3,8 @@
  * one call in here, so a plain fill stays one `fillRect`.
  */
 
-import type { CellGradientFill, CellPatternStyle } from "./types/cell.js";
+import type { PaintedGradient } from "./types/painted-style.js";
+import type { PatternStyle } from "./types/style.js";
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -14,7 +15,7 @@ const TILE_SIZE = 8;
  * Excel's patterns as 8 rows of 8 pixels; bit 0 is the leftmost pixel, and a
  * set bit draws in the pattern color, a clear one in the cell's background.
  */
-const PATTERN_TILES: Readonly<Record<CellPatternStyle, readonly number[]>> = {
+const PATTERN_TILES: Readonly<Record<PatternStyle, readonly number[]>> = {
   darkGray: [0xbb, 0xee, 0xbb, 0xee, 0xbb, 0xee, 0xbb, 0xee],
   mediumGray: [0xaa, 0x55, 0xaa, 0x55, 0xaa, 0x55, 0xaa, 0x55],
   lightGray: [0x22, 0x88, 0x22, 0x88, 0x22, 0x88, 0x22, 0x88],
@@ -49,7 +50,7 @@ function document_tile(): HTMLCanvasElement | null {
 /** Draw the tile of `style` on `tile`; false when it has no 2D context. */
 function draw_tile(
   tile: OffscreenCanvas | HTMLCanvasElement,
-  style: CellPatternStyle,
+  style: PatternStyle,
   color: string,
   background: string | undefined,
 ): boolean {
@@ -73,7 +74,7 @@ function draw_tile(
 
 /** The 8 × 8 tile of `style`, or null where no canvas can be made (no DOM, no OffscreenCanvas). */
 function pattern_tile(
-  style: CellPatternStyle,
+  style: PatternStyle,
   color: string,
   background: string | undefined,
 ): OffscreenCanvas | HTMLCanvasElement | null {
@@ -89,7 +90,7 @@ function pattern_tile(
  * Cells' Sample; null without a DOM canvas.
  */
 export function patternTileUrl(
-  style: CellPatternStyle,
+  style: PatternStyle,
   color: string,
   background: string | undefined,
 ): string | null {
@@ -105,7 +106,7 @@ export function patternTileUrl(
  */
 export function paintPatternFill(
   ctx: Ctx,
-  style: CellPatternStyle,
+  style: PatternStyle,
   color: string,
   background: string | undefined,
   x: number,
@@ -144,7 +145,7 @@ function linear_gradient(
   y0: number,
   x1: number,
   y1: number,
-  gradient: CellGradientFill,
+  gradient: PaintedGradient,
 ): CanvasGradient {
   const fill = ctx.createLinearGradient(x0, y0, x1, y1);
   for (const stop of gradient.stops) fill.addColorStop(stop.position, stop.color);
@@ -154,7 +155,7 @@ function linear_gradient(
 /** Fill the polygon `points` (x, y pairs) with a linear gradient from (x0, y0) to (x1, y1). */
 function fill_band(
   ctx: Ctx,
-  gradient: CellGradientFill,
+  gradient: PaintedGradient,
   points: readonly number[],
   x0: number,
   y0: number,
@@ -180,7 +181,7 @@ function fill_band(
  */
 export function paintGradientFill(
   ctx: Ctx,
-  gradient: CellGradientFill,
+  gradient: PaintedGradient,
   x: number,
   y: number,
   w: number,

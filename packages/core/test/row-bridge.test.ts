@@ -390,7 +390,7 @@ describe("RowBridge", () => {
         {
           op: "setRangeStyle",
           range: { sheet: "sheet1", start: { row: 1, col: 1 }, end: { row: 1, col: 1 } },
-          style: { bold: true },
+          style: { font: { bold: true } },
         },
       ],
     });

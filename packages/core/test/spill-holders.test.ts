@@ -60,7 +60,7 @@ function clear(row: number, col: number): DocumentOp {
 
 function snapshot(columns = COLUMNS): WorkbookSnapshot {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     documentId: DOCUMENT,
     version: 0,
     workbook: { activeSheet: "s1" },

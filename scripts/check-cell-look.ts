@@ -1,6 +1,6 @@
 /**
- * Keeps one rule for what a cell shows: `packages/core/src/cell-look.ts` puts a cell's style over
- * its column's. Code that reads a column's `cellStyle` or `numberFormat` itself forgets a part of
+ * Keeps one rule for what a cell shows: `packages/core/src/cell-look.ts` says it is
+ * its own format, else its column's. Code that reads a column's `cellStyle` or `numberFormat` itself forgets a part of
  * that rule sooner or later, and then shows, finds or saves another text than the grid paints.
  *
  * The check asks TypeScript which property a name means, so it also finds
@@ -24,11 +24,12 @@ const ROOT = resolve(import.meta.dirname, "..");
 const PACKAGES = ["core", "xlsx"];
 const LOOK_FIELDS = new Set(["cellStyle", "numberFormat"]);
 
-/** Code that takes a column in, checks it or builds it, and shows no cell. */
+/** Code that takes a column in, checks it, builds it or keeps its number in the engine. */
 const COLUMN_BUILDERS = new Set([
   "packages/core/src/adapter.ts",
   "packages/core/src/cell-look.ts",
   "packages/core/src/cell-style-validation.ts",
+  "packages/core/src/store/style-list.ts",
   "packages/xlsx/src/reader-assembly.ts",
   "packages/xlsx/src/reader-columns.ts",
 ]);
@@ -106,7 +107,7 @@ if (import.meta.main) {
   const found = (await Promise.all(configs.map((config) => findColumnReads(config)))).flat();
   if (found.length > 0) {
     console.error(
-      `These lines read a column's look themselves. Ask cellLook or CellLooks (packages/core/src/cell-look.ts):\n${found.join("\n")}`,
+      `These lines read a column's look themselves. Ask shownFormat or shownNumberFormat (packages/core/src/cell-look.ts):\n${found.join("\n")}`,
     );
     process.exit(1);
   }

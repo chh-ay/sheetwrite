@@ -60,7 +60,7 @@ const AT_THE_EDGE: readonly DocumentOp[] = [
         {
           range: area("a", 0, 1, LAST_ROW, 1),
           when: { kind: "formula", source: "=B1>$B$9" },
-          style: { bold: true },
+          style: { font: { bold: true } },
         },
       ],
     },
@@ -223,7 +223,7 @@ describe("cells inserted above the sheet's last row", () => {
     sheet: "a",
     patch: {
       conditionalFormats: [
-        { range, when: { kind: "formula", source: "=TRUE" }, style: { bold: true } },
+        { range, when: { kind: "formula", source: "=TRUE" }, style: { font: { bold: true } } },
       ],
     },
   });
