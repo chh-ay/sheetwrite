@@ -6746,9 +6746,7 @@ export class GridImpl implements Grid {
   }
 
   /**
-   * Whether column `col` of the active sheet exists, widening a spreadsheet
-   * to reach it: any column up to Excel's XFD can hold a cell, also one the
-   * grid is too narrow to draw. A data grid's columns come from its data.
+   * Whether column `col` of the active sheet exists. A spreadsheet widens to reach any up to Excel's XFD.
    */
   private reach_column(col: number): boolean {
     if (this.sheet().columns[col]) return true;

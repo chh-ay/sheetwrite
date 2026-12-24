@@ -1104,14 +1104,14 @@ describe("Grid.setMinColumns", () => {
   it("opens on the active cell that a file saved in an empty column", () => {
     const host = mountHost();
     const columns = [{ key: "a", header: "", width: 800 }];
-    const activeCell = { row: 1, col: 11 };
+    const active_cell = { row: 1, col: 11 };
     const grid = new GridImpl(host, {
       workbook: {
         activeSheet: "s",
-        sheets: [{ id: "s", name: "S", rowCount: 5, columns, activeCell }],
+        sheets: [{ id: "s", name: "S", rowCount: 5, columns, activeCell: active_cell }],
       },
     });
-    expect(grid.getActiveSheetCell()).toEqual({ sheet: "s", ...activeCell });
+    expect(grid.getActiveSheetCell()).toEqual({ sheet: "s", ...active_cell });
     grid.destroy();
   });
 
