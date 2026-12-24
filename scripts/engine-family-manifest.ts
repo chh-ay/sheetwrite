@@ -63,9 +63,8 @@ export interface FamilyManifest {
   copied: Map<string, string[]>;
 }
 
-/** The exports that the loader calls to install a module, so none of them can wait for one. */
-const LOADER_CALLS =
-  /^(?:setFamilyStack|setResidentFamilies|takePendingFamilies|__wbindgen_(?:start|malloc))$/u;
+/** The functions that the loader calls to install a module, so none of them can wait for one. */
+const LOADER_CALLS = /^__wbindgen_(?:start|malloc)$|^sheetwrite_wasm::loaded_modules::\w+$/u;
 /** The bits of the engine's family masks, two `u32`s. */
 const MASK_BITS = 32;
 
@@ -247,7 +246,9 @@ export function familyManifest(
 
   const rest = [...primary].filter(
     (name) =>
-      !recorded.has(readableName(name)) && !LOADER_CALLS.test(name) && !manifest.copied.has(name),
+      !recorded.has(readableName(name)) &&
+      !LOADER_CALLS.test(readableName(name)) &&
+      !manifest.copied.has(name),
   );
   if (rest.length > 0) manifest.families.set(REST, rest);
   return manifest;

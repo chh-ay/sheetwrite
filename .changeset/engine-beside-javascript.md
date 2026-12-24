@@ -17,8 +17,9 @@ In Next.js, put the script into the page:
 import { engineDownloadScript } from "@sheetwrite/core/engine-download";
 
 const engine = new URL("@sheetwrite/wasm/engine.wasm", import.meta.url);
+const rest = new URL("@sheetwrite/wasm/families/rest.wasm", import.meta.url);
 
-<script dangerouslySetInnerHTML={{ __html: engineDownloadScript(engine) }} />;
+<script dangerouslySetInnerHTML={{ __html: engineDownloadScript(engine, rest) }} />;
 ```
 
 For webpack, Bun, esbuild and other setups, the docs have the line to copy. All of them work with a strict Content Security Policy. In development, a page that could use this says so once in the console. See [Make the first load faster](https://www.sheetwrite.dev/docs/start/first-load/).

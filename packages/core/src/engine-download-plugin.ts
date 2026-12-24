@@ -3,6 +3,7 @@ import { download_script, NO_DOWNLOAD_SCRIPT } from "./engine-download-script.js
 import { engineDownloadScript } from "./engine-download.js";
 
 const ENGINE = /(?:^|\/)sheetwrite_wasm_bg[^/]*\.wasm$/;
+const REST = /(?:^|\/)rest(?:[-.][^/]*)?\.wasm$/;
 const ENGINE_LOADER = /\/loader-browser\.mjs$/;
 const SCRIPT_FILE = "sheetwrite-engine-download";
 const SCRIPT = new RegExp(`(?:^|/)${SCRIPT_FILE}[^/]*\\.js$`);
@@ -101,7 +102,7 @@ export function engine_download_plugin(script: "inline" | "file"): EngineDownloa
     generateBundle(_options, bundle) {
       if (!is_file || find_file(bundle, ENGINE) === undefined) return;
 
-      const source = download_script("document.currentScript.dataset.engine");
+      const source = download_script("JSON.parse(document.currentScript.dataset.engine)");
       this.emitFile({ type: "asset", name: `${SCRIPT_FILE}.js`, source });
     },
     transformIndexHtml: {
@@ -115,12 +116,14 @@ export function engine_download_plugin(script: "inline" | "file"): EngineDownloa
         if (!starts_with_engine(chunk, bundle)) return undefined;
 
         const engine_file = find_file(bundle, ENGINE);
-        if (engine_file === undefined) return undefined;
+        const rest_file = find_file(bundle, REST);
+        if (engine_file === undefined || rest_file === undefined) return undefined;
 
         const engine = address_of(engine_file, path);
+        const rest = address_of(rest_file, path);
         if (!is_file) {
           return [
-            { tag: "script", children: engineDownloadScript(engine), injectTo: "head-prepend" },
+            { tag: "script", children: engineDownloadScript(engine, rest), injectTo: "head-prepend" },
           ];
         }
 
@@ -128,7 +131,10 @@ export function engine_download_plugin(script: "inline" | "file"): EngineDownloa
         if (script_file === undefined) return undefined;
 
         // Not `async`: Safari would run it only after the app's own modules have loaded.
-        const attrs = { src: address_of(script_file, path), "data-engine": engine };
+        const attrs = {
+          src: address_of(script_file, path),
+          "data-engine": JSON.stringify([engine, rest]),
+        };
         return [{ tag: "script", attrs, injectTo: "head-prepend" }];
       },
     },

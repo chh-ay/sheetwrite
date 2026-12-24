@@ -60,7 +60,7 @@ export interface EngineModules {
   readonly families: Readonly<Record<EngineFamily, WebAssembly.Module>>;
 }
 
-/** An engine download that a page's HTML started. */
+/** A download of an engine file that a page's HTML started. */
 export interface PageDownload {
   /** The address the page asked for. After a redirect, `Response.url` is another one. */
   readonly address: URL;
@@ -70,11 +70,12 @@ export interface PageDownload {
 
 declare global {
   /**
-   * The engine download that the page's HTML started, for the loader to take
-   * over; it sets `null` with the first download. `engineDownloadScript` from
-   * `@sheetwrite/core/engine-download` writes the script that sets it.
+   * The downloads of the engine's files that the page's HTML started, for the
+   * loader to take over; it sets `null` when the first engine starts.
+   * `engineDownloadScript` from `@sheetwrite/core/engine-download` writes the
+   * script that sets it.
    */
-  var sheetwriteEngineDownload: PageDownload | null | undefined;
+  var sheetwriteEngineDownload: PageDownload[] | null | undefined;
 }
 
 /**

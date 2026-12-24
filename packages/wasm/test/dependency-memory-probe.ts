@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { CellStore, initSync } from "../pkg/sheetwrite_wasm.js";
+import { CellStore, FAMILY_NAMES, families, initSync } from "../loader-node.mjs";
 
 const ROWS = 2_048;
-// A supplied binary lets the same fixture measure another engine build without
-// loading its glue or sharing a previously grown WASM memory.
-const wasmPath = process.argv[2] ?? new URL("../pkg/sheetwrite_wasm_bg.wasm", import.meta.url);
-const wasm = initSync({ module: readFileSync(wasmPath) });
+families.preloadSync(FAMILY_NAMES);
+const wasm = initSync({
+  module: readFileSync(new URL("../pkg/sheetwrite_wasm_bg.wasm", import.meta.url)),
+});
 const store = new CellStore();
 
 try {

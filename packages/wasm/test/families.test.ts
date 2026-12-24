@@ -40,7 +40,10 @@ describe("a family that does not load", () => {
     jest.useRealTimers();
   });
 
-  /** A loader whose families in `unreachable` fail; `asked` counts the requests of each. */
+  /**
+   * A loader whose families in `unreachable` fail; `asked` counts the requests of each. It has the
+   * rest of the engine, as every started engine does.
+   */
   function loader_without(...names: string[]) {
     const unreachable = new Set(names);
     const asked: Record<string, number> = {};
@@ -52,7 +55,9 @@ describe("a family that does not load", () => {
           ? Promise.reject(new Error(`no ${name}`))
           : Promise.resolve(MODULE);
       },
+      compileSync: () => MODULE,
     });
+    loader.preloadSync(["rest"]);
     loader.onFailure((failed) => reports.push(failed));
 
     /** Asks as a painted frame does, or with `retry` as a change by the user does. */

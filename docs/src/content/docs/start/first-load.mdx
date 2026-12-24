@@ -8,9 +8,9 @@ icon: bolt
 added: "0.9.0"
 ---
 
-A sheet needs two downloads: your app's JavaScript and Sheetwrite's engine, a WebAssembly file. The
-JavaScript asks for the engine, so by default the second download starts when the first has ended.
-A short script in the page's HTML starts both at the same time.
+A sheet needs your app's JavaScript and Sheetwrite's engine, which is two WebAssembly files. The
+JavaScript asks for the engine, so by default those downloads start when the first has ended. A
+short script in the page's HTML starts all of them at the same time.
 
 **If you upgrade from 0.8, add it.** The engine of 0.9.0 is larger. In our measurement of a first
 visit ("Fast 4G", a slow processor), the first values came about 0.2 seconds later than with 0.8.1
@@ -46,11 +46,12 @@ import { engineDownloadScript } from "@sheetwrite/core/engine-download";
 import { Sheet } from "./sheet";
 
 const engine = new URL("@sheetwrite/wasm/engine.wasm", import.meta.url);
+const rest = new URL("@sheetwrite/wasm/families/rest.wasm", import.meta.url);
 
 export default function Page() {
   return (
     <>
-      <script dangerouslySetInnerHTML={{ __html: engineDownloadScript(engine) }} />
+      <script dangerouslySetInnerHTML={{ __html: engineDownloadScript(engine, rest) }} />
       <Sheet />
     </>
   );
@@ -62,10 +63,10 @@ export default function Page() {
 With `html-webpack-plugin`, put the script into the template of the page:
 
 ```html partial="one line of a webpack template" title="index.ejs"
-<script>(address=>{sheetwriteEngineDownload={address,response:fetch(address).catch(()=>{})}})(new URL("<%= require("@sheetwrite/wasm/engine.wasm") %>",document.baseURI))</script>
+<script>sheetwriteEngineDownload=["<%= require("@sheetwrite/wasm/engine.wasm") %>","<%= require("@sheetwrite/wasm/families/rest.wasm") %>"].map((file,later)=>{const address=new URL(file,document.baseURI);return{address,response:fetch(address,{priority:later?"low":"auto"}).catch(()=>{})}})</script>
 ```
 
-Tell webpack to copy `.wasm` files, so that the template can name one:
+Tell webpack to copy `.wasm` files, so that the template can name them:
 
 ```js partial="one entry of a webpack config" title="webpack.config.js"
 module: { rules: [{ test: /\.wasm$/, type: "asset/resource" }] },
@@ -73,13 +74,15 @@ module: { rules: [{ test: /\.wasm$/, type: "asset/resource" }] },
 
 ## Any other setup
 
-`engineDownloadScript(address)` returns the text of the script. Put it into a `<script>` in the
-page's `<head>`, before stylesheets and other scripts. The address must be the one your app loads the
-engine from: your bundler's address of `@sheetwrite/wasm/engine.wasm`, or the `source` you pass to
-`initSheetwrite()`. It may redirect.
+`engineDownloadScript(engine, rest)` returns the text of the script. Put it into a `<script>` in the
+page's `<head>`, before stylesheets and other scripts. The addresses must be the ones your app loads
+the files from. For the first, that is your bundler's address of `@sheetwrite/wasm/engine.wasm`, or
+the `source` you pass to `initSheetwrite()`. For the second, it is your bundler's address of
+`@sheetwrite/wasm/families/rest.wasm`. They may redirect.
 
-Bun and esbuild leave the engine's address as it is, so you copy `sheetwrite_wasm_bg.wasm` beside
-your bundle. Its address there is the one for the script.
+Bun and esbuild leave the addresses as they are, so you copy `sheetwrite_wasm_bg.wasm` and the folder
+`families` beside your bundle. The engine doesn't start without `families/rest.wasm`. The addresses
+there are the ones for the script.
 
 The React, Vue and Svelte components can't add the script by themselves. Their code first runs in the
 browser, when your JavaScript has already loaded.

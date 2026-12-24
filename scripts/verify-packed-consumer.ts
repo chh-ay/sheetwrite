@@ -428,9 +428,10 @@ async function verify_mounted_framework_consumers(consumer_root: string): Promis
     for (const framework of ["react", "vue", "svelte"] as const) {
       const page = await browser.newPage();
       const errors: string[] = [];
-      let engine_downloads = 0;
+      const engine_downloads: string[] = [];
       page.on("request", (request) => {
-        if (request.url().includes("sheetwrite_wasm_bg")) engine_downloads += 1;
+        const [file] = /(?:sheetwrite_wasm_bg|\brest)\b[^/]*\.wasm/.exec(request.url()) ?? [];
+        if (file !== undefined) engine_downloads.push(file);
       });
       page.on("pageerror", (error) => errors.push(error.message));
       page.on("console", (message) => {
@@ -460,11 +461,12 @@ async function verify_mounted_framework_consumers(consumer_root: string): Promis
       if (errors.length > 0) {
         throw new Error(`${framework} packed consumer browser errors:\n${errors.join("\n")}`);
       }
-      // The page's own script (`@sheetwrite/core/vite`) starts the download, and the loader uses it.
-      const is_early = (await page.content()).includes("sheetwriteEngineDownload={address");
-      if (!is_early || engine_downloads !== 1) {
+      // The page's own script (`@sheetwrite/core/vite`) starts the downloads of the engine's two
+      // files, and the loader uses them.
+      const is_early = (await page.content()).includes("sheetwriteEngineDownload=[");
+      if (!is_early || engine_downloads.length !== 2 || new Set(engine_downloads).size !== 2) {
         throw new Error(
-          `${framework} packed consumer: early engine download ${is_early}, ${engine_downloads} downloads`,
+          `${framework} packed consumer: early engine download ${is_early}, downloads: ${engine_downloads.join(", ")}`,
         );
       }
       await page.close();

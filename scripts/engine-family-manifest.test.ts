@@ -92,6 +92,14 @@ describe("familyManifest", () => {
     expect(familyManifest(GRAPH, copies, recorded).families.get(REST)).toEqual([EVAL]);
   });
 
+  it("keeps the calls that install a module in the primary, recorded or not", () => {
+    const set_stack = "sheetwrite_wasm[e1e99b7d863704f3]::loaded_modules::set_family_stack";
+    const graph = `${GRAPH}\n${call_graph({ exported: [set_stack, "__wbindgen_malloc"] }, [])}`;
+    expect(familyManifest(graph, RULES, new Set()).families.get(REST)?.sort()).toEqual(
+      [EXPORT, EVAL, POW].sort(),
+    );
+  });
+
   it("gives the rest a bit that no family has", () => {
     expect([...familyBits(RULES)].map(([family]) => family)).toEqual([...Object.keys(RULES), REST]);
   });

@@ -1,5 +1,5 @@
 /**
- * The engine download a page's HTML starts before any script has loaded
+ * The downloads of the engine's files that a page's HTML starts before any script has loaded
  * (`engineDownloadScript` of `@sheetwrite/core/engine-download`).
  */
 
@@ -27,9 +27,12 @@ function is_development_build() {
 
 /**
  * In development, tells how a page that starts with a sheet gets the engine sooner. A sheet
- * opened after the page has loaded doesn't need it.
+ * opened after the page has loaded doesn't need it, and neither does an engine that isn't
+ * downloaded, or a page that has asked for one.
+ * @param {unknown} source
  */
-function note_late_download() {
+export function noteLateDownload(source) {
+  if (globalThis.sheetwriteEngineDownload !== undefined || address_of(source) === undefined) return;
   if (globalThis.document?.readyState !== "interactive" || !is_development_build()) return;
 
   console.info(
@@ -40,27 +43,22 @@ function note_late_download() {
 }
 
 /**
- * Takes the page's download over, once: a response can be read only once. Returns undefined when
- * there is none or it isn't the engine `source` names, such as an error page or the engine of
- * another version, so the caller fetches its own.
+ * Takes the page's download of one engine file over, once: a response can be read only once.
+ * Returns undefined when there is none or it isn't the file `source` names, such as an error page
+ * or the engine of another version, so the caller fetches its own.
  * @param {unknown} source
  * @returns {Promise<Response | undefined>}
  */
 export async function takePageDownload(source) {
-  const download = globalThis.sheetwriteEngineDownload;
   const address = address_of(source);
   if (address === undefined) return undefined;
 
-  globalThis.sheetwriteEngineDownload = null;
-  if (download === undefined) note_late_download();
-  if (!download) return undefined;
-  if (download.address.href !== address) {
-    // The engine doesn't wait for the answer from another address.
-    void download.response.then(stop);
-    return undefined;
-  }
+  const downloads = globalThis.sheetwriteEngineDownload;
+  const place = downloads?.findIndex((download) => download.address.href === address) ?? -1;
+  if (!downloads || place < 0) return undefined;
 
-  const response = await download.response;
+  const [download] = downloads.splice(place, 1);
+  const response = await download?.response;
   if (!response) return undefined;
 
   const is_page = response.headers.get("Content-Type")?.startsWith("text/html") ?? false;
@@ -68,6 +66,12 @@ export async function takePageDownload(source) {
 
   stop(response);
   return undefined;
+}
+
+/** Stops the page's downloads that the starting engine didn't take, without waiting for them. */
+export function stopOtherPageDownloads() {
+  for (const { response } of globalThis.sheetwriteEngineDownload ?? []) void response.then(stop);
+  globalThis.sheetwriteEngineDownload = null;
 }
 
 /**
