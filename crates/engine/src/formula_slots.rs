@@ -5,8 +5,9 @@ mod saved_formulas;
 use crate::convert::usize_from_u32;
 use crate::eval::KnownList;
 use rustc_hash::FxHashMap;
+pub(crate) use saved_formulas::ChangedFormulas;
+pub(crate) use saved_formulas::SavedFormula;
 use saved_formulas::SavedFormulas;
-pub(crate) use saved_formulas::{ChangedFormulas, SavedFormula};
 
 use crate::calc::{for_each_table_ref, unresolved_sheet_names, Ast, TableRows};
 use crate::convert::{div_floor, rem_floor};
