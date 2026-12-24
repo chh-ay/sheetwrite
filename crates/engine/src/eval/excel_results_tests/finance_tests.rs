@@ -578,3 +578,16 @@ fn finance_functions_refuse_what_excel_refuses() {
         ("=NOMINAL(0.05,2147483647)", "0.048789978004624146±1E-16"),
     ]);
 }
+
+/// Ordinary loans, recorded in Excel 16.0.20625: from 10,000 to 1E12, paid by
+/// day, month and year, with payments at the start and another first guess.
+/// The searches of many long loans end in `#NUM!`.
+#[test]
+fn rate_of_ordinary_loans() {
+    let cases: Vec<_> = include_str!("recorded_loans.tsv")
+        .lines()
+        .filter_map(|line| line.split_once('\t'))
+        .collect();
+    assert_eq!(cases.len(), 92);
+    assert_results(&cases);
+}

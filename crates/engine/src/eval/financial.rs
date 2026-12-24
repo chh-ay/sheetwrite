@@ -26,12 +26,12 @@ const ROOT_X_MAX: f64 = 700.0;
 const RATE_SECOND_GUESS: f64 = -0.001;
 const RATE_LAST_STEP: f64 = 1e-7;
 const RATE_LAST_BALANCE: f64 = 1e-7;
-/// Excel finds rates after 187 steps and gives up on one that takes 210. Where
+/// Excel finds rates after 200 steps and gives up on one that takes 210. Where
 /// between them the limit lies isn't recorded.
 const RATE_STEPS: usize = 200;
 /// The balance of a loan of millions may never come below
-/// [`RATE_LAST_BALANCE`], as its last digits are worth more. Then this share of
-/// the loan is enough.
+/// [`RATE_LAST_BALANCE`], as its last digits are worth more. Excel finds the
+/// rate of such loans, so this share of the loan is enough then.
 const RATE_ROUNDING: f64 = 1e-9;
 /// The search can also end at -100%, which is a zero of the balance but no
 /// rate. Excel accepts -0.9999987 and refuses -0.9999995.
