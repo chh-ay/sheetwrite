@@ -90,12 +90,14 @@ impl Cells<'_> {
 
         let mut columns = Vec::new();
         for run in self.runs() {
-            if let (Rows::Same(values), 1) = (run.rows, run.count) {
-                // One wide row, as TRANSPOSE gives it.
-                if values.len() == self.size.columns {
-                    values.iter().cloned().try_for_each(&mut each)?;
-                    continue;
-                }
+            // One wide row, as TRANSPOSE gives it.
+            let wide_row = match run.rows {
+                Rows::Same(values) if run.count == 1 => Some(values),
+                Rows::Each(_) | Rows::Same(_) | Rows::Empty | Rows::Counting(_) => None,
+            };
+            if let Some(values) = wide_row.filter(|row| row.len() == self.size.columns) {
+                values.iter().cloned().try_for_each(&mut each)?;
+                continue;
             }
 
             columns.clear();

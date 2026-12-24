@@ -797,9 +797,9 @@ impl CellStore {
                 let (row, column) = if by_col { (line, item) } else { (item, line) };
                 reader.value(first_row(row), column).unwrap_or(Value::Blank)
             };
-            for item in 0..compared.items(by_col) {
-                listed.extend((0..width).map(|line| value_of(item, line)));
-            }
+            let places = (0..compared.items(by_col))
+                .flat_map(|item| (0..width).map(move |line| (item, line)));
+            listed.extend(places.map(|(item, line)| value_of(item, line)));
         }
 
         let mut unique = UniqueItems::new(&listed, width);
