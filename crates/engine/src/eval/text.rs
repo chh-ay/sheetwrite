@@ -1,10 +1,14 @@
 //! Unicode code-point text functions with bounded output growth.
 
 use crate::calc::Func;
+use crate::convert::excel_integer;
 use crate::families::{is_resident, Module};
 use crate::types::{EvalResult, FormulaError, Value};
 
-use super::functions::{bool_arg, integer_arg, require_arity, text_arg, FuncAccumulator};
+use super::almost_whole::{almost_whole, position_arg};
+use super::functions::{
+    bool_arg, integer_arg, number_arg, require_arity, text_arg, FuncAccumulator,
+};
 use super::preview_limits;
 use super::value::{format_basic_text, number_from_text, read_number, text_from_value};
 use super::wildcard::Wildcard;
@@ -242,17 +246,19 @@ fn clean_text(text: &str) -> Result<Value, FormulaError> {
     Ok(Value::text(output))
 }
 
+/// A number of characters or repetitions, made whole by `to_whole`; `#VALUE!`
+/// for anything below zero, even -1E-300.
 fn count_arg(
     values: &FuncAccumulator,
     index: usize,
-    default: Option<i64>,
+    default: Option<f64>,
+    to_whole: fn(f64) -> f64,
 ) -> Result<usize, FormulaError> {
-    let count = integer_arg(values, index, default)?;
-    if count < 0 {
-        Err(FormulaError::Value)
-    } else {
-        usize::try_from(count).map_err(FormulaError::from)
+    let count = number_arg(values, index, default)?;
+    if count < 0.0 {
+        return Err(FormulaError::Value);
     }
+    usize::try_from(excel_integer(to_whole(count))?).map_err(FormulaError::from)
 }
 
 fn left_right(values: &FuncAccumulator, right: bool) -> Value {
@@ -263,7 +269,7 @@ fn left_right(values: &FuncAccumulator, right: bool) -> Value {
         Ok(text) => text,
         Err(error) => return Value::Error(error),
     };
-    let count = match count_arg(values, 1, Some(1)) {
+    let count = match count_arg(values, 1, Some(1.0), almost_whole) {
         Ok(count) => count,
         Err(error) => return Value::Error(error),
     };
@@ -291,7 +297,7 @@ fn mid(values: &FuncAccumulator) -> Value {
         Ok(_) => return Value::Error(FormulaError::Value),
         Err(error) => return Value::Error(error),
     };
-    let count = match count_arg(values, 2, None) {
+    let count = match count_arg(values, 2, None, f64::trunc) {
         Ok(count) => count,
         Err(error) => return Value::Error(error),
     };
@@ -417,7 +423,7 @@ fn substitute(values: &FuncAccumulator) -> Value {
         return bounded_text(&text).unwrap_or_else(Value::Error);
     }
     let instance = if values.arg_count() == 4 {
-        match integer_arg(values, 3, None) {
+        match position_arg(values, 3, None) {
             Ok(value) if value > 0 => match usize::try_from(value) {
                 Ok(converted) => Some(converted),
                 Err(_) => return Value::Error(FormulaError::Value),
@@ -457,7 +463,7 @@ fn replace(values: &FuncAccumulator) -> Value {
         Ok(value) => value,
         Err(error) => return Value::Error(error),
     };
-    let start = match integer_arg(values, 1, None) {
+    let start = match position_arg(values, 1, None) {
         Ok(value) if value > 0 => match usize::try_from(value - 1) {
             Ok(index) => index,
             Err(_) => return Value::Error(FormulaError::Value),
@@ -465,7 +471,9 @@ fn replace(values: &FuncAccumulator) -> Value {
         Ok(_) => return Value::Error(FormulaError::Value),
         Err(error) => return Value::Error(error),
     };
-    let count = match count_arg(values, 2, None) {
+    let count = match position_arg(values, 2, None)
+        .and_then(|count| usize::try_from(count).map_err(|_negative| FormulaError::Value))
+    {
         Ok(value) => value,
         Err(error) => return Value::Error(error),
     };
@@ -514,7 +522,7 @@ fn find_search(values: &FuncAccumulator, case_sensitive: bool) -> Value {
         Ok(value) => value,
         Err(error) => return Value::Error(error),
     };
-    let start = match integer_arg(values, 2, Some(1)) {
+    let start = match position_arg(values, 2, Some(1)) {
         Ok(value) if value > 0 => match usize::try_from(value - 1) {
             Ok(index) => index,
             Err(_) => return Value::Error(FormulaError::Value),
@@ -573,26 +581,22 @@ fn repeat(values: &FuncAccumulator) -> Value {
         Ok(value) => value,
         Err(error) => return Value::Error(error),
     };
-    let requested = match integer_arg(values, 1, None) {
-        Ok(value) if value >= 0 => value,
-        Ok(_) => return Value::Error(FormulaError::Value),
+    let count = match count_arg(values, 1, None, f64::trunc) {
+        Ok(count) => count,
         Err(error) => return Value::Error(error),
     };
     if is_long_text(&text) {
         return Value::Error(FormulaError::Value);
     }
-    if text.is_empty() || requested == 0 {
+    if text.is_empty() || count == 0 {
         return Value::text("");
     }
     // A result past Excel's longest text is #VALUE!, so the result's size
     // is known before it is built.
     let units = text.encode_utf16().count();
-    let Some(count) = usize::try_from(requested)
-        .ok()
-        .filter(|&count| units.saturating_mul(count) <= MAX_RESULT_UNITS)
-    else {
+    if units.saturating_mul(count) > MAX_RESULT_UNITS {
         return Value::Error(FormulaError::Value);
-    };
+    }
     let length = text.len().saturating_mul(count);
     if let Err(error) = preview_limits::text(length) {
         return Value::Error(error);
@@ -620,7 +624,7 @@ const UNMAPPED_CODE: u8 = b'?';
 
 /// CHAR: the character of a code page 1252 code from 1 to 255.
 fn character(values: &FuncAccumulator) -> Value {
-    let code = match single_code(values) {
+    let code = match single_code(values, almost_whole) {
         Ok(code) => code,
         Err(error) => return Value::Error(error),
     };
@@ -638,7 +642,7 @@ fn character(values: &FuncAccumulator) -> Value {
 /// (U+FDD0–U+FDEF, and the last two code points of each plane) is `#N/A`,
 /// a code outside Unicode `#VALUE!`, as in Excel 16.0.
 fn unicode_character(values: &FuncAccumulator) -> Value {
-    let code = match single_code(values) {
+    let code = match single_code(values, f64::trunc) {
         Ok(code) => code,
         Err(error) => return Value::Error(error),
     };
@@ -655,9 +659,9 @@ fn unicode_character(values: &FuncAccumulator) -> Value {
     }
 }
 
-fn single_code(values: &FuncAccumulator) -> Result<i64, FormulaError> {
+fn single_code(values: &FuncAccumulator, to_whole: fn(f64) -> f64) -> Result<i64, FormulaError> {
     require_arity(values, 1, 1)?;
-    integer_arg(values, 0, None)
+    excel_integer(to_whole(number_arg(values, 0, None)?))
 }
 
 /// CODE: the code page 1252 code of the first character, `?` (63) for a

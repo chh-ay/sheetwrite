@@ -10,11 +10,11 @@ use crate::families::{is_resident, Module};
 use crate::types::FormulaError;
 use crate::types::{EvalResult, Value};
 
+use super::almost_whole::{almost_whole, position_arg};
 use super::day_count::{days_360_worksheet, Basis, Date};
 use super::functions::{
     bool_arg, integer_arg, number_arg, require_arity, text_arg, FuncAccumulator,
 };
-use super::lookup::almost_whole;
 use super::number_locale::Shown;
 use super::value::{number_from_text, number_from_value, read_date_time};
 
@@ -1010,7 +1010,7 @@ fn day_or_month(values: &FuncAccumulator, index: usize) -> Result<i64, FormulaEr
 /// DATE(year, month, day); `#NUM!` for a date before the calendar starts.
 fn date_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     require_arity(values, 3, 3)?;
-    let year = integer_arg(values, 0, None)?;
+    let year = position_arg(values, 0, None)?;
     let month = day_or_month(values, 1)?;
     let day = day_or_month(values, 2)?;
     if month == MAX_DATE_TIME_PART {
@@ -1048,7 +1048,10 @@ fn time_value_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
 /// `WEEKDAY(serial, [return_type])`.
 fn weekday_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     require_arity(values, 1, 2)?;
-    Ok(weekday_number(shown_date_arg(values, 0)?, integer_arg(values, 1, Some(1))?)? as f64)
+    Ok(weekday_number(
+        shown_date_arg(values, 0)?,
+        position_arg(values, 1, Some(1))?,
+    )? as f64)
 }
 
 /// `WEEKNUM(serial, [return_type])`.
@@ -1056,7 +1059,7 @@ fn week_num_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     require_arity(values, 1, 2)?;
     Ok(week_number(
         serial_date_arg(values, 0)?,
-        integer_arg(values, 1, Some(1))?,
+        position_arg(values, 1, Some(1))?,
     )? as f64)
 }
 
