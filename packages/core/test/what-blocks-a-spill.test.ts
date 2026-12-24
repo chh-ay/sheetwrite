@@ -30,7 +30,8 @@ const PROTECTED: DocumentOp = {
   protectedRange: { id: "inputs", ranges: [area("a", 2, 1, 3, 1)] },
 };
 
-// Recorded in Excel 16.0.20625, Dec 24, 2026: B1 holds =SEQUENCE(4).
+// Recorded in Excel 16.0.20625, Dec 24, 2026: B1 holds =SEQUENCE(4). The sheet with the
+// protected range wasn't protected itself, so that row isn't Excel's answer yet.
 test.each([
   ["a merge at B3:C3, then the spill", [merge(2, 1, 2, 2), SPILL], ["#SPILL!", null, null, null]],
   ["the spill, then a merge at B3:C3", [SPILL, merge(2, 1, 2, 2)], ["#SPILL!", null, null, null]],
