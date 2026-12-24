@@ -30,7 +30,7 @@ pub(in crate::store) fn whole_store(store: &CellStore) -> Vec<String> {
         unsaved_before,
         _formula_templates: _, // one per program
         bindings,
-        volatile_serial,
+        time,
         random,
         limits,
         circular,
@@ -43,7 +43,7 @@ pub(in crate::store) fn whole_store(store: &CellStore) -> Vec<String> {
 
     let mut lines = vec![
         format!("edit {edit:?}"),
-        format!("clock {}", volatile_serial.to_bits()),
+        format!("clock {time:?}"),
         format!("random numbers {}", random.state()),
         format!("limits {limits:?}"),
         format!("tabs {:?}", tabs.names()),

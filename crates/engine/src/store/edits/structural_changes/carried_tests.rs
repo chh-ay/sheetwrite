@@ -10,6 +10,7 @@ use super::tests::{everything, random_line_shift, random_sort_or_cut, shift_on, 
 use crate::store::edits::made_changes::tests::{
     area, at, block, cells, index, random_change, store, Content, Random,
 };
+use crate::store::edits::whole_store::whole_store;
 use crate::store::object_formulas::ObjectFormulas;
 use crate::store::CellStore;
 
@@ -591,6 +592,30 @@ fn a_sort_moves_whole_rows_of_its_range_as_it_is_now() {
         sorted_list(&[no_abel])[0],
         "Cara, Cara's amount, Cara's note"
     );
+}
+
+/// The second part of the sort would tear a merge apart, after the first part was made.
+#[test]
+fn a_sort_that_is_refused_at_its_second_part_changes_nothing() {
+    let mut store = plain_sheets();
+    store.set_formula(0, 0, 0, "=Data!B9", 0);
+    store.commit_sources();
+    let sort = sort_of(0, 2, &[1, 2, 0]);
+    let moved_away = lines_on_first(LineShift::Move(
+        LineMove::new(one(Axis::Column, 1), 4).unwrap(),
+    ));
+    store
+        .make_changes(std::slice::from_ref(&moved_away))
+        .unwrap();
+    let merged = store
+        .change_objects(r#"[{"type":"merge","sheetId":"s1","put":{"id":"m1","area":"E2:F2"}}]"#);
+    assert!(merged.starts_with(r#"{"changed""#), "{merged}");
+
+    let formulas = ObjectFormulas { tabs: &store.tabs };
+    let passed = PassedEdit::new(&[sort], vec![moved_away], &formulas).unwrap();
+    let before = whole_store(&store);
+    assert!(store.make_changes(&passed.left).is_err());
+    assert_eq!(whole_store(&store), before);
 }
 
 #[test]

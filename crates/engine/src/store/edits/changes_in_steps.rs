@@ -7,8 +7,9 @@ use super::carried_along::CarriedAlong;
 use super::made_changes::MadeChanges;
 use super::room::UnsavedLimit;
 use super::structural_changes::{is_structural, moves_cells};
+use crate::eval::date::SharedTime;
 use crate::eval::RandomSource;
-use crate::formula_slots::{FormulaId, SavedFormula};
+use crate::formula_slots::{ChangedFormulas, FormulaId};
 use crate::graph::DirtyState;
 use crate::store::CellStore;
 use crate::types::AbsCellKey;
@@ -28,8 +29,7 @@ pub struct ChangesInSteps<'s> {
 
 struct UndoOfStep {
     changes: Vec<Change>,
-    /// The formulas that the step changed or removed, as they were.
-    formulas: Vec<SavedFormula>,
+    formulas: ChangedFormulas,
     /// For a step that moved cells.
     carried: Option<CarriedAlong>,
 }
@@ -43,7 +43,7 @@ struct BeforeSteps {
     circular: Vec<AbsCellKey>,
     spill_loops: Vec<Vec<AbsCellKey>>,
     circular_revision: u32,
-    volatile_serial: f64,
+    time: SharedTime,
     random_state: u64,
     spill_holder_changes: Vec<u32>,
 }
@@ -118,7 +118,7 @@ impl ChangesInSteps<'_> {
             .filter(|change| moves_cells(change))
             .map(|_| CarriedAlong::of(self.store));
 
-        self.store.formula_slots.begin_saving();
+        self.store.formula_slots.begin_saving(std::iter::empty());
         let made = match moved {
             Some(change) => self.make_alone(change),
             None => self.write_all(run),
@@ -133,7 +133,7 @@ impl ChangesInSteps<'_> {
             }),
             Err(refusal) => {
                 // A sort can be refused at its second part, after the first was made.
-                self.store.restore_formulas(formulas);
+                self.store.restore_formulas(formulas.before);
                 Err(refusal)
             }
         }
@@ -154,13 +154,28 @@ impl ChangesInSteps<'_> {
 
     fn take_back_to(&mut self, step_count: usize) {
         for step in self.undo_of_steps.drain(step_count..).rev() {
+            let ChangedFormulas {
+                before,
+                places_after,
+            } = step.formulas;
+            let CellStore {
+                sheets,
+                formula_slots,
+                ..
+            } = &mut *self.store;
+            let ids = places_after.into_iter();
+            formula_slots
+                .begin_saving(ids.filter_map(|key| sheets[key.sheet].formulas.id(key.local())));
+
             self.store.write_back(&step.changes);
+            let changed_on_the_way = self.store.formula_slots.end_saving().before;
             if let Some(carried) = step.carried {
                 carried.restore(self.store);
             }
 
             // In place of what the way back made of them.
-            self.store.restore_formulas(step.formulas);
+            self.store.restore_formulas(changed_on_the_way);
+            self.store.restore_formulas(before);
         }
     }
 
@@ -262,7 +277,7 @@ impl BeforeSteps {
                 .map(|ids| places(ids))
                 .collect(),
             circular_revision: store.circular.revision(),
-            volatile_serial: store.volatile_serial,
+            time: store.time.clone(),
             random_state: store.random.state(),
             spill_holder_changes: store.spill_holder_changes.clone(),
         }
@@ -283,7 +298,7 @@ impl BeforeSteps {
             .circular
             .restore(ids, spill_loops.collect(), self.circular_revision);
 
-        store.volatile_serial = self.volatile_serial;
+        store.time = self.time;
         store.random = RandomSource::from_state(self.random_state);
         store.spill_holder_changes = self.spill_holder_changes;
     }
