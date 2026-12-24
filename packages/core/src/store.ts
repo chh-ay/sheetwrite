@@ -1273,10 +1273,14 @@ export class SheetwriteStore implements Store {
     if (kept) this.workbook.xlsxSource = freezeXlsxSource(kept);
 
     this.epoch += 1;
-    const transaction =
-      effects.appliedPatches.length === effective_tx.patches.length
-        ? effective_tx
-        : { ...effective_tx, patches: effects.appliedPatches };
+    // One operation can be left out while the engine adds a spill mark, so their
+    // number says nothing.
+    const is_whole =
+      effects.appliedPatches.length === effective_tx.patches.length &&
+      effects.appliedPatches.every((patch, index) => patch === effective_tx.patches[index]);
+    const transaction = is_whole
+      ? effective_tx
+      : { ...effective_tx, patches: effects.appliedPatches };
     setTransactionStorageRevision(transaction, effects.storageRevision);
     // A formula of this commit may call a family that is not loaded yet.
     requestMissingCode(this.workbook.sheets);
