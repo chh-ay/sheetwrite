@@ -1,7 +1,7 @@
 //! Notes, links, merges and the other objects of the workbook. The document
 //! holds them; the engine tells it when cells move, before it moves them.
 
-mod obstacles;
+mod merges_in_spills;
 
 use super::object_formulas::ObjectFormulas;
 use super::*;
@@ -25,9 +25,9 @@ pub(crate) struct WorkbookObjects {
     /// The frozen rows and columns by sheet handle.
     frozen: Vec<(u32, u32)>,
     last_move: LastMove,
-    /// Where merges and protected ranges came or went since the last calculation.
-    /// The spills there run again.
-    pub(in crate::store) moved_obstacles: Vec<(SheetId, DirtyRect)>,
+    /// Where merges came or went since the last calculation. The spills there run
+    /// again.
+    pub(in crate::store) moved_merges: Vec<(SheetId, DirtyRect)>,
 }
 
 fn on_demand_code() -> OnDemandCode {
@@ -106,7 +106,7 @@ impl CellStore {
 
     fn objects_changed(&mut self, undo: &ObjectChanges) {
         self.spill_holders_changed(undo);
-        self.objects.note_obstacles(undo);
+        self.objects.note_merges(undo);
     }
 
     /// Has the spills run again that new or removed marks can move, given what `undo`
@@ -443,8 +443,8 @@ impl WorkbookObjects {
             // A sheet without an id has no objects.
             None => true,
             Some(Ok(outcome)) => {
-                self.note_obstacles(&outcome.previous);
-                self.note_shifted_obstacles(&outcome);
+                self.note_merges(&outcome.previous);
+                self.note_shifted_merges(&outcome);
                 self.last_move = LastMove::Moved(outcome);
                 true
             }

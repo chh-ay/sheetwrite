@@ -396,34 +396,6 @@ export function fullSheetRange(sheet: Sheet): Range {
   };
 }
 
-const bounds_by_list = new WeakMap<object, Uint32Array>();
-
-/**
- * The corners of each item's range, normalized, four numbers per item, as
- * the engine's spill blockers take them. The store replaces a sheet's list
- * of protected ranges or validation rules rather than change it, so a list's
- * bounds are packed once: setting 600 protected ranges one call at a time
- * otherwise packs 180,000 of them.
- */
-export function rangeBounds(
-  items: readonly ({ range: Range } | { ranges: readonly Range[] })[],
-): Uint32Array {
-  const cached = bounds_by_list.get(items);
-  if (cached) return cached;
-
-  const ranges = items.flatMap((item) => ("ranges" in item ? item.ranges : [item.range]));
-  const bounds = new Uint32Array(ranges.length * 4);
-  for (let index = 0; index < ranges.length; index++) {
-    const { start, end } = ranges[index]!;
-    bounds[index * 4] = Math.min(start.row, end.row);
-    bounds[index * 4 + 1] = Math.min(start.col, end.col);
-    bounds[index * 4 + 2] = Math.max(start.row, end.row);
-    bounds[index * 4 + 3] = Math.max(start.col, end.col);
-  }
-  bounds_by_list.set(items, bounds);
-  return bounds;
-}
-
 // These two run once per written cell and stored range, so they compare the
 // corners in place instead of allocating a normalized copy of each range.
 export function rangesIntersect(left: Range, right: Range): boolean {

@@ -1,6 +1,5 @@
-//! The spill queries and settings the host reads and writes: the ranges of
-//! validation rules, which a spill may not cover, each cell's spill owner, the
-//! installed spills, and the mask of derived spill cells for a window.
+//! The spill queries of the host: each cell's spill owner, the installed spills,
+//! and the mask of derived spill cells for a window.
 
 use sheetwrite_base::Axis;
 
@@ -9,38 +8,6 @@ use crate::convert::usize_from_u32;
 use crate::spill::SpillRange;
 
 impl CellStore {
-    pub fn set_spill_blockers(&mut self, sheet: u32, bounds: &[u32]) -> bool {
-        let handle = SheetHandle::from_raw(sheet);
-        if !bounds.len().is_multiple_of(4) || bounds.len().div_euclid(4) > 100_000 {
-            return false;
-        }
-        let Some(data) = self.sheets.get(handle.index()) else {
-            return false;
-        };
-        let mut blockers = Vec::with_capacity(bounds.len().div_euclid(4));
-        for range in bounds.as_chunks::<4>().0 {
-            if range[0] > range[2]
-                || range[1] > range[3]
-                || !data
-                    .cells
-                    .contains_cell(range[2] as usize, range[3] as usize)
-            {
-                return false;
-            }
-            blockers.push(SpillBlocker {
-                row_start: range[0],
-                col_start: range[1],
-                row_end: range[2],
-                col_end: range[3],
-            });
-        }
-        let data = &mut self.sheets[handle];
-        if data.spill.set_blockers(blockers) {
-            data.formulas.mark_all_dirty();
-        }
-        true
-    }
-
     pub fn spill_anchor_row(&self, sheet: u32, row: usize, column: usize) -> u32 {
         let handle = SheetHandle::from_raw(sheet);
         cell_key(row, column)

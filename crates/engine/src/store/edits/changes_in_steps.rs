@@ -46,7 +46,7 @@ struct BeforeSteps {
     time: SharedTime,
     random_state: u64,
     spill_holder_changes: Vec<u32>,
-    moved_obstacles: Vec<(SheetId, DirtyRect)>,
+    moved_merges: Vec<(SheetId, DirtyRect)>,
 }
 
 impl CellStore {
@@ -281,7 +281,7 @@ impl BeforeSteps {
             time: store.time.clone(),
             random_state: store.random.state(),
             spill_holder_changes: store.spill_holder_changes.clone(),
-            moved_obstacles: store.objects.moved_obstacles.clone(),
+            moved_merges: store.objects.moved_merges.clone(),
         }
     }
 
@@ -302,7 +302,7 @@ impl BeforeSteps {
 
         store.time = self.time;
         store.random = RandomSource::from_state(self.random_state);
-        store.objects.moved_obstacles = self.moved_obstacles;
+        store.objects.moved_merges = self.moved_merges;
         store.spill_holder_changes = self.spill_holder_changes;
     }
 }

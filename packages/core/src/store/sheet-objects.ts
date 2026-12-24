@@ -57,12 +57,6 @@ type Answer =
       readonly afterMovingBack?: readonly ObjectChange[];
     };
 
-/** The lists that an edit changed, and the operations its undo needs besides the edit back. */
-export interface MovedSheetObjects {
-  readonly sheetsWithNewBlockers: ReadonlySet<SheetId>;
-  readonly restores: readonly DocumentOp[];
-}
-
 /** The engine's order. */
 const by_id = (one: { id: string }, other: { id: string }): number =>
   compareCodeUnits(one.id, other.id);
@@ -338,9 +332,10 @@ export class SheetObjects {
 
   /**
    * Marks the lists as outdated that the last insert, delete, move, cut or sort changed.
-   * Null when it changed none, or when the engine refused the edit.
+   * Returns the operations that its undo needs besides the edit back; null when it
+   * changed none, or when the engine refused the edit.
    */
-  takeMoved(): MovedSheetObjects | null {
+  takeMoved(): DocumentOp[] | null {
     const answer = this.wasm().takeMovedObjects();
     if (answer === undefined) return null;
 
@@ -356,17 +351,10 @@ export class SheetObjects {
     // A removed sheet comes back with its own objects.
     const is_here = (change: ObjectChange) => this.sheets.find(change.sheetId) !== undefined;
 
-    return {
-      sheetsWithNewBlockers: new Set(
-        moved.changed
-          .filter(({ type }) => type === "merge" || type === "protectedRange")
-          .map((changed) => changed.sheetId),
-      ),
-      restores: [
-        ...(moved.afterMovingBack ?? []).filter(is_here).flatMap(removeOperation),
-        ...moved.undo.filter(is_here).flatMap(putOperation),
-      ],
-    };
+    return [
+      ...(moved.afterMovingBack ?? []).filter(is_here).flatMap(removeOperation),
+      ...moved.undo.filter(is_here).flatMap(putOperation),
+    ];
   }
 
   private change(changes: readonly ObjectChange[]): boolean {

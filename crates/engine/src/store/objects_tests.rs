@@ -100,56 +100,41 @@ fn objects_go_back_when_their_cells_could_not_move() {
 
 /// `A1` spills three rows down.
 #[test]
-fn a_spill_gives_way_to_merges_and_protected_ranges() {
-    for (object_type, places) in [("merge", r#""area":"#), ("protectedRange", r#""areas":["#)] {
-        let close = if object_type == "merge" { "" } else { "]" };
-        let put = |area: &str| {
-            format!(
-                r#"[{{"type":"{object_type}","sheetId":"s1","put":{{"id":"o1",{places}"{area}"{close}}}}}]"#
-            )
-        };
-        let shown = |store: &CellStore, sheet: SheetHandle| {
-            string(store, sheet.raw(), 0, 0).unwrap_or_else(|| {
-                let numbers = [0, 1, 2].map(|row| number(store, sheet.raw(), row, 0).to_string());
-                numbers.join(" ")
-            })
-        };
+fn a_spill_gives_way_to_a_merge_that_comes_moves_and_goes() {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(5, 20);
+    assert!(store.set_sheet_name(sheet, "s1", "Data"));
+    store.set_formula(sheet, 0, 0, "=SEQUENCE(3)", 0);
 
-        let mut store = CellStore::new();
-        let sheet = store.add_sheet(5, 20);
-        assert!(store.set_sheet_name(sheet, "s1", "Data"));
-        let handle = SheetHandle::from_raw(sheet);
-        store.set_formula(sheet, 0, 0, "=SEQUENCE(3)", 0);
+    let calculated = |store: &mut CellStore| {
         store.commit_sources();
-        assert_eq!(shown(&store, handle), "1 2 3", "{object_type}");
+        string(store, sheet, 0, 0).unwrap_or_else(|| {
+            let numbers = [0, 1, 2].map(|row| number(store, sheet, row, 0).to_string());
+            numbers.join(" ")
+        })
+    };
+    let change = |store: &mut CellStore, change: &str| {
+        let answer =
+            store.change_objects(&format!(r#"[{{"type":"merge","sheetId":"s1",{change}}}]"#));
+        assert!(!answer.contains("refused"), "{answer}");
+        calculated(store)
+    };
+    let put = |area: &str| format!(r#""put":{{"id":"m","area":"{area}"}}"#);
 
-        let change = |store: &mut CellStore, text: &str| {
-            let answer = store.change_objects(text);
-            assert!(!answer.contains("refused"), "{answer}");
-            store.commit_sources();
-            shown(store, handle)
-        };
-        assert_eq!(change(&mut store, &put("A3:B4")), "#SPILL!");
-        assert_eq!(change(&mut store, &put("B3:C4")), "1 2 3", "beside it");
-        assert_eq!(change(&mut store, &put("A2:B2")), "#SPILL!");
+    assert_eq!(calculated(&mut store), "1 2 3");
+    assert_eq!(change(&mut store, &put("A3:B4")), "#SPILL!");
+    assert_eq!(change(&mut store, &put("B3:C4")), "1 2 3", "beside it");
+    assert_eq!(change(&mut store, &put("A2:B2")), "#SPILL!");
 
-        // Two rows more above the object: A4:B4 is past the spill.
-        assert!(store.add_rows(sheet, 1, 2).is_some());
-        store.commit_sources();
-        assert_eq!(shown(&store, handle), "1 2 3", "{object_type} moved down");
+    assert!(store.add_rows(sheet, 1, 2).is_some());
+    assert_eq!(calculated(&mut store), "1 2 3", "moved down to A4:B4");
 
-        let cut = Cut::new(Area::new(cell(3, 0), cell(3, 1)), cell(1, 0)).unwrap();
-        assert!(store.objects_follow([handle; 2], ObjectMove::Cut(cut)));
-        store.commit_sources();
-        assert_eq!(
-            shown(&store, handle),
-            "#SPILL!",
-            "{object_type} pasted into it"
-        );
+    let handle = SheetHandle::from_raw(sheet);
+    let cut = Cut::new(Area::new(cell(3, 0), cell(3, 1)), cell(1, 0)).unwrap();
+    assert!(store.objects_follow([handle; 2], ObjectMove::Cut(cut)));
+    assert_eq!(calculated(&mut store), "#SPILL!", "pasted into it");
 
-        let removed = format!(r#"[{{"type":"{object_type}","sheetId":"s1","remove":"o1"}}]"#);
-        assert_eq!(change(&mut store, &removed), "1 2 3", "{object_type}");
-    }
+    assert_eq!(change(&mut store, r#""remove":"m""#), "1 2 3");
 }
 
 #[test]

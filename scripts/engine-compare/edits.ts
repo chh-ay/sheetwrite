@@ -557,15 +557,6 @@ export class EditSequence {
       [2, () => this.add_pivot()],
       [3, () => this.hide_rows()],
       [
-        2,
-        () =>
-          this.steps.push({
-            op: "blockers",
-            sheet: sheet.index,
-            bounds: random.chance(0.5) ? [2, 6, 4, 7] : [],
-          }),
-      ],
-      [
         1,
         () =>
           this.steps.push({

@@ -145,7 +145,6 @@ const REFUSABLE: ReadonlySet<StepOp> = new Set([
  */
 const NO_OWN_EDIT: ReadonlySet<StepOp> = new Set([
   "restoreSheet",
-  "blockers",
   "tick",
   "query",
   "preview",
@@ -333,13 +332,6 @@ export class CaseDriver {
             Uint32Array.from(step.manual),
             step.kept && Uint32Array.from(step.kept),
           ),
-        );
-
-        return undefined;
-      case "blockers":
-        this.rebuildable = false;
-        this.note(
-          store.setSpillBlockers(this.sheet(step.sheet).handle, Uint32Array.from(step.bounds)),
         );
 
         return undefined;

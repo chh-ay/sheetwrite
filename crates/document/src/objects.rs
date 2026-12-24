@@ -169,18 +169,15 @@ impl Objects {
             .collect()
     }
 
-    /// Calls `visit` with each area of these objects that is on some of these
-    /// cells, in no order that means something.
-    pub fn areas_meeting(
-        &self,
-        scope: &ObjectScope,
-        object_type: ObjectType,
-        cells: Area,
-        visit: &mut dyn FnMut(Area),
-    ) {
+    /// Whether an object of this type is on some of these cells.
+    #[must_use]
+    pub fn are_on(&self, scope: &ObjectScope, object_type: ObjectType, cells: Area) -> bool {
+        let mut is_found = false;
         if let Some(list) = self.list(scope, object_type) {
-            list.by_area.areas_meeting(cells, visit);
+            list.by_area.meeting(cells, &mut |_| is_found = true);
         }
+
+        is_found
     }
 
     /// Those of one sheet come together.
