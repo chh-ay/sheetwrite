@@ -4948,7 +4948,7 @@
       },
       "sheetwrite": {
         "type": "number",
-        "value": 0.06500000688075472
+        "value": 0.06500000688075465
       },
       "reason": "yield"
     },
@@ -4965,7 +4965,7 @@
       },
       "sheetwrite": {
         "type": "number",
-        "value": 0.04877733377045859
+        "value": 0.04877733377045903
       },
       "reason": "yield"
     },
@@ -5011,7 +5011,7 @@
       },
       "sheetwrite": {
         "type": "number",
-        "value": -0.015887960466276885
+        "value": -0.01588796048442486
       },
       "reason": "yield"
     },
@@ -5028,7 +5028,7 @@
       },
       "sheetwrite": {
         "type": "number",
-        "value": 0.023373891996774924
+        "value": 0.023373891996774976
       },
       "reason": "yield"
     },
