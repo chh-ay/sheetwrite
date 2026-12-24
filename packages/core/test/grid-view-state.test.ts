@@ -122,7 +122,7 @@ describe("view state", () => {
     expect(grid.getActiveSheet()).toBe("s1");
     expect(grid.getZoom()).toBe(4);
     // Excel clamps to the grid's last column (XFD), not the last column with data.
-    expect(grid.getActiveSheetCell()).toEqual({ sheet: "s1", row: 199, col: 7 });
+    expect(grid.getActiveSheetCell()).toEqual({ sheet: "s1", row: 199, col: 99 });
   });
 
   it("applies none of a malformed state and names the field that is wrong", () => {

@@ -809,6 +809,7 @@ export class GridImpl implements Grid {
       this.read_windows.noteViewportMoved();
       this.schedule_render();
     },
+    reachColumn: (col) => void this.reach_column(col),
   });
   private base_theme: Theme;
   /**
@@ -2481,14 +2482,14 @@ export class GridImpl implements Grid {
   }
 
   /**
-   * How many columns `stored` shows: its own, `min_columns`, those the reader
-   * reached, and in a spreadsheet empty ones for the width its own leave free,
-   * with one past the edge. A sheet that fits exactly does not scroll sideways.
+   * How many columns `stored` shows: its own, `min_columns`, up to the reader's or the file's cell, and
+   * in a spreadsheet for the free width, with one past the edge; an exact fit does not scroll sideways.
    */
   private column_count(stored: Sheet): number {
     const own = stored.columns.length;
-    const open = Math.max(own, this.min_columns ?? 0, this.reached_columns.get(stored.id) ?? 0);
-    if (this.presentation === "data-grid") return open;
+    const reached = this.reached_columns.get(stored.id) ?? (stored.activeCell?.col ?? -1) + 1;
+    const open = Math.max(own, this.min_columns ?? 0, reached);
+    if (this.presentation === "data-grid") return Math.max(own, this.min_columns ?? 0);
     let free = this.host_width / this.zoom;
     free -= adaptiveRowHeaderWidth(this.base_theme, stored.rowCount);
     for (const column of stored.columns) {
