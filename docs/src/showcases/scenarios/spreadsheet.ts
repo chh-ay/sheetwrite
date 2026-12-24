@@ -1,5 +1,4 @@
 import {
-  initSheetwrite,
   type CellStyle,
   type DocumentOp,
   type Grid,
@@ -284,7 +283,7 @@ const SUMMARY_TOTAL = { sheet: SUMMARY_SHEET, row: REGIONS.length + 1, col: 2 } 
  */
 export function createSpreadsheetScenario(host: HTMLElement): SpreadsheetScenario {
   let shell: SpreadsheetShell | null = null;
-  let disposed = false;
+  const disposal = new AbortController();
   let stop_framing: (() => void) | undefined;
   let accent_override: SchemeColor | null = null;
   const grid_theme = (): Partial<Theme> => {
@@ -303,15 +302,12 @@ export function createSpreadsheetScenario(host: HTMLElement): SpreadsheetScenari
       { queriesAddon: queries_addon, querySessionOf: query_session_of },
       { chartsAddon: charts_addon },
     ] = await Promise.all([import("@sheetwrite/queries"), import("@sheetwrite/charts")]);
-    await initSheetwrite({
-      addons: [dashboardsAddon(), pivotsAddon(), queries_addon(), charts_addon()],
-    });
-    if (disposed) return;
+    disposal.signal.throwIfAborted();
     const workbook = salesWorkbook();
     for (const sheet of workbook.sheets) {
       fitColumnsToHost(sheet.columns, host.clientWidth, sheet.rowCount ?? SALES_ROWS);
     }
-    shell = createSpreadsheetShell(host, {
+    shell = await createSpreadsheetShell(host, {
       ribbon: { mode: "auto" },
       grid: {
         workbook,
@@ -325,6 +321,10 @@ export function createSpreadsheetScenario(host: HTMLElement): SpreadsheetScenari
             }),
           },
         },
+        engine: {
+          addons: [dashboardsAddon(), pivotsAddon(), queries_addon(), charts_addon()],
+        },
+        signal: disposal.signal,
       },
     });
     stop_framing = frameOnStart(shell.grid, host);
@@ -379,7 +379,7 @@ export function createSpreadsheetScenario(host: HTMLElement): SpreadsheetScenari
       return grid_theme().accent ?? "";
     },
     dispose() {
-      disposed = true;
+      disposal.abort();
       stop_framing?.();
       stop_theme();
       shell?.destroy();

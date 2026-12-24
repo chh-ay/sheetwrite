@@ -1,11 +1,9 @@
 ```ts
-import { createGrid, initSheetwrite, type Sheet } from "@sheetwrite/core";
+import { createGrid, type Sheet } from "@sheetwrite/core";
 import "@sheetwrite/core/styles.css";
 
 const host = document.querySelector<HTMLElement>("#grid")!;
 host.style.height = "420px"; // the grid fills its host
-
-await initSheetwrite();
 
 const sheet: Sheet = {
   id: "sales",
@@ -17,7 +15,7 @@ const sheet: Sheet = {
   ],
 };
 
-const grid = createGrid(host, {
+const grid = await createGrid(host, {
   workbook: { activeSheet: "sales", sheets: [sheet] },
   presentation: "data-grid",
   data: {

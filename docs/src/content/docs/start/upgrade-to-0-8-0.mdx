@@ -722,17 +722,8 @@ grid.applyTransaction({ patches: [{ op: "set", addr, value: { kind: "formula", s
 const irr = grid.store.getCell(addr).resolved;
 ```
 
-```ts compile
-import {
-  type CellAddress,
-  createGrid,
-  initSheetwrite,
-  type Workbook,
-} from "@sheetwrite/core";
-
-declare const host: HTMLElement;
-declare const workbook: Workbook;
-declare const addr: CellAddress;
+```js partial="0.8 code; from 0.9.0, createGrid takes engine and returns a promise"
+import { createGrid, initSheetwrite } from "@sheetwrite/core";
 
 await initSheetwrite({ engine: { preload: ["finance"] } });
 const grid = createGrid(host, { workbook });

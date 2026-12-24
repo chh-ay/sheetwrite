@@ -36,28 +36,31 @@ export function LiveGrid(rawProps: LiveGridProps) {
       (name) => {
         const element = host;
         let dispose: (() => void) | undefined;
-        let removed = false;
+        const removal = new AbortController();
         const observer = new IntersectionObserver(
           (entries) => {
             if (!entries.some((entry) => entry.isIntersecting)) return;
             observer.disconnect();
             set_state("loading");
             import("@docs/figures/live-grid.js")
-              .then(({ mountLiveGrid: mount_live_grid }) => mount_live_grid(element, name))
+              .then(({ mountLiveGrid: mount_live_grid }) =>
+                mount_live_grid(element, name, removal.signal),
+              )
               .then(
                 (teardown) => {
-                  if (removed) return teardown();
                   dispose = teardown;
                   set_state("ready");
                 },
-                () => set_state("failed"),
+                () => {
+                  if (!removal.signal.aborted) set_state("failed");
+                },
               );
           },
           { rootMargin: PRELOAD_MARGIN },
         );
         observer.observe(element);
         onCleanup(() => {
-          removed = true;
+          removal.abort();
           observer.disconnect();
           dispose?.();
         });

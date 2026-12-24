@@ -1,12 +1,6 @@
 import { errorText } from "@docs/lib/errors.js";
 import { siteGridTheme } from "@docs/showcases/site-grid-theme.js";
-import {
-  type ColumnarData,
-  createGrid,
-  type Grid,
-  initSheetwrite,
-  type Workbook,
-} from "@sheetwrite/core";
+import { type ColumnarData, createGrid, type Grid, type Workbook } from "@sheetwrite/core";
 import { pivotsAddon } from "@sheetwrite/core/pivots";
 import { createSignal, onCleanup, onMount } from "solid-js";
 
@@ -157,26 +151,26 @@ export function CalculatedColumnsFixture() {
   onMount(() => {
     const element = host;
     if (!element) return;
-    let is_disposed = false;
+    const removal = new AbortController();
     let grid: Grid | undefined;
     let stop_changes: (() => void) | undefined;
     onCleanup(() => {
-      is_disposed = true;
+      removal.abort();
       stop_changes?.();
       grid?.destroy();
     });
 
-    void initSheetwrite({ addons: [pivotsAddon()] }).then(
-      () => {
-        if (is_disposed) return;
-        // The ribbon opens PivotTable Fields, which lists the calculated columns.
-        const mounted = createGrid(element, {
-          workbook,
-          data: data_columns(),
-          // The site's theme, light or dark, as the showcases mount a grid.
-          theme: siteGridTheme(),
-          config: { ribbon: true },
-        });
+    void createGrid(element, {
+      workbook,
+      data: data_columns(),
+      // The site's theme, light or dark, as the showcases mount a grid.
+      theme: siteGridTheme(),
+      // The ribbon opens PivotTable Fields, which lists the calculated columns.
+      config: { ribbon: true },
+      engine: { addons: [pivotsAddon()] },
+      signal: removal.signal,
+    }).then(
+      (mounted) => {
         grid = mounted;
         const report_cells = () => {
           const texts = [0, 1, 2, 3].map((row) =>
@@ -195,7 +189,7 @@ export function CalculatedColumnsFixture() {
         report_cells();
       },
       (error: unknown) => {
-        if (!is_disposed) set_status(errorText(error));
+        if (!removal.signal.aborted) set_status(errorText(error));
       },
     );
   });

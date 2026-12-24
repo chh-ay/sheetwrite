@@ -35,7 +35,7 @@ grid.actions.setVerticalAlign("bottom");
 <summary>Full setup</summary>
 
 ```ts compile title="Fonts, alignment and wrap"
-import { createGrid, initSheetwrite, type ColumnarData, type Workbook } from "@sheetwrite/core";
+import { createGrid, type ColumnarData, type Workbook } from "@sheetwrite/core";
 import "@sheetwrite/core/styles.css";
 
 const host = document.querySelector<HTMLElement>("#grid");
@@ -64,8 +64,7 @@ const data: ColumnarData = {
   },
 };
 
-await initSheetwrite();
-const grid = createGrid(host, { workbook, data });
+const grid = await createGrid(host, { workbook, data });
 
 // Style one range directly.
 grid.styleRange(

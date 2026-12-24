@@ -162,7 +162,7 @@ export function HeroSheet() {
   const [state, set_state] = createSignal<HeroSheetState>("still");
   const [status, set_status] = createSignal(STATUS.still);
   let live_host!: HTMLDivElement;
-  let removed = false;
+  const removal = new AbortController();
   let destroy: (() => void) | undefined;
   let cancel_start: (() => void) | undefined;
   let has_chart = false;
@@ -176,23 +176,25 @@ export function HeroSheet() {
     show("loading");
     import("./hero-sheet-live.js")
       .then(({ mountHeroSheet: mount_hero_sheet }) =>
-        mount_hero_sheet(live_host, (edit) => {
-          const recalculated = `${count(edit.formulas, "formula")}${has_chart ? " and the chart" : ""} recalculated`;
-          const time = edit.ms === undefined ? "" : ` in ${milliseconds(edit.ms)} ms`;
-          set_status(`${count(edit.edits, "edit")}: ${recalculated}${time}`);
-        }),
+        mount_hero_sheet(
+          live_host,
+          (edit) => {
+            const recalculated = `${count(edit.formulas, "formula")}${has_chart ? " and the chart" : ""} recalculated`;
+            const time = edit.ms === undefined ? "" : ` in ${milliseconds(edit.ms)} ms`;
+            set_status(`${count(edit.edits, "edit")}: ${recalculated}${time}`);
+          },
+          removal.signal,
+        ),
       )
       .then(
         (live) => {
-          if (removed) {
-            live.destroy();
-            return;
-          }
           destroy = live.destroy;
           has_chart = live.chart;
           set_state("live");
         },
-        () => show("failed"),
+        () => {
+          if (!removal.signal.aborted) show("failed");
+        },
       );
   };
 
@@ -201,7 +203,7 @@ export function HeroSheet() {
     else cancel_start = afterLoadWhenIdle(start);
   });
   onCleanup(() => {
-    removed = true;
+    removal.abort();
     cancel_start?.();
     destroy?.();
   });

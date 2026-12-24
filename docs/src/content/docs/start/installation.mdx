@@ -24,18 +24,17 @@ npm install @sheetwrite/core
 <Step title="Show a sheet">
 
 ```ts prelude="framework" partial="requires workbook and data declarations"
-import { createGrid, initSheetwrite } from "@sheetwrite/core";
+import { createGrid } from "@sheetwrite/core";
 import "@sheetwrite/core/styles.css";
 
 const host = document.querySelector<HTMLElement>("#grid")!;
 // The grid fills its host, so the host needs a height.
 host.style.height = "420px";
 
-await initSheetwrite();
-const grid = createGrid(host, { workbook, data });
+const grid = await createGrid(host, { workbook, data });
 ```
 
-Your code starts Sheetwrite with `initSheetwrite()`. When you remove the element for good, call `grid.destroy()`.
+`createGrid` loads the engine by itself, so await it. When you remove the element for good, call `grid.destroy()`.
 
 </Step>
 </Steps>
@@ -150,7 +149,7 @@ Chrome and Firefox on iOS use Safari's engine, so they need iOS 18.2 too. Node 2
 
 </Note>
 
-The browser versions are the first with the newest JavaScript feature Sheetwrite uses, the `Uint8Array` base64 and hex methods; for Node it is the long-term support line. In an older browser or Node, `initSheetwrite()` fails with the error code `"unsupported-runtime"`; see [When the browser is too old](#when-the-browser-is-too-old).
+The browser versions are the first with the newest JavaScript feature Sheetwrite uses, the `Uint8Array` base64 and hex methods; for Node it is the long-term support line. In an older browser or Node, starting fails with the error code `"unsupported-runtime"`; see [When the browser is too old](#when-the-browser-is-too-old).
 
 ## Verify what you install
 
@@ -178,14 +177,16 @@ Sheetwrite runs only in the browser. A page rendered on the server can include t
 
 ## Runtime initialization
 
-With `@sheetwrite/core`, call `initSheetwrite()` with no arguments before you create a grid. It is safe to call more than once: calls at the same time share one start, a failed start can be tried again, and calls after a successful start do nothing. The React, Vue and Svelte components call it for you when they mount.
+`createGrid` starts Sheetwrite, and so do the React, Vue and Svelte components when they mount. On a page's first start, the values show before `createGrid` resolves. What a person types or clicks in that time waits, and the grid then does it in order. Grids that start at the same time share one start, and a failed start can be tried again.
+
+Call `await initSheetwrite()` only to use the engine without a grid, for example for stores, CSV, XLSX or formulas. A page that only makes a grid doesn't need it, and waiting for it delays the first values.
 
 On a page that starts with a sheet, one more line lets the engine load beside your JavaScript instead of after it: see [Make the first load faster](/docs/start/first-load/).
 
-Sheetwrite's formula engine is a WebAssembly file. Tell `initSheetwrite()` where it is only when your bundler does not find it, or when you serve the file yourself:
+Sheetwrite's formula engine is a WebAssembly file. Tell `createGrid` where it is only when your bundler does not find it, or when you serve the file yourself:
 
-```ts prelude="wasm" partial="requires an explicit asset source" title="Explicit WASM source"
-await initSheetwrite({ source });
+```ts prelude="wasm" partial="requires a host, a workbook and an explicit asset source" title="Explicit WASM source"
+const grid = await createGrid(host, { workbook, engine: { source } });
 ```
 
 The source is the engine's main WebAssembly module, `@sheetwrite/wasm/engine.wasm`, as a `BufferSource`, `URL`, `string` or `Request`. It can also be the [whole engine compiled](#the-whole-engine-compiled).
@@ -193,14 +194,17 @@ The source is the engine's main WebAssembly module, `@sheetwrite/wasm/engine.was
 ```ts prelude="wasm" partial="requires surrounding host state" title="Explicit asset examples"
 // Vite-family URL
 import wasmUrl from "@sheetwrite/wasm/engine.wasm?url";
-await initSheetwrite({ source: wasmUrl });
+await createGrid(host, { workbook, engine: { source: wasmUrl } });
 
 // webpack asset URL
-await initSheetwrite({ source: new URL("@sheetwrite/wasm/engine.wasm", import.meta.url) });
+const source = new URL("@sheetwrite/wasm/engine.wasm", import.meta.url);
+await createGrid(host, { workbook, engine: { source } });
 
 // Public-copy fallback
-await initSheetwrite({ source: "/sheetwrite_wasm_bg.wasm" });
+await createGrid(host, { workbook, engine: { source: "/sheetwrite_wasm_bg.wasm" } });
 ```
+
+The components take the source as the `wasmSource` prop, and `initSheetwrite({ source })` takes it for code without a grid.
 
 A source sets only the main module. The engine also needs `families/rest.wasm` to start, and the [other formula groups](#formulas-that-load-on-demand) load from `families/<name>.wasm`, next to the package's `pkg/sheetwrite_families.js`. That file names each one with `new URL("./families/<name>.wasm", import.meta.url)`, so Vite, webpack and other bundlers that follow this pattern copy them into your build.
 
@@ -269,26 +273,34 @@ Sheetwrite has one formula engine, which `@sheetwrite/core` installs. It calcula
 To load every group up front, for example on a page that uses all of them at once, pass `preload`:
 
 ```ts compile title="Load every family with the engine"
-import { initSheetwrite } from "@sheetwrite/core";
+import { createGrid, type Workbook } from "@sheetwrite/core";
 
-await initSheetwrite({ engine: { preload: "all" } });
+declare const host: HTMLElement;
+declare const workbook: Workbook;
+
+const grid = await createGrid(host, { workbook, engine: { preload: "all" } });
 ```
 
 [Engine families](/docs/start/engine-families/) lists what each group holds, how to load one with `loadEngineFamilies`, and the add-ons that need one.
 
 ## When Sheetwrite fails to start
 
-While Sheetwrite starts, and if it fails, the components show fallback content: React takes a `fallback` prop, and Vue and Svelte take fallback content or slots. A failed start calls `onInitializationError`, or emits `initialization-error` in Vue. To try again, remount the component or pass a different `source`.
+While Sheetwrite starts, and if it fails, the components show fallback content: React takes a `fallback` prop, and Vue and Svelte take fallback content or slots. A failed start calls `onInitializationError`, or emits `initialization-error` in Vue. To try again, remount the component or pass a different `wasmSource`.
+
+Without a framework, `createGrid` rejects with the errors below, and `initSheetwrite()` does the same.
 
 ### When the browser is too old
 
-`initSheetwrite()` fails with a `SheetwriteError` whose `code` is `"unsupported-runtime"`, before it downloads the engine. Its message names the [supported versions](#supported-browsers). Trying again does not help, so ask for a newer browser:
+Starting fails with a `SheetwriteError` whose `code` is `"unsupported-runtime"`, before it downloads the engine. Its message names the [supported versions](#supported-browsers). Trying again does not help, so ask for a newer browser:
 
 ```ts compile title="Tell an old browser apart"
-import { initSheetwrite, isSheetwriteError } from "@sheetwrite/core";
+import { createGrid, isSheetwriteError, type Workbook } from "@sheetwrite/core";
+
+declare const host: HTMLElement;
+declare const workbook: Workbook;
 
 try {
-  await initSheetwrite();
+  await createGrid(host, { workbook });
 } catch (error) {
   if (!isSheetwriteError(error) || error.code !== "unsupported-runtime") throw error;
   document.body.textContent = "This page needs a newer browser.";
@@ -297,7 +309,7 @@ try {
 
 ### When the WebAssembly file does not load
 
-`initSheetwrite()` fails with a `SheetwriteError` whose `code` is `"initialization-failed"`. Its `message` is the browser's own error text, and its `cause` is the browser's error. Find that text below. The texts come from current Chrome, Edge, Firefox and Safari; other versions can word them differently.
+Starting fails with a `SheetwriteError` whose `code` is `"initialization-failed"`. Its `message` is the browser's own error text, and its `cause` is the browser's error. Find that text below. The texts come from current Chrome, Edge, Firefox and Safari; other versions can word them differently.
 
 #### The server answers 404 for the `.wasm` file
 
@@ -333,7 +345,7 @@ The browser is offline, or an extension, a proxy or a CORS rule blocks the reque
 - Firefox: `NetworkError when attempting to fetch resource.`
 - Safari: `Load failed`
 
-Find the failed request in the network panel and remove the block. A failed start can be tried again: call `initSheetwrite()` again, or remount the component.
+Find the failed request in the network panel and remove the block. A failed start can be tried again: call `createGrid` again, or remount the component.
 
 #### The server sends the wrong MIME type
 
@@ -341,6 +353,6 @@ A wrong MIME type alone does not stop the load. When the server sends the file a
 
 ## Optional features
 
-Two features are added only when you ask for them. To draw the grid in a Web Worker, import `@sheetwrite/core/worker`. To open and save Excel files, install `@sheetwrite/xlsx` and start with `initSheetwrite({ addons: [xlsxAddon()] })`; the toolbar's Excel export and the export functions need it.
+Two features are added only when you ask for them. To draw the grid in a Web Worker, import `@sheetwrite/core/worker`. To open and save Excel files, install `@sheetwrite/xlsx` and start with `engine: { addons: [xlsxAddon()] }` in `createGrid`, or with `initSheetwrite({ addons: [xlsxAddon()] })` before a component mounts or without a grid; the toolbar's Excel export and the export functions need it.
 
 <Related pages={["/docs/start/first-grid/", "/docs/frameworks/lifecycle/", "/docs/features/worker-rendering/", "/docs/import-export/xlsx-export/"]} />

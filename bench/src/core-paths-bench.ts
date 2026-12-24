@@ -393,10 +393,10 @@ interface MountedGrid {
 }
 
 /** Create a grid without built-in chrome, then tear the host down with it. */
-function mount_grid(options: GridOptions): MountedGrid {
+async function mount_grid(options: GridOptions): Promise<MountedGrid> {
   const host = document.createElement("div");
   document.body.appendChild(host);
-  const grid = createGrid(host, {
+  const grid = await createGrid(host, {
     ...options,
     config: { toolbar: false, find: false, contextMenu: false },
   });
@@ -568,11 +568,14 @@ function project_rows_into_bridge(scale: CorePathScale, plan: SamplePlan): CoreP
   );
 }
 
-function select_with_command_state(scale: CorePathScale, plan: SamplePlan): CorePathScenarioResult {
+async function select_with_command_state(
+  scale: CorePathScale,
+  plan: SamplePlan,
+): Promise<CorePathScenarioResult> {
   const handlers: GridControllerHandlers = {};
   const host = document.createElement("div");
   document.body.appendChild(host);
-  const controller = createGridController(
+  const controller = await createGridController(
     host,
     {
       workbook: workbook(scale.selectionRows * 2, number_columns(scale.selectionColumns)),
@@ -651,12 +654,12 @@ function select_with_command_state(scale: CorePathScale, plan: SamplePlan): Core
   );
 }
 
-function apply_one_block(
+async function apply_one_block(
   scale: CorePathScale,
   plan: SamplePlan,
   detailed_capture: boolean,
-): CorePathScenarioResult {
-  const mounted = mount_grid({
+): Promise<CorePathScenarioResult> {
+  const mounted = await mount_grid({
     workbook: workbook(scale.blockRows, number_columns(scale.blockColumns)),
     transactionResourceLimits: { maxEncodedBytes: BLOCK_ENCODED_BYTES },
   });
@@ -791,9 +794,12 @@ function apply_one_block(
   );
 }
 
-function queue_offline_commits(scale: CorePathScale, plan: SamplePlan): CorePathScenarioResult {
+async function queue_offline_commits(
+  scale: CorePathScale,
+  plan: SamplePlan,
+): Promise<CorePathScenarioResult> {
   const rows = Math.min(scale.offlineCommits, COMMIT_ROW_COUNT);
-  const mounted = mount_grid({ workbook: workbook(rows, number_columns(4)) });
+  const mounted = await mount_grid({ workbook: workbook(rows, number_columns(4)) });
   const { grid } = mounted;
   const snapshot: WorkbookSnapshot = {
     schemaVersion: 1,
@@ -879,9 +885,9 @@ function queue_offline_commits(scale: CorePathScale, plan: SamplePlan): CorePath
 }
 
 /** A grid whose `rows` rows hold 1 to 8 in columns A-H and their SUM in column I. */
-function mount_row_sums(rows: number): MountedGrid & { readonly columns: Column[] } {
+async function mount_row_sums(rows: number): Promise<MountedGrid & { readonly columns: Column[] }> {
   const columns = number_columns(REMOTE_NUMBER_COLUMNS + 1);
-  const mounted = mount_grid({ workbook: workbook(rows, columns) });
+  const mounted = await mount_grid({ workbook: workbook(rows, columns) });
   const values = new Array<CellScalar>(rows * columns.length).fill(null);
   const formulas: Array<[number, string]> = [];
   for (let row = 0; row < rows; row += 1) {
@@ -910,7 +916,7 @@ async function apply_remote_versions(
   plan: SamplePlan,
 ): Promise<CorePathScenarioResult> {
   const rows = scale.remoteRows;
-  const mounted = mount_row_sums(rows);
+  const mounted = await mount_row_sums(rows);
   const { grid, columns } = mounted;
   const snapshot: WorkbookSnapshot = {
     schemaVersion: 1,
@@ -970,10 +976,13 @@ async function apply_remote_versions(
  * one reader, so the transaction should cost about its cells' readers, not
  * the sheet.
  */
-function apply_scattered_edits(scale: CorePathScale, plan: SamplePlan): CorePathScenarioResult {
+async function apply_scattered_edits(
+  scale: CorePathScale,
+  plan: SamplePlan,
+): Promise<CorePathScenarioResult> {
   const rows = scale.remoteRows;
   const cells = Math.min(SCATTERED_EDIT_CELLS, rows);
-  const mounted = mount_row_sums(rows);
+  const mounted = await mount_row_sums(rows);
   const { grid } = mounted;
   // 37 is prime to the row count, so the rows of one transaction differ.
   const edited_row = (generation: number, cell: number): number => (cell * 37 + generation) % rows;
@@ -1027,7 +1036,10 @@ function apply_scattered_edits(scale: CorePathScale, plan: SamplePlan): CorePath
  * `linkCells` cached values in column A; a formula reads each value, and every
  * row of the sheet also sums its own cells, so most formulas read no link.
  */
-function refresh_external_links(scale: CorePathScale, plan: SamplePlan): CorePathScenarioResult {
+async function refresh_external_links(
+  scale: CorePathScale,
+  plan: SamplePlan,
+): Promise<CorePathScenarioResult> {
   const rows = scale.linkRows;
   const book = (link: number): string => `Book${link}.xlsx`;
   const link_value = (generation: number, link: number, row: number): number =>
@@ -1048,7 +1060,7 @@ function refresh_external_links(scale: CorePathScale, plan: SamplePlan): CorePat
       ],
     }));
   const columns = number_columns(4);
-  const mounted = mount_grid({
+  const mounted = await mount_grid({
     workbook: { ...workbook(rows, columns), externalLinks: links(0) },
     transactionResourceLimits: { maxEncodedBytes: BLOCK_ENCODED_BYTES },
   });
@@ -1239,10 +1251,10 @@ function rebase_block_across_inserts(
   );
 }
 
-function write_sparse_range_with_rules(
+async function write_sparse_range_with_rules(
   scale: CorePathScale,
   plan: SamplePlan,
-): CorePathScenarioResult {
+): Promise<CorePathScenarioResult> {
   const filled_rows = scale.sparseCells / SPARSE_COLUMNS;
   const range_rows = filled_rows * SPARSE_ROW_STRIDE;
   const rules: DataValidationRule[] = Array.from({ length: scale.validationRules }, (_, index) => ({
@@ -1255,7 +1267,7 @@ function write_sparse_range_with_rules(
     condition: { kind: "number", comparison: { operator: "between", min: 0, max: 10 } },
     policy: "reject",
   }));
-  const mounted = mount_grid({
+  const mounted = await mount_grid({
     workbook: workbook(SPARSE_RANGE_START_ROW + range_rows, number_columns(SPARSE_COLUMNS)),
     transactionResourceLimits: { maxEncodedBytes: BLOCK_ENCODED_BYTES },
   });
@@ -1387,7 +1399,10 @@ async function import_csv_text(
 
 // A repetitive 60 MiB decoded payload is valid under both restore ceilings.
 // Encoding and initial sheet construction are deliberately outside the samples.
-function restore_near_ceiling(scale: CorePathScale, plan: SamplePlan): CorePathScenarioResult {
+async function restore_near_ceiling(
+  scale: CorePathScale,
+  plan: SamplePlan,
+): Promise<CorePathScenarioResult> {
   const rows = scale === FULL_SCALE ? 4_000 : 100;
   const columns = scale === FULL_SCALE ? 1_000 : 100;
   const value = "restore-text";
@@ -1396,7 +1411,7 @@ function restore_near_ceiling(scale: CorePathScale, plan: SamplePlan): CorePathS
     colCount: columns,
     values: new Array<CellScalar>(rows * columns).fill(value),
   });
-  const mounted = mount_grid({ workbook: workbook(rows, number_columns(columns)) });
+  const mounted = await mount_grid({ workbook: workbook(rows, number_columns(columns)) });
   const samples_ms = collect(() => {
     assert_applied(mounted.grid.applyRemoteOperations([operation]).status, "restoreBlock");
   }, plan);
@@ -1417,7 +1432,10 @@ function restore_near_ceiling(scale: CorePathScale, plan: SamplePlan): CorePathS
   );
 }
 
-function undo_large_clear(scale: CorePathScale, plan: SamplePlan): CorePathScenarioResult {
+async function undo_large_clear(
+  scale: CorePathScale,
+  plan: SamplePlan,
+): Promise<CorePathScenarioResult> {
   const cell_count = scale.clearRows * scale.clearColumns;
   const data: ColumnarData = {
     rowCount: scale.clearRows,
@@ -1428,7 +1446,7 @@ function undo_large_clear(scale: CorePathScale, plan: SamplePlan): CorePathScena
       ]),
     ),
   };
-  const mounted = mount_grid({
+  const mounted = await mount_grid({
     workbook: workbook(scale.clearRows, number_columns(scale.clearColumns)),
     data,
   });
@@ -1532,7 +1550,7 @@ async function revisit_evicted_band(
     chunkRows: PAGED_CHUNK_ROWS,
     cacheBytes: PAGED_CACHE_BYTES,
   };
-  const mounted = mount_grid({
+  const mounted = await mount_grid({
     workbook: workbook(scale.pagedRows, number_columns(PAGED_COLUMNS)),
     datasource,
     datasourceStorage: storage,
@@ -1779,14 +1797,17 @@ async function load_wasm_in_fresh_node(plan: SamplePlan): Promise<CorePathScenar
  * The counter is the backing store a standalone row index keeps after its
  * first resize at this sheet size.
  */
-function resize_first_row(id: RowResizeScenarioId, plan: SamplePlan): CorePathScenarioResult {
+async function resize_first_row(
+  id: RowResizeScenarioId,
+  plan: SamplePlan,
+): Promise<CorePathScenarioResult> {
   const rows = ROW_RESIZE_ROWS[id];
   const host = document.createElement("div");
   // happy-dom has no layout: give the viewport room for the first row.
   Object.defineProperties(host, { clientWidth: { value: 800 }, clientHeight: { value: 400 } });
   document.body.appendChild(host);
   const book = workbook(rows, number_columns(2));
-  const grid = createGrid(host, {
+  const grid = await createGrid(host, {
     workbook: book,
     config: { toolbar: false, tabs: false, find: false, contextMenu: false },
   });

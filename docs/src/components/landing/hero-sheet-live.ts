@@ -7,13 +7,11 @@ import {
   type CellStyle,
   type DocumentOp,
   type Grid,
-  initSheetwrite,
   type Theme,
   type Workbook,
 } from "@sheetwrite/core";
 import { createSpreadsheetShell } from "@sheetwrite/core/shell";
 
-import { installCharts } from "../../lib/addons.js";
 import { observeSiteTheme } from "../../lib/site-theme.js";
 import { whenStylesReady } from "../../lib/styles-ready.js";
 import { siteGridTheme } from "../../showcases/site-grid-theme.js";
@@ -241,17 +239,25 @@ function follow_edits(grid: Grid, host: HTMLElement, report: (edit: HeroSheetEdi
  * Mounts the plan workbook in `host`: four regions, a revenue formula per
  * row, totals, and a column chart of the revenues. Editing a unit count or a
  * price recalculates the row, the totals and the chart, and `onEdit` hears
- * what was recalculated.
+ * what was recalculated. Rejects when `signal` gives the start up.
  */
 export async function mountHeroSheet(
   host: HTMLElement,
   onEdit: (edit: HeroSheetEdit) => void,
+  signal: AbortSignal,
 ): Promise<HeroSheetLive> {
-  await initSheetwrite();
-  await installCharts();
-  await whenStylesReady();
-  const shell = createSpreadsheetShell(host, {
-    grid: { workbook: plan_workbook(host), theme: plan_theme(host) },
+  // Dynamic: chart code stays out of the first chunk.
+  const [{ chartsAddon: charts_addon }] = await Promise.all([
+    import("@sheetwrite/charts"),
+    whenStylesReady(),
+  ]);
+  const shell = await createSpreadsheetShell(host, {
+    grid: {
+      workbook: plan_workbook(host),
+      theme: plan_theme(host),
+      engine: { addons: [charts_addon()] },
+      signal,
+    },
     toolbar: [],
   });
   const { grid } = shell;

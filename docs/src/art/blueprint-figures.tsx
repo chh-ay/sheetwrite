@@ -487,12 +487,12 @@ export function FirstGridFigure(): JSX.Element {
           lines: ["A total that updates"],
           tone: "accent",
         },
-        { title: "4 · Save, open", code: ["exportSnapshot()", "createGridFromSnapshot(…)"] },
+        { title: "4 · Save, open", code: ["exportSnapshot()", "{ snapshot }"] },
       ]}
       text={{
         title: "The four steps of a first grid",
         description:
-          "Install the packages, create the grid in a host element with createGrid, add a formula that totals a column, then save the document with exportSnapshot and open it again with createGridFromSnapshot.",
+          "Install the packages, create the grid in a host element with createGrid, add a formula that totals a column, then save the document with exportSnapshot and open it again with createGrid and its snapshot option.",
       }}
     />
   );
@@ -546,27 +546,27 @@ export function EngineFamiliesFigure(): JSX.Element {
 export function LoadOrderFigure(): JSX.Element {
   return (
     <FlowFigure
-      note="`initSheetwrite()` loads the engine once, before the first grid. Framework adapters call it on mount."
+      note="The page's first `createGrid` loads the engine; later grids use the same one. Framework adapters do this on mount."
       steps={[
         {
           title: "Install",
           code: ["@sheetwrite/core"],
         },
         {
-          title: "initSheetwrite()",
-          lines: ["Loads the engine once", "before the first grid"],
+          title: "Start",
+          code: ["createGrid(host, options)"],
+          lines: ["Loads the engine once"],
           tone: "accent",
         },
         {
-          title: "createGrid",
-          code: ["createGrid(host, options)"],
-          lines: ["Mounts the grid"],
+          title: "Grid",
+          lines: ["Values show first,", "then the promise resolves"],
         },
       ]}
       text={{
         title: "What loads when",
         description:
-          "Install @sheetwrite/core, which brings the engine, @sheetwrite/wasm. initSheetwrite() loads the engine's primary module once, before the first grid or store, and framework adapters call it on mount; each engine family loads the first time a formula needs it. Then createGrid mounts the grid. Worker rendering and XLSX stay explicit: the worker entry comes from @sheetwrite/core/worker, and XLSX needs @sheetwrite/xlsx installed with initSheetwrite({ addons: [xlsxAddon()] }).",
+          "Install @sheetwrite/core, which brings the engine, @sheetwrite/wasm. The page's first createGrid loads the engine once, and framework adapters do this on mount. The values show before the promise resolves with the grid; each engine family loads the first time a formula needs it. Worker rendering and XLSX stay explicit: the worker entry comes from @sheetwrite/core/worker, and XLSX needs @sheetwrite/xlsx, passed to createGrid as engine: { addons: [xlsxAddon()] }.",
       }}
     />
   );

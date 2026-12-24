@@ -47,6 +47,8 @@ class HostChanges {
   private readonly before: ReadonlyMap<string, string>;
   /** The attributes the grid set; undefined while the grid is being made. */
   private changed: readonly string[] | undefined;
+  /** What the grid took out of the element, such as the loading skeleton. */
+  private removed: readonly ChildNode[] | undefined;
 
   constructor(private readonly host: HTMLElement) {
     this.children = new Set(host.childNodes);
@@ -66,6 +68,11 @@ class HostChanges {
   /** The grid is made: later changes are someone else's. */
   settle(): void {
     this.changed = this.differing();
+    this.removed = this.missing();
+  }
+
+  private missing(): readonly ChildNode[] {
+    return [...this.children].filter((child) => child.parentNode !== this.host);
   }
 
   undo(): void {
@@ -74,7 +81,9 @@ class HostChanges {
       if (value === undefined) this.host.removeAttribute(name);
       else this.host.setAttribute(name, value);
     }
+    const removed = this.removed ?? this.missing();
     for (const child of [...this.host.childNodes]) if (!this.children.has(child)) child.remove();
+    this.host.prepend(...removed);
   }
 }
 

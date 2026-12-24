@@ -87,6 +87,8 @@ for (const scheme of ["light", "dark"]) {
     const shown: Record<string, string[]>[] = [];
     for (const default_color of ["#ff0000", "#0000ff"]) {
       await page.goto(PAGE);
+      // The values show before the whole grid is there, and a colour read then may be missing.
+      await expect(page.locator("html[data-started]")).toBeAttached();
       await page.evaluate((name) => {
         document.documentElement.dataset.theme = name;
       }, scheme);

@@ -10,9 +10,8 @@ import {
 } from "@docs/showcases/scenarios/formatting.js";
 import { siteGridTheme } from "@docs/showcases/site-grid-theme.js";
 import {
-  createGridFromSnapshot,
+  createGrid,
   type Grid,
-  initSheetwrite,
   type CellStyle,
   type Theme,
   type WorkbookSnapshot,
@@ -46,19 +45,24 @@ export interface FormattingBudget {
   dispose(): void;
 }
 
-/** Starts the budget in `host` with its name box and formula bar in `formulaHost`. */
+/**
+ * Starts the budget in `host` with its name box and formula bar in
+ * `formulaHost`. Rejects when `signal` gives the start up.
+ */
 export async function startFormattingBudget(
   host: HTMLElement,
   formulaHost: HTMLElement,
+  signal: AbortSignal,
 ): Promise<FormattingBudget> {
-  await initSheetwrite();
   const snapshot = createFormattingSnapshot();
   for (const sheet of snapshot.sheets) {
     fitColumnsToHost(sheet.columns, host.clientWidth, sheet.rowCount);
   }
-  const grid = createGridFromSnapshot(host, snapshot, {
+  const grid = await createGrid(host, {
+    snapshot,
     theme: theme(),
     config: { toolbar: false },
+    signal,
   });
   grid.setSelection({ kind: "range", range: FORMATTING_TARGET });
   const pieces = [createNameBox(formulaHost, grid), createFormulaBar(formulaHost, grid)];
@@ -88,11 +92,20 @@ export async function startFormattingBudget(
   };
 }
 
-/** Shows the re-imported workbook in `host`, following the site theme. */
-export function showImportedBudget(host: HTMLElement, snapshot: WorkbookSnapshot): () => void {
-  const imported = createGridFromSnapshot(host, snapshot, {
+/**
+ * Shows the re-imported workbook in `host`, following the site theme.
+ * Resolves the teardown; rejects when `signal` gives the start up.
+ */
+export async function showImportedBudget(
+  host: HTMLElement,
+  snapshot: WorkbookSnapshot,
+  signal: AbortSignal,
+): Promise<() => void> {
+  const imported = await createGrid(host, {
+    snapshot,
     theme: theme(),
     config: { toolbar: false },
+    signal,
   });
   const stop_theme = observeSiteTheme(() => imported.replaceTheme(theme()));
   return () => {

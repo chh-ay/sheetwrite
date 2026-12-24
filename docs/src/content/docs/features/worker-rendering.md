@@ -16,7 +16,7 @@ so nothing else is needed with them. To confirm that the worker started, see
 [Verify it actually started](#verify-it-actually-started).
 
 ```ts prelude="wasm" partial="requires surrounding host state" title="Partial example"
-const grid = createGrid(host, { workbook, datasource, renderer: "worker" });
+const grid = await createGrid(host, { workbook, datasource, renderer: "worker" });
 ```
 
 Pass `workerUrl` when no bundler builds the worker: you use no bundler, or
@@ -35,11 +35,9 @@ cp -r node_modules/@sheetwrite/core/dist public/sheetwrite
 ```
 
 ```ts prelude="wasm" partial="requires surrounding host state" title="Partial example"
-import { createGrid, initSheetwrite } from "@sheetwrite/core";
+import { createGrid } from "@sheetwrite/core";
 
-await initSheetwrite();
-
-const grid = createGrid(host, {
+const grid = await createGrid(host, {
   workbook,
   datasource,
   renderer: "worker",

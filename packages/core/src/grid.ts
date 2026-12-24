@@ -577,7 +577,10 @@ export function areAddonsInstalled(): boolean {
 }
 
 /**
- * Load the WASM engine and install add-ons before `createGrid`. Every
+ * Load the whole WASM engine and install add-ons, for code that uses the
+ * engine without a grid, such as stores, CSV, XLSX and formulas. A page that
+ * only shows a grid doesn't need it: {@link createGrid} starts the engine
+ * itself and shows the values before all of it is there. Every
  * function and pivot table computes; a family of functions loads when a
  * formula first needs it, unless `engine.preload` names it.
  *
@@ -623,10 +626,10 @@ async function prepare_page(
 }
 
 /**
- * Whether `initSheetwrite` has completed — the single readiness source.
+ * Whether all of the engine is loaded, through `initSheetwrite` or a grid.
  *
- * @returns `true` once the engine has loaded, so `createGrid` will not throw
- *   for a missing engine; add-ons may still be installing.
+ * @returns `true` once any call into the engine can be made; add-ons may
+ *   still be installing.
  */
 export function isSheetwriteReady(): boolean {
   return isEngineComplete();

@@ -26,6 +26,7 @@ import {
   type RuntimeResourceSnapshot,
   type Selection,
 } from "@sheetwrite/core";
+import type { GridController } from "@sheetwrite/core/adapter";
 import { createEffect, createSignal, on, onCleanup } from "solid-js";
 
 /*
@@ -250,8 +251,9 @@ export function mountWorkbench(host: HTMLElement, whenNear: (start: () => void) 
   createEffect(
     on([near, renderer, evictionStress], ([is_near, mode, stressed]) => {
       if (!is_near) return;
-      let disposed = false;
-      let created: Grid | null = null;
+      const removal = new AbortController();
+      let created: GridController | null = null;
+      let fallback: string | null = null;
       const unsubscribes: Array<() => void> = [];
       // Flights fire a scroll event and several tile updates every frame. Each
       // readout redraws at once when idle and at most ten times a second during
@@ -273,18 +275,20 @@ export function mountWorkbench(host: HTMLElement, whenNear: (start: () => void) 
             overscan: stressed ? 0 : SCALE_OVERSCAN,
             onTelemetry: (update) => telemetry_updates.push(update),
             visibleRows: () => visible_now,
+            onRendererFallback: ({ error }) => {
+              fallback = errorText(error);
+              setRendererState({ requested: mode, active: "canvas", fallback });
+            },
+            signal: removal.signal,
           });
         })
-        .then((next) => {
-          if (disposed) {
-            next.destroy();
-            return;
-          }
-          created = next;
+        .then((controller) => {
+          created = controller;
+          const next = controller.grid;
           mounted_grid = next;
           window.__sheetwriteScaleGrid = next;
           next.setZoom(zoom_now);
-          setRendererState({ requested: mode, active: next.rendererKind(), fallback: null });
+          setRendererState({ requested: mode, active: next.rendererKind(), fallback });
           setSelection(selection_a1(next.getSelection()));
           set_selected_address(
             selected_cell_address(next.getSelection()) ?? { sheet: FEED_SHEET, row: 0, col: 0 },
@@ -323,13 +327,6 @@ export function mountWorkbench(host: HTMLElement, whenNear: (start: () => void) 
                 `${cellA1(addr.row, addr.col)} committed through the Grid; its sparse dirty value is outside the clean-tile eviction budget.`,
               );
             }),
-            next.on("renderer-fallback", ({ error }) => {
-              setRendererState({
-                requested: "worker",
-                active: next.rendererKind(),
-                fallback: errorText(error),
-              });
-            }),
             next.on("datasource-error", ({ error }) => {
               setStatus(`Datasource error: ${error.message}`);
             }),
@@ -342,18 +339,16 @@ export function mountWorkbench(host: HTMLElement, whenNear: (start: () => void) 
           );
         })
         .catch((error: unknown) => {
-          if (disposed) return;
+          if (removal.signal.aborted) return;
           setGridState("error");
           setStatus(`Grid failed to start: ${errorText(error)}`);
         });
 
       onCleanup(() => {
-        disposed = true;
+        removal.abort();
         for (const unsubscribe of unsubscribes) unsubscribe();
-        if (mounted_grid === created) {
-          mounted_grid = null;
-          delete window.__sheetwriteScaleGrid;
-        }
+        mounted_grid = null;
+        delete window.__sheetwriteScaleGrid;
         created?.destroy();
       });
     }),

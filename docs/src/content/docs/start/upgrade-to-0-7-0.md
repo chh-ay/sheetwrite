@@ -135,17 +135,11 @@ await revisions.restore(latest.version, crypto.randomUUID());
 
 After:
 
-```ts compile title="List, preview and restore a version"
-import { createGridFromSnapshot, type Grid } from "@sheetwrite/core";
-import type { SyncCoordinator } from "@sheetwrite/core/sync";
-import { HistoryArchive, type HistoryStorageAdapter } from "@sheetwrite/core/history";
+```js partial="0.7 and 0.8 code; 0.9.0 has no createGridFromSnapshot" title="List, preview and restore a version"
+import { createGridFromSnapshot } from "@sheetwrite/core";
+import { HistoryArchive } from "@sheetwrite/core/history";
 
-export async function restoreLatest(
-  grid: Grid,
-  sync: SyncCoordinator,
-  storage: HistoryStorageAdapter,
-  previewHost: HTMLElement,
-) {
+export async function restoreLatest(grid, sync, storage, previewHost) {
   const archive = await HistoryArchive.open({ documentId: "workbook-42", storage });
   const page = await archive.listVersions({ maxEntries: 20 });
   const latest = page.versions[0];

@@ -75,8 +75,8 @@ module: { rules: [{ test: /\.wasm$/, type: "asset/resource" }] },
 
 `engineDownloadScript(address)` returns the text of the script. Put it into a `<script>` in the
 page's `<head>`, before stylesheets and other scripts. The address must be the one your app loads the
-engine from: your bundler's address of `@sheetwrite/wasm/engine.wasm`, or the `source` you pass to
-`initSheetwrite()`. It may redirect.
+engine from: your bundler's address of `@sheetwrite/wasm/engine.wasm`, or the `engine.source` you
+pass to `createGrid`. It may redirect.
 
 Bun and esbuild leave the engine's address as it is, so you copy `sheetwrite_wasm_bg.wasm` and the
 folder `families` beside your bundle. The engine doesn't start without `families/rest.wasm`. The

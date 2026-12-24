@@ -491,7 +491,8 @@ function Landing() {
                 <pre class="sw-lp-engines__code">
                   <code>
                     <span class="sw-code-keyword">await</span>{" "}
-                    <span class="sw-code-function">initSheetwrite</span>();
+                    <span class="sw-code-function">createGrid</span>
+                    {"(host, { workbook });"}
                   </code>
                 </pre>
               </article>
@@ -516,8 +517,8 @@ function Landing() {
                 <pre class="sw-lp-engines__code">
                   <code>
                     <span class="sw-code-keyword">await</span>{" "}
-                    <span class="sw-code-function">initSheetwrite</span>
-                    {'({ engine: { preload: "all" } });'}
+                    <span class="sw-code-function">createGrid</span>
+                    {'(host, { workbook, engine: { preload: "all" } });'}
                   </code>
                 </pre>
               </article>

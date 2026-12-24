@@ -241,9 +241,9 @@ class SheetwriteAdapter implements RenderBenchDiagnosticAdapter {
     };
   }
 
-  mount(host: HTMLElement): void {
+  async mount(host: HTMLElement): Promise<void> {
     this.host = host;
-    this.grid = createGrid(host, {
+    this.grid = await createGrid(host, {
       workbook: make_workbook(this.initialRowCount),
       data: { ...this.data, columnTypes: COLUMN_TYPES },
     });
@@ -1250,7 +1250,7 @@ async function run(configuration: PageConfiguration): Promise<void> {
       : new HandsontableAdapter(dataset);
   window.__benchStage = "mount";
   set_status(`mounting ${configuration.engine}`);
-  adapter.mount(host);
+  await adapter.mount(host);
   await settle();
 
   let output: BrowserCombinationResult = {
@@ -1299,7 +1299,7 @@ async function run(configuration: PageConfiguration): Promise<void> {
         configuration.engine === "sheetwrite"
           ? new SheetwriteAdapter(dataset, configuration.windowTransferDiagnostic)
           : new HandsontableAdapter(dataset);
-      adapter.mount(host);
+      await adapter.mount(host);
       await settle();
     }
   }

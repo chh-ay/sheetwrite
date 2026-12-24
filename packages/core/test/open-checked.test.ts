@@ -77,7 +77,7 @@ const HOST_LOADS: readonly [string, (input: WorkbookSnapshot) => Promise<unknown
   ],
   ["grid.importWorkbook", (input) => grid.importWorkbook(input).catch((error: unknown) => error)],
   [
-    "createGridFromSnapshot",
+    "createGrid with a snapshot",
     async (input) => {
       const other_host = document.createElement("div");
       try {

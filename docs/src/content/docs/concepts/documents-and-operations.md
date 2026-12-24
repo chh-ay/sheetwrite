@@ -59,7 +59,7 @@ the same blocks for the same workbook every time.
 
 ```ts prelude="collaboration" partial="requires surrounding host state" title="Partial example"
 const saved = await adapter.load(documentId, signal);
-const grid = createGridFromSnapshot(host, saved);
+const grid = await createGrid(host, { snapshot: saved });
 const sync = new SyncCoordinator(grid, adapter, {
   documentId,
   serverVersion: saved.version ?? 0,
