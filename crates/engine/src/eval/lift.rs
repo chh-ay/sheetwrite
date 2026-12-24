@@ -12,6 +12,7 @@ use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value};
 
 use super::analysis::lambda::{call_produces_array, parameter_reference};
+use super::analysis::{FORECAST_ID, FORECAST_LINEAR_ID, INTERCEPT_ID, SLOPE_ID};
 use super::argument::{Argument, Reference};
 use super::array::{ast_produces_array, call_shape, xlookup_returns_array, Shapes};
 use super::branches::{branches_are_lifted, returnable_arguments};
@@ -24,6 +25,7 @@ use super::range_view::ValueRows;
 use super::reference::{is_runtime_reference, is_single_cell};
 use super::shape::Extent;
 use super::shape::SizeBound;
+use super::value::number_from_value;
 use super::{EvalAt, EvalPass, FORMULA_RECURSION_LIMIT};
 
 /// The first of the two bits that stand for every later argument, one for the
@@ -316,6 +318,22 @@ struct SharedArguments<'a> {
     source_error: Option<FormulaError>,
 }
 
+/// The line that `FORECAST` reads a value from.
+struct KnownLine {
+    intercept: FormulaResult<f64>,
+    slope: FormulaResult<f64>,
+}
+
+impl KnownLine {
+    /// The same steps as in one `FORECAST`, so the result is the same to the last bit.
+    fn at(&self, x_value: f64) -> Value {
+        let result = self
+            .intercept
+            .and_then(|start| self.slope.map(|slope| start + slope * x_value));
+        result.map_or_else(Value::Error, Value::number)
+    }
+}
+
 /// What the calls of all elements have cost so far.
 struct ElementSteps {
     /// The cells of the shared arrays, which each call copies.
@@ -548,7 +566,12 @@ impl CellStore {
             Repeats::Once
         };
         let size = Extent { rows, columns };
+        let line = self.known_line(func, &shared.arguments, size, at, pass);
         let result = calculate_elements(&sources, size, repeats, &mut |elements| {
+            if let (Some(known), Value::Number(x_value)) = (&line, elements.value(0)) {
+                return Ok(known.at(x_value));
+            }
+
             let element = element_args(&shared.arguments, &operands, |index| elements.value(index));
             let value = match &source {
                 Some(listed) => listed
@@ -567,6 +590,37 @@ impl CellStore {
         })?;
 
         Ok(result.into())
+    }
+
+    /// The line through the known values of `FORECAST`, which all elements of a
+    /// list share. `None` for other functions and where it saves nothing.
+    fn known_line(
+        &self,
+        func: Func,
+        arguments: &[Ast],
+        size: Extent,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Option<KnownLine> {
+        let Func::Analysis(FORECAST_ID | FORECAST_LINEAR_ID) = func else {
+            return None;
+        };
+        let [_, known_y, known_x] = arguments else {
+            return None;
+        };
+        if size.cells() <= 2 {
+            return None;
+        }
+
+        let mut part = |id: u16| {
+            let known = Box::new([known_y.clone(), known_x.clone()]);
+            let call = Ast::call(Func::Analysis(id), known);
+            number_from_value(&self.eval_ast(&call, at.sheet, pass, at.depth + 1))
+        };
+        Some(KnownLine {
+            intercept: part(INTERCEPT_ID),
+            slope: part(SLOPE_ID),
+        })
     }
 
     /// The call for one element, its cost added to `steps`.
