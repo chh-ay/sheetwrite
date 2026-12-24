@@ -213,3 +213,6 @@ export interface Renderer {
   trimMemory?(): void;
   destroy(): void;
 }
+
+/** Header semantics used by the retained canvas and accessibility mirror. */
+export type GridPresentation = "spreadsheet" | "data-grid";

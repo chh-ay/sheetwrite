@@ -15,9 +15,9 @@ import { Scope } from "../scope.js";
 import { changesSheetTabs, insertSheet, sheetTabActions } from "../sheet-commands.js";
 import type { SheetTabs } from "../sheet-tabs.js";
 import type { Selection, SheetId } from "../types/coordinates.js";
+import type { CreateGridOptions } from "../types/grid-start.js";
 import type {
   CommandFlags,
-  CreateGridOptions,
   Grid,
   GridConfig,
   IconOverrides,

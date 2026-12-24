@@ -13,6 +13,7 @@ export type * from "./types/document.js";
 export type * from "./types/external-link.js";
 export type * from "./types/formula-suggestion.js";
 export type * from "./types/grid.js";
+export type * from "./types/grid-start.js";
 export type * from "./types/notice.js";
 export type * from "./types/picture.js";
 export type * from "./types/pivot.js";

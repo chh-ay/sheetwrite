@@ -75,6 +75,7 @@ import {
 } from "./document-protocol.js";
 import { DomOverlay } from "./dom-overlay.js";
 import { h } from "./dom.js";
+import { recordEvents, type GridListeners } from "./early-events.js";
 import { type EditDraftSink, registerEditDraft } from "./edit-draft.js";
 import {
   engineFailedError,
@@ -269,7 +270,6 @@ import type {
   GridEvents,
   GridOptions,
   GridPanel,
-  GridPresentation,
   InsertPictureOptions,
   InsertPictureResult,
   ReplacePreview,
@@ -283,7 +283,13 @@ import type {
 import type { Notice, NoticeOptions, ProgressOptions, ProgressTask } from "./types/notice.js";
 import type { PictureRef, SheetPicture } from "./types/picture.js";
 import type { PivotDefinition, PivotResultView, PivotSourceField } from "./types/pivot.js";
-import type { CellRenderer, FilterHeaderSpan, Renderer, Theme } from "./types/render.js";
+import type {
+  CellRenderer,
+  FilterHeaderSpan,
+  GridPresentation,
+  Renderer,
+  Theme,
+} from "./types/render.js";
 import type { SheetSlicer } from "./types/slicer.js";
 import type { Store, VisibleWindowView } from "./types/store.js";
 import type { WorkbookTable } from "./types/table.js";
@@ -846,7 +852,7 @@ export class GridImpl implements Grid {
    */
   private hidden_active: CellAddress | null = null;
 
-  private readonly listeners: { [K in keyof GridEvents]: Set<(e: GridEvents[K]) => void> } = {
+  private readonly listeners: GridListeners = {
     change: new Set(),
     selection: new Set(),
     scroll: new Set(),
@@ -6482,35 +6488,9 @@ export class GridImpl implements Grid {
     return () => this.listeners[evt].delete(fn);
   }
 
-  /**
-   * Keeps every event from now on, while the app can't listen yet, except the
-   * command state, which is only worked out for a listener. The result stops
-   * it and returns what sends the kept events to the listeners of that time.
-   */
+  /** Keeps every event from now on, while the app can't listen yet; see {@link recordEvents}. */
   recordEvents(): () => () => void {
-    const kept: (() => void)[] = [];
-    const record = <E extends keyof GridEvents>(evt: E): (() => void) =>
-      this.on(evt, (event) => {
-        kept.push(() => {
-          for (const listener of this.listeners[evt]) {
-            try {
-              listener(event);
-            } catch (error) {
-              // One listener that throws must not cost the app the later events.
-              reportError(error);
-            }
-          }
-        });
-      });
-    const names = Object.keys(this.listeners) as (keyof GridEvents)[];
-    const stops = names.filter((name) => name !== "command-state-change").map(record);
-
-    return () => {
-      for (const stop of stops) stop();
-      return () => {
-        for (const send of kept.splice(0)) send();
-      };
-    };
+    return recordEvents(this.listeners);
   }
 
   refresh(): void {

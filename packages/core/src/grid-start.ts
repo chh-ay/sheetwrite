@@ -18,7 +18,8 @@ import {
 } from "./grid.js";
 import { gridFromSnapshot } from "./persistence.js";
 import { isStore } from "./store/engine-registry.js";
-import type { CreateGridOptions, Grid } from "./types/grid.js";
+import type { CreateGridOptions } from "./types/grid-start.js";
+import type { Grid } from "./types/grid.js";
 
 /** The first picture normally takes a few milliseconds; a worker that is slow to start holds up nothing. */
 const FIRST_PICTURE_LIMIT_MS = 1_000;

@@ -1,7 +1,7 @@
 // Grid configuration, events, actions, search, and imperative API contracts.
 // No runtime values live here.
 
-import type { EngineFamily, EngineOptions, EngineSource } from "../engine.js";
+import type { EngineFamily } from "../engine.js";
 import type { SheetwriteError } from "../errors.js";
 import type { ResolvedHyperlinkTarget } from "../hyperlink.js";
 import type { IconName } from "../icons/icon-names.js";
@@ -11,8 +11,7 @@ import type {
   RuntimeResourcePhase,
   RuntimeResourceSnapshot,
 } from "../resource-accounting.js";
-import type { SnapshotResourceLimits } from "../snapshot-limits.js";
-import type { SheetwriteAddon } from "./addon.js";
+import type { SheetwriteAddonSettings } from "./addon.js";
 import type {
   CellAlign,
   CellHyperlink,
@@ -67,7 +66,7 @@ import type {
 import type { PictureRef, SheetPicture } from "./picture.js";
 import type { PivotDefinition, PivotResultView, PivotSourceField } from "./pivot.js";
 import type { Problem } from "./problem.js";
-import type { CellRenderer, Theme } from "./render.js";
+import type { CellRenderer, GridPresentation, Theme } from "./render.js";
 import type { SheetSlicer } from "./slicer.js";
 import type { Store } from "./store.js";
 import type {
@@ -277,9 +276,6 @@ export interface PasteSpecialOptions {
   /** Open Excel's Paste Special dialog (Ctrl+Alt+V) and paste what the user chooses there. */
   ask?: boolean;
 }
-
-/** Header semantics used by the retained canvas and accessibility mirror. */
-export type GridPresentation = "spreadsheet" | "data-grid";
 
 /** The commands the toolbar and context menu run; also exposed as `Grid.actions`. */
 export interface GridActions {
@@ -1166,9 +1162,6 @@ export interface GridConfig {
   customLists?: readonly (readonly string[])[];
 }
 
-/** Per-grid add-on settings, keyed by add-on name. */
-export type SheetwriteAddonSettings = Readonly<Record<string, unknown>>;
-
 /**
  * Workbook, data, rendering, policy, and built-in UI options used to create a Grid.
  *
@@ -1199,52 +1192,6 @@ export interface GridOptions extends GridSettings {
   /** Eager column-major values loaded into `workbook.activeSheet`; use instead of `datasource`. */
   data?: ColumnarData;
 }
-
-/** What {@link createGrid} loads before the grid: the engine and the page's add-ons. */
-export interface GridEngineOptions {
-  /** WASM location or bytes for bundlers that miss the asset, or the whole engine compiled. */
-  source?: EngineSource;
-  /** Engine families to load before the grid shows, or `"all"`; the others load when needed. */
-  preload?: EngineOptions["preload"];
-  /**
-   * Add-ons to install, in this order. They are installed once per page: a
-   * name that is installed already is kept.
-   */
-  addons?: readonly SheetwriteAddon[];
-}
-
-/** How {@link createGrid} starts, beside what the grid shows. */
-export interface GridStartOptions {
-  /** The engine and add-ons of the page. Only the first grid of a page starts them. */
-  engine?: GridEngineOptions;
-  /**
-   * Gives up the start, for example when the component goes away while the
-   * engine loads. The promise then rejects with the signal's reason, and the
-   * element is as it was. Without effect once the grid is there.
-   */
-  signal?: AbortSignal;
-}
-
-/**
- * Everything {@link createGrid} takes: a workbook with its data, or a saved
- * document as `snapshot`, never both.
- */
-export type CreateGridOptions = GridStartOptions &
-  (
-    | (GridOptions & { snapshot?: undefined; snapshotResourceLimits?: undefined })
-    | (GridSettings & {
-        /**
-         * A saved `WorkbookSnapshot`, as `Grid.exportSnapshot` or
-         * `fromXlsxWorkbook` returns it. It is checked first: a broken one
-         * rejects with a `PersistenceError` whose code is `invalid-snapshot`.
-         */
-        snapshot: object;
-        /** Overrides the limits for reading this snapshot. */
-        snapshotResourceLimits?: Partial<SnapshotResourceLimits>;
-        workbook?: undefined;
-        data?: undefined;
-      })
-  );
 
 /** The settings of a grid, whatever it shows. */
 export interface GridSettings {

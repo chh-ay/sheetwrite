@@ -60,6 +60,18 @@ const EVERYDAY_FORMULAS = [
   "=SUMPRODUCT(B1:B50,C1:C50)",
 ].map((src, row): [number, number, string] => [row, 4, src]);
 
+const FORMULAS_OVER_RANGES = [
+  '=SUMPRODUCT((LEFT(A2:A100,3)="Pen")*B2:B100)',
+  '=SUMPRODUCT((A2:A100="Pen 1")*1,C2:C100)',
+  "=SUM((B2:B100>0)*C2:C100)",
+  "=SUM(IF(B2:B100>0,C2:C100,0))",
+  "=INDEX(C2:C100,MATCH(1,(B2:B100>0)*(C2:C100>5000),0))",
+  "=SUM(COUNTIF(B:B,{-2,0.5}))",
+  "=SUM({1,2,3})",
+  "=SUM(LEN(A2:A100))",
+  "=MAX(ABS(B2:B100))",
+].map((src, row): [number, number, string] => [row, 4, src]);
+
 /** Opens `content` in a grid that fills the page, and waits until it stands still. */
 async function open_sheet(page: Page, content: SheetToOpen): Promise<void> {
   const input = { ...content, address: CORE };
@@ -239,6 +251,11 @@ export const ENGINE_JOBS: Readonly<Record<string, Job>> = {
 
   async "everyday formulas"(page) {
     await open_sheet(page, { columns: WITH_FORMULA_COLUMN, formulas: EVERYDAY_FORMULAS });
+    await look_around(page);
+  },
+
+  async "formulas over ranges"(page) {
+    await open_sheet(page, { columns: WITH_FORMULA_COLUMN, formulas: FORMULAS_OVER_RANGES });
     await look_around(page);
   },
 

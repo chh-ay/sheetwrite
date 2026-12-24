@@ -1,7 +1,8 @@
 import { buildGrid, startGrid } from "./grid-start.js";
 import type { RowBridge, RowBridgeHandler, RowBridgeId } from "./row-bridge.js";
 import type { Selection } from "./types/coordinates.js";
-import type { CreateGridOptions, Grid, GridConfig, GridEvents, GridOptions } from "./types/grid.js";
+import type { CreateGridOptions } from "./types/grid-start.js";
+import type { Grid, GridConfig, GridEvents, GridOptions } from "./types/grid.js";
 import type { Theme } from "./types/render.js";
 import type { ChangeEvent } from "./types/transaction.js";
 
