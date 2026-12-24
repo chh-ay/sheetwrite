@@ -434,6 +434,8 @@ mod carried_tests;
 #[cfg(test)]
 mod exact_tests;
 #[cfg(test)]
+mod random_tables_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod with_objects_tests;
