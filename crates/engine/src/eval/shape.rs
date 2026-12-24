@@ -142,7 +142,7 @@ impl SizeBound {
             Bound::AtMost(extent) => derive(extent).or_smaller(),
             Bound::Unknown | Bound::TooLarge => return self,
         };
-        let derived = if self.is_past_sheet {
+        let told = if self.is_past_sheet {
             Self {
                 is_past_sheet: true,
                 ..derived.or_unknown()
@@ -153,7 +153,7 @@ impl SizeBound {
 
         Self {
             can_be_smaller: self.can_be_smaller || derived.can_be_smaller,
-            ..derived
+            ..told
         }
     }
 
