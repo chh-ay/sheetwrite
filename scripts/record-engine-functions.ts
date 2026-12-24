@@ -4,7 +4,7 @@
 //
 //   bun run record:engine
 //
-// Needs the built engine and core. Run it after a change that makes everyday work use new engine
+// Needs the engine and core built from the same commit (`bun run build:packages`). Run it after a change that makes everyday work use new engine
 // code; until then that code is in the second file, which only costs time at the start.
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -133,7 +133,14 @@ try {
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto(server.url.href);
-    await run(page);
+    try {
+      await run(page);
+    } catch (error) {
+      throw new Error(
+        `The job "${name}" failed. Are the engine and core built from the same commit? Build both: bun run build:packages`,
+        { cause: error },
+      );
+    }
 
     const profiles = await read_profiles(page);
     const ran = functions.filter((_, index) => profiles.some((profile) => profile[index]));

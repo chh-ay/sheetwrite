@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type * as WasmModule from "../../packages/wasm/pkg/sheetwrite_wasm.js";
+import type * as WasmModule from "../../packages/wasm/loader.js";
 
 const root = resolve(import.meta.dir, "../..");
 const candidateCommit = Bun.env.CANDIDATE_COMMIT;
@@ -39,8 +39,8 @@ type ResourceStore = Store & {
 const modules = {} as Record<Side, Wasm>;
 for (const side of Object.keys(sides) as Side[]) {
   const pkg = resolve(root, sides[side].pkg);
-  const wasm = (await import(`${pkg}/sheetwrite_wasm.js`)) as Wasm;
-  wasm.initSync({ module: readFileSync(`${pkg}/sheetwrite_wasm_bg.wasm`) });
+  const wasm = (await import(resolve(pkg, "../loader-node.mjs"))) as Wasm;
+  await wasm.load();
   modules[side] = wasm;
 }
 function retained(store: ResourceStore): number | null {

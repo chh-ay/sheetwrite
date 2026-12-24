@@ -8,9 +8,6 @@ export type { InitInput } from "./pkg/sheetwrite_wasm.js";
 /** Raw module output of initialization, used by the loader: the generated wasm-bindgen exports and the linear memory, not API to call. */
 export type { InitOutput } from "./pkg/sheetwrite_wasm.js";
 
-/** Sources accepted by synchronous initialization: raw module bytes or a precompiled `WebAssembly.Module`. */
-export type { SyncInitInput } from "./pkg/sheetwrite_wasm.js";
-
 /**
  * Initialize the WASM module. Idempotent and re-entrant: concurrent
  * same-source callers share one in-flight init; a concurrent different-source
@@ -108,12 +105,16 @@ export declare function createEngine(
 ): Promise<EngineInstance>;
 
 /**
- * `createEngine` with the compiled primary of a running engine, without waiting.
+ * `createEngine` with a compiled engine, without waiting.
  *
- * @param module - The running engine's `getModule()`.
+ * @param source - The whole engine compiled, such as `engineModules`, which
+ *   needs no `load` before. Or a running engine's `getModule()`: that is only
+ *   the first file, so a browser throws unless an engine was loaded before.
  * @returns The new engine, with its own memory; `retire()` releases it.
  */
-export declare function createEngineFromModule(module: WebAssembly.Module): EngineInstance;
+export declare function createEngineFromModule(
+  source: EngineModules | WebAssembly.Module,
+): EngineInstance;
 
 /**
  * A family of engine functions in its own module, loaded when a formula
