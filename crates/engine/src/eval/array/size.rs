@@ -171,7 +171,7 @@ impl CellStore {
             covered = covered.covering(bound);
         }
 
-        covered
+        covered.unless_argument_fails()
     }
 
     #[expect(

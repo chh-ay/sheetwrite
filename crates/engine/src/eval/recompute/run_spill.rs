@@ -4,6 +4,7 @@
 use super::waves::{spill_cells, PendingAnchor};
 use super::CIRCULAR_MARK;
 use crate::convert::usize_from_u32;
+use crate::eval::cells::CellsInOrder;
 use crate::eval::info::reads_own_value;
 use crate::eval::matrix::{count_cells_built, SPILL_MAX_CELLS, SPILL_MAX_COLS};
 use crate::eval::place::FormulaOriginGuard;
@@ -160,17 +161,17 @@ impl CellStore {
         // The formula read a cell on a loop. As in Excel, that comes before cells
         // that block the spill.
         let circular = Value::Error(FormulaError::Circular);
-        result.and_then(|matrix| {
-            if matrix
-                .written_out()
-                .into_iter()
-                .any(|value| value == circular)
-            {
-                Err(FormulaError::Circular)
-            } else {
-                Ok(matrix)
-            }
-        })
+        let matrix = result?;
+        if matrix.cells().has_errors() {
+            matrix.try_each(&mut |value| {
+                if value == circular {
+                    Err(FormulaError::Circular)
+                } else {
+                    Ok(())
+                }
+            })?;
+        }
+        Ok(matrix)
     }
 
     /// The matrix the `anchor`'s formula `ast` evaluates to, charged to the
@@ -395,7 +396,13 @@ impl CellStore {
         }
 
         let strings = &mut self.strings;
-        let value_at = |offset: usize| spilled_slot(strings, &matrix.value_at(offset));
+        let columns = matrix.columns;
+        // `install` and `reinstall` ask for the cells row by row.
+        let mut cells = CellsInOrder::of(matrix.cells());
+        let value_at = |offset: usize| {
+            let (row, column) = (offset.div_euclid(columns), offset % columns);
+            cells.spilled_slot(row, column, strings)
+        };
         let vacated = &waves.vacated_spill;
         let changed = if vacated.owned_cells() == 0 {
             data.spill.install(range, &mut data.cells, value_at)

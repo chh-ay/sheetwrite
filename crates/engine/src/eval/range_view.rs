@@ -1052,7 +1052,12 @@ impl ValueRows {
         let mut bytes = (written * base.columns)
             .checked_mul(size_of::<Value>())
             .ok_or(FormulaError::Num)?;
-        for row in 0..written {
+        let has_texts = match &base.values {
+            BaseValues::Computed(matrix) => matrix.cells().text_bytes() > 0,
+            BaseValues::Shared(_) => true,
+        };
+        let counted = if has_texts { written } else { 0 };
+        for row in 0..counted {
             let texts: usize = reader.row(row).map(|value| text_length(&value)).sum();
             bytes = bytes.checked_add(texts).ok_or(FormulaError::Num)?;
         }

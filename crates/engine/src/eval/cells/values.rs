@@ -1,12 +1,97 @@
-use crate::types::{FormulaResult, Value};
+use std::ops::Range;
 
-use super::{Cells, Rows, RowsOfColumn};
+use crate::cells::{encode_str_id, RawCells};
+use crate::types::{FormulaResult, StringStorage, Value, KIND_ERROR, KIND_NUMBER, KIND_STRING};
+
+use super::super::spilled_slot;
+use super::{Cells, ColumnRows, Rows, RowsOfColumn};
 
 /// What a function does with each value of an array. It is called through a
 /// pointer, so that the walk through the array is compiled once.
 pub(in crate::eval) type EachValue<'f> = dyn FnMut(Value) -> FormulaResult<()> + 'f;
 
+/// Reads an array whose cells are asked for row by row. It keeps the rows that
+/// it is in, so that a cell costs no search for its place.
+pub(in crate::eval) struct CellsInOrder<'c> {
+    cells: &'c Cells<'c>,
+    rows: Range<usize>,
+    columns: Vec<RowsOfColumn<'c>>,
+}
+
+impl<'c> CellsInOrder<'c> {
+    pub(in crate::eval) const fn of(cells: &'c Cells<'c>) -> Self {
+        Self {
+            cells,
+            rows: 0..0,
+            columns: Vec::new(),
+        }
+    }
+
+    /// [`spilled_slot`] of a cell. A number is stored as the array holds it, and
+    /// a text goes to `strings` without a copy.
+    #[inline]
+    pub(in crate::eval) fn spilled_slot(
+        &mut self,
+        row: usize,
+        column: usize,
+        strings: &mut StringStorage,
+    ) -> (u8, u64) {
+        if !self.rows.contains(&row) {
+            self.enter(row);
+        }
+
+        let rows = self.columns[column];
+        let index = row - self.rows.start;
+        if let RowsOfColumn::Cells(ColumnRows::Each(values)) = rows {
+            let (kind, payload) = values.cell(index);
+            if kind == KIND_NUMBER && f64::from_bits(payload).is_finite() {
+                return (kind, payload);
+            }
+            if let Some(text) = (kind == KIND_STRING)
+                .then(|| values.text(payload))
+                .flatten()
+            {
+                return (kind, encode_str_id(strings.intern(text)));
+            }
+        }
+        spilled_slot(strings, &rows.value(index))
+    }
+
+    #[inline(never)]
+    fn enter(&mut self, row: usize) {
+        let run = self.cells.run_from(row);
+        self.rows = run.first..run.first + run.count;
+        self.columns.clear();
+        self.columns
+            .extend((0..self.cells.size.columns).map(|index| run.rows.column(index)));
+    }
+}
+
 impl Cells<'_> {
+    /// Whether any value is an error, found without copying one.
+    pub(in crate::eval) fn has_errors(&self) -> bool {
+        let is_error = |value: &Value| matches!(value, Value::Error(_));
+        if let Some(values) = self.short_values() {
+            return values.iter().any(is_error);
+        }
+
+        let in_column = |rows: RowsOfColumn<'_>| match rows {
+            RowsOfColumn::Counting(_) => false,
+            RowsOfColumn::Cells(ColumnRows::Same(value)) => is_error(value),
+            RowsOfColumn::Cells(ColumnRows::Each(values)) => {
+                let RawCells { kinds, payloads } = values.raw();
+                kinds.iter().zip(payloads).any(|(&kind, &payload)| {
+                    kind == KIND_ERROR
+                        || (kind == KIND_NUMBER && !f64::from_bits(payload).is_finite())
+                })
+            }
+        };
+        self.runs().any(|run| {
+            let differing = run.rows.distinct_columns().min(self.size.columns);
+            (0..differing).any(|index| in_column(run.rows.column(index)))
+        })
+    }
+
     /// Every value, row by row, the repeated ones each time. Only for what needs
     /// all of them at once; [`Self::try_each`] and [`Self::runs`] copy none.
     pub(in crate::eval) fn written_out(&self) -> Vec<Value> {

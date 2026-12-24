@@ -75,7 +75,8 @@ pub(super) fn binary<Right: std::borrow::Borrow<Value>>(
     arithmetic(op, left, right)
 }
 
-#[inline]
+/// Always inlined, so that a loop over numbers asks once which operator it is.
+#[inline(always)]
 fn arithmetic(op: Op, left: f64, right: f64) -> Value {
     match op {
         Op::Add => Value::number(left + right),

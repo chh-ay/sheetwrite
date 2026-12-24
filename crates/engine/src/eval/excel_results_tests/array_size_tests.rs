@@ -204,6 +204,11 @@ fn an_error_in_an_argument_comes_before_a_spill_past_the_last_column() {
         ("=SEQUENCE(1,20000,NA())", 1, &["#N/A"]),
         ("=SEQUENCE(1,20000,\"a\")", 1, &["#VALUE!"]),
         ("=IFERROR(SEQUENCE(1,20000,NA()),5)", 1, &["5"]),
+        // The formula tells three cells, but the failed argument is one value.
+        ("=IFERROR(SEQUENCE(3,1,NA()),5)", 1, &["5", ""]),
+        ("=IF(SEQUENCE(3,1,NA()),1,2)", 1, &["#N/A", ""]),
+        ("=ISERROR(SEQUENCE(3,1,NA()))", 1, &["TRUE", ""]),
+        ("=TRANSPOSE(IFERROR(SEQUENCE(3,1,NA()),5))", 2, &["5", ""]),
         ("=IFERROR(SEQUENCE(1,20000),5)", 1, &["#SPILL!"]),
         ("=SEQUENCE(1,20000)*NA()", 1, &["#SPILL!"]),
         ("=TAKE(SEQUENCE(1,20000),1,3)", 3, &["1", "2", "3"]),

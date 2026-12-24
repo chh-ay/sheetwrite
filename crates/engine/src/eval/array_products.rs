@@ -12,7 +12,7 @@ use crate::calc::Ast;
 use crate::cells::RawCells;
 use crate::convert::{flush_subnormal, u32_from_usize};
 use crate::store::CellStore;
-use crate::types::{EvalResult, FormulaError, Value, KIND_ERROR, KIND_NUMBER};
+use crate::types::{EvalResult, FormulaError, Value, KIND_NUMBER};
 
 impl CellStore {
     /// `SUMPRODUCT` of `arguments` when each is a range or an array, or `None`
@@ -72,26 +72,9 @@ fn first_error(cells: &Cells<'_>) -> Option<FormulaError> {
         Value::Error(error) => Some(*error),
         Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => None,
     };
-    if let Some(values) = cells.short_values() {
-        return values.iter().find_map(error_of);
-    }
 
-    let may_have_errors = |rows: RowsOfColumn<'_>| match rows {
-        RowsOfColumn::Counting(_) => false,
-        RowsOfColumn::Cells(ColumnRows::Same(value)) => error_of(value).is_some(),
-        RowsOfColumn::Cells(ColumnRows::Each(values)) => {
-            let RawCells { kinds, payloads } = values.raw();
-            kinds.iter().zip(payloads).any(|(&kind, &payload)| {
-                kind == KIND_ERROR || (kind == KIND_NUMBER && !f64::from_bits(payload).is_finite())
-            })
-        }
-    };
-    let columns = cells.size().columns;
-    let has_errors = cells.runs().any(|run| {
-        let differing = run.rows.distinct_columns().min(columns);
-        (0..differing).any(|index| may_have_errors(run.rows.column(index)))
-    });
-    has_errors
+    cells
+        .has_errors()
         .then(|| {
             cells
                 .written_out()

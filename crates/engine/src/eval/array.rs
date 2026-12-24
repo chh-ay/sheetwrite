@@ -18,7 +18,7 @@ use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value};
 
 use super::calc_reason::CalcReason;
-use super::cells::{cut_groups, RowGroup};
+use super::cells::{cut_groups, CellsBuilder, RowGroup, BLOCK_ROWS};
 use super::index::index_selects_whole_axis;
 use super::let_slots::LetUse;
 use super::lift::lifts;
@@ -896,16 +896,27 @@ impl CellStore {
         }
 
         let cells = EvalMatrix::validate_shape(rows, columns, 1, 0)?;
-        let mut values = Vec::new();
-        values.try_reserve_exact(cells)?;
-        for index in 0..cells {
-            let value = start + step * index as f64;
-            if !value.is_finite() {
-                return Err(FormulaError::Num);
-            }
-            values.push(Value::Number(value));
+        let number_at = |index: usize| start + step * index as f64;
+        // The numbers between the first and the last lie between those two.
+        if !number_at(0).is_finite() || !number_at(cells - 1).is_finite() {
+            return Err(FormulaError::Num);
         }
-        Ok(EvalMatrix::new(rows, columns, values))
+        if rows <= BLOCK_ROWS {
+            let values = (0..cells).map(|index| Value::Number(number_at(index)));
+            return Ok(EvalMatrix::new(rows, columns, values.collect()));
+        }
+
+        let mut result = CellsBuilder::new(Extent { rows, columns });
+        for first in (0..rows).step_by(BLOCK_ROWS) {
+            let block = first..rows.min(first + BLOCK_ROWS);
+            let count = block.len();
+            let column_from = |column: usize| {
+                let numbers = block.clone().map(|row| number_at(row * columns + column));
+                numbers.map(Value::Number).collect()
+            };
+            result.push_columns((0..columns).map(column_from).collect(), count);
+        }
+        Ok(result.finish().into())
     }
 
     /// The rows or columns TAKE and DROP are asked for; `None` without a count.

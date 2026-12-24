@@ -54,6 +54,9 @@ pub(in crate::eval) struct SizeBound {
     /// Whether it comes from a range that goes past its sheet's cells: how much
     /// such an array holds, only the calculation tells.
     is_past_sheet: bool,
+    /// Whether an argument that fails as a whole can leave fewer cells: it takes
+    /// part as one value. The size limits apply to the size that is told.
+    can_be_smaller: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -74,6 +77,7 @@ impl SizeBound {
         Self {
             bound,
             is_past_sheet: false,
+            can_be_smaller: false,
         }
     }
 
@@ -114,6 +118,15 @@ impl SizeBound {
         }
     }
 
+    /// The bound of a call that takes an argument that fails as a whole as one
+    /// value: `IFERROR(SEQUENCE(3,1,NA()),5)` is one cell.
+    pub(in crate::eval) const fn unless_argument_fails(self) -> Self {
+        Self {
+            can_be_smaller: true,
+            ..self
+        }
+    }
+
     /// The bound of an argument for a call that doesn't fail as a whole when
     /// the argument is too large.
     pub(in crate::eval) const fn or_unknown(self) -> Self {
@@ -129,13 +142,18 @@ impl SizeBound {
             Bound::AtMost(extent) => derive(extent).or_smaller(),
             Bound::Unknown | Bound::TooLarge => return self,
         };
-        if self.is_past_sheet {
+        let derived = if self.is_past_sheet {
             Self {
                 is_past_sheet: true,
                 ..derived.or_unknown()
             }
         } else {
             derived
+        };
+
+        Self {
+            can_be_smaller: self.can_be_smaller || derived.can_be_smaller,
+            ..derived
         }
     }
 
@@ -200,8 +218,12 @@ impl SizeBound {
 
     pub(in crate::eval) const fn holds(self, rows: usize, columns: usize) -> bool {
         match self.bound {
-            Bound::Exactly(extent) => rows == extent.rows && columns == extent.columns,
-            Bound::AtMost(extent) => rows <= extent.rows && columns <= extent.columns,
+            Bound::Exactly(extent) if !self.can_be_smaller => {
+                rows == extent.rows && columns == extent.columns
+            }
+            Bound::Exactly(extent) | Bound::AtMost(extent) => {
+                rows <= extent.rows && columns <= extent.columns
+            }
             Bound::Unknown => true,
             Bound::TooLarge => false,
         }
