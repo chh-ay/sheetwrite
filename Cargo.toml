@@ -19,6 +19,11 @@ members = [
 ]
 resolver = "2"
 
+# Tests build with it, too. Backtraces keep their line numbers; only a debugger
+# misses the variables. An engine test build takes about 30% less processor time.
+[profile.dev]
+debug = "line-tables-only"
+
 # Optimize for speed, not size. In interleaved captures at v0.4.0, `"s"`
 # saved 14,218 Brotli bytes but made the resolved 100k formula paths
 # 8.60–11.71% slower.
