@@ -70,3 +70,24 @@ test("known styles are painted without asking the engine again", () => {
   });
   expect(list.painted(Uint32Array.of(accent))[0]?.backgroundColor).toBe("#123456");
 });
+
+test("the same change is made once in the engine, for each format before it", () => {
+  const { store, list } = open_list();
+  const asked = spyOn(store, "changedStyles");
+  const red = list.numberOf({ font: { color: "#ff0000" } });
+  const bold: Style = { font: { bold: true } };
+
+  const [bold_red] = list.changed(Uint32Array.of(red), bold);
+  const both = list.changed(Uint32Array.of(NOT_LISTED, red, NOT_LISTED), bold);
+
+  expect(both[1]).toBe(bold_red);
+  expect(list.get(both[0]!)).toEqual(bold);
+  expect(both[2]).toBe(both[0]);
+  list.changed(both, { font: { bold: true } });
+  expect(asked).toHaveBeenCalledTimes(3);
+
+  // The engine shows a plain cell in another way now, so nothing remembered counts.
+  list.setPlain({ font: { italic: true } });
+  const [after] = list.changed(Uint32Array.of(NOT_LISTED), bold);
+  expect(list.get(after!)).toEqual({ font: { bold: true, italic: true } });
+});
