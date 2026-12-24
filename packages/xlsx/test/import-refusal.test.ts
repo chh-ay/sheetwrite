@@ -105,7 +105,7 @@ beforeEach(() => {
           id: "s1",
           name: "Kept",
           rowCount: 1,
-          columns: [{ key: "a", header: "A", width: 80, type: "text" }],
+          columns: [{ key: "a", header: "A", width: 80 }],
         },
       ],
     },

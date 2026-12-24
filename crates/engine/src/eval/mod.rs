@@ -37,6 +37,7 @@ mod lookup;
 mod lookup_rule_tests;
 mod math;
 pub(crate) mod matrix;
+mod near_zero;
 pub(crate) mod needed_code;
 pub(crate) mod not_loaded;
 pub(crate) mod number_format;
@@ -57,7 +58,7 @@ mod preview_limits;
 #[cfg(test)]
 mod preview_tests;
 mod random;
-mod range_criteria;
+mod range_blocks;
 mod range_fold;
 mod range_operator;
 mod range_products;
@@ -115,7 +116,6 @@ pub(crate) use array::{ast_produces_array, call_shape, node_shape, produces_arra
 use clipped_range::ClippedRange;
 pub(crate) use criteria::{sum_range_extent, Criterion};
 pub(crate) use date::excel_date_parts;
-use date::host_clock_serial;
 pub(crate) use date::YearMonthDay;
 pub(crate) use dependency::{
     always_calculated_formulas, build_dep_index, direct_readers, DepIndex,
@@ -1356,9 +1356,9 @@ impl CellStore {
                 return Value::Error(FormulaError::Value);
             }
             return Value::number(if func == Func::Today {
-                self.volatile_serial.floor()
+                self.time.serial().floor()
             } else {
-                self.volatile_serial
+                self.time.serial()
             });
         }
 

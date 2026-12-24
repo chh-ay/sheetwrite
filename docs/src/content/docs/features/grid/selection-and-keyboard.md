@@ -1,6 +1,8 @@
 ---
 title: Selection and keyboard
 description: Read and set the selection, navigate with the keyboard, and rebind or add shortcuts.
+order: 30
+icon: keyboard
 ---
 
 The grid selects cells with the mouse, the keyboard, or code, and runs Excel's keyboard shortcuts when it has focus.
@@ -37,8 +39,8 @@ const workbook: Workbook = {
     name: "Sheet1",
     rowCount: 2,
     columns: [
-      { key: "a", header: "A", type: "number", width: 120 },
-      { key: "b", header: "B", type: "number", width: 120 },
+      { key: "a", header: "A", width: 120 },
+      { key: "b", header: "B", width: 120 },
     ],
   }],
 };

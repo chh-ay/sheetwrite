@@ -2,6 +2,8 @@
 title: XLSX import
 headTitle: Import Excel XLSX files in JavaScript
 description: Open Excel XLSX files as whole workbooks or as plain tables, with an explicit warning for anything that does not come through.
+order: 10
+icon: upload
 ---
 
 ## Open a file from the ribbon
@@ -105,7 +107,7 @@ const source: WorkbookSnapshot = {
   workbook: { activeSheet: "s" },
   sheets: [{
     id: "s", name: "Sales", order: 0, rowCount: 3,
-    columns: [{ key: "amount", header: "Amount", width: 100, type: "number" }],
+    columns: [{ key: "amount", header: "Amount", width: 100 }],
     cells: [{ startRow: 0, startCol: 0, rowCount: 3, colCount: 1, cells: [
       { rowOffset: 0, colOffset: 0, value: { kind: "literal", value: 10 } },
       { rowOffset: 1, colOffset: 0, value: { kind: "literal", value: 20 } },

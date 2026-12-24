@@ -38,8 +38,8 @@ function mount(
         name: "Sheet1",
         rowCount: row_count,
         columns: [
-          { key: "a", header: "A", type: "text", width: 100 },
-          { key: "b", header: "B", type: "text", width: 100 },
+          { key: "a", header: "A", width: 100 },
+          { key: "b", header: "B", width: 100 },
         ],
       },
     ],

@@ -27,7 +27,7 @@ function sheet(
     order,
     visibility,
     rowCount: 3,
-    columns: [{ key: "a", header: "A", width: 100, type: "text" }],
+    columns: [{ key: "a", header: "A", width: 100 }],
     cells: [],
   };
 }

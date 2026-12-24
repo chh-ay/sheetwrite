@@ -98,7 +98,6 @@ describe("grid.styleRange", () => {
       key: "extra",
       header: "Extra",
       width: 100,
-      type: "text",
     });
     const store = new SheetwriteStore(workbook, makeColumnarData(10_000));
     const literal = { op: "set", addr: A(0, 0), value: { kind: "literal", value: 7 } } as const;

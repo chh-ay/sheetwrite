@@ -33,7 +33,6 @@ function wide_workbook(row_count: number, column_count: number): Workbook {
           key: `c${index}`,
           header: `Column ${index + 1}`,
           width: 120,
-          type: "number",
         })),
       },
     ],

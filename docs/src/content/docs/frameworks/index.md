@@ -1,6 +1,8 @@
 ---
 title: Frameworks
 description: Use Sheetwrite in plain JavaScript, React, Vue or Svelte. Each gives you the same grid, created and destroyed by the same rules.
+icon: frameworks
+glyph: "site:frameworks"
 ---
 
 The React, Vue and Svelte components all wrap the same grid you can create

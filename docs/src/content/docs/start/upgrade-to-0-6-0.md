@@ -1,7 +1,9 @@
 ---
 title: Upgrade to 0.6.0
 description: Review formula recalculation, document protocol, XLSX fidelity, and optional UI changes before upgrading.
-added: "0.6.0"
+section: upgrading
+order: 30
+icon: arrow-up
 ---
 
 ## Update packages together

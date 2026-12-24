@@ -19,7 +19,7 @@ import "@sheetwrite/react/styles.css";
 <Sheetwrite
   columns={[
     { key: "name", title: "Name" },
-    { key: "price", title: "Price", type: "currency" },
+    { key: "price", title: "Price", type: "number" },
   ]}
   defaultRows={products}
   height={500}

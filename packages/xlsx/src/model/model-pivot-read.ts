@@ -24,6 +24,7 @@ import { type CellRect, parseCellRect } from "../cell-reference.js";
 import type { ExcelModelTables } from "../data-model.js";
 import { serialIsoDate } from "../format.js";
 import type { OpcPackage } from "../opc.js";
+import type { PivotSheetCells } from "../pivot-cells.js";
 import { SLICER_CACHE_REL, TIMELINE_CACHE_REL } from "../pivot-slicers.js";
 import {
   PAGE_FILTER_COLUMN_WIDTH,
@@ -689,6 +690,8 @@ export interface ModelPivotWorkbook {
   readonly modelTables: ExcelModelTables | undefined;
   /** `sheetIds[i]` is the `sheetId` of `snapshot.sheets[i]`, which slicer caches name. */
   readonly sheetIds: readonly string[];
+  /** The cells of `snapshot.sheets[i]`; the snapshot has none yet. */
+  cellsOf(index: number): PivotSheetCells;
 }
 
 /** Reads the pivots over the data model of one workbook. */
@@ -721,7 +724,13 @@ export async function modelPivotReader(
   const model =
     model_tables === undefined
       ? undefined
-      : pivotModel(snapshot, model_tables, package_file, context);
+      : pivotModel(
+          snapshot,
+          model_tables,
+          (index) => workbook.cellsOf(index),
+          package_file,
+          context,
+        );
   const sliced =
     model === undefined ? new Set<string>() : await sliced_pivots(package_file, context);
   return {

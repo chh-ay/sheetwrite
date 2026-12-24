@@ -19,8 +19,8 @@ const store = new SheetwriteStore(
         name: "Sheet1",
         rowCount: rows,
         columns: [
-          { key: "value", header: "Value", width: 80, type: "number" },
-          { key: "result", header: "Result", width: 80, type: "number" },
+          { key: "value", header: "Value", width: 80 },
+          { key: "result", header: "Result", width: 80 },
         ],
       },
     ],

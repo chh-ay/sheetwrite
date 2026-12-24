@@ -6,6 +6,7 @@ use crate::types::{EvalResult, FormulaError, Value, MAX_FUNCTION_ARGS, RANGE_CEL
 
 use super::criteria::Criterion;
 use super::functions::{require_arity, FuncAccumulator};
+use super::near_zero;
 use super::paired_sums::{check_lone_value, PairedSums};
 use super::statistic_args::StatisticArgs;
 use super::value::{aggregate_number, number_from_value};
@@ -464,11 +465,10 @@ fn counted_numbers(values: &FuncAccumulator) -> Result<Vec<f64>, FormulaError> {
 fn counted_average(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     let numbers = counted_numbers(values)?;
 
-    if numbers.is_empty() {
-        return Err(FormulaError::DivZero);
-    }
+    let last = *numbers.last().ok_or(FormulaError::DivZero)?;
+    let sum = near_zero::total(numbers.iter().sum(), last);
 
-    Ok(numbers.iter().sum::<f64>() / numbers.len() as f64)
+    Ok(sum / numbers.len() as f64)
 }
 
 /// MAXA and MINA: 0 when there is no value.

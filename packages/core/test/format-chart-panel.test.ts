@@ -53,7 +53,6 @@ function grid_with(kind: ChartDefinition["kind"]): Grid {
             key: `c${index}`,
             header: "",
             width: 80,
-            type: "number" as const,
           })),
           charts: [chart(kind)],
         },

@@ -5,7 +5,6 @@ import {
 } from "./atomic-batch.js";
 import {
   DEFAULT_TRANSACTION_RESOURCE_LIMITS,
-  openingLimits,
   validateDocumentOperationShape,
   validateWorkbookSnapshot,
 } from "./document-protocol.js";
@@ -13,6 +12,7 @@ import { errorMessage } from "./error-text.js";
 import { type SheetwriteErrorMessage, SheetwriteError } from "./errors.js";
 import { boundedJsonByteLength, JsonByteLengthError } from "./json-bytes.js";
 import { upgradeOldOperations } from "./old-saves.js";
+import { openingLimits } from "./snapshot-limits.js";
 import type { DocumentOp } from "./types/document.js";
 import type {
   PendingCommit,

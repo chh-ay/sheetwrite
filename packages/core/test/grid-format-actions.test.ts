@@ -31,7 +31,6 @@ function setup(column_style?: ColumnCellStyle) {
         columns: Array.from({ length: 3 }, (_, col) => ({
           key: `c${col}`,
           header: `C${col}`,
-          type: "number" as const,
           width: 100,
           cellStyle: column_style,
           numberFormat: "0.00",

@@ -1,6 +1,8 @@
 ---
 title: Calculation engine
 description: "How Sheetwrite's formula engine works: what loads when, what recalculates after an edit, spills, data still loading, errors, volatile functions and iteration."
+order: 20
+icon: engine
 updated: "0.8.0"
 ---
 
@@ -67,7 +69,7 @@ const store = new SheetwriteStore(
   {
     activeSheet: "sales",
     sheets: [{ id: "sales", name: "Sales", rowCount: 4, columns: [
-      { key: "amount", header: "Amount", width: 100, type: "number" },
+      { key: "amount", header: "Amount", width: 100 },
     ] }],
   },
   { rowCount: 4, columns: { amount: [120, 4_800, 75, 9_100] } },

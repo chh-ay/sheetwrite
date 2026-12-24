@@ -169,7 +169,6 @@ function queries_workbook(host_width: number): Workbook {
       key: `c${index}`,
       header: colToA1(index),
       width,
-      type: "text" as const,
       ...(MONEY_COLUMNS[sheet] === index ? { numberFormat: MONEY } : {}),
     }));
     fitColumnsToHost(fitted, host_width, row_count);

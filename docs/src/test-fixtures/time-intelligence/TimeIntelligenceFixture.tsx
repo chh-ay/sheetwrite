@@ -51,13 +51,7 @@ const DATES = Array.from(
 );
 
 /** The data sheet's columns: Dates in A:B, a gap, then Sales in D:E. */
-const DATA_COLUMNS = [
-  ["Date", "date"],
-  ["Year", "number"],
-  [" ", "number"],
-  ["Date", "date"],
-  ["Amount", "number"],
-] as const;
+const DATA_COLUMNS = ["Date", "Year", " ", "Date", "Amount"];
 
 const workbook: Workbook = {
   activeSheet: "data",
@@ -66,11 +60,11 @@ const workbook: Workbook = {
       id: "data",
       name: "Data",
       rowCount: DATES.length + 1,
-      columns: DATA_COLUMNS.map(([header, type], index) => ({
+      columns: DATA_COLUMNS.map((header, index) => ({
         key: `c${index}`,
         header,
         width: 90,
-        type,
+        ...(header === "Date" ? { numberFormat: "m/d/yyyy" } : {}),
       })),
       tables: [
         {
@@ -105,7 +99,6 @@ const workbook: Workbook = {
         key,
         header: key,
         width: 120,
-        type: "text" as const,
       })),
       pivots: [
         {

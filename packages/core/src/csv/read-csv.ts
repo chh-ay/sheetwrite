@@ -10,6 +10,7 @@ import {
   loadEngineFamilies,
   requestEngineFamilies,
 } from "../engine.js";
+import { unknownLimit } from "../limit-names.js";
 import { numberLocale } from "../number-locales.js";
 import { PageTurns } from "../page-turns.js";
 import { sheetNameOfFile, validateSheetName } from "../sheet-name.js";
@@ -96,10 +97,14 @@ const COLUMN_TYPES: readonly (CsvColumnType | undefined)[] = [
   "boolean",
 ];
 
-function resolve_limits(given: Partial<CsvLimits> | undefined): CsvLimits {
+function resolve_limits(given: Partial<CsvLimits> = {}): CsvLimits {
   const limits = { ...DEFAULT_LIMITS };
+  const unknown = unknownLimit(given, Object.keys(limits));
+  if (unknown !== undefined) {
+    throw invalidOption("csv-import", `limits.${unknown.name}`, `does not exist. ${unknown.hint}`);
+  }
   for (const name of Object.keys(limits) as (keyof CsvLimits)[]) {
-    const value = given?.[name];
+    const value = given[name];
     if (value === undefined) continue;
     if (!Number.isInteger(value) || value < 1 || value > LIMIT_MAX) {
       throw invalidOption("csv-import", `limits.${name}`, "must be a whole number from 1");
@@ -355,7 +360,6 @@ function create_store(sheet: CsvSheet, name: string, options: CsvOpenOptions): S
             key: colToA1(index),
             header: colToA1(index),
             width: DEFAULT_COL_WIDTH,
-            type: "general",
             ...(options.locale === undefined ? {} : { numberLocale: options.locale }),
           })),
         },

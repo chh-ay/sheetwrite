@@ -32,8 +32,7 @@
         {
           "key": "new",
           "header": "New",
-          "width": 80,
-          "type": "number"
+          "width": 80
         }
       ]
     },
@@ -2051,26 +2050,22 @@
               {
                 "key": "a",
                 "header": "a",
-                "width": 80,
-                "type": "general"
+                "width": 80
               },
               {
                 "key": "b",
                 "header": "b",
-                "width": 80,
-                "type": "general"
+                "width": 80
               },
               {
                 "key": "c",
                 "header": "c",
-                "width": 80,
-                "type": "general"
+                "width": 80
               },
               {
                 "key": "d",
                 "header": "d",
-                "width": 80,
-                "type": "general"
+                "width": 80
               }
             ],
             "cells": []
@@ -2129,26 +2124,22 @@
               {
                 "key": "a",
                 "header": "a",
-                "width": 80,
-                "type": "general"
+                "width": 80
               },
               {
                 "key": "b",
                 "header": "b",
-                "width": 80,
-                "type": "general"
+                "width": 80
               },
               {
                 "key": "c",
                 "header": "c",
-                "width": 80,
-                "type": "general"
+                "width": 80
               },
               {
                 "key": "d",
                 "header": "d",
-                "width": 80,
-                "type": "general"
+                "width": 80
               }
             ],
             "cells": []
@@ -2212,26 +2203,22 @@
               {
                 "key": "a",
                 "header": "a",
-                "width": 80,
-                "type": "general"
+                "width": 80
               },
               {
                 "key": "b",
                 "header": "b",
-                "width": 80,
-                "type": "general"
+                "width": 80
               },
               {
                 "key": "c",
                 "header": "c",
-                "width": 80,
-                "type": "general"
+                "width": 80
               },
               {
                 "key": "d",
                 "header": "d",
-                "width": 80,
-                "type": "general"
+                "width": 80
               }
             ],
             "cells": []
@@ -2309,26 +2296,22 @@
               {
                 "key": "a",
                 "header": "a",
-                "width": 80,
-                "type": "general"
+                "width": 80
               },
               {
                 "key": "b",
                 "header": "b",
-                "width": 80,
-                "type": "general"
+                "width": 80
               },
               {
                 "key": "c",
                 "header": "c",
-                "width": 80,
-                "type": "general"
+                "width": 80
               },
               {
                 "key": "d",
                 "header": "d",
-                "width": 80,
-                "type": "general"
+                "width": 80
               }
             ],
             "cells": []

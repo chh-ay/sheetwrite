@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use super::lookup::ListPart;
 use super::matrix::SPILL_MAX_BYTES;
-use super::range_view::{LiteralColumn, RangeView, COLUMN_KIND_BITS};
+use super::range_view::RangeView;
 use super::{cell_key, formula_error_with_entry, EvalPass};
 
 use crate::cells::{encode_num, payload_str_id, RawCells};
@@ -202,15 +202,6 @@ impl SettledRange {
             ListPart::Whole => (0, 1, self.rows * self.columns),
         }
     }
-
-    /// The column of a range of one column, as [`RangeView::literal_columns`]
-    /// gives a stored one: `None` with an error in it.
-    pub(super) fn only_column(&self) -> Option<LiteralColumn<'_>> {
-        let RawCells { kinds, payloads } = self.raw();
-        let any_kind = kinds.iter().fold(0, |any, &kind| any | kind);
-        (self.columns == 1 && any_kind & !COLUMN_KIND_BITS == 0)
-            .then_some(LiteralColumn { kinds, payloads })
-    }
 }
 
 impl CellStore {
@@ -355,7 +346,7 @@ impl CellStore {
     /// The kind and payload of the value that [`CellStore::eval_at`] gives for a
     /// loaded cell. `None` while the cell waits for its result, and for an error
     /// that a later pass resolves.
-    fn settled_cell(
+    pub(super) fn settled_cell(
         &self,
         data: &SheetData,
         (row, column): (usize, usize),

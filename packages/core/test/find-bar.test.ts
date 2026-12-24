@@ -251,7 +251,6 @@ describe("Find in numbers with a number format", () => {
       key: "amount",
       header: "Amount",
       width: 120,
-      type: "general",
     };
     const { grid } = mount(
       {

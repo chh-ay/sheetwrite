@@ -9,7 +9,7 @@ import type { DocumentOp } from "../src/types/document.js";
 const ROWS = 30;
 const COLUMNS = 3;
 
-const column = (key: string) => ({ key, header: key, width: 80, type: "number" as const });
+const column = (key: string) => ({ key, header: key, width: 80 });
 
 function make_document() {
   const sheet = (id: string, name: string) => ({

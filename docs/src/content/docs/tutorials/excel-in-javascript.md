@@ -1,6 +1,8 @@
 ---
 title: Excel in JavaScript
 description: Open an XLSX table, edit it in a browser Grid, and download a workbook without a framework.
+order: 10
+icon: framework-vanilla
 ---
 
 ```ts prelude="core" partial="file handler excerpt; options and workbookFor are defined in Full setup"
@@ -54,7 +56,6 @@ function workbookFor(data: ColumnarData): Workbook {
     id: "sales", name: "Sales", rowCount: data.rowCount,
     columns: Object.keys(data.columns).map((key) => ({
       key, header: key, width: 160,
-      type: typeof data.columns[key]?.[0] === "number" ? "number" : "text",
     })),
   }] };
 }

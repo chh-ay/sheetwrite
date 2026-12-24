@@ -1,6 +1,8 @@
 ---
 title: Documents and operations
 description: What a workbook snapshot holds, how document operations change it, how a transaction is applied, and the shapes a cell value can take.
+order: 30
+icon: document-ops
 ---
 
 A Sheetwrite workbook is plain data: a snapshot you can save, and operations

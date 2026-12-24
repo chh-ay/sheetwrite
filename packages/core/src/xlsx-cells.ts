@@ -168,7 +168,10 @@ export class XlsxCells {
     }));
   }
 
-  /** How many cells of each sheet have a value, a formula or a format of their own. */
+  /**
+   * How many cells of each sheet have a value, a formula or a format of their own in the file,
+   * those that `clear` took out too.
+   */
   cellCounts(): Uint32Array {
     return this.#call((file) => file.cellCounts());
   }
@@ -240,6 +243,19 @@ export class XlsxCells {
     } finally {
       found.free();
     }
+  }
+
+  hasFormulaIn(sheet: number, area: XlsxArea): boolean {
+    return this.#call((file) =>
+      file.hasFormulaIn(sheet, Uint32Array.of(area.r0, area.c0, area.r1, area.c1)),
+    );
+  }
+
+  /** Takes the cells of `area` out: values, formulas and formats. */
+  clear(sheet: number, area: XlsxArea): void {
+    this.#call((file) => {
+      file.clear(sheet, Uint32Array.of(area.r0, area.c0, area.r1, area.c1));
+    });
   }
 
   /** The array formulas entered with Ctrl+Shift+Enter that fill several cells. */
