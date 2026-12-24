@@ -14,7 +14,12 @@ export async function mountLiveGrid(
   { workbook, data, addons }: LiveWorkbook,
 ): Promise<() => void> {
   await initSheetwrite({ addons: addons === undefined ? [] : await addons() });
-  const grid = createGrid(host, { workbook, data, theme: siteGridTheme(host) });
+  const grid = createGrid(host, {
+    workbook,
+    data,
+    theme: siteGridTheme(host),
+    config: { toolbar: false, freezeBars: false },
+  });
   const stop_theme = observeSiteTheme(() => grid.replaceTheme(siteGridTheme(host)));
   return () => {
     stop_theme();
