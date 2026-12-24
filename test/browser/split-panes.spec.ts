@@ -381,10 +381,10 @@ test("a chart shows in every pane that shows its cells, clipped by each, and a p
 });
 
 test("a split on a right-to-left sheet mirrors its bars and panes", async ({ page }) => {
-  // The keys below move the selection twelve columns out, and a sheet ends
-  // at the last blank column its window shows: at 1,440 px, beside the
-  // page's steps, that is column K.
   await open(page, 1_760);
+  // The keys below move the selection twelve columns out, and the blank
+  // columns a window shows are fewer.
+  await page.evaluate(() => window.__sheetwriteSpreadsheetGrid?.setMinColumns(26));
   await page.evaluate(() => window.__sheetwriteSpreadsheetGrid?.actions.sheetRightToLeft());
   await select(page, "E12");
   const split = await split_button(page);

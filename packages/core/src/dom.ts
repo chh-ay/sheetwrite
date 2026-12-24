@@ -218,3 +218,12 @@ function append_children(element: HTMLElement | SVGElement, children: DomChild[]
     else element.appendChild(document.createTextNode(String(child)));
   }
 }
+
+/** A wheel's line, as browsers count `DOM_DELTA_LINE`, in CSS pixels. */
+const WHEEL_LINE_PX = 16;
+
+/** CSS pixels in one unit of the wheel's deltas, which may count pixels, lines or pages of `page_px`. */
+export function wheelScale(event: WheelEvent, page_px: number): number {
+  if (event.deltaMode === WheelEvent.DOM_DELTA_LINE) return WHEEL_LINE_PX;
+  return event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? page_px : 1;
+}
