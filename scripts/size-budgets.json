@@ -1,9 +1,9 @@
 {
-  "reason": "First load and primary: CI's size of #2327 (621,477 B and 602,914 B) plus the fixed headroom of 2,048 B that pull requests share. The growth of 15.5 KB is the code for cell formats: the engine reads, checks, compares, changes, writes and paints them, which TypeScript and the XLSX package each did in their own way. Painting calls none of the other parts, so the planned split of the engine can load those later. `xlsxImport` (97,153 B, a local build) grows by 1.5 KB with #2308, which takes the cells of pivot tables from the engine, and by 1.0 KB with #2310, which reads the columns of tables with one data row as Excel does; its headroom stays 1.5 KB. The other modules keep the budgets they had. `xlsxExport` is new (#2249): it writes the cells of .xlsx files and loads only for an export. What import and export share moves from `xlsxImport` to `xlsx`, and a table that only `engineering` reads moves there from the primary; these budgets follow the difference between two builds on one machine. First load and primary get 1,944 B more for what an edit notes so that it can be taken back: an edit must never need a module that may be missing. `pivot` gets 67 B more, its growth from the same change: its loops write each cell in place, for speed, and each copy asks whether an edit notes the old result.",
+  "reason": "First load and primary: CI's size of #2327 (621,477 B and 602,914 B) plus the fixed headroom of 2,048 B that pull requests share. The growth of 15.5 KB is the code for cell formats: the engine reads, checks, compares, changes, writes and paints them, which TypeScript and the XLSX package each did in their own way. Painting calls none of the other parts, so the planned split of the engine can load those later. `xlsxImport` (97,153 B, a local build) grows by 1.5 KB with #2308, which takes the cells of pivot tables from the engine, and by 1.0 KB with #2310, which reads the columns of tables with one data row as Excel does; its headroom stays 1.5 KB. The other modules keep the budgets they had. `xlsxExport` is new (#2249): it writes the cells of .xlsx files and loads only for an export. What import and export share moves from `xlsxImport` to `xlsx`, and a table that only `engineering` reads moves there from the primary; these budgets follow the difference between two builds on one machine. First load and primary get 3,368 B more for what an edit notes so that it can be taken back: an edit must never need a module that may be missing. `pivot` gets 482 B more, its growth from the same change: its loops write each cell in place, for speed, and each copy asks whether an edit notes the old result.",
   "engine": {
-    "firstLoadBrotliBytes": 625469,
+    "firstLoadBrotliBytes": 626893,
     "modules": {
-      "primary": 606906,
+      "primary": 608330,
       "stats": 27472,
       "finance": 24291,
       "engineering": 17532,
@@ -13,7 +13,7 @@
       "text": 63068,
       "dates": 8217,
       "database": 5508,
-      "pivot": 111428,
+      "pivot": 111843,
       "xlsx": 26500,
       "memory": 36781,
       "dax": 55536,
