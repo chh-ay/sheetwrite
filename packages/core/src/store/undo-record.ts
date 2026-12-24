@@ -18,8 +18,8 @@ import {
   tableAfterMove,
 } from "./line-items.js";
 import { cellBlockMove, followCells, type MoveCellsOperation } from "./move-cells.js";
+import { OBJECT_LISTS } from "./object-lists.js";
 import { deleteRemap, insertRemap } from "./ranges.js";
-import { OBJECT_LISTS } from "./sheet-objects.js";
 
 /**
  * A workbook whose lists stay as they are: an edit replaces lists, never their

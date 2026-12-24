@@ -35,7 +35,6 @@ impl SpillState {
             ranges,
             incomplete,
             owners,
-            blockers,
             before_edit,
         } = self;
 
@@ -53,7 +52,6 @@ impl SpillState {
             live.map(|run| format!("spilled cells in column {}: {run:?}", column.column))
         }));
         lines.sort_unstable();
-        lines.push(format!("spill blockers {blockers:?}"));
         lines.push(format!("spills are noted {}", before_edit.is_some()));
         lines
     }

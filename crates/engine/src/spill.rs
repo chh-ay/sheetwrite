@@ -15,7 +15,7 @@ use crate::calc::SHEET_ROWS;
 use crate::cells::CellStorage;
 use crate::convert::usize_from_u32;
 use crate::graph::{DirtyRect, SheetFormulas};
-use crate::memory::{StoreMemoryStats, SPILL_BLOCKERS, SPILL_OWNERS, SPILL_RANGES};
+use crate::memory::{StoreMemoryStats, SPILL_OWNERS, SPILL_RANGES};
 use crate::transfer::Writer;
 use crate::transfer::{Reader, TransferResult};
 use crate::types::{CellKey, FormulaError, KIND_EMPTY};
@@ -189,31 +189,6 @@ impl SpillRange {
     /// Cells the range covers, its anchor included.
     pub(crate) const fn cells(self) -> usize {
         ((self.row_end - self.anchor.0) as usize + 1) * self.columns()
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct SpillBlocker {
-    pub(crate) row_start: u32,
-    pub(crate) col_start: u32,
-    pub(crate) row_end: u32,
-    pub(crate) col_end: u32,
-}
-
-impl SpillBlocker {
-    /// A blocker that covers only the anchor leaves the formula's own cell free.
-    fn obstructs(self, range: SpillRange) -> bool {
-        let row_start = self.row_start.max(range.anchor.0);
-        let col_start = self.col_start.max(range.anchor.1);
-        let row_end = self.row_end.min(range.row_end);
-        let col_end = self.col_end.min(range.col_end);
-
-        row_start <= row_end
-            && col_start <= col_end
-            && !(row_start == range.anchor.0
-                && row_end == range.anchor.0
-                && col_start == range.anchor.1
-                && col_end == range.anchor.1)
     }
 }
 
@@ -482,9 +457,6 @@ pub(crate) struct SpillState {
     /// the first installed spill, so a sheet without spills keeps one
     /// pointer.
     owners: Option<Box<OwnerRuns>>,
-    /// Host-owned rectangles that a spill must never cover: merges, protected
-    /// ranges and validation ranges.
-    blockers: Vec<SpillBlocker>,
     /// While an edit may be taken back.
     before_edit: Option<Box<SpillsBeforeEdit>>,
 }
@@ -722,20 +694,6 @@ impl SpillState {
             })
     }
 
-    #[cfg(test)]
-    pub(crate) const fn has_blockers(&self) -> bool {
-        !self.blockers.is_empty()
-    }
-
-    /// Replaces the host blockers, reporting whether they changed.
-    pub(crate) fn set_blockers(&mut self, blockers: Vec<SpillBlocker>) -> bool {
-        if self.blockers == blockers {
-            return false;
-        }
-        self.blockers = blockers;
-        true
-    }
-
     /// Removes only cells still owned by `anchor`; a user-written obstruction
     /// that detached from the spill remains untouched. Returns the non-anchor
     /// cells whose calculated value was removed.
@@ -910,6 +868,13 @@ impl SpillState {
         admitted
     }
 
+    /// Keeps `range` as an attempt that something the sheet's cells don't show is
+    /// in the way of, such as a table or a merge.
+    pub(crate) fn refuse(&mut self, range: SpillRange, cells: &mut CellStorage) {
+        self.register_attempt(range);
+        self.compact(cells);
+    }
+
     /// Out of line, so its callers share one copy.
     #[inline(never)]
     pub(crate) fn owns_any_of(&self, range: SpillRange) -> bool {
@@ -939,10 +904,6 @@ impl SpillState {
         sees_spills: bool,
     ) -> Result<(), FormulaError> {
         if range.row_end as usize >= cells.row_count() || range.col_end as usize >= cells.n_cols() {
-            return Err(FormulaError::Spill);
-        }
-
-        if self.blockers.iter().any(|blocker| blocker.obstructs(range)) {
             return Err(FormulaError::Spill);
         }
 
@@ -1110,9 +1071,6 @@ impl SpillState {
                 owners.add_vec::<OwnedRun>(spill_column.runs.len(), spill_column.runs.capacity());
             }
         }
-        stats
-            .owner_mut(SPILL_BLOCKERS)
-            .add_vec::<SpillBlocker>(self.blockers.len(), self.blockers.capacity());
     }
 
     pub(crate) fn write_transfer(&self, out: &mut Writer) {
@@ -1144,14 +1102,6 @@ impl SpillState {
             out.u32(run.row_end);
             out.u32(run.anchor.0);
             out.u32(run.anchor.1);
-        }
-
-        out.usize(self.blockers.len());
-        for blocker in &self.blockers {
-            out.u32(blocker.row_start);
-            out.u32(blocker.col_start);
-            out.u32(blocker.row_end);
-            out.u32(blocker.col_end);
         }
     }
 
@@ -1207,15 +1157,6 @@ impl SpillState {
             .filter(|&range| !owners.is_some_and(|runs| runs.owns_all_of(range)))
             .map(|range| (range.anchor, range))
             .collect();
-
-        for _ in 0..input.count()? {
-            state.blockers.push(SpillBlocker {
-                row_start: input.u32()?,
-                col_start: input.u32()?,
-                row_end: input.u32()?,
-                col_end: input.u32()?,
-            });
-        }
 
         Ok(state)
     }

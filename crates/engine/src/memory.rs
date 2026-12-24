@@ -10,7 +10,7 @@ use crate::convert::f64_from_usize;
 
 pub(crate) const STORE_MEMORY_SCHEMA_VERSION: u32 = 3;
 pub(crate) const HASH_TABLE_ESTIMATE_VERSION: u32 = 1;
-pub(crate) const STORE_MEMORY_OWNER_COUNT: usize = 19;
+pub(crate) const STORE_MEMORY_OWNER_COUNT: usize = 18;
 
 pub(crate) const DENSE_KINDS: usize = 0;
 pub(crate) const DENSE_PAYLOADS: usize = 1;
@@ -30,7 +30,6 @@ pub(crate) const DEPENDENCY_EDGES: usize = 14;
 pub(crate) const SHEET_INDEXES_METADATA: usize = 15;
 pub(crate) const SPILL_RANGES: usize = 16;
 pub(crate) const SPILL_OWNERS: usize = 17;
-pub(crate) const SPILL_BLOCKERS: usize = 18;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct MemoryOwnerStats {
@@ -176,7 +175,7 @@ mod tests {
     }
 
     #[test]
-    fn spill_anchors_owners_and_blockers_have_disjoint_capacity_owners() {
+    fn spill_anchors_and_owners_have_disjoint_capacity_owners() {
         let mut store = CellStore::new();
         let sheet = store.add_sheet(2, 1000);
         for row in 0..1000 {
@@ -191,7 +190,6 @@ mod tests {
         assert_eq!(owner(&materialized, SPILL_RANGES).2, 1);
         assert_eq!(owner(&materialized, SPILL_OWNERS).2, 3);
         assert!(owner(&materialized, SPILL_OWNERS).0 <= 160);
-        assert_eq!(owner(&materialized, SPILL_BLOCKERS).2, 0);
 
         // A source write inside the spill obstructs it: the anchor keeps its
         // attempt, now listed as incomplete, owns nothing, and the run storage is
@@ -204,12 +202,5 @@ mod tests {
         store.clear_cell(sheet, 500, 1, 0);
         store.recompute(sheet);
         assert_eq!(owner(&store.memory_stats(), SPILL_OWNERS).2, 3);
-
-        assert!(store.set_spill_blockers(sheet, &[1, 1, 1, 1]));
-        store.recompute(sheet);
-        let blocked = store.memory_stats();
-        assert_eq!(owner(&blocked, SPILL_RANGES).2, 2);
-        assert_eq!(owner(&blocked, SPILL_OWNERS).2, 0);
-        assert_eq!(owner(&blocked, SPILL_BLOCKERS).2, 1);
     }
 }

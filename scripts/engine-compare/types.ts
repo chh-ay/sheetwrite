@@ -124,7 +124,6 @@ export type Step =
   | { op: "model"; model: DataModel }
   | { op: "links"; links: ExternalLink[] }
   | { op: "hide"; sheet: number; manual: number[]; kept: number[] | null }
-  | { op: "blockers"; sheet: number; bounds: number[] }
   | { op: "iterate"; enabled: boolean; iterations: number; change: number }
   | { op: "undo" }
   | { op: "redo" }
