@@ -78,7 +78,7 @@ function workbook_snapshot(
   const first = sheets[0];
   if (first === undefined) throw new Error("A replay workbook needs at least one sheet");
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: first.id, namedRanges: named_ranges },
     sheets,
   };

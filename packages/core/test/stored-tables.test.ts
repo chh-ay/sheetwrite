@@ -64,7 +64,7 @@ afterAll(() => setXlsxModelStoreReader(null));
 /** A workbook whose model holds Sales, with a model pivot over it by region; `kept` keeps the model part. */
 function snapshot(kept: boolean): WorkbookSnapshot {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: {
       activeSheet: "report",
       dataModel: { relationships: [], storedTables: [SALES] },

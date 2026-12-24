@@ -356,7 +356,7 @@ describe("query sources and definitions", () => {
 
   it("gives a synced peer the exact refreshed values without fetching", async () => {
     const base = {
-      schemaVersion: 1 as const,
+      schemaVersion: 2 as const,
       documentId: "query-sync",
       version: 0,
       workbook: { activeSheet: "data" },

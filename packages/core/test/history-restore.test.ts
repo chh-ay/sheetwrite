@@ -38,7 +38,7 @@ afterEach(() => restore_stubs());
 /** Data!A1:A8 hold 1..8; Summary!A1 refers to Data!A8. `data_name` names the Data sheet. */
 function snapshot(data_name = "Data"): WorkbookSnapshot {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     documentId: DOCUMENT,
     version: 0,
     workbook: { activeSheet: "data" },

@@ -571,7 +571,7 @@ export function figureWorkbook(
   presentation: GridPresentation = "spreadsheet",
 ): WorkbookSnapshot {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: {
       activeSheet,
       queries: SAVED_QUERIES,

@@ -6,7 +6,7 @@ import type {
   Workbook,
   WorkbookSnapshot,
 } from "@sheetwrite/core";
-import { shownFormat, windowFormats } from "@sheetwrite/core/codec";
+import { shownFormat, shownNumberFormat, windowFormats } from "@sheetwrite/core/codec";
 
 import { canonicalJson } from "./canonical-json.js";
 import { assertResource, checkAbort, type XlsxCodecContext } from "./resources.js";
@@ -164,11 +164,11 @@ export function* projectedRows(
 }
 
 function written_column(column: Column | undefined): Column {
-  const { width = 0, numberFormat: number_format } = column ?? {};
+  const number_format = shownNumberFormat(null, column);
   return {
     key: "",
     header: "",
-    width,
+    width: column?.width ?? 0,
     ...(number_format === undefined ? {} : { numberFormat: number_format }),
   };
 }
@@ -195,7 +195,7 @@ function projection_source(
   }
   const { plainStyle: plain = {} } = store.getWorkbook();
   const snapshot: WorkbookSnapshot = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: "table", plainStyle: plain },
     sheets: [
       {

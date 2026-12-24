@@ -1,10 +1,10 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
-import { PLAIN_LOOK } from "../src/cell-look.js";
 import { MAX_CONDITIONAL_FORMAT_RULES } from "../src/conditional-format.js";
 import { conditionalFormulas, conditionalPaint } from "../src/conditional-paint-loader.js";
 import { validateWorkbookSnapshot } from "../src/document-protocol.js";
 import { initSheetwrite } from "../src/grid.js";
+import { PLAIN_LOOK } from "../src/plain-look.js";
 import { SheetwriteStore } from "../src/store.js";
 import type { ConditionalFormatRule } from "../src/types.js";
 import { makeWorkbook } from "./fixtures.js";

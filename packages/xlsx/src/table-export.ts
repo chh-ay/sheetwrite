@@ -85,7 +85,7 @@ export function buildXlsxModel(
   for (const merge of merges) {
     const row = rows[merge.r0];
     if (!row) continue;
-    const number_format = sheet.columns[columns[merge.c0] ?? -1]?.numberFormat;
+    const number_format = shownNumberFormat(null, sheet.columns[columns[merge.c0] ?? -1]);
     row[merge.c0] = {
       ...(row[merge.c0] ?? {
         value: null,

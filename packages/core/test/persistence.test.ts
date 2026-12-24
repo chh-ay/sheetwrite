@@ -25,7 +25,7 @@ afterEach(() => restore_stubs());
 
 function rich_snapshot(): WorkbookSnapshot {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     documentId: "doc-1",
     version: 7,
     workbook: {
@@ -205,7 +205,7 @@ describe("snapshot persistence boundary", () => {
     const row_1 = { sheet: id, start: { row: 1, col: 0 }, end: { row: 1, col: 0 } };
     const name = "A/B: a name of more than 31 characters";
     const source: WorkbookSnapshot = {
-      schemaVersion: 1,
+      schemaVersion: 2,
       documentId: "old",
       version: 0,
       workbook: { activeSheet: id },
@@ -315,7 +315,7 @@ describe("snapshot persistence boundary", () => {
   });
   it("hydrates a million-row snapshot without allocating its rectangle", () => {
     const snapshot: WorkbookSnapshot = {
-      schemaVersion: 1,
+      schemaVersion: 2,
       workbook: { activeSheet: "large" },
       sheets: [
         {

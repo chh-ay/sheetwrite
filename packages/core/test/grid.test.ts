@@ -1,7 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
 import { expectSame } from "../../../test/expect-same.js";
-import { PLAIN_LOOK } from "../src/cell-look.js";
 import { validateTransactionResources } from "../src/document-protocol.js";
 import { SheetwriteError } from "../src/errors.js";
 import {
@@ -15,6 +14,7 @@ import {
 import { releaseEngineMemory } from "../src/index.js";
 import { fittedWidths } from "../src/panels/pivot-fit-widths.js";
 import { pivotFitHostOf } from "../src/pivot-fit.js";
+import { PLAIN_LOOK } from "../src/plain-look.js";
 import { IncompleteDataError, SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import { registerGridTransactionAdmission } from "../src/transaction-admission.js";
@@ -997,7 +997,7 @@ describe("Grid theme contract: setTheme merges, replaceTheme replaces", () => {
     const paint = (workbook: Partial<WorkbookSnapshot["workbook"]>) => {
       drawn_fonts.clear();
       const store = SheetwriteStore.fromSnapshot({
-        schemaVersion: 1,
+        schemaVersion: 2,
         workbook: { activeSheet: "s1", ...workbook },
         sheets: [
           {

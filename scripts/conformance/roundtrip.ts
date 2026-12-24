@@ -195,7 +195,7 @@ export function structuralDifferences(expected: unknown, actual: unknown): strin
 
 function sheetwrite_workbook(): WorkbookSnapshot {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: "data" },
     sheets: [
       {

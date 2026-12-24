@@ -12,6 +12,7 @@ import { scanCells } from "../src/scan-cells.js";
 import { SheetwriteStore } from "../src/store.js";
 import { storeEngine } from "../src/store/engine-registry.js";
 import { installCanvasTestStubs } from "../src/testing.js";
+import type { Column } from "../src/types/cell.js";
 import type { DocumentOp, SheetSnapshot, WorkbookSnapshot } from "../src/types/document.js";
 import type { PivotDefinition } from "../src/types/pivot.js";
 import type { Style } from "../src/types/style.js";
@@ -46,15 +47,8 @@ afterEach(() => {
   restore();
 });
 
-/** What a column of a saved document says about its number format. */
-interface SavedFormats {
-  readonly numberFormat?: string;
-  /** Up to 0.8 a number format could be here too. */
-  readonly cellStyle?: object;
-}
-
 /** A grid with a header and one number below it. */
-function open(column: SavedFormats, style?: Style, row_count = 2): Grid {
+function open(column: Pick<Column, "numberFormat">, style?: Style, row_count = 2): Grid {
   const cells = [
     { rowOffset: 0, colOffset: 0, value: { kind: "literal", value: "Header" } },
     { rowOffset: 1, colOffset: 0, value: { kind: "literal", value: VALUE }, style },
@@ -73,7 +67,7 @@ function open(column: SavedFormats, style?: Style, row_count = 2): Grid {
     cells: [{ startRow: 0, startCol: 0, rowCount: 2, colCount: 1, cells }],
   } as unknown as SheetSnapshot;
   const saved: WorkbookSnapshot = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: SHEET },
     sheets: [sheet],
   };
@@ -153,29 +147,14 @@ const READERS: readonly [name: string, read: (from: Grid, shown: string) => unkn
 ];
 
 describe("a number shows the same everywhere", () => {
-  const COLUMNS: readonly [name: string, column: SavedFormats, text: string][] = [
-    ["the column's format", { numberFormat: "0.0%" }, "4535150.0%"],
-    ["a format saved in cellStyle", { cellStyle: { numberFormat: "0.0%" } }, "4535150.0%"],
-    [
-      "both, where cellStyle won",
-      { numberFormat: "0.000", cellStyle: { numberFormat: "0.0%", bold: true } },
-      "4535150.0%",
-    ],
-  ];
-  const STYLES: readonly [name: string, style: Style | undefined, own_text?: string][] = [
-    ["no style", undefined],
+  const cases: readonly [name: string, style: Style | undefined, text: string][] = [
+    ["no style", undefined, "4535150.0%"],
     ["its own format", { numberFormat: { code: "0.00" } }, "45351.50"],
     ["a format of its own without a number format", { font: { bold: true } }, "45351.5"],
   ];
-  const cases = COLUMNS.flatMap(([column_name, column, text]) =>
-    STYLES.map(
-      ([style_name, style, own_text = text]) =>
-        [`${column_name}, a cell with ${style_name}`, column, style, own_text] as const,
-    ),
-  );
 
-  it.each(cases)("%s", async (_name, column, style, text) => {
-    const opened = open(column, style);
+  it.each(cases)("a cell with %s", async (_name, style, text) => {
+    const opened = open({ numberFormat: "0.0%" }, style);
     const shown = await Promise.all(
       READERS.map(async ([name, read]) => [name, await read(opened, text)]),
     );
@@ -187,11 +166,8 @@ describe("a number shows the same everywhere", () => {
   });
 });
 
-it.each([
-  ["the column's format", { numberFormat: "yyyy-mm-dd" }],
-  ["a format saved in cellStyle", { cellStyle: { numberFormat: "yyyy-mm-dd" } }],
-])("a number that shows as a date by %s is a date everywhere", (_name, column) => {
-  const { store } = open(column);
+it("a number that shows as a date by its column's format is a date everywhere", () => {
+  const { store } = open({ numberFormat: "yyyy-mm-dd" });
   const engine = storeEngine(store)!;
   const sheet = store.getWorkbook().sheets[0]!;
   const { values, formats } = engine.distinctEntries(SHEET, 0, 10, { start: 1, end: 2 });
@@ -265,7 +241,7 @@ it("recommends pivots by a column that shows dates only by its format", async ()
   ];
   const rows = [["Day", "Amount"], ...numbers];
   grid = createGridFromSnapshot(mountHost(), {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: SHEET },
     sheets: [
       {

@@ -2,7 +2,6 @@
 // and the paint worker only read them, so neither calls the engine.
 
 import { INDENT_STEP } from "./canvas-paint.js";
-import { PLAIN_LOOK } from "./cell-look.js";
 import {
   keepNarrowTexts,
   keepNumberText,
@@ -12,6 +11,7 @@ import {
   type NumberFormatTexts,
   type ShownNumber,
 } from "./number-texts.js";
+import { PLAIN_LOOK } from "./plain-look.js";
 import type { Column } from "./types/cell.js";
 import type { PaintedWindow, VisibleWindowView, WindowNumbers } from "./types/store.js";
 

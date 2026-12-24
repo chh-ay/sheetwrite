@@ -84,10 +84,10 @@ export function makeCollaborationSnapshot(): WorkbookSnapshot {
     probability: 40 + (index % 12) * 5,
   }));
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     documentId: COLLABORATION_DOCUMENT_ID,
     version: 0,
-    workbook: { activeSheet: "plan", plainStyle: {} },
+    workbook: { activeSheet: "plan" },
     sheets: [
       {
         id: "plan",
@@ -178,10 +178,10 @@ export function makeCollaborationSnapshot(): WorkbookSnapshot {
 /** The metered-usage sheet as its own document. */
 export function makeCollaborationUsageSnapshot(): WorkbookSnapshot {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     documentId: COLLABORATION_USAGE_DOCUMENT_ID,
     version: 0,
-    workbook: { activeSheet: USAGE_SHEET_ID, plainStyle: {} },
+    workbook: { activeSheet: USAGE_SHEET_ID },
     sheets: [{ ...makeUsageSheet(), order: 0 }],
   };
 }

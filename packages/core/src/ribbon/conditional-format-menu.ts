@@ -6,7 +6,6 @@
 // the top of Manage Rules.
 
 import { shiftA1Refs } from "../a1.js";
-import { PLAIN_LOOK } from "../cell-look.js";
 import type { RuleDialogResult, RuleDialogSpec } from "../conditional-format-dialog.js";
 import { ICON_SET_NAMES, iconCount, rulePicture } from "../conditional-format-pictures.js";
 import { ruleOverAreas } from "../conditional-format.js";
@@ -20,6 +19,7 @@ import type {
 import { conditionalPreviewOf, dialogCodeOf, dialogHostOf } from "../grid-dialogs.js";
 import type { IconName } from "../icons/icon-names.js";
 import { selectionRanges } from "../panels/chart-model.js";
+import { PLAIN_LOOK } from "../plain-look.js";
 import { selectionCell } from "../selection.js";
 import { normalizedRange, rangesIntersect } from "../store/ranges.js";
 import type {

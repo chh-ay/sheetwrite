@@ -110,8 +110,8 @@ function formula(row_offset: number, col_offset: number, src: string) {
 /** A literal attack sample is loaded only from the security lab. */
 export function createInjectionSnapshot(): WorkbookSnapshot {
   return {
-    schemaVersion: 1,
-    workbook: { activeSheet: INTEROP_ORDERS_SHEET, plainStyle: {} },
+    schemaVersion: 2,
+    workbook: { activeSheet: INTEROP_ORDERS_SHEET },
     sheets: [
       {
         id: INTEROP_ORDERS_SHEET,
@@ -136,8 +136,8 @@ export function createInjectionSnapshot(): WorkbookSnapshot {
 /** Q1 sales ledger and its equipment-financing model share one portable workbook. */
 export function createInteropSnapshot(): WorkbookSnapshot {
   return {
-    schemaVersion: 1,
-    workbook: { activeSheet: INTEROP_ORDERS_SHEET, plainStyle: {} },
+    schemaVersion: 2,
+    workbook: { activeSheet: INTEROP_ORDERS_SHEET },
     sheets: [
       {
         id: INTEROP_ORDERS_SHEET,
@@ -386,8 +386,8 @@ export async function probeXlsxRegistration(): Promise<{
 }> {
   try {
     const probe = toXlsxWorkbook({
-      schemaVersion: 1,
-      workbook: { activeSheet: "p", plainStyle: {} },
+      schemaVersion: 2,
+      workbook: { activeSheet: "p" },
       sheets: [
         {
           id: "p",

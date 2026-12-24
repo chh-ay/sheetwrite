@@ -2816,7 +2816,7 @@ function sheet_order({ checks }: Layout, start: CheckSheet): SheetSnapshot[] {
 
 function workbook_snapshot(built: Layout, start: CheckSheet): WorkbookSnapshot {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: {
       activeSheet: start_sheet_id,
       dataModel: {

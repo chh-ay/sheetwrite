@@ -7,13 +7,13 @@
 
 import { LOADING_VALUE } from "./cell-error.js";
 import { paintGradientFill, paintPatternFill } from "./cell-fill-paint.js";
-import { PLAIN_LOOK } from "./cell-look.js";
 import { automaticTextColor } from "./color-contrast.js";
 import { conditionalDraw } from "./conditional-draw-slot.js";
 import type { ConditionalPaint } from "./conditional-draw.js";
 import { cssFontFamily } from "./css-font-family.js";
 import type { ExcelTextLayout, TextFrame, TextPaintKit } from "./excel-text-layout.js";
 import { formatColor } from "./number-colors.js";
+import { PLAIN_LOOK } from "./plain-look.js";
 import { paintCornerCheck, paintRowCheckAt } from "./row-check-paint.js";
 import { farEdgeBand, type PaintDamage, scrollStrip } from "./scroll-strip.js";
 import { KIND_ERROR } from "./store/wire-tags.js";

@@ -29,8 +29,8 @@ import { initSheetwrite, SheetwriteStore, type WorkbookSnapshot } from "@sheetwr
 await initSheetwrite();
 
 const snapshot: WorkbookSnapshot = {
-  schemaVersion: 1,
-  workbook: { activeSheet: "data", plainStyle: {} },
+  schemaVersion: 2,
+  workbook: { activeSheet: "data" },
   sheets: [
     {
       id: "data",

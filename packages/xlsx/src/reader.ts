@@ -491,8 +491,9 @@ async function assemble_loaded(
     context,
     read_options.preserveOpaqueParts !== false,
   );
+  const plain_style = loaded.styles.at(0).style;
   const snapshot: WorkbookSnapshot = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     ...(metadata?.documentId ? { documentId: metadata.documentId } : {}),
     ...(metadata?.version !== undefined ? { version: metadata.version } : {}),
     workbook: {
@@ -500,7 +501,7 @@ async function assemble_loaded(
       ...(named_ranges?.length ? { namedRanges: structuredClone(named_ranges) } : {}),
       ...(calculation ? { calculation } : {}),
       ...(default_font ? { defaultFont: default_font } : {}),
-      plainStyle: loaded.styles.at(0).style,
+      ...(Object.keys(plain_style).length > 0 ? { plainStyle: plain_style } : {}),
       ...(loaded.styles.themeColors ? { themeColors: loaded.styles.themeColors } : {}),
       // A model with only measures is still a model.
       ...(data_model?.relationships.length || data_model?.measures?.length

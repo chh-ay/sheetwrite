@@ -58,7 +58,7 @@ function mount(tables: WorkbookTable[] = []): {
   store: SheetwriteStore;
 } {
   const snapshot: WorkbookSnapshot = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: "s1" },
     sheets: [
       {

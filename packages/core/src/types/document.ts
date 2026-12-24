@@ -947,8 +947,8 @@ export interface XlsxSourceSnapshot {
 
 /** Schema-versioned serializable workbook document. */
 export interface WorkbookSnapshot {
-  /** Format version of the snapshot; always `1`. */
-  schemaVersion: 1;
+  /** Format version of the snapshot. Sheetwrite 0.8 and older wrote `1`, which is refused. */
+  schemaVersion: 2;
   /** ID of the document in your storage, kept through sync and persistence. */
   documentId?: string;
   /** Document version the snapshot was taken at, as sync and persistence count it; absent means 0. */

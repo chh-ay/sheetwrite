@@ -1,3 +1,4 @@
+import { shownNumberFormat } from "./cell-look.js";
 import { shownLook } from "./data-window-reads.js";
 import type { SelectionModel, SelRect } from "./selection.js";
 import type { SheetwriteStore } from "./store.js";
@@ -105,7 +106,7 @@ export class StyleActions {
   /** Gives the selected cells the number format of their column back. */
   restoreNumberFormats(): void {
     const { columns } = this.deps.sheet();
-    const code_of = (col: number): string => columns[col]?.numberFormat ?? "General";
+    const code_of = (col: number): string => shownNumberFormat(null, columns[col]) ?? "General";
 
     const patches: DocumentOp[] = [];
     for (const { sheet, start, end } of this.selected_ranges()) {

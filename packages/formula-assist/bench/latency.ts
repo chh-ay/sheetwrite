@@ -92,7 +92,7 @@ function workbook(): WorkbookSnapshot {
 
   const order_columns = [...headers, "Lookup", "Share"];
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: "orders" },
     sheets: [
       {

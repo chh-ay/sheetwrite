@@ -5,8 +5,8 @@
  */
 
 import { type BorderEdits, borderChange } from "./border-edits.js";
-import { PLAIN_LOOK } from "./cell-look.js";
 import { changedLook } from "./changed-look.js";
+import { PLAIN_LOOK } from "./plain-look.js";
 import type { PaintedWindowTransform } from "./read-window-controller.js";
 import type { SelRect } from "./selection.js";
 import type { PaintedStyle } from "./types/painted-style.js";

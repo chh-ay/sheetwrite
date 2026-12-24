@@ -79,7 +79,7 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
     const column = { key: "a", header: "A", width: 80, numberFormat: "0.00" };
     const cells = [{ rowOffset: 0, colOffset: 0, value: { kind: "literal" as const, value: 5 } }];
     const file = await backend.toXlsxWorkbook({
-      schemaVersion: 1,
+      schemaVersion: 2,
       workbook: { activeSheet: "s", plainStyle: { alignment: { vertical: "center" } } },
       sheets: [
         {
@@ -96,6 +96,49 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
     const imported = await backend.fromXlsxWorkbook(file);
     expect(sheetAt(imported).columns[0]?.numberFormat).toBe("0.00");
     expect(styleAt(imported, 0, 0)).toBeUndefined();
+  });
+
+  it("keeps an unlocked cell, a hidden formula and the lesser alignment settings", async () => {
+    const xf = (inner: string) =>
+      `<xf numFmtId="0" fontId="0" fillId="0" borderId="0" applyAlignment="1" applyProtection="1">${inner}</xf>`;
+    const formats = [
+      xf(""),
+      xf('<protection locked="0"/>'),
+      xf('<protection hidden="1"/>'),
+      xf('<alignment horizontal="distributed" justifyLastLine="1" readingOrder="2"/>'),
+      xf('<alignment horizontal="left" relativeIndent="-3"/>'),
+    ];
+    const file = rawXlsx({
+      styles: stylesXml(
+        `<fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellXfs count="${formats.length}">${formats.join("")}</cellXfs>`,
+      ),
+      sheets: [
+        {
+          name: "Form",
+          xml: worksheet(
+            '<sheetData><row r="1"><c r="A1" s="1"><v>1</v></c><c r="B1" s="2"><v>2</v></c><c r="C1" s="3"><v>3</v></c><c r="D1" s="4"><v>4</v></c></row></sheetData>',
+          ),
+        },
+      ],
+    });
+
+    const opened = await backend.fromXlsxWorkbook(file);
+    const saved_again = await backend.fromXlsxWorkbook(await backend.toXlsxWorkbook(opened));
+
+    for (const snapshot of [opened, saved_again]) {
+      expect([0, 1, 2, 3].map((col) => styleAt(snapshot, 0, col))).toEqual([
+        { protection: { locked: false } },
+        { protection: { formulaHidden: true } },
+        {
+          alignment: {
+            horizontal: "distributed",
+            justifyLastLine: true,
+            readingOrder: "rightToLeft",
+          },
+        },
+        { alignment: { horizontal: "left", relativeIndent: -3 } },
+      ]);
+    }
   });
 
   // The published 0.8.1 wrote the file. Its columns: Text without a format, Text with `@`, a
@@ -115,6 +158,39 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
         ["007", "007", 7, 7].map((value) => ({ kind: "literal", value })),
       );
     }
+  });
+
+  // The published 0.8.1 wrote this one too. Its protected range is only in the hidden sheet.
+  it("keeps the protected range, the link and the looks of a file from 0.8.1", async () => {
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const file = await Bun.file(
+      new URL("../../../test/fixtures/structure-by-0.8.1.xlsx", import.meta.url),
+    ).bytes();
+
+    const imported = await backend.fromXlsxWorkbook(file, { onWarning: on_warning });
+
+    const orders = sheetAt(imported);
+    const amounts = { sheet: "s", start: { row: 0, col: 1 }, end: { row: 5, col: 1 } };
+    expect(warnings).toEqual([]);
+    expect(imported.workbook.plainStyle).toEqual({ alignment: { vertical: "center" } });
+    expect(orders.columns.map(({ key, numberFormat: code }) => [key, code])).toEqual([
+      ["code", "@"],
+      ["amount", "0.00"],
+      ["site", undefined],
+    ]);
+    expect(orders.protectedRanges).toEqual([{ id: "sums", ranges: [amounts] }]);
+    expect(orders.hyperlinks).toMatchObject([
+      { target: { kind: "external", url: "https://example.com/" } },
+    ]);
+    expect(orders.conditionalFormats).toMatchObject([
+      { range: amounts, style: { font: { bold: true } } },
+    ]);
+    expect(styleAt(imported, 1, 1)).toEqual({
+      numberFormat: { code: "0.00" },
+      font: { bold: true },
+      fill: { solid: "#ffcc00" },
+      alignment: { vertical: "center" },
+    });
   });
 
   it("exports font family, vertical alignment, and per-cell number formats natively", async () => {

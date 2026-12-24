@@ -346,7 +346,7 @@ describe("pictures in the document", () => {
 
   it("refuses a snapshot whose picture shows an image the workbook does not hold", () => {
     const snapshot: WorkbookSnapshot = {
-      schemaVersion: 1,
+      schemaVersion: 2,
       workbook: { activeSheet: "s1" },
       sheets: [
         {

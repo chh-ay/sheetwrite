@@ -59,7 +59,7 @@ function columns(count: number) {
 
 function workbook(id: string, sheet: SheetSnapshot): WorkbookSnapshot {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     documentId: `xlsx-benchmark-${id}`,
     version: 1,
     workbook: { activeSheet: sheet.id },
@@ -234,7 +234,7 @@ export function createXlsxCorpus(mode: XlsxCorpusMode): XlsxCorpus {
     mode,
     scenarios: { scalar, rich, "shared-style": shared_style, sparse },
     combined: {
-      schemaVersion: 1,
+      schemaVersion: 2,
       documentId: `xlsx-benchmark-combined-${mode}`,
       version: 1,
       workbook: { activeSheet: sheets[0]!.id },

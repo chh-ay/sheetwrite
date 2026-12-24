@@ -10,6 +10,7 @@ import type {
 import { sheetNameKey } from "@sheetwrite/core/codec";
 
 import { META_MARKER, META_STEM } from "./format.js";
+import { sidecarOfToday } from "./old-sidecar.js";
 import { columnsWithNewFormat } from "./reader-columns.js";
 import type { ParsedSheet } from "./reader-types.js";
 import {
@@ -104,7 +105,7 @@ export function metadataFromSheet(
   let reason = "";
   try {
     const saved = JSON.parse(json);
-    const checked = validateCodecSnapshot(saved, context);
+    const checked = validateCodecSnapshot(sidecarOfToday(saved), context);
     if (checked.ok) {
       const formats_from_type = columnsWithNewFormat(saved, checked.value);
       return { snapshot: checked.value, formatsFromType: formats_from_type };

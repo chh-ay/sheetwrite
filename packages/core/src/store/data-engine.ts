@@ -22,6 +22,7 @@ import {
 
 import { cellA1, type FormulaAxisEdit } from "../a1.js";
 import { cellErrorCode } from "../cell-error.js";
+import { shownNumberFormat } from "../cell-look.js";
 import {
   assertWorkbookCharts,
   type ChartAxisEdit,
@@ -4151,8 +4152,7 @@ export class StoreDataEngine {
         }
 
         meta.columns[patch.col] = next;
-        const formats = [next, column].map((side) => side?.numberFormat);
-        if (formats[0] !== formats[1]) {
+        if (shownNumberFormat(null, next) !== shownNumberFormat(null, column)) {
           this.refresh_date_keys({
             sheet: patch.sheet,
             start: { row: 0, col: patch.col },

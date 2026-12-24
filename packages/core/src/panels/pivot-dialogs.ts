@@ -6,7 +6,6 @@
 // commits one undo step through the public Grid API, with Excel's update
 // options (pivot-update.ts).
 
-import { PLAIN_LOOK } from "../cell-look.js";
 import { formatCode } from "../cell-look.js";
 import { scanColumnValues } from "../data-window-reads.js";
 import type { DialogTabs } from "../dialog-fields.js";
@@ -18,6 +17,7 @@ import { loadDialogHost } from "../grid-dialogs.js";
 import { numberFormatDateKind } from "../number-format-kind.js";
 import { AGGREGATION_LABELS, PIVOT_GROUP_FIELD_BASE } from "../pivot-calculations.js";
 import { sourceDataRange } from "../pivot-source-cells.js";
+import { PLAIN_LOOK } from "../plain-look.js";
 import { nextSheetName, newSheetShape } from "../sheet-commands.js";
 import { takenSheetIds } from "../store/engine-registry.js";
 import { checkStylePart } from "../style-parts.js";

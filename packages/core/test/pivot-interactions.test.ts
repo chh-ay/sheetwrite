@@ -76,7 +76,7 @@ function mount(pivot: PivotDefinition = sales_pivot(), options: SnapshotGridOpti
       width: 100,
     }));
   const snapshot: WorkbookSnapshot = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: "report" },
     sheets: [
       {

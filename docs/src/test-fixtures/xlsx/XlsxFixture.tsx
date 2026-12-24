@@ -9,8 +9,8 @@ import { xlsxAddon } from "@sheetwrite/xlsx";
 import { createSignal, onCleanup, onMount } from "solid-js";
 
 const snapshot: WorkbookSnapshot = {
-  schemaVersion: 1,
-  workbook: { activeSheet: "calc", plainStyle: {} },
+  schemaVersion: 2,
+  workbook: { activeSheet: "calc" },
   sheets: [
     {
       id: "input",
@@ -49,8 +49,8 @@ const snapshot: WorkbookSnapshot = {
 
 /** A1:B5: a header and four items; the AutoFilter keeps the Qty values above 5. */
 const auto_filter_snapshot: WorkbookSnapshot = {
-  schemaVersion: 1,
-  workbook: { activeSheet: "items", plainStyle: {} },
+  schemaVersion: 2,
+  workbook: { activeSheet: "items" },
   sheets: [
     {
       id: "items",

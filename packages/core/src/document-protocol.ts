@@ -51,7 +51,6 @@ import { boundedJsonByteLength, JsonByteLengthError, measureJson } from "./json-
 import { unknownLimit } from "./limit-names.js";
 import { mergesToLeaveOut } from "./merge-repair.js";
 import { formulaNameKey } from "./name-key.js";
-import { upgradeOldSnapshot } from "./old-saves.js";
 import { patchSheetId } from "./operation-facts.js";
 import {
   MAX_PICTURES_PER_SHEET,
@@ -123,7 +122,7 @@ import {
 } from "./workbook-table.js";
 
 /** Current workbook snapshot schema version accepted by Sheetwrite. */
-export const WORKBOOK_SCHEMA_VERSION = 1 as const;
+export const WORKBOOK_SCHEMA_VERSION = 2 as const;
 
 /** Excel's iteration count for a new workbook. */
 export const DEFAULT_MAX_ITERATIONS = 100;
@@ -3270,12 +3269,13 @@ function validate_json_safe_snapshot(
 
   const schema_version = ownValue(candidate, "schemaVersion");
   if (schema_version !== WORKBOOK_SCHEMA_VERSION) {
-    invalid(
-      errors,
-      "schemaVersion",
-      `Unsupported workbook schema version: ${String(schema_version)}`,
-      "unsupported-schema",
-    );
+    const message =
+      schema_version === 1
+        ? "This workbook was saved by Sheetwrite 0.8 or older, which this version doesn't open. " +
+          "Save it as an XLSX file there, and open that file here"
+        : `Unsupported workbook schema version: ${String(schema_version)}`;
+    invalid(errors, "schemaVersion", message, "unsupported-schema");
+    return { ok: false, errors };
   }
 
   const document_id = ownValue(candidate, "documentId");
@@ -3830,7 +3830,7 @@ function validate_snapshot(
     if (typeof bytes !== "number") return { ok: false, errors: [bytes] };
     if (size) size.bytes = bytes;
 
-    return validate_json_safe_snapshot(upgradeOldSnapshot(input), is_plain_data);
+    return validate_json_safe_snapshot(input, is_plain_data);
   } catch (error) {
     const resource_failure = error instanceof RangeError;
     return {

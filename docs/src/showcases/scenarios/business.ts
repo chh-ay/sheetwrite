@@ -267,10 +267,10 @@ export function createBusinessSeedSnapshot(): WorkbookSnapshot {
   }
 
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     documentId: BUSINESS_DOCUMENT_ID,
     version: 0,
-    workbook: { activeSheet: BUSINESS_SHEET_ID, plainStyle: {} },
+    workbook: { activeSheet: BUSINESS_SHEET_ID },
     sheets: workbook.sheets.map((sheet, order) => ({
       id: sheet.id,
       name: sheet.name,

@@ -30,7 +30,7 @@ beforeAll(async () => {
 /** Data has 6 rows and 3 columns; A1:A6 hold 1..6. Notes is empty. */
 function snapshot(): WorkbookSnapshot {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     documentId: DOCUMENT,
     version: 0,
     workbook: { activeSheet: "data" },

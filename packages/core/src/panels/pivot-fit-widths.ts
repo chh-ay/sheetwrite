@@ -10,8 +10,8 @@
 // pivot's labels repeat from one edit to the next.
 
 import { cellDisplayText } from "../cell-input.js";
-import { PLAIN_LOOK } from "../cell-look.js";
 import type { FitMeasure } from "../pivot-fit.js";
+import { PLAIN_LOOK } from "../plain-look.js";
 import type { Column } from "../types/cell.js";
 import type { PaintedStyle } from "../types/painted-style.js";
 import type { VisibleWindowView } from "../types/store.js";

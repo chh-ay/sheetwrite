@@ -5688,7 +5688,7 @@ variable WASM_MEMORY_OWNERS
     "wasm.spill-blockers"]
 
 variable WORKBOOK_SCHEMA_VERSION
-  1
+  2
 
 type WasmMemoryOwner
   export type WasmMemoryOwner = (typeof WASM_MEMORY_OWNERS)[number];
@@ -5727,7 +5727,7 @@ interface WorkbookMedia
 
 interface WorkbookSnapshot
   export interface WorkbookSnapshot {
-    schemaVersion: 1;
+    schemaVersion: 2;
     documentId?: string;
     version?: number;
     workbook: {

@@ -58,7 +58,7 @@ function value_text(
   if (typeof value === "boolean") return value ? "TRUE" : "FALSE";
   if (typeof value === "string") return value;
 
-  const format = formats.has(value) ? formats.get(value) : column?.numberFormat;
+  const format = formats.has(value) ? formats.get(value) : shownNumberFormat(null, column);
   return formatNumber(value, format, column?.numberLocale);
 }
 

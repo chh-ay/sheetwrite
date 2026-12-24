@@ -471,8 +471,21 @@ describe("workbook document protocol", () => {
     }
   });
 
+  it("refuses a workbook that 0.8 saved with one error, which says how to move it", () => {
+    const [sheet] = rich_snapshot().sheets;
+    const column = { key: "a", header: "A", width: 80, type: "number", cellStyle: { bold: true } };
+    const old = { ...rich_snapshot(), schemaVersion: 1, sheets: [{ ...sheet, columns: [column] }] };
+
+    const result = validateWorkbookSnapshot(old);
+
+    if (result.ok) throw new Error("a workbook of 0.8 was accepted");
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]).toMatchObject({ path: "schemaVersion", code: "unsupported-schema" });
+    expect(result.errors[0]!.message).toContain("Save it as an XLSX file");
+  });
+
   it("returns structured errors for invalid identities, bounds, and schemas", () => {
-    const future = { ...rich_snapshot(), schemaVersion: 2 };
+    const future = { ...rich_snapshot(), schemaVersion: 3 };
     const future_result = validateWorkbookSnapshot(future);
     expect(future_result.ok).toBe(false);
     if (future_result.ok) throw new Error("future schema unexpectedly accepted");

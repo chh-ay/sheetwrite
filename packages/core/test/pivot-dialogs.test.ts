@@ -1,6 +1,5 @@
 import { afterEach, beforeAll, describe, expect, it } from "bun:test";
 
-import { PLAIN_LOOK } from "../src/cell-look.js";
 import { registerDialogCode, registerDialogHost } from "../src/grid-dialogs.js";
 import { DEFAULT_THEME, initSheetwrite } from "../src/grid.js";
 import {
@@ -11,6 +10,7 @@ import {
   openPivotOptions,
   openValueFieldSettings,
 } from "../src/panels/pivot-dialogs.js";
+import { PLAIN_LOOK } from "../src/plain-look.js";
 import type { Grid } from "../src/types/grid.js";
 import type { PivotDefinition } from "../src/types/pivot.js";
 import type { ApplyTransactionResult } from "../src/types/transaction.js";

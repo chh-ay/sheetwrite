@@ -7,7 +7,7 @@
 import { shiftA1Refs } from "./a1.js";
 import { addBlankRows } from "./blank-lines.js";
 import { cellErrorCode } from "./cell-error.js";
-import { PLAIN_LOOK, shownFormat } from "./cell-look.js";
+import { shownFormat } from "./cell-look.js";
 import { clipboardHtml, clipboardToken, parseClipboardHtml } from "./clipboard-html.js";
 import { commitRefusalReason, copyRefusalReason } from "./clipboard-refusals.js";
 import {
@@ -45,6 +45,7 @@ import {
   PlainTextWrites,
 } from "./pasted-cells.js";
 import { PICTURE_TOKEN_TYPE } from "./picture.js";
+import { PLAIN_LOOK } from "./plain-look.js";
 import { type Scope, ScopeSlot } from "./scope.js";
 import type { CellRef, SelectionModel, SelRect } from "./selection.js";
 import { referenceSheetName } from "./sheet-reference.js";
@@ -427,7 +428,7 @@ function parse_clipboard_value(value: unknown): CellValue | null {
   return null;
 }
 
-function create_clipboardToken(): string {
+function create_clipboard_token(): string {
   const bytes = new Uint8Array(32);
   globalThis.crypto.getRandomValues(bytes);
   return bytes.toHex();
@@ -635,7 +636,7 @@ export class ClipboardController {
     this.end_cut();
     const write = this.writes.next();
     try {
-      const token = create_clipboardToken();
+      const token = create_clipboard_token();
       const outcome = await this.write_captured(snapshot, token);
       if (write.closed) return "empty";
       if (outcome === "done") this.trusted = { snapshot, token };
@@ -652,7 +653,7 @@ export class ClipboardController {
     const source = snapshot.source;
     const write = this.writes.next();
     try {
-      const token = create_clipboardToken();
+      const token = create_clipboard_token();
       const outcome = await this.write_captured(snapshot, token);
       if (write.closed) return "empty";
       if (outcome !== "done") return outcome;

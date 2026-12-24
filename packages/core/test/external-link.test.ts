@@ -157,7 +157,7 @@ describe("external workbook links", () => {
       const workbook = makeWorkbook(1);
       // The validator receives untrusted data, so the cast is the point of the test.
       return {
-        schemaVersion: 1,
+        schemaVersion: 2,
         workbook: { activeSheet: "s1", externalLinks: external_links },
         sheets: [{ ...workbook.sheets[0]!, order: 0, cells: [] }],
       } as unknown as WorkbookSnapshot;

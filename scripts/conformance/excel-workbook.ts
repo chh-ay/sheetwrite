@@ -300,7 +300,7 @@ async function workbook_bytes(
   // iteration leaves formulas without a circular reference unchanged.
   const calculation = cases.find((entry) => entry.calculation)?.calculation;
   const snapshot: WorkbookSnapshot = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: {
       activeSheet: "checks",
       ...(calculation ? { calculation: { ...calculation } } : {}),

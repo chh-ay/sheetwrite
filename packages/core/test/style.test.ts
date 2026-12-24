@@ -2,6 +2,9 @@ import { beforeAll, expect, test } from "bun:test";
 
 import { getEngine } from "../src/engine.js";
 import { initSheetwrite } from "../src/grid.js";
+import { SheetwriteStore } from "../src/store.js";
+import type { Column } from "../src/types/cell.js";
+import type { Workbook } from "../src/types/document.js";
 import type { Alignment, Borders, CellProtection, FontStyle, Style } from "../src/types/style.js";
 
 beforeAll(() => initSheetwrite());
@@ -95,4 +98,28 @@ test("a style in the shape of 0.8 is refused with the new place of its property"
   expect(() => store.styleNumber('{"bold":true}')).toThrow(/font\.bold/u);
   expect(() => store.styleNumber('{"verticalAlign":"middle"}')).toThrow(/alignment\.vertical/u);
   store.free();
+});
+
+test.each([
+  [
+    { cellStyle: { bold: true, numberFormat: "0%" } },
+    "A column's number format is its numberFormat",
+  ],
+  [{ type: "number" }, "A column has no type"],
+])("an app that still gives a column %j is told what to use", (old_fields, message) => {
+  const column: Column = { key: "rate", header: "Rate", width: 80, numberFormat: "0.00" };
+  const workbook = (fields: object): Workbook => ({
+    activeSheet: "s1",
+    sheets: [{ id: "s1", name: "Sheet", rowCount: 1, columns: [{ ...column, ...fields }] }],
+  });
+  expect(() => new SheetwriteStore(workbook(old_fields))).toThrow(message);
+
+  using store = new SheetwriteStore(workbook({}));
+  const patch = old_fields as unknown as Partial<Column>;
+  const result = store.applyTransaction({
+    patches: [{ op: "setColumn", sheet: "s1", col: 0, patch }],
+  });
+
+  expect(result.status).toBe("rejected");
+  expect(store.getWorkbook().sheets[0]!.columns[0]).toEqual(column);
 });

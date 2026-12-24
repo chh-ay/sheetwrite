@@ -2,8 +2,8 @@
 // (pivot field lists, slicers, chart and sort inference), one packed window per
 // chunk. A custom store without `getDataWindow` gives its visible window.
 
-import { PLAIN_LOOK } from "./cell-look.js";
 import type { ColumnSpan, RowSpan } from "./cell-spans.js";
+import { PLAIN_LOOK } from "./plain-look.js";
 import { storeEngine } from "./store/engine-registry.js";
 import type { CellScalar } from "./types/cell.js";
 import type { CellAddress, SheetId } from "./types/coordinates.js";

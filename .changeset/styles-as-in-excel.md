@@ -5,10 +5,10 @@
 "@sheetwrite/queries": patch
 ---
 
-A style has Excel's properties, names and units, and XLSX files keep all of it: theme colors with their tint, all 13 border styles, superscript, a font's family and character set, and the protection of a cell. Before, a file lost them when it was opened and saved.
+A style has Excel's properties, names and units, and XLSX files keep all of it: theme colors with their tint, all 13 border styles, superscript, a font's family and character set, the reading order, and whether a cell is locked or hides its formula. Before, a file lost them when it was opened and saved.
 
 - **Off stays off.** In a bold column, the Bold button can turn bold off for a cell. The same goes for italic, underline, strikethrough and wrap, also after saving, in XLSX files and after undo.
-- **A cell's format is whole, as in Excel.** A cell shows its own format, else its column's, else the workbook's `plainStyle`, and never a mix. `styleRange` and the ribbon start from what a cell shows, so making a cell bold keeps its column's fill.
+- **A cell's format is whole, as in Excel.** A cell shows its own format, else its column's, else the workbook's `plainStyle`, and never a mix. So a later change of a column's format doesn't reach cells that have their own. `styleRange` and the ribbon start from what a cell shows, so making a cell bold keeps its column's fill.
 - **A column of an XLSX file has the number format that the file gives it,** as in Excel. Before, it took the format that all its formatted cells had. With one cell in `0.00%`, typing 5 into an empty cell below it showed a percentage; now it shows 5.
 - **The cell editor shows text where the cell does.** In a tall row it was always in the middle, also over text at the top.
 - **Wrong styles are refused** with a message that names the field, such as "style.bold doesn't exist. In a style, it is font.bold."
@@ -47,19 +47,19 @@ grid.styleRange(range, {
 });
 ```
 
-**Breaking:** text is at the bottom of its cell, as in Excel. It was in the middle. A workbook saved by 0.8 keeps its look. To have the old look in a new workbook, set it once:
+**Breaking:** text is at the bottom of its cell, as in Excel. It was in the middle. To have the old look, set it once:
 
 ```ts
 const workbook: Workbook = { ...rest, plainStyle: { alignment: { vertical: "center" } } };
 ```
 
-A snapshot that your code writes by hand needs `plainStyle` too, `{}` for Excel's defaults. One without it counts as saved by 0.8.
+**Breaking:** 0.9.0 doesn't open workbooks, edits or version histories that 0.8 or older saved. Save each workbook as an XLSX file with 0.8 and open that file. `schemaVersion` in a snapshot is now `2`; one with `1` is refused with a message that says this.
 
 **Also breaking:**
 
 - `getCell(...).style` is `null` for a cell without a format of its own. It was `{}`.
 - `getFocusCellStyle()`, the `styles` of `getVisibleWindow()` and custom cell renderers give a `PaintedStyle`: what the grid paints, with colors as `#rrggbb` and sizes in pixels.
 - `grid.actions.setFontSize(size)` takes points. `setVerticalAlign("middle")` is `setVerticalAlign("center")`, and `setTextRotation(45)` is `setTextRotation({ degrees: 45 })`.
-- Colors are `#rrggbb`. A saved workbook with another CSS color still opens: a transparent one gets the color that it had on white, and a color name other than the 17 basic ones is left out.
+- Colors are `#rrggbb`; other CSS colors are refused.
 - `sanitizeCellStyle` and `isCellFontFamily` are gone. The engine checks every style, and a font name can be any text of up to 31 characters.
 - `CellAlign`, `CellVerticalAlign`, `CellTextRotation` and `CellUnderline` are now fields of `Alignment` and `FontStyle`. `CellBorders` is `Borders`, `CellBorder` is `Border`, `CellPatternStyle` is `PatternStyle`, and `CellGradientFill` is `Gradient`.

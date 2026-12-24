@@ -154,10 +154,10 @@ export function createOfflineSeedSnapshot(): WorkbookSnapshot {
   }
 
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     documentId: OFFLINE_DOCUMENT_ID,
     version: 0,
-    workbook: { activeSheet: OFFLINE_SHEET_ID, plainStyle: {} },
+    workbook: { activeSheet: OFFLINE_SHEET_ID },
     sheets: [
       {
         id: sheet.id,

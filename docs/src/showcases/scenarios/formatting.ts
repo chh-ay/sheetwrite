@@ -71,8 +71,8 @@ export function createFormattingSnapshot(): WorkbookSnapshot {
   };
 
   return {
-    schemaVersion: 1,
-    workbook: { activeSheet: FORMATTING_SHEET, plainStyle: {} },
+    schemaVersion: 2,
+    workbook: { activeSheet: FORMATTING_SHEET },
     sheets: [
       {
         id: FORMATTING_SHEET,

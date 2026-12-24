@@ -8,7 +8,7 @@ import type { Style, SnapshotCell, WorkbookSnapshot } from "../src/types.js";
 
 function book(cells: unknown[]): WorkbookSnapshot {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: "s1" },
     sheets: [
       {

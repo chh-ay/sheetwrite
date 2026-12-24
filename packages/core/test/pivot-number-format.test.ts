@@ -48,7 +48,7 @@ const pivot: PivotDefinition = {
 
 function snapshot(): WorkbookSnapshot {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: "data" },
     sheets: [
       {
@@ -184,7 +184,7 @@ function sales_snapshot(pivots: PivotDefinition[]): WorkbookSnapshot {
     style: { numberFormat: { code: "yyyy-mm-dd" } },
   });
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: "sales" },
     sheets: [
       {

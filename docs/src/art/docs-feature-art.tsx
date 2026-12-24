@@ -294,7 +294,7 @@ export function FontFieldsDiagram() {
     <PairsFigure
       pairs={[
         {
-          from: { title: "Font", code: ['font: { name: "Georgia",', "  size: 12, bold: true }"] },
+          from: { title: "Font", code: ['name: "Georgia"', "size: 12, bold: true"] },
           to: { title: "A bold 12 pt Georgia title", tone: "accent" },
         },
         {

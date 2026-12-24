@@ -5,11 +5,11 @@ import {
   type PreparedMergeIndex,
   prepareMergeIndex,
 } from "./canvas-paint.js";
-import { PLAIN_LOOK } from "./cell-look.js";
 import { h } from "./dom.js";
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import type { GeometryLayoutController } from "./geometry-layout-controller.js";
+import { PLAIN_LOOK } from "./plain-look.js";
 import { FirstFailure } from "./scope.js";
 import type { CellScalar } from "./types/cell.js";
 import type { PaintedStyle } from "./types/painted-style.js";

@@ -309,8 +309,8 @@ function dispose_session(session: DatabaseSession, keep_stores = false): void {
 /** Sheet for the tight-limit proof: one oversized receipt beside a small note. */
 function make_tight_limit_snapshot() {
   return {
-    schemaVersion: 1,
-    workbook: { activeSheet: TIGHT_LIMIT_SHEET, plainStyle: {} },
+    schemaVersion: 2,
+    workbook: { activeSheet: TIGHT_LIMIT_SHEET },
     sheets: [
       {
         id: TIGHT_LIMIT_SHEET,

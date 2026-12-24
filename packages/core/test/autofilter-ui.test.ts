@@ -42,7 +42,7 @@ function mount(
   formats: readonly (string | undefined)[] = [],
 ): { grid: GridImpl; host: HTMLElement; store: SheetwriteStore } {
   const snapshot: WorkbookSnapshot = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: "s1" },
     sheets: [
       {

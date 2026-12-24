@@ -75,7 +75,7 @@ function book(
   workbook: Partial<WorkbookSnapshot["workbook"]> = {},
 ): WorkbookSnapshot {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: sheets[0]?.id ?? "", ...workbook },
     sheets: sheets.map((entry, order) => ({ ...entry, order })),
   };

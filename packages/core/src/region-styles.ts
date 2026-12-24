@@ -5,8 +5,8 @@
  * only the window the grid paints, never the document.
  */
 
-import { PLAIN_LOOK } from "./cell-look.js";
 import { parseRgbColor } from "./color-contrast.js";
+import { PLAIN_LOOK } from "./plain-look.js";
 import type { PaintedWindowTransform } from "./read-window-controller.js";
 import type { Range } from "./types/coordinates.js";
 import type { PaintedStyle } from "./types/painted-style.js";

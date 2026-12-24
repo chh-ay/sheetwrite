@@ -16,10 +16,10 @@ import { createSignal, onCleanup, onMount } from "solid-js";
 const GRID_HOST_STYLE = { width: "520px", height: "260px" };
 const PENDING_LOAD_BOUNDS = { maxRecords: 16, maxOperations: 256, maxBytes: 1024 * 1024 };
 const snapshot: WorkbookSnapshot = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   documentId: "browser-collaboration",
   version: 0,
-  workbook: { activeSheet: "s1", plainStyle: {} },
+  workbook: { activeSheet: "s1" },
   sheets: [
     {
       id: "s1",

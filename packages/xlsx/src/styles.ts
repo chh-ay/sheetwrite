@@ -2,6 +2,7 @@ import type {
   Alignment,
   Border,
   Borders,
+  CellProtection,
   Color,
   Column,
   ColumnCellStyle,
@@ -422,6 +423,13 @@ const VERTICALS: Readonly<Record<NonNullable<Alignment["vertical"]>, true>> = {
 /** `textRotation="255"` stacks the letters, Excel's Vertical Text. */
 const XLSX_VERTICAL_TEXT = 255;
 const MAX_INDENT = 250;
+const MAX_RELATIVE_INDENT = 15;
+/** Each at the number that XLSX has for it. */
+const READING_ORDERS: readonly NonNullable<Alignment["readingOrder"]>[] = [
+  "byContext",
+  "leftToRight",
+  "rightToLeft",
+];
 /** Excel's own limits for a font. */
 const MAX_FONT_NAME_LENGTH = 31;
 const MAX_FONT_SIZE = 409.55;
@@ -457,8 +465,33 @@ function alignment_xml(alignment: Alignment, is_change: boolean): string {
   flag("wrapText", alignment.wrapText);
   if (indent || (is_change && indent !== undefined)) attributes.push(["indent", indent]);
   flag("shrinkToFit", alignment.shrinkToFit);
+  flag("justifyLastLine", alignment.justifyLastLine);
+  const { relativeIndent: relative_indent, readingOrder: reading_order } = alignment;
+  if (relative_indent || (is_change && relative_indent !== undefined)) {
+    attributes.push(["relativeIndent", relative_indent]);
+  }
+  const order = reading_order && READING_ORDERS.indexOf(reading_order);
+  if (order || (is_change && order !== undefined)) attributes.push(["readingOrder", order]);
   if (attributes.length === 0) return "";
   return `<alignment${attributes.map(([name, value]) => ` ${name}="${value}"`).join("")}/>`;
+}
+
+/** Like {@link alignment_xml}. A cell that says nothing is locked, and its formula is shown. */
+function protection_xml({ locked, formulaHidden: hidden }: CellProtection, is_change: boolean) {
+  let attributes = "";
+  if (locked === false || (is_change && locked)) attributes += ` locked="${locked ? 1 : 0}"`;
+  if (hidden || (is_change && hidden === false)) attributes += ` hidden="${hidden ? 1 : 0}"`;
+  return attributes && `<protection${attributes}/>`;
+}
+
+function imported_protection(element: XmlElement | undefined): CellProtection | undefined {
+  if (!element) return undefined;
+
+  const flag = (name: string): boolean | undefined => {
+    const value = xmlAttribute(element, name);
+    return value === undefined ? undefined : xmlBoolean(value);
+  };
+  return given<CellProtection>({ locked: flag("locked"), formulaHidden: flag("hidden") });
 }
 
 function imported_alignment(alignment: XmlElement | undefined): Alignment | undefined {
@@ -468,6 +501,9 @@ function imported_alignment(alignment: XmlElement | undefined): Alignment | unde
   const vertical = xmlAttribute(alignment, "vertical");
   const indent = Number(xmlAttribute(alignment, "indent") ?? 0);
   const has_indent = Number.isInteger(indent) && indent > 0 && indent <= MAX_INDENT;
+  const relative = Number(xmlAttribute(alignment, "relativeIndent") ?? 0);
+  const has_relative = Number.isInteger(relative) && Math.abs(relative) <= MAX_RELATIVE_INDENT;
+  const order = Number(xmlAttribute(alignment, "readingOrder") ?? 0);
   return given<Alignment>({
     horizontal: horizontal === "general" ? undefined : horizontal,
     vertical: vertical !== undefined && is_key(VERTICALS, vertical) ? vertical : undefined,
@@ -475,6 +511,9 @@ function imported_alignment(alignment: XmlElement | undefined): Alignment | unde
     wrapText: xmlBoolean(xmlAttribute(alignment, "wrapText")) || undefined,
     shrinkToFit: xmlBoolean(xmlAttribute(alignment, "shrinkToFit")) || undefined,
     indent: has_indent ? indent : undefined,
+    relativeIndent: (has_relative && relative) || undefined,
+    justifyLastLine: xmlBoolean(xmlAttribute(alignment, "justifyLastLine")) || undefined,
+    readingOrder: order === 0 ? undefined : READING_ORDERS[order],
   });
 }
 
@@ -482,6 +521,16 @@ function imported_alignment(alignment: XmlElement | undefined): Alignment | unde
 function without_defaults(alignment: Alignment | undefined): Alignment | undefined {
   if (alignment?.vertical !== "bottom") return alignment;
   return given<Alignment>({ ...alignment, vertical: undefined });
+}
+
+/** Nor that a cell is locked and shows its formula. */
+function without_default_protection(
+  protection: CellProtection | undefined,
+): CellProtection | undefined {
+  return given<CellProtection>({
+    locked: protection?.locked === false ? false : undefined,
+    formulaHidden: protection?.formulaHidden || undefined,
+  });
 }
 
 function color_xml(name: string, color: Color | undefined): string {
@@ -564,7 +613,7 @@ function fill_xml(fill: Fill | undefined): string {
 }
 
 /** A format that a rule or a filter changes a cell with. Excel has its solid color in `bgColor`. */
-function differential_xml({ font, fill, borders, alignment }: Style): string {
+function differential_xml({ font, fill, borders, alignment, protection }: Style): string {
   let xml = "<dxf>";
   if (font) xml += font_xml(font);
   if (fill && "solid" in fill) {
@@ -575,6 +624,7 @@ function differential_xml({ font, fill, borders, alignment }: Style): string {
     const { left, right, top, bottom } = borders;
     xml += `<border>${border_side_xml("left", left)}${border_side_xml("right", right)}${border_side_xml("top", top)}${border_side_xml("bottom", bottom)}</border>`;
   }
+  if (protection) xml += protection_xml(protection, true);
   return `${xml}</dxf>`;
 }
 
@@ -695,9 +745,10 @@ export class StylesRegistry {
       const fill = fills.place(fill_xml(style.fill));
       const border = borders.place(border_xml(style.borders ?? {}));
       const alignment = alignment_xml(style.alignment ?? {}, false);
+      const protection = protection_xml(style.protection ?? {}, false);
       const attributes = `numFmtId="${number_format}" fontId="${font}" fillId="${fill}" borderId="${border}"`;
-      const applied = `${number_format ? ' applyNumberFormat="1"' : ""}${font ? ' applyFont="1"' : ""}${fill ? ' applyFill="1"' : ""}${border ? ' applyBorder="1"' : ""}${alignment ? ' applyAlignment="1"' : ""}`;
-      return { attributes, applied, alignment };
+      const applied = `${number_format ? ' applyNumberFormat="1"' : ""}${font ? ' applyFont="1"' : ""}${fill ? ' applyFill="1"' : ""}${border ? ' applyBorder="1"' : ""}${alignment ? ' applyAlignment="1"' : ""}${protection ? ' applyProtection="1"' : ""}`;
+      return { attributes, applied, settings: alignment + protection };
     });
 
     const xml = new XmlBuffer(this.#context);
@@ -717,11 +768,11 @@ export class StylesRegistry {
     // The first format is the workbook's plain one, which Excel calls Normal.
     const [normal] = xfs;
     xml.append(
-      `<cellStyleXfs count="1"><xf ${normal?.attributes}${normal?.applied}>${normal?.alignment}</xf></cellStyleXfs>`,
+      `<cellStyleXfs count="1"><xf ${normal?.attributes}${normal?.applied}>${normal?.settings}</xf></cellStyleXfs>`,
     );
     xml.append(`<cellXfs count="${xfs.length}">`);
-    for (const { attributes, applied, alignment } of xfs) {
-      xml.append(`<xf ${attributes} xfId="0"${applied}>${alignment}</xf>`);
+    for (const { attributes, applied, settings } of xfs) {
+      xml.append(`<xf ${attributes} xfId="0"${applied}>${settings}</xf>`);
     }
     xml.append("</cellXfs>");
     xml.append(
@@ -970,6 +1021,7 @@ function parsed_differential_style(
       fill: solid ? { solid } : undefined,
       borders: imported_borders(xmlChild(dxf, "border"), theme, context, warnings, part),
       alignment: imported_alignment(xmlChild(dxf, "alignment")),
+      protection: imported_protection(xmlChild(dxf, "protection")),
     }) ?? {}
   );
 }
@@ -1170,6 +1222,7 @@ export class ParsedStyles {
           fill: fill_id > 1 ? imported_fill(fill, theme, context, color_warnings, part) : undefined,
           borders: imported_borders(border, theme, context, color_warnings, part),
           alignment: without_defaults(imported_alignment(xmlChild(xf, "alignment"))),
+          protection: without_default_protection(imported_protection(xmlChild(xf, "protection"))),
         }) ?? {};
       const number_format = formats.get(num_fmt_id);
       return {

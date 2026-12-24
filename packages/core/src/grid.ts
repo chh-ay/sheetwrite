@@ -45,7 +45,6 @@ import {
   runCellCommand,
 } from "./cell-commands.js";
 import { cellDisplayText, cellEditText, cellScalarToText } from "./cell-input.js";
-import { PLAIN_LOOK } from "./cell-look.js";
 import { columnsLookAlike } from "./cell-look.js";
 import {
   CIRCULAR_REFERENCE_TITLE,
@@ -156,6 +155,7 @@ import { type FitWidths, registerPivotFitHost } from "./pivot-fit.js";
 import { pivotRegion } from "./pivot-styles.js";
 import { pivotsInstalled, pivotUiOf, placedPivotAt } from "./pivot-ui.js";
 import { clonePivots, pivotOwner, uncomputedPivotResult, withoutSavedOutput } from "./pivot.js";
+import { PLAIN_LOOK } from "./plain-look.js";
 import {
   type PaintedCells,
   type PaintedView,

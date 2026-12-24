@@ -103,8 +103,8 @@ import { xlsxAddon } from "@sheetwrite/xlsx";
 
 await initSheetwrite({ addons: [xlsxAddon()] });
 const source: WorkbookSnapshot = {
-  schemaVersion: 1,
-  workbook: { activeSheet: "s", plainStyle: {} },
+  schemaVersion: 2,
+  workbook: { activeSheet: "s" },
   sheets: [{
     id: "s", name: "Sales", order: 0, rowCount: 3,
     columns: [{ key: "amount", header: "Amount", width: 100 }],
