@@ -13,6 +13,7 @@ mod json;
 mod lines;
 /// Conversions between number types, and integer division.
 pub mod number_conversion;
+mod number_key;
 mod sheet_name_key;
 mod shift;
 mod text_order;
@@ -44,6 +45,7 @@ pub use json::JsonReader;
 pub use json::NextKey;
 pub use lines::Axis;
 pub use lines::Lines;
+pub use number_key::NumberKey;
 pub use sheet_name_key::sheet_name_key;
 pub use shift::Carried;
 pub use shift::Cut;
