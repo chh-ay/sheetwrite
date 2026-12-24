@@ -90,7 +90,7 @@ pub(in crate::store) fn seen(store: &CellStore) -> Vec<String> {
 }
 
 #[derive(Clone, Copy, Debug)]
-enum Content {
+pub(in crate::store) enum Content {
     Blank,
     Number(f64),
     Text(&'static str),
@@ -110,7 +110,12 @@ const CONTENTS: [Content; 9] = [
     Content::Formula("=SEQUENCE(2,2)"),
 ];
 
-fn block(rows: usize, columns: usize, contents: &[Content], style: Option<u32>) -> CellBlock {
+pub(in crate::store) fn block(
+    rows: usize,
+    columns: usize,
+    contents: &[Content],
+    style: Option<u32>,
+) -> CellBlock {
     let size = BlockSize::new(index(rows), index(columns)).unwrap();
     let parts = match style {
         None => BlockParts::Content,
@@ -147,7 +152,7 @@ fn block(rows: usize, columns: usize, contents: &[Content], style: Option<u32>) 
     built.finish()
 }
 
-fn cells(first: (usize, usize), block: CellBlock) -> Change {
+pub(in crate::store) fn cells(first: (usize, usize), block: CellBlock) -> Change {
     Change::Cells {
         sheet: sheet_id(),
         first: at(first.0, first.1),
@@ -189,7 +194,7 @@ struct RandomWrite {
 }
 
 /// A random change, made to `by_cell` one cell at a time.
-fn random_change(random: &mut Random, by_cell: &mut CellStore) -> Change {
+pub(in crate::store) fn random_change(random: &mut Random, by_cell: &mut CellStore) -> Change {
     let first = (random.below(ROWS), random.below(COLUMNS));
     let rows = 1 + random.below(ROWS - first.0);
     let columns = 1 + random.below(COLUMNS - first.1);
