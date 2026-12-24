@@ -1,22 +1,12 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, mock } from "bun:test";
 
-import {
-  MAX_CELL_FONT_SIZE,
-  MIN_CELL_FONT_SIZE,
-  sanitizeCellStyle,
-} from "../src/cell-style-fields.js";
 import { ContextMenu } from "../src/context-menu.js";
 import { SheetwriteError } from "../src/errors.js";
 import { DEFAULT_THEME, GridImpl, initSheetwrite } from "../src/grid.js";
-import {
-  hyperlinkAt,
-  isSafeExternalHyperlink,
-  resolveHyperlinkTarget,
-  sanitizeCellHyperlink,
-} from "../src/hyperlink.js";
+import { hyperlinkAt, isSafeExternalHyperlink, resolveHyperlinkTarget } from "../src/hyperlink.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
-import type { CellHyperlink, GridOptions, Workbook } from "../src/types.js";
+import type { CellHyperlink, GridOptions, Style, Workbook } from "../src/types.js";
 import { makeWorkbook, mountHost, scrollerOf, sheet } from "./fixtures.js";
 
 function external_link(url = "https://example.com/report?q=1"): CellHyperlink {
@@ -95,61 +85,6 @@ describe("hyperlink policy", () => {
     }
   });
 
-  it("sanitizes cell styles without invoking accessors or cloning hostile graphs", () => {
-    expect(
-      sanitizeCellStyle({
-        color: "#123456",
-        bold: true,
-        fontSize: 16,
-        border: { bottom: { color: "#654321", width: 2, style: "solid" } },
-      }),
-    ).toEqual({
-      color: "#123456",
-      bold: true,
-      fontSize: 16,
-      border: { bottom: { color: "#654321", width: 2, style: "solid" } },
-    });
-    for (const font_size of [MIN_CELL_FONT_SIZE, MAX_CELL_FONT_SIZE]) {
-      expect(sanitizeCellStyle({ fontSize: font_size })).toEqual({ fontSize: font_size });
-    }
-    for (const font_size of [Number.POSITIVE_INFINITY, 546, 1]) {
-      expect(sanitizeCellStyle({ fontSize: font_size })).toBeNull();
-    }
-    const excel_alignment = {
-      align: "centerAcrossSelection",
-      verticalAlign: "distributed",
-      shrinkToFit: true,
-      textRotation: "vertical",
-    } as const;
-    expect(sanitizeCellStyle(excel_alignment)).toEqual(excel_alignment);
-    for (const text_rotation of [91, 1.5, "up"]) {
-      expect(sanitizeCellStyle({ textRotation: text_rotation })).toBeNull();
-    }
-    expect(sanitizeCellStyle({ color: "x".repeat(1_000_000) })).toBeNull();
-    expect(sanitizeCellStyle({ unknown: { deep: { graph: new Array(10_000) } } })).toBeNull();
-
-    let getter_calls = 0;
-    const getter_style = Object.defineProperty({}, "color", {
-      enumerable: true,
-      get() {
-        getter_calls += 1;
-        return "#123456";
-      },
-    });
-    expect(sanitizeCellStyle(getter_style)).toBeNull();
-    expect(getter_calls).toBe(0);
-    const throwing_proxy = new Proxy(
-      {},
-      {
-        ownKeys() {
-          throw new Error("hostile");
-        },
-      },
-    );
-    expect(sanitizeCellStyle(throwing_proxy)).toBeNull();
-    expect(sanitizeCellHyperlink({ ...external_link(), style: getter_style })).toBeNull();
-  });
-
   it("keeps internal targets on stable sheet IDs across rename and rejects removal", () => {
     const workbook = makeWorkbook(2);
     workbook.sheets.push({
@@ -194,7 +129,7 @@ describe("hyperlink policy", () => {
     ).toThrow(SheetwriteError);
   });
 
-  it("paints explicit cell link fonts before defaults while retaining the default link look", () => {
+  it("a linked cell looks like a link until it gets a format, and each change starts from that look", () => {
     const workbook = makeWorkbook(2);
     const sheet = workbook.sheets[0];
     if (!sheet) throw new Error("missing sheet");
@@ -206,17 +141,21 @@ describe("hyperlink policy", () => {
       return view.styles[view.styleIds[0] ?? 0];
     };
 
-    expect(visible_style()).toMatchObject({ color: "#0563C1", underline: true });
-    store.applyTransaction({
-      patches: [
-        {
-          op: "setRangeStyle",
-          range: link.ranges[0]!,
-          style: { color: "#123456", underline: false },
-        },
-      ],
+    expect(visible_style()).toMatchObject({ color: "#0563c1", underline: true });
+    const change = (style: Style | null) =>
+      store.applyTransaction({ patches: [{ op: "setRangeStyle", range: link.ranges[0]!, style }] });
+
+    change({ font: { bold: true } });
+    expect(visible_style()).toEqual({
+      color: "#0563c1",
+      underline: true,
+      bold: true,
+      verticalAlign: "bottom",
     });
-    expect(visible_style()).toMatchObject({ color: "#123456", underline: false });
+    change({ font: { underline: "none", bold: false, color: { automatic: true } } });
+    expect(visible_style()).toEqual({ verticalAlign: "bottom" });
+    change(null);
+    expect(visible_style()).toMatchObject({ color: "#0563c1", underline: true });
   });
 
   it("rejects unsafe mutations before document state changes", () => {

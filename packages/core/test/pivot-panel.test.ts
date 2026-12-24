@@ -84,7 +84,7 @@ it("inserts a pivot and edits its field list with one setPivot per action", asyn
       {
         op: "setRangeStyle",
         range: { sheet: "data", start: { row: 1, col: 3 }, end: { row: 3, col: 3 } },
-        style: { numberFormat: "m/d/yyyy" },
+        style: { numberFormat: { code: "m/d/yyyy" } },
       },
       { op: "setColumn", sheet: "data", col: 4, patch: { numberFormat: "m/d/yyyy" } },
     );

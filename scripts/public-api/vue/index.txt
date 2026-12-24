@@ -46,7 +46,7 @@ interface Grid
     readonly actions: GridActions;
     getRuntimeResourceSnapshot(operation: RuntimeResourceOperation, phase: RuntimeResourcePhase, runtime?: RuntimeMemoryObservation): Promise<RuntimeResourceSnapshot>;
     getCommandState(command: GridCommandName): GridCommandState;
-    getFocusCellStyle(): CellStyle;
+    getFocusCellStyle(): PaintedStyle;
     summarizeSelection(signal?: AbortSignal): Promise<SelectionSummary | null>;
     setActiveSheet(id: SheetId): void;
     scrollToCell(addr: CellAddress): void;
@@ -180,7 +180,7 @@ interface Grid
     setMinColumns(minColumns?: number): void;
     highlightCells(ranges: readonly HighlightRange[] | null, color?: string): void;
     setPresenceOverlays(overlays: readonly PresenceOverlay[] | null): void;
-    styleRange(range: Range, style: Partial<CellStyle> | null): void;
+    styleRange(range: Range, style: Style | null): void;
     beginEdit(row: number, col: number, initial?: string, selectAll?: boolean): void;
     dataEdge(row: number, col: number, dRow: number, dCol: number): number | null;
     setRowHeight(row: number, height: number): void;
@@ -344,7 +344,7 @@ interface SimpleColumn
     type?: DataColumnType
       | "text";
     numberFormat?: string;
-    headerStyle?: CellStyle;
+    headerStyle?: Style;
     editor?: string;
     cellStyle?: ColumnCellStyle;
     visible?: boolean;

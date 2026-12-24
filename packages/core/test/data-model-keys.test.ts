@@ -36,7 +36,7 @@ const text = (row: number, col: number, value: string) => ({
 
 /** Orders A1:A5 refer to C1, c2 (case differs), a blank key and C9; customers C1:C4 hold C1-C3. */
 const snapshot = (): WorkbookSnapshot => ({
-  schemaVersion: 1,
+  schemaVersion: 2,
   workbook: { activeSheet: "data", dataModel: { relationships: [relationship] } },
   sheets: [
     {

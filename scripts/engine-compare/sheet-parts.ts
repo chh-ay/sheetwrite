@@ -55,7 +55,7 @@ export function partOperations(sheet: string, part: SheetPart, shape: CellsShape
     }
     case "rule": {
       const when = { kind: "greaterThan" as const, value: part.above };
-      const rule = { range: range_of(sheet, part.rect), when, style: { bold: true } };
+      const rule = { range: range_of(sheet, part.rect), when, style: { font: { bold: true } } };
       return [{ op: "setSheetMeta", sheet, patch: { conditionalFormats: [rule] } }];
     }
     case "validation": {

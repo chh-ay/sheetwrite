@@ -5,10 +5,10 @@ import { editedCells, movedCellBounds } from "../operation-facts.js";
 import type { SheetwriteStore } from "../store.js";
 import type { StoreDataEngine } from "../store/data-engine.js";
 import { storeEngine } from "../store/engine-registry.js";
-import { styleKey } from "../style-dictionary.js";
-import type { CellScalar, CellStyle } from "../types/cell.js";
+import type { CellScalar } from "../types/cell.js";
 import type { SheetId } from "../types/coordinates.js";
 import type { DocumentOp, Sheet, Workbook } from "../types/document.js";
+import type { Style } from "../types/style.js";
 import type { CommittedTransaction } from "../types/transaction.js";
 import { HistoryError } from "./codec.js";
 
@@ -94,8 +94,8 @@ export interface HistoryDiffCell {
   value: CellScalar;
   /** Formula source, when the cell held a formula. */
   formula?: string;
-  /** The cell's own style, when it had one. */
-  style?: CellStyle;
+  /** The cell's own format, when it had one. */
+  style?: Style;
 }
 
 /** Before and after of one changed cell of the page. */
@@ -345,8 +345,8 @@ export function styleTables(
     const styles = engine.styleTable();
     const out = new Uint32Array(styles.length);
     for (let id = 0; id < styles.length; id++) {
-      const style = styles[id];
-      const key = style ? styleKey(style) : "";
+      // The engine writes equal styles as equal texts. 0 is a cell without a format of its own.
+      const key = id === 0 ? "" : JSON.stringify(styles[id]);
       let content = ids.get(key);
       if (content === undefined) {
         content = ids.size;
@@ -709,7 +709,7 @@ export function cellIn(
   return {
     value: cell.resolved,
     ...(formula !== null ? { formula } : {}),
-    ...(Object.keys(cell.style).length > 0 ? { style: cell.style } : {}),
+    ...(cell.style === null ? {} : { style: cell.style }),
   };
 }
 

@@ -5,26 +5,26 @@ import type { DatePicker } from "./date-picker.js";
 import { h } from "./dom.js";
 import {
   EDIT_SURFACE_ATTRIBUTE,
-  type EditorFieldMetrics,
   editorLineCount as lineCount,
-  editorTextareaHeight,
   insertEditorLineBreak,
   MAX_VISIBLE_EDITOR_LINES,
-  readEditorFieldMetrics,
 } from "./editor-textarea.js";
 import { FormulaAssist } from "./formula-assist.js";
 import type { AssistDeps } from "./formula-help.js";
 import { toggleReferenceAnchors } from "./formula-references.js";
 import { type FormulaDiagnostic, formulaEntry } from "./formula-syntax.js";
 import type { FormulaFunctionMetadata } from "./functions/types.js";
-import type { CellAlign } from "./types/cell.js";
+import { paintedLines } from "./text-lines.js";
 import type { CellMode } from "./types/grid.js";
+import type { PaintedAlign, PaintedVerticalAlign } from "./types/painted-style.js";
 import type { Theme } from "./types/render.js";
 
 export type { AssistDeps };
 
 /** Room the caret takes past a line's last glyph, in CSS pixels. */
 const CARET_WIDTH = 2;
+/** The editor's border, which lies inside the cell (grid.css). */
+const EDITOR_BORDER = 2;
 
 /**
  * Where the active cell goes after a commit. Enter (`down`, `up`) and Tab
@@ -88,19 +88,19 @@ export interface EditRect {
  * colour, and its underline or strikethrough.
  */
 export interface EditorLook {
-  readonly align: CellAlign;
+  readonly align: PaintedAlign;
   readonly font: string;
   readonly color: string;
   readonly decoration: string;
-  /** Space between the text and the cell's left and right gridlines, as the cell paints it at the zoom. */
-  readonly pad: number;
+  readonly verticalAlign: PaintedVerticalAlign;
+  readonly zoom: number;
 }
 
 /**
  * The CSS `text-align` the editor shows each cell alignment with: Fill and
  * Center Across Selection edit as the text they repeat or center does.
  */
-const EDITOR_TEXT_ALIGN: Readonly<Record<CellAlign, string>> = {
+const EDITOR_TEXT_ALIGN: Readonly<Record<PaintedAlign, string>> = {
   left: "left",
   center: "center",
   right: "right",
@@ -120,7 +120,7 @@ function write_look(style: CSSStyleDeclaration, look: EditorLook, theme: Theme):
   if (look.color !== theme.fg) style.color = look.color;
   if (look.align !== "left") style.textAlign = EDITOR_TEXT_ALIGN[look.align];
   if (look.decoration !== "none") style.textDecoration = look.decoration;
-  if (look.pad !== cellPadding(1)) style.setProperty("--sheetwrite-cell-pad", `${look.pad}px`);
+  if (look.zoom !== 1) style.setProperty("--sheetwrite-cell-pad", `${cellPadding(look.zoom)}px`);
 }
 
 export interface BeginEditOptions {
@@ -229,11 +229,9 @@ export class EditController {
   private before_reference: { readonly text: string; readonly caret: number } | null = null;
   private readonly assist: FormulaAssist | null;
   private assist_attached = false;
-  // The textarea's line height and insets: read on the first multi-line sizing
-  // of an open, and again only after the line height changes. One line needs
-  // none of them, so opening the editor reads no style and no layout.
-  private metrics: EditorFieldMetrics | null = null;
-  private metrics_line_height = "";
+  /** Height of a line in pixels, and the space over the first one. */
+  private line_height = 0;
+  private padding_top = 0;
   private sizing: EditorSizing | null = null;
   /** Excel's Enter mode; see {@link BeginEditOptions.entering}. */
   private entering = false;
@@ -457,7 +455,7 @@ export class EditController {
     if (context === null) return;
     context.font = opts.look?.font ?? opts.theme.font;
     // The text box: the cell less the editor's padding and border on each side (grid.css).
-    const room = (this.span?.w ?? opts.rect.w) - 2 * (opts.look?.pad ?? cellPadding(1));
+    const room = (this.span?.w ?? opts.rect.w) - 2 * cellPadding(opts.look?.zoom ?? 1);
     const overflow = context.measureText(line).width + CARET_WIDTH - room;
     if (overflow > 0) ta.scrollLeft = overflow;
   }
@@ -515,11 +513,23 @@ export class EditController {
       sizing.lines !== lineCount(ta.value)
     ) {
       ta.style.width = width;
-      const line_height = `${Math.max(1, rect.h - 4)}px`;
-      if (line_height !== this.metrics_line_height) {
-        ta.style.lineHeight = line_height;
-        this.metrics = null;
-        this.metrics_line_height = line_height;
+      const {
+        font,
+        verticalAlign: vertical_align,
+        zoom,
+      } = this.opts?.look ?? {
+        font: this.opts?.theme.font ?? "",
+        verticalAlign: "bottom",
+        zoom: 1,
+      };
+      const lines = Math.min(MAX_VISIBLE_EDITOR_LINES, lineCount(ta.value));
+      const painted = paintedLines(font, vertical_align, rect.h, lines, zoom);
+      const padding_top = Math.max(0, painted.top - EDITOR_BORDER);
+      if (painted.lineHeight !== this.line_height || padding_top !== this.padding_top) {
+        ta.style.lineHeight = `${painted.lineHeight}px`;
+        ta.style.paddingTop = `${padding_top}px`;
+        this.line_height = painted.lineHeight;
+        this.padding_top = padding_top;
       }
       this.size(rect.h);
     }
@@ -538,7 +548,7 @@ export class EditController {
   private fit(ta: HTMLTextAreaElement, rect: EditRect): EditorSpan {
     const opts = this.opts;
     if (opts === null) return { x: rect.x, w: rect.w };
-    const pad = opts.look?.pad ?? cellPadding(1);
+    const pad = cellPadding(opts.look?.zoom ?? 1);
     const needed = Math.ceil(this.widest_line(ta.value, opts) + 2 * pad + CARET_WIDTH);
     if (needed <= rect.w) return { x: rect.x, w: rect.w };
 
@@ -704,11 +714,8 @@ export class EditController {
     const ta = this.textarea;
     if (!ta) return;
     const lines = lineCount(ta.value);
-    if (lines > 1) this.metrics ??= readEditorFieldMetrics(ta);
-    const height =
-      lines > 1 && this.metrics !== null
-        ? editorTextareaHeight(lines, minimum_height, this.metrics)
-        : minimum_height;
+    const shown = Math.min(MAX_VISIBLE_EDITOR_LINES, lines) * this.line_height;
+    const height = lines > 1 ? Math.max(minimum_height, shown + 2 * EDITOR_BORDER) : minimum_height;
     ta.style.height = `${height}px`;
     const scrolls = lines > MAX_VISIBLE_EDITOR_LINES;
     const scrolled = (this.sizing?.lines ?? 0) > MAX_VISIBLE_EDITOR_LINES;
@@ -926,8 +933,8 @@ export class EditController {
     this.composing = false;
     this.ref_start = -1;
     this.ref_end = -1;
-    this.metrics = null;
-    this.metrics_line_height = "";
+    this.line_height = 0;
+    this.padding_top = 0;
     this.sizing = null;
     this.cell_rect = null;
     this.span = null;

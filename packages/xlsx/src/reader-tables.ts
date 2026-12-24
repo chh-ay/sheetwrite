@@ -1,5 +1,5 @@
 import type {
-  CellStyle,
+  Style,
   WorkbookTableTotalsFunction,
   WorkbookTableUnsupportedFeature,
   WorkbookTableXmlElement,
@@ -81,7 +81,7 @@ function table_rule_metadata(
 ): WorkbookTableXmlElement | null {
   if (depth > MAX_TABLE_RULE_DEPTH || --budget.remaining < 0) return null;
   const attributes: Record<string, string> = {};
-  let differential_style: CellStyle | undefined;
+  let differential_style: Style | undefined;
   for (const [name, value] of Object.entries(element.attributes)) {
     // Prefixed attributes (xmlns, xr:uid revision ids, other mc:Ignorable
     // namespaces) carry no rule meaning and are not part of the persisted subset.

@@ -161,8 +161,8 @@ describe("replaceAll", () => {
 
   it("keeps styles, references and linked cells through replace, undo and redo", () => {
     const { grid, store } = mount(10, [
-      set(A(1, 0), "match", { bold: true }),
-      set(A(8, 2), "match", { italic: true }),
+      set(A(1, 0), "match", { font: { bold: true } }),
+      set(A(8, 2), "match", { font: { italic: true } }),
       { op: "set", addr: A(4, 1), value: { kind: "formula", src: "=10+2" } },
       // A formula whose value matches stays a formula, and is not counted.
       { op: "set", addr: A(2, 2), value: { kind: "formula", src: "=A2" } },
@@ -170,8 +170,14 @@ describe("replaceAll", () => {
     grid.search("match");
 
     expect(grid.replaceAll("changed").replaced).toBe(2);
-    expect(store.getCell(A(1, 0))).toMatchObject({ resolved: "changed", style: { bold: true } });
-    expect(store.getCell(A(8, 2))).toMatchObject({ resolved: "changed", style: { italic: true } });
+    expect(store.getCell(A(1, 0))).toMatchObject({
+      resolved: "changed",
+      style: { font: { bold: true } },
+    });
+    expect(store.getCell(A(8, 2))).toMatchObject({
+      resolved: "changed",
+      style: { font: { italic: true } },
+    });
     expect(store.getFormula(A(2, 2))).toBe("=A2");
     expect(store.getCell(A(2, 2)).resolved).toBe("changed");
     grid.actions.undo();

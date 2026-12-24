@@ -21,7 +21,6 @@ import {
   PERCENT_FORMAT,
   numberFormatLabel,
   pixelsToPoints,
-  pointsToPixels,
 } from "../format-presets.js";
 import { ZOOM_MIN, ZOOM_MAX } from "../grid-constants.js";
 import { createHyperlinkId, isSafeExternalHyperlink } from "../hyperlink.js";
@@ -36,7 +35,6 @@ import {
 } from "../panels/panel-loader.js";
 import { pivotsInstalled } from "../pivot-ui.js";
 import { queryCommandsOf } from "../query-commands.js";
-import type { CellTextRotation } from "../types/cell.js";
 import type { BorderPreset, CommandFlags, Grid, GridCommandName } from "../types/grid.js";
 import type { ApplyTransactionResult } from "../types/transaction.js";
 import { csvImportCommand, xlsxImportCommand } from "../workbook-io.js";
@@ -176,11 +174,12 @@ const BORDER_ITEMS: readonly [string, IconName, BorderPreset, string][] = [
  * active cell already has it, as Excel's Orientation choices do.
  */
 const turn_text =
-  (rotation: CellTextRotation) =>
-  (grid: Grid): void =>
-    grid.actions.setTextRotation(
-      grid.getFocusCellStyle().textRotation === rotation ? null : rotation,
-    );
+  (turned: number | "vertical") =>
+  (grid: Grid): void => {
+    const is_turned = grid.getFocusCellStyle().textRotation === turned;
+    const rotation = turned === "vertical" ? { stacked: true as const } : { degrees: turned };
+    grid.actions.setTextRotation(is_turned ? null : rotation);
+  };
 
 /** Excel's Home › Alignment › Orientation. */
 const orientation: RibbonMenuSpec = {
@@ -282,7 +281,7 @@ const font_size: RibbonComboSpec = {
   apply: (grid, value) => {
     const points = Number(value);
     if (!Number.isFinite(points) || points <= 0 || points > MAX_FONT_SIZE_PT) return false;
-    grid.actions.setFontSize(pointsToPixels(points));
+    grid.actions.setFontSize(points);
     return true;
   },
 };
@@ -694,7 +693,7 @@ const RIBBON_TABS: readonly RibbonTabSpec[] = [
             toggle(
               "Middle Align",
               "alignMiddle",
-              (grid) => grid.actions.setVerticalAlign("middle"),
+              (grid) => grid.actions.setVerticalAlign("center"),
               { flags: ALIGN, keyTip: "AM" },
             ),
             toggle(

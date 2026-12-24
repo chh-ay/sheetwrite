@@ -10,9 +10,10 @@
 // pivot's labels repeat from one edit to the next.
 
 import { cellDisplayText } from "../cell-input.js";
-import { cellLook } from "../cell-look.js";
 import type { FitMeasure } from "../pivot-fit.js";
-import type { CellStyle, Column } from "../types/cell.js";
+import { PLAIN_LOOK } from "../plain-look.js";
+import type { Column } from "../types/cell.js";
+import type { PaintedStyle } from "../types/painted-style.js";
 import type { VisibleWindowView } from "../types/store.js";
 
 /** Fractions of one style formatted and measured: enough to meet one with many digits. */
@@ -52,12 +53,12 @@ export function fittedWidths(
   for (let index = 0; index < count; index++) {
     const column = columns[index];
     if (column === undefined) continue;
-    // Each style id's merged style, font and format, worked out once per column.
-    const styles = new Map<number, { style: CellStyle; font: string }>();
+    // Each style's font, worked out once per column.
+    const styles = new Map<number, { style: PaintedStyle; font: string }>();
     const style_at = (id: number) => {
       let entry = styles.get(id);
       if (entry === undefined) {
-        const style = cellLook(column, view.styles[id]);
+        const style = view.styles[id] ?? PLAIN_LOOK;
         entry = { style, font: measure.fontOf(style) };
         styles.set(id, entry);
       }

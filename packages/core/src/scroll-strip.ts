@@ -1,7 +1,6 @@
 // The strip a scroll blit leaves `paintFrame` to paint: grown past a seam
 // that cuts border strokes, and out to whole device pixels.
 
-import { cellLook } from "./cell-look.js";
 import type { RenderLayout } from "./types/render.js";
 import type { VisibleWindowView } from "./types/store.js";
 
@@ -28,10 +27,8 @@ export interface PaintDamage {
 const BORDER_REACH = 2;
 
 /** Whether any cell of `view` draws a border. */
-function frame_has_borders(view: VisibleWindowView, layout: RenderLayout): boolean {
-  for (const style of view.styles) if (style.border) return true;
-  for (const col of view.cols) if (cellLook(layout.columns[col]).border) return true;
-  return false;
+function frame_has_borders(view: VisibleWindowView): boolean {
+  return view.styles.some((style) => style.border !== undefined);
 }
 
 /** The frame geometry a strip finds cell edges with. */
@@ -115,7 +112,7 @@ export function scrollStrip(
   dpr: number,
 ): PaintDamage {
   const grown =
-    strip.seam !== undefined && frame_has_borders(view, layout)
+    strip.seam !== undefined && frame_has_borders(view)
       ? grown_strip(strip, strip.seam, view, geometry)
       : strip;
   const left = Math.floor(grown.x * dpr) / dpr;

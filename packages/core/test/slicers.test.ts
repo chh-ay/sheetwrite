@@ -89,7 +89,7 @@ function mount(slicers: (Slicer | Timeline)[] = [SEGMENT_SLICER, DATE_TIMELINE])
       width: 80,
     }));
   const snapshot: WorkbookSnapshot = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: { activeSheet: "report" },
     sheets: [
       {

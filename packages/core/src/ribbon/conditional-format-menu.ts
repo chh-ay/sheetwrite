@@ -19,10 +19,10 @@ import type {
 import { conditionalPreviewOf, dialogCodeOf, dialogHostOf } from "../grid-dialogs.js";
 import type { IconName } from "../icons/icon-names.js";
 import { selectionRanges } from "../panels/chart-model.js";
+import { PLAIN_LOOK } from "../plain-look.js";
 import { selectionCell } from "../selection.js";
 import { normalizedRange, rangesIntersect } from "../store/ranges.js";
 import type {
-  CellStyle,
   ConditionalDatePeriod,
   ConditionalFormatPredicate,
   ConditionalFormatRule,
@@ -31,6 +31,7 @@ import type {
 } from "../types/cell.js";
 import type { Range } from "../types/coordinates.js";
 import type { Grid } from "../types/grid.js";
+import type { Style } from "../types/style.js";
 import { subtractRanges } from "../validation-transfer.js";
 import type { RibbonCommandItem, RibbonMenuItem, RibbonMenuSpec } from "./command-spec.js";
 
@@ -61,7 +62,7 @@ function sheet_rules(grid: Grid): readonly ConditionalFormatRule[] {
 function rule_over(
   target: Target,
   when: ConditionalFormatPredicate,
-  style: CellStyle = {},
+  style: Style = {},
 ): ConditionalFormatRule {
   const [range, ...rest] = target.areas;
   return { range, ...(rest.length > 0 ? { ranges: rest } : {}), when, style };
@@ -72,7 +73,7 @@ function add_rule(
   grid: Grid,
   target: Target,
   when: ConditionalFormatPredicate,
-  style: CellStyle = {},
+  style: Style = {},
 ): void {
   grid.setConditionalFormats([rule_over(target, when, style), ...sheet_rules(grid)]);
 }
@@ -372,7 +373,7 @@ const BAR_COLORS: readonly (readonly [string, string])[] = [
 /** A preset row: its picture is the rule's own, and a pick adds the rule. */
 const preset_item = (label: string, when: ConditionalFormatPredicate): RibbonMenuItem => ({
   label,
-  thumbnail: () => rulePicture(when, {}),
+  thumbnail: () => rulePicture(when, PLAIN_LOOK),
   run: preset(when),
 });
 

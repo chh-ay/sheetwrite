@@ -141,7 +141,7 @@ if (historyWasm.subarray(0, 4).toString("hex") !== "0061736d") {
 // Packed core must find the packed history kernel when a diff first runs.
 const { HistoryArchive, MemoryHistoryStorage } = await import("@sheetwrite/core/history");
 const historySnapshot = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   documentId: "packed",
   version: 0,
   workbook: { activeSheet: "s" },
@@ -245,7 +245,7 @@ chartViews.dispose();
 chartStore.dispose();
 
 const workbookSnapshot = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   workbook: { activeSheet: "calc" },
   sheets: [
     {

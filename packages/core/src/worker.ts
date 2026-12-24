@@ -233,7 +233,7 @@ function paint_view(state: WorkerRuntimeState, view: PaintedWindow): boolean {
   const round = Math.round;
   state.viewport.scrollTop = round(state.viewport.scrollTop * state.dpr) / state.dpr;
   state.viewport.scrollLeft = round(state.viewport.scrollLeft * state.dpr) / state.dpr;
-  const sideways_safe = sidewaysBlitSafe(view, state.layout);
+  const sideways_safe = sidewaysBlitSafe(view);
   const damage = blitScroll(
     state.ctx,
     state.canvas,
@@ -290,7 +290,7 @@ function paint_panes_frame(state: WorkerRuntimeState, msg: PanesMessage): boolea
       viewport: pane_viewport,
       clip: pane.clip,
       dpr: state.dpr,
-      sidewaysSafe: sidewaysBlitSafe(view, layout),
+      sidewaysSafe: sidewaysBlitSafe(view),
     };
     const damage = paneDamage(ctx, canvas, theme, state.lastPanes[slot], frame, can_move);
     state.lastPanes[slot] = frame;

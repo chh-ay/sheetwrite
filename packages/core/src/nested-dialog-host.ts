@@ -16,6 +16,7 @@ export function nestedDialogHost(
     host: host.host,
     theme: () => host.theme(),
     icons: () => host.icons(),
+    lookOf: (style) => host.lookOf(style),
     returnFocus: focus,
     adopt: (close) => closers.add(close),
   };

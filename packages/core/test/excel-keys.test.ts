@@ -5,7 +5,7 @@ import { listFunctions } from "../src/functions.js";
 import { GridImpl, initSheetwrite } from "../src/grid.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
-import type { CellStyle, CellValue, DocumentOp, Grid } from "../src/types.js";
+import type { Style, CellValue, DocumentOp, Grid } from "../src/types.js";
 import {
   answerDialog,
   elementAdded,
@@ -188,7 +188,7 @@ describe("the cell editor", () => {
   // As Excel's in-cell editor does.
   it("keeps the cell's alignment and font while it edits", () => {
     const remove_styles = installCoreStyles();
-    const set = (row: number, col: number, style: CellStyle) => ({
+    const set = (row: number, col: number, style: Style) => ({
       op: "set" as const,
       addr: { sheet: "s1", row, col },
       value: { kind: "literal" as const, value: `Cell ${row}` },
@@ -196,9 +196,9 @@ describe("the cell editor", () => {
     });
     grid.applyTransaction({
       patches: [
-        set(1, 0, { align: "right" }),
-        set(2, 0, { align: "center" }),
-        set(3, 0, { bold: true, fontSize: 14, color: "#c00000" }),
+        set(1, 0, { alignment: { horizontal: "right" } }),
+        set(2, 0, { alignment: { horizontal: "center" } }),
+        set(3, 0, { font: { size: 10.5, color: "#c00000", bold: true } }),
       ],
     });
     const look = (row: number, col: number) => {
@@ -234,7 +234,7 @@ describe("the cell editor", () => {
           op: "set",
           addr: { sheet: "s1", row: 1, col: 0 },
           value: { kind: "literal", value: "Bold" },
-          style: { bold: true },
+          style: { font: { bold: true } },
         },
       ],
     });
@@ -446,22 +446,22 @@ describe("formatting and date keys", () => {
       (Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()) - Date.UTC(1899, 11, 30)) /
       86_400_000;
     expect(cell.resolved).toBe(expected);
-    expect(cell.style.numberFormat).toBe("m/d/yyyy");
+    expect(cell.style?.numberFormat).toEqual({ code: "m/d/yyyy" });
   });
 });
 
 describe("format keys", () => {
   const shift = (code: string) => ({ ctrlKey: true, shiftKey: true, code });
   it.each([
-    ["b", { ctrlKey: true }, { bold: true }],
-    ["3", { ctrlKey: true }, { italic: true }],
-    ["~", shift("Backquote"), { numberFormat: "General" }],
-    ["!", shift("Digit1"), { numberFormat: "#,##0.00" }],
-    ["@", shift("Digit2"), { numberFormat: "h:mm AM/PM" }],
-    ["#", shift("Digit3"), { numberFormat: "d-mmm-yy" }],
-    ["$", shift("Digit4"), { numberFormat: "$#,##0.00_);($#,##0.00)" }],
-    ["%", shift("Digit5"), { numberFormat: "0%" }],
-    ["^", shift("Digit6"), { numberFormat: "0.00E+00" }],
+    ["b", { ctrlKey: true }, { font: { bold: true } }],
+    ["3", { ctrlKey: true }, { font: { italic: true } }],
+    ["~", shift("Backquote"), { numberFormat: { code: "General" } }],
+    ["!", shift("Digit1"), { numberFormat: { code: "#,##0.00" } }],
+    ["@", shift("Digit2"), { numberFormat: { code: "h:mm AM/PM" } }],
+    ["#", shift("Digit3"), { numberFormat: { code: "d-mmm-yy" } }],
+    ["$", shift("Digit4"), { numberFormat: { code: "$#,##0.00_);($#,##0.00)" } }],
+    ["%", shift("Digit5"), { numberFormat: { code: "0%" } }],
+    ["^", shift("Digit6"), { numberFormat: { code: "0.00E+00" } }],
   ] as const)("Ctrl+(Shift+)%s gives the selection Excel's %o", (key, init, style) => {
     select(0, 1, 1, 1);
     expect(press(key, init).defaultPrevented).toBe(true);
