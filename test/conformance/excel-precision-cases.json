@@ -18846,12 +18846,7 @@
       "excel": {
         "type": "number",
         "value": 1048576
-      },
-      "sheetwrite": {
-        "type": "error",
-        "error": "#NUM!"
-      },
-      "reason": "array-cells"
+      }
     },
     {
       "subject": {
@@ -18957,12 +18952,7 @@
       "excel": {
         "type": "number",
         "value": 1048576
-      },
-      "sheetwrite": {
-        "type": "error",
-        "error": "#NUM!"
-      },
-      "reason": "array-cells"
+      }
     },
     {
       "subject": {

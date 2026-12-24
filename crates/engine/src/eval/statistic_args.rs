@@ -29,6 +29,7 @@ use super::matrix::argument_range;
 use super::paired_sums::PairedCell;
 use super::preview_limits::RangeRead;
 use super::range_view::{NumberSink, RangeView};
+use super::read_size::ReadSize;
 use super::shape::Extent;
 use super::statistics::{self, NumberStatistic, PairedKind};
 use super::value::aggregate_number;
@@ -360,6 +361,7 @@ impl StatisticArgs {
 }
 
 struct Reader<'a> {
+    read_size: ReadSize,
     store: &'a CellStore,
     func: Func,
     sheet: SheetHandle,
@@ -416,6 +418,13 @@ impl Reader<'_> {
 
         let view = RangeView::clipped(self.store, area, depth)?;
         let (rows, columns) = view.shape();
+        let stored = Extent { rows, columns };
+        let size = self.read_size.of_range(self.store, area, stored)?;
+        if size != stored {
+            let matrix = view.materialize(size, pass)?;
+            self.push_matrix_values(matrix.written_out().into_iter())?;
+            return Ok(matrix.into_first());
+        }
         let cells = (rows as u64).saturating_mul(columns as u64);
         if cells > RANGE_CELL_LIMIT {
             return Err(FormulaError::Num);
@@ -532,8 +541,8 @@ impl Reader<'_> {
                     Err(error) => return self.lone_error(error),
                 };
                 matrix.validate_copies(2)?;
-                self.push_matrix_values(&matrix.values)?;
-                return Ok(matrix.values.first().map_or(Value::Blank, Clone::clone));
+                self.push_matrix_values(matrix.written_out().into_iter())?;
+                return Ok(matrix.value(0, 0));
             }
         }
 
@@ -572,14 +581,17 @@ impl Reader<'_> {
 
     /// Pushes the `values` of an array argument; the first error stops,
     /// unless the statistic keeps errors.
-    fn push_matrix_values(&mut self, values: &[Value]) -> Result<(), FormulaError> {
+    fn push_matrix_values(
+        &mut self,
+        values: impl Iterator<Item = Value>,
+    ) -> Result<(), FormulaError> {
         for value in values {
             if let Value::Error(error) = value {
-                self.values.push_error(*error)?;
+                self.values.push_error(error)?;
                 self.values.count_cells(1)?;
             } else {
                 self.values.count_cells(1)?;
-                self.values.push_value(value, true);
+                self.values.push_value(&value, true);
             }
         }
         Ok(())
@@ -673,8 +685,17 @@ impl CellStore {
             return None;
         }
         let names = self.name_scope(call.sheet);
-        let left = RangeView::clipped(self, argument_range(left_arg, names)?, depth).ok()?;
-        let right = RangeView::clipped(self, argument_range(right_arg, names)?, depth).ok()?;
+        let left_range = argument_range(left_arg, names)?;
+        let right_range = argument_range(right_arg, names)?;
+        if Extent::written(left_range) != Extent::written(right_range) {
+            return None;
+        }
+
+        let left = RangeView::clipped(self, left_range, depth).ok()?;
+        let right = RangeView::clipped(self, right_range, depth).ok()?;
+        if left.shape() != right.shape() {
+            return None;
+        }
         let (left_rows, left_cols) = left.shape();
         let cells = left_rows.checked_mul(left_cols)?;
         if cells.checked_mul(2)? > RANGE_CELL_LIMIT as usize {
@@ -701,6 +722,7 @@ impl CellStore {
         }
 
         let reader = Reader {
+            read_size: ReadSize::of_call(self, call.func, call.args, call.sheet),
             store: self,
             func: call.func,
             sheet: call.sheet,

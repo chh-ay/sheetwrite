@@ -10,6 +10,7 @@ use super::{ColumnRows, ValueSlice, BLOCK_ROWS};
 pub(super) struct StoredCells<'a> {
     sheet: &'a CellStorage,
     texts: &'a StringStorage,
+    range: CellRange,
     first_row: usize,
     first_column: usize,
     /// The range's columns, stored or not.
@@ -25,10 +26,15 @@ impl<'a> StoredCells<'a> {
         (!sheet.is_paged()).then(|| Self {
             sheet,
             texts,
+            range,
             first_row: usize_from_u32(range.row_start),
             first_column: usize_from_u32(range.col_start),
             column_count: usize_from_u32(range.col_end - range.col_start) + 1,
         })
+    }
+
+    pub(super) const fn range(&self) -> CellRange {
+        self.range
     }
 
     /// The stored columns, and one that stands for the empty ones after them.
