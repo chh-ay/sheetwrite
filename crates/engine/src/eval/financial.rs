@@ -4,6 +4,7 @@ use crate::calc::Func;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value, MAX_FUNCTION_ARGS};
 
 use super::functions::{number_arg, require_arity, FuncAccumulator, FuncValue};
+use super::math::excel_power_of;
 use super::value::aggregate_number;
 
 const ROOT_BRACKET_STEPS: usize = 14;
@@ -19,6 +20,22 @@ const ROOT_X_ABS_TOLERANCE: f64 = 1e-18;
 const ROOT_X_REL_TOLERANCE: f64 = 4.0 * f64::EPSILON;
 const ROOT_X_MIN: f64 = -36.0;
 const ROOT_X_MAX: f64 = 700.0;
+
+/// RATE's search, verified in Excel 16.0.20625: how far its second rate lies
+/// below the guess, and below which step and which remaining balance it stops.
+const RATE_SECOND_GUESS: f64 = -0.001;
+const RATE_LAST_STEP: f64 = 1e-7;
+const RATE_LAST_BALANCE: f64 = 1e-7;
+/// Excel finds rates after 187 steps and gives up on one that takes 210. Where
+/// between them the limit lies isn't recorded.
+const RATE_STEPS: usize = 200;
+/// The balance of a loan of millions may never come below
+/// [`RATE_LAST_BALANCE`], as its last digits are worth more. Then this share of
+/// the loan is enough.
+const RATE_ROUNDING: f64 = 1e-9;
+/// The search can also end at -100%, which is a zero of the balance but no
+/// rate. Excel accepts -0.9999987 and refuses -0.9999995.
+const RATE_ABOVE_MINUS_ONE: f64 = 1e-6;
 
 #[expect(
     clippy::wildcard_enum_match_arm,
@@ -132,29 +149,103 @@ fn rate(values: &FuncAccumulator) -> Result<f64, FormulaError> {
         timing: payment_timing(values, 4)?,
     };
     let guess = number_arg(values, 5, Some(0.1))?;
-    if terms.periods <= 0.0
-        || (terms.payment == 0.0 && terms.present_value == 0.0 && terms.future_value == 0.0)
-    {
-        return Err(FormulaError::Num);
+    // Excel 16 answers #VALUE! for a guess at or below -1.
+    if guess <= -1.0 {
+        return Err(FormulaError::Value);
     }
-    solve_root(guess, |log_growth| rate_sample(terms, log_growth))
+    find_rate(terms, guess)
+}
+
+/// Excel's own search, the secant method, so that RATE has its last digits and
+/// finds no rate where Excel finds none.
+fn find_rate(terms: RateTerms, guess: f64) -> FormulaResult<f64> {
+    let mut before = guess;
+    let mut rate = guess + RATE_SECOND_GUESS;
+    let mut balance_before = terms.future_balance(before);
+    let mut balance = terms.future_balance(rate);
+    let mut found = None;
+    for _ in 0..RATE_STEPS {
+        let next = rate - balance * (rate - before) / (balance - balance_before);
+        // After two equal balances, or beyond the largest number.
+        if !next.is_finite() {
+            break;
+        }
+        before = rate;
+        balance_before = balance;
+        rate = next;
+        balance = terms.future_balance(rate);
+        if (rate - before).abs() < RATE_LAST_STEP {
+            if balance.abs() < RATE_LAST_BALANCE {
+                found = Some(rate);
+                break;
+            }
+            if balance.abs() <= RATE_ROUNDING * terms.size() {
+                found = Some(rate);
+            }
+        }
+    }
+    found
+        .filter(|rate| 1.0 + rate > RATE_ABOVE_MINUS_ONE)
+        .ok_or(FormulaError::Num)
 }
 
 fn ipmt(values: &FuncAccumulator) -> Result<f64, FormulaError> {
-    require_arity(values, 4, 6)?;
-    let rate = number_arg(values, 0, None)?;
-    let period = number_arg(values, 1, None)?;
-    ipmt_value(Loan::read(rate, values, 2)?, period)
+    let (loan, period) = loan_and_period(values)?;
+    let Loan {
+        rate,
+        periods,
+        future_value,
+        timing,
+        ..
+    } = loan;
+    let payment = pmt_value(loan)?;
+    if rate == 0.0 || (timing && period == 1.0) {
+        return Ok(0.0);
+    }
+
+    // The interest on what is still owed: the present value of the payments
+    // left.
+    let left = Discount::new(rate, periods - period + 1.0);
+    let timing_factor = timing_factor(rate, timing);
+    finite(
+        (future_value * left.factor + payment * timing_factor * left.annuity) * rate
+            / timing_factor,
+    )
 }
 
 fn ppmt(values: &FuncAccumulator) -> Result<f64, FormulaError> {
+    let (loan, period) = loan_and_period(values)?;
+    let Loan {
+        rate,
+        periods,
+        present_value,
+        future_value,
+        timing,
+    } = loan;
+    // A first payment at the start of the loan has no interest in it.
+    if rate == 0.0 || (timing && period == 1.0) {
+        return pmt_value(loan);
+    }
+
+    // The principal grows by the rate from payment to payment, so it isn't the
+    // small difference of a payment and its interest.
+    let earlier = if timing { period - 2.0 } else { period - 1.0 };
+    let whole_loan = -(-periods * rate.ln_1p()).exp_m1();
+    let share = rate * ((earlier - periods) * rate.ln_1p()).exp() / whole_loan;
+    finite(-(present_value + future_value) * share)
+}
+
+/// The arguments of IPMT and PPMT.
+fn loan_and_period(values: &FuncAccumulator) -> FormulaResult<(Loan, f64)> {
     require_arity(values, 4, 6)?;
     let rate = number_arg(values, 0, None)?;
     let period = number_arg(values, 1, None)?;
     let loan = Loan::read(rate, values, 2)?;
-    let interest = ipmt_value(loan, period)?;
-    let payment = pmt_value(loan)?;
-    finite(payment - interest)
+    // A loan of half a period has a first payment too.
+    if period < 1.0 || loan.periods <= 0.0 || period - 1.0 >= loan.periods {
+        return Err(FormulaError::Num);
+    }
+    Ok((loan, period))
 }
 
 /// The terms PMT, IPMT and PPMT share: the rate per period, the number of
@@ -195,12 +286,39 @@ struct RateTerms {
     timing: bool,
 }
 
+impl RateTerms {
+    /// What is left after the last payment, which is 0 at the rate. RATE's last
+    /// digits come from these very steps.
+    fn future_balance(self, rate: f64) -> f64 {
+        if rate == 0.0 {
+            return self.present_value + self.payment * self.periods + self.future_value;
+        }
+        let growth = excel_power_of(1.0 + rate, self.periods);
+        self.present_value * growth
+            + self.payment * timing_factor(rate, self.timing) * ((growth - 1.0) / rate)
+            + self.future_value
+    }
+
+    fn size(self) -> f64 {
+        self.present_value.abs() + (self.payment * self.periods).abs() + self.future_value.abs()
+    }
+}
+
 fn payment_timing(values: &FuncAccumulator, index: usize) -> Result<bool, FormulaError> {
     Ok(number_arg(values, index, Some(0.0))? != 0.0)
 }
 
+/// What a payment at the start of its period is worth at the end of it.
+fn timing_factor(rate: f64, timing: bool) -> f64 {
+    if timing {
+        1.0 + rate
+    } else {
+        1.0
+    }
+}
+
 /// What `periods` of compounding at `rate` do to a present value and to a
-/// payment per period, shared by PV, FV and PMT.
+/// payment per period, shared by PV and FV.
 struct PeriodicTerms {
     /// `(1 + rate)^periods`.
     growth: f64,
@@ -209,6 +327,9 @@ struct PeriodicTerms {
     annuity: f64,
 }
 
+/// Through `1 + rate`, as Excel does it (verified in Excel 16.0.20625). A rate
+/// that disappears beside the 1 leaves no growth and no payments:
+/// `PV(1E-300,10,-100,50)` is -50.
 fn periodic_terms(rate: f64, periods: f64) -> FormulaResult<PeriodicTerms> {
     if rate == 0.0 {
         return Ok(PeriodicTerms {
@@ -218,33 +339,40 @@ fn periodic_terms(rate: f64, periods: f64) -> FormulaResult<PeriodicTerms> {
     }
 
     let base = 1.0 + rate;
-    let (growth, annuity) = if base > 0.0 {
-        let exponent = periods * rate.ln_1p();
-        let growth_minus_one = exponent.exp_m1();
-        (exponent.exp(), growth_minus_one / rate)
-    } else if base == 0.0 {
+    let growth = if base == 0.0 {
         // Excel has no zero to the power of zero.
         if periods <= 0.0 {
             return Err(FormulaError::Num);
         }
-        (0.0, -1.0 / rate)
+        0.0
     } else {
-        if periods.fract() != 0.0 || periods < i64::MIN as f64 || periods > i64::MAX as f64 {
-            return Err(FormulaError::Num);
-        }
-        let magnitude = base.abs().powf(periods);
-        let integer_periods = periods as i64;
-        let growth = if integer_periods & 1 == 0 {
-            magnitude
-        } else {
-            -magnitude
-        };
-        (growth, (growth - 1.0) / rate)
+        excel_power_of(base, periods)
     };
+    let annuity = (growth - 1.0) / rate;
     if growth.is_finite() && annuity.is_finite() {
         Ok(PeriodicTerms { growth, annuity })
     } else {
         Err(FormulaError::Num)
+    }
+}
+
+/// What the end of `periods` at `rate`, which is above -1 and not 0, is worth
+/// at their start. PMT, IPMT and PPMT keep the digits of a small rate, which PV
+/// and FV lose.
+struct Discount {
+    /// `(1 + rate)^-periods`.
+    factor: f64,
+    /// The present value of one payment per period.
+    annuity: f64,
+}
+
+impl Discount {
+    fn new(rate: f64, periods: f64) -> Self {
+        let exponent = -periods * rate.ln_1p();
+        Self {
+            factor: exponent.exp(),
+            annuity: -exponent.exp_m1() / rate,
+        }
     }
 }
 
@@ -259,8 +387,7 @@ fn pv_value(
     if growth == 0.0 {
         return Err(FormulaError::DivZero);
     }
-    let timing_factor = if timing { 1.0 + rate } else { 1.0 };
-    finite(-(future_value + payment * timing_factor * annuity) / growth)
+    finite(-(future_value + payment * timing_factor(rate, timing) * annuity) / growth)
 }
 
 fn fv_value(
@@ -271,8 +398,7 @@ fn fv_value(
     timing: bool,
 ) -> Result<f64, FormulaError> {
     let PeriodicTerms { growth, annuity } = periodic_terms(rate, periods)?;
-    let timing_factor = if timing { 1.0 + rate } else { 1.0 };
-    finite(-(present_value * growth + payment * timing_factor * annuity))
+    finite(-(present_value * growth + payment * timing_factor(rate, timing) * annuity))
 }
 
 fn pmt_value(loan: Loan) -> Result<f64, FormulaError> {
@@ -283,44 +409,15 @@ fn pmt_value(loan: Loan) -> Result<f64, FormulaError> {
         future_value,
         timing,
     } = loan;
-    if periods == 0.0 {
+    if periods == 0.0 || rate <= -1.0 {
         return Err(FormulaError::Num);
     }
+    if rate == 0.0 {
+        return finite(-(present_value + future_value) / periods);
+    }
 
-    let PeriodicTerms { growth, annuity } = periodic_terms(rate, periods)?;
-    let timing_factor = if timing { 1.0 + rate } else { 1.0 };
-    let denominator = timing_factor * annuity;
-    if denominator == 0.0 {
-        return Err(FormulaError::DivZero);
-    }
-    finite(-(future_value + present_value * growth) / denominator)
-}
-
-fn ipmt_value(loan: Loan, period: f64) -> Result<f64, FormulaError> {
-    let Loan {
-        rate,
-        periods,
-        present_value,
-        timing,
-        ..
-    } = loan;
-    if period < 1.0 || period > periods || periods < 1.0 {
-        return Err(FormulaError::Num);
-    }
-    let payment = pmt_value(loan)?;
-    if timing && period == 1.0 {
-        return Ok(0.0);
-    }
-    let balance = fv_value(rate, period - 1.0, payment, present_value, timing)?;
-    let mut interest = balance * rate;
-    if timing {
-        let base = 1.0 + rate;
-        if base == 0.0 {
-            return Err(FormulaError::DivZero);
-        }
-        interest /= base;
-    }
-    finite(interest)
+    let Discount { factor, annuity } = Discount::new(rate, periods);
+    finite(-(present_value + future_value * factor) / (timing_factor(rate, timing) * annuity))
 }
 
 fn cashflow_number(entry: &FuncValue) -> Result<Option<f64>, FormulaError> {
@@ -377,50 +474,6 @@ fn irr_sample(cashflows: &[f64], log_growth: f64) -> Result<RootSample, FormulaE
     RootSample::new(value, scale)
 }
 
-fn rate_sample(terms: RateTerms, log_growth: f64) -> Result<RootSample, FormulaError> {
-    let RateTerms {
-        periods,
-        payment,
-        present_value,
-        future_value,
-        timing,
-    } = terms;
-    if log_growth == 0.0 {
-        let payment_term = payment * periods;
-        let value = present_value + future_value + payment_term;
-        let scale = present_value.abs() + future_value.abs() + payment_term.abs();
-        return RootSample::new(value, scale);
-    }
-
-    let rate = log_growth.exp_m1();
-    let exponent = periods * log_growth;
-    let (present_term, future_term, annuity) = if exponent > 0.0 {
-        let numerator = -(-exponent).exp_m1();
-        let annuity = if timing {
-            numerator / -(-log_growth).exp_m1()
-        } else {
-            numerator / rate
-        };
-        (present_value, future_value * (-exponent).exp(), annuity)
-    } else {
-        let annuity = if timing {
-            exponent.exp_m1() / -(-log_growth).exp_m1()
-        } else {
-            exponent.exp_m1() / rate
-        };
-        (present_value * exponent.exp(), future_value, annuity)
-    };
-    let payment_term = if payment == 0.0 {
-        0.0
-    } else {
-        payment * annuity
-    };
-    RootSample::new(
-        present_term + future_term + payment_term,
-        present_term.abs() + future_term.abs() + payment_term.abs(),
-    )
-}
-
 #[derive(Clone, Copy)]
 struct RootBracket {
     low_x: f64,
@@ -433,7 +486,7 @@ fn solve_root(
     guess: f64,
     mut sample: impl FnMut(f64) -> Result<RootSample, FormulaError>,
 ) -> Result<f64, FormulaError> {
-    // Excel 16 answers #VALUE! for IRR's and RATE's guess at or below -1.
+    // Excel 16 answers #VALUE! for a guess at or below -1.
     if guess <= -1.0 {
         return Err(FormulaError::Value);
     }

@@ -76,6 +76,7 @@ fn variable_declining_balance(values: &FuncAccumulator) -> FormulaResult<f64> {
 
     ensure(asset.cost >= 0.0 && asset.salvage >= 0.0)?;
     ensure(asset.life > 0.0 && asset.factor >= 0.0)?;
+    ensure((asset.cost / asset.life * asset.factor).is_finite())?;
     ensure(start >= 0.0 && start <= end && end <= asset.life)?;
 
     if asset.salvage > asset.cost {
