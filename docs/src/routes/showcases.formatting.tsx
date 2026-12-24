@@ -15,6 +15,7 @@ import { ExcelDownload } from "../showcases/ui/ExcelDownload.js";
 import stylesheet from "../styles/showcases/formatting.css?url";
 import targetsStylesheet from "../styles/showcases/touch-targets.css?url";
 import layoutStylesheet from "@docs/styles/showcase-layout.css?url";
+import workbookStylesheet from "@docs/styles/showcase-workbook.css?url";
 
 export const Route = createFileRoute("/showcases/formatting")({
   head: () => ({
@@ -27,6 +28,7 @@ export const Route = createFileRoute("/showcases/formatting")({
       { rel: "stylesheet", href: targetsStylesheet },
       { rel: "stylesheet", href: layoutStylesheet },
       { rel: "stylesheet", href: stylesheet },
+      { rel: "stylesheet", href: workbookStylesheet },
     ],
   }),
   component: FormattingShowcase,
