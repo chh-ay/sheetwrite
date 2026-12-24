@@ -461,9 +461,9 @@ async function verify_mounted_framework_consumers(consumer_root: string): Promis
       if (errors.length > 0) {
         throw new Error(`${framework} packed consumer browser errors:\n${errors.join("\n")}`);
       }
-      // The page's own script (`@sheetwrite/core/vite`) starts the downloads of the engine's two
-      // files, and the loader uses them.
-      const is_early = (await page.content()).includes("sheetwriteEngineDownload=[");
+      // The page's own script (`@sheetwrite/core/vite`) starts the download of the engine, and the
+      // loader uses it and asks only for the engine's second file.
+      const is_early = (await page.content()).includes("sheetwriteEngineDownload={address");
       if (!is_early || engine_downloads.length !== 2 || new Set(engine_downloads).size !== 2) {
         throw new Error(
           `${framework} packed consumer: early engine download ${is_early}, downloads: ${engine_downloads.join(", ")}`,

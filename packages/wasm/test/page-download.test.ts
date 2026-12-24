@@ -20,7 +20,7 @@ it("takes over the engine download a page has started, and downloads its own if 
     otherVersion: ["/engine-1", "/engine-2"],
     redirected: ["/latest", "/engine"],
     offline: ["/engine"],
-    // The page asked for both files, and the engine for none of its own.
+    // The page asked for the first file, and the loader only for the second.
     bundle: ["sheetwrite_wasm_bg.wasm", "rest.wasm"],
   });
 });

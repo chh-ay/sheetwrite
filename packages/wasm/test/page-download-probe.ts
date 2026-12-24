@@ -36,11 +36,9 @@ const server = Bun.serve({
 const address = (path: string) => new URL(path, server.url).href;
 
 /** Does what the page's script does. */
-function start_early(...addresses: string[]): void {
-  globalThis.sheetwriteEngineDownload = addresses.map((file) => ({
-    address: new URL(file),
-    response: fetch(file).catch(() => {}),
-  }));
+function start_early(engine_address: string): void {
+  const response = fetch(engine_address).catch(() => {});
+  globalThis.sheetwriteEngineDownload = { address: new URL(engine_address), response };
 }
 
 /** The requests of `engines` engines from `path`, after the page asked for `early_path`. */
@@ -59,7 +57,7 @@ async function requests_of(path: string, { early_path = path, engines = 1 } = {}
 async function requests_after_offline() {
   asked = [];
   const response = fetch("http://localhost:1/engine").catch(() => {});
-  globalThis.sheetwriteEngineDownload = [{ address: new URL(address("/engine")), response }];
+  globalThis.sheetwriteEngineDownload = { address: new URL(address("/engine")), response };
   const engine = await createEngine(address("/engine"));
   engine.retire();
   return asked;
@@ -76,11 +74,11 @@ async function requests_of_bundle() {
   try {
     const loader = new URL("../loader-browser.mjs", import.meta.url).pathname;
     await Bun.build({ entrypoints: [loader], outdir: folder, target: "browser" });
-    const files = ["sheetwrite_wasm_bg.wasm", "families/rest.wasm"];
+    const engine_file = join(folder, "sheetwrite_wasm_bg.wasm");
+    await copyFile(new URL("../pkg/sheetwrite_wasm_bg.wasm", import.meta.url), engine_file);
+    const rest = "families/rest.wasm";
     await mkdir(join(folder, "families"));
-    for (const file of files) {
-      await copyFile(new URL(`../pkg/${file}`, import.meta.url), join(folder, file));
-    }
+    await copyFile(new URL(`../pkg/${rest}`, import.meta.url), join(folder, rest));
 
     const requests: string[] = [];
     globalThis.fetch = Object.assign((input: string | URL | Request) => {
@@ -88,7 +86,7 @@ async function requests_of_bundle() {
       return native_fetch(input);
     }, native_fetch);
 
-    start_early(...files.map((file) => pathToFileURL(join(folder, file)).href));
+    start_early(pathToFileURL(engine_file).href);
     const bundle = await import(join(folder, "loader-browser.js"));
     const engine = await bundle.createEngine();
     engine.retire();

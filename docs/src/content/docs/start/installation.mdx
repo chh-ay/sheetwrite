@@ -202,7 +202,7 @@ await initSheetwrite({ source: new URL("@sheetwrite/wasm/engine.wasm", import.me
 await initSheetwrite({ source: "/sheetwrite_wasm_bg.wasm" });
 ```
 
-A source sets only the main module. The [other formula groups](#formulas-that-load-on-demand) load from `families/<name>.wasm`, next to the package's `pkg/sheetwrite_families.js`. That file names each one with `new URL("./families/<name>.wasm", import.meta.url)`, so Vite, webpack and other bundlers that follow this pattern copy them into your build.
+A source sets only the main module. The engine also needs `families/rest.wasm` to start, and the [other formula groups](#formulas-that-load-on-demand) load from `families/<name>.wasm`, next to the package's `pkg/sheetwrite_families.js`. That file names each one with `new URL("./families/<name>.wasm", import.meta.url)`, so Vite, webpack and other bundlers that follow this pattern copy them into your build.
 
 ### The whole engine compiled
 

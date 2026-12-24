@@ -17,9 +17,10 @@ In Next.js, put the script into the page:
 import { engineDownloadScript } from "@sheetwrite/core/engine-download";
 
 const engine = new URL("@sheetwrite/wasm/engine.wasm", import.meta.url);
-const rest = new URL("@sheetwrite/wasm/families/rest.wasm", import.meta.url);
 
-<script dangerouslySetInnerHTML={{ __html: engineDownloadScript(engine, rest) }} />;
+<script dangerouslySetInnerHTML={{ __html: engineDownloadScript(engine) }} />;
 ```
+
+**The engine now starts from two files.** The first holds the code that everyday work runs, and `families/rest.wasm` the other part. Bundlers that copy the engine by themselves copy both. If you copy `sheetwrite_wasm_bg.wasm` by hand, as with Bun or esbuild, copy the folder `families` too: the engine doesn't start without `families/rest.wasm`.
 
 For webpack, Bun, esbuild and other setups, the docs have the line to copy. All of them work with a strict Content Security Policy. In development, a page that could use this says so once in the console. See [Make the first load faster](https://www.sheetwrite.dev/docs/start/first-load/).

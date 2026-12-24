@@ -10,13 +10,14 @@ added: "0.8.0"
 
 Sheetwrite has one formula engine, `@sheetwrite/wasm`, which `@sheetwrite/core` installs. It
 calculates every function, pivot table, data model and custom function. To keep the first
-download small, the engine is split into a main module and engine families. The main module loads
-first, and each family loads the first time a formula or a feature needs it.
+download small, the engine is split into files. The main module and `rest` always load at the
+start. Each engine family loads the first time a formula or a feature needs it.
 
 ## What each family holds
 
-The main module holds the cells, recalculation, spilled arrays, and the common math, lookup,
-text, logic, date and dynamic array functions. Each family holds the rest of one area:
+The main module and `rest` hold the cells, recalculation, spilled arrays, and the common math,
+lookup, text, logic, date and dynamic array functions. The main module has the code that everyday
+work runs, and `rest` has the other part. Each family holds the rest of one area:
 
 | Family | What it holds |
 | --- | --- |
@@ -204,7 +205,7 @@ them, `families.isResident(name)` tells whether one is installed, and
 `families.onResident(listener)` calls `listener` with the bits of the families that arrive.
 `FAMILY_NAMES` lists the families and `FAMILY_BITS` gives each one's bit. The package names each
 family file with `new URL("./families/<name>.wasm", import.meta.url)`, so a bundler copies each
-one into your build; `source` sets only the main module.
+one into your build; `source` sets only the main module. Without `rest` the engine doesn't start.
 
 The raw methods remain for code that already has its text in their form.
 The block methods take the text cells as one UTF-8 buffer and the byte offset of each, and

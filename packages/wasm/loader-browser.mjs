@@ -1,6 +1,6 @@
 import { createFamilyLoader, FAMILY_URLS } from "./families.mjs";
 import { createLoader, engineModulesOf } from "./loader-state.mjs";
-import { noteLateDownload, stopOtherPageDownloads, takePageDownload } from "./page-download.mjs";
+import { takePageDownload } from "./page-download.mjs";
 import init from "./pkg/sheetwrite_wasm.js";
 import {
   adoptPublishedModule,
@@ -30,8 +30,7 @@ let handed_over;
 async function compile_family(name) {
   const compiled = handed_over?.[name];
   if (compiled !== undefined) return compiled;
-  const address = FAMILY_URLS[name]();
-  const response = (name === "rest" && (await takePageDownload(address))) || (await fetch(address));
+  const response = await fetch(FAMILY_URLS[name]());
   const type = response.headers.get("Content-Type");
   // Many servers answer a missing file with the app's own page and status 200.
   if (!response.ok || type?.startsWith("text/html")) {
@@ -62,17 +61,14 @@ function primary_source(source) {
 }
 
 /**
- * Starts the engine and loads the rest of its code at the same time. It resolves when both are
- * there: any call may need a function of the rest.
+ * Starts the engine and loads the rest of its code. It resolves when both are there: any call may
+ * need a function of the rest.
  * @param {(input?: { module_or_path: unknown }) => Promise<unknown>} initialize
  * @param {Parameters<typeof createEngine>[0]} source
  */
 async function initialize_from(initialize, source) {
-  noteLateDownload(source ?? engineUrl());
   // The first call comes first: it hands over the rest of a compiled engine.
-  const started = [initialize_primary(initialize, source), families.load(["rest"])];
-  stopOtherPageDownloads();
-  await Promise.all(started);
+  await Promise.all([initialize_primary(initialize, source), families.load(["rest"])]);
 }
 
 /**

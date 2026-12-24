@@ -7,7 +7,7 @@ const ENGINE = new URL("../pkg/sheetwrite_wasm_bg.wasm", import.meta.url);
 const [ready_state = "", start = ""] = process.argv.slice(2);
 Object.assign(globalThis, { document: { readyState: ready_state, baseURI: "http://localhost/" } });
 if (start === "early") {
-  globalThis.sheetwriteEngineDownload = [{ address: ENGINE, response: fetch(ENGINE) }];
+  globalThis.sheetwriteEngineDownload = { address: ENGINE, response: fetch(ENGINE) };
 }
 
 const notes: unknown[] = [];

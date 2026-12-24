@@ -156,7 +156,9 @@ export function createFamilyLoader(source) {
     if (failed.size === 0) end_outage();
 
     install_everywhere(arrived);
-    announce(mask_of(arrived));
+    // No formula waits for the rest, so nobody has to calculate again for it.
+    const awaited_by_formulas = arrived.filter((name) => name !== "rest");
+    if (awaited_by_formulas.length > 0) announce(mask_of(awaited_by_formulas));
     // The formulas that recalculated may already wait for another family.
     if (awaited.size === 0) tell_awaiting(false);
   }
