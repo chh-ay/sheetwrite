@@ -171,10 +171,10 @@ impl ObjectList {
     fn shift(&mut self, edit: &LineEdit) -> bool {
         let mut is_changed = false;
         for object in &mut self.objects {
-            if let Shifted::To(places) = object.shifted(&self.scope, edit) {
+            if let Shifted::To(place) = object.shifted(&self.scope, edit) {
                 // It holds the objects too, and each would be copied.
                 self.by_row = None;
-                object.to_mut().shift_to(places);
+                object.to_mut().shift_to(place);
                 is_changed = true;
             }
         }

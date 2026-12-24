@@ -441,6 +441,14 @@ impl Cut {
         self.target
     }
 
+    #[must_use]
+    pub const fn reversed(self) -> Self {
+        Self {
+            source: self.target,
+            target: self.source,
+        }
+    }
+
     /// Where a reference to the source sheet points when the cells go to another
     /// sheet.
     pub fn cut_away(self, area: Area) -> CutAway {
@@ -596,10 +604,7 @@ impl Shift {
                 shift: shift.reversed(),
                 across,
             }),
-            Self::Cut(Cut { source, target }) => Self::Cut(Cut {
-                source: target,
-                target: source,
-            }),
+            Self::Cut(cut) => Self::Cut(cut.reversed()),
         }
     }
 
