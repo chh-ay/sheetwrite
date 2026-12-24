@@ -120,6 +120,7 @@ import { DEFAULT_DISTINCT_VALUES_LIMIT } from "../grid-constants.js";
 import { hostColumnType, HostTexts, UnreadTexts, warnDataProblem } from "../host-data.js";
 import {
   cloneCellHyperlink,
+  isHyperlinkAddress,
   MAX_HYPERLINKS_PER_SHEET,
   sanitizeCellHyperlink,
 } from "../hyperlink.js";
@@ -4196,14 +4197,7 @@ export class StoreDataEngine {
 
         if (hyperlink.target.kind === "internal") {
           const target = hyperlink.target.range;
-          const target_sheet = this.sheets.find(target.sheet);
-          if (
-            !target_sheet ||
-            target.end.row >= target_sheet.rowCount ||
-            target.end.col >= target_sheet.columns.length
-          ) {
-            return false;
-          }
+          if (!this.sheets.find(target.sheet) || !isHyperlinkAddress(target)) return false;
         }
 
         const links = sheet.hyperlinks ?? [];
