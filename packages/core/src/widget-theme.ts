@@ -19,6 +19,34 @@ function on_accent(theme: Theme): string {
   return on_fg > on_bg ? theme.fg : theme.bg;
 }
 
+/** The theme's colours and the custom properties that set them, and that the parts over the cells read. */
+export const THEME_COLOR_VARS = {
+  bg: "--sheetwrite-bg",
+  fg: "--sheetwrite-fg",
+  gridLine: "--sheetwrite-grid-line",
+  automaticBorder: "--sheetwrite-automatic-border",
+  headerBg: "--sheetwrite-header-bg",
+  headerFg: "--sheetwrite-header-fg",
+  accent: "--sheetwrite-accent",
+  selection: "--sheetwrite-selection",
+  selectionBorder: "--sheetwrite-selection-border",
+  fillHandle: "--sheetwrite-fill-handle",
+  searchMatch: "--sheetwrite-search-match",
+  searchActiveMatch: "--sheetwrite-search-active",
+  highlight: "--sheetwrite-highlight",
+} as const satisfies Partial<Record<keyof Theme, string>>;
+
+/**
+ * Gives the parts over the cells (editor, freeze bars, objects) the colours
+ * the canvas paints with. They go on the grid's viewport and not on its host:
+ * `replaceTheme` reads the app's own values from the host.
+ */
+export function seedViewportTheme(viewport: HTMLElement, theme: Theme): void {
+  for (const [key, name] of Object.entries(THEME_COLOR_VARS)) {
+    viewport.style.setProperty(name, String(theme[key as keyof typeof THEME_COLOR_VARS]));
+  }
+}
+
 /**
  * Custom properties the built-in widgets (find bar, toolbar, context menu) read
  * for their cosmetic styling. The stylesheet parts read them with `var(...)`.

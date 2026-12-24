@@ -5,6 +5,7 @@ use crate::row_visibility::SkippedRows;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 use super::functions::{integer_arg, number_arg, require_arity, FuncAccumulator};
+use super::near_zero;
 use super::number_format::{self, round_decimal, Rounding};
 use super::value::{aggregate_number, whole_number_operand};
 
@@ -26,7 +27,10 @@ pub(super) fn apply(func: Func, values: &FuncAccumulator) -> Option<EvalResult> 
         Func::Power => binary(values, excel_power),
         Func::Floor => significance(values, f64::floor, Err(FormulaError::DivZero)),
         Func::Ceiling => significance(values, f64::ceil, Ok(0.0)),
-        Func::Int => unary(values, |value| Ok(value.floor())),
+        Func::Int => unary(
+            values,
+            |value| Ok(number_format::significant(value).floor()),
+        ),
         Func::Trunc => trunc(values),
         Func::Sign => unary(values, excel_sign),
         Func::Pi => require_arity(values, 0, 0)
@@ -60,13 +64,30 @@ fn excel_sqrt(value: f64) -> Result<f64, FormulaError> {
     }
 }
 
-/// MOD: the remainder with the divisor's sign, `#DIV/0!` for a zero divisor.
+/// MOD refuses quotients from here on (Excel 16.0.20625).
+const MOD_QUOTIENT_LIMIT: f64 = 1.1259e12;
+
+/// MOD: the exact remainder with the divisor's sign, so `MOD(7,0.7)` is
+/// 4.4E-16, the part that 0.7 lacks as a double. `#DIV/0!` for a zero divisor.
+#[expect(
+    clippy::modulo_arithmetic,
+    reason = "`%` rounds nothing; the steps after it give the divisor's sign"
+)]
 fn excel_mod(number: f64, divisor: f64) -> Result<f64, FormulaError> {
     if divisor == 0.0 {
-        Err(FormulaError::DivZero)
-    } else {
-        Ok(number - divisor * (number / divisor).floor())
+        return Err(FormulaError::DivZero);
     }
+    if (number / divisor).abs() >= MOD_QUOTIENT_LIMIT {
+        return Err(FormulaError::Num);
+    }
+
+    let remainder = number % divisor;
+    if remainder == 0.0 || (remainder < 0.0) == (divisor < 0.0) {
+        return Ok(remainder);
+    }
+    // A tiny remainder of the other sign rounds up to the whole divisor.
+    let moved = remainder + divisor;
+    Ok(if moved == divisor { 0.0 } else { moved })
 }
 
 /// The largest whole exponent that [`excel_power_of`] multiplies out.
@@ -317,6 +338,7 @@ fn binary_numbers<T>(
     operation(number_arg(values, 0, None)?, number_arg(values, 1, None)?)
 }
 
+/// TRUNC: ROUNDDOWN with 0 as the usual number of places.
 fn trunc(values: &FuncAccumulator) -> Value {
     if let Err(error) = require_arity(values, 1, 2) {
         return Value::Error(error);
@@ -326,16 +348,11 @@ fn trunc(values: &FuncAccumulator) -> Value {
         Err(error) => return Value::Error(error),
     };
     let digits = match integer_arg(values, 1, Some(0)) {
-        Ok(value) if (-308..=308).contains(&value) => value as i32,
+        Ok(value) if ROUND_PLACES.contains(&value) => value as i32,
         Ok(_) => return Value::Error(FormulaError::Num),
         Err(error) => return Value::Error(error),
     };
-    let factor = 10f64.powi(digits.abs());
-    Value::number(if digits >= 0 {
-        (number * factor).trunc() / factor
-    } else {
-        (number / factor).trunc() * factor
-    })
+    Value::number(round_decimal(number, digits, Rounding::Toward))
 }
 
 fn product(values: &FuncAccumulator) -> Value {
@@ -534,6 +551,8 @@ pub(super) struct SubtotalFold {
     function: i64,
     count: usize,
     aggregate: f64,
+    /// The number added last, which [`near_zero::total`] asks for.
+    last: f64,
     mean: f64,
     squared_deviations: f64,
     error: Option<FormulaError>,
@@ -551,6 +570,7 @@ impl SubtotalFold {
                 6 => 1.0,
                 _ => 0.0,
             },
+            last: 0.0,
             mean: 0.0,
             squared_deviations: 0.0,
             error: None,
@@ -597,10 +617,6 @@ impl SubtotalFold {
     fn add(&mut self, number: f64) {
         self.count += 1;
         match self.function {
-            1 => {
-                let weight = 1.0 / self.count as f64;
-                self.mean = self.mean.mul_add(1.0 - weight, number * weight);
-            }
             4 => self.aggregate = self.aggregate.max(number),
             5 => self.aggregate = self.aggregate.min(number),
             6 => self.aggregate *= number,
@@ -609,10 +625,12 @@ impl SubtotalFold {
                 self.mean += delta / self.count as f64;
                 self.squared_deviations += delta * (number - self.mean);
             }
-            _ => self.aggregate += number,
+            _ => {
+                self.aggregate += number;
+                self.last = number;
+            }
         }
         let selected = match self.function {
-            1 => self.mean,
             7 | 8 | 10 | 11 => self.squared_deviations,
             _ => self.aggregate,
         };
@@ -627,7 +645,8 @@ impl SubtotalFold {
         }
         match self.function {
             1 if self.count == 0 => Value::Error(FormulaError::DivZero),
-            1 => Value::number(self.mean),
+            1 => Value::number(near_zero::total(self.aggregate, self.last) / self.count as f64),
+            9 => Value::number(near_zero::total(self.aggregate, self.last)),
             2 | 3 => Value::number(self.count as f64),
             7 | 8 | 10 | 11 => {
                 let sample = matches!(self.function, 7 | 10);
