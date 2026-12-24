@@ -93,6 +93,3 @@ export interface SheetwriteAddon<Settings = unknown> {
   /** Applies the add-on to one new grid. */
   grid?(context: SheetwriteAddonGridContext<Settings>): (() => void) | void;
 }
-
-/** Per-grid add-on settings, keyed by add-on name. */
-export type SheetwriteAddonSettings = Readonly<Record<string, unknown>>;

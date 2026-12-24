@@ -11,7 +11,6 @@ import type {
   RuntimeResourcePhase,
   RuntimeResourceSnapshot,
 } from "../resource-accounting.js";
-import type { SheetwriteAddonSettings } from "./addon.js";
 import type {
   CellAlign,
   CellHyperlink,
@@ -1162,6 +1161,9 @@ export interface GridConfig {
   customLists?: readonly (readonly string[])[];
 }
 
+/** Per-grid add-on settings, keyed by add-on name. */
+export type SheetwriteAddonSettings = Readonly<Record<string, unknown>>;
+
 /**
  * Workbook, data, rendering, policy, and built-in UI options used to create a Grid.
  *
@@ -1175,7 +1177,6 @@ export interface GridConfig {
  *       columns: [{ key: "name", header: "Name", width: 120 }] },
  *   ] },
  *   data: { rowCount: 1, columns: { name: ["Ada"] } },
- *   config: { toolbar: true, contextMenu: true, keyboard: true },
  * };
  * ```
  * @see createGrid

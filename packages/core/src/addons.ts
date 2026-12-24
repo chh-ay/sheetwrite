@@ -5,12 +5,8 @@ import { setChartRendererFactory, setChartViewProviderFactory } from "./chart-ba
 import { loadEngineFamilies } from "./engine.js";
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
-import type {
-  SheetwriteAddon,
-  SheetwriteAddonContext,
-  SheetwriteAddonSettings,
-} from "./types/addon.js";
-import type { Grid } from "./types/grid.js";
+import type { SheetwriteAddon, SheetwriteAddonContext } from "./types/addon.js";
+import type { Grid, SheetwriteAddonSettings } from "./types/grid.js";
 
 // The XLSX slots and the query command seam load on their first use, so the
 // grid's import of this module preloads nothing else: every module it names
