@@ -45,31 +45,39 @@ pub(super) const fn moves_cells(change: &Change) -> bool {
     is_structural(change) && !matches!(change, Change::Document(_))
 }
 
-/// Whether objects that change right behind this one are checked together with it.
-/// Inserted and removed lines never bring objects onto each other, and a sheet with many
-/// objects would pay for all of them.
-const fn takes_objects_along(change: &Change) -> bool {
-    match change {
-        Change::Shift { shift, .. } => !matches!(
-            shift,
-            Shift::Lines(LineShift::Insert(_) | LineShift::Remove(_))
-        ),
-        Change::CutToSheet { .. } | Change::Permute(_) => true,
-        Change::Document(_)
-        | Change::Cells { .. }
-        | Change::ScatteredCells { .. }
-        | Change::ClearCells(_)
-        | Change::Styles { .. } => false,
-    }
+#[derive(Debug)]
+pub(super) struct MadePart<'c, T> {
+    pub(super) made: T,
+    /// What is left of the list.
+    pub(super) rest: &'c [Change],
 }
 
-/// The parts that are made one after the other: changes of cells that are all checked
-/// before the first one, or one structural change, perhaps with the objects behind it.
-pub(super) fn parts(changes: &[Change]) -> impl Iterator<Item = &[Change]> {
-    changes.chunk_by(|left, right| {
-        let are_cells = !is_structural(left) && !is_structural(right);
-        are_cells || (takes_objects_along(left) && matches!(right, Change::Document(_)))
-    })
+/// Makes the next part of a list. A part is one structural change, or the changes of
+/// cells up to the next one, which are all checked before the first.
+///
+/// When the document refuses a move, it is made together with the objects behind it: a
+/// table can only be cut onto another one if that one goes. They aren't tried together
+/// first, because the two can come from different edits. Then the move back would have to
+/// fit objects that it has never seen.
+pub(super) fn make_next<'c, T>(
+    changes: &'c [Change],
+    mut make: impl FnMut(&'c [Change]) -> Result<T, ChangeRefusal>,
+) -> Result<MadePart<'c, T>, ChangeRefusal> {
+    let cell_count = changes
+        .iter()
+        .take_while(|change| !is_structural(change))
+        .count();
+    let (part, rest) = changes.split_at(cell_count.max(1).min(changes.len()));
+
+    match (make(part), changes) {
+        (Err(ChangeRefusal::Document(_)), [moved, Change::Document(_), rest @ ..])
+            if moves_cells(moved) =>
+        {
+            let made = make(&changes[..2])?;
+            Ok(MadePart { made, rest })
+        }
+        (made, _) => Ok(MadePart { made: made?, rest }),
+    }
 }
 
 const fn only_objects(changes: &DocumentChanges) -> Result<&ObjectChanges, ChangeRefusal> {
@@ -81,7 +89,7 @@ const fn only_objects(changes: &DocumentChanges) -> Result<&ObjectChanges, Chang
 }
 
 impl CellStore {
-    /// Makes one of the [`parts`] that begins with a structural change, or nothing.
+    /// Makes a part of [`make_next`] that begins with a structural change, or nothing.
     /// Returns what undoes it, in its order: the change back, then objects and cells
     /// that this doesn't restore.
     pub(super) fn make_structural_part(
@@ -100,7 +108,10 @@ impl CellStore {
             brings_back,
             by_peer: false,
         };
-        self.make_structural_change(change, with_move)
+        let made = self.make_structural_change(change, with_move);
+        // A move that leaves all cells in place, or finds no memory, never uses it.
+        self.forget_with_next_move();
+        made
     }
 
     fn make_structural_change(
@@ -184,15 +195,10 @@ impl CellStore {
         &mut self,
         changes: &DocumentChanges,
     ) -> Result<Vec<Change>, ChangeRefusal> {
-        self.change_objects_alone(only_objects(changes)?.clone())
-            .map(|undo| vec![undo])
-    }
-
-    fn change_objects_alone(&mut self, changes: ObjectChanges) -> Result<Change, ChangeRefusal> {
         let undo = self
-            .change_document_objects(changes)
+            .change_document_objects(only_objects(changes)?.clone())
             .map_err(ChangeRefusal::Document)?;
-        Ok(Change::Document(undo.into()))
+        Ok(vec![Change::Document(undo.into())])
     }
 
     fn make_line_shift(
@@ -248,21 +254,15 @@ impl CellStore {
             }
         }
 
-        // Right behind the change back, so that both are checked together.
-        undo.splice(1..1, self.objects_back()?);
+        // Right behind the change back, so that they can be made together.
+        undo.splice(1..1, self.objects_back());
         Ok(undo)
     }
 
     /// The objects that the last move changed and that the move back doesn't restore.
-    fn objects_back(&mut self) -> Result<Option<Change>, ChangeRefusal> {
-        // The move left all cells in place, so its objects are still to be changed.
-        let left = self.take_with_move().objects;
-        if !left.is_empty() {
-            return self.change_objects_alone(left).map(Some);
-        }
-
-        let objects = self.take_objects_back();
-        Ok(objects.map(|changes| Change::Document(changes.into())))
+    fn objects_back(&mut self) -> Option<Change> {
+        let objects = self.take_objects_back()?;
+        Some(Change::Document(objects.into()))
     }
 
     fn move_lines(
@@ -393,8 +393,6 @@ impl CellStore {
 
     /// Called when a move changed nothing.
     fn why_not_moved(&mut self) -> ChangeRefusal {
-        // It can fail before it asks the objects.
-        self.take_with_move();
         self.take_objects_refusal().map_or(
             ChangeRefusal::NoRoom(NoRoom::Memory),
             ChangeRefusal::Document,

@@ -54,7 +54,7 @@ impl CellStore {
                 self.take_back_sorted(sort, &areas[..index], &objects);
                 return Err(refusal);
             }
-            objects.splice(0..0, self.objects_back()?);
+            objects.splice(0..0, self.objects_back());
         }
 
         undo.splice(1..1, objects);
@@ -202,7 +202,7 @@ impl CellStore {
             return Err(self.why_not_moved());
         }
 
-        undo.splice(1..1, self.objects_back()?);
+        undo.splice(1..1, self.objects_back());
         Ok(undo)
     }
 }

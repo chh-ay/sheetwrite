@@ -282,15 +282,14 @@ impl CellStore {
         self.objects.follow(&self.tabs, sheets, cells)
     }
 
-    /// Has the next move of cells do this, too. Then call [`Self::take_with_move`].
+    /// Has the next move of cells do this, too. Afterwards, call
+    /// [`Self::forget_with_next_move`].
     pub(crate) fn set_with_next_move(&mut self, with_move: WithMove) {
         self.objects.with_next_move = with_move;
     }
 
-    /// What no move has done since [`Self::set_with_next_move`]: one that leaves all
-    /// cells in place never asks the objects.
-    pub(crate) fn take_with_move(&mut self) -> WithMove {
-        std::mem::take(&mut self.objects.with_next_move)
+    pub(crate) fn forget_with_next_move(&mut self) {
+        self.objects.with_next_move = WithMove::default();
     }
 
     /// Changes objects together, or none of them. Returns what undoes it.

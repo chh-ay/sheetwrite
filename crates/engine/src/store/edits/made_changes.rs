@@ -10,7 +10,7 @@ use sheetwrite_document::{
 use super::cells_before::parts_of;
 use super::held_cells::{cells_of, Place};
 use super::room::{NeededRoom, UnsavedLimit};
-use super::structural_changes::{is_structural, parts};
+use super::structural_changes::{is_structural, make_next};
 use crate::cell_area::area_between;
 use crate::cells::{encode_num, encode_str_id, StyledCell};
 use crate::convert::{u32_from_usize, usize_from_u32};
@@ -158,14 +158,21 @@ impl CellStore {
     /// Writes what [`Self::changes_back`] gave for changes that are made. It needs no
     /// check: the cells held this before.
     pub(super) fn write_back(&mut self, undo: &[Change]) {
-        for part in parts(undo) {
-            if part.first().is_some_and(is_structural) {
-                let made = self.make_structural_part(part, true);
-                debug_assert!(made.is_ok(), "the change was made on this sheet: {made:?}");
-            } else {
-                self.write_cells_back(part);
-            }
+        let mut left = undo;
+        while let [_, after_first @ ..] = left {
+            let made = make_next(left, |part| self.write_part_back(part));
+            debug_assert!(made.is_ok(), "the change was made on this sheet: {made:?}");
+            left = made.map_or(after_first, |part| part.rest);
         }
+    }
+
+    fn write_part_back(&mut self, part: &[Change]) -> Result<(), ChangeRefusal> {
+        if part.first().is_some_and(is_structural) {
+            self.make_structural_part(part, true)?;
+        } else {
+            self.write_cells_back(part);
+        }
+        Ok(())
     }
 
     fn write_cells_back(&mut self, changes: &[Change]) {

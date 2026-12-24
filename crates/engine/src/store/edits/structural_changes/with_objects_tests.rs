@@ -2,13 +2,14 @@
 
 use sheetwrite_base::{Area, Axis, Cut, LineMove, LineShift, Lines, Shift};
 use sheetwrite_document::{
-    from_json, Change, ChangeRefusal, ObjectChange, ObjectChanges, ObjectId, ObjectKey,
-    ObjectScope, ObjectType, SheetId, Undo,
+    from_json, Change, ChangeRefusal, MadeBy, ObjectChange, ObjectChanges, ObjectId, ObjectKey,
+    ObjectScope, ObjectType, RowOrder, RowSort, SheetArea, SheetId, Undo,
 };
 
 use super::tests::{everything, random_line_shift, random_sort_or_cut, shift_on};
 use crate::store::edits::made_changes::tests::{at, Random};
 use crate::store::edits::whole_store::whole_store;
+use crate::store::objects::REFUSED_BY_OBJECT;
 use crate::store::CellStore;
 
 const STORIES: u64 = 2_000;
@@ -118,6 +119,19 @@ fn a_table_is_cut_onto_another_one_only_together_with_its_removal() {
     assert_eq!(seen(&store), after);
 }
 
+/// The grid still moves rows without an edit in steps. An undo that moves nothing leaves
+/// nothing behind for it.
+#[test]
+fn a_move_after_an_undo_is_the_users_own() {
+    let mut store = two_tables();
+    let undo = store.make_changes(&[move_row(3, 3)]).unwrap().undo;
+    store.make_undo(&undo).unwrap();
+
+    store.begin_mutation();
+    let status = store.move_rows(0, 3, 1, 11, MadeBy::ThisPerson);
+    assert_eq!(status, REFUSED_BY_OBJECT, "it leaves its table");
+}
+
 #[test]
 fn objects_behind_a_move_to_the_same_place_change_too() {
     let mut store = two_tables();
@@ -165,13 +179,39 @@ fn a_spill_that_is_marked_behind_a_cut_gets_its_cells() {
     assert_eq!(everything(&together), everything(&one_by_one));
 }
 
-fn random_edit(random: &mut Random, store: &CellStore) -> Vec<Change> {
-    let moved = match random.below(4) {
-        0 => cut_onto_the_other(),
-        1 => random_sort_or_cut(random, store),
-        _ => shift_on("s1", random_line_shift(random, store, 0)),
+fn merge_at(area: &str) -> Change {
+    let json =
+        format!(r#"[{{"type":"merge","sheetId":"s1","put":{{"id":"m1","area":"{area}"}}}}]"#);
+    Change::Document(from_json::<ObjectChanges>(&json).unwrap().into())
+}
+
+/// The undo is the sort back and then the merge where it was. Sorting again would tear
+/// that merge, but nobody does: the redo changes the merge first.
+#[test]
+fn a_merge_that_changed_before_a_sort_comes_back_after_the_sort_is_undone() {
+    let mut store = two_tables();
+    let before = seen(&store);
+    let where_the_merge_was = SheetArea {
+        sheet_id: SheetId::new("s1").unwrap(),
+        area: Area::new(at(8, 0), at(10, 1)),
     };
-    let behind = match random.below(4) {
+    // The second row of the merge changes places with the row below it.
+    let order = RowOrder::from_permutation(vec![0, 2, 1]).unwrap();
+    let sort = Change::Permute(RowSort::new(&where_the_merge_was, order).unwrap());
+
+    let undo = store
+        .make_changes(&[merge_at("G9:H10"), sort])
+        .unwrap()
+        .undo;
+    let after = seen(&store);
+    let redo = store.make_undo(&undo).unwrap().undo;
+    assert_eq!(seen(&store), before);
+    store.make_undo(&redo).unwrap();
+    assert_eq!(seen(&store), after);
+}
+
+fn random_objects(random: &mut Random) -> Option<Change> {
+    match random.below(6) {
         0 => Some(without_table("t2")),
         1 => {
             let json =
@@ -179,10 +219,25 @@ fn random_edit(random: &mut Random, store: &CellStore) -> Vec<Change> {
             let note: ObjectChanges = from_json(json).unwrap();
             Some(Change::Document(note.into()))
         }
+        2 => Some(merge_at(
+            ["A9:B9", "B9:C10", "G2:H3", "C12:D13"][random.below(4)],
+        )),
         _ => None,
-    };
+    }
+}
 
-    std::iter::once(moved).chain(behind).collect()
+/// Moves with objects before and behind them. Neighbours in the undo can come from
+/// different ones.
+fn random_edit(random: &mut Random, store: &CellStore) -> Vec<Change> {
+    let before = random_objects(random);
+    let moved = match random.below(4) {
+        0 => cut_onto_the_other(),
+        1 => random_sort_or_cut(random, store),
+        _ => shift_on("s1", random_line_shift(random, store, 0)),
+    };
+    let behind = random_objects(random);
+
+    before.into_iter().chain([moved]).chain(behind).collect()
 }
 
 #[test]

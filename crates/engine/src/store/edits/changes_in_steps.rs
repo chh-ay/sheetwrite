@@ -6,7 +6,7 @@ use sheetwrite_document::{Change, ChangeRefusal, SheetId, Undo};
 use super::carried_along::CarriedAlong;
 use super::made_changes::MadeChanges;
 use super::room::UnsavedLimit;
-use super::structural_changes::{is_structural, moves_cells, parts};
+use super::structural_changes::{is_structural, make_next, moves_cells};
 use crate::eval::date::SharedTime;
 use crate::eval::RandomSource;
 use crate::formula_slots::{ChangedFormulas, FormulaId};
@@ -107,9 +107,13 @@ impl ChangesInSteps<'_> {
     fn make_list(&mut self, changes: &[Change], brings_back: bool) -> Result<(), ChangeRefusal> {
         let steps_before = self.undo_of_steps.len();
         // The changes after a move are written in the places that it leaves.
-        for part in parts(changes) {
-            match self.make_part(part, brings_back) {
-                Ok(undo) => self.undo_of_steps.push(undo),
+        let mut left = changes;
+        while !left.is_empty() {
+            match make_next(left, |part| self.make_part(part, brings_back)) {
+                Ok(next) => {
+                    self.undo_of_steps.push(next.made);
+                    left = next.rest;
+                }
                 Err(refusal) => {
                     self.take_back_to(steps_before);
                     return Err(refusal);
@@ -120,7 +124,7 @@ impl ChangesInSteps<'_> {
         Ok(())
     }
 
-    /// Makes one of the [`parts`].
+    /// Makes one part of [`make_next`].
     fn make_part(
         &mut self,
         part: &[Change],
