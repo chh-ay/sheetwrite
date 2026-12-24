@@ -460,6 +460,33 @@ impl CellStore {
         })
     }
 
+    /// The arguments that take one value, each evaluated once, and their bytes.
+    /// `None` stands for the others.
+    fn lifted_operands(
+        &self,
+        func: Func,
+        arguments: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<(Vec<Option<Operand>>, usize), FormulaError> {
+        let value_args = value_args(func);
+        let mut operands = Vec::with_capacity(arguments.len());
+        let mut bytes = 0_usize;
+        for (index, argument) in arguments.iter().enumerate() {
+            let lifted = value_args.takes(index) && !matches!(argument, Ast::Missing);
+            let operand = lifted
+                .then(|| self.lifted_operand(argument, value_args.refuses_range(index), at, pass))
+                .transpose()?;
+            if let Some(evaluated) = &operand {
+                bytes = bytes
+                    .checked_add(evaluated.bytes())
+                    .ok_or(FormulaError::Num)?;
+            }
+            operands.push(operand);
+        }
+        Ok((operands, bytes))
+    }
+
     /// The lifted call: the arguments that take one value evaluated once and
     /// broadcast to one shape, and the function run once for each element.
     /// An empty argument stays empty, so each call reads its default.
@@ -474,26 +501,11 @@ impl CellStore {
             sheet,
             depth,
         } = call;
-        let value_args = value_args(func);
         let at = EvalAt::new(sheet, depth);
         self.lifted_bound(func, arguments, sheet)
             .refuse_too_large()?;
 
-        let mut operands = Vec::with_capacity(arguments.len());
-        let mut operand_bytes = 0_usize;
-        for (index, argument) in arguments.iter().enumerate() {
-            let lifted = value_args.takes(index) && !matches!(argument, Ast::Missing);
-            let operand = lifted
-                .then(|| self.lifted_operand(argument, value_args.refuses_range(index), at, pass))
-                .transpose()?;
-            if let Some(evaluated) = &operand {
-                operand_bytes = operand_bytes
-                    .checked_add(evaluated.bytes())
-                    .ok_or(FormulaError::Num)?;
-            }
-            operands.push(operand);
-        }
-
+        let (mut operands, operand_bytes) = self.lifted_operands(func, arguments, at, pass)?;
         if is_table_lookup(func) {
             if let Some(result) = self.eval_table_numbers(call, &mut operands, pass) {
                 return result;

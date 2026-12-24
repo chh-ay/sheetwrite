@@ -193,7 +193,7 @@ impl EvalMatrix {
     /// Whether an array may hold `cells` different values. Rows that repeat
     /// count once.
     pub(super) fn validate_held(cells: usize) -> Result<(), FormulaError> {
-        if cells > SPILL_MAX_BYTES / size_of::<Value>() {
+        if cells.saturating_mul(size_of::<Value>()) > SPILL_MAX_BYTES {
             return Err(FormulaError::Num);
         }
         preview_limits::array(cells)

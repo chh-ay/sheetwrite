@@ -277,66 +277,69 @@ fn a_random_condition_is_drawn_once() {
     assert_eq!(seen, ["0", "200"]);
 }
 
+/// Formulas over whole columns, with their results.
+const WHOLE_COLUMNS: &[(&str, &str)] = &[
+    ("=SUMPRODUCT((Data!A:A=\"x\")*Data!B:B)", "4"),
+    ("=SUMPRODUCT(--(Data!A:A=\"x\"),Data!B:B)", "4"),
+    ("=MAX((Data!A:A<>\"\")*ROW(Data!A:A))", "3"),
+    (
+        "=INDEX(Data!B:B,MATCH(1,(Data!A:A=\"x\")*(Data!B:B>1),0))",
+        "3",
+    ),
+    ("=LOOKUP(2,1/(Data!A:A<>\"\"),Data!B:B)", "3"),
+    (
+        "=INDEX(Data!B:B,MAX(IF(Data!A:A<>\"\",ROW(Data!A:A))))",
+        "3",
+    ),
+    ("=ROWS(FILTER(Data!A:C,Data!A:A=\"x\"))", "2"),
+    ("=ROWS(UNIQUE(Data!A:A))", "3"),
+    ("=INDEX(TAKE(SORT(Data!A:C,2,-1),2),1,2)", "3"),
+    (
+        "=TEXTJOIN(\",\",TRUE,IF(Data!A:A=\"x\",Data!B:B,\"\"))",
+        "1,3",
+    ),
+    ("=SUM(CHOOSECOLS(Data!A:C,2))", "6"),
+    (
+        "=ROWS(FILTER(CHOOSECOLS(Data!A:C,1,2),Data!A:A=\"x\"))",
+        "2",
+    ),
+    ("=SUM(CHOOSEROWS(Data!A:C,1,2))", "3"),
+    ("=SUM(HSTACK(Data!A:A,Data!B:B))", "6"),
+    ("=SUM(TAKE(SORTBY(Data!A:C,Data!B:B,-1),2))", "5"),
+    ("=SUM(SORTBY(Data!B:B,Data!A:A))", "6"),
+    ("=SUM(INDEX(SORT(Data!A:C,2,-1),1,0))", "3"),
+    ("=SUM(DROP(Data!A:C,1))", "5"),
+    (
+        "=ROWS(FILTER(DROP(Data!A:C,1),DROP(Data!A:A,1)=\"x\"))",
+        "1",
+    ),
+    ("=ROWS(TOCOL(Data!A:C,1))", "6"),
+    ("=ROWS(UNIQUE(TOCOL(Data!A:C,1)))", "5"),
+    ("=SUM(WRAPROWS(TOCOL(Data!B:B,1),2,0))", "6"),
+    ("=SUM(IF(FREQUENCY(Data!B:B,Data!B:B)>0,1))", "3"),
+    ("=CHOOSECOLS(Data!A:A,1,2)", "#VALUE!"),
+    ("=SORTBY(Data!A1:A3,Data!A:A,1)", "#VALUE!"),
+    // The parts of these are too large for an array of their own.
+    ("=TAKE(FILTER(Data!A:C,Data!A:A=\"x\"),1,1)", "x"),
+    ("=TAKE(Data!B:C,1,1)", "1"),
+    ("=CHOOSEROWS(CHOOSECOLS(Data!A:C,2),2)", "2"),
+    ("=TEXTJOIN(\"-\",FALSE,Data!B1:B5)", "1-2-3--"),
+    (
+        "=CHITEST(Data!B1:B5,Data!B1:B5)=CHISQ.TEST(Data!B1:B5,Data!B1:B5)",
+        "TRUE",
+    ),
+    (
+        "=ISNUMBER(TTEST(Data!B1:B5,IF(TRUE,Data!B1:B5)*2,2,1))",
+        "TRUE",
+    ),
+    // These need every row.
+    ("=COUNT(Data!B:B*1)", "1048576"),
+    ("=SUM(--(Data!A:A=\"\"))", "1048573"),
+];
+
 #[test]
 fn whole_columns_need_no_million_values() {
-    let formulas = [
-        ("=SUMPRODUCT((Data!A:A=\"x\")*Data!B:B)", "4"),
-        ("=SUMPRODUCT(--(Data!A:A=\"x\"),Data!B:B)", "4"),
-        ("=MAX((Data!A:A<>\"\")*ROW(Data!A:A))", "3"),
-        (
-            "=INDEX(Data!B:B,MATCH(1,(Data!A:A=\"x\")*(Data!B:B>1),0))",
-            "3",
-        ),
-        ("=LOOKUP(2,1/(Data!A:A<>\"\"),Data!B:B)", "3"),
-        (
-            "=INDEX(Data!B:B,MAX(IF(Data!A:A<>\"\",ROW(Data!A:A))))",
-            "3",
-        ),
-        ("=ROWS(FILTER(Data!A:C,Data!A:A=\"x\"))", "2"),
-        ("=ROWS(UNIQUE(Data!A:A))", "3"),
-        ("=INDEX(TAKE(SORT(Data!A:C,2,-1),2),1,2)", "3"),
-        (
-            "=TEXTJOIN(\",\",TRUE,IF(Data!A:A=\"x\",Data!B:B,\"\"))",
-            "1,3",
-        ),
-        ("=SUM(CHOOSECOLS(Data!A:C,2))", "6"),
-        (
-            "=ROWS(FILTER(CHOOSECOLS(Data!A:C,1,2),Data!A:A=\"x\"))",
-            "2",
-        ),
-        ("=SUM(CHOOSEROWS(Data!A:C,1,2))", "3"),
-        ("=SUM(HSTACK(Data!A:A,Data!B:B))", "6"),
-        ("=SUM(TAKE(SORTBY(Data!A:C,Data!B:B,-1),2))", "5"),
-        ("=SUM(SORTBY(Data!B:B,Data!A:A))", "6"),
-        ("=SUM(INDEX(SORT(Data!A:C,2,-1),1,0))", "3"),
-        ("=SUM(DROP(Data!A:C,1))", "5"),
-        (
-            "=ROWS(FILTER(DROP(Data!A:C,1),DROP(Data!A:A,1)=\"x\"))",
-            "1",
-        ),
-        ("=ROWS(TOCOL(Data!A:C,1))", "6"),
-        ("=ROWS(UNIQUE(TOCOL(Data!A:C,1)))", "5"),
-        ("=SUM(WRAPROWS(TOCOL(Data!B:B,1),2,0))", "6"),
-        ("=SUM(IF(FREQUENCY(Data!B:B,Data!B:B)>0,1))", "3"),
-        ("=CHOOSECOLS(Data!A:A,1,2)", "#VALUE!"),
-        ("=SORTBY(Data!A1:A3,Data!A:A,1)", "#VALUE!"),
-        // The parts of these are too large for an array of their own.
-        ("=TAKE(FILTER(Data!A:C,Data!A:A=\"x\"),1,1)", "x"),
-        ("=TAKE(Data!B:C,1,1)", "1"),
-        ("=CHOOSEROWS(CHOOSECOLS(Data!A:C,2),2)", "2"),
-        ("=TEXTJOIN(\"-\",FALSE,Data!B1:B5)", "1-2-3--"),
-        (
-            "=CHITEST(Data!B1:B5,Data!B1:B5)=CHISQ.TEST(Data!B1:B5,Data!B1:B5)",
-            "TRUE",
-        ),
-        (
-            "=ISNUMBER(TTEST(Data!B1:B5,IF(TRUE,Data!B1:B5)*2,2,1))",
-            "TRUE",
-        ),
-        // These need every row.
-        ("=COUNT(Data!B:B*1)", "1048576"),
-        ("=SUM(--(Data!A:A=\"\"))", "1048573"),
-    ];
+    let formulas = WHOLE_COLUMNS;
     let mut store = CellStore::new();
     let data = store.add_sheet(3, 3);
     let report = store.add_sheet(1, formulas.len());
