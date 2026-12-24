@@ -1,6 +1,8 @@
 //! Notes, links, merges and the other objects of the workbook. The document
 //! holds them; the engine tells it when cells move, before it moves them.
 
+mod merges_in_spills;
+
 use super::object_formulas::ObjectFormulas;
 use super::*;
 use crate::families::{is_loaded, request, Module};
@@ -23,6 +25,9 @@ pub(crate) struct WorkbookObjects {
     /// The frozen rows and columns by sheet handle.
     frozen: Vec<(u32, u32)>,
     last_move: LastMove,
+    /// Where merges came or went since the last calculation. The spills there run
+    /// again.
+    pub(in crate::store) moved_merges: Vec<(SheetId, DirtyRect)>,
 }
 
 fn on_demand_code() -> OnDemandCode {
@@ -99,6 +104,11 @@ impl CellStore {
         (marked, without_formula)
     }
 
+    fn objects_changed(&mut self, undo: &ObjectChanges) {
+        self.spill_holders_changed(undo);
+        self.objects.note_merges(undo);
+    }
+
     /// Has the spills run again that new or removed marks can move, given what `undo`
     /// says of them.
     #[inline(never)]
@@ -135,7 +145,7 @@ impl CellStore {
 
         match changed {
             Ok(undo) => {
-                self.spill_holders_changed(&undo);
+                self.objects_changed(&undo);
                 change_answer(&undo)
             }
             Err(error) => {
@@ -244,7 +254,7 @@ impl CellStore {
         changes: ObjectChanges,
     ) -> Result<ObjectChanges, DocumentRefusal> {
         let undo = self.objects.document.change(changes.into())?.objects;
-        self.spill_holders_changed(&undo);
+        self.objects_changed(&undo);
         Ok(undo)
     }
 
@@ -456,6 +466,8 @@ impl WorkbookObjects {
             // A sheet without an id has no objects.
             None => true,
             Some(Ok(outcome)) => {
+                self.note_merges(&outcome.previous);
+                self.note_shifted_merges(&outcome);
                 self.last_move = LastMove::Moved(outcome);
                 true
             }

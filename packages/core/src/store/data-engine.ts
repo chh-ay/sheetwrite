@@ -285,6 +285,7 @@ import {
   type MoveCellsOperation,
   pushesOffSheet,
 } from "./move-cells.js";
+import { listOf, shownObject } from "./object-lists.js";
 import { hostValue, readPageCells } from "./page-cells.js";
 import {
   MERGED_CELLS_SORT_MESSAGE,
@@ -306,12 +307,10 @@ import {
   normalizedRange,
   normalizeMerge,
   positiveCount,
-  rangeBounds,
   rangeInSheet,
   rangesIntersect,
   rebaseRangeSpan,
   type SheetAxis,
-  sameMerge,
   staysWholeAfterMove,
   uniqueColumnKeys,
   validAutoFilter,
@@ -649,7 +648,6 @@ export class StoreDataEngine {
   private resource_operation: RuntimeResourceOperation | null = "startup";
   private disposed = false;
   private committed_bytes_after_dispose: number | null = null;
-  private readonly spill_blockers_dirty = new Set<SheetId>();
 
   /** Sheets whose row settings changed since their view was built; see `refresh_row_views`. */
   private readonly row_views_stale = new Set<SheetId>();
@@ -795,12 +793,6 @@ export class StoreDataEngine {
         }
 
         this.sheets.bind(sheet.id, handle);
-        if (
-          (sheet.merges?.length ?? 0) > 0 ||
-          (sheet.protectedRanges?.length ?? 0) > 0 ||
-          (sheet.validationRules?.length ?? 0) > 0
-        )
-          this.sync_spill_blockers(sheet);
         if ((sheet.hiddenRows?.size ?? 0) > 0 || sheet.rowGroups?.some((group) => group.collapsed))
           this.view.queueHiddenRows(sheet.id);
       }
@@ -1021,38 +1013,6 @@ export class StoreDataEngine {
       bytes,
       transferred_array_length > 0 ? "bulk" : "scalar",
     );
-  }
-
-  private sync_spill_blockers(sheet: Sheet): void {
-    const merges = sheet.merges ?? [];
-    const protected_bounds = rangeBounds(sheet.protectedRanges ?? []);
-    const rule_bounds = rangeBounds(sheet.validationRules ?? []);
-    const bounds = new Uint32Array(
-      merges.length * 4 + protected_bounds.length + rule_bounds.length,
-    );
-    merges.forEach((merge, index) =>
-      bounds.set([merge.r0, merge.c0, merge.r1, merge.c1], index * 4),
-    );
-    bounds.set(protected_bounds, merges.length * 4);
-    bounds.set(rule_bounds, merges.length * 4 + protected_bounds.length);
-    if (!this.wasm.setSpillBlockers(this.sheets.handleOf(sheet.id), bounds)) {
-      throw store_failure(
-        "resource-limit",
-        errorMessage(
-          "store-spill-blocker-limit",
-          `spill blocker resource limit exceeded for sheet: ${sheet.id}`,
-        ),
-        { sheet: sheet.id },
-      );
-    }
-  }
-
-  private flush_spill_blockers(): void {
-    for (const sheet_id of this.spill_blockers_dirty) {
-      const sheet = this.sheets.find(sheet_id);
-      if (sheet) this.sync_spill_blockers(sheet);
-    }
-    this.spill_blockers_dirty.clear();
   }
 
   /** Validate every loaded pivot against the whole workbook, then install them. */
@@ -3575,8 +3535,6 @@ export class StoreDataEngine {
     const changes: ChangeEvent["changes"] | null = captureChanges ? [] : null;
     const applied_patches: DocumentOp[] = [];
     let refused: StoreDataEngineEffects["refused"];
-    const touched_sheets = new Set<SheetId>();
-    let has_structural_patch = false;
     const tracks_paged_revision = !remoteLoad && this.storage_options.storage === "paged";
     let mutation_revision = 0n;
     if (remoteLoad) this.wasm.beginRemoteLoad();
@@ -3620,7 +3578,6 @@ export class StoreDataEngine {
           }
           applied_patches.push(...run.patches);
           for (const written of run.patches) this.loads.follow(written);
-          touched_sheets.add(run.bounds.sheet);
           continue;
         }
 
@@ -3660,31 +3617,9 @@ export class StoreDataEngine {
               : [];
           afterApply(patch, [...restores_around, ...this.object_restores]);
         }
-
-        // A removed sheet has no spill blockers left to rebuild.
-        const touched_sheet = patch.op === "removeSheet" ? null : patchSheetId(patch);
-        if (touched_sheet !== null) touched_sheets.add(touched_sheet);
-
-        if (
-          patch.op === "addRows" ||
-          patch.op === "removeRows" ||
-          patch.op === "moveRows" ||
-          patch.op === "addColumns" ||
-          patch.op === "removeColumns" ||
-          patch.op === "moveColumns" ||
-          patch.op === "addSheet" ||
-          patch.op === "removeSheet"
-        ) {
-          has_structural_patch = true;
-        }
       }
 
       this.refresh_row_views();
-      if (has_structural_patch) {
-        for (const touched of touched_sheets) this.spill_blockers_dirty.add(touched);
-      }
-
-      this.flush_spill_blockers();
       this.flush_pivots();
       this.range_mutation_stats.documentOperations += applied_patches.length;
       this.range_mutation_stats.jsPatchObjects += applied_patches.length;
@@ -4197,9 +4132,9 @@ export class StoreDataEngine {
           if (!this.sheets.find(target.sheet) || !isHyperlinkAddress(target)) return false;
         }
 
-        const links = sheet.hyperlinks ?? [];
-        const is_new = !links.some((link) => link.id === hyperlink.id);
-        if (is_new && links.length >= MAX_HYPERLINKS_PER_SHEET) return false;
+        const links = listOf(sheet, "link");
+        const is_new = links.find(hyperlink.id) === undefined;
+        if (is_new && links.size >= MAX_HYPERLINKS_PER_SHEET) return false;
         if (!this.objects.setHyperlink(patch.sheet, hyperlink)) return false;
         return true;
       }
@@ -4315,7 +4250,6 @@ export class StoreDataEngine {
         if (!rules) return false;
         sheet.validationRules = rules;
 
-        this.spill_blockers_dirty.add(patch.sheet);
         return true;
       }
 
@@ -4324,7 +4258,6 @@ export class StoreDataEngine {
         const rules = sheet.validationRules ?? [];
         if (!rules.some((rule) => rule.id === patch.id)) return false;
         sheet.validationRules = rules.filter((rule) => rule.id !== patch.id);
-        this.spill_blockers_dirty.add(patch.sheet);
         return true;
       }
 
@@ -4337,16 +4270,11 @@ export class StoreDataEngine {
           return false;
         }
 
-        this.spill_blockers_dirty.add(patch.sheet);
         return true;
       }
 
-      case "removeProtectedRange": {
-        if (!this.objects.removeProtectedRange(patch.sheet, patch.id)) return false;
-
-        this.spill_blockers_dirty.add(patch.sheet);
-        return true;
-      }
+      case "removeProtectedRange":
+        return this.objects.removeProtectedRange(patch.sheet, patch.id);
 
       case "setSpillHolders":
         return this.objects.setSpillHolders(patch.sheet, patch.cells);
@@ -4358,13 +4286,8 @@ export class StoreDataEngine {
         // Left out, `visible` keeps the note's own.
         const is_shown =
           patch.visible ??
-          this.sheets
-            .sheetMeta(addr.sheet)
-            .notes?.some(
-              (note) =>
-                note.addr.row === addr.row && note.addr.col === addr.col && note.visible === true,
-            ) ??
-          false;
+          shownObject(this.sheets.sheetMeta(addr.sheet), "note", cellA1(addr.row, addr.col))
+            ?.visible === true;
 
         return this.objects.setNote(addr, patch.text ?? "", is_shown);
       }
@@ -4377,19 +4300,11 @@ export class StoreDataEngine {
           return this.refuse(REFUSED_MERGE);
         }
 
-        this.spill_blockers_dirty.add(patch.sheet);
         return true;
       }
 
-      case "removeMerge": {
-        const sheet = this.sheets.sheetMeta(patch.sheet);
-        const merge = normalizeMerge(patch.merge);
-        const is_there = sheet.merges?.some((existing) => sameMerge(existing, merge)) ?? false;
-        if (!is_there || !this.objects.removeMerge(patch.sheet, merge)) return false;
-
-        this.spill_blockers_dirty.add(patch.sheet);
-        return true;
-      }
+      case "removeMerge":
+        return this.objects.removeMerge(patch.sheet, normalizeMerge(patch.merge));
 
       case "addSheet":
         return this.add_sheet_snapshot(patch.sheet, changes);
@@ -4970,7 +4885,6 @@ export class StoreDataEngine {
     this.rebase_charts({ kind: "move", sheet: patch.sheet, axis, from, count, to });
     this.refresh_named_formulas();
     this.window_reader.conditionalRulesChanged(patch.sheet);
-    if (sheet.merges) this.spill_blockers_dirty.add(patch.sheet);
 
     if (axis === "row") this.view.rowsChanged(patch.sheet, { kind: "move", remap: move.remap });
     else this.view.columnsChanged(patch.sheet, move.remap);
@@ -5123,7 +5037,6 @@ export class StoreDataEngine {
     }
 
     for (const sheet of new Set([from.sheet, to.sheet])) {
-      this.spill_blockers_dirty.add(sheet);
       this.window_reader.conditionalRulesChanged(sheet);
     }
     if (before && changes) {
@@ -5144,11 +5057,7 @@ export class StoreDataEngine {
 
   /** Reads the notes, links, merges and protected ranges that moved with their cells. */
   private read_moved_objects(): void {
-    const moved = this.objects.takeMoved();
-    if (!moved) return;
-
-    for (const sheet of moved.sheetsWithNewBlockers) this.spill_blockers_dirty.add(sheet);
-    this.object_restores = moved.restores;
+    this.object_restores = this.objects.takeMoved() ?? this.object_restores;
   }
 
   /**

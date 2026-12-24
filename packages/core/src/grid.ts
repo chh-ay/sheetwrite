@@ -197,6 +197,7 @@ import type { SplitBars, SplitPlacement } from "./split-bars.js";
 import { IncompleteDataError, SHEET_LIFECYCLE_MESSAGES, SheetwriteStore } from "./store.js";
 import { autoFilterBody, filterScopes } from "./store/autofilter.js";
 import { addedSheetId, isStore, storeEngine, storeGeneration } from "./store/engine-registry.js";
+import { shownObject } from "./store/object-lists.js";
 import type { SortRangePlan } from "./store/permute-rows.js";
 import {
   addRowGroup,
@@ -5835,11 +5836,7 @@ export class GridImpl implements Grid {
   }
 
   private note_at(addr: CellAddress): CellNote | null {
-    return (
-      this.sheet_by_id(addr.sheet)?.notes?.find(
-        (note) => note.addr.row === addr.row && note.addr.col === addr.col,
-      ) ?? null
-    );
+    return shownObject(this.sheet_by_id(addr.sheet), "note", cellA1(addr.row, addr.col)) ?? null;
   }
 
   private materialize_virtual_columns(patches: DocumentOp[]): DocumentOp[] {

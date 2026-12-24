@@ -1,6 +1,7 @@
 use sheetwrite_base::Area;
 
 use crate::areas::Areas;
+use crate::defined_name::NameTarget;
 use crate::ids::ObjectScope;
 use crate::merge::MergeArea;
 use crate::moved_cells::LineEdit;
@@ -16,7 +17,7 @@ pub(crate) enum Shifted {
 }
 
 impl DocumentObject {
-    /// `None` when it is on several areas.
+    /// `None` when it is on several areas, or on none.
     pub(crate) fn only_place(&self) -> Option<Area> {
         match self {
             Self::Note(note) => Some(Area::new(note.cell, note.cell)),
@@ -24,7 +25,7 @@ impl DocumentObject {
             Self::Link(link) => only_area(&link.areas),
             Self::ProtectedRange(range) => only_area(&range.areas),
             Self::SpillHolder(holder) => Some(Area::new(holder.cell, holder.cell)),
-            Self::OnDemand(_) => None,
+            Self::DefinedName(_) | Self::OnDemand(_) => None,
         }
     }
 
@@ -32,6 +33,17 @@ impl DocumentObject {
     pub(crate) fn shifted(&self, scope: &ObjectScope, edit: &LineEdit) -> Shifted {
         if self.follows_on_demand() {
             return Shifted::NeedsRecord;
+        }
+
+        // Formulas read a name's cells, so the engine has to know which names moved.
+        if let Self::DefinedName(name) = self {
+            let moves =
+                matches!(&name.target, NameTarget::Cells(cells) if edit.is_on(&cells.sheet_id));
+            return if moves {
+                Shifted::NeedsRecord
+            } else {
+                Shifted::Same
+            };
         }
         if !matches!(scope, ObjectScope::Sheet(sheet_id) if edit.is_on(sheet_id)) {
             return Shifted::Same;
@@ -52,7 +64,7 @@ impl DocumentObject {
             Self::Link(link) => link.areas.move_only(area),
             Self::ProtectedRange(range) => range.areas.move_only(area),
             Self::SpillHolder(holder) => holder.cell = area.first(),
-            Self::OnDemand(_) => {}
+            Self::DefinedName(_) | Self::OnDemand(_) => {}
         }
     }
 }
