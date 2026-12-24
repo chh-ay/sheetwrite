@@ -18,7 +18,7 @@ use sheetwrite_document::{
 use super::made_changes::no_memory;
 use super::undo_record::cell_at;
 use crate::cell_area::area_between;
-use crate::convert::usize_from_u32;
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
 use crate::store::blocks::BLOCK_OK;
 use crate::store::lost_formulas::{CellBefore, MoveLosses};
@@ -29,7 +29,7 @@ pub(super) const fn is_structural(change: &Change) -> bool {
     match change {
         Change::Shift { .. }
         | Change::CutToSheet { .. }
-        | Change::Permute { .. }
+        | Change::Permute(_)
         | Change::Document(_) => true,
         Change::Cells { .. }
         | Change::ScatteredCells { .. }
@@ -64,7 +64,7 @@ impl CellStore {
                 target,
                 cut,
             } => self.make_cut(source, target, *cut),
-            Change::Permute { area, order } => self.make_sort(area, order),
+            Change::Permute(sort) => self.make_sort(sort),
             Change::Document(changes) => self.make_document_change(changes),
             Change::Shift {
                 shift: Shift::Part(_),
@@ -83,7 +83,7 @@ impl CellStore {
         let sheet_ids = match change {
             Change::Shift { sheet, .. } => vec![sheet],
             Change::CutToSheet { source, target, .. } => vec![source, target],
-            Change::Permute { area, .. } => vec![&area.sheet_id],
+            Change::Permute(sort) => vec![sort.sheet_id()],
             Change::Document(_)
             | Change::Cells { .. }
             | Change::ScatteredCells { .. }
@@ -161,18 +161,22 @@ impl CellStore {
             }
             LineShift::Remove(lines) => {
                 let removed = self.area_of_lines(sheet_id, sheet, lines)?;
-                let block = self
-                    .block_before(sheet, removed, BlockParts::ContentAndStyles)
+                let cells = removed
+                    .map(|area| {
+                        let block = self.block_before(sheet, area, BlockParts::ContentAndStyles)?;
+                        Ok(Change::Cells {
+                            sheet: sheet_id.clone(),
+                            first: area.first(),
+                            block: Box::new(block),
+                        })
+                    })
+                    .transpose()
                     .map_err(no_memory)?;
                 let (first, count) = first_and_count(lines);
                 let Some(lost) = self.remove_lines(sheet, lines.axis(), first, count) else {
                     return Err(self.why_not_moved());
                 };
-                undo.push(Change::Cells {
-                    sheet: sheet_id.clone(),
-                    first: removed.first(),
-                    block: Box::new(block),
-                });
+                undo.extend(cells);
                 undo.extend(self.formulas_back(lost)?);
             }
             LineShift::Move(moved) => {
@@ -286,32 +290,28 @@ impl CellStore {
         self.area_of_lines(sheet_id, sheet, before).map(|_| ())
     }
 
-    /// The cells of whole lines, when the sheet has all of them.
+    /// The cells of whole lines, when the sheet has all of them. `None` for the rows of a
+    /// sheet without columns, or the other way round: they can be removed, too.
     fn area_of_lines(
         &self,
         sheet_id: &SheetId,
         sheet: SheetHandle,
         lines: Lines,
-    ) -> Result<Area, ChangeRefusal> {
+    ) -> Result<Option<Area>, ChangeRefusal> {
         let cells = &self.sheets[sheet].cells;
-        let last_of = |length: usize| u32::try_from(length).ok()?.checked_sub(1);
-        let sheet_end = last_of(cells.row_count()).zip(last_of(cells.n_cols()));
-        let (last_row, last_column) = sheet_end.ok_or(ChangeRefusal::NotMadeHere)?;
-
-        let (corners, is_on_sheet) = match lines.axis() {
-            Axis::Row => (
-                ((lines.first(), 0), (lines.last(), last_column)),
-                lines.last() <= last_row,
-            ),
-            Axis::Column => (
-                ((0, lines.first()), (last_row, lines.last())),
-                lines.last() <= last_column,
-            ),
+        let (length, across) = match lines.axis() {
+            Axis::Row => (cells.row_count(), cells.n_cols()),
+            Axis::Column => (cells.n_cols(), cells.row_count()),
+        };
+        let last_across = u32_from_usize(across.max(1) - 1);
+        let corners = match lines.axis() {
+            Axis::Row => ((lines.first(), 0), (lines.last(), last_across)),
+            Axis::Column => ((0, lines.first()), (last_across, lines.last())),
         };
         let area = area_between(corners.0, corners.1).ok_or(ChangeRefusal::NotMadeHere)?;
 
-        if is_on_sheet {
-            Ok(area)
+        if usize_from_u32(lines.last()) < length {
+            Ok((across > 0).then_some(area))
         } else {
             Err(ChangeRefusal::OutsideSheet(SheetArea {
                 sheet_id: sheet_id.clone(),
@@ -355,6 +355,8 @@ fn scattered_formulas(cells: &[CellBefore]) -> Result<ScatteredCells, BlockError
     ScatteredCells::new(places, block.finish()).ok_or(BlockError::TooLarge)
 }
 
+#[cfg(test)]
+mod arrival_tests;
 #[cfg(test)]
 mod carried_tests;
 #[cfg(test)]

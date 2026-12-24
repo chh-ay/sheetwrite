@@ -285,7 +285,7 @@ impl CellStore {
                 .is_some_and(|data| data.formulas.has_volatile())
         });
         if has_volatile {
-            self.read_clock();
+            self.time.forget();
 
             // Runtime references can reach another volatile sheet without a
             // static graph edge. Evaluate both in one pass to expose cycles.
@@ -300,15 +300,6 @@ impl CellStore {
         }
 
         self.recompute_at_volatile_serial(seeds);
-    }
-
-    /// A conditional format can ask for the time although no formula in a cell does,
-    /// so an edit reads the clock also when it calculates nothing.
-    pub(crate) fn read_clock(&mut self) {
-        let serial = host_clock_serial();
-        if serial.is_finite() {
-            self.volatile_serial = serial;
-        }
     }
 
     /// Recalculates `seeds`, then the pivots whose sources or outputs changed.

@@ -29,9 +29,9 @@ struct ValidationReport {
 
 pub(crate) fn run(asked: &CalculationArguments) -> Result<Outcome, Failure> {
     let workbook = WorkbookFile::open(&asked.source)?;
-    let (is_calculated, mut problems) = match Calculation::of(&workbook, asked) {
-        Ok(calculation) => (true, problems_of(&calculation)),
-        Err(reasons) => (false, reasons),
+    let (is_calculated, mut problems, missing_zone) = match Calculation::of(&workbook, asked) {
+        Ok(calculation) => (true, problems_of(&calculation), calculation.missing_zone),
+        Err(reasons) => (false, reasons, None),
     };
     problems.extend(cell_errors(&workbook));
 
@@ -57,6 +57,7 @@ pub(crate) fn run(asked: &CalculationArguments) -> Result<Outcome, Failure> {
             ExitStatus::Found
         },
         report: Box::new(report),
+        missing_zone,
     })
 }
 

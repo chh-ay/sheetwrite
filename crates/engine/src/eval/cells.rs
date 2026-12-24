@@ -10,7 +10,7 @@ use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::types::{CellRange, StringStorage, Value};
 
 use super::shape::Extent;
-use column::{Column, ValueSlice};
+use column::Column;
 use stored::StoredCells;
 
 mod build;
@@ -22,6 +22,8 @@ mod tests;
 
 pub(super) use build::CellsBuilder;
 pub(super) use column::ColumnRows;
+pub(super) use column::ColumnValues;
+pub(super) use column::ValueSlice;
 pub(super) use few::Few;
 
 /// The most rows of a block, a power of two.

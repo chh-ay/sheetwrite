@@ -5,6 +5,7 @@ mod saved_formulas;
 use crate::convert::usize_from_u32;
 use crate::eval::KnownList;
 use rustc_hash::FxHashMap;
+pub(crate) use saved_formulas::ChangedFormulas;
 pub(crate) use saved_formulas::SavedFormula;
 use saved_formulas::SavedFormulas;
 

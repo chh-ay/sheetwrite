@@ -101,6 +101,7 @@ pub use cell_reference::ReferencedAreas;
 pub use change::after_earlier_lines::AfterEarlier;
 pub use change::after_earlier_lines::EarlierLines;
 pub use change::passed_edits::PassedEdit;
+pub use change::row_sort::RowSort;
 pub use change::Change;
 pub use change::ChangeRefusal;
 pub use change::ScatteredCells;

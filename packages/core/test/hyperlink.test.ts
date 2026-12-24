@@ -286,6 +286,37 @@ describe("hyperlink policy", () => {
     expect(store.getWorkbook().sheets[0]!.hyperlinks).toEqual(before_removal);
   });
 
+  it("keeps a target whose row is deleted, also when saved, and can't follow it", () => {
+    const workbook = makeWorkbook(5);
+    const { grid, store } = mount_grid({ workbook });
+    const link_to = (row: number): CellHyperlink => ({
+      id: "last-row",
+      ranges: [{ sheet: "s1", start: { row: 0, col: 0 }, end: { row: 0, col: 0 } }],
+      target: {
+        kind: "internal",
+        range: { sheet: "s1", start: { row, col: 0 }, end: { row, col: 0 } },
+      },
+    });
+    const links = () => store.getWorkbook().sheets[0]!.hyperlinks;
+    expect(grid.setHyperlink(link_to(4)).status).toBe("applied");
+
+    store.applyTransaction({ patches: [{ op: "removeRows", sheet: "s1", at: 2, count: 2 }] });
+    const reopened = SheetwriteStore.fromSnapshot(store.exportSnapshot());
+    expect(reopened.getWorkbook().sheets[0]!.hyperlinks).toEqual([link_to(4)]);
+    expect(() => grid.activateHyperlink({ sheet: "s1", row: 0, col: 0 })).toThrow(
+      expect.objectContaining({ code: "unsafe-hyperlink", operation: "hyperlink-activate" }),
+    );
+
+    expect(grid.removeHyperlink("last-row").status).toBe("applied");
+    expect(links()).toEqual([]);
+    grid.undo();
+    expect(links()).toEqual([link_to(4)]);
+
+    // No sheet has this row.
+    grid.setHyperlink(link_to(1_048_576));
+    expect(links()).toEqual([link_to(4)]);
+  });
+
   it("emits a validated host event without opening external URLs", () => {
     const workbook = makeWorkbook(2);
     workbook.sheets[0]!.hyperlinks = [external_link()];

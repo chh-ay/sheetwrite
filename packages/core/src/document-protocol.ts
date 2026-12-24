@@ -42,6 +42,7 @@ import { validateExternalLinksShape } from "./external-link.js";
 import { tooManyFilledCells } from "./filled-cells-text.js";
 import {
   cloneCellHyperlink,
+  isHyperlinkAddress,
   isSafeExternalHyperlink,
   isValidCellHyperlink,
   isValidHyperlinkId,
@@ -3613,20 +3614,19 @@ function validate_json_safe_snapshot(
     for (const [link_index, hyperlink] of (sheet.hyperlinks ?? []).entries()) {
       if (hyperlink.target.kind !== "internal") continue;
       const target = hyperlink.target.range;
-      const target_sheet = sheet_by_id.get(target.sheet);
       const target_path = `sheets[${sheet_index}].hyperlinks[${link_index}].target.range`;
-      if (!target_sheet) {
+      if (!sheet_by_id.has(target.sheet)) {
         invalid(
           errors,
           target_path,
           "Internal hyperlink target sheet must exist",
           "missing-reference",
         );
-      } else if (!rangeInSheet(target, target_sheet)) {
+      } else if (!isHyperlinkAddress(target)) {
         invalid(
           errors,
           target_path,
-          "Internal hyperlink target lies outside the sheet",
+          "Internal hyperlink target lies outside the largest possible sheet",
           "out-of-bounds",
         );
       }

@@ -2,10 +2,10 @@
 //! equality that settles a shared hash.
 
 use std::cmp::Ordering;
-use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
-use sheetwrite_base::push_text_key;
+use rustc_hash::FxHasher;
+use sheetwrite_base::{push_text_key, NumberKey};
 
 use crate::types::{FormulaError, Value};
 
@@ -22,7 +22,7 @@ pub(super) fn item_hash(
     by_col: bool,
     text_key: &mut Vec<u8>,
 ) -> u64 {
-    let mut hasher = DefaultHasher::new();
+    let mut hasher = FxHasher::default();
     if by_col {
         for row in 0..array.shape().0 {
             hash_item_value(array.value(row, item), &mut hasher, text_key);
@@ -39,14 +39,13 @@ pub(super) fn item_hash(
 /// array's edge.
 pub(super) fn hash_item_value(
     value: Option<&Value>,
-    hasher: &mut DefaultHasher,
+    hasher: &mut FxHasher,
     text_key: &mut Vec<u8>,
 ) {
     match value {
         Some(Value::Number(number)) => {
             0u8.hash(hasher);
-            let bits = if *number == 0.0 { 0 } else { number.to_bits() };
-            bits.hash(hasher);
+            NumberKey::of(*number).hash(hasher);
         }
         Some(Value::Text(text)) => {
             1u8.hash(hasher);

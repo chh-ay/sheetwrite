@@ -1,16 +1,17 @@
 pub(crate) mod after_earlier_lines;
 mod line_order;
 pub(crate) mod passed_edits;
+pub(crate) mod row_sort;
 
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{CellPos, Cut, Shift};
 
+use self::row_sort::RowSort;
 use crate::cell_block::CellBlock;
 use crate::document::{DocumentChanges, DocumentRefusal};
 use crate::edits::workbook::{CellStep, NoRoom};
 use crate::ids::SheetId;
 use crate::sheet_area::SheetArea;
-use crate::sorted_rows::RowOrder;
 use crate::style_runs::StyleRuns;
 
 /// Cells anywhere on a sheet: row `i` of a block with one column goes to place
@@ -62,10 +63,7 @@ pub enum Change {
         target: SheetId,
         cut: Cut,
     },
-    Permute {
-        area: SheetArea,
-        order: RowOrder,
-    },
+    Permute(RowSort),
     Cells {
         sheet: SheetId,
         first: CellPos,
