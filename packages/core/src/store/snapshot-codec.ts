@@ -20,6 +20,7 @@ import type {
   XlsxSourceSnapshot,
 } from "../types/document.js";
 import type { WorkbookMedia } from "../types/picture.js";
+import type { Style } from "../types/style.js";
 import type { StoreWindowReader } from "./window-reader.js";
 
 /**
@@ -156,6 +157,8 @@ export class StoreSnapshotCodec {
   private persisted_cells(sheet: SheetId): SnapshotCell[] {
     const persisted = this.windowReader.capturePersistedCells(sheet);
     const cells: SnapshotCell[] = [];
+    // Cells with the same format share one copy of it, which is apart from the store's.
+    const copies = new Map<Style, Style>();
     // Formula offsets ascend with the cells, so one cursor finds each cell's source.
     let next_formula = 0;
     for (let index = 0; index < persisted.values.length; index++) {
@@ -166,7 +169,15 @@ export class StoreSnapshotCodec {
         formula = persisted.formulaSources[next_formula];
         next_formula += 1;
       }
-      const style = persisted.styles[index];
+      const own_style = persisted.styles[index];
+      let style: Style | undefined;
+      if (own_style) {
+        style = copies.get(own_style);
+        if (style === undefined) {
+          style = cloneJsonValue(own_style);
+          copies.set(own_style, style);
+        }
+      }
       const error = persisted.errors.get(index);
       const value: CellValue = formula
         ? { kind: "formula", src: formula }
@@ -175,7 +186,7 @@ export class StoreSnapshotCodec {
           : { kind: "literal", value: persisted.values[index] ?? null };
       cells.push(
         style
-          ? { rowOffset: row, colOffset: col, value, style: cloneJsonValue(style) }
+          ? { rowOffset: row, colOffset: col, value, style }
           : { rowOffset: row, colOffset: col, value },
       );
     }

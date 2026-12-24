@@ -1732,7 +1732,10 @@ export interface Grid extends Disposable {
    * @see Transaction
    */
   applyTransaction(transaction: GridTransaction): ApplyTransactionResult;
-  /** Export the whole workbook document, complete, and the same for the same workbook every time. */
+  /**
+   * Export the whole workbook document, complete, and the same for the same workbook every time.
+   * Cells with the same format share one `style` object, so replace it to change a single cell.
+   */
   exportSnapshot(): WorkbookSnapshot;
   /**
    * Apply changes from your server, such as a collaborator's edits. They do not

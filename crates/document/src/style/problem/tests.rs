@@ -24,7 +24,9 @@ fn a_flat_style_is_told_where_the_property_stands() {
 }
 
 /// A style, the place that is refused, and a part of what is allowed there.
-const REFUSED: &[(&str, &str, &str)] = &[
+type Refused = (&'static str, &'static str, &'static str);
+
+const REFUSED: &[Refused] = &[
     (r#"{"font":{"size":410}}"#, "font.size", "1 to 409.55"),
     (r#"{"font":{"color":"red"}}"#, "font.color", "#4472c4"),
     (r#"{"font":{"underline":true}}"#, "font.underline", "single"),
