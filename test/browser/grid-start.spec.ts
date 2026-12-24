@@ -30,14 +30,15 @@ declare global {
 
 type CellInput = CellScalar | CellValue;
 
-const SECOND_FILE = /\/families\/rest\.wasm$/;
+/** The engine's second file and the code of the sheet tabs: values wait for neither. */
+const LATE_FILES = /\/families\/rest\.wasm$|sheet-tabs/;
 
-/** Opens the page with the engine's second file, or what `held` names, held back until the returned function is called. */
-async function open(page: Page, held = SECOND_FILE): Promise<() => void> {
+/** Opens the page with {@link LATE_FILES} held back until the returned function is called. */
+async function open(page: Page): Promise<() => void> {
   const { promise, resolve } = Promise.withResolvers<void>();
   await page.route(`${ORIGIN}/**`, async (route) => {
     const { pathname } = new URL(route.request().url());
-    if (held.test(pathname)) await promise;
+    if (LATE_FILES.test(pathname)) await promise;
     await route.fulfill({ path: `${ROOT}${pathname.slice(1)}` });
   });
   await page.goto(`${ORIGIN}/test/browser/grid-start/index.html`);
@@ -83,8 +84,7 @@ const canvas = (page: Page) => page.locator("#host canvas").first();
 test("the first grid shows before all of the engine is there, and does then what was typed @portability", async ({
   page,
 }) => {
-  // One sheet shows no tabs, so their code may not hold back the values either.
-  const release = await open(page, /\/families\/rest\.wasm$|sheet-tabs/);
+  const release = await open(page);
   await start(page, sales());
   await expect(canvas(page)).toBeVisible();
   expect(await state(page)).toBe("starting");
@@ -210,6 +210,7 @@ test("no cell shows a number that was calculated without such a formula's result
     [0, 1, 2, 3, 4, 5].map((row) => window.run.grid?.getCellText({ sheet: "first", row, col: 0 })),
   );
   expect(texts).toEqual(["5000", "5000", "10100", "10200", "5300", "5450"]);
+  await expect(page.getByRole("tab", { name: "second" })).toBeVisible();
 });
 
 test("a start that is given up leaves the element as it was", async ({ page }) => {

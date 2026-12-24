@@ -614,26 +614,25 @@ export function areAddonsInstalled(): boolean {
  * @see createGrid
  */
 export async function initSheetwrite(options: InitSheetwriteOptions = {}): Promise<void> {
+  // The sheet tabs' code comes with the engine, so a grid made after this has its tabs at once.
+  const tabs = preloadSheetTabs();
   await prepare_page(options, () => loadEngine(options.source, options.engine));
+  await tabs;
 }
 
-/** `initSheetwrite` up to the point where a grid can show: the rest of the engine's code still loads. */
-export async function startPage(
-  options: InitSheetwriteOptions,
-  shows_tabs: boolean,
-): Promise<void> {
-  await prepare_page(options, () => startLoadingEngine(options.source), shows_tabs);
+/**
+ * `initSheetwrite` up to the point where a grid can show: the rest of the
+ * engine's code still loads. It asks for nothing else: the engine started
+ * 200 ms later on a slow connection while the sheet tabs' code was on its way.
+ */
+export async function startPage(options: InitSheetwriteOptions): Promise<void> {
+  await prepare_page(options, () => startLoadingEngine(options.source));
 }
 
 async function prepare_page(
   options: InitSheetwriteOptions,
   load: () => Promise<void>,
-  shows_tabs = true,
 ): Promise<void> {
-  // The sheet tabs' code loads alongside the engine, and is here before a grid
-  // paints its first frame. It can come later than the engine, so a grid that
-  // shows no tabs at once doesn't wait for it.
-  const tabs = shows_tabs ? preloadSheetTabs() : undefined;
   try {
     await load();
   } catch (error) {
@@ -645,7 +644,6 @@ async function prepare_page(
     addons = registry.addonRegistry;
     await addons.install(options.addons);
   }
-  await tabs;
 }
 
 /**
@@ -698,9 +696,6 @@ export function resolveThemeFromCss(el: HTMLElement): Partial<Theme> {
  * worker renderer when its worker has started, which can take seconds.
  */
 const first_frame_waiters = new WeakMap<Grid, Array<() => void>>();
-
-/** On the host while tabs that show with the first frame load; grid.css hides the grid meanwhile. */
-const TABS_LOADING_CLASS = "sheetwrite-tabs-loading";
 
 /**
  * Calls `callback` once `grid` has painted its first frame, at once when it
@@ -848,12 +843,6 @@ export class GridImpl implements Grid {
   private skeleton: HTMLElement | null;
   /** The renderer has drawn the grid's first frame. */
   private is_first_frame_drawn = false;
-  /**
-   * Tabs that show with the first frame hold it back while their code loads
-   * (see `render_tabs`): the host keeps its skeleton, or stays blank, until
-   * the frame and the tabs show together.
-   */
-  private is_first_frame_held = false;
   private config: GridConfig | undefined;
   private readonly presentation: GridPresentation;
   private readonly hyperlink_activation: NonNullable<GridOptions["hyperlinkActivation"]>;
@@ -2422,21 +2411,12 @@ export class GridImpl implements Grid {
    */
   private first_frame_painted(): void {
     this.is_first_frame_drawn = true;
-    if (this.is_first_frame_held) return;
     const waiters = first_frame_waiters.get(this);
     if (!waiters) return;
 
     first_frame_waiters.delete(this);
     this.remove_skeleton();
     for (const waiter of waiters) waiter();
-  }
-
-  /** Show the first frame that tabs still loading held back, now that they are here or failed. */
-  private release_first_frame(): void {
-    if (!this.is_first_frame_held) return;
-    this.is_first_frame_held = false;
-    this.host.classList.remove(TABS_LOADING_CLASS);
-    if (this.is_first_frame_drawn) this.first_frame_painted();
   }
 
   private remove_skeleton(): void {
@@ -2532,20 +2512,16 @@ export class GridImpl implements Grid {
     this.tab_bar = bar;
     this.chrome_resized?.observe(bar);
     const sheet_count = this.store.getWorkbook().sheets.length;
-    if (
-      sheetTabsModule.loaded &&
-      !this.is_first_frame_drawn &&
-      !tabsShowAtOnce(sheet_count, this.config?.tabs)
-    ) {
-      // A single sheet's tabs may follow its cells (`tabsShowAtOnce`), and
-      // building them took 8 of the 38 ms `createGrid` spent on a 2,000-row
+    const can_follow = !tabsShowAtOnce(sheet_count, this.config?.tabs) || !isEngineComplete();
+    if (sheetTabsModule.loaded && !this.is_first_frame_drawn && can_follow) {
+      // A single sheet's tabs may follow its cells (`tabsShowAtOnce`), and on
+      // a page's first start all may, because the values come first there.
+      // Building them took 8 of the 38 ms `createGrid` spent on a 2,000-row
       // sheet, so they fill the bar right after the first frame. The empty
       // bar keeps their height, so nothing moves, and a pointer or focus that
       // reaches the grid sooner fills it at once, so nobody reaches it empty.
       this.sync_tab_bar_theme();
-      schedulePreload(this.host, this.lifetime.signal, () => this.mount_lazy_ui(), {
-        idle: false,
-      });
+      this.mount_after_frame();
       return;
     }
 
@@ -2593,9 +2569,9 @@ export class GridImpl implements Grid {
   }
 
   /**
-   * Show the sheets in the tab bar. Tabs that show with the grid (several
-   * sheets, or `tabs: true`) are part of its first frame: until their code
-   * arrives, that frame is held back. A single sheet's tabs load at idle.
+   * Show the sheets in the tab bar. Until their code arrives, the empty bar
+   * keeps their height, so the cells show at once and nothing moves. A
+   * single sheet's tabs load at idle.
    */
   private render_tabs(): void {
     if (this.sheet_tabs) {
@@ -2604,18 +2580,15 @@ export class GridImpl implements Grid {
     }
     if (!this.tab_bar) return;
     if (!tabsShowAtOnce(this.store.getWorkbook().sheets.length, this.config?.tabs)) return;
-    if (!this.is_first_frame_drawn && !this.is_first_frame_held) {
-      this.is_first_frame_held = true;
-      this.host.classList.add(TABS_LOADING_CLASS);
-      this.lifetime.add(() => this.host.classList.remove(TABS_LOADING_CLASS));
-    }
     sheetTabsModule.load().then(
-      () => this.mount_lazy_ui(),
-      (error: unknown) => {
-        this.release_first_frame();
-        reportError(error);
-      },
+      () => this.mount_after_frame(),
+      (error: unknown) => reportError(error),
     );
+  }
+
+  /** Builds the UI whose code is here, in the first task after the next frame. */
+  private mount_after_frame(): void {
+    schedulePreload(this.host, this.lifetime.signal, () => this.mount_lazy_ui(), { idle: false });
   }
 
   /** Load `module` at once, then build the grid UI it holds. */
@@ -2695,7 +2668,6 @@ export class GridImpl implements Grid {
       this.mount_tabs(tabs.SheetTabs);
       this.sync_tab_bar_theme();
       this.render_tabs();
-      this.release_first_frame();
     }
   }
 

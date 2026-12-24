@@ -39,20 +39,17 @@ export async function preloadGridUi(): Promise<void> {
 }
 
 /**
- * Whether the sheet tabs are part of the grid's first frame, so the frame
- * waits for their code when it has not arrived: for a workbook with several
- * sheets, or `tabs: true`. A single sheet's tabs then load at idle.
+ * Whether the sheet tabs show as soon as their code is here: for a workbook
+ * with several sheets, or `tabs: true`. A single sheet's tabs load at idle.
+ * The cells never wait for either.
  */
 export function tabsShowAtOnce(sheetCount: number, tabs: boolean | undefined): boolean {
   return tabs === true || (tabs !== false && sheetCount > 1);
 }
 
 /**
- * Load the tabs' code with the engine (`initSheetwrite`), in a browser, so a
- * grid made after it has its tabs in its first frame. The engine takes far
- * longer; a page whose grids show no tabs fetches a few KB off the critical
- * path. Settles when the code is here, or when its load failed (reported:
- * the grid tries again on first use).
+ * Load the tabs' code with the engine, in a browser. Settles when the code is
+ * here, or when its load failed (reported: the grid tries again on first use).
  */
 export async function preloadSheetTabs(): Promise<void> {
   if (typeof document === "undefined" || sheetTabsModule.loaded) return;

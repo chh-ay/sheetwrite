@@ -6,7 +6,7 @@
 
 import { h } from "../dom.js";
 import { focusInto } from "../focus-exit.js";
-import { createGridController, type GridController } from "../grid-controller.js";
+import { type GridController, startGridController } from "../grid-controller.js";
 import { DEFAULT_THEME } from "../grid.js";
 import { preloadSheetTabs, sheetTabsModule } from "../lazy-ui.js";
 import { noticeCenterFor } from "../notices.js";
@@ -185,9 +185,6 @@ function least_tabs_width(strip: HTMLElement): number {
   );
 }
 
-/** On the shell while tabs that show with its first frame load; shell.css hides the shell meanwhile. */
-const SHELL_TABS_LOADING_CLASS = "sheetwrite-shell-tabs-loading";
-
 /** Force the duplicate built-in chrome off while preserving everything else. */
 function shell_grid_config(config: GridConfig | undefined): GridConfig {
   return { ...(config ?? {}), toolbar: false, tabs: false };
@@ -241,18 +238,18 @@ export async function createSpreadsheetShell(
   );
   toolbar_row.append(toolbar_place);
 
-  // The shell shows its tabs with the first cells, so their code comes with the engine.
-  if (options.grid.config?.tabs !== false) void preloadSheetTabs();
-
   let controller: GridController;
   try {
-    controller = await createGridController(
+    controller = await startGridController(
       grid_host,
       { ...options.grid, config: shell_grid_config(options.grid.config) },
       {
         onGridChange: (event) => options.onChange?.(event),
         onSelectionChange: (selection) => options.onSelectionChange?.(selection),
       },
+      undefined,
+      // The shell always shows its tabs, as Excel does, even for one sheet.
+      () => void (options.grid.config?.tabs !== false && preloadSheetTabs()),
     );
   } catch (error) {
     lifetime.close();
@@ -267,23 +264,6 @@ export async function createSpreadsheetShell(
     lifetime.close();
     throw error;
   }
-  // The shell always shows its tabs, as Excel does, even for one sheet:
-  // `initSheetwrite` started their code with the engine. Should it still be
-  // loading, shell.css keeps the shell hidden until the tabs are up, so its
-  // cells never show without them.
-  let is_first_frame_held = false;
-  if (!sheetTabsModule.loaded && options.grid.config?.tabs !== false) {
-    is_first_frame_held = true;
-    root.classList.add(SHELL_TABS_LOADING_CLASS);
-    // `load_tabs` below waits on this same load and reports its failure.
-    void sheetTabsModule.load();
-  }
-  const release_first_frame = (): void => {
-    if (!is_first_frame_held) return;
-    is_first_frame_held = false;
-    root.classList.remove(SHELL_TABS_LOADING_CLASS);
-  };
-
   // The shell's own chrome honours the grid's glyph overrides and command
   // flags, like the grid's built-in chrome. The shell toolbar shows Export
   // unless the config turns it off; the ribbon shows it only when the config
@@ -342,12 +322,8 @@ export async function createSpreadsheetShell(
       () => {
         // Tabs already up stay as they are, so an open tab menu stays open.
         if (!lifetime.closed && !tabs) refresh_tabs();
-        release_first_frame();
       },
-      (error: unknown) => {
-        release_first_frame();
-        reportError(error);
-      },
+      (error: unknown) => reportError(error),
     );
   };
   const create_tabs = (): void => {

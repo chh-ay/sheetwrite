@@ -17,7 +17,6 @@ import {
   startPage,
   whenFirstFramePainted,
 } from "./grid.js";
-import { tabsShowAtOnce } from "./lazy-ui.js";
 import { gridFromSnapshot } from "./persistence.js";
 import { isStore } from "./store/engine-registry.js";
 import type { CreateGridOptions } from "./types/grid-start.js";
@@ -132,14 +131,6 @@ function can_start_early(options: CreateGridOptions): boolean {
   return options.snapshot !== undefined || !isStore(options.workbook);
 }
 
-/** How many sheets the options hold; a broken document has none. */
-function count_sheets({ snapshot, workbook }: CreateGridOptions): number {
-  if (workbook !== undefined) {
-    return (isStore(workbook) ? workbook.getWorkbook() : workbook).sheets.length;
-  }
-  return "sheets" in snapshot && Array.isArray(snapshot.sheets) ? snapshot.sheets.length : 0;
-}
-
 /** Resolves when the browser has shown `grid`, so that nothing after it delays the picture. */
 async function shown(grid: Grid, painted: (() => void) | undefined): Promise<void> {
   const { promise, resolve } = Promise.withResolvers<void>();
@@ -208,7 +199,7 @@ export async function startGrid(
   signal?.throwIfAborted();
   const start = (): Promise<void> =>
     preload === undefined
-      ? startPage({ source, addons }, tabsShowAtOnce(count_sheets(options), options.config?.tabs))
+      ? startPage({ source, addons })
       : initSheetwrite({ source, addons, engine: { preload } });
 
   let grid: GridImpl | undefined;
