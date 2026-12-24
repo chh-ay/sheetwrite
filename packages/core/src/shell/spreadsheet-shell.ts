@@ -8,7 +8,7 @@ import { h } from "../dom.js";
 import { focusInto } from "../focus-exit.js";
 import { createGridController, type GridController } from "../grid-controller.js";
 import { DEFAULT_THEME } from "../grid.js";
-import { sheetTabsModule } from "../lazy-ui.js";
+import { preloadSheetTabs, sheetTabsModule } from "../lazy-ui.js";
 import { noticeCenterFor } from "../notices.js";
 import { assertRibbonConfig, chromePlaceholder } from "../ribbon/ribbon-metrics.js";
 import { Scope } from "../scope.js";
@@ -240,6 +240,9 @@ export async function createSpreadsheetShell(
     toolbar_row.clientWidth,
   );
   toolbar_row.append(toolbar_place);
+
+  // The shell shows its tabs with the first cells, so their code comes with the engine.
+  if (options.grid.config?.tabs !== false) void preloadSheetTabs();
 
   let controller: GridController;
   try {

@@ -30,12 +30,14 @@ declare global {
 
 type CellInput = CellScalar | CellValue;
 
-/** Opens the page with the engine's second file held back until the returned function is called. */
-async function open(page: Page): Promise<() => void> {
+const SECOND_FILE = /\/families\/rest\.wasm$/;
+
+/** Opens the page with the engine's second file, or what `held` names, held back until the returned function is called. */
+async function open(page: Page, held = SECOND_FILE): Promise<() => void> {
   const { promise, resolve } = Promise.withResolvers<void>();
   await page.route(`${ORIGIN}/**`, async (route) => {
     const { pathname } = new URL(route.request().url());
-    if (pathname.endsWith("/families/rest.wasm")) await promise;
+    if (held.test(pathname)) await promise;
     await route.fulfill({ path: `${ROOT}${pathname.slice(1)}` });
   });
   await page.goto(`${ORIGIN}/test/browser/grid-start/index.html`);
@@ -81,7 +83,8 @@ const canvas = (page: Page) => page.locator("#host canvas").first();
 test("the first grid shows before all of the engine is there, and does then what was typed @portability", async ({
   page,
 }) => {
-  const release = await open(page);
+  // One sheet shows no tabs, so their code may not hold back the values either.
+  const release = await open(page, /\/families\/rest\.wasm$|sheet-tabs/);
   await start(page, sales());
   await expect(canvas(page)).toBeVisible();
   expect(await state(page)).toBe("starting");

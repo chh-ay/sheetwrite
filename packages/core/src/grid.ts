@@ -618,17 +618,22 @@ export async function initSheetwrite(options: InitSheetwriteOptions = {}): Promi
 }
 
 /** `initSheetwrite` up to the point where a grid can show: the rest of the engine's code still loads. */
-export async function startPage(options: InitSheetwriteOptions): Promise<void> {
-  await prepare_page(options, () => startLoadingEngine(options.source));
+export async function startPage(
+  options: InitSheetwriteOptions,
+  shows_tabs: boolean,
+): Promise<void> {
+  await prepare_page(options, () => startLoadingEngine(options.source), shows_tabs);
 }
 
 async function prepare_page(
   options: InitSheetwriteOptions,
   load: () => Promise<void>,
+  shows_tabs = true,
 ): Promise<void> {
   // The sheet tabs' code loads alongside the engine, and is here before a grid
-  // paints its first frame; the engine takes far longer.
-  const tabs = preloadSheetTabs();
+  // paints its first frame. It can come later than the engine, so a grid that
+  // shows no tabs at once doesn't wait for it.
+  const tabs = shows_tabs ? preloadSheetTabs() : undefined;
   try {
     await load();
   } catch (error) {

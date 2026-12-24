@@ -17,6 +17,7 @@ import {
   startPage,
   whenFirstFramePainted,
 } from "./grid.js";
+import { tabsShowAtOnce } from "./lazy-ui.js";
 import { gridFromSnapshot } from "./persistence.js";
 import { isStore } from "./store/engine-registry.js";
 import type { CreateGridOptions } from "./types/grid-start.js";
@@ -131,6 +132,14 @@ function can_start_early(options: CreateGridOptions): boolean {
   return options.snapshot !== undefined || !isStore(options.workbook);
 }
 
+/** How many sheets the options hold; a broken document has none. */
+function count_sheets({ snapshot, workbook }: CreateGridOptions): number {
+  if (workbook !== undefined) {
+    return (isStore(workbook) ? workbook.getWorkbook() : workbook).sheets.length;
+  }
+  return "sheets" in snapshot && Array.isArray(snapshot.sheets) ? snapshot.sheets.length : 0;
+}
+
 /** Resolves when the browser has shown `grid`, so that nothing after it delays the picture. */
 async function shown(grid: Grid, painted: (() => void) | undefined): Promise<void> {
   const { promise, resolve } = Promise.withResolvers<void>();
@@ -199,7 +208,7 @@ export async function startGrid(
   signal?.throwIfAborted();
   const start = (): Promise<void> =>
     preload === undefined
-      ? startPage({ source, addons })
+      ? startPage({ source, addons }, tabsShowAtOnce(count_sheets(options), options.config?.tabs))
       : initSheetwrite({ source, addons, engine: { preload } });
 
   let grid: GridImpl | undefined;
@@ -243,12 +252,11 @@ export async function startGrid(
       stopped.resolve();
     });
     try {
+      // Asked for now, because the page's own files are there; it is compiled beside the picture.
+      const rest = complete_engine();
+      rest.catch(() => {});
       const picture = shown(make(shown_options), hooks.paintedEarly);
-      await Promise.race([
-        picture.then(() => complete_engine()),
-        stopped.promise,
-        given_up.promise,
-      ]);
+      await Promise.race([picture.then(() => rest), stopped.promise, given_up.promise]);
     } catch (error) {
       if (signal?.aborted || !endIncompleteEngine(generation)) throw error;
     } finally {
