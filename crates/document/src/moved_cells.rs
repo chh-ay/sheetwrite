@@ -92,8 +92,8 @@ pub struct MovedCells<'a> {
     /// Where a shift of a part of the lines ends; `None` for an edit that moves
     /// nothing past the sheet's end.
     last_cell: Option<CellPos>,
-    /// An undo. It isn't refused where the user's own edit would be: a row that
-    /// was moved into a table may leave it again.
+    /// An undo or a redo. It isn't refused where the user's own edit would be: a row
+    /// that was moved into a table may leave it again.
     brings_back: bool,
 }
 
@@ -277,6 +277,15 @@ impl<'a> MovedCells<'a> {
         Self { made_by, ..self }
     }
 
+    /// An undo that is made from its own list of changes, as [`Self::reversed`] is.
+    #[must_use]
+    pub const fn bringing_back(self) -> Self {
+        Self {
+            brings_back: true,
+            ..self
+        }
+    }
+
     /// Nothing is left past `last_cell`, the last one of the sheet.
     #[must_use]
     pub const fn ending_at(self, last_cell: CellPos) -> Self {
@@ -338,7 +347,8 @@ impl<'a> MovedCells<'a> {
         matches!(self.movement, Movement::Sort { .. })
     }
 
-    /// The edit that brings the cells back. An undo is made with this one.
+    /// The edit that brings the cells back. An undo is made with this one. What it leads
+    /// to was there before, so it isn't refused, also when it takes an undo back.
     #[must_use]
     pub const fn reversed(&self) -> Self {
         let movement = match self.movement {
@@ -366,7 +376,7 @@ impl<'a> MovedCells<'a> {
 
         Self {
             movement,
-            brings_back: !self.brings_back,
+            brings_back: true,
             ..*self
         }
     }
