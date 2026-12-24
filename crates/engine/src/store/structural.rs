@@ -2,7 +2,7 @@
 //! they cause in formulas, defined names and tables.
 
 use super::lost_formulas::{CellBefore, LostFormulas, LostSources};
-use super::objects::ObjectMove;
+use super::objects::{ObjectMove, WithMove};
 use super::*;
 use crate::calc::{inserted_or_removed, AxisEdit};
 use crate::eval::place::FormulaOriginGuard;
@@ -17,6 +17,19 @@ impl CellStore {
     pub fn remove_rows(&mut self, sheet: u32, at: usize, count: usize) -> Option<LostFormulas> {
         self.remove_lines(SheetHandle::from_raw(sheet), Axis::Row, at, count)
             .map(LostFormulas::new)
+    }
+
+    /// Makes a move of cells that a peer's document has already: objects give way
+    /// where they would refuse the user's own edit.
+    pub fn made_by_peer<T>(&mut self, make_move: impl FnOnce(&mut Self) -> T) -> T {
+        self.set_with_next_move(WithMove {
+            by_peer: true,
+            ..WithMove::default()
+        });
+        let made = make_move(self);
+        self.take_with_move();
+
+        made
     }
 
     pub fn insert_cols(&mut self, sheet: u32, at: usize, count: usize) -> Option<LostFormulas> {

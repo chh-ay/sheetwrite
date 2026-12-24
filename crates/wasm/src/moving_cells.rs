@@ -125,7 +125,7 @@ impl CellStore {
     /// reference in the workbook follows the cells it names. Status: `0`
     /// success, `1` invalid rows, `3` resource limit (dirty capacity, or a
     /// cell write that failed), `5` an object that refuses the move. A peer's move takes a
-    /// merge apart where the person's own is refused.
+    /// merge or a table apart where the person's own is refused.
     #[wasm_bindgen(js_name = moveRows)]
     #[expect(
         clippy::too_many_arguments,
@@ -139,8 +139,13 @@ impl CellStore {
         to: usize,
         made_by_peer: bool,
     ) -> u32 {
-        self.0
-            .move_rows(sheet, from, count, to, edit_made_by(made_by_peer))
+        let made_by = edit_made_by(made_by_peer);
+        if made_by_peer {
+            self.0
+                .made_by_peer(|store| store.move_rows(sheet, from, count, to, made_by))
+        } else {
+            self.0.move_rows(sheet, from, count, to, made_by)
+        }
     }
 
     /// Column counterpart of [`CellStore::move_rows`].
@@ -231,9 +236,25 @@ impl CellStore {
     /// Remove `count` rows from `at`, as many as the sheet has. Returns the
     /// formulas outside them that undo has to write again; `undefined`, changing
     /// nothing, when the sheet is missing or the edit is refused.
+    ///
+    /// With `made_by_peer`, a peer's document has lost the rows already, so no object
+    /// refuses.
     #[wasm_bindgen(js_name = removeRows)]
-    pub fn remove_rows(&mut self, sheet: u32, at: usize, count: usize) -> Option<LostFormulas> {
-        self.0.remove_rows(sheet, at, count).map(LostFormulas)
+    pub fn remove_rows(
+        &mut self,
+        sheet: u32,
+        at: usize,
+        count: usize,
+        made_by_peer: bool,
+    ) -> Option<LostFormulas> {
+        let lost = if made_by_peer {
+            self.0
+                .made_by_peer(|store| store.remove_rows(sheet, at, count))
+        } else {
+            self.0.remove_rows(sheet, at, count)
+        };
+
+        lost.map(LostFormulas)
     }
 
     /// Insert `count` columns at `at`. Returns the formulas that undo has

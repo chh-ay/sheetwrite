@@ -98,6 +98,7 @@ impl CellStore {
         let with_move = WithMove {
             objects: behind.cloned().unwrap_or_default(),
             brings_back,
+            by_peer: false,
         };
         self.make_structural_change(change, with_move)
     }

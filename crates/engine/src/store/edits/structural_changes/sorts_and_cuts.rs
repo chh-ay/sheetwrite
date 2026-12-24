@@ -44,7 +44,7 @@ impl CellStore {
                 } else {
                     ObjectChanges::default()
                 },
-                brings_back: with_move.brings_back,
+                ..with_move
             });
             // Whoever plans a sort refuses one that takes a spill apart. Here it is
             // decided already, perhaps by someone who saw no spill.
@@ -73,8 +73,8 @@ impl CellStore {
             let column_count = usize_from_u32(area.lines(Axis::Column).count());
 
             self.set_with_next_move(WithMove {
-                objects: ObjectChanges::default(),
                 brings_back: true,
+                ..WithMove::default()
             });
             let status = self.permute_rows(
                 sheet.raw(),

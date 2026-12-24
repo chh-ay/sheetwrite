@@ -43,6 +43,8 @@ pub(crate) struct WithMove {
     /// Whether an undo or a redo makes the move. It isn't refused where the user's own
     /// edit would be.
     pub(crate) brings_back: bool,
+    /// Whether the move is in a peer's document already, so that objects give way.
+    pub(crate) by_peer: bool,
 }
 
 fn on_demand_code() -> OnDemandCode {
@@ -459,12 +461,15 @@ impl WorkbookObjects {
         let WithMove {
             objects: changes,
             brings_back,
+            by_peer,
         } = std::mem::take(&mut self.with_next_move);
 
         let formulas = ObjectFormulas { tabs };
         let followed = self.with_moved_cells(tabs, sheets, cells, |objects, by_user| {
             let moved = if brings_back {
                 &by_user.bringing_back()
+            } else if by_peer {
+                &by_user.made_by(MadeBy::Peer).over_tables()
             } else {
                 by_user
             };

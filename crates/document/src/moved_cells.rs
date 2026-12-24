@@ -96,6 +96,8 @@ pub struct MovedCells<'a> {
     /// An undo or a redo. It isn't refused where the user's own edit would be: a row
     /// that was moved into a table may leave it again.
     brings_back: bool,
+    /// Whether a table goes on with the rows that stay together, instead of refusing.
+    tables_give_way: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -269,6 +271,7 @@ impl<'a> MovedCells<'a> {
             made_by: MadeBy::ThisPerson,
             last_cell: None,
             brings_back: false,
+            tables_give_way: false,
         }
     }
 
@@ -280,6 +283,15 @@ impl<'a> MovedCells<'a> {
     #[must_use]
     pub const fn made_by(self, made_by: MadeBy) -> Self {
         Self { made_by, ..self }
+    }
+
+    /// For an edit that a peer's document has already, whatever it did to the tables.
+    #[must_use]
+    pub const fn over_tables(self) -> Self {
+        Self {
+            tables_give_way: true,
+            ..self
+        }
     }
 
     /// An undo that is made from its own list of changes, as [`Self::reversed`] is.

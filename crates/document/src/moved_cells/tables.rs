@@ -1,5 +1,6 @@
 //! A table stays one block with its header on top. Where Excel refuses an edit
-//! that would break it up, so do we.
+//! that would break it up, so do we. Where a peer's document has the edit already,
+//! the table goes on with the rows that stay together.
 
 use sheetwrite_base::{Area, Axis, LineMove, LineShift, Lines, PartShift, Shift};
 
@@ -81,7 +82,15 @@ impl MovedCells<'_> {
                 .then(|| cut.moved_part(table.area))
                 .flatten()
                 .map(|area| on_own_sheet(TableCells { area, ..table })),
-            Some(EffectOnSheet::Shift(Shift::Lines(shift))) => self.after_lines(shift, table)?,
+            Some(EffectOnSheet::Shift(Shift::Lines(shift))) => {
+                let after = self.after_lines(shift, table);
+                let gives_way = self.tables_give_way && shift.axis() == Axis::Row;
+                if after.is_err() && gives_way {
+                    Some(after_torn_rows(shift, table))
+                } else {
+                    after?
+                }
+            }
             Some(EffectOnSheet::Shift(Shift::Part(part))) => self.after_part(part, table)?,
             Some(EffectOnSheet::Sorted(places)) => {
                 let sorted = places.area();
@@ -202,6 +211,33 @@ fn without_rows(removed: Lines, before: TableCells, after: TableCells) -> AfterE
         has_totals: before.has_totals && !loses_totals,
         ..after
     })))
+}
+
+/// What is left of a table that rows are taken from, or that they are moved out of.
+/// Without a row for data, there is no table.
+fn after_torn_rows(shift: LineShift, table: TableCells) -> TableAfter {
+    let rows = table.rows();
+    let left = match shift {
+        LineShift::Move(moved) => LineShift::Remove(moved.from())
+            .carry(rows)
+            .and_then(|closed| LineShift::Insert(moved.landing()).carry(closed)),
+        LineShift::Insert(_) | LineShift::Remove(_) => shift.carry(rows),
+    };
+    let Some(left) = left else {
+        return TableAfter::Gone;
+    };
+
+    let cells = TableCells {
+        area: table.area.with_lines(left),
+        has_header: table.has_header && shift.carry_line(rows.first()) == Some(left.first()),
+        has_totals: table.has_totals && shift.carry_line(rows.last()) == Some(left.last()),
+    };
+
+    if cells.data_rows().is_some() {
+        on_own_sheet(cells)
+    } else {
+        TableAfter::Gone
+    }
 }
 
 /// The header and the totals keep their places, and data rows stay between them.

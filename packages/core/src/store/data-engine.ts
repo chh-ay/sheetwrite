@@ -3958,7 +3958,9 @@ export class StoreDataEngine {
 
         const applied = patch.atEnd
           ? this.wasm.resizeRows(handle, patch.at)
-          : this.edited_lines(this.wasm.removeRows(handle, patch.at, patch.count));
+          : this.edited_lines(
+              this.wasm.removeRows(handle, patch.at, patch.count, !this.own_edit),
+            );
         if (!applied) return patch.atEnd ? this.refuse_filled(patch) : false;
 
         meta.rowCount -= patch.count;
