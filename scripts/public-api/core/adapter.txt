@@ -676,7 +676,7 @@ function createAdapterGridController
   <Id extends RowBridgeId = RowBridgeId>(handlers: GridAdapterEventHandlers<Id>, publication: GridPublicationAdapter): AdapterGridController<Id>
 
 function createGridController
-  <Id extends RowBridgeId = RowBridgeId>(host: HTMLElement, options: GridOptions, handlers: GridControllerHandlers<Id>, rowBridge?: RowBridge<Id>): GridController
+  <Id extends RowBridgeId = RowBridgeId>(host: HTMLElement, options: CreateGridOptions, handlers: GridControllerHandlers<Id>, rowBridge?: RowBridge<Id>): Promise<GridController>
 
 function createRowBridge
   <Row extends Record<string, CellScalar>, Id extends RowBridgeId = RowBridgeId>(options: RowBridgeOptions<Row, Id>): RowBridge<Id>
