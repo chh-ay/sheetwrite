@@ -65,8 +65,8 @@ impl CellStore {
     #[wasm_bindgen(js_name = checkRelationship)]
     #[must_use]
     pub fn check_relationship(&self, relationship: &str) -> Option<String> {
-        let relationship: Relationship = from_json(relationship).ok()?;
-        Some(match self.0.check_relationship(&relationship)? {
+        let read: Relationship = from_json(relationship).ok()?;
+        Some(match self.0.check_relationship(&read)? {
             Ok(unmatched) => format!(r#"{{"unmatched":{unmatched}}}"#),
             Err(error) => {
                 let (code, rows) = match error {
