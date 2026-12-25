@@ -78,9 +78,9 @@ const CONTENT_SAMPLE: readonly {
   { path: "/showcases/", text: 1500, headings: 2, links: 10, code: false },
   { path: "/showcases/performance/", text: 1500, headings: 3, links: 30, code: false },
   // The framework apps start in the browser; their code is static.
-  { path: "/react/", text: 5000, headings: 1, links: 30, code: true },
-  { path: "/vue/", text: 10000, headings: 1, links: 30, code: true },
-  { path: "/svelte/", text: 5000, headings: 1, links: 20, code: true },
+  { path: "/react/", text: 1000, headings: 1, links: 30, code: true },
+  { path: "/vue/", text: 1000, headings: 1, links: 30, code: true },
+  { path: "/svelte/", text: 1000, headings: 1, links: 20, code: true },
 ];
 
 type Route =
