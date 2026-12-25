@@ -244,7 +244,14 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Option<Result<EvalMatrix, FormulaError>> {
-        self.eval_array(ast, sheet, pass, depth)
+        if let Some(calls) = pass.results.existing_call_frame_mut() {
+            calls.enter_array();
+        }
+        let array = self.eval_array(ast, sheet, pass, depth);
+        if let Some(calls) = pass.results.existing_call_frame_mut() {
+            calls.exit_array();
+        }
+        array
     }
 
     /// An array expression as rows of one base. The row steps (FILTER, SORT,

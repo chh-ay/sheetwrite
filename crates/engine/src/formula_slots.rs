@@ -1359,6 +1359,15 @@ impl FormulaResults {
         self.scratch.as_deref().map(|scratch| &scratch.call_frame)
     }
 
+    /// The LAMBDA call frame of this pass to update, once a call has created it.
+    pub(crate) fn existing_call_frame_mut(
+        &mut self,
+    ) -> Option<&mut crate::eval::analysis::lambda::CallFrame> {
+        self.scratch
+            .as_deref_mut()
+            .map(|scratch| &mut scratch.call_frame)
+    }
+
     /// The LAMBDA call frame of this pass, created on first use.
     pub(crate) fn call_frame_mut(&mut self) -> &mut crate::eval::analysis::lambda::CallFrame {
         &mut self.scratch.get_or_insert_with(Box::default).call_frame
