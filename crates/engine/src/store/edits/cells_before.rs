@@ -1,5 +1,3 @@
-//! What cells hold themselves, so that an undo can put it back.
-
 use std::collections::hash_map::Entry;
 
 use rustc_hash::FxHashMap;
@@ -20,15 +18,13 @@ use crate::types::{
     string_from_pool_ref, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING,
 };
 
-/// The block that is filled, and the texts of the store that are in it already.
 struct BlockBefore<'n> {
     block: CellBlockBuilder,
     known_texts: FxHashMap<u32, TextId>,
     names: &'n WrittenNames<'n>,
 }
 
-/// The parts that a change writes. An undo must leave the others alone: someone
-/// may have changed them since.
+/// An undo touches only the parts that a change writes: someone may have changed the others since.
 pub(super) fn parts_of(block: &CellBlock) -> BlockParts {
     match (block.content().is_some(), block.styles().is_some()) {
         (_, false) => BlockParts::Content,

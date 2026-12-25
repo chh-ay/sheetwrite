@@ -5,15 +5,13 @@ use super::*;
 use crate::cells::StyledCell;
 use crate::convert::usize_from_u32;
 
-/// The saved formulas and spill anchors of one range, in a compact form you
-/// can serialize. Offsets are row-major and sorted.
+/// Offsets are row-major and sorted.
 pub struct SourceSnapshot {
     formula_offsets: Vec<u32>,
     formula_sources: Vec<String>,
     spill_derived: Vec<u8>,
 }
 
-/// A summary: the lists hold one entry per captured cell.
 impl std::fmt::Debug for SourceSnapshot {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
@@ -41,12 +39,10 @@ impl SourceSnapshot {
     }
 }
 
-/// A copy of one rectangle of cells, to put back or to compare. It isn't part of
-/// the saved document. Its texts and formulas are its own, so later changes of
-/// the store don't change it.
+/// This is a copy to put back or to compare; it is not part of the saved document. Its texts and
+/// formulas are its own, so later changes of the store don't change it.
 pub struct RangeSnapshot(CellBlock);
 
-/// A summary: the snapshot holds every cell of the block.
 impl std::fmt::Debug for RangeSnapshot {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
@@ -106,8 +102,6 @@ impl RangeSnapshot {
         style_ids
     }
 
-    /// Row and column of each formula in the range; [`Self::formula_sources`] has
-    /// their texts.
     #[must_use]
     pub fn formula_offsets(&self) -> Vec<u32> {
         let row_count = self.0.size().rows.get();
@@ -329,15 +323,11 @@ impl CellStore {
         true
     }
 
-    /// Packed writes and history restores share source replacement so a local
-    /// native undo has the same result as its serialized replay on another peer.
-    /// `cell(row_offset, col_offset)` gives each cell's kind, payload and
-    /// style, so the reader that already chose formula or literal for a cell
-    /// is not asked again. The literal-only loop is chosen once per range, so
-    /// a numeric or text import does not test the source map for every cell.
-    ///
-    /// [`prepare_rect_write`] dirties the rectangle and detaches its spills
-    /// once, so the per-cell writes skip both the spill scan and the dirty mark.
+    /// Packed writes and history restores share this, so a local undo has the same result as its
+    /// replay on another peer. `cell(row_offset, col_offset)` gives each cell's kind, payload and
+    /// style. The literal-only loop is chosen once per range, so an import does not test the source
+    /// map for every cell. [`prepare_rect_write`] dirties the rectangle and detaches its spills
+    /// once, so the per-cell writes skip both.
     pub(crate) fn replace_range_sources(
         &mut self,
         at: RangeWriteAt,
@@ -369,10 +359,8 @@ impl CellStore {
             start,
             revision,
         } = at;
-        // A literal-only block needs no per-cell source decision when the
-        // storage takes it whole: write storage column by column, then retire
-        // any formulas the block covered. A cell past `u32` coordinates has no
-        // key and holds no formula, so skipping it retires nothing.
+        // The block is written whole, then any formulas it covered are retired. A cell past `u32`
+        // coordinates has no key and holds no formula.
         if !HAS_SOURCES
             && self.sheets[sheet]
                 .cells
@@ -417,7 +405,6 @@ impl CellStore {
         true
     }
 
-    /// Retire the formulas of a block that literal storage now holds whole.
     fn retire_block_formulas(
         &mut self,
         sheet: SheetHandle,

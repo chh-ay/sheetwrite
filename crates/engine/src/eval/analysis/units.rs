@@ -1,12 +1,6 @@
-//! `CONVERT(number, from_unit, to_unit)`: measurement units in Excel's 13
-//! unit groups.
-//!
-//! Each factor is the unit's value in its group's SI unit, from the unit's
-//! definition: the international foot and pound, the U.S. survey foot, the
-//! IT calorie and BTU, the Julian year and the exact 2019 SI electronvolt.
-//! The atomic mass unit has no exact definition; its factor is the CODATA
-//! 2018 value. Metric units take decimal prefixes; `bit` and `byte` also
-//! take binary prefixes.
+//! Each factor is the unit's value in its group's SI unit, from the unit's definition: the
+//! international foot and pound, the IT calorie and BTU, the Julian year and the exact 2019 SI
+//! electronvolt. The atomic mass unit has no exact definition; its factor is the CODATA 2018 value.
 
 use super::super::functions::{require_arity, text_arg, FuncAccumulator};
 use super::arguments::number_arg;
@@ -17,7 +11,6 @@ family_functions! {
     CONVERT,
 }
 
-/// Excel's unit groups. Units of different groups do not convert.
 #[derive(Clone, Copy)]
 enum Group {
     Mass,
@@ -47,9 +40,8 @@ const PREFIX_SHIFT: u8 = 4;
 const PREFIX_MASK: u8 = 0x03;
 const POWER_SHIFT: u8 = 6;
 
-/// Packs a unit's group (bits 0-3), accepted prefixes (bits 4-5) and prefix
-/// power (bits 6-7). The power is 2 or 3 for square and cubic metric units,
-/// whose prefix is squared or cubed: `km2` is 1E6 `m2`.
+/// Bits 0-3 hold the group, 4-5 the accepted prefixes and 6-7 the prefix power: 2 or 3 for square
+/// and cubic metric units, so `km2` is 1E6 `m2`.
 const fn kind(group: Group, prefixes: Prefixes, power: u8) -> u8 {
     group as u8 | (prefixes as u8) << PREFIX_SHIFT | power << POWER_SHIFT
 }
@@ -62,7 +54,6 @@ const PICA_POINT: f64 = INCH / 72.0;
 const LIGHT_YEAR: f64 = 9_460_730_472_580_800.0;
 /// 648000 / pi astronomical units of 149,597,870,700 m.
 const PARSEC: f64 = 3.085_677_581_491_367e16;
-/// The U.S. survey foot, in metres.
 const SURVEY_FOOT: f64 = 1_200.0 / 3_937.0;
 const POUND_GRAMS: f64 = 453.592_37;
 const STANDARD_GRAVITY: f64 = 9.806_65;
@@ -72,11 +63,9 @@ const UK_GALLON: f64 = 0.004_546_09;
 const HORSEPOWER: f64 = 550.0 * FOOT * POUND_FORCE;
 const ATMOSPHERE: f64 = 101_325.0;
 
-/// Unit spellings separated by spaces. Position `i` here is entry `i` of
-/// `UNIT_KINDS` and `UNIT_FACTORS`.
+/// Position `i` here is entry `i` of `UNIT_KINDS` and `UNIT_FACTORS`.
 const UNIT_SYMBOLS: &str = "g sg lbm u ozm grain cwt shweight uk_cwt lcwt hweight stone ton uk_ton LTON brton m mi Nmi in ft yd ang ell ly parsec pc Picapt Pica pica survey_mi yr day d hr mn min sec s Pa p atm at mmHg psi Torr N dyn dy lbf J e c cal eV ev HPh hh Wh wh flb BTU btu HP h PS W w T ga C cel F fah K kel Rank Reau tsp tspm tbs oz cup pt us_pt uk_pt qt uk_qt gal uk_gal l L lt ang3 ang^3 barrel bushel ft3 ft^3 in3 in^3 ly3 ly^3 m3 m^3 mi3 mi^3 yd3 yd^3 Nmi3 Nmi^3 Picapt3 Picapt^3 Pica3 Pica^3 GRT regton MTON uk_acre us_acre ang2 ang^2 ar ft2 ft^2 ha in2 in^2 ly2 ly^2 m2 m^2 Morgen mi2 mi^2 Nmi2 Nmi^2 Picapt2 Picapt^2 Pica2 Pica^2 yd2 yd^2 bit byte admkn kn m/h m/hr m/s m/sec mph";
 
-/// The group, accepted prefixes and prefix power of each unit, packed by `kind`.
 const UNIT_KINDS: [u8; 152] = [
     kind(Group::Mass, Prefixes::Decimal, 1),
     kind(Group::Mass, Prefixes::None, 1),
@@ -232,8 +221,8 @@ const UNIT_KINDS: [u8; 152] = [
     kind(Group::Speed, Prefixes::None, 1),
 ];
 
-/// The value of each unit in its group's SI unit. Temperatures convert
-/// with offsets instead; their factor is unused.
+/// Each factor is in the group's SI unit. Temperatures convert with offsets instead; their factor
+/// is unused.
 const UNIT_FACTORS: [f64; 152] = [
     1.0,
     POUND_FORCE / FOOT * 1_000.0,
@@ -435,15 +424,11 @@ const BINARY_PREFIXES: &[(&str, f64)] = &[
     ("ki", KIBI),
 ];
 
-/// Kelvins at 0 degrees Celsius.
 const CELSIUS_ZERO: f64 = 273.15;
-/// Fahrenheit and Rankine degrees per Celsius degree.
 const FAHRENHEIT_SCALE: f64 = 1.8;
 const FAHRENHEIT_ZERO: f64 = 32.0;
-/// Reaumur degrees per Celsius degree.
 const REAUMUR_SCALE: f64 = 0.8;
 
-/// A unit spelling with its prefix multiplier.
 struct Resolved {
     symbol: &'static str,
     kind: u8,
@@ -480,8 +465,8 @@ fn convert(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     Ok(number * (from.factor * from.scale) / (to.factor * to.scale))
 }
 
-/// The unit for an exact spelling, or a prefix followed by a unit that
-/// accepts it. Spellings are case-sensitive.
+/// Takes an exact spelling, or a prefix followed by a unit that accepts it. Spellings are
+/// case-sensitive.
 fn resolve(spelling: &str) -> Option<Resolved> {
     if let Some(unit) = find(spelling, 1.0) {
         return Some(unit);

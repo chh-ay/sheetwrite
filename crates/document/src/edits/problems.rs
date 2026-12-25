@@ -1,43 +1,64 @@
 //! What the planner tells people about cells it can't change.
 
 use sheetwrite_base::number_conversion::u32_from_usize;
+use sheetwrite_base::Area;
 
 use crate::address::A1Reference;
+use crate::change::{ChangeRefusal, NoRoom};
 use crate::edits::closed_cells::{ClosedBy, ClosedCells};
-use crate::edits::target::Target;
-use crate::edits::workbook::{CalculatedCells, EditedSheet, LockState, NoRoom};
+use crate::edits::workbook::{CalculatedCells, EditedSheet, LockState};
 use crate::formula::FormulaReferences;
 use crate::object_type::ObjectType;
-use crate::problem::{Problem, ProblemCode, ProblemObject};
+use crate::problem::{Places, Problem, ProblemCode, ProblemObject};
 use crate::protected_range::ProtectedRange;
 
-/// A protected range or a rule with more refused places than this gives one problem that
-/// counts them.
+/// A rule with more refused places than this gives one problem that counts them.
 pub(super) const PLACES_LISTED_MAX: usize = 1_000;
 
-pub(super) fn closed_problems(
+/// Cells that an edit may not change for one reason.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct RefusedCells {
+    /// Names the first of the areas and counts them.
+    pub(super) problem: Problem,
+    pub(super) areas: Vec<Area>,
+}
+
+/// One entry for each code, however many places there are.
+pub(super) fn refused_by_reason(
     range: &ProtectedRange,
-    target: &Target<'_>,
+    sheet: &EditedSheet,
     places: &[ClosedCells],
     formulas: &dyn FormulaReferences,
-) -> Vec<Problem> {
-    let problem_at = |place: &ClosedCells| closed_problem(range, target, place, formulas);
-
-    match places {
-        [first, ..] if places.len() > PLACES_LISTED_MAX => {
-            vec![problem_at(first).in_places(u32_from_usize(places.len()))]
+) -> Vec<RefusedCells> {
+    let mut refused: Vec<RefusedCells> = Vec::new();
+    for place in places {
+        let code = place.reason.code();
+        match refused.iter_mut().find(|same| same.problem.code == code) {
+            Some(same) => same.areas.push(place.area),
+            None => refused.push(RefusedCells {
+                problem: closed_problem(range, sheet, place, formulas),
+                areas: vec![place.area],
+            }),
         }
-        _ => places.iter().map(problem_at).collect(),
     }
+
+    for RefusedCells { problem, areas } in &mut refused {
+        if areas.len() > 1 {
+            problem.count = Some(u32_from_usize(areas.len()));
+            problem.places = Some(Places::on_sheet(&sheet.name, areas));
+        }
+    }
+
+    refused
 }
 
 fn closed_problem(
     range: &ProtectedRange,
-    target: &Target<'_>,
+    sheet: &EditedSheet,
     place: &ClosedCells,
     formulas: &dyn FormulaReferences,
 ) -> Problem {
-    let reference = target.reference(place.area);
+    let reference = A1Reference::new(Some(&sheet.name), place.area);
     let label = range.label.as_ref().map(|label| label.as_str());
     let named = label.map_or_else(
         || "a protected range".to_owned(),
@@ -54,27 +75,24 @@ fn closed_problem(
             formulas.formula_in(lock, range.areas.first_cell(), place.area.first())
         });
         Problem::new(
-            ProblemCode::Protected,
+            place.reason.code(),
             format!("{reference} is locked by {named}, because {formula} {says}."),
         )
         .with_hint(format!("Write to other cells{or_permission}."))
     };
     let problem = match place.reason {
-        ClosedBy::Range => Problem::new(
-            ProblemCode::Protected,
-            format!("{reference} is in {named}."),
-        )
-        .with_hint(match permission {
-            Some(_) => format!("Write outside {reference}{or_permission}."),
-            None => format!(
+        ClosedBy::Range => Problem::new(place.reason.code(), format!("{reference} is in {named}."))
+            .with_hint(match permission {
+                Some(_) => format!("Write outside {reference}{or_permission}."),
+                None => format!(
                 "Write outside {reference}. The range has no permission, so nobody can change it."
             ),
-        }),
+            }),
         ClosedBy::Lock(LockState::Open | LockState::Locked) => locked("is true"),
         ClosedBy::Lock(LockState::Text) => locked("gives a text and not TRUE or FALSE"),
         ClosedBy::Lock(LockState::Error(error)) => locked(&format!("gives {}", error.shown_text())),
         ClosedBy::Lock(LockState::NotLoaded) => Problem::new(
-            ProblemCode::NotLoaded,
+            place.reason.code(),
             format!("Whether {named} locks {reference} depends on cells that aren't loaded yet."),
         ),
         ClosedBy::LockOfUnknownCells => locked("doesn't name each cell that it reads").with_hint(
@@ -112,6 +130,36 @@ pub(super) fn fixed_problem(cells: CalculatedCells, sheet: &EditedSheet) -> Prob
             let message = format!("One formula fills all of {reference}.");
             Problem::new(ProblemCode::SplitsSpill, message).at(reference)
         }
+    }
+}
+
+/// Why the workbook can't make changes that a plan gave.
+pub(super) fn change_problem(refusal: ChangeRefusal) -> Problem {
+    match refusal {
+        ChangeRefusal::NoRoom(no_room) => no_room_problem(no_room),
+        ChangeRefusal::NotLoaded(cells) => {
+            let place = A1Reference::new(None, cells.area);
+
+            Problem::new(
+                ProblemCode::NotLoaded,
+                format!("{place} isn't loaded yet, and its style can't be saved alone."),
+            )
+        }
+        ChangeRefusal::NoSuchSheet(_) => {
+            Problem::new(ProblemCode::SheetNotFound, "The sheet of an edit is gone.")
+        }
+        ChangeRefusal::OutsideSheet(cells) => {
+            let place = A1Reference::new(None, cells.area);
+
+            Problem::new(
+                ProblemCode::OutsideSheet,
+                format!("{place} is outside the sheet."),
+            )
+        }
+        ChangeRefusal::Document(_) | ChangeRefusal::NotMadeHere => Problem::new(
+            ProblemCode::EditNotSupported,
+            "The workbook can't move cells or change objects here yet.",
+        ),
     }
 }
 

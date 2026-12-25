@@ -257,12 +257,10 @@ Questions and bug reports go to the
 
 ## Development
 
-Contributor and CI tooling is pinned to Bun 1.5.0, Rust 1.100.1 with the
-`wasm32-unknown-unknown` target, wasm-pack 0.15.1, and cargo-audit 0.23.0.
-The Bun engine range in `package.json` describes supported consumers; the
-`packageManager` field and `rust-toolchain.toml` define the exact contributor
-toolchain. Node 26.15.1 is the CI and development runtime. Vercel hosts the tested
-static docs output; it does not install the toolchain or run a build.
+`mise.toml` and `rust-toolchain.toml` pin every tool that contributors and CI
+use. The Bun engine range in `package.json` describes supported consumers.
+Vercel hosts the tested static docs output; it does not install the toolchain
+or run a build.
 
 Bun 1.4.5 and Node 26.15.1 include the Brotli decoder fix for
 [CVE-2026-111497](https://nodejs.org/en/blog/vulnerability/october-2026-security-releases),
@@ -274,10 +272,9 @@ base64 and hex methods the packages call, and every earlier Node 26 has the `JSO
 lists every runtime.
 
 ```sh verify
+mise install
 rustup toolchain install
 bun install --frozen-lockfile
-bun run toolchain:install-wasm-pack
-cargo install cargo-audit --version 0.23.0 --locked
 ```
 
 The canonical clean-output proof builds in a temporary source export and never

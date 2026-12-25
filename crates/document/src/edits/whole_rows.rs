@@ -2,15 +2,15 @@
 //! places. They are done as a whole or not at all: no cell can be skipped.
 
 use sheetwrite_base::a1_notation::write_column_letters;
-use sheetwrite_base::{Area, Axis, Lines};
+use sheetwrite_base::{Area, Axis, CellPos, Lines};
 
 use crate::address::A1Reference;
-use crate::edits::apply::EditOptions;
+use crate::edits::apply::Permissions;
 use crate::edits::closed_cells::{closed_cells, closed_ranges, lock_references, ClosedBy};
-use crate::edits::problems::closed_problems;
+use crate::edits::problems::refused_by_reason;
 use crate::edits::result::Problems;
-use crate::edits::target::{sheet_of, Target};
-use crate::edits::workbook::{EditedSheet, EditedWorkbook};
+use crate::edits::target::sheet_of;
+use crate::edits::workbook::{area_of_block, EditedSheet, EditedWorkbook, ProtectedWorkbook};
 use crate::formula::EndFromCell;
 use crate::object_type::ObjectType;
 use crate::problem::{Problem, ProblemCode, ProblemObject};
@@ -21,14 +21,14 @@ use crate::protected_range::ProtectedRange;
 pub fn check_removal(
     cells: &A1Reference,
     workbook: &dyn EditedWorkbook,
-    options: &EditOptions,
+    given: &Permissions,
 ) -> Problems {
     let sheet = match sheet_of(workbook, cells) {
         Ok(sheet) => sheet,
         Err(refusal) => return Problems::first_of(vec![*refusal]),
     };
 
-    Problems::first_of(removal_problems(cells, &sheet, workbook, options))
+    Problems::first_of(removal_problems(cells, &sheet, workbook, given))
 }
 
 /// Why cells can't be cut from `source` and pasted on `target`. Empty when they
@@ -41,7 +41,7 @@ pub fn check_cut(
     source: &A1Reference,
     target: &A1Reference,
     workbook: &dyn EditedWorkbook,
-    options: &EditOptions,
+    given: &Permissions,
 ) -> Problems {
     let mut problems = Vec::new();
     for cells in [source, target] {
@@ -50,9 +50,11 @@ pub fn check_cut(
             Err(refusal) => return Problems::first_of(vec![*refusal]),
         };
 
-        problems.extend(removal_problems(cells, &sheet, workbook, options));
+        problems.extend(removal_problems(cells, &sheet, workbook, given));
         let is_pasted = cells == target;
-        for range in workbook.protected_ranges(&sheet.sheet_id) {
+        // Also ranges beside the cells: their locks can read these cells.
+        let whole_sheet = area_of_block(CellPos::A1, sheet.size);
+        for range in &workbook.protected_ranges(&sheet.sheet_id, whole_sheet.as_slice()) {
             let on_sheet = RangeOnSheet::new(range, &sheet, workbook);
             let areas = cells.areas().iter().copied();
 
@@ -78,7 +80,7 @@ pub fn check_cut(
 pub fn check_sort(
     rows: &A1Reference,
     workbook: &dyn EditedWorkbook,
-    options: &EditOptions,
+    given: &Permissions,
 ) -> Problems {
     let sheet = match sheet_of(workbook, rows) {
         Ok(sheet) => sheet,
@@ -86,7 +88,7 @@ pub fn check_sort(
     };
 
     let mut problems = Vec::new();
-    for range in closed_ranges(workbook, options, &sheet.sheet_id) {
+    for range in &closed_ranges(workbook, given, &sheet.sheet_id, rows.areas()) {
         let on_sheet = RangeOnSheet::new(range, &sheet, workbook);
         for &area in rows.areas() {
             let closed = closed_cells(workbook, &sheet.sheet_id, range, area);
@@ -95,12 +97,9 @@ pub fn check_sort(
                 .all(|cells| matches!(cells.reason, ClosedBy::Lock(_)));
 
             if !is_sortable {
-                let target = Target {
-                    sheet: &sheet,
-                    area,
-                };
                 let formulas = workbook.formula_references();
-                problems.extend(closed_problems(range, &target, &closed, formulas));
+                let refused = refused_by_reason(range, &sheet, &closed, formulas);
+                problems.extend(refused.into_iter().map(|cells| cells.problem));
             } else if !closed.is_empty() {
                 problems.extend(on_sheet.unsorted_by(area));
             } else {
@@ -116,18 +115,19 @@ fn removal_problems(
     cells: &A1Reference,
     sheet: &EditedSheet,
     workbook: &dyn EditedWorkbook,
-    options: &EditOptions,
+    given: &Permissions,
 ) -> Vec<Problem> {
     let formulas = workbook.formula_references();
-    let ranges = closed_ranges(workbook, options, &sheet.sheet_id);
+    let ranges = closed_ranges(workbook, given, &sheet.sheet_id, cells.areas());
 
     ranges
-        .into_iter()
+        .iter()
         .flat_map(|range| cells.areas().iter().map(move |area| (range, *area)))
         .flat_map(|(range, area)| {
             let closed = closed_cells(workbook, &sheet.sheet_id, range, area);
-            closed_problems(range, &Target { sheet, area }, &closed, formulas)
+            refused_by_reason(range, sheet, &closed, formulas)
         })
+        .map(|refused| refused.problem)
         .collect()
 }
 
@@ -146,7 +146,7 @@ impl<'w> RangeOnSheet<'w> {
     fn new(
         range: &'w ProtectedRange,
         sheet: &'w EditedSheet,
-        workbook: &dyn EditedWorkbook,
+        workbook: &dyn ProtectedWorkbook,
     ) -> Self {
         let first_cell = range.areas.first_cell();
         let mut read_beside = Vec::new();

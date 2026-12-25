@@ -6,7 +6,7 @@ mod merges_in_spills;
 use super::object_formulas::ObjectFormulas;
 use super::*;
 use crate::families::{is_loaded, request, Module};
-use crate::formula_rewrite::shift_from;
+use crate::formula_rewrite::{remove_formula_sheet, rename_formula_sheet, shift_from};
 use crate::formula_slots::FormulaBits;
 use sheetwrite_base::{CellPos, Cut, LineMove, LineShift, PartShift, Shift};
 use sheetwrite_document::{
@@ -312,6 +312,10 @@ impl CellStore {
 }
 
 impl WorkbookObjects {
+    pub(crate) const fn document(&self) -> &Document {
+        &self.document
+    }
+
     /// Gives the sheet that had the id `earlier` this id and name. Returns `false`,
     /// changing nothing, for ones that another sheet has.
     pub(crate) fn name_sheet(
@@ -372,15 +376,34 @@ impl WorkbookObjects {
             .is_ok()
     }
 
-    /// Removes the sheet with its objects. [`CellStore::take_moved_objects`]
-    /// gives the undo.
-    pub(crate) fn remove_sheet(&mut self, sheet_id: SheetId) {
-        self.last_move = match self.change_tabs(vec![TabChange::Remove { sheet_id }]) {
-            Ok(undo) => LastMove::Moved(MovedObjects {
-                previous: undo.clone(),
-                not_restored_by_moving_back: undo,
+    /// Writes the new name of a sheet in the formulas of objects. Its earlier name
+    /// undoes that, so [`CellStore::take_moved_objects`] gives no undo.
+    pub(crate) fn rename_sheet_in_formulas(&mut self, earlier: &str, name: &str) {
+        let rename = |text: &str| rename_formula_sheet(text, earlier, name);
+        self.last_move = match self.document.change_formulas(&rename) {
+            Ok(previous) => LastMove::Moved(MovedObjects {
+                previous,
                 ..MovedObjects::default()
             }),
+            Err(refusal) => LastMove::Refused(DocumentRefusal::Object(refusal).into()),
+        };
+    }
+
+    /// Removes the sheet with its objects, and its cells from the formulas of others.
+    /// [`CellStore::take_moved_objects`] gives the undo.
+    pub(crate) fn remove_sheet(&mut self, sheet_id: SheetId, name: &str) {
+        self.last_move = match self.change_tabs(vec![TabChange::Remove { sheet_id }]) {
+            Ok(removed) => {
+                let remove = |text: &str| remove_formula_sheet(text, name);
+                // A formula that would get too long keeps the name, which means `#REF!` too.
+                let changed = self.document.change_formulas(&remove).unwrap_or_default();
+                let undo = removed.joined_with(changed);
+                LastMove::Moved(MovedObjects {
+                    previous: undo.clone(),
+                    not_restored_by_moving_back: undo,
+                    ..MovedObjects::default()
+                })
+            }
             Err(refusal) => LastMove::Refused(refusal.into()),
         };
     }

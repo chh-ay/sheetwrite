@@ -4,7 +4,6 @@
 
 use crate::types::{FormulaError, FormulaResult, Value};
 
-/// One cell of a paired list, as the sums read it.
 #[expect(
     variant_size_differences,
     reason = "a 16-byte `Copy` value per paired cell; boxing the number would allocate per cell"
@@ -27,7 +26,6 @@ impl PairedCell {
     }
 }
 
-/// The first pass over the pairs: how many there are, and both totals.
 #[derive(Default)]
 pub(super) struct PairTotals {
     count: f64,
@@ -43,12 +41,10 @@ impl PairTotals {
         self.sum_y += y_value;
     }
 
-    /// Whether both totals are finite, and with them every number added.
     pub(super) const fn are_finite(&self) -> bool {
         self.sum_x.is_finite() && self.sum_y.is_finite()
     }
 
-    /// Both means, from which the second pass adds the deviations.
     pub(super) fn means(&self) -> FormulaResult<PairedSums> {
         if self.count < 1.0 {
             return Err(FormulaError::DivZero);
@@ -65,7 +61,6 @@ impl PairTotals {
     }
 }
 
-/// The means of the pairs, and the products of the deviations from them.
 pub(super) struct PairedSums {
     pub(super) count: f64,
     pub(super) mean_x: f64,

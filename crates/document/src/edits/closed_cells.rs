@@ -4,11 +4,13 @@ use std::iter::repeat;
 
 use sheetwrite_base::{Area, Axis, CellPos};
 
-use crate::edits::apply::EditOptions;
-use crate::edits::target::cells_of;
-use crate::edits::workbook::{EditedWorkbook, LockState};
+use crate::edits::apply::Permissions;
+use crate::edits::problems::{refused_by_reason, RefusedCells};
+use crate::edits::target::{cells_of, Target};
+use crate::edits::workbook::{LockState, ProtectedWorkbook};
 use crate::formula::{EndFromCell, Formula, ReferenceFromCell};
 use crate::ids::SheetId;
+use crate::problem::ProblemCode;
 use crate::protected_range::ProtectedRange;
 
 /// Cells that lie together and are closed for the same reason.
@@ -30,53 +32,76 @@ pub(super) enum ClosedBy {
     LockOfOtherLines,
 }
 
-/// The ranges of the sheet that the caller has no permission for.
-pub(super) fn closed_ranges<'w>(
-    workbook: &'w dyn EditedWorkbook,
-    options: &EditOptions,
+impl ClosedBy {
+    pub(super) const fn code(self) -> ProblemCode {
+        match self {
+            Self::Range => ProblemCode::Protected,
+            Self::Lock(LockState::NotLoaded) => ProblemCode::NotLoaded,
+            Self::Lock(
+                LockState::Open | LockState::Locked | LockState::Text | LockState::Error(_),
+            )
+            | Self::LockOfUnknownCells
+            | Self::LockOfOtherLines => ProblemCode::Locked,
+        }
+    }
+}
+
+/// The cells of the target that the caller may not write, by range and reason.
+pub(super) fn refused_cells(
+    target: &Target<'_>,
+    workbook: &dyn ProtectedWorkbook,
+    given: &Permissions,
+) -> Vec<RefusedCells> {
+    let formulas = workbook.formula_references();
+    let sheet_id = &target.sheet.sheet_id;
+
+    closed_ranges(workbook, given, sheet_id, &[target.area])
+        .iter()
+        .flat_map(|range| {
+            let closed = closed_cells(workbook, sheet_id, range, target.area);
+            refused_by_reason(range, target.sheet, &closed, formulas)
+        })
+        .collect()
+}
+
+/// The ranges on the areas that the caller has no permission for, neither from the
+/// workbook nor `given` for this call.
+pub(super) fn closed_ranges(
+    workbook: &dyn ProtectedWorkbook,
+    given: &Permissions,
     sheet_id: &SheetId,
-) -> Vec<&'w ProtectedRange> {
-    let mut ranges = workbook.protected_ranges(sheet_id);
+    areas: &[Area],
+) -> Vec<ProtectedRange> {
+    let mut ranges = workbook.protected_ranges(sheet_id, areas);
     ranges.retain(|range| {
         // A range without a permission is closed to everyone.
         range.permission.as_ref().is_none_or(|needed| {
-            !workbook.permissions().contains(needed) && !options.permissions.contains(needed)
+            !workbook.permissions().contains(needed) && !given.contains(needed)
         })
     });
 
     ranges
 }
 
-/// The cells of the area that the range closes, as they are before any edit.
+/// The cells of the area that the range closes, as they are now.
 pub(super) fn closed_cells(
-    workbook: &dyn EditedWorkbook,
+    workbook: &dyn ProtectedWorkbook,
     sheet_id: &SheetId,
     range: &ProtectedRange,
     area: Area,
 ) -> Vec<ClosedCells> {
     let own = range.areas.as_slice().iter();
     let places = own.filter_map(|cells| cells.intersection(area));
-    let all_closed_by = |reason| {
-        move |place| ClosedCells {
-            area: place,
-            reason,
+    let lock = match lock_of_each_cell(workbook, range) {
+        Err(reason) => {
+            let closed = places.map(|place| ClosedCells {
+                area: place,
+                reason,
+            });
+            return closed.collect();
         }
+        Ok(lock) => lock,
     };
-
-    let Some(lock) = &range.locked_when else {
-        return places.map(all_closed_by(ClosedBy::Range)).collect();
-    };
-    if !workbook.names_all_it_reads(lock) {
-        let reason = ClosedBy::LockOfUnknownCells;
-        return places.map(all_closed_by(reason)).collect();
-    }
-    if lock_references(workbook, range, lock)
-        .iter()
-        .any(reads_other_lines)
-    {
-        let reason = ClosedBy::LockOfOtherLines;
-        return places.map(all_closed_by(reason)).collect();
-    }
 
     let first_cell = range.areas.first_cell();
     let is_same_across_row = workbook.is_same_across_row(lock);
@@ -106,10 +131,28 @@ pub(super) fn closed_cells(
         .collect()
 }
 
+/// The lock that says for each cell whether it is closed, or why all of them are.
+fn lock_of_each_cell<'r>(
+    workbook: &dyn ProtectedWorkbook,
+    range: &'r ProtectedRange,
+) -> Result<&'r Formula, ClosedBy> {
+    let lock = range.locked_when.as_ref().ok_or(ClosedBy::Range)?;
+    if !workbook.names_all_it_reads(lock) {
+        return Err(ClosedBy::LockOfUnknownCells);
+    }
+
+    let references = lock_references(workbook, range, lock);
+    if references.iter().any(reads_other_lines) {
+        return Err(ClosedBy::LockOfOtherLines);
+    }
+
+    Ok(lock)
+}
+
 /// What the lock reads, as seen from each cell. Not all of it when the workbook
 /// says that the lock doesn't name all.
 pub(super) fn lock_references(
-    workbook: &dyn EditedWorkbook,
+    workbook: &dyn ProtectedWorkbook,
     range: &ProtectedRange,
     lock: &Formula,
 ) -> Vec<ReferenceFromCell> {

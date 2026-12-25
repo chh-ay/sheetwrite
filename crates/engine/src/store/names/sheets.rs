@@ -1,5 +1,3 @@
-//! Defined names follow a sheet that is added, gets another name or is removed.
-
 use super::Definition;
 use crate::calc::{
     invalidate_sheet_refs, rename_sheet_refs, sheet_name_key, unresolved_sheet_names, Ast, NameId,
@@ -9,12 +7,10 @@ use crate::formula_rewrite::{write_references_as, Spelling};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 
-/// Changes a tree, and tells whether it did.
+/// Returns whether it changed the tree.
 type TreeRewrite<'a> = dyn Fn(&mut Ast) -> bool + 'a;
 
 impl CellStore {
-    /// Follow the rename of the sheet `handle` from `old_name` to `name` in
-    /// every named formula.
     pub(in crate::store) fn rename_sheet_in_named_formulas(
         &mut self,
         handle: SheetHandle,
@@ -29,9 +25,8 @@ impl CellStore {
         self.rewrite_named_formulas(spelling, &|ast| rename_sheet_refs(ast, handle, name));
     }
 
-    /// Turn a removed sheet's references into `#REF!`, adding the names
-    /// whose formula changed to `changed`. The definitions scoped to that
-    /// sheet are already removed.
+    /// Adds the names whose formula changed to `changed`. The definitions scoped to that sheet are
+    /// already removed.
     pub(in crate::store) fn remove_sheet_from_named_formulas(
         &mut self,
         handle: SheetHandle,
@@ -42,8 +37,8 @@ impl CellStore {
         changed.extend(rewritten);
     }
 
-    /// Binds the names whose formula waits for the sheet `name`, which the
-    /// workbook has now, as in `=Sheet2!Rate`. Whether there were any.
+    /// A formula such as `=Sheet2!Rate` binds once the workbook has the sheet. Returns whether
+    /// there were any.
     pub(in crate::store) fn bind_names_awaiting_sheet(&mut self, name: &str) -> bool {
         let key = sheet_name_key(name);
         let awaits_sheet = |formula: &Definition| {
@@ -75,8 +70,7 @@ impl CellStore {
         !waiting.is_empty()
     }
 
-    /// Runs `rewrite` on every named formula, and writes the text of those it
-    /// changed. Returns their names.
+    /// Returns the names of those it changed.
     fn rewrite_named_formulas(
         &mut self,
         spelling: Spelling,

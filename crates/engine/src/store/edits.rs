@@ -7,12 +7,12 @@ mod cells_to_send;
 pub(crate) mod changes_in_steps;
 mod held_cells;
 pub(crate) mod made_changes;
+pub(crate) mod open_workbook;
 pub(super) mod room;
 pub(crate) mod rule_formulas;
 mod structural_changes;
 mod tried_values;
 pub(crate) mod undo_record;
-pub(crate) mod workbook_view;
 
 #[cfg(test)]
 mod tests;

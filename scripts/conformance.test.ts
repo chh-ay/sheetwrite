@@ -27,7 +27,6 @@ import {
   sha256,
   sha256Bytes,
   validateCorpus,
-  validateExcelCapture,
   validateResult,
   verifyCaptureArtifacts,
   writeExcelWorkbook,
@@ -378,29 +377,6 @@ describe("captures and the offline run", () => {
         { type: "number", value: Number.MIN_VALUE },
       ),
     ).toEqual([]);
-  });
-
-  it("rejects incomplete or drifted Excel Office Script captures", async () => {
-    const corpus = clone(CORPUS);
-    const capture = {
-      protocol: 1,
-      producer: "excel-web",
-      producerVersion: "16.0.19029.20136",
-      capturedAt: "2026-07-22T00:00:00.000Z",
-      scriptSha256: "runner-sha",
-      calculation: "fullRebuild",
-      observations: corpus.cases
-        .filter((entry) => entry.kind === "formula")
-        .map((entry) => ({ caseId: entry.id, result: entry.expected })),
-    };
-    expect(validateExcelCapture(capture, corpus, capture.producerVersion, "runner-sha")).toEqual(
-      [],
-    );
-    capture.scriptSha256 = "drifted";
-    capture.observations.pop();
-    const issues = validateExcelCapture(capture, corpus, capture.producerVersion, "runner-sha");
-    expect_issue(issues, "runner drift");
-    expect_issue(issues, "missing, extra, or reordered");
   });
 
   it("records the results Excel saved in the formula-check workbook, and refuses one it did not calculate", async () => {

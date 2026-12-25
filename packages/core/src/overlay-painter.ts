@@ -359,6 +359,8 @@ export interface OverlayPainterDeps {
    * search, and highlight rects at stale positions over the repainted canvas.
    */
   geometryVersion: () => number;
+  /** The sheet's merged cells, in view rows. */
+  shownMerges: () => readonly SelRect[];
   /**
    * The panes along the rows and the columns (see `PaneAxis`): frozen rows
    * and columns, or a split's. A range paints in every pane it shows in.
@@ -1628,27 +1630,24 @@ export class OverlayPainter {
     if (!theme || !sheet) return;
 
     let { r0, c0, r1, c1 } = rect;
-    const merges = sheet.merges;
-    if (merges) {
-      const merge_index = prepareMergeIndex(merges);
-      let expanded: boolean;
-      do {
-        expanded = false;
-        for (const merge of intersectingMerges(merge_index, r0, r1 + 1, [c0, c1])) {
-          if (merge.r1 < r0 || merge.r0 > r1 || merge.c1 < c0 || merge.c0 > c1) continue;
-          const next_r0 = Math.min(r0, merge.r0);
-          const next_c0 = Math.min(c0, merge.c0);
-          const next_r1 = Math.max(r1, merge.r1);
-          const next_c1 = Math.max(c1, merge.c1);
-          if (next_r0 === r0 && next_c0 === c0 && next_r1 === r1 && next_c1 === c1) continue;
-          r0 = next_r0;
-          c0 = next_c0;
-          r1 = next_r1;
-          c1 = next_c1;
-          expanded = true;
-        }
-      } while (expanded);
-    }
+    const merge_index = prepareMergeIndex(this.deps.shownMerges());
+    let expanded: boolean;
+    do {
+      expanded = false;
+      for (const merge of intersectingMerges(merge_index, r0, r1 + 1, [c0, c1])) {
+        if (merge.r1 < r0 || merge.r0 > r1 || merge.c1 < c0 || merge.c0 > c1) continue;
+        const next_r0 = Math.min(r0, merge.r0);
+        const next_c0 = Math.min(c0, merge.c0);
+        const next_r1 = Math.max(r1, merge.r1);
+        const next_c1 = Math.max(c1, merge.c1);
+        if (next_r0 === r0 && next_c0 === c0 && next_r1 === r1 && next_c1 === c1) continue;
+        r0 = next_r0;
+        c0 = next_c0;
+        r1 = next_r1;
+        c1 = next_c1;
+        expanded = true;
+      }
+    } while (expanded);
 
     this.append_clamped_range(
       r0,
