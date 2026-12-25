@@ -19,6 +19,7 @@ use by_named_sheet::{can_name_sheets, is_found_by_sheet, ObjectsByNamedSheet};
 
 pub(crate) use by_area::for_each_area;
 pub(crate) use by_name::own_name;
+pub(crate) use by_name::own_name_key;
 pub(crate) use by_named_sheet::references_of;
 pub(crate) use by_named_sheet::ObjectReferences;
 

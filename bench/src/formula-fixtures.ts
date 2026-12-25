@@ -1819,7 +1819,12 @@ function row_insert_names_fixture(count: number): TimedFixture {
 }
 
 /** Table `Sales` over A:B with a header row: `Amount` holds numbers, `Double` is `=[@Amount]*2`. */
-function set_sales_table(store: CellStore, sheet: number, body_rows: number): void {
+function set_sales_table(
+  store: CellStore,
+  sheet: number,
+  body_rows: number,
+  is_new: boolean,
+): void {
   assert(
     store.setTable(
       "sales",
@@ -1834,6 +1839,7 @@ function set_sales_table(store: CellStore, sheet: number, body_rows: number): vo
       ["amount", "double"],
       ["Amount", "Double"],
       false,
+      is_new,
     ),
     "table set",
   );
@@ -1853,7 +1859,7 @@ function sales_sheet(store: CellStore, count: number): number {
     numeric_column(count, (row) => row + 1),
     0,
   );
-  set_sales_table(store, sheet, count);
+  set_sales_table(store, sheet, count, true);
   return sheet;
 }
 
@@ -1877,14 +1883,14 @@ function table_append_row_fixture(count: number): TimedFixture {
     store,
     run: () => {
       store.setNumber(sheet, added, 0, added, 0);
-      set_sales_table(store, sheet, added);
+      set_sales_table(store, sheet, added, false);
       store.setFormula(sheet, added, 1, TABLE_ROW_FORMULA, 0);
       store.recompute(sheet);
     },
     check: () => number_at(store, sheet, 0, 3),
     dispose: () => store.free(),
     restore: () => {
-      set_sales_table(store, sheet, count);
+      set_sales_table(store, sheet, count, false);
       store.clearCell(sheet, added, 1, 0);
       store.clearCell(sheet, added, 0, 0);
       store.recompute(sheet);
@@ -2258,6 +2264,7 @@ function measure_pivot_fixture(count: number): TimedFixture {
       [...ORDER_COLUMNS],
       [...ORDER_COLUMNS],
       false,
+      true,
     ),
     "orders table set",
   );
