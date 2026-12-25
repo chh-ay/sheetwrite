@@ -45,7 +45,6 @@ import {
 } from "./object-lists.js";
 import type { SheetRegistry } from "./sheet-registry.js";
 import {
-  renameInColumnFormulas,
   type TableChange,
   type TableObject,
   tableRestores,
@@ -419,10 +418,8 @@ export class SheetObjects {
     if (problems.length === 0) return problems;
 
     const { sheets } = this.sheets.workbook;
-    const before = tablesById(sheets);
     const with_tables = sheets.filter(({ tables }) => tables?.length);
     this.follow_tables(with_tables, []);
-    renameInColumnFormulas(sheets, before);
     return problems;
   }
 
