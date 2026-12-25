@@ -60,7 +60,6 @@ const RELEASES: readonly Release[] = [
       "Workbooks from 0.8 come along as Excel files",
     ],
     figure: {
-      headline: ["Excel's rules", ["Formulas, formats and tables", "work as Excel's do"]],
       tiles: [
         ["94.1%", "Excel's results", ["Of 370,418 formulas,", "80.1% in 0.8.1"]],
         ["Kept", "Cell formats", ["Excel files keep them,", "opened and saved"]],
