@@ -4,7 +4,9 @@ mod moves;
 mod undo;
 
 pub(super) use moves::Judged;
+pub(super) use undo::changes_table;
 pub(super) use undo::count_of_first_part;
+pub(super) use undo::has_unknown_objects;
 pub(super) use undo::NotUndone;
 pub(super) use undo::UndoneCells;
 

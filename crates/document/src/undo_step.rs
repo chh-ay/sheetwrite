@@ -5,7 +5,7 @@ use sheetwrite_base::{Area, LineShift, Shift};
 use crate::block_area::cells_of_lines;
 use crate::cell_block::builder::BlockError;
 use crate::change::after_earlier_lines::AfterEarlier;
-use crate::change::passed_edits::PassedEdit;
+use crate::change::passed_edits::{moves_cells_out_of_lines, PassedEdit};
 use crate::change::{on_sheet, Change, Undo};
 use crate::document::DocumentChanges;
 use crate::formula::FormulaReferences;
@@ -22,6 +22,9 @@ pub struct UndoStep {
     revision: u32,
     /// Where they are now.
     others: OthersCells,
+    /// Cells that the edit moved out of their lines, once somebody else has changed lines
+    /// among them. They stay where they are, so nothing is left of the step but the reason.
+    torn: OthersCells,
 }
 
 /// Somebody else's change as a step sees it: where it is, without its content.
@@ -47,6 +50,8 @@ pub(crate) enum LeftOfStep {
     },
     /// The step would remove or move these cells, which somebody else wrote.
     HeldBy(SheetArea),
+    /// Somebody else changed lines among these cells, which the step would move.
+    Torn(Vec<SheetArea>),
 }
 
 impl OthersChange {
@@ -90,6 +95,7 @@ impl UndoStep {
             undo,
             revision,
             others: OthersCells::default(),
+            torn: OthersCells::default(),
         }
     }
 
@@ -107,11 +113,11 @@ impl UndoStep {
 
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.undo.changes().is_empty()
+        self.undo.changes().is_empty() && self.torn.is_empty()
     }
 
     #[must_use]
-    pub fn byte_length(&self) -> usize {
+    pub const fn byte_length(&self) -> usize {
         self.undo.byte_length()
     }
 
@@ -161,14 +167,11 @@ impl UndoStep {
     }
 
     pub(crate) fn left(&self) -> Result<LeftOfStep, BlockError> {
-        let sheets = self.others.sheets();
-        let mut others: Vec<SheetArea> = sheets
-            .flat_map(|sheet| {
-                self.others
-                    .on_sheet(sheet)
-                    .map(|area| on_sheet(sheet, area))
-            })
-            .collect();
+        if !self.torn.is_empty() {
+            return Ok(LeftOfStep::Torn(self.torn.areas()));
+        }
+
+        let mut others = self.others.areas();
 
         let mut left = Vec::with_capacity(self.undo.changes().len());
         let mut left_out: Vec<SheetArea> = Vec::new();
@@ -206,17 +209,30 @@ impl UndoStep {
         sheet: &SheetId,
         edit: LineShift,
         formulas: &dyn FormulaReferences,
-    ) -> Result<impl Iterator<Item = OthersChange>, BlockError> {
+    ) -> Result<Vec<OthersChange>, BlockError> {
         let theirs = Change::Shift {
             sheet: sheet.clone(),
             shift: Shift::Lines(edit),
         };
-        let passed = PassedEdit::new(self.undo.changes(), vec![theirs], formulas)?;
+        let mine = self.undo.changes();
+        let passed = PassedEdit::new(mine, vec![theirs.clone()], formulas)?;
+
+        let earlier = if passed.left.is_empty() && mine.iter().any(moves_cells_out_of_lines) {
+            let moved = mine.iter().flat_map(Change::moved_areas);
+            for cells in moved.collect::<Vec<_>>() {
+                self.torn.add(cells.sheet_id, cells.area);
+            }
+            let mut done = self.what_stays();
+            done.extend(OthersChange::of(&theirs));
+            done
+        } else {
+            passed.earlier.iter().flat_map(OthersChange::of).collect()
+        };
+
         self.undo = Undo::new(passed.left);
         self.others.follow_lines(sheet, &[edit]);
-
-        let earlier = passed.earlier.into_iter();
-        Ok(earlier.flat_map(|change| OthersChange::of(&change)))
+        self.torn.follow_lines(sheet, &[edit]);
+        Ok(earlier)
     }
 
     /// Where cells of the workbook as it is now are once this step is undone.

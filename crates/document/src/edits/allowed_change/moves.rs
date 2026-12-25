@@ -19,6 +19,7 @@ use crate::edits::target::Target;
 use crate::edits::workbook::{CalculatedCells, EditedSheet, EditedWorkbook, ProtectedWorkbook};
 use crate::formula::EndFromCell;
 use crate::ids::ObjectScope;
+use crate::moved_cells::MadeBy;
 use crate::object::change::{ObjectChange, ObjectChanges};
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
@@ -39,7 +40,13 @@ impl AllowedChange {
         workbook: &dyn EditedWorkbook,
         given: &Permissions,
     ) -> Judged<Vec<Self>> {
-        none_or(shift_problems(sheet, shift, workbook, given))?;
+        none_or(shift_problems(
+            sheet,
+            shift,
+            MadeBy::ThisPerson,
+            workbook,
+            given,
+        ))?;
 
         let past_the_end = match shift {
             Shift::Lines(lines) => lines_past_the_end(sheet, lines),
@@ -81,7 +88,14 @@ impl AllowedChange {
         workbook: &dyn EditedWorkbook,
         given: &Permissions,
     ) -> Judged<Vec<Self>> {
-        none_or(sort_problems(target, workbook, given))?;
+        let mut problems = sort_problems(target, workbook, given);
+        // Excel can't change part of an array, also when all of it is among the rows.
+        let spills = workbook.spills(&target.sheet_area(target.area)).into_iter();
+        problems.extend(spills.map(|area| {
+            let cells = CalculatedCells::Spill { area };
+            fixed_problem(cells, target.sheet)
+        }));
+        none_or(problems)?;
         let moved = RowSort::new(&target.sheet_area(target.area), order).map(Change::Permute);
         let remembered = keys_in_table(target, keys, workbook);
         let changes = moved.into_iter().chain(remembered);
@@ -133,11 +147,12 @@ fn lines_past_the_end(sheet: &EditedSheet, shift: LineShift) -> Option<Lines> {
 pub(super) fn shift_problems(
     sheet: &EditedSheet,
     shift: Shift,
+    made_by: MadeBy,
     workbook: &dyn EditedWorkbook,
     given: &Permissions,
 ) -> Vec<Problem> {
     match shift {
-        Shift::Lines(lines) => line_problems(sheet, lines, workbook, given),
+        Shift::Lines(lines) => line_problems(sheet, lines, made_by, workbook, given),
         Shift::Part(part) => push_problems(sheet, part, workbook, given),
         Shift::Cut(cut) => cut_problems(sheet, sheet, cut, workbook, given),
     }
@@ -163,36 +178,40 @@ fn lost_cells(lost: &Target<'_>, workbook: &dyn EditedWorkbook) -> Option<Proble
 fn line_problems(
     sheet: &EditedSheet,
     shift: LineShift,
+    made_by: MadeBy,
     workbook: &dyn EditedWorkbook,
     given: &Permissions,
 ) -> Vec<Problem> {
-    let on_sheet = |action| refused_on_sheet(sheet, action, workbook).into_iter();
+    let refused = |shift| refused_on_sheet(sheet, action_of(shift), workbook);
+    let on_sheet = refused(shift)
+        // An undo takes back an edit that was allowed, and a redo makes it again.
+        .filter(|_| made_by != MadeBy::Undo || refused(shift.reversed()).is_some());
     let mut problems: Vec<Problem> = match shift {
         // As in Excel: closed cells move along and stay closed.
-        LineShift::Insert(lines) => {
-            let action = match lines.axis() {
-                Axis::Row => SheetAction::InsertRows,
-                Axis::Column => SheetAction::InsertColumns,
-            };
+        LineShift::Insert(_) => {
             let lost = lines_past_the_end(sheet, shift).and_then(|last| {
                 let area = sheet.cells.with_lines(last);
                 lost_cells(&Target { sheet, area }, workbook)
             });
-            on_sheet(action).chain(lost).collect()
+            on_sheet.into_iter().chain(lost).collect()
         }
         LineShift::Remove(lines) => {
-            let action = match lines.axis() {
-                Axis::Row => SheetAction::DeleteRows,
-                Axis::Column => SheetAction::DeleteColumns,
-            };
             let area = sheet.cells.with_lines(lines);
-            let closed = closed_problems(&Target { sheet, area }, workbook, given);
-            on_sheet(action).chain(closed).collect()
+            let target = Target { sheet, area };
+            // The person has inserted these lines, and a lock has nothing to protect in them.
+            let is_own_and_blank =
+                made_by == MadeBy::Undo && workbook.is_blank(&target.sheet_area(area));
+            let closed = if is_own_and_blank {
+                Vec::new()
+            } else {
+                closed_problems(&target, workbook, given)
+            };
+            on_sheet.into_iter().chain(closed).collect()
         }
         LineShift::Move(moved) => {
             let taken = sheet.cells.with_lines(moved.from());
             let lost = lost_locks(sheet, taken, workbook, given);
-            on_sheet(SheetAction::MoveLines).chain(lost).collect()
+            on_sheet.into_iter().chain(lost).collect()
         }
     };
 
@@ -203,6 +222,16 @@ fn line_problems(
         fixed_problem(cells, sheet)
     }));
     problems
+}
+
+const fn action_of(shift: LineShift) -> SheetAction {
+    match (shift, shift.axis()) {
+        (LineShift::Insert(_), Axis::Row) => SheetAction::InsertRows,
+        (LineShift::Insert(_), Axis::Column) => SheetAction::InsertColumns,
+        (LineShift::Remove(_), Axis::Row) => SheetAction::DeleteRows,
+        (LineShift::Remove(_), Axis::Column) => SheetAction::DeleteColumns,
+        (LineShift::Move(_), Axis::Row | Axis::Column) => SheetAction::MoveLines,
+    }
 }
 
 /// Spills aren't asked: Excel pushes cells beside and across one, and the spill then fills
@@ -318,6 +347,8 @@ pub(super) fn cut_problems(
     problems
 }
 
+/// Without the spills: only a new sort asks them. One that is taken back brings back rows
+/// that were there with their spills before.
 pub(super) fn sort_problems(
     target: &Target<'_>,
     workbook: &dyn EditedWorkbook,
@@ -328,9 +359,6 @@ pub(super) fn sort_problems(
     problems.extend(refused_on_sheet(sheet, SheetAction::Sort, workbook));
     problems.extend(locked_on_sheet(target, workbook).map(|cells| cells.problem));
     problems.extend(pivot_problem(target, workbook));
-    // Excel can't change part of an array, also when all of it is among the rows.
-    let spills = workbook.spills(&target.sheet_area(area)).into_iter();
-    problems.extend(spills.map(|own| fixed_problem(CalculatedCells::Spill { area: own }, sheet)));
 
     for range in &closed_ranges(workbook, given, &sheet.sheet_id, &[area]) {
         let closed = closed_cells(workbook, &sheet.sheet_id, range, area);

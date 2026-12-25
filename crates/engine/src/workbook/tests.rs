@@ -1,9 +1,10 @@
 use sheetwrite_base::{Axis, LineShift, Lines, Shift};
 use sheetwrite_document::{
-    edits_from_json, Change, EditOptions, EditResult, EditStatus, OnRefusedCell, ProblemCode,
-    SheetId, UndoOptions,
+    edits_from_json, Change, DocumentChanges, EditOptions, EditResult, EditStatus, OnRefusedCell,
+    OthersChange, ProblemCode, SettingsChange, SheetId, UndoOptions,
 };
 
+use super::steps::Finished;
 use super::Workbook;
 use crate::store::edits::made_changes::tests::{block, cells, Content};
 use crate::store::pivot_tests::{fixture, make_fixture_pivot};
@@ -12,6 +13,7 @@ use crate::store::CellStore;
 /// Closes the rows in which column B says "Done".
 const ROWS_THAT_ARE_DONE: &str = r#"{"id":"r1","areas":["A1:B6"],"lockedWhen":"=$B1=\"Done\""}"#;
 const INSERT_ROW_1: &str = r#"{"action":"insertCells","target":"Data!1:1"}"#;
+const SORT_DOWN: &str = r#"{"action":"sortRows","target":"Data!A1:B2","keys":[{"column":"A","by":{"value":{"isCaseSensitive":false}},"isDescending":true}]}"#;
 const STATUS_OF_FIRST_ROW: &str = r#"{"id":"r2","areas":["B1"]}"#;
 
 fn empty() -> Workbook {
@@ -53,6 +55,16 @@ fn protect(workbook: &mut Workbook, range: &str) {
     let change = format!(r#"[{{"type":"protectedRange","sheetId":"s1","put":{range}}}]"#);
     let answer = workbook.store.change_objects(&change);
     assert!(!answer.contains("\"code\""), "{answer}");
+}
+
+/// In A1:B3.
+fn with_table() -> Workbook {
+    let mut workbook = empty();
+    let table = r#"[{"type":"table","sheetId":"s1","put":{"id":"t1","name":"Sales","area":"A1:B3",
+        "columns":[{"id":"c1","name":"Item"},{"id":"c2","name":"Count"}]}}]"#;
+    let answer = workbook.store.change_objects(table);
+    assert!(!answer.contains("\"code\""), "{answer}");
+    workbook
 }
 
 fn skipping() -> UndoOptions {
@@ -254,6 +266,307 @@ fn what_an_undo_could_not_take_back_stays_for_the_steps_before_it() {
     assert_eq!(shown(&workbook), ["2", "Open", "", ""]);
 }
 
+/// As above, but the undo takes back the rest of the step.
+#[test]
+fn a_cell_that_an_undo_left_out_stays_for_the_steps_before_it() {
+    let mut workbook = empty();
+    protect(&mut workbook, ROWS_THAT_ARE_DONE);
+    write(&mut workbook, "Data!A1:A2", "[[1],[1]]");
+    write(&mut workbook, "Data!A1:A2", "[[2],[2]]");
+    write_as_other(&mut workbook, (0, 1), Content::Text("Done"));
+    workbook.undo(&skipping());
+    assert_eq!(shown(&workbook), ["2", "Done", "1", ""]);
+    write_as_other(&mut workbook, (0, 1), Content::Text("Open"));
+
+    workbook.undo(&UndoOptions::default());
+
+    assert_eq!(shown(&workbook), ["2", "Open", "", ""]);
+}
+
+/// Deleting the row changed the formula without asking its lock, so the undo may, too.
+#[test]
+fn a_row_comes_back_with_the_locked_formula_that_names_it() {
+    let mut workbook = empty();
+    write(
+        &mut workbook,
+        "Data!A1:A2",
+        r#"[[{"formula":"=A2+1"}],[4]]"#,
+    );
+    make(
+        &mut workbook,
+        r#"{"action":"deleteCells","target":"Data!2:2"}"#,
+    );
+    protect(&mut workbook, r#"{"id":"r1","areas":["A1"]}"#);
+
+    let undone = workbook.undo(&UndoOptions::default());
+
+    assert_eq!(undone.status, EditStatus::Changed, "{undone:?}");
+    assert_eq!(shown(&workbook), ["5", "", "4", ""]);
+}
+
+/// The first undo can't sort back, so it says why. The second one must not clear the place
+/// where the sort has put somebody else's 5.
+#[test]
+fn a_sort_that_lost_a_row_stays_and_so_does_what_it_moved() {
+    let mut workbook = empty();
+    write_as_other(&mut workbook, (0, 0), Content::Number(5.0));
+    write(&mut workbook, "Data!A2", "[[9]]");
+    make(&mut workbook, SORT_DOWN);
+    assert_eq!(shown(&workbook), ["9", "", "5", ""]);
+    let first_row = LineShift::Remove(Lines::new(Axis::Row, 0, 1).unwrap());
+    let remove = Change::Shift {
+        sheet: SheetId::new("s1").unwrap(),
+        shift: Shift::Lines(first_row),
+    };
+    workbook.make_confirmed(vec![remove]).unwrap();
+
+    let sorted = workbook.undo(&UndoOptions::default());
+    assert_eq!(sorted.status, EditStatus::Refused);
+    assert_eq!(codes(&sorted), [ProblemCode::ChangedByOther]);
+    workbook.undo(&UndoOptions::default());
+
+    assert_eq!(shown(&workbook), ["5", "", "", ""]);
+}
+
+/// No step knows what to do about other tabs yet, so none is left on wrong cells.
+#[test]
+fn steps_that_cannot_be_fitted_go() {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!A1", "[[1]]");
+
+    let theirs = Finished::WithoutStep(vec![OthersChange::TabsOrSettings]);
+    let formulas = workbook.store.object_formulas();
+    workbook.steps.take_in(theirs, &formulas);
+
+    let undone = workbook.undo(&UndoOptions::default());
+    assert_eq!(undone.status, EditStatus::Unchanged);
+    assert_eq!(shown(&workbook), ["1", "", "", ""]);
+}
+
+/// A redo first takes away what the undo brought back, here the table's column.
+#[test]
+fn a_column_of_a_table_goes_again_after_an_undo() {
+    let mut workbook = with_table();
+    write(&mut workbook, "Data!A2:B2", "[[1,2]]");
+    make(
+        &mut workbook,
+        r#"{"action":"deleteCells","target":"Data!A:A"}"#,
+    );
+    let after = shown(&workbook);
+    workbook.undo(&UndoOptions::default());
+
+    let redone = workbook.redo(&UndoOptions::default());
+
+    assert_eq!(redone.status, EditStatus::Changed, "{redone:?}");
+    assert_eq!(shown(&workbook), after);
+}
+
+/// In row 1 the formula fills one cell. The sort takes it to row 2, where it fills two.
+#[test]
+fn rows_are_sorted_back_although_an_array_fills_them_now() {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!A1:A2", "[[1],[2]]");
+    let edits = format!(
+        r#"[{{"action":"writeCells","target":"Data!B1","values":[[{{"formula":"=SEQUENCE(1,ROW())"}}]]}},{}]"#,
+        SORT_DOWN.replace("A1:B2", "A1:C2")
+    );
+    let made = workbook.edit(edits_from_json(&edits).unwrap(), &EditOptions::default());
+    assert_eq!(made.status, EditStatus::Changed, "{made:?}");
+
+    let undone = workbook.undo(&UndoOptions::default());
+
+    assert_eq!(undone.status, EditStatus::Changed, "{undone:?}");
+    assert_eq!(shown(&workbook), ["1", "", "2", ""]);
+}
+
+#[test]
+fn cells_that_were_cleared_beside_a_sort_ask_their_locks() {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!A1:B2", "[[1,3],[2,4]]");
+    let edits = format!(
+        r#"[{{"action":"clearCells","target":"Data!B1"}},{}]"#,
+        SORT_DOWN.replace("A1:B2", "A1:A2")
+    );
+    let made = workbook.edit(edits_from_json(&edits).unwrap(), &EditOptions::default());
+    assert_eq!(made.status, EditStatus::Changed, "{made:?}");
+    protect(&mut workbook, r#"{"id":"r1","areas":["B1"]}"#);
+
+    let undone = workbook.undo(&UndoOptions::default());
+
+    assert_eq!(codes(&undone), [ProblemCode::Protected]);
+    assert_eq!(shown(&workbook), ["2", "", "1", "4"]);
+}
+
+/// The range is always locked, but it lets rows be inserted, and nothing is in this one.
+#[test]
+fn a_row_inserted_into_a_locked_range_can_go_again() {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!A1:A2", "[[1],[2]]");
+    protect(&mut workbook, r#"{"id":"r1","areas":["A1:B3"]}"#);
+    make(
+        &mut workbook,
+        r#"{"action":"insertCells","target":"Data!2:2"}"#,
+    );
+    assert_eq!(shown(&workbook), ["1", "", "", ""]);
+
+    let undone = workbook.undo(&UndoOptions::default());
+
+    assert_eq!(undone.status, EditStatus::Changed, "{undone:?}");
+    assert_eq!(shown(&workbook), ["1", "", "2", ""]);
+}
+
+#[test]
+fn pushed_cells_come_back_in_the_rows_that_somebody_else_moved() {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!A1:B1", "[[1,2]]");
+    make(
+        &mut workbook,
+        r#"{"action":"deleteCells","target":"Data!A1","shift":"left"}"#,
+    );
+    assert_eq!(shown(&workbook), ["2", "", "", ""]);
+    let above = LineShift::Insert(Lines::new(Axis::Row, 0, 1).unwrap());
+    let insert = Change::Shift {
+        sheet: SheetId::new("s1").unwrap(),
+        shift: Shift::Lines(above),
+    };
+    workbook.make_confirmed(vec![insert]).unwrap();
+
+    workbook.undo(&UndoOptions::default());
+
+    assert_eq!(shown(&workbook), ["", "", "1", "2"]);
+}
+
+fn filled_4_by_4() -> Workbook {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(6, 6);
+    store.set_sheet_name(sheet, "s1", "Data");
+    let mut workbook = Workbook::new(store);
+    let numbers: Vec<_> = (1_u8..=16)
+        .map(|number| Content::Number(f64::from(number)))
+        .collect();
+    let filled = cells((0, 0), block(4, 4, &numbers, None));
+    workbook.make_confirmed(vec![filled]).unwrap();
+    workbook
+}
+
+fn all_numbers(workbook: &Workbook) -> Vec<f64> {
+    let places = (0..8).flat_map(|row| (0..8).map(move |column| (row, column)));
+    let shown = places.map(|(row, column)| workbook.store().get_cell(0, row, column).num());
+    shown.collect()
+}
+
+/// I push cells aside, somebody else inserts or removes one line, and I undo. Unless that is
+/// refused with its reason, the sheet has to be as if I had never pushed anything.
+fn check_pushed_cells(action: &str, shift: &str, theirs: LineShift) {
+    let their_edit = || {
+        vec![Change::Shift {
+            sheet: SheetId::new("s1").unwrap(),
+            shift: Shift::Lines(theirs),
+        }]
+    };
+    let mut expected = filled_4_by_4();
+    expected.make_confirmed(their_edit()).unwrap();
+    let mut workbook = filled_4_by_4();
+    make(
+        &mut workbook,
+        &format!(r#"{{"action":"{action}","target":"Data!B2:B3","shift":"{shift}"}}"#),
+    );
+    workbook.make_confirmed(their_edit()).unwrap();
+    let before = all_numbers(&workbook);
+
+    let undone = workbook.undo(&UndoOptions::default());
+
+    let case = format!("{action} {shift}, then {theirs:?}: {undone:?}");
+    if undone.status != EditStatus::Refused {
+        assert_eq!(all_numbers(&workbook), all_numbers(&expected), "{case}");
+        return;
+    }
+    assert_eq!(codes(&undone), [ProblemCode::ChangedByOther], "{case}");
+    assert_eq!(all_numbers(&workbook), before, "{case}");
+    // Only a line among the pushed cells is a reason.
+    let pushed = if matches!(shift, "up" | "down") {
+        Axis::Row
+    } else {
+        Axis::Column
+    };
+    let first = match theirs {
+        LineShift::Insert(lines) | LineShift::Remove(lines) => lines.first(),
+        LineShift::Move(moved) => moved.from().first(),
+    };
+    let is_among_them = first >= 1 && (theirs.axis() == pushed || first <= 2);
+    assert!(is_among_them, "{case}");
+}
+
+#[test]
+fn pushed_cells_come_back_beside_any_line_of_somebody_else() {
+    let each_line = || {
+        let axes = [Axis::Row, Axis::Column].into_iter();
+        let lines = axes.flat_map(|axis| (0..6).map(move |at| Lines::new(axis, at, 1).unwrap()));
+        lines.flat_map(|line| [LineShift::Insert(line), LineShift::Remove(line)])
+    };
+
+    for (action, shift) in [
+        ("deleteCells", "up"),
+        ("deleteCells", "left"),
+        ("insertCells", "down"),
+        ("insertCells", "right"),
+    ] {
+        each_line().for_each(|theirs| check_pushed_cells(action, shift, theirs));
+    }
+}
+
+/// My sort brought "Done" into the range, so its row is locked now. It wasn't before.
+#[test]
+fn a_sort_that_locked_a_row_can_be_undone() {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!A1:A2", r#"[["Blue"],["Done"]]"#);
+    protect(
+        &mut workbook,
+        r#"{"id":"r1","areas":["B1"],"lockedWhen":"=$A1=\"Done\""}"#,
+    );
+    make(&mut workbook, SORT_DOWN);
+    assert_eq!(shown(&workbook), ["Done", "", "Blue", ""]);
+
+    let undone = workbook.undo(&UndoOptions::default());
+
+    assert_eq!(undone.status, EditStatus::Changed, "{undone:?}");
+    assert_eq!(shown(&workbook), ["Blue", "", "Done", ""]);
+}
+
+/// The sheet lets rows be inserted and not deleted. The undo takes back what was allowed.
+#[test]
+fn an_inserted_row_can_go_again_where_no_row_may_be_deleted() {
+    let mut workbook = empty();
+    let protection = sheetwrite_document::from_json(r#"{"allowsInsertingRows":true}"#).unwrap();
+    let of_sheet = DocumentChanges {
+        settings: vec![(
+            SheetId::new("s1").unwrap(),
+            SettingsChange::Protection(Some(protection)),
+        )],
+        ..DocumentChanges::default()
+    };
+    workbook
+        .make_confirmed(vec![Change::Document(of_sheet)])
+        .unwrap();
+    make(&mut workbook, INSERT_ROW_1);
+
+    let undone = workbook.undo(&UndoOptions::default());
+
+    assert_eq!(undone.status, EditStatus::Changed, "{undone:?}");
+}
+
+/// No row moves, but the table remembers the keys.
+#[test]
+fn sorting_a_sorted_table_can_be_undone() {
+    let mut workbook = with_table();
+    write(&mut workbook, "Data!A2:B3", "[[2,0],[1,0]]");
+    make(&mut workbook, &SORT_DOWN.replace("A1:B2", "A2:B3"));
+
+    let undone = workbook.undo(&UndoOptions::default());
+
+    assert_eq!(undone.status, EditStatus::Changed, "{undone:?}");
+}
+
 fn insert_row_with(workbook: &mut Workbook, options: &EditOptions) {
     let edits = edits_from_json(&format!("[{INSERT_ROW_1}]")).unwrap();
     let result = workbook.edit(edits, options);
@@ -354,10 +667,14 @@ fn moves_are_undone_and_redone_with_what_they_took_away() {
         INSERT_ROW_1,
         r#"{"action":"deleteCells","target":"Data!1:1"}"#,
         r#"{"action":"moveCells","source":"Data!A2","startCell":"Data!B1"}"#,
-        r#"{"action":"sortRows","target":"Data!A1:B2","keys":[{"column":"A","by":{"value":{"isCaseSensitive":false}},"isDescending":true}]}"#,
+        SORT_DOWN,
     ] {
         let mut workbook = empty();
-        write(&mut workbook, "Data!A1:B2", r#"[[1,"=A2+1"],[2,"x"]]"#);
+        write(
+            &mut workbook,
+            "Data!A1:B2",
+            r#"[[1,{"formula":"=A2+1"}],[2,"x"]]"#,
+        );
         let before = shown(&workbook);
         make(&mut workbook, edit);
         let after = shown(&workbook);
@@ -375,14 +692,17 @@ fn moves_are_undone_and_redone_with_what_they_took_away() {
 fn an_undo_that_moves_cells_asks_the_locks_too() {
     let mut workbook = empty();
     write(&mut workbook, "Data!A1", "[[1]]");
-    make(&mut workbook, INSERT_ROW_1);
-    protect(&mut workbook, r#"{"id":"r1","areas":["A1:B1"]}"#);
+    make(
+        &mut workbook,
+        r#"{"action":"moveCells","source":"Data!A1","startCell":"Data!B1"}"#,
+    );
+    protect(&mut workbook, r#"{"id":"r1","areas":["B1"]}"#);
 
     let refused = workbook.undo(&skipping());
 
     assert_eq!(refused.status, EditStatus::Refused);
     assert_eq!(codes(&refused), [ProblemCode::Protected]);
-    assert_eq!(shown(&workbook), ["", "", "1", ""]);
+    assert_eq!(shown(&workbook), ["", "1", "", ""]);
 }
 
 #[test]

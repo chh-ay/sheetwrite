@@ -5,8 +5,9 @@ use sheetwrite_base::{Area, LineShift, Shift};
 use super::moves::{cut_problems, shift_problems, sort_problems};
 use super::AllowedChange;
 use crate::block_area::cells_of_lines;
+use crate::cell_block::{BlockCell, CellOffset};
 use crate::change::after_earlier_lines::AfterEarlier;
-use crate::change::{Change, ChangeRefusal, NoRoom, WrittenCells};
+use crate::change::{on_sheet, Change, ChangeRefusal, NoRoom, WrittenCells};
 use crate::edits::apply::Permissions;
 use crate::edits::closed_cells::{refused_content, refused_formats};
 use crate::edits::open_cells::open_cells;
@@ -15,6 +16,7 @@ use crate::edits::target::Target;
 use crate::edits::workbook::{CalculatedCells, EditedSheet, EditedWorkbook, UndoableWorkbook};
 use crate::ids::SheetId;
 use crate::moved_cells::MadeBy;
+use crate::object::change::ObjectKey;
 use crate::object_type::ObjectType;
 use crate::problem::Problem;
 use crate::sheet_area::SheetArea;
@@ -68,12 +70,23 @@ impl AllowedChange {
     /// what the move took away, so nothing else is asked.
     pub(in crate::edits) fn undo_move(
         part: &[Change],
-        workbook: &impl UndoableWorkbook,
+        workbook: &mut impl UndoableWorkbook,
         given: &Permissions,
     ) -> Result<Vec<Self>, NotUndone> {
         let mut problems = Vec::new();
         for change in part {
-            problems.extend(move_problems(change, workbook, given)?);
+            let closed = move_problems(change, workbook, given)?;
+            // As for cells: a row that the sort itself has closed may be opened again.
+            let is_opened = !closed.is_empty()
+                && matches!(change, Change::Permute(_))
+                && workbook
+                    .on_trial(std::slice::from_ref(change), |tried| {
+                        move_problems(change, tried, given)
+                    })??
+                    .is_empty();
+            if !is_opened {
+                problems.extend(closed);
+            }
         }
 
         if problems.is_empty() {
@@ -135,7 +148,7 @@ fn move_problems(
     Ok(match change {
         Change::Shift { sheet, shift } => {
             let on_sheet = sheet_with_id(workbook, sheet)?;
-            shift_problems(&on_sheet, *shift, workbook, given)
+            shift_problems(&on_sheet, *shift, MadeBy::Undo, workbook, given)
         }
         Change::CutToSheet {
             source,
@@ -226,7 +239,7 @@ fn closed_of(
         filled_by_pivots: Vec::new(),
         problems: Vec::new(),
     };
-    let Some(WrittenCells { sheet_id, areas }) = asked_cells(change)? else {
+    let Some(WrittenCells { sheet_id, areas }) = asked_cells(change, workbook) else {
         return Ok(found);
     };
 
@@ -267,21 +280,56 @@ fn filled_by_pivots(target: &Target<'_>, workbook: &dyn EditedWorkbook) -> Vec<R
     refused.collect()
 }
 
-/// `None` for a change that no lock stops: the marks of spills say what the sheet shows
-/// already. Other objects are refused until their edits say what an undo has to ask.
-fn asked_cells(change: &Change) -> Result<Option<WrittenCells<'_>>, ChangeRefusal> {
-    if let Change::Document(changes) = change {
-        let mut keys = changes.objects.iter().map(|(key, _)| key);
-        if changes.tabs.is_empty()
-            && changes.settings.is_empty()
-            && keys.all(|key| key.object_type == ObjectType::SpillHolder)
-        {
-            return Ok(None);
-        }
+/// Not a formula that gets another text because its references moved: the edit didn't ask
+/// for those cells either.
+fn asked_cells<'c>(
+    change: &'c Change,
+    workbook: &impl UndoableWorkbook,
+) -> Option<WrittenCells<'c>> {
+    let mut written = change.written_cells()?;
+    if let Change::ScatteredCells {
+        sheet: sheet_id,
+        cells,
+    } = change
+    {
+        let content = cells.block().content();
+        let places = (0..).zip(cells.places());
+        let asked = places.filter(|&(row, &at)| {
+            let offset = CellOffset { row, column: 0 };
+            let after = content.and_then(|own| own.cell(offset));
+            !matches!(after, Some(BlockCell::Formula(_))) || !workbook.has_formula(sheet_id, at)
+        });
+        written.areas = asked.map(|(_, &at)| Area::new(at, at)).collect();
     }
 
-    let written = change.written_cells();
-    written.map(Some).ok_or(ChangeRefusal::NotMadeHere)
+    Some(written)
+}
+
+/// The table remembers other keys of a sort, also when no row changes its place.
+pub(in crate::edits) fn changes_table(change: &Change) -> bool {
+    let Change::Document(own) = change else {
+        return false;
+    };
+    let mut objects = own.objects.iter();
+    objects.any(|(key, _)| key.object_type == ObjectType::Table)
+}
+
+/// Objects that nothing says yet what an undo has to ask for. Beside a move they belong to
+/// it. Alone, a step has the marks of spills, which say what the sheet shows already, and
+/// the keys that a table remembers of a sort.
+pub(in crate::edits) fn has_unknown_objects(changes: &[Change]) -> bool {
+    !changes.iter().any(Change::moves_cells)
+        && changes.iter().any(|change| {
+            let Change::Document(own) = change else {
+                return false;
+            };
+            let is_known = |key: &ObjectKey| {
+                matches!(key.object_type, ObjectType::SpillHolder | ObjectType::Table)
+            };
+            !own.tabs.is_empty()
+                || !own.settings.is_empty()
+                || !own.objects.iter().all(|(key, _)| is_known(key))
+        })
 }
 
 /// For each change, the cells that both lists close.
@@ -331,8 +379,8 @@ fn without(changes: &[Change], left_out: &[Vec<Area>]) -> Result<Vec<Change>, Ch
     Ok(left)
 }
 
-/// How many changes are judged together: a move with all that it brings back, or cells up
-/// to the next move.
+/// How many changes are judged together: a move with what belongs to it, or cells up to the
+/// next move.
 pub(in crate::edits) fn count_of_first_part(changes: &[Change]) -> usize {
     match changes.first() {
         Some(moved) if moved.moves_cells() => {
@@ -343,20 +391,17 @@ pub(in crate::edits) fn count_of_first_part(changes: &[Change]) -> usize {
     }
 }
 
-/// Whether `next` brings back what `moved` took away: formulas that lost a reference,
-/// objects, or cells where the move makes room.
+/// Whether `next` brings back what `moved` took away: objects, or cells where the move makes
+/// room. A sort takes nothing away.
 fn comes_with(moved: &Change, next: &Change) -> bool {
     match next {
-        Change::ScatteredCells { .. } | Change::Document(_) => true,
+        Change::Document(_) => true,
         Change::Cells { .. } | Change::ClearCells(_) | Change::Styles { .. } => {
-            let mut room = moved.moved_areas();
-            if let Change::Shift {
-                sheet,
-                shift: Shift::Lines(edit),
-            } = moved
-            {
-                room.extend(inserted_cells(sheet, *edit));
+            if matches!(moved, Change::Permute(_)) {
+                return false;
             }
+            let mut room = moved.moved_areas();
+            room.extend(inserted_cells(moved));
 
             let written = next.touched_areas();
             written.iter().all(|cells| {
@@ -364,16 +409,20 @@ fn comes_with(moved: &Change, next: &Change) -> bool {
                 own.any(|area| area.area.covers(cells.area))
             })
         }
-        Change::Shift { .. } | Change::CutToSheet { .. } | Change::Permute(_) => false,
+        Change::ScatteredCells { .. }
+        | Change::Shift { .. }
+        | Change::CutToSheet { .. }
+        | Change::Permute(_) => false,
     }
 }
 
-fn inserted_cells(sheet: &SheetId, edit: LineShift) -> Option<SheetArea> {
-    let LineShift::Insert(lines) = edit else {
+fn inserted_cells(moved: &Change) -> Option<SheetArea> {
+    let Change::Shift {
+        sheet,
+        shift: Shift::Lines(LineShift::Insert(lines)),
+    } = moved
+    else {
         return None;
     };
-    Some(SheetArea {
-        sheet_id: sheet.clone(),
-        area: cells_of_lines(lines)?,
-    })
+    Some(on_sheet(sheet, cells_of_lines(*lines)?))
 }

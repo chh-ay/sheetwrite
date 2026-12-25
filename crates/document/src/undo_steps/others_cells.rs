@@ -2,7 +2,9 @@
 
 use sheetwrite_base::{Area, CellPos, LineShift};
 
+use crate::change::on_sheet;
 use crate::ids::SheetId;
+use crate::sheet_area::SheetArea;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OthersCells(pub(super) Vec<AreasOnSheet>);
@@ -34,6 +36,15 @@ impl OthersCells {
     pub fn on_sheet<'c>(&'c self, sheet: &'c SheetId) -> impl Iterator<Item = Area> + 'c {
         let own = self.0.iter().filter(move |(own, _)| own == sheet);
         own.flat_map(|(_, areas)| areas.iter())
+    }
+
+    /// Sheet by sheet.
+    pub(crate) fn areas(&self) -> Vec<SheetArea> {
+        let on_sheets = self.sheets().flat_map(|sheet| {
+            let areas = self.on_sheet(sheet);
+            areas.map(|area| on_sheet(sheet, area))
+        });
+        on_sheets.collect()
     }
 
     pub(crate) fn add(&mut self, sheet: SheetId, area: Area) {

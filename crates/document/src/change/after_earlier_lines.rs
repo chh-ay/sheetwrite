@@ -5,7 +5,7 @@
 //! it to another place: a sort, a cut or a write that came before leaves it as it is.
 
 use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::{Area, Axis, CellPos, Cut, LineMove, LineShift, Lines, Shift};
+use sheetwrite_base::{Area, Axis, CellPos, Cut, LineMove, LineShift, Lines, PartShift, Shift};
 
 use super::left_cells::LeftCells;
 use super::row_sort::RowSort;
@@ -84,12 +84,11 @@ impl Change {
                 cut,
             } => Ok(earlier.cut(source, target, *cut)),
             Self::Permute(sort) => Ok(earlier.sort(sort)),
-            Self::Document(changes) => Ok(earlier.document(changes)),
-            // The engine doesn't make one yet.
             Self::Shift {
-                shift: Shift::Part(_),
-                ..
-            } => Ok(AfterEarlier::NoLongerFits),
+                sheet,
+                shift: Shift::Part(part),
+            } => Ok(earlier.push(sheet, *part)),
+            Self::Document(changes) => Ok(earlier.document(changes)),
         }
     }
 }
@@ -143,10 +142,7 @@ impl EarlierLines<'_> {
     }
 
     fn lines(&self, sheet: &SheetId, shift: LineShift) -> AfterEarlier {
-        let on_sheet = |edit| Change::Shift {
-            sheet: sheet.clone(),
-            shift: Shift::Lines(edit),
-        };
+        let on_sheet = |edit| on_sheet(sheet, Shift::Lines(edit));
         if !self.is_on(sheet) || self.edit.axis() != shift.axis() {
             return AfterEarlier::whole(Some(on_sheet(shift)));
         }
@@ -186,6 +182,49 @@ impl EarlierLines<'_> {
                 )
             }
         }
+    }
+
+    /// Lines that come or go among the pushed cells would tear them from the cells beside
+    /// them, so nothing says any more where what comes back belongs.
+    fn push(&self, sheet: &SheetId, part: PartShift) -> AfterEarlier {
+        if !self.is_on(sheet) {
+            return AfterEarlier::whole(Some(on_sheet(sheet, Shift::Part(part))));
+        }
+
+        let (shift, across) = (part.shift(), part.across());
+        let left = if self.edit.axis() == across.axis() {
+            match joined(self.runs(across)).as_slice() {
+                [together] if together.count() == across.count() => {
+                    PartShift::new(shift, *together)
+                }
+                _ => None,
+            }
+        } else {
+            let pushed_from = match shift {
+                LineShift::Insert(lines) | LineShift::Remove(lines) => lines.first(),
+                LineShift::Move(moved) => moved.from().first().min(moved.landing().first()),
+            };
+            let is_before = match self.edit {
+                LineShift::Insert(lines) => lines.first() <= pushed_from,
+                LineShift::Remove(lines) => lines.last() < pushed_from,
+                LineShift::Move(moved) => {
+                    moved.from().last() < pushed_from && moved.landing().last() < pushed_from
+                }
+            };
+            let after = is_before.then(|| self.lines(sheet, shift));
+            match after {
+                Some(AfterEarlier::Left { changes, .. }) => match changes.as_slice() {
+                    [Change::Shift {
+                        shift: Shift::Lines(left),
+                        ..
+                    }] => PartShift::new(*left, across),
+                    _ => None,
+                },
+                Some(AfterEarlier::NoLongerFits) | None => None,
+            }
+        };
+
+        AfterEarlier::whole(left.map(|part| on_sheet(sheet, Shift::Part(part))))
     }
 
     /// Where new lines go that were put before `line`. The next line that is left takes
@@ -350,6 +389,13 @@ fn joined(runs: Vec<Run>) -> Vec<Lines> {
         }
     }
     all
+}
+
+fn on_sheet(sheet: &SheetId, shift: Shift) -> Change {
+    Change::Shift {
+        sheet: sheet.clone(),
+        shift,
+    }
 }
 
 /// The line, as numbered before the move, that the moved lines are put before.

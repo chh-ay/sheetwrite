@@ -5,12 +5,14 @@ use sheetwrite_base::{Area, Cut, LineShift, Shift};
 use crate::address::A1Reference;
 use crate::block_area::cells_not_left_alone;
 use crate::change::{on_sheet, Change, ChangeRefusal, NoRoom};
-use crate::edits::allowed_change::{count_of_first_part, AllowedChange, NotUndone, UndoneCells};
+use crate::edits::allowed_change::{
+    changes_table, count_of_first_part, has_unknown_objects, AllowedChange, NotUndone, UndoneCells,
+};
 use crate::edits::apply::{changed_since, OnRefusedCell, Permissions};
 use crate::edits::plan::PlannedList;
-use crate::edits::problems::{change_problem, changed_by_other};
+use crate::edits::problems::{change_problem, changed_by_other, torn_by_other};
 use crate::edits::result::{EditResult, NewPlace};
-use crate::edits::workbook::{UndoList, UndoableWorkbook};
+use crate::edits::workbook::{EditedSheet, UndoList, UndoableWorkbook};
 use crate::ids::SheetId;
 use crate::problem::Problem;
 use crate::record::record;
@@ -121,11 +123,18 @@ fn make_left_of(
     let (changes, others) = match left {
         LeftOfStep::Changes { changes, others } => (changes, others),
         LeftOfStep::HeldBy(cells) => {
-            list.refuse_all(problems_of_others(&[cells], workbook));
+            list.refuse_all(problems_of(&[cells], workbook, changed_by_other));
+            return Err(NotMade::Closed(StepAfter::Dropped));
+        }
+        LeftOfStep::Torn(cells) => {
+            list.refuse_all(problems_of(&cells, workbook, torn_by_other));
             return Err(NotMade::Closed(StepAfter::Dropped));
         }
     };
-    let warnings = problems_of_others(&others, workbook).into_iter();
+    if has_unknown_objects(&changes) {
+        return Err(ChangeRefusal::NotMadeHere.into());
+    }
+    let warnings = problems_of(&others, workbook, changed_by_other).into_iter();
     list.problems.extend(warnings.map(Problem::as_warning));
 
     let is_whole = changes.iter().any(Change::moves_cells);
@@ -168,6 +177,9 @@ fn make_left_of(
             }));
         }
 
+        if allowed.iter().any(|one| changes_table(one.change())) {
+            list.add_moves([]);
+        }
         let written = allowed.iter().flat_map(|one| one.change().touched_areas());
         list.written_cells
             .extend(written.map(|cells| reference(&cells, workbook)));
@@ -192,12 +204,16 @@ const fn can_work_later(refusal: &ChangeRefusal) -> bool {
 }
 
 /// One problem for each sheet, so that a table that somebody filled is one of them.
-fn problems_of_others(others: &[SheetArea], workbook: &impl UndoableWorkbook) -> Vec<Problem> {
-    let by_sheet = others.chunk_by(|one, next| one.sheet_id == next.sheet_id);
+fn problems_of(
+    cells: &[SheetArea],
+    workbook: &impl UndoableWorkbook,
+    problem: impl Fn(&EditedSheet, &[Area]) -> Option<Problem>,
+) -> Vec<Problem> {
+    let by_sheet = cells.chunk_by(|one, next| one.sheet_id == next.sheet_id);
     let problems = by_sheet.filter_map(|on_sheet| {
         let sheet = workbook.sheet_with_id(&on_sheet.first()?.sheet_id)?;
         let areas: Vec<_> = on_sheet.iter().map(|cells| cells.area).collect();
-        changed_by_other(&sheet, &areas)
+        problem(&sheet, &areas)
     });
     problems.collect()
 }

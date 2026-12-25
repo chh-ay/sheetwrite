@@ -306,6 +306,8 @@ pub trait EditableWorkbook: EditedWorkbook {
 pub trait UndoableWorkbook: EditableWorkbook {
     fn sheet_with_id(&self, sheet_id: &SheetId) -> Option<EditedSheet>;
 
+    fn has_formula(&self, sheet_id: &SheetId, at: CellPos) -> bool;
+
     /// Makes changes after those of earlier calls, asks, and takes them back. Nobody has
     /// asked their locks.
     ///

@@ -263,40 +263,48 @@ pub enum ChangeRefusal {
 /// The reverse change, then objects and cells: each is written in terms of the
 /// ones before it.
 #[derive(Clone, Debug, Default)]
-pub struct Undo(Vec<Change>);
+pub struct Undo {
+    changes: Vec<Change>,
+    /// Every new edit asks it of all steps.
+    byte_length: usize,
+}
 
 impl Undo {
     #[must_use]
-    pub const fn new(changes: Vec<Change>) -> Self {
-        Self(changes)
+    pub fn new(changes: Vec<Change>) -> Self {
+        let byte_length = changes.iter().map(Change::byte_length).sum();
+        Self {
+            changes,
+            byte_length,
+        }
     }
 
     #[must_use]
     pub fn changes(&self) -> &[Change] {
-        &self.0
+        &self.changes
     }
 
     /// About the memory that it takes.
     #[must_use]
-    pub fn byte_length(&self) -> usize {
-        self.0.iter().map(Change::byte_length).sum()
+    pub const fn byte_length(&self) -> usize {
+        self.byte_length
     }
 
     /// Somebody else has changed this object since.
     pub(crate) fn leave_out(&mut self, key: &ObjectKey) {
-        for change in &mut self.0 {
+        for change in &mut self.changes {
             if let Change::Document(changes) = change {
                 changes.objects.remove(key);
             }
         }
-        self.0.retain(|change| {
+        self.changes.retain(|change| {
             !matches!(change, Change::Document(changes) if *changes == DocumentChanges::default())
         });
     }
 
     #[must_use]
     pub fn into_changes(self) -> Vec<Change> {
-        self.0
+        self.changes
     }
 }
 
