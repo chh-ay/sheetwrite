@@ -54,7 +54,7 @@ fn cells_come_and_go_and_move_with_the_formulas_that_read_them() {
         ),
         (
             r#"{"action":"insertCells","target":"Data!A2","shift":"down"}"#,
-            changed(&["Data!A2:A11 to Data!A3:A12"]),
+            changed(&["Data!A2:A12 to Data!A3:A13"]),
             "=A5",
             "1 _ 2 3 4 5",
         ),
@@ -127,11 +127,67 @@ fn cells_come_and_go_and_move_with_the_formulas_that_read_them() {
         assert_eq!(store.formula_source(0, 0, 7).unwrap(), "=A4", "undo {edit}");
         assert_eq!(store.get_cell(0, 4, 0).num().to_bits(), 5.0f64.to_bits());
     }
+}
 
-    // Nothing is left to push below the last row.
-    let last_cell = r#"[{"action":"insertCells","target":"Data!A12","shift":"down"}]"#;
-    let result = apply(&mut numbered(), last_cell).0;
-    assert_eq!(result.status, EditStatus::Unchanged);
+/// The sheet stores 12 rows and 8 columns.
+#[test]
+fn moves_past_the_stored_cells_take_everything_along() {
+    for (edit, formula) in [
+        (
+            r#"{"action":"insertCells","target":"Data!H3","shift":"down"}"#,
+            "=A5000",
+        ),
+        (
+            r#"{"action":"insertCells","target":"Data!A2,A4","shift":"down"}"#,
+            "=A5002",
+        ),
+        (
+            r#"{"action":"insertCells","target":"Data!A4000","shift":"down"}"#,
+            "=A5001",
+        ),
+        (
+            r#"{"action":"insertCells","target":"Data!4000:4001"}"#,
+            "=A5002",
+        ),
+        (
+            r#"{"action":"insertCells","target":"Data!A5000:B5000","shift":"right"}"#,
+            "=C5000",
+        ),
+        (
+            r#"{"action":"deleteCells","target":"Data!A12:A20","shift":"up"}"#,
+            "=A4991",
+        ),
+        (
+            r#"{"action":"deleteCells","target":"Data!10:4000"}"#,
+            "=A1009",
+        ),
+        (
+            r#"{"action":"moveCells","source":"Data!A1:A12","startCell":"Data!A5001"}"#,
+            "=A5000",
+        ),
+        (
+            r#"{"action":"moveCells","source":"Data!A5000","startCell":"Data!J20"}"#,
+            "=J20",
+        ),
+    ] {
+        let mut store = numbered();
+        store.begin_mutation();
+        store.set_formula(0, 0, 6, "=A5000", 0);
+        store.set_number(0, 11, 0, 12.0, 0);
+        store.commit_sources();
+        put(
+            &mut store,
+            &[("note", r#"{"id":"n1","cell":"H12","text":"last"}"#)],
+        );
+        let before = whole_store(&store);
+
+        let (result, made) = apply(&mut store, &format!("[{edit}]"));
+        assert_eq!(codes(&result), [], "{edit}");
+        assert_eq!(store.formula_source(0, 0, 6).unwrap(), formula, "{edit}");
+        store.make_undo(&made.unwrap().changes.undo).unwrap();
+        // The first line counts the edits, and an undo is one.
+        assert_eq!(whole_store(&store)[1..], before[1..], "undo {edit}");
+    }
 }
 
 #[test]
@@ -292,9 +348,7 @@ fn an_insert_of_several_areas_loses_nothing() {
             (status, whole_store(&store))
         });
         assert_eq!(at_once, separate, "{places:?}");
-        // Four rows are free behind the 9 in A8, and an insert at A9 doesn't push it.
-        let has_room = places.iter().filter(|place| *place != "A9").count() <= 4;
-        assert_eq!(at_once.0 == EditStatus::Changed, has_room, "{places:?}");
+        assert_eq!(at_once.0, EditStatus::Changed, "{places:?}");
     }
 }
 
@@ -330,6 +384,13 @@ fn on_a_sheet_of_full_size_only_blank_rows_fall_off_the_end() {
         "Data!A1048575:B1048576".to_owned(),
     )];
     assert_eq!(codes(&apply(&mut filled, insert).0), refused);
+    let part = r#"[{"action":"insertCells","target":"Data!A9","shift":"down"}]"#;
+    let refused = [(ProblemCode::OutsideSheet, "Data!A1048576".to_owned())];
+    assert_eq!(codes(&apply(&mut filled, part).0), refused);
+    // Nothing is left to push below the last row.
+    let last_cell = r#"[{"action":"insertCells","target":"Data!A1048576","shift":"down"}]"#;
+    let unchanged = apply(&mut full(None), last_cell).0;
+    assert_eq!(unchanged.status, EditStatus::Unchanged);
 
     let mut unloaded = CellStore::new();
     let sheet = unloaded.new_paged_sheet(2, rows, 0, 1 << 20, 0).unwrap();
@@ -351,21 +412,6 @@ fn moves_that_cannot_be_made_say_why_and_change_nothing() {
             r#"{"action":"insertCells","target":"Data!3:3","shift":"right"}"#,
             ProblemCode::InvalidEdit,
         ),
-        // Each push alone has room, both together don't.
-        (
-            r#"{"action":"insertCells","target":"Data!B2,B4","shift":"down"}"#,
-            ProblemCode::OutsideSheet,
-        ),
-        // The note in H12 would leave the sheet.
-        (
-            r#"{"action":"insertCells","target":"Data!H3","shift":"down"}"#,
-            ProblemCode::OutsideSheet,
-        ),
-        // As would the sparkline in G12.
-        (
-            r#"{"action":"insertCells","target":"Data!G3","shift":"down"}"#,
-            ProblemCode::OutsideSheet,
-        ),
         (
             r#"{"action":"insertCells","target":"Data!C5","shift":"right"}"#,
             ProblemCode::SplitsMerge,
@@ -375,7 +421,7 @@ fn moves_that_cannot_be_made_say_why_and_change_nothing() {
             ProblemCode::InvalidEdit,
         ),
         (
-            r#"{"action":"moveCells","source":"Data!A1:A3","startCell":"Data!A11"}"#,
+            r#"{"action":"moveCells","source":"Data!A1:A3","startCell":"Data!A1048575"}"#,
             ProblemCode::OutsideSheet,
         ),
         (

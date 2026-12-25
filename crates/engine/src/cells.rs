@@ -587,9 +587,13 @@ impl CellStorage {
         }
     }
 
-    /// The source kind and payload with one paged lookup; `None` while unloaded.
+    /// The source kind and payload with one paged lookup; `None` while unloaded. Past the
+    /// stored end every cell is blank.
     #[inline]
     pub(crate) fn loaded_source_at(&self, row: usize, column: usize) -> Option<(u8, u64)> {
+        if !self.contains_cell(row, column) {
+            return Some((KIND_EMPTY, 0));
+        }
         if let Some(paged) = &self.paged {
             let PagedCell {
                 kind,

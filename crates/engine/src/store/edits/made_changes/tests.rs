@@ -371,6 +371,20 @@ fn a_sheet_grows_for_a_write_and_shows_the_same_when_it_is_taken_back() {
     assert_eq!(shown(&store), after);
 }
 
+/// Somebody whose sheet stores more rows can send such a clear.
+#[test]
+fn a_clear_past_the_stored_cells_is_undone() {
+    let mut store = store(None);
+    store.set_number(0, ROWS - 1, 0, 7.0, 0);
+    let before = seen(&store);
+
+    let clear = Change::ClearCells(area((ROWS - 1, 0), (ROWS, 0)));
+    let undo = store.make_confirmed(&[clear]).unwrap().undo;
+    assert_ne!(seen(&store), before);
+    take_back(&mut store, &undo);
+    assert_eq!(seen(&store), before);
+}
+
 /// Such as after a write over cells that nobody has scrolled to.
 #[test]
 fn cells_that_were_not_loaded_are_not_loaded_after_the_undo() {

@@ -152,15 +152,20 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         self.read(|store| {
             let handle = store.sheet_called(typed_name)?;
             let cells = &store.sheets.get(handle.index())?.cells;
-
-            EditedSheet::new(
+            let sheet = EditedSheet::new(
                 store.tabs.id(handle)?.clone(),
                 store.tabs.names()[handle].clone(),
                 BlockSize::new(
                     u32_from_usize(cells.row_count()),
                     u32_from_usize(cells.n_cols()),
                 )?,
-            )
+            )?;
+
+            Some(if cells.is_datasource_paged() {
+                sheet.of_fixed_size()
+            } else {
+                sheet
+            })
         })
     }
 

@@ -483,7 +483,7 @@ impl Planner<'_> {
     }
 
     fn check_size(&mut self, target: &Target<'_>) -> Result<(), Refusal> {
-        let all = target.sheet.cells;
+        let all = target.sheet.whole;
         if !all.covers(target.area) {
             let reference = target.reference(target.area);
             let last_cell = A1Reference::new(None, Area::new(all.last(), all.last()));
@@ -704,13 +704,13 @@ fn area_for_block(address: &A1Reference, size: BlockSize) -> Result<Area, Refusa
     }
 }
 
-/// Excel's way to write to a whole column or row: `B:B` ends where the sheet
-/// ends. A column that the sheet doesn't have stays an error.
-fn without_unused_lines(area: Area, whole_sheet: Area) -> Area {
+/// Excel's way to write to a whole column or row: `B:B` ends with the last row that
+/// the sheet stores.
+fn without_unused_lines(area: Area, stored: Area) -> Area {
     let used = [Axis::Row, Axis::Column].into_iter().filter_map(|axis| {
         let lines = area.lines(axis);
         let is_whole = lines.count() == axis.length();
-        is_whole.then(|| whole_sheet.lines(axis))
+        is_whole.then(|| stored.lines(axis))
     });
 
     used.fold(area, Area::with_lines)

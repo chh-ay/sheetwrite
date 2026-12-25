@@ -144,7 +144,7 @@ impl Planner<'_> {
     fn shift_part(&mut self, target: &Target<'_>, part: PartShift) -> Result<(), Refusal> {
         self.check_size(target)?;
         let axis = part.shift().axis();
-        let last = target.sheet.cells.lines(axis).last();
+        let last = target.sheet.cells_for(part).lines(axis).last();
         let from_here = Lines::between(axis, target.area.lines(axis).first(), last)
             .ok_or_else(|| not_possible(EditAction::MoveCells))?;
         self.check_loaded(

@@ -204,14 +204,15 @@ fn push_problems(
     given: &Permissions,
 ) -> Vec<Problem> {
     // Behind the end of the sheet there is nothing to push.
-    let pushed = cells_not_left_alone(sheet.cells, part);
+    let cells = sheet.cells_for(part);
+    let pushed = cells_not_left_alone(cells, part);
     let held = pushed.into_iter().flat_map(|area| {
         let target = Target { sheet, area };
         let closed = closed_problems(&target, workbook, given).into_iter();
         closed.chain(pivot_problem(&target, workbook))
     });
 
-    let lost = cells_pushed_off(sheet.cells, part)
+    let lost = cells_pushed_off(cells, part)
         .and_then(|area| lost_cells(&Target { sheet, area }, workbook));
 
     let on_sheet = refused_on_sheet(sheet, SheetAction::PushCells, workbook);

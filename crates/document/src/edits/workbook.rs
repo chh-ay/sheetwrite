@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use sheetwrite_base::{Area, CellError, CellPos, Col, Lines, Row};
+use sheetwrite_base::{Area, Axis, CellError, CellPos, Col, LineShift, Lines, PartShift, Row};
 
 use crate::cell_block::{BlockSize, CellBlock};
 use crate::change::ChangeRefusal;
@@ -25,7 +25,10 @@ pub struct EditedSheet {
     pub sheet_id: SheetId,
     /// As its tab shows it.
     pub name: String,
-    /// From A1 to its last cell.
+    /// All cells that it can have: Excel's, or those of its data source.
+    pub whole: Area,
+    /// From A1 to its last stored cell. The ones behind it are blank, and an edit there makes
+    /// the sheet larger.
     pub cells: Area,
 }
 
@@ -33,12 +36,36 @@ impl EditedSheet {
     /// `None` for a sheet larger than Excel's.
     #[must_use]
     pub fn new(sheet_id: SheetId, name: String, size: BlockSize) -> Option<Self> {
-        let cells = area_of_block(CellPos::A1, size)?;
+        let excel_size = BlockSize::new(Axis::Row.length(), Axis::Column.length())?;
         Some(Self {
             sheet_id,
             name,
-            cells,
+            whole: area_of_block(CellPos::A1, excel_size)?,
+            cells: area_of_block(CellPos::A1, size)?,
         })
+    }
+
+    /// The sheet that has only its stored cells, as one with a data source.
+    #[must_use]
+    pub fn of_fixed_size(self) -> Self {
+        Self {
+            whole: self.cells,
+            ..self
+        }
+    }
+
+    /// The stored cells, and behind them as many lines as cells that are pushed or pulled
+    /// can need.
+    pub(crate) fn cells_for(&self, part: PartShift) -> Area {
+        let axis = part.shift().axis();
+        let stored = self.cells.lines(axis).last();
+        let last = match part.shift() {
+            LineShift::Insert(lines) => stored.max(lines.last()) + lines.count(),
+            LineShift::Remove(lines) => stored.max(lines.last() + lines.count()),
+            LineShift::Move(_) => stored,
+        };
+        let end = last.min(self.whole.lines(axis).last());
+        Lines::between(axis, 0, end).map_or(self.cells, |all| self.cells.with_lines(all))
     }
 }
 

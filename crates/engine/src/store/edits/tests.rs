@@ -170,9 +170,11 @@ fn a_lock_and_a_rule_decide_with_the_cells_of_the_store() {
             write("Data!E1", r#"{"formula":"=SUM("}"#),
             vec![(ProblemCode::FormulaSyntax, "Data!E1")],
         ),
+        (write("Data!H13:I14", "1"), vec![]),
+        // Together with the first cells, the sheet can't store this one.
         (
-            write("Data!H12:H13", "1"),
-            vec![(ProblemCode::OutsideSheet, "Data!H12:H13")],
+            write("Data!XFD1048576", "1"),
+            vec![(ProblemCode::NoRoom, "")],
         ),
         (
             write("Gone!A1", "1"),
