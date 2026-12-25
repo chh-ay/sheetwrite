@@ -7,16 +7,12 @@ use std::rc::Rc;
 use rustc_hash::FxHashMap;
 use sheetwrite_document as document;
 
-use crate::cells::payload_num;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::data_model::{BLANK_KEY, KEY_ERROR, NO_MATCH};
-use crate::eval::settled_cell_value;
-use crate::formula_slots::FormulaStore;
-use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
-use crate::store::model_rows::ModelRows;
+use crate::store::model_rows::{ColumnCells, ModelRows};
 use crate::store::stored_tables::StoredColumn;
-use crate::types::{FormulaError, StringStorage, Value, KIND_NUMBER};
+use crate::types::{FormulaError, Value};
 
 pub(crate) type TableIndex = u32;
 
@@ -142,7 +138,7 @@ struct RouteKey {
 }
 
 fn model_tables(rows: &ModelRows<'_>) -> Vec<ModelTable> {
-    let workbook_tables = rows.tables.iter().map(|(_, table)| {
+    let workbook_tables = rows.tables().map(|table| {
         let first_row = table.row_start + u32::from(table.header_row);
         let end = table.row_end + 1 - u32::from(table.totals_row);
         ModelTable {
@@ -165,7 +161,7 @@ fn model_tables(rows: &ModelRows<'_>) -> Vec<ModelTable> {
         }
     });
     let stored_tables = rows
-        .stored
+        .stored_tables()
         .iter()
         .enumerate()
         .map(|(index, table)| ModelTable {
@@ -322,7 +318,7 @@ impl<'s> Model<'s> {
         self.date_columns.contains(&column)
     }
 
-    /// The blank row and rows a removed table no longer has are BLANK.
+    /// The blank row is BLANK.
     #[inline]
     pub(crate) fn value(&self, column: ColumnId, row: u32) -> Value {
         match self.column(column).source {
@@ -336,22 +332,14 @@ impl<'s> Model<'s> {
             ColumnSource::Stored {
                 table,
                 column: position,
-            } => self.stored_value(table, position, row),
+            } => self.stored_column(table, position).value(row),
             ColumnSource::Calculated(index) => self.calculated_value(index, row),
         }
     }
 
-    fn stored_column(&self, table: u32, column: u32) -> Option<&'s StoredColumn> {
-        self.rows
-            .stored
-            .get(usize_from_u32(table))?
-            .columns
-            .get(usize_from_u32(column))
-    }
-
-    fn stored_value(&self, table: u32, column: u32, row: u32) -> Value {
-        self.stored_column(table, column)
-            .map_or(Value::Blank, |found| found.value(row))
+    fn stored_column(&self, table: u32, column: u32) -> &'s StoredColumn {
+        let stored = &self.rows.stored_tables()[usize_from_u32(table)];
+        &stored.columns[usize_from_u32(column)]
     }
 
     /// This is out of line, so the reads of worksheet columns, which scans repeat for every row,
@@ -387,14 +375,8 @@ impl<'s> Model<'s> {
         first_row: u32,
         sheet_column: u32,
     ) -> ColumnCells<'s> {
-        ColumnCells {
-            sheet: &self.rows.sheets[sheet],
-            strings: self.rows.strings,
-            slots: self.rows.slots,
-            first_row: usize_from_u32(first_row),
-            column: usize_from_u32(sheet_column),
-            rows: self.table(table_index).rows,
-        }
+        let rows = self.table(table_index).rows;
+        self.rows.column_cells(sheet, sheet_column, first_row, rows)
     }
 
     /// Returns `None` for a worksheet column.
@@ -625,10 +607,9 @@ impl<'s> Model<'s> {
     }
 }
 
-/// A stored table's column is `None` once the store no longer has it.
 pub(crate) enum ColumnRead<'s> {
     Sheet(ColumnCells<'s>),
-    Stored(Option<&'s StoredColumn>),
+    Stored(&'s StoredColumn),
     Calculated(Rc<[Value]>),
 }
 
@@ -637,7 +618,7 @@ impl ColumnRead<'_> {
     pub(crate) fn value(&self, row: u32) -> Value {
         match self {
             Self::Sheet(cells) => cells.value(row),
-            Self::Stored(column) => column.map_or(Value::Blank, |found| found.value(row)),
+            Self::Stored(column) => column.value(row),
             Self::Calculated(values) => computed_value(values, row),
         }
     }
@@ -650,53 +631,6 @@ fn computed_value(values: &[Value], row: u32) -> Value {
         .unwrap_or(Value::Blank)
 }
 
-/// Holds the sheet and offsets that a scan of the rows would otherwise look up for every row.
-pub(crate) struct ColumnCells<'s> {
-    sheet: &'s SheetData,
-    strings: &'s StringStorage,
-    slots: &'s FormulaStore,
-    first_row: usize,
-    column: usize,
-    /// Rows past these read as BLANK.
-    rows: u32,
-}
-
 pub(crate) fn repeated(value: Value, rows: u32) -> Rc<[Value]> {
     (0..rows).map(|_| value.clone()).collect()
-}
-
-impl ColumnCells<'_> {
-    /// Reads a literal number from its payload without building a value; `None` for every other
-    /// cell, which [`ColumnCells::value`] reads. This is always inlined: a fold calls it for every
-    /// row, and the evaluator's second instance (for calculated columns) would otherwise leave it a
-    /// call.
-    #[inline(always)]
-    pub(crate) fn literal_number(&self, row: u32) -> Option<f64> {
-        if row >= self.rows {
-            return None;
-        }
-        let line = self.first_row + usize_from_u32(row);
-        if !self.sheet.cells.contains_cell(line, self.column) {
-            return None;
-        }
-        match self.sheet.cells.loaded_source_at(line, self.column) {
-            Some((KIND_NUMBER, payload)) => {
-                Some(payload_num(payload)).filter(|number| number.is_finite())
-            }
-            _ => None,
-        }
-    }
-
-    pub(crate) fn value(&self, row: u32) -> Value {
-        if row >= self.rows {
-            return Value::Blank;
-        }
-        settled_cell_value(
-            self.sheet,
-            self.strings,
-            self.first_row + usize_from_u32(row),
-            self.column,
-            self.slots,
-        )
-    }
 }

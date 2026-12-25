@@ -9,7 +9,7 @@ use super::relationships::{KeyColumn, RelationshipError, RelationshipRows};
 use super::stored_tables::StoredTable;
 use super::tabs::Tabs;
 use super::CellStore;
-use crate::cells::payload_str_id;
+use crate::cells::{payload_num, payload_str_id};
 use crate::convert::usize_from_u32;
 use crate::data_model::{KeyCell, KeyIndex};
 use crate::eval::number_format::shows_date;
@@ -18,18 +18,18 @@ use crate::formula_slots::FormulaStore;
 use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
 use crate::tables::{Table, TableSlots};
-use crate::types::{string_from_pool_ref, StringStorage, Value, KIND_STRING};
+use crate::types::{string_from_pool_ref, StringStorage, Value, KIND_NUMBER, KIND_STRING};
 
 /// It lends these parts and never the store, so whoever calculates from it can't read
 /// anything that a pivot doesn't know of.
 #[derive(Clone, Copy)]
 pub(crate) struct ModelRows<'a> {
-    pub(crate) sheets: &'a [SheetData],
-    pub(crate) strings: &'a StringStorage,
-    pub(crate) slots: &'a FormulaStore,
-    pub(crate) tables: &'a TableSlots,
-    pub(crate) stored: &'a [StoredTable],
-    pub(crate) styles: &'a StyleTable,
+    sheets: &'a [SheetData],
+    strings: &'a StringStorage,
+    slots: &'a FormulaStore,
+    tables: &'a TableSlots,
+    stored: &'a [StoredTable],
+    styles: &'a StyleTable,
     tabs: &'a Tabs,
     /// With the relationships, measures, calculated columns and date tables, and the formats of
     /// columns.
@@ -65,6 +65,41 @@ impl CellStore {
 }
 
 impl<'a> ModelRows<'a> {
+    pub(crate) fn tables(&self) -> impl Iterator<Item = &'a Table> {
+        self.tables.iter().map(|(_, table)| table)
+    }
+
+    pub(crate) const fn stored_tables(&self) -> &'a [StoredTable] {
+        self.stored
+    }
+
+    pub(crate) fn cell_value(&self, sheet: SheetHandle, row: u32, column: u32) -> Value {
+        settled_cell_value(
+            &self.sheets[sheet],
+            self.strings,
+            usize_from_u32(row),
+            usize_from_u32(column),
+            self.slots,
+        )
+    }
+
+    pub(crate) fn column_cells(
+        &self,
+        sheet: SheetHandle,
+        column: u32,
+        first_row: u32,
+        rows: u32,
+    ) -> ColumnCells<'a> {
+        ColumnCells {
+            sheet: &self.sheets[sheet],
+            strings: self.strings,
+            slots: self.slots,
+            first_row: usize_from_u32(first_row),
+            column: usize_from_u32(column),
+            rows,
+        }
+    }
+
     /// Tables are kept by slot, so this scans.
     pub(crate) fn table(&self, id: &str) -> Option<&'a Table> {
         self.tables.with_id(id).map(|(_, table)| table)
@@ -241,22 +276,12 @@ impl<'a> ModelRows<'a> {
                 first_row,
                 column: sheet_column,
                 ..
-            } => settled_cell_value(
-                &self.sheets[sheet],
-                self.strings,
-                (first_row + row) as usize,
-                sheet_column as usize,
-                self.slots,
-            ),
+            } => self.cell_value(sheet, first_row + row, sheet_column),
             KeyColumn::Stored {
                 table,
                 column: position,
                 ..
-            } => self
-                .stored
-                .get(table)
-                .and_then(|found| found.columns.get(position as usize))
-                .map_or(Value::Blank, |found| found.value(row)),
+            } => self.stored[table].columns[usize_from_u32(position)].value(row),
         }
     }
 
@@ -306,6 +331,53 @@ impl<'a> ModelRows<'a> {
             rows: keyed.many_rows,
             from: many,
         })
+    }
+}
+
+/// Holds the sheet and offsets that a scan of the rows would otherwise look up for every row.
+pub(crate) struct ColumnCells<'a> {
+    sheet: &'a SheetData,
+    strings: &'a StringStorage,
+    slots: &'a FormulaStore,
+    first_row: usize,
+    column: usize,
+    /// Rows past these read as BLANK.
+    rows: u32,
+}
+
+impl ColumnCells<'_> {
+    /// Reads a literal number from its payload without building a value; `None` for every other
+    /// cell, which [`ColumnCells::value`] reads. This is always inlined: a fold calls it for every
+    /// row, and the evaluator's second instance (for calculated columns) would otherwise leave it a
+    /// call.
+    #[inline(always)]
+    pub(crate) fn literal_number(&self, row: u32) -> Option<f64> {
+        if row >= self.rows {
+            return None;
+        }
+        let line = self.first_row + usize_from_u32(row);
+        if !self.sheet.cells.contains_cell(line, self.column) {
+            return None;
+        }
+        match self.sheet.cells.loaded_source_at(line, self.column) {
+            Some((KIND_NUMBER, payload)) => {
+                Some(payload_num(payload)).filter(|number| number.is_finite())
+            }
+            _ => None,
+        }
+    }
+
+    pub(crate) fn value(&self, row: u32) -> Value {
+        if row >= self.rows {
+            return Value::Blank;
+        }
+        settled_cell_value(
+            self.sheet,
+            self.strings,
+            self.first_row + usize_from_u32(row),
+            self.column,
+            self.slots,
+        )
     }
 }
 

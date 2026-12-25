@@ -3,9 +3,9 @@ use rustc_hash::FxHashSet;
 use super::bind::Function;
 use super::eval::count_value;
 use super::filter::{RowSet, ScanRows, ValueKey};
-use super::model::ColumnCells;
 use super::scalar::order;
 use crate::convert::f64_from_usize;
+use crate::store::model_rows::ColumnCells;
 use crate::types::{FormulaError, Value};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

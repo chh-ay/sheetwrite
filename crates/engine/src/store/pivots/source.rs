@@ -5,18 +5,15 @@ use super::changed_rows::Pending;
 use super::questions::PivotOutput;
 use super::SourceRef;
 use crate::convert::u32_from_usize;
-use crate::eval::settled_cell_value;
-use crate::formula_slots::FormulaStore;
 use crate::graph::DirtyRect;
 use crate::pivot::PivotSource;
-use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
 use crate::spill::SpillRange;
 use crate::store::model_rows::ModelRows;
 use crate::store::model_source::{model_column_items, ModelSource};
 use crate::store::CellStore;
 use crate::tables::{Table, TableColumn};
-use crate::types::{CellKey, FormulaError, StringStorage, Value};
+use crate::types::{CellKey, FormulaError, Value};
 
 /// An optional header row, then `rows` data rows from `first`, over `columns` columns from
 /// `col_start`.
@@ -117,13 +114,10 @@ impl SourceRect {
 }
 
 pub(super) struct OpenSource<'a> {
-    /// `None` for a stored table, which only a model source reads.
-    pub(super) sheet: Option<&'a SheetData>,
-    pub(super) strings: &'a StringStorage,
-    pub(super) slots: &'a FormulaStore,
+    cells: ModelRows<'a>,
     pub(super) rect: SourceRect,
     /// A table's columns are its field names.
-    pub(super) names: Option<&'a [TableColumn]>,
+    names: Option<&'a [TableColumn]>,
     pub(super) model: Option<ModelSource<'a>>,
 }
 
@@ -147,32 +141,20 @@ impl PivotSource for OpenSource<'_> {
                 .get(field)
                 .map_or(Value::Blank, |column| Value::text(column.name.as_str()));
         }
-        let (Some(sheet), Some(row)) = (self.sheet, self.rect.header) else {
+        let Some(row) = self.rect.header else {
             return Value::Blank;
         };
-        settled_cell_value(
-            sheet,
-            self.strings,
-            row as usize,
-            self.rect.col_start as usize + field,
-            self.slots,
-        )
+        let column = self.rect.col_start + u32_from_usize(field);
+        self.cells.cell_value(self.rect.sheet, row, column)
     }
 
     fn value(&self, row: usize, field: usize) -> Value {
         if let Some(model) = &self.model {
             return model.value(row, field);
         }
-        let Some(sheet) = self.sheet else {
-            return Value::Blank;
-        };
-        settled_cell_value(
-            sheet,
-            self.strings,
-            self.rect.first as usize + row,
-            self.rect.col_start as usize + field,
-            self.slots,
-        )
+        let sheet_row = self.rect.first + u32_from_usize(row);
+        let column = self.rect.col_start + u32_from_usize(field);
+        self.cells.cell_value(self.rect.sheet, sheet_row, column)
     }
 }
 
@@ -218,9 +200,7 @@ impl<'a> OpenSource<'a> {
             SourceRef::Range { .. } | SourceRef::Table(_) | SourceRef::Invalid => None,
         };
         Ok(Self {
-            sheet: rows.sheets.get(rect.sheet.index()),
-            strings: rows.strings,
-            slots: rows.slots,
+            cells: rows,
             rect,
             names,
             model,

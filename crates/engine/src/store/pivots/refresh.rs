@@ -75,8 +75,7 @@ pub(super) fn refresh_cache(
 }
 
 fn table_rects(rows: ModelRows<'_>) -> impl Iterator<Item = SourceRect> + '_ {
-    let tables = rows.tables.iter();
-    tables.map(|(_, table)| SourceRect::table(table))
+    rows.tables().map(SourceRect::table)
 }
 
 /// A measure may read any table, so a pivot with a measure value recalculates on a change in any.

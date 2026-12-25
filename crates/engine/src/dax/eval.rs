@@ -528,11 +528,7 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
         let value = match self.visible(column.table, context) {
             Ok(rows) => match self.model.column_cells(column) {
                 ColumnRead::Sheet(cells) => fold_rows(&cells, &rows, kind),
-                ColumnRead::Stored(stored) => fold_read_rows(
-                    |row| stored.map_or(Value::Blank, |found| found.value(row)),
-                    &rows,
-                    kind,
-                ),
+                ColumnRead::Stored(stored) => fold_read_rows(|row| stored.value(row), &rows, kind),
                 ColumnRead::Calculated(values) => fold_read_rows(
                     |row| {
                         values

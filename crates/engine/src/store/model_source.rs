@@ -117,10 +117,10 @@ impl<'a> ModelSource<'a> {
             .any(|field| matches!(field.column, FieldColumn::Calculated(_)));
         // A calculated column may read any table.
         let any_table = reads_calculated
-            .then(|| model.tables.iter())
+            .then(|| model.tables())
             .into_iter()
             .flatten();
-        for (_, table) in any_table {
+        for table in any_table {
             let rect = SourceRect::table(table);
             if !dependencies.contains(&rect) {
                 dependencies.push(rect);
