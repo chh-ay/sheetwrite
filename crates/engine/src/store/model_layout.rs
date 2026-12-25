@@ -2,9 +2,9 @@
 //! BLANK in one of its cells, and its parents stay with it. The source lists the candidate items
 //! (see `model_items`), the measures decide.
 
-use super::measures::MeasureValue;
+use super::measures::{pivot_measure_cells, MeasureValue};
+use super::model_rows::ModelRows;
 use super::pivots::SourceRef;
-use super::CellStore;
 use crate::convert::usize_from_u32;
 use crate::pivot::{PivotCache, PivotLayout};
 use crate::types::{FormulaError, Value};
@@ -15,45 +15,42 @@ pub(super) struct LaidOutPivot {
     pub(super) measures: Vec<MeasureValue>,
 }
 
-impl CellStore {
-    /// A model pivot whose every value is a measure leaves out the items whose every measure is
-    /// BLANK.
-    pub(super) fn pivot_layout(
-        &self,
-        cache: &PivotCache,
-        source: &SourceRef,
-    ) -> Result<LaidOutPivot, FormulaError> {
-        let SourceRef::Model { table, fields } = source else {
-            return cache.layout().map(|layout| LaidOutPivot {
-                layout,
-                measures: Vec::new(),
-            });
-        };
-        let layout = cache.layout()?;
-        let mut measures = self.pivot_measure_cells(cache, &layout, table, fields);
-        let measures_only = !cache.values().is_empty()
-            && cache.values().iter().all(|value| value.measure.is_some());
-        let left_out = measures_only
-            .then(|| blank_items(cache, &measures))
-            .flatten();
-        let Some(LeftOut { rows, columns }) = left_out else {
-            return Ok(LaidOutPivot { layout, measures });
-        };
-        // The kept cells move to their offsets in the layout without the
-        // items left out; the others go.
-        let kept = cache.layout_leaving_out(&rows, &columns)?;
-        measures.retain_mut(|cell| {
-            kept.value_offset(cell.groups.0, cell.groups.1, cell.slot)
-                .is_some_and(|offset| {
-                    cell.offset = offset;
-                    true
-                })
+/// A model pivot whose every value is a measure leaves out the items whose every measure is BLANK.
+pub(super) fn pivot_layout(
+    model: ModelRows<'_>,
+    cache: &PivotCache,
+    source: &SourceRef,
+) -> Result<LaidOutPivot, FormulaError> {
+    let SourceRef::Model { table, fields } = source else {
+        return cache.layout().map(|layout| LaidOutPivot {
+            layout,
+            measures: Vec::new(),
         });
-        Ok(LaidOutPivot {
-            layout: kept,
-            measures,
-        })
-    }
+    };
+    let layout = cache.layout()?;
+    let mut measures = pivot_measure_cells(model, cache, &layout, table, fields);
+    let measures_only =
+        !cache.values().is_empty() && cache.values().iter().all(|value| value.measure.is_some());
+    let left_out = measures_only
+        .then(|| blank_items(cache, &measures))
+        .flatten();
+    let Some(LeftOut { rows, columns }) = left_out else {
+        return Ok(LaidOutPivot { layout, measures });
+    };
+    // The kept cells move to their offsets in the layout without the
+    // items left out; the others go.
+    let kept = cache.layout_leaving_out(&rows, &columns)?;
+    measures.retain_mut(|cell| {
+        kept.value_offset(cell.groups.0, cell.groups.1, cell.slot)
+            .is_some_and(|offset| {
+                cell.offset = offset;
+                true
+            })
+    });
+    Ok(LaidOutPivot {
+        layout: kept,
+        measures,
+    })
 }
 
 struct LeftOut {

@@ -9,28 +9,22 @@ use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use crate::objects::Objects;
 use crate::on_demand_object::OnDemandObject;
+use crate::record::Choice;
 use crate::repeats::first_repeat;
 use crate::sorted_positions::sorted_positions;
-
-const MODEL_TYPES: [ObjectType; 6] = [
-    ObjectType::Relationship,
-    ObjectType::Measure,
-    ObjectType::CalculatedColumn,
-    ObjectType::DateTable,
-    ObjectType::Hierarchy,
-    ObjectType::StoredTable,
-];
 
 const COUNT_MAX: usize = 1_024;
 
 pub(crate) fn check(objects: &Objects, previous: &ObjectChanges) -> Result<(), ObjectRefusal> {
-    for object_type in MODEL_TYPES {
+    let all = ObjectType::ALL.iter().copied();
+    let object_types: Vec<_> = all.filter(|each| each.is_in_data_model()).collect();
+    for &object_type in &object_types {
         if objects.count(&ObjectScope::Workbook, object_type) > COUNT_MAX {
             return Err(ObjectRefusal::TooMany(object_type));
         }
     }
 
-    check_names(objects, previous, &MODEL_TYPES, &|(_, one), (_, other)| {
+    check_names(objects, previous, &object_types, &|(_, one), (_, other)| {
         exclude_each_other(one, other)
     })?;
 

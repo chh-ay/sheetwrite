@@ -2,12 +2,14 @@
 
 use std::rc::Rc;
 
+use super::refresh::refresh_cache;
 use super::shown::note_pivot;
 use super::source::SourceRect;
 use super::{Pivot, PivotRegistry};
 use crate::families::{is_resident, AwaitedModules, Module};
 use crate::sheet_handle::SheetHandle;
 use crate::spill::SpillRange;
+use crate::store::model_layout::pivot_layout;
 use crate::store::CellStore;
 use crate::types::{AbsCellKey, FormulaError};
 
@@ -218,7 +220,7 @@ impl CellStore {
         index: usize,
     ) -> bool {
         let readmit = pivot.pending.readmit;
-        let refreshed = self.refresh_pivot_cache(pivot);
+        let refreshed = refresh_cache(self.model_rows(), pivot);
         pivot.pending.clear();
         footprints[index].source = pivot.source;
         let changes = match refreshed {
@@ -258,7 +260,7 @@ impl CellStore {
             }
         }
 
-        let laid_out = match self.pivot_layout(cache, &pivot.saved.source) {
+        let laid_out = match pivot_layout(self.model_rows(), cache, &pivot.saved.source) {
             Ok(laid_out) => laid_out,
             Err(error) => return self.show_pivot_error(owner, pivot, error, None),
         };

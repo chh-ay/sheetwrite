@@ -1,12 +1,13 @@
 //! What a pivot over the data model and a measure read of the workbook.
 
 use sheetwrite_document::{
-    CalculatedColumn, DateTable, DocumentObject, Measure, ModelColumn, ObjectScope, ObjectType,
-    Objects, OnDemandObject, Relationship, StoredColumnType, StyleId, StyleTable,
+    CalculatedColumn, DateTable, Document, DocumentObject, Measure, ModelColumn, ObjectScope,
+    ObjectType, OnDemandObject, Relationship, StoredColumnType, Style, StyleId, StyleTable,
 };
 
 use super::relationships::{KeyColumn, RelationshipError, RelationshipRows};
 use super::stored_tables::StoredTable;
+use super::tabs::Tabs;
 use super::CellStore;
 use crate::cells::payload_str_id;
 use crate::convert::usize_from_u32;
@@ -29,8 +30,17 @@ pub(crate) struct ModelRows<'a> {
     pub(crate) tables: &'a TableSlots,
     pub(crate) stored: &'a [StoredTable],
     pub(crate) styles: &'a StyleTable,
-    /// With the relationships, measures, calculated columns and date tables.
-    pub(crate) objects: &'a Objects,
+    tabs: &'a Tabs,
+    /// With the relationships, measures, calculated columns and date tables, and the formats of
+    /// columns.
+    document: &'a Document,
+}
+
+/// What says which keys show dates, without reading them.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct KeysSeen {
+    changed_at: u64,
+    has_date_column: Vec<bool>,
 }
 
 impl std::fmt::Debug for ModelRows<'_> {
@@ -48,7 +58,8 @@ impl CellStore {
             tables: &self.bindings.tables,
             stored: self.stored_table_list(),
             styles: &self.styles,
-            objects: self.document().objects(),
+            tabs: &self.tabs,
+            document: self.document(),
         }
     }
 }
@@ -134,18 +145,26 @@ impl<'a> ModelRows<'a> {
     }
 
     /// While this stays the same and so does the model, [`Self::date_columns`] gives the same.
-    pub(crate) fn keys_changed_at(&self) -> u64 {
-        let keys = self.relationships().map(|each| &each.primary_key);
-        let sheets = keys.filter_map(|key| match self.key_column(key) {
-            Ok(KeyColumn::Cells { sheet, .. }) => Some(sheet),
-            Ok(KeyColumn::Stored { .. }) | Err(_) => None,
-        });
-        let changes = sheets.map(|sheet| self.sheets[sheet].cells.changed_at());
-        changes.max().unwrap_or(0)
+    pub(crate) fn keys_seen(&self) -> KeysSeen {
+        let mut seen = KeysSeen {
+            changed_at: 0,
+            has_date_column: Vec::new(),
+        };
+        for relationship in self.relationships() {
+            let key = self.key_column(&relationship.primary_key);
+            if let Ok(KeyColumn::Cells { sheet, column, .. }) = key {
+                let changed_at = self.sheets[sheet].cells.changed_at();
+                seen.changed_at = seen.changed_at.max(changed_at);
+                let shows_date = self.column_shows_date(sheet, column);
+                seen.has_date_column.push(shows_date);
+            }
+        }
+        seen
     }
 
     fn model_objects(&self, object_type: ObjectType) -> impl Iterator<Item = &'a OnDemandObject> {
-        self.objects
+        self.document
+            .objects()
             .iter(&ObjectScope::Workbook, object_type)
             .filter_map(DocumentObject::on_demand)
     }
@@ -166,13 +185,23 @@ impl<'a> ModelRows<'a> {
             }
         };
 
+        let cells = &self.sheets[sheet].cells;
+        let column_shows_date = self.column_shows_date(sheet, column);
+        let cell_shows_date = |row| {
+            let index = cells.index(usize_from_u32(row), usize_from_u32(column));
+            let own = StyleId::from_number(cells.style_at(index));
+            if own == StyleId::NOT_LISTED {
+                column_shows_date
+            } else {
+                self.styles.get(own).is_some_and(style_shows_date)
+            }
+        };
+
         let mut has_date = false;
         for row in 0..key.rows() {
             match self.key_value(key, row) {
                 Value::Blank => {}
-                Value::Number(_) if self.cell_shows_date(sheet, first_row + row, column) => {
-                    has_date = true;
-                }
+                Value::Number(_) if cell_shows_date(first_row + row) => has_date = true,
                 Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Error(_) => {
                     return false
                 }
@@ -181,15 +210,10 @@ impl<'a> ModelRows<'a> {
         has_date
     }
 
-    fn cell_shows_date(&self, sheet: SheetHandle, row: u32, column: u32) -> bool {
-        let cells = &self.sheets[sheet].cells;
-        let index = cells.index(usize_from_u32(row), usize_from_u32(column));
-        let number = StyleId::from_number(cells.style_at(index));
-        let format = self
-            .styles
-            .get(number)
-            .and_then(|style| style.number_format.as_ref());
-        format.is_some_and(shows_date)
+    fn column_shows_date(&self, sheet: SheetHandle, column: u32) -> bool {
+        let sheet_id = self.tabs.id(sheet);
+        let format = sheet_id.and_then(|id| self.document.column_format(id, column));
+        format.is_some_and(style_shows_date)
     }
 
     /// Looks in the workbook tables, then in the stored ones.
@@ -283,6 +307,10 @@ impl<'a> ModelRows<'a> {
             from: many,
         })
     }
+}
+
+fn style_shows_date(style: &Style) -> bool {
+    style.number_format.as_ref().is_some_and(shows_date)
 }
 
 fn data_rows(table: &Table) -> u32 {

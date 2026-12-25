@@ -3,9 +3,11 @@
 
 use std::cell::OnceCell;
 
-use super::source::StoreSource;
+use super::source::OpenSource;
 use super::Pivot;
 use crate::pivot::{PivotCache, PivotDefinition, PivotLayout};
+use crate::store::model_layout::pivot_layout;
+use crate::store::model_rows::ModelRows;
 use crate::store::CellStore;
 use crate::types::FormulaError;
 
@@ -41,32 +43,32 @@ impl CellStore {
 
     fn built_answers(&self, pivot: &Pivot) -> Option<BuiltAnswers> {
         let saved = &pivot.saved;
-        let mut source = self.read_pivot_source(&saved.source).ok()?;
+        let rows = self.model_rows();
+        let mut source = OpenSource::open(&pivot.built_from, &saved.source, rows).ok()?;
         if let Some(model) = source.model.as_mut() {
             model.list_items(&saved.definition);
         }
 
-        let cache = self.built_cache(&saved.definition, &source).ok()?;
-        let laid_out = self.pivot_layout(&cache, &saved.source).ok()?;
+        let cache = built_cache(&saved.definition, &source, rows).ok()?;
+        let laid_out = pivot_layout(rows, &cache, &saved.source).ok()?;
         Some(BuiltAnswers {
             cache,
             layout: laid_out.layout,
         })
     }
+}
 
-    pub(super) fn built_cache(
-        &self,
-        definition: &PivotDefinition,
-        source: &StoreSource<'_>,
-    ) -> Result<PivotCache, FormulaError> {
-        let mut built = PivotCache::build(definition, source)?;
-        let model = self.model_rows();
-        built.name_measures(|id| {
-            let measure = model.measure(id);
-            measure.map(|found| found.name.as_str().to_owned())
-        });
-        Ok(built)
-    }
+pub(super) fn built_cache(
+    definition: &PivotDefinition,
+    source: &OpenSource<'_>,
+    rows: ModelRows<'_>,
+) -> Result<PivotCache, FormulaError> {
+    let mut built = PivotCache::build(definition, source)?;
+    built.name_measures(|id| {
+        let measure = rows.measure(id);
+        measure.map(|found| found.name.as_str().to_owned())
+    });
+    Ok(built)
 }
 
 #[cfg(test)]

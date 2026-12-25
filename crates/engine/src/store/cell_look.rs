@@ -26,11 +26,11 @@ impl CellStore {
         let Some(sheet) = self.tabs.with_id(&cells.sheet_id) else {
             return Vec::new();
         };
-        let settings = self.objects.document().settings(&cells.sheet_id);
-        let format = settings
-            .and_then(|own| own.columns.get(column.index()))
-            .and_then(|own| own.format.as_deref().cloned());
-        let of_column = format.map_or(StyleId::PLAIN, |style| self.styles.add(style));
+        let document = self.objects.document();
+        let format = document.column_format(&cells.sheet_id, column.index());
+        let of_column = format
+            .cloned()
+            .map_or(StyleId::PLAIN, |style| self.styles.add(style));
 
         let [first, last] = [cells.area.first(), cells.area.last()].map(|corner| CellPos {
             col: column,

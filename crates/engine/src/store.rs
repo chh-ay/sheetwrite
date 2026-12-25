@@ -730,6 +730,8 @@ impl CellStore {
                 return false;
             }
         }
+        // The keys of a data model are dates by their format.
+        self.settle_pivots();
         true
     }
 

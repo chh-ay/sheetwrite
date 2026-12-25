@@ -4,6 +4,8 @@
 //! down and years across. A dates table holds every day of 2025 and 2026,
 //! related to sales by date.
 
+use sheetwrite_document::{from_json, Change, DocumentChanges, SettingsChange, SheetId, StyleId};
+
 use super::dax_measure_tests::{install_table, settled};
 use super::pivots::tests::{ModelSource, PivotPayload};
 use super::CellStore;
@@ -45,7 +47,7 @@ enum MonthTotals {
 /// How sales relate to the dates table, and whether it is a date table.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum DateLink {
-    /// By `Date`, a column of dates: the dates table is a date table
+    /// By `Date`, a column that shows dates: the dates table is a date table
     /// without being marked.
     Date,
     /// By the whole number `DateKey`, the table not marked.
@@ -414,8 +416,7 @@ fn fill_dates(store: &mut CellStore, dates: u32) {
 
 /// The dates table, sales and `measures`, with one pivot per measure,
 /// months down and years across, on sheets after the tables. Sales relate
-/// to the dates as `link` says. A date column record stands for what core
-/// sends for a marked date table and for a relationship key of dates.
+/// to the dates as `link` says.
 fn install_model(link: DateLink, measures: &[ExcelMeasure]) -> (CellStore, u32) {
     let mut store = CellStore::new();
     let dates = store.add_sheet(5, DAYS + 1);
@@ -450,8 +451,10 @@ fn install_model(link: DateLink, measures: &[ExcelMeasure]) -> (CellStore, u32) 
         "DateKey"
     };
     let mut model = TestModel::default().relate("r1", ["Sales", key], ["Dates", key]);
-    if link != DateLink::Key {
-        model = model.mark_dates(["Dates", "Date"]);
+    match link {
+        DateLink::Date => show_dates(&mut store, dates, "yyyy-mm-dd"),
+        DateLink::Key => {}
+        DateLink::KeyMarked => model = model.mark_dates(["Dates", "Date"]),
     }
     for (index, entry) in measures.iter().enumerate() {
         model = model.measure(&format!("m{index}"), "Sales", entry.name, entry.formula);
@@ -482,6 +485,20 @@ fn install_model(link: DateLink, measures: &[ExcelMeasure]) -> (CellStore, u32) 
     }
     store.recompute_changed();
     (store, first_output)
+}
+
+/// Gives the whole column of the dates a number format, not its cells.
+fn show_dates(store: &mut CellStore, dates: u32, code: &str) {
+    store.set_sheet_name(dates, "dates", "Dates");
+    let columns = format!(
+        r#"[{{"firstIndex":0,"lastIndex":0,"settings":{{"format":{{"numberFormat":{{"code":"{code}"}}}}}}}}]"#
+    );
+    let settings = SettingsChange::Columns(from_json(&columns).unwrap());
+    let changes = DocumentChanges {
+        settings: vec![(SheetId::new("dates").unwrap(), settings)],
+        ..DocumentChanges::default()
+    };
+    store.make_confirmed(&[Change::Document(changes)]).unwrap();
 }
 
 /// Excel's value at a pivot cell: `month_label` and `year_label` are the row
@@ -624,4 +641,32 @@ fn date_tables_match_excel() {
     ];
     assert_matches_excel(DateLink::KeyMarked, &date_table);
     assert_matches_excel(DateLink::Date, &date_table);
+}
+
+/// The filter on a date replaces the one on the month only while the key shows dates.
+#[test]
+fn a_pivot_follows_the_format_of_a_key_column() {
+    let january_5 = everywhere("January 5", JANUARY_5_FORMULA, 10.0);
+    let (mut store, first_output) = install_model(DateLink::Date, &[MEASURES[0], january_5]);
+    let output = first_output + 1;
+    let february = |store: &CellStore| {
+        let rows = usize_from_u32(store.pivot_status(output)[3]);
+        let label = Value::Number(2.0);
+        let row = (0..rows).find(|&row| settled(store, output, row, 0) == label);
+        row.map(|found| settled(store, output, found, 1))
+    };
+    assert_eq!(february(&store), Some(Value::Number(10.0)));
+
+    show_dates(&mut store, 0, "0");
+    assert_eq!(february(&store), None, "January's sale is in January alone");
+
+    show_dates(&mut store, 0, "yyyy-mm-dd");
+    assert_eq!(february(&store), Some(Value::Number(10.0)));
+
+    // A cell's own format counts before its column's.
+    let whole_number = from_json(r#"{"numberFormat":{"code":"0"}}"#).unwrap();
+    let own = store.styles.add(whole_number).number();
+    let column_only = StyleId::NOT_LISTED.number();
+    assert!(store.remap_range_styles(0, 1, 0, 1, 0, &[column_only], &[own]));
+    assert_eq!(february(&store), None);
 }

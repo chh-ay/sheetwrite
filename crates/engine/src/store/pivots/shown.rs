@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
+use super::built_from::BuiltFrom;
 use super::source::SourceRect;
 use super::{Pivot, PivotRegistry, SourceRef};
 use crate::pivot::PivotLayout;
@@ -15,6 +16,7 @@ pub(super) struct PivotsBeforeEdit(BTreeMap<PivotKey, ShownPivot>);
 
 /// Without the cache that it was made from.
 struct ShownPivot {
+    built_from: Rc<BuiltFrom>,
     source: Option<SourceRect>,
     related: Option<Box<[SourceRect]>>,
     layout: Option<Rc<PivotLayout>>,
@@ -35,6 +37,7 @@ pub(super) fn note_pivot(
         return;
     };
     noted.0.entry(key).or_insert_with(|| ShownPivot {
+        built_from: Rc::clone(&pivot.built_from),
         source: pivot.source,
         related: pivot.related.clone(),
         layout: pivot.layout.clone(),
@@ -54,7 +57,7 @@ impl Pivot {
     fn described(&self) -> String {
         let Self {
             saved,
-            built_from: _, // compared with what is there, also after an edit is taken back
+            built_from: _, // compared by its answers, which read it
             awaited: _,    // it only says when to build again
             cache: _,      // compared by its answers
             answers: _,    // likewise
@@ -151,6 +154,7 @@ impl PivotRegistry {
             let Some(pivot) = pivots.and_then(|on_sheet| on_sheet.get_mut(index)) else {
                 continue;
             };
+            pivot.built_from = before.built_from;
             pivot.source = before.source;
             pivot.related = before.related;
             pivot.layout = before.layout;

@@ -3,13 +3,13 @@
   "command-line": {},
   "document": {},
   "engine": {
-    "clippy::as_conversions": 1279,
-    "clippy::cast_possible_truncation": 316,
-    "clippy::cast_possible_wrap": 32,
-    "clippy::cast_precision_loss": 269,
-    "clippy::cast_sign_loss": 74,
+    "clippy::as_conversions": 1223,
+    "clippy::cast_possible_truncation": 304,
+    "clippy::cast_possible_wrap": 29,
+    "clippy::cast_precision_loss": 255,
+    "clippy::cast_sign_loss": 71,
     "clippy::cognitive_complexity": 3,
-    "clippy::else_if_without_else": 10,
+    "clippy::else_if_without_else": 9,
     "clippy::integer_division": 3,
     "clippy::too_many_lines": 12
   },
@@ -17,5 +17,7 @@
   "queries": {},
   "delimited": {},
   "wasm": {},
+  "wasm-history": {},
+  "wasm-queries": {},
   "xlsx": {}
 }

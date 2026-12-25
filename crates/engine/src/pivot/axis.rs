@@ -238,18 +238,17 @@ impl Axis {
         let hash = key_hash(entry.parent, &part);
         let next = entry.next_same_hash;
 
-        if self.by_hash.get(&hash) == Some(&group) {
-            if next == NO_GROUP {
-                self.by_hash.remove(&hash);
-            } else {
-                self.by_hash.insert(hash, next);
-            }
-        } else if let Some(&head) = self.by_hash.get(&hash) {
+        let head = self.by_hash[&hash];
+        if head != group {
             let mut previous = head;
             while self.groups[previous as usize].next_same_hash != group {
                 previous = self.groups[previous as usize].next_same_hash;
             }
             self.groups[previous as usize].next_same_hash = next;
+        } else if next == NO_GROUP {
+            self.by_hash.remove(&hash);
+        } else {
+            self.by_hash.insert(hash, next);
         }
 
         let entry = &mut self.groups[group as usize];

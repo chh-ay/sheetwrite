@@ -31,6 +31,7 @@ use crate::object_type::ObjectType;
 use crate::objects::Objects;
 use crate::rules;
 use crate::sheet_settings::{SettingsChange, SheetSettings};
+use crate::style::Style;
 use crate::tabs::{SheetKind, TabChange, TabRefusal, Tabs};
 #[cfg(test)]
 use crate::{
@@ -224,6 +225,13 @@ impl Document {
     pub fn settings(&self, sheet_id: &SheetId) -> Option<&SheetSettings> {
         let place = self.place_of_settings(sheet_id).ok()?;
         self.settings.get(place).map(|(_, settings)| settings)
+    }
+
+    /// What a cell of this column shows that has no format of its own.
+    #[must_use]
+    pub fn column_format(&self, sheet_id: &SheetId, column: u32) -> Option<&Style> {
+        let settings = self.settings(sheet_id)?.columns.get(column)?;
+        settings.format.as_deref()
     }
 
     #[must_use]

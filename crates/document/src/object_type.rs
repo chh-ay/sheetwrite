@@ -96,6 +96,39 @@ pub(crate) use object_kinds;
 
 object_kinds!(object_types);
 
+impl ObjectType {
+    /// Of the parts that only a data model has. It also reads tables, which are there without one.
+    #[must_use]
+    pub const fn is_in_data_model(self) -> bool {
+        match self {
+            Self::Relationship
+            | Self::Measure
+            | Self::CalculatedColumn
+            | Self::DateTable
+            | Self::Hierarchy
+            | Self::StoredTable => true,
+            Self::Note
+            | Self::Link
+            | Self::Merge
+            | Self::ProtectedRange
+            | Self::SpillHolder
+            | Self::Table
+            | Self::DefinedName
+            | Self::ValidationRule
+            | Self::ConditionalFormat
+            | Self::NamedView
+            | Self::Picture
+            | Self::SparklineGroup
+            | Self::Chart
+            | Self::Slicer
+            | Self::Timeline
+            | Self::DashboardItem
+            | Self::SavedQuery
+            | Self::Pivot => false,
+        }
+    }
+}
+
 macro_rules! kinds_without_formulas {
     (
         resident { $($variant:ident($object:ty) = $name:literal on $($scope:ident)|+, moved by $edits:ident),* $(,)? }

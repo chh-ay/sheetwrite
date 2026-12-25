@@ -144,9 +144,9 @@ impl Objects {
 
     /// Another number whenever an object of one of these types has changed anywhere.
     #[must_use]
-    pub fn revision_of_types(&self, object_types: &[ObjectType]) -> u64 {
+    pub fn revision_of_types(&self, is_wanted: impl Fn(ObjectType) -> bool) -> u64 {
         self.revisions
-            .latest(|(_, object_type)| object_types.contains(object_type))
+            .latest(|&(_, object_type)| is_wanted(object_type))
     }
 
     pub(crate) fn count(&self, scope: &ObjectScope, object_type: ObjectType) -> usize {

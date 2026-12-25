@@ -2,24 +2,41 @@
 //! nobody has to report a change. Changed cells are the exception, because a pivot updates
 //! single rows; see [`super::changed_rows`].
 
-use std::cell::{Cell, OnceCell};
+use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 
 use sheetwrite_document::{ModelColumn, ObjectType};
 
+use super::shown::note_pivot;
 use super::source::{PivotSourceArea, SourceRect};
 use super::{Pivot, SourceRef};
 use crate::eval::date::host_clock_year;
+use crate::store::model_rows::KeysSeen;
 use crate::store::CellStore;
 use crate::tables::TableColumn;
 use crate::types::FormulaError;
 
-/// Everything besides cells that a build reads. Who reads something new names it here.
+/// Everything besides cells that a build reads. A build gets this and the rows, never the store,
+/// so who reads something new names it here.
 #[derive(Debug)]
 pub(super) struct BuiltFrom {
     place: Result<SourcePlace, FormulaError>,
     /// All pivots of one calculation share it.
     model: Option<Rc<ModelInputs>>,
+}
+
+impl BuiltFrom {
+    pub(super) const fn nothing() -> Self {
+        Self {
+            place: Err(FormulaError::Ref),
+            model: None,
+        }
+    }
+
+    pub(super) fn area(&self) -> Result<PivotSourceArea<'_>, FormulaError> {
+        let place = self.place.as_ref();
+        place.map(SourcePlace::area).map_err(|error| *error)
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -38,23 +55,14 @@ impl SourcePlace {
     }
 }
 
-/// The lists of objects that make a data model.
-const MODEL_TYPES: [ObjectType; 5] = [
-    ObjectType::Table,
-    ObjectType::Relationship,
-    ObjectType::Measure,
-    ObjectType::CalculatedColumn,
-    ObjectType::DateTable,
-];
-
 #[derive(Debug)]
 struct ModelInputs {
     revision: u64,
     stored_table_arrivals: u64,
     /// The formats of cells say which keys are dates. Reading them takes long, so it's only done
-    /// when `keys_changed_at` is another one.
+    /// when `keys` have changed.
     date_columns: OnceCell<Vec<ModelColumn>>,
-    keys_changed_at: Cell<u64>,
+    keys: RefCell<KeysSeen>,
     /// DAX reads a text such as `15 Jan` as a day of this year. The clock belongs to nobody, so
     /// the compiler can't find another reader of it: who reads the time in a new place names it
     /// here.
@@ -63,11 +71,14 @@ struct ModelInputs {
 
 impl CellStore {
     fn model_inputs(&self) -> Rc<ModelInputs> {
+        let objects = self.document().objects();
         Rc::new(ModelInputs {
-            revision: self.document().objects().revision_of_types(&MODEL_TYPES),
+            revision: objects.revision_of_types(|object_type| {
+                object_type == ObjectType::Table || object_type.is_in_data_model()
+            }),
             stored_table_arrivals: self.stored_table_arrivals(),
             date_columns: OnceCell::new(),
-            keys_changed_at: Cell::new(self.model_rows().keys_changed_at()),
+            keys: RefCell::new(self.model_rows().keys_seen()),
             year: host_clock_year(),
         })
     }
@@ -82,28 +93,21 @@ impl CellStore {
         let is_same_so_far = built.revision == now.revision
             && built.stored_table_arrivals == now.stored_table_arrivals
             && built.year == now.year;
-        if !is_same_so_far || built.keys_changed_at == now.keys_changed_at {
+        if !is_same_so_far || built.keys == now.keys {
             return is_same_so_far;
         }
 
         let has_same_dates = self.date_columns(built) == self.date_columns(now);
         if has_same_dates {
-            built.keys_changed_at.set(now.keys_changed_at.get());
+            built.keys.replace(now.keys.borrow().clone());
         }
         has_same_dates
     }
 
     fn is_current(&self, pivot: &Pivot, model: &OnceCell<Rc<ModelInputs>>) -> bool {
-        let Some(built_from) = &pivot.built_from else {
-            return false;
-        };
-
-        let place = built_from.place.as_ref();
-        let has_same_place = place.map(SourcePlace::area).map_err(|error| *error)
-            == self.resolve_pivot_source(&pivot.saved.source);
-
+        let built_from = &pivot.built_from;
         !pivot.awaited.has_a_loaded_one()
-            && has_same_place
+            && built_from.area() == self.resolve_pivot_source(&pivot.saved.source)
             && built_from.model.as_ref().is_none_or(|built| {
                 self.is_same_model(built, model.get_or_init(|| self.model_inputs()))
             })
@@ -117,11 +121,17 @@ impl CellStore {
         };
 
         let model = OnceCell::new();
-        for pivot in registry.pivots_mut() {
+        let places = registry.sheets.iter_mut().flat_map(|(&owner, pivots)| {
+            let own = pivots.iter_mut().enumerate();
+            own.map(move |(index, pivot)| ((owner, index), pivot))
+        });
+        for (key, pivot) in places {
             if !pivot.pending.rebuild && self.is_current(pivot, &model) {
                 continue;
             }
 
+            let was_waiting = !pivot.pending.is_empty();
+            note_pivot(registry.before_edit.as_mut(), key, pivot, was_waiting);
             let area = self.resolve_pivot_source(&pivot.saved.source);
             let reads_model = matches!(pivot.saved.source, SourceRef::Model { .. });
             let read_model = || {
@@ -130,13 +140,13 @@ impl CellStore {
                 Rc::clone(now)
             };
             pivot.pending.rebuild = true;
-            pivot.built_from = Some(Rc::new(BuiltFrom {
+            pivot.built_from = Rc::new(BuiltFrom {
                 place: area.map(|found| SourcePlace {
                     rect: found.rect,
                     columns: found.names.map(Box::from),
                 }),
                 model: reads_model.then(read_model),
-            }));
+            });
         }
         self.pivots = Some(registry);
     }

@@ -12,7 +12,6 @@ use rustc_hash::{FxHashMap, FxHasher};
 use sheetwrite_document::ModelColumn;
 
 use super::model_rows::ModelRows;
-use super::CellStore;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::dax::bind::{MeasureSource, Program};
 use crate::dax::eval::Evaluator;
@@ -568,36 +567,33 @@ pub(super) struct MeasureValue {
     pub(super) value: Value,
 }
 
-impl CellStore {
-    /// All measures show `#GETTING_DATA` while the code for one of them isn't loaded, whatever it
-    /// makes of that: they can use one another. The pivot builds again when the code is there.
-    pub(super) fn pivot_measure_cells(
-        &self,
-        cache: &PivotCache,
-        layout: &PivotLayout,
-        base: &str,
-        fields: &[ModelColumn],
-    ) -> Vec<MeasureValue> {
-        if is_resident(Module::Dax) {
-            let (cells, asked) = AwaitedModules::of(|| {
-                dax_measure_cells_family(self.model_rows(), cache, layout, base, fields)
-            });
-            if asked.is_empty() {
-                return cells;
-            }
+/// All measures show `#GETTING_DATA` while the code for one of them isn't loaded, whatever it
+/// makes of that: they can use one another. The pivot builds again when the code is there.
+pub(super) fn pivot_measure_cells(
+    rows: ModelRows<'_>,
+    cache: &PivotCache,
+    layout: &PivotLayout,
+    base: &str,
+    fields: &[ModelColumn],
+) -> Vec<MeasureValue> {
+    if is_resident(Module::Dax) {
+        let (cells, asked) =
+            AwaitedModules::of(|| dax_measure_cells_family(rows, cache, layout, base, fields));
+        if asked.is_empty() {
+            return cells;
         }
-
-        let mut output = Vec::new();
-        cache.visit_measure_cells(layout, &mut |cell: &MeasureCell<'_>| {
-            output.push(MeasureValue {
-                groups: cell.groups,
-                slot: cell.slot,
-                offset: cell.offset,
-                value: Value::Error(FormulaError::Loading),
-            });
-        });
-        output
     }
+
+    let mut output = Vec::new();
+    cache.visit_measure_cells(layout, &mut |cell: &MeasureCell<'_>| {
+        output.push(MeasureValue {
+            groups: cell.groups,
+            slot: cell.slot,
+            offset: cell.offset,
+            value: Value::Error(FormulaError::Loading),
+        });
+    });
+    output
 }
 
 /// The `_family` suffix keeps wasm-opt from inlining it, so its visitor closure, and the evaluator

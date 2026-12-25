@@ -71,8 +71,7 @@ struct SheetPivot {
 
 pub(super) struct Pivot {
     saved: SheetPivot,
-    /// `None` until the first build.
-    built_from: Option<Rc<BuiltFrom>>,
+    built_from: Rc<BuiltFrom>,
     /// The modules that its measures miss.
     awaited: AwaitedModules,
     /// `None` until built, and after a source error, a failed build, a
@@ -106,7 +105,7 @@ impl Pivot {
     fn new(saved: SheetPivot) -> Self {
         Self {
             saved,
-            built_from: None,
+            built_from: Rc::new(BuiltFrom::nothing()),
             awaited: AwaitedModules::default(),
             cache: None,
             answers: None,

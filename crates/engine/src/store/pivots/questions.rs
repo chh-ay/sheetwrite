@@ -1,12 +1,13 @@
 //! What the grid asks about a pivot: its status, its fields, its whole output, and what one of its
 //! cells is.
 
+use super::source::OpenSource;
 use super::SourceRef;
 use crate::convert::u32_from_usize;
 use crate::eval::settled_cell_value;
 use crate::pivot::{source_fields, CellArea, CellPath, LineKind, PivotCache, PivotLayout};
 use crate::sheet_handle::SheetHandle;
-use crate::store::measures::MeasureValue;
+use crate::store::measures::{pivot_measure_cells, MeasureValue};
 use crate::store::CellStore;
 use crate::types::{CellKey, FormulaError, Value, KIND_EMPTY};
 
@@ -160,7 +161,10 @@ impl CellStore {
             .pivots
             .as_deref()
             .and_then(|registry| registry.sheets.get(&sheet)?.get(index))
-            .and_then(|pivot| self.read_pivot_source(&pivot.saved.source).ok())
+            .and_then(|pivot| {
+                let rows = self.model_rows();
+                OpenSource::open(&pivot.built_from, &pivot.saved.source, rows).ok()
+            })
             .map(|source| source_fields(&source));
         fields.map_or_else(
             || PivotFields {
@@ -208,7 +212,7 @@ impl CellStore {
         // here, as `update_pivot` computes them for placed output.
         let measures = match &pivot.saved.source {
             SourceRef::Model { table, fields } => {
-                self.pivot_measure_cells(cache, layout, table, fields)
+                pivot_measure_cells(self.model_rows(), cache, layout, table, fields)
             }
             SourceRef::Range { .. } | SourceRef::Table(_) | SourceRef::Invalid => Vec::new(),
         };

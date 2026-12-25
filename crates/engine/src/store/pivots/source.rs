@@ -1,5 +1,6 @@
 //! Where a pivot reads: cells, a table or the data model.
 
+use super::built_from::BuiltFrom;
 use super::changed_rows::Pending;
 use super::questions::PivotOutput;
 use super::SourceRef;
@@ -11,6 +12,7 @@ use crate::pivot::PivotSource;
 use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
 use crate::spill::SpillRange;
+use crate::store::model_rows::ModelRows;
 use crate::store::model_source::{model_column_items, ModelSource};
 use crate::store::CellStore;
 use crate::tables::{Table, TableColumn};
@@ -114,7 +116,7 @@ impl SourceRect {
     }
 }
 
-pub(super) struct StoreSource<'a> {
+pub(super) struct OpenSource<'a> {
     /// `None` for a stored table, which only a model source reads.
     pub(super) sheet: Option<&'a SheetData>,
     pub(super) strings: &'a StringStorage,
@@ -125,7 +127,7 @@ pub(super) struct StoreSource<'a> {
     pub(super) model: Option<ModelSource<'a>>,
 }
 
-impl PivotSource for StoreSource<'_> {
+impl PivotSource for OpenSource<'_> {
     fn rows(&self) -> usize {
         self.rect.rows as usize + self.model.as_ref().map_or(0, ModelSource::item_rows)
     }
@@ -204,28 +206,29 @@ pub(super) struct PivotSourceArea<'a> {
     pub(super) names: Option<&'a [TableColumn]>,
 }
 
-impl CellStore {
-    pub(super) fn read_pivot_source<'a>(
-        &'a self,
+impl<'a> OpenSource<'a> {
+    pub(super) fn open(
+        built_from: &'a BuiltFrom,
         source: &'a SourceRef,
-    ) -> Result<StoreSource<'a>, FormulaError> {
-        let PivotSourceArea { rect, names } = self.resolve_pivot_source(source)?;
+        rows: ModelRows<'a>,
+    ) -> Result<Self, FormulaError> {
+        let PivotSourceArea { rect, names } = built_from.area()?;
         let model = match source {
-            SourceRef::Model { table, fields } => {
-                Some(ModelSource::build(self.model_rows(), table, fields)?)
-            }
+            SourceRef::Model { table, fields } => Some(ModelSource::build(rows, table, fields)?),
             SourceRef::Range { .. } | SourceRef::Table(_) | SourceRef::Invalid => None,
         };
-        Ok(StoreSource {
-            sheet: self.sheets.get(rect.sheet.index()),
-            strings: &self.strings,
-            slots: &self.formula_slots,
+        Ok(Self {
+            sheet: rows.sheets.get(rect.sheet.index()),
+            strings: rows.strings,
+            slots: rows.slots,
             rect,
             names,
             model,
         })
     }
+}
 
+impl CellStore {
     pub(super) fn resolve_pivot_source(
         &self,
         source: &SourceRef,
