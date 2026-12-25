@@ -1,7 +1,5 @@
-//! Evaluates bound DAX: scalar expressions, aggregates and iterators, in a
-//! filter context and a stack of row contexts ("Row context" in
-//! Microsoft's DAX overview). Table functions and `CALCULATE` are in
-//! [`super::tables`].
+//! Evaluates bound DAX in a filter context and a stack of row contexts. Table functions and
+//! `CALCULATE` are in [`super::tables`].
 
 use std::rc::Rc;
 
@@ -22,13 +20,14 @@ use crate::formula_slots::FormulaResults;
 use crate::sheet_handle::SheetHandle;
 use crate::types::{FormulaError, Value};
 
-/// A table value: rows of a model table, or tuples of values.
 #[derive(Debug)]
 pub(crate) enum TableValue {
-    /// Rows of a model table, ascending.
-    Rows { table: TableIndex, rows: RowSet },
-    /// Tuples, `columns.len()` values each, row-major. A column that came
-    /// from a model column keeps it as its lineage, so the table can filter.
+    Rows {
+        table: TableIndex,
+        rows: RowSet,
+    },
+    /// Each tuple has `columns.len()` values, row-major. A column that came from a model column
+    /// keeps it as its lineage, so the table can filter.
     Tuples {
         columns: Rc<[Option<ColumnId>]>,
         values: Vec<Value>,
@@ -60,24 +59,21 @@ pub(crate) enum RowFrame {
 
 assert_size!(RowFrame, wasm32: 12, native: 16);
 
-/// Values shared between the cells of one update before the cache starts
-/// over. A pivot shows at most a few thousand cells; each entry holds one
-/// value and a key of one item per pivot level, at most 64.
+/// The cache of values shared between the cells of one update starts over past this many. Each
+/// entry holds one value and a key of one item per pivot level, at most 64.
 const MAX_SHARED_VALUES: usize = 1 << 14;
 
-/// A value computed in a context that two cells can share; see
-/// [`CellFilter::identity`].
+/// The context of a value that two cells can share; see [`CellFilter::identity`].
 #[derive(Debug, PartialEq, Eq, Hash)]
 struct SharedKey {
     expression: ExprId,
     kept: u64,
     activation: Activation,
     identity: CellIdentity,
-    /// The comparison filters, the only kind a shared context has.
+    /// A shared context has only comparison filters.
     filters: Box<[ComparisonKey]>,
 }
 
-/// One comparison filter of a [`SharedKey`].
 #[derive(Debug, PartialEq, Eq, Hash)]
 struct ComparisonKey {
     column: ColumnId,
@@ -85,7 +81,7 @@ struct ComparisonKey {
     value: Option<ValueKey>,
 }
 
-/// Visible rows found in the current cell, for a context with no added filter.
+/// The key of visible rows found in the current cell, for a context with no added filter.
 #[derive(Debug, PartialEq, Eq, Hash)]
 struct VisibleKey {
     table: TableIndex,
@@ -93,8 +89,8 @@ struct VisibleKey {
     activation: Activation,
 }
 
-/// An aggregate found in the current cell, for a context with no added
-/// filter: two measures that sum one column in one context read it once.
+/// The key of an aggregate found in the current cell, for a context with no added filter: two
+/// measures that sum one column in one context read it once.
 #[derive(Debug, PartialEq, Eq, Hash)]
 struct AggregateKey {
     kind: FoldKind,
@@ -102,25 +98,23 @@ struct AggregateKey {
     rows: VisibleKey,
 }
 
-/// The rows of a table grouped by equal values in every column, for
-/// context transition from a row of that table.
+/// The rows of a table grouped by equal values in every column, for context transition from a row
+/// of that table.
 #[derive(Debug)]
 pub(crate) struct DuplicateRows {
     pub(crate) group: Vec<u32>,
-    /// The rows of each group, ascending.
     pub(crate) members: Vec<Rc<[u32]>>,
 }
 
-/// The state of one evaluation pass over the cells `cell` gives: a pivot
-/// update, or a calculated column.
+/// The cells that `cell` gives are those of a pivot update, or of a calculated column.
 pub(crate) struct Evaluator<'e, 'm, C: CellFilter> {
     pub(crate) model: &'e Model<'m>,
     pub(crate) program: &'e Program,
     pub(crate) cell: &'e C,
     pub(crate) frames: Vec<RowFrame>,
     pub(crate) variables: Vec<Option<Item>>,
-    /// The operators that wait for their left operand, each with its right
-    /// one; kept, so an expression evaluated in each row allocates once.
+    /// The operators that wait for their left operand, each with its right one. The list is kept,
+    /// so an expression evaluated in each row allocates once.
     waiting: Vec<(BinaryOperator, ExprId)>,
     depth: u32,
     shared: FxHashMap<SharedKey, Value>,
@@ -146,14 +140,12 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
         }
     }
 
-    /// Forgets what the current cell's rows and aggregates were; call when
-    /// the cell changes.
+    /// Call this when the cell changes: it forgets the current cell's rows and aggregates.
     pub(crate) fn next_cell(&mut self) {
         self.visible.clear();
         self.aggregates.clear();
     }
 
-    /// Measure `measure` in the cell's own context.
     pub(crate) fn measure(&mut self, measure: u32) -> Value {
         match self.program.measure_root(measure) {
             Ok(root) => {
@@ -196,7 +188,6 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
         value
     }
 
-    /// The table `id` gives, one level deeper.
     pub(crate) fn table(
         &mut self,
         id: ExprId,
@@ -265,7 +256,6 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
         }
     }
 
-    /// Evaluates `body` with `VAR` slot `slot` holding `value`'s result.
     pub(crate) fn with_variable<T>(
         &mut self,
         slot: u32,
@@ -314,7 +304,6 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
         }
     }
 
-    /// The value of `column` in the innermost row context that has it.
     fn row_value(&self, column: ColumnId) -> Value {
         self.frames
             .iter()
@@ -330,7 +319,7 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
             .unwrap_or(Value::Error(FormulaError::Value))
     }
 
-    /// `[Measure]`: its formula in a `CALCULATE` of the current context.
+    /// A measure is its formula in a `CALCULATE` of the current context.
     fn measure_in(&mut self, measure: u32, context: &Context) -> Value {
         match self.program.measure_root(measure) {
             Ok(root) => self.calculate(root, &[], context),
@@ -338,8 +327,8 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
         }
     }
 
-    /// A chain of binary operators, evaluated in a loop: each operator nests
-    /// all that is to its left, and a long sum must not fill the stack.
+    /// Evaluates a chain of operators in a loop: each operator nests all that is to its left, and a
+    /// long sum must not fill the stack.
     fn operators(&mut self, id: ExprId, context: &Context) -> Value {
         let outer = self.waiting.len();
         let mut first = id;
@@ -380,7 +369,6 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
         }
     }
 
-    /// `value IN table`: whether a row of a one-column table equals `value`.
     fn contains(&mut self, wanted: &Value, right: ExprId, context: &Context) -> Value {
         if let Value::Error(error) = wanted {
             return Value::Error(*error);
@@ -427,7 +415,6 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
                 Err(error) => Value::Error(error),
             },
             Function::Related => self.related(ids[0], context),
-            // A modifier only means something as a `CALCULATE` argument.
             Function::UseRelationship => Value::Error(FormulaError::Value),
             Function::MinPair | Function::MaxPair => {
                 let first = self.scalar(ids[0], context);
@@ -461,8 +448,7 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
         }
     }
 
-    /// `DIVIDE(numerator, denominator, alternate)`: the alternate, BLANK by
-    /// default, when the denominator is zero or BLANK.
+    /// Gives the alternate, BLANK by default, when the denominator is zero or BLANK.
     fn divide(&mut self, ids: &[ExprId], context: &Context) -> Value {
         let numerator = self.scalar(ids[0], context);
         let denominator = self.scalar(ids[1], context);
@@ -476,13 +462,11 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
         }
     }
 
-    /// Argument `position` of a call, BLANK when it is left out.
     fn optional(&mut self, ids: &[ExprId], position: usize, context: &Context) -> Value {
         ids.get(position)
             .map_or(Value::Blank, |id| self.scalar(*id, context))
     }
 
-    /// `IF`, `IFERROR`, `ISBLANK` and `ISERROR`.
     fn condition(&mut self, condition: Condition, ids: &[ExprId], context: &Context) -> Value {
         let first = self.scalar(ids[0], context);
         match condition {
@@ -500,7 +484,6 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
         }
     }
 
-    /// A worksheet function on its arguments' scalar values.
     fn worksheet(&mut self, index: u32, ids: &[ExprId], context: &Context) -> Value {
         let Some(call) = self.program.worksheet.get(usize_from_u32(index)) else {
             return Value::Error(FormulaError::Name);
@@ -524,8 +507,8 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
         value
     }
 
-    /// `RELATED(column)`: the column's value in the row that the innermost
-    /// row context reaching its table reaches.
+    /// Gives the column's value in the row that the innermost row context reaching its table
+    /// reaches.
     fn related(&self, id: ExprId, context: &Context) -> Value {
         let Expr::Column(column) = self.program.expression(id) else {
             return Value::Error(FormulaError::Value);
@@ -546,8 +529,6 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
         Value::Error(FormulaError::Value)
     }
 
-    /// `SUM`, `COUNT` and the other aggregates of one column over its
-    /// table's visible rows.
     fn aggregate(&mut self, function: Function, id: ExprId, context: &Context) -> Value {
         let Expr::Column(column) = self.program.expression(id) else {
             return Value::Error(FormulaError::Value);
@@ -594,8 +575,6 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
         value
     }
 
-    /// `SUMX` and the other iterators: `expression` in the row context of
-    /// each row of `table`.
     fn iterate(
         &mut self,
         function: Function,
@@ -622,8 +601,7 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
         fold.finish()
     }
 
-    /// The value of a `CALCULATE`, shared between cells when its context
-    /// allows it.
+    /// Cells share the value of a `CALCULATE` when its context allows it.
     pub(crate) fn shared_value(
         &mut self,
         expression: ExprId,
@@ -687,7 +665,6 @@ fn unary(operator: UnaryOperator, value: &Value) -> Value {
     }
 }
 
-/// The value of `column` in tuple `index` of a tuple table that has it.
 fn tuple_value(table: &TableValue, index: usize, column: ColumnId) -> Option<Value> {
     let TableValue::Tuples { columns, values } = table else {
         return None;
@@ -698,8 +675,8 @@ fn tuple_value(table: &TableValue, index: usize, column: ColumnId) -> Option<Val
     values.get(index * columns.len() + position).cloned()
 }
 
-/// A table used where a scalar is expected: its one value, BLANK when it
-/// has no rows, `#VALUE!` for more than one row or column.
+/// A table used where a scalar is expected gives its one value, BLANK when it has no rows, and
+/// `#VALUE!` for more than one row or column.
 pub(crate) fn single_value(table: &TableValue) -> Value {
     match table {
         TableValue::Tuples { columns, values } if columns.len() == 1 => match values.as_slice() {
@@ -712,7 +689,7 @@ pub(crate) fn single_value(table: &TableValue) -> Value {
     }
 }
 
-/// A count as DAX returns it: BLANK for none.
+/// DAX returns BLANK for a count of none.
 pub(crate) const fn count_value(count: usize) -> Value {
     if count == 0 {
         Value::Blank
@@ -721,7 +698,6 @@ pub(crate) const fn count_value(count: usize) -> Value {
     }
 }
 
-/// The scalar functions that decide between their arguments.
 #[derive(Clone, Copy, Debug)]
 enum Condition {
     If,
@@ -730,7 +706,7 @@ enum Condition {
     IsError,
 }
 
-/// The row context of row `index` of `table`, which must have that row.
+/// `table` must have the row at `index`.
 pub(crate) fn frame_at(table: &Rc<TableValue>, index: usize) -> RowFrame {
     match &**table {
         TableValue::Rows {

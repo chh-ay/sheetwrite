@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use sheetwrite_base::{Axis, LineShift, Lines, Shift};
 use sheetwrite_document::{
-    from_json, Change, DocumentObject, ObjectChange, ObjectChanges, ObjectId, ObjectKey,
+    from_json, Change, DocumentObject, MadeBy, ObjectChange, ObjectChanges, ObjectId, ObjectKey,
     ObjectScope, ObjectType, SheetId, Undo,
 };
 
@@ -71,7 +71,7 @@ fn steps_end_like_one_edit_after_the_other_and_have_one_undo() {
         let (mut in_steps, mut one_by_one) = (store_of_story(seed), store_of_story(seed));
         let before = seen(&in_steps);
 
-        let mut steps = in_steps.changes_in_steps();
+        let mut steps = in_steps.changes_in_steps(MadeBy::Peer);
         for _ in 0..3 {
             let changes = random_list(&mut random, &mut by_cell);
             steps.make(&changes).unwrap();
@@ -83,9 +83,9 @@ fn steps_end_like_one_edit_after_the_other_and_have_one_undo() {
         let made = steps.finish().unwrap();
         assert_eq!(seen(&in_steps), seen(&one_by_one), "story {seed}");
 
-        let redo = in_steps.make_changes(made.undo.changes()).unwrap().undo;
+        let redo = in_steps.make_undo(&made.undo).unwrap().undo;
         assert_eq!(seen(&in_steps), before, "undo of story {seed}");
-        in_steps.make_changes(redo.changes()).unwrap();
+        in_steps.make_undo(&redo).unwrap();
         assert_eq!(seen(&in_steps), seen(&one_by_one), "redo of story {seed}");
     }
 }
@@ -98,7 +98,7 @@ fn steps_that_are_taken_back_leave_nothing_behind() {
         let (mut tried, calls) = store_with_kept_results(seed);
         let (before, calls_before) = (whole_store(&tried), calls.get());
 
-        let mut steps = tried.changes_in_steps();
+        let mut steps = tried.changes_in_steps(MadeBy::Peer);
         for _ in 0..=random.below(3) {
             steps.make(&random_list(&mut random, &mut by_cell)).unwrap();
             if random.below(3) > 0 {
@@ -170,7 +170,7 @@ fn typed_values_and_spills_over_them_are_the_same_after_taking_back() {
         let before = whole_store(&tried);
         assert_eq!(whole_store(&untouched), before, "same start in {seed}");
 
-        let mut steps = tried.changes_in_steps();
+        let mut steps = tried.changes_in_steps(MadeBy::Peer);
         for _ in 0..=random.below(6) {
             steps.make(&[change_near_spills(&mut random)]).unwrap();
             let _calculated = steps.calculated_store();
@@ -251,9 +251,9 @@ fn blocked_count(store: &CellStore) -> usize {
 #[track_caller]
 fn check_undo_and_redo(store: &mut CellStore, undo: &Undo, shown_before: &[String]) {
     let shown = seen(store);
-    let redo = store.make_changes(undo.changes()).unwrap().undo;
+    let redo = store.make_undo(undo).unwrap().undo;
     assert_eq!(seen(store), shown_before, "undo");
-    store.make_changes(redo.changes()).unwrap();
+    store.make_undo(&redo).unwrap();
     assert_eq!(seen(store), shown, "redo");
 }
 
@@ -267,7 +267,7 @@ fn merges_that_stop_spills_are_the_same_after_taking_back_and_after_undo() {
         let before = whole_store(&tried);
         assert_eq!(whole_store(&untouched), before, "same start in {seed}");
 
-        let mut steps = tried.changes_in_steps();
+        let mut steps = tried.changes_in_steps(MadeBy::Peer);
         for _ in 0..=random.below(6) {
             let blocked_before = blocked_count(steps.calculated_store());
             let change = change_of_merges_near_spills(&mut random);
@@ -321,7 +321,7 @@ fn an_edit_notes_only_the_spills_that_it_changes() {
         store.commit_sources();
         let before = whole_store(&store);
 
-        let mut steps = store.changes_in_steps();
+        let mut steps = store.changes_in_steps(MadeBy::Peer);
         let number = block(1, 1, &[Content::Number(3.0)], None);
         // Nothing reads the first cell. The second is read by one spill.
         for (place, noted_count) in [((5, 3), 0), ((0, 0), 1)] {
@@ -344,7 +344,7 @@ fn a_cell_that_waited_for_a_calculation_still_does_after_taking_back() {
 
     let mut random = Random(1);
     let mut by_cell = self::store(None);
-    let mut steps = store.changes_in_steps();
+    let mut steps = store.changes_in_steps(MadeBy::Peer);
     steps
         .make(&[random_change(&mut random, &mut by_cell)])
         .unwrap();
@@ -366,7 +366,7 @@ fn a_refused_step_leaves_the_ones_before_it() {
     let mut alone = self::store(None);
     alone.make_changes(std::slice::from_ref(&good)).unwrap();
 
-    let mut steps = store.changes_in_steps();
+    let mut steps = store.changes_in_steps(MadeBy::Peer);
     steps.make(&[good]).unwrap();
     assert!(steps.make(&[outside]).is_err());
     steps.finish().unwrap();
@@ -389,12 +389,12 @@ fn the_limit_of_unsaved_cells_counts_for_the_whole_edit() {
         .unwrap()
         .undo;
 
-    let mut steps = store.changes_in_steps();
+    let mut steps = store.changes_in_steps(MadeBy::Peer);
     steps.make(std::slice::from_ref(&too_many)).unwrap();
     assert!(steps.finish().is_err());
     assert_eq!(whole_store(&store), before);
 
-    let mut steps = store.changes_in_steps();
+    let mut steps = store.changes_in_steps(MadeBy::Peer);
     steps.make(&[too_many]).unwrap();
     steps.make(taking_away.changes()).unwrap();
     steps.finish().unwrap();
@@ -424,7 +424,7 @@ fn a_pivot_shows_and_calculates_the_same_after_taking_back() {
     let (mut untouched, _) = with_pivot();
     let (before, whole_before) = (shown(&tried, output), whole_store(&tried));
 
-    let mut steps = tried.changes_in_steps();
+    let mut steps = tried.changes_in_steps(MadeBy::Peer);
     steps.make(&[number(2)]).unwrap();
     let in_between = shown(steps.calculated_store(), output);
     assert_ne!(in_between, before, "the pivot reads the cell");

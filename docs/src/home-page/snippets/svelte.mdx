@@ -1,0 +1,13 @@
+```svelte prelude="home"
+<script lang="ts">
+  import { Sheetwrite } from "@sheetwrite/svelte";
+  import "@sheetwrite/svelte/styles.css";
+</script>
+
+<Sheetwrite
+  {columns}
+  defaultRows={rows}
+  height={420}
+  onGridChange={(event) => save(event.transaction)}
+/>
+```

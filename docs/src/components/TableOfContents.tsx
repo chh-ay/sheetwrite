@@ -1,15 +1,14 @@
 import { MIN_OUTLINE_ENTRIES, type OutlineItem } from "@docs/lib/outline.js";
 import { For, Show } from "solid-js";
 
-import { Icon } from "./Icon.js";
-
 /*
  * The page outline. The build collects it from the page's headings
  * (lib/outline.ts); it renders as static markup, and lib/shell.ts marks the
  * section being read and hides entries whose headings the symbol filter hides.
  */
 
-function OutlineLinks(props: { readonly items: readonly OutlineItem[] }) {
+/** The outline's links, for the column beside the text and for the formula bar. */
+export function OutlineLinks(props: { readonly items: readonly OutlineItem[] }) {
   return (
     <ul>
       <For each={props.items}>
@@ -24,8 +23,8 @@ function OutlineLinks(props: { readonly items: readonly OutlineItem[] }) {
 }
 
 /**
- * Right-rail outline for guide and API pages on wide screens. Smaller
- * viewports use the disclosure above the article instead.
+ * The outline beside the text, where there is room; the formula bar opens it
+ * at every width.
  */
 export function TableOfContents(props: { readonly items: readonly OutlineItem[] }) {
   return (
@@ -35,24 +34,5 @@ export function TableOfContents(props: { readonly items: readonly OutlineItem[] 
         <OutlineLinks items={props.items} />
       </nav>
     </Show>
-  );
-}
-
-/**
- * The same outline as a disclosure under the page title: a long guide needs an
- * outline on a laptop and a phone too, not only in the rail's 88rem-and-up
- * window. Native `<details>`, so opening it needs no script.
- */
-export function InlineTableOfContents(props: { readonly items: readonly OutlineItem[] }) {
-  return (
-    <details class="sw-toc-inline" data-pagefind-ignore>
-      <summary>
-        <span class="sw-toc__label">On this page</span>
-        <Icon class="sw-disclosure-icon" name="chevron-right" />
-      </summary>
-      <Show when={props.items.length >= MIN_OUTLINE_ENTRIES}>
-        <OutlineLinks items={props.items} />
-      </Show>
-    </details>
   );
 }

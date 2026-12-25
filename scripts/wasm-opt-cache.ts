@@ -4,7 +4,6 @@ import { homedir } from "node:os";
 import { basename, delimiter, join, resolve } from "node:path";
 
 import { captureProcess } from "./script-io.js";
-import { BINARYEN_VERSION } from "./workspace-tooling.js";
 
 /**
  * A content-addressed cache in front of `wasm-opt`.
@@ -119,11 +118,6 @@ function store_budget_bytes(env: Environment = process.env): number {
   return mib * BYTES_PER_MIB;
 }
 
-/** Where `bun scripts/install-tools.ts wasm-opt` unpacks the pinned binaryen release. */
-export function pinnedBinaryenDirectory(env: Environment = process.env): string {
-  return join(user_cache_directory(env), "sheetwrite", `binaryen-${BINARYEN_VERSION}`);
-}
-
 /** The first executable `name` on `path`, skipping `skip_directory`. */
 function find_executable(name: string, path: string, skip_directory: string): string | undefined {
   for (const directory of path.split(delimiter)) {
@@ -138,24 +132,6 @@ function find_executable(name: string, path: string, skip_directory: string): st
     }
   }
   return undefined;
-}
-
-/**
- * The wasm-opt wasm-pack would run without this cache: the first one on
- * `PATH`, otherwise the pinned binaryen release, installed on first use the
- * way wasm-pack would download it, but checked against its reviewed digest.
- */
-async function resolve_wasm_opt(): Promise<string> {
-  const on_path = find_executable("wasm-opt", process.env.PATH ?? "", SHIM_DIRECTORY);
-  if (on_path !== undefined) return on_path;
-  const pinned = join(pinnedBinaryenDirectory(), "bin", "wasm-opt");
-  if (!existsSync(pinned)) {
-    // Loaded only on first use: install-tools.ts imports this module and
-    // loads Playwright, which every cached wasm-opt call would otherwise pay for.
-    const install_tools = await import("./install-tools.js");
-    await install_tools.installBinaryen();
-  }
-  return pinned;
 }
 
 /**
@@ -204,7 +180,9 @@ export async function pruneWasmOptStore(directory: string, budget_bytes: number)
 }
 
 async function main(args: readonly string[]): Promise<number> {
-  const wasm_opt = await resolve_wasm_opt();
+  const wasm_opt = find_executable("wasm-opt", process.env.PATH ?? "", SHIM_DIRECTORY);
+  if (wasm_opt === undefined)
+    throw new Error("wasm-opt is not on PATH; `mise install` installs it");
   const call = parseWasmOptCall(args);
   const store = wasmOptStoreDirectory();
   if (call === undefined || store === undefined) return run_wasm_opt(wasm_opt, args);

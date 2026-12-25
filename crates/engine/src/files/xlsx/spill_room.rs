@@ -56,7 +56,6 @@ pub(super) fn make_room_for_spills(store: &mut CellStore, sheets: &[SheetHandle]
         .collect()
 }
 
-/// The size a sheet needs for its spills, and how many cells that adds: at most `spare`.
 fn size_with_spills(data: &SheetData, spare: usize) -> (SheetSize, usize) {
     let size = size_of(data);
     let mut needed = size;

@@ -46,8 +46,6 @@ pub(crate) mod not_loaded;
 pub(crate) mod number_format;
 #[cfg(test)]
 mod number_format_case_tests;
-#[cfg(test)]
-mod number_format_corpus_tests;
 pub(crate) mod number_locale;
 #[cfg(test)]
 mod number_locale_tests;

@@ -1,28 +1,14 @@
-import { beforeAll, describe, expect, it } from "bun:test";
+import { describe, expect, it } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
-  binaryenTool,
   assertOwnData,
   familyData,
   familyModule,
   withoutRestoreChecks,
 } from "./engine-family-modules.js";
-
-/**
- * Installs the pinned binaryen in a process of its own when no binaryen is at hand. The test
- * preload replaces `fetch` with the DOM's, which refuses the cross-origin download.
- */
-function install_binaryen(): void {
-  if (Bun.which("wasm-as") !== null || Bun.file(binaryenTool("wasm-as")).size > 0) return;
-  const run = Bun.spawnSync([process.execPath, "scripts/install-tools.ts", "wasm-opt"], {
-    cwd: join(import.meta.dir, ".."),
-    stderr: "pipe",
-  });
-  if (run.exitCode !== 0) throw new Error(`binaryen install failed: ${run.stderr.toString()}`);
-}
 
 /** Frame size of the recursive function below: each call holds this much of the stack. */
 const FRAME_BYTES = 64;
@@ -56,7 +42,7 @@ function assembled(text: string): Uint8Array {
   try {
     writeFileSync(join(directory, "in.wat"), text);
     const run = Bun.spawnSync(
-      [binaryenTool("wasm-as"), join(directory, "in.wat"), "-o", join(directory, "out.wasm"), "-g"],
+      ["wasm-as", join(directory, "in.wat"), "-o", join(directory, "out.wasm"), "-g"],
       { stderr: "pipe" },
     );
     if (run.exitCode !== 0) throw new Error(run.stderr.toString());
@@ -67,8 +53,6 @@ function assembled(text: string): Uint8Array {
 }
 
 describe("familyData", () => {
-  beforeAll(install_binaryen, 120_000);
-
   const TABLE = 1_024;
   const OWN = 1_044;
   /** wasm-ld's map lists the address, the load address, the size and the alignment, in hex. */
@@ -119,8 +103,6 @@ describe("familyData", () => {
 });
 
 describe("familyModule", () => {
-  beforeAll(install_binaryen, 120_000);
-
   /**
    * A family's own stack must not grow into the memory below it: a recursion deeper than the
    * stack has to trap. The family is built as the engine's are and given a 16-frame stack;

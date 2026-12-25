@@ -9,11 +9,30 @@ import { MOVED_PAGES, type MovedPage } from "./moved-pages.js";
  * generated docs.
  */
 export const MOVED_HEADINGS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  "/": {
+    "landing-index": "/#ways",
+    "landing-claims": "/#ways",
+    "landing-how": "/#follow",
+    "landing-stories": "/#reports",
+    "landing-code": "/#code",
+    "landing-engine": "/docs/start/engine-families/",
+    "landing-new": "/docs/releases/",
+    "landing-bench": "/docs/performance/release-comparison/",
+    "landing-close": "/#ways",
+  },
   "/docs/reference/formula-functions/": formulaHeadingTargets,
   "/docs/concepts/runtime-ownership/": {
     "document-protocol-and-storage-transactions":
       "/docs/concepts/documents-and-operations/#document-protocol-and-storage-transactions",
     "cell-values": "/docs/concepts/documents-and-operations/#cell-values",
+  },
+  "/docs/features/formatting/styles/": {
+    cellstyle: "/docs/features/formatting/styles/#cell-styles",
+  },
+  "/docs/features/formatting/fonts-and-alignment/": {
+    "font-family-names": "/docs/features/formatting/fonts-and-alignment/#font-and-alignment-fields",
+    "vertical-alignment-in-xlsx-and-libreoffice":
+      "/docs/features/formatting/fonts-and-alignment/#in-xlsx-files",
   },
   "/docs/import-export/xlsx-import/": {
     "choose-an-import-contract": "/docs/import-export/xlsx-import/#choose-how-to-import",

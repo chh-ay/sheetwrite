@@ -76,6 +76,7 @@ export function DocumentRoute(props: { readonly metadata: DocumentMetadata }) {
     <NoHydration>
       <DocsShell
         activeHref={metadata.href}
+        api={metadata.api}
         description={metadata.description}
         kind={metadata.kind}
         outline={metadata.outline}

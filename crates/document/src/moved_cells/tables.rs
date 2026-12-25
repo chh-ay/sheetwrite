@@ -1,6 +1,7 @@
 //! A table stays one block with its header on top. Where Excel refuses an edit
 //! that would break it up, so do we.
 
+use super::MadeBy;
 use sheetwrite_base::{Area, Axis, LineMove, LineShift, Lines, PartShift, Shift};
 
 use super::{EffectOnSheet, MoveRefusal, MovedCells};
@@ -142,7 +143,11 @@ impl MovedCells<'_> {
             (LineShift::Insert(_), Axis::Row) => Ok(Some(on_own_sheet(cells))),
             (LineShift::Remove(removed), Axis::Row) => without_rows(removed, table, cells),
             (LineShift::Move(moved), Axis::Row) => {
-                if !self.brings_back && moves_out_of(moved, table) {
+                let is_allowed = match self.made_by {
+                    MadeBy::ThisPerson | MadeBy::Peer => false,
+                    MadeBy::Undo => is_between_others(moved, table),
+                };
+                if moves_out_of(moved, table) && !is_allowed {
                     return Err(MoveRefusal::TearsTable);
                 }
 
@@ -215,6 +220,14 @@ fn moves_out_of(moved: LineMove, table: TableCells) -> bool {
     !table
         .data_rows()
         .is_some_and(|data| data.covers(from) && data.covers(moved.landing()))
+}
+
+/// Rows that were moved into the table are still between two others of it. Without its
+/// first or last row, it would lose its header or reach to where that row goes.
+const fn is_between_others(moved: LineMove, table: TableCells) -> bool {
+    let (from, rows) = (moved.from(), table.rows());
+
+    rows.first() < from.first() && from.last() < rows.last()
 }
 
 fn column_edit(shift: LineShift, columns: Lines) -> Result<ColumnEdit, MoveRefusal> {

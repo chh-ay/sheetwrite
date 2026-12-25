@@ -1,13 +1,7 @@
-//! Excel's report layouts for a pivot's output: compact, outline and tabular
-//! form per field, subtotals at the top or the bottom of their item or none,
-//! repeated item labels, a blank line after each item, collapsed items,
-//! Σ Values on either axis, and the report filter rows above the report.
-//! `cell_value.rs` says what each cell shows.
-//!
-//! [`PivotCache::layout`] walks each axis tree once into a list of
-//! [`Line`]s: one per data row on the row axis, one per value column on the
-//! column axis. A cell reads its row line and its column line, so a value
-//! edit rewrites only the cells of the pairs it changed
+//! Excel's report layouts for a pivot's output; `cell_value.rs` says what each cell shows.
+//! [`PivotCache::layout`] walks each axis tree once into a list of [`Line`]s: one per data row on
+//! the row axis, one per value column on the column axis. A cell reads its row line and its column
+//! line, so a value edit rewrites only the cells of the pairs it changed
 //! ([`PivotCache::changed_offsets`]).
 
 use rustc_hash::FxHashMap;
@@ -19,21 +13,19 @@ use super::{
 use crate::convert::{u16_from_usize, u32_from_usize, usize_from_u32};
 use crate::types::{FormulaError, Value};
 
-/// How an axis level shows its items (Excel's Field Settings › Layout &
-/// Print).
+/// Excel sets this in Field Settings › Layout & Print.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Form {
-    /// An own line per item; the next level's labels share its column,
-    /// indented.
+    /// Each item has its own line; the next level's labels share its column, indented.
     #[default]
     Compact,
-    /// An own line and an own column per item.
+    /// Each item has its own line, and each level its own column.
     Outline,
-    /// An own column; an item's label shares the line of its first child.
+    /// Each level has its own column; an item's label shares the line of its first child.
     Tabular,
 }
 
-/// Bits of one level's options on the wire (see `setPivots`).
+/// `setPivots` sends one level's options in these bits.
 const LEVEL_FORM_BITS: u32 = 0b11;
 const LEVEL_OUTLINE: u32 = 1;
 const LEVEL_TABULAR: u32 = 2;
@@ -43,25 +35,21 @@ const LEVEL_REPEAT_LABELS: u32 = 1 << 4;
 const LEVEL_BLANK_AFTER: u32 = 1 << 5;
 const LEVEL_KNOWN_BITS: u32 = (1 << 6) - 1;
 
-/// Excel's layout settings of one axis field, resolved by core from the
-/// whole-pivot Design commands and the field's own Field Settings.
+/// Core resolves these from the whole-pivot Design commands and the field's own Field Settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct LevelOptions {
     pub(crate) form: Form,
-    /// Show the item's subtotal (Subtotals › Automatic).
     pub(crate) subtotal: bool,
-    /// In the item's own line rather than after its children; tabular form
-    /// and Σ Values below the item put it after them anyway, as Excel does.
+    /// The subtotal is in the item's own line rather than after its children. Tabular form and Σ
+    /// Values below the item put it after them anyway, as Excel does.
     pub(crate) subtotal_top: bool,
-    /// Repeat the item's label on every line of its block (outline and
-    /// tabular form).
+    /// The label shows on every line of the item's block (outline and tabular form).
     pub(crate) repeat_labels: bool,
     pub(crate) blank_after: bool,
 }
 
 impl LevelOptions {
-    /// A level's options from their wire bits; `None` for an unknown bit or
-    /// form.
+    /// Returns `None` for an unknown bit or form.
     pub(crate) const fn from_bits(bits: u32) -> Option<Self> {
         if bits & !LEVEL_KNOWN_BITS != 0 {
             return None;
@@ -81,7 +69,6 @@ impl LevelOptions {
         })
     }
 
-    /// The options of the Σ Values level: its form, and nothing else.
     const fn values(form: Form) -> Self {
         Self {
             form,
@@ -92,14 +79,12 @@ impl LevelOptions {
         }
     }
 
-    /// Whether the item's label also shows on the other lines of its block.
     pub(super) fn repeats(self) -> bool {
         self.repeat_labels && self.form != Form::Compact
     }
 }
 
-/// A custom caption for one item of a field (Excel's typing over an item
-/// label). The item compares as group keys do.
+/// Excel makes one by typing over an item label. The item compares as group keys do.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ItemName {
     pub(crate) field: usize,
@@ -107,8 +92,7 @@ pub(crate) struct ItemName {
     pub(crate) name: String,
 }
 
-/// The collapsed items of one axis field: `items`, or with `all` every item
-/// but `items` (Excel's Collapse Entire Field with exceptions).
+/// With `all`, every item but `items` is collapsed (Excel's Collapse Entire Field with exceptions).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Collapsed {
     pub(crate) field: usize,
@@ -122,9 +106,8 @@ impl Collapsed {
     }
 }
 
-/// Excel's manual item order of one axis field (an item moved by typing its
-/// name over another's label): the listed items in this order, ahead of
-/// the items the list leaves out, which keep their label order.
+/// An item moves by typing its name over another's label. The listed items come first, in this
+/// order; the others keep their label order.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ItemOrder {
     pub(crate) field: usize,
@@ -132,8 +115,7 @@ pub(crate) struct ItemOrder {
 }
 
 impl ItemOrder {
-    /// The place of the item labelled `label`: its position in the list,
-    /// or after every listed item.
+    /// An item that isn't listed ranks after every listed one.
     pub(crate) fn rank(&self, label: &Value) -> usize {
         self.items
             .iter()
@@ -142,48 +124,42 @@ impl ItemOrder {
     }
 }
 
-/// Whether `item`, a definition's value, names the group labelled `label`.
 pub(super) fn same_item(item: &Value, label: &Value) -> bool {
     same_group_value(item, label)
 }
 
-/// What a pivot's output shows besides its fields and values.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct OutputOptions {
-    /// One per row field, outermost first.
+    /// The levels are outermost first.
     pub(crate) row_levels: Vec<LevelOptions>,
-    /// One per column field; columns always lay out in tabular form.
+    /// Columns always lay out in tabular form.
     pub(crate) column_levels: Vec<LevelOptions>,
-    /// Σ Values on the row axis rather than the column axis.
+    /// Σ Values is on the row axis rather than the column axis.
     pub(crate) values_on_rows: bool,
-    /// Σ Values' position among its axis's fields; past the last is innermost.
+    /// This is Σ Values' position among its axis's fields; past the last is innermost.
     pub(crate) values_position: usize,
-    /// The form of Σ Values on the row axis.
     pub(crate) values_form: Form,
-    /// The "Row Labels", "Column Labels" and field-name captions.
+    /// This shows the "Row Labels", "Column Labels" and field-name captions.
     pub(crate) field_headers: bool,
-    /// Excel's report filter rows for filters of fields off both axes; a
-    /// dashboard's slicers filter without them.
+    /// Excel shows these rows for filters of fields off both axes; a dashboard's slicers filter
+    /// without them.
     pub(crate) report_filter_rows: bool,
-    /// The pivot table options' "For empty cells show".
+    /// The pivot table options call this "For empty cells show".
     pub(crate) empty_text: Option<String>,
-    /// The pivot table options' "For error values show".
+    /// The pivot table options call this "For error values show".
     pub(crate) error_text: Option<String>,
-    /// Custom "Row Labels" and "Column Labels" captions.
     pub(crate) row_caption: Option<String>,
     pub(crate) column_caption: Option<String>,
-    /// Custom field captions: `(field, name)`.
     pub(crate) field_names: Vec<(usize, String)>,
     pub(crate) item_names: Vec<ItemName>,
     pub(crate) collapsed: Vec<Collapsed>,
-    /// Manual item orders of axis fields that have no sort.
+    /// Only axis fields that have no sort have one.
     pub(crate) item_orders: Vec<ItemOrder>,
 }
 
 impl OutputOptions {
-    /// Excel's compact or tabular `form` for `rows` and `columns` fields,
-    /// with or without subtotals, at the top in compact form: the defaults
-    /// of a new `PivotTable` with `Form::Compact` and `true`.
+    /// A new `PivotTable` in Excel has `Form::Compact` and `true`. Subtotals are at the top in
+    /// compact form.
     pub(crate) fn uniform(rows: usize, columns: usize, form: Form, subtotals: bool) -> Self {
         let level = LevelOptions {
             form,
@@ -250,8 +226,7 @@ impl OutputOptions {
     }
 }
 
-/// One level of an axis: a field, by its depth on the axis (from 1), or
-/// Σ Values.
+/// A field is named by its depth on the axis, from 1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Level {
     Field(u32),
@@ -260,59 +235,51 @@ pub(super) enum Level {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LineKind {
-    /// An item's own line, with its values.
+    /// This is an item's own line, with its values.
     Item,
-    /// An item's own line without values: they show in its total line, or
-    /// nowhere when the item has no subtotal.
+    /// The item's values show in its total line, or nowhere when it has no subtotal.
     Label,
-    /// A subtotal after an item's lines, or a grand total.
+    /// This is a subtotal after an item's lines, or a grand total.
     Total,
-    /// Excel's blank line after an item.
+    /// Excel can leave a line blank after an item.
     Blank,
 }
 
-/// No value slot: Σ Values is on the other axis, or the pivot has none.
+/// Σ Values is on the other axis, or the pivot has none.
 const NO_SLOT: u16 = u16::MAX;
-/// The level of the root's lines, the grand totals.
+/// The grand totals are the root's lines.
 pub(super) const ROOT_LEVEL: u16 = u16::MAX;
-/// No item label carried onto a line.
 const NO_CARRY: u16 = u16::MAX;
-/// Excel's empty report reserves this box of cells, which core's overlay
-/// draws over.
+/// Excel's empty report reserves this box of cells, which core's overlay draws over.
 const PLACEHOLDER_ROWS: usize = 18;
 const PLACEHOLDER_COLS: usize = 3;
 /// Report filter rows show a field caption and its selection.
 const PAGE_COLS: usize = 2;
 
-/// One data row (row axis) or value column (column axis) of the output.
+/// A line is a data row (row axis) or a value column (column axis).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Line {
     pub(crate) group: u32,
-    /// The value field of the line when Σ Values is on its axis.
+    /// This is [`NO_SLOT`] unless Σ Values is on the line's axis.
     slot: u16,
-    /// The axis level of the line's item, or [`ROOT_LEVEL`].
+    /// This is the axis level of the line's item, or [`ROOT_LEVEL`].
     pub(super) level: u16,
-    /// The shallowest level whose item starts on this line without a line
-    /// of its own (tabular form): that item's label and its descendants'
-    /// show here.
+    /// This is the shallowest level whose item starts on this line without a line of its own
+    /// (tabular form): that item's label and its descendants' show here.
     pub(super) carry: u16,
     pub(crate) kind: LineKind,
 }
 
 impl Line {
-    /// The line's value field when Σ Values is on its axis.
     pub(super) fn slot(self) -> Option<usize> {
         (self.slot != NO_SLOT).then_some(usize::from(self.slot))
     }
 
-    /// Whether the line shows values: an item's own line or a total.
     pub(super) const fn shows_values(self) -> bool {
         matches!(self.kind, LineKind::Item | LineKind::Total)
     }
 }
 
-/// The levels of an axis with `fields` fields and Σ Values at `position`
-/// when it holds `values` value fields.
 fn axis_levels(fields: usize, values: u16, position: usize) -> Vec<Level> {
     let mut levels: Vec<Level> = (1..=u32_from_usize(fields)).map(Level::Field).collect();
     if values > 0 {
@@ -321,14 +288,13 @@ fn axis_levels(fields: usize, values: u16, position: usize) -> Vec<Level> {
     levels
 }
 
-/// The children of each group: `(start, end)` in the sorted child list.
+/// The children of a group are at `(start, end)` in the sorted child list.
 type ChildSpans = FxHashMap<u32, (u32, u32)>;
 
-/// The groups of an axis in the order its layout lists them. Show Values As
-/// takes "previous" and "running" from it too.
+/// The groups are in the order the layout lists them. Show Values As takes "previous" and "running"
+/// from it too.
 pub(super) struct Siblings {
-    /// Every group but the root. The children of group `g` are
-    /// `groups[spans[g].0..spans[g].1]`.
+    /// The root is left out. The children of group `g` are `groups[spans[g].0..spans[g].1]`.
     pub(super) groups: Vec<u32>,
     spans: ChildSpans,
 }
@@ -339,15 +305,14 @@ impl Siblings {
     }
 }
 
-/// The walk of one axis tree into its [`Line`]s.
 struct AxisWalk<'a> {
     axis: &'a Axis,
     levels: &'a [Level],
     options: &'a [LevelOptions],
     values_form: Form,
-    /// Value fields on this axis; 0 when Σ Values is on the other one.
+    /// This is 0 when Σ Values is on the other axis.
     values: u16,
-    /// The collapsed items of each field level, by depth - 1.
+    /// The index is the field's depth - 1.
     collapsed: Vec<Option<&'a Collapsed>>,
     siblings: &'a Siblings,
     lines: Vec<Line>,
@@ -375,7 +340,6 @@ impl AxisWalk<'_> {
         })
     }
 
-    /// The lines of every item, then the grand totals with `totals`.
     fn walk_root(mut self, totals: bool) -> Vec<Line> {
         if self.levels.is_empty() {
             return vec![Line {
@@ -397,7 +361,6 @@ impl AxisWalk<'_> {
         self.lines
     }
 
-    /// The items at `level` under `group`, in order.
     fn walk_children(&mut self, group: u32, slot: u16, level: usize) {
         match self.levels[level] {
             Level::Values => {
@@ -415,13 +378,11 @@ impl AxisWalk<'_> {
         }
     }
 
-    /// The lines of one item at `level` and of its descendants. Recursion
-    /// is bounded by the axis's levels.
+    /// The axis's levels bound the recursion.
     fn walk(&mut self, group: u32, slot: u16, level: usize) {
         let options = self.level_options(level);
         let last = level + 1 == self.levels.len();
-        // Subtotals and blank lines belong to items with inner fields:
-        // Excel's innermost field has neither, wherever Σ Values is.
+        // Excel's innermost field has neither subtotals nor blank lines, wherever Σ Values is.
         let field_below = self.levels[level + 1..]
             .iter()
             .any(|inner| matches!(inner, Level::Field(_)));
@@ -429,8 +390,8 @@ impl AxisWalk<'_> {
         if last || self.collapses(group, level) {
             self.push(group, slot, at, LineKind::Item);
         } else {
-            // A line holds one value per value column, so an item above
-            // Σ Values on its own axis shows its subtotals after its lines.
+            // A line holds one value per value column, so an item above Σ Values on its own axis
+            // shows its subtotals after its lines.
             let above_values = self.values_level().is_some_and(|values| values > level);
             let subtotal = options.subtotal && field_below;
             let own_line = options.form != Form::Tabular;
@@ -455,7 +416,7 @@ impl AxisWalk<'_> {
         }
     }
 
-    /// One total line, or one per value field for an item above Σ Values.
+    /// An item above Σ Values has one total line per value field.
     fn push_totals(&mut self, group: u32, slot: u16, level: u16, above_values: bool) {
         if above_values {
             for value in 0..self.values {
@@ -483,7 +444,7 @@ impl AxisWalk<'_> {
 }
 
 impl Axis {
-    /// Leaves out groups without rows and those in `order.left_out`.
+    /// This leaves out groups without rows and those in `order.left_out`.
     fn siblings(&self, order: &AxisOrder<'_>) -> Siblings {
         let mut groups: Vec<u32> = (1..u32_from_usize(self.groups.len()))
             .filter(|&group| self.groups[usize_from_u32(group)].rows > 0)
@@ -506,7 +467,6 @@ impl Axis {
                 .then_with(|| order.compare(left, right, left_group, right_group))
         });
 
-        // Siblings are adjacent after the sort.
         let mut spans = ChildSpans::default();
         for (position, &group) in groups.iter().enumerate() {
             let parent = self.groups[usize_from_u32(group)].parent;
@@ -520,49 +480,37 @@ impl Axis {
     }
 }
 
-/// The output shape of a pivot and what each data row and value column shows.
 #[derive(Clone)]
 pub(crate) struct PivotLayout {
     pub(crate) rows: usize,
     pub(crate) columns: usize,
-    /// Rows above the first data row: the report filter rows, then the
-    /// column header rows.
+    /// These are the report filter rows, then the column header rows.
     pub(crate) header_rows: usize,
-    /// The report filter rows and the blank row below them; 0 without.
+    /// This counts the blank row below the report filters too, and is 0 without them.
     pub(crate) page_rows: usize,
     pub(crate) label_cols: usize,
-    /// The empty report: Excel's box of blank cells below any report
-    /// filter rows.
+    /// An empty report is Excel's box of blank cells below any report filter rows.
     pub(crate) placeholder: bool,
-    /// One line per data row, top to bottom.
     pub(super) row_lines: Vec<Line>,
-    /// One line per value column, left to right.
     pub(super) col_lines: Vec<Line>,
-    /// The levels of each axis, outermost first.
     pub(super) row_levels: Vec<Level>,
     pub(super) col_levels: Vec<Level>,
-    /// The label column of each row level.
     pub(super) level_columns: Vec<u16>,
-    /// The deepest row level of each label column.
+    /// This is the deepest row level of each label column.
     pub(super) column_levels: Vec<u16>,
-    /// The column levels that have a header row, in order.
+    /// Only these column levels have a header row.
     pub(super) col_header_levels: Vec<u16>,
-    /// Whether Σ Values' captions show as a level on the column axis.
     pub(super) values_shown_on_columns: bool,
     pub(super) values_on_rows: bool,
-    /// Value slots that index the positions of each axis.
     row_slots: usize,
     col_slots: usize,
-    /// The line that shows the values of `(group, slot)` at index
-    /// `group * slots + slot`, `NO_GROUP` when none does, so a changed pair
-    /// finds its cells without a scan. Group ids are dense.
+    /// The line that shows the values of `(group, slot)` is at `group * slots + slot`, `NO_GROUP`
+    /// when none does, so a changed pair finds its cells without a scan. Group ids are dense.
     row_positions: Vec<u32>,
     col_positions: Vec<u32>,
-    /// The report filters, as indices into the definition's filters.
     pub(super) pages: Vec<usize>,
-    /// Each output slot's cells as its Show Values As calculation shows
-    /// them, `shown_rows[row group] * shown_width + shown_cols[column group]`;
-    /// empty for a slot that shows its aggregates as they are.
+    /// Each output slot has its Show Values As results at `shown_rows[row group] * shown_width +
+    /// shown_cols[column group]`; a slot that shows its aggregates has none.
     shown: Vec<Vec<Value>>,
     shown_rows: Vec<u32>,
     shown_cols: Vec<u32>,
@@ -570,15 +518,13 @@ pub(crate) struct PivotLayout {
 }
 
 impl PivotLayout {
-    /// The columns of the report below the report filter rows, none for the
-    /// empty report. `columns` is larger when those rows are wider, as above
-    /// a single value.
+    /// The report filter rows aren't counted: `columns` is larger when they are wider, as above a
+    /// single value.
     pub(crate) const fn report_columns(&self) -> usize {
         self.label_cols + self.col_lines.len()
     }
 
-    /// Whether the one label column names the one value field: Excel's
-    /// layout of a pivot with column fields and no row field.
+    /// Excel lays out a pivot with column fields and no row field so.
     pub(super) const fn label_names_value(&self) -> bool {
         self.row_levels.is_empty() && self.label_cols > 0
     }
@@ -600,8 +546,7 @@ impl PivotLayout {
                 .sum::<usize>()
     }
 
-    /// Pushes the output offsets of the `values` value cells of `groups`
-    /// that the layout shows: the axis without Σ Values is looked up once.
+    /// The axis without Σ Values is looked up once.
     fn push_pair_offsets(&self, groups: (u32, u32), values: usize, offsets: &mut Vec<usize>) {
         let at = |row: usize, column: usize| {
             (self.header_rows + row) * self.columns + self.label_cols + column
@@ -623,9 +568,8 @@ impl PivotLayout {
         }
     }
 
-    /// The output offset of value `slot` of the pair of `row_group` and
-    /// `col_group`, unless the layout hides it. A group added after the
-    /// layout was built is hidden too.
+    /// Returns `None` when the layout hides the pair. A group added after the layout was built is
+    /// hidden too.
     pub(crate) fn value_offset(
         &self,
         row_group: u32,
@@ -642,8 +586,7 @@ impl PivotLayout {
         Some((self.header_rows + row) * self.columns + self.label_cols + column)
     }
 
-    /// Value field `slot` of `groups` as its Show Values As calculation
-    /// shows it; `None` for a slot that shows its aggregate.
+    /// Returns `None` for a slot that shows its aggregate.
     pub(super) fn shown_cell(&self, slot: usize, groups: (u32, u32)) -> Option<Value> {
         let cells = self.shown.get(slot).filter(|cells| !cells.is_empty())?;
         let row = *self.shown_rows.get(usize_from_u32(groups.0))?;
@@ -652,8 +595,6 @@ impl PivotLayout {
         Some(cells.get(index).cloned().unwrap_or(Value::Blank))
     }
 
-    /// Whether some line shows values of `group` of the row axis (`on_rows`)
-    /// or the column axis.
     pub(crate) fn shows_group(&self, on_rows: bool, group: u32) -> bool {
         let (positions, slots) = if on_rows {
             (&self.row_positions, self.row_slots)
@@ -667,7 +608,7 @@ impl PivotLayout {
     }
 }
 
-/// The position at `group * slots + slot`, unless hidden.
+/// Returns `None` for a hidden group.
 fn shown(positions: &[u32], group: u32, slots: usize, slot: usize) -> Option<usize> {
     positions
         .get(usize_from_u32(group) * slots + slot)
@@ -675,10 +616,8 @@ fn shown(positions: &[u32], group: u32, slots: usize, slot: usize) -> Option<usi
         .map(|&position| usize_from_u32(position))
 }
 
-/// The groups of `lines` that show values, once each in line order, and
-/// each group's index among them (`NO_GROUP` for others), by group id.
-/// Each shown group's index among them by group id, and the shown groups
-/// in line order.
+/// These are each group's index among the shown groups (`NO_GROUP` for others), by group id, and
+/// the shown groups in line order.
 type ShownGroups = (Vec<u32>, Vec<u32>);
 
 fn shown_groups(lines: &[Line], groups: usize) -> ShownGroups {
@@ -696,9 +635,8 @@ fn shown_groups(lines: &[Line], groups: usize) -> ShownGroups {
     (index, shown)
 }
 
-/// The report filters of `definition`: its filters on fields off both
-/// axes, as indices into its filters, in page order; none when the pivot
-/// shows no report filter rows (a dashboard's).
+/// These are the filters on fields off both axes, in page order, as indices into the definition's
+/// filters. A dashboard's pivot shows none.
 pub(super) fn report_filters(definition: &PivotDefinition) -> Vec<usize> {
     if !definition.options.report_filter_rows {
         return Vec::new();
@@ -711,13 +649,10 @@ pub(super) fn report_filters(definition: &PivotDefinition) -> Vec<usize> {
         .collect()
 }
 
-/// Words of report filter bits per source row.
 pub(super) const fn page_words(pages: usize) -> usize {
     pages.div_ceil(usize_from_u32(u64::BITS))
 }
 
-/// The line that shows each `(group, slot)`'s values; see
-/// [`PivotLayout::row_positions`].
 fn line_positions(lines: &[Line], groups: usize, slots: usize) -> Vec<u32> {
     let mut positions = vec![NO_GROUP; groups * slots];
     for (position, line) in lines.iter().enumerate() {
@@ -734,13 +669,9 @@ fn line_positions(lines: &[Line], groups: usize, slots: usize) -> Vec<u32> {
 
 type OutputSize = (usize, usize);
 
-/// The label column of each row level, and the deepest level of each
-/// label column.
 type LabelColumns = (Vec<u16>, Vec<u16>);
 
-/// The output's rows and columns: the report filter rows, which take two
-/// columns, above the body. Fails with `#NUM!` past
-/// [`MAX_PIVOT_OUTPUT_CELLS`].
+/// The report filter rows take two columns. Fails with `#NUM!` past [`MAX_PIVOT_OUTPUT_CELLS`].
 fn output_size(
     page_rows: usize,
     body_rows: usize,
@@ -758,9 +689,8 @@ fn output_size(
     }
 }
 
-/// The label column of each row level, and the deepest level of each label
-/// column: a level follows a compact level in its column (core indents it
-/// there) and starts a new column otherwise.
+/// A level follows a compact level in its column (core indents it there) and starts a new column
+/// otherwise.
 fn label_columns(levels: &[Level], options: &OutputOptions) -> LabelColumns {
     let form = |level: Level| match level {
         Level::Field(depth) => options.row_levels[usize_from_u32(depth) - 1].form,
@@ -792,10 +722,8 @@ struct OutputShape {
     placeholder: bool,
 }
 
-/// The shape of an output with `pages` report filters (one row each and a
-/// blank row), `label_cols` and `value_cols` columns, `column_headers`
-/// column label rows (`None` without column fields) and `body_lines` data
-/// rows. With no column at all, the output is Excel's empty-report box.
+/// Each of the `pages` report filters takes one row, with a blank row after them. `column_headers`
+/// is `None` without column fields. With no column at all, the output is Excel's empty-report box.
 /// Fails with `#NUM!` past [`MAX_PIVOT_OUTPUT_CELLS`].
 fn output_shape(
     pages: usize,
@@ -826,9 +754,8 @@ fn output_shape(
     })
 }
 
-/// The value slots on the column axis: every value field when the Σ Values
-/// field is on columns, and the one value field of a pivot without label
-/// columns, whose caption heads its only column.
+/// Every value field has one when Σ Values is on columns, and so has the one value field of a pivot
+/// without label columns, whose caption heads its only column.
 const fn column_value_slots(values_on_rows: bool, values: u16, label_cols: usize) -> u16 {
     if !values_on_rows && (values > 1 || (values == 1 && label_cols == 0)) {
         values
@@ -838,16 +765,14 @@ const fn column_value_slots(values_on_rows: bool, values: u16, label_cols: usize
 }
 
 impl PivotCache {
-    /// The output shape and order. Fails with `#NUM!` past
-    /// [`MAX_PIVOT_OUTPUT_CELLS`].
+    /// Fails with `#NUM!` past [`MAX_PIVOT_OUTPUT_CELLS`].
     pub(crate) fn layout(&self) -> Result<PivotLayout, FormulaError> {
         self.layout_leaving_out(&[], &[])
     }
 
-    /// [`Self::layout`] without the groups flagged in `rows` and `columns`,
-    /// indexed by group id: a model pivot's items whose every measure is
-    /// BLANK, which Excel's pivot table does not list. Empty flags leave out
-    /// nothing. The flags are not kept, so a pivot costs no memory for them.
+    /// `rows` and `columns` flag groups by id: a model pivot's items whose every measure is BLANK,
+    /// which Excel's pivot table does not list. Empty flags leave out nothing. The flags are not
+    /// kept, so a pivot costs no memory for them.
     pub(crate) fn layout_leaving_out(
         &self,
         rows: &[bool],
@@ -858,9 +783,8 @@ impl PivotCache {
         let Ok(values) = u16::try_from(self.outputs.len()) else {
             return Err(FormulaError::Num);
         };
-        // Excel's Σ Values field exists with two or more value fields. One
-        // value field heads its column from the corner, or through a caption
-        // row when no label column holds the corner.
+        // Excel's Σ Values field exists with two or more value fields. One value field heads its
+        // column from the corner, or through a caption row when no label column holds the corner.
         let values_on_rows = options.values_on_rows && values > 1;
         let row_values = if values_on_rows { values } else { 0 };
         let row_levels = axis_levels(definition.rows.len(), row_values, options.values_position);
@@ -935,27 +859,23 @@ impl PivotCache {
         })
     }
 
-    /// The number of groups on the row axis (`on_rows`) or the column axis,
-    /// the grand total included: group ids are below it.
+    /// This counts the grand total too: group ids are below it.
     pub(crate) const fn axis_groups(&self, on_rows: bool) -> usize {
         self.axis(on_rows).groups.len()
     }
 
-    /// The number of fields on the row axis (`on_rows`) or the column axis:
-    /// a leaf group is this deep.
+    /// A leaf group is this deep.
     pub(crate) const fn axis_width(&self, on_rows: bool) -> usize {
         self.axis(on_rows).width
     }
 
-    /// The parent of a group on the row axis (`on_rows`) or the column axis;
-    /// the grand total is its own parent.
+    /// The grand total is its own parent.
     pub(crate) fn group_parent(&self, on_rows: bool, group: u32) -> u32 {
         self.axis(on_rows).groups[usize_from_u32(group)].parent
     }
 
-    /// The item order of the row axis (`on_rows`) or the column axis, with
-    /// `sort`, its levels sorted by value, leaving out the groups flagged in
-    /// `left_out`.
+    /// The levels in `sort` are ordered by value, and the groups flagged in `left_out` are left
+    /// out.
     fn axis_order<'a>(
         &'a self,
         on_rows: bool,
@@ -980,7 +900,6 @@ impl PivotCache {
         }
     }
 
-    /// The lines of the row axis (`on_rows`) or the column axis.
     fn walk_axis(
         &self,
         on_rows: bool,
@@ -1043,10 +962,9 @@ impl PivotCache {
         .walk_root(totals)
     }
 
-    /// The axis depth of output data row `row` of `layout`, counted below the
-    /// header rows: 0 for the grand total, `n` for a group of the `n`th row
-    /// field. A compact layout shows every row field's labels in one column,
-    /// so this names the field a label belongs to. `None` past the last row.
+    /// `row` is counted below the header rows. The grand total has depth 0, a group of the `n`th
+    /// row field `n`. A compact layout shows every row field's labels in one column, so this names
+    /// the field a label belongs to. Returns `None` past the last row.
     pub(crate) fn row_depth(&self, layout: &PivotLayout, row: usize) -> Option<u32> {
         let line = layout.row_lines.get(row)?;
         self.row_axis
@@ -1055,8 +973,7 @@ impl PivotCache {
             .map(|entry| entry.depth)
     }
 
-    /// Records which report filters source `row` fails, which decides
-    /// whether a filter's caption is "(All)".
+    /// A filter that no row fails has the caption "(All)".
     pub(super) fn track_pages(&mut self, row: usize, source: &impl PivotSource) {
         let words = page_words(self.pages.len());
         for (page, &index) in self.pages.iter().enumerate() {
@@ -1079,10 +996,9 @@ impl PivotCache {
         }
     }
 
-    /// The cells of the installed `layout` whose values may differ after
-    /// `changes`, as ascending row-major offsets; `None` when the output
-    /// needs a new layout. Report filter captions are always among them: they
-    /// follow both the filter and the rows it leaves out.
+    /// Returns ascending row-major offsets, or `None` when the output needs a new layout. Report
+    /// filter captions are always among them: they follow both the filter and the rows it leaves
+    /// out.
     pub(crate) fn changed_offsets(
         &self,
         layout: &PivotLayout,
@@ -1094,8 +1010,7 @@ impl PivotCache {
         if layout.placeholder {
             return None;
         }
-        // Show Values As reads other pairs, and a sort by value may reorder
-        // the items.
+        // Show Values As reads other pairs, and a sort by value may reorder the items.
         let reads_other_pairs = !self.definition.value_sorts.is_empty()
             || self.outputs.iter().any(|value| value.show_as.is_some());
         if reads_other_pairs && !pairs.is_empty() {

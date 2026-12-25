@@ -50,6 +50,7 @@ test.describe("on a phone", () => {
 
   test("Download .xlsx saves a view sort as the sheet's sort state", async ({ page }) => {
     await page.goto("/showcases/data-tools/#sort");
+    await page.getByRole("button", { name: "Try it", exact: true }).filter({ visible: true }).tap();
     const sort_view = page.getByRole("button", { name: /^Sort the view/ });
     await expect(sort_view).toBeEnabled({ timeout: 30_000 });
     await sort_view.tap();

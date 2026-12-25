@@ -6,7 +6,12 @@
 // cells to the painted window with its `PaintedWindowTransform`.
 
 import type { AriaMirror } from "./aria-mirror.js";
-import { intersectingMerges, prepareMergeIndex, themeFontSize } from "./canvas-paint.js";
+import {
+  intersectingMerges,
+  type MergeRect,
+  prepareMergeIndex,
+  themeFontSize,
+} from "./canvas-paint.js";
 import { LOADING_VALUE } from "./cell-error.js";
 import type { DatasourceController } from "./datasource-controller.js";
 import type { DomMergeAnchorRequest, DomOverlay } from "./dom-overlay.js";
@@ -14,6 +19,7 @@ import { haveEngineFamiliesFailed, isEngineTrap } from "./engine.js";
 import { trailingScroll, type GeometryLayoutController } from "./geometry-layout-controller.js";
 import type { OverlayPainter } from "./overlay-painter.js";
 import { scheduleFrame } from "./scope.js";
+import { withHiddenStarts } from "./shown-merges.js";
 import { storeEngine } from "./store/engine-registry.js";
 import { KIND_ERROR, KIND_STRING, NO_STRING } from "./store/wire-tags.js";
 import type { CellScalar, Column } from "./types/cell.js";
@@ -181,6 +187,11 @@ export interface ReadWindowControllerOptions {
   onEngineTrap?: (cause: unknown) => void;
   /** The table and PivotTable styles drawn under the cells' own (`region-styles.ts`); null for none. */
   regionStyles?: () => PaintedWindowTransform | null;
+  /** The merges in a window of view rows whose first cell is hidden. */
+  hiddenStartsIn: (
+    rows: { readonly start: number; readonly end: number },
+    cols: readonly number[],
+  ) => readonly MergeRect[];
   /** A change to each window before it paints, such as the Format Cells preview; null for none. */
   previewWindow?: () => PaintedWindowTransform | null;
 }
@@ -306,27 +317,25 @@ export class ReadWindowController {
     );
 
     const { leadRows: lead_rows, leadColumns: lead_columns } = window;
-    const lead_column_count = lead_columns.end - lead_columns.start;
-    const body_columns = window.columns.end - window.columns.start;
-    const cols = new Uint32Array(lead_column_count + body_columns);
-    for (let index = 0; index < lead_column_count; index++) {
-      cols[index] = geometry.columnIndices[lead_columns.start + index] ?? 0;
-    }
-    for (let offset = 0; offset < body_columns; offset++) {
-      cols[lead_column_count + offset] = geometry.columnIndices[window.columns.start + offset] ?? 0;
-    }
-
-    const lead_row_count = lead_rows.end - lead_rows.start;
-    const body_rows = window.rows.end - window.rows.start;
-    const rows = new Uint32Array(lead_row_count + body_rows);
-    for (let index = 0; index < lead_row_count; index++) {
-      rows[index] = geometry.toDataRow(lead_rows.start + index);
-    }
-    for (let offset = 0; offset < body_rows; offset++) {
-      rows[lead_row_count + offset] = geometry.toDataRow(window.rows.start + offset);
+    const shown_cols = [
+      ...geometry.columnIndices.slice(lead_columns.start, lead_columns.end),
+      ...geometry.columnIndices.slice(window.columns.start, window.columns.end),
+    ];
+    const cols = [...shown_cols];
+    const rows: number[] = [];
+    for (const span of [lead_rows, window.rows]) {
+      for (let row = span.start; row < span.end; row++) rows.push(geometry.toDataRow(row));
+      for (const { c0, hiddenStart: start } of this.options.hiddenStartsIn(span, shown_cols)) {
+        cols.push(c0);
+        if (start) rows.push(start.dataRow);
+      }
     }
 
-    return new PaintedCells(this.options.activeSheet(), rows.sort(), cols.sort());
+    return new PaintedCells(
+      this.options.activeSheet(),
+      Uint32Array.from(rows).sort(),
+      Uint32Array.from(cols).sort(),
+    );
   }
 
   /**
@@ -1099,7 +1108,13 @@ export class ReadWindowController {
   private previewed(view: VisibleWindowView): PaintedWindow {
     // In a sheet with a datasource, rows that still load look the same.
     const is_waiting_in_vain = haveEngineFamiliesFailed() && !this.options.datasourceEnabled;
-    const read = is_waiting_in_vain ? without_loading_bars(view) : view;
+    const engine = storeEngine(this.options.store);
+    const whole = engine
+      ? withHiddenStarts(view, this.options.hiddenStartsIn(view.rows, view.cols), (row, col) =>
+          engine.getDataWindow(view.sheet, { start: row, end: row + 1 }, [col], true),
+        )
+      : view;
+    const read = is_waiting_in_vain ? without_loading_bars(whole) : whole;
     const styled = this.options.regionStyles?.()?.(read) ?? read;
     return this.numbered(this.options.previewWindow?.()?.(styled) ?? styled);
   }

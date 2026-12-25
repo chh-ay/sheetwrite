@@ -1,10 +1,5 @@
 import { pageMeta } from "@docs/lib/seo.js";
-import {
-  authorName,
-  BASELINE_NAME,
-  BUDGET_ROWS_USED,
-  SAM,
-} from "@docs/showcases/scenarios/version-history.js";
+import { authorName, BASELINE_NAME, SAM } from "@docs/showcases/scenarios/version-history.js";
 import VersionHistorySnippet from "@docs/showcases/snippets/version-history.mdx";
 import VersionHistorySnippetSource from "@docs/showcases/snippets/version-history.mdx?source";
 import { createFileRoute } from "@tanstack/solid-router";
@@ -20,6 +15,7 @@ import artStylesheet from "../art/art.css?url";
 import targetsStylesheet from "../styles/showcases/touch-targets.css?url";
 import featureStylesheet from "@docs/styles/feature-showcases.css?url";
 import layoutStylesheet from "@docs/styles/showcase-layout.css?url";
+import workbookStylesheet from "@docs/styles/showcase-workbook.css?url";
 
 export const Route = createFileRoute("/showcases/version-history")({
   head: () => ({
@@ -33,6 +29,7 @@ export const Route = createFileRoute("/showcases/version-history")({
       { rel: "stylesheet", href: targetsStylesheet },
       { rel: "stylesheet", href: layoutStylesheet },
       { rel: "stylesheet", href: featureStylesheet },
+      { rel: "stylesheet", href: workbookStylesheet },
     ],
   }),
   component: VersionHistoryShowcase,
@@ -81,7 +78,6 @@ function VersionHistoryShowcase() {
             props={{
               baselineName: BASELINE_NAME,
               teammate: authorName(SAM),
-              rowsUsed: BUDGET_ROWS_USED,
             }}
           />
         }

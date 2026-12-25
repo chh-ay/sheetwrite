@@ -10,12 +10,12 @@ Everyone who takes part agrees to the [Code of Conduct](.github/CODE_OF_CONDUCT.
 
 ## Prerequisites
 
-Use Bun 1.5.0, Rust 1.101.0 with `wasm32-unknown-unknown`, Node 26.15.1, and npm 12.2.3. Install the pinned Rust toolchain explicitly — rustup no longer auto-installs toolchain files for most commands — then install dependencies:
+`mise.toml` and `rust-toolchain.toml` pin every tool. With [mise](https://mise.jdx.dev/) [activated in your shell](https://mise.jdx.dev/getting-started.html) and [rustup](https://rustup.rs/) installed:
 
 ```sh
+mise install
 rustup toolchain install
 bun install --frozen-lockfile
-bun scripts/install-tools.ts wasm-pack
 ```
 
 ### Fast builds
@@ -72,7 +72,7 @@ If the workflow starts before these steps, its first job stops before any packag
 
 Before a release, two local checks repeat the release path on your machine. `bun run release:verify` builds the canonical tarballs into `test-results/release-artifacts` (or, with `-- --artifacts <directory>`, verifies tarballs built before), and then runs the dependency audit, the packed and bundler consumers and the size report against them. `bun run release:audit` verifies the tarballs already in `test-results/release-artifacts`, runs only the dependency audit, and writes its evidence to `test-results/dependency-audit`.
 
-Benchmark baselines and delivery-size budgets are reviewed evidence, not knobs for making a regression pass. Change a baseline only in a standalone, measured review that records the reason; never weaken correctness sentinels. The engine's delivery-size budgets in `scripts/size-budgets.json` are develop's CI-measured sizes plus a fixed 2,048-byte headroom that pull requests share: a pull request doesn't edit the file and states its Brotli change in its description, and after each merge batch that used headroom a separate pull request resets the budgets so the headroom comes back ([Performance conventions](docs/contributing/rust.md#performance-conventions)). Coverage is gated only by aggregate per-language floors in `scripts/coverage-thresholds.json`; every runtime source file is scored unless it has a documented exclusion there. The TypeScript line floor is 86%, down from 87% since the stable error message ids (#1572): each id and its text are written at the throw site, and the formatter wraps about 380 throws in error branches that no test reaches over several lines, so about 900 more lines count as uncovered without any existing code losing its tests.
+Benchmark baselines and delivery-size budgets are reviewed evidence, not knobs for making a regression pass. Change a baseline only in a standalone, measured review that records the reason; never weaken correctness sentinels. The engine's delivery-size budgets in `scripts/size-budgets.json` are develop's CI-measured sizes plus a fixed 2,048-byte headroom that pull requests share: a pull request doesn't edit the file and states its Brotli change in its description, and after each merge batch that used headroom a separate pull request resets the budgets so the headroom comes back ([Performance conventions](docs/contributing/rust.md#performance-conventions)). Coverage is gated only by aggregate per-language floors in `scripts/coverage-thresholds.json`, over every runtime source file that the tests load. The TypeScript line floor is 86%, down from 87% since the stable error message ids (#1572): each id and its text are written at the throw site, and the formatter wraps about 380 throws in error branches that no test reaches over several lines, so about 900 more lines count as uncovered without any existing code losing its tests.
 
 The landing page's first-load size comes from the committed `scripts/size-report.json`. It is release evidence: the package size history pull request that publication opens refreshes it from the CI run of the published commit, so pull requests do not commit it.
 
@@ -228,14 +228,6 @@ you can tell from a name alone whether it is public.
   interface keys belong to a data shape, so they keep theirs too.
 - **Destructured keys** keep their key and get a snake_case alias:
   `const { rowIndex: row_index } = cell`.
-
-`bun run naming:check` enforces this, and CI runs it. It lists every
-non-exported function, local variable, parameter and private member whose name
-is not snake_case, and fails when there is one.
-`bun scripts/snake-case-internals.ts apply` renames them with the TypeScript
-checker. When a new name would clash with one already in scope, pick a name in
-`scripts/snake-case-internals.names.json`. Generated `*.gen.ts` files are
-skipped.
 
 ## Adding a glyph
 

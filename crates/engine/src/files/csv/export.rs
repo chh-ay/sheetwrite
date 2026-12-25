@@ -5,6 +5,7 @@ use super::number_text::{push_number, NumberForm};
 use crate::cells::{payload_num, payload_str_id};
 use crate::convert::usize_from_u32;
 use crate::eval::boolean_text;
+use crate::eval::number_format::format_text;
 use crate::eval::text_entry::Conventions;
 use crate::query::find::formats::{FindFormats, FormatTable, FormattedText};
 use crate::sheet::SheetData;
@@ -199,8 +200,17 @@ impl Export {
                 self.push_number(payload_num(payload), style, at_column);
             }
             KIND_STRING => {
-                let text = store.strings.get(payload_str_id(payload));
-                self.push_text(text.unwrap_or_default());
+                let text = store
+                    .strings
+                    .get(payload_str_id(payload))
+                    .unwrap_or_default();
+                let style = data.cells.style_at(data.cells.index(at_row, at_column));
+                match self.code(style, at_column) {
+                    Some(code) if self.options.content == Content::DisplayText => {
+                        self.push_text(&format_text(text, code));
+                    }
+                    _ => self.push_text(text),
+                }
             }
             KIND_BOOL => self.push_plain(boolean_text(payload_num(payload) != 0.0)),
             KIND_ERROR => {
@@ -208,6 +218,14 @@ impl Export {
             }
             _ => self.push_blank(),
         }
+    }
+
+    fn code(&self, style: u32, column: usize) -> Option<&str> {
+        let code = self.formats.code_index(style, column)?.checked_sub(1)?;
+        self.formats
+            .codes()
+            .get(usize_from_u32(code))
+            .map(String::as_str)
     }
 
     fn push_blank(&mut self) {

@@ -13,7 +13,7 @@ import {
 
 declare global {
   interface Window {
-    /** Each text a canvas drew, for the narrow-phone hero test. */
+    /** Each text a canvas drew, for the narrow-phone test of the home page. */
     __sheetwriteDrawnText?: string[];
   }
 }
@@ -55,51 +55,39 @@ test("an old heading link is forwarded, and a long outline keeps the entry being
   );
   await expect(last).toHaveAttribute("aria-current", "location");
   const [rail_box, last_box] = await Promise.all([rail.boundingBox(), last.boundingBox()]);
-  expect(last_box && rail_box && last_box.y + last_box.height <= rail_box.y + rail_box.height).toBe(
-    true,
-  );
+  if (rail_box === null || last_box === null) throw new Error("The outline has no box.");
+  // A scroll position is a whole pixel, an entry's edge is not.
+  const outside = last_box.y + last_box.height - (rail_box.y + rail_box.height);
+  expect(outside).toBeLessThanOrEqual(1);
   await expect(rail).toHaveAttribute("data-more", "start");
 });
 
-test("the landing paints its workbook before the engine, runs it after the page has loaded, matches its files, and its story reel holds for the reader", async ({
+test("the home page shows its plan before the engine, runs it after the page has loaded, and follows an edit through the page", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.emulateMedia({ reducedMotion: "no-preference" });
   const response = await page.goto("/");
   expect(response?.ok()).toBe(true);
-  // The page as served already shows the workbook: its numbers, its total and its chart.
+  // The page as served already holds the plan's numbers and its sentence.
   const served = (await response?.text()) ?? "";
-  expect(served).toContain("sw-hero-still");
-  expect(served).toContain("$21,808");
-  expect(served).toContain("Revenue by region");
-  await waitForHydration(page);
+  expect(served).toContain(PLAN_TOTAL);
+  expect(served).toContain("West sold 140 units");
   await expect(page.locator("main h1")).toHaveCount(1);
+  const start = page.locator(".sw-home .start");
+  await expect(start).toHaveAttribute("data-running", "", { timeout: 30_000 });
   // The engine is not part of the page's load: its first byte is asked for after it.
-  const sheet = page.locator(".sw-hero-sheet");
-  await expect(sheet).toHaveAttribute("data-state", "live", { timeout: 30_000 });
-  const engine_before_load = await page.evaluate(() => {
-    const [navigation] = performance.getEntriesByType("navigation");
-    const loaded =
-      navigation instanceof PerformanceNavigationTiming ? navigation.loadEventStart : 0;
-    return performance
-      .getEntriesByType("resource")
-      .filter((entry) => /\.wasm(?:$|\?)/.test(entry.name) && entry.startTime < loaded)
-      .map((entry) => entry.name);
-  });
-  expect(engine_before_load).toEqual([]);
-  const status = sheet.locator("figcaption");
-  await expect(status).toHaveText("Change a number.");
-  // West's units are selected: a new number recalculates its revenue, both
-  // totals and the chart, and the status line says what the engine did.
-  const selected = await sheet.locator(".sw-hero-sheet__live").boundingBox();
-  if (selected === null) throw new Error("The hero's workbook has no box");
-  await page.mouse.click(selected.x + WEST_UNITS_CELL.x, selected.y + WEST_UNITS_CELL.y);
+  expect(await engine_requests(page, "before load")).toEqual([]);
+
+  // A number typed into West's units reaches the sentence, the big number and its revenue.
+  await page.mouse.click(WEST_UNITS_CELL.x, WEST_UNITS_CELL.y);
   await page.keyboard.type("162");
   await page.keyboard.press("Enter");
-  await expect(status).toHaveText(
-    /^1 edit: 3 formulas and the chart recalculated(?: in [\d.,]+ ms)?$/,
-  );
+  await expect(start.locator(".speaks")).toContainText("West sold 162 units");
+  const follow = page.locator("#follow");
+  await follow.scrollIntoViewIfNeeded();
+  await expect(follow.getByLabel("Units sold in the West")).toHaveValue("162");
+  await expect(follow.locator('[data-follow="D3"]')).toHaveText("$7,776");
+
   await expect(page.locator('meta[property="og:image:width"]')).toHaveAttribute("content", "1200");
   await expect(page.locator('meta[property="og:image:height"]')).toHaveAttribute("content", "630");
   const social_image = await page.locator('meta[property="og:image"]').getAttribute("content");
@@ -126,28 +114,9 @@ test("the landing paints its workbook before the engine, runs it after the page 
     license: "https://opensource.org/license/mit",
     version,
   });
-  // The benchmark section publishes real generated numbers, never placeholders.
-  await expect(page.locator("#benchmarks li").first()).toContainText(/\d/);
-
-  // A focused story link must not be removed by an automatic story change.
-  const reel = page.locator(".sw-reel");
-  await reel.scrollIntoViewIfNeeded();
-  const timer = reel.locator(".sw-reel__timer");
-  await expect(timer).toHaveCount(1);
-  await reel.locator(".sw-reel__copy a").focus();
-  await expect(timer).toHaveCount(0);
-  const pause = reel.getByRole("button", { name: "Pause stories" });
-  await pause.click();
-  await expect(pause).toHaveAttribute("aria-pressed", "true");
-  await blur_focus(page);
-  await expect(timer).toHaveCount(0);
-  await pause.click();
-  await blur_focus(page);
-  await expect(pause).toHaveAttribute("aria-pressed", "false");
-  await expect(timer).toHaveCount(1);
 });
 
-test("on the narrowest phone the landing's workbook shows its revenue total, not ####", async ({
+test("on the narrowest phone the home page's plan shows its revenue total, not ####", async ({
   page,
 }) => {
   await page.setViewportSize({ width: NARROW_PHONE_PX, height: NARROW_PHONE_HEIGHT_PX });
@@ -161,50 +130,92 @@ test("on the narrowest phone the landing's workbook shows its revenue total, not
     };
   });
   await page.goto("/");
-  // The first paint: the total's cell holds its whole number.
-  const total = page.locator(".sw-hero-still tr[data-kind='total'] td").nth(3);
-  await expect(total).toHaveText(HERO_TOTAL);
-  expect(await total.evaluate((cell) => cell.scrollWidth <= cell.clientWidth)).toBe(true);
-  // The engine: the grid draws the total, and no cell too narrow for its number.
-  await expect(page.locator(".sw-hero-sheet")).toHaveAttribute("data-state", "live", {
+  await expect(page.locator(".sw-home .start")).toHaveAttribute("data-running", "", {
     timeout: 30_000,
   });
+  // The total stands just below the first screen, and a grid draws only what shows.
+  await page.locator(".sw-home .start .speaks").evaluate((text) => text.scrollIntoView());
   await nextFrames(page);
   const drawn = await page.evaluate(() => window.__sheetwriteDrawnText ?? []);
-  expect(drawn).toContain(HERO_TOTAL);
+  expect(drawn).toContain(PLAN_TOTAL);
   expect(drawn.filter((text) => /^#+$/.test(text))).toEqual([]);
 });
 
-test("on a phone the story reel's tab row fades the end that hides tabs, before and after it starts", async ({
+test("the home page's code shows whole lines, and a name's type stays until another name is clicked", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: NARROW_PHONE_PX, height: NARROW_PHONE_HEIGHT_PX });
+  await page.setViewportSize({ width: 390, height: 900 });
   await page.goto("/");
-  const row = page.getByRole("tablist", { name: "Stories" });
-  const fades = () => row.evaluate((element) => getComputedStyle(element).maskImage !== "none");
-  // Below the fold the reel has not started, and nothing has measured the row.
-  expect(await fades()).toBe(true);
-  await row.scrollIntoViewIfNeeded();
-  await expect(page.locator(".sw-reel__timer")).toHaveCount(1);
-  await expect(row).toHaveAttribute("data-more", "end");
-  expect(await fades()).toBe(true);
+  await waitForHydration(page);
+  await page.getByRole("tab", { name: "React", exact: true }).click();
+  const code = page.getByRole("tabpanel", { name: "React", exact: true });
+  await code.scrollIntoViewIfNeeded();
+  // No line starts left of its cell, and none wraps: a long one scrolls.
+  const lines = await code.locator("pre").evaluate((pre) => {
+    const left = pre.getBoundingClientRect().left;
+    const boxes = Array.from(pre.querySelectorAll(".ec-line .code"), (line) => {
+      const text = document.createRange();
+      text.selectNodeContents(line);
+      return { start: text.getBoundingClientRect().left - left, height: line.clientHeight };
+    });
+    return {
+      start: Math.min(...boxes.map((box) => box.start)),
+      heights: new Set(boxes.map((box) => box.height)).size,
+    };
+  });
+  expect(lines.start).toBeGreaterThan(0);
+  expect(lines.heights).toBe(1);
+
+  const type = code.locator("[data-type-place]");
+  await expect(type).toContainText("columns: readonly SimpleColumn<");
+  // An option is no variable.
+  await expect(type).not.toContainText("let ");
+  const height = code.getByText("height", { exact: true }).first();
+  await height.hover();
+  await expect(type).toContainText("columns:");
+  await height.click();
+  await expect(type).toContainText("height");
+  await expect(type).not.toContainText("columns:");
+});
+
+test("a reader who is saving data gets the home page's engine only after using the page", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "connection", { value: { saveData: true } });
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/", { waitUntil: "networkidle" });
+  expect(await engine_requests(page, "any time")).toEqual([]);
+  await page.mouse.click(WEST_UNITS_CELL.x, WEST_UNITS_CELL.y);
+  await expect(page.locator(".sw-home .start")).toHaveAttribute("data-running", "", {
+    timeout: 30_000,
+  });
 });
 
 const NARROW_PHONE_PX = 320;
 const NARROW_PHONE_HEIGHT_PX = 693;
 /** The plan's starting revenue total, as its `$#,##0` cell shows it. */
-const HERO_TOTAL = "$21,808";
+const PLAN_TOTAL = "$21,808";
 
-/** The centre of cell B3 in the hero's workbook, from the workbook's corner. */
-const WEST_UNITS_CELL = { x: 148, y: 153 } as const;
+/** The centre of cell B9 in a window of 1440 px. */
+const WEST_UNITS_CELL = { x: 192, y: 384 } as const;
 
-async function blur_focus(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-  });
+/** The engine files that the page asked for. */
+async function engine_requests(page: Page, when: "before load" | "any time"): Promise<string[]> {
+  return page.evaluate((only_before_load) => {
+    const [navigation] = performance.getEntriesByType("navigation");
+    const loaded =
+      navigation instanceof PerformanceNavigationTiming ? navigation.loadEventStart : 0;
+    return performance
+      .getEntriesByType("resource")
+      .filter((entry) => /\.wasm(?:$|\?)/.test(entry.name))
+      .filter((entry) => !only_before_load || entry.startTime < loaded)
+      .map((entry) => entry.name);
+  }, when === "before load");
 }
 
-test("every page starts with a skip link, and a phone's one-row header reaches every section through its menu", async ({
+test("every page starts with a skip link, and a phone reaches every part from the tabs and from Contents", async ({
   page,
 }) => {
   // One page per layout: landing, hub, showcase, framework page, docs shell.
@@ -232,57 +243,48 @@ test("every page starts with a skip link, and a phone's one-row header reaches e
   await page.setViewportSize({ width: 390, height: 900 });
   await page.getByRole("link", { name: "Sheetwrite home", exact: true }).click();
   await expect(page).toHaveURL(siteUrl("/"));
-  // A phone's header is the brand, search and the menu button, in one row,
-  // down to the narrowest phone; the sections are in the menu.
-  for (const width of [390, 320]) {
-    await page.setViewportSize({ width, height: 900 });
-    expect(await header_row(page, ".sw-header"), `site header at ${width}`).toEqual({
-      rows: 1,
-      cut: [],
-      items: ["Sheetwrite home", "Search docs", "Menu"],
-    });
-  }
-  await page.getByRole("button", { name: "Menu", exact: true }).click();
-  const menu = page.getByRole("dialog", { name: "Menu", exact: true });
-  await menu
+  // The title bar is one row with nothing cut, down to the narrowest phone,
+  // on the site's pages and on the documentation's.
+  const expect_title_bar = async (place: string): Promise<void> => {
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      expect(await header_row(page, ".sw-title-bar"), `${place} at ${width}`).toEqual({
+        rows: 1,
+        cut: [],
+        items: [
+          "Sheetwrite home",
+          "Contents",
+          "Search docs",
+          expect.stringMatching(/^Use (light|dark) theme$/),
+        ],
+      });
+    }
+  };
+  await expect_title_bar("home");
+  await page
     .getByRole("navigation", { name: "Site", exact: true })
-    .getByRole("link", { name: "Guides", exact: true })
+    .getByRole("link", { name: "How to", exact: true })
     .click();
-  await expect(page).toHaveURL(siteUrl("/docs/"));
-  await expect(
-    page
-      .locator("main")
-      .getByRole("link", { name: /Features/ })
-      .first(),
-  ).toBeVisible();
-  // The documentation's bar is the same row, and its menu holds the same
-  // sections over the section's own pages, the version, the source and the
-  // theme, each with its name.
-  for (const width of [390, 320]) {
-    await page.setViewportSize({ width, height: 900 });
-    expect(await header_row(page, ".sw-docs-bar"), `docs bar at ${width}`).toEqual({
-      rows: 1,
-      cut: [],
-      items: ["Sheetwrite home", "Search docs", "Menu"],
-    });
-  }
-  await page.getByRole("button", { name: "Menu", exact: true }).click();
-  const sections = menu.getByRole("navigation", { name: "Site", exact: true });
-  await expect(sections.getByRole("link")).toHaveText([
-    "Get started",
-    "Guides",
-    "API",
-    "Compatibility",
+  await expect(page.locator("main h1")).toBeVisible();
+  await expect_title_bar("documentation");
+  // Contents holds the parts over the part's own pages, the version and the source.
+  await page.getByRole("button", { name: "Contents", exact: true }).click();
+  const menu = page.getByRole("dialog", { name: "Contents", exact: true });
+  const parts = menu.getByRole("navigation", { name: "Parts", exact: true });
+  await expect(parts.getByRole("link")).toHaveText([
+    "Learn",
+    "How to",
+    "Reference",
+    "How it works",
     "Showcases",
   ]);
-  await expect(sections.getByRole("link", { name: "Guides", exact: true })).toHaveAttribute(
+  await expect(parts.getByRole("link", { name: "How to", exact: true })).toHaveAttribute(
     "aria-current",
     "page",
   );
-  await expect(menu.getByRole("link", { name: /^Release notes v\d/ })).toBeVisible();
-  await expect(menu.getByRole("link", { name: /^Source code on GitHub/ })).toBeVisible();
-  await expect(menu.getByRole("button", { name: /theme/i })).toBeVisible();
-  await sections.getByRole("link", { name: "Showcases", exact: true }).click();
+  await expect(menu.getByRole("link", { name: /^Release notes v\d/ })).toBeAttached();
+  await expect(menu.getByRole("link", { name: /^Source code on GitHub/ })).toBeAttached();
+  await parts.getByRole("link", { name: "Showcases", exact: true }).click();
   await expect(page).toHaveURL(siteUrl("/showcases/"));
 });
 
@@ -324,7 +326,7 @@ async function header_row(
   });
 }
 
-test("a guide has one heading, a canonical URL and its section icon; a feature's page has its glyph by the title; sidebar glyphs centre on their first line", async ({
+test("a guide has one heading, a canonical URL and its section icon; a feature's page has its glyph by the title", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -337,14 +339,6 @@ test("a guide has one heading, a canonical URL and its section icon; a feature's
   const eyebrow = page.locator(".sw-document__eyebrow");
   await expect(eyebrow).toHaveText("Getting started");
   await expect(eyebrow.locator(".sw-icon")).toHaveCount(1);
-  // Every section name in the sidebar carries its glyph (the phone menu holds a copy).
-  const sections = page.locator(".sw-sidebar .sw-nav-section__label");
-  expect(await sections.count()).toBeGreaterThan(1);
-  expect(
-    await sections.evaluateAll((labels) =>
-      labels.every((label) => label.querySelector(".sw-glyph")),
-    ),
-  ).toBe(true);
   expect(await misplaced_icons(page)).toEqual([]);
 
   // A feature's page: its glyph, drawn, beside the title, and no second mark in the eyebrow.
@@ -353,22 +347,6 @@ test("a guide has one heading, a canonical URL and its section icon; a feature's
   await expect(title_glyph).toBeVisible();
   expect((await title_glyph.boundingBox())?.width ?? 0).toBeGreaterThan(0);
   await expect(page.locator(".sw-document__eyebrow .sw-icon")).toHaveCount(0);
-  // Each section name and group row draws one glyph, one square cell of the
-  // sheet (a stretched mask shows its neighbours as extra icons), centred on
-  // its first line.
-  const glyph_faults = await page
-    .locator(".sw-sidebar .sw-nav-section__label, .sw-sidebar .sw-nav-subgroup > summary")
-    .evaluateAll((rows) =>
-      rows.flatMap((row) => {
-        const marks = [...row.querySelectorAll(".sw-glyph")].map((mark) =>
-          mark.getBoundingClientRect(),
-        );
-        const square = marks.every((box) => Math.abs(box.width - box.height) <= 0.5);
-        return marks.length === 1 && square ? [] : [row.textContent?.trim() ?? ""];
-      }),
-    );
-  expect(glyph_faults).toEqual([]);
-  expect(await misplaced_icons(page)).toEqual([]);
 
   // A tab's landing page has no eyebrow, so no icon stands alone above its title.
   await page.goto("/docs/");
@@ -376,39 +354,34 @@ test("a guide has one heading, a canonical URL and its section icon; a feature's
   await expect(page.locator(".sw-document__header > svg")).toHaveCount(0);
 });
 
-/** The eyebrow, and the sidebar's section names and group rows, whose icon or glyph is off their first line's centre. */
+/** The eyebrow, when its icon is off its first line's centre. */
 async function misplaced_icons(page: Page): Promise<string[]> {
-  const rows = await page
-    .locator(
-      ".sw-document__eyebrow, .sw-sidebar .sw-nav-section__label, .sw-sidebar .sw-nav-subgroup > summary",
-    )
-    .evaluateAll((labels) =>
-      // Rows inside a closed group have no box; an eyebrow beside a title glyph has no mark.
-      labels
-        .filter(
-          (label) =>
-            label.getClientRects().length > 0 && label.querySelector(".sw-icon, .sw-glyph"),
-        )
-        .map((label) => {
-          const icon = label.querySelector(".sw-icon, .sw-glyph")?.getBoundingClientRect();
-          const text = [...label.childNodes].filter(
-            (node) => !(node instanceof SVGElement) && node.textContent?.trim(),
-          );
-          const range = document.createRange();
-          range.setStartBefore(text[0] ?? label);
-          range.setEndAfter(text.at(-1) ?? label);
-          const lines = [...range.getClientRects()].filter((rect) => rect.height > 0);
-          const first = lines[0];
-          return {
-            label: label.textContent?.trim() ?? "",
-            lines: new Set(lines.map((rect) => Math.round(rect.top))).size,
-            offset:
-              icon === undefined || first === undefined
-                ? Number.NaN
-                : icon.top + icon.height / 2 - (first.top + first.height / 2),
-          };
-        }),
-    );
+  const rows = await page.locator(".sw-document__eyebrow").evaluateAll((labels) =>
+    // An eyebrow beside a title glyph has no mark.
+    labels
+      .filter(
+        (label) => label.getClientRects().length > 0 && label.querySelector(".sw-icon, .sw-glyph"),
+      )
+      .map((label) => {
+        const icon = label.querySelector(".sw-icon, .sw-glyph")?.getBoundingClientRect();
+        const text = [...label.childNodes].filter(
+          (node) => !(node instanceof SVGElement) && node.textContent?.trim(),
+        );
+        const range = document.createRange();
+        range.setStartBefore(text[0] ?? label);
+        range.setEndAfter(text.at(-1) ?? label);
+        const lines = [...range.getClientRects()].filter((rect) => rect.height > 0);
+        const first = lines[0];
+        return {
+          label: label.textContent?.trim() ?? "",
+          lines: new Set(lines.map((rect) => Math.round(rect.top))).size,
+          offset:
+            icon === undefined || first === undefined
+              ? Number.NaN
+              : icon.top + icon.height / 2 - (first.top + first.height / 2),
+        };
+      }),
+  );
   return rows.filter((row) => !(Math.abs(row.offset) <= BOX_ROUNDING_PX)).map((row) => row.label);
 }
 
@@ -489,10 +462,6 @@ test("generated API pages filter their outline and show member signatures", asyn
   // Signatures carry no copy control; examples keep theirs after in-site navigation.
   await expect(page.locator(".api-member .copy, .api-declaration .copy")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Copy to clipboard" }).first()).toBeVisible();
-  // Member signatures are visible without a click.
-  await expect(page.locator("#grid-get-cell-at-point pre")).toContainText(
-    "clientX: number, clientY: number",
-  );
   await expect(page.locator(".api-declaration")).not.toHaveAttribute("open");
   await page.locator(".api-declaration summary").click();
   await expect(page.locator(".api-declaration .expressive-code")).toBeVisible();
@@ -501,7 +470,7 @@ test("generated API pages filter their outline and show member signatures", asyn
   await page.goto("/docs/api/charts/create-chart-renderer/");
   expect(
     await page
-      .locator(".api-sig__type a")
+      .locator(".api-row__type a")
       .first()
       .evaluate((element) => getComputedStyle(element).textDecorationLine),
   ).toBe("underline");
@@ -511,6 +480,74 @@ test("generated API pages filter their outline and show member signatures", asyn
   const member = page.locator("#grid-apply-transaction");
   await expect(member).toHaveAttribute("data-revealed", "");
   await expect(member).toBeInViewport();
+});
+
+test("a type's rows open in place, the selected one stands in the formula bar, and a link opens what is around its row @portability", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/docs/api/core/grid-options/");
+  await waitForHydration(page);
+  const table = page.getByRole("table", { name: "GridOptions" });
+  const limits = table.getByRole("button", { name: "transactionResourceLimits", exact: true });
+  const inner = page.locator('[id="grid-options-transaction-resource-limits.max-operations"]');
+  await expect(inner).toBeHidden();
+  await limits.focus();
+  await page.keyboard.press("Enter");
+  await expect(limits).toHaveAttribute("aria-expanded", "true");
+  await expect(inner).toBeVisible();
+  const bar = page.locator(".sw-formula-bar > summary");
+  await expect(bar).toContainText("transactionResourceLimits?: Partial<TransactionResourceLimits>");
+  // The bar goes back to what is being read: a name, without its type.
+  await page.keyboard.press("Escape");
+  await expect(bar).not.toContainText("Partial<");
+  await limits.click();
+  await expect(inner).toBeHidden();
+
+  // A link to a row inside another one.
+  await page.goto(
+    "/docs/api/core/grid-options/#grid-options-transaction-resource-limits.max-operations",
+  );
+  await expect(inner).toBeInViewport();
+  await expect(limits).toHaveAttribute("aria-expanded", "true");
+});
+
+test("the formula bar over the document operations finds a row by its name or its sentence", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/docs/api/core/document-op/");
+  await waitForHydration(page);
+  const table = page.getByRole("table", { name: "DocumentOp" });
+  const find = page.getByRole("searchbox", { name: "Find an operation" });
+  await expect(table.getByRole("button", { name: '"set"', exact: true })).toBeVisible();
+  await find.fill("clear range");
+  await expect(table.getByRole("button", { name: '"clearRange"', exact: true })).toBeVisible();
+  await expect(table.getByRole("button", { name: '"set"', exact: true })).toBeHidden();
+  // A group without a match goes with its heading.
+  await expect(table.getByRole("heading", { name: "Sheets", exact: true })).toBeHidden();
+  await find.fill("");
+  await expect(table.getByRole("heading", { name: "Sheets", exact: true })).toBeVisible();
+});
+
+test("on a wide screen a type's table reaches the edge, and a live sheet the outline", async ({
+  page,
+}) => {
+  const width = 2377;
+  await page.setViewportSize({ width, height: 1000 });
+  const edges = (selector: string) =>
+    page
+      .locator(selector)
+      .first()
+      .evaluate((element) => {
+        const { left, right } = element.getBoundingClientRect();
+        return { left: Math.round(left), right: Math.round(right) };
+      });
+  await page.goto("/docs/api/core/grid-options/");
+  // The body's edge, not the window's: a classic scrollbar keeps its room free beside it.
+  expect((await edges(".api-type")).right).toBe((await edges("body")).right);
+  await page.goto("/docs/start/first-grid/");
+  expect((await edges(".sw-live-grid")).right).toBe((await edges(".sw-toc")).left);
 });
 
 /** The first Pagefind query loads the index; a cold load can take a while in CI. */
