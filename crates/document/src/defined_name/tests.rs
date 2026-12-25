@@ -80,12 +80,12 @@ fn a_name_follows_its_cells() {
             from_json::<ObjectChanges>(&json).unwrap()
         };
         let mut document = empty_document();
-        document.change(name(target).into()).unwrap();
+        document.change_as_this_person(name(target).into()).unwrap();
         edit(&mut document, words).unwrap();
 
         let mut expected_document = empty_document();
         expected_document
-            .change(name(expected.unwrap_or(target)).into())
+            .change_as_this_person(name(expected.unwrap_or(target)).into())
             .unwrap();
         assert_eq!(
             objects(&document),
@@ -113,7 +113,7 @@ fn a_name_is_free_once_nothing_in_its_scope_has_it() {
         let mut document = empty_document();
         let outcomes: Vec<_> = steps
             .split("; ")
-            .map(|step| document.change(names(step).into()).is_ok())
+            .map(|step| document.change_as_this_person(names(step).into()).is_ok())
             .collect();
 
         let (last, before) = outcomes.split_last().unwrap();
@@ -142,12 +142,12 @@ fn a_name_outlives_the_sheet_it_points_to() {
     let name = r#"[{"type":"name","put":{"id":"n","name":"Net","target":{"cells":{"sheetId":"Other","area":"B2:B6"}}}}]"#;
     let mut document = empty_document();
     document
-        .change(from_json::<ObjectChanges>(name).unwrap().into())
+        .change_as_this_person(from_json::<ObjectChanges>(name).unwrap().into())
         .unwrap();
     let before = document.clone();
 
     let undo = document
-        .change(DocumentChanges {
+        .change_as_this_person(DocumentChanges {
             tabs: vec![TabChange::Remove {
                 sheet_id: SheetId::new("Other").unwrap(),
             }],
@@ -162,6 +162,6 @@ fn a_name_outlives_the_sheet_it_points_to() {
             if defined.target == NameTarget::Formula(Formula::new("=#REF!").unwrap())
     ));
 
-    document.change(undo).unwrap();
+    document.change_as_this_person(undo).unwrap();
     assert_eq!(document, before);
 }

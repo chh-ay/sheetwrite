@@ -142,9 +142,8 @@ fn a_split_says_where_each_cell_that_is_left_came_from() {
             return;
         };
 
-        let parts = edit.split(area);
         let mut landed = Vec::new();
-        for &(before, after) in &parts {
+        for (before, after) in edit.split(area) {
             let pairs: Vec<_> = cells(before).zip(cells(after)).collect();
             assert_eq!(pairs.len(), cells(before).count(), "{edit:?} {area:?}");
             assert_eq!(pairs.len(), cells(after).count(), "{edit:?} {area:?}");
@@ -168,7 +167,7 @@ fn a_split_leaves_out_what_is_pushed_off_the_sheet() {
     let insert = |first, count| LineShift::Insert(lines(Axis::Column, first, count));
 
     assert_eq!(
-        insert(end - 3, 2).split(area),
+        insert(end - 3, 2).split(area).collect::<Vec<_>>(),
         [
             (
                 Area::new(cell(0, end - 4), cell(0, end - 4)),
@@ -180,7 +179,7 @@ fn a_split_leaves_out_what_is_pushed_off_the_sheet() {
             ),
         ]
     );
-    assert_eq!(insert(0, 5).split(area), []);
+    assert_eq!(insert(0, 5).split(area).next(), None);
 }
 
 #[test]

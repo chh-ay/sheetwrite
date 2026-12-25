@@ -1,11 +1,11 @@
 ---
 title: Grid methods
-description: "Every method of the Grid object that createGrid returns, grouped by task: document and sheets, selection and editing, views, layout and lifecycle."
+description: "Every method of the Grid object that createGrid gives you, grouped by task: document and sheets, selection and editing, views, layout and lifecycle."
 order: 140
 icon: code
 ---
 
-`createGrid` returns a `Grid` object. Call its methods to read and change the document, the selection, the view and the layout.
+`await createGrid(…)` gives you a `Grid` object. Call its methods to read and change the document, the selection, the view and the layout.
 
 The methods most code uses, by task. The sections below cover each task, and [Signatures](#signatures) lists every member of `Grid`.
 
@@ -42,7 +42,7 @@ off();
 <summary>Full setup</summary>
 
 ```ts compile title="Drive the grid from code in a page"
-import { createGrid, initSheetwrite, type Workbook } from "@sheetwrite/core";
+import { createGrid, type Workbook } from "@sheetwrite/core";
 import "@sheetwrite/core/styles.css";
 
 const host = document.querySelector<HTMLElement>("#grid");
@@ -62,8 +62,7 @@ const workbook: Workbook = {
   }],
 };
 
-await initSheetwrite();
-const grid = createGrid(host, {
+const grid = await createGrid(host, {
   workbook,
   data: { rowCount: 3, columns: { item: ["Lamp", "Desk", "Chair"], cost: new Float64Array([40, 300, 120]) } },
 });
@@ -237,6 +236,8 @@ interface Grid {
   getEffectiveTheme(): Theme;
   defineCellRenderer(name: string, renderer: CellRenderer): void;
   rendererKind(): "canvas" | "worker";
+  isLoading(): boolean;
+  getLoadProblems(): readonly Problem[];
 
   // Chrome, commands and configuration
   setConfig(config: GridConfig | undefined): void;

@@ -121,7 +121,6 @@ pub(crate) use array::{
 use clipped_range::ClippedRange;
 pub(crate) use criteria::{sum_range_extent, Criterion};
 pub(crate) use date::excel_date_parts;
-pub(crate) use date::YearMonthDay;
 use dependency::collect_affected_formulas;
 pub(crate) use dependency::{
     always_calculated_formulas, build_dep_index, direct_readers, DepIndex,
@@ -152,6 +151,7 @@ pub(crate) use range_operator::read_envelopes;
 use range_view::RangeView;
 use read_size::ReadSize;
 
+pub use recompute::SpillHolderChange;
 pub(crate) use recompute::SpillPass;
 use reference::{RewriteAt, RewriteScope};
 pub(crate) use settled_columns::SettledStore;

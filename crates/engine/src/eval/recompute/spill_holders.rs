@@ -37,37 +37,46 @@ fn need_later_holders(data: &SheetData, blocked: SpillRange, needed: &mut Formul
     }
 }
 
-/// Out of line, so its callers share one copy.
-#[inline(never)]
-fn push_change(changes: &mut Vec<u32>, holder: Option<AbsCellKey>, holds: u32) {
-    if let Some(key) = holder {
-        changes.extend_from_slice(&[key.sheet.raw(), key.row, key.column, holds]);
-    }
+/// What is missing so that everyone sees the same spills.
+#[derive(Clone, Copy, Debug)]
+pub enum SpillHolderChange {
+    Mark(AbsCellKey),
+    RemoveMark(AbsCellKey),
 }
 
 impl CellStore {
     /// [`Self::commit_sources`] for a new edit made here, not one that comes from
     /// someone else, is undone, redone or loaded: spills keep the cells they hold.
     pub fn commit_own_edit(&mut self) -> i32 {
-        // With cells missing, a spill can look smaller than it is.
-        self.keeps_spill_holders = self.sheets.iter().all(|data| data.cells.is_fully_loaded());
-        let rects = self.commit_sources();
-        if std::mem::take(&mut self.keeps_spill_holders) {
+        let rects = self.keeping_spill_holders(Self::commit_sources);
+        if self.knows_all_spills() {
             self.spill_holder_changes = self.missing_spill_holder_changes();
         }
 
         rects
     }
 
-    /// The marks that the last own edit has to set or remove so that everyone sees
-    /// its spills, four numbers each: sheet, row, column, and 1 to set it or 0.
-    pub fn take_spill_holder_changes(&mut self) -> Option<Vec<u32>> {
-        let changes = std::mem::take(&mut self.spill_holder_changes);
-        (!changes.is_empty()).then_some(changes)
+    /// Spills keep the cells they hold while this calculates.
+    pub(crate) fn keeping_spill_holders<T>(&mut self, calculate: impl FnOnce(&mut Self) -> T) -> T {
+        self.keeps_spill_holders = self.knows_all_spills();
+        let calculated = calculate(self);
+        self.keeps_spill_holders = false;
+        calculated
+    }
+
+    /// With cells missing, a spill can look smaller than it is.
+    pub(crate) fn knows_all_spills(&self) -> bool {
+        self.sheets.iter().all(|data| data.cells.is_fully_loaded())
+    }
+
+    /// What the last own edit has to change so that everyone sees its spills.
+    #[must_use]
+    pub fn take_spill_holder_changes(&mut self) -> Vec<SpillHolderChange> {
+        std::mem::take(&mut self.spill_holder_changes)
     }
 
     /// A spill needs a mark when it holds cells that an earlier one wants.
-    fn missing_spill_holder_changes(&self) -> Vec<u32> {
+    pub(crate) fn missing_spill_holder_changes(&self) -> Vec<SpillHolderChange> {
         let (marked, without_formula) = self.spill_holders();
         let mut needed = FormulaBits::default();
         for data in &self.sheets {
@@ -76,16 +85,23 @@ impl CellStore {
             }
         }
 
-        let mut changes = Vec::new();
-        for (ids, others, holds) in [(&needed, &marked, 1), (&marked, &needed, 0)] {
-            for id in ids.ids().filter(|&id| !others.contains(id)) {
-                push_change(&mut changes, self.formula_slots.location(id), holds);
-            }
-        }
-        for key in without_formula {
-            push_change(&mut changes, Some(key), 0);
-        }
-        changes
+        let only_in = |ids: &FormulaBits, others: &FormulaBits| -> Vec<AbsCellKey> {
+            let missing = ids.ids().filter(|&id| !others.contains(id));
+            missing
+                .filter_map(|id| self.formula_slots.location(id))
+                .collect()
+        };
+        let unmarked = only_in(&needed, &marked).into_iter();
+        let not_needed = only_in(&marked, &needed).into_iter();
+
+        unmarked
+            .map(SpillHolderChange::Mark)
+            .chain(
+                not_needed
+                    .chain(without_formula)
+                    .map(SpillHolderChange::RemoveMark),
+            )
+            .collect()
     }
 
     /// Clears the spills that are in the way of the `range` that the formula of `key`

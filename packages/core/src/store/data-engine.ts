@@ -118,13 +118,14 @@ import {
 } from "../find-formatted-texts.js";
 import type { FormulaFunctionMetadata } from "../functions/types.js";
 import { DEFAULT_DISTINCT_VALUES_LIMIT } from "../grid-constants.js";
-import { hostColumnType, HostTexts, UnreadTexts, warnDataProblem } from "../host-data.js";
+import { hostColumnType, HostTexts } from "../host-data.js";
 import {
   cloneCellHyperlink,
   isHyperlinkAddress,
   MAX_HYPERLINKS_PER_SHEET,
   sanitizeCellHyperlink,
 } from "../hyperlink.js";
+import { LoadProblems, UnreadTexts } from "../load-problems.js";
 import { formulaNameKey } from "../name-key.js";
 import { numberFormatDateKind } from "../number-format-kind.js";
 import { movedCellBounds, patchSheetId, pivotWrittenRange } from "../operation-facts.js";
@@ -611,7 +612,7 @@ export interface HostFunctionHooks {
 export class StoreDataEngine {
   private wasm: CellStore;
   private readonly workbook: Workbook;
-  private readonly reported_columns = new WeakSet<Column>();
+  readonly loadProblems: LoadProblems;
   private readonly storage_options: SheetwriteStoreOptions;
   /** The lists of rules this transaction changed; see `ListDrafts`. */
   private list_drafts = new ListDrafts();
@@ -740,6 +741,7 @@ export class StoreDataEngine {
     this.workbook = workbook;
     this.sheets = new SheetRegistry(workbook);
     this.storage_options = options;
+    this.loadProblems = new LoadProblems(options.onDataProblem);
     this.wasm = new (getEngine().CellStore)();
     this.objects = new SheetObjects(
       () => this.wasm,
@@ -5654,7 +5656,7 @@ export class StoreDataEngine {
         if (incomplete) skipped.push(incomplete);
         return true;
       },
-      (col, unread) => this.report_unread(meta, col, unread),
+      (col, unread) => this.loadProblems.columnLoaded(meta, col, unread),
     );
 
     this.loads.pageLoaded(sheet, columns, start, start + row_count, skipped);
@@ -5772,6 +5774,7 @@ export class StoreDataEngine {
       settings.prefixFormulaLikeText,
       columns,
       table.locales,
+      table.tags,
       table.codes,
       table.styleCodes,
       table.columnCodes,
@@ -5918,14 +5921,9 @@ export class StoreDataEngine {
     this.disposed = true;
   }
 
-  /** Tells the host once per column about texts that don't fit the column. */
-  private report_unread(sheet: Sheet, col: number, unread: UnreadTexts): void {
-    const problem = unread.problem(sheet.name, col);
-    const column = sheet.columns[col];
-    if (problem === undefined || column === undefined || this.reported_columns.has(column)) return;
-
-    this.reported_columns.add(column);
-    (this.storage_options.onDataProblem ?? warnDataProblem)(problem);
+  /** The problems of the data as it is loaded now. */
+  problems(): Problem[] {
+    return this.loadProblems.list(this.workbook.sheets, () => this.wasm.storedCells());
   }
 
   /**
@@ -5981,12 +5979,12 @@ export class StoreDataEngine {
         }
       }
 
-      const unread = new UnreadTexts(type);
+      const unread = new UnreadTexts(type, 0, row_count);
       host_texts.read((row, value) => {
         if (typeof value === "string") unread.note(value, row);
         write_columnar_value(kinds, numbers, texts, base + row, value);
       });
-      this.report_unread(meta, col, unread);
+      this.loadProblems.columnLoaded(meta, col, unread);
     }
 
     // Column-major, as the column block takes its text.

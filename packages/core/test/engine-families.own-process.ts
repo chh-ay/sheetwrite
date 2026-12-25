@@ -71,7 +71,7 @@ describe("engine families", () => {
   it("preloads the families initSheetwrite names, and only those", async () => {
     expect(isEngineFamilyLoaded("finance")).toBe(false);
 
-    await initSheetwrite({ engine: { preload: ["finance"] } });
+    await initSheetwrite({ preload: ["finance"] });
 
     expect(isEngineFamilyLoaded("finance")).toBe(true);
     expect(isEngineFamilyLoaded("stats")).toBe(false);

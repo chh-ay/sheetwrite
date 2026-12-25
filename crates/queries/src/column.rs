@@ -1,16 +1,21 @@
 //! Typed columns own payload buffers; batches add an optional flat row selection.
 
-use crate::budget::OutputBudget;
-use crate::buffers::{at, flat_index, row_index, Bits, Texts};
-use crate::mixed::Mixed;
-use crate::name_key::{compare_upper, nfc, same_upper, sorted_positions, NameIndex};
-use crate::plan::{ColumnSpec, ColumnType, Diagnostic, Limits};
-use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::fmt::Write;
 
-mod transfer;
-pub(crate) use transfer::ColumnBuffers;
+use sheetwrite_base::{is_same_name, name_key};
+use sheetwrite_document::{ColumnId, QueryColumn, QueryColumnType};
+
+use crate::budget::OutputBudget;
+use crate::buffers::{at, flat_index, row_index, Bits, Texts};
+use crate::limits::{Diagnostic, Limits};
+use crate::mixed::Mixed;
+use crate::name_index::NameIndex;
+
+mod parts;
+pub use parts::ColumnParts;
+pub use parts::ColumnValues;
+pub use parts::MixedParts;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Value<'a> {
@@ -29,14 +34,14 @@ pub enum Value<'a> {
 
 impl Value<'_> {
     #[must_use]
-    pub const fn column_type(self) -> Option<ColumnType> {
+    pub const fn column_type(self) -> Option<QueryColumnType> {
         match self {
             Self::Null | Self::Error(_) => None,
-            Self::Number(_) => Some(ColumnType::Number),
-            Self::Logical(_) => Some(ColumnType::Logical),
-            Self::Text(_) => Some(ColumnType::Text),
-            Self::Date(_) => Some(ColumnType::Date),
-            Self::DateTime(_) => Some(ColumnType::DateTime),
+            Self::Number(_) => Some(QueryColumnType::Number),
+            Self::Logical(_) => Some(QueryColumnType::Logical),
+            Self::Text(_) => Some(QueryColumnType::Text),
+            Self::Date(_) => Some(QueryColumnType::Date),
+            Self::DateTime(_) => Some(QueryColumnType::DateTime),
         }
     }
 }
@@ -53,7 +58,7 @@ enum Payload {
 
 #[derive(Debug)]
 pub struct Column {
-    pub(crate) spec: ColumnSpec,
+    pub(crate) spec: QueryColumn,
     payload: Payload,
     valid: Bits,
     errors: Bits,
@@ -63,14 +68,14 @@ pub struct Column {
 
 impl Column {
     #[must_use]
-    pub fn new(spec: ColumnSpec) -> Self {
+    pub fn new(spec: QueryColumn) -> Self {
         let payload = match spec.column_type {
-            ColumnType::Number => Payload::Numbers(Vec::new()),
-            ColumnType::Logical => Payload::Logical(Bits::default()),
-            ColumnType::Text => Payload::Texts(Texts::default()),
-            ColumnType::Date => Payload::Dates(Vec::new()),
-            ColumnType::DateTime => Payload::DateTimes(Vec::new()),
-            ColumnType::Mixed => Payload::Mixed(Mixed::default()),
+            QueryColumnType::Number => Payload::Numbers(Vec::new()),
+            QueryColumnType::Logical => Payload::Logical(Bits::default()),
+            QueryColumnType::Text => Payload::Texts(Texts::default()),
+            QueryColumnType::Date => Payload::Dates(Vec::new()),
+            QueryColumnType::DateTime => Payload::DateTimes(Vec::new()),
+            QueryColumnType::Mixed => Payload::Mixed(Mixed::default()),
         };
         Self {
             spec,
@@ -82,19 +87,19 @@ impl Column {
         }
     }
 
-    /// The identity that plans use: renaming never changes it.
+    /// The identity that steps use: renaming never changes it.
     #[must_use]
-    pub fn id(&self) -> &str {
+    pub const fn id(&self) -> &ColumnId {
         &self.spec.id
     }
 
     #[must_use]
-    pub fn name(&self) -> &str {
-        &self.spec.name
+    pub const fn name(&self) -> &str {
+        self.spec.name.as_str()
     }
 
     #[must_use]
-    pub const fn column_type(&self) -> ColumnType {
+    pub const fn column_type(&self) -> QueryColumnType {
         self.spec.column_type
     }
 
@@ -110,7 +115,7 @@ impl Column {
         }
 
         if value.column_type().is_some_and(|kind| {
-            self.column_type() != ColumnType::Mixed && kind != self.column_type()
+            self.column_type() != QueryColumnType::Mixed && kind != self.column_type()
         }) {
             return Err(Diagnostic::new("type"));
         }
@@ -243,6 +248,13 @@ impl Batch {
         &self.columns
     }
 
+    /// The columns of a batch without a row selection, which is what a run gives.
+    #[must_use]
+    pub fn into_columns(self) -> Vec<Column> {
+        debug_assert!(self.selection.is_none(), "a run applies its selection");
+        self.columns
+    }
+
     pub fn value(&self, column: usize, row: usize) -> Result<Value<'_>, Diagnostic> {
         let physical = if let Some(rows) = &self.selection {
             row_index(*at(rows, row)?)?
@@ -253,11 +265,11 @@ impl Batch {
         at(&self.columns, column)?.value(physical)
     }
 
-    pub fn column_index(&self, id: &str) -> Result<usize, Diagnostic> {
+    pub fn column_index(&self, id: &ColumnId) -> Result<usize, Diagnostic> {
         self.columns
             .iter()
             .position(|column| column.id() == id)
-            .ok_or_else(|| Diagnostic::column(id))
+            .ok_or_else(|| Diagnostic::column(id.as_str()))
     }
 
     /// Returned views obey the byte ceiling even when no step had to allocate new columns.
@@ -293,24 +305,18 @@ impl Batch {
     }
 }
 
-/// Every column needs a non-empty identity and a non-blank name. Identities must be unique,
-/// and names must be unique as table headers require: compared in NFC with letter case ignored
-/// in every alphabet, as core's `workbookTableNameKey` compares them. This holds even when the
-/// batch has no rows.
+/// The columns may become a table, so no two have one id, and no two have one name by the rule
+/// of table headers. A name of spaces alone is refused too. This holds even without rows.
 pub(crate) fn validate_names(columns: &[Column]) -> Result<(), Diagnostic> {
-    let ids: Vec<&str> = columns.iter().map(Column::id).collect();
-    let names: Vec<Cow<'_, str>> = columns.iter().map(|column| nfc(column.name())).collect();
-    let compare = |left: usize, right: usize| match (names.get(left), names.get(right)) {
-        (Some(left_name), Some(right_name)) => compare_upper(left_name, right_name),
-        (left_name, right_name) => left_name.is_some().cmp(&right_name.is_some()),
-    };
+    let ids: Vec<&str> = columns.iter().map(|column| column.id().as_str()).collect();
+    let keys: Vec<String> = columns
+        .iter()
+        .map(|column| name_key(column.name()))
+        .collect();
+    let names: Vec<&str> = keys.iter().map(String::as_str).collect();
 
-    let has_blank =
-        ids.iter().any(|id| id.is_empty()) || names.iter().any(|name| name.trim().is_empty());
-    let has_repeated_name = sorted_positions(names.len(), &compare)
-        .windows(2)
-        .any(|pair| matches!(pair, [left, right] if compare(*left, *right).is_eq()));
-    if has_blank || has_repeated_name || NameIndex::new(&ids).has_repeated() {
+    let has_blank = names.iter().any(|name| name.trim().is_empty());
+    if has_blank || NameIndex::new(&names).has_repeated() || NameIndex::new(&ids).has_repeated() {
         return Err(Diagnostic::new("duplicate-column"));
     }
 
@@ -327,11 +333,11 @@ pub(crate) fn validate_renamed(columns: &[Column], renamed: &[usize]) -> Result<
     }
 
     for position in renamed {
-        let name = nfc(at(columns, *position)?.name());
+        let name = at(columns, *position)?.name();
         let is_taken = columns
             .iter()
             .enumerate()
-            .any(|(other, column)| other != *position && same_upper(&name, &nfc(column.name())));
+            .any(|(other, column)| other != *position && is_same_name(name, column.name()));
         if is_taken || name.trim().is_empty() {
             return Err(Diagnostic::new("duplicate-column"));
         }
@@ -380,14 +386,13 @@ const fn type_rank(value: Value<'_>) -> u8 {
 
 /// Display is the shortest decimal text that reads back to the same f64, with
 /// no exponent. The engine and the M writer share this one out-of-line copy,
-/// so the float formatter is linked once. `#[inline(never)]` and the
-/// `--no-inline=*_family` wasm-opt flag in Cargo.toml keep it out of line.
+/// so the float formatter is linked once.
 #[inline(never)]
 pub(crate) fn number_text_family(out: &mut String, value: f64) {
     _ = write!(out, "{value}");
 }
 
-/// Formatting is invariant so refresh does not depend on the host's locale.
+/// The same in every language, so a refresh gives everybody the same text.
 pub(crate) fn formatted(value: Value<'_>) -> Option<String> {
     match value {
         Value::Text(text) => Some(text.to_owned()),

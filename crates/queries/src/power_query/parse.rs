@@ -10,12 +10,12 @@
 use std::ops::Range;
 
 use super::syntax::{Expr, Junction, Kind};
-use crate::convert::f64_from_u64;
-use crate::plan::{CompareOp, MAX_PREDICATE_DEPTH};
+use sheetwrite_base::number_conversion::f64_from_u64;
+use sheetwrite_document::QueryOperator;
 
 /// Keeps hostile text from exhausting the stack. An exported condition takes two levels per
-/// nesting; the rest is for the `let`, the call and `each` around it.
-const MAX_DEPTH: usize = 2 * MAX_PREDICATE_DEPTH + 16;
+/// nesting, and a saved one is nested 48 times at most; the rest is for what stands around it.
+const MAX_DEPTH: usize = 144;
 const MAX_TOKENS: usize = 1 << 20;
 const HEX_RADIX: u32 = 16;
 const SHORT_ESCAPE_DIGITS: usize = 4;
@@ -350,7 +350,7 @@ enum Level {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Operator {
     Junction(Junction),
-    Compare(CompareOp),
+    Compare(QueryOperator),
     Arithmetic,
 }
 
@@ -362,12 +362,12 @@ impl Operator {
         Some(match word.as_bytes() {
             b"or" => Self::Junction(Junction::Or),
             b"and" => Self::Junction(Junction::And),
-            b"=" => Self::Compare(CompareOp::Eq),
-            b"<>" => Self::Compare(CompareOp::Neq),
-            b"<" => Self::Compare(CompareOp::Lt),
-            b"<=" => Self::Compare(CompareOp::Lte),
-            b">" => Self::Compare(CompareOp::Gt),
-            b">=" => Self::Compare(CompareOp::Gte),
+            b"=" => Self::Compare(QueryOperator::Equal),
+            b"<>" => Self::Compare(QueryOperator::NotEqual),
+            b"<" => Self::Compare(QueryOperator::Less),
+            b"<=" => Self::Compare(QueryOperator::LessOrEqual),
+            b">" => Self::Compare(QueryOperator::Greater),
+            b">=" => Self::Compare(QueryOperator::GreaterOrEqual),
             b"+" | b"-" | b"&" | b"*" | b"/" => Self::Arithmetic,
             _ => return None,
         })
@@ -540,10 +540,13 @@ impl<'a> Parser<'a> {
         let level = match operator {
             Operator::Junction(Junction::Or) => Level::Or,
             Operator::Junction(Junction::And) => Level::And,
-            Operator::Compare(CompareOp::Eq | CompareOp::Neq) => Level::Equality,
-            Operator::Compare(CompareOp::Lt | CompareOp::Lte | CompareOp::Gt | CompareOp::Gte) => {
-                Level::Relation
-            }
+            Operator::Compare(QueryOperator::Equal | QueryOperator::NotEqual) => Level::Equality,
+            Operator::Compare(
+                QueryOperator::Less
+                | QueryOperator::LessOrEqual
+                | QueryOperator::Greater
+                | QueryOperator::GreaterOrEqual,
+            ) => Level::Relation,
             Operator::Arithmetic if matches!(token, Token::Symbol("*" | "/")) => Level::Product,
             Operator::Arithmetic => Level::Sum,
         };

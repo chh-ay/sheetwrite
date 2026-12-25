@@ -1,10 +1,9 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, spyOn } from "bun:test";
 
+import { buildGrid } from "../src/grid-start.js";
 import {
   type ApplyTransactionResult,
   type ChangeEvent,
-  createGrid,
-  createGridFromSnapshot,
   type DocumentOp,
   initSheetwrite,
   MemoryPersistenceAdapter,
@@ -15,6 +14,7 @@ import {
   type PendingCommit,
   type WorkbookSnapshot,
 } from "../src/index.js";
+import { gridFromSnapshot } from "../src/persistence.js";
 import { SheetwriteStore } from "../src/store.js";
 import {
   type PendingCommitStorage,
@@ -105,7 +105,7 @@ function local_set(value: number) {
 function harness(ids = ["m1", "m2", "m3"], options: Partial<SyncCoordinatorOptions> = {}) {
   const host = document.createElement("div");
   document.body.appendChild(host);
-  const grid = createGridFromSnapshot(host, snapshot());
+  const grid = gridFromSnapshot(host, snapshot());
   const adapter = new ControlledAdapter(snapshot());
   let index = 0;
   const coordinator = new SyncCoordinator(grid, adapter, {
@@ -163,8 +163,8 @@ describe("sync coordinator", () => {
     const first_host = document.createElement("div");
     const second_host = document.createElement("div");
     document.body.append(first_host, second_host);
-    const first = createGrid(first_host, { workbook: structuredClone(workbook), data: columnar });
-    const second = createGrid(second_host, { workbook: structuredClone(workbook), data: columnar });
+    const first = buildGrid(first_host, { workbook: structuredClone(workbook), data: columnar });
+    const second = buildGrid(second_host, { workbook: structuredClone(workbook), data: columnar });
     const server = new SheetwriteStore(structuredClone(workbook), columnar);
     let server_version = 0;
     const committed: VersionedOperation[] = [];
@@ -264,8 +264,8 @@ describe("sync coordinator", () => {
     const sender_host = document.createElement("div");
     const peer_host = document.createElement("div");
     document.body.append(sender_host, peer_host);
-    const sender_grid = createGridFromSnapshot(sender_host, snapshot());
-    const peer_grid = createGridFromSnapshot(peer_host, snapshot());
+    const sender_grid = gridFromSnapshot(sender_host, snapshot());
+    const peer_grid = gridFromSnapshot(peer_host, snapshot());
     const options = {
       documentId: "sync-doc",
       serverVersion: 7,
@@ -393,8 +393,8 @@ describe("sync coordinator", () => {
     const peer_host = document.createElement("div");
     document.body.append(first_host, peer_host);
     const grid_options = { transactionResourceLimits: { maxEncodedBytes: version_bytes } };
-    const first = createGridFromSnapshot(first_host, initial, grid_options);
-    const second = createGridFromSnapshot(peer_host, initial, grid_options);
+    const first = gridFromSnapshot(first_host, initial, grid_options);
+    const second = gridFromSnapshot(peer_host, initial, grid_options);
     const adapter = new MemoryPersistenceAdapter(initial);
     const sync_options = {
       documentId: "sync-doc",
@@ -466,7 +466,7 @@ describe("sync coordinator", () => {
   it("rejects invalid resource-limit overrides at construction", () => {
     const host = document.createElement("div");
     document.body.appendChild(host);
-    const grid = createGridFromSnapshot(host, snapshot());
+    const grid = gridFromSnapshot(host, snapshot());
     const adapter = new ControlledAdapter(snapshot());
 
     expect(
@@ -696,7 +696,7 @@ describe("sync coordinator", () => {
   it("keeps the host offline flag when a remote subscription starts", async () => {
     const host = document.createElement("div");
     document.body.appendChild(host);
-    const grid = createGridFromSnapshot(host, snapshot());
+    const grid = gridFromSnapshot(host, snapshot());
     const coordinator = new SyncCoordinator(grid, new MemoryPersistenceAdapter(snapshot()), {
       documentId: "sync-doc",
       serverVersion: 7,
@@ -770,7 +770,7 @@ describe("sync coordinator", () => {
     for (const test_case of cases) {
       const host = document.createElement("div");
       document.body.appendChild(host);
-      const grid = createGridFromSnapshot(host, snapshot());
+      const grid = gridFromSnapshot(host, snapshot());
       const coordinator = new SyncCoordinator(grid, new MemoryPersistenceAdapter(snapshot()), {
         documentId: "sync-doc",
         serverVersion: 7,
@@ -793,7 +793,7 @@ describe("sync coordinator", () => {
   it("sends an edit made while a flush of an empty queue is finishing", async () => {
     const host = document.createElement("div");
     document.body.appendChild(host);
-    const grid = createGridFromSnapshot(host, snapshot());
+    const grid = gridFromSnapshot(host, snapshot());
     const coordinator = new SyncCoordinator(grid, new MemoryPersistenceAdapter(snapshot()), {
       documentId: "sync-doc",
       serverVersion: 7,
@@ -825,7 +825,7 @@ describe("sync coordinator", () => {
         const page_module: typeof SyncModule = await import(`../src/sync.js?${page}`);
         const host = document.createElement("div");
         document.body.appendChild(host);
-        const grid = createGridFromSnapshot(host, snapshot());
+        const grid = gridFromSnapshot(host, snapshot());
         const adapter = new ControlledAdapter(snapshot());
         const coordinator = new page_module.SyncCoordinator(grid, adapter, {
           documentId: "sync-doc",
@@ -1306,7 +1306,7 @@ describe("sync coordinator", () => {
   it("reserves capacity across reentrant commits and lets remote operations bypass it", () => {
     const host = document.createElement("div");
     document.body.appendChild(host);
-    const grid = createGridFromSnapshot(host, snapshot());
+    const grid = gridFromSnapshot(host, snapshot());
     const adapter = new ControlledAdapter(snapshot());
     let nested = false;
     let nested_outcome: ApplyTransactionResult | undefined;

@@ -4,9 +4,9 @@ use std::ops::Range;
 use super::is_space;
 use super::tag::{same_name, scan_start_tag, AttributeSpan, StartTag};
 use super::text::{check_references, RawText, TextKind};
-use crate::convert::u64_from_usize;
 use crate::error::{Error, Result, XmlFault};
 use crate::input::Input;
+use sheetwrite_base::number_conversion::u64_from_usize;
 
 const WINDOW_BYTES: usize = 64 * 1024;
 /// The longest tag or run of text. A query's packed data is one run of megabytes.

@@ -395,7 +395,9 @@ impl CsvSheet {
         styles: Vec<u32>,
     ) -> Result<(), JsError> {
         let handle = SheetHandle::from_raw(sheet);
-        let attached = self.file.attach(&mut store.0, handle, &styles);
+        let attached = self
+            .file
+            .attach(store.0.store_for_old_calls(), handle, &styles);
         attached.map_err(refused)
     }
 }
@@ -449,6 +451,7 @@ impl CsvExport {
         prefix_formula_like_text: bool,
         columns: Vec<u32>,
         locales: Vec<String>,
+        tags: Vec<String>,
         codes: Vec<String>,
         style_codes: Vec<u32>,
         column_codes: Vec<u32>,
@@ -456,6 +459,7 @@ impl CsvExport {
     ) -> Option<Self> {
         let table = FormatTable {
             locales,
+            tags,
             codes,
             style_codes,
             column_codes,

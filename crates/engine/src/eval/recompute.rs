@@ -9,6 +9,7 @@
 
 use super::*;
 use crate::convert::usize_from_u32;
+pub use spill_holders::SpillHolderChange;
 
 mod pass_loops;
 mod run_spill;

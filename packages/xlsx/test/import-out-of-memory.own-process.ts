@@ -90,7 +90,7 @@ it("refuses a file that is too large for the memory left, and leaves the open wo
 
   const host = document.createElement("div");
   document.body.append(host);
-  const grid = core.createGridFromSnapshot(host, book([sheet("open", "Open", [[1, 0]])]));
+  const grid = await core.createGrid(host, { snapshot: book([sheet("open", "Open", [[1, 0]])]) });
   const at = (col: number) => ({ sheet: "open", row: 0, col });
   const set_a1 = (value: number) =>
     grid.applyTransaction({

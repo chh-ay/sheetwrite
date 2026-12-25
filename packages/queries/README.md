@@ -21,29 +21,25 @@ your `fetchSource` callback and adds Data › Get Data, Refresh All and Queries 
 Connections to the ribbon and toolbar:
 
 ```ts
-import { initSheetwrite } from "@sheetwrite/core";
+import { createGrid } from "@sheetwrite/core";
 import { queriesAddon, querySessionOf } from "@sheetwrite/queries";
 
-await initSheetwrite({
-  addons: [
-    queriesAddon({
-      // The host applies its own credentials and network policy here.
-      fetchSource: async (request, { signal }) => {
-        const response = await fetch(`/sources/${request.sourceId}`, { signal });
-        return { kind: "bytes", bytes: new Uint8Array(await response.arrayBuffer()) };
-      },
-    }),
-  ],
+const queries = queriesAddon({
+  // The host applies its own credentials and network policy here.
+  fetchSource: async (request, { signal }) => {
+    const response = await fetch(`/sources/${request.sourceId}`, { signal });
+    return { kind: "bytes", bytes: new Uint8Array(await response.arrayBuffer()) };
+  },
 });
+const grid = await createGrid(host, { workbook, engine: { addons: [queries] } });
 
-// Later, for a grid created after initSheetwrite:
 const session = await querySessionOf(grid);
 await session.refreshAll();
 ```
 
 Each refresh writes its output table in one undoable, synced transaction.
 Synced peers receive the written values and never fetch. One grid can have its
-own callback with `createGrid(host, { addons: { queries: { fetchSource } } })`.
+own callback with `createGrid(host, { workbook, addons: { queries: { fetchSource } } })`.
 
 To keep saved queries in an XLSX file as Power Query M, pass
 `powerQuery: await loadPowerQueryCodec()` to `toXlsxWorkbook` and

@@ -2,12 +2,14 @@
 
 These rules cover the Rust crates: what they all share (`crates/base`), what a
 workbook contains (`crates/document`), the CSV and TSV reader and writer
-(`crates/delimited`), the engine (`crates/engine`), its JavaScript exports
-(`crates/wasm`), the version-history kernel (`crates/history`), the query steps
-(`crates/queries`), Excel files (`crates/xlsx`) and the `sheetwrite` program
-(`crates/command-line`). All but the program compile to WebAssembly and run on
-one thread inside a page or a Node process. The engine also builds and tests as
-a plain Rust library, without any JavaScript dependency. It is the reason people pick
+(`crates/delimited`), the engine (`crates/engine`), comparing two versions
+(`crates/history`), the query steps (`crates/queries`), Excel files
+(`crates/xlsx`) and the `sheetwrite` program (`crates/command-line`). Three more
+crates make the WebAssembly modules that a page or a Node process loads, one
+each for the engine, the comparison and the queries: `crates/wasm`,
+`crates/wasm-history` and `crates/wasm-queries`. Only these three know
+JavaScript; all others build and test as plain Rust libraries. The modules run
+on one thread. The engine is the reason people pick
 Sheetwrite, so speed, code size and predictable failure come before
 convenience. The decision behind them is on #325.
 
@@ -140,9 +142,7 @@ shell, including non-interactive ones (`.zshenv` for zsh; on macOS it is
 too. `command -v cargo` shows which one runs; `MBX_DISABLE=1` turns mbx off for
 one command. Check reuse by building the engine in a second checkout: the
 build summary (`mbx[cache]: N hits, …`) should report hits for every
-dependency and for the history and query crates. The exports crate itself
-(`crates/wasm`) always compiles, in every checkout: mbx never caches a
-workspace library with both `cdylib` and `rlib` crate types.
+dependency.
 
 **Never build the engine incrementally.** Outside CI, mbx by default compiles
 a workspace crate it has seen change with its own incremental state, and it
@@ -163,6 +163,17 @@ copy ignored build directories into each new copy would copy that link too,
 pointing every copy at one target directory; with such a tool, keep `target/`
 in place with `mbx settings set target.views false`. Ordinary git worktrees
 need nothing.
+
+**Line numbers in backtraces.** Test builds hold no debug information. A failed
+assertion still names its file and line, but a backtrace shows only function
+names. To see the lines, too, set it for one command:
+
+```sh
+RUST_BACKTRACE=1 CARGO_PROFILE_DEV_DEBUG=line-tables-only cargo test -p sheetwrite-engine NAME
+```
+
+Cargo keeps both builds, so going back compiles nothing again. A debugger needs
+`CARGO_PROFILE_DEV_DEBUG=full`.
 
 **`wasm-opt` outputs.** The package builds run `wasm-pack` through
 `scripts/wasm-pack.ts`, which puts `scripts/bin` first on `PATH`; `wasm-pack`
@@ -282,7 +293,7 @@ Every change to code on an evaluation, load or edit path follows these. No WASM
 function may exceed 75,000 bytes (JavaScriptCore stops optimizing functions near
 100,000). Each engine module and the first load have a Brotli budget in
 `scripts/size-budgets.json`: the size CI measured on develop when the budgets
-were last set, plus a fixed headroom of 2,048 bytes. Pull requests share the
+were last set, plus a fixed headroom of 4,096 bytes. Pull requests share the
 headroom. A pull request leaves the budgets alone and states its Brotli change
 per module in its description. After each merge batch that used headroom, one
 pull request sets every budget to develop's measured size plus the headroom

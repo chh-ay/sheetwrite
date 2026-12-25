@@ -10,8 +10,6 @@ use crate::types::Value;
 
 /// Excel writes a blank as 2; the identifiers below this one read as blank ([MS-XLDM] 2.3.2.1).
 const FIRST_ID: i32 = 3;
-const MAX_STORED_TABLES: usize = 1_024;
-const MAX_STORED_COLUMNS: usize = 16_384;
 
 const KIND_NUMBER: u8 = 0;
 /// Excel stores 0 and 1.
@@ -134,14 +132,9 @@ impl CellStore {
         name: String,
         rows: u32,
         column_ids: Vec<String>,
-    ) -> bool {
+    ) {
         let tables = self.stored_tables.get_or_insert_with(Box::default);
         let existing = tables.iter().position(|table| *table.id == *id);
-        if column_ids.len() > MAX_STORED_COLUMNS
-            || (existing.is_none() && tables.len() >= MAX_STORED_TABLES)
-        {
-            return false;
-        }
         let table = StoredTable {
             id: id.into(),
             name: name.into(),
@@ -161,7 +154,6 @@ impl CellStore {
             None => tables.push(table),
         }
         self.stored_tables_changed();
-        true
     }
 
     #[expect(

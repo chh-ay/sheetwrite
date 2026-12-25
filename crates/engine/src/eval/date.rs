@@ -13,8 +13,9 @@ use super::day_count::{days_360_worksheet, Basis, Date};
 use super::functions::{
     bool_arg, integer_arg, number_arg, require_arity, text_arg, FuncAccumulator,
 };
-use super::number_locale::Shown;
+use super::number_locale::{NumberLocale, Shown};
 use super::value::{number_from_text, number_from_value, read_date_time};
+use sheetwrite_base::calendar::{civil_from_days, days_from_civil, days_in_month, YearMonthDay};
 
 const UNIX_EPOCH_SERIAL: i64 = 25_569;
 const SECONDS_PER_DAY: i64 = 86_400;
@@ -23,15 +24,6 @@ const MAX_DATE_SERIAL: i64 = 2_958_465;
 const MAX_DATE_SCAN: usize = MAX_DATE_SERIAL as usize + 1;
 const MAX_DATE_TIME_PART: i64 = 32_767;
 const MILLISECONDS_PER_DAY: f64 = (SECONDS_PER_DAY * 1_000) as f64;
-
-/// A calendar date. Excel's dates include day 0 of January 1900 and
-/// February 29, 1900, which no calendar has.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct YearMonthDay {
-    pub(crate) year: i64,
-    pub(crate) month: i64,
-    pub(crate) day: i64,
-}
 
 /// What the user's wall clock shows, as a serial. `recalculateVolatile` of the TypeScript store
 /// converts its date the same way.
@@ -62,40 +54,6 @@ impl SharedTime {
     pub(crate) fn forget(&mut self) {
         *self = Self::default();
     }
-}
-
-/// Days from 1970-01-01 in the real calendar, which has no February 29, 1900.
-pub(super) fn days_from_civil(mut year: i64, month: i64, day: i64) -> i64 {
-    year -= i64::from(month <= 2);
-    let era = year.div_euclid(400);
-    let year_of_era = year - era * 400;
-    let shifted_month = month + if month > 2 { -3 } else { 9 };
-    let day_of_year = div_floor_nonnegative(153 * shifted_month + 2, 5) + day - 1;
-    let day_of_era = year_of_era * 365 + div_floor_nonnegative(year_of_era, 4)
-        - div_floor_nonnegative(year_of_era, 100)
-        + day_of_year;
-    era * 146_097 + day_of_era - 719_468
-}
-
-fn civil_from_days(days: i64) -> YearMonthDay {
-    let shifted = days + 719_468;
-    let era = shifted.div_euclid(146_097);
-    let day_of_era = shifted - era * 146_097;
-    let year_of_era = div_floor_nonnegative(
-        day_of_era - div_floor_nonnegative(day_of_era, 1_460)
-            + div_floor_nonnegative(day_of_era, 36_524)
-            - div_floor_nonnegative(day_of_era, 146_096),
-        365,
-    );
-    let mut year = year_of_era + era * 400;
-    let day_of_year = day_of_era
-        - (365 * year_of_era + div_floor_nonnegative(year_of_era, 4)
-            - div_floor_nonnegative(year_of_era, 100));
-    let shifted_month = div_floor_nonnegative(5 * day_of_year + 2, 153);
-    let day = day_of_year - div_floor_nonnegative(153 * shifted_month + 2, 5) + 1;
-    let month = shifted_month + if shifted_month < 10 { 3 } else { -9 };
-    year += i64::from(month <= 2);
-    YearMonthDay { year, month, day }
 }
 
 /// The serial of a date, as `DATE` builds it: a month or day out of range
@@ -240,19 +198,6 @@ fn date_number_arg(values: &FuncAccumulator, index: usize) -> Result<f64, Formul
     }
 }
 
-/// The month names end to end, with where each ends: one byte string and a
-/// table of ends take less engine size than an array of string slices.
-const MONTH_NAMES: &[u8] =
-    b"JanuaryFebruaryMarchAprilMayJuneJulyAugustSeptemberOctoberNovemberDecember";
-const MONTH_NAME_ENDS: [u8; 13] = [0, 7, 15, 20, 25, 28, 32, 36, 42, 51, 58, 66, 74];
-/// The weekday names from Sunday, stored as [`MONTH_NAMES`] is.
-const WEEKDAY_NAMES: &[u8] = b"SundayMondayTuesdayWednesdayThursdayFridaySaturday";
-const WEEKDAY_NAME_ENDS: [u8; 8] = [0, 6, 12, 19, 28, 36, 42, 50];
-
-fn packed_name(names: &'static [u8], ends: &[u8], index: usize) -> &'static [u8] {
-    &names[usize::from(ends[index])..usize::from(ends[index + 1])]
-}
-
 /// Writes at most [`MAX_PADDED_DIGITS`] digits, and writes them itself: the formatting machinery
 /// would add to the engine's size.
 fn push_padded(shown: &mut Vec<u8>, number: u64, width: usize) {
@@ -333,48 +278,22 @@ fn elapsed_unit(unit: &[u8]) -> u64 {
     }
 }
 
-struct DateNames<'a> {
-    month: &'a str,
-    month_abbreviation: &'a str,
-    weekday: &'a str,
-    weekday_abbreviation: &'a str,
-}
-
-fn date_names<'a>(locale: &'a Shown<'_>, section: &str, month: i64, days: u64) -> DateNames<'a> {
+/// The name that `run` letters `m` or `d` show: `mmm`, `mmmm`, `mmmmm`,
+/// `ddd` or `dddd`.
+fn date_name(byte: u8, run: usize, names: &NumberLocale, month: i64, days: u64) -> &str {
     let month_index = month as usize - 1;
     // Serial 1 was a Sunday in Excel's count.
     let weekday = ((days + 6) % 7) as usize;
-    if let Some(names) = locale.names_for(section) {
-        return DateNames {
-            month: &names.month_names[month_index],
-            month_abbreviation: &names.month_abbreviations[month_index],
-            weekday: &names.day_names[weekday],
-            weekday_abbreviation: &names.day_abbreviations[weekday],
-        };
-    }
-    let english = |names, ends: &[u8], index| {
-        std::str::from_utf8(packed_name(names, ends, index)).unwrap_or_default()
-    };
-    let month_name = english(MONTH_NAMES, &MONTH_NAME_ENDS, month_index);
-    let weekday_name = english(WEEKDAY_NAMES, &WEEKDAY_NAME_ENDS, weekday);
-    DateNames {
-        month: month_name,
-        month_abbreviation: &month_name[..3],
-        weekday: weekday_name,
-        weekday_abbreviation: &weekday_name[..3],
-    }
-}
-
-/// The name that `run` letters `m` or `d` show: `mmm`, `mmmm`, `mmmmm`,
-/// `ddd` or `dddd`.
-fn date_name<'a>(byte: u8, run: usize, names: &DateNames<'a>) -> &'a [u8] {
-    let first_letter = names.month.chars().next().map_or(0, char::len_utf8);
     match (byte, run) {
-        (b'm', 3) => names.month_abbreviation.as_bytes(),
-        (b'm', 5) => &names.month.as_bytes()[..first_letter],
-        (b'm', _) => names.month.as_bytes(),
-        (_, 3) => names.weekday_abbreviation.as_bytes(),
-        _ => names.weekday.as_bytes(),
+        (b'm', 3) => names.month_abbreviations.get(month_index),
+        (b'm', 5) => {
+            let month_name = names.month_names.get(month_index);
+            let first_letter = month_name.chars().next().map_or(0, char::len_utf8);
+            &month_name[..first_letter]
+        }
+        (b'm', _) => names.month_names.get(month_index),
+        (_, 3) => names.day_abbreviations.get(weekday),
+        _ => names.day_names.get(weekday),
     }
 }
 
@@ -469,7 +388,7 @@ pub(super) fn format_date_serial(
     section: &str,
     locale: Shown<'_>,
 ) -> Result<Option<String>, FormulaError> {
-    match date_text(serial, is_negative, section, &locale) {
+    match date_text(serial, is_negative, section, locale) {
         None => Ok(None),
         Some((_, false)) => Err(FormulaError::Value),
         Some((text, true)) => Ok(Some(text)),
@@ -496,7 +415,7 @@ fn date_text(
     serial: f64,
     is_negative: bool,
     section: &str,
-    locale: &Shown<'_>,
+    locale: Shown<'_>,
 ) -> Option<(String, bool)> {
     let written_serial = serial.abs();
     let mut short = [0u8; SHORT_CODE_LEN];
@@ -516,7 +435,7 @@ fn date_text(
     let YearMonthDay { year, month, day } = excel_date_parts(days.min(LAST_DAY) as f64)?;
     let day_seconds = seconds % SECONDS_PER_DAY as u64;
     let hour = day_seconds.div_euclid(SECONDS_PER_HOUR);
-    let names = date_names(locale, section, month, days);
+    let names = locale.names_for(section);
 
     let mut shown = Vec::with_capacity(code.len() + SHOWN_EXTRA_LEN);
     let mut has_code = false;
@@ -540,7 +459,7 @@ fn date_text(
             b'm' if run <= 2 => Some((month as u64, run)),
             b'd' if run <= 2 => Some((day as u64, run)),
             b'm' | b'd' => {
-                text = date_name(byte, run, &names);
+                text = date_name(byte, run, names, month, days).as_bytes();
                 None
             }
             b'h' if is_twelve_hour => Some(((hour + 11) % 12 + 1, run.min(2))),
@@ -600,25 +519,10 @@ fn date_text(
     })
 }
 
-pub(crate) const fn is_real_leap_year(year: i64) -> bool {
-    year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
-}
-
-/// The days of a month in the real calendar, where February 1900 has 28.
-/// EDATE and EOMONTH count months this way, though serial 60 shows as
-/// February 29, 1900: `EOMONTH(1,1)` and `EDATE(60,0)` are 59 (verified in
-/// Excel 16.0.20625).
-pub(crate) const fn calendar_days_in_month(year: i64, month: i64) -> i64 {
-    match month {
-        2 if is_real_leap_year(year) => 29,
-        2 => 28,
-        4 | 6 | 9 | 11 => 30,
-        _ => 31,
-    }
-}
-
 /// EDATE and EOMONTH. Serial 0 is 1900-01-00, so `EOMONTH(0,0)` is 31 and
 /// `EDATE(0,1)` is day 0 of February, January 31.
+/// They count months in the real calendar, though serial 60 shows as February 29,
+/// 1900: `EOMONTH(1,1)` and `EDATE(60,0)` are 59 (verified in Excel 16.0.20625).
 fn add_months(serial: i64, months: i64, end_of_month: bool) -> Result<f64, FormulaError> {
     let YearMonthDay { year, month, day } =
         excel_date_parts(serial as f64).ok_or(FormulaError::Num)?;
@@ -632,7 +536,7 @@ fn add_months(serial: i64, months: i64, end_of_month: bool) -> Result<f64, Formu
     if !(0..=9999).contains(&target_year) {
         return Err(FormulaError::Num);
     }
-    let month_days = calendar_days_in_month(target_year, target_month);
+    let month_days = days_in_month(target_year, target_month);
     let target_day = if end_of_month {
         month_days
     } else {

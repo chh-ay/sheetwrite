@@ -19,15 +19,13 @@
   <body>
     <div id="grid" style="width: 900px; height: 480px"></div>
     <script type="module">
-      import { createGrid, initSheetwrite } from "@sheetwrite/core";
-
-      await initSheetwrite();
+      import { createGrid } from "@sheetwrite/core";
       const cell = (row, col) => ({
         sheet: "orders",
         start: { row, col },
         end: { row, col },
       });
-      window.grid = createGrid(document.querySelector("#grid"), {
+      await createGrid(document.querySelector("#grid"), {
         workbook: {
           activeSheet: "orders",
           sheets: [
@@ -73,6 +71,7 @@
           highlight: "#ea80fc",
         },
       });
+      document.documentElement.dataset.started = "";
     </script>
   </body>
 </html>

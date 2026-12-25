@@ -13,10 +13,10 @@ use crate::tables::TableEdit;
 use sheetwrite_base::{CellPos, Cut, LineMove, LineShift, PartShift, Shift};
 use sheetwrite_document::{
     change_answer, document_as_changes, from_json_with, move_answer, objects_answer,
-    refusal_answer, shifted_areas, to_json, ChangeError, Document, DocumentObject, DocumentRefusal,
-    MadeBy, MovedCells, MovedObjects, ObjectChanges, ObjectKey, ObjectRefusal, ObjectScope,
-    ObjectType, OnDemandCode, RecordError, RowOrder, SheetId, SheetName, SheetVisibility,
-    SortedRows, Tab, TabChange,
+    refusal_answer, shifted_areas, to_json, ChangeError, Document, DocumentChanges, DocumentObject,
+    DocumentRefusal, MadeBy, MovedCells, MovedObjects, ObjectChanges, ObjectKey, ObjectRefusal,
+    ObjectScope, ObjectType, OnDemandCode, RecordError, RowOrder, SheetId, SheetName,
+    SheetVisibility, SortedRows, Tab, TabChange,
 };
 
 /// The host sends the names of sheets and the frozen rows and columns, until the
@@ -101,7 +101,7 @@ pub(crate) enum ObjectMove<'a> {
 
 impl CellStore {
     /// The formulas with a [`sheetwrite_document::SpillHolder`], and the cells that
-    /// have one but no formula any more.
+    /// have one but no formula any more, each once.
     pub(crate) fn spill_holders(&self) -> (FormulaBits, Vec<AbsCellKey>) {
         let mut marked = FormulaBits::default();
         let mut without_formula = Vec::new();
@@ -121,6 +121,10 @@ impl CellStore {
                 }
             }
         }
+
+        // Two marks can come to lie on one cell.
+        without_formula.sort_unstable();
+        without_formula.dedup();
         (marked, without_formula)
     }
 
@@ -309,7 +313,9 @@ impl CellStore {
         Ok(moved)
     }
 
-    /// Changes objects together, or none of them. Returns what undoes it.
+    /// [`Self::change_document`] for tables, without the code for settings, which would
+    /// add 6 KB to the first download. It goes when the engine owns the settings of
+    /// sheets, which needs that code there anyway.
     pub(crate) fn change_document_objects(
         &mut self,
         changes: ObjectChanges,
@@ -321,6 +327,17 @@ impl CellStore {
                 .document
                 .change_tabs_and_objects(Vec::new(), changes, made_by)?;
         self.objects_changed(&undo);
+        Ok(undo)
+    }
+
+    /// Changes objects and settings together, or none of them. Returns what undoes it.
+    pub(crate) fn change_document(
+        &mut self,
+        changes: DocumentChanges,
+        made_by: MadeBy,
+    ) -> Result<DocumentChanges, DocumentRefusal> {
+        let undo = self.objects.document.change_made_by(changes, made_by)?;
+        self.objects_changed(&undo.objects);
         Ok(undo)
     }
 

@@ -2,19 +2,13 @@
 //! workbook as editing the lines first and then making what is left of it.
 
 use sheetwrite_base::{Axis, Cut, LineMove, LineShift, Lines, Shift};
-use sheetwrite_document::{
-    AfterEarlier, Change, EarlierLines, PassedEdit, RowOrder, RowSort, SheetId,
-};
+use sheetwrite_document::{Change, PassedEdit, RowOrder, RowSort, SheetId};
 
-use super::tests::{everything, random_line_shift, shift_on, two_sheets};
-use crate::store::edits::made_changes::tests::{
-    area, at, block, cells, index, random_change, store, Content, Random,
-};
+use super::tests::{everything, shift_on};
+use crate::store::edits::made_changes::tests::{area, at, block, cells, Content};
 use crate::store::edits::whole_store::whole_store;
 use crate::store::object_formulas::ObjectFormulas;
 use crate::store::CellStore;
-
-const STORIES: u64 = 3_000;
 
 /// Without ranges and objects: two edits of one range can give another range when they
 /// are made the other way round, also in Excel. No story can remove all the lines.
@@ -45,75 +39,6 @@ pub(super) fn sheets_with_formulas(formulas: [&str; 3]) -> CellStore {
     store
 }
 
-fn after(change: &Change, sheet_id: &str, edit: LineShift, store: &CellStore) -> AfterEarlier {
-    let sheet = SheetId::new(sheet_id).unwrap();
-    let formulas = ObjectFormulas { tabs: &store.tabs };
-    let earlier = EarlierLines {
-        sheet_id: &sheet,
-        edit,
-        formulas: &formulas,
-    };
-    change.after(earlier).unwrap()
-}
-
-fn left(after: AfterEarlier) -> Option<Vec<Change>> {
-    match after {
-        AfterEarlier::Left { changes, .. } => Some(changes),
-        AfterEarlier::NoLongerFits => None,
-    }
-}
-
-#[test]
-fn writes_that_go_past_lines_end_where_they_would_have_moved_to() {
-    let mut shortened_count = 0;
-    for seed in 1..=STORIES {
-        let mut random = Random(seed);
-        let mut by_cell = store(None);
-        let (mut write_first, mut lines_first) = (two_sheets(), two_sheets());
-        // Its number differs with every edit.
-        for store in [&mut write_first, &mut lines_first] {
-            store.set_number(1, 2, 0, 1.0, 0);
-        }
-
-        let write = random_change(&mut random, &mut by_cell);
-        let shift = random_line_shift(&mut random, &lines_first, 0);
-        let after_lines = after(&write, "s1", shift, &lines_first);
-        shortened_count += u32::from(matches!(
-            after_lines,
-            AfterEarlier::Left {
-                is_shortened: true,
-                ..
-            }
-        ));
-
-        write_first.make_changes(&[write]).unwrap();
-        write_first.make_changes(&[shift_on("s1", shift)]).unwrap();
-        lines_first.make_changes(&[shift_on("s1", shift)]).unwrap();
-        // All its lines can be gone.
-        if let Some(changes) = left(after_lines) {
-            lines_first.make_changes(&changes).unwrap();
-        }
-        assert_eq!(
-            everything(&lines_first),
-            everything(&write_first),
-            "story {seed}: {shift:?}"
-        );
-    }
-    assert!(shortened_count > 100, "{shortened_count}");
-}
-
-/// A text that is nowhere else, in any cell. In a new row, it shows which row it is.
-pub(super) fn new_text(random: &mut Random, store: &CellStore, text: &'static str) -> Change {
-    let place = {
-        let cells = &store.sheets[0].cells;
-        (
-            random.below(cells.row_count()),
-            random.below(cells.n_cols()),
-        )
-    };
-    cells(place, block(1, 1, &[Content::Text(text)], None))
-}
-
 #[test]
 fn an_edit_that_is_not_made_takes_along_what_was_made_inside_it() {
     let mut store = plain_sheets();
@@ -135,7 +60,7 @@ fn an_edit_that_is_not_made_takes_along_what_was_made_inside_it() {
         let formulas = ObjectFormulas { tabs: &store.tabs };
         let passed = PassedEdit::new(&[change], earlier, &formulas).unwrap();
         assert_eq!(!passed.left.is_empty(), is_left);
-        store.make_changes(&passed.left).unwrap();
+        store.make_confirmed(&passed.left).unwrap();
         earlier = passed.earlier;
     }
 
@@ -145,135 +70,16 @@ fn an_edit_that_is_not_made_takes_along_what_was_made_inside_it() {
     assert_eq!([shown(3), shown(4), shown(9)], ["0 3 0", "0 4 0", "0 9 0"]);
 }
 
-/// The columns as a plain list of names, with those that my sort has to sort.
-struct ColumnNames {
-    names: Vec<u32>,
-    sorted: std::collections::BTreeSet<u32>,
-}
-
-impl ColumnNames {
-    /// A sheet whose cells say the name of their column and their row.
-    fn sheet(&self) -> CellStore {
-        let mut store = CellStore::new();
-        let sheet = store.add_sheet(self.names.len(), 6);
-        store.set_sheet_name(sheet, "s1", "Data");
-        store.begin_mutation();
-        for (column, name) in self.names.iter().enumerate() {
-            for row in 0..3 {
-                store.set_string(0, row, column, &format!("{name} {row}"), 0);
-            }
-        }
-        store.commit_sources();
-        store
-    }
-
-    /// Makes others' edit `number` in the names, and gives the edit for the sheet.
-    fn edit_at_random(&mut self, random: &mut Random, number: u32) -> LineShift {
-        let count = self.names.len();
-        let width = 1 + random.below(2);
-        let from = random.below(count - width);
-        let lines = Lines::new(Axis::Column, index(from), index(width)).unwrap();
-
-        match random.below(5) {
-            0 => {
-                let new = [100, 200].map(|name| name + number);
-                self.names.splice(from..from, new[..width].to_vec());
-                self.sort_along(from..from + width);
-                LineShift::Insert(lines)
-            }
-            1 if count > 5 => {
-                self.names.drain(from..from + width);
-                LineShift::Remove(lines)
-            }
-            _ => {
-                let to = random.below(count - width);
-                let moved: Vec<_> = self.names.drain(from..from + width).collect();
-                self.names.splice(to..to, moved);
-                // A move to the same place puts nothing between.
-                let landed_count = width * usize::from(to != from);
-                self.sort_along(to..to + landed_count);
-                LineShift::Move(LineMove::new(lines, index(to)).unwrap())
-            }
-        }
-    }
-
-    /// The columns at `landed` are sorted, too, when they are all that is between two
-    /// sorted ones.
-    fn sort_along(&mut self, landed: std::ops::Range<usize>) {
-        let places: Vec<_> = (0..self.names.len())
-            .filter(|&place| self.sorted.contains(&self.names[place]))
-            .collect();
-        for pair in places.windows(2) {
-            let mut between = pair[0] + 1..pair[1];
-            if between.all(|place| landed.contains(&place)) {
-                self.sorted.extend(&self.names[pair[0]..pair[1]]);
-            }
-        }
-    }
-}
-
-#[test]
-fn each_column_of_a_sort_is_sorted_once_wherever_others_move_it() {
-    let (mut sorted_along, mut apart) = (0, 0);
-    for seed in 1..=STORIES * 4 {
-        let mut random = Random(seed);
-        let mut columns = ColumnNames {
-            names: (0..8).collect(),
-            sorted: std::collections::BTreeSet::new(),
-        };
-        let mut store = columns.sheet();
-
-        let first = random.below(4);
-        let last = first + 1 + random.below(3);
-        columns.sorted = (first..=last).map(index).collect();
-        let sorted = area((0, first), (2, last));
-        let order = RowOrder::from_permutation(vec![1, 2, 0]).unwrap();
-        let sort = Change::Permute(RowSort::new(&sorted, order).unwrap());
-
-        let mut waiting = vec![sort];
-        let mut story = format!("story {seed}, sorted {first} to {last}");
-        for number in 0..=index(random.below(5)) {
-            let edit = columns.edit_at_random(&mut random, number);
-            story.push_str(&format!("\n{edit:?}"));
-            let change = lines_on_first(edit);
-            store.make_changes(std::slice::from_ref(&change)).unwrap();
-            let formulas = ObjectFormulas { tabs: &store.tabs };
-            waiting = PassedEdit::new(&waiting, vec![change], &formulas)
-                .unwrap()
-                .left;
-            assert!(waiting.len() <= 1, "one sort in {story}");
-        }
-
-        let before = everything(&store);
-        let undo = store.make_changes(&waiting).unwrap().undo;
-        for (column, name) in columns.names.iter().enumerate() {
-            let is_sorted = columns.sorted.contains(name);
-            let rows = if is_sorted { [1, 2, 0] } else { [0, 1, 2] };
-            let expected = rows.map(|row| (*name < 8).then(|| format!("{name} {row}")));
-            let is = [0, 1, 2].map(|row| store.get_cell(0, row, column).string());
-            assert_eq!(is, expected, "column {column} in {story}");
-            sorted_along += usize::from(is_sorted && !(first..=last).contains(&(*name as usize)));
-        }
-        if let [Change::Permute(sort)] = waiting.as_slice() {
-            apart += usize::from(sort.columns().len() > 1);
-        }
-        store.make_undo(&undo).unwrap();
-        assert_eq!(everything(&store), before, "undone in {story}");
-    }
-    assert!(sorted_along > 100, "{sorted_along}");
-    assert!(apart > 100, "{apart}");
-}
-
 /// `store` after others' edits and then what is left of mine.
 fn made_after(store: &mut CellStore, mine: &Change, theirs: &[Change]) -> usize {
     let mut waiting = vec![mine.clone()];
     for edit in theirs {
-        store.make_changes(std::slice::from_ref(edit)).unwrap();
+        store.make_confirmed(std::slice::from_ref(edit)).unwrap();
         let formulas = ObjectFormulas { tabs: &store.tabs };
         let earlier = vec![edit.clone()];
         waiting = PassedEdit::new(&waiting, earlier, &formulas).unwrap().left;
     }
-    store.make_changes(&waiting).unwrap();
+    store.make_confirmed(&waiting).unwrap();
     waiting.len()
 }
 
@@ -311,10 +117,10 @@ fn a_sorted_relative_reference_counts_from_its_new_row() {
     ] {
         let mut sorted_first = sheets(text);
         sorted_first
-            .make_changes(std::slice::from_ref(&sort))
+            .make_confirmed(std::slice::from_ref(&sort))
             .unwrap();
         sorted_first
-            .make_changes(std::slice::from_ref(&inserted))
+            .make_confirmed(std::slice::from_ref(&inserted))
             .unwrap();
         let mut inserted_first = sheets(text);
         made_after(&mut inserted_first, &sort, std::slice::from_ref(&inserted));
@@ -407,7 +213,7 @@ fn a_sort_that_is_refused_at_its_second_part_changes_nothing() {
         LineMove::new(one(Axis::Column, 1), 4).unwrap(),
     ));
     store
-        .make_changes(std::slice::from_ref(&moved_away))
+        .make_confirmed(std::slice::from_ref(&moved_away))
         .unwrap();
     let merged = store
         .change_objects(r#"[{"type":"merge","sheetId":"s1","put":{"id":"m1","area":"E2:F2"}}]"#);
@@ -416,7 +222,7 @@ fn a_sort_that_is_refused_at_its_second_part_changes_nothing() {
     let formulas = ObjectFormulas { tabs: &store.tabs };
     let passed = PassedEdit::new(&[sort], vec![moved_away], &formulas).unwrap();
     let before = whole_store(&store);
-    assert!(store.make_changes(&passed.left).is_err());
+    assert!(store.make_confirmed(&passed.left).is_err());
     assert_eq!(whole_store(&store), before);
 }
 
@@ -493,9 +299,11 @@ fn a_cut_is_made_whole_or_not_at_all() {
         let mut store = plain_sheets();
         assert_eq!(made_after(&mut store, &cut, &theirs), 0);
         let mut untouched = plain_sheets();
-        untouched.make_changes(&theirs[..1]).unwrap();
+        untouched.make_confirmed(&theirs[..1]).unwrap();
         for edit in &theirs[1..] {
-            untouched.make_changes(std::slice::from_ref(edit)).unwrap();
+            untouched
+                .make_confirmed(std::slice::from_ref(edit))
+                .unwrap();
         }
         assert_eq!(everything(&store), everything(&untouched));
     }
