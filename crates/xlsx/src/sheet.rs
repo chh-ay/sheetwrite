@@ -39,6 +39,7 @@ use crate::rows::RowSettings;
 use crate::shared_strings::SharedStrings;
 use crate::skipped;
 use crate::spreadsheet::{check_root, parse_error, read_text, Rich};
+use crate::subjects::WORKSHEETS;
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 
@@ -135,7 +136,7 @@ impl<'a, I: Input> SheetReader<'a, I> {
             xml.keep_markup();
         }
 
-        check_root(&mut xml, b"worksheet")?;
+        check_root(&mut xml, WORKSHEETS.word.as_bytes())?;
 
         Ok(Self {
             xml,

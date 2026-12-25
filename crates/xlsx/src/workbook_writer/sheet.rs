@@ -22,7 +22,7 @@ use crate::sheet::{
     fills_from, write_cell, write_end_tag, write_row_tag, WrittenCell, WrittenFormula, WrittenValue,
 };
 use crate::spreadsheet::spreadsheet_part;
-use crate::subjects::TABLES;
+use crate::subjects::{TABLES, WORKSHEETS};
 use crate::workbook::Visibility;
 use crate::xml::writer::LeftOpen;
 
@@ -104,9 +104,16 @@ impl<W: Write> SheetWriter<W> {
         index: usize,
     ) -> Result<Self> {
         // The sheet is written once, so its settings and pieces can move out.
-        let sheet = &mut workbook.sheets[index];
+        let NewSheet {
+            used_area,
+            rows,
+            pieces,
+            // Written by `workbook_xml`.
+            name: _,
+            visibility: _,
+        } = &mut workbook.sheets[index];
         let settled_rows = SettledRows {
-            runs: std::mem::take(&mut sheet.rows).into_iter().peekable(),
+            runs: std::mem::take(rows).into_iter().peekable(),
             next_row: 0,
         };
         let SheetPieces {
@@ -115,13 +122,13 @@ impl<W: Write> SheetWriter<W> {
             after_cells,
             extensions,
             relationships,
-        } = std::mem::take(&mut sheet.pieces);
+        } = std::mem::take(pieces);
         let ids = relate_all(&mut part, relationships)?;
 
         let mut xml = String::new();
-        let mut root = spreadsheet_part(&mut xml, "worksheet").content();
+        let mut root = spreadsheet_part(&mut xml, WORKSHEETS.word).content();
         root.piece(&ids.put_into(&properties)?);
-        if let Some(area) = sheet.used_area {
+        if let Some(area) = *used_area {
             root.child("dimension").attribute("ref", area);
         }
         root.piece(&ids.put_into(&before_cells)?);
@@ -295,7 +302,7 @@ impl<W: Write> SheetWriter<W> {
             for table in &self.tables {
                 self.contents.table_count += 1;
                 let number = self.contents.table_count;
-                let name = format!("xl/tables/table{number}.xml");
+                let name = TABLES.part_name(number);
                 let target = Target::Part(name.clone());
                 let id = self.part.relate(&relationship(TABLES.word), target)?;
                 listed.child("tablePart").attribute("r:id", id.as_str());

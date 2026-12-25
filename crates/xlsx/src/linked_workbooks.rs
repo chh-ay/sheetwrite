@@ -8,6 +8,7 @@ use crate::number::{parse_flag, parse_index, parse_number};
 use crate::package::relationships::{Relationship, Target};
 use crate::problem::{PROGRAM_LINK, UNKNOWN_ERROR};
 use crate::spreadsheet::{check_root, has_flag, parse_error, read_text, relationship_id};
+use crate::subjects::LINKED_WORKBOOKS;
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 use sheetwrite_document::FileProblems;
@@ -71,7 +72,7 @@ impl LinkedWorkbook {
         relationships: &[Relationship],
         problems: &mut FileProblems,
     ) -> Result<Option<Self>> {
-        check_root(&mut xml, b"externalLink")?;
+        check_root(&mut xml, LINKED_WORKBOOKS.word.as_bytes())?;
 
         let mut book_address = None;
         let mut sheets: Vec<LinkedSheet> = Vec::new();

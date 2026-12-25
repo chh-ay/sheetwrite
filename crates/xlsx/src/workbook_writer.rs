@@ -183,8 +183,25 @@ impl<W: Write> WorkbookWriter<W> {
             return Err(Error::from(SheetFault::Listing).about(subject));
         }
 
-        let formats = workbook.formats.xml();
-        package = write_part(package, FORMATS_NAME, FORMATS.word, &formats)?;
+        // Without `..`, so that nothing new in a workbook is forgotten here.
+        let NewWorkbook {
+            formats,
+            linked_workbooks,
+            has_macros,
+            pieces,
+            // Written by `workbook_xml`.
+            sheets: _,
+            date_system: _,
+            names: _,
+            recalculates_on_open: _,
+            // Written with their sheets.
+            tables: _,
+            // The package keeps to them.
+            limits: _,
+        } = &mut workbook;
+
+        let formats_xml = formats.xml();
+        package = write_part(package, FORMATS_NAME, FORMATS.word, &formats_xml)?;
         let mut side_parts = vec![(FORMATS_NAME, FORMATS.word)];
         if !contents.strings.is_empty() {
             let kind = content_type(SHARED_STRINGS.word);
@@ -200,9 +217,9 @@ impl<W: Write> WorkbookWriter<W> {
             package = part.finish()?;
         }
 
-        let mut link_names = Vec::with_capacity(workbook.linked_workbooks.len());
-        for (index, linked) in workbook.linked_workbooks.iter().flatten().enumerate() {
-            let name = format!("xl/externalLinks/externalLink{}.xml", index + 1);
+        let mut link_names = Vec::with_capacity(linked_workbooks.len());
+        for (index, linked) in linked_workbooks.iter().flatten().enumerate() {
+            let name = LINKED_WORKBOOKS.part_name(index + 1);
             let part = package.start_part(&name, &content_type(LINKED_WORKBOOKS.word))?;
             package = write_linked_workbook(part, linked)?;
             link_names.push(name);
@@ -213,11 +230,11 @@ impl<W: Write> WorkbookWriter<W> {
             &relationship("officeDocument"),
             Target::Part(main_part.to_owned()),
         )?;
-        for relationship in std::mem::take(&mut workbook.pieces.of_package) {
+        for relationship in std::mem::take(&mut pieces.of_package) {
             package.relate(&relationship.kind, relationship.target)?;
         }
 
-        let main_type = if workbook.has_macros {
+        let main_type = if *has_macros {
             MACRO_WORKBOOK_TYPE.to_owned()
         } else {
             content_type("sheet.main")
@@ -232,10 +249,7 @@ impl<W: Write> WorkbookWriter<W> {
             part.relate(&metadata.relationship, target)?;
         }
 
-        let ids = relate_all(
-            &mut part,
-            std::mem::take(&mut workbook.pieces.relationships),
-        )?;
+        let ids = relate_all(&mut part, std::mem::take(&mut pieces.relationships))?;
         let marked = workbook_xml(&mut part, &link_names, &workbook)?;
         part.write(ids.put_into(&marked)?.as_bytes())?;
         part.finish()?.finish()
@@ -327,7 +341,7 @@ fn write_name(names: &mut Element<'_>, defined: &DefinedName) {
 
 /// `number` counts from 1.
 fn sheet_part_name(number: usize) -> String {
-    format!("xl/worksheets/sheet{number}.xml")
+    format!("{}sheet{number}.xml", WORKSHEETS.parts[0])
 }
 
 fn relationship(kind: &str) -> String {

@@ -1,5 +1,12 @@
-//! What a workbook file can hold, one entry for each subject. Whoever sets one to [`Handling::Read`]
-//! also adds a test that opens a file with it.
+//! What a workbook file can hold, one entry for each subject.
+//!
+//! A new subject needs:
+//! - a folder with its words, `read.rs` and `write.rs`, as `formats/` has;
+//! - its entry here, with [`Handling::Read`], and a test that opens a file with it;
+//! - a field and a step where the workbook or the sheet is read;
+//! - a field in `NewWorkbook` or `NewSheet`, which doesn't compile until its step writes it.
+
+use std::fmt::Display;
 
 use sheetwrite_document::{Loss, ProblemCode};
 
@@ -18,7 +25,7 @@ pub(crate) struct Subject {
     pub(crate) word: &'static str,
     /// How the names of its parts start. Every program that writes these files uses Excel's
     /// folders.
-    parts: &'static [&'static str],
+    pub(crate) parts: &'static [&'static str],
     workbook_elements: &'static [&'static [u8]],
     sheet_elements: &'static [&'static [u8]],
     /// Lists in a sheet, whose entries count one by one.
@@ -26,6 +33,13 @@ pub(crate) struct Subject {
     /// The addresses of its extensions, from newer versions of Excel.
     extensions: &'static [&'static str],
     pub(crate) handling: Handling,
+}
+
+impl Subject {
+    /// The name of its part with this number, which counts from 1, such as `xl/tables/table1.xml`.
+    pub(crate) fn part_name(&self, number: impl Display) -> String {
+        format!("{}{}{number}.xml", self.parts[0], self.word)
+    }
 }
 
 const NOTHING: Subject = Subject {

@@ -8,6 +8,7 @@ use crate::error::{Error, Result, SheetFault};
 use crate::escaped_text::CellText;
 use crate::sheet::{WrittenCell, WrittenFormula, WrittenValue};
 use crate::spreadsheet::spreadsheet_part;
+use crate::subjects::TABLES;
 use crate::tables::{ColumnFormula, ColumnTotal, Table, TableColumn, TotalFunction};
 use crate::xml::writer::Element;
 
@@ -89,7 +90,7 @@ impl NewTable {
         }
 
         let mut xml = String::new();
-        let mut root = spreadsheet_part(&mut xml, "table")
+        let mut root = spreadsheet_part(&mut xml, TABLES.word)
             .attribute("id", id)
             .attribute("name", table.name.as_str())
             .attribute("displayName", table.name.as_str())

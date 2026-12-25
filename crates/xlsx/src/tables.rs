@@ -11,6 +11,7 @@ use crate::input::Input;
 use crate::number::{parse_flag, parse_index};
 use crate::problem::UNKNOWN_TOTAL;
 use crate::spreadsheet::{is_root, read_text};
+use crate::subjects::TABLES;
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 use sheetwrite_document::FileProblems;
@@ -74,7 +75,7 @@ impl Table {
             return Err(xml.locate(XmlFault::Syntax));
         };
 
-        if !is_root(root, b"table") {
+        if !is_root(root, TABLES.word.as_bytes()) {
             return Err(xml.locate(PackageFault::Root));
         }
 

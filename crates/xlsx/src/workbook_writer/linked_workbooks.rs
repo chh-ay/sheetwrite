@@ -9,6 +9,7 @@ use crate::package::relationships::Target;
 use crate::package::{NewPart, PackageWriter};
 use crate::sheet::{write_value, WrittenValue};
 use crate::spreadsheet::spreadsheet_part;
+use crate::subjects::LINKED_WORKBOOKS;
 use crate::xml::writer::Element;
 
 pub(super) fn write_linked_workbook<W: Write>(
@@ -19,7 +20,7 @@ pub(super) fn write_linked_workbook<W: Write>(
     let id = part.relate(&relationship("externalLinkPath"), target)?;
 
     let mut xml = String::new();
-    let mut root = spreadsheet_part(&mut xml, "externalLink").content();
+    let mut root = spreadsheet_part(&mut xml, LINKED_WORKBOOKS.word).content();
     let mut book = root
         .child("externalBook")
         .attribute("r:id", id.as_str())

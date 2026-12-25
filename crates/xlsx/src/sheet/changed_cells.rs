@@ -21,6 +21,7 @@ use super::written_cell::{
 use super::{FormulaKind, FormulaTag};
 use crate::error::{ChangeFault, Result, SheetFault};
 use crate::spreadsheet::{check_root, read_text};
+use crate::subjects::WORKSHEETS;
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 use sheetwrite_base::number_conversion::usize_from_u64;
@@ -142,7 +143,7 @@ impl Rewriter<'_, '_> {
     }
 
     fn rewrite(&mut self, changed: Option<Area>) -> Result<()> {
-        check_root(&mut self.reader, b"worksheet")?;
+        check_root(&mut self.reader, WORKSHEETS.word.as_bytes())?;
 
         let read = |tag: StartTag<'_>| Some((SheetChild::of(tag)?, TagShape::of(tag)));
         while let Some((child, shape)) = self.next_child(read)? {

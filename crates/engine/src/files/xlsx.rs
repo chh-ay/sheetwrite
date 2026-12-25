@@ -340,11 +340,13 @@ impl LoadedWorkbook {
         let mut filled = self
             .fill_and_calculate(store, &handles, styles)?
             .into_iter();
-        let of_sheets = sheets.iter().map(|target| {
-            let found = target.and_then(|_| filled.next());
-            found.unwrap_or_default()
+        let of_sheets = sheets.iter().map(|target| match target {
+            Some(_) => filled
+                .next()
+                .ok_or_else(|| ImportError::Store("A sheet wasn't filled.".to_owned())),
+            None => Ok(FileProblems::default()),
         });
-        Ok(of_sheets.collect())
+        of_sheets.collect()
     }
 
     /// Gives for each sheet what the store couldn't take.
