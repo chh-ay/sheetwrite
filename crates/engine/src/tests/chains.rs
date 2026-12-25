@@ -280,6 +280,36 @@ fn enter(store: &mut CellStore, sheet: u32, typed: &[TypedCell]) {
     store.commit_sources();
 }
 
+/// C4 would fill D5, which B11 reads, if D4 didn't block it. The values are Excel's,
+/// 16.0 build 20625, in both orders.
+#[test]
+fn a_loop_that_a_blocked_spill_would_close_shows_what_excel_shows() {
+    let typed: [TypedCell; 5] = [
+        (10, 1, "=SEQUENCE(IF(ISERROR(D5),1,3),1,N(B3))"),
+        (9, 5, "=INDIRECT(\"F3:G5\")"),
+        (3, 6, "=A10:B11*2"),
+        (3, 2, "=INDIRECT(\"C4:D5\")"),
+        (3, 3, "=IFERROR(SUM(F10#),-1)"),
+    ];
+    let backwards: Vec<TypedCell> = typed.iter().rev().copied().collect();
+    for (order, count) in [(&typed[..], 5), (&typed, 1), (&backwards, 1)] {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(8, 14);
+        assert!(store.set_iterative_calculation(true, 100, 0.001));
+        for cells in order.chunks(count) {
+            enter(&mut store, sheet, cells);
+        }
+
+        let values = [(10, 1), (11, 1), (12, 1), (3, 2), (3, 3), (9, 5), (3, 6)]
+            .map(|(row, column)| shown(&store, sheet, row, column));
+        assert_eq!(
+            values,
+            ["0", "1", "2", "#SPILL!", "0", "0", "0"],
+            "{order:?}"
+        );
+    }
+}
+
 /// Loops through spills whose size follows from the loop.
 #[test]
 fn loops_through_spills_end_and_show_the_same_however_they_are_typed() {

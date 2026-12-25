@@ -1,18 +1,11 @@
 //! Iterative calculation, Excel's treatment of circular references when the
 //! workbook turns it on.
 //!
-//! The order walk already marks every formula on or behind a circular
-//! reference as circular, so workbooks without one never reach this module.
-//! With iteration on, those formulas are split once into strongly connected
-//! components and evaluated in dependency order: a circular component is swept
-//! in row-major order, each member reading the latest value of the others,
-//! until no member moves by more than the maximum change or the iteration
-//! limit is spent. A component that does not converge keeps its last values,
-//! as in Excel. Formulas behind a component run once, after it settles.
-//!
-//! Runtime references can close a cycle without a static edge. The evaluation
-//! path identifies its members when the back edge is read. The head settles
-//! that component before returning, so its downstream readers see final values.
+//! A loop is found when a formula reads one that waits for it. Its members are then
+//! swept row by row, each reading the latest value of the others, until none moves
+//! by more than the maximum change or the iteration limit is spent. A loop that does
+//! not converge keeps its last values, as in Excel. Formulas that read it run once,
+//! after it settles.
 
 use std::cell::RefCell;
 
