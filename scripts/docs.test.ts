@@ -838,7 +838,7 @@ describe("performance pages", () => {
           "Formula engine benchmark body.\n",
           `### Scale\n\n<h4>Card</h4>\n\n#### Detail\n\n${fenced}`,
         )
-        .replace("Runtime resource ownership body.\n", "### Owners\n"),
+        .replace("Text storage body.\n", "### Owners\n"),
     );
 
     const formula = pages.get("performance/formula-engine.md") ?? "";

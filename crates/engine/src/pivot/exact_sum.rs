@@ -135,12 +135,6 @@ impl ExactSum {
         }
         round_partials(&partials)
     }
-
-    pub(super) fn retained_bytes(&self) -> usize {
-        self.spilled.as_ref().map_or(0, |spilled| {
-            size_of::<SpilledSum>() + spilled.partials.capacity() * size_of::<f64>()
-        })
-    }
 }
 
 /// Whole carry units move into `carry`. The new count is at most `start_count + 1`, so `partials`
