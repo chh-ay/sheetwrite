@@ -6,14 +6,17 @@ import { BackToShowcases, EMBED_SCRIPT } from "../layout/ShowcasePage.js";
 import type { StackAppId } from "./stack-apps.js";
 import { StackApp } from "./StackApp.js";
 
+import picturesStylesheet from "../../styles/showcases/stack-pictures.css?url";
 import stylesheet from "../../styles/showcases/stack.css?url";
 import targetsStylesheet from "../../styles/showcases/touch-targets.css?url";
 import layoutStylesheet from "@docs/styles/showcase-layout.css?url";
 
-export const stackLinks = [targetsStylesheet, layoutStylesheet, stylesheet].map((href) => ({
-  rel: "stylesheet",
-  href,
-}));
+export const stackLinks = [targetsStylesheet, layoutStylesheet, stylesheet, picturesStylesheet].map(
+  (href) => ({
+    rel: "stylesheet",
+    href,
+  }),
+);
 
 /** A page under "Does it fit our stack?": a small app, and its code. */
 export function StackPage(props: {

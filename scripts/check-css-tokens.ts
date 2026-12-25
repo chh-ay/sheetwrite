@@ -114,6 +114,7 @@ export const DOCS_ROOT: StyleRoot = {
       "styles/showcases/performance.css",
       "styles/showcases/proof-cards.css",
       "styles/showcases/proofs.css",
+      "styles/showcases/stack-pictures.css",
       "styles/site/figures.css",
     ].map((file) => ({ file, owner: DOCS_ART })),
     ...[
