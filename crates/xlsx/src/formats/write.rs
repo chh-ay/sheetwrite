@@ -1,13 +1,13 @@
-use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_document::{
-    Alignment, Border, Borders, CellProtection, Color, Fill, Font, Gradient, GradientShape,
-    NumberFormat, PatternFill, Rgb, Style,
+    Alignment, Border, Borders, BuiltInFormat, CellProtection, Color, FileProblems, Fill, Font,
+    FontName, FontSize, Gradient, GradientShape, Loss, NumberFormat, PatternFill, ProblemCode, Rgb,
+    Style,
 };
 
-use super::number_of_rotation;
+use super::{number_of_rotation, Use, CELL_FORMATS_MAX};
 use crate::distinct_texts::DistinctTexts;
 use crate::file_words::FileWord;
-use crate::workbook_writer::spreadsheet_part;
+use crate::spreadsheet::spreadsheet_part;
 use crate::xml::writer::{DistinctElements, Element, OpenTag, XmlValue};
 
 /// The ids below are Excel's own formats.
@@ -15,47 +15,38 @@ const FIRST_OWN_NUMBER_FORMAT: u32 = 164;
 /// Excel takes the first two fills for these, whatever a file says.
 const FIRST_FILLS: [&str; 2] = ["none", "gray125"];
 
-/// The part with the formats of the cells, each at its place in `listed`. The first one is also
-/// the format of cells that name none, and its font is the workbook's usual one.
-pub(crate) fn formats_xml(listed: &[Style]) -> String {
-    let usual = [Style::default()];
-    let formats = if listed.is_empty() { &usual } else { listed };
+/// Excel takes the currency of these from the computer when a file has only the number.
+const LOCAL_AMOUNTS: [u8; 8] = [5, 6, 7, 8, 41, 42, 43, 44];
 
-    let mut parts = Parts::new();
-    let places: Vec<Places> = formats
-        .iter()
-        .map(|format| parts.places_of(format))
-        .collect();
+const USUAL_FONT: &str = "Calibri";
+const USUAL_FONT_POINTS: f64 = 11.0;
 
-    let mut xml = String::new();
-    let mut root = spreadsheet_part(&mut xml, "styleSheet").content();
-    parts.write_number_formats(&mut root);
-    parts.fonts.write_into(root.child("fonts"));
-    parts.fills.write_into(root.child("fills"));
-    parts.borders.write_into(root.child("borders"));
-    root.fixed("<cellStyleXfs count=\"1\"><xf/></cellStyleXfs>");
+/// From here on, a new format keeps only its number format, so that dates and amounts stay
+/// readable. The rest up to [`CELL_FORMATS_MAX`] is for those.
+const WHOLE_FORMATS_MAX: usize = CELL_FORMATS_MAX - 1_000;
+const SIMPLIFIED: Loss<'static> = (
+    ProblemCode::SimplifiedFormat,
+    "The workbook has more cell formats than Excel can open. Some cells keep only their number \
+     format, or no format.",
+);
+const USUAL_FORMAT: u32 = 0;
 
-    let list = root.child("cellXfs").attribute("count", formats.len());
-    let mut cell_formats = list.content();
-    for (format, used) in formats.iter().zip(&places) {
-        write_cell_format(cell_formats.child("xf"), format, used);
-    }
-    cell_formats.end();
-
-    root.fixed(
-        "<cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/>\
-         </cellStyles>",
-    );
-    root.end();
-    xml
-}
-
-struct Parts {
-    /// The codes of a workbook's own number formats.
+/// The formats of a new workbook. Each gets its place when it is asked for, and all are written
+/// at the end.
+#[derive(Debug, Clone)]
+pub struct NewFormats {
+    /// The codes of the workbook's own number formats.
     number_formats: DistinctTexts,
     fonts: DistinctElements,
     fills: DistinctElements,
     borders: DistinctElements,
+    /// Only the usual format, which Excel calls Normal.
+    named_formats: DistinctElements,
+    cell_formats: DistinctElements,
+    changes: DistinctElements,
+    /// Its font gives every other font the name and the size that it lacks.
+    usual: Style,
+    problems: FileProblems,
 }
 
 struct Places {
@@ -65,59 +56,194 @@ struct Places {
     border: u32,
 }
 
-impl Parts {
-    fn new() -> Self {
+impl Default for NewFormats {
+    fn default() -> Self {
+        Self::new(Style::default())
+    }
+}
+
+impl NewFormats {
+    /// `usual` is the format of cells that name none. Its place is [`USUAL_FORMAT`].
+    #[must_use]
+    pub fn new(usual: Style) -> Self {
         let mut fills = DistinctElements::new("fill");
         for pattern in FIRST_FILLS {
             fills.place_of(|fill| write_plain_pattern(fill, pattern));
         }
 
-        Self {
+        let mut whole = usual.as_whole_format();
+        let font = &mut whole.font;
+        font.name = font.name.take().or_else(|| FontName::new(USUAL_FONT));
+        font.size = font
+            .size
+            .or_else(|| FontSize::from_points(USUAL_FONT_POINTS));
+
+        let mut formats = Self {
             number_formats: DistinctTexts::default(),
             fonts: DistinctElements::new("font"),
             fills,
             borders: DistinctElements::new("border"),
+            named_formats: DistinctElements::new("xf"),
+            cell_formats: DistinctElements::new("xf"),
+            changes: DistinctElements::new("dxf"),
+            usual: whole.clone(),
+            problems: FileProblems::default(),
+        };
+        formats.add(&whole);
+        formats
+    }
+
+    /// The place of a cell's format in the file.
+    pub fn place_of(&mut self, format: Style) -> u32 {
+        let whole = format.as_whole_format();
+        if self.count() < WHOLE_FORMATS_MAX {
+            return self.add(&whole);
+        }
+        if let Some(known) = self.find(&whole) {
+            return known;
+        }
+
+        self.problems.report(SIMPLIFIED, None);
+        let simplified = Style {
+            number_format: whole.number_format,
+            ..Style::default()
+        };
+        if self.count() < CELL_FORMATS_MAX {
+            self.add(&simplified)
+        } else {
+            self.find(&simplified).unwrap_or(USUAL_FORMAT)
         }
     }
 
-    fn places_of(&mut self, format: &Style) -> Places {
-        let number_format = match &format.number_format {
-            None => 0,
-            Some(NumberFormat::BuiltIn(built_in)) => u32::from(built_in.get()),
-            Some(NumberFormat::Code(own)) => {
-                FIRST_OWN_NUMBER_FORMAT + self.number_formats.index_of(own.as_str())
-            }
-        };
+    /// The place of what a conditional format or a table style changes. There, "off" turns
+    /// something off.
+    pub fn place_of_change(&mut self, change: &Style) -> u32 {
+        let number_format = change.number_format.as_ref();
+        let id = number_format.map(|format| self.number_format_id(format));
+        self.changes.place_of(|tag| write_change(tag, change, id))
+    }
 
-        Places {
-            number_format,
-            font: self.fonts.place_of(|tag| write_font(tag, &format.font)),
+    /// By what number the file knows a number format.
+    pub fn number_format_id(&mut self, format: &NumberFormat) -> u32 {
+        match excel_number(format) {
+            Ok(number) => number,
+            Err(code) => FIRST_OWN_NUMBER_FORMAT + self.number_formats.index_of(code),
+        }
+    }
+
+    #[must_use]
+    pub const fn problems(&self) -> &FileProblems {
+        &self.problems
+    }
+
+    pub(crate) const fn count(&self) -> usize {
+        self.cell_formats.len()
+    }
+
+    fn add(&mut self, format: &Style) -> u32 {
+        let font = self.whole_font(&format.font);
+        let number_format = format.number_format.as_ref();
+        let places = Places {
+            number_format: number_format.map_or(0, |known| self.number_format_id(known)),
+            font: self.fonts.place_of(|tag| write_font(tag, &font)),
             fill: self
                 .fills
-                .place_of(|tag| write_fill(tag, format.fill.as_ref())),
+                .place_of(|tag| write_fill(tag, format.fill.as_ref(), Use::Cell)),
             border: self
                 .borders
                 .place_of(|tag| write_borders(tag, &format.borders)),
+        };
+        if self.named_formats.len() == 0 {
+            self.named_formats
+                .place_of(|tag| write_cell_format(tag, format, &places, None));
+        }
+        self.cell_formats
+            .place_of(|tag| write_cell_format(tag, format, &places, Some(0)))
+    }
+
+    /// Without leaving the parts of an unknown format behind.
+    fn find(&self, format: &Style) -> Option<u32> {
+        let font = self.whole_font(&format.font);
+        let places = Places {
+            number_format: match format.number_format.as_ref().map(excel_number) {
+                None => 0,
+                Some(Ok(number)) => number,
+                Some(Err(code)) => FIRST_OWN_NUMBER_FORMAT + self.number_formats.find(code)?,
+            },
+            font: self.fonts.find(|tag| write_font(tag, &font))?,
+            fill: self
+                .fills
+                .find(|tag| write_fill(tag, format.fill.as_ref(), Use::Cell))?,
+            border: self
+                .borders
+                .find(|tag| write_borders(tag, &format.borders))?,
+        };
+        self.cell_formats
+            .find(|tag| write_cell_format(tag, format, &places, Some(0)))
+    }
+
+    fn whole_font(&self, font: &Font) -> Font {
+        let usual = &self.usual.font;
+        Font {
+            name: font.name.clone().or_else(|| usual.name.clone()),
+            size: font.size.or(usual.size),
+            ..font.clone()
         }
     }
 
-    fn write_number_formats(&self, root: &mut Element<'_>) {
-        if self.number_formats.is_empty() {
-            return;
+    /// The part with all of them.
+    pub(crate) fn xml(&self) -> String {
+        let mut xml = String::new();
+        let mut root = spreadsheet_part(&mut xml, "styleSheet").content();
+        if !self.number_formats.is_empty() {
+            let list = root.child("numFmts");
+            let mut formats = list.attribute("count", self.number_formats.len()).content();
+            for (id, code) in (FIRST_OWN_NUMBER_FORMAT..).zip(self.number_formats.iter()) {
+                formats
+                    .child("numFmt")
+                    .attribute("numFmtId", id)
+                    .attribute("formatCode", code);
+            }
         }
 
-        let list = root.child("numFmts");
-        let mut formats = list.attribute("count", self.number_formats.len()).content();
-        for (index, code) in self.number_formats.iter().enumerate() {
-            formats
-                .child("numFmt")
-                .attribute("numFmtId", usize_from_u32(FIRST_OWN_NUMBER_FORMAT) + index)
-                .attribute("formatCode", code);
+        self.fonts.write_into(root.child("fonts"));
+        self.fills.write_into(root.child("fills"));
+        self.borders.write_into(root.child("borders"));
+        self.named_formats.write_into(root.child("cellStyleXfs"));
+        self.cell_formats.write_into(root.child("cellXfs"));
+        root.fixed(
+            "<cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/>\
+             </cellStyles>",
+        );
+        if self.changes.len() > 0 {
+            self.changes.write_into(root.child("dxfs"));
         }
+
+        root.end();
+        xml
     }
 }
 
-fn write_cell_format(tag: OpenTag<'_>, format: &Style, used: &Places) {
+/// Excel's own number for a format, or the code that needs one of the workbook's.
+fn excel_number(format: &NumberFormat) -> Result<u32, &str> {
+    let code = match format {
+        NumberFormat::BuiltIn(built_in) => match built_in.code() {
+            Some(code) if LOCAL_AMOUNTS.contains(&built_in.get()) => code,
+            Some(_) | None => return Ok(u32::from(built_in.get())),
+        },
+        NumberFormat::Code(own) => own.as_str(),
+    };
+
+    let mut built_in = (0..=u8::MAX).map_while(BuiltInFormat::new);
+    let same = built_in.find(|known| known.code() == Some(code));
+    match same.map(BuiltInFormat::get) {
+        Some(number) if !LOCAL_AMOUNTS.contains(&number) => Ok(u32::from(number)),
+        Some(_) | None => Err(code),
+    }
+}
+
+/// `named_format` is the place of the named format that it follows.
+fn write_cell_format(tag: OpenTag<'_>, format: &Style, used: &Places, named_format: Option<u32>) {
     let has_alignment = format.alignment != Alignment::default();
     let has_protection = format.protection != CellProtection::default();
     let mut element = tag
@@ -125,7 +251,7 @@ fn write_cell_format(tag: OpenTag<'_>, format: &Style, used: &Places) {
         .attribute("fontId", used.font)
         .attribute("fillId", used.fill)
         .attribute("borderId", used.border)
-        .attribute("xfId", false)
+        .optional_attribute("xfId", named_format)
         // Excel shows a part without its flag too, but other programs may not.
         .optional_attribute(
             "applyNumberFormat",
@@ -142,11 +268,43 @@ fn write_cell_format(tag: OpenTag<'_>, format: &Style, used: &Places) {
         write_alignment(element.child("alignment"), &format.alignment);
     }
     if has_protection {
-        element
-            .child("protection")
-            .optional_attribute("locked", format.protection.locked)
-            .optional_attribute("hidden", format.protection.formula_hidden);
+        write_protection(element.child("protection"), &format.protection);
     }
+}
+
+fn write_change(tag: OpenTag<'_>, change: &Style, number_format_id: Option<u32>) {
+    let mut element = tag.content();
+
+    if change.font != Font::default() {
+        write_font(element.child("font"), &change.font);
+    }
+    if let Some(format) = &change.number_format {
+        let code = match format {
+            NumberFormat::BuiltIn(built_in) => built_in.code(),
+            NumberFormat::Code(own) => Some(own.as_str()),
+        };
+        element
+            .child("numFmt")
+            .optional_attribute("numFmtId", number_format_id)
+            .optional_attribute("formatCode", code);
+    }
+    if let Some(fill) = &change.fill {
+        write_fill(element.child("fill"), Some(fill), Use::Change);
+    }
+    if change.alignment != Alignment::default() {
+        write_alignment(element.child("alignment"), &change.alignment);
+    }
+    if change.borders != Borders::default() {
+        write_changed_borders(element.child("border"), &change.borders);
+    }
+    if change.protection != CellProtection::default() {
+        write_protection(element.child("protection"), &change.protection);
+    }
+}
+
+fn write_protection(tag: OpenTag<'_>, protection: &CellProtection) {
+    tag.optional_attribute("locked", protection.locked)
+        .optional_attribute("hidden", protection.formula_hidden);
 }
 
 /// In the order in which Excel writes them.
@@ -209,7 +367,7 @@ fn write_color(tag: OpenTag<'_>, color: Color) {
     colored.optional_attribute("tint", (fraction != 0.0).then_some(fraction));
 }
 
-fn write_fill(tag: OpenTag<'_>, fill: Option<&Fill>) {
+fn write_fill(tag: OpenTag<'_>, fill: Option<&Fill>, used_by: Use) {
     match fill {
         None | Some(Fill::None) => write_plain_pattern(tag, FIRST_FILLS[0]),
         Some(Fill::Solid(color)) => {
@@ -217,8 +375,12 @@ fn write_fill(tag: OpenTag<'_>, fill: Option<&Fill>) {
             let pattern = element.child("patternFill");
             let mut colors = pattern.attribute("patternType", "solid").content();
             write_color(colors.child("fgColor"), *color);
+            // The colour that Excel shows in a change.
+            if used_by == Use::Change {
+                write_color(colors.child("bgColor"), *color);
+            }
         }
-        Some(Fill::Pattern(pattern)) => write_pattern(tag, pattern),
+        Some(Fill::Pattern(pattern)) => write_pattern(tag, pattern, used_by),
         Some(Fill::Gradient(gradient)) => write_gradient(tag, gradient),
     }
 }
@@ -228,11 +390,13 @@ fn write_plain_pattern(fill: OpenTag<'_>, word: &str) {
     element.child("patternFill").attribute("patternType", word);
 }
 
-fn write_pattern(tag: OpenTag<'_>, fill: &PatternFill) {
-    let word = fill.pattern().map_or(FIRST_FILLS[0], FileWord::word);
+fn write_pattern(tag: OpenTag<'_>, fill: &PatternFill, used_by: Use) {
+    // A change without a pattern keeps that of the cell.
+    let unset = (used_by == Use::Cell).then_some(FIRST_FILLS[0]);
+    let word = fill.pattern().map(FileWord::word).or(unset);
     let mut element = tag.content();
     let pattern = element.child("patternFill");
-    let mut colors = pattern.attribute("patternType", word).content();
+    let mut colors = pattern.optional_attribute("patternType", word).content();
     for (name, color) in [
         ("fgColor", fill.line_color()),
         ("bgColor", fill.background_color()),
@@ -265,29 +429,43 @@ fn write_gradient(tag: OpenTag<'_>, gradient: &Gradient) {
 }
 
 fn write_borders(tag: OpenTag<'_>, borders: &Borders) {
-    let mut element = tag
-        .optional_attribute("diagonalUp", borders.diagonal.up)
+    let mut element = with_diagonals(tag, borders);
+    for (name, border) in sides(borders) {
+        write_border(element.child(name), border);
+    }
+}
+
+/// Only the sides that the change sets.
+fn write_changed_borders(tag: OpenTag<'_>, borders: &Borders) {
+    let between = [
+        ("vertical", borders.inner_vertical),
+        ("horizontal", borders.inner_horizontal),
+    ];
+    let mut element = with_diagonals(tag, borders);
+    for (name, border) in sides(borders).into_iter().chain(between) {
+        if border.is_some() {
+            write_border(element.child(name), border);
+        }
+    }
+}
+
+fn with_diagonals<'x>(tag: OpenTag<'x>, borders: &Borders) -> Element<'x> {
+    tag.optional_attribute("diagonalUp", borders.diagonal.up)
         .optional_attribute("diagonalDown", borders.diagonal.down)
-        .content();
-    for (name, border) in [
+        .content()
+}
+
+/// A side's name in the file and its line.
+type Side = (&'static str, Option<Border>);
+
+const fn sides(borders: &Borders) -> [Side; 5] {
+    [
         ("left", borders.left),
         ("right", borders.right),
         ("top", borders.top),
         ("bottom", borders.bottom),
         ("diagonal", borders.diagonal.line),
-    ] {
-        write_border(element.child(name), border);
-    }
-
-    // These two belong to ranges, and most cells have none.
-    for (name, border) in [
-        ("vertical", borders.inner_vertical),
-        ("horizontal", borders.inner_horizontal),
-    ] {
-        if border.is_some() {
-            write_border(element.child(name), border);
-        }
-    }
+    ]
 }
 
 fn write_border(tag: OpenTag<'_>, border: Option<Border>) {

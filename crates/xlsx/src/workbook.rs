@@ -20,7 +20,7 @@ use crate::shared_strings::SharedStrings;
 use crate::sheet::{Shared, SheetReader};
 use crate::skipped;
 use crate::spreadsheet::{check_root, relationship_id};
-use crate::subjects::{FORMATS, LINKED_WORKBOOK, SHARED_STRINGS, TABLE, WORKSHEET};
+use crate::subjects::{FORMATS, LINKED_WORKBOOKS, SHARED_STRINGS, TABLES, WORKSHEETS};
 use crate::tables::{Table, TakenNames};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
@@ -86,8 +86,8 @@ impl<F: Read + Seek> WorkbookReader<F> {
         let mut xml = package.xml(&main_part)?;
         let mut listed = Listed::read(&mut xml, &relationships)?;
 
-        let strings_part = related_part(&relationships, SHARED_STRINGS);
-        let styles_part = related_part(&relationships, FORMATS);
+        let strings_part = related_part(&relationships, SHARED_STRINGS.word);
+        let styles_part = related_part(&relationships, FORMATS.word);
         let sheet_parts = listed
             .sheets
             .iter()
@@ -246,7 +246,7 @@ impl<'a> Unlisted<'a> {
     }
 
     fn take_link(&mut self, tag: StartTag<'_>) -> Option<String> {
-        let part = part_of(self.take(tag)?, LINKED_WORKBOOK)?;
+        let part = part_of(self.take(tag)?, LINKED_WORKBOOKS.word)?;
         self.list_part(part).then(|| part.to_owned())
     }
 }
@@ -321,7 +321,7 @@ impl Sheet {
             return Err(PackageFault::Relationship.into());
         }
 
-        let part = part_of(relationship, WORKSHEET);
+        let part = part_of(relationship, WORKSHEETS.word);
         if part.is_some_and(|part_name| !unlisted.list_part(part_name)) {
             return Err(SheetFault::Listing.into());
         }
@@ -350,7 +350,7 @@ fn read_tables<F: Read + Seek>(
         };
 
         for relationship in package.relationships(sheet_part)? {
-            let Some(part) = part_of(&relationship, TABLE) else {
+            let Some(part) = part_of(&relationship, TABLES.word) else {
                 continue;
             };
 

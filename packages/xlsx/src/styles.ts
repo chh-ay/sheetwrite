@@ -18,7 +18,7 @@ import type {
   WorkbookFont,
   WorkbookThemeColors,
 } from "@sheetwrite/core";
-import { formatCode, isWorkbookFontFamily, shownFormat } from "@sheetwrite/core/codec";
+import { formatCode, isWorkbookFontFamily, shownFormat, type XlsxFile } from "@sheetwrite/core/codec";
 
 import {
   type DefaultFontMetrics,
@@ -26,14 +26,11 @@ import {
   DRAWINGML_NAMESPACES,
   FALLBACK_DEFAULT_FONT,
   MAIN_NAMESPACES,
-  MAIN_NS,
 } from "./format.js";
 import { readerFailure } from "./reader-values.js";
 import { assertResource, emitWarning, type XlsxCodecContext } from "./resources.js";
 import {
   assertXmlRoot,
-  escapeXml,
-  XmlBuffer,
   type XmlElement,
   xmlAttribute,
   xmlBoolean,
@@ -43,12 +40,6 @@ import {
 
 /** The last built-in number format that has a code in English (US). */
 const LAST_BUILT_IN_FORMAT = 49;
-
-/**
- * Amounts. Excel takes their currency from the computer when a file has only the number, so
- * it writes the code beside it, and so do we: as a format of the file.
- */
-const LOCAL_BUILT_IN_FORMATS: ReadonlySet<number> = new Set([5, 6, 7, 8, 41, 42, 43, 44]);
 
 /** The code of each built-in number format by its number, as the engine knows them. */
 function built_in_formats(): Map<number, string> {
@@ -203,20 +194,6 @@ export interface ParsedCellStyle {
 function given<Fields extends object>(fields: Fields): Fields | undefined {
   const entries = Object.entries(fields).filter(([, value]) => value !== undefined);
   return entries.length > 0 ? (Object.fromEntries(entries) as Fields) : undefined;
-}
-
-function argb(value: string | undefined): string | undefined {
-  if (!value) return undefined;
-  const color = value.trim().replace(/^#/, "");
-  if (/^[\da-f]{3}$/i.test(color)) {
-    return `FF${[...color]
-      .map((component) => component.repeat(2))
-      .join("")
-      .toUpperCase()}`;
-  }
-  if (/^[\da-f]{6}$/i.test(color)) return `FF${color.toUpperCase()}`;
-  if (/^[\da-f]{8}$/i.test(color)) return color.toUpperCase();
-  return undefined;
 }
 
 function sheetwrite_color(value: string | undefined): string | undefined {
@@ -475,54 +452,11 @@ const READING_ORDERS: readonly NonNullable<Alignment["readingOrder"]>[] = [
 const MAX_FONT_NAME_LENGTH = 31;
 const MAX_FONT_SIZE = 409.55;
 
-/** XLSX writes an angle below zero as 90 plus its size: -45 degrees is 135, -90 is 180. */
-function xlsx_text_rotation(rotation: TextRotation): number {
-  if ("stacked" in rotation) return XLSX_VERTICAL_TEXT;
-  if ("byContext" in rotation) return 0;
-  return rotation.degrees < 0 ? 90 - rotation.degrees : rotation.degrees;
-}
-
 function imported_text_rotation(raw: string | undefined): TextRotation | undefined {
   const value = Number(raw ?? 0);
   if (value === XLSX_VERTICAL_TEXT) return { stacked: true };
   if (!Number.isInteger(value) || value <= 0 || value > 180) return undefined;
   return { degrees: value > 90 ? 90 - value : value };
-}
-
-/** A change writes what it turns off too, and a whole format only what it has. */
-function alignment_xml(alignment: Alignment, is_change: boolean): string {
-  const attributes: [string, string | number][] = [];
-  const { horizontal, vertical, rotation, indent } = alignment;
-  if (horizontal && (is_change || horizontal !== "general")) {
-    attributes.push(["horizontal", XLSX_HORIZONTAL[horizontal]]);
-  }
-  if (vertical && (is_change || vertical !== "bottom")) attributes.push(["vertical", vertical]);
-
-  const turned = rotation && xlsx_text_rotation(rotation);
-  if (turned || (is_change && turned !== undefined)) attributes.push(["textRotation", turned]);
-  const flag = (name: string, value: boolean | undefined): void => {
-    if (value || (is_change && value !== undefined)) attributes.push([name, value ? 1 : 0]);
-  };
-  flag("wrapText", alignment.wrapText);
-  if (indent || (is_change && indent !== undefined)) attributes.push(["indent", indent]);
-  flag("shrinkToFit", alignment.shrinkToFit);
-  flag("justifyLastLine", alignment.justifyLastLine);
-  const { relativeIndent: relative_indent, readingOrder: reading_order } = alignment;
-  if (relative_indent || (is_change && relative_indent !== undefined)) {
-    attributes.push(["relativeIndent", relative_indent]);
-  }
-  const order = reading_order && READING_ORDERS.indexOf(reading_order);
-  if (order || (is_change && order !== undefined)) attributes.push(["readingOrder", order]);
-  if (attributes.length === 0) return "";
-  return `<alignment${attributes.map(([name, value]) => ` ${name}="${value}"`).join("")}/>`;
-}
-
-/** Like {@link alignment_xml}. A cell that says nothing is locked, and its formula is shown. */
-function protection_xml({ locked, formulaHidden: hidden }: CellProtection, is_change: boolean) {
-  let attributes = "";
-  if (locked === false || (is_change && locked)) attributes += ` locked="${locked ? 1 : 0}"`;
-  if (hidden || (is_change && hidden === false)) attributes += ` hidden="${hidden ? 1 : 0}"`;
-  return attributes && `<protection${attributes}/>`;
 }
 
 function imported_protection(element: XmlElement | undefined): CellProtection | undefined {
@@ -574,20 +508,6 @@ function without_default_protection(
   });
 }
 
-function color_xml(name: string, color: Color | undefined): string {
-  if (color === undefined) return "";
-  if (typeof color === "string") {
-    const value = argb(color);
-    return value ? `<${name} rgb="${value}"/>` : "";
-  }
-  if ("automatic" in color) return `<${name} auto="1"/>`;
-
-  const tint = color.tint ? ` tint="${color.tint}"` : "";
-  if ("theme" in color) return `<${name} theme="${THEME_COLORS.indexOf(color.theme)}"${tint}/>`;
-  if ("indexed" in color) return `<${name} indexed="${color.indexed}"${tint}/>`;
-  return `<${name} rgb="${argb(color.rgb)}"${tint}/>`;
-}
-
 /** Each at the number that XLSX has for it. */
 const FONT_FAMILIES: readonly NonNullable<FontStyle["family"]>[] = [
   "notApplicable",
@@ -598,120 +518,29 @@ const FONT_FAMILIES: readonly NonNullable<FontStyle["family"]>[] = [
   "decorative",
 ];
 
-const THEME_FONTS: Readonly<Record<NonNullable<FontStyle["themeFont"]>, string>> = {
-  none: "none",
-  headings: "major",
-  body: "minor",
-};
-
-/** With `defaults`, a whole font. Without, a change, which writes what it turns off too. */
-function font_xml(font: FontStyle, defaults?: WorkbookFont): string {
-  const flag = (name: string, value: boolean | undefined): string =>
-    value ? `<${name}/>` : value === false && !defaults ? `<${name} val="0"/>` : "";
-  const { underline, position } = font;
-  const size = font.size ?? (defaults && (defaults.fontSize * 72) / 96);
-  const name = font.name ?? defaults?.fontFamily;
-
-  let xml = `<font>${flag("b", font.bold)}${flag("i", font.italic)}${flag("strike", font.strikethrough)}`;
-  xml += `${flag("condense", font.condense)}${flag("extend", font.extend)}${flag("outline", font.outline)}${flag("shadow", font.shadow)}`;
-  if (underline === "single") xml += "<u/>";
-  else if (underline && (underline !== "none" || !defaults)) xml += `<u val="${underline}"/>`;
-  if (position && position !== "baseline") xml += `<vertAlign val="${position}"/>`;
-  if (size !== undefined) xml += `<sz val="${size}"/>`;
-  xml += color_xml("color", font.color);
-  if (name !== undefined) xml += `<name val="${escapeXml(name)}"/>`;
-  if (font.family) xml += `<family val="${FONT_FAMILIES.indexOf(font.family)}"/>`;
-  if (font.characterSet !== undefined) xml += `<charset val="${font.characterSet}"/>`;
-  if (font.themeFont) xml += `<scheme val="${THEME_FONTS[font.themeFont]}"/>`;
-  return `${xml}</font>`;
-}
-
-function border_side_xml(name: string, border: Border | undefined): string {
-  if (!border || border.style === "none") return `<${name}/>`;
-  return `<${name} style="${border.style}">${color_xml("color", border.color)}</${name}>`;
-}
-
-function border_xml({ left, right, top, bottom, diagonal }: Borders): string {
-  // Excel draws the diagonal line only toward the corners it names.
-  const { up, down, line } = diagonal ?? {};
-  return `<border${up ? ' diagonalUp="1"' : ""}${down ? ' diagonalDown="1"' : ""}>${border_side_xml("left", left)}${border_side_xml("right", right)}${border_side_xml("top", top)}${border_side_xml("bottom", bottom)}${border_side_xml("diagonal", up || down ? line : undefined)}</border>`;
-}
-
-/**
- * A fill as Excel writes it: a gradient with its stops; a pattern in its
- * pattern color (`fgColor`) over its background (`bgColor`), either left out
- * for Excel's Automatic; or a solid fill in `fgColor`.
- */
-function fill_xml(fill: Fill | undefined): string {
-  if (fill === undefined || "none" in fill) {
-    return '<fill><patternFill patternType="none"/></fill>';
-  }
-
-  if ("gradient" in fill) {
-    const { shape, stops } = fill.gradient;
-    let xml = "<fill><gradientFill";
-    if ("from" in shape) {
-      xml += ' type="path"';
-      for (const edge of ["left", "right", "top", "bottom"] as const) {
-        if (shape.from[edge]) xml += ` ${edge}="${shape.from[edge]}"`;
-      }
-    } else if (shape.angle) xml += ` degree="${shape.angle}"`;
-
-    xml += ">";
-    for (const { position, color } of stops) {
-      xml += `<stop position="${position}">${color_xml("color", color)}</stop>`;
-    }
-    return `${xml}</gradientFill></fill>`;
-  }
-
-  if ("pattern" in fill) {
-    const { style = "gray125", lineColor: line, backgroundColor: background } = fill.pattern;
-    return `<fill><patternFill patternType="${style}">${color_xml("fgColor", line)}${color_xml("bgColor", background)}</patternFill></fill>`;
-  }
-
-  return `<fill><patternFill patternType="solid">${color_xml("fgColor", fill.solid)}<bgColor indexed="64"/></patternFill></fill>`;
-}
-
-/** A format that a rule or a filter changes a cell with. Excel has its solid color in `bgColor`. */
-function differential_xml({ font, fill, borders, alignment, protection }: Style): string {
-  let xml = "<dxf>";
-  if (font) xml += font_xml(font);
-  if (fill && "solid" in fill) {
-    xml += `<fill><patternFill>${color_xml("bgColor", fill.solid)}</patternFill></fill>`;
-  } else if (fill) xml += fill_xml(fill);
-  if (alignment) xml += alignment_xml(alignment, true);
-  if (borders) {
-    const { left, right, top, bottom } = borders;
-    xml += `<border>${border_side_xml("left", left)}${border_side_xml("right", right)}${border_side_xml("top", top)}${border_side_xml("bottom", bottom)}</border>`;
-  }
-  if (protection) xml += protection_xml(protection, true);
-  return `${xml}</dxf>`;
-}
-
 /** One column's cell style ids: without a cell style, and by cell style object. */
 interface ColumnStyleIds {
   plain?: number;
   readonly styled: WeakMap<Style, number>;
 }
 
-/** Deterministic style table shared by table and workbook writers. */
+/** The formats of a file on its way out. */
+type FileFormats = Pick<
+  XlsxFile,
+  "setUsualFormat" | "placeOfFormat" | "placeOfChange" | "numberFormatId"
+>;
+
+/** Asks the file once for the place of each format. */
 export class StylesRegistry {
   readonly #context: XlsxCodecContext;
-  /** Font 0, which every cell font without a family or size takes them from. */
-  readonly #default_font: WorkbookFont;
+  readonly #file: FileFormats;
   readonly #plain: Style;
   /** Excel's metrics of the default font: the units of column widths and the default row height. */
   readonly metrics: DefaultFontMetrics;
-  readonly #styles: Style[];
-  readonly #style_ids = new Map<string, number>();
-  readonly #differentials: Style[] = [];
-  readonly #differential_ids = new Map<string, number>();
-  /** The numbers of the built-in number formats by their codes. */
-  #built_in_ids: Map<string, number> | undefined;
-  readonly #custom_formats: string[] = [];
-  #uses_theme: boolean;
-  readonly #custom_format_ids = new Map<string, number>();
+  readonly #places = new Map<string, number>();
+  readonly #change_places = new Map<string, number>();
   readonly #column_style_ids = new WeakMap<Column, ColumnStyleIds>();
+  #uses_theme = false;
 
   /**
    * `defaultFont` and `plainStyle` are the workbook's. Without a font of its own, a
@@ -719,37 +548,26 @@ export class StylesRegistry {
    */
   constructor(
     context: XlsxCodecContext,
+    file: FileFormats,
     defaultFont: WorkbookFont = FALLBACK_DEFAULT_FONT,
     plainStyle: Style = {},
   ) {
     this.#context = context;
-    this.#default_font = defaultFont;
+    this.#file = file;
     this.#plain = plainStyle;
     this.metrics = defaultFontMetrics(defaultFont);
-    this.#styles = [plainStyle];
-    this.#style_ids.set(JSON.stringify(plainStyle), 0);
+    const { fontFamily: name, fontSize: pixels } = defaultFont;
+    file.setUsualFormat({
+      ...plainStyle,
+      font: { name, size: (pixels * 72) / 96, ...plainStyle.font },
+    });
+    this.#places.set(JSON.stringify(plainStyle), 0);
     this.#uses_theme = JSON.stringify(plainStyle).includes('"theme":');
   }
 
-  /**
-   * The `numFmtId` of `format`: a built-in id, or a custom id from 164 that
-   * `styles.xml` lists. Cell styles and pivot value fields share the ids.
-   */
+  /** The `numFmtId` of `format`. Cells and pivot value fields share the ids. */
   numberFormatId(format: string): number {
-    this.#built_in_ids ??= new Map(
-      [...built_in_formats()].flatMap(([id, code]) =>
-        LOCAL_BUILT_IN_FORMATS.has(id) ? [] : [[code, id]],
-      ),
-    );
-    const built_in = this.#built_in_ids.get(format);
-    if (built_in !== undefined) return built_in;
-    let custom = this.#custom_format_ids.get(format);
-    if (custom === undefined) {
-      custom = 164 + this.#custom_formats.length;
-      this.#custom_formats.push(format);
-      this.#custom_format_ids.set(format, custom);
-    }
-    return custom;
+    return this.#file.numberFormatId({ code: format });
   }
 
   /** Whether a format has a color of the theme, so the file needs one. */
@@ -759,16 +577,7 @@ export class StylesRegistry {
 
   /** The id of a whole format. */
   register(style: Style): number {
-    const key = JSON.stringify(style);
-    const existing = this.#style_ids.get(key);
-    if (existing !== undefined) return existing;
-
-    const id = this.#styles.length;
-    this.#uses_theme ||= key.includes('"theme":');
-    assertResource(this.#context, "maxStyles", id + 1);
-    this.#styles.push(style);
-    this.#style_ids.set(key, id);
-    return id;
+    return this.#place_in(this.#places, style, () => this.#file.placeOfFormat(style));
   }
 
   /**
@@ -797,90 +606,18 @@ export class StylesRegistry {
   }
 
   registerDifferential(style: Style): number {
+    return this.#place_in(this.#change_places, style, () => this.#file.placeOfChange(style));
+  }
+
+  #place_in(places: Map<string, number>, style: Style, ask: () => number): number {
     const key = JSON.stringify(style);
-    const existing = this.#differential_ids.get(key);
-    if (existing !== undefined) return existing;
+    const known = places.get(key);
+    if (known !== undefined) return known;
 
-    const id = this.#differentials.length;
     this.#uses_theme ||= key.includes('"theme":');
-    assertResource(this.#context, "maxStyles", this.#styles.length + id + 1);
-    this.#differentials.push(style);
-    this.#differential_ids.set(key, id);
-    return id;
-  }
-
-  toXml(): Uint8Array {
-    // Excel keeps the first font and border and the first two fills for itself.
-    const fonts = new XmlList(font_xml({}, this.#default_font));
-    const fills = new XmlList(fill_xml(undefined), fill_xml({ pattern: { style: "gray125" } }));
-    const borders = new XmlList(border_xml({}));
-    const xfs = this.#styles.map((style) => {
-      const code = formatCode(style.numberFormat);
-      const number_format = code && code !== "General" ? this.numberFormatId(code) : 0;
-      const font = fonts.place(font_xml(style.font ?? {}, this.#default_font));
-      const fill = fills.place(fill_xml(style.fill));
-      const border = borders.place(border_xml(style.borders ?? {}));
-      const alignment = alignment_xml(style.alignment ?? {}, false);
-      const protection = protection_xml(style.protection ?? {}, false);
-      const attributes = `numFmtId="${number_format}" fontId="${font}" fillId="${fill}" borderId="${border}"`;
-      const applied = `${number_format ? ' applyNumberFormat="1"' : ""}${font ? ' applyFont="1"' : ""}${fill ? ' applyFill="1"' : ""}${border ? ' applyBorder="1"' : ""}${alignment ? ' applyAlignment="1"' : ""}${protection ? ' applyProtection="1"' : ""}`;
-      return { attributes, applied, settings: alignment + protection };
-    });
-
-    const xml = new XmlBuffer(this.#context);
-    xml.append('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
-    xml.append(`<styleSheet xmlns="${MAIN_NS}">`);
-    const custom_formats = this.#custom_formats;
-    if (custom_formats.length > 0) {
-      xml.append(`<numFmts count="${custom_formats.length}">`);
-      for (const [index, format] of custom_formats.entries()) {
-        xml.append(`<numFmt numFmtId="${164 + index}" formatCode="${escapeXml(format)}"/>`);
-      }
-      xml.append("</numFmts>");
-    }
-    xml.append(`<fonts count="${fonts.items.length}">${fonts.items.join("")}</fonts>`);
-    xml.append(`<fills count="${fills.items.length}">${fills.items.join("")}</fills>`);
-    xml.append(`<borders count="${borders.items.length}">${borders.items.join("")}</borders>`);
-    // The first format is the workbook's plain one, which Excel calls Normal.
-    const [normal] = xfs;
-    xml.append(
-      `<cellStyleXfs count="1"><xf ${normal?.attributes}${normal?.applied}>${normal?.settings}</xf></cellStyleXfs>`,
-    );
-    xml.append(`<cellXfs count="${xfs.length}">`);
-    for (const { attributes, applied, settings } of xfs) {
-      xml.append(`<xf ${attributes} xfId="0"${applied}>${settings}</xf>`);
-    }
-    xml.append("</cellXfs>");
-    xml.append(
-      '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>',
-    );
-    if (this.#differentials.length > 0) {
-      xml.append(`<dxfs count="${this.#differentials.length}">`);
-      for (const style of this.#differentials) xml.append(differential_xml(style));
-      xml.append("</dxfs>");
-    }
-    xml.append("</styleSheet>");
-    return xml.finish();
-  }
-}
-
-/** Elements of a file's list, each once. */
-class XmlList {
-  readonly items: string[];
-  readonly #places: Map<string, number>;
-
-  /** Only the first item can be used: the others are kept by Excel, and it ignores them in cells. */
-  constructor(first: string, ...reserved: readonly string[]) {
-    this.items = [first, ...reserved];
-    this.#places = new Map([[first, 0]]);
-  }
-
-  place(item: string): number {
-    let place = this.#places.get(item);
-    if (place === undefined) {
-      place = this.items.push(item) - 1;
-      this.#places.set(item, place);
-    }
+    const place = ask();
+    assertResource(this.#context, "maxStyles", place + 1);
+    places.set(key, place);
     return place;
   }
 }

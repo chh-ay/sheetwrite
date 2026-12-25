@@ -9,7 +9,7 @@ import {
 } from "./engine.js";
 import type { CellErrorCode, CellScalar } from "./types/cell.js";
 import type { MergeRange, SheetId } from "./types/coordinates.js";
-import type { Style } from "./types/style.js";
+import type { NumberFormat, Style } from "./types/style.js";
 import type { XlsxProblem, XlsxRowRun } from "./xlsx-cells.js";
 import { loadXlsxExport } from "./xlsx-export-modules.js";
 
@@ -86,8 +86,6 @@ export interface XlsxPart {
 
 /** What stands beside the sheets. */
 export interface XlsxWorkbookParts {
-  /** The whole of `xl/styles.xml`. */
-  readonly formats: string;
   /** `<bookViews>`. */
   readonly views: string;
   /** The content of `<externalReferences>`. */
@@ -102,9 +100,9 @@ export interface XlsxWorkbookParts {
   readonly packageRelationships: readonly XlsxRelationship[];
 }
 
-/** The cells of a sheet that the file couldn't take as they were. */
+/** What the file couldn't take as it was: cells of a sheet, or formats of the workbook. */
 interface XlsxLostContent {
-  readonly sheet: SheetId;
+  readonly sheet?: SheetId;
   readonly problems: readonly XlsxProblem[];
 }
 
@@ -225,6 +223,26 @@ export class XlsxFile {
     }
   }
 
+  /** Sets the format of cells that name none. It comes before all other formats. */
+  setUsualFormat(style: Style): void {
+    this.#call((file) => file.setUsualFormat(JSON.stringify(style)));
+  }
+
+  /** The place of a cell's format in the file. */
+  placeOfFormat(style: Style): number {
+    return this.#call((file) => file.placeOfFormat(JSON.stringify(style)));
+  }
+
+  /** The place of what a conditional format or a table style changes. */
+  placeOfChange(style: Style): number {
+    return this.#call((file) => file.placeOfChange(JSON.stringify(style)));
+  }
+
+  /** The file's number for a number format. */
+  numberFormatId(format: NumberFormat): number {
+    return this.#call((file) => file.numberFormatId(JSON.stringify(format)));
+  }
+
   addSheet(sheet: XlsxSheetParts): void {
     this.#call((file) =>
       file.addSheet(
@@ -301,7 +319,6 @@ export class XlsxFile {
   finish(workbook: XlsxWorkbookParts): void {
     this.#call((file) =>
       file.finish(
-        workbook.formats,
         [
           workbook.views,
           workbook.externalReferences,
@@ -320,9 +337,12 @@ export class XlsxFile {
     return this.#call((file) => file.take());
   }
 
-  /** The cells of the finished sheets that the file couldn't take as they were. */
+  /** What the file couldn't take as it was so far. */
   lostContent(): readonly XlsxLostContent[] {
-    return this.#lost;
+    const [of_formats = []] = JSON.parse(
+      this.#call((file) => file.formatProblems()),
+    ) as XlsxProblem[][];
+    return [...this.#lost, { problems: of_formats }];
   }
 
   dispose(): void {

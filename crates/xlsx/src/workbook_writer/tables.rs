@@ -4,10 +4,10 @@
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Row};
 
-use super::spreadsheet_part;
 use crate::error::{Error, Result, SheetFault};
 use crate::escaped_text::CellText;
 use crate::sheet::{WrittenCell, WrittenFormula, WrittenValue};
+use crate::spreadsheet::spreadsheet_part;
 use crate::tables::{ColumnFormula, ColumnTotal, Table, TableColumn, TotalFunction};
 use crate::xml::writer::Element;
 

@@ -3,14 +3,15 @@ use sheetwrite_document::{
     Alignment, Border, Borders, BuiltInFormat, CellProtection, Color, DiagonalBorder, Fill,
     FiniteNumber, Font, FontFamily, FontName, FontSize, FormatCode, Fraction, Gradient,
     GradientShape, GradientStop, GradientStops, HorizontalAlignment, Indent, InnerRectangle,
-    LineStyle, NumberFormat, PaletteIndex, Pattern, PatternFill, ReadingOrder, RelativeIndent, Rgb,
-    RotationDegrees, Style, TextPosition, TextRotation, ThemeColor, ThemeFont, Tint, Underline,
-    VerticalAlignment,
+    LineStyle, NumberFormat, PaletteIndex, Pattern, PatternFill, ProblemCode, ReadingOrder,
+    RelativeIndent, Rgb, RotationDegrees, Style, TextPosition, TextRotation, ThemeColor, ThemeFont,
+    Tint, Underline, VerticalAlignment,
 };
 
+use crate::formats::CELL_FORMATS_MAX;
 use crate::workbook_tests::kept_differently;
-use crate::workbook_writer::tests::{cell, inside, open, part, plain_sheet, write};
-use crate::{CellFormats, ErrorKind, NewWorkbook, Result, SheetFault, WrittenCell, WrittenValue};
+use crate::workbook_writer::tests::{cell, inside, open, part, plain_sheet, shown, write};
+use crate::{ErrorKind, NewFormats, NewWorkbook, Result, SheetFault, WrittenCell, WrittenValue};
 
 const RED: Color = Color::Rgb {
     color: Rgb {
@@ -21,10 +22,10 @@ const RED: Color = Color::Rgb {
     tint: Tint::NONE,
 };
 
-fn write_formats(cell_formats: &[Style], used: u32) -> Result<Vec<u8>> {
+fn write_formats(formats: NewFormats, used: u32) -> Result<Vec<u8>> {
     let workbook = NewWorkbook {
         sheets: vec![plain_sheet()],
-        cell_formats: CellFormats::Listed(cell_formats.to_vec()),
+        formats,
         ..NewWorkbook::default()
     };
     let styled = WrittenCell {
@@ -34,11 +35,21 @@ fn write_formats(cell_formats: &[Style], used: u32) -> Result<Vec<u8>> {
     write(workbook, &[&[styled]])
 }
 
+/// Each as the format of a cell, and as a change of one.
 fn assert_read_back(formats: &[Style]) {
-    let read = open(write_formats(formats, 0).unwrap());
-    assert_eq!(usize_from_u32(read.cell_format_count()), formats.len());
-    for (index, format) in (0..).zip(formats) {
-        assert_eq!(read.cell_format(index).as_ref(), Some(format), "{index}");
+    let mut new = NewFormats::default();
+    let placed: Vec<_> = formats
+        .iter()
+        .map(|format| (new.place_of(format.clone()), new.place_of_change(format)))
+        .collect();
+
+    let read = open(write_formats(new, 0).unwrap());
+    for ((place, change), format) in placed.into_iter().zip(formats) {
+        assert_eq!(
+            read.cell_format(place),
+            Some(shown(format, &Style::default()))
+        );
+        assert_eq!(&read.format_changes()[usize_from_u32(change)], format);
     }
     assert_eq!(kept_differently(read.problems()), []);
 }
@@ -242,6 +253,7 @@ fn every_border_reads_back() {
         LineStyle::MediumDashDotDot,
         LineStyle::SlantDashDot,
     ];
+
     let line = |style, color| Some(Border::Line { style, color });
     let formats = styles.map(|style| Style {
         borders: Borders {
@@ -315,8 +327,7 @@ fn every_alignment_number_format_and_protection_reads_back() {
     let mut formats: Vec<_> = alignments.into_iter().map(with_alignment).collect();
     let codes = ["0.0\" kg\"", "[<1]\"<\"0;0", "0\n0"]
         .map(|code| NumberFormat::Code(FormatCode::new(code).unwrap()));
-    let built_in = NumberFormat::BuiltIn(BuiltInFormat::new(14).unwrap());
-    formats.extend(codes.into_iter().chain([built_in]).map(|format| Style {
+    formats.extend(codes.into_iter().map(|format| Style {
         number_format: Some(format),
         protection: CellProtection {
             locked: Some(false),
@@ -327,32 +338,113 @@ fn every_alignment_number_format_and_protection_reads_back() {
     assert_read_back(&formats);
 }
 
+/// The number of a built-in format, unless Excel would take its currency from the computer.
+#[test]
+fn a_number_format_has_excels_number_if_there_is_one() {
+    let mut formats = NewFormats::default();
+    let mut id_of = |format| formats.number_format_id(&format);
+    let built_in = |number| NumberFormat::BuiltIn(BuiltInFormat::new(number).unwrap());
+    let code = |text| NumberFormat::Code(FormatCode::new(text).unwrap());
+
+    assert_eq!(id_of(built_in(14)), 14);
+    assert_eq!(id_of(code("0.00")), 2);
+    assert_eq!(id_of(code("0.000")), 164);
+    assert_eq!(id_of(built_in(44)), 165);
+    assert_eq!(id_of(code("0.000")), 164);
+}
+
+#[test]
+fn a_change_can_turn_something_off() {
+    let changes = [
+        with_fill(Fill::None),
+        with_fill(Fill::Pattern(
+            PatternFill::new(None, None, Some(RED)).unwrap(),
+        )),
+        Style {
+            borders: Borders {
+                top: Some(Border::None),
+                ..Borders::default()
+            },
+            protection: CellProtection {
+                locked: Some(true),
+                formula_hidden: Some(false),
+            },
+            ..Style::default()
+        },
+    ];
+    let mut formats = NewFormats::default();
+    assert_eq!(
+        [0, 1, 2],
+        changes
+            .each_ref()
+            .map(|change| formats.place_of_change(change))
+    );
+
+    let read = open(write_formats(formats, 0).unwrap());
+    assert_eq!(read.format_changes(), changes);
+}
+
 #[test]
 fn equal_parts_are_written_once() {
     let bold = with_font(Font {
         bold: Some(true),
         ..Font::default()
     });
-    let formats = [Style::default(), bold.clone(), Style::default(), bold];
+    let mut formats = NewFormats::default();
+    let places = [Style::default(), bold.clone(), Style::default(), bold]
+        .map(|format| formats.place_of(format));
+    assert_eq!(places, [0, 1, 0, 1]);
 
-    let xml = part(&write_formats(&formats, 3).unwrap(), "xl/styles.xml");
+    let xml = part(&write_formats(formats, 1).unwrap(), "xl/styles.xml");
 
+    let font = "<sz val=\"11\"/><name val=\"Calibri\"/></font>";
     assert_eq!(
         inside(&xml, "fonts"),
-        "<fonts count=\"2\"><font/><font><b/></font></fonts>"
+        format!("<fonts count=\"2\"><font>{font}<font><b/>{font}</fonts>")
     );
-    assert!(xml.contains("<cellXfs count=\"4\">"));
+    assert!(xml.contains("<cellXfs count=\"2\">"));
 }
 
 /// Excel opens no such workbook.
 #[test]
 fn a_format_that_is_not_in_the_list_is_refused() {
-    for (formats, used) in [(&[][..], 1), (&[Style::default(), Style::default()][..], 2)] {
-        let fault = write_formats(formats, used).unwrap_err();
-        assert_eq!(fault.kind(), ErrorKind::Sheet(SheetFault::Style));
-    }
+    let fault = write_formats(NewFormats::default(), 1).unwrap_err();
+    assert_eq!(fault.kind(), ErrorKind::Sheet(SheetFault::Style));
+}
 
-    let too_many = vec![Style::default(); 65_491];
-    let fault = write_formats(&too_many, 0).unwrap_err();
-    assert_eq!(fault.kind(), ErrorKind::Sheet(SheetFault::TooManyStyles));
+/// With more, Excel wants to repair the file and takes all formats out.
+#[test]
+fn past_excels_limit_a_cell_keeps_its_number_format() {
+    let colored = |number: u32| {
+        let [_, red, green, blue] = number.to_be_bytes();
+        let color = Rgb { red, green, blue };
+        with_fill(Fill::Solid(Color::Rgb {
+            color,
+            tint: Tint::NONE,
+        }))
+    };
+    let mut formats = NewFormats::default();
+    for number in 1..70_000 {
+        formats.place_of(colored(number));
+    }
+    let number_format = FormatCode::new("0.000").map(NumberFormat::Code);
+    let place = formats.place_of(Style {
+        number_format: number_format.clone(),
+        ..colored(70_000)
+    });
+
+    assert!(formats.count() <= CELL_FORMATS_MAX);
+    assert_eq!(formats.place_of(colored(1)), 1);
+    let problems = formats.problems().as_slice();
+    assert_eq!(kept_differently(problems), [ProblemCode::SimplifiedFormat]);
+
+    let read = open(write_formats(formats, place).unwrap());
+    let simplified = Style {
+        number_format,
+        ..Style::default()
+    };
+    assert_eq!(
+        read.cell_format(place),
+        Some(shown(&simplified, &Style::default()))
+    );
 }

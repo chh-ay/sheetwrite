@@ -12,13 +12,13 @@ use sheetwrite_document::{FileProblems, Loss, ProblemCode};
 use sheetwrite_xlsx::{ErrorReason, SpillObstacle, WrittenFormula};
 
 pub use self::workbook_cells::WorkbookCells;
-pub use sheetwrite_xlsx::CellFormats;
 pub use sheetwrite_xlsx::DeflatedBytes;
 pub use sheetwrite_xlsx::Error;
 pub use sheetwrite_xlsx::ErrorKind;
 pub use sheetwrite_xlsx::Excess;
 pub use sheetwrite_xlsx::ExtraPart;
 pub use sheetwrite_xlsx::Limits;
+pub use sheetwrite_xlsx::NewFormats;
 pub use sheetwrite_xlsx::NewRelationship;
 pub use sheetwrite_xlsx::NewSheet;
 pub use sheetwrite_xlsx::NewWorkbook;
@@ -149,7 +149,6 @@ enum Spelled {
 /// Where the cells of a row come from.
 #[derive(Clone, Copy)]
 struct RowSource<'a> {
-    store: &'a CellStore,
     cells: &'a TakenCells,
     facts: &'a WorkbookFacts,
 }

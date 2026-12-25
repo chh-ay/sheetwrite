@@ -8,6 +8,7 @@ mod refusals;
 use std::io::Cursor;
 
 use sheetwrite_base::{Axis, CellError, CellPos, Lines};
+use sheetwrite_document::{Font, FontName, FontSize, Style};
 
 use crate::address::{parse_area, parse_cell};
 use crate::workbook_tests::kept_differently;
@@ -17,6 +18,18 @@ use crate::{
     RowSettings, SheetFault, Table, TableColumn, TotalFunction, Visibility, WorkbookReader,
     WrittenCell, WrittenFormula, WrittenValue,
 };
+
+/// What a cell shows with this format in a workbook with this usual one.
+pub(crate) fn shown(format: &Style, usual: &Style) -> Style {
+    let mut whole = format.clone().as_whole_format();
+    let Font { name, size, .. } = &mut whole.font;
+    let usual_name = || usual.font.name.clone().or_else(|| FontName::new("Calibri"));
+    *name = name.take().or_else(usual_name);
+    *size = size
+        .or(usual.font.size)
+        .or_else(|| FontSize::from_points(11.0));
+    whole
+}
 
 pub(crate) fn plain_sheet() -> NewSheet {
     NewSheet::new("Data")

@@ -1,5 +1,6 @@
 //! Writes elements, so that no caller spells a tag, escapes a text or forgets an end. The cells of a
-//! sheet have a faster way of their own, in `sheet/written_cell.rs`.
+//! sheet have a faster way of their own, in `sheet/written_cell.rs`, and
+//! `sheet/changed_cells/elements.rs` copies tags of the changed file with their prefix.
 
 use std::fmt::Write as _;
 
@@ -186,7 +187,7 @@ impl LeftOpen {
 }
 
 /// Elements of one name, each kept once, such as the fonts of a workbook.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct DistinctElements {
     name: &'static str,
     listed: DistinctTexts,
@@ -201,9 +202,17 @@ impl DistinctElements {
     }
 
     pub(crate) fn place_of(&mut self, write: impl FnOnce(OpenTag<'_>)) -> u32 {
+        self.listed.index_of(&self.spell(write))
+    }
+
+    pub(crate) fn find(&self, write: impl FnOnce(OpenTag<'_>)) -> Option<u32> {
+        self.listed.find(&self.spell(write))
+    }
+
+    fn spell(&self, write: impl FnOnce(OpenTag<'_>)) -> String {
         let mut xml = String::new();
         write(OpenTag::new(&mut xml, self.name));
-        self.listed.index_of(&xml)
+        xml
     }
 
     pub(crate) const fn len(&self) -> usize {

@@ -1,10 +1,11 @@
 use std::io::Write;
 
-use super::{spreadsheet_part, BUFFER_BYTES};
+use super::BUFFER_BYTES;
 use crate::distinct_texts::DistinctTexts;
 use crate::error::Result;
 use crate::escaped_text::CellText;
 use crate::package::NewPart;
+use crate::spreadsheet::spreadsheet_part;
 use crate::xml::writer::OpenTag;
 
 pub(super) fn write_shared_strings<W: Write>(

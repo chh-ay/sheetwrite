@@ -31,12 +31,18 @@ struct Exported {
 }
 
 fn started_sheet() -> SheetWriter<Vec<u8>> {
-    let mut formats = vec![sheetwrite_document::Style::default(); 3];
-    formats[1].font.bold = Some(true);
-    formats[2].font.italic = Some(true);
+    let mut formats = sheetwrite_xlsx::NewFormats::default();
+    let mut bold = sheetwrite_document::Style::default();
+    bold.font.bold = Some(true);
+    let mut italic = sheetwrite_document::Style::default();
+    italic.font.italic = Some(true);
+    assert_eq!(
+        [bold, italic].map(|format| formats.place_of(format)),
+        [1, 2]
+    );
     let workbook = NewWorkbook {
         sheets: vec![NewSheet::new("Sheet1")],
-        cell_formats: sheetwrite_xlsx::CellFormats::Listed(formats),
+        formats,
         ..NewWorkbook::default()
     };
     workbook

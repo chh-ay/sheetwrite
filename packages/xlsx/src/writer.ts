@@ -534,7 +534,7 @@ function warn_of_lost_content(
 ): void {
   const names = new Map(sheets.map(({ id, name }) => [id, name]));
   for (const { sheet, problems } of file.lostContent()) {
-    warnProblems(problems, { sheet: names.get(sheet) }, context);
+    warnProblems(problems, sheet === undefined ? {} : { sheet: names.get(sheet) }, context);
   }
 }
 
@@ -557,7 +557,7 @@ function* write_workbook(
   const ordered = [...snapshot.sheets].sort((left, right) => left.order - right.order);
   if (ordered.some((sheet) => sheet.kind === "dashboard")) warnStaticDashboards(context);
   const { defaultFont: default_font, plainStyle: plain_style } = snapshot.workbook;
-  const styles = new StylesRegistry(context, default_font, plain_style);
+  const styles = new StylesRegistry(context, file, default_font, plain_style);
   const pivots = preparePivots(snapshot, ordered, styles, context, {
     outputs: content.pivotOutputs,
     itemizedFields: slicerFields(ordered),
@@ -747,7 +747,6 @@ function* write_workbook(
     ...(hook?.workbookExtensions ?? []),
   ];
   file.finish({
-    formats: TEXT_DECODER.decode(styles.toXml()),
     views: workbook_views(snapshot, ordered, context),
     externalReferences: external_references.join(""),
     names,

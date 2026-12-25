@@ -7,10 +7,10 @@ use std::rc::Rc;
 use js_sys::{Function, Reflect};
 use sheetwrite_base::number_conversion::excel_integer;
 use sheetwrite_base::{Axis, CellError, CellPos, Col, Lines, Row};
-use sheetwrite_document::{problems_answer, FileProblems};
+use sheetwrite_document::{from_json, problems_answer, FileProblems, NumberFormat, Style};
 use sheetwrite_engine::files::xlsx::export::{
-    written_value, CellFormats, DeflatedBytes, Error, ErrorKind, Excess, ExtraPart, HostSpelling,
-    Limits, NewRelationship, NewSheet, NewWorkbook, Relationship, ReplacedCell, ReplacedValue,
+    written_value, DeflatedBytes, Error, ErrorKind, Excess, ExtraPart, HostSpelling, Limits,
+    NewFormats, NewRelationship, NewSheet, NewWorkbook, Relationship, ReplacedCell, ReplacedValue,
     RowHeight, RowSettings, SheetExport, SheetOptions, SheetPieces, SheetWriter, Target,
     Visibility, WorkbookCells, WorkbookPieces, WorkbookWriter, WrittenCell, WrittenValue,
 };
@@ -18,6 +18,7 @@ use wasm_bindgen::prelude::*;
 
 use crate::cell_store::{CellStore, Reader};
 use crate::javascript::javascript_error;
+use crate::styles::told;
 use crate::xlsx::parse_area;
 
 /// The bytes that JavaScript hasn't taken yet.
@@ -44,7 +45,7 @@ struct OpenSheet {
 
 #[derive(Debug)]
 enum Stage {
-    Description(NewWorkbook),
+    Description(Box<NewWorkbook>),
     BetweenSheets(Box<WorkbookWriter<Output>>),
     InSheet(Box<OpenSheet>),
     /// After an error, or at the end.
@@ -85,6 +86,10 @@ fn failure(error: Error) -> JsValue {
         debug_assert!(is_set.is_ok(), "a new error isn't frozen");
     }
     thrown
+}
+
+fn parsed_style(json: &str) -> Result<Style, JsValue> {
+    from_json(json).map_err(|error| told(&error).into())
 }
 
 fn misuse(expected: &str) -> JsValue {
@@ -241,7 +246,6 @@ impl XlsxExport {
     #[must_use]
     pub fn new(has_macros: bool, part_bytes_max: u32, file_bytes_max: u32) -> Self {
         let workbook = NewWorkbook {
-            cell_formats: CellFormats::Part(String::new()),
             has_macros,
             limits: Limits {
                 part_bytes_max: part_bytes_max.into(),
@@ -250,10 +254,42 @@ impl XlsxExport {
             ..NewWorkbook::default()
         };
         Self {
-            stage: Stage::Description(workbook),
+            stage: Stage::Description(Box::new(workbook)),
             output: Output::default(),
             problems: Vec::new(),
         }
+    }
+
+    /// Sets the format of cells that name none. It comes before all other formats. Styles are JSON.
+    #[wasm_bindgen(js_name = setUsualFormat)]
+    pub fn set_usual_format(&mut self, style: &str) -> Result<(), JsValue> {
+        *self.formats()? = NewFormats::new(parsed_style(style)?);
+        Ok(())
+    }
+
+    /// The place of a cell's format in the file.
+    #[wasm_bindgen(js_name = placeOfFormat)]
+    pub fn place_of_format(&mut self, style: &str) -> Result<u32, JsValue> {
+        Ok(self.formats()?.place_of(parsed_style(style)?))
+    }
+
+    /// The place of what a conditional format or a table style changes.
+    #[wasm_bindgen(js_name = placeOfChange)]
+    pub fn place_of_change(&mut self, style: &str) -> Result<u32, JsValue> {
+        Ok(self.formats()?.place_of_change(&parsed_style(style)?))
+    }
+
+    /// The file's number for a number format, as JSON.
+    #[wasm_bindgen(js_name = numberFormatId)]
+    pub fn number_format_id(&mut self, format: &str) -> Result<u32, JsValue> {
+        let parsed: NumberFormat = from_json(format).map_err(|error| told(&error))?;
+        Ok(self.formats()?.number_format_id(&parsed))
+    }
+
+    /// Which formats the file couldn't take as they were, as JSON.
+    #[wasm_bindgen(js_name = formatProblems)]
+    pub fn format_problems(&mut self) -> Result<String, JsValue> {
+        Ok(problems_answer([self.formats()?.problems().as_slice()]))
     }
 
     /// Adds a sheet to the description. `visibility` is 0 for a visible sheet, 1 for a hidden one,
@@ -523,7 +559,7 @@ impl XlsxExport {
         problems_answer(finished.iter().map(FileProblems::as_slice))
     }
 
-    /// Ends the file. Its last bytes are there for `take`. `formats` is the whole of `xl/styles.xml`.
+    /// Ends the file. Its last bytes are there for `take`.
     /// `pieces` are elements of `workbook.xml`: the views, linked workbooks, names, the attributes of
     /// `<calcPr>`, and what follows it. In them, `\u{1}name\u{1}` becomes the id of the relationship
     /// of that name. `of_package` has the relationships of the package itself.
@@ -534,7 +570,6 @@ impl XlsxExport {
     )]
     pub fn finish(
         &mut self,
-        formats: String,
         mut pieces: Vec<String>,
         relationship_fields: Vec<String>,
         of_package: Vec<String>,
@@ -544,7 +579,6 @@ impl XlsxExport {
             return Err(misuse("no open sheet"));
         };
 
-        workbook.set_formats_part(formats);
         workbook.set_pieces(WorkbookPieces {
             views: piece(&mut pieces, 0),
             external_references: piece(&mut pieces, 1),
@@ -560,6 +594,15 @@ impl XlsxExport {
 }
 
 impl XlsxExport {
+    fn formats(&mut self) -> Result<&mut NewFormats, JsValue> {
+        Ok(match &mut self.stage {
+            Stage::Description(workbook) => &mut workbook.formats,
+            Stage::BetweenSheets(workbook) => workbook.formats(),
+            Stage::InSheet(sheet) => sheet.writer.formats(),
+            Stage::Over => return Err(misuse("a file that isn't over")),
+        })
+    }
+
     const fn take_stage(&mut self) -> Stage {
         std::mem::replace(&mut self.stage, Stage::Over)
     }

@@ -8,13 +8,23 @@ use sheetwrite_document::{
     TextPosition, TextRotation, ThemeColor, ThemeFont, Underline, VerticalAlignment,
 };
 
-pub(crate) use self::read::{Palette, Styles};
-pub(crate) use self::write::formats_xml;
+pub(crate) use self::read::Palette;
+pub(crate) use self::read::Styles;
+pub use self::write::NewFormats;
 use crate::file_words::file_words;
 
 /// Excel opens a workbook with 64,003 cell formats. With 65,490 it wants to repair the file and
 /// takes all of them out.
 pub(crate) const CELL_FORMATS_MAX: usize = 64_000;
+
+/// Who uses a format. The same XML means something else in each.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Use {
+    /// A cell, a row or a column: what is left out is off.
+    Cell,
+    /// A conditional format or a table style: what is left out stays as the cell has it.
+    Change,
+}
 
 /// Up to here `textRotation` counts upwards from level, and after it downwards.
 const UPRIGHT_DEGREES: u8 = 90;

@@ -114,6 +114,7 @@ const SLOP_PROBLEM_WARNINGS: Readonly<Partial<Record<string, XlsxWorkbookWarning
   "phonetic-text": "rich-text",
   "date-text": "unsupported-cell-value",
   "unknown-error-value": "unsupported-cell-value",
+  "simplified-format": "format-loss",
   "data-table": "unsupported-feature",
   "overlapping-array": "unsupported-feature",
   "spill-needs-room": "unsupported-feature",

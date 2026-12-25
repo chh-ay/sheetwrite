@@ -16,6 +16,7 @@ use self::border::read_borders;
 pub(crate) use self::color::Palette;
 use self::fill::read_fill;
 use self::font::read_font;
+use super::Use;
 use crate::error::{Result, SheetFault};
 use crate::input::Input;
 use crate::number::{parse_flag, parse_index};
@@ -27,15 +28,6 @@ use crate::xml::tag::StartTag;
 /// More than Excel takes, so that no file of another program is refused for its formats alone.
 const ENTRIES_MAX: usize = 65_536;
 const GENERAL: NumberFormat = NumberFormat::BuiltIn(BuiltInFormat::GENERAL);
-
-/// Who uses a format. The same XML means something else in each.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Use {
-    /// A cell, a row or a column: what is left out is off.
-    Cell,
-    /// A conditional format or a table style: what is left out stays as the cell has it.
-    Change,
-}
 
 #[derive(Debug, Default)]
 pub(crate) struct Styles {
@@ -64,6 +56,7 @@ impl Styles {
     pub(crate) fn read(mut xml: XmlReader<impl Input>, palette: &Palette) -> Result<Self> {
         check_root(&mut xml, b"styleSheet")?;
         let mut styles = Self::default();
+
         loop {
             match xml.next_token()? {
                 Token::Start(tag) => match tag.local_name() {
@@ -180,6 +173,7 @@ impl Styles {
 
     fn read_change(&mut self, xml: &mut XmlReader<impl Input>, palette: &Palette) -> Result<Style> {
         let mut change = Style::default();
+
         loop {
             match xml.next_token()? {
                 Token::Start(tag) => match tag.local_name() {

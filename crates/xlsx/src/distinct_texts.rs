@@ -4,7 +4,7 @@ use rustc_hash::{FxHashMap, FxHasher};
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
 
 /// Texts in the order in which they came, each kept once.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct DistinctTexts {
     text: String,
     /// Where each text ends; it starts where the one before ends.
@@ -17,22 +17,27 @@ pub(crate) struct DistinctTexts {
 
 impl DistinctTexts {
     pub(crate) fn index_of(&mut self, text: &str) -> u32 {
-        let hash = BuildHasherDefault::<FxHasher>::default().hash_one(text);
-        let last = self.places.get(&hash).copied();
-        let mut candidate = last;
+        self.find(text).unwrap_or_else(|| self.add(text))
+    }
+
+    pub(crate) fn find(&self, text: &str) -> Option<u32> {
+        let mut candidate = self.places.get(&hash_of(text)).copied();
         while let Some(index) = candidate {
             if self.get(usize_from_u32(index)) == text {
-                return index;
+                return Some(index);
             }
 
             candidate = self.earlier[usize_from_u32(index)];
         }
 
+        None
+    }
+
+    fn add(&mut self, text: &str) -> u32 {
         let index = u32_from_usize(self.ends.len());
         self.text.push_str(text);
         self.ends.push(self.text.len());
-        self.earlier.push(last);
-        self.places.insert(hash, index);
+        self.earlier.push(self.places.insert(hash_of(text), index));
         index
     }
 
@@ -57,4 +62,8 @@ impl DistinctTexts {
         let start = index.checked_sub(1).map_or(0, |before| self.ends[before]);
         &self.text[start..self.ends[index]]
     }
+}
+
+fn hash_of(text: &str) -> u64 {
+    BuildHasherDefault::<FxHasher>::default().hash_one(text)
 }

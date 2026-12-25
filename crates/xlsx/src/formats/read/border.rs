@@ -1,9 +1,10 @@
 use sheetwrite_document::{Border, Borders, Color, DiagonalBorder, FileProblems};
 
 use super::color::Palette;
-use super::{flag, Use};
+use super::flag;
 use crate::error::Result;
 use crate::file_words::FileWord;
+use crate::formats::Use;
 use crate::input::Input;
 use crate::problem::known;
 use crate::xml::reader::{Token, XmlReader};

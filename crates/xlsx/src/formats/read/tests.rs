@@ -335,7 +335,7 @@ fn reads_gradients() {
 
 #[test]
 fn reports_what_a_format_cannot_keep() {
-    for (styles, problem) in [
+    let cases = [
         (
             "<fonts><font><sz val=\"0.5\"/></font></fonts>",
             ProblemCode::UnknownFormat,
@@ -356,7 +356,9 @@ fn reports_what_a_format_cannot_keep() {
             "<cellXfs><xf quotePrefix=\"1\"/></cellXfs>",
             ProblemCode::Apostrophe,
         ),
-    ] {
+    ];
+
+    for (styles, problem) in cases {
         assert_eq!(problems(&open(styles).unwrap()), [problem], "{styles}");
     }
 }

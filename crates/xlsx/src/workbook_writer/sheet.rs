@@ -11,17 +11,18 @@ use sheetwrite_base::{Area, CellPos, Row};
 use super::pieces::{Ids, SheetPieces};
 use super::tables::{NewTable, TableRow};
 use super::{
-    content_type, relate_all, relationship, spreadsheet_part, CellFormats, Contents, NewWorkbook,
-    WorkbookWriter, BUFFER_BYTES,
+    content_type, relate_all, relationship, Contents, NewWorkbook, WorkbookWriter, BUFFER_BYTES,
 };
 use crate::error::{Error, Result, SheetFault};
+use crate::formats::NewFormats;
 use crate::package::relationships::Target;
 use crate::package::NewPart;
 use crate::rows::RowSettings;
 use crate::sheet::{
     fills_from, write_cell, write_end_tag, write_row_tag, WrittenCell, WrittenFormula, WrittenValue,
 };
-use crate::subjects::TABLE;
+use crate::spreadsheet::spreadsheet_part;
+use crate::subjects::TABLES;
 use crate::workbook::Visibility;
 use crate::xml::writer::LeftOpen;
 
@@ -78,7 +79,6 @@ pub struct SheetWriter<W> {
     part: NewPart<W>,
     workbook: NewWorkbook,
     index: usize,
-    format_count: Option<usize>,
     ids: Ids,
     after_cells: String,
     extensions: String,
@@ -130,16 +130,11 @@ impl<W: Write> SheetWriter<W> {
 
         let on_sheet = workbook.tables.iter().filter(|table| table.sheet == index);
         let tables = on_sheet.map(NewTable::new).collect();
-        let format_count = match &workbook.cell_formats {
-            CellFormats::Listed(formats) => Some(formats.len().max(1)),
-            CellFormats::Part(_) => None,
-        };
 
         Ok(Self {
             part,
             workbook,
             index,
-            format_count,
             ids,
             after_cells,
             extensions,
@@ -155,6 +150,10 @@ impl<W: Write> SheetWriter<W> {
             tables,
             tables_in_row: Vec::new(),
         })
+    }
+
+    pub const fn formats(&mut self) -> &mut NewFormats {
+        &mut self.workbook.formats
     }
 
     /// Fails for a cell with which the file couldn't be opened, such as one that doesn't come after
@@ -204,7 +203,7 @@ impl<W: Write> SheetWriter<W> {
         }
 
         let style = usize_from_u32(cell.style);
-        if self.format_count.is_some_and(|count| style >= count) {
+        if style >= self.workbook.formats.count() {
             return Err(SheetFault::Style);
         }
 
@@ -298,7 +297,7 @@ impl<W: Write> SheetWriter<W> {
                 let number = self.contents.table_count;
                 let name = format!("xl/tables/table{number}.xml");
                 let target = Target::Part(name.clone());
-                let id = self.part.relate(&relationship(TABLE), target)?;
+                let id = self.part.relate(&relationship(TABLES.word), target)?;
                 listed.child("tablePart").attribute("r:id", id.as_str());
                 table_parts.push((name, table.xml(number)?));
             }
@@ -313,7 +312,7 @@ impl<W: Write> SheetWriter<W> {
         self.part.write(self.xml.as_bytes())?;
         let mut package = self.part.finish()?;
         for (name, xml) in table_parts {
-            let mut part = package.start_part(&name, &content_type(TABLE))?;
+            let mut part = package.start_part(&name, &content_type(TABLES.word))?;
             part.write(xml.as_bytes())?;
             package = part.finish()?;
         }

@@ -442,8 +442,14 @@ describe("XLSX pivot tables", () => {
   it("lists the items of the fields a save names, such as a connected slicer's", () => {
     const snapshot = authored([pivot_on({})]);
     const context = createCodecContext("export");
+    const formats = {
+      setUsualFormat() {},
+      placeOfFormat: () => 0,
+      placeOfChange: () => 0,
+      numberFormatId: () => 0,
+    };
     const flag_cache = (itemized?: ReadonlyMap<string, ReadonlySet<number>>) => {
-      const write = preparePivots(snapshot, snapshot.sheets, new StylesRegistry(context), context, {
+      const write = preparePivots(snapshot, snapshot.sheets, new StylesRegistry(context, formats), context, {
         ...(itemized ? { itemizedFields: itemized } : {}),
       });
       const cache = write?.parts.find((part) => part.name.includes("pivotCacheDefinition"));

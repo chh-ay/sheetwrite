@@ -4,12 +4,12 @@
 use rustc_hash::FxHashSet;
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Axis};
-use sheetwrite_document::{SheetName, Style};
+use sheetwrite_document::SheetName;
 
-use super::{CellFormats, NewWorkbook};
+use super::NewWorkbook;
 use crate::defined_names::DefinedName;
 use crate::error::{Error, Result, SheetFault};
-use crate::formats::CELL_FORMATS_MAX;
+use crate::formats::NewFormats;
 use crate::linked_workbooks::LinkedWorkbook;
 use crate::rows::{RowSettings, OUTLINE_LEVEL_MAX};
 use crate::tables::{Table, TakenNames};
@@ -19,11 +19,7 @@ pub(super) fn check_workbook(workbook: &NewWorkbook) -> Result<()> {
     check_sheets(workbook)?;
     check_names(workbook)?;
     check_tables(workbook)?;
-    check_links(&workbook.linked_workbooks)?;
-    match &workbook.cell_formats {
-        CellFormats::Listed(formats) => check_formats(formats),
-        CellFormats::Part(_) => Ok(()),
-    }
+    check_links(&workbook.linked_workbooks)
 }
 
 #[cold]
@@ -47,7 +43,7 @@ fn check_sheets(workbook: &NewWorkbook) -> Result<()> {
         }
 
         let mut rows = sheet.rows.iter();
-        if let Some(run) = rows.find(|run| !are_settings_possible(run, &workbook.cell_formats)) {
+        if let Some(run) = rows.find(|run| !are_settings_possible(run, &workbook.formats)) {
             let subject = format!(
                 "the row {} of the sheet {}",
                 run.rows.first() + 1,
@@ -65,16 +61,13 @@ fn check_sheets(workbook: &NewWorkbook) -> Result<()> {
     Ok(())
 }
 
-fn are_settings_possible(run: &RowSettings, formats: &CellFormats) -> bool {
+fn are_settings_possible(run: &RowSettings, formats: &NewFormats) -> bool {
     let has_height = run
         .height
         .is_none_or(|height| height.points.is_finite() && height.points >= 0.0);
-    let has_style = match formats {
-        CellFormats::Listed(listed) => run
-            .style
-            .is_none_or(|style| usize_from_u32(style) < listed.len().max(1)),
-        CellFormats::Part(_) => true,
-    };
+    let has_style = run
+        .style
+        .is_none_or(|style| usize_from_u32(style) < formats.count());
     has_height && has_style && run.outline_level <= OUTLINE_LEVEL_MAX
 }
 
@@ -139,15 +132,6 @@ fn check_links(linked_workbooks: &[Option<LinkedWorkbook>]) -> Result<()> {
             let subject = format!("the link [{}]", index + 1);
             return Err(refused(SheetFault::Link, subject));
         }
-    }
-
-    Ok(())
-}
-
-fn check_formats(formats: &[Style]) -> Result<()> {
-    if formats.len() > CELL_FORMATS_MAX {
-        let subject = format!("{} formats", formats.len());
-        return Err(refused(SheetFault::TooManyStyles, subject));
     }
 
     Ok(())

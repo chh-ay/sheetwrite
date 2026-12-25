@@ -3,8 +3,8 @@
 
 use sheetwrite_base::CellError;
 
-use super::{MAIN_NAMESPACE, OFFICE_RELATIONSHIPS};
 use crate::sheet::{ErrorReason, SpillObstacle, WrittenCell, WrittenValue};
+use crate::spreadsheet::{MAIN_NAMESPACE, OFFICE_RELATIONSHIPS};
 use crate::xml::writer::{DistinctElements, OpenTag};
 use crate::xml::XML_DECLARATION;
 

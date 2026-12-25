@@ -4,9 +4,9 @@ use sheetwrite_document::{
 };
 
 use super::color::Palette;
-use super::Use;
 use crate::error::Result;
 use crate::file_words::FileWord;
+use crate::formats::Use;
 use crate::input::Input;
 use crate::number::parse_number;
 use crate::problem::known;
@@ -31,6 +31,7 @@ pub(super) fn read_fill(
     problems: &mut FileProblems,
 ) -> Result<Option<Fill>> {
     let mut fill = None;
+
     loop {
         match xml.next_token()? {
             Token::Start(tag) => match tag.local_name() {

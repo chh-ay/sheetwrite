@@ -2,12 +2,13 @@ use std::io::Write;
 
 use sheetwrite_base::{Area, CellError};
 
-use super::{relationship, spreadsheet_part};
+use super::relationship;
 use crate::error::Result;
 use crate::linked_workbooks::{LinkedCell, LinkedSheet, LinkedValue, LinkedWorkbook};
 use crate::package::relationships::Target;
 use crate::package::{NewPart, PackageWriter};
 use crate::sheet::{write_value, WrittenValue};
+use crate::spreadsheet::spreadsheet_part;
 use crate::xml::writer::Element;
 
 pub(super) fn write_linked_workbook<W: Write>(

@@ -215,6 +215,7 @@ fn push_row_settings(xml: &mut String, settings: &RowSettings) {
             "\""
         });
     }
+
     if settings.is_hidden {
         xml.push_str(" hidden=\"1\"");
     }

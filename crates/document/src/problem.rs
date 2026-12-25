@@ -69,6 +69,8 @@ choice! {
         /// A value in a format that this program doesn't know or Excel can't have; it is left
         /// unset.
         UnknownFormat = "unknown-format",
+        /// The workbook has more formats than a file can hold, so cells lost a part of theirs.
+        SimplifiedFormat = "simplified-format",
         /// Cells that follow a named style such as Good. They keep its look, but no longer follow
         /// it.
         NamedStyle = "named-style",
@@ -170,6 +172,7 @@ impl ProblemCode {
             | Self::UnknownErrorValue
             | Self::DataTable
             | Self::UnknownFormat
+            | Self::SimplifiedFormat
             | Self::NamedStyle
             | Self::Apostrophe
             | Self::MacroName
@@ -205,6 +208,7 @@ impl ProblemCode {
             self,
             Self::RichText
                 | Self::UnknownFormat
+                | Self::SimplifiedFormat
                 | Self::NamedStyle
                 | Self::Apostrophe
                 | Self::UnknownTotal
@@ -280,6 +284,7 @@ impl ProblemCode {
             Self::UnknownErrorValue => "Check the cell in Excel.",
             Self::DataTable => "Keep the original file if you need it to recalculate.",
             Self::UnknownFormat => "Check how the cells look, and format them again.",
+            Self::SimplifiedFormat => "Use fewer different formats, and save again.",
             Self::NamedStyle => "Change the format of the cells directly.",
             Self::MacroName => "Run the macros in Excel. They stay in the file.",
             Self::ProgramLink => "Update the data in Excel.",

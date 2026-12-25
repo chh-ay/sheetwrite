@@ -9,7 +9,7 @@ use crate::input::Input;
 use crate::number::parse_flag;
 use crate::package::CONTENT_TYPES_ENTRY;
 use crate::spreadsheet::has_flag;
-use crate::subjects::{self, Subject};
+use crate::subjects::{self, Handling, Subject};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 
@@ -48,8 +48,9 @@ fn add(problems: &mut FileProblems, found: Option<&Subject>, unknown: impl FnOnc
         return;
     };
 
-    if let Some(loss) = subject.loss {
-        problems.report(loss, None);
+    match subject.handling {
+        Handling::Read | Handling::NotMissed => {}
+        Handling::Lost(loss) => problems.report(loss, None),
     }
 }
 
