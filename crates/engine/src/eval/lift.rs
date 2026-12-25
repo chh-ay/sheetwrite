@@ -19,7 +19,7 @@ use super::cells::{calculate_elements, Repeats, Source};
 use super::index::index_selects_whole_axis;
 use super::lookup::integer_arg;
 use super::matrix::{add_text_bytes, count_cells_built, range_from_ast, EvalMatrix};
-use super::operators::Operand;
+use super::operators::{reads_only_cells, Operand};
 use super::range_view::ValueRows;
 use super::reference::{is_runtime_reference, is_single_cell};
 use super::shape::Extent;
@@ -231,38 +231,47 @@ pub(super) fn literal(value: &Value) -> Ast {
     }
 }
 
-/// The arguments of the call for one element: each lifted argument's `value_of`
-/// that element as a literal, every other argument as written. Outside a
-/// smaller lifted argument the call gets `#N/A`, as the operators give, and
-/// handles it as it handles any error: GETPIVOTDATA's `"Product",{"A","B","A"}`
-/// beside two regions is `#REF!` in the third element (verified in Excel
-/// 16.0.20625).
-#[inline(never)]
-fn element_args(
-    arguments: &[Ast],
-    operands: &[Option<Operand>],
-    value_of: &dyn Fn(usize) -> Value,
-) -> Box<[Ast]> {
-    let mut lifted_count = 0;
+/// The arguments of the call for one element. [`set_lifted_args`] fills in those
+/// that differ from element to element.
+fn element_args(arguments: &[Ast], operands: &[Option<Operand>]) -> Box<[Ast]> {
     arguments
         .iter()
         .zip(operands)
-        .map(|(argument, operand)| {
-            if operand.is_none() {
-                return argument.clone();
-            }
-
-            let value = value_of(lifted_count);
-            lifted_count += 1;
-            literal(&value)
+        .map(|(argument, operand)| match operand {
+            Some(_) => Ast::Missing,
+            None => argument.clone(),
         })
         .collect()
 }
 
-/// [`element_args`] for the first element.
+/// Outside a smaller lifted argument the call gets `#N/A`, as the operators
+/// give, and handles it as it handles any error: GETPIVOTDATA's
+/// `"Product",{"A","B","A"}` beside two regions is `#REF!` in the third element
+/// (verified in Excel 16.0.20625).
+fn set_lifted_args(
+    element: &mut [Ast],
+    operands: &[Option<Operand>],
+    values: impl Iterator<Item = Value>,
+) {
+    let lifted = element.iter_mut().zip(operands);
+    let places = lifted.filter_map(|(argument, operand)| operand.is_some().then_some(argument));
+    for (argument, value) in places.zip(values) {
+        *argument = literal(&value);
+    }
+}
+
 fn first_element_args(arguments: &[Ast], operands: &[Option<Operand>]) -> Box<[Ast]> {
-    let firsts: Vec<Value> = operands.iter().flatten().map(Operand::first).collect();
-    element_args(arguments, operands, &|index| firsts[index].clone())
+    let mut element = element_args(arguments, operands);
+    let firsts = operands.iter().flatten().map(Operand::first);
+    set_lifted_args(&mut element, operands, firsts);
+    element
+}
+
+fn arguments_of(call: Ast) -> Box<[Ast]> {
+    let Ast::Func(_, arguments, _) = call else {
+        return Box::default();
+    };
+    arguments
 }
 
 /// The argument of `VLOOKUP` and `HLOOKUP` that numbers the columns or rows
@@ -508,8 +517,10 @@ impl CellStore {
             depth,
         } = call;
         let at = EvalAt::new(sheet, depth);
-        self.lifted_bound(func, arguments, sheet)
-            .refuse_too_large()?;
+        if !arguments.iter().all(reads_only_cells) {
+            self.lifted_bound(func, arguments, sheet)
+                .refuse_too_large()?;
+        }
 
         let (mut operands, operand_bytes) = self.lifted_operands(func, arguments, at, pass)?;
         if is_table_lookup(func) {
@@ -551,9 +562,10 @@ impl CellStore {
             Repeats::Once
         };
         let size = Extent { rows, columns };
+        let mut element = element_args(&shared.arguments, &operands);
         let result = calculate_elements(&sources, size, repeats, &mut |elements| {
-            let element =
-                element_args(&shared.arguments, &operands, &|index| elements.value(index));
+            let values = (0..sources.len()).map(|index| elements.value(index));
+            set_lifted_args(&mut element, &operands, values);
             let value = match &source {
                 Some(listed) => listed
                     .as_ref()
@@ -564,7 +576,12 @@ impl CellStore {
                     || self.eval_index_element(&element, at.deeper(), pass),
                     Value::Error,
                 ),
-                None => self.charged_element(&Ast::call(func, element), at, &mut steps, pass)?,
+                None => {
+                    let element_call = Ast::call(func, std::mem::take(&mut element));
+                    let value = self.charged_element(&element_call, at, &mut steps, pass)?;
+                    element = arguments_of(element_call);
+                    value
+                }
             };
             add_text_bytes(&mut bytes, &value)?;
             Ok(value)

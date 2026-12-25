@@ -37,7 +37,6 @@ impl<F: Read + Seek> PackageReader<F> {
         })
     }
 
-    /// The names of all parts, sorted.
     pub fn part_names(&self) -> impl Iterator<Item = &str> {
         self.archive.part_names()
     }
@@ -111,7 +110,6 @@ struct Contents {
     /// In small letters, because names that differ only there are the same.
     names: FxHashSet<String>,
     relationships: NewRelationships,
-    /// The targets of the parts so far.
     needed_parts: FxHashSet<String>,
 }
 
@@ -120,7 +118,6 @@ struct PartType {
     content_type: String,
 }
 
-/// A part being written. It holds the package until [`Self::finish`] gives it back.
 pub struct NewPart<W> {
     entry: EntryWriter<W>,
     name: String,
@@ -192,7 +189,6 @@ impl<W: Write> NewPart<W> {
         self.entry.write(bytes)
     }
 
-    /// Writes the whole part at once, without compressing it again.
     pub fn write_deflated(&mut self, bytes: DeflatedBytes<'_>) -> Result<()> {
         self.entry.write_deflated(bytes)
     }
@@ -219,7 +215,7 @@ impl<W: Write> NewPart<W> {
 }
 
 impl Contents {
-    /// Notes the parts that a part refers to, or without one the package itself.
+    /// Without `of_part`, for the package itself.
     fn need(&mut self, of_part: Option<&NewRelationships>) {
         let relationships = of_part.unwrap_or(&self.relationships);
         self.needed_parts

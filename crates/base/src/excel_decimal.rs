@@ -16,7 +16,6 @@ pub enum ExcelDecimal {
 }
 
 impl ExcelDecimal {
-    /// `None` for the same texts as [`excel_decimal`].
     #[inline]
     #[must_use]
     pub fn read(text: &str) -> Option<Self> {
@@ -50,7 +49,6 @@ fn finite_decimal(text: &str) -> Option<f64> {
     parsed.ok().filter(|number| number.is_finite())
 }
 
-/// Where the 16th significant digit of `text`'s mantissa starts, if it has one.
 fn digits_past_fifteenth(text: &str) -> Option<usize> {
     let mut significant = 0;
     for (index, byte) in text.bytes().enumerate() {
@@ -70,7 +68,6 @@ fn digits_past_fifteenth(text: &str) -> Option<usize> {
     None
 }
 
-/// `text` with every mantissa digit from byte `cut` on read as `0`.
 #[cold]
 #[inline(never)]
 fn truncated_digits(text: &str, cut: usize) -> String {

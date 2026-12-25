@@ -15,7 +15,6 @@ fn literal_value(value: &Literal) -> Value<'_> {
     }
 }
 
-/// Prepared column indexes avoid repeated name lookup for every source row.
 pub(crate) enum CompiledPredicate<'a> {
     Compare {
         column: usize,
@@ -33,7 +32,6 @@ pub(crate) enum CompiledPredicate<'a> {
     Not(Box<Self>),
 }
 
-/// Bounded preparation rejects missing columns and incompatible literal types.
 pub(crate) fn compile_predicate<'a>(
     batch: &Batch,
     predicate: &'a Predicate,

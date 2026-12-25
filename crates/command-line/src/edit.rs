@@ -9,6 +9,7 @@ use sheetwrite_document::{
 use crate::arguments::EditArguments;
 use crate::calculation::Calculation;
 use crate::cell_content::CellContent;
+use crate::edited_workbook::FileEdits;
 use crate::recalculate::ChangedResults;
 use crate::report::{
     counted, write_json_line, write_problems, ExitStatus, Failure, Outcome, ProblemList, Report,
@@ -50,7 +51,7 @@ pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
     let edits = read_edits(&asked.edits)?;
     let mut workbook = WorkbookFile::open(source)?;
 
-    let result = apply_edits(edits, &mut workbook, &EditOptions::default());
+    let result = apply_edits(edits, FileEdits(&mut workbook), &EditOptions::default());
     let mut problems = result.problems.as_slice().to_vec();
     if result.status == EditStatus::Refused {
         return Err(Failure::new(ExitStatus::Refused, problems));

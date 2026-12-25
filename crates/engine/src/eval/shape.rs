@@ -183,6 +183,15 @@ impl SizeBound {
         }
     }
 
+    /// [`Self::known`], unless an argument that fails can leave fewer cells.
+    pub(in crate::eval) const fn certain(self) -> Option<Extent> {
+        if self.can_be_smaller {
+            None
+        } else {
+            self.known()
+        }
+    }
+
     /// The size of an array that holds a value for each cell, when it is known.
     /// A function's own limit applies to it before anything is calculated.
     pub(in crate::eval) const fn known_values(self) -> Option<Extent> {
@@ -204,15 +213,6 @@ impl SizeBound {
         match self.bound {
             Bound::TooLarge => Err(FormulaError::Num),
             Bound::Exactly(_) | Bound::AtMost(_) | Bound::Unknown => Ok(()),
-        }
-    }
-
-    /// The cells charged to the spill budget before the calculation; `None`
-    /// when only the result tells them.
-    pub(in crate::eval) const fn cells(self) -> Option<usize> {
-        match self.bound {
-            Bound::Exactly(extent) | Bound::AtMost(extent) => Some(extent.cells()),
-            Bound::Unknown | Bound::TooLarge => None,
         }
     }
 

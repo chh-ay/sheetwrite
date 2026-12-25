@@ -9,7 +9,6 @@ pub struct Row(u32);
 pub struct Col(u32);
 
 impl Row {
-    /// `None` past Excel's last row.
     #[inline]
     #[must_use]
     pub const fn new(index: u32) -> Option<Self> {
@@ -28,7 +27,6 @@ impl Row {
 }
 
 impl Col {
-    /// `None` past Excel's last column.
     #[inline]
     #[must_use]
     pub const fn new(index: u32) -> Option<Self> {
@@ -46,7 +44,6 @@ impl Col {
     }
 }
 
-/// One cell's place on its sheet, ordered by row and then by column.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct CellPos {
     pub row: Row,
@@ -126,7 +123,6 @@ impl Area {
             && (columns.contains(other.first.col.0) || columns.contains(other.last.col.0))
     }
 
-    /// The rows or the columns of the area.
     #[inline]
     #[must_use]
     pub const fn lines(self, axis: Axis) -> Lines {
@@ -192,7 +188,6 @@ impl Area {
                 insert_by_start(&mut met, hole, Axis::Column);
             }
 
-            // Up to here, the same holes are met on every row.
             let mut last = self.last.row.0;
             for hole in &met {
                 last = last.min(hole.last.row.0);
@@ -241,7 +236,6 @@ impl Area {
         })
     }
 
-    /// The area with other rows, or other columns.
     #[inline]
     #[must_use]
     pub const fn with_lines(mut self, lines: Lines) -> Self {

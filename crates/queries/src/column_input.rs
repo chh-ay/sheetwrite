@@ -24,7 +24,6 @@ pub struct ColumnBuilder {
 
 #[wasm_bindgen]
 impl ColumnBuilder {
-    /// The constructor adopts metadata and masks; payload lanes arrive through typed setters.
     #[wasm_bindgen(constructor)]
     #[expect(
         clippy::too_many_arguments,
@@ -53,19 +52,16 @@ impl ColumnBuilder {
         })
     }
 
-    /// Ownership replaces the numeric lane; no per-cell bridge objects are created.
     #[wasm_bindgen(js_name = setNumbers)]
     pub fn set_numbers(&mut self, values: Vec<f64>) {
         self.buffers.numbers = values;
     }
 
-    /// Bit i is logical lane i, with low bits first in each byte.
     #[wasm_bindgen(js_name = setLogical)]
     pub fn set_logical(&mut self, values: Vec<u8>) {
         self.buffers.logical = values;
     }
 
-    /// Each offsets pair must describe a complete UTF-8 string at final admission.
     #[wasm_bindgen(js_name = setText)]
     pub fn set_text(&mut self, bytes: Vec<u8>, offsets: Vec<u32>) {
         self.buffers.text = bytes;
@@ -93,7 +89,6 @@ impl ColumnBuilder {
 }
 
 impl ColumnBuilder {
-    /// Final admission validates masks, text boundaries, lane types, and every index.
     pub(crate) fn build(self) -> Result<Column, Diagnostic> {
         Column::from_buffers(self.buffers, row_index(self.rows)?)
     }

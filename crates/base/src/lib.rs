@@ -2,8 +2,6 @@
 //! how numbers convert. It depends on no other crate, reads no clock and knows
 //! no workbook: whether a cell lies on its sheet is the sheet's to say.
 
-/// Cells, areas and sheet names as Excel's formulas write them: `B2`, `A:C`,
-/// `'Q1 Sales'`.
 pub mod a1_notation;
 mod area;
 mod cell_error;
@@ -11,7 +9,6 @@ mod cell_kind;
 mod excel_decimal;
 mod json;
 mod lines;
-/// Conversions between number types, and integer division.
 pub mod number_conversion;
 mod number_key;
 mod sheet_name_key;

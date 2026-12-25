@@ -215,7 +215,6 @@ pub fn excel_quotes_sheet_name(name: &str) -> bool {
 }
 
 fn starts_like_r1c1(name: &str) -> bool {
-    /// `None` without a number.
     fn index(text: &str, axis: Axis) -> Option<bool> {
         let digits = text.bytes().take_while(u8::is_ascii_digit).count();
         if digits == 0 {
@@ -251,7 +250,6 @@ fn starts_like_r1c1(name: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// Writes the sheet `name`, without the `!` after it.
 pub fn write_sheet_name(name: &str, is_quoted: bool, out: &mut String) {
     if !is_quoted {
         out.push_str(name);

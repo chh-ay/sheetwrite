@@ -177,6 +177,17 @@ fn array_functions_take_an_argument_of_any_size() {
         ("=TAKE(Data!A1:B3,0)", 1, &["#CALC!"]),
         ("=DROP(Data!A1:B3,0)", 2, &["1", "10", "2", "20", "3", "30"]),
         ("=DROP(Data!A1:B3,3)", 1, &["#CALC!"]),
+        ("=CHOOSEROWS(Data!A1:B3,{1,-1})", 2, &["1", "10", "3", "30"]),
+        ("=SUM(CHOOSECOLS(Data!A:B,{2;1},1))", 1, &["72"]),
+        ("=CHOOSEROWS(Data!A1:B3,{1,2;3,1})", 1, &["#VALUE!"]),
+        ("=CHOOSEROWS(Data!A1:B3,{9,#N/A})", 1, &["#VALUE!"]),
+        ("=CHOOSEROWS(Data!A1:B3,{TRUE})", 1, &["#VALUE!"]),
+        // The formula tells a million rows, but the failed list is one entry.
+        (
+            "=CHOOSEROWS(Data!A1:B3,IFERROR(SEQUENCE(1048576,1,NA()),1))",
+            2,
+            &["1", "10", "", ""],
+        ),
     ]);
 }
 

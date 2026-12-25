@@ -32,7 +32,6 @@ pub struct Dialect {
     pub quoted_break: QuotedBreak,
 }
 
-/// The file's first text after a separator line.
 #[derive(Clone, Copy, Debug)]
 pub struct Sample<'a> {
     pub text: &'a str,
@@ -56,7 +55,6 @@ impl Sample<'_> {
     }
 }
 
-/// Reads a whole text whose [`is_delimiter`](crate::is_delimiter) byte is known.
 pub fn read_text<S: RecordSink>(
     text: &str,
     delimiter: u8,

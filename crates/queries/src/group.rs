@@ -7,7 +7,6 @@ use crate::keys::{compare_keys, indexes, sorted_rows};
 use crate::plan::{Aggregate, AggregateOp, ColumnSpec, ColumnType, Diagnostic, Limits};
 use std::cmp::Ordering;
 
-/// The input column index of each aggregate; row counts have none.
 type SourceColumns = Vec<Option<u32>>;
 
 /// Null keys form one group. [`AggregateOp`](crate::AggregateOp) gives the null and error

@@ -1,6 +1,7 @@
 use sheetwrite_base::number_conversion::u32_from_usize;
 
 use crate::address::A1Reference;
+use crate::edits::plan::PlannedList;
 use crate::problem::{Problem, ProblemSeverity};
 use crate::record::{checked_list, choice, record};
 
@@ -51,6 +52,9 @@ record! {
         status: EditStatus = "status",
         /// Only after applying: whether anything changed.
         was_applied: Option<bool> = "wasApplied",
+        /// Only after a change was applied. It is made in the workbook, and a data
+        /// source or a file doesn't have it yet.
+        is_saved: Option<bool> = "saved",
         local_revision: u32 = "localRevision",
         effects: EditEffects = "effects",
         /// In the order of the edits. When there are too many, errors are kept
@@ -60,12 +64,19 @@ record! {
 }
 
 impl EditResult {
-    pub(super) fn new(
-        status: EditStatus,
-        local_revision: u32,
-        mut written_cells: Vec<A1Reference>,
-        mut problems: Vec<Problem>,
-    ) -> Self {
+    pub(super) fn new(list: PlannedList, local_revision: u32) -> Self {
+        let mut problems = list.problems;
+        // Nothing of a refused list is written.
+        let mut written_cells = if list.is_refused {
+            Vec::new()
+        } else {
+            list.written_cells
+        };
+        let status = match (list.is_refused, written_cells.is_empty()) {
+            (true, _) => EditStatus::Refused,
+            (false, true) => EditStatus::Unchanged,
+            (false, false) => EditStatus::Changed,
+        };
         if problems.len() > LISTED_MAX {
             problems.sort_by_key(|problem| problem.severity != ProblemSeverity::Error);
         }
@@ -78,6 +89,7 @@ impl EditResult {
         Self {
             status,
             was_applied: None,
+            is_saved: None,
             local_revision,
             effects: EditEffects {
                 written_cells: WrittenCells(written_cells),

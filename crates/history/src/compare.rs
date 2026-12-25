@@ -1,19 +1,15 @@
-//! Compare one cell of the earlier version with the same cell of the later
-//! version. Sources are compared, not calculated values: a formula whose
-//! result changed but whose source did not is not a change.
+//! Compares sources, not calculated values: a formula whose result changed but whose source did
+//! not is not a change.
 
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_document::BlockCell;
 
 /// The literal value, or whether the cell holds a literal or a formula, changed.
 pub(crate) const VALUE: u8 = 1;
-/// A formula source was added, removed or changed.
 pub(crate) const FORMULA: u8 = 2;
 /// The style changed, compared by content.
 pub(crate) const STYLE: u8 = 4;
-/// The cell had no value or formula before and has one now.
 pub(crate) const ADDED: u8 = 8;
-/// The cell had a value or formula before and has none now.
 pub(crate) const REMOVED: u8 = 16;
 
 /// Style IDs are local to each store; `table` maps them to content IDs that

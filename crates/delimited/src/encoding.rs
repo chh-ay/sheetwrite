@@ -54,7 +54,6 @@ pub(crate) struct Decoder {
     source: EncodingSource,
     held: Vec<u8>,
 
-    /// Waits for its low surrogate.
     high_surrogate: Option<u16>,
     converted: String,
 }
@@ -71,7 +70,6 @@ impl Decoder {
         }
     }
 
-    /// ASCII counts as UTF-8.
     pub(crate) const fn encoding(&self) -> (Encoding, EncodingSource) {
         let encoding = match self.phase {
             Phase::Start | Phase::Ascii => Encoding::Utf8,
