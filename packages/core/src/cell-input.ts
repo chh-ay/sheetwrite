@@ -171,7 +171,7 @@ export interface ParsedEntry {
 export function parseCellEntry(raw: string, numberFormat?: string, locale?: string): ParsedEntry {
   return (
     entry_without_reading(raw, numberFormat) ??
-    read_entry(raw, new TypedTexts(CellTexts.from([raw]), locale), 0)
+    read_entry(raw, new TypedTexts(CellTexts.from([raw]), locale, numberFormat), 0)
   );
 }
 

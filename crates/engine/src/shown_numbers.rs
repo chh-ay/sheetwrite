@@ -11,7 +11,7 @@ use crate::clock::ChosenClock;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::eval::number_format::{format_text, section_color};
 use crate::eval::number_locale::{NumberLocale, NumberLocales};
-use crate::eval::text_entry::{Conventions, Entry, EntryFormat, TypedInput};
+use crate::eval::text_entry::{percent_fraction, Conventions, Entry, EntryFormat, TypedInput};
 use crate::files::csv::{convert, convert_typed, ColumnType, Convert, FieldValue};
 
 /// What a typed text is, as `read_entries` numbers it.
@@ -26,7 +26,8 @@ mod entry_kind {
 /// More than there are kinds, so a kind and a format share one number.
 const ENTRY_KINDS: u32 = 8;
 
-fn read_entry(text: &str, conventions: &Conventions) -> (u32, f64, EntryFormat) {
+/// `has_format`: the cell has a number format, not General.
+fn read_entry(text: &str, has_format: bool, conventions: &Conventions) -> (u32, f64, EntryFormat) {
     match convert(text, Convert::LikeExcel, conventions) {
         FieldValue::Entry(entry) => (entry_kind::NUMBER, entry.number, entry.format),
         FieldValue::Boolean(value) => (entry_kind::BOOLEAN, f64::from(value), EntryFormat::General),
@@ -36,8 +37,9 @@ fn read_entry(text: &str, conventions: &Conventions) -> (u32, f64, EntryFormat) 
         }
         // A file's `+A1` is a formula. Excel keeps an entered one as text.
         FieldValue::Formula | FieldValue::Text => spaced_date(text, conventions)
-            .map_or((entry_kind::TEXT, 0.0, EntryFormat::General), |date| {
-                (entry_kind::NUMBER, date.number, date.format)
+            .or_else(|| percent_fraction(text, conventions).filter(|_| has_format))
+            .map_or((entry_kind::TEXT, 0.0, EntryFormat::General), |entry| {
+                (entry_kind::NUMBER, entry.number, entry.format)
             }),
     }
 }
@@ -125,18 +127,18 @@ pub struct NumberFormatter {
 }
 
 impl NumberFormatter {
-    /// What a typed text makes in a cell.
+    /// What a typed text makes in a cell. `cell_format` is `None` for General.
     pub(crate) fn typed_input(
         &self,
         text: &str,
-        is_text_cell: bool,
+        cell_format: Option<&str>,
         locale: &str,
     ) -> Option<TypedInput> {
         let as_text = |kept: &str| CellInput::Text(Cow::Owned(kept.to_owned()));
         let trimmed = text.trim();
         let input = if trimmed.is_empty() {
             CellInput::Blank
-        } else if is_text_cell {
+        } else if cell_format == Some("@") {
             as_text(text)
         } else if text.starts_with('\'') {
             as_text(&trimmed[1..])
@@ -144,7 +146,7 @@ impl NumberFormatter {
             CellInput::Formula(Cow::Owned(trimmed.to_owned()))
         } else {
             let conventions = &self.locales.get(locale)?.conventions();
-            let (kind, number, format) = read_entry(text, conventions);
+            let (kind, number, format) = read_entry(text, cell_format.is_some(), conventions);
             match kind {
                 entry_kind::NUMBER => {
                     return Some((CellInput::Number(number), format.code(conventions)));
@@ -176,9 +178,9 @@ impl NumberFormatter {
         format_text(text, code)
     }
 
-    /// Reads texts as Excel reads them when they are typed into cells, in the
-    /// signs and the date order of `locale`. They are parts of `text`: `spans`
-    /// has where each starts and ends, in order, counted in UTF-16 units.
+    /// Reads texts as Excel reads them when they are typed into cells with the format
+    /// `cells`, whose locale gives the signs and the date order. They are parts of
+    /// `text`: `spans` has where each starts and ends, in order, in UTF-16 units.
     ///
     /// Two numbers for each text. The first is its kind (0 text, 1 number,
     /// 2 boolean, 3 error, 4 formula) plus 8 times the place of its format in
@@ -189,12 +191,13 @@ impl NumberFormatter {
         &self,
         text: &str,
         spans: &[u32],
-        locale: &str,
+        cells: &NumberFormat<'_>,
         _clock: ChosenClock,
     ) -> Option<Vec<f64>> {
-        let conventions = self.locales.get(locale)?.conventions();
+        let conventions = self.locales.get(cells.locale)?.conventions();
+        let has_format = !cells.is_general();
         Some(read_spans(text, spans, |entry| {
-            let (kind, number, format) = read_entry(entry, &conventions);
+            let (kind, number, format) = read_entry(entry, has_format, &conventions);
             (kind + ENTRY_KINDS * format.index(), number)
         }))
     }

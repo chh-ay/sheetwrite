@@ -335,6 +335,18 @@ pub(crate) fn read_entry(text: &str, conventions: &Conventions) -> Option<Entry>
         .or_else(|| read_any(text, conventions))
 }
 
+/// `1/2%`, a fraction without a whole number. Excel reads it only in a cell that has a number
+/// format; in any other cell, and in a file, it stays text.
+pub(crate) fn percent_fraction(text: &str, conventions: &Conventions) -> Option<Entry> {
+    let number = conventions.us_number(text.trim_matches(' '))?;
+    if !number.ends_with('%') || !number.contains('/') {
+        return None;
+    }
+
+    let (sign, fraction) = number.split_at(usize::from(number.starts_with(['+', '-'])));
+    dressed_number(&format!("{sign}0 {fraction}"))
+}
+
 /// [`read_entry`] of a text in any form.
 fn read_any(text: &str, conventions: &Conventions) -> Option<Entry> {
     let trimmed = text.trim_matches(' ');
@@ -360,11 +372,6 @@ fn read_any(text: &str, conventions: &Conventions) -> Option<Entry> {
 
         if let Some(entry) = dressed_number(&number) {
             return Some(entry);
-        }
-
-        // Without the sign it is a date, and a date has none.
-        if number.ends_with('%') && number.starts_with(|first: char| first.is_ascii_digit()) {
-            return dressed_number(&format!("0 {number}"));
         }
     }
 

@@ -51,6 +51,7 @@ const TYPED: readonly TypedCell[] = [
   { keys: "-7", editor: "-7%", stored: -0.07 },
   { keys: "7%", editor: "7%", stored: 0.07 },
   { keys: "1/2", editor: "1/2%", stored: 0.005 },
+  { keys: "-1/2", editor: "-1/2%", stored: -0.005 },
   { keys: "7,5", editor: "7,5%", stored: 0.075, locale: "de-DE" },
   { keys: ".5", editor: ".5", stored: 0.5 },
   { keys: "(7)", editor: "(7)", stored: -7 },
