@@ -490,28 +490,28 @@ impl LookupArg {
     }
 }
 
-/// A `VLOOKUP` or `HLOOKUP` call with its key and table read.
-struct TableLookup {
+/// A `VLOOKUP` or `HLOOKUP` call whose key was found.
+struct TableLookup<N> {
     /// The part of the table that holds the keys.
     part: ListPart,
-    key: Value,
     table: LookupArg,
-    is_plain_value: bool,
+    number: N,
+    /// The key's row or column.
+    found: usize,
 }
 
-impl TableLookup {
-    /// The value in the 1-based column or row `number`, beside the key in the
-    /// `found` row or column.
-    fn value(&self, store: &CellStore, number: i32, found: usize) -> Result<Value, FormulaError> {
+impl<N> TableLookup<N> {
+    /// The value in the 1-based column or row `number`, beside the key.
+    fn value(&self, store: &CellStore, number: i32) -> Result<Value, FormulaError> {
         let index = usize::try_from(number)
             .ok()
             .and_then(|position| position.checked_sub(1))
             .ok_or(FormulaError::Value)?;
 
         let cell = if self.part == ListPart::FirstColumn {
-            self.table.cell(store, found, index)
+            self.table.cell(store, self.found, index)
         } else {
-            self.table.cell(store, index, found)
+            self.table.cell(store, index, self.found)
         };
         cell.ok_or(FormulaError::Ref)
     }
@@ -613,10 +613,16 @@ impl CellStore {
                     return Err(FormulaError::Value);
                 }
 
-                let lookup = self.table_lookup(func, arguments, at, pass)?;
-                let number = position_from(&scalar(&arguments[2], pass))?;
-                let found = self.search_table(&lookup, arguments.get(3), at, pass)?;
-                lookup.value(self, number, found)
+                let call = LiftedCall {
+                    func,
+                    args: arguments,
+                    sheet,
+                    depth,
+                };
+                let lookup = self.table_lookup(call, pass, |inner| {
+                    position_from(&scalar(&arguments[2], inner))
+                })?;
+                lookup.value(self, lookup.number)
             }
             Func::XLookup => {
                 let found = self.xlookup_position(arguments, at, pass)?;
@@ -637,14 +643,22 @@ impl CellStore {
         }
     }
 
-    /// The key and the table of a `VLOOKUP` or `HLOOKUP` call.
-    fn table_lookup(
+    /// Searches the table of a `VLOOKUP` or `HLOOKUP` call; `#N/A` when it lacks
+    /// the key. Excel reads the number after the table and before the last
+    /// argument.
+    fn table_lookup<N>(
         &self,
-        func: Func,
-        arguments: &[Ast],
-        at: EvalAt,
+        call: LiftedCall<'_>,
         pass: &mut EvalPass<'_>,
-    ) -> Result<TableLookup, FormulaError> {
+        read_number: impl FnOnce(&mut EvalPass<'_>) -> Result<N, FormulaError>,
+    ) -> Result<TableLookup<N>, FormulaError> {
+        let LiftedCall {
+            func,
+            args: arguments,
+            sheet,
+            depth,
+        } = call;
+        let at = EvalAt::new(sheet, depth);
         let part = if func == Func::VLookup {
             ListPart::FirstColumn
         } else {
@@ -653,47 +667,33 @@ impl CellStore {
         let key = classic_key(self.eval_ast(&arguments[0], at.sheet, pass, at.depth + 1))?;
         let table = self.lookup_arg(&arguments[1], at.deeper(), part, pass)?;
         let is_plain_value = table.is_plain_value()?;
-
-        Ok(TableLookup {
-            part,
-            key,
-            table,
-            is_plain_value,
-        })
-    }
-
-    /// The row where `VLOOKUP`, or the column where `HLOOKUP`, finds its key;
-    /// `#N/A` when it finds none.
-    fn search_table(
-        &self,
-        lookup: &TableLookup,
-        sorted: Option<&Ast>,
-        at: EvalAt,
-        pass: &mut EvalPass<'_>,
-    ) -> Result<usize, FormulaError> {
-        let is_sorted = match sorted {
+        let number = read_number(pass)?;
+        let is_sorted = match arguments.get(3) {
             Some(argument) => {
                 bool_from_value(&self.eval_ast(argument, at.sheet, pass, at.depth + 1))?
             }
             None => true,
         };
-        if lookup.is_plain_value {
+        if is_plain_value {
             return Err(FormulaError::Na);
         }
 
-        let key = &lookup.key;
         let search = if is_sorted {
             Search::LastNotAbove
         } else {
-            Search::exact_or_wildcard(key)
+            Search::exact_or_wildcard(&key)
         };
-        self.search_lookup_arg(
-            &lookup.table,
-            lookup.part,
-            LookupQuery { key, search },
-            pass,
-        )?
-        .ok_or(FormulaError::Na)
+        let query = LookupQuery { key: &key, search };
+        let found = self
+            .search_lookup_arg(&table, part, query, pass)?
+            .ok_or(FormulaError::Na)?;
+
+        Ok(TableLookup {
+            part,
+            table,
+            number,
+            found,
+        })
     }
 
     /// `VLOOKUP` or `HLOOKUP` of one key with an array of column or row
@@ -709,15 +709,13 @@ impl CellStore {
             return Err(FormulaError::Value);
         }
 
-        let at = EvalAt::new(call.sheet, call.depth);
-        let lookup = self.table_lookup(call.func, call.args, at, pass)?;
-        let found = self.search_table(&lookup, call.args.get(3), at, pass)?;
+        let lookup = self.table_lookup(call, pass, |_| Ok(()))?;
         let values = numbers
             .written_out()
             .into_iter()
             .map(|number| {
                 let whole = position_from(&number).ok().ok_or(FormulaError::Ref)?;
-                lookup.value(self, whole, found)
+                lookup.value(self, whole)
             })
             .collect::<Result<Vec<_>, _>>()?;
 
@@ -964,11 +962,14 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
     ) -> Result<LookupArg, FormulaError> {
         let EvalAt { depth, .. } = at;
-        let evaluated = if matches!(ast, Ast::Lambda(_)) {
+        let direct = range_from_ast(ast, self.name_scope(at.sheet));
+        let evaluated = match direct {
+            Some(range) if depth < FORMULA_RECURSION_LIMIT => {
+                Argument::Reference(Reference::Range(range))
+            }
             // A LAMBDA that isn't called holds nothing to find.
-            Argument::Value(Value::Blank)
-        } else {
-            self.eval_argument(ast, at.deeper(), pass)
+            _ if matches!(ast, Ast::Lambda(_)) => Argument::Value(Value::Blank),
+            _ => self.eval_argument(ast, at.deeper(), pass),
         };
         let reference = if let Argument::Reference(Reference::Range(range)) = evaluated {
             Some(range)
