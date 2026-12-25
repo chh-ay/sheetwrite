@@ -322,15 +322,15 @@ impl<'a> Cells<'a> {
         };
 
         let in_block = |block: &Block| match block {
-            Block::Columns(columns) => columns.as_slice().iter().map(&of_column).sum(),
+            Block::Columns(columns) => columns.iter().map(&of_column).sum(),
             Block::Empty => 0,
         };
         let in_tail = |tail: &Tail| match &tail.row {
             TailRow::Same(values) => of_values(values),
             TailRow::Empty | TailRow::Counting(_) => 0,
         };
-        long.blocks.as_slice().iter().map(in_block).sum::<usize>()
-            + long.tails.as_slice().iter().map(in_tail).sum::<usize>()
+        long.blocks.iter().map(in_block).sum::<usize>()
+            + long.tails.iter().map(in_tail).sum::<usize>()
     }
 
     /// This array without blocks, when it is short.

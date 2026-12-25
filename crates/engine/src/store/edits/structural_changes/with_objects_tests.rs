@@ -60,9 +60,10 @@ fn without_table(id: &str) -> Change {
     Change::Document(removed.into())
 }
 
-/// The first table onto the second one.
-fn cut_onto_the_other() -> Change {
-    let cut = Cut::new(Area::new(at(1, 0), at(4, 1)), at(1, 3)).unwrap();
+/// Four rows of two columns onto the second table. The first one begins in column 0.
+fn cut_onto_the_other(first_column: usize) -> Change {
+    let source = Area::new(at(1, first_column), at(4, first_column + 1));
+    let cut = Cut::new(source, at(1, 3)).unwrap();
     Change::Shift {
         sheet: SheetId::new("s1").unwrap(),
         shift: Shift::Cut(cut),
@@ -75,7 +76,9 @@ fn edits_that_move_objects_are_undone_redone_and_taken_back_whole() {
     let across_frozen_lines = LineMove::new(merged_rows, 11).unwrap();
     for edit in [
         vec![move_row(11, 3)],
-        vec![cut_onto_the_other(), without_table("t2")],
+        vec![cut_onto_the_other(0), without_table("t2")],
+        // Half of the first table. The cut back needs the objects behind it.
+        vec![cut_onto_the_other(1), without_table("t2")],
         vec![shift_on("s1", LineShift::Move(across_frozen_lines))],
     ] {
         let mut store = two_tables();

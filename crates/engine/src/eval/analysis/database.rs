@@ -489,6 +489,7 @@ impl DatabaseTally {
                 self.mean += delta / self.count as f64;
                 self.squared_deviations += delta * (number - self.mean);
             }
+            // `add` returns before it reaches here for these.
             Function::DCOUNT | Function::DCOUNTA | Function::DGET => {}
         }
     }
