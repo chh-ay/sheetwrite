@@ -122,6 +122,7 @@ pub const fn flush_subnormal(number: f64) -> f64 {
     }
 }
 
+/// The divisor must not be zero.
 #[inline(always)]
 #[must_use]
 pub const fn div_floor(dividend: usize, divisor: usize) -> usize {
@@ -129,6 +130,7 @@ pub const fn div_floor(dividend: usize, divisor: usize) -> usize {
     dividend.div_euclid(divisor)
 }
 
+/// The divisor must not be zero.
 #[inline(always)]
 #[must_use]
 pub const fn rem_floor(dividend: usize, divisor: usize) -> usize {

@@ -82,6 +82,7 @@ impl Column {
         }
     }
 
+    /// The identity that plans use: renaming never changes it.
     #[must_use]
     pub fn id(&self) -> &str {
         &self.spec.id

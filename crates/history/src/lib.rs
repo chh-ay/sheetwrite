@@ -278,6 +278,7 @@ impl DiffKernel {
             self.page.author.push(NONE);
         }
 
+        // One sweep over the log for all changes, not one per change: the log can be long.
         let page = &mut self.page;
         sheet.touches.last_authors(
             &page.row[run_start..],

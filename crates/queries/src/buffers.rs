@@ -81,6 +81,7 @@ impl Bits {
 
     pub(crate) fn push(&mut self, value: bool) -> Result<(), Diagnostic> {
         if self.len.is_multiple_of(BITS_PER_BYTE) {
+            // Cleared, so unused high bits never become valid rows.
             self.bytes.push(0);
         }
 
