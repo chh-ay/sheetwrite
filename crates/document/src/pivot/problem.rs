@@ -1,76 +1,24 @@
 use super::{
-    Pivot, PivotField, PivotFieldId, PivotFieldSource, PivotFieldSummary, PivotShownAs,
-    PivotSource, PivotValueIndex, PivotValueSource,
+    Pivot, PivotAxis, PivotField, PivotFieldFilter, PivotFieldId, PivotFieldSource,
+    PivotFieldSummary, PivotShownAs, PivotSource, PivotValueId, PivotValueSource,
 };
-use crate::sheet_area::SheetArea;
-use crate::sorted_positions::sorted_positions;
+use crate::repeats::first_repeat;
 
 /// Why a pivot can't be shown as it is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PivotProblem {
-    FieldIdTaken(PivotFieldId),
     FieldNotFound(PivotFieldId),
-    /// A field groups the rows or the columns, once.
+    /// A field stands on one axis, once.
     FieldPlacedTwice(PivotFieldId),
     /// Only a column can be grouped, and a calculated field only be a value.
     WrongKindOfField(PivotFieldId),
     /// The field reads another kind of source than the pivot does, or a column
-    /// past its end.
+    /// outside it.
     ColumnNotInSource(PivotFieldId),
-    ValueNotFound(PivotValueIndex),
+    ValueNotFound(PivotValueId),
     MeasureWithoutModel,
     /// The last date is before the first one.
     DatesReversed(PivotFieldId),
-}
-
-/// The fields, and their positions in the order of the ids.
-struct FieldsById<'p> {
-    fields: &'p [PivotField],
-    positions: Vec<usize>,
-}
-
-impl<'p> FieldsById<'p> {
-    fn new(fields: &'p [PivotField]) -> Self {
-        let by_id = |one: usize, other: usize| fields[one].id.cmp(&fields[other].id);
-
-        Self {
-            fields,
-            positions: sorted_positions(fields.len(), &by_id),
-        }
-    }
-
-    /// The position of the field in the pivot.
-    fn position(&self, id: PivotFieldId) -> Result<usize, PivotProblem> {
-        let found = self
-            .positions
-            .binary_search_by(|&position| self.fields[position].id.cmp(&id));
-        let Ok(index) = found else {
-            return Err(PivotProblem::FieldNotFound(id));
-        };
-
-        Ok(self.positions[index])
-    }
-
-    fn find(&self, id: PivotFieldId) -> Result<&'p PivotField, PivotProblem> {
-        Ok(&self.fields[self.position(id)?])
-    }
-
-    fn check_groups(&self, id: PivotFieldId) -> Result<(), PivotProblem> {
-        if self.find(id)?.source.is_calculated() {
-            return Err(PivotProblem::WrongKindOfField(id));
-        }
-
-        Ok(())
-    }
-
-    fn repeated_id(&self) -> Option<PivotFieldId> {
-        let ids = self
-            .positions
-            .iter()
-            .map(|&position| self.fields[position].id);
-        let mut pairs = ids.clone().zip(ids.skip(1));
-        pairs.find(|(one, next)| one == next).map(|(id, _)| id)
-    }
 }
 
 impl Pivot {
@@ -79,87 +27,102 @@ impl Pivot {
     }
 
     fn check(&self) -> Result<(), PivotProblem> {
-        let by_id = FieldsById::new(self.fields.as_slice());
-        if let Some(id) = by_id.repeated_id() {
-            return Err(PivotProblem::FieldIdTaken(id));
-        }
-
         for field in self.fields.as_slice() {
-            self.check_field(field, &by_id)?;
+            self.check_field(field)?;
         }
 
-        self.check_axes(&by_id)?;
-        self.check_values(&by_id)
+        for filter in self.filters.as_slice() {
+            self.check_filter(filter)?;
+        }
+
+        self.check_axes()?;
+        self.check_values()
     }
 
-    fn check_field(&self, field: &PivotField, by_id: &FieldsById<'_>) -> Result<(), PivotProblem> {
-        if !self.source.has_column_of(&field.source) {
-            return Err(PivotProblem::ColumnNotInSource(field.id));
-        }
-
-        if let PivotFieldSource::Group(group) = &field.source {
-            let grouped = by_id.find(group.field_id)?;
-            if !grouped.source.is_a_column() {
-                return Err(PivotProblem::WrongKindOfField(group.field_id));
-            }
-        }
-
-        if field
-            .kept_dates
-            .as_ref()
-            .is_some_and(|dates| dates.first > dates.last)
-        {
-            return Err(PivotProblem::DatesReversed(field.id));
-        }
-
-        let filtered_by = field.value_filter.as_ref().map(|filter| filter.value_index);
-        let sorted_by = field.sort.as_ref().and_then(|sort| sort.by_value.as_ref());
-        let named_values = [filtered_by, sorted_by.map(|by_value| by_value.value_index)];
-        let value_count = self.values.as_slice().len();
-        let missing = named_values
-            .into_iter()
-            .flatten()
-            .find(|index| usize::from(index.get()) >= value_count);
-
-        missing.map_or(Ok(()), |index| Err(PivotProblem::ValueNotFound(index)))
+    fn find(&self, id: &PivotFieldId) -> Result<&PivotField, PivotProblem> {
+        let found = self.fields.get(id);
+        found.ok_or_else(|| PivotProblem::FieldNotFound(id.clone()))
     }
 
-    fn check_axes(&self, by_id: &FieldsById<'_>) -> Result<(), PivotProblem> {
-        let mut is_placed = vec![false; by_id.fields.len()];
-        for &field_id in self.rows.as_slice().iter().chain(self.columns.as_slice()) {
-            by_id.check_groups(field_id)?;
-
-            let position = by_id.position(field_id)?;
-            if is_placed[position] {
-                return Err(PivotProblem::FieldPlacedTwice(field_id));
-            }
-
-            is_placed[position] = true;
+    fn check_groups(&self, id: &PivotFieldId) -> Result<(), PivotProblem> {
+        if self.find(id)?.source.is_calculated() {
+            return Err(PivotProblem::WrongKindOfField(id.clone()));
         }
 
         Ok(())
     }
 
-    fn check_values(&self, by_id: &FieldsById<'_>) -> Result<(), PivotProblem> {
+    fn check_value(&self, id: &PivotValueId) -> Result<(), PivotProblem> {
+        let mut values = self.values.as_slice().iter();
+        if values.any(|value| value.id == *id) {
+            return Ok(());
+        }
+
+        Err(PivotProblem::ValueNotFound(id.clone()))
+    }
+
+    fn check_field(&self, field: &PivotField) -> Result<(), PivotProblem> {
+        if !self.source.has_column_of(&field.source) {
+            return Err(PivotProblem::ColumnNotInSource(field.id.clone()));
+        }
+
+        if let PivotFieldSource::Group(group) = &field.source {
+            if !self.find(&group.field_id)?.source.is_a_column() {
+                return Err(PivotProblem::WrongKindOfField(group.field_id.clone()));
+            }
+        }
+
+        let sorted_by = field.sort.as_ref().and_then(|sort| sort.by_value.as_ref());
+        sorted_by.map_or(Ok(()), |by_value| self.check_value(&by_value.value_id))
+    }
+
+    fn check_filter(&self, filter: &PivotFieldFilter) -> Result<(), PivotProblem> {
+        self.check_groups(&filter.field_id)?;
+
+        let dates = filter.kept_dates.as_ref();
+        if dates.is_some_and(|dates| dates.first > dates.last) {
+            return Err(PivotProblem::DatesReversed(filter.field_id.clone()));
+        }
+
+        let by_value = filter.by_value.as_ref();
+        by_value.map_or(Ok(()), |by_value| self.check_value(&by_value.value_id))
+    }
+
+    fn check_axes(&self) -> Result<(), PivotProblem> {
+        let axes = [
+            &self.axes.report_filters,
+            &self.axes.rows,
+            &self.axes.columns,
+        ];
+        let placed: Vec<_> = axes.into_iter().flat_map(PivotAxis::as_slice).collect();
+        for id in &placed {
+            self.check_groups(id)?;
+        }
+
+        let repeat = first_repeat(placed.len(), &|one, other| placed[one].cmp(placed[other]));
+        repeat.map_or(Ok(()), |(_, again)| {
+            Err(PivotProblem::FieldPlacedTwice(placed[again].clone()))
+        })
+    }
+
+    fn check_values(&self) -> Result<(), PivotProblem> {
         for value in self.values.as_slice() {
             match &value.source {
-                PivotValueSource::Field(summary) => check_summary(by_id, summary)?,
+                PivotValueSource::Field(summary) => self.check_summary(summary)?,
                 PivotValueSource::Measure(_) => self.source.check_measure()?,
             }
         }
 
         Ok(())
     }
-}
 
-fn check_summary(by_id: &FieldsById<'_>, summary: &PivotFieldSummary) -> Result<(), PivotProblem> {
-    by_id.find(summary.field_id)?;
+    fn check_summary(&self, summary: &PivotFieldSummary) -> Result<(), PivotProblem> {
+        self.find(&summary.field_id)?;
 
-    let base_field_id = summary
-        .shown_as
-        .as_ref()
-        .and_then(PivotShownAs::base_field_id);
-    base_field_id.map_or(Ok(()), |id| by_id.check_groups(id))
+        let shown_as = summary.shown_as.as_ref();
+        let base_field_id = shown_as.and_then(PivotShownAs::base_field_id);
+        base_field_id.map_or(Ok(()), |id| self.check_groups(id))
+    }
 }
 
 impl PivotSource {
@@ -172,11 +135,8 @@ impl PivotSource {
 
     fn has_column_of(&self, field: &PivotFieldSource) -> bool {
         match field {
-            PivotFieldSource::CellsColumn(offset) => match self {
-                Self::Cells(SheetArea { area, .. }) => {
-                    let width = area.last().col.index() - area.first().col.index() + 1;
-                    u32::from(offset.get()) < width
-                }
+            PivotFieldSource::CellsColumn(column) => match self {
+                Self::Cells(cells) => column.is_in(cells),
                 Self::Broken(_) => true,
                 Self::Table(_) | Self::Model(_) => false,
             },

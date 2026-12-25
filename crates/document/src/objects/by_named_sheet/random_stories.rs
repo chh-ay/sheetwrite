@@ -137,12 +137,12 @@ fn on_demand_fields(random: &mut Random, object_type: &str) -> String {
         "slicer" => {
             let first = random.under(4);
             format!(
-                r#""name":"{name}","anchor":{{"fixed":{{"fromLeftInEmu":0,"fromTopInEmu":0,"size":{{"widthInEmu":1,"heightInEmu":1}}}}}},"connections":[{{"pivotId":"o{first}","fieldId":0}},{{"pivotId":"o{}","fieldId":0}}]"#,
+                r#""name":"{name}","anchor":{{"fixed":{{"fromLeftInEmu":0,"fromTopInEmu":0,"size":{{"widthInEmu":1,"heightInEmu":1}}}}}},"layer":0,"connections":[{{"pivotId":"o{first}","fieldId":"f1"}},{{"pivotId":"o{}","fieldId":"f1"}}]"#,
                 first + 1
             )
         }
         "pivot" => format!(
-            r#""name":"P","source":{{"tableId":"{table}"}},"startCell":{{"sheetId":"s1","cell":"A1"}},"fields":[],"rows":[],"columns":[],"values":[]"#
+            r#""name":"P","source":{{"tableId":"{table}"}},"startCell":{{"sheetId":"s1","cell":"A1"}},"fields":[],"filters":[],"axes":{{"reportFilters":[],"rows":[],"columns":[]}},"values":[]"#
         ),
         "measure" => format!(r#""name":"{name}","tableId":"{table}","formula":"=1""#),
         "calculatedColumn" => {

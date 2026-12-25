@@ -4,6 +4,7 @@
 use crate::anchor::Anchor;
 use crate::emu::Emu;
 use crate::ids::{ObjectId, ObjectScope};
+use crate::layer::Layer;
 use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
 use crate::pivot::PivotFieldId;
 use crate::record::{checked_list, choice, record, whole_number};
@@ -53,6 +54,7 @@ record! {
         caption: Option<ShortText> = "caption",
         hides_header: bool = "hidesHeader",
         anchor: Anchor = "anchor",
+        layer: Layer = "layer",
         connections: SlicerConnections = "connections",
         /// `None` is 1.
         column_count: Option<SlicerColumnCount> = "columnCount",
@@ -89,6 +91,7 @@ record! {
         hides_level: bool = "hidesLevel",
         hides_scrollbar: bool = "hidesScrollbar",
         anchor: Anchor = "anchor",
+        layer: Layer = "layer",
         connections: SlicerConnections = "connections",
         /// `None` is months.
         level: Option<TimelineLevel> = "level",

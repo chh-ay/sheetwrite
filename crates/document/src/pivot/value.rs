@@ -1,16 +1,18 @@
 use super::field::PivotFieldId;
 use super::PivotCaption;
 use crate::chosen::Chosen;
+use crate::column_id::is_a_name;
 use crate::ids::ObjectId;
-use crate::record::{checked_list, choice, one_of, record, whole_number};
+use crate::record::{checked_list, checked_text, choice, one_of, record};
+use crate::repeats::first_repeat;
 use crate::scalar_value::ScalarValue;
 use crate::style::FormatCode;
 
 const VALUE_COUNT_MAX: usize = 256;
 
-whole_number! {
-    /// Which of the values of the pivot, from 0.
-    PivotValueIndex(u8), 0..=255
+checked_text! {
+    /// Its own in the pivot. It stays when values are added, moved or removed.
+    PivotValueId: is_a_name
 }
 
 choice! {
@@ -75,7 +77,7 @@ one_of! {
 }
 
 impl PivotShownAs {
-    pub(super) const fn base_field_id(&self) -> Option<PivotFieldId> {
+    pub(super) const fn base_field_id(&self) -> Option<&PivotFieldId> {
         match self {
             Self::PercentOfGrandTotal(_)
             | Self::PercentOfColumnTotal(_)
@@ -87,10 +89,10 @@ impl PivotShownAs {
             | Self::RunningTotal(field_id)
             | Self::PercentRunningTotal(field_id)
             | Self::RankFromSmallest(field_id)
-            | Self::RankFromLargest(field_id) => Some(*field_id),
+            | Self::RankFromLargest(field_id) => Some(field_id),
             Self::PercentOf(base)
             | Self::DifferenceFrom(base)
-            | Self::PercentDifferenceFrom(base) => Some(base.field_id),
+            | Self::PercentDifferenceFrom(base) => Some(&base.field_id),
         }
     }
 }
@@ -114,6 +116,7 @@ one_of! {
 
 record! {
     PivotValue {
+        id: PivotValueId = "id",
         source: PivotValueSource = "source",
         /// `None` is Excel's own, such as "Sum of Net".
         caption: Option<PivotCaption> = "caption",
@@ -123,5 +126,7 @@ record! {
 
 checked_list! {
     /// In the order they are shown.
-    PivotValues of PivotValue, up to VALUE_COUNT_MAX
+    PivotValues of PivotValue, up to VALUE_COUNT_MAX, if |values: &[PivotValue]| {
+        first_repeat(values.len(), &|one, other| values[one].id.cmp(&values[other].id)).is_none()
+    }
 }

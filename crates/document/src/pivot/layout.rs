@@ -1,5 +1,5 @@
 use super::field::PivotItems;
-use super::value::PivotValueIndex;
+use super::value::PivotValueId;
 use super::PivotCaption;
 use crate::record::{checked_text, choice, record, whole_number};
 use crate::text_rules::is_within;
@@ -51,7 +51,7 @@ record! {
 
 record! {
     PivotValueSort {
-        value_index: PivotValueIndex = "valueIndex",
+        value_id: PivotValueId = "valueId",
         /// The item of the other axis whose values count, outermost first.
         /// `None` is the grand total.
         other_axis_item: Option<PivotItems> = "otherAxisItem",
@@ -85,39 +85,4 @@ whole_number! {
 whole_number! {
     /// Among the fields of its axis, 0 is outermost.
     PivotAxisPosition(u16), 0..=256
-}
-
-record! {
-    /// How the pivot is laid out. What Excel has switched on is named by what
-    /// switching it off does.
-    PivotLayout {
-        /// `None` is compact.
-        form: Option<PivotForm> = "form",
-        /// `None` shows them where the form does.
-        subtotals: Option<PivotSubtotals> = "subtotals",
-        repeats_labels: bool = "repeatsLabels",
-        has_blank_line_after_items: bool = "blankLineAfterItems",
-        /// `None` is 1.
-        indent: Option<PivotIndent> = "indent",
-        /// Each value has its own row in place of its own column.
-        has_values_on_rows: bool = "valuesOnRows",
-        /// `None` is innermost.
-        values_position: Option<PivotAxisPosition> = "valuesPosition",
-        hides_grand_total_row: bool = "hidesGrandTotalRow",
-        hides_grand_total_column: bool = "hidesGrandTotalColumn",
-        hides_field_headers: bool = "hidesFieldHeaders",
-        hides_expand_buttons: bool = "hidesExpandButtons",
-        row_header: Option<PivotOwnText> = "rowHeader",
-        column_header: Option<PivotOwnText> = "columnHeader",
-        /// In place of a value that has no data.
-        empty_text: Option<PivotOwnText> = "emptyText",
-        /// In place of an error.
-        error_text: Option<PivotOwnText> = "errorText",
-        /// Otherwise a refresh fits them to their content.
-        keeps_column_widths: bool = "keepsColumnWidths",
-        /// Otherwise a refresh keeps the formats that cells were given.
-        resets_formats: bool = "resetsFormats",
-        /// Otherwise a double click on a value lists the rows behind it.
-        hides_details: bool = "hidesDetails",
-    }
 }

@@ -1,31 +1,44 @@
 use std::rc::Rc;
 
-use super::filter::{PivotDateSpan, PivotLabelFilter, PivotValueFilter};
+use sheetwrite_base::Col;
+
 use super::group::PivotGroup;
 use super::layout::{PivotFieldLayout, PivotSort};
 use super::PivotCaption;
 use crate::chosen::Chosen;
-use crate::column_id::ColumnId;
+use crate::column_id::{is_a_name, ColumnId};
 use crate::data_model::ModelColumn;
 use crate::formula::Formula;
-use crate::record::{
-    checked_list, checked_text, one_of, record, whole_number, write_list, Input, Record,
-};
+use crate::ids::SheetId;
+use crate::record::{by_id, checked_list, checked_text, one_of, record, write_list, Input, Record};
 use crate::scalar_value::ScalarValue;
+use crate::sheet_area::SheetArea;
 use crate::text_rules::is_within;
 
-const FIELD_COUNT_MAX: usize = 1_024;
+pub(super) const FIELD_COUNT_MAX: usize = 1_024;
 const ITEM_COUNT_MAX: usize = 10_000;
 
-whole_number! {
-    /// Its own in the pivot. It stays when the columns of the source move.
-    #[derive(PartialOrd, Ord)]
-    PivotFieldId(u16), 0..=65_535
+checked_text! {
+    /// Its own in the pivot. It stays when the columns of the source move. Two people who
+    /// each add a field give them different ids.
+    PivotFieldId: is_a_name
 }
 
-whole_number! {
-    /// How many columns after the first one of the source.
-    ColumnOffset(u16), 0..=16_383
+record! {
+    /// It names the column itself, so it reads the same one when somebody else gives the
+    /// pivot another source at the same moment.
+    PivotSheetColumn {
+        sheet_id: SheetId = "sheetId",
+        column: Col = "column",
+    }
+}
+
+impl PivotSheetColumn {
+    pub(super) fn is_in(&self, cells: &SheetArea) -> bool {
+        let (first, last) = (cells.area.first(), cells.area.last());
+        self.sheet_id == cells.sheet_id
+            && (first.col.index()..=last.col.index()).contains(&self.column.index())
+    }
 }
 
 /// Blank, `FALSE`, 0 and an empty text are one item, and so are texts that
@@ -76,7 +89,7 @@ one_of! {
     /// Where the values of a field come from.
     PivotFieldSource {
         /// Of a pivot that reads cells.
-        CellsColumn(ColumnOffset) = "columnOffset",
+        CellsColumn(PivotSheetColumn) = "sheetColumn",
         /// Of a pivot that reads a table.
         TableColumn(ColumnId) = "columnId",
         /// Of a pivot that reads the data model.
@@ -120,18 +133,13 @@ one_of! {
 }
 
 record! {
-    /// What the pivot knows of one field, wherever it shows it.
+    /// What the pivot knows of one field, wherever it shows it. Its filters are in
+    /// [`super::PivotFilters`].
     PivotField {
         id: PivotFieldId = "id",
         source: PivotFieldSource = "source",
         /// `None` shows the name of the column or group.
         caption: Option<PivotCaption> = "caption",
-        /// Rows of the source with another value don't count.
-        kept_items: Option<PivotItems> = "keptItems",
-        /// Rows of the source with another date, or none, don't count.
-        kept_dates: Option<PivotDateSpan> = "keptDates",
-        label_filter: Option<PivotLabelFilter> = "labelFilter",
-        value_filter: Option<PivotValueFilter> = "valueFilter",
         /// `None` sorts by label, ascending.
         sort: Option<PivotSort> = "sort",
         /// The order made by hand. Items that aren't in it follow by label, and
@@ -143,8 +151,9 @@ record! {
     }
 }
 
-checked_list! {
-    PivotFields of PivotField, up to FIELD_COUNT_MAX
+by_id! {
+    PivotFields of PivotField, by id: PivotFieldId, up to FIELD_COUNT_MAX,
+    changed by PivotFieldChange in PivotFieldsPatch
 }
 
 impl PivotFields {

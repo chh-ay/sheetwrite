@@ -108,15 +108,21 @@ fn query(name: &str, sheet_id: SheetId, start: CellPos) -> DocumentObject {
 }
 
 pub(super) fn pivot(name: &str, cells: &SheetArea, start: &SheetCell) -> DocumentObject {
-    let column_count = cells.area.last().col.index() - cells.area.first().col.index() + 1;
-    let fields: Vec<_> = (0..column_count)
-        .map(|offset| format!(r#"{{"id":{offset},"source":{{"columnOffset":{offset}}}}}"#))
+    let (first, last) = (cells.area.first().col, cells.area.last().col);
+    let fields: Vec<_> = (first.index()..=last.index())
+        .map(|index| {
+            let sheet_id = to_json(&cells.sheet_id);
+            let column = to_json(&Col::new(index).unwrap());
+            let source = format!(r#"{{"sheetId":{sheet_id},"column":{column}}}"#);
+            format!(r#"{{"id":{column},"source":{{"sheetColumn":{source}}}}}"#)
+        })
         .collect();
     let json = format!(
-        r#"{{"id":"{name}","name":"P","source":{{"cells":{}}},"startCell":{},"fields":[{}],"rows":[0],"columns":[],"values":[]}}"#,
+        r#"{{"id":"{name}","name":"P","source":{{"cells":{}}},"startCell":{},"fields":[{}],"filters":[],"axes":{{"reportFilters":[],"rows":[{}],"columns":[]}},"values":[]}}"#,
         to_json(cells),
         to_json(start),
-        fields.join(",")
+        fields.join(","),
+        to_json(&first)
     );
 
     OnDemandObject::Pivot(from_json(&json).unwrap()).into()

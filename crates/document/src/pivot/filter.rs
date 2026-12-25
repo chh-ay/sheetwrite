@@ -1,8 +1,9 @@
 use sheetwrite_base::JsonKind;
 
-use super::value::PivotValueIndex;
+use super::field::{PivotFieldId, PivotItems, FIELD_COUNT_MAX};
+use super::value::PivotValueId;
 use crate::finite_number::FiniteNumber;
-use crate::record::{choice, decimal_number, one_of, record, whole_number, Input, Record};
+use crate::record::{by_id, choice, decimal_number, one_of, record, whole_number, Input, Record};
 use crate::scalar_value::CellText;
 
 whole_number! {
@@ -118,7 +119,27 @@ record! {
     /// Only items whose total passes are shown, and other totals leave out the
     /// rest.
     PivotValueFilter {
-        value_index: PivotValueIndex = "valueIndex",
+        value_id: PivotValueId = "valueId",
         condition: PivotValueCondition = "condition",
     }
+}
+
+record! {
+    /// An item has to pass all of them. The field can stand on an axis or on none.
+    PivotFieldFilter {
+        field_id: PivotFieldId = "fieldId",
+        /// Rows of the source with another value don't count.
+        kept_items: Option<PivotItems> = "keptItems",
+        /// Rows of the source with another date, or none, don't count.
+        kept_dates: Option<PivotDateSpan> = "keptDates",
+        by_label: Option<PivotLabelFilter> = "byLabel",
+        by_value: Option<PivotValueFilter> = "byValue",
+    }
+}
+
+by_id! {
+    /// Apart from the fields, so that one person can filter a field while another one
+    /// renames it.
+    PivotFilters of PivotFieldFilter, by field_id: PivotFieldId, up to FIELD_COUNT_MAX,
+    changed by PivotFieldFilterChange in PivotFiltersPatch
 }

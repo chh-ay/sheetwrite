@@ -18,10 +18,10 @@ const ANCHOR: &str =
 fn slicer(id: &str, name: &str, pivots: &[&str]) -> String {
     let connections = pivots
         .iter()
-        .map(|pivot| format!(r#"{{"pivotId":"{pivot}","fieldId":0}}"#));
+        .map(|pivot| format!(r#"{{"pivotId":"{pivot}","fieldId":"f1"}}"#));
     let list = connections.collect::<Vec<_>>().join(",");
 
-    format!(r#"{{"id":"{id}","name":"{name}","anchor":{ANCHOR},"connections":[{list}]}}"#)
+    format!(r#"{{"id":"{id}","name":"{name}","anchor":{ANCHOR},"layer":3,"connections":[{list}]}}"#)
 }
 
 fn put(scope: ObjectScope, object: DocumentObject) -> ObjectChange {
@@ -34,7 +34,7 @@ fn on_sheet(name: &str) -> ObjectScope {
 
 fn pivot(id: &str, table: &str) -> ObjectChange {
     let json = format!(
-        r#"{{"id":"{id}","name":"P","source":{{"tableId":"{table}"}},"startCell":{{"sheetId":"s1","cell":"A1"}},"fields":[],"rows":[],"columns":[],"values":[]}}"#
+        r#"{{"id":"{id}","name":"P","source":{{"tableId":"{table}"}},"startCell":{{"sheetId":"s1","cell":"A1"}},"fields":[],"filters":[],"axes":{{"reportFilters":[],"rows":[],"columns":[]}},"values":[]}}"#
     );
 
     put(
