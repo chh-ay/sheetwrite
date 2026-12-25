@@ -309,6 +309,20 @@ fn a_spill_keeps_the_cells_that_it_had_in_the_file() {
     }
 }
 
+/// Such a file comes from a program that doesn't calculate. Recorded in Excel.
+#[test]
+fn the_later_of_two_spills_without_results_gets_the_cells() {
+    let rows = "<row r=\"1\"><c r=\"B1\"><f t=\"array\" ref=\"B1\">SEQUENCE(3)</f></c></row>\
+                <row r=\"2\"><c r=\"A2\"><f t=\"array\" ref=\"A2\">SEQUENCE(1,3)</f></c></row>";
+    let (store, sheets) = load_sheets(&[rows]);
+
+    let shown_at = |row, column| shown(&store, sheets[0], row, column);
+    assert_eq!(
+        [shown_at(0, 1), shown_at(1, 0), shown_at(1, 1)],
+        ["#SPILL!", "1", "2"]
+    );
+}
+
 #[test]
 fn a_sheet_grows_for_no_spill_with_a_cell_in_its_way() {
     let spill = array("A1", "A1", "SEQUENCE(9)");
