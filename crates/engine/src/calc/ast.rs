@@ -511,6 +511,7 @@ impl NodeShape {
 impl Ast {
     /// Whether this is a range written with one cell, such as `A1:A1`, which is
     /// one value like the cell. `A$1:A1` is none: it grows when it's filled.
+    #[inline(never)]
     pub(crate) fn is_one_cell(&self) -> bool {
         if let Self::Range(top, left, bottom, right, flags)
         | Self::AbsRange(_, top, left, bottom, right, flags) = self

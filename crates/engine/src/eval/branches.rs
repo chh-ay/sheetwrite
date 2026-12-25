@@ -88,6 +88,7 @@ impl Branching {
         }
     }
 
+    #[inline(never)]
     fn lifts(self, arguments: &[Ast], shapes: Shapes<'_>) -> bool {
         arguments.iter().enumerate().any(|(index, argument)| {
             self.selects_by(index, arguments.len()) && ast_produces_array(argument, shapes)
