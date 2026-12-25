@@ -9,24 +9,30 @@ pub(super) enum Choice<'a> {
     /// As General would: the Text format, `@` alone, and a number that misses the
     /// condition of the only section.
     General,
-    /// Two sections have a condition, the number meets neither, and there is no third.
+    /// `#VALUE!`: no section takes the number.
     Nothing,
 }
 
 pub(super) fn section_for(number: f64, code: &str) -> Choice<'_> {
     let (all_parts, mut count) = sections(code);
+    let mut skips_text = false;
     // A last section that holds `@` is the text section, which numbers skip.
     // `contains` is a fast byte search; most codes have no `@`.
     if count < MAX_SECTIONS && code.contains('@') && has_text_placeholder(all_parts[count - 1]) {
         if count == 1 {
-            return Choice::General;
+            return if section_condition(all_parts[0]).is_some() {
+                Choice::Nothing
+            } else {
+                Choice::General
+            };
         }
         count -= 1;
+        skips_text = true;
     }
     let parts = &all_parts[..count];
     // `contains` is a fast byte search; most codes have no brackets.
     let conditional = if code.contains('[') {
-        conditional_section(parts, number)
+        conditional_section(parts, number, skips_text)
     } else {
         None
     };
@@ -47,7 +53,7 @@ pub(super) fn section_for(number: f64, code: &str) -> Choice<'_> {
 /// The third takes the rest. A section that only negative numbers meet shows
 /// the magnitude, as the negative section does, and so does a second one after
 /// a condition that parts the numbers at zero or below; the others keep the sign.
-fn conditional_section<'a>(parts: &[&'a str], number: f64) -> Option<Choice<'a>> {
+fn conditional_section<'a>(parts: &[&'a str], number: f64, skips_text: bool) -> Option<Choice<'a>> {
     if !parts.iter().any(|part| section_condition(part).is_some()) {
         return None;
     }
@@ -56,9 +62,17 @@ fn conditional_section<'a>(parts: &[&'a str], number: f64) -> Option<Choice<'a>>
     let first = section_condition(first_part);
     let second = second_part.and_then(section_condition);
 
+    let is_only_general = second_part.is_none() && shows_general(first_part);
+
     match first {
         Some(condition) if condition.meets(number) => {
-            return Some(Choice::Section(first_part, condition.shown(number)));
+            // `[<0]General` keeps the sign, unlike `[<0]0`.
+            let value = if is_only_general {
+                number
+            } else {
+                condition.shown(number)
+            };
+            return Some(Choice::Section(first_part, value));
         }
         None if second.is_some() && number > 0.0 => {
             return Some(Choice::Section(first_part, number));
@@ -78,7 +92,12 @@ fn conditional_section<'a>(parts: &[&'a str], number: f64) -> Option<Choice<'a>>
     }
 
     let Some(part) = second_part else {
-        return Some(Choice::General);
+        // A code of digits falls back to General, and a code of General itself does not.
+        return Some(if skips_text || is_only_general {
+            Choice::Nothing
+        } else {
+            Choice::General
+        });
     };
     let shows_magnitude =
         third_part.is_some() || first.is_some_and(Condition::parts_at_zero_or_below);
@@ -88,6 +107,13 @@ fn conditional_section<'a>(parts: &[&'a str], number: f64) -> Option<Choice<'a>>
         _ if shows_magnitude => Choice::Section(part, number.abs()),
         _ => Choice::Section(part, number),
     })
+}
+
+fn shows_general(part: &str) -> bool {
+    const GENERAL: &[u8] = b"general";
+    part.as_bytes()
+        .windows(GENERAL.len())
+        .any(|word| word.eq_ignore_ascii_case(GENERAL))
 }
 
 /// A comparison in a section's brackets, such as `[<=100]`.

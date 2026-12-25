@@ -13,6 +13,7 @@ use super::day_count::{days_360_worksheet, Basis, Date};
 use super::functions::{
     bool_arg, integer_arg, number_arg, require_arity, text_arg, FuncAccumulator,
 };
+use super::number_format::{significant, whole_text};
 use super::number_locale::Shown;
 use super::value::{number_from_text, number_from_value, read_date_time};
 
@@ -271,35 +272,50 @@ fn push_padded(shown: &mut Vec<u8>, number: u64, width: usize) {
 /// Excel shows at most three digits of a second's fraction (`ss.000`).
 const MAX_SECOND_DIGITS: usize = 3;
 const MAX_PADDED_DIGITS: usize = 24;
+/// From here on a count of seconds has more digits than Excel keeps.
+const EXACT_UNITS: f64 = 1e15;
 const SHORT_CODE_LEN: usize = 32;
 /// Room for names longer than their codes, so the result rarely grows.
 const SHOWN_EXTRA_LEN: usize = 16;
 const SECONDS_PER_HOUR: u64 = 3_600;
 const SECONDS_PER_MINUTE: u64 = 60;
 
-const CODE_BYTES: &[u8] = b"eymdhsa.[\"\\_*/";
+const CODE_BYTES: &[u8] = b"eymdhsabg.,:[\"\\_*/";
+/// The Buddhist calendar counts from 543 years earlier.
+const BUDDHIST_YEARS: i64 = 543;
 
-/// A second makes an `m` before it minutes.
-fn second_follows(rest: &[u8]) -> bool {
+/// The places of `code` outside quotes and escapes.
+fn code_places(code: &[u8]) -> impl Iterator<Item = (usize, u8)> + '_ {
     let mut quoted = false;
     let mut escaped = false;
-    for &byte in rest {
+    code.iter().copied().enumerate().filter(move |&(_, byte)| {
+        let is_code = !quoted && !escaped && byte != b'"';
         match byte {
             _ if escaped => escaped = false,
             b'"' => quoted = !quoted,
-            _ if quoted => {}
-            b'\\' => escaped = true,
-            b's' => return true,
-            b'e' | b'y' | b'm' | b'd' | b'h' => return false,
+            b'\\' => escaped = !quoted,
             _ => {}
         }
-    }
-    false
+        is_code
+    })
+}
+
+/// Whether the point at `at` starts the fraction of a second, which it does behind any unit:
+/// `hh.00` shows it too.
+fn is_second_fraction(code: &[u8], at: usize) -> bool {
+    code[at] == b'.' && code.get(at + 1) == Some(&b'0')
+}
+
+/// A second, or its fraction alone (`mm:.0`), makes an `m` before it minutes.
+fn second_follows(rest: &[u8]) -> bool {
+    code_places(rest)
+        .find(|&(at, byte)| b"seymdhb".contains(&byte) || is_second_fraction(rest, at))
+        .is_some_and(|(_, byte)| matches!(byte, b's' | b'.'))
 }
 
 const AM_PM_LEN: usize = 5;
 
-fn meridiem_len(rest: &[u8]) -> usize {
+pub(super) fn meridiem_len(rest: &[u8]) -> usize {
     if rest.starts_with(b"am/pm") {
         AM_PM_LEN
     } else if rest.starts_with(b"a/p") {
@@ -331,6 +347,63 @@ fn elapsed_unit(unit: &[u8]) -> u64 {
     } else {
         0
     }
+}
+
+/// The seconds in the unit that counts on past its limit, in a section with a bracket such as `[m]`.
+/// It's the largest unit there, wherever it stands: `[h] h` with 1.5 is `36 36`, and `[m] h` counts
+/// the hours. `None` without such a bracket.
+fn counted_unit(code: &[u8]) -> Option<u64> {
+    let mut has_bracket = false;
+    let mut largest = 0;
+    let mut from = 0;
+    for (at, byte) in code_places(code) {
+        if at < from {
+            continue;
+        }
+
+        let run = run_len(code, at);
+        from = at + run;
+        let unit = match byte {
+            b'[' => {
+                let end = at + code[at..].iter().position(|&next| next == b']')?;
+                from = end + 1;
+                let unit = elapsed_unit(&code[at + 1..end]);
+                has_bracket |= unit > 0;
+                unit
+            }
+            b'h' => SECONDS_PER_HOUR,
+            b's' => 1,
+            // Before the bracket, it's the month.
+            b'm' if run <= 2 && has_bracket => SECONDS_PER_MINUTE,
+            b'_' | b'*' => {
+                from = at + 2;
+                0
+            }
+            _ => 0,
+        };
+        largest = largest.max(unit);
+        if has_bracket && largest == SECONDS_PER_HOUR {
+            break;
+        }
+    }
+
+    has_bracket.then_some(largest)
+}
+
+/// What Excel shows for a counted unit behind another code: 12 hours and a day for each second of
+/// the time, so `d [h]` with 45000.123, at 02:57:07.2, is `15 184`. With decimals of a second in the
+/// section, it takes those digits instead. `units` is the time in seconds or their decimals, and
+/// `shown` the same rounded.
+fn late_count(unit: u64, units: f64, shown: u64, fraction_scale: u64) -> u64 {
+    const EXACT_DECIMALS: f64 = 1e6;
+    let limit = if fraction_scale == 1 {
+        SECONDS_PER_MINUTE
+    } else {
+        fraction_scale
+    };
+    let rest = ((units - shown as f64) * EXACT_DECIMALS).round() / EXACT_DECIMALS;
+    let hours = 12.0 + 24.0 * ((shown % limit) as f64 + rest);
+    significant(hours * SECONDS_PER_HOUR.div_euclid(unit) as f64) as u64
 }
 
 struct DateNames<'a> {
@@ -419,6 +492,8 @@ fn text_part<'s>(
         }
         b'\\' => ((index + 1).min(next_end)..next_end, next_end - index),
         b'_' => return (b" ", next_end - index),
+        // Several in a row show one.
+        b':' | b',' => (index..index + 1, run_len(code, index)),
         // `/` is the locale's date separator (`.` in de-DE).
         b'/' => return (date_separator, 1),
         b'*' => (index..index, next_end - index),
@@ -476,11 +551,6 @@ pub(super) fn format_date_serial(
     }
 }
 
-fn follows_seconds(code: &[u8], at: usize) -> bool {
-    let before = &code[..at];
-    code.get(at + 1) == Some(&b'0') && before.strip_suffix(b"]").unwrap_or(before).ends_with(b"s")
-}
-
 /// What the next `m` or `mm` of a date section means.
 #[derive(Clone, Copy, PartialEq)]
 enum NextM {
@@ -502,14 +572,26 @@ fn date_text(
     let mut short = [0u8; SHORT_CODE_LEN];
     let mut long = Vec::new();
     let code = lowercase(section, &mut short, &mut long);
-    // Comparing the first byte before the whole code keeps these scans cheap.
-    let is_twelve_hour =
-        (0..code.len()).any(|at| code[at] == b'a' && meridiem_len(&code[at..]) > 0);
-    let fraction_digits = (0..code.len())
-        .find(|&at| code[at] == b'.' && follows_seconds(code, at))
-        .map_or(0, |at| run_len(code, at + 1).min(MAX_SECOND_DIGITS));
+    // One scan finds what most codes don't have.
+    let (mut is_twelve_hour, mut has_point, mut has_bracket) = (false, false, false);
+    for (at, byte) in code.iter().enumerate() {
+        match byte {
+            b'a' => is_twelve_hour |= meridiem_len(&code[at..]) > 0,
+            b'.' => has_point = true,
+            b'[' => has_bracket = true,
+            _ => {}
+        }
+    }
+
+    let fraction_digits = has_point
+        .then(|| code_places(code).find(|&(at, _)| is_second_fraction(code, at)))
+        .flatten()
+        .map_or(0, |(at, _)| run_len(code, at + 1).min(MAX_SECOND_DIGITS));
     let fraction_scale = 10u64.pow(fraction_digits as u32);
-    let units = (written_serial * SECONDS_PER_DAY as f64 * fraction_scale as f64).round() as u64;
+    let exact_units = written_serial * SECONDS_PER_DAY as f64 * fraction_scale as f64;
+    let units = exact_units.round() as u64;
+    let counted = has_bracket.then(|| counted_unit(code)).flatten();
+    let mut follows_other_code = false;
     let seconds = units.div_euclid(fraction_scale);
     let days = seconds.div_euclid(SECONDS_PER_DAY as u64);
     let in_range = !is_negative && days <= LAST_DAY;
@@ -527,25 +609,47 @@ fn date_text(
         let byte = code[index];
         let run = run_len(code, index);
         let mut used = run;
-        let mut is_code = b"eymdhs".contains(&byte);
+        let mut is_code = b"eymdhsbg".contains(&byte);
         let mut is_hour = byte == b'h';
         let is_minutes = byte == b'm'
             && run <= 2
             && (next_m == NextM::Minutes || second_follows(&code[index + run..]));
         let mut text: &[u8] = b"";
-        let number = match byte {
+        let mut time_unit = 0;
+        let mut number = match byte {
             b'y' if run <= 2 => Some((year as u64 % 100, 2)),
             b'y' | b'e' => Some((year as u64, 4)),
-            b'm' if is_minutes => Some((day_seconds.div_euclid(SECONDS_PER_MINUTE) % 60, run)),
+            b'b' if run <= 2 => Some(((year + BUDDHIST_YEARS) as u64 % 100, 2)),
+            b'b' => Some(((year + BUDDHIST_YEARS) as u64, 4)),
+            b'g' => None,
+            b'm' if is_minutes => {
+                time_unit = SECONDS_PER_MINUTE;
+                Some((day_seconds.div_euclid(SECONDS_PER_MINUTE) % 60, run))
+            }
             b'm' if run <= 2 => Some((month as u64, run)),
             b'd' if run <= 2 => Some((day as u64, run)),
             b'm' | b'd' => {
                 text = date_name(byte, run, &names);
                 None
             }
-            b'h' if is_twelve_hour => Some(((hour + 11) % 12 + 1, run.min(2))),
-            b'h' => Some((hour, run.min(2))),
-            b's' => Some((day_seconds % SECONDS_PER_MINUTE, run.min(2))),
+            b'h' => {
+                time_unit = SECONDS_PER_HOUR;
+                let shown_hour = if is_twelve_hour {
+                    (hour + 11) % 12 + 1
+                } else {
+                    hour
+                };
+                Some((shown_hour, run.min(2)))
+            }
+            b's' => {
+                time_unit = 1;
+                Some((day_seconds % SECONDS_PER_MINUTE, run.min(2)))
+            }
+            b'a' if run >= 3 => {
+                is_code = true;
+                text = date_name(b'd', run, &names);
+                None
+            }
             b'.' if fraction_digits > 0 && code.get(index + 1) == Some(&b'0') => {
                 text = locale.decimal().as_bytes();
                 used = 1 + run_len(code, index + 1);
@@ -553,11 +657,13 @@ fn date_text(
             }
             b'[' => {
                 let end = index + code[index..].iter().position(|&byte| byte == b']')?;
-                let unit = elapsed_unit(&code[index + 1..end]);
+                time_unit = elapsed_unit(&code[index + 1..end]);
                 used = end + 1 - index;
-                is_code = unit != 0;
-                is_hour = unit == SECONDS_PER_HOUR;
-                is_code.then(|| (seconds.div_euclid(unit), end - index - 1))
+                is_code = time_unit != 0;
+                is_hour = time_unit == SECONDS_PER_HOUR;
+                // A smaller unit than the largest shows the clock.
+                let limit = if is_hour { 24 } else { 60 };
+                is_code.then(|| (seconds.div_euclid(time_unit) % limit, end - index - 1))
             }
             _ => {
                 let separator = locale.date_separator().as_bytes();
@@ -566,20 +672,37 @@ fn date_text(
                 if byte == b'a' && meridiem_len(&code[index..]) > 0 {
                     has_code = true;
                     has_date_code = true;
+                    follows_other_code = true;
                 }
                 None
             }
         };
+        let counts_on = counted == Some(time_unit);
+        if let (Some((value, _)), true) = (&mut number, counts_on) {
+            if follows_other_code {
+                let exact = significant(exact_units);
+                *value = late_count(time_unit, exact, units, fraction_scale);
+            } else if exact_units < EXACT_UNITS {
+                *value = seconds.div_euclid(time_unit);
+            } else {
+                let per_day = (SECONDS_PER_DAY as u64).div_euclid(time_unit);
+                shown.extend_from_slice(whole_text(written_serial * per_day as f64).as_bytes());
+                number = None;
+            }
+        }
+        // A count from zero has a sign and no last day.
+        let is_plain_count = counts_on && !follows_other_code;
+        follows_other_code |= is_code && !counts_on;
         shown.extend_from_slice(text);
         if let Some((value, width)) = number {
             push_padded(&mut shown, value, width);
         }
         if is_code {
             has_code = true;
-            has_date_code |= byte != b'[';
+            has_date_code |= !is_plain_count;
             next_m = match byte {
                 _ if is_hour => NextM::Minutes,
-                b's' if next_m == NextM::Month => NextM::Minutes,
+                _ if time_unit == 1 && next_m == NextM::Month => NextM::Minutes,
                 b'm' if is_minutes || next_m == NextM::Minutes => NextM::MonthAgain,
                 _ => next_m,
             };

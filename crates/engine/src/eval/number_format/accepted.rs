@@ -164,6 +164,10 @@ const fn continues_date(previous: char) -> bool {
         )
 }
 
+const fn is_place(ch: char) -> bool {
+    matches!(ch, '0' | '#' | '?')
+}
+
 const fn is_date_code(ch: char) -> bool {
     is_date_letter(ch)
         || matches!(ch, 'b' | 'e' | 'G' | 'g')
@@ -225,6 +229,14 @@ pub(in crate::eval) fn is_malformed(code: &str) -> bool {
                     chars.next();
                 }
             }
+            // `0E+0,0` is refused, `0.0E+0,0` and `0E+0,` are not.
+            ',' if parts.exponent
+                && !parts.point
+                && previous.is_some_and(is_place)
+                && chars.as_str().starts_with(is_place) =>
+            {
+                return true;
+            }
             '0' | '#' | '?' => parts.digits = true,
             ':' => parts.colon = true,
             '/' if parts.has_no_code() => return true,
@@ -238,7 +250,7 @@ pub(in crate::eval) fn is_malformed(code: &str) -> bool {
                 parts.date = true;
                 chars = at[if starts_with("a/p") { 3 } else { 5 }..].chars();
             }
-            'E' | 'e' if chars.as_str().starts_with(['+', '-']) => {
+            'E' | 'e' if !parts.date && chars.as_str().starts_with(['+', '-']) => {
                 if !parts.accept_exponent(chars.as_str()) {
                     return true;
                 }
