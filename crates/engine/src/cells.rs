@@ -1,6 +1,7 @@
 //! Physical source cells, calculated slots, paging and borrowed read runs.
 
-use crate::convert::u32_from_usize;
+use crate::calc::{SHEET_COLS, SHEET_ROWS};
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::derived::{decode_cell, encode_cell};
 use crate::graph::DirtyRect;
 use crate::memory::{StoreMemoryStats, DENSE_KINDS, DENSE_PAYLOADS, DENSE_STYLES};
@@ -163,7 +164,7 @@ pub(crate) enum DirtyRowWrite {
 pub(crate) const DEFAULT_MAX_PAGED_DIRTY_CELLS: usize = 1_000_000;
 
 /// The largest chunk a paged sheet accepts: the rows of a whole sheet.
-pub(crate) const MAX_PAGE_CHUNK_ROWS: usize = crate::calc::SHEET_ROWS as usize;
+pub(crate) const MAX_PAGE_CHUNK_ROWS: usize = SHEET_ROWS as usize;
 
 /// The most cells that the dense sheets of a workbook have together, empty
 /// ones included. It bounds what empty cells cost: about 65 MB.
@@ -1017,6 +1018,16 @@ impl CellStorage {
     #[inline]
     pub(crate) const fn contains_cell(&self, row: usize, column: usize) -> bool {
         row < self.row_count && column < self.n_cols
+    }
+
+    /// Whether the sheet has this cell, stored or not. One with a data source is as large
+    /// as its source, and any other one as Excel's.
+    pub(crate) fn is_inside(&self, row: usize, column: usize) -> bool {
+        if self.is_datasource_paged() {
+            self.contains_cell(row, column)
+        } else {
+            row < usize_from_u32(SHEET_ROWS) && column < usize_from_u32(SHEET_COLS)
+        }
     }
 
     #[inline]

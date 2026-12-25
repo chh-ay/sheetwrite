@@ -12,6 +12,9 @@ use crate::sheet_handle::SheetHandle;
 use crate::store::edit_state::WriteMode;
 use crate::store::CellStore;
 
+/// The last row and the last column that a list writes to.
+type LastLines = (usize, usize);
+
 /// When the limit of unsaved cells is asked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum UnsavedLimit {
@@ -23,6 +26,7 @@ pub(super) enum UnsavedLimit {
 /// A cell counts once, however often the list writes it.
 pub(super) struct NeededRoom<'s> {
     unsaved: FxHashMap<&'s SheetId, UnsavedCells>,
+    last_lines: FxHashMap<SheetHandle, LastLines>,
     limit: UnsavedLimit,
     formula_count: usize,
 }
@@ -31,8 +35,19 @@ impl NeededRoom<'_> {
     pub(super) fn new(limit: UnsavedLimit) -> Self {
         Self {
             unsaved: FxHashMap::default(),
+            last_lines: FxHashMap::default(),
             limit,
             formula_count: 0,
+        }
+    }
+
+    pub(super) fn reach(&mut self, sheet: SheetHandle, written: impl IntoIterator<Item = Area>) {
+        let (last_row, last_column) = self.last_lines.entry(sheet).or_default();
+
+        for area in written {
+            let [_, _, row, column] = corners(area);
+            *last_row = row.max(*last_row);
+            *last_column = column.max(*last_column);
         }
     }
 }
@@ -96,6 +111,24 @@ impl CellStore {
             if is_limited && held_count + of_sheet.new.len() > count_max {
                 return Err(NoRoom::UnsavedCells { count_max });
             }
+        }
+
+        Ok(())
+    }
+
+    pub(super) fn check_sizes(&self, room: &NeededRoom<'_>) -> Result<(), NoRoom> {
+        for (&sheet, &last) in &room.last_lines {
+            self.size_to_hold(sheet, last)?;
+        }
+
+        Ok(())
+    }
+
+    /// Before anything reads or writes the cells of a list whose sizes are checked. A
+    /// larger sheet shows the same, so it stays when the list is taken back.
+    pub(super) fn grow_sheets(&mut self, room: &NeededRoom<'_>) -> Result<(), NoRoom> {
+        for (&sheet, &last) in &room.last_lines {
+            self.grow_to_hold(sheet, last)?;
         }
 
         Ok(())

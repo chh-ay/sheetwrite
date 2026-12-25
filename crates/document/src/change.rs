@@ -112,6 +112,8 @@ pub enum NoRoom {
     },
     /// The workbook holds as many formulas as it can.
     Formulas,
+    /// A cell is too far from the others that its sheet stores.
+    FarCell,
     Memory,
 }
 

@@ -21,7 +21,6 @@ mod outside_data_tests;
 mod reach;
 mod sheet;
 mod sheet_size;
-mod spill_room;
 mod tables;
 #[cfg(test)]
 mod test_workbook;
@@ -41,7 +40,6 @@ use self::formulas::{SheetFormulas, SheetTable};
 use self::linked_workbooks::LinkedWorkbooks;
 use self::reach::{widen, Reach};
 use self::sheet::LoadedSheet;
-use self::spill_room::make_room_for_spills;
 use crate::convert::usize_from_u32;
 use crate::families::Module;
 use crate::sheet_handle::SheetHandle;
@@ -300,7 +298,7 @@ impl LoadedWorkbook {
 
         self.fill_family(store, &handles, styles, &mut problems)?;
         store.commit_sources();
-        let short = make_room_for_spills(store, &handles);
+        let short = store.names_without_room_for_spills(handles.iter().copied());
         problems.extend(short.into_iter().map(LoadProblem::SpillRoom));
         Ok(AttachedWorkbook {
             sheets: handles.iter().map(|handle| handle.raw()).collect(),
@@ -330,7 +328,7 @@ impl LoadedWorkbook {
         store.begin_page_load();
         self.fill_family(store, &handles, styles, &mut problems)?;
         store.commit_sources();
-        let short = make_room_for_spills(store, &handles);
+        let short = store.names_without_room_for_spills(handles.iter().copied());
         problems.extend(short.into_iter().map(LoadProblem::SpillRoom));
         Ok(problems)
     }

@@ -281,7 +281,7 @@ fn fill_store(
     }
     store.commit_sources();
 
-    match store.make_room_for_spills().first() {
+    match store.sheets_without_room_for_spills().first() {
         Some(sheet) => Err(format!(
             "An array on the sheet {sheet} fills more cells than this program has room for."
         )),

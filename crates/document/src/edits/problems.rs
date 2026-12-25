@@ -172,6 +172,10 @@ pub(super) fn no_room_problem(no_room: NoRoom) -> Problem {
         )),
         NoRoom::Formulas => problem("The workbook can't hold more formulas.".to_owned())
             .with_hint("Write values in place of some formulas."),
+        NoRoom::FarCell => {
+            problem("The sheet can't store a cell so far to the right and so far down.".to_owned())
+                .with_hint("Write closer to the first row or to the first column.")
+        }
         NoRoom::Memory => problem("There isn't enough memory for the edits.".to_owned())
             .with_hint("Edit fewer cells, or close other workbooks."),
     }

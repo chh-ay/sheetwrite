@@ -858,7 +858,8 @@ impl SpillState {
     }
 
     /// Registers `range` as the attempt of its anchor and checks that every
-    /// destination is inside the sheet, unblocked, loaded and empty. An
+    /// destination is inside the sheet, unblocked, loaded and empty. The sheet can
+    /// still store fewer cells than `range` has, so its caller lets it grow. An
     /// obstructed attempt stays registered so clearing the obstruction
     /// invalidates the anchor.
     pub(crate) fn admit(
@@ -912,13 +913,14 @@ impl SpillState {
         formulas: &SheetFormulas,
         sees_spills: bool,
     ) -> Result<(), FormulaError> {
-        if range.row_end as usize >= cells.row_count() || range.col_end as usize >= cells.n_cols() {
+        if !cells.is_inside(range.row_end as usize, range.col_end as usize) {
             return Err(FormulaError::Spill);
         }
 
         let targets = (range.anchor.0..=range.row_end)
+            .take_while(|&row| (row as usize) < cells.row_count())
             .flat_map(|row| (range.anchor.1..=range.col_end).map(move |column| (row, column)))
-            .filter(|&cell| cell != range.anchor);
+            .filter(|&cell| cell != range.anchor && (cell.1 as usize) < cells.n_cols());
         for (row, column) in targets {
             if !cells.is_loaded(row as usize, column as usize) {
                 return Err(FormulaError::Loading);

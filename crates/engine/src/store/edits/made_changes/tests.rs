@@ -9,6 +9,9 @@ use crate::store::CellStore;
 
 pub(in crate::store) const ROWS: usize = 9;
 pub(in crate::store) const COLUMNS: usize = 5;
+/// Of Excel's sheet.
+pub(in crate::store) const LAST_ROW: usize = 1_048_575;
+pub(in crate::store) const LAST_COLUMN: usize = 16_383;
 
 /// Repeats for the same seed.
 pub(in crate::store) struct Random(pub(in crate::store) u64);
@@ -308,7 +311,8 @@ fn a_refused_list_changes_nothing() {
 
     for (mut store, bad, refusal) in [
         (
-            store(None),
+            // A sheet with a data source is as large as its source.
+            store(Some(3)),
             cells((ROWS - 1, 0), two.clone()),
             ChangeRefusal::OutsideSheet(area((ROWS - 1, 0), (ROWS, 0))),
         ),
@@ -316,9 +320,10 @@ fn a_refused_list_changes_nothing() {
             store(None),
             Change::ScatteredCells {
                 sheet: sheet_id(),
-                cells: ScatteredCells::new(vec![at(1, 1), at(ROWS, 0)], two.clone()).unwrap(),
+                cells: ScatteredCells::new(vec![at(0, LAST_COLUMN), at(LAST_ROW, 0)], two.clone())
+                    .unwrap(),
             },
-            ChangeRefusal::OutsideSheet(area((ROWS, 0), (ROWS, 0))),
+            ChangeRefusal::NoRoom(NoRoom::FarCell),
         ),
         (
             store(None),
@@ -336,6 +341,34 @@ fn a_refused_list_changes_nothing() {
         assert_eq!(outcome.map(|made| made.revision).err(), Some(refusal));
         assert_eq!(seen(&store), before);
     }
+}
+
+#[test]
+fn a_sheet_grows_for_a_write_and_shows_the_same_when_it_is_taken_back() {
+    let mut store = store(None);
+    for (row, formula) in ["=SUM(A:A)", "=A1048576", "=COUNTBLANK(A:A)", "=ROWS(A:A)"]
+        .into_iter()
+        .enumerate()
+    {
+        store.set_formula(0, row, 1, formula, 0);
+    }
+    store.commit_sources();
+    let shown = |store: &CellStore| [0, 1, 2, 3].map(|row| store.get_cell(0, row, 1).num());
+    let before = shown(&store);
+    assert_eq!(before, [0.0, 0.0, 1_048_576.0, 1_048_576.0]);
+
+    let seven = block(1, 1, &[Content::Number(7.0)], None);
+    let undo = store
+        .make_confirmed(&[cells((LAST_ROW, 0), seven)])
+        .unwrap()
+        .undo;
+    let after = [7.0, 7.0, 1_048_575.0, 1_048_576.0];
+    assert_eq!(shown(&store), after);
+
+    let redo = take_back(&mut store, &undo);
+    assert_eq!(shown(&store), before);
+    take_back(&mut store, &redo);
+    assert_eq!(shown(&store), after);
 }
 
 /// Such as after a write over cells that nobody has scrolled to.

@@ -3,7 +3,7 @@ use sheetwrite_document::{Change, SheetId};
 
 use super::tests::{shift_on, with_a_pivot};
 use crate::store::edits::changes_in_steps::WholeEdit;
-use crate::store::edits::made_changes::tests::{at, block, cells, Content};
+use crate::store::edits::made_changes::tests::{at, block, cells, Content, LAST_COLUMN, LAST_ROW};
 use crate::store::edits::whole_store::whole_store;
 use crate::store::CellStore;
 use crate::tests::support::set_header_table;
@@ -67,7 +67,7 @@ fn on_rest(row: usize, column: usize, content: Content) -> Change {
 fn an_edit_that_is_taken_back_leaves_the_whole_workbook_as_it_was() {
     let row = |row| Lines::new(Axis::Row, row, 1).unwrap();
     let source_number = |row| cells((row, 2), block(1, 1, &[Content::Number(1_000.0)], None));
-    let outside = on_rest(99, 0, Content::Number(1.0));
+    let too_far = on_rest(LAST_ROW, LAST_COLUMN, Content::Number(1.0));
     let into_the_table = LineMove::new(row(9), 4).unwrap();
     let mut tried = full_workbook();
     let before = whole_store(&tried);
@@ -80,6 +80,8 @@ fn an_edit_that_is_taken_back_leaves_the_whole_workbook_as_it_was() {
         on_rest(0, 0, Content::Number(6.0)),
         source_number(2),
         on_rest(11, 0, Content::Number(8.0)),
+        // The sheet grows for it, and stays larger.
+        on_rest(99, 0, Content::Number(1.0)),
         shift_on("s3", LineShift::Move(into_the_table)),
         shift_on("s3", LineShift::Insert(row(1))),
         // The table loses its last rows, and the name its cell.
@@ -94,7 +96,7 @@ fn an_edit_that_is_taken_back_leaves_the_whole_workbook_as_it_was() {
         _ = steps.calculated_store();
     }
     let row_count = steps.store().sheets[2].cells.row_count();
-    let refused = [shift_on("s3", LineShift::Insert(row(1))), outside];
+    let refused = [shift_on("s3", LineShift::Insert(row(1))), too_far];
     assert!(steps.make_confirmed(&refused).is_err());
     assert_eq!(steps.store().sheets[2].cells.row_count(), row_count);
     steps.take_back();

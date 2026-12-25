@@ -9,7 +9,10 @@ use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::eval::place::FormulaOriginGuard;
 use crate::tables::TableEdit;
 use sheetwrite_base::{Axis, LineMove, LineShift, Lines, Shift};
-use sheetwrite_document::MadeBy;
+use sheetwrite_document::{MadeBy, NoRoom};
+
+/// Rows and columns.
+type Size = (usize, usize);
 
 impl CellStore {
     pub fn add_rows(&mut self, sheet: u32, at: usize, count: usize) -> Option<LostFormulas> {
@@ -244,65 +247,52 @@ impl CellStore {
         &mut self,
         sheet: SheetHandle,
         (row, column): (usize, usize),
-    ) -> Result<(), String> {
+    ) -> Result<(), NoRoom> {
         let cells = &self.sheets[sheet].cells;
         if cells.contains_cell(row, column) {
             return Ok(());
         }
 
-        let (old_rows, old_columns) = (cells.row_count(), cells.n_cols());
-        let (rows, columns) = (old_rows.max(row + 1), old_columns.max(column + 1));
-        sheets::check_sheet_size(rows, columns)?;
-
+        let (rows, columns) = self.size_to_hold(sheet, (row, column))?;
         let fits_dense = self.dense_cells_fit(Some(sheet), rows.saturating_mul(columns));
         let cells = &mut self.sheets[sheet].cells;
-        if !cells.is_paged() && !fits_dense {
-            cells.convert_to_local_paged()?;
-        }
-        cells.grow(rows, columns)?;
+        let made_pages = if cells.is_paged() || fits_dense {
+            Ok(())
+        } else {
+            cells.convert_to_local_paged()
+        };
+        made_pages
+            .and_then(|()| cells.grow(rows, columns))
+            .map_err(|_no_memory| NoRoom::Memory)?;
 
-        self.recheck_readers_of_new_lines(sheet, (old_rows, old_columns));
+        // Formulas read cells past the end as empty, so they stay as they are. Only in a
+        // linked workbook such a cell was unknown.
+        if is_external_sheet(&self.tabs.names()[sheet]) {
+            self.sheets[sheet].formulas.mark_dirty_rect(DirtyRect {
+                row_start: 0,
+                col_start: 0,
+                row_end: u32_from_usize(rows - 1),
+                col_end: u32_from_usize(columns - 1),
+            });
+        }
         Ok(())
     }
 
-    /// Formulas read cells past the end as empty, so new lines change only two kinds of
-    /// results: a spill can fit now, and a cell of a linked workbook was unknown.
-    fn recheck_readers_of_new_lines(
-        &mut self,
+    /// The rows and columns that the sheet has once it holds this cell, too.
+    pub(crate) fn size_to_hold(
+        &self,
         sheet: SheetHandle,
-        (old_rows, old_columns): (usize, usize),
-    ) {
-        let is_linked = is_external_sheet(&self.tabs.names()[sheet]);
-        let data = &mut self.sheets[sheet];
-        let (last_row, last_column) = (
-            u32_from_usize(data.cells.row_count() - 1),
-            u32_from_usize(data.cells.n_cols() - 1),
+        (row, column): (usize, usize),
+    ) -> Result<Size, NoRoom> {
+        let cells = &self.sheets[sheet].cells;
+        let (rows, columns) = (
+            cells.row_count().max(row + 1),
+            cells.n_cols().max(column + 1),
         );
-        let below = DirtyRect {
-            row_start: u32_from_usize(old_rows),
-            col_start: 0,
-            row_end: last_row,
-            col_end: last_column,
-        };
-        let beside = DirtyRect {
-            row_start: 0,
-            col_start: u32_from_usize(old_columns),
-            row_end: last_row,
-            col_end: last_column,
-        };
-        let new_cells = [below, beside]
-            .into_iter()
-            .filter(|cells| cells.row_start <= last_row && cells.col_start <= last_column);
 
-        for cells in new_cells {
-            let mut anchors = Vec::new();
-            data.spill
-                .for_each_anchor_intersecting(&[cells], |anchor| anchors.push(anchor));
-            data.formulas.mark_cells_dirty(anchors);
-            if is_linked {
-                data.formulas.mark_dirty_rect(cells);
-            }
-        }
+        sheets::check_sheet_size(rows, columns)
+            .map(|()| (rows, columns))
+            .map_err(|_too_large| NoRoom::FarCell)
     }
 
     fn resize_sheet(&mut self, sheet: SheetHandle, axis: Axis, length: usize) -> bool {

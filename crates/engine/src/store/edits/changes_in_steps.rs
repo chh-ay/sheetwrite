@@ -195,6 +195,7 @@ impl ChangesInSteps<'_> {
 
     fn write_all(&mut self, changes: &[Change]) -> Result<Vec<Change>, ChangeRefusal> {
         let checked = self.store.checked(changes, UnsavedLimit::OfWholeEdit)?;
+        self.store.grow_for(&checked)?;
         let undo = self.store.changes_back(&checked)?;
         self.store.note_results_of(&checked);
         self.store.write_checked(&checked, self.revision)?;

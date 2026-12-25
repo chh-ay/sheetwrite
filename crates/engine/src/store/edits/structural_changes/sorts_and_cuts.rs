@@ -9,6 +9,7 @@ use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
 use crate::store::blocks::BLOCK_OK;
 use crate::store::edits::made_changes::no_memory;
+use crate::store::edits::room::corners;
 use crate::store::edits::undo_record::cell_at;
 use crate::store::CellStore;
 
@@ -156,11 +157,18 @@ impl CellStore {
         })
     }
 
-    fn sheet_with(&self, sheet_id: &SheetId, area: Area) -> Result<SheetHandle, ChangeRefusal> {
+    /// Gives the sheet room for all cells of `area`.
+    fn sheet_with(&mut self, sheet_id: &SheetId, area: Area) -> Result<SheetHandle, ChangeRefusal> {
         self.check_inside(sheet_id, area)?;
-        self.tabs
+        let sheet = self
+            .tabs
             .with_id(sheet_id)
-            .ok_or_else(|| ChangeRefusal::NoSuchSheet(sheet_id.clone()))
+            .ok_or_else(|| ChangeRefusal::NoSuchSheet(sheet_id.clone()))?;
+
+        let [_, _, row, column] = corners(area);
+        self.grow_to_hold(sheet, (row, column))
+            .map_err(ChangeRefusal::NoRoom)?;
+        Ok(sheet)
     }
 
     /// Adds the objects that the move back doesn't restore, or says why nothing moved.

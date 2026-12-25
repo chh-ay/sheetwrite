@@ -313,15 +313,16 @@ fn a_sheet_grows_for_no_spill_with_a_cell_in_its_way() {
 
 #[test]
 fn a_spill_that_needs_too_many_cells_spoils_no_other_one() {
+    // The second makes the sheet so wide that it can't store a whole column.
     let large = array("A1", "A1", "SEQUENCE(1048576)");
-    let small = array("E1", "E1", "SEQUENCE(2)");
+    let small = array("XFD1", "XFD1", "SEQUENCE(2)");
     let row = format!("<row r=\"1\">{large}{small}</row>");
     let (store, attached) = load(write_workbook(&[&row]));
 
     let sheet = attached.sheets[0];
     assert_eq!(shown(&store, sheet, 0, 0), "#SPILL!");
-    assert_eq!(shown(&store, sheet, 1, 4), "2");
-    assert_eq!(size(&store, sheet), (2, 5));
+    assert_eq!(shown(&store, sheet, 1, 16_383), "2");
+    assert_eq!(size(&store, sheet), (2, 16_384));
     let problem = LoadProblem::SpillRoom("Sheet1".to_owned());
     assert_eq!(attached.problems, [problem]);
 }

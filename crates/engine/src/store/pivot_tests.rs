@@ -479,21 +479,15 @@ fn pivot_structural_edits_shift_and_clamp_the_anchor() {
     assert_eq!(store.get_cell(output, 15, 2).num(), 18.0);
 
     // Deleting the trailing rows that hold the anchor leaves it on the new
-    // last row, as core moves it, where the output no longer fits.
+    // last row, as core moves it, and the sheet grows again for the output.
     store.remove_rows(output, anchor_row as usize, height - anchor_row as usize);
     store.recompute(output);
 
     let last_row = anchor_row - 1;
     let status = store.pivot_status(output);
     assert_eq!(&status[STATUS_ANCHOR], &[last_row, 1]);
-    assert_eq!(status[STATUS_ERROR], spill_status());
-    assert_eq!(
-        store
-            .get_cell(output, last_row as usize, 1)
-            .string()
-            .as_deref(),
-        Some("#SPILL!")
-    );
+    assert_eq!(status[STATUS_ERROR], 0);
+    assert_eq!(store.get_cell(output, 14, 2).num(), 18.0);
 }
 
 /// Rows `r` and `r + 6` of the fixture share a region and a quarter: rows 2 and 8 hold 0.1 and 0.2,
@@ -618,7 +612,12 @@ fn pivot_extents_report_the_blocked_output_past_the_last_row() {
     const OUTPUT_COLS: usize = 32;
     let (mut store, source, _) = fixture(SOURCE_ROWS);
     let short = store.add_sheet(OUTPUT_COLS, 1);
-    let payload = fixture_pivot(source, SOURCE_ROWS, &[SUM]).numbers();
+    let last_row = crate::calc::SHEET_ROWS - 1;
+    let on_the_last_row = PivotPayload {
+        anchor: (last_row, 0),
+        ..fixture_pivot(source, SOURCE_ROWS, &[SUM])
+    };
+    let payload = on_the_last_row.numbers();
 
     assert!(store.set_pivots(short, &payload, vec!["pivot".into()]));
     store.recompute(short);
@@ -630,7 +629,7 @@ fn pivot_extents_report_the_blocked_output_past_the_last_row() {
     let status = tall_store.pivot_status(tall);
     assert_eq!(
         store.pivot_extents(short),
-        [status[STATUS_ROWS], status[STATUS_ROWS + 1]]
+        [last_row + status[STATUS_ROWS], status[STATUS_ROWS + 1]]
     );
 }
 
