@@ -3,6 +3,7 @@ use sheetwrite_base::{Area, Axis, CellPos, Col, Cut, Lines, Shift};
 use super::tests::{area, cell, changes, id, link, note, on_sheet, pivot, put_on, Random};
 use super::{Document, DocumentChanges, DocumentRefusal};
 use crate::areas::Areas;
+use crate::change::Change;
 use crate::filter::{DynamicFilter, FilterCondition};
 use crate::formula::a1_text::A1Text;
 use crate::frozen_panes::{FrozenColumnCount, FrozenPanes, FrozenRowCount};
@@ -17,6 +18,7 @@ use crate::named_view::{
 };
 use crate::object::change::ObjectChange;
 use crate::object::change::ObjectChanges;
+use crate::object::change::ObjectKey;
 use crate::object::refusal::ObjectRefusal;
 use crate::object::DocumentObject;
 use crate::on_demand_object::OnDemandObject;
@@ -26,9 +28,10 @@ use crate::sheet_area::SheetArea;
 use crate::sheet_cell::SheetCell;
 use crate::sheet_filter::{FilterColumn, FilterColumns, SheetFilter};
 use crate::sheet_settings::SettingsChange;
+use crate::sheet_view::SheetView;
 use crate::short_text::ShortText;
 use crate::sort_keys::{SortBy, SortKey, SortKeys, ValueOrder};
-use crate::tabs::{SheetVisibility, TabChange, TabRefusal};
+use crate::tabs::{SheetKind, SheetVisibility, TabChange, TabRefusal};
 
 fn sheet(id: &str) -> SheetId {
     SheetId::new(id).unwrap()
@@ -134,6 +137,39 @@ fn a_removed_sheet_takes_what_is_on_it_and_its_undo_brings_it_back() {
     let refusal = Err(DocumentRefusal::NoSuchSheet(sheet("s1")));
     assert_eq!(document.change_as_this_person(to_unknown), refusal);
     assert_eq!(document, after);
+}
+
+#[test]
+fn a_dashboard_refuses_cells_lines_and_what_stands_on_them() {
+    let mut document = Document::with_sheets_of_kind(SheetKind::Dashboard, &["d1"]);
+    let without_cells = DocumentRefusal::SheetWithoutCells(sheet("d1"));
+
+    let cleared = Change::ClearCells(SheetArea {
+        sheet_id: sheet("d1"),
+        area: area((0, 0), (0, 0)),
+    });
+    assert_eq!(cleared.check_sheets(&document), Err(without_cells.clone()));
+
+    let frozen_line = settings_change("d1", frozen(1, 0));
+    assert_eq!(
+        document.change_as_this_person(frozen_line),
+        Err(without_cells)
+    );
+
+    let note_on_cell = note("n1", cell(0, 0));
+    let key = ObjectKey::of(&note_on_cell, &on_sheet("d1"));
+    assert_eq!(
+        document.refusal_of(vec![put_on(&on_sheet("d1"), note_on_cell)]),
+        Some(ObjectRefusal::WrongKindOfSheet(key))
+    );
+
+    let view = SettingsChange::View(SheetView {
+        hides_grid_lines: true,
+        ..SheetView::default()
+    });
+    assert!(document
+        .change_as_this_person(settings_change("d1", view))
+        .is_ok());
 }
 
 #[test]

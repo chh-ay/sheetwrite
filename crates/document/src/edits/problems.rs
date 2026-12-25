@@ -163,6 +163,10 @@ pub(super) fn change_problem(refusal: ChangeRefusal) -> Problem {
             ProblemCode::SheetNotFound,
             "The sheet of an object is gone.",
         ),
+        ChangeRefusal::Document(DocumentRefusal::SheetWithoutCells(_)) => Problem::new(
+            ProblemCode::SheetWithoutCells,
+            "A dashboard has no cells, rows or columns.",
+        ),
         ChangeRefusal::Document(DocumentRefusal::Tab(_)) | ChangeRefusal::NotMadeHere => {
             Problem::new(
                 ProblemCode::EditNotSupported,

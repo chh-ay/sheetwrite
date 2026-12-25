@@ -1,6 +1,6 @@
 use sheetwrite_base::sheet_name_key;
 
-use super::{SheetVisibility, Tab, TabChange, TabRefusal, Tabs};
+use super::{SheetKind, SheetVisibility, Tab, TabChange, TabRefusal, Tabs};
 use crate::ids::SheetId;
 use crate::sheet_name::SheetName;
 
@@ -19,6 +19,7 @@ fn add(place: usize, sheet: &str) -> TabChange {
             sheet_id: id(sheet),
             name: name(&format!("Sheet {sheet}")),
             visibility: SheetVisibility::Visible,
+            kind: SheetKind::Worksheet,
         },
     }
 }

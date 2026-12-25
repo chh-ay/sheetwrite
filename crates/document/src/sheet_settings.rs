@@ -54,6 +54,19 @@ pub enum SettingsChange {
     Protection(Option<Box<SheetProtection>>),
 }
 
+impl SettingsChange {
+    pub(crate) const fn is_about_cells(&self) -> bool {
+        match self {
+            Self::Rows(_)
+            | Self::Columns(_)
+            | Self::LineDefaults(_)
+            | Self::Frozen(_)
+            | Self::Filter(_) => true,
+            Self::View(_) | Self::PageSetup(_) | Self::Protection(_) => false,
+        }
+    }
+}
+
 /// The settings of whole rows and columns that are cut.
 pub(crate) struct CutSettings {
     rows: Option<LineRuns<RowSettings>>,

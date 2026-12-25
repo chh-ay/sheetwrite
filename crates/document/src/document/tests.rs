@@ -32,7 +32,9 @@ impl Document {
         let changes = ObjectChanges::new(list).unwrap();
         match self.change_as_this_person(changes.into()).err()? {
             DocumentRefusal::Object(refusal) => Some(refusal),
-            refusal @ (DocumentRefusal::Tab(_) | DocumentRefusal::NoSuchSheet(_)) => {
+            refusal @ (DocumentRefusal::Tab(_)
+            | DocumentRefusal::NoSuchSheet(_)
+            | DocumentRefusal::SheetWithoutCells(_)) => {
                 panic!("only objects change here: {refusal:?}")
             }
         }

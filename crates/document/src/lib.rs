@@ -583,6 +583,7 @@ pub use table::TableFilterColumns;
 pub use table::TableName;
 pub use table::TableStyle;
 pub use table::TotalsFunction;
+pub use tabs::SheetKind;
 pub use tabs::SheetVisibility;
 pub use tabs::Tab;
 pub use tabs::TabChange;

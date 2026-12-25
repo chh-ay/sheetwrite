@@ -153,6 +153,12 @@ impl ChangesInSteps<'_> {
 
     /// Makes one part of [`make_next`].
     fn make_part(&mut self, part: &[Change], made_by: MadeBy) -> Result<UndoOfStep, ChangeRefusal> {
+        let document = self.store.objects.document();
+        for change in part {
+            change
+                .check_sheets(document)
+                .map_err(ChangeRefusal::Document)?;
+        }
         let moved = part.first().filter(|change| is_structural(change));
         let carried = moved
             .filter(|change| moves_cells(change))

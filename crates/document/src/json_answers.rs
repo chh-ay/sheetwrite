@@ -3,6 +3,7 @@ use crate::ids::{ObjectScope, SheetId};
 use crate::moved_cells::MadeBy;
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object_type::ObjectType;
+use crate::problem::ProblemCode;
 use crate::record::OnDemandCode;
 use crate::record::{
     from_json_with, to_json, write_string, Choice, ObjectWriter, Record, RecordError,
@@ -203,6 +204,10 @@ pub fn refusal_answer(error: &ChangeError) -> String {
         }
         ChangeError::Refused(DocumentRefusal::NoSuchSheet(sheet_id)) => {
             refused.string("code", TabRefusal::NOT_FOUND);
+            refused.field("sheetId", sheet_id);
+        }
+        ChangeError::Refused(DocumentRefusal::SheetWithoutCells(sheet_id)) => {
+            refused.field("code", &ProblemCode::SheetWithoutCells);
             refused.field("sheetId", sheet_id);
         }
         ChangeError::Refused(DocumentRefusal::Object(refusal)) => {

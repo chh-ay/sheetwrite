@@ -15,7 +15,7 @@ use sheetwrite_document::{
     change_answer, document_as_changes, from_json_with, move_answer, objects_answer,
     refusal_answer, shifted_areas, to_json, ChangeError, Document, DocumentChanges, DocumentObject,
     DocumentRefusal, MadeBy, MovedCells, MovedObjects, ObjectChanges, ObjectKey, ObjectRefusal,
-    ObjectScope, ObjectType, OnDemandCode, RecordError, RowOrder, SheetId, SheetName,
+    ObjectScope, ObjectType, OnDemandCode, RecordError, RowOrder, SheetId, SheetKind, SheetName,
     SheetVisibility, SortedRows, Tab, TabChange,
 };
 
@@ -407,6 +407,7 @@ impl WorkbookObjects {
                     sheet_id: sheet_id.clone(),
                     name: sheet_name,
                     visibility: SheetVisibility::Visible,
+                    kind: SheetKind::Worksheet,
                 },
             });
         }

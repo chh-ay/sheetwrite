@@ -28,7 +28,7 @@ use crate::object_type::ObjectType;
 use crate::objects::Objects;
 use crate::rules;
 use crate::sheet_settings::{SettingsChange, SheetSettings};
-use crate::tabs::{TabChange, TabRefusal, Tabs};
+use crate::tabs::{SheetKind, TabChange, TabRefusal, Tabs};
 #[cfg(test)]
 use crate::{
     sheet_name::SheetName,
@@ -64,6 +64,8 @@ pub struct DocumentChanges {
 pub enum DocumentRefusal {
     Tab(TabRefusal),
     NoSuchSheet(SheetId),
+    /// A dashboard has no cells, rows or columns.
+    SheetWithoutCells(SheetId),
     Object(ObjectRefusal),
 }
 
@@ -129,12 +131,18 @@ impl From<ObjectRefusal> for DocumentRefusal {
 impl Document {
     #[cfg(test)]
     pub(crate) fn with_sheets(sheet_ids: &[&str]) -> Self {
+        Self::with_sheets_of_kind(SheetKind::Worksheet, sheet_ids)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_sheets_of_kind(kind: SheetKind, sheet_ids: &[&str]) -> Self {
         let add = |(place, sheet_id): (usize, &&str)| TabChange::Add {
             place,
             tab: Tab {
                 sheet_id: SheetId::new(sheet_id).unwrap(),
                 name: SheetName::new(sheet_id).unwrap(),
                 visibility: SheetVisibility::Visible,
+                kind,
             },
         };
 
@@ -176,6 +184,15 @@ impl Document {
     #[must_use]
     pub const fn images(&self) -> &Images {
         &self.images
+    }
+
+    /// Why the sheet can't have cells, rows or columns. A sheet that doesn't exist isn't
+    /// refused here.
+    pub fn check_has_cells(&self, sheet_id: &SheetId) -> Result<(), DocumentRefusal> {
+        match self.tabs.tab(sheet_id).map(|tab| tab.kind) {
+            Some(SheetKind::Dashboard) => Err(DocumentRefusal::SheetWithoutCells(sheet_id.clone())),
+            Some(SheetKind::Worksheet) | None => Ok(()),
+        }
     }
 
     /// Not a change: there is nothing to undo, and nobody sees the image before
@@ -301,6 +318,10 @@ impl Document {
         for (sheet_id, change) in changes {
             if self.tabs.tab(&sheet_id).is_none() {
                 return Err(DocumentRefusal::NoSuchSheet(sheet_id));
+            }
+
+            if change.is_about_cells() {
+                self.check_has_cells(&sheet_id)?;
             }
 
             let inverse = self.change_settings_of(&sheet_id, change);
@@ -434,7 +455,7 @@ impl Document {
                 continue;
             };
 
-            self.check_sheet(&key.scope)?;
+            self.check_sheet(key)?;
             match object.without_missing_sheets(&self.tabs) {
                 WithoutMissingSheets::Same => {}
                 WithoutMissingSheets::Changed(changed) => *change = Some(changed.into()),
@@ -447,13 +468,19 @@ impl Document {
         Ok(existing)
     }
 
-    fn check_sheet(&self, scope: &ObjectScope) -> Result<(), DocumentRefusal> {
-        match scope {
-            ObjectScope::Sheet(sheet_id) if self.tabs.tab(sheet_id).is_none() => {
-                Err(DocumentRefusal::NoSuchSheet(sheet_id.clone()))
-            }
-            ObjectScope::Sheet(_) | ObjectScope::Workbook => Ok(()),
+    /// Whether the object can be on its sheet.
+    fn check_sheet(&self, key: &ObjectKey) -> Result<(), DocumentRefusal> {
+        let ObjectScope::Sheet(sheet_id) = &key.scope else {
+            return Ok(());
+        };
+        let Some(tab) = self.tabs.tab(sheet_id) else {
+            return Err(DocumentRefusal::NoSuchSheet(sheet_id.clone()));
+        };
+        if !rules::can_have(tab.kind, key.object_type) {
+            return Err(ObjectRefusal::WrongKindOfSheet(key.clone()).into());
         }
+
+        Ok(())
     }
 
     /// Objects on a removed sheet go with it, and others lose what they had
@@ -462,7 +489,7 @@ impl Document {
         let mut effects = ObjectChanges::default();
         for (scope, object) in self.objects.all() {
             let key = ObjectKey::of(object, scope);
-            if self.check_sheet(scope).is_err() {
+            if self.check_sheet(&key).is_err() {
                 effects.push(key, None);
                 continue;
             }

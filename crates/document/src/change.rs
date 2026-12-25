@@ -8,7 +8,7 @@ use sheetwrite_base::{CellPos, Cut, Shift};
 
 use self::row_sort::RowSort;
 use crate::cell_block::CellBlock;
-use crate::document::{DocumentChanges, DocumentRefusal};
+use crate::document::{Document, DocumentChanges, DocumentRefusal};
 use crate::ids::SheetId;
 use crate::sheet_area::SheetArea;
 use crate::style_runs::StyleRuns;
@@ -84,6 +84,24 @@ pub enum Change {
 }
 
 impl Change {
+    /// Why its sheets can't take it. What a change of the document itself may do is asked
+    /// when it's made.
+    pub fn check_sheets(&self, document: &Document) -> Result<(), DocumentRefusal> {
+        match self {
+            Self::CutToSheet { source, target, .. } => {
+                document.check_has_cells(source)?;
+                document.check_has_cells(target)
+            }
+            Self::Shift { sheet, .. }
+            | Self::Cells { sheet, .. }
+            | Self::ScatteredCells { sheet, .. }
+            | Self::Styles { sheet, .. } => document.check_has_cells(sheet),
+            Self::Permute(sort) => document.check_has_cells(sort.sheet_id()),
+            Self::ClearCells(cells) => document.check_has_cells(&cells.sheet_id),
+            Self::Document(_) => Ok(()),
+        }
+    }
+
     /// Also for a cut inside of one sheet.
     #[must_use]
     pub fn cut_between(source: &SheetId, target: &SheetId, cut: Cut) -> Self {
