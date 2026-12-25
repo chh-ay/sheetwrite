@@ -41,6 +41,15 @@
   counter-increment: sw-step;
 }
 
+/* A step that is a section counts on in the page's row numbers (frame.css). */
+.sw-docs .sw-prose .sw-step:has(> h2) {
+  counter-increment: row;
+}
+
+.sw-step:has(> h2)::before {
+  content: counter(row);
+}
+
 .sw-step::before {
   position: absolute;
   top: 0;
