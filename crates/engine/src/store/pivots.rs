@@ -92,7 +92,7 @@ pub(super) struct Pivot {
 // The registry's `Vec<Pivot>` keeps spare slots, so every byte here is retained several times over.
 // Native test builds carry test-only fields.
 #[cfg(target_arch = "wasm32")]
-assert_size!(Pivot, 1112);
+assert_size!(Pivot, 1124);
 
 impl Pivot {
     fn refilters_to(&self, next: &SheetPivot) -> bool {

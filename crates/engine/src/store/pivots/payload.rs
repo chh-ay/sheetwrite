@@ -1,7 +1,10 @@
 //! Each reader answers `None` for a malformed payload.
 
 use rustc_hash::FxHashSet;
-use sheetwrite_document::{ColumnId, ModelColumn, ObjectId};
+use sheetwrite_document::{
+    CellText, ColumnId, FiniteNumber, ModelColumn, ObjectId, PivotLabel, PivotLabelFilter,
+    PivotLabelRange,
+};
 
 use super::{SheetPivot, SourceRef};
 use crate::pivot::calc::CalculatedField;
@@ -182,7 +185,9 @@ impl Payload<'_> {
         self.show_values_as(&mut values, &rows, &columns)?;
         let value_sorts = self.value_sorts(&rows, &columns, values.len())?;
         let date_filters = self.date_filters()?;
-        let options = self.output_options(rows.len(), columns.len())?;
+        let filtered = filters.iter().map(|filter| filter.field);
+        let off_axes = filtered.filter(|field| !on_axis(field)).collect();
+        let options = self.output_options(rows.len(), columns.len(), off_axes)?;
 
         let definition = PivotDefinition {
             rows,
@@ -280,6 +285,30 @@ impl Payload<'_> {
     }
 }
 
+/// The operators come in pairs of a rule and its negation, except the four that compare an order.
+fn label_condition(op: u32, [first, second]: [PivotLabel; 2]) -> Option<PivotLabelFilter> {
+    use PivotLabelFilter as Condition;
+
+    let range = |from, to| PivotLabelRange { from, to };
+    Some(match op {
+        0 => Condition::Equal(first),
+        1 => Condition::NotEqual(first),
+        2 => Condition::StartsWith(first),
+        3 => Condition::NotStartsWith(first),
+        4 => Condition::EndsWith(first),
+        5 => Condition::NotEndsWith(first),
+        6 => Condition::Contains(first),
+        7 => Condition::NotContains(first),
+        8 => Condition::Greater(first),
+        9 => Condition::GreaterOrEqual(first),
+        10 => Condition::Less(first),
+        11 => Condition::LessOrEqual(first),
+        12 => Condition::Between(range(first, second)),
+        13 => Condition::NotBetween(range(first, second)),
+        _ => return None,
+    })
+}
+
 struct SortDirections {
     rows: Vec<bool>,
     columns: Vec<bool>,
@@ -304,9 +333,17 @@ impl Payload<'_> {
     /// nItems, ...(kind, payload))]`, one level per row and column field (see
     /// [`LevelOptions::from_bits`]). A payload that ends before them, as core sends a last pivot
     /// with Excel's defaults, takes compact form with subtotals at the top.
-    pub(super) fn output_options(&mut self, rows: usize, columns: usize) -> Option<OutputOptions> {
+    pub(super) fn output_options(
+        &mut self,
+        rows: usize,
+        columns: usize,
+        filtered_off_axes: Vec<usize>,
+    ) -> Option<OutputOptions> {
         if self.at == self.numbers.len() {
-            return Some(OutputOptions::uniform(rows, columns, Form::Compact, true));
+            return Some(OutputOptions {
+                report_filters: filtered_off_axes,
+                ..OutputOptions::uniform(rows, columns, Form::Compact, true)
+            });
         }
         let flags = self.index()?;
         let values_position = self.index()? as usize;
@@ -336,7 +373,11 @@ impl Payload<'_> {
             values_position,
             values_form,
             field_headers: flags & OUTPUT_FIELD_HEADERS != 0,
-            report_filter_rows: flags & OUTPUT_REPORT_FILTER_ROWS != 0,
+            report_filters: if flags & OUTPUT_REPORT_FILTER_ROWS == 0 {
+                Vec::new()
+            } else {
+                filtered_off_axes
+            },
             empty_text,
             error_text,
             row_caption,
@@ -508,17 +549,25 @@ impl Payload<'_> {
         }
     }
 
-    /// Reads a field, an operator, and two operands as kept values (see [`LabelFilter::new`]).
+    /// Reads a field, an operator, and two operands as kept values (see [`label_condition`]).
     pub(super) fn label_filters(&mut self) -> Option<Vec<LabelFilter>> {
         let count = self.count(LABEL_FILTER_NUMBERS)?;
         (0..count)
             .map(|_| {
                 let field = self.index()? as usize;
                 let op = self.index()?;
-                let operands = [self.filter_value()?, self.filter_value()?];
-                LabelFilter::new(field, op, operands)
+                let operands = [self.label()?, self.label()?];
+                LabelFilter::new(field, &label_condition(op, operands)?)
             })
             .collect()
+    }
+
+    fn label(&mut self) -> Option<PivotLabel> {
+        Some(match self.filter_value()? {
+            Value::Number(number) => PivotLabel::Number(FiniteNumber::new(number)?),
+            Value::Text(text) => PivotLabel::Text(CellText::new(&text)?),
+            Value::Bool(_) | Value::Blank | Value::Error(_) => return None,
+        })
     }
 
     /// Reads what follows the sorts by value: a field and the serials of its first and last day.

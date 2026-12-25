@@ -16,7 +16,7 @@ use super::axis::{Axis, NO_GROUP, ROOT};
 use super::calc::CalcFormula;
 use super::group_pair::GroupPair;
 use super::grouping::{FieldGroup, GroupedSource};
-use super::layout::{page_words, report_filters};
+use super::layout::page_words;
 use super::plan::{text_bytes, value_bytes, Aggregation, PivotDefinition, PivotValue};
 use super::source::{field_name_ref, item_label, same_name, PivotSource};
 use super::totals::{Partial, TextIds, CONTRIBUTION_BLANK};
@@ -66,8 +66,6 @@ pub(crate) struct PivotCache {
     aggregated: Vec<Option<u32>>,
     /// A formula that does not parse is `None`.
     formulas: Vec<Option<ParsedField>>,
-    /// Filters on fields off both axes, as indices into the definition's filters, in page order.
-    pub(super) pages: Vec<usize>,
     /// How many source rows each report filter leaves out; with none it shows "(All)".
     pub(super) page_misses: Vec<u32>,
     /// The report filters each source row fails, as bits, `page_words` words per row; empty without
@@ -272,7 +270,7 @@ impl PivotCache {
         let mut unfiltered = definition.clone();
         unfiltered.value_filters.clear();
         // The twin only ranks: it shows no output, so it needs no report filters.
-        unfiltered.options.report_filter_rows = false;
+        unfiltered.options.report_filters.clear();
         let twin = Self::build_leaving_out(&unfiltered, source, Rc::clone(&groups), Vec::new())?;
         let hidden = twin.hidden_groups(&definition.value_filters);
         let left_out = (0..twin.row_leaf.len())
@@ -331,7 +329,6 @@ impl PivotCache {
             source_width,
             aggregated: plan.aggregated,
             formulas: plan.formulas,
-            pages: report_filters(&definition),
             page_misses: Vec::new(),
             page_bits: Vec::new(),
             ranking: None,
@@ -342,12 +339,13 @@ impl PivotCache {
             #[cfg(test)]
             output_reads: std::cell::Cell::new(0),
         };
-        cache.page_misses = vec![0; cache.pages.len()];
-        cache.page_bits = vec![0; rows * page_words(cache.pages.len())];
+        let page_count = cache.definition.options.report_filters.len();
+        cache.page_misses = vec![0; page_count];
+        cache.page_bits = vec![0; rows * page_words(page_count)];
 
         // Report filters have their own pass, so the grouping loop is the same with or without
         // them.
-        if !cache.pages.is_empty() {
+        if page_count > 0 {
             for row in 0..rows {
                 cache.track_pages(row, source);
             }
@@ -499,7 +497,6 @@ impl PivotCache {
             + self.folded.capacity()
             + self.page_misses.capacity() * size_of::<u32>()
             + self.page_bits.capacity() * size_of::<u64>()
-            + self.pages.capacity() * size_of::<usize>()
             + self.ranking.as_ref().map_or(0, |ranking| {
                 ranking.twin.retained_bytes()
                     + ranking.hidden.rows.capacity()

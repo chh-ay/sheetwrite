@@ -131,9 +131,9 @@ pub(crate) struct OutputOptions {
     pub(crate) values_form: Form,
     /// This shows the "Row Labels", "Column Labels" and field-name captions.
     pub(crate) field_headers: bool,
-    /// Excel shows these rows for filters of fields off both axes; a dashboard's slicers filter
-    /// without them.
-    pub(crate) report_filter_rows: bool,
+    /// These fields have a row each above the table, in this order. A slicer also filters by
+    /// fields that have none.
+    pub(crate) report_filters: Vec<usize>,
     /// The pivot table options call this "For empty cells show".
     pub(crate) empty_text: Option<String>,
     /// The pivot table options call this "For error values show".
@@ -166,7 +166,7 @@ impl OutputOptions {
             values_position: usize::MAX,
             values_form: level.form,
             field_headers: true,
-            report_filter_rows: true,
+            report_filters: Vec::new(),
             empty_text: None,
             error_text: None,
             row_caption: None,
@@ -182,6 +182,7 @@ impl OutputOptions {
         let text = |text: &Option<String>| text.as_ref().map_or(0, String::capacity);
 
         (self.row_levels.capacity() + self.column_levels.capacity()) * size_of::<LevelOptions>()
+            + self.report_filters.capacity() * size_of::<usize>()
             + [
                 &self.empty_text,
                 &self.error_text,

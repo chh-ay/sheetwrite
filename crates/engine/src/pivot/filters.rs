@@ -4,6 +4,7 @@ use std::borrow::Cow;
 use std::rc::Rc;
 
 use rustc_hash::FxHashMap;
+use sheetwrite_document::{PivotLabel, PivotLabelFilter, PivotLabelRange};
 
 use super::plan::text_bytes;
 use crate::eval::analysis::grouping::{compare_group_values, key_part, KeyPart};
@@ -134,36 +135,24 @@ enum LabelRule {
 #[derive(Clone, Debug)]
 pub(crate) struct LabelFilter {
     pub(crate) field: usize,
+    /// It alone decides equality, as the rule derives from it.
+    condition: PivotLabelFilter,
     rule: LabelRule,
     negated: bool,
-    /// The wire operator and operands alone decide equality, as the rule derives from them.
-    op: u32,
-    operands: [Value; 2],
 }
 
 impl PartialEq for LabelFilter {
     fn eq(&self, other: &Self) -> bool {
-        self.field == other.field && self.op == other.op && self.operands == other.operands
+        self.field == other.field && self.condition == other.condition
     }
 }
 
-/// The wire operators come in pairs of a rule and its negation: equals, begins with, ends with,
-/// contains, greater than, greater than or equal to, less than, less than or equal to (whose
-/// negations are the other order rules, so they have none), between.
-const LABEL_EQUALS: u32 = 0;
-const LABEL_NOT_EQUALS: u32 = 1;
-const LABEL_BEGINS_WITH: u32 = 2;
-const LABEL_NOT_BEGINS_WITH: u32 = 3;
-const LABEL_ENDS_WITH: u32 = 4;
-const LABEL_NOT_ENDS_WITH: u32 = 5;
-const LABEL_CONTAINS: u32 = 6;
-const LABEL_NOT_CONTAINS: u32 = 7;
-const LABEL_GREATER: u32 = 8;
-const LABEL_GREATER_OR_EQUAL: u32 = 9;
-const LABEL_LESS: u32 = 10;
-const LABEL_LESS_OR_EQUAL: u32 = 11;
-const LABEL_BETWEEN: u32 = 12;
-const LABEL_NOT_BETWEEN: u32 = 13;
+fn label_value(label: &PivotLabel) -> Value {
+    match label {
+        PivotLabel::Number(number) => Value::number(number.get()),
+        PivotLabel::Text(text) => Value::text(text.as_str()),
+    }
+}
 
 /// Gives the text, a number in General, TRUE or FALSE, or Excel's "(blank)".
 pub(super) fn caption_text(value: &Value) -> Cow<'_, str> {
@@ -177,49 +166,51 @@ pub(super) fn caption_text(value: &Value) -> Cow<'_, str> {
 }
 
 impl LabelFilter {
-    /// Returns `None` for an unknown operator or a pattern too long to parse. Text conditions read
-    /// the first operand's caption as the pattern.
-    pub(crate) fn new(field: usize, op: u32, operands: [Value; 2]) -> Option<Self> {
-        let pattern = |prefix: &str, suffix: &str| -> Option<LabelRule> {
-            let text = caption_text(&operands[0]);
+    /// Returns `None` for a pattern too long to parse. Text conditions read the caption of a number
+    /// as the pattern.
+    pub(crate) fn new(field: usize, condition: &PivotLabelFilter) -> Option<Self> {
+        use PivotLabelFilter as Condition;
+
+        let pattern = |prefix: &str, label: &PivotLabel, suffix: &str| -> Option<LabelRule> {
+            let value = label_value(label);
+            let text = caption_text(&value);
             let wildcard = Wildcard::parse(&format!("{prefix}{text}{suffix}")).ok()?;
             Some(LabelRule::Pattern(Rc::new(wildcard)))
         };
-
-        let rule = match op {
-            LABEL_EQUALS | LABEL_NOT_EQUALS => pattern("", "")?,
-            LABEL_BEGINS_WITH | LABEL_NOT_BEGINS_WITH => pattern("", "*")?,
-            LABEL_ENDS_WITH | LABEL_NOT_ENDS_WITH => pattern("*", "")?,
-            LABEL_CONTAINS | LABEL_NOT_CONTAINS => pattern("*", "*")?,
-            LABEL_GREATER | LABEL_GREATER_OR_EQUAL => LabelRule::Above {
-                bound: operands[0].clone(),
-                inclusive: op == LABEL_GREATER_OR_EQUAL,
-            },
-            LABEL_LESS | LABEL_LESS_OR_EQUAL => LabelRule::Below {
-                bound: operands[0].clone(),
-                inclusive: op == LABEL_LESS_OR_EQUAL,
-            },
-            LABEL_BETWEEN | LABEL_NOT_BETWEEN => {
-                LabelRule::Between(operands[0].clone(), operands[1].clone())
-            }
-            _ => return None,
+        let above = |label, inclusive| LabelRule::Above {
+            bound: label_value(label),
+            inclusive,
+        };
+        let below = |label, inclusive| LabelRule::Below {
+            bound: label_value(label),
+            inclusive,
+        };
+        let between = |range: &PivotLabelRange| {
+            LabelRule::Between(label_value(&range.from), label_value(&range.to))
         };
 
-        let negated = matches!(
-            op,
-            LABEL_NOT_EQUALS
-                | LABEL_NOT_BEGINS_WITH
-                | LABEL_NOT_ENDS_WITH
-                | LABEL_NOT_CONTAINS
-                | LABEL_NOT_BETWEEN
-        );
+        let (rule, negated) = match condition {
+            Condition::Equal(label) => (pattern("", label, "")?, false),
+            Condition::NotEqual(label) => (pattern("", label, "")?, true),
+            Condition::StartsWith(label) => (pattern("", label, "*")?, false),
+            Condition::NotStartsWith(label) => (pattern("", label, "*")?, true),
+            Condition::EndsWith(label) => (pattern("*", label, "")?, false),
+            Condition::NotEndsWith(label) => (pattern("*", label, "")?, true),
+            Condition::Contains(label) => (pattern("*", label, "*")?, false),
+            Condition::NotContains(label) => (pattern("*", label, "*")?, true),
+            Condition::Greater(label) => (above(label, false), false),
+            Condition::GreaterOrEqual(label) => (above(label, true), false),
+            Condition::Less(label) => (below(label, false), false),
+            Condition::LessOrEqual(label) => (below(label, true), false),
+            Condition::Between(range) => (between(range), false),
+            Condition::NotBetween(range) => (between(range), true),
+        };
 
         Some(Self {
             field,
+            condition: condition.clone(),
             rule,
             negated,
-            op,
-            operands,
         })
     }
 

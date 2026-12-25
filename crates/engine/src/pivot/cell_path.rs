@@ -124,13 +124,8 @@ impl PivotCache {
     }
 
     fn page_path(&self, layout: &PivotLayout, row: usize, column: usize) -> CellPath {
-        let field = layout
-            .pages
-            .get(row)
-            .and_then(|&index| self.definition.filters.get(index))
-            .map(|filter| filter.field);
-        match field {
-            Some(page_field) if column < 2 => CellPath {
+        match layout.pages.get(row) {
+            Some(&page_field) if column < 2 => CellPath {
                 page_field: Some(page_field),
                 ..CellPath::area(CellArea::Page)
             },

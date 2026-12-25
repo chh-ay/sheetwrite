@@ -13,7 +13,6 @@ use super::axis::NO_GROUP;
 use super::cache::PivotCache;
 use super::group_pair::GroupPair;
 use super::order::{AxisOrder, ValueOrder};
-use super::plan::PivotDefinition;
 use super::source::PivotSource;
 use super::update::Changes;
 use crate::convert::{u16_from_usize, u32_from_usize, usize_from_u32};
@@ -56,6 +55,7 @@ pub(crate) struct PivotLayout {
     /// when none does, so a changed pair finds its cells without a scan. Group ids are dense.
     row_positions: Vec<u32>,
     col_positions: Vec<u32>,
+    /// The fields of the report filters.
     pub(super) pages: Vec<usize>,
     /// Each output slot has its Show Values As results at `shown_rows[row group] * shown_width +
     /// shown_cols[column group]`; a slot that shows its aggregates has none.
@@ -177,20 +177,6 @@ fn shown_groups(lines: &[Line], groups: usize) -> ShownGroups {
         }
     }
     (index, shown)
-}
-
-/// These are the filters on fields off both axes, in page order, as indices into the definition's
-/// filters. A dashboard's pivot shows none.
-pub(super) fn report_filters(definition: &PivotDefinition) -> Vec<usize> {
-    if !definition.options.report_filter_rows {
-        return Vec::new();
-    }
-    (0..definition.filters.len())
-        .filter(|&index| {
-            let field = definition.filters[index].field;
-            !definition.rows.contains(&field) && !definition.columns.contains(&field)
-        })
-        .collect()
 }
 
 pub(super) const fn page_words(pages: usize) -> usize {
@@ -358,7 +344,7 @@ impl PivotCache {
         }
         let values_shown_on_columns = col_values > 0;
         let col_header_levels: Vec<u16> = (0..u16_from_usize(col_levels.len())).collect();
-        let pages = self.pages.clone();
+        let pages = self.definition.options.report_filters.clone();
         let shape = output_shape(
             pages.len(),
             label_cols,
@@ -519,12 +505,15 @@ impl PivotCache {
             .map(|entry| entry.depth)
     }
 
-    /// A filter that no row fails has the caption "(All)".
+    /// A field without a filter, or with one that no row fails, has the caption "(All)".
     pub(super) fn track_pages(&mut self, row: usize, source: &impl PivotSource) {
-        let words = page_words(self.pages.len());
-        for (page, &index) in self.pages.iter().enumerate() {
-            let filter = &self.definition.filters[index];
-            let fails = !filter.keeps(&source.value(row, filter.field), &mut self.folded);
+        let pages = &self.definition.options.report_filters;
+        let words = page_words(pages.len());
+        for (page, &field) in pages.iter().enumerate() {
+            let fails = self
+                .definition
+                .filter_on(field)
+                .is_some_and(|filter| !filter.keeps(&source.value(row, field), &mut self.folded));
             let word = row * words + page.div_euclid(usize_from_u32(u64::BITS));
             let bit = 1u64 << (page % usize_from_u32(u64::BITS));
             let bits = &mut self.page_bits[word];

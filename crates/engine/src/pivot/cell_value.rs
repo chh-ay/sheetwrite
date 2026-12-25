@@ -42,21 +42,26 @@ impl PivotCache {
 
     /// The row after the last filter is blank.
     pub(super) fn page_cell(&self, layout: &PivotLayout, row: usize, column: usize) -> Value {
-        let Some(&index) = layout.pages.get(row) else {
+        let Some(&field) = layout.pages.get(row) else {
             return Value::Blank;
         };
-        let filter = &self.definition.filters[index];
         match column {
-            0 => self.field_caption(filter.field),
-            1 if self.page_misses[row] == 0 => Value::text(ALL_ITEMS_CAPTION),
-            1 => match filter.keep.as_slice() {
-                [item] => self.item_caption(filter.field, item, || {
-                    item_label(&self.groups, self.source_width, filter.field, item.clone())
+            0 => self.field_caption(field),
+            1 => match self.items_kept_on_page(row, field) {
+                None => Value::text(ALL_ITEMS_CAPTION),
+                Some([item]) => self.item_caption(field, item, || {
+                    item_label(&self.groups, self.source_width, field, item.clone())
                 }),
-                _ => Value::text(MULTIPLE_ITEMS_CAPTION),
+                Some(_) => Value::text(MULTIPLE_ITEMS_CAPTION),
             },
             _ => Value::Blank,
         }
+    }
+
+    /// Returns `None` when every row passes.
+    pub(super) fn items_kept_on_page(&self, page: usize, field: usize) -> Option<&[Value]> {
+        let filter = self.definition.filter_on(field)?;
+        (self.page_misses[page] > 0).then_some(filter.keep.as_slice())
     }
 
     /// With column fields, the first row holds the one value field's caption in the corner and the

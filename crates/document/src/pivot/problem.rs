@@ -80,12 +80,12 @@ impl Pivot {
         self.check_groups(&filter.field_id)?;
 
         let dates = filter.kept_dates.as_ref();
-        if dates.is_some_and(|dates| dates.first > dates.last) {
+        if dates.is_some_and(|span| span.first > span.last) {
             return Err(PivotProblem::DatesReversed(filter.field_id.clone()));
         }
 
         let by_value = filter.by_value.as_ref();
-        by_value.map_or(Ok(()), |by_value| self.check_value(&by_value.value_id))
+        by_value.map_or(Ok(()), |condition| self.check_value(&condition.value_id))
     }
 
     fn check_axes(&self) -> Result<(), PivotProblem> {

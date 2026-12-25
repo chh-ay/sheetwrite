@@ -258,6 +258,10 @@ const GROUP: &str =
 const GROUP_OF_GROUP: &str =
     r#"{"id":"again","source":{"group":{"fieldId":"group","grouping":{"numbers":{"width":1}}}}}"#;
 const CALCULATED: &str = r#"{"id":"sum","source":{"calculation":{"name":"M","formula":"=1"}}}"#;
+const PAST_THE_END: &str =
+    r#"{"id":"past","source":{"sheetColumn":{"sheetId":"s1","column":"F"}}}"#;
+const ON_OTHER_SHEET: &str =
+    r#"{"id":"other","source":{"sheetColumn":{"sheetId":"s2","column":"C"}}}"#;
 
 fn id(text: &str) -> PivotFieldId {
     PivotFieldId::new(text).unwrap()
@@ -299,8 +303,6 @@ fn a_pivot_with_fields_it_can_not_place_says_why() {
         rows,
         ..More::default()
     };
-    let past_the_end = r#"{"id":"past","source":{"sheetColumn":{"sheetId":"s1","column":"F"}}}"#;
-    let on_other_sheet = r#"{"id":"other","source":{"sheetColumn":{"sheetId":"s2","column":"C"}}}"#;
     let reversed = More {
         filters: r#"{"fieldId":"first","keptDates":{"first":2,"last":1}}"#,
         ..More::default()
@@ -351,13 +353,13 @@ fn a_pivot_with_fields_it_can_not_place_says_why() {
         ),
         (
             CELLS,
-            &[past_the_end],
+            &[PAST_THE_END],
             &nothing,
             Some(ColumnNotInSource(id("past"))),
         ),
         (
             CELLS,
-            &[on_other_sheet],
+            &[ON_OTHER_SHEET],
             &nothing,
             Some(ColumnNotInSource(id("other"))),
         ),

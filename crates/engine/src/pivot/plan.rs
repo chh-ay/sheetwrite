@@ -158,6 +158,10 @@ pub(crate) struct PivotDefinition {
 }
 
 impl PivotDefinition {
+    pub(super) fn filter_on(&self, field: usize) -> Option<&PivotFilter> {
+        self.filters.iter().find(|filter| filter.field == field)
+    }
+
     pub(super) const fn has_row_filters(&self) -> bool {
         !self.filters.is_empty() || !self.date_filters.is_empty() || !self.label_filters.is_empty()
     }
@@ -174,6 +178,7 @@ impl PivotDefinition {
                     .map(|value| &value.field),
             )
             .chain(self.filters.iter().map(|filter| &filter.field))
+            .chain(&self.options.report_filters)
             .chain(self.date_filters.iter().map(|filter| &filter.field))
             .copied()
             .filter(|&field| field < GROUP_FIELD_BASE)
@@ -260,6 +265,7 @@ impl PivotDefinition {
         }
 
         let options = &mut definition.options;
+        options.report_filters.iter_mut().for_each(&renumber);
         for (field, _) in &mut options.field_names {
             renumber(field);
         }
