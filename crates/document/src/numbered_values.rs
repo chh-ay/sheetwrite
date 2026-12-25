@@ -28,6 +28,12 @@ impl<T> NumberedValues<T> {
         self.listed.get(usize_from_u32(number).checked_sub(1)?)
     }
 
+    /// `None` only for 0. Any other number has to be one that this list gave out.
+    pub(crate) fn get_own(&self, number: u32) -> Option<&T> {
+        let place = usize_from_u32(number).checked_sub(1)?;
+        Some(&self.listed[place])
+    }
+
     /// In the order of their numbers.
     pub(crate) fn iter(&self) -> impl Iterator<Item = &T> {
         self.listed.iter()
@@ -60,13 +66,9 @@ impl<T: Record + PartialEq> NumberedValues<T> {
         number
     }
 
-    /// From now on, `number` means this value.
+    /// From now on, `number` means this value. The list has to have given it out.
     pub(crate) fn replace(&mut self, number: u32, value: T) {
-        let place = usize_from_u32(number).checked_sub(1);
-        let Some(listed) = place.and_then(|index| self.listed.get_mut(index)) else {
-            return;
-        };
-
+        let listed = &mut self.listed[usize_from_u32(number) - 1];
         self.numbers.remove(to_json(listed).as_str());
         self.numbers.insert(to_json(&value).into(), number);
         *listed = value;

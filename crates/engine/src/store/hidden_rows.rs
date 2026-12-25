@@ -27,7 +27,9 @@ impl CellStore {
         true
     }
 
-    /// For a sheet that is opened. It has a name already.
+    /// For a sheet that is opened. Returns `false`, changing nothing, for one that has no
+    /// name yet.
+    #[must_use]
     pub(crate) fn change_rows(&mut self, sheet: SheetHandle, patches: LineRuns<RowPatch>) -> bool {
         let Some(sheet_id) = self.tabs.id(sheet).cloned() else {
             return false;
