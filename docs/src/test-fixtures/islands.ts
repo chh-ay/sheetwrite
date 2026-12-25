@@ -85,6 +85,10 @@ export const TEST_FIXTURE_ISLANDS = {
         with_props(CollaborationFixture),
       ),
   },
+  "test-grid": {
+    source: "src/test-fixtures/grid/GridFixture.tsx",
+    load: () => import("./grid/GridFixture.js").then(({ GridFixture }) => with_props(GridFixture)),
+  },
   "test-grid-memory": {
     source: "src/test-fixtures/grid-memory/GridMemoryFixture.tsx",
     load: () =>

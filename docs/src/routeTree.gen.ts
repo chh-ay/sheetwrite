@@ -37,6 +37,7 @@ import { Route as TestCollaborationRouteImport } from './routes/test.collaborati
 import { Route as TestDataModelRouteImport } from './routes/test.data-model'
 import { Route as TestFormulaControlsRouteImport } from './routes/test.formula-controls'
 import { Route as TestFormulasEngineRouteImport } from './routes/test.formulas-engine'
+import { Route as TestGridRouteImport } from './routes/test.grid'
 import { Route as TestGridMemoryRouteImport } from './routes/test.grid-memory'
 import { Route as TestHierarchiesRouteImport } from './routes/test.hierarchies'
 import { Route as TestIslandsRouteImport } from './routes/test.islands'
@@ -189,6 +190,11 @@ const TestFormulasEngineRoute = TestFormulasEngineRouteImport.update({
   path: '/test/formulas-engine',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TestGridRoute = TestGridRouteImport.update({
+  id: '/test/grid',
+  path: '/test/grid',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TestGridMemoryRoute = TestGridMemoryRouteImport.update({
   id: '/test/grid-memory',
   path: '/test/grid-memory',
@@ -268,6 +274,7 @@ export interface FileRoutesByFullPath {
   '/test/data-model': typeof TestDataModelRoute
   '/test/formula-controls': typeof TestFormulaControlsRoute
   '/test/formulas-engine': typeof TestFormulasEngineRoute
+  '/test/grid': typeof TestGridRoute
   '/test/grid-memory': typeof TestGridMemoryRoute
   '/test/hierarchies': typeof TestHierarchiesRoute
   '/test/islands': typeof TestIslandsRoute
@@ -308,6 +315,7 @@ export interface FileRoutesByTo {
   '/test/data-model': typeof TestDataModelRoute
   '/test/formula-controls': typeof TestFormulaControlsRoute
   '/test/formulas-engine': typeof TestFormulasEngineRoute
+  '/test/grid': typeof TestGridRoute
   '/test/grid-memory': typeof TestGridMemoryRoute
   '/test/hierarchies': typeof TestHierarchiesRoute
   '/test/islands': typeof TestIslandsRoute
@@ -349,6 +357,7 @@ export interface FileRoutesById {
   '/test/data-model': typeof TestDataModelRoute
   '/test/formula-controls': typeof TestFormulaControlsRoute
   '/test/formulas-engine': typeof TestFormulasEngineRoute
+  '/test/grid': typeof TestGridRoute
   '/test/grid-memory': typeof TestGridMemoryRoute
   '/test/hierarchies': typeof TestHierarchiesRoute
   '/test/islands': typeof TestIslandsRoute
@@ -391,6 +400,7 @@ export interface FileRouteTypes {
     | '/test/data-model'
     | '/test/formula-controls'
     | '/test/formulas-engine'
+    | '/test/grid'
     | '/test/grid-memory'
     | '/test/hierarchies'
     | '/test/islands'
@@ -431,6 +441,7 @@ export interface FileRouteTypes {
     | '/test/data-model'
     | '/test/formula-controls'
     | '/test/formulas-engine'
+    | '/test/grid'
     | '/test/grid-memory'
     | '/test/hierarchies'
     | '/test/islands'
@@ -471,6 +482,7 @@ export interface FileRouteTypes {
     | '/test/data-model'
     | '/test/formula-controls'
     | '/test/formulas-engine'
+    | '/test/grid'
     | '/test/grid-memory'
     | '/test/hierarchies'
     | '/test/islands'
@@ -512,6 +524,7 @@ export interface RootRouteChildren {
   TestDataModelRoute: typeof TestDataModelRoute
   TestFormulaControlsRoute: typeof TestFormulaControlsRoute
   TestFormulasEngineRoute: typeof TestFormulasEngineRoute
+  TestGridRoute: typeof TestGridRoute
   TestGridMemoryRoute: typeof TestGridMemoryRoute
   TestHierarchiesRoute: typeof TestHierarchiesRoute
   TestIslandsRoute: typeof TestIslandsRoute
@@ -724,6 +737,13 @@ declare module '@tanstack/solid-router' {
       preLoaderRoute: typeof TestFormulasEngineRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/test/grid': {
+      id: '/test/grid'
+      path: '/test/grid'
+      fullPath: '/test/grid'
+      preLoaderRoute: typeof TestGridRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/test/grid-memory': {
       id: '/test/grid-memory'
       path: '/test/grid-memory'
@@ -824,6 +844,7 @@ const rootRouteChildren: RootRouteChildren = {
   TestDataModelRoute: TestDataModelRoute,
   TestFormulaControlsRoute: TestFormulaControlsRoute,
   TestFormulasEngineRoute: TestFormulasEngineRoute,
+  TestGridRoute: TestGridRoute,
   TestGridMemoryRoute: TestGridMemoryRoute,
   TestHierarchiesRoute: TestHierarchiesRoute,
   TestIslandsRoute: TestIslandsRoute,
