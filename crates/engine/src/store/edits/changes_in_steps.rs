@@ -3,10 +3,13 @@
 
 use std::iter::from_fn;
 
-use sheetwrite_document::{AllowedChange, Change, ChangeRefusal, MadeBy, SheetId, Undo};
+use sheetwrite_document::{
+    AllowedChange, Change, ChangeRefusal, DocumentChanges, MadeBy, ObjectChanges, SheetId, Undo,
+};
 
 use super::carried_along::CarriedAlong;
-use super::made_changes::MadeChanges;
+use super::header_names::NamedHeaders;
+use super::made_changes::{no_memory, MadeChanges};
 use super::room::UnsavedLimit;
 use super::structural_changes::{is_structural, make_next, moves_cells};
 use crate::eval::date::SharedTime;
@@ -31,9 +34,17 @@ pub(crate) struct ChangesInSteps<'s> {
 
 struct UndoOfStep {
     changes: Vec<Change>,
+    names: Option<DocumentChanges>,
     formulas: ChangedFormulas,
     /// For a step that moved cells.
     carried: Option<CarriedAlong>,
+}
+
+struct MadePart {
+    undo: Vec<Change>,
+    /// The names that table columns had, for taking the step back. An undo works them
+    /// out from its cells, because somebody can have taken a name in the meantime.
+    names: Option<DocumentChanges>,
 }
 
 /// What the changes back don't restore. Cells, spills and pivots note their old state
@@ -71,6 +82,15 @@ impl CellStore {
             revision,
             undo_of_steps: Vec::new(),
             before: Some(before),
+        }
+    }
+}
+
+impl CellStore {
+    fn take_names_back(&mut self, names: Option<DocumentChanges>) {
+        if let Some(before) = names {
+            let taken_back = self.change_document(before, MadeBy::Undo);
+            debug_assert!(taken_back.is_ok(), "the tables were like this before");
         }
     }
 }
@@ -158,15 +178,17 @@ impl ChangesInSteps<'_> {
         self.store.formula_slots.begin_saving(std::iter::empty());
         let made = if let Some(change) = moved {
             self.store.note_results_before_move(change);
-            self.store.make_structural_part(part, made_by)
+            let made = self.store.make_structural_part(part, made_by);
+            made.map(|undo| MadePart { undo, names: None })
         } else {
-            self.write_all(part)
+            self.write_all(part, made_by)
         };
         let formulas = self.store.formula_slots.end_saving();
 
         match made {
-            Ok(changes) => Ok(UndoOfStep {
-                changes,
+            Ok(MadePart { undo, names }) => Ok(UndoOfStep {
+                changes: undo,
+                names,
                 formulas,
                 carried,
             }),
@@ -178,12 +200,30 @@ impl ChangesInSteps<'_> {
         }
     }
 
-    fn write_all(&mut self, changes: &[Change]) -> Result<Vec<Change>, ChangeRefusal> {
-        let checked = self.store.checked(changes, UnsavedLimit::OfWholeEdit)?;
+    fn write_all(
+        &mut self,
+        changes: &[Change],
+        made_by: MadeBy,
+    ) -> Result<MadePart, ChangeRefusal> {
+        let NamedHeaders { tables, cells } =
+            self.store.headers_named_by(changes).map_err(no_memory)?;
+        let all = changes.iter().chain(&cells);
+        let checked = self.store.checked(all, UnsavedLimit::OfWholeEdit)?;
         let undo = self.store.changes_back(&checked)?;
         self.store.note_results_of(&checked);
-        self.store.write_checked(&checked, self.revision)?;
-        Ok(undo)
+
+        // Before the cells: a formula beside a new header means the new name.
+        let renamed = ObjectChanges::new(tables).filter(|list| !list.is_empty());
+        let names = renamed
+            .map(|list| self.store.change_document(list.into(), made_by))
+            .transpose()
+            .map_err(ChangeRefusal::Document)?;
+        if let Err(refusal) = self.store.write_checked(&checked, self.revision) {
+            self.store.take_names_back(names);
+            return Err(refusal);
+        }
+
+        Ok(MadePart { undo, names })
     }
 
     fn take_back_to(&mut self, step_count: usize) {
@@ -201,6 +241,7 @@ impl ChangesInSteps<'_> {
             formula_slots
                 .begin_saving(ids.filter_map(|key| sheets[key.sheet].formulas.id(key.local())));
 
+            self.store.take_names_back(step.names);
             self.store.write_back(&step.changes);
             let changed_on_the_way = self.store.formula_slots.end_saving().before;
             if let Some(carried) = step.carried {

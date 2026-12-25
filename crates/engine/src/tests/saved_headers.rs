@@ -32,48 +32,40 @@ fn saved_sales() -> (CellStore, u32) {
 #[test]
 fn columns_take_the_names_of_their_header_cells() {
     type Write = fn(&mut CellStore, u32);
-    let cases: [(&str, Write, &str, &str, u32); 5] = [
+    let cases: [(Write, &str, u32); 5] = [
         (
-            "renamed",
             |store, sheet| store.set_string(sheet, 0, 1, "Pieces", 0),
             "Pieces",
-            "=SUM(Sales[Pieces])",
             1,
         ),
         (
-            "emptied",
             |store, sheet| store.set_string(sheet, 0, 1, "", 0),
             "Units",
-            "=SUM(Sales[Units])",
             1,
         ),
         (
-            "a number",
             |store, sheet| store.set_number(sheet, 0, 1, 2024.0, 0),
             "2024",
-            "=SUM(Sales[2024])",
             1,
         ),
+        // Taken by the third column.
         (
-            "a taken name",
             |store, sheet| store.set_string(sheet, 0, 1, "Price", 0),
             "Price2",
-            "=SUM(Sales[Price2])",
             1,
         ),
+        // Both trade their names.
         (
-            "two that trade places",
             |store, sheet| {
                 store.set_string(sheet, 0, 1, "Price", 0);
                 store.set_string(sheet, 0, 2, "Units", 0);
             },
             "Price",
-            "=SUM(Sales[Price])",
             2,
         ),
     ];
 
-    for (case, write, shown, formula, count) in cases {
+    for (write, shown, count) in cases {
         let (mut store, sheet) = saved_sales();
         write(&mut store, sheet);
 
@@ -81,18 +73,13 @@ fn columns_take_the_names_of_their_header_cells() {
 
         let problems = store.load_problems().iter();
         let counts: Vec<_> = problems.map(|problem| problem.count).collect();
-        assert_eq!(counts, [Some(count)], "{case}");
+        assert_eq!(counts, [Some(count)], "{shown}");
         assert_eq!(
-            store.formula_source(sheet, 4, 1).as_deref(),
-            Some(formula),
-            "{case}"
+            store.formula_source(sheet, 4, 1),
+            Some(format!("=SUM(Sales[{shown}])"))
         );
         assert_close(number(&store, sheet, 4, 1), 4.0);
-        assert_eq!(
-            string(&store, sheet, 0, 1).as_deref(),
-            Some(shown),
-            "{case}"
-        );
+        assert_eq!(string(&store, sheet, 0, 1).as_deref(), Some(shown));
     }
 }
 
@@ -115,6 +102,18 @@ fn a_load_does_not_replace_what_a_move_did_to_objects() {
         &columns
     ));
     store.commit_sources();
+}
+
+/// Excel opens such a file without a question.
+#[test]
+fn another_letter_case_in_a_header_cell_is_no_damage() {
+    let (mut store, sheet) = saved_sales();
+    store.set_string(sheet, 0, 1, "units", 0);
+    store.commit_sources();
+
+    assert_eq!(store.load_problems(), []);
+    assert_eq!(string(&store, sheet, 0, 1).as_deref(), Some("units"));
+    assert_close(number(&store, sheet, 4, 1), 4.0);
 }
 
 /// The table waits, and is checked when its header row comes.

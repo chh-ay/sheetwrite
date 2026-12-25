@@ -226,7 +226,34 @@ pub fn rename_structured_reference(
         Some(now.as_str())
     };
     let table_after = name_after("");
+    let new_column = |owner: &str, name: &str| {
+        let is_its_column = !name.is_empty() && same_name(owner, table);
+        is_its_column.then(|| name_after(name)).flatten()
+    };
 
+    replace_lexemes(source, &|lexemes, index| {
+        let new_table = table_after.filter(|_| names_table(lexemes, index, table));
+        new_table
+            .map(str::to_owned)
+            .or_else(|| renamed_columns(lexemes, index, &new_column))
+    })
+}
+
+/// The new name of a column, asked with the name of its table, which is empty for
+/// brackets without one. `None` when it stays.
+type NewName<'f, 'n> = dyn Fn(&str, &str) -> Option<&'n str> + 'f;
+
+/// What to write in place of a lexeme, by its index. `None` when it stays.
+type Replacement<'f> = dyn Fn(&[Lexeme<'_>], usize) -> Option<String> + 'f;
+
+/// All are replaced at once, so two columns can trade their names.
+pub(crate) fn rename_columns(source: &str, new_name: &NewName<'_, '_>) -> String {
+    replace_lexemes(source, &|lexemes, index| {
+        renamed_columns(lexemes, index, new_name)
+    })
+}
+
+fn replace_lexemes(source: &str, replacement: &Replacement<'_>) -> String {
     let Some(lexemes) = lex(source) else {
         return source.to_owned();
     };
@@ -234,11 +261,7 @@ pub fn rename_structured_reference(
     let mut out = String::with_capacity(source.len());
     let mut copied = 0;
     for (index, lexeme) in lexemes.iter().enumerate() {
-        let new_table = table_after.filter(|_| names_table(&lexemes, index, table));
-        let renamed = new_table
-            .map(str::to_owned)
-            .or_else(|| renamed_columns(&lexemes, index, table, &name_after));
-        if let Some(text) = renamed {
+        if let Some(text) = replacement(&lexemes, index) {
             out.push_str(&source[copied..lexeme.start]);
             out.push_str(&text);
             copied = lexeme.end;
@@ -265,13 +288,11 @@ fn names_table(lexemes: &[Lexeme<'_>], index: usize, table: &str) -> bool {
         && matches!(&lexemes[index].tok, Tok::Ident(name, false) if same_name(name, table))
 }
 
-/// The brackets at lexeme `index` when they belong to `table` (empty for brackets without
-/// a table name) and one of their columns has a new name.
-fn renamed_columns<'n>(
+/// The brackets at lexeme `index` when one of their columns has a new name.
+fn renamed_columns(
     lexemes: &[Lexeme<'_>],
     index: usize,
-    table: &str,
-    name_after: &dyn Fn(&str) -> Option<&'n str>,
+    new_name: &NewName<'_, '_>,
 ) -> Option<String> {
     let Tok::Structured(text) = &lexemes[index].tok else {
         return None;
@@ -280,14 +301,11 @@ fn renamed_columns<'n>(
         Some(Tok::Ident(name, _)) => name.as_ref(),
         _ => "",
     };
-    if !same_name(owner, table) {
-        return None;
-    }
 
     let brackets = read_brackets(text, TableSpelling::Typed).ok()?;
     let mut is_renamed = false;
     let columns = brackets.columns.as_ref().try_map(|name| {
-        let after = name_after(name).filter(|_| !name.is_empty());
+        let after = new_name(owner, name);
         is_renamed |= after.is_some();
         Some(after.unwrap_or(name))
     })?;

@@ -65,6 +65,17 @@ pub struct Area {
 }
 
 impl Area {
+    /// Row by row, from left to right.
+    pub fn cells(self) -> impl Iterator<Item = CellPos> {
+        let columns = self.first.col.index()..=self.last.col.index();
+        let rows = self.first.row.index()..=self.last.row.index();
+
+        rows.filter_map(Row::new).flat_map(move |row| {
+            let in_row = columns.clone().filter_map(Col::new);
+            in_row.map(move |col| CellPos { row, col })
+        })
+    }
+
     /// The rectangle between two opposite corners, in any order.
     #[must_use]
     pub const fn new(corner: CellPos, opposite: CellPos) -> Self {

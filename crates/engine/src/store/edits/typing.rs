@@ -28,11 +28,11 @@ impl CellStore {
         let mut typed = Vec::new();
         for column in columns_of(cells.area) {
             let locale = self.number_locale(cells, column);
-            let mut known: FxHashMap<StyleId, TypedCells> = FxHashMap::default();
+            let mut known: FxHashMap<_, TypedCells> = FxHashMap::default();
 
             for alike in self.looks(cells, column) {
                 let first = known
-                    .entry(alike.look.shown)
+                    .entry((alike.look.shown, alike.look.is_header))
                     .or_insert_with(|| self.typed_into(&alike, text, &locale, read_typing));
                 typed.push(TypedCells {
                     area: alike.area,
@@ -59,9 +59,14 @@ impl CellStore {
             .unwrap_or_else(|| self.styles.plain());
         let format = style.number_format.as_ref();
         let shown_code = format.and_then(NumberFormat::shown_code);
-        let (input, entry_code) = read_typing(text, shown_code == Some("@"), locale);
+        let (mut input, entry_code) = read_typing(text, shown_code == Some("@"), locale);
+        // The header of a table column keeps what the person sees while typing.
+        if cells.look.is_header && matches!(input, CellInput::Number(_)) {
+            input = CellInput::Text(Cow::Owned(text.trim().to_owned()));
+        }
 
-        let entry_format = FormatCode::new(&entry_code).filter(|_| shown_code.is_none());
+        let entry_format =
+            FormatCode::new(&entry_code).filter(|_| shown_code.is_none() && !cells.look.is_header);
         let after = entry_format.map(|code| {
             let change = Style {
                 number_format: Some(NumberFormat::Code(code)),

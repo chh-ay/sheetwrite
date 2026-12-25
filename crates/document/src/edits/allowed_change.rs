@@ -1,7 +1,8 @@
 //! What proves that the locks were asked about a change.
 
-use sheetwrite_base::Area;
+use sheetwrite_base::{Area, CellPos, Col, Row};
 
+use crate::cell_block::builder::BlockError;
 use crate::cell_block::CellBlock;
 use crate::change::Change;
 use crate::edits::apply::Permissions;
@@ -10,10 +11,14 @@ use crate::edits::open_cells::open_cells;
 use crate::edits::problems::RefusedCells;
 use crate::edits::target::Target;
 use crate::edits::workbook::{area_of_block, CalculatedCells, EditedWorkbook, ProtectedWorkbook};
+use crate::ids::SheetId;
 use crate::moved_cells::MadeBy;
 use crate::problem::Problem;
 use crate::sheet_area::SheetArea;
 use crate::style_runs::StyleRuns;
+
+/// The new text of the formula in a cell, `None` when it stays.
+pub type RespellFormula<'r> = dyn Fn(&SheetId, CellPos, &str) -> Option<String> + 'r;
 
 /// Whoever makes changes takes nothing else, so no edit can forget to ask the locks.
 #[derive(Debug)]
@@ -54,6 +59,31 @@ impl AllowedChange {
     #[must_use]
     pub fn into_change(self) -> Change {
         self.change
+    }
+
+    /// With its formulas as `respell` writes them, for names that the edit changes. The
+    /// cells stay the ones whose locks were asked.
+    ///
+    /// # Errors
+    ///
+    /// When there is no room for the texts.
+    pub fn with_formulas(mut self, respell: &RespellFormula<'_>) -> Result<Self, BlockError> {
+        if let Change::Cells {
+            sheet,
+            first,
+            block,
+        } = &mut self.change
+        {
+            block.respell_formulas(&|at, text| {
+                let cell = CellPos {
+                    row: Row::new(first.row.index() + at.row)?,
+                    col: Col::new(first.col.index() + at.column)?,
+                };
+                respell(sheet, cell, text)
+            })?;
+        }
+
+        Ok(self)
     }
 }
 

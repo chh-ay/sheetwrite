@@ -1,6 +1,5 @@
 use crate::{name_key, same_name, sheet_name_key};
 
-/// `packages/core/test/name-key.test.ts` reads the same file.
 const PAIRS: &str = include_str!("../../../test/fixtures/excel-names/pairs.tsv");
 
 #[test]

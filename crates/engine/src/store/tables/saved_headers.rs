@@ -3,45 +3,34 @@
 
 use std::borrow::Cow;
 
-use sheetwrite_base::{Area, CellPos, Col};
+use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::{
     BlockCell, BlockParts, CellOffset, DocumentObject, HeaderText, MadeBy, ObjectChange,
     ObjectChanges, ObjectKey, ObjectType, Problem, ProblemCode, ProblemObject,
     Table as TableInDocument,
 };
 
+use super::header_text::header_text;
+use crate::calc::same_name;
 use crate::convert::{u32_from_usize, usize_from_u32};
-use crate::eval::{boolean_text, text_from_value};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::types::Value;
 
-/// An unread cell isn't an empty one.
-struct NotLoaded;
+/// A header cell that doesn't show the name of its column.
+struct WrongHeader {
+    position: usize,
+    at: CellPos,
+    /// `None` when the cell has no value of its own, so it gets the column's name. A formula
+    /// is none: a header can't have one.
+    typed: Option<String>,
+}
 
-/// A table after its header cells, with the cells that have to show a name.
+/// A table after its header cells.
 struct NamedByCells {
     table: TableInDocument,
     shown: Vec<(CellPos, HeaderText)>,
-    problem: Problem,
-}
-
-/// `None` for a formula too: a header can't have one, so its cell shows the name.
-fn header_text(cell: BlockCell<'_>) -> Result<Option<Cow<'_, str>>, NotLoaded> {
-    let text = match cell {
-        BlockCell::NotLoaded => return Err(NotLoaded),
-        BlockCell::Blank | BlockCell::Formula(_) => return Ok(None),
-        BlockCell::Text(text) => Cow::Borrowed(text),
-        BlockCell::Number(number) => {
-            let value = Value::Number(number);
-            let shown = text_from_value(&value).ok().map(Cow::into_owned);
-            return Ok(shown.map(Cow::Owned));
-        }
-        BlockCell::Bool(is_true) => Cow::Borrowed(boolean_text(is_true)),
-        BlockCell::Error(error) => Cow::Borrowed(error.shown_text()),
-    };
-
-    Ok((!text.is_empty()).then_some(text))
+    /// `None` when they differed only in spellings that are one name: Excel opens that too.
+    problem: Option<Problem>,
 }
 
 impl CellStore {
@@ -59,17 +48,21 @@ impl CellStore {
                 continue;
             };
 
-            match self.named_by_cells(sheet, table) {
-                Ok(None) => {}
-                Ok(Some(named)) => {
-                    let object = DocumentObject::Table(Box::new(named.table));
-                    let scope = key.scope;
-                    puts.push(ObjectChange::Put { scope, object });
-                    cells.push((sheet, named.shown));
-                    problems.push(named.problem);
-                }
-                Err(NotLoaded) => self.objects.unchecked_tables.push(key),
+            let Some(wrong) = self.wrong_headers(sheet, table) else {
+                self.objects.unchecked_tables.push(key);
+                continue;
+            };
+            if wrong.is_empty() {
+                continue;
             }
+
+            let named = named_by_cells(table, &wrong);
+            puts.push(ObjectChange::Put {
+                scope: key.scope,
+                object: DocumentObject::Table(Box::new(named.table)),
+            });
+            cells.push((sheet, named.shown));
+            problems.extend(named.problem);
         }
         if puts.is_empty() {
             return;
@@ -93,102 +86,101 @@ impl CellStore {
         self.objects.note_load(previous, problems);
     }
 
-    /// `None` when every cell shows the name of its column.
-    fn named_by_cells(
+    /// `None` when a header cell isn't loaded: an unread cell isn't an empty one.
+    fn wrong_headers(
         &self,
         sheet: SheetHandle,
         table: &TableInDocument,
-    ) -> Result<Option<NamedByCells>, NotLoaded> {
+    ) -> Option<Vec<WrongHeader>> {
+        let mut wrong = Vec::new();
         if table.hides_header {
-            return Ok(None);
+            return Some(wrong);
         }
 
         let first = table.area.first();
         let last = CellPos {
             row: first.row,
-            col: table.area.last().col,
+            ..table.area.last()
         };
-        let block = self.block_before(sheet, Area::new(first, last), BlockParts::Content);
+        let header = Area::new(first, last);
+        let block = self.block_before(sheet, header, BlockParts::Content);
         let Some(content) = block.as_ref().ok().and_then(|block| block.content()) else {
-            return Ok(None);
+            return Some(wrong);
         };
 
-        let before = table.columns.as_slice();
-        let mut changed = Vec::new();
-        let mut typed = Vec::new();
-        for (position, column) in before.iter().enumerate() {
+        let columns = table.columns.as_slice().iter().enumerate();
+        for ((position, column), at) in columns.zip(header.cells()) {
             let offset = CellOffset {
                 row: 0,
-                column: u32_from_usize(position),
+                column: at.col.index() - first.col.index(),
             };
             let Some(cell) = content.cell(offset) else {
                 continue;
             };
-            let is_text = matches!(cell, BlockCell::Text(_));
-            let text = header_text(cell)?;
-            if is_text && text.as_deref() == Some(column.name.as_str()) {
-                continue;
+            if matches!(cell, BlockCell::NotLoaded) {
+                return None;
             }
 
-            changed.push(position);
-            typed.extend(text.map(|text| (position, text)));
+            let shows_name = matches!(cell, BlockCell::Text(text) if text == column.name.as_str());
+            if !shows_name {
+                let typed = header_text(cell).filter(|text| !text.is_empty());
+                wrong.push(WrongHeader {
+                    position,
+                    at,
+                    typed: typed.map(Cow::into_owned),
+                });
+            }
         }
-        if changed.is_empty() {
-            return Ok(None);
-        }
 
-        let texts: Vec<_> = typed.iter().map(|(at, text)| (*at, &**text)).collect();
-        let named = table.with_headers(&texts);
-        let renamed = before.iter().zip(named.columns.as_slice()).enumerate();
-        let renamed: Vec<_> = renamed
-            .filter(|(position, _)| changed.contains(position))
-            .collect();
-
-        let told: Vec<_> = renamed
-            .iter()
-            .map(|(_, (old, new))| {
-                let (old, new) = (old.name.as_str(), new.name.as_str());
-                if old == new {
-                    format!("{old} shows its name again")
-                } else {
-                    format!("{old} is {new} now")
-                }
-            })
-            .collect();
-        let message = format!(
-            "The header cells of table {} did not match its columns: {}.",
-            table.name.as_str(),
-            told.join(", ")
-        );
-        let shown = renamed.iter().filter_map(|(position, (_, new))| {
-            let col = Col::new(first.col.index() + u32_from_usize(*position))?;
-            let at = CellPos {
-                row: first.row,
-                col,
-            };
-            Some((at, new.name.clone()))
-        });
-        let shown = shown.collect();
-
-        let object = ProblemObject {
-            object_type: ObjectType::Table,
-            id: table.id.clone(),
-            name: Some(table.name.as_str().to_owned()),
-        };
-        let problem = Problem {
-            count: Some(u32_from_usize(changed.len())),
-            ..Problem::new(ProblemCode::Repaired, message).about(object)
-        };
-
-        Ok(Some(NamedByCells {
-            table: named,
-            shown,
-            problem,
-        }))
+        Some(wrong)
     }
 
     /// Its header row is checked when a load has brought the cells.
     pub(super) fn check_headers_of(&mut self, key: ObjectKey) {
         self.objects.unchecked_tables.push(key);
+    }
+}
+
+fn named_by_cells(table: &TableInDocument, wrong: &[WrongHeader]) -> NamedByCells {
+    let typed: Vec<_> = wrong
+        .iter()
+        .filter_map(|header| Some((header.position, header.typed.as_deref()?)))
+        .collect();
+    let named = table.with_headers(&typed);
+
+    let mut shown = Vec::with_capacity(wrong.len());
+    let mut told = Vec::with_capacity(wrong.len());
+    for header in wrong {
+        let before = &table.columns.as_slice()[header.position].name;
+        let after = &named.columns.as_slice()[header.position].name;
+        shown.push((header.at, after.clone()));
+        if before == after {
+            told.push(format!("{} shows its name again", before.as_str()));
+        }
+        // Another spelling of the same name is no damage.
+        if !same_name(before.as_str(), after.as_str()) {
+            told.push(format!("{} is {} now", before.as_str(), after.as_str()));
+        }
+    }
+
+    let count = u32_from_usize(told.len());
+    let message = format!(
+        "The header cells of table {} did not match its columns: {}.",
+        table.name.as_str(),
+        told.join(", ")
+    );
+    let object = ProblemObject {
+        object_type: ObjectType::Table,
+        id: table.id.clone(),
+        name: Some(table.name.as_str().to_owned()),
+    };
+    let problem = Problem {
+        count: Some(count),
+        ..Problem::new(ProblemCode::Repaired, message).about(object)
+    };
+    NamedByCells {
+        table: named,
+        shown,
+        problem: (count > 0).then_some(problem),
     }
 }

@@ -75,7 +75,7 @@ fn cut(text: &str, units_max: usize) -> &str {
         units > units_max
     });
 
-    too_far.and_then(|(at, _)| text.get(..at)).unwrap_or(text)
+    too_far.map_or(text, |(at, _)| &text[..at])
 }
 
 /// New columns go on from the header to their left.

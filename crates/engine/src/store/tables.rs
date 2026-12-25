@@ -2,7 +2,10 @@
 //! it changes.
 
 mod from_document;
+mod header_text;
 mod saved_headers;
+
+pub(in crate::store) use header_text::header_text;
 
 use sheetwrite_base::{Axis, LineShift};
 use sheetwrite_document::{

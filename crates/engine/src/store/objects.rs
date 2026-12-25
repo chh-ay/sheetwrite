@@ -277,9 +277,8 @@ impl CellStore {
         frozen[index] = (rows, columns);
     }
 
-    /// What the last edit or load did to objects without being asked, as
-    /// [`Self::change_objects`] answers, with `afterMovingBack` and `problems`;
-    /// `None` when it touched no object.
+    /// What the last edit or load did to objects without being asked, in the form of
+    /// [`Self::change_objects`]; `None` when it touched no object.
     pub fn take_side_effects(&mut self) -> Option<String> {
         match std::mem::take(&mut self.objects.side_effect) {
             SideEffect::Untouched => None,
