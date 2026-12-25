@@ -63,7 +63,6 @@ import {
   DEFAULT_ENGINE_FIRST_LOAD_BROTLI_BYTES,
   formatMetricDelta,
   formatMetricDisplay,
-  type Metric,
   type SizeHistory,
   type SizeReport,
   validateSizeHistory,
