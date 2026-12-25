@@ -133,7 +133,7 @@ export const CELL_PICTURES: Readonly<Record<string, CellPicture>> = {
   },
   filter: {
     scene: filter,
-    alt: "A doorman checks four cells with row numbers. 12 and 7 stay on the carpet; 3 and 1 hide behind the hedge and come back when the filter ends.",
+    alt: "A small sheet hangs on the wall like a blind. A doorman with the sign > 5 asks each row. Rows 2 and 4, with 3 and 1, fold flat, and rows 3 and 5 move together. Later they unfold again.",
     caption:
       "The rows that don't match are hidden, not deleted. The others keep their row numbers, 3 and 5.",
   },

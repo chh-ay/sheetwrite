@@ -89,9 +89,10 @@ function BackToShowcases() {
 
 /** The name the showcase hub lists a page under: the page a row opens has the row's name. */
 function hub_name(id: string): string {
-  const href = `/showcases/${id}/`;
-  const row = HUB_INDEX.flatMap((group) => group.items).find((item) => item.href === href);
-  if (row === undefined) throw new Error(`No row on the showcase hub opens ${href}`);
+  const row = HUB_INDEX.flatMap((group) => group.items).find(
+    ({ href }) => href === `/showcases/${id}/` || href === `/${id}/`,
+  );
+  if (row === undefined) throw new Error(`No row on the showcase hub opens ${id}`);
 
   return row.name;
 }

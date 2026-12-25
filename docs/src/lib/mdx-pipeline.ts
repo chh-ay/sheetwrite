@@ -19,6 +19,7 @@ import { codeHangingIndent } from "./code-indent.ts";
 import { FORMULA_LANGUAGE, siteCodeThemes, typeScriptFragmentLanguages } from "./code-theme.ts";
 import { CALLOUTS, callout, contentComponents } from "./content-components.ts";
 import { gateHoverRules, scopeCopyButtonStates } from "./expressive-code-styles.ts";
+import { fileFences } from "./file-fence.ts";
 import { markGeneratedPages } from "./generated-content.ts";
 import { renderGridResults } from "./grid-result.ts";
 import { codeWords, SHORT_CODE_CLASS, SHORT_CODE_LENGTH } from "./inline-code.ts";
@@ -597,6 +598,7 @@ export function expressiveCodeAssets(): Plugin {
 /** The docs Markdown pipeline: vite.config.ts compiles every page with it. */
 export const DOCS_MDX_OPTIONS = {
   remarkPlugins: [
+    fileFences,
     remarkFrontmatter,
     [markGeneratedPages, { contentRoot: new URL("../content/docs/", import.meta.url).pathname }],
     remarkMdxFrontmatter,
