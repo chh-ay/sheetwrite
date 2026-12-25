@@ -176,13 +176,13 @@ fn shift_directly(store: &mut CellStore, shift: LineShift) {
         LineShift::Insert(lines) => {
             let (first, count) = place(lines);
             store
-                .insert_lines(sheet, lines.axis(), first, count, MadeBy::ThisPerson)
+                .insert_lines(sheet, lines.axis(), first, count)
                 .unwrap();
         }
         LineShift::Remove(lines) => {
             let (first, count) = place(lines);
             store
-                .remove_lines(sheet, lines.axis(), first, count, MadeBy::ThisPerson)
+                .remove_lines(sheet, lines.axis(), first, count)
                 .unwrap();
         }
         LineShift::Move(moved) => {
