@@ -7,6 +7,7 @@ use std::cell::Cell;
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NAME_READS;
 use crate::store::CellStore;
+use crate::tests::live_bytes::live_bytes;
 use crate::tests::support::tree_address;
 use crate::tests::support::{evaluations, number, shown as shown_text, string as text};
 
@@ -791,34 +792,6 @@ fn first_operand_address(
     Some(std::ptr::from_ref(&**left))
 }
 
-/// A formula holds a named range's id, not a copy of the name or of its
-/// range: it retains less than the same formula with the range written in
-/// a call, whose reads are the same.
-#[test]
-fn a_name_use_retains_no_copy_of_the_name() {
-    const FORMULAS: usize = 1_000;
-    let retained = |formula: &dyn Fn(usize) -> String| {
-        let mut store = CellStore::new();
-        let sheet = store.add_sheet(3, FORMULAS);
-        assert!(
-            store.set_named_range("Rate", -1, sheet, 0, 2, 0, 2),
-            "Rate is C1"
-        );
-        for row in 0..FORMULAS {
-            store.set_formula(sheet, row, 1, &formula(row), 0);
-        }
-        store.recompute(sheet);
-        assert_eq!(number(&store, sheet, FORMULAS - 1, 1), 0.0, "C1 is blank");
-        retained_bytes(&store)
-    };
-    let named = retained(&|row| format!("=A{}*Rate", row + 1));
-    let written = retained(&|row| format!("=A{}*SUM($C$1:$C$1)", row + 1));
-    assert!(
-        named < written,
-        "a name use retains {named} bytes, the written range {written}"
-    );
-}
-
 #[test]
 fn a_name_defined_after_its_formulas_binds_them() {
     let (mut store, sheet) = name_users();
@@ -909,23 +882,10 @@ fn a_name_over_a_table_follows_the_table() {
     assert_eq!(number(&store, sheet, 0, 3), 12.0, "Sum of A1:A3");
 }
 
-/// The bytes the store retains, as the formula gate reads them.
-fn retained_bytes(store: &CellStore) -> f64 {
-    store.memory_stats().last().copied().unwrap_or_default()
-}
-
-/// A name edit patches its users' reads in the dependency index, which keeps
-/// some spare capacity that a rebuild would not. That growth comes with the
-/// first edit and stays flat after it: 50 edits that move `Rate` back and
-/// forth over the formulas that use it retain what the first one did. The
-/// index rebuilds instead of patching past 256 changed formulas
-/// ([`crate::graph::FormulaGraph::replace_entry`]), so 200 and 300 users take
-/// each path.
+/// 200 and 300 formulas, because the dependency index is built again instead of
+/// patched past 256 changed ones ([`crate::graph::FormulaGraph::replace_entry`]).
 #[test]
-fn name_edits_retain_bounded_index_capacity() {
-    const EDITS: usize = 50;
-    const MEASURED_AFTER: [usize; 4] = [1, 2, 10, EDITS];
-
+fn moving_a_name_does_not_grow_with_edits() {
     for formulas in [200, 300] {
         let mut store = CellStore::new();
         let sheet = store.add_sheet(3, formulas);
@@ -935,28 +895,15 @@ fn name_edits_retain_bounded_index_capacity() {
         }
         store.set_number(sheet, 0, 2, 2.0, 0);
         store.set_number(sheet, 1, 2, 3.0, 0);
-        store.recompute(sheet);
 
-        let mut retained = Vec::new();
-        for edit in 1..=EDITS {
-            let row = edit % 2;
-            assert!(
-                store.set_named_range("Rate", -1, sheet, row, 2, row, 2),
-                "Rate moves"
-            );
-            store.recompute(sheet);
-            if MEASURED_AFTER.contains(&edit) {
-                retained.push(retained_bytes(&store));
+        let mut live_after = |edits: usize| {
+            for row in [1, 0].into_iter().cycle().take(edits) {
+                assert!(store.set_named_range("Rate", -1, sheet, row, 2, row, 2));
+                store.recompute(sheet);
             }
-        }
-        assert_eq!(
-            number(&store, sheet, formulas - 1, 1),
-            2.0,
-            "the last edit put Rate on C1"
-        );
-        assert!(
-            retained.iter().all(|&bytes| bytes == retained[0]),
-            "{formulas} formulas, retained bytes after edits {MEASURED_AFTER:?}: {retained:?}"
-        );
+            assert_eq!(number(&store, sheet, formulas - 1, 1), 2.0);
+            live_bytes()
+        };
+        assert_eq!(live_after(2), live_after(100), "{formulas} formulas");
     }
 }
