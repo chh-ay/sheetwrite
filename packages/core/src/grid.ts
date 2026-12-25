@@ -166,13 +166,6 @@ import {
 } from "./read-window-controller.js";
 import { RefusedEdit } from "./refused-edit.js";
 import { regionStylesTransform, type StyledRegion } from "./region-styles.js";
-import {
-  createRuntimeResourceSnapshot,
-  type RuntimeMemoryObservation,
-  type RuntimeResourceOperation,
-  type RuntimeResourcePhase,
-  type RuntimeResourceSnapshot,
-} from "./resource-accounting.js";
 import { registerGridDocument } from "./restore-commit.js";
 import type { CommandToolbar } from "./ribbon/command-toolbar.js";
 import { assertRibbonConfig, chromePlaceholder } from "./ribbon/ribbon-metrics.js";
@@ -3567,10 +3560,6 @@ export class GridImpl implements Grid {
     if (capability.status === "incomplete") throw new IncompleteDataError(range.sheet, capability);
   }
 
-  private with_store_resource_operation<T>(operation: RuntimeResourceOperation, run: () => T): T {
-    return this.loadable ? this.loadable.withResourceOperation(operation, run) : run();
-  }
-
   private note_auto_fit_window(rows: number, columns: number): void {
     const cells = rows * columns;
     this.auto_fit_stats.windowRequests += 1;
@@ -3697,9 +3686,7 @@ export class GridImpl implements Grid {
     const rows = { start: range.start.row, end: Math.min(range.end.row + 1, sheet.rowCount) };
     if (targets.length === 0 || rows.end <= rows.start) return;
 
-    const view = this.with_store_resource_operation("auto-fit", () =>
-      this.store.getVisibleWindow(range.sheet, rows, targets),
-    );
+    const view = this.store.getVisibleWindow(range.sheet, rows, targets);
     const widths = fitted_widths(
       view,
       targets.map((col) => sheet.columns[col]!),
@@ -3719,9 +3706,7 @@ export class GridImpl implements Grid {
       }
     }
     if (patches.length === 0) return;
-    this.with_store_resource_operation("auto-fit", () =>
-      this.document.commit(patches, "structure", undefined, join),
-    );
+    this.document.commit(patches, "structure", undefined, join);
   }
 
   autoFitRows(range?: Range): void {
@@ -3783,9 +3768,7 @@ export class GridImpl implements Grid {
 
     if (row_count * column_count <= AUTO_FIT_CHUNK_CELLS) {
       const columns = Array.from({ length: column_count }, (_, index) => c0 + index);
-      const view = this.with_store_resource_operation("auto-fit", () =>
-        this.store.getVisibleWindow(sheet_id, { start: r0, end: r1 + 1 }, columns),
-      );
+      const view = this.store.getVisibleWindow(sheet_id, { start: r0, end: r1 + 1 }, columns);
       this.note_auto_fit_window(row_count, column_count);
       const required = new Float64Array(row_count);
       required.fill(this.base_theme.rowHeight);
@@ -3793,9 +3776,7 @@ export class GridImpl implements Grid {
       append_row_patches(r0, required);
       this.auto_fit_stats.completedJobs += 1;
       this.auto_fit_stats.committedPatches += patches.length;
-      this.with_store_resource_operation("auto-fit", () =>
-        this.document.commit(patches, "structure"),
-      );
+      this.document.commit(patches, "structure");
       return;
     }
 
@@ -3812,8 +3793,10 @@ export class GridImpl implements Grid {
       if (job.scope.closed || this.active_sheet !== sheet_id) return;
       const count = Math.min(columns_per_window, c1 - column_start + 1);
       const columns = Array.from({ length: count }, (_, index) => column_start + index);
-      const view = this.with_store_resource_operation("auto-fit", () =>
-        this.store.getVisibleWindow(sheet_id, { start: band_start, end: band_end }, columns),
+      const view = this.store.getVisibleWindow(
+        sheet_id,
+        { start: band_start, end: band_end },
+        columns,
       );
       this.note_auto_fit_window(band_end - band_start, columns.length);
       this.measure_auto_fit_row_window(
@@ -3833,9 +3816,7 @@ export class GridImpl implements Grid {
           this.complete_auto_fit(job);
           this.auto_fit_stats.completedJobs += 1;
           this.auto_fit_stats.committedPatches += patches.length;
-          this.with_store_resource_operation("auto-fit", () =>
-            this.document.commit(patches, "structure"),
-          );
+          this.document.commit(patches, "structure");
           return;
         }
 
@@ -3891,15 +3872,15 @@ export class GridImpl implements Grid {
 
       this.auto_fit_stats.completedJobs += 1;
       this.auto_fit_stats.committedPatches += patches.length;
-      this.with_store_resource_operation("auto-fit", () =>
-        this.document.commit(patches, "structure"),
-      );
+      this.document.commit(patches, "structure");
     };
 
     const total_cells = sheet.rowCount * targets.length;
     if (total_cells <= AUTO_FIT_CHUNK_CELLS) {
-      const view = this.with_store_resource_operation("auto-fit", () =>
-        this.store.getVisibleWindow(sheet_id, { start: 0, end: sheet.rowCount }, targets),
+      const view = this.store.getVisibleWindow(
+        sheet_id,
+        { start: 0, end: sheet.rowCount },
+        targets,
       );
       this.note_auto_fit_window(sheet.rowCount, targets.length);
       this.measure_auto_fit_column_window(context, sheet, view, targets, 0, widths);
@@ -3917,8 +3898,10 @@ export class GridImpl implements Grid {
     const step = (): void => {
       if (job.scope.closed || this.active_sheet !== sheet_id) return;
       const row_end = Math.min(sheet.rowCount, row_start + rows_per_window);
-      const view = this.with_store_resource_operation("auto-fit", () =>
-        this.store.getVisibleWindow(sheet_id, { start: row_start, end: row_end }, columns),
+      const view = this.store.getVisibleWindow(
+        sheet_id,
+        { start: row_start, end: row_end },
+        columns,
       );
       this.note_auto_fit_window(row_end - row_start, columns.length);
       this.measure_auto_fit_column_window(context, sheet, view, columns, target_offset, widths);
@@ -3992,32 +3975,6 @@ export class GridImpl implements Grid {
     this.auto_fit_stats.completedJobs = 0;
     this.auto_fit_stats.cancelledJobs = 0;
     this.auto_fit_stats.committedPatches = 0;
-  }
-
-  async getRuntimeResourceSnapshot(
-    operation: RuntimeResourceOperation,
-    phase: RuntimeResourcePhase,
-    runtime?: RuntimeMemoryObservation,
-  ): Promise<RuntimeResourceSnapshot> {
-    if (!this.loadable) {
-      throw new SheetwriteError(
-        "unavailable",
-        "resource-diagnostics",
-        errorMessage(
-          "resource-diagnostics-need-store",
-          "Runtime resource diagnostics require a SheetwriteStore",
-        ),
-      );
-    }
-    const store = await this.loadable.getRuntimeResourceSnapshot(operation, phase, runtime);
-    return createRuntimeResourceSnapshot({
-      operation,
-      phase,
-      wasm: store.wasm,
-      jsOwners: [...store.jsOwners, ...this.datasource_controller.getResourceOwners()],
-      boundary: store.boundary,
-      runtime: store.runtime,
-    });
   }
 
   setActiveSheet(id: SheetId, reset = false): void {

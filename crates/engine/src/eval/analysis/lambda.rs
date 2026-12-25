@@ -20,7 +20,6 @@ use crate::calc::{Ast, ChainStep, Func, LambdaDefinition};
 use crate::convert::u32_from_usize;
 use crate::eval::CallId;
 use crate::families::Module;
-use crate::memory::MemoryOwnerStats;
 use crate::store::names::{InPlace, NameScope};
 use crate::store::CellStore;
 use crate::types::{
@@ -306,11 +305,6 @@ impl CallFrame {
         } else {
             Ok(())
         }
-    }
-
-    pub(crate) const fn add_memory_stats(&self, stats: &mut MemoryOwnerStats) {
-        stats.add_vec::<CallRecord>(self.calls.len(), self.calls.capacity());
-        stats.add_vec::<Slot>(self.slots.len(), self.slots.capacity());
     }
 }
 
