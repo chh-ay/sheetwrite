@@ -186,12 +186,12 @@ fn push_data(
         (Form::Array, Argument::Array(matrix)) => {
             values.reserve(matrix.cell_count())?;
             for value in matrix.written_out() {
-                values.push_range(options.kept(value))?;
+                values.push_cell(options.kept(value))?;
             }
             values.finish_arg_with_missing(matrix.rows, matrix.columns, false)
         }
         (Form::Array, Argument::Value(value)) if !matches!(value, Value::Error(_)) => {
-            values.push_range(value)?;
+            values.push_cell(value)?;
             values.finish_arg_with_missing(1, 1, false)
         }
         (Form::Array | Form::Reference, other) => other.into_reference().map(|_| ()),
@@ -230,7 +230,7 @@ fn push_area(
         for (column, sheet_column) in (0..columns).zip(area.col_start..) {
             let is_skipped = is_hidden
                 || skipped.skips_cell(view.data, sheet_row, sheet_column, &store.formula_slots);
-            values.push_range(if is_skipped {
+            values.push_cell(if is_skipped {
                 Value::Blank
             } else {
                 options.kept(view.cell(row, column, context.pass))

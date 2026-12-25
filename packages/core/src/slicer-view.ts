@@ -12,6 +12,7 @@ import {
 } from "./dashboard/dashboard-engine.js";
 import { dateToSerial, serialToDate } from "./date-serial.js";
 import { h } from "./dom.js";
+import { dropdown, type DropdownOption } from "./dropdown.js";
 import { iconNode } from "./icons/resolve.js";
 import { formatNumber } from "./number-texts.js";
 import { scalarLabel } from "./panels/pivot-model.js";
@@ -298,16 +299,22 @@ function span_label(
   return first === last ? first : `${first} - ${last}`;
 }
 
-const LEVELS: readonly { value: TimelineLevel; label: string }[] = [
-  { value: "years", label: "YEARS" },
-  { value: "quarters", label: "QUARTERS" },
-  { value: "months", label: "MONTHS" },
-  { value: "days", label: "DAYS" },
+const LEVELS: readonly DropdownOption[] = [
+  ["years", "YEARS"],
+  ["quarters", "QUARTERS"],
+  ["months", "MONTHS"],
+  ["days", "DAYS"],
 ];
 
 function mount_timeline(host: HTMLElement, context: SlicerViewContext): MountedSlicer {
   let timeline: Timeline | null = null;
   let band_scroll = 0;
+  const picker = dropdown(LEVELS, "months");
+  picker.classList.add("sheetwrite-timeline-level");
+  picker.setAttribute("aria-label", "Time Level");
+  picker.addEventListener("change", () => {
+    if (timeline) context.save({ ...timeline, level: picker.value as TimelineLevel });
+  });
   const draw = (): void => {
     if (timeline === null) return;
     const current = timeline;
@@ -323,31 +330,16 @@ function mount_timeline(host: HTMLElement, context: SlicerViewContext): MountedS
     const parts: HTMLElement[] = [];
     if (current.showHeader !== false) parts.push(header(caption_of(context, current), [clear]));
 
+    // The chosen level draws the timeline again; its list keeps the keyboard.
+    const had_focus = picker === document.activeElement;
     const bar = h("div", "sheetwrite-timeline-bar");
     if (current.showSelectionLabel !== false) {
       bar.append(h("span", "sheetwrite-timeline-label", span_label(span, level)));
     }
     if (current.showTimeLevel !== false) {
-      const picker = h(
-        "select",
-        { class: "sheetwrite-timeline-level", "aria-label": "Time Level" },
-        ...LEVELS.map(({ value, label }) => h("option", { value }, label)),
-      );
       picker.value = level;
       picker.disabled = context.readOnly();
-      picker.addEventListener("change", () =>
-        context.save({ ...current, level: picker.value as TimelineLevel }),
-      );
-      // Excel's Time Level reads as text with a chevron; the select draws
-      // no native arrow, so WebKit honours its touch target height too.
-      bar.appendChild(
-        h(
-          "span",
-          "sheetwrite-timeline-picker",
-          picker,
-          h("span", { class: "sheetwrite-chevron", "aria-hidden": "true" }),
-        ),
-      );
+      bar.appendChild(picker);
     }
     parts.push(bar);
 
@@ -408,6 +400,7 @@ function mount_timeline(host: HTMLElement, context: SlicerViewContext): MountedS
     markScrollEnds(band);
     parts.push(band);
     host.replaceChildren(...parts);
+    if (had_focus) picker.focus({ preventScroll: true });
     band.scrollLeft = band_scroll;
   };
   return {

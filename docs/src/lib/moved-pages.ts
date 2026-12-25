@@ -325,6 +325,10 @@ export const REMOVED_API_PAGES: Readonly<Record<string, string>> = {
   "/docs/api/charts/render-chart-svg/": "/docs/api/charts-svg/render-chart-svg/",
   "/docs/api/core-functions/register-function/": "/docs/api/core-functions/functions-addon/",
   "/docs/api/core-functions/unregister-function/": "/docs/api/core-functions/functions-addon/",
+  "/docs/api/core/assert-workbook-tables/": "/docs/api/core/validate-workbook-snapshot/",
+  "/docs/api/core/valid-workbook-table/": "/docs/api/core/validate-workbook-snapshot/",
+  "/docs/api/core/workbook-table-resource-limits/":
+    "/docs/api/core/default-workbook-table-resource-limits/",
   "/docs/api/core/cell-align/": "/docs/api/core/alignment/",
   "/docs/api/core/cell-border/": "/docs/api/core/border/",
   "/docs/api/core/cell-borders/": "/docs/api/core/borders/",
