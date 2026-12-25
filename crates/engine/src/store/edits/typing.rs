@@ -9,7 +9,7 @@ use sheetwrite_document::{
     FormatCode, NumberFormat, SheetArea, Style, StyleId, StyleRuns, TypedCells,
 };
 
-use crate::shown_numbers::TypedInput;
+use crate::eval::text_entry::TypedInput;
 use crate::store::cell_look::AlikeCells;
 use crate::store::CellStore;
 

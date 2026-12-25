@@ -11,7 +11,7 @@ use crate::clock::ChosenClock;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::eval::number_format::{format_text, section_color};
 use crate::eval::number_locale::{NumberLocale, NumberLocales};
-use crate::eval::text_entry::{Conventions, Entry, EntryFormat};
+use crate::eval::text_entry::{Conventions, Entry, EntryFormat, TypedInput};
 use crate::files::csv::{convert, convert_typed, ColumnType, Convert, FieldValue};
 
 /// What a typed text is, as `read_entries` numbers it.
@@ -116,9 +116,6 @@ impl NumberFormat<'_> {
         self.code.is_empty() || self.code.eq_ignore_ascii_case("general")
     }
 }
-
-/// A cell's input, and the code of the number format that shows it as typed, empty for General.
-pub(crate) type TypedInput = (CellInput<'static>, Cow<'static, str>);
 
 /// Shows numbers as cells do, in Excel's locales and those added to it. In any other it answers
 /// `None`.
