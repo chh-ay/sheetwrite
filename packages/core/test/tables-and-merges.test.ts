@@ -74,6 +74,27 @@ test("an own merge that waited and finds a table is reported once", () => {
   expect(messages).toEqual([expect.stringContaining("Cells in a table can't be merged.")]);
 });
 
+const ABOVE_TABLE = merge(0, 1, 1, 1);
+const ROW_11_INTO_MERGE: DocumentOp = { op: "moveRows", sheet: "a", from: 10, count: 1, to: 1 };
+const ROW_ABOVE: DocumentOp = { op: "addRows", sheet: "a", at: 0, count: 1 };
+const SPLIT: DocumentOp = { ...ABOVE_TABLE, op: "removeMerge" } as DocumentOp;
+
+test.each([
+  ["someone's row splits a merge above a table", [ADD_TABLE, ABOVE_TABLE], [ROW_11_INTO_MERGE], 0],
+  ["an own merge moves down", [], [ABOVE_TABLE, ROW_ABOVE], 1],
+  ["an own merge is split again", [], [ABOVE_TABLE, SPLIT], 0],
+])("no message about a table when %s", (_name, before, edit, merges_left) => {
+  const { controller, store } = openDocument();
+  if (before.length > 0) controller.applyRemoteOperations(before);
+  const messages: string[] = [];
+  const lost = new LostMerges((message) => messages.push(message));
+
+  lost.watch(store, edit, before.length === 0, () => controller.applyRemoteOperations(edit));
+
+  expect(shown(store).merges.length).toBe(merges_left);
+  expect(messages).toEqual([]);
+});
+
 test.each([
   ["merge cells of a table", ADD_TABLE, ON_TABLE, "Cells in a table can't be merged."],
   ["put a table on merged cells", ON_TABLE, ADD_TABLE, "A table can't be here"],
