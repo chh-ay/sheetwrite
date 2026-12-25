@@ -2928,7 +2928,15 @@ export class GridImpl implements Grid {
         dom_renderer_columns[col] = 1;
       }
     }
-    this.shown_merges = shownMerges(sheet.merges ?? [], (row) => this.to_view_row(row));
+    this.shown_merges = sheet.merges ?? [];
+    if (this.loadable?.hasView(this.active_sheet)) {
+      this.shown_merges = shownMerges(this.shown_merges, {
+        count: this.geometry.rowCount,
+        isSorted: (sheet.sortKeys?.length ?? 0) > 0,
+        toViewRow: (row) => this.to_view_row(row),
+        toDataRow: (row) => this.to_data_row(row),
+      });
+    }
     const layout = {
       columns,
       rowHeight: this.theme.rowHeight,
