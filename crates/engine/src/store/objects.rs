@@ -12,11 +12,11 @@ use crate::formula_slots::FormulaBits;
 use crate::tables::TableEdit;
 use sheetwrite_base::{CellPos, Cut, LineMove, LineShift, PartShift, Shift};
 use sheetwrite_document::{
-    change_answer, document_as_changes, from_json, from_json_with, move_answer, objects_answer,
-    refusal_answer, shifted_areas, to_json, ChangeError, ColumnPatch, Document, DocumentChanges,
-    DocumentObject, DocumentRefusal, LineRuns, MadeBy, MovedCells, MovedObjects, ObjectChanges,
-    ObjectKey, ObjectRefusal, ObjectScope, ObjectType, OnDemandCode, RecordError, RowOrder,
-    SettingsChange, SheetId, SheetName, SheetVisibility, SortedRows, Tab, TabChange,
+    change_answer, document_as_changes, from_json_with, move_answer, objects_answer,
+    refusal_answer, shifted_areas, to_json, ChangeError, Document, DocumentChanges, DocumentObject,
+    DocumentRefusal, MadeBy, MovedCells, MovedObjects, ObjectChanges, ObjectKey, ObjectRefusal,
+    ObjectScope, ObjectType, OnDemandCode, RecordError, RowOrder, SheetId, SheetName,
+    SheetVisibility, SortedRows, Tab, TabChange,
 };
 
 /// The host sends the names of sheets and the frozen rows and columns, until the
@@ -27,8 +27,6 @@ pub(crate) struct WorkbookObjects {
     /// The frozen rows and columns by sheet handle.
     frozen: Vec<(u32, u32)>,
     last_move: LastMove,
-    /// What an undo of the last move has to change.
-    lost_columns: Option<(SheetId, SettingsChange)>,
     /// Where merges came or went since the last calculation. The spills there run
     /// again.
     pub(in crate::store) moved_merges: Vec<(SheetId, DirtyRect)>,
@@ -307,22 +305,12 @@ impl CellStore {
 
         moved_tables.extend(self.read_last_moved_tables());
         self.after_table_edits(&moved_tables);
-        self.columns_follow(sheets, cells);
 
         Ok(moved)
     }
 
-    fn columns_follow(&mut self, sheets: [SheetHandle; 2], cells: ObjectMove<'_>) {
-        let follow = |objects: &mut WorkbookObjects, moved: &MovedCells<'_>| {
-            objects.document.columns_follow(moved)
-        };
-        let lost = self
-            .objects
-            .with_moved_cells(&self.tabs, sheets, cells, follow);
-        self.objects.lost_columns = lost.flatten();
-    }
-
-    /// Changes objects together, or none of them. Returns what undoes it.
+    /// [`Self::change_document`] for tables, without the code for settings, which would
+    /// come into the first download with them. It goes once that code is there anyway.
     pub(crate) fn change_document_objects(
         &mut self,
         changes: ObjectChanges,
@@ -348,36 +336,16 @@ impl CellStore {
         Ok(undo)
     }
 
-    /// Changes the settings of columns, as a list of `{"firstIndex", "lastIndex",
-    /// "settings"}`. Returns `false` for a sheet without an id.
-    ///
-    /// # Errors
-    ///
-    /// Why the text is no such list.
-    pub fn change_columns(&mut self, sheet: u32, patches: &str) -> Result<bool, RecordError> {
-        let columns: LineRuns<ColumnPatch> = from_json(patches)?;
-        let Some(sheet_id) = self.tabs.id(SheetHandle::from_raw(sheet)).cloned() else {
-            return Ok(false);
-        };
-
-        self.objects.document.change_columns(&sheet_id, &columns);
-        Ok(true)
-    }
-
-    /// The objects and settings that moving the cells back doesn't restore after the
-    /// last move; `None` when it restores all.
-    pub(crate) fn take_document_back(&mut self) -> Option<DocumentChanges> {
-        let objects = match std::mem::take(&mut self.objects.last_move) {
-            LastMove::Moved(moved) => moved.not_restored_by_moving_back,
-            LastMove::Untouched | LastMove::Refused(_) => ObjectChanges::default(),
-        };
-        let settings: Vec<_> = self.objects.lost_columns.take().into_iter().collect();
-
-        let is_restored = objects.is_empty() && settings.is_empty();
-        (!is_restored).then(|| DocumentChanges {
-            settings,
-            ..objects.into()
-        })
+    /// The objects that moving the cells back doesn't restore after the last move;
+    /// `None` when it restores all.
+    pub(crate) fn take_objects_back(&mut self) -> Option<ObjectChanges> {
+        match std::mem::take(&mut self.objects.last_move) {
+            LastMove::Moved(moved) => {
+                let objects = moved.not_restored_by_moving_back;
+                (!objects.is_empty()).then_some(objects)
+            }
+            LastMove::Untouched | LastMove::Refused(_) => None,
+        }
     }
 
     /// Why an object refused the last move, if one did.
@@ -482,22 +450,6 @@ impl WorkbookObjects {
         document_as_changes(&self.document)
     }
 
-    /// The id of each sheet whose columns have settings, and these as [`Self::read_columns`] takes them.
-    pub(crate) fn columns_as_transfer(&self) -> Vec<(&str, String)> {
-        let all = self.document.columns_by_sheet();
-        all.map(|(sheet_id, settings)| (sheet_id.as_str(), to_json(settings)))
-            .collect()
-    }
-
-    /// Returns `false` for a text that holds none.
-    pub(crate) fn read_columns(&mut self, sheet_id: &str, settings: &str) -> bool {
-        let read = SheetId::new(sheet_id).zip(from_json(settings).ok());
-        read.is_some_and(|(id, own)| {
-            self.document.set_columns(&id, own);
-            true
-        })
-    }
-
     /// Reads what [`Self::as_transfer`] wrote, once all sheets have their names.
     /// Returns `false` for another text.
     pub(crate) fn read_transfer(&mut self, objects: &str) -> bool {
@@ -568,7 +520,6 @@ impl WorkbookObjects {
         made_by: MadeBy,
     ) -> bool {
         self.last_move = LastMove::Untouched;
-        self.lost_columns = None;
         let changes = match cells {
             ObjectMove::Cut(_, objects) => objects.clone(),
             ObjectMove::Shift(_)

@@ -250,14 +250,14 @@ impl CellStore {
             }
         }
 
-        undo.extend(self.document_back());
+        undo.extend(self.objects_back());
         Ok(undo)
     }
 
-    /// The objects and settings that the last move changed and that the move back
-    /// doesn't restore.
-    fn document_back(&mut self) -> Option<Change> {
-        self.take_document_back().map(Change::Document)
+    /// The objects that the last move changed and that the move back doesn't restore.
+    fn objects_back(&mut self) -> Option<Change> {
+        let objects = self.take_objects_back()?;
+        Some(Change::Document(objects.into()))
     }
 
     fn move_lines(

@@ -22,13 +22,6 @@ const OBJECTS: &str = r#"[
     {"type":"protectedRange","sheetId":"s1","put":{"id":"p1","areas":["A2:B4","D6:E9"]}}
 ]"#;
 
-/// Columns B to D, and F, have a format or a locale.
-const COLUMN_SETTINGS: &str = r#"[
-    {"firstIndex":1,"lastIndex":2,"settings":{"format":{"font":{"bold":true}}}},
-    {"firstIndex":3,"lastIndex":3,"settings":{"format":{},"numberLocale":"de-DE"}},
-    {"firstIndex":5,"lastIndex":5,"settings":{"width":12.5}}
-]"#;
-
 /// A sheet with the formulas that a move changes, and another one that reads it.
 pub(super) fn two_sheets() -> CellStore {
     let mut store = store(None);
@@ -46,7 +39,6 @@ pub(super) fn two_sheets() -> CellStore {
     store.commit_sources();
     let changed = store.change_objects(OBJECTS);
     assert!(changed.starts_with(r#"{"changed""#), "{changed}");
-    assert!(store.change_columns(0, COLUMN_SETTINGS).unwrap());
     store
 }
 
@@ -121,7 +113,6 @@ pub(super) fn everything(store: &CellStore) -> Vec<String> {
 /// Without the random number, which every edit changes.
 fn repeatable(store: &CellStore) -> Vec<String> {
     let mut cells = everything(store);
-    cells.push(format!("{:?}", store.objects.columns_as_transfer()));
     for cell in &mut cells {
         if let Some(formula) = cell.find("=RAND()") {
             cell.truncate(formula);

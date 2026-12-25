@@ -2,9 +2,10 @@
 
 use sheetwrite_base::{Area, Axis, CellPos, Col, LineShift, Lines, Row, Shift};
 use sheetwrite_document::{
-    apply_edits, check_edits, edits_from_json, AllowedChange, CellInput, Change, EditOptions,
-    EditResult, EditStatus, EditableWorkbook, EditedWorkbook, Formula, Permissions, ProblemCode,
-    RuleAnswer, RuleValue, SheetArea, SheetId, TriedCell, UndoList,
+    apply_edits, check_edits, edits_from_json, from_json, AllowedChange, CellInput, Change,
+    DocumentChanges, EditOptions, EditResult, EditStatus, EditableWorkbook, EditedWorkbook,
+    Formula, Permissions, ProblemCode, RuleAnswer, RuleValue, SettingsChange, SheetArea, SheetId,
+    TriedCell, UndoList,
 };
 
 use super::open_workbook::{MadeEdit, OpenWorkbook};
@@ -245,7 +246,12 @@ fn a_typed_text_and_a_format_start_from_what_the_cell_shows() {
         {"firstIndex":1,"lastIndex":1,"settings":{"format":{"numberFormat":{"code":"$0.00"}}}},
         {"firstIndex":2,"lastIndex":2,"settings":{"format":{"numberFormat":{"code":"@"}}}}
     ]"##;
-    assert!(store.change_columns(0, columns).unwrap());
+    let settings = SettingsChange::Columns(from_json(columns).unwrap());
+    let of_sheet = DocumentChanges {
+        settings: vec![(SheetId::new("s1").unwrap(), settings)],
+        ..DocumentChanges::default()
+    };
+    store.make_confirmed(&[Change::Document(of_sheet)]).unwrap();
     let link = r#"{"id":"l1","areas":["D2"],"target":{"web":"https://example.com"}}"#;
     put(&mut store, &[("link", link)]);
 

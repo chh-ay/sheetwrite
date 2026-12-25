@@ -9,7 +9,7 @@ use crate::edits::closed_cells::refused_cells;
 use crate::edits::open_cells::open_cells;
 use crate::edits::problems::RefusedCells;
 use crate::edits::target::Target;
-use crate::edits::workbook::{area_of_block, ProtectedWorkbook};
+use crate::edits::workbook::{area_of_block, CalculatedCells, EditedWorkbook, ProtectedWorkbook};
 use crate::moved_cells::MadeBy;
 use crate::problem::Problem;
 use crate::sheet_area::SheetArea;
@@ -23,7 +23,9 @@ pub struct AllowedChange {
 }
 
 impl AllowedChange {
-    /// For what the server has confirmed. No lock stops it any more.
+    /// For what the server has confirmed. No lock stops it any more. Only the engine's
+    /// tests can call it, until the engine reads what a server sends.
+    #[cfg(feature = "confirmed-changes")]
     #[must_use]
     pub const fn confirmed(change: Change) -> Self {
         Self {
@@ -96,7 +98,8 @@ impl JudgedCells {
     }
 }
 
-/// Cells that no lock closes. What reaches beyond them gives no change.
+/// Cells that no lock closes, so they can take a format. What reaches beyond them gives
+/// no change.
 pub(super) struct OpenCells(SheetArea);
 
 impl OpenCells {
@@ -108,18 +111,45 @@ impl OpenCells {
         self.0.area
     }
 
-    pub(super) fn part(&self, area: Area) -> Option<Self> {
-        self.area().covers(area).then(|| {
-            Self(SheetArea {
-                sheet_id: self.0.sheet_id.clone(),
-                area,
+    pub(super) fn restyle(&self, styles: StyleRuns) -> Option<AllowedChange> {
+        self.area().covers(styles.area()).then(|| {
+            AllowedChange::of_this_person(Change::Styles {
+                sheet: self.0.sheet_id.clone(),
+                styles,
             })
+        })
+    }
+}
+
+/// Open cells that no pivot fills. A value may stop a spill, as in Excel.
+pub(super) struct WritableCells(OpenCells);
+
+impl WritableCells {
+    /// `Err` has the pivot.
+    pub(super) fn ask(
+        cells: Vec<OpenCells>,
+        workbook: &dyn EditedWorkbook,
+    ) -> Result<Vec<Self>, CalculatedCells> {
+        not_calculated(&cells, workbook, false)?;
+        Ok(cells.into_iter().map(Self).collect())
+    }
+
+    pub(super) const fn open(&self) -> &OpenCells {
+        &self.0
+    }
+
+    pub(super) fn part(&self, area: Area) -> Option<Self> {
+        self.0.area().covers(area).then(|| {
+            Self(OpenCells(SheetArea {
+                sheet_id: self.0 .0.sheet_id.clone(),
+                area,
+            }))
         })
     }
 
     /// The block has the size of the cells.
     pub(super) fn write(self, block: CellBlock) -> Option<AllowedChange> {
-        let SheetArea { sheet_id, area } = self.0;
+        let SheetArea { sheet_id, area } = self.0 .0;
         let first = area.first();
 
         (area_of_block(first, block.size()) == Some(area)).then(|| {
@@ -130,19 +160,46 @@ impl OpenCells {
             })
         })
     }
+}
 
-    pub(super) fn restyle(&self, styles: StyleRuns) -> Option<AllowedChange> {
-        self.area().covers(styles.area()).then(|| {
-            AllowedChange::of_this_person(Change::Styles {
-                sheet: self.0.sheet_id.clone(),
-                styles,
-            })
-        })
+/// Open cells that no pivot fills, and no spill whose formula stays.
+pub(super) struct ClearableCells(OpenCells);
+
+impl ClearableCells {
+    /// Takes all cells of a clear together: a spill can go when its formula is in any of
+    /// them. `Err` has the pivot or the spill.
+    pub(super) fn ask(
+        cells: Vec<OpenCells>,
+        workbook: &dyn EditedWorkbook,
+    ) -> Result<Vec<Self>, CalculatedCells> {
+        not_calculated(&cells, workbook, true)?;
+        Ok(cells.into_iter().map(Self).collect())
+    }
+
+    pub(super) const fn open(&self) -> &OpenCells {
+        &self.0
     }
 
     pub(super) fn clear(self) -> AllowedChange {
-        AllowedChange::of_this_person(Change::ClearCells(self.0))
+        AllowedChange::of_this_person(Change::ClearCells(self.0 .0))
     }
+}
+
+fn not_calculated(
+    cells: &[OpenCells],
+    workbook: &dyn EditedWorkbook,
+    is_clear: bool,
+) -> Result<(), CalculatedCells> {
+    for on_sheet in cells.chunk_by(|one, next| one.0.sheet_id == next.0.sheet_id) {
+        let areas: Vec<Area> = on_sheet.iter().map(OpenCells::area).collect();
+        let sheet = on_sheet.first().map(|open| &open.0.sheet_id);
+        let fixed = sheet.and_then(|sheet_id| workbook.fixed_cells(sheet_id, &areas, is_clear));
+        if let Some(calculated) = fixed {
+            return Err(calculated);
+        }
+    }
+
+    Ok(())
 }
 
 #[cfg(test)]
