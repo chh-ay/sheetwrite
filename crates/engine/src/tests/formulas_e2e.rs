@@ -104,6 +104,7 @@ fn formula_edge_rules_give_the_excel_result() {
         ("=LET(x,2,LET(x,3,x)+x)", "5"),
         ("=SUM(LET(x,SEQUENCE(2),1),2)", "3"),
         ("=LET(x,1/0,7)", "7"),
+        ("=LAMBDA(größe,GRÖSSE+1)(2)", "3"),
         ("=CHOOSE(2,1/0,7)", "7"),
         ("=ROWS(CHOOSE(1,A1:B2))", "2"),
         ("=COLUMNS(CHOOSE(1,A1:B2))", "2"),

@@ -12,7 +12,7 @@ use sheetwrite_document::{A1Reference, BlockCell, Problem, ProblemCode};
 use sheetwrite_xlsx::{CellChange, Limits, NewContent, SheetChanges, WorkbookReader, WrittenValue};
 
 use crate::arguments::{FileArguments, SaveArguments};
-use crate::calculation::{cell_at, CalculatedFormula, Calculation, ResultKind, Spill};
+use crate::calculation::{CalculatedFormula, Calculation, ResultKind, Spill};
 use crate::cell_content::CellContent;
 use crate::formula_text::{formula_in_file, moved_formula, FormulaInFile};
 use crate::report::{ExitStatus, Failure};

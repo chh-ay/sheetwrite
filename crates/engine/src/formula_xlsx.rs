@@ -7,6 +7,8 @@
 //! dynamic arrays. The conversion works on the lexer's tokens, so it lives
 //! beside the lexer, not in the workbook transport.
 
+use sheetwrite_base::{same_name, sheet_name_key};
+
 use crate::calc::{parse, parse_a1, Tok};
 use crate::eval::{gives_several, Shapes};
 use crate::formula_tokens::{lex_tolerant, Spanned};
@@ -108,7 +110,7 @@ fn ends_range_from(tokens: &[Spanned<'_>], from: usize, to: usize) -> bool {
     let Some(to_sheet) = sheet(to) else {
         return true;
     };
-    sheet(from).is_some_and(|from_sheet| from_sheet.eq_ignore_ascii_case(to_sheet))
+    sheet(from).is_some_and(|from_sheet| sheet_name_key(from_sheet) == sheet_name_key(to_sheet))
 }
 
 /// The reference inside an `_xlfn.ANCHORARRAY(...)` call, as byte offsets.
@@ -727,8 +729,7 @@ fn optional_parameter<'a>(token: &'a Spanned<'_>) -> Option<&'a str> {
 /// Whether token `index` is the LET or LAMBDA name `name`.
 fn is_local(bindings: &[Binding<'_>], index: usize, name: &str) -> bool {
     bindings.iter().any(|binding| {
-        binding.name.eq_ignore_ascii_case(name)
-            && (binding.declaration == index || binding.covers(index))
+        same_name(binding.name, name) && (binding.declaration == index || binding.covers(index))
     })
 }
 
