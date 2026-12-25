@@ -686,11 +686,13 @@ pub(in crate::eval) fn lookup_pattern_end_family(
     Ok(())
 }
 
+/// Inside a formula, Excel returns at least 65,000 UTF-16 units here, more than
+/// a cell holds (recorded). This bound is for memory.
 fn append_text(output: &mut String, text: &str) -> Result<(), FormulaError> {
     if output
         .len()
         .checked_add(text.len())
-        .is_none_or(|bytes| bytes > MAX_TEXT_BYTES)
+        .is_none_or(|bytes| bytes > super::super::text::MAX_TEXT_OUTPUT_BYTES)
     {
         return Err(FormulaError::Value);
     }
@@ -802,7 +804,8 @@ fn regex_scalar(
         append_text(&mut output, &text[copied..])?;
         Ok(output)
     })?;
-    text_value(output)
+    super::super::preview_limits::text(output.len())?;
+    Ok(Value::text(output))
 }
 
 fn whole_matches(

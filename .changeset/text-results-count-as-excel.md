@@ -2,4 +2,4 @@
 "@sheetwrite/wasm": patch
 ---
 
-`TEXTBEFORE`, `TEXTAFTER`, `TEXTJOIN` and `ARRAYTOTEXT` limit their result to 32,767 characters as Excel counts them, where an emoji counts as two. A longer result is an error, as in Excel; before, a text of 20,000 emoji was returned.
+Inside a formula, `REGEXREPLACE` can return a text that is longer than a cell holds, as in Excel: `=LEN(REGEXREPLACE("pp","p",REPT("a",20000)))` is 40,000. It was `#VALUE!`.

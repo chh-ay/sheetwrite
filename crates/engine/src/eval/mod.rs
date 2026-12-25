@@ -93,6 +93,8 @@ use std::cell::Cell;
 use std::cmp::Ordering;
 use std::fmt::Write;
 
+use sheetwrite_document::{is_within, CellText};
+
 use crate::calc::{
     excel_quotes_sheet_name, write_column_letters, write_sheet_name, Ast, Func, NameUse, RefFlags,
     LAMBDA_CALL, SHEET_COLS, SHEET_ROWS,
@@ -242,20 +244,28 @@ fn cell_value_of(kind: u8, payload: u64, text: impl FnOnce(u32) -> Option<Value>
 /// `INDEX` or a lookup that finds one, a gap in a spilled range) is the
 /// number 0, and only `""` shows nothing. Functions that take the reference
 /// as an argument (`ISBLANK(C1)`, `COUNTBLANK`) still see the blank, so this
-/// applies only where a result becomes a cell's value.
+/// applies only where a result becomes a cell's value. A text can be longer
+/// than a cell's only inside a formula.
 #[inline]
 pub(crate) fn cell_value(result: Value) -> Value {
     match result {
         Value::Blank => Value::Number(0.0),
+        Value::Text(text) if !fits_a_cell(&text) => Value::Error(FormulaError::Value),
         Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Error(_) => result,
     }
 }
 
-/// [`calculated_slot`] of a spilled element, which [`cell_value`] turns from
-/// an empty cell into 0.
+fn fits_a_cell(text: &str) -> bool {
+    is_within(text, CellText::UNITS_MAX)
+}
+
+/// [`calculated_slot`] of a spilled element, by the rules of [`cell_value`].
 fn spilled_slot(strings: &mut StringStorage, value: &Value) -> (u8, u64) {
     match value {
         Value::Blank => (KIND_NUMBER, encode_num(0.0)),
+        Value::Text(text) if !fits_a_cell(text) => {
+            calculated_slot(strings, &Value::Error(FormulaError::Value))
+        }
         Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Error(_) => {
             calculated_slot(strings, value)
         }

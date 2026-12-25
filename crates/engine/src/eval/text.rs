@@ -13,7 +13,7 @@ use super::preview_limits;
 use super::value::{format_basic_text, number_from_text, read_number, text_from_value};
 use super::wildcard::Wildcard;
 
-const MAX_TEXT_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
+pub(super) const MAX_TEXT_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
 
 /// Text longer than this many UTF-16 units is long text to Excel's older
 /// functions: REPT refuses it as its text, TYPE says 64, ERROR.TYPE 3, and N
