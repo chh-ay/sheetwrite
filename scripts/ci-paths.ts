@@ -3,6 +3,9 @@
 // runs all of them together. A path no rule knows runs everything. A push to
 // develop always runs everything, so a wrong rule here shows after the merge.
 
+import { readFileSync } from "node:fs";
+import { basename, dirname } from "node:path";
+
 /** Each group is one or more jobs of ci.yml. Preflight, which lints all code, always runs. */
 const JOB_GROUPS = [
   /** Rust Tests & Coverage. */
@@ -126,41 +129,66 @@ export function jobOutputs(groups: ReadonlySet<JobGroup>): Readonly<Record<strin
   };
 }
 
-export interface CargoPackage {
+export interface Crate {
+  readonly folder: string;
   readonly name: string;
-  readonly manifest_path: string;
-  readonly dependencies: readonly { readonly name: string; readonly kind: string | null }[];
-  readonly targets: readonly { readonly crate_types: readonly string[] }[];
+  readonly crate_types: readonly string[];
+  /** Without those that only its tests use. */
+  readonly dependencies: readonly string[];
+}
+
+interface DependencyTables {
+  readonly dependencies?: object;
+  readonly "build-dependencies"?: object;
+}
+
+interface CrateManifest extends DependencyTables {
+  readonly package: { readonly name: string };
+  readonly lib?: { readonly "crate-type"?: readonly string[] };
+  readonly target?: Readonly<Record<string, DependencyTables>>;
+}
+
+/** The crate in `folder`, from the text of its Cargo.toml. */
+export function crateOf(folder: string, manifest_text: string): Crate {
+  const manifest = Bun.TOML.parse(manifest_text) as CrateManifest;
+  const tables = [manifest, ...Object.values(manifest.target ?? {})];
+  return {
+    folder,
+    name: manifest.package.name,
+    crate_types: manifest.lib?.["crate-type"] ?? [],
+    dependencies: tables.flatMap((table) =>
+      Object.keys({ ...table.dependencies, ...table["build-dependencies"] }),
+    ),
+  };
 }
 
 /** The names of the crates that are built into a WASM module of their own. */
-export function wasmModules(packages: readonly CargoPackage[]): readonly string[] {
-  const modules = packages
-    .filter((found) => found.targets.some((target) => target.crate_types.includes(WASM_MODULE)))
-    .map((found) => found.name);
+export function wasmModules(crates: readonly Crate[]): readonly string[] {
+  const modules = crates
+    .filter(({ crate_types }) => crate_types.includes(WASM_MODULE))
+    .map(({ name }) => name);
 
   if (!modules.includes(ENGINE_WASM_CRATE))
-    throw new Error(`cargo metadata has no ${WASM_MODULE} crate ${ENGINE_WASM_CRATE}`);
+    throw new Error(`crates/ has no ${WASM_MODULE} crate ${ENGINE_WASM_CRATE}`);
   return modules;
 }
 
-/** Which WASM modules contain each crate of the workspace, from `cargo metadata`. */
-export function modulesOfCrates(packages: readonly CargoPackage[]): RustLinks["modules_of"] {
-  const by_name = new Map(packages.map((found) => [found.name, found]));
+/** Which WASM modules contain each crate of the workspace. */
+export function modulesOfCrates(crates: readonly Crate[]): RustLinks["modules_of"] {
+  const by_name = new Map(crates.map((found) => [found.name, found]));
   const reached_from = (module: string): ReadonlySet<string> => {
     const reached = new Set([module]);
     // A set also yields what is added to it on the way.
     for (const name of reached)
-      for (const dependency of by_name.get(name)?.dependencies ?? [])
-        if (dependency.kind !== "dev") reached.add(dependency.name);
+      for (const dependency of by_name.get(name)?.dependencies ?? []) reached.add(dependency);
 
     return reached;
   };
-  const modules = wasmModules(packages).map((name) => ({ name, reached: reached_from(name) }));
+  const modules = wasmModules(crates).map((name) => ({ name, reached: reached_from(name) }));
 
   return new Map(
-    packages.map(({ name, manifest_path }) => [
-      manifest_path.split("/").at(-2) ?? "",
+    crates.map(({ folder, name }) => [
+      folder,
       modules.filter(({ reached }) => reached.has(name)).map((module) => module.name),
     ]),
   );
@@ -209,13 +237,14 @@ function changed_groups(base: string): ReadonlySet<JobGroup> {
   const paths = output_of("git", "diff", "--name-only", "--no-renames", "-z", base, "HEAD")
     .split("\0")
     .filter(Boolean);
-  const metadata = output_of("cargo", "metadata", "--no-deps", "--offline", "--format-version=1");
-  const { packages } = JSON.parse(metadata) as { packages: CargoPackage[] };
+  const crates = [...new Bun.Glob("crates/*/Cargo.toml").scanSync()].map((path) =>
+    crateOf(basename(dirname(path)), readFileSync(path, "utf8")),
+  );
   const locked_at = (commit: string) =>
-    lockedForWasm(output_of("git", "show", `${commit}:Cargo.lock`), wasmModules(packages));
+    lockedForWasm(output_of("git", "show", `${commit}:Cargo.lock`), wasmModules(crates));
 
   return jobGroups(paths, {
-    modules_of: modulesOfCrates(packages),
+    modules_of: modulesOfCrates(crates),
     lock_reaches_wasm: paths.includes("Cargo.lock") && locked_at(base) !== locked_at("HEAD"),
   });
 }
