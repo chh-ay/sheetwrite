@@ -1,29 +1,58 @@
 import { createGrid, type Theme } from "@sheetwrite/core";
 
 import { fitSheet } from "../fit-sheet.js";
-import { data, lastRow, total, workbook } from "./items.js";
+import { createLetter } from "./letter.js";
+import {
+  data,
+  lineAt,
+  prices,
+  quantityOf,
+  readInvoice,
+  styles,
+  type Typed,
+  workbook,
+} from "./order.js";
 
-const config = { toolbar: false, tabs: false, freezeBars: false };
+const config = { toolbar: false, freezeBars: false };
 
-/** Shows the invoice in `sheet`, and its sum in `sum`. */
-export async function showInvoice(sheet: HTMLElement, sum: HTMLElement, theme: Partial<Theme>) {
-  const grid = await createGrid(sheet, {
-    workbook,
-    data,
-    theme,
-    config,
-    presentation: "data-grid",
-  });
+interface Options {
+  readonly theme: Partial<Theme>;
+  readonly isDark: boolean;
+  readonly isPhone: boolean;
+}
+
+/** An invoice in `sheet`, and in `desk` the letter that the customer gets. */
+export async function showInvoice(sheet: HTMLElement, desk: HTMLElement, options: Options) {
+  const { theme, isDark, isPhone } = options;
+  const grid = await createGrid(sheet, { workbook: workbook(isPhone), data, theme, config });
+  grid.store.applyTransaction({ patches: [prices, ...styles(isDark)] });
   fitSheet(grid);
-  const bold = { op: "setRangeStyle", range: lastRow, style: { font: { bold: true } } } as const;
-  grid.store.applyTransaction({ patches: [bold] });
 
-  // The sheet calculates the sum; the page shows it again after each change.
-  const show = () => {
-    const amount = Number(grid.store.getCell(total).resolved);
-    sum.textContent = amount.toLocaleString("en-US", { style: "currency", currency: "USD" });
+  // A line of the letter leads to its quantity in the sheet.
+  const letter = createLetter(desk, (line) => {
+    grid.setSelection({ kind: "cell", addr: quantityOf(line) });
+    document.querySelector<HTMLElement>("main .sheetwrite")?.focus({ preventScroll: true });
+  });
+
+  // The letter follows the sheet: each change, and each key before Enter.
+  const show = (typed?: Typed) => letter.show(readInvoice(grid, typed));
+  const showTyped = () => {
+    const editor = sheet.querySelector<HTMLTextAreaElement>(".sheetwrite-editor");
+    const selection = grid.getSelection();
+    const isTyping = editor !== null && selection?.kind === "cell";
+    show(isTyping ? { ...selection.addr, text: editor.value } : undefined);
   };
+  sheet.addEventListener("input", showTyped);
+  grid.on("cell-mode", ({ mode }) => (mode === "ready" ? show() : showTyped()));
+  grid.store.on("change", () => show());
   show();
-  grid.on("change", show);
+
+  const mark = () => {
+    const selection = grid.getSelection();
+    letter.mark(selection?.kind === "cell" ? lineAt(selection.addr) : -1);
+  };
+  grid.on("selection", mark);
+  mark();
+
   return grid;
 }

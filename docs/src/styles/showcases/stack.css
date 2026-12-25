@@ -49,19 +49,6 @@
   border: var(--sw-hairline) solid var(--sw-border-strong);
 }
 
-/* The app's one number, over its sheet. */
-.sw-stack__app > header {
-  display: grid;
-  padding-block: var(--sw-space-4);
-  font-size: var(--sw-text-body);
-}
-
-.sw-stack__app > header strong {
-  color: var(--sw-fg-strong);
-  font: var(--sw-weight-bold) var(--sw-text-h1) / var(--sw-leading-heading) var(--sw-font-display);
-  font-variant-numeric: tabular-nums;
-}
-
 /* ── React: each city's revenue stands on the sheet ─────────────────── */
 .bars {
   display: grid;

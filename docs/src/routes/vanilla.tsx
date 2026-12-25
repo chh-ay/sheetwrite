@@ -9,7 +9,7 @@ export const Route = createFileRoute("/vanilla")({
   head: () => ({
     meta: pageMeta(
       "Sheetwrite in plain TypeScript",
-      "An invoice in plain TypeScript: change a quantity, and the sum follows.",
+      "An invoice in plain TypeScript: the sheet, and the letter that the customer gets.",
       "/vanilla/",
     ),
     links: stackLinks,
@@ -19,7 +19,7 @@ export const Route = createFileRoute("/vanilla")({
       <StackPage
         Code={VanillaCode}
         app="vanilla"
-        text="An invoice. Change a quantity, and the sum follows."
+        text="Write the invoice in the sheet, and see the letter that the customer gets."
         title="Plain TypeScript"
       />
     </NoHydration>

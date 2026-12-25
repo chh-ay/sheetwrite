@@ -69,8 +69,8 @@ const FRAMEWORK_ROWS: readonly IndexedCapability[] = [
     owner: "vanilla",
     name: "Plain TypeScript",
     glyph: "site:frameworks",
-    summary: "An invoice, and its sum.",
-    proof: "Change a quantity",
+    summary: "An invoice, and the letter that the customer gets.",
+    proof: "Type a quantity, and the letter follows",
     href: "/vanilla/",
   },
 ];

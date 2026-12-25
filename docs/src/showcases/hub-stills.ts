@@ -22,7 +22,7 @@ const STACK_STILLS: Readonly<Partial<Record<CapabilityOwnerId, string>>> = {
   svelte:
     "The Svelte showcase as it opens: a coloured field for each thing a family spent money on, beside the sheet of the month.",
   vanilla:
-    "The plain TypeScript showcase as it opens: the sum to pay, over an invoice's items and prices.",
+    "The plain TypeScript showcase as it opens: an invoice's items and prices in a sheet, and beside it the letter with small drawings of the furniture.",
 };
 
 /** A row's picture's name: its address without the slashes, so a tab of a page has its own. */

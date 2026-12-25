@@ -105,6 +105,32 @@ test("Svelte: a pressed field selects its amount, and a new amount changes its s
   await expect.poll(size).toBe(before);
 });
 
+test("Plain TypeScript: the letter has each key before Enter, and the same sum after it @portability", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, "/vanilla/");
+  const letter = page.locator(".desk article");
+  await expect(letter).toContainText("To pay $3,080.52");
+
+  await letter.getByRole("button", { name: /Oak table/ }).click();
+  await page.keyboard.type("3");
+  await expect(letter).toContainText("3 × $640.00");
+  await expect(letter).toContainText("To pay $4,616.52");
+  await page.keyboard.press("Escape");
+  await expect(letter).toContainText("To pay $3,080.52");
+
+  // The rug's discount, two cells to the right of its quantity: 7 is 7%, as in the cell.
+  await letter.getByRole("button", { name: /Wool rug/ }).click();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.type("7");
+  await expect(letter).toContainText("7% off");
+  await expect(letter).toContainText("To pay $3,111.24");
+  await page.keyboard.press("Enter");
+  await expect(letter).toContainText("To pay $3,111.24");
+});
+
 // One margin on both sides, and columns as wide as the sheet: also after the window changes.
 test("the framework pages keep their edges at every width @portability", async ({ page }) => {
   for (const path of ["/react/", "/vue/", "/svelte/", "/vanilla/"]) {
@@ -115,10 +141,12 @@ test("the framework pages keep their edges at every width @portability", async (
         .poll(
           () =>
             page.evaluate(() => {
-              const sheet = document.querySelector(".sw-stack__app > main");
+              const parts = document.querySelectorAll(".sw-stack__app > *");
               const scroller = document.querySelector(".sheetwrite-scroller");
-              if (sheet === null || scroller === null) return null;
-              const { left, right } = sheet.getBoundingClientRect();
+              if (parts.length < 2 || scroller === null) return null;
+              const boxes = [...parts].map((part) => part.getBoundingClientRect());
+              const left = Math.min(...boxes.map((box) => box.left));
+              const right = Math.max(...boxes.map((box) => box.right));
               const margins = [left, document.documentElement.clientWidth - right].map(Math.round);
               const title = document.querySelector("h1")?.getBoundingClientRect().left ?? 0;
               return {

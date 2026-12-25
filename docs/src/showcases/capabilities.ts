@@ -92,7 +92,7 @@ export const CAPABILITY_OWNERS: readonly CapabilityOwner[] = [
     href: "/vanilla/",
     routeFile: "docs/src/routes/vanilla.tsx",
     responsibility:
-      "An invoice in plain TypeScript: a changed quantity changes the sum over the sheet.",
+      "An invoice in plain TypeScript: each key typed in the sheet is in the letter beside it at once.",
     kind: "framework",
   },
   {
@@ -276,7 +276,7 @@ const SORT_SCENARIO = "docs/src/showcases/scenarios/sort.ts";
 const CUSTOMERS = "docs/src/showcases/stack/react/customers.ts";
 const CAFE = "docs/src/showcases/stack/vue/cafe.ts";
 const BUDGET = "docs/src/showcases/stack/svelte/budget.ts";
-const INVOICE = "docs/src/showcases/stack/vanilla/items.ts";
+const INVOICE = "docs/src/showcases/stack/vanilla/order.ts";
 const DATA_TOOLS_SCENARIO = "docs/src/showcases/scenarios/data-tools.ts";
 const INTEROP_SCENARIO = "docs/src/showcases/scenarios/interoperability.ts";
 const SCALE_SCENARIO = "docs/src/showcases/scenarios/scale.ts";

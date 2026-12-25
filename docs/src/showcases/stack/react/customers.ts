@@ -29,7 +29,7 @@ const text = { headerStyle: { font: { bold: true }, alignment: { horizontal: "le
 export const columns = [
   { key: "customer", title: "Customer", width: 170, ...text },
   { key: "city", title: "City", width: 100, ...text },
-  { key: "plan", title: "Plan", width: 100, visible: innerWidth > 700, ...text },
+  { key: "plan", title: "Plan", width: 100, visible: globalThis.innerWidth > 700, ...text },
   {
     key: "revenue",
     title: "Revenue",

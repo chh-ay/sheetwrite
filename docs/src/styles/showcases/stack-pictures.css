@@ -305,3 +305,192 @@
     min-height: 0;
   }
 }
+
+/* ── Plain TypeScript: the letter lies beside its sheet ──────────────── */
+.sw-stack[data-app="vanilla"] .sw-stack__app {
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: 56% minmax(0, 1fr);
+}
+
+.sw-stack[data-app="vanilla"] main > div {
+  height: 100%;
+}
+
+.desk {
+  container-type: size;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: var(--sw-hairline) solid var(--sw-border-strong);
+  border-inline-start: 0;
+  background: #dbe7df;
+}
+
+:root[data-theme="dark"] .desk {
+  background: #1b2a23;
+}
+
+/* The letter is paper in both themes, and as large as the desk has room for. */
+.desk article {
+  box-sizing: border-box;
+  width: 40em;
+  padding: 1.8em 2.1em 1.7em;
+  background: #fff;
+  box-shadow:
+    0 2px 0 #b9c9bf,
+    0 18px 40px #0c2a1d26;
+  color: #161816;
+  font-size: min(1.375rem, 100cqh / 56, 100cqw / 43);
+  line-height: 1.4;
+}
+
+.desk :is(p, h2, dl, dd, ul) {
+  margin: 0;
+  padding: 0;
+}
+
+.desk small {
+  display: block;
+  color: #525753;
+  font-size: 0.93em;
+}
+
+.desk header {
+  display: flex;
+  align-items: center;
+  gap: 1em;
+}
+
+.desk header svg {
+  flex: none;
+  width: 4.5em;
+}
+
+.desk header b {
+  color: #1f6f54;
+  font: var(--sw-weight-bold) 1.43em / 1.2 var(--sw-font-display);
+}
+
+.desk h2 {
+  margin-inline-start: auto;
+  font: var(--sw-weight-bold) 1.7em / 1.2 var(--sw-font-display);
+}
+
+.desk dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5em 2.4em;
+  margin-block: 1.15em 0.6em;
+  padding-block: 0.7em;
+  border-block: 2px solid #1f6f54;
+}
+
+.desk dt {
+  color: #525753;
+  font-size: 0.86em;
+}
+
+.desk dd {
+  font-weight: var(--sw-weight-bold);
+}
+
+.desk ul {
+  list-style: none;
+}
+
+.desk button {
+  display: grid;
+  grid-template-columns: 3.7em 1fr auto;
+  align-items: center;
+  gap: 0.86em;
+  width: 100%;
+  padding: 0.2em 0.55em;
+  border: 0;
+  border-bottom: 1px solid #e4e8e4;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.desk button svg {
+  display: block;
+  width: 3.7em;
+}
+
+.desk [data-selected] button {
+  background: #dff3e8;
+}
+
+.desk button:focus-visible {
+  outline: var(--sw-focus-width) solid #1f6f54;
+  outline-offset: -2px;
+}
+
+.desk em:not(:empty) {
+  display: inline-block;
+  white-space: nowrap;
+  margin-inline-start: 0.4em;
+  padding: 0.05em 0.45em;
+  background: #ffd9cf;
+  color: #9c2a10;
+  font-size: 0.92em;
+  font-style: normal;
+  font-weight: var(--sw-weight-bold);
+}
+
+.desk :is(strong, footer span) {
+  font-variant-numeric: tabular-nums;
+}
+
+.desk footer {
+  margin-top: 0.7em;
+}
+
+.desk footer p {
+  display: grid;
+  grid-template-columns: 1fr 9.5em;
+  align-items: baseline;
+  margin-block: 0.2em;
+  text-align: end;
+}
+
+.desk footer p:last-child {
+  font: var(--sw-weight-bold) 1.3em / 1.3 var(--sw-font-display);
+}
+
+.desk footer strong {
+  color: #1f6f54;
+  font-size: 1.3em;
+}
+
+@media (max-width: 71.999rem) {
+  .sw-stack[data-app="vanilla"] .sw-stack__app {
+    grid-template-rows: none;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sw-space-4);
+    height: auto;
+  }
+
+  .sw-stack[data-app="vanilla"] main {
+    height: 30rem;
+    max-height: none;
+  }
+
+  .desk {
+    container-type: inline-size;
+    padding: var(--sw-space-4);
+    border: 0;
+  }
+
+  .desk article {
+    width: min(100%, 40em);
+    padding: 1.4em 1.1em;
+    font-size: 0.9375rem;
+  }
+
+  .desk h2 {
+    font-size: 1.2em;
+  }
+}

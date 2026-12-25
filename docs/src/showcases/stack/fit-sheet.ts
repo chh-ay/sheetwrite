@@ -3,7 +3,7 @@ import type { Grid } from "@sheetwrite/core";
 import { rowGutterWidth } from "../column-fit.js";
 
 /**
- * Keeps the columns of every sheet exactly as wide as the room beside the row
+ * Keeps the columns of the sheets that look alike exactly as wide as the room beside the row
  * numbers and the scroll bar, in the proportions they were declared with (the
  * first one takes the odd pixels), and lets the sheet end where its rows end.
  * No step to undo.
@@ -36,7 +36,10 @@ export function fitSheet(grid: Grid): void {
     if (room <= 0) return;
     const widths = shown.map(({ width }) => Math.floor((room * width) / total));
     const odd = room - widths.reduce((sum, width) => sum + width, 0);
-    const patches = grid.store.getWorkbook().sheets.flatMap(({ id }) =>
+    const alike = grid.store
+      .getWorkbook()
+      .sheets.filter(({ columns }) => columns.length === sheet.columns.length);
+    const patches = alike.flatMap(({ id }) =>
       shown.map(({ col }, i) => ({
         op: "setColumn" as const,
         sheet: id,
