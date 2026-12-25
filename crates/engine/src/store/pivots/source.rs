@@ -4,7 +4,7 @@ use super::built_from::BuiltFrom;
 use super::changed_rows::Pending;
 use super::questions::PivotOutput;
 use super::SourceRef;
-use crate::convert::u32_from_usize;
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::graph::DirtyRect;
 use crate::pivot::PivotSource;
 use crate::sheet_handle::SheetHandle;
@@ -144,16 +144,17 @@ impl PivotSource for OpenSource<'_> {
         let Some(row) = self.rect.header else {
             return Value::Blank;
         };
-        let column = self.rect.col_start + u32_from_usize(field);
-        self.cells.cell_value(self.rect.sheet, row, column)
+        let column = usize_from_u32(self.rect.col_start) + field;
+        self.cells
+            .cell_value(self.rect.sheet, usize_from_u32(row), column)
     }
 
     fn value(&self, row: usize, field: usize) -> Value {
         if let Some(model) = &self.model {
             return model.value(row, field);
         }
-        let sheet_row = self.rect.first + u32_from_usize(row);
-        let column = self.rect.col_start + u32_from_usize(field);
+        let sheet_row = usize_from_u32(self.rect.first) + row;
+        let column = usize_from_u32(self.rect.col_start) + field;
         self.cells.cell_value(self.rect.sheet, sheet_row, column)
     }
 }

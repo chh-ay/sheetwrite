@@ -73,14 +73,8 @@ impl<'a> ModelRows<'a> {
         self.stored
     }
 
-    pub(crate) fn cell_value(&self, sheet: SheetHandle, row: u32, column: u32) -> Value {
-        settled_cell_value(
-            &self.sheets[sheet],
-            self.strings,
-            usize_from_u32(row),
-            usize_from_u32(column),
-            self.slots,
-        )
+    pub(crate) fn cell_value(&self, sheet: SheetHandle, row: usize, column: usize) -> Value {
+        settled_cell_value(&self.sheets[sheet], self.strings, row, column, self.slots)
     }
 
     pub(crate) fn column_cells(
@@ -276,7 +270,11 @@ impl<'a> ModelRows<'a> {
                 first_row,
                 column: sheet_column,
                 ..
-            } => self.cell_value(sheet, first_row + row, sheet_column),
+            } => self.cell_value(
+                sheet,
+                usize_from_u32(first_row + row),
+                usize_from_u32(sheet_column),
+            ),
             KeyColumn::Stored {
                 table,
                 column: position,
