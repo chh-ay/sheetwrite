@@ -8,7 +8,7 @@ use crate::store::edits::made_changes::tests::{
     at, index, random_change, store, Random, COLUMNS, ROWS,
 };
 use crate::store::edits::whole_store::whole_store;
-use crate::store::pivot_tests::{fixture, install, SUM};
+use crate::store::pivots::tests::{fixture, install, SUM};
 use crate::store::CellStore;
 use crate::tests::support::set_header_table;
 

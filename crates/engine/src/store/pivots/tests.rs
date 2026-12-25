@@ -3,8 +3,8 @@
 //! GETPIVOTDATA, show-values-as, report-layout and related-table tests are
 //! child modules.
 
-use super::pivots::STATUS_STRIDE;
-use super::*;
+use super::STATUS_STRIDE;
+use crate::store::*;
 
 mod getpivotdata_tests;
 mod layout_tests;
@@ -13,8 +13,8 @@ mod related_tests;
 mod show_as_tests;
 mod update_tests;
 use payload::FirstValueFilter;
-pub(super) use payload::ModelSource;
-pub(super) use payload::PivotPayload;
+pub(in crate::store) use payload::ModelSource;
+pub(in crate::store) use payload::PivotPayload;
 
 // Wire codes of `setPivots` (see `CellStore::set_pivots`), pinned here so the
 // tests fail when the format changes.
@@ -48,7 +48,7 @@ const OUTPUT_REPORT_FILTER_ROWS: u32 = 1 << 2;
 const VALUES_INNERMOST: usize = u16::MAX as usize;
 
 /// Aggregation codes of a value field.
-pub(super) const SUM: u32 = 0;
+pub(in crate::store) const SUM: u32 = 0;
 const COUNT: u32 = 1;
 const AVERAGE: u32 = 2;
 const MIN: u32 = 3;

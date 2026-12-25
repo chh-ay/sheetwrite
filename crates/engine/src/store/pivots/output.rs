@@ -2,15 +2,21 @@
 //! block it with `#SPILL!`, and clearing the blocker places it again.
 
 use std::borrow::Borrow;
+use std::rc::Rc;
 
-use super::CellStore;
+use super::Pivot;
 use crate::convert::u32_from_usize;
 use crate::eval::calculated_slot;
 use crate::graph::{DirtyRect, DirtySeeds};
+use crate::pivot::{PivotCache, PivotLayout};
 use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
 use crate::spill::{SpillRange, VacatedSpill};
-use crate::types::{CellKey, FormulaError, FormulaResult, StringStorage, Value, KIND_EMPTY};
+use crate::store::model_layout::LaidOutPivot;
+use crate::store::CellStore;
+use crate::types::{
+    AbsCellKey, CellKey, FormulaError, FormulaResult, StringStorage, Value, KIND_EMPTY,
+};
 use sheetwrite_base::LineShift;
 
 /// An anchor that holds a source or a formula keeps it. Returns whether the value changed.
@@ -237,5 +243,101 @@ impl CellStore {
         let any = !changed.is_empty();
         self.sheets[owner].formulas.mark_cells_dirty(changed);
         any
+    }
+}
+
+impl CellStore {
+    /// Places the cells, then writes its measure values, which the cache's output leaves blank.
+    /// Returns whether a cell changed.
+    pub(super) fn install_pivot_output(
+        &mut self,
+        owner: SheetHandle,
+        pivot: &mut Pivot,
+        laid_out: LaidOutPivot,
+        range: SpillRange,
+    ) -> bool {
+        let Some(cache) = pivot.cache.as_ref() else {
+            return self.show_pivot_error(owner, pivot, FormulaError::Ref, None);
+        };
+
+        let LaidOutPivot { layout, measures } = laid_out;
+        let OutputPlacement { changed, placed } =
+            self.place_pivot_output(owner, range, |offset| cache.cell(&layout, offset));
+        pivot.attempt = Some(range);
+        match placed {
+            Ok(()) => {
+                pivot.error = None;
+                let columns = layout.columns;
+                pivot.layout = Some(Rc::new(layout));
+                let placed_changed = self.mark_pivot_cells_dirty(owner, changed);
+                let anchor = pivot.saved.anchor;
+                let values = measures.into_iter().map(|cell| (cell.offset, cell.value));
+                self.write_pivot_values(owner, anchor, columns, values) || placed_changed
+            }
+            Err(error) => {
+                let vacated = self.mark_pivot_cells_dirty(owner, changed);
+                self.show_pivot_error(owner, pivot, error, Some(range)) || vacated
+            }
+        }
+    }
+
+    pub(super) fn write_pivot_cells(
+        &mut self,
+        at: AbsCellKey,
+        cache: &PivotCache,
+        layout: &PivotLayout,
+        offsets: &[usize],
+    ) -> bool {
+        // The anchor shows a caption that only a new layout changes.
+        debug_assert!(!offsets.contains(&0), "a changed offset at the anchor");
+
+        let values = offsets
+            .iter()
+            .map(|&offset| (offset, cache.cell(layout, offset)));
+        self.write_pivot_values(at.sheet, at.local(), layout.columns, values)
+    }
+
+    fn write_pivot_values(
+        &mut self,
+        owner: SheetHandle,
+        anchor: CellKey,
+        columns: usize,
+        values: impl IntoIterator<Item = (usize, Value)>,
+    ) -> bool {
+        let data = &mut self.sheets[owner];
+        let mut changed = Vec::new();
+        for (offset, value) in values {
+            let cell = (
+                anchor.0 + offset.div_euclid(columns) as u32,
+                anchor.1 + (offset % columns) as u32,
+            );
+            let index = data.cells.index(cell.0 as usize, cell.1 as usize);
+            let slot = calculated_slot(&mut self.strings, &value);
+            if data.cells.calculated_cell_at(index) != Some(slot) {
+                assert!(
+                    data.cells.set_derived(index, slot.0, slot.1),
+                    "calculated overlay allocation failed"
+                );
+                changed.push(cell);
+            }
+        }
+
+        self.mark_pivot_cells_dirty(owner, changed)
+    }
+
+    /// See [`Self::show_output_error`] for how `attempt` stays registered.
+    pub(super) fn show_pivot_error(
+        &mut self,
+        owner: SheetHandle,
+        pivot: &mut Pivot,
+        error: FormulaError,
+        attempt: Option<SpillRange>,
+    ) -> bool {
+        pivot.layout = None;
+        pivot.error = Some(error);
+        let (changed, shown_attempt) =
+            self.show_output_error(owner, pivot.saved.anchor, error, attempt);
+        pivot.attempt = shown_attempt;
+        changed
     }
 }

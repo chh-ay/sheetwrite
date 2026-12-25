@@ -12,7 +12,7 @@ use crate::store::edits::made_changes::tests::{
     area, block, cells, load_all, random_change, seen, store, Content, Random, COLUMNS, ROWS,
 };
 use crate::store::edits::whole_store::whole_store;
-use crate::store::pivot_tests::{fixture, install, SUM};
+use crate::store::pivots::tests::{fixture, install, SUM};
 use crate::store::CellStore;
 use crate::types::Value;
 

@@ -1,5 +1,20 @@
-use super::*;
-use crate::store::model_source::model_column_items;
+//! Where a pivot reads: cells, a table or the data model.
+
+use super::changed_rows::Pending;
+use super::questions::PivotOutput;
+use super::SourceRef;
+use crate::convert::u32_from_usize;
+use crate::eval::settled_cell_value;
+use crate::formula_slots::FormulaStore;
+use crate::graph::DirtyRect;
+use crate::pivot::PivotSource;
+use crate::sheet::SheetData;
+use crate::sheet_handle::SheetHandle;
+use crate::spill::SpillRange;
+use crate::store::model_source::{model_column_items, ModelSource};
+use crate::store::CellStore;
+use crate::tables::{Table, TableColumn};
+use crate::types::{CellKey, FormulaError, StringStorage, Value};
 
 /// An optional header row, then `rows` data rows from `first`, over `columns` columns from
 /// `col_start`.
@@ -180,5 +195,84 @@ impl CellStore {
         column.map_or_else(PivotOutput::default, |found| {
             model_column_items(self, found, limit)
         })
+    }
+}
+
+struct PivotSourceArea<'a> {
+    rect: SourceRect,
+    names: Option<&'a [TableColumn]>,
+}
+
+impl CellStore {
+    pub(super) fn read_pivot_source<'a>(
+        &'a self,
+        source: &'a SourceRef,
+    ) -> Result<StoreSource<'a>, FormulaError> {
+        let PivotSourceArea { rect, names } = self.resolve_pivot_source(source)?;
+        let model = match source {
+            SourceRef::Model { table, fields } => Some(ModelSource::build(self, table, fields)?),
+            SourceRef::Range { .. } | SourceRef::Table(_) | SourceRef::Invalid => None,
+        };
+        Ok(StoreSource {
+            sheet: self.sheets.get(rect.sheet.index()),
+            strings: &self.strings,
+            slots: &self.formula_slots,
+            rect,
+            names,
+            model,
+        })
+    }
+
+    fn resolve_pivot_source(
+        &self,
+        source: &SourceRef,
+    ) -> Result<PivotSourceArea<'_>, FormulaError> {
+        match source {
+            SourceRef::Range {
+                sheet,
+                rows,
+                columns,
+            } => {
+                let (last_row, last_col) = (rows.1 as usize, columns.1 as usize);
+                if !self.is_live(*sheet)
+                    || !self.sheets[*sheet].cells.contains_cell(last_row, last_col)
+                {
+                    return Err(FormulaError::Ref);
+                }
+                Ok(PivotSourceArea {
+                    rect: SourceRect {
+                        sheet: *sheet,
+                        header: Some(rows.0),
+                        first: rows.0 + 1,
+                        rows: rows.1 - rows.0,
+                        col_start: columns.0,
+                        columns: columns.1 - columns.0 + 1,
+                    },
+                    names: None,
+                })
+            }
+
+            SourceRef::Table(id) => {
+                let table = self.table_by_id(id).ok_or(FormulaError::Ref)?;
+                Ok(PivotSourceArea {
+                    rect: SourceRect::table(table),
+                    names: Some(&table.columns),
+                })
+            }
+            SourceRef::Model { table: id, .. } => {
+                if let Some(table) = self.table_by_id(id) {
+                    return Ok(PivotSourceArea {
+                        rect: SourceRect::table(table),
+                        names: Some(&table.columns),
+                    });
+                }
+                let (_, stored) = self.stored_table(id).ok_or(FormulaError::Ref)?;
+                Ok(PivotSourceArea {
+                    rect: SourceRect::stored(stored.rows, u32_from_usize(stored.columns.len())),
+                    names: None,
+                })
+            }
+            SourceRef::Invalid => Err(FormulaError::Ref),
+        }
     }
 }

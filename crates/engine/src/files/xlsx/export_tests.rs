@@ -11,7 +11,7 @@ use super::export::{
 use super::loading_tests::{formula, load, shown};
 use super::test_workbook::{write_workbook, write_workbook_with, Extras};
 use crate::sheet_handle::SheetHandle;
-use crate::store::{pivot_tests, CellStore};
+use crate::store::{pivots, CellStore};
 
 /// Knows one other workbook.
 struct Host;
@@ -601,8 +601,8 @@ fn a_pivot_table_without_output_leaves_its_cell_blank() {
         xml[xml.find("<sheetData").unwrap()..end].to_owned()
     };
 
-    let (mut store, source, output) = pivot_tests::fixture(6);
-    pivot_tests::install(&mut store, source, output, 6, &[0]);
+    let (mut store, source, output) = pivots::tests::fixture(6);
+    pivots::tests::install(&mut store, source, output, 6, &[0]);
     assert!(first_row(&mut store, output).contains("<c r=\"A1\""));
 
     store.set_number(output, 1, 1, 5.0, 0);

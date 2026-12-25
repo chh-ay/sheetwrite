@@ -3,8 +3,9 @@
 
 use std::cell::OnceCell;
 
-use super::{Pivot, PivotDefinition, StoreSource};
-use crate::pivot::{PivotCache, PivotLayout};
+use super::source::StoreSource;
+use super::Pivot;
+use crate::pivot::{PivotCache, PivotDefinition, PivotLayout};
 use crate::store::CellStore;
 use crate::types::FormulaError;
 

@@ -360,7 +360,7 @@ mod tests {
 
     #[test]
     fn pivot_memory_transfer_rebuilds_from_resent_definition_without_formula_sources() {
-        use crate::store::pivot_tests::{PivotPayload, SUM};
+        use crate::store::pivots::tests::{PivotPayload, SUM};
 
         const KEY: usize = 0;
         const VALUE: usize = 1;

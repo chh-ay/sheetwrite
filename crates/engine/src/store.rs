@@ -75,9 +75,6 @@ mod object_formulas_tests;
 pub(crate) mod objects;
 #[cfg(test)]
 mod objects_tests;
-pub(crate) mod pivot_output;
-#[cfg(test)]
-pub(crate) mod pivot_tests;
 pub(crate) mod pivots;
 pub(crate) mod planned_unsaved_cells;
 mod precedents;

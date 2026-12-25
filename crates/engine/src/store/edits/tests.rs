@@ -10,7 +10,7 @@ use sheetwrite_document::{
 
 use super::open_workbook::{MadeEdit, OpenWorkbook};
 use crate::shown_numbers::NumberFormatter;
-use crate::store::pivot_tests::{fixture, PivotPayload, SUM};
+use crate::store::pivots::tests::{fixture, PivotPayload, SUM};
 use crate::store::CellStore;
 use crate::types::KIND_EMPTY;
 use crate::{translate_formula, KIND_BOOL, KIND_FORMULA};
