@@ -90,10 +90,10 @@
 /* The guide points at the selected cells: their handle beckons until the step is done. */
 .sw-stack:has(.sw-stack__instead) .sheetwrite-fill-handle::after {
   position: absolute;
-  inset: -2px;
-  border: 2px solid var(--sw-accent);
+  inset: calc(-2 * var(--sw-hairline));
+  border: calc(2 * var(--sw-hairline)) solid var(--sw-accent);
   content: "";
-  animation: handle-beckons 1200ms ease-out infinite;
+  animation: handle-beckons calc(5 * var(--sw-motion-base)) ease-out infinite;
 }
 
 @keyframes handle-beckons {
@@ -129,10 +129,10 @@
 
 .evening .person {
   bottom: 0;
-  height: 0.9375rem;
+  height: calc(15 * var(--sw-hairline));
   transform: translateY(var(--level));
   transition: transform var(--sw-motion-base);
-  animation: person-rises 700ms cubic-bezier(0.2, 0.9, 0.3, 1.1) backwards;
+  animation: person-rises calc(3 * var(--sw-motion-base)) var(--sw-motion-decelerate) backwards;
 }
 
 @keyframes person-rises {
@@ -144,13 +144,13 @@
 .evening .hole {
   background: repeating-linear-gradient(
     -45deg,
-    var(--sw-danger) 0 0.375rem,
-    transparent 0.375rem 0.625rem
+    var(--sw-danger) 0 calc(6 * var(--sw-hairline)),
+    transparent calc(6 * var(--sw-hairline)) calc(10 * var(--sw-hairline))
   );
 }
 
 .evening .need {
-  border-top: 2px solid var(--sw-fg-strong);
+  border-top: calc(2 * var(--sw-hairline)) solid var(--sw-fg-strong);
 }
 
 .evening-message {
@@ -165,7 +165,7 @@
   gap: var(--sw-space-2) var(--sw-space-3);
   align-items: center;
   padding: var(--sw-space-2) var(--sw-space-3);
-  border: 2px solid var(--sw-fg-strong);
+  border: calc(2 * var(--sw-hairline)) solid var(--sw-fg-strong);
   background: var(--sw-surface-1);
 }
 
@@ -222,7 +222,7 @@
   position: absolute;
   inset: 0 0 0 auto;
   z-index: var(--sw-z-bar);
-  width: min(46rem, 60%);
+  width: min(calc(23 * var(--sw-space-8)), 60%);
   border-inline-start: var(--sw-hairline) solid var(--sw-border-strong);
   background: var(--sw-code-bg);
 }
@@ -279,7 +279,7 @@
 }
 
 .sw-stack-page__install .sw-install {
-  width: min(34rem, 100%);
+  width: min(calc(17 * var(--sw-space-8)), 100%);
   margin: 0;
 }
 
@@ -295,7 +295,7 @@
     left: 0;
     z-index: var(--sw-z-raised);
     /* Up to where the half hours start (EVENING in friday.ts). */
-    width: 19rem;
+    width: calc(9.5 * var(--sw-space-8));
   }
 }
 
