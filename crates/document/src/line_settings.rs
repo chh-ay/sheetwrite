@@ -14,6 +14,14 @@ decimal_number! {
     HeightInPixels, 0.0..=546.0
 }
 
+impl HeightInPoints {
+    /// As [`HeightInPixels`] counts.
+    #[must_use]
+    pub fn pixels(self) -> f64 {
+        self.get() / POINTS_PER_PIXEL
+    }
+}
+
 impl From<HeightInPixels> for HeightInPoints {
     fn from(height: HeightInPixels) -> Self {
         Self(height.get() * POINTS_PER_PIXEL)

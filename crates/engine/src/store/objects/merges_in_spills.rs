@@ -2,7 +2,6 @@
 
 use super::*;
 use crate::spill::SpillRange;
-use sheetwrite_base::Axis;
 
 const fn rect_of(area: Area) -> DirtyRect {
     let (first, last) = (area.first(), area.last());

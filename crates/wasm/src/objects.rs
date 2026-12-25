@@ -67,6 +67,15 @@ impl CellStore {
         self.0.sheet_object_areas(sheet, object_type)
     }
 
+    /// The rows from `first` to `last` that have settings, as runs of rows that are alike.
+    /// Five numbers each: the first and the last row, the height in pixels or 0 without
+    /// one, the group depth, and 1 for hidden plus 2 for a collapsed group beside it.
+    #[wasm_bindgen(js_name = rowRuns)]
+    #[must_use]
+    pub fn row_runs(&self, sheet: u32, first: u32, last: u32) -> Vec<f64> {
+        self.0.row_runs(sheet, first, last)
+    }
+
     /// How many rows and columns of a sheet are frozen. A merge can't be drawn
     /// across their edge, so an edit that would move one there is refused.
     #[wasm_bindgen(js_name = setFrozenLines)]

@@ -236,3 +236,30 @@ fn a_merge_never_moves_across_the_frozen_rows() {
     store.set_frozen_lines(raw, 3, 0);
     assert!(store.remove_rows(raw, 0, 1).is_some());
 }
+
+#[test]
+fn rows_come_as_runs_of_the_window_that_is_asked_for() {
+    let (mut store, [sheet, _]) = store_with_a_note();
+    let rows = r#"[{"firstIndex":2,"lastIndex":5,"settings":{"height":{"points":30,"source":"set"}}},
+        {"firstIndex":7,"lastIndex":8,"settings":{"isHidden":true,"groupDepth":2}},
+        {"firstIndex":9,"lastIndex":9,"settings":{"hasCollapsedGroup":true}}]"#;
+    let answer = store.change_objects(&format!(
+        r#"[{{"type":"settings","sheetId":"s1","put":{{"rows":{rows}}}}}]"#
+    ));
+    assert!(answer.starts_with(r#"{"changed""#), "{answer}");
+
+    let tall = [2.0, 5.0, 40.0, 0.0, 0.0];
+    let hidden = [7.0, 8.0, 0.0, 2.0, 1.0];
+    let beside = [9.0, 9.0, 0.0, 0.0, 2.0];
+    let last_row = Axis::Row.length() - 1;
+    let whole = store.row_runs(sheet.raw(), 0, last_row);
+    assert_eq!(whole, [tall, hidden, beside].concat());
+
+    // Cut at the window's ends.
+    let window = store.row_runs(sheet.raw(), 5, 7);
+    assert_eq!(
+        window,
+        [[5.0, 5.0, 40.0, 0.0, 0.0], [7.0, 7.0, 0.0, 2.0, 1.0]].concat()
+    );
+    assert!(store.row_runs(sheet.raw(), 10, last_row).is_empty());
+}

@@ -231,6 +231,16 @@ impl<T: LineValue> LineRuns<T> {
         })
     }
 
+    /// Those of `lines` that have a value, cut at its ends.
+    pub fn iter_in(&self, lines: Lines) -> impl Iterator<Item = (Lines, &T)> {
+        self.numbers
+            .runs_in(range(lines))
+            .filter_map(|(run, number)| {
+                let value = self.values.get(number)?;
+                Some((Lines::between(T::AXIS, run.start, run.end - 1)?, value))
+            })
+    }
+
     /// The values go with their lines, and inserted lines get the default. Returns
     /// the numbers of the lines that are gone, counted from the first of them.
     fn follow(&mut self, shift: LineShift) -> Runs {
