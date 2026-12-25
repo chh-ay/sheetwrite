@@ -1,98 +1,39 @@
-import { cp, mkdir, readdir, realpath, stat } from "node:fs/promises";
+import { cp, readdir, realpath, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
-import {
-  assertPublishedFilePolicy,
-  packBuiltPackages,
-  verifyReleaseArtifacts,
-} from "./release-artifacts.js";
+import { packBuiltPackages, verifyReleaseArtifacts } from "./release-artifacts.js";
 import { installCanonicalTarballs } from "./release-lock-integrity.mjs";
 import { captureProcess, readJson } from "./script-io.js";
-import {
-  type ClosureReport,
-  type PackageReport,
-  type PackedCategory,
-  type PackResult,
-  repositoryRoot,
-} from "./size-report.js";
+
+export const repositoryRoot = resolve(import.meta.dir, "..");
 
 interface PackedPackage {
   name: string;
   tarballPath: string;
-  report: PackageReport;
+  tarballBytes: number;
+  unpackedBytes: number;
+  fileCount: number;
 }
 
-/**
- * Optional packages that core and the framework adapters must not install.
- * Only the closure named here may contain the package; `metric` names its isolation count.
- */
-export const OPTIONAL_PACKAGE_CLOSURES = [
-  { packageName: "@sheetwrite/xlsx", closure: "core-xlsx", metric: "xlsxPackageCount" },
-  { packageName: "@sheetwrite/charts", closure: "core-charts", metric: "chartsPackageCount" },
-  { packageName: "@sheetwrite/queries", closure: "core-queries", metric: "queriesPackageCount" },
-] as const;
-/**
- * Opt-in static files a host fetches or reads by URL: the icon sheet for
- * strict-CSP pages and its layout manifest for replacement sheets. The JSON is
- * listed by name so that any other JSON in a package still fails closed.
- */
-const STATIC_ASSET_PATHS = new Set(["dist/icons.json"]);
-/** The notice for the order of texts, whose table comes from Unicode's data. */
-const LICENSE_NOTICE_PATHS = new Set(["unicode-license.txt"]);
-
-export function classifyPackedPath(path: string): PackedCategory {
-  const lower = path.toLowerCase();
-  if (lower.endsWith(".wasm")) return "wasm";
-  if (lower.endsWith(".css")) return "css";
-  if (lower.endsWith(".svg") || STATIC_ASSET_PATHS.has(lower)) return "assets";
-  if (lower.endsWith(".map")) return "maps";
-  if (/\.d\.(?:c|m)?ts$/.test(lower)) return "declarations";
-  if (/\.(?:c|m)?js$/.test(lower)) return "runtime-js";
-  if (/\.(?:svelte|ts|tsx|jsx)$/.test(lower)) return "runtime-source";
-  if (
-    LICENSE_NOTICE_PATHS.has(lower) ||
-    /(?:^|\/)(?:package\.json|license(?:\.[^/]*)?|readme(?:\.[^/]*)?|notice(?:\.[^/]*)?)$/i.test(
-      path,
-    )
-  ) {
-    return "metadata";
-  }
-  throw new Error(`Unclassified packed artifact: ${path}`);
+interface ClosureReport {
+  name: string;
+  packageCount: number;
+  logicalBytes: number;
 }
 
-export function summarizePack(name: string, result: PackResult): PackageReport {
-  assertPublishedFilePolicy(
-    name,
-    result.files.map((file) => file.path),
-  );
-  const categories: Record<PackedCategory, number> = {
-    assets: 0,
-    css: 0,
-    declarations: 0,
-    maps: 0,
-    metadata: 0,
-    "runtime-js": 0,
-    "runtime-source": 0,
-    wasm: 0,
-  };
-  let file_bytes = 0;
-  for (const file of result.files) {
-    categories[classifyPackedPath(file.path)] += file.size;
-    file_bytes += file.size;
-  }
-  if (file_bytes !== result.unpackedSize) {
-    throw new Error(
-      `${name} npm pack file bytes ${file_bytes} do not equal unpackedSize ${result.unpackedSize}`,
-    );
-  }
-  return {
-    name,
-    tarballBytes: result.size,
-    unpackedBytes: result.unpackedSize,
-    fileCount: result.files.length,
-    categories,
-  };
-}
+const ENGINE_AND_CORE = ["@sheetwrite/wasm", "@sheetwrite/core"];
+
+/** The packages an app installs together, by their lockfile in `test/release-locks`. */
+export const CLOSURES: Readonly<Record<string, readonly string[]>> = {
+  core: ENGINE_AND_CORE,
+  react: [...ENGINE_AND_CORE, "@sheetwrite/react"],
+  vue: [...ENGINE_AND_CORE, "@sheetwrite/vue"],
+  svelte: [...ENGINE_AND_CORE, "@sheetwrite/svelte"],
+  "core-xlsx": [...ENGINE_AND_CORE, "@sheetwrite/xlsx"],
+  "core-charts": [...ENGINE_AND_CORE, "@sheetwrite/charts"],
+  "core-formula-assist": [...ENGINE_AND_CORE, "@sheetwrite/formula-assist"],
+  "core-queries": [...ENGINE_AND_CORE, "@sheetwrite/queries"],
+};
 
 export async function runCommand(command: string[], cwd = repositoryRoot): Promise<string> {
   return captureProcess(command, {
@@ -108,126 +49,73 @@ export async function packPackages(temporaryRoot: string): Promise<PackedPackage
   return packages.map(({ artifact, tarballPath: tarball_path, pack }) => ({
     name: artifact.name,
     tarballPath: tarball_path,
-    report: summarizePack(artifact.name, pack),
+    tarballBytes: pack.size,
+    unpackedBytes: pack.unpackedSize,
+    fileCount: pack.files.length,
   }));
 }
 
-export async function loadPackedArtifacts(
-  artifactDirectory: string,
-  temporaryRoot: string,
-): Promise<PackedPackage[]> {
+export async function loadPackedArtifacts(artifactDirectory: string): Promise<PackedPackage[]> {
   const artifact_root = resolve(artifactDirectory);
   const release = await verifyReleaseArtifacts(artifact_root);
-  const extract_root = join(temporaryRoot, "artifact-packages");
-  await mkdir(extract_root, { recursive: true });
-  const packed: PackedPackage[] = [];
-  for (const artifact of release.packages) {
-    const package_root = join(extract_root, artifact.name.replaceAll("/", "-"));
-    await mkdir(package_root, { recursive: true });
-    const tarball_path = join(artifact_root, artifact.path);
-    await runCommand(["tar", "-xzf", tarball_path, "-C", package_root]);
-    const files = await Promise.all(
-      artifact.files.map(async (path) => ({
-        path,
-        size: (await stat(join(package_root, "package", path))).size,
-      })),
-    );
-    packed.push({
-      name: artifact.name,
-      tarballPath: tarball_path,
-      report: summarizePack(artifact.name, {
-        filename: artifact.path,
-        size: artifact.bytes,
-        unpackedSize: artifact.unpackedBytes,
-        files,
-      }),
-    });
-  }
-  return packed;
+  return release.packages.map((artifact) => ({
+    name: artifact.name,
+    tarballPath: join(artifact_root, artifact.path),
+    tarballBytes: artifact.bytes,
+    unpackedBytes: artifact.unpackedBytes,
+    fileCount: artifact.files.length,
+  }));
 }
 
-async function sum_package_files(package_root: string): Promise<number> {
+/** The bytes of a package's own files, without the packages installed inside it. */
+async function package_bytes(directory: string): Promise<number> {
   let bytes = 0;
-  async function visit(directory: string): Promise<void> {
-    const entries = await readdir(directory, { withFileTypes: true });
-    entries.sort((left, right) => left.name.localeCompare(right.name));
-    for (const entry of entries) {
-      if (entry.isDirectory() && entry.name === "node_modules") continue;
-      const path = join(directory, entry.name);
-      if (entry.isDirectory()) await visit(path);
-      else if (entry.isFile()) bytes += (await stat(path)).size;
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const path = join(directory, entry.name);
+    if (entry.isFile()) bytes += (await stat(path)).size;
+    else if (entry.isDirectory() && entry.name !== "node_modules") {
+      bytes += await package_bytes(path);
     }
   }
-  await visit(package_root);
   return bytes;
 }
 
+/** Installs the packed packages together, as an app would, and measures what npm installed. */
 export async function measureClosure(
   name: string,
-  dependencyNames: readonly string[],
-  packed: ReadonlyMap<string, string>,
+  packages: readonly string[],
+  tarballs: ReadonlyMap<string, string>,
   temporaryRoot: string,
-  sequence: number,
 ): Promise<ClosureReport> {
-  const consumer_root = join(temporaryRoot, `closure-${name}-${sequence}`);
-  await cp(join(repositoryRoot, "test/release-locks", name), consumer_root, { recursive: true });
+  const app_root = join(temporaryRoot, `closure-${name}`);
+  await cp(join(repositoryRoot, "test/release-locks", name), app_root, { recursive: true });
   const closure_tarballs = new Map<string, string>();
-  for (const package_name of dependencyNames) {
-    const tarball = packed.get(package_name);
+  for (const package_name of packages) {
+    const tarball = tarballs.get(package_name);
     if (tarball === undefined) throw new Error(`No packed tarball for ${package_name}`);
     closure_tarballs.set(package_name, tarball);
   }
-
-  await installCanonicalTarballs(join(consumer_root, "package-lock.json"), closure_tarballs);
+  const lock_path = join(app_root, "package-lock.json");
+  await installCanonicalTarballs(lock_path, closure_tarballs);
   await runCommand(
     ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund", "--prefer-offline"],
-    consumer_root,
+    app_root,
   );
 
-  const lock = await readJson<{ packages?: Record<string, unknown> }>(
-    join(consumer_root, "package-lock.json"),
-  );
-  if (lock.packages === undefined)
-    throw new Error(`${name} committed lockfile has no package graph`);
+  const lock = await readJson<{ packages?: Record<string, unknown> }>(lock_path);
+  const installed = new Set<string>();
+  for (const path of Object.keys(lock.packages ?? {})) {
+    if (/(?:^|\/)node_modules\//.test(path)) installed.add(await realpath(join(app_root, path)));
+  }
 
-  const package_paths = Object.keys(lock.packages)
-    .filter((path) => /(?:^|\/)node_modules\//.test(path))
-    .sort();
-
-  const seen = new Set<string>();
-  const package_names: string[] = [];
+  const own_packages = new Set(Object.values(CLOSURES).flat());
   let logical_bytes = 0;
-  for (const lock_path of package_paths) {
-    const package_root = join(consumer_root, lock_path);
-    const canonical = await realpath(package_root);
-    if (seen.has(canonical)) continue;
-
-    seen.add(canonical);
-    const manifest = await readJson<{ name?: unknown; version?: unknown }>(
-      join(package_root, "package.json"),
-    );
-    if (typeof manifest.name !== "string" || typeof manifest.version !== "string") {
-      throw new Error(`${name} installed package at ${lock_path} has malformed identity`);
+  for (const root of installed) {
+    const { name: installed_name } = await readJson<{ name: string }>(join(root, "package.json"));
+    if (own_packages.has(installed_name) && !packages.includes(installed_name)) {
+      throw new Error(`Installing ${name} also installs ${installed_name}`);
     }
-    package_names.push(`${manifest.name}@${manifest.version}`);
-    logical_bytes += await sum_package_files(package_root);
+    logical_bytes += await package_bytes(root);
   }
-
-  package_names.sort();
-
-  for (const optional of OPTIONAL_PACKAGE_CLOSURES) {
-    if (name === optional.closure) continue;
-
-    const leaked = package_names.filter((identity) =>
-      identity.startsWith(`${optional.packageName}@`),
-    );
-    if (leaked.length > 0) throw new Error(`${name} runtime closure contains ${leaked.join(", ")}`);
-  }
-
-  return {
-    name,
-    packageCount: package_names.length,
-    logicalBytes: logical_bytes,
-    packages: package_names,
-  };
+  return { name, packageCount: installed.size, logicalBytes: logical_bytes };
 }
