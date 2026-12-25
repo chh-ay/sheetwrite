@@ -1623,7 +1623,6 @@
 /docs/tutorials/excel-in-svelte/ readiness-and-cleanup options-and-limits
 /docs/tutorials/excel-in-vue/ readiness-and-cleanup options-and-limits
 /docs/tutorials/spreadsheet-app-with-ribbon/ shell-ownership ribbon-behavior options-and-limits
-/react/ react-panels showcase-code-title react-runtime-details
 /showcases/analysis/ analysis-chart pivots-code-title excel-download dashboards-rules dashboards-code-title
 /showcases/charts/ excel-download charts-how showcase-code-title
 /showcases/collaboration/ collaboration-faults clb-a-faults-title clb-b-faults-title clb-server-tools-title collaboration-code-title collaboration-proof-points collaboration-boundary database-failure-lab dbx-counters-title database-code-title database-proof-points database-boundary

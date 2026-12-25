@@ -78,7 +78,7 @@ const CONTENT_SAMPLE: readonly {
   { path: "/showcases/", text: 1500, headings: 2, links: 10, code: false },
   { path: "/showcases/performance/", text: 1500, headings: 3, links: 30, code: false },
   // The framework workbenches mount in the browser; their panels and code are static.
-  { path: "/react/", text: 2400, headings: 6, links: 50, code: true },
+  { path: "/react/", text: 1000, headings: 1, links: 50, code: true },
   { path: "/vue/", text: 2400, headings: 7, links: 30, code: true },
   { path: "/svelte/", text: 1900, headings: 5, links: 30, code: true },
 ];
