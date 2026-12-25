@@ -28,7 +28,7 @@ export const PLANNER: StackApp = {
       hint: "The red squares are the hours without her. Give her shift to someone: press a name.",
       isDone: (grid) => FREE.some((row) => read(grid, row, MARTAS_FIRST_HOUR) === 1),
       result: "The hole is closed",
-      why: "Your button wrote a 1 into nine cells. The squares, the people and the pay followed.",
+      why: "The button writes a 1 into nine cells. The squares, the people and the pay follow them.",
       lines: "function giveShift",
     },
     {
