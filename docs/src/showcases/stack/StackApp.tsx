@@ -12,6 +12,7 @@ const MOUNTS: Readonly<Record<StackAppId, () => Promise<{ mount: MountStackApp }
   vue: () => import("./vue/mount.js"),
   svelte: () => import("./svelte/mount.svelte.js"),
   vanilla: () => import("./vanilla/mount.js"),
+  weather: () => import("./weather/mount.js"),
 };
 
 const PHONE = "(max-width: 43.999rem)";

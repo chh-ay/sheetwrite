@@ -494,3 +494,100 @@
     font-size: 1.2em;
   }
 }
+
+/* ── Performance: a million minutes of weather, days across, hours down ─ */
+.weather {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--sw-space-4);
+  font-variant-numeric: tabular-nums;
+}
+
+.weather > strong {
+  min-width: 9.5rem;
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-bold) 2.875rem / 1 var(--sw-font-display);
+}
+
+.weather > p {
+  display: grid;
+  margin: 0;
+  font-size: var(--sw-text-body);
+}
+
+.weather > p b {
+  color: var(--sw-fg-strong);
+}
+
+.years {
+  grid-column: 1 / -1;
+  margin-top: var(--sw-space-3);
+}
+
+.years__picture {
+  position: relative;
+  height: clamp(8rem, 24dvh, 22rem);
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+
+.years__picture:focus-visible {
+  outline: var(--sw-focus-width) solid var(--sw-focus-color);
+  outline-offset: calc(2 * var(--sw-focus-offset));
+}
+
+.years__picture canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.years__picture i {
+  position: absolute;
+  inset-block: -5px;
+  width: 3px;
+  margin-left: -1px;
+  background: var(--sw-fg-strong);
+  pointer-events: none;
+}
+
+.years__picture i b {
+  position: absolute;
+  left: -6px;
+  width: 15px;
+  height: 15px;
+  margin-top: -7px;
+  border: 3px solid #161816;
+  background: #fff;
+}
+
+.years__months {
+  position: relative;
+  height: 1.75rem;
+  overflow: hidden;
+  color: var(--sw-fg-muted);
+}
+
+.years__months span {
+  position: absolute;
+  top: 0.375rem;
+  white-space: nowrap;
+}
+
+@media (max-width: 64rem) {
+  .years__months span:not([data-quarter]) {
+    display: none;
+  }
+}
+
+@media (max-width: 44rem) {
+  .weather > strong {
+    min-width: 6.5rem;
+    font-size: 2rem;
+  }
+
+  .weather > p {
+    font-size: var(--sw-text-small);
+  }
+}

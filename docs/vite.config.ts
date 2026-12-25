@@ -61,6 +61,8 @@ const SHOWCASE_PAGES = [
  */
 export const REACT_WORKBENCH_FILES = [
   "showcases/stack/react/Revenue.tsx",
+  "showcases/stack/weather/Weather.tsx",
+  "showcases/stack/weather/Years.tsx",
   // The React fixture of /test/framework-lifecycle/react/ (test builds only).
   "test-fixtures/framework-lifecycle/ReactFixture.tsx",
 ].map((file) => `${DOCS_SOURCE}${file}`);

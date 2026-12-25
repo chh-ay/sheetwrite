@@ -54,9 +54,14 @@ function share(room: number, columns: readonly { width: number; need: number }[]
  * scroll bar, in the proportions they were declared with, on every sheet that
  * has the same columns, and lets the sheet end where its rows end. With
  * `leaving`, each column is at least as wide as its widest text, and where that
- * doesn't fit, those columns go, the first one first. No step to undo.
+ * doesn't fit, those columns go, the first one first. A sheet whose rows come
+ * later names the `longest` text of each column. No step to undo.
  */
-export function fitSheet(grid: Grid, leaving: readonly number[] = []): void {
+export function fitSheet(
+  grid: Grid,
+  leaving: readonly number[] = [],
+  longest?: readonly string[],
+): void {
   const scroller = document.querySelector(".sw-stack__app .sheetwrite-scroller");
   const frame = scroller?.closest("main");
   const sheet = grid.store.getWorkbook().sheets[0];
@@ -84,6 +89,12 @@ export function fitSheet(grid: Grid, leaving: readonly number[] = []): void {
       if (pen !== null) pen.font = theme_font(grid).replace(/^\d+/, "700");
       const head = header.trim() === "" ? 0 : (pen?.measureText(header).width ?? 0) + CELL_SPACE;
       let [need, least] = [head, head];
+      const text = longest?.[col];
+      if (text !== undefined && pen !== null) {
+        pen.font = theme_font(grid);
+        need = least = Math.max(head, pen.measureText(text).width + CELL_SPACE);
+        return { col, width, need: Math.ceil(need), least: Math.ceil(least) };
+      }
       for (let row = 0; row < rows; row++) {
         const addr = { sheet: sheet.id, row, col };
         const wide = cell_width(grid, addr, next);
