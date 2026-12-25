@@ -31,7 +31,7 @@ interface PublishedRelease {
   readonly date: string;
   /** One line for the sidebar card and the release list. */
   readonly summary: string;
-  /** The changes a minor release leads with; the landing lists the newest set. */
+  /** The changes a release leads with, listed in the news feed. */
   readonly highlights?: readonly string[];
   readonly figure: ReleaseFigure;
 }
@@ -386,18 +386,8 @@ const PUBLISHED_RELEASES = RELEASES.filter(
   (release): release is PublishedRelease => release.unreleased !== true,
 );
 
-/**
- * The newest published release: the header, the release card and the landing
- * name it, and the landing lists its highlights.
- */
+/** The newest published release, named in the header, on the release card and on the home page. */
 const LATEST_RELEASE = PUBLISHED_RELEASES[0] as PublishedRelease;
-
-if (LATEST_RELEASE.highlights === undefined) {
-  throw new Error(
-    `Release ${LATEST_RELEASE.version} needs highlights: the landing lists the newest release's highlights.`,
-  );
-}
-const LATEST_HIGHLIGHTS: readonly string[] = LATEST_RELEASE.highlights;
 
 const RELEASES_HREF: string = "/docs/releases/";
 
@@ -430,7 +420,7 @@ function releaseContext(active_href: string | undefined): ReleaseContext | undef
 /**
  * What the site's pages show of the registry, resolved when the docs are
  * generated (`generated/release-facts.json`): the header version, the
- * latest-release card, the landing's highlights and the sidebar's release
+ * latest-release card and the sidebar's release
  * links. Pages read these strings, so the registry and its helpers stay out
  * of the browser bundles.
  */
@@ -442,11 +432,6 @@ function releaseFacts() {
       date: LATEST_RELEASE.date,
       dateLabel: releaseDate(LATEST_RELEASE),
       summary: LATEST_RELEASE.summary,
-      href: releaseHref(LATEST_RELEASE.version),
-    },
-    highlighted: {
-      version: LATEST_RELEASE.version,
-      highlights: LATEST_HIGHLIGHTS,
       href: releaseHref(LATEST_RELEASE.version),
     },
     links: [

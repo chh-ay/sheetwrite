@@ -152,7 +152,7 @@ export async function renderLandingBench(): Promise<string> {
     "render-scale.json",
     validate_render_artifact,
   );
-  return landingBenchPayload(scale.release, landingDownloads(await read_size_report()));
+  return landingBenchPayload(scale.release);
 }
 
 async function read_size_report(): Promise<Pick<SizeReport, "metrics" | "engine">> {
@@ -186,62 +186,7 @@ export async function renderLandingStory(): Promise<string> {
       );
 }
 
-/** Download sizes on the landing page, Brotli-compressed as browsers fetch them. */
-export interface LandingDownloads {
-  /** JavaScript, WASM and CSS of `@sheetwrite/core` in a Vite production build. */
-  coreFirstLoadBrotliBytes: number;
-  /** The primary engine module, `pkg/sheetwrite_wasm_bg.wasm`, that every page loads. */
-  primaryEngineBrotliBytes: number;
-  /** The smallest and largest family module in `pkg/families/`, loaded on demand. */
-  smallestFamilyBrotliBytes: number;
-  largestFamilyBrotliBytes: number;
-}
-
-const CORE_FIRST_LOAD_METRICS = ["javascript", "wasm", "css"].map(
-  (kind) => `bundler.vite.coreInitial.${kind}.brotliBytes`,
-);
-
-/** The name the size report gives the primary engine module; every other module is a family. */
 const PRIMARY_ENGINE_MODULE = "primary";
-
-/** A size the landing can show: present and a finite number of bytes. */
-function is_known_bytes(value: number | undefined): value is number {
-  return value !== undefined && Number.isFinite(value);
-}
-
-/**
- * Reads the landing download sizes from the size report. Any missing or
- * non-finite part yields `undefined`: a partial sum would understate the
- * download.
- */
-export function landingDownloads(report: {
-  readonly metrics: Readonly<Record<string, Pick<Metric, "actual">>>;
-  readonly engine?: Pick<SizeReport["engine"], "modules">;
-}): LandingDownloads | undefined {
-  const first_load = CORE_FIRST_LOAD_METRICS.map((key) => report.metrics[key]?.actual);
-  const modules = report.engine?.modules ?? [];
-  const primary = modules.find((entry) => entry.name === PRIMARY_ENGINE_MODULE)?.brotliBytes;
-  const families = modules
-    .filter((entry) => entry.name !== PRIMARY_ENGINE_MODULE)
-    .map((entry) => entry.brotliBytes);
-
-  if (
-    !first_load.every(is_known_bytes) ||
-    !is_known_bytes(primary) ||
-    families.length === 0 ||
-    !families.every(is_known_bytes)
-  ) {
-    return undefined;
-  }
-
-  return {
-    coreFirstLoadBrotliBytes: first_load.reduce((sum, bytes) => sum + bytes, 0),
-    primaryEngineBrotliBytes: primary,
-    smallestFamilyBrotliBytes: Math.min(...families),
-    largestFamilyBrotliBytes: Math.max(...families),
-  };
-}
-
 /** What each engine family holds, beside its size in the Engine download section. */
 const ENGINE_FAMILY_CONTENTS: Readonly<Record<string, string>> = {
   stats: "Statistical distributions, descriptive statistics, regression and hypothesis tests",
@@ -346,12 +291,9 @@ function landing_sizes(evidence: ValidatedRenderEvidence) {
 /** Pure payload builder, exported so the finite/fallback contract is testable. */
 export function landingBenchPayload(
   scale: { evidence: ValidatedRenderEvidence; source: string } | EvidenceState,
-  downloads?: LandingDownloads,
 ): string {
-  // Download sizes do not depend on the benchmark, so both payloads carry them.
-  const downloads_field = downloads ? { downloads } : {};
   const unavailable = (reason: string): string =>
-    `${JSON.stringify({ available: false, reason, ...downloads_field }, null, 2)}\n`;
+    `${JSON.stringify({ available: false, reason }, null, 2)}\n`;
   if (!("evidence" in scale)) return unavailable(scale.reason);
   const { evidence } = scale;
   const successes = (size: number, engine: string, scenario: string): RenderEvidenceResult[] =>
@@ -404,7 +346,6 @@ export function landingBenchPayload(
     },
     heroStats: hero_stats,
     sizes,
-    ...downloads_field,
   };
   return `${JSON.stringify(payload, null, 2)}\n`;
 }

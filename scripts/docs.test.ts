@@ -23,7 +23,6 @@ import {
 } from "./docs-content-checks.js";
 import {
   landingBenchPayload,
-  landingDownloads,
   PERFORMANCE_PAGES,
   runCompletionSummary,
   splitPerformancePages,
@@ -807,55 +806,6 @@ describe("landing benchmark data", () => {
     });
     expect(JSON.parse(none).available).toBe(false);
     expect(none).not.toContain("null");
-  });
-
-  it("publishes download sizes only when every part is known", () => {
-    const first_load = (javascript: number, wasm: number, css: number) => ({
-      "bundler.vite.coreInitial.javascript.brotliBytes": { actual: javascript },
-      "bundler.vite.coreInitial.wasm.brotliBytes": { actual: wasm },
-      "bundler.vite.coreInitial.css.brotliBytes": { actual: css },
-    });
-    const module = (name: string, brotli_bytes: number) => ({
-      name,
-      path: `pkg/${name}.wasm`,
-      brotliBytes: brotli_bytes,
-      budgetBytes: brotli_bytes,
-    });
-    const engine = {
-      modules: [module("primary", 390), module("stats", 28), module("dates", 7)],
-    };
-    const downloads = landingDownloads({ metrics: first_load(130, 256, 2), engine });
-    expect(downloads).toEqual({
-      coreFirstLoadBrotliBytes: 388,
-      primaryEngineBrotliBytes: 390,
-      smallestFamilyBrotliBytes: 7,
-      largestFamilyBrotliBytes: 28,
-    });
-
-    // A partial report would understate the download, so the landing shows none.
-    const { "bundler.vite.coreInitial.css.brotliBytes": _css, ...no_css } = first_load(1, 1, 1);
-    expect(landingDownloads({ metrics: no_css, engine })).toBeUndefined();
-    expect(landingDownloads({ metrics: first_load(130, 256, 2) })).toBeUndefined();
-    expect(
-      landingDownloads({
-        metrics: first_load(130, 256, 2),
-        engine: { modules: engine.modules.slice(0, 1) },
-      }),
-    ).toBeUndefined();
-    expect(landingDownloads({ metrics: first_load(130, Number.NaN, 2), engine })).toBeUndefined();
-
-    // Sizes are published even when no benchmark capture is available.
-    const missing = {
-      available: false as const,
-      reason: "x",
-      source: "x",
-      reproduction: "x",
-    };
-    expect(JSON.parse(landingBenchPayload(missing, downloads))).toEqual({
-      available: false,
-      reason: "x",
-      downloads,
-    });
   });
 });
 
