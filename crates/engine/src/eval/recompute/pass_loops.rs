@@ -31,6 +31,8 @@ pub(crate) struct PassLoops {
     /// Settled loops that ran again: the formula in the loop, and the spill outside
     /// it that changed what the formula read.
     opened: Vec<(FormulaId, FormulaId)>,
+    /// One of `opened` that happened again: that loop and the spill take turns.
+    opened_again: Option<(FormulaId, FormulaId)>,
 }
 
 impl PassLoops {
@@ -138,9 +140,17 @@ impl PassLoops {
     }
 
     pub(super) fn note_opened(&mut self, id: FormulaId, outside: FormulaId) {
-        if !self.opened.contains(&(id, outside)) {
-            self.opened.push((id, outside));
+        let pair = (id, outside);
+        if self.opened.contains(&pair) {
+            self.opened_again = Some(pair);
+        } else {
+            self.opened.push(pair);
         }
+    }
+
+    /// A formula in a loop and the spill outside it that take turns, once.
+    pub(super) const fn take_opened_again(&mut self) -> Option<(FormulaId, FormulaId)> {
+        self.opened_again.take()
     }
 
     /// The other formulas in the loop of `id`, and those in loops that the spill

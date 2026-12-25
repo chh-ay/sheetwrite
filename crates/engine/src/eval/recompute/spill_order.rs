@@ -445,6 +445,11 @@ impl CellStore {
             ran_with_old.extend(readers.into_iter().map(|id| (id, owner)));
         }
 
+        let opened_again = results.spill_pass().loops.take_opened_again();
+        if let Some((id, owner)) = opened_again.filter(|_| taking_turns.is_none()) {
+            taking_turns = self.loop_from(id, owner, affected, results.spill_pass());
+        }
+
         // Each of them has a result before the next one runs, so no run meets this
         // loop. One that still runs meets it itself.
         let is_running = |id: &FormulaId| results.visiting.contains(*id);
