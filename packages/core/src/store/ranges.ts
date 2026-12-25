@@ -316,7 +316,7 @@ export function validSortAndFilters(
 }
 
 /** Whether `filter` is a column filter Sheetwrite can apply. */
-export function validColumnFilter(filter: ColumnFilter): boolean {
+function validColumnFilter(filter: ColumnFilter): boolean {
   switch (filter.kind) {
     case "values":
       return Array.isArray(filter.values);

@@ -1833,6 +1833,7 @@ function set_sales_table(store: CellStore, sheet: number, body_rows: number): vo
       false,
       ["amount", "double"],
       ["Amount", "Double"],
+      true,
     ),
     "table set",
   );
@@ -2256,6 +2257,7 @@ function measure_pivot_fixture(count: number): TimedFixture {
       false,
       [...ORDER_COLUMNS],
       [...ORDER_COLUMNS],
+      true,
     ),
     "orders table set",
   );

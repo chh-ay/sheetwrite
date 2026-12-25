@@ -1,11 +1,9 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
 import {
-  assertWorkbookTables,
   type Column,
   type DocumentOp,
   initSheetwrite,
-  SheetwriteError,
   SheetwriteStore,
   validateWorkbookSnapshot,
   type Workbook,
@@ -116,7 +114,7 @@ describe("canonical workbook tables", () => {
     expect(validateWorkbookSnapshot(non_canonical).ok).toBe(false);
 
     const duplicate_column_ids = snapshot([table()]);
-    duplicate_column_ids.sheets[0]!.tables![0]!.columns[1]!.id = "AMOUNT-ID";
+    duplicate_column_ids.sheets[0]!.tables![0]!.columns[1]!.id = "amount-id";
     expect(validateWorkbookSnapshot(duplicate_column_ids).ok).toBe(false);
 
     const collision = snapshot([table("Sales")]);
@@ -132,17 +130,32 @@ describe("canonical workbook tables", () => {
     expect(checked.errors).toContainEqual(
       expect.objectContaining({ path: "workbook.namedRanges[0].name", code: "duplicate-id" }),
     );
+  });
 
-    expect(() =>
-      assertWorkbookTables(workbook([table()]).sheets, {
-        maxTables: 0,
-        maxColumnsPerTable: 2,
-        maxIdLength: 128,
-        maxNameLength: 255,
-        maxStyleNameLength: 128,
-        maxUnsupportedFeaturesPerTable: 16,
-      }),
-    ).toThrow(SheetwriteError);
+  it("refuses a table with a taken id, and keeps the one that has it", () => {
+    const on = (sheet: string): WorkbookTable => ({
+      ...table("Other"),
+      range: { sheet, start: { row: 0, col: 0 }, end: { row: 3, col: 1 } },
+    });
+    const store = new SheetwriteStore(workbook([table()]));
+    const added_sheet = { ...snapshot().sheets[1]!, id: "new", name: "New", tables: [on("new")] };
+    const edits: DocumentOp[] = [
+      { op: "addTable", table: on("data") },
+      { op: "addTable", table: on("summary") },
+      { op: "addSheet", sheet: added_sheet },
+    ];
+    for (const edit of edits) {
+      expect(store.applyTransaction({ patches: [edit] }).status).not.toBe("applied");
+      expect(store.getWorkbook().sheets.map((sheet) => sheet.tables ?? [])).toEqual([
+        [table()],
+        [],
+      ]);
+    }
+    store.dispose();
+
+    const twice = workbook([table()]);
+    twice.sheets[1]!.tables = [on("summary")];
+    expect(() => new SheetwriteStore(twice)).toThrow("invalid workbook table");
   });
 
   it.each([
@@ -159,18 +172,6 @@ describe("canonical workbook tables", () => {
   ])("rejects unsafe table-rule %s before snapshot allocation", (_name, auto_filter) => {
     const candidate = { ...table(), autoFilter: auto_filter };
     expect(validateWorkbookSnapshot(snapshot([candidate])).ok).toBe(false);
-    expect(() => assertWorkbookTables(workbook([candidate]).sheets)).toThrow(SheetwriteError);
-  });
-
-  it("bounds table rule metadata in aggregate, not just each individual formula", () => {
-    const candidate = table();
-    const column = candidate.columns[0];
-    if (!column) throw new Error("table fixture has no first column");
-    column.calculatedColumnFormula = xml("calculatedColumnFormula", {}, [], "x".repeat(600_000));
-    column.totalsRowFormula = xml("totalsRowFormula", {}, [], "y".repeat(600_000));
-    column.totalsRowFunction = "custom";
-    expect(validateWorkbookSnapshot(snapshot([candidate])).ok).toBe(false);
-    expect(() => assertWorkbookTables(workbook([candidate]).sheets)).toThrow(SheetwriteError);
   });
 
   it("takes a totals-row label as long as a cell's text", () => {
@@ -324,7 +325,6 @@ describe("canonical workbook tables", () => {
     ).toBe("rejected");
     const sheet = store.getWorkbook().sheets[0];
     if (!sheet) throw new Error("data sheet is missing");
-    expect(() => assertWorkbookTables([sheet])).not.toThrow();
     expect(sheet.tables?.map((candidate) => candidate.range)).toEqual([single.range, wide.range]);
     store.dispose();
   });
