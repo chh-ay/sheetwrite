@@ -118,6 +118,10 @@ impl ExcelModel {
 impl ExcelModelTable {
     #[wasm_bindgen(js_name = rowCount)]
     #[must_use]
+    #[expect(
+        clippy::missing_const_for_fn,
+        reason = "wasm_bindgen exports cannot be const"
+    )]
     pub fn row_count(&self) -> u32 {
         self.0.row_count()
     }
@@ -195,6 +199,7 @@ impl StoredTableImport {
         id: &str,
         name: &str,
     ) -> Result<(), JsError> {
-        Ok(self.0.finish(&mut model.0, &mut store.0, [id, name])?)
+        let cells = store.0.store_for_old_calls();
+        Ok(self.0.finish(&mut model.0, cells, [id, name])?)
     }
 }
