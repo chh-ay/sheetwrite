@@ -23,7 +23,7 @@ await createGrid(host, {
 
 For this result, the workbook columns are `label`, `quantity`, `price`, and `total`, in that order. Your endpoint returns `[{ "label": "Notebook", "quantity": 3, "price": 8 }, { "label": "Pen", "quantity": 5, "price": 2 }]`. The adapter below supplies the formula and bold currency style for each total; D1 evaluates `=B1*C1`.
 
-**Try it live:** [Performance showcase](/showcases/performance/) — move through a million rows loaded page by page and watch which pages the grid requests and keeps. Its data source runs in the page, not on a remote server.
+**Try it live:** [Performance showcase](/showcases/performance/) — a million rows that load as you scroll. Its data source runs in the page, not on a remote server.
 
 Start with the element and setup in [Your first grid](/docs/start/first-grid/), and pass `datasource` instead of `data`. A `DataSource` loads the pages of rows the user can see, and a page request can be cancelled, so the grid never needs the whole sheet in memory. The HTTP endpoint and its backing data remain your responsibility.
 

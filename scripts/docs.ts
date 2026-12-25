@@ -64,7 +64,6 @@ import {
   performanceReleases,
   renderEvidenceText,
   renderLandingBench,
-  renderLandingStory,
   splitPerformancePages,
 } from "./docs-performance.js";
 import {
@@ -323,10 +322,6 @@ async function expected_generated_files(manifest: PublicApiManifest): Promise<Ex
     {
       path: join(generatedDataRoot, "landing-bench.json"),
       content: await renderLandingBench(),
-    },
-    {
-      path: join(generatedDataRoot, "landing-story.html"),
-      content: await renderLandingStory(),
     },
   ];
   const symbol_owners = new Map<string, string>();

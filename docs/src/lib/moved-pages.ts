@@ -297,10 +297,10 @@ export const MOVED_PAGES: Readonly<Record<string, MovedPage>> = {
 export const MOVED_SHOWCASES: Readonly<Record<string, string>> = {
   "/showcases/dashboards/": "/showcases/analysis/#dashboards",
   "/showcases/database/": "/showcases/collaboration/#database",
-  "/showcases/engine/": "/showcases/performance/#recalculation",
+  "/showcases/engine/": "/showcases/performance/",
   "/showcases/functions/": "/showcases/formulas/#functions",
-  "/showcases/recalculation/": "/showcases/performance/#recalculation",
-  "/showcases/sort/": "/showcases/data-tools/#sort",
+  "/showcases/recalculation/": "/showcases/performance/",
+  "/showcases/sort/": "/showcases/data-tools/",
 };
 
 /**

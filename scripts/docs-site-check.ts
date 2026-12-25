@@ -76,7 +76,7 @@ const CONTENT_SAMPLE: readonly {
   },
   { path: "/docs/releases/0.7.0/", text: 7000, headings: 10, links: 50, code: true },
   { path: "/showcases/", text: 1500, headings: 2, links: 10, code: false },
-  { path: "/showcases/performance/", text: 1500, headings: 3, links: 30, code: false },
+  { path: "/showcases/analysis/", text: 1500, headings: 3, links: 30, code: true },
   // The framework apps start in the browser; their code is static.
   { path: "/react/", text: 1000, headings: 1, links: 30, code: true },
   { path: "/vue/", text: 1000, headings: 1, links: 30, code: true },

@@ -3,7 +3,7 @@ import type { Grid, Theme } from "@sheetwrite/core";
 import { Sheetwrite } from "@sheetwrite/react";
 import { useEffect, useState } from "react";
 
-import { fitSheet } from "../fit-sheet.js";
+import { fitSheet, focusSheet } from "../fit-sheet.js";
 import { cities, columns, customers } from "./customers.js";
 
 const [CITY, PLAN, REVENUE] = [1, 2, 3];
@@ -14,19 +14,24 @@ export function Revenue({ theme }: { theme?: Partial<Theme> }) {
   const [city, setCity] = useState<string | null>(null);
   const [revenue, setRevenue] = useState<number[]>(cities.map(() => 0));
 
-  // A number that changes in the sheet changes its bar.
+  // The bars show what the sheet says, after each number, filter and undo.
   useEffect(() => {
     if (!grid) return;
     fitSheet(grid, [PLAN]);
-    const read = () => setRevenue(revenueByCity(grid));
+    const read = () => {
+      setRevenue(revenueByCity(grid));
+      const filter = grid.getColumnFilters().get(CITY);
+      setCity(filter?.kind === "values" ? String(filter.values[0]) : null);
+    };
     read();
     return grid.on("change", read);
   }, [grid]);
 
-  // The bar that is pressed filters the sheet.
-  useEffect(() => {
-    grid?.setColumnFilter(CITY, city === null ? null : { kind: "values", values: [city] });
-  }, [grid, city]);
+  /** Filters the sheet by a city; the same city again shows them all. */
+  function choose(name: string) {
+    grid?.setColumnFilter(CITY, name === city ? null : { kind: "values", values: [name] });
+    focusSheet();
+  }
 
   return (
     <>
@@ -35,7 +40,7 @@ export function Revenue({ theme }: { theme?: Partial<Theme> }) {
           <button
             key={name}
             aria-pressed={name === city}
-            onClick={() => setCity(name === city ? null : name)}
+            onClick={() => choose(name)}
             style={{ "--part": (revenue[i] ?? 0) / Math.max(...revenue, 1) } as object}
           >
             {name} <strong>${revenue[i]?.toLocaleString("en-US")}</strong>

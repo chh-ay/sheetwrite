@@ -25,7 +25,7 @@ import {
 import { packageVersion, protocolCaptureMeta } from "./protocol-meta.js";
 import { summarize } from "./stats.js";
 
-/** Fields of the showcase page this capture drives; installed by the route. */
+/** Fields of the test page this capture drives; installed by the route. */
 interface InteractionGridProbe {
   readonly store: {
     readonly getPagedStats?: (sheet: string) => { readonly loadedCells: number } | null | undefined;
@@ -41,7 +41,7 @@ declare global {
 const BENCH_ROOT = resolve(import.meta.dir, "..");
 const DOCS_ROOT = resolve(BENCH_ROOT, "../docs");
 const DEFAULT_OUTPUT = "results/interaction-results.json";
-const ROUTE_PATH = "/showcases/performance/";
+const ROUTE_PATH = "/test/billion-cells/";
 const DOCS_PORT = 5197;
 const SERVER_READY_TIMEOUT_MS = 120_000;
 const SERVER_RETRY_MS = 250;
@@ -459,6 +459,9 @@ function previous_capture_of(value: unknown): InteractionPreviousCapture {
     input.matrixId !== INTERACTION_MATRIX_ID
   ) {
     throw new TypeError(`expected ${INTERACTION_MATRIX_ID}`);
+  }
+  if (!String(record(input.method, "previous capture.method").coldRoute).includes(ROUTE_PATH)) {
+    throw new TypeError(`expected cold loads of ${ROUTE_PATH}`);
   }
   const mode = input.mode;
   if (mode !== "full" && mode !== "smoke") throw new TypeError("previous capture mode is unknown");

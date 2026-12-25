@@ -2,7 +2,7 @@
   import type { Theme } from "@sheetwrite/core";
   import { type Grid, SheetwriteGrid } from "@sheetwrite/svelte";
 
-  import { fitSheet } from "../fit-sheet.js";
+  import { fitSheet, focusSheet } from "../fit-sheet.js";
   import { cell, colors, data, type Group, leaving, readMonth, SPENT, workbook } from "./budget.js";
   import { fields, GAP } from "./fields.js";
 
@@ -38,7 +38,7 @@
   function pick(row: number) {
     grid?.setSelection({ kind: "cell", addr: cell(row, SPENT) });
     grid?.scrollToCell(cell(row, SPENT));
-    document.querySelector<HTMLElement>("main .sheetwrite")?.focus({ preventScroll: true });
+    focusSheet();
   }
 
   function follow() {

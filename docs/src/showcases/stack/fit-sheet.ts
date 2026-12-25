@@ -49,6 +49,11 @@ function share(room: number, columns: readonly { width: number; need: number }[]
   }
 }
 
+/** Gives the sheet the keyboard, so that the next key goes to it, also Ctrl+Z. */
+export function focusSheet(): void {
+  document.querySelector<HTMLElement>(".sw-stack__app .sheetwrite")?.focus({ preventScroll: true });
+}
+
 /**
  * Keeps the columns exactly as wide as the room beside the row numbers and the
  * scroll bar, in the proportions they were declared with, on every sheet that

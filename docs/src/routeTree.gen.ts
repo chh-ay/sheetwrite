@@ -32,6 +32,7 @@ import { Route as ShowcasesPerformanceRouteImport } from './routes/showcases.per
 import { Route as ShowcasesQueriesRouteImport } from './routes/showcases.queries'
 import { Route as ShowcasesSpreadsheetRouteImport } from './routes/showcases.spreadsheet'
 import { Route as ShowcasesVersionHistoryRouteImport } from './routes/showcases.version-history'
+import { Route as TestBillionCellsRouteImport } from './routes/test.billion-cells'
 import { Route as TestCalculatedColumnsRouteImport } from './routes/test.calculated-columns'
 import { Route as TestCollaborationRouteImport } from './routes/test.collaboration'
 import { Route as TestDataModelRouteImport } from './routes/test.data-model'
@@ -165,6 +166,11 @@ const ShowcasesVersionHistoryRoute = ShowcasesVersionHistoryRouteImport.update({
   path: '/showcases/version-history',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TestBillionCellsRoute = TestBillionCellsRouteImport.update({
+  id: '/test/billion-cells',
+  path: '/test/billion-cells',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TestCalculatedColumnsRoute = TestCalculatedColumnsRouteImport.update({
   id: '/test/calculated-columns',
   path: '/test/calculated-columns',
@@ -269,6 +275,7 @@ export interface FileRoutesByFullPath {
   '/showcases/queries': typeof ShowcasesQueriesRoute
   '/showcases/spreadsheet': typeof ShowcasesSpreadsheetRoute
   '/showcases/version-history': typeof ShowcasesVersionHistoryRoute
+  '/test/billion-cells': typeof TestBillionCellsRoute
   '/test/calculated-columns': typeof TestCalculatedColumnsRoute
   '/test/collaboration': typeof TestCollaborationRoute
   '/test/data-model': typeof TestDataModelRoute
@@ -310,6 +317,7 @@ export interface FileRoutesByTo {
   '/showcases/queries': typeof ShowcasesQueriesRoute
   '/showcases/spreadsheet': typeof ShowcasesSpreadsheetRoute
   '/showcases/version-history': typeof ShowcasesVersionHistoryRoute
+  '/test/billion-cells': typeof TestBillionCellsRoute
   '/test/calculated-columns': typeof TestCalculatedColumnsRoute
   '/test/collaboration': typeof TestCollaborationRoute
   '/test/data-model': typeof TestDataModelRoute
@@ -352,6 +360,7 @@ export interface FileRoutesById {
   '/showcases/queries': typeof ShowcasesQueriesRoute
   '/showcases/spreadsheet': typeof ShowcasesSpreadsheetRoute
   '/showcases/version-history': typeof ShowcasesVersionHistoryRoute
+  '/test/billion-cells': typeof TestBillionCellsRoute
   '/test/calculated-columns': typeof TestCalculatedColumnsRoute
   '/test/collaboration': typeof TestCollaborationRoute
   '/test/data-model': typeof TestDataModelRoute
@@ -395,6 +404,7 @@ export interface FileRouteTypes {
     | '/showcases/queries'
     | '/showcases/spreadsheet'
     | '/showcases/version-history'
+    | '/test/billion-cells'
     | '/test/calculated-columns'
     | '/test/collaboration'
     | '/test/data-model'
@@ -436,6 +446,7 @@ export interface FileRouteTypes {
     | '/showcases/queries'
     | '/showcases/spreadsheet'
     | '/showcases/version-history'
+    | '/test/billion-cells'
     | '/test/calculated-columns'
     | '/test/collaboration'
     | '/test/data-model'
@@ -477,6 +488,7 @@ export interface FileRouteTypes {
     | '/showcases/queries'
     | '/showcases/spreadsheet'
     | '/showcases/version-history'
+    | '/test/billion-cells'
     | '/test/calculated-columns'
     | '/test/collaboration'
     | '/test/data-model'
@@ -519,6 +531,7 @@ export interface RootRouteChildren {
   ShowcasesQueriesRoute: typeof ShowcasesQueriesRoute
   ShowcasesSpreadsheetRoute: typeof ShowcasesSpreadsheetRoute
   ShowcasesVersionHistoryRoute: typeof ShowcasesVersionHistoryRoute
+  TestBillionCellsRoute: typeof TestBillionCellsRoute
   TestCalculatedColumnsRoute: typeof TestCalculatedColumnsRoute
   TestCollaborationRoute: typeof TestCollaborationRoute
   TestDataModelRoute: typeof TestDataModelRoute
@@ -702,6 +715,13 @@ declare module '@tanstack/solid-router' {
       preLoaderRoute: typeof ShowcasesVersionHistoryRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/test/billion-cells': {
+      id: '/test/billion-cells'
+      path: '/test/billion-cells'
+      fullPath: '/test/billion-cells'
+      preLoaderRoute: typeof TestBillionCellsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/test/calculated-columns': {
       id: '/test/calculated-columns'
       path: '/test/calculated-columns'
@@ -839,6 +859,7 @@ const rootRouteChildren: RootRouteChildren = {
   ShowcasesQueriesRoute: ShowcasesQueriesRoute,
   ShowcasesSpreadsheetRoute: ShowcasesSpreadsheetRoute,
   ShowcasesVersionHistoryRoute: ShowcasesVersionHistoryRoute,
+  TestBillionCellsRoute: TestBillionCellsRoute,
   TestCalculatedColumnsRoute: TestCalculatedColumnsRoute,
   TestCollaborationRoute: TestCollaborationRoute,
   TestDataModelRoute: TestDataModelRoute,

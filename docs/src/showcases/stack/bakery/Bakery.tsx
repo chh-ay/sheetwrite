@@ -3,7 +3,7 @@ import type { Grid, Theme } from "@sheetwrite/core";
 import { SheetwriteGrid } from "@sheetwrite/react";
 import { useEffect, useMemo, useState } from "react";
 
-import { fitSheet } from "../fit-sheet.js";
+import { fitSheet, focusSheet } from "../fit-sheet.js";
 import {
   bridge,
   changed,
@@ -40,7 +40,7 @@ export function Bakery({ theme }: { theme?: Partial<Theme> }) {
     const row = rowOf(id);
     grid?.setSelection({ kind: "cell", addr: { sheet: SHEET, row, col: STEP } });
     grid?.scrollToCell({ sheet: SHEET, row, col: 0 });
-    document.querySelector<HTMLElement>("main .sheetwrite")?.focus({ preventScroll: true });
+    focusSheet();
   }
 
   // A cake that is pulled to another step changes its cell, as typing does, so it can be undone.

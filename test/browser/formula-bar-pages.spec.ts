@@ -14,8 +14,6 @@ const PAGES = [
   "/showcases/formulas/#functions",
   "/showcases/interoperability/",
   "/showcases/queries/",
-  "/showcases/performance/#recalculation",
-  "/showcases/data-tools/#sort",
   "/showcases/spreadsheet/",
   "/showcases/version-history/",
 ] as const;

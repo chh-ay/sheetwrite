@@ -96,6 +96,13 @@ export const TEST_FIXTURE_ISLANDS = {
         with_props(GridMemoryFixture),
       ),
   },
+  "test-billion-cells": {
+    source: "src/test-fixtures/billion-cells/BillionCellsFixture.tsx",
+    load: () =>
+      import("./billion-cells/BillionCellsFixture.js").then(({ BillionCellsFixture }) =>
+        with_props(BillionCellsFixture),
+      ),
+  },
   "test-prefetch": {
     source: "src/test-fixtures/prefetch/PrefetchFixture.tsx",
     load: () =>

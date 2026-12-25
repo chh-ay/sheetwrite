@@ -28,6 +28,10 @@ test("React: a bar filters the sheet, and a number in the sheet moves its bar @p
   await expect(bar).toContainText(dollars(revenue));
   await bar.click();
   await expect(bar).toHaveAttribute("aria-pressed", "true");
+  // The filter is a step of the sheet, so undo takes it from the bar, too.
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(bar).toHaveAttribute("aria-pressed", "false");
+  await bar.click();
 
   // With Berlin alone in view, the first row is Berlin's first customer.
   await page.mouse.click(sheet.right - 100, sheet.top + 54);
@@ -138,6 +142,66 @@ test("Plain TypeScript: the letter has each key before Enter, and the same sum a
   await expect(letter).toContainText("To pay $3,111.24");
 });
 
+test("Filter, sort, validate: a district filters the sheet and the map, and a rent must be a number @portability", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const sheet = await open(page, "/showcases/data-tools/");
+  const facts = page.locator(".town > p");
+  const dots = page.locator(".town circle:not([data-gone])");
+  await expect(facts).toHaveText(/^1,200 flats/);
+  await page.getByRole("button", { name: "Harbour" }).click();
+  await expect(facts).not.toHaveText(/^1,200 flats/);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(facts).toHaveText(/^1,200 flats/);
+  await page.getByRole("button", { name: "Harbour" }).click();
+  await expect(facts).not.toHaveText(/^1,200 flats/);
+  await expect(facts).toHaveText(new RegExp(`^${await dots.count()} flats`));
+  const before = (await facts.textContent()) ?? "";
+
+  // The rent stands in the last column but one.
+  await page.mouse.click(sheet.right - 130, sheet.top + 80);
+  await page.keyboard.type("cheap");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Write the rent as a number, such as 1400.")).toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.keyboard.type("50");
+  await page.keyboard.press("Enter");
+  await expect(facts).toHaveText(/from \$50$/);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(facts).toHaveText(before);
+});
+
+test("Your rows: a cake pulled to the next step changes its order, and undo brings it back @portability", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, "/showcases/host-rows/");
+  const heads = page.locator(".bakery h2");
+  await expect(heads).toHaveText(["Ordered 5", "Baking 4", "Ready 3"]);
+  const cake = await page.getByRole("button", { name: /Emma Wolf/ }).boundingBox();
+  const baking = await heads.nth(1).boundingBox();
+  if (cake === null || baking === null) throw new Error("The bakery has no boxes");
+  await page.mouse.move(cake.x + cake.width / 2, cake.y + cake.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(baking.x + 40, cake.y + cake.height / 2, { steps: 6 });
+  await page.mouse.up();
+  await expect(heads).toHaveText(["Ordered 4", "Baking 5", "Ready 3"]);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(heads).toHaveText(["Ordered 5", "Baking 4", "Ready 3"]);
+});
+
+test("Performance: a press on the picture opens that minute's row @portability", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, "/showcases/performance/");
+  const years = await page.locator(".years canvas").boundingBox();
+  if (years === null) throw new Error("The picture has no box");
+  await page.mouse.click(years.x + years.width - 2, years.y + 2);
+  await expect(page.getByText(/^Row 99\d,\d{3} of 1,000,000$/)).toBeVisible();
+});
+
 declare global {
   interface Window {
     /** The numbers that the last drawn frame had no room for. */
@@ -146,9 +210,7 @@ declare global {
 }
 
 // One margin on both sides, columns as wide as the sheet, and no ##### for a number: also after the window changes.
-test("the framework pages keep their edges and numbers at every width @portability", async ({
-  page,
-}) => {
+test("the apps keep their edges and numbers at every width @portability", async ({ page }) => {
   await page.addInitScript(() => {
     const draw = CanvasRenderingContext2D.prototype.fillText;
     let [frame, drawn] = [0, -1];
@@ -164,7 +226,9 @@ test("the framework pages keep their edges and numbers at every width @portabili
       draw.call(this, text, ...place);
     };
   });
-  for (const path of ["/react/", "/vue/", "/svelte/", "/vanilla/"]) {
+  test.setTimeout(120_000);
+  const showcases = ["data-tools", "host-rows", "performance"].map((id) => `/showcases/${id}/`);
+  for (const path of ["/react/", "/vue/", "/svelte/", "/vanilla/", ...showcases]) {
     await open(page, path);
     for (const width of [2560, 1728, 1280, 820, 390]) {
       await page.setViewportSize({ width, height: 900 });

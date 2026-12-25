@@ -3,7 +3,7 @@ import type { Grid, Theme } from "@sheetwrite/core";
 import { SheetwriteGrid } from "@sheetwrite/react";
 import { useEffect, useState } from "react";
 
-import { fitSheet } from "../fit-sheet.js";
+import { fitSheet, focusSheet } from "../fit-sheet.js";
 import * as rows from "./flats.js";
 import { Town } from "./Town.js";
 
@@ -43,12 +43,14 @@ export function Flats({ theme }: { theme?: Partial<Theme> }) {
   /** Filters the sheet as its own menu does; the same district again shows them all. */
   function choose(name: string) {
     grid?.setColumnFilter(DISTRICT, name === district ? null : { kind: "values", values: [name] });
+    focusSheet();
   }
 
   function select(flat: number) {
     const row = [...rents.keys()].indexOf(flat) + 1;
     grid?.setSelection({ kind: "cell", addr: { sheet: SHEET, row, col: ADDRESS } });
     grid?.scrollToCell({ sheet: SHEET, row, col: ADDRESS });
+    focusSheet();
   }
 
   return (

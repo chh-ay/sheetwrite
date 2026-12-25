@@ -19,7 +19,7 @@ console.log(total); // 195 for Ada: 120 and Lin: 75
 
 </div>
 
-[Try it live: sort and filter orders](/showcases/data-tools/).
+[Try it live: filter and sort flats, and see them on a map](/showcases/data-tools/).
 
 <details>
 <summary>Full setup</summary>

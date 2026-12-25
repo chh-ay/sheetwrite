@@ -1,6 +1,6 @@
 import { createGrid, type Theme } from "@sheetwrite/core";
 
-import { fitSheet } from "../fit-sheet.js";
+import { fitSheet, focusSheet } from "../fit-sheet.js";
 import { createLetter } from "./letter.js";
 import {
   data,
@@ -36,7 +36,7 @@ export async function showInvoice(sheet: HTMLElement, desk: HTMLElement, options
   // A line of the letter leads to its quantity in the sheet.
   const letter = createLetter(desk, (line) => {
     grid.setSelection({ kind: "cell", addr: quantityOf(line) });
-    document.querySelector<HTMLElement>("main .sheetwrite")?.focus({ preventScroll: true });
+    focusSheet();
   });
 
   // The letter follows the sheet: each change, and each key before Enter.

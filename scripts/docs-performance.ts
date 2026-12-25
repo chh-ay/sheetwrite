@@ -160,31 +160,6 @@ async function read_size_report(): Promise<Pick<SizeReport, "metrics" | "engine"
   ) as Pick<SizeReport, "metrics" | "engine">;
 }
 
-/**
- * The speed story as built HTML, for the landing page and the performance
- * showcase. It is its own generated file, inlined by the server render and
- * fetched as an asset after a client-side navigation, so no page script
- * carries it (docs/src/routes/index.tsx and showcases.performance.tsx import it).
- */
-export async function renderLandingStory(): Promise<string> {
-  const scale = await load_machine_captures(
-    captureMachines(),
-    "render-scale.json",
-    validate_render_artifact,
-  );
-  return scale.machines.length === 0
-    ? ""
-    : renderSpeedupStory(
-        {
-          id: "story",
-          baseName: "Handsontable",
-          style: COMPARISON_STYLE,
-          machines: story_machines(scale.machines),
-        },
-        (name) => inlineIcon(name),
-      );
-}
-
 const PRIMARY_ENGINE_MODULE = "primary";
 /** What each engine family holds, beside its size in the Engine download section. */
 const ENGINE_FAMILY_CONTENTS: Readonly<Record<string, string>> = {
@@ -2006,9 +1981,9 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
     "`report.wasmBytesBefore` and `report.wasmBytesAfter` are committed linear-memory bytes, not live-cell bytes or process memory. `report.pauseMs` measures migration, excluding the idle wait. A release is not guaranteed to reduce committed bytes: surviving data, compact history, and migration scratch can still require substantial memory. Actual process-memory reclamation depends on garbage collection.",
     "",
     ...render_capture_header(captures),
-    "`bench:release` captures render-scale, the performance showcase's paged storage at `bench/results/paged-results.json`, the interaction evidence at `bench/results/interaction-results.json`, data, core paths, formula with every engine family resident, formula on the primary module alone, and XLSX, then re-records the render regression baseline last. Its smoke rehearsal writes only to `bench/results/smoke/`.",
+    "`bench:release` captures render-scale, paged storage at `bench/results/paged-results.json`, the interaction evidence at `bench/results/interaction-results.json`, data, core paths, formula with every engine family resident, formula on the primary module alone, and XLSX, then re-records the render regression baseline last. Its smoke rehearsal writes only to `bench/results/smoke/`.",
     "",
-    "The interaction capture (`bench:interaction`, schema `interaction-current-v2`) measures the current build, not a comparison: packed inverse-index lookup latency in nanoseconds, inverse-index backing bytes, retained bytes after 100 distant edits, and the cold-route long task owned by Sheetwrite. It records the raw samples, the summary derived from them, the runner, and the method, and it holds those four metrics to absolute release ceilings. Version 1 recorded a one-off before/after pair whose baseline build cannot be re-measured at a later release, so no old sample is carried forward into the current capture.",
+    "The interaction capture (`bench:interaction`, schema `interaction-current-v2`) measures the current build, not a comparison: packed inverse-index lookup latency in nanoseconds, inverse-index backing bytes, retained bytes after 100 distant edits, and the cold-route long task owned by Sheetwrite. It records the raw samples, the summary derived from them, the runner, and the method, and it holds those four metrics to absolute release ceilings. Version 1 recorded a one-off before/after pair whose baseline build cannot be re-measured at a later release, so no old sample is carried forward into the current capture. Captures up to 0.8.1 took the cold-route numbers from the performance showcase, later ones from a page with the grid alone, so the two can't be compared.",
     "",
     ...machineCaptureLines(machines),
     "## Matched local regression check",
@@ -2096,9 +2071,9 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
   method_lines.push(
     "## Runtime resource ownership",
     "",
-    "The [performance showcase](/showcases/performance/#resources) renders the public [`RuntimeResourceSnapshot`](/docs/api/core/runtime-resource-snapshot/) protocol directly. It keeps exclusive-owner logical bytes, allocated capacity, WASM committed pages, and independent browser runtime observations in separate buckets; committed pages are never summed into live payload. Bulk-edit before/settled deltas use [`diffRuntimeResourcePhases`](/docs/api/core/diff-runtime-resource-phases/) and omit unchanged owners.",
+    "A [`RuntimeResourceSnapshot`](/docs/api/core/runtime-resource-snapshot/) keeps exclusive-owner logical bytes, allocated capacity, WASM committed pages, and independent browser runtime observations in separate buckets; committed pages are never summed into live payload. Bulk-edit before/settled deltas use [`diffRuntimeResourcePhases`](/docs/api/core/diff-runtime-resource-phases/) and omit unchanged owners.",
     "",
-    "The UI and this reference share [`RUNTIME_RESOURCE_SCHEMA_VERSION`](/docs/api/core/runtime-resource-schema-version/). Detailed peak phases remain in the validated benchmark artifact rather than being presented as measurements from the visitor's browser.",
+    "[`RUNTIME_RESOURCE_SCHEMA_VERSION`](/docs/api/core/runtime-resource-schema-version/) is the version of its shape. Detailed peak phases remain in the validated benchmark artifact.",
     "",
     "String collection reclaims text that no cell uses any more and renumbers the surviving strings. The engine keeps string text in large shared buffers (arenas), and each string is a span of one buffer. Automatic collection runs only at committed edit transaction barriers, never during painting or page loading, when the unreachable string storage exceeds both 256 KiB and the size of the live string storage. Growth-based backoff avoids repeatedly scanning unchanged live data. Bulk clears and sheet removal request a new threshold check at the next commit.",
     "",

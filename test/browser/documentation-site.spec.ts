@@ -222,7 +222,7 @@ test("every page starts with a skip link, and a phone reaches every part from th
   for (const path of [
     "/",
     "/showcases/",
-    "/showcases/data-tools/#sort",
+    "/showcases/analysis/#dashboards",
     "/react/",
     "/docs/start/first-grid/",
   ]) {

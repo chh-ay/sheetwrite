@@ -32,18 +32,6 @@ export const SHOWCASE_ISLANDS = {
     load: () =>
       import("./analysis/AnalysisStage.js").then(({ AnalysisStage }) => with_props(AnalysisStage)),
   },
-  "showcase-data-tools": {
-    source: "src/showcases/data-tools/DataToolsStage.tsx",
-    load: () =>
-      import("./data-tools/DataToolsStage.js").then(({ DataToolsStage }) =>
-        with_props(DataToolsStage),
-      ),
-  },
-  "showcase-data-events": {
-    source: "src/showcases/data-tools/DataEvents.tsx",
-    load: () =>
-      import("./data-tools/DataEvents.js").then(({ DataEvents }) => with_props(DataEvents)),
-  },
   "showcase-formulas": {
     source: "src/showcases/formulas/FormulasStage.tsx",
     load: () =>
@@ -61,25 +49,6 @@ export const SHOWCASE_ISLANDS = {
     load: () =>
       import("./formatting/FormattingImported.js").then(({ FormattingImported }) =>
         with_props(FormattingImported),
-      ),
-  },
-  "showcase-host-rows": {
-    source: "src/showcases/host-rows/HostRowsStage.tsx",
-    load: () =>
-      import("./host-rows/HostRowsStage.js").then(({ HostRowsStage }) => with_props(HostRowsStage)),
-  },
-  "showcase-performance": {
-    source: "src/showcases/performance/PerformanceStage.tsx",
-    load: () =>
-      import("./performance/PerformanceStage.js").then(({ PerformanceStage }) =>
-        with_props(PerformanceStage),
-      ),
-  },
-  "showcase-performance-diagnostics": {
-    source: "src/showcases/performance/PerformanceDiagnostics.tsx",
-    load: () =>
-      import("./performance/PerformanceDiagnostics.js").then(({ PerformanceDiagnostics }) =>
-        with_props(PerformanceDiagnostics),
       ),
   },
   "showcase-database": {
@@ -132,22 +101,11 @@ export const SHOWCASE_ISLANDS = {
         with_props(FormulaAssistStage),
       ),
   },
-  "showcase-sort": {
-    source: "src/showcases/sort/SortStage.tsx",
-    load: () => import("./sort/SortStage.js").then(({ SortStage }) => with_props(SortStage)),
-  },
   "showcase-functions": {
     source: "src/showcases/functions/FunctionsStage.tsx",
     load: () =>
       import("./functions/FunctionsStage.js").then(({ FunctionsStage }) =>
         with_props(FunctionsStage),
-      ),
-  },
-  "showcase-recalculation": {
-    source: "src/showcases/recalculation/RecalculationStage.tsx",
-    load: () =>
-      import("./recalculation/RecalculationStage.js").then(({ RecalculationStage }) =>
-        with_props(RecalculationStage),
       ),
   },
   "showcase-charts": {

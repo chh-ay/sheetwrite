@@ -2,7 +2,7 @@ import type { Grid } from "@sheetwrite/core";
 import { type GridReadyEvent, SheetwriteGrid } from "@sheetwrite/vue";
 import { defineComponent, h, ref, shallowRef, watch } from "vue";
 
-import { fitSheet } from "../fit-sheet.js";
+import { fitSheet, focusSheet } from "../fit-sheet.js";
 import { cafe, colors, FIRST, type Role, TOP, week } from "./cafe.js";
 import { type Day, readDay, whoFills } from "./day.js";
 import { DayPicture } from "./DayPicture.js";
@@ -51,7 +51,7 @@ export const CafeWeek = defineComponent({
       const addr = { sheet: day.value?.name ?? "", row: TOP + person, col: FIRST + slot };
       grid.value?.setSelection({ kind: "cell", addr });
       grid.value?.scrollToCell(addr);
-      document.querySelector<HTMLElement>("main .sheetwrite")?.focus({ preventScroll: true });
+      focusSheet();
     }
 
     // A person's squares and their name in the sheet light up together.
