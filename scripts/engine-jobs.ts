@@ -109,7 +109,11 @@ function saved_sheet(
         rowCount: cells.length,
         colCount: width,
         cells: cells.flatMap((row, row_offset) =>
-          row.map((cell, col_offset) => ({ rowOffset: row_offset, colOffset: col_offset, ...cell })),
+          row.map((cell, col_offset) => ({
+            rowOffset: row_offset,
+            colOffset: col_offset,
+            ...cell,
+          })),
         ),
       },
     ],
