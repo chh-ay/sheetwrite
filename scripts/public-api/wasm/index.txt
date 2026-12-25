@@ -76,7 +76,7 @@ class CellStore
     filterRowsMulti: (sheet: number, columns: Uint32Array | number[], kinds: Uint8Array | number[], flags: Uint8Array | number[], nums: Float64Array | number[], num_counts: Uint32Array | number[], text_counts: Uint32Array | number[], value_nums: Float64Array | number[], value_texts: string[]) => Uint32Array;
     findTextsBuild: (cells: number) => boolean;
     findTextsEnd: () => void;
-    findTextsFormats: (sheet: number, locales: string[], codes: string[], style_codes: Uint32Array | number[], column_codes: Uint32Array | number[], column_tags: Uint32Array | number[], formulas: boolean) => boolean;
+    findTextsFormats: (sheet: number, locales: string[], tags: string[], codes: string[], style_codes: Uint32Array | number[], column_codes: Uint32Array | number[], column_tags: Uint32Array | number[], formulas: boolean) => boolean;
     findTextsStart: (sheet: number) => void;
     forgetUnsavedCells: () => void;
     formulaMatrixResourceStats: () => Float64Array;
@@ -84,6 +84,7 @@ class CellStore
     formulaSource: (sheet: number, row: number, column: number) => string | undefined;
     formulasAwaitingSheet: (name: string) => Uint32Array;
     free: () => void;
+    frozenPanes: (sheet: number) => string;
     getCell: (sheet: number, row: number, column: number) => CellOut;
     getWindow: (sheet: number, row_start: number, row_end: number, columns: Uint32Array | number[]) => WindowView;
     getWindowRows: (sheet: number, rows: Uint32Array | number[], columns: Uint32Array | number[]) => WindowView;
@@ -121,7 +122,7 @@ class CellStore
     rangeStyleIds: (sheet: number, r0: number, c0: number, r1: number, c1: number) => Uint32Array;
     readSpans: (sheet: number, start_row: number, end_row: number, column: number) => Uint32Array;
     readsRowVisibility: () => boolean;
-    recalculateFamilies: (mask: number) => void;
+    recalculateFamilies: () => void;
     recalculateHostCallers: (names: string) => void;
     recalculatedRectCount: () => number;
     recalculatedRects: () => Uint32Array;
@@ -144,14 +145,15 @@ class CellStore
     reviveSheet: (retired: number) => void;
     rowCount: (sheet: number) => number;
     rowOrderTargets: (order: Uint32Array | number[]) => Uint32Array;
+    rowSettings: (sheet: number, first: number, last: number) => string;
     search: (sheet: number, columns: Uint32Array | number[], query: string, case_insensitive: boolean, whole_cell: boolean, formulas: boolean) => Uint32Array;
     setBlockPacked: (sheet: number, start_row: number, start_col: number, rows: number, columns: number, kinds: Uint8Array | number[], numbers: Float64Array | number[], text_buf: Uint8Array | number[], text_offsets: Uint32Array | number[], styles: Uint32Array | number[], formula_offsets: Uint32Array | number[], formula_sources: string[]) => number;
     setBool: (sheet: number, row: number, column: number, value: boolean, style: number) => void;
     setColumnBlockPacked: (sheet: number, start_row: number, start_col: number, rows: number, columns: number, kinds: Uint8Array | number[], numbers: Float64Array | number[], text_buf: Uint8Array | number[], text_offsets: Uint32Array | number[], styles: Uint32Array | number[], formula_offsets: Uint32Array | number[], formula_sources: string[]) => number;
     setConditionalRules: (sheet: number, kinds: Uint8Array | number[], bounds: Uint32Array | number[], nums: Float64Array | number[], strs: string[], flags: Uint8Array | number[], thresholds: Float64Array | number[], threshold_formulas: string[], areas: Uint32Array | number[]) => void;
     setError: (sheet: number, row: number, column: number, slot: number, style: number) => boolean;
+    setFilteredRows: (sheet: number, kept?: Uint32Array | number[] | null) => boolean;
     setFormula: (sheet: number, row: number, column: number, source: string, style: number) => number;
-    setFrozenLines: (sheet: number, rows: number, columns: number) => void;
     setHostFunction: (name: string, callback: Function | null | undefined, volatile: boolean, recalculate: boolean) => boolean;
     setIterativeCalculation: (enabled: boolean, max_iterations: number, max_change: number) => boolean;
     setNames: (strings: string[], numbers: Int32Array | number[]) => Uint32Array;
@@ -159,7 +161,6 @@ class CellStore
     setPivots: (sheet: number, numbers: Float64Array | number[], strings: string[]) => boolean;
     setPlainStyle: (format: string) => void;
     setRecalculationTracking: (enabled: boolean) => void;
-    setRowVisibility: (sheet: number, manual: Uint32Array | number[], kept?: Uint32Array | number[] | null) => boolean;
     setSheetName: (sheet: number, id: string, name: string) => boolean;
     setSheetOrder: (order: Uint32Array | number[]) => boolean;
     setSparseBlock: (sheet: number, start_row: number, start_col: number, rows: number, columns: number, offsets: Uint32Array | number[], kinds: Uint8Array | number[], numbers: Float64Array | number[], text_buf: Uint8Array | number[], text_offsets: Uint32Array | number[], styles: Uint32Array | number[], formula_offsets: Uint32Array | number[], formula_sources: string[]) => number;
@@ -194,7 +195,7 @@ class CsvExport
     problems: () => Uint32Array;
     rows: (store: CellStore, sheet: number, rows: Uint32Array | number[]) => number;
     take: () => Uint8Array;
-    static create: (sheet: number, delimiter: number, encoding: number, has_line_feed_only: boolean, has_mark: boolean, content: number, prefix_formula_like_text: boolean, columns: Uint32Array | number[], locales: string[], codes: string[], style_codes: Uint32Array | number[], column_codes: Uint32Array | number[], column_tags: Uint32Array | number[]) => CsvExport | undefined
+    static create: (sheet: number, delimiter: number, encoding: number, has_line_feed_only: boolean, has_mark: boolean, content: number, prefix_formula_like_text: boolean, columns: Uint32Array | number[], locales: string[], tags: string[], codes: string[], style_codes: Uint32Array | number[], column_codes: Uint32Array | number[], column_tags: Uint32Array | number[]) => CsvExport | undefined
   }
 
 class CsvImport
@@ -445,7 +446,7 @@ interface InitOutput
       number];
     readonly cellstore_findTextsBuild: (a: number, b: number) => number;
     readonly cellstore_findTextsEnd: (a: number) => void;
-    readonly cellstore_findTextsFormats: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number) => number;
+    readonly cellstore_findTextsFormats: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number) => number;
     readonly cellstore_findTextsStart: (a: number, b: number) => void;
     readonly cellstore_forgetUnsavedCells: (a: number) => void;
     readonly cellstore_formulaMatrixResourceStats: (a: number) => [number,
@@ -455,6 +456,8 @@ interface InitOutput
     readonly cellstore_formulaSource: (a: number, b: number, c: number, d: number) => [number,
       number];
     readonly cellstore_formulasAwaitingSheet: (a: number, b: number, c: number) => [number,
+      number];
+    readonly cellstore_frozenPanes: (a: number, b: number) => [number,
       number];
     readonly cellstore_getCell: (a: number, b: number, c: number, d: number) => number;
     readonly cellstore_getWindow: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
@@ -515,7 +518,7 @@ interface InitOutput
     readonly cellstore_readSpans: (a: number, b: number, c: number, d: number, e: number) => [number,
       number];
     readonly cellstore_readsRowVisibility: (a: number) => number;
-    readonly cellstore_recalculateFamilies: (a: number, b: number) => void;
+    readonly cellstore_recalculateFamilies: (a: number) => void;
     readonly cellstore_recalculateHostCallers: (a: number, b: number, c: number) => void;
     readonly cellstore_recalculatedRectCount: (a: number) => number;
     readonly cellstore_recalculatedRects: (a: number) => [number,
@@ -540,6 +543,8 @@ interface InitOutput
     readonly cellstore_rowCount: (a: number, b: number) => number;
     readonly cellstore_rowOrderTargets: (a: number, b: number, c: number) => [number,
       number];
+    readonly cellstore_rowSettings: (a: number, b: number, c: number, d: number) => [number,
+      number];
     readonly cellstore_search: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number,
       number];
     readonly cellstore_setBlockPacked: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number) => number;
@@ -547,8 +552,8 @@ interface InitOutput
     readonly cellstore_setColumnBlockPacked: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number) => number;
     readonly cellstore_setConditionalRules: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number) => void;
     readonly cellstore_setError: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
+    readonly cellstore_setFilteredRows: (a: number, b: number, c: number, d: number) => number;
     readonly cellstore_setFormula: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
-    readonly cellstore_setFrozenLines: (a: number, b: number, c: number, d: number) => void;
     readonly cellstore_setHostFunction: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_setIterativeCalculation: (a: number, b: number, c: number, d: number) => number;
     readonly cellstore_setNames: (a: number, b: number, c: number, d: number, e: number) => [number,
@@ -558,7 +563,6 @@ interface InitOutput
     readonly cellstore_setPlainStyle: (a: number, b: number, c: number) => [number,
       number];
     readonly cellstore_setRecalculationTracking: (a: number, b: number) => void;
-    readonly cellstore_setRowVisibility: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_setSheetName: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_setSheetOrder: (a: number, b: number, c: number) => number;
     readonly cellstore_setSparseBlock: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number, u: number, v: number) => number;
@@ -603,7 +607,7 @@ interface InitOutput
       number];
     readonly csvUsedSize: (a: number, b: number, c: number, d: number, e: number, f: number) => [number,
       number];
-    readonly csvexport_create: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number) => number;
+    readonly csvexport_create: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number, u: number) => number;
     readonly csvexport_names: (a: number, b: number, c: number) => void;
     readonly csvexport_problems: (a: number) => [number,
       number];
@@ -711,6 +715,8 @@ interface InitOutput
     readonly movelosses_names: (a: number) => [number,
       number];
     readonly numberformatter_entryFormats: (a: number, b: number, c: number) => [number,
+      number,
+      number,
       number];
     readonly numberformatter_new: () => number;
     readonly numberformatter_numberForm: (a: number, b: number, c: number) => number;
@@ -722,8 +728,11 @@ interface InitOutput
       number,
       number,
       number];
-    readonly numberformatter_setLocales: (a: number, b: number, c: number) => number;
+    readonly numberformatter_setLocales: (a: number, b: number, c: number) => [number,
+      number];
     readonly numberformatter_showNumbers: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number,
+      number,
+      number,
       number];
     readonly numberformatter_showText: (a: number, b: number, c: number, d: number, e: number) => [number,
       number];
@@ -957,7 +966,7 @@ class NumberFormatter
     numberForm: (code: string) => number;
     readColumn: (text: string, spans: Uint32Array | number[], holds_dates: boolean) => Float64Array;
     readEntries: (text: string, spans: Uint32Array | number[], locale: string) => Float64Array;
-    setLocales: (packed: string[]) => boolean;
+    setLocales: (packed: string[]) => void;
     showNumbers: (numbers: Float64Array | number[], indices: Uint32Array | number[], formats: string[], places: Uint8Array | number[]) => Uint8Array;
     showText: (text: string, code: string) => string
   }

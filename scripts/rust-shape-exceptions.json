@@ -1,6 +1,6 @@
 {
   "lines": {
-    "crates/engine/src/cells/paged.rs": 1954
+    "crates/engine/src/cells/paged.rs": 1881
   },
   "inline_tests": {
     "crates/engine/src/cells.rs": 3,
@@ -24,7 +24,6 @@
     "crates/engine/src/eval/range_reader.rs": 1,
     "crates/engine/src/formula_xlsx.rs": 1,
     "crates/engine/src/graph.rs": 1,
-    "crates/engine/src/memory.rs": 1,
     "crates/engine/src/pivot/calc.rs": 1,
     "crates/engine/src/pivot/grouping.rs": 1,
     "crates/engine/src/pivot/show_as.rs": 1,
@@ -69,7 +68,7 @@
     "crates/engine/src/calc/signatures.rs": 2,
     "crates/engine/src/calc/table_reference.rs": 1,
     "crates/engine/src/calc/template.rs": 7,
-    "crates/engine/src/calc/tests.rs": 5,
+    "crates/engine/src/calc/tests.rs": 2,
     "crates/engine/src/calc/write.rs": 2,
     "crates/engine/src/cell_move_tests.rs": 1,
     "crates/engine/src/cell_move.rs": 6,
@@ -121,7 +120,7 @@
     "crates/engine/src/eval/array/produces.rs": 1,
     "crates/engine/src/eval/array/spill_reference.rs": 1,
     "crates/engine/src/eval/criteria.rs": 2,
-    "crates/engine/src/eval/date.rs": 5,
+    "crates/engine/src/eval/date.rs": 4,
     "crates/engine/src/eval/dependency.rs": 5,
     "crates/engine/src/eval/dependency/circular.rs": 1,
     "crates/engine/src/eval/dependency/dirty_walk.rs": 2,
@@ -148,8 +147,7 @@
     "crates/engine/src/eval/math.rs": 4,
     "crates/engine/src/eval/matrix.rs": 1,
     "crates/engine/src/eval/mod.rs": 3,
-    "crates/engine/src/eval/number_format.rs": 3,
-    "crates/engine/src/eval/number_locale.rs": 1,
+    "crates/engine/src/eval/number_format.rs": 2,
     "crates/engine/src/eval/operators.rs": 1,
     "crates/engine/src/eval/preview_tests.rs": 1,
     "crates/engine/src/eval/preview.rs": 2,
@@ -229,7 +227,7 @@
     "crates/engine/src/tests/support.rs": 2,
     "crates/engine/src/tests/tables.rs": 1,
     "crates/engine/src/tests/transfer.rs": 1,
-    "crates/engine/src/types.rs": 3,
+    "crates/engine/src/types.rs": 2,
     "crates/engine/src/types/shared_formula.rs": 1,
     "crates/engine/src/window.rs": 8,
     "crates/engine/src/window/conditional.rs": 1,
