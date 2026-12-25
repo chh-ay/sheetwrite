@@ -63,7 +63,7 @@ fn a_formula_waits_for_its_modules_whatever_it_returns_without_them() {
         ("=IFERROR(AGGREGATE(19,4,A1:A4,1),\"none\")", "1.25"),
         // A LAMBDA called where it is written has no name to be found by.
         ("=LAMBDA(q,q*{1;2})(3)", "3"),
-        ("=IFERROR(SUM(LAMBDA(q,q*{1;2})(3)),\"none\")", "9"),
+        ("=IFERROR(SUM(MAP(A1:A2,LAMBDA(q,q*2))),\"none\")", "6"),
         ("=Waits+1", "2"),
     ];
 
@@ -155,13 +155,13 @@ fn calculating_with_arrays_needs_no_module() {
         ("=A1:A4", "1"),
         ("=SUM(ROW(A1:A4))", "10"),
         ("=SUM(INDEX(A1:B4,0,1))", "15"),
+        ("=SUM(TAKE(A1:A4,2))", "3"),
     ];
     const LISTS: &[(&str, &str)] = &[
         ("=SUM(FILTER(A1:A4,A1:A4>1))", "14"),
         ("=SORT(A1:A4,,-1)", "8"),
         ("=ROWS(UNIQUE(A1:A4))", "4"),
         ("=SUM(SEQUENCE(4))", "10"),
-        ("=SUM(TAKE(A1:A4,2))", "3"),
         ("=SUM(TRANSPOSE(A1:A4))", "15"),
         ("=SUM(IF(A1:A4>1,A1:A4))", "14"),
     ];
