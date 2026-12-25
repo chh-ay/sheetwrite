@@ -1,7 +1,113 @@
 //! Each reader answers `None` for a malformed payload.
 
-use super::*;
-use crate::pivot::Form;
+use rustc_hash::FxHashSet;
+
+use super::{SheetPivot, SourceRef};
+use crate::pivot::calc::CalculatedField;
+use crate::pivot::grouping::{DatePart, FieldGroup, GroupBounds, GroupRule, ItemGroup};
+use crate::pivot::show_as::{BaseItem, BaseLevel, ShowAs};
+use crate::pivot::{
+    Aggregation, Collapsed, DateFilter, Form, ItemName, ItemOrder, LabelFilter, LevelOptions,
+    OutputOptions, PivotDefinition, PivotFilter, PivotValue, ValueFilter, ValueRule, ValueSort,
+    CALC_FIELD_BASE, GROUP_FIELD_BASE,
+};
+use crate::sheet_handle::SheetHandle;
+use crate::store::relationships::ColumnRef;
+use crate::types::Value;
+
+/// Its field slot names a measure ID in the string payload.
+const MEASURE_VALUE_CODE: u32 = 7;
+
+/// A payload with more is malformed. Core's bound is lower.
+const MAX_PIVOTS_PER_SHEET: usize = 1_024;
+
+const SOURCE_RANGE: u32 = 0;
+const SOURCE_TABLE: u32 = 1;
+const SOURCE_INVALID: u32 = 2;
+const SOURCE_MODEL: u32 = 3;
+
+/// Twin of `MAX_PIVOT_FIELD_ENTRIES` in `packages/core/src/pivot.ts`.
+const MAX_MODEL_FIELDS: usize = 256;
+/// These slots are unused, so every source takes those of a range (sheet, r0, c0, r1, c1). Twins of
+/// `TABLE_SOURCE_PADDING` and `INVALID_SOURCE_PADDING` in `packages/core/src/pivot.ts`.
+const TABLE_SOURCE_PADDING: usize = 4;
+const INVALID_SOURCE_PADDING: usize = 4;
+
+const FILTER_NULL: u32 = 0;
+const FILTER_NUMBER: u32 = 1;
+const FILTER_TEXT: u32 = 2;
+const FILTER_BOOL: u32 = 3;
+
+const SORT_ROWS: u32 = 0;
+const SORT_COLUMNS: u32 = 1;
+
+const FLAG_ROW_TOTALS: u32 = 1;
+const FLAG_COLUMN_TOTALS: u32 = 1 << 1;
+
+const OUTPUT_VALUES_ON_ROWS: u32 = 1;
+const OUTPUT_FIELD_HEADERS: u32 = 1 << 1;
+const OUTPUT_REPORT_FILTER_ROWS: u32 = 1 << 2;
+
+const VALUE_NUMBERS: usize = 3;
+const FILTER_NUMBERS: usize = 2;
+const FILTER_VALUE_NUMBERS: usize = 2;
+const SORT_NUMBERS: usize = 3;
+const LABEL_FILTER_NUMBERS: usize = 6;
+const VALUE_FILTER_NUMBERS: usize = 5;
+/// A grouping has a base field, a kind, a name, then its rule.
+const GROUP_NUMBERS: usize = 4;
+const CALCULATED_NUMBERS: usize = 2;
+const SHOW_AS_NUMBERS: usize = 5;
+const VALUE_SORT_NUMBERS: usize = 5;
+const DATE_FILTER_NUMBERS: usize = 3;
+
+const GROUP_DATES: u32 = 0;
+const GROUP_NUMBERS_KIND: u32 = 1;
+const GROUP_ITEMS: u32 = 2;
+
+const BASE_ITEM_NONE: u32 = 0;
+const BASE_ITEM_VALUE: u32 = 1;
+const BASE_ITEM_PREVIOUS: u32 = 2;
+const BASE_ITEM_NEXT: u32 = 3;
+const FIELD_NAME_NUMBERS: usize = 2;
+const ITEM_NAME_NUMBERS: usize = 4;
+const COLLAPSED_NUMBERS: usize = 3;
+const ITEM_ORDER_NUMBERS: usize = 2;
+
+/// This stands for any absent text, such as the name of a value field without a custom one.
+const NO_NAME: f64 = -1.0;
+
+struct Payload<'a> {
+    numbers: &'a [f64],
+    strings: &'a [String],
+    at: usize,
+}
+
+/// Returns `None` for a negative, fractional or oversized number.
+fn as_index(number: f64) -> Option<u32> {
+    (number >= 0.0 && number.fract() == 0.0 && number <= f64::from(u32::MAX))
+        .then_some(number as u32)
+}
+
+pub(super) fn decode_definitions(numbers: &[f64], strings: &[String]) -> Option<Vec<SheetPivot>> {
+    let mut payload = Payload {
+        numbers,
+        strings,
+        at: 0,
+    };
+    let mut definitions = Vec::new();
+    while payload.at < numbers.len() {
+        if definitions.len() == MAX_PIVOTS_PER_SHEET {
+            return None;
+        }
+        definitions.push(payload.definition()?);
+    }
+    let mut ids = FxHashSet::default();
+    definitions
+        .iter()
+        .all(|definition| ids.insert(definition.id.as_str()))
+        .then_some(definitions)
+}
 
 impl Payload<'_> {
     fn number(&mut self) -> Option<f64> {

@@ -64,6 +64,7 @@ pub(crate) mod measures;
 mod model_axis_tests;
 mod model_items;
 mod model_layout;
+pub(crate) mod model_rows;
 mod model_source;
 #[cfg(test)]
 mod time_intelligence_tests;
@@ -75,9 +76,6 @@ mod object_formulas_tests;
 pub(crate) mod objects;
 #[cfg(test)]
 mod objects_tests;
-pub(crate) mod pivot_output;
-#[cfg(test)]
-pub(crate) mod pivot_tests;
 pub(crate) mod pivots;
 pub(crate) mod planned_unsaved_cells;
 mod precedents;

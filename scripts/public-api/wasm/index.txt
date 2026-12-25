@@ -100,7 +100,6 @@ class CellStore
     moveRows: (sheet: number, from: number, count: number, to: number, made_by_peer: boolean) => number;
     namedFormulaSource: (name: string, scope: number) => string | undefined;
     openMerges: (sheet: number, start: number, areas: Uint32Array | number[]) => boolean;
-    openNotes: (sheet: number, start: number, cells: Uint32Array | number[], texts: string, shown: Uint32Array | number[]) => boolean;
     pagedStats: (sheet: number) => Float64Array;
     paintedStylesAsJson: (numbers: Uint32Array | number[], theme: Uint32Array | number[]) => string;
     permuteRows: (sheet: number, start_row: number, start_col: number, columns: number, order: Uint32Array | number[], takes_spills_apart: boolean) => number;
@@ -168,10 +167,6 @@ class CellStore
     setSheetName: (sheet: number, id: string, name: string) => boolean;
     setSheetOrder: (order: Uint32Array | number[]) => boolean;
     setSparseBlock: (sheet: number, start_row: number, start_col: number, rows: number, columns: number, offsets: Uint32Array | number[], kinds: Uint8Array | number[], numbers: Float64Array | number[], text_buf: Uint8Array | number[], text_offsets: Uint32Array | number[], styles: Uint32Array | number[], formula_offsets: Uint32Array | number[], formula_sources: string[]) => number;
-    setStoredArithmeticColumn: (table: string, column: number, kind: number, ids: Int32Array | number[], base: number, magnitude: number) => boolean;
-    setStoredNumberColumn: (table: string, column: number, kind: number, ids: Int32Array | number[], numbers: Float64Array | number[]) => boolean;
-    setStoredTable: (id: string, name: string, rows: number, column_ids: string[]) => boolean;
-    setStoredTextColumn: (table: string, column: number, ids: Int32Array | number[], text: string, ends: Uint32Array | number[]) => boolean;
     setString: (sheet: number, row: number, column: number, value: string, style: number) => void;
     setTable: (id: string, name: string, sheet: number, row_start: number, col_start: number, row_end: number, col_end: number, header_row: boolean, totals_row: boolean, column_ids: string[], column_names: string[], made_by_peer: boolean, is_new: boolean) => boolean;
     sheetObjectAreas: (sheet: number, object_type: string) => Uint32Array | undefined;
@@ -268,7 +263,8 @@ type EngineFamily
     | "objects"
     | "search"
     | "xlsxImport"
-    | "xlsxExport";
+    | "xlsxExport"
+    | "dataModel";
 
 type EngineInstance
   export type EngineInstance = Omit<typeof WasmExports, "default"> & {
@@ -289,6 +285,37 @@ type EngineSource
     | string
     | Request
     | EngineModules;
+
+class ExcelModel
+  class ExcelModel {
+    constructor(part: Uint8Array | number[], unpacked_bytes_max: number);
+    [Symbol.dispose]: () => void;
+    column: (table: ExcelModelTable, index: number) => ExcelModelColumn;
+    file: (index: number) => Uint8Array;
+    free: () => void;
+    paths: () => string[];
+    readTable: (excel_id: string, column_ids: string[]) => StoredTableImport;
+    table: (excel_id: string) => ExcelModelTable
+  }
+
+class ExcelModelColumn
+  class ExcelModelColumn {
+    [Symbol.dispose]: () => void;
+    free: () => void;
+    ids: () => Int32Array;
+    numbers: () => Float64Array | undefined;
+    scale: () => Float64Array | undefined;
+    texts: () => string[] | undefined
+  }
+
+class ExcelModelTable
+  class ExcelModelTable {
+    [Symbol.dispose]: () => void;
+    columnNames: () => string[];
+    columnTypes: () => string[];
+    free: () => void;
+    rowCount: () => number
+  }
 
 variable FAMILY_BITS
   Readonly<Record<EngineFamily, number>>
@@ -329,6 +356,9 @@ interface InitOutput
     readonly __wbg_csvimport_free: (a: number, b: number) => void;
     readonly __wbg_csvsheet_free: (a: number, b: number) => void;
     readonly __wbg_distinctcolumn_free: (a: number, b: number) => void;
+    readonly __wbg_excelmodel_free: (a: number, b: number) => void;
+    readonly __wbg_excelmodelcolumn_free: (a: number, b: number) => void;
+    readonly __wbg_excelmodeltable_free: (a: number, b: number) => void;
     readonly __wbg_formulasyntaxerror_free: (a: number, b: number) => void;
     readonly __wbg_lostformulas_free: (a: number, b: number) => void;
     readonly __wbg_movelosses_free: (a: number, b: number) => void;
@@ -337,6 +367,7 @@ interface InitOutput
     readonly __wbg_pivotoutput_free: (a: number, b: number) => void;
     readonly __wbg_rangesnapshot_free: (a: number, b: number) => void;
     readonly __wbg_sourcesnapshot_free: (a: number, b: number) => void;
+    readonly __wbg_storedtableimport_free: (a: number, b: number) => void;
     readonly __wbg_undosteps_free: (a: number, b: number) => void;
     readonly __wbg_windowview_free: (a: number, b: number) => void;
     readonly __wbg_xlsxcells_free: (a: number, b: number) => void;
@@ -455,7 +486,6 @@ interface InitOutput
       number,
       number];
     readonly cellstore_openMerges: (a: number, b: number, c: number, d: number, e: number) => number;
-    readonly cellstore_openNotes: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;
     readonly cellstore_pagedStats: (a: number, b: number) => [number,
       number];
     readonly cellstore_paintedStylesAsJson: (a: number, b: number, c: number, d: number, e: number) => [number,
@@ -545,10 +575,6 @@ interface InitOutput
     readonly cellstore_setSheetName: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_setSheetOrder: (a: number, b: number, c: number) => number;
     readonly cellstore_setSparseBlock: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number, u: number, v: number) => number;
-    readonly cellstore_setStoredArithmeticColumn: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;
-    readonly cellstore_setStoredNumberColumn: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;
-    readonly cellstore_setStoredTable: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => number;
-    readonly cellstore_setStoredTextColumn: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => number;
     readonly cellstore_setString: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly cellstore_setTable: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number) => number;
     readonly cellstore_sheetObjectAreas: (a: number, b: number, c: number, d: number) => [number,
@@ -643,6 +669,35 @@ interface InitOutput
       number];
     readonly distinctcolumn_takeTexts: (a: number) => [number,
       number];
+    readonly excelmodel_column: (a: number, b: number, c: number) => [number,
+      number,
+      number];
+    readonly excelmodel_file: (a: number, b: number) => [number,
+      number,
+      number,
+      number];
+    readonly excelmodel_new: (a: number, b: number, c: number) => [number,
+      number,
+      number];
+    readonly excelmodel_paths: (a: number) => [number,
+      number];
+    readonly excelmodel_readTable: (a: number, b: number, c: number, d: number, e: number) => [number,
+      number,
+      number];
+    readonly excelmodel_table: (a: number, b: number, c: number) => [number,
+      number,
+      number];
+    readonly excelmodelcolumn_ids: (a: number) => any;
+    readonly excelmodelcolumn_numbers: (a: number) => any;
+    readonly excelmodelcolumn_scale: (a: number) => [number,
+      number];
+    readonly excelmodelcolumn_texts: (a: number) => [number,
+      number];
+    readonly excelmodeltable_columnNames: (a: number) => [number,
+      number];
+    readonly excelmodeltable_columnTypes: (a: number) => [number,
+      number];
+    readonly excelmodeltable_rowCount: (a: number) => number;
     readonly exportXlsxFormulas: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: any, l: number, m: number, n: any) => [number,
       number,
       number,
@@ -735,6 +790,11 @@ interface InitOutput
     readonly sourcesnapshot_formulaSources: (a: number) => [number,
       number];
     readonly sourcesnapshot_spillDerived: (a: number) => [number,
+      number];
+    readonly storedtableimport_fill: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number,
+      number];
+    readonly storedtableimport_readColumn: (a: number, b: number) => [number,
+      number,
       number];
     readonly styleLook: (a: number, b: number, c: number, d: number) => [number,
       number,
@@ -950,6 +1010,14 @@ interface SparseCellBlock
   export interface SparseCellBlock extends Omit<CellBlock, "formulaOffsets"> {
     offsets: Uint32Array;
     formulaOffsets?: Uint32Array;
+  }
+
+class StoredTableImport
+  class StoredTableImport {
+    [Symbol.dispose]: () => void;
+    fill: (model: ExcelModel, store: CellStore, id: string, name: string) => void;
+    free: () => void;
+    readColumn: (model: ExcelModel) => boolean
   }
 
 type SyncInitInput

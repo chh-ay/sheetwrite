@@ -9,7 +9,8 @@
  * it belongs to that pivot, so import leaves it out.
  */
 
-import { readBackupFile } from "./backup-read.js";
+import type { OpenExcelModel } from "@sheetwrite/core/codec";
+
 import { DAX_FUNCTIONS } from "./dax-functions.js";
 
 /** A measure of Excel's data model, by Excel's names. */
@@ -59,14 +60,11 @@ function command_measures(text: string): ExcelMeasure[] {
   });
 }
 
-/**
- * The measures of the data model in `part`, Excel's `item.data`, or undefined
- * when its MDX script cannot be read. `maxBytes` bounds the script's size.
- */
-export function readExcelMeasures(part: Uint8Array, maxBytes: number): ExcelMeasure[] | undefined {
-  const script = readBackupFile(part, (path) => MDX_SCRIPT.test(path), maxBytes);
+/** The measures of the data model in `part`, or undefined when it has no MDX script. */
+export function readExcelMeasures(part: Pick<OpenExcelModel, "files">): ExcelMeasure[] | undefined {
+  const [script] = part.files((path) => MDX_SCRIPT.test(path));
   if (script === undefined) return undefined;
-  const xml = new TextDecoder("utf-8").decode(script);
+  const xml = new TextDecoder("utf-8").decode(script.content);
   return [...xml.matchAll(/<Text>([^<]*)<\/Text>/gu)].flatMap((match) =>
     command_measures(unescape_text(match[1] ?? "")),
   );

@@ -66,7 +66,7 @@ record! {
 }
 
 record! {
-    SavedQuery {
+    SavedQuery changed by field {
         id: ObjectId = "id",
         name: QueryName = "name",
         source: QuerySource = "source",

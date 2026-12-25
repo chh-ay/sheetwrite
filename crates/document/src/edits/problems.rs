@@ -5,9 +5,11 @@ use sheetwrite_base::Area;
 
 use crate::address::A1Reference;
 use crate::change::{ChangeRefusal, NoRoom};
+use crate::document::DocumentRefusal;
 use crate::edits::closed_cells::{ClosedBy, ClosedCells};
 use crate::edits::workbook::{CalculatedCells, EditedSheet, LockState};
 use crate::formula::FormulaReferences;
+use crate::object::refusal::ObjectRefusal;
 use crate::object_type::ObjectType;
 use crate::problem::{Places, Problem, ProblemCode, ProblemObject};
 use crate::protected_range::ProtectedRange;
@@ -156,10 +158,34 @@ pub(super) fn change_problem(refusal: ChangeRefusal) -> Problem {
                 format!("{place} is outside the sheet."),
             )
         }
-        ChangeRefusal::Document(_) | ChangeRefusal::NotMadeHere => Problem::new(
-            ProblemCode::EditNotSupported,
-            "The workbook can't move cells or change objects and settings here yet.",
+        ChangeRefusal::Document(DocumentRefusal::Object(reason)) => object_problem(&reason),
+        ChangeRefusal::Document(DocumentRefusal::NoSuchSheet(_)) => Problem::new(
+            ProblemCode::SheetNotFound,
+            "The sheet of an object is gone.",
         ),
+        ChangeRefusal::Document(DocumentRefusal::SheetWithoutCells(_)) => Problem::new(
+            ProblemCode::SheetWithoutCells,
+            "A dashboard has no cells, rows or columns.",
+        ),
+        ChangeRefusal::Document(DocumentRefusal::Tab(_)) | ChangeRefusal::NotMadeHere => {
+            Problem::new(
+                ProblemCode::EditNotSupported,
+                "The workbook can't move cells or change objects here yet.",
+            )
+        }
+    }
+}
+
+fn object_problem(refusal: &ObjectRefusal) -> Problem {
+    let object = refusal.object().map(|key| ProblemObject {
+        object_type: key.object_type,
+        id: key.id.clone(),
+        name: None,
+    });
+
+    Problem {
+        object,
+        ..Problem::new(refusal.code(), refusal.message())
     }
 }
 

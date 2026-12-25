@@ -7,6 +7,7 @@
 
 mod choice;
 mod numbers;
+mod patch;
 mod positions;
 mod shapes;
 
@@ -16,6 +17,10 @@ pub(crate) use numbers::decimal_number;
 pub(crate) use numbers::whole_number;
 pub(crate) use numbers::write_number;
 pub(crate) use numbers::write_whole_number;
+pub(crate) use patch::read_onto;
+pub(crate) use patch::ChangedByField;
+pub(crate) use patch::FieldSet;
+pub(crate) use patch::ReadFields;
 pub(crate) use shapes::checked_list;
 pub(crate) use shapes::checked_text;
 pub(crate) use shapes::one_of;
@@ -115,8 +120,16 @@ pub fn from_json<T: Record>(text: &str) -> Result<T, RecordError> {
     from_json_with(text, OnDemandCode::Loaded)
 }
 
-/// [`from_json`] in a browser, where the code for some objects can be missing.
+/// [`from_json`] where the code for some objects may not be loaded yet.
 pub fn from_json_with<T: Record>(text: &str, code: OnDemandCode) -> Result<T, RecordError> {
+    read_with(text, code, T::read)
+}
+
+pub(crate) fn read_with<T>(
+    text: &str,
+    code: OnDemandCode,
+    read: impl FnOnce(&mut Input<'_, '_>) -> T,
+) -> Result<T, RecordError> {
     let mut whole = JsonReader::new(text.as_bytes());
     if whole.skip().and_then(|()| whole.end()).is_err() {
         return Err(RecordError::NotJson);
@@ -126,7 +139,7 @@ pub fn from_json_with<T: Record>(text: &str, code: OnDemandCode) -> Result<T, Re
         first: Cell::new(None),
         code,
     };
-    let value = T::read(&mut Input {
+    let value = read(&mut Input {
         json: JsonReader::new(text.as_bytes()),
         path: Path {
             parent: None,
@@ -317,6 +330,13 @@ impl<'a> Input<'a, '_> {
         }
 
         None
+    }
+
+    /// The text of an object that is read later.
+    pub(crate) fn raw_object(&mut self) -> Box<str> {
+        let is_object = self.kind() == Some(JsonKind::Object);
+        let raw = self.json.raw().ok().filter(|_| is_object);
+        Box::from(self.checked(raw, || "{}"))
     }
 
     pub(crate) fn kind(&mut self) -> Option<JsonKind> {
@@ -686,6 +706,51 @@ impl<T: Record> Record for Option<T> {
 }
 
 macro_rules! record {
+    ($(#[$attribute:meta])* $record:ident changed by field {
+        $($(#[$field_attribute:meta])* $field:ident: $type:ty = $name:literal),* $(,)?
+    }) => {
+        $crate::record::record! {
+            $(#[$attribute])*
+            $record {
+                $($(#[$field_attribute])* $field: $type = $name),*
+            }
+        }
+
+        const _: () = assert!(
+            <$record as $crate::record::ChangedByField>::FIELDS.len()
+                <= $crate::record::FieldSet::FIELD_COUNT_MAX
+        );
+
+        impl $crate::record::ChangedByField for $record {
+            const FIELDS: &'static [&'static str] = &[$($name),*];
+
+            fn with_read_fields(&self, fields: &$crate::record::Fields<'_, '_>) -> Self {
+                Self {
+                    $($field: if fields.has($name) {
+                        fields.field($name)
+                    } else {
+                        self.$field.clone()
+                    }),*
+                }
+            }
+
+            fn with_fields_of(&self, other: &Self, fields: $crate::record::FieldSet) -> Self {
+                let mut is_taken = fields.each();
+                Self {
+                    $($field: if is_taken.next() == Some(true) {
+                        other.$field.clone()
+                    } else {
+                        self.$field.clone()
+                    }),*
+                }
+            }
+
+            fn fields_unlike(&self, other: &Self) -> $crate::record::FieldSet {
+                $crate::record::FieldSet::new([$(self.$field != other.$field),*])
+            }
+        }
+    };
+
     ($(#[$attribute:meta])* $record:ident {
         $($(#[$field_attribute:meta])* $field:ident: $type:ty = $name:literal),* $(,)?
     }) => {

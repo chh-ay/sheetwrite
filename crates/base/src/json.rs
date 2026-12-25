@@ -2,6 +2,8 @@
 //! string that holds no escape from the input.
 
 use std::borrow::Cow;
+use std::num::{ParseFloatError, ParseIntError};
+use std::str::Utf8Error;
 
 const DEPTH_MAX: usize = 128;
 const HEX_DIGITS: usize = 4;
@@ -18,6 +20,24 @@ const CONTROL_CHARACTER_END: u8 = 0x1f;
 /// which can be private.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct JsonError;
+
+impl From<Utf8Error> for JsonError {
+    fn from(_: Utf8Error) -> Self {
+        Self
+    }
+}
+
+impl From<ParseFloatError> for JsonError {
+    fn from(_: ParseFloatError) -> Self {
+        Self
+    }
+}
+
+impl From<ParseIntError> for JsonError {
+    fn from(_: ParseIntError) -> Self {
+        Self
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JsonKind {
@@ -95,12 +115,12 @@ impl<'a> JsonReader<'a> {
 
     /// A number too large for `f64` reads as infinity.
     pub fn number(&mut self) -> Result<f64, JsonError> {
-        self.number_text()?.parse().ok().ok_or(JsonError)
+        Ok(self.number_text()?.parse()?)
     }
 
     /// Fails for a number written with a fraction or an exponent.
     pub fn u32(&mut self) -> Result<u32, JsonError> {
-        self.number_text()?.parse().ok().ok_or(JsonError)
+        Ok(self.number_text()?.parse()?)
     }
 
     fn number_text(&mut self) -> Result<&'a str, JsonError> {
@@ -184,6 +204,19 @@ impl<'a> JsonReader<'a> {
         self.require(b':')?;
 
         Ok(Some(key))
+    }
+
+    /// The next value as the text has it.
+    ///
+    /// # Errors
+    ///
+    /// When there is no value.
+    pub fn raw(&mut self) -> Result<&'a str, JsonError> {
+        self.kind()?;
+        let start = self.offset;
+        self.skip()?;
+
+        self.text_from(start)
     }
 
     pub fn skip(&mut self) -> Result<(), JsonError> {
@@ -287,7 +320,7 @@ impl<'a> JsonReader<'a> {
 
     fn text_from(&self, start: usize) -> Result<&'a str, JsonError> {
         let bytes = self.bytes.get(start..self.offset).ok_or(JsonError)?;
-        std::str::from_utf8(bytes).ok().ok_or(JsonError)
+        Ok(std::str::from_utf8(bytes)?)
     }
 
     fn escape(&mut self) -> Result<char, JsonError> {

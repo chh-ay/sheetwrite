@@ -6,10 +6,11 @@ use std::sync::LazyLock;
 use sheetwrite_base::{Area, Axis, CellPos};
 use sheetwrite_document::{
     AllowedChange, BlockCell, BlockSize, CalculatedCells, CellBlock, Change, ChangeRefusal,
-    EditOptions, EditableWorkbook, EditedSheet, EditedWorkbook, Formula, FormulaReference,
-    FormulaReferences, FrozenPanes, LockState, Permissions, ProtectedRange, ProtectedWorkbook,
-    RuleAnswer, RuleValue, SettingsChange, SheetArea, SheetId, Style, StyleRuns, TriedCell,
-    TypedCells, UndoList, ValidationRule,
+    DocumentObject, EditOptions, EditableWorkbook, EditedSheet, EditedWorkbook, FinishedEdit,
+    Formula, FormulaReference, FormulaReferences, FrozenPanes, LockState, NewIds, ObjectChanges,
+    ObjectId, ObjectKey, Permissions, ProtectedRange, ProtectedWorkbook, RuleAnswer, RuleValue,
+    SettingsChange, SheetArea, SheetId, Style, StyleRuns, TriedCell, TypedCells, UndoList,
+    ValidationRule,
 };
 use sheetwrite_engine::check_formula_syntax;
 
@@ -120,6 +121,16 @@ impl EditedWorkbook for FileEdits<'_> {
 
     fn has_settings(&self, _sheet_id: &SheetId, _change: &SettingsChange) -> bool {
         false
+    }
+
+    /// The reader doesn't give them yet.
+    fn object(&self, _key: &ObjectKey) -> Option<DocumentObject> {
+        None
+    }
+
+    /// Nothing gets it: [`FileEdits::make`] refuses every object.
+    fn new_object_id(&self) -> ObjectId {
+        NewIds::new(0).next()
     }
 
     /// The reader doesn't give them yet either, and `edit` says so. Without them, nothing asks for
@@ -248,12 +259,15 @@ impl EditableWorkbook for FileEdits<'_> {
         Ok(())
     }
 
-    fn finish(self, _undo_list: UndoList) -> Result<u32, ChangeRefusal> {
+    fn finish(self, _undo_list: UndoList) -> Result<FinishedEdit, ChangeRefusal> {
         for sheet in &mut self.0.sheets {
             sheet.finish_changes();
         }
 
-        Ok(self.local_revision())
+        Ok(FinishedEdit {
+            local_revision: self.local_revision(),
+            changed_objects: ObjectChanges::default(),
+        })
     }
 
     /// The command ends when its edits are refused, and the file was only read.

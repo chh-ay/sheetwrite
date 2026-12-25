@@ -8010,8 +8010,8 @@
         "status": "implemented",
         "paths": [
           "crates/engine/src/eval/analysis/pivot_data.rs",
-          "crates/engine/src/pivot.rs",
-          "crates/engine/src/store/pivots.rs"
+          "crates/engine/src/pivot/getpivotdata.rs",
+          "crates/engine/src/store/pivots/questions.rs"
         ]
       },
       "assist": {
@@ -8020,7 +8020,7 @@
       },
       "evidence": {
         "status": "source-linked",
-        "paths": ["crates/engine/src/store/pivot_tests.rs"]
+        "paths": ["crates/engine/src/store/pivots/tests/getpivotdata_tests.rs"]
       }
     },
     "analysis-random-array": {

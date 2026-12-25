@@ -10,7 +10,6 @@ use std::cmp::Ordering;
 use sheetwrite_base::{Area, Axis, Lines};
 
 use super::sorted_blocks::SortedBlocks;
-use crate::areas::Areas;
 use crate::ids::ObjectId;
 use crate::object::shared::SharedObject;
 use crate::object::DocumentObject;
@@ -185,25 +184,38 @@ pub(crate) fn for_each_area(object: &DocumentObject, visit: &mut dyn FnMut(Area)
         DocumentObject::Table(table) => visit(table.area),
         DocumentObject::DefinedName(_) => {}
         DocumentObject::OnDemand(on_demand) => {
-            for_each_on_demand_area(on_demand.object(), object.rule_areas(), visit);
+            for_each_on_demand_area(on_demand.object(), visit);
         }
     }
 }
 
-fn for_each_on_demand_area(
-    object: &OnDemandObject,
-    rule_areas: Option<&Areas>,
-    visit: &mut dyn FnMut(Area),
-) {
-    if let Some(areas) = rule_areas {
-        areas.as_slice().iter().copied().for_each(visit);
-    } else if let OnDemandObject::SparklineGroup(group) = object {
-        for sparkline in group.sparklines.as_slice() {
-            visit(Area::new(sparkline.cell, sparkline.cell));
+fn for_each_on_demand_area(object: &OnDemandObject, visit: &mut dyn FnMut(Area)) {
+    let areas = match object {
+        OnDemandObject::ValidationRule(rule) => &rule.areas,
+        OnDemandObject::ConditionalFormat(format) => &format.areas,
+        OnDemandObject::SparklineGroup(group) => {
+            for sparkline in group.sparklines.as_slice() {
+                visit(Area::new(sparkline.cell, sparkline.cell));
+            }
+            return;
         }
-    } else {
-        // Others aren't found by their cells.
-    }
+        OnDemandObject::NamedView(_)
+        | OnDemandObject::Picture(_)
+        | OnDemandObject::Chart(_)
+        | OnDemandObject::Slicer(_)
+        | OnDemandObject::Timeline(_)
+        | OnDemandObject::DashboardItem(_)
+        | OnDemandObject::Relationship(_)
+        | OnDemandObject::Measure(_)
+        | OnDemandObject::CalculatedColumn(_)
+        | OnDemandObject::DateTable(_)
+        | OnDemandObject::Hierarchy(_)
+        | OnDemandObject::StoredTable(_)
+        | OnDemandObject::SavedQuery(_)
+        | OnDemandObject::Pivot(_) => return,
+    };
+
+    areas.as_slice().iter().copied().for_each(visit);
 }
 
 #[cfg(test)]

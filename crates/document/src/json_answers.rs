@@ -3,6 +3,7 @@ use crate::ids::{ObjectScope, SheetId};
 use crate::moved_cells::MadeBy;
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object_type::ObjectType;
+use crate::problem::ProblemCode;
 use crate::record::OnDemandCode;
 use crate::record::{
     from_json_with, to_json, write_list_with, write_string, Choice, ObjectWriter, Record,
@@ -36,7 +37,7 @@ impl Document {
         self.change_from_json_with(changes, OnDemandCode::Loaded, MadeBy::ThisPerson)
     }
 
-    /// [`Self::change_from_json`] in a browser, see [`from_json_with`].
+    /// [`Self::change_from_json`] where code can be missing, see [`from_json_with`].
     pub fn change_from_json_with(
         &mut self,
         changes: &str,
@@ -230,8 +231,12 @@ pub fn refusal_answer(error: &ChangeError) -> String {
             refused.string("code", TabRefusal::NOT_FOUND);
             refused.field("sheetId", sheet_id);
         }
+        ChangeError::Refused(DocumentRefusal::SheetWithoutCells(sheet_id)) => {
+            refused.field("code", &ProblemCode::SheetWithoutCells);
+            refused.field("sheetId", sheet_id);
+        }
         ChangeError::Refused(DocumentRefusal::Object(refusal)) => {
-            refused.string("code", refusal.code());
+            refused.field("code", &refusal.code());
             if let Some(key) = refusal.object() {
                 refused.field("type", &key.object_type);
                 if let ObjectScope::Sheet(sheet_id) = &key.scope {

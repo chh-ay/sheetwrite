@@ -251,14 +251,11 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
     exports: [
       "CalculatedColumn",
       "DataModel",
-      "DecodedStoredColumn",
-      "DecodedStoredTable",
       "Measure",
       "MeasureStatus",
       "ModelHierarchy",
       "RelationshipStatus",
       "StoredColumnType",
-      "StoredColumnValues",
       "StoredTable",
       "StoredTableColumn",
       "StoredTableId",
@@ -623,7 +620,6 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
     ],
     exports: [
       "XlsxFormulaValueExport",
-      "XlsxModelStoreReader",
       "XlsxResourceLimits",
       "XlsxSpillExport",
       "XlsxTableExportBackend",

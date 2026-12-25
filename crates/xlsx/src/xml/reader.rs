@@ -152,6 +152,17 @@ impl<I: Input> XmlReader<I> {
         Ok(())
     }
 
+    /// Appends the text of the element whose start tag was given last, up to its end tag.
+    pub(crate) fn read_text(&mut self, target: &mut String) -> Result<()> {
+        loop {
+            match self.next_token()? {
+                Token::Text(text) => target.push_str(&text.decode()),
+                Token::Start(_) => self.skip_element()?,
+                Token::End | Token::Finish => return Ok(()),
+            }
+        }
+    }
+
     fn find_token(&mut self) -> Result<Found> {
         if self.phase == Phase::SelfClosed {
             self.close_element();

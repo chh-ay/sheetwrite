@@ -102,7 +102,11 @@ impl CellStore {
         let nothing = DocumentChanges::default();
         let (change, behind) = match part {
             [change] => (change, &nothing),
-            [change, Change::Document(behind)] if behind.tabs.is_empty() => (change, behind),
+            [change, Change::Document(behind)]
+                if behind.tabs.is_empty() && behind.patches.is_empty() =>
+            {
+                (change, behind)
+            }
             _ => return Err(ChangeRefusal::NotMadeHere),
         };
         if behind.settings.is_empty() {

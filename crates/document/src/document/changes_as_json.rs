@@ -48,7 +48,8 @@ enum Written<'c> {
     Object((&'c ObjectKey, Option<&'c DocumentObject>)),
 }
 
-/// A list. Changes of tabs aren't in it.
+/// A list. Changes of tabs aren't in it, and patches of objects can't be: only edits
+/// make them, which don't come through here.
 impl Record for DocumentChanges {
     fn read(input: &mut Input<'_, '_>) -> Self {
         let mut settings = Vec::new();
@@ -64,10 +65,12 @@ impl Record for DocumentChanges {
             tabs: Vec::new(),
             settings,
             objects: input.checked(ObjectChanges::new(objects), ObjectChanges::default),
+            patches: Vec::new(),
         }
     }
 
     fn write(&self, out: &mut String) {
+        debug_assert!(self.patches.is_empty(), "patches would get lost here");
         let settings = self
             .settings
             .iter()

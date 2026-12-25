@@ -72,11 +72,16 @@ impl Document {
         changes: &mut ObjectChanges,
         formulas: &dyn FormulaReferences,
     ) {
-        for object_type in [ObjectType::ValidationRule, ObjectType::ConditionalFormat] {
-            let scopes: Vec<_> = changes.scopes(object_type).into_iter().cloned().collect();
-            for scope in scopes {
-                self.join_equal_rules_on(changes, &scope, object_type, formulas);
-            }
+        let changed_rules = changes
+            .iter()
+            .filter(|(_, object)| object.is_some_and(|rule| rule.rule_areas().is_some()));
+        let mut lists: Vec<_> = changed_rules
+            .map(|(key, _)| (key.scope.clone(), key.object_type))
+            .collect();
+        lists.dedup();
+
+        for (scope, object_type) in lists {
+            self.join_equal_rules_on(changes, &scope, object_type, formulas);
         }
     }
 

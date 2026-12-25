@@ -16,12 +16,12 @@ use sheetwrite_document::{
     refusal_answer, shifted_areas, to_json, ChangeError, Document, DocumentChanges, DocumentObject,
     DocumentRefusal, FrozenColumnCount, FrozenPanes, FrozenRowCount, MadeBy, MovedCells,
     MovedObjects, ObjectChanges, ObjectKey, ObjectRefusal, ObjectScope, ObjectType, OnDemandCode,
-    RecordError, RowOrder, SettingsChange, SheetId, SheetName, SheetSettings, SheetVisibility,
-    SortedRows, Tab, TabChange,
+    RecordError, RowOrder, SettingsChange, SheetId, SheetKind, SheetName, SheetSettings,
+    SheetVisibility, SortedRows, Tab, TabChange,
 };
 
-/// The host sends the names of sheets and the frozen rows and columns, until the
-/// document holds the tabs and settings that people see.
+/// The names of sheets and the frozen rows and columns are given from outside,
+/// until the document holds the tabs and settings that people see.
 #[derive(Debug, Default)]
 pub(crate) struct WorkbookObjects {
     document: Document,
@@ -220,28 +220,6 @@ impl CellStore {
                 refusal_answer(&error)
             }
         }
-    }
-
-    /// Adds the notes of a sheet that is opened, see [`Document::open_notes`].
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
-    pub fn open_notes(
-        &mut self,
-        sheet: u32,
-        first_id: u32,
-        cells: &[u32],
-        texts: &str,
-        shown: &[u32],
-    ) -> bool {
-        let Some(sheet_id) = self.tabs.id(SheetHandle::from_raw(sheet)) else {
-            return false;
-        };
-
-        self.objects
-            .document
-            .open_notes(sheet_id, first_id, cells, texts, shown)
     }
 
     /// Adds the merges of a sheet that is opened, see [`Document::open_merges`].
@@ -467,6 +445,7 @@ impl WorkbookObjects {
                     sheet_id: sheet_id.clone(),
                     name: sheet_name,
                     visibility: SheetVisibility::Visible,
+                    kind: SheetKind::Worksheet,
                 },
             });
         }

@@ -2,6 +2,7 @@ mod changes_as_json;
 pub(crate) mod moved_formulas;
 mod moved_rules;
 mod on_demand_move;
+mod patches;
 mod tables;
 
 pub use tables::RenamedColumn;
@@ -21,6 +22,7 @@ use crate::moved_cells::{
     AfterMove, LineEdit, MadeBy, MoveRefusal, MovedCells, WithoutMissingSheets,
 };
 use crate::object::change::{ObjectChanges, ObjectKey};
+use crate::object::patch::ObjectPatch;
 use crate::object::refusal::ObjectRefusal;
 use crate::object::shared::SharedObject;
 use crate::object::shifted::Shifted;
@@ -29,7 +31,7 @@ use crate::object_type::ObjectType;
 use crate::objects::Objects;
 use crate::rules;
 use crate::sheet_settings::{SettingsChange, SheetSettings};
-use crate::tabs::{TabChange, TabRefusal, Tabs};
+use crate::tabs::{SheetKind, TabChange, TabRefusal, Tabs};
 #[cfg(test)]
 use crate::{
     sheet_name::SheetName,
@@ -57,12 +59,16 @@ pub struct DocumentChanges {
     pub tabs: Vec<TabChange>,
     pub settings: Vec<(SheetId, SettingsChange)>,
     pub objects: ObjectChanges,
+    /// Of objects that are there, or that `objects` puts there.
+    pub patches: Vec<ObjectPatch>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DocumentRefusal {
     Tab(TabRefusal),
     NoSuchSheet(SheetId),
+    /// A dashboard has no cells, rows or columns.
+    SheetWithoutCells(SheetId),
     Object(ObjectRefusal),
 }
 
@@ -113,7 +119,10 @@ pub type TabAndObjectChanges = (Vec<TabChange>, ObjectChanges);
 impl DocumentChanges {
     #[must_use]
     pub const fn is_empty(&self) -> bool {
-        self.tabs.is_empty() && self.settings.is_empty() && self.objects.is_empty()
+        self.tabs.is_empty()
+            && self.settings.is_empty()
+            && self.objects.is_empty()
+            && self.patches.is_empty()
     }
 
     /// As [`ObjectChanges::after_shift`], with the settings.
@@ -131,6 +140,7 @@ impl DocumentChanges {
             tabs: self.tabs,
             settings: settings.collect(),
             objects: self.objects.after_shift(sheet_id, shift),
+            patches: self.patches,
         }
     }
 }
@@ -153,12 +163,18 @@ impl From<ObjectRefusal> for DocumentRefusal {
 impl Document {
     #[cfg(test)]
     pub(crate) fn with_sheets(sheet_ids: &[&str]) -> Self {
+        Self::with_sheets_of_kind(SheetKind::Worksheet, sheet_ids)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_sheets_of_kind(kind: SheetKind, sheet_ids: &[&str]) -> Self {
         let add = |(place, sheet_id): (usize, &&str)| TabChange::Add {
             place,
             tab: Tab {
                 sheet_id: SheetId::new(sheet_id).unwrap(),
                 name: SheetName::new(sheet_id).unwrap(),
                 visibility: SheetVisibility::Visible,
+                kind,
             },
         };
 
@@ -220,6 +236,15 @@ impl Document {
         &self.images
     }
 
+    /// Why the sheet can't have cells, rows or columns. A sheet that doesn't exist isn't
+    /// refused here.
+    pub fn check_has_cells(&self, sheet_id: &SheetId) -> Result<(), DocumentRefusal> {
+        match self.tabs.tab(sheet_id).map(|tab| tab.kind) {
+            Some(SheetKind::Dashboard) => Err(DocumentRefusal::SheetWithoutCells(sheet_id.clone())),
+            Some(SheetKind::Worksheet) | None => Ok(()),
+        }
+    }
+
     /// Not a change: there is nothing to undo, and nobody sees the image before
     /// a picture shows it.
     pub fn add_image(&mut self, id: ImageId, image: Image) -> Result<(), ImageRefusal> {
@@ -250,8 +275,9 @@ impl Document {
         changes: DocumentChanges,
         made_by: MadeBy,
     ) -> Result<DocumentChanges, DocumentRefusal> {
-        let (tabs, objects) =
-            self.change_tabs_and_objects(changes.tabs, changes.objects, made_by)?;
+        let patched = self.with_patched_objects(changes.objects, changes.patches)?;
+        let (tabs, mut objects) =
+            self.change_tabs_and_objects(changes.tabs, patched.changes, made_by)?;
 
         let mut settings_undo = Vec::new();
         for sheet_id in self.removed_by(&tabs) {
@@ -273,10 +299,12 @@ impl Document {
 
         // The undo removes an added sheet, and its settings with it.
         settings_undo.retain(|(sheet_id, _)| !removes(&tabs, sheet_id));
+        let patches = self.patches_back(&mut objects, patched.keys);
         Ok(DocumentChanges {
             tabs,
             settings: settings_undo,
             objects,
+            patches,
         })
     }
 
@@ -338,6 +366,10 @@ impl Document {
         for (sheet_id, change) in changes {
             if self.tabs.tab(&sheet_id).is_none() {
                 return Err(DocumentRefusal::NoSuchSheet(sheet_id));
+            }
+
+            if change.is_about_cells() {
+                self.check_has_cells(&sheet_id)?;
             }
 
             let inverse = self.change_settings_of(&sheet_id, change);
@@ -471,7 +503,7 @@ impl Document {
                 continue;
             };
 
-            self.check_sheet(&key.scope)?;
+            self.check_sheet(key)?;
             match object.without_missing_sheets(&self.tabs) {
                 WithoutMissingSheets::Same => {}
                 WithoutMissingSheets::Changed(changed) => *change = Some(changed.into()),
@@ -484,13 +516,19 @@ impl Document {
         Ok(existing)
     }
 
-    fn check_sheet(&self, scope: &ObjectScope) -> Result<(), DocumentRefusal> {
-        match scope {
-            ObjectScope::Sheet(sheet_id) if self.tabs.tab(sheet_id).is_none() => {
-                Err(DocumentRefusal::NoSuchSheet(sheet_id.clone()))
-            }
-            ObjectScope::Sheet(_) | ObjectScope::Workbook => Ok(()),
+    /// Whether the object can be on its sheet.
+    fn check_sheet(&self, key: &ObjectKey) -> Result<(), DocumentRefusal> {
+        let ObjectScope::Sheet(sheet_id) = &key.scope else {
+            return Ok(());
+        };
+        let Some(tab) = self.tabs.tab(sheet_id) else {
+            return Err(DocumentRefusal::NoSuchSheet(sheet_id.clone()));
+        };
+        if !rules::can_have(tab.kind, key.object_type) {
+            return Err(ObjectRefusal::WrongKindOfSheet(key.clone()).into());
         }
+
+        Ok(())
     }
 
     /// Objects on a removed sheet go with it, and others lose what they had
@@ -499,7 +537,7 @@ impl Document {
         let mut effects = ObjectChanges::default();
         for (scope, object) in self.objects.all() {
             let key = ObjectKey::of(object, scope);
-            if self.check_sheet(scope).is_err() {
+            if self.check_sheet(&key).is_err() {
                 effects.push(key, None);
                 continue;
             }
@@ -537,6 +575,7 @@ impl Document {
                 tabs: Vec::new(),
                 settings: self.move_settings(moved),
                 objects: objects.not_restored_by_moving_back,
+                patches: Vec::new(),
             },
         })
     }

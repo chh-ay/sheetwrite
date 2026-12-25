@@ -13,7 +13,8 @@
  * read from files saved by Excel 16.0.20625 on Windows.
  */
 
-import { readBackupFiles } from "./backup-read.js";
+import type { OpenExcelModel } from "@sheetwrite/core/codec";
+
 import type { ExcelMeasure } from "./measure-import.js";
 
 /** A relationship of Excel's model, by model table and column names. */
@@ -129,20 +130,17 @@ function hierarchies(
 }
 
 /**
- * The inactive relationships, the date tables, the calculated columns and the hierarchies of the data model in
- * `part`, Excel's `item.data`, or undefined when its table definitions
- * cannot be read. `maxBytes` bounds the definitions' size.
+ * The inactive relationships, the date tables, the calculated columns and the
+ * hierarchies of the data model in `part`.
  */
 export function readExcelTableDefinitions(
-  part: Uint8Array,
-  maxBytes: number,
-): ExcelTableDefinitions | undefined {
-  const dimensions = readBackupFiles(part, (path) => DIMENSION.test(path), maxBytes);
-  const groups = readBackupFiles(part, (path) => MEASURE_GROUP.test(path), maxBytes);
-  if (dimensions === undefined || groups === undefined) return undefined;
+  part: Pick<OpenExcelModel, "files">,
+): ExcelTableDefinitions {
+  const dimensions = part.files((path) => DIMENSION.test(path));
+  const groups = part.files((path) => MEASURE_GROUP.test(path));
   const active = new Set(
     groups.flatMap((group) =>
-      [...DECODER.decode(group).matchAll(/<(?:\w+:)?RelationshipID>([^<]*)</gu)].map(
+      [...DECODER.decode(group.content).matchAll(/<(?:\w+:)?RelationshipID>([^<]*)</gu)].map(
         (match) => match[1] ?? "",
       ),
     ),
@@ -152,8 +150,8 @@ export function readExcelTableDefinitions(
   const date_tables: ExcelDateTableNames[] = [];
   const calculated: ExcelMeasure[] = [];
   const user_hierarchies: ExcelHierarchyNames[] = [];
-  for (const file of dimensions) {
-    const xml = DECODER.decode(file);
+  for (const { content } of dimensions) {
+    const xml = DECODER.decode(content);
     const head = /<Dimension>\s*<Name>([^<]*)<\/Name>\s*<ID>([^<]*)<\/ID>/u.exec(xml);
     if (head === null) continue;
     const attributes = new Map(

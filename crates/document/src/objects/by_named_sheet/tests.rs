@@ -11,7 +11,7 @@ use crate::json_answers::document_as_changes;
 use crate::moved_cells::MovedCells;
 use crate::object::change::ObjectChanges;
 use crate::tabs::TabChange;
-use crate::{Document, SheetName, SheetVisibility, Tab};
+use crate::{Document, SheetKind, SheetName, SheetVisibility, Tab};
 
 #[derive(Default)]
 struct CountedReads {
@@ -178,6 +178,7 @@ fn a_formula_follows_a_sheet_that_came_after_it() {
                     sheet_id: late.clone(),
                     name: SheetName::new("Late").unwrap(),
                     visibility: SheetVisibility::Visible,
+                    kind: SheetKind::Worksheet,
                 },
             }],
             ..DocumentChanges::default()

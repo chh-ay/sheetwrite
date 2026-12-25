@@ -1,6 +1,6 @@
 use crate::column_id::{is_a_name, ColumnId, ColumnName};
-use crate::ids::ObjectId;
-use crate::moved_cells::{FollowsCells, WithoutMissingSheets};
+use crate::ids::{ObjectId, ObjectScope};
+use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
 use crate::record::{checked_list, checked_text, choice, record, whole_number};
 use crate::repeats::first_repeat;
 use crate::style::FormatCode;
@@ -52,7 +52,7 @@ record! {
     /// A table that only Excel's data model holds, because its query loads to
     /// no sheet. Nothing here edits its rows: they stay in the kept part of the
     /// Excel file.
-    StoredTable {
+    StoredTable changed by field {
         id: ObjectId = "id",
         name: ColumnName = "name",
         row_count: StoredRowCount = "rowCount",
@@ -62,6 +62,10 @@ record! {
 }
 
 impl FollowsCells for StoredTable {
+    fn after_move(&self, _scope: &ObjectScope, _moved: &MovedCells<'_>) -> AfterMove<Self> {
+        AfterMove::Same
+    }
+
     fn without_missing_sheets(&self, _tabs: &Tabs) -> WithoutMissingSheets<Self> {
         WithoutMissingSheets::Same
     }

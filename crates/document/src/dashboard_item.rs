@@ -1,8 +1,8 @@
 //! What a dashboard sheet shows, in boxes on a grid of 12 columns.
 
 use crate::data_model::ModelColumn;
-use crate::ids::ObjectId;
-use crate::moved_cells::{FollowsCells, WithoutMissingSheets};
+use crate::ids::{ObjectId, ObjectScope};
+use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
 use crate::pivot::PivotItems;
 use crate::record::{one_of, record, Fields, Input, ObjectWriter, Record};
 use crate::short_text::ShortText;
@@ -134,7 +134,7 @@ one_of! {
 }
 
 record! {
-    DashboardItem {
+    DashboardItem changed by field {
         id: ObjectId = "id",
         grid_box: DashboardBox = "box",
         content: DashboardContent = "content",
@@ -142,6 +142,10 @@ record! {
 }
 
 impl FollowsCells for DashboardItem {
+    fn after_move(&self, _scope: &ObjectScope, _moved: &MovedCells<'_>) -> AfterMove<Self> {
+        AfterMove::Same
+    }
+
     fn without_missing_sheets(&self, _tabs: &Tabs) -> WithoutMissingSheets<Self> {
         WithoutMissingSheets::Same
     }

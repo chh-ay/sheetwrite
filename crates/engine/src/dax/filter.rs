@@ -415,16 +415,13 @@ fn apply(
     };
     let mut reached = vec![false; usize_from_u32(model.table(table).rows)];
     for row in filter_rows.iter() {
-        if let Some(slot) = model
-            .follow(&route, row)?
-            .and_then(|target| reached.get_mut(usize_from_u32(target)))
-        {
-            *slot = true;
+        if let Some(target) = model.follow(&route, row)? {
+            reached[usize_from_u32(target)] = true;
         }
     }
     let kept: Vec<u32> = rows
         .iter()
-        .filter(|row| reached.get(usize_from_u32(*row)).copied().unwrap_or(false))
+        .filter(|&row| row != BLANK_ROW && reached[usize_from_u32(row)])
         .collect();
     Ok(RowSet::listed(kept.into()))
 }

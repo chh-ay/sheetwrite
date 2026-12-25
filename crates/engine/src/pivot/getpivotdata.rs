@@ -1,4 +1,10 @@
-use super::*;
+use super::axis::{key_hash, Axis, ROOT};
+use super::cache::PivotCache;
+use super::layout::PivotLayout;
+use super::source::{field_name_ref, same_name};
+use crate::eval::analysis::grouping::key_part;
+use crate::float_text::NumberText;
+use crate::types::{FormulaError, Value};
 
 impl PivotCache {
     /// `data_field` is a value field's caption, or the source field it aggregates. The fields named
@@ -64,7 +70,7 @@ impl PivotCache {
     /// A filter that shows "(All)" or several items shows none.
     fn page_shows(&self, layout: &PivotLayout, page: usize, item: &Value) -> bool {
         let filter = &self.definition.filters[layout.pages[page]];
-        if self.page_misses.get(page).copied().unwrap_or(0) == 0 || filter.keep.len() != 1 {
+        if self.page_misses[page] == 0 || filter.keep.len() != 1 {
             return false;
         }
         same_item(&self.page_cell(layout, page, 1), item)
