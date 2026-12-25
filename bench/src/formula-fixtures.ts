@@ -3302,9 +3302,16 @@ interface HiddenRunsStore {
   setHiddenRows(sheet: number, manual: Uint32Array, filtered: Uint32Array): boolean;
 }
 
-function takes_hidden_runs(store: object): store is HiddenRunsStore {
-  return "setHiddenRows" in store && !("setRowVisibility" in store);
+/** An engine before `setFilteredRows`, which took the rows hidden by hand too. */
+interface RowVisibilityStore {
+  setRowVisibility(sheet: number, manual: Uint32Array, kept: Uint32Array): boolean;
 }
+
+const takes_hidden_runs = (store: object): store is HiddenRunsStore =>
+  "setHiddenRows" in store && !("setRowVisibility" in store);
+
+const takes_row_visibility = (store: object): store is RowVisibilityStore =>
+  "setRowVisibility" in store;
 
 /**
  * Hides every other block of `SUBTOTAL_BLOCK_ROWS` rows, as a filter would.
@@ -3325,7 +3332,11 @@ function hide_every_other_block(store: CellStore, sheet: number, count: number):
   for (let row = 0; row < count; row++) {
     if (Math.floor(row / SUBTOTAL_BLOCK_ROWS) % 2 === 0) kept.push(row);
   }
-  return store.setRowVisibility(sheet, manual, Uint32Array.from(kept));
+  if (takes_row_visibility(store)) {
+    return store.setRowVisibility(sheet, manual, Uint32Array.from(kept));
+  }
+
+  return store.setFilteredRows(sheet, Uint32Array.from(kept));
 }
 
 /**

@@ -11,6 +11,7 @@ use crate::store::edits::made_changes::tests::at;
 use crate::store::edits::whole_store::whole_store;
 use crate::store::objects::REFUSED_BY_OBJECT;
 use crate::store::CellStore;
+use crate::tests::support::freeze;
 
 const OBJECTS: &str = r#"[
     {"type":"table","sheetId":"s1","put":{"id":"t1","name":"Sales","area":"A2:B5","columns":[
@@ -102,7 +103,7 @@ fn edits_that_move_objects_are_undone_redone_and_taken_back_whole() {
         vec![shift_on("s1", LineShift::Move(across_frozen_lines))],
     ] {
         let mut store = two_tables();
-        store.set_frozen_lines(0, 9, 0);
+        freeze(&mut store, "s1", 9, 0);
         give_settings(&mut store);
         let (before, whole) = (seen(&store), whole_store(&store));
 

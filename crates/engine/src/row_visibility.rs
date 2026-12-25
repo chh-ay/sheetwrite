@@ -68,13 +68,11 @@ impl RowVisibility {
         }))
     }
 
-    /// Like [`Self::replace`], but the filter's rows come as the rows of
-    /// `0..row_count` it keeps, ascending, or `None` when no filter is on;
-    /// it hides the others. Returns `None`, and keeps the old rows, when
-    /// `manual` breaks its rule or `kept` is out of order or past the sheet.
-    pub(crate) fn replace_kept(
+    /// Replaces the rows that a filter hides by all of `0..row_count` but the
+    /// ascending `kept` ones; `None` when no filter is on. Returns `None`, and
+    /// keeps the old rows, when `kept` is out of order or past the sheet.
+    pub(crate) fn replace_filtered(
         &mut self,
-        manual: &[u32],
         kept: Option<&[u32]>,
         row_count: u32,
     ) -> Option<bool> {
@@ -82,10 +80,26 @@ impl RowVisibility {
             Some(rows) => missing_runs(rows, row_count)?,
             None => Vec::new(),
         };
-        Some(self.store(HiddenRuns {
-            manual: parse_runs(manual)?,
-            filtered,
-        }))
+        let manual = self
+            .0
+            .as_ref()
+            .map_or_else(Vec::new, |own| own.manual.clone());
+        Some(self.store(HiddenRuns { manual, filtered }))
+    }
+
+    /// Replaces the other hidden rows, which come in order as their first and last
+    /// row. Returns whether the hidden rows changed.
+    pub(crate) fn replace_manual(&mut self, runs: impl Iterator<Item = (u32, u32)>) -> bool {
+        let mut manual = Vec::new();
+        for (start, end) in runs {
+            push_merged(&mut manual, RowRun { start, end });
+        }
+
+        let filtered = self
+            .0
+            .as_ref()
+            .map_or_else(Vec::new, |own| own.filtered.clone());
+        self.store(HiddenRuns { manual, filtered })
     }
 
     /// Keeps `next`; whether the hidden rows changed.

@@ -312,6 +312,7 @@ import {
 import { endOfSets, type SetRun, setRunAt } from "./set-runs.js";
 import { type MovedRestores, NO_RESTORES, SheetObjects } from "./sheet-objects.js";
 import { SheetRegistry } from "./sheet-registry.js";
+import { type SavedRows, SheetRows, savedRows, settingsOperations } from "./sheet-rows.js";
 import { reportUnloadableSnapshot, StoreSnapshotCodec } from "./snapshot-codec.js";
 import { sortKeyArguments } from "./sort-key-arguments.js";
 import { spillHolderOperations } from "./spill-holders.js";
@@ -616,6 +617,7 @@ export class StoreDataEngine {
   private list_drafts = new ListDrafts();
   /** Sheets and engine handles, shared with the store parts and the public store. */
   readonly sheets: SheetRegistry;
+  readonly rows: SheetRows;
   private readonly objects: SheetObjects;
   private readonly styles = new StyleList(() => this.wasm);
   private readonly column_formats: ColumnFormats;
@@ -742,10 +744,16 @@ export class StoreDataEngine {
     this.sheets = new SheetRegistry(workbook);
     this.storage_options = options;
     this.wasm = new (getEngine().CellStore)();
+    this.rows = new SheetRows(
+      () => this.wasm,
+      this.sheets,
+      () => this.by_peer,
+    );
     this.objects = new SheetObjects(
       () => this.wasm,
       this.sheets,
       () => this.by_peer,
+      this.rows,
     );
     this.column_formats = new ColumnFormats(() => this.wasm, this.sheets, this.styles);
     this.filled = new FilledCells(
@@ -764,7 +772,7 @@ export class StoreDataEngine {
           ? (options.dirtyCellLimit ?? DEFAULT_PAGED_DIRTY_CELL_LIMIT)
           : null,
       );
-      this.view = new StoreViewState(this.wasm, this.sheets);
+      this.view = new StoreViewState(this.wasm, this.sheets, this.rows);
       this.window_reader = new StoreWindowReader(
         this.wasm,
         this.sheets,
@@ -800,8 +808,13 @@ export class StoreDataEngine {
         }
 
         this.sheets.bind(sheet.id, handle);
-        if ((sheet.hiddenRows?.size ?? 0) > 0 || sheet.rowGroups?.some((group) => group.collapsed))
-          this.view.queueHiddenRows(sheet.id);
+        if (!this.rows.load(sheet, savedRows(sheet))) {
+          throw store_failure(
+            "invalid-snapshot",
+            errorMessage("store-sheet-rows-invalid", `invalid row settings: ${sheet.id}`),
+            { sheet: sheet.id },
+          );
+        }
         this.column_formats.changed(sheet.id);
       }
       this.column_formats.flush();
@@ -826,7 +839,7 @@ export class StoreDataEngine {
       }
 
       // Before any formula is loaded, so SUBTOTAL computes once with the saved hidden rows.
-      this.view.flushHiddenRows();
+      this.view.flushFilteredRows();
       for (const sheet of workbook.sheets) {
         for (const table of sheet.tables ?? []) {
           if (!this.sync_table(table)) {
@@ -889,7 +902,7 @@ export class StoreDataEngine {
 
       // After the cells, because filters and sort keys read cell values.
       for (const sheet of workbook.sheets) this.view.sheetLoaded(sheet.id);
-      if (this.view.hasQueuedHiddenRows()) this.flush_hidden_rows_and_commit();
+      if (this.view.hasQueuedFilteredRows()) this.flush_hidden_rows_and_commit();
     } catch (error) {
       // A trap leaves the engine borrowed, so `free` would throw and hide the trap.
       if (!isEngineTrap(error)) this.wasm.free();
@@ -1481,7 +1494,7 @@ export class StoreDataEngine {
 
   /** A previewed formula may call SUBTOTAL, so the rows held back until one does go first. */
   private send_held_hidden_rows(): void {
-    if (this.view.hasQueuedHiddenRows()) this.view.flushHiddenRows();
+    if (this.view.hasQueuedFilteredRows()) this.view.flushFilteredRows();
   }
 
   private validation_reads_cache: StoreValidationReads | undefined;
@@ -2692,7 +2705,7 @@ export class StoreDataEngine {
 
   /** Live view of a sheet's row groups. */
   rowGroups(sheet: SheetId): readonly RowGroup[] {
-    return this.view.rowGroups(sheet);
+    return this.sheets.sheetMeta(sheet).rowGroups ?? [];
   }
 
   /**
@@ -3596,8 +3609,11 @@ export class StoreDataEngine {
             this.undo_record && isRecorded(patch)
               ? this.undo_record.finish(patch, this.workbook)
               : [];
-          const { tables, others } = this.object_restores;
-          afterApply(patch, [...tables, ...restores_around, ...others]);
+          const { tables, others, settings } = this.object_restores;
+          const of_settings = settings.flatMap((lost) =>
+            settingsOperations(lost, this.undo_record?.groupsOf(lost.sheetId) ?? []),
+          );
+          afterApply(patch, [...tables, ...restores_around, ...others, ...of_settings]);
         }
       }
 
@@ -3610,7 +3626,7 @@ export class StoreDataEngine {
       // try run only when one did. Run on every edit, they make
       // JavaScriptCore optimize one-cell edits later: the engine memory probe
       // measured a 27% slower edit median.
-      if (this.view.hasQueuedHiddenRows()) this.flush_hidden_rows_and_commit();
+      if (this.view.hasQueuedFilteredRows()) this.flush_hidden_rows_and_commit();
       else this.commit_engine_sources();
       this.keeps_spill_holders = false;
     }
@@ -3638,7 +3654,7 @@ export class StoreDataEngine {
   /** Filters and sorts the rows an undo brought back, now that their formulas are calculated. */
   private finish_undo(): void {
     this.view.finishUndo();
-    if (!this.view.hasQueuedHiddenRows()) return;
+    if (!this.view.hasQueuedFilteredRows()) return;
 
     this.flush_hidden_rows_and_commit();
     // The engine reports only this second calculation, so charts read all their cells again.
@@ -3653,7 +3669,9 @@ export class StoreDataEngine {
     if (this.row_views_stale.size === 0) return;
 
     for (const sheet of this.row_views_stale) {
-      if (this.sheets.find(sheet)) this.view.hiddenRowsChanged(sheet);
+      if (!this.sheets.find(sheet)) continue;
+      this.rows.flush(sheet);
+      this.view.hiddenRowsChanged(sheet);
     }
     this.row_views_stale.clear();
   }
@@ -3661,7 +3679,7 @@ export class StoreDataEngine {
   /** Send the queued hidden rows a formula may read, then close the mutation, even when the engine rejects the runs. */
   private flush_hidden_rows_and_commit(): void {
     try {
-      this.view.flushHiddenRowsWhenRead();
+      this.view.flushFilteredRowsWhenRead();
     } finally {
       this.commit_engine_sources();
     }
@@ -4088,16 +4106,7 @@ export class StoreDataEngine {
           return false;
         }
 
-        if (!sheet.rowHeights) sheet.rowHeights = new Map();
-        if (!sheet.hiddenRows) sheet.hiddenRows = new Set();
-        if (patch.meta?.height !== undefined) {
-          sheet.rowHeights.set(patch.row, patch.meta.height);
-        } else {
-          sheet.rowHeights.delete(patch.row);
-        }
-
-        if (patch.meta?.hidden) sheet.hiddenRows.add(patch.row);
-        else sheet.hiddenRows.delete(patch.row);
+        this.rows.setRow(patch.sheet, patch.row, patch.meta);
         this.row_views_stale.add(patch.sheet);
         return true;
       }
@@ -4538,19 +4547,23 @@ export class StoreDataEngine {
         // The protocol checked the color's format before the operation got here.
         const { tabColor: tab_color } = patch.patch;
         if (tab_color !== undefined) sheet.tabColor = tab_color ?? undefined;
-        if (patch.patch.frozenRows !== undefined) sheet.frozenRows = patch.patch.frozenRows;
-        if (patch.patch.frozenCols !== undefined) sheet.frozenCols = patch.patch.frozenCols;
-        this.objects.frozenLinesChanged(sheet);
+        if (patch.patch.rowGroups !== undefined) {
+          if (!this.rows.setGroups(patch.sheet, patch.patch.rowGroups)) return false;
+          this.view.hiddenRowsChanged(patch.sheet);
+        }
+        const { frozenRows: frozen_rows, frozenCols: frozen_cols } = patch.patch;
+        if (frozen_rows !== undefined || frozen_cols !== undefined) {
+          this.rows.setFrozen(
+            patch.sheet,
+            frozen_rows ?? sheet.frozenRows ?? 0,
+            frozen_cols ?? sheet.frozenCols ?? 0,
+          );
+        }
         if (patch.patch.conditionalFormats !== undefined) {
           patch.patch.conditionalFormats = structuredClone(patch.patch.conditionalFormats);
           sheet.conditionalFormats = patch.patch.conditionalFormats;
           preloadConditionalModules(sheet.conditionalFormats);
           this.window_reader.conditionalRulesChanged(patch.sheet);
-        }
-
-        if (patch.patch.rowGroups !== undefined) {
-          sheet.rowGroups = patch.patch.rowGroups.map((group) => ({ ...group }));
-          this.view.hiddenRowsChanged(patch.sheet);
         }
 
         const { autoFilter: auto_filter } = patch.patch;
@@ -5154,8 +5167,6 @@ export class StoreDataEngine {
       tabColor: snapshot.tabColor,
       rowCount: snapshot.rowCount,
       columns: snapshot.columns.map((column) => ({ ...column })),
-      frozenRows: snapshot.frozenRows,
-      frozenCols: snapshot.frozenCols,
       activeCell: snapshot.activeCell && { ...snapshot.activeCell },
       zoom: snapshot.zoom,
       rightToLeft: snapshot.rightToLeft,
@@ -5170,10 +5181,7 @@ export class StoreDataEngine {
       sortState: cloneJsonValue(snapshot.sortState),
       filters: cloneJsonValue(snapshot.filters),
       autoFilter: cloneJsonValue(snapshot.autoFilter),
-      rowGroups: snapshot.rowGroups?.map((group) => ({ ...group })),
       tables: structuredClone(snapshot.tables),
-      rowHeights: new Map(),
-      hiddenRows: new Set(),
     };
 
     // Charts may read sheets already present, so bounds are checked against every tab.
@@ -5271,15 +5279,22 @@ export class StoreDataEngine {
     }
 
     this.sheets.bind(snapshot.id, handle);
+    const heights = new Map<number, number>();
+    const hidden = new Set<number>();
     for (const [row, meta] of snapshot.rowMeta ?? []) {
-      if (meta.height !== undefined) sheet.rowHeights!.set(row, meta.height);
-      if (meta.hidden) sheet.hiddenRows!.add(row);
+      if (meta.height !== undefined) heights.set(row, meta.height);
+      if (meta.hidden) hidden.add(row);
     }
-
-    this.view.queueHiddenRows(snapshot.id);
     this.sheets.insertSheet(sheet, snapshot.order);
     this.column_formats.changed(snapshot.id);
-    if (!this.objects.load([sheet])) return false;
+    const saved: SavedRows = {
+      heights,
+      hidden,
+      groups: snapshot.rowGroups,
+      frozenRows: snapshot.frozenRows,
+      frozenCols: snapshot.frozenCols,
+    };
+    if (!this.rows.load(sheet, saved) || !this.objects.load([sheet])) return false;
 
     this.sync_sheet_order();
     for (const table of sheet.tables ?? []) {
@@ -5329,6 +5344,7 @@ export class StoreDataEngine {
     this.sheets.retire(sheet_id);
     this.loads.removeSheet(sheet_id);
     this.view.removeSheet(sheet_id);
+    this.rows.removeSheet(sheet_id);
     this.window_reader.removeSheet(sheet_id);
     this.sheets.removeSheetAt(index);
     this.read_moved_objects();
@@ -5376,12 +5392,10 @@ export class StoreDataEngine {
     remap: (index: number) => number | null,
     edit: { at: number; delta: number },
   ): void {
-    const meta = this.sheets.sheetMeta(sheet);
     const formulas: FormulaAxisEdit = { kind: "shift", at: edit.at, delta: edit.delta };
 
     this.read_moved_objects();
     followLines(this.workbook, { sheet, axis, remap, formulas });
-    this.objects.frozenLinesChanged(meta);
     this.refresh_named_formulas();
     this.window_reader.conditionalRulesChanged(sheet);
 
@@ -5719,7 +5733,7 @@ export class StoreDataEngine {
       this.view.cellsLoaded(sheet.id);
     }
 
-    if (this.view.hasQueuedHiddenRows()) this.flush_hidden_rows_and_commit();
+    if (this.view.hasQueuedFilteredRows()) this.flush_hidden_rows_and_commit();
   }
 
   private write_snapshot_cells(snapshot: WorkbookSnapshot): void {
@@ -5902,7 +5916,6 @@ export class StoreDataEngine {
       commit: () => {
         const previous = this.wasm;
         this.wasm = replacement;
-        for (const sheet of this.workbook.sheets) this.objects.frozenLinesChanged(sheet);
         if (this.chart_recalculation_tracked) replacement.setRecalculationTracking(true);
         this.hostFunctions?.adopt(replacement, this.sheets);
         this.view.replaceEngine(replacement);

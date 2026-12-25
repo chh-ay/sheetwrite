@@ -2,7 +2,9 @@ import { describe, expect, it } from "bun:test";
 
 import type { CellStore } from "@sheetwrite/wasm";
 
+import type { RowRun } from "../src/store/row-runs.js";
 import { SheetRegistry } from "../src/store/sheet-registry.js";
+import type { SheetRows } from "../src/store/sheet-rows.js";
 import { StoreViewState } from "../src/store/view-state.js";
 import type { Workbook } from "../src/types.js";
 
@@ -30,6 +32,8 @@ function workbook(row_count: number): Workbook {
   };
 }
 
+const rows_with = (runs: RowRun[]): SheetRows => ({ runs: () => runs }) as unknown as SheetRows;
+
 function sorted_view(
   row_count: number,
   initial_order: readonly number[],
@@ -43,7 +47,7 @@ function sorted_view(
   const wasm = {
     sortRowsMulti: () => order,
   } as unknown as CellStore;
-  const view = new StoreViewState(wasm, sheet_registry(document, [["s1", 0]]));
+  const view = new StoreViewState(wasm, sheet_registry(document, [["s1", 0]]), rows_with([]));
   view.filtersChanged("s1");
   return {
     workbook: document,
@@ -82,8 +86,16 @@ describe("StoreViewState packed inverse index", () => {
     const document = workbook(6);
     const sheet = document.sheets[0]!;
     sheet.sortKeys = [];
-    sheet.rowGroups = [{ start: 2, end: 4, collapsed: true }];
-    const view = new StoreViewState({} as CellStore, sheet_registry(document, [["s1", 0]]));
+    const collapsed: RowRun = {
+      first: 2,
+      last: 4,
+      height: undefined,
+      depth: 1,
+      hidden: true,
+      belowCollapsed: false,
+    };
+    const registry = sheet_registry(document, [["s1", 0]]);
+    const view = new StoreViewState({} as CellStore, registry, rows_with([collapsed]));
     view.hiddenRowsChanged("s1");
 
     expect(Array.from(view.order("s1") ?? [])).toEqual([0, 1, 5]);

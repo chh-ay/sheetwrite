@@ -366,7 +366,7 @@ impl CellStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tests::support::test_clock;
+    use crate::tests::support::{hide_rows, test_clock};
     use sheetwrite_document::SheetId;
 
     #[test]
@@ -481,7 +481,9 @@ mod tests {
         original.recompute_changed();
         // Row 0 is hidden by hand. The filter keeps rows 0, 1 and 3 of the
         // four, so it hides row 2.
-        assert!(original.set_row_visibility(0, &[0, 0], Some(vec![0, 1, 3])));
+        original.set_sheet_name(0, "s1", "Data");
+        hide_rows(&mut original, 0, 0, 0);
+        assert!(original.set_filtered_rows(0, Some(&[0, 1, 3])));
 
         let mut replacement =
             CellStore::read_memory_state(test_clock(), &original.export_memory_state()).unwrap();
@@ -490,8 +492,8 @@ mod tests {
         assert_eq!(replacement.get_cell(0, 0, 1).num(), 8.0);
         assert_eq!(replacement.get_cell(0, 1, 1).num(), 9.0);
 
-        assert!(replacement.set_row_visibility(0, &[], None));
-        assert_eq!(replacement.get_cell(0, 0, 1).num(), 13.0);
+        assert!(replacement.set_filtered_rows(0, None));
+        assert_eq!(replacement.get_cell(0, 0, 1).num(), 12.0);
     }
 
     #[test]

@@ -430,7 +430,8 @@ impl<'a> MovedCells<'a> {
     }
 
     /// The sheets whose cells move or are pasted over.
-    pub(crate) fn sheet_ids(&self) -> Vec<&SheetId> {
+    #[must_use]
+    pub fn sheet_ids(&self) -> Vec<&SheetId> {
         match self.movement {
             Movement::OnSheet { sheet_id, .. } | Movement::Sort { sheet_id, .. } => vec![sheet_id],
             Movement::ToOtherSheet {

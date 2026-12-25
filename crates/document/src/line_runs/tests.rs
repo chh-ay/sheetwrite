@@ -437,3 +437,49 @@ fn moved_runs_are_what_a_list_of_all_columns_is() {
 
     assert!(kept_count > 50, "{kept_count}");
 }
+
+#[test]
+fn a_row_inserted_in_a_group_is_in_it_and_an_undo_restores_the_groups_exactly() {
+    let level = |depth| RowSettings {
+        group_depth: GroupDepth::new(depth),
+        ..RowSettings::default()
+    };
+    let depths = |runs: &LineRuns<RowSettings>| {
+        (0..12)
+            .map(|row| {
+                let own = runs.get(row).and_then(|its| its.group_depth);
+                own.map_or(0, GroupDepth::get)
+            })
+            .collect::<Vec<_>>()
+    };
+    let one = |row| Lines::new(Axis::Row, row, 1).unwrap();
+    let before = LineRuns::new([
+        (rows(2, 3), level(1)),
+        (rows(4, 5), level(2)),
+        (rows(7, 8), level(1)),
+    ])
+    .unwrap();
+
+    for (at, expected) in [
+        (2, [0, 0, 0, 1, 1, 2, 2, 0, 1, 1, 0, 0]),
+        (3, [0, 0, 1, 1, 1, 2, 2, 0, 1, 1, 0, 0]),
+        (4, [0, 0, 1, 1, 1, 2, 2, 0, 1, 1, 0, 0]),
+        (5, [0, 0, 1, 1, 2, 2, 2, 0, 1, 1, 0, 0]),
+        (6, [0, 0, 1, 1, 2, 2, 0, 0, 1, 1, 0, 0]),
+    ] {
+        let mut runs = before.clone();
+        runs.shift(LineShift::Insert(one(at)));
+        assert_eq!(depths(&runs), expected, "{at}");
+        runs.shift(LineShift::Remove(one(at)));
+        assert_eq!(runs, before, "{at}");
+    }
+
+    // Without row 7 the two groups touch, and the undo has to part them again.
+    for removed in [one(6), one(3), rows(3, 7)] {
+        let mut runs = before.clone();
+        let lost = runs.shift(LineShift::Remove(removed));
+        runs.shift(LineShift::Insert(removed));
+        runs.change(&lost);
+        assert_eq!(runs, before, "{removed:?}");
+    }
+}

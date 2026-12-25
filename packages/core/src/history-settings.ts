@@ -5,6 +5,7 @@
 import { type AxisChange, indexAfterChange } from "./axis-resize.js";
 import { formulaEdit } from "./history-formulas.js";
 import { followLines, type LineEdit } from "./store/line-items.js";
+import { frozenAfterEdit, groupsAfterEdit } from "./store/sheet-rows.js";
 import type { DocumentOp, Sheet, Workbook } from "./types/document.js";
 
 export type SettingOperation = Extract<
@@ -53,19 +54,17 @@ function sheet_meta_after(operation: SheetMetaOperation, edit: LineEdit): Docume
   const { autoFilter: auto_filter, conditionalFormats: formats, rowGroups: groups } = patch;
   const { sheet } = followed(
     {
-      ...(patch.frozenRows === undefined ? {} : { frozenRows: patch.frozenRows }),
-      ...(patch.frozenCols === undefined ? {} : { frozenCols: patch.frozenCols }),
       ...(auto_filter ? { autoFilter: auto_filter } : {}),
       ...(formats ? { conditionalFormats: [...formats] } : {}),
-      ...(groups ? { rowGroups: [...groups] } : {}),
     },
     edit,
   );
 
-  if (sheet.frozenRows !== undefined) patch.frozenRows = sheet.frozenRows;
-  if (sheet.frozenCols !== undefined) patch.frozenCols = sheet.frozenCols;
+  Object.assign(patch, frozenAfterEdit(operation.sheet, patch, edit.axis, edit.formulas));
   if (sheet.conditionalFormats) patch.conditionalFormats = sheet.conditionalFormats;
-  if (sheet.rowGroups) patch.rowGroups = sheet.rowGroups;
+  if (groups?.length && edit.axis === "row") {
+    patch.rowGroups = groupsAfterEdit(operation.sheet, groups, edit.formulas);
+  }
 
   if (patch.filters) {
     patch.filters = on_moved_columns(

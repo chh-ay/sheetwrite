@@ -10,6 +10,11 @@ use crate::record::{write_list_with, Fields, Input, ObjectWriter, Record};
 /// Something that rows have, or columns. Most lines have the default.
 pub trait LineValue: Clone + Default + PartialEq + Record {
     const AXIS: Axis;
+
+    /// What lines have as soon as they are inserted between two others: a group around
+    /// both stays one group.
+    #[must_use]
+    fn between(above: &Self, below: &Self) -> Self;
 }
 
 /// What a row or a column has besides its cells.
@@ -187,7 +192,8 @@ impl<T: LineValue> LineRuns<T> {
     }
 
     /// One value for all of these lines, in any order.
-    pub(crate) fn alike(all: impl IntoIterator<Item = Lines>, value: T) -> Self {
+    #[must_use]
+    pub fn alike(all: impl IntoIterator<Item = Lines>, value: T) -> Self {
         let mut runs = Self::default();
         let number = runs.values.number_of(value);
         for lines in all {
@@ -267,11 +273,26 @@ impl<T: LineValue> LineRuns<T> {
         }
     }
 
+    /// The number of what lines have that are inserted after the line above `end_above`
+    /// and before `below`.
+    fn number_between(&mut self, end_above: u32, below: u32) -> u32 {
+        let own = |line: Option<u32>| line.and_then(|index| self.get(index)).cloned();
+        let above = own(end_above.checked_sub(1)).unwrap_or_default();
+        let next = own(Some(below)).unwrap_or_default();
+        self.values.number_of(T::between(&above, &next))
+    }
+
     /// The values where their lines are after the shift, and whether some are gone
     /// with their lines.
     pub(crate) fn after_shift(&self, shift: LineShift) -> (Self, bool) {
         let mut after = self.clone();
         let has_lost = shift.axis() == T::AXIS && !after.follow(shift).is_empty();
+        if let LineShift::Insert(lines) = shift {
+            if lines.axis() == T::AXIS {
+                let between = after.number_between(lines.first(), lines.last() + 1);
+                after.numbers.set(range(lines), between);
+            }
+        }
         (after, has_lost)
     }
 
@@ -385,6 +406,9 @@ impl<T: LineSettings> LineRuns<T> {
         let end = T::AXIS.length();
         match shift {
             LineShift::Insert(lines) => {
+                let between = self.number_between(lines.first(), lines.last() + 1);
+                self.numbers.set(range(lines), between);
+
                 // The undo's removal gives the last lines the settings of the line that
                 // is last then.
                 let last_kept = if lines.last() == end - 1 {
@@ -397,7 +421,9 @@ impl<T: LineSettings> LineRuns<T> {
             }
             LineShift::Remove(lines) => {
                 self.repeat_last_line(lines.count());
-                self.restoring(&lost, range(lines), 0)
+                // The undo's insertion gives the lines this first.
+                let between = self.number_between(lines.first(), lines.first());
+                self.restoring(&lost, range(lines), between)
             }
             LineShift::Move(_) => LineRuns::default(),
         }

@@ -93,10 +93,29 @@ macro_rules! line_settings {
 
         impl LineValue for $settings {
             const AXIS: Axis = $axis;
+
+            fn between(above: &Self, below: &Self) -> Self {
+                let around_both = above.group_depth.zip(below.group_depth);
+                Self {
+                    group_depth: around_both.map(|(one, other)| {
+                        if one.get() < other.get() { one } else { other }
+                    }),
+                    ..Self::default()
+                }
+            }
         }
 
         impl LineValue for $patch {
             const AXIS: Axis = $axis;
+
+            /// The rest of a patch doesn't reach lines that it didn't know.
+            fn between(above: &Self, below: &Self) -> Self {
+                let is_same = above.group_depth == below.group_depth;
+                Self {
+                    group_depth: above.group_depth.filter(|_| is_same),
+                    ..Self::default()
+                }
+            }
         }
 
         impl LineSettings for $settings {

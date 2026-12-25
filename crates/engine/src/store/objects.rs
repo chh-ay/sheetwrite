@@ -28,6 +28,8 @@ pub(crate) struct WorkbookObjects {
     last_move: LastMove,
     /// What an undo of the last move has to change.
     lost_settings: Vec<(SheetId, SettingsChange)>,
+    /// The sheets of the last move that had settings.
+    moved_settings: Vec<SheetId>,
     /// Where merges came or went since the last calculation. The spills there run
     /// again.
     pub(in crate::store) moved_merges: Vec<(SheetId, DirtyRect)>,
@@ -125,6 +127,22 @@ impl CellStore {
         (marked, without_formula)
     }
 
+    /// Everything that follows the document, given what undoes the change.
+    fn document_changed(&mut self, undo: &DocumentChanges) {
+        self.objects_changed(&undo.objects);
+
+        let mut sheets: Vec<_> = undo
+            .settings
+            .iter()
+            .filter(|(_, change)| matches!(change, SettingsChange::Rows(_)))
+            .filter_map(|(sheet_id, _)| self.tabs.with_id(sheet_id))
+            .collect();
+        sheets.dedup();
+        for sheet in sheets {
+            self.read_hidden_rows(sheet);
+        }
+    }
+
     fn objects_changed(&mut self, undo: &ObjectChanges) {
         self.spill_holders_changed(undo);
         self.objects.note_merges(undo);
@@ -183,7 +201,7 @@ impl CellStore {
 
         match changed {
             Ok(undo) => {
-                self.objects_changed(&undo.objects);
+                self.document_changed(&undo);
                 if !tables_among(&undo.objects).is_empty() {
                     self.recompute_all_sheets();
                 }
@@ -284,17 +302,17 @@ impl CellStore {
         packed.collect()
     }
 
-    /// How many rows and columns of a sheet are frozen. A merge can't be drawn
-    /// across their edge, so an edit that would move one there is refused.
-    pub fn set_frozen_lines(&mut self, sheet: u32, rows: u32, columns: u32) {
-        let Some(sheet_id) = self.tabs.id(SheetHandle::from_raw(sheet)) else {
-            return;
-        };
-        let frozen = SettingsChange::Frozen(FrozenPanes {
-            rows: FrozenRowCount::new(rows),
-            columns: FrozenColumnCount::new(columns),
-        });
-        self.objects.document.change_setting(sheet_id, frozen);
+    /// How many rows and columns of a sheet stay in sight.
+    #[must_use]
+    pub fn frozen_lines(&self, sheet: u32) -> [u32; 2] {
+        let sheet_id = self.tabs.id(SheetHandle::from_raw(sheet));
+        let settings = sheet_id.and_then(|id| self.objects.document.settings(id));
+        let frozen = settings.map(|own| own.frozen).unwrap_or_default();
+
+        [
+            frozen.rows.map_or(0, FrozenRowCount::get),
+            frozen.columns.map_or(0, FrozenColumnCount::get),
+        ]
     }
 
     /// What the last edit that moved cells did, as [`Self::change_objects`]
@@ -302,7 +320,12 @@ impl CellStore {
     pub fn take_moved_objects(&mut self) -> Option<String> {
         match std::mem::take(&mut self.objects.last_move) {
             LastMove::Untouched => None,
-            LastMove::Moved(moved) => (!moved.is_empty()).then(|| move_answer(&moved)),
+            LastMove::Moved(moved) => {
+                let sheets = std::mem::take(&mut self.objects.moved_settings);
+                let lost_settings = std::mem::take(&mut self.objects.lost_settings);
+                let is_untouched = moved.is_empty() && sheets.is_empty();
+                (!is_untouched).then(|| move_answer(&moved, &sheets, lost_settings))
+            }
             LastMove::Refused(error) => Some(refusal_answer(&error)),
         }
     }
@@ -341,12 +364,29 @@ impl CellStore {
 
     fn settings_follow(&mut self, sheets: [SheetHandle; 2], cells: ObjectMove<'_>) {
         let follow = |objects: &mut WorkbookObjects, moved: &MovedCells<'_>| {
-            objects.document.move_settings(moved)
+            let has_settings = |document: &Document, id: &SheetId| document.settings(id).is_some();
+            let mut sheet_ids = moved.sheet_ids();
+            let had_settings: Vec<_> = sheet_ids
+                .iter()
+                .map(|id| has_settings(&objects.document, id))
+                .collect();
+            let lost = objects.document.move_settings(moved);
+
+            let mut had = had_settings.into_iter();
+            sheet_ids
+                .retain(|id| had.next().unwrap_or_default() || has_settings(&objects.document, id));
+            objects.moved_settings = sheet_ids.into_iter().cloned().collect();
+            lost
         };
         let lost = self
             .objects
             .with_moved_cells(&self.tabs, sheets, cells, follow);
         self.objects.lost_settings = lost.unwrap_or_default();
+
+        self.read_hidden_rows(sheets[0]);
+        if sheets[1] != sheets[0] {
+            self.read_hidden_rows(sheets[1]);
+        }
     }
 
     /// Changes objects and settings together, or none of them. Returns what undoes it.
@@ -356,7 +396,7 @@ impl CellStore {
         made_by: MadeBy,
     ) -> Result<DocumentChanges, DocumentRefusal> {
         let undo = self.objects.document.change_made_by(changes, made_by)?;
-        self.objects_changed(&undo.objects);
+        self.document_changed(&undo);
         Ok(undo)
     }
 
@@ -481,12 +521,11 @@ impl WorkbookObjects {
 
     /// Returns the changes that undo what this did to objects.
     fn change_tabs(&mut self, tabs: Vec<TabChange>) -> Result<ObjectChanges, DocumentRefusal> {
-        let (_, undo) = self.document.change_tabs_and_objects(
+        let changes = DocumentChanges {
             tabs,
-            ObjectChanges::default(),
-            MadeBy::ThisPerson,
-        )?;
-        Ok(undo)
+            ..DocumentChanges::default()
+        };
+        Ok(self.document.change(changes)?.objects)
     }
 
     /// The objects for another instance of the engine, see `store/transfer.rs`.
@@ -581,6 +620,7 @@ impl WorkbookObjects {
     ) -> bool {
         self.last_move = LastMove::Untouched;
         self.lost_settings.clear();
+        self.moved_settings.clear();
         let changes = match cells {
             ObjectMove::Cut(_, objects) => objects.clone(),
             ObjectMove::Shift(_)

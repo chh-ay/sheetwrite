@@ -8,11 +8,18 @@ import type { LostFormulas } from "@sheetwrite/wasm";
 
 import { axisResize, isResizeOperation, type ResizeOperation } from "../axis-resize.js";
 import type { SheetId } from "../types/coordinates.js";
-import type { DocumentOp, NamedRangeSnapshot, Sheet, Workbook } from "../types/document.js";
+import type {
+  DocumentOp,
+  NamedRangeSnapshot,
+  RowGroup,
+  Sheet,
+  Workbook,
+} from "../types/document.js";
 import { followLines, type LineEdit, lineMove, type MoveLinesOperation } from "./line-items.js";
 import { cellBlockMove, followCells, type MoveCellsOperation } from "./move-cells.js";
 import { OBJECT_LISTS } from "./object-lists.js";
 import { deleteRemap, insertRemap } from "./ranges.js";
+import { ROW_VIEWS } from "./sheet-rows.js";
 
 /**
  * A workbook whose lists stay as they are: an edit replaces lists, never their
@@ -23,7 +30,7 @@ function keep_lists(workbook: Workbook): Workbook {
   const kept = (sheet: Sheet): Sheet => {
     const fields: Partial<Record<keyof Sheet, PropertyDescriptor>> =
       Object.getOwnPropertyDescriptors(sheet);
-    for (const name of OBJECT_LISTS) delete fields[name];
+    for (const name of [...OBJECT_LISTS, ...ROW_VIEWS]) delete fields[name];
 
     return Object.defineProperties({}, fields as PropertyDescriptorMap) as Sheet;
   };
@@ -45,23 +52,6 @@ function lost<T>(
   return (before ?? []).filter((item) => !same(item, held.get(key(item))));
 }
 
-function lost_row_meta(before: Sheet, back: Sheet): DocumentOp[] {
-  const rows = new Set([...(before.rowHeights?.keys() ?? []), ...(before.hiddenRows ?? [])]);
-  const meta = (sheet: Sheet, row: number) => ({
-    height: sheet.rowHeights?.get(row),
-    hidden: sheet.hiddenRows?.has(row) || undefined,
-  });
-
-  return [...rows]
-    .filter((row) => !same(meta(before, row), meta(back, row)))
-    .map((row) => ({
-      op: "setRowMeta",
-      sheet: before.id,
-      row,
-      meta: defined_only(meta(before, row)),
-    }));
-}
-
 /** `value` without its undefined members, which an operation cannot carry. */
 function defined_only<T extends object>(value: T): T {
   return Object.fromEntries(
@@ -80,9 +70,6 @@ function lost_sheet_meta(before: Sheet, back: Sheet, undoing: LineEdit | null): 
     conditionalFormats: same(before.conditionalFormats, back.conditionalFormats)
       ? undefined
       : before.conditionalFormats,
-    rowGroups: same(before.rowGroups, back.rowGroups) ? undefined : before.rowGroups,
-    frozenRows: before.frozenRows === back.frozenRows ? undefined : before.frozenRows,
-    frozenCols: before.frozenCols === back.frozenCols ? undefined : before.frozenCols,
   });
 
   return Object.keys(patch).length > 0 ? [{ op: "setSheetMeta", sheet: before.id, patch }] : [];
@@ -94,7 +81,6 @@ function lost_in_sheet(before: Sheet, back: Sheet, undoing: LineEdit | null): Do
   const by_id = (item: { id: string }) => item.id;
 
   return [
-    ...lost_row_meta(before, back),
     ...lost_sheet_meta(before, back, undoing),
     ...lost(before.validationRules, back.validationRules, by_id).map((rule): DocumentOp => ({
       op: "setValidationRule",
@@ -202,8 +188,16 @@ export class UndoRecord {
   private readonly before: Workbook;
   private readonly formulas: DocumentOp[] = [];
 
+  private readonly groups: ReadonlyMap<SheetId, readonly RowGroup[]>;
+
   constructor(workbook: Workbook) {
     this.before = keep_lists(workbook);
+    this.groups = new Map(workbook.sheets.map((sheet) => [sheet.id, sheet.rowGroups ?? []]));
+  }
+
+  /** The groups of rows from before the edit. */
+  groupsOf(sheet: SheetId): readonly RowGroup[] {
+    return this.groups.get(sheet) ?? [];
   }
 
   /** `sheets` gives the sheet of each engine handle; a removed sheet has none. */

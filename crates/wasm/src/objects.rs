@@ -76,13 +76,11 @@ impl CellStore {
         self.0.row_runs(sheet, first, last)
     }
 
-    /// How many rows and columns of a sheet are frozen. A merge can't be drawn
-    /// across their edge, so an edit that would move one there is refused.
-    #[wasm_bindgen(js_name = setFrozenLines)]
-    pub fn set_frozen_lines(&mut self, sheet: u32, rows: u32, columns: u32) {
-        self.0
-            .store_for_old_calls()
-            .set_frozen_lines(sheet, rows, columns);
+    /// How many rows and columns of a sheet stay in sight.
+    #[wasm_bindgen(js_name = frozenLines)]
+    #[must_use]
+    pub fn frozen_lines(&self, sheet: u32) -> Vec<u32> {
+        self.0.frozen_lines(sheet).into()
     }
 
     /// What the last edit that moved cells did, as `changeObjects` answers, with

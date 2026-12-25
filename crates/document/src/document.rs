@@ -278,10 +278,8 @@ impl Document {
         })
     }
 
-    /// [`Self::change`] for a host that still holds the settings of sheets
-    /// itself. Their code is much of the WebAssembly module, so only callers that
-    /// need it should reach it.
-    pub fn change_tabs_and_objects(
+    /// The part of [`Self::change`] without settings.
+    pub(crate) fn change_tabs_and_objects(
         &mut self,
         tabs: Vec<TabChange>,
         objects: ObjectChanges,

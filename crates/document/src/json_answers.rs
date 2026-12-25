@@ -54,21 +54,31 @@ impl Document {
 #[must_use]
 pub fn change_answer(undo: &DocumentChanges) -> String {
     let mut out = "{".to_owned();
-    write_changed_places(&mut out, &undo.objects, &[], &undo.settings);
+    let sheets = undo.settings.iter().map(|(sheet_id, _)| sheet_id);
+    write_changed_places(&mut out, &undo.objects, &[], sheets.collect());
     write_changes(&mut out, "undo", undo);
     out.push('}');
     out
 }
 
-/// As [`change_answer`], for objects that moved with their cells. `undo` is what
-/// is left to do after moving the cells back, and `afterMovingBack` holds the same
-/// objects as they are then.
+/// As [`change_answer`], for objects and settings that moved with their cells. `undo` is
+/// what is left to do after moving the cells back, and `afterMovingBack` holds the same
+/// objects as they are then. `sheets` are those whose settings moved.
 #[must_use]
-pub fn move_answer(moved: &MovedObjects) -> String {
+pub fn move_answer(
+    moved: &MovedObjects,
+    sheets: &[SheetId],
+    lost_settings: Vec<(SheetId, SettingsChange)>,
+) -> String {
     let mut out = "{".to_owned();
     let shifted = moved.shifted.as_ref().map_or(&[][..], |all| &all.lists);
-    write_changed_places(&mut out, &moved.previous, shifted, &[]);
-    write_changes(&mut out, "undo", &moved.not_restored_by_moving_back);
+    write_changed_places(&mut out, &moved.previous, shifted, sheets.iter().collect());
+
+    let undo = DocumentChanges {
+        settings: lost_settings,
+        ..moved.not_restored_by_moving_back.clone().into()
+    };
+    write_changes(&mut out, "undo", &undo);
     write_changes(&mut out, "afterMovingBack", &moved.after_moving_back);
     out.push('}');
     out
@@ -87,7 +97,7 @@ fn write_changed_places(
     out: &mut String,
     changed: &ObjectChanges,
     shifted: &[(ObjectScope, ObjectType)],
-    settings: &[(SheetId, SettingsChange)],
+    mut sheets_with_settings: Vec<&SheetId>,
 ) {
     let mut places: Vec<_> = changed
         .iter()
@@ -108,9 +118,8 @@ fn write_changed_places(
         }
     }
 
-    let mut sheet_ids: Vec<_> = settings.iter().map(|(sheet_id, _)| sheet_id).collect();
-    sheet_ids.sort_unstable();
-    sheet_ids.dedup();
+    sheets_with_settings.sort_unstable();
+    sheets_with_settings.dedup();
 
     out.push_str("\"changed\":");
     let of_objects = places.into_iter().map(|(scope, object_type, is_shifted)| {
@@ -120,7 +129,7 @@ fn write_changed_places(
         };
         (object_type.word(), sheet_id, is_shifted)
     });
-    let of_settings = sheet_ids
+    let of_settings = sheets_with_settings
         .into_iter()
         .map(|id| ("settings", Some(id), false));
     write_list_with(

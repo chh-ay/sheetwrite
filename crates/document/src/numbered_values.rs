@@ -38,8 +38,17 @@ impl<T> NumberedValues<T> {
     }
 }
 
-impl<T: Record> NumberedValues<T> {
+/// With up to this many values, comparing with each is quicker than writing one as text.
+const FEW_VALUES: usize = 8;
+
+impl<T: Record + PartialEq> NumberedValues<T> {
     pub(crate) fn number_of(&mut self, value: T) -> u32 {
+        if self.listed.len() <= FEW_VALUES {
+            if let Some(place) = self.listed.iter().position(|known| *known == value) {
+                return u32_from_usize(place + 1);
+            }
+        }
+
         let text = to_json(&value);
         if let Some(known) = self.numbers.get(text.as_str()) {
             return *known;

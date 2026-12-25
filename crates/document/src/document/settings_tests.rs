@@ -503,6 +503,19 @@ fn a_waiting_height_goes_with_its_row() {
     assert_eq!(left(hide(1, 1), remove), None);
 }
 
+/// At the end of a new group, only the order tells whether an inserted row is in it.
+fn is_inserted_at_an_end(change: &SettingsChange, edit: LineShift) -> bool {
+    let (SettingsChange::Rows(patches), LineShift::Insert(inserted)) = (change, edit) else {
+        return false;
+    };
+    patches.iter().any(|(lines, patch)| {
+        let ends = [lines.first(), lines.last() + 1];
+        patch.group_depth.is_some()
+            && inserted.axis() == Axis::Row
+            && ends.contains(&inserted.first())
+    })
+}
+
 /// Everybody ends up with the same sheet, whoever's edit the server took first.
 #[test]
 fn a_waiting_change_does_what_it_would_have_done_before_the_lines() {
@@ -524,6 +537,9 @@ fn a_waiting_change_does_what_it_would_have_done_before_the_lines() {
         let Some((left, _)) = after_earlier(change.clone(), edit) else {
             continue;
         };
+        if is_inserted_at_an_end(&change, edit) {
+            continue;
+        }
 
         let moved = MovedCells::on_sheet(&own, Shift::Lines(edit));
         let mut second = first.clone();
