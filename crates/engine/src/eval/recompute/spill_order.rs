@@ -66,7 +66,9 @@ impl CellStore {
 
         let mut first_time = in_order.into_iter().map(|(_, id)| id);
         loop {
-            let again = results.spill_pass().queue.pop();
+            let queue = &mut results.spill_pass().queue;
+            let first = (0..queue.len()).min_by_key(|&at| self.key_of(queue[at]));
+            let again = first.map(|at| queue.swap_remove(at));
             let Some(id) = again.or_else(|| first_time.next()) else {
                 break;
             };
@@ -283,12 +285,7 @@ impl CellStore {
             let reach = &mut results.spill_pass().spills.reach;
             let mut expected: Vec<_> = reach.all_meeting(area).collect();
             // They were added in the order in which the pass met them.
-            sort_by_key96(&mut expected, |&spill| {
-                let cell = self.formula_slots.location(spill);
-                cell.map_or_else(Default::default, |at| {
-                    key96(at.sheet.raw(), at.row, at.column)
-                })
-            });
+            sort_by_key96(&mut expected, |&spill| self.key_of(spill));
             before
                 .possible
                 .extend(expected.into_iter().filter(|&spill| {
@@ -333,7 +330,8 @@ impl CellStore {
             self.take_back(id, affected, results);
         }
 
-        sort_by_key96(&mut changed, |&(_, owner)| owner.index() as u128);
+        // By cell. The number of a formula depends on when it was typed.
+        sort_by_key96(&mut changed, |&(_, owner)| self.key_of(owner));
         let mut may_change = Vec::new();
         for of_owner in changed.chunk_by(|left, right| left.1 == right.1) {
             let owner = of_owner[0].1;
@@ -454,6 +452,12 @@ impl CellStore {
         (results.has(id) || !affected.contains(id))
             && !results.visiting.contains(id)
             && !results.spill_pass().looping.contains(id)
+    }
+
+    /// Sorts formulas by their cells.
+    fn key_of(&self, id: FormulaId) -> u128 {
+        let cell = self.formula_slots.location(id);
+        cell.map_or(0, |at| key96(at.sheet.raw(), at.row, at.column))
     }
 
     /// Has `id` run again.

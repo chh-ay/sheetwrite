@@ -283,7 +283,7 @@ fn enter(store: &mut CellStore, sheet: u32, typed: &[TypedCell]) {
 /// Loops through spills whose size follows from the loop.
 #[test]
 fn loops_through_spills_end_and_show_the_same_however_they_are_typed() {
-    let sheets: [&[TypedCell]; 6] = [
+    let sheets: [&[TypedCell]; 11] = [
         &[(3, 0, "=OFFSET(B1,0,0,COUNT(A4:B5)+1,1)")],
         &[
             (4, 2, "=E7:F10*2"),
@@ -315,23 +315,61 @@ fn loops_through_spills_end_and_show_the_same_however_they_are_typed() {
             (6, 2, "=SEQUENCE(3,1,N(H5))"),
             (5, 7, "=H1+1"),
         ],
+        &[
+            (6, 4, "=SUMIFS(A1:A5,B1:B5,\">1\")"),
+            (2, 0, "=UNIQUE(A6:B9)"),
+            (8, 0, "=OFFSET(D5,0,0,COUNT(D5:E7),1)"),
+        ],
+        &[
+            (3, 2, "=FILTER(C4:C6,{1;1;0;1;1;0})"),
+            (2, 4, "=SEQUENCE(COUNT(B7:C9))"),
+            (4, 2, "=SEQUENCE(1+COUNTIF(E3:E7,\">2\"))"),
+            (7, 1, "=SUM(B3:C7)"),
+            (4, 3, "=UNIQUE(G13:H14)"),
+        ],
+        &[
+            (1, 3, "=FILTER(A3:A5,{1;1;0;1;1;0})"),
+            (7, 0, "=INDIRECT(\"E\"&COUNT(A2:A5))"),
+            (5, 4, "=IFERROR(A8/E2,0)"),
+            (2, 0, "=SORT(C1:D5)"),
+            (0, 5, "=OFFSET(D5,0,1,2,1)"),
+        ],
+        &[
+            (6, 3, "=SORT(E3:F5)"),
+            (1, 4, "=SEQUENCE(COUNT(E7:F9))"),
+            (3, 3, "=E7:F9*2"),
+            (7, 5, "=OFFSET(D3,COUNT(C4:C8),0)"),
+        ],
+        &[
+            (0, 0, "=SEQUENCE(3)+B1*0+D1"),
+            (0, 1, "=A2"),
+            (0, 3, "=IF(A2>5,C1,B1)"),
+        ],
     ];
 
-    for formulas in sheets {
-        let [at_once, one_by_one] = [true, false].map(|is_at_once| {
-            let mut store = CellStore::new();
-            let sheet = store.add_sheet(8, 14);
-            assert!(store.set_iterative_calculation(true, 60, 0.0001));
-            let count = if is_at_once { formulas.len() } else { 1 };
-            for typed in formulas.chunks(count) {
-                enter(&mut store, sheet, typed);
-            }
+    let ways = sheets
+        .iter()
+        .flat_map(|sheet| [(sheet, false), (sheet, true)]);
+    for (formulas, iterates) in ways {
+        let backwards: Vec<TypedCell> = formulas.iter().rev().copied().collect();
+        let [at_once, one_by_one, last_first] =
+            [(*formulas, formulas.len()), (*formulas, 1), (&backwards, 1)].map(|(typed, count)| {
+                let mut store = CellStore::new();
+                let sheet = store.add_sheet(8, 14);
+                assert!(store.set_iterative_calculation(iterates, 60, 0.0001));
+                for cells in typed.chunks(count) {
+                    enter(&mut store, sheet, cells);
+                }
 
-            let cells = (0..14).flat_map(|row| (0..8).map(move |column| (row, column)));
-            let values = cells.map(|(row, column)| shown(&store, sheet, row, column));
-            values.collect::<Vec<_>>()
-        });
-        assert_eq!(at_once, one_by_one, "{formulas:?}");
+                let cells = (0..14).flat_map(|row| (0..8).map(move |column| (row, column)));
+                let values = cells.map(|(row, column)| shown(&store, sheet, row, column));
+                (values.collect::<Vec<_>>(), store.circular_references())
+            });
+        assert_eq!(at_once, one_by_one, "{iterates}, {formulas:?}");
+        // While they iterate, a few loops still depend on what was typed first.
+        if !iterates {
+            assert_eq!(at_once, last_first, "last first, {formulas:?}");
+        }
     }
 }
 

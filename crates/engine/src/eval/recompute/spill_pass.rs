@@ -34,12 +34,15 @@ pub(crate) struct SpillPass {
     /// The spills that changed cells after a formula may have read them.
     pub(super) late: FormulaMap<Vec<LateSpill>>,
 
-    pub(super) chosen: ChosenReads,
+    pub(in crate::eval) chosen: ChosenReads,
     choosers: Choosers,
     /// Where the random numbers of a formula start. It draws the same ones
     /// each time it runs in a pass, or a size drawn anew would never settle.
     seeds: FormulaMap<u64>,
 
+    /// Formulas that get their result while a loop that reads them is open. Should one
+    /// lead back into it, it isn't waited for again.
+    pub(super) finishing: FormulaBits,
     /// Spills in a loop that started again from empty cells.
     pub(super) restarted: FormulaBits,
     /// All cells that a spill in a loop wanted.

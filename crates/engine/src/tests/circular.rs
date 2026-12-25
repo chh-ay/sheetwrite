@@ -157,6 +157,30 @@ fn a_spill_over_its_own_cell_is_a_loop_before_it_is_blocked() {
     }
 }
 
+/// D1 never reads B1, which is in the loop, so it is no member of it.
+#[test]
+fn only_real_reads_put_a_formula_into_a_loop_through_a_spill() {
+    for formula in [
+        "=C1",
+        "=INDEX(B1:C1,1,2)",
+        "=IF(C1=7,C1,B1)",
+        "=CHOOSE(2,B1,C1)",
+    ] {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(5, 5);
+        store.set_formula(sheet, 0, 0, "=SEQUENCE(3)+B1*0+D1", 0);
+        store.set_formula(sheet, 0, 1, "=A2", 0);
+        store.set_number(sheet, 0, 2, 7.0, 0);
+        store.set_formula(sheet, 0, 3, formula, 0);
+        store.commit_sources();
+        assert_eq!(
+            shown(&store, sheet, &["B1", "D1"]),
+            "B1=0 D1=7",
+            "{formula}"
+        );
+    }
+}
+
 /// E12 counts itself. D23 reads that loop through C12 and F12, although C13 alone
 /// already matches.
 #[test]

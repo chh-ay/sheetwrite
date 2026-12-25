@@ -17,6 +17,15 @@ use crate::types::{cell_key, AbsCellKey, CellRange, EvalResult, Value};
 
 const PLACEHOLDER: EvalResult = Value::Number(0.0);
 
+/// What the formulas of a loop read of each other at first.
+#[derive(Clone, Copy)]
+pub(super) enum LoopStart {
+    /// Formulas read as 0, and the cells of spills as empty.
+    Empty,
+    /// What they showed before the pass. Excel iterates on from there.
+    Shown,
+}
+
 struct Unfinished {
     id: FormulaId,
     /// Runs again once the formulas above it are finished.
@@ -60,6 +69,8 @@ pub(crate) struct UnfinishedFormulas {
     /// Where the loop starts on the stack that the running formula closes through
     /// the cells of a spill.
     spill_loop: Option<usize>,
+    /// Set while a run only finds out what the formula reads without a result.
+    search: Option<LoopStart>,
     /// Whether the running formula read one that shows a loop, so it shows it too.
     pub(super) met_loop: bool,
     /// What the running formula asked the host, in this run and the ones
@@ -73,9 +84,14 @@ impl UnfinishedFormulas {
     #[inline]
     pub(super) const fn is_run_complete(&self) -> bool {
         self.missing.is_empty()
+            && self.search.is_none()
             && self.missing_filler.is_none()
             && self.refuted_guess.is_none()
             && self.spill_loop.is_none()
+    }
+
+    pub(super) const fn start_search(&mut self, start: LoopStart) {
+        self.search = Some(start);
     }
 
     #[inline]
@@ -235,6 +251,10 @@ impl CellStore {
             return false;
         };
 
+        if unfinished.search.is_some() {
+            unfinished.missing.insert(spill);
+            return true;
+        }
         // A spill gives up its old cells itself when it reads them.
         if unfinished
             .stack
@@ -277,6 +297,13 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
     ) -> EvalResult {
         let results = &mut *pass.results;
+        if let Some(start) = results.unfinished.search {
+            results.unfinished.missing.insert(id);
+            return match start {
+                LoopStart::Empty => PLACEHOLDER,
+                LoopStart::Shown => self.shown_before(id, results),
+            };
+        }
         if self.circular.is_iterating()
             && results.pulled(id).is_some()
             && results.unfinished.is_run_complete()
@@ -359,26 +386,16 @@ impl CellStore {
             .filter(|entry| entry.is_started)
             .collect();
 
-        let writes = |reader: FormulaId, read: FormulaId| {
-            let entry = self.formula_slots.get(reader);
-            let cell = self.formula_slots.location(read);
-            entry.zip(cell).is_some_and(|(formula, at)| {
-                formula.reads.cells.contains(&at)
-                    || formula.reads.ranges.iter().any(|range| range.contains(at))
-            })
-        };
-        let is_spill = |formula: FormulaId| self.pending_anchor(formula, results).is_some();
-
-        // While a loop iterates, its arrays can change their size in each sweep, and
-        // a single value can become one.
-        let needs_spill = if self.circular.is_iterating() {
-            chain.iter().any(|entry| is_spill(entry.id))
-        } else {
-            let read = chain[1..].iter().map(|entry| entry.id).chain([id]);
-            let mut links = chain.iter().zip(read);
-            links.any(|(entry, read)| is_spill(read) && !writes(entry.id, read))
-        };
-        needs_spill.then_some(start)
+        let is_iterating = self.circular.is_iterating();
+        // While a loop iterates, a single value can become an array.
+        let mut spills = chain.iter().map(|entry| {
+            if is_iterating {
+                self.pending_anchor(entry.id, results).is_some()
+            } else {
+                self.has_array(entry.id, results)
+            }
+        });
+        spills.any(|is_spill| is_spill).then_some(start)
     }
 
     /// Puts the reader of `cell`, which has a result, into the loop that `cell`

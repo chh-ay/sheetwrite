@@ -37,6 +37,7 @@ mod lift;
 mod lookup;
 #[cfg(test)]
 mod lookup_rule_tests;
+mod loop_members;
 mod math;
 pub(crate) mod matrix;
 mod near_zero;

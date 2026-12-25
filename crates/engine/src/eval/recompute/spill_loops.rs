@@ -7,9 +7,9 @@
 //! again with that 0. Spills that form a loop on their own show 0 themselves.
 
 use super::spill_order::cells_of;
-use crate::eval::dependency::{circular_components, Counts, SpillEdges};
-use crate::eval::rectangles::Rectangles;
+use crate::eval::unfinished::LoopStart;
 use crate::eval::*;
+use crate::formula_slots::FormulaBits;
 use crate::store::circular::SpillLoop;
 use crate::types::CellKey;
 
@@ -94,16 +94,14 @@ impl CellStore {
         self.formula_ids(&cells).collect()
     }
 
-    /// Every formula of the pass on the loop that `chain` closes.
+    /// Every formula of the pass on the loop that `chain` closes. Written references
+    /// only say who can't have a result yet, because it may rest on the loop.
     fn whole_loop(
-        &self,
+        &mut self,
         chain: &[FormulaId],
-        affected: &FormulaWork,
-        spill_pass: &mut SpillPass,
+        affected: &mut FormulaWork,
+        results: &mut FormulaResults,
     ) -> Vec<FormulaId> {
-        let Some(index) = self.graph.index() else {
-            return chain.to_vec();
-        };
         let mut open = FormulaWork::default();
         open.extend(chain.iter().copied());
         let mut from = 0;
@@ -114,6 +112,7 @@ impl CellStore {
                 .into_iter()
                 .flat_map(cells_of)
                 .collect();
+            let spill_pass = results.spill_pass();
             let readers = self.readers_of(&cells, spill_pass);
             let is_open = |reader: &FormulaId| {
                 affected.contains(*reader) && !spill_pass.looping.contains(*reader)
@@ -121,26 +120,62 @@ impl CellStore {
             open.extend(readers.into_iter().filter(is_open));
         }
 
-        let nodes: Vec<FormulaId> = open.ids().collect();
-        let filled = nodes
-            .iter()
-            .filter_map(|&id| Some((self.held_cells(id)?, id)));
-        let edges = SpillEdges {
-            reach: &Rectangles::new(filled.collect()),
-            chosen: &spill_pass.chosen,
-            counts: Counts::ProvenOfOthers,
+        let has_array = chain.iter().any(|&id| self.has_array(id, results));
+        let start = if self.circular.is_iterating() && !has_array {
+            LoopStart::Shown
+        } else {
+            LoopStart::Empty
         };
-        let components =
-            circular_components(&self.formula_slots, index, &nodes, &nodes, Some(edges));
-        let mut found = FormulaWork::default();
-        for (members, is_loop) in components.iter() {
-            let ids: Vec<FormulaId> = self.formula_ids(members).collect();
-            if is_loop && ids.iter().any(|id| chain.contains(id)) {
-                found.extend(ids);
+        for id in open.ids() {
+            if matches!(start, LoopStart::Shown) {
+                self.shown_before(id, results);
+            }
+            if results.has(id) {
+                self.take_back(id, affected, results);
             }
         }
-        found.extend(chain.iter().copied());
+
+        let mut found = FormulaWork::default();
+        let mut tried = FormulaBits::default();
+        loop {
+            let search = self.loops_from(chain, start, affected, results);
+            let of_chain = |members: &&Vec<FormulaId>| members.iter().any(|id| chain.contains(id));
+            let members = search.loops.iter().filter(of_chain).flatten().copied();
+            found.clear();
+            found.extend(chain.iter().copied().chain(members));
+
+            // Their results can have a member read something else. One that turns out to
+            // lead back gets none, and counts as 0 like the members.
+            let finishing = &results.spill_pass().finishing;
+            let mut outside = search.met;
+            outside
+                .retain(|&id| !found.contains(id) && !finishing.contains(id) && tried.insert(id));
+            if outside.is_empty() {
+                break;
+            }
+            for id in outside {
+                if !results.has(id) {
+                    results.spill_pass().finishing.insert(id);
+                    self.finish_first(id, affected, results);
+                    results.spill_pass().finishing.remove(id);
+                }
+            }
+        }
         self.in_rows(&found)
+    }
+
+    /// Gives the formula `id` its result while a loop that it isn't in is open.
+    fn finish_first(
+        &mut self,
+        id: FormulaId,
+        affected: &mut FormulaWork,
+        results: &mut FormulaResults,
+    ) {
+        if self.pending_anchor(id, results).is_some() {
+            self.run_spill(id, affected, results);
+        } else {
+            self.evaluate_one(id, affected, results);
+        }
     }
 
     /// Ends the loop that `chain` closes through the cells of a spill.
@@ -151,14 +186,10 @@ impl CellStore {
         affected: &mut FormulaWork,
         results: &mut FormulaResults,
     ) {
-        let open = self.open_loop(chain, affected, results);
+        let formulas = self.whole_loop(chain, affected, results);
+        let mut open = self.joined_loop(formulas, results);
         affected.extend(open.formulas.iter().copied());
         let spill_pass = results.spill_pass();
-        // They still wait for the spills outside the loop.
-        for &id in &open.formulas {
-            let late = spill_pass.late.get_or_insert(id, Vec::new());
-            late.retain(|known| !open.formulas.contains(&known.spill));
-        }
         let mut came_back = true;
         for &id in &open.spills {
             if let Some(area) = self.result_cells(id) {
@@ -172,7 +203,7 @@ impl CellStore {
         let is_alone = open.has_array && open.spills.len() == open.formulas.len();
         let limits = self.circular.limits();
         if let Some(swept) = limits.filter(|_| came_back && !is_alone) {
-            if !self.iterate_spill_loop(&open, swept, affected, results) {
+            if !self.iterate_spill_loop(&mut open, swept, affected, results) {
                 return;
             }
         } else {
@@ -204,22 +235,26 @@ impl CellStore {
         }
     }
 
-    fn open_loop(
+    /// The loop that `formulas` form. While loops iterate, with those that one of them
+    /// was in before.
+    fn joined_loop(
         &mut self,
-        chain: &[FormulaId],
-        affected: &FormulaWork,
+        mut formulas: Vec<FormulaId>,
         results: &mut FormulaResults,
     ) -> OpenLoop {
-        let mut formulas = self.whole_loop(chain, affected, results.spill_pass());
         if self.circular.is_iterating() {
             formulas = self.join_loops(formulas, results);
         }
-        let all = &results.spill_pass().spills.ids;
-        let spills: Vec<_> = formulas
-            .iter()
-            .copied()
-            .filter(|&id| all.contains(id))
-            .collect();
+
+        let spill_pass = results.spill_pass();
+        // They still wait for the spills outside the loop.
+        for &id in &formulas {
+            let late = spill_pass.late.get_or_insert(id, Vec::new());
+            late.retain(|known| !formulas.contains(&known.spill));
+        }
+        let all = &spill_pass.spills.ids;
+        let spills = formulas.iter().copied().filter(|&id| all.contains(id));
+        let spills: Vec<_> = spills.collect();
         let has_array = spills.iter().any(|&id| self.has_array(id, results));
         OpenLoop {
             formulas,
@@ -322,35 +357,45 @@ impl CellStore {
     /// without it.
     fn iterate_spill_loop(
         &mut self,
-        open: &OpenLoop,
+        open: &mut OpenLoop,
         limits: IterationLimits,
         affected: &mut FormulaWork,
         results: &mut FormulaResults,
     ) -> bool {
-        for &id in &open.formulas {
-            results.unsettle(id);
-            let start = if !open.has_array {
-                self.shown_before(id, results)
-            } else if open.spills.contains(&id) {
-                self.empty_spill(id, results.spill_pass());
-                Value::Blank
-            } else {
-                Value::Number(0.0)
-            };
-            results.spill_pass().looping.insert(id);
-            self.settle_result(id, start, results);
-        }
+        loop {
+            for &id in &open.formulas {
+                results.unsettle(id);
+                let start = if !open.has_array {
+                    self.shown_before(id, results)
+                } else if open.spills.contains(&id) {
+                    self.empty_spill(id, results.spill_pass());
+                    Value::Blank
+                } else {
+                    Value::Number(0.0)
+                };
+                results.spill_pass().looping.insert(id);
+                self.settle_result(id, start, results);
+            }
 
-        // Excel makes as many sweeps for a loop with a spill, but goes on from what
-        // typing its formulas had shown. This one starts from empty cells, one sweep
-        // before that.
-        let locations = open
-            .formulas
-            .iter()
-            .map(|&id| self.formula_slots.location(id));
-        let members: Vec<AbsCellKey> = locations.flatten().collect();
-        let sweeps = limits.max_iterations() + u32::from(open.has_array);
-        self.sweep_loop(members, sweeps, affected, results);
+            // Excel makes as many sweeps for a loop with a spill, but goes on from what
+            // typing its formulas had shown. This one starts from empty cells, one sweep
+            // before that.
+            let locations = open
+                .formulas
+                .iter()
+                .map(|&id| self.formula_slots.location(id));
+            let members: Vec<AbsCellKey> = locations.flatten().collect();
+            let sweeps = limits.max_iterations() + u32::from(open.has_array);
+            let count = members.len();
+            let swept = self.sweep_loop(members, sweeps, affected, results);
+            if swept.len() == count || !results.unfinished.is_run_complete() {
+                break;
+            }
+            // What a formula reads can change with the values. One that joins has the
+            // loop start over with all of them.
+            let formulas = self.formula_ids(&swept).collect();
+            *open = self.joined_loop(formulas, results);
+        }
         let is_settled = results.unfinished.is_run_complete();
         for &id in &open.formulas {
             self.note_result_change(id, results.spill_pass());
@@ -363,7 +408,11 @@ impl CellStore {
     }
 
     /// What `id` showed before the pass.
-    fn shown_before(&self, id: FormulaId, results: &mut FormulaResults) -> Value {
+    pub(in crate::eval) fn shown_before(
+        &self,
+        id: FormulaId,
+        results: &mut FormulaResults,
+    ) -> Value {
         let location = self.formula_slots.location(id);
         let shown = location.map(|cell| self.starting_value(cell));
         let start = results.spill_pass().starts.get_or_insert(id, shown);

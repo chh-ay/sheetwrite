@@ -136,7 +136,11 @@ impl CellStore {
 
     /// Evaluates the anchor's formula, and keeps what it read through OFFSET and
     /// INDIRECT.
-    fn eval_anchor_formula(&self, anchor: PendingAnchor, pass: &mut EvalPass<'_>) -> SpillResult {
+    pub(in crate::eval) fn eval_anchor_formula(
+        &self,
+        anchor: PendingAnchor,
+        pass: &mut EvalPass<'_>,
+    ) -> SpillResult {
         let PendingAnchor {
             id,
             key,
@@ -166,10 +170,10 @@ impl CellStore {
         // The formula read a cell on a loop. As in Excel, that comes before cells
         // that block the spill.
         let circular = Value::Error(FormulaError::Circular);
-        let matrix = result?;
         if met_loop && !self.circular.is_iterating() {
             return Err(FormulaError::Circular);
         }
+        let matrix = result?;
         if matrix.cells().has_errors() {
             let mut refuse_loop = |value: Value| {
                 let is_right = value != circular;

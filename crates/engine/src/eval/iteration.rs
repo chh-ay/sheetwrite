@@ -395,10 +395,11 @@ impl CellStore {
         cells.iter().filter_map(|&cell| self.formula_id(cell))
     }
 
-    /// Sweeps a loop, which holds the values it starts from, until no member
-    /// moves by more than the maximum change, `sweeps` times at most. Each
-    /// member's new value is written before the next member reads it, so a sweep
-    /// costs one evaluation per member.
+    /// Sweeps a loop, which holds the values it starts from, until no member moves by
+    /// more than the maximum change, `sweeps` times at most. Each member's new value
+    /// is written before the next member reads it, so a sweep costs one evaluation per
+    /// member. It stops when another formula turns out to be in the loop, and returns
+    /// all members.
     #[inline(never)]
     pub(super) fn sweep_loop(
         &mut self,
@@ -406,7 +407,7 @@ impl CellStore {
         sweeps: u32,
         affected: &mut FormulaWork,
         results: &mut FormulaResults,
-    ) {
+    ) -> Vec<AbsCellKey> {
         BACK_EDGES.with(|state| {
             if let Some(edges) = state.borrow_mut().as_mut() {
                 edges.active = Some(ActiveComponent {
@@ -423,8 +424,7 @@ impl CellStore {
                 converged &= self.sweep_member(key, affected, results);
                 !results.unfinished.is_run_complete()
             });
-            converged &= !take_joined_members(&mut members);
-            if converged || is_void {
+            if converged || is_void || take_joined_members(&mut members) {
                 break;
             }
         }
@@ -433,6 +433,7 @@ impl CellStore {
                 edges.active = None;
             }
         });
+        members
     }
 
     /// Evaluates `key` once in a sweep and settles its new value. Whether it
