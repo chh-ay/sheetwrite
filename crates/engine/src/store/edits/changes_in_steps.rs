@@ -251,7 +251,7 @@ impl ChangesInSteps<'_> {
             return Ok(None);
         }
 
-        let marks = self.calculated_store().marks_of_own_edit();
+        let marks = self.calculated_store().marks_of_own_edit()?;
         let added = marks.map(|changes| Change::Document(changes.into()));
         self.all_or_none(|steps| steps.make_parts(added.as_slice(), MadeBy::ThisPerson))?;
         Ok(added)

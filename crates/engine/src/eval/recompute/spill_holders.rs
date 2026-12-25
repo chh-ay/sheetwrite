@@ -38,7 +38,7 @@ fn need_later_holders(data: &SheetData, blocked: SpillRange, needed: &mut Formul
 
 /// What is missing so that everyone sees the same spills.
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum SpillHolderChange {
+pub enum SpillHolderChange {
     Mark(AbsCellKey),
     RemoveMark(AbsCellKey),
 }
@@ -68,18 +68,10 @@ impl CellStore {
         self.sheets.iter().all(|data| data.cells.is_fully_loaded())
     }
 
-    /// The marks that the last own edit has to set or remove so that everyone sees
-    /// its spills, four numbers each: sheet, row, column, and 1 to set it or 0.
-    pub fn take_spill_holder_changes(&mut self) -> Option<Vec<u32>> {
-        let changes = std::mem::take(&mut self.spill_holder_changes);
-        let numbers = changes.iter().flat_map(|&change| {
-            let (cell, is_set) = match change {
-                SpillHolderChange::Mark(cell) => (cell, 1),
-                SpillHolderChange::RemoveMark(cell) => (cell, 0),
-            };
-            [cell.sheet.raw(), cell.row, cell.column, is_set]
-        });
-        (!changes.is_empty()).then(|| numbers.collect())
+    /// What the last own edit has to change so that everyone sees its spills.
+    #[must_use]
+    pub fn take_spill_holder_changes(&mut self) -> Vec<SpillHolderChange> {
+        std::mem::take(&mut self.spill_holder_changes)
     }
 
     /// A spill needs a mark when it holds cells that an earlier one wants.
