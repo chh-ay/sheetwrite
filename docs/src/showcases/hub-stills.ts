@@ -1,9 +1,7 @@
 /*
  * The pictures of the showcases' sheets that the showcase hub shows: each
- * showcase as it opens, its sheet alone and whole.
- * figures/capture-hub-stills.ts writes them, in the site's two themes. A framework
- * workbench is a page of its own with no sheet-alone form, so its picture is
- * its demo as it opens.
+ * showcase as it opens, its sheet or its app alone and whole.
+ * figures/capture-hub-stills.ts writes them, in the site's two themes.
  */
 import type { SiteTheme } from "@docs/lib/design-tokens.js";
 
@@ -16,15 +14,15 @@ export const HUB_STILL_SIZE = { width: 960, height: 640 } as const;
 /** Pictures are captured at twice their CSS size, so they stay sharp on a dense screen. */
 export const HUB_STILL_SCALE = 2;
 
-/** What each framework workbench's picture shows, by its row's owner. */
-const WORKBENCH_STILLS: Readonly<Partial<Record<CapabilityOwnerId, string>>> = {
+/** What each framework's picture shows, by its row's owner. */
+const STACK_STILLS: Readonly<Partial<Record<CapabilityOwnerId, string>>> = {
   react:
-    "The React showcase as it opens: Pipeline analytics, with market and segment filters over a grid of 100,000 sales accounts.",
-  vue: "The Vue showcase as it opens: a purchase order review, acting as the reviewer, over a grid of purchase orders with a formula total column.",
+    "The React showcase as it opens: a bar for each city's revenue, over a sheet of customers.",
+  vue: "The Vue showcase as it opens: a square for everybody who works in each half hour of a café's Monday, over the sheet of their shifts.",
   svelte:
-    "The Svelte showcase as it opens: a dispatch grid of field tickets, online with no edits waiting, and a colleague's cursor in the sheet.",
+    "The Svelte showcase as it opens: what is left of the month's money, over a shopping list with a check box in each row.",
   vanilla:
-    "The plain TypeScript showcase as it opens: an editable revenue pipeline grid of 100,000 rows, with a button that destroys the grid.",
+    "The plain TypeScript showcase as it opens: the sum to pay, over an invoice's items and prices.",
 };
 
 /** A row's picture's name: its address without the slashes, so a tab of a page has its own. */
@@ -36,7 +34,7 @@ export function hubStillKey(href: string): string {
 export function hubStillAlt(row: IndexedCapability): string {
   return row.href.startsWith("/showcases/")
     ? `The ${row.name} showcase's sheet as it opens.`
-    : (WORKBENCH_STILLS[row.owner] ?? `The ${row.name} showcase as it opens.`);
+    : (STACK_STILLS[row.owner] ?? `The ${row.name} showcase as it opens.`);
 }
 
 /** A row's picture in one theme. */

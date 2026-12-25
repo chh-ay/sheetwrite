@@ -540,9 +540,9 @@ a {
   white-space: nowrap;
 }
 
-/* On a narrower window a heading breaks before the table scrolls. */
+/* On a narrower window a cell breaks before the table scrolls. */
 @media (max-width: 64rem) {
-  .sw-prose .sw-table-frame th.sw-cell-short {
+  .sw-prose .sw-table-frame :is(.sw-cell-short, .sw-code-token) {
     white-space: normal;
   }
 }

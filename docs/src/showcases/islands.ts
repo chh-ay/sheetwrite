@@ -185,27 +185,6 @@ export const SHOWCASE_ISLANDS = {
     source: "src/showcases/stack/StackApp.tsx",
     load: () => import("./stack/StackApp.js").then(({ StackApp }) => with_props(StackApp)),
   },
-  "workbench-vanilla": {
-    source: "src/showcases/frameworks/vanilla/VanillaWorkbench.tsx",
-    load: () =>
-      import("./frameworks/vanilla/VanillaWorkbench.js").then(({ VanillaWorkbench }) =>
-        with_props(VanillaWorkbench),
-      ),
-  },
-  "workbench-vue": {
-    source: "src/showcases/frameworks/FrameworkMount.tsx",
-    load: () =>
-      import("./frameworks/FrameworkMount.js").then(({ VueWorkbenchIsland }) =>
-        with_props(VueWorkbenchIsland),
-      ),
-  },
-  "workbench-svelte": {
-    source: "src/showcases/frameworks/FrameworkMount.tsx",
-    load: () =>
-      import("./frameworks/FrameworkMount.js").then(({ SvelteWorkbenchIsland }) =>
-        with_props(SvelteWorkbenchIsland),
-      ),
-  },
 } as const satisfies Readonly<Record<string, ShowcaseIsland>>;
 
 /** The showcase pages' islands; islands/Island.tsx adds these names to every island name. */

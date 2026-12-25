@@ -14,6 +14,7 @@ test("a name in code breaks between its words, never inside one", () => {
   expect(codeWords("XMLHttpRequest")).toEqual(["XML", "Http", "Request"]);
   expect(codeWords("grid.setViewSort(keys)")).toEqual(["grid.", "set", "View", "Sort(", "keys)"]);
   expect(codeWords("@sheetwrite/xlsx/register")).toEqual(["@sheetwrite/", "xlsx/", "register"]);
+  expect(codeWords("=PV(0.05,12,-1,000)")).toEqual(["=PV(0.05,", "12,", "-1,000)"]);
 });
 
 test("numbers, single words and capitals stay whole", () => {

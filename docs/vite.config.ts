@@ -48,7 +48,7 @@ const SHOWCASE_PAGES = [
     "queries",
     "version-history",
   ].map((id) => `/showcases/${id}/`),
-  // The framework workbenches (src/routes/{vanilla,react,vue,svelte}.tsx).
+  // The framework pages (src/routes/{vanilla,react,vue,svelte}.tsx).
   ...["vanilla", "react", "vue", "svelte"].map((framework) => `/${framework}/`),
 ];
 
@@ -57,7 +57,7 @@ const SHOWCASE_PAGES = [
  * /svelte/ pages demonstrate @sheetwrite/react and @sheetwrite/svelte, so their
  * workbenches stay written in React and Svelte: these files compile as React
  * (never as Solid), `.svelte` files compile with Svelte, and each runtime loads
- * only in its page's island (src/showcases/frameworks/FrameworkMount.tsx).
+ * only in its page's island (src/showcases/stack/StackApp.tsx).
  */
 export const REACT_WORKBENCH_FILES = [
   "showcases/stack/react/Revenue.tsx",

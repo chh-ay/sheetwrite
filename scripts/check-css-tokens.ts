@@ -102,7 +102,6 @@ export const DOCS_ROOT: StyleRoot = {
       "styles/home/colors.css",
       "styles/home/scenes.css",
       "styles/home/sheet.css",
-      "styles/showcase-capability-hero.css",
       "styles/showcase-workbook.css",
       "styles/showcase.css",
       "styles/showcases/demo-video.css",
@@ -116,10 +115,6 @@ export const DOCS_ROOT: StyleRoot = {
       "styles/showcases/proof-cards.css",
       "styles/showcases/proofs.css",
       "styles/site/figures.css",
-      "styles/svelte-workbench.css",
-      "styles/vanilla-workbench.css",
-      "styles/vue-workbench.css",
-      "styles/workbench-stage.css",
     ].map((file) => ({ file, owner: DOCS_ART })),
     ...[
       "styles/content/update.css",

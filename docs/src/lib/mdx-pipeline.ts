@@ -342,7 +342,8 @@ function stack_on_phones(table: HastNode): boolean {
       ),
     ),
   );
-  const fits = widest.reduce((sum, length) => sum + length, 0) <= phone_row_characters(labels.length);
+  const fits =
+    widest.reduce((sum, length) => sum + length, 0) <= phone_row_characters(labels.length);
   if (labels.length < 2 || labels.length > MOST_STACKED_COLUMNS) return false;
   if (labels.length > 2 && fits) return false;
   for (const row of body) {

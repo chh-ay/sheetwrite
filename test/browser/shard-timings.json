@@ -1,5 +1,4 @@
 {
-  "[chromium-engine-dpr2] › vanilla-workbench.spec.ts": 2.5,
   "[chromium] › autofilter.spec.ts": 6.1,
   "[chromium] › calculated-columns-fixture.spec.ts": 2.4,
   "[chromium] › chart-look.spec.ts": 22.9,
@@ -27,7 +26,7 @@
   "[chromium] › pivot-dropdowns.spec.ts": 1.3,
   "[chromium] › pivot-interactions.spec.ts": 3.8,
   "[chromium] › primitives.spec.ts": 1.5,
-  "[chromium] › react-stack.spec.ts": 2.1,
+  "[chromium] › showcase-stack.spec.ts": 2.1,
   "[chromium] › ribbon-labels.spec.ts": 111.7,
   "[chromium] › shadow-root.spec.ts": 0.6,
   "[chromium] › sheet-right-to-left.spec.ts": 4.4,
@@ -53,12 +52,9 @@
   "[chromium] › split-panes.spec.ts": 7,
   "[chromium] › status-beside-tabs.spec.ts": 11.3,
   "[chromium] › stored-tables-fixture.spec.ts": 2.1,
-  "[chromium] › svelte-workbench.spec.ts": 1.3,
   "[chromium] › tab-icon-alignment.spec.ts": 4.9,
   "[chromium] › time-intelligence-fixture.spec.ts": 0.6,
   "[chromium] › touch-targets.spec.ts": 34.2,
-  "[chromium] › vanilla-workbench.spec.ts": 4.6,
-  "[chromium] › vue-workbench.spec.ts": 4.8,
   "[chromium] › worksheet-slicers.spec.ts": 9.2,
   "[chromium] › xlsx-loss-confirm.spec.ts": 0.9,
   "[firefox] › autofilter.spec.ts": 1,
@@ -88,9 +84,6 @@
   "[firefox] › tab-icon-alignment.spec.ts": 14.1,
   "[firefox] › time-intelligence-fixture.spec.ts": 1.2,
   "[firefox] › touch-targets.spec.ts": 5.6,
-  "[firefox] › vanilla-workbench.spec.ts": 18.3,
-  "[firefox] › vue-workbench.spec.ts": 4.9,
-  "[webkit-engine-dpr2] › vanilla-workbench.spec.ts": 4.9,
   "[webkit] › autofilter.spec.ts": 5.3,
   "[webkit] › calculated-columns-fixture.spec.ts": 4.5,
   "[webkit] › control-fit.spec.ts": 13.4,
@@ -117,7 +110,5 @@
   "[webkit] › showcase-spreadsheet.spec.ts": 60.4,
   "[webkit] › tab-icon-alignment.spec.ts": 26.2,
   "[webkit] › time-intelligence-fixture.spec.ts": 1.5,
-  "[webkit] › touch-targets.spec.ts": 7.3,
-  "[webkit] › vanilla-workbench.spec.ts": 6.3,
-  "[webkit] › vue-workbench.spec.ts": 8.3
+  "[webkit] › touch-targets.spec.ts": 7.3
 }

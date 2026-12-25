@@ -641,6 +641,7 @@
 
 .sw-prose .size-history__table th,
 .sw-prose .size-history__table td {
+  overflow-wrap: anywhere;
   border: 0;
   border-top: 1px solid var(--sw-border);
   padding: var(--sw-space-2) var(--sw-space-2);

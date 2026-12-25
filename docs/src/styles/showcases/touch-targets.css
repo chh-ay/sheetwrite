@@ -51,11 +51,4 @@
     width: var(--sw-target-coarse);
     height: var(--sw-target-coarse);
   }
-
-  :is(.sw-showcase, .sw-showcase-page)
-    :is(.sw-vw-proofs a, .sw-rwb-workflow__link, .sw-rwb-workflow__import) {
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--sw-target-coarse);
-  }
 }

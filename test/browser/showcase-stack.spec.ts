@@ -1,0 +1,114 @@
+import type { Page } from "@playwright/test";
+
+import { customers } from "../../docs/src/showcases/stack/react/customers.js";
+import { expect, test } from "./fixtures.js";
+
+// "Does it fit our stack?": in each app, the sheet and what stands over it are one.
+
+const dollars = (amount: number) => `$${amount.toLocaleString("en-US")}`;
+const berlin = customers.filter(({ city }) => city === "Berlin");
+const revenue = berlin.reduce((sum, customer) => sum + customer.revenue, 0);
+
+async function open(page: Page, path: string): Promise<{ right: number; top: number }> {
+  await page.goto(path);
+  // The app's number over the sheet, once the sheet has its data.
+  await expect(page.locator(".sw-stack__app :is(strong, b)").first()).toHaveText(/[1-9]/, {
+    timeout: 30_000,
+  });
+  const sheet = await page.locator(".sw-stack__app main").boundingBox();
+  if (sheet === null) throw new Error("The sheet has no box");
+  return { right: sheet.x + sheet.width, top: sheet.y };
+}
+
+test("React: a bar filters the sheet, and a number in the sheet moves its bar @portability", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const sheet = await open(page, "/react/");
+  const bar = page.getByRole("button", { name: /Berlin/ });
+  await expect(bar).toContainText(dollars(revenue));
+  await bar.click();
+  await expect(bar).toHaveAttribute("aria-pressed", "true");
+
+  // With Berlin alone in view, the first row is Berlin's first customer.
+  await page.mouse.click(sheet.right - 100, sheet.top + 54);
+  await page.keyboard.type("90000");
+  await page.keyboard.press("Enter");
+  await expect(bar).toContainText(dollars(revenue - (berlin[0]?.revenue ?? 0) + 90_000));
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(bar).toContainText(dollars(revenue));
+
+  await bar.click();
+  await expect(bar).toHaveAttribute("aria-pressed", "false");
+});
+
+test("Vue: a press fills a whole gap in one step, and a day can be filled up @portability", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, "/vue/");
+  const empty = page.getByText(/places? (is|are) empty/);
+  await expect(empty).toHaveText("8 places are empty");
+
+  // The barista's gap is three half hours; the keyboard reaches it, and undo takes all three back.
+  const evening = page.getByRole("button", { name: "Add: Barista, 18:00 to 19:30" });
+  await expect(evening).toHaveCount(3);
+  await evening.first().press("Enter");
+  await expect(empty).toHaveText("5 places are empty");
+  await expect(evening).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(empty).toHaveText("8 places are empty");
+
+  const gaps = page.getByRole("button", { name: /^Add: / });
+  while ((await gaps.count()) > 0) {
+    const before = await empty.textContent();
+    await gaps.first().click();
+    await expect(empty).not.toHaveText(before ?? "");
+  }
+  await expect(empty).toHaveText("0 places are empty");
+});
+
+test("Vue: on a phone, a finger beside a small gap fills the nearest one", async ({ browser }) => {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+  });
+  const page = await context.newPage();
+  await open(page, "/vue/");
+  const kitchen = page.getByRole("button", { name: "Add: Kitchen, 8:30 to 9:00" });
+  const box = await kitchen.boundingBox();
+  if (box === null) throw new Error("The gap has no box");
+  expect(box.width).toBeLessThan(20);
+  await page.touchscreen.tap(box.x - 12, box.y + box.height / 2);
+  await expect(kitchen).toHaveCount(0);
+  await expect(page.getByText("7 places are empty")).toBeVisible();
+  await context.close();
+});
+
+// One margin on both sides, and columns as wide as the sheet: also after the window changes.
+test("the framework pages keep their edges at every width @portability", async ({ page }) => {
+  for (const path of ["/react/", "/vue/", "/svelte/", "/vanilla/"]) {
+    await open(page, path);
+    for (const width of [2560, 1728, 1280, 820, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect
+        .poll(
+          () =>
+            page.evaluate(() => {
+              const sheet = document.querySelector(".sw-stack__app > main");
+              const scroller = document.querySelector(".sheetwrite-scroller");
+              if (sheet === null || scroller === null) return null;
+              const { left, right } = sheet.getBoundingClientRect();
+              const margins = [left, document.documentElement.clientWidth - right].map(Math.round);
+              const title = document.querySelector("h1")?.getBoundingClientRect().left ?? 0;
+              return {
+                isEven: margins[0] === margins[1] && Math.round(title) === margins[0],
+                sideways: scroller.scrollWidth - scroller.clientWidth,
+              };
+            }),
+          { message: `${path} at ${width} px` },
+        )
+        .toEqual({ isEven: true, sideways: 0 });
+    }
+  }
+});

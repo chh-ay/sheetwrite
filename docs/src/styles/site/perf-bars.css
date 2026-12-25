@@ -575,6 +575,16 @@
   white-space: normal;
 }
 
+/* On a narrower window a cell breaks before the table scrolls. */
+@media (max-width: 64rem) {
+  .sw-prose .perf-bars__table :is(td, thead th, tbody th),
+  .perf-bars__table :is(td, thead th, tbody th) {
+    min-width: 0;
+    padding-inline: var(--sw-space-2);
+    white-space: normal;
+  }
+}
+
 .sw-prose .perf-bars__table tbody th,
 .perf-bars__table tbody th {
   color: var(--sw-fg-strong);

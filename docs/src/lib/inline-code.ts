@@ -11,10 +11,11 @@ export const SHORT_CODE_CLASS = "sw-code-token";
  * The places where a name in code may break over lines: between the words of
  * a camelCase or PascalCase name (`Storage|Error`, `XML|Http`), and after a
  * dot, slash, underscore, hyphen, opening parenthesis, comma or bar that a
- * name follows. Never inside a word or a number.
+ * name follows. A formula also breaks after the comma or semicolon before a
+ * number (`PV(0.05,|12`). Never inside a word or a number (`1,000`).
  */
 const CODE_WORD_BREAK =
-  /(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|(?<=[./_(,|-])(?=[A-Za-z$"'[{])/;
+  /(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|(?<=[./_(,|-])(?=[A-Za-z$"'[{])|(?<=;)(?=\S)|(?<=,)(?=[-\d])(?!\d{3}(?!\d))/;
 
 /** `text` cut at the places where a name in code may break; the parts join back to `text`. */
 export function codeWords(text: string): string[] {

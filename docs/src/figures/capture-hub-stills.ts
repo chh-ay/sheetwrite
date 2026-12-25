@@ -1,10 +1,8 @@
 /**
  * Captures the pictures of the showcases' sheets that the showcase hub shows
  * (showcases/hub-stills.ts): each row's page of a local docs build, as it
- * opens, in a window the size of the hub's frame. A showcase is captured in
- * its embedded form (its sheet alone, zoomed to show whole); a framework
- * workbench has none, so it is captured with its demo alone, edge to edge.
- * Writes docs/public/figures/hub/<row>-<theme>.avif, in the light and the
+ * opens, in a window the size of the hub's frame and in its embedded form: its
+ * sheet or its app alone. Writes docs/public/figures/hub/<row>-<theme>.avif, in the light and the
  * dark theme.
  *
  *   bun run build && (cd docs && bun run build)     the packages and the site
@@ -46,18 +44,6 @@ const SETTLE_MS = 2_500;
 const SERVER_TIMEOUT_MS = 15_000;
 const SERVER_POLL_MS = 100;
 
-/**
- * A workbench's demo alone, edge to edge: what a showcase's `?embed` form
- * does (showcase-layout.css), for pages that have none.
- */
-const DEMO_ALONE_CSS = `
-  :root { scrollbar-width: none; }
-  body { padding-bottom: 0 !important; }
-  .sw-site-frame, .sw-sheet-tabs, .sw-showcase-page > :not(.sw-showcase-page__stage) { display: none !important; }
-  .sw-showcase-page { width: auto !important; max-width: none !important; margin: 0 !important; padding: 0 !important; }
-  .sw-showcase-page__stage { margin: 0 !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; }
-`;
-
 async function free_port(): Promise<number> {
   const probe = createServer();
   const listening = Promise.withResolvers<void>();
@@ -87,16 +73,6 @@ async function wait_for_server(origin: string): Promise<void> {
   );
 }
 
-/** Whether a page has an embedded form: every showcase, and the React page. */
-const embeds = (href: string): boolean => href.startsWith("/showcases/") || href === "/react/";
-
-/** A row's address as the picture is taken of it: a showcase embedded, a workbench as it is. */
-function capture_address(origin: string, href: string): URL {
-  const address = new URL(href, origin);
-  if (embeds(href)) address.searchParams.set("embed", "1");
-  return address;
-}
-
 async function capture(
   browser: Browser,
   origin: string,
@@ -114,18 +90,8 @@ async function capture(
   try {
     await page.clock.setFixedTime(CAPTURE_TIME);
     await page.addInitScript((saved) => localStorage.setItem("sheetwrite-theme", saved), theme);
-    const address = capture_address(origin, href);
-    if (!embeds(href)) {
-      // The demo-alone styles are in the page's HTML, so its first layout is the one captured.
-      await page.route(address.href, async (route) => {
-        const response = await route.fetch();
-        const html = (await response.text()).replace(
-          "</head>",
-          `<style>${DEMO_ALONE_CSS}</style></head>`,
-        );
-        await route.fulfill({ response, body: html });
-      });
-    }
+    const address = new URL(href, origin);
+    address.searchParams.set("embed", "1");
     // A page that throws fails the capture at once, with its error.
     const failed = Promise.withResolvers<never>();
     page.once("pageerror", failed.reject);

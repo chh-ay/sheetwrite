@@ -88,16 +88,16 @@ export interface Capability {
 export const CAPABILITY_OWNERS: readonly CapabilityOwner[] = [
   {
     id: "vanilla",
-    label: "Vanilla workbench",
+    label: "Plain TypeScript",
     href: "/vanilla/",
     routeFile: "docs/src/routes/vanilla.tsx",
     responsibility:
-      "Lowest-level engine and host boundary: explicit lifecycle, renderer selection, Worker fallback, workbook operations, framework-free integration.",
+      "An invoice in plain TypeScript: a changed quantity changes the sum over the sheet.",
     kind: "framework",
   },
   {
     id: "react",
-    label: "React workbench",
+    label: "React",
     href: "/react/",
     routeFile: "docs/src/routes/react.tsx",
     responsibility:
@@ -106,20 +106,20 @@ export const CAPABILITY_OWNERS: readonly CapabilityOwner[] = [
   },
   {
     id: "vue",
-    label: "Vue workbench",
+    label: "Vue",
     href: "/vue/",
     routeFile: "docs/src/routes/vue.tsx",
     responsibility:
-      "Composed business workflow: validation, protection, notes and metadata, workbook and sheet operations, host persistence state, explicit props and events.",
+      "A café's week in Vue: the picture of who works when, and the sheet it is drawn from, change together.",
     kind: "framework",
   },
   {
     id: "svelte",
-    label: "Svelte workbench",
+    label: "Svelte",
     href: "/svelte/",
     routeFile: "docs/src/routes/svelte.tsx",
     responsibility:
-      "Offline and collaborative product: durable pending work, connectivity and activity state, reconnect drain, persistence across remount.",
+      "A shopping list in Svelte: the rows ticked in the sheet are added up in the app.",
     kind: "framework",
   },
   {
@@ -270,13 +270,15 @@ export const CAPABILITY_OWNERS: readonly CapabilityOwner[] = [
   },
 ];
 
-const ENGINE_SCENARIO = "docs/src/showcases/scenarios/engine.ts";
 const FORMULAS_SCENARIO = "docs/src/showcases/scenarios/formulas.ts";
 const SPREADSHEET_SCENARIO = "docs/src/showcases/scenarios/spreadsheet.ts";
 const SORT_SCENARIO = "docs/src/showcases/scenarios/sort.ts";
 const CUSTOMERS = "docs/src/showcases/stack/react/customers.ts";
-const BUSINESS_SCENARIO = "docs/src/showcases/scenarios/business.ts";
-const OFFLINE_SCENARIO = "docs/src/showcases/scenarios/offline.ts";
+const CAFE = "docs/src/showcases/stack/vue/cafe.ts";
+const SHOPPING = "docs/src/showcases/stack/svelte/shopping.ts";
+const INVOICE = "docs/src/showcases/stack/vanilla/items.ts";
+const GRID_FIXTURE = "docs/src/test-fixtures/grid/GridFixture.tsx";
+const DATA_TOOLS_SCENARIO = "docs/src/showcases/scenarios/data-tools.ts";
 const INTEROP_SCENARIO = "docs/src/showcases/scenarios/interoperability.ts";
 const SCALE_SCENARIO = "docs/src/showcases/scenarios/scale.ts";
 const DATABASE_PROTOCOL = "docs/src/showcases/showcase-database.ts";
@@ -284,12 +286,11 @@ const COLLABORATION_PROTOCOL = "docs/src/showcases/collaboration-protocol.ts";
 const ANALYSIS_SCENARIO = "docs/src/showcases/scenarios/analysis.ts";
 const ORDERS_STORY = "docs/src/showcases/scenarios/orders-story.ts";
 
-const VANILLA_SPEC = "test/browser/vanilla-workbench.spec.ts";
-const REACT_SPEC = "test/browser/react-stack.spec.ts";
+const STACK_SPEC = "test/browser/showcase-stack.spec.ts";
+const GRID_SPEC = "test/browser/grid.spec.ts";
+const DATA_TOOLS_SPEC = "test/browser/showcase-data-tools.spec.ts";
 const SPREADSHEET_SPEC = "test/browser/showcase-spreadsheet.spec.ts";
 const SORT_SPEC = "test/browser/showcase-sort.spec.ts";
-const VUE_SPEC = "test/browser/vue-workbench.spec.ts";
-const SVELTE_SPEC = "test/browser/svelte-workbench.spec.ts";
 const INTEROP_SPEC = "test/browser/showcase-interoperability.spec.ts";
 const PERFORMANCE_SPEC = "test/browser/showcase-performance.spec.ts";
 const FORMULAS_SPEC = "test/browser/showcase-formulas.spec.ts";
@@ -314,29 +315,28 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
         owner: "react",
         reason: "A React drawing follows each edited cell, and writes cells itself.",
       },
-      { owner: "vue", reason: "Business workflow edits run through validation and protection." },
-      { owner: "svelte", reason: "Offline edits queue durably before they sync." },
+      { owner: "vue", reason: "The picture of the day follows each edited shift." },
     ],
     interaction:
       "Double-click or press F2, type a value or formula, Enter commits, Escape cancels.",
     scope: "browser",
     accessibility:
       "Formula bar and name box are labeled inputs; the full edit path works keyboard-only.",
-    testPath: VANILLA_SPEC,
-    sharedModules: [ENGINE_SCENARIO],
+    testPath: STACK_SPEC,
+    sharedModules: [INVOICE],
     boundary: HOST_CHROME_BOUNDARY,
   },
   {
     id: "editing.selection",
     title: "Selection & navigation",
     area: "editing",
-    primary: "vanilla",
+    primary: "spreadsheet",
     interaction:
       "Arrow and Shift+Arrow keyboard range selection, pointer drag, and name-box address jumps.",
     scope: "browser",
     accessibility: "Name box reflects the active address and is keyboard reachable at all times.",
-    testPath: VANILLA_SPEC,
-    sharedModules: [ENGINE_SCENARIO],
+    testPath: SPREADSHEET_SPEC,
+    sharedModules: [SPREADSHEET_SCENARIO],
     boundary: HOST_CHROME_BOUNDARY,
   },
   {
@@ -391,25 +391,25 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     id: "workbook.sheet-operations",
     title: "Workbook & sheet operations",
     area: "editing",
-    primary: "vue",
+    primary: "spreadsheet",
     interaction: "Add, rename, and switch sheets from the tab strip; cross-sheet state survives.",
     scope: "browser",
     accessibility: "Sheet tabs are focusable controls with accessible names.",
-    testPath: VUE_SPEC,
-    sharedModules: [BUSINESS_SCENARIO],
+    testPath: GRID_SPEC,
+    sharedModules: [GRID_FIXTURE],
     boundary: HOST_CHROME_BOUNDARY,
   },
   {
     id: "workbook.host-operations",
     title: "Programmatic workbook operations",
     area: "editing",
-    primary: "vanilla",
+    primary: "vue",
     interaction:
-      "Host buttons drive core-API document operations (insert rows/columns, structural edits).",
+      "Press a gap in the day's picture: the app writes the whole shift, as one step to undo.",
     scope: "browser",
     accessibility: "Host controls are real buttons with accessible names, not canvas hotspots.",
-    testPath: VANILLA_SPEC,
-    sharedModules: [ENGINE_SCENARIO],
+    testPath: STACK_SPEC,
+    sharedModules: [CAFE],
     boundary: "The host owns when and why operations fire; the engine owns applying them.",
   },
 
@@ -581,25 +581,24 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     id: "data.validation-rules",
     title: "Data validation",
     area: "workflow",
-    primary: "vue",
-    interaction:
-      "Enter an off-list status (rejected) and an out-of-bounds quantity (warned) at the mutation barrier.",
+    primary: "data-tools",
+    interaction: "Type a value that a rule refuses, and one that it only warns about.",
     scope: "browser",
     accessibility: "Validation outcomes surface as visible, readable text near the edit.",
-    testPath: VUE_SPEC,
-    sharedModules: [BUSINESS_SCENARIO],
+    testPath: DATA_TOOLS_SPEC,
+    sharedModules: [DATA_TOOLS_SCENARIO],
     boundary: "Rules are client UX policy. Server-side enforcement is host-owned.",
   },
   {
     id: "data.protection",
     title: "Protected ranges",
     area: "workflow",
-    primary: "vue",
-    interaction: "Edit a computed total; the host protection resolver denies the local mutation.",
+    primary: "data-tools",
+    interaction: "Edit a locked cell; the app's own check refuses the edit.",
     scope: "browser",
     accessibility: "Denied edits produce visible feedback rather than silent failure.",
-    testPath: VUE_SPEC,
-    sharedModules: [BUSINESS_SCENARIO],
+    testPath: DATA_TOOLS_SPEC,
+    sharedModules: [DATA_TOOLS_SCENARIO],
     boundary: "Protection is client UX policy, never server authorization. That is host-owned.",
   },
   {
@@ -746,24 +745,24 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     id: "annotations.notes",
     title: "Cell notes",
     area: "workflow",
-    primary: "vue",
+    primary: "spreadsheet",
     interaction: "Open, read, and edit plain-text notes anchored to cells.",
     scope: "browser",
     accessibility: "Notes render as text content reachable from the anchored cell.",
-    testPath: VUE_SPEC,
-    sharedModules: [BUSINESS_SCENARIO],
+    testPath: SPREADSHEET_SPEC,
+    sharedModules: [SPREADSHEET_SCENARIO],
     boundary: "Discussion threads and mentions live outside the document model (host-owned).",
   },
   {
     id: "annotations.metadata",
     title: "Row & column metadata",
     area: "workflow",
-    primary: "vue",
+    primary: "data-tools",
     interaction: "Row height and visibility metadata applied through document operations persists.",
     scope: "browser",
     accessibility: "Metadata changes never remove content from the accessible document.",
-    testPath: VUE_SPEC,
-    sharedModules: [BUSINESS_SCENARIO],
+    testPath: DATA_TOOLS_SPEC,
+    sharedModules: [DATA_TOOLS_SCENARIO],
     boundary: "Arbitrary host metadata belongs in host storage keyed by document position.",
   },
   {
@@ -771,9 +770,6 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     title: "Cell styles & number formats",
     area: "workflow",
     primary: "formatting",
-    secondary: [
-      { owner: "vue", reason: "Supplier workflow uses currency and conditional styles." },
-    ],
     interaction:
       "Change live budget styles and mixed number formats, then export and re-import XLSX to compare their fidelity.",
     scope: "browser",
@@ -786,13 +782,12 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     id: "formatting.merges",
     title: "Merged cells",
     area: "workflow",
-    primary: "vue",
-    interaction:
-      "The Suppliers banner renders one merged region; covered cells defer to the anchor.",
+    primary: "spreadsheet",
+    interaction: "Merge cells from the ribbon; covered cells defer to the anchor.",
     scope: "browser",
     accessibility: "Merged content reads from its anchor cell through the name box.",
-    testPath: VUE_SPEC,
-    sharedModules: [BUSINESS_SCENARIO],
+    testPath: SPREADSHEET_SPEC,
+    sharedModules: [SPREADSHEET_SCENARIO],
     boundary: "Merges are rectangular regions; L-shaped or overlapping merges are unsupported.",
   },
   {
@@ -800,11 +795,11 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     title: "Frozen panes",
     area: "workflow",
     primary: "vue",
-    interaction: "Leading columns/rows stay pinned while the body scrolls.",
+    interaction: "The guests and each role's need stay in view while the people scroll.",
     scope: "browser",
     accessibility: "Frozen regions remain part of the same keyboard navigation space.",
-    testPath: VUE_SPEC,
-    sharedModules: [BUSINESS_SCENARIO],
+    testPath: STACK_SPEC,
+    sharedModules: [CAFE],
     boundary: "Only leading rows/columns freeze; arbitrary interior panes are unsupported.",
   },
 
@@ -812,12 +807,12 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     id: "scale.dense-datasource",
     title: "Dense in-memory datasource",
     area: "scale",
-    primary: "vanilla",
-    interaction: "Scroll and edit a 100k-row dense columnar ingest with instant paint.",
+    primary: "data-tools",
+    interaction: "Filter, sort and edit thousands of rows that the page holds in memory.",
     scope: "browser",
     accessibility: "Scroll position and selection stay recoverable via the name box.",
-    testPath: VANILLA_SPEC,
-    sharedModules: [ENGINE_SCENARIO],
+    testPath: DATA_TOOLS_SPEC,
+    sharedModules: [DATA_TOOLS_SCENARIO],
     boundary: "Dense sheets obey documented snapshot resource limits before allocation.",
   },
   {
@@ -825,12 +820,6 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     title: "Million-row paged datasource",
     area: "scale",
     primary: "performance",
-    secondary: [
-      {
-        owner: "vanilla",
-        reason: "Engine-boundary paged datasource ownership stays demonstrable.",
-      },
-    ],
     interaction: "Scroll a 1,000,000-row paged datasource; pages stream in without blocking paint.",
     scope: "browser",
     accessibility: "Loading states are communicated in text, not spinner-only.",
@@ -868,25 +857,25 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     id: "rendering.renderer-selection",
     title: "Renderer selection",
     area: "scale",
-    primary: "vanilla",
+    primary: "performance",
     interaction: "Choose main-thread or Worker rendering at creation and observe the active mode.",
     scope: "browser+worker",
     accessibility: "The active renderer mode is reported as text in the host UI.",
-    testPath: VANILLA_SPEC,
-    sharedModules: [ENGINE_SCENARIO],
+    testPath: GRID_SPEC,
+    sharedModules: [GRID_FIXTURE],
     boundary: "OffscreenCanvas availability is browser-owned; selection is honest about fallback.",
   },
   {
     id: "rendering.worker-fallback",
     title: "Worker failure & fallback",
     area: "scale",
-    primary: "vanilla",
+    primary: "performance",
     interaction:
       "Force a Worker boot failure; rendering falls back to the main thread without data loss.",
     scope: "browser+worker",
     accessibility: "Fallback is announced in host UI text, never silent.",
-    testPath: VANILLA_SPEC,
-    sharedModules: [ENGINE_SCENARIO],
+    testPath: GRID_SPEC,
+    sharedModules: [GRID_FIXTURE],
     boundary: "Worker CSP and cross-origin isolation constraints are host-deployment-owned.",
   },
   {
@@ -1089,60 +1078,41 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     sharedModules: [DATABASE_PROTOCOL],
     boundary: HOST_PERSISTENCE_BOUNDARY,
   },
-  {
-    id: "persistence.host-state",
-    title: "Host persistence state",
-    area: "persistence",
-    primary: "vue",
-    interaction: "The host UI surfaces adapter pending/committed state as the user edits.",
-    scope: "browser",
-    accessibility: "Persistence state is mirrored into visible, labeled text.",
-    testPath: VUE_SPEC,
-    sharedModules: [BUSINESS_SCENARIO],
-    boundary:
-      "The durable browser-database proof lives on /showcases/collaboration/#database; production storage is host-owned.",
-  },
 
   {
     id: "offline.durable-pending",
     title: "Durable pending work",
     area: "collaboration",
-    primary: "svelte",
-    secondary: [
-      {
-        owner: "collaboration",
-        reason: "The protocol route proves pending durability at the protocol level.",
-      },
-    ],
+    primary: "collaboration",
     interaction: "Edit while offline; pending commits persist durably and survive remount.",
     scope: "browser",
     accessibility: "Pending counts render as labeled text that updates as work drains.",
-    testPath: SVELTE_SPEC,
-    sharedModules: [OFFLINE_SCENARIO, COLLABORATION_PROTOCOL],
+    testPath: DATABASE_COLLAB_SPEC,
+    sharedModules: [COLLABORATION_PROTOCOL],
     boundary: HOST_PERSISTENCE_BOUNDARY,
   },
   {
     id: "offline.connectivity-activity",
     title: "Connectivity & activity state",
     area: "collaboration",
-    primary: "svelte",
+    primary: "collaboration",
     interaction: "Toggle offline/online; connection and activity states track the transition.",
     scope: "browser",
     accessibility: "Connectivity state is communicated in text, not color alone.",
-    testPath: SVELTE_SPEC,
-    sharedModules: [OFFLINE_SCENARIO, COLLABORATION_PROTOCOL],
+    testPath: DATABASE_COLLAB_SPEC,
+    sharedModules: [COLLABORATION_PROTOCOL],
     boundary: "Real network detection and transport reconnection policy are host-owned.",
   },
   {
     id: "sync.reconnect-drain",
     title: "Reconnect drain",
     area: "collaboration",
-    primary: "svelte",
+    primary: "collaboration",
     interaction: "Come back online; queued local commits drain in order and converge.",
     scope: "browser",
     accessibility: "Drain progress is visible as text counts.",
-    testPath: SVELTE_SPEC,
-    sharedModules: [OFFLINE_SCENARIO, COLLABORATION_PROTOCOL],
+    testPath: DATABASE_COLLAB_SPEC,
+    sharedModules: [COLLABORATION_PROTOCOL],
     boundary: HOST_PERSISTENCE_BOUNDARY,
   },
   {
@@ -1191,12 +1161,6 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     title: "Presence",
     area: "collaboration",
     primary: "collaboration",
-    secondary: [
-      {
-        owner: "svelte",
-        reason: "The offline product shows collaborator presence in a real workbench.",
-      },
-    ],
     interaction:
       "Collaborator selections and identities overlay live without entering the document.",
     scope: "browser",
@@ -1210,12 +1174,6 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     title: "Conflicting edits",
     area: "collaboration",
     primary: "collaboration",
-    secondary: [
-      {
-        owner: "svelte",
-        reason: "The offline product rebases conflicting field edits on reconnect.",
-      },
-    ],
     interaction: "Commit conflicting edits from both clients; rebase resolves deterministically.",
     scope: "browser",
     accessibility: "Conflict outcomes are explained in the protocol log text.",
@@ -1278,7 +1236,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     scope: "browser",
     accessibility: "Lifecycle controls are labeled buttons; state changes render as text.",
     testPath: LIFECYCLE_SPEC,
-    sharedModules: [ENGINE_SCENARIO],
+    sharedModules: [INVOICE],
     boundary: "Host code owns when lifecycle transitions happen; the adapter owns applying them.",
   },
   {
@@ -1305,7 +1263,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     scope: "browser",
     accessibility: "Emitted lifecycle events surface as visible text state.",
     testPath: LIFECYCLE_SPEC,
-    sharedModules: [BUSINESS_SCENARIO],
+    sharedModules: [CAFE],
     boundary:
       "Only initial | input-reset | renderer-reset reasons exist; host renders around them.",
   },
@@ -1319,7 +1277,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     scope: "browser",
     accessibility: "Remount persistence is verifiable through visible document state.",
     testPath: LIFECYCLE_SPEC,
-    sharedModules: [OFFLINE_SCENARIO],
+    sharedModules: [SHOPPING],
     boundary:
       "Only initial | input-reset | renderer-reset reasons exist; host renders around them.",
   },
