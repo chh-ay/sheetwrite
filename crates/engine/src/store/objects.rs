@@ -422,6 +422,10 @@ impl WorkbookObjects {
         });
     }
 
+    pub(in crate::store) fn note_refused_load(&mut self, refusal: DocumentRefusal) {
+        self.side_effect = SideEffect::Refused(refusal.into());
+    }
+
     /// Gives the sheet that had the id `earlier` this id and name. Returns `false`,
     /// changing nothing, for ones that another sheet has.
     pub(crate) fn name_sheet(

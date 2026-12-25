@@ -2,10 +2,11 @@
 //! such a file damaged, and Sheetwrite 0.8 wrote it after somebody typed in a header.
 
 use std::borrow::Cow;
+use std::collections::BTreeSet;
 
 use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::{
-    BlockCell, BlockParts, CellOffset, DocumentObject, HeaderText, MadeBy, ObjectChange,
+    BlockCell, BlockParts, CellBlock, CellOffset, DocumentObject, HeaderText, MadeBy, ObjectChange,
     ObjectChanges, ObjectKey, ObjectType, Problem, ProblemCode, ProblemObject,
     Table as TableInDocument,
 };
@@ -37,7 +38,10 @@ impl CellStore {
     /// Names the columns of new tables by their header cells, as the last step of a load.
     /// Formulas follow. A table whose header row isn't loaded waits for the next load.
     pub(in crate::store) fn name_columns_after_load(&mut self) {
-        let waiting = std::mem::take(&mut self.objects.unchecked_tables);
+        // A load can write the same table twice.
+        let mut seen = BTreeSet::new();
+        let mut waiting = std::mem::take(&mut self.objects.unchecked_tables);
+        waiting.retain(|key| seen.insert(key.clone()));
         let mut puts = Vec::new();
         let mut cells = Vec::new();
         let mut problems = Vec::new();
@@ -68,10 +72,16 @@ impl CellStore {
             return;
         }
 
-        let changed = ObjectChanges::new(puts)
-            .and_then(|changes| self.change_document_objects(changes, MadeBy::Peer).ok());
-        let Some(previous) = changed else {
+        let Some(changes) = ObjectChanges::new(puts) else {
+            debug_assert!(false, "each table is there once");
             return;
+        };
+        let previous = match self.change_document_objects(changes, MadeBy::Peer) {
+            Ok(previous) => previous,
+            Err(refusal) => {
+                self.objects.note_refused_load(refusal);
+                return;
+            }
         };
 
         for (sheet, shown) in cells {
@@ -104,7 +114,7 @@ impl CellStore {
         };
         let header = Area::new(first, last);
         let block = self.block_before(sheet, header, BlockParts::Content);
-        let Some(content) = block.as_ref().ok().and_then(|block| block.content()) else {
+        let Some(content) = block.as_ref().ok().and_then(CellBlock::content) else {
             return Some(wrong);
         };
 

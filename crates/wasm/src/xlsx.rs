@@ -63,7 +63,7 @@ fn spell_problem(problem: LoadProblem) -> [String; 4] {
         LoadProblem::LinkedWorkbook(address) => ("linkedWorkbook", address),
         LoadProblem::LinkedValues(sheet) => ("linkedValues", sheet),
         LoadProblem::SpillRoom(sheet) => ("spillRoom", sheet),
-        LoadProblem::Repaired(problem) => ("repaired", problem.message),
+        LoadProblem::Repaired(repaired) => ("repaired", repaired.message),
         LoadProblem::Formula {
             sheet,
             cell,

@@ -72,7 +72,7 @@ impl Area {
 
         rows.filter_map(Row::new).flat_map(move |row| {
             let in_row = columns.clone().filter_map(Col::new);
-            in_row.map(move |col| CellPos { row, col })
+            in_row.map(move |column| CellPos { row, col: column })
         })
     }
 

@@ -31,44 +31,23 @@ fn saved_sales() -> (CellStore, u32) {
 
 #[test]
 fn columns_take_the_names_of_their_header_cells() {
-    type Write = fn(&mut CellStore, u32);
-    let cases: [(Write, &str, u32); 5] = [
-        (
-            |store, sheet| store.set_string(sheet, 0, 1, "Pieces", 0),
-            "Pieces",
-            1,
-        ),
-        (
-            |store, sheet| store.set_string(sheet, 0, 1, "", 0),
-            "Units",
-            1,
-        ),
-        (
-            |store, sheet| store.set_number(sheet, 0, 1, 2024.0, 0),
-            "2024",
-            1,
-        ),
-        // Taken by the third column.
-        (
-            |store, sheet| store.set_string(sheet, 0, 1, "Price", 0),
-            "Price2",
-            1,
-        ),
-        // Both trade their names.
-        (
-            |store, sheet| {
-                store.set_string(sheet, 0, 1, "Price", 0);
-                store.set_string(sheet, 0, 2, "Units", 0);
-            },
-            "Price",
-            2,
-        ),
+    // What is in B1 and C1, what B1 shows then, and how many headers were wrong.
+    let cases = [
+        ("Pieces", "Price", "Pieces", 1),
+        ("", "Price", "Units", 1),
+        ("2024", "Price", "2024", 1),
+        ("Price", "Price", "Price2", 1),
+        ("Price", "Units", "Price", 2),
     ];
 
-    for (write, shown, count) in cases {
+    for (units, price, shown, count) in cases {
         let (mut store, sheet) = saved_sales();
-        write(&mut store, sheet);
-
+        if let Ok(number) = units.parse() {
+            store.set_number(sheet, 0, 1, number, 0);
+        } else {
+            store.set_string(sheet, 0, 1, units, 0);
+        }
+        store.set_string(sheet, 0, 2, price, 0);
         store.commit_sources();
 
         let problems = store.load_problems().iter();
@@ -102,6 +81,28 @@ fn a_load_does_not_replace_what_a_move_did_to_objects() {
         &columns
     ));
     store.commit_sources();
+}
+
+#[test]
+fn a_table_that_a_load_writes_twice_is_repaired_once() {
+    let (mut store, sheet) = saved_sales();
+    let columns = [("a", "Item"), ("b", "Units"), ("c", "Price")];
+    let area = [0, 0, 2, 2];
+    assert!(set_header_table(
+        &mut store,
+        ("sales", "Sales"),
+        sheet,
+        area,
+        &columns
+    ));
+    store.set_string(sheet, 0, 1, "Pieces", 0);
+    store.commit_sources();
+
+    assert_eq!(store.load_problems().len(), 1);
+    assert_eq!(
+        store.formula_source(sheet, 4, 1).as_deref(),
+        Some("=SUM(Sales[Pieces])")
+    );
 }
 
 /// Excel opens such a file without a question.

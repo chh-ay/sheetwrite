@@ -75,6 +75,7 @@ type Answer =
       }[];
       readonly undo: readonly (ObjectChange | TableChange)[];
       readonly afterMovingBack?: readonly (ObjectChange | TableChange)[];
+      readonly problems?: readonly Problem[];
     };
 
 /** The engine's order. */
@@ -409,18 +410,19 @@ export class SheetObjects {
     };
   }
 
-  /** Reads the tables that the last load corrected. Returns what was wrong with them. */
-  takeRepaired(): readonly Problem[] {
+  // Really wanted: opening a file answers with its problems.
+  slop_take_repaired(): readonly Problem[] | undefined {
     const answer = this.wasm().takeSideEffects();
-    if (answer === undefined) return [];
+    if (answer === undefined) return undefined;
 
-    const { problems = [] } = JSON.parse(answer) as { readonly problems?: readonly Problem[] };
-    if (problems.length === 0) return problems;
+    const moved = JSON.parse(answer) as Answer;
+    if ("refused" in moved) throw new Error(`A loaded table was refused: ${moved.refused.code}`);
+    if (!moved.changed.some(({ type }) => type === "table")) return undefined;
 
     const { sheets } = this.sheets.workbook;
     const with_tables = sheets.filter(({ tables }) => tables?.length);
     this.follow_tables(with_tables, []);
-    return problems;
+    return moved.problems ?? [];
   }
 
   /** Returns the operations that restore what `undo` has of the tables. */
