@@ -126,8 +126,9 @@ of the range hold no formula and are not saved on their own. `store.getSpillAnch
 the anchor for either the anchor or a child, and returns `null` for an ordinary cell.
 
 A spill appears all at once or not at all. If any cell it needs is not empty, is merged, holds
-another spill or has not loaded yet, or the range would go past the edge of the sheet, the anchor
-shows `#SPILL!` and none of the range appears. A formula in a merged cell can't spill either.
+another spill or has not loaded yet, or the range would go past row 1,048,576 or column XFD, the
+anchor shows `#SPILL!` and none of the range appears. A formula in a merged cell can't spill either.
+A sheet with fewer rows or columns than the range needs still calculates and exports all of it.
 Styles, conditional formatting, data validation, protected ranges and hidden rows or columns do not
 block it.
 Typing a value into a cell of the range, or filling or pasting into one, keeps the new value.
