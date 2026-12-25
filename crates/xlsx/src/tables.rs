@@ -14,12 +14,14 @@ use crate::spreadsheet::{is_root, read_text};
 use crate::subjects::TABLES;
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
-use sheetwrite_document::FileProblems;
+use sheetwrite_document::{ColumnId, FileProblems, ObjectId};
 
 /// A table as the file has it. Its cells, also those of the header and the totals row, are in the
 /// sheet.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Table {
+    /// From its number in the file, such as `xlsx-table-3`. The document has it under this id.
+    pub id: ObjectId,
     /// The place of its sheet in the workbook's list.
     pub sheet: usize,
     pub name: String,
@@ -32,6 +34,8 @@ pub struct Table {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TableColumn {
+    /// From the numbers of both, such as `xlsx-table-3-column-2`.
+    pub id: ColumnId,
     pub name: String,
     /// The formula that new rows get.
     pub calculated: Option<ColumnFormula>,
@@ -69,6 +73,7 @@ impl Table {
     pub(crate) fn read(
         mut xml: XmlReader<impl Input>,
         sheet: usize,
+        taken_numbers: &mut TakenNumbers,
         problems: &mut FileProblems,
     ) -> Result<Self> {
         let Token::Start(root) = xml.next_token()? else {
@@ -79,13 +84,16 @@ impl Table {
             return Err(xml.locate(PackageFault::Root));
         }
 
-        let parsed = Self::parse(root, sheet).ok_or(SheetFault::Table);
+        let parsed = Self::parse(root, sheet, taken_numbers).ok_or(SheetFault::Table);
         let mut table = parsed.map_err(|fault| xml.locate(fault))?;
+        let mut taken_columns = TakenNumbers::default();
 
         loop {
             match xml.next_token()? {
                 Token::Start(tag) if tag.local_name() == b"tableColumn" => {
-                    let parsed = TableColumn::parse(tag, problems).ok_or(SheetFault::Table);
+                    let number = taken_columns.take(&tag);
+                    let id = format!("{}-column-{number}", table.id.as_str());
+                    let parsed = TableColumn::parse(tag, &id, problems).ok_or(SheetFault::Table);
                     let mut column = parsed.map_err(|fault| xml.locate(fault))?;
                     column.read_formulas(&mut xml)?;
                     table.columns.push(column);
@@ -102,7 +110,7 @@ impl Table {
         }
     }
 
-    fn parse(tag: StartTag<'_>, sheet: usize) -> Option<Self> {
+    fn parse(tag: StartTag<'_>, sheet: usize, taken_numbers: &mut TakenNumbers) -> Option<Self> {
         let has_row = |name: &[u8], default: bool| match tag.attribute(name) {
             Some(count) => match parse_index(count.bytes())? {
                 0 => Some(false),
@@ -113,6 +121,7 @@ impl Table {
         };
 
         Some(Self {
+            id: ObjectId::new(&format!("xlsx-table-{}", taken_numbers.take(&tag)))?,
             sheet,
             name: tag.attribute(b"displayName")?.decode().into_owned(),
             area: parse_area(tag.attribute(b"ref")?.bytes())?,
@@ -132,6 +141,30 @@ impl Table {
             .all(|column| names.insert(name_key(&column.name)));
 
         are_unique && u32_from_usize(self.columns.len()) == self.area.lines(Axis::Column).count()
+    }
+}
+
+/// The numbers that a file gave so far, to its tables or to the columns of one.
+#[derive(Default)]
+pub(crate) struct TakenNumbers {
+    taken: FxHashSet<u32>,
+    last_free: u32,
+}
+
+impl TakenNumbers {
+    /// The number of `tag`. Without one, or when another has it, the next that is free.
+    fn take(&mut self, tag: &StartTag<'_>) -> u32 {
+        let written = tag.attribute(b"id").and_then(|id| parse_index(id.bytes()));
+        if let Some(number) = written.filter(|number| self.taken.insert(*number)) {
+            return number;
+        }
+
+        loop {
+            self.last_free += 1;
+            if self.taken.insert(self.last_free) {
+                return self.last_free;
+            }
+        }
     }
 }
 
@@ -160,7 +193,7 @@ impl ColumnFormula {
 }
 
 impl TableColumn {
-    fn parse(tag: StartTag<'_>, problems: &mut FileProblems) -> Option<Self> {
+    fn parse(tag: StartTag<'_>, id: &str, problems: &mut FileProblems) -> Option<Self> {
         let text = |name: &[u8]| {
             let mut decoded = tag.attribute(name)?.decode().into_owned();
             decode_escapes(&mut decoded, 0);
@@ -181,6 +214,7 @@ impl TableColumn {
         };
 
         Some(Self {
+            id: ColumnId::new(id)?,
             name: text(b"name")?,
             calculated: None,
             total: function

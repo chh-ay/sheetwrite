@@ -8,7 +8,7 @@ mod refusals;
 use std::io::Cursor;
 
 use sheetwrite_base::{Axis, CellError, CellPos, Lines};
-use sheetwrite_document::{Font, FontName, FontSize, Style};
+use sheetwrite_document::{ColumnId, Font, FontName, FontSize, ObjectId, Style};
 
 use crate::address::{parse_area, parse_cell};
 use crate::workbook_tests::kept_differently;
@@ -281,8 +281,10 @@ fn a_workbook_reads_back_with_its_sheets_names_and_links() {
     assert_eq!(kept_differently(read.problems()), []);
 }
 
-fn column(name: &str, total: Option<ColumnTotal>) -> TableColumn {
+/// The writer counts tables and columns by their places, and this one is in the first table.
+fn column(place: u32, name: &str, total: Option<ColumnTotal>) -> TableColumn {
     TableColumn {
+        id: ColumnId::new(&format!("xlsx-table-1-column-{place}")).unwrap(),
         name: name.to_owned(),
         calculated: None,
         total,
@@ -327,6 +329,7 @@ fn a_table_says_of_its_totals_row_what_the_cells_hold() {
 
     for (written_formula, value, expected) in cases {
         let table = Table {
+            id: ObjectId::new("xlsx-table-1").unwrap(),
             sheet: 0,
             name: "Sales".to_owned(),
             area: parse_area(b"A1:A3").unwrap(),
@@ -334,6 +337,7 @@ fn a_table_says_of_its_totals_row_what_the_cells_hold() {
             has_totals_row: true,
             is_filtered: false,
             columns: vec![column(
+                1,
                 "Net [EUR]",
                 Some(ColumnTotal::Function(TotalFunction::Max)),
             )],
@@ -351,7 +355,7 @@ fn a_table_says_of_its_totals_row_what_the_cells_hold() {
         let read = open(write_with_tables(tables, &plain_sheet(), &cells).unwrap());
 
         let expected_table = Table {
-            columns: vec![column("Net [EUR]", expected)],
+            columns: vec![column(1, "Net [EUR]", expected)],
             ..table
         };
         assert_eq!(read.tables(), [expected_table]);
@@ -365,6 +369,7 @@ fn a_table_needs_its_column_names_in_the_cells() {
         is_array: false,
     });
     let table = Table {
+        id: ObjectId::new("xlsx-table-1").unwrap(),
         sheet: 0,
         name: "Sales".to_owned(),
         area: parse_area(b"A1:B2").unwrap(),
@@ -372,10 +377,10 @@ fn a_table_needs_its_column_names_in_the_cells() {
         has_totals_row: false,
         is_filtered: false,
         columns: vec![
-            column("a\nb\tc \"<", None),
+            column(1, "a\nb\tc \"<", None),
             TableColumn {
                 calculated,
-                ..column("_x000A_", None)
+                ..column(2, "_x000A_", None)
             },
         ],
     };

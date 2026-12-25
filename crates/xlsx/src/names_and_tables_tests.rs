@@ -9,7 +9,7 @@ use crate::{
     LinkedSheet, LinkedValue, LinkedWorkbook, PackageWriter, Result, SheetFault, Table,
     TableColumn, Target, TotalFunction, WorkbookReader,
 };
-use sheetwrite_document::ProblemCode;
+use sheetwrite_document::{ColumnId, ObjectId, ProblemCode};
 
 const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
@@ -151,10 +151,10 @@ fn refuses_names_that_lead_nowhere() {
 #[test]
 fn reads_a_table() {
     let workbook = Parts {
-        table: "id=\"1\" name=\"x\" displayName=\"Sales\" ref=\"B2:E9\" totalsRowCount=\"1\">\
+        table: "id=\"7\" name=\"x\" displayName=\"Sales\" ref=\"B2:E9\" totalsRowCount=\"1\">\
                 <autoFilter ref=\"B2:E8\"/><tableColumns count=\"4\">\
-                <tableColumn id=\"1\" name=\"Two_x000a_lines\" totalsRowLabel=\"All\"/>\
-                <tableColumn id=\"2\" name=\"Net\" totalsRowFunction=\"countNums\"/>\
+                <tableColumn id=\"3\" name=\"Two_x000a_lines\" totalsRowLabel=\"All\"/>\
+                <tableColumn name=\"Net\" totalsRowFunction=\"countNums\"/>\
                 <tableColumn id=\"3\" name=\"Gross\" totalsRowFunction=\"custom\">\
                 <calculatedColumnFormula>Sales[[#This Row],[Net]]*2</calculatedColumnFormula>\
                 <totalsRowFormula array=\"1\">MAX(1,2)</totalsRowFormula></tableColumn>\
@@ -164,7 +164,9 @@ fn reads_a_table() {
     .open()
     .unwrap();
 
-    let column = |name: &str, total| TableColumn {
+    // The second column has no number, and the third one that is taken.
+    let column = |number: u32, name: &str, total| TableColumn {
+        id: ColumnId::new(&format!("xlsx-table-7-column-{number}")).unwrap(),
         name: name.to_owned(),
         calculated: None,
         total,
@@ -174,6 +176,7 @@ fn reads_a_table() {
         is_array,
     };
     let table = Table {
+        id: ObjectId::new("xlsx-table-7").unwrap(),
         sheet: 0,
         name: "Sales".to_owned(),
         area: parse_area(b"B2:E9").unwrap(),
@@ -181,19 +184,21 @@ fn reads_a_table() {
         has_totals_row: true,
         is_filtered: false,
         columns: vec![
-            column("Two\nlines", Some(ColumnTotal::Label("All".to_owned()))),
+            column(3, "Two\nlines", Some(ColumnTotal::Label("All".to_owned()))),
             column(
+                1,
                 "Net",
                 Some(ColumnTotal::Function(TotalFunction::CountNumbers)),
             ),
             TableColumn {
                 calculated: Some(formula("Sales[[#This Row],[Net]]*2", false)),
                 ..column(
+                    2,
                     "Gross",
                     Some(ColumnTotal::Formula(formula("MAX(1,2)", true))),
                 )
             },
-            column("Note", None),
+            column(4, "Note", None),
         ],
     };
     assert_eq!(workbook.tables(), [table]);

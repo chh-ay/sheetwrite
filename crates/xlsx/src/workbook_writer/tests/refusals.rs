@@ -3,6 +3,7 @@
 use std::io::Write;
 
 use sheetwrite_base::{Area, CellError};
+use sheetwrite_document::ObjectId;
 
 use super::{cell, column, formula, hidden, plain_sheet, write, write_sheet, write_with_tables};
 use crate::address::parse_area;
@@ -30,13 +31,14 @@ fn reason(workbook: NewWorkbook) -> String {
 
 fn table(name: &str, area: &str) -> Table {
     Table {
+        id: ObjectId::new("xlsx-table-1").unwrap(),
         sheet: 0,
         name: name.to_owned(),
         area: parse_area(area.as_bytes()).unwrap(),
         has_header_row: true,
         has_totals_row: false,
         is_filtered: false,
-        columns: vec![column("a", None), column("b", None)],
+        columns: vec![column(1, "a", None), column(2, "b", None)],
     }
 }
 

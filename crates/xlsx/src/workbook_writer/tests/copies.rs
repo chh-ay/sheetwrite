@@ -4,7 +4,9 @@ use std::path::Path;
 
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, CellPos, Col, Row};
-use sheetwrite_document::{BlockCell, CellOffset, FormatCode, NumberFormat, Style};
+use sheetwrite_document::{
+    BlockCell, CellOffset, ColumnId, FormatCode, NumberFormat, ObjectId, Style,
+};
 
 use super::shown;
 use crate::{
@@ -135,15 +137,19 @@ fn is_something(cell: &Cell) -> bool {
     cell.formula.is_some() || cell.value != Value::Blank || cell.style != 0
 }
 
-/// The tables, without what their filters hide, which isn't written.
+/// The tables with one id for all, because a new file counts them anew, and without what their
+/// filters hide, which isn't written.
 fn unfiltered(workbook: &OpenWorkbook<'_>) -> Vec<Table> {
-    let tables = workbook.tables().iter().cloned();
+    let mut tables = workbook.tables().to_vec();
+    for table in &mut tables {
+        table.id = ObjectId::new("table").unwrap();
+        table.is_filtered = false;
+        for column in &mut table.columns {
+            column.id = ColumnId::new("column").unwrap();
+        }
+    }
+
     tables
-        .map(|table| Table {
-            is_filtered: false,
-            ..table
-        })
-        .collect()
 }
 
 /// Every format of the workbook, in its place, without what it only says to be off.

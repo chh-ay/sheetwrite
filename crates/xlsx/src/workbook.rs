@@ -21,7 +21,7 @@ use crate::sheet::{Shared, SheetReader};
 use crate::skipped;
 use crate::spreadsheet::{check_root, relationship_id};
 use crate::subjects::{FORMATS, LINKED_WORKBOOKS, SHARED_STRINGS, TABLES, WORKSHEETS};
-use crate::tables::{Table, TakenNames};
+use crate::tables::{Table, TakenNames, TakenNumbers};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 use crate::zip::reader::PartReader;
@@ -344,6 +344,7 @@ fn read_tables<F: Read + Seek>(
     let mut tables = Vec::new();
     let mut parts = FxHashSet::default();
     let mut taken_names = TakenNames::of(names);
+    let mut taken_numbers = TakenNumbers::default();
     for (index, sheet) in sheets.iter().enumerate() {
         let Some(sheet_part) = &sheet.part else {
             continue;
@@ -358,7 +359,7 @@ fn read_tables<F: Read + Seek>(
                 return Err(Error::from(SheetFault::Table).at(part, None));
             }
 
-            let table = Table::read(package.xml(part)?, index, problems)?;
+            let table = Table::read(package.xml(part)?, index, &mut taken_numbers, problems)?;
             if !taken_names.take(&table) {
                 return Err(Error::from(SheetFault::Table).at(part, None));
             }
