@@ -124,60 +124,62 @@ export function Town(props: {
 
   return (
     <div className="town" ref={map}>
-      <svg aria-hidden="true">
-        <defs>
-          <pattern
-            height={38}
-            id="town-blocks"
-            patternUnits="userSpaceOnUse"
-            width={46}
-            x={8}
-            y={8}
+      {size.width > 0 && (
+        <svg aria-hidden="true">
+          <defs>
+            <pattern
+              height={38}
+              id="town-blocks"
+              patternUnits="userSpaceOnUse"
+              width={46}
+              x={8}
+              y={8}
+            >
+              <rect className="town__block" height={32} width={40} />
+            </pattern>
+          </defs>
+          <g
+            className="town__ground"
+            style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}
           >
-            <rect className="town__block" height={32} width={40} />
-          </pattern>
-        </defs>
-        <g
-          className="town__ground"
-          style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}
-        >
-          <rect fill="url(#town-blocks)" height={2000} width={2300} x={-700} y={-670} />
-          {parks.map(([col, row]) => (
-            <rect
-              className="town__park"
-              height={32}
-              key={`${col} ${row}`}
-              width={40}
-              x={8 + col * 46}
-              y={8 + row * 38}
-            />
-          ))}
-          <path className="town__bank" d={river} />
-          <path className="town__river" d={river} />
-          {bridges.map((x) => (
-            <rect
-              className="town__bridge"
-              height={68}
-              key={x}
-              width={14}
-              x={x - 7}
-              y={riverAt(x) - 34}
-            />
-          ))}
-          {flats.map(({ number, x, y }) => (
-            <circle
-              cx={x}
-              cy={y}
-              data-gone={!rents.has(number) || undefined}
-              data-level={level(rents.get(number) ?? 0)}
-              data-selected={number === selected || undefined}
-              key={number}
-              onClick={() => onSelect(number)}
-              r={(number === selected ? 9 : is_near ? 6.5 : 4.5) / view.scale}
-            />
-          ))}
-        </g>
-      </svg>
+            <rect fill="url(#town-blocks)" height={2000} width={2300} x={-700} y={-670} />
+            {parks.map(([col, row]) => (
+              <rect
+                className="town__park"
+                height={32}
+                key={`${col} ${row}`}
+                width={40}
+                x={8 + col * 46}
+                y={8 + row * 38}
+              />
+            ))}
+            <path className="town__bank" d={river} />
+            <path className="town__river" d={river} />
+            {bridges.map((x) => (
+              <rect
+                className="town__bridge"
+                height={68}
+                key={x}
+                width={14}
+                x={x - 7}
+                y={riverAt(x) - 34}
+              />
+            ))}
+            {flats.map(({ number, x, y }) => (
+              <circle
+                cx={x}
+                cy={y}
+                data-gone={!rents.has(number) || undefined}
+                data-level={level(rents.get(number) ?? 0)}
+                data-selected={number === selected || undefined}
+                key={number}
+                onClick={() => onSelect(number)}
+                r={(number === selected ? 9 : is_near ? 6.5 : 4.5) / view.scale}
+              />
+            ))}
+          </g>
+        </svg>
+      )}
       {is_few &&
         tags(shown, view, selected).map(({ number, x, y }) => (
           <span
