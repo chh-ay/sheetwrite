@@ -768,7 +768,7 @@ enum RowSet {
 /// shared with the formula tree (an array constant).
 enum BaseValues {
     Computed(Rc<EvalMatrix>),
-    Shared(Rc<[Value]>),
+    Constant(Rc<[Value]>),
 }
 
 /// Rows of one base, in output order.
@@ -802,7 +802,7 @@ impl BaseRows {
     fn reader(&self) -> RowReader<'_> {
         let values = match &self.values {
             BaseValues::Computed(matrix) => RowValues::of(matrix),
-            BaseValues::Shared(values) => RowValues::Shared(values),
+            BaseValues::Constant(values) => RowValues::Shared(values),
         };
         let (start, list) = match &self.rows {
             RowSet::Span { start } => (*start, None),
@@ -893,7 +893,7 @@ impl ValueRows {
     /// Every row of `values`, shared with the formula tree, `columns` per row.
     pub(super) fn constant(rows: usize, columns: usize, values: Rc<[Value]>) -> Self {
         Self::Rows(Box::new(BaseRows {
-            values: BaseValues::Shared(values),
+            values: BaseValues::Constant(values),
             rows: RowSet::Span { start: 0 },
             len: rows,
             columns,
@@ -968,7 +968,7 @@ impl ValueRows {
         match (&base.values, &base.rows) {
             (_, RowSet::List(list)) => list.len() < base.len,
             (BaseValues::Computed(matrix), RowSet::Span { .. }) => matrix.cells().repeats_rows(),
-            (BaseValues::Shared(_), RowSet::Span { .. }) => false,
+            (BaseValues::Constant(_), RowSet::Span { .. }) => false,
         }
     }
 
@@ -1065,7 +1065,7 @@ impl ValueRows {
             (BaseValues::Computed(matrix), RowSet::Span { .. }) => {
                 return matrix.validate_copies(copies)
             }
-            (BaseValues::Shared(_), RowSet::Span { .. }) => base.len,
+            (BaseValues::Constant(_), RowSet::Span { .. }) => base.len,
             (_, RowSet::List(list)) => list.len(),
         };
 
@@ -1075,7 +1075,7 @@ impl ValueRows {
             .ok_or(FormulaError::Num)?;
         let has_texts = match &base.values {
             BaseValues::Computed(matrix) => matrix.cells().text_bytes() > 0,
-            BaseValues::Shared(_) => true,
+            BaseValues::Constant(_) => true,
         };
         let counted = if has_texts { written } else { 0 };
         for row in 0..counted {
@@ -1111,8 +1111,8 @@ impl ValueRows {
                         };
                         return matrix.cells().picked(list, size).into();
                     }
-                    (BaseValues::Shared(_), RowSet::Span { .. }) => base.len,
-                    (BaseValues::Shared(_), RowSet::List(list)) => list.len(),
+                    (BaseValues::Constant(_), RowSet::Span { .. }) => base.len,
+                    (BaseValues::Constant(_), RowSet::List(list)) => list.len(),
                 };
 
                 let reader = base.reader();
