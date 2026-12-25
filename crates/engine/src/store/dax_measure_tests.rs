@@ -290,14 +290,16 @@ impl TestModel {
         });
         let model = ObjectChanges::new(puts.collect()).unwrap();
         let objects = store.document().objects();
-        let old = [
+        let of_model = [
             ObjectType::Relationship,
             ObjectType::Measure,
             ObjectType::CalculatedColumn,
             ObjectType::DateTable,
         ];
-        let old = old.into_iter().flat_map(|kind| objects.iter(&scope, kind));
-        let old = old.map(|object| ObjectKey::of(object, &scope));
+        let old = of_model
+            .into_iter()
+            .flat_map(|kind| objects.iter(&scope, kind))
+            .map(|object| ObjectKey::of(object, &scope));
         let gone = old.filter(|key| model.iter().all(|(new, _)| new != key));
         let changes = model.clone().removing(gone.collect());
 

@@ -3,8 +3,8 @@
 //! cells.
 
 use sheetwrite_document::{
-    CalculatedColumn, DateTable, Measure, ModelColumn, ObjectChanges, ObjectScope, ObjectType,
-    OnDemandObject, Relationship, StoredColumnType, StyleId,
+    CalculatedColumn, DateTable, DocumentObject, Measure, ModelColumn, ObjectChanges, ObjectScope,
+    ObjectType, OnDemandObject, Relationship, StoredColumnType, StyleId,
 };
 
 use super::CellStore;
@@ -77,55 +77,68 @@ impl KeyColumn {
 
 impl CellStore {
     pub(crate) fn relationships(&self) -> impl Iterator<Item = &Relationship> {
-        self.model_objects(ObjectType::Relationship, |object| match object {
-            OnDemandObject::Relationship(relationship) => Some(relationship),
-            _ => None,
+        let objects = self.model_objects(ObjectType::Relationship);
+        objects.filter_map(|object| {
+            if let OnDemandObject::Relationship(relationship) = object {
+                Some(relationship)
+            } else {
+                None
+            }
         })
     }
 
     pub(crate) fn measures(&self) -> impl Iterator<Item = &Measure> {
-        self.model_objects(ObjectType::Measure, |object| match object {
-            OnDemandObject::Measure(measure) => Some(measure),
-            _ => None,
+        let objects = self.model_objects(ObjectType::Measure);
+        objects.filter_map(|object| {
+            if let OnDemandObject::Measure(measure) = object {
+                Some(measure)
+            } else {
+                None
+            }
         })
     }
 
     /// In the order in which people see them.
     pub(crate) fn calculated_columns(&self) -> Vec<&CalculatedColumn> {
-        let columns = self.model_objects(ObjectType::CalculatedColumn, |object| match object {
-            OnDemandObject::CalculatedColumn(column) => Some(column),
-            _ => None,
-        });
-        let mut in_order: Vec<_> = columns.collect();
-        in_order.sort_by_key(|column| column.position);
-        in_order
+        let mut columns = Vec::new();
+        for object in self.model_objects(ObjectType::CalculatedColumn) {
+            if let OnDemandObject::CalculatedColumn(column) = object {
+                columns.push(column);
+            }
+        }
+        columns.sort_by_key(|column| column.position);
+        columns
     }
 
     /// A filter on one of these replaces every other filter on its table: the columns that somebody
     /// marked, and as in Excel each primary key that shows dates.
     pub(crate) fn date_columns(&self) -> Vec<ModelColumn> {
-        let marked = self.model_objects(ObjectType::DateTable, |object| match object {
-            OnDemandObject::DateTable(table) => Some(table),
-            _ => None,
-        });
-        let marked = marked.map(|DateTable { id, column_id }| ModelColumn {
-            table_id: id.clone(),
-            column_id: column_id.clone(),
-        });
-        let keys = self.relationships().map(|found| &found.primary_key);
-        let dates = keys.filter(|key| self.key_column(key).is_ok_and(|key| self.is_of_dates(key)));
-        marked.chain(dates.cloned()).collect()
+        let mut columns = Vec::new();
+        for object in self.model_objects(ObjectType::DateTable) {
+            if let OnDemandObject::DateTable(DateTable { id, column_id }) = object {
+                columns.push(ModelColumn {
+                    table_id: id.clone(),
+                    column_id: column_id.clone(),
+                });
+            }
+        }
+        for relationship in self.relationships() {
+            let column = &relationship.primary_key;
+            if self
+                .key_column(column)
+                .is_ok_and(|key| self.is_of_dates(key))
+            {
+                columns.push(column.clone());
+            }
+        }
+        columns
     }
 
-    fn model_objects<'s, T: 's>(
-        &'s self,
-        object_type: ObjectType,
-        pick: fn(&'s OnDemandObject) -> Option<&'s T>,
-    ) -> impl Iterator<Item = &'s T> {
+    fn model_objects(&self, object_type: ObjectType) -> impl Iterator<Item = &OnDemandObject> {
         let objects = self.document().objects();
         objects
             .iter(&ObjectScope::Workbook, object_type)
-            .filter_map(move |object| pick(object.on_demand()?))
+            .filter_map(DocumentObject::on_demand)
     }
 
     /// Has the pivots over the data model calculated again if the model is another one, given what
@@ -168,7 +181,9 @@ impl CellStore {
                 Value::Number(_) if self.cell_shows_date(sheet, first_row + row, column) => {
                     has_date = true;
                 }
-                _ => return false,
+                Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Error(_) => {
+                    return false
+                }
             }
         }
         has_date
@@ -177,8 +192,11 @@ impl CellStore {
     fn cell_shows_date(&self, sheet: SheetHandle, row: u32, column: u32) -> bool {
         let cells = &self.sheets[sheet].cells;
         let index = cells.index(usize_from_u32(row), usize_from_u32(column));
-        let style = self.styles.get(StyleId::from_number(cells.style_at(index)));
-        let format = style.and_then(|style| style.number_format.as_ref());
+        let number = StyleId::from_number(cells.style_at(index));
+        let format = self
+            .styles
+            .get(number)
+            .and_then(|style| style.number_format.as_ref());
         format.is_some_and(shows_date)
     }
 

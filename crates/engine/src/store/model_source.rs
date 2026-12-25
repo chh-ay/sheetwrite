@@ -328,11 +328,11 @@ impl CellStore {
     /// such column. Each is `#GETTING_DATA` while the DAX family loads.
     pub(super) fn calculated_column_output(&self, position: usize) -> PivotOutput {
         let mut output = PivotOutput::default();
-        let calculated = self.calculated_columns().into_iter().nth(position);
-        let Some((column, rows)) = calculated.and_then(|calculated| {
+        let calculated = self.calculated_columns();
+        let Some((column, rows)) = calculated.get(position).and_then(|found| {
             let column = ModelColumn {
-                table_id: calculated.table_id.clone(),
-                column_id: ColumnId::new(calculated.id.as_str())?,
+                table_id: found.table_id.clone(),
+                column_id: ColumnId::new(found.id.as_str())?,
             };
             let rows = model_table_rows(self, column.table_id.as_str())?;
             Some((column, rows))

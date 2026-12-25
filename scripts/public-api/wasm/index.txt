@@ -57,6 +57,7 @@ class CellStore
     cellStyleId: (sheet: number, row: number, column: number) => number;
     changeObjects: (changes: string, made_by_peer: boolean) => string;
     changedStyles: (shown: Uint32Array | number[], change: string) => Uint32Array;
+    checkRelationship: (relationship: string) => string | undefined;
     circularReferences: () => Uint32Array;
     circularRevision: () => number;
     clearCell: (sheet: number, row: number, column: number, style: number) => void;
@@ -128,8 +129,6 @@ class CellStore
     recalculatedRects: () => Uint32Array;
     recompute: (sheet: number) => void;
     recomputeVolatile: (serial: number) => boolean;
-    relationshipKeyStatus: (from_table: string, from_column: string, to_table: string, to_column: string) => Uint32Array;
-    relationshipStatus: (id: string) => Uint32Array;
     remapRangeStyles: (sheet: number, r0: number, c0: number, r1: number, c1: number, old_ids: Uint32Array | number[], new_ids: Uint32Array | number[]) => boolean;
     removeCols: (sheet: number, at: number, count: number) => LostFormulas | undefined;
     removeExternalSheet: (book: string, sheet: string) => boolean;
@@ -162,7 +161,6 @@ class CellStore
     setPivots: (sheet: number, numbers: Float64Array | number[], strings: string[]) => boolean;
     setPlainStyle: (format: string) => void;
     setRecalculationTracking: (enabled: boolean) => void;
-    setRelationships: (strings: string[], inactive: Uint32Array | number[]) => boolean;
     setRowVisibility: (sheet: number, manual: Uint32Array | number[], kept?: Uint32Array | number[] | null) => boolean;
     setSheetName: (sheet: number, id: string, name: string) => boolean;
     setSheetOrder: (order: Uint32Array | number[]) => boolean;
@@ -294,7 +292,7 @@ class ExcelModel
     file: (index: number) => Uint8Array;
     free: () => void;
     paths: () => string[];
-    readTable: (excel_id: string, column_ids: string[]) => StoredTableImport;
+    readTable: (excel_id: string, id: string, name: string, column_ids: string[]) => StoredTableImport;
     table: (excel_id: string) => ExcelModelTable
   }
 
@@ -423,6 +421,8 @@ interface InitOutput
       number,
       number,
       number];
+    readonly cellstore_checkRelationship: (a: number, b: number, c: number) => [number,
+      number];
     readonly cellstore_circularReferences: (a: number) => [number,
       number];
     readonly cellstore_circularRevision: (a: number) => number;
@@ -528,10 +528,6 @@ interface InitOutput
       number];
     readonly cellstore_recompute: (a: number, b: number) => void;
     readonly cellstore_recomputeVolatile: (a: number, b: number) => number;
-    readonly cellstore_relationshipKeyStatus: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number,
-      number];
-    readonly cellstore_relationshipStatus: (a: number, b: number, c: number) => [number,
-      number];
     readonly cellstore_remapRangeStyles: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => number;
     readonly cellstore_removeCols: (a: number, b: number, c: number, d: number) => number;
     readonly cellstore_removeExternalSheet: (a: number, b: number, c: number, d: number, e: number) => number;
@@ -568,7 +564,6 @@ interface InitOutput
     readonly cellstore_setPlainStyle: (a: number, b: number, c: number) => [number,
       number];
     readonly cellstore_setRecalculationTracking: (a: number, b: number) => void;
-    readonly cellstore_setRelationships: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly cellstore_setRowVisibility: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_setSheetName: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_setSheetOrder: (a: number, b: number, c: number) => number;
@@ -679,7 +674,7 @@ interface InitOutput
       number];
     readonly excelmodel_paths: (a: number) => [number,
       number];
-    readonly excelmodel_readTable: (a: number, b: number, c: number, d: number, e: number) => [number,
+    readonly excelmodel_readTable: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number,
       number,
       number];
     readonly excelmodel_table: (a: number, b: number, c: number) => [number,
@@ -789,7 +784,7 @@ interface InitOutput
       number];
     readonly sourcesnapshot_spillDerived: (a: number) => [number,
       number];
-    readonly storedtableimport_fill: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number,
+    readonly storedtableimport_fill: (a: number, b: number, c: number) => [number,
       number];
     readonly storedtableimport_readColumn: (a: number, b: number) => [number,
       number,
@@ -1013,7 +1008,7 @@ interface SparseCellBlock
 class StoredTableImport
   class StoredTableImport {
     [Symbol.dispose]: () => void;
-    fill: (model: ExcelModel, store: CellStore, id: string, name: string) => void;
+    fill: (model: ExcelModel, store: CellStore) => void;
     free: () => void;
     readColumn: (model: ExcelModel) => boolean
   }
