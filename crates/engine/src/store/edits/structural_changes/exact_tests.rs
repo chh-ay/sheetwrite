@@ -102,7 +102,7 @@ fn everything_together_is_taken_back_whole_and_goes_on_the_same() {
         let (mut tried, mut untouched) = (with_everything(), with_everything());
         // Both have an edit behind them, so that the start isn't always the same.
         let first = [random_step(&mut random, &tried)];
-        let is_made = [&mut tried, &mut untouched].map(|each| each.make_changes(&first).is_ok());
+        let is_made = [&mut tried, &mut untouched].map(|each| each.make_confirmed(&first).is_ok());
         assert_eq!(is_made[0], is_made[1]);
         let before = whole_store(&tried);
 
@@ -111,7 +111,7 @@ fn everything_together_is_taken_back_whole_and_goes_on_the_same() {
             let list: Vec<_> = (0..=random.below(2))
                 .map(|_| random_step(&mut random, steps.store()))
                 .collect();
-            let _is_refused = steps.make(&list).is_err();
+            let _is_refused = steps.make_confirmed(&list).is_err();
             if random.below(3) > 0 {
                 let _calculated = steps.calculated_store();
             }
@@ -121,7 +121,7 @@ fn everything_together_is_taken_back_whole_and_goes_on_the_same() {
 
         for number in 1..=3 {
             let next = [random_step(&mut random, &tried)];
-            let made = [&mut tried, &mut untouched].map(|each| each.make_changes(&next).is_ok());
+            let made = [&mut tried, &mut untouched].map(|each| each.make_confirmed(&next).is_ok());
             assert_eq!(made[0], made[1], "both make it or both refuse it");
             let (after, expected) = (whole_store(&tried), whole_store(&untouched));
             assert_eq!(after, expected, "edit {number} after story {seed}");
@@ -139,14 +139,14 @@ fn a_pivot_answers_the_same_after_a_check() {
     };
 
     let mut steps = store.changes_in_steps();
-    steps.make(&[number(2, 2)]).unwrap();
+    steps.make_confirmed(&[number(2, 2)]).unwrap();
     let _calculated = steps.calculated_store();
     steps.take_back();
     assert_eq!(whole_store(&store), before);
 
     // The next edit of its source gives the same as without the check.
     let mut untouched = with_a_pivot();
-    store.make_changes(&[number(3, 2)]).unwrap();
-    untouched.make_changes(&[number(3, 2)]).unwrap();
+    store.make_confirmed(&[number(3, 2)]).unwrap();
+    untouched.make_confirmed(&[number(3, 2)]).unwrap();
     assert_eq!(whole_store(&store), whole_store(&untouched));
 }

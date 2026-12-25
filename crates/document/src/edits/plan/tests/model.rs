@@ -9,6 +9,7 @@ use super::super::{cells_of, offset_in};
 use crate::areas::Areas;
 use crate::cell_block::{BlockCell, BlockSize, CellBlock};
 use crate::change::{Change, ChangeRefusal, NoRoom};
+use crate::edits::allowed_change::AllowedChange;
 use crate::edits::apply::{apply_edits, check_edits, EditOptions, OnRefusedCell, Permissions};
 use crate::edits::cell_input::CellInput;
 use crate::edits::edit::{edits_from_json, Edit};
@@ -559,8 +560,8 @@ impl EditedWorkbook for Model {
         Ok(Cow::Owned(format!("=@+{rows},{columns}")))
     }
 
-    fn check_changes(&self, changes: &[Change]) -> Result<(), ChangeRefusal> {
-        let contents = changes.iter().flat_map(|change| self.contents(change));
+    fn check_changes(&self, changes: Vec<AllowedChange>) -> Result<(), ChangeRefusal> {
+        let contents = changes.iter().flat_map(|own| self.contents(own.change()));
         let written: BTreeSet<Place> = contents.map(|(place, _)| place).collect();
         let unsaved = self.unsaved.union(&written).count();
         let count_max = self.unsaved_cells_max;
@@ -684,18 +685,18 @@ impl EditedWorkbook for ModelInSteps<'_> {
         self.model.formula_at(sheet_id, text, written_at, at)
     }
 
-    fn check_changes(&self, changes: &[Change]) -> Result<(), ChangeRefusal> {
+    fn check_changes(&self, changes: Vec<AllowedChange>) -> Result<(), ChangeRefusal> {
         self.model.check_changes(changes)
     }
 }
 
 impl EditableWorkbook for ModelInSteps<'_> {
-    fn make(&mut self, changes: Vec<Change>) -> Result<(), ChangeRefusal> {
+    fn make(&mut self, changes: Vec<AllowedChange>) -> Result<(), ChangeRefusal> {
         if !self.model.has_memory {
             return Err(ChangeRefusal::NoRoom(NoRoom::Memory));
         }
 
-        for change in &changes {
+        for change in changes.iter().map(AllowedChange::change) {
             for (place, _) in self.model.contents(change) {
                 self.model.unsaved.insert(place);
             }
@@ -705,7 +706,7 @@ impl EditableWorkbook for ModelInSteps<'_> {
     }
 
     fn finish(self, undo_list: UndoList) -> Result<u32, ChangeRefusal> {
-        if let Err(refusal) = self.model.check_changes(&[]) {
+        if let Err(refusal) = self.model.check_changes(Vec::new()) {
             self.take_back();
             return Err(refusal);
         }

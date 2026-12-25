@@ -16,6 +16,8 @@ mod typing;
 pub(crate) mod undo_record;
 
 #[cfg(test)]
+mod confirmed_changes;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod whole_store;

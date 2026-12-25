@@ -5,11 +5,11 @@ use std::cell::RefCell;
 
 use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::{
-    BlockSize, CalculatedCells, CellBlock, Change, ChangeRefusal, DocumentObject, EditableWorkbook,
-    EditedSheet, EditedWorkbook, Formula, FormulaReference, FormulaReferences, LockState,
-    ObjectScope, ObjectType, OnDemandObject, Permissions, ProtectedRange, ProtectedWorkbook,
-    RuleAnswer, RuleValue, SheetArea, SheetId, Style, StyleRuns, TriedCell, TypedCells, UndoList,
-    ValidationRule,
+    AllowedChange, BlockSize, CalculatedCells, CellBlock, ChangeRefusal, DocumentObject,
+    EditableWorkbook, EditedSheet, EditedWorkbook, Formula, FormulaReference, FormulaReferences,
+    LockState, ObjectScope, ObjectType, OnDemandObject, Permissions, ProtectedRange,
+    ProtectedWorkbook, RuleAnswer, RuleValue, SheetArea, SheetId, Style, StyleRuns, TriedCell,
+    TypedCells, UndoList, ValidationRule,
 };
 
 use crate::calc::parse;
@@ -268,17 +268,21 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         )))
     }
 
-    fn check_changes(&self, changes: &[Change]) -> Result<(), ChangeRefusal> {
+    fn check_changes(&self, changes: Vec<AllowedChange>) -> Result<(), ChangeRefusal> {
         let steps = self.steps.borrow();
         // The steps can pass the limit already when these changes need no more room.
         steps.check_limits()?;
-        steps.store().check_changes(changes)
+        let list: Vec<_> = changes
+            .into_iter()
+            .map(AllowedChange::into_change)
+            .collect();
+        steps.store().check_changes(&list)
     }
 }
 
 impl EditableWorkbook for OpenWorkbook<'_> {
-    fn make(&mut self, changes: Vec<Change>) -> Result<(), ChangeRefusal> {
-        self.steps.get_mut().make(&changes)
+    fn make(&mut self, changes: Vec<AllowedChange>) -> Result<(), ChangeRefusal> {
+        self.steps.get_mut().make(changes)
     }
 
     fn finish(self, undo_list: UndoList) -> Result<u32, ChangeRefusal> {

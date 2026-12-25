@@ -2,9 +2,9 @@
 
 use sheetwrite_base::{Area, Axis, CellPos, Col, LineShift, Lines, Row, Shift};
 use sheetwrite_document::{
-    apply_edits, check_edits, edits_from_json, CellInput, Change, EditOptions, EditResult,
-    EditStatus, EditableWorkbook, EditedWorkbook, Formula, Permissions, ProblemCode, RuleAnswer,
-    RuleValue, SheetArea, SheetId, TriedCell, UndoList,
+    apply_edits, check_edits, edits_from_json, AllowedChange, CellInput, Change, EditOptions,
+    EditResult, EditStatus, EditableWorkbook, EditedWorkbook, Formula, Permissions, ProblemCode,
+    RuleAnswer, RuleValue, SheetArea, SheetId, TriedCell, UndoList,
 };
 
 use super::open_workbook::{MadeEdit, OpenWorkbook};
@@ -230,7 +230,7 @@ fn an_edit_is_judged_after_the_ones_before_it() {
     assert_eq!(made.undo_list, UndoList::Added);
 
     // One undo takes back both edits. It is a change that the next edit hears of.
-    store.make_changes(made.changes.undo.changes()).unwrap();
+    store.make_confirmed(made.changes.undo.changes()).unwrap();
     assert!(is_untouched(&store));
     let changed = apply(&mut store, &row).0;
     assert_eq!(changed.status, EditStatus::Changed);
@@ -288,7 +288,9 @@ fn a_lock_goes_with_its_row_when_a_row_is_inserted_above() {
         };
 
         let (result, _) = open(&mut store, |mut workbook| {
-            workbook.make(vec![insert]).unwrap();
+            workbook
+                .make(vec![AllowedChange::confirmed(insert)])
+                .unwrap();
             check_edits(list, workbook, &EditOptions::default())
         });
         (result.status, codes(&result))
