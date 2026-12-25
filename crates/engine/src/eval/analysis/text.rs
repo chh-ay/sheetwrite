@@ -8,7 +8,7 @@ use super::super::regex_patterns::{build_regex, ExtraSteps};
 
 use super::super::almost_whole::{almost_whole, almost_whole_places};
 use super::super::calc_reason::CalcReason;
-use super::super::lift::ValueArgs;
+use super::super::lift::LiftedArgs;
 use super::super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_CELLS};
 use super::super::number_format::{format_number, general_text, round_decimal, Rounding};
 use super::super::text::limited_text;
@@ -37,7 +37,7 @@ family_functions! {
 }
 
 /// An array of delimiters is a list to match any of, so it isn't lifted.
-pub(super) const fn value_args(function: Function) -> ValueArgs {
+pub(super) const fn lifted_args(function: Function) -> LiftedArgs {
     match function {
         Function::DOLLAR
         | Function::FIXED
@@ -45,10 +45,10 @@ pub(super) const fn value_args(function: Function) -> ValueArgs {
         | Function::REGEXREPLACE
         | Function::REGEXTEST
         | Function::USDOLLAR
-        | Function::VALUETOTEXT => ValueArgs::ALL,
-        Function::TEXTAFTER | Function::TEXTBEFORE => ValueArgs::at(&[0, 2, 3, 4, 5]),
-        Function::TEXTSPLIT => ValueArgs::at(&[0, 3, 4]),
-        Function::ARRAYTOTEXT => ValueArgs::at(&[1]),
+        | Function::VALUETOTEXT => LiftedArgs::ALL,
+        Function::TEXTAFTER | Function::TEXTBEFORE => LiftedArgs::at(&[0, 2, 3, 4, 5]),
+        Function::TEXTSPLIT => LiftedArgs::at(&[0, 3, 4]),
+        Function::ARRAYTOTEXT => LiftedArgs::at(&[1]),
     }
 }
 /// In characters here, not UTF-16 units: our cells may hold longer texts than

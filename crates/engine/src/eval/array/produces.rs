@@ -303,13 +303,13 @@ pub(crate) fn call_shape(func: Func, arguments: &[Ast]) -> Shape {
             reference => reference.map_or(Shape::Scalar, node_shape),
         },
         // An edit can shrink its list to one cell, which returns more cells.
-        Func::XLookup => Shape::any([value_args_shape(func, arguments), Shape::Dynamic]),
+        Func::XLookup => Shape::any([lifted_args_shape(func, arguments), Shape::Dynamic]),
         // One result for each cell of the reference, or of a union's first
         // area.
         Func::FormulaText | Func::IsFormula => arguments
             .first()
             .map_or(Shape::Scalar, |reference| node_shape(first_area(reference))),
-        _ => value_args_shape(func, arguments),
+        _ => lifted_args_shape(func, arguments),
     }
 }
 
@@ -323,13 +323,13 @@ fn gives_list(func: Func, reference: &Ast, shapes: Shapes<'_>) -> bool {
 }
 
 /// An array when an argument of `func` that takes one value is.
-fn value_args_shape(func: Func, arguments: &[Ast]) -> Shape {
-    let value_args = crate::calc::value_args(func);
+fn lifted_args_shape(func: Func, arguments: &[Ast]) -> Shape {
+    let lifted_args = crate::calc::lifted_args(func);
     Shape::any(
         arguments
             .iter()
             .enumerate()
-            .filter(|&(index, _)| value_args.takes(index))
+            .filter(|&(index, _)| lifted_args.takes(index))
             .map(|(_, argument)| node_shape(argument)),
     )
 }

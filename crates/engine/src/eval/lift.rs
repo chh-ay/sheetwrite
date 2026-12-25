@@ -6,7 +6,7 @@
 use std::borrow::Cow;
 use std::rc::Rc;
 
-use crate::calc::{value_args, ArrayLiteral, Ast, Func, Shape};
+use crate::calc::{lifted_args, ArrayLiteral, Ast, Func, Shape};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value};
@@ -34,14 +34,14 @@ const FIRST_REPEATED: usize = u16::BITS as usize - 2;
 /// to 255 arguments of SUMIFS. A range in one of `refused_ranges` is `#VALUE!`,
 /// and so is TRUE or FALSE in one of `refused_logicals`.
 #[derive(Clone, Copy)]
-pub(crate) struct ValueArgs {
+pub(crate) struct LiftedArgs {
     positions: u16,
     refused_ranges: u16,
     refused_logicals: u16,
     from_tool_pak: bool,
 }
 
-impl ValueArgs {
+impl LiftedArgs {
     /// No argument: the function is never lifted.
     pub(crate) const NONE: Self = Self::of(0);
     /// Every argument, however many the call has.
@@ -177,7 +177,7 @@ pub(super) fn lifts(func: Func, arguments: &[Ast], shapes: Shapes<'_>) -> bool {
     arguments
         .iter()
         .position(|argument| ast_produces_array(argument, shapes))
-        .is_some_and(|first| array_at_value_arg(func, arguments, first, shapes))
+        .is_some_and(|first| array_at_lifted_arg(func, arguments, first, shapes))
 }
 
 /// Whether `func` is N or T and its argument may be a reference, of which they
@@ -203,16 +203,16 @@ pub(super) const fn reads_first_cell(func: Func, arguments: &[Ast]) -> bool {
 /// that the argument at `first` is the first array argument. Out of line,
 /// so the common case stays small.
 #[inline(never)]
-fn array_at_value_arg(func: Func, arguments: &[Ast], first: usize, shapes: Shapes<'_>) -> bool {
-    let value_args = value_args(func);
-    value_args.takes(first)
-        || (!value_args.is_none()
+fn array_at_lifted_arg(func: Func, arguments: &[Ast], first: usize, shapes: Shapes<'_>) -> bool {
+    let lifted_args = lifted_args(func);
+    lifted_args.takes(first)
+        || (!lifted_args.is_none()
             && arguments
                 .iter()
                 .enumerate()
                 .skip(first + 1)
                 .any(|(index, argument)| {
-                    value_args.takes(index) && ast_produces_array(argument, shapes)
+                    lifted_args.takes(index) && ast_produces_array(argument, shapes)
                 }))
 }
 
@@ -231,7 +231,7 @@ pub(super) fn literal(value: &Value) -> Ast {
     }
 }
 
-/// The arguments of the call for one element. [`set_lifted_args`] fills in those
+/// The arguments of the call for one element. [`fill_element_args`] fills in those
 /// that differ from element to element.
 fn element_args(arguments: &[Ast], operands: &[Option<Operand>]) -> Box<[Ast]> {
     arguments
@@ -248,7 +248,7 @@ fn element_args(arguments: &[Ast], operands: &[Option<Operand>]) -> Box<[Ast]> {
 /// give, and handles it as it handles any error: GETPIVOTDATA's
 /// `"Product",{"A","B","A"}` beside two regions is `#REF!` in the third element
 /// (verified in Excel 16.0.20625).
-fn set_lifted_args(
+fn fill_element_args(
     element: &mut [Ast],
     operands: &[Option<Operand>],
     values: impl Iterator<Item = Value>,
@@ -263,7 +263,7 @@ fn set_lifted_args(
 fn first_element_args(arguments: &[Ast], operands: &[Option<Operand>]) -> Box<[Ast]> {
     let mut element = element_args(arguments, operands);
     let firsts = operands.iter().flatten().map(Operand::first);
-    set_lifted_args(&mut element, operands, firsts);
+    fill_element_args(&mut element, operands, firsts);
     element
 }
 
@@ -391,11 +391,11 @@ impl CellStore {
         arguments: &[Ast],
         sheet: SheetHandle,
     ) -> SizeBound {
-        let value_args = value_args(func);
+        let lifted_args = lifted_args(func);
         let lifted = arguments
             .iter()
             .enumerate()
-            .filter(|(index, _)| value_args.takes(*index))
+            .filter(|(index, _)| lifted_args.takes(*index))
             .map(|(_, argument)| argument);
         let bound = self.broadcast_bound(lifted, sheet);
 
@@ -484,13 +484,13 @@ impl CellStore {
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> FormulaResult<LiftedOperands> {
-        let value_args = value_args(func);
+        let lifted_args = lifted_args(func);
         let mut operands = Vec::with_capacity(arguments.len());
         let mut bytes = 0_usize;
         for (index, argument) in arguments.iter().enumerate() {
-            let lifted = value_args.takes(index) && !matches!(argument, Ast::Missing);
+            let lifted = lifted_args.takes(index) && !matches!(argument, Ast::Missing);
             let operand = lifted
-                .then(|| self.lifted_operand(argument, value_args.refuses_range(index), at, pass))
+                .then(|| self.lifted_operand(argument, lifted_args.refuses_range(index), at, pass))
                 .transpose()?;
             if let Some(evaluated) = &operand {
                 bytes = bytes
@@ -565,7 +565,7 @@ impl CellStore {
         let mut element = element_args(&shared.arguments, &operands);
         let result = calculate_elements(&sources, size, repeats, &mut |elements| {
             let values = (0..sources.len()).map(|index| elements.value(index));
-            set_lifted_args(&mut element, &operands, values);
+            fill_element_args(&mut element, &operands, values);
             let value = match &source {
                 Some(listed) => listed
                     .as_ref()
@@ -742,11 +742,11 @@ impl CellStore {
                 _,
             ) => arguments.iter().all(one),
             Ast::Func(func, arguments, _) => {
-                let value_args = value_args(*func);
-                !value_args.is_none()
+                let lifted_args = lifted_args(*func);
+                !lifted_args.is_none()
                     && !returns_array(*func, arguments, pass.shapes(self.name_scope(at.sheet)))
                     && arguments.iter().enumerate().all(|(index, inner)| {
-                        !value_args.takes(index) || self.gives_one_value(inner, at.deeper(), pass)
+                        !lifted_args.takes(index) || self.gives_one_value(inner, at.deeper(), pass)
                     })
             }
             _ => false,

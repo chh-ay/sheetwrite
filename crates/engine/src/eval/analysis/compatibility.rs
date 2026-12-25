@@ -4,7 +4,7 @@
 use super::super::almost_whole::almost_whole;
 use super::super::functions::ensure;
 use super::super::functions::{apply_func, require_arity, FuncAccumulator};
-use super::super::lift::ValueArgs;
+use super::super::lift::LiftedArgs;
 use super::arguments::number_arg;
 use super::discrete;
 use super::distributions::{self, beta_probability, degrees_arg, normal_cdf, student_tail};
@@ -47,14 +47,14 @@ family_functions! {
 
 /// Every argument of the distributions takes one value, none of those of the functions over number
 /// lists.
-pub(super) const fn value_args(function: Function) -> ValueArgs {
+pub(super) const fn lifted_args(function: Function) -> LiftedArgs {
     match function {
         Function::COVAR
         | Function::MODE
         | Function::STDEV
         | Function::STDEVP
         | Function::VAR
-        | Function::VARP => ValueArgs::NONE,
+        | Function::VARP => LiftedArgs::NONE,
         Function::BETADIST
         | Function::BETAINV
         | Function::BINOMDIST
@@ -78,7 +78,7 @@ pub(super) const fn value_args(function: Function) -> ValueArgs {
         | Function::POISSON
         | Function::TDIST
         | Function::TINV
-        | Function::WEIBULL => ValueArgs::ALL,
+        | Function::WEIBULL => LiftedArgs::ALL,
     }
 }
 

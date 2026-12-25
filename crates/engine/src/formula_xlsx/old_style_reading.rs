@@ -4,7 +4,7 @@
 
 use super::name_uses::NameUses;
 use super::{add_edit, text_gives_several, Edit, TokenSpan, TokenView};
-use crate::calc::{lookup_func, value_args, Func, Tok, PARSE_RECURSION_LIMIT};
+use crate::calc::{lifted_args, lookup_func, Func, Tok, PARSE_RECURSION_LIMIT};
 use crate::eval::Shapes;
 
 /// Where an operand stands for Excel's legacy evaluation, which reads a
@@ -252,7 +252,7 @@ fn argument_position(name: &str, func: Option<Func>, index: usize, call: Positio
         "INDEX" | "OFFSET" => index > 0,
         // A name for a LAMBDA gets its arguments whole.
         _ => {
-            let is_declared = func.is_some_and(|known| value_args(known).takes(index));
+            let is_declared = func.is_some_and(|known| lifted_args(known).takes(index));
             takes == Some(Takes::OneValue) || (is_declared && takes != Some(Takes::Whole))
         }
     };

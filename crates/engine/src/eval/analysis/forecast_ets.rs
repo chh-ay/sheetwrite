@@ -20,7 +20,7 @@ mod verified_tests;
 use self::model::Fit;
 use self::series::{Aggregation, Completion, Series};
 use super::super::functions::{require_arity, FuncAccumulator, FuncValue};
-use super::super::lift::ValueArgs;
+use super::super::lift::LiftedArgs;
 use super::arguments::number_arg;
 use crate::convert::{excel_integer, f64_from_usize};
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
@@ -34,12 +34,12 @@ family_functions! {
 }
 
 /// The values and timeline are ranges or arrays.
-pub(super) const fn value_args(function: Function) -> ValueArgs {
+pub(super) const fn lifted_args(function: Function) -> LiftedArgs {
     match function {
-        Function::FORECAST_ETS => ValueArgs::at(&[0, 3, 4, 5]),
-        Function::FORECAST_ETS_CONFINT => ValueArgs::at(&[0, 3, 4, 5, 6]),
-        Function::FORECAST_ETS_SEASONALITY => ValueArgs::at(&[2, 3]),
-        Function::FORECAST_ETS_STAT => ValueArgs::at(&[2, 3, 4, 5]),
+        Function::FORECAST_ETS => LiftedArgs::at(&[0, 3, 4, 5]),
+        Function::FORECAST_ETS_CONFINT => LiftedArgs::at(&[0, 3, 4, 5, 6]),
+        Function::FORECAST_ETS_SEASONALITY => LiftedArgs::at(&[2, 3]),
+        Function::FORECAST_ETS_STAT => LiftedArgs::at(&[2, 3, 4, 5]),
     }
 }
 
@@ -127,7 +127,7 @@ fn check_arguments(function: Function, values: &FuncAccumulator) -> FormulaResul
 
     require_arity(values, least, most)?;
 
-    let single = value_args(function);
+    let single = lifted_args(function);
     for index in 0..values.arg_count() {
         if single.takes(index) {
             number_arg(values, index, Some(0.0))?;

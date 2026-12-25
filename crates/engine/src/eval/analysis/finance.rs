@@ -1,6 +1,6 @@
 use super::super::almost_whole::almost_whole;
 use super::super::functions::{require_arity, FuncAccumulator, FuncValue};
-use super::super::lift::ValueArgs;
+use super::super::lift::LiftedArgs;
 use super::super::math::excel_power_of;
 use super::super::value::aggregate_number;
 use super::arguments::{integer_arg, number_arg};
@@ -31,17 +31,17 @@ family_functions! {
 
 /// Schedules, cash flows and dates are ranges or arrays. The functions that came from the Analysis
 /// ToolPak refuse a range elsewhere.
-pub(super) const fn value_args(function: Function) -> ValueArgs {
+pub(super) const fn lifted_args(function: Function) -> LiftedArgs {
     match function {
-        Function::FVSCHEDULE | Function::XNPV => ValueArgs::at(&[0]).of_tool_pak(),
-        Function::MIRR => ValueArgs::at(&[1, 2]),
-        Function::XIRR => ValueArgs::at(&[2]).of_tool_pak(),
+        Function::FVSCHEDULE | Function::XNPV => LiftedArgs::at(&[0]).of_tool_pak(),
+        Function::MIRR => LiftedArgs::at(&[1, 2]),
+        Function::XIRR => LiftedArgs::at(&[2]).of_tool_pak(),
         Function::CUMIPMT
         | Function::CUMPRINC
         | Function::DOLLARDE
         | Function::DOLLARFR
         | Function::EFFECT
-        | Function::NOMINAL => ValueArgs::ALL.of_tool_pak(),
+        | Function::NOMINAL => LiftedArgs::ALL.of_tool_pak(),
         Function::DB
         | Function::DDB
         | Function::ISPMT
@@ -49,7 +49,7 @@ pub(super) const fn value_args(function: Function) -> ValueArgs {
         | Function::PDURATION
         | Function::RRI
         | Function::SLN
-        | Function::SYD => ValueArgs::ALL,
+        | Function::SYD => LiftedArgs::ALL,
     }
 }
 

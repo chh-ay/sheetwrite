@@ -6,7 +6,7 @@ mod coupons;
 mod odd;
 
 use super::super::functions::{ensure, require_arity, FuncAccumulator};
-use super::super::lift::ValueArgs;
+use super::super::lift::LiftedArgs;
 use super::arguments::{bool_arg, number_arg};
 use crate::eval::day_count::{actual_days, days_360_us, Basis, Date, MONTHS_PER_YEAR};
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
@@ -44,8 +44,8 @@ family_functions! {
 
 /// Every argument takes one value, as in the rest of the Analysis ToolPak. Only the method of
 /// ACCRINT is TRUE or FALSE.
-pub(super) const fn value_args(function: Function) -> ValueArgs {
-    let arguments = ValueArgs::ALL.of_tool_pak();
+pub(super) const fn lifted_args(function: Function) -> LiftedArgs {
+    let arguments = LiftedArgs::ALL.of_tool_pak();
     if matches!(function, Function::ACCRINT) {
         arguments.taking_logicals_at(ACCRINT_METHOD_ARGUMENT)
     } else {

@@ -1,6 +1,6 @@
 use super::super::array::{ast_produces_array, Shapes};
 use super::super::functions::{numeric_entries, require_arity, FuncAccumulator};
-use super::super::lift::ValueArgs;
+use super::super::lift::LiftedArgs;
 use super::super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS};
 use super::super::shape::{Extent, SizeBound};
 use super::super::statistics;
@@ -34,18 +34,18 @@ family_functions! {
     TREND,
 }
 
-pub(super) const fn value_args(function: Function) -> ValueArgs {
+pub(super) const fn lifted_args(function: Function) -> LiftedArgs {
     match function {
-        Function::PERCENTILE | Function::QUARTILE => ValueArgs::at(&[1]),
-        Function::PERCENTRANK => ValueArgs::at(&[1, 2]),
-        Function::RANK => ValueArgs::at(&[0, 2]),
-        Function::PROB => ValueArgs::at(&[2, 3]),
+        Function::PERCENTILE | Function::QUARTILE => LiftedArgs::at(&[1]),
+        Function::PERCENTRANK => LiftedArgs::at(&[1, 2]),
+        Function::RANK => LiftedArgs::at(&[0, 2]),
+        Function::PROB => LiftedArgs::at(&[2, 3]),
         Function::FREQUENCY
         | Function::GROWTH
         | Function::LINEST
         | Function::LOGEST
         | Function::MODE_MULT
-        | Function::TREND => ValueArgs::NONE,
+        | Function::TREND => LiftedArgs::NONE,
     }
 }
 

@@ -11,7 +11,7 @@ use crate::types::{EvalResult, FormulaError, Value};
 use super::super::array::ast_produces_array;
 use super::super::matrix::{optional_ast, range_from_ast};
 use super::super::number_format::{round_decimal, significant, Rounding};
-use super::super::{EvalAt, EvalPass, ValueArgs};
+use super::super::{EvalAt, EvalPass, LiftedArgs};
 
 family_functions! {
     #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
@@ -19,9 +19,9 @@ family_functions! {
 }
 
 /// The add-in reads each argument itself.
-pub(super) const fn value_args(function: Function) -> ValueArgs {
+pub(super) const fn lifted_args(function: Function) -> LiftedArgs {
     match function {
-        Function::EUROCONVERT => ValueArgs::NONE,
+        Function::EUROCONVERT => LiftedArgs::NONE,
     }
 }
 

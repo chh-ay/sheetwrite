@@ -6,7 +6,7 @@
 //! when no argument has one.
 
 use super::super::functions::{require_arity, text_arg, FuncAccumulator};
-use super::super::lift::ValueArgs;
+use super::super::lift::LiftedArgs;
 use super::super::number_format::general_text;
 use super::super::value::number_from_text;
 use super::arguments::number_arg;
@@ -51,9 +51,9 @@ pub(crate) const fn reads_cells_as_references(function: Function) -> bool {
 /// The arguments of `function` that take one value: every argument, except
 /// those of IMPRODUCT and IMSUM, which take ranges and arrays. Every one
 /// came from the Analysis ToolPak, so a range there is refused.
-pub(super) const fn value_args(function: Function) -> ValueArgs {
+pub(super) const fn lifted_args(function: Function) -> LiftedArgs {
     match function {
-        Function::IMPRODUCT | Function::IMSUM => ValueArgs::NONE.of_tool_pak(),
+        Function::IMPRODUCT | Function::IMSUM => LiftedArgs::NONE.of_tool_pak(),
         Function::COMPLEX
         | Function::IMABS
         | Function::IMAGINARY
@@ -77,7 +77,7 @@ pub(super) const fn value_args(function: Function) -> ValueArgs {
         | Function::IMSINH
         | Function::IMSQRT
         | Function::IMSUB
-        | Function::IMTAN => ValueArgs::ALL.of_tool_pak(),
+        | Function::IMTAN => LiftedArgs::ALL.of_tool_pak(),
     }
 }
 

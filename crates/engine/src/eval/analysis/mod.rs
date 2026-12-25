@@ -194,7 +194,7 @@ use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, Value};
 
 use super::functions::FuncAccumulator;
-use super::lift::ValueArgs;
+use super::lift::LiftedArgs;
 use super::matrix::EvalMatrix;
 use super::read_size::Pairing;
 use super::shape::SizeBound;
@@ -245,7 +245,7 @@ pub(super) struct Family {
     /// cell are ignored instead of converted.
     pub(super) reference_cells: fn(u16) -> bool,
     /// An array there runs the function once for each element (`eval/lift.rs`).
-    pub(super) value_args: fn(u16) -> ValueArgs,
+    pub(super) lifted_args: fn(u16) -> LiftedArgs,
     pub(super) evaluate: Option<ScalarEvaluator>,
     /// Runs before accumulator coercion and retains the original arguments.
     pub(super) evaluate_ast: Option<AstEvaluator>,
@@ -253,23 +253,23 @@ pub(super) struct Family {
 }
 
 const NO_REFERENCE_CELLS: fn(u16) -> bool = |_| false;
-const EVERY_ARGUMENT: fn(u16) -> ValueArgs = |_| ValueArgs::ALL;
+const EVERY_ARGUMENT: fn(u16) -> LiftedArgs = |_| LiftedArgs::ALL;
 /// Analysis ToolPak functions refuse a range (`eval/lift.rs`).
-const EVERY_TOOLPAK_ARGUMENT: fn(u16) -> ValueArgs = |_| ValueArgs::ALL.of_tool_pak();
+const EVERY_TOOLPAK_ARGUMENT: fn(u16) -> LiftedArgs = |_| LiftedArgs::ALL.of_tool_pak();
 
 /// A range in MAKEARRAY's counts or REDUCE's initial value runs the call once for each cell, and
 /// each element keeps the top-left value of its own result (verified in Excel 16.0.20625).
-const fn lambda_value_args(function: lambda::Function) -> ValueArgs {
+const fn lambda_value_args(function: lambda::Function) -> LiftedArgs {
     use lambda::Function;
     match function {
-        Function::MAKEARRAY => ValueArgs::at(&[0, 1]),
-        Function::REDUCE => ValueArgs::at(&[0]),
+        Function::MAKEARRAY => LiftedArgs::at(&[0, 1]),
+        Function::REDUCE => LiftedArgs::at(&[0]),
         Function::BYCOL
         | Function::BYROW
         | Function::ISOMITTED
         | Function::LAMBDA
         | Function::MAP
-        | Function::SCAN => ValueArgs::NONE,
+        | Function::SCAN => LiftedArgs::NONE,
     }
 }
 
@@ -278,7 +278,7 @@ const FAMILIES: &[Family] = &[
         names: groupby::NAMES,
         module: Module::Array,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: |id| groupby::value_args(groupby::Function::of(id)),
+        lifted_args: |id| groupby::lifted_args(groupby::Function::of(id)),
         evaluate: None,
         evaluate_ast: Some(ast_hook!(groupby_ast: groupby::evaluate_ast)),
         array: Some(array_hooks!(groupby_array: groupby::evaluate_matrix, unsized)),
@@ -287,7 +287,7 @@ const FAMILIES: &[Family] = &[
         names: aggregate::NAMES,
         module: Module::Math,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: |_| ValueArgs::at(&[0, 1]),
+        lifted_args: |_| LiftedArgs::at(&[0, 1]),
         evaluate: None,
         evaluate_ast: Some(ast_hook!(aggregate_ast: aggregate::evaluate_ast)),
         array: None,
@@ -296,7 +296,7 @@ const FAMILIES: &[Family] = &[
         names: database::NAMES,
         module: Module::Database,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: |_| database::VALUE_ARGS,
+        lifted_args: |_| database::VALUE_ARGS,
         evaluate: None,
         evaluate_ast: Some(ast_hook!(database_ast: database::evaluate_ast)),
         array: None,
@@ -305,7 +305,7 @@ const FAMILIES: &[Family] = &[
         names: dates::NAMES,
         module: Module::Dates,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: |id| dates::value_args(dates::Function::of(id)),
+        lifted_args: |id| dates::lifted_args(dates::Function::of(id)),
         evaluate: Some(scalar_hook!(dates_scalar: dates::evaluate)),
         evaluate_ast: None,
         array: None,
@@ -314,7 +314,7 @@ const FAMILIES: &[Family] = &[
         names: descriptive::NAMES,
         module: Module::Stats,
         reference_cells: |id| descriptive::reads_cells_as_references(descriptive::Function::of(id)),
-        value_args: |id| descriptive::value_args(descriptive::Function::of(id)),
+        lifted_args: |id| descriptive::lifted_args(descriptive::Function::of(id)),
         evaluate: Some(scalar_hook!(descriptive_scalar: descriptive::evaluate)),
         evaluate_ast: None,
         array: None,
@@ -323,7 +323,7 @@ const FAMILIES: &[Family] = &[
         names: distributions::NAMES,
         module: Module::Stats,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: EVERY_ARGUMENT,
+        lifted_args: EVERY_ARGUMENT,
         evaluate: Some(scalar_hook!(distributions_scalar: distributions::evaluate)),
         evaluate_ast: None,
         array: None,
@@ -334,7 +334,7 @@ const FAMILIES: &[Family] = &[
         reference_cells: |id| {
             compatibility::reads_cells_as_references(compatibility::Function::of(id))
         },
-        value_args: |id| compatibility::value_args(compatibility::Function::of(id)),
+        lifted_args: |id| compatibility::lifted_args(compatibility::Function::of(id)),
         evaluate: Some(scalar_hook!(compatibility_scalar: compatibility::evaluate)),
         evaluate_ast: None,
         array: None,
@@ -343,7 +343,7 @@ const FAMILIES: &[Family] = &[
         names: discrete::NAMES,
         module: Module::Stats,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: EVERY_ARGUMENT,
+        lifted_args: EVERY_ARGUMENT,
         evaluate: Some(scalar_hook!(discrete_scalar: discrete::evaluate)),
         evaluate_ast: None,
         array: None,
@@ -352,7 +352,7 @@ const FAMILIES: &[Family] = &[
         names: hypothesis::NAMES,
         module: Module::Stats,
         reference_cells: |id| hypothesis::reads_cells_as_references(hypothesis::Function::of(id)),
-        value_args: |id| hypothesis::value_args(hypothesis::Function::of(id)),
+        lifted_args: |id| hypothesis::lifted_args(hypothesis::Function::of(id)),
         evaluate: Some(scalar_hook!(hypothesis_scalar: hypothesis::evaluate)),
         evaluate_ast: None,
         array: None,
@@ -361,7 +361,7 @@ const FAMILIES: &[Family] = &[
         names: engineering::NAMES,
         module: Module::Engineering,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: |id| engineering::value_args(engineering::Function::of(id)),
+        lifted_args: |id| engineering::lifted_args(engineering::Function::of(id)),
         evaluate: Some(scalar_hook!(engineering_scalar: engineering::evaluate)),
         evaluate_ast: None,
         array: None,
@@ -370,7 +370,7 @@ const FAMILIES: &[Family] = &[
         names: complex::NAMES,
         module: Module::Engineering,
         reference_cells: |id| complex::reads_cells_as_references(complex::Function::of(id)),
-        value_args: |id| complex::value_args(complex::Function::of(id)),
+        lifted_args: |id| complex::lifted_args(complex::Function::of(id)),
         evaluate: Some(scalar_hook!(complex_scalar: complex::evaluate)),
         evaluate_ast: None,
         array: None,
@@ -379,7 +379,7 @@ const FAMILIES: &[Family] = &[
         names: bessel::NAMES,
         module: Module::Engineering,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: EVERY_TOOLPAK_ARGUMENT,
+        lifted_args: EVERY_TOOLPAK_ARGUMENT,
         evaluate: Some(scalar_hook!(bessel_scalar: bessel::evaluate)),
         evaluate_ast: None,
         array: None,
@@ -388,7 +388,7 @@ const FAMILIES: &[Family] = &[
         names: units::NAMES,
         module: Module::Engineering,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: EVERY_TOOLPAK_ARGUMENT,
+        lifted_args: EVERY_TOOLPAK_ARGUMENT,
         evaluate: Some(scalar_hook!(units_scalar: units::evaluate)),
         evaluate_ast: None,
         array: None,
@@ -397,7 +397,7 @@ const FAMILIES: &[Family] = &[
         names: bytes::NAMES,
         module: Module::Text,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: EVERY_ARGUMENT,
+        lifted_args: EVERY_ARGUMENT,
         evaluate: Some(scalar_hook!(bytes_scalar: bytes::evaluate)),
         evaluate_ast: None,
         array: None,
@@ -406,7 +406,7 @@ const FAMILIES: &[Family] = &[
         names: finance::NAMES,
         module: Module::Finance,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: |id| finance::value_args(finance::Function::of(id)),
+        lifted_args: |id| finance::lifted_args(finance::Function::of(id)),
         evaluate: Some(scalar_hook!(finance_scalar: finance::evaluate)),
         evaluate_ast: None,
         array: None,
@@ -415,7 +415,7 @@ const FAMILIES: &[Family] = &[
         names: euro::NAMES,
         module: Module::Finance,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: |id| euro::value_args(euro::Function::of(id)),
+        lifted_args: |id| euro::lifted_args(euro::Function::of(id)),
         evaluate: None,
         evaluate_ast: Some(ast_hook!(euro_ast: euro::evaluate_ast)),
         array: None,
@@ -424,7 +424,7 @@ const FAMILIES: &[Family] = &[
         names: depreciation::NAMES,
         module: Module::Finance,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: |id| depreciation::value_args(depreciation::Function::of(id)),
+        lifted_args: |id| depreciation::lifted_args(depreciation::Function::of(id)),
         evaluate: Some(scalar_hook!(depreciation_scalar: depreciation::evaluate)),
         evaluate_ast: None,
         array: None,
@@ -433,7 +433,7 @@ const FAMILIES: &[Family] = &[
         names: securities::NAMES,
         module: Module::Finance,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: |id| securities::value_args(securities::Function::of(id)),
+        lifted_args: |id| securities::lifted_args(securities::Function::of(id)),
         evaluate: Some(scalar_hook!(securities_scalar: securities::evaluate)),
         evaluate_ast: None,
         array: None,
@@ -442,7 +442,7 @@ const FAMILIES: &[Family] = &[
         names: math::NAMES,
         module: Module::Math,
         reference_cells: |id| math::reads_cells_as_references(math::Function::of(id)),
-        value_args: |id| math::value_args(math::Function::of(id)),
+        lifted_args: |id| math::lifted_args(math::Function::of(id)),
         evaluate: Some(scalar_hook!(math_scalar: math::evaluate)),
         evaluate_ast: None,
         array: None,
@@ -451,7 +451,7 @@ const FAMILIES: &[Family] = &[
         names: matrices::NAMES,
         module: Module::Math,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: |id| matrices::value_args(matrices::Function::of(id)),
+        lifted_args: |id| matrices::lifted_args(matrices::Function::of(id)),
         evaluate: None,
         evaluate_ast: Some(ast_hook!(matrices_ast: matrices::evaluate_ast)),
         array: Some(array_hooks!(matrices_array: matrices::evaluate_matrix, sized by size_bound)),
@@ -460,7 +460,7 @@ const FAMILIES: &[Family] = &[
         names: random_array::NAMES,
         module: Module::Math,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: EVERY_ARGUMENT,
+        lifted_args: EVERY_ARGUMENT,
         evaluate: None,
         evaluate_ast: Some(ast_hook!(random_array_ast: random_array::evaluate_ast)),
         array: Some(array_hooks!(random_array_array: random_array::evaluate_matrix, unsized)),
@@ -469,7 +469,7 @@ const FAMILIES: &[Family] = &[
         names: regression::NAMES,
         module: Module::Stats,
         reference_cells: |id| regression::reads_cells_as_references(regression::Function::of(id)),
-        value_args: |id| regression::value_args(regression::Function::of(id)),
+        lifted_args: |id| regression::lifted_args(regression::Function::of(id)),
         evaluate: Some(scalar_hook!(regression_scalar: regression::evaluate)),
         evaluate_ast: None,
         array: Some(
@@ -480,7 +480,7 @@ const FAMILIES: &[Family] = &[
         names: text::NAMES,
         module: Module::Text,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: |id| text::value_args(text::Function::of(id)),
+        lifted_args: |id| text::lifted_args(text::Function::of(id)),
         evaluate: None,
         evaluate_ast: Some(ast_hook!(text_ast: text::evaluate_ast)),
         array: Some(array_hooks!(text_array: text::evaluate_matrix, unsized)),
@@ -489,7 +489,7 @@ const FAMILIES: &[Family] = &[
         names: web::NAMES,
         module: Module::Text,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: |id| web::value_args(web::Function::of(id)),
+        lifted_args: |id| web::lifted_args(web::Function::of(id)),
         evaluate: None,
         evaluate_ast: Some(ast_hook!(web_ast: web::evaluate_ast)),
         array: Some(array_hooks!(web_array: web::evaluate_matrix, unsized)),
@@ -498,7 +498,7 @@ const FAMILIES: &[Family] = &[
         names: phonetic::NAMES,
         module: Module::Text,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: |id| phonetic::value_args(phonetic::Function::of(id)),
+        lifted_args: |id| phonetic::lifted_args(phonetic::Function::of(id)),
         evaluate: None,
         evaluate_ast: Some(ast_hook!(phonetic_ast: phonetic::evaluate_ast)),
         array: None,
@@ -507,7 +507,7 @@ const FAMILIES: &[Family] = &[
         names: reshape::NAMES,
         module: Module::Array,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: |id| reshape::value_args(reshape::Function::of(id)),
+        lifted_args: |id| reshape::lifted_args(reshape::Function::of(id)),
         evaluate: None,
         evaluate_ast: None,
         array: Some(array_hooks!(reshape_array: reshape::evaluate, sized by size_bound)),
@@ -516,7 +516,7 @@ const FAMILIES: &[Family] = &[
         names: pivot_data::NAMES,
         module: Module::Pivot,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: |_| pivot_data::VALUE_ARGS,
+        lifted_args: |_| pivot_data::VALUE_ARGS,
         evaluate: None,
         evaluate_ast: Some(ast_hook!(pivot_data_ast: pivot_data::evaluate_ast)),
         array: None,
@@ -525,7 +525,7 @@ const FAMILIES: &[Family] = &[
         names: lambda::NAMES,
         module: Module::Lambda,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: |id| lambda_value_args(lambda::Function::of(id)),
+        lifted_args: |id| lambda_value_args(lambda::Function::of(id)),
         evaluate: None,
         evaluate_ast: Some(ast_hook!(lambda_ast: lambda::evaluate, lambda::Invocation)),
         array: Some(array_hooks!(
@@ -539,7 +539,7 @@ const FAMILIES: &[Family] = &[
         names: forecast_ets::NAMES,
         module: Module::Forecast,
         reference_cells: |_| true,
-        value_args: |id| forecast_ets::value_args(forecast_ets::Function::of(id)),
+        lifted_args: |id| forecast_ets::lifted_args(forecast_ets::Function::of(id)),
         evaluate: Some(scalar_hook!(forecast_ets_scalar: forecast_ets::evaluate)),
         evaluate_ast: None,
         array: None,
@@ -609,8 +609,8 @@ pub(crate) fn profile(id: u16) -> u8 {
         .unwrap_or(0)
 }
 
-pub(crate) fn value_args(id: u16) -> ValueArgs {
-    (family(id).value_args)(id)
+pub(crate) fn lifted_args(id: u16) -> LiftedArgs {
+    (family(id).lifted_args)(id)
 }
 
 // Finds the registry id of `input` at compile time, so the named ids below stay right when

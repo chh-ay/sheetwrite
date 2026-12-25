@@ -238,7 +238,7 @@ function extract_parser_spellings(source: string): string[] {
   for (const line of registry[1].split("\n")) {
     if (line.trim().length === 0) continue;
     const match = line.match(
-      /^\s*[A-Za-z][A-Za-z0-9_]*\s*=>\s*"([A-Z][A-Z0-9.]*)",\s*ValueArgs::.+;$/,
+      /^\s*[A-Za-z][A-Za-z0-9_]*\s*=>\s*"([A-Z][A-Z0-9.]*)",\s*LiftedArgs::.+;$/,
     );
     if (!match?.[1]) throw new Error(`unrecognized formula parser canonical arm: ${line.trim()}`);
     spellings.push(match[1]);
@@ -275,7 +275,7 @@ export function extractVolatileFunctions(typesSource: string, calcSource: string
 
   const canonical = new Map<string, string>();
   for (const match of calcSource.matchAll(
-    /^\s*([A-Za-z][A-Za-z0-9_]*)\s*=>\s*"([A-Z][A-Z0-9.]*)",\s*ValueArgs::.+;$/gm,
+    /^\s*([A-Za-z][A-Za-z0-9_]*)\s*=>\s*"([A-Z][A-Z0-9.]*)",\s*LiftedArgs::.+;$/gm,
   )) {
     if (match[1] && match[2]) canonical.set(match[1], match[2]);
   }

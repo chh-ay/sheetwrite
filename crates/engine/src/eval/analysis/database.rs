@@ -9,7 +9,7 @@ use crate::types::{cell_key, CellRange, FormulaError, Value};
 
 use super::super::almost_whole::almost_whole;
 use super::super::criteria::{typed_operand, Criterion};
-use super::super::lift::ValueArgs;
+use super::super::lift::LiftedArgs;
 use super::super::matrix::{range_from_ast, EvalMatrix};
 use super::super::place::FormulaOriginGuard;
 use super::super::{EvalAt, EvalPass, EvalResult};
@@ -31,7 +31,7 @@ family_functions! {
     DVARP,
 }
 
-pub(super) const VALUE_ARGS: ValueArgs = ValueArgs::at(&[1]).refusing_ranges();
+pub(super) const VALUE_ARGS: LiftedArgs = LiftedArgs::at(&[1]).refusing_ranges();
 
 const ARGUMENT_COUNT: usize = 3;
 type CriteriaRows<'a> = Vec<Vec<Condition<'a>>>;

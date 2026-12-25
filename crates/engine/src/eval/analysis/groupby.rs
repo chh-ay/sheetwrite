@@ -3,7 +3,7 @@ use sheetwrite_base::push_text_key;
 use std::cmp::Ordering;
 
 use super::super::calc_reason::CalcReason;
-use super::super::lift::ValueArgs;
+use super::super::lift::LiftedArgs;
 use super::super::matrix::{optional_ast, EvalMatrix, SPILL_MAX_BYTES, SPILL_MAX_RECOMPUTE_CELLS};
 use super::super::near_zero;
 use super::super::value::{bool_from_value, compare_sorted, number_from_value, text_from_value};
@@ -28,11 +28,11 @@ family_functions! {
 }
 
 /// The sort order can list several fields, so it isn't one value.
-pub(super) const fn value_args(function: Function) -> ValueArgs {
+pub(super) const fn lifted_args(function: Function) -> LiftedArgs {
     match function {
-        Function::GROUPBY => ValueArgs::at(&[3, 4, 7]),
-        Function::PIVOTBY => ValueArgs::at(&[4, 5, 7]),
-        Function::PERCENTOF => ValueArgs::NONE,
+        Function::GROUPBY => LiftedArgs::at(&[3, 4, 7]),
+        Function::PIVOTBY => LiftedArgs::at(&[4, 5, 7]),
+        Function::PERCENTOF => LiftedArgs::NONE,
     }
 }
 

@@ -6,7 +6,7 @@ use crate::types::{CellRange, FORMULA_RECURSION_LIMIT, KIND_EMPTY, KIND_NUMBER};
 
 use super::super::almost_whole::almost_whole;
 use super::super::functions::{require_arity, FuncAccumulator, FuncValue};
-use super::super::lift::ValueArgs;
+use super::super::lift::LiftedArgs;
 use super::super::math::nearby_multiple;
 use super::super::matrix::{is_range_argument, range_from_ast};
 use super::super::not_loaded;
@@ -41,21 +41,21 @@ family_functions! {
 
 /// The number lists and the coefficients of SERIESSUM are arrays. FACTDOUBLE, MULTINOMIAL,
 /// SERIESSUM and SQRTPI came from the Analysis ToolPak.
-pub(super) const fn value_args(function: Function) -> ValueArgs {
+pub(super) const fn lifted_args(function: Function) -> LiftedArgs {
     match function {
-        Function::SERIESSUM => ValueArgs::at(&[0, 1, 2]).of_tool_pak(),
-        Function::MULTINOMIAL => ValueArgs::NONE.of_tool_pak(),
+        Function::SERIESSUM => LiftedArgs::at(&[0, 1, 2]).of_tool_pak(),
+        Function::MULTINOMIAL => LiftedArgs::NONE.of_tool_pak(),
         Function::SUMSQ | Function::SUMX2MY2 | Function::SUMX2PY2 | Function::SUMXMY2 => {
-            ValueArgs::NONE
+            LiftedArgs::NONE
         }
-        Function::FACTDOUBLE | Function::SQRTPI => ValueArgs::ALL.of_tool_pak(),
+        Function::FACTDOUBLE | Function::SQRTPI => LiftedArgs::ALL.of_tool_pak(),
         Function::CEILING_MATH
         | Function::COMBIN
         | Function::COMBINA
         | Function::FACT
         | Function::FLOOR_MATH
         | Function::PERMUT
-        | Function::PERMUTATIONA => ValueArgs::ALL,
+        | Function::PERMUTATIONA => LiftedArgs::ALL,
     }
 }
 

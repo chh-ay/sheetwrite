@@ -2,7 +2,7 @@ use crate::convert::{div_floor_nonnegative, rem_floor_nonnegative};
 
 use super::super::date::{date_parts, date_serial, iso_week_number, workdays_arg};
 use super::super::functions::{require_arity, text_arg, FuncAccumulator};
-use super::super::lift::ValueArgs;
+use super::super::lift::LiftedArgs;
 use super::super::value::{number_from_text, number_from_value};
 use super::arguments::integer_arg;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
@@ -24,11 +24,11 @@ family_functions! {
 /// the holidays of NETWORKDAYS.INTL and WORKDAY.INTL, which are a range.
 /// Those two follow the Analysis ToolPak's WORKDAY and refuse a range, TRUE
 /// and FALSE in a value argument, but not as the weekend.
-pub(super) const fn value_args(function: Function) -> ValueArgs {
+pub(super) const fn lifted_args(function: Function) -> LiftedArgs {
     match function {
-        Function::DATEDIF | Function::ISOWEEKNUM => ValueArgs::ALL,
+        Function::DATEDIF | Function::ISOWEEKNUM => LiftedArgs::ALL,
         Function::NETWORKDAYS_INTL | Function::WORKDAY_INTL => {
-            ValueArgs::at(&[0, 1, WEEKEND_ARGUMENT])
+            LiftedArgs::at(&[0, 1, WEEKEND_ARGUMENT])
                 .of_tool_pak()
                 .lifting_ranges_at(WEEKEND_ARGUMENT)
                 .taking_logicals_at(WEEKEND_ARGUMENT)

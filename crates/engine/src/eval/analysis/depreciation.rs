@@ -1,5 +1,5 @@
 use super::super::functions::{ensure, require_arity, FuncAccumulator};
-use super::super::lift::ValueArgs;
+use super::super::lift::LiftedArgs;
 use super::super::math::excel_power_of;
 use super::arguments::{bool_arg, number_arg};
 use super::whole_steps;
@@ -16,10 +16,10 @@ family_functions! {
 /// The arguments of `function` that take one value: every argument.
 /// AMORDEGRC and AMORLINC came from the Analysis ToolPak, so a range there
 /// is refused; VDB runs once for each cell of one.
-pub(super) const fn value_args(function: Function) -> ValueArgs {
+pub(super) const fn lifted_args(function: Function) -> LiftedArgs {
     match function {
-        Function::AMORDEGRC | Function::AMORLINC => ValueArgs::ALL.of_tool_pak(),
-        Function::VDB => ValueArgs::ALL,
+        Function::AMORDEGRC | Function::AMORLINC => LiftedArgs::ALL.of_tool_pak(),
+        Function::VDB => LiftedArgs::ALL,
     }
 }
 

@@ -6,7 +6,7 @@ use crate::calc::Ast;
 use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
-use super::super::lift::ValueArgs;
+use super::super::lift::LiftedArgs;
 use super::super::matrix::EvalMatrix;
 use super::super::value::{number_from_text, text_from_value};
 use super::super::Shapes;
@@ -20,8 +20,8 @@ family_functions! {
     FILTERXML,
 }
 
-pub(super) const fn value_args(_: Function) -> ValueArgs {
-    ValueArgs::ALL
+pub(super) const fn lifted_args(_: Function) -> LiftedArgs {
+    LiftedArgs::ALL
 }
 
 pub(super) const fn produces_array(function: Function, _: &[Ast], _: Shapes<'_>) -> bool {

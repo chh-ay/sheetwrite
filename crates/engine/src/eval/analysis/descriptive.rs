@@ -1,7 +1,7 @@
 use super::super::functions::{
     integer_arg, number_arg, numeric_entries, require_arity, FuncAccumulator, FuncValue,
 };
-use super::super::lift::ValueArgs;
+use super::super::lift::LiftedArgs;
 use super::super::paired_sums::{check_lone_value, divisor, PairedCell, PairedSums};
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value, RANGE_CELL_LIMIT};
 
@@ -33,14 +33,14 @@ family_functions! {
 }
 
 /// The data are ranges or arrays.
-pub(super) const fn value_args(function: Function) -> ValueArgs {
+pub(super) const fn lifted_args(function: Function) -> LiftedArgs {
     match function {
-        Function::FORECAST | Function::FORECAST_LINEAR => ValueArgs::at(&[0]),
+        Function::FORECAST | Function::FORECAST_LINEAR => LiftedArgs::at(&[0]),
         Function::PERCENTILE_EXC | Function::QUARTILE_EXC | Function::TRIMMEAN => {
-            ValueArgs::at(&[1])
+            LiftedArgs::at(&[1])
         }
-        Function::PERCENTRANK_EXC | Function::PERCENTRANK_INC => ValueArgs::at(&[1, 2]),
-        Function::RANK_AVG => ValueArgs::at(&[0, 2]),
+        Function::PERCENTRANK_EXC | Function::PERCENTRANK_INC => LiftedArgs::at(&[1, 2]),
+        Function::RANK_AVG => LiftedArgs::at(&[0, 2]),
         Function::AVEDEV
         | Function::DEVSQ
         | Function::HARMEAN
@@ -51,7 +51,7 @@ pub(super) const fn value_args(function: Function) -> ValueArgs {
         | Function::SKEW
         | Function::SKEW_P
         | Function::SLOPE
-        | Function::STEYX => ValueArgs::NONE,
+        | Function::STEYX => LiftedArgs::NONE,
     }
 }
 

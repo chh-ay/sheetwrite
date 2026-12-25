@@ -6,7 +6,7 @@ use crate::store::names::{NameFacts, NameScope};
 use crate::store::CellStore;
 use crate::types::{FormulaError, Value};
 
-use super::super::lift::ValueArgs;
+use super::super::lift::LiftedArgs;
 use super::super::matrix::range_from_ast;
 use super::super::value::text_from_value;
 use super::super::{EvalAt, EvalPass, EvalResult};
@@ -33,7 +33,7 @@ const FIXED_ARGUMENTS: usize = 2;
 const MAX_PAIRS: usize = 126;
 /// An array or a range of data fields, fields or items gives one value for each element (verified
 /// in Excel 16.0.20625).
-pub(super) const VALUE_ARGS: ValueArgs = ValueArgs::ALL.without(1);
+pub(super) const VALUE_ARGS: LiftedArgs = LiftedArgs::ALL.without(1);
 
 pub(crate) fn evaluate_ast(
     store: &CellStore,

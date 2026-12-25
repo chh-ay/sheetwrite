@@ -5,7 +5,7 @@ use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 use super::super::array::ast_produces_array;
 use super::super::calc_reason::CalcReason;
-use super::super::lift::ValueArgs;
+use super::super::lift::LiftedArgs;
 use super::super::matrix::{EvalMatrix, SPILL_MAX_CELLS};
 use super::super::shape::SizeBound;
 use super::super::value::number_from_value;
@@ -27,10 +27,10 @@ pub(crate) fn produces_array(function: Function, _: &[Ast], _: Shapes<'_>) -> bo
 
 /// A range as MUNIT's size runs it once for each cell, and each element keeps the top-left 1 of its
 /// own matrix (verified in Excel 16.0.20625).
-pub(super) const fn value_args(function: Function) -> ValueArgs {
+pub(super) const fn lifted_args(function: Function) -> LiftedArgs {
     match function {
-        Function::MUNIT => ValueArgs::at(&[0]),
-        Function::MDETERM | Function::MINVERSE | Function::MMULT => ValueArgs::NONE,
+        Function::MUNIT => LiftedArgs::at(&[0]),
+        Function::MDETERM | Function::MINVERSE | Function::MMULT => LiftedArgs::NONE,
     }
 }
 
