@@ -7,7 +7,6 @@ use crate::object::refusal::ObjectRefusal;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use crate::objects::Objects;
-use crate::on_demand_object::OnDemandObject;
 
 pub(super) fn check(objects: &Objects, previous: &ObjectChanges) -> Result<(), ObjectRefusal> {
     for (key, _) in previous.iter() {
@@ -15,7 +14,7 @@ pub(super) fn check(objects: &Objects, previous: &ObjectChanges) -> Result<(), O
             continue;
         };
 
-        if let Some(OnDemandObject::Table(table)) = object.on_demand() {
+        if let DocumentObject::Table(table) = object {
             if !table.fits_its_area() {
                 return Err(ObjectRefusal::TableDoesntFitItsArea(key.clone()));
             }
@@ -54,7 +53,7 @@ fn first_on(
 
 /// `None` for an object that is neither a table nor a merge.
 fn area_of(object: &DocumentObject) -> Option<Area> {
-    if let Some(OnDemandObject::Table(table)) = object.on_demand() {
+    if let DocumentObject::Table(table) = object {
         Some(table.area)
     } else if let DocumentObject::Merge(merge) = object {
         Some(merge.area.area())

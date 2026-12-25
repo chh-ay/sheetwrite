@@ -106,6 +106,15 @@ impl Table {
     }
 }
 
+/// A table that was read again. The formulas that use it have to follow.
+#[derive(Debug)]
+pub(crate) struct TableEdit {
+    pub(crate) slot: u16,
+    /// The table whose columns the formulas name by their places; `None` for a new
+    /// one.
+    pub(crate) previous: Option<Table>,
+}
+
 /// Tables by slot. A removed table's slot stays with its id: an edit that is taken
 /// back restores formulas that name the slot. Names are found by scanning the few
 /// tables of a workbook, the last table found first, so a column of formulas that
@@ -186,19 +195,22 @@ impl TableSlots {
         Some(table.reference(slot, columns, spelled, at.row))
     }
 
-    /// Puts the table into the slot of its id. Returns the slot and the table that was
-    /// in it; `None` when every slot belongs to another id.
-    pub(crate) fn put(&mut self, table: Table) -> Option<(u16, Option<Table>)> {
+    /// Puts the table into the slot of its id; `None` when every slot belongs to
+    /// another id.
+    pub(crate) fn put(&mut self, table: Table) -> Option<TableEdit> {
         if let Some(&slot) = self.slot_by_id.get(&table.id) {
             let previous = self.slots[usize::from(slot)].replace(table);
-            return Some((slot, previous));
+            return Some(TableEdit { slot, previous });
         }
 
         let slot = u16::try_from(self.slots.len()).ok()?;
         self.slot_by_id.insert(table.id.clone(), slot);
         self.slots.push(Some(table));
 
-        Some((slot, None))
+        Some(TableEdit {
+            slot,
+            previous: None,
+        })
     }
 
     pub(crate) fn remove(&mut self, slot: u16) -> Option<Table> {

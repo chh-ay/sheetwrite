@@ -4,11 +4,12 @@
 mod merges_in_spills;
 
 use super::object_formulas::ObjectFormulas;
-use super::tables::{tables_among, TableEdit};
+use super::tables::tables_among;
 use super::*;
 use crate::families::{is_loaded, request, Module};
 use crate::formula_rewrite::shift_from;
 use crate::formula_slots::FormulaBits;
+use crate::tables::TableEdit;
 use sheetwrite_base::{CellPos, Cut, LineMove, LineShift, PartShift, Shift};
 use sheetwrite_document::{
     change_answer, document_as_changes, from_json_with, move_answer, objects_answer,
@@ -297,7 +298,11 @@ impl CellStore {
         &mut self,
         changes: ObjectChanges,
     ) -> Result<ObjectChanges, DocumentRefusal> {
-        let undo = self.objects.document.change(changes.into())?.objects;
+        // `Document::change` would bring the code for all settings into the first file.
+        let (_, undo) = self
+            .objects
+            .document
+            .change_tabs_and_objects(Vec::new(), changes)?;
         self.objects_changed(&undo);
         Ok(undo)
     }
@@ -327,7 +332,7 @@ impl CellStore {
     /// Puts the objects back when their cells couldn't move after all.
     pub(crate) fn take_back_objects(&mut self) {
         if let LastMove::Moved(moved) = std::mem::take(&mut self.objects.last_move) {
-            let tables = self.tables_moved_by(&moved);
+            let tables = tables_among(&moved.previous);
             self.objects.document.take_back_objects(moved);
 
             self.objects.moved_tables.clear();

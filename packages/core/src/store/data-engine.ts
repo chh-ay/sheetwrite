@@ -4936,7 +4936,8 @@ export class StoreDataEngine {
       return this.refuse(REFUSED_OWNED);
     }
 
-    if (this.forbid(pushesOffSheet(from_sheet, move), REFUSED_OFF_SHEET)) return false;
+    // Someone else's document has the move already.
+    if (this.own_edit && pushesOffSheet(from_sheet, move)) return this.refuse(REFUSED_OFF_SHEET);
 
     const rows = from.end.row - from.start.row + 1;
     const cols = from.end.col - from.start.col + 1;
@@ -5002,15 +5003,6 @@ export class StoreDataEngine {
   /** Reads the tables, notes, links, merges and protected ranges that moved with their cells. */
   private read_moved_objects(): void {
     this.object_restores = this.objects.takeMoved() ?? this.object_restores;
-  }
-
-  /**
-   * Refuses what Excel does not let a person do. An edit that someone else
-   * already made still applies, because their document has it: `broken` tables,
-   * merges and notes then give way.
-   */
-  private forbid(broken: boolean, message: string): boolean {
-    return broken && this.own_edit && !this.refuse(message);
   }
 
   /** Refuses to take away the sheet's last rows or columns, and names a cell there that holds data. */

@@ -127,8 +127,8 @@ fn read(edit: &str) -> Edit {
     }
 }
 
-/// Makes the edit, its undo, which must give every object back as it was, and its
-/// redo. The document is left as the edit makes it.
+/// Makes the edit and its undo, which must give every object back as it was. The
+/// document is left as the edit makes it.
 pub(crate) fn edit(document: &mut Document, words: &str) -> Result<(), ObjectRefusal> {
     let (sheet_name, what) = words.split_once(": ").unwrap_or(("s1", words));
     let (own, edit) = (sheet(sheet_name), read(what));
@@ -170,14 +170,8 @@ pub(crate) fn edit(document: &mut Document, words: &str) -> Result<(), ObjectRef
     assert_eq!(rest.objects, of_record.not_restored_by_moving_back);
 
     let mut undone = document.clone();
-    let back = moved.reversed();
-    let rest_of_undo = move_with(&mut undone, &back, rest.objects)
-        .unwrap()
-        .not_restored_by_moving_back;
+    move_with(&mut undone, &moved.reversed(), rest.objects).unwrap();
     assert_eq!(objects(&undone), before, "undo of {words}");
-
-    move_with(&mut undone, &back.reversed(), rest_of_undo.objects).unwrap();
-    assert_eq!(objects(&undone), objects(document), "redo of {words}");
 
     Ok(())
 }

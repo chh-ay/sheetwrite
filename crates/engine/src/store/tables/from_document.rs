@@ -2,26 +2,15 @@
 //! what formulas need of them, which is read again when a table changes.
 
 use sheetwrite_document::{
-    DocumentObject, MovedObjects, ObjectChanges, ObjectKey, ObjectScope, ObjectType,
-    OnDemandObject, Table as TableInDocument,
+    DocumentObject, ObjectChanges, ObjectKey, ObjectScope, ObjectType, Table as TableInDocument,
 };
 
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::tables::{Table, TableColumn};
-
-/// A table that was read again. The formulas that use it have to follow, see
-/// [`CellStore::after_table_edits`].
-#[derive(Debug)]
-pub(in crate::store) struct TableEdit {
-    pub(super) slot: u16,
-    /// The table whose columns the formulas name by their places; `None` for a new
-    /// one.
-    pub(super) previous: Option<Table>,
-}
+use crate::tables::{Table, TableColumn, TableEdit};
 
 fn table_in(object: &DocumentObject) -> Option<&TableInDocument> {
-    if let Some(OnDemandObject::Table(table)) = object.on_demand() {
+    if let DocumentObject::Table(table) = object {
         Some(table)
     } else {
         None
@@ -54,8 +43,7 @@ impl CellStore {
                 continue;
             }
 
-            let put = self.bindings.tables.put(table);
-            edits.extend(put.map(|(slot, previous)| TableEdit { slot, previous }));
+            edits.extend(self.bindings.tables.put(table));
         }
 
         // Last: a table that was cut to another sheet is there already.
@@ -71,21 +59,6 @@ impl CellStore {
         }
 
         edits
-    }
-
-    /// The tables that a move of cells has changed.
-    pub(in crate::store) fn tables_moved_by(&self, moved: &MovedObjects) -> Vec<ObjectKey> {
-        let mut keys = tables_among(&moved.previous);
-
-        let lists = moved.shifted.iter().flat_map(|shifted| &shifted.lists);
-        for (scope, object_type) in lists {
-            if *object_type == ObjectType::Table {
-                let tables = self.document().objects().iter(scope, ObjectType::Table);
-                keys.extend(tables.map(|table| ObjectKey::of(table, scope)));
-            }
-        }
-
-        keys
     }
 
     /// For a store whose document was read as a whole. No formula is there yet.

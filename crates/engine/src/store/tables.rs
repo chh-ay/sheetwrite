@@ -5,8 +5,8 @@ mod from_document;
 
 use sheetwrite_base::{Axis, LineShift};
 use sheetwrite_document::{
-    ColumnId, HeaderText, ObjectChange, ObjectChanges, ObjectId, ObjectKey, ObjectScope,
-    ObjectType, OnDemandObject, Table as TableInDocument, TableColumn as ColumnInDocument,
+    ColumnId, DocumentObject, HeaderText, ObjectChange, ObjectChanges, ObjectId, ObjectKey,
+    ObjectScope, ObjectType, Table as TableInDocument, TableColumn as ColumnInDocument,
     TableColumns, TableName,
 };
 
@@ -15,8 +15,8 @@ use super::names::Bindings;
 use super::*;
 use crate::calc::same_name;
 use crate::spill::SpillRange;
+use crate::tables::TableEdit;
 pub(super) use from_document::tables_among;
-pub(super) use from_document::TableEdit;
 
 const MAX_TABLES: usize = 1_024;
 
@@ -131,7 +131,7 @@ impl CellStore {
 
         let corners = [row_start, col_start, row_end, col_end].map(crate::convert::u32_from_usize);
         let [first_row, first_column, last_row, last_column] = corners;
-        let table = (|| {
+        let checked = (|| {
             Some(TableInDocument {
                 id: ObjectId::new(id)?,
                 name: TableName::new(name)?,
@@ -144,7 +144,7 @@ impl CellStore {
                 sort_keys: None,
             })
         })();
-        let Some((table, scope)) = table.zip(self.scope_of_sheet(handle)) else {
+        let Some((table, scope)) = checked.zip(self.scope_of_sheet(handle)) else {
             return false;
         };
 
@@ -152,10 +152,11 @@ impl CellStore {
         let left = moved_from.and_then(|sheet| self.table_key(sheet, id));
         let put = ObjectChange::Put {
             scope,
-            object: OnDemandObject::Table(Box::new(table)).into(),
+            object: DocumentObject::Table(Box::new(table)),
         };
 
-        self.change_tables(left.map(ObjectChange::Remove).into_iter().chain([put]))
+        let removed = left.map(ObjectChange::Remove).into_iter();
+        self.change_tables(removed.chain([put]).collect())
     }
 
     pub fn remove_table(&mut self, id: &str) -> bool {
@@ -164,15 +165,17 @@ impl CellStore {
             .tables
             .with_id(id)
             .map(|(_, table)| table.sheet);
-        let key = known_on.and_then(|sheet| self.table_key(sheet, id));
+        let Some(key) = known_on.and_then(|sheet| self.table_key(sheet, id)) else {
+            return false;
+        };
 
-        key.is_some_and(|key| self.change_tables([ObjectChange::Remove(key)]))
+        self.change_tables(vec![ObjectChange::Remove(key)])
     }
 
     /// Whether the document takes the changes. Then everything is calculated.
-    fn change_tables(&mut self, changes: impl IntoIterator<Item = ObjectChange>) -> bool {
-        let changes = ObjectChanges::new(changes.into_iter().collect());
-        let made = changes.is_some_and(|changes| self.change_document_objects(changes).is_ok());
+    fn change_tables(&mut self, list: Vec<ObjectChange>) -> bool {
+        let made = ObjectChanges::new(list)
+            .is_some_and(|changes| self.change_document_objects(changes).is_ok());
         if made {
             self.recompute_all_sheets();
         }
@@ -213,9 +216,9 @@ impl CellStore {
 
         for TableEdit { slot, previous } in edits {
             self.recheck_spills_at(*slot, previous.as_ref());
-            if let Some(previous) = previous {
-                self.refresh_table_users(*slot, previous);
-                self.rename_table_in_named_formulas(*slot, previous);
+            if let Some(table) = previous {
+                self.refresh_table_users(*slot, table);
+                self.rename_table_in_named_formulas(*slot, table);
             }
         }
         // The formulas holding a table reference that no table bound may
@@ -229,10 +232,10 @@ impl CellStore {
         let mut changed = Vec::new();
         for TableEdit { slot, .. } in edits {
             let Bindings { names, tables } = &mut self.bindings;
-            let key = tables
-                .get(*slot)
-                .map(|table| workbook_name_key(&table.name));
-            changed.extend(key.and_then(|key| names.settled().id(&key)));
+            changed.extend(tables.get(*slot).and_then(|table| {
+                let key = workbook_name_key(&table.name);
+                names.settled().id(&key)
+            }));
         }
 
         self.add_names_over_tables(&mut changed);
@@ -249,10 +252,11 @@ impl CellStore {
     }
 
     fn read_last_moved_tables(&mut self) -> Vec<TableEdit> {
-        let moved = self.last_moved_objects();
-        let keys = moved.map_or_else(Vec::new, |moved| self.tables_moved_by(moved));
+        let Some(moved) = self.last_moved_objects() else {
+            return Vec::new();
+        };
 
-        self.read_changed_tables(&keys)
+        self.read_changed_tables(&tables_among(&moved.previous))
     }
 
     /// [`Self::follow_moved_tables`] for whole lines: the references in the formulas
@@ -269,27 +273,21 @@ impl CellStore {
     ) {
         self.note_users_of_lost_tables(sheet, shift, lost_cells);
         let mut edits = self.read_last_moved_tables();
-        // Rows that trade places inside a table leave it as it is. But the references of
+        let edited: FxHashSet<_> = edits.iter().map(|edit| edit.slot).collect();
+        // Rows that trade places inside a table don't change it. But the references of
         // formulas are ranges, whose edge goes along with a moved row.
-        if matches!(shift, LineShift::Move(_)) {
-            let tables = self.bindings.tables.iter();
-            let on_sheet = tables.filter(|(_, table)| table.sheet == sheet);
-            let unchanged =
-                on_sheet.filter(|(slot, _)| !edits.iter().any(|edit| edit.slot == *slot));
-            let kept: Vec<_> = unchanged
-                .map(|(slot, table)| TableEdit {
-                    slot,
-                    previous: Some(table.clone()),
-                })
-                .collect();
-            edits.extend(kept);
-        }
-        for TableEdit { slot, previous } in &mut edits {
-            let now = self.bindings.tables.get(*slot);
-            if let (Some(previous), Some(now)) = (previous, now) {
-                previous.clone_from(now);
-            }
-        }
+        let is_move = matches!(shift, LineShift::Move(_));
+
+        let tables = &self.bindings.tables;
+        edits.retain(|edit| tables.get(edit.slot).is_none());
+        edits.extend(tables.iter().filter_map(|(slot, table)| {
+            let is_stale = edited.contains(&slot) || (is_move && table.sheet == sheet);
+
+            is_stale.then(|| TableEdit {
+                slot,
+                previous: Some(table.clone()),
+            })
+        }));
 
         self.objects.moved_tables = edits;
     }
@@ -311,27 +309,28 @@ impl CellStore {
             .filter(|key| self.document().objects().object(key).is_none())
             .filter_map(|key| self.bindings.tables.with_id(key.id.as_str()));
         let back = shift.reversed();
+        let place_before = |mut at: AbsCellKey| {
+            if at.sheet == sheet {
+                let line = match shift.axis() {
+                    Axis::Row => &mut at.row,
+                    Axis::Column => &mut at.column,
+                };
+                *line = back.carry_line(*line).unwrap_or(*line);
+            }
+
+            at
+        };
         let names = self.written_names();
 
-        for (slot, _) in gone {
-            for formula in self.formula_slots.table_users(slot, true) {
-                let entry = self.formula_slots.get(formula);
-                let Some((entry, mut at)) = entry.zip(self.formula_slots.location(formula)) else {
-                    continue;
-                };
+        let users = gone.flat_map(|(slot, _)| self.formula_slots.table_users(slot, true));
+        lost_cells.extend(users.filter_map(|formula| {
+            let entry = self.formula_slots.get(formula)?;
 
-                if at.sheet == sheet {
-                    let line = match shift.axis() {
-                        Axis::Row => &mut at.row,
-                        Axis::Column => &mut at.column,
-                    };
-                    *line = back.carry_line(*line).unwrap_or(*line);
-                }
-
-                let source = entry.source(&names).into_owned();
-                lost_cells.push(CellBefore { at, source });
-            }
-        }
+            Some(CellBefore {
+                at: place_before(self.formula_slots.location(formula)?),
+                source: entry.source(&names).into_owned(),
+            })
+        }));
     }
 
     pub(crate) fn bind_moved_tables(&mut self) {

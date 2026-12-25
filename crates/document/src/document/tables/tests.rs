@@ -7,7 +7,6 @@ use crate::merge::{Merge, MergeArea};
 use crate::object::change::{ObjectChange, ObjectChanges};
 use crate::object::refusal::ObjectRefusal;
 use crate::object::DocumentObject;
-use crate::on_demand_object::{BoxedOnDemandObject, OnDemandObject};
 use crate::sort_keys::TableSortKeys;
 use crate::table::{HeaderText, Table, TableColumn, TableColumns, TableName};
 use crate::ColumnId;
@@ -178,6 +177,18 @@ const RECORDED: &[Recorded] = &[
         "row_moved_inside",
         "s1 B3:D7 H1,H2,H3",
         &["move rows 4:4 before 7"],
+        Some("s1 B3:D7 H1,H2,H3"),
+    ),
+    (
+        "first_row_moved_last",
+        "s1 B3:D7 H1,H2,H3",
+        &["move rows 4:4 before 8"],
+        Some("s1 B3:D7 H1,H2,H3"),
+    ),
+    (
+        "last_row_moved_first",
+        "s1 B3:D7 H1,H2,H3",
+        &["move rows 7:7 before 4"],
         Some("s1 B3:D7 H1,H2,H3"),
     ),
     (
@@ -469,7 +480,7 @@ fn table(name: &str, words: &str) -> ObjectChange {
 
     ObjectChange::Put {
         scope: ObjectScope::Sheet(sheet(sheet_name)),
-        object: OnDemandObject::Table(Box::new(Table {
+        object: DocumentObject::Table(Box::new(Table {
             id: ObjectId::new(name).unwrap(),
             name: TableName::new(name).unwrap(),
             area: area(at),
@@ -479,8 +490,7 @@ fn table(name: &str, words: &str) -> ObjectChange {
             style: None,
             filter: None,
             sort_keys: None,
-        }))
-        .into(),
+        })),
     }
 }
 
@@ -504,7 +514,7 @@ fn described(document: &Document) -> String {
     let Some((ObjectScope::Sheet(sheet_id), object)) = all.first() else {
         return String::new();
     };
-    let Some(OnDemandObject::Table(table)) = object.on_demand() else {
+    let DocumentObject::Table(table) = object else {
         return String::new();
     };
 
@@ -543,29 +553,24 @@ fn a_filter_and_a_sort_key_go_with_their_column_as_in_excel() {
     for (words, area_after, column_after) in FILTERED {
         let mut start = table("T", "s1 B2:D8 H1,H2,H3");
         let ObjectChange::Put {
-            object: DocumentObject::OnDemand(object),
+            object: DocumentObject::Table(sorted),
             ..
         } = &mut start
         else {
             unreachable!()
         };
-        let OnDemandObject::Table(plain) = object.object() else {
-            unreachable!()
-        };
-        *object = BoxedOnDemandObject::new(OnDemandObject::Table(Box::new(Table {
-            filter: Some(crate::from_json(
-                r#"{"columns":[{"columnId":"c1","condition":{"compare":{"first":{"operator":"greater","operand":{"number":2}}}}}]}"#,
-            )
-            .unwrap()),
-            sort_keys: Some(crate::from_json(r#"[{"columnId":"c1","by":{"value":{}}}]"#).unwrap()),
-            ..Table::clone(plain)
-        })));
+        sorted.filter = Some(crate::from_json(
+            r#"{"columns":[{"columnId":"c1","condition":{"compare":{"first":{"operator":"greater","operand":{"number":2}}}}}]}"#,
+        )
+        .unwrap());
+        sorted.sort_keys =
+            Some(crate::from_json(r#"[{"columnId":"c1","by":{"value":{}}}]"#).unwrap());
 
         let mut document = with(vec![start]);
         edit(&mut document, words).unwrap();
 
         let all = objects(&document);
-        let Some(OnDemandObject::Table(after)) = all[0].1.on_demand() else {
+        let DocumentObject::Table(after) = &all[0].1 else {
             unreachable!()
         };
         let column_of = |id: &ColumnId| {
@@ -639,7 +644,7 @@ fn a_new_column_goes_on_from_the_header_to_its_left() {
             edit(&mut document, "insert columns C:C").unwrap();
 
             let all = objects(&document);
-            let Some(OnDemandObject::Table(after)) = all[0].1.on_demand() else {
+            let DocumentObject::Table(after) = &all[0].1 else {
                 panic!()
             };
             if names(after)[1] != *expected {
@@ -663,7 +668,7 @@ fn a_typed_header_renames_its_column_and_the_undo_takes_it_back() {
         let undo = document.change(headers.changes.into()).unwrap();
 
         let all = objects(&document);
-        let Some(OnDemandObject::Table(after)) = all[0].1.on_demand() else {
+        let DocumentObject::Table(after) = &all[0].1 else {
             panic!()
         };
         assert_eq!(names(after), *recorded, "{name}");
