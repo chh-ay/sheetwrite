@@ -11,6 +11,7 @@ use super::{
     LOCAL_SIGNATURE, METHOD_DEFLATED, METHOD_STORED,
 };
 use crate::error::{Error, Result, ZipFault};
+use crate::fields::Fields;
 use crate::input::Input;
 use crate::limits::Limits;
 use crate::part_name::{compare_part_names, decode_part_name};
@@ -401,30 +402,6 @@ impl Entry {
         let start = u64::from(self.local_offset);
         let header_bytes = u64_from_usize(LOCAL_HEADER_BYTES + name_bytes);
         start..start + header_bytes + u64::from(self.compressed_bytes)
-    }
-}
-
-struct Fields<'a>(&'a [u8]);
-
-impl<'a> Fields<'a> {
-    fn take(&mut self, count: usize) -> Result<&'a [u8]> {
-        let (taken, rest) = self.0.split_at_checked(count).ok_or(ZipFault::Truncated)?;
-        self.0 = rest;
-        Ok(taken)
-    }
-
-    fn array<const COUNT: usize>(&mut self) -> Result<[u8; COUNT]> {
-        let (taken, rest) = self.0.split_first_chunk().ok_or(ZipFault::Truncated)?;
-        self.0 = rest;
-        Ok(*taken)
-    }
-
-    fn u16(&mut self) -> Result<u16> {
-        self.array().map(u16::from_le_bytes)
-    }
-
-    fn u32(&mut self) -> Result<u32> {
-        self.array().map(u32::from_le_bytes)
     }
 }
 

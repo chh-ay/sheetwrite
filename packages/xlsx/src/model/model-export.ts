@@ -37,7 +37,12 @@ import type {
   XlsxSourceDataModel,
   XlsxWorkbookExportContext,
 } from "@sheetwrite/core";
-import { numberFormatDateKind, shownNumberFormat } from "@sheetwrite/core/codec";
+import {
+  isDamagedModel,
+  numberFormatDateKind,
+  OpenExcelModel,
+  shownNumberFormat,
+} from "@sheetwrite/core/codec";
 
 import { elementXml } from "../chart-xml.js";
 import { RELATIONSHIPS_NS } from "../format.js";
@@ -52,7 +57,6 @@ import type { QueryTableBinding } from "../query-table.js";
 import { emitWarning, type XlsxCodecContext } from "../resources.js";
 import type { WorkbookWriteHook } from "../writer.js";
 import { escapeXml, type XmlElement, xmlAttribute } from "../xml.js";
-import { isOwnModel } from "./backup-read.js";
 import { DAX_FUNCTIONS } from "./dax-functions.js";
 import { DAX_PIECES, daxTable, withDaxTables } from "./dax-pieces.js";
 import {
@@ -734,6 +738,45 @@ function stored_loss(context: XlsxCodecContext, name: string, reason: string): v
   });
 }
 
+function excel_model_part(snapshot: WorkbookSnapshot): string | undefined {
+  return snapshot.workbook.xlsxSource?.graphs.find((graph) => graph.dataModel)?.target;
+}
+
+/** What a save has to know about the data model that the file came with. */
+export interface SlopExcelModel {
+  readonly isFromSheetwrite: boolean;
+  /** By table name. Absent if they can't be read. */
+  readonly columns: ReadonlyMap<string, readonly ExcelColumn[]> | undefined;
+  readonly summaries: readonly ExcelSummary[];
+}
+
+/** Undefined if the file came without a data model, or with one that can't be read. */
+// Really wanted: the XLSX writer in Rust, which reads the file's own model itself.
+export async function slopReadExcelModel(
+  snapshot: WorkbookSnapshot,
+  context: XlsxCodecContext,
+): Promise<SlopExcelModel | undefined> {
+  const source = snapshot.workbook.xlsxSource;
+  const part = excel_model_part(snapshot);
+  const bytes = source && part !== undefined ? retainedPartBytes(source, part) : undefined;
+  if (bytes === undefined) return undefined;
+  try {
+    const model = await OpenExcelModel.open(bytes, context.limits.maxEntryUncompressedBytes);
+    try {
+      return {
+        isFromSheetwrite: model.isFromSheetwrite(),
+        columns: readExcelColumns(model),
+        summaries: readExcelSummaries(model),
+      };
+    } finally {
+      model.dispose();
+    }
+  } catch (error) {
+    if (isDamagedModel(error)) return undefined;
+    throw error;
+  }
+}
+
 /**
  * The model of `snapshot` when it can be written as Excel's own, or
  * undefined with a warning when it cannot. A workbook kept from a file with
@@ -746,6 +789,7 @@ export function prepareDataModel(
   content: XlsxWorkbookExportContext,
   context: XlsxCodecContext,
   stored: StoredWrites = new Map(),
+  excel?: SlopExcelModel,
 ): DataModelPlan | undefined {
   const retained = retainedModelConnections(snapshot, context);
   const built =
@@ -766,10 +810,8 @@ export function prepareDataModel(
     });
     return undefined;
   }
-  const source = snapshot.workbook.xlsxSource;
-  const part = source?.graphs.find((graph) => graph.dataModel)?.target;
-  const excel = source && part !== undefined ? retainedPartBytes(source, part) : undefined;
-  if (part !== undefined && !(excel && isOwnModel(excel))) {
+  const part = excel_model_part(snapshot);
+  if (part !== undefined && !excel?.isFromSheetwrite) {
     excelModelLost(context, part, "the data model was changed");
   }
   const filled = new Set(
@@ -991,17 +1033,14 @@ export function slopPivotsOverKeptModel(
   content: XlsxWorkbookExportContext,
   context: XlsxCodecContext,
   stored: StoredWrites = new Map(),
+  excel?: SlopExcelModel,
 ): WorkbookWriteHook {
   const retained = retainedModelConnections(snapshot, context);
   if (retained === undefined || retained === "other") return preserved;
-  const part = snapshot.workbook.xlsxSource?.graphs.find((graph) => graph.dataModel)?.target;
-  const bytes =
-    snapshot.workbook.xlsxSource && retainedPartBytes(snapshot.workbook.xlsxSource, part ?? "");
-  const columns = bytes && readExcelColumns(bytes, context.limits.maxEntryUncompressedBytes);
-  if (!bytes || !columns) {
+  if (!excel?.columns) {
     return { ...preserved, modelPivot: () => "the tables in Excel's data model can't be read" };
   }
-  const summaries = readExcelSummaries(bytes, context.limits.maxEntryUncompressedBytes);
+  const { columns, summaries } = excel;
   const { model: names, positions } = model_of_names(
     kept,
     columns,

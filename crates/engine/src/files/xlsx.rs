@@ -3,6 +3,7 @@
 
 mod called_functions;
 mod cell_values;
+pub mod data_model;
 mod date_shift;
 pub mod export;
 #[cfg(test)]

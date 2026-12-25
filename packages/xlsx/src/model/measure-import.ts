@@ -9,7 +9,8 @@
  * it belongs to that pivot, so import leaves it out, and a pivot over the kept model names it.
  */
 
-import { readBackupFile } from "./backup-read.js";
+import type { OpenExcelModel } from "@sheetwrite/core/codec";
+
 import { DAX_FUNCTIONS } from "./dax-functions.js";
 import { DAX_PIECES, daxTable } from "./dax-pieces.js";
 
@@ -61,18 +62,16 @@ function command_measures(text: string, implicit: boolean): ExcelMeasure[] {
 }
 
 /**
- * The measures of the data model in `part`, Excel's `item.data`, or undefined
- * when its MDX script cannot be read. `maxBytes` bounds the script's size;
- * `implicit` gives the measures that Excel made for pivots instead.
+ * The measures of the data model in `part`, or undefined when it has no MDX script. `implicit`
+ * gives the measures that Excel made for pivots instead.
  */
 export function readExcelMeasures(
-  part: Uint8Array,
-  maxBytes: number,
+  part: Pick<OpenExcelModel, "files">,
   implicit = false,
 ): ExcelMeasure[] | undefined {
-  const script = readBackupFile(part, (path) => MDX_SCRIPT.test(path), maxBytes);
+  const [script] = part.files((path) => MDX_SCRIPT.test(path));
   if (script === undefined) return undefined;
-  const xml = new TextDecoder("utf-8").decode(script);
+  const xml = new TextDecoder("utf-8").decode(script.content);
   return [...xml.matchAll(/<Text>([^<]*)<\/Text>/gu)].flatMap((match) =>
     command_measures(unescape_text(match[1] ?? ""), implicit),
   );
@@ -89,8 +88,8 @@ export interface ExcelSummary {
 const SUMMARY = /^(\w+)\('((?:[^']|'')+)'\[((?:[^\]]|\]\])+)\]\)$/u;
 
 /** The summaries that Excel's data model in `part` has for its pivots. */
-export function readExcelSummaries(part: Uint8Array, maxBytes: number): ExcelSummary[] {
-  return (readExcelMeasures(part, maxBytes, true) ?? []).flatMap(({ name, expression }) => {
+export function readExcelSummaries(part: Pick<OpenExcelModel, "files">): ExcelSummary[] {
+  return (readExcelMeasures(part, true) ?? []).flatMap(({ name, expression }) => {
     const [, summary, table, column] = SUMMARY.exec(expression) ?? [];
     if (summary === undefined || table === undefined || column === undefined) return [];
     return [

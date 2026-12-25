@@ -138,7 +138,8 @@ export type EngineFamily =
   | "objects"
   | "search"
   | "xlsxImport"
-  | "xlsxExport";
+  | "xlsxExport"
+  | "dataModel";
 
 /** Every family, by its bit in the engine's masks. */
 export declare const FAMILY_NAMES: readonly EngineFamily[];

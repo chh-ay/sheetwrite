@@ -82,7 +82,7 @@
     ],
     "entries": [
       "(settle_pivots|pivot_status|pivot_fields|pivot_output|pivot_row_depths|pivot_query|relationship_status|relationship_key_status)_family$",
-      "^cellstore_(setPivots|setRelationships|pivotQuery|setStoredTable|setStoredTextColumn|setStoredNumberColumn|setStoredArithmeticColumn)\\b"
+      "^cellstore_(setPivots|setRelationships|pivotQuery)\\b"
     ],
     "requires": ["lambda"],
     "copies": [
@@ -148,5 +148,10 @@
     "paths": ["files::xlsx::", "sheetwrite_xlsx::"],
     "entries": ["^(__wbg_)?xlsx(import|values)_"],
     "requires": ["xlsx"]
+  },
+  "dataModel": {
+    "paths": ["files::xlsx::data_model::", "sheetwrite_xlsx::data_model::"],
+    "entries": ["^(__wbg_)?(excelmodel|excelmodeltable|excelmodelcolumn|storedtableimport)_"],
+    "requires": ["pivot", "lambda", "xlsx"]
   }
 }

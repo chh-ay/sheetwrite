@@ -76,6 +76,8 @@ async function write_hook(
         )
       : undefined;
 
+  const excel = await data_model?.slopReadExcelModel(snapshot, context);
+
   return (validated, content) => {
     const fresh = keptDataModelFresh(validated);
     // If the file gets another model or none, the parts are prepared again, and only that counts.
@@ -92,13 +94,21 @@ async function write_hook(
       tell();
       const queried =
         power_query?.withPowerQuery(preserved, validated, context, undefined) ?? preserved;
-      return data_model.slopPivotsOverKeptModel(queried, kept, validated, content, context, stored);
+      return data_model.slopPivotsOverKeptModel(
+        queried,
+        kept,
+        validated,
+        content,
+        context,
+        stored,
+        excel,
+      );
     }
 
     // A kept model that this save can't write back, such as one over its size limit, is written anew.
     const model = kept
       ? undefined
-      : data_model?.prepareDataModel(validated, content, context, stored);
+      : data_model?.prepareDataModel(validated, content, context, stored, excel);
     const source = kept || model ? validated : withoutModelConnections(validated, context);
     if (fresh && source === validated) tell();
     else preserved = preparePreserved(source, context, source_tracked);
