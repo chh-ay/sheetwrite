@@ -329,4 +329,4 @@ impl FindSession {
 
 #[cfg(test)]
 #[path = "formats_tests.rs"]
-mod tests;
+pub(crate) mod tests;

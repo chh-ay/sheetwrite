@@ -9,6 +9,7 @@ use sheetwrite_document::{
 };
 
 use super::open_workbook::{MadeEdit, OpenWorkbook};
+use crate::query::find::formats::tests::packed_locale;
 use crate::shown_numbers::NumberFormatter;
 use crate::store::pivot_tests::{fixture, PivotPayload, SUM};
 use crate::store::CellStore;
@@ -68,8 +69,10 @@ fn open<T>(
     then: impl FnOnce(OpenWorkbook<'_>) -> T,
 ) -> (T, Option<MadeEdit>) {
     let permissions = Permissions::new(Vec::new()).unwrap();
+    let mut numbers = NumberFormatter::default();
+    assert!(numbers.set_locales(&packed_locale()));
     let read_typing = |text: &str, is_text_cell: bool, locale: &str| {
-        NumberFormatter::default().typed_input(text, is_text_cell, locale)
+        numbers.typed_input(text, is_text_cell, locale)
     };
     let mut made = None;
     let answer = then(OpenWorkbook::new(
