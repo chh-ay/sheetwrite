@@ -257,30 +257,31 @@ impl LineShift {
         let axis = self.axis();
         let mut waiting = Some(area.lines(axis));
 
-        std::iter::from_fn(move || {
-            while let Some(rest) = waiting {
-                let last = self
-                    .edges()
-                    .into_iter()
-                    .filter(|&edge| edge > rest.first)
-                    .fold(rest.last, |last, edge| last.min(edge - 1));
-                waiting = rest.from(last + 1);
+        let parts = std::iter::from_fn(move || {
+            let rest = waiting?;
+            let last = self
+                .edges()
+                .into_iter()
+                .filter(|&edge| edge > rest.first)
+                .fold(rest.last, |last, edge| last.min(edge - 1));
+            waiting = rest.from(last + 1);
 
-                if let Some(landing) = self.carry_line(rest.first) {
-                    let count = (last - rest.first + 1).min(axis.length() - landing);
-                    let placed = |start| Lines {
-                        axis,
-                        first: start,
-                        last: start + count - 1,
-                    };
-                    return Some((
-                        area.with_lines(placed(rest.first)),
-                        area.with_lines(placed(landing)),
-                    ));
-                }
-            }
+            Some(Lines { last, ..rest })
+        });
 
-            None
+        parts.filter_map(move |part| {
+            let landing = self.carry_line(part.first)?;
+            let count = (part.last - part.first + 1).min(axis.length() - landing);
+            let placed = |first| Lines {
+                axis,
+                first,
+                last: first + count - 1,
+            };
+
+            Some((
+                area.with_lines(placed(part.first)),
+                area.with_lines(placed(landing)),
+            ))
         })
     }
 

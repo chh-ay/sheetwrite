@@ -239,7 +239,7 @@ impl KeptCells {
     pub fn follow_lines(&mut self, sheet: &SheetId, sheet_name: &Rc<str>, edit: LineShift) {
         if self.sheet == *sheet {
             let moved = self.pieces.iter().flat_map(|piece| {
-                let parts = edit.split(piece.area).into_iter();
+                let parts = edit.split(piece.area);
                 parts.map(|(before, after)| KeptPiece {
                     area: after,
                     ..piece.part(before)

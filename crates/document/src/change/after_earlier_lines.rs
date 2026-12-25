@@ -297,7 +297,7 @@ impl EarlierLines<'_> {
 
     fn runs(&self, lines: Lines) -> Vec<Run> {
         let any = Area::new(CellPos::A1, CellPos::A1);
-        let parts = self.edit.split(any.with_lines(lines)).into_iter();
+        let parts = self.edit.split(any.with_lines(lines));
         parts
             .map(|(before, after)| Run {
                 offset: before.lines(lines.axis()).first() - lines.first(),
