@@ -25,8 +25,8 @@ interface Size {
 
 /** Where a month and an amount are on the picture. */
 function scales({ width, height }: Size, high: number) {
-  // Today is at the left edge, the end of month 0 one step to the right of it.
-  const left = width < 700 ? 44 : 64;
+  // Today, the start of month 0, is at the left edge; the end of month 0 is one step to the right.
+  const left = width < 700 ? 56 : 64;
   const right = width < 700 ? 88 : 208;
   const low = -0.14 * high;
   const wide = width - left - right;
@@ -39,11 +39,11 @@ function scales({ width, height }: Size, high: number) {
   };
 }
 
-/** A run's cash at the end of a month, and just before new money arrived in it. */
-const after = ({ cash, today }: Outcome, run: number, month: number): number =>
+/** A run's cash at the end of a month, and at its start, with the money that arrives in it. */
+const closing = ({ cash, today }: Outcome, run: number, month: number): number =>
   month < 0 ? today : (cash[run * MONTHS + month] ?? 0);
-const before = (outcome: Outcome, run: number, month: number): number =>
-  after(outcome, run, month) - (month === outcome.arrives ? outcome.newMoney : 0);
+const opening = (outcome: Outcome, run: number, month: number): number =>
+  closing(outcome, run, month - 1) + (month === outcome.arrives ? outcome.newMoney : 0);
 
 interface Moves {
   /** The flag passes a month while it is pulled. */
@@ -117,7 +117,7 @@ export function Futures(props: Moves & { outcome: Outcome; theme: unknown }) {
     if (month >= -1 && month <= LAST)
       for (let i = 0; i < RUNS; i++) {
         if (month > (outcome.ends[i] ?? 0)) continue;
-        const [a, b] = [after(outcome, i, next - 1), before(outcome, i, next)];
+        const [a, b] = [opening(outcome, i, next), closing(outcome, i, next)];
         const distance = Math.abs(at.y(b + (a - b) * (next - month)) - y);
         if (distance < least) [run, least] = [i, distance];
       }
@@ -134,7 +134,9 @@ export function Futures(props: Moves & { outcome: Outcome; theme: unknown }) {
       onPointerMove={pick}
       ref={host}
     >
-      {size.width > 0 && high > 0 && <Axes at={at} high={high} size={size} />}
+      {size.width > 0 && high > 0 && (
+        <Axes arrives={outcome.arrives} at={at} high={high} size={size} />
+      )}
       <canvas ref={canvas} />
       {size.width > 0 && high > 0 && (
         <>
@@ -149,11 +151,13 @@ export function Futures(props: Moves & { outcome: Outcome; theme: unknown }) {
 
 type Scales = ReturnType<typeof scales>;
 
-function Axes({ at, high, size }: { at: Scales; high: number; size: Size }) {
+function Axes(props: { arrives: number; at: Scales; high: number; size: Size }) {
+  const { arrives, at, high, size } = props;
   let stride = 5e5;
   while (high / stride > 4) stride *= 2;
   const amounts = Array.from({ length: Math.ceil(high / stride) }, (_, i) => i * stride);
   const every = size.width < 700 ? 6 : 3;
+  const isUnderFlag = (month: number) => arrives >= 0 && Math.abs(at.x(month) - at.x(arrives)) < 28;
   return (
     <svg aria-hidden="true" className="futures-axes">
       <rect height={size.height - at.y(0)} width="100%" y={at.y(0)} />
@@ -165,12 +169,9 @@ function Axes({ at, high, size }: { at: Scales; high: number; size: Size }) {
           </text>
         </g>
       ))}
-      <text textAnchor="middle" x={at.left} y={size.height - 9}>
-        Today
-      </text>
       {months.map((month, i) =>
-        (i + 1) % every === 0 ? (
-          <text key={month} textAnchor="middle" x={at.x(i)} y={size.height - 9}>
+        i % every === 0 && !isUnderFlag(i) ? (
+          <text key={month} textAnchor="middle" x={at.x(i - 1)} y={size.height - 9}>
             {month}
           </text>
         ) : null,
@@ -183,7 +184,7 @@ function Axes({ at, high, size }: { at: Scales; high: number; size: Size }) {
 function Share({ at, outcome }: { at: Scales; outcome: Outcome }) {
   const rest = Array.from({ length: RUNS }, (_, i) => i)
     .filter((i) => outcome.ends[i] === MONTHS)
-    .map((i) => after(outcome, i, LAST))
+    .map((i) => closing(outcome, i, LAST))
     .sort((a, b) => a - b);
   const style = { left: at.x(LAST), top: at.y(rest[rest.length >> 1] ?? 0) };
   return (
@@ -229,14 +230,14 @@ function Flag(props: Moves & { at: Scales; outcome: Outcome }) {
       onPointerMove={(event) => {
         const box = event.currentTarget.parentElement?.getBoundingClientRect();
         if (start.current === null || !box) return;
-        const month = inPlan(at.month(event.clientX - box.left));
+        const month = inPlan(at.month(event.clientX - box.left) + 1);
         if (month !== arrives) onPass(month);
       }}
       role="slider"
       style={
         {
-          "--x": `${at.x(arrives)}px`,
-          "--push": `${Math.max(0, 80 - at.x(arrives))}px`,
+          "--x": `${at.x(arrives - 1)}px`,
+          "--push": `${Math.max(0, 80 - at.x(arrives - 1))}px`,
         } as CSSProperties
       }
       tabIndex={0}
@@ -258,10 +259,10 @@ function OneRun(props: { at: Scales; month: number; outcome: Outcome; run: numbe
     MONTHS,
   );
   const points = cash.flatMap((value, m) => [
-    `${at.x(m)},${at.y(before(outcome, run, m))}`,
+    `${at.x(m - 1)},${at.y(opening(outcome, run, m))}`,
     `${at.x(m)},${at.y(value)}`,
   ]);
-  const lowest = cash.indexOf(Math.min(...cash));
+  const lowest = Math.min(outcome.today, ...cash);
   const here = Math.min(month, cash.length - 1);
   const [x, y] = [at.x(here), at.y(cash[here] ?? 0)];
   return (
@@ -279,12 +280,12 @@ function OneRun(props: { at: Scales; month: number; outcome: Outcome; run: numbe
       >
         <strong>Run {run + 1}</strong>
         <span>
-          {months[here]}: {money(cash[here] ?? 0)}
+          End of {months[here]}: {money(cash[here] ?? 0)}
         </span>
         <span>
           {isOut
             ? `Out of cash in ${months[end]}`
-            : `${money(cash[LAST] ?? 0)} at the end, ${lowest === LAST ? "its lowest point" : `never below ${money(cash[lowest] ?? 0)}`}`}
+            : `${money(cash[LAST] ?? 0)} at the end, ${lowest === cash[LAST] ? "its lowest point" : `never below ${money(lowest)}`}`}
         </span>
       </p>
     </>
@@ -314,14 +315,14 @@ function paint(canvas: HTMLCanvasElement, size: Size, high: number, outcome: Out
       context.beginPath();
       context.moveTo(at.x(-1), at.y(outcome.today));
       for (let month = 0; month <= Math.min(LAST, end); month++) {
-        context.lineTo(at.x(month), at.y(before(outcome, run, month)));
         if (month === outcome.arrives)
-          context.moveTo(at.x(month), at.y(after(outcome, run, month)));
+          context.moveTo(at.x(month - 1), at.y(opening(outcome, run, month)));
+        context.lineTo(at.x(month), at.y(closing(outcome, run, month)));
       }
       context.stroke();
       if (!isOut) continue;
       context.globalAlpha = 0.7;
-      context.fillRect(at.x(end) - 2, at.y(after(outcome, run, end)) - 2, 4, 4);
+      context.fillRect(at.x(end) - 2, at.y(closing(outcome, run, end)) - 2, 4, 4);
     }
   }
 }
