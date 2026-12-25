@@ -13,8 +13,7 @@ use crate::input::Input;
 use crate::limits::Limits;
 use crate::part_name::{check_part_name, encode_part_name};
 use crate::xml::reader::XmlReader;
-use crate::xml::text::push_escaped;
-use crate::xml::XML_DECLARATION;
+use crate::xml::writer::OpenTag;
 use crate::zip::reader::{Archive, PartReader};
 use crate::zip::rewriter::{rewrite, PartChange};
 use crate::zip::writer::{ArchiveWriter, DeflatedBytes, EntryWriter};
@@ -68,7 +67,10 @@ impl<F: Read + Seek> PackageReader<F> {
             }
         }
 
-        String::from_utf8(bytes).map_err(|_error| Error::from(XmlFault::Encoding).at(name, None))
+        #[expect(clippy::map_err_ignore, reason = "the fault says the same")]
+        let text =
+            String::from_utf8(bytes).map_err(|_| Error::from(XmlFault::Encoding).at(name, None));
+        text
     }
 
     /// Writes the archive with other parts, by their names in lower case. The rest is copied byte
@@ -223,21 +225,26 @@ impl Contents {
     }
 
     fn types_xml(&self) -> String {
-        let mut xml = format!(
-            "{XML_DECLARATION}<Types xmlns=\"{CONTENT_TYPES_NAMESPACE}\">\
-             <Default Extension=\"rels\" ContentType=\"{RELATIONSHIPS_CONTENT_TYPE}\"/>\
-             <Default Extension=\"xml\" ContentType=\"application/xml\"/>"
-        );
-
+        let mut xml = String::new();
+        let mut list = OpenTag::root(&mut xml, "Types")
+            .attribute("xmlns", CONTENT_TYPES_NAMESPACE)
+            .content();
+        for (extension, kind) in [
+            ("rels", RELATIONSHIPS_CONTENT_TYPE),
+            ("xml", "application/xml"),
+        ] {
+            list.child("Default")
+                .attribute("Extension", extension)
+                .attribute("ContentType", kind);
+        }
         for part_type in &self.types {
-            xml.push_str("<Override PartName=\"/");
-            push_escaped(&mut xml, &encode_part_name(&part_type.part));
-            xml.push_str("\" ContentType=\"");
-            push_escaped(&mut xml, &part_type.content_type);
-            xml.push_str("\"/>");
+            let name = format!("/{}", encode_part_name(&part_type.part));
+            list.child("Override")
+                .attribute("PartName", name.as_str())
+                .attribute("ContentType", part_type.content_type.as_str());
         }
 
-        xml.push_str("</Types>");
+        list.end();
         xml
     }
 }

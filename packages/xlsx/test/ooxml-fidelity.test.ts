@@ -896,7 +896,7 @@ describe("raw spec-authored OOXML fidelity", () => {
     const export_report = collectWarnings();
     const written = await backend.toXlsxWorkbook(typed, { onWarning: export_report.onWarning });
     expect(export_report.warnings).toEqual([
-      expect.objectContaining({ cell: "C1", message: expect.stringContaining("#GETTING_DATA") }),
+      expect.objectContaining({ cell: "C1", message: expect.stringContaining("still loading") }),
     ]);
     expect(partText(written, "xl/worksheets/sheet1.xml")).toContain(
       '<c r="A1" vm="1" t="e"><v>#VALUE!</v></c><c r="B1" vm="2" t="e"><v>#VALUE!</v></c><c r="C1" t="e"><v>#N/A</v></c>',
@@ -975,7 +975,9 @@ describe("raw spec-authored OOXML fidelity", () => {
     expect(xml).toContain('<sortState ref="A1:A2">');
     const styles = partText(bytes, "xl/styles.xml");
     expect(styles).toContain('<dxfs count="1">');
-    expect(styles).toContain('<patternFill><bgColor rgb="FFDDEEFF"/></patternFill>');
+    expect(styles).toContain(
+      '<patternFill patternType="solid"><fgColor rgb="FFDDEEFF"/><bgColor rgb="FFDDEEFF"/></patternFill>',
+    );
     const imported = sheetAt(await backend.fromXlsxWorkbook(bytes));
     expect(imported.conditionalFormats).toEqual(sheetAt(source).conditionalFormats);
     expect(imported.sortKeys).toEqual(sheetAt(source).sortKeys);
@@ -984,7 +986,7 @@ describe("raw spec-authored OOXML fidelity", () => {
       editParts(bytes, {
         "xl/worksheets/sheet1.xml": (text) =>
           text.replace("<formula>4</formula>", "<formula>6</formula>"),
-        "xl/styles.xml": (text) => text.replace("FFDDEEFF", "FFABCDEF"),
+        "xl/styles.xml": (text) => text.replaceAll("FFDDEEFF", "FFABCDEF"),
       }),
     );
     expect(sheetAt(externally_edited).conditionalFormats?.[0]).toMatchObject({

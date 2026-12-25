@@ -2,13 +2,14 @@
 
 use std::io::Cursor;
 
+use sheetwrite_document::{FileProblems, ProblemCode};
 use sheetwrite_xlsx::{Limits, NewSheet, NewWorkbook, PackageReader};
 
 use super::export::{
-    ExportWarning, HostSpelling, ReplacedCell, ReplacedValue, SheetExport, SheetOptions,
-    SheetWriter, WorkbookCells,
+    HostSpelling, ReplacedCell, ReplacedValue, SheetExport, SheetOptions, SheetWriter,
+    WorkbookCells,
 };
-use super::loading_tests::{formula, load, shown};
+use super::loading_tests::{formula, load, problems, shown};
 use super::test_workbook::{write_workbook, write_workbook_with, Extras};
 use crate::sheet_handle::SheetHandle;
 use crate::store::{pivot_tests, CellStore};
@@ -26,16 +27,22 @@ impl HostSpelling for Host {
 
 struct Exported {
     file: Vec<u8>,
-    warnings: Vec<ExportWarning>,
+    problems: FileProblems,
 }
 
 fn started_sheet() -> SheetWriter<Vec<u8>> {
-    let mut formats = vec![sheetwrite_document::Style::default(); 3];
-    formats[1].font.bold = Some(true);
-    formats[2].font.italic = Some(true);
+    let mut formats = sheetwrite_xlsx::NewFormats::default();
+    let mut bold = sheetwrite_document::Style::default();
+    bold.font.bold = Some(true);
+    let mut italic = sheetwrite_document::Style::default();
+    italic.font.italic = Some(true);
+    assert_eq!(
+        [bold, italic].map(|format| formats.place_of(format)),
+        [1, 2]
+    );
     let workbook = NewWorkbook {
         sheets: vec![NewSheet::new("Sheet1")],
-        cell_formats: sheetwrite_xlsx::CellFormats::Listed(formats),
+        formats,
         ..NewWorkbook::default()
     };
     workbook
@@ -45,18 +52,32 @@ fn started_sheet() -> SheetWriter<Vec<u8>> {
         .unwrap()
 }
 
-fn export(store: &mut CellStore, sheet: u32, options: SheetOptions, slice: usize) -> Exported {
+/// Every style of the sheet has a format in the file, here the first one.
+pub(super) fn plain_options(cells: &WorkbookCells, store: &CellStore, sheet: u32) -> SheetOptions {
+    let styles = cells.column_styles(store, sheet).into_iter();
+    SheetOptions {
+        formats: styles.map(|style| (style, 0)).collect(),
+        ..SheetOptions::default()
+    }
+}
+
+fn export(store: &mut CellStore, sheet: u32, mut options: SheetOptions, slice: usize) -> Exported {
     let mut writer = started_sheet();
     let mut cells = WorkbookCells::start(store);
+    for (style, plain) in plain_options(&cells, store, sheet).formats {
+        options.formats.entry(style).or_insert(plain);
+    }
+
     let mut export = SheetExport::new(sheet, options);
     while export
-        .rows((&mut cells, store), &mut writer, &mut Host, slice)
+        .rows(store, &mut writer, &mut Host)
+        .write(&mut cells, slice)
         .unwrap()
     {}
 
     Exported {
         file: writer.finish().unwrap().finish().unwrap(),
-        warnings: export.take_warnings(),
+        problems: export.into_problems(),
     }
 }
 
@@ -159,15 +180,18 @@ fn a_file_has_the_state_at_its_start() {
 
             let mut writer = started_sheet();
             let mut cells = WorkbookCells::start(&mut store);
-            let mut export = SheetExport::new(sheet, SheetOptions::default());
+            let mut export = SheetExport::new(sheet, plain_options(&cells, &store, sheet));
             for _ in 0..rows_before {
-                let slice = export.rows((&mut cells, &store), &mut writer, &mut Host, 1);
+                let slice = export
+                    .rows(&store, &mut writer, &mut Host)
+                    .write(&mut cells, 1);
                 assert_eq!(slice, Ok(true));
             }
             cells.before_change(&store);
             change(&mut store, sheet);
             while export
-                .rows((&mut cells, &store), &mut writer, &mut Host, 1)
+                .rows(&store, &mut writer, &mut Host)
+                .write(&mut cells, 1)
                 .unwrap()
             {
                 cells.before_change(&store);
@@ -188,8 +212,10 @@ fn an_export_that_ends_halfway_lets_the_store_clean_its_texts() {
     {
         let mut writer = started_sheet();
         let mut cells = WorkbookCells::start(&mut store);
-        let mut export = SheetExport::new(sheet, SheetOptions::default());
-        let slice = export.rows((&mut cells, &store), &mut writer, &mut Host, 1);
+        let mut export = SheetExport::new(sheet, plain_options(&cells, &store, sheet));
+        let slice = export
+            .rows(&store, &mut writer, &mut Host)
+            .write(&mut cells, 1);
         assert_eq!(slice, Ok(true));
         cells.before_change(&store);
         store.set_string(sheet, 0, 1, "in place of another text", 0);
@@ -206,7 +232,7 @@ fn an_export_that_ends_halfway_lets_the_store_clean_its_texts() {
 fn a_sheet_comes_back_whatever_the_slices() {
     let (mut store, sheet) = loaded();
     let whole = export(&mut store, sheet, SheetOptions::default(), 1000);
-    assert_eq!(whole.warnings, []);
+    assert_eq!(whole.problems.as_slice(), []);
 
     for slice in [1, 2, 3] {
         let sliced = export(&mut store, sheet, SheetOptions::default(), slice);
@@ -214,7 +240,7 @@ fn a_sheet_comes_back_whatever_the_slices() {
     }
 
     let (read, attached) = load(whole.file);
-    assert_eq!(attached.problems, []);
+    assert_eq!(problems(&attached), []);
     let (before, after) = (content(&store, sheet), content(&read, attached.sheets[0]));
     assert_eq!(after, before);
 }
@@ -543,17 +569,18 @@ fn formulas_that_excel_refuses_or_that_start_something_are_not_written() {
     assert!(!row.contains("RTD(") && !row.contains("1+"), "{row}");
     assert!(row.contains("<f>[1]Plan!A1</f>"), "{row}");
     assert!(row.contains("<f ca=\"1\">NOW()</f>"), "{row}");
-    assert!(
-        matches!(
-            exported.warnings.as_slice(),
-            [
-                ExportWarning::LiveData { at: (9, 0) },
-                ExportWarning::RefusedFormula { at: (9, 1), .. },
-            ]
-        ),
-        "{:?}",
-        exported.warnings
-    );
+    let problems = exported.problems.as_slice().iter();
+    let found: Vec<_> = problems
+        .map(|problem| {
+            let place = problem.location.as_ref().map(ToString::to_string);
+            (problem.code, place)
+        })
+        .collect();
+    let expected = [
+        (ProblemCode::LiveDataFormula, Some("A10".to_owned())),
+        (ProblemCode::RefusedFormula, Some("B10".to_owned())),
+    ];
+    assert_eq!(found, expected);
 }
 
 /// A pivot table's output reaches past the store's cells, and a link has a format of its own.
