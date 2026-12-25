@@ -6,6 +6,7 @@ members = [
     "crates/document",
     "crates/engine",
     "crates/wasm",
+    "crates/wasm-history",
     "crates/history",
     "crates/queries",
     "crates/xlsx",
@@ -23,6 +24,9 @@ codegen-units = 1
 
 # It loads only to compare versions, so its size counts more than its speed.
 [profile.release.package.sheetwrite-history]
+opt-level = "s"
+
+[profile.release.package.sheetwrite-wasm-history]
 opt-level = "s"
 
 # Built for size, so no part of a calculation may run in it.
