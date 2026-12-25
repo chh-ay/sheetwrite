@@ -1,5 +1,3 @@
-//! Mixed values keep nulls, errors, and typed payloads distinct without boxed cells.
-
 use crate::buffers::{at, flat_index, row_index, Bits, Texts};
 use crate::column::Value;
 use crate::plan::Diagnostic;
@@ -25,7 +23,6 @@ pub(crate) struct Mixed {
 }
 
 impl Mixed {
-    /// Error indexes refer to the owning column's code pool, never borrowed text.
     pub(crate) fn push(
         &mut self,
         value: Value<'_>,
@@ -69,7 +66,6 @@ impl Mixed {
         Ok(())
     }
 
-    /// Resolving a tag checks both its lane and its index before exposing a value.
     pub(crate) fn get<'a>(
         &'a self,
         row: usize,

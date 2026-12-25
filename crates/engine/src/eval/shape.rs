@@ -216,15 +216,6 @@ impl SizeBound {
         }
     }
 
-    /// The cells charged to the spill budget before the calculation; `None`
-    /// when only the result tells them.
-    pub(in crate::eval) const fn cells(self) -> Option<usize> {
-        match self.bound {
-            Bound::Exactly(extent) | Bound::AtMost(extent) => Some(extent.cells()),
-            Bound::Unknown | Bound::TooLarge => None,
-        }
-    }
-
     pub(in crate::eval) const fn holds(self, rows: usize, columns: usize) -> bool {
         match self.bound {
             Bound::Exactly(extent) if !self.can_be_smaller => {

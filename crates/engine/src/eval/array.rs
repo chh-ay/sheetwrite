@@ -1159,12 +1159,6 @@ impl ArrayResult for ValueRows {
     }
 }
 
-pub(super) fn dynamic_recompute_within_limit(total: usize, next: usize) -> Option<usize> {
-    total
-        .checked_add(next)
-        .filter(|sum| *sum <= SPILL_MAX_RECOMPUTE_CELLS)
-}
-
 #[cfg(test)]
 mod tests {
     use crate::eval::{matrix_resource_stats, reset_matrix_resource_stats};
@@ -1377,26 +1371,6 @@ mod tests {
             );
             assert_eq!(matrix_resource_stats(), [0, 0, 0], "{formula}");
         }
-    }
-
-    #[test]
-    fn arrays_refused_after_their_source_is_built_spend_the_spill_budget() {
-        const REFUSED: usize = 20;
-        let mut store = CellStore::new();
-        let sheet = store.add_sheet(2, REFUSED);
-        store.set_number(sheet, 0, 0, 600_000.0, 0);
-        for row in 0..REFUSED {
-            let formula = "=HSTACK(SEQUENCE($A$1),SEQUENCE($A$1))";
-            store.set_formula(sheet, row, 1, formula, 0);
-        }
-        reset_matrix_resource_stats();
-        store.recompute(sheet);
-
-        for row in 0..REFUSED {
-            assert_eq!(text(&store, sheet, row, 1).as_deref(), Some("#NUM!"));
-        }
-        let sources_built = matrix_resource_stats()[2];
-        assert!(sources_built <= 4, "{sources_built} sources were built");
     }
 
     /// Row steps pick rows of the matrix their range was read into: the

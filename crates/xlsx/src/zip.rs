@@ -24,7 +24,6 @@ const FLAG_ENCRYPTED: u16 = 1;
 const FLAG_DESCRIPTOR: u16 = 1 << 3;
 const FLAG_UTF8: u16 = 1 << 11;
 
-/// Fills `target`; a file that ends first is cut short.
 fn read_exact(file: &mut impl Read, target: &mut [u8]) -> Result<()> {
     file.read_exact(target).map_err(|error| {
         if error.kind() == ErrorKind::UnexpectedEof {

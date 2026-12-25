@@ -19,14 +19,10 @@ use crate::plan::{
     Aggregate, AggregateOp, ColumnType, CompareOp, ErrorPolicy, JoinKind, Literal, Predicate, Step,
 };
 
-/// The output of [`emit_section`].
 #[derive(Debug)]
 pub struct Section {
-    /// The whole `section Section1;` document.
     pub text: String,
-    /// The member name of each query, in input order.
     pub members: Vec<String>,
-    /// Every difference found while writing.
     pub losses: Vec<Loss>,
 }
 
@@ -660,9 +656,8 @@ fn joined_queries(query: &SavedQuery, queries: &[SavedQuery]) -> Vec<usize> {
         .collect()
 }
 
-/// Member names for every query, unique as Excel requires for query names: compared in NFC
-/// with letter case ignored in every alphabet, as core compares saved query names
-/// (`normalize("NFC").toLowerCase()`). A name that had to change is reported as a difference.
+/// Unique as Excel requires for query names: compared in NFC with letter case ignored in every
+/// alphabet, as core compares saved query names. A name that had to change is a loss.
 fn member_names(queries: &[SavedQuery], losses: &mut Vec<Loss>) -> Vec<String> {
     let mut members: Vec<String> = Vec::with_capacity(queries.len());
     let mut keys: Vec<String> = Vec::with_capacity(queries.len());
@@ -711,7 +706,6 @@ fn let_body(bindings: &Bindings<'_>) -> String {
     body
 }
 
-/// Writes every query as a shared member of `Section1`.
 #[must_use]
 pub fn emit_section(queries: &[SavedQuery]) -> Section {
     let mut losses = Vec::new();

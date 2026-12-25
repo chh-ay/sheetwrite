@@ -88,9 +88,9 @@ impl CellStore {
         value_at: impl Fn(usize) -> V,
     ) -> OutputPlacement {
         let anchor = range.anchor;
-        let current_owner_cells = self.sheets.iter().try_fold(0usize, |total, data| {
-            total.checked_add(data.spill.owner_count())
-        });
+        let held = self.sheets[owner].spill.installed(anchor);
+        let freed = held.map_or(0, SpillRange::cells);
+        let has_room = self.has_room_for_spill(range.cells(), freed);
         let meets_merge = self.spill_meets_merge(owner, range);
         let data = &mut self.sheets[owner];
         if !data
@@ -138,12 +138,7 @@ impl CellStore {
             };
         }
 
-        let cells = range.cells();
-        let within_budget = current_owner_cells
-            .map(|total| total - vacated_spill.owned_cells().min(total))
-            .and_then(|total| total.checked_add(cells))
-            .is_some_and(|owners| self.limits.admit_spilled(owners));
-        if !within_budget || !data.spill.reserve(range, &mut data.cells) {
+        if !has_room || !data.spill.reserve(range, &mut data.cells) {
             data.spill.compact(&mut data.cells);
             vacated_cells(&mut changed);
             return OutputPlacement {

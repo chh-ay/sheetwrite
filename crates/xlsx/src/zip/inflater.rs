@@ -12,7 +12,6 @@ use crate::convert::{u64_from_usize, usize_from_u64};
 use crate::error::{Result, ZipFault};
 
 const COMPRESSED_BYTES: usize = 64 * 1024;
-/// The farthest back deflated data refers.
 const HISTORY_BYTES: usize = 32 * 1024;
 const INFLATED_BYTES: usize = 64 * 1024;
 
@@ -21,8 +20,7 @@ pub(super) struct Inflater {
     compressed_left: u64,
     compressed: Vec<u8>,
     staged: Range<usize>,
-    /// The history, then new bytes. Without a ring the output needs no masking and no second copy:
-    /// 44 ms instead of 54 ms for a 46 MB worksheet.
+    /// The history, then new bytes. Without a ring the output needs no masking and no second copy.
     inflated: Vec<u8>,
     pending: Range<usize>,
     finished: bool,

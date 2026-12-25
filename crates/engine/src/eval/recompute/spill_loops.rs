@@ -322,7 +322,6 @@ impl CellStore {
     ) -> bool {
         let (area_before, before) = self.spilled_values(id);
         results.unsettle(id);
-        results.waves().spill_work = 0;
         self.run_spill(id, affected, results);
         let (area, after) = self.spilled_values(id);
         let mut cells = before.iter().zip(&after);

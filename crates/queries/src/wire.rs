@@ -7,7 +7,6 @@ use crate::plan::{ColumnType, Diagnostic};
 const MIXED_TYPE: u8 = 7;
 const MAX_METADATA_BYTES: usize = 1024 * 1024;
 
-/// String boundaries are checked once before the schema or code pool owns them.
 pub(crate) fn decode_strings(bytes: &[u8], offsets: &[u32]) -> Result<Vec<String>, Diagnostic> {
     if bytes.len() > MAX_METADATA_BYTES {
         return Err(Diagnostic::limit());
@@ -47,7 +46,6 @@ pub(crate) const fn encode_type(kind: ColumnType) -> u8 {
     }
 }
 
-/// Unknown type codes fail before a column can allocate a payload lane.
 pub(crate) fn decode_type(code: u8) -> Result<ColumnType, Diagnostic> {
     match code {
         NUMBER_TAG => Ok(ColumnType::Number),

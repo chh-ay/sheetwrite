@@ -16,8 +16,6 @@ use crate::types::{AbsCellKey, FormulaEntry};
 #[derive(Default)]
 pub(crate) struct Waves {
     pub(in crate::eval) spills: WaveSpills,
-    /// The cells that spills built in this wave.
-    pub(super) spill_work: usize,
     /// The spill an anchor held before its new one, reused by every anchor.
     pub(super) vacated_spill: VacatedSpill,
     pub(super) held_before: HeldBefore,

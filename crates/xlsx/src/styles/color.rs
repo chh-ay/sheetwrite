@@ -56,7 +56,6 @@ impl Palette {
         }
     }
 
-    /// Reads the `<color>` in the open element, up to that element's end tag.
     pub(super) fn read_color(
         &self,
         xml: &mut XmlReader<impl Input>,

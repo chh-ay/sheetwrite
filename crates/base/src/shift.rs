@@ -1,14 +1,12 @@
 use crate::area::{Area, CellPos};
 use crate::lines::{Axis, Lines};
 
-/// Whole rows or columns that move to another place on their sheet.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LineMove {
     from: Lines,
     landing: Lines,
 }
 
-/// An edit that moves whole rows or columns.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LineShift {
     Insert(Lines),
@@ -23,15 +21,12 @@ pub struct PartShift {
     across: Lines,
 }
 
-/// Cells cut from one area and pasted at another, on the same sheet or on
-/// another one.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Cut {
     source: Area,
     target: Area,
 }
 
-/// An edit that moves cells within one sheet.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Shift {
     Lines(LineShift),
@@ -46,7 +41,6 @@ pub enum Shift {
 pub enum Carried {
     Same,
     At(Area),
-    /// All its cells were removed, pasted over or pushed off the sheet.
     Gone,
 }
 
@@ -71,14 +65,12 @@ impl LineMove {
         }
     }
 
-    /// The lines before the move.
     #[inline]
     #[must_use]
     pub const fn from(self) -> Lines {
         self.from
     }
 
-    /// The same lines after the move.
     #[inline]
     #[must_use]
     pub const fn landing(self) -> Lines {
@@ -135,7 +127,6 @@ impl LineMove {
         })
     }
 
-    /// The places that `lines` have after the move, from first to last.
     fn pieces(self, lines: Lines) -> Vec<Lines> {
         let Self { from, landing } = self;
         let along = lines
@@ -245,8 +236,6 @@ impl LineShift {
         }
     }
 
-    /// Where a row or column of the edited axis is after the edit; `None` when
-    /// it is removed or pushed off the sheet.
     #[inline]
     #[must_use]
     pub const fn carry_line(self, line: u32) -> Option<u32> {
@@ -279,7 +268,6 @@ impl LineShift {
                 .fold(lines.last, |last, edge| last.min(edge - 1));
 
             if let Some(landing) = self.carry_line(first) {
-                // An insert can push the end of the part off the sheet.
                 let count = (last - first + 1).min(axis.length() - landing);
                 let placed = |start| Lines {
                     axis,
@@ -412,7 +400,6 @@ impl PartShift {
 }
 
 impl Cut {
-    /// `to` is where the first cell goes. `None` when the cells don't fit there.
     #[must_use]
     pub const fn new(source: Area, to: CellPos) -> Option<Self> {
         let rows = source.lines(Axis::Row).count();
@@ -449,8 +436,6 @@ impl Cut {
         }
     }
 
-    /// Where a reference to the source sheet points when the cells go to another
-    /// sheet.
     pub fn cut_away(self, area: Area) -> CutAway {
         if self.source.covers(area) {
             return CutAway::Taken(self.moved(area));
@@ -480,7 +465,6 @@ impl Cut {
         }))
     }
 
-    /// The cut cells of `area`, where they are pasted.
     #[must_use]
     pub fn moved_part(self, area: Area) -> Option<Area> {
         area.intersection(self.source).map(|part| self.moved(part))
@@ -608,7 +592,6 @@ impl Shift {
         }
     }
 
-    /// Where a reference to `area` points after the edit.
     pub fn carry(self, area: Area) -> Carried {
         match self {
             Self::Lines(shift) => shift.carry_area(area),
