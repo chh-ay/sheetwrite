@@ -59,15 +59,19 @@ impl Planner<'_> {
 
     pub(super) fn remove_sheet(&mut self, sheet_name: &str) -> Result<(), Refusal> {
         let sheet = sheet_called(self.workbook, sheet_name)?;
-        let removed = vec![TabChange::Remove {
+        let removed = TabChange::Remove {
             sheet_id: sheet.sheet_id.clone(),
-        }];
+        };
         self.workbook
             .tabs()
-            .change(removed.clone())
+            .change(vec![removed])
             .map_err(tab_problem)?;
 
-        self.keep_tabs(&sheet, removed);
+        let given = &self.options.permissions;
+        match AllowedChange::remove_sheet(&sheet, self.workbook, given) {
+            Ok(allowed) => self.list.changes.push(allowed),
+            Err(problems) => self.refuse(problems),
+        }
         Ok(())
     }
 
@@ -85,40 +89,22 @@ impl Planner<'_> {
 
         let changes_tabs = after != before;
         if changes_tabs {
-            self.keep_tabs(&sheet, changes);
-        }
-
-        let color_now = before.tab(&sheet.sheet_id).and_then(|tab| tab.color);
-        let new_color = settings.color.map(TabColor::color);
-        let changes_color = new_color.is_some_and(|color| color != color_now);
-        if let Some(color) = new_color.filter(|_| changes_color) {
-            let paint = TabChange::Paint {
-                sheet_id: sheet.sheet_id.clone(),
-                color,
+            let of_tabs = DocumentChanges {
+                tabs: changes,
+                ..DocumentChanges::default()
             };
             self.list
                 .changes
-                .push(AllowedChange::without_locks(DocumentChanges {
-                    tabs: vec![paint],
-                    ..DocumentChanges::default()
-                }));
+                .push(AllowedChange::without_locks(of_tabs));
         }
 
         let frozen = frozen_after(self.workbook.frozen_panes(&sheet.sheet_id), settings);
         let changes_settings = self.add_settings(&sheet, SettingsChange::Frozen(frozen));
-        if !changes_tabs && !changes_settings && !changes_color {
+        if !changes_tabs && !changes_settings {
             let message = format!("The sheet {} already has these settings.", sheet.name);
             self.report(Problem::new(ProblemCode::NoChange, message));
         }
         Ok(())
-    }
-
-    fn keep_tabs(&mut self, sheet: &EditedSheet, changes: Vec<TabChange>) {
-        let given = &self.options.permissions;
-        match AllowedChange::tabs(sheet, changes, self.workbook, given) {
-            Ok(allowed) => self.list.changes.push(allowed),
-            Err(problems) => self.refuse(problems),
-        }
     }
 }
 
@@ -142,6 +128,10 @@ fn tab_changes(
     changes.extend(settings.visibility.map(|visibility| TabChange::Show {
         sheet_id: sheet_id.clone(),
         visibility,
+    }));
+    changes.extend(settings.color.map(|color| TabChange::Paint {
+        sheet_id: sheet_id.clone(),
+        color: color.color(),
     }));
 
     Ok(changes)

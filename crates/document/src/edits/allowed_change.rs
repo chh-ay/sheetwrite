@@ -88,19 +88,17 @@ impl AllowedChange {
         })))
     }
 
-    /// For what no lock closes: a sheet that isn't there yet, and the color of a tab.
+    /// For what no lock closes: a sheet that isn't there yet, and the name, place,
+    /// visibility and color of a tab. They change no cell.
     pub(super) const fn without_locks(changes: DocumentChanges) -> Self {
         Self::of_this_person(Change::Document(changes))
     }
 
-    /// To remove, rename, move, show or hide a sheet, all its cells have to be open.
-    ///
     /// # Errors
     ///
-    /// The reasons, when one of its cells is closed.
-    pub(super) fn tabs(
+    /// The reasons, when one of the sheet's cells is closed.
+    pub(super) fn remove_sheet(
         sheet: &EditedSheet,
-        changes: Vec<TabChange>,
         workbook: &dyn ProtectedWorkbook,
         given: &Permissions,
     ) -> Result<Self, Vec<Problem>> {
@@ -114,7 +112,9 @@ impl AllowedChange {
         }
 
         Ok(Self::of_this_person(Change::Document(DocumentChanges {
-            tabs: changes,
+            tabs: vec![TabChange::Remove {
+                sheet_id: sheet.sheet_id.clone(),
+            }],
             ..DocumentChanges::default()
         })))
     }
