@@ -150,6 +150,7 @@ pub(crate) use range_operator::read_envelopes;
 use range_view::RangeView;
 use read_size::ReadSize;
 
+pub use recompute::SpillHolderChange;
 pub(crate) use recompute::Waves;
 use reference::{RewriteAt, RewriteScope};
 pub(crate) use settled_columns::SettledStore;

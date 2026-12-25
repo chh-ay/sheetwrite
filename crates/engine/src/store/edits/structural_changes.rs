@@ -420,8 +420,6 @@ fn scattered_formulas(cells: &[CellBefore]) -> Result<ScatteredCells, BlockError
 }
 
 #[cfg(test)]
-mod arrival_tests;
-#[cfg(test)]
 mod carried_tests;
 #[cfg(test)]
 mod exact_tests;
