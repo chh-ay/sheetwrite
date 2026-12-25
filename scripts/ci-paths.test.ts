@@ -3,8 +3,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 
 import {
-  type Crate,
-  crateOf,
+  type CargoPackage,
   jobGroups,
   jobOutputs,
   lockedForWasm,
@@ -15,20 +14,24 @@ import {
 
 const ROOT = resolve(import.meta.dir, "..");
 
-const crate = (folder: string, dependencies: Crate["dependencies"], crate_type = "lib"): Crate => ({
-  folder,
+const crate = (
+  folder: string,
+  dependencies: CargoPackage["dependencies"],
+  crate_type = "lib",
+): CargoPackage => ({
   name: `sheetwrite-${folder}`,
-  crate_types: [crate_type, "rlib"],
+  manifest_path: `/repo/crates/${folder}/Cargo.toml`,
   dependencies,
+  targets: [{ crate_types: [crate_type, "rlib"] }, { crate_types: ["bin"] }],
 });
-const on = (folder: string) => `sheetwrite-${folder}`;
+const on = (folder: string, kind: string | null = null) => ({ name: `sheetwrite-${folder}`, kind });
 
 /** The workspace's shape: three WASM modules, and one crate in none of them. */
 const CRATES = [
-  crate("wasm", [on("engine"), on("base"), "serde"], "cdylib"),
+  crate("wasm", [on("engine"), on("base"), { name: "serde", kind: null }], "cdylib"),
   crate("history", [on("base"), on("document")], "cdylib"),
   crate("queries", [on("base")], "cdylib"),
-  crate("engine", [on("base"), on("tables")]),
+  crate("engine", [on("base"), on("tables", "build"), on("xlsx", "dev")]),
   crate("tables", []),
   crate("base", []),
   crate("document", [on("base")]),
@@ -170,24 +173,7 @@ describe("the outputs", () => {
 });
 
 describe("what the published WASM modules contain", () => {
-  it("reads normal, build and platform dependencies, not those of tests", () => {
-    const manifest = `
-[package]
-name = "sheetwrite-engine"
-[dependencies]
-base = "1"
-[build-dependencies]
-tables = "1"
-[dev-dependencies]
-xlsx = "1"
-[target.'cfg(unix)'.dependencies]
-clock = "1"
-`;
-
-    expect(crateOf("engine", manifest).dependencies).toEqual(["base", "tables", "clock"]);
-  });
-
-  it("follows dependencies through other crates", () => {
+  it("follows normal and build dependencies, not those of tests", () => {
     expect(LINKS.modules_of.get("tables")).toEqual(["sheetwrite-wasm"]);
     expect(LINKS.modules_of.get("xlsx")).toEqual([]);
     expect(LINKS.modules_of.get("base")).toEqual([
@@ -207,8 +193,10 @@ clock = "1"
 
     expect([...built].sort()).toEqual(["history", "queries", "wasm"]);
     for (const name of built) {
-      const manifest = await readFile(join(ROOT, "crates", name, "Cargo.toml"), "utf8");
-      const found = crateOf(name, manifest);
+      const { lib } = Bun.TOML.parse(
+        await readFile(join(ROOT, "crates", name, "Cargo.toml"), "utf8"),
+      ) as { lib?: { "crate-type"?: string[] } };
+      const found = { ...crate(name, []), targets: [{ crate_types: lib?.["crate-type"] ?? [] }] };
 
       expect(wasmModules([...CRATES.slice(0, 1), found])).toContain(`sheetwrite-${name}`);
     }
