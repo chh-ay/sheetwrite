@@ -49,7 +49,7 @@ pub(in crate::store) fn whole_store(store: &CellStore) -> Vec<String> {
         format!("limits {limits:?}"),
         format!("tabs {:?}", tabs.names()),
         format!("objects {}", objects.as_transfer()),
-        format!("settings {:?}", objects.settings_as_transfer()),
+        format!("settings {:?}", objects.columns_as_transfer()),
         format!("spill holders {keeps_spill_holders} {spill_holder_changes:?}"),
         format!("open undo record {}", undo_record.is_some()),
         format!("unsaved cells are kept {}", !unsaved_before.is_empty()),

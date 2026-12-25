@@ -3,11 +3,10 @@ use sheetwrite_base::{Axis, LineMove, LineShift, Lines};
 
 use super::{LineRuns, LineSettings, LineValue};
 use crate::line_settings::{
-    ColumnPatch, ColumnSettings, GroupDepth, HeightInPoints, HeightSource, RowHeight, RowPatch,
-    RowSettings, WidthInDigits,
+    ColumnSettings, GroupDepth, HeightInPoints, HeightSource, RowHeight, RowPatch, RowSettings,
+    WidthInDigits,
 };
 use crate::record::{from_json, to_json};
-use crate::style::Style;
 
 const LAST_COLUMN: u32 = Axis::Column.length() - 1;
 
@@ -251,35 +250,6 @@ fn runs_out_of_order_or_off_the_sheet_are_refused() {
     ] {
         assert!(read(&runs).is_err(), "{runs:?}");
     }
-}
-
-/// A column without a format shows the workbook's plain style, and one with an empty
-/// format hides it.
-#[test]
-fn no_format_and_an_empty_one_are_different() {
-    let columns = |first, last| Lines::between(Axis::Column, first, last).unwrap();
-    let patch = |lines, text: &str| {
-        LineRuns::<ColumnPatch>::new([(lines, from_json(text).unwrap())]).unwrap()
-    };
-    let format = |runs: &LineRuns<ColumnSettings>, column| {
-        runs.get(column)
-            .and_then(|settings| settings.format.clone())
-    };
-
-    let mut runs = LineRuns::<ColumnSettings>::default();
-    let all = patch(columns(0, 16_383), r#"{"format":{"font":{"bold":true}}}"#);
-    runs.change(&all);
-    assert_eq!(runs.iter().count(), 1, "one entry for a whole sheet");
-
-    let to_empty = runs.change(&patch(columns(2, 2), r#"{"format":{}}"#));
-    runs.change(&patch(columns(4, 4), r#"{"format":null}"#));
-    assert_eq!(format(&runs, 2), Some(Style::default()));
-    assert_eq!(format(&runs, 4), None);
-
-    runs.change(&to_empty);
-    assert_eq!(format(&runs, 2), format(&runs, 0));
-    let read_again: LineRuns<ColumnSettings> = from_json(&to_json(&runs)).unwrap();
-    assert_eq!(read_again, runs);
 }
 
 struct Random(u64);

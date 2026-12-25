@@ -591,6 +591,7 @@ impl CellStore {
             };
         self.graph.invalidate();
         if written {
+            self.columns_follow([sheet; 2], cells);
             BLOCK_OK
         } else {
             self.take_back_objects();

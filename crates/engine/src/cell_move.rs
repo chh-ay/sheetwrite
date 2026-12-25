@@ -369,6 +369,7 @@ impl CellStore {
             self.move_block_cells(&edit, revision) && self.clear_shift_gap(&edit, revision);
         self.graph.invalidate();
         if written {
+            self.columns_follow(sheets, cells);
             BLOCK_OK
         } else {
             self.take_back_objects();

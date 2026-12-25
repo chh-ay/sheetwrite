@@ -145,6 +145,7 @@ impl CellStore {
             return None;
         }
 
+        self.columns_follow(sheets, moved_cells);
         self.follow_lines(sheet, shift, &mut lost_cells);
         self.shift_pivots(sheet, shift);
 
@@ -244,7 +245,9 @@ impl CellStore {
         self.rebind_name_users(&changed);
         self.shift_pivots(sheet, removed);
         // Whole lines at the end tear no merge, so no object refuses.
-        self.objects_follow([sheet; 2], ObjectMove::Shift(Shift::Lines(removed)));
+        let (sheets, moved) = ([sheet; 2], ObjectMove::Shift(Shift::Lines(removed)));
+        self.objects_follow(sheets, moved);
+        self.columns_follow(sheets, moved);
     }
 
     /// Follows a change of the rows or columns of `edited_sheet` in every
