@@ -489,7 +489,7 @@ impl Document {
         let mut effects = ObjectChanges::default();
         for (scope, object) in self.objects.all() {
             let key = ObjectKey::of(object, scope);
-            if self.check_sheet(&key).is_err() {
+            if matches!(scope, ObjectScope::Sheet(own_id) if self.tabs.tab(own_id).is_none()) {
                 effects.push(key, None);
                 continue;
             }

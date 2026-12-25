@@ -48,24 +48,46 @@ impl StoredTable {
     }
 }
 
+#[derive(Debug, Default)]
+pub(crate) struct StoredTables {
+    /// In the order they arrived.
+    list: Vec<StoredTable>,
+    /// How many have arrived, those that replaced another one too.
+    arrival_count: u64,
+}
+
+impl StoredTables {
+    /// Replaces the table with the same id.
+    fn put(&mut self, table: StoredTable) {
+        self.arrival_count += 1;
+        let mut tables = self.list.iter_mut();
+        match tables.find(|existing| existing.id == table.id) {
+            Some(existing) => *existing = table,
+            None => self.list.push(table),
+        }
+    }
+}
+
 impl CellStore {
     /// Replaces the table with the same id.
     pub fn add_stored_table(&mut self, table: StoredTable) {
-        let tables = self.stored_tables.get_or_insert_with(Box::default);
-        let existing = tables.iter().position(|existing| existing.id == table.id);
-        match existing {
-            Some(index) => tables[index] = table,
-            None => tables.push(table),
-        }
-
-        // Model pivots read stored tables, so they build again.
-        if self.invalidate_model_pivots() {
-            self.settle_pivots();
-        }
+        self.stored_tables
+            .get_or_insert_with(Box::default)
+            .put(table);
+        self.settle_pivots();
     }
 
     /// They are in the order they arrived.
     pub(crate) fn stored_table_list(&self) -> &[StoredTable] {
-        self.stored_tables.as_deref().map_or(&[], Vec::as_slice)
+        self.stored_tables
+            .as_deref()
+            .map_or(&[], |tables| &tables.list)
+    }
+
+    /// Another number whenever a stored table has arrived.
+    pub(crate) fn stored_table_arrivals(&self) -> u64 {
+        self.stored_tables
+            .as_deref()
+            .map_or(0, |tables| tables.arrival_count)
     }
 }

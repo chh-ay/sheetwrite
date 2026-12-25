@@ -2369,7 +2369,7 @@ export class StoreDataEngine {
     const model_families = (1 << FAMILY_BITS.pivot) | (1 << FAMILY_BITS.objects);
     if ((mask & model_families) !== 0) this.sendWaitingPivots();
     this.validation_reads_cache?.invalidate();
-    this.wasm.recalculateFamilies(mask);
+    this.wasm.recalculateFamilies();
     if (this.chart_recalculation_tracked)
       this.recalculated_rect_count = this.wasm.recalculatedRectCount();
   }

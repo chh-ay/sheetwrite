@@ -159,12 +159,8 @@ pub struct CellStore {
     pub(crate) spill_holder_changes: Vec<SpillHolderChange>,
     pub(crate) pivots: Option<Box<pivots::PivotRegistry>>,
     /// Read-only model tables whose rows only Excel's data model holds.
-    /// `None` until the host sends one.
-    #[expect(
-        clippy::box_collection,
-        reason = "boxed so the field stays one pointer: most workbooks have no stored table"
-    )]
-    pub(crate) stored_tables: Option<Box<Vec<stored_tables::StoredTable>>>,
+    /// Boxed, because most workbooks have none.
+    pub(crate) stored_tables: Option<Box<stored_tables::StoredTables>>,
 }
 
 /// A summary: the store holds whole workbooks.

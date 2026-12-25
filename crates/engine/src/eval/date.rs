@@ -32,6 +32,11 @@ pub(super) fn host_clock_serial() -> f64 {
     (local_milliseconds() + UNIX_EPOCH_SERIAL as f64 * MILLISECONDS_PER_DAY) / MILLISECONDS_PER_DAY
 }
 
+/// The year of a text such as `15 Jan`.
+pub(crate) fn host_clock_year() -> Option<i64> {
+    excel_date_parts(host_clock_serial()).map(|parts| parts.year)
+}
+
 /// The time that TODAY and NOW give everywhere. The first one that asks after [`Self::forget`]
 /// reads the clock, and the others get the same moment. An edit that nobody asks for the time never
 /// leaves the engine for it.

@@ -6,8 +6,13 @@ use crate::calc::{inserted_or_removed, lines_of, rewrite_axis, Ast, AxisEdit};
 
 const TEST_SEED: u64 = 0x5EED_5EED_5EED_5EED;
 
-/// Always 2026-07-01 15:06.
-pub(crate) static TEST_CLOCK: Clock = Clock::new(|| 1_782_918_360_000.0);
+thread_local! {
+    /// 2026-07-01 15:06, until a test sets another time.
+    pub(crate) static TEST_TIME: std::cell::Cell<f64> =
+        const { std::cell::Cell::new(1_782_918_360_000.0) };
+}
+
+pub(crate) static TEST_CLOCK: Clock = Clock::new(|| TEST_TIME.get());
 
 pub(crate) fn test_clock() -> ChosenClock {
     ChosenClock::choose(&TEST_CLOCK).expect("no test chooses another clock")

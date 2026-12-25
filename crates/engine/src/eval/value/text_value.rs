@@ -11,7 +11,7 @@ use sheetwrite_base::ExcelDecimal;
 
 use crate::convert::flush_subnormal;
 
-use super::super::date::{exact_date, excel_date_parts, host_clock_serial};
+use super::super::date::{exact_date, host_clock_year};
 use super::text_entry::{Entry, EntryFormat};
 
 /// Text that reads as this magnitude or more is text: `9.99999999999999E307`
@@ -894,7 +894,7 @@ fn month_day_or_year(month: i64, number: Digits) -> Option<Entry> {
 
 fn day_of_this_year(month: i64, day: i64) -> Option<Entry> {
     Some(Entry {
-        number: exact_date(this_year()?, month, day)?,
+        number: exact_date(host_clock_year()?, month, day)?,
         format: EntryFormat::DayMonth,
     })
 }
@@ -904,10 +904,6 @@ fn month_of_year(month: i64, number: Digits) -> Option<Entry> {
         number: exact_date(year(number)?, month, 1)?,
         format: EntryFormat::MonthYear,
     })
-}
-
-fn this_year() -> Option<i64> {
-    excel_date_parts(host_clock_serial()).map(|parts| parts.year)
 }
 
 /// The words and numbers of a date with a month name, without the `/` and

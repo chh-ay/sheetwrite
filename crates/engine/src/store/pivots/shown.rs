@@ -54,8 +54,10 @@ impl Pivot {
     fn described(&self) -> String {
         let Self {
             saved,
-            cache: _,   // compared by its answers
-            answers: _, // likewise
+            built_from: _, // compared with what is there, also after an edit is taken back
+            awaited: _,    // it only says when to build again
+            cache: _,      // compared by its answers
+            answers: _,    // likewise
             source,
             related,
             layout,

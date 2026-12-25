@@ -223,7 +223,7 @@ impl CellStore {
         if let Some(sheet_id) = removed_id {
             self.objects.remove_sheet(sheet_id, &removed_name);
         }
-        self.forget_pivot_sheet(handle);
+        self.remove_pivots_on(handle);
         for span_sheet in self.refresh_sheet_spans() {
             if !affected.contains(&span_sheet) {
                 affected.push(span_sheet);

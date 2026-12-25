@@ -22,6 +22,12 @@ impl<K: Ord + Clone> Revisions<K> {
         self.place(list).map_or(0, |place| self.of_lists[place].1)
     }
 
+    /// The highest number of the lists that are chosen.
+    pub(crate) fn latest(&self, is_chosen: impl Fn(&K) -> bool) -> u64 {
+        let chosen = self.of_lists.iter().filter(|(list, _)| is_chosen(list));
+        chosen.map(|(_, revision)| *revision).max().unwrap_or(0)
+    }
+
     /// Also for a change that is taken back: the number never goes down.
     pub(crate) fn raise(&mut self, list: &K) {
         self.last += 1;

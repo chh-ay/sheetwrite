@@ -244,7 +244,6 @@ impl CellStore {
 
         self.add_names_over_tables(&mut changed);
         self.rebind_name_users(&changed);
-        self.invalidate_table_pivots();
     }
 
     pub(super) fn read_last_moved_tables(&mut self) -> Vec<TableEdit> {

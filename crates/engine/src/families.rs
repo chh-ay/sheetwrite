@@ -53,6 +53,35 @@ impl Module {
     }
 }
 
+/// Modules that something waits for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct AwaitedModules(u32);
+
+impl AwaitedModules {
+    /// Runs `work` and gives the modules that it asked for in vain. The loader still
+    /// fetches them.
+    pub(crate) fn of<T>(work: impl FnOnce() -> T) -> (T, Self) {
+        let asked_before = PENDING.replace(0);
+        let result = work();
+        let asked = PENDING.get();
+        PENDING.set(asked_before | asked);
+
+        (result, Self(asked))
+    }
+
+    pub(crate) const fn and(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    pub(crate) const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    pub(crate) fn has_a_loaded_one(self) -> bool {
+        self.0 & RESIDENT.get() != 0
+    }
+}
+
 thread_local! {
     /// The families whose module is instantiated in this engine instance.
     static RESIDENT: Cell<u32> = const { Cell::new(u32::MAX) };
@@ -98,7 +127,7 @@ pub fn take_pending_families() -> u32 {
 }
 
 impl CellStore {
-    pub fn recalculate_families(&mut self, mask: u32) {
+    pub fn recalculate_families(&mut self) {
         self.reset_recalculation();
         let mut seeds = Vec::new();
         for (handle, sheet) in SheetHandle::enumerate(self.sheets.iter_mut()) {
@@ -109,8 +138,6 @@ impl CellStore {
             }
         }
         self.keeping_circular_values(|store| store.recompute_seed_sheets(&seeds));
-        if mask & Module::Dax.bit() != 0 && self.invalidate_model_pivots() {
-            self.settle_pivots();
-        }
+        self.settle_pivots();
     }
 }

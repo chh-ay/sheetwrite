@@ -205,7 +205,7 @@ function start_formula(cold: FormulaCase): ColdStart {
     else store.setString(sheet, row, column, value, 0);
   }
   const { row, column } = FORMULA_CELL;
-  const stop = engine.families.onResident((mask) => store.recalculateFamilies(mask));
+  const stop = engine.families.onResident(() => store.recalculateFamilies());
   const started = now();
   store.setFormula(sheet, row, column, cold.formula, 0);
   store.recompute(sheet);

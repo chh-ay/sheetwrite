@@ -19,6 +19,7 @@ use crate::dax::eval::Evaluator;
 use crate::dax::filter::{CellFilter, CellIdentity, RowSet, ValueKey};
 use crate::dax::model::{Activation, ColumnId, Model, Route, TableIndex};
 use crate::eval::analysis::grouping::{key_part, KeyPart};
+use crate::families::{is_resident, AwaitedModules, Module};
 use crate::pivot::{AncestorRows, MeasureCell, PivotCache, PivotLayout};
 use crate::types::{FormulaError, Value};
 
@@ -568,8 +569,8 @@ pub(super) struct MeasureValue {
 }
 
 impl CellStore {
-    /// The cells show `#GETTING_DATA` until the DAX family is resident; its arrival recalculates
-    /// the model pivots.
+    /// All measures show `#GETTING_DATA` while the code for one of them isn't loaded, whatever it
+    /// makes of that: they can use one another. The pivot builds again when the code is there.
     pub(super) fn pivot_measure_cells(
         &self,
         cache: &PivotCache,
@@ -577,9 +578,15 @@ impl CellStore {
         base: &str,
         fields: &[ModelColumn],
     ) -> Vec<MeasureValue> {
-        if crate::families::is_resident(crate::families::Module::Dax) {
-            return dax_measure_cells_family(self.model_rows(), cache, layout, base, fields);
+        if is_resident(Module::Dax) {
+            let (cells, asked) = AwaitedModules::of(|| {
+                dax_measure_cells_family(self.model_rows(), cache, layout, base, fields)
+            });
+            if asked.is_empty() {
+                return cells;
+            }
         }
+
         let mut output = Vec::new();
         cache.visit_measure_cells(layout, &mut |cell: &MeasureCell<'_>| {
             output.push(MeasureValue {

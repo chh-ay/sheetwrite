@@ -132,7 +132,6 @@ impl CellStore {
         self.spill_holders_changed(undo);
         self.objects.note_merges(undo);
         self.tables_have_changed(undo);
-        self.model_has_changed(undo);
     }
 
     pub(super) const fn document(&self) -> &Document {

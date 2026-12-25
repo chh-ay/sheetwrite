@@ -28,7 +28,7 @@ impl Loader {
         set_resident_families(self.loaded);
 
         if requested != 0 {
-            store.recalculate_families(requested);
+            store.recalculate_families();
         }
 
         requested != 0
@@ -130,7 +130,7 @@ fn a_formulas_code_is_asked_for_before_anything_calculates_it() {
         assert_eq!(take_pending_families(), requested, "{formula}");
 
         set_resident_families(requested);
-        store.recalculate_families(requested);
+        store.recalculate_families();
         assert_eq!(take_pending_families(), 0, "{formula}");
         assert_eq!(shown(&store, sheet, 0, 2), expected, "{formula}");
     }
@@ -234,7 +234,7 @@ fn modules_can_arrive_in_every_order() {
         for module in &order {
             loaded |= module.bit();
             set_resident_families(loaded);
-            store.recalculate_families(module.bit());
+            store.recalculate_families();
 
             for (row, &(formula, expected)) in FORMULAS.iter().enumerate() {
                 let value = shown(&store, sheet, row, 2);

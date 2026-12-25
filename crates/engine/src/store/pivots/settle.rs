@@ -5,6 +5,7 @@ use std::rc::Rc;
 use super::shown::note_pivot;
 use super::source::SourceRect;
 use super::{Pivot, PivotRegistry};
+use crate::families::AwaitedModules;
 use crate::sheet_handle::SheetHandle;
 use crate::spill::SpillRange;
 use crate::store::CellStore;
@@ -56,12 +57,16 @@ impl CellStore {
     /// Works round by round, until nothing changes. Pending changes wait, recorded, while the pivot
     /// family is not resident.
     pub(crate) fn settle_pivots(&mut self) {
-        if self.pivots.as_deref().is_none_or(PivotRegistry::is_idle)
-            || !crate::families::is_resident(crate::families::Module::Pivot)
-        {
+        let Some(mut registry) = self.pivots.take() else {
             return;
+        };
+        self.find_pivots_out_of_date(&mut registry);
+        let is_idle = registry.is_idle();
+        self.pivots = Some(registry);
+
+        if !is_idle && crate::families::is_resident(crate::families::Module::Pivot) {
+            self.settle_pivots_family();
         }
-        self.settle_pivots_family();
     }
 
     /// The `_family` suffix keeps wasm-opt from inlining it back.
@@ -193,7 +198,25 @@ impl CellStore {
         self.show_pivot_error(owner, pivot, FormulaError::Spill, None)
     }
 
+    /// Keeps which modules it misses, too. Returns whether the pivot's cells changed.
     fn update_pivot(
+        &mut self,
+        owner: SheetHandle,
+        pivot: &mut Pivot,
+        footprints: &mut [Footprint],
+        index: usize,
+    ) -> bool {
+        if pivot.pending.rebuild {
+            pivot.awaited = AwaitedModules::default();
+        }
+
+        let (has_changed, asked) =
+            AwaitedModules::of(|| self.update_output(owner, pivot, footprints, index));
+        pivot.awaited = pivot.awaited.and(asked);
+        has_changed
+    }
+
+    fn update_output(
         &mut self,
         owner: SheetHandle,
         pivot: &mut Pivot,

@@ -2,7 +2,7 @@
 //! relationships there can be; here the values of their keys are checked, which change with the
 //! cells.
 
-use sheetwrite_document::{ObjectChanges, ObjectType, Relationship};
+use sheetwrite_document::Relationship;
 
 use super::CellStore;
 use crate::data_model::{KeyProblem, KEY_ERROR, NO_MATCH};
@@ -68,23 +68,6 @@ impl KeyColumn {
 }
 
 impl CellStore {
-    /// Has the pivots over the data model calculated again if the model is another one, given what
-    /// `undo` says of it.
-    pub(super) fn model_has_changed(&mut self, undo: &ObjectChanges) {
-        let is_of_model = |object_type| {
-            matches!(
-                object_type,
-                ObjectType::Relationship
-                    | ObjectType::Measure
-                    | ObjectType::CalculatedColumn
-                    | ObjectType::DateTable
-            )
-        };
-        if undo.iter().any(|(key, _)| is_of_model(key.object_type)) {
-            self.invalidate_model_pivots();
-        }
-    }
-
     /// Checks the keys as the cells are now, also of a relationship that isn't in the model yet.
     /// Gives how many foreign keys lead to no row. `None` while the code for it isn't loaded.
     #[must_use]

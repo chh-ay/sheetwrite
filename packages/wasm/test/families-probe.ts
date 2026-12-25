@@ -17,7 +17,7 @@ store.recompute(sheet);
 const before = read();
 const statsBefore = families.isResident("stats");
 
-const stop = families.onResident((mask) => store.recalculateFamilies(mask));
+const stop = families.onResident(() => store.recalculateFamilies());
 const arrived = await families.loadPending();
 stop();
 const after = read();

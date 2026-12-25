@@ -198,9 +198,10 @@ impl CellStore {
     }
 }
 
-struct PivotSourceArea<'a> {
-    rect: SourceRect,
-    names: Option<&'a [TableColumn]>,
+#[derive(Debug, PartialEq)]
+pub(super) struct PivotSourceArea<'a> {
+    pub(super) rect: SourceRect,
+    pub(super) names: Option<&'a [TableColumn]>,
 }
 
 impl CellStore {
@@ -225,7 +226,7 @@ impl CellStore {
         })
     }
 
-    fn resolve_pivot_source(
+    pub(super) fn resolve_pivot_source(
         &self,
         source: &SourceRef,
     ) -> Result<PivotSourceArea<'_>, FormulaError> {

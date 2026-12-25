@@ -8,6 +8,7 @@
 //! placed.
 
 mod answers;
+mod built_from;
 mod changed_rows;
 mod moved;
 mod output;
@@ -31,11 +32,13 @@ use rustc_hash::FxHashMap;
 use sheetwrite_document::ModelColumn;
 
 use self::answers::AnswersOnDemand;
+use self::built_from::BuiltFrom;
 use self::changed_rows::Pending;
 use self::payload::decode_definitions;
 use self::settle::Footprint;
 use self::shown::PivotsBeforeEdit;
 use self::source::SourceRect;
+use crate::families::AwaitedModules;
 use crate::pivot::{PivotCache, PivotDefinition, PivotLayout};
 use crate::sheet_handle::SheetHandle;
 use crate::spill::SpillRange;
@@ -68,6 +71,10 @@ struct SheetPivot {
 
 struct Pivot {
     saved: SheetPivot,
+    /// `None` until the first build.
+    built_from: Option<Rc<BuiltFrom>>,
+    /// The modules that its measures miss.
+    awaited: AwaitedModules,
     /// `None` until built, and after a source error, a failed build, a
     /// cycle, or while its anchor collides with another pivot's.
     cache: Option<PivotCache>,
@@ -86,7 +93,7 @@ struct Pivot {
 // The registry's `Vec<Pivot>` keeps spare slots, so every byte here is retained several times over.
 // Native test builds carry test-only fields.
 #[cfg(target_arch = "wasm32")]
-assert_size!(Pivot, 1104);
+assert_size!(Pivot, 1112);
 
 impl Pivot {
     fn refilters_to(&self, next: &SheetPivot) -> bool {
@@ -99,6 +106,8 @@ impl Pivot {
     fn new(saved: SheetPivot) -> Self {
         Self {
             saved,
+            built_from: None,
+            awaited: AwaitedModules::default(),
             cache: None,
             answers: None,
             source: None,
@@ -275,46 +284,13 @@ impl CellStore {
         }
     }
 
-    /// Pivots that read the sheet show `#REF!`.
-    pub(crate) fn forget_pivot_sheet(&mut self, sheet: SheetHandle) {
+    pub(crate) fn remove_pivots_on(&mut self, sheet: SheetHandle) {
         let Some(registry) = self.pivots.as_deref_mut() else {
             return;
         };
         registry.sheets.remove(&sheet);
-        for pivot in registry.pivots_mut() {
-            pivot.pending.rebuild = true;
-        }
         if registry.sheets.is_empty() {
             self.pivots = None;
-        }
-    }
-
-    /// Returns whether any pivot reads a model source.
-    pub(crate) fn invalidate_model_pivots(&mut self) -> bool {
-        let Some(registry) = self.pivots.as_deref_mut() else {
-            return false;
-        };
-        let mut found = false;
-        for pivot in registry.pivots_mut() {
-            if matches!(pivot.saved.source, SourceRef::Model { .. }) {
-                pivot.pending.rebuild = true;
-                found = true;
-            }
-        }
-        found
-    }
-
-    pub(crate) fn invalidate_table_pivots(&mut self) {
-        let Some(registry) = self.pivots.as_deref_mut() else {
-            return;
-        };
-        for pivot in registry.pivots_mut() {
-            if matches!(
-                pivot.saved.source,
-                SourceRef::Table(_) | SourceRef::Model { .. }
-            ) {
-                pivot.pending.rebuild = true;
-            }
         }
     }
 }

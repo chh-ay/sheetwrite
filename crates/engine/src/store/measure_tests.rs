@@ -5,7 +5,9 @@
 use super::pivots::tests::{ModelSource, PivotPayload};
 use super::*;
 use crate::eval::settled_cell_value;
+use crate::families::Module;
 use crate::store::dax_measure_tests::TestModel;
+use crate::tests::support::TEST_TIME;
 use crate::types::Value;
 
 const ROWS: usize = 72;
@@ -487,6 +489,53 @@ fn measures_equal_their_formula_over_each_cells_flattened_rows() {
             fixture.assert_matches_flattened(rows, columns, flags);
         }
     }
+}
+
+#[test]
+fn a_measure_waits_for_the_code_of_its_functions_and_then_calculates() {
+    let every_module = u32::MAX;
+    for (measure, expected) in [
+        ("=SIN(0)+1", Value::Number(1.0)),
+        ("=IFERROR(SIN(0),5)", Value::Number(0.0)),
+        ("=REPT(\"ab\",2)", Value::text("abab")),
+    ] {
+        let mut fixture = MeasureFixture::new(5);
+        crate::set_resident_families(every_module & !(Module::Math.bit() | Module::Text.bit()));
+        fixture.set_measures(&[measure]);
+        fixture.install(&[REGION], &[], ROW_TOTALS);
+        let top = crate::convert::usize_from_u32(fixture.store.pivot_status(fixture.output)[7]);
+        let shown = |store: &CellStore| settled(store, fixture.output, top + 2, 1);
+        let waiting = shown(&fixture.store);
+
+        crate::set_resident_families(every_module);
+        fixture.store.recalculate_families();
+
+        assert_eq!(waiting, Value::Error(FormulaError::Loading), "{measure}");
+        assert_eq!(shown(&fixture.store), expected, "{measure}");
+    }
+}
+
+/// `15 Jan` is a day of this year, also without a worksheet function around it.
+#[test]
+fn a_measure_with_a_day_of_this_year_follows_the_year() {
+    const MILLISECONDS_PER_YEAR: f64 = 365.0 * 86_400_000.0;
+    let measures = ["=\"15 Jan\"+1", "=DAY(\"15 Jan\")+YEAR(\"15 Jan\")"];
+    let mut fixture = MeasureFixture::new(5);
+    fixture.set_measures(&measures);
+    fixture.install(&[REGION], &[], ROW_TOTALS);
+    let top = crate::convert::usize_from_u32(fixture.store.pivot_status(fixture.output)[7]);
+    let (output, scratch) = (fixture.output, fixture.scratch);
+    let shown = |store: &CellStore| [1, 2].map(|column| settled(store, output, top + 2, column));
+
+    // The serial of January 16, 2026.
+    let in_2026 = [46_038.0, 2_041.0].map(Value::Number);
+    assert_eq!(shown(&fixture.store), in_2026);
+
+    TEST_TIME.set(TEST_TIME.get() + MILLISECONDS_PER_YEAR);
+    fixture.store.set_number(scratch, 0, 0, 1.0, 0);
+    fixture.store.recompute(scratch);
+    let in_2027 = [46_403.0, 2_042.0].map(Value::Number);
+    assert_eq!(shown(&fixture.store), in_2027);
 }
 
 #[test]

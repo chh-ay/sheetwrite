@@ -36,12 +36,12 @@ pub fn set_family_stack(bit: u32, bottom: u32, top: u32) {
 
 #[wasm_bindgen]
 impl CellStore {
-    /// Recalculates the formulas that show `#GETTING_DATA`, and the model
-    /// pivots when `mask` holds the DAX family, after the loader made the
-    /// families in `mask` resident. Their dependents follow, as after an edit.
-    /// A formula that waits for another family asks for it again.
+    /// Recalculates the formulas that show `#GETTING_DATA` and the pivots that
+    /// miss a module, after the loader has loaded some. Their dependents
+    /// follow, as after an edit. What waits for another module asks for it
+    /// again.
     #[wasm_bindgen(js_name = recalculateFamilies)]
-    pub fn recalculate_families(&mut self, mask: u32) {
-        self.0.store_for_old_calls().recalculate_families(mask)
+    pub fn recalculate_families(&mut self) {
+        self.0.store_for_old_calls().recalculate_families()
     }
 }
