@@ -126,14 +126,14 @@ impl CellStore {
         &mut self,
         changes: &DocumentChanges,
     ) -> Result<Vec<Change>, ChangeRefusal> {
-        if !changes.tabs.is_empty() || !changes.settings.is_empty() {
+        if !changes.tabs.is_empty() {
             return Err(ChangeRefusal::NotMadeHere);
         }
 
         let undo = self
-            .change_document_objects(changes.objects.clone())
+            .change_document(changes.clone())
             .map_err(ChangeRefusal::Document)?;
-        Ok(vec![Change::Document(undo.into())])
+        Ok(vec![Change::Document(undo)])
     }
 
     fn make_line_shift(
@@ -186,14 +186,14 @@ impl CellStore {
             }
         }
 
-        undo.extend(self.objects_back());
+        undo.extend(self.document_back());
         Ok(undo)
     }
 
-    /// The objects that the last move changed and that the move back doesn't restore.
-    fn objects_back(&mut self) -> Option<Change> {
-        let objects = self.take_objects_back()?;
-        Some(Change::Document(objects.into()))
+    /// The objects and settings that the last move changed and that the move back
+    /// doesn't restore.
+    fn document_back(&mut self) -> Option<Change> {
+        self.take_document_back().map(Change::Document)
     }
 
     fn move_lines(

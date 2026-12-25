@@ -211,6 +211,7 @@ pub use document::DocumentChanges;
 pub use document::DocumentRefusal;
 pub use document::MovedDocument;
 pub use document::MovedObjects;
+pub use document::MovedSettings;
 pub use document::RenamedColumn;
 pub use document::RowsToRemove;
 pub use document::ShiftedObjects;

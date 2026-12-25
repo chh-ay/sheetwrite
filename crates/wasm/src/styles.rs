@@ -14,6 +14,15 @@ impl CellStore {
         self.0.set_plain_style(format).map_err(|error| told(&error))
     }
 
+    /// Changes the formats and number locales of columns: a JSON list of
+    /// `{"firstIndex", "lastIndex", "settings"}`, in ascending order. Returns `false`
+    /// for a sheet without an id.
+    #[wasm_bindgen(js_name = changeColumns)]
+    pub fn change_columns(&mut self, sheet: u32, patches: &str) -> Result<bool, JsError> {
+        let changed = self.0.change_columns(sheet, patches);
+        changed.map_err(|error| told(&error))
+    }
+
     /// The number of a cell's whole format.
     #[wasm_bindgen(js_name = styleNumber)]
     pub fn style_number(&mut self, format: &str) -> Result<u32, JsError> {

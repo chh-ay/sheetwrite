@@ -102,6 +102,17 @@ impl MovedObjects {
     }
 }
 
+/// `None` for a sheet that had the default ones.
+type SettingsBefore = (SheetId, Option<SheetSettings>);
+
+/// What moving cells did to the settings of their sheets.
+#[derive(Debug, Default)]
+pub struct MovedSettings {
+    before: Vec<SettingsBefore>,
+    /// What an undo has to change after it has moved the cells back.
+    pub not_restored_by_moving_back: Vec<(SheetId, SettingsChange)>,
+}
+
 /// The tabs change before the objects, as in [`DocumentChanges`].
 pub type TabAndObjectChanges = (Vec<TabChange>, ObjectChanges);
 
@@ -629,6 +640,46 @@ impl Document {
         }
 
         self.objects.apply(moved.previous);
+    }
+
+    /// Those of each sheet that doesn't have the default ones.
+    pub fn all_settings(&self) -> impl ExactSizeIterator<Item = &(SheetId, SheetSettings)> {
+        self.settings.iter()
+    }
+
+    /// Not a change: another instance of the document had them.
+    pub fn set_settings(&mut self, sheet_id: &SheetId, settings: SheetSettings) {
+        self.with_settings_of(sheet_id, |own| *own = settings);
+    }
+
+    /// The part of [`Self::move_cells`] that [`Self::move_objects`] leaves out.
+    pub fn settings_follow(&mut self, moved: &MovedCells<'_>) -> MovedSettings {
+        if self.settings.is_empty() {
+            return MovedSettings::default();
+        }
+
+        let sheet_ids = match (moved.shift_on_sheet(), moved.cut_between_sheets()) {
+            (Some((sheet_id, _)), _) => vec![sheet_id],
+            (None, Some(between)) => vec![between.source_id, between.target_id],
+            (None, None) => Vec::new(),
+        };
+        let before = sheet_ids
+            .into_iter()
+            .map(|sheet_id| (sheet_id.clone(), self.settings(sheet_id).cloned()))
+            .collect();
+
+        let not_restored_by_moving_back = self.move_settings(moved);
+        MovedSettings {
+            before,
+            not_restored_by_moving_back,
+        }
+    }
+
+    /// Takes [`Self::settings_follow`] back, when the cells couldn't move after all.
+    pub fn take_back_settings(&mut self, moved: MovedSettings) {
+        for (sheet_id, before) in moved.before {
+            self.with_settings_of(&sheet_id, |settings| *settings = before.unwrap_or_default());
+        }
     }
 
     fn move_settings(&mut self, moved: &MovedCells<'_>) -> Vec<(SheetId, SettingsChange)> {

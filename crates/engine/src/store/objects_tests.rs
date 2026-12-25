@@ -137,6 +137,36 @@ fn a_spill_gives_way_to_a_merge_that_comes_moves_and_goes() {
     assert_eq!(change(&mut store, r#""remove":"m""#), "1 2 3");
 }
 
+/// As when there is no memory for the cells after the objects have moved.
+#[test]
+fn settings_of_columns_go_back_when_their_cells_cannot_move() {
+    let (mut store, [sheet, other]) = store_with_a_note();
+    let bold = r#"[{"firstIndex":1,"lastIndex":2,"settings":{"format":{"font":{"bold":true}}}}]"#;
+    assert!(store.change_columns(sheet.raw(), bold).unwrap());
+    let shown = |store: &CellStore| format!("{:?}", store.objects.settings_as_transfer());
+    let as_set = shown(&store);
+
+    let columns = |first, count| Lines::new(Axis::Column, first, count).unwrap();
+    let whole_columns = Area::new(cell(0, 1), cell(Axis::Row.length() - 1, 2));
+    let cut = Cut::new(whole_columns, cell(0, 3)).unwrap();
+    for (sheets, moved) in [
+        (
+            [sheet; 2],
+            ObjectMove::Shift(Shift::Lines(LineShift::Insert(columns(0, 1)))),
+        ),
+        (
+            [sheet; 2],
+            ObjectMove::Shift(Shift::Lines(LineShift::Remove(columns(1, 1)))),
+        ),
+        ([sheet, other], ObjectMove::Cut(cut)),
+    ] {
+        assert!(store.objects_follow(sheets, moved));
+        assert_ne!(shown(&store), as_set, "{moved:?}");
+        store.take_back_objects();
+        assert_eq!(shown(&store), as_set, "{moved:?}");
+    }
+}
+
 #[test]
 fn notes_follow_a_sort() {
     let (mut store, [sheet, _]) = store_with_a_note();
@@ -156,11 +186,16 @@ fn a_removed_sheet_takes_its_objects_along_until_it_comes_back() {
 }
 
 #[test]
-fn objects_move_to_another_instance_of_the_engine() {
-    let (store, [sheet, _]) = store_with_a_note();
+fn objects_and_settings_move_to_another_instance_of_the_engine() {
+    let (mut store, [sheet, _]) = store_with_a_note();
+    let german = r#"[{"firstIndex":3,"lastIndex":3,"settings":{"numberLocale":"de-DE"}}]"#;
+    assert!(store.change_columns(sheet.raw(), german).unwrap());
     let mut other =
         CellStore::read_memory_state(test_clock(), &store.export_memory_state()).unwrap();
     assert_eq!(notes(&other, sheet), format!("[{}]", note(2)));
+    let settings = other.objects.settings_as_transfer();
+    assert_eq!(settings, store.objects.settings_as_transfer());
+    assert!(settings[0].1.contains("de-DE"), "{settings:?}");
 
     assert!(other.objects_follow([sheet; 2], ObjectMove::Shift(remove_rows(0, 1))));
     assert_eq!(notes(&other, sheet), format!("[{}]", note(1)));
