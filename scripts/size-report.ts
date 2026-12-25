@@ -122,7 +122,7 @@ function is_non_negative_integer(value: unknown): value is number {
   return Number.isInteger(value) && Number(value) >= 0;
 }
 
-function compressedSizes(data: Uint8Array): {
+function compressed_sizes(data: Uint8Array): {
   rawBytes: number;
   gzipBytes: number;
   brotliBytes: number;
@@ -171,7 +171,7 @@ async function add_bundler_metrics(metrics: Record<string, Metric>): Promise<voi
       throw new Error(`${bundler} loads lazy files with the page: ${leaked.join(", ")}`);
     }
     for (const { path, kind, roles } of found.assets) {
-      const sizes = compressedSizes(await readFile(join(repositoryRoot, path)));
+      const sizes = compressed_sizes(await readFile(join(repositoryRoot, path)));
       for (const role of roles) {
         for (const [size, bytes] of Object.entries(sizes)) {
           const metric = (metrics[`bundler.${bundler}.${metric_segment(role)}.${kind}.${size}`] ??=
@@ -232,7 +232,7 @@ export async function measureEngineModules(
   budgets: SizeBudgets["engine"],
 ): Promise<EngineReport> {
   const brotli_bytes = async (path: string): Promise<number> =>
-    compressedSizes(await readFile(join(packageRoot, path))).brotliBytes;
+    compressed_sizes(await readFile(join(packageRoot, path))).brotliBytes;
   const families = (await readdir(join(packageRoot, ENGINE_FAMILY_DIRECTORY)))
     .filter((file) => file.endsWith(".wasm"))
     .sort();
@@ -319,10 +319,10 @@ async function build_size_report(
         : await loadPackedArtifacts(artifact_directory);
     const tarballs = new Map(packed_packages.map((entry) => [entry.name, entry.tarballPath]));
     const metrics: Record<string, Metric> = {};
-    for (const { name, tarballBytes, unpackedBytes, fileCount } of packed_packages) {
-      metrics[`package.${name}.tarballBytes`] = { actual: tarballBytes, unit: "bytes" };
-      metrics[`package.${name}.unpackedBytes`] = { actual: unpackedBytes, unit: "bytes" };
-      metrics[`package.${name}.fileCount`] = { actual: fileCount, unit: "count" };
+    for (const { name, ...packed } of packed_packages) {
+      metrics[`package.${name}.tarballBytes`] = { actual: packed.tarballBytes, unit: "bytes" };
+      metrics[`package.${name}.unpackedBytes`] = { actual: packed.unpackedBytes, unit: "bytes" };
+      metrics[`package.${name}.fileCount`] = { actual: packed.fileCount, unit: "count" };
     }
 
     const closures = await Promise.all(
@@ -330,9 +330,9 @@ async function build_size_report(
         measureClosure(name, packages, tarballs, temporary_root),
       ),
     );
-    for (const { name, packageCount, logicalBytes } of closures) {
-      metrics[`closure.${name}.packageCount`] = { actual: packageCount, unit: "count" };
-      metrics[`closure.${name}.logicalBytes`] = { actual: logicalBytes, unit: "bytes" };
+    for (const { name, ...closure } of closures) {
+      metrics[`closure.${name}.packageCount`] = { actual: closure.packageCount, unit: "count" };
+      metrics[`closure.${name}.logicalBytes`] = { actual: closure.logicalBytes, unit: "bytes" };
     }
 
     if (!reuse_bundlers) {
@@ -343,7 +343,7 @@ async function build_size_report(
     await add_bundler_metrics(metrics);
 
     for (const { name, bytes } of await core_stylesheets()) {
-      for (const [size, actual] of Object.entries(compressedSizes(bytes))) {
+      for (const [size, actual] of Object.entries(compressed_sizes(bytes))) {
         metrics[`css.${name}.${size}`] = { actual, unit: "bytes" };
       }
     }
