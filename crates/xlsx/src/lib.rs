@@ -43,6 +43,14 @@ mod zip;
 
 pub use columns::ColumnSettings;
 pub use columns::ColumnWidth;
+pub use data_model::definitions::ColumnName;
+pub use data_model::definitions::Definitions;
+pub use data_model::definitions::FormulaDefinition;
+pub use data_model::definitions::HierarchyDefinition;
+pub use data_model::definitions::LeftOut;
+pub use data_model::definitions::LeftOuts;
+pub use data_model::definitions::RelationshipDefinition;
+pub use data_model::definitions::TableDefinition;
 pub use data_model::ModelReader;
 pub use data_model::TableLayout;
 pub use date_system::DateSystem;

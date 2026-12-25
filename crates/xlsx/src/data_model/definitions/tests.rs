@@ -1,0 +1,113 @@
+use super::*;
+
+const TABLES: &str = r#"<Load><ObjectDefinition><Dimension><ID>Sales_1</ID><Name>Sales</Name><Type>Regular</Type>
+<Attributes>
+<Attribute><ID>Customer_1</ID><Name>Customer &amp; co</Name><OrderByAttributeID>Customer_1</OrderByAttributeID></Attribute>
+<Attribute><ID>Double</ID><Name>Double</Name><AttributeHierarchyVisible>false</AttributeHierarchyVisible>
+<KeyColumns><KeyColumn><Source><Expression>[Amount] * 2</Expression></Source></KeyColumn></KeyColumns></Attribute>
+<Attribute><ID>RowNumber</ID><Name>RowNumber</Name><Type>RowNumber</Type><AttributeHierarchyVisible>false</AttributeHierarchyVisible></Attribute>
+</Attributes>
+<Relationships><Relationship><ID>r1</ID>
+<FromRelationshipEnd><DimensionID>Sales_1</DimensionID><Attributes><Attribute><AttributeID>Customer_1</AttributeID></Attribute></Attributes></FromRelationshipEnd>
+<ToRelationshipEnd><DimensionID>Days_1</DimensionID><Attributes><Attribute><AttributeID>Day_1</AttributeID></Attribute></Attributes></ToRelationshipEnd>
+</Relationship></Relationships><Novelty><Name>new in 2030</Name></Novelty>
+</Dimension></ObjectDefinition></Load>"#;
+
+const DAYS: &str = r#"<Load><ObjectDefinition><Dimension><ID>Days_1</ID><Name>Days</Name><Type>Time</Type>
+<Attributes><Attribute><ID>Day_1</ID><Name>Day</Name><Type>Date</Type></Attribute><Attribute><ID>Year_1</ID><Name>Year</Name></Attribute></Attributes>
+<Hierarchies><Hierarchy><ID>h</ID><Name>Calendar</Name><Levels>
+<Level><SourceAttributeID>Year_1</SourceAttributeID></Level><Level><SourceAttributeID>Day_1</SourceAttributeID></Level>
+</Levels></Hierarchy></Hierarchies></Dimension></ObjectDefinition></Load>"#;
+
+fn read(measure_groups: &[&str], script: &str) -> Definitions {
+    let commands = format!(
+        "<Load><ObjectDefinition><MdxScript><Commands><Command><Text>{script}</Text></Command></Commands></MdxScript></ObjectDefinition></Load>"
+    );
+    read_definitions(&DefinitionFiles {
+        tables: vec![TABLES.into(), DAYS.into()],
+        measure_groups: measure_groups.iter().map(|xml| (*xml).into()).collect(),
+        cubes: Vec::new(),
+        scripts: vec![commands.into_bytes()],
+    })
+    .unwrap()
+}
+
+fn measures(script: &str) -> Vec<[String; 3]> {
+    let found = read(&[], script).measures.into_iter();
+    found
+        .map(|measure| [measure.table, measure.name, measure.formula])
+        .collect()
+}
+
+#[test]
+fn tables_and_columns_have_the_names_that_people_see() {
+    let found = read(&[], "");
+    let [sales, days] = &*found.tables else {
+        panic!("two tables, not {:?}", found.tables);
+    };
+
+    let [double] = &*sales.calculated_columns else {
+        panic!("one calculated column, not {:?}", sales.calculated_columns);
+    };
+    assert_eq!(
+        [&*double.name, &*double.formula],
+        ["Double", "[Amount] * 2"]
+    );
+    assert_eq!(days.date_column.as_deref(), Some("Day"));
+    assert_eq!(days.hierarchies[0].name, "Calendar");
+    assert_eq!(days.hierarchies[0].levels, ["Year", "Day"]);
+    assert_eq!(found.relationships[0].foreign_key.column, "Customer & co");
+    assert_eq!(found.relationships[0].primary_key.table, "Days");
+}
+
+#[test]
+fn a_relationship_is_active_if_a_measure_group_uses_it() {
+    let group = "<Load><ObjectDefinition><MeasureGroup><Dimensions><Dimension><RelationshipID>r1</RelationshipID></Dimension></Dimensions></MeasureGroup></ObjectDefinition></Load>";
+
+    assert!(!read(&[group], "").relationships[0].is_inactive);
+    assert!(read(&[], "").relationships[0].is_inactive);
+}
+
+#[test]
+fn what_is_not_read_is_counted() {
+    let script = "CREATE KPI CURRENTCUBE.[Total] AS Measures.[Total]; CALCULATE;";
+    let left_out: Vec<_> = read(&[], script).left_out.into_iter().collect();
+
+    let expected = [
+        (LeftOut::HiddenColumn, 1),
+        (LeftOut::Statement("CREATE KPI".into()), 1),
+        (LeftOut::Element("Novelty".into()), 1),
+    ];
+    assert_eq!(left_out, expected);
+}
+
+#[test]
+fn a_measure_ends_at_the_semicolon_that_ends_its_statement() {
+    let script = "-- a comment; with one\nCREATE MEASURE 'It''s'[A]]b;c]=IF([x;y]=\"a;b\", 1 /* ; */, 2);\nCREATE MEASURE Days[Count]=COUNTROWS(Days)\n;";
+
+    let expected = [
+        ["It's", "A]b;c", "IF([x;y]=\"a;b\", 1 /* ; */, 2)"],
+        ["Days", "Count", "COUNTROWS(Days)"],
+    ];
+    assert_eq!(measures(script), expected);
+}
+
+#[test]
+fn a_measure_that_excel_made_for_a_pivot_is_no_measure() {
+    let script = "CREATE MEASURE [Model].'Sales'[Sum of Amount]=SUM('Sales'[Amount]);";
+    let found = read(&[], script);
+
+    assert!(found.measures.is_empty());
+    assert!(!found
+        .left_out
+        .keys()
+        .any(|what| matches!(what, LeftOut::Statement(_))));
+}
+
+/// The search for a word needs them in the order of their names.
+#[test]
+fn every_word_is_found() {
+    for (word, _) in words::WORDS {
+        assert!(words::known(word.as_bytes()).is_some(), "{word}");
+    }
+}

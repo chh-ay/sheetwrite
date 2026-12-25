@@ -1,0 +1,391 @@
+//! What a data model says about its tables: relationships, measures, calculated columns, hierarchies
+//! and date tables, by the names that Excel gives them.
+
+mod script;
+mod words;
+
+use std::collections::BTreeMap;
+
+use rustc_hash::FxHashSet;
+
+use self::script::read_script;
+use crate::error::Result;
+use crate::xml::reader::{Token, XmlReader};
+
+#[derive(Debug, Default)]
+pub struct Definitions {
+    pub tables: Vec<TableDefinition>,
+    pub relationships: Vec<RelationshipDefinition>,
+    /// Without those that Excel made for a value field of a pivot.
+    pub measures: Vec<FormulaDefinition>,
+    /// What isn't read, and how often. A part that is kept still has it; one written anew doesn't.
+    pub left_out: LeftOuts,
+}
+
+#[derive(Debug, Default)]
+pub struct TableDefinition {
+    pub name: String,
+    pub calculated_columns: Vec<FormulaDefinition>,
+    pub hierarchies: Vec<HierarchyDefinition>,
+    /// Of a table that is marked as a date table.
+    pub date_column: Option<String>,
+}
+
+/// A measure or a calculated column.
+#[derive(Debug, Default)]
+pub struct FormulaDefinition {
+    pub table: String,
+    pub name: String,
+    /// DAX, without a leading `=`.
+    pub formula: String,
+}
+
+#[derive(Debug)]
+pub struct HierarchyDefinition {
+    pub name: String,
+    /// The columns, outermost first.
+    pub levels: Vec<String>,
+}
+
+#[derive(Debug)]
+pub struct RelationshipDefinition {
+    pub foreign_key: ColumnName,
+    pub primary_key: ColumnName,
+    pub is_inactive: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ColumnName {
+    pub table: String,
+    pub column: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum LeftOut {
+    ColumnFormat,
+    MeasureFormat,
+    HiddenColumn,
+    HiddenTable,
+    /// A column that another one gives the order.
+    SortColumn,
+    /// How a pivot summarizes a column if nobody says it.
+    DefaultSummary,
+    Description,
+    DisplayFolder,
+    Perspective,
+    Role,
+    /// It names a table or a column that the model doesn't have.
+    BrokenRelationship,
+    /// A statement that defines no measure, by its first words.
+    Statement(String),
+    /// An element that Excel doesn't write by itself, or that says something unusual.
+    Element(String),
+}
+
+pub type LeftOuts = BTreeMap<LeftOut, u32>;
+
+fn leave_out(left_out: &mut LeftOuts, what: LeftOut) {
+    *left_out.entry(what).or_default() += 1;
+}
+
+/// The unpacked files of a model that define something.
+#[derive(Debug, Default)]
+pub(super) struct DefinitionFiles {
+    /// `Sales.0.dim.xml`, one for each table.
+    pub(super) tables: Vec<Vec<u8>>,
+    /// `Sales.0.det.xml`: which relationships are active.
+    pub(super) measure_groups: Vec<Vec<u8>>,
+    /// `Model.0.cub.xml`: which tables are hidden.
+    pub(super) cubes: Vec<Vec<u8>>,
+    /// `MdxScript.0.scr.xml`: the measures.
+    pub(super) scripts: Vec<Vec<u8>>,
+}
+
+pub(super) fn read_definitions(files: &DefinitionFiles) -> Result<Definitions> {
+    let mut definitions = Definitions::default();
+    let left_out = &mut definitions.left_out;
+
+    let mut active = FxHashSet::default();
+    for xml in &files.measure_groups {
+        walk(xml, left_out, &mut |path, text, _| {
+            if let [.., "RelationshipID"] = path {
+                active.insert(text.to_owned());
+            }
+        })?;
+    }
+    for xml in &files.cubes {
+        walk(xml, left_out, &mut read_cube)?;
+    }
+
+    let mut tables = Vec::with_capacity(files.tables.len());
+    for xml in &files.tables {
+        let mut table = OpenTable::default();
+        walk(xml, left_out, &mut |path, text, left_out| {
+            table.read(path, text, left_out);
+        })?;
+        tables.push(table);
+    }
+    for table in &tables {
+        for relationship in &table.relationships {
+            match relationship.with_names(&tables, &active) {
+                Some(named) => definitions.relationships.push(named),
+                None => leave_out(left_out, LeftOut::BrokenRelationship),
+            }
+        }
+    }
+    definitions.tables = tables.into_iter().map(OpenTable::finish).collect();
+
+    for xml in &files.scripts {
+        walk(xml, left_out, &mut |path, text, left_out| match path {
+            [.., "Command", "Text"] => read_script(text, &mut definitions.measures, left_out),
+            [.., "CalculationProperty", "FormatString"] if !matches!(text, "" | "''") => {
+                leave_out(left_out, LeftOut::MeasureFormat);
+            }
+            _ => {}
+        })?;
+    }
+    Ok(definitions)
+}
+
+/// Takes the path and the text of an element when it ends.
+type ReadElement<'r> = dyn FnMut(&[&str], &str, &mut LeftOuts) + 'r;
+
+/// The text of an element with others in it is empty.
+fn walk(xml: &[u8], left_out: &mut LeftOuts, read: &mut ReadElement<'_>) -> Result<()> {
+    let mut reader = XmlReader::new(xml, "xl/model/item.data");
+    let mut path = Vec::new();
+    let mut usual = Vec::new();
+    let mut text = String::new();
+
+    loop {
+        match reader.next_token()? {
+            Token::Start(tag) => {
+                text.clear();
+                if let Some((name, ordinary)) = words::known(tag.local_name()) {
+                    path.push(name);
+                    usual.push(ordinary);
+                } else {
+                    let unknown = String::from_utf8_lossy(tag.local_name()).into_owned();
+                    leave_out(left_out, LeftOut::Element(unknown));
+                    reader.skip_element()?;
+                }
+            }
+            Token::Text(piece) => text.push_str(&piece.decode()),
+            Token::End => {
+                let value = text.trim();
+                read(&path, value, left_out);
+                note_what_people_set(&path, value, left_out);
+
+                let ended = path.pop().zip(usual.pop());
+                if let Some((name, _)) = ended.filter(|(_, ordinary)| !ordinary.is(value)) {
+                    leave_out(left_out, LeftOut::Element(name.to_owned()));
+                }
+                text.clear();
+            }
+            Token::Finish => return Ok(()),
+        }
+    }
+}
+
+/// What can stand in the definition of a table, a column, a measure or the whole model.
+fn note_what_people_set(path: &[&str], text: &str, left_out: &mut LeftOuts) {
+    let what = match path {
+        [.., "Description"] => LeftOut::Description,
+        [.., "DisplayFolder" | "AttributeHierarchyDisplayFolder"] => LeftOut::DisplayFolder,
+        [.., "DefaultAggregateFunction"] => LeftOut::DefaultSummary,
+        [.., "PerspectiveFileList"] => LeftOut::Perspective,
+        [.., "PermissionFileList"] => LeftOut::Role,
+        _ => return,
+    };
+    if !text.is_empty() {
+        leave_out(left_out, what);
+    }
+}
+
+fn read_cube(path: &[&str], text: &str, left_out: &mut LeftOuts) {
+    if let ([.., "Dimensions", "Dimension", "Visible"], "false") = (path, text) {
+        leave_out(left_out, LeftOut::HiddenTable);
+    }
+}
+
+#[derive(Debug, Default)]
+struct OpenTable {
+    id: String,
+    name: String,
+    is_date_table: bool,
+    columns: Vec<OpenColumn>,
+    column: OpenColumn,
+    hierarchies: Vec<HierarchyDefinition>,
+    hierarchy_name: String,
+    /// The ids of its columns.
+    levels: Vec<String>,
+    relationships: Vec<OpenRelationship>,
+    relationship: OpenRelationship,
+}
+
+#[derive(Debug, Default)]
+struct OpenColumn {
+    id: String,
+    name: String,
+    kind: String,
+    formula: Option<String>,
+    is_hidden: bool,
+    sort_column: String,
+}
+
+/// By the ids of its tables and columns.
+#[derive(Debug, Default)]
+struct OpenRelationship {
+    id: String,
+    foreign_key: OpenEnd,
+    primary_key: OpenEnd,
+}
+
+#[derive(Debug, Default)]
+struct OpenEnd {
+    table: String,
+    column: String,
+}
+
+impl OpenTable {
+    fn read(&mut self, path: &[&str], text: &str, left_out: &mut LeftOuts) {
+        let value = || text.to_owned();
+        match path {
+            ["Load", "ObjectDefinition", "Dimension", "ID"] => self.id = value(),
+            ["Load", "ObjectDefinition", "Dimension", "Name"] => self.name = value(),
+            ["Load", "ObjectDefinition", "Dimension", "Type"] => {
+                self.is_date_table = text == "Time";
+            }
+            ["Load", "ObjectDefinition", "Dimension", "Attributes", "Attribute"] => {
+                self.end_column(left_out);
+            }
+            ["Load", "ObjectDefinition", "Dimension", "Attributes", "Attribute", field @ ..] => {
+                self.column.read(field, text, left_out);
+            }
+
+            [.., "Hierarchy", "Name"] => self.hierarchy_name = value(),
+            [.., "Level", "SourceAttributeID"] => self.levels.push(value()),
+            [.., "Hierarchies", "Hierarchy"] => self.end_hierarchy(),
+
+            [.., "Relationship", "ID"] => self.relationship.id = value(),
+            [.., "FromRelationshipEnd", "DimensionID"] => {
+                self.relationship.foreign_key.table = value();
+            }
+            [.., "FromRelationshipEnd", "Attributes", "Attribute", "AttributeID"] => {
+                self.relationship.foreign_key.column = value();
+            }
+            [.., "ToRelationshipEnd", "DimensionID"] => {
+                self.relationship.primary_key.table = value();
+            }
+            [.., "ToRelationshipEnd", "Attributes", "Attribute", "AttributeID"] => {
+                self.relationship.primary_key.column = value();
+            }
+            [.., "Relationships", "Relationship"] => {
+                self.relationships
+                    .push(std::mem::take(&mut self.relationship));
+            }
+            _ => {}
+        }
+    }
+
+    fn end_column(&mut self, left_out: &mut LeftOuts) {
+        let column = std::mem::take(&mut self.column);
+        // Excel hides the column that counts the rows.
+        if column.is_hidden && column.kind != "RowNumber" {
+            leave_out(left_out, LeftOut::HiddenColumn);
+        }
+        if !column.sort_column.is_empty() && column.sort_column != column.id {
+            leave_out(left_out, LeftOut::SortColumn);
+        }
+        self.columns.push(column);
+    }
+
+    fn end_hierarchy(&mut self) {
+        let named = |id: &String| self.column_name(id).unwrap_or(id).to_owned();
+        let levels = self.levels.iter().map(named).collect();
+        self.hierarchies.push(HierarchyDefinition {
+            name: std::mem::take(&mut self.hierarchy_name),
+            levels,
+        });
+        self.levels.clear();
+    }
+
+    fn column_name(&self, id: &str) -> Option<&str> {
+        let column = self.columns.iter().find(|column| column.id == id)?;
+        Some(&column.name)
+    }
+
+    fn finish(self) -> TableDefinition {
+        let mut date_column = None;
+        let mut calculated_columns = Vec::new();
+        for column in self.columns {
+            if self.is_date_table && column.kind == "Date" {
+                date_column = Some(column.name.clone());
+            }
+            if let Some(formula) = column.formula {
+                calculated_columns.push(FormulaDefinition {
+                    table: self.name.clone(),
+                    name: column.name,
+                    formula,
+                });
+            }
+        }
+        TableDefinition {
+            name: self.name,
+            calculated_columns,
+            hierarchies: self.hierarchies,
+            date_column,
+        }
+    }
+}
+
+impl OpenColumn {
+    fn read(&mut self, field: &[&str], text: &str, left_out: &mut LeftOuts) {
+        match field {
+            ["ID"] => text.clone_into(&mut self.id),
+            ["Name"] => text.clone_into(&mut self.name),
+            ["Type"] => text.clone_into(&mut self.kind),
+            ["AttributeHierarchyVisible"] => self.is_hidden = text == "false",
+            ["OrderByAttributeID"] => text.clone_into(&mut self.sort_column),
+            ["KeyColumns", "KeyColumn", "Source", "Expression"] => {
+                self.formula = Some(text.to_owned());
+            }
+            ["FormatString"] if !is_usual_format(text) => {
+                leave_out(left_out, LeftOut::ColumnFormat);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// What Excel gives a column of dates or of TRUE and FALSE by itself.
+fn is_usual_format(format: &str) -> bool {
+    matches!(format, "" | "General Date" | "\"TRUE\";\"TRUE\";\"FALSE\"")
+}
+
+impl OpenRelationship {
+    fn with_names(
+        &self,
+        tables: &[OpenTable],
+        active: &FxHashSet<String>,
+    ) -> Option<RelationshipDefinition> {
+        Some(RelationshipDefinition {
+            foreign_key: self.foreign_key.with_names(tables)?,
+            primary_key: self.primary_key.with_names(tables)?,
+            is_inactive: !active.contains(&self.id),
+        })
+    }
+}
+
+impl OpenEnd {
+    fn with_names(&self, tables: &[OpenTable]) -> Option<ColumnName> {
+        let table = tables.iter().find(|table| table.id == self.table)?;
+        Some(ColumnName {
+            table: table.name.clone(),
+            column: table.column_name(&self.column)?.to_owned(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests;

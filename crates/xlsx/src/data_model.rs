@@ -2,6 +2,7 @@
 //! the definitions of its tables and, for each column, a dictionary and the packed rows.
 
 mod backup;
+pub(crate) mod definitions;
 mod dictionary;
 mod lz77;
 mod segments;
@@ -13,6 +14,7 @@ use rustc_hash::FxHashMap;
 use sheetwrite_document::{PackedColumn, PackedValues, StoredColumnType};
 
 use self::backup::Backup;
+use self::definitions::{read_definitions, DefinitionFiles, Definitions};
 use self::dictionary::read_dictionary;
 use self::segments::read_ids;
 use self::table_store::{read_table_store, ColumnLayout, ValuesPlace};
@@ -140,6 +142,27 @@ impl<B: AsRef<[u8]>> ModelReader<B> {
         };
         PackedColumn::new(layout.column_type, ids, values)
             .ok_or_else(|| ModelFault::Dictionary.into())
+    }
+
+    /// Reads what the model has besides the rows of its tables.
+    pub fn definitions(&self) -> Result<Definitions> {
+        let mut files = DefinitionFiles::default();
+        for (index, path) in self.backup.paths().enumerate() {
+            let list = if path.ends_with(".dim.xml") {
+                &mut files.tables
+            } else if path.ends_with(".det.xml") {
+                &mut files.measure_groups
+            } else if path.ends_with(".cub.xml") {
+                &mut files.cubes
+            } else if path.ends_with(".scr.xml") {
+                &mut files.scripts
+            } else {
+                continue;
+            };
+            list.push(self.file(index)?);
+        }
+
+        read_definitions(&files)
     }
 
     fn unpack(&self, name: &str) -> Result<Vec<u8>> {
