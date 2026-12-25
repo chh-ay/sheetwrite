@@ -1062,6 +1062,7 @@ export class GridImpl implements Grid {
         this.setSelection(selection);
         return true;
       },
+      leaveEdit: () => this.interactions.leaveEdit(),
       changesAllowed: () => {
         if (this.store instanceof SheetwriteStore) {
           this.store.refusesChanges = this.heldInput.isStarting;

@@ -2135,9 +2135,9 @@ export class InteractionSessions {
   private readonly on_key_down = (e: KeyboardEvent): void => {
     if (this.deps.heldInput.isWaiting && !this.isEditing && !this.is_in_field(e)) {
       const keymap = this.deps.keymap();
-      const is_shortcut = keymap.action(e) !== null || keymap.hasCustom(e, this.focus_context());
+      const custom = keymap.hasCustom(e, this.focus_context()) ? "custom" : null;
       const is_grid_key = isGridKey(e, this.deps.keyboard() !== false);
-      if (!this.deps.heldInput.receive(e, is_shortcut, is_grid_key)) return;
+      if (!this.deps.heldInput.receive(e, custom ?? keymap.action(e), is_grid_key)) return;
     }
     this.actOnKey(e);
   };

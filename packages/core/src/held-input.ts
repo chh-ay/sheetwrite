@@ -41,6 +41,8 @@ interface HeldInputHost {
   place(): HeldPlace;
   /** What a click on the sheet and its cells does; false if the formula in the cell editor can't take it. */
   goTo(place: HeldPlace): boolean;
+  /** Ends an open edit, as a click elsewhere does; false if its formula isn't finished. */
+  leaveEdit(): boolean;
   /** The sheet can change from now on, or no longer. */
   changesAllowed(): void;
   showWait(): ProgressTask;
@@ -59,6 +61,7 @@ const DROPPED: NoticeOptions = {
     "Not all keys could be done after loading. Check your last cell and type the rest again.",
 };
 const CHARACTER = /^.$/u;
+const SHEET_KEY = /^(next|previous)Sheet$/;
 /** The keys that only the cell editor acts on, beside characters. */
 const EDITOR_KEY = /^(Backspace|Delete|Enter|F4|Dead|Process)$/;
 /** The keys that open the cell editor, beside characters, or only move the active cell. */
@@ -132,16 +135,18 @@ export class HeldInput {
    * Whether a key pressed on the grid works now. Otherwise it waits, or it
    * stays the browser's, such as those that reload the page.
    */
-  receive(event: KeyboardEvent, is_shortcut: boolean, is_grid_key: boolean): boolean {
+  receive(event: KeyboardEvent, shortcut: string | null, is_grid_key: boolean): boolean {
     // A key that waits already may open the cell editor, which takes more keys than the grid.
     const is_text = this.has_order && (types_character(event) || EDITOR_KEY.test(event.key));
-    if (!is_shortcut && !is_grid_key && !is_text) return false;
-    if (!is_shortcut && this.works_now(event)) {
+    if (shortcut === null && !is_grid_key && !is_text) return false;
+    // Another sheet shows at once, as by a click on its tab.
+    if (this.isStarting && SHEET_KEY.test(shortcut ?? "") && !this.is_on_new_sheet) return true;
+    if (shortcut === null && this.works_now(event)) {
       this.moves++;
       return true;
     }
     event.preventDefault();
-    this.hold(event);
+    this.hold(event, shortcut === "insertSheet");
     return false;
   }
 
@@ -256,8 +261,9 @@ export class HeldInput {
         if (next === undefined) break;
         const { act } = next;
         if (act instanceof KeyboardEvent) is_done = go_to(next) && this.act(act);
-        else if (typeof act === "function") is_done = go_to(next) && act(this.host.grid);
-        else {
+        else if (typeof act === "function") {
+          is_done = go_to(next) && this.host.leaveEdit() && act(this.host.grid);
+        } else {
           // Only Ctrl+Enter, which stays, enters into all that was selected.
           const is_there = act.navigate !== "stay" && act.address.sheet === at.place.sheet;
           is_done = (is_there || go_to(next)) && this.host.enter(act);
@@ -266,6 +272,10 @@ export class HeldInput {
         is_done &&= (await this.clipboard) !== false;
       }
       if (is_done && !this.is_closed) go_to(now);
+      // What waited gave the grid the focus, but the person has gone on elsewhere.
+      if (this.own_focus instanceof HTMLElement && this.focused() === this.host.element) {
+        this.own_focus.focus({ preventScroll: true });
+      }
     } finally {
       this.state = "ready";
       this.started?.resolve();
