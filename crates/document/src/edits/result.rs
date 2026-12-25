@@ -64,6 +64,12 @@ record! {
 }
 
 impl EditResult {
+    /// For a call that found nothing to do.
+    #[must_use]
+    pub fn unchanged(local_revision: u32) -> Self {
+        Self::new(PlannedList::default(), local_revision)
+    }
+
     pub(super) fn new(list: PlannedList, local_revision: u32) -> Self {
         let mut problems = list.problems;
         // Nothing of a refused list is written.

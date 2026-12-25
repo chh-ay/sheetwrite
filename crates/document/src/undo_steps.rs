@@ -576,7 +576,7 @@ impl UndoSteps {
     /// Moves the cells that others wrote, as [`Self::others_wrote`] got them.
     pub fn move_others_cells(&mut self, id: StepId, lines: &OthersLines) {
         if let Some(step) = self.step_mut(id) {
-            step.others_cells.follow_lines(lines);
+            step.others_cells.follow_lines(&lines.sheet, &lines.edits);
         }
     }
 

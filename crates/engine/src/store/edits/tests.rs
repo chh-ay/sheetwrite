@@ -8,6 +8,7 @@ use sheetwrite_document::{
     TriedCell, UndoList,
 };
 
+use super::changes_in_steps::WholeEdit;
 use super::open_workbook::{MadeEdit, OpenWorkbook};
 use crate::shown_numbers::NumberFormatter;
 use crate::store::pivot_tests::{fixture, PivotPayload, SUM};
@@ -74,6 +75,7 @@ fn open<T>(
     let mut made = None;
     let answer = then(OpenWorkbook::new(
         store,
+        WholeEdit::New,
         &permissions,
         &read_typing,
         &mut made,

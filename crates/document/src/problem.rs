@@ -44,6 +44,8 @@ choice! {
         Locked = "locked",
         PivotOutput = "pivot-output",
         SplitsSpill = "splits-spill",
+        /// An undo leaves alone what somebody else wrote since.
+        ChangedByOther = "changed-by-other",
         NotLoaded = "not-loaded",
         NoRoom = "no-room",
         NoChange = "no-change",
@@ -95,6 +97,7 @@ impl ProblemCode {
             Self::CircularReference
             | Self::SavedResultDiffers
             | Self::NotChecked
+            | Self::ChangedByOther
             | Self::ValidationAlert => ProblemSeverity::Warning,
             Self::NoSavedResult | Self::NoChange => ProblemSeverity::Info,
         }
@@ -138,6 +141,7 @@ impl ProblemCode {
             Self::Protected | Self::Locked => "Write to other cells.",
             Self::PivotOutput => "Change the pivot table, or write beside it.",
             Self::SplitsSpill => "Clear the cell that holds the formula.",
+            Self::ChangedByOther => "Change the cells by hand if you want the old values.",
             Self::NotLoaded => "Load the cells, then make the edit again.",
             Self::NoRoom => "Save the changes, or edit fewer cells.",
             Self::NoChange => "Nothing needs to be done.",

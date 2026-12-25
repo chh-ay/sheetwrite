@@ -133,6 +133,23 @@ pub(super) fn fixed_problem(cells: CalculatedCells, sheet: &EditedSheet) -> Prob
     }
 }
 
+/// Cells that an undo leaves as somebody else wrote them.
+pub(super) fn changed_by_other(sheet: &EditedSheet, areas: &[Area]) -> Option<Problem> {
+    let first = *areas.first()?;
+    let reference = A1Reference::new(Some(&sheet.name), first);
+    let mut problem = Problem::new(
+        ProblemCode::ChangedByOther,
+        format!("{reference} stays as somebody else has written it since."),
+    )
+    .at(reference);
+    if areas.len() > 1 {
+        problem.count = Some(u32_from_usize(areas.len()));
+        problem.places = Some(Places::on_sheet(&sheet.name, areas));
+    }
+
+    Some(problem)
+}
+
 /// Why the workbook can't make changes that a plan gave.
 pub(super) fn change_problem(refusal: ChangeRefusal) -> Problem {
     match refusal {

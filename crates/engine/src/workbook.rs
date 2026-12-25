@@ -1,19 +1,27 @@
 //! A workbook as everything outside the engine sees it.
 
-use sheetwrite_document::{apply_edits, check_edits, Edit, EditOptions, EditResult, Permissions};
+mod steps;
+
+use sheetwrite_document::{
+    apply_edits, apply_undo, check_edits, AllowedChange, Change, ChangeRefusal, Direction, Edit,
+    EditOptions, EditResult, OthersChange, Permissions, StepAfter, UndoList, UndoStep,
+};
 
 use crate::shown_numbers::NumberFormatter;
-use crate::store::edits::open_workbook::OpenWorkbook;
+use crate::store::edits::changes_in_steps::WholeEdit;
+use crate::store::edits::open_workbook::{MadeEdit, OpenWorkbook};
 use crate::store::CellStore;
+use steps::Steps;
 
 /// Whoever wants to change it says what they want, never which cells to write: locks,
-/// validation rules and spills then hold for every edit. It can't undo one yet.
+/// validation rules and spills then hold for every edit.
 #[derive(Debug)]
 pub struct Workbook {
     store: CellStore,
     /// Those of the person or the program that uses it.
     permissions: Permissions,
     numbers: NumberFormatter,
+    steps: Steps,
 }
 
 impl Workbook {
@@ -23,32 +31,106 @@ impl Workbook {
             store,
             permissions: Permissions::default(),
             numbers: NumberFormatter::default(),
+            steps: Steps::default(),
         }
     }
 
     /// Makes all the edits, or none of them when one is refused.
     pub fn edit(&mut self, edits: Vec<Edit>, options: &EditOptions) -> EditResult {
-        self.open(|workbook| apply_edits(edits, workbook, options))
+        let (result, made) = self.open(WholeEdit::New, |workbook| {
+            apply_edits(edits, workbook, options)
+        });
+        if let Some(MadeEdit {
+            changes,
+            undo_list: UndoList::Added,
+        }) = made
+        {
+            self.steps.add(changes.undo);
+        }
+
+        result
     }
 
     /// Says what [`Self::edit`] would do. It takes `&mut self` because a lock can need a
     /// result that isn't calculated yet.
     pub fn check(&mut self, edits: Vec<Edit>, options: &EditOptions) -> EditResult {
-        self.open(|workbook| check_edits(edits, workbook, options))
+        self.open(WholeEdit::New, |workbook| {
+            check_edits(edits, workbook, options)
+        })
+        .0
     }
 
-    fn open(&mut self, then: impl FnOnce(OpenWorkbook<'_>) -> EditResult) -> EditResult {
+    /// Takes back the person's last edit. Cells that are locked before and after it stay as
+    /// they are. A step that can't be made any more goes, so that the ones before it can be
+    /// reached.
+    pub fn undo(&mut self, options: &EditOptions) -> EditResult {
+        self.take_step(Direction::Undo, options)
+    }
+
+    /// Makes again what [`Self::undo`] took back last.
+    pub fn redo(&mut self, options: &EditOptions) -> EditResult {
+        self.take_step(Direction::Redo, options)
+    }
+
+    fn take_step(&mut self, direction: Direction, options: &EditOptions) -> EditResult {
+        let Some(step) = self.steps.take(direction) else {
+            return EditResult::unchanged(self.store.local_revision());
+        };
+
+        let ((result, after), made) = self.open(WholeEdit::MadeBefore, |workbook| {
+            apply_undo(&step, workbook, options)
+        });
+        match (after, made) {
+            (StepAfter::Made, Some(MadeEdit { changes, .. })) => {
+                let back = match direction {
+                    Direction::Undo => Direction::Redo,
+                    Direction::Redo => Direction::Undo,
+                };
+                self.steps.put(back, UndoStep::new(changes.undo));
+            }
+            (StepAfter::Kept, _) => self.steps.put(direction, step),
+            (StepAfter::Dropped, _) | (StepAfter::Made, None) => {}
+        }
+
+        result
+    }
+
+    /// Makes what the server has confirmed, all of it or nothing. No lock stops it, and it
+    /// isn't the person's to undo: the steps go past it.
+    ///
+    /// # Errors
+    ///
+    /// Why it can't be made.
+    pub fn make_confirmed(&mut self, changes: Vec<Change>) -> Result<(), ChangeRefusal> {
+        let theirs: Vec<_> = changes.iter().flat_map(OthersChange::of).collect();
+
+        let mut steps = self.store.changes_in_steps(WholeEdit::MadeBefore);
+        steps.make(changes.into_iter().map(AllowedChange::confirmed).collect())?;
+        steps.finish()?;
+
+        self.steps.go_past(&theirs, &self.store.object_formulas());
+        Ok(())
+    }
+
+    fn open<T>(
+        &mut self,
+        whole: WholeEdit,
+        then: impl FnOnce(OpenWorkbook<'_>) -> T,
+    ) -> (T, Option<MadeEdit>) {
         let numbers = &self.numbers;
         let read_typing = |text: &str, is_text_cell: bool, locale: &str| {
             numbers.typed_input(text, is_text_cell, locale)
         };
 
-        then(OpenWorkbook::new(
+        let mut made = None;
+        let answer = then(OpenWorkbook::new(
             &mut self.store,
+            whole,
             &self.permissions,
             &read_typing,
-            &mut None,
-        ))
+            &mut made,
+        ));
+        (answer, made)
     }
 
     #[must_use]
@@ -66,3 +148,6 @@ impl Workbook {
     #[inline(never)]
     pub fn free(self) {}
 }
+
+#[cfg(test)]
+mod tests;

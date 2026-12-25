@@ -391,7 +391,7 @@ pub fn object_changes_after_edit(changes: &str, sheet_id: &str, edit: &[u32]) ->
 
 impl CellStore {
     /// The references in a rule's formula, read the way they follow moved cells.
-    pub(super) const fn object_formulas(&self) -> ObjectFormulas<'_> {
+    pub(crate) const fn object_formulas(&self) -> ObjectFormulas<'_> {
         ObjectFormulas { tabs: &self.tabs }
     }
 }

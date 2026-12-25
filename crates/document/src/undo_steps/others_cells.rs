@@ -1,8 +1,7 @@
 //! Where others wrote, on the sheets that a step applies to next.
 
-use sheetwrite_base::{Area, CellPos};
+use sheetwrite_base::{Area, CellPos, LineShift};
 
-use super::OthersLines;
 use crate::ids::SheetId;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -37,7 +36,7 @@ impl OthersCells {
         own.flat_map(|(_, areas)| areas.iter())
     }
 
-    pub(super) fn add(&mut self, sheet: SheetId, area: Area) {
+    pub(crate) fn add(&mut self, sheet: SheetId, area: Area) {
         if let Some((_, areas)) = self.0.iter_mut().find(|(own, _)| *own == sheet) {
             areas.insert(area);
             return;
@@ -46,12 +45,12 @@ impl OthersCells {
         self.0.push((sheet, SortedAreas(vec![vec![area]])));
     }
 
-    pub(super) fn follow_lines(&mut self, lines: &OthersLines) {
-        let Some((_, areas)) = self.0.iter_mut().find(|(own, _)| *own == lines.sheet) else {
+    pub(crate) fn follow_lines(&mut self, sheet: &SheetId, edits: &[LineShift]) {
+        let Some((_, areas)) = self.0.iter_mut().find(|(own, _)| own == sheet) else {
             return;
         };
 
-        for edit in &lines.edits {
+        for edit in edits {
             let before = std::mem::take(areas);
             for (_, after) in before.iter().flat_map(|area| edit.split(area)) {
                 areas.insert(after);

@@ -24,9 +24,7 @@ pub struct AllowedChange {
 }
 
 impl AllowedChange {
-    /// For what the server has confirmed. No lock stops it any more. Only the engine's
-    /// tests can call it, until the engine reads what a server sends.
-    #[cfg(feature = "confirmed-changes")]
+    /// For what the server has confirmed. No lock stops it any more.
     #[must_use]
     pub const fn confirmed(change: Change) -> Self {
         Self {
@@ -39,6 +37,15 @@ impl AllowedChange {
         Self {
             change,
             made_by: MadeBy::ThisPerson,
+        }
+    }
+
+    /// For a change whose cells were judged as those of an undo, or that is only made on
+    /// trial.
+    pub(super) const fn undone(change: Change) -> Self {
+        Self {
+            change,
+            made_by: MadeBy::Undo,
         }
     }
 

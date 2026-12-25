@@ -3,6 +3,7 @@
 
 pub(crate) mod allowed_change;
 pub(crate) mod apply;
+pub(crate) mod apply_undo;
 pub(crate) mod cell_input;
 mod closed_cells;
 pub(crate) mod edit;

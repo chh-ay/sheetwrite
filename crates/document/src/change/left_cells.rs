@@ -12,6 +12,32 @@ use crate::ids::SheetId;
 use crate::sheet_area::SheetArea;
 use crate::style_runs::StyleRuns;
 
+/// The change goes on without these cells of its sheet, and nothing has moved.
+struct Without<'a>(&'a [Area]);
+
+impl Change {
+    /// What is left without the cells in `areas`. A change that isn't only to cells stays
+    /// whole.
+    ///
+    /// # Errors
+    ///
+    /// When there is no room for the cells that are left.
+    pub(crate) fn without(&self, areas: &[Area]) -> Result<AfterEarlier, BlockError> {
+        Without(areas).left_of(self)
+    }
+}
+
+impl LeftCells for Without<'_> {
+    fn parts(&self, _sheet: &SheetId, area: Area) -> Vec<(Area, Area)> {
+        let parts = area.without_all(self.0).into_iter();
+        parts.map(|part| (part, part)).collect()
+    }
+
+    fn formula(&self, _sheet: &SheetId, text: &str) -> String {
+        text.to_owned()
+    }
+}
+
 /// Says which cells are left. The rest follows from that.
 pub(super) trait LeftCells {
     /// The parts that are left of an area, each where it was and where it is now.

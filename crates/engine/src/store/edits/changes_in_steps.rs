@@ -22,10 +22,6 @@ pub(crate) enum WholeEdit {
     /// When two spills want one cell, the one that held it before keeps it, and the edit
     /// gets the mark that tells the others.
     New,
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "`Workbook::undo` will use it, the next step")
-    )]
     MadeBefore,
 }
 
@@ -130,10 +126,7 @@ impl ChangesInSteps<'_> {
     /// # Errors
     ///
     /// Why nothing was changed.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "`Workbook::undo` will use it, the next step")
-    )]
+    #[cfg(test)]
     pub(crate) fn make_undo(&mut self, undo: &Undo) -> Result<(), ChangeRefusal> {
         self.all_or_none(|steps| steps.make_parts(undo.changes(), MadeBy::Undo))
     }
@@ -201,7 +194,12 @@ impl ChangesInSteps<'_> {
         Ok(undo)
     }
 
-    fn take_back_to(&mut self, step_count: usize) {
+    pub(crate) const fn step_count(&self) -> usize {
+        self.undo_of_steps.len()
+    }
+
+    /// Leaves only the first `step_count` steps.
+    pub(crate) fn take_back_to(&mut self, step_count: usize) {
         for step in self.undo_of_steps.drain(step_count..).rev() {
             let ChangedFormulas {
                 before,

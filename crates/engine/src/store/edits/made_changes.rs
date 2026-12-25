@@ -25,7 +25,7 @@ use crate::types::{
 #[derive(Debug)]
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "`Workbook::undo` will read them, the next step")
+    expect(dead_code, reason = "`Workbook::arrive` will read what is sent")
 )]
 pub(crate) struct MadeChanges {
     pub undo: Undo,
@@ -560,4 +560,4 @@ fn is_not_loaded(block: &CellBlock, offset: CellOffset) -> bool {
 }
 
 #[cfg(test)]
-pub(in crate::store) mod tests;
+pub(crate) mod tests;

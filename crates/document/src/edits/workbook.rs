@@ -229,3 +229,19 @@ pub trait EditableWorkbook: EditedWorkbook + Sized {
     /// Leaves everything as it was before the first change.
     fn take_back(self);
 }
+
+/// A workbook in which edits are taken back.
+pub trait UndoableWorkbook: EditableWorkbook {
+    fn sheet_with_id(&self, sheet_id: &SheetId) -> Option<EditedSheet>;
+
+    /// Makes changes after those of earlier calls, asks, and takes them back.
+    ///
+    /// # Errors
+    ///
+    /// Why they can't be made.
+    fn on_trial<T>(
+        &mut self,
+        changes: Vec<AllowedChange>,
+        ask: impl FnOnce(&Self) -> T,
+    ) -> Result<T, ChangeRefusal>;
+}

@@ -5,12 +5,14 @@ pub(crate) mod passed_edits;
 pub(crate) mod row_sort;
 
 use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::{CellPos, Cut, Shift};
+use sheetwrite_base::{Area, CellPos, Cut, Lines, PartShift, Shift};
 
 use self::row_sort::RowSort;
+use crate::block_area::area_of_block;
 use crate::cell_block::CellBlock;
 use crate::document::{DocumentChanges, DocumentRefusal};
 use crate::ids::SheetId;
+use crate::object::change::ObjectKey;
 use crate::sheet_area::SheetArea;
 use crate::style_runs::StyleRuns;
 
@@ -84,7 +86,103 @@ pub enum Change {
     Document(DocumentChanges),
 }
 
+/// The cells that a change writes, all on one sheet.
+#[derive(Debug)]
+pub(crate) struct WrittenCells<'c> {
+    pub sheet_id: &'c SheetId,
+    pub areas: Vec<Area>,
+}
+
 impl Change {
+    /// `None` for a change that isn't only to cells.
+    pub(crate) fn written_cells(&self) -> Option<WrittenCells<'_>> {
+        let (sheet_id, areas) = match self {
+            Self::Cells {
+                sheet,
+                first,
+                block,
+            } => (sheet, vec![area_of_block(*first, block.size())?]),
+            Self::ScatteredCells { sheet, cells } => {
+                let places = cells.places().iter();
+                (sheet, places.map(|&at| Area::new(at, at)).collect())
+            }
+            Self::ClearCells(cells) => (&cells.sheet_id, vec![cells.area]),
+            Self::Styles { sheet, styles } => (sheet, vec![styles.area()]),
+            Self::Shift { .. } | Self::CutToSheet { .. } | Self::Permute(_) | Self::Document(_) => {
+                return None
+            }
+        };
+        Some(WrittenCells { sheet_id, areas })
+    }
+
+    /// Where cells have another content or place afterwards. Empty for whole lines, which
+    /// take their cells along, and for what isn't cells.
+    pub(crate) fn touched_areas(&self) -> Vec<SheetArea> {
+        let Some(written) = self.written_cells() else {
+            return self.moved_areas();
+        };
+
+        let areas = written.areas.into_iter();
+        areas.map(|area| on_sheet(written.sheet_id, area)).collect()
+    }
+
+    /// What a cut, a sort or a shift of cells puts in another place.
+    pub(crate) fn moved_areas(&self) -> Vec<SheetArea> {
+        match self {
+            Self::Shift {
+                sheet,
+                shift: Shift::Part(part),
+            } => {
+                let across = all_cells_across(*part).into_iter();
+                across.map(|area| on_sheet(sheet, area)).collect()
+            }
+            Self::Shift {
+                sheet,
+                shift: Shift::Cut(cut),
+            } => vec![on_sheet(sheet, cut.source()), on_sheet(sheet, cut.target())],
+
+            Self::CutToSheet {
+                source,
+                target,
+                cut,
+            } => vec![
+                on_sheet(source, cut.source()),
+                on_sheet(target, cut.target()),
+            ],
+            Self::Permute(sort) => {
+                let areas = sort.areas().into_iter();
+                areas.map(|area| on_sheet(sort.sheet_id(), area)).collect()
+            }
+
+            Self::Shift {
+                shift: Shift::Lines(_),
+                ..
+            }
+            | Self::Cells { .. }
+            | Self::ScatteredCells { .. }
+            | Self::ClearCells(_)
+            | Self::Styles { .. }
+            | Self::Document(_) => Vec::new(),
+        }
+    }
+
+    /// Of the cells and styles. Everything else in a change is small.
+    fn byte_length(&self) -> usize {
+        let held = match self {
+            Self::Cells { block, .. } => block.byte_length(),
+            Self::ScatteredCells { cells, .. } => {
+                size_of_val(cells.places()) + cells.block().byte_length()
+            }
+            Self::Styles { styles, .. } => size_of_val(styles.runs()),
+            Self::Shift { .. }
+            | Self::CutToSheet { .. }
+            | Self::Permute(_)
+            | Self::ClearCells(_)
+            | Self::Document(_) => 0,
+        };
+        size_of::<Self>() + held
+    }
+
     /// Also for a cut inside of one sheet.
     #[must_use]
     pub fn cut_between(source: &SheetId, target: &SheetId, cut: Cut) -> Self {
@@ -150,10 +248,42 @@ impl Undo {
         &self.0
     }
 
+    /// About the memory that it takes.
+    #[must_use]
+    pub fn byte_length(&self) -> usize {
+        self.0.iter().map(Change::byte_length).sum()
+    }
+
+    /// Somebody else has changed this object since.
+    pub(crate) fn leave_out(&mut self, key: &ObjectKey) {
+        for change in &mut self.0 {
+            if let Change::Document(changes) = change {
+                changes.objects.remove(key);
+            }
+        }
+        self.0.retain(|change| {
+            !matches!(change, Change::Document(changes) if *changes == DocumentChanges::default())
+        });
+    }
+
     #[must_use]
     pub fn into_changes(self) -> Vec<Change> {
         self.0
     }
+}
+
+fn on_sheet(sheet: &SheetId, area: Area) -> SheetArea {
+    SheetArea {
+        sheet_id: sheet.clone(),
+        area,
+    }
+}
+
+fn all_cells_across(part: PartShift) -> Option<Area> {
+    let axis = part.shift().axis();
+    let along = Lines::new(axis, 0, axis.length())?;
+    let across = Area::new(CellPos::A1, CellPos::A1).with_lines(part.across());
+    Some(across.with_lines(along))
 }
 
 #[cfg(test)]
