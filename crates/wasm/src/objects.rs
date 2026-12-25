@@ -82,3 +82,12 @@ impl CellStore {
 pub fn object_changes_after_edit(changes: &str, sheet_id: &str, edit: &[u32]) -> Option<String> {
     sheetwrite_engine::object_changes_after_edit(changes, sheet_id, edit)
 }
+
+/// Which merges of a sheet go because they are on a table, by their positions, for a
+/// file that is checked before it is opened. An area is its first row and column and its
+/// last row and column. `undefined` when one can't be there.
+#[wasm_bindgen(js_name = mergesOnTables)]
+#[must_use]
+pub fn merges_on_tables(tables: &[u32], merges: &[u32]) -> Option<Vec<u32>> {
+    sheetwrite_document::positions_of_merges_on_tables(tables, merges)
+}

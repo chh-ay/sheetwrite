@@ -22,6 +22,7 @@ use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use crate::objects::Objects;
 use overlap::object_in_the_way;
+pub(crate) use tables::{merges_on, merges_on_tables};
 
 /// `previous` holds the changed objects as they were before.
 pub(crate) fn check(
