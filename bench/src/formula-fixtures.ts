@@ -1841,6 +1841,7 @@ function set_sales_table(store: CellStore, sheet: number, body_rows: number): vo
 /** A sheet whose rows 1…count are the body of `Sales`, with `Amount` 1…count and room for one more row. */
 function sales_sheet(store: CellStore, count: number): number {
   const sheet = store.addSheet(4, count + 2);
+  store.setSheetName(sheet, "data", "Data");
   store.setString(sheet, 0, 0, "Amount", 0);
   store.setString(sheet, 0, 1, "Double", 0);
   writeNumberColumn(
@@ -2228,6 +2229,7 @@ export function measurePivotFixturePayload(): { numbers: Float64Array; strings: 
 function measure_pivot_fixture(count: number): TimedFixture {
   const store = new CellStore();
   const orders = store.addSheet(ORDER_COLUMNS.length, count + 1);
+  store.setSheetName(orders, "orders", "Orders");
   const output = store.addSheet(
     1 + 4 * ORDER_MEASURES.length,
     MEASURE_PIVOT_HEADER_ROWS + ORDER_REGIONS,
