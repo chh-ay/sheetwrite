@@ -233,7 +233,6 @@ impl CellStore {
             self.recheck_spills_at(*slot, previous.as_ref());
             if let Some(table) = previous {
                 self.refresh_table_users(*slot, table);
-                self.rename_table_in_named_formulas(*slot, table);
             }
         }
         // The formulas holding a table reference that no table bound may

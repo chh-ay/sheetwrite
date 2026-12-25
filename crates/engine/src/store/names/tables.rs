@@ -1,21 +1,5 @@
 use super::*;
-use crate::calc::{rename_table_refs, WrittenTableRef};
-use crate::tables::Table;
-
-/// Points each name `old` at the table `name`; returns whether there was one.
-fn rename_whole_table(ast: &mut Ast, old: &str, name: &str) -> bool {
-    let mut names_table = false;
-    let written = std::mem::replace(ast, Ast::Missing);
-    *ast = bind_defined_names(written, &mut |used| {
-        if used.is_called || used.on_sheet.is_some() || !same_name(used.name, old) {
-            return None;
-        }
-        names_table = true;
-        let whole = WrittenTableRef::whole(Cow::Borrowed(name));
-        Some(Ast::UnresolvedStructured(Box::new(whole.into_owned())))
-    });
-    names_table
-}
+use crate::calc::WrittenTableRef;
 
 impl CellStore {
     /// Gives what a table's name alone reads. The definition of a name, on no sheet, keeps its
@@ -70,44 +54,6 @@ impl CellStore {
             if uses_table {
                 changed.push(id);
             }
-        }
-    }
-
-    /// The table in `slot` was `previous`.
-    pub(in crate::store) fn rename_table_in_named_formulas(&mut self, slot: u16, previous: &Table) {
-        let Bindings { names, tables } = &mut self.bindings;
-        let Some(table) = tables.get(slot) else {
-            return;
-        };
-        let renamed_columns: Vec<(&str, &str)> = previous
-            .columns
-            .iter()
-            .filter_map(|old| {
-                let column = table.columns.iter().find(|column| column.id == old.id)?;
-                (column.name != old.name).then_some((old.name.as_str(), column.name.as_str()))
-            })
-            .collect();
-        let is_renamed = previous.name != table.name;
-        if !is_renamed && renamed_columns.is_empty() {
-            return;
-        }
-
-        let new_column = |written: &str| {
-            renamed_columns
-                .iter()
-                .find(|(old, _)| same_name(old, written))
-                .map(|&(_, name)| name)
-        };
-        for formula in names
-            .entries_mut()
-            .iter_mut()
-            .flat_map(NameEntry::formulas_mut)
-        {
-            formula.rewrite(self.tabs.names(), |ast| {
-                let renames = (previous.name.as_str(), table.name.as_str());
-                let names_table = is_renamed && rename_whole_table(ast, renames.0, renames.1);
-                names_table | rename_table_refs(ast, renames, &new_column)
-            });
         }
     }
 }

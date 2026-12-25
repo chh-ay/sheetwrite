@@ -132,6 +132,7 @@ impl CellStore {
         self.spill_holders_changed(undo);
         self.objects.note_merges(undo);
         self.tables_have_changed(undo);
+        self.names_have_changed(undo);
     }
 
     pub(super) const fn document(&self) -> &Document {
@@ -305,13 +306,27 @@ impl CellStore {
         changes: ObjectChanges,
         made_by: MadeBy,
     ) -> Result<ObjectChanges, DocumentRefusal> {
+        self.check_names(&changes)?;
+
         // `Document::change` would bring the code for all settings into the first file.
-        let (_, undo) =
+        let (_, objects) =
             self.objects
                 .document
                 .change_tabs_and_objects(Vec::new(), changes, made_by)?;
-        self.objects_changed(&undo);
-        Ok(undo)
+        let mut undo = DocumentChanges::from(objects);
+        if let Err(refusal) = write_new_names(&mut self.objects.document, &mut undo) {
+            let taken_back = self.objects.document.change_tabs_and_objects(
+                Vec::new(),
+                undo.objects,
+                MadeBy::Undo,
+            );
+            debug_assert!(taken_back.is_ok(), "the document was like this before");
+            return Err(refusal);
+        }
+
+        let before = undo.objects_before().into_owned();
+        self.objects_changed(&before);
+        Ok(before)
     }
 
     /// Changes objects and settings together, or none of them. Returns what undoes it.
@@ -320,6 +335,7 @@ impl CellStore {
         changes: DocumentChanges,
         made_by: MadeBy,
     ) -> Result<DocumentChanges, DocumentRefusal> {
+        self.check_names(&changes.objects)?;
         let mut undo = self.objects.document.change_made_by(changes, made_by)?;
         if let Err(refusal) = write_new_names(&mut self.objects.document, &mut undo) {
             let taken_back = self.objects.document.change_made_by(undo, MadeBy::Undo);
@@ -448,6 +464,17 @@ impl WorkbookObjects {
         }
 
         self.change_tabs(changes).is_ok()
+    }
+
+    /// For the names, which the engine reads again by itself.
+    pub(in crate::store) fn change_objects(
+        &mut self,
+        changes: ObjectChanges,
+    ) -> Result<ObjectChanges, DocumentRefusal> {
+        let (_, undo) =
+            self.document
+                .change_tabs_and_objects(Vec::new(), changes, MadeBy::ThisPerson)?;
+        Ok(undo)
     }
 
     /// Returns the changes that undo what this did to objects.

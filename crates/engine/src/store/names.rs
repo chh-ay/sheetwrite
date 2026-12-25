@@ -17,7 +17,7 @@ mod binding;
 mod binding_tests;
 mod defining;
 mod definition;
-mod kept;
+mod from_document;
 mod order;
 mod read;
 pub(crate) mod shapes;
@@ -34,12 +34,12 @@ pub use defining::NameTarget;
 pub use defining::RefusedName;
 pub(super) use definition::DefinedName;
 pub(crate) use definition::NameFacts;
-pub(super) use kept::KeptNames;
 pub(crate) use values::NameValues;
 pub(crate) use values::NamesByValues;
 pub(crate) use values::NamesOnSheet;
 
 use definition::{add_definition_memory, set_bound_expression, Definition, SheetFacts};
+use from_document::is_linked;
 use order::FormulaPosition;
 use read::{FollowedName, NameRead, NameView};
 use size::levels;
@@ -51,24 +51,18 @@ use uses::{
 
 use super::CellStore;
 use crate::calc::{
-    bind_defined_names, carry_bounds, for_each_table_ref, is_external_sheet, parse_name,
-    relative_reach, resolve_structured_refs, rewrite_axis, same_name, sheet_name_needs_quotes,
-    translate_name_refs, workbook_name_key, write_sheet_name, Ast, AxisEdit, NameId, NameKey,
-    NameUse, NamedRangeRef, NodeVisit, RangeFlags, RefFlags, SheetRef, WrittenNames, SHEET_COLS,
-    SHEET_ROWS,
+    bind_defined_names, for_each_table_ref, is_external_sheet, relative_reach,
+    resolve_structured_refs, same_name, sheet_name_needs_quotes, translate_name_refs,
+    workbook_name_key, write_sheet_name, Ast, NameId, NameKey, NameUse, NamedRangeRef, NodeVisit,
+    RangeFlags, RefFlags, SheetRef, WrittenNames, SHEET_COLS, SHEET_ROWS,
 };
-use crate::cell_area::area_between;
-use crate::cell_move::{move_cell_refs, CellMove, Fate};
 use crate::eval::place::{current_formula_origin, shifted_cell, shifted_range};
-use crate::formula_rewrite::{write_references_as, Spelling};
 use crate::formula_slots::{FormulaId, FormulaStore};
 use crate::graph::SheetFormulas;
 use crate::memory::MemoryOwnerStats;
 use crate::sheet_handle::SheetHandle;
 use crate::tables::TableSlots;
 use crate::types::{AbsCellKey, CellRange, FormulaEntry, FormulaError};
-use sheetwrite_base::Axis;
-use sheetwrite_base::LineShift;
 
 #[cfg(test)]
 thread_local! {
@@ -149,25 +143,6 @@ impl NameEntry {
             DefinedName::Range(_) => None,
         })
     }
-
-    fn formulas_mut(&mut self) -> impl Iterator<Item = &mut Definition> {
-        self.definitions
-            .iter_mut()
-            .filter_map(|(_, definition)| match definition {
-                DefinedName::Formula(formula) => Some(&mut **formula),
-                DefinedName::Range(_) => None,
-            })
-    }
-
-    /// Returns whether the name reads differently.
-    fn move_cells(&mut self, sheets: &[String], edit: &CellMove) -> bool {
-        let mut moved = false;
-        for (_, definition) in &mut self.definitions {
-            moved |= definition.move_cells(sheets, edit);
-        }
-
-        moved
-    }
 }
 
 pub(super) type DefinitionRow<'a> = (Option<SheetHandle>, &'a str, &'a DefinedName);
@@ -175,8 +150,6 @@ pub(super) type DefinitionRow<'a> = (Option<SheetHandle>, &'a str, &'a DefinedNa
 /// It may change the definition; `false` drops it.
 pub(super) type KeepDefinition<'k> =
     dyn FnMut(NameId, Option<SheetHandle>, &mut DefinedName) -> bool + 'k;
-
-pub(super) type FormulaSource<'a> = (Option<SheetHandle>, &'a str, &'a str);
 
 pub(crate) enum InPlace<'a> {
     Range(CellRange),
@@ -751,116 +724,35 @@ impl CellStore {
         NameScope::new(&self.bindings, sheet)
     }
 
-    /// Returns the names that read differently: also a name placed by the cell that reads it, since
-    /// formulas moved.
-    pub(super) fn follow_lines_in_names(
-        &mut self,
-        shift: LineShift,
-        edited_sheet: SheetHandle,
-    ) -> Vec<NameId> {
-        let edit = AxisEdit {
-            shift,
-            formula_sheet: SheetHandle::NONE,
-            edited_sheet,
-        };
-
-        self.update_names(|definition, sheets| definition.follow_lines(sheets, edit))
-    }
-
-    /// Cuts where `edited_sheet` lost its last lines. Returns the names that changed.
-    pub(super) fn cut_named_ranges(
-        &mut self,
-        removed: LineShift,
-        edited_sheet: SheetHandle,
-    ) -> Vec<NameId> {
-        let edit = AxisEdit {
-            shift: removed,
-            formula_sheet: SheetHandle::NONE,
-            edited_sheet,
-        };
-
-        self.update_names(|definition, sheets| {
-            matches!(definition, DefinedName::Range(_)) && definition.follow_lines(sheets, edit)
-        })
-    }
-
-    /// Returns the names for which `update` tells that they read differently.
-    fn update_names(
-        &mut self,
-        mut update: impl FnMut(&mut DefinedName, &[String]) -> bool,
-    ) -> Vec<NameId> {
-        let sheets = self.tabs.names();
-        let mut changed = Vec::new();
-
-        for (entry, index) in self
-            .bindings
-            .names
-            .settled()
-            .entries_mut()
-            .iter_mut()
-            .zip(0..)
-        {
-            let mut differs = false;
-            for (_, definition) in &mut entry.definitions {
-                differs |= update(definition, sheets);
-            }
-
-            if differs {
-                changed.extend(NameId::at(index));
-            }
-        }
-
-        changed
-    }
-
-    /// A name's formula follows the block as a cell's does, and a named range as a range in a
-    /// formula does.
-    pub(super) fn move_named_cells(&mut self, edit: &CellMove) -> Vec<NameId> {
-        let sheets = self.tabs.names();
-        let mut changed = Vec::new();
-        for (entry, index) in self.bindings.names.entries_mut().iter_mut().zip(0..) {
-            if entry.move_cells(sheets, edit) {
-                changed.extend(NameId::at(index));
-            }
-        }
-        changed
-    }
-
     pub(super) fn add_defined_name_memory(&self, metadata: &mut MemoryOwnerStats) {
         self.bindings.names.add_memory(metadata);
     }
 
-    pub(super) fn named_formula_sources(&self) -> impl Iterator<Item = FormulaSource<'_>> + '_ {
-        self.bindings
-            .names
-            .definitions()
-            .filter_map(|(scope, _, definition)| match definition {
-                DefinedName::Formula(formula) => {
-                    Some((scope, formula.name.as_str(), formula.source.as_str()))
-                }
-                DefinedName::Range(_) => None,
-            })
+    /// The names of linked workbooks, which the document doesn't have. Each stands for cells.
+    pub(super) fn linked_names(&self) -> impl Iterator<Item = &NamedRangeRef> {
+        let definitions = self.bindings.names.definitions();
+        definitions.filter_map(|(_, _, definition)| match definition {
+            DefinedName::Range(range) if is_linked(&range.name) => Some(range),
+            DefinedName::Range(_) | DefinedName::Formula(_) => None,
+        })
     }
+}
 
-    /// This binds no formulas, which the transfer has not read yet.
-    pub(super) fn insert_transferred_named_formula(
-        &mut self,
-        scope: Option<SheetHandle>,
-        name: String,
-        source: String,
-    ) -> Result<(), String> {
-        let ast = parse_name(&source)
-            .ok()
-            .and_then(|ast| self.resolve_sheets(ast).ok())
-            .ok_or("invalid transferred defined name")?;
-        let key = workbook_name_key(&name);
-        let definition = Definition::parsed(name.clone(), source, ast);
-        self.bindings.names.insert(
-            scope,
-            key,
-            &name,
-            DefinedName::Formula(Box::new(definition)),
-        );
-        Ok(())
+#[cfg(test)]
+impl NameTable {
+    pub(super) fn described(&self) -> Vec<String> {
+        let entries = self.entries().iter();
+        let names = entries.filter(|entry| !entry.definitions.is_empty());
+        names
+            .map(|entry| {
+                let NameEntry {
+                    spelling,
+                    definitions,
+                    links,
+                    followed_by: _, // only during a walk
+                } = entry;
+                format!("name {spelling}: {definitions:?} linked {links:?}")
+            })
+            .collect()
     }
 }

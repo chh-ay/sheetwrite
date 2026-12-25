@@ -134,7 +134,7 @@ impl CellStore {
     /// Binds the names that use one of them too. A formula whose reads would pass
     /// [`EXPANSION_NODE_LIMIT`] nodes becomes `#NUM!`. Then the shapes of the names in each formula
     /// are marked ([`Self::mark_definition_shapes`]). Returns all of these names.
-    pub(super) fn bind_names(&mut self, changed: &[NameId]) -> FxHashSet<NameId> {
+    pub(in crate::store) fn bind_names(&mut self, changed: &[NameId]) -> FxHashSet<NameId> {
         // A name in `changed` can use names it isn't linked with yet. It is
         // reached all the same, and only its own links can be out of date.
         let reached = self.bindings.names.settled().reached_from(changed);

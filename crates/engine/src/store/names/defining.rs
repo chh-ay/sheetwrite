@@ -1,3 +1,4 @@
+use super::from_document::is_linked;
 use super::{DefinedName, Definition};
 use crate::calc::{parse, parse_name, workbook_name_key, Ast, NameId, NamedRangeRef};
 use crate::convert::u32_from_usize;
@@ -71,9 +72,14 @@ impl CellStore {
     }
 
     pub fn remove_named_range(&mut self, name: &str, scope: i32) -> bool {
-        let key = workbook_name_key(name);
-        let name_scope = u32::try_from(scope).ok().map(SheetHandle::from_raw);
-        let Some(id) = self.bindings.names.settled().remove(name_scope, &key) else {
+        let removed = if is_linked(name) {
+            let key = workbook_name_key(name);
+            let name_scope = u32::try_from(scope).ok().map(SheetHandle::from_raw);
+            self.bindings.names.settled().remove(name_scope, &key)
+        } else {
+            self.take_name(name, scope)
+        };
+        let Some(id) = removed else {
             return false;
         };
 
@@ -86,8 +92,12 @@ impl CellStore {
 impl CellStore {
     pub(crate) fn insert_name(&mut self, input: &NameInput<'_>) -> Result<NameId, NameRefusal> {
         let scope = self.defined_name_scope(input.name, input.scope)?;
+        if !is_linked(input.name) {
+            return self.put_name(input);
+        }
+
         let definition = match input.target {
-            NameTarget::Formula(source) => self.name_formula(input.name, source)?,
+            NameTarget::Formula(source) => self.linked_cells(input.name, source)?,
             NameTarget::Range { sheet, corners } => {
                 self.name_range(input.name, scope, SheetHandle::from_raw(sheet), corners)?
             }
@@ -100,14 +110,45 @@ impl CellStore {
             .ok_or(NameRefusal::Spelling)
     }
 
-    fn name_formula(&self, name: &str, source: &str) -> Result<DefinedName, NameRefusal> {
-        let parsed = parse_name(source).ok();
-        let resolved = parsed
+    pub(super) fn name_formula(
+        &self,
+        name: &str,
+        source: &str,
+    ) -> Result<DefinedName, NameRefusal> {
+        let tree = self.name_tree(source)?;
+        let definition = Definition::parsed(name.to_owned(), source.to_owned(), tree);
+        Ok(DefinedName::Formula(Box::new(definition)))
+    }
+
+    /// Of another workbook, only cells have saved values.
+    fn linked_cells(&self, name: &str, source: &str) -> Result<DefinedName, NameRefusal> {
+        let tree = self.name_tree(source)?;
+        let (sheet, [row_start, col_start, row_end, col_end]) =
+            if let Ast::AbsCell(sheet, row, column, _) = tree {
+                (sheet.handle, [row, column, row, column])
+            } else if let Ast::AbsRange(sheet, r0, c0, r1, c1, _) = tree {
+                (sheet.handle, [r0, c0, r1, c1])
+            } else {
+                return Err(NameRefusal::Formula);
+            };
+
+        Ok(DefinedName::Range(NamedRangeRef {
+            name: name.to_owned(),
+            scope: None,
+            sheet,
+            row_start,
+            col_start,
+            row_end,
+            col_end,
+        }))
+    }
+
+    fn name_tree(&self, source: &str) -> Result<Ast, NameRefusal> {
+        parse_name(source)
+            .ok()
             .and_then(|ast| self.resolve_sheets(ast).ok())
             .map(|ast| self.bind_qualified_names(ast))
-            .ok_or(NameRefusal::Formula)?;
-        let definition = Definition::parsed(name.to_owned(), source.to_owned(), resolved);
-        Ok(DefinedName::Formula(Box::new(definition)))
+            .ok_or(NameRefusal::Formula)
     }
 
     fn name_range(

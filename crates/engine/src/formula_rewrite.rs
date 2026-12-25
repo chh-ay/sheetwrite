@@ -8,9 +8,10 @@
 //! for a reference that leaves the sheet).
 
 use crate::calc::{
-    area, lex_token, parse_a1, read_brackets, same_name, sheet_name_key, sheet_name_needs_quotes,
-    translate_relative_refs, write_ast, write_ast_with_names, write_sheet_name, write_table_ref,
-    AreaEnd, AreaRef, Ast, CellRef, Func, NodeVisit, TableSpelling, Tok, WrittenNames, LAMBDA_CALL,
+    area, lex_token, parse, parse_a1, rename_tables_in, same_name, sheet_name_key,
+    sheet_name_needs_quotes, translate_relative_refs, write_ast, write_ast_with_names,
+    write_sheet_name, AreaEnd, AreaRef, Ast, CellRef, Func, NewColumnName, NewTableName, NodeVisit,
+    Tok, WrittenNames, LAMBDA_CALL,
 };
 use crate::cell_area::{area_at, area_between};
 use crate::cell_move::{shifted_cells, BlockAt, CellMove, Fate};
@@ -238,110 +239,29 @@ pub fn rename_structured_reference(
     )
 }
 
-/// The new name of a table. `None` when it stays.
-type NewTableName<'f, 'n> = dyn Fn(&str) -> Option<&'n str> + 'f;
-
-/// Tables and their columns get their new names at once. `new_column` is asked with the
-/// old name of the table.
+/// A formula that can't be read stays as it is.
 pub(crate) fn rename_tables(
     source: &str,
     new_table: &NewTableName<'_, '_>,
-    new_column: &NewName<'_, '_>,
+    new_column: &NewColumnName<'_, '_>,
 ) -> String {
-    replace_lexemes(source, &|lexemes, index| {
-        table_named_at(lexemes, index)
-            .and_then(new_table)
-            .map(str::to_owned)
-            .or_else(|| renamed_columns(lexemes, index, new_column))
-    })
-}
-
-/// The new name of a column, asked with the name of its table, which is empty for
-/// brackets without one. `None` when it stays.
-type NewName<'f, 'n> = dyn Fn(&str, &str) -> Option<&'n str> + 'f;
-
-/// What to write in place of a lexeme, by its index. `None` when it stays.
-type Replacement<'f> = dyn Fn(&[Lexeme<'_>], usize) -> Option<String> + 'f;
-
-/// All are replaced at once, so two columns can trade their names.
-pub(crate) fn rename_columns(source: &str, new_name: &NewName<'_, '_>) -> String {
-    replace_lexemes(source, &|lexemes, index| {
-        renamed_columns(lexemes, index, new_name)
-    })
-}
-
-fn replace_lexemes(source: &str, replacement: &Replacement<'_>) -> String {
-    let Some(lexemes) = lex(source) else {
+    let Ok(mut ast) = parse(source) else {
         return source.to_owned();
     };
-
-    let mut out = String::with_capacity(source.len());
-    let mut copied = 0;
-    for (index, lexeme) in lexemes.iter().enumerate() {
-        if let Some(text) = replacement(&lexemes, index) {
-            out.push_str(&source[copied..lexeme.start]);
-            out.push_str(&text);
-            copied = lexeme.end;
-        }
+    if !rename_tables_in(&mut ast, new_table, new_column) {
+        return source.to_owned();
     }
 
-    out.push_str(&source[copied..]);
-    out
+    let as_written = WrittenNames {
+        sheets: &[],
+        tables: None,
+        names: None,
+    };
+    write_references_as(source, &ast, &as_written, Spelling::Typed)
 }
 
-/// The name in lexeme `index`, if a table can have it: before brackets, or alone,
-/// where it reads the whole table. A function, a sheet and a name after a
-/// sheet are none.
-fn table_named_at<'l>(lexemes: &'l [Lexeme<'_>], index: usize) -> Option<&'l str> {
-    let follows_sheet = index
-        .checked_sub(1)
-        .is_some_and(|before| lexemes[before].tok == Tok::Bang);
-    let is_call_or_sheet = matches!(
-        lexemes.get(index + 1).map(|next| &next.tok),
-        Some(Tok::LParen | Tok::Bang)
-    );
-    if follows_sheet || is_call_or_sheet {
-        return None;
-    }
-
-    match &lexemes[index].tok {
-        Tok::Ident(name, false) => Some(name),
-        _ => None,
-    }
-}
-
-/// The brackets at lexeme `index` when one of their columns has a new name.
-fn renamed_columns(
-    lexemes: &[Lexeme<'_>],
-    index: usize,
-    new_name: &NewName<'_, '_>,
-) -> Option<String> {
-    let Tok::Structured(text) = &lexemes[index].tok else {
-        return None;
-    };
-    let owner = match index.checked_sub(1).map(|before| &lexemes[before].tok) {
-        Some(Tok::Ident(name, _)) => name.as_ref(),
-        _ => "",
-    };
-
-    let brackets = read_brackets(text, TableSpelling::Typed).ok()?;
-    let mut is_renamed = false;
-    let columns = brackets.columns.as_ref().try_map(|name| {
-        let after = new_name(owner, name);
-        is_renamed |= after.is_some();
-        Some(after.unwrap_or(name))
-    })?;
-    is_renamed.then(|| {
-        let mut renamed = String::with_capacity(text.len());
-        write_table_ref(
-            None,
-            brackets.rows,
-            columns,
-            TableSpelling::Typed,
-            &mut renamed,
-        );
-        renamed
-    })
+pub(crate) fn rename_columns(source: &str, new_name: &NewColumnName<'_, '_>) -> String {
+    rename_tables(source, &|_| None, new_name)
 }
 
 #[must_use]

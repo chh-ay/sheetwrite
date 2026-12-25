@@ -1,5 +1,6 @@
 pub(crate) mod moved_formulas;
 mod moved_rules;
+mod names;
 mod on_demand_move;
 mod patches;
 mod tables;

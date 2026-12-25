@@ -1,35 +1,5 @@
 use super::*;
 
-/// Returns `false` when the change removes the whole range.
-pub(super) fn move_range_lines(range: &mut NamedRangeRef, shift: LineShift) -> bool {
-    match shift.axis() {
-        Axis::Row => carry_bounds(shift, &mut range.row_start, &mut range.row_end),
-        Axis::Column => carry_bounds(shift, &mut range.col_start, &mut range.col_end),
-    }
-}
-
-/// Returns whether the range moved; `None` when all its cells were deleted or pasted over.
-pub(super) fn move_range_cells(range: &mut NamedRangeRef, edit: &CellMove) -> Option<bool> {
-    let Some(area) = area_between(
-        (range.row_start, range.col_start),
-        (range.row_end, range.col_end),
-    ) else {
-        return Some(false);
-    };
-
-    let (sheet, after) = match edit.fate(range.sheet, area) {
-        Fate::Kept => return Some(false),
-        Fate::Lost => return None,
-        Fate::Moved(sheet, after) => (sheet, after),
-    };
-
-    range.sheet = sheet;
-    (range.row_start, range.col_start) = (after.first().row.index(), after.first().col.index());
-    (range.row_end, range.col_end) = (after.last().row.index(), after.last().col.index());
-
-    Some(true)
-}
-
 /// A formula is boxed, so a named range, the common definition, stays small in its name's list.
 #[derive(Clone)]
 #[cfg_attr(test, derive(Debug))]
@@ -53,45 +23,6 @@ impl DefinedName {
                 RangeFlags::ABSOLUTE,
             )),
         }
-    }
-
-    /// The name stays and reads `#REF!`, as in Excel.
-    pub(super) fn lost(name: String) -> Self {
-        let source = format!("={}", FormulaError::Ref.shown_text());
-
-        Self::Formula(Box::new(Definition::parsed(name, source, Ast::InvalidRef)))
-    }
-
-    /// Returns whether the name reads differently.
-    pub(super) fn follow_lines(&mut self, sheets: &[String], edit: AxisEdit) -> bool {
-        let range = match self {
-            Self::Formula(formula) => return formula.follow_edit(sheets, edit),
-            Self::Range(range) if range.sheet != edit.edited_sheet => return false,
-            Self::Range(range) => range,
-        };
-        let cells = |of: &NamedRangeRef| (of.row_start, of.col_start, of.row_end, of.col_end);
-        let before = cells(range);
-
-        if move_range_lines(range, edit.shift) {
-            return cells(range) != before;
-        }
-
-        *self = Self::lost(std::mem::take(&mut range.name));
-        true
-    }
-
-    /// Returns whether the name reads differently.
-    pub(super) fn move_cells(&mut self, sheets: &[String], edit: &CellMove) -> bool {
-        let range = match self {
-            Self::Formula(formula) => return formula.move_cells(sheets, edit),
-            Self::Range(range) => range,
-        };
-        if let Some(moved) = move_range_cells(range, edit) {
-            return moved;
-        }
-
-        *self = Self::lost(std::mem::take(&mut range.name));
-        true
     }
 }
 
@@ -245,15 +176,6 @@ pub(super) fn set_bound_expression(formula: &mut Definition, expression: Ast) {
 }
 
 impl Definition {
-    pub(super) fn follow_edit(&mut self, sheets: &[String], edit: AxisEdit) -> bool {
-        self.positional | self.rewrite(sheets, |ast| rewrite_axis(ast, edit))
-    }
-
-    /// The formula follows the block as a cell's does. Returns whether it reads differently.
-    pub(super) fn move_cells(&mut self, sheets: &[String], edit: &CellMove) -> bool {
-        self.positional | self.rewrite(sheets, |ast| move_cell_refs(ast, SheetHandle::NONE, edit))
-    }
-
     /// Whether every relative reference, moved by that row and column, stays in the sheet.
     #[inline]
     pub(super) const fn fits_at(&self, (row, column): (u32, u32)) -> bool {
@@ -288,28 +210,5 @@ impl Definition {
             },
         );
         tree
-    }
-
-    /// The source follows a changed tree. A definition's table references stay unbound, so only
-    /// sheet names are needed.
-    pub(super) fn rewrite(
-        &mut self,
-        sheets: &[String],
-        rewrite: impl FnOnce(&mut Ast) -> bool,
-    ) -> bool {
-        if !rewrite(&mut self.ast) {
-            return false;
-        }
-        self.source = self.source_of(&self.ast, sheets, Spelling::Typed);
-        true
-    }
-
-    pub(super) fn source_of(&self, ast: &Ast, sheets: &[String], spelling: Spelling) -> String {
-        let names = WrittenNames {
-            sheets,
-            tables: None,
-            names: None,
-        };
-        write_references_as(&self.source, ast, &names, spelling)
     }
 }
