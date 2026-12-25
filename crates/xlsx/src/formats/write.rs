@@ -23,12 +23,12 @@ const USUAL_FONT: &str = "Calibri";
 const USUAL_FONT_POINTS: f64 = 11.0;
 
 /// From here on, a new format keeps only its number format, so that dates and amounts stay
-/// readable. The rest up to [`CELL_FORMATS_MAX`] is for those.
-const WHOLE_FORMATS_MAX: usize = CELL_FORMATS_MAX - 1_000;
+/// readable, and its protection. The rest up to [`CELL_FORMATS_MAX`] is for those.
+const WHOLE_FORMATS_MAX: usize = 64_000;
 const SIMPLIFIED: Loss<'static> = (
     ProblemCode::SimplifiedFormat,
     "The workbook has more cell formats than Excel can open. Some cells keep only their number \
-     format, or no format.",
+     format and protection, or no format.",
 );
 const USUAL_FORMAT: u32 = 0;
 
@@ -106,6 +106,7 @@ impl NewFormats {
         self.problems.report(SIMPLIFIED, None);
         let simplified = Style {
             number_format: whole.number_format,
+            protection: whole.protection,
             ..Style::default()
         };
         if self.count() < CELL_FORMATS_MAX {

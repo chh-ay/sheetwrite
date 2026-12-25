@@ -426,7 +426,7 @@ fn a_format_that_is_not_in_the_list_is_refused() {
 
 /// With more, Excel wants to repair the file and takes all formats out.
 #[test]
-fn past_excels_limit_a_cell_keeps_its_number_format() {
+fn past_excels_limit_a_cell_keeps_its_number_format_and_protection() {
     let colored = |number: u32| {
         let [_, red, green, blue] = number.to_be_bytes();
         let color = Rgb { red, green, blue };
@@ -439,22 +439,25 @@ fn past_excels_limit_a_cell_keeps_its_number_format() {
     for number in 1..70_000 {
         formats.place_of(colored(number));
     }
-    let number_format = FormatCode::new("0.000").map(NumberFormat::Code);
+    let simplified = Style {
+        number_format: FormatCode::new("0.000").map(NumberFormat::Code),
+        protection: CellProtection {
+            locked: Some(false),
+            ..CellProtection::default()
+        },
+        ..Style::default()
+    };
     let place = formats.place_of(Style {
-        number_format: number_format.clone(),
-        ..colored(70_000)
+        fill: colored(70_000).fill,
+        ..simplified.clone()
     });
 
     assert!(formats.count() <= CELL_FORMATS_MAX);
-    assert_eq!(formats.place_of(colored(1)), 1);
+    assert_eq!(formats.place_of(colored(63_999)), 63_999);
     let problems = formats.problems().as_slice();
     assert_eq!(kept_differently(problems), [ProblemCode::SimplifiedFormat]);
 
     let read = open(write_formats(formats, place).unwrap());
-    let simplified = Style {
-        number_format,
-        ..Style::default()
-    };
     assert_eq!(
         read.cell_format(place),
         Some(shown(&simplified, &Style::default()))

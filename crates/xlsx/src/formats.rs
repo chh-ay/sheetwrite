@@ -13,9 +13,9 @@ pub(crate) use self::read::Styles;
 pub use self::write::NewFormats;
 use crate::file_words::file_words;
 
-/// Excel opens a workbook with 64,003 cell formats. With 65,490 it wants to repair the file and
-/// takes all of them out.
-pub(crate) const CELL_FORMATS_MAX: usize = 64_000;
+/// The most that Excel is known to open. With 65,490 it wants to repair the file and takes all of
+/// them out; what is between isn't recorded.
+pub(crate) const CELL_FORMATS_MAX: usize = 64_003;
 
 /// Who uses a format. The same XML means something else in each.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
