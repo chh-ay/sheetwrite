@@ -18,9 +18,12 @@ test("the planner closes its gap, and the guide counts the lines that did it @po
   await page.keyboard.press("Escape");
   await expect(page.locator("#stack-code")).toBeHidden();
 
-  // Omar's shift is selected; its fill handle pulls it to midnight.
+  // Omar's shift gets selected; its fill handle pulls it to midnight.
+  const corner = app.locator(".sheetwrite-fill-handle");
+  const before = await corner.boundingBox();
   await guide.getByRole("button", { name: "Next" }).click();
-  const handle = await app.locator(".sheetwrite-fill-handle").boundingBox();
+  await expect.poll(async () => (await corner.boundingBox())?.y).not.toBe(before?.y);
+  const handle = await corner.boundingBox();
   if (handle === null) throw new Error("The selected shift has no fill handle");
   await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
   await page.mouse.down();

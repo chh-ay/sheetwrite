@@ -84,7 +84,7 @@
 
 /* Clear of the bar at the page's foot. */
 .sw-stack__app .sheetwrite-fill-handle {
-  scroll-margin-block: calc(4 * var(--sw-space-8));
+  scroll-margin-block: calc(2 * var(--sw-space-8));
 }
 
 /* The guide points at the selected cells: their handle beckons until the step is done. */
@@ -319,6 +319,11 @@
     width: auto;
   }
 
+  /* Beside the message there is no room for them. */
+  .evening:has(.message) output {
+    display: none;
+  }
+
   .sw-stack__guide button:not(.sw-stack__lines button),
   .message button {
     min-height: var(--sw-target-coarse);
@@ -333,10 +338,6 @@
   .evening-message {
     right: var(--sw-space-3);
     left: var(--sw-space-3);
-  }
-
-  .evening:has(.message) output {
-    display: none;
   }
 }
 
