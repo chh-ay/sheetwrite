@@ -1,5 +1,5 @@
-//! Distinct values of one column, in first-seen order, with the counts and
-//! styles the `AutoFilter` dropdown shows.
+//! Distinct values of one column, in first-seen order, with the counts and styles the `AutoFilter`
+//! dropdown shows.
 
 use super::*;
 
@@ -14,20 +14,17 @@ enum DistinctKey<'a> {
 const STAMP_WORD_BITS: usize = 64;
 const STAMP_WORDS_INITIAL: usize = 64;
 
-/// One bit per string-pool id, so a scan that only lists values dedupes
-/// dictionary-encoded text without hashing or comparing a single character,
-/// in a 32nd of the memory [`PoolIdSlots`] zero-fills.
+/// One bit per string-pool id lets a scan that only lists values dedupe text without hashing or
+/// comparing a character, in a 32nd of the memory [`PoolIdSlots`] zero-fills.
 pub(super) struct PoolIdStamps {
     words: Vec<u64>,
 }
 
 impl PoolIdStamps {
-    /// No id marked.
     pub(super) const fn new() -> Self {
         Self { words: Vec::new() }
     }
 
-    /// Marks `id`; true when it was not marked yet.
     #[inline]
     pub(super) fn insert(&mut self, id: u32) -> bool {
         let index = id as usize;
@@ -44,7 +41,6 @@ impl PoolIdStamps {
         fresh
     }
 
-    /// Whether `id` is marked.
     #[inline]
     pub(super) fn contains(&self, id: u32) -> bool {
         let index = id as usize;
@@ -53,8 +49,7 @@ impl PoolIdStamps {
             .is_some_and(|bits| bits & (1u64 << (index % STAMP_WORD_BITS)) != 0)
     }
 
-    /// Grows the marks to hold `word`. Out of line, so the scan loops that
-    /// call [`Self::insert`] stay small.
+    /// This is out of line, so the scan loops that call [`Self::insert`] stay small.
     #[cold]
     #[inline(never)]
     fn grow_to(&mut self, word: usize) {
@@ -65,10 +60,8 @@ impl PoolIdStamps {
 
 const SLOTS_INITIAL: usize = 4_096;
 
-/// Each string-pool id's slot in a counted distinct scan's output, so text
-/// that is already dictionary-encoded dedupes and counts without hashing or
-/// comparing a single character. 0 marks an id the scan has not met; slot
-/// `s` is stored as `s + 1`.
+/// A counted scan finds each string-pool id's slot in its output here, without hashing or comparing
+/// a character. 0 marks an id the scan has not met; slot `s` is stored as `s + 1`.
 struct PoolIdSlots {
     slots: Vec<u32>,
 }
@@ -78,7 +71,7 @@ impl PoolIdSlots {
         Self { slots: Vec::new() }
     }
 
-    /// The slot of `id`. A new id takes `next` unless `full`, when it has none.
+    /// A new id takes `next` unless `full`, when it has none.
     #[inline]
     fn slot(&mut self, id: u32, next: usize, full: bool) -> Option<usize> {
         let index = id as usize;
@@ -96,8 +89,7 @@ impl PoolIdSlots {
         Some(next)
     }
 
-    /// Grows the slots to hold `index`. Out of line, so the scan loops that
-    /// call [`Self::slot`] stay small.
+    /// This is out of line, so the scan loops that call [`Self::slot`] stay small.
     #[cold]
     #[inline(never)]
     fn grow_to(&mut self, index: usize) {
@@ -158,24 +150,20 @@ impl CellStore {
     }
 }
 
-/// A value a distinct scan meets: a pooled text by its id, or any other value
-/// by its key.
 enum Met<'a> {
     Id(u32),
     Key(DistinctKey<'a>),
 }
 
-/// How far a distinct scan reads: `limit` and `counted` of
-/// [`CellStore::distinct_values_in_rows`].
+/// These are `limit` and `counted` of [`CellStore::distinct_values_in_rows`].
 #[derive(Clone, Copy)]
 struct DistinctLimit {
     values: usize,
     counted: bool,
 }
 
-/// The values a distinct scan has listed, and the marks that tell it which
-/// values it met before: a slot per pool id when it counts, one bit per pool
-/// id when it only lists, and a slot per key for every other value.
+/// The marks tell which values the scan met before: a slot per pool id when it counts, one bit per
+/// pool id when it only lists, and a slot per key for every other value.
 struct DistinctScan<'a> {
     store: &'a CellStore,
     data: &'a SheetData,
@@ -199,16 +187,14 @@ impl<'a> DistinctScan<'a> {
         }
     }
 
-    /// Whether a scan that only lists holds `reach.values` values, so it is
-    /// done.
+    /// A scan that only lists is done once it holds `reach.values` values.
     #[inline]
     const fn listed_all(&self) -> bool {
         !self.reach.counted && self.reach.values != 0 && self.out.kinds.len() >= self.reach.values
     }
 
-    /// Meets the cell at `index`, of resolved `kind`, as `met`; true when it
-    /// lists a new value. A counted scan counts a value it met before once
-    /// more. A new value is listed unless the list is full.
+    /// Returns true when `met` is new and listed. A counted scan counts a value it met before once
+    /// more. A full list takes no new value.
     #[inline]
     fn meet(&mut self, index: usize, kind: u8, met: Met<'a>) -> bool {
         match met {
@@ -217,7 +203,6 @@ impl<'a> DistinctScan<'a> {
         }
     }
 
-    /// [`Self::meet`] for text with the pool id `id`.
     #[inline]
     fn meet_id(&mut self, index: usize, kind: u8, id: u32) -> bool {
         if !self.reach.counted {
@@ -242,7 +227,6 @@ impl<'a> DistinctScan<'a> {
         }
     }
 
-    /// [`Self::meet`] for any value but pooled text, by its key.
     #[inline(never)]
     fn meet_key(&mut self, index: usize, kind: u8, key: DistinctKey<'a>) -> bool {
         let next = self.out.kinds.len();
@@ -265,8 +249,7 @@ impl<'a> DistinctScan<'a> {
         }
     }
 
-    /// Whether the scan met the text with the pool id `id` before: a listing
-    /// scan marked it, or a counted scan gave it a slot.
+    /// A listing scan marked the text, or a counted scan gave it a slot.
     #[inline]
     fn has_met(&self, id: u32) -> bool {
         if self.reach.counted {
@@ -279,8 +262,8 @@ impl<'a> DistinctScan<'a> {
         }
     }
 
-    /// The number of leading rows of `kinds` and `payloads` that hold literal
-    /// text the scan met before. A counted scan counts them as it passes.
+    /// Returns how many leading rows hold literal text the scan met before. A counted scan counts
+    /// them as it passes.
     #[inline]
     fn pass_met_text(&mut self, kinds: &[u8], payloads: &[u64]) -> usize {
         if self.reach.counted {
@@ -290,15 +273,13 @@ impl<'a> DistinctScan<'a> {
         }
     }
 
-    /// [`Self::meet`] for the cell at `index`, resolved first. `None` for text
-    /// without a pool id, as [`met_at`] gives.
+    /// Returns `None` for text without a pool id, as [`met_at`] does.
     #[inline(never)]
     fn meet_cell(&mut self, index: usize) -> Option<bool> {
         let (kind, met) = met_at(self.store, self.data, index, true)?;
         Some(self.meet(index, kind, met))
     }
 
-    /// Counts one more row that holds the value listed at `slot`.
     #[inline]
     fn count_again(&mut self, slot: usize) {
         if let Some(rows_holding) = self.out.counts.get_mut(slot) {
@@ -306,8 +287,7 @@ impl<'a> DistinctScan<'a> {
         }
     }
 
-    /// Lists the value of the cell at `index`, of resolved `kind`; a counted
-    /// scan also keeps its style and a count of one.
+    /// A counted scan also keeps the cell's style and a count of one.
     #[inline(never)]
     fn list(&mut self, index: usize, kind: u8) {
         if self.reach.counted {
@@ -318,9 +298,8 @@ impl<'a> DistinctScan<'a> {
     }
 }
 
-/// The resolved kind of the cell at `index` and the value it meets a distinct
-/// scan as. While `pooled`, text meets it by pool id; `None` for text without
-/// one, which has to meet pooled text by content.
+/// While `pooled`, text meets the scan by pool id. Returns `None` for text without one, which has
+/// to meet pooled text by content.
 #[inline]
 fn met_at<'a>(
     store: &'a CellStore,
@@ -351,11 +330,9 @@ fn met_at<'a>(
     Some((kind, met))
 }
 
-/// The distinct resolved values of `column` over `rows`, in first-seen order, as
-/// far as `reach` reads. A counted scan also gives the style of each one's
-/// first cell and how many of the rows read hold it. [`DistinctScan`] says
-/// how it marks pool ids. [`distinct_dense`] does the same over a row range
-/// of a dense column.
+/// The values are in first-seen order, as far as `reach` reads. A counted scan also gives the style
+/// of each one's first cell and how many of the rows read hold it. [`distinct_dense`] does the same
+/// over a row range of a dense column.
 fn distinct_over(
     store: &CellStore,
     data: &SheetData,
@@ -363,12 +340,9 @@ fn distinct_over(
     rows: impl Iterator<Item = usize> + Clone,
     reach: DistinctLimit,
 ) -> DistinctColumn {
-    // Stored text carries a pool id that stands for its value, so the scan
-    // dedupes it by id instead of hashing the characters.
-    // Text without an id — the sentinel a formula error reports reads back as
-    // plain text — still has to meet pooled text by content, so the first
-    // such cell restarts the scan on content hashing. The restart is rare and
-    // keeps equal text a single entry, in first-seen order, either way.
+    // Text without a pool id (the sentinel a formula error reports) still has to meet pooled text
+    // by content, so the first such cell restarts the scan on content hashing. The restart is rare
+    // and keeps equal text a single entry, in first-seen order.
     let mut pooled = true;
     loop {
         let mut scan = DistinctScan::new(store, data, reach);
@@ -390,16 +364,11 @@ fn distinct_over(
     }
 }
 
-/// [`distinct_over`] for the row range `rows` of a dense column. It reads the
-/// raw kind and payload slices. Literal text, the common cell, meets the scan
-/// by the pool id in its payload without resolving the cell, and the rows of
-/// text the scan met before go through one small loop that only marks or
-/// counts them ([`marked_text_run`], [`count_listed_text_run`]); every other
-/// row resolves as in [`distinct_over`]. Listing and counting share this
-/// function, so the `AutoFilter` dropdown's counted scan runs the code that
-/// listing calls (the cell editor's completion, the pivot field list) keep
-/// optimized. `None` for a paged column, or when a text cell has no pool id:
-/// [`distinct_over`] then scans on content.
+/// This is [`distinct_over`] for a dense column. Literal text meets the scan by the pool id in its
+/// payload without resolving the cell, and the rows of text met before go through one small loop
+/// ([`marked_text_run`], [`count_listed_text_run`]). Listing and counting share this function, so
+/// the dropdown's counted scan runs the code that listing calls keep optimized. Returns `None` for
+/// a paged column, or when a text cell has no pool id: [`distinct_over`] then scans on content.
 fn distinct_dense(
     store: &CellStore,
     data: &SheetData,
@@ -445,10 +414,8 @@ fn distinct_dense(
     Some(scan.out)
 }
 
-/// The number of leading rows that hold literal text whose pool id `marks`
-/// has marked: the rows a listing scan passes over. It is a small function on
-/// its own, so the WebAssembly engines keep the slices in registers and
-/// optimize it early.
+/// These are the rows a listing scan passes over. The function is small on its own, so the
+/// WebAssembly engines keep the slices in registers and optimize it early.
 #[inline(never)]
 fn marked_text_run(kinds: &[u8], payloads: &[u64], marks: &[u64]) -> usize {
     let unmarked = |(&kind, &payload): (&u8, &u64)| {
@@ -456,7 +423,6 @@ fn marked_text_run(kinds: &[u8], payloads: &[u64], marks: &[u64]) -> usize {
             || !payload_is_str(payload)
             || !stamp_marked(marks, payload_str_id(payload))
     };
-    // Every row is marked text when none stops the run.
     kinds
         .iter()
         .zip(payloads)
@@ -464,7 +430,7 @@ fn marked_text_run(kinds: &[u8], payloads: &[u64], marks: &[u64]) -> usize {
         .unwrap_or(kinds.len())
 }
 
-/// The next characters of `chars` that fill `units` UTF-16 code units.
+/// The characters taken fill `units` UTF-16 code units.
 fn take_utf16_units(chars: &mut std::str::Chars<'_>, units: usize) -> String {
     let mut piece = String::new();
     let mut left = units;
@@ -476,7 +442,6 @@ fn take_utf16_units(chars: &mut std::str::Chars<'_>, units: usize) -> String {
     piece
 }
 
-/// Whether the [`PoolIdStamps`] words `marks` hold the mark of `id`.
 #[inline]
 fn stamp_marked(marks: &[u64], id: u32) -> bool {
     let index = id as usize;
@@ -485,10 +450,9 @@ fn stamp_marked(marks: &[u64], id: u32) -> bool {
         .is_some_and(|&bits| (bits >> (index % STAMP_WORD_BITS)) & 1 != 0)
 }
 
-/// The number of leading rows that hold literal text a counted scan listed
-/// before, each counted into `counts` at the slot `slots` holds for its pool
-/// id (slot `s` stored as `s + 1`): the rows a counted scan only counts. Small
-/// on its own for the same reason as [`marked_text_run`].
+/// These are the rows a counted scan only counts, each into `counts` at the slot `slots` holds for
+/// its pool id (slot `s` stored as `s + 1`). It is small on its own for the reason
+/// [`marked_text_run`] gives.
 #[inline(never)]
 fn count_listed_text_run(
     kinds: &[u8],
@@ -515,7 +479,6 @@ fn count_listed_text_run(
     kinds.len()
 }
 
-/// Lists the value of the cell at `index`, of resolved `kind`, as a new entry.
 fn push_entry(
     out: &mut DistinctColumn,
     store: &CellStore,
@@ -542,14 +505,10 @@ fn push_entry(
     }
 }
 
-/// Distinct-value scan result for one column: parallel kind/number/text
-/// arrays, and from a counted scan the style of each value's first cell and
-/// its count, whose buffers are surrendered once through the `take*` accessors.
-///
-/// The texts are kept end to end in one string with their UTF-16 lengths, so
-/// JavaScript decodes them in one call and slices them. Decoding one string
-/// per value costs about 40% of the cell editor's completion read of 100,000
-/// entries.
+/// The kinds, numbers and texts are parallel arrays; a counted scan adds the style of each value's
+/// first cell and its count. The `take*` accessors give each buffer away once. The texts are kept
+/// end to end in one string with their UTF-16 lengths, so JavaScript decodes them in one call: one
+/// string per value costs about 40% of the cell editor's completion read of 100,000 entries.
 #[derive(Debug, Default)]
 pub struct DistinctColumn {
     kinds: Vec<u8>,
@@ -561,7 +520,6 @@ pub struct DistinctColumn {
 }
 
 impl DistinctColumn {
-    /// Lists `text` after the texts already listed.
     fn push_text(&mut self, text: &str) {
         let units = if text.is_ascii() {
             text.len()

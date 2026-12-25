@@ -226,8 +226,7 @@ function markdown_report(counts: Counts): string {
 
 /**
  * Spelling in the crates (.typos.toml) and the licenses, bans and sources of
- * their dependencies (deny.toml). `bun scripts/install-tools.ts rust-checks`
- * installs both tools at their reviewed versions.
+ * their dependencies (deny.toml).
  */
 async function run_supply_checks(): Promise<void> {
   const crate_dirs = Object.values(CRATES).map((dir) => resolve(root, dir));
@@ -251,12 +250,7 @@ async function run_supply_checks(): Promise<void> {
     ],
   ];
   for (const command of commands) {
-    await runInherited(command, { cwd: root }).catch((error: unknown) => {
-      throw new Error(
-        `${error instanceof Error ? error.message : String(error)}; ` +
-          "install the reviewed tools with `bun scripts/install-tools.ts rust-checks`.",
-      );
-    });
+    await runInherited(command, { cwd: root });
   }
 }
 

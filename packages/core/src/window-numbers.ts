@@ -1,5 +1,5 @@
-// Gives a window that is ready to paint the texts of its numbers. The painter
-// and the paint worker only read them, so neither calls the engine.
+// Gives a window that is ready to paint the texts its cells show in their number
+// formats. The painter and the paint worker only read them, so neither calls the engine.
 
 import { INDENT_STEP } from "./canvas-paint.js";
 import {
@@ -8,6 +8,7 @@ import {
   limitNumberTexts,
   numberFormatTexts,
   NumberTextRequest,
+  shownText,
   type NumberFormatTexts,
   type ShownNumber,
 } from "./number-texts.js";
@@ -91,6 +92,12 @@ export function withNumberTexts(
 
   for (let offset = 0; offset < values.length; offset++) {
     const value = values[offset];
+    if (typeof value === "string") {
+      const error = (view.stringLocalIds?.[offset] ?? -1) >= 0;
+      const format = format_at(offset);
+      if (format.changesText && !error) texts[offset] = shownText(value, format);
+      continue;
+    }
     if (typeof value !== "number" || !Number.isFinite(value)) continue;
 
     const format = format_at(offset);

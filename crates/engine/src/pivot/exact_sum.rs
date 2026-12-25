@@ -1,41 +1,31 @@
-//! The exact sum a pivot's SUM and AVERAGE keep per cell, so that adding and
-//! removing rows in any order reads the same as a fresh build.
-
-/// One carry unit, 2^1022. Partials stay below it, so a two-sum of two
-/// partials stays below 2^1024 and never overflows.
+/// This is 2^1022. Partials stay below it, so a two-sum of two partials stays below 2^1024 and
+/// never overflows.
 const CARRY_UNIT: f64 = f64::from_bits(0x7FD0_0000_0000_0000);
-/// A sum of numbers past this many carry units is past the number range:
-/// the partials add less than one unit, and 4 units are 2^1024.
+/// The partials add less than one unit, and 4 units are 2^1024, the end of the number range.
 const MAX_FINITE_CARRY: u64 = 4;
-/// Sums of whole numbers keep one partial and short sums of decimal
-/// fractions two, so they need no heap block; long fractional sums spill.
+/// Sums of whole numbers keep one partial and short sums of decimal fractions two, so they need no
+/// heap block.
 const INLINE_PARTIALS: usize = 2;
 
-/// The exact sum of finite numbers, which adds and removes them in any order
-/// and rounds once when read: Shewchuk's nonoverlapping partials, as in
-/// Python's `math.fsum`. A removal subtracts exactly, so after any edits the
-/// sum is bit for bit the sum of a fresh build.
-///
-/// `PIVOTBY` rounds after each row instead. That result depends on the row
-/// order, which an incremental cache cannot replay once it removes a row,
-/// so the two sums can differ; the pivot's is the correctly rounded one.
+/// Adds and removes finite numbers in any order and rounds once when read, with Shewchuk's
+/// nonoverlapping partials as in Python's `math.fsum`. After any edits the sum is bit for bit the
+/// sum of a fresh build. `PIVOTBY` rounds after each row instead, which depends on the row order,
+/// so the two sums can differ.
 #[derive(Default)]
 pub(super) struct ExactSum {
-    /// Nonzero partials in increasing magnitude, then zeros. Unused while
-    /// `spilled` holds the sum.
+    /// Nonzero partials come first, in increasing magnitude. This is unused while `spilled` holds
+    /// the sum.
     inline: [f64; INLINE_PARTIALS],
-    /// The heap form, once the sum outgrows `inline`.
     pub(super) spilled: Option<Box<SpilledSum>>,
 }
 
-/// A sum with more partials than fit inline, or past one carry unit.
+/// A sum spills with more partials than fit inline, or past one carry unit.
 pub(super) struct SpilledSum {
     partials: Vec<f64>,
-    /// Signed carry units that the partials do not hold.
+    /// The partials do not hold these signed carry units.
     carry: i64,
 }
 
-/// `partials` as the inline form: padded with zeros.
 fn inline_partials(partials: &[f64]) -> [f64; INLINE_PARTIALS] {
     let mut inline = [0.0; INLINE_PARTIALS];
     inline[..partials.len()].copy_from_slice(partials);
@@ -43,13 +33,11 @@ fn inline_partials(partials: &[f64]) -> [f64; INLINE_PARTIALS] {
 }
 
 impl ExactSum {
-    /// Adds `number` exactly.
-    // Inline at both callers (a row update and a build's merge), for the
-    // reason given on `Partial::update`.
+    /// This is inline at both callers, for the reason given on `Partial::update`.
     #[inline(always)]
     pub(super) fn add(&mut self, number: f64) {
-        // Sums of whole numbers keep one partial and add without a rounding
-        // error, so they skip the general path.
+        // Sums of whole numbers keep one partial and add without a rounding error, so they skip the
+        // general path.
         if self.spilled.is_none() && self.inline[1] == 0.0 {
             let (sum, error) = two_sum(self.inline[0], number);
             if error == 0.0 && sum.abs() < CARRY_UNIT {
@@ -65,7 +53,6 @@ impl ExactSum {
             let count = grow_partials(partials, start_count, number, carry);
             partials.truncate(count);
 
-            // Release the heap block once the sum fits inline again.
             if *carry == 0 && count <= INLINE_PARTIALS {
                 self.inline = inline_partials(partials);
                 self.spilled = None;
@@ -73,7 +60,7 @@ impl ExactSum {
             return;
         }
 
-        // One spare slot for the partial that the addition may add.
+        // The addition may add one partial.
         let mut partials = [0.0; INLINE_PARTIALS + 1];
         partials[..INLINE_PARTIALS].copy_from_slice(&self.inline);
         let mut carry = 0;
@@ -88,8 +75,7 @@ impl ExactSum {
         }
     }
 
-    /// Adds the exact sum `other` holds, so the result equals adding its
-    /// numbers one by one.
+    /// The result equals adding the numbers of `other` one by one.
     pub(super) fn merge(&mut self, other: &Self) {
         let partials = match &other.spilled {
             Some(spilled) => spilled.partials.as_slice(),
@@ -119,9 +105,8 @@ impl ExactSum {
             .count()
     }
 
-    /// The sum rounded once to the nearest number, ties to even. A sum past
-    /// the number range is infinite, which shows `#NUM!`, as a `PIVOTBY`
-    /// sum that overflows does.
+    /// The sum is rounded once to the nearest number, ties to even. Past the number range it is
+    /// infinite, which shows `#NUM!`.
     pub(super) fn value(&self) -> f64 {
         let Some(spilled) = &self.spilled else {
             return round_partials(&self.inline[..self.inline_count()]);
@@ -133,11 +118,8 @@ impl ExactSum {
             return f64::INFINITY.copysign(spilled.carry as f64);
         }
 
-        // Add the carry back one unit at a time. The running sum moves
-        // monotonically from the partials to the result, so no step
-        // overflows unless the result does. The copy is rare: only a sum
-        // past one carry unit (2^1022) reads this path, and only numbers near
-        // the overflow limit reach it.
+        // The carry comes back one unit at a time: the running sum moves monotonically to the
+        // result, so no step overflows unless the result does.
         let unit = CARRY_UNIT.copysign(spilled.carry as f64);
         let mut partials = spilled.partials.clone();
         for _ in 0..spilled.carry.unsigned_abs() {
@@ -154,7 +136,6 @@ impl ExactSum {
         round_partials(&partials)
     }
 
-    /// The heap bytes a spilled sum holds; an inline sum holds none.
     pub(super) fn retained_bytes(&self) -> usize {
         self.spilled.as_ref().map_or(0, |spilled| {
             size_of::<SpilledSum>() + spilled.partials.capacity() * size_of::<f64>()
@@ -162,9 +143,8 @@ impl ExactSum {
     }
 }
 
-/// Adds `number` exactly to the first `start_count` partials, and moves whole
-/// carry units into `carry`. Returns the new partial count, at most
-/// `start_count + 1`, so `partials` needs one spare slot.
+/// Whole carry units move into `carry`. The new count is at most `start_count + 1`, so `partials`
+/// needs one spare slot.
 fn grow_partials(partials: &mut [f64], start_count: usize, number: f64, carry: &mut i64) -> usize {
     let mut count = start_count;
     let mut addend = number;
@@ -180,16 +160,14 @@ fn grow_partials(partials: &mut [f64], start_count: usize, number: f64, carry: &
             return count;
         }
 
-        // The top partial reached a carry unit. Move the units out and add
-        // the rest to the lower partials again, so the partials stay
+        // The rest of the top partial is added to the lower ones again, so the partials stay
         // nonoverlapping and below one unit.
         addend = high;
     }
 }
 
-/// Moves the whole carry units out of `number` and returns their signed
-/// count. Each subtraction is exact: the unit is a multiple of the ulp of
-/// `number`, and the difference is smaller than `number`.
+/// Each subtraction is exact: the unit is a multiple of the ulp of `number`, and the difference is
+/// smaller than `number`.
 #[expect(
     clippy::while_float,
     reason = "each step takes one whole unit off `number` exactly, so its size falls below the unit"
@@ -204,8 +182,8 @@ fn take_carry_units(number: &mut f64) -> i64 {
     units
 }
 
-/// `left + right` rounded, and its exact rounding error (Knuth's two-sum,
-/// which needs no magnitude order).
+/// Knuth's two-sum gives the rounded sum and its exact rounding error, and needs no magnitude
+/// order.
 fn two_sum(left: f64, right: f64) -> (f64, f64) {
     let sum = left + right;
     let right_rounded = sum - left;
@@ -213,9 +191,8 @@ fn two_sum(left: f64, right: f64) -> (f64, f64) {
     (sum, (left - left_rounded) + (right - right_rounded))
 }
 
-/// Adds `addend` to the first `count` partials with error-free two-sums.
-/// The nonzero rounding errors replace the partials in increasing
-/// magnitude; returns their count and the rounded top, which is not stored.
+/// The nonzero rounding errors replace the partials in increasing magnitude. Returns their count
+/// and the rounded top, which is not stored.
 fn two_sum_partials(partials: &mut [f64], count: usize, addend: f64) -> (usize, f64) {
     let mut high = addend;
     let mut kept = 0;
@@ -230,8 +207,7 @@ fn two_sum_partials(partials: &mut [f64], count: usize, addend: f64) -> (usize, 
     (kept, high)
 }
 
-/// Rounds the exact sum of nonoverlapping `partials` in increasing
-/// magnitude once, ties to even, as Python's `math.fsum` does.
+/// The partials are nonoverlapping and in increasing magnitude.
 fn round_partials(partials: &[f64]) -> f64 {
     let Some((&top, lower)) = partials.split_last() else {
         return 0.0;
@@ -249,9 +225,8 @@ fn round_partials(partials: &[f64]) -> f64 {
         }
     }
 
-    // `high + low` is exact, so `low` is half an ulp at most. When it is
-    // exactly half an ulp and the next partial has the same sign, the
-    // exact sum lies past the tie: round away from `high`.
+    // `low` is half an ulp at most. When it is exactly half and the next partial has the same sign,
+    // the exact sum lies past the tie: round away from `high`.
     if remaining > 0
         && ((low < 0.0 && lower[remaining - 1] < 0.0) || (low > 0.0 && lower[remaining - 1] > 0.0))
     {

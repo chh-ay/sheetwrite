@@ -275,7 +275,7 @@ fn store_with_same_start(unsaved_max: Option<usize>, one: &mut CellStore) -> Cel
 
 /// Makes the undo, and gives what takes that back again.
 fn take_back(store: &mut CellStore, undo: &Undo) -> Undo {
-    store.make_confirmed(undo.changes()).unwrap().undo
+    store.make_undo(undo).unwrap().undo
 }
 
 #[test]

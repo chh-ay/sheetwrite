@@ -261,7 +261,7 @@ fn each_column_of_a_sort_is_sorted_once_wherever_others_move_it() {
         if let [Change::Permute(sort)] = waiting.as_slice() {
             apart += usize::from(sort.columns().len() > 1);
         }
-        store.make_confirmed(undo.changes()).unwrap();
+        store.make_undo(&undo).unwrap();
         assert_eq!(everything(&store), before, "undone in {story}");
     }
     assert!(sorted_along > 100, "{sorted_along}");

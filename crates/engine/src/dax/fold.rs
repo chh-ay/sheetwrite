@@ -1,7 +1,3 @@
-//! Aggregates and iterators: what `SUM`, `COUNT`, `SUMX` and the others
-//! compute over their values, and the row scan that feeds a column's values
-//! to them.
-
 use rustc_hash::FxHashSet;
 
 use super::bind::Function;
@@ -16,8 +12,7 @@ use crate::types::{FormulaError, Value};
 pub(super) enum FoldKind {
     Sum,
     Average,
-    /// Values that are not BLANK, as `COUNT`, `COUNTA` and `COUNTX` count
-    /// them in Excel's data model.
+    /// `COUNT`, `COUNTA` and `COUNTX` count values that are not BLANK in Excel's data model.
     NonBlank,
     Blank,
     Distinct,
@@ -26,7 +21,6 @@ pub(super) enum FoldKind {
 }
 
 impl FoldKind {
-    /// The fold of an aggregate or iterator; `None` for other functions.
     pub(super) const fn of(function: Function) -> Option<Self> {
         Some(match function {
             Function::Sum | Function::SumX => Self::Sum,
@@ -58,7 +52,6 @@ impl FoldKind {
     }
 }
 
-/// The running state of an aggregate or iterator.
 pub(super) struct Fold {
     kind: FoldKind,
     total: f64,
@@ -78,8 +71,7 @@ impl Fold {
         }
     }
 
-    /// Adds one value. Sums and averages read numbers only, as in DAX;
-    /// an error stops the fold.
+    /// Sums and averages read numbers only, as in DAX; an error stops the fold.
     pub(super) fn add(&mut self, value: Value) -> Result<(), FormulaError> {
         if let Value::Error(error) = value {
             return Err(error);
@@ -104,9 +96,8 @@ impl Fold {
         Ok(())
     }
 
-    /// Keeps the smallest or largest value. A model column holds one type;
-    /// in a worksheet column of mixed types numbers win over text, and
-    /// booleans are skipped, as the worksheet functions skip them in ranges.
+    /// A model column holds one type. In a worksheet column of mixed types numbers win over text,
+    /// and booleans are skipped, as the worksheet functions skip them in ranges.
     fn extreme(&mut self, wanted: std::cmp::Ordering, value: Value) -> Result<(), FormulaError> {
         let replace = match (&self.extreme, &value) {
             (_, Value::Blank | Value::Bool(_)) | (Some(Value::Number(_)), Value::Text(_)) => false,
@@ -119,7 +110,7 @@ impl Fold {
         Ok(())
     }
 
-    /// The result: BLANK for a sum or average of no numbers, as in DAX.
+    /// A sum or average of no numbers is BLANK, as in DAX.
     pub(super) fn finish(self) -> Value {
         match self.kind {
             FoldKind::Sum | FoldKind::Average if self.count == 0 => Value::Blank,
@@ -149,9 +140,8 @@ pub(super) fn fold_rows(cells: &ColumnCells<'_>, rows: &RowSet, kind: FoldKind) 
     }
 }
 
-/// Folds the value of each of `rows` in `cells`. A sum reads a literal
-/// number from its payload, without building a value; the first error
-/// stops the fold.
+/// A sum reads a literal number from its payload, without building a value; the first error stops
+/// the fold.
 fn fold_column(
     cells: &ColumnCells<'_>,
     rows: impl Iterator<Item = u32>,
@@ -169,9 +159,8 @@ fn fold_column(
     Ok(())
 }
 
-/// The aggregate `kind` of the values `read` gives at `rows`: a calculated
-/// column's or a stored table's. Out of line, so the fold of worksheet
-/// columns, the hot one, does not grow.
+/// Folds the values `read` gives for a calculated or a stored column. This is out of line, so the
+/// fold of worksheet columns, the hot one, does not grow.
 #[inline(never)]
 pub(super) fn fold_read_rows(read: impl Fn(u32) -> Value, rows: &RowSet, kind: FoldKind) -> Value {
     let mut fold = Fold::new(kind);

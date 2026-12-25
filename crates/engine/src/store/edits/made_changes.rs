@@ -4,13 +4,13 @@ use rustc_hash::FxHashMap;
 use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::{
     AllowedChange, BlockCell, BlockError, BlockParts, BlockSize, CellBlock, CellOffset, Change,
-    ChangeRefusal, NoRoom, ScatteredCells, SheetArea, SheetId, StyleRuns, Undo,
+    ChangeRefusal, MadeBy, NoRoom, ScatteredCells, SheetArea, SheetId, StyleRuns, Undo,
 };
 
 use super::cells_before::parts_of;
 use super::held_cells::{cells_of, Place};
 use super::room::{NeededRoom, UnsavedLimit};
-use super::structural_changes::is_structural;
+use super::structural_changes::{is_structural, make_next};
 use crate::cell_area::area_between;
 use crate::cells::{encode_num, encode_str_id, StyledCell};
 use crate::convert::{u32_from_usize, usize_from_u32};
@@ -54,6 +54,10 @@ enum WrittenCells<'c> {
     Styles(&'c StyleRuns),
 }
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "`Workbook::undo` will use it, the next step")
+)]
 impl CellStore {
     /// Makes all the changes in their order, or none of them, and calculates.
     ///
@@ -63,10 +67,6 @@ impl CellStore {
     /// # Errors
     ///
     /// Why nothing was changed.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "`Workbook::undo` will make its changes with it")
-    )]
     pub(crate) fn make_changes(
         &mut self,
         allowed: Vec<AllowedChange>,
@@ -80,7 +80,26 @@ impl CellStore {
             .into_iter()
             .map(AllowedChange::into_change)
             .collect();
-        let checked = self.checked(&changes, UnsavedLimit::OfThisList)?;
+        self.make_cell_changes(&changes)
+    }
+
+    /// Makes an undo or a redo. It may do what an edit may not: a row that was moved
+    /// into a table can leave it again.
+    ///
+    /// # Errors
+    ///
+    /// Why nothing was changed.
+    pub(crate) fn make_undo(&mut self, undo: &Undo) -> Result<MadeChanges, ChangeRefusal> {
+        if undo.changes().iter().any(is_structural) {
+            let mut steps = self.changes_in_steps();
+            steps.make_undo(undo)?;
+            return steps.finish();
+        }
+        self.make_cell_changes(undo.changes())
+    }
+
+    fn make_cell_changes(&mut self, changes: &[Change]) -> Result<MadeChanges, ChangeRefusal> {
+        let checked = self.checked(changes, UnsavedLimit::OfThisList)?;
         let undo = self.changes_back(&checked)?;
 
         let revision = self.begin_mutation();
@@ -92,7 +111,9 @@ impl CellStore {
             revision,
         })
     }
+}
 
+impl CellStore {
     /// Whether [`Self::make_changes`] would make these changes now. It changes
     /// nothing.
     ///
@@ -154,13 +175,25 @@ impl CellStore {
     /// Writes what [`Self::changes_back`] gave for changes that are made. It needs no
     /// check: the cells held this before.
     pub(super) fn write_back(&mut self, undo: &[Change]) {
-        for change in undo {
-            if is_structural(change) {
-                let made = self.make_structural_change(change);
-                debug_assert!(made.is_ok(), "the change was made on this sheet: {made:?}");
-                continue;
-            }
+        let mut left = undo;
+        while let [_, after_first @ ..] = left {
+            let made = make_next(left, |part| self.write_part_back(part));
+            debug_assert!(made.is_ok(), "the change was made on this sheet: {made:?}");
+            left = made.map_or(after_first, |part| part.rest);
+        }
+    }
 
+    fn write_part_back(&mut self, part: &[Change]) -> Result<(), ChangeRefusal> {
+        if part.first().is_some_and(is_structural) {
+            self.make_structural_part(part, MadeBy::Undo)?;
+        } else {
+            self.write_cells_back(part);
+        }
+        Ok(())
+    }
+
+    fn write_cells_back(&mut self, changes: &[Change]) {
+        for change in changes {
             let checked = self.cell_write(change);
             debug_assert!(checked.is_ok(), "the change was made on this sheet");
             if let Ok(write) = checked {

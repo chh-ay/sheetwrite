@@ -1,11 +1,8 @@
-//! Time intelligence: the DAX table functions that turn the dates visible
-//! in a context into another set of dates, such as the year to date or the
-//! same period a year earlier, after Microsoft's DAX reference and Excel's
-//! data model. A date is a whole-day serial, as worksheet dates are. Each
-//! function reads the dates of its column visible in the context and the
-//! column's every date (its calendar), and returns the calendar dates of
-//! the period it names, as a one-column table whose lineage is the column,
-//! so `CALCULATE` filters by it.
+//! Time intelligence: the DAX table functions that turn the dates visible in a context into another
+//! set of dates, such as the year to date. A date is a whole-day serial. Each function reads the
+//! visible dates of its column and the column's every date (its calendar), and returns the calendar
+//! dates of the period it names, as a one-column table whose lineage is the column, so `CALCULATE`
+//! filters by it.
 
 use std::rc::Rc;
 
@@ -19,16 +16,14 @@ use crate::types::{FormulaError, Value};
 #[cfg(test)]
 mod tests;
 
-/// The dates of a period function's column: those visible in the context
-/// and the calendar, each sorted and distinct.
+/// The dates visible in the context and those of the calendar are sorted and distinct.
 struct DateSets {
     visible: Vec<i64>,
     calendar: Vec<i64>,
 }
 
 impl<C: CellFilter> Evaluator<'_, '_, C> {
-    /// A time-intelligence table function: `ids[0]` is its dates column;
-    /// `DATEADD` adds a count and an interval, the year functions an
+    /// `ids[0]` is the dates column; `DATEADD` adds a count and an interval, the year functions an
     /// optional year end such as `"6/30"`.
     pub(crate) fn dates_table(
         &mut self,
@@ -66,7 +61,6 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
         }))
     }
 
-    /// The dates of `column` visible in `context`, and its calendar.
     fn date_sets(&mut self, column: ColumnId, context: &Context) -> Result<DateSets, FormulaError> {
         let visible_rows = self.visible(column.table, context)?;
         let all_rows = RowSet::all(self.model.table(column.table).rows);
@@ -76,7 +70,7 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
         })
     }
 
-    /// The whole-day dates `column` holds in `rows`, sorted and distinct.
+    /// The whole-day dates are sorted and distinct.
     fn column_dates(&self, column: ColumnId, rows: &RowSet) -> Vec<i64> {
         let cells = self.model.column_cells(column);
         let mut dates: Vec<i64> = rows
@@ -91,7 +85,6 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
         dates
     }
 
-    /// A whole-number argument, such as `DATEADD`'s count.
     fn whole_number(
         &mut self,
         argument: Option<ExprId>,
@@ -105,8 +98,8 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
         }
     }
 
-    /// A year end such as `"6/30"`: the month and day a fiscal year ends;
-    /// December 31 when left out.
+    /// A year end such as `"6/30"` is the month and day a fiscal year ends. It is December 31 when
+    /// left out.
     fn year_end(
         &mut self,
         argument: Option<ExprId>,
@@ -132,7 +125,7 @@ struct YearEnd {
 impl YearEnd {
     const CALENDAR: Self = Self { month: 12, day: 31 };
 
-    /// `"6/30"`, `"6-30"`: month, then day.
+    /// Reads the month, then the day, as in `"6/30"` or `"6-30"`.
     fn parse(text: &str) -> Option<Self> {
         let mut parts = text.trim().split(['/', '-']);
         let month = parts.next()?.trim().parse().ok()?;
@@ -142,7 +135,6 @@ impl YearEnd {
     }
 }
 
-/// A `DATEADD` step: days, or months (a quarter is three, a year twelve).
 #[derive(Clone, Copy, Debug)]
 enum Interval {
     Days,
@@ -150,8 +142,7 @@ enum Interval {
 }
 
 impl Interval {
-    /// `DATEADD`'s interval as the binder numbers it: the days or months of
-    /// one step, 0 for a day.
+    /// The binder numbers an interval by the days or months of one step, 0 for a day.
     const fn of(code: i64) -> Result<Self, FormulaError> {
         match code {
             0 => Ok(Self::Days),
@@ -163,8 +154,7 @@ impl Interval {
     }
 }
 
-/// `DATESYTD`, `DATESQTD` and `DATESMTD`: the calendar dates from the start
-/// of the period of the last visible date through that date.
+/// Returns the dates from the start of the period of the last visible date through that date.
 fn to_date(sets: &DateSets, period: Period, year_end: YearEnd) -> Vec<i64> {
     let Some(&last) = sets.visible.last() else {
         return Vec::new();
@@ -175,27 +165,24 @@ fn to_date(sets: &DateSets, period: Period, year_end: YearEnd) -> Vec<i64> {
     within(&sets.calendar, start, last)
 }
 
-/// `PREVIOUSMONTH` and the others: the calendar dates of the period before
-/// the one that holds the first visible date.
+/// Returns the dates of the period before the one that holds the first visible date.
 fn previous(sets: &DateSets, period: Period, year_end: YearEnd) -> Option<Vec<i64>> {
     let last = period_start(*sets.visible.first()?, period, year_end)? - 1;
     let first = period_start(last, period, year_end)?;
     Some(within(&sets.calendar, first, last))
 }
 
-/// `NEXTMONTH` and the others: the calendar dates of the period after the
-/// one that holds the last visible date.
+/// Returns the dates of the period after the one that holds the last visible date.
 fn next(sets: &DateSets, period: Period, year_end: YearEnd) -> Option<Vec<i64>> {
     let first = period_end(*sets.visible.last()?, period, year_end)? + 1;
     let last = period_end(first, period, year_end)?;
     Some(within(&sets.calendar, first, last))
 }
 
-/// `DATEADD` and `SAMEPERIODLASTYEAR`: each visible date moved by `count`
-/// intervals, as Excel's data model moves them. A day past the end of the
-/// target month falls on its last day, and a month's last day takes the
-/// target month's remaining days with it, so a whole month maps to a whole
-/// month. The visible dates must be a run of the calendar.
+/// Moves each visible date by `count` intervals, as Excel's data model does. A day past the end of
+/// the target month falls on its last day, and a month's last day takes the target month's
+/// remaining days with it, so a whole month maps to a whole month. The visible dates must be a run
+/// of the calendar.
 fn shifted(sets: &DateSets, count: i64, interval: Interval) -> Result<Vec<i64>, FormulaError> {
     if !is_run(&sets.visible, &sets.calendar) {
         return Err(FormulaError::Value);
@@ -213,8 +200,7 @@ fn shifted(sets: &DateSets, count: i64, interval: Interval) -> Result<Vec<i64>, 
     Ok(moved)
 }
 
-/// Pushes `date` moved by `months` to `moved`, with the rest of the target
-/// month when `date` ends its month.
+/// Pushes the rest of the target month too when `date` ends its month.
 fn moved_by_months(date: i64, months: i64, moved: &mut Vec<i64>) {
     let Some(parts) = parts_of(date) else {
         return;
@@ -231,7 +217,6 @@ fn moved_by_months(date: i64, months: i64, moved: &mut Vec<i64>) {
     moved.extend(target..=last);
 }
 
-/// Whether `dates` are consecutive dates of `calendar`.
 fn is_run(dates: &[i64], calendar: &[i64]) -> bool {
     let Some(&first) = dates.first() else {
         return true;
@@ -244,7 +229,6 @@ fn is_run(dates: &[i64], calendar: &[i64]) -> bool {
         .is_some_and(|run| run == dates)
 }
 
-/// The dates of `calendar` from `first` through `last`.
 fn within(calendar: &[i64], first: i64, last: i64) -> Vec<i64> {
     let start = calendar.partition_point(|&date| date < first);
     let end = calendar.partition_point(|&date| date <= last);
@@ -292,8 +276,7 @@ fn period_end(date: i64, period: Period, year_end: YearEnd) -> Option<i64> {
     }
 }
 
-/// The day a year that ends on `year_end` ends in `year`; a day past the
-/// month's end, such as February 29 in a common year, falls on its last day.
+/// A day past the month's end, such as February 29 in a common year, falls on its last day.
 fn year_end_in(year: i64, year_end: YearEnd) -> Option<i64> {
     let first = serial_of(year, year_end.month, 1)?;
     let last = month_end(first)?;
@@ -313,8 +296,7 @@ fn serial_of(year: i64, month: i64, day: i64) -> Option<i64> {
     date_serial(year, month, day).ok().and_then(whole_day)
 }
 
-/// The whole day of a serial; `None` for a time of day, which no date
-/// table row holds.
+/// Returns `None` for a time of day, which no date table row holds.
 fn whole_day(serial: f64) -> Option<i64> {
     (serial.fract() == 0.0)
         .then(|| crate::convert::excel_integer(serial).ok())

@@ -1,5 +1,7 @@
 use sheetwrite_base::{Area, Axis, Cut, LineMove, LineShift, Lines, Shift};
-use sheetwrite_document::{Change, ChangeRefusal, RowOrder, RowSort, SheetArea, SheetId, Undo};
+use sheetwrite_document::{
+    Change, ChangeRefusal, MadeBy, RowOrder, RowSort, SheetArea, SheetId, Undo,
+};
 
 use crate::sheet_handle::SheetHandle;
 use crate::store::edits::made_changes::tests::{
@@ -195,7 +197,7 @@ fn shift_directly(store: &mut CellStore, shift: LineShift) {
         LineShift::Move(moved) => {
             let (first, count) = place(moved.from());
             let (to, _) = place(moved.landing());
-            let made_by = sheetwrite_document::MadeBy::Peer;
+            let made_by = MadeBy::Peer;
             match moved.from().axis() {
                 Axis::Row => store.move_rows(0, first, count, to, made_by),
                 Axis::Column => store.move_cols(0, first, count, to, made_by),
@@ -226,11 +228,11 @@ fn lines_move_like_before_and_undo_and_redo_lead_back_and_forth() {
 
         let mut redos = Vec::new();
         for (undo, before) in undos.iter().zip(&states).rev() {
-            redos.push(by_change.make_confirmed(undo.changes()).unwrap().undo);
+            redos.push(by_change.make_undo(undo).unwrap().undo);
             assert_eq!(&repeatable(&by_change), before, "undo in story {seed}");
         }
         for (redo, after) in redos.iter().rev().zip(&states[1..]) {
-            by_change.make_confirmed(redo.changes()).unwrap();
+            by_change.make_undo(redo).unwrap();
             assert_eq!(&repeatable(&by_change), after, "redo in story {seed}");
         }
     }
@@ -277,9 +279,9 @@ fn an_edit_of_cells_and_moves_is_undone_as_one_and_taken_back_whole() {
         } else {
             let made = steps.finish().unwrap();
             let after = repeatable(&store);
-            let redo = store.make_confirmed(made.undo.changes()).unwrap().undo;
+            let redo = store.make_undo(&made.undo).unwrap().undo;
             assert_eq!(repeatable(&store), before, "undo of story {seed}");
-            store.make_confirmed(redo.changes()).unwrap();
+            store.make_undo(&redo).unwrap();
             assert_eq!(repeatable(&store), after, "redo of story {seed}");
         }
     }
@@ -364,11 +366,11 @@ fn undo_and_redo_of_sorts_and_cuts_lead_back_and_forth() {
 
         let mut redos = Vec::new();
         for (undo, before) in undos.iter().zip(&states).rev() {
-            redos.push(store.make_confirmed(undo.changes()).unwrap().undo);
+            redos.push(store.make_undo(undo).unwrap().undo);
             assert_eq!(&repeatable(&store), before, "undo in story {seed}");
         }
         for (redo, after) in redos.iter().rev().zip(&states[1..]) {
-            store.make_confirmed(redo.changes()).unwrap();
+            store.make_undo(redo).unwrap();
             assert_eq!(&repeatable(&store), after, "redo in story {seed}");
         }
     }

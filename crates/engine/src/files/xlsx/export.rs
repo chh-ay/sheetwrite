@@ -118,7 +118,6 @@ pub struct SheetExport {
     replaced_count: usize,
     warnings: Vec<ExportWarning>,
     cell_count: usize,
-    /// The cells of the row that is being written.
     row: Vec<(u32, TakenCell)>,
 }
 
@@ -424,7 +423,6 @@ impl SheetExport {
     }
 }
 
-/// Writes a cell without a formula.
 fn write_value<W: Write>(
     writer: &mut SheetWriter<W>,
     (position, format): (CellPos, u32),

@@ -10,12 +10,12 @@ Everyone who takes part agrees to the [Code of Conduct](.github/CODE_OF_CONDUCT.
 
 ## Prerequisites
 
-Use Bun 1.5.0, Rust 1.101.0 with `wasm32-unknown-unknown`, Node 26.15.1, and npm 12.2.3. Install the pinned Rust toolchain explicitly — rustup no longer auto-installs toolchain files for most commands — then install dependencies:
+`mise.toml` and `rust-toolchain.toml` pin every tool. With [mise](https://mise.jdx.dev/) [activated in your shell](https://mise.jdx.dev/getting-started.html) and [rustup](https://rustup.rs/) installed:
 
 ```sh
+mise install
 rustup toolchain install
 bun install --frozen-lockfile
-bun scripts/install-tools.ts wasm-pack
 ```
 
 ### Fast builds
@@ -228,14 +228,6 @@ you can tell from a name alone whether it is public.
   interface keys belong to a data shape, so they keep theirs too.
 - **Destructured keys** keep their key and get a snake_case alias:
   `const { rowIndex: row_index } = cell`.
-
-`bun run naming:check` enforces this, and CI runs it. It lists every
-non-exported function, local variable, parameter and private member whose name
-is not snake_case, and fails when there is one.
-`bun scripts/snake-case-internals.ts apply` renames them with the TypeScript
-checker. When a new name would clash with one already in scope, pick a name in
-`scripts/snake-case-internals.names.json`. Generated `*.gen.ts` files are
-skipped.
 
 ## Adding a glyph
 

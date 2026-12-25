@@ -12,9 +12,9 @@ use sheetwrite_base::{CellPos, Cut, LineMove, LineShift, PartShift, Shift};
 use sheetwrite_document::{
     change_answer, document_as_changes, from_json, from_json_with, move_answer, objects_answer,
     refusal_answer, shifted_areas, to_json, ChangeError, ColumnPatch, Document, DocumentChanges,
-    DocumentObject, DocumentRefusal, LineRuns, MadeBy, MovedCells, MovedObjects, ObjectChange,
-    ObjectChanges, ObjectKey, ObjectRefusal, ObjectScope, ObjectType, OnDemandCode, RecordError,
-    RowOrder, SettingsChange, SheetId, SheetName, SheetVisibility, SortedRows, Tab, TabChange,
+    DocumentObject, DocumentRefusal, LineRuns, MadeBy, MovedCells, MovedObjects, ObjectChanges,
+    ObjectKey, ObjectRefusal, ObjectScope, ObjectType, OnDemandCode, RecordError, RowOrder,
+    SettingsChange, SheetId, SheetName, SheetVisibility, SortedRows, Tab, TabChange,
 };
 
 /// The host sends the names of sheets and the frozen rows and columns, until the
@@ -73,10 +73,12 @@ pub(crate) const REFUSED_BY_OBJECT: u32 = 5;
 pub(crate) enum ObjectMove<'a> {
     /// Inserted or removed lines, which move the edge of the frozen ones along.
     Shift(Shift),
-    MoveLines(LineMove, MadeBy),
+    MoveLines(LineMove),
     /// Excel's Insert and Delete of cells, with the last cell of the sheet.
     ShiftPart(PartShift, CellPos),
-    Cut(Cut),
+    /// With objects that change together with it, in the places after it: a cut over a
+    /// table is only possible with the removal of that table.
+    Cut(Cut, &'a ObjectChanges),
     /// The rows of the area in a new order.
     Sort(Area, &'a [u32]),
 }
@@ -246,8 +248,9 @@ impl CellStore {
         &mut self,
         sheets: [SheetHandle; 2],
         cells: ObjectMove<'_>,
+        made_by: MadeBy,
     ) -> bool {
-        self.objects.follow(&self.tabs, sheets, cells)
+        self.objects.follow(&self.tabs, sheets, cells, made_by)
     }
 
     /// The settings of columns follow the same cells as [`Self::objects_follow`], once
@@ -480,17 +483,31 @@ impl WorkbookObjects {
         changed.filter(|key| crosses(key)).cloned().collect()
     }
 
-    fn follow(&mut self, tabs: &Tabs, sheets: [SheetHandle; 2], cells: ObjectMove<'_>) -> bool {
+    fn follow(
+        &mut self,
+        tabs: &Tabs,
+        sheets: [SheetHandle; 2],
+        cells: ObjectMove<'_>,
+        made_by: MadeBy,
+    ) -> bool {
         self.last_move = LastMove::Untouched;
         self.lost_columns = None;
+        let changes = match cells {
+            ObjectMove::Cut(_, objects) => objects.clone(),
+            ObjectMove::Shift(_)
+            | ObjectMove::MoveLines(_)
+            | ObjectMove::ShiftPart(..)
+            | ObjectMove::Sort(..) => ObjectChanges::default(),
+        };
 
         let formulas = ObjectFormulas { tabs };
-        let followed = self.with_moved_cells(tabs, sheets, cells, |objects, moved| {
-            let outcome =
-                objects
-                    .document
-                    .move_objects(moved, ObjectChanges::default(), &formulas)?;
-            if matches!(cells, ObjectMove::Shift(_)) {
+        let followed = self.with_moved_cells(tabs, sheets, cells, |objects, by_person| {
+            let moved = &by_person.made_by(made_by);
+            let outcome = objects
+                .document
+                .move_objects(moved, changes.clone(), &formulas)?;
+            // Where an undo puts a merge, it was before.
+            if made_by == MadeBy::Undo || matches!(cells, ObjectMove::Shift(_)) {
                 return Ok(outcome);
             }
 
@@ -500,17 +517,17 @@ impl WorkbookObjects {
             };
 
             objects.document.take_back_objects(outcome);
-            if !matches!(cells, ObjectMove::MoveLines(_, MadeBy::Peer)) {
-                return Err(DocumentRefusal::Object(ObjectRefusal::TearsMerge(merge)));
+            match made_by {
+                MadeBy::ThisPerson => {
+                    return Err(DocumentRefusal::Object(ObjectRefusal::TearsMerge(merge)));
+                }
+                MadeBy::Undo | MadeBy::Peer => {}
             }
 
             across.push(merge);
-            let removed = across.into_iter().map(ObjectChange::Remove).collect();
-            objects.document.move_objects(
-                moved,
-                ObjectChanges::new(removed).unwrap_or_default(),
-                &formulas,
-            )
+            objects
+                .document
+                .move_objects(moved, changes.removing(across), &formulas)
         });
 
         match followed {
@@ -542,15 +559,15 @@ impl WorkbookObjects {
 
         Some(match cells {
             ObjectMove::Shift(shift) => act(self, &MovedCells::on_sheet(source, shift)),
-            ObjectMove::MoveLines(moved, made_by) => {
+            ObjectMove::MoveLines(moved) => {
                 let shift = Shift::Lines(LineShift::Move(moved));
-                act(self, &MovedCells::on_sheet(source, shift).made_by(made_by))
+                act(self, &MovedCells::on_sheet(source, shift))
             }
             ObjectMove::ShiftPart(part, last_cell) => {
                 let moved = MovedCells::on_sheet(source, Shift::Part(part));
                 act(self, &moved.ending_at(last_cell))
             }
-            ObjectMove::Cut(cut) => act(self, &MovedCells::cut(source, target, cut)),
+            ObjectMove::Cut(cut, _) => act(self, &MovedCells::cut(source, target, cut)),
             ObjectMove::Sort(area, order) => {
                 let rows = SortedRows::new(area, &RowOrder::from_permutation(order.to_vec())?)?;
                 act(self, &MovedCells::sort(source, &rows))

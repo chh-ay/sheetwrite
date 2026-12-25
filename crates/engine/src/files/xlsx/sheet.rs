@@ -130,7 +130,6 @@ impl LoadedSheet {
             .map(|(at, _)| *at)
     }
 
-    /// How many cells have a value, a formula or a format of their own.
     pub(super) const fn cell_count(&self) -> usize {
         self.cell_count
     }
@@ -166,7 +165,6 @@ impl LoadedSheet {
         self.keys(area).any(|at| self.formulas.has(at))
     }
 
-    /// The cells of an area within the sheet.
     fn keys(&self, area: Area) -> impl Iterator<Item = CellKey> + use<> {
         let (first, last) = (area.first(), area.last());
         let size = self.size();
@@ -341,7 +339,6 @@ impl LoadedSheet {
         Ok(handle)
     }
 
-    /// Makes a sheet of the store large enough, if it isn't yet.
     pub(super) fn make_room(
         &self,
         store: &mut CellStore,

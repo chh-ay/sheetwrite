@@ -10,29 +10,48 @@ use crate::edits::open_cells::open_cells;
 use crate::edits::problems::RefusedCells;
 use crate::edits::target::Target;
 use crate::edits::workbook::{area_of_block, ProtectedWorkbook};
+use crate::moved_cells::MadeBy;
 use crate::problem::Problem;
 use crate::sheet_area::SheetArea;
 use crate::style_runs::StyleRuns;
 
 /// Whoever makes changes takes nothing else, so no edit can forget to ask the locks.
 #[derive(Debug)]
-pub struct AllowedChange(Change);
+pub struct AllowedChange {
+    change: Change,
+    made_by: MadeBy,
+}
 
 impl AllowedChange {
     /// For what the server has confirmed. No lock stops it any more.
     #[must_use]
     pub const fn confirmed(change: Change) -> Self {
-        Self(change)
+        Self {
+            change,
+            made_by: MadeBy::Peer,
+        }
+    }
+
+    const fn of_this_person(change: Change) -> Self {
+        Self {
+            change,
+            made_by: MadeBy::ThisPerson,
+        }
+    }
+
+    #[must_use]
+    pub const fn made_by(&self) -> MadeBy {
+        self.made_by
     }
 
     #[must_use]
     pub const fn change(&self) -> &Change {
-        &self.0
+        &self.change
     }
 
     #[must_use]
     pub fn into_change(self) -> Change {
-        self.0
+        self.change
     }
 }
 
@@ -104,7 +123,7 @@ impl OpenCells {
         let first = area.first();
 
         (area_of_block(first, block.size()) == Some(area)).then(|| {
-            AllowedChange(Change::Cells {
+            AllowedChange::of_this_person(Change::Cells {
                 sheet: sheet_id,
                 first,
                 block: Box::new(block),
@@ -114,7 +133,7 @@ impl OpenCells {
 
     pub(super) fn restyle(&self, styles: StyleRuns) -> Option<AllowedChange> {
         self.area().covers(styles.area()).then(|| {
-            AllowedChange(Change::Styles {
+            AllowedChange::of_this_person(Change::Styles {
                 sheet: self.0.sheet_id.clone(),
                 styles,
             })
@@ -122,7 +141,7 @@ impl OpenCells {
     }
 
     pub(super) fn clear(self) -> AllowedChange {
-        AllowedChange(Change::ClearCells(self.0))
+        AllowedChange::of_this_person(Change::ClearCells(self.0))
     }
 }
 
