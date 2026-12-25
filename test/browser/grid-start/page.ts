@@ -19,7 +19,6 @@ export const ORIGIN = "http://grid-start.localhost";
 declare global {
   interface Window {
     core: typeof Core;
-    drawn: string[];
     start(options: CreateGridOptions): void;
     run: {
       state: "starting" | "started" | "failed";

@@ -1,6 +1,5 @@
 import type { Page } from "@playwright/test";
 
-import type { CellScalar, CellValue } from "../../packages/core/src/index.js";
 import { expect, test } from "./fixtures.js";
 import { canvas, open, ORIGIN, sales, start, state } from "./grid-start/page.js";
 const amounts = (page: Page) =>
@@ -113,12 +112,15 @@ test("a copy that waited is what the paste after it brings, and a refused one br
   }
 });
 
+/** A formula whose code is in the second file. */
+const OVER_RANGES = { kind: "formula", src: '=SUMPRODUCT((A1:A2="Pen")*B1:B2)' } as const;
+
 test("grids that start together all show, whatever their formulas @portability", async ({
   page,
 }) => {
   const release = await open(page);
-  const formula = { kind: "formula", src: '=SUMPRODUCT((A1:A2="Pen")*B1:B2)' } as const;
-  const sheets = [sales(undefined, formula), sales(), sales(undefined, formula)];
+  const second_file = page.waitForRequest(/rest\.wasm/);
+  const sheets = [sales(undefined, OVER_RANGES), sales(), sales(undefined, OVER_RANGES)];
   const texts = page.evaluate(async (all) => {
     const grids = (all as Parameters<typeof window.core.createGrid>[1][]).map((options) => {
       const element = document.createElement("div");
@@ -129,100 +131,36 @@ test("grids that start together all show, whatever their formulas @portability",
     const made = await Promise.all(grids);
     return made.map((grid) => grid.getCellText({ sheet: "sales", row: 2, col: 1 }));
   }, sheets as unknown[]);
-  await expect(page.locator("canvas").nth(2)).toBeVisible();
+  await second_file;
   release();
   expect(await texts).toEqual(["4", "9", "4"]);
 });
 
-test("a workbook that needs the second file at once starts again, unseen @portability", async ({
-  page,
-}) => {
-  const errors: Error[] = [];
-  page.on("pageerror", (error) => errors.push(error));
+for (const [name, options, third] of [
+  ["a pattern", sales({ fill: { pattern: { style: "lightTrellis" } } }), 9],
+  ["a formula over ranges", sales(undefined, OVER_RANGES), 4],
+] as const) {
+  test(`${name} needs the second file, so its sheet shows after it @portability`, async ({
+    page,
+  }) => {
+    const errors: Error[] = [];
+    page.on("pageerror", (error) => errors.push(error));
 
-  const release = await open(page);
-  // Patterns are rare, so their code is in the second file.
-  await start(page, sales({ fill: { pattern: { style: "lightTrellis" } } }));
-  await expect(canvas(page)).toHaveCount(0);
-  expect(await state(page)).toBe("starting");
-  release();
+    const release = await open(page);
+    const second_file = page.waitForRequest(/rest\.wasm/);
+    await start(page, options);
+    await second_file;
+    await expect(canvas(page)).toHaveCount(0);
+    await expect(page.locator("#host > p")).toHaveCount(1);
+    expect(await state(page)).toBe("starting");
+    release();
 
-  await expect.poll(() => state(page)).toBe("started");
-  expect(await amounts(page)).toEqual([12, 4, 9]);
-  await expect(page.locator("#host > p")).toHaveCount(1);
-  await expect(canvas(page)).toBeVisible();
-  expect(errors).toEqual([]);
-});
-
-const drawn = (page: Page) => page.evaluate(() => window.drawn);
-
-test("a formula that needs the second file holds back only what depends on it @portability", async ({
-  page,
-}) => {
-  const release = await open(page);
-  const literal = (value: CellScalar): CellValue => ({ kind: "literal", value });
-  const formula = (src: string): CellValue => ({ kind: "formula", src });
-  const sheet = (id: string, order: number, values: CellValue[]) => ({
-    id,
-    name: id,
-    order,
-    rowCount: 20,
-    columns: [{ key: "a", header: "A", width: 160 }],
-    cells: [
-      {
-        startRow: 0,
-        startCol: 0,
-        rowCount: values.length,
-        colCount: 1,
-        cells: values.map((value, rowOffset) => ({
-          rowOffset,
-          colOffset: 0,
-          value,
-          // The file saved a result for the waiting formula alone.
-          ...(rowOffset === 1 && order === 0 ? { saved: { kind: "literal", value: 777 } } : {}),
-        })),
-      },
-    ],
+    await expect.poll(() => state(page)).toBe("started");
+    expect(await amounts(page)).toEqual([12, 4, third]);
+    await expect(canvas(page)).toBeVisible();
+    expect(errors).toEqual([]);
   });
-  await start(page, {
-    snapshot: {
-      schemaVersion: 2,
-      workbook: {
-        activeSheet: "first",
-        namedRanges: [
-          {
-            name: "Waiting",
-            range: { sheet: "first", start: { row: 1, col: 0 }, end: { row: 1, col: 0 } },
-          },
-        ],
-      },
-      sheets: [
-        sheet("first", 0, [
-          literal(5_000),
-          formula("=SUMPRODUCT((A1:A1>1)*A1:A1)"),
-          formula("=A2*2+100"),
-          formula("=SUM(A1:A2)+200"),
-          formula("=Waiting+300"),
-          formula("=second!A1+400"),
-        ]),
-        sheet("second", 1, [formula("=first!A2+50")]),
-      ],
-    },
-  });
-  await expect.poll(() => drawn(page)).toContain("777");
-  expect(await state(page)).toBe("starting");
-  // The numbers of the rows are small.
-  const numbers = (await drawn(page)).map(Number).filter((value) => value > 20);
-  expect([...new Set(numbers)].toSorted((a, b) => a - b)).toEqual([777, 5_000]);
-
-  release();
-  await expect.poll(() => state(page)).toBe("started");
-  const texts = await page.evaluate(() =>
-    [0, 1, 2, 3, 4, 5].map((row) => window.run.grid?.getCellText({ sheet: "first", row, col: 0 })),
-  );
-  expect(texts).toEqual(["5000", "5000", "10100", "10200", "5300", "5450"]);
-  await expect(page.getByRole("tab", { name: "second" })).toBeVisible();
-});
+}
 
 test("a start that is given up leaves the element as it was", async ({ page }) => {
   const release = await open(page);

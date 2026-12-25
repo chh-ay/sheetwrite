@@ -24,14 +24,6 @@
 
       window.core = core;
 
-      /** Every text that a grid has drawn. */
-      window.drawn = [];
-      const draw = CanvasRenderingContext2D.prototype.fillText;
-      CanvasRenderingContext2D.prototype.fillText = function (text, ...place) {
-        window.drawn.push(text);
-        return draw.call(this, text, ...place);
-      };
-
       /** Starts a grid and keeps what happens to it, for grid-start.spec.ts to read. */
       window.start = (options) => {
         const abort = new AbortController();

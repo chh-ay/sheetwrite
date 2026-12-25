@@ -437,6 +437,16 @@ export interface AdapterGridController<Id extends RowBridgeId = RowBridgeId> {
   unmount(): void;
 }
 
+type AdapterPhase =
+  | { readonly kind: "idle" }
+  /** The page's first start runs; the grid is made with `options`. */
+  | { readonly kind: "starting"; readonly options: GridOptions; readonly abort: AbortController }
+  | { readonly kind: "running"; readonly controller: GridController; applied: GridOptions }
+  /** The engine could not start from this source, so only another source is worth a try. */
+  | { readonly kind: "refused" };
+
+const IDLE: AdapterPhase = { kind: "idle" };
+
 /**
  * Owns initialization, replacement, publication, and retirement for framework adapters.
  *
@@ -450,22 +460,11 @@ export function createAdapterGridController<Id extends RowBridgeId = RowBridgeId
 ): AdapterGridController<Id> {
   let host: HTMLElement | null = null;
   let input: AdapterGridInput<Id> | null = null;
-  let owned: GridController | null = null;
-  let applied: GridOptions | null = null;
+  let phase: AdapterPhase = IDLE;
   let previous: GridOptions | null = null;
   let generation = 0;
   let lifetime = new Scope();
   let initialization = new ScopeSlot(lifetime);
-  /** Gives up the page's first start while it runs; its options are what the grid is made with. */
-  let starting: { readonly options: GridOptions; readonly abort: AbortController } | null = null;
-
-  /** The engine could not start from this source, so only another source is worth a try. */
-  let is_source_refused = false;
-
-  function give_up_start(): void {
-    starting?.abort.abort();
-    starting = null;
-  }
 
   /**
    * Publishes the initialization state. While the engine loads, and until the
@@ -478,12 +477,15 @@ export function createAdapterGridController<Id extends RowBridgeId = RowBridgeId
     publication.setInitializationState(state);
   }
 
-  function retire(): void {
-    const retiring = owned;
+  /** Gives up a start, or retires the grid that runs. */
+  function end(): void {
+    const ended = phase;
+    if (ended.kind === "refused") return;
+    phase = IDLE;
+    if (ended.kind === "starting") ended.abort.abort();
+    if (ended.kind !== "running") return;
+
     const attachment = lifetime;
-    owned = null;
-    applied = null;
-    if (!retiring) return;
     let failure: unknown;
     let failed = false;
     try {
@@ -497,7 +499,7 @@ export function createAdapterGridController<Id extends RowBridgeId = RowBridgeId
       failed = true;
     }
     try {
-      retiring.destroy();
+      ended.controller.destroy();
     } catch (error) {
       failure = failed ? new AggregateError([failure, error], "Grid retirement failed") : error;
       failed = true;
@@ -507,11 +509,11 @@ export function createAdapterGridController<Id extends RowBridgeId = RowBridgeId
 
   /** Makes the grid at once when the engine is complete; otherwise it starts with the engine. */
   function create(): void {
-    if (!host || !input || owned || starting) return;
+    if (!host || !input || phase.kind === "running" || phase.kind === "starting") return;
     const { options, rowBridge } = input;
     if (isSheetwriteReady()) {
       adopt(buildGridController(host, options, handlers, rowBridge), options);
-    } else if (!is_source_refused) {
+    } else if (phase.kind === "idle") {
       start(host, input);
     }
   }
@@ -521,30 +523,30 @@ export function createAdapterGridController<Id extends RowBridgeId = RowBridgeId
     { options, rowBridge, wasmSource }: AdapterGridInput<Id>,
   ): void {
     const abort = new AbortController();
-    const attempt = { options, abort };
+    const attempt: AdapterPhase = { kind: "starting", options, abort };
     const operation = initialization.next();
     const attachment = lifetime;
-    starting = attempt;
+    phase = attempt;
     set_initialization_state("loading");
     const start_options = { ...options, engine: { source: wasmSource }, signal: abort.signal };
     const uncover = (): void => {
-      if (starting === attempt) set_initialization_state("ready");
+      if (phase === attempt) set_initialization_state("ready");
     };
     startGridController(element, start_options, handlers, rowBridge, uncover)
       .then(
         (created) => {
-          if (starting !== attempt) return created.destroy();
-          starting = null;
+          if (phase !== attempt) return created.destroy();
+          phase = IDLE;
           // Options may have changed while it started; those that need a new grid gave up the start.
           const latest = input?.options ?? options;
           applyChangedLiveGridOptions(created, options, latest);
           adopt(created, latest);
         },
         (error: unknown) => {
-          if (starting !== attempt) return;
-          starting = null;
+          if (phase !== attempt) return;
+          phase = IDLE;
           if (!(isSheetwriteError(error) && error.operation === "initialize")) throw error;
-          is_source_refused = true;
+          phase = { kind: "refused" };
           if (operation.closed) return;
           set_initialization_state("error");
           handlers.onInitializationError?.(error as SheetwriteError);
@@ -560,21 +562,22 @@ export function createAdapterGridController<Id extends RowBridgeId = RowBridgeId
       generation === 0
         ? "initial"
         : ((previous && getGridResetReason(previous, options)) ?? "input-reset");
-    owned = created;
-    applied = previous = options;
+    const running: AdapterPhase = { kind: "running", controller: created, applied: options };
+    phase = running;
+    previous = options;
     const current_generation = ++generation;
     const attachment = lifetime;
     function failed(error: unknown): void {
-      if (attachment.closed || owned !== created) return;
+      if (attachment.closed || phase !== running) return;
       try {
-        if (owned === created) retire();
+        end();
       } catch (cleanup_error) {
         throw new AggregateError([error, cleanup_error], "Grid publication and retirement failed");
       }
       throw error;
     }
     function ready(): void {
-      if (attachment.closed || owned !== created) return;
+      if (attachment.closed || phase !== running) return;
       try {
         handlers.onReady?.({ grid: created.grid, generation: current_generation, reason });
       } catch (error) {
@@ -587,7 +590,7 @@ export function createAdapterGridController<Id extends RowBridgeId = RowBridgeId
     }
     /** Lets the framework remove the cover from the painted grid. */
     function uncover(): void {
-      if (attachment.closed || owned !== created) return;
+      if (attachment.closed || phase !== running) return;
       try {
         set_initialization_state("ready");
       } catch (error) {
@@ -604,7 +607,7 @@ export function createAdapterGridController<Id extends RowBridgeId = RowBridgeId
         ready();
       }
     } catch (error) {
-      if (owned !== created) throw error;
+      if (phase !== running) throw error;
       failed(error);
     }
   }
@@ -647,16 +650,15 @@ export function createAdapterGridController<Id extends RowBridgeId = RowBridgeId
       old &&
       (getGridResetReason(old.options, input.options) || old.rowBridge !== input.rowBridge)
     ) {
-      retire();
-      give_up_start();
+      end();
     }
-    if (owned && applied) {
-      applyChangedLiveGridOptions(owned, applied, input.options);
-      applied = input.options;
+    if (phase.kind === "running") {
+      applyChangedLiveGridOptions(phase.controller, phase.applied, input.options);
+      phase.applied = input.options;
     }
     if (source_changed) {
-      is_source_refused = false;
-      if (starting || isSheetwriteReady()) check_source(input.wasmSource);
+      if (phase.kind === "refused") phase = IDLE;
+      if (phase.kind === "starting" || isSheetwriteReady()) check_source(input.wasmSource);
     }
     create();
   }
@@ -674,9 +676,8 @@ export function createAdapterGridController<Id extends RowBridgeId = RowBridgeId
     unmount() {
       host?.removeAttribute("aria-busy");
       host = null;
-      give_up_start();
       lifetime.close();
-      retire();
+      end();
     },
   };
 }
