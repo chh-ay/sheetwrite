@@ -10,12 +10,12 @@ use super::{
     read_exact, DIRECTORY_SIGNATURE, END_SIGNATURE, FLAG_DESCRIPTOR, FLAG_ENCRYPTED,
     LOCAL_SIGNATURE, METHOD_DEFLATED, METHOD_STORED,
 };
-use crate::convert::{u64_from_usize, usize_from_u64};
 use crate::error::{Error, Result, ZipFault};
 use crate::fields::Fields;
 use crate::input::Input;
 use crate::limits::Limits;
 use crate::part_name::{compare_part_names, decode_part_name};
+use sheetwrite_base::number_conversion::{u64_from_usize, usize_from_u64};
 
 const LOCAL_HEADER_BYTES: usize = 30;
 const END_RECORD_BYTES: usize = 22;

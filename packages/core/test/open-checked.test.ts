@@ -5,8 +5,9 @@
 
 import { afterEach, beforeAll, beforeEach, expect, it } from "bun:test";
 
-import { createGrid, initSheetwrite } from "../src/grid.js";
-import { createGridFromSnapshot } from "../src/persistence.js";
+import { buildGrid } from "../src/grid-start.js";
+import { initSheetwrite } from "../src/grid.js";
+import { gridFromSnapshot } from "../src/persistence.js";
 import { CheckedSnapshot, checkBuiltWorkbookSnapshot } from "../src/snapshot-check.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
@@ -76,11 +77,11 @@ const HOST_LOADS: readonly [string, (input: WorkbookSnapshot) => Promise<unknown
   ],
   ["grid.importWorkbook", (input) => grid.importWorkbook(input).catch((error: unknown) => error)],
   [
-    "createGridFromSnapshot",
+    "createGrid with a snapshot",
     async (input) => {
       const other_host = document.createElement("div");
       try {
-        return createGridFromSnapshot(other_host, input).destroy();
+        return gridFromSnapshot(other_host, input).destroy();
       } catch (error) {
         return error;
       }
@@ -116,7 +117,7 @@ beforeEach(() => {
   restore = installCanvasTestStubs();
   host = document.createElement("div");
   document.body.append(host);
-  grid = createGrid(host, { workbook: makeWorkbook(), data: makeColumnarData() });
+  grid = buildGrid(host, { workbook: makeWorkbook(), data: makeColumnarData() });
 });
 afterEach(() => {
   grid.destroy();

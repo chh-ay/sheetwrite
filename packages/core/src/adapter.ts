@@ -70,7 +70,7 @@ export {
 } from "./grid-controller.js";
 
 import { DEFAULT_SHEET_ID } from "./grid-constants.js";
-import { createGridController, type GridController } from "./grid-controller.js";
+import { buildGridController, type GridController } from "./grid-controller.js";
 
 /** Classification of adapter options as live-updatable or reset-sensitive. */
 export const GRID_OPTION_POLICY = {
@@ -498,7 +498,7 @@ export function createAdapterGridController<Id extends RowBridgeId = RowBridgeId
       generation === 0
         ? "initial"
         : ((previous && getGridResetReason(previous, options)) ?? "input-reset");
-    const created = createGridController(host, options, handlers, input.rowBridge);
+    const created = buildGridController(host, options, handlers, input.rowBridge);
     owned = created;
     applied = previous = options;
     const current_generation = ++generation;

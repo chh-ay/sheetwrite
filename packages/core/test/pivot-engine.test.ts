@@ -1,8 +1,8 @@
 import { it } from "bun:test";
 import assert from "node:assert/strict";
 
+import { buildGrid } from "../src/grid-start.js";
 import {
-  createGrid,
   initSheetwrite,
   releaseEngineMemory,
   SheetwriteStore,
@@ -92,7 +92,7 @@ it("computes pivot output through structural undo, transfer and write refusal", 
     header: `C${index}`,
     width: 80,
   }));
-  const grid = createGrid(host, {
+  const grid = buildGrid(host, {
     workbook: {
       activeSheet: "report",
       sheets: [

@@ -7,11 +7,11 @@ use rustc_hash::FxHashMap;
 
 use super::lz77::decompress;
 use super::text_from_utf16;
-use crate::convert::{u64_from_usize, usize_from_u64};
 use crate::error::{ModelFault, Result};
 use crate::fields::Fields;
 use crate::limits::Limits;
 use crate::xml::reader::{Token, XmlReader};
+use sheetwrite_base::number_conversion::{u64_from_usize, usize_from_u64};
 
 const HEADER_BYTES: usize = 4096;
 /// Follows each file.

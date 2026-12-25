@@ -9,12 +9,11 @@ icon: download
 To save the current sheet as an Excel file your users can download, install the XLSX add-on and
 call `grid.exportXlsx`:
 
-```ts prelude="core" partial="requires an initialized grid" title="Download the active table"
-import { initSheetwrite } from "@sheetwrite/core";
+```ts prelude="core" partial="requires a host and a workbook" title="Download the active table"
+import { createGrid } from "@sheetwrite/core";
 import { xlsxAddon } from "@sheetwrite/xlsx";
 
-await initSheetwrite({ addons: [xlsxAddon()] });
-
+const grid = await createGrid(host, { workbook, engine: { addons: [xlsxAddon()] } });
 await grid.exportXlsx("sales.xlsx");
 ```
 
@@ -43,13 +42,8 @@ npm install @sheetwrite/xlsx
 
 To save every sheet of a grid, with formulas and without an added header row, use the workbook functions:
 
-```ts prelude="core" partial="requires an initialized grid" title="Save all sheets and observe warnings"
-import {
-  downloadBytes, toXlsxWorkbook, initSheetwrite, type XlsxWorkbookWarning,
-} from "@sheetwrite/core";
-import { xlsxAddon } from "@sheetwrite/xlsx";
-
-await initSheetwrite({ addons: [xlsxAddon()] });
+```ts prelude="core" partial="requires a grid started with engine: { addons: [xlsxAddon()] }" title="Save all sheets and observe warnings"
+import { downloadBytes, toXlsxWorkbook, type XlsxWorkbookWarning } from "@sheetwrite/core";
 
 const warnings: XlsxWorkbookWarning[] = [];
 const bytes = await toXlsxWorkbook(grid.exportSnapshot(), {
@@ -132,7 +126,7 @@ grid.on("export-error", ({ format, error }) => {
 
 ## XLSX backends
 
-`@sheetwrite/core` and the framework components never load the XLSX code on their own. Install the XLSX add-on before you call an XLSX function or use the toolbar's Excel buttons. If it is missing, the error names both steps: install `@sheetwrite/xlsx`, then call `initSheetwrite({ addons: [xlsxAddon()] })`.
+`@sheetwrite/core` and the framework components never load the XLSX code on their own. Install the XLSX add-on before you call an XLSX function or use the toolbar's Excel buttons. If it is missing, the error names both steps: install `@sheetwrite/xlsx`, then pass `xlsxAddon()`: to `createGrid` as `engine: { addons: [xlsxAddon()] }`, or to `initSheetwrite({ addons: [xlsxAddon()] })` when there is no grid or before a component mounts.
 
 Importing `@sheetwrite/xlsx` has no side effects, and installing the add-on twice does nothing more. Your own add-on can also replace one part of the XLSX support, such as table export:
 

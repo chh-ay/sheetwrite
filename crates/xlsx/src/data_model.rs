@@ -16,9 +16,9 @@ use self::backup::Backup;
 use self::dictionary::read_dictionary;
 use self::segments::read_ids;
 use self::table_store::{read_table_store, ColumnLayout, ValuesPlace};
-use crate::convert::u64_from_usize;
 use crate::error::{Error, ModelFault, Result};
 use crate::limits::Limits;
+use sheetwrite_base::number_conversion::u64_from_usize;
 
 const TABLE_STORE_ENDING: &str = ".tbl.xml";
 

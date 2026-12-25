@@ -13,10 +13,8 @@ npm install @sheetwrite/core   # or: pnpm add, yarn add, bun add
 ## Usage
 
 ```ts
-import { createGrid, initSheetwrite, type Workbook } from "@sheetwrite/core";
+import { createGrid, type Workbook } from "@sheetwrite/core";
 import "@sheetwrite/core/styles.css";
-
-await initSheetwrite();
 
 const workbook: Workbook = {
   activeSheet: "sheet1",
@@ -33,7 +31,10 @@ const workbook: Workbook = {
   ],
 };
 
-const grid = createGrid(document.querySelector("#grid")!, {
+const host = document.querySelector<HTMLElement>("#grid");
+if (!host) throw new Error("The page has no #grid element.");
+
+const grid = await createGrid(host, {
   workbook,
   data: {
     rowCount: 2,
@@ -42,7 +43,11 @@ const grid = createGrid(document.querySelector("#grid")!, {
 });
 ```
 
-`initSheetwrite()` is re-entrant: concurrent calls share initialization, failures can be retried, and successful repeats are no-ops. Pass an explicit `BufferSource | URL | string | Request | WebAssembly.Module` only when controlling asset delivery for an unsupported or unusually configured bundler.
+`createGrid` loads the engine by itself. To show a saved document, pass `snapshot` in place of `workbook` and `data`.
+
+The `engine` option sets how the engine loads: `addons` installs add-ons, `preload` names engine families to load first, and `source` gives the WASM file or its bytes for a bundler that does not find it. If the view can go away while the grid starts, pass an `AbortSignal` as `signal` and abort it then. No grid is made, and the promise rejects with the signal's reason.
+
+Call `await initSheetwrite()` only to use the engine without a grid, for example for stores, CSV, XLSX or formulas. You can call it more than once: calls share one load, and a failed load can be tried again.
 
 Framework users should normally install only `@sheetwrite/react`, `@sheetwrite/vue`, or `@sheetwrite/svelte` and import that package's `styles.css`; the adapters initialize WASM automatically.
 
@@ -50,7 +55,7 @@ Framework users should normally install only `@sheetwrite/react`, `@sheetwrite/v
 
 ## New in 0.7.0
 
-Read the [0.7.0 upgrade guide](https://www.sheetwrite.dev/docs/start/upgrade-to-0-7-0/) before you upgrade. Add-ons install only through `initSheetwrite({ engine, addons })`; the `/register` imports and the positional `initSheetwrite(source, engine)` are removed.
+Read the [0.7.0 upgrade guide](https://www.sheetwrite.dev/docs/start/upgrade-to-0-7-0/) before you upgrade. Add-ons install through `engine.addons` of `createGrid`, or `initSheetwrite({ addons })` without a grid; the `/register` imports and the positional `initSheetwrite(source, engine)` are removed.
 
 - **Sort in place.** `grid.sortBy`, `grid.sortRange` and `store.sortRange` move the cells in Excel's sort order, as one undoable, synced change. The display-only sort is now `grid.setViewSort`. See [Sort cells in place](https://www.sheetwrite.dev/docs/features/data/data-operations/#sort-cells-in-place).
 - **Data model and dashboards.** Tables relate one-to-many, pivots use fields from related tables, and measures calculate in each pivot cell's filter context. Dashboard sheets hold pivots, slicers, PivotCharts and KPI cards. See [Data model](https://www.sheetwrite.dev/docs/features/analysis/data-model/) and [Dashboards](https://www.sheetwrite.dev/docs/features/analysis/dashboards/).
@@ -69,12 +74,16 @@ Read the [0.7.0 upgrade guide](https://www.sheetwrite.dev/docs/start/upgrade-to-
 
 ## Engine families
 
-The engine, `@sheetwrite/wasm`, computes every function, LAMBDA, GROUPBY and PIVOTBY, pivot table and data model. The first download holds the common functions; families such as statistics, finance and pivot tables load the first time a formula needs them. Until its family arrives, the formula shows `#GETTING_DATA`. To load families up front, name them, or `"all"`, when you initialize:
+The engine, `@sheetwrite/wasm`, computes every function, LAMBDA, GROUPBY and PIVOTBY, pivot table and data model. The first download holds the common functions; families such as statistics, finance and pivot tables load the first time a formula needs them. Until its family arrives, the formula shows `#GETTING_DATA`. To load families before the grid shows, name them, or `"all"`, when you start it:
 
 ```ts
-import { initSheetwrite, loadEngineFamilies } from "@sheetwrite/core";
+import { createGrid, loadEngineFamilies } from "@sheetwrite/core";
 
-await initSheetwrite({ engine: { preload: ["stats", "finance"] } });
+const grid = await createGrid(host, {
+  workbook,
+  data,
+  engine: { preload: ["stats", "finance"] },
+});
 // Later, before an export that runs every formula:
 await loadEngineFamilies(["dates", "text"]);
 ```
@@ -104,6 +113,8 @@ import { xlsxAddon } from "@sheetwrite/xlsx";
 
 await initSheetwrite({ addons: [xlsxAddon()] });
 ```
+
+A page with a grid passes the add-on to `createGrid` instead: `engine: { addons: [xlsxAddon()] }`.
 
 The table APIs exchange the first sheet with a synthesized header row. The
 workbook APIs preserve multi-sheet `WorkbookSnapshot` semantics and use an
