@@ -1,7 +1,7 @@
 //! One edit that is made in steps, because a later part depends on what the earlier
 //! ones did, and that can be taken back until it is finished.
 
-use sheetwrite_document::{Change, ChangeRefusal, Undo};
+use sheetwrite_document::{Change, ChangeRefusal, SheetId, Undo};
 
 use super::carried_along::CarriedAlong;
 use super::made_changes::MadeChanges;
@@ -10,7 +10,7 @@ use super::structural_changes::{is_structural, moves_cells};
 use crate::eval::date::SharedTime;
 use crate::eval::RandomSource;
 use crate::formula_slots::{ChangedFormulas, FormulaId};
-use crate::graph::DirtyState;
+use crate::graph::{DirtyRect, DirtyState};
 use crate::store::CellStore;
 use crate::types::AbsCellKey;
 
@@ -46,6 +46,7 @@ struct BeforeSteps {
     time: SharedTime,
     random_state: u64,
     spill_holder_changes: Vec<u32>,
+    moved_merges: Vec<(SheetId, DirtyRect)>,
 }
 
 impl CellStore {
@@ -280,6 +281,7 @@ impl BeforeSteps {
             time: store.time.clone(),
             random_state: store.random.state(),
             spill_holder_changes: store.spill_holder_changes.clone(),
+            moved_merges: store.objects.moved_merges.clone(),
         }
     }
 
@@ -300,6 +302,7 @@ impl BeforeSteps {
 
         store.time = self.time;
         store.random = RandomSource::from_state(self.random_state);
+        store.objects.moved_merges = self.moved_merges;
         store.spill_holder_changes = self.spill_holder_changes;
     }
 }

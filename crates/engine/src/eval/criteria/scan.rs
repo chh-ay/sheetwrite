@@ -46,16 +46,18 @@ struct ArrayColumns {
 }
 
 impl ArrayColumns {
-    fn of(mut array: EvalMatrix) -> Self {
-        let mut columns: Vec<_> = (0..array.columns)
-            .map(|_| ColumnValues::with_capacity(array.rows))
-            .collect();
-        for (at, value) in std::mem::take(&mut array.values).into_iter().enumerate() {
-            columns[at % array.columns].push(value);
-        }
+    fn of(array: &EvalMatrix) -> Self {
+        let column_at = |index: usize| {
+            let mut values = ColumnValues::with_capacity(array.rows);
+            for run in array.cells().runs() {
+                let rows = run.rows.column(index);
+                (0..run.count).for_each(|row| values.push(rows.value(row)));
+            }
+            values
+        };
         Self {
             rows: array.rows,
-            columns,
+            columns: (0..array.columns).map(column_at).collect(),
         }
     }
 }
@@ -108,7 +110,7 @@ impl<'a> Source<'a> {
             CriteriaRange::Reference(area) => {
                 RangeBlocks::open(store, area, depth).map(Self::Range)
             }
-            CriteriaRange::Array(array) => Ok(Self::Array(ArrayColumns::of(array))),
+            CriteriaRange::Array(array) => Ok(Self::Array(ArrayColumns::of(&array))),
         }
     }
 }
@@ -264,7 +266,7 @@ pub(super) fn count_matching(
     match range {
         CriteriaRange::Reference(area) => count_area(store, area, criterion, depth, pass),
         CriteriaRange::Array(array) => {
-            let count = count_all(&Source::Array(ArrayColumns::of(array)), criterion, pass)?;
+            let count = count_all(&Source::Array(ArrayColumns::of(&array)), criterion, pass)?;
             Ok(Value::number(f64_from_usize(count)))
         }
     }

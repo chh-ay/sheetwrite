@@ -18,6 +18,7 @@ use crate::ids::SheetId;
 use crate::moved_cells::{MadeBy, MovedCells};
 use crate::object::change::ObjectChanges;
 use crate::object::shared::SharedObject;
+use crate::objects::references_of;
 use crate::sheet_area::SheetArea;
 use crate::sorted_rows::RowOrder;
 use crate::style_runs::StyleRuns;
@@ -410,7 +411,9 @@ impl EarlierLines<'_> {
                 continue;
             };
 
-            let pieces = match pieces_after_move(object, &key.scope, &moved, self.formulas) {
+            let references = references_of(object, self.formulas);
+            let after = pieces_after_move(object, &key.scope, &moved, references, self.formulas);
+            let pieces = match after {
                 Ok(None) => vec![object.clone()],
                 Ok(Some(pieces)) => pieces.on_own_sheet,
                 Err(_) => Vec::new(),

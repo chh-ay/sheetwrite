@@ -1,6 +1,10 @@
+mod filter;
 mod headers;
 mod series;
 
+pub use filter::TableFilter;
+pub use filter::TableFilterColumn;
+pub use filter::TableFilterColumns;
 pub use headers::HeaderText;
 
 use sheetwrite_base::number_conversion::usize_from_u32;
@@ -13,6 +17,7 @@ use crate::moved_cells::{
 };
 use crate::record::{checked_list, checked_text, choice, one_of, record};
 use crate::short_text::ShortText;
+use crate::sort_keys::TableSortKeys;
 use crate::sorted_positions::are_different;
 use crate::tabs::Tabs;
 use crate::text_rules::{folded, is_within};
@@ -99,6 +104,9 @@ record! {
         has_totals: bool = "totals",
         columns: TableColumns = "columns",
         style: Option<TableStyle> = "style",
+        filter: Option<TableFilter> = "filter",
+        /// How its rows were sorted last. Nothing sorts them again by itself.
+        sort_keys: Option<TableSortKeys> = "sortKeys",
     }
 }
 
@@ -111,13 +119,14 @@ impl Table {
         }
     }
 
-    /// Whether it has a column for each one of its area and at least one row
-    /// between header and totals.
+    /// Whether it has a column for each one of its area, at least one row between
+    /// header and totals, and a header under the buttons of its filter.
     pub(crate) fn fits_its_area(&self) -> bool {
         let column_count = self.area.lines(Axis::Column).count();
 
         usize_from_u32(column_count) == self.columns.as_slice().len()
             && self.cells().data_rows().is_some()
+            && (self.filter.is_none() || !self.hides_header)
     }
 
     /// The position of the column whose header is in `cell`.
@@ -128,36 +137,51 @@ impl Table {
         is_header.then(|| usize_from_u32(cell.col.index() - self.area.first().col.index()))
     }
 
-    fn after(&self, cells: TableCells, columns: Option<TableColumns>) -> Self {
+    fn after(&self, cells: TableCells) -> Self {
         Self {
             area: cells.area,
             has_totals: cells.has_totals,
-            columns: columns.unwrap_or_else(|| self.columns.clone()),
             ..self.clone()
         }
     }
 
-    fn columns_after(&self, edit: ColumnEdit) -> Option<TableColumns> {
+    /// A column that is removed or moved loses its condition and its sort key, as
+    /// in Excel.
+    fn with_columns_after(self, edit: ColumnEdit) -> Self {
         let mut columns = self.columns.as_slice().to_vec();
-        match edit {
-            ColumnEdit::Same => return None,
+        let touched: Vec<TableColumn> = match edit {
+            ColumnEdit::Same => return self,
             ColumnEdit::Inserted { at, count } => {
                 headers::insert_columns(&mut columns, usize_from_u32(at), count);
+                Vec::new()
             }
-            ColumnEdit::Removed { first, last } => {
-                columns.drain(usize_from_u32(first)..=usize_from_u32(last));
-            }
+            ColumnEdit::Removed { first, last } => columns
+                .drain(usize_from_u32(first)..=usize_from_u32(last))
+                .collect(),
             ColumnEdit::Moved { first, count, to } => {
                 let start = usize_from_u32(first);
                 let moved: Vec<_> = columns
                     .drain(start..start + usize_from_u32(count))
                     .collect();
                 let landing = usize_from_u32(to);
-                columns.splice(landing..landing, moved);
+                columns.splice(landing..landing, moved.iter().cloned());
+                moved
             }
-        }
+        };
+        let touched_ids: Vec<_> = touched.into_iter().map(|column| column.id).collect();
 
-        TableColumns::new(columns)
+        Self {
+            columns: TableColumns::new(columns).unwrap_or_else(|| self.columns.clone()),
+            filter: self
+                .filter
+                .as_ref()
+                .map(|filter| filter.without_conditions_on(&touched_ids)),
+            sort_keys: self
+                .sort_keys
+                .as_ref()
+                .and_then(|keys| keys.without_columns(&touched_ids)),
+            ..self
+        }
     }
 }
 
@@ -175,12 +199,12 @@ impl FollowsCells for Table {
                 on_target_sheet: None,
             },
             Ok(Some(TableAfter::OnOwnSheet { cells, columns })) => AfterMove::Changed {
-                on_own_sheet: Some(self.after(cells, self.columns_after(columns))),
+                on_own_sheet: Some(self.after(cells).with_columns_after(columns)),
                 on_target_sheet: None,
             },
             Ok(Some(TableAfter::OnTargetSheet(cells))) => AfterMove::Changed {
                 on_own_sheet: None,
-                on_target_sheet: Some(self.after(cells, None)),
+                on_target_sheet: Some(self.after(cells)),
             },
         }
     }

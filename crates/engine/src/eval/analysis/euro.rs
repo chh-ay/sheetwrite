@@ -87,7 +87,7 @@ fn argument(
     let names = store.name_scope(sheet);
     if range_from_ast(ast, names).is_some() || ast_produces_array(ast, pass.shapes(names)) {
         let matrix = store.eval_matrix_arg(ast, sheet, pass, depth + 1)?;
-        if matrix.values.len() != 1 {
+        if matrix.cell_count() != 1 {
             return Err(FormulaError::Value);
         }
         return Ok(matrix.into_first());

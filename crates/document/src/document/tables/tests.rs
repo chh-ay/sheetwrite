@@ -7,7 +7,8 @@ use crate::merge::{Merge, MergeArea};
 use crate::object::change::{ObjectChange, ObjectChanges};
 use crate::object::refusal::ObjectRefusal;
 use crate::object::DocumentObject;
-use crate::on_demand_object::OnDemandObject;
+use crate::on_demand_object::{BoxedOnDemandObject, OnDemandObject};
+use crate::sort_keys::TableSortKeys;
 use crate::table::{HeaderText, Table, TableColumn, TableColumns, TableName};
 use crate::ColumnId;
 
@@ -476,6 +477,8 @@ fn table(name: &str, words: &str) -> ObjectChange {
             has_totals: flag == "totals",
             columns: columns(&names.split(',').collect::<Vec<_>>()),
             style: None,
+            filter: None,
+            sort_keys: None,
         }))
         .into(),
     }
@@ -517,6 +520,95 @@ fn described(document: &Document) -> String {
         place(table.area.last()),
         names(table).join(",")
     )
+}
+
+type FilteredCase = (&'static str, &'static str, Option<&'static str>);
+
+/// Recorded in Excel 16.0 (build 20625): the table B2:D8 was sorted by its column
+/// C and shows only the rows with more than 2 there. An edit, the table's area
+/// afterwards, and the column of the condition and the sort key, if they are left.
+/// Without the condition, Excel does the same with the sort key.
+const FILTERED: &[FilteredCase] = &[
+    ("delete C2:C8 left", "B2:C8", None),
+    ("delete columns C:C", "B2:C8", None),
+    ("move columns C:C before B", "B2:D8", None),
+    ("insert C2:C8 right", "B2:E8", Some("D")),
+    ("insert columns C:C", "B2:E8", Some("D")),
+    ("insert columns B:B", "C2:E8", Some("D")),
+    ("delete B2:B8 left", "B2:C8", Some("B")),
+];
+
+#[test]
+fn a_filter_and_a_sort_key_go_with_their_column_as_in_excel() {
+    for (words, area_after, column_after) in FILTERED {
+        let mut start = table("T", "s1 B2:D8 H1,H2,H3");
+        let ObjectChange::Put {
+            object: DocumentObject::OnDemand(object),
+            ..
+        } = &mut start
+        else {
+            unreachable!()
+        };
+        let OnDemandObject::Table(plain) = object.object() else {
+            unreachable!()
+        };
+        *object = BoxedOnDemandObject::new(OnDemandObject::Table(Box::new(Table {
+            filter: Some(crate::from_json(
+                r#"{"columns":[{"columnId":"c1","condition":{"compare":{"first":{"operator":"greater","operand":{"number":2}}}}}]}"#,
+            )
+            .unwrap()),
+            sort_keys: Some(crate::from_json(r#"[{"columnId":"c1","by":{"value":{}}}]"#).unwrap()),
+            ..Table::clone(plain)
+        })));
+
+        let mut document = with(vec![start]);
+        edit(&mut document, words).unwrap();
+
+        let all = objects(&document);
+        let Some(OnDemandObject::Table(after)) = all[0].1.on_demand() else {
+            unreachable!()
+        };
+        let column_of = |id: &ColumnId| {
+            let place = after
+                .columns
+                .as_slice()
+                .iter()
+                .position(|own| own.id == *id);
+            let index = after.area.first().col.index() + u32::try_from(place.unwrap()).unwrap();
+            char::from(b'A' + u8::try_from(index).unwrap()).to_string()
+        };
+        let conditions = after.filter.as_ref().unwrap().columns.as_slice();
+        let keys = after.sort_keys.iter().flat_map(TableSortKeys::as_slice);
+
+        assert_eq!(after.area, area(area_after), "{words}");
+        assert_eq!(
+            conditions
+                .first()
+                .map(|own| column_of(&own.column_id))
+                .as_deref(),
+            *column_after,
+            "{words}: condition"
+        );
+        assert_eq!(
+            keys.map(|key| column_of(&key.column_id)).next().as_deref(),
+            *column_after,
+            "{words}: sort key"
+        );
+    }
+}
+
+/// The buttons are in the header row.
+#[test]
+fn a_table_without_a_header_has_no_filter() {
+    let put = |hides_header: bool| {
+        let json = format!(
+            r#"[{{"type":"table","sheetId":"s1","put":{{"id":"t","name":"T","area":"B2:B8","hideHeader":{hides_header},"columns":[{{"id":"c0","name":"H1"}}],"filter":{{"columns":[]}}}}}}]"#
+        );
+        empty_document().change_from_json(&json)
+    };
+
+    assert!(put(false).is_ok());
+    assert!(put(true).is_err());
 }
 
 #[test]
@@ -732,13 +824,12 @@ fn a_table_or_a_merge_is_not_put_onto_a_table() {
 fn a_name_is_spelled_like_no_table_and_unlike_the_others_in_its_scope() {
     let name = |id: &str, scope: ObjectScope, text: &str| ObjectChange::Put {
         scope,
-        object: OnDemandObject::DefinedName(
+        object: DocumentObject::DefinedName(
             crate::from_json(&format!(
                 r#"{{"id":"{id}","name":"{text}","target":{{"formula":"=1"}}}}"#
             ))
             .unwrap(),
-        )
-        .into(),
+        ),
     };
     let on_sheet = |sheet_name| ObjectScope::Sheet(sheet(sheet_name));
     let mut document = with(vec![

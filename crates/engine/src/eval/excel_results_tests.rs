@@ -20,6 +20,7 @@ mod finance_tests;
 mod lifting_tests;
 mod math_tests;
 mod near_zero_tests;
+mod row_column_tests;
 mod statistics_tests;
 mod text_date_tests;
 mod workbook_cases;
@@ -809,6 +810,7 @@ fn information_functions() {
         ("=ISNONTEXT(Data!F1)", "TRUE"),
         // N and T read the top-left cell of a range.
         ("=N(Data!A1:A3)", "1"),
+        ("=SUMPRODUCT(N(+Data!A1:A3))", "6"),
         ("=T(Data!D2:D3)", "x"),
         ("=ISNONTEXT(Data!D2)", "FALSE"),
         ("=ISREF(Data!A1:B2)", "TRUE"),

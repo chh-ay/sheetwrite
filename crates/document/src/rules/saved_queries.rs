@@ -1,4 +1,4 @@
-use super::names::{check_names, folded, NamedObject};
+use super::names::check_names;
 use super::other_than_changed;
 use crate::ids::{ObjectId, ObjectScope};
 use crate::object::change::{ObjectChanges, ObjectKey};
@@ -19,27 +19,23 @@ pub(super) fn check(objects: &Objects, previous: &ObjectChanges) -> Result<(), O
         return Ok(());
     }
 
-    let mut queries = Vec::new();
-    let mut named = Vec::new();
-    for object in objects.iter(&ObjectScope::Workbook, ObjectType::SavedQuery) {
-        let Some(OnDemandObject::SavedQuery(query)) = object.on_demand() else {
-            continue;
-        };
-
-        queries.push(query.as_ref());
-        named.push(NamedObject {
-            table_id: None,
-            name: folded(query.name.as_str()),
-            scope: &ObjectScope::Workbook,
-            object,
-        });
-    }
-
-    if queries.len() > COUNT_MAX {
+    if objects.count(&ObjectScope::Workbook, ObjectType::SavedQuery) > COUNT_MAX {
         return Err(ObjectRefusal::TooMany(ObjectType::SavedQuery));
     }
 
-    check_names(&named, previous)?;
+    check_names(objects, previous, &[ObjectType::SavedQuery], &|_, _| true)?;
+
+    // A cycle can go through all of them, and there are at most `COUNT_MAX`.
+    let queries: Vec<&SavedQuery> = objects
+        .iter(&ObjectScope::Workbook, ObjectType::SavedQuery)
+        .filter_map(|object| {
+            if let Some(OnDemandObject::SavedQuery(query)) = object.on_demand() {
+                Some(query.as_ref())
+            } else {
+                None
+            }
+        })
+        .collect();
     check_outputs(&queries, previous)?;
     check_joins(&queries)
 }
