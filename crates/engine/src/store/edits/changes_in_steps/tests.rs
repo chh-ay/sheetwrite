@@ -251,9 +251,9 @@ fn blocked_count(store: &CellStore) -> usize {
 #[track_caller]
 fn check_undo_and_redo(store: &mut CellStore, undo: &Undo, shown_before: &[String]) {
     let shown = seen(store);
-    let redo = store.make_changes(undo.changes()).unwrap().undo;
+    let redo = store.make_undo(undo).unwrap().undo;
     assert_eq!(seen(store), shown_before, "undo");
-    store.make_changes(redo.changes()).unwrap();
+    store.make_undo(&redo).unwrap();
     assert_eq!(seen(store), shown, "redo");
 }
 
