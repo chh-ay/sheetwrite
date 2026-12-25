@@ -228,8 +228,8 @@ impl CellStore {
 
     /// The argument that `argument` stands for: `A1` for `IF(TRUE,A1)`, through
     /// any number of nested calls. `Err` is the value of a call that returns none
-    /// of its arguments, and `None` means that `argument` is no such call. For
-    /// an argument that gives no array.
+    /// of its arguments, and `None` means that `argument` is no such call. A
+    /// lifted call is an array and ends the search.
     pub(super) fn chosen_argument<'a>(
         &self,
         mut argument: &'a Ast,
@@ -241,6 +241,9 @@ impl CellStore {
             let Some(kind) = Branching::of_selecting(*func, arguments.len()) else {
                 break;
             };
+            if kind.lifts(arguments, pass.shapes(self.name_scope(at.sheet))) {
+                break;
+            }
 
             match self.picked_argument(kind, arguments, at, pass) {
                 Ok(picked) => argument = picked,

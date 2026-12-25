@@ -120,6 +120,11 @@ pub(super) trait ArgumentList {
     /// a list that doesn't keep errors.
     fn push_value(&mut self, value: Value, from_cell: bool) -> FormulaResult<()>;
 
+    /// Adds one value of an array, which most functions read like a cell's.
+    fn push_array_value(&mut self, value: Value) -> FormulaResult<()> {
+        self.push_value(value, true)
+    }
+
     /// Adds the cells of `area`. Returns its shape in the list.
     fn push_area(
         &mut self,
@@ -267,7 +272,7 @@ impl CellStore {
         Some(match returned {
             Argument::Value(value) => list.push_value(value, false).map(|()| Extent::CELL),
             Argument::Array(matrix) => matrix
-                .try_each(&mut |value| list.push_value(value, true))
+                .try_each(&mut |value| list.push_array_value(value))
                 .map(|()| Extent {
                     rows: matrix.rows,
                     columns: matrix.columns,

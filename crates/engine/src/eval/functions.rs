@@ -20,6 +20,7 @@ use super::argument::ArgumentList;
 use super::near_zero;
 use super::read_size::ReadSize;
 use super::shape::Extent;
+use super::statistics::ArrayValues;
 use super::value::{aggregate_number, bool_from_value, number_from_value, text_from_value};
 use super::{date, financial, math, statistics, text, EvalPass};
 
@@ -87,12 +88,13 @@ pub(super) struct FuncAccumulator {
     args: [MaybeUninit<FuncArg>; MAX_FUNCTION_ARGS],
     arg_count: usize,
     keeps_errors: bool,
+    array_values: ArrayValues,
     read_size: ReadSize,
 }
 
 impl Default for FuncAccumulator {
     fn default() -> Self {
-        Self::new(false, ReadSize::Stored, Vec::new())
+        Self::new(false, ArrayValues::LikeCells, ReadSize::Stored, Vec::new())
     }
 }
 
@@ -103,6 +105,10 @@ impl ArgumentList for FuncAccumulator {
         }
 
         self.push(value, from_cell)
+    }
+
+    fn push_array_value(&mut self, value: Value) -> FormulaResult<()> {
+        self.push_value(self.array_values.read(value), true)
     }
 
     fn push_area(
@@ -117,12 +123,18 @@ impl ArgumentList for FuncAccumulator {
 }
 
 impl FuncAccumulator {
-    const fn new(keeps_errors: bool, read_size: ReadSize, values: Vec<FuncValue>) -> Self {
+    const fn new(
+        keeps_errors: bool,
+        array_values: ArrayValues,
+        read_size: ReadSize,
+        values: Vec<FuncValue>,
+    ) -> Self {
         Self {
             values,
             args: [MaybeUninit::uninit(); MAX_FUNCTION_ARGS],
             arg_count: 0,
             keeps_errors,
+            array_values,
             read_size,
         }
     }
@@ -152,7 +164,12 @@ impl FuncAccumulator {
         let keeps_errors = matches!(func, Func::Count | Func::CountA)
             || matches!(func, Func::Analysis(id) if super::analysis::keeps_errors(id));
 
-        Self::new(keeps_errors, read_size, take_argument_list())
+        Self::new(
+            keeps_errors,
+            ArrayValues::of(func),
+            read_size,
+            take_argument_list(),
+        )
     }
 
     pub(super) const fn read_size(&self) -> ReadSize {

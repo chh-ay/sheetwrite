@@ -112,7 +112,7 @@ use crate::types::{
 };
 
 use areas::has_areas;
-use argument::ArgumentSlot;
+use argument::{ArgumentList as _, ArgumentSlot};
 pub(crate) use array::{
     ast_produces_array, call_shape, gives_several, node_shape, produces_array_with, written_extent,
     Shapes,
@@ -1077,16 +1077,17 @@ impl CellStore {
                 }
 
                 // An array parameter's values go straight into the accumulator.
-                if let Some(read) = analysis::lambda::read_parameter_values(
-                    pass.results.call_frame(),
-                    argument,
-                    &mut |value| {
-                        if let (Value::Error(error), false) = (&value, keeps_errors) {
-                            return Err(*error);
+                let frame = pass.results.call_frame();
+                let is_reference = analysis::lambda::parameter_reference(frame, argument).is_some();
+                if let Some(read) =
+                    analysis::lambda::read_parameter_values(frame, argument, &mut |value| {
+                        if is_reference {
+                            values.push_value(value, true)
+                        } else {
+                            values.push_array_value(value)
                         }
-                        values.push_range(value)
-                    },
-                ) {
+                    })
+                {
                     let finished = read.and_then(|extent| {
                         values.finish_arg_with_missing(extent.rows, extent.columns, false)
                     });
@@ -1103,6 +1104,20 @@ impl CellStore {
                 } else if has_areas(argument, self.name_scope(sheet)) {
                     let areas = self.area_ranges(func, argument, sheet, depth + 1);
                     match self.eval_area_values(areas, pass, &mut values) {
+                        Ok(shape) => shape,
+                        Err(error) => break 'collect Err(error),
+                    }
+                } else if let Some(pushed) = self.push_passed_argument(
+                    ArgumentSlot {
+                        func,
+                        index: values.arg_count(),
+                        argument,
+                    },
+                    EvalAt::new(sheet, depth + 1),
+                    pass,
+                    &mut values,
+                ) {
+                    match pushed {
                         Ok(shape) => shape,
                         Err(error) => break 'collect Err(error),
                     }
@@ -1126,7 +1141,7 @@ impl CellStore {
                                 | Value::Number(_)
                                 | Value::Text(_)
                                 | Value::Bool(_)
-                                | Value::Blank => values.push_range(value),
+                                | Value::Blank => values.push_array_value(value),
                             });
                             if let Err(error) = pushed {
                                 break 'collect Err(error);
@@ -1170,20 +1185,6 @@ impl CellStore {
                             }
                             Extent::CELL
                         }
-                    }
-                } else if let Some(pushed) = self.push_passed_argument(
-                    ArgumentSlot {
-                        func,
-                        index: values.arg_count(),
-                        argument,
-                    },
-                    EvalAt::new(sheet, depth + 1),
-                    pass,
-                    &mut values,
-                ) {
-                    match pushed {
-                        Ok(shape) => shape,
-                        Err(error) => break 'collect Err(error),
                     }
                 } else {
                     let value = self.eval_ast(argument, sheet, pass, depth + 1);
