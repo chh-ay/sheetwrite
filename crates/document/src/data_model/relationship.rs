@@ -6,8 +6,7 @@ use crate::tabs::Tabs;
 
 record! {
     /// Many rows with the same foreign key belong to the one row that has it
-    /// as its primary key. It stays when a table or column is removed, so that
-    /// undoing the removal brings it back to life.
+    /// as its primary key.
     Relationship {
         id: ObjectId = "id",
         foreign_key: ModelColumn = "foreignKey",

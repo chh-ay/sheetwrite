@@ -3,10 +3,8 @@
 use js_sys::{Float64Array, Int32Array};
 use sheetwrite_base::number_conversion::u32_from_usize;
 use sheetwrite_document::{PackedColumn, PackedValues, StoredColumnType};
-use sheetwrite_engine::files::xlsx::data_model::{
-    ArrivingTable, ModelReader, TableLayout, WantedTable,
-};
-use sheetwrite_engine::files::xlsx::Limits;
+use sheetwrite_engine::files::xlsx::{Error, Limits, ModelFault, ModelReader, TableLayout};
+use sheetwrite_engine::{StoredColumn, StoredTable};
 use wasm_bindgen::prelude::*;
 
 use crate::cell_store::CellStore;
@@ -28,10 +26,15 @@ pub struct ExcelModelTable(TableLayout);
 #[derive(Debug)]
 pub struct ExcelModelColumn(PackedColumn);
 
-/// A table on its way into a store.
+/// A table on its way into a store. It is read column by column, so a page can draw in between.
 #[wasm_bindgen]
 #[derive(Debug)]
-pub struct StoredTableImport(ArrivingTable);
+pub struct StoredTableImport {
+    layout: TableLayout,
+    /// The id of each wanted column and its place in the layout.
+    wanted: Vec<(String, usize)>,
+    table: StoredTable,
+}
 
 const fn type_name(column_type: StoredColumnType) -> &'static str {
     match column_type {
@@ -88,18 +91,35 @@ impl ExcelModel {
     }
 
     /// Begins to read a table for a store, where it is `id` and `name`: the columns named
-    /// `column_ids`.
+    /// `column_ids`, which are Excel's names of them.
     #[wasm_bindgen(js_name = readTable)]
     pub fn read_table(
         &self,
-        excel_id: String,
+        excel_id: &str,
         id: String,
         name: String,
         column_ids: Vec<String>,
     ) -> Result<StoredTableImport, JsError> {
-        let wanted = WantedTable { excel_id, id, name };
-        let table = ArrivingTable::open(&self.0, wanted, column_ids)?;
-        Ok(StoredTableImport(table))
+        let layout = self.0.table(excel_id)?;
+        let mut wanted = Vec::with_capacity(column_ids.len());
+        for column_id in column_ids {
+            let Some(place) = layout.columns().position(|(name, _)| name == column_id) else {
+                return Err(Error::from(ModelFault::MissingFile).about(column_id).into());
+            };
+            wanted.push((column_id, place));
+        }
+
+        let table = StoredTable {
+            id: id.into(),
+            name: name.into(),
+            rows: layout.row_count(),
+            columns: Vec::with_capacity(wanted.len()),
+        };
+        Ok(StoredTableImport {
+            layout,
+            wanted,
+            table,
+        })
     }
 }
 
@@ -176,13 +196,23 @@ impl StoredTableImport {
     /// Reads one more column of `model`. `false` if all are read.
     #[wasm_bindgen(js_name = readColumn)]
     pub fn read_column(&mut self, model: &mut ExcelModel) -> Result<bool, JsError> {
-        Ok(self.0.read_column(&mut model.0)?)
+        let Some((id, place)) = self.wanted.get(self.table.columns.len()) else {
+            return Ok(false);
+        };
+
+        self.table.columns.push(StoredColumn {
+            id: id.as_str().into(),
+            rows: model.0.column(&self.layout, *place)?,
+        });
+        Ok(true)
     }
 
     /// Reads what is left and gives the table to `store`, in place of the one with its id.
     #[wasm_bindgen(js_name = fill)]
-    pub fn fill(self, model: &mut ExcelModel, store: &mut CellStore) -> Result<(), JsError> {
-        let cells = store.0.store_for_old_calls();
-        Ok(self.0.finish(&mut model.0, cells)?)
+    pub fn fill(mut self, model: &mut ExcelModel, store: &mut CellStore) -> Result<(), JsError> {
+        while self.read_column(model)? {}
+
+        store.0.store_for_old_calls().add_stored_table(self.table);
+        Ok(())
     }
 }

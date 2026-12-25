@@ -11,4 +11,4 @@ Such a workbook, once it's saved and opened again, no longer needs the XLSX add-
 **Breaking:** nothing has to be written instead, because the engine does the work itself. These are gone:
 
 - from `@sheetwrite/core`: the add-on part `modelStore` and the types `XlsxModelStoreReader`, `DecodedStoredTable`, `DecodedStoredColumn` and `StoredColumnValues`
-- from `@sheetwrite/wasm`: `setStoredTable`, `setStoredTextColumn`, `setStoredNumberColumn` and `setStoredArithmeticColumn`
+- from `@sheetwrite/wasm`: `setStoredTable`, `setStoredTextColumn`, `setStoredNumberColumn`, `setStoredArithmeticColumn` and `setRelationships`; `checkRelationship` replaces `relationshipStatus` and `relationshipKeyStatus`

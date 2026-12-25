@@ -264,12 +264,12 @@ import {
 import type { SnapshotCells } from "../xlsx-cells.js";
 import type { ApplyOptions } from "./apply-options.js";
 import { dropInactiveTableFilters, tableHidesRows } from "./autofilter.js";
+import { slop_relationship_status, SlopDataModel } from "./data-model.slop.js";
 import { fillFromCsv, fillFromXlsx } from "./file-cells.js";
 import { expectedFilledCells, FilledCells, filledCellsOf } from "./filled-cells.js";
 import { decodePreview, type FormulaPreview, PREVIEW_FIELDS } from "./formula-preview-result.js";
 import { followLines, lineMove, type MoveLinesOperation } from "./line-items.js";
 import { ListDrafts } from "./list-drafts.js";
-import { dateKeyLines, modelRecords, relationshipStatusOf } from "./model-records.js";
 import {
   cellBlockMove,
   followCells,
@@ -660,7 +660,7 @@ export class StoreDataEngine {
    * as `table\u0000column` lines, so a format edit resends the model only
    * when it changes them.
    */
-  private sent_date_keys = "";
+  private readonly slop_data_model = new SlopDataModel();
   /** Called when a memory release replaced the engine, which then has no stored rows. */
   storedRowsLost?: () => void;
   /**
@@ -1180,26 +1180,26 @@ export class StoreDataEngine {
   }
 
   /**
-   * Sends every relationship, measure, calculated column and date column of
-   * `model` to the engine, as `modelRecords` lays them out; the relationship
-   * keys of dates are found by `date_key_columns`.
-   * Returns false when the engine refuses them. Until the pivot family
-   * loads, the model waits in the workbook and its arrival sends it
+   * Sends the relationships, measures, calculated columns and date columns of
+   * `model` to the document; the relationship keys of dates are found by
+   * `date_key_columns`.
+   * Returns false when it refuses them. Until the pivot and object families
+   * load, the model waits in the workbook and their arrival sends it
    * (`sendWaitingPivots`). Measures and calculated columns also need the
    * DAX family, which their model pivots wait for.
    */
-  private sync_relationships(model: DataModel | undefined, wasm: CellStore = this.wasm): boolean {
+  private sync_relationships(model: DataModel | undefined): boolean {
     const has_formulas = Boolean(model?.measures?.length || model?.calculatedColumns?.length);
     if (has_formulas && !isEngineFamilyLoaded("dax")) requestEngineFamily("dax");
-    if (!isEngineFamilyLoaded("pivot")) {
-      if (dataModelHasMembers(model)) requestEngineFamily("pivot");
+    const missing = (["pivot", "objects"] as const).filter(
+      (family) => !isEngineFamilyLoaded(family),
+    );
+    if (missing.length > 0) {
+      if (dataModelHasMembers(model)) for (const family of missing) requestEngineFamily(family);
       return true;
     }
     const date_keys = this.date_key_columns(model?.relationships ?? []);
-    const records = modelRecords(model, date_keys);
-    if (!wasm.setRelationships(records.strings, records.inactive)) return false;
-    this.sent_date_keys = dateKeyLines(date_keys);
-    return true;
+    return this.slop_data_model.send(this.wasm, model, date_keys);
   }
 
   /**
@@ -1312,9 +1312,7 @@ export class StoreDataEngine {
       const table = findTable(this.workbook.sheets, relationship.to.table);
       return table !== undefined && rangesIntersect(table.range, range);
     });
-    if (!touched) return;
-    if (dateKeyLines(this.date_key_columns(relationships)) === this.sent_date_keys) return;
-    this.sync_relationships(this.workbook.dataModel);
+    if (touched) this.sync_relationships(this.workbook.dataModel);
   }
 
   /**
@@ -1962,7 +1960,8 @@ export class StoreDataEngine {
    * family loads.
    */
   getRelationshipStatus(id: string): RelationshipStatus {
-    return this.relationship_status(this.wasm.relationshipStatus(id));
+    const relationship = findRelationship(this.workbook.dataModel, id);
+    return relationship ? this.getRelationshipKeyStatus(relationship) : { status: "unavailable" };
   }
 
   /**
@@ -1970,14 +1969,7 @@ export class StoreDataEngine {
    * cell values; `unavailable` until the engine's pivot family loads.
    */
   getRelationshipKeyStatus(relationship: TableRelationship): RelationshipStatus {
-    const { from, to } = relationship;
-    return this.relationship_status(
-      this.wasm.relationshipKeyStatus(from.table, from.column, to.table, to.column),
-    );
-  }
-
-  private relationship_status(record: Uint32Array): RelationshipStatus {
-    const status = relationshipStatusOf(record);
+    const status = slop_relationship_status(this.wasm, relationship);
     if (status) return status;
     // A panel asks before any commit would; its arrival sends a change event.
     if (!isEngineFamilyLoaded("pivot")) requestEngineFamily("pivot");
@@ -2372,7 +2364,8 @@ export class StoreDataEngine {
    * so its arrival sends them first.
    */
   recalculateFamilies(mask: number): void {
-    if ((mask & (1 << FAMILY_BITS.pivot)) !== 0) this.sendWaitingPivots();
+    const model_families = (1 << FAMILY_BITS.pivot) | (1 << FAMILY_BITS.objects);
+    if ((mask & model_families) !== 0) this.sendWaitingPivots();
     this.validation_reads_cache?.invalidate();
     this.wasm.recalculateFamilies(mask);
     if (this.chart_recalculation_tracked)
@@ -5845,9 +5838,6 @@ export class StoreDataEngine {
       // that call them. The registry switches to the replacement only in
       // commit, so an aborted release leaves it on the live store.
       this.hostFunctions?.restore(replacement);
-      if (!this.sync_relationships(this.workbook.dataModel, replacement)) {
-        throw new Error("Sheetwrite: the replacement engine refused the relationships");
-      }
       for (const sheet of this.workbook.sheets) {
         if (computesPivots(sheet)) this.sync_pivots(sheet, replacement);
       }

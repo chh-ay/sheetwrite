@@ -1,4 +1,4 @@
-use super::date_shift::code_shows_date;
+use super::code_shows_date;
 
 #[test]
 fn tells_dates_from_times_and_numbers() {

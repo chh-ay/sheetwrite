@@ -1,79 +1,25 @@
-//! Core admits a relationship's structure (tables, no cycle); the engine checks the key values,
-//! which change with the cells.
+//! The data model of the document, and which row a relationship leads to. The document says which
+//! relationships there can be; here the values of their keys are checked, which change with the
+//! cells.
+
+use sheetwrite_document::{
+    CalculatedColumn, DateTable, Measure, ModelColumn, ObjectChanges, ObjectScope, ObjectType,
+    OnDemandObject, Relationship, StoredColumnType, StyleId,
+};
 
 use super::CellStore;
 use crate::cells::payload_str_id;
-use crate::convert::u32_from_usize;
+use crate::convert::usize_from_u32;
 use crate::data_model::{KeyCell, KeyIndex, KeyProblem, KEY_ERROR, NO_MATCH};
+use crate::eval::number_format::shows_date;
 use crate::eval::settled_cell_value;
+use crate::families::{is_resident, Module};
 use crate::sheet_handle::SheetHandle;
 use crate::tables::{Table, TableColumn};
-use crate::types::{string_from_pool_ref, KIND_STRING};
-
-/// Twin of `MAX_RELATIONSHIPS` in `packages/core/src/data-model.ts`.
-const MAX_RELATIONSHIPS: usize = 1_024;
-const RELATIONSHIP_STRIDE: usize = 5;
-
-/// Twins of `RELATIONSHIP_STATUS` in `packages/core/src/store/data-engine.ts`.
-const STATUS_OK: u32 = 0;
-const STATUS_MISSING_TABLE: u32 = 1;
-const STATUS_MISSING_COLUMN: u32 = 2;
-const STATUS_ONE_SIDE_TYPE: u32 = 3;
-const STATUS_MANY_SIDE_TYPE: u32 = 4;
-const STATUS_DUPLICATE_KEY: u32 = 5;
-/// An empty slot of a status record.
-const NO_ROW: u32 = u32::MAX;
-
-/// The table and column are named by stable IDs.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct ColumnRef {
-    pub(crate) table: String,
-    pub(crate) column: String,
-}
-
-/// The `to.table` of a calculated column's record. A table ID is never a lone NUL; twin of
-/// `CALCULATED_COLUMN_RECORD` in `packages/core/src/store/data-engine.ts`.
-pub(crate) const CALCULATED_COLUMN: &str = "\u{0}";
-
-/// The `to.table` of a date column's record. A table ID is never a lone
-/// control character; twin of `DATE_COLUMN_RECORD` in
-/// `packages/core/src/store/data-engine.ts`.
-pub(crate) const DATE_COLUMN: &str = "\u{1}";
-
-/// `from` is the many side, `to` the one side. The same payload carries measures, whose `to.table`
-/// is empty, calculated columns ([`CALCULATED_COLUMN`]: `from.table` is the home table,
-/// `from.column` the formula and `to.column` the name) and date columns ([`DATE_COLUMN`]: `from` is
-/// a date table's date column, whose filters replace every filter on its table).
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Relationship {
-    pub(crate) id: String,
-    pub(crate) from: ColumnRef,
-    pub(crate) to: ColumnRef,
-    /// An inactive one filters only with `USERELATIONSHIP`.
-    pub(crate) active: bool,
-}
-
-impl Relationship {
-    pub(crate) const fn is_measure(&self) -> bool {
-        self.to.table.is_empty()
-    }
-
-    pub(crate) fn is_calculated_column(&self) -> bool {
-        self.to.table == CALCULATED_COLUMN
-    }
-
-    pub(crate) fn is_date_column(&self) -> bool {
-        self.to.table == DATE_COLUMN
-    }
-
-    /// A measure, a calculated column or a date column is not one.
-    pub(crate) fn is_link(&self) -> bool {
-        !self.is_measure() && !self.is_calculated_column() && !self.is_date_column()
-    }
-}
+use crate::types::{string_from_pool_ref, Value, KIND_STRING};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum RelationshipError {
+pub enum RelationshipError {
     MissingTable,
     MissingColumn,
     Keys(KeyProblem),
@@ -130,126 +76,133 @@ impl KeyColumn {
 }
 
 impl CellStore {
-    pub fn set_relationships(&mut self, strings: Vec<String>, inactive: Vec<u32>) -> bool {
-        if !strings.len().is_multiple_of(RELATIONSHIP_STRIDE)
-            || strings.len().div_euclid(RELATIONSHIP_STRIDE) > MAX_RELATIONSHIPS
-        {
-            return false;
-        }
-
-        let mut parts = strings.into_iter();
-        let mut relationships = Vec::with_capacity(parts.len().div_euclid(RELATIONSHIP_STRIDE));
-        while let (Some(id), Some(from_table), Some(from_column), Some(to_table), Some(to_column)) = (
-            parts.next(),
-            parts.next(),
-            parts.next(),
-            parts.next(),
-            parts.next(),
-        ) {
-            relationships.push(Relationship {
-                id,
-                from: ColumnRef {
-                    table: from_table,
-                    column: from_column,
-                },
-                to: ColumnRef {
-                    table: to_table,
-                    column: to_column,
-                },
-                active: !inactive.contains(&u32_from_usize(relationships.len())),
-            });
-        }
-        self.relationships = (!relationships.is_empty()).then(|| Box::new(relationships));
-        // Only model pivots read relationships, so formulas stay clean.
-        if self.invalidate_model_pivots() {
-            self.settle_pivots();
-        }
-        true
+    pub(crate) fn relationships(&self) -> impl Iterator<Item = &Relationship> {
+        self.model_objects(ObjectType::Relationship, |object| match object {
+            OnDemandObject::Relationship(relationship) => Some(relationship),
+            _ => None,
+        })
     }
 
-    pub fn relationship_status(&self, id: &str) -> Vec<u32> {
-        // Only the pivot family fills the relationships.
-        if self.relationships.is_none() {
-            return Vec::new();
-        }
-        self.relationship_status_family(id)
+    pub(crate) fn measures(&self) -> impl Iterator<Item = &Measure> {
+        self.model_objects(ObjectType::Measure, |object| match object {
+            OnDemandObject::Measure(measure) => Some(measure),
+            _ => None,
+        })
     }
 
-    pub fn relationship_key_status(
-        &self,
-        from_table: String,
-        from_column: String,
-        to_table: String,
-        to_column: String,
-    ) -> Vec<u32> {
-        if !crate::families::is_resident(crate::families::Module::Pivot) {
-            return Vec::new();
-        }
-        self.relationship_key_status_family(from_table, from_column, to_table, to_column)
+    /// In the order in which people see them.
+    pub(crate) fn calculated_columns(&self) -> Vec<&CalculatedColumn> {
+        let columns = self.model_objects(ObjectType::CalculatedColumn, |object| match object {
+            OnDemandObject::CalculatedColumn(column) => Some(column),
+            _ => None,
+        });
+        let mut in_order: Vec<_> = columns.collect();
+        in_order.sort_by_key(|column| column.position);
+        in_order
     }
-}
 
-impl CellStore {
-    #[inline(never)]
-    fn relationship_status_family(&self, id: &str) -> Vec<u32> {
-        let Some(relationship) = self.relationships.as_deref().and_then(|relationships| {
-            relationships
-                .iter()
-                .find(|candidate| candidate.is_link() && candidate.id == id)
-        }) else {
-            return Vec::new();
+    /// A filter on one of these replaces every other filter on its table: the columns that somebody
+    /// marked, and as in Excel each primary key that shows dates.
+    pub(crate) fn date_columns(&self) -> Vec<ModelColumn> {
+        let marked = self.model_objects(ObjectType::DateTable, |object| match object {
+            OnDemandObject::DateTable(table) => Some(table),
+            _ => None,
+        });
+        let marked = marked.map(|DateTable { id, column_id }| ModelColumn {
+            table_id: id.clone(),
+            column_id: column_id.clone(),
+        });
+        let keys = self.relationships().map(|found| &found.primary_key);
+        let dates = keys.filter(|key| self.key_column(key).is_ok_and(|key| self.is_of_dates(key)));
+        marked.chain(dates.cloned()).collect()
+    }
+
+    fn model_objects<'s, T: 's>(
+        &'s self,
+        object_type: ObjectType,
+        pick: fn(&'s OnDemandObject) -> Option<&'s T>,
+    ) -> impl Iterator<Item = &'s T> {
+        let objects = self.document().objects();
+        objects
+            .iter(&ObjectScope::Workbook, object_type)
+            .filter_map(move |object| pick(object.on_demand()?))
+    }
+
+    /// Has the pivots over the data model calculated again if the model is another one, given what
+    /// `undo` says of it.
+    pub(super) fn model_has_changed(&mut self, undo: &ObjectChanges) {
+        let is_of_model = |object_type| {
+            matches!(
+                object_type,
+                ObjectType::Relationship
+                    | ObjectType::Measure
+                    | ObjectType::CalculatedColumn
+                    | ObjectType::DateTable
+            )
         };
-        self.status_record(relationship).to_vec()
+        if undo.iter().any(|(key, _)| is_of_model(key.object_type)) {
+            self.invalidate_model_pivots();
+        }
+    }
+
+    /// Whether every filled cell shows a date, and there is one. A text or a plain number ends the
+    /// search, so only a column of dates is read whole.
+    fn is_of_dates(&self, key: KeyColumn) -> bool {
+        let (sheet, first_row, column) = match key {
+            KeyColumn::Cells {
+                sheet,
+                first_row,
+                column,
+                ..
+            } => (sheet, first_row, column),
+            KeyColumn::Stored { table, column, .. } => {
+                let stored = &self.stored_table_list()[table].columns[usize_from_u32(column)];
+                return stored.rows.column_type() == StoredColumnType::Date;
+            }
+        };
+
+        let mut has_date = false;
+        for row in 0..key.rows() {
+            match self.key_value(key, row) {
+                Value::Blank => {}
+                Value::Number(_) if self.cell_shows_date(sheet, first_row + row, column) => {
+                    has_date = true;
+                }
+                _ => return false,
+            }
+        }
+        has_date
+    }
+
+    fn cell_shows_date(&self, sheet: SheetHandle, row: u32, column: u32) -> bool {
+        let cells = &self.sheets[sheet].cells;
+        let index = cells.index(usize_from_u32(row), usize_from_u32(column));
+        let style = self.styles.get(StyleId::from_number(cells.style_at(index)));
+        let format = style.and_then(|style| style.number_format.as_ref());
+        format.is_some_and(shows_date)
+    }
+
+    /// Checks the keys as the cells are now, also of a relationship that isn't in the model yet.
+    /// Gives how many foreign keys lead to no row. `None` while the code for it isn't loaded.
+    #[must_use]
+    pub fn check_relationship(
+        &self,
+        relationship: &Relationship,
+    ) -> Option<Result<usize, RelationshipError>> {
+        is_resident(Module::Pivot).then(|| self.check_relationship_family(relationship))
     }
 
     #[inline(never)]
-    fn relationship_key_status_family(
+    fn check_relationship_family(
         &self,
-        from_table: String,
-        from_column: String,
-        to_table: String,
-        to_column: String,
-    ) -> Vec<u32> {
-        let relationship = Relationship {
-            id: String::new(),
-            from: ColumnRef {
-                table: from_table,
-                column: from_column,
-            },
-            to: ColumnRef {
-                table: to_table,
-                column: to_column,
-            },
-            active: true,
-        };
-        self.status_record(&relationship).to_vec()
-    }
-}
-
-impl CellStore {
-    /// Returns `[code, firstRow, secondRow, unmatched]`.
-    fn status_record(&self, relationship: &Relationship) -> [u32; 4] {
-        match self.relationship_rows(relationship) {
-            Ok(RelationshipRows { rows: map, .. }) => {
-                // Error keys match no row, so they count as unmatched.
-                let unmatched = map
-                    .iter()
-                    .filter(|&&target| target == NO_MATCH || target == KEY_ERROR)
-                    .count();
-                [STATUS_OK, NO_ROW, NO_ROW, unmatched as u32]
-            }
-            Err(RelationshipError::MissingTable) => [STATUS_MISSING_TABLE, NO_ROW, NO_ROW, 0],
-            Err(RelationshipError::MissingColumn) => [STATUS_MISSING_COLUMN, NO_ROW, NO_ROW, 0],
-            Err(RelationshipError::Keys(KeyProblem::OneSideType { row })) => {
-                [STATUS_ONE_SIDE_TYPE, row, NO_ROW, 0]
-            }
-            Err(RelationshipError::Keys(KeyProblem::ManySideType { row })) => {
-                [STATUS_MANY_SIDE_TYPE, row, NO_ROW, 0]
-            }
-            Err(RelationshipError::Keys(KeyProblem::DuplicateKey { first, second })) => {
-                [STATUS_DUPLICATE_KEY, first, second, 0]
-            }
-        }
+        relationship: &Relationship,
+    ) -> Result<usize, RelationshipError> {
+        let RelationshipRows { rows, .. } = self.relationship_rows(relationship)?;
+        // An error as a key leads to no row either.
+        let unmatched = rows
+            .iter()
+            .filter(|row| matches!(**row, NO_MATCH | KEY_ERROR));
+        Ok(unmatched.count())
     }
 
     /// Tables are kept by slot, so this scans.
@@ -259,15 +212,15 @@ impl CellStore {
     }
 
     /// Looks in the workbook tables, then in the stored ones.
-    pub(crate) fn key_column(&self, column: &ColumnRef) -> Result<KeyColumn, RelationshipError> {
-        if let Some(table) = self.table_by_id(&column.table) {
-            return KeyColumn::of(table, &column.column);
+    pub(crate) fn key_column(&self, column: &ModelColumn) -> Result<KeyColumn, RelationshipError> {
+        if let Some(table) = self.table_by_id(column.table_id.as_str()) {
+            return KeyColumn::of(table, column.column_id.as_str());
         }
         let (index, table) = self
-            .stored_table(&column.table)
+            .stored_table(column.table_id.as_str())
             .ok_or(RelationshipError::MissingTable)?;
         let (position, _) = table
-            .column_by_id(&column.column)
+            .column_by_id(column.column_id.as_str())
             .ok_or(RelationshipError::MissingColumn)?;
         Ok(KeyColumn::Stored {
             table: index,
@@ -276,7 +229,7 @@ impl CellStore {
         })
     }
 
-    pub(super) fn key_value(&self, column: KeyColumn, row: u32) -> crate::types::Value {
+    pub(super) fn key_value(&self, column: KeyColumn, row: u32) -> Value {
         match column {
             KeyColumn::Cells {
                 sheet,
@@ -298,7 +251,7 @@ impl CellStore {
                 .stored_table_list()
                 .get(table)
                 .and_then(|found| found.columns.get(position as usize))
-                .map_or(crate::types::Value::Blank, |found| found.value(row)),
+                .map_or(Value::Blank, |found| found.value(row)),
         }
     }
 
@@ -335,8 +288,8 @@ impl CellStore {
         &self,
         relationship: &Relationship,
     ) -> Result<RelationshipRows, RelationshipError> {
-        let one = self.key_column(&relationship.to)?;
-        let many = self.key_column(&relationship.from)?;
+        let one = self.key_column(&relationship.primary_key)?;
+        let many = self.key_column(&relationship.foreign_key)?;
         let keyed = KeyIndex::build(
             one.rows(),
             |row| self.key_cell(one, row),
@@ -348,23 +301,5 @@ impl CellStore {
             rows: keyed.many_rows,
             from: many,
         })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn malformed_payloads_change_nothing_and_an_empty_one_frees_the_model() {
-        let mut store = CellStore::new();
-        let relationship = ["r", "orders", "customer", "customers", "id"];
-        assert!(store.set_relationships(relationship.map(String::from).to_vec(), Vec::new()));
-
-        assert!(!store.set_relationships(vec!["r".into(), "orders".into()], Vec::new()));
-        assert!(store.relationships.is_some());
-
-        assert!(store.set_relationships(Vec::new(), Vec::new()));
-        assert!(store.relationships.is_none());
     }
 }

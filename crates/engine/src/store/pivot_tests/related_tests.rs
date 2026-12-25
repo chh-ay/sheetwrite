@@ -2,6 +2,7 @@
 //! checked against a lookup-flattened range of the same rows.
 
 use super::*;
+use crate::store::dax_measure_tests::TestModel;
 
 /// A lookup-flattened range and model pivot over the same generated orders.
 /// The oracle joins by a linear scan, independent of the engine's index.
@@ -118,26 +119,10 @@ impl RelatedFixture {
     /// Relates orders to customers by customer id, and customers to regions
     /// by region id.
     fn relate_tables(&mut self) {
-        assert!(
-            self.store.set_relationships(
-                [
-                    "r1",
-                    "orders",
-                    "customer",
-                    "customers",
-                    "id",
-                    "r2",
-                    "customers",
-                    "region",
-                    "regions",
-                    "id"
-                ]
-                .map(String::from)
-                .to_vec(),
-                Vec::new(),
-            ),
-            "the relationships install"
-        );
+        let model = TestModel::default()
+            .relate("r1", ["orders", "customer"], ["customers", "id"])
+            .relate("r2", ["customers", "region"], ["regions", "id"]);
+        model.install(&mut self.store);
     }
 
     fn flatten(&mut self) {
@@ -311,7 +296,7 @@ fn related_pivot_key_failures_recover_and_missing_relationships_show_ref() {
     fixture.store.recompute_changed();
     fixture.assert_equal();
 
-    assert!(fixture.store.set_relationships(Vec::new(), Vec::new()));
+    TestModel::default().install(&mut fixture.store);
     let ref_error = FormulaError::Ref.slot() as u32 + 1;
     assert_eq!(
         fixture.store.pivot_status(fixture.model_output)[0],

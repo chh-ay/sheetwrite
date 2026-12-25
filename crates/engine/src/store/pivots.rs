@@ -8,12 +8,12 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
+use sheetwrite_document::ModelColumn;
 
 use super::measures::MeasureValue;
 use super::model_layout::LaidOutPivot;
 use super::model_source::ModelSource;
 use super::pivot_output::{attempt_cut, OutputPlacement};
-use super::relationships::ColumnRef;
 use super::CellStore;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::eval::{calculated_slot, settled_cell_value};
@@ -136,7 +136,7 @@ pub(super) enum SourceRef {
     Table(String),
     Model {
         table: String,
-        fields: Vec<ColumnRef>,
+        fields: Vec<ModelColumn>,
     },
     Invalid,
 }
@@ -266,10 +266,10 @@ impl Pivot {
             SourceRef::Table(id) => id.capacity(),
             SourceRef::Model { table, fields } => {
                 table.capacity()
-                    + fields.capacity() * size_of::<ColumnRef>()
+                    + fields.capacity() * size_of::<ModelColumn>()
                     + fields
                         .iter()
-                        .map(|field| field.table.capacity() + field.column.capacity())
+                        .map(|field| field.table_id.as_str().len() + field.column_id.as_str().len())
                         .sum::<usize>()
             }
             SourceRef::Range { .. } | SourceRef::Invalid => 0,

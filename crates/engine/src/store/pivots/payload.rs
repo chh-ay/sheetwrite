@@ -1,5 +1,7 @@
 //! Each reader answers `None` for a malformed payload.
 
+use sheetwrite_document::{ColumnId, ObjectId};
+
 use super::*;
 use crate::pivot::Form;
 
@@ -311,9 +313,10 @@ impl Payload<'_> {
 
                 let mut fields = Vec::with_capacity(count);
                 for _ in 0..count {
-                    let table = self.text()?;
-                    let column = self.text()?;
-                    fields.push(ColumnRef { table, column });
+                    fields.push(ModelColumn {
+                        table_id: ObjectId::new(&self.text()?)?,
+                        column_id: ColumnId::new(&self.text()?)?,
+                    });
                 }
                 Some(SourceRef::Model { table, fields })
             }

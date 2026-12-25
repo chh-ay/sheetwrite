@@ -5,6 +5,7 @@
 use super::pivot_tests::{ModelSource, PivotPayload};
 use super::*;
 use crate::eval::settled_cell_value;
+use crate::store::dax_measure_tests::TestModel;
 use crate::types::Value;
 
 const ROWS: usize = 72;
@@ -187,27 +188,15 @@ impl MeasureFixture {
         write_amount(&mut self.store, sheet, cell_row, AMOUNT, &amount);
     }
 
-    /// Sends measures `m0`, `m1`, … in the `setRelationships` measure record
-    /// layout: `[id, homeTable, formula, "", name]`.
+    /// The measures `m0`, `m1`, … are the only definitions of the model.
     fn set_measures(&mut self, formulas: &[&str]) {
         self.measures = formulas.len();
-        let strings = formulas
-            .iter()
-            .enumerate()
-            .flat_map(|(index, formula)| {
-                [
-                    format!("m{index}"),
-                    "orders".into(),
-                    (*formula).into(),
-                    String::new(),
-                    format!("Measure {index}"),
-                ]
-            })
-            .collect();
-        assert!(
-            self.store.set_relationships(strings, Vec::new()),
-            "the relationships install"
-        );
+        let mut model = TestModel::default();
+        for (index, formula) in formulas.iter().enumerate() {
+            let (id, name) = (format!("m{index}"), format!("Measure {index}"));
+            model = model.measure(&id, "orders", &name, formula);
+        }
+        model.install(&mut self.store);
     }
 
     /// Model pivot over `orders` with every measure as a value field.
