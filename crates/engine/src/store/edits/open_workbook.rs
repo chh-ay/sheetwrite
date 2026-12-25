@@ -7,7 +7,7 @@ use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::{
     AllowedChange, BlockSize, CalculatedCells, CellBlock, ChangeRefusal, DocumentObject,
     EditableWorkbook, EditedSheet, EditedWorkbook, FinishedEdit, Formula, FormulaReference,
-    FormulaReferences, FrozenPanes, LinkReaders, LockState, NewIds, ObjectId, ObjectKey,
+    FormulaReferences, FrozenPanes, LinkReaders, LockState, NewIds, NoTyping, ObjectId, ObjectKey,
     ObjectScope, ObjectType, Permissions, ProtectedRange, ProtectedWorkbook, RuleAnswer, RuleValue,
     SettingsChange, SheetArea, SheetId, Style, StyleRuns, Tabs, TriedCell, TypedCells, UndoList,
 };
@@ -306,8 +306,8 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         self.read(|store| store.first_content(area))
     }
 
-    fn typed_cells(&self, cells: &SheetArea, text: &str) -> Option<Vec<TypedCells>> {
-        Some(self.read_results(|store| store.typed_cells(cells, text, self.read_typing)))
+    fn typed_cells(&self, cells: &SheetArea, text: &str) -> Result<Vec<TypedCells>, NoTyping> {
+        self.read_results(|store| store.typed_cells(cells, text, self.read_typing))
     }
 
     fn styles_after(&self, cells: &SheetArea, change: Option<&Style>) -> Option<StyleRuns> {

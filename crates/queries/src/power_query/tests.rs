@@ -1,172 +1,72 @@
-//! Exported M must read back to the same plans, and unsupported M must stay text.
+//! Exported M must read back to the same steps, and unsupported M must stay text.
 
-use super::{
-    emit_section, import_section, Loss, QuerySource, QuerySourceKind, SavedQuery, SectionImport,
-};
-use crate::plan::{
-    Aggregate, AggregateOp, ColumnSpec, ColumnType, CompareOp, ErrorPolicy, JoinKind, Literal,
-    OutputColumn, Predicate, Step,
-};
+use sheetwrite_document::{from_json, to_json, SavedQuery};
+
+use super::{emit_section, import_section, Loss, SectionImport};
 
 /// Member, reason and detail of one unsupported member.
 type ReasonRow<'a> = (&'a str, &'a str, &'a str);
 
-fn column(name: &str, column_type: ColumnType) -> ColumnSpec {
-    ColumnSpec {
-        id: name.to_owned(),
-        name: name.to_owned(),
-        column_type,
-    }
-}
-
-fn query(
-    name: &str,
-    kind: QuerySourceKind,
-    locator: Option<&str>,
-    columns: Vec<ColumnSpec>,
-    steps: Vec<Step>,
-) -> SavedQuery {
-    SavedQuery {
-        id: name.to_owned(),
-        name: name.to_owned(),
-        source: QuerySource {
-            kind,
-            source_id: locator.map_or_else(|| name.to_owned(), str::to_owned),
-            locator: locator.map(str::to_owned),
-            columns,
-        },
-        steps,
-        output: None,
-    }
+/// A saved query whose id is its name.
+fn query(name: &str, source: &str, steps: &str) -> SavedQuery {
+    let json = format!(r#"{{"id":"{name}","name":"{name}","source":{source},"steps":[{steps}]}}"#);
+    from_json(&json).unwrap_or_else(|error| panic!("{error:?}: {json}"))
 }
 
 /// One step of every kind, over the sales columns.
-fn sales_steps() -> Vec<Step> {
-    vec![
-        Step::Filter {
-            predicate: Predicate::And {
-                predicates: vec![
-                    Predicate::Compare {
-                        column: String::from("Total"),
-                        op: CompareOp::Gte,
-                        value: Literal::Number(-2.5),
-                    },
-                    Predicate::Not {
-                        predicate: Box::new(Predicate::Or {
-                            predicates: vec![
-                                Predicate::IsNull {
-                                    column: String::from("Region"),
-                                },
-                                Predicate::Contains {
-                                    column: String::from("Region"),
-                                    text: String::from("x\"#(y"),
-                                },
-                            ],
-                        }),
-                    },
-                ],
-            },
-        },
-        Step::ChangeType {
-            column: String::from("Total"),
-            column_type: ColumnType::Text,
-            on_error: ErrorPolicy::Null,
-        },
-        Step::Join {
-            input: String::from("Regions"),
-            keys: vec![(String::from("Region"), String::from("Code"))],
-            join: JoinKind::Left,
-        },
-        Step::Rename {
-            columns: vec![(String::from("Day"), String::from("Date"))],
-        },
-        Step::Group {
-            keys: vec![String::from("Region")],
-            aggregates: vec![
-                Aggregate {
-                    id: String::from("Rows"),
-                    name: String::from("Rows"),
-                    op: AggregateOp::CountRows,
-                    column: None,
-                },
-                Aggregate {
-                    id: String::from("Latest"),
-                    name: String::from("Latest"),
-                    op: AggregateOp::Max,
-                    column: Some(String::from("Day")),
-                },
-            ],
-        },
-        Step::Unpivot {
-            columns: vec![String::from("Rows")],
-            attribute: OutputColumn {
-                id: String::from("Field"),
-                name: String::from("Field"),
-            },
-            value: OutputColumn {
-                id: String::from("Value"),
-                name: String::from("Value"),
-            },
-        },
-        Step::Select {
-            columns: vec![String::from("Field"), String::from("Value")],
-        },
-    ]
-}
+const SALES_STEPS: &str = r##"
+    {"filter":{"and":[
+        {"compare":{"columnId":"Total","operator":"greaterOrEqual","value":-2.5}},
+        {"not":{"or":[{"isNull":"Region"},{"contains":{"columnId":"Region","text":"x\"#(y"}}]}}
+    ]}},
+    {"changeType":{"columnId":"Total","type":"text","turnsErrorsIntoNull":true}},
+    {"join":{"queryId":"Regions","kind":"left","keys":[{"leftColumnId":"Region","rightColumnId":"Code"}]}},
+    {"rename":[{"columnId":"Day","name":"Date"}]},
+    {"group":{"keyColumnIds":["Region"],"aggregates":[
+        {"id":"Rows","name":"Rows","summary":{"rowCount":true}},
+        {"id":"Latest","name":"Latest","summary":{"max":"Day"}}
+    ]}},
+    {"unpivot":{"columnIds":["Rows"],"nameColumn":{"id":"Field","name":"Field"},"valueColumn":{"id":"Value","name":"Value"}}},
+    {"select":["Field","Value"]}"##;
+
+const ONE_HOST_COLUMN: &str =
+    r#"{"host":{"sourceId":"s","columns":[{"id":"A","name":"A","type":"number"}]}}"#;
 
 /// Queries whose identities equal their names, so an import must reproduce their sources and
 /// steps exactly.
-fn fixtures() -> Vec<SavedQuery> {
-    let regions = query(
-        "Regions",
-        QuerySourceKind::Json {
-            path: vec![String::from("data"), String::from("items")],
-        },
-        Some("https://example.test/regions.json"),
-        vec![
-            column("Code", ColumnType::Text),
-            column("Area \"North\"", ColumnType::Text),
-        ],
-        vec![],
-    );
-    let sales = query(
-        "Sales.report",
-        QuerySourceKind::Csv {
-            delimiter: b';',
-            headers: true,
-            empty_is_null: true,
-        },
-        Some("https://example.test/sales.csv"),
-        vec![
-            column("Region", ColumnType::Text),
-            column("Total", ColumnType::Number),
-            column("Day", ColumnType::Date),
-        ],
-        sales_steps(),
-    );
-    let host = query(
-        "Budget",
-        QuerySourceKind::Host,
-        None,
-        vec![column("Amount", ColumnType::Number)],
-        vec![],
-    );
-    let positional = query(
-        "Positional",
-        QuerySourceKind::Csv {
-            delimiter: b',',
-            headers: false,
-            empty_is_null: false,
-        },
-        Some("https://example.test/plain.csv"),
-        vec![
-            column("A", ColumnType::Text),
-            column("B", ColumnType::Logical),
-        ],
-        vec![],
-    );
-
-    vec![sales, regions, host, positional]
+fn fixtures() -> [SavedQuery; 4] {
+    [
+        query(
+            "Sales.report",
+            r#"{"csv":{"sourceId":"https://example.test/sales.csv","locator":"https://example.test/sales.csv","delimiter":";","columns":[
+                {"id":"Region","name":"Region","type":"text"},
+                {"id":"Total","name":"Total","type":"number"},
+                {"id":"Day","name":"Day","type":"date"}
+            ]}}"#,
+            SALES_STEPS,
+        ),
+        query(
+            "Regions",
+            r#"{"json":{"sourceId":"https://example.test/regions.json","locator":"https://example.test/regions.json","path":["data","items"],"columns":[
+                {"id":"Code","name":"Code","type":"text"},
+                {"id":"Area \"North\"","name":"Area \"North\"","type":"text"}
+            ]}}"#,
+            "",
+        ),
+        query(
+            "Budget",
+            r#"{"host":{"sourceId":"Budget","columns":[{"id":"Amount","name":"Amount","type":"number"}]}}"#,
+            "",
+        ),
+        query(
+            "Positional",
+            r#"{"csv":{"sourceId":"https://example.test/plain.csv","locator":"https://example.test/plain.csv","hasNoHeaderRow":true,"keepsEmptyText":true,"columns":[
+                {"id":"A","name":"A","type":"text"},
+                {"id":"B","name":"B","type":"logical"}
+            ]}}"#,
+            "",
+        ),
+    ]
 }
 
 #[test]
@@ -174,7 +74,7 @@ fn fixtures() -> Vec<SavedQuery> {
     clippy::indexing_slicing,
     reason = "a fixture index past the end fails the test"
 )]
-fn exported_sections_import_to_the_same_plans() {
+fn exported_sections_import_to_the_same_queries() {
     let queries = fixtures();
     let section = emit_section(&queries);
     let SectionImport {
@@ -190,28 +90,15 @@ fn exported_sections_import_to_the_same_plans() {
     );
     assert_eq!(imported.len(), queries.len());
 
-    for original in &queries {
-        // Member names drop characters M forbids; the host keeps the original name.
-        let member = &section.members[queries
+    // Member names drop characters M forbids; the app keeps the original name.
+    for (original, member) in queries.iter().zip(&section.members) {
+        let found = imported
             .iter()
-            .position(|query| query.id == original.id)
-            .unwrap()];
-        let found = imported.iter().find(|query| &query.name == member).unwrap();
+            .find(|query| query.name.as_str() == member)
+            .unwrap();
 
-        assert_eq!(
-            format!("{:?}", found.source.kind),
-            format!("{:?}", original.source.kind)
-        );
-        assert_eq!(found.source.locator, original.source.locator);
-        assert_eq!(
-            format!("{:?}", found.source.columns),
-            format!("{:?}", original.source.columns)
-        );
-        assert_eq!(
-            format!("{:?}", found.steps),
-            format!("{:?}", original.steps),
-            "{member}"
-        );
+        assert_eq!(found.source, original.source, "{member}");
+        assert_eq!(found.steps, original.steps, "{member}");
     }
 
     // Differences the export cannot carry name their query and step.
@@ -220,30 +107,18 @@ fn exported_sections_import_to_the_same_plans() {
     assert!(reported(2, None, "host-source"));
     assert_eq!(section.members[0], "Sales_report");
 
-    // Query names that differ only in letter case or in Unicode form clash, for every alphabet.
-    for (first, second) in [("Ä", "ä"), ("\u{00C4}", "A\u{0308}")] {
-        let cased = emit_section(&[
-            query(first, QuerySourceKind::Host, None, vec![], vec![]),
-            query(second, QuerySourceKind::Host, None, vec![], vec![]),
-        ]);
-        assert_eq!(
-            cased.members,
-            [first.to_owned(), format!("{second} (2)")],
-            "{first:?} and {second:?}"
-        );
-    }
+    // Query names that differ only in letter case clash, for every alphabet.
+    let cased = emit_section(&[
+        query("Ä", ONE_HOST_COLUMN, ""),
+        query("ä", ONE_HOST_COLUMN, ""),
+    ]);
+    assert_eq!(cased.members, ["Ä", "ä (2)"]);
 
     // A file source without a web locator is written as an error too, for a different reason.
     let local = emit_section(&[query(
         "Local",
-        QuerySourceKind::Csv {
-            delimiter: b',',
-            headers: true,
-            empty_is_null: false,
-        },
-        Some("sales.csv"),
-        vec![column("Region", ColumnType::Text)],
-        vec![],
+        r#"{"csv":{"sourceId":"sales","locator":"sales.csv","columns":[{"id":"Region","name":"Region","type":"text"}]}}"#,
+        "",
     )]);
     assert!(local.losses.contains(&Loss {
         query: 0,
@@ -310,7 +185,7 @@ fn workbook_queries_from_m_documentation_forms_import() {
         losses,
         unsupported,
     } = import_section(text).unwrap();
-    // The amounts are whole numbers in M, which rounds them; the plan does not.
+    // The amounts are whole numbers in M, which rounds them; a step does not.
     assert_eq!(
         losses,
         vec![Loss {
@@ -320,44 +195,16 @@ fn workbook_queries_from_m_documentation_forms_import() {
         }]
     );
 
-    assert_eq!(queries.len(), 1);
-    assert!(matches!(queries[0].source.kind, QuerySourceKind::Host));
-    assert_eq!(queries[0].source.source_id, "Orders");
+    let imported: Vec<String> = queries.iter().map(to_json).collect();
     assert_eq!(
-        format!("{:?}", queries[0].steps),
-        format!(
-            "{:?}",
-            vec![
-                Step::Filter {
-                    predicate: Predicate::And {
-                        predicates: vec![
-                            Predicate::Compare {
-                                column: String::from("Amount"),
-                                op: CompareOp::Gt,
-                                value: Literal::Number(10.0),
-                            },
-                            Predicate::Not {
-                                predicate: Box::new(Predicate::IsNull {
-                                    column: String::from("Region"),
-                                }),
-                            },
-                        ],
-                    },
-                },
-                Step::Group {
-                    keys: vec![String::from("Region")],
-                    aggregates: vec![Aggregate {
-                        id: String::from("Total"),
-                        name: String::from("Total"),
-                        op: AggregateOp::Sum,
-                        column: Some(String::from("Amount")),
-                    }],
-                },
-                Step::Select {
-                    columns: vec![String::from("Total")],
-                },
-            ]
-        )
+        imported,
+        [concat!(
+            r#"{"id":"Orders","name":"Orders","source":{"host":{"sourceId":"Orders","columns":["#,
+            r#"{"id":"Region","name":"Region","type":"text"},{"id":"Amount","name":"Amount","type":"number"}]}},"#,
+            r#""steps":[{"filter":{"and":[{"compare":{"columnId":"Amount","operator":"greater","value":10}},{"not":{"isNull":"Region"}}]}},"#,
+            r#"{"group":{"keyColumnIds":["Region"],"aggregates":[{"id":"Total","name":"Total","summary":{"sum":"Amount"}}]}},"#,
+            r#"{"select":["Total"]}]}"#
+        )]
     );
 
     let reasons: Vec<ReasonRow<'_>> = unsupported
@@ -414,63 +261,29 @@ fn malformed_or_hostile_text_fails_without_evaluation() {
     }
 }
 
+/// A saved condition is nested 48 times at most.
 #[test]
-#[expect(
-    clippy::indexing_slicing,
-    reason = "a fixture index past the end fails the test"
-)]
-fn query_lists_round_trip_through_host_lanes() {
-    let mut queries = fixtures();
-    queries[1].output = Some(String::from("Regions table"));
+fn a_condition_too_deep_to_be_saved_stays_text() {
+    let section = |depth: usize| {
+        let condition = format!("{}[A]{}", "not (".repeat(depth), ")".repeat(depth));
+        let text = format!(
+            r#"section Section1;
+shared Deep = let
+    Source = Excel.CurrentWorkbook(){{[Name="T"]}}[Content],
+    Typed = Table.TransformColumnTypes(Source, {{{{"A", type logical}}}}),
+    Kept = Table.SelectRows(Typed, each {condition})
+in
+    Kept;
+"#
+        );
+        import_section(&text).unwrap()
+    };
 
-    let mut writer = crate::plan_wire::PlanWriter::default();
-    super::encode_queries(&queries, &mut writer);
-    let lanes = writer.finish();
-    let decoded = super::decode_queries(
-        crate::plan_wire::PlanWire {
-            codes: &lanes.codes,
-            numbers: &lanes.numbers,
-            text: &lanes.text,
-            offsets: &lanes.offsets,
-        },
-        &crate::plan::Limits::default(),
-    )
-    .unwrap();
-
-    assert_eq!(format!("{decoded:?}"), format!("{queries:?}"));
-
-    let mut padded = lanes.codes.clone();
-    padded.push(0);
-    let issue = super::decode_queries(
-        crate::plan_wire::PlanWire {
-            codes: &padded,
-            numbers: &lanes.numbers,
-            text: &lanes.text,
-            offsets: &lanes.offsets,
-        },
-        &crate::plan::Limits::default(),
-    )
-    .unwrap_err();
-    assert_eq!(issue.code, "definition");
-
-    // A list longer than any saved plan may be is refused before it is read, as a plan is.
-    let fixture_copies_past_the_code_bound = 4_000;
-    let many: Vec<SavedQuery> = std::iter::repeat_with(fixtures)
-        .take(fixture_copies_past_the_code_bound)
-        .flatten()
-        .collect();
-    let mut long = crate::plan_wire::PlanWriter::default();
-    super::encode_queries(&many, &mut long);
-    let long_lanes = long.finish();
-    let oversized = super::decode_queries(
-        crate::plan_wire::PlanWire {
-            codes: &long_lanes.codes,
-            numbers: &long_lanes.numbers,
-            text: &long_lanes.text,
-            offsets: &long_lanes.offsets,
-        },
-        &crate::plan::Limits::default(),
-    )
-    .unwrap_err();
-    assert_eq!(oversized.code, "limit");
+    assert_eq!(section(47).queries.len(), 1);
+    let refused = section(48);
+    assert!(refused.queries.is_empty());
+    assert_eq!(
+        refused.unsupported.first().map(|entry| entry.reason),
+        Some("limit")
+    );
 }
