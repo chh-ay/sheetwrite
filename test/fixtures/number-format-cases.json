@@ -2172,7 +2172,12 @@
     [45000.123, "aaaa", "Wednesday", "the day's name"],
     [0.999999, "A/P", "A", ""],
     [10000000000000000, "[h]", "240000000000000000", "a count longer than 15 digits"],
-    [0.08333333333333333, "?/8 0", "1/8 20", "places behind a written denominator: the 8 stands for its first digit"],
+    [
+      0.08333333333333333,
+      "?/8 0",
+      "1/8 20",
+      "places behind a written denominator: the 8 stands for its first digit"
+    ],
     [12.34, "?/16 00", "617/16 00", ""],
     [0.5, "?/8 ?", "1/8  ", ""],
     [45000.123, "[h].00 h", "1080002.20 492", "behind the fraction of a second"],
