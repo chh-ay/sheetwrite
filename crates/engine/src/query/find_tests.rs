@@ -185,7 +185,7 @@ fn cell_by_cell(
         .iter()
         .filter(|&&column| usize_from_u32(column) < data.cells.n_cols())
     {
-        let base = usize_from_u32(column) * data.cells.row_count();
+        let base = data.cells.column_start(usize_from_u32(column));
         for row in 0..data.cells.row_count() {
             let cell = FilterCell {
                 data,

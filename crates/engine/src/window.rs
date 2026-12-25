@@ -753,7 +753,7 @@ fn visit_column_cells(
     while start < end {
         let run = sheet.cells.run(start, end);
         run.visit_paged(|cell_index, resolved| {
-            visit(cell_index - column * sheet.cells.row_count(), resolved);
+            visit(cell_index - sheet.cells.column_start(column), resolved);
         });
         start = run.end;
     }

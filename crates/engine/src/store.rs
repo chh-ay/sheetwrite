@@ -681,7 +681,7 @@ impl CellStore {
                 continue;
             }
 
-            let base = column * data.cells.row_count();
+            let base = data.cells.column_start(column);
             let loaded = (r0..=r1).filter(|&row| data.cells.is_loaded(row, column));
             ids.extend(loaded.map(|row| data.cells.style_at(base + row)));
         }

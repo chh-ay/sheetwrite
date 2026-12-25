@@ -4,7 +4,8 @@
 use super::CellStorage;
 
 struct ReplacedResult {
-    index: usize,
+    /// The column before the row, as the cells lie.
+    place: (usize, usize),
     shown: Option<(u8, u64)>,
 }
 
@@ -40,8 +41,12 @@ impl CellStorage {
         }
 
         let shown = self.calculated_cell_at(index);
+        let (row, column) = self.coordinates(index);
         if let Some(results) = &mut self.replaced_results {
-            results.noted.push(ReplacedResult { index, shown });
+            results.noted.push(ReplacedResult {
+                place: (column, row),
+                shown,
+            });
         }
     }
 
@@ -79,9 +84,11 @@ impl CellStorage {
         }
         // Only the oldest result of a cell belongs there. A later one can be of a
         // spill that covered the cell for a while, and would replace its source.
-        results.noted.sort_by_key(|result| result.index);
-        results.noted.dedup_by_key(|result| result.index);
-        for ReplacedResult { index, shown } in results.noted {
+        results.noted.sort_by_key(|result| result.place);
+        results.noted.dedup_by_key(|result| result.place);
+        for ReplacedResult { place, shown } in results.noted {
+            let (column, row) = place;
+            let index = self.index(row, column);
             match shown {
                 Some((kind, payload)) => {
                     let is_set = self.set_derived(index, kind, payload);

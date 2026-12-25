@@ -31,9 +31,9 @@ impl CellStore {
         // scans stride by `row_count`.
         let occupied = |scan_position: usize| {
             let index = if vertical {
-                column * data.cells.row_count() + scan_position
+                data.cells.column_start(column) + scan_position
             } else {
-                scan_position * data.cells.row_count() + row
+                data.cells.index(row, scan_position)
             };
 
             data.cells.kind_at(index) != KIND_EMPTY
@@ -73,7 +73,7 @@ impl CellStore {
                 data_row < data.cells.row_count()
                     && data
                         .cells
-                        .kind_at(column * data.cells.row_count() + data_row)
+                        .kind_at(data.cells.column_start(column) + data_row)
                         != KIND_EMPTY
             })
         };

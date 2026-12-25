@@ -314,7 +314,8 @@ pub(crate) struct StorageRange {
     pub(super) first: usize,
     pub(super) rows: usize,
     pub(super) columns: usize,
-    pub(super) row_count: usize,
+    /// From a slot to the one beside it in the next column.
+    pub(super) column_step: usize,
 }
 
 impl StorageRange {
@@ -322,8 +323,8 @@ impl StorageRange {
     const fn entries(&self, part: ListPart) -> (usize, usize, usize) {
         let (step, count) = match part {
             ListPart::FirstColumn => (1, self.rows),
-            ListPart::FirstRow => (self.row_count, self.columns),
-            ListPart::Whole if self.rows == 1 => (self.row_count, self.columns),
+            ListPart::FirstRow => (self.column_step, self.columns),
+            ListPart::Whole if self.rows == 1 => (self.column_step, self.columns),
             ListPart::Whole => (1, self.rows * self.columns),
         };
         (self.first, step, count)
@@ -424,7 +425,7 @@ impl LookupArg {
         match self {
             Self::Storage { range, .. } => {
                 let cells = &store.sheets[range.sheet].cells;
-                let index = range.first + column * range.row_count + row;
+                let index = range.first + column * range.column_step + row;
                 let (kind, payload) = match cells.dense_sources() {
                     Some(sources) => {
                         let RawCells { kinds, payloads } = sources.raw();
@@ -1069,7 +1070,7 @@ impl CellStore {
             first: data.cells.index(row_start, col_start),
             rows,
             columns,
-            row_count: data.cells.row_count(),
+            column_step: data.cells.column_start(1),
         }))
     }
 }
@@ -1119,7 +1120,7 @@ impl CellStore {
             first: cells.index(row_start, col_start),
             rows,
             columns,
-            row_count: cells.row_count(),
+            column_step: cells.column_start(1),
         }))
     }
 }

@@ -379,7 +379,7 @@ pub(super) fn filter_column(
     rows: Option<Vec<u32>>,
 ) -> Vec<u32> {
     let row_count = data.cells.row_count();
-    let base = column * row_count;
+    let base = data.cells.column_start(column);
     let cell = |row: usize| FilterCell {
         data,
         store,
