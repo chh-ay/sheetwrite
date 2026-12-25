@@ -2,8 +2,13 @@
 //! holds, as columns read them, and model pivots and measures over one
 //! related to a workbook table.
 
+use std::rc::Rc;
+
+use sheetwrite_document::{PackedColumn, PackedValues, StoredColumnType};
+
 use super::dax_measure_tests::{install_table, settled};
 use super::pivots::tests::{ModelSource, PivotPayload};
+use super::stored_tables::{StoredColumn, StoredTable};
 use super::CellStore;
 use crate::convert::usize_from_u32;
 use crate::types::Value;
@@ -12,96 +17,34 @@ use crate::types::Value;
 const CALCULATED_COLUMN_QUERY: u32 = 3;
 /// `pivotQuery`'s question for a model field's distinct values.
 const FIELD_ITEMS_QUERY: u32 = 4;
-/// `kind` of a number column and of a true/false column.
-const NUMBER: u8 = 0;
-const BOOLEAN: u8 = 1;
-
-/// Each kind of column reads Excel's data identifiers as its values: text
-/// by identifier, Excel's value encoding `(id + base) / magnitude`, and
-/// true/false stored as 0 and 1; identifier 2 is blank.
-#[test]
-fn a_stored_column_reads_excel_identifiers_as_its_values() {
-    let mut store = CellStore::new();
-    let columns = vec!["a".into(), "b".into(), "c".into()];
-    assert!(
-        store.set_stored_table("t".into(), "T".into(), 4, columns),
-        "the table installs"
+/// Five sales: a region by its number, where 2 is blank, and units.
+fn sales(units: Vec<i32>) -> StoredTable {
+    let names = ["East", "West", "North"].map(Rc::from);
+    let regions = PackedColumn::new(
+        StoredColumnType::Text,
+        vec![3, 4, 3, 5, 2],
+        PackedValues::Texts(Box::new(names)),
     );
-    let texts =
-        store.set_stored_text_column("t", 0, vec![3, 2, 4, 3], "EastWest".into(), vec![4, 8]);
-    assert!(texts, "the text column installs");
-    let encoded =
-        store.set_stored_arithmetic_column("t", 1, NUMBER, vec![4, 2, 137, 3], -2.0, 100.0);
-    assert!(encoded, "the value-encoded column installs");
-    let flags = store.set_stored_number_column("t", 2, BOOLEAN, vec![3, 4, 2, 4], vec![0.0, 1.0]);
-    assert!(flags, "the true/false column installs");
-    let Some((_, table)) = store.stored_table("t") else {
-        panic!("the table is stored");
+    let scale = PackedValues::Scaled {
+        base: -2.0,
+        magnitude: 1.0,
     };
-    let read = |column: usize| -> Vec<Value> {
-        (0..4).map(|row| table.columns[column].value(row)).collect()
+    let column = |id: &str, rows: Option<PackedColumn>| StoredColumn {
+        id: id.into(),
+        rows: rows.expect("the rows fit their values"),
     };
-    assert_eq!(
-        read(0),
-        vec![
-            Value::text("East"),
-            Value::Blank,
-            Value::text("West"),
-            Value::text("East")
-        ]
-    );
-    assert_eq!(
-        read(1),
-        vec![
-            Value::Number(0.02),
-            Value::Blank,
-            Value::Number(1.35),
-            Value::Number(0.01)
-        ]
-    );
-    assert_eq!(
-        read(2),
-        vec![
-            Value::Bool(false),
-            Value::Bool(true),
-            Value::Blank,
-            Value::Bool(true)
-        ]
-    );
-}
-
-/// A column whose identifiers or texts do not fit its table is refused and
-/// leaves the column as it was.
-#[test]
-fn identifiers_that_do_not_fit_change_nothing() {
-    let mut store = CellStore::new();
-    assert!(
-        store.set_stored_table("t".into(), "T".into(), 2, vec!["a".into()]),
-        "the table installs"
-    );
-    let refused = [
-        (
-            "t",
-            0,
-            vec![3, 5],
-            vec![1, 2],
-            "an identifier past the texts",
-        ),
-        ("t", 0, vec![3], vec![1, 2], "fewer identifiers than rows"),
-        ("t", 0, vec![3, 3], vec![1, 3], "a text past the end"),
-        ("u", 0, vec![3, 3], vec![1, 2], "an unknown table"),
-        ("t", 1, vec![3, 3], vec![1, 2], "an unknown column"),
-    ];
-    for (table, column, ids, ends, case) in refused {
-        assert!(
-            !store.set_stored_text_column(table, column, ids, "ab".into(), ends),
-            "{case} is refused"
-        );
+    StoredTable {
+        id: "Sales".into(),
+        name: "Sales".into(),
+        rows: 5,
+        columns: vec![
+            column("Region", regions),
+            column(
+                "Units",
+                PackedColumn::new(StoredColumnType::WholeNumber, units, scale),
+            ),
+        ],
     }
-    let Some((_, table)) = store.stored_table("t") else {
-        panic!("the table is stored");
-    };
-    assert_eq!(table.columns[0].value(0), Value::Blank);
 }
 
 /// Stored sales (region, units) related to the workbook table of regions
@@ -120,22 +63,7 @@ fn install(formula: &str) -> (CellStore, u32) {
         store.set_string(regions, row + 1, 0, region, 0);
         store.set_string(regions, row + 1, 1, manager, 0);
     }
-    let columns = vec!["Region".into(), "Units".into()];
-    assert!(
-        store.set_stored_table("Sales".into(), "Sales".into(), 5, columns),
-        "the sales install"
-    );
-    let regions_column = store.set_stored_text_column(
-        "Sales",
-        0,
-        vec![3, 4, 3, 5, 2],
-        "EastWestNorth".into(),
-        vec![4, 8, 13],
-    );
-    assert!(regions_column, "the region column installs");
-    let units =
-        store.set_stored_arithmetic_column("Sales", 1, NUMBER, vec![4, 5, 6, 7, 8], -2.0, 1.0);
-    assert!(units, "the units column installs");
+    store.add_stored_table(sales(vec![4, 5, 6, 7, 8]));
     let model = [
         "r1", "Sales", "Region", "Regions", "Region", "m0", "Sales", formula, "", "Measure",
     ];
@@ -260,10 +188,9 @@ fn a_model_field_lists_its_column_distinct_values() {
 }
 
 #[test]
-fn a_replaced_stored_column_rebuilds_the_pivot() {
+fn a_replaced_stored_table_rebuilds_the_pivot() {
     let (mut store, output) = install("=SUM(Sales[Units])");
-    let replaced = store.set_stored_arithmetic_column("Sales", 1, NUMBER, vec![3; 5], 0.0, 1.0);
-    assert!(replaced, "the new units install");
+    store.add_stored_table(sales(vec![5; 5]));
     store.recompute_changed();
     assert_eq!(
         output_grid(&store, output).last().cloned(),

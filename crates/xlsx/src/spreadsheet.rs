@@ -100,16 +100,10 @@ fn read_run(xml: &mut XmlReader<impl Input>, target: &mut String) -> Result<()> 
     }
 }
 
+/// Resolves Excel's own escapes such as `_x000D_` too.
 pub(crate) fn read_text(xml: &mut XmlReader<impl Input>, target: &mut String) -> Result<()> {
     let start = target.len();
-    loop {
-        match xml.next_token()? {
-            Token::Text(text) => target.push_str(&text.decode()),
-            Token::Start(_) => xml.skip_element()?,
-            Token::End | Token::Finish => {
-                decode_escapes(target, start);
-                return Ok(());
-            }
-        }
-    }
+    xml.read_text(target)?;
+    decode_escapes(target, start);
+    Ok(())
 }

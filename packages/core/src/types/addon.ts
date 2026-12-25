@@ -7,7 +7,6 @@ import type { Grid } from "./grid.js";
 import type { QueryCommands } from "./query.js";
 import type { ChartRendererFactory, ChartViewProviderFactory } from "./store.js";
 import type {
-  XlsxModelStoreReader,
   XlsxTableExportBackend,
   XlsxTableImportBackend,
   XlsxWorkbookBackend,
@@ -29,8 +28,6 @@ export interface SheetwriteXlsxParts {
   readonly tableImport?: XlsxTableImportBackend;
   /** Writes one table. */
   readonly tableExport?: XlsxTableExportBackend;
-  /** Reads the rows of the tables only Excel's data model holds. */
-  readonly modelStore?: XlsxModelStoreReader;
 }
 
 /**

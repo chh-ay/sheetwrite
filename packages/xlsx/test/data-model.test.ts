@@ -2,7 +2,6 @@ import { beforeAll, expect, it } from "bun:test";
 
 import {
   type Style,
-  type DecodedStoredColumn,
   fromXlsxWorkbook,
   initSheetwrite,
   SheetwriteStore,
@@ -15,14 +14,13 @@ import {
   type WorkbookSnapshot,
   type WorkbookTable,
 } from "@sheetwrite/core";
-import { shownFormat } from "@sheetwrite/core/codec";
+import { type ExcelModelColumn, OpenExcelModel, shownFormat } from "@sheetwrite/core/codec";
 import { unzipSync } from "fflate";
 
 import { sheetwriteWorkbookBackend, xlsxAddon } from "../src/index.js";
-import { readBackupFile } from "../src/model/backup-read.js";
 import { writeModelBackup } from "../src/model/container.js";
 import { cryptKeyBytes, decryptDataSourceText } from "../src/model/data-source-cipher.js";
-import { decodeStoredTables, readStoredTables } from "../src/model/stored-table-read.js";
+import { modelFile } from "./model-rules.js";
 import { packageProblems } from "./raw-opc.js";
 import {
   book,
@@ -689,11 +687,7 @@ it("names the relationship to a column called ID `ID_`, as Excel does", async ()
   const saved = await toXlsxWorkbook(authored({ relationships: [orders_to_customers] }));
   const item_data = unzipSync(saved)["xl/model/item.data"];
   if (!item_data) throw new Error("the export wrote no data model");
-  const customers = readBackupFile(
-    item_data,
-    (path) => /\\Customers\.\d+\.dim\.xml$/u.test(path),
-    1 << 24,
-  );
+  const customers = modelFile(item_data, (path) => /\\Customers\.\d+\.dim\.xml$/u.test(path));
   if (!customers) throw new Error("the data model has no Customers dimension");
   const relationships = [
     ...new TextDecoder()
@@ -773,11 +767,7 @@ it("writes a date table as Excel's model keeps one, and reads the mark back from
   expect(warnings).toEqual([]);
   const item_data = unzipSync(saved)["xl/model/item.data"];
   if (!item_data) throw new Error("the export wrote no data model");
-  const customers = readBackupFile(
-    item_data,
-    (path) => /\\Customers\.\d+\.dim\.xml$/u.test(path),
-    1 << 24,
-  );
+  const customers = modelFile(item_data, (path) => /\\Customers\.\d+\.dim\.xml$/u.test(path));
   const xml = new TextDecoder().decode(customers);
   expect(xml).toContain("<MiningModelID/><Type>Time</Type>");
   expect(xml).toMatch(/<Attribute><Name>ID<\/Name>[\s\S]*?<Type>Date<\/Type>/u);
@@ -834,13 +824,13 @@ it("writes a calculated column as Excel's model keeps one, and reads it back fro
   const item_data = unzipSync(saved)["xl/model/item.data"];
   if (!item_data) throw new Error("the export wrote no data model");
   const orders = new TextDecoder().decode(
-    readBackupFile(item_data, (path) => /\\Orders\.\d+\.dim\.xml$/u.test(path), 1 << 24),
+    modelFile(item_data, (path) => /\\Orders\.\d+\.dim\.xml$/u.test(path)),
   );
   expect(orders).toMatch(
     /<Attribute><Name>Double<\/Name>[\s\S]*?<ddl200:InferredDatatype>BigInt<\/ddl200:InferredDatatype><KeyColumns><KeyColumn><DataType>Empty<\/DataType>[\s\S]*?<Source xsi:type="ddl200_200:ExpressionBinding"><Expression>\[Amount\]\*2<\/Expression><\/Source><\/KeyColumn>/u,
   );
   const table_store = new TextDecoder().decode(
-    readBackupFile(item_data, (path) => path.endsWith("\\Orders.0.tbl.xml"), 1 << 24),
+    modelFile(item_data, (path) => path.endsWith("\\Orders.0.tbl.xml")),
   );
   expect(table_store).toContain(
     '<XMObject class="XMRawColumn" name="Double" ProviderVersion="1"><Properties><Settings xsi:type="xsd:long">3073</Settings>',
@@ -859,11 +849,7 @@ it("writes a calculated column as Excel's model keeps one, and reads it back fro
   const store = SheetwriteStore.fromSnapshot(authored(data_model));
   const from_store = unzipSync(await toXlsxWorkbook(store))["xl/model/item.data"];
   if (!from_store) throw new Error("the store's export wrote no data model");
-  const dictionary = readBackupFile(
-    from_store,
-    (path) => path.endsWith("\\0.Orders.Double.dictionary"),
-    1 << 24,
-  );
+  const dictionary = modelFile(from_store, (path) => path.endsWith("\\0.Orders.Double.dictionary"));
   expect(dictionary?.length).toBeGreaterThan(0);
   store.dispose();
 
@@ -892,7 +878,7 @@ it("writes a hierarchy as Excel's model keeps one, and reads it back from it", a
   const item_data = unzipSync(saved)["xl/model/item.data"];
   if (!item_data) throw new Error("the export wrote no data model");
   const text = (pattern: RegExp) =>
-    new TextDecoder().decode(readBackupFile(item_data, (path) => pattern.test(path), 1 << 24));
+    new TextDecoder().decode(modelFile(item_data, (path) => pattern.test(path)));
   expect(text(/\\Customers\.\d+\.dim\.xml$/u)).toMatch(
     /<Hierarchies><Hierarchy><Name>Geography<\/Name>[\s\S]*?<Levels><Level><Name>Region<\/Name>[\s\S]*?<SourceAttributeID>Region<\/SourceAttributeID>[\s\S]*?<SourceAttributeID>ID<\/SourceAttributeID>/u,
   );
@@ -904,10 +890,8 @@ it("writes a hierarchy as Excel's model keeps one, and reads it back from it", a
   );
   // East and West, then customer 1 under East and customer 2 under West: each stored over its Min.
   const column = (name: string): number[] => {
-    const file = readBackupFile(
-      item_data,
-      (path) => path.endsWith(`\\0.U$Customers$Geography.${name}.0.idf`),
-      1 << 24,
+    const file = modelFile(item_data, (path) =>
+      path.endsWith(`\\0.U$Customers$Geography.${name}.0.idf`),
     );
     if (file === undefined) throw new Error(`no ${name} file`);
     return [...new Int32Array(file.slice(8).buffer).subarray(0, 4)];
@@ -984,11 +968,11 @@ it("loads the table a saved query fills into the model through the query, as Exc
   const data_source_of = (bytes: Uint8Array): { id: string; text: string | undefined } => {
     const item_data = unzipSync(bytes)["xl/model/item.data"];
     if (!item_data) throw new Error("the export wrote no data model");
-    const key_file = readBackupFile(item_data, (path) => path.endsWith("CryptKey.bin"), 1 << 20);
+    const key_file = modelFile(item_data, (path) => path.endsWith("CryptKey.bin"));
     const key = key_file && cryptKeyBytes(key_file);
     if (!key) throw new Error("the model has no key");
     const definition = new TextDecoder().decode(
-      readBackupFile(item_data, (path) => path.endsWith(".ds.xml"), 1 << 20),
+      modelFile(item_data, (path) => path.endsWith(".ds.xml")),
     );
     const encrypted = /<ConnectionString>([^<]*)<\/ConnectionString>/u.exec(definition)?.[1];
     return {
@@ -1343,18 +1327,19 @@ it("reads a table only Excel's model holds as a read-only table that model pivot
   expect(connections).toContain('name="Query - Orders"');
   // No worksheet table is filled from it.
   expect(connections).not.toContain("ModelConnection_Orders");
-  const rows_of = (bytes: Uint8Array, id: string) => {
+  const rows_of = async (bytes: Uint8Array, id: string) => {
     const part = unzipSync(bytes)["xl/model/item.data"];
     if (!part) throw new Error("no data model part");
-    const [table] = readStoredTables(part, [{ id, name: "Orders" }], 1 << 24);
-    if (!table) throw new Error("no Orders table store");
-    const [decoded] = decodeStoredTables(part, [table], 1 << 24);
-    return table.columns.map((column, index) => {
-      const read = decoded?.columns[index];
-      return [column.name, Array.from(read?.ids ?? [], (data_id) => stored_value(read, data_id))];
-    });
+    const opened = await OpenExcelModel.open(part);
+    const names = opened.table(id).columns.map((column) => column.name);
+    const columns = opened.columns(id, names);
+    opened.dispose();
+    return columns.map((column, index) => [
+      names[index],
+      Array.from(column.ids, (data_id) => stored_value(column, data_id)),
+    ]);
   };
-  expect(rows_of(written, "Orders")).toEqual(rows_of(model_only, orders.source.table));
+  expect(await rows_of(written, "Orders")).toEqual(await rows_of(model_only, orders.source.table));
   const again = await sheetwriteWorkbookBackend.fromXlsxWorkbook(written, {
     powerQuery: orders_codec,
   });
@@ -1387,10 +1372,8 @@ it("reads a table only Excel's model holds as a read-only table that model pivot
 });
 
 /** The value of data identifier `id` of a stored column; `null` for the blank. */
-function stored_value(column: DecodedStoredColumn | undefined, id: number): string | number | null {
-  const values = column?.values;
-  if (values === undefined || id < 3) return null;
-  if (values.encoding === "arithmetic") return (id + values.base) / values.magnitude;
-  if (values.encoding === "numbers") return values.numbers[id - 3] ?? null;
-  return values.text.slice(values.ends[id - 4] ?? 0, values.ends[id - 3]);
+function stored_value({ values }: ExcelModelColumn, id: number): string | number | null {
+  if (id < 3) return null;
+  if (values.encoding === "scaled") return (id + values.base) / values.magnitude;
+  return (values.encoding === "numbers" ? values.numbers : values.texts)[id - 3] ?? null;
 }
