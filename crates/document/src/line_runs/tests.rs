@@ -276,7 +276,7 @@ fn widths_that_no_column_has_any_more_take_no_memory() {
         assert!(!undo.is_empty(), "{step}");
     }
 
-    assert!(runs.values.listed.len() <= super::SWEEP_AT_LEAST);
+    assert!(runs.values.listed.count() <= super::SWEEP_AT_LEAST);
     assert_eq!(runs.get(2), Some(&wide(125.0)));
     assert_eq!(runs.get(9), Some(&wide(7.0)));
 }

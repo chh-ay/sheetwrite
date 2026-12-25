@@ -1,10 +1,11 @@
 use std::ops::Range;
 
 use rustc_hash::FxHashMap;
-use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
+use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Axis, LineShift, Lines, Runs};
 
-use crate::record::{to_json, write_list_with, Fields, Input, ObjectWriter, Record};
+use crate::numbered_values::NumberedValues;
+use crate::record::{write_list_with, Fields, Input, ObjectWriter, Record};
 
 /// Something that rows have, or columns. Most lines have the default.
 pub trait LineValue: Clone + Default + PartialEq + Record {
@@ -38,13 +39,10 @@ pub struct LineRuns<T> {
     values: Values<T>,
 }
 
-/// The values that lines have. Equal ones have one number, so neighbours that are
-/// alike join into one run.
+/// The values that lines have.
 #[derive(Clone, Debug)]
 struct Values<T> {
-    listed: Vec<T>,
-    /// By a value's text: equal values are written alike.
-    numbers: FxHashMap<Box<str>, u32>,
+    listed: NumberedValues<T>,
     /// With this many, those that no line has any more are dropped.
     sweep_at: usize,
 }
@@ -62,8 +60,7 @@ struct Run<T> {
 impl<T> Default for Values<T> {
     fn default() -> Self {
         Self {
-            listed: Vec::new(),
-            numbers: FxHashMap::default(),
+            listed: NumberedValues::default(),
             sweep_at: SWEEP_AT_LEAST,
         }
     }
@@ -72,25 +69,17 @@ impl<T> Default for Values<T> {
 impl<T> Values<T> {
     /// `None` for 0, the default.
     fn get(&self, number: u32) -> Option<&T> {
-        self.listed.get(usize_from_u32(number).checked_sub(1)?)
+        self.listed.get(number)
     }
 }
 
 impl<T: LineValue> Values<T> {
     fn number_of(&mut self, value: T) -> u32 {
         if value == T::default() {
-            return 0;
+            0
+        } else {
+            self.listed.number_of(value)
         }
-
-        let text = to_json(&value);
-        if let Some(known) = self.numbers.get(text.as_str()) {
-            return *known;
-        }
-
-        self.listed.push(value);
-        let number = u32_from_usize(self.listed.len());
-        self.numbers.insert(text.into(), number);
-        number
     }
 
     /// The same runs with numbers from `self`, for the converted values of `other`.
@@ -294,13 +283,13 @@ impl<T: LineValue> LineRuns<T> {
 
     /// Costs all runs, but only after as many new values as there were in use.
     fn drop_unused_values(&mut self) {
-        if self.values.listed.len() < self.values.sweep_at {
+        if self.values.listed.count() < self.values.sweep_at {
             return;
         }
 
         let mut used = Values::default();
         self.numbers = used.numbers_for(&self.numbers, &self.values, T::clone);
-        used.sweep_at = SWEEP_AT_LEAST.max(2 * used.listed.len());
+        used.sweep_at = SWEEP_AT_LEAST.max(2 * used.listed.count());
         self.values = used;
     }
 }

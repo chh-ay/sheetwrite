@@ -6,7 +6,7 @@ use crate::address::A1Reference;
 use crate::edits::allowed_change::AllowedChange;
 use crate::edits::edit::SheetSettingsUpdate;
 use crate::edits::plan::Planner;
-use crate::edits::target::{sheet_of, Refusal};
+use crate::edits::target::{sheet_called, sheet_of, Refusal};
 use crate::edits::workbook::EditedSheet;
 use crate::frozen_panes::{FrozenColumnCount, FrozenPanes, FrozenRowCount};
 use crate::line_runs::LineRuns;
@@ -21,7 +21,7 @@ impl Planner<'_> {
         patch: RowPatch,
     ) -> Result<(), Refusal> {
         let sheet = sheet_of(self.workbook, address)?;
-        let change = SettingsChange::Rows(LineRuns::alike(whole_rows(address)?, patch));
+        let change = SettingsChange::Rows(LineRuns::alike(rows_named_by(address)?, patch));
 
         let is_there = !self.add_settings(&sheet, change);
         self.report_unchanged(address, is_there);
@@ -33,10 +33,7 @@ impl Planner<'_> {
         sheet_name: &str,
         settings: SheetSettingsUpdate,
     ) -> Result<(), Refusal> {
-        let sheet = self.workbook.sheet(sheet_name).ok_or_else(|| {
-            let message = format!("There is no sheet called {sheet_name}.");
-            Problem::new(ProblemCode::SheetNotFound, message)
-        })?;
+        let sheet = sheet_called(self.workbook, sheet_name)?;
         let now = self.workbook.frozen_panes(&sheet.sheet_id);
         let frozen = FrozenPanes {
             rows: settings
@@ -69,7 +66,7 @@ impl Planner<'_> {
     }
 }
 
-fn whole_rows(address: &A1Reference) -> Result<Vec<Lines>, Refusal> {
+fn rows_named_by(address: &A1Reference) -> Result<Vec<Lines>, Refusal> {
     let rows = address.areas().iter().map(|area| {
         let is_whole = area.lines(Axis::Column).is_whole_sheet();
         is_whole.then(|| area.lines(Axis::Row))

@@ -34,6 +34,7 @@ mod merge;
 mod moved_cells;
 mod named_view;
 mod note;
+mod numbered_values;
 mod object;
 mod object_type;
 mod objects;

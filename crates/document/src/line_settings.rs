@@ -3,7 +3,7 @@ use sheetwrite_base::Axis;
 use crate::line_runs::{LineSettings, LineValue};
 use crate::record::{choice, decimal_number, record, whole_number};
 use crate::record::{Fields, Input, ObjectWriter, Record};
-use crate::style::Style;
+use crate::style::{Style, POINTS_PER_PIXEL};
 
 decimal_number! {
     HeightInPoints, 0.0..=409.5
@@ -16,7 +16,7 @@ decimal_number! {
 
 impl From<HeightInPixels> for HeightInPoints {
     fn from(height: HeightInPixels) -> Self {
-        Self(height.get() * 0.75)
+        Self(height.get() * POINTS_PER_PIXEL)
     }
 }
 
