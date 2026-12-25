@@ -106,26 +106,23 @@
 
 /* ---- Docs placements (art/docs-pictures.ts) ------------------------------- */
 /* A diagram in the reading column, after the heading of the section it
-   explains. The drawing's own dotted ground is its one frame. */
+   explains. */
 .sw-art-figure {
   margin: var(--sw-space-6) 0;
 }
 
 /* ---- Blueprint figures (art/blueprint.tsx) ----------------------------------- */
-/* Each drawing sits on its own dotted canvas inside the figure frame, on docs
-   pages and showcases; the note or caption sits under the canvas, on the
-   frame, in body text. Boxes on the surface colour, their text centred;
-   connectors by kind. Names and labels use the body face, which every page
+/* Each drawing sits on the page as a merged cell does: square, on the sheet's
+   surface, inside its lines. The note or caption sits under it in body text.
+   Boxes on the surface colour, their text centred; connectors by kind. Names and labels use the body face, which every page
    preloads; only code lines use the mono face. Every label carries a halo in
-   the canvas colour, so it reads over the dots and the lines. */
+   the canvas colour, so it reads over the lines. */
 .sw-art-diagram__canvas {
-  border-radius: var(--sw-radius);
-  background:
-    radial-gradient(circle at 1px 1px, var(--sw-border) 1px, transparent 1.5px) 0 0 / 16px 16px,
-    var(--sw-surface-0);
+  border: var(--sw-hairline) solid var(--sw-border);
+  background: var(--sw-surface-1);
 }
 .sw-blueprint {
-  --bp-canvas: var(--sw-surface-0);
+  --bp-canvas: var(--sw-surface-1);
   display: block;
   width: 100%;
   height: auto;
@@ -193,12 +190,12 @@
 .sw-blueprint .bp-edge[data-kind="side"] {
   stroke: var(--sw-fg-muted);
 }
-/* Labels: strong ink on a halo in the canvas colour, never dim text on the dots. */
+/* Labels: strong ink on a halo in the canvas colour, never dim text. */
 .sw-blueprint .bp-edge__label {
   font: 600 11.5px var(--sw-font-body);
   fill: var(--sw-fg-strong);
   paint-order: stroke;
-  stroke: var(--bp-canvas, var(--sw-surface-0));
+  stroke: var(--bp-canvas);
   stroke-width: 5px;
   stroke-linejoin: round;
 }
@@ -250,12 +247,8 @@
   fill: var(--sw-danger-soft);
 }
 
-/* A card's blueprint picture (BlueprintCard): the card has no figure frame, so
-   the picture draws the canvas and its dots itself. */
+/* A card's blueprint picture (BlueprintCard): the card has no figure frame. */
 .sw-blueprint.sw-blueprint--card {
   overflow: hidden;
   background: var(--bp-canvas);
-}
-.sw-blueprint .bp-dot {
-  fill: var(--sw-border);
 }

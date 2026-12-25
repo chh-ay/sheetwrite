@@ -425,7 +425,7 @@ test("the ribbon fits again when its labels change width at the same width, as a
 }) => {
   // A dev server injects stylesheets after the first fit, and a web font can
   // arrive after it; neither changes the ribbon's width.
-  const width = 1_440;
+  const width = 1_760;
   await page.setViewportSize({ width, height: 900 });
   await page.goto("/showcases/spreadsheet/");
   await spreadsheetShowcaseReady(page);

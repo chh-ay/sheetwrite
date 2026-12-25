@@ -284,7 +284,8 @@ async function shoot_charts(
     await nextFrames(page);
     const shot = await fixed_copy(page, chart);
     await nextFrames(page);
-    await expect(shot).toHaveScreenshot(`${id}-${tag}.png`, {
+    // Soft, so that one run shows every picture that changed.
+    await expect.soft(shot).toHaveScreenshot(`${id}-${tag}.png`, {
       animations: "disabled",
       maxDiffPixelRatio: MAX_DIFF_PIXEL_RATIO,
     });

@@ -1,4 +1,4 @@
-// The blueprint figure kit: boxes on a dotted canvas joined by connectors
+// The blueprint figure kit: boxes on a canvas joined by connectors
 // whose ends come from the boxes' geometry, never from typed coordinates.
 // A figure is data: its boxes (nodes) and the connectors between them
 // (edges), in a wide and a narrow layout; art.css draws the blueprint style.
@@ -384,14 +384,7 @@ function Node(props: Readonly<{ node: BlueprintNode }>) {
   });
   return (
     <g class="bp-node" data-tone={props.node.tone ?? "plain"}>
-      <rect
-        class="bp-node__box"
-        height={round(h)}
-        rx={6}
-        width={round(w)}
-        x={round(x)}
-        y={round(y)}
-      />
+      <rect class="bp-node__box" height={round(h)} width={round(w)} x={round(x)} y={round(y)} />
       <For each={placed}>
         {({ row, middle }) =>
           row.kind === "sheet" ? (
@@ -718,7 +711,7 @@ const WIDE_FROM = [384, 448, 512, 576, 640, 704] as const;
 
 /**
  * A blueprint figure: the wide layout, and the narrow one art.css shows in
- * a figure narrower than the wide drawing, each on its dotted canvas, and a
+ * a figure narrower than the wide drawing, each on its canvas, and a
  * note under the canvas.
  */
 export function BlueprintDiagram(
@@ -767,19 +760,13 @@ export function BlueprintDiagram(
   );
 }
 
-/** The step of the dotted canvas a card picture draws itself, as the figure canvas's dots. */
-const DOT_STEP = 16;
-
 /**
- * A card's blueprint picture: boxes and connectors on the dotted canvas,
- * drawn in the picture, since a card has no figure frame. It is decorative:
- * the card's title and text say what it shows. The dots run past the frame,
- * so a card box of any shape is filled.
+ * A card's blueprint picture. It is decorative: the card's title and text say
+ * what it shows.
  */
 export function BlueprintCard(
   props: Readonly<{ layout: BlueprintLayout; class?: string }>,
 ): JSX.Element {
-  const dots = `bp-dots-${createUniqueId()}`;
   const { nodes, edges, frame } = place_layout(props.layout, SPACING.card.frame);
   return (
     <svg
@@ -789,16 +776,6 @@ export function BlueprintCard(
       preserveAspectRatio="xMidYMid meet"
       viewBox={`${frame.x} ${frame.y} ${frame.w} ${frame.h}`}
     >
-      <pattern height={DOT_STEP} id={dots} patternUnits="userSpaceOnUse" width={DOT_STEP}>
-        <circle class="bp-dot" cx={1} cy={1} r={1} />
-      </pattern>
-      <rect
-        fill={`url(#${dots})`}
-        height={round(frame.h * 5)}
-        width={round(frame.w * 5)}
-        x={round(frame.x - frame.w * 2)}
-        y={round(frame.y - frame.h * 2)}
-      />
       <For each={nodes}>{(node) => <Node node={node} />}</For>
       <For each={edges}>{({ edge, geometry }) => <Edge edge={edge} geometry={geometry} />}</For>
     </svg>
