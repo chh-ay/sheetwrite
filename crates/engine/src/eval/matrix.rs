@@ -600,6 +600,7 @@ impl CellStore {
         if let Ast::Structured(reference) = ast {
             return self.eval_range_matrix(reference.cells()?, pass, depth);
         }
+
         let Some(range) = range_from_ast(ast, self.name_scope(formula_sheet)) else {
             let matrix = match self.eval_dynamic_array(ast, formula_sheet, pass, depth + 1) {
                 Some(result) => result?,
@@ -612,6 +613,7 @@ impl CellStore {
             matrix.validate_copies(2)?;
             return Ok(matrix);
         };
+
         self.eval_range_matrix(range, pass, depth)
     }
 
