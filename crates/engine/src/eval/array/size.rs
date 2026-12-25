@@ -31,16 +31,16 @@ impl WrittenCount {
     }
 }
 
-/// The size of the `chosen` columns of an array. A column that isn't there is
-/// `#VALUE!` for any size.
-fn chosen_columns_bound(array: Extent, chosen: &[Ast]) -> SizeBound {
+/// The size of `count` columns of an array, which `chosen` name. A column that
+/// isn't there is `#VALUE!` for any size.
+fn chosen_columns_bound(array: Extent, chosen: &[Ast], count: usize) -> SizeBound {
     let is_there = |column: &Ast| {
         static_integer(Some(column))
             .and_then(|number| usize::try_from(number.unsigned_abs()).ok())
             .is_none_or(|number| number <= array.columns)
     };
     if chosen.iter().all(is_there) {
-        SizeBound::exactly(array.rows, chosen.len())
+        SizeBound::exactly(array.rows, count)
     } else {
         SizeBound::UNKNOWN
     }
@@ -80,6 +80,16 @@ fn sequence_bound(arguments: &[Ast]) -> SizeBound {
 }
 
 impl CellStore {
+    /// How many rows or columns the arguments after the first of CHOOSEROWS or
+    /// CHOOSECOLS name, when the formula tells it. A list counts with each entry;
+    /// one that may fail as a whole has a single entry then, so it tells nothing.
+    fn chosen_count(&self, chosen: &[Ast], sheet: SheetHandle) -> Option<usize> {
+        chosen
+            .iter()
+            .map(|argument| self.argument_bound(argument, sheet).certain())
+            .try_fold(0, |count: usize, list| count.checked_add(list?.cells()))
+    }
+
     /// `None` when the formula gives one value, which never depends on what a
     /// cell holds.
     pub(in crate::eval) fn spill_bound(&self, ast: &Ast, sheet: SheetHandle) -> Option<SizeBound> {
@@ -254,14 +264,18 @@ impl CellStore {
             Func::Take => self.cut_bound(Cut::Take, arguments, sheet),
             Func::Drop => self.cut_bound(Cut::Drop, arguments, sheet),
             // They can bring a source that is too large within the limit.
-            Func::ChooseRows => self
-                .argument_bound(source, sheet)
-                .or_unknown()
-                .and_then(|extent| SizeBound::exactly(arguments.len() - 1, extent.columns)),
-            Func::ChooseCols => self
-                .argument_bound(source, sheet)
-                .or_unknown()
-                .and_then(|extent| chosen_columns_bound(extent, &arguments[1..])),
+            Func::ChooseRows | Func::ChooseCols => {
+                let chosen = &arguments[1..];
+                let Some(count) = self.chosen_count(chosen, sheet) else {
+                    return SizeBound::UNKNOWN;
+                };
+
+                let array = self.argument_bound(source, sheet).or_unknown();
+                array.and_then(|extent| match func {
+                    Func::ChooseRows => SizeBound::exactly(count, extent.columns),
+                    _ => chosen_columns_bound(extent, chosen, count),
+                })
+            }
             Func::Sequence => sequence_bound(arguments),
             Func::Let => expand_let_ast(arguments).map_or(SizeBound::UNKNOWN, |expanded| {
                 self.argument_bound(&expanded.ast, sheet)
