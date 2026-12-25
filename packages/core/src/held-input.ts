@@ -8,6 +8,7 @@
 
 import type { OpenedCell } from "./cell-entry.js";
 import type { EditNavigate } from "./editor.js";
+import { isGridKey } from "./keymap.js";
 import type { CellValue } from "./types/cell.js";
 import type { CellAddress, Selection, SheetId } from "./types/coordinates.js";
 import type { NoticeOptions, ProgressTask } from "./types/notice.js";
@@ -28,6 +29,7 @@ export interface HeldPlace {
 
 interface HeldInputHost {
   readonly element: HTMLElement;
+  isEditing(): boolean;
   /** What the grid does for a key pressed on it. */
   actOnKey(key: KeyboardEvent): void;
   /** False if the cell isn't there any more. */
@@ -91,7 +93,6 @@ export class HeldInput {
   private is_closed = false;
   private last_place: HeldPlace | undefined;
   private started: PromiseWithResolvers<void> | undefined;
-  private is_sending = false;
   /** Where the person's focus was when the grid had started; what waits isn't meant for it. */
   private own_focus: Element | null = null;
   /** How often a click, a key or a sheet tab has moved the selection at once. */
@@ -100,7 +101,7 @@ export class HeldInput {
   constructor(private readonly host: HeldInputHost) {}
 
   get isWaiting(): boolean {
-    return !this.is_sending && (this.state !== "ready" || this.loads > 0);
+    return this.state !== "ready" || this.loads > 0;
   }
 
   /** An entry has its cell already, so later keys may overtake it, but not a key. */
@@ -126,10 +127,10 @@ export class HeldInput {
    * Whether a key pressed on the grid works now. Otherwise it waits, or it
    * stays the browser's, such as those that reload the page.
    */
-  receive(event: KeyboardEvent, shortcut: string | null, is_grid_key: boolean): boolean {
+  receive(event: KeyboardEvent, shortcut: string | null, has_keymap: boolean): boolean {
     // A key that waits already may open the cell editor, which takes more keys than the grid.
     const is_text = this.has_keys && (types_character(event) || EDITOR_KEY.test(event.key));
-    if (shortcut === null && !is_grid_key && !is_text) return false;
+    if (shortcut === null && !isGridKey(event, has_keymap) && !is_text) return false;
     // Another sheet shows at once, as by a click on its tab.
     if (this.isStarting && SHEET_KEY.test(shortcut ?? "")) return true;
     if (shortcut === null && this.works_now(event)) {
@@ -270,11 +271,14 @@ export class HeldInput {
     return focused === page.body ? null : focused;
   }
 
-  /** The key acts on the grid, or in what a step before it focused: the cell editor or a command's field. */
+  /** The key acts on the grid, or in a field that a step before it opened; never on a tab or a button. */
   private act(key: KeyboardEvent): boolean {
     this.clipboard = undefined;
     const target = this.focused();
-    if (!target || target === this.host.element || target === this.own_focus) {
+    const is_field = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
+    if (!is_field || target === this.own_focus) {
+      // An editor without a field, such as a list, would need a real key press.
+      if (this.host.isEditing()) return false;
       this.host.actOnKey(key);
       return true;
     }
@@ -291,11 +295,7 @@ export class HeldInput {
       shiftKey: key.shiftKey,
       altKey: key.altKey,
     });
-    this.is_sending = true;
     target.dispatchEvent(copy);
-    this.is_sending = false;
-    if (copy.defaultPrevented) return true;
-    const is_field = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
-    return !is_field || type_in_field(target, key);
+    return copy.defaultPrevented || type_in_field(target, key);
   }
 }

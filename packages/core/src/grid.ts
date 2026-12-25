@@ -1051,6 +1051,7 @@ export class GridImpl implements Grid {
     this.host = host;
     this.heldInput = new HeldInput({
       element: host,
+      isEditing: () => this.interactions.isEditing,
       actOnKey: (key) => this.interactions.actOnKey(key),
       enter: (cell) => this.interactions.enter(cell, "stay"),
       place: () => ({ sheet: this.active_sheet, selection: this.getSelection() }),

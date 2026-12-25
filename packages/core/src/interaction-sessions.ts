@@ -44,7 +44,7 @@ import {
   TAP_SLOP,
 } from "./grid-constants.js";
 import type { EnteredCell, HeldInput } from "./held-input.js";
-import { isGridKey, isMac, type Keymap } from "./keymap.js";
+import { isMac, type Keymap } from "./keymap.js";
 import { type LazyModule, lazyModule } from "./lazy-module.js";
 import { contextMenuModule, customEditorModule, validationEditorModule } from "./lazy-ui.js";
 import { listButtonRect } from "./overlay-painter.js";
@@ -2133,11 +2133,11 @@ export class InteractionSessions {
   }
 
   private readonly on_key_down = (e: KeyboardEvent): void => {
+    if (e.defaultPrevented && e.target !== this.deps.host) return; // A sheet tab has done it.
     if (this.deps.heldInput.isWaiting && !this.isEditing && !this.is_in_field(e)) {
       const keymap = this.deps.keymap();
-      const custom = keymap.hasCustom(e, this.focus_context()) ? "custom" : null;
-      const is_grid_key = isGridKey(e, this.deps.keyboard() !== false);
-      if (!this.deps.heldInput.receive(e, custom ?? keymap.action(e), is_grid_key)) return;
+      const shortcut = keymap.hasCustom(e, this.focus_context()) ? "custom" : keymap.action(e);
+      if (!this.deps.heldInput.receive(e, shortcut, this.deps.keyboard() !== false)) return;
     }
     this.actOnKey(e);
   };

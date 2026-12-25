@@ -249,10 +249,13 @@ describe("the sheet menu", () => {
       const tab = host.querySelector<HTMLElement>(`[role="tab"][data-sheet-id="${id}"]`);
       if (!tab) throw new Error(`expected the tab of ${id}`);
       tab.focus();
-      tab.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+      tab.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true }),
+      );
     };
     set("a", 0, { kind: "literal", value: 5 });
 
+    grid.setSelection({ kind: "cell", addr: { sheet: "a", row: 0, col: 0 } });
     remove("a");
     const dialog = await elementAdded(host, ".sheetwrite-dialog", HTMLDialogElement);
     expect(dialog.getAttribute("role")).toBe("alertdialog");
@@ -261,6 +264,8 @@ describe("the sheet menu", () => {
     );
     await answerDialog(host, "Cancel");
     expect(names()).toEqual(["Sales", "Costs", "Old", "Notes"]);
+    // The tab has done the key, so the cells don't get it too.
+    expect(grid.store.getCell({ sheet: "a", row: 0, col: 0 }).resolved).toBe(5);
 
     remove("a");
     await answerDialog(host, "Delete");

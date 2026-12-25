@@ -62,8 +62,10 @@ test("while a grid starts, changes of its sheets wait, and entries keep their ce
   await enter("70");
   await page.getByRole("tab", { name: "Costs" }).click();
   await enter("80");
-  // This key waits for the grid, although a tab has the focus by the time the grid is ready.
+  // The key is for the cells of Sales. On a tab, which has the focus later, it deletes a sheet.
+  await page.getByRole("tab", { name: "Sales" }).click();
   await page.keyboard.press("Delete");
+  await page.getByRole("tab", { name: "Costs" }).click();
   await page.getByRole("tab", { name: "Costs" }).focus();
   await expect(page.getByRole("button", { name: "Add sheet" })).toBeHidden();
   await canvas(page).click({ button: "right", position: { x: 260, y: 72 }, force: true });
@@ -80,6 +82,8 @@ test("while a grid starts, changes of its sheets wait, and entries keep their ce
   );
   expect(entered).toEqual([70, 80]);
   await expect(page.getByRole("tab", { name: "Costs" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab")).toHaveCount(2);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Add sheet" })).toBeVisible();
 });
 
