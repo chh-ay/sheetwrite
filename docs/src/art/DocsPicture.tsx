@@ -3,6 +3,8 @@
 // placements are in docs-pictures.ts.
 import type { JSX } from "solid-js";
 
+import { CellPicture } from "../cell/CellPicture.js";
+import { CELL_PICTURES } from "../cell/pictures.js";
 import { DOCS_CARD_ART, DOCS_DIAGRAMS } from "./docs-art.js";
 import { FEATURE_DIAGRAMS } from "./docs-feature-art.js";
 import { FORMULA_DIAGRAMS } from "./docs-formula-art.js";
@@ -30,10 +32,14 @@ export default function DocsPicture(
   props: Readonly<{ name?: string; card?: string }>,
 ): JSX.Element {
   if (props.card !== undefined) {
+    if (Object.hasOwn(CELL_PICTURES, props.card))
+      return <CellPicture name={props.card} class="sw-card__art" />;
     const Card = DOCS_CARD_ART[props.card];
     if (Card === undefined) throw new Error(`No docs card art named "${props.card}"`);
     return <Card class="sw-card__art" />;
   }
+  if (props.name !== undefined && Object.hasOwn(CELL_PICTURES, props.name))
+    return <CellPicture name={props.name} isFigure />;
   const Diagram = props.name === undefined ? undefined : DIAGRAMS[props.name];
   if (Diagram === undefined) throw new Error(`No docs diagram named "${props.name}"`);
   return (

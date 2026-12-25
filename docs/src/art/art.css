@@ -258,3 +258,36 @@
   overflow: hidden;
   background: var(--bp-canvas);
 }
+
+/* ---- The cell as a creature (docs/src/cell) ---------------------------------- */
+.cell-picture {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: hidden;
+}
+
+.cell-picture.sw-card__art {
+  aspect-ratio: auto;
+}
+
+.cell-picture text {
+  font-family: var(--sw-font-display);
+  font-weight: var(--sw-weight-bold);
+}
+
+.cell-picture .cell-code {
+  font-family: var(--sw-font-mono);
+}
+
+.sw-prose .cell-figure {
+  max-width: 45rem;
+  margin: var(--sw-space-6) 0;
+}
+
+.cell-figure figcaption {
+  margin-top: var(--sw-space-2);
+  color: var(--sw-fg-muted);
+  font-size: var(--sw-text-small);
+  line-height: var(--sw-leading-ui);
+}

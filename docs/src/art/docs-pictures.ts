@@ -36,8 +36,8 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
   "/docs/start/installation/": [{ after: "runtime-initialization", picture: "load-order" }],
   "/docs/start/engine-families/": [{ after: AFTER_LEAD, picture: "engines" }],
   "/docs/concepts/calculation-engine/": [
-    { after: "what-happens-on-an-edit", picture: "recalculation" },
-    { after: "spills", picture: "spills" },
+    { after: "what-happens-on-an-edit", picture: "calculation-order" },
+    { after: "spills", picture: "spill" },
     { after: "paged-data-and-values-still-loading", picture: "loading" },
     { after: "errors-are-values", picture: "error-flow" },
     { after: "volatile-functions", picture: "volatile" },
@@ -70,7 +70,7 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
     },
   ],
   "/docs/concepts/runtime-ownership/": [
-    { after: "virtualization--scaled-scroll", picture: "virtual-scroll" },
+    { after: "virtualization--scaled-scroll", picture: "scrolling" },
   ],
   "/docs/frameworks/lifecycle/": [{ after: "when-the-grid-is-ready", picture: "generations" }],
   "/docs/import-export/": [{ after: AFTER_LEAD, picture: "xlsx" }],
@@ -90,7 +90,7 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
   "/docs/features/accessibility/": [{ after: "the-sr-only-mirror", picture: "aria-mirror" }],
   "/docs/features/collaboration/": [
     { after: "durable-pending-commits", picture: "pending-commits" },
-    { after: "remote-operations-and-version-gaps", picture: "collaboration-recovery" },
+    { after: "remote-operations-and-version-gaps", picture: "collaboration" },
   ],
   "/docs/features/data/host-owned-rows/": [{ after: AFTER_LEAD, picture: "row-bridge" }],
   "/docs/features/data/datasources/": [
@@ -107,7 +107,7 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
     { after: "how-a-cycle-calculates", picture: "iteration" },
   ],
   "/docs/features/formulas/dynamic-arrays-and-spills/": [
-    { after: "spill-references", picture: "spills" },
+    { after: "spill-references", picture: "spill" },
   ],
   "/docs/features/formatting/conditional-formats/": [
     { after: "order-and-precedence", picture: "rule-precedence" },
@@ -544,6 +544,7 @@ export const CARD_ART_NAMES: ReadonlySet<string> = new Set([
   "getting-started",
   "frameworks",
   "tutorials",
+  "formatting",
   "concepts",
   "features",
   "import-export",

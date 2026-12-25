@@ -25,23 +25,6 @@ interface ArtProps {
 
 /** Each section card's picture: what the section's pages lead the reader through. */
 const DOCS_CARD_LAYOUTS = {
-  // Install, create, calculate.
-  "getting-started": cardLayout(DOCS_CARD, [
-    [{ title: "npm i" }],
-    [{ title: "createGrid" }],
-    [{ title: "=SUM", tone: "accent" }],
-  ]),
-  // One grid, mounted from each framework.
-  frameworks: cardLayout(DOCS_CARD, [
-    [{ title: "React" }, { title: "Vue" }, { title: "Svelte" }],
-    [{ title: "One grid", tone: "accent" }],
-  ]),
-  // From a first grid to a full spreadsheet app.
-  tutorials: cardLayout(DOCS_CARD, [
-    [{ title: "Grid" }],
-    [{ title: "Ribbon" }],
-    [{ title: "App", tone: "accent" }],
-  ]),
   // Your app owns the store; the engine calculates and the canvas paints.
   concepts: cardLayout(DOCS_CARD, [
     [{ title: "Your app" }],
@@ -80,13 +63,14 @@ const DOCS_CARD_LAYOUTS = {
 } as const;
 
 /** Docs section cards by section id. */
-export const DOCS_CARD_ART: Readonly<Record<string, (props: ArtProps) => JSX.Element>> =
-  Object.fromEntries(
+export const DOCS_CARD_ART: Readonly<Record<string, (props: ArtProps) => JSX.Element>> = {
+  ...Object.fromEntries(
     Object.entries(DOCS_CARD_LAYOUTS).map(([id, layout]) => [
       id,
       (props: ArtProps) => <BlueprintCard class={props.class} layout={layout} />,
     ]),
-  );
+  ),
+};
 
 /** Docs diagrams by the name a placement uses. */
 export const DOCS_DIAGRAMS: Readonly<Record<string, () => JSX.Element>> = {
