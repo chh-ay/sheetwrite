@@ -57,7 +57,6 @@ pub enum PlannedRoom {
     Unreadable,
 }
 
-/// After the steps so far.
 struct PlannedSheet {
     row_count: u32,
     column_count: u32,
@@ -71,7 +70,7 @@ struct PlannedSheet {
 }
 
 impl CellStore {
-    /// Changes nothing. `count_max` is the limit of each sheet.
+    /// This changes nothing. `count_max` is the limit of each sheet.
     #[must_use]
     pub fn planned_room(&self, steps: &[u32], count_max: usize) -> PlannedRoom {
         // A transaction writes to few sheets.
@@ -288,7 +287,7 @@ impl PlannedSheet {
     }
 }
 
-/// `None` when it isn't one.
+/// Returns `None` when the numbers form no step.
 fn read_step<'s>(rest: &mut &'s [u32]) -> Option<(u32, PlannedStep<'s>)> {
     let [kind, sheet] = read_numbers(rest)?;
     let axis_of = |is_column: u32| {

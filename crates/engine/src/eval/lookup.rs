@@ -81,8 +81,8 @@ pub(super) struct XlookupBlock {
 }
 
 impl XlookupFound {
-    /// `None` for a missing key. A return range that doesn't fit the lookup array is `#VALUE!`
-    /// either way.
+    /// Returns `None` for a missing key. A return range that doesn't fit the lookup array is
+    /// `#VALUE!` either way.
     pub(super) fn block(
         &self,
         rows: usize,
@@ -318,7 +318,7 @@ pub(crate) struct StorageRange {
 }
 
 impl StorageRange {
-    /// Column after column: the first entry, the distance between two, and their number.
+    /// Returns the first entry, the distance between two, and their number.
     const fn entries(&self, part: ListPart) -> (usize, usize, usize) {
         let (step, count) = match part {
             ListPart::FirstColumn => (1, self.rows),
@@ -636,7 +636,7 @@ impl CellStore {
         })
     }
 
-    /// `#N/A` when it finds none.
+    /// Gives `#N/A` when it finds none.
     fn search_table(
         &self,
         lookup: &TableLookup,
@@ -669,8 +669,8 @@ impl CellStore {
         .ok_or(FormulaError::Na)
     }
 
-    /// One search, then a value for each number. A missing key, or one number that names no column,
-    /// is one error for the whole call.
+    /// One search serves every number. A missing key, or one number that names no column, is one
+    /// error for the whole call.
     pub(super) fn lookup_numbers(
         &self,
         call: LiftedCall<'_>,
@@ -696,7 +696,7 @@ impl CellStore {
         Ok(EvalMatrix::new(numbers.rows, numbers.columns, values))
     }
 
-    /// With the array's length, which its return range must have.
+    /// Returns the array's length too, which its return range must have.
     pub(super) fn xlookup_position(
         &self,
         arguments: &[Ast],
@@ -908,7 +908,7 @@ impl CellStore {
         }
     }
 
-    /// Also whether the pass reads the range, or one with the same start, more than once.
+    /// Tells also whether the pass reads the range, or one with the same start, more than once.
     pub(super) fn known_list(
         &self,
         range: CellRange,
@@ -1133,7 +1133,7 @@ fn pending_error<'a>(mut values: impl Iterator<Item = &'a Value>) -> Option<Form
     })
 }
 
-/// 1-based, or `#N/A` when nothing matched.
+/// Returns a 1-based position, or `#N/A` when nothing matched.
 fn position_value(found: Option<usize>) -> Value {
     found.map_or(Value::Error(FormulaError::Na), |index| {
         Value::number((index + 1) as f64)
@@ -1170,8 +1170,8 @@ fn text_bytes(
     Ok(bytes)
 }
 
-/// Whether every cell there is a literal source with no calculated value over it; the walk stops at
-/// the first that is not.
+/// Returns whether every cell of `span` is a literal source with no calculated value over it; the
+/// walk stops at the first that is not.
 fn add_literal_text(
     strings: &StringStorage,
     cells: &CellStorage,

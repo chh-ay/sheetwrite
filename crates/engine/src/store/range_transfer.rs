@@ -39,8 +39,8 @@ impl SourceSnapshot {
     }
 }
 
-/// To put back or to compare; not part of the saved document. Its texts and formulas are its own,
-/// so later changes of the store don't change it.
+/// This is a copy to put back or to compare; it is not part of the saved document. Its texts and
+/// formulas are its own, so later changes of the store don't change it.
 pub struct RangeSnapshot(CellBlock);
 
 impl std::fmt::Debug for RangeSnapshot {
@@ -102,7 +102,6 @@ impl RangeSnapshot {
         style_ids
     }
 
-    /// As row and column. [`Self::formula_sources`] has their texts.
     #[must_use]
     pub fn formula_offsets(&self) -> Vec<u32> {
         let row_count = self.0.size().rows.get();
@@ -360,7 +359,7 @@ impl CellStore {
             start,
             revision,
         } = at;
-        // Written whole, then any formulas the block covered are retired. A cell past `u32`
+        // The block is written whole, then any formulas it covered are retired. A cell past `u32`
         // coordinates has no key and holds no formula.
         if !HAS_SOURCES
             && self.sheets[sheet]

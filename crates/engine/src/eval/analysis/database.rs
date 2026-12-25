@@ -251,7 +251,7 @@ fn field_column(headers: &[Value], field: &Value) -> Result<usize, FormulaError>
     }
 }
 
-/// `None` for a blank header or text that names no field.
+/// Returns `None` for a blank header or text that names no field.
 fn header_column(headers: &[Value], header: &Value) -> Result<Option<usize>, FormulaError> {
     match field_column(headers, header) {
         Ok(column) => Ok(Some(column)),

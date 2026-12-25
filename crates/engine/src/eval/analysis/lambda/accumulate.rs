@@ -1,8 +1,8 @@
 use super::*;
 
-/// As its function's body does with the accumulator shaped as the initial value and each element a
-/// scalar. An accumulator becomes an array only through the body, so that body produces one already
-/// (`REDUCE(1,{1,2,3},LAMBDA(a,b,SEQUENCE(b)))` has 3 rows in Excel).
+/// REDUCE gives an array when its function's body does with the accumulator shaped as the initial
+/// value and each element a scalar. An accumulator becomes an array only through the body, so that
+/// body produces one already (`REDUCE(1,{1,2,3},LAMBDA(a,b,SEQUENCE(b)))` has 3 rows in Excel).
 pub(super) fn reduce_produces_array<'a>(arguments: &'a [Ast], shapes: Shapes<'a>) -> bool {
     if shapes.nesting >= CALL_DEPTH_LIMIT {
         return false;

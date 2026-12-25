@@ -45,7 +45,8 @@ family_functions! {
     WEIBULL,
 }
 
-/// Every argument of the distributions, none of the functions over number lists.
+/// Every argument of the distributions takes one value, none of those of the functions over number
+/// lists.
 pub(super) const fn value_args(function: Function) -> ValueArgs {
     match function {
         Function::COVAR

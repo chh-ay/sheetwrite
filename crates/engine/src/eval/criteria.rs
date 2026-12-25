@@ -342,7 +342,6 @@ impl CellStore {
         Criterion::parse_argument(self.eval_ast(ast, sheet, pass, depth + 1))
     }
 
-    /// The range that nearly every argument is, without the general way.
     #[inline]
     fn plain_range(&self, argument: &Ast, at: EvalAt) -> Option<CellRange> {
         if at.deeper().depth > FORMULA_RECURSION_LIMIT {
@@ -483,7 +482,7 @@ impl CellStore {
         count_matching(self, range, &criterion, at.depth + 1, pass)
     }
 
-    /// The ranges have one shape.
+    /// All ranges have one shape.
     fn count_ifs(
         &self,
         arguments: &[Ast],

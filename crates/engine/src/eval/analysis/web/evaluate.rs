@@ -1,5 +1,6 @@
-//! The data model, conversions and core functions of the XPath 1.0 recommendation. Names compare as
-//! written, prefix included, so `/a` finds an `a` in a default namespace, as FILTERXML does.
+//! This follows the data model, conversions and core functions of the XPath 1.0 recommendation.
+//! Names compare as written, prefix included, so `/a` finds an `a` in a default namespace, as
+//! FILTERXML does.
 
 use super::xml::{is_xml_space, Document, Kind};
 use super::xpath::{Arithmetic, Axis, Compare, Expr, Function, NodeTest, Start, Step};
@@ -39,7 +40,8 @@ pub(super) struct Evaluator<'a> {
     work: usize,
 }
 
-/// Optional white space around an optional minus sign and decimal digits; anything else is NaN.
+/// Reads optional white space around an optional minus sign and decimal digits; anything else is
+/// NaN.
 fn text_number(text: &str) -> f64 {
     let trimmed = text.trim_matches(is_xml_space);
     let digits = trimmed.strip_prefix('-').unwrap_or(trimmed);
@@ -60,7 +62,7 @@ fn text_number(text: &str) -> f64 {
     }
 }
 
-/// No exponent, no trailing `.0`.
+/// Writes no exponent and no trailing `.0`.
 fn number_text(number: f64) -> String {
     if number.is_nan() {
         return "NaN".to_owned();
@@ -300,7 +302,7 @@ impl<'a> Evaluator<'a> {
         })
     }
 
-    /// By XPath 1.0 §3.4: with a node list, true when some node's value compares true.
+    /// Follows XPath 1.0 §3.4: with a node list, true when some node's value compares true.
     fn compare(&mut self, compare: Compare, left: &Object, right: &Object) -> Evaluated<bool> {
         match (left, right) {
             (Object::Nodes(left_nodes), Object::Nodes(right_nodes)) => {
@@ -423,7 +425,7 @@ impl<'a> Evaluator<'a> {
         })
     }
 
-    /// Before it nearest first; none for an attribute.
+    /// Siblings before the node come nearest first; an attribute has none.
     fn siblings(&self, node: u32, axis: Axis) -> Vec<u32> {
         let Some(parent) = self.document.node(node).parent else {
             return Vec::new();
@@ -669,7 +671,7 @@ impl<'a> Evaluator<'a> {
         entry.name.to_string()
     }
 
-    /// Or one of its sublanguages, ignoring case.
+    /// A sublanguage of `wanted` counts too, ignoring case.
     fn in_language(&mut self, node: u32, wanted: &str) -> Evaluated<bool> {
         let wanted_lower = wanted.to_ascii_lowercase();
         let mut current = Some(node);
@@ -692,7 +694,8 @@ impl<'a> Evaluator<'a> {
         Ok(false)
     }
 
-    /// From the rounded start, before the rounded start plus the rounded length.
+    /// Takes the characters from the rounded start, before the rounded start plus the rounded
+    /// length.
     fn substring(&mut self, arguments: &[Expr], context: Context) -> Evaluated<Object> {
         let text = self.text_argument(arguments, 0, context)?;
         let start = round_half_up(self.number(arguments.get(1).ok_or(Failure::Invalid)?, context)?);

@@ -212,7 +212,7 @@ fn can_be_reference(ast: &Ast, names: NameScope<'_>) -> bool {
 impl CellStore {
     /// Adds an argument that may stand for a reference to `list`, for the functions that read a
     /// cell unlike a value: with an empty A1, `=AVERAGE(5,IF(TRUE,A1))` is 5 and `=AVERAGE(5,)` is
-    /// 2.5. `None` for any other argument, which isn't added.
+    /// 2.5. Returns `None` for any other argument, which isn't added.
     #[inline]
     pub(super) fn push_passed_argument(
         &self,

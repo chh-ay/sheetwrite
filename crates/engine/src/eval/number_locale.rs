@@ -31,7 +31,7 @@ pub(crate) struct NumberLocale {
     pub(crate) month_abbreviations: [String; MONTHS],
     pub(crate) day_names: [String; DAYS],
     pub(crate) day_abbreviations: [String; DAYS],
-    /// `15.01.2026  00:00:00` in de-DE, where other locales show the date alone.
+    /// de-DE shows `15.01.2026  00:00:00`, where other locales show the date alone.
     pub(crate) whole_date_shows_time: bool,
 }
 
@@ -74,7 +74,7 @@ pub(crate) fn locale_of(row: &[String; LOCALE_FIELDS]) -> NumberLocale {
     }
 }
 
-/// By Windows locale ID, for the `[$-LCID]` tag of a date code.
+/// The language tags by Windows locale ID, for the `[$-LCID]` tag of a date code.
 const LCID_TAGS: [(u32, &str); 4] = [
     (0x409, "en-US"),
     (0x809, "en-GB"),
@@ -89,13 +89,13 @@ const US_LONG_TIME: &str = "h:mm:ss AM/PM";
 /// Higher digits pick a calendar.
 const LCID_MASK: u32 = 0xFFFF;
 
-/// By BCP 47 tag, as the host read them.
+/// The locales by BCP 47 tag, as the host read them.
 #[derive(Debug, Default)]
 pub(crate) struct NumberLocales {
     by_tag: FxHashMap<String, NumberLocale>,
 }
 
-/// US English when `locale` is `None`.
+/// The text is in US English when `locale` is `None`.
 #[derive(Clone, Copy, Default)]
 pub(super) struct Shown<'a> {
     pub(super) locale: Option<&'a NumberLocale>,
@@ -116,7 +116,8 @@ impl Shown<'_> {
             .map_or("/", |locale| locale.date_separator.as_str())
     }
 
-    /// The locale's long date for `[$-F800]`, its long time for `[$-F400]`, else `section` itself.
+    /// Returns the locale's long date for `[$-F800]`, its long time for `[$-F400]`, else `section`
+    /// itself.
     pub(super) fn date_code<'s>(&'s self, section: &'s str) -> &'s str {
         match locale_id(section) {
             Some(SYSTEM_LONG_DATE) => self
@@ -129,7 +130,7 @@ impl Shown<'_> {
         }
     }
 
-    /// The locale that the `[$-407]` tag names when the table has it, else the cell's. The
+    /// Returns the locale that the `[$-407]` tag names when the table has it, else the cell's. The
     /// separators stay the cell's (Excel 16.0).
     pub(super) fn names_for(&self, section: &str) -> Option<&NumberLocale> {
         let tagged = self.table.zip(locale_id(section)).and_then(|(table, id)| {
@@ -149,7 +150,6 @@ fn locale_id(section: &str) -> Option<u32> {
     u32::from_str_radix(id, 16).ok()
 }
 
-/// As `numberFormatDateKind` reads it.
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum DateKind {
     Date,
@@ -207,7 +207,7 @@ impl NumberLocales {
         }
     }
 
-    /// As `formatNumber` writes it: a date Excel cannot show is `#`, which fills the cell.
+    /// Writes a cell as `formatNumber` does: a date Excel cannot show is `#`, which fills the cell.
     pub(crate) fn cell_text(&self, number: f64, code: Option<&str>, tag: Option<&str>) -> String {
         // The Text format shows a number as General does in a cell.
         let shown_code = code
@@ -216,8 +216,8 @@ impl NumberLocales {
         cell_number_text(number, shown_code, self.shown(tag))
     }
 
-    /// With room for `places` characters besides a minus sign: `#`, which fills the cell, when none
-    /// fits.
+    /// Fits the text in `places` characters besides a minus sign. When none fits it is `#`, which
+    /// fills the cell.
     pub(crate) fn general_text(&self, number: f64, places: usize, tag: Option<&str>) -> String {
         general_in_places(number, places).map_or_else(
             || "#".into(),
@@ -225,10 +225,10 @@ impl NumberLocales {
         )
     }
 
-    /// A date in the short date, a time in the long time, whatever the cell's code, two spaces
-    /// between them, and a percentage with the locale's decimal separator, as `formulaBarText`
-    /// writes it. `None` where the formula bar shows the number as stored: any other code, and a
-    /// date Excel cannot show.
+    /// Writes what `formulaBarText` writes: a date in the short date, a time in the long time,
+    /// whatever the cell's code, two spaces between them, and a percentage with the locale's
+    /// decimal separator. Returns `None` where the formula bar shows the number as stored: any
+    /// other code, and a date Excel cannot show.
     pub(crate) fn formula_bar_text(
         &self,
         number: f64,
@@ -262,7 +262,6 @@ impl NumberLocales {
     }
 }
 
-/// A date, a time or a percentage, as [`NumberLocales::formula_bar_text`] writes them.
 pub(crate) fn formula_bar_shows(code: &str) -> bool {
     date_kind(code).is_some() || code.ends_with('%')
 }

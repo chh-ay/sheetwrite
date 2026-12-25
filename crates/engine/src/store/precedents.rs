@@ -1,4 +1,4 @@
-//! As Excel's Trace Precedents and Trace Dependents show them.
+//! These answer as Excel's Trace Precedents and Trace Dependents do.
 
 use sheetwrite_base::{Area, CellPos, Col, Row};
 
@@ -8,9 +8,9 @@ use crate::sheet_handle::SheetHandle;
 use crate::types::{AbsCellKey, CellRange};
 
 impl CellStore {
-    /// Single cells first, then ranges, each with the handle of its sheet. Defined names and table
-    /// references are given as the cells they stand for; what INDIRECT or OFFSET finds is not
-    /// listed. Empty for a cell without a formula, also when a spill fills it.
+    /// Lists single cells first, then ranges, each with the handle of its sheet. Defined names and
+    /// table references are given as the cells they stand for; what INDIRECT or OFFSET finds is not
+    /// listed. A cell without a formula has none, also when a spill fills it.
     pub fn precedents(&self, sheet: u32, cell: CellPos) -> Vec<(u32, Area)> {
         let Some(entry) = self
             .sheets
@@ -30,8 +30,8 @@ impl CellStore {
             .collect()
     }
 
-    /// Alone or in a range, in the order of sheets, rows and columns. The first call after an edit
-    /// brings the dependency index up to date.
+    /// Lists the formulas that read it alone or in a range, in the order of sheets, rows and
+    /// columns. The first call after an edit brings the dependency index up to date.
     pub fn dependents(&mut self, sheet: u32, cell: CellPos) -> Vec<(u32, CellPos)> {
         let handle = SheetHandle::from_raw(sheet);
         if !self.is_live(handle) {

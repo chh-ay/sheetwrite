@@ -42,7 +42,8 @@ family_functions! {
     YIELDMAT,
 }
 
-/// As in the rest of the Analysis ToolPak. Only the method of ACCRINT is TRUE or FALSE.
+/// Every argument takes one value, as in the rest of the Analysis ToolPak. Only the method of
+/// ACCRINT is TRUE or FALSE.
 pub(super) const fn value_args(function: Function) -> ValueArgs {
     let arguments = ValueArgs::ALL.of_tool_pak();
     if matches!(function, Function::ACCRINT) {
@@ -54,7 +55,7 @@ pub(super) const fn value_args(function: Function) -> ValueArgs {
 
 const ACCRINT_METHOD_ARGUMENT: usize = 7;
 const FACE_VALUE: f64 = 100.0;
-/// What ACCRINT and ACCRINTM use when the argument is empty.
+/// ACCRINT and ACCRINTM use this when the argument is empty.
 const DEFAULT_PAR: f64 = 1_000.0;
 const BILL_YEAR_DAYS: f64 = 360.0;
 /// TBILLEQ solves a bill of more than half a year as a quadratic: it has a semiannual coupon
@@ -118,7 +119,7 @@ fn date_arg(values: &FuncAccumulator, index: usize) -> Result<Date, FormulaError
     Date::from_serial(number_arg(values, index, None)?)
 }
 
-/// Truncated. Any value but 1, 2 or 4 is `#NUM!`.
+/// The frequency is truncated. Any value but 1, 2 or 4 is `#NUM!`.
 #[inline(never)]
 fn frequency_arg(values: &FuncAccumulator, index: usize) -> FormulaResult<f64> {
     let frequency = number_arg(values, index, None)?.trunc();
@@ -254,8 +255,8 @@ impl Accrual {
         Ok(next)
     }
 
-    /// A share of the period that holds the issue date, and the whole ones after it. `#NUM!` when
-    /// one of them starts before serial 0 (verified in Excel 16.0.20625).
+    /// Adds a share of the period that holds the issue date, and the whole ones after it. Gives
+    /// `#NUM!` when one of them starts before serial 0 (verified in Excel 16.0.20625).
     fn add_periods_before(&self, end: Date, held: f64) -> FormulaResult<f64> {
         let mut period = Period { start: end, end };
         let mut periods = held;
@@ -280,7 +281,7 @@ impl Accrual {
         Ok(periods)
     }
 
-    /// As Excel counts it for each basis.
+    /// Counts the days as Excel does for each basis.
     fn early_period_days(&self, period: Period) -> f64 {
         if self.basis == Basis::EuropeanThirty {
             self.basis.days(period.start, period.end)
@@ -423,7 +424,7 @@ impl Bond {
         (FACE_VALUE * self.rate + (FACE_VALUE - price) / years) / f64::midpoint(FACE_VALUE, price)
     }
 
-    /// Per 100 of face value.
+    /// The price is per 100 of face value.
     #[inline(never)]
     fn price(&self, annual_yield: f64) -> f64 {
         let coupon = self.coupon();
@@ -642,8 +643,8 @@ fn bond_equivalent(discount: f64, days: f64) -> FormulaResult<f64> {
     Ok(2.0 * (discriminant.sqrt() - share) / linear)
 }
 
-/// NaN when that is too large for a number: Excel gives `#NUM!` then, where dividing by infinity
-/// would drop the payment.
+/// Gives NaN when that is too large for a number: Excel shows `#NUM!` then, where dividing by
+/// infinity would drop the payment.
 fn growth(base: f64, periods: f64) -> f64 {
     let value = base.powf(periods);
 

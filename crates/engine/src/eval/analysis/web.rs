@@ -28,15 +28,15 @@ pub(super) const fn produces_array(function: Function, _: &[Ast], _: Shapes<'_>)
     matches!(function, Function::FILTERXML)
 }
 
-/// One character longer is `#VALUE!`.
+/// A text one character longer is `#VALUE!`.
 const MAX_ENCODED_CHARS: usize = 32_766;
 
 const FULLWIDTH_DIGITS: std::ops::RangeInclusive<char> = '\u{FF10}'..='\u{FF19}';
 
-/// Beyond it the text stays text.
+/// A larger number stays text.
 const MAX_ENTERED_NUMBER: f64 = 9.999_999_999_999_99e307;
 
-/// As UTF-8 bytes; ASCII letters, digits, `-`, `_` and `.` stay.
+/// Encodes the UTF-8 bytes; ASCII letters, digits, `-`, `_` and `.` stay.
 fn encode_url(text: &str) -> FormulaResult<String> {
     const HEX: &[u8; 16] = b"0123456789ABCDEF";
     let mut encoded = String::with_capacity(text.len());
@@ -55,8 +55,8 @@ fn encode_url(text: &str) -> FormulaResult<String> {
     Ok(encoded)
 }
 
-/// The text directly inside the node, each text run trimmed of XML white space and each CDATA
-/// section as written, read as a cell reads typed text. A node with no such text is `#VALUE!`.
+/// Reads the text directly inside the node, each text run trimmed of XML white space and each CDATA
+/// section as written, as a cell reads typed text. A node with no such text is `#VALUE!`.
 fn node_value(document: &Document, node: u32) -> Value {
     let entry = document.node(node);
     let text: String = match entry.kind {
@@ -82,7 +82,6 @@ fn node_value(document: &Document, node: u32) -> Value {
     entered_value(text)
 }
 
-/// As a cell reads what is typed into it.
 fn entered_value(text: String) -> Value {
     // Excel reads only spaces around a typed number or logical value; other
     // white space, such as a no-break space, keeps the text as text.

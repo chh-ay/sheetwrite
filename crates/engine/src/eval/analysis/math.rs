@@ -59,7 +59,7 @@ pub(super) const fn value_args(function: Function) -> ValueArgs {
     }
 }
 
-/// Those that take number lists. See [`super::Family::reference_cells`].
+/// The functions that take number lists do. See [`super::Family::reference_cells`].
 pub(crate) const fn reads_cells_as_references(function: Function) -> bool {
     matches!(function, Function::MULTINOMIAL | Function::SUMSQ)
 }
@@ -71,8 +71,8 @@ pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResu
     calculate(function, values).map_or_else(Value::Error, Value::number)
 }
 
-/// Read cell by cell, without a value list. `None` when the argument is not a range, so the caller
-/// takes the general path.
+/// Reads the range cell by cell, without a value list. Returns `None` when the argument is not a
+/// range, so the caller takes the general path.
 pub(in crate::eval) fn streamed_sum_squares(
     store: &CellStore,
     arguments: &[Ast],
@@ -152,7 +152,8 @@ impl RangeContext<'_, '_> {
     }
 }
 
-/// It does not check the end: callers read at most the range length that `RangeReader` validated.
+/// The cursor does not check the end: callers read at most the range length that `RangeReader`
+/// validated.
 struct NumberCursor<'a> {
     /// `None` when the sheet stores none of the cells, so all are empty.
     source: Option<&'a SheetData>,
@@ -342,7 +343,7 @@ fn sum_squares(values: &FuncAccumulator) -> FormulaResult<f64> {
     Ok(result)
 }
 
-/// As a product of combinations, which overflows later than the factorials.
+/// Multiplies combinations, which overflows later than the factorials.
 fn multinomial(values: &FuncAccumulator) -> FormulaResult<f64> {
     if values.arg_count() == 0 {
         return Err(FormulaError::Value);
@@ -362,8 +363,9 @@ fn multinomial(values: &FuncAccumulator) -> FormulaResult<f64> {
     Ok(result)
 }
 
-/// `#DIV/0!` without a pair of numbers. An argument that is one error gives it and one empty cell
-/// is `#VALUE!`; then arrays of different sizes are `#N/A`, before an error among their values.
+/// Gives `#DIV/0!` without a pair of numbers. An argument that is one error gives it and one empty
+/// cell is `#VALUE!`; then arrays of different sizes are `#N/A`, before an error among their
+/// values.
 fn paired_sum(function: Function, values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 2, 2)?;
     let left = values.arg(0).ok_or(FormulaError::Value)?;
@@ -435,7 +437,7 @@ fn series_sum(values: &FuncAccumulator) -> FormulaResult<f64> {
 
 type Choice = (f64, f64);
 
-/// Truncated; a negative one is `#NUM!`.
+/// Counts are truncated; a negative one is `#NUM!`.
 fn choice_counts(values: &FuncAccumulator) -> Result<Choice, FormulaError> {
     require_arity(values, 2, 2)?;
     let total = number_arg(values, 0, None)?.trunc();

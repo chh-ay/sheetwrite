@@ -11,7 +11,7 @@ use crate::types::{FormulaError, Value};
 
 pub(super) struct LaidOutPivot {
     pub(super) layout: PivotLayout,
-    /// One per measure cell; empty for a pivot off the model.
+    /// There is one per measure cell, and none for a pivot off the model.
     pub(super) measures: Vec<MeasureValue>,
 }
 
@@ -56,14 +56,13 @@ impl CellStore {
     }
 }
 
-/// Flagged by group id.
 struct LeftOut {
     rows: Vec<bool>,
     columns: Vec<bool>,
 }
 
-/// Every group whose values are all BLANK, unless a group under it has another one. `None` when
-/// every group keeps a value.
+/// Lists every group whose values are all BLANK, unless a group under it has another one. Returns
+/// `None` when every group keeps a value.
 fn blank_items(cache: &PivotCache, values: &[MeasureValue]) -> Option<LeftOut> {
     // Every group shows at least one cell, so without a BLANK cell every
     // group keeps a value.
@@ -93,7 +92,7 @@ fn keep_with_parents(cache: &PivotCache, on_rows: bool, group: u32, kept: &mut [
     }
 }
 
-/// Without the grand total; none on an axis without fields, where it is the only group.
+/// The grand total stays. An axis without fields has no other group.
 fn groups_left_out(cache: &PivotCache, on_rows: bool, kept: &[bool]) -> Vec<bool> {
     if cache.axis_width(on_rows) == 0 {
         return Vec::new();

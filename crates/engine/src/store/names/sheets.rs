@@ -37,7 +37,8 @@ impl CellStore {
         changed.extend(rewritten);
     }
 
-    /// Such as `=Sheet2!Rate`, once the workbook has the sheet. Returns whether there were any.
+    /// A formula such as `=Sheet2!Rate` binds once the workbook has the sheet. Returns whether
+    /// there were any.
     pub(in crate::store) fn bind_names_awaiting_sheet(&mut self, name: &str) -> bool {
         let key = sheet_name_key(name);
         let awaits_sheet = |formula: &Definition| {

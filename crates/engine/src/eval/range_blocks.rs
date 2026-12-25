@@ -246,7 +246,7 @@ impl<'a> RangeBlocks<'a> {
         self.settled.get_or_init(read).as_ref()
     }
 
-    /// `false` when the rows hold anything but typed cells.
+    /// Returns `false` when the rows hold anything but typed cells.
     fn copy_page(&self, column: usize, rows: Range<usize>, copy: &mut BlockCopy) -> bool {
         let cells = self.stored.cells;
         if !cells.is_paged() {
@@ -276,7 +276,7 @@ impl<'a> RangeBlocks<'a> {
         true
     }
 
-    /// `false` when a formula has no result in the sheet yet.
+    /// Returns `false` when a formula has no result in the sheet yet.
     fn copy_results(
         &self,
         column: usize,

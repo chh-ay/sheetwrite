@@ -15,7 +15,6 @@ impl PlacedCells {
         self.cells.chunks_exact(self.row_count)
     }
 
-    /// For the cells that aren't empty.
     fn needed_size(&self) -> (usize, usize) {
         let mut size = (0, 0);
         for (offset, column) in self.each_column().enumerate() {

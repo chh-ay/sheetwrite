@@ -47,7 +47,7 @@ impl Calculation {
         }
     }
 
-    /// It then shows `#GETTING_DATA` instead of its result.
+    /// A waiting formula shows `#GETTING_DATA` instead of its result.
     #[inline]
     pub(super) fn waits(self) -> bool {
         MET.with(Cell::get) != self.met_before
@@ -62,7 +62,8 @@ impl Calculation {
     }
 }
 
-/// Called with the error of another formula's cell: a formula that reads a waiting one waits too.
+/// Call this with the error of another formula's cell: a formula that reads a waiting one waits
+/// too.
 #[inline]
 pub(super) fn read_error(error: FormulaError) {
     if error == FormulaError::Loading {

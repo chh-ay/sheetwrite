@@ -67,13 +67,13 @@ impl FirstPeriodBond {
         period_months(self.frequency)
     }
 
-    /// On the schedule that steps back from maturity, as Excel needs it.
+    /// Excel needs the first coupon date on the schedule that steps back from maturity.
     fn is_on_maturity_schedule(&self) -> bool {
         Coupons::find(self.first_coupon, self.maturity, self.frequency).previous
             == self.first_coupon
     }
 
-    /// From the simple-interest return.
+    /// Starts from the simple-interest return.
     fn yield_guess(&self, price: f64) -> f64 {
         let days = self.basis.days(self.settlement, self.maturity);
         let gain = price - FACE_VALUE;
@@ -114,7 +114,7 @@ impl FirstPeriodBond {
         value - coupon * accrued_share
     }
 
-    /// Split into quasi-coupon periods that step back from the first coupon date.
+    /// Splits the period into quasi-coupon periods that step back from the first coupon date.
     fn long_first_price(&self, annual_yield: f64, period_days: f64, first_period: Coupons) -> f64 {
         let quasi_periods = Coupons::find(self.issue, self.first_coupon, self.frequency).remaining;
         let mut later = self.first_coupon;

@@ -56,7 +56,7 @@ const MAX_DECIMALS: i64 = 127;
 /// Any number rounds to 0 at this many places left of the point, so fewer
 /// decimals change nothing.
 const MIN_DECIMALS: i64 = -400;
-/// A longer one is `#VALUE!`.
+/// A longer text is `#VALUE!`.
 const MAX_FIXED_CHARS: usize = 254;
 
 struct Context<'a, 'p> {
@@ -476,9 +476,9 @@ fn fixed(
     text_value(text)
 }
 
-/// At the end of `output`, so ARRAYTOTEXT builds one string, not one per cell. A blank writes
-/// nothing in either format: `VALUETOTEXT(A1,1)` of an empty A1 is empty text (verified in Excel
-/// 16.0.20625).
+/// Writes at the end of `output`, so ARRAYTOTEXT builds one string, not one per cell. A blank
+/// writes nothing in either format: `VALUETOTEXT(A1,1)` of an empty A1 is empty text (verified in
+/// Excel 16.0.20625).
 fn serialize(output: &mut String, value: &Value, strict: bool) -> Result<(), FormulaError> {
     match value {
         Value::Text(text) if strict => {
@@ -545,7 +545,7 @@ fn to_text(
     written_text(output)
 }
 
-/// `#CALC!` past Excel's longest text ([`limited_text`]).
+/// Gives `#CALC!` past Excel's longest text ([`limited_text`]).
 fn written_text(text: String) -> Result<Value, FormulaError> {
     super::super::preview_limits::text(text.len())?;
     Ok(limited_text(text, FormulaError::Calc))
@@ -627,8 +627,8 @@ fn with_search<'t, T>(
     result
 }
 
-/// With the steps that this recalculation's patterns have taken: a lookup reads its list while it
-/// borrows the pass, so it carries them until [`lookup_pattern_end_family`].
+/// The pattern carries the steps that this recalculation's patterns have taken until
+/// [`lookup_pattern_end_family`]: a lookup reads its list while it borrows the pass.
 pub(in crate::eval) struct LookupPattern {
     program: Rc<Program>,
     extra: ExtraSteps,
@@ -651,7 +651,7 @@ pub(in crate::eval) fn lookup_pattern_family(
     })
 }
 
-/// Also when searching took too long, which [`lookup_pattern_end_family`] reports.
+/// Returns true also when searching took too long, which [`lookup_pattern_end_family`] reports.
 #[inline(never)]
 pub(in crate::eval) fn lookup_pattern_matches_family(
     pattern: &mut LookupPattern,

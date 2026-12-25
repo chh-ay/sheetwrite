@@ -16,7 +16,6 @@ struct PivotShift {
 }
 
 impl PivotShift {
-    /// Marks the pivot pending when either moved.
     fn apply(self, owner: SheetHandle, pivot: &mut Pivot) {
         let definition = &mut pivot.saved;
         let source_moved = self.move_source(&mut definition.source);

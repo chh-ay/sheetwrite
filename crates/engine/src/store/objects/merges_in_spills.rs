@@ -24,7 +24,7 @@ const fn cells_of_merge(object: &DocumentObject) -> Option<DirtyRect> {
 }
 
 impl CellStore {
-    /// Also the one that its own formula is in.
+    /// The merge can also be the one that its own formula is in.
     pub(crate) fn spill_meets_merge(&self, sheet: SheetHandle, range: SpillRange) -> bool {
         if range.is_anchor_only() {
             return false;
@@ -40,7 +40,6 @@ impl CellStore {
         objects.are_on(&scope, ObjectType::Merge, cells)
     }
 
-    /// Those whose range a merge came to or left.
     pub(crate) fn recheck_moved_merges(&mut self) {
         for (sheet_id, cells) in std::mem::take(&mut self.objects.moved_merges) {
             let Some(sheet) = self.tabs.with_id(&sheet_id) else {
@@ -56,7 +55,7 @@ impl CellStore {
 }
 
 impl WorkbookObjects {
-    /// And where they were by `previous`.
+    /// Notes where they were by `previous`, too.
     pub(super) fn note_merges(&mut self, previous: &ObjectChanges) {
         for (key, before) in previous.iter() {
             let ObjectScope::Sheet(sheet_id) = &key.scope else {

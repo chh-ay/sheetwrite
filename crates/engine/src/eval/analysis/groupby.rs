@@ -337,8 +337,8 @@ impl Axis {
         }
     }
 
-    /// By the first field where they differ, or by their ancestors' aggregates when the only sort
-    /// code is a value column. `None` when one group is an ancestor of the other.
+    /// Compares by the first field where they differ, or by their ancestors' aggregates when the
+    /// only sort code is a value column. Returns `None` when one group is an ancestor of the other.
     fn compare_nested(
         &self,
         sort: &[i32],
@@ -370,8 +370,8 @@ impl Axis {
         None
     }
 
-    /// By their aggregates, when the only sort code is a value column; `None` when it is not, or
-    /// when the aggregates are equal.
+    /// Compares by their aggregates when the only sort code is a value column; `None` when it is
+    /// not, or when the aggregates are equal.
     fn ancestor_value_order(
         &self,
         sort: &[i32],
@@ -438,6 +438,7 @@ fn group_in_bucket(
     if let Some(group) = found {
         return Ok(group);
     }
+    // Only a new group stores its key: work per group, not per row.
     context.charge(width)?;
     let index = groups.len();
     groups.push(Group {
@@ -1002,7 +1003,8 @@ pub(crate) fn evaluate_matrix(
     Ok(matrix)
 }
 
-/// Its first row when the data has headers, else Excel's generated `Row Field 1`, `Value 1`.
+/// Returns its first row when the data has headers, else Excel's generated `Row Field 1`, `Value
+/// 1`.
 fn header_name(fields: &EvalMatrix, has_headers: bool, column: usize, generated: &str) -> Value {
     if has_headers {
         fields.value(0, column)

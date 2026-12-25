@@ -1,6 +1,6 @@
 use super::*;
 
-/// `false` when the change removes the whole range.
+/// Returns `false` when the change removes the whole range.
 pub(super) fn move_range_lines(range: &mut NamedRangeRef, shift: LineShift) -> bool {
     match shift.axis() {
         Axis::Row => carry_bounds(shift, &mut range.row_start, &mut range.row_end),
@@ -39,7 +39,6 @@ pub(in crate::store) enum DefinedName {
 }
 
 impl DefinedName {
-    /// As the tree of a formula.
     pub(in crate::store) fn tree(&self) -> Cow<'_, Ast> {
         match self {
             Self::Formula(formula) => Cow::Borrowed(&formula.ast),
@@ -56,7 +55,7 @@ impl DefinedName {
         }
     }
 
-    /// It stays and reads `#REF!`, as in Excel.
+    /// The name stays and reads `#REF!`, as in Excel.
     pub(super) fn lost(name: String) -> Self {
         let source = format!("={}", FormulaError::Ref.shown_text());
 
@@ -102,32 +101,33 @@ pub(in crate::store) struct Definition {
     pub(super) name: String,
     /// The formula with its leading `=`, as the host reads it back.
     pub(super) source: String,
-    /// `source` parsed, with its sheet references bound but its names as written. Row, column and
-    /// sheet edits rewrite it.
+    /// This is `source` parsed, with its sheet references bound but its names as written. Row,
+    /// column and sheet edits rewrite it.
     pub(super) ast: Ast,
     /// What reads of the name walk and evaluate: `ast` with its names bound and its LAMBDA
-    /// parameters numbered, or `#NUM!` past [`EXPANSION_NODE_LIMIT`]. Bound again after every name
-    /// change, since a call binds only to a name that holds a formula.
+    /// parameters numbered, or `#NUM!` past [`EXPANSION_NODE_LIMIT`]. It is bound again after every
+    /// name change, since a call binds only to a name that holds a formula.
     pub(super) expression: Ast,
-    /// It has a relative reference or a table reference, so it reads differently from different
-    /// cells.
+    /// The formula has a relative reference or a table reference, so it reads differently from
+    /// different cells.
     pub(super) positional: bool,
-    /// Counting the names in it at their own sizes ([`read_size`]); 1 until it is worked out.
+    /// The names in the formula count at their own sizes ([`read_size`]). This is 1 until it is
+    /// worked out.
     pub(super) nodes: usize,
-    /// Without the names in it.
+    /// The names in the formula don't count.
     pub(super) levels: usize,
-    /// It uses a name or calls a function that may be one, so a read of it can come back to this
-    /// name and needs a cycle guard.
+    /// The formula uses a name or calls a function that may be one, so a read of it can come back
+    /// to this name and needs a cycle guard.
     pub(super) follows_names: bool,
-    /// It follows no names and is not one reference, so every read evaluates it as it is.
+    /// The formula follows no names and is not one reference, so every read evaluates it as it is.
     pub(super) plain: bool,
     /// One past the largest row and column a relative reference names ([`relative_reach`], past the
     /// sheet when the formula uses another name): a cell whose row and column added to it stay in
-    /// the sheet reads the formula in place. [`NEVER_IN_PLACE`] for a formula that reads a table or
-    /// holds a LAMBDA.
+    /// the sheet reads the formula in place. A formula that reads a table or holds a LAMBDA has
+    /// [`NEVER_IN_PLACE`].
     pub(super) reach: (u32, u32),
-    /// `Some` for a workbook formula that uses a name some sheet defines in its own scope, directly
-    /// or through other names: its shape and facts can differ there. It is read in a copy marked
+    /// A workbook formula that uses a name some sheet defines in its own scope, directly or through
+    /// other names, has these: its shape and facts can differ there. It is read in a copy marked
     /// for the reading sheet ([`shapes`]). A formula that reads alike everywhere pays only this one
     /// pointer.
     pub(super) sheet_shapes: Option<Box<SheetFacts>>,
@@ -135,9 +135,9 @@ pub(in crate::store) struct Definition {
     pub(super) facts: NameFacts,
 }
 
-/// One pair for each sheet that defines a name in its own scope; any other sheet reads
-/// [`Definition::facts`]. Worked out when the names are bound, so a read never does it again for
-/// each path to the name.
+/// There is one pair for each sheet that defines a name in its own scope; any other sheet reads
+/// [`Definition::facts`]. The facts are worked out when the names are bound, so a read never does
+/// it again for each path to the name.
 #[derive(Clone, Default, PartialEq, Eq)]
 #[cfg_attr(test, derive(Debug))]
 pub(in crate::store) struct SheetFacts(pub(super) Vec<(SheetHandle, NameFacts)>);
@@ -161,12 +161,10 @@ impl Definition {
         }
     }
 
-    /// See [`Self::sheet_shapes`].
     pub(super) const fn sheet_shapes(&self) -> bool {
         self.sheet_shapes.is_some()
     }
 
-    /// That may read the formula differently from the workbook.
     pub(super) fn sheets_with_own_facts(&self) -> impl Iterator<Item = SheetHandle> + '_ {
         let by_sheet = self.sheet_shapes.iter();
         by_sheet.flat_map(|facts| facts.0.iter().map(|(sheet, _)| *sheet))
@@ -185,9 +183,9 @@ impl Definition {
     }
 }
 
-/// What the formulas using a name inherit from its formula. Worked out when the names are bound
-/// ([`CellStore::mark_definition_shapes`]), so the walks that bind a formula read one byte per name
-/// instead of walking its formula.
+/// What the formulas using a name inherit from its formula. The facts are worked out when the names
+/// are bound ([`CellStore::mark_definition_shapes`]), so the walks that bind a formula read one
+/// byte per name instead of walking its formula.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct NameFacts(u8);
 
@@ -197,7 +195,7 @@ impl NameFacts {
     pub(crate) const SPILL_REFS: Self = Self(1 << 2);
     pub(crate) const CALLS_SUBTOTAL: Self = Self(1 << 3);
     pub(crate) const CALLS_PIVOT_DATA: Self = Self(1 << 4);
-    /// Such as `Data!$A$1,Data!$A$3`: the functions that read a union read the name as one.
+    /// The functions that read a union, such as `Data!$A$1,Data!$A$3`, read the name as one.
     pub(crate) const UNION: Self = Self(1 << 5);
 
     pub(crate) const fn has(self, fact: Self) -> bool {
@@ -229,7 +227,6 @@ pub(super) fn add_definition_memory(definition: &DefinedName, metadata: &mut Mem
     }
 }
 
-/// With the facts read from it.
 pub(super) fn set_bound_expression(formula: &mut Definition, expression: Ast) {
     formula.expression = expression;
     formula.positional = is_positional(&formula.expression);
@@ -252,19 +249,18 @@ impl Definition {
         self.positional | self.rewrite(sheets, |ast| rewrite_axis(ast, edit))
     }
 
-    /// As a cell's formula does; returns whether the formula reads differently.
+    /// The formula follows the block as a cell's does. Returns whether it reads differently.
     pub(super) fn move_cells(&mut self, sheets: &[String], edit: &CellMove) -> bool {
         self.positional | self.rewrite(sheets, |ast| move_cell_refs(ast, SheetHandle::NONE, edit))
     }
 
-    /// Moved by that row and column, every relative reference stays in the sheet.
+    /// Whether every relative reference, moved by that row and column, stays in the sheet.
     #[inline]
     pub(super) const fn fits_at(&self, (row, column): (u32, u32)) -> bool {
         row.saturating_add(self.reach.0) <= SHEET_ROWS
             && column.saturating_add(self.reach.1) <= SHEET_COLS
     }
 
-    /// Its relative references are moved there and its table references bound.
     pub(super) fn placed(
         &self,
         sheet: SheetHandle,

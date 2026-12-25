@@ -84,7 +84,6 @@ impl CellStore {
 }
 
 impl CellStore {
-    /// For [`Self::bind_inserted_names`].
     pub(crate) fn insert_name(&mut self, input: &NameInput<'_>) -> Result<NameId, NameRefusal> {
         let scope = self.defined_name_scope(input.name, input.scope)?;
         let definition = match input.target {
@@ -156,7 +155,7 @@ impl CellStore {
         self.recompute_all_sheets();
     }
 
-    /// `None` for the workbook (a negative `scope`), else the live sheet handle.
+    /// Returns `None` for the workbook (a negative `scope`), else the live sheet handle.
     fn defined_name_scope(
         &self,
         name: &str,

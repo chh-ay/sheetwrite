@@ -31,8 +31,8 @@ impl CellStore {
         })
     }
 
-    /// Those that a sheet or a linked workbook qualifies (`Sheet2!Rate`), so they follow that sheet
-    /// as its cells do. The other names stay as written.
+    /// Binds the names that a sheet or a linked workbook qualifies (`Sheet2!Rate`), so they follow
+    /// that sheet as its cells do. The other names stay as written.
     pub(super) fn bind_qualified_names(&self, ast: Ast) -> Ast {
         bind_defined_names(ast, &mut |written| {
             let used = self.name_on_sheet(written.on_sheet?, written.name)?;
@@ -40,7 +40,7 @@ impl CellStore {
         })
     }
 
-    /// `None` while neither a sheet of this workbook nor a linked workbook has it.
+    /// Returns `None` while neither a sheet of this workbook nor a linked workbook has it.
     fn name_on_sheet(&self, reference: &DetachedRef, name: &str) -> Option<NameUse> {
         let names = &self.bindings.names;
         let sheet_name = &reference.sheet.name;
@@ -104,7 +104,8 @@ impl CellStore {
         }
     }
 
-    /// Parsed again from its text when `parse_again`, else its tree is rebound in place.
+    /// The formula is parsed again from its text when `parse_again`, else its tree is rebound in
+    /// place.
     pub(in crate::store) fn rebound_entry(
         &mut self,
         formula: FormulaId,
@@ -130,9 +131,9 @@ impl CellStore {
         self.bind_names(&all);
     }
 
-    /// Also of those that use one. A formula whose reads would pass [`EXPANSION_NODE_LIMIT`] nodes
-    /// becomes `#NUM!`. Then the shapes of the names in each formula are marked
-    /// ([`Self::mark_definition_shapes`]). Returns all of these names.
+    /// Binds the names that use one of them too. A formula whose reads would pass
+    /// [`EXPANSION_NODE_LIMIT`] nodes becomes `#NUM!`. Then the shapes of the names in each formula
+    /// are marked ([`Self::mark_definition_shapes`]). Returns all of these names.
     pub(super) fn bind_names(&mut self, changed: &[NameId]) -> FxHashSet<NameId> {
         // A name in `changed` can use names it isn't linked with yet. It is
         // reached all the same, and only its own links can be out of date.
@@ -155,7 +156,6 @@ impl CellStore {
         reached
     }
 
-    /// From their text's trees.
     fn bound_formulas(&self, names: &FxHashSet<NameId>) -> Vec<(FormulaPosition, Ast)> {
         let mut bound = Vec::new();
         for &id in names {

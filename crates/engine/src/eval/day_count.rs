@@ -17,12 +17,12 @@ const LAST_YEAR: i64 = 9_999;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Basis {
-    /// With the US (NASD) end-of-month rules.
+    /// The US (NASD) end-of-month rules apply.
     UsThirty,
     ActualActual,
     Actual360,
     Actual365,
-    /// With the European end-of-month rule.
+    /// The European end-of-month rule applies.
     EuropeanThirty,
 }
 
@@ -119,7 +119,8 @@ impl Date {
         date_serial(self.year, self.month, self.day).unwrap_or(f64::NAN)
     }
 
-    /// From an arbitrary fixed day in the real calendar, which has no February 29, 1900.
+    /// Counts days from an arbitrary fixed day in the real calendar, which has no February 29,
+    /// 1900.
     fn calendar_day(self) -> i64 {
         days_from_civil(self.year, self.month, self.day)
     }

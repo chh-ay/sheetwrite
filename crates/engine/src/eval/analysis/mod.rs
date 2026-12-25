@@ -91,7 +91,7 @@ macro_rules! ast_hook {
     }};
 }
 
-/// `unsized` when only the evaluation tells the size of its arrays.
+/// Write `unsized` when only the evaluation tells the size of its arrays.
 macro_rules! array_hooks {
     ($hooks:ident: $family:ident::$evaluate:ident, unsized) => {
         array_hooks!(
@@ -200,8 +200,8 @@ use super::read_size::Pairing;
 use super::shape::SizeBound;
 use super::{EvalAt, EvalPass};
 
-/// Inlined into each family, so that `wasm-split` leaves no call into the primary module for every
-/// value.
+/// These are inlined into each family, so that `wasm-split` leaves no call into the primary module
+/// for every value.
 mod arguments {
     pub(super) use super::super::functions::{
         bool_arg_inline as bool_arg, integer_arg_inline as integer_arg,
@@ -237,7 +237,7 @@ pub(super) struct ArrayHooks {
 }
 
 pub(super) struct Family {
-    /// Uppercase and in ASCII order: `lookup` binary-searches them.
+    /// The names are uppercase and in ASCII order: `lookup` binary-searches them.
     pub(super) names: &'static [&'static str],
     /// The module `wasm-split` moves the family's evaluators into.
     pub(super) module: Module,
@@ -584,7 +584,8 @@ const FIRST_NAMES: [usize; FAMILIES.len()] = {
     first
 };
 
-/// See `calc::profile_of`. Found from the names at compile time, so no name ships with it.
+/// The profiles are found from the names at compile time, so no name ships with them. See
+/// `calc::profile_of`.
 static NAME_PROFILES: [u8; NAME_COUNT] = {
     let mut profiles = [0; NAME_COUNT];
     let mut family = 0;
@@ -599,7 +600,7 @@ static NAME_PROFILES: [u8; NAME_COUNT] = {
     profiles
 };
 
-/// 0 checks nothing.
+/// Profile 0 checks nothing.
 pub(crate) fn profile(id: u16) -> u8 {
     FIRST_NAMES
         .get(usize::from(id >> FAMILY_SHIFT))
@@ -656,7 +657,7 @@ pub(crate) const SUMX2PY2_ID: u16 = known_id("SUMX2PY2");
 pub(crate) const SUMXMY2_ID: u16 = known_id("SUMXMY2");
 pub(crate) const LAMBDA_ID: u16 = known_id("LAMBDA");
 pub(crate) const REDUCE_ID: u16 = known_id("REDUCE");
-/// Draws from the store's generator, so it is volatile like RAND.
+/// RANDARRAY draws from the store's generator, so it is volatile like RAND.
 pub(crate) const RANDARRAY_ID: u16 = known_id("RANDARRAY");
 pub(crate) const GETPIVOTDATA_ID: u16 = known_id("GETPIVOTDATA");
 pub(crate) const PERCENTILE_EXC_ID: u16 = known_id("PERCENTILE.EXC");
@@ -727,7 +728,7 @@ pub(crate) fn resident(id: u16) -> bool {
     crate::families::is_resident(module(id))
 }
 
-/// `None` for a family without them or a call they leave scalar.
+/// Returns `None` for a family without them or a call they leave scalar.
 pub(super) fn array_hooks(
     id: u16,
     arguments: &[Ast],
@@ -763,12 +764,12 @@ pub(super) fn treats_cell_as_reference(id: u16) -> bool {
     (family(id).reference_cells)(id)
 }
 
-/// As `STDEV.S` does.
+/// Whether the function reads every sheet of a 3-D reference, as `STDEV.S` does.
 pub(crate) const fn accepts_sheet_span(id: u16) -> bool {
     matches!(id, STDEV_ID | STDEVP_ID | VAR_ID | VARP_ID)
 }
 
-/// As one list of values, as `MODE.SNGL` does.
+/// Whether the function reads a union as one list of values, as `MODE.SNGL` does.
 pub(crate) const fn accepts_union(id: u16) -> bool {
     matches!(id, MODE_ID | STDEV_ID | STDEVP_ID | VAR_ID | VARP_ID)
 }
@@ -807,9 +808,9 @@ pub(super) fn keeps_errors(id: u16) -> bool {
     is_seasonal_forecast(id) || is_paired_sum(id)
 }
 
-/// Stable. Families sort positions through the engine's shared sort, so they add no sort of their
-/// own. A plain sort of numbers can use [`crate::sorting::sort_f64`]: equal numbers cannot be told
-/// apart.
+/// The sort is stable. Families sort positions through the engine's shared sort, so they add no
+/// sort of their own. A plain sort of numbers can use [`crate::sorting::sort_f64`]: equal numbers
+/// cannot be told apart.
 pub(super) fn sorted_positions(
     count: usize,
     compare: &mut dyn FnMut(usize, usize) -> std::cmp::Ordering,

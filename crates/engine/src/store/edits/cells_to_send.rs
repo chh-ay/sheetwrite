@@ -41,8 +41,8 @@ struct CopiedCells<'b> {
 }
 
 impl CellStore {
-    /// With contents and styles. A part that the step doesn't hold is read from the sheet now,
-    /// because an operation has both. `None` when the sheet doesn't exist.
+    /// The cells have contents and styles. A part that the step doesn't hold is read from the sheet
+    /// now, because an operation has both. Returns `None` when the sheet doesn't exist.
     pub fn cells_to_send(
         &self,
         kept: &KeptCells,

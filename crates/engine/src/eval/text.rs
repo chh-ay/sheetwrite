@@ -303,14 +303,14 @@ fn mid(values: &FuncAccumulator) -> Value {
     bounded_text(&rest[..code_point_prefix(rest, count)]).unwrap_or_else(Value::Error)
 }
 
-/// All of `text` when it has fewer.
+/// Returns all of `text` when it has fewer.
 fn code_point_prefix(text: &str, count: usize) -> usize {
     text.char_indices()
         .nth(count)
         .map_or(text.len(), |(offset, _)| offset)
 }
 
-/// 0 when it has fewer.
+/// Returns 0 when the text has fewer.
 fn code_point_suffix(text: &str, count: usize) -> usize {
     let Some(last) = count.checked_sub(1) else {
         return text.len();
@@ -759,7 +759,7 @@ struct Separators {
     group: Option<char>,
 }
 
-/// One decimal character and at most one group character, different from each other.
+/// Takes one decimal character and at most one group character, different from each other.
 fn number_separators(decimal: &str, group: &str) -> Option<Separators> {
     let mut decimal_chars = decimal.chars();
     let decimal_separator = decimal_chars.next()?;

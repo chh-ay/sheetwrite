@@ -178,7 +178,7 @@ fn numbers(entries: &[FuncValue]) -> Result<Vec<f64>, FormulaError> {
     numeric_entries(entries)
 }
 
-/// By Welford's method.
+/// Values are added by Welford's method.
 struct Moments {
     count: f64,
     mean: f64,
@@ -308,7 +308,7 @@ fn percent_rank(
     if numbers.is_empty() {
         return Err(FormulaError::Na);
     }
-    // A scan of the count below the target and its two neighbours avoids sorting.
+    // Only the two neighbours of the target are needed, so one scan replaces a sort.
     let mut below = 0usize;
     let mut has_target = false;
     let mut lower: Option<f64> = None;

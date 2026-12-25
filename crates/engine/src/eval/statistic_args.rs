@@ -80,8 +80,8 @@ impl NumberSink for PairedList<'_> {
     }
 }
 
-/// Where its cells end, how many it has, its first value and the first error that reading its
-/// numbers gives.
+/// Where the argument's cells end, how many it has, its first value and the first error that
+/// reading its numbers gives.
 struct Arg {
     end: usize,
     cells: usize,
@@ -89,13 +89,12 @@ struct Arg {
     deferred: Option<FormulaError>,
 }
 
-/// In [`f64::total_cmp`] order.
+/// The numbers are in [`f64::total_cmp`] order.
 pub(crate) struct SortedNumbers {
     numbers: Box<[f64]>,
     non_finite: bool,
 }
 
-/// Or the error the read stopped at.
 pub(crate) type OrderedRange = Result<Rc<SortedNumbers>, FormulaError>;
 
 /// The sorted numbers of literal-only ranges that more than one LARGE, SMALL or RANK.EQ formula
@@ -116,7 +115,7 @@ impl OrderedRanges {
             .map(|(_, range)| range.clone())
     }
 
-    /// For the rest of the pass; `groups` is the index's group count.
+    /// Keeps the numbers for the rest of the pass; `groups` is the index's group count.
     pub(crate) fn insert(&mut self, group: usize, groups: usize, range: OrderedRange) {
         if self.slots.len() != groups {
             self.slots.resize(groups, 0);
@@ -132,7 +131,7 @@ impl OrderedRanges {
 pub(super) struct StatisticArgs {
     cells: Cells,
     args: Vec<Arg>,
-    /// Against the accumulator's cell limit.
+    /// These count against the accumulator's cell limit.
     total_cells: usize,
     current: Option<Arg>,
     /// The numbers of a shared range; they are not in `cells`.
@@ -158,7 +157,7 @@ impl StatisticArgs {
         }
     }
 
-    /// For the callers that evaluate their arguments themselves.
+    /// Serves the callers that evaluate their arguments themselves.
     pub(super) fn from_accumulator(values: &FuncAccumulator, statistic: NumberStatistic) -> Self {
         let mut arguments = Self::new(statistic);
         for index in 0..values.arg_count() {
@@ -188,7 +187,7 @@ impl StatisticArgs {
         });
     }
 
-    /// Against the accumulator's limit per call.
+    /// Applies the accumulator's limit per call.
     const fn count_cells(&mut self, cells: usize) -> Result<(), FormulaError> {
         let total = self.total_cells.saturating_add(cells);
         if total > RANGE_CELL_LIMIT as usize {
@@ -215,7 +214,7 @@ impl StatisticArgs {
         }
     }
 
-    /// The value is not an error.
+    /// Takes a value that is not an error.
     fn push_value(&mut self, value: &Value, from_range: bool) {
         let skips_text = from_range || self.skips_written_values;
         match &mut self.cells {
@@ -228,7 +227,7 @@ impl StatisticArgs {
         }
     }
 
-    /// In its place in a paired list; any other statistic ends with it.
+    /// An error keeps its place in a paired list; any other statistic ends with it.
     fn push_error(&mut self, error: FormulaError) -> Result<(), FormulaError> {
         match &mut self.cells {
             Cells::Numbers(_) => Err(error),
@@ -263,7 +262,7 @@ impl StatisticArgs {
             .map(|argument| &argument.first)
     }
 
-    /// One empty cell given alone rather than inside a larger range.
+    /// Whether the argument is one empty cell given alone rather than inside a larger range.
     pub(super) fn has_lone_empty_value(&self) -> bool {
         self.args
             .iter()
@@ -277,8 +276,8 @@ impl StatisticArgs {
             .map_or(0, |previous| previous.end)
     }
 
-    /// After their cell count is checked against `max_cells` and the first error that reading them
-    /// gives. A statistic may reorder them: it reads them once.
+    /// Returns the numbers once their cell count is checked against `max_cells` and none of them
+    /// gives an error. A statistic may reorder them: it reads them once.
     fn numbers_of(
         &mut self,
         arguments: std::ops::Range<usize>,
@@ -339,7 +338,7 @@ struct Reader<'a> {
     func: Func,
     sheet: SheetHandle,
     values: StatisticArgs,
-    /// LARGE and SMALL's array, RANK.EQ's reference.
+    /// This is LARGE's and SMALL's array, or RANK.EQ's reference.
     ordered_arg: Option<usize>,
 }
 
@@ -418,8 +417,8 @@ impl Reader<'_> {
         Ok(view.cell(0, 0, pass))
     }
 
-    /// From the sorted numbers this pass keeps when more than one formula reads the range and every
-    /// cell is a literal. Any other range is read cell by cell.
+    /// Reads the sorted numbers this pass keeps when more than one formula reads the range and
+    /// every cell is a literal. Any other range is read cell by cell.
     fn ordered_range(
         &mut self,
         area: CellRange,
@@ -489,7 +488,7 @@ impl Reader<'_> {
         Ok(Value::Blank)
     }
 
-    /// An array, or one value. Returns its first value.
+    /// Reads an array, or one value. Returns its first value.
     fn value(
         &mut self,
         argument: &Ast,
@@ -543,7 +542,7 @@ impl Reader<'_> {
         Ok(Value::Error(error))
     }
 
-    /// The first error stops, unless the statistic keeps errors.
+    /// The first error stops the reading, unless the statistic keeps errors.
     fn push_matrix_values(
         &mut self,
         values: impl Iterator<Item = Value>,
@@ -575,7 +574,7 @@ impl Reader<'_> {
         }
     }
 
-    /// In order, as the function accumulator does.
+    /// Reads the arguments in order, as the function accumulator does.
     fn read(
         mut self,
         arguments: &[Ast],
@@ -602,7 +601,6 @@ impl Reader<'_> {
     }
 }
 
-/// For [`OrderedRanges`].
 fn sorted_numbers(view: &RangeView<'_>, cells: usize, pass: &mut EvalPass<'_>) -> OrderedRange {
     let mut numbers = Vec::new();
     if numbers.try_reserve_exact(cells).is_err() {
@@ -630,8 +628,8 @@ pub(super) struct StatisticCall<'a> {
 }
 
 impl CellStore {
-    /// For two written ranges of dense literal cells of the same size, read in place. `None` leaves
-    /// the call to the general reader, before any cell is evaluated.
+    /// Reads two written ranges of dense literal cells of the same size in place. `None` leaves the
+    /// call to the general reader, before any cell is evaluated.
     fn literal_paired(
         &self,
         kind: PairedKind,

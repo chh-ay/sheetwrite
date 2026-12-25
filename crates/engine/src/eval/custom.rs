@@ -89,10 +89,10 @@ impl CellStore {
         installed
     }
 
-    /// Doesn't recalculate: a store that replaces another after a memory release already holds the
-    /// calculated values, and a recalculation would draw new values for volatile formulas. A name
-    /// that the parser reads as a built-in function or as something other than a call is refused,
-    /// and one that is also a cell reference (`A1`, `R1C1`), as in Excel.
+    /// This doesn't recalculate: a store that replaces another after a memory release already holds
+    /// the calculated values, and a recalculation would draw new values for volatile formulas. A
+    /// name that the parser reads as a built-in function or as something other than a call is
+    /// refused, and one that is also a cell reference (`A1`, `R1C1`), as in Excel.
     pub fn insert_custom_function(&mut self, raw_name: &str, function: CustomFunction) -> bool {
         let name = raw_name.to_ascii_uppercase();
         let is_call = matches!(
@@ -121,7 +121,7 @@ impl CellStore {
         removed
     }
 
-    /// For when the host holds results of async calls.
+    /// The host calls this when it holds results of async calls.
     pub fn recalculate_custom_callers(&mut self, names: &[String]) {
         self.reset_recalculation();
         self.keeping_circular_values(|store| store.recompute_custom_callers(names));
@@ -137,8 +137,8 @@ impl CellStore {
         self.recompute_changed();
     }
 
-    /// As after an edit. An async host function settles here: its callers read the result the host
-    /// now holds.
+    /// Recalculates the callers as after an edit. An async host function settles here: its callers
+    /// read the result the host now holds.
     pub(crate) fn recompute_custom_callers(&mut self, names: &[String]) {
         let seeds = self.mark_custom_callers(names);
         self.recompute_seed_sheets(&seeds);
@@ -247,8 +247,8 @@ impl CellStore {
             })
     }
 
-    /// A call that was left unbound in the formula, because the name held no formula when the
-    /// formula was bound.
+    /// Evaluates a call that was left unbound because the name held no formula when the formula was
+    /// bound.
     fn eval_named_lambda_call(
         &self,
         name: &str,
@@ -291,8 +291,8 @@ fn is_reference_like(name: &str) -> bool {
     a1 || r1c1
 }
 
-/// Also through the formulas of defined names. A walk deeper than formulas may nest answers yes, so
-/// a recursive name recalculates instead of being missed.
+/// Looks through the formulas of defined names too. A walk deeper than formulas may nest answers
+/// yes, so a recursive name recalculates instead of being missed.
 fn calls_custom(ast: &Ast, names: NameScope<'_>, depth: usize, functions: &[String]) -> bool {
     if depth > FORMULA_RECURSION_LIMIT {
         return true;

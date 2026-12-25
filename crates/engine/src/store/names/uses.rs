@@ -2,10 +2,10 @@ use super::*;
 
 pub(super) enum ChangeEffect {
     None,
-    /// Through its id: its reads and flags change.
+    /// The formula reads a changed name through its id: its reads and flags change.
     Read,
-    /// It calls a changed name or holds one unbound, reads one that is a table's now, or reads one
-    /// and has a LET, whose tree is resolved in place.
+    /// The formula calls a changed name or holds one unbound, reads one that is a table's now, or
+    /// reads one and has a LET, whose tree is resolved in place.
     Bound,
 }
 
@@ -84,13 +84,13 @@ pub(super) fn walk(ast: &Ast, visit: &mut NodeVisit<'_>) {
     });
 }
 
-/// Or calls a function that may be one.
+/// A call of a function that may be a name counts too.
 pub(super) fn follows_names(ast: &Ast) -> bool {
     matches!(ast, Ast::DefinedName(..) | Ast::UnknownFunc(_))
         || ast.any_child(&mut |child| follows_names(child))
 }
 
-/// Its body runs where it is called.
+/// A LAMBDA's body runs where it is called.
 pub(super) fn holds_lambda(ast: &Ast) -> bool {
     matches!(ast, Ast::Lambda(_)) || ast.any_child(&mut |child| holds_lambda(child))
 }
@@ -125,7 +125,7 @@ pub(super) fn reference_target(
 
 #[derive(Default)]
 pub(super) struct NameUses<'a> {
-    /// As written, in the order the walk meets them.
+    /// They are as written, in the order the walk meets them.
     pub(super) names: Vec<Cow<'a, str>>,
     pub(super) bound: Vec<NameId>,
     locals: Vec<&'a str>,
@@ -145,9 +145,9 @@ impl<'a> NameUses<'a> {
     }
 }
 
-/// As a name or as a function that `ast` calls. A name's formula keeps its LET variables as names,
-/// so they are in scope from the value after each one to the end of the LET, as the binder scopes
-/// them.
+/// Collects the names that `ast` uses as a name or as a function it calls. A name's formula keeps
+/// its LET variables as names, so they are in scope from the value after each one to the end of the
+/// LET, as the binder scopes them.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "every other node uses no name"
@@ -199,8 +199,8 @@ pub(super) fn used_names<'a>(ast: &'a Ast, uses: &mut NameUses<'a>) {
     }
 }
 
-/// It has a relative row or column, or a table reference, which can name the row of the cell that
-/// uses it.
+/// Whether the formula has a relative row or column, or a table reference, which can name the row
+/// of the cell that uses it.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "every other node reads the same from every cell"

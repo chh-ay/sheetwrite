@@ -14,7 +14,8 @@ enum Step {
     Leave(NameId),
 }
 
-/// Each after those of the names it uses. Names that use each other come in the order of the table.
+/// Each formula comes after those of the names it uses. Names that use each other come in the order
+/// of the table.
 pub(super) fn bottom_up(table: &NameTable, names: &FxHashSet<NameId>) -> Vec<FormulaPosition> {
     let entries = table.entries();
     let mut waiting = names.clone();

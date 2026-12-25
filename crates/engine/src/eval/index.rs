@@ -95,7 +95,7 @@ struct IndexTarget {
 }
 
 impl IndexTarget {
-    /// `None` when a position is outside the array.
+    /// Returns `None` when a position is outside the array.
     fn selection(&self) -> Option<Selection> {
         let (rows, columns) = self.array.shape();
         let axis = |index: usize, count: usize| match index {
@@ -184,7 +184,6 @@ impl CellStore {
             .unwrap_or_else(Value::Error)
     }
 
-    /// For one element of a list of positions.
     pub(super) fn eval_index_element(
         &self,
         arguments: &[Ast],
@@ -195,7 +194,7 @@ impl CellStore {
             .unwrap_or_else(Value::Error)
     }
 
-    /// `#VALUE!` when `only_one` and several are selected.
+    /// Gives `#VALUE!` when `only_one` is set and several are selected.
     fn first_selected(
         &self,
         arguments: &[Ast],

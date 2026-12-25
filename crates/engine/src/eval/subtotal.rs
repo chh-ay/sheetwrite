@@ -21,7 +21,7 @@ use crate::formula_slots::FormulaStore;
 use crate::row_visibility::{HiddenRowCursor, SkippedRows};
 use crate::sheet::SheetData;
 
-/// Through the defined names it reads too.
+/// Looks through the defined names that the formula reads too.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "every other node calls no function"
@@ -54,7 +54,6 @@ pub(crate) struct SkippedCells {
 }
 
 impl SkippedCells {
-    /// For a walk down the rows.
     pub(crate) fn hidden_rows(self, sheet: &SheetData) -> HiddenRowCursor {
         self.rows.map_or_else(HiddenRowCursor::default, |rows| {
             sheet.visibility.hidden_rows(rows)
@@ -160,7 +159,7 @@ struct SubtotalReader<'a> {
     store: &'a CellStore,
     skipped: SkippedCells,
     fold: SubtotalFold,
-    /// Against the accumulator's limit.
+    /// These count against the accumulator's limit.
     cells: u64,
 }
 

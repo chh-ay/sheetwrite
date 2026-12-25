@@ -1,4 +1,4 @@
-//! For the `@` that Excel shows before names.
+//! Excel shows an `@` before a name depending on what it stands for: one value or several.
 
 use rustc_hash::FxHashMap;
 use sheetwrite_base::sheet_name_key;
@@ -28,7 +28,7 @@ impl NameValues {
     }
 }
 
-/// As they were when this was made.
+/// They stay as they were when this was made.
 #[derive(Debug, Default)]
 pub(crate) struct NamesByValues {
     names: FxHashMap<String, ValuesByScope>,
@@ -89,7 +89,6 @@ impl CellStore {
         values
     }
 
-    /// As `sheet` reads it, or as the workbook does.
     fn values_of(&self, definition: &DefinedName, sheet: Option<SheetHandle>) -> NameValues {
         match definition {
             DefinedName::Range(range) => {
@@ -131,8 +130,8 @@ impl NamesOnSheet<'_> {
         self.sheet
     }
 
-    /// `None` for a name that isn't defined here. Excel shows `@Other.xlsx!Rate` for every name of
-    /// another workbook, even of one cell, though the link keeps the cells.
+    /// Returns `None` for a name that isn't defined here. Excel shows `@Other.xlsx!Rate` for every
+    /// name of another workbook, even of one cell, though the link keeps the cells.
     pub(crate) fn values(self, operand: &Ast) -> Option<NameValues> {
         if let Ast::Name(name) = operand {
             return self.names.values(self.sheet, name);

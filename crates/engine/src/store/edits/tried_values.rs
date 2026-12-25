@@ -46,8 +46,8 @@ impl CellStore {
             .collect()
     }
 
-    /// While its cell holds the new value. `None` when that can't be told on a sheet with a data
-    /// source.
+    /// Evaluates the formula while its cell holds the new value. Returns `None` when that can't be
+    /// told on a sheet with a data source.
     fn value_with(
         &mut self,
         (sheet, rule): (SheetHandle, &FormulaRule),
@@ -206,7 +206,7 @@ impl CellStore {
 
 type ListPlace = (Option<u32>, Option<u32>);
 
-/// As Excel compares them: as texts, without regard to case.
+/// Excel compares the entries as texts, without regard to case.
 enum List {
     Entries(FxHashSet<String>),
     NotLoaded,

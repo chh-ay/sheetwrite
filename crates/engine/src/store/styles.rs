@@ -47,13 +47,13 @@ impl CellStore {
             .collect())
     }
 
-    /// As a JSON list. A number that nobody has given reads as the plain style.
+    /// Returns a JSON list. A number that nobody has given reads as the plain style.
     #[must_use]
     pub fn styles_as_json(&self, numbers: &[u32]) -> String {
         self.styles_as_list(numbers, to_json)
     }
 
-    /// In the form that the painters read, with the colors of `theme`; without one, those of
+    /// Returns the form that the painters read, with the colors of `theme`; without one, those of
     /// Excel's Office theme.
     #[must_use]
     pub fn painted_styles_as_json(&self, numbers: &[u32], theme: &[u32]) -> String {

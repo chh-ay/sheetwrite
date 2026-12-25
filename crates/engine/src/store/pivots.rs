@@ -61,7 +61,7 @@ const SOURCE_MODEL: u32 = 3;
 
 /// Twin of `MAX_PIVOT_FIELD_ENTRIES` in `packages/core/src/pivot.ts`.
 const MAX_MODEL_FIELDS: usize = 256;
-/// Unused slots, so every source takes those of a range (sheet, r0, c0, r1, c1). Twins of
+/// These slots are unused, so every source takes those of a range (sheet, r0, c0, r1, c1). Twins of
 /// `TABLE_SOURCE_PADDING` and `INVALID_SOURCE_PADDING` in `packages/core/src/pivot.ts`.
 const TABLE_SOURCE_PADDING: usize = 4;
 const INVALID_SOURCE_PADDING: usize = 4;
@@ -84,14 +84,13 @@ const OUTPUT_VALUES_ON_ROWS: u32 = 1;
 const OUTPUT_FIELD_HEADERS: u32 = 1 << 1;
 const OUTPUT_REPORT_FILTER_ROWS: u32 = 1 << 2;
 
-/// Bounds counts before allocating for them.
 const VALUE_NUMBERS: usize = 3;
 const FILTER_NUMBERS: usize = 2;
 const FILTER_VALUE_NUMBERS: usize = 2;
 const SORT_NUMBERS: usize = 3;
 const LABEL_FILTER_NUMBERS: usize = 6;
 const VALUE_FILTER_NUMBERS: usize = 5;
-/// Base field, kind, name, then its rule.
+/// A grouping has a base field, a kind, a name, then its rule.
 const GROUP_NUMBERS: usize = 4;
 const CALCULATED_NUMBERS: usize = 2;
 const SHOW_AS_NUMBERS: usize = 5;
@@ -114,15 +113,16 @@ const ITEM_ORDER_NUMBERS: usize = 2;
 const QUERY_CELL_PATH: u32 = 0;
 const QUERY_DETAIL_ROWS: u32 = 1;
 const QUERY_EXPAND_BUTTONS: u32 = 2;
-/// By its position `at[0]` among the calculated columns; the sheet and the pivot index are not
+/// `at[0]` is its position among the calculated columns; the sheet and the pivot index are not
 /// read.
 const QUERY_CALCULATED_COLUMN: u32 = 3;
-/// Of a model pivot's source field `at[0]`, at most `at[1]`: the items a filter on the field lists.
+/// `at[0]` is the source field of a model pivot and `at[1]` the most items: those that a filter on
+/// the field lists.
 const QUERY_FIELD_ITEMS: u32 = 4;
-/// The rows with `at[0]` 1, the columns with 0.
+/// `at[0]` is 1 for the rows and 0 for the columns.
 const QUERY_AXIS_LINES: u32 = 5;
 
-/// Any absent text, such as a value field without a custom name.
+/// This stands for any absent text, such as the name of a value field without a custom one.
 const NO_NAME: f64 = -1.0;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -149,14 +149,13 @@ struct SheetPivot {
     definition: PivotDefinition,
 }
 
-/// See `setPivots`.
 struct Payload<'a> {
     numbers: &'a [f64],
     strings: &'a [String],
     at: usize,
 }
 
-/// `None` for a negative, fractional or oversized number.
+/// Returns `None` for a negative, fractional or oversized number.
 fn as_index(number: f64) -> Option<u32> {
     (number >= 0.0 && number.fract() == 0.0 && number <= f64::from(u32::MAX))
         .then_some(number as u32)
@@ -191,11 +190,10 @@ fn decode_definitions(numbers: &[f64], strings: &[String]) -> Option<Vec<SheetPi
 struct Pending {
     rebuild: bool,
     headers: bool,
-    /// Or a blocker of its attempt changed.
     readmit: bool,
-    /// The cache still has the old ones.
+    /// The cache still has the old row filters.
     refilter: bool,
-    /// Unsorted, possibly repeated.
+    /// The rows are unsorted and possibly repeated.
     rows: Vec<u32>,
 }
 
@@ -227,7 +225,6 @@ struct Pivot {
     related: Option<Box<[SourceRect]>>,
     layout: Option<Rc<PivotLayout>>,
     error: Option<FormulaError>,
-    /// Installed or blocked.
     attempt: Option<SpillRange>,
     pending: Pending,
 }
@@ -238,7 +235,6 @@ struct Pivot {
 assert_size!(Pivot, 1104);
 
 impl Pivot {
-    /// Its cache can take those.
     fn refilters_to(&self, next: &SheetPivot) -> bool {
         self.saved.source == next.source
             && self.saved.anchor == next.anchor
@@ -263,7 +259,7 @@ impl Pivot {
         }
     }
 
-    /// The registry counts the `Vec<Pivot>` slot.
+    /// Leaves out the slot in `Vec<Pivot>`, which the registry counts.
     fn heap_bytes(&self) -> usize {
         let saved = &self.saved;
         let table = match &saved.source {
@@ -301,7 +297,6 @@ struct Footprint {
     attempt: Option<SpillRange>,
 }
 
-/// By owning sheet, in the order the host sent them.
 #[derive(Default)]
 pub(crate) struct PivotRegistry {
     sheets: BTreeMap<SheetHandle, Vec<Pivot>>,
@@ -358,7 +353,7 @@ impl PivotRegistry {
     }
 }
 
-/// Its own source, or that of a pivot that feeds it, directly or through other pivots.
+/// The source can be its own, or that of a pivot that feeds it, directly or through other pivots.
 fn meets_upstream_source(footprints: &[Footprint], index: usize, range: SpillRange) -> bool {
     let owner = footprints[index].owner;
     let mut upstream = vec![index];
@@ -441,7 +436,8 @@ impl CellStore {
                 .and_then(Option::take);
             match kept {
                 Some(pivot) if pivot.saved == definition => next.push(pivot),
-                // A slicer click: the cache moves only the rows the new filters add or drop.
+                // This is a slicer click: the cache moves only the rows the new filters add or
+                // drop.
                 Some(mut pivot) if pivot.refilters_to(&definition) => {
                     pivot.saved = definition;
                     pivot.pending.refilter = true;
@@ -532,7 +528,6 @@ impl CellStore {
     }
 }
 
-/// Entries of the pivot family's module.
 impl CellStore {
     #[inline(never)]
     fn pivot_status_family(&self, sheet: SheetHandle) -> Vec<u32> {
@@ -699,11 +694,11 @@ impl CellStore {
         output
     }
 
-    /// As cells, counted from the anchor. First the info words: area, slot + 1, field axis (0 none,
-    /// 1 rows, 2 columns), field depth, page field + 1, row item count and column item count, then
-    /// each row item's field and each column item's field, outermost first. The items' keys follow
-    /// in the same order. Areas: 0 outside, 1 report filter, 2 row caption, 3 column caption, 4
-    /// value caption, 5 row label, 6 column label, 7 value, 8 blank.
+    /// Describes the cell, counted from the anchor, as cells. First the info words: area, slot + 1,
+    /// field axis (0 none, 1 rows, 2 columns), field depth, page field + 1, row item count and
+    /// column item count, then each row item's field and each column item's field, outermost first.
+    /// The items' keys follow in the same order. Areas: 0 outside, 1 report filter, 2 row caption,
+    /// 3 column caption, 4 value caption, 5 row label, 6 column label, 7 value, 8 blank.
     pub(crate) fn pivot_cell_path(
         &self,
         sheet: SheetHandle,
@@ -718,8 +713,9 @@ impl CellStore {
         output
     }
 
-    /// In output order, as cells. Each line is its kind (0 item, 1 total, 2 blank), its slot + 1 (0
-    /// without Σ Values on the axis), its item count and the items' keys, outermost first.
+    /// Lists the lines in output order, as cells. Each line is its kind (0 item, 1 total, 2 blank),
+    /// its slot + 1 (0 without Σ Values on the axis), its item count and the items' keys, outermost
+    /// first.
     fn pivot_axis_lines(&self, sheet: SheetHandle, index: usize, on_rows: bool) -> PivotOutput {
         let mut output = PivotOutput::default();
         let Some((cache, layout)) = self.pivot_cache_layout(sheet, index) else {
@@ -744,8 +740,8 @@ impl CellStore {
         output
     }
 
-    /// Excel's Show Details: ascending, counted from the source's first data row (a model source's
-    /// base table). Empty for a cell without a value.
+    /// Lists the rows of Excel's Show Details: ascending, counted from the source's first data row
+    /// (a model source's base table). A cell without a value has none.
     pub(crate) fn pivot_detail_rows(
         &self,
         sheet: SheetHandle,
@@ -765,8 +761,8 @@ impl CellStore {
         }
     }
 
-    /// In output rows `start..end`: `[row, column, collapsed, depth]` per button, counted from the
-    /// anchor, `depth` that of the item's field.
+    /// Lists the buttons in output rows `start..end`: `[row, column, collapsed, depth]` each,
+    /// counted from the anchor, `depth` that of the item's field.
     pub(crate) fn pivot_expand_buttons(
         &self,
         sheet: SheetHandle,
@@ -792,7 +788,7 @@ impl CellStore {
     }
 }
 
-/// Of a pivot that places none, in row-major order.
+/// The cells of a pivot that places none, in row-major order.
 #[derive(Default)]
 pub struct PivotOutput {
     kinds: Vec<u8>,
@@ -812,7 +808,6 @@ impl std::fmt::Debug for PivotOutput {
 }
 
 impl PivotOutput {
-    /// As `CellStore::pivot_cell_path` lists them.
     fn push_cell_path(&mut self, cache: &PivotCache, path: &CellPath) {
         let index = |value: Option<usize>| value.map_or(0, |at| at + 1);
         let (axis, depth) = match path.field {
@@ -956,9 +951,9 @@ impl CellStore {
         }
     }
 
-    /// Runs before a pass clears the dirty state of `sheets`: the source rows written or
-    /// recalculated in the pass, including the formula results in `affected`, and whether a change
-    /// inside the output means that it must be placed again.
+    /// Call this before a pass clears the dirty state of `sheets`. It records the source rows
+    /// written or recalculated in the pass, including the formula results in `affected`, and
+    /// whether a change inside the output means that it must be placed again.
     pub(crate) fn capture_pivot_changes<I>(&mut self, sheets: I, affected: Option<&FormulaWork>)
     where
         I: IntoIterator<Item = SheetHandle> + Clone,
@@ -986,7 +981,7 @@ impl CellStore {
         }
     }
 
-    /// Round by round, until nothing changes. Pending changes wait, recorded, while the pivot
+    /// Works round by round, until nothing changes. Pending changes wait, recorded, while the pivot
     /// family is not resident.
     pub(crate) fn settle_pivots(&mut self) {
         if self.pivots.as_deref().is_none_or(PivotRegistry::is_idle)
@@ -1010,7 +1005,8 @@ impl CellStore {
             self.recompute_formulas(&changed);
         }
 
-        // A circular reference: each pivot keeps its last output, as Excel's does after a refresh.
+        // This is a circular reference: each pivot keeps its last output, as Excel's does after a
+        // refresh.
         let pivots = self.pivots.as_deref_mut().into_iter();
         for pivot in pivots.flat_map(PivotRegistry::pivots_mut) {
             // A stale cache rebuilds at the pivot's next source change.
@@ -1021,7 +1017,8 @@ impl CellStore {
         }
     }
 
-    /// When its new definition moves it to `anchor`; otherwise the old cells stay behind.
+    /// Removes it only when its new definition moves it to `anchor`; otherwise the old cells stay
+    /// behind.
     fn remove_moved_pivot_output(
         &mut self,
         sheet: SheetHandle,
@@ -1043,8 +1040,8 @@ impl CellStore {
         }
     }
 
-    /// Also adds their sheets to `changed`. GETPIVOTDATA reads output cells that no reference
-    /// names, but its pivot reference is one of its reads, as in Excel, where it is not volatile.
+    /// Adds their sheets to `changed` too. GETPIVOTDATA reads output cells that no reference names,
+    /// but its pivot reference is one of its reads, as in Excel, where it is not volatile.
     fn mark_pivot_data_readers_dirty(&mut self, changed: &mut Vec<SheetHandle>) {
         let reads_changed = |sheet: SheetHandle| changed.contains(&sheet);
         let readers: Vec<AbsCellKey> = self
@@ -1217,8 +1214,8 @@ impl CellStore {
         self.install_pivot_output(owner, pivot, laid_out, range)
     }
 
-    /// Then writes its measure values, which the cache's output leaves blank. Returns whether a
-    /// cell changed.
+    /// Places the cells, then writes its measure values, which the cache's output leaves blank.
+    /// Returns whether a cell changed.
     fn install_pivot_output(
         &mut self,
         owner: SheetHandle,
@@ -1250,7 +1247,7 @@ impl CellStore {
         }
     }
 
-    /// A measure may read any of them, so a pivot with a measure value recalculates on a change in
+    /// A measure may read any table, so a pivot with a measure value recalculates on a change in
     /// any.
     fn add_every_table(&self, related: &mut Box<[SourceRect]>) {
         let mut rects = related.to_vec();
@@ -1350,7 +1347,6 @@ impl CellStore {
         self.write_pivot_values(at.sheet, at.local(), layout.columns, values)
     }
 
-    /// Into installed output that is `columns` wide.
     fn write_pivot_values(
         &mut self,
         owner: SheetHandle,
@@ -1394,7 +1390,7 @@ impl CellStore {
         changed
     }
 
-    /// Pivots that read it show `#REF!`.
+    /// Pivots that read the sheet show `#REF!`.
     pub(crate) fn forget_pivot_sheet(&mut self, sheet: SheetHandle) {
         let Some(registry) = self.pivots.as_deref_mut() else {
             return;
@@ -1437,7 +1433,7 @@ impl CellStore {
         }
     }
 
-    /// No installed pivot at `cell` is `#REF!`.
+    /// Gives `#REF!` when no installed pivot is at `cell`.
     pub(crate) fn pivot_data(
         &self,
         sheet: SheetHandle,
@@ -1471,7 +1467,7 @@ impl CellStore {
         cache.data_value(layout, data_field, items, &measure_value)
     }
 
-    /// Since its cache was built: the measure of incremental work, which no value shows.
+    /// Counts since its cache was built. No value shows this measure of incremental work.
     #[cfg(test)]
     pub(crate) fn pivot_aggregate_updates(&self, sheet: SheetHandle, index: usize) -> usize {
         self.pivots
@@ -1579,8 +1575,8 @@ fn capture_pivot_change(
     }
 }
 
-/// Read before the pass clears it: the sheets, whose dirty seeds name their written cells, and the
-/// formula results stored in the pass, whose ids `slots` resolves.
+/// This is read before the pass clears it: the sheets, whose dirty seeds name their written cells,
+/// and the formula results stored in the pass, whose ids `slots` resolves.
 #[derive(Clone, Copy)]
 struct PassChanges<'a> {
     sheets: &'a [SheetData],
@@ -1588,7 +1584,7 @@ struct PassChanges<'a> {
     affected: Option<&'a FormulaWork>,
 }
 
-/// The dirty seeds of its sheet when `capture_dirty` (the pass finished that sheet), and the
+/// Takes the dirty seeds of its sheet when `capture_dirty` (the pass finished that sheet), and the
 /// formula results the pass stored.
 fn capture_source(
     changes: PassChanges<'_>,

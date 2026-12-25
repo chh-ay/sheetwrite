@@ -33,13 +33,13 @@ impl Coupons {
         }
     }
 
-    /// The coupon count and the bond functions that need it are #NUM! then (verified in Excel
-    /// 16.0.20625).
+    /// When the previous coupon date falls before serial 0, the coupon count and the bond functions
+    /// that need it are #NUM! (verified in Excel 16.0.20625).
     pub(crate) fn starts_before_excel_dates(self) -> bool {
         self.previous < Date::DAY_ZERO
     }
 
-    /// No earlier than serial 0.
+    /// The date is no earlier than serial 0.
     pub(crate) fn excel_previous(self) -> Date {
         self.previous.max(Date::DAY_ZERO)
     }

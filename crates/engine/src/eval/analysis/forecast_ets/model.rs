@@ -28,8 +28,8 @@ const fn weights(level: f64, trend: f64, season: f64) -> Weights {
 /// the weight its two hidden seasons move by: the spacing of doubles at 1.
 pub(super) const NO_SEASON_WEIGHT: f64 = f64::EPSILON;
 
-/// In Excel's order (β ascending, then α descending): a later candidate replaces the best only with
-/// a strictly lower score.
+/// The order is Excel's (β ascending, then α descending): a later candidate replaces the best only
+/// with a strictly lower score.
 const TREND_WEIGHTS: [Weights; 25] = [
     weights(0.9, 0.001, NO_SEASON_WEIGHT),
     weights(0.75, 0.001, NO_SEASON_WEIGHT),
@@ -58,7 +58,7 @@ const TREND_WEIGHTS: [Weights; 25] = [
     weights(0.9, 0.899, NO_SEASON_WEIGHT),
 ];
 
-/// In Excel's order (γ ascending, then β ascending, then α descending).
+/// The order is Excel's (γ ascending, then β ascending, then α descending).
 const SEASONAL_WEIGHTS: [Weights; 39] = [
     weights(0.751, 0.001, 0.001),
     weights(0.501, 0.001, 0.001),
@@ -384,7 +384,7 @@ impl Fit {
         product(season_part + base, mean_square)
     }
 
-    /// Over the holdout points, or over every point of a short series.
+    /// Measures over the holdout points, or over every point of a short series.
     pub(super) fn accuracy(&self, series: &[f64]) -> Accuracy {
         let count = series.len();
         let holdout = holdout_size(count, self.period);
@@ -444,8 +444,8 @@ fn holdout_size(count: usize, period: usize) -> usize {
     holdout.min(longest)
 }
 
-/// After the middle of the series, or after the first point for a short one. Excel then forecasts
-/// from the last point along the starting trend.
+/// Looks at the trend after the middle of the series, or after the first point for a short one.
+/// When it is unsteady, Excel forecasts from the last point along the starting trend.
 fn late_trend_is_unsteady(trends: &[f64]) -> bool {
     let count = trends.len();
     let (late, divisor) = if count > SHORT_SERIES {
@@ -618,9 +618,9 @@ fn seasonal_start(padded: &[f64], period: usize) -> State {
     }
 }
 
-/// The candidate with the least score, the first of equal ones. The state is updated over the
-/// training points and only moved along its trend over the holdout; a candidate stops as soon as
-/// its sum passes the best score.
+/// Returns the candidate with the least score, the first of equal ones. The state is updated over
+/// the training points and only moved along its trend over the holdout; a candidate stops as soon
+/// as its sum passes the best score.
 fn choose_weights(padded: &[f64], start: &State, period: usize, candidates: &[Weights]) -> Weights {
     let training = padded.len() - holdout_size(padded.len(), period);
     let mut state = start.clone();

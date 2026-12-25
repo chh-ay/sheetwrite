@@ -1,16 +1,16 @@
-//! One well-formed document without a DTD, as Excel's XML parser loads it: text that is only XML
-//! white space is dropped, and CDATA sections are kept as written.
+//! Reads one well-formed document without a DTD, as Excel's XML parser loads it: text that is only
+//! XML white space is dropped, and CDATA sections are kept as written.
 
 use crate::convert::{u32_from_usize, usize_from_u32};
 
-/// Stored in document order: an element, then its attributes, then its children.
+/// Nodes are stored in document order: an element, then its attributes, then its children.
 pub(super) struct Node {
     pub(super) kind: Kind,
     pub(super) parent: Option<u32>,
     /// The index after this node's last attribute or descendant.
     pub(super) end: u32,
     pub(super) name: Box<str>,
-    /// Of a text, CDATA, comment or processing-instruction node, or an attribute's value.
+    /// The text of a text, CDATA, comment or processing-instruction node, or an attribute's value.
     pub(super) text: Box<str>,
     pub(super) namespace: Box<str>,
     /// XPath reads a run of text and CDATA nodes as one, starting at its first node.
@@ -32,7 +32,7 @@ pub(super) struct Document {
     pub(super) nodes: Vec<Node>,
 }
 
-/// FILTERXML shows `#VALUE!`.
+/// FILTERXML shows `#VALUE!` for it.
 pub(super) struct Malformed;
 
 type Parsed<T> = Result<T, Malformed>;
@@ -47,7 +47,7 @@ const fn is_xml_char(character: char) -> bool {
     matches!(character, '\t' | '\n' | '\r' | '\u{20}'..='\u{D7FF}' | '\u{E000}'..='\u{FFFD}' | '\u{10000}'..)
 }
 
-/// XML 1.0 §2.3, by code point ranges: no Unicode property table, which would stay in the engine's
+/// XML 1.0 §2.3 lists these code point ranges. A Unicode property table would stay in the engine's
 /// first module.
 pub(super) const fn is_name_start(character: char) -> bool {
     matches!(
@@ -70,7 +70,7 @@ pub(super) const fn is_name_start(character: char) -> bool {
     )
 }
 
-/// XML 1.0 §2.3.
+/// XML 1.0 §2.3 lists these.
 pub(super) const fn is_name_char(character: char) -> bool {
     is_name_start(character)
         || matches!(
@@ -87,7 +87,7 @@ struct Parser<'a> {
     rest: &'a str,
     nodes: Vec<Node>,
     open: Vec<u32>,
-    /// Prefix, URI and the depth of `open` at which they were declared.
+    /// Each holds a prefix, its URI and the depth of `open` at which it was declared.
     namespaces: Vec<Declaration>,
 }
 
@@ -319,7 +319,7 @@ impl<'a> Parser<'a> {
     }
 }
 
-/// Any but the character and predefined entity references is undefined without a DTD.
+/// Without a DTD, any but the character and predefined entity references is undefined.
 fn expand_references(raw: &str) -> Parsed<String> {
     let mut text = String::with_capacity(raw.len());
     let mut rest = raw;
@@ -387,7 +387,7 @@ impl Document {
         &self.nodes[usize_from_u32(index)]
     }
 
-    /// Without its attributes.
+    /// Attributes are left out.
     pub(super) fn children(&self, index: u32) -> impl Iterator<Item = u32> + '_ {
         let end = self.node(index).end;
         let first = index + 1;
@@ -398,7 +398,7 @@ impl Document {
         .filter(move |&child| self.node(child).kind != Kind::Attribute)
     }
 
-    /// An element's or the root's descendant text, or the node's own text.
+    /// Returns an element's or the root's descendant text, or the node's own text.
     pub(super) fn string_value(&self, index: u32) -> String {
         let node = self.node(index);
         match node.kind {

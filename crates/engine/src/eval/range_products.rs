@@ -23,7 +23,7 @@ use crate::types::{
 
 #[cfg(test)]
 thread_local! {
-    /// So tests can tell it ran.
+    /// Tests read this to tell that the kernel ran.
     static KERNEL_RESULTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
@@ -73,7 +73,7 @@ impl CellStore {
         Some(total.map_or_else(Value::Error, Value::number))
     }
 
-    /// For written ranges of one shape, in any storage and with formulas, read in step, so no cell
+    /// Reads written ranges of one shape in step, in any storage and with formulas, so no cell
     /// limit applies. The first error value of the first argument that has one wins, then a
     /// non-finite product or total is `#NUM!`. `None` keeps the accumulator path.
     #[inline(never)]
@@ -133,8 +133,8 @@ impl CellStore {
     }
 }
 
-/// `#NUM!` for a non-finite number, product or total, and `#REF!` for text whose pool entry is
-/// gone.
+/// Gives `#NUM!` for a non-finite number, product or total, and `#REF!` for text whose pool entry
+/// is gone.
 fn literal_products_total(
     strings: &StringStorage,
     ranges: &[LiteralColumns<'_>],
@@ -153,7 +153,6 @@ fn literal_products_total(
     Ok(total)
 }
 
-/// For [`literal_products_total`].
 fn literal_product(
     strings: &StringStorage,
     ranges: &[LiteralColumns<'_>],
@@ -171,7 +170,7 @@ fn literal_product(
     Ok(product)
 }
 
-/// Zero for anything but a number.
+/// Anything but a number counts as zero.
 fn literal_factor(strings: &StringStorage, kind: u8, payload: u64) -> Result<f64, FormulaError> {
     match kind {
         KIND_NUMBER => Some(payload_num(payload))
@@ -203,7 +202,8 @@ const _: () = assert!(
     "the slice loop tells empty and number kinds apart by their bits"
 );
 
-/// Adds in the item loop's order. `None` when a column holds anything but numbers and blanks.
+/// Adds in the item loop's order. Returns `None` when a column holds anything but numbers and
+/// blanks.
 #[inline(never)]
 fn number_columns_total(ranges: &[LiteralColumns<'_>], rows: usize) -> Option<f64> {
     let mut columns = Vec::new();

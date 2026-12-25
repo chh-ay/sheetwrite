@@ -221,7 +221,8 @@ const UNIT_KINDS: [u8; 152] = [
     kind(Group::Speed, Prefixes::None, 1),
 ];
 
-/// In the group's SI unit. Temperatures convert with offsets instead; their factor is unused.
+/// Each factor is in the group's SI unit. Temperatures convert with offsets instead; their factor
+/// is unused.
 const UNIT_FACTORS: [f64; 152] = [
     1.0,
     POUND_FORCE / FOOT * 1_000.0,
@@ -464,7 +465,8 @@ fn convert(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     Ok(number * (from.factor * from.scale) / (to.factor * to.scale))
 }
 
-/// An exact spelling, or a prefix followed by a unit that accepts it. Spellings are case-sensitive.
+/// Takes an exact spelling, or a prefix followed by a unit that accepts it. Spellings are
+/// case-sensitive.
 fn resolve(spelling: &str) -> Option<Resolved> {
     if let Some(unit) = find(spelling, 1.0) {
         return Some(unit);

@@ -170,7 +170,7 @@ pub(crate) fn excel_date_parts(serial: f64) -> Option<YearMonthDay> {
     date_parts(serial)
 }
 
-/// `None` when the date does not exist (February 30) or lies outside Excel's years.
+/// Returns `None` when the date does not exist (February 30) or lies outside Excel's years.
 pub(super) fn exact_date(year: i64, month: i64, day: i64) -> Option<f64> {
     if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
         return None;
@@ -253,8 +253,8 @@ fn packed_name(names: &'static [u8], ends: &[u8], index: usize) -> &'static [u8]
     &names[usize::from(ends[index])..usize::from(ends[index + 1])]
 }
 
-/// At most [`MAX_PADDED_DIGITS`]. It writes the digits itself: the formatting machinery would add
-/// to the engine's size.
+/// Writes at most [`MAX_PADDED_DIGITS`] digits, and writes them itself: the formatting machinery
+/// would add to the engine's size.
 fn push_padded(shown: &mut Vec<u8>, number: u64, width: usize) {
     let mut digits = [b'0'; MAX_PADDED_DIGITS];
     let mut start = MAX_PADDED_DIGITS;
@@ -442,8 +442,8 @@ fn run_len(code: &[u8], index: usize) -> usize {
 
 const LAST_DAY: u64 = MAX_DATE_SERIAL as u64;
 
-/// In `short` when it fits, so that the usual code needs no allocation. Lowercase only changes
-/// ASCII letters, so its byte positions are the section's.
+/// Writes into `short` when the text fits, so that the usual code needs no allocation. Lowercase
+/// only changes ASCII letters, so its byte positions are the section's.
 fn lowercase<'b>(
     section: &str,
     short: &'b mut [u8; SHORT_CODE_LEN],
@@ -458,11 +458,11 @@ fn lowercase<'b>(
     long
 }
 
-/// `Ok(None)` when the section has no date or time code. A negative serial, or one that rounds past
-/// 31 December 9999, is `#VALUE!`, whose cell Excel fills with `#`. `is_negative` tells that the
-/// number itself has a sign; elapsed times such as `[h]` take it. `m` and `mm` are minutes after an
-/// hour or a second, also with a day between them, and right before a second. After a second they
-/// are the month again when the minutes came before it, as in `mm:ss mm`.
+/// Returns `Ok(None)` when the section has no date or time code. A negative serial, or one that
+/// rounds past 31 December 9999, is `#VALUE!`, whose cell Excel fills with `#`. `is_negative` tells
+/// that the number itself has a sign; elapsed times such as `[h]` take it. `m` and `mm` are minutes
+/// after an hour or a second, also with a day between them, and right before a second. After a
+/// second they are the month again when the minutes came before it, as in `mm:ss mm`.
 pub(super) fn format_date_serial(
     serial: f64,
     is_negative: bool,

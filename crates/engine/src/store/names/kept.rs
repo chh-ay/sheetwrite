@@ -35,8 +35,8 @@ impl NameTable {
         KeptNames(names.collect())
     }
 
-    /// As at [`Self::kept`]. The formulas that use the names come back by themselves. A name that
-    /// was met since stays without a meaning.
+    /// The names stand for what they did at [`Self::kept`]. The formulas that use them come back by
+    /// themselves. A name that was met since stays without a meaning.
     pub(in crate::store) fn restore(&mut self, kept: KeptNames) {
         let mut names = kept.0.into_iter();
         for entry in self.settled().entries_mut() {

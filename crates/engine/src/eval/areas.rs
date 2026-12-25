@@ -227,7 +227,6 @@ impl CellStore {
         })
     }
 
-    /// Up to and including the first error.
     fn union_area_ranges(
         &self,
         func: Func,
@@ -306,7 +305,7 @@ impl CellStore {
         }
     }
 
-    /// As [`Self::area_ranges`]. A name that holds no formula ends the list with its error.
+    /// A name that holds no formula ends the list with its error.
     #[cold]
     #[inline(never)]
     fn name_area_ranges(

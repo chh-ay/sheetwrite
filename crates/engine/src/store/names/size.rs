@@ -63,7 +63,7 @@ fn name_size(table: &NameTable, used: NameUse, scope: Option<SheetHandle>) -> us
     NameTable::definition_for(entry, sheet).map_or(1, size_of)
 }
 
-/// Without the names in it.
+/// The names in the formula don't count.
 pub(super) fn levels(ast: &Ast) -> usize {
     let mut deepest = 0;
     ast.any_child(&mut |child| {

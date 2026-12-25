@@ -123,7 +123,7 @@ impl CellStore {
         self.sheets.get(self.tabs.with_id(&area.sheet_id)?.index())
     }
 
-    /// A clear changes no others.
+    /// A clear changes no other cells.
     pub(super) fn filled_cells(
         &self,
         sheet_id: &SheetId,

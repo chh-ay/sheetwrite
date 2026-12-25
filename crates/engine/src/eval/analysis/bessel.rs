@@ -391,7 +391,7 @@ fn modified_first_kind_base(order: u32, argument: f64) -> f64 {
     polynomial(coefficients, I_SCALE / argument) * argument.exp() / argument.sqrt()
 }
 
-/// The downward recurrence, scaled so that its order 0 value is I0.
+/// Uses the downward recurrence, scaled so that its order 0 value is I0.
 fn modified_first_kind(order: u32, argument: f64) -> f64 {
     if order <= 1 {
         return modified_first_kind_base(order, argument);

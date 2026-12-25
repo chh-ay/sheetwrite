@@ -27,7 +27,8 @@ impl CellStore {
         }
     }
 
-    /// More than it may, and more than at [`Self::keep_unsaved_cells`].
+    /// A sheet is over the limit when it has more unsaved cells than it may, and more than at
+    /// [`Self::keep_unsaved_cells`].
     pub(super) fn check_unsaved_limit(&self) -> Result<(), NoRoom> {
         let passed = self.unsaved_before.iter().find_map(|(sheet_id, before)| {
             let sheet = self.tabs.with_id(sheet_id)?;
@@ -44,7 +45,8 @@ impl CellStore {
         self.unsaved_before = Vec::new();
     }
 
-    /// As at [`Self::keep_unsaved_cells`], and now the same ones are unsaved again.
+    /// The cells hold what they did at [`Self::keep_unsaved_cells`], and the same ones are unsaved
+    /// again.
     pub fn restore_unsaved_cells(&mut self) {
         for (sheet_id, unsaved) in std::mem::take(&mut self.unsaved_before) {
             // The rollback of a removed sheet has given it another handle.

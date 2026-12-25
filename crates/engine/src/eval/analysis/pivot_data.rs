@@ -16,7 +16,7 @@ family_functions! {
     GETPIVOTDATA,
 }
 
-/// Also through the defined names it reads.
+/// Looks through the defined names that `ast` reads too.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "every other node is checked through its children"

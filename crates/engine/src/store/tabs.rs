@@ -16,8 +16,8 @@ pub(crate) struct Tabs {
     /// workbook.
     ids: Vec<Option<SheetId>>,
     alive: Vec<bool>,
-    /// Which 3-D references span. `None` means ascending handle order: the list exists once the
-    /// host reorders.
+    /// 3-D references span the tabs in this order. `None` means ascending handle order: the list
+    /// exists once the host reorders.
     #[expect(
         clippy::box_collection,
         reason = "boxed so the field stays one pointer: a bare `Vec` header would grow every store, and most workbooks never reorder tabs"
@@ -28,7 +28,6 @@ pub(crate) struct Tabs {
 }
 
 impl Tabs {
-    /// Empty for a slot whose sheet has none.
     pub(crate) fn names(&self) -> &[String] {
         &self.names
     }
@@ -71,8 +70,8 @@ impl Tabs {
         }
     }
 
-    /// `None` unless the sheet is live and the name is nonempty and held by no other sheet,
-    /// case-insensitively. Returns the name's lookup key.
+    /// Returns the name's lookup key, or `None` unless the sheet is live and the name is nonempty
+    /// and held by no other sheet, case-insensitively.
     pub(super) fn admitted_name_key(&self, sheet: SheetHandle, name: &str) -> Option<String> {
         if name.is_empty() || !self.is_live(sheet) {
             return None;
@@ -99,8 +98,7 @@ impl Tabs {
         sheet
     }
 
-    /// Also the first ones. Returns the old name. `name_key` is what [`Self::admitted_name_key`]
-    /// returned for `name`.
+    /// Returns the old name. `name_key` is what [`Self::admitted_name_key`] returned for `name`.
     pub(super) fn rename(
         &mut self,
         sheet: SheetHandle,
@@ -114,8 +112,7 @@ impl Tabs {
         std::mem::replace(&mut self.names[sheet], name.to_owned())
     }
 
-    /// As a sheet of a linked workbook, which is not a tab, so it leaves the order. It was just
-    /// added.
+    /// The new sheet becomes one of a linked workbook, which is not a tab, so it leaves the order.
     pub(super) fn link(&mut self, sheet: SheetHandle, name: String, name_key: String) {
         let mut order = self.order().into_owned();
         order.retain(|&tab| tab != sheet);
@@ -136,7 +133,7 @@ impl Tabs {
         self.ids[sheet].take()
     }
 
-    /// To the last added sheet, which has no name yet and is the last tab.
+    /// The slot goes to the last added sheet, which has no name yet and is the last tab.
     pub(super) fn revive(&mut self, retired: SheetHandle) {
         let mut order = self.order().into_owned();
         if let Some(tab) = order.last_mut() {
@@ -217,8 +214,8 @@ impl Tabs {
         Ok(tabs)
     }
 
-    /// Each live sheet once; sheets of linked workbooks are not tabs. 3-D reference spans resolve
-    /// in this order, while sheet handles stay independent of it.
+    /// The order holds each live sheet once; sheets of linked workbooks are not tabs. 3-D reference
+    /// spans resolve in this order, while sheet handles stay independent of it.
     fn read_order(&mut self, input: &mut Reader<'_>) -> TransferResult<()> {
         let sheets = self.names.len();
         let mut placed = vec![false; sheets];

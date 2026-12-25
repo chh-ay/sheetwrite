@@ -223,9 +223,9 @@ impl CellStore {
 }
 
 impl CellStore {
-    /// As if the cell held `value`, as a data validation custom formula checks a typed value before
-    /// it is stored. Every other formula keeps its stored result. A paged sheet gives no preview
-    /// (`Loading`).
+    /// Evaluates as if the cell held `value`, as a data validation custom formula checks a typed
+    /// value before it is stored. Every other formula keeps its stored result. A paged sheet gives
+    /// no preview (`Loading`).
     pub(crate) fn preview_formula_with(
         &mut self,
         (sheet, row, column): (SheetHandle, u32, u32),
@@ -344,7 +344,7 @@ impl CellStore {
     }
 }
 
-/// Wherever the call sits, before any of the formula runs.
+/// Refuses an unsafe call wherever it sits, before any of the formula runs.
 struct SafetyWalk<'a> {
     store: &'a CellStore,
     sheet: SheetHandle,

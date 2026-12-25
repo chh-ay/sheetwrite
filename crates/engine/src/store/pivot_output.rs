@@ -13,7 +13,7 @@ use crate::spill::{SpillRange, VacatedSpill};
 use crate::types::{CellKey, FormulaError, FormulaResult, StringStorage, Value, KIND_EMPTY};
 use sheetwrite_base::LineShift;
 
-/// More gives `#NUM!`.
+/// A larger output is `#NUM!`.
 pub(crate) const MAX_PIVOT_OUTPUT_CELLS: usize = 1_000_000;
 
 /// An anchor that holds a source or a formula keeps it. Returns whether the value changed.
@@ -42,8 +42,9 @@ fn set_anchor_value(
     true
 }
 
-/// A write inside `attempt` that the output does not own, so the output must be placed again. A
-/// dirty rectangle that meets `attempt`, or a whole-sheet dirty state, always counts as one.
+/// Whether something was written inside `attempt` that the output does not own, so the output must
+/// be placed again. A dirty rectangle that meets `attempt`, or a whole-sheet dirty state, always
+/// counts.
 pub(super) fn attempt_cut(data: &SheetData, attempt: SpillRange, installed: bool) -> bool {
     let cut = |cell: CellKey| {
         attempt.contains(cell) && (!installed || data.spill.owner(cell) != Some(attempt.anchor))
@@ -80,7 +81,7 @@ pub(super) struct OutputPlacement {
 }
 
 impl CellStore {
-    /// As a formula spill does. `value_at(offset)` is row-major.
+    /// Places the cells as a formula spill does. `value_at(offset)` is row-major.
     pub(super) fn place_pivot_output<V: Borrow<Value>>(
         &mut self,
         owner: SheetHandle,
@@ -191,13 +192,14 @@ impl CellStore {
             data.spill.register_attempt(registered);
         }
         if set_anchor_value(data, &mut self.strings, anchor, &Value::Error(error)) {
-            // Before the cleared cells, so the dirty list takes them without sorting.
+            // The anchor goes before the cleared cells, so the dirty list takes them without
+            // sorting.
             changed.insert(0, anchor);
         }
         (self.mark_pivot_cells_dirty(owner, changed), range)
     }
 
-    /// Leaves the anchor value. Returns the cleared cells and the anchors they may unblock.
+    /// The anchor keeps its value. Returns the cleared cells and the anchors they may unblock.
     fn vacate_pivot(&mut self, owner: SheetHandle, anchor: CellKey) -> Vec<CellKey> {
         let data = &mut self.sheets[owner];
         let vacated_range = data.spill.installed(anchor);
@@ -208,7 +210,7 @@ impl CellStore {
         changed
     }
 
-    /// Also its attempt and anchor value.
+    /// Removes its attempt and anchor value too.
     pub(super) fn remove_pivot_output(&mut self, owner: SheetHandle, anchor: CellKey) {
         let mut changed = self.vacate_pivot(owner, anchor);
         let data = &mut self.sheets[owner];
@@ -227,9 +229,9 @@ impl CellStore {
         self.mark_pivot_cells_dirty(owner, changed);
     }
 
-    /// So the formulas and pivots that read them update. Returns whether any changed. The pass that
-    /// follows reports them to chart tracking: output cells have no source value, so the report
-    /// lists each one once.
+    /// The formulas and pivots that read the cells update. Returns whether any changed. The pass
+    /// that follows reports them to chart tracking: output cells have no source value, so the
+    /// report lists each one once.
     pub(super) fn mark_pivot_cells_dirty(
         &mut self,
         owner: SheetHandle,

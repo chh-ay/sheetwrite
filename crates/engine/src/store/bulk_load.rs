@@ -92,7 +92,7 @@ pub(crate) struct SheetLoad<B> {
     set_cells: usize,
 }
 
-/// By the style number that the loaded cells carry.
+/// The store's styles by the style number that the loaded cells carry.
 type StyleIds<'a> = &'a [u32];
 
 impl<B: Block> SheetLoad<B> {
@@ -219,7 +219,7 @@ impl SheetLoad<RowBlock> {
         self.add(size, block, Self::rows_that_fit)
     }
 
-    /// Before the first row that is too many or too wide.
+    /// Counts the rows before the first one that is too many or too wide.
     fn rows_that_fit(&self, block: &RowBlock) -> usize {
         let mut columns = self.columns;
         let mut rows = self.rows;
@@ -283,7 +283,7 @@ impl Block for RowBlock {
 }
 
 impl StringStorage {
-    /// By old id; `None` when the ids stay the same.
+    /// Returns the new ids by old id, or `None` when the ids stay the same.
     fn adopt(&mut self, loaded: Self) -> Option<Vec<u32>> {
         if self.len() == 0 {
             let epoch = self.epoch.wrapping_add(1);

@@ -42,7 +42,8 @@ impl CellStore {
 }
 
 impl CellStore {
-    /// Or back to an unresolved reference, and recalculates those formulas.
+    /// Points the references back to an unresolved one without `handle`, and recalculates those
+    /// formulas.
     fn relink_external_sheet(&mut self, key: &str, handle: Option<SheetHandle>) {
         let mut affected = Vec::new();
         for (formula_sheet, data) in SheetHandle::enumerate(self.sheets.iter_mut()) {

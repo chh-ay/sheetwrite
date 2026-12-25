@@ -21,7 +21,7 @@ pub(crate) fn read_envelopes(reads: &ReadSet) -> impl Iterator<Item = CellRange>
     sheet_envelopes(cells.chain(reads.ranges.iter().copied())).into_iter()
 }
 
-/// `#VALUE!` when they lie on different sheets, as Excel's range operator gives.
+/// Gives `#VALUE!` when they lie on different sheets, as Excel's range operator does.
 fn cover(covered: Option<CellRange>, range: CellRange) -> Result<CellRange, FormulaError> {
     match covered {
         None => Ok(range),
@@ -108,7 +108,7 @@ impl CellStore {
         let [written] = arguments else {
             return Err(FormulaError::Value);
         };
-        // Deleted by an edit, or on a sheet that is not one of this workbook's.
+        // The range was deleted by an edit, or lies on a sheet that is not one of this workbook's.
         let range = range_from_ast(written, self.name_scope(sheet)).ok_or(FormulaError::Ref)?;
         let view = RangeView::clipped(self, range, 0)?;
         if view.is_past_edge {

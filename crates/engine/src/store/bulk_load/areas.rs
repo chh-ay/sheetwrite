@@ -23,7 +23,6 @@ fn rows_and_columns(area: Area) -> [Range<usize>; 2] {
 }
 
 impl PlacedCells {
-    /// With its row and column on the sheet.
     fn places(&self, area: Area) -> impl Iterator<Item = (usize, Place)> {
         let [rows, columns] = rows_and_columns(area);
         let column_count = self.cells.len().div_euclid(self.row_count.max(1));
@@ -73,7 +72,6 @@ impl SheetLoad<PlacedCells> {
         )
     }
 
-    /// With their formats.
     pub(crate) fn clear(&mut self, area: Area) {
         let places = self.places(area);
         let cleared: usize = match &mut self.cells {
@@ -83,7 +81,6 @@ impl SheetLoad<PlacedCells> {
         self.set_cells -= cleared;
     }
 
-    /// Formulas aren't among them.
     pub(crate) fn values_in(&self, area: Area) -> Vec<(CellKey, StyledCell)> {
         let key = |(row, column)| (u32_from_usize(row), u32_from_usize(column));
         match &self.cells {

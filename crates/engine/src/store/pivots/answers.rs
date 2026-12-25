@@ -1,4 +1,4 @@
-//! What a pivot answers beside its cells: the rows behind a value, the +/- buttons, and the whole
+//! A pivot answers more than its cells: the rows behind a value, the +/- buttons, and the whole
 //! output of one on a dashboard.
 
 use std::cell::OnceCell;

@@ -18,8 +18,8 @@ fn rename_whole_table(ast: &mut Ast, old: &str, name: &str) -> bool {
 }
 
 impl CellStore {
-    /// What a table's name alone reads. The definition of a name, on no sheet, keeps its table
-    /// references unbound until a cell reads it.
+    /// Gives what a table's name alone reads. The definition of a name, on no sheet, keeps its
+    /// table references unbound until a cell reads it.
     pub(super) fn whole_table(&self, name: &str, formula_sheet: SheetHandle) -> Option<Ast> {
         self.bindings.tables.named(name)?;
         let written = WrittenTableRef::whole(Cow::Borrowed(name));
@@ -38,7 +38,7 @@ impl CellStore {
             .map(Ast::Structured)
     }
 
-    /// Without a name, the table that holds the cell `at`.
+    /// Without a name, this is about the table that holds the cell `at`.
     pub(crate) fn has_several_rows(&self, name: Option<&str>, at: AbsCellKey) -> bool {
         let tables = &self.bindings.tables;
         let found = match name {

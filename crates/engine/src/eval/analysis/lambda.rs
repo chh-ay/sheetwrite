@@ -186,7 +186,7 @@ impl CallFrame {
         call.caller_let_base
     }
 
-    /// Of the last call, or no call.
+    /// Returns the call `lambdas` LAMBDAs out from the last one, or no call.
     pub(crate) fn enclosing_call(&self, lambdas: u16) -> CallId {
         let mut call = self.top();
         for _ in 0..lambdas {
@@ -208,7 +208,7 @@ impl CallFrame {
             .is_ok()
     }
 
-    /// The outermost one starts a new work budget. [`Self::exit`] takes the same `depth`.
+    /// The outermost evaluation starts a new work budget. [`Self::exit`] takes the same `depth`.
     fn enter(&mut self, depth: usize) -> Result<(), FormulaError> {
         if self.work.get() >= CALL_WORK_LIMIT {
             return Err(FormulaError::Num);
@@ -226,8 +226,8 @@ impl CallFrame {
         Ok(())
     }
 
-    /// On the primary module's stack or, where `family_low` says so, on a family's. Such an
-    /// evaluation is charged as [`Self::charge_too_deep`] says.
+    /// Whether too little stack is left to go deeper: the primary module's or, where `family_low`
+    /// says so, a family's. Such an evaluation is charged as [`Self::charge_too_deep`] says.
     #[inline(always)]
     pub(in crate::eval) fn stack_low(&self, family_low: bool) -> bool {
         let low = self.nesting > 0 && (family_low || crate::stack::low(self.stack_base));
@@ -362,7 +362,7 @@ impl<'a> Shapes<'a> {
         )
     }
 
-    /// With the shapes it was created in.
+    /// Returns the shapes that the LAMBDA was created in, too.
     fn callee(self, function: &'a Ast) -> Option<(&'a LambdaDefinition, Self)> {
         if let Ast::Parameter { depth, index, .. } = function {
             match self.kind(*depth, *index)? {
@@ -411,7 +411,7 @@ pub(crate) fn parameter_count(
     definition(expression, names).map(|shared| shared.parameters.len())
 }
 
-/// `None` when the argument was not a reference, or outside a call.
+/// Returns `None` when the argument was not a reference, or outside a call.
 pub(in crate::eval) fn parameter_reference(
     frame: Option<&CallFrame>,
     argument: &Ast,
@@ -439,8 +439,8 @@ pub(crate) fn parameter_value(frame: Option<&CallFrame>, depth: u16, index: u16)
 /// An error stops the reading.
 pub(in crate::eval) type ReadValue<'a> = dyn FnMut(Value) -> Result<(), FormulaError> + 'a;
 
-/// In row-major order, without copying the array. `None` when `argument` is not an array or
-/// one-cell parameter.
+/// Reads the values in row-major order, without copying the array. Returns `None` when `argument`
+/// is not an array or one-cell parameter.
 pub(in crate::eval) fn read_parameter_values(
     frame: Option<&CallFrame>,
     argument: &Ast,
@@ -454,7 +454,7 @@ pub(in crate::eval) fn read_parameter_values(
     Some(read_slot_values(slot, read).map(|()| shape))
 }
 
-/// In row-major order. A scalar, missing or closure slot is `#VALUE!`.
+/// Reads the values in row-major order. A scalar, missing or closure slot is `#VALUE!`.
 fn read_slot_values(slot: &Slot, read: &mut ReadValue<'_>) -> Result<(), FormulaError> {
     match slot {
         Slot::OneCell(value, _) => read(value.clone()),
@@ -1051,7 +1051,7 @@ fn evaluate_family(
     result.unwrap_or_else(Value::Error)
 }
 
-/// `#GETTING_DATA` while the lambda family is not resident.
+/// Gives `#GETTING_DATA` while the lambda family is not resident.
 pub(in crate::eval) fn evaluate_matrix(
     store: &CellStore,
     invocation: Invocation,
@@ -1229,7 +1229,7 @@ fn line_of(range: CellRange, index: usize, by_row: bool) -> CellRange {
     line
 }
 
-/// `#CALC!` without a lambda.
+/// Gives `#CALC!` without a lambda.
 fn by_line(
     context: &mut Context<'_, '_>,
     arguments: &[Ast],
@@ -1292,7 +1292,7 @@ fn add_left_out(slots: &mut Vec<Slot>, definition: &LambdaDefinition) {
     }
 }
 
-/// As GROUPBY and PIVOTBY call a LAMBDA aggregation.
+/// GROUPBY and PIVOTBY call a LAMBDA aggregation through this.
 pub(in crate::eval) fn call_with_slots(
     mut context: Context<'_, '_>,
     function: &Ast,
@@ -1314,7 +1314,8 @@ pub(in crate::eval) fn call_with_slots(
     result
 }
 
-/// As GROUPBY and PIVOTBY call a built-in aggregation: its parameter uses at depth 0 read `slots`.
+/// GROUPBY and PIVOTBY call a built-in aggregation through this: its parameter uses at depth 0 read
+/// `slots`.
 pub(in crate::eval) fn evaluate_with_slots(
     mut context: Context<'_, '_>,
     expression: &Ast,
@@ -1326,7 +1327,7 @@ pub(in crate::eval) fn evaluate_with_slots(
     result
 }
 
-/// For the measures of a pivot cell. [`unbind_slots`] ends it.
+/// Binds the parameters for the measures of a pivot cell. [`unbind_slots`] ends it.
 pub(crate) fn bind_slots(results: &mut FormulaResults, mut slots: Vec<Slot>) {
     let let_base = results.let_base();
     results.call_frame_mut().push(NO_CALL, let_base, &mut slots);

@@ -59,7 +59,7 @@ pub(crate) fn let_resolvable(arguments: &[Ast], names: NameScope<'_>) -> bool {
         && lets_have_scalar_bindings(arguments, names)
 }
 
-/// Also that nothing outside the core function set is called.
+/// Whether every binding is scalar and nothing outside the core function set is called.
 fn lets_have_scalar_bindings(arguments: &[Ast], names: NameScope<'_>) -> bool {
     let last = arguments.len().saturating_sub(1);
     arguments[..last].chunks(2).all(|pair| {
@@ -87,8 +87,9 @@ fn nested_lets_scalar(ast: &Ast, names: NameScope<'_>) -> bool {
     }
 }
 
-/// A constant, another binding's name, a call with a scalar result, or an operator over those and
-/// single cells. A bare cell is not one, because a function reads it as a one-cell range.
+/// A scalar binding is a constant, another binding's name, a call with a scalar result, or an
+/// operator over those and single cells. A bare cell is not one, because a function reads it as a
+/// one-cell range.
 pub(crate) fn scalar_binding(expression: &Ast, names: NameScope<'_>) -> bool {
     match expression {
         Ast::Num(_) | Ast::Str(_) | Ast::Bool(_) | Ast::Error(_) | Ast::Name(_) => true,
@@ -301,7 +302,6 @@ pub(crate) struct SharedArray {
     pub(crate) values: Rc<[Value]>,
 }
 
-/// None when it shares its enclosing LET's.
 pub(crate) enum ResolvedScope {
     Outermost {
         /// The resolved base of the formula that was being evaluated.

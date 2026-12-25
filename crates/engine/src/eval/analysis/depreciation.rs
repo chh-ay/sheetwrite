@@ -106,7 +106,7 @@ impl Asset {
         (self.factor / self.life).min(1.0)
     }
 
-    /// Down to the salvage value.
+    /// Depreciates down to the salvage value.
     fn declined(&self, periods: f64) -> f64 {
         (self.cost * (periods * (-self.declining_rate()).ln_1p()).exp()).max(self.salvage)
     }
@@ -180,7 +180,7 @@ impl Asset {
         total
     }
 
-    /// [`Self::switching_between`] past [`SINGLE_PERIODS`].
+    /// Continues [`Self::switching_between`] past [`SINGLE_PERIODS`].
     #[expect(
         clippy::while_float,
         reason = "a bisection: every step moves one end to a whole number between them, so it ends"
@@ -355,7 +355,7 @@ impl FrenchAsset {
         }
     }
 
-    /// The same depreciation each period until the value left reaches the salvage value.
+    /// Takes the same depreciation each period until the value left reaches the salvage value.
     fn linear(&self, period: f64, rate: f64) -> f64 {
         let life = (1.0 / rate).ceil();
 

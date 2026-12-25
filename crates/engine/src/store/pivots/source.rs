@@ -27,8 +27,8 @@ impl SourceRect {
         }
     }
 
-    /// On no sheet: no pass changes them, so a pivot over one rebuilds only when the store replaces
-    /// it.
+    /// A stored table is on no sheet: no pass changes it, so a pivot over one rebuilds only when
+    /// the store replaces it.
     pub(super) const fn stored(rows: u32, columns: u32) -> Self {
         Self {
             sheet: SheetHandle::NONE,
@@ -105,7 +105,7 @@ pub(super) struct StoreSource<'a> {
     pub(super) strings: &'a StringStorage,
     pub(super) slots: &'a FormulaStore,
     pub(super) rect: SourceRect,
-    /// Of a table: its field names.
+    /// A table's columns are its field names.
     pub(super) names: Option<&'a [TableColumn]>,
     pub(super) model: Option<ModelSource<'a>>,
 }
@@ -160,8 +160,8 @@ impl PivotSource for StoreSource<'_> {
 }
 
 impl CellStore {
-    /// The items a filter on the field lists, at most `limit` (see [`model_column_items`]). No
-    /// cells for another source or field.
+    /// Lists at most `limit` items for a filter on the field (see [`model_column_items`]). Another
+    /// source or field has none.
     pub(super) fn pivot_field_items(
         &self,
         sheet: SheetHandle,

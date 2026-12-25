@@ -6,7 +6,7 @@ use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
 use crate::types::KIND_EMPTY;
 
-/// 80 KiB of coordinates; past it a conservative refresh is requested.
+/// These are 80 KiB of coordinates; past them a conservative refresh is requested.
 const MAX_RECTS: usize = 4096;
 const RECT_WIDTH: usize = 5;
 /// Larger block writes are reported whole, since checking them would cost a scan.
@@ -19,8 +19,8 @@ pub(crate) struct Recalculation {
     overflow: bool,
 }
 
-/// When both are on one sheet and share a column span with touching or overlapping rows, or a row
-/// span with touching or overlapping columns. Returns whether it did.
+/// Two rectangles merge when both are on one sheet and share a column span with touching or
+/// overlapping rows, or a row span with touching or overlapping columns. Returns whether they did.
 fn merge_rect(last: &mut [u32; RECT_WIDTH], rect: &[u32; RECT_WIDTH]) -> bool {
     if last[0] != rect[0] {
         return false;
@@ -43,9 +43,9 @@ impl Recalculation {
         self.rect([sheet.raw(), row, row + 1, column, column + 1]);
     }
 
-    /// `[sheet, row_start, row_end, col_start, col_end]`, half-open. It merges into the last
-    /// rectangle where it can; earlier ones are not scanned. A full report clears itself and marks
-    /// overflow.
+    /// `rect` is `[sheet, row_start, row_end, col_start, col_end]`, half-open. It merges into the
+    /// last rectangle where it can; earlier ones are not scanned. A full report clears itself and
+    /// marks overflow.
     pub(crate) fn rect(&mut self, rect: [u32; RECT_WIDTH]) {
         if self.overflow {
             return;
@@ -62,9 +62,9 @@ impl Recalculation {
         }
     }
 
-    /// Before the pass clears them. A write that cuts a spill marks the vacated cells dirty, and
-    /// they can lie outside the written rectangle. A seed that now holds a source value is a direct
-    /// edit, which core matches itself, so only seeds that may be empty are reported.
+    /// Call this before the pass clears them. A write that cuts a spill marks the vacated cells
+    /// dirty, and they can lie outside the written rectangle. A seed that now holds a source value
+    /// is a direct edit, which core matches itself, so only seeds that may be empty are reported.
     pub(crate) fn dirty_seeds(&mut self, sheet: SheetHandle, data: &SheetData) {
         match data.formulas.dirty_seeds() {
             DirtySeeds::All => self.rect([
@@ -110,7 +110,6 @@ impl Recalculation {
         self.overflow = false;
     }
 
-    /// With the boxed header.
     pub(crate) const fn bytes(&self) -> (usize, usize) {
         let header = size_of::<Self>();
         (

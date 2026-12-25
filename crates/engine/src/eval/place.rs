@@ -51,8 +51,8 @@ pub(crate) fn current_formula_origin() -> Option<CellKey> {
     EVALUATION_PLACE.with(|place| place.origin.get())
 }
 
-/// For work on a formula outside evaluation that reads its defined names: a name relative to the
-/// cell that uses it is placed for `origin`.
+/// Work on a formula outside evaluation that reads its defined names runs in here: a name relative
+/// to the cell that uses it is placed for `origin`.
 pub(crate) fn with_formula_origin<R>(origin: CellKey, bind: impl FnOnce() -> R) -> R {
     let _origin = FormulaOriginGuard::push(origin);
     bind()

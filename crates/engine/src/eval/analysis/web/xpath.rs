@@ -1,5 +1,5 @@
-//! The lexical rules of the XPath 1.0 recommendation (§3.7) and a recursive-descent parser of its
-//! grammar. Variables are refused, since FILTERXML binds none.
+//! Follows the lexical rules of the XPath 1.0 recommendation (§3.7), with a recursive-descent
+//! parser of its grammar. Variables are refused, since FILTERXML binds none.
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Axis {
@@ -48,7 +48,7 @@ pub(super) enum NodeTest {
     Node,
     Text,
     Comment,
-    /// With the target it names, if any.
+    /// It holds the target it names, if any.
     Instruction(Option<Box<str>>),
 }
 
@@ -114,7 +114,7 @@ pub(super) enum Function {
     Round,
 }
 
-/// With the fewest and most arguments it takes.
+/// A function with the fewest and most arguments it takes.
 type Signature = (Function, usize, usize);
 
 impl Function {
@@ -168,12 +168,12 @@ pub(super) enum Expr {
     Path(Start, Vec<Step>),
 }
 
-/// FILTERXML shows `#VALUE!`.
+/// FILTERXML shows `#VALUE!` for it.
 pub(super) struct Invalid;
 
 type Parsed<T> = Result<T, Invalid>;
 
-/// Bounds the recursion of parsing and evaluation.
+/// This bounds the recursion of parsing and evaluation.
 const MAX_NESTING: usize = 64;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -314,8 +314,8 @@ fn number_token(text: &str) -> Parsed<(Token<'_>, usize)> {
     Ok((Token::Number(number), length))
 }
 
-/// An operator name in an operator position, else a function name, node type, axis name or name
-/// test, told apart by what follows it.
+/// Reads an operator name in an operator position, else a function name, node type, axis name or
+/// name test, told apart by what follows it.
 fn name_token(text: &str, operator_position: bool) -> Parsed<(Token<'_>, usize)> {
     let mut length = ncname(text);
     if length == 0 {
@@ -428,7 +428,7 @@ impl<'a> Parser<'a> {
         )
     }
 
-    /// With `equality` false a relational one.
+    /// Parses an equality expression, or with `equality` false a relational one.
     fn compare_expr(&mut self, equality: bool) -> Parsed<Expr> {
         let operand = |parser: &mut Self| {
             if equality {
@@ -454,7 +454,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    /// From left to right.
+    /// The operators apply from left to right.
     fn calculated(
         &mut self,
         operand: impl Fn(&mut Self) -> Parsed<Expr>,

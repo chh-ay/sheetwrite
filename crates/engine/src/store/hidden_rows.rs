@@ -40,8 +40,8 @@ impl CellStore {
 }
 
 impl CellStore {
-    /// SUBTOTAL and AGGREGATE. Returns the sheets that hold them. A volatile formula can reach any
-    /// sheet through OFFSET or INDIRECT, so it counts as a reader.
+    /// Returns the sheets with a SUBTOTAL or AGGREGATE that reads `sheet`. A volatile formula can
+    /// reach any sheet through OFFSET or INDIRECT, so it counts as a reader.
     fn mark_hidden_row_readers_dirty(&mut self, sheet: SheetHandle) -> Vec<SheetHandle> {
         let reads_sheet = |entry: &FormulaEntry| {
             entry.volatile()

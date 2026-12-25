@@ -10,7 +10,6 @@ use crate::types::{CellKey, FormulaError};
 
 type PivotKey = (SheetHandle, usize);
 
-/// As they were before the edit. One that isn't here is as it was.
 #[derive(Default)]
 pub(super) struct PivotsBeforeEdit(BTreeMap<PivotKey, ShownPivot>);
 
@@ -24,8 +23,8 @@ struct ShownPivot {
     was_waiting: bool,
 }
 
-/// Unless nobody asked for it or an older state is noted. Everything that changes a pivot in an
-/// edit calls this first.
+/// Does nothing when nobody asked for it or an older state is noted. Everything that changes a
+/// pivot in an edit calls this first.
 pub(super) fn note_pivot(
     notes: Option<&mut PivotsBeforeEdit>,
     key: PivotKey,
@@ -113,7 +112,7 @@ impl PivotRegistry {
         pivots.filter_map(|pivot| pivot.attempt)
     }
 
-    /// Without its answers, which [`CellStore`] has to be asked for.
+    /// Leaves out its answers, which [`CellStore`] has to be asked for.
     #[cfg(test)]
     pub(crate) fn described(&self) -> Vec<String> {
         let Self {
@@ -133,7 +132,6 @@ impl PivotRegistry {
         lines
     }
 
-    /// Before its first change.
     pub(crate) fn note_changes(&mut self) {
         self.before_edit = Some(PivotsBeforeEdit::default());
     }
@@ -142,8 +140,8 @@ impl PivotRegistry {
         self.before_edit = None;
     }
 
-    /// As at [`Self::note_changes`]. The caches of those that changed may not fit, so each is made
-    /// again at the next change of its source.
+    /// The pivots show what they did at [`Self::note_changes`]. The caches of those that changed
+    /// may not fit, so each is made again at the next change of its source.
     pub(crate) fn restore_changes(&mut self) {
         let noted = self.before_edit.take().unwrap_or_default();
         for ((sheet, index), before) in noted.0 {

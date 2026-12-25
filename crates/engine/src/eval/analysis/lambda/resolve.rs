@@ -13,7 +13,7 @@ struct Scope {
     is_lambda: bool,
 }
 
-/// `None` when no LAMBDA declares it or a LET binding of that name hides it.
+/// Returns `None` when no LAMBDA declares it or a LET binding of that name hides it.
 fn lookup(scopes: &[Scope], name: &str) -> Option<(u16, u16)> {
     let mut depth = 0u16;
     for scope in scopes.iter().rev() {
@@ -107,7 +107,7 @@ fn resolve_in(ast: &mut Ast, scopes: &mut Vec<Scope>) {
     }
 }
 
-/// `None` when its parameters cannot declare a LAMBDA, so it stays as written.
+/// Returns `None` when its parameters cannot declare a LAMBDA, so it stays as written.
 fn resolve_lambda(arguments: &mut Box<[Ast]>, scopes: &mut Vec<Scope>) -> Option<Ast> {
     let (body, declared) = arguments.split_last_mut()?;
     if !valid_parameters(declared) {
@@ -159,7 +159,7 @@ fn resolve_let(arguments: &mut [Ast], scopes: &mut Vec<Scope>) {
     scopes.truncate(outer);
 }
 
-/// Names without a period, none repeated, at most [`PARAMETER_LIMIT`].
+/// Parameters are names without a period, none repeated, at most [`PARAMETER_LIMIT`].
 pub(super) fn valid_parameters(parameters: &[Ast]) -> bool {
     parameters.len() <= PARAMETER_LIMIT
         && parameters.iter().enumerate().all(|(index, parameter)| {

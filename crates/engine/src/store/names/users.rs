@@ -16,7 +16,7 @@ pub(super) struct Links {
 }
 
 impl NameTable {
-    /// With `changed`, and also through other names.
+    /// Returns `changed` too, and looks through other names.
     pub(super) fn reached_from(&self, changed: &[NameId]) -> FxHashSet<NameId> {
         let mut reached = FxHashSet::default();
         let mut next = changed.to_vec();
@@ -31,7 +31,6 @@ impl NameTable {
         reached
     }
 
-    /// Defined or not.
     pub(super) fn link(&mut self, id: NameId) {
         let uses = self.used_ids(id);
         let Some(entry) = self.entries_mut().get_mut(id.index()) else {

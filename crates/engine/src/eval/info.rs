@@ -82,8 +82,8 @@ impl CellStore {
         })
     }
 
-    /// Never reads the referenced value, but the reference is still a dependency, so a formula that
-    /// reads its own cell is a cycle. Spilled cells hold no formula source.
+    /// This never reads the referenced value, but the reference is still a dependency, so a formula
+    /// that reads its own cell is a cycle. Spilled cells hold no formula source.
     fn formula_at_reference(
         &self,
         func: Func,
@@ -197,8 +197,8 @@ impl CellStore {
         })
     }
 
-    /// Knows `address`, `col`, `contents`, `row` and `type`; number formats, widths, colors and
-    /// file names live in the host, so those types are `#VALUE!`. Without a reference, CELL
+    /// CELL knows `address`, `col`, `contents`, `row` and `type`; number formats, widths, colors
+    /// and file names live in the host, so those types are `#VALUE!`. Without a reference, CELL
     /// describes the formula's own cell; Excel would use the last changed cell instead.
     fn cell_info(
         &self,
@@ -505,8 +505,8 @@ pub(super) fn error_from_text(text: &str) -> Option<FormulaError> {
         .find(|error| error.shown_text().eq_ignore_ascii_case(text))
 }
 
-/// They read error values instead of passing them on. A value that is not an error, or an error
-/// Excel does not number, is `#N/A`.
+/// These functions read error values instead of passing them on. A value that is not an error, or
+/// an error Excel does not number, is `#N/A`.
 fn value_information(func: Func, value: Value) -> Value {
     if func == Func::IsNonText {
         return Value::Bool(!matches!(value, Value::Text(_)));

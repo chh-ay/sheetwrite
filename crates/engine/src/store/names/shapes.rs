@@ -13,13 +13,12 @@ use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{ast_with_names_contains_spill_ref, ast_with_names_is_volatile};
 
-/// As `names` reads it for the formula being bound: its sheet, and the cell
-/// `current_formula_origin` gives.
+/// Reads the names for the formula being bound: its sheet, and the cell `current_formula_origin`
+/// gives.
 pub(crate) fn mark(ast: &mut Ast, names: NameScope<'_>) {
     mark_uses(ast, names);
 }
 
-/// The shapes of the names in it depend on the reading sheet.
 pub(super) const fn read_in_copy(formula: &Definition) -> bool {
     formula.sheet_shapes()
 }
@@ -113,7 +112,6 @@ impl CellStore {
         changed
     }
 
-    /// Only those that read it, not a definition of their own.
     fn sheet_facts(&self, id: NameId, sheets: &[SheetHandle]) -> SheetFacts {
         let Some(entry) = self.bindings.names.entry(id) else {
             return SheetFacts::default();
@@ -143,7 +141,6 @@ fn mark_uses(ast: &mut Ast, names: NameScope<'_>) -> bool {
     ast.fold_children_mut(&mut |child| mark_uses(child, names))
 }
 
-/// As a formula that uses it reads it.
 fn name_facts(id: NameId, names: NameScope<'_>) -> NameFacts {
     let read = names.read(NameUse::unqualified(id));
     if let Some(range) = read.range() {
@@ -176,7 +173,7 @@ fn name_facts(id: NameId, names: NameScope<'_>) -> NameFacts {
     with_pivot_data_fact(facts, expression, names)
 }
 
-/// Written, or through the name it stands for.
+/// The union can be written, or stand behind a name.
 fn is_union(expression: &Ast, names: NameScope<'_>) -> bool {
     if let Ast::DefinedName(used, _) = expression {
         return names.facts(*used).has(NameFacts::UNION);
@@ -191,7 +188,7 @@ fn with_pivot_data_fact(facts: NameFacts, expression: &Ast, names: NameScope<'_>
     )
 }
 
-/// One that some sheet defines in its own scope, or whose workbook formula has
+/// Such a name is one that some sheet defines in its own scope, or whose workbook formula has
 /// [`Definition::sheet_shapes`].
 fn uses_sheet_shaped_name(ast: &Ast, table: &super::NameTable) -> bool {
     if let Ast::DefinedName(used, _) = ast {

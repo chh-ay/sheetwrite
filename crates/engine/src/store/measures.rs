@@ -34,7 +34,6 @@ struct Level {
     column: ColumnId,
 }
 
-/// Shared by every cell of an update.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct IndexKey {
     table: TableIndex,
@@ -42,15 +41,14 @@ struct IndexKey {
     activation: Activation,
 }
 
-/// Those that pass the report filters among some levels, with their keys at the axis levels,
+/// The rows pass the report filters among some levels. They have their keys at the axis levels,
 /// ordered so that a cell's rows are one run.
 #[derive(Debug, Default)]
 struct RelatedRows {
     axis: Vec<Level>,
     rows: Vec<u32>,
-    /// Row-major, `axis.len()` keys per entry of `rows`.
+    /// Row-major, with `axis.len()` keys per entry of `rows`.
     keys: Vec<KeyPart>,
-    /// Indices into `axis`.
     active: Vec<usize>,
     /// The hash of a row's keys at `active` in the high 32 bits, its index into `rows` in the low
     /// ones; sorted.
@@ -64,7 +62,7 @@ struct CellDepths {
     columns: usize,
 }
 
-/// For a `CALCULATE` that removes only inner axis levels.
+/// The depths that a `CALCULATE` keeps when it removes only inner axis levels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct AxisDepths {
     rows: u32,
@@ -152,11 +150,11 @@ fn keys_hash<'a>(keys: impl Iterator<Item = &'a KeyPart>) -> u32 {
 
 #[derive(Debug)]
 struct CurrentCell {
-    /// [`NO_CELL`] before the first.
+    /// It is [`NO_CELL`] before the first cell.
     groups: (u32, u32),
     rows: Rc<[u32]>,
-    /// Every report filter, and on each axis the levels above the cell's depth. A context that
-    /// keeps these sees the cell's own rows.
+    /// The levels that filter the cell: every report filter, and on each axis the levels above the
+    /// cell's depth. A context that keeps these sees the cell's own rows.
     constraining: u64,
 }
 
@@ -172,11 +170,10 @@ pub(crate) struct PivotCells<'p, 'm> {
     levels: Vec<Level>,
     current: RefCell<CurrentCell>,
     indexes: RefCell<FxHashMap<IndexKey, RelatedRows>>,
-    /// Grouped at kept depths, one entry per pair met.
     ancestors: RefCell<Vec<AncestorRows>>,
 }
 
-/// As many as a context's bit set holds; a pivot with more shows `#VALUE!` for its measures.
+/// A context's bit set holds no more; a pivot with more shows `#VALUE!` for its measures.
 const MAX_LEVELS: usize = 64;
 
 impl<'p, 'm> PivotCells<'p, 'm> {
@@ -226,7 +223,6 @@ impl<'p, 'm> PivotCells<'p, 'm> {
         })
     }
 
-    /// For a calculated column of `base`.
     pub(crate) fn no_cell(model: &'p Model<'m>, base: TableIndex) -> Self {
         Self {
             model,
@@ -243,14 +239,14 @@ impl<'p, 'm> PivotCells<'p, 'm> {
         }
     }
 
-    /// BLANK without a cache, which has no levels.
+    /// The label is BLANK without a cache, which has no levels.
     fn label(&self, on_rows: bool, group: u32, depth: usize) -> Value {
         self.cache.map_or(Value::Blank, |cache| {
             cache.path_label(on_rows, group, depth)
         })
     }
 
-    /// `true` when its groups changed.
+    /// Returns `true` when its groups changed.
     fn enter(&self, cell: &MeasureCell<'_>) -> bool {
         let mut current = self.current.borrow_mut();
         if current.groups == cell.groups {
@@ -301,8 +297,8 @@ impl<'p, 'm> PivotCells<'p, 'm> {
         )
     }
 
-    /// When `kept` holds every report filter and, on each axis, the levels above some depth; `None`
-    /// otherwise.
+    /// Returns the depths when `kept` holds every report filter and, on each axis, the levels above
+    /// some depth; `None` otherwise.
     fn kept_depths(&self, kept: u64) -> Option<AxisDepths> {
         let filters_kept = self.levels.iter().enumerate().all(|(index, level)| {
             matches!(level.place, LevelPlace::Axis { .. }) || kept & 1 << index != 0
@@ -317,7 +313,7 @@ impl<'p, 'm> PivotCells<'p, 'm> {
         })
     }
 
-    /// `None` when a kept level follows a removed one.
+    /// Returns `None` when a kept level follows a removed one.
     fn kept_axis_depth(&self, kept: u64, on_rows: bool, width: usize) -> Option<u32> {
         let mut depth = None;
         for (index, level) in self.levels.iter().enumerate() {
@@ -396,7 +392,7 @@ impl<'p, 'm> PivotCells<'p, 'm> {
         Ok(related)
     }
 
-    /// `false` when a report filter drops the row or a key is an error.
+    /// Returns `false` when a report filter drops the row or a key is an error.
     fn index_row(
         &self,
         row: u32,
@@ -640,7 +636,7 @@ fn dax_measure_cells_family(
 }
 
 impl CellStore {
-    /// Bound with every measure it reaches, or the error a cell of it shows.
+    /// Binds each measure with every measure it reaches, or gives the error a cell of it shows.
     fn prepare_measures(
         &self,
         cache: &PivotCache,
@@ -677,7 +673,6 @@ impl CellStore {
             .filter(|record| record.is_measure())
     }
 
-    /// In [`CellStore::measures`] order.
     pub(crate) fn measure_sources(&self) -> Vec<MeasureSource> {
         self.measures()
             .map(|measure| MeasureSource {

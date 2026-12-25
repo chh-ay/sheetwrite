@@ -91,7 +91,6 @@ impl CellStore {
         Ok(EvalMatrix::new(rows, columns, numbers.collect()))
     }
 
-    /// When the reference is written.
     pub(super) fn coordinates_bound(
         &self,
         is_row: bool,

@@ -1,5 +1,5 @@
-//! Read-only model tables whose rows only Excel's data model holds. The host decodes Excel's column
-//! store and sends each column once, as Excel stored it: one data identifier per row and the
+//! Only Excel's data model holds the rows of these read-only tables. The host decodes Excel's
+//! column store and sends each column once, as Excel stored it: one data identifier per row and the
 //! column's values by identifier.
 
 use std::rc::Rc;
@@ -8,7 +8,7 @@ use super::CellStore;
 use crate::convert::usize_from_u32;
 use crate::types::Value;
 
-/// [MS-XLDM] 2.3.2.1. Excel writes a blank as 2; the identifiers below this one read as blank.
+/// Excel writes a blank as 2; the identifiers below this one read as blank ([MS-XLDM] 2.3.2.1).
 const FIRST_ID: i32 = 3;
 const MAX_STORED_TABLES: usize = 1_024;
 const MAX_STORED_COLUMNS: usize = 16_384;
@@ -17,7 +17,6 @@ const KIND_NUMBER: u8 = 0;
 /// Excel stores 0 and 1.
 const KIND_BOOLEAN: u8 = 1;
 
-/// By data identifier.
 #[derive(Debug)]
 enum StoredValues {
     /// Not sent yet: every row reads as blank.
@@ -34,7 +33,7 @@ enum StoredValues {
 pub(crate) struct StoredColumn {
     pub(crate) id: Box<str>,
     boolean: bool,
-    /// In Excel's storage order.
+    /// They are in Excel's storage order.
     ids: Box<[i32]>,
     values: StoredValues,
 }
@@ -114,7 +113,7 @@ impl StoredTable {
     }
 }
 
-/// Each is blank or names one of `count` values.
+/// Whether each is blank or names one of `count` values.
 fn ids_fit(ids: &[i32], rows: u32, count: Option<usize>) -> bool {
     ids.len() == usize_from_u32(rows)
         && ids
@@ -296,7 +295,7 @@ impl CellStore {
             .find(|(_, table)| &*table.id == id)
     }
 
-    /// In the order the host sent them.
+    /// They are in the order the host sent them.
     pub(crate) fn stored_table_list(&self) -> &[StoredTable] {
         self.stored_tables.as_deref().map_or(&[], Vec::as_slice)
     }

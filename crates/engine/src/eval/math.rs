@@ -66,8 +66,8 @@ fn excel_sqrt(value: f64) -> Result<f64, FormulaError> {
 /// MOD refuses quotients from here on (Excel 16.0.20625).
 const MOD_QUOTIENT_LIMIT: f64 = 1.1259e12;
 
-/// The exact remainder with the divisor's sign, so `MOD(7,0.7)` is 4.4E-16, the part that 0.7 lacks
-/// as a double.
+/// Excel gives the exact remainder with the divisor's sign, so `MOD(7,0.7)` is 4.4E-16, the part
+/// that 0.7 lacks as a double.
 #[expect(
     clippy::modulo_arithmetic,
     reason = "`%` rounds nothing; the steps after it give the divisor's sign"
@@ -211,7 +211,7 @@ fn without_rounding_error(number: f64) -> f64 {
     }
 }
 
-/// 0 when either argument is 0, and `#NUM!` when their signs differ or the quotient overflows
+/// Gives 0 when either argument is 0, and `#NUM!` when their signs differ or the quotient overflows
 /// (`MROUND(9E307,1E-300)` in Excel 16).
 fn excel_mround(number: f64, multiple: f64) -> Result<f64, FormulaError> {
     if number == 0.0 || multiple == 0.0 {
@@ -318,7 +318,7 @@ fn parity(values: &FuncAccumulator, is_odd: bool) -> Value {
     result.map_or_else(Value::Error, Value::Bool)
 }
 
-/// Round to a multiple of the absolute significance, whatever the signs. Significance defaults to
+/// Rounds to a multiple of the absolute significance, whatever the signs. Significance defaults to
 /// 1, and a zero significance gives 0.
 fn precise(values: &FuncAccumulator, operation: fn(f64) -> f64) -> Value {
     let result = require_arity(values, 1, 2).and_then(|_| {
@@ -416,8 +416,8 @@ fn sum_product(values: &FuncAccumulator) -> Value {
                 return Value::Error(FormulaError::Value);
             };
             let entry = &argument_values[item];
-            // Also a text or logical value given directly: `SUMPRODUCT("2",3)` is 0 (verified in
-            // Excel 16.0.20625).
+            // A text or logical value given directly counts as 0 too: `SUMPRODUCT("2",3)` is 0
+            // (verified in Excel 16.0.20625).
             let number = match aggregate_number(&entry.value, true) {
                 Ok(Some(number)) => number,
                 Ok(None) => 0.0,
@@ -587,7 +587,7 @@ impl SubtotalFold {
         }
     }
 
-    /// Only SUBTOTAL 3 (COUNTA) counts them.
+    /// Only SUBTOTAL 3 (COUNTA) counts a value that is not a number.
     #[inline]
     pub(super) const fn push_other(&mut self) {
         if self.error.is_none() && self.function == 3 {
@@ -595,7 +595,7 @@ impl SubtotalFold {
         }
     }
 
-    /// SUBTOTAL 2 (COUNT) skips it and 3 (COUNTA) counts it; any other function returns it.
+    /// SUBTOTAL 2 (COUNT) skips an error and 3 (COUNTA) counts it; any other function returns it.
     pub(super) const fn push_error(&mut self, error: FormulaError) -> Result<(), FormulaError> {
         match self.function {
             2 => Ok(()),

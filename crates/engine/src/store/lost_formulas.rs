@@ -13,8 +13,8 @@ type CellFilter<'a> = dyn Fn(SheetHandle, u32, u32) -> bool + 'a;
 /// can change a tree that the change itself left alone.
 type RoundTrip<'a> = dyn Fn(&mut Ast, SheetHandle) + 'a;
 
-/// Outside the edited cells. `at` is its place before the edit, which it has again after the edit
-/// back.
+/// The cell is outside the edited ones. `at` is its place before the edit, which it has again after
+/// the edit back.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct CellBefore {
     pub(crate) at: AbsCellKey,
@@ -115,8 +115,8 @@ impl MoveLosses {
 }
 
 impl CellStore {
-    /// Of the formulas and names that `there_and_back` does not leave as they were, without the
-    /// cells that `skip` names. A name's formula has no sheet of its own.
+    /// Collects the formulas and names that `there_and_back` does not leave as they were, without
+    /// the cells that `skip` names. A name's formula has no sheet of its own.
     pub(crate) fn losses_there_and_back(
         &self,
         skip: &CellFilter<'_>,

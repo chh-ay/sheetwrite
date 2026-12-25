@@ -155,7 +155,7 @@ struct Complex {
     imaginary: f64,
 }
 
-/// Radix 2 for powers of two, which computes them all, directly otherwise.
+/// Radix 2 serves powers of two and computes all bins; other lengths are transformed directly.
 fn transform(values: &[f64], bins: RangeInclusive<usize>) -> Vec<Complex> {
     let count = values.len();
     if count.is_power_of_two() {
@@ -189,7 +189,7 @@ fn transform(values: &[f64], bins: RangeInclusive<usize>) -> Vec<Complex> {
     .collect()
 }
 
-/// In place, forward and unscaled, with the sine-based twiddle recurrence.
+/// Works in place, forward and unscaled, with the sine-based twiddle recurrence.
 fn fast_transform(data: &mut [Complex]) {
     let count = data.len();
     let mut target = 0;
@@ -240,8 +240,8 @@ fn fast_transform(data: &mut [Complex]) {
     }
 }
 
-/// Of bins 1 to `count / 2`, after the series is centered, its line removed again and its ends
-/// tapered.
+/// The power of bins 1 to `count / 2`, after the series is centered, its line removed again and its
+/// ends tapered.
 #[derive(Debug)]
 struct Periodogram {
     count: usize,
@@ -317,7 +317,7 @@ impl Periodogram {
         })
     }
 
-    /// The bin whose frequency is nearest `1 / period`, the lower one on an exact tie.
+    /// Reads the bin whose frequency is nearest `1 / period`, the lower one on an exact tie.
     fn period_power(&self, period: usize) -> f64 {
         let frequency = 1.0 / f64_from_usize(period);
         let size = f64_from_usize(self.count);
@@ -647,7 +647,7 @@ fn by_power(entries: &mut [Entry]) {
     }
 }
 
-/// The strongest few bins above the mean, then every strong bin of another period.
+/// Returns the strongest few bins above the mean, then every strong bin of another period.
 fn long_candidates(periodogram: &Periodogram) -> Vec<Entry> {
     let count = periodogram.count;
     let powers = &periodogram.powers;
@@ -686,7 +686,7 @@ fn long_candidates(periodogram: &Periodogram) -> Vec<Entry> {
     candidates
 }
 
-/// One entry per period with its highest autocorrelation and the power of its own bin.
+/// Returns one entry per period with its highest autocorrelation and the power of its own bin.
 fn scored_pool(periodogram: &Periodogram, acf: &[f64], candidates: &[Entry]) -> Vec<Entry> {
     let count = periodogram.count;
     let mut pool: Vec<Entry> = Vec::new();
@@ -752,7 +752,7 @@ fn long_stage(periodogram: &Periodogram, acf: &[f64], short: Short) -> usize {
     chosen.period
 }
 
-/// Over the last whole periods of `values`.
+/// Measures over the last whole periods of `values`.
 fn amplitude(values: &[f64], period: usize) -> f64 {
     let used = div_floor(values.len(), period) * period;
     let tail = values.get(values.len() - used..).unwrap_or_default();

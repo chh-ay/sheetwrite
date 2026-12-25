@@ -1,4 +1,4 @@
-//! Drawn from the store's generator like RAND, so it recalculates whenever RAND does.
+//! RANDARRAY draws from the store's generator like RAND, so it recalculates whenever RAND does.
 
 use crate::calc::Ast;
 use crate::convert::excel_integer;
@@ -29,8 +29,8 @@ pub(crate) const fn produces_array(_: Function, _: &[Ast], _: Shapes<'_>) -> boo
 const MAX_ROWS: f64 = 1_048_576.0;
 const MAX_COLUMNS: f64 = 16_384.0;
 
-/// In Excel's order: a negative count is `#VALUE!`, then too many rows, then a count that drops to
-/// zero is `#CALC!`. A hair below a whole number is that number.
+/// The checks run in Excel's order: a negative count is `#VALUE!`, then too many rows, then a count
+/// that drops to zero is `#CALC!`. A hair below a whole number is that number.
 fn counts(rows: f64, columns: f64) -> FormulaResult<(f64, f64)> {
     if rows < 0.0 || columns < 0.0 {
         return Err(FormulaError::Value);
@@ -45,7 +45,8 @@ fn counts(rows: f64, columns: f64) -> FormulaResult<(f64, f64)> {
     Ok((whole_rows, whole_columns))
 }
 
-/// Read left to right; the first one that is an error or cannot be read as its type is the result.
+/// The arguments are read left to right; the first one that is an error or cannot be read as its
+/// type is the result.
 struct Request {
     rows: f64,
     columns: f64,
@@ -82,7 +83,7 @@ fn request(
     })
 }
 
-/// Every check before the column limit.
+/// Makes every check before the column limit.
 fn checked_request(
     store: &CellStore,
     arguments: &[Ast],
@@ -124,8 +125,8 @@ pub(crate) fn evaluate_ast(
         .map_or_else(Value::Error, EvalMatrix::into_first)
 }
 
-/// Below `max` for a decimal, any whole number of the interval for a whole one. Bounds too far
-/// apart for their difference to be a number blend the two ends instead.
+/// A decimal is below `max`, and a whole number is any of the interval. Bounds too far apart for
+/// their difference to be a number blend the two ends instead.
 fn draw(unit: f64, min: f64, max: f64, whole: bool) -> FormulaResult<f64> {
     let span = max - min;
     if span.is_finite() {

@@ -257,7 +257,7 @@ impl Evaluation<'_, '_> {
         Ok(EvalMatrix::new(1, 1, vec![value]))
     }
 
-    /// For a reader that skips empty cells.
+    /// Serves a reader that skips empty cells.
     fn stored_matrix(&mut self, ast: &Ast) -> Result<EvalMatrix, FormulaError> {
         let shapes = self.pass.shapes(self.store.name_scope(self.sheet));
         let is_range = range_from_ast(ast, shapes.names()).is_some();
@@ -467,8 +467,8 @@ fn frequency(
     ))
 }
 
-/// As one column, in the order of first occurrence. No repeated value gives #N/A. Text and logical
-/// values are skipped wherever they stand, as in MODE.SNGL.
+/// Returns one column, in the order of first occurrence. No repeated value gives #N/A. Text and
+/// logical values are skipped wherever they stand, as in MODE.SNGL.
 fn modes(
     evaluation: &mut Evaluation<'_, '_>,
     arguments: &[Ast],
@@ -658,8 +658,8 @@ struct CenteredData {
 }
 
 impl CenteredData {
-    /// `#VALUE!` for a value that is not a number, and `#NUM!` for a response of an exponential fit
-    /// that is not positive.
+    /// Gives `#VALUE!` for a value that is not a number, and `#NUM!` for a response of an
+    /// exponential fit that is not positive.
     fn read(
         y_matrix: &EvalMatrix,
         x_matrix: &EvalMatrix,
@@ -787,8 +787,8 @@ struct QrFactor {
 }
 
 impl QrFactor {
-    /// By Gram-Schmidt, orthogonalizing each column twice. `keep_columns` leaves them in place for
-    /// the statistics; otherwise their buffers become the basis.
+    /// Factors by Gram-Schmidt, orthogonalizing each column twice. `keep_columns` leaves them in
+    /// place for the statistics; otherwise their buffers become the basis.
     fn of(columns: &mut [Vec<f64>], keep_columns: bool, count: usize) -> Self {
         let predictor_count = columns.len();
         let mut orthogonal: Vec<Vec<f64>> = Vec::new();
@@ -824,7 +824,7 @@ impl QrFactor {
         }
     }
 
-    /// By back substitution through R.
+    /// Solves by back substitution through R.
     fn coefficients(&self, responses: &[f64], predictor_count: usize) -> Vec<f64> {
         let rank = self.active.len();
         let mut coefficients = vec![0.0; predictor_count];
@@ -882,7 +882,7 @@ fn dot(left: &[f64], right: &[f64]) -> f64 {
 }
 
 impl Fit {
-    /// Laid out like `predictions`; `#NUM!` when a value overflows.
+    /// The values are laid out like `predictions`; `#NUM!` when one overflows.
     fn predict(
         &self,
         predictions: &EvalMatrix,

@@ -161,8 +161,8 @@ impl Drop for EvalMatrix {
 }
 
 impl EvalMatrix {
-    /// Checked against the array shape, cell and byte limits and, during a result preview, its
-    /// smaller array limit.
+    /// The array shape, the cell and byte limits and, during a result preview, its smaller array
+    /// limit apply.
     pub(super) fn validate_shape(
         rows: usize,
         columns: usize,
@@ -182,8 +182,8 @@ impl EvalMatrix {
         preview_limits::array(cells)
     }
 
-    /// For a reference read in place. Nothing is allocated, so a preview's smaller array limit does
-    /// not apply.
+    /// A reference read in place allocates nothing, so a preview's smaller array limit does not
+    /// apply.
     pub(super) fn validate_reference_shape(
         rows: usize,
         columns: usize,
@@ -218,7 +218,7 @@ impl EvalMatrix {
         Ok(cells)
     }
 
-    /// A short array's always do, even with the longest texts.
+    /// The copies of a short array always fit, even with the longest texts.
     pub(super) fn validate_copies(&self, copies: usize) -> Result<(), FormulaError> {
         debug_assert!(copies <= 2, "short arrays aren't measured");
         if self.cells.short_values().is_some() {
@@ -235,7 +235,7 @@ impl EvalMatrix {
         Ok(())
     }
 
-    /// With its texts.
+    /// The texts count too.
     pub(super) fn bytes(&self) -> usize {
         self.cells.held_bytes() + self.cells.text_bytes()
     }
@@ -302,8 +302,8 @@ pub(super) fn written_range(ast: &Ast, names: NameScope<'_>) -> Option<CellRange
     }
 }
 
-/// A range, a table column or a defined name of a range. A lone cell, a LET value or a formula is
-/// not.
+/// Whether `ast` is a range, a table column or a defined name of a range. A lone cell, a LET value
+/// or a formula is not.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "every other node is not a written range"
@@ -316,8 +316,8 @@ pub(crate) fn is_range_argument(argument: &Ast, names: NameScope<'_>) -> bool {
     }
 }
 
-/// A written range, a defined name of one, a table column or an intersection. A lone cell is a
-/// value there, not a range.
+/// Returns the cells of a written range, a defined name of one, a table column or an intersection.
+/// A lone cell is a value there, not a range.
 pub(super) fn argument_range(argument: &Ast, names: NameScope<'_>) -> Option<CellRange> {
     match argument {
         Ast::Range(..) | Ast::AbsRange(..) => range_from_ast(argument, names),
@@ -354,7 +354,7 @@ pub(super) fn argument_range(argument: &Ast, names: NameScope<'_>) -> Option<Cel
     }
 }
 
-/// Out of line, as [`NameScope::range_family`] is.
+/// This is out of line, as [`NameScope::range_family`] is.
 #[inline(never)]
 fn name_reference_family(used: NameUse, names: NameScope<'_>) -> Option<CellRange> {
     let read = names.read(used);
@@ -444,7 +444,7 @@ fn node_range(ast: &Ast, names: NameScope<'_>) -> Option<CellRange> {
     }
 }
 
-/// `None` when an operand is known only at run time, which evaluation resolves
+/// Returns `None` when an operand is known only at run time, which evaluation resolves
 /// (`CellStore::range_operator_range`), or the operands lie on different sheets, which it reports.
 fn written_range_operator(operands: &[Ast], names: NameScope<'_>) -> Option<CellRange> {
     let mut covered: Option<CellRange> = None;
@@ -532,7 +532,7 @@ pub(crate) fn intersection_range(
 }
 
 impl CellStore {
-    /// Row by row. The error can be that something isn't loaded.
+    /// Returns the values row by row. The error can be that something isn't loaded.
     pub(crate) fn values_named_by(
         &self,
         ast: &Ast,
@@ -578,7 +578,7 @@ impl CellStore {
         self.eval_range_matrix(range, pass, depth)
     }
 
-    /// With empty rows and columns where its sheet stores no cell; see [`Self::array_size`].
+    /// Rows and columns where the sheet stores no cell are empty; see [`Self::array_size`].
     pub(super) fn eval_range_matrix(
         &self,
         range: CellRange,

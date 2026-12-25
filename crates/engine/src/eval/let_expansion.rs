@@ -75,7 +75,7 @@ impl CellStore {
         }
     }
 
-    /// In order and once, so all its uses see one value even when it is random.
+    /// Writes the names in order and once, so all uses of one see one value even when it is random.
     fn write_calculated_names(
         &self,
         arguments: &[Ast],
@@ -172,7 +172,8 @@ impl ValueWriter {
             .find(|written| written.name.eq_ignore_ascii_case(name))
     }
 
-    /// For a place under `lambdas` LAMBDAs. `None` when the name isn't in scope or stays a name.
+    /// Gives the value for a place under `lambdas` LAMBDAs, or `None` when the name isn't in scope
+    /// or stays a name.
     fn value_of(&mut self, name: &str, lambdas: u16) -> FormulaResult<Option<Ast>> {
         let Some(WrittenName {
             value: Some(value),
@@ -265,8 +266,8 @@ impl ValueWriter {
     }
 }
 
-/// For the analysis passes that read the expansion: dependency collection, volatility and array
-/// bounds.
+/// The analysis passes that read the expansion call this: dependency collection, volatility and
+/// array bounds.
 pub(crate) fn expand_let_reachable_ast(ast: &Ast) -> Result<Ast, FormulaError> {
     LetExpansion::with_capacity(4)?.expand_node(ast, 0)
 }
@@ -382,7 +383,7 @@ impl<'a> LetExpansion<'a> {
         }
     }
 
-    /// With only the bindings it can see, then moved under `lambdas` LAMBDAs.
+    /// Expands a binding with only the bindings it can see, then moves it under `lambdas` LAMBDAs.
     fn expand_binding(
         &mut self,
         binding: LetBinding<'a>,
@@ -488,7 +489,7 @@ impl<'a> LetExpansion<'a> {
     }
 }
 
-/// For a copy placed under `by` more LAMBDAs.
+/// Adapts a copy that is placed under `by` more LAMBDAs.
 fn shift_parameters(ast: &mut Ast, by: u16) {
     fn shift(ast: &mut Ast, by: u16, inside: u16) {
         match ast {

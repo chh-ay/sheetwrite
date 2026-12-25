@@ -7,14 +7,15 @@ use crate::sheet::SheetData;
 use crate::types::{FormulaError, LITERAL_KIND_BITS};
 use crate::types::{KIND_EMPTY, KIND_NUMBER};
 
-/// Read through typed scans of kind and payload arrays.
+/// The limit for cells read through typed scans of kind and payload arrays.
 pub(super) const PREVIEW_TYPED_CELLS: usize = 1_000_000;
-/// Read one by one: paged cells, formula and spill cells, and every cell copied into an array.
+/// The limit for cells read one by one: paged cells, formula and spill cells, and every cell copied
+/// into an array.
 pub(super) const PREVIEW_CELL_READS: usize = 50_000;
 pub(super) const PREVIEW_ARRAY_CELLS: usize = 10_000;
 /// LAMBDA calls and the source-tree nodes the safety walk visits.
 pub(super) const PREVIEW_WORK: usize = 50_000;
-/// Charged when a function builds a text and again when a function or the result reads it.
+/// A text is charged when a function builds it and again when a function or the result reads it.
 pub(super) const PREVIEW_TEXT_BYTES: usize = 1 << 20;
 
 #[derive(Clone, Copy, Default)]
@@ -96,8 +97,8 @@ fn charge(update: impl FnOnce(&mut Budget) -> bool) -> Result<(), FormulaError> 
 
 pub(super) struct Checkpoint(Option<Budget>);
 
-/// For a read that may give up after its charge and leave its cells to another reader, which
-/// charges them again.
+/// Use this for a read that may give up after its charge and leave its cells to another reader,
+/// which charges them again.
 #[inline]
 pub(super) fn checkpoint() -> Checkpoint {
     Checkpoint(ACTIVE.with(Cell::get))
@@ -117,7 +118,7 @@ pub(super) enum RangeRead {
     Cells,
 }
 
-/// Call it once per read, never inside the read's loop.
+/// Call this once per read, never inside the read's loop.
 #[inline]
 pub(super) fn range(
     data: &SheetData,
@@ -177,7 +178,7 @@ pub(super) fn cell() -> Result<(), FormulaError> {
     }
 }
 
-/// Before it is allocated.
+/// Charge an array before it is allocated.
 #[inline]
 pub(super) fn array(cells: usize) -> Result<(), FormulaError> {
     if active() && cells > PREVIEW_ARRAY_CELLS {

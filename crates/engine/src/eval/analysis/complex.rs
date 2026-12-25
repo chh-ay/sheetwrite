@@ -218,7 +218,7 @@ impl Complex {
     }
 }
 
-/// From `exp_m1`, which keeps sinh precise near zero and is already in the engine.
+/// Uses `exp_m1`, which keeps sinh precise near zero and is already in the engine.
 fn hyperbolic(argument: f64) -> (f64, f64) {
     let up = argument.exp_m1();
     let down = (-argument).exp_m1();

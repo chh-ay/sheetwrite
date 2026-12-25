@@ -1,4 +1,4 @@
-//! For `crates/document`, which knows sheets by id.
+//! The document crate calls these. It knows sheets by id.
 
 use super::*;
 use crate::calc::RefFlags;
@@ -45,7 +45,7 @@ impl ObjectFormulas<'_> {
         self.tabs.id(self.tabs.called(name)?)
     }
 
-    /// Or `#REF!`.
+    /// A reference without a replacement becomes `#REF!`.
     fn replaced(
         &self,
         cells: &mut Ast,
@@ -69,7 +69,7 @@ impl ObjectFormulas<'_> {
         })
     }
 
-    /// `None` for a sheet that is gone.
+    /// Returns `None` for a sheet that is gone.
     fn written(
         &self,
         cells: &mut Ast,
@@ -97,7 +97,7 @@ impl ObjectFormulas<'_> {
 
 type CellsVisit<'v> = dyn FnMut(&mut Ast) + 'v;
 
-/// Also inside `A1#`.
+/// Finds the range inside `A1#` too.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "every other node is walked through its children"

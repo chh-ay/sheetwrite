@@ -24,7 +24,7 @@ const STATUS_DUPLICATE_KEY: u32 = 5;
 /// An empty slot of a status record.
 const NO_ROW: u32 = u32::MAX;
 
-/// By stable IDs.
+/// The table and column are named by stable IDs.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ColumnRef {
     pub(crate) table: String,
@@ -49,7 +49,7 @@ pub(crate) struct Relationship {
     pub(crate) id: String,
     pub(crate) from: ColumnRef,
     pub(crate) to: ColumnRef,
-    /// Without `USERELATIONSHIP`.
+    /// An inactive one filters only with `USERELATIONSHIP`.
     pub(crate) active: bool,
 }
 
@@ -66,7 +66,7 @@ impl Relationship {
         self.to.table == DATE_COLUMN
     }
 
-    /// Neither a measure, a calculated column nor a date column.
+    /// A measure, a calculated column or a date column is not one.
     pub(crate) fn is_link(&self) -> bool {
         !self.is_measure() && !self.is_calculated_column() && !self.is_date_column()
     }
@@ -79,7 +79,7 @@ pub(crate) enum RelationshipError {
     Keys(KeyProblem),
 }
 
-/// Where they are on the sheet, or which stored table's column holds them.
+/// The rows are on the sheet, or in a stored table's column.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum KeyColumn {
     Cells {
@@ -96,7 +96,7 @@ pub(crate) enum KeyColumn {
 }
 
 pub(crate) struct RelationshipRows {
-    /// Or a [`KeyIndex::build`] marker.
+    /// A row without a match has a [`KeyIndex::build`] marker.
     pub(crate) rows: Vec<u32>,
     pub(crate) from: KeyColumn,
 }
@@ -227,7 +227,7 @@ impl CellStore {
 }
 
 impl CellStore {
-    /// `[code, firstRow, secondRow, unmatched]`.
+    /// Returns `[code, firstRow, secondRow, unmatched]`.
     fn status_record(&self, relationship: &Relationship) -> [u32; 4] {
         match self.relationship_rows(relationship) {
             Ok(RelationshipRows { rows: map, .. }) => {
@@ -258,7 +258,7 @@ impl CellStore {
         self.bindings.tables.with_id(id).map(|(_, table)| table)
     }
 
-    /// Of a workbook table, or else of a stored one.
+    /// Looks in the workbook tables, then in the stored ones.
     pub(crate) fn key_column(&self, column: &ColumnRef) -> Result<KeyColumn, RelationshipError> {
         if let Some(table) = self.table_by_id(&column.table) {
             return KeyColumn::of(table, &column.column);

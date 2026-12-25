@@ -898,7 +898,7 @@ fn binomial_cumulative(successes: f64, trials: f64, probability: f64) -> Formula
     beta_probability(1.0 - probability, trials - successes, successes + 1.0)
 }
 
-/// Arguments must already be truncated and validated. A bisection over the counts; past 2^53 not
+/// Arguments must already be truncated and validated. This bisects over the counts; past 2^53 not
 /// every whole number is a double, so it runs over the doubles there. A cumulative probability
 /// within rounding error of `criterion` meets it, so exact cases such as 1/16 for no successes in 4
 /// fair trials stop there.

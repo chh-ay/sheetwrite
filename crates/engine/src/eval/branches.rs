@@ -173,7 +173,7 @@ fn pick_ifs(count: usize, mut element: impl FnMut(usize) -> Value) -> Pick {
     Pick::Value(Value::Error(FormulaError::Na))
 }
 
-/// The result after the first case equal to the expression, else the default, else #N/A.
+/// Returns the result after the first case equal to the expression, else the default, else #N/A.
 fn pick_switch(count: usize, mut element: impl FnMut(usize) -> Value) -> Pick {
     let expression = element(0);
     if let Value::Error(error) = expression {
@@ -203,9 +203,9 @@ struct LiftedCall<'a> {
 }
 
 impl CellStore {
-    /// The `call` as an array, or `None` when it is a scalar expression. CHOOSE always answers, so
-    /// `ROWS(CHOOSE(1,5))` is 1. Out of line, so neither the shape check nor the array path adds to
-    /// the evaluator the array dispatch is inlined into.
+    /// Evaluates `call` as an array, and returns `None` when it is a scalar expression. CHOOSE
+    /// always answers, so `ROWS(CHOOSE(1,5))` is 1. Out of line, so neither the shape check nor the
+    /// array path adds to the evaluator the array dispatch is inlined into.
     #[inline(never)]
     pub(super) fn eval_branches_family(
         &self,
@@ -254,9 +254,9 @@ impl CellStore {
     }
 
     /// The argument a call of `func` returns as it is, a reference too, as in `A1:IF(B1,A3,A4)`.
-    /// `None` when the call returns none of its arguments whole: a lifted call, IFERROR and IFNA,
-    /// and every other function. The value the call gives instead of an argument, such as IF's
-    /// FALSE, is `Err`.
+    /// Returns `None` when the call returns none of its arguments whole: a lifted call, IFERROR and
+    /// IFNA, and every other function. The value the call gives instead of an argument, such as
+    /// IF's FALSE, is `Err`.
     pub(super) fn returned_argument<'a>(
         &self,
         func: Func,
@@ -290,7 +290,6 @@ impl CellStore {
         }
     }
 
-    /// Any other node is #VALUE!.
     #[inline(never)]
     fn eval_branches(
         &self,
@@ -431,7 +430,7 @@ pub(super) fn check_stack(pass: &EvalPass<'_>) -> Result<(), FormulaError> {
 /// asking at every level cost the lambda-call and named-lambda rows 3%.
 const STACK_CHECK_MASK: usize = 0b11;
 
-/// Asks only at every fourth level.
+/// Measures the stack only at every fourth level.
 #[inline(always)]
 pub(super) fn stack_low_at(pass: &EvalPass<'_>, depth: usize) -> bool {
     depth & STACK_CHECK_MASK == 0 && super::analysis::call_stack_low(pass)

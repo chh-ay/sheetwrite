@@ -76,7 +76,7 @@ thread_local! {
     pub(crate) static NAME_READS: Cell<usize> = const { Cell::new(0) };
 }
 
-/// Counting the names in a formula at their own size. Past it the name returns `#NUM!`, so a chain
+/// Names in a formula count at their own size. Past the limit the name returns `#NUM!`, so a chain
 /// of names that each use the next twice cannot grow the time to read it without bound.
 const EXPANSION_NODE_LIMIT: usize = 65_536;
 
@@ -91,29 +91,26 @@ const NESTED_LEVEL_LIMIT: usize = 512;
 /// outside the read.
 const NEVER_IN_PLACE: (u32, u32) = (u32::MAX, u32::MAX);
 
-/// One entry per name without case, by [`NameId`]. An entry is kept for the store's life, so an id
-/// in a formula tree always finds it.
+/// There is one entry per name without case, by [`NameId`]. An entry is kept for the store's life,
+/// so an id in a formula tree always finds it.
 #[derive(Default)]
 pub(crate) struct NameTable {
-    /// Made with the first name, so a store without names keeps no table.
+    /// This is made with the first name, so a store without names keeps no table.
     parts: Option<Box<NameParts>>,
     /// Names that formulas used first while the store was only read, so no entry could be added.
     /// [`NameTable::settle`] adds their entries.
     unsettled: RefCell<Option<Box<UnsettledNames>>>,
-    /// Of the read that is running.
     open_levels: Cell<usize>,
 }
 
 #[derive(Default)]
 struct NameParts {
-    /// See [`workbook_name_key`].
     ids: FxHashMap<Box<str>, NameId>,
     entries: Vec<NameEntry>,
 }
 
 type KeyAndSpelling = (Box<str>, Box<str>);
 
-/// `None` for the workbook.
 type ScopedDefinition = (Option<SheetHandle>, DefinedName);
 
 type PlacedFormula<'a> = (usize, Option<SheetHandle>, &'a Definition);
@@ -131,12 +128,11 @@ struct UnsettledNames {
 struct NameEntry {
     /// What a use writes back while no scope defines the name.
     spelling: Box<str>,
-    /// The workbook's and sheets' own.
     definitions: Vec<ScopedDefinition>,
     /// The formula cell whose walk is inside this name's formula. A name met again there, for the
     /// same cell, reads as undefined.
     followed_by: Cell<Option<FormulaCell>>,
-    /// `None` without any.
+    /// A name without any link has none.
     links: Option<Box<Links>>,
 }
 
@@ -181,12 +177,11 @@ pub(super) type KeepDefinition<'k> =
 
 pub(super) type FormulaSource<'a> = (Option<SheetHandle>, &'a str, &'a str);
 
-/// Read with no guard and no copy ([`NameScope::in_place`]).
 pub(crate) enum InPlace<'a> {
     Range(CellRange),
-    /// The same for every cell that reads it.
+    /// It is the same for every cell that reads it.
     Formula(&'a Ast),
-    /// With its relative references moved by this row and column, the reading cell's.
+    /// It is read with its relative references moved by this row and column, the reading cell's.
     Shifted(&'a Ast, (u32, u32)),
 }
 
@@ -200,20 +195,19 @@ const fn range_cells(range: &NamedRangeRef) -> CellRange {
     )
 }
 
-/// One part of the store, so a [`NameScope`] borrows it as one word. The table slots also place a
-/// name's table references.
+/// This is one part of the store, so a [`NameScope`] borrows it as one word. The table slots also
+/// place a name's table references.
 #[derive(Default)]
 pub(crate) struct Bindings {
     pub(crate) names: NameTable,
     pub(crate) tables: TableSlots,
 }
 
-/// See [`NameScope::formula_satisfies_family`].
 pub(crate) type FormulaTest = fn(&Ast, NameScope<'_>) -> bool;
 
-/// For reading the defined names of a formula on `sheet`. It borrows only this part of the store,
-/// so an edit can walk the formulas of its sheets while it holds it. Two words, so WebAssembly
-/// passes it in registers.
+/// The scope reads the defined names of a formula on `sheet`. It borrows only this part of the
+/// store, so an edit can walk the formulas of its sheets while it holds it. It is two words, so
+/// WebAssembly passes it in registers.
 #[derive(Clone, Copy)]
 pub(crate) struct NameScope<'a> {
     bindings: &'a Bindings,
@@ -241,8 +235,8 @@ impl<'a> NameScope<'a> {
         &self.bindings.tables
     }
 
-    /// Of a range, an array when it has more than one cell; of a formula, as worked out for this
-    /// sheet when the names were bound; none while the name is undefined.
+    /// A range is an array when it has more than one cell. A formula has the facts worked out for
+    /// this sheet when the names were bound, and an undefined name has none.
     #[inline]
     pub(crate) fn facts(self, used: NameUse) -> NameFacts {
         let Some((entry, on)) = self.table().entry_on(used, self.sheet) else {
@@ -258,9 +252,9 @@ impl<'a> NameScope<'a> {
         }
     }
 
-    /// A named range, or a formula that follows no names and is not one reference, moved without
-    /// leaving the sheet. Inline, since evaluation and the binding walks meet it at every use of a
-    /// name.
+    /// Returns a named range, or a formula that follows no names and is not one reference, moved
+    /// without leaving the sheet. This is inline, since evaluation and the binding walks meet it at
+    /// every use of a name.
     #[inline]
     pub(crate) fn in_place(self, used: NameUse) -> Option<InPlace<'a>> {
         let (entry, on) = self.table().entry_on(used, self.sheet)?;
@@ -279,17 +273,18 @@ impl<'a> NameScope<'a> {
         }
     }
 
-    /// `None` unless it names a range or a formula that is one reference. Out of line, so a walk
-    /// that only asks for a range keeps no [`NameRead`]: on WebAssembly a local held in memory
-    /// gives the whole function a stack frame, on every path. The `_family` suffix keeps wasm-opt
-    /// from inlining it back.
+    /// Returns `None` unless the name is a range or a formula that is one reference. This is out of
+    /// line, so a walk that only asks for a range keeps no [`NameRead`]: on WebAssembly a local
+    /// held in memory gives the whole function a stack frame, on every path. The `_family` suffix
+    /// keeps wasm-opt from inlining it back.
     #[inline(never)]
     pub(crate) fn range_family(self, used: NameUse) -> Option<CellRange> {
         self.read(used).range()
     }
 
-    /// `false` for a range or an undefined name. Out of line, as [`Self::range_family`] is. `test`
-    /// is a function, not a closure, so the walk keeps nothing in memory for it.
+    /// Returns `false` for a range or an undefined name. This is out of line, as
+    /// [`Self::range_family`] is. `test` is a function, not a closure, so the walk keeps nothing in
+    /// memory for it.
     #[inline(never)]
     pub(crate) fn formula_satisfies_family(self, used: NameUse, test: FormulaTest) -> bool {
         self.read(used)
@@ -297,8 +292,8 @@ impl<'a> NameScope<'a> {
             .is_some_and(|expression| test(expression, self))
     }
 
-    /// For the cell that is being evaluated or bound (`current_formula_origin`). A formula that can
-    /// come back to its name, or that must be placed in a copy, takes the cold
+    /// Reads the name for the cell that is being evaluated or bound (`current_formula_origin`). A
+    /// formula that can come back to its name, or that must be placed in a copy, takes the cold
     /// [`Self::guarded_read`].
     #[inline(never)]
     pub(crate) fn read(self, used: NameUse) -> NameRead<'a> {
@@ -329,7 +324,7 @@ impl<'a> NameScope<'a> {
         NameRead::unguarded(view)
     }
 
-    /// `None` when it must be placed in a copy.
+    /// Returns `None` when it must be placed in a copy.
     fn view_in_place(self, formula: &'a Definition) -> Option<NameView<'a>> {
         if shapes::read_in_copy(formula) {
             return None;
@@ -386,7 +381,6 @@ impl<'a> NameScope<'a> {
         NameRead { view, followed }
     }
 
-    /// See [`NameTable::write_spelling`].
     pub(crate) fn spelling(self, id: NameId) -> String {
         let mut out = String::new();
         self.table()
@@ -402,8 +396,8 @@ impl<'a> NameScope<'a> {
         }
     }
 
-    /// Through any number of LET bindings and names: what a function argument such as
-    /// `MAP(A1:A3,MYFN)` passes. A name's formula is read as it is defined: placing it for a cell
+    /// Looks through any number of LET bindings and names, as a function argument such as
+    /// `MAP(A1:A3,MYFN)` needs. A name's formula is read as it is defined: placing it for a cell
     /// moves its references, not its shape.
     pub(crate) fn bound_value<'t>(self, ast: &'t Ast) -> &'t Ast
     where
@@ -506,7 +500,6 @@ impl NameTable {
         Some((self.entry(used.name)?, on))
     }
 
-    /// For a change.
     pub(super) fn settled(&mut self) -> &mut Self {
         self.settle();
         self
@@ -530,7 +523,7 @@ impl NameTable {
         }
     }
 
-    /// Such a name holds its workbook (`Budget.xlsx!Total`).
+    /// A linked workbook's name holds its workbook (`Budget.xlsx!Total`).
     pub(crate) fn is_linked(&self, id: NameId) -> bool {
         if let Some(entry) = self.entry(id) {
             return entry.spelling.contains('!');
@@ -555,7 +548,7 @@ impl NameTable {
         self.entries().get(id.index())
     }
 
-    /// So a call of it calls that formula's value.
+    /// A call of such a name calls that formula's value.
     fn holds_formula(&self, used: NameUse, sheet: SheetHandle) -> bool {
         self.entry_on(used, sheet).is_some_and(|(entry, on)| {
             matches!(
@@ -639,7 +632,7 @@ impl NameTable {
         let before = entry.definitions.len();
         entry.definitions.retain(|(defined, _)| *defined != scope);
         let removed = entry.definitions.len() != before;
-        // Its entry stays.
+        // The name's entry stays.
         if entry.definitions.is_empty() {
             entry.definitions = Vec::new();
         }
@@ -662,7 +655,7 @@ impl NameTable {
         })
     }
 
-    /// A `dyn` closure, so each caller shares one copy of the walk.
+    /// `keep` is a `dyn` closure, so each caller shares one copy of the walk.
     pub(super) fn retain(&mut self, keep: &mut KeepDefinition<'_>) {
         for (entry, index) in self.entries_mut().iter_mut().zip(0..) {
             let Some(id) = NameId::at(index) else {
@@ -674,8 +667,8 @@ impl NameTable {
         }
     }
 
-    /// The sheet's own, then the workbook's. Most names have one definition, checked without a
-    /// loop.
+    /// The sheet's own definition comes before the workbook's. Most names have one, checked without
+    /// a loop.
     #[inline]
     fn definition_for(entry: &NameEntry, sheet: SheetHandle) -> Option<&DefinedName> {
         if let [(scope, definition)] = entry.definitions.as_slice() {
@@ -692,9 +685,9 @@ impl NameTable {
         workbook
     }
 
-    /// The current name of the sheet that qualifies it, then the spelling of the name's workbook
-    /// definition, else of any definition, else of the first use. `#REF!` for a sheet that `sheets`
-    /// does not hold.
+    /// Writes the current name of the sheet that qualifies it, then the spelling of the name's
+    /// workbook definition, else of any definition, else of the first use. A sheet that `sheets`
+    /// does not hold is `#REF!`.
     pub(crate) fn write_spelling(&self, used: NameUse, sheets: &[String], out: &mut String) {
         if !used.sheet.is_none() {
             let Some(sheet_name) = sheets.get(used.sheet.index()) else {
@@ -775,7 +768,7 @@ impl CellStore {
         self.update_names(|definition, sheets| definition.follow_lines(sheets, edit))
     }
 
-    /// Where `edited_sheet` lost its last lines. Returns the names that changed.
+    /// Cuts where `edited_sheet` lost its last lines. Returns the names that changed.
     pub(super) fn cut_named_ranges(
         &mut self,
         removed: LineShift,
@@ -821,7 +814,8 @@ impl CellStore {
         changed
     }
 
-    /// As a cell's formula follows the block, and a named range as a range in a formula does.
+    /// A name's formula follows the block as a cell's does, and a named range as a range in a
+    /// formula does.
     pub(super) fn move_named_cells(&mut self, edit: &CellMove) -> Vec<NameId> {
         let sheets = self.tabs.names();
         let mut changed = Vec::new();
@@ -837,7 +831,6 @@ impl CellStore {
         self.bindings.names.add_memory(metadata);
     }
 
-    /// For a same-build transfer.
     pub(super) fn named_formula_sources(&self) -> impl Iterator<Item = FormulaSource<'_>> + '_ {
         self.bindings
             .names
@@ -850,7 +843,7 @@ impl CellStore {
             })
     }
 
-    /// Binds no formulas, which the transfer has not read yet.
+    /// This binds no formulas, which the transfer has not read yet.
     pub(super) fn insert_transferred_named_formula(
         &mut self,
         scope: Option<SheetHandle>,

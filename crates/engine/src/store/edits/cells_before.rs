@@ -24,7 +24,7 @@ struct BlockBefore<'n> {
     names: &'n WrittenNames<'n>,
 }
 
-/// Only those that a change writes: someone may have changed the others since.
+/// An undo touches only the parts that a change writes: someone may have changed the others since.
 pub(super) fn parts_of(block: &CellBlock) -> BlockParts {
     match (block.content().is_some(), block.styles().is_some()) {
         (_, false) => BlockParts::Content,

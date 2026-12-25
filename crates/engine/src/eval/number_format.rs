@@ -72,7 +72,7 @@ impl Decimal {
     fn round(mut self, places: i32, rounding: Rounding) -> Self {
         let kept = self.point.saturating_add(places);
         let Ok(kept_len) = usize::try_from(kept) else {
-            // Only a round-up keeps a unit there.
+            // Every digit is rounded off, and only a round-up keeps a unit.
             let round_up = rounding == Rounding::Away && !self.is_zero();
             self.digits = if round_up { "1".into() } else { String::new() };
             self.point = 1 - places;
@@ -173,7 +173,7 @@ const EXACT_POWERS_OF_TEN: [f64; 23] = [
 ];
 const EXACT_INTEGER_LIMIT: u64 = 1 << f64::MANTISSA_DIGITS;
 
-/// As ROUND, ROUNDUP and ROUNDDOWN do. `places` may be negative.
+/// Rounds as ROUND, ROUNDUP and ROUNDDOWN do. `places` may be negative.
 pub(crate) fn round_decimal(number: f64, places: i32, rounding: Rounding) -> f64 {
     if !number.is_finite() {
         return number;
@@ -251,7 +251,7 @@ fn digit_integer(magnitude: f64) -> (u64, i32) {
     (rounded.digits, rounded.exponent + 1 - count)
 }
 
-/// As [`Decimal::round`] does, as `mantissa × 10^exponent`.
+/// Rounds as [`Decimal::round`] does. The result is `mantissa × 10^exponent`.
 fn round_digit_integer(
     digits: u64,
     last_place: i32,
@@ -305,7 +305,7 @@ const fn with_sign(magnitude: f64, number: f64) -> f64 {
     }
 }
 
-/// The General text form: scientific notation outside [`PLAIN_EXPONENTS`].
+/// General writes scientific notation outside [`PLAIN_EXPONENTS`].
 pub(super) fn general_text(number: f64) -> String {
     if let Some(integer) = small_integer_text(number) {
         return integer;
@@ -353,7 +353,7 @@ pub(super) fn coerced_text(number: f64) -> String {
     text
 }
 
-/// Both General forms write it as its digits.
+/// Both General forms write a small whole number as its digits.
 fn small_integer_text(number: f64) -> Option<String> {
     (number.fract() == 0.0 && number.abs() < PLAIN_INTEGER_LIMIT)
         .then(|| (number as i64).to_string())
@@ -410,7 +410,6 @@ enum Token<'a> {
     General,
 }
 
-/// With the scaling it implies.
 #[derive(Debug, Default)]
 struct Section<'a> {
     tokens: Vec<Token<'a>>,
@@ -527,8 +526,8 @@ fn parse_section(code: &str) -> Option<Section<'_>> {
     Some(section)
 }
 
-/// `€` in `[$€-407]`, `CHF` in `[$CHF]`; empty for a locale tag alone (`[$-407]`) and for any other
-/// bracket.
+/// Returns `€` for `[$€-407]` and `CHF` for `[$CHF]`; empty for a locale tag alone (`[$-407]`) and
+/// for any other bracket.
 fn bracket_symbol(content: &str) -> &str {
     let Some(tag) = content.strip_prefix('$') else {
         return "";
@@ -589,8 +588,9 @@ fn resolve_commas(section: &mut Section<'_>) {
     });
 }
 
-/// In US English, as TEXT does; `None` when the code cannot be read. A percent code that takes the
-/// number past the largest double is `#VALUE!`, as Microsoft 365 Excel shows for TEXT.
+/// Writes the number in US English, as TEXT does; `None` when the code cannot be read. A percent
+/// code that takes the number past the largest double is `#VALUE!`, as Microsoft 365 Excel shows
+/// for TEXT.
 pub(super) fn format_number(number: f64, code: &str) -> Result<Option<String>, FormulaError> {
     format_number_shown(number, code, Shown::default())
 }
@@ -708,8 +708,8 @@ pub(crate) fn format_text(text: &str, code: &str) -> String {
 /// Excel's standard column holds 11 characters of a General number.
 const GENERAL_WIDTH: usize = 11;
 
-/// As the grid's `formatNumber` writes it: General in a standard-width cell, and a date Excel
-/// cannot show as `#`, which fills the cell.
+/// Writes a number as the grid's `formatNumber` does: General in a standard-width cell, and a date
+/// Excel cannot show as `#`, which fills the cell.
 pub(super) fn cell_number_text(number: f64, code: &str, shown: Shown<'_>) -> String {
     match format_number_shown(number, code, shown) {
         Ok(text) => text.unwrap_or_else(|| shown_general(number, shown)),
@@ -782,7 +782,7 @@ pub(super) fn general_in_places(number: f64, places: usize) -> Option<String> {
     })
 }
 
-/// Up to 5 decimals and a two-digit exponent at least (`1.23457E+11`).
+/// Writes up to 5 decimals and at least two digits of exponent (`1.23457E+11`).
 fn general_scientific(decimal: &Decimal, width: usize) -> Option<String> {
     (0..=width.saturating_sub(6).min(5))
         .rev()
@@ -823,7 +823,7 @@ fn has_text_placeholder(section: &str) -> bool {
     })
 }
 
-/// `None` for a negative value that rounds to zero.
+/// Returns `None` for a negative value that rounds to zero.
 fn render(
     section: &Section<'_>,
     value: f64,
@@ -1109,7 +1109,8 @@ enum Denominator {
     Fixed(u32),
 }
 
-/// Such as `# ?/?`, `?/?`, `# ??/100` or `#,##0 ??/??`, with literal text before and after.
+/// A fraction code such as `# ?/?`, `?/?`, `# ??/100` or `#,##0 ??/??`, with literal text before
+/// and after.
 #[derive(Debug)]
 struct Fraction {
     prefix: String,
@@ -1121,7 +1122,7 @@ struct Fraction {
     suffix: String,
 }
 
-/// `None` when the stretch holds a placeholder or a date letter.
+/// Returns `None` when the stretch holds a placeholder or a date letter.
 fn literal_part(code: &str) -> Option<String> {
     let section = parse_section(code)?;
     let mut text = String::new();
@@ -1137,7 +1138,7 @@ fn literal_part(code: &str) -> Option<String> {
     Some(text)
 }
 
-/// Outside quotes, escapes and brackets.
+/// Finds the slash outside quotes, escapes and brackets.
 fn fraction_slash(code: &str) -> Option<usize> {
     let mut quoted = false;
     let mut escaped = false;
@@ -1161,7 +1162,8 @@ const fn is_placeholder(ch: char) -> bool {
 }
 
 impl Fraction {
-    /// A `/` with digit placeholders right before it and placeholders or digits right after it.
+    /// A fraction has a `/` with digit placeholders right before it and placeholders or digits
+    /// right after it.
     fn parse(code: &str) -> Option<Self> {
         if !code.contains('/') {
             return None;
@@ -1192,8 +1194,8 @@ impl Fraction {
         let numerator = head[numerator_start..].chars().collect();
         let before = &head[..numerator_start];
 
-        // The last run of placeholders and grouping commas before the numerator, apart from it by
-        // literal text.
+        // The whole number is the last run of placeholders and grouping commas before the
+        // numerator, apart from it by literal text.
         let integer_end = before
             .char_indices()
             .rev()

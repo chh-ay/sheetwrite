@@ -42,7 +42,7 @@ pub(super) const fn value_args(function: Function) -> ValueArgs {
     }
 }
 
-/// 1 skips blanks, 2 skips errors, 3 skips both.
+/// Code 1 skips blanks, 2 skips errors, 3 skips both.
 const MAX_IGNORE_CODE: f64 = 3.0;
 const IGNORE_BLANKS: u8 = 1;
 const IGNORE_ERRORS: u8 = 2;
@@ -162,7 +162,8 @@ fn literal_expand_size(argument: StaticArgument, source: usize) -> Option<usize>
     }
 }
 
-/// Columns per row (WRAPROWS) or rows per column (WRAPCOLS), and how many of them the wrap makes.
+/// Returns the columns per row (WRAPROWS) or rows per column (WRAPCOLS), and how many of them the
+/// wrap makes.
 fn wrap_extent(cells: usize, wrap_count: f64) -> (usize, usize) {
     let wrap = if wrap_count >= cells as f64 {
         cells
@@ -373,7 +374,7 @@ impl Inputs {
         Ok(())
     }
 
-    /// Unless it is too large together with its sources.
+    /// Refuses a result that is too large together with its sources.
     fn result(&self, cells: Cells<'static>) -> FormulaResult<EvalMatrix> {
         let matrix = EvalMatrix::from(cells);
         if self.bytes + matrix.bytes() > SPILL_MAX_BYTES {
@@ -535,7 +536,8 @@ fn check_sort_work(cells: usize, items: usize, keys: usize) -> FormulaResult<()>
     Ok(())
 }
 
-/// Before anything is calculated, when the formula tells the sizes of the source and the first key.
+/// Checks before anything is calculated, when the formula tells the sizes of the source and the
+/// first key.
 fn check_known_sort_work(evaluation: &Evaluation<'_, '_>) -> FormulaResult<()> {
     let known = |index: usize| {
         let argument = evaluation.args.get(index)?;
@@ -671,7 +673,7 @@ fn wrap(
     Ok(EvalMatrix::new(rows, columns, values.values))
 }
 
-/// The source size when omitted or blank, `#VALUE!` below it.
+/// Returns the source size when omitted or blank, and `#VALUE!` below it.
 fn expand_size(value: Option<Value>, source: usize) -> Result<usize, FormulaError> {
     let Some(given) = value else {
         return Ok(source);

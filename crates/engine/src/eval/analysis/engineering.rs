@@ -175,7 +175,7 @@ fn decimal_argument(values: &FuncAccumulator) -> Result<i64, FormulaError> {
     Ok(number as i64)
 }
 
-/// Missing means no padding.
+/// A missing argument means no padding.
 fn places_argument(values: &FuncAccumulator) -> Result<Option<usize>, FormulaError> {
     if values.arg_count() < 2 || values.arg_missing(1) {
         return Ok(None);

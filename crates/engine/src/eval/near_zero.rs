@@ -19,7 +19,7 @@ const fn exponent(number: f64) -> u64 {
     (number.to_bits() >> MANTISSA_BITS) & EXPONENT_MASK
 }
 
-/// `sum`, or 0 when almost nothing of `left` remains.
+/// Returns `sum`, or 0 when almost nothing of `left` remains.
 #[inline(always)]
 const fn remainder(left: f64, sum: f64) -> f64 {
     if exponent(left) >= exponent(sum) + LOST_EXPONENTS {

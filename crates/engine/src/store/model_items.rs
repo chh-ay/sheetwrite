@@ -14,8 +14,8 @@ use crate::eval::analysis::grouping::{key_part, KeyPart};
 use crate::pivot::PivotDefinition;
 use crate::types::Value;
 
-/// Past it, the pivot lists only the items its base rows reach: each combination is a source row
-/// whose measures every update evaluates.
+/// Past this limit, the pivot lists only the items its base rows reach: each combination is a
+/// source row whose measures every update evaluates.
 const MAX_ITEM_COMBINATIONS: usize = 1 << 15;
 
 #[derive(Clone, Copy, Debug)]
@@ -43,10 +43,10 @@ pub(super) struct ItemSource<'a> {
 
 #[derive(Debug, Default)]
 pub(super) struct ModelItems {
-    /// `None` for a field off the axes and the report filters, which reads BLANK.
+    /// A field off the axes and the report filters has none and reads BLANK.
     positions: Vec<Option<usize>>,
     width: usize,
-    /// Row-major, `width` values each.
+    /// Row-major, with `width` values each.
     values: Vec<Value>,
 }
 
@@ -69,11 +69,11 @@ impl ModelItems {
 struct TableItems<'a> {
     table: &'a str,
     fields: Vec<usize>,
-    /// Row-major, `fields.len()` values each.
+    /// Row-major, with `fields.len()` values each.
     tuples: Vec<Value>,
 }
 
-/// `None` when the base rows already reach every item Excel lists, or past
+/// Returns `None` when the base rows already reach every item Excel lists, or past
 /// [`MAX_ITEM_COMBINATIONS`]. Only a pivot whose every value is a measure lists items its rows do
 /// not reach: an aggregate of a column is BLANK without rows.
 pub(super) fn model_items(
@@ -130,10 +130,10 @@ pub(super) fn model_items(
     Some(cross_join(&tables, source.fields.len(), combinations))
 }
 
-/// Those that pass the report filters, and the all-blank tuple of the table's blank row when it has
-/// one. A tuple holding an error is left out: its row is a key error, which the cache reports. A
-/// table with only report filters keeps one passing tuple, which every combination shares; `None`
-/// when none passes.
+/// Returns the tuples that pass the report filters, and the all-blank tuple of the table's blank
+/// row when it has one. A tuple holding an error is left out: its row is a key error, which the
+/// cache reports. A table with only report filters keeps one passing tuple, which every combination
+/// shares; `None` when none passes.
 fn table_tuples(
     source: &ItemSource<'_>,
     columns: &[usize],
@@ -181,7 +181,7 @@ fn cell_value(source: &ItemSource<'_>, field: usize, row: Option<u32>) -> Value 
     })
 }
 
-/// `false` when a key holds an error, which no item lists.
+/// Returns `false` when a key holds an error, which no item lists.
 fn row_keys(
     source: &ItemSource<'_>,
     columns: &[usize],

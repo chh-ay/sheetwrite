@@ -26,7 +26,6 @@ impl PairedCell {
     }
 }
 
-/// The first pass over the pairs.
 #[derive(Default)]
 pub(super) struct PairTotals {
     count: f64,

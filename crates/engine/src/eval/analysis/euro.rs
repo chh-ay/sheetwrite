@@ -207,7 +207,7 @@ fn plain_decimal(body: &str) -> Option<f64> {
         .filter(|number| number.is_finite())
 }
 
-/// An Integer up to 16 bits, else a Long up to 32, each read as two's complement.
+/// Reads an Integer up to 16 bits, else a Long up to 32, each as two's complement.
 fn radix_literal(digits: &str, radix: u32) -> Option<f64> {
     let value = u32::from_str_radix(digits, radix).ok()?;
     let integer = u16::try_from(value)

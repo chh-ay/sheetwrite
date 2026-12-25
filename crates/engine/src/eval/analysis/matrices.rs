@@ -146,7 +146,7 @@ pub(crate) fn size_bound(
     }
 }
 
-/// One inner-index term of each cell of an `MMULT` row.
+/// Adds one inner-index term of each cell of an `MMULT` row.
 #[inline]
 fn add_scaled_row(product_row: &mut [f64], factor: f64, right_row: &[f64]) {
     for (result, &number) in product_row.iter_mut().zip(right_row) {
@@ -324,8 +324,8 @@ fn square_dimension(rows: usize, columns: usize) -> Result<usize, FormulaError> 
     Ok(rows)
 }
 
-/// Two 1,024 × 1,024 matrices, the largest square that fits in one array. Excel goes further; past
-/// this a call is #NUM!.
+/// This allows two 1,024 × 1,024 matrices, the largest square that fits in one array. Excel goes
+/// further; past this a call is #NUM!.
 const MATRIX_WORK_LIMIT: usize = 1 << 30;
 
 fn check_work(rows: usize, inner: usize, columns: usize) -> Result<(), FormulaError> {

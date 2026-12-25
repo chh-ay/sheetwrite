@@ -25,8 +25,8 @@ impl CellStore {
         entry.ast.as_ref().is_some_and(same_across_row)
     }
 
-    /// See [`sheetwrite_document::EditedWorkbook::lock_states`]. Calculate first: a formula that
-    /// waits looks like a blank cell, which could open a locked one.
+    /// Calculate first: a formula that waits looks like a blank cell, which could open a locked
+    /// one. See [`sheetwrite_document::EditedWorkbook::lock_states`].
     pub(crate) fn lock_states(
         &self,
         sheet: SheetHandle,
@@ -99,8 +99,8 @@ fn all_children_name_all(node: &Ast) -> bool {
     !node.any_child(&mut |child| !names_all(child))
 }
 
-/// And read nothing beside it. `SUMIF` isn't one: its sum range can be shorter than what it adds
-/// up.
+/// Such a function reads nothing beside its ranges. `SUMIF` isn't one: its sum range can be shorter
+/// than what it adds up.
 pub(super) const fn reads_whole_ranges(function: Func) -> bool {
     matches!(
         function,

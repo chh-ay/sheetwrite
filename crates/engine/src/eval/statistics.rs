@@ -50,7 +50,7 @@ impl NumberStatistic {
         matches!(self, Self::Paired(_))
     }
 
-    /// As the sorted numbers of a range shared in the pass.
+    /// Returns the sorted numbers when the pass shares the range.
     pub(super) const fn ordered_arg(self) -> Option<usize> {
         match self {
             Self::Large | Self::Small => Some(0),
@@ -184,7 +184,7 @@ fn number_at(
     }
 }
 
-/// Truncated toward zero.
+/// The number is truncated toward zero.
 fn integer_at(values: &StatisticArgs, index: usize) -> Result<i64, FormulaError> {
     let number = number_at(values, index, None)?;
     if !number.is_finite() || number < i64::MIN as f64 || number > i64::MAX as f64 {

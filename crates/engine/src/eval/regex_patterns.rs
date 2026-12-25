@@ -103,8 +103,8 @@ struct IndexEntry {
     pattern: Weak<SharedPattern>,
 }
 
-/// Sorted by text. Formulas are installed far less often than they are evaluated, so a sorted list
-/// serves the lookups.
+/// The list is sorted by text. Formulas are installed far less often than they are evaluated, so a
+/// sorted list serves the lookups.
 #[derive(Default)]
 pub(crate) struct PatternIndex {
     entries: Vec<IndexEntry>,
@@ -146,7 +146,7 @@ impl PatternIndex {
         pattern
     }
 
-    /// So the list holds at most about twice its live entries.
+    /// Keeps the list at about twice its live entries at most.
     fn sweep_when_grown(&mut self) {
         if self.entries.len() < self.sweep_at.max(FIRST_SWEEP_LEN) {
             return;

@@ -76,8 +76,8 @@ impl Wildcard {
         self.has_wildcards
     }
 
-    /// As if the pattern began and ended with `*`. `None` when the two extra tokens cannot be
-    /// allocated.
+    /// Matches as if the pattern began and ended with `*`. Returns `None` when the two extra tokens
+    /// cannot be allocated.
     pub(crate) fn within_text(mut self) -> Option<Self> {
         self.tokens.try_reserve_exact(2).ok()?;
         if self.tokens.first() != Some(&Token::AnyMany) {
