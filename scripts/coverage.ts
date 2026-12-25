@@ -21,7 +21,7 @@ import { captureProcess, runInherited } from "./script-io.js";
 import { COVERED_PACKAGE_TEST_ROOTS } from "./workspace-tooling.js";
 
 const CARGO_LLVM_COV_VERSION = "0.9.4";
-const RUST_VERSION = "1.100.1";
+const RUST_VERSION = "1.101.0";
 const TYPESCRIPT_ROOTS = [
   "packages/core/src",
   "packages/react/src",

@@ -4,11 +4,11 @@ import { resolve } from "node:path";
 import { runEngineReleaseBuild } from "./engine-release-build.js";
 
 export const BUN_VERSION = "1.5.0";
-export const RUST_VERSION = "1.100.1";
+export const RUST_VERSION = "1.101.0";
 export const NODE_VERSION = "26.15.1";
 export const NPM_VERSION = "12.2.3";
 export const WASM_TARGET = "wasm32-unknown-unknown";
-export const WASM_PACK_VERSION = "0.15.1";
+export const WASM_PACK_VERSION = "0.15.2";
 export const MBX_VERSION = "2.1.0";
 /**
  * The binaryen release whose wasm-opt optimizes the engines: the wasm-opt cache runs it
