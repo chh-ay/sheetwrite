@@ -4,9 +4,8 @@
  */
 import "@sheetwrite/core/styles.css";
 import { whenStylesReady } from "@docs/lib/styles-ready.js";
-import { initSheetwrite } from "@sheetwrite/core";
+import { chartsAddon } from "@sheetwrite/charts";
 
-import { installCharts } from "../lib/addons.js";
 import { loadCellCodeFont } from "./code-font.js";
 import { FirstSheet } from "./first-sheet.js";
 import { followEdit } from "./follow-edit.js";
@@ -39,14 +38,8 @@ function start_scenes_when_near(home: HTMLElement): void {
 }
 
 export async function startSheets(home: HTMLElement): Promise<void> {
-  await Promise.all([
-    document.fonts.ready,
-    loadCellCodeFont(),
-    whenStylesReady(),
-    initSheetwrite(),
-  ]);
-  await installCharts();
-  const sheet = new FirstSheet(home);
+  await Promise.all([document.fonts.ready, loadCellCodeFont(), whenStylesReady()]);
+  const sheet = await FirstSheet.open(home, { addons: [chartsAddon()] });
   followEdit(part(home, "#follow"), sheet);
   // The text of the first paint gives way to the cells; it stays for screen readers and search engines.
   part(home, ".start").toggleAttribute("data-running", true);

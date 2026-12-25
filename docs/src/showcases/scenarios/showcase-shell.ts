@@ -1,12 +1,7 @@
-import {
-  initSheetwrite,
-  type Grid,
-  type GridOptions,
-  type InitSheetwriteOptions,
-} from "@sheetwrite/core";
+import type { Grid, GridOptions, SheetwriteAddon } from "@sheetwrite/core";
 import { dashboardsAddon } from "@sheetwrite/core/dashboards";
 import { pivotsAddon } from "@sheetwrite/core/pivots";
-import { createSpreadsheetShell } from "@sheetwrite/core/shell";
+import { createSpreadsheetShell, type SpreadsheetShell } from "@sheetwrite/core/shell";
 
 import { observeSiteTheme } from "../../lib/site-theme.js";
 import { whenStylesReady } from "../../lib/styles-ready.js";
@@ -22,26 +17,35 @@ export interface ShowcaseShell {
 }
 
 /**
- * Initialize the engine with the dashboards and pivots add-ons and `addons`, then mount
- * the spreadsheet shell (ribbon, name box, formula bar, sheet tabs) in `host`
- * with the site's colours, following the site theme, and share its grid as
- * the page's live workbook for the Download .xlsx section. Resolves `null`
- * when `signal` aborted first; create nothing then.
+ * Mount the spreadsheet shell (ribbon, name box, formula bar, sheet tabs) in
+ * `host` with the dashboards and pivots add-ons and `addons`, in the site's
+ * colours, following the site theme, and share its grid as the page's live
+ * workbook for the Download .xlsx section. Resolves `null` when `signal`
+ * aborted first; create nothing then.
  */
 export async function mountShowcaseShell(
   host: HTMLElement,
   grid: Omit<GridOptions, "theme">,
   signal: AbortSignal,
-  addons: NonNullable<InitSheetwriteOptions["addons"]> = [],
+  addons: readonly SheetwriteAddon[] = [],
 ): Promise<ShowcaseShell | null> {
-  await initSheetwrite({ addons: [dashboardsAddon(), pivotsAddon(), ...addons] });
   await whenStylesReady();
-  if (signal.aborted) return null;
 
-  const shell = createSpreadsheetShell(host, {
-    ribbon: { mode: "auto" },
-    grid: { ...grid, theme: siteGridTheme() },
-  });
+  let shell: SpreadsheetShell;
+  try {
+    shell = await createSpreadsheetShell(host, {
+      ribbon: { mode: "auto" },
+      grid: {
+        ...grid,
+        theme: siteGridTheme(),
+        engine: { addons: [dashboardsAddon(), pivotsAddon(), ...addons] },
+        signal,
+      },
+    });
+  } catch (error) {
+    if (signal.aborted) return null;
+    throw error;
+  }
   const stop_theme = observeSiteTheme(() => shell.setTheme(siteGridTheme()));
   const withdraw_workbook = shareLiveWorkbook(shell.grid);
   const stop_framing = frameOnStart(shell.grid, host);

@@ -29,7 +29,7 @@ grid.redo(); // A1 is 42 again
 <summary>Full setup</summary>
 
 ```ts compile title="Edit a cell, then undo the edit"
-import { createGrid, initSheetwrite, type ColumnarData, type Workbook } from "@sheetwrite/core";
+import { createGrid, type ColumnarData, type Workbook } from "@sheetwrite/core";
 import "@sheetwrite/core/styles.css";
 
 const host = document.querySelector<HTMLElement>("#grid");
@@ -53,8 +53,7 @@ const data: ColumnarData = {
   columns: { a: new Float64Array([10, 20]), b: new Float64Array([30, 40]) },
 };
 
-await initSheetwrite();
-const grid = createGrid(host, { workbook, data });
+const grid = await createGrid(host, { workbook, data });
 grid.on("edit-commit", (e) => console.log("committed", e));
 grid.beginEdit(0, 0, "42");
 // The user presses Enter: the grid commits A1 and moves down.

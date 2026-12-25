@@ -17,12 +17,12 @@ use self::elements::{
 use super::filled_columns::FilledColumns;
 use super::written_cell::{write_cell, write_formula, WrittenCell, WrittenFormula, WrittenValue};
 use super::{FormulaKind, FormulaTag};
-use crate::convert::usize_from_u64;
 use crate::error::{ChangeFault, Result, SheetFault};
 use crate::escaped_text::push_cell_text;
 use crate::spreadsheet::{check_root, read_text};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
+use sheetwrite_base::number_conversion::usize_from_u64;
 
 #[derive(Debug, Clone, Copy)]
 pub struct CellChange<'a> {

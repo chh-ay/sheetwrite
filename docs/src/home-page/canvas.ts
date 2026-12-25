@@ -3,8 +3,6 @@
  * numbers and, further down the page, as a whole picture. The engine
  * calculates every point.
  */
-import { initSheetwrite } from "@sheetwrite/core";
-
 import {
   cellName,
   COLOR_COUNT,
@@ -557,7 +555,6 @@ class CanvasStage {
 
 export const startCanvas: StartScene = async (section) => {
   try {
-    await initSheetwrite();
     await new CanvasStage(section).start();
   } catch (error) {
     // The section's still image shows instead.

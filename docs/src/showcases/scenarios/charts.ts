@@ -1,4 +1,4 @@
-import { installCharts, installXlsx } from "@docs/lib/addons.js";
+import { installXlsx } from "@docs/lib/addons.js";
 import {
   colToA1,
   fromXlsxWorkbook,
@@ -358,11 +358,13 @@ export function createChartsScenario(host: HTMLElement): ChartsScenario {
   };
 
   const ready = (async () => {
-    await installCharts();
+    // Dynamic: the page shows that chart code stays out of the first chunk.
+    const { chartsAddon: charts_addon } = await import("@sheetwrite/charts");
     const shell = await mountShowcaseShell(
       host,
       { workbook: sales_workbook(layout.columns) },
       controller.signal,
+      [charts_addon()],
     );
     if (!shell) return;
     grid = shell.grid;

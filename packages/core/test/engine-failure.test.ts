@@ -3,7 +3,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } f
 import { releaseEngineMemory } from "../src/engine-memory.js";
 import { getEngine } from "../src/engine.js";
 import { SheetwriteError } from "../src/errors.js";
-import { createGrid, GridImpl, initSheetwrite, isSheetwriteReady } from "../src/grid.js";
+import { buildGrid } from "../src/grid-start.js";
+import { GridImpl, initSheetwrite, isSheetwriteReady } from "../src/grid.js";
 import { SheetwriteStore } from "../src/store.js";
 import { StoreDataEngine } from "../src/store/data-engine.js";
 import { installCanvasTestStubs } from "../src/testing.js";
@@ -164,7 +165,7 @@ describe("engine failure", () => {
     expect_engine_failed(caught(() => stopped.applyTransaction({ patches: [set_text("again")] })));
     expect_engine_failed(caught(() => stopped.recalculateVolatile()));
     expect_engine_failed(caught(() => stopped.loadPage("s1", { start: 0, columns: [], rows: [] })));
-    expect(() => createGrid(mountHost(), { workbook: makeWorkbook(5) })).toThrow(
+    expect(() => buildGrid(mountHost(), { workbook: makeWorkbook(5) })).toThrow(
       expect.objectContaining({ code: "initialization-required" }),
     );
     // Disposal does not call the stuck cell store, so it cannot throw.
