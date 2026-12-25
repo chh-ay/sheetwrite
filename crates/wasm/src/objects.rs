@@ -3,16 +3,19 @@
 use wasm_bindgen::prelude::*;
 
 use crate::cell_store::CellStore;
+use crate::moving_cells::edit_made_by;
 
 #[wasm_bindgen]
 impl CellStore {
     /// Makes a set of changes as JSON, or none of them. Returns
     /// `{"changed":[…],"undo":[…]}` or `{"refused":{"code":…}}`, see
     /// `crates/document/src/json_answers.rs`. With the code `not-loaded`, call it
-    /// again when the family `objects` is there.
+    /// again when the family `objects` is there. With `made_by_peer`, a merge that
+    /// meets a table goes, and is among `changed`; without, it is refused.
     #[wasm_bindgen(js_name = changeObjects)]
-    pub fn change_objects(&mut self, changes: &str) -> String {
-        self.0.change_objects(changes)
+    pub fn change_objects(&mut self, changes: &str, made_by_peer: bool) -> String {
+        self.0
+            .change_objects_made_by(changes, edit_made_by(made_by_peer))
     }
 
     /// Adds the notes of a sheet that is opened, with ids that count up from
@@ -81,4 +84,13 @@ impl CellStore {
 #[must_use]
 pub fn object_changes_after_edit(changes: &str, sheet_id: &str, edit: &[u32]) -> Option<String> {
     sheetwrite_engine::object_changes_after_edit(changes, sheet_id, edit)
+}
+
+/// Which merges of a sheet go because they are on a table, by their positions, for a
+/// file that is checked before it is opened. An area is its first row and column and its
+/// last row and column. `undefined` when one can't be there.
+#[wasm_bindgen(js_name = mergesOnTables)]
+#[must_use]
+pub fn merges_on_tables(tables: &[u32], merges: &[u32]) -> Option<Vec<u32>> {
+    sheetwrite_document::positions_of_merges_on_tables(tables, merges)
 }
