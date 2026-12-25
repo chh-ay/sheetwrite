@@ -32,7 +32,7 @@ pub(in crate::store) fn names_among(before: &ObjectChanges) -> Vec<ChangedName> 
     names
         .map(|(key, object)| ChangedName {
             key: key.clone(),
-            before: object.as_deref().and_then(name_in).cloned(),
+            before: object.and_then(name_in).cloned(),
         })
         .collect()
 }
@@ -168,20 +168,18 @@ impl CellStore {
         &self,
         changes: &ObjectChanges,
     ) -> Result<(), ObjectRefusal> {
-        for (key, object) in changes.iter() {
-            let Some(name) = object.as_deref().and_then(name_in) else {
-                continue;
-            };
+        let mut names = changes
+            .iter()
+            .filter_map(|(key, object)| Some((key, object.and_then(name_in)?)));
+        let unreadable = names.find(|(_, name)| {
+            matches!(&name.target, TargetInDocument::Formula(formula)
+                if self.name_formula(name.name.as_str(), formula.as_str()).is_err())
+        });
 
-            if let TargetInDocument::Formula(formula) = &name.target {
-                let read = self.name_formula(name.name.as_str(), formula.as_str());
-                if read.is_err() {
-                    return Err(ObjectRefusal::FormulaUnreadable(key.clone()));
-                }
-            }
+        match unreadable {
+            Some((key, _)) => Err(ObjectRefusal::FormulaUnreadable(key.clone())),
+            None => Ok(()),
         }
-
-        Ok(())
     }
 
     fn definition_of(&self, name: &NameInDocument, scope: Scope) -> Option<DefinedName> {

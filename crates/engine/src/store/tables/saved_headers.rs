@@ -149,7 +149,7 @@ impl CellStore {
     }
 }
 
-fn header_of(table: &TableInDocument) -> Area {
+const fn header_of(table: &TableInDocument) -> Area {
     let first = table.area.first();
     let last = CellPos {
         row: first.row,

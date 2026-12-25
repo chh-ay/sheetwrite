@@ -131,9 +131,9 @@ fn table_with_formulas(
     formulas: &dyn FormulaReferences,
 ) -> Result<Option<Pieces>, MoveRefusal> {
     let scope = ObjectScope::Sheet(sheet_id.clone());
-    let cells_after = before.after_move(&scope, moved);
-    let cells_after = cells_after.map(|table| DocumentObject::Table(Box::new(table)));
-    let after = without_formulas(cells_after)?;
+    let table_after = before.after_move(&scope, moved);
+    let after = without_formulas(table_after.map(|table| DocumentObject::Table(Box::new(table))))?;
+    let follower = moved.follower_on(sheet_id);
 
     let mut left = references;
     let columns_before: BTreeMap<_, _> = before
@@ -166,8 +166,7 @@ fn table_with_formulas(
             let places = of_column.into_iter().chain(std::iter::repeat(same_cells));
 
             for ((formula, read), (from, to)) in column.formulas().zip(own).zip(places) {
-                let followed =
-                    moved.formula_from_new_place(sheet_id, from, to, is_on_target_sheet, read);
+                let followed = follower.formula_from_new_place(from, to, is_on_target_sheet, read);
                 texts.push(text_with(formula, followed, cells.first(), formulas));
             }
         }

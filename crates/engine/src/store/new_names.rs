@@ -51,8 +51,7 @@ fn tables_renamed_since(document: &Document, before: &ObjectChanges) -> Vec<Rena
     let mut renamed = Vec::new();
     for (key, object) in before.iter() {
         let now = document.objects().object(key);
-        if let (Some(DocumentObject::Table(old)), Some(DocumentObject::Table(new))) =
-            (object.as_deref(), now)
+        if let (Some(DocumentObject::Table(old)), Some(DocumentObject::Table(new))) = (object, now)
         {
             let columns = renamed_columns(old, new);
             if old.name != new.name || !columns.is_empty() {

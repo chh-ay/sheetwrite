@@ -141,26 +141,14 @@ impl MovedCells<'_> {
         staying.next()
     }
 
-    /// What a formula of the cell `from` reads from `to`, its place after the edit.
-    pub(crate) fn formula_from_new_place(
-        &self,
-        sheet_id: &SheetId,
-        from: CellPos,
-        to: CellPos,
-        is_on_target_sheet: bool,
-        references: &[ReferenceFromCell],
-    ) -> Vec<Option<ReferenceFromCell>> {
-        let follower = Follower {
+    /// For the formulas of single cells of a sheet, see [`Follower::formula_from_new_place`].
+    pub(crate) fn follower_on<'m>(&'m self, sheet_id: &'m SheetId) -> Follower<'m> {
+        Follower {
             moved: self,
             own_sheet_id: Some(sheet_id),
             effect_on_cells: self.effect_on(sheet_id),
             references: &[],
-        };
-
-        references
-            .iter()
-            .map(|read| follower.reference_from_new_place(read, from, to, is_on_target_sheet))
-            .collect()
+        }
     }
 
     /// In Excel, a rule stays under what is pasted on it. If a rule comes along
@@ -177,7 +165,7 @@ impl MovedCells<'_> {
     }
 }
 
-struct Follower<'m> {
+pub(crate) struct Follower<'m> {
     moved: &'m MovedCells<'m>,
     /// `None` for a name.
     own_sheet_id: Option<&'m SheetId>,
@@ -186,6 +174,20 @@ struct Follower<'m> {
 }
 
 impl Follower<'_> {
+    /// What a formula of the cell `from` reads from `to`, its place after the edit.
+    pub(crate) fn formula_from_new_place(
+        &self,
+        from: CellPos,
+        to: CellPos,
+        is_on_target_sheet: bool,
+        references: &[ReferenceFromCell],
+    ) -> Vec<Option<ReferenceFromCell>> {
+        references
+            .iter()
+            .map(|read| self.reference_from_new_place(read, from, to, is_on_target_sheet))
+            .collect()
+    }
+
     fn is_touched(&self) -> bool {
         let mut references = self.references.iter().flatten();
 

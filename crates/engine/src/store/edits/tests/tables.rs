@@ -35,16 +35,16 @@ fn every_formula_follows_a_table_and_a_header_to_the_new_name() {
     ] {
         let mut store = store_with_table();
         let texts = |store: &CellStore| {
-            let objects = ["table", "validationRule"].map(|kind| store.sheet_objects(0, kind));
-            (store.formula_source(0, 0, 3), objects)
+            let [table, rule] =
+                ["table", "validationRule"].map(|kind| store.sheet_objects(0, kind));
+            [store.formula_source(0, 0, 3), table, rule]
         };
         let before = texts(&store);
 
         let (result, made) = apply(&mut store, &edits);
 
         assert_eq!(codes(&result), [], "{edits}");
-        let (cell, objects) = texts(&store);
-        for text in [cell].into_iter().chain(objects) {
+        for text in texts(&store) {
             assert!(
                 text.as_ref().unwrap().contains(expected),
                 "{edits}: {text:?}"
