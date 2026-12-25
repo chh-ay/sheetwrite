@@ -55,6 +55,8 @@
 //! table and name references, and rewrites references after row, column,
 //! sheet and table edits.
 
+use sheetwrite_base::Axis;
+
 use crate::float_text::NumberText;
 use crate::memory::MemoryOwnerStats;
 use crate::sheet_handle::SheetHandle;
@@ -66,9 +68,8 @@ use std::{borrow::Cow, cmp::Ordering, rc::Rc};
 /// expression traverses the complete precedence stack.
 pub(crate) const PARSE_RECURSION_LIMIT: usize = 64;
 
-pub(crate) const SHEET_ROWS: u32 = 1_048_576;
-/// The last column is `XFD`.
-pub(crate) const SHEET_COLS: u32 = 16_384;
+pub(crate) const SHEET_ROWS: u32 = Axis::Row.length();
+pub(crate) const SHEET_COLS: u32 = Axis::Column.length();
 
 mod address;
 mod ast;

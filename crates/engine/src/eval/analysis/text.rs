@@ -1,3 +1,5 @@
+use sheetwrite_document::{is_within, CellText};
+
 use crate::formula_slots::FormulaResults;
 use crate::sheet_handle::SheetHandle;
 use std::rc::Rc;
@@ -49,8 +51,8 @@ pub(super) const fn value_args(function: Function) -> ValueArgs {
         Function::ARRAYTOTEXT => ValueArgs::at(&[1]),
     }
 }
-const MAX_TEXT_CHARS: usize = 32_767;
-const MAX_TEXT_BYTES: usize = MAX_TEXT_CHARS * 4;
+/// The most bytes that a text as long as Excel allows can take.
+const MAX_TEXT_BYTES: usize = CellText::UNITS_MAX * 3;
 const MAX_MATCH_WORK: usize = 2_000_000;
 const MAX_DECIMALS: i64 = 127;
 /// Any number rounds to 0 at this many places left of the point, so fewer
@@ -82,7 +84,7 @@ impl Context<'_, '_> {
     ) -> Result<String, FormulaError> {
         let text =
             text_from_value(&self.scalar(arguments, index, Value::text(default)))?.into_owned();
-        if text.len() > MAX_TEXT_BYTES || text.chars().count() > MAX_TEXT_CHARS {
+        if !is_within(&text, CellText::UNITS_MAX) {
             return Err(FormulaError::Value);
         }
         Ok(text)
@@ -179,11 +181,11 @@ const fn arity(arguments: &[Ast], minimum: usize, maximum: usize) -> Result<(), 
 }
 
 fn text_value(text: String) -> Result<Value, FormulaError> {
-    if text.len() > MAX_TEXT_BYTES || text.chars().count() > MAX_TEXT_CHARS {
-        Err(FormulaError::Value)
-    } else {
+    if is_within(&text, CellText::UNITS_MAX) {
         super::super::preview_limits::text(text.len())?;
         Ok(Value::text(text))
+    } else {
+        Err(FormulaError::Value)
     }
 }
 

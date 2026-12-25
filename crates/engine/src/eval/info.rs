@@ -1,6 +1,8 @@
 //! Information functions, and HYPERLINK, which returns its display value. FORMULATEXT, ISFORMULA,
 //! CELL and ISREF describe a referenced cell instead of computing with its value.
 
+use sheetwrite_document::{is_within, Formula};
+
 use super::argument::Argument;
 use super::matrix::{add_text_bytes, optional_ast, range_from_ast, EvalMatrix};
 use super::place::current_formula_origin;
@@ -10,10 +12,6 @@ use crate::convert::{f64_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{cell_key, AbsCellKey, CellRange, EvalResult, FormulaError, Value};
-
-/// Excel returns `#N/A` from FORMULATEXT for formulas longer than its
-/// formula-length limit, in characters.
-const MAX_FORMULA_TEXT_CHARS: usize = 8_192;
 
 const ABSOLUTE_ADDRESS: i32 = 1;
 
@@ -112,7 +110,7 @@ impl CellStore {
         }
 
         match source {
-            Some(formula_text) if formula_text.chars().count() <= MAX_FORMULA_TEXT_CHARS => {
+            Some(formula_text) if is_within(&formula_text, Formula::UNITS_MAX) => {
                 Ok(Value::text(&*formula_text))
             }
             _ => Err(FormulaError::Na),
