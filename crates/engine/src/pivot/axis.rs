@@ -161,6 +161,7 @@ impl Axis {
             if group == ROOT {
                 return removed;
             }
+
             let parent = entry.parent;
             if entry.rows == 0 {
                 self.remove(group);
