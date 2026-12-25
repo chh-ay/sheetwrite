@@ -9,7 +9,7 @@ export const Route = createFileRoute("/svelte")({
   head: () => ({
     meta: pageMeta(
       "Sheetwrite in Svelte",
-      "A month's shopping in Svelte: tick what is bought, and see what is left.",
+      "A family's month in Svelte: what was planned and what was spent, drawn as fields.",
       "/svelte/",
     ),
     links: stackLinks,
@@ -19,7 +19,7 @@ export const Route = createFileRoute("/svelte")({
       <StackPage
         Code={SvelteCode}
         app="svelte"
-        text="A month's shopping. Tick what is bought, and see what is left."
+        text="A family's month. Press a field to find it in the sheet, or change what was spent."
         title="Svelte"
       />
     </NoHydration>

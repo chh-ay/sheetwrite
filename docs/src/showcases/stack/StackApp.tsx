@@ -22,9 +22,9 @@ function calm_theme(element: HTMLElement): Partial<Theme> {
   return { ...theme, font, rowHeight: 36, headerHeight: 36 };
 }
 
-/** The café's sheet is full of numbers, so its text is small. */
+/** The café's and the family's sheets are full of numbers, so their text is small. */
 const app_theme = (app: StackAppId, element: HTMLElement): Partial<Theme> =>
-  app === "vue" ? siteGridTheme(element) : calm_theme(element);
+  app === "vue" || app === "svelte" ? siteGridTheme(element) : calm_theme(element);
 
 /** Starts the framework's app in its place on the page. */
 export function StackApp(props: { readonly app: StackAppId }) {

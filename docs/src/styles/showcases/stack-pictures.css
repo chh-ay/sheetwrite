@@ -203,3 +203,105 @@
     font-size: 0;
   }
 }
+
+/* ── Svelte: a field for each thing, beside its sheet ────────────────── */
+.sw-stack[data-app="svelte"] .sw-stack__app {
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) clamp(38.875rem, 30%, 56rem);
+  gap: 1.25rem;
+}
+
+.month {
+  position: relative;
+  overflow: hidden;
+}
+
+.month button {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  overflow: hidden;
+  border: solid var(--sw-surface-0);
+  border-width: 0 3px 3px 0;
+  background: var(--color) padding-box;
+  font-family: inherit;
+  line-height: 1.25;
+  text-align: start;
+  cursor: pointer;
+  transition-duration: 0.45s;
+  transition-property: left, top, width, height;
+}
+
+.month :is(strong, em, [data-layout="line"] span, [data-layout="upright"] span) {
+  white-space: nowrap;
+}
+
+.month span {
+  font-weight: var(--sw-weight-semibold);
+}
+
+.month strong {
+  font-family: var(--sw-font-display);
+  font-weight: var(--sw-weight-bold);
+  line-height: 1.1;
+}
+
+.month em {
+  margin-top: auto;
+  padding: 0.125rem 0.4375rem;
+  background: #b3200c;
+  color: #fff;
+  font-size: 0.875rem;
+  font-style: normal;
+  font-weight: var(--sw-weight-bold);
+}
+
+.month :is([data-layout="line"], [data-layout="upright"]) {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.month [data-layout="upright"] {
+  align-items: center;
+  writing-mode: vertical-rl;
+}
+
+.month [data-picked] {
+  z-index: 1;
+  outline: 3px solid var(--sw-fg-strong);
+  outline-offset: -6px;
+}
+
+.month button:focus-visible {
+  z-index: 2;
+  outline: var(--sw-focus-width) solid var(--sw-focus-color);
+  outline-offset: -5px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .month button {
+    transition: none;
+  }
+}
+
+@media (max-width: 71.999rem) {
+  .sw-stack[data-app="svelte"] .sw-stack__app {
+    grid-template-rows: 27rem auto;
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+  }
+
+  .sw-stack[data-app="svelte"] main {
+    height: 30rem;
+    max-height: none;
+  }
+
+  /* A field is as large as its amount, also under a finger's size; the sheet has a row for each. */
+  .sw-stack[data-app="svelte"] .month button {
+    min-width: 0;
+    min-height: 0;
+  }
+}

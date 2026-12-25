@@ -85,6 +85,26 @@ test("Vue: on a phone, a finger beside a small gap fills the nearest one", async
   await context.close();
 });
 
+test("Svelte: a pressed field selects its amount, and a new amount changes its size @portability", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, "/svelte/");
+  const clothes = page.getByRole("button", { name: /^Clothes/ });
+  const size = async () => {
+    const box = await clothes.boundingBox();
+    return box === null ? 0 : Math.round(box.width * box.height);
+  };
+  const before = await size();
+  await clothes.click();
+  await page.keyboard.type("600");
+  await page.keyboard.press("Enter");
+  await expect(clothes).toHaveAccessibleName("Clothes: $600 of $140");
+  await expect.poll(size).toBeGreaterThan(2 * before);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(size).toBe(before);
+});
+
 // One margin on both sides, and columns as wide as the sheet: also after the window changes.
 test("the framework pages keep their edges at every width @portability", async ({ page }) => {
   for (const path of ["/react/", "/vue/", "/svelte/", "/vanilla/"]) {

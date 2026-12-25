@@ -8,7 +8,7 @@ import { rowGutterWidth } from "../column-fit.js";
  * first one takes the odd pixels), and lets the sheet end where its rows end.
  * No step to undo.
  */
-export function fitSheet(grid: Grid, checkBoxes = 0): void {
+export function fitSheet(grid: Grid): void {
   const scroller = document.querySelector(".sw-stack__app .sheetwrite-scroller");
   const frame = scroller?.closest("main");
   const sheet = grid.store.getWorkbook().sheets[0];
@@ -18,8 +18,7 @@ export function fitSheet(grid: Grid, checkBoxes = 0): void {
   );
   const total = shown.reduce((sum, { width }) => sum + width, 0);
   const { rowHeaderWidth } = grid.getTheme();
-  const rowNumbers =
-    checkBoxes + (rowHeaderWidth === 0 ? 0 : rowGutterWidth(sheet.rowCount, rowHeaderWidth));
+  const rowNumbers = rowHeaderWidth === 0 ? 0 : rowGutterWidth(sheet.rowCount, rowHeaderWidth);
 
   const endWithRows = () => {
     const { headerHeight, rowHeight } = grid.getTheme();

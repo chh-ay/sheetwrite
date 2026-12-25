@@ -61,8 +61,8 @@ const FRAMEWORK_ROWS: readonly IndexedCapability[] = [
     owner: "svelte",
     name: "Svelte",
     glyph: "site:frameworks",
-    summary: "A month's shopping, and what is left to spend.",
-    proof: "Tick what is bought",
+    summary: "A family's month: what was planned, and what was spent.",
+    proof: "Change an amount, and its field grows",
     href: "/svelte/",
   },
   {

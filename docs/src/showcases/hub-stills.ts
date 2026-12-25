@@ -20,7 +20,7 @@ const STACK_STILLS: Readonly<Partial<Record<CapabilityOwnerId, string>>> = {
     "The React showcase as it opens: a bar for each city's revenue, over a sheet of customers.",
   vue: "The Vue showcase as it opens: a square for everybody who works in each half hour of a café's Monday, over the sheet of their shifts.",
   svelte:
-    "The Svelte showcase as it opens: what is left of the month's money, over a shopping list with a check box in each row.",
+    "The Svelte showcase as it opens: a coloured field for each thing a family spent money on, beside the sheet of the month.",
   vanilla:
     "The plain TypeScript showcase as it opens: the sum to pay, over an invoice's items and prices.",
 };

@@ -119,7 +119,7 @@ export const CAPABILITY_OWNERS: readonly CapabilityOwner[] = [
     href: "/svelte/",
     routeFile: "docs/src/routes/svelte.tsx",
     responsibility:
-      "A shopping list in Svelte: the rows ticked in the sheet are added up in the app.",
+      "A family's month in Svelte: each amount in the sheet is a field in the picture, as large as the amount.",
     kind: "framework",
   },
   {
@@ -275,7 +275,7 @@ const SPREADSHEET_SCENARIO = "docs/src/showcases/scenarios/spreadsheet.ts";
 const SORT_SCENARIO = "docs/src/showcases/scenarios/sort.ts";
 const CUSTOMERS = "docs/src/showcases/stack/react/customers.ts";
 const CAFE = "docs/src/showcases/stack/vue/cafe.ts";
-const SHOPPING = "docs/src/showcases/stack/svelte/shopping.ts";
+const BUDGET = "docs/src/showcases/stack/svelte/budget.ts";
 const INVOICE = "docs/src/showcases/stack/vanilla/items.ts";
 const DATA_TOOLS_SCENARIO = "docs/src/showcases/scenarios/data-tools.ts";
 const INTEROP_SCENARIO = "docs/src/showcases/scenarios/interoperability.ts";
@@ -1276,7 +1276,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     scope: "browser",
     accessibility: "Remount persistence is verifiable through visible document state.",
     testPath: LIFECYCLE_SPEC,
-    sharedModules: [SHOPPING],
+    sharedModules: [BUDGET],
     boundary:
       "Only initial | input-reset | renderer-reset reasons exist; host renders around them.",
   },
