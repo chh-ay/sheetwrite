@@ -172,8 +172,10 @@ fn written_number(code: &str) -> Option<(u32, usize)> {
 /// `A/P`, `AM/PM`, and `aaa`, the name of the day.
 fn starts_date_word(code: &[u8]) -> bool {
     const DAY_NAME: &[u8] = b"aaa";
-    let start = code.get(..DAY_NAME.len()).unwrap_or_default();
-    start.eq_ignore_ascii_case(DAY_NAME) || meridiem_len(code) > 0
+    let is_day_name = code
+        .get(..DAY_NAME.len())
+        .is_some_and(|start| start.eq_ignore_ascii_case(DAY_NAME));
+    is_day_name || meridiem_len(code) > 0
 }
 
 pub(super) const GENERAL: &str = "General";

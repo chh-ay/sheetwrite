@@ -4,7 +4,7 @@
 //! value, so ROUND, TEXT and `&` agree with what a cell shows.
 
 use super::number_locale::Shown;
-use crate::convert::usize_from_u32;
+use crate::convert::{i32_from_usize, usize_from_u32};
 use crate::float_text::rounded_digits;
 use crate::types::FormulaError;
 
@@ -136,8 +136,13 @@ impl Decimal {
         }
     }
 
+    /// How many digits stand before the point; 0 for a number below 1.
+    fn whole_length(&self) -> usize {
+        usize_from_u32(self.point.max(0).unsigned_abs())
+    }
+
     fn integer_digits(&self) -> String {
-        let point = usize::try_from(self.point).unwrap_or_default();
+        let point = self.whole_length();
         let kept = point.min(self.digits.len());
         let mut text = String::with_capacity(point);
         text.push_str(&self.digits[..kept]);
@@ -158,10 +163,10 @@ impl Decimal {
     }
 
     fn fraction_digits(&self) -> String {
-        let point = usize::try_from(self.point).unwrap_or_default();
+        let whole = self.whole_length().min(self.digits.len());
         let mut text = String::new();
-        push_zeros(&mut text, self.point.min(0).unsigned_abs() as usize);
-        text.push_str(self.digits.get(point..).unwrap_or_default());
+        push_zeros(&mut text, usize_from_u32(self.point.min(0).unsigned_abs()));
+        text.push_str(&self.digits[whole..]);
         text
     }
 }
@@ -518,9 +523,9 @@ pub(crate) fn format_text(text: &str, code: &str) -> String {
             '@' => shown.push_str(text),
             '"' => {
                 let quoted = chars.as_str();
-                let end = quoted.find('"').unwrap_or(quoted.len());
-                shown.push_str(&quoted[..end]);
-                chars = quoted.get(end + 1..).unwrap_or_default().chars();
+                let (inside, rest) = quoted.split_once('"').unwrap_or((quoted, ""));
+                shown.push_str(inside);
+                chars = rest.chars();
             }
             '\\' => {
                 if let Some(next) = chars.next() {
@@ -546,8 +551,8 @@ pub(crate) fn format_text(text: &str, code: &str) -> String {
 /// Excel's standard column holds 11 characters of a General number.
 const GENERAL_WIDTH: usize = 11;
 
-/// Writes a number as the grid's `formatNumber` does: General in a standard-width cell, and a date
-/// Excel cannot show as `#`, which fills the cell.
+/// What a cell shows for a number: `General` in a column of standard width, and `#`, which fills
+/// the cell, for a date that Excel can't show.
 pub(super) fn cell_number_text(number: f64, code: &str, shown: Shown<'_>) -> String {
     match format_number_shown(number, code, shown) {
         Ok(text) => text.unwrap_or_else(|| shown_general(number, shown)),
@@ -599,7 +604,7 @@ pub(super) fn general_in_places(number: f64, places: usize) -> Option<String> {
 
     let can_be_scientific = places >= SCIENTIFIC_PLACES;
     let exponent = decimal.point - 1;
-    let columns = i32::try_from(places).unwrap_or(i32::MAX);
+    let columns = i32_from_usize(places);
     let is_plain = exponent < columns && (exponent >= -4 || !can_be_scientific);
     let plain = is_plain.then(|| {
         let decimals = (columns - exponent.max(0) - 2).max(0);

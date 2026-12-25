@@ -7,7 +7,7 @@ use super::{
     excel_fraction, round_decimal, shown_general, Decimal, Rounding, NUMERATOR_LIMIT,
     PERCENT_SCALE, THOUSANDS_SCALE,
 };
-use crate::convert::u32_from_usize;
+use crate::convert::{i32_from_usize, u32_from_usize};
 use crate::eval::number_locale::Shown;
 use crate::types::FormulaError;
 
@@ -108,8 +108,7 @@ pub(super) fn render(
         return Err(FormulaError::Value);
     }
 
-    let written_fraction = layout.has_slash.then(|| Fraction::of(&section.tokens));
-    if let Some(fraction) = written_fraction.flatten() {
+    if let Some(fraction) = Fraction::of(&section.tokens) {
         let group = section.grouped.then(|| shown.group());
         return fraction
             .render(scaled, group)
@@ -121,7 +120,7 @@ pub(super) fn render(
         Some(_) => scientific_parts(scaled, &layout),
         None => (scaled, 0),
     };
-    let rounded = Decimal::of(mantissa).round(layout.decimals as i32, Rounding::Nearest);
+    let rounded = Decimal::of(mantissa).round(i32_from_usize(layout.decimals), Rounding::Nearest);
     // A section of text alone keeps the minus sign of a number that rounds to
     // zero; a point is enough to lose it.
     let shows_number = layout.has_point || layout.whole_places + layout.decimals > 0;
@@ -164,7 +163,6 @@ struct Layout {
     /// The most whole digits before an exponent, which is a multiple of them.
     scientific_places: usize,
     percents: i32,
-    has_slash: bool,
 }
 
 impl Layout {
@@ -182,8 +180,11 @@ impl Layout {
                 Token::Point => layout.has_point = true,
                 Token::Exponent { .. } => layout.exponent_places = Some(0),
                 Token::Percent => layout.percents += 1,
-                Token::Slash => layout.has_slash = true,
-                Token::Literal(_) | Token::Comma | Token::Denominator(_) | Token::General => {}
+                Token::Literal(_)
+                | Token::Comma
+                | Token::Slash
+                | Token::Denominator(_)
+                | Token::General => {}
             }
         }
 
@@ -206,7 +207,7 @@ fn scientific_parts(value: f64, layout: &Layout) -> (f64, i32) {
         return (0.0, 0);
     }
 
-    let places = i32::try_from(layout.scientific_places).unwrap_or(i32::MAX);
+    let places = i32_from_usize(layout.scientific_places);
     let step = places.max(1);
     let decimal = Decimal::of(value);
     let mut exponent = (decimal.point - places.min(1)).div_euclid(step) * step;
@@ -215,10 +216,7 @@ fn scientific_parts(value: f64, layout: &Layout) -> (f64, i32) {
             point: decimal.point - exponent,
             ..decimal.clone()
         }
-        .round(
-            i32::try_from(layout.decimals).unwrap_or(i32::MAX),
-            Rounding::Nearest,
-        )
+        .round(i32_from_usize(layout.decimals), Rounding::Nearest)
     };
     let mut rounded = mantissa_at(exponent);
     if rounded.is_zero() {
@@ -281,13 +279,12 @@ fn write_number(tokens: &[Token<'_>], layout: &Layout, digits: Digits<'_>, text:
             }
             (Token::Exponent { always_signed }, _) => {
                 text.push('E');
-                if digits.exponent < 0 {
-                    text.push('-');
-                } else if *always_signed {
-                    text.push('+');
-                } else {
-                    // `E-` leaves a positive exponent unsigned.
-                }
+                // `E-` leaves a positive exponent unsigned.
+                text.push_str(match (digits.exponent < 0, always_signed) {
+                    (true, _) => "-",
+                    (false, true) => "+",
+                    (false, false) => "",
+                });
                 part = Part::Exponent;
             }
             (literal, _) => text.push_str(literal.literal()),
@@ -430,13 +427,14 @@ impl<'t, 'a> Fraction<'t, 'a> {
         }
 
         let starts_with_zero = self.places(self.numerator.clone()).next() == Some('0');
+        if starts_with_zero && !shows_whole {
+            return;
+        }
         for token in &head[whole_end..] {
-            if is_blank || (!shows_whole && !starts_with_zero) {
-                push_spaces(text, token.literal().chars().count());
-            } else if shows_whole {
+            if shows_whole && !is_blank {
                 text.push_str(token.literal());
             } else {
-                // `# 0/100` with 0.5 is `50/100`.
+                push_spaces(text, token.literal().chars().count());
             }
         }
     }
@@ -476,86 +474,82 @@ impl<'t, 'a> Fraction<'t, 'a> {
         }
     }
 
-    fn write_denominator(&self, written: u32, digits: &str, text: &mut String) {
-        if self.fixed_denominator().is_some() {
-            text.push_str(digits);
-            return;
-        }
-
-        let shown = written.to_string();
-        let count = shown.len().min(digits.len());
-        text.push_str(&shown[..count]);
-        push_spaces(text, shown.len() - count);
-    }
-
     fn write_fraction(&self, numerator: f64, denominator: f64, text: &mut String) {
         let mut top = Decimal::of(numerator).integer_digits();
         if top.is_empty() {
             top.push('0');
         }
-        let mut top_places = Places::new(&top, self.numerator.len(), None);
-        let bottom = Decimal::of(denominator).integer_digits();
-        // Each `#` in the denominator and behind it goes for one digit that the denominator lacks.
-        // The other places show digits from the left up to the first `0`, and from there on from
-        // the right: `1/2 ` for `?/??`, but `1/02` for `0/00`, and `1/8604` for 1/864 in `?/??00`.
-        let mut missing = self.denominator.len().saturating_sub(bottom.len());
-        let mut from_left = 0;
-        let mut silent = missing;
-        for place in self
-            .places(self.denominator.clone())
-            .take_while(|&place| place != '0')
-        {
-            if place == '#' && silent > 0 {
-                silent -= 1;
-            } else {
-                from_left += 1;
-            }
+        let mut places = Places::new(&top, self.numerator.len(), None);
+        for placeholder in self.places(self.numerator.clone()) {
+            places.write(placeholder, text);
         }
-        let (left, rest) = bottom
-            .split_at_checked(from_left)
-            .unwrap_or((bottom.as_str(), ""));
-        let mut left_digits = left.chars();
-        let first_zero = self
-            .places(self.denominator.clone())
-            .position(|place| place == '0')
-            .map_or(self.denominator.end, |at| self.denominator.start + at);
-        let mut right = Places::new(rest, self.denominator.end - first_zero, None);
+        for token in &self.tokens[self.numerator.end..self.denominator.start] {
+            text.push_str(token.literal());
+        }
 
-        // The digits that a written denominator left over: 1/12 is `1/8 20` in `?/8 0`.
-        let mut behind = self.tokens[self.denominator.start]
-            .written_denominator()
-            .and_then(|written| bottom.get(written.to_string().len()..))
-            .filter(|_| self.fixed_denominator().is_none())
-            .unwrap_or_default()
-            .chars();
+        let bottom = Decimal::of(denominator).integer_digits();
+        let mut missing = 0;
+        let mut left_over = "";
+        if self.fixed_denominator().is_some() {
+            text.push_str(&bottom);
+        } else if let Some(written) = self.tokens[self.denominator.start].written_denominator() {
+            left_over = write_over(written, &bottom, text);
+        } else {
+            missing = self.write_denominator(&bottom, text);
+        }
 
-        for (index, token) in self.tokens.iter().enumerate().skip(self.numerator.start) {
-            if let Some(written) = token.written_denominator() {
-                self.write_denominator(written, &bottom, text);
-                continue;
-            }
-            let Some(placeholder) = token.placeholder() else {
-                text.push_str(token.literal());
-                continue;
-            };
-
-            if index < self.numerator.end {
-                top_places.write(placeholder, text);
-            } else if placeholder == '#' && missing > 0 {
-                missing -= 1;
-            } else if index < first_zero {
-                text.extend(left_digits.next().or_else(|| padding(placeholder)));
-            } else if index < self.denominator.end {
-                right.write(placeholder, text);
-            } else if placeholder == '?' {
-                text.extend(behind.next().or(Some(' ')));
-            } else {
-                // Behind the fraction, a `#` shows 0 too.
-                text.extend(behind.by_ref());
-                text.push('0');
+        let mut left_over = left_over.chars();
+        for token in &self.tokens[self.denominator.end..] {
+            match token.placeholder() {
+                Some('#') if missing > 0 => missing -= 1,
+                Some('?') => text.push(left_over.next().unwrap_or(' ')),
+                // Behind a fraction, a `#` shows 0 too.
+                Some(_) => {
+                    text.extend(left_over.by_ref());
+                    text.push('0');
+                }
+                None => text.push_str(token.literal()),
             }
         }
     }
+
+    /// Digits fill the places from the left up to the first `0`, and from there on from the right:
+    /// `1/2 ` for `?/??`, but `1/02` for `0/00`, and `1/8604` for 1/864 in `?/??00`. Each `#`, also
+    /// behind the denominator, goes for one digit that it lacks; returns how many are still lacking.
+    fn write_denominator(&self, digits: &str, text: &mut String) -> usize {
+        let count = self.denominator.len();
+        let zero_at = self
+            .places(self.denominator.clone())
+            .position(|place| place == '0')
+            .unwrap_or(count);
+
+        let mut missing = count.saturating_sub(digits.len());
+        let mut from_left = digits.chars();
+        for placeholder in self.places(self.denominator.clone()).take(zero_at) {
+            if placeholder == '#' && missing > 0 {
+                missing -= 1;
+            } else {
+                text.extend(from_left.next().or_else(|| padding(placeholder)));
+            }
+        }
+
+        let mut from_right = Places::new(from_left.as_str(), count - zero_at, None);
+        for placeholder in self.places(self.denominator.clone()).skip(zero_at) {
+            from_right.write(placeholder, text);
+        }
+        missing
+    }
+}
+
+/// Writes `written`, the 8 of `?/8 0`, in place of the first of `digits`, and returns the other
+/// digits, which go to the places behind it: 1/12 is `1/8 20`.
+fn write_over<'a>(written: u32, digits: &'a str, text: &mut String) -> &'a str {
+    let shown = written.to_string();
+    let (first, others) = digits.split_at_checked(shown.len()).unwrap_or((digits, ""));
+
+    text.push_str(&shown[..first.len()]);
+    push_spaces(text, shown.len() - first.len());
+    others
 }
 
 fn push_spaces(text: &mut String, count: usize) {

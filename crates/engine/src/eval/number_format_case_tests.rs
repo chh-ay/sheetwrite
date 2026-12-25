@@ -1,6 +1,5 @@
-//! TEXT against the shared number format cases in
-//! `test/fixtures/number-format-cases.json`, which the TypeScript formatter's
-//! tests read too, so the two formatters cannot drift apart.
+//! TEXT against the recorded number formats in
+//! `test/fixtures/number-format-cases.json`.
 
 use super::number_format::general_in_places;
 use super::value::format_basic_text;

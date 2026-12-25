@@ -34,10 +34,9 @@ pub(crate) struct YearMonthDay {
     pub(crate) day: i64,
 }
 
-/// What the user's wall clock shows, as a serial. `recalculateVolatile` of the TypeScript store
-/// converts its date the same way.
+/// What the user's wall clock shows, as a serial.
 pub(super) fn host_clock_serial() -> f64 {
-    // Whole milliseconds, so only the division rounds, as in core's `dateToSerial`.
+    // Whole milliseconds, so only the division rounds.
     (local_milliseconds() + UNIX_EPOCH_SERIAL as f64 * MILLISECONDS_PER_DAY) / MILLISECONDS_PER_DAY
 }
 
@@ -396,14 +395,20 @@ impl CodeMarks {
             }
         }
 
-        let fraction = has_point
-            .then(|| code_bytes(code).find(|&(at, _)| is_second_fraction(code, at)))
-            .flatten();
+        let fraction = if has_point {
+            code_bytes(code).find(|&(at, _)| is_second_fraction(code, at))
+        } else {
+            None
+        };
         Self {
             is_twelve_hour,
             fraction_digits: fraction
                 .map_or(0, |(at, _)| run_len(code, at + 1).min(MAX_SECOND_DIGITS)),
-            counted: has_bracket.then(|| counted_unit(code)).flatten(),
+            counted: if has_bracket {
+                counted_unit(code)
+            } else {
+                None
+            },
         }
     }
 }
