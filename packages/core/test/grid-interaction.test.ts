@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
+import { buildGrid } from "../src/grid-start.js";
 import { DEFAULT_THEME, GridImpl, initSheetwrite } from "../src/grid.js";
-import { createGrid } from "../src/index.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { CellScalar, DataSourceRequest, GridEvents, Renderer, RowData } from "../src/types.js";
@@ -40,7 +40,7 @@ function mount_paged_name_column() {
   sheet.columns = sheet.columns.slice(0, 1);
   sheet.frozenRows = 1;
   const host = mountHost();
-  const grid = createGrid(host, {
+  const grid = buildGrid(host, {
     workbook,
     overscan: 0,
     datasourceStorage: { mode: "paged", chunkRows: 4, cacheBytes: 64 },
@@ -92,7 +92,7 @@ describe("paged formula closures and residency", () => {
       else sheet.merges = [{ r0: root_row, c0: 0, r1: 220, c1: 0 }];
       const requests: DataSourceRequest[] = [];
       const host = mountHost();
-      const grid = createGrid(host, {
+      const grid = buildGrid(host, {
         workbook,
         overscan: 0,
         datasourceStorage: { mode: "paged", chunkRows: 4, cacheBytes: 1024 * 1024 },
@@ -347,7 +347,7 @@ describe("scroll into view", () => {
     sheet.frozenCols = layout.frozenCols;
     sheet.frozenRows = layout.frozenRows;
     const host = mountHost();
-    const grid = createGrid(host, { workbook });
+    const grid = buildGrid(host, { workbook });
     const scroller = scrollerOf(host);
     for (const element of [host.querySelector(".sheetwrite-viewport"), scroller]) {
       if (!element) throw new Error("expected grid viewport");

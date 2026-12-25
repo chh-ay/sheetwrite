@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
-import { createGridController, type GridControllerHandlers } from "../src/grid-controller.js";
+import { buildGridController } from "../src/grid-controller.js";
+import { type GridControllerHandlers } from "../src/grid-controller.js";
 import { initSheetwrite } from "../src/grid.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { Column, GridEvents, Workbook } from "../src/types.js";
@@ -39,11 +40,11 @@ function wide_workbook(row_count: number, column_count: number): Workbook {
   };
 }
 
-describe("createGridController command-state subscriptions", () => {
+describe("buildGridController command-state subscriptions", () => {
   it("picks up a live handler before a direct grid emission", async () => {
     const host = mountHost();
     const handlers: GridControllerHandlers = {};
-    const controller = createGridController(host, { workbook: wide_workbook(4, 2) }, handlers);
+    const controller = buildGridController(host, { workbook: wide_workbook(4, 2) }, handlers);
     const events: Array<GridEvents["command-state-change"]> = [];
 
     controller.grid.setReadOnly(true);

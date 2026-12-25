@@ -32,7 +32,7 @@ grid.actions.merge(); // merges A1:B1 now and keeps only A1's value
 <summary>Full setup</summary>
 
 ```ts compile title="Resize a column and merge A1:B1"
-import { createGrid, initSheetwrite, type ColumnarData, type Workbook } from "@sheetwrite/core";
+import { createGrid, type ColumnarData, type Workbook } from "@sheetwrite/core";
 import "@sheetwrite/core/styles.css";
 
 const host = document.querySelector<HTMLElement>("#grid");
@@ -56,8 +56,7 @@ const data: ColumnarData = {
   columns: { a: new Float64Array([10, 20, 0, 0]), b: new Float64Array([30, 40, 0, 0]) },
 };
 
-await initSheetwrite();
-const grid = createGrid(host, { workbook, data });
+const grid = await createGrid(host, { workbook, data });
 grid.setColumnWidth(0, 160);
 grid.setSelection({
   kind: "range",

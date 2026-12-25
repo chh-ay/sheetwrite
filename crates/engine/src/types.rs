@@ -50,10 +50,10 @@ pub(crate) const MAX_FUNCTION_ARGS: usize = 255;
 pub type CellKey = (u32, u32);
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub(crate) struct AbsCellKey {
-    pub(crate) sheet: SheetHandle,
-    pub(crate) row: u32,
-    pub(crate) column: u32,
+pub struct AbsCellKey {
+    pub sheet: SheetHandle,
+    pub row: u32,
+    pub column: u32,
 }
 
 impl AbsCellKey {

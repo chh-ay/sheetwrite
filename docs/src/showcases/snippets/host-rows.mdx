@@ -1,6 +1,6 @@
 ```ts compile title="host-rows.ts"
 import "@sheetwrite/core/styles.css";
-import { createRowBridge, initSheetwrite } from "@sheetwrite/core";
+import { createRowBridge } from "@sheetwrite/core";
 import { createGridController, createSimpleGridInput } from "@sheetwrite/core/adapter";
 
 // Your app's rows and columns, and where it saves a change
@@ -17,14 +17,13 @@ const bridge = createRowBridge({
   createRowId: () => crypto.randomUUID(),
 });
 
-// Every edit, insert and delete arrives as deltas that name row IDs, whatever
-// the view's sort or filter
-await initSheetwrite();
 // The grid fills its host, so the host needs a height
 const host = document.querySelector<HTMLElement>("#grid");
 if (host === null) throw new Error("Missing #grid host");
 host.style.height = "480px";
-const controller = createGridController(
+// Every edit, insert and delete arrives as deltas that name row IDs, whatever
+// the view's sort or filter
+const controller = await createGridController(
   host,
   input,
   { onRowDelta: (projection) => projection.deltas.forEach(saveDelta) },

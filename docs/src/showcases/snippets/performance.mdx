@@ -1,12 +1,6 @@
 ```ts compile title="performance.ts"
 import "@sheetwrite/core/styles.css";
-import {
-  createGrid,
-  initSheetwrite,
-  type CellScalar,
-  type DataSource,
-  type Workbook,
-} from "@sheetwrite/core";
+import { createGrid, type CellScalar, type DataSource, type Workbook } from "@sheetwrite/core";
 
 // A "scale" sheet of 1,000,000 rows and 1,000 columns, and the function that
 // reads one cell from your server's data
@@ -30,13 +24,12 @@ const datasource: DataSource = {
   },
 };
 
-// The grid keeps a bounded cache of the tiles it loaded; scrolling is a call
-await initSheetwrite();
 // The grid fills its host, so the host needs a height
 const host = document.querySelector<HTMLElement>("#grid");
 if (host === null) throw new Error("Missing #grid host");
 host.style.height = "480px";
-const grid = createGrid(host, { workbook, datasource, presentation: "data-grid" });
+// The grid keeps a bounded cache of the tiles it loaded; scrolling is a call
+const grid = await createGrid(host, { workbook, datasource, presentation: "data-grid" });
 grid.scrollToCell({ sheet: "scale", row: 999_999, col: 999 });
 
 // When the page removes the host: grid.destroy();
