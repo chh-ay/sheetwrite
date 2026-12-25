@@ -1,6 +1,6 @@
 //! What proves that the locks were asked about a change.
 
-use sheetwrite_base::{Area, CellPos};
+use sheetwrite_base::Area;
 
 use crate::cell_block::CellBlock;
 use crate::change::Change;
@@ -89,12 +89,23 @@ impl OpenCells {
         self.0.area
     }
 
-    pub(super) fn write(&self, first: CellPos, block: CellBlock) -> Option<AllowedChange> {
-        let written = area_of_block(first, block.size())?;
+    pub(super) fn part(&self, area: Area) -> Option<Self> {
+        self.area().covers(area).then(|| {
+            Self(SheetArea {
+                sheet_id: self.0.sheet_id.clone(),
+                area,
+            })
+        })
+    }
 
-        self.area().covers(written).then(|| {
+    /// The block has the size of the cells.
+    pub(super) fn write(self, block: CellBlock) -> Option<AllowedChange> {
+        let SheetArea { sheet_id, area } = self.0;
+        let first = area.first();
+
+        (area_of_block(first, block.size()) == Some(area)).then(|| {
             AllowedChange(Change::Cells {
-                sheet: self.0.sheet_id.clone(),
+                sheet: sheet_id,
                 first,
                 block: Box::new(block),
             })
