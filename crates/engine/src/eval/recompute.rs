@@ -559,7 +559,7 @@ impl CellStore {
                         && data
                             .cells
                             .calculated_cell_at(data.cells.index(row, column))
-                            .is_some()
+                            .is_some_and(|(kind, _)| kind != KIND_EMPTY)
                 })
             })
     }

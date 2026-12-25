@@ -6,7 +6,7 @@ use super::spill_holders::HeldBefore;
 use super::spill_order::PassSpills;
 use crate::eval::dependency::ChosenReads;
 use crate::eval::random::RandomSource;
-use crate::eval::rectangles::Rectangles;
+use crate::eval::rectangles::GrowingRectangles;
 use crate::eval::reference::{finish_runtime_reads, start_runtime_reads, RuntimeReads};
 use crate::formula_slots::{FormulaBits, FormulaId, FormulaMap};
 use crate::sheet_handle::SheetHandle;
@@ -16,9 +16,6 @@ use crate::types::{AbsCellKey, CellRange, FormulaEntry, Value};
 #[derive(Default)]
 pub(crate) struct SpillPass {
     pub(in crate::eval) spills: PassSpills,
-    /// Where the spills probably are, built when a formula first reads a cell
-    /// that one may fill.
-    pub(super) expected: Option<Rectangles<FormulaId>>,
     /// The spills that have to run again.
     pub(super) queue: Vec<FormulaId>,
     /// Whether every spill has its result.
@@ -151,10 +148,8 @@ struct Choosers {
     newer: Vec<FormulaId>,
     /// Those led to a single cell.
     of_cells: FxHashMap<AbsCellKey, Vec<FormulaId>>,
-    /// Those led to larger ranges, the first `in_tree` of them also in `tree`.
-    of_ranges: Vec<(CellRange, FormulaId)>,
-    tree: Option<Rectangles<FormulaId>>,
-    in_tree: usize,
+    /// Those led to larger ranges.
+    of_ranges: GrowingRectangles<FormulaId>,
 }
 
 /// A run being recorded, with what it interrupted.
@@ -244,7 +239,6 @@ impl SpillPass {
 
     /// The formulas that OFFSET or INDIRECT led to one of `cells`.
     pub(super) fn choosers_of(&mut self, cells: &[AbsCellKey]) -> Vec<FormulaId> {
-        const FEW: usize = 64;
         let mut found = Vec::new();
         if self.chosen.iter().next().is_none() {
             return found;
@@ -259,30 +253,19 @@ impl SpillPass {
             if range == CellRange::of_cell(first) {
                 known.of_cells.entry(first).or_default().push(id);
             } else {
-                known.of_ranges.push((range, id));
+                known.of_ranges.push(range, id);
             }
-        }
-        if known.of_ranges.len() - known.in_tree > FEW.max(known.in_tree) {
-            known.tree = Some(Rectangles::new(known.of_ranges.clone()));
-            known.in_tree = known.of_ranges.len();
         }
 
         let reads = |id: FormulaId, cell: AbsCellKey| {
             let chosen = self.chosen.get(id);
             chosen.is_some_and(|reads| reads.ranges.iter().any(|range| range.contains(cell)))
         };
-        let known = &self.choosers;
+        let known = &mut self.choosers;
         for &cell in cells {
             let led_here = known.of_cells.get(&cell).into_iter().flatten().copied();
             found.extend(led_here.filter(|&id| reads(id, cell)));
-            if let Some(tree) = &known.tree {
-                let meeting = tree.all_meeting(CellRange::of_cell(cell));
-                found.extend(meeting.filter(|&id| reads(id, cell)));
-            }
-            let newer = known.of_ranges[known.in_tree..].iter();
-            let meeting = newer
-                .filter(|(range, _)| range.contains(cell))
-                .map(|&(_, id)| id);
+            let meeting = known.of_ranges.all_meeting(CellRange::of_cell(cell));
             found.extend(meeting.filter(|&id| reads(id, cell)));
         }
         found

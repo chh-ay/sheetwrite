@@ -19,7 +19,7 @@
 //! for the pass. Only a loop that iterates can open again; see `JoinedLoops`.
 
 use crate::eval::dependency::visit_direct_readers;
-use crate::eval::rectangles::Rectangles;
+use crate::eval::rectangles::GrowingRectangles;
 use crate::eval::*;
 use crate::formula_slots::FormulaBits;
 use crate::sorting::{key96, sort_by_key96};
@@ -37,8 +37,8 @@ pub(in crate::eval) struct PendingAnchor {
 /// The spills of a pass.
 #[derive(Default)]
 pub(in crate::eval) struct PassSpills {
-    /// In cell order, with the cells each will probably fill.
-    pub(super) reach: Vec<(CellRange, FormulaId)>,
+    /// The cells that each will probably fill.
+    pub(super) reach: GrowingRectangles<FormulaId>,
     pub(super) ids: FormulaBits,
     can_be_one_value: FormulaBits,
 }
@@ -58,10 +58,13 @@ impl CellStore {
     #[inline(never)]
     pub(super) fn run_spills(&mut self, affected: &mut FormulaWork, results: &mut FormulaResults) {
         let spills = self.spills_of(affected);
-        let in_order: Vec<FormulaId> = spills.reach.iter().map(|&(_, id)| id).collect();
+        let mut in_order = spills.reach.entries().to_vec();
+        sort_by_key96(&mut in_order, |(cells, _)| {
+            key96(cells.sheet.raw(), cells.row_start, cells.col_start)
+        });
         results.spill_pass().spills = spills;
 
-        let mut first_time = in_order.into_iter();
+        let mut first_time = in_order.into_iter().map(|(_, id)| id);
         loop {
             let again = results.spill_pass().queue.pop();
             let Some(id) = again.or_else(|| first_time.next()) else {
@@ -172,9 +175,6 @@ impl CellStore {
         for id in work.ids() {
             self.add_spill(id, &mut spills);
         }
-        sort_by_key96(&mut spills.reach, |(cells, _)| {
-            key96(cells.sheet.raw(), cells.row_start, cells.col_start)
-        });
         spills
     }
 
@@ -201,7 +201,7 @@ impl CellStore {
             || CellRange::of_cell(key),
             |range| spill_cells(key.sheet, range),
         );
-        spills.reach.push((cells, id));
+        spills.reach.push(cells, id);
         spills.ids.insert(id);
         if entry.has_spill_refs() || bound.is_none() {
             spills.can_be_one_value.insert(id);
@@ -279,22 +279,21 @@ impl CellStore {
             return before;
         }
 
-        let spill_pass = results.spill_pass();
-        if spill_pass.expected.is_none() {
-            spill_pass.expected = Some(Rectangles::new(spill_pass.spills.reach.clone()));
-        }
-        let Some(expected) = results
-            .spill_pass
-            .as_deref()
-            .and_then(|all| all.expected.as_ref())
-        else {
-            return before;
-        };
         for area in areas {
-            let open = expected.all_meeting(area).filter(|&spill| {
-                spill != id && is_open(spill, results) && !results.visiting.contains(spill)
+            let reach = &mut results.spill_pass().spills.reach;
+            let mut expected: Vec<_> = reach.all_meeting(area).collect();
+            // They were added in the order in which the pass met them.
+            sort_by_key96(&mut expected, |&spill| {
+                let cell = self.formula_slots.location(spill);
+                cell.map_or_else(Default::default, |at| {
+                    key96(at.sheet.raw(), at.row, at.column)
+                })
             });
-            before.possible.extend(open);
+            before
+                .possible
+                .extend(expected.into_iter().filter(|&spill| {
+                    spill != id && is_open(spill, results) && !results.visiting.contains(spill)
+                }));
         }
         before
     }
@@ -468,7 +467,6 @@ impl CellStore {
             let mut spills = std::mem::take(&mut results.spill_pass().spills);
             self.add_spill(id, &mut spills);
             results.spill_pass().spills = spills;
-            results.spill_pass().expected = None;
         }
         results.unsettle(id);
         let spill_pass = results.spill_pass();

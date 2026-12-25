@@ -128,3 +128,47 @@ impl<T: Copy> Rectangles<T> {
         Some(node - self.leaves).filter(|&place| place < end)
     }
 }
+
+/// Rectangles to which more are added between the questions.
+pub(super) struct GrowingRectangles<T> {
+    entries: Vec<(CellRange, T)>,
+    /// The first `in_tree` entries. The few after them are looked at one by one.
+    tree: Option<Rectangles<T>>,
+    in_tree: usize,
+}
+
+impl<T> Default for GrowingRectangles<T> {
+    fn default() -> Self {
+        Self {
+            entries: Vec::new(),
+            tree: None,
+            in_tree: 0,
+        }
+    }
+}
+
+impl<T: Copy> GrowingRectangles<T> {
+    pub(super) fn push(&mut self, cells: CellRange, value: T) {
+        self.entries.push((cells, value));
+    }
+
+    pub(super) fn entries(&self) -> &[(CellRange, T)] {
+        &self.entries
+    }
+
+    /// The values of the rectangles that meet `cells`.
+    pub(super) fn all_meeting(&mut self, cells: CellRange) -> impl Iterator<Item = T> + '_ {
+        const FEW: usize = 64;
+        if self.entries.len() - self.in_tree > FEW.max(self.in_tree) {
+            self.tree = Some(Rectangles::new(self.entries.clone()));
+            self.in_tree = self.entries.len();
+        }
+
+        let newer = self.entries[self.in_tree..].iter();
+        let meeting = newer.filter(move |(range, _)| range.meets(cells));
+        let in_tree = self.tree.iter();
+        in_tree
+            .flat_map(move |tree| tree.all_meeting(cells))
+            .chain(meeting.map(|&(_, value)| value))
+    }
+}
