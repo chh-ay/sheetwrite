@@ -198,6 +198,7 @@ impl PivotPayload<'_> {
         } else {
             numbers.extend(self.row_levels.iter().map(|&bits| f64::from(bits)));
         }
+
         numbers.extend(self.columns.iter().map(|_| f64::from(level)));
         numbers.extend([0.0, 0.0]);
         for list in [self.collapsed, self.item_orders] {

@@ -29,9 +29,11 @@ impl RelatedFixture {
         let keys: Vec<_> = (0..rows)
             .map(|row| (row % 11 != 0).then_some(row * 7 % 12))
             .collect();
+
         let customer_regions: Vec<_> = (0..9)
             .map(|row| (row % 4 != 0).then_some(row % 5))
             .collect();
+
         let mut fixture = Self {
             store,
             orders,
@@ -43,12 +45,14 @@ impl RelatedFixture {
             keys,
             customer_regions,
         };
+
         fixture.install_tables();
         fixture.write_tables();
         fixture.relate_tables();
         for (column, header) in ["name", "credit", "amount", "customer"].iter().enumerate() {
             fixture.store.set_string(flat, 0, column, header, 0);
         }
+
         fixture.flatten();
         fixture
     }
@@ -72,6 +76,7 @@ impl RelatedFixture {
             ("regions", self.regions, 4, vec!["id", "name"]),
         ] {
             self.store.give_ids();
+
             assert!(
                 self.store.set_table(
                     table_id,
@@ -149,6 +154,7 @@ impl RelatedFixture {
             for column in 0..4 {
                 self.store.clear_cell(self.flat, row + 1, column, 0);
             }
+
             if let Some(region_id) = region {
                 self.store
                     .set_string(self.flat, row + 1, 0, &format!("Region {region_id}"), 0);

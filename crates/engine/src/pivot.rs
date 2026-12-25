@@ -392,6 +392,7 @@ impl LabelFilter {
             let wildcard = Wildcard::parse(&format!("{prefix}{text}{suffix}")).ok()?;
             Some(LabelRule::Pattern(Rc::new(wildcard)))
         };
+
         let rule = match op {
             LABEL_EQUALS | LABEL_NOT_EQUALS => pattern("", "")?,
             LABEL_BEGINS_WITH | LABEL_NOT_BEGINS_WITH => pattern("", "*")?,
@@ -410,6 +411,7 @@ impl LabelFilter {
             }
             _ => return None,
         };
+
         let negated = matches!(
             op,
             LABEL_NOT_EQUALS
@@ -418,6 +420,7 @@ impl LabelFilter {
                 | LABEL_NOT_CONTAINS
                 | LABEL_NOT_BETWEEN
         );
+
         Some(Self {
             field,
             rule,
@@ -691,6 +694,7 @@ impl PivotDefinition {
             calculated,
             value_sorts,
         } = self;
+
         *rows == other.rows
             && *columns == other.columns
             && *values == other.values
@@ -721,6 +725,7 @@ impl PivotDefinition {
                 *field = *field - GROUP_FIELD_BASE + width;
             }
         };
+
         let mut definition = self.clone();
         definition.rows.iter_mut().for_each(&renumber);
         definition.columns.iter_mut().for_each(&renumber);
@@ -730,31 +735,40 @@ impl PivotDefinition {
                 None => renumber(&mut value.field),
             }
         }
+
         for filter in &mut definition.filters {
             renumber(&mut filter.field);
         }
+
         for filter in &mut definition.date_filters {
             renumber(&mut filter.field);
         }
+
         for filter in &mut definition.label_filters {
             renumber(&mut filter.field);
         }
+
         for filter in &mut definition.value_filters {
             renumber(&mut filter.field);
         }
+
         let options = &mut definition.options;
         for (field, _) in &mut options.field_names {
             renumber(field);
         }
+
         for name in &mut options.item_names {
             renumber(&mut name.field);
         }
+
         for collapsed in &mut options.collapsed {
             renumber(&mut collapsed.field);
         }
+
         for order in &mut options.item_orders {
             renumber(&mut order.field);
         }
+
         definition
     }
 
@@ -886,6 +900,7 @@ impl Axis {
             self.groups[group as usize].rows += 1;
             parent = group;
         }
+
         (parent, changed)
     }
 
@@ -1477,16 +1492,19 @@ impl AxisOrder<'_> {
             };
             return compare_by_value(value(left), value(right), descending).then(labels);
         }
+
         let manual = self
             .fields
             .get(level)
             .and_then(|field| self.manual.iter().find(|order| order.field == *field));
+
         if let Some(order) = manual {
             let rank = order
                 .rank(&left_group.label)
                 .cmp(&order.rank(&right_group.label));
             return rank.then(labels);
         }
+
         if self.descending.get(level).copied().unwrap_or(false) {
             labels.reverse()
         } else {
@@ -1587,9 +1605,11 @@ fn field_type(source: &impl PivotSource, field: usize) -> (u8, u8) {
         }
         seen = kind;
     }
+
     if seen != FIELD_NUMBER {
         return (seen, 0);
     }
+
     let parts = automatic_date_parts(smallest, largest);
     let bits = parts.iter().fold(0, |bits, part| bits | 1 << part.code());
     (seen, bits)
@@ -1685,10 +1705,12 @@ impl ValuePlan {
                 )
             })
             .collect();
+
         let mut resolve = |name: &str| {
             (0..headers.len())
                 .find(|&field| same_name(&field_name_ref(&headers[field], field), name))
         };
+
         let formulas = definition
             .calculated
             .iter()
@@ -1702,6 +1724,7 @@ impl ValuePlan {
                 Some(ParsedField { formula, sums })
             })
             .collect();
+
         Self {
             values,
             aggregated,
@@ -1760,6 +1783,7 @@ impl ShownAncestors {
                 groups.push(group);
             }
         }
+
         let leaf_ids = axis
             .groups
             .iter()
@@ -1772,6 +1796,7 @@ impl ShownAncestors {
                 }
             })
             .collect();
+
         Self { groups, leaf_ids }
     }
 }
@@ -1937,6 +1962,7 @@ fn contribution(
             Ok(None) => (CONTRIBUTION_BLANK, 0),
             Err(error) => (CONTRIBUTION_ERROR, error.slot() as u64),
         },
+
         Value::Text(text) => (
             CONTRIBUTION_TEXT,
             if aggregation == Aggregation::DistinctCount {
@@ -2094,6 +2120,7 @@ impl PivotCache {
         let columns = ShownAncestors::new(&self.col_axis, col_depth, |group| {
             layout.shows_group(false, group)
         });
+
         // A depth pair without a shown cell has nothing to visit. Otherwise both id lists hold
         // groups the output shows, so the cell index stays under the output cell bound and fits in
         // `u32`.
@@ -2101,6 +2128,7 @@ impl PivotCache {
         if rows.groups.is_empty() || width == 0 {
             return;
         }
+
         let mut scratch = CellScratch::new(rows.groups.len() * width, self.row_leaf.len());
         for (row, cell) in scratch.cell_of_row.iter_mut().enumerate() {
             let (row_leaf, col_leaf) = (self.row_leaf[row], self.col_leaf[row]);
@@ -2116,6 +2144,7 @@ impl PivotCache {
                 scratch.starts[*cell as usize + 1] += 1;
             }
         }
+
         self.visit_cells(layout, &mut scratch, [rows, &columns], evaluate);
     }
 
@@ -2182,10 +2211,12 @@ impl PivotCache {
         {
             return Err(FormulaError::Ref);
         }
+
         let mut bound = definition.groups.clone();
         for group in &mut bound {
             group.bind(source);
         }
+
         let groups: Rc<[FieldGroup]> = bound.into();
         let resolved = definition.with_grouped_fields(source.width());
         // A pivot without grouped fields reads its source directly: the wrapper's field check costs
@@ -2193,6 +2224,7 @@ impl PivotCache {
         if groups.is_empty() {
             return Self::build_filtered(&resolved, source, groups);
         }
+
         Self::build_filtered(
             &resolved,
             &GroupedSource::new(source, &groups),
@@ -2468,6 +2500,7 @@ impl PivotCache {
                 self.partials[from + index] = partial;
             }
         }
+
         created
     }
 
@@ -2562,6 +2595,7 @@ impl PivotCache {
         if self.outputs.iter().all(|value| value.show_as.is_none()) {
             return Vec::new();
         }
+
         let row_axis = self.show_as_axis(true, siblings[0]);
         let col_axis = self.show_as_axis(false, siblings[1]);
         (0..self.outputs.len())

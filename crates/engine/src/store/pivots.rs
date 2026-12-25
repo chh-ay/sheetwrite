@@ -274,6 +274,7 @@ impl Pivot {
             }
             SourceRef::Range { .. } | SourceRef::Invalid => 0,
         };
+
         saved.id.capacity()
             + table
             + saved.definition.retained_bytes()
@@ -380,6 +381,7 @@ fn meets_upstream_source(footprints: &[Footprint], index: usize, range: SpillRan
             }
         }
     }
+
     false
 }
 
@@ -538,6 +540,7 @@ impl CellStore {
         else {
             return Vec::new();
         };
+
         let data = &self.sheets[sheet];
         let mut status = Vec::with_capacity(pivots.len() * STATUS_STRIDE);
         for pivot in pivots {
@@ -568,6 +571,7 @@ impl CellStore {
             };
             status.extend(record);
         }
+
         status
     }
 
@@ -603,9 +607,11 @@ impl CellStore {
         else {
             return output;
         };
+
         let Some((cache, layout)) = self.answers_of(pivot) else {
             return output;
         };
+
         output.layout = [
             layout.rows,
             layout.columns,
@@ -618,6 +624,7 @@ impl CellStore {
         let mut cells: Vec<Value> = (0..layout.rows * layout.columns)
             .map(|offset| cache.cell(layout, offset))
             .collect();
+
         // Measure slots are blank in the cache; their values are computed
         // here, as `update_pivot` computes them for placed output.
         let measures = match &pivot.saved.source {
@@ -626,14 +633,17 @@ impl CellStore {
             }
             SourceRef::Range { .. } | SourceRef::Table(_) | SourceRef::Invalid => Vec::new(),
         };
+
         for MeasureValue { offset, value, .. } in measures {
             if let Some(cell) = cells.get_mut(offset) {
                 *cell = value;
             }
         }
+
         for cell in &cells {
             output.push(cell);
         }
+
         output
     }
 
@@ -671,15 +681,19 @@ impl CellStore {
         if query == QUERY_CELL_PATH {
             return self.pivot_cell_path(sheet, index, first, second);
         }
+
         if query == QUERY_CALCULATED_COLUMN {
             return self.calculated_column_output(first);
         }
+
         if query == QUERY_FIELD_ITEMS {
             return self.pivot_field_items(sheet, index, first, second);
         }
+
         if query == QUERY_AXIS_LINES {
             return self.pivot_axis_lines(sheet, index, first != 0);
         }
+
         let words = if query == QUERY_DETAIL_ROWS {
             self.pivot_detail_rows(sheet, index, first, second)
         } else if query == QUERY_EXPAND_BUTTONS {
@@ -687,10 +701,12 @@ impl CellStore {
         } else {
             Vec::new()
         };
+
         let mut output = PivotOutput::default();
         for word in words {
             output.push(&Value::Number(f64::from(word)));
         }
+
         output
     }
 
@@ -815,14 +831,17 @@ impl PivotOutput {
             Some((false, depth)) => (2, depth as usize),
             None => (0, 0),
         };
+
         let row_items = path
             .row_group
             .map(|group| cache.group_items(true, group))
             .unwrap_or_default();
+
         let col_items = path
             .col_group
             .map(|group| cache.group_items(false, group))
             .unwrap_or_default();
+
         let info = [
             path.area as usize,
             index(path.slot),
@@ -839,6 +858,7 @@ impl PivotOutput {
         {
             self.push(&Value::Number(word as f64));
         }
+
         for (_, key) in items {
             self.push(key);
         }
@@ -927,6 +947,7 @@ impl CellStore {
                     names: None,
                 })
             }
+
             SourceRef::Table(id) => {
                 let table = self.table_by_id(id).ok_or(FormulaError::Ref)?;
                 Ok(PivotSourceArea {
@@ -1061,6 +1082,7 @@ impl CellStore {
             })
             .map(|(key, _)| key)
             .collect();
+
         for key in readers {
             let sheet = key.sheet;
             self.sheets[sheet].formulas.mark_cell_dirty(key.local());
@@ -1226,6 +1248,7 @@ impl CellStore {
         let Some(cache) = pivot.cache.as_ref() else {
             return self.show_pivot_error(owner, pivot, FormulaError::Ref, None);
         };
+
         let LaidOutPivot { layout, measures } = laid_out;
         let OutputPlacement { changed, placed } =
             self.place_pivot_output(owner, range, |offset| cache.cell(&layout, offset));
@@ -1371,6 +1394,7 @@ impl CellStore {
                 changed.push(cell);
             }
         }
+
         self.mark_pivot_cells_dirty(owner, changed)
     }
 
@@ -1452,9 +1476,11 @@ impl CellStore {
                 })
             })
             .ok_or(FormulaError::Ref)?;
+
         let (Some((cache, layout)), Some(attempt)) = (self.answers_of(pivot), pivot.attempt) else {
             return Err(FormulaError::Ref);
         };
+
         let measure_value = |offset: usize| {
             settled_cell_value(
                 &self.sheets[sheet],
@@ -1464,6 +1490,7 @@ impl CellStore {
                 &self.formula_slots,
             )
         };
+
         cache.data_value(layout, data_field, items, &measure_value)
     }
 
@@ -1498,6 +1525,7 @@ fn update_cache(
     let item_rows = (cache.source_rows())
         .checked_sub(base_rows)
         .ok_or(MustRebuild)?;
+
     let follows = match source.model.as_mut() {
         Some(model) => {
             model.keep_item_rows(item_rows);
@@ -1506,6 +1534,7 @@ fn update_cache(
         None if item_rows == 0 => true,
         None => return Err(MustRebuild),
     };
+
     let &mut Pending {
         refilter: filters_changed,
         headers: headers_changed,
@@ -1518,15 +1547,18 @@ fn update_cache(
         headers_changed,
         rows,
     };
+
     let updated = cache.update(change, source)?;
     let regrouped = updated.changes.regrouped() || filters_changed || headers_changed;
     let Some(model) = source.model.as_mut().filter(|_| regrouped || !follows) else {
         return Ok(updated);
     };
+
     model.list_items(definition);
     if model.item_rows() != item_rows {
         return Err(MustRebuild);
     }
+
     // The pending rows are done: their buffer lists the combinations.
     rows.clear();
     rows.extend((base_rows..base_rows + item_rows).map(u32_from_usize));
@@ -1536,6 +1568,7 @@ fn update_cache(
         headers_changed: false,
         rows,
     };
+
     let listed = updated.cache.update(change, source)?;
     Ok(UpdatedCache {
         cache: listed.cache,
@@ -1600,9 +1633,11 @@ fn capture_source(
     let Some(data) = sheets.get(rect.sheet.index()) else {
         return;
     };
+
     if pending.rebuild {
         return;
     }
+
     if capture_dirty {
         match data.formulas.dirty_seeds() {
             DirtySeeds::All => {
@@ -1621,12 +1656,14 @@ fn capture_source(
             }
         }
     }
+
     // Formula results stored in the pass are not dirty seeds.
     for key in affected.into_iter().flat_map(|work| work.keys(slots)) {
         if key.sheet == rect.sheet {
             rect.touch(key.local(), pending);
         }
     }
+
     // Rebuilding reads each row once; updating more rows than the source
     // holds would cost more.
     if pending.rows.len() > rect.rows as usize {

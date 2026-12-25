@@ -168,6 +168,7 @@ impl OutputOptions {
             repeat_labels: false,
             blank_after: false,
         };
+
         Self {
             row_levels: vec![level; rows],
             column_levels: vec![level; columns],
@@ -189,6 +190,7 @@ impl OutputOptions {
 
     pub(crate) fn retained_bytes(&self) -> usize {
         let text = |text: &Option<String>| text.as_ref().map_or(0, String::capacity);
+
         (self.row_levels.capacity() + self.column_levels.capacity()) * size_of::<LevelOptions>()
             + [
                 &self.empty_text,
@@ -386,6 +388,7 @@ impl AxisWalk<'_> {
         let field_below = self.levels[level + 1..]
             .iter()
             .any(|inner| matches!(inner, Level::Field(_)));
+
         let at = u16_from_usize(level);
         if last || self.collapses(group, level) {
             self.push(group, slot, at, LineKind::Item);
@@ -411,6 +414,7 @@ impl AxisWalk<'_> {
                 self.push_totals(group, slot, at, above_values);
             }
         }
+
         if options.blank_after && field_below {
             self.push(group, slot, at, LineKind::Blank);
         }
@@ -744,6 +748,7 @@ fn output_shape(
             page_rows + body_header_rows,
         )
     };
+
     let (rows, columns) = output_size(page_rows, body_rows, body_cols)?;
     Ok(OutputShape {
         rows,
@@ -918,6 +923,7 @@ impl PivotCache {
                 definition.column_totals,
             )
         };
+
         // Columns lay out in tabular form, subtotals after their items.
         let column_options: Vec<LevelOptions>;
         let level_options = if on_rows {
@@ -935,6 +941,7 @@ impl PivotCache {
                 .collect();
             &column_options
         };
+
         let collapsed = fields
             .iter()
             .map(|&field| {
@@ -944,6 +951,7 @@ impl PivotCache {
                     .find(|collapsed| collapsed.field == field)
             })
             .collect();
+
         AxisWalk {
             axis,
             levels,
