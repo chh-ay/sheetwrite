@@ -208,7 +208,8 @@ const fn locks_of(object_type: ObjectType) -> LocksOfObject {
         | ObjectType::ValidationRule
         | ObjectType::ConditionalFormat => LocksOfObject::ItsCells,
         ObjectType::ProtectedRange => LocksOfObject::ItsPermission,
-        ObjectType::Note => LocksOfObject::None,
+        // A linked workbook is on no sheet, and what its values change is calculated.
+        ObjectType::Note | ObjectType::LinkedWorkbook => LocksOfObject::None,
         ObjectType::SpillHolder
         | ObjectType::Table
         | ObjectType::DefinedName
@@ -226,7 +227,6 @@ const fn locks_of(object_type: ObjectType) -> LocksOfObject {
         | ObjectType::Hierarchy
         | ObjectType::StoredTable
         | ObjectType::SavedQuery
-        | ObjectType::LinkedWorkbook
         | ObjectType::Pivot => LocksOfObject::Unknown,
     }
 }

@@ -12,7 +12,7 @@ use sheetwrite_document::{
 
 use super::made_changes::no_memory;
 use super::undo_record::cell_at;
-use crate::calc::invalidate_sheet_refs;
+use crate::calc::{invalidate_sheet_refs, NameId};
 use crate::convert::usize_from_u32;
 use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
@@ -85,7 +85,7 @@ impl CellStore {
         clippy::map_err_ignore,
         reason = "it is too large to hold, nothing else"
     )]
-    fn cells_for(&self, sheet_id: &SheetId) -> Result<SheetData, ChangeRefusal> {
+    pub(super) fn cells_for(&self, sheet_id: &SheetId) -> Result<SheetData, ChangeRefusal> {
         let before = self.tabs.place_before_removal(sheet_id);
         let (n_cols, row_count) = before.map_or((NEW_SHEET_COLUMNS, NEW_SHEET_ROWS), |sheet| {
             (sheet.n_cols, sheet.row_count)
@@ -119,17 +119,20 @@ impl CellStore {
     }
 
     /// The sheet gets the handle again that it had before it was removed.
-    fn put_sheet_in(&mut self, tab: &Tab, cells: SheetData) {
-        let earlier = self.tabs.place_before_removal(&tab.sheet_id);
-        let sheet = if let Some(place) = earlier.map(|before| before.sheet) {
+    pub(super) fn place_for(&mut self, sheet_id: &SheetId, cells: SheetData) -> SheetHandle {
+        let earlier = self.tabs.place_before_removal(sheet_id);
+        if let Some(place) = earlier.map(|before| before.sheet) {
             self.sheets[place] = cells;
             self.tabs.bring_back(place);
             place
         } else {
             self.sheets.push(cells);
             self.tabs.add()
-        };
+        }
+    }
 
+    fn put_sheet_in(&mut self, tab: &Tab, cells: SheetData) {
+        let sheet = self.place_for(&tab.sheet_id, cells);
         let (name, key) = (tab.name.as_str(), tab.name.key().to_owned());
         self.tabs.rename(sheet, tab.sheet_id.clone(), name, key);
         self.bind_pending_sheet_formulas(name);
@@ -153,10 +156,7 @@ impl CellStore {
         };
         self.tabs.keep_place_of(sheet_id.clone(), place);
 
-        if !taken.names.is_empty() {
-            self.rebind_name_users(&taken.names);
-            self.mark_all_formulas_dirty();
-        }
+        self.names_changed(&taken.names);
         self.strings.request_collection();
     }
 
@@ -174,8 +174,16 @@ impl CellStore {
         self.tabs.forget_kept_sheets();
     }
 
-    fn bind_names_to_sheet(&mut self, name: &str) {
+    pub(super) fn bind_names_to_sheet(&mut self, name: &str) {
         if self.bind_names_awaiting_sheet(name) {
+            self.mark_all_formulas_dirty();
+        }
+    }
+
+    /// Without calculating.
+    pub(in crate::store) fn names_changed(&mut self, names: &[NameId]) {
+        if !names.is_empty() {
+            self.rebind_name_users(names);
             self.mark_all_formulas_dirty();
         }
     }
@@ -261,7 +269,7 @@ impl CellStore {
         Ok(all)
     }
 
-    fn as_they_are(
+    pub(super) fn as_they_are(
         &self,
         sheet: SheetHandle,
         places: &[CellPos],

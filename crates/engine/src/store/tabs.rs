@@ -13,8 +13,8 @@ use std::borrow::Cow;
 #[derive(Default)]
 pub(crate) struct Tabs {
     names: Vec<String>,
-    /// `None` for a sheet that has no name yet, is gone or belongs to a linked
-    /// workbook.
+    /// `None` for a sheet that has no name yet, is gone, or belongs to a linked workbook that
+    /// isn't in the document.
     ids: Vec<Option<SheetId>>,
     alive: Vec<bool>,
     /// 3-D references span the tabs in this order. `None` means ascending handle order: the list
@@ -126,12 +126,19 @@ impl Tabs {
     }
 
     /// The new sheet becomes one of a linked workbook, which is not a tab, so it leaves the order.
-    pub(super) fn link(&mut self, sheet: SheetHandle, name: String, name_key: String) {
+    pub(super) fn link(
+        &mut self,
+        sheet: SheetHandle,
+        sheet_id: Option<SheetId>,
+        name: String,
+        name_key: String,
+    ) {
         let mut order = self.order().into_owned();
         order.retain(|&tab| tab != sheet);
         self.order = Some(Box::new(order));
         self.by_name.insert(name_key, sheet);
         self.names[sheet] = name;
+        self.ids[sheet] = sheet_id;
     }
 
     /// Returns the id it had.

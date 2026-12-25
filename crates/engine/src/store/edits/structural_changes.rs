@@ -16,6 +16,7 @@ use sheetwrite_document::{
     SheetArea, SheetId,
 };
 
+use super::linked_sheets::changes_linked_workbooks;
 use super::made_changes::no_memory;
 use super::undo_record::cell_at;
 use crate::cell_area::area_between;
@@ -44,8 +45,10 @@ pub(super) const fn moves_cells(change: &Change) -> bool {
     is_structural(change) && !matches!(change, Change::Document(_))
 }
 
-pub(super) const fn changes_tabs(change: &Change) -> bool {
-    matches!(change, Change::Document(changes) if !changes.tabs.is_empty())
+/// Whether sheets come, go or get another name, tabs or those of linked workbooks.
+pub(super) fn changes_sheets(change: &Change) -> bool {
+    matches!(change, Change::Document(changes)
+        if !changes.tabs.is_empty() || changes_linked_workbooks(changes))
 }
 
 const fn is_cut(change: &Change) -> bool {
@@ -224,7 +227,11 @@ impl CellStore {
         let undo = self
             .change_document(changes.clone(), made_by)
             .map_err(ChangeRefusal::Document)?;
-        Ok(vec![Change::Document(undo)])
+        let lost = self.follow_linked_workbooks(&undo)?;
+
+        let mut all = vec![Change::Document(undo)];
+        all.extend(lost);
+        Ok(all)
     }
 
     fn make_line_shift(

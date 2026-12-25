@@ -11,16 +11,34 @@ use crate::formula_tokens::{lex_tolerant, Spanned};
 /// changes.
 pub(crate) fn renamed_workbooks(
     source: &str,
-    mut renamed: impl FnMut(&str) -> Option<String>,
+    renamed: impl FnMut(&str) -> Option<String>,
 ) -> Option<String> {
     if !source.contains('[') {
         return None;
     }
 
+    respelled(source, linked_sheet, renamed)
+}
+
+/// As [`renamed_workbooks`], for a formula as people write it: with the path of the workbook, or
+/// without brackets before a name (`Budget.xlsx!Total`). `renamed` is also asked about the sheets
+/// of this workbook, which look the same.
+pub(crate) fn renamed_shown_workbooks(
+    source: &str,
+    renamed: impl FnMut(&str) -> Option<String>,
+) -> Option<String> {
+    respelled(source, shown_workbook, renamed)
+}
+
+fn respelled(
+    source: &str,
+    find: impl for<'a> Fn(&'a [Spanned<'_>], usize) -> Option<LinkedSheet<'a>>,
+    mut renamed: impl FnMut(&str) -> Option<String>,
+) -> Option<String> {
     let tokens = lex_tolerant(source);
     let changes: Vec<_> = (0..tokens.len())
         .filter_map(|index| {
-            let linked = linked_sheet(&tokens, index)?;
+            let linked = find(&tokens, index)?;
             let workbook = renamed(linked.workbook)?;
             Some((linked.start, linked.end, spell(&workbook, linked.sheet)))
         })
@@ -54,6 +72,34 @@ struct LinkedSheet<'a> {
     end: usize,
     workbook: &'a str,
     sheet: &'a str,
+}
+
+fn shown_workbook<'a>(tokens: &'a [Spanned<'_>], index: usize) -> Option<LinkedSheet<'a>> {
+    if let Some(as_in_files) = linked_sheet(tokens, index) {
+        return Some(as_in_files);
+    }
+
+    let tok_at = |at: usize| tokens.get(at).and_then(|next| next.tok.as_ref().ok());
+    let (Some(Tok::Ident(name, _)), Some(Tok::Bang)) = (tok_at(index), tok_at(index + 1)) else {
+        return None;
+    };
+    let is_sheet_of_workbook = index
+        .checked_sub(1)
+        .is_some_and(|before| matches!(tok_at(before), Some(Tok::Structured(_))));
+    if is_sheet_of_workbook {
+        return None;
+    }
+
+    let (workbook, sheet) = match name.rfind('[') {
+        Some(start) => name[start + 1..].split_once(']')?,
+        None => (name.rsplit(['/', '\\']).next()?, ""),
+    };
+    Some(LinkedSheet {
+        start: tokens[index].start,
+        end: tokens[index].end,
+        workbook,
+        sheet,
+    })
 }
 
 fn linked_sheet<'a>(tokens: &'a [Spanned<'_>], index: usize) -> Option<LinkedSheet<'a>> {

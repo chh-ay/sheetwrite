@@ -6,6 +6,9 @@ mod cells_before;
 mod cells_to_send;
 pub(crate) mod changes_in_steps;
 mod held_cells;
+mod linked_sheets;
+#[cfg(test)]
+mod linked_tests;
 pub(crate) mod made_changes;
 pub(crate) mod open_workbook;
 pub(super) mod room;

@@ -11,7 +11,7 @@ use sheetwrite_document::{
 use super::carried_along::CarriedAlong;
 use super::made_changes::MadeChanges;
 use super::room::UnsavedLimit;
-use super::structural_changes::{changes_tabs, is_structural, make_next, moves_cells};
+use super::structural_changes::{changes_sheets, is_structural, make_next, moves_cells};
 use crate::eval::{RandomSource, SpillHolderChange};
 use crate::formula_slots::{ChangedFormulas, FormulaId};
 use crate::graph::{DirtyRect, DirtyState};
@@ -176,7 +176,7 @@ impl ChangesInSteps<'_> {
         }
         let moved = part.first().filter(|change| is_structural(change));
         let carried = moved
-            .filter(|change| moves_cells(change) || changes_tabs(change))
+            .filter(|change| moves_cells(change) || changes_sheets(change))
             .map(|_| CarriedAlong::of(self.store));
 
         self.store.formula_slots.begin_saving(std::iter::empty());
@@ -203,6 +203,7 @@ impl ChangesInSteps<'_> {
     }
 
     fn write_all(&mut self, changes: &[Change]) -> Result<Vec<Change>, ChangeRefusal> {
+        self.store.make_room_in_linked_sheets(changes)?;
         let checked = self.store.checked(changes, UnsavedLimit::OfWholeEdit)?;
         let undo = self.store.changes_back(&checked)?;
         self.store.note_results_of(&checked);

@@ -23,7 +23,7 @@ mod prefixes;
 mod table_references;
 mod trim_refs;
 
-pub(crate) use linked_workbooks::renamed_workbooks;
+pub(crate) use linked_workbooks::{renamed_shown_workbooks, renamed_workbooks};
 
 use name_uses::{NameUses, OtherNames};
 use old_style_reading::LegacyReading;

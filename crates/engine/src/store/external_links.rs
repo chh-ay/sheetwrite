@@ -21,7 +21,8 @@ impl CellStore {
         }
 
         let handle = self.try_add_sheet(n_cols, row_count)?;
-        self.tabs.link(handle, name.clone(), sheet_name_key(&name));
+        self.tabs
+            .link(handle, None, name.clone(), sheet_name_key(&name));
         let affected = self.bind_pending_sheet_formulas(&name);
         if self.bind_names_awaiting_sheet(&name) {
             self.recompute_all_sheets();
@@ -41,15 +42,17 @@ impl CellStore {
         // Unlink first, so removing the sheet leaves no reference to turn
         // into #REF! text.
         self.unlink_sheets(&[handle]);
-        self.remove_sheet(handle.raw())
+        let is_removed = self.remove_sheet(handle.raw());
+        self.recompute_all_sheets();
+
+        is_removed
     }
 }
 
 impl CellStore {
     /// Formulas and names that read these sheets keep their text and wait for them, in one walk
-    /// for all sheets.
-    fn unlink_sheets(&mut self, gone: &[SheetHandle]) {
-        let mut affected = Vec::new();
+    /// for all sheets. They are calculated later.
+    pub(super) fn unlink_sheets(&mut self, gone: &[SheetHandle]) {
         for (formula_sheet, data) in SheetHandle::enumerate(self.sheets.iter_mut()) {
             if !self.tabs.is_live(formula_sheet) {
                 continue;
@@ -63,20 +66,12 @@ impl CellStore {
                 });
             if changed {
                 data.formulas.mark_all_dirty();
-                affected.push(formula_sheet);
             }
         }
 
-        if !affected.is_empty() {
-            self.graph.invalidate();
-        }
+        self.graph.invalidate();
 
         let changed_names = self.unlink_names(gone);
-        if !changed_names.is_empty() {
-            self.rebind_name_users(&changed_names);
-            self.recompute_all_sheets();
-        } else if !affected.is_empty() {
-            self.recompute_with_volatile_sheets(affected);
-        }
+        self.names_changed(&changed_names);
     }
 }
