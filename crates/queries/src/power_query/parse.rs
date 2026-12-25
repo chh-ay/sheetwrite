@@ -10,8 +10,8 @@
 use std::ops::Range;
 
 use super::syntax::{Expr, Junction, Kind};
-use crate::convert::f64_from_u64;
 use crate::plan::{CompareOp, MAX_PREDICATE_DEPTH};
+use sheetwrite_base::number_conversion::f64_from_u64;
 
 /// Keeps hostile text from exhausting the stack. An exported condition takes two levels per
 /// nesting; the rest is for the `let`, the call and `each` around it.
