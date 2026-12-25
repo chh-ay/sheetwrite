@@ -682,18 +682,20 @@ impl OpenCall<'_, '_, '_> {
         value
     }
 
-    /// REDUCE keeps an array, and an array's error ends it.
+    /// REDUCE keeps an array. A step's error is what the next step gets, which can recover.
     fn accumulated(&mut self, arguments: [Slot; 2]) -> Result<Slot, FormulaError> {
         let is_array = self.begin(arguments)?;
         let body = &self.callee.definition.body;
         let result = if is_array {
-            let array = self.context.body_matrix(body);
-            array.map(|matrix| Slot::array(matrix, None))
+            match self.context.body_matrix(body) {
+                Ok(matrix) => Slot::array(matrix, None),
+                Err(error) => Slot::element(Value::Error(error), None),
+            }
         } else {
-            Ok(Slot::element(self.context.body_scalar(body), None))
+            Slot::element(self.context.body_scalar(body), None)
         };
         self.clear_arguments();
-        result
+        Ok(result)
     }
 }
 
@@ -1553,6 +1555,16 @@ mod tests {
             // The accumulator starts as one value and becomes an array.
             ("=ROWS(REDUCE(0,A1:C2,LAMBDA(a,b,VSTACK(a,b))))", 7.0),
             ("=REDUCE(0,A1:A4,LAMBDA(a,b,a+b))", 5.0),
+            // The LET binds an array or an empty cell and ends in one value.
+            ("=SUM(MAP(A1:A2,LAMBDA(a,LET(r,A1:C2,SUM(r)+a))))", 47.0),
+            ("=SUM(MAP(A1:A4,LAMBDA(a,LET(unused,a,7))))", 28.0),
+            ("=ROWS(VSTACK(LET(r,A1:C2,SUM(r)),1))", 2.0),
+            // Recorded: an argument that is only an error makes the whole VSTACK that error.
+            ("=IFNA(ROWS(VSTACK(LET(r,A1:C2,NA()),1)),9)", 9.0),
+            (
+                "=REDUCE(0,A1:C1,LAMBDA(s,a,LET(r,A1:C2,IF(a=2,NA(),IFERROR(s,0)+SUM(r)))))",
+                21.0,
+            ),
         ];
         for (formula, expected) in cases {
             assert_eq!(number(formula), expected, "{formula}");
