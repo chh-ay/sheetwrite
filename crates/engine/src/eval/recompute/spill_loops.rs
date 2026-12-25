@@ -479,13 +479,22 @@ impl CellStore {
     }
 
     /// Opens the settled loops of `chain`, whose formulas take turns with a spill, and
-    /// has all of them stay one loop from now on. Returns them.
+    /// has all of them stay one loop from now on. Returns them. Spills that still take
+    /// turns after their loop was settled are a loop on their own.
     pub(super) fn join_turns(
         &mut self,
         mut chain: Vec<FormulaId>,
         affected: &mut FormulaWork,
         results: &mut FormulaResults,
     ) -> Vec<FormulaId> {
+        let spill_pass = results.spill_pass();
+        let is_settled_spill = |&id: &FormulaId| {
+            spill_pass.spills.ids.contains(id)
+                && spill_pass.loops.are_settled_together(id, chain[0])
+        };
+        if chain.iter().all(is_settled_spill) {
+            return chain;
+        }
         for at in 0..chain.len() {
             if let Some(known) = self.circular.take_spill_loop_of(chain[at]) {
                 self.run_loop_again(&known.formulas, affected, results);
