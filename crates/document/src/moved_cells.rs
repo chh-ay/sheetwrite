@@ -20,12 +20,10 @@ use crate::sheet_cell::SheetCell;
 use crate::sorted_rows::{RowPlaces, SortedRows};
 use crate::tabs::Tabs;
 
-/// What moving cells makes of an object. An object that is on no cells and
-/// points to none stays as it is.
+/// What moving cells makes of an object.
 pub(crate) trait FollowsCells: Clone {
-    fn after_move(&self, _scope: &ObjectScope, _moved: &MovedCells<'_>) -> AfterMove<Self> {
-        AfterMove::Same
-    }
+    /// Not asked for an object with formulas, see [`Self::with_formulas`].
+    fn after_move(&self, scope: &ObjectScope, moved: &MovedCells<'_>) -> AfterMove<Self>;
 
     /// What is left of an object when a sheet that it points to isn't among
     /// `tabs`. Its own sheet is.

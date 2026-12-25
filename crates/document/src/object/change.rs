@@ -229,6 +229,18 @@ impl ObjectChanges {
         after
     }
 
+    /// The types of the objects that change, each once.
+    pub(crate) fn object_types(&self) -> Vec<ObjectType> {
+        let mut object_types = Vec::new();
+        for of_one_list in self.0.chunk_by(|(one, _), (next, _)| {
+            one.object_type == next.object_type && one.scope == next.scope
+        }) {
+            let object_type = of_one_list.first().map(|(key, _)| key.object_type);
+            object_types.extend(object_type.filter(|known| !object_types.contains(known)));
+        }
+        object_types
+    }
+
     /// The scopes in which objects of this type change, each once.
     pub(crate) fn scopes(&self, object_type: ObjectType) -> Vec<&ObjectScope> {
         let keys = self.0.iter().map(|(key, _)| key);

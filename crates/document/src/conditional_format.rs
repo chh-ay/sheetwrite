@@ -26,8 +26,8 @@ pub use threshold::Threshold;
 
 use crate::areas::Areas;
 use crate::formula::FormulaChange;
-use crate::ids::ObjectId;
-use crate::moved_cells::{FollowsCells, WithoutMissingSheets};
+use crate::ids::{ObjectId, ObjectScope};
+use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
 use crate::record::{record, whole_number};
 use crate::style::Style;
 use crate::tabs::Tabs;
@@ -56,6 +56,11 @@ record! {
 }
 
 impl FollowsCells for ConditionalFormat {
+    /// Never asked: a rule always goes by its formulas, also when it has none.
+    fn after_move(&self, _scope: &ObjectScope, _moved: &MovedCells<'_>) -> AfterMove<Self> {
+        AfterMove::Same
+    }
+
     fn without_missing_sheets(&self, _tabs: &Tabs) -> WithoutMissingSheets<Self> {
         WithoutMissingSheets::Same
     }

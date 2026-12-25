@@ -42,32 +42,46 @@ struct ReadObject {
     named_sheets: Vec<SheetId>,
 }
 
-/// Whether the objects of this type can only be changed by edits of their own
-/// sheet and of those that they name in a formula or a name.
-pub(super) const fn is_found_by_sheet(object_type: ObjectType) -> bool {
-    matches!(
-        object_type,
-        ObjectType::Note
-            | ObjectType::Link
-            | ObjectType::Merge
-            | ObjectType::ProtectedRange
-            | ObjectType::SpillHolder
-            | ObjectType::ValidationRule
-            | ObjectType::ConditionalFormat
-            | ObjectType::Table
-            | ObjectType::DefinedName
-    )
+/// The edits that can change objects of a type when cells move.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ConcernedBy {
+    ItsOwnSheet,
+    /// Also the sheets that it names in a formula or a name.
+    NamedSheets,
+    AnySheet,
 }
 
-/// Whether objects of this type can name a sheet.
-pub(super) const fn can_name_sheets(object_type: ObjectType) -> bool {
-    matches!(
-        object_type,
+pub(super) const fn concerned_by(object_type: ObjectType) -> ConcernedBy {
+    match object_type {
+        ObjectType::Note
+        | ObjectType::Link
+        | ObjectType::Merge
+        | ObjectType::SpillHolder
+        | ObjectType::Table => ConcernedBy::ItsOwnSheet,
         ObjectType::ProtectedRange
-            | ObjectType::ValidationRule
-            | ObjectType::ConditionalFormat
-            | ObjectType::DefinedName
-    )
+        | ObjectType::ValidationRule
+        | ObjectType::ConditionalFormat
+        | ObjectType::DefinedName => ConcernedBy::NamedSheets,
+        ObjectType::NamedView
+        | ObjectType::Picture
+        | ObjectType::SparklineGroup
+        | ObjectType::Chart
+        | ObjectType::Slicer
+        | ObjectType::Timeline
+        | ObjectType::DashboardItem
+        | ObjectType::Relationship
+        | ObjectType::Measure
+        | ObjectType::CalculatedColumn
+        | ObjectType::DateTable
+        | ObjectType::Hierarchy
+        | ObjectType::StoredTable
+        | ObjectType::SavedQuery
+        | ObjectType::Pivot => ConcernedBy::AnySheet,
+    }
+}
+
+const fn can_name_sheets(object_type: ObjectType) -> bool {
+    matches!(concerned_by(object_type), ConcernedBy::NamedSheets)
 }
 
 impl ObjectsByNamedSheet {

@@ -4,38 +4,25 @@ pub(crate) mod shared;
 pub(crate) mod shifted;
 
 use crate::areas::Areas;
-use crate::defined_name::{DefinedName, NameTarget};
+use crate::defined_name::NameTarget;
 use crate::formula::FormulaChange;
 use crate::ids::{ObjectId, ObjectScope};
 use crate::images::ImageId;
-use crate::link::Link;
-use crate::merge::Merge;
 use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
-use crate::note::Note;
-use crate::object_type::ObjectType;
+use crate::object_type::{object_kinds, ObjectType};
 use crate::on_demand_object::{read_family, BoxedOnDemandObject, OnDemandObject};
-use crate::protected_range::ProtectedRange;
 use crate::record::{Fields, ObjectWriter, Record};
-use crate::spill_holder::SpillHolder;
-use crate::table::Table;
 use crate::tabs::Tabs;
 
-/// The types whose code is always there. Each is a `record!` with a field
-/// `id: ObjectId` and implements `FollowsCells`. The others are in
-/// `on_demand_object.rs`. A large type is in a `Box`, because a note takes the
-/// space of the largest variant.
 macro_rules! resident_objects {
-    ($($variant:ident($object:ty)),* $(,)?) => {
+    (
+        resident { $($variant:ident($object:ty) = $name:literal on $($scope:ident)|+),* $(,)? }
+        on_demand { $($later:ident($later_object:ty) = $later_name:literal on $($later_scope:ident)|+),* $(,)? }
+    ) => {
         #[derive(Clone, Debug, PartialEq, Eq)]
         pub enum DocumentObject {
             $($variant($object),)*
             OnDemand(BoxedOnDemandObject),
-        }
-
-        impl ObjectType {
-            pub(crate) const fn is_on_demand(self) -> bool {
-                !matches!(self, $(Self::$variant)|*)
-            }
         }
 
         impl DocumentObject {
@@ -162,15 +149,7 @@ macro_rules! resident_objects {
     };
 }
 
-resident_objects! {
-    Note(Note),
-    Link(Link),
-    Merge(Merge),
-    ProtectedRange(ProtectedRange),
-    SpillHolder(SpillHolder),
-    DefinedName(DefinedName),
-    Table(Box<Table>),
-}
+object_kinds!(resident_objects);
 
 impl From<OnDemandObject> for DocumentObject {
     fn from(object: OnDemandObject) -> Self {

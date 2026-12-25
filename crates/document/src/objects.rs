@@ -15,7 +15,7 @@ use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use by_area::IdsByArea;
 use by_name::IdsByName;
-use by_named_sheet::{can_name_sheets, is_found_by_sheet, ObjectsByNamedSheet};
+use by_named_sheet::{concerned_by, ConcernedBy, ObjectsByNamedSheet};
 
 pub(crate) use by_area::for_each_area;
 pub(crate) use by_name::own_name;
@@ -283,12 +283,13 @@ impl ObjectList {
     fn concerned_by(&self, sheet_ids: &[&SheetId], by_sheet: &ObjectsByNamedSheet) -> Concerned {
         let is_edited =
             matches!(&self.scope, ObjectScope::Sheet(sheet_id) if sheet_ids.contains(&sheet_id));
-        if is_edited || !is_found_by_sheet(self.object_type) {
+        if is_edited {
             return Concerned::All;
         }
-
-        if !can_name_sheets(self.object_type) {
-            return Concerned::At(Vec::new());
+        match concerned_by(self.object_type) {
+            ConcernedBy::AnySheet => return Concerned::All,
+            ConcernedBy::ItsOwnSheet => return Concerned::At(Vec::new()),
+            ConcernedBy::NamedSheets => {}
         }
 
         // Taking back a refused edit doesn't read the formulas first.

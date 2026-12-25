@@ -8,26 +8,13 @@
 use std::fmt;
 
 use crate::areas::Areas;
-use crate::chart::Chart;
-use crate::conditional_format::ConditionalFormat;
-use crate::dashboard_item::DashboardItem;
-use crate::data_model::{
-    CalculatedColumn, DateTable, Hierarchy, Measure, Relationship, StoredTable,
-};
 use crate::formula::FormulaChange;
 use crate::ids::{ObjectId, ObjectScope};
 use crate::images::ImageId;
 use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
-use crate::named_view::NamedView;
-use crate::object_type::ObjectType;
-use crate::picture::Picture;
-use crate::pivot::Pivot;
+use crate::object_type::{object_kinds, ObjectType};
 use crate::record::{Fields, ObjectWriter, Record};
-use crate::saved_query::SavedQuery;
-use crate::slicer::{Slicer, Timeline};
-use crate::sparkline::SparklineGroup;
 use crate::tabs::Tabs;
-use crate::validation_rule::ValidationRule;
 
 /// Not `Debug`: a trait object keeps all its functions, used or not.
 trait OnDemand {
@@ -55,11 +42,11 @@ trait OnDemand {
     fn write_field(&self, writer: &mut ObjectWriter<'_>, name: &str);
 }
 
-/// Each type is a `record!` with a field `id: ObjectId` and implements
-/// `FollowsCells`. A large type is in a `Box` of its own, because every object
-/// here takes the space of the largest variant.
 macro_rules! on_demand_objects {
-    ($($variant:ident($object:ty)),* $(,)?) => {
+    (
+        resident { $($resident:ident($resident_object:ty) = $resident_name:literal on $($resident_scope:ident)|+),* $(,)? }
+        on_demand { $($variant:ident($object:ty) = $later_name:literal on $($later_scope:ident)|+),* $(,)? }
+    ) => {
         #[derive(Clone, Debug, PartialEq, Eq)]
         pub enum OnDemandObject {
             $($variant($object)),*
@@ -184,13 +171,7 @@ macro_rules! on_demand_objects {
         ) -> Option<BoxedOnDemandObject> {
             let object = match object_type {
                 $(ObjectType::$variant => OnDemandObject::$variant(fields.field(name)),)*
-                ObjectType::Note
-                | ObjectType::Link
-                | ObjectType::Merge
-                | ObjectType::ProtectedRange
-                | ObjectType::SpillHolder
-                | ObjectType::DefinedName
-                | ObjectType::Table => return None,
+                $(ObjectType::$resident)|* => return None,
             };
 
             Some(BoxedOnDemandObject::new(object))
@@ -198,25 +179,7 @@ macro_rules! on_demand_objects {
     };
 }
 
-on_demand_objects! {
-    ValidationRule(Box<ValidationRule>),
-    ConditionalFormat(Box<ConditionalFormat>),
-    NamedView(NamedView),
-    Picture(Box<Picture>),
-    SparklineGroup(Box<SparklineGroup>),
-    Chart(Box<Chart>),
-    Slicer(Box<Slicer>),
-    Timeline(Box<Timeline>),
-    DashboardItem(Box<DashboardItem>),
-    Relationship(Relationship),
-    Measure(Measure),
-    CalculatedColumn(CalculatedColumn),
-    DateTable(DateTable),
-    Hierarchy(Hierarchy),
-    StoredTable(StoredTable),
-    SavedQuery(Box<SavedQuery>),
-    Pivot(Box<Pivot>),
-}
+object_kinds!(on_demand_objects);
 
 pub struct BoxedOnDemandObject(Box<dyn OnDemand>);
 

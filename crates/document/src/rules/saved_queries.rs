@@ -12,13 +12,6 @@ use crate::saved_query::SavedQuery;
 const COUNT_MAX: usize = 1_024;
 
 pub(super) fn check(objects: &Objects, previous: &ObjectChanges) -> Result<(), ObjectRefusal> {
-    let is_concerned = previous
-        .iter()
-        .any(|(key, _)| key.object_type == ObjectType::SavedQuery);
-    if !is_concerned {
-        return Ok(());
-    }
-
     if objects.count(&ObjectScope::Workbook, ObjectType::SavedQuery) > COUNT_MAX {
         return Err(ObjectRefusal::TooMany(ObjectType::SavedQuery));
     }
