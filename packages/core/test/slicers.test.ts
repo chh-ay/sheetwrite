@@ -280,3 +280,18 @@ describe("a worksheet slicer's buttons", () => {
     expect(filters_of(grid)[0]).toEqual([[], []]);
   });
 });
+
+it("takes the keyboard on a click, and keeps it when the new level draws the timeline again", async () => {
+  const grid = mount([DATE_TIMELINE]);
+  const level = () => document.querySelector<HTMLElement>('[aria-label="Time Level"]');
+  await until(() => level() !== null);
+
+  level()?.click();
+  for (const key of ["ArrowUp", "Enter"])
+    document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+
+  expect(grid.getSlicers("report")[0]).toMatchObject({ level: "quarters" });
+  await until(() => document.querySelector(".sheetwrite-timeline-period")?.textContent === "Q1");
+  expect(document.activeElement).toBe(level());
+  expect(level()?.textContent).toBe("QUARTERS");
+});
