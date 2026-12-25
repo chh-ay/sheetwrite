@@ -1,10 +1,7 @@
-//! Arguments that Excel reads as a whole number when a calculation leaves them
-//! a hair below it, such as the 2.9999999999999996 of `LEFT(A1,0.3/0.1)`.
-//!
-//! Positions, sizes and codes of about sixty arguments are read this way
-//! (Excel 16.0.20625, every number argument of every function tried beside a
-//! whole number). The others cut the fraction off, however small the gap: the
-//! numbers of `MID`, `REPT`, `CHOOSE`, `OFFSET`, `ROUNDDOWN` and `EDATE` do.
+//! Arguments that Excel reads as a whole number when a calculation leaves them a hair below it,
+//! such as the 2.9999999999999996 of `LEFT(A1,0.3/0.1)`. About sixty arguments are read this way
+//! (Excel 16.0.20625); the numbers of `MID`, `REPT`, `CHOOSE`, `OFFSET`, `ROUNDDOWN` and `EDATE`,
+//! among others, are cut off however small the gap.
 
 use super::functions::{number_arg_inline, FuncAccumulator};
 use super::lookup::integer_arg;
@@ -14,7 +11,6 @@ use crate::types::{FormulaError, Value};
 
 /// How far below a whole number Excel still takes a number as that one.
 const SHORT_OF_WHOLE: f64 = 1.0 / 4_194_304.0;
-/// The same for zero.
 const SHORT_OF_ZERO: f64 = 1.0 / 8_388_608.0;
 
 /// `number` rounded down, so -0.5 is -1, but a sum such as 2.9999999 is 3.
@@ -43,7 +39,6 @@ pub(super) fn almost_whole_places(number: f64) -> f64 {
     }
 }
 
-/// A position, a size or a code, read by [`almost_whole`].
 pub(super) fn position_from(value: &Value) -> Result<i32, FormulaError> {
     integer_arg(&Value::Number(almost_whole(number_from_value(value)?)))
 }

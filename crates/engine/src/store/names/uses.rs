@@ -1,25 +1,17 @@
-//! How formulas use defined names: the tree walks that find which formulas a
-//! name change touches, which names a formula reads, and whether a name's
-//! formula is one reference or reads differently from each cell.
-
 use super::*;
 
-/// What a change of names does to a formula that may use them.
 pub(super) enum ChangeEffect {
     None,
-    /// It reads a changed name through its id: its reads and flags change.
+    /// The formula reads a changed name through its id: its reads and flags change.
     Read,
-    /// Its tree binds differently: it calls a changed name or holds one
-    /// unbound; it reads one that is a table's now; or it reads one and has a
-    /// LET, whose tree is resolved in place.
+    /// The formula calls a changed name or holds one unbound, reads one that is a table's now, or
+    /// reads one and has a LET, whose tree is resolved in place.
     Bound,
 }
 
-/// The formulas of a sheet whose tree uses a defined name. A name change
-/// scans every formula for them and usually finds few, so the scan has a
-/// loop of its own, out of line; the `_family` suffix keeps wasm-opt from
-/// inlining it back. Under JavaScriptCore, a list makes the scan of the
-/// `name-define-unused` benchmark about 7% faster than a callback per user.
+/// A name change scans every formula and usually finds few, so the scan has a loop of its own, out
+/// of line; the `_family` suffix keeps wasm-opt from inlining it back. Under JavaScriptCore, a list
+/// makes the scan about 7% faster than a callback per user.
 #[inline(never)]
 pub(super) fn name_users_family(formulas: &SheetFormulas, slots: &FormulaStore) -> Vec<FormulaId> {
     formulas
@@ -28,10 +20,8 @@ pub(super) fn name_users_family(formulas: &SheetFormulas, slots: &FormulaStore) 
         .collect()
 }
 
-/// The defined names that changed.
 pub(super) struct ChangedNames<'a> {
     pub(super) ids: &'a FxHashSet<NameId>,
-    /// Those of `ids` that are a table's name now.
     pub(super) tables: &'a FxHashSet<NameId>,
     /// Finds the names a formula holds unbound.
     pub(super) table: &'a NameTable,
@@ -45,7 +35,6 @@ impl ChangedNames<'_> {
     }
 }
 
-/// How `ast` uses the changed names.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "every other node is walked through its children"
@@ -87,7 +76,6 @@ pub(super) fn name_use(
     }
 }
 
-/// Calls `visit` on `ast` and on every node below it.
 pub(super) fn walk(ast: &Ast, visit: &mut NodeVisit<'_>) {
     visit(ast);
     ast.any_child(&mut |child| {
@@ -96,21 +84,19 @@ pub(super) fn walk(ast: &Ast, visit: &mut NodeVisit<'_>) {
     });
 }
 
-/// Whether `ast` uses a defined name or calls a function that may be one.
+/// A call of a function that may be a name counts too.
 pub(super) fn follows_names(ast: &Ast) -> bool {
     matches!(ast, Ast::DefinedName(..) | Ast::UnknownFunc(_))
         || ast.any_child(&mut |child| follows_names(child))
 }
 
-/// Whether `ast` holds a LAMBDA, whose body runs where it is called.
+/// A LAMBDA's body runs where it is called.
 pub(super) fn holds_lambda(ast: &Ast) -> bool {
     matches!(ast, Ast::Lambda(_)) || ast.any_child(&mut |child| holds_lambda(child))
 }
 
-/// A name's formula that is one cell or range reference, read as a range
-/// on `formula_sheet` with its relative axes moved by `shift`: an
-/// unqualified reference reads that sheet. The caller keeps every moved
-/// axis in the sheet.
+/// An unqualified reference reads `formula_sheet`. The caller keeps every axis moved by `shift` in
+/// the sheet.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "every other node is not a single cell or range"
@@ -137,21 +123,17 @@ pub(super) fn reference_target(
     })
 }
 
-/// What [`used_names`] gathers: the names a formula uses, and the LET
-/// variables in scope at the node it walks.
 #[derive(Default)]
 pub(super) struct NameUses<'a> {
-    /// The names that are not bound, as written, in the order the walk meets
-    /// them.
+    /// They are as written, in the order the walk meets them.
     pub(super) names: Vec<Cow<'a, str>>,
     pub(super) bound: Vec<NameId>,
     locals: Vec<&'a str>,
 }
 
 impl<'a> NameUses<'a> {
-    /// Adds `name` unless a LET variable in scope has its spelling: inside
-    /// its LET, a variable reads its own value whatever defined name is
-    /// spelled the same, as in Excel.
+    /// Inside its LET, a variable reads its own value whatever defined name is spelled the same, as
+    /// in Excel.
     fn add(&mut self, name: &'a str) {
         if !self
             .locals
@@ -163,9 +145,8 @@ impl<'a> NameUses<'a> {
     }
 }
 
-/// Adds to `uses` the names that `ast` uses, as a name or as a function it
-/// calls. A name's formula keeps its LET variables as names, so a LET's
-/// variables are in scope from the value after each one to the end of the
+/// Collects the names that `ast` uses as a name or as a function it calls. A name's formula keeps
+/// its LET variables as names, so they are in scope from the value after each one to the end of the
 /// LET, as the binder scopes them.
 #[expect(
     clippy::wildcard_enum_match_arm,
@@ -218,8 +199,7 @@ pub(super) fn used_names<'a>(ast: &'a Ast, uses: &mut NameUses<'a>) {
     }
 }
 
-/// Whether a name's formula reads differently from different cells: it has
-/// a relative row or column, or a table reference, which can name the row
+/// Whether the formula has a relative row or column, or a table reference, which can name the row
 /// of the cell that uses it.
 #[expect(
     clippy::wildcard_enum_match_arm,

@@ -1,5 +1,3 @@
-//! Adds, reads and removes defined names.
-
 use super::{DefinedName, Definition};
 use crate::calc::{parse, parse_name, workbook_name_key, Ast, NameId, NamedRangeRef};
 use crate::convert::u32_from_usize;
@@ -16,7 +14,6 @@ pub struct NameInput<'a> {
     pub target: NameTarget<'a>,
 }
 
-/// What a name stands for.
 #[derive(Clone, Copy, Debug)]
 pub enum NameTarget<'a> {
     /// A formula with its `=`, whose relative references are relative to A1.
@@ -28,32 +25,23 @@ pub enum NameTarget<'a> {
     },
 }
 
-/// Why the workbook can't take a name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NameRefusal {
-    /// Formulas can't use it as a name.
     Spelling,
-    /// A table has the name.
     Table,
-    /// The sheet of its scope or its range isn't there.
     Sheet,
-    /// Its formula doesn't parse or names a sheet that isn't there.
     Formula,
-    /// Its range isn't on the sheet.
     Range,
 }
 
-/// A name that [`CellStore::set_names`] left out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RefusedName {
-    /// Its place among the given names.
     pub index: usize,
     pub reason: NameRefusal,
 }
 
 impl CellStore {
-    /// Sets `names`, then binds the formulas that use them and recalculates
-    /// once. Returns the names it could not set.
+    /// Binds the formulas that use them and recalculates once. Returns the names it could not set.
     pub fn set_names(&mut self, names: &[NameInput<'_>]) -> Vec<RefusedName> {
         let mut set = Vec::with_capacity(names.len());
         let mut refused = Vec::new();
@@ -96,7 +84,6 @@ impl CellStore {
 }
 
 impl CellStore {
-    /// Defines a name for [`Self::bind_inserted_names`], and returns its id.
     pub(crate) fn insert_name(&mut self, input: &NameInput<'_>) -> Result<NameId, NameRefusal> {
         let scope = self.defined_name_scope(input.name, input.scope)?;
         let definition = match input.target {
@@ -168,8 +155,7 @@ impl CellStore {
         self.recompute_all_sheets();
     }
 
-    /// The scope of a new defined name `name`: `None` for the workbook (a
-    /// negative `scope`), else the live sheet handle.
+    /// Returns `None` for the workbook (a negative `scope`), else the live sheet handle.
     fn defined_name_scope(
         &self,
         name: &str,

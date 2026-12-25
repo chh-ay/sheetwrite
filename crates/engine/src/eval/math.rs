@@ -1,5 +1,3 @@
-//! Bounded math, rounding, and numeric aggregation functions.
-
 use crate::calc::Func;
 use crate::convert::excel_integer;
 use crate::row_visibility::SkippedRows;
@@ -57,7 +55,6 @@ pub(super) fn apply(func: Func, values: &FuncAccumulator) -> Option<EvalResult> 
     Some(result)
 }
 
-/// SQRT: `#NUM!` for a negative number.
 fn excel_sqrt(value: f64) -> Result<f64, FormulaError> {
     if value < 0.0 {
         Err(FormulaError::Num)
@@ -69,8 +66,8 @@ fn excel_sqrt(value: f64) -> Result<f64, FormulaError> {
 /// MOD refuses quotients from here on (Excel 16.0.20625).
 const MOD_QUOTIENT_LIMIT: f64 = 1.1259e12;
 
-/// MOD: the exact remainder with the divisor's sign, so `MOD(7,0.7)` is
-/// 4.4E-16, the part that 0.7 lacks as a double. `#DIV/0!` for a zero divisor.
+/// Excel gives the exact remainder with the divisor's sign, so `MOD(7,0.7)` is 4.4E-16, the part
+/// that 0.7 lacks as a double.
 #[expect(
     clippy::modulo_arithmetic,
     reason = "`%` rounds nothing; the steps after it give the divisor's sign"
@@ -99,8 +96,7 @@ const LARGEST_MULTIPLIED_EXPONENT: f64 = (u32::MAX - 1) as f64;
 /// 999,999,999th; where between them the limit lies isn't recorded.
 const NEGATIVE_BASE_ROOT_LIMIT: f64 = i32::MAX as f64;
 
-/// POWER and `^`: zero to the power of zero is `#NUM!`, and to a negative power
-/// `#DIV/0!`.
+/// Zero to the power of zero is `#NUM!`, and to a negative power `#DIV/0!`.
 #[inline(never)]
 pub(super) fn excel_power(base: f64, exponent: f64) -> Result<f64, FormulaError> {
     // The most common power, with the same bits as the steps below.
@@ -179,7 +175,6 @@ fn is_odd_root(exponent: f64) -> bool {
     root.rem_euclid(2.0) == 1.0 && root < NEGATIVE_BASE_ROOT_LIMIT
 }
 
-/// SIGN: 1, -1 or 0.
 fn excel_sign(value: f64) -> Result<f64, FormulaError> {
     Ok(if value > 0.0 {
         1.0
@@ -190,7 +185,6 @@ fn excel_sign(value: f64) -> Result<f64, FormulaError> {
     })
 }
 
-/// LN: `#NUM!` for zero or a negative number.
 fn excel_ln(value: f64) -> Result<f64, FormulaError> {
     if value <= 0.0 {
         Err(FormulaError::Num)
@@ -199,7 +193,6 @@ fn excel_ln(value: f64) -> Result<f64, FormulaError> {
     }
 }
 
-/// LOG10: `#NUM!` for zero or a negative number.
 fn excel_log10(value: f64) -> Result<f64, FormulaError> {
     if value <= 0.0 {
         Err(FormulaError::Num)
@@ -218,8 +211,8 @@ fn without_rounding_error(number: f64) -> f64 {
     }
 }
 
-/// MROUND: 0 when either argument is 0, and `#NUM!` when their signs differ
-/// or the quotient overflows (`MROUND(9E307,1E-300)` in Excel 16).
+/// Gives 0 when either argument is 0, and `#NUM!` when their signs differ or the quotient overflows
+/// (`MROUND(9E307,1E-300)` in Excel 16).
 fn excel_mround(number: f64, multiple: f64) -> Result<f64, FormulaError> {
     if number == 0.0 || multiple == 0.0 {
         return Ok(0.0);
@@ -231,8 +224,6 @@ fn excel_mround(number: f64, multiple: f64) -> Result<f64, FormulaError> {
     finite(multiples * multiple)
 }
 
-/// QUOTIENT: the integer part of the division, `#DIV/0!` for a zero
-/// denominator.
 fn excel_quotient(numerator: f64, denominator: f64) -> Result<f64, FormulaError> {
     if denominator == 0.0 {
         Err(FormulaError::DivZero)
@@ -293,9 +284,7 @@ pub(super) fn nearby_multiple(number: f64, significance: f64, operation: fn(f64)
     number_format::significant(multiples * significance)
 }
 
-/// FLOOR and CEILING: a multiple of `significance`. A positive number with a
-/// negative significance is `#NUM!`; `zero_significance` is the result for a
-/// zero significance.
+/// A positive number with a negative significance is `#NUM!`.
 fn significance(
     values: &FuncAccumulator,
     operation: fn(f64) -> f64,
@@ -329,9 +318,8 @@ fn parity(values: &FuncAccumulator, is_odd: bool) -> Value {
     result.map_or_else(Value::Error, Value::Bool)
 }
 
-/// CEILING.PRECISE, ISO.CEILING and FLOOR.PRECISE round up or down to a
-/// multiple of the absolute significance, whatever the signs. Significance
-/// defaults to 1, and a zero significance gives 0.
+/// Rounds to a multiple of the absolute significance, whatever the signs. Significance defaults to
+/// 1, and a zero significance gives 0.
 fn precise(values: &FuncAccumulator, operation: fn(f64) -> f64) -> Value {
     let result = require_arity(values, 1, 2).and_then(|_| {
         let number = number_arg(values, 0, None)?;
@@ -341,15 +329,12 @@ fn precise(values: &FuncAccumulator, operation: fn(f64) -> f64) -> Value {
             return Ok(0.0);
         }
 
-        // Adding zero turns a negative zero, such as the ceiling of -0.5,
-        // into 0.
         finite(nearby_multiple(number, significance, operation) + 0.0)
     });
 
     result.map_or_else(Value::Error, Value::number)
 }
 
-/// `operation` on the two number arguments of a function that takes exactly two.
 fn binary_numbers<T>(
     values: &FuncAccumulator,
     operation: impl FnOnce(f64, f64) -> FormulaResult<T>,
@@ -358,7 +343,6 @@ fn binary_numbers<T>(
     operation(number_arg(values, 0, None)?, number_arg(values, 1, None)?)
 }
 
-/// TRUNC: ROUNDDOWN with 0 as the usual number of places.
 fn trunc(values: &FuncAccumulator) -> Value {
     if let Err(error) = require_arity(values, 1, 2) {
         return Value::Error(error);
@@ -418,9 +402,8 @@ fn sum_product(values: &FuncAccumulator) -> Value {
             return Value::Error(FormulaError::Value);
         }
     }
-    // An empty cell given alone is #VALUE!, while an empty cell inside a
-    // larger range counts as 0: `SUMPRODUCT(A1)` of an empty A1 is #VALUE!
-    // (verified in Excel 16.0.20625).
+    // `SUMPRODUCT(A1)` of an empty A1 is #VALUE!, while an empty cell inside a larger range counts
+    // as 0 (verified in Excel 16.0.20625).
     if shape == (1, 1) && (0..values.arg_count()).any(|argument| is_empty_value(values, argument)) {
         return Value::Error(FormulaError::Value);
     }
@@ -433,8 +416,7 @@ fn sum_product(values: &FuncAccumulator) -> Value {
                 return Value::Error(FormulaError::Value);
             };
             let entry = &argument_values[item];
-            // Every entry that is not a number counts as 0, a text or
-            // logical value given directly too: `SUMPRODUCT("2",3)` is 0
+            // A text or logical value given directly counts as 0 too: `SUMPRODUCT("2",3)` is 0
             // (verified in Excel 16.0.20625).
             let number = match aggregate_number(&entry.value, true) {
                 Ok(Some(number)) => number,
@@ -454,7 +436,6 @@ fn sum_product(values: &FuncAccumulator) -> Value {
     Value::number(total)
 }
 
-/// Whether the argument at `index` holds one empty value.
 fn is_empty_value(values: &FuncAccumulator, index: usize) -> bool {
     values
         .arg(index)
@@ -562,11 +543,8 @@ const fn gcd(mut left: u64, mut right: u64) -> u64 {
 /// of a code that names neither.
 pub(super) type SubtotalCode = Result<(i64, SkippedRows), FormulaError>;
 
-/// SUBTOTAL's running result for one function, fed the counted values in
-/// order. The fold keeps the first error that reading a number gives,
-/// ignores the values after it, and finishes with that error. The caller
-/// goes on reading, so an error cell in a later argument still wins: it
-/// stops the evaluation as soon as it is read.
+/// Keeps the first error that reading a number gives. The caller goes on reading, so an error cell
+/// in a later argument still wins: it stops the evaluation as soon as it is read.
 pub(super) struct SubtotalFold {
     function: i64,
     count: usize,
@@ -579,7 +557,6 @@ pub(super) struct SubtotalFold {
 }
 
 impl SubtotalFold {
-    /// The fold for SUBTOTAL `function`, 1 to 11.
     pub(super) const fn new(function: i64) -> Self {
         Self {
             function,
@@ -597,7 +574,6 @@ impl SubtotalFold {
         }
     }
 
-    /// A reference cell holding `number`, without building a value.
     #[inline]
     pub(super) fn push_number(&mut self, number: f64) {
         if self.error.is_some() {
@@ -611,8 +587,7 @@ impl SubtotalFold {
         }
     }
 
-    /// A reference cell holding text or a logical value, which only
-    /// SUBTOTAL 3 (COUNTA) counts.
+    /// Only SUBTOTAL 3 (COUNTA) counts a value that is not a number.
     #[inline]
     pub(super) const fn push_other(&mut self) {
         if self.error.is_none() && self.function == 3 {
@@ -620,9 +595,7 @@ impl SubtotalFold {
         }
     }
 
-    /// A reference cell holding `error`. SUBTOTAL 2 (COUNT) skips it and 3
-    /// (COUNTA) counts it, as COUNT and COUNTA do; any other function
-    /// returns it.
+    /// SUBTOTAL 2 (COUNT) skips an error and 3 (COUNTA) counts it; any other function returns it.
     pub(super) const fn push_error(&mut self, error: FormulaError) -> Result<(), FormulaError> {
         match self.function {
             2 => Ok(()),
