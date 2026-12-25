@@ -11,7 +11,12 @@
 // through `createGrid`, the framework adapters and the shell.
 
 import { cellA1, colToA1 } from "./a1.js";
-import { type ActionFeedback, attachActionFeedback, errorDetail } from "./action-feedback.js";
+import {
+  type ActionFeedback,
+  attachActionFeedback,
+  errorDetail,
+  followHyperlink,
+} from "./action-feedback.js";
 import type { AddonRegistry } from "./addons.js";
 import { AriaMirror } from "./aria-mirror.js";
 import type { AutoFilterHost } from "./autofilter-actions.js";
@@ -1651,13 +1656,7 @@ export class GridImpl implements Grid {
       clearSelection: () => this.clear_selection(),
       emitSelection: () => this.emit_selection(),
       scrollToCell: (addr) => this.scrollToCell(addr),
-      activateHyperlink: (addr) => {
-        try {
-          return this.activateHyperlink(addr);
-        } catch {
-          return false;
-        }
-      },
+      activateHyperlink: (addr) => followHyperlink(this, addr),
       hasHyperlink: (addr) => this.getHyperlink(addr) !== null,
       canActivateHyperlinks: this.hyperlink_activation !== "disabled",
       scheduleRender: () => this.schedule_render(),
