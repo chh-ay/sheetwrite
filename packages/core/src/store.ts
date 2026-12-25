@@ -1576,7 +1576,9 @@ function required_operation_sheets(operation: DocumentOp, include_primary: boole
   const primary_sheet = patchSheetId(operation);
   if (include_primary && primary_sheet !== null) required_sheets.push(primary_sheet);
 
-  if (operation.op === "setNamedRange") {
+  if (operation.op === "moveCells") {
+    required_sheets.push(operation.to.sheet);
+  } else if (operation.op === "setNamedRange") {
     if (operation.namedRange.range) required_sheets.push(operation.namedRange.range.sheet);
     if (operation.namedRange.scope !== undefined) {
       required_sheets.push(operation.namedRange.scope);

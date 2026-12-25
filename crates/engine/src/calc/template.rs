@@ -5,7 +5,9 @@
 //! defined name or LAMBDA, a formula's tree depends on its text and on the
 //! sheets its sheet names bind to, and two such texts that differ only in
 //! the cells their references name lex to the same tokens and parse along
-//! the same path. Their trees then differ only in those references. So
+//! the same path. Their trees then differ only in those references, when
+//! each range that is one cell in one of them is one cell in the other too:
+//! `A1:A1` is one value, which the calls and operators around it know. So
 //! ingest keeps the last few parsed formulas with the places of their
 //! references in the text, and builds the tree of a formula of the same
 //! shape by copying the kept tree and writing the new references into it,
@@ -30,7 +32,11 @@ pub(super) enum RefSite {
     /// A cell reference: the token at this span.
     Cell(TokenSpan),
     /// A range between the cell references of these two tokens.
-    Range(TokenSpan, TokenSpan),
+    Range {
+        first: TokenSpan,
+        last: TokenSpan,
+        is_one_cell: bool,
+    },
     /// Whole rows or columns, which a formula of the same shape writes the
     /// same way.
     Fixed,
@@ -361,7 +367,7 @@ fn range_site(body: &str, name: &str, cursor: &mut Cursor<'_>) -> Option<RefSite
         return None;
     }
     let start = AreaEnd::of_name(name)?;
-    area(start, end_tok.as_ref().and_then(AreaEnd::of)?)?;
+    let written = area(start, end_tok.as_ref().and_then(AreaEnd::of)?)?;
     let end_span = if let Some(Tok::Ident(end_name, _)) = &end_tok {
         span_in(body, end_name)
     } else {
@@ -375,7 +381,11 @@ fn range_site(body: &str, name: &str, cursor: &mut Cursor<'_>) -> Option<RefSite
     let spans = (span_in(body, name), end_span);
     Some(
         if let (true, (Some(first), Some(last))) = (both_cells, spans) {
-            RefSite::Range(first, last)
+            RefSite::Range {
+                first,
+                last,
+                is_one_cell: written.is_one_cell(),
+            }
         } else {
             RefSite::Fixed
         },
@@ -540,7 +550,7 @@ impl Template {
     }
 
     /// Whether `body` is this formula with only the cells of its
-    /// references changed. Then `values` holds the value of each site in
+    /// references changed, and no range between one cell and more. Then `values` holds the value of each site in
     /// `body`, in site order.
     fn values_in(&self, body: &str, values: &mut Vec<SiteValue>) -> bool {
         let text = self.text.as_bytes();
@@ -574,17 +584,25 @@ fn site_value(
             *text_at = end;
             Some(SiteValue::Cell(row, column, flags))
         }
-        RefSite::Range((first_start, first_end), (last_start, last_end)) => {
+        RefSite::Range {
+            first: (first_start, first_end),
+            last: (last_start, last_end),
+            is_one_cell,
+        } => {
             let start_cell = same_then_cell(text, (*text_at, first_start), body, body_at)?;
             let end_cell = same_then_cell(text, (first_end, last_start), body, body_at)?;
             *text_at = last_end;
+            let written = normalize_range(start_cell, end_cell);
+            if written.is_one_cell() != is_one_cell {
+                return None;
+            }
             let AreaRef {
                 first_row: r0,
                 first_column: c0,
                 last_row: r1,
                 last_column: c1,
                 flags: range_flags,
-            } = normalize_range(start_cell, end_cell);
+            } = written;
             Some(SiteValue::Range(r0, c0, r1, c1, range_flags))
         }
     }

@@ -29,3 +29,13 @@ pub(crate) struct AreaRef {
     /// Which coordinates of each corner carry `$`.
     pub(crate) flags: RangeFlags,
 }
+
+impl AreaRef {
+    /// Whether this is written with one cell, as `A1:A1`, which is one value
+    /// like the cell. `A$1:A1` is none: it grows when it's filled.
+    pub(crate) fn is_one_cell(&self) -> bool {
+        self.first_row == self.last_row
+            && self.first_column == self.last_column
+            && self.flags.start == self.flags.end
+    }
+}
