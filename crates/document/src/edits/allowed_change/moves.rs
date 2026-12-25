@@ -1,134 +1,199 @@
-//! What protected ranges say about edits that take cells away or give them new
-//! places. They are done as a whole or not at all: no cell can be skipped.
+//! What protected ranges say about changes that take cells away or give them new
+//! places. They are made as a whole or not at all: no cell can be skipped.
 
 use sheetwrite_base::a1_notation::write_column_letters;
-use sheetwrite_base::{Area, Axis, CellPos, Lines};
+use sheetwrite_base::{Area, Axis, CellPos, Cut, LineShift, Lines, PartShift, Shift};
 
+use super::AllowedChange;
 use crate::address::A1Reference;
+use crate::change::row_sort::RowSort;
+use crate::change::Change;
 use crate::edits::apply::Permissions;
-use crate::edits::closed_cells::{closed_cells, closed_ranges, lock_references, ClosedBy};
+use crate::edits::closed_cells::{
+    closed_cells, closed_ranges, lock_references, refused_cells, ClosedBy,
+};
 use crate::edits::problems::refused_by_reason;
-use crate::edits::result::Problems;
-use crate::edits::target::sheet_of;
-use crate::edits::workbook::{area_of_block, EditedSheet, EditedWorkbook, ProtectedWorkbook};
+use crate::edits::target::Target;
+use crate::edits::workbook::{area_of_block, EditedSheet, ProtectedWorkbook};
 use crate::formula::EndFromCell;
 use crate::object_type::ObjectType;
 use crate::problem::{Problem, ProblemCode, ProblemObject};
 use crate::protected_range::ProtectedRange;
+use crate::sorted_rows::RowOrder;
 
-/// Why the cells can't be deleted, or go under a merge. Empty when they can.
-#[must_use]
-pub fn check_removal(
-    cells: &A1Reference,
-    workbook: &dyn EditedWorkbook,
-    given: &Permissions,
-) -> Problems {
-    let sheet = match sheet_of(workbook, cells) {
-        Ok(sheet) => sheet,
-        Err(refusal) => return Problems::first_of(vec![*refusal]),
-    };
+/// `Err` says why the cells have to stay where they are.
+type Judged<T> = Result<T, Vec<Problem>>;
 
-    Problems::first_of(removal_problems(cells, &sheet, workbook, given))
-}
+impl AllowedChange {
+    pub(in crate::edits) fn shift(
+        sheet: &EditedSheet,
+        shift: Shift,
+        workbook: &dyn ProtectedWorkbook,
+        given: &Permissions,
+    ) -> Judged<Self> {
+        let closed_in = |area| closed_problems(&Target { sheet, area }, workbook, given);
+        let whole_sheet = area_of_block(CellPos::A1, sheet.size);
 
-/// Why cells can't be cut from `source` and pasted on `target`. Empty when they
-/// can.
-///
-/// A cut must not part cells from the ones that say whether they are locked, also
-/// if the caller may change them.
-#[must_use]
-pub fn check_cut(
-    source: &A1Reference,
-    target: &A1Reference,
-    workbook: &dyn EditedWorkbook,
-    given: &Permissions,
-) -> Problems {
-    let mut problems = Vec::new();
-    for cells in [source, target] {
-        let sheet = match sheet_of(workbook, cells) {
-            Ok(sheet) => sheet,
-            Err(refusal) => return Problems::first_of(vec![*refusal]),
+        let problems = match shift {
+            // As in Excel: closed cells move along and stay closed.
+            Shift::Lines(LineShift::Insert(_)) => Vec::new(),
+            Shift::Lines(LineShift::Remove(lines)) => {
+                let removed = whole_sheet.map(|all| all.with_lines(lines));
+                removed.map(closed_in).unwrap_or_default()
+            }
+            Shift::Lines(LineShift::Move(moved)) => {
+                let taken = whole_sheet.map(|all| all.with_lines(moved.from()));
+                let lost = taken.map(|cells| lost_locks(sheet, cells, workbook, given));
+                lost.unwrap_or_default()
+            }
+            Shift::Part(part) => {
+                let pushed = whole_sheet.and_then(|all| cells_not_left_alone(all, part));
+                pushed.map(closed_in).unwrap_or_default()
+            }
+            Shift::Cut(cut) => cut_problems([sheet, sheet], cut, workbook, given),
         };
 
-        problems.extend(removal_problems(cells, &sheet, workbook, given));
-        let is_pasted = cells == target;
-        // Also ranges beside the cells: their locks can read these cells.
-        let whole_sheet = area_of_block(CellPos::A1, sheet.size);
-        for range in &workbook.protected_ranges(&sheet.sheet_id, whole_sheet.as_slice()) {
-            let on_sheet = RangeOnSheet::new(range, &sheet, workbook);
-            let areas = cells.areas().iter().copied();
-
-            problems.extend(areas.clone().filter_map(|area| on_sheet.parted_by(area)));
-            if is_pasted {
-                problems.extend(areas.filter_map(|area| on_sheet.covered_by(area)));
-            } else {
-                let moves = areas.zip(target.areas());
-                problems.extend(moves.filter_map(|(from, to)| on_sheet.moved_aside(from, *to)));
-            }
-        }
+        none_or(problems)?;
+        Ok(Self::of_this_person(Change::Shift {
+            sheet: sheet.sheet_id.clone(),
+            shift,
+        }))
     }
 
-    Problems::first_of(problems)
+    pub(in crate::edits) fn cut_to_sheet(
+        source: &EditedSheet,
+        target: &EditedSheet,
+        cut: Cut,
+        workbook: &dyn ProtectedWorkbook,
+        given: &Permissions,
+    ) -> Judged<Self> {
+        none_or(cut_problems([source, target], cut, workbook, given))?;
+        let change = Change::cut_between(&source.sheet_id, &target.sheet_id, cut);
+        Ok(Self::of_this_person(change))
+    }
+
+    /// The target is the rows without a header. `None` when each is in its place
+    /// already.
+    ///
+    /// Locked rows may be sorted if each keeps its lock: the sort has to take along
+    /// all cells of the range and all that the lock reads, and no row from outside.
+    pub(in crate::edits) fn sort(
+        target: &Target<'_>,
+        order: RowOrder,
+        workbook: &dyn ProtectedWorkbook,
+        given: &Permissions,
+    ) -> Judged<Option<Self>> {
+        none_or(sort_problems(target, workbook, given))?;
+        let sort = RowSort::new(&target.sheet_area(target.area), order);
+        Ok(sort.map(|rows| Self::of_this_person(Change::Permute(rows))))
+    }
 }
 
-/// Why the rows can't be sorted; `rows` are the cells without a header. Empty when
-/// they can.
-///
-/// Locked rows may be sorted if each keeps its lock: the sort has to take along
-/// all cells of the range and all that the lock reads, and no row from outside.
-#[must_use]
-pub fn check_sort(
-    rows: &A1Reference,
-    workbook: &dyn EditedWorkbook,
+fn none_or(problems: Vec<Problem>) -> Judged<()> {
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(problems)
+    }
+}
+
+fn closed_problems(
+    target: &Target<'_>,
+    workbook: &dyn ProtectedWorkbook,
     given: &Permissions,
-) -> Problems {
-    let sheet = match sheet_of(workbook, rows) {
-        Ok(sheet) => sheet,
-        Err(refusal) => return Problems::first_of(vec![*refusal]),
+) -> Vec<Problem> {
+    let refused = refused_cells(target, workbook, given).into_iter();
+    refused.map(|cells| cells.problem).collect()
+}
+
+/// The cells that go or are pushed, up to the end of the sheet.
+fn cells_not_left_alone(whole_sheet: Area, part: PartShift) -> Option<Area> {
+    let axis = part.shift().axis();
+    let last = whole_sheet.lines(axis).last();
+    let first = match part.shift() {
+        LineShift::Insert(lines) | LineShift::Remove(lines) => lines.first(),
+        LineShift::Move(moved) => moved.from().first().min(moved.landing().first()),
     };
 
-    let mut problems = Vec::new();
-    for range in &closed_ranges(workbook, given, &sheet.sheet_id, rows.areas()) {
-        let on_sheet = RangeOnSheet::new(range, &sheet, workbook);
-        for &area in rows.areas() {
-            let closed = closed_cells(workbook, &sheet.sheet_id, range, area);
-            let is_sortable = closed
-                .iter()
-                .all(|cells| matches!(cells.reason, ClosedBy::Lock(_)));
-
-            if !is_sortable {
-                let formulas = workbook.formula_references();
-                let refused = refused_by_reason(range, &sheet, &closed, formulas);
-                problems.extend(refused.into_iter().map(|cells| cells.problem));
-            } else if !closed.is_empty() {
-                problems.extend(on_sheet.unsorted_by(area));
-            } else {
-                // Without a locked row, any order will do.
-            }
-        }
-    }
-
-    Problems::first_of(problems)
+    let lines = Lines::between(axis, first, last)?;
+    Some(whole_sheet.with_lines(lines).with_lines(part.across()))
 }
 
-fn removal_problems(
-    cells: &A1Reference,
+/// Whole lines take their locks along, but only a lock can move with them: not a range
+/// that is closed as a whole.
+fn lost_locks(
     sheet: &EditedSheet,
-    workbook: &dyn EditedWorkbook,
+    lines: Area,
+    workbook: &dyn ProtectedWorkbook,
     given: &Permissions,
 ) -> Vec<Problem> {
     let formulas = workbook.formula_references();
-    let ranges = closed_ranges(workbook, given, &sheet.sheet_id, cells.areas());
+    let ranges = closed_ranges(workbook, given, &sheet.sheet_id, &[lines]);
 
-    ranges
-        .iter()
-        .flat_map(|range| cells.areas().iter().map(move |area| (range, *area)))
-        .flat_map(|(range, area)| {
-            let closed = closed_cells(workbook, &sheet.sheet_id, range, area);
-            refused_by_reason(range, sheet, &closed, formulas)
-        })
-        .map(|refused| refused.problem)
-        .collect()
+    let refused = ranges.iter().flat_map(|range| {
+        let mut closed = closed_cells(workbook, &sheet.sheet_id, range, lines);
+        closed.retain(|cells| !matches!(cells.reason, ClosedBy::Lock(_)));
+        refused_by_reason(range, sheet, &closed, formulas)
+    });
+    refused.map(|cells| cells.problem).collect()
+}
+
+/// A cut must not part cells from the ones that say whether they are locked, also
+/// if the caller may change them.
+fn cut_problems(
+    sheets: [&EditedSheet; 2],
+    cut: Cut,
+    workbook: &dyn ProtectedWorkbook,
+    given: &Permissions,
+) -> Vec<Problem> {
+    let mut problems = Vec::new();
+    for (sheet, area, is_pasted) in [
+        (sheets[0], cut.source(), false),
+        (sheets[1], cut.target(), true),
+    ] {
+        problems.extend(closed_problems(&Target { sheet, area }, workbook, given));
+
+        // Also ranges beside the cells: their locks can read these cells.
+        let whole_sheet = area_of_block(CellPos::A1, sheet.size);
+        for range in &workbook.protected_ranges(&sheet.sheet_id, whole_sheet.as_slice()) {
+            let on_sheet = RangeOnSheet::new(range, sheet, workbook);
+            problems.extend(on_sheet.parted_by(area));
+            problems.extend(if is_pasted {
+                on_sheet.covered_by(area)
+            } else {
+                on_sheet.moved_aside(area, cut.target())
+            });
+        }
+    }
+
+    problems
+}
+
+fn sort_problems(
+    target: &Target<'_>,
+    workbook: &dyn ProtectedWorkbook,
+    given: &Permissions,
+) -> Vec<Problem> {
+    let Target { sheet, area } = *target;
+    let mut problems = Vec::new();
+    for range in &closed_ranges(workbook, given, &sheet.sheet_id, &[area]) {
+        let closed = closed_cells(workbook, &sheet.sheet_id, range, area);
+        let is_sortable = closed
+            .iter()
+            .all(|cells| matches!(cells.reason, ClosedBy::Lock(_)));
+
+        if !is_sortable {
+            let formulas = workbook.formula_references();
+            let refused = refused_by_reason(range, sheet, &closed, formulas);
+            problems.extend(refused.into_iter().map(|cells| cells.problem));
+        } else if !closed.is_empty() {
+            problems.extend(RangeOnSheet::new(range, sheet, workbook).unsorted_by(area));
+        } else {
+            // Without a locked row, any order will do.
+        }
+    }
+
+    problems
 }
 
 /// A protected range and the lines that its lock reads.

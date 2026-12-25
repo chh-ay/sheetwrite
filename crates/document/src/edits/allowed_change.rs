@@ -1,5 +1,7 @@
 //! What proves that the locks were asked about a change.
 
+mod moves;
+
 use sheetwrite_base::Area;
 
 use crate::cell_block::CellBlock;
