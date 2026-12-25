@@ -4,7 +4,6 @@ import { createAdapterGridController } from "../src/adapter.js";
 import type { SheetwriteError } from "../src/errors.js";
 import { DEFAULT_THEME, GridImpl, initSheetwrite } from "../src/grid.js";
 import { PLAIN_LOOK } from "../src/plain-look.js";
-import { nextTurn, Scope } from "../src/scope.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { GridEvents, PanePaint, RenderLayout, VisibleWindowView } from "../src/types.js";
 import type { PaintedWindow } from "../src/types/store.js";
@@ -361,6 +360,7 @@ describe("WorkerRenderer", () => {
   it("falls back to the canvas exactly once when a constructed worker fails asynchronously", async () => {
     await initSheetwrite();
     const restore_stubs = installCanvasTestStubs();
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
     try {
       const host = mountHost();
       const events: Array<GridEvents["renderer-fallback"]> = [];
@@ -379,9 +379,10 @@ describe("WorkerRenderer", () => {
       worker.fail(failure);
       await Promise.resolve();
       worker.fail(new Error("duplicate failure"));
-      await nextTurn(new Scope());
+      await Promise.resolve();
 
       expect(grid.rendererKind()).toBe("canvas");
+      expect(warn.mock.calls).toEqual([[expect.stringContaining(failure.message)]]);
       expect(events).toHaveLength(1);
       expect(events[0]).toMatchObject({
         requested: "worker",
@@ -395,6 +396,7 @@ describe("WorkerRenderer", () => {
       grid.destroy();
       expect(host.querySelectorAll("canvas")).toHaveLength(0);
     } finally {
+      warn.mockRestore();
       restore_stubs();
     }
   });

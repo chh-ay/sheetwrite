@@ -532,6 +532,8 @@ export const API_MEMBER_TASKS: Readonly<Record<string, readonly ApiMemberTask[]>
         "setOverscan",
         "setMinColumns",
         "rendererKind",
+        "isLoading",
+        "getLoadProblems",
       ],
     },
     {

@@ -9,7 +9,6 @@ import { GridImpl } from "../src/grid.js";
 import { reportOpenedAboveLimit } from "../src/host-data.js";
 import { initSheetwrite } from "../src/index.js";
 import { gridFromSnapshot } from "../src/persistence.js";
-import { nextTurn, Scope } from "../src/scope.js";
 import {
   DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
   type SnapshotResourceLimits,
@@ -121,22 +120,34 @@ describe("a saved document opens again", () => {
 describe("a workbook with more filled cells than edits may reach", () => {
   it("is announced on the console and to the listeners of its grid", async () => {
     const warn = spyOn(console, "warn").mockImplementation(() => {});
-    const store = new SheetwriteStore(workbook());
-    reportOpenedAboveLimit(store, 26_000_000, 25_000_000);
+    const store = edited([
+      { op: "set", addr: { sheet: "s", row: 0, col: 0 }, value: { kind: "literal", value: 1 } },
+    ]);
+    reportOpenedAboveLimit(store, 1, 0);
     const host = document.createElement("div");
     document.body.append(host);
     const grid = new GridImpl(host, { workbook: store.getWorkbook() }, store);
     const problems: Problem[] = [];
     grid.on("data-problem", (problem) => problems.push(problem));
 
-    await nextTurn(new Scope());
+    await Promise.resolve();
 
     expect(problems.map(({ code }) => code)).toEqual(["above-cell-limit"]);
+    expect(grid.getLoadProblems()).toEqual(problems);
+    store.applyTransaction({
+      patches: [
+        {
+          op: "set",
+          addr: { sheet: "s", row: 0, col: 0 },
+          value: { kind: "literal", value: null },
+        },
+      ],
+    });
+    expect(grid.getLoadProblems()).toEqual([]);
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
     grid.destroy();
     host.remove();
-    store.dispose();
   });
 });
 

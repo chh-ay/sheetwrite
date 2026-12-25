@@ -10,7 +10,7 @@ import { adaptiveRowHeaderWidth, DEFAULT_THEME } from "./grid.js";
 import { ribbonIsCompact } from "./ribbon/ribbon-metrics.js";
 import { isStore } from "./store/engine-registry.js";
 import { resolveActiveSheet } from "./store/ranges.js";
-import type { GridOptions } from "./types/grid.js";
+import type { GridOptions } from "./types/grid-start.js";
 
 /** The grid options the skeleton is sized from; pass the ones you give the grid. */
 export type GridSkeletonOptions = Partial<

@@ -27,16 +27,7 @@ export type EngineModules = defaultEngine.EngineModules;
  */
 export type EngineSource = defaultEngine.EngineSource;
 
-/** How {@link initSheetwrite} loads the engine. */
-export interface EngineOptions {
-  /**
-   * Families to load with the engine, or `"all"`. By default a family loads
-   * when a formula first needs it, and the formula shows `#GETTING_DATA` until
-   * then; Node loads every family with the engine. Preload what a page needs
-   * at once, such as every family for a headless export or a test.
-   */
-  preload?: "all" | readonly EngineFamily[];
-}
+type Preload = "all" | readonly EngineFamily[] | undefined;
 
 let engine_instance: defaultEngine.EngineInstance | undefined;
 let initialization: Promise<void> | undefined;
@@ -262,10 +253,7 @@ export function onEngineFailure(listener: FailureListener): () => void {
   return () => failure_listeners.delete(listener);
 }
 
-export async function loadEngine(
-  source: EngineSource | undefined,
-  options: EngineOptions = {},
-): Promise<void> {
+export async function loadEngine(source?: EngineSource, preload?: Preload): Promise<void> {
   assertSupportedRuntime();
 
   if (initialization) {
@@ -280,7 +268,7 @@ export async function loadEngine(
       );
     }
 
-    return initialization.then(() => preload_families(options.preload));
+    return initialization.then(() => preload_families(preload));
   }
 
   const selected = engine_instance !== undefined || stopped_module !== undefined;
@@ -290,7 +278,7 @@ export async function loadEngine(
     );
   }
 
-  if (engine_instance) return preload_families(options.preload);
+  if (engine_instance) return preload_families(preload);
 
   const restart = stopped_module;
   if (!restart) selected_source = source;
@@ -305,10 +293,10 @@ export async function loadEngine(
   })();
 
   await initialization;
-  return preload_families(options.preload);
+  return preload_families(preload);
 }
 
-function preload_families(preload: EngineOptions["preload"]): Promise<void> {
+function preload_families(preload: Preload): Promise<void> {
   if (preload === undefined) return Promise.resolve();
   return loadEngineFamilies(preload === "all" ? FAMILY_NAMES : preload);
 }

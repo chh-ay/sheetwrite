@@ -118,7 +118,13 @@ import {
 } from "../find-formatted-texts.js";
 import type { FormulaFunctionMetadata } from "../functions/types.js";
 import { DEFAULT_DISTINCT_VALUES_LIMIT } from "../grid-constants.js";
-import { hostColumnType, HostTexts, UnreadTexts, warnDataProblem } from "../host-data.js";
+import {
+  hostColumnType,
+  HostTexts,
+  UnreadColumns,
+  UnreadTexts,
+  warnDataProblem,
+} from "../host-data.js";
 import {
   cloneCellHyperlink,
   isHyperlinkAddress,
@@ -611,7 +617,7 @@ export interface HostFunctionHooks {
 export class StoreDataEngine {
   private wasm: CellStore;
   private readonly workbook: Workbook;
-  private readonly reported_columns = new WeakSet<Column>();
+  private readonly unread_columns = new UnreadColumns();
   private readonly storage_options: SheetwriteStoreOptions;
   /** The lists of rules this transaction changed; see `ListDrafts`. */
   private list_drafts = new ListDrafts();
@@ -5918,14 +5924,20 @@ export class StoreDataEngine {
     this.disposed = true;
   }
 
-  /** Tells the host once per column about texts that don't fit the column. */
+  /** Tells the host about texts that don't fit a column which had none until now. */
   private report_unread(sheet: Sheet, col: number, unread: UnreadTexts): void {
-    const problem = unread.problem(sheet.name, col);
-    const column = sheet.columns[col];
-    if (problem === undefined || column === undefined || this.reported_columns.has(column)) return;
+    const problem = this.unread_columns.loaded(sheet, col, unread);
+    if (problem) (this.storage_options.onDataProblem ?? warnDataProblem)(problem);
+  }
 
-    this.reported_columns.add(column);
-    (this.storage_options.onDataProblem ?? warnDataProblem)(problem);
+  /** The problems that the loads of the present data found. */
+  loadProblems(): Problem[] {
+    return this.unread_columns.problems(this.workbook.sheets);
+  }
+
+  /** How many cells have content or a format of their own; it looks at every cell. */
+  countFilledCells(): number {
+    return this.wasm.storedCells();
   }
 
   /**
@@ -5981,7 +5993,7 @@ export class StoreDataEngine {
         }
       }
 
-      const unread = new UnreadTexts(type);
+      const unread = new UnreadTexts(type, 0, row_count);
       host_texts.read((row, value) => {
         if (typeof value === "string") unread.note(value, row);
         write_columnar_value(kinds, numbers, texts, base + row, value);

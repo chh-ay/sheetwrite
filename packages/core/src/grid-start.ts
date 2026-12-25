@@ -1,5 +1,6 @@
 import { GridImpl, initSheetwrite } from "./grid.js";
 import { gridFromSnapshot } from "./persistence.js";
+import { unlessAborted } from "./scope.js";
 import { isStore } from "./store/engine-registry.js";
 import type { CreateGridOptions, GridStartOptions } from "./types/grid-start.js";
 import type { Grid } from "./types/grid.js";
@@ -41,10 +42,10 @@ export async function createGrid(host: HTMLElement, options: CreateGridOptions):
 }
 
 /** Loads what a grid needs before {@link buildGrid} can make it. */
-export async function prepareGrid({ signal, engine = {} }: GridStartOptions): Promise<void> {
+export async function prepareGrid({ signal, engine }: GridStartOptions): Promise<void> {
   signal?.throwIfAborted();
-  const { source, preload, addons } = engine;
-  await initSheetwrite({ source, addons, engine: { preload } });
+  const loaded = initSheetwrite(engine);
+  await (signal ? unlessAborted(loaded, signal) : loaded);
   signal?.throwIfAborted();
 }
 

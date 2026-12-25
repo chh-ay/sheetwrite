@@ -85,7 +85,7 @@ export function readPageCells(
   }
 
   for (const { col, type, texts } of page_columns) {
-    const unread = new UnreadTexts(type);
+    const unread = new UnreadTexts(type, start, start + rowCount);
     texts.read((index, value) => {
       const cell = cells[index]!;
       cell.value = { kind: "literal", value };

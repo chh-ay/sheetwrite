@@ -19,7 +19,7 @@ import { gridFromSnapshot } from "../src/persistence.js";
 import { pivotsAddon } from "../src/pivots.js";
 import { storeEngine } from "../src/store/engine-registry.js";
 import { installCanvasTestStubs } from "../src/testing.js";
-import type { GridSettings } from "../src/types/grid.js";
+import type { GridSettings } from "../src/types/grid-start.js";
 import { snapshotLiteral } from "./fixtures.js";
 
 beforeAll(async () => {

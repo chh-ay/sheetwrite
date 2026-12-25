@@ -9,7 +9,7 @@ import { openingLimits, type SnapshotResourceLimits } from "./snapshot-limits.js
 import { SheetwriteStore } from "./store.js";
 import { DEFAULT_SYNC_COORDINATOR_LIMITS } from "./sync-protocol.js";
 import type { DocumentOp, WorkbookSnapshot } from "./types/document.js";
-import type { GridSettings } from "./types/grid.js";
+import type { GridSettings } from "./types/grid-start.js";
 import type {
   CommitJournal,
   PersistenceAdapter,

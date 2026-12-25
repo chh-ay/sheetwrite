@@ -99,7 +99,7 @@ type CreateGrid = (host: HTMLElement, options: CreateGridOptions) => Promise<Gri
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| `engine` | `GridEngineOptions` | `{ source, preload, addons }`: where the engine is, the [engine families](/docs/start/engine-families/#load-families-up-front) to load before the grid shows, and the add-ons of the page. Only the first grid of a page starts them. |
+| `engine` | `EngineOptions` | `{ source, preload, addons }`: where the engine is, the [engine families](/docs/start/engine-families/#load-families-up-front) to load before the grid shows, and the add-ons of the page. Only the first grid of a page starts them. |
 | `signal` | `AbortSignal` | Gives up a start, for example when the view goes away. No grid is made, and the promise rejects with the signal's reason. See [Clean up](/docs/frameworks/vanilla/#clean-up). |
 | `snapshot` | `object` | A saved document, in place of `workbook` and `data`. See [Persistence](/docs/features/data/persistence/). |
 | `snapshotResourceLimits` | `Partial<SnapshotResourceLimits>` | Limits for reading that document. |

@@ -5,7 +5,6 @@ import { buildGrid } from "../src/grid-start.js";
 import { initSheetwrite } from "../src/grid.js";
 import { type HostValue, plainNumber, readHostTexts } from "../src/host-data.js";
 import { ENTRY_NUMBER, readColumnTexts } from "../src/number-texts.js";
-import { nextTurn, Scope } from "../src/scope.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type {
@@ -255,6 +254,44 @@ describe("a text that doesn't fit its column", () => {
     store.dispose();
   });
 
+  it("stays readable in the grid until its rows load without it", () => {
+    const restore_stubs = installCanvasTestStubs();
+    const store = new SheetwriteStore(workbook(4), undefined, {
+      storage: "paged",
+      onDataProblem: () => {},
+    });
+    const load = (start: number, price: string) =>
+      store.loadPage(
+        "s",
+        {
+          start,
+          columns: [{ start: 0, end: 1, keys: ["price"] }],
+          rows: [{ price }, { price: "2" }],
+        },
+        undefined,
+        COLUMN_TYPES,
+      );
+    const grid = buildGrid(mountHost(), { workbook: store });
+    const found = () => grid.getLoadProblems().map(({ at, places }) => places ?? at);
+
+    load(2, "60,00");
+    load(0, "59,00");
+    expect(found()).toEqual([["'Order list'!A1", "'Order list'!A3"]]);
+    load(0, "1");
+    expect(found()).toEqual(["'Order list'!A3"]);
+    load(2, "3");
+    expect(found()).toEqual([]);
+
+    load(0, "59,00");
+    using other = new SheetwriteStore(workbook(4));
+    store.replaceSnapshot(other.exportSnapshot());
+    expect(found()).toEqual([]);
+
+    grid.destroy();
+    store.dispose();
+    restore_stubs();
+  });
+
   it("reaches a grid listener added after the load, and the console", async () => {
     const restore_stubs = installCanvasTestStubs();
     const warn = spyOn(console, "warn").mockImplementation(() => {});
@@ -267,7 +304,7 @@ describe("a text that doesn't fit its column", () => {
       const grid = buildGrid(mountHost(), { workbook: workbook(3), data });
       const problems: Problem[] = [];
       grid.on("data-problem", (problem) => problems.push(problem));
-      await nextTurn(new Scope());
+      await Promise.resolve();
 
       expect(problems).toMatchObject([PRICE_PROBLEM]);
       expect(warn).toHaveBeenCalledTimes(1);

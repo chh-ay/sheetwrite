@@ -44,4 +44,16 @@ const grid = await createGrid(host, { snapshot: saved, readOnly: true });
   ```
 
 - `signal: AbortSignal` gives up a start, for example when a view goes away while the engine loads. No grid is made, and the promise rejects with the signal's reason.
-- New types: `CreateGridOptions`, `GridEngineOptions`, `GridSettings` (the settings without `workbook` and `data`) and `GridStartOptions`.
+- New types: `CreateGridOptions`, `GridSettings` (the settings without `workbook` and `data`) and `GridStartOptions`.
+
+**Breaking:** `initSheetwrite` takes the same options as `engine`, so `preload` is no longer nested. `EngineOptions` is the type for both, and `InitSheetwriteOptions` is gone:
+
+```ts
+// Before
+await initSheetwrite({ engine: { preload: ["finance"] }, addons: [chartsAddon()] });
+
+// After
+await initSheetwrite({ preload: ["finance"], addons: [chartsAddon()] });
+```
+
+**What happens before you listen can be read at any time.** `grid.getLoadProblems()` returns what loading the data found, such as texts that don't fit a number column. `grid.isLoading()` tells whether the rows shown wait for their data source. Before, only the events `data-problem` and `loading-change` told this, and they can come before `await createGrid(...)` gives you the grid. When the worker renderer can't be used, the console now says why.

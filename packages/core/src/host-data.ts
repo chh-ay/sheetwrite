@@ -7,10 +7,11 @@ import { CellTexts } from "./cell-texts.js";
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import { ENTRY_BOOLEAN, ENTRY_NUMBER, readColumnTexts } from "./number-texts.js";
-import type { Scope } from "./scope.js";
 import { referenceSheetName } from "./sheet-reference.js";
 import type { CellScalar, CellValue } from "./types/cell.js";
+import type { SheetId } from "./types/coordinates.js";
 import type { DataColumnType, DataColumnTypes } from "./types/data.js";
+import type { Sheet } from "./types/document.js";
 import type { Problem } from "./types/problem.js";
 
 /** A value of host data; a `{ kind: "literal" }` one is unwrapped. */
@@ -144,13 +145,17 @@ export function readHostTexts(values: HostValue[], type: DataColumnType | undefi
   });
 }
 
-/** The texts of one column that don't fit its type. */
+/** The texts of one column that don't fit its type, in the rows of one load from `start` to `end`. */
 export class UnreadTexts {
   private count = 0;
   private example = "";
   private readonly rows: number[] = [];
 
-  constructor(private readonly type: DataColumnType | undefined) {}
+  constructor(
+    private readonly type: DataColumnType | undefined,
+    readonly start: number,
+    readonly end: number,
+  ) {}
 
   /** Counts `value`, the cell of `row` after {@link readHostTexts}, if it is such a text. */
   note(value: HostValue, row: number): void {
@@ -159,6 +164,19 @@ export class UnreadTexts {
     if (this.count === 0) this.example = value;
     if (this.count < PLACES) this.rows.push(row);
     this.count += 1;
+  }
+
+  get isEmpty(): boolean {
+    return this.count === 0;
+  }
+
+  /** Adds what `later`, a load of later rows, found in the same column. */
+  with(later: UnreadTexts): UnreadTexts {
+    const both = new UnreadTexts(this.type, this.start, later.end);
+    both.count = this.count + later.count;
+    both.example = this.example;
+    both.rows.push(...[...this.rows, ...later.rows].slice(0, PLACES));
+    return both;
   }
 
   /** What to tell the host about column `col` of the sheet named `sheet`. */
@@ -181,6 +199,43 @@ export class UnreadTexts {
   }
 }
 
+/** What the loads of a store found in its columns, by sheet and column key. */
+export class UnreadColumns {
+  private readonly sheets = new Map<SheetId, Map<string, UnreadTexts[]>>();
+
+  /**
+   * Takes what a load found in a column, in place of what earlier loads found
+   * in the same rows. Returns the column's problem if it had none before.
+   */
+  loaded(sheet: Sheet, col: number, unread: UnreadTexts): Problem | undefined {
+    const column = sheet.columns[col];
+    if (column === undefined) return undefined;
+
+    const columns = this.sheets.get(sheet.id);
+    const before = columns?.get(column.key) ?? [];
+    if (before.length === 0 && unread.isEmpty) return undefined;
+
+    const others = before.filter(({ start, end }) => end <= unread.start || start >= unread.end);
+    const found = unread.isEmpty ? others : [...others, unread];
+    if (columns) columns.set(column.key, found);
+    else this.sheets.set(sheet.id, new Map([[column.key, found]]));
+    return before.length === 0 ? unread.problem(sheet.name, col) : undefined;
+  }
+
+  /** At most one problem for each column of `sheets`. */
+  problems(sheets: readonly Sheet[]): Problem[] {
+    return sheets.flatMap((sheet) => {
+      const columns = this.sheets.get(sheet.id);
+      if (columns === undefined) return [];
+      return sheet.columns.flatMap(({ key }, col) => {
+        const found = (columns.get(key) ?? []).toSorted((a, b) => a.start - b.start);
+        if (found.length === 0) return [];
+        return found.reduce((all, next) => all.with(next)).problem(sheet.name, col) ?? [];
+      });
+    });
+  }
+}
+
 /**
  * Tells the console, and then a grid's listeners: the store may load in the
  * grid's constructor, before a host can listen.
@@ -188,14 +243,14 @@ export class UnreadTexts {
 export function announceDataProblem(
   problem: Problem,
   listeners: ReadonlySet<(problem: Problem) => void>,
-  lifetime: Pick<Scope, "setTimeout">,
+  lifetime: { readonly closed: boolean },
 ): void {
   warnDataProblem(problem);
   tell_listeners_later(problem, listeners, lifetime);
 }
 
 /** The workbooks opened with more filled cells than their users' edits may reach. */
-const OPENED_ABOVE_LIMIT = new WeakMap<object, Problem>();
+const OPENED_ABOVE_LIMIT = new WeakMap<object, { problem: Problem; max: number }>();
 
 /** Tells the app that `store` opened such a workbook, now or when a grid shows it. */
 export function reportOpenedAboveLimit(
@@ -210,7 +265,7 @@ export function reportOpenedAboveLimit(
     message: `The workbook has ${filled.toLocaleString("en-US")} filled cells, more than the limit of ${max.toLocaleString("en-US")} for edits.`,
     hint: "It works as usual, but an edit that adds cells is refused until enough others are cleared.",
   };
-  OPENED_ABOVE_LIMIT.set(store, problem);
+  OPENED_ABOVE_LIMIT.set(store, { problem, max });
   tell(problem);
 }
 
@@ -218,22 +273,31 @@ export function reportOpenedAboveLimit(
 export function tellOpenedAboveLimit(
   store: object,
   listeners: ReadonlySet<(problem: Problem) => void>,
-  lifetime: Pick<Scope, "setTimeout">,
+  lifetime: { readonly closed: boolean },
 ): void {
-  const problem = OPENED_ABOVE_LIMIT.get(store);
+  const problem = OPENED_ABOVE_LIMIT.get(store)?.problem;
   if (problem) tell_listeners_later(problem, listeners, lifetime);
 }
 
-/** Tells the grid's listeners once its constructor is done and a host could listen. */
+/** That problem, as long as `store` still has more cells; `filled` counts them, which takes time. */
+export function openedAboveLimit(store: object, filled: () => number): Problem[] {
+  const opened = OPENED_ABOVE_LIMIT.get(store);
+  return opened && filled() > opened.max ? [opened.problem] : [];
+}
+
+/**
+ * Tells the grid's listeners a microtask later: the controller of the framework
+ * components adds its own right after the grid's constructor.
+ */
 function tell_listeners_later(
   problem: Problem,
   listeners: ReadonlySet<(problem: Problem) => void>,
-  lifetime: Pick<Scope, "setTimeout">,
+  lifetime: { readonly closed: boolean },
 ): void {
-  // An app adds its listeners after `await createGrid`, so a new grid tells them in a later task.
-  lifetime.setTimeout(() => {
+  queueMicrotask(() => {
+    if (lifetime.closed) return;
     for (const listener of listeners) listener(problem);
-  }, 0);
+  });
 }
 
 /** Tells a developer about a problem that no one listens for. */

@@ -2141,8 +2141,13 @@ export class InteractionSessions {
       (target instanceof HTMLInputElement ||
         target instanceof HTMLTextAreaElement ||
         (target instanceof HTMLElement && target.isContentEditable));
-    // A key that a sheet tab has done isn't for the cells either.
-    if (in_editable_widget || (e.defaultPrevented && target !== this.deps.host)) return;
+    if (in_editable_widget) return;
+    // What a sheet's tab has done isn't for the cells; Delete may have removed the tab itself.
+    if (e.defaultPrevented && target !== this.deps.host) return;
+    // Other plain keys on it are the browser's: Enter and Space press it, Tab leaves it.
+    const on_tabs = target instanceof Element && target.closest(".sheetwrite-tabbar") !== null;
+    const is_shortcut = e.ctrlKey || e.metaKey || e.altKey || /^F\d+$/.test(e.key);
+    if (on_tabs && !is_shortcut) return;
     // A key pressed while a command loads its code acts after that command.
     if (this.deps.holdKey(e)) {
       e.preventDefault();

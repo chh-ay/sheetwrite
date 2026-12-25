@@ -87,8 +87,6 @@ import {
   loadEngine,
   onEngineFailure,
   onEngineFamilyFailure,
-  type EngineOptions,
-  type EngineSource,
   stopEngine,
 } from "./engine.js";
 import { errorMessage } from "./error-text.js";
@@ -118,7 +116,7 @@ import {
   registerTableCommands,
 } from "./grid-dialogs.js";
 import type { StepNumber } from "./history.js";
-import { announceDataProblem, tellOpenedAboveLimit } from "./host-data.js";
+import { announceDataProblem, openedAboveLimit, tellOpenedAboveLimit } from "./host-data.js";
 import { hyperlinkAt, resolveHyperlinkTarget, sanitizeCellHyperlink } from "./hyperlink.js";
 import { type InteractionDependencies, InteractionSessions } from "./interaction-sessions.js";
 import { Keymap } from "./keymap.js";
@@ -229,7 +227,6 @@ import {
   beginGridTransactionAdmission,
   hasGridTransactionAdmission,
 } from "./transaction-admission.js";
-import type { SheetwriteAddon } from "./types/addon.js";
 import type {
   CellHyperlink,
   CellScalar,
@@ -267,6 +264,7 @@ import type {
   Workbook,
   WorkbookSnapshot,
 } from "./types/document.js";
+import type { EngineOptions, GridOptions } from "./types/grid-start.js";
 import type { KeyboardAction, KeyboardOptions } from "./types/grid.js";
 import type {
   CellEditor,
@@ -279,7 +277,6 @@ import type {
   GridCommandState,
   GridConfig,
   GridEvents,
-  GridOptions,
   GridPanel,
   GridPresentation,
   InsertPictureOptions,
@@ -296,6 +293,7 @@ import type { Notice, NoticeOptions, ProgressOptions, ProgressTask } from "./typ
 import type { PaintedStyle } from "./types/painted-style.js";
 import type { PictureRef, SheetPicture } from "./types/picture.js";
 import type { PivotDefinition, PivotResultView, PivotSourceField } from "./types/pivot.js";
+import type { Problem } from "./types/problem.js";
 import type { CellRenderer, FilterHeaderSpan, Renderer, Theme } from "./types/render.js";
 import type { SheetSlicer } from "./types/slicer.js";
 import type { Store, VisibleWindowView } from "./types/store.js";
@@ -568,22 +566,6 @@ export function adaptiveRowHeaderWidth(theme: Theme, data_row_count: number): nu
 }
 
 /**
- * What {@link initSheetwrite} loads: the engine, where its WASM comes from,
- * and the add-ons it installs.
- */
-export interface InitSheetwriteOptions {
-  /** Which engine families load with the engine; see {@link EngineOptions}. */
-  engine?: EngineOptions;
-  /** WASM location or bytes for bundlers that miss the asset, or the whole engine compiled. */
-  source?: EngineSource;
-  /**
-   * Add-ons to install, in this order, after the engine loads. A name listed
-   * twice rejects; a name installed by an earlier call is kept.
-   */
-  addons?: readonly SheetwriteAddon[];
-}
-
-/**
  * The add-on registry, once `initSheetwrite` installed any add-on. Its module
  * loads only then, so a page without add-ons carries none of its code.
  */
@@ -594,7 +576,7 @@ let addons: AddonRegistry | undefined;
  * without a grid, such as stores, CSV, XLSX and formulas. A page that only
  * shows a grid doesn't need it: {@link createGrid} does the same itself.
  * Every function and pivot table computes; a family of functions loads when
- * a formula first needs it, unless `engine.preload` names it.
+ * a formula first needs it, unless `preload` names it.
  *
  * @example
  * ```ts
@@ -607,12 +589,12 @@ let addons: AddonRegistry | undefined;
  * @see /docs/start/engine-families/
  * @see createGrid
  */
-export async function initSheetwrite(options: InitSheetwriteOptions = {}): Promise<void> {
+export async function initSheetwrite(options: EngineOptions = {}): Promise<void> {
   // The sheet tabs' code loads alongside the engine, and is here before a grid
   // paints its first frame; the engine takes far longer.
   const tabs = preloadSheetTabs();
   try {
-    await loadEngine(options.source, options.engine);
+    await loadEngine(options.source, options.preload);
   } catch (error) {
     throw normalizeSheetwriteError(error, "initialization-failed", "initialize");
   }
@@ -892,6 +874,7 @@ export class GridImpl implements Grid {
   private active_sheet: SheetId;
   /** The sheet whose rows the view waits on; a `loading-change` stop reports it. */
   private loading_sheet: SheetId = "";
+  private is_loading = false;
   /** Memoized active `Sheet` object; invalidated on store change / tab switch. */
   private active_sheet_cache: Sheet | null = null;
   /** Shows the dashboard view while a dashboard sheet is active; spreadsheet grids only. */
@@ -1205,11 +1188,14 @@ export class GridImpl implements Grid {
         onVisibleWaitChange: (waiting) => {
           if (waiting) this.loading_sheet = this.active_sheet;
           this.aria_mirror.setBusy(waiting);
-          // The first paint runs inside the constructor, before any listener can subscribe.
+          this.is_loading = waiting;
+          // The first paint runs inside the constructor, and the controller of the
+          // framework components listens right after it, so this waits a microtask.
           const event = { sheet: this.loading_sheet, waiting };
-          this.lifetime.setTimeout(() => {
+          queueMicrotask(() => {
+            if (this.lifetime.closed) return;
             for (const fn of this.listeners["loading-change"]) fn(event);
-          }, 0);
+          });
         },
         onError: (request, cause, retry_in_ms) => {
           const error = datasourceRequestError(request, cause);
@@ -2429,15 +2415,30 @@ export class GridImpl implements Grid {
     const failure = normalizeSheetwriteError(error, "renderer-fallback", "renderer-worker", {
       requested: "worker",
     });
-    this.lifetime.setTimeout(() => {
+    console.warn(`Sheetwrite: the grid draws on the page, without its worker: ${failure.message}`);
+    // The controller of the framework components listens right after the constructor,
+    // so this waits a microtask.
+    queueMicrotask(() => {
+      if (this.lifetime.closed) return;
       for (const fn of this.listeners["renderer-fallback"]) {
         fn({ requested: "worker", error: failure });
       }
-    }, 0);
+    });
   }
 
   rendererKind(): "canvas" | "worker" {
     return this.active_renderer_kind;
+  }
+
+  isLoading(): boolean {
+    return this.is_loading;
+  }
+
+  getLoadProblems(): readonly Problem[] {
+    const engine = storeEngine(this.store);
+    if (!engine || this.engine_failure) return [];
+    const above_limit = openedAboveLimit(this.store, () => engine.countFilledCells());
+    return [...engine.loadProblems(), ...above_limit];
   }
 
   private sheet(id: SheetId = this.active_sheet): Sheet {

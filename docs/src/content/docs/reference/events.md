@@ -25,6 +25,22 @@ Framework `onGridChange` / `grid-change` callbacks carry the same committed even
 
 ## Grid events
 
+An event tells that something changed. What happened before you listen is in the grid's state, so read the state first and then listen, without an `await` in between:
+
+```ts prelude="core" partial="requires a mounted grid" title="Problems of the data, whenever you ask"
+const report = (problem: Problem) => console.warn(problem.message, problem.hint);
+grid.getLoadProblems().forEach(report);
+grid.on("data-problem", report);
+```
+
+| Event | The state it changes |
+| --- | --- |
+| `data-problem` | `grid.getLoadProblems()`: what loading the data found, at most one problem for each column and one for the number of cells. Rows that load later add to it, and loading rows again replaces what was found in them. A cell that a person corrects stays in it |
+| `loading-change` | `grid.isLoading()`: whether the rows the grid shows wait for their data source |
+| `renderer-fallback` | `grid.rendererKind()`. The console names the reason |
+
+All events and what they bring:
+
 | Event | Payload |
 | --- | --- |
 | `change` | `ChangeEvent`: `{ transaction; changes; commitReason; source: "local" \| "remote"; epoch? }` |
@@ -42,8 +58,8 @@ Framework `onGridChange` / `grid-change` callbacks carry the same committed even
 | `theme-change` | `{ theme: Theme }`, after `setTheme` or `replaceTheme` changes the base theme. |
 | `renderer-fallback` | `{ requested: "worker"; error: SheetwriteError }`, once, when the worker renderer could not start or stopped. `error.context.failure` is `spawn`, `crash`, `protocol`, `timeout` or `fatal`. |
 | `datasource-error` | `{ request; error: SheetwriteError; retryInMs: number \| null }`; `request` is the `DataSourceRequest` without its `signal`. `retryInMs` is the pause before the grid asks again, or `null` when it does not; see [When a request fails](/docs/features/data/datasources/#when-a-request-fails). `error.context` holds the request numbers, `columnBandCount` and the `start` and `end` of the first 64 column bands; read the column keys from `request`. |
-| `data-problem` | `Problem`: a `number`, `currency` or `date` column of your data has a text that doesn't fit, such as `59,00`, and the cell keeps it as text. Once for each column; `at` and `places` name the cells, `message` has an example and `hint` says what to pass. A listener added right after `await createGrid(…)` hears it too. The console gets a warning too. The code `above-cell-limit` says instead that the opened workbook has more filled cells than edits may reach, so edits that add cells are refused |
-| `loading-change` | `{ sheet: SheetId; waiting: boolean }`, when the rows the grid shows start or stop waiting on `DataSource.getRows`; once per change. A listener added right after `await createGrid(…)` hears the first one too. `sheet` is the sheet whose rows were awaited. Adapters: React `onLoadingChange`, Vue `@loading-change`, Svelte `onLoadingChange`. See [Loading states](/docs/frameworks/lifecycle/#react-to-loading). |
+| `data-problem` | `Problem`: a `number`, `currency` or `date` column of your data has a text that doesn't fit, such as `59,00`, and the cell keeps it as text. Once for each column; `at` and `places` name the cells, `message` has an example and `hint` says what to pass. The console gets a warning too. The code `above-cell-limit` says instead that the opened workbook has more filled cells than edits may reach, so edits that add cells are refused |
+| `loading-change` | `{ sheet: SheetId; waiting: boolean }`, when the rows the grid shows start or stop waiting on `DataSource.getRows`; once per change. `sheet` is the sheet whose rows were awaited. Adapters: React `onLoadingChange`, Vue `@loading-change`, Svelte `onLoadingChange`. See [Loading states](/docs/frameworks/lifecycle/#react-to-loading). |
 | `export-error` | `{ format: "csv" \| "xlsx"; error: SheetwriteError }`, when a built-in toolbar or context-menu export fails. |
 | `chart-select` | `ChartRef \| null`, when a chart on the active sheet is selected; `null` when no chart is selected. |
 | `picture-select` | `PictureRef \| null`, when a picture on the active sheet is selected; `null` when no picture is selected. |

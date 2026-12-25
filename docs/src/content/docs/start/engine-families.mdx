@@ -94,7 +94,7 @@ const grid = await createGrid(host, { workbook, engine: { preload: ["finance", "
 ```
 
 A later grid with `preload` loads the families that are not loaded yet. The React, Vue and Svelte
-components have no `preload` option: call `await initSheetwrite({ engine: { preload } })` before the
+components have no `preload` option: call `await initSheetwrite({ preload })` before the
 first one mounts. Use the same call when you need the engine without a grid.
 
 ## Load families later
@@ -115,8 +115,8 @@ const grid = await createGrid(host, { workbook });
 await loadEngineFamilies(REPORT_FAMILIES);
 ```
 
-`EngineFamily` is the union of the names, and `EngineOptions` is the type of the
-`engine` option.
+`EngineFamily` is the union of the names. `EngineOptions` is the type of the `engine` option, and of
+what `initSheetwrite` takes.
 
 ## Add-ons that need a family
 

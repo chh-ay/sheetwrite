@@ -50,7 +50,6 @@ export {
 export {
   type EngineFamily,
   type EngineModules,
-  type EngineOptions,
   type EngineSource,
   loadEngineFamilies,
 } from "./engine.js";
@@ -89,13 +88,7 @@ export { DEFAULT_XLSX_RESOURCE_LIMITS, XlsxResourceError } from "./xlsx-resource
 
 export { withXlsxFormulaEngine, type XlsxFormulaEngine } from "./xlsx-formulas.js";
 
-export {
-  DEFAULT_THEME,
-  type InitSheetwriteOptions,
-  initSheetwrite,
-  isSheetwriteReady,
-  resolveThemeFromCss,
-} from "./grid.js";
+export { DEFAULT_THEME, initSheetwrite, isSheetwriteReady, resolveThemeFromCss } from "./grid.js";
 
 export { createGrid } from "./grid-start.js";
 
@@ -345,7 +338,7 @@ export type {
   GridConfig,
   GridEvents,
   CreateGridOptions,
-  GridEngineOptions,
+  EngineOptions,
   GridOptions,
   GridSettings,
   GridStartOptions,

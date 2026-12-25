@@ -2,7 +2,7 @@
 import { initSheetwrite, loadEngineFamilies, SheetwriteStore } from "@sheetwrite/core";
 import { FAMILY_NAMES, families } from "@sheetwrite/wasm";
 
-await initSheetwrite({ engine: { preload: "all" } });
+await initSheetwrite({ preload: "all" });
 await loadEngineFamilies(["lambda", "array"]);
 const missing = FAMILY_NAMES.filter((name) => !families.isResident(name));
 if (missing.length > 0) {

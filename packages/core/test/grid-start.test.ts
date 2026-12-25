@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it } from "bun:test";
 
 import { createGrid, type Grid } from "../src/index.js";
-import { nextTurn, Scope } from "../src/scope.js";
+import { unlessAborted } from "../src/scope.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import { makeWorkbook } from "./fixtures.js";
 
@@ -37,19 +37,22 @@ function unreadable_data() {
   };
 }
 
-it("tells a listener added right after `await createGrid` what the start found, once", async () => {
-  const problems: string[] = [];
-  const selections: unknown[] = [];
-
+it("keeps what loading found for an app that asks after `await createGrid`", async () => {
+  const told: string[] = [];
   grid = await createGrid(mount_host(), unreadable_data());
-  grid.on("data-problem", (problem) => problems.push(problem.code));
-  grid.on("selection", ({ selection }) => selections.push(selection));
-  grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 1, col: 0 } });
-  expect(selections).toHaveLength(1);
+  grid.on("data-problem", ({ code }) => told.push(code));
+  await Promise.resolve();
 
-  await nextTurn(new Scope());
-  expect(problems).toHaveLength(1);
-  expect(selections).toHaveLength(1);
+  expect(told).toEqual([]);
+  expect(grid.getLoadProblems().map(({ code }) => code)).toEqual(["not-converted"]);
+});
+
+it("gives a start up at once, also when what it waits for never comes", async () => {
+  const removed = new AbortController();
+  const given_up = unlessAborted(new Promise<never>(() => {}), removed.signal);
+  removed.abort(new Error("the view went away"));
+
+  await expect(given_up).rejects.toThrow("the view went away");
 });
 
 it("makes no grid when the signal gives the start up while the engine loads", async () => {

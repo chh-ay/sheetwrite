@@ -236,6 +236,8 @@ interface Grid {
   getEffectiveTheme(): Theme;
   defineCellRenderer(name: string, renderer: CellRenderer): void;
   rendererKind(): "canvas" | "worker";
+  isLoading(): boolean;
+  getLoadProblems(): readonly Problem[];
 
   // Chrome, commands and configuration
   setConfig(config: GridConfig | undefined): void;

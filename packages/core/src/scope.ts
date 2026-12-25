@@ -55,7 +55,6 @@ export class Scope {
 
   /** Call `callback` after `delayMs`, unless the scope closes first. */
   setTimeout(callback: () => void, delayMs: number): void {
-    if (this.closed) return;
     const remove_clear = this.add(() => clearTimeout(timer));
     const timer = setTimeout(() => {
       remove_clear();
@@ -193,6 +192,23 @@ export function nextTurn(scope: Scope): Promise<void> {
     turn.resolve();
   }, 0);
   return turn.promise;
+}
+
+/**
+ * The result of `work`, or the abort's reason as soon as `signal` aborts, even
+ * when `work` goes on or never settles.
+ */
+export async function unlessAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  const stopped = Promise.withResolvers<never>();
+  const abort = (): void => stopped.reject(signal.reason);
+  signal.addEventListener("abort", abort, { once: true });
+  if (signal.aborted) abort();
+
+  try {
+    return await Promise.race([stopped.promise, work]);
+  } finally {
+    signal.removeEventListener("abort", abort);
+  }
 }
 
 /**

@@ -8,7 +8,7 @@ import {
   createGrid,
   type DocumentOp,
   type Grid,
-  type GridEngineOptions,
+  type EngineOptions,
   type MergeRange,
   type PivotDefinition,
   type SheetId,
@@ -121,7 +121,7 @@ function report_merges(view: ReportView): MergeRange[] {
 async function create_report_grid(
   host: HTMLElement,
   view: ReportView,
-  engine: GridEngineOptions,
+  engine: EngineOptions,
 ): Promise<Grid> {
   const theme = () => ({ ...pageGridTheme(), headerHeight: 0, rowHeaderWidth: view.gutter });
   const grid = await createGrid(host, {
@@ -290,7 +290,7 @@ class Report {
     }).observe(this.#section);
   }
 
-  async #build(engine: GridEngineOptions = {}): Promise<void> {
+  async #build(engine: EngineOptions = {}): Promise<void> {
     const view = this.#view;
     const { places, top } = view;
     const grid = await create_report_grid(this.#host, view, engine);

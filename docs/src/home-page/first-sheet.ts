@@ -8,7 +8,7 @@ import {
   createGrid,
   type DocumentOp,
   type Grid,
-  type GridEngineOptions,
+  type EngineOptions,
   type Range,
   type Style,
   type Theme,
@@ -114,7 +114,7 @@ export class FirstSheet {
     this.now = describe(this.start.clientWidth);
   }
 
-  static async open(page: HTMLElement, engine: GridEngineOptions): Promise<FirstSheet> {
+  static async open(page: HTMLElement, engine: EngineOptions): Promise<FirstSheet> {
     const sheet = new FirstSheet(page);
     await sheet.build(engine);
     sheet.follow_page();
@@ -313,7 +313,7 @@ export class FirstSheet {
   }
 
   /** Makes the sheet that `now` describes. */
-  private async build(engine: GridEngineOptions = {}): Promise<void> {
+  private async build(engine: EngineOptions = {}): Promise<void> {
     const { layout, widths, cells } = this.now;
     const merges = MERGED_PARTS.map((name) => rangeOf(HOME_SHEET, layout[name]))
       .filter(({ start, end }) => start.row !== end.row || start.col !== end.col)

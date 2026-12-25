@@ -254,16 +254,18 @@ For assistive technology, the grid's `role="grid"` element carries `aria-busy="t
 
 ### React to loading
 
-The `loading-change` event fires when the rows the grid shows start or stop waiting on `getRows`, with `{ sheet, waiting }`. It fires once per change, and a listener added right after `await createGrid(…)` hears the first wait too. When a request fails, the rows keep waiting until the grid [gives them up](/docs/features/data/datasources/#when-a-request-fails).
+The `loading-change` event fires when the rows the grid shows start or stop waiting on `getRows`, with `{ sheet, waiting }`. It fires once per change, and `grid.isLoading()` tells whether they wait now. When a request fails, the rows keep waiting until the grid [gives them up](/docs/features/data/datasources/#when-a-request-fails).
 
 <Tabs sync="framework" label="Framework">
   <Tab title="Vanilla">
 
 ```ts prelude="core" partial="requires a mounted grid with a datasource" title="Vanilla loading status"
 const status = document.querySelector<HTMLElement>("#grid-status");
-grid.on("loading-change", ({ waiting }) => {
+const show = (waiting: boolean) => {
   if (status) status.textContent = waiting ? "Loading rows…" : "";
-});
+};
+show(grid.isLoading());
+grid.on("loading-change", ({ waiting }) => show(waiting));
 ```
 
   </Tab>
@@ -315,7 +317,7 @@ If Sheetwrite cannot start, the components report the error instead of showing a
 
 A page starts Sheetwrite only once, and every component shares it. When several components pass a `wasmSource` at the same time, the first one is used. Until the start succeeds, a changed `wasmSource` or a remount tries again. Once Sheetwrite has started, its source stays the same until the page reloads.
 
-The components have no option for add-ons or `preload`. Call `await initSheetwrite({ addons, engine: { preload } })` before the first one mounts.
+The components have no option for add-ons or `preload`. Call `await initSheetwrite({ addons, preload })` before the first one mounts.
 
 ## Server rendering
 

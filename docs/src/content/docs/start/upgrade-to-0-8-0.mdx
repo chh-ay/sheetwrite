@@ -204,7 +204,7 @@ To load every family at startup, set `preload` to `"all"`.
 await initSheetwrite({ engine: await import("@sheetwrite/formulas") });
 ```
 
-```ts compile
+```js partial="0.8 code; from 0.9.0, preload is no longer inside engine"
 import { initSheetwrite } from "@sheetwrite/core";
 
 await initSheetwrite({ engine: { preload: "all" } });
@@ -240,11 +240,13 @@ instead.
 const engine = await import("@sheetwrite/formulas");
 ```
 
-```ts compile
-import { type EngineFamily, type EngineOptions, initSheetwrite } from "@sheetwrite/core";
+```js partial="0.8 code; from 0.9.0, initSheetwrite takes EngineOptions itself"
+import { initSheetwrite } from "@sheetwrite/core";
 
-const REPORT_FAMILIES: readonly EngineFamily[] = ["stats", "finance"];
-const engine: EngineOptions = { preload: REPORT_FAMILIES };
+/** @type {readonly import("@sheetwrite/core").EngineFamily[]} */
+const REPORT_FAMILIES = ["stats", "finance"];
+/** @type {import("@sheetwrite/core").EngineOptions} */
+const engine = { preload: REPORT_FAMILIES };
 
 await initSheetwrite({ engine });
 ```

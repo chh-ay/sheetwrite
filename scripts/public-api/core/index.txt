@@ -1997,7 +1997,9 @@ type EngineModules
 
 interface EngineOptions
   export interface EngineOptions {
+    source?: EngineSource;
     preload?: "all" | readonly EngineFamily[];
+    addons?: readonly SheetwriteAddon[];
   }
 
 type EngineSource
@@ -2315,6 +2317,8 @@ interface Grid
     restoreViewState(state: GridViewState): void;
     rendererKind(): "canvas"
       | "worker";
+    isLoading(): boolean;
+    getLoadProblems(): readonly Problem[];
     on<E extends keyof GridEvents>(evt: E, fn: (e: GridEvents[E]) => void): () => void;
     refresh(): void;
     trimMemory(): void;
@@ -2474,13 +2478,6 @@ interface GridConfig
     keyboard?: boolean | KeyboardOptions | ((e: KeyboardEvent, grid: Grid) => boolean);
     keyboardSettings?: boolean | KeyboardSettingsOptions;
     customLists?: readonly (readonly string[])[];
-  }
-
-interface GridEngineOptions
-  export interface GridEngineOptions {
-    source?: EngineSource;
-    preload?: EngineOptions["preload"];
-    addons?: readonly SheetwriteAddon[];
   }
 
 interface GridEvents
@@ -2643,7 +2640,7 @@ type GridSkeletonOptions
 
 interface GridStartOptions
   export interface GridStartOptions {
-    engine?: GridEngineOptions;
+    engine?: EngineOptions;
     signal?: AbortSignal;
   }
 
@@ -2955,13 +2952,6 @@ class IncompleteDataError
     };
     code: "incomplete-data";
     name: "IncompleteDataError"
-  }
-
-interface InitSheetwriteOptions
-  export interface InitSheetwriteOptions {
-    engine?: EngineOptions;
-    source?: EngineSource;
-    addons?: readonly SheetwriteAddon[];
   }
 
 interface InnerRectangle
@@ -6195,7 +6185,7 @@ function hyperlinkAt
     | null
 
 function initSheetwrite
-  (options?: InitSheetwriteOptions): Promise<void>
+  (options?: EngineOptions): Promise<void>
 
 function isDynamicDateFilter
   (name: string): name is DynamicDateFilter

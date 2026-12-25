@@ -3,7 +3,6 @@ import { afterEach, beforeAll, beforeEach, expect, it } from "bun:test";
 import { expectSame } from "../../../test/expect-same.js";
 import { buildGrid } from "../src/grid-start.js";
 import { DEFAULT_THEME, initSheetwrite } from "../src/grid.js";
-import { nextTurn, Scope } from "../src/scope.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { Column, Grid, GridEvents, GridOptions } from "../src/types.js";
 import { coveredPage, scrollerOf } from "./fixtures.js";
@@ -394,9 +393,10 @@ for (const [mode, stored] of [
     grid.on("loading-change", (event) => changes.push(event));
     mounted = { grid, host };
     flush_frames();
-    await nextTurn(new Scope());
+    await Promise.resolve();
 
     expect(changes).toEqual([{ sheet: "s1", waiting: true }]);
+    expect(grid.isLoading()).toBe(true);
     expect(mirror(host).getAttribute("aria-busy")).toBe("true");
     expect(grid_cell(host, 0, 0)?.textContent).toBe("Loading");
     // Only the painting and the mirror change: the cell keeps its stored value.
@@ -406,12 +406,12 @@ for (const [mode, stored] of [
     page_ready.resolve();
     for (let turn = 0; turn < 16; turn++) await Promise.resolve();
     flush_frames();
-    await nextTurn(new Scope());
 
     expect(changes).toEqual([
       { sheet: "s1", waiting: true },
       { sheet: "s1", waiting: false },
     ]);
+    expect(grid.isLoading()).toBe(false);
     expect(mirror(host).hasAttribute("aria-busy")).toBe(false);
     expect(grid_cell(host, 0, 0)?.textContent).toBe("Item 0");
     expect(grid.store.getCellLoadState?.({ sheet: "s1", row: 0, col: 0 })).toBe("loaded-value");
