@@ -25,25 +25,25 @@ impl CellStore {
     /// `forgetUnsavedCells`.
     #[wasm_bindgen(js_name = keepUnsavedCells)]
     pub fn keep_unsaved_cells(&mut self) {
-        self.0.keep_unsaved_cells();
+        self.0.store_for_old_calls().keep_unsaved_cells();
     }
 
     #[wasm_bindgen(js_name = forgetUnsavedCells)]
     pub fn forget_unsaved_cells(&mut self) {
-        self.0.forget_unsaved_cells();
+        self.0.store_for_old_calls().forget_unsaved_cells();
     }
 
     /// Begins an edit that takes back what a refused one wrote. No limit of unsaved
     /// cells stops it. `commitSources` ends it.
     #[wasm_bindgen(js_name = beginRollback)]
     pub fn begin_rollback(&mut self) {
-        self.0.begin_rollback();
+        self.0.store_for_old_calls().begin_rollback();
     }
 
     /// After a rollback: the cells of `keepUnsavedCells` wait to be saved, and no others.
     #[wasm_bindgen(js_name = restoreUnsavedCells)]
     pub fn restore_unsaved_cells(&mut self) {
-        self.0.restore_unsaved_cells();
+        self.0.store_for_old_calls().restore_unsaved_cells();
     }
 
     /// Whether the unsaved cells of a transaction fit, without changing anything.
@@ -110,6 +110,7 @@ impl CellStore {
         end_col: usize,
     ) {
         self.0
+            .store_for_old_calls()
             .mark_range_clean(sheet, start_row, end_row, start_col, end_col)
     }
 
@@ -117,7 +118,7 @@ impl CellStore {
     /// stored that revision. Revision 0 does nothing.
     #[wasm_bindgen(js_name = acknowledgeRevision)]
     pub fn acknowledge_revision(&mut self, revision: u64) {
-        self.0.acknowledge_revision(revision)
+        self.0.store_for_old_calls().acknowledge_revision(revision)
     }
 
     /// Replaces transient read protection without changing viewport pins.
@@ -136,13 +137,16 @@ impl CellStore {
         columns: &[u32],
     ) {
         self.0
+            .store_for_old_calls()
             .pin_read_window(sheet, start_row, end_row, rows, columns)
     }
 
     /// Replaces viewport-owned protection independently of transient read pins.
     #[wasm_bindgen(js_name = pinViewportBands)]
     pub fn pin_viewport_bands(&mut self, sheet: u32, bands: &[u32]) {
-        self.0.pin_viewport_bands(sheet, bands)
+        self.0
+            .store_for_old_calls()
+            .pin_viewport_bands(sheet, bands)
     }
 
     /// Starts a local edit and returns its revision. Cells it changes stay
@@ -150,21 +154,21 @@ impl CellStore {
     /// ends the edit.
     #[wasm_bindgen(js_name = beginMutation)]
     pub fn begin_mutation(&mut self) -> u64 {
-        self.0.begin_mutation()
+        self.0.store_for_old_calls().begin_mutation()
     }
 
     /// Starts an undo or redo and returns its revision, as `beginMutation` does for an
     /// edit. No limit of unsaved cells stops it.
     #[wasm_bindgen(js_name = beginHistoryStep)]
     pub fn begin_history_step(&mut self) -> u64 {
-        self.0.begin_history_step()
+        self.0.store_for_old_calls().begin_history_step()
     }
 
     /// Starts loading a page from the host. Until `commitSources`, writes are
     /// stored values, not local edits, so they don't become dirty.
     #[wasm_bindgen(js_name = beginPageLoad)]
     pub fn begin_page_load(&mut self) {
-        self.0.begin_page_load()
+        self.0.store_for_old_calls().begin_page_load()
     }
 
     /// Starts applying edits another client committed. As in a page load,
@@ -175,7 +179,7 @@ impl CellStore {
     /// @internal
     #[wasm_bindgen(js_name = beginRemoteLoad)]
     pub fn begin_remote_load(&mut self) {
-        self.0.begin_peer_edit()
+        self.0.store_for_old_calls().begin_peer_edit()
     }
 
     /// Commit staged user or host sources. Admission metadata must be staged
@@ -192,9 +196,9 @@ impl CellStore {
     #[wasm_bindgen(js_name = commitSources)]
     pub fn commit_sources(&mut self, own_edit: Option<bool>) -> i32 {
         if own_edit == Some(true) {
-            self.0.commit_own_edit()
+            self.0.store_for_old_calls().commit_own_edit()
         } else {
-            self.0.commit_sources()
+            self.0.store_for_old_calls().commit_sources()
         }
     }
 
@@ -205,7 +209,7 @@ impl CellStore {
     /// @internal
     #[wasm_bindgen(js_name = takeSpillHolderChanges)]
     pub fn take_spill_holder_changes(&mut self) -> Option<Vec<u32>> {
-        self.0.take_spill_holder_changes()
+        self.0.store_for_old_calls().take_spill_holder_changes()
     }
 
     /// Whether a source rectangle can replace its spill cells without cutting
@@ -265,6 +269,8 @@ impl CellStore {
         reason = "a WebAssembly export: JavaScript passes the rectangle as numbers"
     )]
     pub fn unload_range(&mut self, sheet: u32, r0: usize, c0: usize, r1: usize, c1: usize) {
-        self.0.unload_range(sheet, r0, c0, r1, c1)
+        self.0
+            .store_for_old_calls()
+            .unload_range(sheet, r0, c0, r1, c1)
     }
 }

@@ -39,7 +39,7 @@ pub enum CellInputs {
 
 impl<'t> CellInput<'t> {
     /// What is wrong with it, as the rest of a sentence.
-    fn fault(&self) -> Option<String> {
+    pub(super) fn fault(&self) -> Option<String> {
         let too_long = |text: &str, units_max: usize, holder: &str| {
             (!is_within(text, units_max)).then(|| {
                 let count = text.encode_utf16().count();

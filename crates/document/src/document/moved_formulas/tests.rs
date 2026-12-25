@@ -47,7 +47,7 @@ fn document_with(range: &ProtectedRange) -> Document {
 
     let mut document = empty_document();
     document
-        .change(ObjectChanges::new(added).unwrap().into())
+        .change_as_this_person(ObjectChanges::new(added).unwrap().into())
         .unwrap();
     document
 }
