@@ -50,6 +50,7 @@ pub use font::ThemeFont;
 pub use font::Underline;
 pub use number_format::BuiltInFormat;
 pub use number_format::FormatCode;
+pub use number_format::FormatKind;
 pub use number_format::NumberFormat;
 pub use painted::PaintedDash;
 pub use painted::PaintedLine;
