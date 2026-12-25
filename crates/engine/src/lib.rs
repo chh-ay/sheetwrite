@@ -129,7 +129,6 @@ pub use sheetwrite_document::MadeBy;
 pub use shown_numbers::NumberFormat;
 pub use shown_numbers::NumberFormatter;
 pub use stack::set_family_stack;
-pub use store::edits::undo_record::RecordedUndo;
 pub use store::lost_formulas::LostFormulas;
 pub use store::lost_formulas::MoveLosses;
 pub use store::names::NameInput;

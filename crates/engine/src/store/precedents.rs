@@ -1,6 +1,8 @@
 //! These answer as Excel's Trace Precedents and Trace Dependents do.
 
-use sheetwrite_base::{Area, CellPos, Col, Row};
+use sheetwrite_base::{Area, CellPos};
+
+use crate::cell_area::{area_between, cell_at};
 
 use super::CellStore;
 use crate::eval::direct_readers;
@@ -48,7 +50,7 @@ impl CellStore {
 
         readers
             .into_iter()
-            .filter_map(|reader| Some((reader.sheet.raw(), position(reader.row, reader.column)?)))
+            .filter_map(|reader| Some((reader.sheet.raw(), cell_at((reader.row, reader.column))?)))
             .collect()
     }
 }
@@ -57,15 +59,9 @@ const fn local(cell: CellPos) -> (u32, u32) {
     (cell.row.index(), cell.col.index())
 }
 
-fn position(row: u32, column: u32) -> Option<CellPos> {
-    Some(CellPos {
-        row: Row::new(row)?,
-        col: Col::new(column)?,
-    })
-}
-
-fn area(range: CellRange) -> Option<Area> {
-    let first = position(range.row_start, range.col_start)?;
-    let last = position(range.row_end, range.col_end)?;
-    Some(Area::new(first, last))
+const fn area(range: CellRange) -> Option<Area> {
+    area_between(
+        (range.row_start, range.col_start),
+        (range.row_end, range.col_end),
+    )
 }

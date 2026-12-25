@@ -17,8 +17,8 @@ use sheetwrite_document::{
 };
 
 use super::made_changes::no_memory;
-use super::undo_record::cell_at;
 use crate::cell_area::area_between;
+use crate::cell_area::cell_at;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
 use crate::store::blocks::BLOCK_OK;
@@ -296,7 +296,7 @@ impl CellStore {
     fn formulas_before(&self, losses: &MoveLosses) -> Result<Vec<Change>, ChangeRefusal> {
         let mut places: BTreeMap<u32, Vec<CellPos>> = BTreeMap::new();
         for &[handle, row, column] in losses.cells().as_chunks().0 {
-            if let Some(cell) = cell_at(row, column) {
+            if let Some(cell) = cell_at((row, column)) {
                 places.entry(handle).or_default().push(cell);
             }
         }
@@ -413,7 +413,7 @@ fn scattered_formulas(cells: &[CellBefore]) -> Result<ScatteredCells, BlockError
         block.set_content(CellOffset { row, column: 0 }, CellSource::Formula(formula))?;
 
         let (sheet_row, sheet_column) = cell.at.local();
-        places.extend(cell_at(sheet_row, sheet_column));
+        places.extend(cell_at((sheet_row, sheet_column)));
     }
 
     ScatteredCells::new(places, block.finish()).ok_or(BlockError::TooLarge)

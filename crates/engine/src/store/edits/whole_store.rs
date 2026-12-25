@@ -27,7 +27,6 @@ pub(in crate::store) fn whole_store(store: &CellStore) -> Vec<String> {
         styles: _,            // likewise: edits only use the numbers of styles
         regex_patterns: _,    // compiled again when needed
         edit,
-        undo_record,
         unsaved_before,
         _formula_templates: _, // one per program
         bindings,
@@ -50,7 +49,6 @@ pub(in crate::store) fn whole_store(store: &CellStore) -> Vec<String> {
         format!("objects {}", objects.as_transfer()),
         format!("merges to look at {:?}", objects.moved_merges),
         format!("spill holders {keeps_spill_holders} {spill_holder_changes:?}"),
-        format!("open undo record {}", undo_record.is_some()),
         format!("unsaved cells are kept {}", !unsaved_before.is_empty()),
         format!("relationships {relationships:?}"),
         format!("stored tables {stored_tables:?}"),

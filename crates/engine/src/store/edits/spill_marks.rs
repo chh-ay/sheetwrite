@@ -6,7 +6,7 @@ use sheetwrite_document::{
     SpillHolder,
 };
 
-use super::undo_record::cell_at;
+use crate::cell_area::cell_at;
 use crate::eval::SpillHolderChange;
 use crate::store::CellStore;
 
@@ -20,7 +20,7 @@ impl CellStore {
             let (SpillHolderChange::Mark(key) | SpillHolderChange::RemoveMark(key)) = change;
             let sheet_id = self.tabs.id(key.sheet)?;
             let scope = ObjectScope::Sheet(sheet_id.clone());
-            let cell = cell_at(key.row, key.column)?;
+            let cell = cell_at((key.row, key.column))?;
             match change {
                 SpillHolderChange::Mark(_) => {
                     let id = self.unused_mark_id(&scope, cell)?;

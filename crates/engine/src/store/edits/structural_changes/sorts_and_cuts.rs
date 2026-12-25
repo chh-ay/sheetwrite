@@ -5,11 +5,11 @@ use sheetwrite_document::{
     BlockParts, Change, ChangeRefusal, MadeBy, ObjectChanges, RowSort, SheetId,
 };
 
+use crate::cell_area::cell_at;
 use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
 use crate::store::blocks::BLOCK_OK;
 use crate::store::edits::made_changes::no_memory;
-use crate::store::edits::undo_record::cell_at;
 use crate::store::CellStore;
 
 impl CellStore {
@@ -83,10 +83,10 @@ impl CellStore {
 
         let first = area.first();
         let places = lost.into_iter().filter_map(|offset| {
-            cell_at(
+            cell_at((
                 first.row.index() + offset.div_euclid(columns.count()),
                 first.col.index() + offset % columns.count(),
-            )
+            ))
         });
         let cells = self
             .scattered_before(sheet, places.collect(), BlockParts::Content)

@@ -7,7 +7,7 @@ mod workbook_cells;
 use std::io::Write;
 
 use rustc_hash::FxHashMap;
-use sheetwrite_base::{Area, CellError, CellPos, Col, Row};
+use sheetwrite_base::{Area, CellError, CellPos};
 use sheetwrite_xlsx::{ErrorReason, SpillObstacle, WrittenFormula};
 
 pub use self::workbook_cells::WorkbookCells;
@@ -35,6 +35,7 @@ pub use sheetwrite_xlsx::WrittenValue;
 
 use self::taken_cells::{Blocked, Content, Spilling, TakenCell, TakenCells};
 use self::workbook_cells::WorkbookFacts;
+use crate::cell_area::cell_at;
 use crate::cells::{payload_num, payload_str_id, StyledCell};
 use crate::formula_tokens::check_formula_syntax;
 use crate::formula_xlsx::{reads_live_data, FormulaPlace};
@@ -256,7 +257,7 @@ impl SheetExport {
             }
 
             self.replaced_count += 1;
-            if let Some(position) = position(cell.at) {
+            if let Some(position) = cell_at(cell.at) {
                 let value = cell
                     .value
                     .as_ref()
@@ -275,7 +276,7 @@ impl SheetExport {
         writer: &mut SheetWriter<W>,
         host: &mut impl HostSpelling,
     ) -> sheetwrite_xlsx::Result<()> {
-        let Some(position) = position(at) else {
+        let Some(position) = cell_at(at) else {
             return Ok(());
         };
         if cell.is_own {
@@ -341,7 +342,7 @@ impl SheetExport {
 
         let installed = spilling.installed;
         let end = installed.map_or(at, |range| (range.row_end, range.col_end));
-        let area = Area::new(position, self::position(end).unwrap_or(position));
+        let area = Area::new(position, cell_at(end).unwrap_or(position));
 
         let mut written = WrittenCell::new(position, result_value(store, shown));
         written.style = style;
@@ -403,8 +404,8 @@ impl SheetExport {
 
     /// `known` is what is in the way if it isn't a cell.
     fn obstacle(&self, range: SpillRange, known: Option<SpillObstacle>) -> ErrorReason {
-        let area = position(range.anchor)
-            .zip(position((range.row_end, range.col_end)))
+        let area = cell_at(range.anchor)
+            .zip(cell_at((range.row_end, range.col_end)))
             .map(|(first, last)| Area::new(first, last));
         let mut merged = self.options.merged.iter();
         let by = known.unwrap_or_else(|| {
@@ -442,13 +443,6 @@ pub fn written_value(value: &ReplacedValue) -> WrittenValue<'_> {
         ReplacedValue::Error(error) => WrittenValue::Error(*error),
         ReplacedValue::Text(text) => WrittenValue::TypedText(text),
     }
-}
-
-fn position((row, column): CellKey) -> Option<CellPos> {
-    Some(CellPos {
-        row: Row::new(row)?,
-        col: Col::new(column)?,
-    })
 }
 
 /// Whether a cell shows the error only until its value is there.

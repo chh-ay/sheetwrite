@@ -14,7 +14,6 @@ mod spill_marks;
 mod structural_changes;
 mod tried_values;
 mod typing;
-pub(crate) mod undo_record;
 
 #[cfg(test)]
 mod confirmed_changes;
