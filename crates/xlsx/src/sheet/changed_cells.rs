@@ -7,7 +7,6 @@ use std::iter::Peekable;
 use std::slice::Iter;
 
 use rustc_hash::FxHashMap;
-use sheetwrite_base::a1_notation::write_area;
 use sheetwrite_base::{Area, CellError, CellPos, Row};
 
 use self::elements::{
@@ -15,11 +14,14 @@ use self::elements::{
     SheetChild, TagPlace, TagShape,
 };
 use super::filled_columns::FilledColumns;
-use super::written_cell::{write_cell, write_formula, WrittenCell, WrittenFormula, WrittenValue};
+use super::written_cell::{
+    finish_formula, write_cell, write_dimension, write_end_tag, write_formula, write_row_tag,
+    WrittenCell, WrittenFormula, WrittenValue,
+};
 use super::{FormulaKind, FormulaTag};
 use crate::error::{ChangeFault, Result, SheetFault};
-use crate::escaped_text::push_cell_text;
 use crate::spreadsheet::{check_root, read_text};
+use crate::subjects::WORKSHEETS;
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 use sheetwrite_base::number_conversion::usize_from_u64;
@@ -141,7 +143,7 @@ impl Rewriter<'_, '_> {
     }
 
     fn rewrite(&mut self, changed: Option<Area>) -> Result<()> {
-        check_root(&mut self.reader, b"worksheet")?;
+        check_root(&mut self.reader, WORKSHEETS.word.as_bytes())?;
 
         let read = |tag: StartTag<'_>| Some((SheetChild::of(tag)?, TagShape::of(tag)));
         while let Some((child, shape)) = self.next_child(read)? {
@@ -172,7 +174,7 @@ impl Rewriter<'_, '_> {
         let widened = around(area, changed);
         if widened != area {
             self.copy_until(place.start);
-            self.write_dimension(tag_name, widened);
+            write_dimension(&mut self.output, tag_name, widened);
             self.copied_end = self.position();
         }
     }
@@ -428,11 +430,7 @@ impl<'a> Rewriter<'a, '_> {
             }
         }
 
-        written.push_str(" ref=\"");
-        write_area(area, &mut written);
-        written.push_str("\">");
-        push_cell_text(&mut written, &formula.text);
-        written.push_str(&format!("</{}f>", self.prefix));
+        finish_formula(&mut written, &self.prefix, Some(area), &formula.text);
         Some(written)
     }
 
@@ -451,8 +449,7 @@ impl<'a> Rewriter<'a, '_> {
             }
 
             let before_row = self.output.len();
-            let open_tag = format!("<{}row r=\"{}\">", self.prefix, row.index() + 1);
-            self.output.push_str(&open_tag);
+            write_row_tag(&mut self.output, &self.prefix, row.index(), None, true);
             let before_cells = self.output.len();
 
             self.write_new_cells(row, None, None)?;
@@ -537,14 +534,6 @@ impl<'a> Rewriter<'a, '_> {
         write_cell(&mut self.output, &self.prefix, &written);
     }
 
-    fn write_dimension(&mut self, name: &str, area: Option<Area>) {
-        self.output.push_str(&format!("<{name} ref=\""));
-        if let Some(used) = area {
-            write_area(used, &mut self.output);
-        }
-        self.output.push_str("\"/>");
-    }
-
     /// Writes a self-closing tag of the file as one that has content.
     fn open_element(&mut self, place: TagPlace) {
         self.copy_until(place.start);
@@ -555,7 +544,7 @@ impl<'a> Rewriter<'a, '_> {
     }
 
     fn close_element(&mut self, name: &str) {
-        self.output.push_str(&format!("</{}{name}>", self.prefix));
+        write_end_tag(&mut self.output, &self.prefix, name);
     }
 
     fn copy_until(&mut self, end: usize) {

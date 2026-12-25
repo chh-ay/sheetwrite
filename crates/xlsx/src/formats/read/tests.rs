@@ -4,13 +4,13 @@ use sheetwrite_document::{
     Alignment, Border, Borders, BuiltInFormat, CellProtection, Color, DiagonalBorder, Fill,
     FiniteNumber, Font, FontFamily, FontName, FontSize, FormatCode, Fraction, Gradient,
     GradientShape, GradientStop, GradientStops, HorizontalAlignment, Indent, InnerRectangle,
-    LineStyle, NumberFormat, PaletteIndex, Pattern, PatternFill, RelativeIndent, Rgb,
+    LineStyle, NumberFormat, PaletteIndex, Pattern, PatternFill, ProblemCode, RelativeIndent, Rgb,
     RotationDegrees, Style, TextPosition, TextRotation, ThemeColor, ThemeFont, Tint, Underline,
     VerticalAlignment,
 };
 
-use crate::workbook_tests::{write_styled_workbook, ONE_SHEET};
-use crate::{ErrorKind, Limits, ProblemKind, Result, SheetFault, WorkbookReader};
+use crate::workbook_tests::{kept_differently, write_styled_workbook, ONE_SHEET};
+use crate::{ErrorKind, Limits, Result, SheetFault, WorkbookReader};
 
 const RED: Rgb = Rgb {
     red: 255,
@@ -30,8 +30,8 @@ fn open(styles: &str) -> Result<MemoryWorkbook> {
     WorkbookReader::open(Cursor::new(file), &Limits::default())
 }
 
-fn problems(workbook: &MemoryWorkbook) -> Vec<ProblemKind> {
-    workbook.problems().map(|found| found.kind).collect()
+fn problems(workbook: &MemoryWorkbook) -> Vec<ProblemCode> {
+    kept_differently(workbook.problems())
 }
 
 const fn plain(color: Rgb) -> Color {
@@ -117,12 +117,12 @@ fn reads_every_part_of_a_format() {
          <sz val=\"10.5\"/><color theme=\"4\" tint=\"-0.25\"/><name val=\"A &amp; B\"/><family val=\"2\"/>\
          <charset val=\"161\"/><scheme val=\"minor\"/></font></fonts>\
          <fills><fill><patternFill patternType=\"none\"/></fill>\
-         <fill><patternFill patternType=\"darkUp\"><bgColor indexed=\"10\"/></patternFill></fill></fills>\
+         <fill/><fill><patternFill patternType=\"darkUp\"><bgColor indexed=\"10\"/></patternFill></fill></fills>\
          <borders><border><left/></border><border diagonalUp=\"1\"><left style=\"thin\"/>\
          <right style=\"none\"/><diagonal style=\"double\"><color rgb=\"FFFF0000\"/></diagonal></border></borders>\
          <cellStyleXfs><xf fontId=\"1\"/></cellStyleXfs>\
          <cellXfs><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>\
-         <xf numFmtId=\"164\" fontId=\"1\" fillId=\"1\" borderId=\"1\" applyFont=\"0\" applyFill=\"0\">\
+         <xf numFmtId=\"164\" fontId=\"1\" fillId=\"2\" borderId=\"1\" applyFont=\"0\" applyFill=\"0\">\
          <alignment horizontal=\"centerContinuous\" vertical=\"top\" textRotation=\"135\" wrapText=\"1\" indent=\"3\"/>\
          <protection locked=\"0\" hidden=\"1\"/></xf><xf numFmtId=\"14\"/><xf numFmtId=\"999\"/></cellXfs>",
     )
@@ -288,17 +288,33 @@ fn a_line_of_an_unknown_style_changes_nothing() {
         ..Borders::default()
     };
     assert_eq!(workbook.format_changes()[0].borders, borders);
-    assert_eq!(problems(&workbook), [ProblemKind::UnknownFormat]);
+    assert_eq!(problems(&workbook), [ProblemCode::UnknownFormat]);
+}
+
+/// Recorded in Excel with a red fill there.
+#[test]
+fn the_second_fill_of_a_file_is_gray_dots() {
+    let red =
+        "<fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFFF0000\"/></patternFill></fill>";
+    let workbook = open(&format!(
+        "<fills><fill/>{red}{red}</fills><cellXfs><xf fillId=\"1\"/><xf fillId=\"2\"/></cellXfs>"
+    ))
+    .unwrap();
+
+    let gray = PatternFill::new(Some(Pattern::Gray125), None, None).map(Fill::Pattern);
+    assert_eq!(workbook.cell_format(0).unwrap().fill, gray);
+    let solid = Some(Fill::Solid(plain(RED)));
+    assert_eq!(workbook.cell_format(1).unwrap().fill, solid);
 }
 
 #[test]
 fn reads_gradients() {
     let workbook = open(
-        "<fills><fill><gradientFill degree=\"45\"><stop position=\"0\"><color theme=\"0\"/></stop>\
+        "<fills><fill/><fill/><fill><gradientFill degree=\"45\"><stop position=\"0\"><color theme=\"0\"/></stop>\
          <stop position=\"1\"><color rgb=\"FFFF0000\"/></stop></gradientFill></fill>\
          <fill><gradientFill type=\"path\" left=\"0.5\" right=\"0.5\"><stop position=\"0.25\">\
          <color auto=\"1\"/></stop></gradientFill></fill></fills>\
-         <cellXfs><xf fillId=\"0\"/><xf fillId=\"1\"/></cellXfs>",
+         <cellXfs><xf fillId=\"2\"/><xf fillId=\"3\"/></cellXfs>",
     )
     .unwrap();
 
@@ -335,28 +351,30 @@ fn reads_gradients() {
 
 #[test]
 fn reports_what_a_format_cannot_keep() {
-    for (styles, problem) in [
+    let cases = [
         (
             "<fonts><font><sz val=\"0.5\"/></font></fonts>",
-            ProblemKind::UnknownFormat,
+            ProblemCode::UnknownFormat,
         ),
         (
             "<fonts><font><color theme=\"12\"/></font></fonts>",
-            ProblemKind::UnknownFormat,
+            ProblemCode::UnknownFormat,
         ),
         (
             "<fills><fill><patternFill patternType=\"plaid\"/></fill></fills>",
-            ProblemKind::UnknownFormat,
+            ProblemCode::UnknownFormat,
         ),
         (
             "<cellXfs><xf xfId=\"3\"/></cellXfs>",
-            ProblemKind::NamedStyle,
+            ProblemCode::NamedStyle,
         ),
         (
             "<cellXfs><xf quotePrefix=\"1\"/></cellXfs>",
-            ProblemKind::Apostrophe,
+            ProblemCode::Apostrophe,
         ),
-    ] {
+    ];
+
+    for (styles, problem) in cases {
         assert_eq!(problems(&open(styles).unwrap()), [problem], "{styles}");
     }
 }
