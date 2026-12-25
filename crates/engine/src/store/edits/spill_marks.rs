@@ -2,8 +2,8 @@
 
 use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::{
-    DocumentObject, ObjectChange, ObjectChanges, ObjectId, ObjectKey, ObjectScope, ObjectType,
-    SpillHolder,
+    ChangeRefusal, DocumentObject, ObjectChange, ObjectChanges, ObjectId, ObjectKey, ObjectScope,
+    ObjectType, SpillHolder,
 };
 
 use super::undo_record::cell_at;
@@ -14,18 +14,27 @@ const MARK: ObjectType = ObjectType::SpillHolder;
 
 impl CellStore {
     /// The marks that a calculated own edit still has to add or remove.
-    pub(super) fn marks_of_own_edit(&self) -> Option<ObjectChanges> {
+    ///
+    /// # Errors
+    ///
+    /// When they can't change together.
+    pub(super) fn marks_of_own_edit(&self) -> Result<Option<ObjectChanges>, ChangeRefusal> {
         let mut list = Vec::new();
         for change in self.missing_spill_holder_changes() {
             let (SpillHolderChange::Mark(key) | SpillHolderChange::RemoveMark(key)) = change;
-            let sheet_id = self.tabs.id(key.sheet)?;
+            // Nobody can send a mark for a sheet without an id.
+            let place = self.tabs.id(key.sheet).zip(cell_at(key.row, key.column));
+            let Some((sheet_id, cell)) = place else {
+                continue;
+            };
             let scope = ObjectScope::Sheet(sheet_id.clone());
-            let cell = cell_at(key.row, key.column)?;
             match change {
                 SpillHolderChange::Mark(_) => {
-                    let id = self.unused_mark_id(&scope, cell)?;
-                    let object = DocumentObject::SpillHolder(SpillHolder { id, cell });
-                    list.push(ObjectChange::Put { scope, object });
+                    let id = self.unused_mark_id(&scope, cell);
+                    list.extend(id.map(|unused| ObjectChange::Put {
+                        scope,
+                        object: DocumentObject::SpillHolder(SpillHolder { id: unused, cell }),
+                    }));
                 }
                 SpillHolderChange::RemoveMark(_) => {
                     let here = self.objects_on(sheet_id, MARK, &[Area::new(cell, cell)]);
@@ -35,7 +44,8 @@ impl CellStore {
             }
         }
 
-        ObjectChanges::new(list).filter(|changes| !changes.is_empty())
+        let changes = ObjectChanges::new(list).ok_or(ChangeRefusal::NotMadeHere)?;
+        Ok((!changes.is_empty()).then_some(changes))
     }
 
     /// It comes from the cell, so two people who mark one cell at the same time make one

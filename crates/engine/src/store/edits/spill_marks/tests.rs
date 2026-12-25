@@ -1,5 +1,5 @@
 use sheetwrite_base::{Axis, LineShift, Lines, Shift};
-use sheetwrite_document::{Change, SheetId};
+use sheetwrite_document::{from_json, Change, ObjectChanges, SheetId};
 
 use crate::store::edits::changes_in_steps::WholeEdit;
 use crate::store::edits::made_changes::tests::{block, cells, Content};
@@ -52,6 +52,30 @@ fn the_spill_that_held_the_cells_keeps_them_for_everyone() {
         mine.make_undo(&redo).unwrap();
         assert_eq!(shown(&mine), expected);
     }
+}
+
+/// A mark can move onto a cell that somebody else has marked.
+#[test]
+fn two_marks_on_a_blank_cell_go_and_a_new_one_still_comes() {
+    let [wide, high] = wide_and_high();
+    let mut store = empty();
+    own_edit(&mut store, &wide);
+    let twice: ObjectChanges = from_json(
+        r#"[{"type":"spillHolder","sheetId":"s1","put":{"id":"a","cell":"D8"}},
+            {"type":"spillHolder","sheetId":"s1","put":{"id":"b","cell":"D8"}}]"#,
+    )
+    .unwrap();
+    store
+        .make_confirmed(&[Change::Document(twice.into())])
+        .unwrap();
+
+    let made = own_edit(&mut store, &high);
+
+    assert!(made.added.is_some());
+    assert_eq!(shown(&store), [3.0, 2.0, 0.0]);
+    let marks = store.sheet_objects(0, "spillHolder").unwrap();
+    assert_eq!(marks.matches(r#""cell":"A3""#).count(), 1);
+    assert_eq!(marks.matches("cell").count(), 1);
 }
 
 #[test]
