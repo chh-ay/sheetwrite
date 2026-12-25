@@ -382,9 +382,9 @@ export class AriaMirror {
     if (value === null) return "";
     if (isLoadingCell(view, view_cell)) return LOADING_TEXT;
 
-    return typeof value === "number"
-      ? (view.numbers.texts[view_cell] ?? "")
-      : cellScalarToText(value);
+    return (
+      view.numbers.texts[view_cell] ?? (typeof value === "number" ? "" : cellScalarToText(value))
+    );
   }
 
   /**

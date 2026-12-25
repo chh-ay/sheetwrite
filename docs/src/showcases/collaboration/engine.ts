@@ -462,6 +462,7 @@ export function createCollaborationEngine(
         presentation: "data-grid",
         theme: siteGridTheme(),
         config: {
+          toolbar: false,
           contextMenu: [
             { action: "copy", label: "Copy shared value" },
             { action: "paste" },
@@ -478,7 +479,8 @@ export function createCollaborationEngine(
       if (signal.aborted) return null;
       throw error;
     }
-    openAtTopLeft(grid);
+    // Each person starts on a forecast of their own, so both selections show.
+    openAtTopLeft(grid, { sheet: grid.getActiveSheet(), row: key === "a" ? 2 : 7, col: 2 });
     const sync = new SyncCoordinator(grid, link, {
       documentId: DOCUMENT_ID[target],
       serverVersion: snapshot.version ?? 0,

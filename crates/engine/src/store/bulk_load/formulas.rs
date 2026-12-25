@@ -4,7 +4,7 @@ use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
 use crate::types::{CellKey, FormulaEntry, KIND_EMPTY, KIND_FORMULA, KIND_STRING};
 
-/// What a file last calculated. Circular formulas keep it, as in Excel.
+/// Circular formulas keep it, as in Excel.
 #[derive(Debug)]
 pub(crate) enum SavedResult {
     Value(u8, u64),
@@ -27,7 +27,6 @@ pub(crate) struct LoadedFormula {
 }
 
 impl CellStore {
-    /// Reads a formula against the sheets, names and tables that are there now.
     pub(crate) fn parse_file_formula(
         &self,
         text: &str,

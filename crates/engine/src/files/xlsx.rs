@@ -67,7 +67,6 @@ impl From<sheetwrite_xlsx::Error> for ImportError {
 
 #[derive(Clone, Copy, Debug)]
 pub struct ImportOptions {
-    /// The most cells of all sheets that have a value, a formula or a format.
     pub filled_cells_max: usize,
     pub limits: Limits,
     /// For a caller that reads what the engine doesn't: see [`LoadedWorkbook::take_markup`].
@@ -95,7 +94,6 @@ pub enum LoadProblem {
     /// A formula that the engine can't read or calculate. Its cell has the saved result, or the text
     /// of the formula if the file has none.
     Formula {
-        /// The name of its sheet.
         sheet: String,
         /// Such as `B7`.
         cell: String,
@@ -106,7 +104,6 @@ pub enum LoadProblem {
 /// A cell with a value and no formula, before any store has it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FoundCell {
-    /// Row and column.
     pub at: (u32, u32),
     /// The number of its cell format in the file.
     pub format: u32,
@@ -124,7 +121,6 @@ pub enum FoundValue {
 
 #[derive(Debug)]
 pub struct AttachedWorkbook {
-    /// The handle of each sheet, in the order of the file.
     pub sheets: Vec<u32>,
     pub problems: Vec<LoadProblem>,
 }
@@ -235,7 +231,6 @@ impl LoadedWorkbook {
         self.sheets.iter().map(LoadedSheet::cell_count)
     }
 
-    /// The settings of a sheet's rows; none if there is no such sheet.
     #[must_use]
     pub fn rows(&self, sheet: usize) -> &[RowSettings] {
         self.sheets.get(sheet).map_or(&[], LoadedSheet::rows)

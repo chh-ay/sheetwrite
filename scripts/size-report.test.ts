@@ -3,203 +3,28 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { validateBundlerEvidence, validateComparableAttribution } from "./size-bundler-evidence.js";
-import { classifyPackedPath, summarizePack } from "./size-install.js";
 import {
-  BUNDLER_SOURCE_MAP_MODE,
   capturePublishedRelease,
   ENGINE_FIRST_LOAD_FILES,
   engineBudgetFailures,
+  leakedLazyAssets,
   measureEngineModules,
-  SIZE_PROTOCOL_VERSION,
 } from "./size-report.js";
 
-type Bundler = "next" | "vite" | "webpack";
-
-const MINIFIERS: Record<Bundler, { version: string; minifier: { name: string; version: string } }> =
-  {
-    next: { version: "15.5.9", minifier: { name: "next-swc", version: "15.5.9" } },
-    vite: { version: "7.2.2", minifier: { name: "esbuild", version: "0.25.12" } },
-    webpack: { version: "5.102.1", minifier: { name: "terser-webpack-plugin", version: "5.3.14" } },
-  };
-const EAGER_IMPORTS = ["@sheetwrite/core#createGrid", "@sheetwrite/core#initSheetwrite"];
-
-function provenance(bundler: Bundler) {
-  return {
-    buildMode: "production",
-    minified: true,
-    minifier: MINIFIERS[bundler].minifier,
-    externals: [] as string[],
-    target: "browser",
-    sourceMaps: BUNDLER_SOURCE_MAP_MODE,
-    attributionMethod: "source-map-generated-spans-with-explicit-opaque-assets-v2",
-  };
-}
-
-const asset = (role: string, kind = "javascript", path = `dist/${role}.js`) => ({
-  path,
-  kind,
-  owner: role,
-  roles: [role],
-});
-
-function evidence(
-  assets: Array<{ path: string; kind: string; roles: string[] }>,
-  bundler: Bundler = "webpack",
-  overrides: Record<string, unknown> = {},
-): Record<string, unknown> {
-  const initial = assets.find(
-    (entry) => entry.kind === "javascript" && entry.roles.includes("core-initial"),
-  );
-  return {
-    schemaVersion: SIZE_PROTOCOL_VERSION,
-    bundler,
-    version: MINIFIERS[bundler].version,
-    assets,
-    provenance: provenance(bundler),
-    attribution: [
-      {
-        name: "core-first-paint",
-        entry: "src/main.js",
-        eagerImports: EAGER_IMPORTS,
-        assets: [{ path: initial?.path ?? "dist/main.js", sha256: "a".repeat(64) }],
-        generatedBytes: 10,
-        modules: [
-          {
-            id: "@sheetwrite/core/dist/index.js",
-            owner: "@sheetwrite/core",
-            attribution: "source-map",
-            rawBytes: 10,
-            gzipBytes: 8,
-            brotliBytes: 6,
-          },
-        ],
-      },
-    ],
-    ...overrides,
-  };
-}
-
-const VITE_ROLES = [
-  "core-initial",
-  "react-initial",
-  "vue-initial",
-  "svelte-initial",
-  "shell-initial",
-  "worker-async",
-  "xlsx-async",
-  "charts-async",
-  "queries-async",
-  "chrome-async",
-];
-
-/** One engine family module, which every bundler emits as a lazy asset. */
-const FAMILY_ASSET = asset("engine-families-async", "wasm", "dist/stats-any-hash.wasm");
-
-function comparable(bundler: "next" | "vite", overrides: Record<string, unknown> = {}) {
-  const roles = bundler === "next" ? ["core-initial"] : VITE_ROLES;
+it("finds a lazy file that a page loads at once", () => {
+  const asset = (path: string, ...roles: string[]) => ({
+    path,
+    kind: "javascript" as const,
+    roles,
+  });
   const assets = [
-    ...roles.map((role) => asset(role)),
-    asset("core-initial", "wasm", "dist/runtime.wasm"),
-    FAMILY_ASSET,
+    asset("main.js", "core-initial", "react-initial"),
+    asset("ribbon.js", "chrome-async"),
+    asset("xlsx.js", "core-initial", "xlsx-async"),
   ];
-  return validateBundlerEvidence(evidence(assets, bundler, overrides));
-}
-
-describe("packed file classification", () => {
-  it("fails closed on unclassified files and inconsistent unpacked sizes", () => {
-    expect(classifyPackedPath("dist/icons.svg")).toBe("assets");
-    // The icon sheet's layout manifest is the only JSON asset.
-    expect(classifyPackedPath("dist/icons.json")).toBe("assets");
-    expect(classifyPackedPath("UNICODE-LICENSE.txt")).toBe("metadata");
-    expect(() => classifyPackedPath("dist/unexpected.json")).toThrow("Unclassified");
-    expect(() => classifyPackedPath("OTHER-LICENSE.txt")).toThrow("Unclassified");
-    expect(() => classifyPackedPath("dist/unexpected.bin")).toThrow("Unclassified");
-    expect(() =>
-      summarizePack("test", {
-        filename: "sheetwrite.tgz",
-        size: 4,
-        unpackedSize: 99,
-        files: [
-          { path: "dist/index.js", size: 2 },
-          { path: "package.json", size: 1 },
-        ],
-      }),
-    ).toThrow("do not equal");
-  });
+  expect(leakedLazyAssets({ bundler: "vite", assets })).toEqual(["xlsx.js"]);
 });
 
-describe("manifest ownership", () => {
-  const [core, worker, ribbon, wasm] = [
-    asset("core-initial", "javascript", "dist/main-renamed.js"),
-    asset("worker-async", "javascript", "dist/worker-any-hash.js"),
-    asset("chrome-async", "javascript", "dist/worker-ribbon-hash.js"),
-    asset("core-initial", "wasm", "dist/runtime-any-hash.wasm"),
-  ];
-
-  it.each([
-    ["a missing required asset", [core], "missing required worker-async"],
-    ["a duplicate asset", [core, worker, ribbon, wasm, core], "has a duplicate entry"],
-    [
-      "a worker leaked into an initial entry",
-      [core, { ...worker, roles: ["core-initial", "worker-async"] }, ribbon, wasm, FAMILY_ASSET],
-      "leaked into an initial entry",
-    ],
-    [
-      "an unclassified asset",
-      [{ ...core, owner: "unclassified" }, worker, ribbon, wasm, FAMILY_ASSET],
-      "owner must not be unclassified",
-    ],
-    [
-      "a lazy chunk leaked into an initial entry",
-      [core, worker, { ...ribbon, roles: ["chrome-async", "core-initial"] }, wasm, FAMILY_ASSET],
-      "leaked into an initial entry",
-    ],
-    [
-      "a missing engine family module",
-      [core, worker, ribbon, wasm],
-      "missing required engine-families-async",
-    ],
-    [
-      "an engine family module in an initial entry",
-      [
-        core,
-        worker,
-        ribbon,
-        wasm,
-        { ...FAMILY_ASSET, roles: ["core-initial", "engine-families-async"] },
-      ],
-      "leaked into an initial entry",
-    ],
-  ])("rejects %s", (_label, assets, message) => {
-    expect(() => validateBundlerEvidence(evidence(assets))).toThrow(message);
-  });
-
-  it("rejects incomparable modes, externals, and eager imports", () => {
-    const next = comparable("next");
-    const vite = comparable("vite");
-    for (const [overrides, message] of [
-      [
-        { provenance: { ...vite.provenance, buildMode: "development" } },
-        "not a minified production browser build",
-      ],
-      [{ provenance: { ...vite.provenance, externals: ["react"] } }, "incomparable externals"],
-      [
-        {
-          attribution: vite.attribution.map((entry) => ({
-            ...entry,
-            eagerImports: ["@sheetwrite/core#createGrid"],
-          })),
-        },
-        "eager imports differ",
-      ],
-    ] as const) {
-      expect(() => validateComparableAttribution([next, comparable("vite", overrides)])).toThrow(
-        message,
-      );
-    }
-  });
-});
 describe("published release capture", () => {
   const metadata = (url: string) => {
     const version = "1.2.3";

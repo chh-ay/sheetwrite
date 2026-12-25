@@ -119,104 +119,6 @@ export function VanillaLifecycleDiagram() {
   );
 }
 
-/** One tutorial's path from an XLSX file to a downloaded workbook. */
-function TutorialFlow(
-  props: Readonly<{ host: FigureStep; framework: string; description: string }>,
-) {
-  return (
-    <FlowFigure
-      note="The first sheet's first row becomes the column keys; formulas and formatting aren't kept."
-      steps={[
-        { title: "An .xlsx file", code: ["fromXlsxTable(bytes, options)"] },
-        { ...props.host, tone: "accent" },
-        { title: "Save", code: ["toXlsxWorkbook(grid)", "downloadBytes(…)"] },
-      ]}
-      text={{
-        title: `From an XLSX file to a downloaded workbook in ${props.framework}`,
-        description: props.description,
-      }}
-    />
-  );
-}
-
-const TUTORIAL_DESCRIPTION = (host: string) =>
-  `fromXlsxTable reads the first sheet of the chosen .xlsx file; its first row supplies the column keys, and formula source and formatting are not kept. ${host} toXlsxWorkbook saves the current Grid as a workbook, not only its visible viewport, and downloadBytes downloads it.`;
-
-export function JavaScriptTutorialDiagram() {
-  return (
-    <TutorialFlow
-      description={TUTORIAL_DESCRIPTION(
-        "Your code destroys the old Grid and creates a new one with createGrid on the imported data, then the user edits it.",
-      )}
-      framework="JavaScript"
-      host={{
-        title: "Edit in a Grid",
-        code: ["grid.destroy()", "createGrid(host, { … })"],
-      }}
-    />
-  );
-}
-
-export function ReactTutorialDiagram() {
-  return (
-    <TutorialFlow
-      description={TUTORIAL_DESCRIPTION(
-        "The imported workbook and data go to <SheetwriteGrid> together, which creates a new Grid generation published by onReady; the user edits it.",
-      )}
-      framework="React"
-      host={{
-        title: "Edit in React",
-        code: ["<SheetwriteGrid>", "{...input} onReady={…}"],
-      }}
-    />
-  );
-}
-
-export function VueTutorialDiagram() {
-  return (
-    <TutorialFlow
-      description={TUTORIAL_DESCRIPTION(
-        "The imported workbook and data go to <SheetwriteGrid> together, which creates a new Grid generation published by @ready; the user edits it.",
-      )}
-      framework="Vue"
-      host={{ title: "Edit in Vue", code: ["<SheetwriteGrid>", ":workbook :data @ready"] }}
-    />
-  );
-}
-
-export function SvelteTutorialDiagram() {
-  return (
-    <TutorialFlow
-      description={TUTORIAL_DESCRIPTION(
-        "The imported workbook and data go to <SheetwriteGrid> together, which creates a new Grid generation; bind:grid publishes it, and the user edits it.",
-      )}
-      framework="Svelte"
-      host={{
-        title: "Edit in Svelte",
-        code: ["<SheetwriteGrid>", "bind:grid={activeGrid}"],
-      }}
-    />
-  );
-}
-
-export function NodeTutorialDiagram() {
-  return (
-    <FlowFigure
-      note="No `Grid` and no DOM: formula source is kept, not recalculated."
-      steps={[
-        { title: "Input file", code: ["readFile(input)"], lines: ["Size checked first"] },
-        { title: "Snapshot", code: ["fromXlsxWorkbook(bytes, …)"], tone: "accent" },
-        { title: "Output file", code: ["toXlsxWorkbook(…)", 'writeFile(out, { flag: "wx" })'] },
-      ]}
-      text={{
-        title: "From XLSX bytes to a snapshot and back to a file in Node.js",
-        description:
-          "The command checks the input's size, reads its bytes with readFile and turns them into a WorkbookSnapshot with fromXlsxWorkbook. toXlsxWorkbook writes the snapshot back to bytes, and writeFile with flag \"wx\" refuses to overwrite an existing output. The codec doesn't create a Grid, start a formula engine or touch the DOM; formula source is kept where supported, not recalculated.",
-      }}
-    />
-  );
-}
-
 export function ShellTutorialDiagram() {
   return (
     <FanFigure
@@ -346,11 +248,6 @@ export const GUIDE_DIAGRAMS: Readonly<Record<string, () => JSX.Element>> = {
   "vue-adapter": VueAdapterDiagram,
   "svelte-adapter": SvelteAdapterDiagram,
   "vanilla-lifecycle": VanillaLifecycleDiagram,
-  "tutorial-javascript": JavaScriptTutorialDiagram,
-  "tutorial-react": ReactTutorialDiagram,
-  "tutorial-vue": VueTutorialDiagram,
-  "tutorial-svelte": SvelteTutorialDiagram,
-  "tutorial-nodejs": NodeTutorialDiagram,
   "tutorial-shell": ShellTutorialDiagram,
   "upgrade-0-6-0": Upgrade060Diagram,
   "engine-memory-release": EngineMemoryReleaseDiagram,

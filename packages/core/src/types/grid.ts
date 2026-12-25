@@ -1184,7 +1184,7 @@ export interface GridOptions extends GridSettings {
    * and you call its `dispose()` after the grid's `destroy()`.
    */
   workbook: Workbook | Store;
-  /** Eager column-major values loaded into `workbook.activeSheet`; use instead of `datasource`. */
+  /** The first values of `workbook.activeSheet`, one list per column; use instead of `datasource`. */
   data?: ColumnarData;
 }
 

@@ -1,41 +1,32 @@
-//! The `filterRows` rules: picked values, text and number tests, custom
-//! and month filters, and the row masks they build for one column.
-
 use super::*;
 
-/// Longest picked-value list still scanned linearly: below this, building a
-/// lookup costs more than the comparisons it saves.
+/// Below this many picked values, building a lookup costs more than the comparisons it saves.
 const VALUE_SET_LINEAR_MAX: usize = 8;
 
-/// Sentinel the view layer sends for a picked `TRUE`. The `\0` prefix keeps it
-/// distinct from a cell that holds the text `TRUE`.
+/// The view layer sends this for a picked `TRUE`. The `\0` prefix keeps it distinct from a cell
+/// that holds the text `TRUE`.
 const VALUE_SET_TRUE: &str = "\0TRUE";
 
-/// Sentinel for a picked `FALSE`; see [`VALUE_SET_TRUE`].
+/// See [`VALUE_SET_TRUE`].
 const VALUE_SET_FALSE: &str = "\0FALSE";
 const VALUE_SET_FALSE_BIT: u8 = 1;
 const VALUE_SET_TRUE_BIT: u8 = 2;
 
-/// Picked values of one "values" filter column, prepared once per scan.
-///
-/// The row loop then answers membership without comparing the cell with every
-/// picked value: numeric picks use binary search and text picks use a hash set.
-/// A literal text cell is answered by its pool id alone: the pool holds each
-/// text once, so the cell holds a picked text exactly when its id is one of
-/// the picked texts' ids. `Linear` keeps the scan up to [`VALUE_SET_LINEAR_MAX`].
+/// This is prepared once per scan, so the row loop does not compare the cell with every picked
+/// value: numbers use binary search and texts a hash set. A literal text cell is answered by its
+/// pool id alone, as the pool holds each text once. `Linear` keeps the scan up to
+/// [`VALUE_SET_LINEAR_MAX`].
 pub(super) enum ValueSet<'a> {
     Linear,
     Lookup {
-        /// Picked numbers as bit patterns, sorted for binary search. `-0.0` is
-        /// stored as `0.0` and NaN picks are dropped — exactly the values `f64`
-        /// equality can match.
+        /// These are bit patterns, sorted for binary search. `-0.0` is stored as `0.0` and NaN
+        /// picks are dropped: `f64` equality can match exactly the rest.
         numbers: Vec<u64>,
-        /// The picked texts, built on the first cell that needs them: only
-        /// formula results and paged cells are compared as text.
+        /// This is built on the first cell that needs it: only formula results and paged cells are
+        /// compared as text.
         texts: OnceCell<FxHashSet<&'a str>>,
-        /// Pool ids of the picked texts that the string pool holds.
+        /// Only picked texts that the string pool holds have an id here.
         ids: PoolIdStamps,
-        /// Picked booleans, as the two bits above.
         bools: u8,
     },
 }
@@ -78,9 +69,8 @@ impl<'a> ValueSet<'a> {
         }
     }
 
-    /// Whether `cell`, of resolved `kind` (1 number, 2 text, 3 logical),
-    /// holds a picked value. `numbers` and `texts` are the picks the set was
-    /// built from.
+    /// The resolved `kind` is 1 for a number, 2 for text and 3 for a logical value. `numbers` and
+    /// `texts` are the picks the set was built from.
     fn holds(&self, cell: FilterCell<'_>, kind: u8, numbers: &[f64], texts: &'a [String]) -> bool {
         let FilterCell { data, store, index } = cell;
         let slots = &store.formula_slots;
@@ -125,7 +115,6 @@ impl<'a> ValueSet<'a> {
     }
 }
 
-/// The bit of a picked boolean in [`ValueSet::Lookup`].
 const fn boolean_bit(value: bool) -> u8 {
     if value {
         VALUE_SET_TRUE_BIT
@@ -134,7 +123,7 @@ const fn boolean_bit(value: bool) -> u8 {
     }
 }
 
-/// Filter kinds of [`CellStore::filter_rows_multi`]; its doc says what each keeps.
+/// [`CellStore::filter_rows_multi`] says what each kind keeps.
 const FILTER_VALUES: u8 = 0;
 pub(super) const FILTER_CONTAINS: u8 = 1;
 const FILTER_COMPARE: u8 = 2;
@@ -143,8 +132,6 @@ const FILTER_NON_EMPTY: u8 = 4;
 const FILTER_CUSTOM: u8 = 5;
 const FILTER_MONTHS: u8 = 6;
 
-/// The flat filter arguments of [`CellStore::filter_rows_multi`], as
-/// JavaScript passes them.
 pub(super) struct FilterInput<'a> {
     pub(super) kinds: &'a [u8],
     pub(super) flags: &'a [u8],
@@ -156,8 +143,7 @@ pub(super) struct FilterInput<'a> {
 }
 
 impl<'a> FilterInput<'a> {
-    /// One rule per filter, or `None` when a custom filter's criterion does
-    /// not parse.
+    /// Returns `None` when a custom filter's criterion does not parse.
     pub(super) fn rules(&self, strings: &StringStorage) -> Option<Vec<FilterRule<'a>>> {
         let mut rules = Vec::with_capacity(self.kinds.len());
         let (mut num_offset, mut text_offset) = (0usize, 0usize);
@@ -216,26 +202,23 @@ impl<'a> FilterInput<'a> {
     }
 }
 
-/// What one column filter of [`CellStore::filter_rows_multi`] keeps, parsed
-/// once per scan.
+/// A rule is parsed once per scan.
 pub(super) enum FilterRule<'a> {
-    /// The picked values, from `numbers` and `texts`; `keeps_blank` also
-    /// keeps empty cells.
+    /// `keeps_blank` also keeps empty cells.
     Values {
         keeps_blank: bool,
         set: ValueSet<'a>,
         numbers: &'a [f64],
         texts: &'a [String],
     },
-    /// Text that contains `needle`. A match that ignores case gets `needle`
-    /// lowercased, as [`matches_needle`] expects and `filterRows` passes it.
-    /// The cache is boxed: it is large and the other rules are small.
+    /// A match that ignores case gets `needle` lowercased, as [`TextNeedle`] expects. The cache is
+    /// boxed: it is large and the other rules are small.
     Contains {
         needle: Cow<'a, str>,
         case_insensitive: bool,
         cache: Box<MatchCache>,
     },
-    /// Numbers compared with `value`; [`compare_number`] maps the `op` code.
+    /// [`compare_number`] maps the `op` code.
     Compare {
         op: u8,
         value: f64,
@@ -246,14 +229,12 @@ pub(super) enum FilterRule<'a> {
         any: bool,
         criteria: Vec<Criterion>,
     },
-    /// Dates in these months (1 to 12) of any year.
     Months(&'a [f64]),
     /// An unknown kind keeps no row.
     Never,
 }
 
-/// One cell that a filter or Find reads: the sheet, the store that owns it
-/// and the cell's index in the sheet's column-major storage.
+/// The index is that of the sheet's column-major storage.
 #[derive(Clone, Copy)]
 pub(super) struct FilterCell<'a> {
     pub(super) data: &'a SheetData,
@@ -262,8 +243,8 @@ pub(super) struct FilterCell<'a> {
 }
 
 impl FilterRule<'_> {
-    /// Whether the cell passes, read through the general cell accessors, so
-    /// formulas, errors and paged storage resolve as everywhere else.
+    /// This reads the cell through the general accessors, so formulas, errors and paged storage
+    /// resolve as everywhere else.
     fn keeps(&mut self, cell: FilterCell<'_>) -> bool {
         let FilterCell { data, store, index } = cell;
         let slots = &store.formula_slots;
@@ -313,9 +294,8 @@ impl FilterRule<'_> {
         }
     }
 
-    /// The answer for a literal cell of a dense column, from its raw kind byte
-    /// and payload alone; the same answer [`Self::keeps`] gives. `None` for a
-    /// formula or calculated cell, and for rules that always read the cell.
+    /// This gives the same answer as [`Self::keeps`] from the raw kind byte and payload alone.
+    /// Returns `None` for a formula or calculated cell, and for rules that always read the cell.
     #[inline]
     fn keeps_literal(&mut self, strings: &StringStorage, raw: u8, payload: u64) -> Option<bool> {
         match self {
@@ -369,7 +349,6 @@ impl FilterRule<'_> {
     }
 }
 
-/// A Contains filter's needle: lower-cased once when the match ignores case.
 fn contains_needle(needle: &str, case_insensitive: bool) -> Cow<'_, str> {
     if case_insensitive {
         Cow::Owned(needle.to_lowercase())
@@ -378,7 +357,7 @@ fn contains_needle(needle: &str, case_insensitive: bool) -> Cow<'_, str> {
     }
 }
 
-/// `cell op value` for the [`FilterRule::Compare`] op codes.
+/// The codes are those of [`FilterRule::Compare`].
 fn compare_number(op: u8, cell: f64, value: f64) -> bool {
     match op {
         0 => cell > value,
@@ -390,9 +369,8 @@ fn compare_number(op: u8, cell: f64, value: f64) -> bool {
     }
 }
 
-/// The rows of `rows`, or of the whole sheet when `None`, whose cell in `column`
-/// passes `rule`, in their order. A dense column answers literal cells from
-/// their raw slots; every other cell goes through [`FilterRule::keeps`].
+/// The rows keep their order; `None` reads the whole sheet. A dense column answers literal cells
+/// from their raw slots; every other cell goes through [`FilterRule::keeps`].
 pub(super) fn filter_column(
     store: &CellStore,
     data: &SheetData,
@@ -424,8 +402,7 @@ pub(super) fn filter_column(
     })
 }
 
-/// The rows that `keeps` accepts: of `0..row_count` when `rows` is `None`,
-/// else of `rows`, in their order.
+/// The rows keep their order; `None` reads `0..row_count`.
 fn keep_rows(
     row_count: usize,
     rows: Option<Vec<u32>>,
@@ -438,15 +415,12 @@ fn keep_rows(
     kept
 }
 
-/// Rows of one output mask in [`keep_all_rows`]: one bit of a `u64` each.
+/// Each row is one bit of a `u64`.
 const MASK_ROWS: usize = 64;
 
-/// The rows of `0..row_count` that `keeps` accepts, ascending. The answers of
-/// each 64 rows go into a bit mask, and only then are the kept rows pushed: a
-/// branch on each answer mispredicts on every kept row of a filter that keeps
-/// rows scattered over the sheet. On 1,000,000 rows of seven cities, a
-/// native contains filter takes about half the time of a branch per row
-/// (2.6 ms against 4.9 ms).
+/// The answers of each 64 rows go into a bit mask, and only then are the kept rows pushed: a branch
+/// on each answer mispredicts on every kept row of a filter that keeps scattered rows, and takes
+/// about twice as long.
 pub(super) fn keep_all_rows(row_count: usize, mut keeps: impl FnMut(usize) -> bool) -> Vec<u32> {
     let mut kept = Vec::new();
     for block_start in (0..row_count).step_by(MASK_ROWS) {

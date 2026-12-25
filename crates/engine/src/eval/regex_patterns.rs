@@ -1,12 +1,7 @@
-//! Literal REGEX patterns, shared by the formulas of one store.
-//!
-//! When a formula is installed, the literal pattern argument of `REGEXTEST`,
-//! `REGEXREPLACE` or `REGEXEXTRACT` becomes an [`Ast::RegexPattern`] node.
-//! Formulas with the same pattern text hold the same [`SharedPattern`], which
-//! compiles once for each case mode on first use. The formulas own it: it is
-//! freed when the last formula that holds it goes. The store keeps only a
-//! weak index from pattern text to the shared pattern, so it never keeps a
-//! compiled program alive by itself.
+//! Literal REGEX patterns, shared by the formulas of one store: each literal pattern argument
+//! becomes an [`Ast::RegexPattern`] node that holds a [`SharedPattern`], compiled once for each
+//! case mode on first use. The formulas own it, and the store keeps only a weak index, so it never
+//! keeps a compiled program alive by itself.
 
 use std::cell::{Cell, OnceCell};
 use std::rc::{Rc, Weak};
@@ -16,8 +11,8 @@ use crate::memory::MemoryOwnerStats;
 use crate::regular_expression::{compile, CompileError, Program, TooManySteps};
 use crate::types::{FormulaError, FormulaResult};
 
-/// The index sweeps dead entries once it holds this many, and after that
-/// whenever it doubles, so sweeping costs O(1) per installed pattern.
+/// The index sweeps dead entries once it holds this many, and then whenever it doubles, so sweeping
+/// costs O(1) per installed pattern.
 const FIRST_SWEEP_LEN: usize = 64;
 
 /// Argument position of the pattern in every REGEX function.
@@ -30,14 +25,11 @@ const KEPT_SIZE_MAX: usize = 1 << 20;
 /// A pattern's program, or its error.
 pub(crate) type PatternProgram = FormulaResult<Rc<Program>>;
 
-/// One pattern text and its compiled programs, one per case mode.
 pub(crate) struct SharedPattern {
     /// Shared with the store's index entry, so the text is stored once.
     text: Rc<str>,
     case_sensitive: OnceCell<PatternProgram>,
-    /// The case-insensitive program, compiled on first use.
     case_insensitive: OnceCell<PatternProgram>,
-    /// The size of the programs that all patterns of the store keep.
     kept_size: Rc<Cell<usize>>,
 }
 
@@ -51,7 +43,6 @@ impl SharedPattern {
         }
     }
 
-    /// The pattern as written in the formula.
     pub(crate) fn text(&self) -> &str {
         &self.text
     }
@@ -107,16 +98,13 @@ impl std::fmt::Debug for SharedPattern {
     }
 }
 
-/// One pattern text in [`PatternIndex`] and the pattern formulas share for it,
-/// while any formula holds it.
 struct IndexEntry {
     text: Rc<str>,
     pattern: Weak<SharedPattern>,
 }
 
-/// The store's weak index from pattern text to the formulas' shared pattern,
-/// sorted by text. Formulas are installed far less often than they are
-/// evaluated, so a sorted list serves the lookups.
+/// The list is sorted by text. Formulas are installed far less often than they are evaluated, so a
+/// sorted list serves the lookups.
 #[derive(Default)]
 pub(crate) struct PatternIndex {
     entries: Vec<IndexEntry>,
@@ -125,7 +113,6 @@ pub(crate) struct PatternIndex {
 }
 
 impl PatternIndex {
-    /// The shared pattern for `text`, made when no formula holds one yet.
     fn shared(&mut self, text: &str) -> Rc<SharedPattern> {
         let found = self
             .entries
@@ -159,8 +146,7 @@ impl PatternIndex {
         pattern
     }
 
-    /// Drops the entries of patterns no formula holds, so the list holds at
-    /// most about twice its live entries.
+    /// Keeps the list at about twice its live entries at most.
     fn sweep_when_grown(&mut self) {
         if self.entries.len() < self.sweep_at.max(FIRST_SWEEP_LEN) {
             return;
@@ -171,8 +157,6 @@ impl PatternIndex {
         self.sweep_at = self.entries.len() * 2;
     }
 
-    /// Replaces the literal pattern arguments of the REGEX calls in `ast`
-    /// with shared pattern nodes.
     pub(crate) fn bind(&mut self, ast: &mut Ast) {
         if let Ast::Func(Func::Analysis(id), arguments, _) = ast {
             if is_regex_function(*id) {
@@ -185,8 +169,7 @@ impl PatternIndex {
         });
     }
 
-    /// Counts the index and each pattern text once. Compiled programs are not
-    /// counted.
+    /// Compiled programs are not counted.
     pub(crate) fn add_memory_stats(&self, out: &mut MemoryOwnerStats) {
         let bytes = size_of::<Self>();
         out.add_payload(bytes, bytes);
@@ -208,9 +191,7 @@ impl PatternIndex {
     }
 }
 
-/// Whether the analysis function `id` is a REGEX function, whose literal
-/// pattern the store's formulas share. The parser records such a call, so
-/// installing other formulas skips the pattern walk.
+/// The parser records such a call, so installing other formulas skips the pattern walk.
 pub(crate) const fn is_regex_function(id: u16) -> bool {
     use super::analysis::{REGEXEXTRACT_ID, REGEXREPLACE_ID, REGEXTEST_ID};
 
@@ -274,7 +255,6 @@ const EXTRA_STEPS_PER_CALL: usize = 30_000_000;
 /// What all calls of one recalculation may take beyond them: 1 to 2 seconds.
 const EXTRA_STEPS_PER_RECALCULATION: usize = 300_000_000;
 
-/// The extra steps that the calls of one recalculation have taken.
 #[derive(Default)]
 pub(crate) struct ExtraSteps {
     taken: usize,

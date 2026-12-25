@@ -1,6 +1,3 @@
-//! Block writes: sparse mixed blocks and packed row- or column-major blocks,
-//! checked before any cell changes.
-
 use super::edits::room::block_cells;
 use super::*;
 use crate::cells::StyledCell;
@@ -10,10 +7,9 @@ pub(crate) const BLOCK_INVALID: u32 = 1;
 const BLOCK_SOURCE_INVALID: u32 = 2;
 pub(crate) const BLOCK_RESOURCE_LIMIT: u32 = 3;
 
-/// The source a packed entry writes: a number or boolean carries its number,
-/// text the pool id `string_id` gives, and an error its `FormulaError` slot as
-/// its number. Any other entry, and an error number that names no error,
-/// writes an empty cell. Blocks without text keep no ids, so only text reads one.
+/// A number or boolean carries its number, text the pool id `string_id` gives, and an error its
+/// `FormulaError` slot. Any other entry, and an error number that names no error, writes an empty
+/// cell. Blocks without text keep no ids, so only text reads one.
 fn packed_literal(kind: u8, number: f64, string_id: impl FnOnce() -> u32) -> (u8, u64) {
     match kind {
         KIND_NUMBER | KIND_BOOL => (kind, encode_num(number)),
@@ -23,10 +19,8 @@ fn packed_literal(kind: u8, number: f64, string_id: impl FnOnce() -> u32) -> (u8
     }
 }
 
-/// The source of a packed error entry: the error whose `FormulaError` slot is
-/// `number`, or an empty cell. Out of line, so the error search stays out of
-/// the column loops that write numbers and text: inlined, it made their
-/// per-cell closure too large to inline, and each cell paid for a call.
+/// This is out of line, so the error search stays out of the column loops that write numbers and
+/// text: inlined, it made their per-cell closure too large to inline.
 #[cold]
 #[inline(never)]
 fn packed_error(number: f64) -> (u8, u64) {
@@ -35,14 +29,12 @@ fn packed_error(number: f64) -> (u8, u64) {
         .map_or((KIND_EMPTY, 0), |slot| (KIND_ERROR, slot))
 }
 
-/// Entry indexes of a sparse block grouped by block column: column `c` owns
-/// `entries[starts[c]..starts[c + 1]]`, in caller entry order.
+/// Column `c` owns `entries[starts[c]..starts[c + 1]]`, in caller entry order.
 struct SparseColumns {
     starts: Vec<u32>,
     entries: Vec<u32>,
 }
 
-/// Validated literal entries of a sparse block, in caller entry order.
 struct SparseLiteralBlock<'a> {
     start: (usize, usize),
     dimensions: (usize, usize),
@@ -53,9 +45,7 @@ struct SparseLiteralBlock<'a> {
     string_ids: Vec<u32>,
 }
 
-/// Counts each of `columns` columns' `offsets` into `starts[column + 1]`,
-/// failing on an offset past `cells` or a repeat. Repeats are marked in a
-/// bitset of `cells` bits.
+/// Counts into `starts[column + 1]`, and fails on an offset past `cells` or a repeat.
 #[inline]
 fn count_distinct_offsets(
     offsets: &[u32],
@@ -80,8 +70,7 @@ fn count_distinct_offsets(
     Some(())
 }
 
-/// [`count_distinct_offsets`] without the repeat check, which the caller
-/// makes after sorting each column's offsets.
+/// Doesn't look for repeats: the caller does after sorting each column's offsets.
 #[inline]
 fn count_offsets(offsets: &[u32], cells: usize, columns: usize, starts: &mut [u32]) -> Option<()> {
     for &offset in offsets {
@@ -95,19 +84,17 @@ fn count_offsets(offsets: &[u32], cells: usize, columns: usize, starts: &mut [u3
 }
 
 impl SparseLiteralBlock<'_> {
-    /// Counting-sort entry indexes by column while rejecting invalid or
-    /// repeated offsets. Repeats are found with an offset bitset when it has
-    /// no more words than there are entries, else by sorting each column's
-    /// offsets, so a sparse paged block never allocates by its cell count.
+    /// Sorts by counting. Repeats are found with an offset bitset when it has no more words than
+    /// there are entries, else by sorting each column's offsets, so a sparse paged block never
+    /// allocates by its cell count.
     fn column_entries(&self) -> Option<SparseColumns> {
         let (rows, columns) = self.dimensions;
         let cells = rows * columns;
         let words = cells.div_ceil(u64::BITS as usize);
         let bitset = words <= self.offsets.len();
         let mut starts = vec![0u32; columns + 1];
-        // Two loops, so the bitset loop indexes a bitset of known length. A
-        // shared loop needs a `get_mut` per offset, which adds about three
-        // instructions per cell to a dense load.
+        // There are two loops, so the bitset loop indexes a bitset of known length: a `get_mut` per
+        // offset adds about three instructions per cell to a dense load.
         if bitset {
             count_distinct_offsets(self.offsets, cells, columns, &mut starts)?;
         } else {
@@ -128,7 +115,7 @@ impl SparseLiteralBlock<'_> {
         (bitset || self.columns_have_distinct_offsets(&sparse)).then_some(sparse)
     }
 
-    /// Whether no column lists an offset twice, by sorting each column's offsets.
+    /// Sorts each column's offsets to find repeats.
     fn columns_have_distinct_offsets(&self, columns: &SparseColumns) -> bool {
         let mut column_offsets = Vec::new();
         columns.starts.windows(2).all(|bounds| {
@@ -156,23 +143,16 @@ impl SparseLiteralBlock<'_> {
     }
 }
 
-/// Cell order of the flat input arrays of a packed block write.
-///
-/// The store itself is column-major; the two orders exist because a document
-/// block arrives row-major while a columnar import arrives column-major straight
-/// from its source columns.
+/// The store is column-major, but a document block arrives row-major and a columnar import
+/// column-major.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum BlockInputOrder {
-    /// Cell `(row, column)` sits at `row * columns + column`.
     RowMajor,
-    /// Cell `(row, column)` sits at `column * rows + row`.
     ColumnMajor,
 }
 
-/// The packed text of a block write: `buf` holds the UTF-8 bytes of every
-/// `KIND_STRING` entry in entry order, and the n-th owns
-/// `offsets[n]..offsets[n + 1]`. A block without strings passes an empty
-/// buffer and `&[0]`.
+/// `buf` holds the UTF-8 bytes of every `KIND_STRING` entry in entry order, and the n-th owns
+/// `offsets[n]..offsets[n + 1]`. A block without strings passes an empty buffer and `&[0]`.
 #[derive(Clone, Copy)]
 struct BlockText<'a> {
     buf: &'a [u8],
@@ -180,14 +160,12 @@ struct BlockText<'a> {
 }
 
 impl<'a> BlockText<'a> {
-    /// Whether the offsets run from 0 to the end of the buffer, ascending.
     fn offsets_fit(self) -> bool {
         self.offsets.first() == Some(&0)
             && self.offsets.last() == Some(&(self.buf.len() as u32))
             && self.offsets.windows(2).all(|bounds| bounds[0] <= bounds[1])
     }
 
-    /// The text, when the buffer is UTF-8.
     fn utf8(self) -> Option<BlockStrings<'a>> {
         let text = std::str::from_utf8(self.buf).ok()?;
         Some(BlockStrings {
@@ -197,8 +175,6 @@ impl<'a> BlockText<'a> {
     }
 }
 
-/// The UTF-8 text of a block write with the bounds of its strings, as in
-/// [`BlockText`].
 #[derive(Clone, Copy)]
 struct BlockStrings<'a> {
     text: &'a str,
@@ -206,8 +182,7 @@ struct BlockStrings<'a> {
 }
 
 impl<'a> BlockStrings<'a> {
-    /// Whether there is one string for each of `strings` entries, each
-    /// starting and ending on a character boundary.
+    /// Checks that there is one string for each of `strings` entries, on character boundaries.
     fn slices_fit(self, strings: usize) -> bool {
         self.bounds.len() == strings + 1
             && self
@@ -216,7 +191,6 @@ impl<'a> BlockStrings<'a> {
                 .all(|&bound| self.text.is_char_boundary(bound as usize))
     }
 
-    /// Each string, in entry order. The bounds were checked.
     fn slices(self) -> impl Iterator<Item = &'a str> {
         self.bounds
             .windows(2)
@@ -224,8 +198,7 @@ impl<'a> BlockStrings<'a> {
     }
 }
 
-/// The formula cells of a block write. Each offset names an entry of a sparse
-/// block, or a cell of a packed block in its input order.
+/// Each offset names an entry of a sparse block, or a cell of a packed block in its input order.
 #[derive(Clone, Copy)]
 struct BlockSources<'a> {
     formula_offsets: &'a [u32],
@@ -245,8 +218,7 @@ impl BlockSources<'_> {
         self.formula_offsets.len()
     }
 
-    /// The offset of every formula, or `None` when one is repeated or
-    /// `listed` refuses it.
+    /// Returns `None` when one is repeated or `listed` refuses it.
     fn distinct_offsets(&self, listed: impl Fn(u32) -> bool) -> Option<FxHashSet<u32>> {
         let mut seen = FxHashSet::with_capacity_and_hasher(self.len(), FxBuildHasher);
         for &offset in self.formula_offsets {
@@ -258,8 +230,7 @@ impl BlockSources<'_> {
     }
 }
 
-/// Whether the `rows` by `columns` block from `(start_row, start_col)` lies on
-/// `sheet`, with at most `u32::MAX` cells and every coordinate within `u32`.
+/// The block may have at most `u32::MAX` cells, with every coordinate within `u32`.
 fn block_fits(
     sheet: &SheetData,
     start_row: usize,
@@ -284,8 +255,6 @@ fn block_fits(
         && columns - 1 <= u32::MAX as usize - start_col
 }
 
-/// Flat input arrays of one sparse block write, as documented on
-/// [`CellStore::set_sparse_block`].
 struct SparseBlock<'a> {
     sheet: SheetHandle,
     start_row: usize,
@@ -300,15 +269,12 @@ struct SparseBlock<'a> {
     sources: BlockSources<'a>,
 }
 
-/// The cells a sparse block writes, in entry order, and its entry offsets.
 struct SparseDestinations {
     cells: Vec<(usize, usize)>,
     offsets: FxHashSet<u32>,
 }
 
 impl SparseBlock<'_> {
-    /// Whether the block lies on `sheet`, every entry has its kind, number
-    /// and style, and the text bounds and sources have their shape.
     fn shape_fits(&self, sheet: &SheetData) -> bool {
         let entries = self.offsets.len();
         block_fits(
@@ -324,7 +290,6 @@ impl SparseBlock<'_> {
             && self.sources.shape_fits()
     }
 
-    /// The sheet cell of the block cell at `offset`, row-major.
     const fn cell(&self, offset: u32) -> (usize, usize) {
         let index = offset as usize;
         (
@@ -333,8 +298,7 @@ impl SparseBlock<'_> {
         )
     }
 
-    /// The cells of the entries; `None` when an offset lies outside the
-    /// block or repeats.
+    /// Returns `None` when an offset lies outside the block or repeats.
     fn destinations(&self) -> Option<SparseDestinations> {
         let cell_count = self.rows * self.columns;
         let mut cells = Vec::with_capacity(self.offsets.len());
@@ -349,8 +313,6 @@ impl SparseBlock<'_> {
     }
 }
 
-/// Flat input arrays of one packed block write, as documented on
-/// [`CellStore::set_block_packed`].
 struct PackedBlock<'a> {
     order: BlockInputOrder,
     sheet: SheetHandle,
@@ -366,8 +328,6 @@ struct PackedBlock<'a> {
 }
 
 impl PackedBlock<'_> {
-    /// Whether the block lies on `sheet`, every cell has its kind, number
-    /// and style, and the text bounds and sources have their shape.
     fn shape_fits(&self, sheet: &SheetData) -> bool {
         let cell_count = self.rows.saturating_mul(self.columns);
         block_fits(
@@ -383,7 +343,6 @@ impl PackedBlock<'_> {
             && self.sources.shape_fits()
     }
 
-    /// The key of the sheet cell at input `offset`.
     fn cell_key(&self, offset: u32) -> Option<CellKey> {
         let (row, column) = self
             .order
@@ -392,16 +351,11 @@ impl PackedBlock<'_> {
     }
 }
 
-/// The formula cells of a checked packed block.
 struct PackedSources {
-    /// Whether each cell holds a formula; empty for a block without formulas.
     is_formula: Vec<bool>,
-    /// The entry each formula cell writes, by cell.
     entries: FxHashMap<CellKey, FormulaEntry>,
 }
 
-/// Whether each cell of a packed block holds a formula, as [`PackedSources`]
-/// keeps it; `None` when an offset lies outside the block or repeats.
 fn packed_formula_cells(sources: BlockSources<'_>, cell_count: usize) -> Option<Vec<bool>> {
     if sources.is_empty() {
         return Some(Vec::new());
@@ -564,9 +518,6 @@ impl CellStore {
 }
 
 impl CellStore {
-    /// Body of [`Self::set_sparse_block`]: checks the block's shape and
-    /// text, then writes a literal-only block column by column and any other
-    /// block entry by entry.
     fn write_sparse_block(&mut self, block: &SparseBlock<'_>) -> u32 {
         let mode = self.edit.block_mode();
         let is_edit = matches!(mode, WriteMode::Edit { .. });
@@ -603,7 +554,6 @@ impl CellStore {
         self.write_sparse_entries(block, strings, mode)
     }
 
-    /// Writes a checked literal-only sparse block column by column.
     fn write_sparse_literals(
         &mut self,
         block: &SparseBlock<'_>,
@@ -645,9 +595,7 @@ impl CellStore {
         BLOCK_OK
     }
 
-    /// Writes a checked sparse block entry by entry: checks every offset and
-    /// source, reserves dirty capacity, then writes each entry through
-    /// [`Self::replace_cell_source`].
+    /// Checks every offset and source and reserves dirty capacity before the first write.
     fn write_sparse_entries(
         &mut self,
         block: &SparseBlock<'_>,
@@ -682,8 +630,7 @@ impl CellStore {
         self.write_sparse_cells(block, &string_ids, prepared_sources, mode)
     }
 
-    /// The formulas `block` writes, by entry offset; `None` when a cell has
-    /// no key.
+    /// Returns them by entry offset, or `None` when a cell has no key.
     fn prepare_sparse_sources(
         &self,
         block: &SparseBlock<'_>,
@@ -702,9 +649,7 @@ impl CellStore {
         Some(prepared)
     }
 
-    /// Writes each entry of a checked sparse block: its prepared source, or
-    /// its literal. A page load skips a cell it cannot write; an edit stops
-    /// there.
+    /// A page load skips a cell it cannot write; an edit stops there.
     fn write_sparse_cells(
         &mut self,
         block: &SparseBlock<'_>,
@@ -749,8 +694,7 @@ impl CellStore {
         BLOCK_OK
     }
 
-    /// Shows the value a loaded file saved for the formula at `cell` until
-    /// the load's pass calculates it. A circular formula keeps it, as in
+    /// The value stays until the load's pass calculates it. A circular formula keeps it, as in
     /// Excel, which calculates no circular reference when it opens a file.
     pub(crate) fn show_saved_value(
         &mut self,
@@ -763,9 +707,8 @@ impl CellStore {
         cells.set_derived(index, saved.0, saved.1);
     }
 
-    /// Interns the text of each string entry of `kinds` that a source does
-    /// not own (`owned` of its index), into `ids` at that index. `false` when
-    /// the text runs out of strings, which a checked block never does.
+    /// Leaves out the entries that a source owns (`owned` of its index). Returns `false` when the
+    /// text runs out of strings, which a checked block never does.
     fn intern_block_text(
         &mut self,
         kinds: &[u8],
@@ -788,8 +731,6 @@ impl CellStore {
         true
     }
 
-    /// Shared body of [`Self::set_block_packed`] and
-    /// [`Self::set_column_block_packed`].
     fn write_packed_block(&mut self, block: &PackedBlock<'_>) -> u32 {
         let Some(cell_count) = block.rows.checked_mul(block.columns) else {
             return BLOCK_INVALID;
@@ -834,8 +775,6 @@ impl CellStore {
         self.write_packed_cells(block, strings, sources, mode.revision())
     }
 
-    /// Writes a checked packed block whose dirty capacity is reserved:
-    /// interns its literal text, then replaces every cell's source.
     fn write_packed_cells(
         &mut self,
         block: &PackedBlock<'_>,
@@ -848,8 +787,6 @@ impl CellStore {
             entries,
         } = sources;
         let holds_formula = |offset: usize| is_formula.get(offset) == Some(&true);
-        // Only string cells read their pool ids, so a block without text,
-        // such as an all-number import, allocates none.
         let mut string_ids = if strings.bounds.len() == 1 {
             Vec::new()
         } else {
@@ -873,10 +810,9 @@ impl CellStore {
             styles,
             ..
         } = *block;
-        // Every cell of the block runs this closure. Called instead of inlined
-        // into the column loops, it costs each number cell about 40 more
-        // instructions (a third of a numeric import). LLVM does not inline it
-        // on its own: several monomorphs of the range writer call it.
+        // This is inlined into the column loops: as a call it costs each number cell about 40 more
+        // instructions. LLVM does not inline it on its own, because several monomorphs of the range
+        // writer call it.
         let written = self.replace_range_sources(
             at,
             (rows, columns),
@@ -903,8 +839,7 @@ impl CellStore {
         }
     }
 
-    /// The sources of `block`'s `cell_count` cells; `None` when an offset
-    /// lies outside the block or repeats, or a cell has no key.
+    /// Returns `None` when an offset lies outside the block or repeats, or a cell has no key.
     fn prepare_packed_sources(
         &self,
         block: &PackedBlock<'_>,
@@ -928,11 +863,8 @@ impl CellStore {
 }
 
 impl CellStore {
-    /// Writes a validated, spill-free literal block column by column: a block
-    /// on a dense or local sheet, or a page load into a datasource-paged sheet.
-    /// Formula retirement and dirty seeds still describe only listed cells,
-    /// and a page load leaves cells with an unacknowledged edit, and their
-    /// formulas, alone.
+    /// Serves a dense or local sheet, or a page load into a datasource-paged sheet. A page load
+    /// leaves cells with an unacknowledged edit, and their formulas, alone.
     #[inline(never)]
     fn write_sparse_columns(
         &mut self,

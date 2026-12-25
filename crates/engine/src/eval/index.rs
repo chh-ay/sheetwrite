@@ -1,13 +1,7 @@
-//! INDEX: one cell of an area, or with a zero position a whole row or column.
-//!
-//! A zero row or column selects every row or column of the area, as in
-//! Excel, so `SUM(INDEX(A1:B5,0,1))` sums column A. A literal zero, FALSE and
-//! text such as "50%" that rounds down to zero, or a
-//! position left empty, as in `INDEX(A1:B5,,1)`, makes the call an array
-//! expression, which spills in a cell and feeds a range-reading
-//! function. A zero that arrives at run time, from a cell, can only give one
-//! value, so it works when the selection has one cell and is `#VALUE!`
-//! otherwise.
+//! INDEX: one cell of an area, or with a zero position a whole row or column, as in Excel, so
+//! `SUM(INDEX(A1:B5,0,1))` sums column A. A position written as zero, or left empty, makes the call
+//! an array expression. A zero that arrives at run time, from a cell, can only give one value, so
+//! it works when the selection has one cell and is `#VALUE!` otherwise.
 
 use std::ops::Range;
 
@@ -88,14 +82,12 @@ fn is_table(area: &Ast) -> bool {
     }
 }
 
-/// The rows and columns of an array that INDEX selects.
 struct Selection {
     rows: Range<usize>,
     columns: Range<usize>,
 }
 
-/// The computed array INDEX reads and the 1-based row and column it selects,
-/// where zero is a whole axis.
+/// The 1-based row and column; zero is a whole axis.
 struct IndexTarget {
     array: ValueRows,
     row: usize,
@@ -103,8 +95,7 @@ struct IndexTarget {
 }
 
 impl IndexTarget {
-    /// The cells `row` and `column` select; zero selects every row or column.
-    /// `None` when a position is outside the array.
+    /// Returns `None` when a position is outside the array.
     fn selection(&self) -> Option<Selection> {
         let (rows, columns) = self.array.shape();
         let axis = |index: usize, count: usize| match index {
@@ -118,7 +109,6 @@ impl IndexTarget {
         })
     }
 
-    /// The value at a zero-based `row` and `column` of the selection.
     fn value(&self, row: usize, column: usize) -> Value {
         self.array
             .value(row, column)
@@ -126,13 +116,12 @@ impl IndexTarget {
     }
 }
 
-/// A non-negative position argument; zero means the whole axis.
+/// Zero means the whole axis.
 #[expect(clippy::map_err_ignore, reason = "negative positions are #VALUE!")]
 fn position(value: &Value) -> Result<usize, FormulaError> {
     usize::try_from(position_from(value)?).map_err(|_| FormulaError::Value)
 }
 
-/// The area number, from 1, as an index from 0.
 pub(super) fn area_index(value: &Value) -> Result<usize, FormulaError> {
     position(value)?.checked_sub(1).ok_or(FormulaError::Value)
 }
@@ -152,9 +141,8 @@ impl CellStore {
         self.index_area(&arguments[0], arguments.get(AREA_ARG), at.deeper(), pass)
     }
 
-    /// The part of a computed array that INDEX selects. A one-row or
-    /// one-column array needs only one position; the other axis is its only
-    /// row or column.
+    /// A one-row or one-column array needs only one position; the other axis is its only row or
+    /// column.
     fn index_target(
         &self,
         area: &Ast,
@@ -185,7 +173,6 @@ impl CellStore {
         Ok(IndexTarget { array, row, column })
     }
 
-    /// INDEX in a value position: the one selected cell.
     pub(super) fn eval_index(
         &self,
         arguments: &[Ast],
@@ -197,7 +184,6 @@ impl CellStore {
             .unwrap_or_else(Value::Error)
     }
 
-    /// INDEX for one element of a list of positions: the first selected cell.
     pub(super) fn eval_index_element(
         &self,
         arguments: &[Ast],
@@ -208,8 +194,7 @@ impl CellStore {
             .unwrap_or_else(Value::Error)
     }
 
-    /// The first selected cell; `#VALUE!` when `only_one` and several are
-    /// selected.
+    /// Gives `#VALUE!` when `only_one` is set and several are selected.
     fn first_selected(
         &self,
         arguments: &[Ast],

@@ -70,6 +70,8 @@
   /* The user's own width, from its divider (name-box-divider.ts). */
   width: var(--sheetwrite-name-box-width, calc(4 * var(--sheetwrite-size-control)));
   max-width: 50%;
+  /* Room for the divider, which has half a step on both sides. */
+  margin-inline-end: calc(5 * var(--sheetwrite-space-xs) - var(--sheetwrite-space-sm));
   padding: 0;
   /* The field fills the box up to its arrow, so its text needs no nudge. */
   --sheetwrite-edge-label: 0px;
@@ -87,30 +89,37 @@
   color: var(--sheetwrite-color-text-secondary);
 }
 
-/* Excel's three dots, in the row's gap after the box. */
+/* Excel's three dots between the box and the formula bar. */
 .sheetwrite-name-box-divider {
   position: absolute;
   inset-block: 0;
-  inset-inline-start: 100%;
-  width: var(--sheetwrite-space-sm);
+  inset-inline-start: calc(100% + var(--sheetwrite-hairline) + var(--sheetwrite-space-xs) / 2);
+  display: grid;
+  place-items: center;
+  width: calc(4 * var(--sheetwrite-space-xs));
   border-radius: var(--sheetwrite-radius-xs);
-  color: var(--sheetwrite-color-text-tertiary);
+  color: var(--sheetwrite-color-text-secondary);
   cursor: col-resize;
   touch-action: none;
 }
 
 .sheetwrite-name-box-divider::before {
+  --dot: calc(2 * var(--sheetwrite-hairline));
+  content: "";
+  width: var(--dot);
+  height: var(--dot);
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow:
+    0 calc(-2.5 * var(--dot)) currentColor,
+    0 calc(2.5 * var(--dot)) currentColor;
+}
+
+/* A wider place to grab than it looks. */
+.sheetwrite-name-box-divider::after {
   content: "";
   position: absolute;
-  inset: 0;
-  margin-block: auto;
-  height: calc(3 * var(--sheetwrite-space-xs));
-  background: radial-gradient(
-      circle,
-      currentColor var(--sheetwrite-hairline),
-      transparent calc(1.5 * var(--sheetwrite-hairline))
-    )
-    center / 100% var(--sheetwrite-space-xs);
+  inset: 0 calc(-1 * var(--sheetwrite-space-xs));
 }
 
 .sheetwrite-name-box-divider:is([data-dragging], :focus-visible) {
@@ -120,6 +129,7 @@
 @media (hover: hover) {
   .sheetwrite-name-box-divider:hover {
     color: var(--sheetwrite-color-text-accent);
+    background: var(--sheetwrite-color-fill-hover);
   }
 }
 
@@ -131,6 +141,7 @@
 @media (pointer: coarse) {
   .sheetwrite-field.sheetwrite-name-box {
     width: calc(2.5 * var(--sheetwrite-size-control));
+    margin-inline-end: 0;
   }
 
   .sheetwrite-name-box-divider {

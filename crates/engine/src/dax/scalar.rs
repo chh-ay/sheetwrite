@@ -1,7 +1,6 @@
-//! DAX's rules for scalar values, which differ from the grid's: BLANK is
-//! its own value in arithmetic (`BLANK()+1` is 1, `BLANK()*1` is BLANK),
-//! division by zero gives an infinity instead of `#DIV/0!`, text compares
-//! without case, and comparing text with a number is an error. See "DAX
+//! DAX's rules for scalar values differ from the grid's: BLANK is its own value in arithmetic
+//! (`BLANK()+1` is 1, `BLANK()*1` is BLANK), division by zero gives an infinity instead of
+//! `#DIV/0!`, text compares without case, and comparing text with a number is an error. See "DAX
 //! operators" and "Handling blanks" in Microsoft's DAX reference.
 
 use std::cmp::Ordering;
@@ -10,7 +9,7 @@ use super::lexer::Operator;
 use crate::eval::{number_from_text, text_from_value};
 use crate::types::{FormulaError, Value};
 
-/// A number operand: `None` for BLANK.
+/// Returns `None` for BLANK.
 fn number(value: &Value) -> Result<Option<f64>, FormulaError> {
     match value {
         Value::Number(number) => Ok(Some(*number)),
@@ -21,7 +20,6 @@ fn number(value: &Value) -> Result<Option<f64>, FormulaError> {
     }
 }
 
-/// `left op right` for `+ - * / ^`.
 pub(crate) fn arithmetic(operator: Operator, left: &Value, right: &Value) -> Value {
     let operands = number(left).and_then(|first| Ok((first, number(right)?)));
     let (first, second) = match operands {
@@ -55,7 +53,7 @@ pub(crate) fn arithmetic(operator: Operator, left: &Value, right: &Value) -> Val
     Value::Number(result)
 }
 
-/// `left & right`: both as text, BLANK as empty text.
+/// BLANK is empty text.
 pub(crate) fn concatenate(left: &Value, right: &Value) -> Value {
     match (text_from_value(left), text_from_value(right)) {
         (Ok(first), Ok(second)) => Value::text(format!("{first}{second}")),
@@ -63,9 +61,8 @@ pub(crate) fn concatenate(left: &Value, right: &Value) -> Value {
     }
 }
 
-/// The order of two values as DAX compares them: BLANK as the other side's
-/// zero (0, empty text or FALSE), text without case. Text against a number
-/// or a boolean is `#VALUE!`.
+/// BLANK compares as the other side's zero (0, empty text or FALSE), and text without case. Text
+/// against a number or a boolean is `#VALUE!`.
 pub(crate) fn order(left: &Value, right: &Value) -> Result<Ordering, FormulaError> {
     match (left, right) {
         (Value::Error(error), _) | (_, Value::Error(error)) => Err(*error),
@@ -86,8 +83,8 @@ pub(crate) fn order(left: &Value, right: &Value) -> Result<Ordering, FormulaErro
     }
 }
 
-/// The Data Model has a text order of its own, which isn't known to be the
-/// sheet's: by the codes of the small letters.
+/// The Data Model has a text order of its own, which isn't known to be the sheet's: by the codes of
+/// the small letters.
 fn compare_ignoring_case(left: &str, right: &str) -> Ordering {
     left.to_lowercase().cmp(&right.to_lowercase())
 }
@@ -115,15 +112,15 @@ pub(crate) fn compare(operator: Operator, left: &Value, right: &Value) -> Value 
     })
 }
 
-/// Whether two values are one key, as `IN` matches them: equal as
-/// [`order`] compares them, except that BLANK equals only BLANK.
+/// Whether `IN` matches the values: they are equal as [`order`] compares them, except that BLANK
+/// equals only BLANK.
 pub(crate) fn same_key(left: &Value, right: &Value) -> bool {
     (*left == Value::Blank) == (*right == Value::Blank)
         && order(left, right).is_ok_and(|ordering| ordering == Ordering::Equal)
 }
 
-/// Two-argument `MIN` (`wanted` is `Less`) or `MAX`: the value that
-/// compares first, BLANK as zero, so `MIN(BLANK(), 3)` is BLANK.
+/// Returns the value that compares first for `MIN` (`wanted` is `Less`) or `MAX`. BLANK counts as
+/// zero, so `MIN(BLANK(), 3)` is BLANK.
 pub(crate) fn extreme_pair(wanted: Ordering, left: Value, right: Value) -> Value {
     match order(&right, &left) {
         Ok(ordering) if ordering == wanted => right,
@@ -132,7 +129,7 @@ pub(crate) fn extreme_pair(wanted: Ordering, left: Value, right: Value) -> Value
     }
 }
 
-/// `&&`, or `||` for [`Operator::Or`]. DAX evaluates both sides.
+/// DAX evaluates both sides.
 pub(super) fn logic(operator: Operator, first: &Value, second: &Value) -> Value {
     match (truth(first), truth(second)) {
         (Ok(left), Ok(right)) => Value::Bool(if operator == Operator::Or {
@@ -144,7 +141,7 @@ pub(super) fn logic(operator: Operator, first: &Value, second: &Value) -> Value 
     }
 }
 
-/// A value as a condition: numbers are true when not zero, BLANK is false.
+/// Numbers are true when not zero, and BLANK is false.
 pub(crate) fn truth(value: &Value) -> Result<bool, FormulaError> {
     match value {
         Value::Bool(flag) => Ok(*flag),

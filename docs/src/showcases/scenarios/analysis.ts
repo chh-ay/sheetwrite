@@ -316,13 +316,19 @@ export interface AnalysisScenario {
   grid(): Grid | null;
   /** The cell the "edit an order" step points at. */
   dipOrder(): CellAddress | null;
+  /** The pivot's cell for the dip region in its price-change month. */
+  dipCell(): CellAddress | null;
   /** The pivot's revenue for the dip region in its price-change month, which the edit moves. */
   dipTotal(): number | null;
   dispose(): void;
 }
 
-/** The pivot's value at a month row and region column, found by its labels. */
-function pivot_value(grid: Grid, month: number, region: string): number | null {
+/** The pivot's cell at a month row and region column, found by its labels, and its value. */
+function pivot_cell(
+  grid: Grid,
+  month: number,
+  region: string,
+): { addr: CellAddress; value: number } | null {
   const result = grid.getPivotResult(SUMMARY_SHEET, PIVOT_ID);
   if (result?.status !== "ok") return null;
   const at = (row: number, col: number) => result.cells[row * result.cols + col];
@@ -335,7 +341,11 @@ function pivot_value(grid: Grid, month: number, region: string): number | null {
   for (let r = result.headerRows; r < result.rows; r++) {
     if (at(r, result.labelCols - 1) === month) row = r;
   }
-  return row < 0 || col < 0 ? null : Number(at(row, col));
+  if (row < 0 || col < 0) return null;
+  return {
+    addr: { sheet: SUMMARY_SHEET, row: result.anchor.row + row, col: result.anchor.col + col },
+    value: Number(at(row, col)),
+  };
 }
 
 /** Throws with the transaction's first issue, so a broken setup is visible on the page. */
@@ -464,13 +474,15 @@ export function createAnalysisScenario(host: HTMLElement): AnalysisScenario {
   })();
 
   const stop_theme = observeSiteTheme(() => shell?.setTheme(siteGridTheme()));
+  const dip = () =>
+    shell ? pivot_cell(shell.grid, iso_serial(PRICE_CHANGE_MONTH), DIP_REGION) : null;
 
   return {
     ready,
     grid: () => shell?.grid ?? null,
     dipOrder: () => dip_order,
-    dipTotal: () =>
-      shell ? pivot_value(shell.grid, iso_serial(PRICE_CHANGE_MONTH), DIP_REGION) : null,
+    dipCell: () => dip()?.addr ?? null,
+    dipTotal: () => dip()?.value ?? null,
     dispose() {
       disposal.abort();
       stop_framing?.();

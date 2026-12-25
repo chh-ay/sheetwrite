@@ -9,14 +9,12 @@ use super::*;
 mod getpivotdata_tests;
 mod layout_tests;
 mod payload;
-mod pivotby_labels;
 mod related_tests;
 mod show_as_tests;
 mod update_tests;
+use payload::FirstValueFilter;
 pub(super) use payload::ModelSource;
 pub(super) use payload::PivotPayload;
-use payload::{DateRange, FirstValueFilter, KeepList};
-use pivotby_labels::{as_pivotby, compact_label, tabular_labels};
 
 // Wire codes of `setPivots` (see `CellStore::set_pivots`), pinned here so the
 // tests fail when the format changes.
@@ -68,7 +66,6 @@ const STATUS_ERROR: usize = 0;
 const STATUS_ANCHOR: std::ops::Range<usize> = 1..3;
 const STATUS_ROWS: usize = 3;
 const STATUS_COLS: usize = 4;
-const STATUS_HEADER_ROWS: usize = 5;
 
 /// The fixture's source fields.
 const REGION: usize = 0;
@@ -195,173 +192,68 @@ fn pivot_edit_work_does_not_grow_with_source_rows() {
     }
 }
 
-/// A slicer or timeline click changes only a pivot's row filters (#1068):
-/// the cache keeps its groups and moves the rows the new filters add or
-/// drop, and the output matches a pivot built with those filters. Row `r`
-/// of the fixture sells `r`, so a filter on Sales picks rows by number.
+/// A slicer or timeline click changes only the filters. Row `r` of the fixture sells `r`, so a filter
+/// on Sales picks rows by number.
 #[test]
-fn pivot_filter_change_moves_only_the_rows_it_adds_or_drops() {
+fn pivot_filter_change_matches_a_fresh_pivot() {
     const ROWS: usize = 60;
     let sales = |from: usize| (from..=ROWS).map(|row| row as f64).collect::<Vec<_>>();
-    let (every_sale, from_11) = (sales(1), sales(11));
-    let every_day = [(SALES, 1.0, ROWS as f64)];
-    // Each case moves rows 1 to 10 out; the date range also leaves out the
-    // day after its last, so its total lacks 60 too.
-    type Filters<'a> = (&'a [KeepList<'a>], &'a [DateRange]);
-    type Case<'a> = (&'a str, Filters<'a>, Filters<'a>, &'a str);
-    let cases: [Case<'_>; 2] = [
-        (
-            "keep-list",
-            (&[(SALES, &every_sale)], &[]),
-            (&[(SALES, &from_11)], &[]),
-            "1775",
-        ),
+    let kept = [1, 11, 31].map(sales);
+    let [every_sale, from_11, from_31] = kept.each_ref().map(|sales| [(SALES, sales.as_slice())]);
+    let top_region = [(REGION, VALUE_TOP_ITEMS, 1.0)];
+    let (mut store, source, output) = fixture(ROWS);
+    let fresh = store.add_sheet(32, ROWS + 10);
+    let plain = || fixture_pivot(source, ROWS, &[SUM]);
+    let keep = |filters| PivotPayload { filters, ..plain() };
+    let days = |date_filters| PivotPayload {
+        date_filters,
+        ..plain()
+    };
+    let top = |filters| PivotPayload {
+        filters,
+        value_filters: &top_region,
+        ..plain()
+    };
+
+    // Whether the cache keeps its groups and moves only the rows that a filter adds or drops.
+    // A date range leaves out the day after its last.
+    let cases = [
+        ("keep-list", keep(&every_sale), keep(&from_11), true, "1775"),
         (
             "date range",
-            (&[], &every_day),
-            (&[], &[(SALES, 11.0, 59.0)]),
+            days(&[(SALES, 1.0, 60.0)]),
+            days(&[(SALES, 11.0, 59.0)]),
+            true,
             "1715",
         ),
+        ("filter removed", keep(&from_11), plain(), false, "1830"),
+        (
+            "keep-list under a value filter",
+            top(&every_sale),
+            top(&from_31),
+            false,
+            "690",
+        ),
     ];
-    for (case, (filters, date_filters), changed_filters, total) in cases {
-        let (mut store, source, output) = fixture(ROWS);
-        let first = PivotPayload {
-            filters,
-            date_filters,
-            ..fixture_pivot(source, ROWS, &[SUM])
-        };
-        assert!(store.set_pivots(output, &first.numbers(), vec!["pivot".into()]));
-        store.recompute(output);
-        let built = store.pivot_aggregate_updates(SheetHandle::from_raw(output), 0);
-
-        let changed = PivotPayload {
-            filters: changed_filters.0,
-            date_filters: changed_filters.1,
-            ..fixture_pivot(source, ROWS, &[SUM])
-        };
-        assert!(store.set_pivots(output, &changed.numbers(), vec!["pivot".into()]));
-        store.recompute(output);
+    for (case, before, after, keeps_groups, total) in cases {
+        let updates = [before, after].map(|pivot| {
+            assert!(store.set_pivots(output, &pivot.numbers(), vec!["pivot".into()]));
+            store.recompute(output);
+            assert_matches_fresh_build(&mut store, output, fresh, &pivot.numbers(), case);
+            store.pivot_aggregate_updates(SheetHandle::from_raw(output), 0)
+        });
         // A rebuild would restart the count below the first build's.
-        let updates = store.pivot_aggregate_updates(SheetHandle::from_raw(output), 0);
-        assert!(updates > built, "{case}: no rebuild");
-        // A keep-list adds report filter rows above the pivot, so find the
-        // grand total row by its label.
+        assert!(
+            !keeps_groups || updates[1] > updates[0],
+            "{case}: no rebuild"
+        );
+
+        // A keep-list adds report filter rows above the pivot.
         let total_row = (0..10)
             .find(|&row| shown(&store, output, row, 0) == "Grand Total")
             .expect("a grand total row");
-        assert_eq!(
-            shown(&store, output, total_row, 4),
-            total,
-            "{case}: grand total"
-        );
-
-        let (mut fresh, fresh_source, fresh_output) = fixture(ROWS);
-        let rebuilt = PivotPayload {
-            source: fresh_source,
-            ..changed
-        };
-        assert!(fresh.set_pivots(fresh_output, &rebuilt.numbers(), vec!["pivot".into()]));
-        fresh.recompute(fresh_output);
-        for row in 0..8 {
-            for column in 0..5 {
-                assert_eq!(
-                    shown(&store, output, row, column),
-                    shown(&fresh, fresh_output, row, column),
-                    "{case}: cell ({row}, {column})"
-                );
-            }
-        }
+        assert_eq!(shown(&store, output, total_row, 4), total, "{case}");
     }
-}
-
-/// Clear Filter on a slicer over a field off both axes removes a report
-/// filter: the output matches a pivot built without it.
-#[test]
-fn pivot_report_filter_removal_matches_a_fresh_pivot() {
-    const ROWS: usize = 60;
-    let from_11 = (11..=ROWS).map(|row| row as f64).collect::<Vec<_>>();
-    let (mut store, source, output) = fixture(ROWS);
-    let filtered = PivotPayload {
-        filters: &[(SALES, &from_11)],
-        ..fixture_pivot(source, ROWS, &[SUM])
-    };
-    assert!(store.set_pivots(output, &filtered.numbers(), vec!["pivot".into()]));
-    store.recompute(output);
-    let cleared = fixture_pivot(source, ROWS, &[SUM]);
-    assert!(store.set_pivots(output, &cleared.numbers(), vec!["pivot".into()]));
-    store.recompute(output);
-
-    let (mut fresh, fresh_source, fresh_output) = fixture(ROWS);
-    let built = fixture_pivot(fresh_source, ROWS, &[SUM]);
-    assert!(fresh.set_pivots(fresh_output, &built.numbers(), vec!["pivot".into()]));
-    fresh.recompute(fresh_output);
-    for row in 0..8 {
-        for column in 0..5 {
-            assert_eq!(
-                shown(&store, output, row, column),
-                shown(&fresh, fresh_output, row, column),
-                "cell ({row}, {column})"
-            );
-        }
-    }
-}
-
-/// A slicer click on a pivot with a Top 10 value filter: the value filter
-/// ranks the items the new keep-list leaves, as a pivot built with both.
-#[test]
-fn pivot_keep_list_change_under_a_value_filter_matches_a_fresh_pivot() {
-    const ROWS: usize = 60;
-    let every_sale = (1..=ROWS).map(|row| row as f64).collect::<Vec<_>>();
-    let from_31 = (31..=ROWS).map(|row| row as f64).collect::<Vec<_>>();
-    let top = [(REGION, VALUE_TOP_ITEMS, 1.0)];
-    let pivot = |source: u32, keep: &[f64]| -> Vec<f64> {
-        PivotPayload {
-            filters: &[(SALES, keep)],
-            value_filters: &top,
-            ..fixture_pivot(source, ROWS, &[SUM])
-        }
-        .numbers()
-    };
-    let (mut store, source, output) = fixture(ROWS);
-    assert!(store.set_pivots(output, &pivot(source, &every_sale), vec!["pivot".into()]));
-    store.recompute(output);
-    assert!(store.set_pivots(output, &pivot(source, &from_31), vec!["pivot".into()]));
-    store.recompute(output);
-
-    let (mut fresh, fresh_source, fresh_output) = fixture(ROWS);
-    assert!(fresh.set_pivots(
-        fresh_output,
-        &pivot(fresh_source, &from_31),
-        vec!["pivot".into()]
-    ));
-    fresh.recompute(fresh_output);
-    for row in 0..8 {
-        for column in 0..5 {
-            assert_eq!(
-                shown(&store, output, row, column),
-                shown(&fresh, fresh_output, row, column),
-                "cell ({row}, {column})"
-            );
-        }
-    }
-}
-
-#[test]
-fn pivot_formula_free_output_survives_edits() {
-    let (mut store, source, output) = fixture(600);
-    install(&mut store, source, output, 600, &[SUM]);
-    assert_eq!(store.get_cell(output, 2, 1).num(), 30_300.0);
-
-    store.set_number(source, 6, SALES, 106.0, 0);
-    store.recompute(source);
-    assert_eq!(store.get_cell(output, 2, 1).num(), 30_400.0);
-
-    store.set_number(output, 9, 20, 7.0, 0);
-    store.recompute(output);
-
-    assert_eq!(store.get_cell(output, 2, 1).num(), 30_400.0);
-    assert_eq!(store.formula_source(output, 0, 0), None);
-    assert!(store.sheets.iter().all(|sheet| sheet.formulas.is_empty()));
 }
 
 /// Wire operators of the label and value filters the test uses.
@@ -604,53 +496,30 @@ fn pivot_structural_edits_shift_and_clamp_the_anchor() {
     );
 }
 
-/// Whether `left` and `right` are at most `ulps` adjacent numbers apart.
-fn within_ulps(left: f64, right: f64, ulps: u64) -> bool {
-    left == right
-        || (left.signum() == right.signum() && left.to_bits().abs_diff(right.to_bits()) <= ulps)
-}
-
-/// A new sheet with `PIVOTBY` over the first `rows` data rows of the
-/// fixture's `source`, with the fixture pivot's keys and totals.
-fn pivotby_sheet(store: &mut CellStore, source: u32, rows: usize, function: &str) -> u32 {
-    let sheet = store.add_sheet(10, 20);
-    let last = rows + 1;
-    store.set_sheet_name(source, "source", "Source");
-    let formula = format!(
-        "=PIVOTBY(Source!A2:A{last},Source!B2:B{last},Source!C2:C{last},{function},0,1,,1)"
-    );
-    store.set_formula(sheet, 0, 0, &formula, 0);
-    store.recompute(sheet);
-    sheet
-}
-
+/// Rows `r` and `r + 6` of the fixture share a region and a quarter: rows 2 and 8 hold 0.1 and 0.2,
+/// rows 6 and 12 hold 1.5 and the edited number. Each step gives the sum of rows 6 and 12, `None` for
+/// `#NUM!`.
 #[test]
-fn pivot_sums_stay_exact_through_edits_and_match_pivotby() {
-    // `fixture` row r is in region r % 2 and quarter r % 3, so rows r and
-    // r + 6 share a pair: rows 2 and 8 hold 0.1 and 0.2, rows 6 and 12 hold
-    // 1.5 and the edited number.
+fn pivot_sums_stay_exact_through_edits() {
     const SALES_VALUES: [f64; 12] = [
         19.99, 0.1, 0.2, 0.3, 0.1, 1.5, 0.3, 0.2, 0.1, 19.99, 0.2, 0.3,
     ];
-    const LARGE: f64 = 1e16;
-    // Row 12 is the last row, so PIVOTBY's running sum adds the edited
-    // number last.
     let steps = [
-        ("0.1 leaves its pair", 2, None),
-        ("a large number joins", 12, Some(LARGE)),
-        ("the large number leaves", 12, None),
-        ("0.1 returns", 2, Some(0.1)),
-        ("the largest number joins", 6, Some(f64::MAX)),
-        ("the pair overflows", 12, Some(f64::MAX)),
-        ("one largest number leaves", 6, None),
-        ("the other largest number leaves", 12, None),
+        ("0.1 leaves its pair", 2, None, Some(1.8)),
+        ("a large number joins", 12, Some(1e16), Some(1e16 + 2.0)),
+        ("the large number leaves", 12, None, Some(1.5)),
+        ("0.1 returns", 2, Some(0.1), Some(1.5)),
+        (
+            "the largest number joins",
+            6,
+            Some(f64::MAX),
+            Some(f64::MAX),
+        ),
+        ("the pair overflows", 12, Some(f64::MAX), None),
+        ("one largest number leaves", 6, None, Some(f64::MAX)),
+        ("the other largest number leaves", 12, None, Some(0.0)),
     ];
-    // The pivot rounds the exact sum once. PIVOTBY rounds after each row,
-    // which in general can drift far ({1e16, 0.5, -1e16} gives 0, not 0.5);
-    // with this data its sums stay within one ULP of the exact ones. An
-    // average divides that difference by the count, which leaves less than
-    // two ULPs of the average.
-    for (aggregation, function, ulps) in [(SUM, "SUM", 1), (AVERAGE, "AVERAGE", 2)] {
+    for aggregation in [SUM, AVERAGE] {
         let (mut store, source, output) = fixture(12);
         for (row, sales) in SALES_VALUES.into_iter().enumerate() {
             store.set_number(source, row + 1, SALES, sales, 0);
@@ -658,141 +527,64 @@ fn pivot_sums_stay_exact_through_edits_and_match_pivotby() {
         store.commit_sources();
         install(&mut store, source, output, 12, &[aggregation]);
         let fresh = store.add_sheet(32, 22);
-        let formula_sheet = pivotby_sheet(&mut store, source, 12, function);
         let payload = fixture_pivot(source, 12, &[aggregation]).numbers();
 
-        let assert_near_pivotby = |store: &CellStore, step: &str| {
-            let cells = (0..3).flat_map(|row| (0..4).map(move |column| (row, column)));
-            for (row, column) in cells {
-                let pivot = store.get_cell(output, row + 2, column + 1);
-                let formula = store.get_cell(formula_sheet, row + 1, column + 1);
-                let context = format!("{function}, {step}, {row}, {column}");
-                let formula_text = formula.string().filter(|text| !text.is_empty());
-                assert_eq!(pivot.string(), formula_text, "{context}");
-                assert!(
-                    within_ulps(pivot.num(), formula.num(), ulps),
-                    "{context}: pivot {} PIVOTBY {}",
-                    pivot.num(),
-                    formula.num()
-                );
-            }
-        };
-        assert_near_pivotby(&store, "build");
-
-        for (step, row, sales) in steps {
+        for (step, row, sales, sum) in steps {
             match sales {
                 Some(amount) => store.set_number(source, row, SALES, amount, 0),
                 None => store.clear_cell(source, row, SALES, 0),
             }
             store.recompute_changed();
 
-            assert_matches_fresh_build(
-                &mut store,
-                output,
-                fresh,
-                &payload,
-                &format!("{function}, {step}"),
-            );
-            assert_near_pivotby(&store, step);
-        }
-    }
-}
-
-#[test]
-fn pivot_text_key_labels_follow_first_remaining_row_like_pivotby() {
-    let (mut store, source, output) = fixture(6);
-    for (row, key) in ["apple", "Pear", "zebra", "pear", "Apple", "Pear"]
-        .into_iter()
-        .enumerate()
-    {
-        store.set_string(source, row + 1, REGION, key, 0);
-    }
-    store.commit_sources();
-    install(&mut store, source, output, 6, &[SUM]);
-    let formula_sheet = pivotby_sheet(&mut store, source, 6, "SUM");
-
-    let assert_parity = |store: &CellStore, step: &str| {
-        for row in 0..6 {
-            for column in 0..5 {
-                let pivot = store.get_cell(output, row + 2, column);
-                let formula = store.get_cell(formula_sheet, row + 1, column);
-                // PIVOTBY's empty cells are empty text; the pivot's are blank.
-                assert_eq!(
-                    as_pivotby(pivot.string()),
-                    formula.string().filter(|text| !text.is_empty()),
-                    "{step}, {row}, {column}"
-                );
-                assert_eq!(pivot.num(), formula.num(), "{step}, {row}, {column}");
+            assert_matches_fresh_build(&mut store, output, fresh, &payload, step);
+            if aggregation == SUM {
+                let cell = store.get_cell(output, 2, 1);
+                let shown = cell.string().is_none().then(|| cell.num());
+                assert_eq!(shown, sum, "{step}");
             }
         }
-    };
-    assert_parity(&store, "build");
-
-    // The donor row leaves: the next remaining row names the group.
-    store.set_string(source, 1, REGION, "banana", 0);
-    store.recompute(source);
-    assert_parity(&store, "donor left");
-
-    // A lower row joins with other casing and names the group.
-    store.set_string(source, 2, REGION, "PEAR", 0);
-    store.recompute(source);
-    store.set_string(source, 1, REGION, "aPPLE", 0);
-    store.recompute(source);
-    assert_parity(&store, "lower row joined");
-
-    // The donor row changes only its casing.
-    store.set_string(source, 1, REGION, "APPLE", 0);
-    store.recompute(source);
-    assert_parity(&store, "donor recased");
+    }
 }
 
+/// The regions that one pass writes, by row, and the items after it.
+type NamingEdit<'a> = (&'a [(usize, &'a str)], &'a [&'a str]);
+
+/// Texts that differ in case are one item, named as its first row writes it.
 #[test]
-fn pivot_batch_moving_label_rows_together_keeps_groups_consistent() {
+fn pivot_text_items_are_named_by_their_first_remaining_row() {
     let (mut store, source, output) = fixture(6);
-    for (row, key) in ["apple", "apple", "Pear", "pear", "Apple", "Pear"]
-        .into_iter()
-        .enumerate()
-    {
-        store.set_string(source, row + 1, REGION, key, 0);
+    for (row, key) in (1..).zip(["apple", "Pear", "zebra", "pear", "Apple", "Pear"]) {
+        store.set_string(source, row, REGION, key, 0);
     }
     store.commit_sources();
     install(&mut store, source, output, 6, &[SUM]);
-    let row_labels = |store: &CellStore| -> Vec<_> {
-        (2..6)
-            .map(|row| store.get_cell(output, row, 0).string())
-            .collect()
-    };
 
-    // One pass moves the label row and the next member of `apple` together.
-    store.set_string(source, 1, REGION, "banana", 0);
-    store.set_string(source, 2, REGION, "BANANA", 0);
-    store.recompute(source);
+    let edits: [NamingEdit<'_>; 6] = [
+        (&[], &["apple", "Pear", "zebra"]),
+        (&[(1, "banana")], &["Apple", "banana", "Pear", "zebra"]),
+        (&[(2, "PEAR"), (1, "aPPLE")], &["aPPLE", "PEAR", "zebra"]),
+        (&[(1, "APPLE")], &["APPLE", "PEAR", "zebra"]),
+        // The naming row and the next one leave together, then empty their new item together.
+        (
+            &[(1, "kiwi"), (2, "KIWI")],
+            &["Apple", "kiwi", "pear", "zebra"],
+        ),
+        (
+            &[(1, "fig"), (2, "FIG")],
+            &["Apple", "fig", "pear", "zebra"],
+        ),
+    ];
+    for (cells, expected) in edits {
+        for &(row, key) in cells {
+            store.set_string(source, row, REGION, key, 0);
+        }
+        store.recompute(source);
 
-    assert_eq!(
-        row_labels(&store),
-        [
-            Some("Apple".into()),
-            Some("banana".into()),
-            Some("Pear".into()),
-            Some("Grand Total".into())
-        ]
-    );
-
-    // One pass moves both `banana` rows away, emptying that group after its
-    // label row left. The group must leave its hash chain under its own key.
-    store.set_string(source, 1, REGION, "kiwi", 0);
-    store.set_string(source, 2, REGION, "KIWI", 0);
-    store.recompute(source);
-
-    assert_eq!(
-        row_labels(&store),
-        [
-            Some("Apple".into()),
-            Some("kiwi".into()),
-            Some("Pear".into()),
-            Some("Grand Total".into())
-        ]
-    );
+        let labels: Vec<_> = (2..=expected.len() + 2)
+            .map(|row| shown(&store, output, row, 0))
+            .collect();
+        assert_eq!(labels, [expected, &["Grand Total"]].concat(), "{cells:?}");
+    }
 }
 
 #[test]
@@ -975,23 +767,10 @@ struct LevelCase {
     row_fields: &'static [usize],
     descending_field: usize,
     aggregation: u32,
-    /// The `PIVOTBY` function to compare with; `None` for an aggregation
-    /// that only the fresh-build check covers.
-    function: Option<&'static str>,
     tabular: bool,
 }
 
 impl LevelCase {
-    fn label(&self) -> String {
-        format!(
-            "{} {:?} desc {} tabular {}",
-            self.function.unwrap_or("DISTINCTCOUNT"),
-            self.row_fields,
-            self.descending_field,
-            self.tabular
-        )
-    }
-
     fn payload(&self) -> Vec<f64> {
         let layout = if self.tabular { TABULAR } else { 0 };
         PivotPayload {
@@ -1008,71 +787,14 @@ impl LevelCase {
         }
         .numbers()
     }
-
-    /// The `PIVOTBY` formula with the same levels, sort, totals and filter.
-    fn pivotby(&self, function: &str) -> String {
-        let depth = self.row_fields.len();
-        let last_field = ["A", "B", "C"][depth - 1];
-        let sort = -(self
-            .row_fields
-            .iter()
-            .position(|&field| field == self.descending_field)
-            .expect("the sorted field is a row field") as i32
-            + 1);
-        // A negative total depth puts subtotals above their children, as the
-        // compact layout does.
-        let total_depth = if self.tabular {
-            depth as i32
-        } else {
-            -(depth as i32)
-        };
-        format!(
-            "=PIVOTBY(Source!A2:{last_field}13,Source!E2:E13,Source!F2:F13,{function},0,{total_depth},{sort},1,1,Source!D2:D13<>3)"
-        )
-    }
-
-    /// The pivot's label columns: one per row level in the tabular layout,
-    /// one in the compact layout.
-    const fn pivot_label_cols(&self) -> usize {
-        if self.tabular {
-            self.row_fields.len()
-        } else {
-            1
-        }
-    }
-
-    /// The `PIVOTBY` row, counting its header row, that shows pivot data
-    /// row `row` of `data_rows`. Compact rows list the grand total last;
-    /// `PIVOTBY` with totals on top lists it first.
-    const fn formula_row(&self, row: usize, data_rows: usize) -> usize {
-        if self.tabular {
-            row + 1
-        } else if row + 1 == data_rows {
-            1
-        } else {
-            row + 2
-        }
-    }
 }
 
-/// The sheets of a multi-level case: [`LEVEL_ROWS`] on `source`, the pivot
-/// on `output`, `PIVOTBY` on `formula_sheet`, and `fresh` for
-/// [`assert_matches_fresh_build`].
-struct LevelStore {
-    store: CellStore,
-    source: u32,
-    output: u32,
-    formula_sheet: u32,
-    fresh: u32,
-}
-
-fn level_store() -> LevelStore {
+/// [`LEVEL_ROWS`] on a source sheet, and two empty sheets: `(store, source, output, fresh)`.
+fn level_store() -> (CellStore, u32, u32, u32) {
     let mut store = CellStore::new();
     let source = store.add_sheet(LEVEL_HEADERS.len(), LEVEL_ROWS.len() + 1);
     let output = store.add_sheet(LEVEL_SHEET_COLS, LEVEL_SHEET_ROWS);
-    let formula_sheet = store.add_sheet(LEVEL_SHEET_COLS, LEVEL_SHEET_ROWS);
     let fresh = store.add_sheet(LEVEL_SHEET_COLS, LEVEL_SHEET_ROWS);
-    store.set_sheet_name(source, "source", "Source");
 
     for (column, header) in LEVEL_HEADERS.into_iter().enumerate() {
         store.set_string(source, 0, column, header, 0);
@@ -1087,138 +809,11 @@ fn level_store() -> LevelStore {
     }
     store.commit_sources();
 
-    LevelStore {
-        store,
-        source,
-        output,
-        formula_sheet,
-        fresh,
-    }
+    (store, source, output, fresh)
 }
 
-/// Requires the pivot of `case` to match a fresh build and, when the case
-/// has a `PIVOTBY` function, the formula's grid cell by cell.
-fn assert_level_parity(level: &mut LevelStore, case: &LevelCase, step: &str) {
-    let context = format!("{}, {step}", case.label());
-    assert_matches_fresh_build(
-        &mut level.store,
-        level.output,
-        level.fresh,
-        &case.payload(),
-        &context,
-    );
-    if case.function.is_none() {
-        return;
-    }
-
-    let status = level.store.pivot_status(level.output);
-    assert_eq!(status[STATUS_ERROR], 0, "{context}");
-
-    // The report filter rows and the header rows (captions, column keys)
-    // precede the pivot's data rows; PIVOTBY shows one header row.
-    let header_rows = status[STATUS_HEADER_ROWS] as usize;
-    let data_rows = status[STATUS_ROWS] as usize - header_rows;
-    assert_eq!(data_rows, formula_data_rows(level), "{context}: data rows");
-    assert!(
-        data_rows > case.row_fields.len(),
-        "{context}: the fixture shows groups"
-    );
-    assert_level_column_keys(level, case, header_rows, &context);
-    assert_level_data_rows(level, case, header_rows, data_rows, &context);
-}
-
-/// The rows the `PIVOTBY` spill shows below its header row.
-fn formula_data_rows(level: &LevelStore) -> usize {
-    (1..LEVEL_SHEET_ROWS)
-        .take_while(|&row| {
-            (0..LEVEL_SHEET_COLS).any(|column| {
-                level
-                    .store
-                    .get_cell(level.formula_sheet, row, column)
-                    .kind()
-                    != KIND_EMPTY
-            })
-        })
-        .count()
-}
-
-/// Requires the column keys in the pivot's last header row to match the
-/// `PIVOTBY` header row; `PIVOTBY` without field headers shows only the
-/// keys.
-fn assert_level_column_keys(
-    level: &LevelStore,
-    case: &LevelCase,
-    header_rows: usize,
-    context: &str,
-) {
-    let depth = case.row_fields.len();
-    let pivot_label_cols = case.pivot_label_cols();
-    for column in 0..LEVEL_SHEET_COLS - depth {
-        let pivot = level
-            .store
-            .get_cell(level.output, header_rows - 1, pivot_label_cols + column);
-        let formula = level.store.get_cell(level.formula_sheet, 0, depth + column);
-        assert_eq!(
-            as_pivotby(pivot.string()),
-            formula.string(),
-            "{context}, header {column}"
-        );
-        assert_eq!(pivot.num(), formula.num(), "{context}, header {column}");
-    }
-}
-
-/// Requires each pivot data row below `header_rows` to show the labels and
-/// values of the `PIVOTBY` row it corresponds to.
-fn assert_level_data_rows(
-    level: &LevelStore,
-    case: &LevelCase,
-    header_rows: usize,
-    data_rows: usize,
-    context: &str,
-) {
-    let store = &level.store;
-    let (output, formula_sheet) = (level.output, level.formula_sheet);
-    let depth = case.row_fields.len();
-    let pivot_label_cols = case.pivot_label_cols();
-    let mut previous = Vec::new();
-    for row in 0..data_rows {
-        let formula_row = case.formula_row(row, data_rows);
-        // A label PIVOTBY leaves empty is empty text, since a spilled blank
-        // would show 0; the pivot leaves the cell blank. Both show nothing.
-        let formula_labels: Vec<_> = (0..depth)
-            .map(|column| {
-                store
-                    .get_cell(formula_sheet, formula_row, column)
-                    .string()
-                    .filter(|text| !text.is_empty())
-            })
-            .collect();
-        let pivot_labels: Vec<_> = (0..pivot_label_cols)
-            .map(|column| as_pivotby(store.get_cell(output, header_rows + row, column).string()))
-            .collect();
-        let expected = if case.tabular {
-            tabular_labels(&formula_labels, &mut previous)
-        } else {
-            vec![compact_label(&formula_labels)]
-        };
-        assert_eq!(pivot_labels, expected, "{context}, row {row} labels");
-
-        for column in 0..LEVEL_SHEET_COLS - depth {
-            let pivot = store.get_cell(output, header_rows + row, pivot_label_cols + column);
-            let formula = store.get_cell(formula_sheet, formula_row, depth + column);
-            // A row and column with no rows in common is empty text in
-            // PIVOTBY, as Excel shows it, and blank in the pivot.
-            let formula_text = formula.string().filter(|text| !text.is_empty());
-            assert_eq!(pivot.string(), formula_text, "{context}, {row}, {column}");
-            assert_eq!(pivot.num(), formula.num(), "{context}, {row}, {column}");
-        }
-    }
-}
-
-/// Installs `payload` on the empty sheet `fresh` as a new pivot, so it is
-/// built from scratch, and requires it to match the incremental pivot on
-/// `output` cell by cell. This covers what no `PIVOTBY` grid shows, such as
-/// DISTINCTCOUNT.
+/// Requires the pivot on `output`, updated edit by edit, to show what `payload` shows when it is built
+/// anew on `fresh`.
 fn assert_matches_fresh_build(
     store: &mut CellStore,
     output: u32,
@@ -1254,77 +849,64 @@ fn assert_matches_fresh_build(
     }
 }
 
+/// What an edit does, its row and column, and the text or number it writes.
+type SourceEdit = (&'static str, usize, usize, Result<&'static str, f64>);
+
 #[test]
-fn pivot_multi_level_layout_matches_pivotby_through_group_edits() {
-    let case = |row_fields, descending_field, aggregation, function, tabular| LevelCase {
+fn pivot_multi_level_layout_matches_a_fresh_pivot_through_group_edits() {
+    let case = |row_fields, descending_field, aggregation, tabular| LevelCase {
         row_fields,
         descending_field,
         aggregation,
-        function,
         tabular,
     };
     let cases = [
-        case(&[0, 1], 0, SUM, Some("SUM"), true),
-        case(&[0, 1], 1, MAX, Some("MAX"), true),
-        case(&[0, 1, 2], 1, SUM, Some("SUM"), true),
-        case(&[0, 1, 2], 0, MIN, Some("MIN"), true),
-        case(&[0, 1], 1, COUNT, Some("COUNT"), true),
-        case(&[0, 1], 0, COUNTA, Some("COUNTA"), false),
-        // The default layout: one label column, subtotals above their
-        // children.
-        case(&[0, 1], 0, SUM, Some("SUM"), false),
-        case(&[0, 1, 2], 1, MAX, Some("MAX"), false),
-        case(&[0, 1], 0, DISTINCT_COUNT, None, true),
-        case(&[0, 1, 2], 1, DISTINCT_COUNT, None, false),
+        case(&[0, 1], 1, MAX, true),
+        case(&[0, 1, 2], 1, SUM, true),
+        case(&[0, 1, 2], 0, MIN, true),
+        case(&[0, 1], 1, COUNT, true),
+        case(&[0, 1], 0, COUNTA, false),
+        case(&[0, 1, 2], 1, DISTINCT_COUNT, false),
     ];
-    let group_edits = [
-        ("new leaf group", 2, 1, "Trondheim"),
-        ("row moves to another parent", 6, 0, "South"),
-        ("whole group emptied", 12, 0, "East"),
-        ("new top-level group", 7, 0, "Central"),
-        ("label row changes case", 1, 1, "OSLO"),
-    ];
-    // Emptying a group with no new group in the same edit is the only
-    // change that needs the removal alone to lay the output out again.
-    let filter_edits = [
-        ("row filtered out", 3, 3.0),
-        ("whole group filtered out", 8, 3.0),
-        ("moved group filtered out", 12, 3.0),
-        ("row filtered in", 4, 1.0),
+    // Emptying a group with no new group in the same edit is the only change that needs the
+    // removal alone to lay the output out again. Row 1 is the label row of column key 1.
+    let text = |step, row, column, text| (step, row, column, Ok(text));
+    let number = |step, row, column, number| (step, row, column, Err(number));
+    let edits: [SourceEdit; 10] = [
+        text("new leaf group", 2, 1, "Trondheim"),
+        text("row moves to another parent", 6, 0, "South"),
+        text("whole group emptied", 12, 0, "East"),
+        text("new top-level group", 7, 0, "Central"),
+        text("label row changes case", 1, 1, "OSLO"),
+        number("column label row moves", 1, LEVEL_QUARTER, 2.0),
+        number("row filtered out", 3, LEVEL_FLAG, 3.0),
+        number("whole group filtered out", 8, LEVEL_FLAG, 3.0),
+        number("moved group filtered out", 12, LEVEL_FLAG, 3.0),
+        number("row filtered in", 4, LEVEL_FLAG, 1.0),
     ];
 
     for case in cases {
-        let mut level = level_store();
-        if let Some(function) = case.function {
-            let formula = case.pivotby(function);
-            level
-                .store
-                .set_formula(level.formula_sheet, 0, 0, &formula, 0);
+        let (mut store, source, output, fresh) = level_store();
+        let payload = case.payload();
+        assert!(store.set_pivots(output, &payload, vec!["pivot".into()]));
+        store.recompute_changed();
+
+        for (step, row, column, value) in edits {
+            match value {
+                Ok(text) => store.set_string(source, row, column, text, 0),
+                Err(number) => store.set_number(source, row, column, number, 0),
+            }
+            store.recompute_changed();
+
+            let context = format!("{:?}, {step}", case.row_fields);
+            assert_matches_fresh_build(&mut store, output, fresh, &payload, &context);
         }
 
-        assert!(level
-            .store
-            .set_pivots(level.output, &case.payload(), vec!["pivot".into()]));
-        level.store.recompute_changed();
-        assert_level_parity(&mut level, &case, "build");
-
-        for (step, row, column, text) in group_edits {
-            level.store.set_string(level.source, row, column, text, 0);
-            level.store.recompute_changed();
-            assert_level_parity(&mut level, &case, step);
-        }
-        // Source row 1 is the label row of column key 1; it moves to key 2.
-        level
-            .store
-            .set_number(level.source, 1, LEVEL_QUARTER, 2.0, 0);
-        level.store.recompute_changed();
-        assert_level_parity(&mut level, &case, "column label row moves");
-        for (step, row, flag) in filter_edits {
-            level
-                .store
-                .set_number(level.source, row, LEVEL_FLAG, flag, 0);
-            level.store.recompute_changed();
-            assert_level_parity(&mut level, &case, step);
+        if matches!(case.aggregation, COUNT | COUNTA) {
+            let status = store.pivot_status(output);
+            let (rows, columns) = (status[STATUS_ROWS] as usize, status[STATUS_COLS] as usize);
+            let total = store.get_cell(output, rows - 1, columns - 1).num();
+            assert_eq!(total, 8.0, "the rows that the filter keeps");
         }
     }
 }

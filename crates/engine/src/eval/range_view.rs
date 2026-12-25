@@ -614,7 +614,7 @@ impl<'a> RangeView<'a> {
         columns.clear();
         columns.resize_with(self.columns, || ColumnValues::with_capacity(rows.len()));
         for row in rows {
-            for (column, values) in columns.as_mut_slice().iter_mut().enumerate() {
+            for (column, values) in columns.iter_mut().enumerate() {
                 values.push(blocks.cell(row, column, pass)?);
             }
         }

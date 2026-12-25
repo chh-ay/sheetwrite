@@ -88,8 +88,7 @@
     "copies": [
       "^eval::literal_cell_value$",
       "^eval::value::compare_sorted$",
-      "^<eval::analysis::groupby::grouping::KeyPart as core::hash::Hash>::hash::<",
-      "^core::ptr::drop_glue::<core::option::Option<alloc::boxed::Box<alloc::collections::btree::map::BTreeMap<\\(u8, u64\\), u32>>>>$"
+      "^<eval::analysis::groupby::grouping::KeyPart as core::hash::Hash>::hash::<"
     ]
   },
   "xlsx": {

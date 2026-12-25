@@ -14,7 +14,6 @@ import { join, resolve } from "node:path";
 import { chromium, type Page } from "@playwright/test";
 
 import { readableName } from "./engine-family-manifest.js";
-import { binaryenTool, ensureBinaryen } from "./engine-family-modules.js";
 import { ENGINE_JOBS } from "./engine-jobs.js";
 import { namedFunctions } from "./wasm-function-sizes.js";
 
@@ -58,9 +57,8 @@ async function write_recording_engine(folder: string): Promise<void> {
   await cp(join(ENGINE, "pkg"), join(folder, "pkg"), { recursive: true });
   await writeFile(join(folder, "families.mjs"), WHOLE_ENGINE_LOADER);
 
-  await ensureBinaryen();
   const instrumented = Bun.spawnSync([
-    binaryenTool("wasm-split"),
+    "wasm-split",
     "--instrument",
     WHOLE_ENGINE,
     "-o",

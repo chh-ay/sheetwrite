@@ -474,30 +474,6 @@ export function DocumentOpsFigure(): JSX.Element {
 
 // ---- Getting started and concepts ---------------------------------------------------
 
-/** First grid: install, create, add a formula, save and open. */
-export function FirstGridFigure(): JSX.Element {
-  return (
-    <FlowFigure
-      steps={[
-        { title: "1 · Install", code: ["npm install @sheetwrite/core"] },
-        { title: "2 · Create", code: ["createGrid(host, options)"] },
-        {
-          title: "3 · Formula",
-          code: ["=SUM(B1:B3)"],
-          lines: ["A total that updates"],
-          tone: "accent",
-        },
-        { title: "4 · Save, open", code: ["exportSnapshot()", "{ snapshot }"] },
-      ]}
-      text={{
-        title: "The four steps of a first grid",
-        description:
-          "Install the packages, create the grid in a host element with createGrid, add a formula that totals a column, then save the document with exportSnapshot and open it again with createGrid and its snapshot option.",
-      }}
-    />
-  );
-}
-
 /** Engine families: the primary module, and the families that load on first use. */
 export function EngineFamiliesFigure(): JSX.Element {
   return (

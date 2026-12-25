@@ -167,6 +167,25 @@ describe("a number shows the same everywhere", () => {
   });
 });
 
+// Recorded in Excel 16.0.
+it.each([
+  ['@" x"', "npm x"],
+  ["0;-0;0;", ""],
+  ['0.0_);(0.0);"-"_);@_)', "npm "],
+  ['General" u"', "npm"],
+])("the text npm in the format %s shows as %p", async (code, text) => {
+  const opened = open({}, { numberFormat: { code } });
+  const addr = { sheet: SHEET, row: 1, col: 0 };
+  opened.store.applyTransaction({
+    patches: [{ op: "set", addr, value: { kind: "literal", value: "npm" } }],
+  });
+  const csv = await exportCsv(opened.store, { content: "displayText" }).readAllText();
+
+  expect(painted(opened) ?? "npm").toBe(text);
+  expect(opened.getCellText(addr)).toBe(text);
+  expect(csv.split("\r\n")[HEADER_ROWS]?.split(",")[0]).toBe(text);
+});
+
 it("a number that shows as a date by its column's format is a date everywhere", () => {
   const { store } = open({ numberFormat: "yyyy-mm-dd" });
   const engine = storeEngine(store)!;

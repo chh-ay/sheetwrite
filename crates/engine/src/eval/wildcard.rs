@@ -1,13 +1,7 @@
-//! Excel wildcard patterns, shared by criteria (`COUNTIF`, `SUMIFS`, the
-//! database functions), lookups (`MATCH`, `VLOOKUP` and `HLOOKUP` exact
-//! match, `XLOOKUP` and `XMATCH` match mode 2), `SEARCH`, and by Find.
-//!
-//! `*` matches any run of characters and `?` exactly one UTF-16 unit, so an
-//! emoji takes `??`. Excel reads `~` in two ways (verified in Excel
-//! 16.0.20625): criteria make the next `*`, `?` or `~` literal and keep a `~`
-//! before anything else, while lookups and `SEARCH` make any next character
-//! literal and drop a final `~`. Characters compare without case one code
-//! point at a time.
+//! Excel wildcard patterns, shared by criteria, lookups, `SEARCH` and Find. `*` matches any run of
+//! characters and `?` exactly one UTF-16 unit, so an emoji takes `??`. Characters compare without
+//! case one code point at a time. Excel reads `~` in two ways, see [`Tilde`] (verified in Excel
+//! 16.0.20625).
 
 use crate::types::FormulaError;
 
@@ -18,17 +12,14 @@ enum Token {
     AnyMany,
 }
 
-/// How a pattern reads `~`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tilde {
-    /// Criteria and Find: `~` escapes only `*`, `?` and `~`.
+    /// `~` makes the next `*`, `?` or `~` literal and stays before anything else.
     Criteria,
-    /// Lookups and `SEARCH`: `~` escapes any character, and a final `~` is
-    /// dropped.
+    /// Lookups and `SEARCH`: `~` escapes any character, and a final `~` is dropped.
     Lookup,
 }
 
-/// A pattern parsed once and matched against many candidates.
 #[derive(Debug)]
 pub(crate) struct Wildcard {
     tokens: Vec<Token>,
@@ -36,14 +27,12 @@ pub(crate) struct Wildcard {
 }
 
 impl Wildcard {
-    /// Parses a criteria pattern, or fails with `#NUM!` when its tokens (four
-    /// bytes per character) cannot be allocated, as for a pattern of millions
-    /// of characters on a nearly full WebAssembly memory.
+    /// Fails with `#NUM!` when its tokens cannot be allocated, as for a pattern of millions of
+    /// characters on a nearly full WebAssembly memory.
     pub(crate) fn parse(pattern: &str) -> Result<Self, FormulaError> {
         Self::parse_with(pattern, Tilde::Criteria)
     }
 
-    /// Parses the pattern of a lookup or of `SEARCH`, failing as [`Self::parse`].
     pub(crate) fn parse_lookup(pattern: &str) -> Result<Self, FormulaError> {
         Self::parse_with(pattern, Tilde::Lookup)
     }
@@ -66,7 +55,6 @@ impl Wildcard {
                 },
                 '*' => {
                     has_wildcards = true;
-                    // A run of stars matches what one star matches.
                     let starts_run = tokens.last() != Some(&Token::AnyMany);
                     tokens.extend(starts_run.then_some(Token::AnyMany));
                 }
@@ -83,15 +71,13 @@ impl Wildcard {
         })
     }
 
-    /// Whether the pattern uses `*`, `?` or a `~` escape. Criteria compare a
-    /// pattern without them as a plain value instead.
+    /// Criteria compare a pattern without them as a plain value instead.
     pub(crate) const fn has_wildcards(&self) -> bool {
         self.has_wildcards
     }
 
-    /// Find's pattern for a search within cell text: it may start and end
-    /// anywhere, as if it began and ended with `*`. `None` when the two extra
-    /// tokens cannot be allocated.
+    /// Matches as if the pattern began and ended with `*`. Returns `None` when the two extra tokens
+    /// cannot be allocated.
     pub(crate) fn within_text(mut self) -> Option<Self> {
         self.tokens.try_reserve_exact(2).ok()?;
         if self.tokens.first() != Some(&Token::AnyMany) {
@@ -103,7 +89,6 @@ impl Wildcard {
         Some(self)
     }
 
-    /// Whether the pattern matches all of `text`.
     pub(super) fn matches(&self, text: &str) -> bool {
         first_match(
             &self.tokens,
@@ -115,8 +100,7 @@ impl Wildcard {
         .is_some()
     }
 
-    /// Whether the pattern matches all of `text`; with `match_case`, letters
-    /// compare as written, as in Find's "Match case".
+    /// With `match_case`, letters compare as written, as in Find's "Match case".
     pub(crate) fn matches_with_case(&self, text: &str, match_case: bool) -> bool {
         if match_case {
             first_match(&self.tokens, text, 0, Anchor::Whole, |left, right| {
@@ -128,9 +112,8 @@ impl Wildcard {
         }
     }
 
-    /// `SEARCH`: the byte offset of the first character at or after byte
-    /// `start` where the pattern matches the start of the rest of `text`.
-    /// It takes at most one pass over the text per token.
+    /// The byte offset of the first match at or after byte `start`. It takes at most one pass over
+    /// the text per token.
     pub(super) fn find(&self, text: &str, start: usize) -> Option<usize> {
         first_match(
             &self.tokens,
@@ -144,14 +127,13 @@ impl Wildcard {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Anchor {
-    /// The pattern must use all of the text from its start.
     Whole,
     /// The pattern may begin at any character and stop before the end.
     Search,
 }
 
-/// A place in the text: a byte offset, and whether the first UTF-16 unit of
-/// the emoji there is already matched by a `?` or `*`.
+/// A byte offset, and whether the first UTF-16 unit of the emoji there is already matched by a `?`
+/// or `*`.
 #[derive(Clone, Copy)]
 struct Place {
     byte: usize,
@@ -159,7 +141,7 @@ struct Place {
 }
 
 impl Place {
-    /// The place one UTF-16 unit further, or `None` at the end of `text`.
+    /// `None` at the end of `text`.
     fn next_unit(self, text: &str) -> Option<Self> {
         let character = text[self.byte..].chars().next()?;
         Some(if character.len_utf16() == 2 && !self.half {
@@ -176,11 +158,10 @@ impl Place {
     }
 }
 
-/// Matches with one remembered `*`: on a mismatch, that star takes one more
-/// UTF-16 unit and matching resumes after it. Before the pattern's first `*`,
-/// a search moves its beginning one character on instead, so the match found
-/// begins at the first possible character, which this returns. `equal`
-/// compares a text character with a literal one of the pattern.
+/// Matches with one remembered `*`: on a mismatch, that star takes one more UTF-16 unit and
+/// matching resumes after it. Before the pattern's first `*`, a search moves its beginning one
+/// character on instead, so the match found begins at the first possible character, which this
+/// returns.
 fn first_match(
     tokens: &[Token],
     text: &str,

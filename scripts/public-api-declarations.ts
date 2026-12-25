@@ -21,6 +21,7 @@ import {
   isJSDocSeeTag,
   isJSDocThrowsTag,
   isTypeAliasDeclaration,
+  isUnionTypeNode,
   isVariableStatement,
 } from "typescript/ast/is";
 import {
@@ -269,6 +270,35 @@ async function public_property_signature(
     location,
     TYPE_STRING_FLAGS,
   )}`;
+}
+
+/** A comment that ends where a variant of a union starts, before its `|`. */
+const VARIANT_COMMENT = /\/\*\*((?:(?!\*\/)[\s\S])*)\*\/\s*\|?\s*$/;
+/** The literal that tells a variant from the others: `{ op: "set"; … }`. */
+const VARIANT_NAME = /^\{\s*(?:readonly\s+)?\w+:\s*("[^"]+")/;
+
+/**
+ * The comments of a union's variants, by the literal each starts with, such
+ * as `"set"`. TypeScript keeps no JSDoc on a variant, so they are read from
+ * the text between two variants.
+ */
+export async function variantDocumentation(
+  symbol: ApiSymbol,
+  project: Project,
+): Promise<ApiMemberDoc[]> {
+  const declaration = (await declarationsOf(symbol, project)).find(isTypeAliasDeclaration);
+  if (declaration === undefined || !isUnionTypeNode(declaration.type)) return [];
+  const { text } = declaration.getSourceFile();
+  let end = declaration.type.pos;
+  return [...declaration.type.types].flatMap((variant) => {
+    const before = text.slice(end, variant.getStart());
+    end = variant.end;
+    const name = VARIANT_NAME.exec(variant.getText())?.[1];
+    const comment = VARIANT_COMMENT.exec(before)?.[1]
+      ?.replace(/^[ \t]*\* ?/gm, "")
+      .trim();
+    return name === undefined || !comment ? [] : [{ name, documentation: comment }];
+  });
 }
 
 export async function memberDocumentation(

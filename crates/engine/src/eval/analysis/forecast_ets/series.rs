@@ -1,6 +1,5 @@
-//! The evenly spaced series FORECAST.ETS fits, read from its values and
-//! timeline: pairs whose timeline or value is not a number are dropped,
-//! points on one date are aggregated, and missing steps are filled.
+//! The evenly spaced series FORECAST.ETS fits: pairs whose timeline or value is not a number are
+//! dropped, points on one date are aggregated, and missing steps are filled.
 
 use super::calendar_units::{months_per_step, step_after, steps_between};
 use super::date_order::{sort_by_date, Point};
@@ -11,17 +10,12 @@ use crate::eval::functions::FuncValue;
 use crate::sorting::sort_f64;
 use crate::types::{FormulaError, FormulaResult, Value};
 
-/// How FORECAST.ETS fills a step of the timeline with no point.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Completion {
-    /// Zero, data completion 0.
     Zeros,
-    /// The line between the neighboring points, data completion 1.
     Interpolate,
 }
 
-/// How FORECAST.ETS combines points that share a timeline value: the
-/// aggregation codes 1 to 7.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Aggregation {
     Average,
@@ -46,17 +40,14 @@ const EARLIEST_POSITION: f64 = -0.999;
 /// the subtraction leaves 0.9999999999999987.
 const WHOLE_STEP_SLACK: f64 = 1e-9;
 
-/// An evenly spaced series and where its timeline puts it.
 #[derive(Debug)]
 pub(super) struct Series {
-    /// The value at each step, missing steps filled.
     pub(super) values: Vec<f64>,
     /// The usual gap between timeline values, which FORECAST.ETS.STAT shows
     /// as statistic 8.
     pub(super) step: f64,
     first: f64,
     last: f64,
-    /// The months per step when steps follow the calendar.
     months: Option<i64>,
 }
 
@@ -112,7 +103,6 @@ impl Series {
         })
     }
 
-    /// The steps from the last point to `target`, fractional between steps.
     pub(super) fn horizon(&self, target: f64) -> FormulaResult<f64> {
         let (horizon, position) = match self.months {
             Some(months) => {
@@ -200,7 +190,6 @@ fn aggregate(group: &mut [f64], aggregation: Aggregation) -> f64 {
     }
 }
 
-/// Excel adds from the last value to the first.
 fn total(values: &[f64]) -> f64 {
     values.iter().rfold(0.0, |sum, value| sum + value)
 }

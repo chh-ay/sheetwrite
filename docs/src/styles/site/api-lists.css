@@ -67,46 +67,15 @@
   line-height: 1.8;
 }
 
-/* A large symbol's members by task: each task's names on one line of the
-   index, its name in the first column. */
-.sw-prose .api-member-index--tasks {
-  display: block;
-}
-
-.sw-prose .api-member-index--tasks dl {
-  margin: 0;
-  border-top: var(--sw-hairline) solid var(--sw-border);
-}
-
-.sw-prose .api-member-index--tasks dl > div {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 4fr);
-  gap: var(--sw-space-1) var(--sw-space-4);
-  align-items: baseline;
-  padding: var(--sw-space-2) 0;
-  border-bottom: var(--sw-hairline) solid var(--sw-border);
-}
-
-.sw-prose .api-member-index--tasks dt {
-  color: var(--sw-fg-strong);
-  font: var(--sw-weight-semibold) var(--sw-text-small) / var(--sw-leading-ui) var(--sw-font-body);
-}
-
-.sw-prose .api-member-index--tasks dd {
-  margin: 0;
-  font-size: var(--sw-text-caption);
-  line-height: 1.8;
-}
-
 /* A run of names, set apart by space alone. */
-.sw-prose :is(.api-package__entries, .api-member-index--tasks dd) {
+.sw-prose .api-package__entries {
   display: flex;
   flex-wrap: wrap;
   column-gap: var(--sw-space-3);
 }
 
 /* The names: links in the line, in the link colour. */
-.sw-prose :is(.api-package__entries, .api-member-index--tasks dd) a {
+.sw-prose .api-package__entries a {
   padding: 0;
   border: 0;
   border-radius: 0;
@@ -114,7 +83,7 @@
   text-decoration: none;
 }
 
-.sw-prose :is(.api-package__entries, .api-member-index--tasks) code {
+.sw-prose .api-package__entries code {
   border: 0;
   padding: 0;
   background: transparent;
@@ -128,7 +97,7 @@
     color: var(--sw-accent-strong);
   }
 
-  .sw-prose :is(.api-package__entries, .api-member-index--tasks dd) a:hover {
+  .sw-prose .api-package__entries a:hover {
     text-decoration: underline;
     text-decoration-thickness: var(--sw-hairline);
     text-underline-offset: var(--sw-underline-offset);
@@ -136,8 +105,7 @@
 }
 
 @media (max-width: 48rem) {
-  .sw-docs .sw-prose .api-package,
-  .sw-prose .api-member-index--tasks dl > div {
+  .sw-docs .sw-prose .api-package {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -153,7 +121,7 @@
 /* Phone touch targets: each name is a 44 px target, grown by padding on its
    line rather than drawn as a button. */
 @media (max-width: 42rem) {
-  .sw-prose :is(.api-package__entries, .api-member-index--tasks dd) a {
+  .sw-prose .api-package__entries a {
     display: inline-block;
     min-width: var(--sw-target-coarse);
     padding-block: calc((var(--sw-target-coarse) - 1lh) / 2);

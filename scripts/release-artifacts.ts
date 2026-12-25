@@ -8,17 +8,7 @@ import { requiredOption } from "../bench/src/cli-options.js";
 import { REST } from "./engine-family-manifest.js";
 import { packageTargets } from "./package-targets.js";
 import { captureProcess, readJson } from "./script-io.js";
-import {
-  BUN_VERSION,
-  CARGO_AUDIT_VERSION,
-  CARGO_LLVM_COV_VERSION,
-  NODE_VERSION,
-  NPM_VERSION,
-  PUBLISHABLE_PACKAGE_ORDER,
-  RUST_VERSION,
-  WASM_PACK_VERSION,
-  WASM_TARGET,
-} from "./workspace-tooling.js";
+import { PUBLISHABLE_PACKAGE_ORDER, RELEASE_TOOLCHAIN, WASM_TARGET } from "./workspace-tooling.js";
 
 export const RELEASE_ARTIFACT_SCHEMA_VERSION = 2;
 export const RELEASE_ARTIFACT_MANIFEST = "release-artifacts.json";
@@ -59,16 +49,7 @@ interface NpmPackResult {
   readonly files: ReadonlyArray<{ readonly path: string; readonly size: number }>;
 }
 
-export interface ReleaseToolchain {
-  readonly bun: string;
-  readonly node: string;
-  readonly npm: string;
-  readonly rust: string;
-  readonly wasmTarget: string;
-  readonly wasmPack: string;
-  readonly cargoAudit: string;
-  readonly cargoLlvmCov: string;
-}
+type ReleaseToolchain = Readonly<typeof RELEASE_TOOLCHAIN>;
 
 export interface ReleasePackageArtifact {
   readonly name: string;
@@ -256,21 +237,11 @@ export function validateReleaseManifest(manifest: ReleaseArtifactManifest): void
   if (manifest.buildCommand !== RELEASE_BUILD_COMMAND) {
     throw new Error(`Release build command must be ${RELEASE_BUILD_COMMAND}`);
   }
-  const expected_toolchain: ReleaseToolchain = {
-    bun: BUN_VERSION,
-    node: NODE_VERSION,
-    npm: NPM_VERSION,
-    rust: RUST_VERSION,
-    wasmTarget: WASM_TARGET,
-    wasmPack: WASM_PACK_VERSION,
-    cargoAudit: CARGO_AUDIT_VERSION,
-    cargoLlvmCov: CARGO_LLVM_COV_VERSION,
-  };
   if (typeof manifest.toolchain !== "object" || manifest.toolchain === null) {
     throw new Error("Release toolchain must be an object");
   }
-  assert_exact_keys(manifest.toolchain, Object.keys(expected_toolchain), "Release toolchain");
-  for (const [name, expected] of Object.entries(expected_toolchain)) {
+  assert_exact_keys(manifest.toolchain, Object.keys(RELEASE_TOOLCHAIN), "Release toolchain");
+  for (const [name, expected] of Object.entries(RELEASE_TOOLCHAIN)) {
     if (manifest.toolchain[name as keyof ReleaseToolchain] !== expected) {
       throw new Error(`Release toolchain ${name} must be ${expected}`);
     }

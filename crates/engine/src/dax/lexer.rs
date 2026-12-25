@@ -1,8 +1,3 @@
-//! Splits a DAX formula into tokens, following the DAX syntax reference:
-//! `'Table Name'` and bare table names, `[Column]` and `[Measure]` names,
-//! double-quoted text with `""` for a quote, numbers, the operators and
-//! the `--`, `//` and `/* */` comments.
-
 use super::DaxError;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -27,11 +22,8 @@ pub(crate) enum Operator {
 pub(crate) enum Token {
     Number(f64),
     Text(Box<str>),
-    /// A bare word: a function, table, variable or keyword name.
     Word(Box<str>),
-    /// A `'quoted'` table name.
     QuotedTable(Box<str>),
-    /// A `[bracketed]` column or measure name.
     Bracketed(Box<str>),
     Operator(Operator),
     OpenParen,
@@ -44,7 +36,6 @@ pub(crate) enum Token {
 const BLOCK_COMMENT_OPEN: &str = "/*";
 const BLOCK_COMMENT_CLOSE: &str = "*/";
 
-/// One token with its byte span in the formula text.
 #[derive(Clone, Debug)]
 pub(crate) struct Spanned {
     pub(crate) token: Token,
@@ -52,7 +43,7 @@ pub(crate) struct Spanned {
     pub(crate) end: usize,
 }
 
-/// The tokens of `text`, without a leading `=`.
+/// A leading `=` is left out.
 pub(crate) fn tokens(text: &str) -> Result<Vec<Token>, DaxError> {
     Ok(spanned_tokens(text)?
         .into_iter()
@@ -60,8 +51,7 @@ pub(crate) fn tokens(text: &str) -> Result<Vec<Token>, DaxError> {
         .collect())
 }
 
-/// The tokens of `text` with their spans in `text`; a leading `=` is
-/// skipped.
+/// A leading `=` is skipped.
 pub(crate) fn spanned_tokens(text: &str) -> Result<Vec<Spanned>, DaxError> {
     let trimmed = text.trim_start();
     let body = trimmed.strip_prefix('=').unwrap_or(trimmed);
@@ -96,7 +86,7 @@ impl Lexer<'_> {
         self.rest().chars().next()
     }
 
-    /// Skips white space and comments; `false` at the end of the text.
+    /// Returns `false` at the end of the text.
     fn skip_space_and_comments(&mut self) -> Result<bool, DaxError> {
         loop {
             let rest = self.rest();
@@ -146,7 +136,7 @@ impl Lexer<'_> {
         token
     }
 
-    /// Text between `quote`s, where a doubled quote stands for one.
+    /// A doubled quote stands for one.
     fn quoted(&mut self, quote: char) -> Result<String, DaxError> {
         let mut text = String::new();
         let mut chars = self.rest().char_indices().skip(1);
@@ -166,7 +156,7 @@ impl Lexer<'_> {
         Err(DaxError::Syntax)
     }
 
-    /// The name inside `[...]`, where `]]` stands for `]`.
+    /// `]]` stands for `]`.
     fn bracketed(&mut self) -> Result<String, DaxError> {
         let mut name = String::new();
         let mut chars = self.rest().char_indices().skip(1);
@@ -195,7 +185,6 @@ impl Lexer<'_> {
         let mut end = rest
             .find(|character: char| !(character.is_ascii_digit() || character == '.'))
             .unwrap_or(rest.len());
-        // An exponent: `1E3`, `2.5e-4`.
         if let Some(exponent) = rest[end..].strip_prefix(['e', 'E']) {
             let signed = exponent.strip_prefix(['+', '-']).unwrap_or(exponent);
             let digits = signed

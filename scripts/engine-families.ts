@@ -20,8 +20,6 @@ import {
   type FamilyRules,
 } from "./engine-family-manifest.js";
 import {
-  binaryenTool,
-  ensureBinaryen,
   assertOwnData,
   familyData,
   familyModule,
@@ -67,8 +65,7 @@ async function split(
   recorded: ReadonlySet<string>,
   work: string,
 ): Promise<{ full: Uint8Array; primary: Uint8Array; families: Map<string, Uint8Array> }> {
-  await ensureBinaryen();
-  const dot = run([binaryenTool("wasm-opt"), named_path, "--print-call-graph", "-o", "/dev/null"]);
+  const dot = run(["wasm-opt", named_path, "--print-call-graph", "-o", "/dev/null"]);
   const copied = withFamilyCopies(
     await readFile(named_path),
     familyManifest(dot, rules, asked, recorded),
@@ -81,7 +78,7 @@ async function split(
   // The features come from the module's target features section: wasm-split writes the
   // families with every feature it is given, compact imports included, which engines reject.
   run([
-    binaryenTool("wasm-split"),
+    "wasm-split",
     "--multi-split",
     input_path,
     "--manifest",
