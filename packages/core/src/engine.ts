@@ -166,6 +166,11 @@ export function isEngineLoaded(): boolean {
   return engine_instance !== undefined;
 }
 
+/** The size of an engine's WebAssembly memory. */
+export function memoryBytes(engine: defaultEngine.EngineInstance): number {
+  return engine.getMemory().buffer.byteLength;
+}
+
 export function engineGeneration(): number {
   return generation;
 }

@@ -4,7 +4,6 @@ import {
   averageRequestedColumns,
   cacheCeilingMiB,
   cachePercent,
-  changedResourceOwners,
   columnBandsLabel,
   crossings,
   currentColumns,
@@ -12,8 +11,6 @@ import {
   formatSize,
   recentEvictions,
   recentTiles,
-  resourceDelta,
-  resourceOwners,
   runCrossings,
   runExport,
   runScan,
@@ -21,11 +18,6 @@ import {
   stats,
   telemetry,
 } from "./workbench.js";
-
-function format_byte_delta(bytes: number): string {
-  if (bytes === 0) return "0 B";
-  return `${bytes > 0 ? "+" : "−"}${formatSize(Math.abs(bytes))}`;
-}
 
 /** The disclosure summary the performance sections share. */
 function DisclosureSummary(props: Readonly<{ title: string; note: string }>) {
@@ -240,88 +232,26 @@ function PagingSection() {
   );
 }
 
-/** Memory and resource reports for the loaded workbook. */
+/** The engine's memory. */
 function ResourcesSection() {
   return (
     <section aria-labelledby="resource-title" class="sw-sp-section" id="resources">
       <div class="sw-sp-resource-copy">
         <h2 class="sw-showcase__section-title" id="resource-title">
-          Data size, allocated memory and WebAssembly memory, measured separately
+          The memory that the engine has reserved
         </h2>
         <p>
-          The public resource report shows each separately. The page cache and the unsaved edits are
-          counted on their own.
+          All grids of a page share it. It isn't the size of the workbook, and it never shrinks by
+          itself.
         </p>
       </div>
       <div class="sw-sp-resource-panel">
         <dl class="sw-sp-stats" data-testid="scale-resource-summary">
           <div>
-            <dt>Data size</dt>
-            <dd data-testid="scale-resource-logical">
-              {formatSize(stats().resource?.totals.logicalLiveBytes ?? 0)}
-            </dd>
-          </div>
-          <div>
-            <dt>Allocated memory</dt>
-            <dd data-testid="scale-resource-allocated">
-              {formatSize(stats().resource?.totals.allocatedCapacityBytes ?? 0)}
-            </dd>
-          </div>
-          <div>
-            <dt>WASM pages</dt>
-            <dd data-testid="scale-resource-committed">
-              {(() => {
-                const committed = stats().resource?.wasm.wasmCommittedBytes;
-                return committed == null ? "Unavailable" : formatSize(committed);
-              })()}
-            </dd>
+            <dt>Engine memory</dt>
+            <dd data-testid="scale-resource-memory">{formatSize(stats().engineBytes)}</dd>
           </div>
         </dl>
-        <details class="sw-sp-debug-disclosure">
-          <DisclosureSummary
-            note={`${resourceOwners().length} active owners`}
-            title="See what holds memory now"
-          />
-          <div class="sw-sp-tablewrap">
-            <table class="sw-sp-table" data-testid="scale-resource-owners">
-              <caption>Largest exclusive live owners in this mounted Grid.</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Owner</th>
-                  <th class="sw-sp-table__num" scope="col">
-                    Logical
-                  </th>
-                  <th class="sw-sp-table__num" scope="col">
-                    Allocated
-                  </th>
-                  <th class="sw-sp-table__num" scope="col">
-                    Entries
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                <For each={resourceOwners()}>
-                  {(owner) => (
-                    <tr>
-                      <th scope="row">
-                        <code>{owner.owner}</code>
-                      </th>
-                      <td class="sw-sp-table__num" data-label="Logical">
-                        {formatSize(owner.logicalBytes)}
-                      </td>
-                      <td class="sw-sp-table__num" data-label="Allocated">
-                        {formatSize(owner.allocatedBytes)}
-                      </td>
-                      <td class="sw-sp-table__num" data-label="Entries">
-                        {owner.entries.toLocaleString("en")}
-                      </td>
-                    </tr>
-                  )}
-                </For>
-              </tbody>
-            </table>
-          </div>
-        </details>
       </div>
     </section>
   );
@@ -344,14 +274,14 @@ function CrossingsSection() {
           <div class="sw-sp-actions">
             <button
               data-testid="scale-crossings-values"
-              onClick={() => void runCrossings("values")}
+              onClick={() => runCrossings("values")}
               type="button"
             >
               Commit 20,000 values
             </button>
             <button
               data-testid="scale-crossings-styles"
-              onClick={() => void runCrossings("styles")}
+              onClick={() => runCrossings("styles")}
               type="button"
             >
               Style 20,000 cells
@@ -377,33 +307,6 @@ function CrossingsSection() {
                   <dd>{latest().durationMs.toFixed(1)} ms</dd>
                 </div>
               </dl>
-            )}
-          </Show>
-          <Show when={resourceDelta()}>
-            {(delta) => (
-              <div class="sw-sp-resource-delta" data-testid="scale-resource-delta">
-                <h3>
-                  Retained owner delta: {delta().from} → {delta().to}
-                </h3>
-                <Show
-                  fallback={<p>No retained owner changed; existing capacity was reused.</p>}
-                  when={changedResourceOwners().length > 0}
-                >
-                  <ul>
-                    <For each={changedResourceOwners()}>
-                      {(owner) => (
-                        <li>
-                          <code>{owner.owner}</code>: logical{" "}
-                          {format_byte_delta(owner.logicalBytes)}, allocated{" "}
-                          {format_byte_delta(owner.allocatedBytes)}, entries{" "}
-                          {owner.entries > 0 ? "+" : ""}
-                          {owner.entries.toLocaleString("en")}
-                        </li>
-                      )}
-                    </For>
-                  </ul>
-                </Show>
-              </div>
             )}
           </Show>
         </div>

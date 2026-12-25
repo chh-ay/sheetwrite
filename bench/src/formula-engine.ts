@@ -15,8 +15,8 @@ import { type BenchmarkEnginePackage, LEGACY_FULL_ENGINE_PACKAGE } from "./gate-
  *   every family with the engine; an older checkout runs its full engine,
  *   `@sheetwrite/formulas`.
  * - `primary`: the rows of the engine a page starts with. A split checkout
- *   runs the primary module with only the `memory` family, which the
- *   allocation samples read; an older checkout runs `@sheetwrite/wasm`.
+ *   runs the primary module with only the `memory` family, as its earlier
+ *   captures did; an older checkout runs `@sheetwrite/wasm`.
  * - `cold-family`: only for the children of `formula-gate.ts --scenario
  *   cold-family`: the primary module with no family, so each one loads on
  *   demand.

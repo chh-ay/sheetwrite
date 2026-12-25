@@ -6,12 +6,6 @@ import type { SheetwriteError } from "../errors.js";
 import type { ResolvedHyperlinkTarget } from "../hyperlink.js";
 import type { IconName } from "../icons/icon-names.js";
 import type {
-  RuntimeMemoryObservation,
-  RuntimeResourceOperation,
-  RuntimeResourcePhase,
-  RuntimeResourceSnapshot,
-} from "../resource-accounting.js";
-import type {
   CellHyperlink,
   CellScalar,
   CellValue,
@@ -1430,16 +1424,6 @@ export interface Grid extends Disposable {
   readonly store: Store;
   /** The commands the built-in toolbar and menus run; call them from your own controls. */
   readonly actions: GridActions;
-  /**
-   * Versioned coarse runtime ownership snapshot, including datasource state.
-   * It waits for the engine's memory family on the first call; never await
-   * it on an input or render path.
-   */
-  getRuntimeResourceSnapshot(
-    operation: RuntimeResourceOperation,
-    phase: RuntimeResourcePhase,
-    runtime?: RuntimeMemoryObservation,
-  ): Promise<RuntimeResourceSnapshot>;
   /** Query undo/redo availability and formatting active/mixed/disabled state. */
   getCommandState(command: GridCommandName): GridCommandState;
   /**

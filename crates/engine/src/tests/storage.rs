@@ -241,10 +241,7 @@ fn string_collection_waits_for_a_commit_and_bounds_committed_overwrites() {
     assert!(store.string_pool_epoch() > 0);
     for cycle in 0..4 {
         commit_string_overwrites(&mut store, sheet, cycle);
-        let memory = store.memory_stats();
-        let utf8_bytes = memory[3 + memory::STRING_POOL_UTF8 * 3];
-        let span_bytes = memory[3 + memory::STRING_POOL_SPANS * 3];
-        assert!(utf8_bytes + span_bytes < 600_000.0);
+        assert!(store.strings.retained_bytes() < 600_000);
         commit_clear(&mut store, sheet);
     }
     assert!(store.string_pool_epoch() > 0);
