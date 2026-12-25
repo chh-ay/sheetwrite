@@ -1,0 +1,55 @@
+//! Marks tell everyone which of two spills that want one cell holds it.
+
+use sheetwrite_base::Area;
+use sheetwrite_document::{
+    ChangeRefusal, DocumentObject, NewIds, ObjectChange, ObjectChanges, ObjectKey, ObjectScope,
+    ObjectType, SpillHolder,
+};
+
+use super::undo_record::cell_at;
+use crate::eval::SpillHolderChange;
+use crate::store::CellStore;
+
+const MARK: ObjectType = ObjectType::SpillHolder;
+
+impl CellStore {
+    /// The marks that a calculated own edit still has to add or remove. Each new one has an
+    /// id of its own: two people can mark one cell, and each takes back only their mark.
+    ///
+    /// # Errors
+    ///
+    /// When they can't be made.
+    pub(super) fn marks_of_own_edit(
+        &self,
+        new_ids: &NewIds,
+    ) -> Result<Option<ObjectChanges>, ChangeRefusal> {
+        let mut list = Vec::new();
+        for change in self.missing_spill_holder_changes() {
+            let (SpillHolderChange::Mark(key) | SpillHolderChange::RemoveMark(key)) = change;
+            // Nobody else has a sheet without an id.
+            let Some(sheet_id) = self.tabs.id(key.sheet) else {
+                continue;
+            };
+            let scope = ObjectScope::Sheet(sheet_id.clone());
+            let cell = cell_at(key.row, key.column).ok_or(ChangeRefusal::NotMadeHere)?;
+            match change {
+                SpillHolderChange::Mark(_) => {
+                    let id = new_ids.next();
+                    let object = DocumentObject::SpillHolder(SpillHolder { id, cell });
+                    list.push(ObjectChange::Put { scope, object });
+                }
+                SpillHolderChange::RemoveMark(_) => {
+                    let here = self.objects_on(sheet_id, MARK, &[Area::new(cell, cell)]);
+                    let keys = here.into_iter().map(|mark| ObjectKey::of(mark, &scope));
+                    list.extend(keys.map(ObjectChange::Remove));
+                }
+            }
+        }
+
+        let changes = ObjectChanges::new(list).ok_or(ChangeRefusal::NotMadeHere)?;
+        Ok((!changes.is_empty()).then_some(changes))
+    }
+}
+
+#[cfg(test)]
+mod tests;

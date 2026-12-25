@@ -67,6 +67,7 @@ fn put(store: &mut CellStore, objects: &[(&str, &str)]) {
 /// Opens the store without permissions.
 fn open<T>(
     store: &mut CellStore,
+    new_ids: &NewIds,
     then: impl FnOnce(OpenWorkbook<'_>) -> T,
 ) -> (T, Option<MadeEdit>) {
     let permissions = Permissions::new(Vec::new()).unwrap();
@@ -77,7 +78,7 @@ fn open<T>(
     let answer = then(OpenWorkbook::new(
         store,
         &permissions,
-        &NewIds::new(1),
+        new_ids,
         &read_typing,
         &mut made,
     ));
@@ -86,16 +87,24 @@ fn open<T>(
 
 fn check(store: &mut CellStore, edits: &str) -> EditResult {
     let list = edits_from_json(edits).unwrap();
-    let (result, made) = open(store, |workbook| {
+    let (result, made) = open(store, &NewIds::new(1), |workbook| {
         check_edits(list, workbook, &EditOptions::default())
     });
     assert!(made.is_none());
     result
 }
 
-fn apply(store: &mut CellStore, edits: &str) -> (EditResult, Option<MadeEdit>) {
+pub(super) fn apply(store: &mut CellStore, edits: &str) -> (EditResult, Option<MadeEdit>) {
+    apply_with_ids(store, edits, &NewIds::new(1))
+}
+
+pub(super) fn apply_with_ids(
+    store: &mut CellStore,
+    edits: &str,
+    new_ids: &NewIds,
+) -> (EditResult, Option<MadeEdit>) {
     let list = edits_from_json(edits).unwrap();
-    open(store, |workbook| {
+    open(store, new_ids, |workbook| {
         apply_edits(list, workbook, &EditOptions::default())
     })
 }
@@ -305,7 +314,7 @@ fn a_lock_goes_with_its_row_when_a_row_is_inserted_above() {
             shift: Shift::Lines(LineShift::Insert(first_row)),
         };
 
-        let (result, _) = open(&mut store, |mut workbook| {
+        let (result, _) = open(&mut store, &NewIds::new(1), |mut workbook| {
             workbook
                 .make(vec![AllowedChange::confirmed(insert)])
                 .unwrap();
@@ -555,7 +564,7 @@ fn value_in_view(mut store: CellStore, rule: &Formula, tried: &[TriedCell<'_>]) 
         col: Col::new(1).unwrap(),
     };
 
-    let (found, _) = open(&mut store, |workbook| {
+    let (found, _) = open(&mut store, &NewIds::new(1), |workbook| {
         workbook.rule_values(&sheet_id, rule, first_cell, tried)
     });
     let held = store.get_cell(0, 3, 1);
@@ -585,7 +594,7 @@ fn a_list_follows_the_cell_and_compares_texts() {
             .collect();
         let sheet_id = SheetId::new("s1").unwrap();
         let list = Formula::new(source).unwrap();
-        let (found, _) = open(&mut store, |workbook| {
+        let (found, _) = open(&mut store, &NewIds::new(1), |workbook| {
             workbook.list_answers(&sheet_id, &list, CellPos::A1, &tried)
         });
         found
@@ -652,7 +661,7 @@ fn a_list_with_a_relative_column_differs_by_column() {
         },
         value: CellInput::Text(text.into()),
     });
-    let (found, _) = open(&mut store, |workbook| {
+    let (found, _) = open(&mut store, &NewIds::new(1), |workbook| {
         workbook.list_answers(&sheet_id, &source, CellPos::A1, &tried)
     });
 
@@ -724,7 +733,7 @@ fn a_cell_that_is_not_loaded_is_not_taken_for_an_empty_one() {
         area: Area::new(CellPos::A1, CellPos::A1),
     };
     for (mut store, is_known) in [(unloaded, false), (empty, true)] {
-        open(&mut store, |workbook| {
+        open(&mut store, &NewIds::new(1), |workbook| {
             assert_eq!(workbook.cells_not_loaded(&cells).is_none(), is_known);
         });
     }

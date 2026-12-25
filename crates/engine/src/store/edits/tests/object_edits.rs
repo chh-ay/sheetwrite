@@ -299,3 +299,20 @@ fn a_refused_merge_changes_nothing() {
         assert_ne!(kept.status, EditStatus::Changed, "{edits}");
     }
 }
+
+/// Nobody asked for the mark, so whoever shows the workbook hears of it only here.
+#[test]
+fn an_edit_also_announces_the_marks_of_its_spills() {
+    let mut store = store();
+    let formula = |text: &str| format!(r#"{{"formula":"{text}"}}"#);
+    apply(&mut store, &write("Data!A2", &formula("=SEQUENCE(1,3)")));
+
+    let (result, _) = apply(&mut store, &write("Data!B1", &formula("=SEQUENCE(3)")));
+
+    let marks = store.sheet_objects(0, "spillHolder").unwrap();
+    let announced: Vec<_> = result.effects.changed_objects.iter().collect();
+    assert!(!announced.is_empty(), "{marks}");
+    for (key, _) in announced {
+        assert!(marks.contains(key.id.as_str()), "{key:?} in {marks}");
+    }
+}

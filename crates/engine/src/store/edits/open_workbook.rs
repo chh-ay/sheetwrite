@@ -17,7 +17,7 @@ use crate::cell_area::area_between;
 use crate::convert::u32_from_usize;
 use crate::formula_rewrite::translate_formula;
 use crate::sheet_handle::SheetHandle;
-use crate::store::edits::changes_in_steps::ChangesInSteps;
+use crate::store::edits::changes_in_steps::{ChangesInSteps, WholeEdit};
 use crate::store::edits::made_changes::MadeChanges;
 use crate::store::edits::room::rect_of;
 use crate::store::edits::structural_changes::is_structural;
@@ -60,7 +60,7 @@ impl<'s> OpenWorkbook<'s> {
         made: &'s mut Option<MadeEdit>,
     ) -> Self {
         Self {
-            steps: RefCell::new(store.changes_in_steps()),
+            steps: RefCell::new(store.changes_in_steps(WholeEdit::New(new_ids))),
             permissions,
             new_ids,
             read_typing,
@@ -310,11 +310,8 @@ impl EditableWorkbook for OpenWorkbook<'_> {
 
     fn finish(self, undo_list: UndoList) -> Result<FinishedEdit, ChangeRefusal> {
         let revision_before = self.local_revision();
-        let steps = self.steps.into_inner();
-        let objects = steps.store().document().objects();
-        let changed_objects = objects.as_changes(steps.changed_objects());
-
-        let changes = steps.finish()?;
+        let mut changes = self.steps.into_inner().finish()?;
+        let changed_objects = std::mem::take(&mut changes.changed_objects);
         *self.made = Some(MadeEdit { changes, undo_list });
         Ok(FinishedEdit {
             local_revision: revision_before.wrapping_add(1),
@@ -336,7 +333,7 @@ const fn protected_range(object: &DocumentObject) -> Option<&ProtectedRange> {
 }
 
 impl CellStore {
-    fn objects_on(
+    pub(super) fn objects_on(
         &self,
         sheet_id: &SheetId,
         object_type: ObjectType,
