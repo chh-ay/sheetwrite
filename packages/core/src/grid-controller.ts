@@ -1,4 +1,4 @@
-import { buildGrid, startGrid } from "./grid-start.js";
+import { buildGrid, type GridStartHooks, startGrid } from "./grid-start.js";
 import type { RowBridge, RowBridgeHandler, RowBridgeId } from "./row-bridge.js";
 import type { Selection } from "./types/coordinates.js";
 import type { CreateGridOptions } from "./types/grid-start.js";
@@ -135,12 +135,12 @@ export async function startGridController<Id extends RowBridgeId>(
   options: CreateGridOptions,
   handlers: GridControllerHandlers<Id>,
   rowBridge?: RowBridge<Id>,
-  paintedEarly?: () => void,
+  hooks?: Pick<GridStartHooks, "paintedEarly" | "hadFocus">,
 ): Promise<GridController> {
   const { grid, sendEvents: send_events } = await startGrid(host, options, {
     // Input that waited is done before the grid is handed over, and the bridge needs its details.
     made: (made) => capture_details(made, rowBridge),
-    paintedEarly,
+    ...hooks,
   });
   const controller = connect(grid, handlers, rowBridge);
   send_events();

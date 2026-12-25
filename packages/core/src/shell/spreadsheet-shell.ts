@@ -249,7 +249,7 @@ export async function createSpreadsheetShell(
       },
       undefined,
       // The shell always shows its tabs, as Excel does, even for one sheet.
-      () => void (options.grid.config?.tabs !== false && preloadSheetTabs()),
+      { paintedEarly: () => void (options.grid.config?.tabs !== false && preloadSheetTabs()) },
     );
   } catch (error) {
     lifetime.close();

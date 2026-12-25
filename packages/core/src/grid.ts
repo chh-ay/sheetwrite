@@ -754,7 +754,8 @@ export class GridImpl implements Grid {
   private readonly merges: ShownMerges;
   private displayed_has_view: boolean;
   private readonly transaction_resource_limits: Readonly<TransactionResourceLimits>;
-  private read_only: boolean;
+  /** What the app asked for with `readOnly`; an engine that failed sets it too. */
+  private is_view_only: boolean;
   private max_element_height = MAX_ELEMENT_HEIGHT_FALLBACK;
   private last_device_pixel_ratio = 1;
   private tab_bar: HTMLDivElement | null = null;
@@ -1049,15 +1050,23 @@ export class GridImpl implements Grid {
     );
     this.host = host;
     this.heldInput = new HeldInput({
+      grid: this,
       element: host,
       actOnKey: (key) => this.interactions.actOnKey(key),
       enter: (cell) => this.interactions.enter(cell, "stay"),
-      selection: () => this.getSelection(),
-      select: (selection) => {
-        if (this.interactions.pointAt(selection)) return true;
+      place: () => ({ sheet: this.active_sheet, selection: this.getSelection() }),
+      goTo: ({ sheet, selection }) => {
+        if (sheet === this.active_sheet && this.interactions.pointAt(selection)) return true;
         if (!this.interactions.leaveEdit()) return false;
+        this.setActiveSheet(sheet);
         this.setSelection(selection);
         return true;
+      },
+      changesAllowed: () => {
+        if (this.store instanceof SheetwriteStore) {
+          this.store.refusesChanges = this.heldInput.isStarting;
+        }
+        this.sync_change_chrome();
       },
       showWait: () => this.progress({ message: "Still loading. Your input waits." }),
     });
@@ -1102,7 +1111,7 @@ export class GridImpl implements Grid {
 
     const datasource = opts.datasource;
     this.has_datasource = datasource !== undefined;
-    this.read_only = opts.readOnly ?? false;
+    this.is_view_only = opts.readOnly ?? false;
     this.config = opts.config;
     this.overscan = opts.overscan ?? DEFAULT_OVERSCAN;
     host.classList.add("sheetwrite");
@@ -1658,6 +1667,7 @@ export class GridImpl implements Grid {
         this.document.refuseUnloaded(unloadedCellsIssue(cells, 0), "fill");
       },
       readOnly: () => this.read_only,
+      viewOnly: () => this.is_view_only,
       onEditStart: () => {
         this.notes?.hideCard();
         // As in Excel, a new edit ends the cut that waits for a paste.
@@ -2028,7 +2038,7 @@ export class GridImpl implements Grid {
     if (this.lifetime.closed || this.engine_failure) return;
 
     this.engine_failure = failure;
-    this.read_only = true;
+    this.is_view_only = true;
     this.read_windows.freeze();
     // A microtask cannot be cancelled, so it reads the closed state instead.
     queueMicrotask(() => {
@@ -2558,18 +2568,31 @@ export class GridImpl implements Grid {
   private mount_tabs(sheet_tabs: typeof SheetTabs): void {
     const bar = this.tab_bar;
     if (!bar) return;
-    const tab_actions = this.sheet_tab_actions(() => this.sheet_tabs);
+    const actions = (grid: GridImpl) => grid.sheet_tab_actions(() => grid.sheet_tabs);
+    // While the grid starts, a change waits for its turn.
+    const change = (
+      sheet: SheetId,
+      work: (grid: GridImpl) => SheetLifecycleResult,
+    ): SheetLifecycleResult => {
+      if (!this.heldInput.whenStarted) return work(this);
+      this.heldInput.hold((grid) => work(grid).status !== "rejected");
+      return { status: "noop", epoch: this.store_epoch, reason: "empty", sheet };
+    };
     this.sheet_tabs = new sheet_tabs(bar, {
       onActivate: (id) => this.setActiveSheet(id),
       focusSheet: () => this.host.focus({ preventScroll: true }),
-      onAdd: (index) => insertSheet(this, index),
-      onRemove: (id) => tab_actions.remove(id),
-      onRename: (id, name) => this.renameSheet(id, name),
-      onMove: (id, to_index) => this.moveSheet(id, to_index),
-      onCommand: (command, id) => tab_actions.command(command, id),
-      onHide: (id) => this.setSheetVisibility(id, "hidden"),
-      onUnhide: (id) => this.setSheetVisibility(id, "visible"),
-      readOnly: this.read_only,
+      onAdd: (index) => change(this.active_sheet, (grid) => insertSheet(grid, index)),
+      onRemove: (id) => change(id, (grid) => actions(grid).remove(id)),
+      onRename: (id, name) => change(id, (grid) => grid.renameSheet(id, name)),
+      onMove: (id, to_index) => change(id, (grid) => grid.moveSheet(id, to_index)),
+      onCommand: (command, id) => {
+        const { whenStarted: started } = this.heldInput;
+        if (started) void started.then(() => actions(this).command(command, id));
+        else actions(this).command(command, id);
+      },
+      onHide: (id) => change(id, (grid) => grid.setSheetVisibility(id, "hidden")),
+      onUnhide: (id) => change(id, (grid) => grid.setSheetVisibility(id, "visible")),
+      readOnly: this.is_view_only,
       icons: () => this.config?.icons,
     });
   }
@@ -4048,6 +4071,7 @@ export class GridImpl implements Grid {
     }
 
     this.interactions.reconcile("sheet");
+    this.heldInput.moves++;
     this.hidden_active = null;
     this.notes?.dismiss();
     this.cancel_auto_fit();
@@ -4927,23 +4951,35 @@ export class GridImpl implements Grid {
 
   setReadOnly(readOnly: boolean): void {
     // Only a new grid on a restarted engine can edit again.
-    if (this.engine_failure || readOnly === this.read_only) return;
+    if (this.engine_failure || readOnly === this.is_view_only) return;
 
-    this.read_only = readOnly;
+    this.is_view_only = readOnly;
     this.sync_read_only_chrome(readOnly);
   }
 
-  /** Bring editors, tabs, the find bar and command state in line with `read_only`. */
+  /**
+   * Whether the sheet can't change now, because the app wants it so or the grid still starts.
+   * All that changes a sheet asks this; the cell editor and the tabs work, and `heldInput` waits.
+   */
+  private get read_only(): boolean {
+    return this.is_view_only || this.heldInput.isStarting;
+  }
+
+  /** Bring editors, tabs, the find bar and command state in line with `is_view_only`. */
   private sync_read_only_chrome(read_only: boolean): void {
-    this.sheet_tabs?.setReadOnly(read_only);
-    this.dashboard_view?.sync();
     if (read_only) {
       this.cancel_auto_fit();
       this.interactions.reconcile("read-only");
       this.notes?.dismiss();
     }
     this.aria_mirror.setReadOnly(read_only);
+    this.sheet_tabs?.setReadOnly(read_only);
+    this.sync_change_chrome();
+  }
 
+  /** Bring everything that offers a change in line with `read_only`. */
+  private sync_change_chrome(): void {
+    this.dashboard_view?.sync();
     this.reset_find_bar();
     this.emit_command_state_change();
     // Object handles show only while the grid can be edited.

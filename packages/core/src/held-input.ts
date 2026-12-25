@@ -8,8 +8,9 @@
 
 import type { OpenedCell } from "./cell-entry.js";
 import type { EditNavigate } from "./editor.js";
+import type { GridImpl } from "./grid.js";
 import type { CellValue } from "./types/cell.js";
-import type { CellAddress, Selection } from "./types/coordinates.js";
+import type { CellAddress, Selection, SheetId } from "./types/coordinates.js";
 import type { NoticeOptions, ProgressTask } from "./types/notice.js";
 
 /** What ended an edit: the text or value for the cell at `address`. */
@@ -20,22 +21,35 @@ export interface EnteredCell {
   readonly opened: OpenedCell | undefined;
 }
 
+/** A change by a sheet tab, for the grid that is there then; false if that grid refuses it. */
+type HeldChange = (grid: GridImpl) => boolean;
+
+/** What a person sees when they press a key: the sheet and what is selected on it. */
+export interface HeldPlace {
+  readonly sheet: SheetId;
+  readonly selection: Selection | null;
+}
+
 interface HeldInputHost {
+  readonly grid: GridImpl;
   readonly element: HTMLElement;
   /** What the grid does for a key pressed on it. */
   actOnKey(key: KeyboardEvent): void;
-  enter(cell: EnteredCell): void;
-  selection(): Selection | null;
-  /** What a click on `selection` does; false if the formula in the cell editor can't take it. */
-  select(selection: Selection | null): boolean;
+  /** False if the cell isn't there any more. */
+  enter(cell: EnteredCell): boolean;
+  place(): HeldPlace;
+  /** What a click on the sheet and its cells does; false if the formula in the cell editor can't take it. */
+  goTo(place: HeldPlace): boolean;
+  /** The sheet can change from now on, or no longer. */
+  changesAllowed(): void;
   showWait(): ProgressTask;
 }
 
-/** A key or an entry, and what was selected then: a click acts at once also while keys wait. */
+/** What waits, and where it belongs: clicks also act at once while something waits. */
 interface Step {
-  readonly act: KeyboardEvent | EnteredCell;
+  readonly act: KeyboardEvent | EnteredCell | HeldChange;
   readonly moves: number;
-  readonly selection: Selection | null;
+  readonly place: HeldPlace;
 }
 
 const DROPPED: NoticeOptions = {
@@ -49,23 +63,6 @@ const EDITOR_KEY = /^(Backspace|Delete|Enter|F4|Dead|Process)$/;
 /** The keys that open the cell editor, beside characters, or only move the active cell. */
 const WORKING_KEY =
   /^(F2|Backspace|Arrow(Up|Down|Left|Right)|Page(Up|Down)|Home|Enter|Tab|Escape)$/;
-
-/** The keys that act on the grid beside the keymap's, always or only without Ctrl, Alt and Cmd. */
-const GRID_KEYS: Readonly<Record<string, "always" | "plain">> = {
-  ArrowDown: "always",
-  ArrowUp: "always",
-  ArrowLeft: "always",
-  ArrowRight: "always",
-  PageDown: "always",
-  PageUp: "always",
-  Home: "always",
-  End: "always",
-  F2: "always",
-  Escape: "always",
-  Enter: "plain",
-  Tab: "plain",
-  Backspace: "plain",
-};
 
 /** Whether a text field takes the key as text, also one that AltGr or a Mac's Option makes, such as @. */
 function types_character({ key, ctrlKey: ctrl, metaKey: meta, altKey: alt }: KeyboardEvent) {
@@ -96,8 +93,9 @@ export class HeldInput {
   private clipboard: Promise<boolean> | undefined;
   private wait: ProgressTask | undefined;
   private is_closed = false;
-  private last_selection: Selection | null = null;
-  /** How often a click or a key has moved the selection at once. */
+  private last_place: HeldPlace | undefined;
+  private started: PromiseWithResolvers<void> | undefined;
+  /** How often a click, a key or a sheet tab has moved the selection at once. */
   moves = 0;
 
   constructor(private readonly host: HeldInputHost) {}
@@ -106,20 +104,28 @@ export class HeldInput {
     return this.state !== "ready" || this.loads > 0;
   }
 
-  private get has_keys(): boolean {
-    return this.steps.some(({ act }) => act instanceof KeyboardEvent);
+  /** Whether something waits that later keys must not overtake; an entry has its cell already. */
+  private get has_order(): boolean {
+    return this.steps.some(({ act }) => !("address" in act));
   }
 
   get isStarting(): boolean {
     return this.state === "starting";
   }
 
+  /** Resolves when the grid has started and has done what waited; undefined when it has. */
+  get whenStarted(): Promise<void> | undefined {
+    return this.started?.promise;
+  }
+
   /**
    * Whether a key pressed on the grid works now. Otherwise it waits, or it
    * stays the browser's, such as those that reload the page.
    */
-  receive(event: KeyboardEvent, is_shortcut: boolean, has_grid_keys: boolean): boolean {
-    if (!is_shortcut && !this.is_taken(event, has_grid_keys)) return false;
+  receive(event: KeyboardEvent, is_shortcut: boolean, is_grid_key: boolean): boolean {
+    // A key that waits already may open the cell editor, which takes more keys than the grid.
+    const is_text = this.has_order && (types_character(event) || EDITOR_KEY.test(event.key));
+    if (!is_shortcut && !is_grid_key && !is_text) return false;
     if (!is_shortcut && this.works_now(event)) {
       this.moves++;
       return true;
@@ -129,24 +135,13 @@ export class HeldInput {
     return false;
   }
 
-  private is_taken(event: KeyboardEvent, has_grid_keys: boolean): boolean {
-    const { key } = event;
-    // A key that waits already may open the cell editor, which takes more keys than the grid.
-    if (this.has_keys && (types_character(event) || EDITOR_KEY.test(key))) return true;
-    const is_plain = !event.ctrlKey && !event.metaKey && !event.altKey;
-    if (key === "F6") return is_plain;
-    if (!has_grid_keys) return false;
-    if (Object.hasOwn(GRID_KEYS, key)) return GRID_KEYS[key] === "always" || is_plain;
-    return is_plain ? CHARACTER.test(key) : key === " " && !event.altKey;
-  }
-
   /**
    * Whether a key works during the start: it opens the cell editor or moves,
    * and no key waits before it. A formula waits, because its help may need
    * more of the engine.
    */
   private works_now({ key, ctrlKey: ctrl, metaKey: meta, altKey: alt }: KeyboardEvent): boolean {
-    if (!this.isStarting || ctrl || meta || alt || this.has_keys) return false;
+    if (!this.isStarting || ctrl || meta || alt || this.has_order) return false;
     return CHARACTER.test(key) ? key !== "=" : WORKING_KEY.test(key);
   }
 
@@ -164,8 +159,8 @@ export class HeldInput {
       : undefined;
   }
 
-  hold(act: KeyboardEvent | EnteredCell): void {
-    this.add({ act, moves: this.moves, selection: this.host.selection() });
+  hold(act: Step["act"]): void {
+    this.add({ act, moves: this.moves, place: this.host.place() });
   }
 
   private add(...steps: Step[]): void {
@@ -176,10 +171,12 @@ export class HeldInput {
   /** Entries and keys wait until {@link release}, behind those of the grid `before` this one. */
   start(before: HeldInput | undefined): void {
     this.state = "starting";
+    this.started = Promise.withResolvers();
+    this.host.changesAllowed();
     if (!before) return;
     this.moves = before.moves;
     this.add(...before.steps.splice(0));
-    this.host.select(before.last_selection);
+    if (before.last_place) this.host.goTo(before.last_place);
   }
 
   loadStarted(): void {
@@ -202,7 +199,7 @@ export class HeldInput {
   /** The grid went away. What waits stays, for the next grid of the same start. */
   close(): void {
     this.is_closed = true;
-    this.last_selection = this.host.selection();
+    this.last_place = this.host.place();
     this.wait?.done();
   }
 
@@ -212,15 +209,16 @@ export class HeldInput {
    * copy, a paste would bring what was copied before.
    */
   async release(): Promise<void> {
-    const now = { moves: this.moves, selection: this.host.selection() };
-    let { moves } = now;
-    const select = (at: Omit<Step, "act">): boolean => {
-      if (at.moves === moves) return true;
-      moves = at.moves;
-      return this.host.select(at.selection);
+    const now = { moves: this.moves, place: this.host.place() };
+    let at = now;
+    const go_to = (next: Omit<Step, "act">): boolean => {
+      if (next.moves === at.moves) return true;
+      at = next;
+      return this.host.goTo(next.place);
     };
 
     this.state = "replaying";
+    if (this.started) this.host.changesAllowed();
     let is_done = true;
     try {
       await this.loaded?.promise;
@@ -228,18 +226,21 @@ export class HeldInput {
         const next = this.steps.shift();
         if (next === undefined) break;
         const { act } = next;
-        if (act instanceof KeyboardEvent) is_done = select(next) && this.act(act);
+        if (act instanceof KeyboardEvent) is_done = go_to(next) && this.act(act);
+        else if (typeof act === "function") is_done = go_to(next) && act(this.host.grid);
         else {
           // Only Ctrl+Enter, which stays, enters into all that was selected.
-          is_done = act.navigate !== "stay" || select(next);
-          if (is_done) this.host.enter(act);
+          const is_there = act.navigate !== "stay" && act.address.sheet === at.place.sheet;
+          is_done = (is_there || go_to(next)) && this.host.enter(act);
         }
         await this.loaded?.promise;
         is_done &&= (await this.clipboard) !== false;
       }
-      if (is_done && !this.is_closed) select(now);
+      if (is_done && !this.is_closed) go_to(now);
     } finally {
       this.state = "ready";
+      this.started?.resolve();
+      this.started = undefined;
       if (is_done) this.wait?.done();
       else {
         this.steps.length = 0;

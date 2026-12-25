@@ -377,6 +377,19 @@ function register_binding(
   }
 }
 
+/** The keys of the `switch` in `actOnKey`, with any of Ctrl, Alt and Cmd or only without. */
+const KEYS_WITH_ANY = /^(Arrow(Down|Up|Left|Right)|Page(Down|Up)|Home|End|F2|Escape)$/;
+const PLAIN_KEYS = /^(Enter|Tab|Backspace|.)$/u;
+
+/** Whether `actOnKey` acts on the key when it is no shortcut; without a keymap, only F6 leaves the grid. */
+export function isGridKey(event: KeyboardEvent, has_keymap = true): boolean {
+  const { key, altKey: alt } = event;
+  const is_plain = !event.ctrlKey && !event.metaKey && !alt;
+  if (key === "F6") return is_plain;
+  if (!has_keymap) return false;
+  return KEYS_WITH_ANY.test(key) || (is_plain ? PLAIN_KEYS.test(key) : key === " " && !alt);
+}
+
 /** Compiles static registrations once; request-aware menu factories resolve against the focused cell. */
 export class Keymap {
   private readonly actions: ActionBinding[] = [];

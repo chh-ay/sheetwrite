@@ -20,7 +20,7 @@ import type { HeldInput } from "./held-input.js";
 import { gridFromSnapshot } from "./persistence.js";
 import { isStore } from "./store/engine-registry.js";
 import type { CreateGridOptions } from "./types/grid-start.js";
-import type { Grid } from "./types/grid.js";
+import type { Grid, GridOptions } from "./types/grid.js";
 
 /** The first picture normally takes a few milliseconds; a worker that is slow to start holds up nothing. */
 const FIRST_PICTURE_LIMIT_MS = 1_000;
@@ -31,6 +31,8 @@ export interface GridStartHooks {
   made?(grid: Grid): void;
   /** The grid's first picture is drawn, but the app can't have the grid yet. */
   paintedEarly?(): void;
+  /** A start that this one replaces had the focus, so keys go to the new grid. */
+  hadFocus?: boolean;
 }
 
 /** A grid that is ready for the app. */
@@ -109,20 +111,41 @@ export function buildGrid(host: HTMLElement, options: CreateGridOptions): GridIm
 }
 
 /**
- * Whether the grid may be made twice. The app's own code must not run twice:
- * its data source, cell renderers, protection rules and add-ons. A host's
- * store lives in the engine that a second start replaces.
+ * Whether a grid with the option may show on the engine's first file. Such a
+ * grid may be made twice, so an option that holds the app's own code waits for
+ * all of the engine.
  */
+const SHOWS_EARLY = {
+  workbook: true,
+  data: true,
+  datasource: false,
+  datasourceStorage: true,
+  renderer: true,
+  progress: true,
+  workerUrl: true,
+  presentation: true,
+  renderers: false,
+  editors: false,
+  rowSelection: true,
+  datePicker: false,
+  protectionResolver: false,
+  mutationPolicy: true,
+  transactionResourceLimits: true,
+  hyperlinkActivation: true,
+  addons: false,
+  theme: true,
+  readOnly: true,
+  config: true,
+  overscan: true,
+  minColumns: true,
+} as const satisfies Record<keyof GridOptions, boolean>;
+
+/** A host's store lives in the engine that a second start replaces. */
 function can_start_early(options: CreateGridOptions): boolean {
-  if (
-    options.datasource !== undefined ||
-    options.renderers !== undefined ||
-    options.protectionResolver !== undefined ||
-    areAddonsInstalled()
-  ) {
-    return false;
-  }
-  return options.snapshot !== undefined || !isStore(options.workbook);
+  if (areAddonsInstalled() || (options.workbook && isStore(options.workbook))) return false;
+  return (Object.keys(SHOWS_EARLY) as (keyof GridOptions)[]).every(
+    (key) => SHOWS_EARLY[key] || options[key] === undefined,
+  );
 }
 
 /** Resolves when the browser has shown `grid`, so that nothing after it delays the picture. */
@@ -197,7 +220,7 @@ export async function startGrid(
   let changes: HostChanges | undefined;
   let stop_recording: (() => () => void) | undefined;
   /** Whether a grid that went away had the focus, which the next one takes over. */
-  let had_focus = false;
+  let had_focus = hooks.hadFocus ?? false;
   const make = (): GridImpl => {
     changes = new HostChanges(host);
     grid = onIncompleteEngine(() => buildGrid(host, options));

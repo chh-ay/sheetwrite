@@ -33,12 +33,12 @@ declare global {
 /** The engine's second file and the code of the sheet tabs: values wait for neither. */
 const LATE_FILES = /\/families\/rest\.wasm$|sheet-tabs/;
 
-/** Opens the page with {@link LATE_FILES} held back until the returned function is called. */
-export async function open(page: Page): Promise<() => void> {
+/** Opens the page with the files `late` held back until the returned function is called. */
+export async function open(page: Page, late = LATE_FILES): Promise<() => void> {
   const { promise, resolve } = Promise.withResolvers<void>();
   await page.route(`${ORIGIN}/**`, async (route) => {
     const { pathname } = new URL(route.request().url());
-    if (LATE_FILES.test(pathname)) await promise;
+    if (late.test(pathname)) await promise;
     await route.fulfill({ path: `${ROOT}${pathname.slice(1)}` });
   });
   await page.goto(`${ORIGIN}/test/browser/grid-start/index.html`);

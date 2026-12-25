@@ -238,6 +238,8 @@ export class SheetwriteStore implements Store {
   private readonly generation = engineGeneration();
   /** Set when an edit could be neither finished nor taken back. */
   private failure: SheetwriteError | null = null;
+  /** Set while the store's grid starts: the grid may be made again without the change. */
+  refusesChanges = false;
   /** Held by this store alone; {@link watchEngineFamilies} holds it weakly. */
   private readonly family_watcher: FamilyWatcher = (mask) =>
     this.recalculate_engine(() => this.data_engine.recalculateFamilies(mask));
@@ -1119,6 +1121,7 @@ export class SheetwriteStore implements Store {
     reasonOrOptions: CommitReason | InverseApplicationOptions = {},
   ): ApplyTransactionResult {
     this.assert_engine_running();
+    if (this.refusesChanges) throw new Error("Sheetwrite: a change came while the grid starts.");
     // Each setBlock's `values` and `styleIds` are read once into private
     // copies. An engine-built transaction already went through its layer's
     // ingress, and that layer matches results to its operations by identity.

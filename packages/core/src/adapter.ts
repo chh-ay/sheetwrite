@@ -461,6 +461,8 @@ export function createAdapterGridController<Id extends RowBridgeId = RowBridgeId
   let host: HTMLElement | null = null;
   let input: AdapterGridInput<Id> | null = null;
   let phase: AdapterPhase = IDLE;
+  /** Whether the start that was given up last had the focus, which the next one takes over. */
+  let had_focus = false;
   let previous: GridOptions | null = null;
   let generation = 0;
   let lifetime = new Scope();
@@ -482,7 +484,10 @@ export function createAdapterGridController<Id extends RowBridgeId = RowBridgeId
     const ended = phase;
     if (ended.kind === "refused") return;
     phase = IDLE;
-    if (ended.kind === "starting") ended.abort.abort();
+    if (ended.kind === "starting") {
+      had_focus = host?.matches(":focus-within") ?? false;
+      ended.abort.abort();
+    }
     if (ended.kind !== "running") return;
 
     const attachment = lifetime;
@@ -532,7 +537,9 @@ export function createAdapterGridController<Id extends RowBridgeId = RowBridgeId
     const uncover = (): void => {
       if (phase === attempt) set_initialization_state("ready");
     };
-    startGridController(element, start_options, handlers, row_bridge, uncover)
+    const hooks = { paintedEarly: uncover, hadFocus: had_focus };
+    had_focus = false;
+    startGridController(element, start_options, handlers, row_bridge, hooks)
       .then(
         (created) => {
           if (phase !== attempt) return created.destroy();

@@ -3,6 +3,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test
 import { buildGrid } from "../src/grid-start.js";
 import { initSheetwrite } from "../src/grid.js";
 import type { ContextMenuItem, GridConfig, KeyShortcut } from "../src/index.js";
+import { isGridKey, Keymap } from "../src/keymap.js";
 import { createToolbar } from "../src/shell/toolbar-factory.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { Grid } from "../src/types.js";
@@ -46,6 +47,30 @@ function mount(config: GridConfig): { host: HTMLDivElement; grid: Grid } {
   grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 0, col: 0 } });
   return { host, grid };
 }
+
+it("knows, for keys that wait, exactly which keys a grid acts on", () => {
+  const { host, grid } = mount({ contextMenu: false });
+  const named = "ArrowDown ArrowLeft PageUp Home End F2 F6 Enter Tab Backspace F1 F5 F12 Insert";
+  const wrong: string[] = [];
+  for (const key of [...named.split(" "), "a", "7", "=", " ", "é"]) {
+    for (const modifier of ["", "ctrlKey", "metaKey", "altKey", "shiftKey"]) {
+      grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 1, col: 1 } });
+      const event = new KeyboardEvent("keydown", {
+        key,
+        bubbles: true,
+        cancelable: true,
+        [modifier]: true,
+      });
+      if (new Keymap({}).action(event) !== null) continue;
+      host.focus();
+      host.dispatchEvent(event);
+      const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true });
+      document.activeElement?.dispatchEvent(escape);
+      if (event.defaultPrevented !== isGridKey(event)) wrong.push(`${modifier} ${key}`);
+    }
+  }
+  expect(wrong).toEqual([]);
+});
 
 /** A menu item that records its id when it runs. */
 function item(runs: string[], id: string, shortcut: KeyShortcut): ContextMenuItem {

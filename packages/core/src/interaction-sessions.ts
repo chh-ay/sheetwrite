@@ -44,7 +44,7 @@ import {
   TAP_SLOP,
 } from "./grid-constants.js";
 import type { EnteredCell, HeldInput } from "./held-input.js";
-import { isMac, type Keymap } from "./keymap.js";
+import { isGridKey, isMac, type Keymap } from "./keymap.js";
 import { type LazyModule, lazyModule } from "./lazy-module.js";
 import { contextMenuModule, customEditorModule, validationEditorModule } from "./lazy-ui.js";
 import { listButtonRect } from "./overlay-painter.js";
@@ -278,6 +278,8 @@ export interface InteractionDependencies {
   /** Ends the cut that waits for a paste; returns whether there was one. */
   cancelCut: () => boolean;
   readOnly: () => boolean;
+  /** What the app asked for: unlike `readOnly`, it lets the cell editor work while the grid starts. */
+  viewOnly: () => boolean;
   /** Where the grid's dialogs open, such as the message for a formula that does not parse. */
   dialogs: DialogSurface;
 }
@@ -511,19 +513,19 @@ export class InteractionSessions {
   }
 
   /**
-   * Open the context menu with `open`. Before its first opening the menu's
-   * code may still be loading: it then opens when the code arrives, unless a
-   * press, a key or another menu came first.
+   * Open the context menu with `open`, once its code is there and the grid has
+   * started, unless a press, a key or another menu came first.
    */
   private show_menu(open: (menu: ContextMenu) => void): void {
     const request = ++this.menu_request;
-    const menu = this.loaded_menu();
+    const { whenStarted: started } = this.deps.heldInput;
+    const menu = started ? null : this.loaded_menu();
     if (menu) {
       open(menu);
       return;
     }
     if (!this.menu_settings) return;
-    contextMenuModule.load().then(
+    Promise.all([contextMenuModule.load(), started]).then(
       () => {
         const loaded = request === this.menu_request ? this.loaded_menu() : null;
         if (loaded) open(loaded);
@@ -847,14 +849,14 @@ export class InteractionSessions {
     }
   }
 
-  /** Stores what was entered in a cell, then moves; an entry that waited has moved already and stays. */
-  enter({ address, input, navigate, opened }: EnteredCell, move = navigate): void {
-    if (address.sheet !== this.deps.activeSheet()) return;
+  /** Stores an entry, then moves unless it waited; false if its cell doesn't show any more. */
+  enter({ address, input, navigate, opened }: EnteredCell, move = navigate): boolean {
+    if (address.sheet !== this.deps.activeSheet()) return false;
     const view_row = this.deps.viewRowOf(address);
-    if (view_row === null) return;
+    if (view_row === null) return false;
     // An entry over a pivot's output goes to the pivot: a value caption
     // takes it as its name; elsewhere Excel's refusal explains why not.
-    if (typeof input === "string" && this.deps.pivotEntry(address, input)) return;
+    if (typeof input === "string" && this.deps.pivotEntry(address, input)) return true;
 
     // Someone else changed the cell meanwhile, and this editor's text was
     // left alone: Enter moves on, and the other edit stays.
@@ -863,7 +865,7 @@ export class InteractionSessions {
       this.move_after_commit(view_row, address.col, move);
       this.focus_grid();
       this.deps.scheduleRender();
-      return;
+      return true;
     }
 
     const column = this.deps.sheet().columns[address.col];
@@ -905,6 +907,7 @@ export class InteractionSessions {
     const reads = storeEngine(this.deps.store)?.validationReads;
     if (reads) reads.check(decide);
     else decide();
+    return true;
   }
 
   /**
@@ -1023,7 +1026,7 @@ export class InteractionSessions {
 
   private start_edit(row: number, col: number, request: EditRequest): void {
     const { initial, selectAll: select_all = false, focus = true, list } = request;
-    if (this.deps.readOnly()) return;
+    if (this.deps.viewOnly()) return;
 
     const edit_cell = this.deps.anchorCell(row, col);
     const sheet = this.deps.sheet();
@@ -1096,7 +1099,7 @@ export class InteractionSessions {
     }
     this.deps.scheduleRender();
     if (selection_changed) this.deps.emitSelection();
-    if (generation !== this.generation || this.deps.readOnly()) return;
+    if (generation !== this.generation || this.deps.viewOnly()) return;
     for (const listener of this.deps.editListeners["edit-begin"]) {
       listener({
         addr: { sheet: data_addr.sheet, row: edit_cell.row, col: edit_cell.col },
@@ -1105,7 +1108,7 @@ export class InteractionSessions {
     }
 
     // An `edit-begin` listener can replace this request or make it invalid.
-    if (generation !== this.generation || this.deps.readOnly()) return;
+    if (generation !== this.generation || this.deps.viewOnly()) return;
 
     // The editor opens where the cell is, so the cell comes into view first.
     this.deps.scrollToCell({ sheet: data_addr.sheet, row: edit_cell.row, col: edit_cell.col });
@@ -1632,7 +1635,7 @@ export class InteractionSessions {
 
     // Resize gesture: near a column boundary in the top header, or a row boundary
     // in the left gutter. Takes priority over selection; disabled while editing.
-    if (!this.isEditing && !this.deps.readOnly() && !this.deps.heldInput.isStarting) {
+    if (!this.isEditing && !this.deps.readOnly()) {
       const resize = this.resize_at(e);
       if (resize) {
         e.preventDefault();
@@ -1917,7 +1920,7 @@ export class InteractionSessions {
 
   private hits_fill_handle(client_x: number, client_y: number, radius: number): boolean {
     const handle = this.fillHandleScreen(this.deps.contentTop(), this.scroll_left());
-    if (!handle || this.deps.heldInput.isStarting) return false;
+    if (!handle || this.deps.readOnly()) return false;
     const viewport = this.deps.viewportEl.getBoundingClientRect();
     return (
       Math.abs(this.deps.geometry.viewportX(client_x, viewport) - handle.x) <= radius &&
@@ -2104,7 +2107,7 @@ export class InteractionSessions {
       this.deps.grid.goToCell({ ...cell, col: this.deps.nextVisibleCol(cell.col, direction) });
       return true;
     }
-    if (this.deps.readOnly()) return false;
+    if (this.deps.viewOnly()) return false;
     if (e.key === "F2") return this.deps.editActiveCell(null);
     if (e.key === "Backspace") return this.deps.editActiveCell("");
     return PRINTABLE.test(e.key) && this.deps.editActiveCell(e.key);
@@ -2133,7 +2136,8 @@ export class InteractionSessions {
     if (this.deps.heldInput.isWaiting && !this.isEditing && !this.is_in_field(e)) {
       const keymap = this.deps.keymap();
       const is_shortcut = keymap.action(e) !== null || keymap.hasCustom(e, this.focus_context());
-      if (!this.deps.heldInput.receive(e, is_shortcut, this.deps.keyboard() !== false)) return;
+      const is_grid_key = isGridKey(e, this.deps.keyboard() !== false);
+      if (!this.deps.heldInput.receive(e, is_shortcut, is_grid_key)) return;
     }
     this.actOnKey(e);
   };

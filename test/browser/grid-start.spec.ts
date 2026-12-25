@@ -41,6 +41,45 @@ test("the first grid shows before all of the engine is there, and does then what
   expect(changes).toContain("selection while starting");
 });
 
+test("while a grid starts, changes of its sheets wait, and entries keep their cells @portability", async ({
+  page,
+}) => {
+  const release = await open(page, /\/families\/rest\.wasm$/);
+  const columns = ["Product", "Amount"].map((header) => ({ key: header, header, width: 160 }));
+  const sheets = ["Sales", "Costs"].map((name) => ({ id: name, name, rowCount: 9, columns }));
+  await start(page, {
+    workbook: { activeSheet: "Sales", sheets },
+    data: { rowCount: 3, columns: { Amount: [12, 4, 9] } },
+  });
+  const enter = async (text: string) => {
+    const box = await canvas(page).boundingBox();
+    await page.mouse.click((box?.x ?? 0) + 260, (box?.y ?? 0) + 72);
+    await page.keyboard.type(text);
+    await page.keyboard.press("Enter");
+  };
+  await page.getByRole("tab", { name: "Costs" }).waitFor();
+  await enter("70");
+  await page.getByRole("tab", { name: "Costs" }).click();
+  await enter("80");
+  await page.getByRole("tab", { name: "Costs" }).dblclick();
+  await page.keyboard.type("Plan");
+  await page.keyboard.press("Enter");
+  await canvas(page).click({ button: "right", position: { x: 260, y: 72 }, force: true });
+  await page.waitForTimeout(300);
+  await expect(page.getByRole("menuitem")).toHaveCount(0);
+  expect(await state(page)).toBe("starting");
+  release();
+
+  await page.getByRole("menuitem", { name: "Insert" }).waitFor();
+  const entered = await page.evaluate(() =>
+    ["Sales", "Costs"].map(
+      (sheet) => window.run.grid?.store.getCell({ sheet, row: 1, col: 1 }).resolved,
+    ),
+  );
+  expect(entered).toEqual([70, 80]);
+  await expect(page.getByRole("tab", { name: "Plan" })).toHaveAttribute("aria-selected", "true");
+});
+
 /** The amounts after pressing keys and dragging over their rows. */
 const INPUT: readonly [string, (number | null)[], (string | { from: number; to: number })[]][] = [
   ["moving the caret", [192, 7, 9], ["F2", "ArrowLeft", "9", "Enter", "7", "Enter"]],
