@@ -24,6 +24,13 @@ const fn padding(placeholder: char) -> Option<char> {
     }
 }
 
+/// Writes `digit`, or what its place shows without one.
+fn push_digit(digit: Option<char>, placeholder: char, text: &mut String) {
+    if let Some(shown) = digit.or_else(|| padding(placeholder)) {
+        text.push(shown);
+    }
+}
+
 /// Digits that fill their places from the right, across the text between them. Digits beyond the
 /// places go before the first one.
 struct Places<'a> {
@@ -261,10 +268,10 @@ fn write_number(tokens: &[Token<'_>], layout: &Layout, digits: Digits<'_>, text:
             (Token::Digit(placeholder), Part::Whole) => whole.write(*placeholder, text),
             (Token::Digit(placeholder), Part::Exponent) => exponent.write(*placeholder, text),
             (Token::Digit(placeholder), Part::Decimals) => {
-                text.extend(decimals.next().or_else(|| padding(*placeholder)));
+                push_digit(decimals.next(), *placeholder, text);
             }
             (Token::Digit(placeholder), Part::ExponentDecimals) => {
-                text.extend(padding(*placeholder));
+                push_digit(None, *placeholder, text);
             }
             (Token::Point, _) => {
                 // `.0` has no place for whole digits and writes them all the same.
@@ -487,11 +494,11 @@ impl<'t, 'a> Fraction<'t, 'a> {
 
         let bottom = Decimal::of(denominator).integer_digits();
         let mut missing = 0;
-        let mut left_over = "".chars();
+        let mut left_over = "";
         if self.fixed_denominator().is_some() {
             text.push_str(&bottom);
         } else if let Some(written) = self.tokens[self.denominator.start].written_denominator() {
-            left_over = write_over(written, &bottom, text).chars();
+            left_over = write_over(written, &bottom, text);
         } else {
             missing = self.write_denominator(&bottom, text);
         }
@@ -499,10 +506,15 @@ impl<'t, 'a> Fraction<'t, 'a> {
         for token in &self.tokens[self.denominator.end..] {
             match token.placeholder() {
                 Some('#') if missing > 0 => missing -= 1,
-                Some('?') => text.push(left_over.next().unwrap_or(' ')),
+                Some('?') => {
+                    let mut digits = left_over.chars();
+                    push_digit(digits.next(), '?', text);
+                    left_over = digits.as_str();
+                }
                 // Behind a fraction, a `#` shows 0 too.
                 Some(_) => {
-                    text.extend(left_over.by_ref());
+                    text.push_str(left_over);
+                    left_over = "";
                     text.push('0');
                 }
                 None => text.push_str(token.literal()),
@@ -526,7 +538,7 @@ impl<'t, 'a> Fraction<'t, 'a> {
             if placeholder == '#' && missing > 0 {
                 missing -= 1;
             } else {
-                text.extend(from_left.next().or_else(|| padding(placeholder)));
+                push_digit(from_left.next(), placeholder, text);
             }
         }
 
