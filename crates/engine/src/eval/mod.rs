@@ -450,6 +450,20 @@ impl CellStore {
             return literal_cell_value(&self.strings, kind, payload);
         }
 
+        self.formula_cell_value(sheet, data, (row, column), pass)
+    }
+
+    /// [`Self::eval_at`] for a cell that holds a formula. Apart, so that the read
+    /// of a plain value stays short.
+    #[inline(never)]
+    fn formula_cell_value(
+        &self,
+        sheet: SheetHandle,
+        data: &SheetData,
+        (row, column): (usize, usize),
+        pass: &mut EvalPass<'_>,
+    ) -> EvalResult {
+        let i = data.cells.index(row, column);
         // A `KIND_FORMULA` cell without a formula entry keeps its last number.
         let Some(key) = cell_key(row, column) else {
             return Value::number(data.cells.num_at(i));
@@ -520,7 +534,7 @@ impl CellStore {
         };
         let _origin = place::FormulaOriginGuard::push(local);
         let calculation = not_loaded::Calculation::start();
-        pass.results.unfinished.met_loop = false;
+        debug_assert!(!pass.results.unfinished.met_loop, "each run clears it");
         let recorded = match pass.results.spill_pass.as_deref_mut() {
             Some(spill_pass) if entry.volatile() || entry.reads_at_runtime() => {
                 Some(Box::new(spill_pass.start(id, entry, &self.random)))
@@ -545,8 +559,11 @@ impl CellStore {
             }
         }
 
-        if pass.results.unfinished.met_loop && !self.circular.is_iterating() {
-            return Value::Error(FormulaError::Circular);
+        if pass.results.unfinished.met_loop {
+            pass.results.unfinished.met_loop = false;
+            if !self.circular.is_iterating() {
+                return Value::Error(FormulaError::Circular);
+            }
         }
         if calculation.waits() {
             return Value::Error(FormulaError::Loading);

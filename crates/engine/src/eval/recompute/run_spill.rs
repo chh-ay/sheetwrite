@@ -152,7 +152,6 @@ impl CellStore {
         FORMULA_EVALUATIONS.with(|count| count.set(count.get() + 1));
         let _origin = FormulaOriginGuard::push(key.local());
         let calculation = not_loaded::Calculation::start();
-        pass.results.unfinished.met_loop = false;
         let run = pass.results.spill_pass().start(id, entry, &self.random);
         let evaluated = if can_be_one_value {
             let resolved = self.resolve_spill_refs(stored_ast, key.sheet, pass, 0);
@@ -161,13 +160,14 @@ impl CellStore {
             self.eval_anchor_array(stored_ast, anchor, pass)
         };
         pass.results.spill_pass().finish(run, &self.random);
+        let met_loop = std::mem::take(&mut pass.results.unfinished.met_loop);
         let result = calculation.settle(evaluated);
 
         // The formula read a cell on a loop. As in Excel, that comes before cells
         // that block the spill.
         let circular = Value::Error(FormulaError::Circular);
         let matrix = result?;
-        if pass.results.unfinished.met_loop && !self.circular.is_iterating() {
+        if met_loop && !self.circular.is_iterating() {
             return Err(FormulaError::Circular);
         }
         if matrix.cells().has_errors() {
