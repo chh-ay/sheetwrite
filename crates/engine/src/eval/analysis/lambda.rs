@@ -1559,6 +1559,10 @@ mod tests {
             // The accumulator starts as one value and becomes an array.
             ("=ROWS(REDUCE(0,A1:C2,LAMBDA(a,b,VSTACK(a,b))))", 7.0),
             ("=REDUCE(0,A1:A4,LAMBDA(a,b,a+b))", 5.0),
+            // The LET binds an array or an empty cell and ends in one value.
+            ("=SUM(MAP(A1:A2,LAMBDA(a,LET(r,A1:C2,SUM(r)+a))))", 47.0),
+            ("=SUM(MAP(A1:A4,LAMBDA(a,LET(unused,a,7))))", 28.0),
+            ("=ROWS(VSTACK(LET(r,A1:C2,SUM(r)),1))", 2.0),
         ];
         for (formula, expected) in cases {
             assert_eq!(number(formula), expected, "{formula}");

@@ -601,10 +601,14 @@ impl CellStore {
             return self.eval_range_matrix(reference.cells()?, pass, depth);
         }
         let Some(range) = range_from_ast(ast, self.name_scope(formula_sheet)) else {
-            let Some(result) = self.eval_dynamic_array(ast, formula_sheet, pass, depth + 1) else {
-                return Err(FormulaError::Value);
+            let matrix = match self.eval_dynamic_array(ast, formula_sheet, pass, depth + 1) {
+                Some(result) => result?,
+                // A LET counts as an array because of a name it binds: `LET(r,A1:A3,SUM(r))`.
+                None if matches!(ast, Ast::Func(Func::Let, ..)) => {
+                    EvalMatrix::one_value(self.eval_ast(ast, formula_sheet, pass, depth + 1))
+                }
+                None => return Err(FormulaError::Value),
             };
-            let matrix = result?;
             matrix.validate_copies(2)?;
             return Ok(matrix);
         };
