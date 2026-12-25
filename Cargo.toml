@@ -12,7 +12,8 @@ members = [
 ]
 resolver = "2"
 
-# Failed assertions still name their file and line.
+# Failed assertions still name their file and line; for backtraces, see
+# "Line numbers in backtraces" in docs/contributing/rust.md.
 [profile.dev]
 debug = "none"
 
@@ -20,9 +21,11 @@ debug = "none"
 lto = "fat"
 codegen-units = 1
 
+# It loads only to compare versions, so its size counts more than its speed.
 [profile.release.package.sheetwrite-history]
 opt-level = "s"
 
+# Built for size, so no part of a calculation may run in it.
 [profile.release.package.sheetwrite-document]
 opt-level = "s"
 

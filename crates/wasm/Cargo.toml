@@ -19,6 +19,9 @@ sheetwrite-engine = { path = "../engine" }
 js-sys = "=0.3.107"
 wasm-bindgen = "0.2"
 
+# `--no-inline` counts only for the passes after it, and keeps the evaluator small enough for
+# JavaScriptCore to optimize. Above 50, the main engine gets larger; below, nothing changes.
+# `-g` keeps the function names by which our build splits the engine; the build then drops them.
 [package.metadata.wasm-pack.profile.release]
 wasm-opt = ["--no-inline=*_family", "--one-caller-inline-max-function-size=50", "-O3", "-g"]
 

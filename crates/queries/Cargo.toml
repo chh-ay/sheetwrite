@@ -8,6 +8,7 @@ repository = "https://github.com/chh-ay/sheetwrite"
 publish = false
 
 [lib]
+# `tests/` needs the `rlib`. Cargo then skips LTO, which would make this module larger anyway.
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
