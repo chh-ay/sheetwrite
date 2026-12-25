@@ -11,3 +11,4 @@
 - With `[h]`, `[m]` or `[s]`, the largest unit counts on wherever it stands: 1.5 with `[h]h` is `3636`. Behind another unit it shows the number that Excel shows there, which isn't the hours: 45000.123 with `d [h]` is `15 184`.
 - `b` is the Buddhist year, `aaa` the name of the day, and `A/P` works alone.
 - A condition that no section meets is `#VALUE!` with `General` or a text section, as in `[>=100]General`.
+- The formula bar and CSV files treat a cell as a date or a time whenever its format shows one, also with `mmmm`, `aaa`, `e` or `AM/PM`. Before, they showed such a cell's plain number.
