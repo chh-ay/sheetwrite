@@ -1866,7 +1866,7 @@ function paint_cell_content(
   const screen_align = cellAlign(effective, value);
   const align = state.mirrorDpr === 0 ? screen_align : MIRRORED_ALIGN[screen_align];
   let text = typeof value === "string" ? value : value ? "TRUE" : "FALSE";
-  if (numeric) text = numbers.texts[offset] ?? "";
+  text = numbers.texts[offset] ?? (numeric ? "" : text);
   const narrow = numbers.narrow.get(offset);
   const font_px =
     effective.fontSize === undefined ? themeFontSize(theme) : effective.fontSize * zoom;
