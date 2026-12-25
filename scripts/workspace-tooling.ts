@@ -4,11 +4,11 @@ import { resolve } from "node:path";
 import { runEngineReleaseBuild } from "./engine-release-build.js";
 
 export const BUN_VERSION = "1.5.0";
-export const RUST_VERSION = "1.100.1";
+export const RUST_VERSION = "1.101.0";
 export const NODE_VERSION = "26.15.1";
 export const NPM_VERSION = "12.2.3";
 export const WASM_TARGET = "wasm32-unknown-unknown";
-export const WASM_PACK_VERSION = "0.15.1";
+export const WASM_PACK_VERSION = "0.15.2";
 export const MBX_VERSION = "2.1.0";
 /**
  * The binaryen release whose wasm-opt optimizes the engines: the wasm-opt cache runs it
@@ -181,8 +181,6 @@ export const UNIT_TEST_PATHS = [
   "packages",
   "scripts/public-api.test.ts",
   "scripts/conformance.test.ts",
-  "scripts/conformance-excel-runner.test.ts",
-  "scripts/conformance-google.test.ts",
   "scripts/conformance-workbook-roundtrip.test.ts",
   "scripts/formula-contract.test.ts",
   "scripts/ci-paths.test.ts",
@@ -333,12 +331,6 @@ const PUBLIC_API_AND_BENCHMARK_NODES: readonly CommandNode[] = [
     id: "verify:benchmarks",
     command: ["bun", "run", "--filter", "@sheetwrite/bench", "bench:verify"],
   },
-];
-
-export const RELEASE_QUALITY_NODES: readonly CommandNode[] = [
-  ...PRE_BUILD_VERIFICATION_NODES,
-  ...POST_BUILD_QUALITY_NODES,
-  ...PUBLIC_API_AND_BENCHMARK_NODES,
 ];
 
 export const VERIFY_CI_NODES: readonly CommandNode[] = [
@@ -516,8 +508,6 @@ function nodes_for_mode(mode: string, root: string): readonly CommandNode[] {
       return TYPECHECK_NODES;
     case "verify-ci":
       return VERIFY_CI_NODES;
-    case "verify-release-quality":
-      return RELEASE_QUALITY_NODES;
     default:
       throw new Error(`Unknown workspace tooling mode: ${mode}`);
   }

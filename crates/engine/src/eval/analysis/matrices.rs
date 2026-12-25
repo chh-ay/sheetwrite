@@ -1,6 +1,3 @@
-//! Matrix product, inverse, determinant, and identity matrices. Results use
-//! the shape, byte, and spill limits of the built-in arrays.
-
 use crate::calc::Ast;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
@@ -24,15 +21,12 @@ family_functions! {
     MUNIT,
 }
 
-/// MDETERM returns one number. The other functions return arrays.
 pub(crate) fn produces_array(function: Function, _: &[Ast], _: Shapes<'_>) -> bool {
     function != Function::MDETERM
 }
 
-/// The arguments of `function` that take one value: MUNIT's size, so a
-/// range there runs MUNIT once for each cell and each element keeps the
-/// top-left 1 of its own matrix (verified in Excel 16.0.20625). The other
-/// functions take arrays.
+/// A range as MUNIT's size runs it once for each cell, and each element keeps the top-left 1 of its
+/// own matrix (verified in Excel 16.0.20625).
 pub(super) const fn value_args(function: Function) -> ValueArgs {
     match function {
         Function::MUNIT => ValueArgs::at(&[0]),
@@ -44,7 +38,6 @@ struct Context<'a, 'p> {
     store: &'a CellStore,
     sheet: SheetHandle,
     pass: &'a mut EvalPass<'p>,
-    /// Depth of the function call; its arguments evaluate one level deeper.
     depth: usize,
 }
 
@@ -57,8 +50,7 @@ impl Context<'_, '_> {
         )
     }
 
-    /// Reads a matrix whose cells must all be numbers. A single value is a
-    /// 1×1 matrix, as Excel reads `MDETERM(5)`.
+    /// A single value is a 1×1 matrix, as Excel reads `MDETERM(5)`.
     fn numbers(&mut self, ast: &Ast) -> FormulaResult<NumberMatrix> {
         if !ast_produces_array(ast, self.pass.shapes(self.store.name_scope(self.sheet))) {
             let value = self
@@ -91,7 +83,6 @@ impl Context<'_, '_> {
     }
 }
 
-/// A matrix of numbers, row by row.
 struct NumberMatrix {
     rows: usize,
     columns: usize,
@@ -155,8 +146,7 @@ pub(crate) fn size_bound(
     }
 }
 
-/// Adds `factor` times each number of `right_row` to the same column of
-/// `product_row`: one inner-index term of each cell of an `MMULT` row.
+/// Adds one inner-index term of each cell of an `MMULT` row.
 #[inline]
 fn add_scaled_row(product_row: &mut [f64], factor: f64, right_row: &[f64]) {
     for (result, &number) in product_row.iter_mut().zip(right_row) {
@@ -334,12 +324,10 @@ fn square_dimension(rows: usize, columns: usize) -> Result<usize, FormulaError> 
     Ok(rows)
 }
 
-/// Multiply-adds one matrix function may do: a product, inverse or
-/// determinant of two 1,024 × 1,024 matrices, the largest square that fits
-/// in one array. Excel goes further; past this a call is #NUM!.
+/// This allows two 1,024 × 1,024 matrices, the largest square that fits in one array. Excel goes
+/// further; past this a call is #NUM!.
 const MATRIX_WORK_LIMIT: usize = 1 << 30;
 
-/// Products and eliminations take rows * inner * columns steps.
 fn check_work(rows: usize, inner: usize, columns: usize) -> Result<(), FormulaError> {
     rows.checked_mul(inner)
         .and_then(|work| work.checked_mul(columns))
@@ -355,7 +343,6 @@ fn zeros(length: usize) -> Result<Vec<f64>, FormulaError> {
     Ok(numbers)
 }
 
-/// The row at or below `column` with the largest absolute value in `column`.
 fn pivot_row(matrix: &[f64], dimension: usize, column: usize) -> usize {
     (column..dimension)
         .max_by(|&first, &second| {
@@ -372,7 +359,6 @@ fn swap_rows(matrix: &mut [f64], dimension: usize, first: usize, second: usize) 
     }
 }
 
-/// Gaussian elimination with partial pivoting.
 fn determinant(dimension: usize, mut matrix: Vec<f64>) -> Result<f64, FormulaError> {
     let mut result = 1.0;
     for column in 0..dimension {
@@ -402,7 +388,7 @@ fn determinant(dimension: usize, mut matrix: Vec<f64>) -> Result<f64, FormulaErr
     }
 }
 
-/// Gauss-Jordan elimination with partial pivoting. A singular matrix is #NUM!.
+/// A singular matrix is #NUM!.
 fn inverse(dimension: usize, mut matrix: Vec<f64>) -> Result<Vec<f64>, FormulaError> {
     let mut result = zeros(dimension * dimension)?;
     for index in 0..dimension {

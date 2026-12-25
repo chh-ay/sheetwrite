@@ -1,7 +1,4 @@
 //! Group keys and value rules shared by `GROUPBY`/`PIVOTBY` and pivot tables.
-//!
-//! Both features must put the same values in one group, order groups the
-//! same way, and count the same cells as numbers, so the rules live here once.
 
 use std::cmp::Ordering;
 
@@ -9,7 +6,6 @@ use super::super::super::value::{aggregate_number, compare_sorted, differ_only_i
 use crate::types::{FormulaError, Value};
 use sheetwrite_base::NumberKey;
 
-/// The label of a subtotal or grand-total row or column.
 pub(crate) const TOTAL_LABEL: &str = "Total";
 
 /// A hash bucket for a group key. A blank, zero, `FALSE` and empty text are
@@ -43,8 +39,7 @@ pub(crate) fn compare_group_values(left: &Value, right: &Value) -> Ordering {
     compare_sorted(left, right, false)
 }
 
-/// Whether `candidate` is a key value in the same pivot group as `item`: texts
-/// differ at most in case.
+/// Texts differ at most in case.
 pub(crate) fn same_group_value(candidate: &Value, item: &Value) -> bool {
     match (candidate, item) {
         (Value::Text(left), Value::Text(right)) => differ_only_in_case(left, right),
@@ -52,9 +47,7 @@ pub(crate) fn same_group_value(candidate: &Value, item: &Value) -> bool {
     }
 }
 
-/// How a value from a range takes part in `SUM`, `AVERAGE`, `MIN` and `MAX`:
-/// a number counts, text, booleans and blanks are skipped, and an error
-/// stops the aggregate.
+/// A number counts, text, booleans and blanks are skipped, and an error stops the aggregate.
 pub(crate) fn range_number(value: &Value) -> Result<Option<f64>, FormulaError> {
     aggregate_number(value, true)
 }

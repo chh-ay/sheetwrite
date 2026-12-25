@@ -115,7 +115,6 @@ use crate::types::{
 
 use areas::has_areas;
 use argument::ArgumentSlot;
-use array::dynamic_recompute_within_limit;
 pub(crate) use array::{
     ast_produces_array, call_shape, gives_several, node_shape, produces_array_with, written_extent,
     Shapes,

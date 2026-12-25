@@ -1,16 +1,8 @@
-//! `SUMPRODUCT` over ranges of dense literal cells, read in place.
-//!
-//! The accumulator path materialises every argument as a list of `Value`s
-//! (two 100,000-row ranges allocate about 10 MB) and then multiplies them.
-//! When every argument is written as a range (`A1:A9`, not a lone cell, whose
-//! text the accumulator coerces) of dense literals with one shape, this
-//! kernel multiplies the stored payloads directly. It follows the accumulator
-//! path's rules: text, booleans and blanks in a range count as zero, a
-//! non-finite number reads as `#NUM!`, text missing from the pool as `#REF!`,
-//! and the first error in item order, or the first non-finite product or
-//! running total, decides the result. Items are visited in the same row-major
-//! order, so the total is the same. Nothing is copied, so unlike the
-//! accumulator the kernel has no cell limit, as Excel has none.
+//! `SUMPRODUCT` over ranges of dense literal cells, read in place instead of as a list of `Value`s,
+//! which takes about 10 MB for two 100,000-row ranges. The results are the accumulator path's:
+//! text, booleans and blanks count as zero, a non-finite number reads as `#NUM!`, text missing from
+//! the pool as `#REF!`, and the first error in row-major order decides. Nothing is copied, so there
+//! is no cell limit, as Excel has none.
 
 use super::matrix::written_range;
 use super::preview_limits::RangeRead;
@@ -31,16 +23,13 @@ use crate::types::{
 
 #[cfg(test)]
 thread_local! {
-    /// Calls that took the kernel, so tests can tell it ran.
+    /// Tests read this to tell that the kernel ran.
     static KERNEL_RESULTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 impl CellStore {
-    /// `SUMPRODUCT` of `args` when each one is a range of dense literals and
-    /// all have one shape. `None` keeps the accumulator path, which also
-    /// reports shape and reference errors.
-    ///
-    /// Out of line, and named `*_family`, so its loops stay out of `eval_ast`.
+    /// `None` keeps the accumulator path, which also reports shape and reference errors. Out of
+    /// line, and named `*_family`, so its loops stay out of `eval_ast`.
     #[inline(never)]
     pub(super) fn sum_product_range_family(
         &self,
@@ -72,10 +61,8 @@ impl CellStore {
         #[cfg(test)]
         KERNEL_RESULTS.with(|calls| calls.set(calls.get() + 1));
 
-        // Single columns of numbers and blanks go to `number_columns_total`.
-        // Its only errors are a non-finite input, product or total, and each of
-        // them leaves the total non-finite (an infinity stays infinite or
-        // turns into NaN), which `Value::number` reads as `#NUM!`.
+        // The only errors of `number_columns_total` leave the total non-finite, which
+        // `Value::number` reads as `#NUM!`.
         if columns == 1 {
             if let Some(total) = number_columns_total(&ranges, rows) {
                 return Some(Value::number(total));
@@ -86,13 +73,9 @@ impl CellStore {
         Some(total.map_or_else(Value::Error, Value::number))
     }
 
-    /// `SUMPRODUCT` of `args` when each one is a written range and all have
-    /// one shape, in any storage and with formulas: the ranges are read in
-    /// step, one item at a time, so nothing is copied and no cell limit
-    /// applies. It answers as the accumulator path does: the first error
-    /// value of the first argument that has one wins, then a non-finite
-    /// product or total is `#NUM!`. `None` keeps the accumulator path, which
-    /// also reports shape and reference errors.
+    /// Reads written ranges of one shape in step, in any storage and with formulas, so no cell
+    /// limit applies. The first error value of the first argument that has one wins, then a
+    /// non-finite product or total is `#NUM!`. `None` keeps the accumulator path.
     #[inline(never)]
     pub(super) fn sum_product_streamed_family(
         &self,
@@ -140,8 +123,6 @@ impl CellStore {
                 };
                 product *= streamed_factor(&value, first_error);
             }
-            // A non-finite product keeps the total non-finite, which
-            // `Value::number` reads as `#NUM!`.
             total += product;
         }
 
@@ -152,9 +133,8 @@ impl CellStore {
     }
 }
 
-/// The `SUMPRODUCT` total of literal ranges of `rows` by `columns` cells,
-/// item by item. `#NUM!` for a non-finite number, product or total, and
-/// `#REF!` for text whose pool entry is gone.
+/// Gives `#NUM!` for a non-finite number, product or total, and `#REF!` for text whose pool entry
+/// is gone.
 fn literal_products_total(
     strings: &StringStorage,
     ranges: &[LiteralColumns<'_>],
@@ -173,8 +153,6 @@ fn literal_products_total(
     Ok(total)
 }
 
-/// The product of the cells at `row` of column `column` of `ranges`, for
-/// [`literal_products_total`].
 fn literal_product(
     strings: &StringStorage,
     ranges: &[LiteralColumns<'_>],
@@ -192,7 +170,7 @@ fn literal_product(
     Ok(product)
 }
 
-/// A literal cell's factor: its number, or zero for anything else.
+/// Anything but a number counts as zero.
 fn literal_factor(strings: &StringStorage, kind: u8, payload: u64) -> Result<f64, FormulaError> {
     match kind {
         KIND_NUMBER => Some(payload_num(payload))
@@ -205,17 +183,14 @@ fn literal_factor(strings: &StringStorage, kind: u8, payload: u64) -> Result<f64
     }
 }
 
-/// One argument's factor for [`CellStore::sum_product_streamed_family`]. An
-/// error value counts as zero and is kept in `first_error` when it is the
-/// argument's first.
+/// An error value counts as zero and is kept in `first_error` when it is the argument's first.
 fn streamed_factor(value: &Value, first_error: &mut Option<FormulaError>) -> f64 {
     match value {
         Value::Error(error) => {
             first_error.get_or_insert(*error);
             0.0
         }
-        // Only a non-finite number fails here; it makes the total
-        // non-finite, as the accumulator's `#NUM!`.
+        // A non-finite number makes the total non-finite, as the accumulator's `#NUM!`.
         Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => {
             aggregate_number(value, true).map_or(f64::NAN, |number| number.unwrap_or(0.0))
         }
@@ -227,9 +202,8 @@ const _: () = assert!(
     "the slice loop tells empty and number kinds apart by their bits"
 );
 
-/// The `SUMPRODUCT` total of single columns that hold only numbers and
-/// blanks, a blank counting as zero, with the products and the running total
-/// in the item loop's order. `None` when a column holds anything else.
+/// Adds in the item loop's order. Returns `None` when a column holds anything but numbers and
+/// blanks.
 #[inline(never)]
 fn number_columns_total(ranges: &[LiteralColumns<'_>], rows: usize) -> Option<f64> {
     let mut columns = Vec::new();

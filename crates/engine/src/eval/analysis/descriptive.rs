@@ -1,5 +1,3 @@
-//! Descriptive statistics, ranking and simple linear regression.
-
 use super::super::functions::{
     integer_arg, number_arg, numeric_entries, require_arity, FuncAccumulator, FuncValue,
 };
@@ -34,9 +32,6 @@ family_functions! {
     TRIMMEAN,
 }
 
-/// The arguments of `function` that take one value: `x` of FORECAST, `k` of
-/// PERCENTILE.EXC, `quart` of QUARTILE.EXC, the percent of TRIMMEAN, `x` and
-/// the significance of PERCENTRANK, and the number and order of RANK.AVG.
 /// The data are ranges or arrays.
 pub(super) const fn value_args(function: Function) -> ValueArgs {
     match function {
@@ -60,10 +55,8 @@ pub(super) const fn value_args(function: Function) -> ValueArgs {
     }
 }
 
-/// Functions whose arguments are number lists, or whose first argument is
-/// one (the data of TRIMMEAN, PERCENTILE.EXC, QUARTILE.EXC and PERCENTRANK):
-/// text in a one-cell reference there is ignored, as in a range. See
-/// [`super::Family::reference_cells`] for what this changes.
+/// Text in a one-cell reference among the data is ignored, as in a range. See
+/// [`super::Family::reference_cells`].
 pub(crate) const fn reads_cells_as_references(function: Function) -> bool {
     matches!(
         function,
@@ -169,8 +162,7 @@ fn number_list(values: &FuncAccumulator) -> Result<Vec<f64>, FormulaError> {
     numbers(values.entries())
 }
 
-/// The fit of a function of two paired arrays. PEARSON takes (`array1`,
-/// `array2`); the others take (`known_y`, `known_x`).
+/// PEARSON takes (`array1`, `array2`); the others take (`known_y`, `known_x`).
 fn paired_fit(values: &FuncAccumulator) -> FormulaResult<PairedSums> {
     require_arity(values, 2, 2)?;
     fit(
@@ -186,7 +178,7 @@ fn numbers(entries: &[FuncValue]) -> Result<Vec<f64>, FormulaError> {
     numeric_entries(entries)
 }
 
-/// Count, mean and the sum of squared deviations, by Welford's method.
+/// Values are added by Welford's method.
 struct Moments {
     count: f64,
     mean: f64,
@@ -238,7 +230,6 @@ fn harmonic_mean(numbers: &[f64]) -> FormulaResult<f64> {
     Ok(numbers.len() as f64 / reciprocals)
 }
 
-/// Sum of standardized powers `((x - mean) / deviation)^power`.
 fn standardized_sum(numbers: &[f64], mean: f64, deviation: f64, power: i32) -> f64 {
     numbers
         .iter()
@@ -246,8 +237,7 @@ fn standardized_sum(numbers: &[f64], mean: f64, deviation: f64, power: i32) -> f
         .sum()
 }
 
-/// SKEW and SKEW.P: Microsoft's pages give `#DIV/0!` for fewer than three
-/// points or no spread, for both.
+/// Fewer than three points or no spread is `#DIV/0!` for both.
 fn skewness(numbers: &[f64], sample: bool) -> FormulaResult<f64> {
     if numbers.len() < 3 {
         return Err(FormulaError::DivZero);
@@ -296,7 +286,6 @@ fn percentile_exclusive(mut numbers: Vec<f64>, fraction: f64) -> FormulaResult<f
     if numbers.is_empty() || !(rank >= 1.0 && rank <= count) {
         return Err(FormulaError::Num);
     }
-    // Only the two adjacent order statistics are needed, not a full sort.
     let lower = rank.floor() as usize;
     let (_, base_slot, above) = numbers.select_nth_unstable_by(lower - 1, f64::total_cmp);
     let base = *base_slot;
@@ -319,8 +308,7 @@ fn percent_rank(
     if numbers.is_empty() {
         return Err(FormulaError::Na);
     }
-    // Rank needs only the count below the target and its two neighbours.
-    // A scan avoids sorting and does not allocate a position buffer.
+    // Only the two neighbours of the target are needed, so one scan replaces a sort.
     let mut below = 0usize;
     let mut has_target = false;
     let mut lower: Option<f64> = None;
@@ -373,12 +361,10 @@ fn rank_average(numbers: &[f64], target: f64, ascending: bool) -> FormulaResult<
     if ties == 0 {
         return Err(FormulaError::Na);
     }
-    // Tied values share the average of the ranks they occupy.
     Ok(before as f64 + (ties as f64 + 1.0) / 2.0)
 }
 
-/// The sums behind a least-squares fit of `ys` on `xs`. Excel looks at each
-/// argument of one value first, then compares the sizes, and only then meets
+/// Excel looks at each argument of one value first, then compares the sizes, and only then meets
 /// errors in the cells.
 fn fit(ys: &[FuncValue], xs: &[FuncValue]) -> FormulaResult<PairedSums> {
     for cells in [ys, xs] {
@@ -393,7 +379,6 @@ fn fit(ys: &[FuncValue], xs: &[FuncValue]) -> FormulaResult<PairedSums> {
     )
 }
 
-/// The results only the straight-line fit has.
 impl PairedSums {
     fn slope(&self) -> FormulaResult<f64> {
         Ok(self.sxy / divisor(self.sxx)?)

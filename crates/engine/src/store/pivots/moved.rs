@@ -1,5 +1,3 @@
-//! Pivots follow the rows and columns that move.
-
 use sheetwrite_base::{Axis, LineShift};
 
 use super::shown::note_pivot;
@@ -9,7 +7,6 @@ use crate::sheet_handle::SheetHandle;
 use crate::store::pivot_output::shift_anchor;
 use crate::store::CellStore;
 
-/// One row or column insert or delete on `sheet`, as pivots move with it.
 #[derive(Clone, Copy)]
 struct PivotShift {
     sheet: SheetHandle,
@@ -19,8 +16,6 @@ struct PivotShift {
 }
 
 impl PivotShift {
-    /// Moves the range source and the anchor of `pivot`, owned by sheet
-    /// `owner`, and marks it pending when either moved.
     fn apply(self, owner: SheetHandle, pivot: &mut Pivot) {
         let definition = &mut pivot.saved;
         let source_moved = self.move_source(&mut definition.source);
@@ -41,8 +36,7 @@ impl PivotShift {
         }
     }
 
-    /// Follows the edit in a range source; whether the source is on the edited
-    /// sheet.
+    /// Returns whether the source is on the edited sheet.
     fn move_source(self, source: &mut SourceRef) -> bool {
         let SourceRef::Range {
             sheet,
@@ -69,11 +63,9 @@ impl PivotShift {
 }
 
 impl CellStore {
-    /// Moves range sources and anchors with a row or column insert or delete
-    /// on `sheet`. Core also remaps or drops field indices and sends the
-    /// definitions again; this step only moves the spans and marks the moved
-    /// pivots pending. The edit cleared the sheet's spills, so the moved
-    /// pivots rebuild and place their output again.
+    /// Core also remaps or drops field indices and sends the definitions again; this step only
+    /// moves the spans. The edit cleared the sheet's spills, so the moved pivots rebuild and place
+    /// their output again.
     pub(crate) fn shift_pivots(&mut self, sheet: SheetHandle, shift: LineShift) {
         let extent_after = match shift.axis() {
             Axis::Row => self.sheets[sheet].cells.row_count(),
