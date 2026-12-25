@@ -31,7 +31,6 @@ pub fn u32_from_usize(value: usize) -> u32 {
     u32::try_from(value).unwrap_or(u32::MAX)
 }
 
-/// The high half, then the low half.
 #[inline(always)]
 #[must_use]
 pub const fn u32_halves(value: u64) -> (u32, u32) {
@@ -56,7 +55,6 @@ pub fn u16_from_usize(value: usize) -> u16 {
     u16::try_from(value).unwrap_or(u16::MAX)
 }
 
-/// Narrows a sheet column, which is below 16,384.
 #[inline(always)]
 #[must_use]
 pub fn u16_from_u32(value: u32) -> u16 {
@@ -124,8 +122,6 @@ pub const fn flush_subnormal(number: f64) -> f64 {
     }
 }
 
-/// Unsigned division rounded down, as for a word index in a bitset.
-/// The divisor must not be zero.
 #[inline(always)]
 #[must_use]
 pub const fn div_floor(dividend: usize, divisor: usize) -> usize {
@@ -133,8 +129,6 @@ pub const fn div_floor(dividend: usize, divisor: usize) -> usize {
     dividend.div_euclid(divisor)
 }
 
-/// The remainder that goes with [`div_floor`], as for a bit index in a word.
-/// The divisor must not be zero.
 #[inline(always)]
 #[must_use]
 pub const fn rem_floor(dividend: usize, divisor: usize) -> usize {
@@ -142,10 +136,8 @@ pub const fn rem_floor(dividend: usize, divisor: usize) -> usize {
     dividend.rem_euclid(divisor)
 }
 
-/// Signed division rounded down, for a `dividend` that cannot be negative,
-/// such as a day within a 400-year era or a count of days. On these
-/// operands `/` already rounds down, so it skips the sign fix-up that
-/// `div_euclid` adds to every date read and written.
+/// Signed division rounded down, for a `dividend` that cannot be negative. `/` already rounds
+/// down on these operands, so dates skip the sign fix-up that `div_euclid` adds.
 #[inline(always)]
 #[expect(
     clippy::integer_division,

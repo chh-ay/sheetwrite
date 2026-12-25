@@ -12,14 +12,12 @@ use std::fmt::Write;
 mod transfer;
 pub(crate) use transfer::ColumnBuffers;
 
-/// A borrowed scalar view; null and error remain distinct from every typed value.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Value<'a> {
     /// An empty cell.
     Null,
     /// A cell error, named by its stable code such as `conversion`.
     Error(&'a str),
-    /// A finite number.
     Number(f64),
     Logical(bool),
     Text(&'a str),
@@ -30,8 +28,6 @@ pub enum Value<'a> {
 }
 
 impl Value<'_> {
-    /// The column type that holds this value, or `None` for a null or an error, which fit a
-    /// column of any type.
     #[must_use]
     pub const fn column_type(self) -> Option<ColumnType> {
         match self {
@@ -55,7 +51,6 @@ enum Payload {
     Mixed(Mixed),
 }
 
-/// One typed payload with row validity, error bits, and an interned error-code pool.
 #[derive(Debug)]
 pub struct Column {
     pub(crate) spec: ColumnSpec,
@@ -67,7 +62,6 @@ pub struct Column {
 }
 
 impl Column {
-    /// Creates an empty column; appended values must match its declared type.
     #[must_use]
     pub fn new(spec: ColumnSpec) -> Self {
         let payload = match spec.column_type {
@@ -88,19 +82,16 @@ impl Column {
         }
     }
 
-    /// Stable identity used by plans; rename never changes it.
     #[must_use]
     pub fn id(&self) -> &str {
         &self.spec.id
     }
 
-    /// Display name used by source fields and exported table headers.
     #[must_use]
     pub fn name(&self) -> &str {
         &self.spec.name
     }
 
-    /// The fixed payload type; mixed columns carry their own lane tags.
     #[must_use]
     pub const fn column_type(&self) -> ColumnType {
         self.spec.column_type
@@ -111,7 +102,6 @@ impl Column {
         self.valid.len()
     }
 
-    /// Appends a typed value; non-finite numbers become conversion errors.
     pub fn push(&mut self, value: Value<'_>) -> Result<(), Diagnostic> {
         let row = flat_index(self.len())?;
         if row == u32::MAX {
@@ -173,7 +163,6 @@ impl Column {
         Ok(())
     }
 
-    /// Reads a physical row; invalid row or lane indexes return a diagnostic.
     pub fn value(&self, row: usize) -> Result<Value<'_>, Diagnostic> {
         if let Payload::Mixed(values) = &self.payload {
             return values.get(row, &self.error_codes);
@@ -229,7 +218,6 @@ pub struct Batch {
 }
 
 impl Batch {
-    /// Validates shape, identities and names before a batch enters the engine.
     pub fn new(columns: Vec<Column>, rows: usize, limits: &Limits) -> Result<Self, Diagnostic> {
         limits.shape(rows, columns.len())?;
         if columns.iter().any(|column| column.len() != rows) {
@@ -244,7 +232,6 @@ impl Batch {
         })
     }
 
-    /// Logical row count after all filters, without copying the payload lanes.
     pub fn row_count(&self) -> usize {
         self.selection.as_ref().map_or(self.rows, Vec::len)
     }
@@ -255,7 +242,6 @@ impl Batch {
         &self.columns
     }
 
-    /// Reads a logical cell without panicking on caller-provided coordinates.
     pub fn value(&self, column: usize, row: usize) -> Result<Value<'_>, Diagnostic> {
         let physical = if let Some(rows) = &self.selection {
             row_index(*at(rows, row)?)?
@@ -266,7 +252,6 @@ impl Batch {
         at(&self.columns, column)?.value(physical)
     }
 
-    /// The index of the column whose stable identity is `id`, or a `column` diagnostic.
     pub fn column_index(&self, id: &str) -> Result<usize, Diagnostic> {
         self.columns
             .iter()
@@ -286,7 +271,6 @@ impl Batch {
         Ok(())
     }
 
-    /// Copies a selected view only when the caller needs owned contiguous columns.
     pub fn materialize(self, limits: &Limits) -> Result<Self, Diagnostic> {
         if self.selection.is_none() {
             return Ok(self);
@@ -399,7 +383,6 @@ const fn type_rank(value: Value<'_>) -> u8 {
 /// `--no-inline=*_family` wasm-opt flag in Cargo.toml keep it out of line.
 #[inline(never)]
 pub(crate) fn number_text_family(out: &mut String, value: f64) {
-    // Writing to a String cannot fail.
     _ = write!(out, "{value}");
 }
 

@@ -22,7 +22,6 @@ pub(crate) fn same_upper(left: &str, right: &str) -> bool {
     }
 }
 
-/// Orders two NFC names as if every character were upper-cased.
 pub(crate) fn compare_upper(left: &str, right: &str) -> Ordering {
     if left.is_ascii() && right.is_ascii() {
         let left_bytes = left.bytes().map(|byte| byte.to_ascii_uppercase());

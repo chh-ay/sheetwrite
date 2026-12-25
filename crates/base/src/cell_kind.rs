@@ -14,7 +14,6 @@ pub enum CellKind {
 }
 
 impl CellKind {
-    /// `None` for a byte that names no kind.
     #[inline]
     #[must_use]
     pub const fn from_byte(byte: u8) -> Option<Self> {

@@ -20,7 +20,6 @@ const DATE_LENGTH: usize = 10;
 const TIME_LENGTH: usize = 8;
 const MAX_FOUR_DIGIT_YEAR: i64 = 9_999;
 
-/// Days in each month of a common year; February gains a day in leap years.
 const MONTH_DAYS: [u32; 12] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
 const fn is_leap(year: i64) -> bool {
@@ -40,7 +39,6 @@ fn days_in_month(year: i64, month: u32) -> u32 {
     }
 }
 
-/// Whole days from 1970-01-01 for a valid proleptic Gregorian date.
 fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
     // The count runs from March, so January and February belong to the year before.
     let march_year = if month <= 2 { year - 1 } else { year };
@@ -54,7 +52,6 @@ fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
     era * DAYS_PER_ERA + day_of_era - EPOCH_SHIFT_DAYS
 }
 
-/// Inverse of `days_from_civil`; every `i64` day count within range has one civil date.
 fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let shifted = days + EPOCH_SHIFT_DAYS;
     let era = shifted.div_euclid(DAYS_PER_ERA);
@@ -111,8 +108,6 @@ fn date_days(bytes: &[u8]) -> Option<i64> {
     Some(days_from_civil(year, month, day))
 }
 
-/// Whole days from the Unix epoch for `YYYY-MM-DD` text. The count does not depend on
-/// worksheet serial numbers.
 pub(crate) fn date_from_text(value: &str) -> Option<i32> {
     let bytes = value.as_bytes();
     if bytes.len() != DATE_LENGTH {
@@ -150,7 +145,6 @@ pub(crate) fn datetime_from_text(value: &str) -> Option<i64> {
     seconds.checked_mul(MICROS_PER_SECOND)?.checked_add(micros)
 }
 
-/// An empty tail means whole seconds; otherwise a dot and one to nine digits follow.
 fn fraction_micros(fraction: &[u8]) -> Option<i64> {
     let Some((&b'.', digits)) = fraction.split_first() else {
         return fraction.is_empty().then_some(0);
@@ -191,8 +185,6 @@ fn write_date(text: &mut String, days: i64) -> Option<()> {
     }
 }
 
-/// Invariant `YYYY-MM-DD` text for a stored day count. A year outside `0..=9999` uses the
-/// signed ISO 8601 expanded form, such as `+10000-01-01`.
 pub(crate) fn format_date(days: i32) -> Option<String> {
     let mut text = String::with_capacity(DATE_LENGTH);
     write_date(&mut text, i64::from(days))?;

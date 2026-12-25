@@ -16,7 +16,6 @@ pub enum DelimiterSource {
     /// It splits most sampled records alike, or another splits them all too.
     Guessed,
 
-    /// Nothing splits the sample, so each record is one field.
     NoneFound,
 }
 
@@ -57,7 +56,6 @@ struct FieldCounts {
     current: usize,
     records: usize,
 
-    /// How many records have as many fields as the index says.
     records_with: Vec<usize>,
 }
 
@@ -89,7 +87,6 @@ impl RecordSink for FieldCounts {
 struct Split {
     delimiter: u8,
 
-    /// Records with the most common number of fields, of those with two or more.
     alike: usize,
     records: usize,
 }

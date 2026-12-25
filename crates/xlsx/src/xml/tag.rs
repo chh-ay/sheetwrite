@@ -13,13 +13,11 @@ const NAME_BYTES_MAX: usize = 1024;
 /// A start tag. Names keep their prefix, as in `x:row`.
 #[derive(Clone, Copy)]
 pub struct StartTag<'a> {
-    /// From `<` to `>`.
     pub(super) tag: &'a [u8],
     pub(super) name_end: usize,
     pub(super) spans: &'a [AttributeSpan],
 }
 
-/// Where an attribute lies, counted from the `<` of its tag.
 #[derive(Debug)]
 pub(super) struct AttributeSpan {
     name: Range<usize>,
@@ -44,7 +42,6 @@ impl<'a> StartTag<'a> {
         &self.tag[1..self.name_end]
     }
 
-    /// From its `<` to its `>`, both included.
     pub(crate) const fn byte_count(self) -> usize {
         self.tag.len()
     }
@@ -132,7 +129,6 @@ impl<'a> QualifiedName<'a> {
 
 pub(super) struct TagShape {
     pub(super) name_end: usize,
-    /// Past its `>`.
     pub(super) end: usize,
     pub(super) self_closing: bool,
 }
