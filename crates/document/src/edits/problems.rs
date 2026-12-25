@@ -113,6 +113,8 @@ pub(super) fn sheet_problem(sheet: &EditedSheet, action: SheetAction) -> Problem
         SheetAction::PushCells => "inserting or deleting single cells",
         SheetAction::Sort => "sorting",
         SheetAction::Filter => "filtering",
+        SheetAction::MergeCells => "merging cells",
+        SheetAction::SetValidationRules => "setting validation rules",
         SheetAction::InsertLinks => "inserting links",
         SheetAction::EditObjects => "changing notes, charts and pictures",
         SheetAction::ChangePivots => "changing pivot tables",
