@@ -158,3 +158,14 @@ one_of! {
         Host(HostSource) = "host",
     }
 }
+
+impl QuerySource {
+    #[must_use]
+    pub const fn columns(&self) -> &QueryColumns {
+        match self {
+            Self::Csv(source) => &source.columns,
+            Self::Json(source) => &source.columns,
+            Self::Host(source) => &source.columns,
+        }
+    }
+}

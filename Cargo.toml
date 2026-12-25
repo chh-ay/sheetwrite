@@ -7,6 +7,7 @@ members = [
     "crates/engine",
     "crates/wasm",
     "crates/wasm-history",
+    "crates/wasm-queries",
     "crates/history",
     "crates/queries",
     "crates/xlsx",

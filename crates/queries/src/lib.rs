@@ -1,4 +1,5 @@
-//! An opt-in columnar query engine with no worksheet evaluator or network access.
+//! Runs the steps of a saved query on columns of values, and translates saved queries to and
+//! from Power Query's language. It knows no worksheet and fetches nothing.
 
 #![deny(clippy::indexing_slicing)]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
@@ -7,34 +8,23 @@ mod budget;
 mod buffers;
 mod calendar;
 mod column;
-mod column_input;
+mod condition;
 mod csv;
 mod execute;
 mod group;
 mod join;
 mod keys;
+mod limits;
 mod mixed;
-mod name_key;
-mod plan;
-mod plan_wire;
+mod name_index;
 mod power_query;
-mod power_query_exports;
-mod predicate;
 mod source;
 mod source_json;
-mod transport;
 mod unpivot;
-mod wire;
 
-pub use column::{Batch, Column, Value};
+pub use buffers::TextParts;
+pub use column::{Batch, Column, ColumnParts, ColumnValues, MixedParts, Value};
 pub use execute::execute;
-pub use plan::{
-    Aggregate, AggregateOp, ColumnSpec, ColumnType, CompareOp, Diagnostic, ErrorPolicy, JoinKind,
-    Limits, Literal, OutputColumn, Plan, Predicate, SourceSpec, Step,
-};
-pub use plan_wire::{decode_plan, PlanWire};
-pub use power_query::{
-    decode_queries, emit_section, import_section, Loss, QuerySource, QuerySourceKind, SavedQuery,
-    Section, SectionImport, Unsupported,
-};
+pub use limits::{Diagnostic, Limits};
+pub use power_query::{emit_section, import_section, Loss, Section, SectionImport, Unsupported};
 pub use source::parse_source;

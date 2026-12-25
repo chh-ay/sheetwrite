@@ -253,36 +253,35 @@ impl LineShift {
     ///
     /// Two parts can lie side by side after the edit: a delete between them
     /// joined them, but the cells that a copy holds for them are still apart.
-    #[must_use]
-    pub fn split(self, area: Area) -> Vec<(Area, Area)> {
+    pub fn split(self, area: Area) -> impl Iterator<Item = (Area, Area)> {
         let axis = self.axis();
-        let lines = area.lines(axis);
+        let mut waiting = Some(area.lines(axis));
 
-        let mut parts = Vec::with_capacity(3);
-        let mut first = lines.first;
-        while first <= lines.last {
-            let last = self
-                .edges()
-                .into_iter()
-                .filter(|&edge| edge > first)
-                .fold(lines.last, |last, edge| last.min(edge - 1));
+        std::iter::from_fn(move || {
+            while let Some(rest) = waiting {
+                let last = self
+                    .edges()
+                    .into_iter()
+                    .filter(|&edge| edge > rest.first)
+                    .fold(rest.last, |last, edge| last.min(edge - 1));
+                waiting = rest.from(last + 1);
 
-            if let Some(landing) = self.carry_line(first) {
-                let count = (last - first + 1).min(axis.length() - landing);
-                let placed = |start| Lines {
-                    axis,
-                    first: start,
-                    last: start + count - 1,
-                };
-                parts.push((
-                    area.with_lines(placed(first)),
-                    area.with_lines(placed(landing)),
-                ));
+                if let Some(landing) = self.carry_line(rest.first) {
+                    let count = (last - rest.first + 1).min(axis.length() - landing);
+                    let placed = |start| Lines {
+                        axis,
+                        first: start,
+                        last: start + count - 1,
+                    };
+                    return Some((
+                        area.with_lines(placed(rest.first)),
+                        area.with_lines(placed(landing)),
+                    ));
+                }
             }
-            first = last + 1;
-        }
 
-        parts
+            None
+        })
     }
 
     /// The lines that move differently than the line before them.

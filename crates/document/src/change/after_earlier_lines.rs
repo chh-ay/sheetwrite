@@ -124,7 +124,7 @@ impl EarlierLines<'_> {
     /// The parts of the area that are left, each before and after the edit.
     fn parts(&self, sheet: &SheetId, area: Area) -> Vec<(Area, Area)> {
         if self.is_on(sheet) {
-            self.edit.split(area)
+            self.edit.split(area).collect()
         } else {
             vec![(area, area)]
         }

@@ -1,5 +1,6 @@
 //! The JavaScript exports of the version comparison, in a module of its own: a page loads
 //! it only to compare versions.
+#![cfg(target_arch = "wasm32")]
 
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
 use sheetwrite_base::{Area, Axis, CellPos, Col, LineMove, LineShift, Lines, Row};

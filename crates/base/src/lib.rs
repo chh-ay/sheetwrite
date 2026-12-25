@@ -46,6 +46,7 @@ pub use json::JsonReader;
 pub use json::NextKey;
 pub use lines::Axis;
 pub use lines::Lines;
+pub use name_key::is_same_name;
 pub use name_key::name_key;
 pub use number_key::NumberKey;
 pub use sheet_name_key::sheet_name_key;
