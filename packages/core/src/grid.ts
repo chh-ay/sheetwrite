@@ -116,7 +116,6 @@ import {
   registerTableCommands,
 } from "./grid-dialogs.js";
 import type { StepNumber } from "./history.js";
-import { announceDataProblem, openedAboveLimit, tellOpenedAboveLimit } from "./host-data.js";
 import { hyperlinkAt, resolveHyperlinkTarget, sanitizeCellHyperlink } from "./hyperlink.js";
 import { type InteractionDependencies, InteractionSessions } from "./interaction-sessions.js";
 import { Keymap } from "./keymap.js";
@@ -134,6 +133,7 @@ import {
   sheetTabsModule,
   tabsShowAtOnce,
 } from "./lazy-ui.js";
+import { warnDataProblem } from "./load-problems.js";
 import { type MergeWarning, mergeSelection } from "./merge-command.js";
 import type { MoveGrips } from "./move-grips.js";
 import { type MoveLinesHost, moveSelected } from "./move-lines.js";
@@ -1046,10 +1046,13 @@ export class GridImpl implements Grid {
         protectionResolver: opts.protectionResolver,
         mutationPolicy: opts.mutationPolicy,
         transactionResourceLimits: this.transaction_resource_limits,
-        onDataProblem: (problem) =>
-          announceDataProblem(problem, this.listeners["data-problem"], this.lifetime),
+        onDataProblem: (problem) => {
+          warnDataProblem(problem);
+          this.tell_problem(problem);
+        },
       });
-    tellOpenedAboveLimit(this.store, this.listeners["data-problem"], this.lifetime);
+    // A store that the app made has told its own callback, but not this grid's listeners.
+    if (store) for (const problem of this.getLoadProblems()) this.tell_problem(problem);
 
     this.loadable = this.store instanceof SheetwriteStore ? this.store : null;
     // A host store keeps the generation of the engine it was built on.
@@ -1189,11 +1192,8 @@ export class GridImpl implements Grid {
           if (waiting) this.loading_sheet = this.active_sheet;
           this.aria_mirror.setBusy(waiting);
           this.is_loading = waiting;
-          // The first paint runs inside the constructor, and the controller of the
-          // framework components listens right after it, so this waits a microtask.
           const event = { sheet: this.loading_sheet, waiting };
-          queueMicrotask(() => {
-            if (this.lifetime.closed) return;
+          this.tell_later(() => {
             for (const fn of this.listeners["loading-change"]) fn(event);
           });
         },
@@ -2411,15 +2411,28 @@ export class GridImpl implements Grid {
     this.host.removeAttribute("aria-busy");
   }
 
+  /**
+   * Tells listeners a microtask later: much can happen in the constructor, and
+   * the controller of the framework components adds its own right after it.
+   */
+  private tell_later(tell: () => void): void {
+    queueMicrotask(() => {
+      if (!this.lifetime.closed) tell();
+    });
+  }
+
+  private tell_problem(problem: Problem): void {
+    this.tell_later(() => {
+      for (const fn of this.listeners["data-problem"]) fn(problem);
+    });
+  }
+
   private emit_renderer_fallback(error: unknown): void {
     const failure = normalizeSheetwriteError(error, "renderer-fallback", "renderer-worker", {
       requested: "worker",
     });
     console.warn(`Sheetwrite: the grid draws on the page, without its worker: ${failure.message}`);
-    // The controller of the framework components listens right after the constructor,
-    // so this waits a microtask.
-    queueMicrotask(() => {
-      if (this.lifetime.closed) return;
+    this.tell_later(() => {
       for (const fn of this.listeners["renderer-fallback"]) {
         fn({ requested: "worker", error: failure });
       }
@@ -2435,10 +2448,7 @@ export class GridImpl implements Grid {
   }
 
   getLoadProblems(): readonly Problem[] {
-    const engine = storeEngine(this.store);
-    if (!engine || this.engine_failure) return [];
-    const above_limit = openedAboveLimit(this.store, () => engine.countFilledCells());
-    return [...engine.loadProblems(), ...above_limit];
+    return this.engine_failure ? [] : (storeEngine(this.store)?.problems() ?? []);
   }
 
   private sheet(id: SheetId = this.active_sheet): Sheet {

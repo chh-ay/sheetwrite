@@ -6,7 +6,6 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, type Mock, spyOn 
 import { getEngine } from "../src/engine.js";
 import { SheetwriteError } from "../src/errors.js";
 import { GridImpl } from "../src/grid.js";
-import { reportOpenedAboveLimit } from "../src/host-data.js";
 import { initSheetwrite } from "../src/index.js";
 import { gridFromSnapshot } from "../src/persistence.js";
 import {
@@ -14,6 +13,7 @@ import {
   type SnapshotResourceLimits,
 } from "../src/snapshot-limits.js";
 import { SheetwriteStore } from "../src/store.js";
+import { storeEngine } from "../src/store/engine-registry.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { CellValue, DocumentOp, Problem, Workbook, WorkbookSnapshot } from "../src/types.js";
 
@@ -123,7 +123,7 @@ describe("a workbook with more filled cells than edits may reach", () => {
     const store = edited([
       { op: "set", addr: { sheet: "s", row: 0, col: 0 }, value: { kind: "literal", value: 1 } },
     ]);
-    reportOpenedAboveLimit(store, 1, 0);
+    storeEngine(store)?.loadProblems.openedAboveLimit(1, 0);
     const host = document.createElement("div");
     document.body.append(host);
     const grid = new GridImpl(host, { workbook: store.getWorkbook() }, store);

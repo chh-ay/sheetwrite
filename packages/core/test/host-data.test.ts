@@ -254,7 +254,7 @@ describe("a text that doesn't fit its column", () => {
     store.dispose();
   });
 
-  it("stays readable in the grid until its rows load without it", () => {
+  it("stays readable in the grid until exactly its rows load without it", () => {
     const restore_stubs = installCanvasTestStubs();
     const store = new SheetwriteStore(workbook(4), undefined, {
       storage: "paged",
@@ -279,8 +279,17 @@ describe("a text that doesn't fit its column", () => {
     expect(found()).toEqual([["'Order list'!A1", "'Order list'!A3"]]);
     load(0, "1");
     expect(found()).toEqual(["'Order list'!A3"]);
-    load(2, "3");
+    // Rows 2 and 3 overlap the load of rows 3 and 4, whose first row had it.
+    load(1, "2");
     expect(found()).toEqual([]);
+
+    load(2, "60,00");
+    load(3, "3");
+    expect(found()).toEqual(["'Order list'!A3"]);
+    load(1, "£5");
+    expect(grid.getLoadProblems()).toMatchObject([
+      { at: "'Order list'!A2", message: expect.stringContaining('"£5" isn\'t one') },
+    ]);
 
     load(0, "59,00");
     using other = new SheetwriteStore(workbook(4));

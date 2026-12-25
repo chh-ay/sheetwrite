@@ -35,9 +35,11 @@ grid.on("data-problem", report);
 
 | Event | The state it changes |
 | --- | --- |
-| `data-problem` | `grid.getLoadProblems()`: what loading the data found, at most one problem for each column and one for the number of cells. Rows that load later add to it, and loading rows again replaces what was found in them. A cell that a person corrects stays in it |
+| `data-problem` | `grid.getLoadProblems()`: what loading the data found, at most one problem for each column and one for the number of cells. Rows that load later add to it, and loading rows again replaces what was found in them. A cell that a person corrects stays in it, and the places are those at the time of loading, also after rows were inserted above |
 | `loading-change` | `grid.isLoading()`: whether the rows the grid shows wait for their data source |
 | `renderer-fallback` | `grid.rendererKind()`. The console names the reason |
+
+A data source that fails without another try leaves nothing to read here: your own `getRows` knows it, and `datasource-error` tells it.
 
 All events and what they bring:
 
