@@ -22,12 +22,10 @@ use crate::convert::usize_from_u32;
 use crate::sheet::formula_error_with_entry;
 use crate::sorting::{key96, sort_by_key96, sort_cells_row_major};
 use crate::store::CellStore;
-use crate::types::{AbsCellKey, CellRange, EvalResult, FormulaEntry, FormulaError, Value};
+use crate::types::{AbsCellKey, EvalResult, FormulaError, Value};
 
-use super::dependency::{circular_components, ChosenReads, Counts, SpillEdges};
 use super::recompute::spill_cells;
-use super::rectangles::Rectangles;
-use super::reference::RuntimeReads;
+use super::unfinished::LoopStart;
 use super::value::cached_formula_value;
 use super::{EvalAt, EvalPass};
 use crate::formula_slots::{FormulaId, FormulaResults, FormulaWork};
@@ -334,58 +332,36 @@ impl CellStore {
             .filter_map(|id| self.formula_slots.location(id))
             .collect();
         sort_cells_row_major(&mut cyclic);
-        let formulas: Vec<FormulaId> = self.formula_ids(&cyclic).collect();
-        let chosen = self.chosen_circular_reads();
-        let wanted = cyclic.iter().zip(&formulas).filter_map(|(key, &id)| {
-            let range = self.sheets[key.sheet].spill.attempt(key.local())?;
-            Some((spill_cells(key.sheet, range), id))
-        });
-        let edges = SpillEdges {
-            reach: &Rectangles::new(wanted.collect()),
-            chosen: &chosen,
-            counts: Counts::Proven,
+        let mut formulas = FormulaWork::default();
+        formulas.extend(self.formula_ids(&cyclic));
+        let mut results = FormulaResults::default();
+        results.spill_pass().spills = self.spills_of(&formulas);
+        let roots: Vec<FormulaId> = formulas.ids().collect();
+        let draws = self.random.replace_state(0);
+        let loops = self.loops_from(&roots, LoopStart::Empty, &formulas, &mut results);
+        self.random.replace_state(draws);
+        // A spill over cells that it reads was refused, so no run meets them.
+        let reads_itself = |id: FormulaId| {
+            let cell = self.formula_slots.location(id);
+            let wanted = cell.and_then(|key| {
+                let range = self.sheets[key.sheet].spill.attempt(key.local())?;
+                Some(spill_cells(key.sheet, range))
+            });
+            wanted.is_some_and(|area| self.reads_written(id, area))
         };
-
-        let index = self.graph.ensure_index(&self.sheets, &self.formula_slots);
-        let slots = &self.formula_slots;
-        let components = circular_components(slots, index, &formulas, &formulas, Some(edges));
-        for (members, circular) in components.iter() {
-            if !circular {
-                continue;
-            }
-            push(members.to_vec());
+        let in_loop: FxHashSet<FormulaId> = loops.iter().flatten().copied().collect();
+        let alone = roots
+            .into_iter()
+            .filter(|&id| !in_loop.contains(&id) && reads_itself(id))
+            .map(|id| vec![id]);
+        let alone: Vec<_> = alone.collect();
+        for members in loops.into_iter().chain(alone) {
+            let cells = members
+                .iter()
+                .filter_map(|&id| self.formula_slots.location(id));
+            push(cells.collect());
         }
         runs
-    }
-
-    /// The circular formulas that each circular formula with OFFSET or
-    /// INDIRECT reads. It runs them once more, with every circular formula as
-    /// one without a result yet, so the run collects those it meets.
-    fn chosen_circular_reads(&self) -> ChosenReads {
-        let mut circular = FormulaWork::default();
-        circular.extend(self.circular.formulas().ids());
-        let reads_at_runtime = |&id: &FormulaId| {
-            let entry = self.formula_slots.get(id);
-            entry.is_some_and(FormulaEntry::reads_at_runtime)
-        };
-
-        let mut chosen = ChosenReads::default();
-        for id in circular.ids().filter(reads_at_runtime) {
-            let mut results = FormulaResults::default();
-            let mut pass = EvalPass {
-                affected: &circular,
-                results: &mut results,
-            };
-            self.eval_formula_body(id, &mut pass);
-            let read = results.unfinished.take_missing();
-            let cells = read.keys(&self.formula_slots);
-            let reads = RuntimeReads {
-                ranges: cells.map(CellRange::of_cell).collect(),
-                merged: false,
-            };
-            chosen.get_or_insert(id, reads);
-        }
-        chosen
     }
 
     pub(super) fn formula_ids<'a>(

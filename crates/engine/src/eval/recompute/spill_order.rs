@@ -172,7 +172,7 @@ impl CellStore {
 
     /// The formulas of `work` that give an array with a known bound, or still
     /// hold a spill.
-    pub(super) fn spills_of(&self, work: &FormulaWork) -> PassSpills {
+    pub(in crate::eval) fn spills_of(&self, work: &FormulaWork) -> PassSpills {
         let mut spills = PassSpills::default();
         for id in work.ids() {
             self.add_spill(id, &mut spills);

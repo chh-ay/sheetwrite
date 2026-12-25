@@ -228,6 +228,9 @@ pub(super) const fn is_single_cell(range: CellRange) -> bool {
     range.row_start == range.row_end && range.col_start == range.col_end
 }
 
+/// What OFFSET and INDIRECT had each formula read last.
+pub(super) type ChosenReads = crate::formula_slots::FormulaMap<RuntimeReads>;
+
 /// The ranges runtime references resolved to in one anchor evaluation.
 #[derive(Clone, Default)]
 pub(super) struct RuntimeReads {

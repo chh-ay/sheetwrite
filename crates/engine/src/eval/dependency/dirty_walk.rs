@@ -41,10 +41,9 @@ pub(crate) fn always_calculated_formulas(
     sheets: &[SheetData],
     slots: &FormulaStore,
     index: &DepIndex,
+    in_loops: impl Iterator<Item = FormulaId>,
 ) -> FormulaWork {
-    let formulas: Vec<FormulaId> = sheets.iter().flat_map(|data| data.formulas.ids()).collect();
-    let components = circular_components(slots, index, &formulas, &formulas, None);
-    let mut seeds: Vec<AbsCellKey> = Vec::new();
+    let mut seeds: Vec<AbsCellKey> = in_loops.filter_map(|id| slots.location(id)).collect();
     for (sheet, data) in SheetHandle::enumerate(sheets.iter()) {
         if data.formulas.has_volatile() {
             let volatile = data.formulas.volatile_keys(slots);
@@ -53,11 +52,6 @@ pub(crate) fn always_calculated_formulas(
         // Excel 16.0 saves a `#SPILL!` anchor with `ca="1"` and `aca="1"`.
         let blocked = data.spill.blocked_ranges();
         seeds.extend(blocked.map(|range| AbsCellKey::from_local(sheet, range.anchor)));
-    }
-    for (members, circular) in components.iter() {
-        if circular {
-            seeds.extend_from_slice(members);
-        }
     }
     with_group_marks(index, |fired| {
         let mut walk = DirtyWalk {

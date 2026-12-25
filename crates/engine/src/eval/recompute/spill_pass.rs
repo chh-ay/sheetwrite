@@ -4,10 +4,11 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::spill_holders::HeldBefore;
 use super::spill_order::PassSpills;
-use crate::eval::dependency::ChosenReads;
 use crate::eval::random::RandomSource;
 use crate::eval::rectangles::GrowingRectangles;
-use crate::eval::reference::{finish_runtime_reads, start_runtime_reads, RuntimeReads};
+use crate::eval::reference::{
+    finish_runtime_reads, start_runtime_reads, ChosenReads, RuntimeReads,
+};
 use crate::formula_slots::{FormulaBits, FormulaId, FormulaMap};
 use crate::sheet_handle::SheetHandle;
 use crate::spill::VacatedSpill;

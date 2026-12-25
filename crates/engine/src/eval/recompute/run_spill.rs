@@ -51,7 +51,7 @@ impl CellStore {
 
     /// Whether the formula `id` reads the value of one of its `own` cells by a
     /// written reference.
-    fn reads_written(&self, id: FormulaId, own: CellRange) -> bool {
+    pub(in crate::eval) fn reads_written(&self, id: FormulaId, own: CellRange) -> bool {
         self.formula_slots.get(id).is_some_and(|entry| {
             let is_met = entry.reads.cells.iter().any(|&cell| own.contains(cell))
                 || entry.reads.ranges.iter().any(|&read| own.meets(read));
