@@ -350,11 +350,11 @@ impl CellStore {
     pub(super) fn formula_cell_value(
         &self,
         sheet: SheetHandle,
-        data: &SheetData,
         row: usize,
         column: usize,
         pass: &mut EvalPass<'_>,
     ) -> EvalResult {
+        let data = &self.sheets[sheet];
         let i = data.cells.index(row, column);
         // A `KIND_FORMULA` cell without a formula entry keeps its last number.
         let Some(key) = cell_key(row, column) else {
@@ -396,20 +396,18 @@ impl CellStore {
         }
         // This pass wrote the whole result, errors included, to the
         // calculated slot, so no source-error lookup is needed.
-        match data.cells.calculated_cell_at(i) {
-            Some((kind, payload)) => {
-                if kind == KIND_ERROR {
-                    let error = FormulaError::from_calculated_or_value_error(payload);
-                    if error == FormulaError::Circular {
-                        return pass.results.unfinished.loop_value();
-                    }
-                    not_loaded::read_error(error);
-                }
-
-                literal_cell_value(&self.strings, kind, payload)
+        let Some((kind, payload)) = data.cells.calculated_cell_at(i) else {
+            return Value::number(data.cells.num_at(i));
+        };
+        if kind == KIND_ERROR {
+            let error = FormulaError::from_calculated_or_value_error(payload);
+            if error == FormulaError::Circular {
+                return pass.results.unfinished.loop_value();
             }
-            None => Value::number(data.cells.num_at(i)),
+            not_loaded::read_error(error);
         }
+
+        literal_cell_value(&self.strings, kind, payload)
     }
 
     /// What the running formula gets for formula `id`, which has no result.
@@ -686,8 +684,8 @@ impl CellStore {
     /// Puts the spills on the stack that `id` waits for or lets go first. Whether
     /// there are any, or one waits for `id`.
     fn let_spills_go_first(&self, id: FormulaId, results: &mut FormulaResults) -> bool {
-        let entry = results.unfinished.stack.last();
-        if entry.is_some_and(|entry| entry.goes_first) {
+        let top = results.unfinished.stack.last();
+        if top.is_some_and(|entry| entry.goes_first) {
             return false;
         }
         let before = self.spills_before(id, results);

@@ -76,10 +76,11 @@ impl CellStore {
         let mut first_time = in_order.into_iter().map(|(_, id)| id);
         loop {
             let again = results.spill_pass().queue.pop().map(|Reverse((_, id))| id);
-            let Some(id) = again.or_else(|| first_time.next()) else {
-                if results.spill_pass().changed.is_empty() {
-                    break;
-                }
+            let next = again.or_else(|| first_time.next());
+            if next.is_none() && results.spill_pass().changed.is_empty() {
+                break;
+            }
+            let Some(id) = next else {
                 // The last spill opened a loop again, whose readers don't know yet.
                 self.send_readers_back(None, affected, results);
                 self.run_stack(affected, results);
@@ -115,7 +116,7 @@ impl CellStore {
         results: &FormulaResults,
     ) -> Vec<(CellRange, FormulaId)> {
         let spill_pass = results.spill_pass.as_deref();
-        let late = spill_pass.and_then(|spill_pass| spill_pass.late.get(id));
+        let late = spill_pass.and_then(|known| known.late.get(id));
         let changed = late
             .into_iter()
             .flatten()
@@ -439,25 +440,40 @@ impl CellStore {
 
         while let Some((read, owner)) = ran_with_old.pop() {
             let cell = self.formula_slots.location(read);
-            for id in self.readers_of(cell.as_slice(), results.spill_pass()) {
-                if self.is_settled_without(id, owner, results.spill_pass()) {
-                    self.reopen_loop(id, owner, affected, results);
-                } else if self.has_used(id, affected, results) {
-                    ran_with_old.push((id, owner));
-                    self.run_again(id, affected, results);
-                }
-            }
+            let mut readers = self.readers_of(cell.as_slice(), results.spill_pass());
+            readers.retain(|&id| self.send_back(id, owner, affected, results));
+            ran_with_old.extend(readers.into_iter().map(|id| (id, owner)));
         }
 
         // Each of them has a result before the next one runs, so no run meets this
         // loop. One that still runs meets it itself.
         let is_running = |id: &FormulaId| results.visiting.contains(*id);
         if let Some(chain) = taking_turns.filter(|chain| !chain.iter().any(is_running)) {
-            let chain = self.join_turns(chain, affected, results);
-            if let Err(NeededFirst(beside)) = self.break_loop(&chain, affected, results) {
+            let joined = self.join_turns(chain, affected, results);
+            if let Err(NeededFirst(beside)) = self.break_loop(&joined, affected, results) {
                 results.run_first(None, beside);
             }
         }
+    }
+
+    /// Has `id` run again when it used a result that the spill `owner` changed, or opens
+    /// its settled loop. Whether it runs again on its own.
+    fn send_back(
+        &mut self,
+        id: FormulaId,
+        owner: FormulaId,
+        affected: &mut FormulaWork,
+        results: &mut FormulaResults,
+    ) -> bool {
+        if self.is_settled_without(id, owner, results.spill_pass()) {
+            self.reopen_loop(id, owner, affected, results);
+            return false;
+        }
+        let has_used = self.has_used(id, affected, results);
+        if has_used {
+            self.run_again(id, affected, results);
+        }
+        has_used
     }
 
     /// The formulas from `reader` to the spill `spill`, each reading the one before

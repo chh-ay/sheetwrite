@@ -115,34 +115,24 @@ impl CellStore {
 
         let mut open = FormulaWork::default();
         open.extend(chain.iter().copied());
-        // Set aside for the search, which finds those that do rest on the loop.
+        for &id in chain {
+            open.extend(self.open_readers(id, results));
+        }
+        // The search finds those that do rest on the loop.
         let mut resting = FormulaWork::default();
-        let mut followed = 0;
-        while followed < open.len() {
-            self.follow_open(&mut open, followed, chain, affected, results);
+        let mut followed = chain.len();
+        loop {
+            self.follow_open(&mut open, followed, affected, results);
             followed = open.len();
-            if matches!(start, LoopStart::Shown) {
-                for id in open.ids() {
-                    self.shown_before(id, results);
-                }
-            }
+            resting.extend(self.set_aside(&open, start, affected, results));
 
-            for id in open.ids().skip(chain.len()) {
-                let has_result = results.is_settled(id) || !affected.contains(id);
-                if has_result && matches!(start, LoopStart::Empty) {
-                    self.join_pass(id, affected, results);
-                    results.unsettle(id);
-                    resting.insert(id);
-                }
+            let mut sized = self.size_open_spills(start, affected, results);
+            sized.retain(|&id| open.contains(id));
+            for id in sized {
+                open.extend(self.open_readers(id, results));
             }
-            for id in open.ids().filter(|&id| results.has(id)).collect::<Vec<_>>() {
-                self.take_back(id, affected, results);
-            }
-
-            for id in self.size_open_spills(start, affected, results) {
-                if open.contains(id) {
-                    open.extend(self.open_readers(id, results));
-                }
+            if followed == open.len() {
+                break;
             }
         }
         let reads = loop {
@@ -185,12 +175,41 @@ impl CellStore {
         }
     }
 
-    /// Adds to `open` what rests on its formulas from number `from` on, `chain` first.
+    /// Takes back the results of the formulas `open` for a search. Returns those that
+    /// had one.
+    fn set_aside(
+        &self,
+        open: &FormulaWork,
+        start: LoopStart,
+        affected: &mut FormulaWork,
+        results: &mut FormulaResults,
+    ) -> Vec<FormulaId> {
+        let mut had_result = Vec::new();
+        match start {
+            LoopStart::Shown => open.ids().for_each(|id| {
+                self.shown_before(id, results);
+            }),
+            LoopStart::Empty => had_result.extend(
+                open.ids()
+                    .filter(|&id| results.is_settled(id) || !affected.contains(id)),
+            ),
+        }
+        for &id in &had_result {
+            self.join_pass(id, affected, results);
+            results.unsettle(id);
+        }
+
+        for id in open.ids().filter(|&id| results.has(id)).collect::<Vec<_>>() {
+            self.take_back(id, affected, results);
+        }
+        had_result
+    }
+
+    /// Adds to `open` what rests on its formulas from number `from` on.
     fn follow_open(
         &self,
         open: &mut FormulaWork,
         mut from: usize,
-        chain: &[FormulaId],
         affected: &FormulaWork,
         results: &mut FormulaResults,
     ) {
@@ -203,7 +222,7 @@ impl CellStore {
                 || results.spill_pass().has_run(id)
                 || results.spill_pass().loops.wanted(id).is_some()
                 || self.held_cells(id).is_some();
-            if from <= chain.len() || results.has(id) || has_had_one {
+            if results.has(id) || has_had_one {
                 open.extend(self.open_readers(id, results));
             }
         }
@@ -231,7 +250,7 @@ impl CellStore {
     /// when the loop starts, and returns these spills. Each one of the pass is asked
     /// once.
     fn size_open_spills(
-        &mut self,
+        &self,
         start: LoopStart,
         affected: &FormulaWork,
         results: &mut FormulaResults,
@@ -242,8 +261,9 @@ impl CellStore {
             if results.has(id) {
                 continue;
             }
-            if let Some(area) = anchor.and_then(|at| self.search_size(at, start, affected, results))
-            {
+            let mut pass = EvalPass { affected, results };
+            let wanted = anchor.and_then(|at| self.search_size(at, start, &mut pass));
+            if let Some(area) = wanted {
                 let spill_pass = results.spill_pass();
                 spill_pass.loops.want(id, area);
                 spill_pass.spills.reach.push(area, id);
@@ -267,7 +287,8 @@ impl CellStore {
         if !results.spill_pass().loops.announce(anchor.id) {
             return;
         }
-        let Some(area) = self.search_size(anchor, LoopStart::Empty, affected, results) else {
+        let mut pass = EvalPass { affected, results };
+        let Some(area) = self.search_size(anchor, LoopStart::Empty, &mut pass) else {
             return;
         };
 
@@ -294,19 +315,16 @@ impl CellStore {
             let mut watched = Self::late_areas(id, results);
             watched.extend(self.fillers_of(id, &areas, results));
             let marked = self.mark_empty_cells(&watched);
-            let (read, chosen) = self.search_run(id, start, watched, affected, results);
+            let run = self.search_run(id, start, watched, &mut EvalPass { affected, results });
             self.unmark(marked);
 
             // OFFSET and INDIRECT can lead to a spill that only this run tells.
             let known = areas.len();
-            areas.extend(
-                chosen
-                    .into_iter()
-                    .filter(|area| !areas[..known].contains(area))
-                    .collect::<Vec<_>>(),
-            );
+            let mut new = run.chose;
+            new.retain(|area| !areas.contains(area));
+            areas.append(&mut new);
             if areas.len() == known {
-                return read;
+                return run.read;
             }
         }
     }

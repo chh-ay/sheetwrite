@@ -493,35 +493,20 @@ fn a_late_spill_reaches_a_loop_in_every_order_of_typing() {
             &[4, 0, 0, 0, 0, 0, 1, 0, 0, 3, 0, 3, 4],
         ),
     ];
-    let mut wrong = Vec::new();
     for (formulas, expected, listed) in cases {
-        let ways = orders(formulas);
-        let count = ways.len() * 2;
-        let mut found: Vec<(Vec<String>, Vec<u32>, usize)> = Vec::new();
-        for typed in ways {
-            for step in [1, typed.len()] {
-                let mut store = CellStore::new();
-                let sheet = store.add_sheet(5, 8);
-                store.set_number(sheet, 0, 2, 7.0, 0);
-                for cells in typed.chunks(step) {
-                    enter(&mut store, sheet, cells);
-                }
-                let values = (0..5).map(|column| shown(&store, sheet, 0, column));
-                let shows = (values.collect(), store.circular_references());
-                match found
-                    .iter_mut()
-                    .find(|(v, l, _)| *v == shows.0 && *l == shows.1)
-                {
-                    Some(known) => known.2 += 1,
-                    None => found.push((shows.0, shows.1, 1)),
-                }
+        let ways = orders(formulas).into_iter();
+        for (typed, step) in ways.flat_map(|typed| [(typed.clone(), 1), (typed, formulas.len())]) {
+            let mut store = CellStore::new();
+            let sheet = store.add_sheet(5, 8);
+            store.set_number(sheet, 0, 2, 7.0, 0);
+            for cells in typed.chunks(step) {
+                enter(&mut store, sheet, cells);
             }
-        }
-        if found != [(expected.map(String::from).to_vec(), listed.to_vec(), count)] {
-            wrong.push(format!("{formulas:?}: {found:?}"));
+            let values = [0, 1, 2, 3, 4].map(|column| shown(&store, sheet, 0, column));
+            assert_eq!(values, expected, "{step} at a time: {typed:?}");
+            assert_eq!(store.circular_references(), listed, "{typed:?}");
         }
     }
-    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// C4 and E6 iterate and read all other formulas. E9 reads C6 before C6 has

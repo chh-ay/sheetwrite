@@ -11,7 +11,7 @@ use std::cell::RefCell;
 
 use rustc_hash::FxHashSet;
 
-use crate::convert::usize_from_u32;
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sheet::formula_error_with_entry;
 use crate::sorting::{key96, sort_by_key96, sort_cells_row_major};
 use crate::store::CellStore;
@@ -281,7 +281,7 @@ impl CellStore {
         };
         let known = self.circular.spill_loops().iter();
         let mut loops: Vec<Vec<FormulaId>> = known
-            .map(|known| &known.formulas)
+            .map(|spill_loop| &spill_loop.formulas)
             .filter(shows_0)
             .cloned()
             .collect();
@@ -296,21 +296,21 @@ impl CellStore {
         }
 
         let cells_of = |members: Vec<FormulaId>| {
-            let cells = members
+            let locations = members
                 .iter()
                 .filter_map(|&id| self.formula_slots.location(id));
-            let mut cells: Vec<AbsCellKey> = cells.collect();
+            let mut cells: Vec<AbsCellKey> = locations.collect();
             sort_cells_row_major(&mut cells);
             cells
         };
-        let mut loops: Vec<Vec<AbsCellKey>> = loops.into_iter().map(cells_of).collect();
-        sort_by_key96(&mut loops, |cells| {
+        let mut by_cell: Vec<Vec<AbsCellKey>> = loops.into_iter().map(cells_of).collect();
+        sort_by_key96(&mut by_cell, |cells| {
             let first = cells.first();
             first.map_or(0, |cell| key96(cell.sheet.raw(), cell.row, cell.column))
         });
         let mut runs = Vec::new();
-        for cells in loops {
-            runs.push(u32::try_from(cells.len()).unwrap_or(u32::MAX));
+        for cells in by_cell {
+            runs.push(u32_from_usize(cells.len()));
             for cell in cells {
                 runs.extend([cell.sheet.raw(), cell.row, cell.column]);
             }

@@ -450,7 +450,7 @@ impl CellStore {
             return literal_cell_value(&self.strings, kind, payload);
         }
 
-        self.formula_cell_value(sheet, data, row, column, pass)
+        self.formula_cell_value(sheet, row, column, pass)
     }
 
     /// Evaluates a formula without consulting or filling its pass result.
