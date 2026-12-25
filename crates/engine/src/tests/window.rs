@@ -75,37 +75,33 @@ fn conditional_format_window_masks_cover_predicates_bounds_and_row_order() {
     store.set_string(sheet, 0, 1, "Tokyo", 0);
     store.set_string(sheet, 1, 1, "Kyoto", 0);
     store.set_string(sheet, 2, 1, "TOKYO", 0);
-    store.set_conditional_rules(
+    put_formats(
+        &mut store,
         sheet,
-        &[0, 5, 1, 2, 3, 5],
         &[
-            0, 0, 2, 0, // greater than 7
-            0, 1, 2, 1, // case-insensitive contains "tokyo"
-            0, 0, 2, 0, // less than 10
-            0, 0, 2, 0, // numeric equality with 10
-            0, 1, 2, 1, // string equality with "Tokyo"
-            0, 1, 2, 1, // case-sensitive contains "TOK"
+            ("A1:A3", r#""condition":{"cellValue":{"greater":7}}"#),
+            (
+                "B1:B3",
+                r#""condition":{"text":{"test":"contains","text":"tokyo"}}"#,
+            ),
+            ("A1:A3", r#""condition":{"cellValue":{"less":10}}"#),
+            ("A1:A3", r#""condition":{"cellValue":{"equal":10}}"#),
+            (
+                "B1:B3",
+                r#""condition":{"cellValue":{"equal":"=\"Tokyo\""}}"#,
+            ),
+            (
+                "B1:B3",
+                r#""condition":{"text":{"test":"contains","text":"TOK","matchCase":true}}"#,
+            ),
         ],
-        &[7.0, 0.0, 10.0, 10.0, 0.0, 0.0],
-        vec![
-            String::new(),
-            "tokyo".to_owned(),
-            String::new(),
-            String::new(),
-            "Tokyo".to_owned(),
-            "TOK".to_owned(),
-        ],
-        &[0, 0, 0, 0, 0, 1],
-        &[],
-        Vec::new(),
-        &[],
     );
 
     let contiguous = decode_window(store.get_window(sheet, 0, 3, &[0, 1]));
-    assert_eq!(contiguous.cond_matches, vec![4, 18, 9, 0, 1, 34]);
+    assert_eq!(contiguous.cond_matches, vec![4, 18, 9, 0, 1, 50]);
 
     let reordered = decode_window(store.get_window_rows(sheet, &[2, 0, 1], &[1, 0]));
-    assert_eq!(reordered.cond_matches, vec![34, 1, 18, 4, 0, 9]);
+    assert_eq!(reordered.cond_matches, vec![50, 1, 18, 4, 0, 9]);
 }
 
 #[test]
@@ -115,27 +111,25 @@ fn conditional_range_rules_read_their_whole_range_and_pass_32_rules() {
     for (row, value) in [3.0, 1.0, 4.0, 1.0, 5.0, 9.0].into_iter().enumerate() {
         store.set_number(sheet, row, 0, value, 0);
     }
-    // Top 2, bottom 50 %, above average, duplicates, unique, a scale from
-    // the lowest number through the median to the highest, then 34 rules
-    // greater than 0, so the window has 40.
-    let mut kinds = vec![7, 7, 8, 9, 9, 10];
-    let mut nums = vec![2.0, 50.0, 0.0, 0.0, 0.0, 0.0];
-    let mut flags = vec![0, 4 | 8, 0, 0, 32, 0];
-    kinds.resize(40, 0);
-    nums.resize(40, 0.0);
-    flags.resize(40, 0);
-    let bounds: Vec<u32> = (0..40).flat_map(|_| [0, 0, 5, 0]).collect();
-    store.set_conditional_rules(
-        sheet,
-        &kinds,
-        &bounds,
-        &nums,
-        vec![String::new(); 40],
-        &flags,
-        &[3.0, 0.0, 0.0, 6.0, 50.0, 1.0, 0.0],
-        vec![String::new(); 3],
-        &[],
-    );
+    // The scale goes from the lowest number through the median to the highest. With the
+    // rules greater than 0, the window has 40.
+    let median = r##"{"percentile":50}"##;
+    let point = |at: &str| format!(r##"{{"at":{at},"color":"#F8696B"}}"##);
+    let points = [r#"{"end":"min"}"#, median, r#"{"end":"max"}"#].map(point);
+    let scale = format!(r#""condition":{{"colorScale":[{}]}}"#, points.join(","));
+    let mut formats = vec![
+        ("A1:A6", r#""condition":{"top":{"count":2}}"#),
+        (
+            "A1:A6",
+            r#""condition":{"top":{"count":50,"percent":true,"least":true}}"#,
+        ),
+        ("A1:A6", r#""condition":{"average":{}}"#),
+        ("A1:A6", r#""condition":{"is":"duplicate"}"#),
+        ("A1:A6", r#""condition":{"is":"unique"}"#),
+        ("A1:A6", scale.as_str()),
+    ];
+    formats.resize(40, ("A1:A6", r#""condition":{"cellValue":{"greater":0}}"#));
+    put_formats(&mut store, sheet, &formats);
 
     // The window shows only the last three rows: 1, 5 and 9.
     let mut view = store.get_window(sheet, 3, 6, &[0]);
@@ -168,17 +162,13 @@ fn conditional_rules_over_several_areas_read_them_together_and_anchor_at_the_fir
     // lists them. The top 2 come from both areas, not from A3:A4 between
     // them. The formula is written for A5, the first area's top-left, so
     // each cell reads itself, in A1:A2 above the first area too.
-    let areas = [2, 4, 0, 5, 0, 0, 0, 1, 0];
-    store.set_conditional_rules(
+    put_formats(
+        &mut store,
         sheet,
-        &[7, 6],
-        &[0, 0, 5, 0, 0, 0, 5, 0],
-        &[2.0, 0.0],
-        vec![String::new(), "=A5>1".to_owned()],
-        &[0, 0],
-        &[],
-        Vec::new(),
-        &[areas, areas].concat(),
+        &[
+            ("A5:A6,A1:A2", r#""condition":{"top":{"count":2}}"#),
+            ("A5:A6,A1:A2", r#""condition":{"formula":"=A5>1"}"#),
+        ],
     );
 
     let window = decode_window(store.get_window(sheet, 0, 6, &[0]));
@@ -193,16 +183,13 @@ fn conditional_formula_rules_shift_relative_refs_stop_and_follow_dependency_edit
         store.set_number(sheet, row, 0, value, 0);
     }
     store.set_number(sheet, 0, 1, 3.0, 0);
-    store.set_conditional_rules(
+    put_formats(
+        &mut store,
         sheet,
-        &[6, 6],
-        &[0, 2, 2, 2, 0, 2, 2, 2],
-        &[0.0, 0.0],
-        vec!["=A1>$B$1".to_owned(), "=TRUE".to_owned()],
-        &[2, 0],
-        &[],
-        Vec::new(),
-        &[],
+        &[
+            ("C1:C3", r#""condition":{"formula":"=A1>$B$1"},"stop":true"#),
+            ("C1:C3", r#""condition":{"formula":"=TRUE"}"#),
+        ],
     );
 
     let initial = decode_window(store.get_window(sheet, 0, 3, &[2]));
@@ -223,20 +210,23 @@ fn conditional_formula_rules_read_computed_references_once() {
     }
     // Each rule holds in every row only if OFFSET's and INDIRECT's results
     // are read where they point, and each range end moves by its own `$`.
-    store.set_conditional_rules(
+    put_formats(
+        &mut store,
         sheet,
-        &[6, 6, 6],
-        &[0, 1, 3, 1, 0, 1, 3, 1, 0, 1, 3, 1],
-        &[0.0, 0.0, 0.0],
-        vec![
-            "=OFFSET(A1,0,0)=ROW()-1".to_owned(),
-            "=INDIRECT(\"A\"&ROW())=ROW()-1".to_owned(),
-            "=SUM($A$1:A1)=(ROW()-1)*ROW()/2".to_owned(),
+        &[
+            (
+                "B1:B4",
+                r#""condition":{"formula":"=OFFSET(A1,0,0)=ROW()-1"}"#,
+            ),
+            (
+                "B1:B4",
+                r#""condition":{"formula":"=INDIRECT(\"A\"&ROW())=ROW()-1"}"#,
+            ),
+            (
+                "B1:B4",
+                r#""condition":{"formula":"=SUM($A$1:A1)=(ROW()-1)*ROW()/2"}"#,
+            ),
         ],
-        &[0, 0, 0],
-        &[],
-        Vec::new(),
-        &[],
     );
 
     let window = decode_window(store.get_window(sheet, 0, 4, &[1]));
@@ -248,16 +238,13 @@ fn conditional_formula_rules_give_ref_errors_past_the_last_row() {
     let last_row = calc::SHEET_ROWS - 1;
     let mut store = CellStore::new();
     let sheet = store.add_sheet(1, usize_from_u32(last_row) + 1);
-    store.set_conditional_rules(
+    put_formats(
+        &mut store,
         sheet,
-        &[6],
-        &[last_row - 1, 0, last_row, 0],
-        &[0.0],
-        vec!["=ISERROR(A1048576)".to_owned()],
-        &[0],
-        &[],
-        Vec::new(),
-        &[],
+        &[(
+            "A1048575:A1048576",
+            r#""condition":{"formula":"=ISERROR(A1048576)"}"#,
+        )],
     );
 
     // The second row moves A1048576 past the sheet: #REF!, as when the
@@ -269,4 +256,71 @@ fn conditional_formula_rules_give_ref_errors_past_the_last_row() {
         &[0],
     ));
     assert_eq!(window.cond_matches, vec![0, 1]);
+}
+
+/// Each condition that is tested as the formula that Excel defines it by, on a number, a text,
+/// a blank cell, spaces, an error and a date.
+#[test]
+fn conditions_hold_where_their_formula_does_in_excel() {
+    for (condition, expected) in [
+        (r#"{"cellValue":{"greater":4}}"#, [1, 1, 0, 1, 0, 1]),
+        (r#"{"cellValue":{"notEqual":5}}"#, [0, 1, 1, 1, 0, 1]),
+        (
+            r#"{"cellValue":{"between":{"min":9,"max":0}}}"#,
+            [1, 0, 1, 0, 0, 0],
+        ),
+        (
+            r#"{"cellValue":{"notBetween":{"min":0,"max":9}}}"#,
+            [0, 1, 0, 1, 0, 1],
+        ),
+        (
+            r#"{"cellValue":{"equal":"=\"NORTH\""}}"#,
+            [0, 1, 0, 0, 0, 0],
+        ),
+        // The error is `#DIV/0!`.
+        (
+            r#"{"text":{"test":"contains","text":"IV"}}"#,
+            [0, 0, 0, 0, 0, 0],
+        ),
+        (
+            r#"{"text":{"test":"notContains","text":"ort"}}"#,
+            [1, 0, 1, 1, 1, 1],
+        ),
+        (
+            r#"{"text":{"test":"beginsWith","text":"no"}}"#,
+            [0, 1, 0, 0, 0, 0],
+        ),
+        (
+            r#"{"text":{"test":"beginsWith","text":"no","matchCase":true}}"#,
+            [0, 0, 0, 0, 0, 0],
+        ),
+        (
+            r#"{"text":{"test":"endsWith","text":"th"}}"#,
+            [0, 1, 0, 0, 0, 0],
+        ),
+        (r#"{"is":"blank"}"#, [0, 0, 1, 1, 0, 0]),
+        (r#"{"is":"notBlank"}"#, [1, 1, 0, 0, 0, 1]),
+        (r#"{"is":"error"}"#, [0, 0, 0, 0, 1, 0]),
+        (r#"{"is":"notError"}"#, [1, 1, 1, 1, 0, 1]),
+        (r#"{"date":"today"}"#, [0, 0, 0, 0, 0, 1]),
+        (r#"{"date":"yesterday"}"#, [0, 0, 0, 0, 0, 0]),
+        (r#"{"date":"thisMonth"}"#, [0, 0, 0, 0, 0, 1]),
+    ] {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(1, 6);
+        store.set_number(sheet, 0, 0, 5.0, 0);
+        store.set_string(sheet, 1, 0, "North", 0);
+        store.set_string(sheet, 3, 0, "  ", 0);
+        store.set_formula(sheet, 4, 0, "=1/0", 0);
+        store.set_formula(sheet, 5, 0, "=TODAY()+0.5", 0);
+        store.recompute(sheet);
+        put_formats(
+            &mut store,
+            sheet,
+            &[("A1:A6", &format!(r#""condition":{condition}"#))],
+        );
+
+        let window = decode_window(store.get_window(sheet, 0, 6, &[0]));
+        assert_eq!(window.cond_matches, expected, "{condition}");
+    }
 }

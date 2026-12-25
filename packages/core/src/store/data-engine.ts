@@ -747,6 +747,7 @@ export class StoreDataEngine {
       () => this.wasm,
       this.sheets,
       () => this.by_peer,
+      (sheet) => this.window_reader.slop_conditional_formats_moved(sheet),
     );
     this.filled = new FilledCells(
       () => this.wasm,

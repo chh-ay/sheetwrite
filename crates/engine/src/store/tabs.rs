@@ -36,7 +36,7 @@ impl Tabs {
         &self.by_name
     }
 
-    pub(super) fn id(&self, sheet: SheetHandle) -> Option<&SheetId> {
+    pub(crate) fn id(&self, sheet: SheetHandle) -> Option<&SheetId> {
         self.ids.get(sheet.index())?.as_ref()
     }
 

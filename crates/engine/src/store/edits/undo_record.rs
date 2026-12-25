@@ -190,7 +190,7 @@ impl CellStore {
     }
 }
 
-pub(super) fn cell_at(row: u32, column: u32) -> Option<CellPos> {
+pub(crate) fn cell_at(row: u32, column: u32) -> Option<CellPos> {
     area_between((row, column), (row, column)).map(Area::first)
 }
 

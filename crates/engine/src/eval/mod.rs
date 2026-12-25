@@ -144,6 +144,8 @@ pub(crate) use lookup::SearchState;
 pub(crate) use matrix::range_from_ast as static_range;
 use matrix::{argument_range, range_from_ast, EvalMatrix};
 pub(crate) use matrix::{intersection_range, matrix_resource_stats, reset_matrix_resource_stats};
+use operators::comparison;
+pub(crate) use operators::ordering_passes;
 pub(crate) use random::RandomSource;
 use range_fold::MixedFold;
 pub(crate) use range_operator::read_envelopes;
@@ -162,11 +164,12 @@ pub(crate) use subtotal::ast_calls_subtotal;
 pub(crate) use unfinished::UnfinishedFormulas;
 pub(crate) use value::boolean_text;
 pub(crate) use value::calculated_slot;
+pub(crate) use value::compare_operands;
 pub(crate) use value::fold_case_into;
 pub(crate) use value::number_from_text;
 pub(crate) use value::text_entry;
 pub(crate) use value::text_from_value;
-use value::{bool_from_value, cached_formula_value, compare_operands};
+use value::{bool_from_value, cached_formula_value};
 pub(crate) use wildcard::Wildcard;
 
 #[cfg(test)]
@@ -675,7 +678,7 @@ impl CellStore {
             Ast::Cmp(op, left, right, _) => {
                 let left_value = self.eval_ast(left, sheet, pass, depth + 1);
                 let right_value = self.eval_ast(right, sheet, pass, depth + 1);
-                operators::comparison(*op, &left_value, &right_value)
+                comparison(*op, &left_value, &right_value)
             }
             Ast::Chain(chain, _) => self.eval_chain_family(chain, sheet, pass, depth),
             Ast::Func(

@@ -3,12 +3,11 @@ import type { CellStore, SourceSnapshot, WindowView } from "@sheetwrite/wasm";
 import { cellErrorCode } from "../cell-error.js";
 import type { ConditionalPaint } from "../conditional-draw.js";
 import {
-  isFormulaPredicate,
   isVisualPredicate,
   MAX_CONDITIONAL_FORMAT_RULES,
   preloadConditionalModules,
 } from "../conditional-format.js";
-import { conditionalFormulas, conditionalPaint } from "../conditional-paint-loader.js";
+import { conditionalPaint } from "../conditional-paint-loader.js";
 import { requestPaintModule } from "../lazy-paint.js";
 import { pivotValueNumberFormat } from "../pivot-calculations.js";
 import {
@@ -25,6 +24,7 @@ import type { PivotDefinition } from "../types/pivot.js";
 import type { ResourceOwnerBytes, VisibleWindowView } from "../types/store.js";
 import type { Style } from "../types/style.js";
 import { utf8ByteLength } from "../utf8.js";
+import { slop_send_conditional_formats } from "./conditional-formats.slop.js";
 import { pivotStatusAt } from "./pivot-status.js";
 import type { SheetRegistry } from "./sheet-registry.js";
 import { LINK_STYLE, NOT_LISTED, type StyleList } from "./style-list.js";
@@ -37,23 +37,6 @@ import {
   KIND_NUMBER,
   KIND_STRING,
   NO_STRING,
-  CONDITIONAL_GREATER_THAN,
-  CONDITIONAL_LESS_THAN,
-  CONDITIONAL_EQUAL_NUMBER,
-  CONDITIONAL_EQUAL_STRING,
-  CONDITIONAL_EQUAL_EMPTY,
-  CONDITIONAL_CONTAINS,
-  CONDITIONAL_FORMULA,
-  CONDITIONAL_TOP,
-  CONDITIONAL_AVERAGE,
-  CONDITIONAL_DUPLICATES,
-  CONDITIONAL_SCALE,
-  CONDITIONAL_MATCH_CASE,
-  CONDITIONAL_STOP_IF_TRUE,
-  CONDITIONAL_PERCENT,
-  CONDITIONAL_LOW,
-  CONDITIONAL_OR_EQUAL,
-  CONDITIONAL_UNIQUE,
   CONDITIONAL_HAS_RULES,
   CONDITIONAL_RULES_UPDATED,
   CONDITIONAL_HAS_SCALES,
@@ -67,8 +50,6 @@ const WINDOW_SCRATCH_MAX_REUSE = 65_536;
 const UTF8_DECODER = new TextDecoder();
 /** First size of the buffer a sheet's formula UTF-8 collects in; it doubles as it fills. */
 const INITIAL_SOURCE_BYTES = 4_096;
-/** The formula a rule is sent as while the formulas of its kind load: it holds nowhere. */
-const NEVER_HOLDS = "=FALSE";
 
 const WINDOW_PACKED_MAGIC = 0x3157_4e53;
 /** Version 2 lists the rules that reach the window before the conditional masks. */
@@ -265,7 +246,6 @@ export class StoreWindowReader {
   private visible_string_pool_epoch: number | undefined;
   private readonly cond_rules_synced = new Map<SheetId, string>();
   private conditional_rule_input_bytes = 0;
-  private conditional_rule_largest_input_bytes = 0;
   /**
    * A rule a dialog previews before it commits it: first in its sheet's
    * list, so the new rule's top priority, and in the signature with the
@@ -510,7 +490,7 @@ export class StoreWindowReader {
       ffi_input_bytes += this.conditional_rule_input_bytes;
       ffi_largest_transfer_bytes = Math.max(
         ffi_largest_transfer_bytes,
-        this.conditional_rule_largest_input_bytes,
+        this.conditional_rule_input_bytes,
       );
     }
 
@@ -944,148 +924,33 @@ export class StoreWindowReader {
   }
 
   private sync_conditional_rules(sheet: SheetId, handle: number): number {
-    const rules = this.rules_of(sheet);
-    const packable = rules
+    const rules = this.rules_of(sheet)
       .filter((rule) => rule.range.sheet === sheet)
       .slice(0, MAX_CONDITIONAL_FORMAT_RULES);
-    // Rules wait for the code they need: until it loads a scale or a formula
-    // rule is sent as one that holds nowhere, and the arrival resends them.
     const painter = conditionalPaint.loaded;
+    const has_scales = rules.some((rule) => isVisualPredicate(rule.when));
+    if (has_scales && !painter) requestPaintModule(conditionalPaint);
     const present =
-      (packable.length > 0 ? CONDITIONAL_HAS_RULES : 0) |
-      (painter && packable.some((rule) => isVisualPredicate(rule.when))
-        ? CONDITIONAL_HAS_SCALES
-        : 0);
-    const loaded = `${conditionalFormulas.loaded ? 1 : 0}${painter ? 1 : 0}`;
-    const signature = `${loaded}${conditional_rules_signature(packable)}`;
-    if (this.cond_rules_synced.get(sheet) === signature) {
-      this.conditional_rule_input_bytes = 0;
-      this.conditional_rule_largest_input_bytes = 0;
-      return present;
-    }
+      (rules.length > 0 ? CONDITIONAL_HAS_RULES : 0) |
+      (painter && has_scales ? CONDITIONAL_HAS_SCALES : 0);
+
+    this.conditional_rule_input_bytes = 0;
+    const signature = conditional_rules_signature(rules);
+    if (this.cond_rules_synced.get(sheet) === signature) return present;
+
+    const sent = slop_send_conditional_formats(this.wasm, handle, sheet, rules);
+    // Until their code is there, the engine has none of them.
+    if (sent === undefined) return 0;
 
     this.cond_rules_synced.set(sheet, signature);
+    this.conditional_rule_input_bytes = sent;
 
-    const kinds = new Uint8Array(packable.length);
-    const bounds = new Uint32Array(packable.length * 4);
-    const nums = new Float64Array(packable.length);
-    const strs: string[] = new Array(packable.length).fill("");
-    const flags = new Uint8Array(packable.length);
-    const thresholds: number[] = [];
-    const threshold_formulas: string[] = [];
-    // Per rule: its area count, then each area; 0 for a rule over `range` alone.
-    const areas: number[] = [];
-
-    for (let i = 0; i < packable.length; i++) {
-      const rule = packable[i]!;
-      // Formulas are written for the first area's top-left; the engine
-      // gets the bounding box of every area.
-      const first = normalized_bounds(rule.range);
-      let [r0, c0, r1, c1] = first;
-      if (rule.ranges && rule.ranges.length > 0) {
-        areas.push(rule.ranges.length + 1, r0, c0, r1, c1);
-        for (const range of rule.ranges) {
-          const area = normalized_bounds(range);
-          areas.push(...area);
-          r0 = Math.min(r0, area[0]);
-          c0 = Math.min(c0, area[1]);
-          r1 = Math.max(r1, area[2]);
-          c1 = Math.max(c1, area[3]);
-        }
-      } else {
-        areas.push(0);
-      }
-      bounds[i * 4] = r0;
-      bounds[i * 4 + 1] = c0;
-      bounds[i * 4 + 2] = r1;
-      bounds[i * 4 + 3] = c1;
-      const when = rule.when;
-      if (when.kind === "greaterThan") {
-        kinds[i] = CONDITIONAL_GREATER_THAN;
-        nums[i] = when.value;
-      } else if (when.kind === "lessThan") {
-        kinds[i] = CONDITIONAL_LESS_THAN;
-        nums[i] = when.value;
-      } else if (when.kind === "equal") {
-        if (typeof when.value === "number") {
-          kinds[i] = CONDITIONAL_EQUAL_NUMBER;
-          nums[i] = when.value;
-        } else if (typeof when.value === "string") {
-          kinds[i] = CONDITIONAL_EQUAL_STRING;
-          strs[i] = when.value;
-        } else {
-          kinds[i] = CONDITIONAL_EQUAL_EMPTY;
-        }
-      } else if (when.kind === "contains") {
-        kinds[i] = CONDITIONAL_CONTAINS;
-        strs[i] = when.text;
-        flags[i] = when.matchCase ? CONDITIONAL_MATCH_CASE : 0;
-      } else if (when.kind === "formula") {
-        kinds[i] = CONDITIONAL_FORMULA;
-        strs[i] = when.source;
-      } else if (isFormulaPredicate(when)) {
-        const formulas = conditionalFormulas.loaded;
-        if (!formulas) requestPaintModule(conditionalFormulas);
-        kinds[i] = CONDITIONAL_FORMULA;
-        strs[i] = formulas?.predicateFormula(when, first[0], first[1]) ?? NEVER_HOLDS;
-      } else if (when.kind === "top") {
-        kinds[i] = CONDITIONAL_TOP;
-        nums[i] = when.rank;
-        flags[i] = (when.percent ? CONDITIONAL_PERCENT : 0) | (when.bottom ? CONDITIONAL_LOW : 0);
-      } else if (when.kind === "average") {
-        kinds[i] = CONDITIONAL_AVERAGE;
-        nums[i] = when.stdDev ?? 0;
-        flags[i] = (when.below ? CONDITIONAL_LOW : 0) | (when.orEqual ? CONDITIONAL_OR_EQUAL : 0);
-      } else if (when.kind === "duplicates" || when.kind === "unique") {
-        kinds[i] = CONDITIONAL_DUPLICATES;
-        flags[i] = when.kind === "unique" ? CONDITIONAL_UNIQUE : 0;
-      } else if (painter) {
-        kinds[i] = CONDITIONAL_SCALE;
-        painter.encodeThresholds(when, thresholds, threshold_formulas);
-      } else {
-        requestPaintModule(conditionalPaint);
-        kinds[i] = CONDITIONAL_FORMULA;
-        strs[i] = NEVER_HOLDS;
-      }
-
-      if (rule.stopIfTrue) flags[i] = (flags[i] ?? 0) | CONDITIONAL_STOP_IF_TRUE;
-    }
-
-    const threshold_values = Float64Array.from(thresholds);
-    const string_bytes = [...strs, ...threshold_formulas].reduce(
-      (bytes, value) => bytes + utf8ByteLength(value),
-      0,
-    );
-    const area_values = Uint32Array.from(areas);
-    this.conditional_rule_input_bytes =
-      kinds.byteLength +
-      bounds.byteLength +
-      nums.byteLength +
-      flags.byteLength +
-      threshold_values.byteLength +
-      area_values.byteLength +
-      string_bytes;
-    this.conditional_rule_largest_input_bytes = Math.max(
-      kinds.byteLength,
-      bounds.byteLength,
-      nums.byteLength,
-      flags.byteLength,
-      threshold_values.byteLength,
-      area_values.byteLength,
-      string_bytes,
-    );
-    this.wasm.setConditionalRules(
-      handle,
-      kinds,
-      bounds,
-      nums,
-      strs,
-      flags,
-      threshold_values,
-      threshold_formulas,
-      area_values,
-    );
     return present | CONDITIONAL_RULES_UPDATED;
+  }
+
+  /** The engine's formats have moved with their cells, so they are sent again. */
+  slop_conditional_formats_moved(sheet: SheetId): void {
+    this.cond_rules_synced.delete(sheet);
   }
 
   /**
@@ -1283,16 +1148,6 @@ function conditional_rules_signature(rules: readonly ConditionalFormatRule[]): s
   return JSON.stringify(
     rules.map((rule) => [rule.range, rule.ranges, rule.when, rule.stopIfTrue === true]),
   );
-}
-
-/** `range` as `[r0, c0, r1, c1]`, lowest first. */
-function normalized_bounds(range: Range): [number, number, number, number] {
-  return [
-    Math.min(range.start.row, range.end.row),
-    Math.min(range.start.col, range.end.col),
-    Math.max(range.start.row, range.end.row),
-    Math.max(range.start.col, range.end.col),
-  ];
 }
 
 /** Which cells a window shows. */

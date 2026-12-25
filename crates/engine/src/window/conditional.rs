@@ -1,7 +1,17 @@
 //! A window's conditional formats: which rules read it, the cells each rule
 //! marks, and the range statistics and value counts the rules compare with.
 
+use std::cmp::Ordering;
+
+use rustc_hash::FxHashMap;
+use sheetwrite_base::{compare_texts, equal_texts, Axis, CellPos, Col, Row};
+use sheetwrite_document::{AverageCondition, RangeEnd, TextCondition, TopCondition};
+
+use super::rules::{FormatRule, PointValue, ScalePoint, Test};
 use super::*;
+use crate::calc::CmpOp;
+use crate::convert::usize_from_u32;
+use crate::eval::{compare_operands, ordering_passes};
 use crate::sorting::number_key;
 
 /// A window's conditional-format result: the rules that reach it, each
@@ -58,157 +68,244 @@ pub(super) fn cond_matches_for_window<F: Fn(usize) -> u32>(
     cells: &WindowCells,
 ) -> CondWindow {
     let n_rows = cells.n_rows;
-    let rules = store.conditional_rules.for_sheet(sheet_index);
-    if rules.is_empty() || n_rows == 0 || columns.is_empty() {
+    if n_rows == 0 || columns.is_empty() {
         return CondWindow::default();
     }
+    let Some(rules) = store.rules_of(sheet_index) else {
+        return CondWindow::default();
+    };
 
     let first_col = columns.iter().copied().min().unwrap_or_default();
     let last_col = columns.iter().copied().max().unwrap_or_default();
-    let mut evaluation = WindowRules {
-        store,
-        sheet: sheet_index,
-        cells,
-        rules: Vec::new(),
-        results: FormulaResults::default(),
-        row_holds: Vec::new(),
-    };
     let mut active = Vec::new();
+    let mut reaching = Vec::new();
     for (index, rule) in rules.iter().enumerate() {
-        if rule.r0 <= rows.last
-            && rule.r1 >= rows.first
-            && rule.c0 <= last_col
-            && rule.c1 >= first_col
+        let (first, last) = (rule.bounds.first(), rule.bounds.last());
+        if first.row.index() <= rows.last
+            && last.row.index() >= rows.first
+            && first.col.index() <= last_col
+            && last.col.index() >= first_col
         {
             active.push(index as u32);
-            evaluation.add(rule);
+            reaching.push(rule);
         }
     }
     if active.is_empty() {
         return CondWindow::default();
     }
 
+    let shown_rows = 0..n_rows;
+    let window = ShownWindow {
+        store,
+        sheet: sheet_index,
+        cells,
+        rows: shown_rows
+            .filter_map(|ri| Some((ri, Row::new((rows.at)(ri))?)))
+            .collect(),
+        columns: (0..)
+            .zip(columns)
+            .filter_map(|(ci, &column)| Some((ci, Col::new(column)?)))
+            .collect(),
+    };
     let words = active.len().div_ceil(MASK_BITS);
-    let n_cols = columns.len();
-    let mut masks = vec![0u32; n_rows * n_cols * words];
-    for (ri, row_masks) in masks.chunks_exact_mut(n_cols * words).enumerate() {
-        let data_row = (rows.at)(ri);
-        evaluation.row_holds.fill(None);
-        for (cj, (&column, cell_masks)) in columns
-            .iter()
-            .zip(row_masks.chunks_exact_mut(words))
-            .enumerate()
-        {
-            evaluation.mark_cell(ri * n_cols + cj, (data_row, column), cell_masks);
+    let cell_count = n_rows * columns.len();
+    let mut marks = Marks {
+        masks: vec![0; cell_count * words],
+        words,
+        column_count: columns.len(),
+        stopped: Vec::new(),
+    };
+    let mut results = FormulaResults::default();
+    let mut values = Vec::new();
+    for (local, rule) in reaching.into_iter().enumerate() {
+        if rule.stops_others && marks.stopped.is_empty() {
+            marks.stopped = vec![false; cell_count];
+        }
+        let stats = rule.range_stats(store, sheet_index, &mut results);
+        window.mark(local, rule, stats.as_deref(), &mut results, &mut marks);
+        if let Some(RangeStats::Thresholds(thresholds)) = stats.as_deref() {
+            values.extend_from_slice(thresholds);
         }
     }
+
     CondWindow {
         active,
-        masks,
-        values: evaluation.into_values(),
+        masks: marks.masks,
+        values,
     }
 }
 
-/// The rules that reach one window, each with what it read from its range.
-struct WindowRules<'a> {
+/// Where the rules hold.
+struct Marks {
+    /// As [`CondWindow::masks`].
+    masks: Vec<u32>,
+    words: usize,
+    column_count: usize,
+    /// The cells whose later rules no longer count. Empty as long as no rule stops others.
+    stopped: Vec<bool>,
+}
+
+struct ShownWindow<'a> {
     store: &'a CellStore,
     sheet: SheetHandle,
     cells: &'a WindowCells,
-    rules: Vec<WindowRule<'a>>,
-    results: FormulaResults,
-    /// The current row's result of each rule that holds alike across it.
-    row_holds: Vec<Option<bool>>,
+    /// Each with its place in the window.
+    rows: Vec<(usize, Row)>,
+    columns: Vec<(usize, Col)>,
 }
 
-impl<'a> WindowRules<'a> {
-    fn add(&mut self, rule: &'a CondRule) {
-        let stats = rule.range_stats(self.store, self.sheet, &mut self.results);
-        self.rules.push((rule, stats));
-        self.row_holds.push(None);
-    }
+impl ShownWindow<'_> {
+    /// Rule by rule, so that the inner loop has nothing left to do but the test. It runs for
+    /// every cell and rule of the window.
+    fn mark(
+        &self,
+        local: usize,
+        rule: &FormatRule,
+        stats: Option<&RangeStats>,
+        results: &mut FormulaResults,
+        marks: &mut Marks,
+    ) {
+        let (word, bit) = (local.div_euclid(MASK_BITS), 1 << (local % MASK_BITS));
+        let [own_rows, own_columns] = [Axis::Row, Axis::Column].map(|axis| rule.bounds.lines(axis));
+        let columns: Vec<_> = self
+            .columns
+            .iter()
+            .filter(|(_, col)| own_columns.contains(col.index()))
+            .collect();
+        let has_gaps = rule.areas.len() > 1;
 
-    /// Sets in `masks` the bit of each rule that holds at window `slot`,
-    /// which shows data cell `target`. One loop over the rules, with the
-    /// fields borrowed once: it runs for every cell and rule of the window.
-    fn mark_cell(&mut self, slot: usize, target: (u32, u32), masks: &mut [u32]) {
-        let Self {
-            store,
-            sheet,
-            cells,
-            rules,
-            results,
-            row_holds,
-        } = self;
-        let kind = cells.kind(slot);
-        for (local, ((rule, stats), known)) in rules.iter().zip(row_holds.iter_mut()).enumerate() {
-            if !rule.covers(target) {
+        for &(ri, row) in &self.rows {
+            if !own_rows.contains(row.index()) {
                 continue;
             }
-            let (pred, anchor) = rule.pred_and_anchor();
-            let hit = match pred {
-                CondPred::Formula(formula) => {
-                    let cell = CoveredCell::new(target, anchor);
-                    // A rule that holds alike across a row is evaluated once
-                    // per row.
-                    let holds = known
-                        .filter(|_| rule.same_across_row)
-                        .unwrap_or_else(|| formula.holds(store, *sheet, cell, results));
-                    *known = known.or(rule.same_across_row.then_some(holds));
-                    holds
+
+            let mut known_in_row = None;
+            for &&(ci, col) in &columns {
+                let target = CellPos { row, col };
+                let slot = ri * marks.column_count + ci;
+                let is_stopped = marks.stopped.get(slot) == Some(&true);
+                if is_stopped || (has_gaps && !rule.covers(target)) {
+                    continue;
                 }
-                CondPred::Top { .. } | CondPred::Average { .. } => {
-                    kind == KIND_NUMBER
-                        && stats
-                            .as_deref()
-                            .is_some_and(|read| read.number_holds(cells.number(slot)))
+
+                let shown = ShownCell {
+                    store: self.store,
+                    sheet: self.sheet,
+                    cells: self.cells,
+                    slot,
+                    kind: self.cells.kind(slot),
+                    target,
+                };
+                let holds = known_in_row.unwrap_or_else(|| shown.passes(rule, stats, results));
+                if rule.is_same_across_row {
+                    known_in_row = Some(holds);
                 }
-                CondPred::Duplicate { unique } => {
-                    let count = stats
-                        .as_deref()
-                        .map_or(0, |read| read.count_at(cells, slot, &store.strings));
-                    (*unique && count == 1) || (!*unique && count > 1)
+                if holds {
+                    marks.masks[slot * marks.words + word] |= bit;
+                    if rule.stops_others {
+                        marks.stopped[slot] = true;
+                    }
                 }
-                CondPred::Scale(_) => kind == KIND_NUMBER,
-                predicate @ (CondPred::GtNum(_)
-                | CondPred::LtNum(_)
-                | CondPred::EqNum(_)
-                | CondPred::EqStr(_)
-                | CondPred::EqEmpty
-                | CondPred::Contains { .. }
-                | CondPred::Areas(_)) => cond_pred_matches(
-                    predicate,
-                    kind,
-                    cells.number(slot),
-                    cell_text(
-                        cells.pool_string_id(slot),
-                        cells.local_string_id(slot),
-                        &store.strings,
-                        &cells.strings,
-                    ),
-                ),
-            };
-            if !hit {
-                continue;
             }
-            if let Some(word) = masks.get_mut(local.div_euclid(MASK_BITS)) {
-                *word |= 1 << (local % MASK_BITS);
+        }
+    }
+}
+
+/// A cell of the window that rules are tested on.
+struct ShownCell<'a> {
+    store: &'a CellStore,
+    sheet: SheetHandle,
+    cells: &'a WindowCells,
+    slot: usize,
+    kind: u8,
+    target: CellPos,
+}
+
+impl ShownCell<'_> {
+    #[inline]
+    fn passes(
+        &self,
+        rule: &FormatRule,
+        stats: Option<&RangeStats>,
+        results: &mut FormulaResults,
+    ) -> bool {
+        let is_number = self.kind == KIND_NUMBER;
+        let count = || {
+            stats.map_or(0, |read| {
+                read.count_at(self.cells, self.slot, &self.store.strings)
+            })
+        };
+
+        match &rule.test {
+            Test::CellValue(constants) => {
+                constants.pass(|op, value| self.compares(op, value))
             }
-            if rule.stop_if_true {
-                break;
+            Test::Contains(condition) => self.text().is_some_and(|text| contains(text, condition)),
+            Test::Top(_) | Test::Average(_) => {
+                is_number
+                    && stats.is_some_and(|read| read.number_holds(self.cells.number(self.slot)))
+            }
+            Test::Duplicate => count() > 1,
+            Test::Unique => count() == 1,
+            Test::Scale(_) => is_number,
+            Test::Formula(formula) => {
+                let covered = CoveredCell::new(indexes(self.target), indexes(rule.first_cell));
+                formula.holds(self.store, self.sheet, covered, results)
             }
         }
     }
 
-    /// The resolved thresholds of the scale rules, in rule order.
-    fn into_values(self) -> Vec<f64> {
-        let mut values = Vec::new();
-        for (_, stats) in self.rules {
-            if let Some(RangeStats::Thresholds(thresholds)) = stats.as_deref() {
-                values.extend_from_slice(thresholds);
-            }
+    /// `None` for an error too, though its cell has the kind of a text.
+    #[inline]
+    fn text(&self) -> Option<&str> {
+        if self.kind == KIND_STRING {
+            self.store.strings.get(self.cells.pool_string_id(self.slot))
+        } else {
+            None
         }
-        values
     }
+
+    /// As the operators of a formula compare; `None` for an error. A text is compared where it
+    /// is stored, because this runs for every cell of the window.
+    #[inline]
+    fn compares(&self, op: CmpOp, constant: &Value) -> Option<bool> {
+        let number = || self.cells.number(self.slot);
+        let own = match (self.kind, constant) {
+            (KIND_ERROR, _) => return None,
+            (KIND_STRING, Value::Text(other)) => {
+                return self.text().map(|text| text_passes(op, text, other));
+            }
+            // Numbers come before texts, and texts before logical values.
+            (KIND_STRING, Value::Blank | Value::Number(_)) => {
+                return self.text().map(|_| ordering_passes(op, Ordering::Greater));
+            }
+            (KIND_STRING, Value::Bool(_) | Value::Error(_)) => {
+                return self.text().map(|_| ordering_passes(op, Ordering::Less));
+            }
+            (KIND_NUMBER, Value::Text(_)) => return Some(ordering_passes(op, Ordering::Less)),
+            (KIND_NUMBER, _) => Value::Number(number()),
+            (KIND_BOOL, _) => Value::Bool(number() != 0.0),
+            _ => Value::Blank,
+        };
+
+        let ordering = compare_operands(&own, constant).ok()?;
+        Some(ordering_passes(op, ordering))
+    }
+}
+
+/// Whether two texts are equal is found without their order.
+fn text_passes(op: CmpOp, text: &str, other: &str) -> bool {
+    match op {
+        CmpOp::Eq => equal_texts(text, other),
+        CmpOp::Ne => !equal_texts(text, other),
+        CmpOp::Lt | CmpOp::Gt | CmpOp::Le | CmpOp::Ge => {
+            ordering_passes(op, compare_texts(text, other))
+        }
+    }
+}
+
+const fn indexes(cell: CellPos) -> (u32, u32) {
+    (cell.row.index(), cell.col.index())
 }
 
 /// What a rule that reads its whole range read from it.
@@ -232,36 +329,25 @@ impl RangeStats {
     pub(super) fn read(
         store: &CellStore,
         sheet: SheetHandle,
-        rule: &CondRule,
+        rule: &FormatRule,
         results: &mut FormulaResults,
     ) -> Option<Self> {
-        Some(match rule.pred_and_anchor().0 {
-            CondPred::Top { rank, bottom } => Self::Bound {
-                bound: top_bound(&mut range_numbers(store, sheet, rule), *rank, *bottom),
-                low: *bottom,
+        Some(match &rule.test {
+            Test::Top(top) => Self::Bound {
+                bound: top_bound(&mut range_numbers(store, sheet, rule), *top),
+                low: top.takes_least,
                 or_equal: true,
             },
-            CondPred::Average {
-                below,
-                or_equal,
-                std_devs,
-            } => Self::Bound {
-                bound: average_bound(&range_numbers(store, sheet, rule), *below, *std_devs),
-                low: *below,
-                or_equal: *or_equal,
+            Test::Average(average) => Self::Bound {
+                bound: average_bound(&range_numbers(store, sheet, rule), average),
+                low: average.is_below,
+                or_equal: average.includes_average,
             },
-            CondPred::Duplicate { .. } => Self::Counts(ValueCounts::read(store, sheet, rule)),
-            CondPred::Scale(points) => {
-                Self::Thresholds(scale_thresholds(store, (sheet, rule), points, results))
+            Test::Duplicate | Test::Unique => Self::Counts(ValueCounts::read(store, sheet, rule)),
+            Test::Scale(points) => {
+                Self::Thresholds(scale_thresholds(store, sheet, rule, points, results))
             }
-            CondPred::GtNum(_)
-            | CondPred::LtNum(_)
-            | CondPred::EqNum(_)
-            | CondPred::EqStr(_)
-            | CondPred::EqEmpty
-            | CondPred::Contains { .. }
-            | CondPred::Formula(_)
-            | CondPred::Areas(_) => return None,
+            Test::CellValue(_) | Test::Contains(_) | Test::Formula(_) => return None,
         })
     }
 
@@ -305,7 +391,7 @@ pub(super) struct ValueCounts {
 }
 
 impl ValueCounts {
-    fn read(store: &CellStore, sheet: SheetHandle, rule: &CondRule) -> Self {
+    fn read(store: &CellStore, sheet: SheetHandle, rule: &FormatRule) -> Self {
         let mut counts = Self::default();
         visit_rule_values(store, sheet, rule, &mut |value| match value {
             Shown::Number(number) => *counts.numbers.entry(number_key(number)).or_default() += 1,
@@ -351,21 +437,134 @@ pub(super) enum Shown<'a> {
 pub(super) fn visit_rule_values<'a>(
     store: &'a CellStore,
     sheet: SheetHandle,
-    rule: &CondRule,
+    rule: &FormatRule,
     visit: &mut dyn FnMut(Shown<'a>),
 ) {
     let Some(data) = store.sheets.get(sheet.index()) else {
         return;
     };
-    let single = [[rule.r0, rule.c0, rule.r1, rule.c1]];
-    let areas: &[[u32; 4]] = if let CondPred::Areas(area_rule) = &rule.pred {
-        &area_rule.areas
-    } else {
-        &single
-    };
-    for &[r0, c0, r1, c1] in areas {
-        let rows = r0 as usize..(r1 as usize + 1).min(data.cells.row_count());
-        let col_end = (c1 as usize + 1).min(data.cells.n_cols());
-        visit_area_values(store, data, (rows, c0 as usize..col_end), visit);
+    for area in &rule.areas {
+        let lines = |axis, count: usize| {
+            let own = area.lines(axis);
+            usize_from_u32(own.first())..(usize_from_u32(own.last()) + 1).min(count)
+        };
+        let rows = lines(Axis::Row, data.cells.row_count());
+        let columns = lines(Axis::Column, data.cells.n_cols());
+        visit_area_values(store, data, (rows, columns), visit);
     }
+}
+
+/// The numbers of `rule`'s range.
+fn range_numbers(store: &CellStore, sheet: SheetHandle, rule: &FormatRule) -> Vec<f64> {
+    let mut numbers = Vec::new();
+    visit_rule_values(store, sheet, rule, &mut |value| {
+        if let Shown::Number(number) = value {
+            numbers.push(number);
+        }
+    });
+    numbers
+}
+
+/// The last number that belongs to the top, counting at least one; NaN when there are no
+/// numbers.
+fn top_bound(numbers: &mut [f64], top: TopCondition) -> f64 {
+    let count = numbers.len();
+    if count == 0 {
+        return f64::NAN;
+    }
+
+    let asked = top.count().get();
+    let wanted = if top.is_percent() {
+        (count as f64 * f64::from(asked) / 100.0).floor() as usize
+    } else {
+        usize::from(asked)
+    };
+    let nth = wanted.clamp(1, count) - 1;
+    let index = if top.takes_least {
+        nth
+    } else {
+        count - 1 - nth
+    };
+    let (_, bound, _) = numbers.select_nth_unstable_by(index, f64::total_cmp);
+    *bound
+}
+
+/// The mean of `numbers`, or so many sample standard deviations away from it; NaN when there
+/// is no number, or when a standard deviation is asked of one number, where Excel's STDEV
+/// gives `#DIV/0!`.
+fn average_bound(numbers: &[f64], average: &AverageCondition) -> f64 {
+    let count = numbers.len() as f64;
+    let mean = numbers.iter().sum::<f64>() / count;
+    let Some(deviations) = average.deviations else {
+        return mean;
+    };
+
+    let squares = numbers
+        .iter()
+        .map(|number| (number - mean) * (number - mean))
+        .sum::<f64>();
+    let distance = (squares / (count - 1.0)).sqrt() * f64::from(deviations.get());
+    if average.is_below {
+        mean - distance
+    } else {
+        mean + distance
+    }
+}
+
+/// Each threshold of a scale resolved over its range's numbers, all NaN when the range has
+/// none.
+fn scale_thresholds(
+    store: &CellStore,
+    sheet: SheetHandle,
+    rule: &FormatRule,
+    points: &[ScalePoint],
+    results: &mut FormulaResults,
+) -> Vec<f64> {
+    let mut numbers = range_numbers(store, sheet, rule);
+    if numbers.is_empty() {
+        return vec![f64::NAN; points.len()];
+    }
+
+    let low = numbers.iter().copied().fold(f64::INFINITY, f64::min);
+    let high = numbers.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let mut value_of = |value: &PointValue| match value {
+        PointValue::Number(number) => *number,
+        PointValue::Formula(formula) => {
+            results.clear();
+            let place = ConditionalPlace {
+                sheet,
+                target: (rule.first_cell.row.index(), rule.first_cell.col.index()),
+                shift: (0, 0),
+            };
+            match store.eval_conditional_ast(formula, place, results) {
+                Value::Number(number) => number,
+                Value::Bool(_) | Value::Text(_) | Value::Blank | Value::Error(_) => f64::NAN,
+            }
+        }
+    };
+
+    points
+        .iter()
+        .map(|point| match point {
+            ScalePoint::End(RangeEnd::Least) => low,
+            ScalePoint::End(RangeEnd::Greatest) => high,
+            ScalePoint::End(RangeEnd::LeastOrZero) => low.min(0.0),
+            ScalePoint::End(RangeEnd::GreatestOrZero) => high.max(0.0),
+            ScalePoint::Value(value) => value_of(value),
+            ScalePoint::Percent(percent) => low + (high - low) * value_of(percent) / 100.0,
+            ScalePoint::Percentile(percent) => {
+                let share = (value_of(percent) / 100.0).clamp(0.0, 1.0);
+                percentile(&mut numbers, share).unwrap_or(f64::NAN)
+            }
+        })
+        .collect()
+}
+
+fn contains(shown: &str, condition: &TextCondition) -> bool {
+    let needle = TextNeedle {
+        text: &condition.text,
+        case_insensitive: !condition.matches_case,
+        whole_cell: false,
+    };
+    !condition.text.is_empty() && needle.matches(shown)
 }

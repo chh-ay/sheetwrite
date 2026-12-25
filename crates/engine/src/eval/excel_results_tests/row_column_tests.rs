@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::sheet_handle::SheetHandle;
-use crate::tests::support::{decode_window, set_header_table};
+use crate::tests::support::{decode_window, put_formats, set_header_table};
 
 #[test]
 fn row_and_column_list_every_row_or_column() {
@@ -127,17 +127,8 @@ fn a_preview_and_a_conditional_rule_pair_lists_like_a_cell() {
         }
     }
 
-    store.set_conditional_rules(
-        report,
-        &[6],
-        &[0, 0, 2, 0],
-        &[0.0],
-        vec![format!("{PAIR}=ROW(A1)")],
-        &[0],
-        &[],
-        Vec::new(),
-        &[],
-    );
+    let condition = format!(r#""condition":{{"formula":"{PAIR}=ROW(A1)"}}"#);
+    put_formats(&mut store, report, &[("A1:A3", &condition)]);
     let window = decode_window(store.get_window(report, 0, 3, &[0]));
     assert_eq!(window.cond_matches, vec![0, 0, 1], "only row 3 matches");
 }

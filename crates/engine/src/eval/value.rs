@@ -217,7 +217,7 @@ pub(super) fn compare_sorted(left: &Value, right: &Value, is_descending: bool) -
 
 /// Compares numbers at 15 digits; lookups, sorts and UNIQUE compare every bit.
 #[inline]
-pub(super) fn compare_operands(
+pub(crate) fn compare_operands(
     left_value: &Value,
     right_value: &Value,
 ) -> Result<Ordering, FormulaError> {
