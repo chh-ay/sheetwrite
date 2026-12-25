@@ -30,11 +30,7 @@ export const API_IMPORT_CHOICES: readonly ApiImportChoice[] = [
   {
     job: "Show a grid in a page",
     entries: ["@sheetwrite/core"],
-    names: [
-      "@sheetwrite/core:initSheetwrite",
-      "@sheetwrite/core:createGrid",
-      "@sheetwrite/core:GridOptions",
-    ],
+    names: ["@sheetwrite/core:createGrid", "@sheetwrite/core:Grid", "@sheetwrite/core:GridOptions"],
   },
   {
     job: "Add the ribbon, formula bar and sheet tabs",
@@ -128,8 +124,7 @@ export const API_PACKAGES: Readonly<Record<string, ApiPackageGuide>> = {
   },
   "@sheetwrite/wasm": {
     glyph: "autoSum",
-    purpose:
-      "The formula engine and cell store. `initSheetwrite` loads it; most apps never import it.",
+    purpose: "The formula engine and cell store. `createGrid` loads it; most apps never import it.",
   },
 };
 
@@ -195,11 +190,17 @@ const FRAMEWORK_START: readonly ApiStartName[] = [
 export const API_ENTRY_GUIDES: Readonly<Record<string, ApiEntryGuide>> = {
   "@sheetwrite/core": {
     start: [
-      { name: "initSheetwrite", says: "Load the engine once, before the first grid." },
-      { name: "createGrid", says: "Show a grid in an element. It returns the grid." },
+      {
+        name: "createGrid",
+        says: "Load the engine and show a grid in an element. Await it to get the grid.",
+      },
       {
         name: "Grid",
         says: "Everything you do to a grid on the page: cells, selection, sheets, events.",
+      },
+      {
+        name: "initSheetwrite",
+        says: "Load the engine without a grid: for stores, CSV, XLSX and formulas.",
       },
     ],
     tasks: [
@@ -235,7 +236,7 @@ export const API_ENTRY_GUIDES: Readonly<Record<string, ApiEntryGuide>> = {
       },
       {
         job: "Save and restore",
-        names: ["WorkbookSnapshot", "createGridFromSnapshot"],
+        names: ["WorkbookSnapshot", "CreateGridOptions"],
         guide: { label: "Persistence", href: "/docs/features/data/persistence/" },
       },
       {
@@ -531,6 +532,8 @@ export const API_MEMBER_TASKS: Readonly<Record<string, readonly ApiMemberTask[]>
         "setOverscan",
         "setMinColumns",
         "rendererKind",
+        "isLoading",
+        "getLoadProblems",
       ],
     },
     {

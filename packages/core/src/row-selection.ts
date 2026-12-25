@@ -3,7 +3,8 @@ import { decodeRowOrder } from "./row-order.js";
 import type { SelectionModel } from "./selection.js";
 import type { CellAddress, SheetId } from "./types/coordinates.js";
 import type { DocumentOp, Sheet } from "./types/document.js";
-import type { ContextMenuItem, GridOptions, RowSelectionChange } from "./types/grid.js";
+import type { GridOptions } from "./types/grid-start.js";
+import type { ContextMenuItem, RowSelectionChange } from "./types/grid.js";
 import type { RowChecks, Theme } from "./types/render.js";
 import type { Store } from "./types/store.js";
 

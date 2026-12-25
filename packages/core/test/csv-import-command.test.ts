@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, expect, it } from "bun:test";
 
-import { createGrid, initSheetwrite } from "../src/grid.js";
+import { buildGrid } from "../src/grid-start.js";
+import { initSheetwrite } from "../src/grid.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { Grid } from "../src/types.js";
 import { elementAdded, makeColumnarData, makeWorkbook } from "./fixtures.js";
@@ -17,7 +18,7 @@ beforeEach(() => {
   restore = installCanvasTestStubs();
   host = document.createElement("div");
   document.body.append(host);
-  grid = createGrid(host, { workbook: makeWorkbook(), data: makeColumnarData() });
+  grid = buildGrid(host, { workbook: makeWorkbook(), data: makeColumnarData() });
 });
 
 afterEach(() => {

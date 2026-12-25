@@ -455,6 +455,36 @@ describe("hyperlink policy", () => {
 
       expect(open.mock.calls).toEqual([NEW_TAB]);
     });
+
+    it.each(["a click", "the cell menu"])(
+      "says that a link leads nowhere, from %s",
+      async (from) => {
+        const { host, grid, workbook } = linked_grid();
+        const link = workbook.sheets[0]?.hyperlinks?.[0];
+        if (link === undefined) throw new Error("expected the fixture's link");
+        link.target = { kind: "broken" };
+        const menu = new ContextMenu(host, {}, DEFAULT_THEME, grid.actions, grid);
+        const cell = { sheet: "s1", row: 0, col: 0 };
+        grid.setSelection({ kind: "cell", addr: cell });
+
+        try {
+          if (from === "a click") {
+            press(scrollerOf(host), "pointerdown", { ...a1_point(workbook), ctrlKey: true });
+          } else {
+            menu.open({ cell, clientX: 10, clientY: 10 });
+            host.querySelector<HTMLElement>('[data-context-menu-item="openHyperlink"]')?.click();
+          }
+          await Promise.resolve();
+        } finally {
+          menu.destroy();
+        }
+
+        const shown = [...host.querySelectorAll(".sheetwrite-notice-message")];
+        expect(shown.map((message) => message.textContent)).toEqual([
+          "This link can't be opened. The cells it leads to aren't in this workbook.",
+        ]);
+      },
+    );
   });
 
   it("returns cloned metadata from range lookup", () => {

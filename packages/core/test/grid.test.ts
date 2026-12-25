@@ -3,9 +3,9 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test
 import { expectSame } from "../../../test/expect-same.js";
 import { validateTransactionResources } from "../src/document-protocol.js";
 import { SheetwriteError } from "../src/errors.js";
+import { buildGrid } from "../src/grid-start.js";
 import {
   AUTO_FIT_CHUNK_CELLS,
-  createGrid,
   DEFAULT_THEME,
   GridImpl,
   initSheetwrite,
@@ -140,7 +140,7 @@ describe("Grid editing (Layer 3)", () => {
     if (!column) throw new Error("expected the amount column in the fixture");
     column.numberLocale = "de-DE";
     const host = mountHost();
-    const grid = createGrid(host, { workbook, data: makeColumnarData(2) });
+    const grid = buildGrid(host, { workbook, data: makeColumnarData(2) });
     const addr = { sheet: "s1", row: 0, col: 1 };
     const write = (value: number) =>
       grid.store.applyTransaction({
@@ -179,7 +179,7 @@ describe("Grid editing (Layer 3)", () => {
     const workbook = makeWorkbook(8);
     workbook.sheets[0]!.merges = [{ r0: 3, c0: 0, r1: 5, c1: 1 }];
     const host = mountHost();
-    const grid = createGrid(host, { workbook, data: makeColumnarData(8) });
+    const grid = buildGrid(host, { workbook, data: makeColumnarData(8) });
     grid.hideRows([row]);
     const type_at = (at: number, value: string) => {
       grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: grid.viewRowOf(at)!, col: 1 } });
@@ -198,7 +198,7 @@ describe("Grid editing (Layer 3)", () => {
     const hidden_column = sheet?.columns[1];
     if (!hidden_column) throw new Error("expected the amount column in the fixture");
     hidden_column.visible = false;
-    const grid = createGrid(mountHost(), { workbook, data: makeColumnarData(2) });
+    const grid = buildGrid(mountHost(), { workbook, data: makeColumnarData(2) });
     const changes: ChangeEvent[] = [];
     grid.on("change", (event) => changes.push(event));
     const read_cells = () =>
@@ -227,7 +227,7 @@ describe("Grid editing (Layer 3)", () => {
     const text = Array.from({ length: 5 }, (_, row) =>
       Array.from({ length: 40 }, (_, col) => row * 100 + col).join("\t"),
     ).join("\n");
-    const grid = createGrid(mountHost(), { workbook: makeWorkbook(3), data: makeColumnarData(3) });
+    const grid = buildGrid(mountHost(), { workbook: makeWorkbook(3), data: makeColumnarData(3) });
     const sheet = () => grid.store.getWorkbook().sheets[0]!;
     await with_clipboard_text(text, async () => {
       grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 1, col: 1 } });
@@ -2220,7 +2220,7 @@ describe("a date format on a number past the calendar", () => {
       width: 120,
       numberFormat: "d-mmm-yy",
     };
-    const grid = createGrid(mountHost(), {
+    const grid = buildGrid(mountHost(), {
       workbook,
       data: { rowCount: 2, columns: { name: ["a", "b"], amount: [1e9, -1e9], city: ["", ""] } },
     });

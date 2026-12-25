@@ -22,7 +22,6 @@ import type {
 } from "@sheetwrite/core";
 import {
   createGrid,
-  createGridFromSnapshot,
   fromXlsxTable,
   initSheetwrite,
   MemoryPersistenceAdapter,
@@ -51,6 +50,10 @@ import type { fromXlsx as removedFromXlsx } from "@sheetwrite/core";
 import type { setXlsxBackend as removedSetXlsxBackend } from "@sheetwrite/core";
 // @ts-expect-error use `initSheetwrite({ addons })`.
 import type { setXlsxImportBackend as removedSetXlsxImportBackend } from "@sheetwrite/core";
+// @ts-expect-error use `createGrid(host, { snapshot })`.
+import type { createGridFromSnapshot as removedCreateGridFromSnapshot } from "@sheetwrite/core";
+// @ts-expect-error `SnapshotGridOptions` is not exported; use `CreateGridOptions`.
+import type { SnapshotGridOptions as RemovedSnapshotGridOptions } from "@sheetwrite/core";
 
 export type RemovedExportsMustStayAbsent = [
   RemovedPatch,
@@ -61,6 +64,8 @@ export type RemovedExportsMustStayAbsent = [
   typeof removedFromXlsx,
   typeof removedSetXlsxBackend,
   typeof removedSetXlsxImportBackend,
+  typeof removedCreateGridFromSnapshot,
+  RemovedSnapshotGridOptions,
 ];
 
 const workbook: Workbook = {
@@ -146,7 +151,6 @@ export {
   commitResponse,
   createGrid,
   createGridController,
-  createGridFromSnapshot,
   initSheetwrite,
   MemoryPersistenceAdapter,
   options,

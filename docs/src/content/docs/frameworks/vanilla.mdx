@@ -1,20 +1,19 @@
 ---
 title: Vanilla JavaScript
 headTitle: JavaScript spreadsheet without a framework
-description: "Run the Sheetwrite spreadsheet in plain JavaScript, without a framework: start the engine, create the Grid and destroy it yourself."
+description: "Run the Sheetwrite spreadsheet in plain JavaScript, without a framework: create the Grid, use it and destroy it yourself."
 menu: Vanilla
 order: 10
 icon: framework-vanilla
 ---
 
 Use `@sheetwrite/core` directly when your own code decides when the grid
-appears and goes away. You start the engine, create the `Grid` and destroy it
-yourself.
+appears and goes away. You create the `Grid` and destroy it yourself.
 
 <dl class="sw-fw-facts">
 <div><dt>Package</dt><dd><code>@sheetwrite/core</code></dd></div>
-<div><dt>Entry points</dt><dd><code>initSheetwrite</code>, <code>createGrid</code></dd></div>
-<div><dt>Grid access</dt><dd>The returned <code>Grid</code></dd></div>
+<div><dt>Entry point</dt><dd><code>createGrid</code></dd></div>
+<div><dt>Grid access</dt><dd>The awaited <code>Grid</code></dd></div>
 <div><dt>Change events</dt><dd><code>grid.on("change")</code></dd></div>
 </dl>
 
@@ -28,33 +27,18 @@ npm install @sheetwrite/core
 </Step>
 <Step title="Show a grid" titleSize="h2">
 
-Call `initSheetwrite()` in the browser, then pass an existing element to
-`createGrid`. Keep the returned `Grid` to listen to events and call its methods.
+In the browser, pass an existing element to `createGrid` and await it. It loads
+the engine by itself. Keep the `Grid` it gives you to listen to events and call
+its methods.
 
 ```ts prelude="framework" partial="requires host-owned workbook data" title="Vanilla lifecycle"
-import {
-  createGrid,
-  initSheetwrite,
-  type ChangeEvent,
-  type ColumnarData,
-  type Workbook,
-} from "@sheetwrite/core";
+import { createGrid } from "@sheetwrite/core";
 
-export async function mountSheetwrite(
-  host: HTMLElement,
-  workbook: Workbook,
-  data: ColumnarData,
-  persistChange: (event: ChangeEvent) => void,
-) {
-  await initSheetwrite();
-  const grid = createGrid(host, { workbook, data });
-  const off = grid.on("change", persistChange);
+const grid = await createGrid(host, { workbook, data });
+grid.on("change", ({ transaction }) => console.log(transaction.patches));
 
-  return () => {
-    off();
-    grid.destroy();
-  };
-}
+// Later, when you remove the element for good:
+grid.destroy();
 ```
 
 </Step>
@@ -68,29 +52,61 @@ export async function mountSheetwrite(
 
 Edit an amount, or type `=SUM(B1:B3)` in the empty row.
 
+A page that only makes a grid doesn't need `initSheetwrite()`. Call it to use the
+engine without a grid, for example to read a file or to calculate in a store.
+
 ## Listen to changes
 
 `grid.on("change", …)` runs after each change and returns a function that
-removes the listener. The cleanup function in the example removes the listener,
-then destroys the grid.
+removes the listener. `grid.destroy()` removes every listener of the grid.
+
+## Clean up
+
+A view can go away while its grid still starts. Pass a `signal` and abort it on
+cleanup: no grid is made then, and the promise rejects with the signal's reason.
+
+```ts prelude="framework" partial="requires host-owned workbook data" title="A view that can go away at any time"
+import { createGrid, type ChangeEvent, type ColumnarData, type Workbook } from "@sheetwrite/core";
+
+export function mountSheetwrite(
+  host: HTMLElement,
+  workbook: Workbook,
+  data: ColumnarData,
+  persistChange: (event: ChangeEvent) => void,
+): () => void {
+  const removed = new AbortController();
+  const started = createGrid(host, { workbook, data, signal: removed.signal });
+  started.then(
+    (grid) => grid.on("change", persistChange),
+    (error: unknown) => {
+      if (!removed.signal.aborted) throw error;
+    },
+  );
+
+  return () => {
+    removed.abort(); // gives up a start that is still running
+    started.then((grid) => grid.destroy(), () => {});
+  };
+}
+```
 
 ## Show a skeleton while it loads
 
 On a slow device, downloading and compiling the engine and reading a workbook
-can take seconds. Call `renderGridSkeleton` before `initSheetwrite`, with the
-options you will give the grid. It draws a placeholder of the grid in plain
+can take seconds. Call `renderGridSkeleton` before `createGrid`, with the same
+options. It draws a placeholder of the grid in plain
 HTML and CSS, at the grid's own sizes: headers, row numbers, grid lines,
 toolbar and sheet tabs. `createGrid` keeps it in place until the grid has drawn
-itself, then removes it in that same frame.
+itself, then removes it in that same frame. If the start fails or you give it up,
+the skeleton stays, so empty the element then.
 
 ```ts prelude="framework" partial="requires host-owned workbook data" title="Skeleton first"
-import { createGrid, initSheetwrite, renderGridSkeleton, type Workbook } from "@sheetwrite/core";
+import { createGrid, renderGridSkeleton, type Workbook } from "@sheetwrite/core";
 
-export async function mountWithSkeleton(host: HTMLElement, workbook: Workbook) {
+export function mountWithSkeleton(host: HTMLElement, workbook: Workbook, signal: AbortSignal) {
   const options = { workbook, config: { toolbar: true } };
   renderGridSkeleton(host, options);
-  await initSheetwrite();
-  return createGrid(host, options);
+  return createGrid(host, { ...options, signal });
 }
 ```
 

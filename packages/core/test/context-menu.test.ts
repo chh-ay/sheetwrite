@@ -2,7 +2,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test
 
 import { expectSame } from "../../../test/expect-same.js";
 import { ContextMenu } from "../src/context-menu.js";
-import { createGrid, DEFAULT_THEME, initSheetwrite } from "../src/grid.js";
+import { buildGrid } from "../src/grid-start.js";
+import { DEFAULT_THEME, initSheetwrite } from "../src/grid.js";
 import { pivotsAddon } from "../src/pivots.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { Grid, GridActions, GridConfig } from "../src/types.js";
@@ -117,7 +118,7 @@ describe("ContextMenu", () => {
 
   function live_menu(config: GridConfig = {}) {
     const host = mountHost();
-    const grid = createGrid(host, {
+    const grid = buildGrid(host, {
       workbook: makeWorkbook(3),
       data: makeColumnarData(3),
       config: { contextMenu: false, find: false, toolbar: false },

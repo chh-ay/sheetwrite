@@ -1,11 +1,7 @@
 "use client";
 
-import { createGrid, initSheetwrite } from "@sheetwrite/core";
-
-const eagerImports = [createGrid, initSheetwrite] as const;
+import { createGrid } from "@sheetwrite/core";
 
 export default function AttributionPage() {
-  return (
-    <output data-sheetwrite-attribution>{eagerImports.map((value) => value.name).join(",")}</output>
-  );
+  return <output data-sheetwrite-attribution>{createGrid.name}</output>;
 }

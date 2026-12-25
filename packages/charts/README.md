@@ -46,17 +46,19 @@ A chart with `pivot` plots that pivot's result, as an Excel PivotChart does. The
 
 ## Install the add-on
 
-Core has `openChartViews(store)`, which returns the same `get`, `subscribe` and `dispose` API. It throws until the charts add-on is installed with `initSheetwrite({ addons: [chartsAddon()] })`. The add-on also sets the chart renderer, so grids that you create after it draw their charts. Without it, a grid shows a plain frame with the chart title:
+Core has `openChartViews(store)`, which returns the same `get`, `subscribe` and `dispose` API. It throws until the charts add-on is installed. The add-on also sets the chart renderer, so a grid that starts with it draws its charts. Without it, a grid shows a plain frame with the chart title:
 
 ```ts
 import { chartsAddon } from "@sheetwrite/charts";
-import { initSheetwrite, openChartViews } from "@sheetwrite/core";
+import { createGrid, openChartViews } from "@sheetwrite/core";
 
-await initSheetwrite({ addons: [chartsAddon()] });
+const grid = await createGrid(host, { workbook, engine: { addons: [chartsAddon()] } });
 
-const charts = openChartViews(store);
+const charts = openChartViews(grid.store);
 const view = charts.get({ sheet: "s", id: "sales" });
 ```
+
+Without a grid, install it with `await initSheetwrite({ addons: [chartsAddon()] })`.
 
 The `@sheetwrite/charts` root entry installs nothing when you import it, and it does not hold the drawing code: `chartsAddon()` loads that on its own, when a grid first draws a chart.
 
@@ -64,7 +66,7 @@ The `@sheetwrite/charts` root entry installs nothing when you import it, and it 
 
 The drawing code is its own entry, `@sheetwrite/charts/svg`. Import it only where you draw charts yourself; a page that imports it loads the drawing code with it.
 
-`renderChartSvg(view, { width, height })` returns an `<svg>` element for one `ChartView`. It needs the loaded engine for its numbers, which a page with a grid or with `openChartViews` already has; otherwise call `await initSheetwrite()` once before. It draws column, bar, line, area, pie, doughnut, scatter and radar charts:
+`renderChartSvg(view, { width, height })` returns an `<svg>` element for one `ChartView`. It needs the loaded engine for its numbers, which a page has after `await createGrid(...)`; without a grid, call `await initSheetwrite()` once before. It draws column, bar, line, area, pie, doughnut, scatter and radar charts:
 
 ```ts
 import { renderChartSvg } from "@sheetwrite/charts/svg";

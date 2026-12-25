@@ -8,8 +8,8 @@ icon: status-bar
 The status bar names Excel's cell mode (Ready, Enter, Edit or Point) and shows Average, Count and Sum for the selected cells, next to the size of the selection.
 
 ```ts prelude="core" partial="requires the shell and sales data from Full setup below" title="Summarize the selected amounts"
-import type { createSpreadsheetShell } from "@sheetwrite/core/shell";
-declare const shell: ReturnType<typeof createSpreadsheetShell>; // from Full setup
+import type { SpreadsheetShell } from "@sheetwrite/core/shell";
+declare const shell: SpreadsheetShell; // from Full setup
 
 shell.grid.setSelection({
   kind: "range",
@@ -37,7 +37,7 @@ shell.grid.setSelection({
 <summary>Full setup</summary>
 
 ```ts compile title="A spreadsheet shell with a status bar"
-import { initSheetwrite, type ColumnarData, type Workbook } from "@sheetwrite/core";
+import type { ColumnarData, Workbook } from "@sheetwrite/core";
 import { createSpreadsheetShell } from "@sheetwrite/core/shell";
 import "@sheetwrite/core/styles.css";
 import "@sheetwrite/core/shell.css";
@@ -68,8 +68,7 @@ const data: ColumnarData = {
   },
 };
 
-await initSheetwrite();
-const shell = createSpreadsheetShell(host, { grid: { workbook, data } });
+const shell = await createSpreadsheetShell(host, { grid: { workbook, data } });
 
 // Select B1:B3, the three amounts.
 shell.grid.setSelection({

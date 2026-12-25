@@ -6,13 +6,14 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, type Mock, spyOn 
 import { getEngine } from "../src/engine.js";
 import { SheetwriteError } from "../src/errors.js";
 import { GridImpl } from "../src/grid.js";
-import { reportOpenedAboveLimit } from "../src/host-data.js";
-import { createGridFromSnapshot, initSheetwrite } from "../src/index.js";
+import { initSheetwrite } from "../src/index.js";
+import { gridFromSnapshot } from "../src/persistence.js";
 import {
   DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
   type SnapshotResourceLimits,
 } from "../src/snapshot-limits.js";
 import { SheetwriteStore } from "../src/store.js";
+import { storeEngine } from "../src/store/engine-registry.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type {
   CellValue,
@@ -129,8 +130,10 @@ describe("a saved document opens again", () => {
 describe("a workbook with more filled cells than edits may reach", () => {
   it("is announced on the console and to the listeners of its grid", async () => {
     const warn = spyOn(console, "warn").mockImplementation(() => {});
-    const store = new SheetwriteStore(workbook());
-    reportOpenedAboveLimit(store, 26_000_000, 25_000_000);
+    const store = edited([
+      { op: "set", addr: { sheet: "s", row: 0, col: 0 }, value: { kind: "literal", value: 1 } },
+    ]);
+    storeEngine(store)?.loadProblems.openedAboveLimit(1, 0);
     const host = document.createElement("div");
     document.body.append(host);
     const grid = new GridImpl(host, { workbook: store.getWorkbook() }, store);
@@ -140,11 +143,21 @@ describe("a workbook with more filled cells than edits may reach", () => {
     await Promise.resolve();
 
     expect(problems.map(({ code }) => code)).toEqual(["above-cell-limit"]);
+    expect(grid.getLoadProblems()).toEqual(problems);
+    store.applyTransaction({
+      patches: [
+        {
+          op: "set",
+          addr: { sheet: "s", row: 0, col: 0 },
+          value: { kind: "literal", value: null },
+        },
+      ],
+    });
+    expect(grid.getLoadProblems()).toEqual([]);
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
     grid.destroy();
     host.remove();
-    store.dispose();
   });
 });
 
@@ -199,7 +212,7 @@ describe("the memory for a saved document", () => {
     ]);
 
     with_memory_left(too_little, () => {
-      expect(() => createGridFromSnapshot(document.createElement("div"), saved)).toThrow(NO_ROOM);
+      expect(() => gridFromSnapshot(document.createElement("div"), saved)).toThrow(NO_ROOM);
     });
     with_memory_left(enough, () => track(SheetwriteStore.fromSnapshot(saved)));
 

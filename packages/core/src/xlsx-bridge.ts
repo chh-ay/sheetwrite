@@ -640,7 +640,7 @@ export function toXlsxWorkbookStream(
  * @param file - The `.xlsx` file, such as one picked through `<input type="file">`.
  * @param options - A signal that stops the import, resource limits, and a warning callback.
  * @returns A workbook snapshot of every sheet, with formulas kept, ready for
- *   `createGridFromSnapshot`.
+ *   the `snapshot` option of `createGrid`.
  */
 export async function fromXlsxWorkbookFile(
   file: Blob,
@@ -705,18 +705,18 @@ export async function openXlsxWorkbookFile(
  * @example
  * ```ts
  * import { xlsxAddon } from "@sheetwrite/xlsx";
- * import { fromXlsxWorkbook, createGridFromSnapshot, initSheetwrite } from "@sheetwrite/core";
+ * import { createGrid, fromXlsxWorkbook, initSheetwrite } from "@sheetwrite/core";
  *
  * async function openWorkbook(host: HTMLElement, file: File) {
  *   await initSheetwrite({ addons: [xlsxAddon()] });
  *   const snapshot = await fromXlsxWorkbook(await file.arrayBuffer());
- *   return createGridFromSnapshot(host, snapshot);
+ *   return await createGrid(host, { snapshot });
  * }
  * ```
  * @param data - The bytes of an `.xlsx` file.
  * @param options - A signal that stops the import, resource limits, and a warning callback.
  * @returns A workbook snapshot of every sheet, with formulas kept, ready for
- *   `createGridFromSnapshot`.
+ *   the `snapshot` option of `createGrid`.
  * @see toXlsxWorkbook
  */
 export async function fromXlsxWorkbook(
