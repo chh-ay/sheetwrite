@@ -8,10 +8,13 @@ use rustc_hash::FxHashMap;
 
 use super::{
     same_group_value, sort_indices_by, Axis, AxisOrder, Changes, PivotCache, PivotDefinition,
-    PivotSource, ValueOrder, MAX_PIVOT_OUTPUT_CELLS, NO_GROUP, ROOT,
+    PivotSource, ValueOrder, NO_GROUP, ROOT,
 };
 use crate::convert::{u16_from_usize, u32_from_usize, usize_from_u32};
 use crate::types::{FormulaError, Value};
+
+/// A larger output is `#NUM!`.
+const MAX_PIVOT_OUTPUT_CELLS: usize = 1_000_000;
 
 /// Excel sets this in Field Settings › Layout & Print.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

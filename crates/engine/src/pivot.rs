@@ -34,7 +34,6 @@ use crate::pivot::calc::{CalcFormula, CalculatedField};
 use crate::pivot::grouping::{automatic_date_parts, FieldGroup, GroupedSource};
 use crate::pivot::show_as::{compare_by_value, ShowAs, ShowAsAxis, ShowAsGrid};
 use crate::sorting::sort_indices_by;
-use crate::store::pivot_output::MAX_PIVOT_OUTPUT_CELLS;
 use crate::types::{FormulaError, Value};
 use exact_sum::ExactSum;
 

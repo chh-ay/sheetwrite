@@ -13,9 +13,6 @@ use crate::spill::{SpillRange, VacatedSpill};
 use crate::types::{CellKey, FormulaError, FormulaResult, StringStorage, Value, KIND_EMPTY};
 use sheetwrite_base::LineShift;
 
-/// A larger output is `#NUM!`.
-pub(crate) const MAX_PIVOT_OUTPUT_CELLS: usize = 1_000_000;
-
 /// An anchor that holds a source or a formula keeps it. Returns whether the value changed.
 fn set_anchor_value(
     data: &mut SheetData,
