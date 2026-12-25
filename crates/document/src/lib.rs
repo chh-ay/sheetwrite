@@ -216,6 +216,7 @@ pub use document::RowsToRemove;
 pub use document::ShiftedObjects;
 pub use document::TabAndObjectChanges;
 pub use document::TypedHeaders;
+pub use edits::allowed_change::AllowedChange;
 pub use edits::apply::apply_edits;
 pub use edits::apply::check_edits;
 pub use edits::apply::EditOptions;

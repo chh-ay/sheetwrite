@@ -3,7 +3,8 @@ use std::borrow::Cow;
 use sheetwrite_base::{Area, CellError, CellPos, Col, Row};
 
 use crate::cell_block::{BlockSize, CellBlock};
-use crate::change::{Change, ChangeRefusal};
+use crate::change::ChangeRefusal;
+use crate::edits::allowed_change::AllowedChange;
 use crate::edits::apply::Permissions;
 use crate::edits::cell_input::CellInput;
 use crate::formula::{Formula, FormulaReferences};
@@ -202,7 +203,7 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// # Errors
     ///
     /// Why they can't be made.
-    fn check_changes(&self, changes: &[Change]) -> Result<(), ChangeRefusal>;
+    fn check_changes(&self, changes: Vec<AllowedChange>) -> Result<(), ChangeRefusal>;
 }
 
 /// A workbook while a list of edits is made. Nobody else sees any of it before
@@ -215,7 +216,7 @@ pub trait EditableWorkbook: EditedWorkbook + Sized {
     /// # Errors
     ///
     /// Why none of these was made. Those of earlier calls stay.
-    fn make(&mut self, changes: Vec<Change>) -> Result<(), ChangeRefusal>;
+    fn make(&mut self, changes: Vec<AllowedChange>) -> Result<(), ChangeRefusal>;
 
     /// Keeps all changes with one new revision, which it returns, and as one entry
     /// of the undo list if they go there.

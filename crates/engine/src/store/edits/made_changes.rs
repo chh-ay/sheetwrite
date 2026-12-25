@@ -3,8 +3,8 @@
 use rustc_hash::FxHashMap;
 use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::{
-    BlockCell, BlockError, BlockParts, BlockSize, CellBlock, CellOffset, Change, ChangeRefusal,
-    NoRoom, ScatteredCells, SheetArea, SheetId, StyleRuns, Undo,
+    AllowedChange, BlockCell, BlockError, BlockParts, BlockSize, CellBlock, CellOffset, Change,
+    ChangeRefusal, NoRoom, ScatteredCells, SheetArea, SheetId, StyleRuns, Undo,
 };
 
 use super::cells_before::parts_of;
@@ -23,7 +23,11 @@ use crate::types::{
 
 /// The undo is made the same way as the changes, and gives the redo.
 #[derive(Debug)]
-pub struct MadeChanges {
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "`Workbook::undo` will read them, the next step")
+)]
+pub(crate) struct MadeChanges {
     pub undo: Undo,
     /// A data source that has saved the cells says so with this number.
     pub revision: u64,
@@ -59,13 +63,24 @@ impl CellStore {
     /// # Errors
     ///
     /// Why nothing was changed.
-    pub fn make_changes(&mut self, changes: &[Change]) -> Result<MadeChanges, ChangeRefusal> {
-        if changes.iter().any(is_structural) {
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "`Workbook::undo` will make its changes with it")
+    )]
+    pub(crate) fn make_changes(
+        &mut self,
+        allowed: Vec<AllowedChange>,
+    ) -> Result<MadeChanges, ChangeRefusal> {
+        if allowed.iter().any(|own| is_structural(own.change())) {
             let mut steps = self.changes_in_steps();
-            steps.make(changes)?;
+            steps.make(allowed)?;
             return steps.finish();
         }
-        let checked = self.checked(changes, UnsavedLimit::OfThisList)?;
+        let changes: Vec<_> = allowed
+            .into_iter()
+            .map(AllowedChange::into_change)
+            .collect();
+        let checked = self.checked(&changes, UnsavedLimit::OfThisList)?;
         let undo = self.changes_back(&checked)?;
 
         let revision = self.begin_mutation();

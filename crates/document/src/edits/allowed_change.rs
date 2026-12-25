@@ -1,0 +1,119 @@
+//! What proves that the locks were asked about a change.
+
+use sheetwrite_base::{Area, CellPos};
+
+use crate::cell_block::CellBlock;
+use crate::change::Change;
+use crate::edits::apply::Permissions;
+use crate::edits::closed_cells::refused_cells;
+use crate::edits::open_cells::open_cells;
+use crate::edits::problems::RefusedCells;
+use crate::edits::target::Target;
+use crate::edits::workbook::{area_of_block, ProtectedWorkbook};
+use crate::problem::Problem;
+use crate::sheet_area::SheetArea;
+use crate::style_runs::StyleRuns;
+
+/// Whoever makes changes takes nothing else, so no edit can forget to ask the locks.
+#[derive(Debug)]
+pub struct AllowedChange(Change);
+
+impl AllowedChange {
+    /// For what the server has confirmed. No lock stops it any more.
+    #[must_use]
+    pub const fn confirmed(change: Change) -> Self {
+        Self(change)
+    }
+
+    #[must_use]
+    pub const fn change(&self) -> &Change {
+        &self.0
+    }
+
+    #[must_use]
+    pub fn into_change(self) -> Change {
+        self.0
+    }
+}
+
+/// An area whose locks were asked. More of its cells can be closed, and none opened.
+pub(super) struct JudgedCells {
+    cells: SheetArea,
+    closed: Vec<Area>,
+}
+
+impl JudgedCells {
+    /// With the reasons for the closed cells.
+    pub(super) fn ask(
+        target: &Target<'_>,
+        workbook: &dyn ProtectedWorkbook,
+        given: &Permissions,
+    ) -> (Self, Vec<Problem>) {
+        let mut closed = Vec::new();
+        let mut problems = Vec::new();
+        for RefusedCells { problem, areas } in refused_cells(target, workbook, given) {
+            closed.extend(areas);
+            problems.push(problem);
+        }
+
+        let cells = target.sheet_area(target.area);
+        (Self { cells, closed }, problems)
+    }
+
+    pub(super) fn close(&mut self, areas: impl Iterator<Item = Area>) {
+        self.closed.extend(areas);
+    }
+
+    pub(super) fn open(&self) -> Vec<OpenCells> {
+        let areas = open_cells(self.cells.area, &self.closed).into_iter();
+        areas
+            .map(|area| {
+                OpenCells(SheetArea {
+                    sheet_id: self.cells.sheet_id.clone(),
+                    area,
+                })
+            })
+            .collect()
+    }
+}
+
+/// Cells that no lock closes. What reaches beyond them gives no change.
+pub(super) struct OpenCells(SheetArea);
+
+impl OpenCells {
+    pub(super) const fn cells(&self) -> &SheetArea {
+        &self.0
+    }
+
+    pub(super) const fn area(&self) -> Area {
+        self.0.area
+    }
+
+    pub(super) fn write(&self, first: CellPos, block: CellBlock) -> Option<AllowedChange> {
+        let written = area_of_block(first, block.size())?;
+
+        self.area().covers(written).then(|| {
+            AllowedChange(Change::Cells {
+                sheet: self.0.sheet_id.clone(),
+                first,
+                block: Box::new(block),
+            })
+        })
+    }
+
+    pub(super) fn restyle(&self, styles: StyleRuns) -> Option<AllowedChange> {
+        self.area().covers(styles.area()).then(|| {
+            AllowedChange(Change::Styles {
+                sheet: self.0.sheet_id.clone(),
+                styles,
+            })
+        })
+    }
+
+    pub(super) fn clear(self) -> AllowedChange {
+        AllowedChange(Change::ClearCells(self.0))
+    }
+}
+
+#[cfg(test)]
+mod tests;

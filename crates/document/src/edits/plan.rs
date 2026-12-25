@@ -6,13 +6,12 @@ use sheetwrite_base::{Area, Axis, CellPos, Col, Row};
 use crate::address::A1Reference;
 use crate::cell_block::builder::{BlockError, BlockParts, CellBlockBuilder, CellSource};
 use crate::cell_block::{BlockCell, BlockSize, CellBlock, CellOffset};
-use crate::change::{Change, NoRoom};
+use crate::change::NoRoom;
+use crate::edits::allowed_change::{AllowedChange, JudgedCells, OpenCells};
 use crate::edits::apply::{EditOptions, OnRefusedCell};
 use crate::edits::cell_input::{CellInput, CellInputs};
-use crate::edits::closed_cells::refused_cells;
 use crate::edits::edit::{ClearedPart, Edit, EditAction};
-use crate::edits::open_cells::open_cells;
-use crate::edits::problems::{fixed_problem, no_room_problem, RefusedCells};
+use crate::edits::problems::{fixed_problem, no_room_problem};
 use crate::edits::target::{cells_of, sheet_of, Refusal, Target};
 use crate::edits::validation::{failing_cells, ActiveRule, NewContent};
 use crate::edits::value_problems::value_problems;
@@ -33,7 +32,7 @@ const FORMULA_BYTES_MAX: usize = if cfg!(test) { 1024 } else { 256 * 1024 * 1024
 #[derive(Default)]
 pub(super) struct PlannedList {
     /// Those that the workbook hasn't made yet.
-    pub(super) changes: Vec<Change>,
+    pub(super) changes: Vec<AllowedChange>,
     pub(super) written_cells: Vec<A1Reference>,
     pub(super) problems: Vec<Problem>,
     pub(super) is_refused: bool,
@@ -44,7 +43,7 @@ pub(super) struct PlannedList {
 
 impl PlannedList {
     /// The changes so far, to make them before the next edit is planned.
-    pub(super) fn take_changes(&mut self) -> Vec<Change> {
+    pub(super) fn take_changes(&mut self) -> Vec<AllowedChange> {
         std::mem::take(&mut self.changes)
     }
 
@@ -153,18 +152,14 @@ impl Planner<'_> {
         for area in address.areas() {
             if let Some(inside) = all.and_then(|cells| cells.intersection(*area)) {
                 let open = self.open_cells(&sheet, inside, NewContent::Cleared);
-                is_all_there &= open == [inside];
+                is_all_there &= is_whole(&open, inside);
                 pieces.extend(open);
             }
         }
 
         self.check_fixed_cells(&sheet, &pieces, true)?;
-        for piece in pieces {
-            let target = Target {
-                sheet: &sheet,
-                area: piece,
-            };
-            is_all_there &= self.clear(&target)?;
+        for open in pieces {
+            is_all_there &= self.clear(&sheet, open)?;
         }
 
         self.report_unchanged(address, is_all_there);
@@ -216,38 +211,44 @@ impl Planner<'_> {
         let pieces = self.open_cells(target.sheet, target.area, NewContent::Values(&value_at));
         self.check_fixed_cells(target.sheet, &pieces, false)?;
 
-        let mut is_all_there = pieces == [target.area];
-        for piece in pieces {
-            for cells in self.typed_cells(target, piece, text)? {
-                let first = written_at.unwrap_or_else(|| target.area.first());
-                is_all_there &= self.keep_typed(target, &cells, first)?;
+        let written_first = written_at.unwrap_or_else(|| target.area.first());
+        let mut is_all_there = is_whole(&pieces, target.area);
+        for open in &pieces {
+            for cells in self.typed_cells(target, open.area(), text)? {
+                let block = self.filled(target, cells.area, &cells.input, written_first)?;
+                let is_there = self.keep_write(target, open, cells.area, block)?;
+                is_all_there &= is_there && cells.style.is_none();
+
+                let format = cells
+                    .style
+                    .map(|number| StyleRuns::uniform(cells.area, number));
+                self.keep_format(target, open, format, is_there)?;
             }
         }
 
         Ok(is_all_there)
     }
 
-    /// As [`Self::write_one`].
-    fn keep_typed(
+    /// The format that a typed text brings. Its cells are named once: with the text, or
+    /// here when that was there already.
+    fn keep_format(
         &mut self,
         target: &Target<'_>,
-        cells: &TypedCells,
-        first: CellPos,
-    ) -> Result<bool, Refusal> {
-        let block = self.filled(target, cells.area, &cells.input, first)?;
-        let is_there = self.keep_write(target, cells.area, block);
-        let Some(number) = cells.style else {
-            return Ok(is_there);
+        open: &OpenCells,
+        format: Option<StyleRuns>,
+        is_text_there: bool,
+    ) -> Result<(), Refusal> {
+        let Some(styles) = format else {
+            return Ok(());
         };
 
-        self.list.changes.push(Change::Styles {
-            sheet: target.sheet.sheet_id.clone(),
-            styles: StyleRuns::uniform(cells.area, number),
-        });
-        if is_there {
-            self.list.written_cells.push(target.reference(cells.area));
+        let reference = target.reference(styles.area());
+        let restyled = allowed(open.restyle(styles), &reference)?;
+        self.list.changes.push(restyled);
+        if is_text_there {
+            self.list.written_cells.push(reference);
         }
-        Ok(false)
+        Ok(())
     }
 
     fn typed_cells(
@@ -290,30 +291,33 @@ impl Planner<'_> {
     /// Returns whether every cell has the style already.
     fn restyle(&mut self, target: &Target<'_>, change: Option<&Style>) -> Result<bool, Refusal> {
         self.check_size(target)?;
-        let closed = self.closed_areas(target.sheet, target.area);
-        let mut is_all_there = closed.is_empty();
+        let pieces = self.ask_locks(target).open();
+        let mut is_all_there = is_whole(&pieces, target.area);
 
-        for piece in open_cells(target.area, &closed) {
+        for open in pieces {
             let styles = self
                 .workbook
-                .styles_after(&target.sheet_area(piece), change)
+                .styles_after(open.cells(), change)
                 .ok_or_else(|| not_possible(EditAction::SetCellStyle))?;
             if styles.changes_nothing() {
                 continue;
             }
 
             is_all_there = false;
-            let sheet = target.sheet.sheet_id.clone();
-            self.keep(Change::Styles { sheet, styles }, target.reference(piece));
+            let reference = target.reference(open.area());
+            self.keep(allowed(open.restyle(styles), &reference)?, reference);
         }
 
         Ok(is_all_there)
     }
 
     /// Returns whether the cells are blank already.
-    fn clear(&mut self, target: &Target<'_>) -> Result<bool, Refusal> {
-        let cleared = target.sheet_area(target.area);
-        if let Some(unknown) = self.workbook.cells_not_loaded(&cleared) {
+    fn clear(&mut self, sheet: &EditedSheet, open: OpenCells) -> Result<bool, Refusal> {
+        let target = Target {
+            sheet,
+            area: open.area(),
+        };
+        if let Some(unknown) = self.workbook.cells_not_loaded(open.cells()) {
             let reference = target.reference(unknown);
             let message = format!("{reference} isn't loaded yet.");
             return Err(Box::new(
@@ -321,9 +325,9 @@ impl Planner<'_> {
             ));
         }
 
-        let is_there = self.workbook.is_blank(&cleared);
+        let is_there = self.workbook.is_blank(open.cells());
         if !is_there {
-            self.keep(Change::ClearCells(cleared), target.reference(target.area));
+            self.keep(open.clear(), target.reference(target.area));
         }
 
         Ok(is_there)
@@ -338,12 +342,12 @@ impl Planner<'_> {
         self.check_size(target)?;
         let value_at = |_| Some(value.borrowed());
         let pieces = self.open_cells(target.sheet, target.area, NewContent::Values(&value_at));
-        let mut is_all_there = pieces == [target.area];
+        let mut is_all_there = is_whole(&pieces, target.area);
 
         self.check_fixed_cells(target.sheet, &pieces, false)?;
-        for piece in pieces {
-            let block = self.filled(target, piece, value, target.area.first())?;
-            is_all_there &= self.keep_write(target, piece, block);
+        for open in &pieces {
+            let block = self.filled(target, open.area(), value, target.area.first())?;
+            is_all_there &= self.keep_write(target, open, open.area(), block)?;
         }
 
         Ok(is_all_there)
@@ -395,16 +399,18 @@ impl Planner<'_> {
         let pieces = self.open_cells(target.sheet, target.area, NewContent::Values(&value_at));
         self.check_fixed_cells(target.sheet, &pieces, false)?;
 
-        for piece in &pieces {
-            self.check_formulas(target, *piece, &block)?;
+        for open in &pieces {
+            self.check_formulas(target, open.area(), &block)?;
         }
-        if pieces == [target.area] {
-            return Ok(self.keep_write(target, target.area, block));
+        if let [open] = pieces.as_slice() {
+            if open.area() == target.area {
+                return self.keep_write(target, open, target.area, block);
+            }
         }
 
-        for piece in pieces {
-            let part = part_of(&block, target.area, piece)?;
-            self.keep_write(target, piece, part);
+        for open in &pieces {
+            let part = part_of(&block, target.area, open.area())?;
+            self.keep_write(target, open, open.area(), part)?;
         }
 
         Ok(false)
@@ -490,21 +496,24 @@ impl Planner<'_> {
         sheet: &EditedSheet,
         area: Area,
         content: NewContent<'_>,
-    ) -> Vec<Area> {
+    ) -> Vec<OpenCells> {
         let formulas = self.workbook.formula_references();
         let target = Target { sheet, area };
-        let mut closed = self.closed_areas(sheet, area);
+        let mut judged = self.ask_locks(&target);
 
         // Nobody wants to hear about a value that isn't written anyway.
-        let open = open_cells(area, &closed);
-        let closed_count = closed.len();
+        let open = judged.open();
+        let open_areas = areas_of(&open);
+        let mut has_failed = false;
         let rules = self.active_rules(&sheet.sheet_id, &[area]);
         for active in rules.iter().filter_map(ActiveRule::new) {
-            let places = failing_cells(self.workbook, &sheet.sheet_id, active, &open, content);
+            let places =
+                failing_cells(self.workbook, &sheet.sheet_id, active, &open_areas, content);
             let problems = value_problems(active, &target, &places, content, formulas);
             match active.rule.alert.style {
                 AlertStyle::Stop => {
-                    closed.extend(places.iter().map(|place| place.area));
+                    has_failed |= !places.is_empty();
+                    judged.close(places.iter().map(|place| place.area));
                     self.refuse(problems);
                 }
                 AlertStyle::Warning | AlertStyle::Information => {
@@ -513,24 +522,19 @@ impl Planner<'_> {
             }
         }
 
-        if closed.len() == closed_count {
-            open
+        if has_failed {
+            judged.open()
         } else {
-            open_cells(area, &closed)
+            open
         }
     }
 
-    /// The cells that protected ranges close, which it reports.
-    fn closed_areas(&mut self, sheet: &EditedSheet, area: Area) -> Vec<Area> {
-        let target = Target { sheet, area };
-        let refused = refused_cells(&target, self.workbook, &self.options.permissions);
-        let mut closed = Vec::new();
-        for RefusedCells { problem, areas } in refused {
-            closed.extend(areas);
-            self.refuse(vec![problem]);
-        }
-
-        closed
+    /// Reports the cells that protected ranges close.
+    fn ask_locks(&mut self, target: &Target<'_>) -> JudgedCells {
+        let given = &self.options.permissions;
+        let (judged, problems) = JudgedCells::ask(target, self.workbook, given);
+        self.refuse(problems);
+        judged
     }
 
     /// For cells that stay as they are. What is left out doesn't stop the rest.
@@ -548,34 +552,57 @@ impl Planner<'_> {
     fn check_fixed_cells(
         &self,
         sheet: &EditedSheet,
-        areas: &[Area],
+        pieces: &[OpenCells],
         is_clear: bool,
     ) -> Result<(), Refusal> {
-        let fixed = self.workbook.fixed_cells(&sheet.sheet_id, areas, is_clear);
+        let areas = areas_of(pieces);
+        let fixed = self.workbook.fixed_cells(&sheet.sheet_id, &areas, is_clear);
         fixed.map_or(Ok(()), |cells| Err(Box::new(fixed_problem(cells, sheet))))
     }
 
     /// Leaves out a write that would change nothing, and returns whether it did.
-    fn keep_write(&mut self, target: &Target<'_>, piece: Area, block: CellBlock) -> bool {
-        let area = target.sheet_area(piece);
-        let is_there = self.workbook.holds(&area, &block);
-
+    fn keep_write(
+        &mut self,
+        target: &Target<'_>,
+        open: &OpenCells,
+        area: Area,
+        block: CellBlock,
+    ) -> Result<bool, Refusal> {
+        let is_there = self.workbook.holds(&target.sheet_area(area), &block);
         if !is_there {
-            let write = Change::Cells {
-                sheet: area.sheet_id,
-                first: piece.first(),
-                block: Box::new(block),
-            };
-            self.keep(write, target.reference(piece));
+            let reference = target.reference(area);
+            self.keep(
+                allowed(open.write(area.first(), block), &reference)?,
+                reference,
+            );
         }
 
-        is_there
+        Ok(is_there)
     }
 
-    fn keep(&mut self, change: Change, reference: A1Reference) {
+    fn keep(&mut self, change: AllowedChange, reference: A1Reference) {
         self.list.changes.push(change);
         self.list.written_cells.push(reference);
     }
+}
+
+/// `None` is a change that reaches beyond the open cells.
+fn allowed(
+    change: Option<AllowedChange>,
+    reference: &A1Reference,
+) -> Result<AllowedChange, Refusal> {
+    change.ok_or_else(|| {
+        let message = format!("The edit reaches from {reference} into locked cells.");
+        Box::new(Problem::new(ProblemCode::Protected, message).at(reference.clone()))
+    })
+}
+
+fn areas_of(pieces: &[OpenCells]) -> Vec<Area> {
+    pieces.iter().map(OpenCells::area).collect()
+}
+
+fn is_whole(pieces: &[OpenCells], area: Area) -> bool {
+    matches!(pieces, [open] if open.area() == area)
 }
 
 /// Where the block goes: its own size from a target of one cell, or the target

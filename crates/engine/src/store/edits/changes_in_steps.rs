@@ -1,7 +1,7 @@
 //! One edit that is made in steps, because a later part depends on what the earlier
 //! ones did, and that can be taken back until it is finished.
 
-use sheetwrite_document::{Change, ChangeRefusal, SheetId, Undo};
+use sheetwrite_document::{AllowedChange, Change, ChangeRefusal, SheetId, Undo};
 
 use super::carried_along::CarriedAlong;
 use super::made_changes::MadeChanges;
@@ -18,7 +18,7 @@ use crate::types::AbsCellKey;
 /// report. Dropping it takes everything back, so an error between two steps leaves no
 /// half of an edit.
 #[must_use = "dropping it takes the changes back"]
-pub struct ChangesInSteps<'s> {
+pub(crate) struct ChangesInSteps<'s> {
     store: &'s mut CellStore,
     revision: u64,
     /// The first step first.
@@ -51,7 +51,7 @@ struct BeforeSteps {
 
 impl CellStore {
     /// Begins an edit whose parts are made with [`ChangesInSteps::make`].
-    pub fn changes_in_steps(&mut self) -> ChangesInSteps<'_> {
+    pub(crate) fn changes_in_steps(&mut self) -> ChangesInSteps<'_> {
         let before = BeforeSteps::of(self);
         self.keep_unsaved_cells();
         for sheet in &mut self.sheets {
@@ -91,7 +91,11 @@ impl ChangesInSteps<'_> {
     /// # Errors
     ///
     /// Why nothing was changed. The steps before stay as they are.
-    pub fn make(&mut self, changes: &[Change]) -> Result<(), ChangeRefusal> {
+    pub(crate) fn make(&mut self, allowed: Vec<AllowedChange>) -> Result<(), ChangeRefusal> {
+        let changes: Vec<_> = allowed
+            .into_iter()
+            .map(AllowedChange::into_change)
+            .collect();
         let steps_before = self.undo_of_steps.len();
         // The changes after a move are written in the places that it leaves.
         let runs = changes.chunk_by(|left, right| !is_structural(left) && !is_structural(right));
@@ -182,13 +186,13 @@ impl ChangesInSteps<'_> {
 
     /// The store with the steps so far. Results can be out of date.
     #[must_use]
-    pub const fn store(&self) -> &CellStore {
+    pub(crate) const fn store(&self) -> &CellStore {
         self.store
     }
 
     /// The store with the results of the steps so far. For questions that try a value
     /// in a cell and put the old one back.
-    pub fn calculated_store(&mut self) -> &mut CellStore {
+    pub(crate) fn calculated_store(&mut self) -> &mut CellStore {
         self.store.recompute_changed();
         self.store
     }
@@ -198,7 +202,7 @@ impl ChangesInSteps<'_> {
     /// # Errors
     ///
     /// When it leaves more unsaved cells than a sheet may have.
-    pub fn check_limits(&self) -> Result<(), ChangeRefusal> {
+    pub(crate) fn check_limits(&self) -> Result<(), ChangeRefusal> {
         self.store
             .check_unsaved_limit()
             .map_err(ChangeRefusal::NoRoom)
@@ -209,7 +213,7 @@ impl ChangesInSteps<'_> {
     /// # Errors
     ///
     /// Those of [`Self::check_limits`]. The steps are taken back then.
-    pub fn finish(mut self) -> Result<MadeChanges, ChangeRefusal> {
+    pub(crate) fn finish(mut self) -> Result<MadeChanges, ChangeRefusal> {
         self.check_limits()?;
         self.before = None;
         self.store.stop_noting();
@@ -230,7 +234,7 @@ impl ChangesInSteps<'_> {
 
     /// Leaves the store as it was before the first step, results included. Nothing is
     /// calculated or reported.
-    pub fn take_back(self) {
+    pub(crate) fn take_back(self) {
         // Dropping it does that.
     }
 }
