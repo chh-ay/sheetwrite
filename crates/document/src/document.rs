@@ -227,7 +227,8 @@ impl Document {
         self.settings.get(place).map(|(_, settings)| settings)
     }
 
-    /// What a cell of this column shows that has no format of its own.
+    /// What a cell of this column shows that has no format of its own. Rows have no formats
+    /// here; in Excel a row's would count before the column's.
     #[must_use]
     pub fn column_format(&self, sheet_id: &SheetId, column: u32) -> Option<&Style> {
         let settings = self.settings(sheet_id)?.columns.get(column)?;
