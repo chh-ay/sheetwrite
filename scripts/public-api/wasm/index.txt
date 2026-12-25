@@ -188,7 +188,7 @@ class CellStore
     stringPoolEpoch: () => number;
     styleNumber: (format: string) => number;
     stylesAsJson: (numbers: Uint32Array | number[]) => string;
-    takeMovedObjects: () => string | undefined;
+    takeSideEffects: () => string | undefined;
     takeSpillHolderChanges: () => Uint32Array | undefined;
     unloadRange: (sheet: number, r0: number, c0: number, r1: number, c1: number) => void;
     wasmCommittedBytes: () => number;
@@ -573,7 +573,7 @@ interface InitOutput
       number];
     readonly cellstore_stylesAsJson: (a: number, b: number, c: number) => [number,
       number];
-    readonly cellstore_takeMovedObjects: (a: number) => [number,
+    readonly cellstore_takeSideEffects: (a: number) => [number,
       number];
     readonly cellstore_takeSpillHolderChanges: (a: number) => [number,
       number];
@@ -665,8 +665,6 @@ interface InitOutput
       number];
     readonly movelosses_names: (a: number) => [number,
       number];
-    readonly namesFromHeaders: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number,
-      number];
     readonly numberformatter_entryFormats: (a: number, b: number, c: number) => [number,
       number];
     readonly numberformatter_new: () => number;
@@ -724,8 +722,6 @@ interface InitOutput
     readonly renameFormulaSheet: (a: number, b: number, c: number, d: number, e: number, f: number) => [number,
       number];
     readonly renameStructuredReference: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number,
-      number];
-    readonly renameTableColumns: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number,
       number];
     readonly requestCodeOf: (a: number, b: number) => void;
     readonly setFamilyStack: (a: number, b: number, c: number) => void;
@@ -1138,10 +1134,6 @@ function mergesOnTables
   (tables: Uint32Array | number[], merges: Uint32Array | number[]): Uint32Array
     | undefined
 
-function namesFromHeaders
-  (names: string[], positions: Uint32Array | number[], texts: string[], numbers: Float64Array | number[]): string[]
-    | undefined
-
 function objectChangesAfterEdit
   (changes: string, sheet_id: string, edit: Uint32Array | number[]): string
     | undefined
@@ -1170,10 +1162,7 @@ function renameFormulaSheet
   (source: string, from: string, to: string): string
 
 function renameStructuredReference
-  (source: string, table: string, column: string, to: string): string
-
-function renameTableColumns
-  (source: string, table: string, before: string[], after: string[], is_in_table: boolean): string
+  (source: string, table: string, before: string[], after: string[]): string
 
 function requestCodeOf
   (formula: string): void
