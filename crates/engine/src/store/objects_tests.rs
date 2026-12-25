@@ -177,12 +177,15 @@ fn objects_and_settings_move_to_another_instance_of_the_engine() {
     let (mut store, [sheet, _]) = store_with_a_note();
     let german = r#"[{"firstIndex":3,"lastIndex":3,"settings":{"numberLocale":"de-DE"}}]"#;
     assert!(store.change_columns(sheet.raw(), german).unwrap());
+    store.set_frozen_lines(sheet.raw(), 2, 1);
     let mut other =
         CellStore::read_memory_state(test_clock(), &store.export_memory_state()).unwrap();
     assert_eq!(notes(&other, sheet), format!("[{}]", note(2)));
-    let settings = other.objects.columns_as_transfer();
-    assert_eq!(settings, store.objects.columns_as_transfer());
-    assert!(settings[0].1.contains("de-DE"), "{settings:?}");
+    let settings = other.objects.settings_as_transfer();
+    assert_eq!(settings, store.objects.settings_as_transfer());
+    for kept in ["de-DE", r#""rowCount":2"#] {
+        assert!(settings[0].1.contains(kept), "{settings:?}");
+    }
 
     assert!(other.move_only_objects([sheet; 2], ObjectMove::Shift(remove_rows(0, 1))));
     assert_eq!(notes(&other, sheet), format!("[{}]", note(1)));

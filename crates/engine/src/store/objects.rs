@@ -14,9 +14,10 @@ use sheetwrite_base::{CellPos, Cut, LineMove, LineShift, PartShift, Shift};
 use sheetwrite_document::{
     change_answer, document_as_changes, from_json, from_json_with, move_answer, objects_answer,
     refusal_answer, shifted_areas, to_json, ChangeError, ColumnPatch, Document, DocumentChanges,
-    DocumentObject, DocumentRefusal, LineRuns, MadeBy, MovedCells, MovedObjects, ObjectChanges,
-    ObjectKey, ObjectRefusal, ObjectScope, ObjectType, OnDemandCode, RecordError, RowOrder,
-    SettingsChange, SheetId, SheetName, SheetVisibility, SortedRows, Tab, TabChange,
+    DocumentObject, DocumentRefusal, FrozenColumnCount, FrozenPanes, FrozenRowCount, LineRuns,
+    MadeBy, MovedCells, MovedObjects, ObjectChanges, ObjectKey, ObjectRefusal, ObjectScope,
+    ObjectType, OnDemandCode, RecordError, RowOrder, SettingsChange, SheetId, SheetName,
+    SheetVisibility, SortedRows, Tab, TabChange,
 };
 
 /// The host sends the names of sheets and the frozen rows and columns, until the
@@ -24,11 +25,9 @@ use sheetwrite_document::{
 #[derive(Debug, Default)]
 pub(crate) struct WorkbookObjects {
     document: Document,
-    /// The frozen rows and columns by sheet handle.
-    frozen: Vec<(u32, u32)>,
     last_move: LastMove,
     /// What an undo of the last move has to change.
-    lost_columns: Option<(SheetId, SettingsChange)>,
+    lost_settings: Vec<(SheetId, SettingsChange)>,
     /// Where merges came or went since the last calculation. The spills there run
     /// again.
     pub(in crate::store) moved_merges: Vec<(SheetId, DirtyRect)>,
@@ -261,13 +260,14 @@ impl CellStore {
     /// How many rows and columns of a sheet are frozen. A merge can't be drawn
     /// across their edge, so an edit that would move one there is refused.
     pub fn set_frozen_lines(&mut self, sheet: u32, rows: u32, columns: u32) {
-        let index = SheetHandle::from_raw(sheet).index();
-        let frozen = &mut self.objects.frozen;
-        if frozen.len() <= index {
-            frozen.resize(index + 1, (0, 0));
-        }
-
-        frozen[index] = (rows, columns);
+        let Some(sheet_id) = self.tabs.id(SheetHandle::from_raw(sheet)) else {
+            return;
+        };
+        let frozen = SettingsChange::Frozen(FrozenPanes {
+            rows: FrozenRowCount::new(rows),
+            columns: FrozenColumnCount::new(columns),
+        });
+        self.objects.document.change_setting(sheet_id, frozen);
     }
 
     /// What the last edit that moved cells did, as [`Self::change_objects`]
@@ -307,34 +307,19 @@ impl CellStore {
 
         moved_tables.extend(self.read_last_moved_tables());
         self.after_table_edits(&moved_tables);
-        self.columns_follow(sheets, cells);
+        self.settings_follow(sheets, cells);
 
         Ok(moved)
     }
 
-    fn columns_follow(&mut self, sheets: [SheetHandle; 2], cells: ObjectMove<'_>) {
+    fn settings_follow(&mut self, sheets: [SheetHandle; 2], cells: ObjectMove<'_>) {
         let follow = |objects: &mut WorkbookObjects, moved: &MovedCells<'_>| {
-            objects.document.columns_follow(moved)
+            objects.document.move_settings(moved)
         };
         let lost = self
             .objects
             .with_moved_cells(&self.tabs, sheets, cells, follow);
-        self.objects.lost_columns = lost.flatten();
-    }
-
-    /// Changes objects together, or none of them. Returns what undoes it.
-    pub(crate) fn change_document_objects(
-        &mut self,
-        changes: ObjectChanges,
-        made_by: MadeBy,
-    ) -> Result<ObjectChanges, DocumentRefusal> {
-        // `Document::change` would bring the code for all settings into the first file.
-        let (_, undo) =
-            self.objects
-                .document
-                .change_tabs_and_objects(Vec::new(), changes, made_by)?;
-        self.objects_changed(&undo);
-        Ok(undo)
+        self.objects.lost_settings = lost.unwrap_or_default();
     }
 
     /// Changes objects and settings together, or none of them. Returns what undoes it.
@@ -371,7 +356,7 @@ impl CellStore {
             LastMove::Moved(moved) => moved.not_restored_by_moving_back,
             LastMove::Untouched | LastMove::Refused(_) => ObjectChanges::default(),
         };
-        let settings: Vec<_> = self.objects.lost_columns.take().into_iter().collect();
+        let settings = std::mem::take(&mut self.objects.lost_settings);
 
         let is_restored = objects.is_empty() && settings.is_empty();
         (!is_restored).then(|| DocumentChanges {
@@ -482,18 +467,18 @@ impl WorkbookObjects {
         document_as_changes(&self.document)
     }
 
-    /// The id of each sheet whose columns have settings, and these as [`Self::read_columns`] takes them.
-    pub(crate) fn columns_as_transfer(&self) -> Vec<(&str, String)> {
-        let all = self.document.columns_by_sheet();
+    /// The id of each sheet with settings, and these as [`Self::read_settings`] takes them.
+    pub(crate) fn settings_as_transfer(&self) -> Vec<(&str, String)> {
+        let all = self.document.settings_by_sheet();
         all.map(|(sheet_id, settings)| (sheet_id.as_str(), to_json(settings)))
             .collect()
     }
 
     /// Returns `false` for a text that holds none.
-    pub(crate) fn read_columns(&mut self, sheet_id: &str, settings: &str) -> bool {
+    pub(crate) fn read_settings(&mut self, sheet_id: &str, settings: &str) -> bool {
         let read = SheetId::new(sheet_id).zip(from_json(settings).ok());
         read.is_some_and(|(id, own)| {
-            self.document.set_columns(&id, own);
+            self.document.set_settings(&id, own);
             true
         })
     }
@@ -549,11 +534,11 @@ impl WorkbookObjects {
                 return false;
             };
 
-            sheets.into_iter().any(|sheet| {
-                let is_there = tabs.id(sheet).is_some_and(|id| key.is_on(id));
-                let frozen = self.frozen.get(sheet.index());
-                is_there && frozen.is_some_and(|&lines| is_across(merge.area.area(), lines))
-            })
+            let mut sheet_ids = sheets.into_iter().filter_map(|sheet| tabs.id(sheet));
+            let settings = sheet_ids
+                .find(|sheet_id| key.is_on(sheet_id))
+                .and_then(|sheet_id| self.document.settings(sheet_id));
+            settings.is_some_and(|own| is_across(merge.area.area(), own.frozen))
         };
 
         let changed = moved.previous.iter().map(|(key, _)| key);
@@ -568,7 +553,7 @@ impl WorkbookObjects {
         made_by: MadeBy,
     ) -> bool {
         self.last_move = LastMove::Untouched;
-        self.lost_columns = None;
+        self.lost_settings.clear();
         let changes = match cells {
             ObjectMove::Cut(_, objects) => objects.clone(),
             ObjectMove::Shift(_)
@@ -653,7 +638,9 @@ impl WorkbookObjects {
     }
 }
 
-const fn is_across(area: Area, (frozen_rows, frozen_columns): (u32, u32)) -> bool {
+fn is_across(area: Area, frozen: FrozenPanes) -> bool {
+    let frozen_rows = frozen.rows.map_or(0, FrozenRowCount::get);
+    let frozen_columns = frozen.columns.map_or(0, FrozenColumnCount::get);
     let (first, last) = (area.first(), area.last());
     let crosses_rows = first.row.index() < frozen_rows && frozen_rows <= last.row.index();
     let crosses_columns = first.col.index() < frozen_columns && frozen_columns <= last.col.index();

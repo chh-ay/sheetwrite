@@ -151,6 +151,15 @@ impl Document {
     }
 
     /// `None` for a sheet with the default settings.
+    pub fn settings_by_sheet(&self) -> impl Iterator<Item = (&SheetId, &SheetSettings)> {
+        self.settings.iter().map(|(sheet_id, own)| (sheet_id, own))
+    }
+
+    /// Not a change: another instance of the document had them.
+    pub fn set_settings(&mut self, sheet_id: &SheetId, settings: SheetSettings) {
+        self.with_settings_of(sheet_id, |own| *own = settings);
+    }
+
     /// Whether the change would leave the settings of the sheet as they are.
     #[must_use]
     pub fn has_settings(&self, sheet_id: &SheetId, change: &SettingsChange) -> bool {
@@ -695,7 +704,9 @@ impl Document {
         self.objects.apply(moved.previous);
     }
 
-    fn move_settings(&mut self, moved: &MovedCells<'_>) -> Vec<(SheetId, SettingsChange)> {
+    /// The settings follow their rows and columns. Returns what an undo has to change
+    /// after it has moved the cells back.
+    pub fn move_settings(&mut self, moved: &MovedCells<'_>) -> Vec<(SheetId, SettingsChange)> {
         let (sheet_id, undo) = if let Some((sheet_id, shift)) = moved.shift_on_sheet() {
             let undo = self.with_settings_of(sheet_id, |settings| settings.shift(shift));
             (sheet_id, undo)

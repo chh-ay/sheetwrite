@@ -191,8 +191,8 @@ impl CellStore {
         store.tabs = Tabs::read_transfer(&mut input)?;
         store.read_objects(&input.text()?)?;
         for _ in 0..input.count()? {
-            if !store.objects.read_columns(&input.text()?, &input.text()?) {
-                return Err("invalid transferred columns".into());
+            if !store.objects.read_settings(&input.text()?, &input.text()?) {
+                return Err("invalid transferred settings".into());
             }
         }
         store.read_all_tables();
@@ -330,7 +330,7 @@ impl CellStore {
         }
         tabs.write_transfer(&mut out);
         out.text(&objects.as_transfer());
-        let settings = objects.columns_as_transfer();
+        let settings = objects.settings_as_transfer();
         out.usize(settings.len());
         for (sheet_id, own) in settings {
             out.text(sheet_id);

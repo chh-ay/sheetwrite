@@ -121,7 +121,7 @@ pub(super) fn everything(store: &CellStore) -> Vec<String> {
 /// Without the random number, which every edit changes.
 fn repeatable(store: &CellStore) -> Vec<String> {
     let mut cells = everything(store);
-    cells.push(format!("{:?}", store.objects.columns_as_transfer()));
+    cells.push(format!("{:?}", store.objects.settings_as_transfer()));
     for cell in &mut cells {
         if let Some(formula) = cell.find("=RAND()") {
             cell.truncate(formula);
