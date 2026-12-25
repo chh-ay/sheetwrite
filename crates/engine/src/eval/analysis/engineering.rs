@@ -1,6 +1,3 @@
-//! Engineering functions for number bases, bits, steps and the error
-//! function: `BIN2DEC`, `BITAND`, `DELTA`, `ERF` and their relatives.
-
 use std::borrow::Cow;
 
 use super::super::functions::{require_arity, FuncAccumulator};
@@ -41,9 +38,7 @@ family_functions! {
     OCT2HEX,
 }
 
-/// The arguments of `function` that take one value: every argument. Every
-/// function but the BIT ones came from the Analysis ToolPak, so a range
-/// there is refused.
+/// Every function but the BIT ones came from the Analysis ToolPak, so a range there is refused.
 pub(super) const fn value_args(function: Function) -> ValueArgs {
     match function {
         Function::BITAND
@@ -72,18 +67,14 @@ pub(super) const fn value_args(function: Function) -> ValueArgs {
     }
 }
 
-/// Binary, octal and hexadecimal numbers have at most 10 digits.
 const MAX_DIGITS: usize = 10;
 
-/// 2^48, one above the largest argument of a bit function.
 const BIT_LIMIT: f64 = 281_474_976_710_656.0;
 
-/// The largest shift that `BITLSHIFT` and `BITRSHIFT` accept.
 const MAX_SHIFT: f64 = 53.0;
 
 const HALF: f64 = 0.5;
 
-/// A number base with the bit width of its 10-digit two's complement form.
 #[derive(Clone, Copy)]
 struct Radix {
     base: u32,
@@ -96,7 +87,7 @@ const DECIMAL: Radix = Radix { base: 10, bits: 0 };
 const HEXADECIMAL: Radix = Radix { base: 16, bits: 40 };
 
 impl Radix {
-    /// 2^bits: the offset between a negative value and its two's complement.
+    /// The offset between a negative value and its two's complement.
     const fn modulus(self) -> i64 {
         1_i64 << self.bits
     }
@@ -163,8 +154,7 @@ fn convert_between(
     format_digits(number, target, places_argument(values)?).map(Value::text)
 }
 
-/// The digits of a binary, octal or hexadecimal argument. A number argument
-/// is read as its decimal digits, so `BIN2DEC(101)` reads `101`.
+/// A number argument is read as its decimal digits, so `BIN2DEC(101)` reads `101`.
 fn digits_argument(values: &FuncAccumulator) -> Result<String, FormulaError> {
     match values.arg_value(0).unwrap_or(&Value::Blank) {
         Value::Bool(_) => Err(FormulaError::Value),
@@ -175,7 +165,6 @@ fn digits_argument(values: &FuncAccumulator) -> Result<String, FormulaError> {
     }
 }
 
-/// The decimal argument of `DEC2BIN`, `DEC2OCT` and `DEC2HEX`, truncated.
 fn decimal_argument(values: &FuncAccumulator) -> Result<i64, FormulaError> {
     let number = number_arg(values, 0, None)?.trunc();
 
@@ -186,7 +175,7 @@ fn decimal_argument(values: &FuncAccumulator) -> Result<i64, FormulaError> {
     Ok(number as i64)
 }
 
-/// The optional `places` argument, truncated. Missing means no padding.
+/// A missing argument means no padding.
 fn places_argument(values: &FuncAccumulator) -> Result<Option<usize>, FormulaError> {
     if values.arg_count() < 2 || values.arg_missing(1) {
         return Ok(None);
@@ -201,8 +190,8 @@ fn places_argument(values: &FuncAccumulator) -> Result<Option<usize>, FormulaErr
     Ok(Some(places as usize))
 }
 
-/// Reads up to 10 digits of `radix`. Ten digits with the highest bit set are
-/// a negative number in two's complement. Empty text is zero.
+/// Ten digits with the highest bit set are a negative number in two's complement. Empty text is
+/// zero.
 fn parse_digits(text: &str, radix: Radix) -> Result<i64, FormulaError> {
     if text.len() > MAX_DIGITS {
         return Err(FormulaError::Num);
@@ -222,8 +211,7 @@ fn parse_digits(text: &str, radix: Radix) -> Result<i64, FormulaError> {
     Ok(number)
 }
 
-/// Writes `number` in `radix`. A negative number is written as its 10-digit
-/// two's complement and ignores `places`.
+/// A negative number is written as its 10-digit two's complement and ignores `places`.
 fn format_digits(number: i64, radix: Radix, places: Option<usize>) -> Result<String, FormulaError> {
     if number < radix.minimum() || number > radix.maximum() {
         return Err(FormulaError::Num);
@@ -242,7 +230,6 @@ fn format_digits(number: i64, radix: Radix, places: Option<usize>) -> Result<Str
     }
 }
 
-/// The uppercase digits of a non-negative number.
 fn digits(mut number: i64, base: u32) -> String {
     let mut reversed = Vec::with_capacity(MAX_DIGITS);
 
@@ -260,8 +247,7 @@ fn digits(mut number: i64, base: u32) -> String {
     reversed.iter().rev().collect()
 }
 
-/// An argument of a bit function: an integer from 0 to 2^48 - 1. Any other
-/// number is `#NUM!`.
+/// Any number but an integer from 0 to 2^48 - 1 is `#NUM!`.
 fn bit_argument(values: &FuncAccumulator, index: usize) -> Result<u64, FormulaError> {
     let number = number_arg(values, index, None)?;
 
@@ -272,7 +258,6 @@ fn bit_argument(values: &FuncAccumulator, index: usize) -> Result<u64, FormulaEr
     Ok(number as u64)
 }
 
-/// `BITAND`, `BITOR` and `BITXOR`.
 fn bitwise(function: Function, values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 2, 2)?;
     let left = bit_argument(values, 0)?;
@@ -289,7 +274,7 @@ fn bitwise(function: Function, values: &FuncAccumulator) -> FormulaResult<f64> {
     Ok(result as f64)
 }
 
-/// `BITLSHIFT` and `BITRSHIFT`. A negative shift moves the other way.
+/// A negative shift moves the other way.
 fn bit_shift(is_left: bool, values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 2, 2)?;
     let number = bit_argument(values, 0)? as f64;
@@ -313,8 +298,6 @@ fn bit_shift(is_left: bool, values: &FuncAccumulator) -> FormulaResult<f64> {
     Ok(result)
 }
 
-/// `DELTA(number1, [number2])` and `GESTEP(number, [step])`: 1 when the test
-/// holds, else 0. The second number is 0 when it is omitted.
 fn compare_step(values: &FuncAccumulator, test: impl Fn(f64, f64) -> bool) -> FormulaResult<f64> {
     require_arity(values, 1, 2)?;
     let number = number_arg(values, 0, None)?;
@@ -329,8 +312,6 @@ fn single_number(values: &FuncAccumulator) -> FormulaResult<f64> {
     number_arg(values, 0, None)
 }
 
-/// `ERF(lower_limit, [upper_limit])`: erf(lower) alone, or the integral
-/// between the limits.
 fn error_function_between(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 1, 2)?;
     let lower = number_arg(values, 0, None)?;

@@ -2536,7 +2536,7 @@ impl PivotCache {
             let sum_of = |&sum: &u32| self.partials[base + sum as usize].result(Aggregation::Sum);
             return parsed
                 .formula
-                .evaluate(&|operand| parsed.sums.get(operand).map_or(Value::Blank, &sum_of));
+                .evaluate(&|operand| parsed.sums.get(operand).map_or(Value::Blank, sum_of));
         }
         match self.aggregated.get(slot) {
             Some(&Some(aggregated)) => {

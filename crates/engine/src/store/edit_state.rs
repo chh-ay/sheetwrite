@@ -1,7 +1,6 @@
 use crate::cells::{NEEDS_NO_ROOM, TAKEN_BACK};
 use crate::transfer::{Reader, TransferResult, Writer};
 
-/// How a write changes its cell, and what recalculates after it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum WriteMode {
     /// What a file or a data source holds. The whole sheet recalculates.
@@ -116,7 +115,7 @@ impl EditState {
         self.running = Running::PeerEdit { depth: 1 };
     }
 
-    /// Ends the innermost load. Returns how it wrote, or `None` when none is open.
+    /// Returns how the load wrote, or `None` when none is open.
     pub(super) const fn end_load(&mut self) -> Option<WriteMode> {
         let ended = self.load_mode();
         self.running = match self.running {
@@ -189,7 +188,6 @@ impl EditState {
         })
     }
 
-    /// Only an idle store is transferred, so nothing runs.
     pub(super) fn write_transfer(&self, out: &mut Writer) {
         out.u64(self.last_revision);
     }

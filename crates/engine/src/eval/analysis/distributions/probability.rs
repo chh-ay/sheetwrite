@@ -75,8 +75,6 @@ fn deviance(count: f64, expected: f64, difference: f64) -> f64 {
     }
 }
 
-/// The probability of `successes` and `failures` in as many trials, where one
-/// has the probability `success` and the other `failure`, 1 less it.
 fn binomial_mass(successes: f64, failures: f64, success: f64, failure: f64) -> f64 {
     let trials = successes + failures;
     if successes == 0.0 {
@@ -102,7 +100,6 @@ fn binomial_mass(successes: f64, failures: f64, success: f64, failure: f64) -> f
     exponent.exp() * (trials / (std::f64::consts::TAU * successes * failures)).sqrt()
 }
 
-/// `probability` to the power `count`; `other` is 1 less it.
 fn repeated(probability: f64, other: f64, count: f64) -> f64 {
     if other < 0.5 {
         (count * (-other).ln_1p()).exp()
@@ -111,9 +108,7 @@ fn repeated(probability: f64, other: f64, count: f64) -> f64 {
     }
 }
 
-/// A sample from a population of which some are successes. All are whole
-/// numbers, and neither the sample nor the successes are more than the
-/// population.
+/// All are whole numbers, and neither the sample nor the successes are more than the population.
 #[derive(Clone, Copy)]
 pub(in crate::eval::analysis) struct Hypergeometric {
     pub(in crate::eval::analysis) sample: f64,
@@ -130,7 +125,6 @@ impl Hypergeometric {
         self.sample.min(self.successes)
     }
 
-    /// The probability of `count` successes in the sample.
     pub(in crate::eval::analysis) fn mass(self, count: f64) -> f64 {
         if count < self.least() || count > self.most() {
             return 0.0;
@@ -150,7 +144,6 @@ impl Hypergeometric {
             / binomial_mass(sample, population - sample, share, rest)
     }
 
-    /// The probability of at most `count` successes in the sample.
     pub(in crate::eval::analysis) fn at_most(self, count: f64) -> f64 {
         if count < self.least() {
             return 0.0;
@@ -169,10 +162,8 @@ impl Hypergeometric {
         }
     }
 
-    /// The sum of the masses from `count` away from the likeliest one, until
-    /// they no longer change it. The masses fall like a normal distribution's,
-    /// so that is after some ten standard deviations: at most 120,000 masses
-    /// for the largest population, 2^31.
+    /// Sums the masses from `count` away from the likeliest one, until they no longer change it:
+    /// after some ten standard deviations, at most 120,000 masses for the largest population, 2^31.
     fn tail(self, count: f64, direction: f64) -> f64 {
         let Self {
             sample,

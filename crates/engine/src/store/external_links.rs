@@ -1,8 +1,5 @@
-//! The cached values of linked workbooks. Each sheet of a link is a store
-//! sheet that is not a tab: formulas read it through `[Book.xlsx]Sheet`
-//! references, with the same cell storage, range reads and dependency
-//! tracking as local sheets, but SHEETS, 3-D spans and the tab order do not
-//! see it.
+//! Each sheet of a linked workbook is a store sheet that is not a tab: formulas read it as they
+//! read local sheets, but SHEETS, 3-D spans and the tab order do not see it.
 
 use super::names::NameScope;
 use super::CellStore;
@@ -45,8 +42,8 @@ impl CellStore {
 }
 
 impl CellStore {
-    /// Point every formula reference to the linked sheet `key` at `handle`,
-    /// or back to an unresolved reference, and recalculate those formulas.
+    /// Points the references back to an unresolved one without `handle`, and recalculates those
+    /// formulas.
     fn relink_external_sheet(&mut self, key: &str, handle: Option<SheetHandle>) {
         let mut affected = Vec::new();
         for (formula_sheet, data) in SheetHandle::enumerate(self.sheets.iter_mut()) {

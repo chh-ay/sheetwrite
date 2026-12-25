@@ -1,6 +1,3 @@
-//! ROW and COLUMN: the number of a cell's row or column, or the list of them
-//! for a reference to several cells.
-
 use crate::calc::Ast;
 use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
@@ -13,7 +10,6 @@ use super::place::{current_formula_origin, placed_cell};
 use super::shape::{Extent, SizeBound};
 use super::{EvalAt, EvalPass};
 
-/// The rows, or the columns, that one call lists.
 #[derive(Clone, Copy)]
 struct Span {
     is_row: bool,
@@ -43,8 +39,7 @@ impl Span {
 }
 
 impl CellStore {
-    /// ROW or COLUMN([reference]) as one value: the 1-based row or column of
-    /// the reference's first cell, or of the formula's own cell.
+    /// The 1-based row or column of the reference's first cell, or of the formula's own cell.
     pub(super) fn eval_coordinate(
         &self,
         is_row: bool,
@@ -66,9 +61,8 @@ impl CellStore {
         Ok(Value::number(f64::from(coordinate) + 1.0))
     }
 
-    /// ROW or COLUMN of a reference to several cells: a column with the number
-    /// of each row, or a row with the number of each column. Out of line, so
-    /// the evaluator it is called from needs no more stack.
+    /// A column with the number of each row, or a row with the number of each column. Out of line,
+    /// so the evaluator it is called from needs no more stack.
     #[inline(never)]
     pub(super) fn coordinate_matrix(
         &self,
@@ -97,7 +91,6 @@ impl CellStore {
         Ok(EvalMatrix::new(rows, columns, numbers.collect()))
     }
 
-    /// The extent of [`Self::coordinate_matrix`] when the reference is written.
     pub(super) fn coordinates_bound(
         &self,
         is_row: bool,
@@ -110,7 +103,6 @@ impl CellStore {
         })
     }
 
-    /// The one area whose position ROW or COLUMN gives.
     #[inline]
     fn position_range(
         &self,
@@ -123,7 +115,6 @@ impl CellStore {
             .map_or_else(|| self.returned_range(argument, at, pass), Ok)
     }
 
-    /// [`Self::position_range`] of an argument that isn't a written reference.
     #[inline(never)]
     fn returned_range(
         &self,

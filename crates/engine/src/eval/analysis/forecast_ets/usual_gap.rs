@@ -56,7 +56,6 @@ pub(super) fn usual_gap(gaps: &[f64]) -> FormulaResult<f64> {
 struct Bins {
     shortest: f64,
     width: f64,
-    /// How many gaps come before each bin, and in the end how many there are.
     before: Vec<usize>,
 }
 
@@ -98,7 +97,6 @@ impl Bins {
         self.before[bin + 1] - self.before[bin]
     }
 
-    /// How many gaps are in bins near `bin`, itself included.
     fn near(&self, bin: usize) -> usize {
         let bins_away = NEAR_SHARE * self.gap(bin) / self.width * NEAR_ROUNDING;
         let reach = whole(bins_away).unwrap_or(self.len());
@@ -147,7 +145,6 @@ fn most_common(gaps: &[f64]) -> f64 {
     best.first().copied().unwrap_or(f64::NAN)
 }
 
-/// `gaps` with the shortest first.
 pub(super) fn shortest_first(gaps: &[f64]) -> Vec<f64> {
     let order = sorted_positions(gaps.len(), &mut |left, right| {
         gaps[left].total_cmp(&gaps[right])

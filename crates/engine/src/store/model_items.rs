@@ -1,10 +1,8 @@
-//! The item combinations a model pivot lists, as Excel's pivot table over
-//! its data model lists them (#1446): every item of an axis field's table,
-//! the blank item of a table that some key fails to match, and across
-//! tables every combination. Each combination becomes a source row after
-//! the base rows, so the pivot cache groups it like an item the base rows
-//! reach; the layout then leaves out the items whose every measure is
-//! BLANK (see `model_layout`).
+//! As Excel's pivot table over its data model, a model pivot lists every item of an axis field's
+//! table, the blank item of a table that some key fails to match, and across tables every
+//! combination. Each combination becomes a source row after the base rows, so the pivot cache
+//! groups it like an item the base rows reach; the layout then leaves out the items whose every
+//! measure is BLANK (see `model_layout`).
 
 use rustc_hash::FxHashSet;
 
@@ -16,13 +14,10 @@ use crate::eval::analysis::grouping::{key_part, KeyPart};
 use crate::pivot::PivotDefinition;
 use crate::types::Value;
 
-/// Past this many combinations, the pivot lists only the items its base rows
-/// reach: each combination is a source row whose measures every update
-/// evaluates.
+/// Past this limit, the pivot lists only the items its base rows reach: each combination is a
+/// source row whose measures every update evaluates.
 const MAX_ITEM_COMBINATIONS: usize = 1 << 15;
 
-/// A model field as the item search reads it: its column, its table and
-/// that table's data rows.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct ItemField<'a> {
     pub(super) column: &'a FieldColumn,
@@ -30,17 +25,14 @@ pub(super) struct ItemField<'a> {
     pub(super) rows: u32,
 }
 
-/// A relationship whose many-side rows the model source has already mapped
-/// to one-side rows or markers, so the search reads its markers instead of
-/// mapping the keys again.
+/// The model source has already mapped its many-side rows, so the search reads the markers instead
+/// of mapping the keys again.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct MappedRelationship<'a> {
     pub(super) relationship: &'a Relationship,
     pub(super) rows: &'a [u32],
 }
 
-/// What the item search reads: the store, the base table, the model fields
-/// and the relationships already mapped.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct ItemSource<'a> {
     pub(super) store: &'a CellStore,
@@ -49,14 +41,12 @@ pub(super) struct ItemSource<'a> {
     pub(super) mapped: &'a [MappedRelationship<'a>],
 }
 
-/// The combinations of a model pivot's items, one source row each.
 #[derive(Debug, Default)]
 pub(super) struct ModelItems {
-    /// For each model field, its position in a combination; `None` for a
-    /// field off the axes and the report filters, which reads BLANK.
+    /// A field off the axes and the report filters has none and reads BLANK.
     positions: Vec<Option<usize>>,
     width: usize,
-    /// The combinations, row-major, `width` values each.
+    /// Row-major, with `width` values each.
     values: Vec<Value>,
 }
 
@@ -76,21 +66,16 @@ impl ModelItems {
     }
 }
 
-/// The fields of one table that the axes or the report filters read, and
-/// the distinct value tuples of its rows at them.
 struct TableItems<'a> {
     table: &'a str,
-    /// Model field indices.
     fields: Vec<usize>,
-    /// Distinct tuples, row-major, `fields.len()` values each.
+    /// Row-major, with `fields.len()` values each.
     tuples: Vec<Value>,
 }
 
-/// The item combinations of a pivot over `source`; `None` when the base
-/// rows already reach every item Excel lists, or past
-/// [`MAX_ITEM_COMBINATIONS`]. Only a pivot whose every value is a measure
-/// lists items its rows do not reach: an aggregate of a column is BLANK
-/// without rows.
+/// Returns `None` when the base rows already reach every item Excel lists, or past
+/// [`MAX_ITEM_COMBINATIONS`]. Only a pivot whose every value is a measure lists items its rows do
+/// not reach: an aggregate of a column is BLANK without rows.
 pub(super) fn model_items(
     source: &ItemSource<'_>,
     definition: &PivotDefinition,
@@ -145,11 +130,9 @@ pub(super) fn model_items(
     Some(cross_join(&tables, source.fields.len(), combinations))
 }
 
-/// The distinct tuples of `table`'s rows at `columns` (model field
-/// indices) that pass the report filters on them, and the all-blank tuple
-/// of the table's blank row when it has one. A tuple holding an error is
-/// left out: its row is a key error, which the cache reports. A table with
-/// only report filters keeps one passing tuple, which every combination
+/// Returns the tuples that pass the report filters, and the all-blank tuple of the table's blank
+/// row when it has one. A tuple holding an error is left out: its row is a key error, which the
+/// cache reports. A table with only report filters keeps one passing tuple, which every combination
 /// shares; `None` when none passes.
 fn table_tuples(
     source: &ItemSource<'_>,
@@ -192,15 +175,13 @@ fn table_tuples(
     (!tuples.is_empty()).then_some(tuples)
 }
 
-/// Field `field` of data row `row`, or BLANK for the blank row (`None`).
 fn cell_value(source: &ItemSource<'_>, field: usize, row: Option<u32>) -> Value {
     row.map_or(Value::Blank, |found| {
         source.fields[field].column.value(source.store, found)
     })
 }
 
-/// Fills `keys` with the group keys of `row` at `columns`; `false` when one
-/// holds an error, which no item lists.
+/// Returns `false` when a key holds an error, which no item lists.
 fn row_keys(
     source: &ItemSource<'_>,
     columns: &[usize],
@@ -217,8 +198,6 @@ fn row_keys(
     true
 }
 
-/// Every combination of one tuple per table, the first table's tuples
-/// varying slowest.
 fn cross_join(tables: &[TableItems<'_>], field_count: usize, combinations: usize) -> ModelItems {
     let mut positions = vec![None; field_count];
     let mut width = 0;
@@ -248,10 +227,8 @@ fn cross_join(tables: &[TableItems<'_>], field_count: usize, combinations: usize
     }
 }
 
-/// Whether a key of a relationship into `table`, active or not, matches
-/// no row of it, so `table` has the blank row that DAX relates such keys
-/// to and Excel lists as "(blank)". A relationship the model source has
-/// mapped is read from its map; any other is mapped here.
+/// Whether a key of a relationship into `table`, active or not, matches no row of it: DAX relates
+/// such keys to a blank row, which Excel lists as "(blank)".
 fn has_blank_row(source: &ItemSource<'_>, table: &str) -> bool {
     let unmatched = |rows: &[u32]| {
         rows.iter()

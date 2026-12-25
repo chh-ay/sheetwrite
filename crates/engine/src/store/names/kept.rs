@@ -1,5 +1,3 @@
-//! The definitions of all names, kept while an edit may be taken back.
-
 use super::{Links, NameTable, ScopedDefinition};
 
 /// Of each name, in the order of their ids, which stay for the store's life.
@@ -11,7 +9,6 @@ struct KeptName {
 }
 
 impl NameTable {
-    /// All of each name, for tests.
     #[cfg(test)]
     pub(in crate::store) fn described(&self) -> Vec<String> {
         let entries = self.entries().iter();
@@ -38,8 +35,8 @@ impl NameTable {
         KeptNames(names.collect())
     }
 
-    /// The names stand for what they stood for at [`Self::kept`]. The formulas that use
-    /// them come back by themselves. A name that was met since stays without a meaning.
+    /// The names stand for what they did at [`Self::kept`]. The formulas that use them come back by
+    /// themselves. A name that was met since stays without a meaning.
     pub(in crate::store) fn restore(&mut self, kept: KeptNames) {
         let mut names = kept.0.into_iter();
         for entry in self.settled().entries_mut() {

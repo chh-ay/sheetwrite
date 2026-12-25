@@ -1,8 +1,5 @@
-//! Excel 2007 statistical names that later Excel versions keep for
-//! compatibility, such as `STDEV`, `NORMDIST` and `TDIST`.
-//!
-//! A name whose contract is the same as its newer function evaluates with
-//! that function. The other names keep their own argument order or tail.
+//! Excel 2007 statistical names that later versions keep, such as `STDEV`, `NORMDIST` and `TDIST`.
+//! A name whose contract is the same as its newer function evaluates with that function.
 
 use super::super::almost_whole::almost_whole;
 use super::super::functions::ensure;
@@ -48,8 +45,8 @@ family_functions! {
     WEIBULL,
 }
 
-/// The arguments of `function` that take one value: every argument of the
-/// distributions, none of the functions over number lists.
+/// Every argument of the distributions takes one value, none of those of the functions over number
+/// lists.
 pub(super) const fn value_args(function: Function) -> ValueArgs {
     match function {
         Function::COVAR
@@ -85,8 +82,7 @@ pub(super) const fn value_args(function: Function) -> ValueArgs {
     }
 }
 
-/// Functions whose arguments are number lists. See
-/// [`super::Family::reference_cells`] for what this changes.
+/// See [`super::Family::reference_cells`] for what this changes.
 pub(crate) const fn reads_cells_as_references(function: Function) -> bool {
     matches!(
         function,
@@ -97,9 +93,6 @@ pub(crate) const fn reads_cells_as_references(function: Function) -> bool {
 const ONE_TAIL: f64 = 1.0;
 const TWO_TAILS: f64 = 2.0;
 
-/// A name with the contract of a default-engine function evaluates with it,
-/// and one with the arguments, errors and result of a newer distribution
-/// evaluates with that. The others keep their own rules.
 pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResult {
     use distributions::Function as Newer;
 
@@ -149,7 +142,6 @@ pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResu
     })
 }
 
-/// `BETADIST(x, alpha, beta, [A], [B])`: always the cumulative probability.
 fn beta_cumulative(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 3, 5)?;
     let point = number_arg(values, 0, None)?;
@@ -164,7 +156,6 @@ fn beta_cumulative(values: &FuncAccumulator) -> FormulaResult<f64> {
     beta_probability((point - lower) / (upper - lower), alpha, beta)
 }
 
-/// `LOGNORMDIST(x, mean, standard_dev)`: always the cumulative probability.
 fn lognormal_cumulative(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 3, 3)?;
     let point = number_arg(values, 0, None)?;
@@ -176,8 +167,6 @@ fn lognormal_cumulative(values: &FuncAccumulator) -> FormulaResult<f64> {
     normal_cdf((point.ln() - mean) / deviation)
 }
 
-/// `TDIST(x, deg_freedom, tails)`: the right tail, or both tails, of a
-/// non-negative `x`.
 fn student_tails(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 3, 3)?;
     let point = number_arg(values, 0, None)?;

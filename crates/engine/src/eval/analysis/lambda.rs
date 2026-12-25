@@ -1,18 +1,9 @@
-//! Full-engine lexical functions and bounded array helpers.
-//!
-//! A LAMBDA's parameters are numbered when its formula is entered
-//! ([`resolve_parameters`]): each use becomes an [`Ast::Parameter`] that says
-//! how many LAMBDAs out its declaration is and which parameter it is. A call
-//! binds its argument values in the pass's [`CallFrame`] and evaluates the
-//! LAMBDA's own body; nothing is copied. Each call record links to the call
-//! its LAMBDA was created in, so a nested LAMBDA reads its enclosing
-//! parameters through those links. No LAMBDA outlives that call: a cell
-//! cannot hold one (`#CALC!`), a LET-bound one is called only inside its LET,
-//! and a named one has no enclosing parameters.
-//!
-//! Whether a parameter is an array is a property of the call, so shape
-//! checks read it through [`Shapes`]: the frame while a call runs, and the
-//! arguments' shapes when a call's own shape is decided before it runs.
+//! A LAMBDA's parameters are numbered when its formula is entered ([`resolve_parameters`]). A call
+//! binds its arguments in the pass's [`CallFrame`] and evaluates the LAMBDA's own body; nothing is
+//! copied. Each call record links to the call its LAMBDA was created in, through which a nested
+//! LAMBDA reads its enclosing parameters. No LAMBDA outlives that call: a cell cannot hold one
+//! (`#CALC!`), a LET-bound one is called only inside its LET, and a named one has no enclosing
+//! parameters.
 
 use crate::formula_slots::FormulaResults;
 use crate::sheet_handle::SheetHandle;
@@ -55,8 +46,7 @@ family_functions! {
     SCAN,
 }
 
-/// What a hook of this family evaluates: one of its helper functions, or a
-/// call of a LAMBDA value.
+/// One of the helper functions, or a call of a LAMBDA value.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Invocation {
     Helper(Function),
@@ -70,32 +60,24 @@ impl Invocation {
 }
 
 const PARAMETER_LIMIT: usize = 253;
-/// Shape checks of calls nested inside one another.
 const CALL_DEPTH_LIMIT: usize = 64;
-/// Evaluation levels in all, through the helper and call evaluations nested
-/// inside one another, as a recursive LAMBDA makes them: 226 calls of a
-/// one-parameter recursion. Excel goes 5,460 calls deep; here the host's
-/// stack is the limit, and the bodies that use the most stack per level
-/// measured need 53% of Node's and Chromium's at this many levels.
+/// Evaluation levels through all nested helpers and calls: 226 calls of a one-parameter recursion.
+/// Excel goes 5,460 calls deep; here the host's stack is the limit, and the bodies that use the
+/// most stack per level need 53% of Node's and Chromium's at this many levels.
 const LAMBDA_LEVEL_LIMIT: usize = 2048;
-/// The levels a helper or call evaluation counts for itself, on top of the
-/// level it was reached at: its own frames take about as much stack as four
+/// What a helper or call counts for itself: its own frames take about as much stack as four
 /// expression levels.
 const ENTRY_LEVELS: usize = 4;
-/// The level a call's body starts at: the calls nested inside one another
-/// are bounded by [`LAMBDA_LEVEL_LIMIT`] and the stack, not by the levels of
-/// one expression.
+/// Calls nested inside one another are bounded by [`LAMBDA_LEVEL_LIMIT`] and the stack, not by the
+/// levels of one expression.
 const BODY_DEPTH: usize = 1;
-/// LAMBDA calls under one outermost helper or call.
 const CALL_WORK_LIMIT: usize = 2_000_000;
-/// The call record of no call: a LAMBDA created outside every call.
 const NO_CALL: u32 = u32::MAX;
 
-/// The cells a parameter's value was read from. Excel passes a LAMBDA the
-/// reference itself, so SUBTOTAL or OFFSET of the parameter needs them.
+/// The cells a parameter's value was read from. Excel passes a LAMBDA the reference itself, so
+/// SUBTOTAL or OFFSET of the parameter needs them.
 pub(crate) type Source = Option<CellRange>;
 
-/// What one parameter holds during a call.
 #[derive(Clone)]
 pub(crate) enum Slot {
     /// A value every shape check sees as a scalar.
@@ -109,8 +91,7 @@ pub(crate) enum Slot {
         values: Rc<[Value]>,
         source: Source,
     },
-    /// A LAMBDA and the call record it was created in. The definition is
-    /// shared with the tree that wrote it, so a closure costs one handle.
+    /// The definition is shared with the tree that wrote it, so a closure costs one handle.
     Closure {
         definition: Rc<LambdaDefinition>,
         link: u32,
@@ -146,29 +127,22 @@ struct CallRecord {
     id: CallId,
     base: u32,
     link: u32,
-    /// Where the caller's LET slots start, to return to.
     caller_let_base: usize,
 }
 
-/// The parameter values of the calls in progress in one pass, and the call
-/// budget of the outermost helper.
+/// The parameter values of the calls in progress, and the call budget of the outermost helper.
 #[derive(Default)]
 pub(crate) struct CallFrame {
     calls: Vec<CallRecord>,
     slots: Vec<Slot>,
     last_id: CallId,
-    /// Helper and call evaluations in progress.
     nesting: usize,
-    /// Calls made since the outermost of them began, and what
-    /// [`Self::charge_too_deep`] adds.
+    /// Calls made since the outermost began, and what [`Self::charge_too_deep`] adds.
     work: Cell<usize>,
-    /// `work` when an evaluation was too deep last.
     work_at_too_deep: Cell<usize>,
-    /// The evaluation levels the helper and call evaluations in progress
-    /// were reached at, summed: a call's body starts again at
+    /// The levels at which the evaluations in progress were reached, summed: a body starts again at
     /// [`BODY_DEPTH`], so this is how deep the evaluation is.
     levels: usize,
-    /// The stack's address where the outermost of them began.
     stack_base: usize,
 }
 
@@ -180,8 +154,6 @@ impl CallFrame {
             .map_or(NO_CALL, |top| top as u32)
     }
 
-    /// The slot of parameter `index` declared `depth` LAMBDAs out from the
-    /// call `from`.
     fn slot_from(&self, from: u32, depth: u16, index: u16) -> Option<&Slot> {
         let mut call = *self.calls.get(from as usize)?;
         for _ in 0..depth {
@@ -194,7 +166,6 @@ impl CallFrame {
         self.slot_from(self.top(), depth, index)
     }
 
-    /// Starts a call record over `slots`, which it takes and leaves empty.
     fn push(&mut self, link: u32, caller_let_base: usize, slots: &mut Vec<Slot>) {
         let base = self.slots.len() as u32;
         self.last_id = self.last_id.next();
@@ -207,7 +178,6 @@ impl CallFrame {
         self.slots.append(slots);
     }
 
-    /// Ends the last call and returns where its caller's LET slots start.
     fn pop(&mut self) -> usize {
         let Some(call) = self.calls.pop() else {
             return 0;
@@ -216,7 +186,7 @@ impl CallFrame {
         call.caller_let_base
     }
 
-    /// The call `lambdas` LAMBDAs out from the last one, or no call.
+    /// Returns the call `lambdas` LAMBDAs out from the last one, or no call.
     pub(crate) fn enclosing_call(&self, lambdas: u16) -> CallId {
         let mut call = self.top();
         for _ in 0..lambdas {
@@ -238,9 +208,7 @@ impl CallFrame {
             .is_ok()
     }
 
-    /// Enters a helper or call evaluation reached at evaluation level
-    /// `depth`; the outermost one starts a new work budget. [`Self::exit`]
-    /// takes the same `depth`.
+    /// The outermost evaluation starts a new work budget. [`Self::exit`] takes the same `depth`.
     fn enter(&mut self, depth: usize) -> Result<(), FormulaError> {
         if self.work.get() >= CALL_WORK_LIMIT {
             return Err(FormulaError::Num);
@@ -258,10 +226,8 @@ impl CallFrame {
         Ok(())
     }
 
-    /// Whether a helper or call evaluation is in progress with too little
-    /// stack left to go deeper, on the primary module's stack or, where
-    /// `family_low` says so, on a family's. Such an evaluation is charged as
-    /// [`Self::charge_too_deep`] says.
+    /// Whether too little stack is left to go deeper: the primary module's or, where `family_low`
+    /// says so, a family's. Such an evaluation is charged as [`Self::charge_too_deep`] says.
     #[inline(always)]
     pub(in crate::eval) fn stack_low(&self, family_low: bool) -> bool {
         let low = self.nesting > 0 && (family_low || crate::stack::low(self.stack_base));
@@ -271,12 +237,10 @@ impl CallFrame {
         low
     }
 
-    /// Charges an evaluation that can't go deeper for every level it is down,
-    /// when only a few new calls led there from the last one that couldn't. A
-    /// recursion that never ends and calls itself twice does that again and
-    /// again; this ends it after some thousand calls, not after all that
-    /// [`CALL_WORK_LIMIT`] allows. A helper whose elements each go too deep
-    /// makes all the calls down for each, and pays only for those.
+    /// Charges an evaluation that can't go deeper for every level it is down, when only a few new
+    /// calls led there from the last one that couldn't. This ends an endless recursion that calls
+    /// itself twice after some thousand calls, not after all of [`CALL_WORK_LIMIT`]. A helper whose
+    /// elements each go too deep makes all the calls down for each, and pays only for those.
     #[cold]
     fn charge_too_deep(&self) {
         let work = self.work.get();
@@ -314,27 +278,21 @@ impl CallFrame {
     }
 }
 
-/// What shape checks know about parameters: the frame of the calls in
-/// progress, the argument shapes of calls whose shape is being decided, and
-/// the defined names the checked formula reads.
 #[derive(Clone, Copy)]
 pub(crate) struct Shapes<'a> {
     frame: Option<&'a CallFrame>,
     /// The call record parameters resolve from; [`NO_CALL`] for the top.
     call: u32,
     scope: Option<&'a ShapeScope<'a>>,
-    /// Calls whose shape is being decided, nested.
     nesting: usize,
     names: NameScope<'a>,
 }
 
-/// The argument shapes of one call whose shape is being decided.
 pub(crate) struct ShapeScope<'a> {
     kinds: &'a [Kind<'a>],
     /// Where the called LAMBDA was created.
     outer: Shapes<'a>,
     callee: &'a LambdaDefinition,
-    /// The call whose body holds this call, while its shape is decided.
     caller: Option<&'a Self>,
 }
 
@@ -346,8 +304,6 @@ enum Kind<'a> {
 }
 
 impl<'a> Shapes<'a> {
-    /// No parameters are bound: a formula's own shape, outside every call,
-    /// reading its defined names through `names`.
     pub(crate) const fn top(names: NameScope<'a>) -> Self {
         Self::of(None, names)
     }
@@ -397,9 +353,8 @@ impl<'a> Shapes<'a> {
         })
     }
 
-    /// Whether parameter `index`, declared `depth` LAMBDAs out, is an array.
-    /// A parameter nothing binds is taken as one, so its formula still
-    /// decides its shape when it runs.
+    /// A parameter nothing binds is taken as an array, so its formula still decides its shape when
+    /// it runs.
     pub(crate) fn parameter_is_array(self, depth: u16, index: u16) -> bool {
         !matches!(
             self.kind(depth, index),
@@ -407,7 +362,7 @@ impl<'a> Shapes<'a> {
         )
     }
 
-    /// The LAMBDA `function` calls and the shapes it was created in.
+    /// Returns the shapes that the LAMBDA was created in, too.
     fn callee(self, function: &'a Ast) -> Option<(&'a LambdaDefinition, Self)> {
         if let Ast::Parameter { depth, index, .. } = function {
             match self.kind(*depth, *index)? {
@@ -438,8 +393,6 @@ impl<'a> Shapes<'a> {
     }
 }
 
-/// The LAMBDA `expression` is: one written in place, or one a LET binding or
-/// a defined name holds, read through `names`.
 fn definition<'a>(
     expression: &'a Ast,
     names: NameScope<'a>,
@@ -458,8 +411,7 @@ pub(crate) fn parameter_count(
     definition(expression, names).map(|shared| shared.parameters.len())
 }
 
-/// The cells a parameter use was bound to, when its argument was a
-/// reference; `None` for any other argument or outside a call.
+/// Returns `None` when the argument was not a reference, or outside a call.
 pub(in crate::eval) fn parameter_reference(
     frame: Option<&CallFrame>,
     argument: &Ast,
@@ -484,12 +436,11 @@ pub(crate) fn parameter_value(frame: Option<&CallFrame>, depth: u16, index: u16)
     }
 }
 
-/// Takes one value of an array argument; an error stops the reading.
+/// An error stops the reading.
 pub(in crate::eval) type ReadValue<'a> = dyn FnMut(Value) -> Result<(), FormulaError> + 'a;
 
-/// Calls `read` with each value of an array or one-cell
-/// parameter in row-major order, without copying the array, and returns
-/// its shape. `None` when `argument` is not such a parameter.
+/// Reads the values in row-major order, without copying the array. Returns `None` when `argument`
+/// is not an array or one-cell parameter.
 pub(in crate::eval) fn read_parameter_values(
     frame: Option<&CallFrame>,
     argument: &Ast,
@@ -503,8 +454,7 @@ pub(in crate::eval) fn read_parameter_values(
     Some(read_slot_values(slot, read).map(|()| shape))
 }
 
-/// Calls `read` with each value of an array-like slot in row-major order.
-/// A scalar, missing or closure slot is `#VALUE!`.
+/// Reads the values in row-major order. A scalar, missing or closure slot is `#VALUE!`.
 fn read_slot_values(slot: &Slot, read: &mut ReadValue<'_>) -> Result<(), FormulaError> {
     match slot {
         Slot::OneCell(value, _) => read(value.clone()),
@@ -530,7 +480,6 @@ pub(in crate::eval) fn parameter_matrix(
     Some(EvalMatrix::new(rows, columns, values))
 }
 
-/// The shape of an array or one-cell parameter.
 const fn parameter_slot_shape(slot: &Slot) -> Option<Extent> {
     match slot {
         Slot::OneCell(..) => Some(Extent::CELL),
@@ -586,9 +535,7 @@ pub(crate) fn produces_array(
     }
 }
 
-/// Whether a call's body produces an array with these arguments: each
-/// parameter is an array exactly when its argument is and `one_value` doesn't
-/// say otherwise.
+/// Each parameter is an array exactly when its argument is and `one_value` doesn't say otherwise.
 pub(in crate::eval) fn call_produces_array<'a>(
     arguments: &'a [Ast],
     one_value: &[bool],
@@ -603,10 +550,8 @@ pub(in crate::eval) fn call_produces_array<'a>(
     let Some((callee, created)) = shapes.callee(function) else {
         return false;
     };
-    // A LAMBDA whose shape is being decided further out calls itself here.
-    // Its result has the shape its other paths give, so the call adds
-    // nothing; checking it again would double the work for every call in
-    // the body, at each level, up to the depth limit.
+    // A LAMBDA whose shape is being decided further out calls itself here. The call adds nothing to
+    // the shape of its other paths, and checking it again would double the work at each level.
     let mut deciding = shapes.scope;
     while let Some(scope) = deciding {
         if std::ptr::eq(scope.callee, callee) {
@@ -659,11 +604,9 @@ fn body_produces_array<'a>(
     )
 }
 
-/// The LAMBDA a call runs and the call record it was created in.
 struct Callee {
     definition: Rc<LambdaDefinition>,
     link: u32,
-    /// Where the slots of the LET that wrote the LAMBDA start.
     let_base: usize,
 }
 
@@ -693,12 +636,10 @@ pub(in crate::eval) struct Context<'a, 'p> {
     store: &'a CellStore,
     sheet: SheetHandle,
     pass: &'a mut EvalPass<'p>,
-    /// Depth of the function call; its arguments evaluate one level deeper.
     depth: usize,
 }
 
 impl<'a, 'p> Context<'a, 'p> {
-    /// The store, sheet and pass in which a grouping invokes its function.
     pub(in crate::eval) const fn new(
         store: &'a CellStore,
         sheet: SheetHandle,
@@ -721,9 +662,7 @@ impl<'a, 'p> Context<'a, 'p> {
         Shapes::of(self.pass.results.call_frame(), self.names())
     }
 
-    /// The LAMBDA `expression` is, as [`definition`] finds it; a defined
-    /// name's LAMBDA is placed for the formula's cell first, as its
-    /// evaluation reads it.
+    /// A defined name's LAMBDA is placed for the formula's cell first, as its evaluation reads it.
     fn lambda(&self, expression: &Ast) -> Option<Rc<LambdaDefinition>> {
         let names = self.names();
         let Ast::DefinedName(used, _) = expression else {
@@ -773,9 +712,8 @@ impl<'a, 'p> Context<'a, 'p> {
             .eval_matrix_arg(expression, self.sheet, self.pass, self.depth + 1)
     }
 
-    /// The array a helper walks: a single value is a 1×1 array, as Excel
-    /// reads `MAP(3,LAMBDA(a,a+1))`. A computed error ends the helper; an error
-    /// in a cell is an element.
+    /// A single value is a 1×1 array, as Excel reads `MAP(3,LAMBDA(a,a+1))`. A computed error ends
+    /// the helper; an error in a cell is an element.
     fn source(&mut self, expression: &Ast) -> Result<HelperSource, FormulaError> {
         if matches!(expression, Ast::Missing) {
             return Err(FormulaError::Value);
@@ -810,7 +748,6 @@ impl<'a, 'p> Context<'a, 'p> {
         }
     }
 
-    /// Rows or columns of MAKEARRAY: 1 when left empty.
     fn dimension(&mut self, expression: &Ast) -> Result<usize, FormulaError> {
         if matches!(expression, Ast::Missing) {
             return Ok(1);
@@ -828,8 +765,6 @@ impl<'a, 'p> Context<'a, 'p> {
                 if matches!(self.slot(*depth, *index), Some(Slot::Missing)))
     }
 
-    /// The LAMBDA `function` names: one written in place, one a name or a
-    /// LET binding holds, or one a parameter holds.
     fn callee(&self, function: &Ast) -> Result<Callee, FormulaError> {
         if let Ast::Parameter { depth, index, .. } = function {
             let Some(Slot::Closure {
@@ -853,7 +788,6 @@ impl<'a, 'p> Context<'a, 'p> {
         })
     }
 
-    /// An argument's value as a parameter, evaluated in the caller's call.
     fn bind(&mut self, argument: &Ast) -> Result<Slot, FormulaError> {
         if matches!(argument, Ast::Missing) {
             return Ok(Slot::Missing);
@@ -906,9 +840,8 @@ impl<'a, 'p> Context<'a, 'p> {
         })
     }
 
-    /// Starts a call of `callee` with `slots` bound to its parameters; the
-    /// caller evaluates the body and then calls [`Context::leave_call`].
-    /// `slots` is left empty, so a helper reuses it for its next element.
+    /// The caller evaluates the body and then calls [`Context::leave_call`]. `slots` is left empty,
+    /// so a helper reuses it for its next element.
     fn enter_call(&mut self, callee: &Callee, slots: &mut Vec<Slot>) -> Result<(), FormulaError> {
         // A result preview counts calls, not the nodes each call evaluates.
         if let Err(error) = super::super::preview_limits::work(1) {
@@ -944,9 +877,7 @@ impl<'a, 'p> Context<'a, 'p> {
         }
     }
 
-    /// Starts `LAMBDA(…)(…)`, a named LAMBDA's call or a call of a
-    /// parameter, with the function first: binds its arguments in the
-    /// caller's call and enters the call.
+    /// Binds the arguments in the caller's call, then enters the new one.
     fn enter_arguments(&mut self, arguments: &[Ast]) -> Result<Callee, FormulaError> {
         let (function, supplied) = arguments.split_first().ok_or(FormulaError::Value)?;
         let callee = self.callee(function)?;
@@ -976,7 +907,6 @@ impl<'a, 'p> Context<'a, 'p> {
         matrix
     }
 
-    /// A helper's call of its function with one element's values.
     fn invoke(&mut self, callee: &Callee, slots: &mut Vec<Slot>) -> Result<Value, FormulaError> {
         if !callee.definition.accepts(slots.len()) {
             slots.clear();
@@ -1038,8 +968,8 @@ pub(in crate::eval) fn call_argument(
     result
 }
 
-/// Evaluates a LAMBDA call or helper. A helper gives `#GETTING_DATA` while the
-/// lambda family is not resident; a call runs in the primary module.
+/// A helper gives `#GETTING_DATA` while the lambda family is not resident; a call runs in the
+/// primary module.
 pub(crate) fn evaluate(
     store: &CellStore,
     invocation: Invocation,
@@ -1056,12 +986,9 @@ pub(crate) fn evaluate(
     evaluate_family(store, helper, arguments, at, pass)
 }
 
-/// [`evaluate`]'s call of a LAMBDA value, such as a named LAMBDA's call in
-/// every row. It stays in the primary module, with the binding and call code
-/// it reaches: from the lambda family, each call made nine calls back into the
-/// primary module (the body's and arguments' evaluation, the name lookups and
-/// the slots' allocation), which cost a named LAMBDA's call about 12% more
-/// instructions. The suffix keeps it out of line.
+/// A call stays in the primary module, with the code it reaches: from the lambda family, each call
+/// made nine calls back into the primary module, which cost about 12% more instructions. The suffix
+/// keeps it out of line.
 #[inline(never)]
 fn evaluate_call_family(
     store: &CellStore,
@@ -1083,8 +1010,7 @@ fn evaluate_call_family(
     result.unwrap_or_else(Value::Error)
 }
 
-/// [`evaluate`]'s helpers once the family is resident; the suffix keeps it
-/// out of line.
+/// The suffix keeps it out of line.
 #[inline(never)]
 fn evaluate_family(
     store: &CellStore,
@@ -1125,8 +1051,7 @@ fn evaluate_family(
     result.unwrap_or_else(Value::Error)
 }
 
-/// Evaluates a LAMBDA call as an array; `#GETTING_DATA` while the lambda family
-/// is not resident.
+/// Gives `#GETTING_DATA` while the lambda family is not resident.
 pub(in crate::eval) fn evaluate_matrix(
     store: &CellStore,
     invocation: Invocation,
@@ -1140,8 +1065,7 @@ pub(in crate::eval) fn evaluate_matrix(
     evaluate_matrix_family(store, invocation, arguments, at, pass)
 }
 
-/// [`evaluate_matrix`] once the family is resident; the suffix keeps it out
-/// of line.
+/// The suffix keeps it out of line.
 #[inline(never)]
 fn evaluate_matrix_family(
     store: &CellStore,
@@ -1183,7 +1107,6 @@ fn evaluate_with_context(
     }
 }
 
-/// MAKEARRAY(rows, cols, lambda): the lambda at each 1-based row and column.
 fn make_array(
     context: &mut Context<'_, '_>,
     arguments: &[Ast],
@@ -1306,8 +1229,7 @@ fn line_of(range: CellRange, index: usize, by_row: bool) -> CellRange {
     line
 }
 
-/// BYROW or BYCOL(array, lambda): the lambda over each row, or each column,
-/// as a one-row or one-column array; `#CALC!` without a lambda.
+/// Gives `#CALC!` without a lambda.
 fn by_line(
     context: &mut Context<'_, '_>,
     arguments: &[Ast],
@@ -1350,8 +1272,7 @@ fn by_line(
 }
 
 impl Context<'_, '_> {
-    /// One aggregation's value: an array must hold one cell; a scalar is
-    /// kept, errors included.
+    /// An array must hold one cell; a scalar is kept, errors included.
     fn aggregation_value(&mut self, expression: &Ast) -> Result<Value, FormulaError> {
         if ast_produces_array(expression, self.shapes()) {
             let matrix = self.matrix(expression)?;
@@ -1365,15 +1286,13 @@ impl Context<'_, '_> {
     }
 }
 
-/// Adds the parameters that a call of `definition` left out.
 fn add_left_out(slots: &mut Vec<Slot>, definition: &LambdaDefinition) {
     while slots.len() < definition.parameters.len() {
         slots.push(Slot::Missing);
     }
 }
 
-/// Calls `function`, a LAMBDA, with `slots`, as GROUPBY and PIVOTBY call a
-/// LAMBDA aggregation.
+/// GROUPBY and PIVOTBY call a LAMBDA aggregation through this.
 pub(in crate::eval) fn call_with_slots(
     mut context: Context<'_, '_>,
     function: &Ast,
@@ -1395,8 +1314,8 @@ pub(in crate::eval) fn call_with_slots(
     result
 }
 
-/// Evaluates `expression`, whose parameter uses at depth 0 read `slots`, as
-/// GROUPBY and PIVOTBY call a built-in aggregation with arrays.
+/// GROUPBY and PIVOTBY call a built-in aggregation through this: its parameter uses at depth 0 read
+/// `slots`.
 pub(in crate::eval) fn evaluate_with_slots(
     mut context: Context<'_, '_>,
     expression: &Ast,
@@ -1408,8 +1327,7 @@ pub(in crate::eval) fn evaluate_with_slots(
     result
 }
 
-/// Binds `slots` as the parameters of a call made outside every LAMBDA, for
-/// the measures of a pivot cell; [`unbind_slots`] ends it.
+/// Binds the parameters for the measures of a pivot cell. [`unbind_slots`] ends it.
 pub(crate) fn bind_slots(results: &mut FormulaResults, mut slots: Vec<Slot>) {
     let let_base = results.let_base();
     results.call_frame_mut().push(NO_CALL, let_base, &mut slots);

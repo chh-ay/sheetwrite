@@ -29,9 +29,8 @@ family_functions! {
     XNPV,
 }
 
-/// The arguments of `function` that take one value: every argument, except
-/// the schedules, cash flows and dates, which are ranges or arrays. The
-/// functions that came from the Analysis ToolPak refuse a range there.
+/// Schedules, cash flows and dates are ranges or arrays. The functions that came from the Analysis
+/// ToolPak refuse a range elsewhere.
 pub(super) const fn value_args(function: Function) -> ValueArgs {
     match function {
         Function::FVSCHEDULE | Function::XNPV => ValueArgs::at(&[0]).of_tool_pak(),
@@ -94,8 +93,6 @@ fn calculate(function: Function, arguments: &FuncAccumulator) -> FormulaResult<f
     }
 }
 
-/// ISPMT(rate, period, periods, present): the interest of one period of a
-/// loan with even principal payments.
 fn interest_payment(arguments: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(arguments, 4, 4)?;
     let rate = number_arg(arguments, 0, None)?;
@@ -110,7 +107,6 @@ fn interest_payment(arguments: &FuncAccumulator) -> FormulaResult<f64> {
     Ok(present * (period - periods) * rate / periods)
 }
 
-/// `EFFECT(nominal_rate, periods)` or `NOMINAL(effect_rate, periods)`.
 fn annual_rate(arguments: &FuncAccumulator, is_effect: bool) -> FormulaResult<f64> {
     require_arity(arguments, 2, 2)?;
     let rate = number_arg(arguments, 0, None)?;
@@ -128,7 +124,6 @@ fn annual_rate(arguments: &FuncAccumulator, is_effect: bool) -> FormulaResult<f6
     })
 }
 
-/// RRI(periods, present, future): the rate that grows present into future.
 fn growth_rate(arguments: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(arguments, 3, 3)?;
     let periods = number_arg(arguments, 0, None)?;
@@ -140,8 +135,6 @@ fn growth_rate(arguments: &FuncAccumulator) -> FormulaResult<f64> {
     Ok(((future / present).ln() / periods).exp_m1())
 }
 
-/// PDURATION(rate, present, future): the periods that grow present into
-/// future.
 fn growth_duration(arguments: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(arguments, 3, 3)?;
     let rate = number_arg(arguments, 0, None)?;
@@ -153,7 +146,6 @@ fn growth_duration(arguments: &FuncAccumulator) -> FormulaResult<f64> {
     Ok((future.ln() - present.ln()) / rate.ln_1p())
 }
 
-/// SLN(cost, salvage, life).
 fn straight_line(arguments: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(arguments, 3, 3)?;
     let cost = number_arg(arguments, 0, None)?;
@@ -165,7 +157,6 @@ fn straight_line(arguments: &FuncAccumulator) -> FormulaResult<f64> {
     Ok((cost - salvage) / life)
 }
 
-/// SYD(cost, salvage, life, period).
 fn sum_of_years(arguments: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(arguments, 4, 4)?;
     let cost = number_arg(arguments, 0, None)?;
@@ -210,12 +201,9 @@ fn periods(arguments: &FuncAccumulator) -> FormulaResult<f64> {
     Ok(ratio.ln() / rate.ln_1p())
 }
 
-/// CUMIPMT and CUMPRINC. A start between two payments counts from the later
-/// one, an end from the earlier one, and a loan may run for a fraction of a
-/// period (verified in Excel 16.0.20625).
-///
-/// The principal of the periods `start..=end` is summed in closed form. The
-/// difference of two balances would lose it at a high rate, where the first
+/// A start between two payments counts from the later one, an end from the earlier one, and a loan
+/// may run for a fraction of a period (verified in Excel 16.0.20625). The principal is summed in
+/// closed form: the difference of two balances would lose it at a high rate, where the first
 /// payments repay almost nothing.
 fn cumulative(arguments: &FuncAccumulator, is_interest: bool) -> FormulaResult<f64> {
     require_arity(arguments, 6, 6)?;
@@ -330,7 +318,6 @@ fn depreciation(arguments: &FuncAccumulator, is_fixed: bool) -> FormulaResult<f6
                 0.0
             }
         } else {
-            // A period below 1 is the first one.
             cost * excel_power_of(1.0 - rate, (period - 1.0).max(0.0))
         };
         Ok((previous * rate).min(previous - salvage).max(0.0))
@@ -492,8 +479,7 @@ fn dated_return(arguments: &FuncAccumulator, is_internal: bool) -> FormulaResult
     internal_rate(rate, cash_scale, discount)
 }
 
-/// XIRR's rate from a first guess: Newton's method over `discount`, which gives
-/// the present value at a rate and its derivative.
+/// Newton's method over `discount`, which gives the present value at a rate and its derivative.
 fn internal_rate(
     guess: f64,
     cash_scale: f64,
@@ -524,8 +510,6 @@ fn internal_rate(
     Err(FormulaError::Num)
 }
 
-/// The cash flows of XNPV or XIRR, their dates, and the first date, from
-/// which each flow's years count.
 #[derive(Clone, Copy)]
 struct DatedFlows<'a> {
     cash_flows: &'a [FuncValue],
