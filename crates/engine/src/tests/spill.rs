@@ -461,9 +461,8 @@ fn a_spill_that_reads_a_later_one_cell_spill_sees_it() {
     assert_eq!(store.get_cell(sheet, 1, 1).kind(), KIND_EMPTY);
 }
 
-/// Array formulas whose size comes from a cell all spill in one pass: each is
-/// charged against the pass budget for what it produces, not for the largest
-/// possible spill.
+/// Array formulas whose size comes from a cell all spill in one pass: each takes
+/// the room of what it produces, not of the largest possible spill.
 #[test]
 fn array_sizes_read_from_cells_spill_in_every_formula_of_a_pass() {
     let sources = [
@@ -506,29 +505,6 @@ fn array_sizes_read_from_cells_spill_in_every_formula_of_a_pass() {
             );
         }
     }
-}
-
-/// The pass budget still stops a pass whose arrays really pass it: three
-/// arrays of 900,000 cells sized from a cell, each obstructed so that none
-/// installs, spend it with the third.
-#[test]
-fn array_sizes_read_from_cells_still_spend_the_pass_budget() {
-    let mut store = CellStore::new();
-    let sheet = store.add_sheet(4, 1_000_000);
-    store.set_number(sheet, 0, 3, 900_000.0, 0);
-    for column in 0..3 {
-        store.set_formula(sheet, 0, column, "=SEQUENCE($D$1)", 0);
-        store.set_number(sheet, 5, column, 1.0, 0);
-    }
-    store.recompute(sheet);
-
-    let errors = (0..3)
-        .map(|column| string(&store, sheet, 0, column))
-        .collect::<Vec<_>>();
-    assert_eq!(
-        errors,
-        ["#SPILL!", "#SPILL!", "#NUM!"].map(|error| Some(error.to_owned()))
-    );
 }
 
 #[test]

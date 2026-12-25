@@ -303,7 +303,6 @@ impl CellStore {
 
 impl Waves {
     fn start_wave(&mut self) {
-        self.spill_work = 0;
         self.swing.waves += 1;
         self.swing.spills.extend(self.spills.ids());
         if matches!(self.swing.phase(), Phase::Watched) {
