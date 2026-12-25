@@ -1,7 +1,7 @@
 import type { Theme } from "@sheetwrite/core";
 
 /** The showcases that are one small app over one sheet: one for each framework, and those of a feature. */
-export type StackAppId = "react" | "vue" | "svelte" | "vanilla" | "weather";
+export type StackAppId = "react" | "vue" | "svelte" | "vanilla" | "weather" | "bakery";
 
 /** Starts an app in `host`; the page calls `setTheme` when the reader changes the site's theme. */
 export type MountStackApp = (

@@ -1,12 +1,12 @@
 /* The pictures over the sheets of the framework pages (showcases/stack), drawn from their cells. */
 
 /* ── Vue: who works in each half hour stands on the sheet's columns ─── */
-.sw-stack[data-app="vue"] .sw-stack__app {
+.sw-stack:is([data-app="vue"], [data-app="bakery"]) .sw-stack__app {
   display: flex;
   flex-direction: column;
 }
 
-.sw-stack[data-app="vue"] main {
+.sw-stack:is([data-app="vue"], [data-app="bakery"]) main {
   flex: 0 1 auto;
 }
 
@@ -589,5 +589,167 @@
 
   .weather > p {
     font-size: var(--sw-text-small);
+  }
+}
+
+/* ── Your rows: a bakery's orders, each cake drawn from its row ──────── */
+.bakery {
+  --plate: #c9b49a;
+
+  display: flex;
+  flex: 1 0 auto;
+}
+
+.bakery section {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  padding: var(--sw-space-3) var(--sw-space-4) var(--sw-space-2);
+}
+
+.bakery [data-step="Ordered"] {
+  background: #e4ecff;
+}
+
+.bakery [data-step="Baking"] {
+  background: #ffe6d6;
+}
+
+.bakery [data-step="Ready"] {
+  background: #d9f3e2;
+}
+
+:root[data-theme="dark"] .bakery {
+  --plate: #6d6152;
+}
+
+:root[data-theme="dark"] .bakery [data-step="Ordered"] {
+  background: #1c2338;
+}
+
+:root[data-theme="dark"] .bakery [data-step="Baking"] {
+  background: #3a2318;
+}
+
+:root[data-theme="dark"] .bakery [data-step="Ready"] {
+  background: #173024;
+}
+
+.bakery [data-target] {
+  outline: 3px dashed var(--sw-accent);
+  outline-offset: -6px;
+}
+
+.bakery h2 {
+  margin: 0;
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-bold) var(--sw-text-h3) / var(--sw-leading-heading) var(--sw-font-display);
+}
+
+.bakery h2 span {
+  color: var(--sw-fg-muted);
+}
+
+.bakery section > div {
+  display: flex;
+  flex: 1;
+  justify-content: space-between;
+  gap: var(--sw-space-1);
+  min-height: 10.5rem;
+}
+
+.bakery button {
+  display: grid;
+  flex: 1 1 0;
+  grid-template-rows: minmax(0, 1fr) auto auto;
+  justify-items: center;
+  min-width: 0;
+  max-width: 13rem;
+  padding: var(--sw-space-1);
+  border: 0;
+  background: none;
+  color: var(--sw-fg);
+  font: var(--sw-weight-medium) var(--sw-text-small) / var(--sw-leading-ui) var(--font-sans);
+  text-align: center;
+  cursor: grab;
+  /* A finger that moves up or down still scrolls the page. */
+  touch-action: pan-y;
+  user-select: none;
+}
+
+.bakery button svg {
+  width: 100%;
+  height: 100%;
+}
+
+.bakery button b {
+  color: var(--sw-fg-strong);
+}
+
+.bakery button[aria-pressed="true"] {
+  outline: 3px solid var(--sw-accent);
+  outline-offset: -3px;
+}
+
+.bakery button:focus-visible {
+  outline: var(--sw-focus-width) solid var(--sw-focus-color);
+  outline-offset: calc(-1 * var(--sw-focus-width));
+}
+
+.bakery button[data-pulled] {
+  z-index: 3;
+  outline: 0;
+  pointer-events: none;
+  cursor: grabbing;
+}
+
+.cake__plate {
+  fill: var(--plate);
+}
+
+/* A very large window: the cakes stand in two rows, and are larger. */
+@media (min-width: 120rem) and (min-height: 70rem) {
+  .bakery section {
+    flex-grow: 1 !important;
+  }
+
+  .bakery section > div {
+    flex-wrap: wrap;
+    justify-content: start;
+  }
+
+  .bakery button {
+    flex: 1 0 30%;
+    max-width: 33%;
+  }
+}
+
+/* A phone: the three steps stay side by side, two cakes in a row. */
+@media (max-width: 44rem) {
+  .bakery section {
+    flex-grow: 1 !important;
+    padding: var(--sw-space-2) 2px;
+  }
+
+  .bakery h2 {
+    padding-inline: var(--sw-space-1);
+    font-size: var(--sw-text-small);
+  }
+
+  .bakery section > div {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: start;
+    gap: 0;
+  }
+
+  .bakery button {
+    padding: 2px;
+    font-size: 0.75rem;
+  }
+
+  .bakery button svg {
+    height: auto;
   }
 }

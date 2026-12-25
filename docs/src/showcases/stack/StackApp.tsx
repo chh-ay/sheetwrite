@@ -13,6 +13,7 @@ const MOUNTS: Readonly<Record<StackAppId, () => Promise<{ mount: MountStackApp }
   svelte: () => import("./svelte/mount.svelte.js"),
   vanilla: () => import("./vanilla/mount.js"),
   weather: () => import("./weather/mount.js"),
+  bakery: () => import("./bakery/mount.js"),
 };
 
 const PHONE = "(max-width: 43.999rem)";
