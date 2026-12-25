@@ -205,6 +205,11 @@ impl DistinctElements {
         self.listed.index_of(&self.spell(write))
     }
 
+    /// Adds an element whose place no equal element gets.
+    pub(crate) fn add_apart(&mut self, write: impl FnOnce(OpenTag<'_>)) {
+        self.listed.add_apart(&self.spell(write));
+    }
+
     pub(crate) fn find(&self, write: impl FnOnce(OpenTag<'_>)) -> Option<u32> {
         self.listed.find(&self.spell(write))
     }

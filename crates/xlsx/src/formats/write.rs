@@ -13,7 +13,8 @@ use crate::xml::writer::{DistinctElements, Element, OpenTag, XmlValue};
 /// The ids below are Excel's own formats.
 const FIRST_OWN_NUMBER_FORMAT: u32 = 164;
 /// Excel takes the first two fills for these, whatever a file says.
-const FIRST_FILLS: [&str; 2] = ["none", "gray125"];
+const NO_FILL: &str = "none";
+const RESERVED_FILL: &str = "gray125";
 
 /// Excel takes the currency of these from the computer when a file has only the number.
 const LOCAL_AMOUNTS: [u8; 8] = [5, 6, 7, 8, 41, 42, 43, 44];
@@ -67,9 +68,8 @@ impl NewFormats {
     #[must_use]
     pub fn new(usual: Style) -> Self {
         let mut fills = DistinctElements::new("fill");
-        for pattern in FIRST_FILLS {
-            fills.place_of(|fill| write_plain_pattern(fill, pattern));
-        }
+        fills.place_of(|fill| write_plain_pattern(fill, NO_FILL));
+        fills.add_apart(|fill| write_plain_pattern(fill, RESERVED_FILL));
 
         let mut whole = usual.as_whole_format();
         let font = &mut whole.font;
@@ -369,7 +369,7 @@ fn write_color(tag: OpenTag<'_>, color: Color) {
 
 fn write_fill(tag: OpenTag<'_>, fill: Option<&Fill>, used_by: Use) {
     match fill {
-        None | Some(Fill::None) => write_plain_pattern(tag, FIRST_FILLS[0]),
+        None | Some(Fill::None) => write_plain_pattern(tag, NO_FILL),
         Some(Fill::Solid(color)) => {
             let mut element = tag.content();
             let pattern = element.child("patternFill");
@@ -392,7 +392,7 @@ fn write_plain_pattern(fill: OpenTag<'_>, word: &str) {
 
 fn write_pattern(tag: OpenTag<'_>, fill: &PatternFill, used_by: Use) {
     // A change without a pattern keeps that of the cell.
-    let unset = (used_by == Use::Cell).then_some(FIRST_FILLS[0]);
+    let unset = (used_by == Use::Cell).then_some(NO_FILL);
     let word = fill.pattern().map(FileWord::word).or(unset);
     let mut element = tag.content();
     let pattern = element.child("patternFill");

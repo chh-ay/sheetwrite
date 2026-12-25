@@ -34,10 +34,17 @@ impl DistinctTexts {
     }
 
     fn add(&mut self, text: &str) -> u32 {
+        let index = self.add_apart(text);
+        self.earlier[usize_from_u32(index)] = self.places.insert(hash_of(text), index);
+        index
+    }
+
+    /// Adds a text whose place no equal text gets.
+    pub(crate) fn add_apart(&mut self, text: &str) -> u32 {
         let index = u32_from_usize(self.ends.len());
         self.text.push_str(text);
         self.ends.push(self.text.len());
-        self.earlier.push(self.places.insert(hash_of(text), index));
+        self.earlier.push(None);
         index
     }
 

@@ -405,6 +405,18 @@ fn equal_parts_are_written_once() {
     assert!(xml.contains("<cellXfs count=\"2\">"));
 }
 
+/// A reader may take the first two fills of a file for no fill.
+#[test]
+fn a_cells_own_gray_is_not_the_reserved_fill() {
+    let gray = PatternFill::new(Some(Pattern::Gray125), None, None).unwrap();
+    let mut formats = NewFormats::default();
+    let place = formats.place_of(with_fill(Fill::Pattern(gray)));
+
+    let xml = part(&write_formats(formats, place).unwrap(), "xl/styles.xml");
+    assert!(xml.contains("<fills count=\"3\">"));
+    assert!(inside(&xml, "cellXfs").contains("fillId=\"2\""));
+}
+
 /// Excel opens no such workbook.
 #[test]
 fn a_format_that_is_not_in_the_list_is_refused() {
