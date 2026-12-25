@@ -14,6 +14,11 @@ function framework_tabs(page: Page): Locator {
   return page.getByRole("tablist", { name: "Framework" }).first().getByRole("tab");
 }
 
+async function choose_manager(install: Locator, name: string): Promise<void> {
+  await install.getByRole("combobox", { name: "Package manager" }).click();
+  await install.getByRole("option", { name, exact: true }).click();
+}
+
 test("framework tabs keep one tab stop, follow the keys, and synchronize and persist across guides", async ({
   page,
 }) => {
@@ -128,7 +133,7 @@ test("with storage blocked, a malformed fragment and forced colors, preference c
   await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
   // Each framework tab holds its own install command; use the visible one.
   const install = page.locator(".sw-install:visible").first();
-  await install.getByLabel("Package manager").selectOption("pnpm");
+  await choose_manager(install, "pnpm");
   await expect(install).toContainText("pnpm add");
 
   const theme = await page.evaluate(() => document.documentElement.dataset.theme);
@@ -146,38 +151,22 @@ test("one choice of the package manager counts for every install command, and Co
   await waitForHydration(page);
   await page.clock.pauseAt(Date.now() + CLOCK_PAUSE_LEAD_MS);
   const install = page.locator(".sw-install:visible").first();
-  const manager = install.getByLabel("Package manager");
   const copy = install.getByRole("button");
   const box = await install.boundingBox();
 
-  await manager.selectOption("npm");
+  await choose_manager(install, "npm");
   await copy.click();
   await expect(copy).toHaveText("Copied");
   expect(await install.boundingBox()).toEqual(box);
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("npm install");
 
-  await manager.selectOption("yarn");
+  await choose_manager(install, "yarn");
   await expect(copy).toHaveText("Copy");
   // The next page starts on timers.
   await page.clock.resume();
   await page.goto(FIRST_GRID_URL);
   await waitForHydration(page);
   await expect(page.locator(".sw-install:visible").first()).toContainText("yarn add");
-});
-
-test("a package manager chosen before the page's code has loaded counts", async ({ page }) => {
-  const { promise: held, resolve: release } = Promise.withResolvers<void>();
-  await page.route("**/*.js", async (route) => {
-    await held;
-    await route.continue();
-  });
-  await page.goto(FIRST_GRID_URL, { waitUntil: "commit" });
-  const install = page.locator(".sw-install").first();
-  await install.getByLabel("Package manager").selectOption("pnpm");
-  await expect(install).toContainText("npm install");
-  release();
-  await expect(install).toContainText("pnpm add");
-  await expect(install.getByLabel("Package manager")).toHaveValue("pnpm");
 });
 
 const PHONE_VIEWPORT = { width: 390, height: 844 };

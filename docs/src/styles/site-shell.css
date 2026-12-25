@@ -448,7 +448,7 @@ details[open] > summary > .sw-disclosure-icon {
   .sw-prose {
     --sw-code-copy-size: var(--sw-target-coarse);
   }
-  .sw-install :is(select, button) {
+  .sw-install :is([role="combobox"], button) {
     min-height: var(--sw-target-coarse);
   }
   .sw-tabs__list [role="tab"] {

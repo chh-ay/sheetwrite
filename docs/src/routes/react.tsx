@@ -9,7 +9,7 @@ export const Route = createFileRoute("/react")({
   head: () => ({
     meta: pageMeta(
       "Sheetwrite in React",
-      "One React component and the app it makes, side by side: state filters the grid, and edits in the grid come back as state.",
+      "A React component whose numbers are cells of a spreadsheet: pull the shelf, and formulas give its price. The code runs beside it.",
       "/react/",
     ),
     links: stackLinks,

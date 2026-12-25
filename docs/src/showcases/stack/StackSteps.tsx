@@ -1,6 +1,8 @@
 import { siteGridTheme } from "@docs/showcases/site-grid-theme.js";
 import { createSignal, For, onCleanup, onMount } from "solid-js";
 
+import { Icon } from "../../components/Icon.js";
+import { PackageCommand } from "../../components/PackageCommand.js";
 import { errorText } from "../../lib/errors.js";
 import { observeSiteTheme } from "../../lib/site-theme.js";
 import { ActionError } from "../../lib/use-action.js";
@@ -40,8 +42,8 @@ function light(code: HTMLElement, starts: readonly string[]): () => void {
 }
 
 /** Starts the app in its place on the page, and shows its steps. */
-export function StackSteps(props: { readonly app: StackAppId }) {
-  const { steps } = STACK_APPS[props.app];
+export function StackSteps(props: { readonly app: StackAppId; readonly name: string }) {
+  const { steps, packages } = STACK_APPS[props.app];
   const [ready, set_ready] = createSignal(false);
   const [error, set_error] = createSignal<string | null>(null);
   const [done, set_done] = createSignal<readonly boolean[]>(steps.map(() => false));
@@ -92,8 +94,8 @@ export function StackSteps(props: { readonly app: StackAppId }) {
       );
     const observer = new MutationObserver(() => {
       const now = read();
-      // Enter after an edit also selects the next row; the edit is the later step.
-      const changed = steps.findLastIndex(
+      // A new size changes the price as well; what the reader did is the earlier step.
+      const changed = steps.findIndex(
         (_, index) => before[index] !== undefined && before[index] !== now[index],
       );
       before = now;
@@ -117,13 +119,14 @@ export function StackSteps(props: { readonly app: StackAppId }) {
       finish(index);
       show_code(step);
     };
-    host.addEventListener("click", on_click);
+    // Before the app's own listener, whose result the observer sees.
+    host.addEventListener("click", on_click, { capture: true });
 
     onCleanup(() => {
       is_gone = true;
       stop_theme();
       observer.disconnect();
-      host.removeEventListener("click", on_click);
+      host.removeEventListener("click", on_click, { capture: true });
       running?.unmount();
     });
   });
@@ -154,6 +157,17 @@ export function StackSteps(props: { readonly app: StackAppId }) {
             )
           }
         </For>
+        <ShowcaseAction
+          hint={
+            <a class="sw-link-arrow" href={`/docs/frameworks/${props.app}/`}>
+              Read the {props.name} guide
+              <Icon name="arrow-right" />
+            </a>
+          }
+          title={`Put it in your ${props.name} app`}
+        >
+          <PackageCommand packages={packages} />
+        </ShowcaseAction>
       </ShowcaseActions>
       <ActionError error={error()} />
     </>

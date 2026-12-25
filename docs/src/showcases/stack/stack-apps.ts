@@ -35,33 +35,28 @@ export interface StackApp {
 
 export const STACK_APPS: Readonly<Record<StackAppId, StackApp>> = {
   react: {
-    file: "Deals.tsx",
-    task: "One file, and the app it makes. State filters the grid, and edits in the grid come back as state.",
+    file: "Shelf.tsx",
+    task: "The shelf is React, and its price is a spreadsheet. Each number on the page is a cell.",
     packages: "@sheetwrite/react @sheetwrite/core",
     steps: [
       {
-        title: "Filter with state",
-        hint: "The region is a useState. The grid follows it.",
-        press: { button: "Tokyo", label: "Show Tokyo" },
-        lights: ["function showRegion"],
+        title: "Pull the shelf",
+        hint: "Take its green corner. React writes two cells, and the formulas give its price.",
+        press: { button: "Wide", label: "Make it wide" },
+        watch: "svg text",
+        lights: ["function resize"],
       },
       {
-        title: "Select a row",
-        hint: "Click another deal. The card under the sheet is a part of your React app.",
-        watch: "footer h2",
-        lights: ["function pickRow", "{deal && ("],
-      },
-      {
-        title: "Write from a button",
-        hint: "It sets one cell. In the sheet, Ctrl+Z takes it back.",
-        press: { button: "Won", label: "Mark the deal as won" },
-        lights: ["function setStage"],
-      },
-      {
-        title: "Edit in the sheet",
-        hint: "Type a new amount. React adds up the total above the sheet.",
+        title: "Change the price rule",
+        hint: "Type 60 in B5, or a formula of your own in B8.",
         watch: "output strong",
-        lights: ["function takeEdits", "const total"],
+        lights: ["function useCell"],
+      },
+      {
+        title: "Write a formula from React",
+        hint: "The button puts =IF(B3>2,20,0) in B7. In the sheet, Ctrl+Z takes it back.",
+        press: { button: "Start the sale", label: "Start the sale" },
+        lights: ["function startSale"],
       },
     ],
   },

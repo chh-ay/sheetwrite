@@ -39,44 +39,19 @@
   font: var(--sw-weight-regular) var(--sw-text-small) / var(--sw-leading-ui) var(--sw-font-body);
 }
 .sw-install__manager {
-  position: relative;
   border-right: var(--sw-hairline) solid var(--sw-border);
 }
-.sw-install__manager select {
-  width: 100%;
-  min-height: var(--sw-target-fine);
-  padding: 0 var(--sw-space-6) 0 var(--sw-space-3);
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  appearance: none;
-  cursor: pointer;
-}
-.sw-install__manager option {
-  background: var(--sw-surface-1);
-  color: var(--sw-fg);
-}
-/* The button that a sheet shows at a cell with a list. */
-.sw-install__manager::after,
-.sw-install__manager::before {
-  content: "";
+/* The cell is the list's field: its name is for screen readers, and it has no box of its own. */
+.sw-install__manager .sw-select__label {
   position: absolute;
-  pointer-events: none;
+  clip-path: inset(50%);
 }
-.sw-install__manager::before {
-  inset-block: var(--sw-space-1);
-  right: var(--sw-space-1);
-  width: var(--sw-icon-lg);
-  border: var(--sw-hairline) solid var(--sw-border-strong);
-}
-.sw-install__manager::after {
-  top: calc(50% - var(--sw-space-1) / 2);
-  right: var(--sw-space-3);
-  border: var(--sw-space-1) solid transparent;
-  border-top-color: currentColor;
-  border-bottom: 0;
+.sw-install__manager .sw-select__trigger {
+  min-height: var(--sw-target-fine);
+  padding: 0 var(--sw-space-3);
+  border: 0;
+  background: transparent;
+  font-weight: inherit;
 }
 .sw-install__copy {
   min-height: var(--sw-target-fine);
@@ -92,7 +67,7 @@
     background: var(--sw-accent-soft);
   }
 }
-.sw-install :is(select, button):focus-visible {
+.sw-install :is([role="combobox"], button):focus-visible {
   outline: var(--sw-focus-width) solid var(--sw-accent);
   outline-offset: calc(var(--sw-focus-width) * -1);
 }

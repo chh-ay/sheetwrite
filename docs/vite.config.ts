@@ -61,7 +61,8 @@ const SHOWCASE_PAGES = [
  */
 export const REACT_WORKBENCH_FILES = [
   "showcases/ReactWorkbench.tsx",
-  "showcases/stack/react/Deals.tsx",
+  "showcases/stack/react/Drawing.tsx",
+  "showcases/stack/react/Shelf.tsx",
   "showcases/ui/DemoButton.tsx",
   "showcases/ui/DemoRadioGroup.tsx",
   "showcases/ui/DemoRenderingMode.tsx",

@@ -55,10 +55,6 @@
   padding: var(--sw-space-3) var(--sw-space-4);
 }
 
-.sw-stack__app > header {
-  border-bottom: var(--sw-hairline) solid var(--sw-border);
-}
-
 .sw-stack__app > footer {
   border-top: var(--sw-hairline) solid var(--sw-border-strong);
 }
@@ -126,6 +122,59 @@
   }
 }
 
+/* ── React: a shelf over its price list ─────────────────────────────── */
+.sw-stack[data-app="react"] > .sw-stack__app {
+  grid-template-rows: auto minmax(0, 1fr) 20rem;
+}
+
+.sw-stack__app > main {
+  border-top: var(--sw-hairline) solid var(--sw-border-strong);
+}
+
+.sw-stack__app .shelf {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: light-dark(#e3edff, #1b2140);
+  touch-action: pan-y;
+}
+
+.shelf-floor {
+  fill: light-dark(#b9cbf2, #10142a);
+}
+
+.shelf-wood {
+  fill: light-dark(#8a4f1d, #c98a4b);
+}
+
+.shelf text {
+  fill: var(--sw-fg-strong);
+  font: var(--sw-weight-semibold) 10px var(--sw-font-body);
+  text-anchor: middle;
+}
+
+/* The fill handle of a selected cell. */
+.shelf-handle {
+  outline: none;
+  cursor: nesw-resize;
+  touch-action: none;
+}
+
+.shelf-corner {
+  fill: var(--sw-accent);
+  stroke: var(--sw-surface-1);
+  stroke-width: 2.5;
+}
+
+.shelf-handle:focus-visible .shelf-corner {
+  outline: var(--sw-focus-width) solid var(--sw-focus-color);
+  outline-offset: var(--sw-focus-offset);
+}
+
+.sw-showcase__try .sw-install {
+  margin: 0;
+}
+
 /* The hub's picture shows the app, not its file. */
 :root[data-embed] .sw-stack__code {
   display: none;
@@ -135,20 +184,20 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
-/* ── Tablet and phone: the app first, its file under it ─────────────── */
+/* ── Tablet and phone ───────────────────────────────────────────────── */
 @media (max-width: 71.999rem) {
+  /* Its parts take their place on the page: the app, the name and the task, then the file. */
   .sw-stack {
-    display: flex;
-    flex-direction: column;
-    height: auto;
+    display: contents;
   }
 
   .sw-stack__app {
-    order: -1;
+    order: 0;
     height: var(--wb-height);
   }
 
   .sw-stack__code {
+    order: 4;
     overflow: visible;
     border-block-start: var(--sw-hairline) solid var(--sw-border-strong);
     border-inline-end: 0;
