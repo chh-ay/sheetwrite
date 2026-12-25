@@ -9,7 +9,7 @@ export const Route = createFileRoute("/react")({
   head: () => ({
     meta: pageMeta(
       "Sheetwrite in React",
-      "A two-year cash plan in React: the sheet is the model, and a chart of 1,000 runs follows every change.",
+      "Revenue by city and the customers behind it, in React: a bar filters the sheet, and the sheet moves the bars.",
       "/react/",
     ),
     links: stackLinks,
@@ -19,10 +19,8 @@ export const Route = createFileRoute("/react")({
       <StackPage
         Code={ReactCode}
         app="react"
-        name="React"
-        packages="@sheetwrite/react @sheetwrite/core"
-        text="The sheet is a Sheetwrite grid, and the chart is a React component that reads it. Change a blue number or pull the flag: 1,000 runs of the plan are calculated again."
-        title="A cash plan in React"
+        text="Press a city to see its customers. Change a number, and its bar follows."
+        title="React"
       />
     </NoHydration>
   ),

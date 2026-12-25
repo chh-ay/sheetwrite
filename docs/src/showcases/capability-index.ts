@@ -45,8 +45,8 @@ const FRAMEWORK_ROWS: readonly IndexedCapability[] = [
     owner: "react",
     name: "React",
     glyph: "site:frameworks",
-    summary: "A cash plan in React: the sheet is the model, the chart reads it.",
-    proof: "Change a number, and 1,000 runs follow",
+    summary: "Revenue by city, and the customers behind it.",
+    proof: "Press a city to see its customers",
     href: "/react/",
   },
   {

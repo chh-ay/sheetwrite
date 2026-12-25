@@ -1,17 +1,19 @@
 /* "Does it fit our stack?" (showcases/stack): a real app, then its code. */
-.sw-stack-page__head {
-  padding: 0 var(--sw-space-4) var(--sw-space-3);
+/* The one margin of a showcase: the title, the picture, the sheet and the code
+   stand between the same two edges, as a guide's text does (frame.css). */
+.sw-stack-page {
+  padding-inline: var(--sw-cell-start);
 }
 
-.sw-stack-page :is(h1, h2) {
+.sw-stack-page__head {
+  padding-bottom: var(--sw-space-3);
+}
+
+.sw-stack-page h1 {
   margin: 0;
   color: var(--sw-fg-strong);
   font: var(--sw-weight-bold) var(--sw-text-h2) / var(--sw-leading-heading) var(--sw-font-display);
   letter-spacing: var(--sw-tracking-heading);
-}
-
-.sw-stack-page h2 {
-  font-size: var(--sw-text-h3);
 }
 
 .sw-stack-page__head p {
@@ -22,7 +24,6 @@
 
 .sw-stack {
   display: grid;
-  border-block: var(--sw-hairline) solid var(--sw-border-strong);
 }
 
 .sw-stack > [data-island] {
@@ -31,7 +32,7 @@
 
 .sw-stack__app {
   display: grid;
-  grid-template-rows: minmax(0, 1fr) calc(12.25 * var(--sw-space-8));
+  grid-template-rows: minmax(0, 1fr) minmax(0, 2fr);
   min-width: 0;
   min-height: 0;
   color: var(--sw-fg);
@@ -40,199 +41,70 @@
 }
 
 .sw-stack__app > main {
-  grid-row: 2;
   min-width: 0;
   min-height: 0;
-  border-top: var(--sw-hairline) solid var(--sw-border-strong);
+  border: var(--sw-hairline) solid var(--sw-border-strong);
 }
 
-.sw-stack__app > [role="status"] {
-  place-self: center;
-  margin: 0;
-  color: var(--sw-danger);
+/* ── React: each city's revenue stands on the sheet ─────────────────── */
+.bars {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--sw-space-4);
+  padding-top: var(--sw-space-4);
 }
 
-/* ── React: the runs of the cash plan ───────────────────────────────── */
-.futures {
-  position: relative;
+.bars button {
+  display: flex;
+  flex-direction: column;
+  justify-content: end;
   min-width: 0;
-  overflow: clip;
-  touch-action: pan-y;
-}
-
-.futures canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  transition: opacity var(--sw-motion-base);
-}
-
-.futures-axes {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  font-size: var(--sw-text-caption);
-}
-
-.futures-axes rect {
-  fill: var(--sw-danger-soft);
-  opacity: 0.6;
-}
-
-.futures-axes line {
-  stroke: var(--sw-border);
-}
-
-.futures-axes [data-zero] line {
-  stroke: var(--sw-fg-strong);
-}
-
-.futures-axes text {
-  fill: var(--sw-fg-muted);
-}
-
-.futures[data-picked] canvas {
-  opacity: 0.35;
-}
-
-.futures p {
-  position: absolute;
-  margin: 0;
-}
-
-.futures-share {
-  width: calc(5.25 * var(--sw-space-8));
-  padding-inline-start: var(--sw-space-4);
-  transform: translateY(-50%);
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
   color: var(--sw-fg);
-  line-height: 1.25;
+  font: var(--sw-weight-medium) var(--sw-text-body) / var(--sw-leading-ui) var(--font-sans);
+  text-align: start;
+  cursor: pointer;
 }
 
-.futures-share strong {
-  display: block;
-  color: var(--sw-accent-strong);
-  font: var(--sw-weight-bold) var(--sw-text-h1) / 1.1 var(--sw-font-display);
+.bars strong {
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-bold) var(--sw-text-h2) / var(--sw-leading-heading) var(--sw-font-display);
   font-variant-numeric: tabular-nums;
 }
 
-.futures-share[data-low] strong {
-  color: var(--sw-danger);
+/* The labels stand on the bar; the highest bar leaves room for its own. */
+.bars button::after {
+  flex: 0 1 calc((100% - var(--sw-space-16)) * var(--part));
+  margin-top: var(--sw-space-2);
+  background: color-mix(in srgb, var(--sw-accent) 30%, var(--sw-surface-0));
+  content: "";
+  transition:
+    flex-basis var(--sw-motion-base),
+    background-color var(--sw-motion-base);
 }
 
-/* Blue, as the cell it writes: what the reader can change. */
-.futures-flag {
-  position: absolute;
-  inset-block: var(--sw-space-3) 0;
-  left: var(--x);
-  width: 0;
-  border-inline-start: calc(2 * var(--sw-hairline)) solid var(--sw-info);
-  cursor: ew-resize;
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
+.bars button:hover::after {
+  background: color-mix(in srgb, var(--sw-accent) 50%, var(--sw-surface-0));
 }
 
-.futures-flag:focus-visible {
-  outline: none;
+.bars button[aria-pressed="true"]::after {
+  background: var(--sw-accent);
 }
 
-.futures-flag span {
-  position: absolute;
-  display: flex;
-  gap: var(--sw-space-2);
-  align-items: baseline;
-  padding: var(--sw-space-2) var(--sw-space-3);
-  transform: translateX(calc(var(--push) - 50%));
-  background: var(--sw-info);
-  color: var(--sw-surface-1);
-  font-weight: var(--sw-weight-bold);
-  white-space: nowrap;
-}
-
-/* Two arrows: it goes both ways. */
-.futures-flag span::before {
-  content: "◂";
-}
-
-.futures-flag span::after {
-  content: "▸";
-}
-
-.futures-flag:focus-visible span {
+.bars button:focus-visible {
   outline: var(--sw-focus-width) solid var(--sw-focus-color);
   outline-offset: var(--sw-focus-offset);
 }
 
-.futures-run {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  color: var(--sw-accent-strong);
-  pointer-events: none;
-}
-
-.futures-run[data-out] {
-  color: var(--sw-danger);
-}
-
-.futures-run polyline {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.5;
-  stroke-linejoin: round;
-}
-
-.futures-run circle {
-  fill: currentColor;
-}
-
-.futures-note {
-  display: grid;
-  gap: calc(2 * var(--sw-hairline));
-  margin-inline: var(--sw-space-3) !important;
-  padding: var(--sw-space-2) var(--sw-space-3);
-  transform: translateY(calc(-100% - var(--sw-space-2)));
-  border: var(--sw-hairline) solid var(--sw-border-strong);
-  background: var(--sw-surface-1);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  pointer-events: none;
-}
-
-/* ── Then: its code, and the reader's own app ───────────────────────── */
+/* ── Then: its code ─────────────────────────────────────────────────── */
 .sw-stack-page__code {
-  display: grid;
-  gap: var(--sw-space-8);
-  padding: var(--sw-space-12) var(--sw-space-4) var(--sw-space-section);
-}
-
-.sw-stack-page__code > * {
-  display: grid;
-  gap: var(--sw-space-4);
-  align-content: start;
-  justify-items: start;
-  min-width: 0;
-}
-
-.sw-stack-page__code p {
-  margin: 0;
-}
-
-.sw-stack-page__code p a {
-  color: var(--sw-accent-strong);
-  text-decoration: underline;
+  padding-block: var(--sw-space-8) var(--sw-space-section);
 }
 
 .sw-stack-page__code .expressive-code {
-  width: 100%;
-  margin: 0;
-}
-
-.sw-stack-page__code .sw-install {
-  width: 100%;
   margin: 0;
 }
 
@@ -241,39 +113,59 @@
   display: none;
 }
 
+:root[data-embed] .sw-stack-page__screen {
+  height: 100dvh;
+}
+
 @media (min-width: 72rem) {
-  /* The title, the picture and the sheet are as high as the window. */
+  /* The title, the app's line and the sheet are as high as the window. */
   .sw-stack-page__screen {
+    box-sizing: border-box;
     display: flex;
     flex-direction: column;
     height: calc(100dvh - var(--sw-header-height) - var(--sw-sheet-tabs-height));
-    min-height: calc(22 * var(--sw-space-8));
+    min-height: calc(16 * var(--sw-space-8));
+    padding-bottom: var(--sw-cell-start);
   }
 
   .sw-stack {
     flex: 1;
     min-height: 0;
   }
-
-  .sw-stack-page__code {
-    grid-template-columns: minmax(0, 1fr) calc(13 * var(--sw-space-8));
-  }
 }
 
 @media (max-width: 71.999rem) {
   .sw-stack__app {
-    grid-template-rows: calc(11 * var(--sw-space-8)) calc(12.25 * var(--sw-space-8));
+    height: 80dvh;
   }
 }
 
+/* A phone: the bars lie, one line for each city. */
 @media (max-width: 44rem) {
-  .futures-share {
-    width: calc(2.75 * var(--sw-space-8));
-    padding-inline-start: var(--sw-space-2);
-    font-size: var(--sw-text-caption);
+  .sw-stack__app {
+    grid-template-rows: auto minmax(0, 1fr);
   }
 
-  .futures-share strong {
-    font-size: var(--sw-text-h3);
+  .bars {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sw-space-1);
+    padding-block: var(--sw-space-2);
+  }
+
+  .bars button {
+    display: grid;
+    grid-template-columns: 5rem 6rem minmax(0, 1fr);
+    align-items: center;
+    min-height: calc(2.5 * var(--sw-space-4));
+  }
+
+  .bars strong {
+    font-size: var(--sw-text-body);
+  }
+
+  .bars button::after {
+    width: calc(100% * var(--part));
+    height: 100%;
+    margin: 0;
   }
 }

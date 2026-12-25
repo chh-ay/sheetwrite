@@ -101,7 +101,7 @@ export const CAPABILITY_OWNERS: readonly CapabilityOwner[] = [
     href: "/react/",
     routeFile: "docs/src/routes/react.tsx",
     responsibility:
-      "A React component whose numbers are cells: it reads results with a hook and writes values and formulas.",
+      "A React app around a sheet: its bars filter the rows, and each edit moves a bar.",
     kind: "framework",
   },
   {
@@ -274,7 +274,7 @@ const ENGINE_SCENARIO = "docs/src/showcases/scenarios/engine.ts";
 const FORMULAS_SCENARIO = "docs/src/showcases/scenarios/formulas.ts";
 const SPREADSHEET_SCENARIO = "docs/src/showcases/scenarios/spreadsheet.ts";
 const SORT_SCENARIO = "docs/src/showcases/scenarios/sort.ts";
-const CASH_PLAN = "docs/src/showcases/stack/react/plan.ts";
+const CUSTOMERS = "docs/src/showcases/stack/react/customers.ts";
 const BUSINESS_SCENARIO = "docs/src/showcases/scenarios/business.ts";
 const OFFLINE_SCENARIO = "docs/src/showcases/scenarios/offline.ts";
 const INTEROP_SCENARIO = "docs/src/showcases/scenarios/interoperability.ts";
@@ -417,13 +417,13 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     id: "formulas.entry-recalc",
     title: "Formula entry & recalculation",
     area: "modeling",
-    primary: "react",
+    primary: "formulas",
     interaction:
-      "Change a blue number of the cash plan; 1,000 runs of it recalculate in the Rust engine.",
+      "Write a formula of your own over 20,000 orders; it calculates in the Rust engine.",
     scope: "browser",
     accessibility: "A formula is typed into its cell, keyboard-only.",
-    testPath: REACT_SPEC,
-    sharedModules: [CASH_PLAN],
+    testPath: FORMULAS_SPEC,
+    sharedModules: [FORMULAS_SCENARIO],
     boundary:
       "Function coverage is the documented engine set; volatile recalc scheduling is engine-owned.",
   },
@@ -1291,7 +1291,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     scope: "browser",
     accessibility: "Reset state is observable through visible text, not console output.",
     testPath: LIFECYCLE_SPEC,
-    sharedModules: [CASH_PLAN],
+    sharedModules: [CUSTOMERS],
     boundary:
       "Only initial | input-reset | renderer-reset reasons exist; host renders around them.",
   },
