@@ -112,19 +112,19 @@ impl CellStore {
         while let Some(id) = open.id_at(from) {
             from += 1;
             // Nothing has a result that rests on a formula that never had one.
-            if from > chain.len() && !results.has(id) && !results.spill_pass().has_run(id) {
+            let has_had_one = !affected.contains(id) || results.spill_pass().has_run(id);
+            if from > chain.len() && !results.has(id) && !has_had_one {
                 continue;
             }
-            let cells: Vec<_> = self
-                .result_cells(id)
-                .into_iter()
+            let spill_pass = results.spill_pass();
+            // A spill that started again fills none of its cells at the moment.
+            let filled = self.result_cells(id).into_iter();
+            let cells: Vec<_> = filled
+                .chain(spill_pass.loops.wanted(id))
                 .flat_map(cells_of)
                 .collect();
-            let spill_pass = results.spill_pass();
             let readers = self.readers_of(&cells, spill_pass);
-            let is_open = |reader: &FormulaId| {
-                affected.contains(*reader) && !spill_pass.loops.is_closed(*reader)
-            };
+            let is_open = |reader: &FormulaId| !spill_pass.loops.is_closed(*reader);
             open.extend(readers.into_iter().filter(is_open));
         }
 
@@ -143,7 +143,9 @@ impl CellStore {
         // Set aside for the search, which finds those that do rest on the loop.
         let mut resting = FormulaWork::default();
         for id in open.ids().skip(chain.len()) {
-            if results.is_settled(id) && matches!(start, LoopStart::Empty) {
+            let has_result = results.is_settled(id) || !affected.contains(id);
+            if has_result && matches!(start, LoopStart::Empty) {
+                self.join_pass(id, affected, results);
                 results.unsettle(id);
                 resting.insert(id);
             }
@@ -152,16 +154,12 @@ impl CellStore {
             self.take_back(id, affected, results);
         }
 
+        self.size_open_spills(start, affected, results);
         let reads = loop {
             let roots: Vec<_> = chain.iter().copied().chain(resting.ids()).collect();
-            let reads = OpenReads::from_roots(&roots, |id| {
-                let late = Self::late_areas(id, results);
-                let marked = self.mark_empty_cells(&late);
-                let reads = self.reads_without_result(id, start, late, affected, results);
-                self.unmark(marked);
-                reads
-            });
-            let apart = reads.apart_from_open(&resting);
+            let reads =
+                OpenReads::from_roots(&roots, |id| self.leads_to(id, start, affected, results));
+            let apart = reads.apart_from(chain, &resting);
             if apart.is_empty() {
                 break reads;
             }
@@ -194,6 +192,59 @@ impl CellStore {
             Ok(self.in_rows(&found))
         } else {
             Err(NeededFirst(beside))
+        }
+    }
+
+    /// Records the cells that the spills want whose size only a run tells, as it is
+    /// when the loop starts. Each spill of the pass is asked once.
+    fn size_open_spills(
+        &mut self,
+        start: LoopStart,
+        affected: &FormulaWork,
+        results: &mut FormulaResults,
+    ) {
+        for id in std::mem::take(&mut results.spill_pass().spills.unsized_ids) {
+            let anchor = self.pending_anchor(id, results);
+            if results.has(id) {
+                continue;
+            }
+            if let Some(area) = anchor.and_then(|at| self.search_size(at, start, affected, results))
+            {
+                let spill_pass = results.spill_pass();
+                spill_pass.loops.want(id, area);
+                spill_pass.spills.reach.push(area, id);
+            }
+        }
+    }
+
+    /// The formulas without a result that `id` reads as the loop starts. An empty cell
+    /// that one of the spills filled before, or can fill, counts as a read of it.
+    fn leads_to(
+        &mut self,
+        id: FormulaId,
+        start: LoopStart,
+        affected: &FormulaWork,
+        results: &mut FormulaResults,
+    ) -> FormulaWork {
+        let mut areas = self.named_areas(id);
+        loop {
+            let mut watched = Self::late_areas(id, results);
+            watched.extend(self.fillers_of(id, &areas, results));
+            let marked = self.mark_empty_cells(&watched);
+            let (read, chosen) = self.search_run(id, start, watched, affected, results);
+            self.unmark(marked);
+
+            // OFFSET and INDIRECT can lead to a spill that only this run tells.
+            let known = areas.len();
+            areas.extend(
+                chosen
+                    .into_iter()
+                    .filter(|area| !areas[..known].contains(area))
+                    .collect::<Vec<_>>(),
+            );
+            if areas.len() == known {
+                return read;
+            }
         }
     }
 

@@ -29,12 +29,13 @@ use crate::eval::unfinished::NeededFirst;
 use crate::eval::*;
 use crate::formula_slots::FormulaBits;
 use crate::sorting::{key96, sort_by_key96};
+use crate::spill::SpillState;
 
 /// A formula that runs as a spill.
 #[derive(Clone, Copy)]
 pub(in crate::eval) struct PendingAnchor {
-    pub(super) id: FormulaId,
-    pub(super) key: AbsCellKey,
+    pub(in crate::eval) id: FormulaId,
+    pub(in crate::eval) key: AbsCellKey,
     /// Whether the result can be one value instead of an array: the formula
     /// reads a spill, or it has one from before an edit left it no array.
     pub(super) can_be_one_value: bool,
@@ -46,6 +47,8 @@ pub(in crate::eval) struct PassSpills {
     /// The cells that each will probably fill.
     pub(super) reach: GrowingRectangles<FormulaId>,
     pub(super) ids: FormulaBits,
+    /// Those whose cells only a run can tell.
+    pub(super) unsized_ids: Vec<FormulaId>,
     can_be_one_value: FormulaBits,
 }
 
@@ -219,10 +222,10 @@ impl CellStore {
             return;
         }
 
-        let expected = held.or_else(|| {
-            let extent = bound?.largest()?;
-            SpillRange::new(key.local(), extent.rows, extent.columns)
-        });
+        let expected = self.expected_range(id);
+        if expected.is_none() {
+            spills.unsized_ids.push(id);
+        }
         let cells = expected.map_or_else(
             || CellRange::of_cell(key),
             |range| spill_cells(key.sheet, range),
@@ -232,6 +235,71 @@ impl CellStore {
         if entry.has_spill_refs() || bound.is_none() {
             spills.can_be_one_value.insert(id);
         }
+    }
+
+    /// The cells that the spill `id` wanted last, or can want at most when it hasn't run.
+    /// `None` when only its run can tell.
+    fn expected_range(&self, id: FormulaId) -> Option<SpillRange> {
+        let key = self.formula_slots.location(id)?;
+        let last = self.sheets[key.sheet].spill.attempt(key.local());
+        last.or_else(|| {
+            let ast = self.formula_slots.get(id)?.ast.as_ref()?;
+            let extent = self.spill_bound(ast, key.sheet)?.largest()?;
+            SpillRange::new(key.local(), extent.rows, extent.columns)
+        })
+    }
+
+    /// The spills without a result that can fill a cell in `areas`, each with the cells
+    /// that it may fill. Not `id` itself, and none that a filled cell keeps out.
+    pub(super) fn fillers_of(
+        &self,
+        id: FormulaId,
+        areas: &[CellRange],
+        results: &mut FormulaResults,
+    ) -> Vec<(CellRange, FormulaId)> {
+        let mut spills: Vec<FormulaId> = Vec::new();
+        for &area in areas {
+            let meeting = results.spill_pass().spills.reach.all_meeting(area);
+            spills.extend(meeting.filter(|&spill| spill != id));
+        }
+        let mut found = Vec::new();
+        spills.retain(|&spill| !results.has(spill));
+        for spill in spills {
+            let Some(key) = self.formula_slots.location(spill) else {
+                continue;
+            };
+            let data = &self.sheets[key.sheet];
+            let expected = self
+                .expected_range(spill)
+                .filter(|&range| {
+                    SpillState::is_blocked_by_spills_only(range, &data.cells, &data.formulas)
+                })
+                .map(|range| spill_cells(key.sheet, range));
+            let wanted = results.spill_pass().loops.wanted(spill);
+            found.extend(expected.into_iter().chain(wanted).map(|area| (area, spill)));
+        }
+        found
+    }
+
+    /// The empty cells and the ranges that the formula `id` names.
+    pub(super) fn named_areas(&self, id: FormulaId) -> Vec<CellRange> {
+        let Some(entry) = self.formula_slots.get(id) else {
+            return Vec::new();
+        };
+        // A spill can't fill a cell that holds something.
+        let is_free = |cell: &AbsCellKey| {
+            let cells = &self.sheets[cell.sheet].cells;
+            let (row, column) = (cell.row as usize, cell.column as usize);
+            cells.contains_cell(row, column)
+                && cells
+                    .loaded_source_at(row, column)
+                    .is_none_or(|(kind, _)| kind == KIND_EMPTY)
+        };
+        let free_cells = entry.reads.cells.iter().filter(|cell| is_free(cell));
+        free_cells
+            .map(|&cell| CellRange::of_cell(cell))
+            .chain(entry.reads.ranges.iter().copied())
+            .collect()
     }
 
     /// Whether `id` gives an array in this pass, or has a spill to give up.
@@ -284,28 +352,7 @@ impl CellStore {
             }
         }
 
-        let Some(entry) = self.formula_slots.get(id) else {
-            return before;
-        };
-        // A spill can't fill a cell that holds something.
-        let is_free = |cell: &AbsCellKey| {
-            let cells = &self.sheets[cell.sheet].cells;
-            let (row, column) = (cell.row as usize, cell.column as usize);
-            cells.contains_cell(row, column)
-                && cells
-                    .loaded_source_at(row, column)
-                    .is_none_or(|(kind, _)| kind == KIND_EMPTY)
-        };
-        let free_cells = entry.reads.cells.iter().filter(|cell| is_free(cell));
-        let areas: Vec<CellRange> = free_cells
-            .map(|&cell| CellRange::of_cell(cell))
-            .chain(entry.reads.ranges.iter().copied())
-            .collect();
-        if areas.is_empty() {
-            return before;
-        }
-
-        for area in areas {
+        for area in self.named_areas(id) {
             let reach = &mut results.spill_pass().spills.reach;
             let mut expected: Vec<_> = reach.all_meeting(area).collect();
             // They were added in the order in which the pass met them.
@@ -484,8 +531,7 @@ impl CellStore {
         cell.map_or(0, |at| key96(at.sheet.raw(), at.row, at.column))
     }
 
-    /// Has `id` run again.
-    pub(super) fn take_back(
+    pub(super) fn join_pass(
         &self,
         id: FormulaId,
         affected: &mut FormulaWork,
@@ -496,6 +542,16 @@ impl CellStore {
             self.add_spill(id, &mut spills);
             results.spill_pass().spills = spills;
         }
+    }
+
+    /// Has `id` run again.
+    pub(super) fn take_back(
+        &self,
+        id: FormulaId,
+        affected: &mut FormulaWork,
+        results: &mut FormulaResults,
+    ) {
+        self.join_pass(id, affected, results);
         results.unsettle(id);
         let spill_pass = results.spill_pass();
         if spill_pass.spills.ids.contains(id) {

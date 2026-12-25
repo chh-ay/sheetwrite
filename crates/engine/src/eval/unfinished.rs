@@ -698,6 +698,9 @@ impl CellStore {
             let first = &results.unfinished.stack[start];
             let (is_guess, pulled_before) = (first.is_guess, first.pulled_before);
             self.drop_from(start, pulled_before, results);
+            // The formula that closed the loop is dropped, so nobody lacks what it did.
+            results.unfinished.missing.clear();
+            results.unfinished.missing_filler = None;
             // Its sweeps can refute a guess further down.
             if let Err(NeededFirst(beside)) = self.break_loop(&chain, affected, results) {
                 // It closes the loop again after them. If it was a guess, the formula
