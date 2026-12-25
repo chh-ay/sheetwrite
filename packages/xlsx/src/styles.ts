@@ -18,7 +18,12 @@ import type {
   WorkbookFont,
   WorkbookThemeColors,
 } from "@sheetwrite/core";
-import { formatCode, isWorkbookFontFamily, shownFormat, type XlsxFile } from "@sheetwrite/core/codec";
+import {
+  formatCode,
+  isWorkbookFontFamily,
+  shownFormat,
+  type XlsxFile,
+} from "@sheetwrite/core/codec";
 
 import {
   type DefaultFontMetrics,

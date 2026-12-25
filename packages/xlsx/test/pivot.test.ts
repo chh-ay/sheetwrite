@@ -449,9 +449,15 @@ describe("XLSX pivot tables", () => {
       numberFormatId: () => 0,
     };
     const flag_cache = (itemized?: ReadonlyMap<string, ReadonlySet<number>>) => {
-      const write = preparePivots(snapshot, snapshot.sheets, new StylesRegistry(context, formats), context, {
-        ...(itemized ? { itemizedFields: itemized } : {}),
-      });
+      const write = preparePivots(
+        snapshot,
+        snapshot.sheets,
+        new StylesRegistry(context, formats),
+        context,
+        {
+          ...(itemized ? { itemizedFields: itemized } : {}),
+        },
+      );
       const cache = write?.parts.find((part) => part.name.includes("pivotCacheDefinition"));
       const bytes =
         cache && "data" in cache && cache.data instanceof Uint8Array ? cache.data : undefined;

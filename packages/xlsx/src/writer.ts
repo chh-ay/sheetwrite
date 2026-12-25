@@ -72,7 +72,6 @@ import { encodeXstring, escapeXml, XmlBuffer } from "./xml.js";
 import { concat, partBytes, writtenBytes, type ZipPart } from "./zip.js";
 
 const TEXT_ENCODER = new TextEncoder();
-const TEXT_DECODER = new TextDecoder();
 const COMMENTS_CONTENT = "application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml";
 const VML_CONTENT = "application/vnd.openxmlformats-officedocument.vmlDrawing";
 const TABLE_CONTENT = "application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml";
