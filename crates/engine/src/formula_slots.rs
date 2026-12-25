@@ -9,7 +9,7 @@ pub(crate) use saved_formulas::ChangedFormulas;
 pub(crate) use saved_formulas::SavedFormula;
 use saved_formulas::SavedFormulas;
 
-use crate::calc::{for_each_table_ref, unresolved_sheet_names, Ast, TableRows};
+use crate::calc::{for_each_table_ref, unresolved_sheet_names, Ast, SheetNameKey, TableRows};
 use crate::convert::{div_floor, rem_floor};
 use crate::memory::{StoreMemoryStats, FORMULAS};
 use crate::sheet_handle::SheetHandle;
@@ -341,7 +341,7 @@ impl TableUsers {
 #[derive(Default)]
 struct ReferenceUsers {
     /// The missing sheet names each formula holds, each once.
-    missing_sheets: FxHashMap<FormulaId, Vec<String>>,
+    missing_sheets: FxHashMap<FormulaId, Vec<SheetNameKey>>,
     tables: TableUsers,
     /// The formulas that call GETPIVOTDATA.
     pivot_readers: FormulaBits,
@@ -350,14 +350,14 @@ struct ReferenceUsers {
 impl ReferenceUsers {
     fn add_memory_stats(&self, formulas: &mut crate::memory::MemoryOwnerStats) {
         formulas.add_payload(size_of::<Self>(), size_of::<Self>());
-        formulas.add_hash_table::<FormulaId, Vec<String>>(
+        formulas.add_hash_table::<FormulaId, Vec<SheetNameKey>>(
             self.missing_sheets.len(),
             self.missing_sheets.capacity(),
         );
         for names in self.missing_sheets.values() {
-            formulas.add_vec::<String>(names.len(), names.capacity());
+            formulas.add_vec::<SheetNameKey>(names.len(), names.capacity());
             for name in names {
-                formulas.add_payload(name.len(), name.capacity());
+                formulas.add_payload(name.heap_bytes(), name.heap_bytes());
             }
         }
         self.tables.add_memory_stats(formulas);
@@ -505,7 +505,7 @@ impl FormulaStore {
     }
 
     /// The formulas that name the missing sheet `key` (normalized).
-    pub(crate) fn unresolved_sheet_users(&self, key: &String) -> Vec<FormulaId> {
+    pub(crate) fn unresolved_sheet_users(&self, key: &SheetNameKey) -> Vec<FormulaId> {
         let Some(index) = &self.references else {
             return Vec::new();
         };
@@ -752,8 +752,8 @@ impl FormulaStore {
 /// `names` without repeats, in first-seen order. A formula names few
 /// sheets, so a scan drops repeats; sorting strings would add a sort to the
 /// engine for this alone.
-fn unique_names(names: Vec<String>) -> Vec<String> {
-    let mut unique: Vec<String> = Vec::with_capacity(names.len());
+fn unique_names(names: Vec<SheetNameKey>) -> Vec<SheetNameKey> {
+    let mut unique: Vec<SheetNameKey> = Vec::with_capacity(names.len());
     for name in names {
         if !unique.contains(&name) {
             unique.push(name);

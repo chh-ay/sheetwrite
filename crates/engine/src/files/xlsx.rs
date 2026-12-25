@@ -91,6 +91,8 @@ pub enum LoadProblem {
     LinkedValues(String),
     /// A spill on this sheet needs more blank cells than a file gets, so it shows `#SPILL!`.
     SpillRoom(String),
+    /// The columns of a table are named by its header cells now.
+    Repaired(sheetwrite_document::Problem),
     /// A formula that the engine can't read or calculate. Its cell has the saved result, or the text
     /// of the formula if the file has none.
     Formula {
@@ -300,6 +302,13 @@ impl LoadedWorkbook {
 
         self.fill_family(store, &handles, styles, &mut problems)?;
         store.commit_sources();
+        problems.extend(
+            store
+                .load_problems()
+                .iter()
+                .cloned()
+                .map(LoadProblem::Repaired),
+        );
         let short = make_room_for_spills(store, &handles);
         problems.extend(short.into_iter().map(LoadProblem::SpillRoom));
         Ok(AttachedWorkbook {
@@ -330,6 +339,13 @@ impl LoadedWorkbook {
         store.begin_page_load();
         self.fill_family(store, &handles, styles, &mut problems)?;
         store.commit_sources();
+        problems.extend(
+            store
+                .load_problems()
+                .iter()
+                .cloned()
+                .map(LoadProblem::Repaired),
+        );
         let short = make_room_for_spills(store, &handles);
         problems.extend(short.into_iter().map(LoadProblem::SpillRoom));
         Ok(problems)

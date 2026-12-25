@@ -124,7 +124,6 @@ impl CellStore {
                 None
             };
 
-            let key = input.text()?;
             let range = NamedRangeRef {
                 name: input.text()?,
                 scope,
@@ -136,6 +135,7 @@ impl CellStore {
             };
 
             let spelling = range.name.clone();
+            let key = workbook_name_key(&spelling);
             self.bindings
                 .names
                 .insert(scope, key, &spelling, names::DefinedName::Range(range));
@@ -239,20 +239,19 @@ impl CellStore {
             .bindings
             .names
             .definitions()
-            .filter_map(|(scope, key, definition)| match definition {
-                names::DefinedName::Range(range) => Some((scope, key, range)),
+            .filter_map(|(scope, _, definition)| match definition {
+                names::DefinedName::Range(range) => Some((scope, range)),
                 names::DefinedName::Formula(_) => None,
             })
             .collect();
         out.usize(ranges.len());
 
-        for (scope, key, range) in ranges {
+        for (scope, range) in ranges {
             out.bool(scope.is_some());
             if let Some(scope_sheet) = scope {
                 out.u32(scope_sheet.raw());
             }
 
-            out.text(&workbook_name_key(key));
             out.text(&range.name);
             out.u32(range.sheet.raw());
             out.u32(range.row_start);

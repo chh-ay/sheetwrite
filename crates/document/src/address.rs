@@ -3,7 +3,7 @@ use std::fmt;
 use sheetwrite_base::a1_notation::{
     sheet_name_needs_quotes, write_area, write_sheet_name, AreaEnd,
 };
-use sheetwrite_base::Area;
+use sheetwrite_base::{sheet_name_key, Area};
 
 /// The longest formula Excel takes, which bounds the number of areas too.
 const TEXT_UNITS_MAX: usize = 8_192;
@@ -72,7 +72,7 @@ impl A1Reference {
     fn is_on(&self, sheet_name: Option<&str>) -> bool {
         sheet_name.is_none_or(|name| {
             self.sheet_name()
-                .is_some_and(|own| own.to_lowercase() == name.to_lowercase())
+                .is_some_and(|own| sheet_name_key(own) == sheet_name_key(name))
         })
     }
 

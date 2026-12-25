@@ -198,6 +198,10 @@ export function cellsForSnapshot(
         });
       }
 
+      if (kind === "repaired") {
+        emitWarning(context, { code: "unsupported-feature", message: name });
+      }
+
       if (kind !== "formula") return;
       emitWarning(context, {
         code: reads_outside(formula) ? "external-formula" : "formula-loss",

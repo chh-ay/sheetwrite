@@ -1,5 +1,6 @@
 use rustc_hash::FxHashMap;
 use sheetwrite_base::number_conversion::usize_from_u32;
+use sheetwrite_base::{name_key, NameKey};
 
 use crate::error::{Result, SheetFault};
 use crate::input::Input;
@@ -30,8 +31,8 @@ impl DefinedName {
         self.sheet.is_none_or(|place| place < sheet_count)
     }
 
-    pub(crate) fn key(&self) -> NameKey {
-        (self.sheet, self.name.to_lowercase())
+    pub(crate) fn key(&self) -> ScopedNameKey {
+        (self.sheet, name_key(&self.name))
     }
 
     pub(crate) fn parse(tag: StartTag<'_>, problems: &mut Problems) -> Option<Self> {
@@ -59,13 +60,13 @@ impl DefinedName {
     }
 }
 
-pub(crate) type NameKey = (Option<usize>, String);
+pub(crate) type ScopedNameKey = (Option<usize>, NameKey);
 
 /// A name that comes twice counts once, with its last formula, as in Excel.
 #[derive(Debug, Default)]
 pub(crate) struct DefinedNames {
     names: Vec<DefinedName>,
-    places: FxHashMap<NameKey, usize>,
+    places: FxHashMap<ScopedNameKey, usize>,
 }
 
 impl DefinedNames {

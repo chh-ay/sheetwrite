@@ -3910,7 +3910,8 @@ type ProblemCode
     | "rows-left-out"
     | "formula-like-text"
     | "missing-character"
-    | "above-cell-limit";
+    | "above-cell-limit"
+    | "repaired";
 
 interface ProtectedRange
   export interface ProtectedRange {

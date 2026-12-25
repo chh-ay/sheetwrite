@@ -12,6 +12,7 @@ use sheetwrite_document::{
     TypedCells, UndoList, ValidationRule,
 };
 
+use super::made_changes::no_memory;
 use crate::calc::parse;
 use crate::cell_area::area_between;
 use crate::convert::u32_from_usize;
@@ -282,7 +283,9 @@ impl EditedWorkbook for OpenWorkbook<'_> {
 
 impl EditableWorkbook for OpenWorkbook<'_> {
     fn make(&mut self, changes: Vec<AllowedChange>) -> Result<(), ChangeRefusal> {
-        self.steps.get_mut().make(changes)
+        let steps = self.steps.get_mut();
+        let renamed = steps.store().with_names_after(changes);
+        steps.make(renamed.map_err(no_memory)?)
     }
 
     fn finish(self, undo_list: UndoList) -> Result<u32, ChangeRefusal> {

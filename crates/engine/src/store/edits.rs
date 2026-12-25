@@ -5,6 +5,7 @@ mod carried_along;
 mod cells_before;
 mod cells_to_send;
 pub(crate) mod changes_in_steps;
+mod header_names;
 mod held_cells;
 pub(crate) mod made_changes;
 pub(crate) mod open_workbook;

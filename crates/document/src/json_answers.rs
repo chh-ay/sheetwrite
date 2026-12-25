@@ -5,7 +5,7 @@ use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object_type::ObjectType;
 use crate::record::OnDemandCode;
 use crate::record::{
-    from_json_with, to_json, write_string, Choice, ObjectWriter, Record, RecordError,
+    from_json_with, to_json, write_list, write_string, Choice, ObjectWriter, Record, RecordError,
 };
 use crate::tabs::TabRefusal;
 
@@ -68,6 +68,10 @@ pub fn move_answer(moved: &MovedObjects) -> String {
     write_changed_places(&mut out, &moved.previous, shifted);
     write_changes(&mut out, "undo", &moved.not_restored_by_moving_back);
     write_changes(&mut out, "afterMovingBack", &moved.after_moving_back);
+    if !moved.problems.is_empty() {
+        out.push_str(",\"problems\":");
+        write_list(&mut out, &moved.problems);
+    }
     out.push('}');
     out
 }

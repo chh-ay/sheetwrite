@@ -17,6 +17,7 @@ import type {
   Sheet,
   SpillHolderChange,
 } from "../types/document.js";
+import type { Problem } from "../types/problem.js";
 import {
   linkObject,
   linkOf,
@@ -74,6 +75,7 @@ type Answer =
       }[];
       readonly undo: readonly (ObjectChange | TableChange)[];
       readonly afterMovingBack?: readonly (ObjectChange | TableChange)[];
+      readonly problems?: readonly Problem[];
     };
 
 /** The engine's order. */
@@ -365,7 +367,7 @@ export class SheetObjects {
 
   /** Why an object refused the last move of cells; undefined when none did. */
   takeRefusal(): string | undefined {
-    const answer = this.wasm().takeMovedObjects();
+    const answer = this.wasm().takeSideEffects();
     const moved = answer === undefined ? undefined : (JSON.parse(answer) as Answer);
 
     return moved && "refused" in moved ? moved.refused.code : undefined;
@@ -377,7 +379,7 @@ export class SheetObjects {
    * back; null when it changed none, or when the engine refused the edit.
    */
   takeMoved(): MovedRestores | null {
-    const answer = this.wasm().takeMovedObjects();
+    const answer = this.wasm().takeSideEffects();
     if (answer === undefined) return null;
 
     const moved = JSON.parse(answer) as Answer;
@@ -406,6 +408,21 @@ export class SheetObjects {
         ...here.flatMap((change) => (is_of_table(change) ? [] : putOperation(change))),
       ],
     };
+  }
+
+  // Really wanted: opening a file answers with its problems.
+  slop_take_repaired(): readonly Problem[] | undefined {
+    const answer = this.wasm().takeSideEffects();
+    if (answer === undefined) return undefined;
+
+    const moved = JSON.parse(answer) as Answer;
+    if ("refused" in moved) throw new Error(`A loaded table was refused: ${moved.refused.code}`);
+    if (!moved.changed.some(({ type }) => type === "table")) return undefined;
+
+    const { sheets } = this.sheets.workbook;
+    const with_tables = sheets.filter(({ tables }) => tables?.length);
+    this.follow_tables(with_tables, []);
+    return moved.problems ?? [];
   }
 
   /** Returns the operations that restore what `undo` has of the tables. */

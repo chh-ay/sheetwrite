@@ -81,7 +81,7 @@ fn misses_sheet(ast: &Ast, counts: &Counts<'_>) -> bool {
 
 /// Adds the keys of the sheets that `ast` waits for, for a cell, a range, a 3-D
 /// reference or a name.
-pub(crate) fn unresolved_sheet_names(ast: &Ast, out: &mut Vec<String>) {
+pub(crate) fn unresolved_sheet_names(ast: &Ast, out: &mut Vec<SheetNameKey>) {
     if let Ast::Detached(reference) = ast {
         out.push(sheet_name_key(&reference.sheet.name));
     } else if let Ast::SheetSpan(span) = ast {
@@ -247,7 +247,7 @@ pub(crate) fn names_used_only_locally(ast: Ast) -> Vec<String> {
         bind_defined_names(ast, &mut |written| {
             // Behind a sheet it is never the declared one, so the two can't be mixed up.
             if written.on_sheet.is_none() {
-                declared.retain(|name| !name.eq_ignore_ascii_case(written.name));
+                declared.retain(|name| !same_name(name, written.name));
             }
             None
         });
@@ -277,7 +277,7 @@ fn collect_declared_names(ast: &Ast, found: &mut Vec<String>) {
 }
 
 fn is_local(locals: &[Box<str>], name: &str) -> bool {
-    locals.iter().any(|local| local.eq_ignore_ascii_case(name))
+    locals.iter().any(|local| same_name(local, name))
 }
 
 #[expect(

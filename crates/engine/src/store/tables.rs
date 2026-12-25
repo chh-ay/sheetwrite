@@ -2,6 +2,10 @@
 //! it changes.
 
 mod from_document;
+mod header_text;
+mod saved_headers;
+
+pub(in crate::store) use header_text::header_text;
 
 use sheetwrite_base::{Axis, LineShift};
 use sheetwrite_document::{
@@ -156,7 +160,13 @@ impl CellStore {
             scope,
             object: DocumentObject::Table(Box::new(table)),
         };
-        self.change_tables(vec![put], made_by)
+        let new_key = (!self.has_table(id)).then(|| self.table_key(handle, id));
+        let is_set = self.change_tables(vec![put], made_by);
+        if let Some(key) = new_key.flatten().filter(|_| is_set) {
+            self.check_headers_of(key);
+        }
+
+        is_set
     }
 
     pub fn has_table(&self, id: &str) -> bool {
@@ -248,7 +258,7 @@ impl CellStore {
     }
 
     pub(super) fn read_last_moved_tables(&mut self) -> Vec<TableEdit> {
-        let Some(moved) = self.last_moved_objects() else {
+        let Some(moved) = self.objects_changed_along() else {
             return Vec::new();
         };
 
@@ -294,7 +304,7 @@ impl CellStore {
         shift: LineShift,
         lost_cells: &mut Vec<CellBefore>,
     ) {
-        let Some(moved) = self.last_moved_objects() else {
+        let Some(moved) = self.objects_changed_along() else {
             return;
         };
 

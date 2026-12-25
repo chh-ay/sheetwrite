@@ -139,20 +139,20 @@ pub(crate) fn for_each_table_ref(ast: &Ast, visit: &mut TableRefVisit<'_>) {
 /// sheets of linked workbooks come and go this way; the text stays the same.
 pub(crate) fn relink_sheet_refs(
     ast: &mut Ast,
-    key: &str,
+    key: &SheetNameKey,
     handle: Option<SheetHandle>,
     names: &[String],
 ) -> bool {
     let relinked = match (&*ast, handle) {
         (Ast::Detached(reference), Some(linked))
-            if sheet_name_key(&reference.sheet.name) == key =>
+            if sheet_name_key(&reference.sheet.name) == *key =>
         {
             bound_target(reference, linked)
         }
         (Ast::AbsCell(sheet, row, column, flags), None)
             if names
                 .get(sheet.handle.index())
-                .is_some_and(|name| sheet_name_key(name) == key) =>
+                .is_some_and(|name| sheet_name_key(name) == *key) =>
         {
             Some(Ast::Detached(Box::new(DetachedRef {
                 sheet: UnresolvedSheetRef {
@@ -165,7 +165,7 @@ pub(crate) fn relink_sheet_refs(
         (Ast::AbsRange(sheet, r0, c0, r1, c1, flags), None)
             if names
                 .get(sheet.handle.index())
-                .is_some_and(|name| sheet_name_key(name) == key) =>
+                .is_some_and(|name| sheet_name_key(name) == *key) =>
         {
             Some(Ast::Detached(Box::new(DetachedRef {
                 sheet: UnresolvedSheetRef {

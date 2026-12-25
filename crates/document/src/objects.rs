@@ -3,7 +3,7 @@ mod by_name;
 mod by_named_sheet;
 mod sorted_blocks;
 
-use sheetwrite_base::Area;
+use sheetwrite_base::{Area, NameKey};
 
 use crate::formula::FormulaReferences;
 use crate::ids::{ObjectId, ObjectScope, SheetId};
@@ -19,7 +19,6 @@ use by_named_sheet::{can_name_sheets, is_found_by_sheet, ObjectsByNamedSheet};
 
 pub(crate) use by_area::for_each_area;
 pub(crate) use by_name::own_name;
-pub(crate) use by_name::own_name_key;
 pub(crate) use by_named_sheet::references_of;
 pub(crate) use by_named_sheet::ObjectReferences;
 
@@ -134,12 +133,12 @@ impl Objects {
     pub(crate) fn named<'n>(
         &'n self,
         object_types: &'n [ObjectType],
-        folded_name: &'n str,
+        name: &'n NameKey,
     ) -> impl Iterator<Item = ObjectKey> + 'n {
         let of_types = move |list: &&ObjectList| object_types.contains(&list.object_type);
 
         self.lists.iter().filter(of_types).flat_map(move |list| {
-            list.by_name.ids(folded_name).map(|id| ObjectKey {
+            list.by_name.ids(name).map(|id| ObjectKey {
                 scope: list.scope.clone(),
                 object_type: list.object_type,
                 id: id.clone(),

@@ -170,6 +170,18 @@ const RECORDED: &[Recorded] = &[
         Some("s1 B3:D7 H1,H2,H3"),
     ),
     (
+        "cut_over_whole",
+        "s1 B3:D7 H1,H2,H3",
+        &["cut G1:L9 to A1"],
+        Some(""),
+    ),
+    (
+        "cut_over_whole_other",
+        "Other B3:D7 H1,H2,H3",
+        &["cut G1:L9 to Other!A1"],
+        Some(""),
+    ),
+    (
         "cut_onto_header",
         "s1 B3:D7 H1,H2,H3",
         &["cut G3:G4 to C3"],
@@ -666,22 +678,19 @@ fn a_typed_header_renames_its_column_and_the_undo_takes_it_back() {
         let texts: Vec<_> = typed.iter().map(|(at, text)| (cell(at), *text)).collect();
 
         let headers = document.type_headers(&sheet("s1"), &texts);
-        let shown: Vec<_> = headers.renamed.iter().map(|column| column.header).collect();
-        let undo = document
-            .change_as_this_person(headers.changes.into())
-            .unwrap();
+        let renamed = ObjectChanges::new(headers.tables).unwrap_or_default();
+        let undo = document.change_as_this_person(renamed.into()).unwrap();
 
         let all = objects(&document);
         let DocumentObject::Table(after) = &all[0].1 else {
             panic!()
         };
         assert_eq!(names(after), *recorded, "{name}");
-        assert!(
-            texts
-                .iter()
-                .all(|(at, _)| shown.contains(at) || *name == "cut_header_onto_header"),
-            "{name}"
-        );
+        for (at, _) in &texts {
+            let shown = headers.shown.iter().find(|(header, _)| header == at);
+            let position = after.header_at(*at).unwrap();
+            assert_eq!(shown.unwrap().1.as_str(), recorded[position], "{name}");
+        }
 
         document.change_as_this_person(undo).unwrap();
         assert_eq!(objects(&document), before, "{name}");
@@ -698,12 +707,12 @@ fn of_two_texts_for_one_header_the_later_one_counts() {
     ];
 
     let headers = document.type_headers(&sheet("s1"), &typed);
-    let after: Vec<_> = headers
-        .renamed
+    let shown: Vec<_> = headers
+        .shown
         .iter()
-        .map(|column| column.after.as_str())
+        .map(|(_, name)| name.as_str())
         .collect();
-    assert_eq!(after, ["Net", "Gross"]);
+    assert_eq!(shown, ["Net", "Gross"]);
 }
 
 /// Recorded in Excel: it keeps the first data row and empties it.

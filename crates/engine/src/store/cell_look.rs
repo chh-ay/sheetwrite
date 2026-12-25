@@ -13,6 +13,7 @@ use crate::store::CellStore;
 pub(in crate::store) struct Look {
     pub own: StyleId,
     pub shown: StyleId,
+    pub is_header: bool,
 }
 
 /// Cells of one column, one below the other.
@@ -46,11 +47,19 @@ impl CellStore {
                 } else {
                     own
                 };
-                Look { own, shown }
+                Look {
+                    own,
+                    shown,
+                    is_header: false,
+                }
             })
             .collect();
 
         let asked = Area::new(first, last);
+        for header in self.document().headers_in(&cells.sheet_id, asked) {
+            let row = usize_from_u32(header.first().row.index() - first.row.index());
+            looks[row].is_header = true;
+        }
         let linked = self.linked_areas(&cells.sheet_id, asked);
         if !linked.is_empty() {
             let of_link = self.styles.changed(of_column, &link_style());

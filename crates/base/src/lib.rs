@@ -13,7 +13,6 @@ mod lines;
 mod name_key;
 pub mod number_conversion;
 mod number_key;
-mod sheet_name_key;
 mod shift;
 mod text_order;
 
@@ -27,6 +26,8 @@ mod calendar_tests;
 mod excel_decimal_tests;
 #[cfg(test)]
 mod json_tests;
+#[cfg(test)]
+mod name_key_tests;
 #[cfg(test)]
 mod shift_tests;
 #[cfg(test)]
@@ -47,8 +48,11 @@ pub use json::NextKey;
 pub use lines::Axis;
 pub use lines::Lines;
 pub use name_key::name_key;
+pub use name_key::same_name;
+pub use name_key::sheet_name_key;
+pub use name_key::NameKey;
+pub use name_key::SheetNameKey;
 pub use number_key::NumberKey;
-pub use sheet_name_key::sheet_name_key;
 pub use shift::Carried;
 pub use shift::Cut;
 pub use shift::CutAway;

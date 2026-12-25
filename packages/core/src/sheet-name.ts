@@ -11,7 +11,7 @@ function is_forbidden_character(character: string): boolean {
 }
 
 /**
- * Check a worksheet name against Excel's rules and return it in its standard form.
+ * Check a worksheet name against Excel's rules.
  *
  * @param name - The proposed sheet name.
  * @param existingNames - Names already in use; a match, ignoring case, is a duplicate.
@@ -20,18 +20,15 @@ export function validateSheetName(
   name: string,
   existingNames: readonly string[] = [],
 ): SheetNameValidationResult {
-  const normalized = name.normalize("NFC");
-  const key = sheetNameKey(normalized);
+  const key = sheetNameKey(name);
   let code: SheetNameIssueCode | null = null;
-  if (normalized.trim().length === 0) code = "blank";
-  else if (normalized.length > NAME_UNITS_MAX) code = "too-long";
-  else if (normalized.startsWith("'") || normalized.endsWith("'")) code = "edge-apostrophe";
-  else if (Array.from(normalized).some(is_forbidden_character)) code = "forbidden-character";
+  if (name.trim().length === 0) code = "blank";
+  else if (name.length > NAME_UNITS_MAX) code = "too-long";
+  else if (name.startsWith("'") || name.endsWith("'")) code = "edge-apostrophe";
+  else if (Array.from(name).some(is_forbidden_character)) code = "forbidden-character";
   else if (existingNames.some((existing) => sheetNameKey(existing) === key)) code = "duplicate";
   else if (key === RESERVED_KEY) code = "reserved";
-  return code === null
-    ? { ok: true, name: normalized, key }
-    : { ok: false, code, name: normalized, key };
+  return code === null ? { ok: true, name, key } : { ok: false, code, name, key };
 }
 
 /** A sheet's name for a file: its own without the ending, cut to Excel's rules; `undefined` when none is left. */

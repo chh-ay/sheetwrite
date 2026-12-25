@@ -3,7 +3,6 @@ mod moved_rules;
 mod on_demand_move;
 mod tables;
 
-pub use tables::RenamedColumn;
 pub use tables::RowsToRemove;
 pub use tables::TypedHeaders;
 
@@ -24,6 +23,7 @@ use crate::object::shifted::Shifted;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use crate::objects::Objects;
+use crate::problem::Problem;
 use crate::rules;
 use crate::sheet_settings::{SettingsChange, SheetSettings};
 use crate::tabs::{TabChange, TabRefusal, Tabs};
@@ -81,7 +81,7 @@ pub struct ShiftedObjects {
     pub lists: Vec<(ObjectScope, ObjectType)>,
 }
 
-/// What moving cells did to the objects.
+/// What moving or loading cells did to the objects.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MovedObjects {
     /// The changed objects as they were before, without the shifted ones.
@@ -91,6 +91,8 @@ pub struct MovedObjects {
     pub not_restored_by_moving_back: ObjectChanges,
     /// The same objects as moving the cells back leaves them.
     pub after_moving_back: ObjectChanges,
+    /// What a load corrected in the saved objects.
+    pub problems: Vec<Problem>,
 }
 
 impl MovedObjects {
@@ -504,6 +506,7 @@ impl Document {
             shifted: outcome.shifted_objects,
             not_restored_by_moving_back: outcome.not_restored_by_moving_back.objects,
             after_moving_back: ObjectChanges::default(),
+            problems: Vec::new(),
         });
         self.move_settings(&moved.reversed());
         self.restore_settings(outcome.not_restored_by_moving_back.settings);
@@ -649,6 +652,7 @@ impl Document {
             shifted: None,
             not_restored_by_moving_back,
             after_moving_back,
+            problems: Vec::new(),
         })
     }
 

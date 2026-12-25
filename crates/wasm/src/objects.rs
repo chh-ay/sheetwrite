@@ -76,11 +76,12 @@ impl CellStore {
             .set_frozen_lines(sheet, rows, columns);
     }
 
-    /// What the last edit that moved cells did, as `changeObjects` answers, with
-    /// `afterMovingBack`; `undefined` when it touched no object.
-    #[wasm_bindgen(js_name = takeMovedObjects)]
-    pub fn take_moved_objects(&mut self) -> Option<String> {
-        self.0.store_for_old_calls().take_moved_objects()
+    /// What the last edit or load did to objects without being asked, as
+    /// `changeObjects` answers, with `afterMovingBack` and `problems`; `undefined`
+    /// when it touched no object.
+    #[wasm_bindgen(js_name = takeSideEffects)]
+    pub fn take_side_effects(&mut self) -> Option<String> {
+        self.0.store_for_old_calls().take_side_effects()
     }
 }
 
