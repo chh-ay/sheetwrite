@@ -9,7 +9,6 @@ import {
   type DocumentOp,
   type Grid,
   type GridConfig,
-  initSheetwrite,
   type RowBridgeProjection,
 } from "@sheetwrite/core";
 import { createGridController, createSimpleGridInput } from "@sheetwrite/core/adapter";
@@ -58,12 +57,15 @@ export interface AccountsGrid {
   dispose(): void;
 }
 
-/** Mounts the accounts grid in `host` with a row bridge that names each account. */
+/**
+ * Mounts the accounts grid in `host` with a row bridge that names each
+ * account. Rejects when `signal` gives the start up.
+ */
 export async function startAccountsGrid(
   host: HTMLElement,
   handlers: AccountsHandlers,
+  signal: AbortSignal,
 ): Promise<AccountsGrid> {
-  await initSheetwrite();
   let next_id = INITIAL_ACCOUNTS.length + 1;
   let deny_next = false;
   let server_responses = 0;
@@ -98,7 +100,7 @@ export async function startAccountsGrid(
     createRowId: () => `account-${String(next_id++).padStart(3, "0")}`,
   });
 
-  const controller = createGridController(
+  const controller = await createGridController(
     host,
     {
       ...input,
@@ -109,6 +111,7 @@ export async function startAccountsGrid(
         deny_next = false;
         return "deny";
       },
+      signal,
     },
     {
       onRowDelta: (projection) => {

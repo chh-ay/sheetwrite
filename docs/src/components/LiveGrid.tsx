@@ -85,7 +85,7 @@ export function LiveGrid(rawProps: LiveGridProps) {
     on(source, (shown) => {
       const element = host;
       let dispose: (() => void) | undefined;
-      let removed = false;
+      const removal = new AbortController();
       const observer = new IntersectionObserver(
         (entries) => {
           if (!entries.some((entry) => entry.isIntersecting)) return;
@@ -96,22 +96,24 @@ export function LiveGrid(rawProps: LiveGridProps) {
             import("@docs/figures/live-workbooks.js"),
           ])
             .then(([{ mountLiveGrid: mount_live_grid }, { liveWorkbook: live_workbook }]) =>
-              mount_live_grid(element, live_workbook(shown)),
+              mount_live_grid(element, live_workbook(shown), removal.signal),
             )
             .then(
               (teardown) => {
-                if (removed) return teardown();
+                if (removal.signal.aborted) return teardown();
                 dispose = teardown;
                 set_state("ready");
               },
-              () => set_state("failed"),
+              () => {
+                if (!removal.signal.aborted) set_state("failed");
+              },
             );
         },
         { rootMargin: PRELOAD_MARGIN },
       );
       observer.observe(element);
       onCleanup(() => {
-        removed = true;
+        removal.abort();
         observer.disconnect();
         dispose?.();
       });

@@ -2,11 +2,9 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test
 
 import {
   type ContextMenuItem,
-  createGridFromSnapshot,
   type Grid,
   initSheetwrite,
   type PivotDefinition,
-  type SnapshotGridOptions,
   type WorkbookSnapshot,
 } from "../src/index.js";
 import {
@@ -17,9 +15,11 @@ import {
 import { loadPanels } from "../src/panels/panel-loader.js";
 import { editPivotCell, pivotDataFormula } from "../src/panels/pivot-actions.js";
 import { showPivotDetails } from "../src/panels/pivot-drill.js";
+import { gridFromSnapshot } from "../src/persistence.js";
 import { pivotsAddon } from "../src/pivots.js";
 import { storeEngine } from "../src/store/engine-registry.js";
 import { installCanvasTestStubs } from "../src/testing.js";
+import type { GridSettings } from "../src/types/grid-start.js";
 import { snapshotLiteral } from "./fixtures.js";
 
 beforeAll(async () => {
@@ -68,7 +68,7 @@ function sales_pivot(changes: Partial<PivotDefinition> = {}): PivotDefinition {
   };
 }
 
-function mount(pivot: PivotDefinition = sales_pivot(), options: SnapshotGridOptions = {}): Grid {
+function mount(pivot: PivotDefinition = sales_pivot(), options: GridSettings = {}): Grid {
   const columns = (count: number) =>
     Array.from({ length: count }, (_, index) => ({
       key: `c${index}`,
@@ -129,7 +129,7 @@ function mount(pivot: PivotDefinition = sales_pivot(), options: SnapshotGridOpti
   Object.defineProperty(host, "clientWidth", { value: 900, configurable: true });
   Object.defineProperty(host, "clientHeight", { value: 400, configurable: true });
   document.body.appendChild(host);
-  const grid = createGridFromSnapshot(host, snapshot, options);
+  const grid = gridFromSnapshot(host, snapshot, options);
   grids.push(grid);
   return grid;
 }

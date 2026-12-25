@@ -29,18 +29,21 @@ more than 256 entries in one object or array, or more than 32 levels becomes
 `{ truncated: true }`.
 
 ```ts prelude="wasm" partial="requires application-specific WASM URLs" title="Initialization recovery"
-import { initSheetwrite, isSheetwriteError } from "@sheetwrite/core";
+import { createGrid, type Grid, isSheetwriteError, type Workbook } from "@sheetwrite/core";
+declare const host: HTMLElement;
+declare const workbook: Workbook;
 declare const wasmUrl: URL;
 declare const correctedWasmUrl: URL;
 declare function showInitializationError(message: string): void;
 
+let grid: Grid;
 try {
-  await initSheetwrite({ source: wasmUrl });
+  grid = await createGrid(host, { workbook, engine: { source: wasmUrl } });
 } catch (error) {
   if (!isSheetwriteError(error) || error.code !== "initialization-failed") throw error;
   showInitializationError(error.message);
-  // A failed source does not poison readiness. Retry with corrected input.
-  await initSheetwrite({ source: correctedWasmUrl });
+  // The element is as it was, so you can start again with the right address.
+  grid = await createGrid(host, { workbook, engine: { source: correctedWasmUrl } });
 }
 ```
 
@@ -175,9 +178,9 @@ back the part it already applied, only the grid of that workbook emits
 Neither the refused edit nor any part of it was sent to your data source or to
 other people.
 
-To continue, destroy the grid, call `initSheetwrite()` again and create a new
-grid from a document that you saved, for example through persistence or sync.
-The restart uses the same compiled module and does not download it again. Do
+To continue, destroy the grid and call `createGrid` with a document that you
+saved, for example through persistence or sync. It starts the engine again. The
+restart uses the same compiled module and does not download it again. Do
 not read the failed grid or store to get the document: its engine state is not
 reliable.
 
@@ -188,12 +191,7 @@ your app has them outside the engine:
 - **With your own saving**, use the operations from the `change` events that your server has not confirmed.
 
 ```ts prelude="wasm" partial="requires surrounding host state" title="Restart after an engine failure"
-import {
-  createGridFromSnapshot,
-  type Grid,
-  initSheetwrite,
-  type WorkbookSnapshot,
-} from "@sheetwrite/core";
+import { createGrid, type Grid, type WorkbookSnapshot } from "@sheetwrite/core";
 declare const host: HTMLElement;
 declare function lastSavedSnapshot(): Promise<WorkbookSnapshot>;
 declare function useGrid(next: Grid): void;
@@ -202,8 +200,7 @@ declare function reportEngineFailure(code: string): void;
 grid.on("engine-failed", async ({ error }) => {
   reportEngineFailure(error.code);
   grid.destroy();
-  await initSheetwrite();
-  useGrid(createGridFromSnapshot(host, await lastSavedSnapshot()));
+  useGrid(await createGrid(host, { snapshot: await lastSavedSnapshot() }));
 });
 ```
 

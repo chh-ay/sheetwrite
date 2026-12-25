@@ -224,8 +224,8 @@ export function whenFormulasCalculated(store: Store): Promise<void> {
  *   ],
  * });
  * ```
- * @param functions - The functions to add to every grid created after `initSheetwrite`.
- * @returns The add-on to pass in `initSheetwrite({ addons })`.
+ * @param functions - The functions to add to every grid created after the add-on is installed.
+ * @returns The add-on, for `addons` of `initSheetwrite` or `engine.addons` of `createGrid`.
  * @see /docs/features/formulas/custom-functions/
  */
 export function functionsAddon(

@@ -94,12 +94,14 @@ function grid_suggester(store: Store): { suggester: FormulaSuggester; dispose():
  *
  * @example
  * ```ts
- * import { initSheetwrite } from "@sheetwrite/core";
+ * import { createGrid, type Workbook } from "@sheetwrite/core";
  * import { formulaAssistAddon } from "@sheetwrite/formula-assist";
  *
- * await initSheetwrite({ addons: [formulaAssistAddon()] });
+ * function showWorkbook(host: HTMLElement, workbook: Workbook) {
+ *   return createGrid(host, { workbook, engine: { addons: [formulaAssistAddon()] } });
+ * }
  * ```
- * @returns The add-on to pass in `initSheetwrite({ addons })`.
+ * @returns The add-on to pass in `engine.addons` of `createGrid`.
  * @see /docs/features/formulas/formula-assist/
  */
 export function formulaAssistAddon(): SheetwriteAddon {

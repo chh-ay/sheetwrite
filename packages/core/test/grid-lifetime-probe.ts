@@ -1,11 +1,12 @@
+import { actionFeedbackFor } from "../src/action-feedback.js";
+import { prepareMergeIndex } from "../src/canvas-paint.js";
 // Grid lifetime probe, run by grid-lifetime.test.ts in a fresh bun process.
 // A WeakRef is cleared only after a garbage collection that runs on a stack
 // without the referent, and sibling suites in the shared `bun test` process
 // keep their own objects alive, so the probe runs alone. It prints the names
 // of the objects that a forced collection did not free, as JSON.
-import { actionFeedbackFor } from "../src/action-feedback.js";
-import { prepareMergeIndex } from "../src/canvas-paint.js";
-import { createGrid, initSheetwrite } from "../src/index.js";
+import { buildGrid } from "../src/grid-start.js";
+import { initSheetwrite } from "../src/index.js";
 import { storeEngine } from "../src/store/engine-registry.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { Grid, Workbook } from "../src/types.js";
@@ -45,7 +46,7 @@ function tracked(name: string, value: object | null | undefined): TrackedObject[
 function use_and_destroy(index: number): TrackedObject[] {
   const host = document.createElement("div");
   document.body.append(host);
-  const grid: Grid = createGrid(host, {
+  const grid: Grid = buildGrid(host, {
     workbook: workbook(),
     data: {
       rowCount: 200,
@@ -90,7 +91,7 @@ function use_and_destroy(index: number): TrackedObject[] {
 async function use_and_import(): Promise<{ grid: Grid; objects: TrackedObject[] }> {
   const host = document.createElement("div");
   document.body.append(host);
-  const grid = createGrid(host, {
+  const grid = buildGrid(host, {
     workbook: workbook(),
     data: {
       rowCount: 200,

@@ -1,6 +1,6 @@
 ```ts compile title="analysis.ts"
 import "@sheetwrite/core/styles.css";
-import { createGrid, initSheetwrite, type Workbook } from "@sheetwrite/core";
+import { createGrid, type Workbook } from "@sheetwrite/core";
 import { chartsAddon } from "@sheetwrite/charts";
 
 // An "orders" sheet with a header row (Month in column C, Region in D, Revenue in J)
@@ -10,13 +10,12 @@ const MONTH = 2;
 const REGION = 3;
 const REVENUE = 9;
 
-// Charts draw through their package; the pivot computes once the pivot family loads
-await initSheetwrite({ addons: [chartsAddon()] });
 // The grid fills its host, so the host needs a height
 const host = document.querySelector<HTMLElement>("#grid");
 if (host === null) throw new Error("Missing #grid host");
 host.style.height = "480px";
-const grid = createGrid(host, { workbook });
+// Charts draw through their package; the pivot computes once the pivot family loads
+const grid = await createGrid(host, { workbook, engine: { addons: [chartsAddon()] } });
 
 grid.setPivot(
   {
