@@ -551,13 +551,10 @@ export type {
 } from "./types.js";
 
 export {
-  assertWorkbookTables,
   DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS,
   validateWorkbookTableName,
-  validWorkbookTable,
   validWorkbookTableXmlElement,
   type WorkbookTableNameIssueCode,
   type WorkbookTableNameValidationResult,
-  type WorkbookTableResourceLimits,
   workbookTableNameKey,
 } from "./workbook-table.js";

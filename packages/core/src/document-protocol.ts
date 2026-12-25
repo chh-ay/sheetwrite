@@ -98,6 +98,8 @@ import {
   arrayAt,
   checkField,
   checkFields,
+  checkLength,
+  checkName,
   checkValue,
   type DocumentValidationError,
   type FieldReader,
@@ -114,11 +116,12 @@ import {
 } from "./validation-schema.js";
 import { isWorkbookFontFamily, MAX_FONT_FAMILY_LENGTH } from "./workbook-font.js";
 import {
-  assertWorkbookTables,
   DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS,
-  validWorkbookTable,
-  validWorkbookTableXmlElement,
+  MAX_TABLE_NAME_LENGTH,
+  MAX_TOTALS_LABEL_LENGTH,
+  tableFitsSnapshot,
   tableHasDataRow,
+  validWorkbookTableXmlElement,
 } from "./workbook-table.js";
 
 /** Current workbook snapshot schema version accepted by Sheetwrite. */
@@ -811,11 +814,6 @@ export function assertWorkbookAllocationLimits(
     throw new SnapshotResourceError("maxSheets", limits.maxSheets, workbook.sheets.length);
   }
 
-  assertWorkbookTables(
-    workbook.sheets,
-    DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS,
-    (workbook.namedRanges ?? []).map((range) => range.name),
-  );
   for (const sheet of workbook.sheets) {
     if ((sheet.hyperlinks?.length ?? 0) > MAX_HYPERLINKS_PER_SHEET) {
       throw new SnapshotResourceError(
@@ -1476,6 +1474,11 @@ function validate_workbook_table_column_shape(
   const column = recordAt(value, path, errors);
   if (!column) return;
   checkFields(column, path, errors, TABLE_COLUMN_FIELDS);
+  checkName(column, "id", MAX_TABLE_NAME_LENGTH, path, errors);
+  checkName(column, "name", MAX_TABLE_NAME_LENGTH, path, errors);
+  checkLength(column, "totalsRowLabel", MAX_TOTALS_LABEL_LENGTH, path, errors);
+  const filter = ownValue(column, "filter");
+  if (filter !== undefined) validate_filter_shape(filter, `${path}.filter`, errors);
   const totals_function = ownValue(column, "totalsRowFunction");
   if (
     totals_function !== undefined &&
@@ -1513,6 +1516,7 @@ function validate_workbook_table_shape(
   const table = recordAt(value, path, errors);
   if (!table) return;
   checkFields(table, path, errors, partial ? TABLE_PATCH_NAME_FIELDS : TABLE_ID_FIELDS);
+  checkName(table, "name", MAX_TABLE_NAME_LENGTH, path, errors);
 
   const range = ownValue(table, "range");
   if (range !== undefined || !partial) validate_range_shape(range, `${path}.range`, errors);
@@ -1538,7 +1542,10 @@ function validate_workbook_table_shape(
   if (style_value !== undefined && style_value !== null) {
     const style_path = `${path}.style`;
     const style = recordAt(style_value, style_path, errors);
-    if (style) checkFields(style, style_path, errors, TABLE_STYLE_FIELDS);
+    if (style) {
+      checkFields(style, style_path, errors, TABLE_STYLE_FIELDS);
+      checkLength(style, "name", MAX_TABLE_NAME_LENGTH, style_path, errors);
+    }
   } else if (!partial && style_value === null) {
     invalid(errors, `${path}.style`, "Table style may not be null");
   }
@@ -3534,7 +3541,7 @@ function validate_json_safe_snapshot(
           `${path}.tables[${index}]`,
           `Table ${table.name} had no row for data, so its cells are an ordinary range now`,
         );
-      } else if (!validWorkbookTable(table, sheet, accepted_tables)) {
+      } else if (!tableFitsSnapshot(table, sheet, accepted_tables)) {
         invalid(
           errors,
           `${path}.tables[${index}]`,
