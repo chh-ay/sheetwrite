@@ -64,6 +64,7 @@ pub(crate) mod measures;
 mod model_axis_tests;
 mod model_items;
 mod model_layout;
+pub(crate) mod model_rows;
 mod model_source;
 #[cfg(test)]
 mod time_intelligence_tests;

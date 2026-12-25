@@ -193,7 +193,7 @@ impl CellStore {
                 SourceRef::Range { .. } | SourceRef::Table(_) | SourceRef::Invalid => None,
             });
         column.map_or_else(PivotOutput::default, |found| {
-            model_column_items(self, found, limit)
+            model_column_items(&self.model_rows(), found, limit)
         })
     }
 }
@@ -210,7 +210,9 @@ impl CellStore {
     ) -> Result<StoreSource<'a>, FormulaError> {
         let PivotSourceArea { rect, names } = self.resolve_pivot_source(source)?;
         let model = match source {
-            SourceRef::Model { table, fields } => Some(ModelSource::build(self, table, fields)?),
+            SourceRef::Model { table, fields } => {
+                Some(ModelSource::build(self.model_rows(), table, fields)?)
+            }
             SourceRef::Range { .. } | SourceRef::Table(_) | SourceRef::Invalid => None,
         };
         Ok(StoreSource {
@@ -253,20 +255,23 @@ impl CellStore {
             }
 
             SourceRef::Table(id) => {
-                let table = self.table_by_id(id).ok_or(FormulaError::Ref)?;
+                let table = self.model_rows().table(id).ok_or(FormulaError::Ref)?;
                 Ok(PivotSourceArea {
                     rect: SourceRect::table(table),
                     names: Some(&table.columns),
                 })
             }
             SourceRef::Model { table: id, .. } => {
-                if let Some(table) = self.table_by_id(id) {
+                if let Some(table) = self.model_rows().table(id) {
                     return Ok(PivotSourceArea {
                         rect: SourceRect::table(table),
                         names: Some(&table.columns),
                     });
                 }
-                let (_, stored) = self.stored_table(id).ok_or(FormulaError::Ref)?;
+                let (_, stored) = self
+                    .model_rows()
+                    .stored_table(id)
+                    .ok_or(FormulaError::Ref)?;
                 Ok(PivotSourceArea {
                     rect: SourceRect::stored(stored.rows, u32_from_usize(stored.columns.len())),
                     names: None,

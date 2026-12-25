@@ -86,6 +86,7 @@ mod text;
 mod text_tests;
 mod unfinished;
 mod value;
+mod value_call;
 mod wildcard;
 
 #[cfg(test)]
@@ -167,6 +168,7 @@ pub(crate) use value::number_from_text;
 pub(crate) use value::text_entry;
 pub(crate) use value::text_from_value;
 use value::{bool_from_value, cached_formula_value, compare_operands};
+pub(crate) use value_call::call_with_values;
 pub(crate) use wildcard::Wildcard;
 
 #[cfg(test)]
@@ -536,8 +538,8 @@ impl CellStore {
         cell_value(result)
     }
 
-    /// Evaluate a conditional-format rule's or a measure's parsed expression
-    /// at `place`. The pass recomputes nothing, so referenced formula cells
+    /// Evaluate a conditional-format rule's parsed expression at `place`;
+    /// nothing else uses it. The pass recomputes nothing, so referenced formula cells
     /// give their stored results. The origin guard gives zero-argument
     /// ROW/COLUMN the target cell's coordinates.
     pub(crate) fn eval_conditional_ast(

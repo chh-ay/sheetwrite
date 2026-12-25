@@ -14,10 +14,7 @@ use super::parser::{BinaryOperator, UnaryOperator};
 use super::scalar::{arithmetic, compare, concatenate, extreme_pair, logic, same_key, truth};
 use super::too_deep;
 use crate::convert::{f64_from_usize, usize_from_u32};
-use crate::eval::analysis::lambda::{bind_slots, unbind_slots, Slot};
-use crate::eval::ConditionalPlace;
-use crate::formula_slots::FormulaResults;
-use crate::sheet_handle::SheetHandle;
+use crate::eval::call_with_values;
 use crate::types::{FormulaError, Value};
 
 #[derive(Debug)]
@@ -240,9 +237,17 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
                 self.binary(operator, &first, right, context)
             }
             Expr::Call(function, arguments) => self.call(function, arguments, context),
-            Expr::Worksheet { call, arguments } => {
+            Expr::Worksheet {
+                function,
+                arguments,
+            } => {
                 let program = self.program;
-                self.worksheet(call, program.arguments(arguments), context)
+                let values = program
+                    .arguments(arguments)
+                    .iter()
+                    .map(|id| self.scalar(*id, context))
+                    .collect();
+                call_with_values(function, values)
             }
             Expr::Let { slot, value, body } => {
                 self.with_variable(slot, value, context, |evaluator| {
@@ -482,29 +487,6 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
             Condition::IsBlank => Value::Bool(first == Value::Blank),
             Condition::IsError => Value::Bool(matches!(first, Value::Error(_))),
         }
-    }
-
-    fn worksheet(&mut self, index: u32, ids: &[ExprId], context: &Context) -> Value {
-        let Some(call) = self.program.worksheet.get(usize_from_u32(index)) else {
-            return Value::Error(FormulaError::Name);
-        };
-        let slots = ids
-            .iter()
-            .map(|id| Slot::Value(self.scalar(*id, context), None))
-            .collect();
-        let store = self.model.store();
-        let mut results = FormulaResults::default();
-        bind_slots(&mut results, slots);
-        // A worksheet function in a measure has no cell of its own: it
-        // evaluates at the first sheet's top-left cell, unshifted.
-        let place = ConditionalPlace {
-            sheet: SheetHandle::from_raw(0),
-            target: (0, 0),
-            shift: (0, 0),
-        };
-        let value = store.eval_conditional_ast(call, place, &mut results);
-        unbind_slots(&mut results);
-        value
     }
 
     /// Gives the column's value in the row that the innermost row context reaching its table

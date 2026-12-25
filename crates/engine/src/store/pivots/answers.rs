@@ -60,8 +60,9 @@ impl CellStore {
         source: &StoreSource<'_>,
     ) -> Result<PivotCache, FormulaError> {
         let mut built = PivotCache::build(definition, source)?;
+        let model = self.model_rows();
         built.name_measures(|id| {
-            let measure = self.measure_by_id(id);
+            let measure = model.measure(id);
             measure.map(|found| found.to.column.clone())
         });
         Ok(built)

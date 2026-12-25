@@ -16,7 +16,7 @@ impl CellStore {
         pivot.answers = None;
         for value in &pivot.saved.definition.values {
             let missing = value.measure.as_ref();
-            if missing.is_some_and(|id| self.measure_by_id(id).is_none()) {
+            if missing.is_some_and(|id| self.model_rows().measure(id).is_none()) {
                 return Err(FormulaError::Ref);
             }
         }

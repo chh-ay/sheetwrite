@@ -66,14 +66,6 @@ impl CellStore {
         }
     }
 
-    pub(crate) fn stored_table(&self, id: &str) -> Option<(usize, &StoredTable)> {
-        self.stored_tables
-            .as_deref()?
-            .iter()
-            .enumerate()
-            .find(|(_, table)| &*table.id == id)
-    }
-
     /// They are in the order they arrived.
     pub(crate) fn stored_table_list(&self) -> &[StoredTable] {
         self.stored_tables.as_deref().map_or(&[], Vec::as_slice)
