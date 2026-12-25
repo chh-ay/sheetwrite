@@ -16,7 +16,7 @@
 //! When the spill waits for the formula in turn, they are in a loop. Its formulas
 //! start once from empty cells and forget their pairs with each other, each of them
 //! only once. When the loop closes again, what at least one of them shows is fixed
-//! for the pass. Only a loop that iterates can open again; see `JoinedLoops`.
+//! for the pass. Only a loop that iterates can open again; see `PassLoops`.
 
 use std::cmp::Reverse;
 
