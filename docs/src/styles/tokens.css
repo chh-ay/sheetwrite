@@ -523,8 +523,6 @@
   --sw-footer-glow-width: 36rem;
   /* The 404 page's search field. */
   --sw-not-found-search-width: 24rem;
-  /* A diagram drawn at its own size: a narrower frame scrolls it. */
-  --sw-collab-flow-width: 47.5rem;
   /* The fade at a scrolling table's edges: the cover and the shadow. */
   --sw-scroll-cover: 2rem;
   --sw-scroll-shadow: 0.8rem;

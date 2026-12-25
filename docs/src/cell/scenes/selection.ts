@@ -47,7 +47,7 @@ const scene: Scene = {
       ball.add("rect", { y: -4, width: 9, height: 9, fill: "#ffffff" }),
     );
     for (const [index, letter] of LETTERS.entries())
-      words(stage, LEFT + (index + 0.5) * TILE.width, TOP - 7, letter, 15, "#e5d4ff");
+      words(stage, LEFT + (index + 0.5) * TILE.width, TOP - 9, letter, 15, "#e5d4ff");
     const tiles = [0, 1, 2, 3].flatMap((y) => {
       words(stage, LEFT - 14, TOP + (y + 0.68) * TILE.height, String(y + 1), 15, "#e5d4ff");
       return LETTERS.map((_, x) => ({
@@ -74,7 +74,7 @@ const scene: Scene = {
       const shown = has_landed ? dance : before;
       const middle = (on: readonly [number, number]) => ({
         x: LEFT + (on[0] + 0.5) * TILE.width,
-        y: TOP + (on[1] + 0.8) * TILE.height,
+        y: TOP + (on[1] + 0.98) * TILE.height,
       });
       const from = middle(before.on);
       const to = middle(dance.on);

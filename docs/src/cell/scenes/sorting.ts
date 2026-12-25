@@ -27,8 +27,8 @@ const scene: Scene = {
     });
     band(stage, paint("#6ea8d8", "#0d182c"), 146, 60);
     for (const [index, x] of PLACE.entries()) {
-      stage.add("ellipse", { cx: x, cy: 172, rx: 29, ry: 11, fill: paint("#ffffff", "#2f4a78") });
-      words(stage, x, 178, String(index + 1), 17, paint(INK, "#ffffff"));
+      stage.add("ellipse", { cx: x, cy: 177, rx: 29, ry: 11, fill: paint("#ffffff", "#2f4a78") });
+      words(stage, x, 183, String(index + 1), 17, paint(INK, "#ffffff"));
     }
     const people = TALL.map((_, index) => new Creature(stage, 121 + index));
     stage.add("path", {

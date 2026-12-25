@@ -26,7 +26,7 @@ import keys from "./scenes/keys.js";
 import kitchen from "./scenes/kitchen.js";
 import lantern from "./scenes/lantern.js";
 import library from "./scenes/library.js";
-import magic from "./scenes/magic.js";
+import machine from "./scenes/machine.js";
 import mirrors from "./scenes/mirrors.js";
 import muzzle from "./scenes/muzzle.js";
 import offset from "./scenes/offset.js";
@@ -251,9 +251,9 @@ export const CELL_PICTURES: Readonly<Record<string, CellPicture>> = {
     scene: library,
     alt: "The cell rolls along full bookshelves on a ladder and pulls out one book after another.",
   },
-  magic: {
-    scene: magic,
-    alt: "Numbers jump into a top hat with the name of a function. The cell taps it with a wand, and the result rises out of it.",
+  machine: {
+    scene: machine,
+    alt: "Values jump into a machine with the name of a function, and the cell gets the result: SUM makes 12 of 3, 4 and 5, MAX keeps the 8 and throws the others out, UPPER turns hi into HI.",
   },
   sprint: {
     scene: sprint,
