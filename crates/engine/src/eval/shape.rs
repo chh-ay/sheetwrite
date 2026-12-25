@@ -183,6 +183,15 @@ impl SizeBound {
         }
     }
 
+    /// [`Self::known`], unless an argument that fails can leave fewer cells.
+    pub(in crate::eval) const fn certain(self) -> Option<Extent> {
+        if self.can_be_smaller {
+            None
+        } else {
+            self.known()
+        }
+    }
+
     /// The size of an array that holds a value for each cell, when it is known.
     /// A function's own limit applies to it before anything is calculated.
     pub(in crate::eval) const fn known_values(self) -> Option<Extent> {
