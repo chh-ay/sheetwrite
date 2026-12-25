@@ -118,8 +118,14 @@
    preloads; only code lines use the mono face. Every label carries a halo in
    the canvas colour, so it reads over the lines. */
 .sw-art-diagram__canvas {
-  border: var(--sw-hairline) solid var(--sw-border);
+  /* An outline, since a border would take its width from the drawing. */
+  outline: var(--sw-hairline) solid var(--sw-border);
+  outline-offset: calc(-1 * var(--sw-hairline));
   background: var(--sw-surface-1);
+}
+/* A showcase's figure has its own frame. */
+.sw-showcase__figure .sw-art-diagram__canvas {
+  outline: 0;
 }
 .sw-blueprint {
   --bp-canvas: var(--sw-surface-1);

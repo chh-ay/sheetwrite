@@ -595,7 +595,6 @@
   border: var(--sw-sp-line) solid var(--sw-border);
   border-radius: var(--sw-radius-surface);
   background: var(--sw-surface-1);
-  box-shadow: var(--sw-shadow-lg);
 }
 
 .sw-sp-resource-panel .sw-sp-debug-disclosure {

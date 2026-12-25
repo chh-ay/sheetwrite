@@ -421,7 +421,7 @@
   margin: 0;
   padding: var(--sw-space-1) var(--sw-space-2);
   border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-round);
+  border-radius: var(--sw-radius);
   background: var(--sw-surface-1);
   font-size: var(--sw-text-eyebrow);
 }

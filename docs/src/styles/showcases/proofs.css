@@ -366,12 +366,12 @@
   outline-offset: 2px;
 }
 
-/* A column is as wide as the longest control label ("Lose next
-   acknowledgement"), so the groups wrap before a label spills its button. */
+/* A column is as wide as the longest control label ("Add $500 to Stonegate
+   Media"), so the groups wrap before a label spills its button. */
 .sw-dbx__diagnostics-body,
 .sw-clb__advanced-body {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
   gap: var(--sw-space-4);
   padding: var(--sw-space-3);
   border-top: 1px solid var(--sw-border);
@@ -482,7 +482,7 @@
   height: 1.15rem;
   place-items: center;
   padding-inline: var(--sw-space-1);
-  border-radius: var(--sw-radius-round);
+  border-radius: var(--sw-radius);
   background: color-mix(in srgb, var(--sw-warning) 22%, transparent);
   color: var(--sw-warning);
   font: var(--sw-weight-semibold) var(--sw-text-caption) var(--sw-font-mono);

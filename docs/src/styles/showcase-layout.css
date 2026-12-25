@@ -247,7 +247,6 @@
   border: var(--sw-hairline) solid var(--sw-border);
   border-radius: var(--sw-radius-surface);
   background: var(--sw-surface-1);
-  box-shadow: var(--sw-shadow-md);
 }
 
 /* Every panel grid sizes its column to the card, not to its widest label,
