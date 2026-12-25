@@ -7,6 +7,7 @@ use crate::store::CellStore;
 use crate::types::{CellKey, CellRange, FormulaError, FormulaResult, Value};
 
 use super::argument::ValueSource;
+use super::array::ast_produces_array;
 use super::cells::{Cells, EachValue};
 use super::place::{placed_cell, placed_range};
 use super::shape::Extent;
@@ -604,16 +605,9 @@ impl CellStore {
         let Some(range) = range_from_ast(ast, self.name_scope(formula_sheet)) else {
             let matrix = match self.eval_dynamic_array(ast, formula_sheet, pass, depth + 1) {
                 Some(result) => result?,
-                // A LET counts as an array because of a name it binds: `LET(r,A1:A3,SUM(r))`.
-                None if matches!(ast, Ast::Func(Func::Let, ..)) => {
-                    match self.eval_ast(ast, formula_sheet, pass, depth + 1) {
-                        // Recorded: `ROWS(VSTACK(LET(r,SEQUENCE(3),NA()),1))` is #N/A.
-                        Value::Error(error) => return Err(error),
-                        value @ (Value::Blank
-                        | Value::Number(_)
-                        | Value::Text(_)
-                        | Value::Bool(_)) => EvalMatrix::one_value(value),
-                    }
+                // An expression that may give an array can end in one value: `LET(r,A1:A3,SUM(r))`.
+                None if ast_produces_array(ast, pass.shapes(self.name_scope(formula_sheet))) => {
+                    self.eval_one_value(ast, formula_sheet, pass, depth)?
                 }
                 None => return Err(FormulaError::Value),
             };
