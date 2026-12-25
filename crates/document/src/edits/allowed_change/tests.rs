@@ -1,6 +1,6 @@
 use sheetwrite_base::{Axis, Lines};
 
-use super::{AllowedChange, JudgedCells, SheetArea, StyleRuns};
+use super::{restyled, AllowedChange, JudgedCells, SheetArea, StyleRuns};
 use crate::edits::plan::tests::model::{area, Model};
 use crate::edits::workbook::EditedWorkbook;
 use crate::ids::SheetId;
@@ -23,7 +23,8 @@ fn nothing_is_changed_beyond_the_open_cells() {
     };
     for (last_row, is_allowed) in [(0, true), (1, true), (2, false)] {
         let styled = StyleRuns::uniform(area((0, 0), (last_row, 1)), 1);
-        assert_eq!(upper.restyle(styled).is_some(), is_allowed, "{last_row}");
+        let change = restyled(upper.cells(), styled);
+        assert_eq!(change.is_some(), is_allowed, "{last_row}");
     }
 }
 

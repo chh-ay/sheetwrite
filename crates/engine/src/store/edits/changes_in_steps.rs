@@ -11,7 +11,7 @@ use sheetwrite_document::{
 use super::carried_along::CarriedAlong;
 use super::made_changes::MadeChanges;
 use super::room::UnsavedLimit;
-use super::structural_changes::{changes_tabs, is_structural, make_next, moves_cells};
+use super::structural_changes::{changes_tabs, make_next, moves_cells};
 use crate::eval::{RandomSource, SpillHolderChange};
 use crate::formula_slots::{ChangedFormulas, FormulaId};
 use crate::graph::{DirtyRect, DirtyState};
@@ -174,7 +174,7 @@ impl ChangesInSteps<'_> {
                 .check_sheets(document)
                 .map_err(ChangeRefusal::Document)?;
         }
-        let moved = part.first().filter(|change| is_structural(change));
+        let moved = part.first().filter(|change| change.is_structural());
         let carried = moved
             .filter(|change| moves_cells(change) || changes_tabs(change))
             .map(|_| CarriedAlong::of(self.store));

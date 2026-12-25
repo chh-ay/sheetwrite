@@ -16,5 +16,4 @@ mod sheet_plan;
 mod target;
 mod validation;
 mod value_problems;
-pub(crate) mod whole_rows;
 pub(crate) mod workbook;

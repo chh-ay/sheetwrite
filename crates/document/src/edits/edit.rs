@@ -12,6 +12,7 @@ use crate::record::{
     checked_list, choice, entries_from_json, whole_number, Choice, Fields, Input, Record,
     RecordError,
 };
+use crate::sort_keys::SortKeys;
 use crate::style::{place_in_style, Color, Style};
 use crate::tabs::{SheetKind, SheetVisibility};
 
@@ -71,6 +72,31 @@ pub struct NamedObject {
     pub(super) id: ObjectId,
 }
 
+choice! {
+    /// Where the cells after inserted ones go.
+    InsertShift {
+        Down = "down",
+        Right = "right",
+    }
+}
+
+choice! {
+    /// Where the cells after deleted ones go.
+    DeleteShift {
+        Up = "up",
+        Left = "left",
+    }
+}
+
+choice! {
+    DestinationMode {
+        /// Overwrites the cells there, as Excel's Cut and Paste does.
+        Replace = "replace",
+        /// Makes room for whole rows or columns, as Excel's Insert Cut Cells does.
+        Insert = "insert",
+    }
+}
+
 #[derive(Clone, Debug)]
 pub enum Edit {
     /// A target of one cell is the first cell of a block.
@@ -111,6 +137,27 @@ pub enum Edit {
     },
     SetObject(GivenObject),
     RemoveObject(NamedObject),
+    /// Whole rows and columns need no `shift`.
+    InsertCells {
+        target: A1Reference,
+        shift: Option<InsertShift>,
+    },
+    DeleteCells {
+        target: A1Reference,
+        shift: Option<DeleteShift>,
+    },
+    MoveCells {
+        source: A1Reference,
+        start_cell: A1Reference,
+        /// [`DestinationMode::Replace`] without it.
+        destination_mode: Option<DestinationMode>,
+    },
+    /// Moves the cells of each row together. Whole columns end where the sheet does.
+    SortRows {
+        target: A1Reference,
+        keys: SortKeys,
+        has_header_row: Option<bool>,
+    },
     /// Planning refuses it by its name.
     NotSupported(EditAction),
 }
@@ -238,7 +285,7 @@ impl Edit {
 
     #[expect(
         clippy::too_many_lines,
-        reason = "one table with the fields of each edit"
+        reason = "one short arm for each kind of edit, best read as one list"
     )]
     fn read(input: &mut Input<'_, '_>) -> Result<Self, UnknownAction> {
         if input.kind() != Some(JsonKind::Object) {
@@ -333,12 +380,41 @@ impl Edit {
                     id: fields.field("id"),
                 })
             }
-            EditAction::InsertCells
-            | EditAction::DeleteCells
-            | EditAction::MoveCells
-            | EditAction::SortRows
-            | EditAction::SetColumnLayout
-            | EditAction::UpdateWorkbookSettings => Self::NotSupported(action),
+            EditAction::InsertCells => {
+                let fields = Fields::open(input, &["action", "target", "shift"]);
+                Self::InsertCells {
+                    target: fields.field("target"),
+                    shift: fields.field("shift"),
+                }
+            }
+            EditAction::DeleteCells => {
+                let fields = Fields::open(input, &["action", "target", "shift"]);
+                Self::DeleteCells {
+                    target: fields.field("target"),
+                    shift: fields.field("shift"),
+                }
+            }
+            EditAction::MoveCells => {
+                let known = ["action", "source", "startCell", "destinationMode"];
+                let fields = Fields::open(input, &known);
+                Self::MoveCells {
+                    source: fields.field("source"),
+                    start_cell: fields.field("startCell"),
+                    destination_mode: fields.field("destinationMode"),
+                }
+            }
+            EditAction::SortRows => {
+                let known = ["action", "target", "keys", "hasHeaderRow"];
+                let fields = Fields::open(input, &known);
+                Self::SortRows {
+                    target: fields.field("target"),
+                    keys: fields.field("keys"),
+                    has_header_row: fields.field("hasHeaderRow"),
+                }
+            }
+            EditAction::SetColumnLayout | EditAction::UpdateWorkbookSettings => {
+                Self::NotSupported(action)
+            }
         })
     }
 }

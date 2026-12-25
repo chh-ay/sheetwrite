@@ -3,14 +3,15 @@
 use std::borrow::Cow;
 use std::cell::RefCell;
 
-use sheetwrite_base::{Area, CellPos};
+use sheetwrite_base::{Area, CellPos, Lines};
 use sheetwrite_document::{
     AllowedChange, BlockSize, CalculatedCells, CellBlock, ChangeRefusal, DocumentObject,
     EditableWorkbook, EditedSheet, EditedWorkbook, FinishedEdit, Formula, FormulaReference,
-    FormulaReferences, FrozenPanes, LockState, NewIds, NoTyping, ObjectId, ObjectKey, ObjectScope,
-    ObjectType, OnDemandObject, Permissions, ProtectedRange, ProtectedWorkbook, RuleAnswer,
-    RuleValue, SettingsChange, SheetArea, SheetId, Style, StyleRuns, Tabs, TriedCell, TypedCells,
-    UndoList, ValidationRule,
+    FormulaReferences, FrozenPanes, LockState, NewIds, NoOrder, NoTyping, ObjectId, ObjectKey,
+    ObjectScope, ObjectType, OnDemandObject, Permissions, ProtectedRange, ProtectedWorkbook,
+    RowOrder, RowsToRemove, RuleAnswer, RuleValue, SettingsChange, SheetArea, SheetId,
+    SheetProtection, SortKeys, Style, StyleRuns, Table, Tabs, TriedCell, TypedCells, UndoList,
+    ValidationRule,
 };
 
 use crate::calc::parse;
@@ -21,7 +22,6 @@ use crate::sheet_handle::SheetHandle;
 use crate::store::edits::changes_in_steps::{ChangesInSteps, WholeEdit};
 use crate::store::edits::made_changes::MadeChanges;
 use crate::store::edits::room::rect_of;
-use crate::store::edits::structural_changes::is_structural;
 use crate::store::edits::typing::ReadTyping;
 use crate::store::pivots::STATUS_STRIDE;
 use crate::store::CellStore;
@@ -104,6 +104,17 @@ impl ProtectedWorkbook for OpenWorkbook<'_> {
         })
     }
 
+    fn sheet_protection(&self, sheet_id: &SheetId) -> Option<SheetProtection> {
+        self.read(|store| {
+            let settings = store.objects.document().settings(sheet_id)?;
+            settings.protection.clone()
+        })
+    }
+
+    fn locked_by_format(&self, area: &SheetArea) -> Vec<Area> {
+        self.read_results(|store| store.locked_by_format(area))
+    }
+
     fn permissions(&self) -> &Permissions {
         self.permissions
     }
@@ -146,14 +157,14 @@ impl EditedWorkbook for OpenWorkbook<'_> {
             let handle = store.sheet_called(typed_name)?;
             let cells = &store.sheets.get(handle.index())?.cells;
 
-            Some(EditedSheet {
-                sheet_id: store.tabs.id(handle)?.clone(),
-                name: store.tabs.names()[handle].clone(),
-                size: BlockSize::new(
+            EditedSheet::new(
+                store.tabs.id(handle)?.clone(),
+                store.tabs.names()[handle].clone(),
+                BlockSize::new(
                     u32_from_usize(cells.row_count()),
                     u32_from_usize(cells.n_cols()),
                 )?,
-            })
+            )
         })
     }
 
@@ -191,6 +202,19 @@ impl EditedWorkbook for OpenWorkbook<'_> {
                 .into_iter();
             found.filter_map(validation_rule).cloned().collect()
         })
+    }
+
+    fn tables(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<Table> {
+        self.read(|store| {
+            let found = store
+                .objects_on(sheet_id, ObjectType::Table, areas)
+                .into_iter();
+            found.filter_map(table).cloned().collect()
+        })
+    }
+
+    fn rows_to_remove(&self, sheet_id: &SheetId, rows: Lines) -> RowsToRemove {
+        self.read(|store| store.objects.document().rows_to_remove(sheet_id, rows))
     }
 
     fn rule_values(
@@ -257,6 +281,30 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         })
     }
 
+    fn spills(&self, cells: &SheetArea) -> Vec<Area> {
+        if self.read(|store| !store.can_have_spills()) {
+            return Vec::new();
+        }
+        self.read_results(|store| {
+            // Nothing is known of a sheet that isn't there, so nothing may be sorted.
+            let Some(sheet) = store.tabs.with_id(&cells.sheet_id) else {
+                return vec![cells.area];
+            };
+            let met = store.spills_over(sheet, cells.area);
+            met.filter(|area| area.first() != area.last()).collect()
+        })
+    }
+
+    fn pivots(&self, sheet_id: &SheetId) -> Vec<Area> {
+        if self.read(|store| store.pivots.is_none()) {
+            return Vec::new();
+        }
+        self.read_results(|store| {
+            let sheet = store.tabs.with_id(sheet_id);
+            sheet.map_or_else(Vec::new, |handle| store.pivot_areas(handle))
+        })
+    }
+
     fn cells_not_loaded(&self, area: &SheetArea) -> Option<Area> {
         let first = self.read(|store| store.first_cell_not_loaded(area))?;
         Some(Area::new(first, first))
@@ -268,6 +316,14 @@ impl EditedWorkbook for OpenWorkbook<'_> {
 
     fn is_blank(&self, area: &SheetArea) -> bool {
         self.read(|store| store.is_area_blank(area))
+    }
+
+    fn has_nothing(&self, area: &SheetArea) -> bool {
+        self.read(|store| store.has_nothing(area))
+    }
+
+    fn sorted_rows(&self, rows: &SheetArea, keys: &SortKeys) -> Result<RowOrder, NoOrder> {
+        self.read_results(|store| store.sorted_rows(rows, keys))
     }
 
     fn typed_cells(&self, cells: &SheetArea, text: &str) -> Result<Vec<TypedCells>, NoTyping> {
@@ -301,14 +357,6 @@ impl EditedWorkbook for OpenWorkbook<'_> {
     }
 
     fn check_changes(&self, changes: Vec<AllowedChange>) -> Result<(), ChangeRefusal> {
-        if changes.iter().any(|own| is_structural(own.change())) {
-            // Only making them says whether the document takes them. Whoever checks takes
-            // everything back afterwards.
-            let mut steps = self.steps.borrow_mut();
-            steps.make(changes)?;
-            return steps.check_limits();
-        }
-
         let steps = self.steps.borrow();
         // The steps can pass the limit already when these changes need no more room.
         steps.check_limits()?;
@@ -347,6 +395,14 @@ impl EditableWorkbook for OpenWorkbook<'_> {
 const fn protected_range(object: &DocumentObject) -> Option<&ProtectedRange> {
     if let DocumentObject::ProtectedRange(range) = object {
         Some(range)
+    } else {
+        None
+    }
+}
+
+const fn table(object: &DocumentObject) -> Option<&Table> {
+    if let DocumentObject::Table(table) = object {
+        Some(table)
     } else {
         None
     }
