@@ -350,7 +350,7 @@ const PIVOT_FIELD_TYPES: readonly PivotFieldType[] = [
   "mixed",
 ];
 
-/** `pivotQuery`'s questions, twins of `QUERY_*` in the engine's `store/pivots.rs`. */
+/** `pivotQuery`'s questions, twins of `QUERY_*` in the engine's `store/pivots/questions.rs`. */
 const QUERY_CELL_PATH = 0;
 const QUERY_DETAIL_ROWS = 1;
 const QUERY_EXPAND_BUTTONS = 2;
