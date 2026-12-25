@@ -165,9 +165,9 @@ fn table_with_formulas(
             });
             let places = of_column.into_iter().chain(std::iter::repeat(same_cells));
 
-            for ((formula, read), place) in column.formulas().zip(own).zip(places) {
+            for ((formula, read), (from, to)) in column.formulas().zip(own).zip(places) {
                 let followed =
-                    moved.formula_from_new_place(sheet_id, place, is_on_target_sheet, read);
+                    moved.formula_from_new_place(sheet_id, from, to, is_on_target_sheet, read);
                 texts.push(text_with(formula, followed, cells.first(), formulas));
             }
         }

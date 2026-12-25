@@ -222,6 +222,7 @@ impl CellStore {
         let size = block.size();
         let corner = (first.row.index(), first.col.index());
         let written = area_at(corner, (size.rows.get(), size.columns.get()));
+        // A block of formats types nothing, and no block reaches beyond the grid.
         let Some((content, area)) = block.content().zip(written) else {
             return Vec::new();
         };
@@ -245,6 +246,7 @@ impl CellStore {
         cells: &'c ScatteredCells,
     ) -> Vec<TypedHeader<'c>> {
         let places = cells.places();
+        // Without content or without places, nothing is typed.
         let Some((content, around)) = cells.block().content().zip(area_around(places)) else {
             return Vec::new();
         };

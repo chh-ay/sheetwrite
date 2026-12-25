@@ -145,7 +145,8 @@ impl MovedCells<'_> {
     pub(crate) fn formula_from_new_place(
         &self,
         sheet_id: &SheetId,
-        (from, to): (CellPos, CellPos),
+        from: CellPos,
+        to: CellPos,
         is_on_target_sheet: bool,
         references: &[ReferenceFromCell],
     ) -> Vec<Option<ReferenceFromCell>> {
