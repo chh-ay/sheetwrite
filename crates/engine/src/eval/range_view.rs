@@ -907,6 +907,21 @@ impl ValueRows {
         }
     }
 
+    /// The matrix whose rows these all are, in its order.
+    pub(super) fn whole_matrix(&self) -> Option<&EvalMatrix> {
+        match self {
+            Self::Matrix(matrix) => Some(matrix),
+            Self::Rows(base) => match (&base.values, &base.rows) {
+                (BaseValues::Computed(matrix), RowSet::Span { start: 0 })
+                    if base.len == matrix.rows =>
+                {
+                    Some(matrix)
+                }
+                _ => None,
+            },
+        }
+    }
+
     pub(super) fn extent(&self) -> Extent {
         let (rows, columns) = self.shape();
         Extent { rows, columns }
