@@ -1,3 +1,4 @@
+use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_document::{
     CsvSource, Delimiter, HostSource, JsonSource, PublicLocator, QueryColumnType, QueryColumns,
     QuerySource, RecordPath, SourceId,
@@ -291,7 +292,7 @@ impl<'a> CsvTable<'a> {
                 } else {
                     None
                 }
-                .map(usize::from);
+                .map(usize_from_u32);
                 self.width.is_some()
             }
             "Encoding" => {

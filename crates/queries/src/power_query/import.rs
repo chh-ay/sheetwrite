@@ -14,6 +14,7 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::ops::Range;
 
+use sheetwrite_base::Axis;
 use sheetwrite_document::{
     ColumnId, ColumnName, ObjectId, QueryColumn, QueryColumns, QueryName, QuerySteps, SavedQuery,
 };
@@ -29,7 +30,7 @@ use source::{typed_source, DeclaredColumn, TypedSource};
 use steps::Builder;
 
 /// Most columns of an imported table, as a worksheet has no more.
-const COLUMN_COUNT_MAX: u16 = 16_384;
+const COLUMN_COUNT_MAX: u32 = Axis::Column.length();
 /// Most queries of one section; a workbook saves no more.
 const QUERY_COUNT_MAX: usize = 1_024;
 const SECTION_BYTES_MAX: usize = 4 * 1024 * 1024;
