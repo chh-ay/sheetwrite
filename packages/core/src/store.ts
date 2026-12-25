@@ -38,7 +38,6 @@ import {
   isEngineFault,
   isEngineTrap,
   loadEngine,
-  loadEngineFamilies,
   stopEngine,
   stopStore,
 } from "./engine.js";
@@ -54,13 +53,6 @@ import {
   pivotValueNameClash,
   withoutSavedOutput,
 } from "./pivot.js";
-import type {
-  RuntimeMemoryObservation,
-  RuntimeResourceOperation,
-  RuntimeResourcePhase,
-  RuntimeResourceSnapshot,
-  TransientResourcePeak,
-} from "./resource-accounting.js";
 import { cellAddresses, searchStore } from "./scan-cells.js";
 import {
   applySheetLifecycleOperation,
@@ -143,6 +135,7 @@ import type {
   QueryCapability,
   ResolvedCell,
   Store,
+  TransientResourcePeak,
   VisibleWindowView,
 } from "./types/store.js";
 import type {
@@ -773,25 +766,6 @@ export class SheetwriteStore implements Store {
     this.engine.resetRangeMutationAllocationStats();
   }
 
-  /**
-   * Memory held by each part of the engine, for one operation phase. It
-   * waits for the engine's memory family on the first call, so the figures
-   * are those of the moment it resolves.
-   */
-  async getRuntimeResourceSnapshot(
-    operation: RuntimeResourceOperation,
-    phase: RuntimeResourcePhase,
-    runtime?: RuntimeMemoryObservation,
-  ): Promise<RuntimeResourceSnapshot> {
-    await loadEngineFamilies(["memory"]);
-    return this.engine.getRuntimeResourceSnapshot(operation, phase, runtime);
-  }
-
-  /** Clears the memory figures `getRuntimeResourceSnapshot` reports. */
-  resetRuntimeResourceAccounting(): void {
-    this.engine.resetRuntimeResourceAccounting();
-  }
-
   /** The largest temporary formula-matrix memory seen since the last reset. */
   getFormulaMatrixResourcePeak(): TransientResourcePeak {
     return this.engine.getFormulaMatrixResourcePeak();
@@ -800,11 +774,6 @@ export class SheetwriteStore implements Store {
   /** Starts a new peak measurement for `getFormulaMatrixResourcePeak`. */
   resetFormulaMatrixResourcePeak(): void {
     this.engine.resetFormulaMatrixResourcePeak();
-  }
-
-  /** Runs `run` with its memory use counted under `operation`. */
-  withResourceOperation<T>(operation: RuntimeResourceOperation, run: () => T): T {
-    return this.engine.withResourceOperation(operation, run);
   }
 
   /** `true` when the sheet stores its cells in pages loaded from a data source. */

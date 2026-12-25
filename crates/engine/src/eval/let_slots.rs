@@ -10,7 +10,6 @@ use std::rc::Rc;
 
 use crate::calc::{Ast, Func};
 use crate::convert::usize_from_u32;
-use crate::memory::MemoryOwnerStats;
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
@@ -455,13 +454,6 @@ impl LetFrame {
     fn truncate(&mut self, length: usize) {
         self.values.truncate(length);
         self.bindings.truncate(length);
-    }
-
-    pub(crate) const fn add_memory_stats(&self, stats: &mut MemoryOwnerStats) {
-        stats.add_vec::<Option<EvalResult>>(self.values.len(), self.values.capacity());
-        stats.add_vec::<KeptBinding>(self.expanded.len(), self.expanded.capacity());
-        stats.add_vec::<(usize, KeptBinding)>(self.waiting.len(), self.waiting.capacity());
-        stats.add_vec::<*const Ast>(self.bindings.len(), self.bindings.capacity());
     }
 }
 

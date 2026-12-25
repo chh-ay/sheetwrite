@@ -114,9 +114,8 @@ that does not import them does not contain them.
 
 A bad argument from your code that has no error class of its own has the code `invalid-argument`:
 simple columns (`create-grid`), row bridge options and row IDs
-(`row-bridge`), a custom `CellRenderer.dom()` result (`render`), store options
-(`store`) and resource reports (`resource-diagnostics`). A sheet ID that no
-sheet has is `not-found` with operation `store` and `context.sheet`. A limit
+(`row-bridge`), a custom `CellRenderer.dom()` result (`render`) and store options
+(`store`). A sheet ID that no sheet has is `not-found` with operation `store` and `context.sheet`. A limit
 override that is not a valid number is `invalid-limits` for transactions,
 snapshots, synchronization and IndexedDB loads.
 
@@ -184,7 +183,7 @@ In your code:
 
 - The call that stopped the engine throws a `SheetwriteError` with code `engine-failed` and operation `engine`. Its `cause` is the trap.
 - Every grid on that engine emits `engine-failed`, with the unfinished change as `change`. Until the restart is done, it is read-only.
-- A stop is always a mistake in Sheetwrite, never in your app. Please [report it](https://github.com/chh-ay/sheetwrite/issues/new/choose) with the text of `event.error.cause`, which names the place in the engine.
+- A stop is always a mistake in Sheetwrite, never in your app. Please report it on GitHub with the text of `event.error.cause`, which names the place in the engine.
 - A store without a grid throws `engine-failed` from `applyTransaction`, `recalculateVolatile` and `loadPage`. `isSheetwriteReady()` returns `false` until `await initSheetwrite()`.
 
 One grid can also stop alone, when an edit is refused and Sheetwrite can't take

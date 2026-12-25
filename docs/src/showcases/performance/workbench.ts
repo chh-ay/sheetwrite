@@ -22,8 +22,6 @@ import {
   type Grid,
   type PagedStoreStats,
   type QueryCapability,
-  type RuntimeResourcePhaseDelta,
-  type RuntimeResourceSnapshot,
   type Selection,
 } from "@sheetwrite/core";
 import type { GridController } from "@sheetwrite/core/adapter";
@@ -44,7 +42,7 @@ declare global {
 
 export const SCALE_OVERSCAN = 4;
 const BYTES_PER_MIB = 1024 * 1024;
-/** How often the panel samples the paged store and the resource report. */
+/** How often the panel samples the paged store and the engine's memory. */
 const STATS_INTERVAL_MS = 250;
 
 export const formatSize = (bytes: number): string => formatBytes(bytes, { kib: 1, mib: 1, gib: 2 });
@@ -60,7 +58,7 @@ interface VisibleWindow {
 interface LiveStats {
   paged: PagedStoreStats | null;
   query: QueryCapability | null;
-  resource: RuntimeResourceSnapshot | null;
+  engineBytes: number;
 }
 
 export interface EvictionWatch {
@@ -163,7 +161,7 @@ export const [telemetry, setTelemetry] = createSignal<DatasourceTelemetry>(empty
 export const [stats, setStats] = createSignal<LiveStats>({
   paged: null,
   query: null,
-  resource: null,
+  engineBytes: 0,
 });
 export const [visible, setVisible] = createSignal<VisibleWindow>(EMPTY_WINDOW);
 export const [selection, setSelection] = createSignal("A1");
@@ -178,9 +176,6 @@ export const [status, setStatus] = createSignal("Loading the WASM engine on dema
 export const [crossings, setCrossings] = createSignal<CrossingReport[]>([]);
 export const [exportAttempt, setExportAttempt] = createSignal<FullExportAttempt | null>(null);
 export const [scan, setScan] = createSignal<ScanAttempt | null>(null);
-export const [resourceDelta, setResourceDelta] = createSignal<RuntimeResourcePhaseDelta | null>(
-  null,
-);
 export const [evictionWatch, setEvictionWatch] = createSignal<EvictionWatch | null>(null);
 
 export const grid = (): Grid | null => mounted_grid;
@@ -220,19 +215,6 @@ export const recentEvictions = () =>
 export const residentTiles = () =>
   recentTiles().filter((tile) => tile.residence === "resident" || tile.residence === "dirty")
     .length;
-export const resourceOwners = () => {
-  const resource = stats().resource;
-  return resource
-    ? [...resource.wasm.owners, ...resource.jsOwners]
-        .filter((owner) => owner.logicalBytes > 0 || owner.allocatedBytes > 0)
-        .sort((left, right) => right.allocatedBytes - left.allocatedBytes)
-        .slice(0, 8)
-    : [];
-};
-export const changedResourceOwners = () =>
-  resourceDelta()?.owners.filter(
-    (owner) => owner.logicalBytes !== 0 || owner.allocatedBytes !== 0 || owner.entries !== 0,
-  ) ?? [];
 export const selectedFormula = () => {
   stats();
   return mounted_grid?.store.getFormula(selected_address()) ?? null;
@@ -365,13 +347,7 @@ export function mountWorkbench(host: HTMLElement, whenNear: (start: () => void) 
     if (!current || !engine) return;
     const paged = engine.pagedStatsOf(current, FEED_SHEET);
     const query = engine.queryCapabilityOf(current, FEED_SHEET);
-    // The report waits for the engine's memory family on its first call.
-    current.getRuntimeResourceSnapshot("scroll", "settled").then(
-      (resource) => {
-        if (mounted_grid === current) setStats({ paged, query, resource });
-      },
-      (error: unknown) => setStatus(`Resource report failed: ${errorText(error)}`),
-    );
+    setStats({ paged, query, engineBytes: engine.engineMemoryBytes() });
     const watch = evictionWatch();
     if (!watch) return;
     const dirty_state = current.store.getCellLoadState?.(watch.dirty) ?? "unavailable";
@@ -462,21 +438,14 @@ export async function runExport(): Promise<void> {
     setExportAttempt(await engine.attemptFullCsvExport(mounted_grid, FEED_SHEET));
 }
 
-/** Measures one bulk transaction; the resource reports wait for the engine's memory family. */
-export async function runCrossings(kind: "values" | "styles"): Promise<void> {
+/** Measures one bulk transaction. */
+export function runCrossings(kind: "values" | "styles"): void {
   const current = mounted_grid;
   const active_engine = engine;
   if (!current || !active_engine) return;
-  try {
-    const before = await current.getRuntimeResourceSnapshot("edit", "before");
-    const report = active_engine.measureBulkMutation(current, kind, 20_000);
-    const after = await current.getRuntimeResourceSnapshot("edit", "settled");
-    setResourceDelta(active_engine.diffRuntimeResourcePhases(before, after));
-    setCrossings((previous) => [report, ...previous.slice(0, 3)]);
-    setStatus(
-      `${kind === "values" ? "Value" : "Style"} transaction touched ${report.cells.toLocaleString("en")} cells in ${report.durationMs.toFixed(1)} ms with ${report.ffiCalls} measured JS↔WASM crossing${report.ffiCalls === 1 ? "" : "s"}.`,
-    );
-  } catch (error) {
-    setStatus(`The crossing measurement failed: ${errorText(error)}`);
-  }
+  const report = active_engine.measureBulkMutation(current, kind, 20_000);
+  setCrossings((previous) => [report, ...previous.slice(0, 3)]);
+  setStatus(
+    `${kind === "values" ? "Value" : "Style"} transaction touched ${report.cells.toLocaleString("en")} cells in ${report.durationMs.toFixed(1)} ms with ${report.ffiCalls} measured JS↔WASM crossing${report.ffiCalls === 1 ? "" : "s"}.`,
+  );
 }

@@ -7,9 +7,6 @@
 use crate::eval::place::FormulaOriginGuard;
 use crate::eval::{build_dep_index, DepIndex};
 use crate::formula_slots::{FormulaId, FormulaStore};
-use crate::memory::{
-    StoreMemoryStats, DEPENDENCY_EDGES, DEPENDENCY_NODES, FORMULAS, SHEET_INDEXES_METADATA,
-};
 use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
 use crate::transfer::Writer;
@@ -871,29 +868,6 @@ impl SheetFormulas {
         }
     }
 
-    /// Counts the sparse address index and the dirty seeds. `FormulaStore`
-    /// counts the entries.
-    pub(crate) fn add_memory_stats(&self, stats: &mut StoreMemoryStats) {
-        let formulas = stats.owner_mut(FORMULAS);
-        formulas.add_vec::<FormulaColumn>(self.columns.len(), self.columns.capacity());
-        for column in &self.columns {
-            formulas.add_vec::<FormulaPage>(column.pages.len(), column.pages.capacity());
-            for page in &column.pages {
-                formulas.add_vec::<(u32, FormulaId)>(page.cells.len(), page.cells.capacity());
-            }
-        }
-        let metadata = stats.owner_mut(SHEET_INDEXES_METADATA);
-        match &self.dirty {
-            DirtyState::Cells(cells) => {
-                metadata.add_vec::<CellKey>(cells.cells.len(), cells.cells.capacity())
-            }
-            DirtyState::Ranges(ranges) => {
-                metadata.add_vec::<DirtyRect>(ranges.len(), ranges.capacity())
-            }
-            DirtyState::All => {}
-        }
-    }
-
     pub(crate) fn write_transfer(&self, out: &mut Writer) {
         match &self.dirty {
             DirtyState::All => out.u32(0),
@@ -1062,14 +1036,6 @@ impl FormulaGraph {
     #[cfg(test)]
     pub(crate) const fn epoch(&self) -> u64 {
         self.epoch
-    }
-
-    pub(crate) fn add_memory_stats(&self, stats: &mut StoreMemoryStats) {
-        if let Some(index) = &self.index {
-            let (nodes, edges) = index.memory_stats();
-            stats.owner_mut(DEPENDENCY_NODES).add(nodes);
-            stats.owner_mut(DEPENDENCY_EDGES).add(edges);
-        }
     }
 
     /// Transfers the epoch only; the receiving instance rebuilds the index on

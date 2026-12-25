@@ -28,10 +28,6 @@ use super::{DirtyRowWrite, SourceCell, MAX_PAGE_CHUNK_ROWS};
 use crate::convert::u32_from_usize;
 use crate::derived::{decode_cell, encode_cell, ABSENT_TAG};
 use crate::graph::DirtyRect;
-use crate::memory::{
-    StoreMemoryStats, FORMULAS, PAGED_DIRTY_BITMAPS, PAGED_INDEXES, PAGED_KINDS,
-    PAGED_LOADED_BITMAPS, PAGED_PAYLOADS, PAGED_STYLES,
-};
 use crate::slab_id::{allocate, sort_dedup, SlabId};
 use crate::types::{CellKey, KIND_EMPTY};
 use directory::Directory;
@@ -1877,75 +1873,6 @@ impl PagedStorage {
             .count();
 
         clean + dirty_only
-    }
-
-    pub(super) fn add_memory_stats(&self, stats: &mut StoreMemoryStats) {
-        let indexes = stats.owner_mut(PAGED_INDEXES);
-        indexes.add_vec::<Self>(1, 1);
-        self.pages.add_memory_stats(indexes);
-        indexes.add_vec::<PageRecord>(self.records.len(), self.records.capacity());
-        indexes.add_vec::<CleanPage>(self.clean.len(), self.clean.capacity());
-        for list in [
-            &self.free_records,
-            &self.read_pins,
-            &self.viewport_pins,
-            &self.scratch,
-        ] {
-            indexes.add_vec::<SlabId<PageRecord>>(list.len(), list.capacity());
-        }
-        indexes.add_vec::<SlabId<CleanPage>>(self.free_clean.len(), self.free_clean.capacity());
-
-        for clean in &self.clean {
-            stats
-                .owner_mut(PAGED_KINDS)
-                .add_vec::<u8>(clean.kind.len(), clean.kind.capacity());
-            stats
-                .owner_mut(PAGED_PAYLOADS)
-                .add_vec::<u64>(clean.payload.len(), clean.payload.capacity());
-            stats
-                .owner_mut(PAGED_STYLES)
-                .add_vec::<u32>(clean.style.len(), clean.style.capacity());
-            stats
-                .owner_mut(PAGED_LOADED_BITMAPS)
-                .add_vec::<u64>(clean.loaded.len(), clean.loaded.capacity());
-        }
-
-        let dirty = stats.owner_mut(PAGED_DIRTY_BITMAPS);
-        self.dirty.add_memory_stats(dirty);
-        dirty.add_vec::<DirtyBlock>(self.dirty_blocks.len(), self.dirty_blocks.capacity());
-        for block in &self.dirty_blocks {
-            dirty.add_vec::<u16>(block.offsets.len(), block.offsets.capacity());
-            dirty.add_vec::<u32>(block.slots.len(), block.slots.capacity());
-        }
-        dirty.add_vec::<DirtySlot>(self.dirty_cells(), self.slots.capacity());
-        dirty.add_vec::<u32>(self.free_slots.len(), self.free_slots.capacity());
-        dirty.add_vec::<u32>(
-            self.free_dirty_blocks.len(),
-            self.free_dirty_blocks.capacity(),
-        );
-        dirty.add_vec::<SingleBlock>(self.single_blocks.len(), self.single_blocks.capacity());
-        dirty.add_vec::<u32>(
-            self.free_single_blocks.len(),
-            self.free_single_blocks.capacity(),
-        );
-        dirty.add_vec::<RevisionSlots>(self.revisions.len(), self.revisions.capacity());
-        for list in &self.revisions {
-            dirty.add_vec::<u32>(list.slots.len(), list.slots.capacity());
-        }
-
-        let formulas = stats.owner_mut(FORMULAS);
-        self.calculated.add_memory_stats(formulas);
-        formulas.add_vec::<CalculatedBlock>(
-            self.calculated_blocks.len(),
-            self.calculated_blocks.capacity(),
-        );
-        formulas.add_vec::<u32>(
-            self.free_calculated_blocks.len(),
-            self.free_calculated_blocks.capacity(),
-        );
-        for block in &self.calculated_blocks {
-            formulas.add_vec::<u64>(block.values.len(), block.values.capacity());
-        }
     }
 }
 

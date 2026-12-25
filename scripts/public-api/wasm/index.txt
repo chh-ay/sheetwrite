@@ -92,7 +92,6 @@ class CellStore
     keepUnsavedCells: () => void;
     loadedSpans: (sheet: number, start_row: number, end_row: number, column: number) => Uint32Array;
     markRangeClean: (sheet: number, start_row: number, end_row: number, start_col: number, end_col: number) => void;
-    memoryStats: () => Float64Array;
     moveCells: (sheet: number, row: number, column: number, rows: number, columns: number, to_sheet: number, to_row: number, to_col: number, shift: boolean) => number;
     moveCellsLosses: (sheet: number, row: number, column: number, rows: number, columns: number, to_sheet: number, to_row: number, to_col: number, shift: boolean) => MoveLosses;
     moveCols: (sheet: number, from: number, count: number, to: number, made_by_peer: boolean) => number;
@@ -190,7 +189,6 @@ class CellStore
     takeMovedObjects: () => string | undefined;
     takeSpillHolderChanges: () => Uint32Array | undefined;
     unloadRange: (sheet: number, r0: number, c0: number, r1: number, c1: number) => void;
-    wasmCommittedBytes: () => number;
     static importMemoryState: (bytes: Uint8Array) => CellStore
   }
 
@@ -442,8 +440,6 @@ interface InitOutput
     readonly cellstore_loadedSpans: (a: number, b: number, c: number, d: number, e: number) => [number,
       number];
     readonly cellstore_markRangeClean: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
-    readonly cellstore_memoryStats: (a: number) => [number,
-      number];
     readonly cellstore_moveCells: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => number;
     readonly cellstore_moveCellsLosses: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => number;
     readonly cellstore_moveCols: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
@@ -578,7 +574,6 @@ interface InitOutput
     readonly cellstore_takeSpillHolderChanges: (a: number) => [number,
       number];
     readonly cellstore_unloadRange: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
-    readonly cellstore_wasmCommittedBytes: (a: number) => number;
     readonly checkDaxSyntax: (a: number, b: number) => number;
     readonly checkFormulaSyntax: (a: number, b: number) => number;
     readonly convertXlsxFormulas: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: any) => [number,
