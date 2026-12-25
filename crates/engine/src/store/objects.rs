@@ -183,8 +183,8 @@ impl CellStore {
 
         match changed {
             Ok(undo) => {
-                self.objects_changed(&undo);
-                if !tables_among(&undo).is_empty() {
+                self.objects_changed(&undo.objects);
+                if !tables_among(&undo.objects).is_empty() {
                     self.recompute_all_sheets();
                 }
 
@@ -391,7 +391,7 @@ impl CellStore {
 /// [`crate::formula_after_edit`] takes.
 #[must_use]
 pub fn object_changes_after_edit(changes: &str, sheet_id: &str, edit: &[u32]) -> Option<String> {
-    let saved: ObjectChanges = from_json_with(changes, on_demand_code())
+    let saved: DocumentChanges = from_json_with(changes, on_demand_code())
         .inspect_err(request_missing_code)
         .ok()?;
     let edited_sheet = SheetId::new(sheet_id)?;

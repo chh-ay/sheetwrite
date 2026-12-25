@@ -6,7 +6,7 @@ use crate::line_settings::{
     ColumnPatch, ColumnSettings, HeightInPoints, RowPatch, RowSettings, WidthInDigits,
 };
 use crate::page_setup::PageSetup;
-use crate::record::record;
+use crate::record::{record, Fields, Input, ObjectWriter, Record};
 use crate::sheet_filter::SheetFilter;
 use crate::sheet_protection::SheetProtection;
 use crate::sheet_view::SheetView;
@@ -285,3 +285,66 @@ impl SheetSettings {
 fn replace_if_new<T: PartialEq>(value: &mut T, new_value: T) -> Option<T> {
     (*value != new_value).then(|| std::mem::replace(value, new_value))
 }
+
+const CHANGE_NAMES: [&str; 8] = [
+    "rows",
+    "columns",
+    "lineDefaults",
+    "view",
+    "frozen",
+    "filter",
+    "pageSetup",
+    "protection",
+];
+
+/// An object with the one setting that changes, such as `{"frozen":{"rowCount":2}}`.
+/// `null` takes a filter or a protection away.
+impl Record for SettingsChange {
+    fn read(input: &mut Input<'_, '_>) -> Self {
+        let fields = Fields::open(input, &CHANGE_NAMES);
+        let mut given = CHANGE_NAMES.into_iter().filter(|name| fields.has(name));
+        let (name, second) = (given.next(), given.next());
+        if let Some(too_much) = second {
+            fields.refuse(too_much);
+        }
+
+        match name {
+            Some("columns") => Self::Columns(fields.field("columns")),
+            Some("lineDefaults") => Self::LineDefaults(fields.field("lineDefaults")),
+            Some("view") => Self::View(fields.field("view")),
+            Some("frozen") => Self::Frozen(fields.field("frozen")),
+            Some("filter") => Self::Filter(fields.field("filter")),
+            Some("pageSetup") => Self::PageSetup(Box::new(fields.field("pageSetup"))),
+            Some("protection") => {
+                let protection: Option<SheetProtection> = fields.field("protection");
+                Self::Protection(protection.map(Box::new))
+            }
+            Some(_) => Self::Rows(fields.field("rows")),
+            None => {
+                fields.refuse("rows");
+                Self::Rows(LineRuns::default())
+            }
+        }
+    }
+
+    fn write(&self, out: &mut String) {
+        let mut object = ObjectWriter::open(out);
+        match self {
+            Self::Rows(patches) => object.field_always("rows", patches),
+            Self::Columns(patches) => object.field_always("columns", patches),
+            Self::LineDefaults(defaults) => object.field_always("lineDefaults", defaults),
+            Self::View(view) => object.field_always("view", view),
+            Self::Frozen(frozen) => object.field_always("frozen", frozen),
+            Self::Filter(filter) => object.field_always("filter", filter),
+            Self::PageSetup(setup) => object.field_always("pageSetup", &**setup),
+            Self::Protection(protection) => match protection {
+                Some(own) => object.field_always("protection", &**own),
+                None => object.field_always("protection", &None::<SheetProtection>),
+            },
+        }
+        object.close();
+    }
+}
+
+#[cfg(test)]
+mod tests;

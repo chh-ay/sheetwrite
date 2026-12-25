@@ -1,12 +1,14 @@
-use crate::document::{Document, DocumentRefusal, MovedObjects};
+use crate::document::{Document, DocumentChanges, DocumentRefusal, MovedObjects};
 use crate::ids::{ObjectScope, SheetId};
 use crate::moved_cells::MadeBy;
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object_type::ObjectType;
 use crate::record::OnDemandCode;
 use crate::record::{
-    from_json_with, to_json, write_string, Choice, ObjectWriter, Record, RecordError,
+    from_json_with, to_json, write_list_with, write_string, Choice, ObjectWriter, Record,
+    RecordError,
 };
+use crate::sheet_settings::SettingsChange;
 use crate::tabs::TabRefusal;
 
 /// Why nothing was changed.
@@ -29,8 +31,8 @@ impl From<DocumentRefusal> for ChangeError {
 }
 
 impl Document {
-    /// [`Self::change_tabs_and_objects`] with changes of objects as JSON.
-    pub fn change_from_json(&mut self, changes: &str) -> Result<ObjectChanges, ChangeError> {
+    /// [`Self::change`] with changes of objects and settings as JSON.
+    pub fn change_from_json(&mut self, changes: &str) -> Result<DocumentChanges, ChangeError> {
         self.change_from_json_with(changes, OnDemandCode::Loaded, MadeBy::ThisPerson)
     }
 
@@ -40,19 +42,19 @@ impl Document {
         changes: &str,
         code: OnDemandCode,
         made_by: MadeBy,
-    ) -> Result<ObjectChanges, ChangeError> {
-        let objects: ObjectChanges = from_json_with(changes, code)?;
-        let (_, undo) = self.change_tabs_and_objects(Vec::new(), objects, made_by)?;
-        Ok(undo)
+    ) -> Result<DocumentChanges, ChangeError> {
+        let read: DocumentChanges = from_json_with(changes, code)?;
+        Ok(self.change_made_by(read, made_by)?)
     }
 }
 
 /// `{"changed":[{"type":"note","sheetId":"s1"}],"undo":[…]}`: the types of which
-/// objects changed, by sheet, and the changes that undo it.
+/// objects changed, by sheet, and the changes that undo it. Settings of a sheet have
+/// the type `settings`.
 #[must_use]
-pub fn change_answer(undo: &ObjectChanges) -> String {
+pub fn change_answer(undo: &DocumentChanges) -> String {
     let mut out = "{".to_owned();
-    write_changed_places(&mut out, undo, &[]);
+    write_changed_places(&mut out, &undo.objects, &[], &undo.settings);
     write_changes(&mut out, "undo", undo);
     out.push('}');
     out
@@ -65,14 +67,14 @@ pub fn change_answer(undo: &ObjectChanges) -> String {
 pub fn move_answer(moved: &MovedObjects) -> String {
     let mut out = "{".to_owned();
     let shifted = moved.shifted.as_ref().map_or(&[][..], |all| &all.lists);
-    write_changed_places(&mut out, &moved.previous, shifted);
+    write_changed_places(&mut out, &moved.previous, shifted, &[]);
     write_changes(&mut out, "undo", &moved.not_restored_by_moving_back);
     write_changes(&mut out, "afterMovingBack", &moved.after_moving_back);
     out.push('}');
     out
 }
 
-fn write_changes(out: &mut String, name: &str, changes: &ObjectChanges) {
+fn write_changes(out: &mut String, name: &str, changes: &impl Record) {
     out.push(',');
     write_string(out, name);
     out.push(':');
@@ -85,6 +87,7 @@ fn write_changed_places(
     out: &mut String,
     changed: &ObjectChanges,
     shifted: &[(ObjectScope, ObjectType)],
+    settings: &[(SheetId, SettingsChange)],
 ) {
     let mut places: Vec<_> = changed
         .iter()
@@ -105,21 +108,34 @@ fn write_changed_places(
         }
     }
 
-    out.push_str("\"changed\":[");
-    for (position, (scope, object_type, is_shifted)) in places.into_iter().enumerate() {
-        if position > 0 {
-            out.push(',');
-        }
+    let mut sheet_ids: Vec<_> = settings.iter().map(|(sheet_id, _)| sheet_id).collect();
+    sheet_ids.sort_unstable();
+    sheet_ids.dedup();
 
-        let mut place = ObjectWriter::open(out);
-        place.field("type", &object_type);
-        if let ObjectScope::Sheet(sheet_id) = scope {
-            place.field("sheetId", sheet_id);
-        }
-        place.field("shifted", &is_shifted);
-        place.close();
-    }
-    out.push(']');
+    out.push_str("\"changed\":");
+    let of_objects = places.into_iter().map(|(scope, object_type, is_shifted)| {
+        let sheet_id = match scope {
+            ObjectScope::Sheet(id) => Some(id),
+            ObjectScope::Workbook => None,
+        };
+        (object_type.word(), sheet_id, is_shifted)
+    });
+    let of_settings = sheet_ids
+        .into_iter()
+        .map(|id| ("settings", Some(id), false));
+    write_list_with(
+        out,
+        of_objects.chain(of_settings),
+        |(name, sheet_id, is_shifted), list| {
+            let mut place = ObjectWriter::open(list);
+            place.field("type", &name.to_owned());
+            if let Some(id) = sheet_id {
+                place.field("sheetId", id);
+            }
+            place.field("shifted", &is_shifted);
+            place.close();
+        },
+    );
 }
 
 /// The first and last row and column of each object of a list, in its order: four

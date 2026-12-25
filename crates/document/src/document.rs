@@ -1,3 +1,4 @@
+mod changes_as_json;
 mod moved_columns;
 pub(crate) mod moved_formulas;
 mod moved_rules;
@@ -10,6 +11,8 @@ pub use tables::TypedHeaders;
 
 use moved_formulas::with_new_formulas;
 use on_demand_move::follow_family;
+
+use sheetwrite_base::Shift;
 
 use crate::formula::{Formula, FormulaReferences};
 use crate::ids::ObjectScope;
@@ -107,6 +110,31 @@ impl MovedObjects {
 
 /// The tabs change before the objects, as in [`DocumentChanges`].
 pub type TabAndObjectChanges = (Vec<TabChange>, ObjectChanges);
+
+impl DocumentChanges {
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.tabs.is_empty() && self.settings.is_empty() && self.objects.is_empty()
+    }
+
+    /// As [`ObjectChanges::after_shift`], with the settings.
+    #[must_use]
+    pub fn after_shift(self, sheet_id: &SheetId, shift: Shift) -> Self {
+        let settings = self.settings.into_iter().filter_map(|(own_id, change)| {
+            let left = match shift {
+                Shift::Lines(lines) if own_id == *sheet_id => change.after_lines(lines).0,
+                Shift::Lines(_) | Shift::Cut(_) | Shift::Part(_) => Some(change),
+            };
+            left.map(|after| (own_id, after))
+        });
+
+        Self {
+            tabs: self.tabs,
+            settings: settings.collect(),
+            objects: self.objects.after_shift(sheet_id, shift),
+        }
+    }
+}
 
 impl From<ObjectChanges> for DocumentChanges {
     fn from(objects: ObjectChanges) -> Self {
