@@ -5,12 +5,16 @@
 //! The first fault is kept and checked at the end. An early return at each
 //! field made the WebAssembly code of all objects more than twice as large.
 
+mod by_id;
 mod choice;
 mod numbers;
 mod patch;
 mod positions;
 mod shapes;
 
+pub(crate) use by_id::by_id;
+pub(crate) use by_id::merged;
+pub(crate) use by_id::sorted_by_key;
 pub(crate) use choice::choice;
 pub(crate) use choice::Choice;
 pub(crate) use numbers::decimal_number;
