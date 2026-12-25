@@ -1563,6 +1563,7 @@ mod tests {
             ("=SUM(MAP(A1:A2,LAMBDA(a,LET(r,A1:C2,SUM(r)+a))))", 47.0),
             ("=SUM(MAP(A1:A4,LAMBDA(a,LET(unused,a,7))))", 28.0),
             ("=ROWS(VSTACK(LET(r,A1:C2,SUM(r)),1))", 2.0),
+            ("=IFNA(ROWS(VSTACK(LET(r,A1:C2,NA()),1)),9)", 9.0),
         ];
         for (formula, expected) in cases {
             assert_eq!(number(formula), expected, "{formula}");

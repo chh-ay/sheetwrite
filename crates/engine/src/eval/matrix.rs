@@ -606,7 +606,14 @@ impl CellStore {
                 Some(result) => result?,
                 // A LET counts as an array because of a name it binds: `LET(r,A1:A3,SUM(r))`.
                 None if matches!(ast, Ast::Func(Func::Let, ..)) => {
-                    EvalMatrix::one_value(self.eval_ast(ast, formula_sheet, pass, depth + 1))
+                    match self.eval_ast(ast, formula_sheet, pass, depth + 1) {
+                        // Recorded: `ROWS(VSTACK(LET(r,SEQUENCE(3),NA()),1))` is #N/A.
+                        Value::Error(error) => return Err(error),
+                        value @ (Value::Blank
+                        | Value::Number(_)
+                        | Value::Text(_)
+                        | Value::Bool(_)) => EvalMatrix::one_value(value),
+                    }
                 }
                 None => return Err(FormulaError::Value),
             };
