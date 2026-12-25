@@ -77,23 +77,6 @@ impl PivotLayout {
         self.row_levels.is_empty() && self.label_cols > 0
     }
 
-    pub(crate) fn retained_bytes(&self) -> usize {
-        (self.row_lines.capacity() + self.col_lines.capacity()) * size_of::<Line>()
-            + (self.row_levels.capacity() + self.col_levels.capacity()) * size_of::<Level>()
-            + (self.level_columns.capacity()
-                + self.column_levels.capacity()
-                + self.col_header_levels.capacity())
-                * size_of::<u16>()
-            + (self.row_positions.capacity() + self.col_positions.capacity()) * size_of::<u32>()
-            + self.pages.capacity() * size_of::<usize>()
-            + (self.shown_rows.capacity() + self.shown_cols.capacity()) * size_of::<u32>()
-            + self
-                .shown
-                .iter()
-                .map(|cells| cells.capacity() * size_of::<Value>())
-                .sum::<usize>()
-    }
-
     /// The axis without Σ Values is looked up once.
     fn push_pair_offsets(&self, groups: GroupPair, values: usize, offsets: &mut Vec<usize>) {
         let at = |row: usize, column: usize| {

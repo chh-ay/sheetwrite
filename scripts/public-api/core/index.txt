@@ -105,25 +105,6 @@ interface Borders
     innerHorizontal?: Border;
   }
 
-type BoundaryDirection
-  export type BoundaryDirection = "js-to-wasm"
-    | "wasm-to-js";
-
-interface BoundaryOperationStats
-  export interface BoundaryOperationStats {
-    readonly operation: RuntimeResourceOperation;
-    readonly ffiCalls: number;
-    readonly jsToWasmBytes: number;
-    readonly wasmToJsBytes: number;
-    readonly largestTransferBytes: number;
-    readonly bulkCalls: number;
-    readonly scalarCalls: number;
-  }
-
-type BoundaryTransferKind
-  export type BoundaryTransferKind = "bulk"
-    | "scalar";
-
 variable CELL_ERROR_CODES
   readonly CellErrorCode[]
 
@@ -2151,7 +2132,6 @@ interface Grid
   export interface Grid extends Disposable {
     readonly store: Store;
     readonly actions: GridActions;
-    getRuntimeResourceSnapshot( operation: RuntimeResourceOperation, phase: RuntimeResourcePhase, runtime?: RuntimeMemoryObservation, ): Promise<RuntimeResourceSnapshot>;
     getCommandState(command: GridCommandName): GridCommandState;
     getFocusCellStyle(): PaintedStyle;
     summarizeSelection(signal?: AbortSignal): Promise<SelectionSummary | null>;
@@ -4056,9 +4036,6 @@ type QueryStep
     };
   };
 
-variable RUNTIME_RESOURCE_SCHEMA_VERSION
-  2
-
 interface Range
   export interface Range {
     sheet: SheetId;
@@ -4167,20 +4144,6 @@ type ResolvedHyperlinkTarget
     readonly kind: "internal";
     readonly address: CellAddress
   };
-
-interface ResourceOwnerBytes
-  export interface ResourceOwnerBytes {
-    readonly owner: string;
-    readonly logicalBytes: number;
-    readonly allocatedBytes: number;
-    readonly entries: number;
-    readonly measurement:
-      | "exact-capacity"
-      | "hash-capacity-v1"
-      | "typed-array-byte-length"
-      | "utf16-upper-bound"
-      | "entry-count-only";
-  }
 
 interface RestoreProvenance
   export interface RestoreProvenance {
@@ -4485,64 +4448,6 @@ interface RowSelectionOptions
       | "all";
   }
 
-interface RuntimeMemoryObservation
-  export interface RuntimeMemoryObservation {
-    readonly usedJSHeapSize: number | null;
-    readonly arrayBufferBytes: number | null;
-    readonly externalBytes: number | null;
-    readonly browserBackingStoreBytes: number | null;
-  }
-
-type RuntimeResourceOperation
-  export type RuntimeResourceOperation =
-    | "startup"
-    | "scroll"
-    | "ingest"
-    | "edit"
-    | "dirty-clear"
-    | "formula-recompute"
-    | "auto-fit"
-    | "export"
-    | "snapshot"
-    | "persistence"
-    | "teardown";
-
-type RuntimeResourcePhase
-  export type RuntimeResourcePhase = "before"
-    | "peak"
-    | "settled"
-    | "after-destroy";
-
-interface RuntimeResourcePhaseDelta
-  export interface RuntimeResourcePhaseDelta {
-    readonly schemaVersion: typeof RUNTIME_RESOURCE_SCHEMA_VERSION;
-    readonly operation: RuntimeResourceOperation;
-    readonly from: RuntimeResourcePhase;
-    readonly to: RuntimeResourcePhase;
-    readonly owners: readonly ResourceOwnerDelta[];
-    readonly runtime: {
-      readonly usedJSHeapSize: number | null;
-      readonly arrayBufferBytes: number | null;
-      readonly externalBytes: number | null;
-      readonly browserBackingStoreBytes: number | null;
-    };
-  }
-
-interface RuntimeResourceSnapshot
-  export interface RuntimeResourceSnapshot {
-    readonly schemaVersion: typeof RUNTIME_RESOURCE_SCHEMA_VERSION;
-    readonly operation: RuntimeResourceOperation;
-    readonly phase: RuntimeResourcePhase;
-    readonly wasm: StoreMemoryBreakdown;
-    readonly jsOwners: readonly ResourceOwnerBytes[];
-    readonly boundary: readonly BoundaryOperationStats[];
-    readonly runtime: RuntimeMemoryObservation;
-    readonly totals: {
-      readonly logicalLiveBytes: number;
-      readonly allocatedCapacityBytes: number;
-    };
-  }
-
 variable SHEETWRITE_CLIPBOARD_MIME
   "application/x-sheetwrite+json"
 
@@ -4629,7 +4534,6 @@ variable SHEETWRITE_ERROR_OPERATIONS
     "comment",
     "query",
     "row-bridge",
-    "resource-diagnostics",
     "hyperlink-activate",
     "picture-insert",
     "keyboard-configure",
@@ -4637,12 +4541,6 @@ variable SHEETWRITE_ERROR_OPERATIONS
     "host-function",
     "external-link",
     "view-state"]
-
-variable STORE_MEMORY_HASH_ESTIMATE_VERSION
-  1
-
-variable STORE_MEMORY_PROTOCOL_VERSION
-  3
 
 interface SavedQuery
   export interface SavedQuery {
@@ -5035,7 +4933,6 @@ class SheetwriteError
       | "query"
       | "render"
       | "renderer-worker"
-      | "resource-diagnostics"
       | "row-bridge"
       | "snapshot-allocate"
       | "snapshot-validate"
@@ -5143,7 +5040,6 @@ class SheetwriteStore
     getRangeMutationAllocationStats: () => RangeMutationAllocationStats;
     getRelationshipStatus: (id: string) => RelationshipStatus;
     getRelationships: () => TableRelationship[];
-    getRuntimeResourceSnapshot: (operation: RuntimeResourceOperation, phase: RuntimeResourcePhase, runtime?: RuntimeMemoryObservation) => Promise<RuntimeResourceSnapshot>;
     getSpillAnchor: (addr: CellAddress) => CellAddress | null;
     getStoredTableStatus: (id: string) => StoredTableStatus | undefined;
     getVisibleWindow: (sheet: SheetId, rows: {
@@ -5173,7 +5069,6 @@ class SheetwriteStore
     replaceSnapshot: (snapshot: WorkbookSnapshot) => void;
     resetFormulaMatrixResourcePeak: () => void;
     resetRangeMutationAllocationStats: () => void;
-    resetRuntimeResourceAccounting: () => void;
     rowGroups: (sheet: SheetId) => readonly RowGroup[];
     searchCells: (sheet: SheetId, query: string, opts?: {
       matchCase?: boolean;
@@ -5209,7 +5104,6 @@ class SheetwriteStore
     ungroupRows: (sheet: SheetId, start: number, end: number) => ApplyTransactionResult;
     viewRowCount: (sheet: SheetId) => number;
     viewRowOf: (sheet: SheetId, dataRow: number) => number | null;
-    withResourceOperation: <T>(operation: RuntimeResourceOperation, run: () => T) => T;
     static fromSnapshot: (input: unknown, options?: SheetwriteStoreOptions) => SheetwriteStore
   }
 
@@ -5359,18 +5253,6 @@ interface Store
     acknowledgeOperations?(operations: readonly DocumentOp[], storageRevision?: bigint): void;
     exportSnapshot?(): WorkbookSnapshot;
     viewRowCount(sheet: SheetId): number;
-  }
-
-interface StoreMemoryBreakdown
-  export interface StoreMemoryBreakdown {
-    readonly protocolVersion: typeof STORE_MEMORY_PROTOCOL_VERSION;
-    readonly hashTableEstimateVersion: typeof STORE_MEMORY_HASH_ESTIMATE_VERSION;
-    readonly owners: readonly ResourceOwnerBytes[];
-    readonly logicalLiveBytes: number;
-    readonly allocatedCapacityBytes: number;
-    readonly wasmCommittedBytes: number | null;
-    readonly allocatorMarginBytes: number | null;
-    readonly unaccountedBytes: number;
   }
 
 type StoredColumnType
@@ -5669,37 +5551,11 @@ interface VisibleWindowView
     stringPoolUpdateValues?: readonly string[];
     localStrings?: readonly string[];
     ffiCalls?: number;
-    ffiBoundaryCalls?: number;
-    ffiInputBytes?: number;
     ffiOutputBytes?: number;
-    ffiLargestTransferBytes?: number;
   }
-
-variable WASM_MEMORY_OWNERS
-  readonly ["wasm.dense.kinds",
-    "wasm.dense.payloads",
-    "wasm.dense.styles",
-    "wasm.paged.kinds",
-    "wasm.paged.payloads",
-    "wasm.paged.styles",
-    "wasm.paged.loaded-bitmaps",
-    "wasm.paged.dirty-bitmaps",
-    "wasm.paged.indexes",
-    "wasm.string-pool.utf8",
-    "wasm.string-pool.spans",
-    "wasm.string-index",
-    "wasm.formulas",
-    "wasm.dependency-nodes",
-    "wasm.dependency-edges",
-    "wasm.sheet-indexes-metadata",
-    "wasm.spill-ranges",
-    "wasm.spill-owners"]
 
 variable WORKBOOK_SCHEMA_VERSION
   2
-
-type WasmMemoryOwner
-  export type WasmMemoryOwner = (typeof WASM_MEMORY_OWNERS)[number];
 
 interface Workbook
   export interface Workbook {
@@ -6082,9 +5938,6 @@ interface XlsxWorkbookWarning
     part?: string;
   }
 
-function assertRuntimeResourceSnapshot
-  (snapshot: RuntimeResourceSnapshot): void
-
 function cellA1
   (row: number, col: number): string
 
@@ -6100,24 +5953,8 @@ function createGrid
 function createRowBridge
   <Row extends Record<string, CellScalar>, Id extends RowBridgeId = RowBridgeId>(options: RowBridgeOptions<Row, Id>): RowBridge<Id>
 
-function createRuntimeResourceSnapshot
-  (input: {
-    operation: RuntimeResourceOperation;
-    phase: RuntimeResourcePhase;
-    wasm: StoreMemoryBreakdown;
-    jsOwners?: readonly ResourceOwnerBytes[];
-    boundary?: readonly BoundaryOperationStats[];
-    runtime?: RuntimeMemoryObservation;
-  }): RuntimeResourceSnapshot
-
 function dateToSerial
   (date: Date): number
-
-function decodeStoreMemoryStats
-  (encoded: ArrayLike<number>, wasmCommittedBytes: number | null): StoreMemoryBreakdown
-
-function diffRuntimeResourcePhases
-  (before: RuntimeResourceSnapshot, after: RuntimeResourceSnapshot): RuntimeResourcePhaseDelta
 
 function documentOpTarget
   (operation: DocumentOp): string
@@ -6125,8 +5962,8 @@ function documentOpTarget
 function downloadBytes
   (bytes: Uint8Array | Blob | string, filename: string, mime: string): void
 
-function emptyStoreMemoryStats
-  (wasmCommittedBytes: number | null): StoreMemoryBreakdown
+function engineMemoryBytes
+  (): number
 
 function exportCsv
   (store: Store, options?: CsvExportOptions): CsvExport
@@ -6173,9 +6010,6 @@ function labelToCol
 
 function loadEngineFamilies
   (names: readonly EngineFamily[]): Promise<void>
-
-function observeRuntimeMemory
-  (): RuntimeMemoryObservation
 
 function openChartViews
   (store: Store): ChartViewProvider

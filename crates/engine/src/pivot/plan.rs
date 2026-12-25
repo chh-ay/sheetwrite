@@ -284,48 +284,4 @@ impl PivotDefinition {
 
         definition
     }
-
-    pub(crate) fn retained_bytes(&self) -> usize {
-        (self.rows.capacity() + self.columns.capacity()) * size_of::<usize>()
-            + value_bytes(&self.values)
-            + self.filters.capacity() * size_of::<PivotFilter>()
-            + self
-                .filters
-                .iter()
-                .map(PivotFilter::retained_bytes)
-                .sum::<usize>()
-            + self.row_descending.capacity()
-            + self.column_descending.capacity()
-            + self.date_filters.capacity() * size_of::<DateFilter>()
-            + self.label_filters.capacity() * size_of::<LabelFilter>()
-            + self.value_filters.capacity() * size_of::<ValueFilter>()
-            + self.groups.capacity() * size_of::<FieldGroup>()
-            + self
-                .calculated
-                .iter()
-                .map(|field| field.name.capacity() + field.formula.capacity())
-                .sum::<usize>()
-            + self.value_sorts.capacity() * size_of::<ValueSort>()
-            + self.options.retained_bytes()
-    }
-}
-
-pub(super) fn value_bytes(values: &Vec<PivotValue>) -> usize {
-    values.capacity() * size_of::<PivotValue>()
-        + values
-            .iter()
-            .flat_map(|value| [&value.name, &value.measure])
-            .filter_map(Option::as_ref)
-            .map(String::capacity)
-            .sum::<usize>()
-}
-
-pub(super) fn text_bytes(values: &[Value]) -> usize {
-    values
-        .iter()
-        .map(|value| match value {
-            Value::Text(text) => text.len(),
-            Value::Number(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => 0,
-        })
-        .sum()
 }

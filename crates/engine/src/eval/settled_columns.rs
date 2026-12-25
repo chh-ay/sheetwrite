@@ -166,14 +166,6 @@ impl SettledStore {
     pub(crate) fn clear(&mut self) {
         *self = Self::default();
     }
-
-    pub(crate) fn add_memory_stats(&self, stats: &mut crate::memory::MemoryOwnerStats) {
-        stats.add_vec::<KeptColumns>(self.kept.len(), self.kept.capacity());
-        for KeptColumns { values, .. } in &self.kept {
-            stats.add_vec::<u8>(values.kinds.len(), values.kinds.capacity());
-            stats.add_vec::<u64>(values.payloads.len(), values.payloads.capacity());
-        }
-    }
 }
 
 /// The settled values of one range, clipped to its sheet.

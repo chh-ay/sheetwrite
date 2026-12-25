@@ -3,7 +3,6 @@
 use crate::convert::u32_from_usize;
 use crate::derived::{decode_cell, encode_cell};
 use crate::graph::DirtyRect;
-use crate::memory::{StoreMemoryStats, DENSE_KINDS, DENSE_PAYLOADS, DENSE_STYLES};
 use crate::types::{
     CellKey, FormulaError, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER,
     KIND_STRING, NO_STRING,
@@ -1057,21 +1056,6 @@ impl CellStorage {
             (*slot_kind, *slot_payload) = saved;
         }
     }
-
-    pub(crate) fn add_memory_stats(&self, stats: &mut StoreMemoryStats) {
-        stats
-            .owner_mut(DENSE_KINDS)
-            .add_vec::<u8>(self.kind.len(), self.kind.capacity());
-        stats
-            .owner_mut(DENSE_PAYLOADS)
-            .add_vec::<u64>(self.payload.len(), self.payload.capacity());
-        stats
-            .owner_mut(DENSE_STYLES)
-            .add_vec::<u32>(self.style.len(), self.style.capacity());
-        if let Some(paged) = &self.paged {
-            paged.add_memory_stats(stats);
-        }
-    }
 }
 
 /// Dense source slices spanning the whole grid. Literal reads never consult
@@ -1487,17 +1471,6 @@ mod calculated_slot_tests {
         let restored = CellStorage::read_transfer(&mut input).unwrap();
         input.finish().unwrap();
         restored
-    }
-
-    #[test]
-    fn dense_calculated_slots_allocate_nothing() {
-        let mut cells = hydrated_storage(false);
-        let mut before = StoreMemoryStats::default();
-        cells.add_memory_stats(&mut before);
-        write_calculated_slots(&mut cells);
-        let mut after = StoreMemoryStats::default();
-        cells.add_memory_stats(&mut after);
-        assert_eq!(before.allocated_bytes(), after.allocated_bytes());
     }
 
     // Presence must distinguish a calculated zero/blank from an absent slot,

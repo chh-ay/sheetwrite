@@ -177,44 +177,4 @@ impl OutputOptions {
             item_orders: Vec::new(),
         }
     }
-
-    pub(crate) fn retained_bytes(&self) -> usize {
-        let text = |text: &Option<String>| text.as_ref().map_or(0, String::capacity);
-
-        (self.row_levels.capacity() + self.column_levels.capacity()) * size_of::<LevelOptions>()
-            + self.report_filters.capacity() * size_of::<usize>()
-            + [
-                &self.empty_text,
-                &self.error_text,
-                &self.row_caption,
-                &self.column_caption,
-            ]
-            .into_iter()
-            .map(text)
-            .sum::<usize>()
-            + self.field_names.capacity() * size_of::<(usize, String)>()
-            + self
-                .field_names
-                .iter()
-                .map(|(_, name)| name.capacity())
-                .sum::<usize>()
-            + self.item_names.capacity() * size_of::<ItemName>()
-            + self
-                .item_names
-                .iter()
-                .map(|name| name.name.capacity())
-                .sum::<usize>()
-            + self.collapsed.capacity() * size_of::<Collapsed>()
-            + self
-                .collapsed
-                .iter()
-                .map(|collapsed| collapsed.items.capacity() * size_of::<Value>())
-                .sum::<usize>()
-            + self.item_orders.capacity() * size_of::<ItemOrder>()
-            + self
-                .item_orders
-                .iter()
-                .map(|order| order.items.capacity() * size_of::<Value>())
-                .sum::<usize>()
-    }
 }

@@ -324,18 +324,4 @@ impl Axis {
         }
         false
     }
-
-    pub(super) fn retained_bytes(&self) -> usize {
-        self.groups.capacity() * size_of::<AxisGroup>()
-            + self.by_hash.capacity() * (size_of::<u64>() + size_of::<u32>() + 1)
-            + self.free.capacity() * size_of::<u32>()
-            + self
-                .groups
-                .iter()
-                .map(|group| match &group.label {
-                    Value::Text(text) => text.len(),
-                    Value::Number(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => 0,
-                })
-                .sum::<usize>()
-    }
 }
