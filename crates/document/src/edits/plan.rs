@@ -1,3 +1,4 @@
+mod copies;
 mod moves;
 
 use std::borrow::Cow;
@@ -128,6 +129,17 @@ impl Planner<'_> {
                 self.report_unchanged(&target, is_all_there);
                 Ok(())
             }
+            Edit::CopyCells {
+                source,
+                target,
+                parts,
+            } => self.copy_cells(&source, &target, parts.as_ref()),
+            Edit::FillCells {
+                source,
+                target,
+                rule,
+                parts,
+            } => self.fill_cells(&source, &target, &rule, parts.as_ref()),
             Edit::ClearCells { target, parts } => self.clear_parts(&target, parts.as_ref()),
 
             Edit::InsertCells { target, shift } => {
@@ -483,18 +495,7 @@ impl Planner<'_> {
     }
 
     fn check_size(&mut self, target: &Target<'_>) -> Result<(), Refusal> {
-        let all = target.sheet.cells;
-        if !all.covers(target.area) {
-            let reference = target.reference(target.area);
-            let last_cell = A1Reference::new(None, Area::new(all.last(), all.last()));
-            let message = format!(
-                "{reference} goes past the end of the sheet, whose last cell is {last_cell}."
-            );
-            return Err(Box::new(
-                Problem::new(ProblemCode::OutsideSheet, message).at(reference),
-            ));
-        }
-
+        check_inside(target)?;
         let size = size_of(target.area);
         self.list.written_cell_count += u64::from(size.rows.get()) * u64::from(size.columns.get());
         if self.list.written_cell_count > CELLS_MAX {
@@ -716,6 +717,20 @@ fn without_unused_lines(area: Area, whole_sheet: Area) -> Area {
     used.fold(area, Area::with_lines)
 }
 
+fn check_inside(target: &Target<'_>) -> Result<(), Refusal> {
+    let all = target.sheet.cells;
+    if all.covers(target.area) {
+        return Ok(());
+    }
+
+    let reference = target.reference(target.area);
+    let last_cell = A1Reference::new(None, Area::new(all.last(), all.last()));
+    let message =
+        format!("{reference} goes past the end of the sheet, whose last cell is {last_cell}.");
+    let problem = Problem::new(ProblemCode::OutsideSheet, message);
+    Err(Box::new(problem.at(reference)))
+}
+
 fn size_of(area: Area) -> BlockSize {
     let count = |axis: Axis| {
         let lines = area.lines(axis);
@@ -767,6 +782,11 @@ fn part_of(block: &CellBlock, area: Area, piece: Area) -> Result<CellBlock, Refu
     }
 
     Ok(part.finish())
+}
+
+fn invalid(message: String, hint: &str, place: &A1Reference) -> Refusal {
+    let problem = Problem::new(ProblemCode::InvalidEdit, message);
+    Box::new(problem.with_hint(hint).at(place.clone()))
 }
 
 fn not_possible(action: EditAction) -> Refusal {

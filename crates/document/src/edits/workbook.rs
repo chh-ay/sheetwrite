@@ -8,6 +8,7 @@ use crate::document::RowsToRemove;
 use crate::edits::allowed_change::AllowedChange;
 use crate::edits::apply::Permissions;
 use crate::edits::cell_input::CellInput;
+use crate::edits::edit::FillRule;
 use crate::formula::{Formula, FormulaReferences};
 use crate::ids::{ObjectId, SheetId};
 use crate::protected_range::ProtectedRange;
@@ -82,6 +83,14 @@ pub enum NoTyping {
     NotHere,
     /// The number locale of a column that nobody has passed: `1,5` is another number in each.
     UnknownLocale(String),
+}
+
+/// What a copy of some cells takes along.
+#[derive(Clone, Debug)]
+pub struct CopiedCells {
+    pub content: CellBlock,
+    /// The style that each cell shows, also where that is the one of its column.
+    pub styles: StyleRuns,
 }
 
 /// Cells in which a typed text makes the same.
@@ -232,8 +241,8 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// As [`Self::holds`], for blank cells.
     fn is_blank(&self, area: &SheetArea) -> bool;
 
-    /// As [`Self::is_blank`], and without a note, a link or a merge that has all its
-    /// cells there.
+    /// As [`Self::is_blank`], and without a sparkline, a note, a link or a merge that has
+    /// all its cells there.
     fn has_nothing(&self, area: &SheetArea) -> bool;
 
     /// The rows in the order of the keys, without a header.
@@ -250,6 +259,29 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// The styles of the cells after a change of what they show, or without a style of
     /// their own. `None` where cells can't get styles.
     fn styles_after(&self, cells: &SheetArea, change: Option<&Style>) -> Option<StyleRuns>;
+
+    /// The cells are loaded. A part of a spill comes as a value when the formula of the
+    /// spill stays behind. `None` where cells can't be copied.
+    fn copied_cells(&self, cells: &SheetArea, is_values: bool) -> Option<CopiedCells>;
+
+    /// What a fill of the target writes, down one column after the other. `None` for a cell
+    /// that gets a copy of its source cell.
+    fn series_after(
+        &self,
+        source: Area,
+        copied: &CopiedCells,
+        target: Area,
+        rule: &FillRule,
+    ) -> Vec<Option<CellInput<'static>>>;
+
+    /// The styles of the cells after a paste of these. With `keeps_locks`, each cell
+    /// stays as locked as it is. `None` where cells can't get styles.
+    fn styles_after_paste(
+        &self,
+        sheet_id: &SheetId,
+        pasted: &StyleRuns,
+        keeps_locks: bool,
+    ) -> Option<StyleRuns>;
 
     /// The formula in cell `at` that says what `text` says in `written_at`.
     ///

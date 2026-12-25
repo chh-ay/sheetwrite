@@ -13,11 +13,12 @@ use crate::document::RowsToRemove;
 use crate::edits::allowed_change::AllowedChange;
 use crate::edits::apply::{apply_edits, check_edits, EditOptions, OnRefusedCell, Permissions};
 use crate::edits::cell_input::CellInput;
-use crate::edits::edit::{edits_from_json, Edit};
+use crate::edits::edit::{edits_from_json, Edit, FillRule};
 use crate::edits::result::EditResult;
 use crate::edits::workbook::{
-    area_of_block, CalculatedCells, EditableWorkbook, EditedSheet, EditedWorkbook, LockState,
-    NoOrder, NoTyping, ProtectedWorkbook, RuleAnswer, RuleValue, TriedCell, TypedCells, UndoList,
+    area_of_block, CalculatedCells, CopiedCells, EditableWorkbook, EditedSheet, EditedWorkbook,
+    LockState, NoOrder, NoTyping, ProtectedWorkbook, RuleAnswer, RuleValue, TriedCell, TypedCells,
+    UndoList,
 };
 use crate::formula::a1_text::A1Text;
 use crate::formula::{EndFromCell, Formula, FormulaReferences};
@@ -591,6 +592,29 @@ impl EditedWorkbook for Model {
         Err(NoOrder::NotHere)
     }
 
+    fn copied_cells(&self, _cells: &SheetArea, _is_values: bool) -> Option<CopiedCells> {
+        None
+    }
+
+    fn series_after(
+        &self,
+        _source: Area,
+        _copied: &CopiedCells,
+        _target: Area,
+        _rule: &FillRule,
+    ) -> Vec<Option<CellInput<'static>>> {
+        Vec::new()
+    }
+
+    fn styles_after_paste(
+        &self,
+        _sheet_id: &SheetId,
+        _pasted: &StyleRuns,
+        _keeps_locks: bool,
+    ) -> Option<StyleRuns> {
+        None
+    }
+
     /// `=@` stands for a formula with references: it says how far it moved.
     fn formula_at<'t>(
         &self,
@@ -756,6 +780,29 @@ impl EditedWorkbook for ModelInSteps<'_> {
 
     fn sorted_rows(&self, rows: &SheetArea, keys: &SortKeys) -> Result<RowOrder, NoOrder> {
         self.model.sorted_rows(rows, keys)
+    }
+
+    fn copied_cells(&self, cells: &SheetArea, is_values: bool) -> Option<CopiedCells> {
+        self.model.copied_cells(cells, is_values)
+    }
+
+    fn series_after(
+        &self,
+        source: Area,
+        copied: &CopiedCells,
+        target: Area,
+        rule: &FillRule,
+    ) -> Vec<Option<CellInput<'static>>> {
+        self.model.series_after(source, copied, target, rule)
+    }
+
+    fn styles_after_paste(
+        &self,
+        sheet_id: &SheetId,
+        pasted: &StyleRuns,
+        keeps_locks: bool,
+    ) -> Option<StyleRuns> {
+        self.model.styles_after_paste(sheet_id, pasted, keeps_locks)
     }
 
     fn formula_at<'t>(

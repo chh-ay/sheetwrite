@@ -1,7 +1,7 @@
 use std::collections::hash_map::Entry;
 
 use rustc_hash::FxHashMap;
-use sheetwrite_base::{Area, CellError, CellPos};
+use sheetwrite_base::{Area, Axis, CellError, CellPos};
 use sheetwrite_document::{
     BlockError, BlockParts, BlockSize, CellBlock, CellBlockBuilder, CellOffset, CellSource,
     NewFormula, ScatteredCells, TextId,
@@ -11,7 +11,7 @@ use super::held_cells::{cells_of, Place};
 use crate::calc::WrittenNames;
 use crate::cells::{payload_num, payload_str_id};
 use crate::convert::usize_from_u32;
-use crate::sheet::SheetData;
+use crate::sheet::{formula_error_at, SheetData};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{
@@ -55,6 +55,93 @@ impl CellStore {
         });
 
         self.read_cells(sheet, size.ok_or(BlockError::TooLarge)?, parts, places)
+    }
+
+    /// What the cells hold for a copy: a value where `is_value` says so, and else what
+    /// was typed. The results are there.
+    pub(super) fn copied_content(
+        &self,
+        sheet: SheetHandle,
+        area: Area,
+        is_value: impl Fn(Place) -> bool,
+    ) -> Result<CellBlock, BlockError> {
+        let size = BlockSize::new(
+            area.lines(Axis::Row).count(),
+            area.lines(Axis::Column).count(),
+        );
+        let mut copied = BlockBefore {
+            block: CellBlockBuilder::new(size.ok_or(BlockError::TooLarge)?, BlockParts::Content)?,
+            known_texts: FxHashMap::default(),
+            names: &self.written_names(),
+        };
+        let data = &self.sheets[sheet];
+
+        for place in cells_of(area) {
+            let offset = CellOffset {
+                row: place.0 - area.first().row.index(),
+                column: place.1 - area.first().col.index(),
+            };
+            let source = if is_value(place) {
+                self.value_before(data, place, &mut copied)?
+            } else {
+                self.source_before(data, place, &mut copied)?
+            };
+            copied.block.set_content(offset, source)?;
+        }
+
+        Ok(copied.block.finish())
+    }
+
+    /// A formula without a result counts as not loaded.
+    fn value_before(
+        &self,
+        data: &SheetData,
+        place: Place,
+        before: &mut BlockBefore<'_>,
+    ) -> Result<CellSource, BlockError> {
+        let (row, column) = (usize_from_u32(place.0), usize_from_u32(place.1));
+        let is_calculated = data
+            .cells
+            .loaded_source_at(row, column)
+            .is_some_and(|(kind, _)| kind == KIND_FORMULA || kind == KIND_EMPTY);
+        let result = data.cells.calculated_cell_at(data.cells.index(row, column));
+        let Some((kind, payload)) = result.filter(|_| is_calculated) else {
+            return match self.source_before(data, place, before)? {
+                CellSource::Formula(_) => Ok(CellSource::NotLoaded),
+                own => Ok(own),
+            };
+        };
+
+        let error = if kind == KIND_ERROR {
+            CellError::from_calculated(payload)
+        } else {
+            formula_error_at(data, place, &self.formula_slots)
+        };
+        if let Some(shown) = error {
+            return Ok(CellSource::Error(shown));
+        }
+        Ok(match kind {
+            KIND_NUMBER => CellSource::Number(payload_num(payload)),
+            KIND_BOOL => CellSource::Bool(payload_num(payload) != 0.0),
+            KIND_EMPTY => CellSource::Blank,
+            KIND_STRING => CellSource::Text(self.text_before(payload, before)?),
+            _ => return Err(BlockError::InvalidContent),
+        })
+    }
+
+    fn text_before(
+        &self,
+        payload: u64,
+        before: &mut BlockBefore<'_>,
+    ) -> Result<TextId, BlockError> {
+        let id = payload_str_id(payload);
+        Ok(match before.known_texts.entry(id) {
+            Entry::Occupied(known) => *known.get(),
+            Entry::Vacant(new) => {
+                let text = string_from_pool_ref(&self.strings, id);
+                *new.insert(before.block.add_text(text.unwrap_or_default())?)
+            }
+        })
     }
 
     pub(super) fn scattered_before(
@@ -125,18 +212,7 @@ impl CellStore {
             KIND_ERROR => CellSource::Error(
                 CellError::from_stored(payload).ok_or(BlockError::InvalidContent)?,
             ),
-            KIND_STRING => {
-                let id = payload_str_id(payload);
-                let text_id = match before.known_texts.entry(id) {
-                    Entry::Occupied(known) => *known.get(),
-                    Entry::Vacant(new) => {
-                        let text = string_from_pool_ref(&self.strings, id);
-                        *new.insert(before.block.add_text(text.unwrap_or_default())?)
-                    }
-                };
-
-                CellSource::Text(text_id)
-            }
+            KIND_STRING => CellSource::Text(self.text_before(payload, before)?),
             KIND_FORMULA => {
                 let entry = data.formulas.get(place, &self.formula_slots);
                 let text = entry

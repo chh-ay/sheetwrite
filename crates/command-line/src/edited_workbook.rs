@@ -5,12 +5,12 @@ use std::sync::LazyLock;
 
 use sheetwrite_base::{Area, Axis, CellPos, Lines};
 use sheetwrite_document::{
-    AllowedChange, BlockCell, BlockSize, CalculatedCells, CellBlock, Change, ChangeRefusal,
-    EditOptions, EditableWorkbook, EditedSheet, EditedWorkbook, Formula, FormulaReference,
-    FormulaReferences, LockState, NoOrder, NoTyping, Permissions, ProtectedRange,
-    ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue, SheetArea, SheetId,
-    SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell, TypedCells, UndoList,
-    ValidationRule,
+    AllowedChange, BlockCell, BlockSize, CalculatedCells, CellBlock, CellInput, Change,
+    ChangeRefusal, CopiedCells, EditOptions, EditableWorkbook, EditedSheet, EditedWorkbook,
+    FillRule, Formula, FormulaReference, FormulaReferences, LockState, NoOrder, NoTyping,
+    Permissions, ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue,
+    SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell, TypedCells,
+    UndoList, ValidationRule,
 };
 use sheetwrite_engine::check_formula_syntax;
 
@@ -223,6 +223,29 @@ impl EditedWorkbook for FileEdits<'_> {
         self.0
             .sheet_with_id(&area.sheet_id)
             .is_none_or(|sheet| sheet.cells_in(area.area).next().is_none())
+    }
+
+    fn copied_cells(&self, _cells: &SheetArea, _is_values: bool) -> Option<CopiedCells> {
+        None
+    }
+
+    fn series_after(
+        &self,
+        _source: Area,
+        _copied: &CopiedCells,
+        _target: Area,
+        _rule: &FillRule,
+    ) -> Vec<Option<CellInput<'static>>> {
+        Vec::new()
+    }
+
+    fn styles_after_paste(
+        &self,
+        _sheet_id: &SheetId,
+        _pasted: &StyleRuns,
+        _keeps_locks: bool,
+    ) -> Option<StyleRuns> {
+        None
     }
 
     fn formula_at<'t>(

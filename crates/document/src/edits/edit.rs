@@ -6,12 +6,14 @@ use crate::edits::cell_input::{name_of, CellInputs};
 use crate::edits::result::Problems;
 use crate::problem::{Problem, ProblemCode};
 use crate::record::{checked_list, choice, entries_from_json, Choice, Fields, Input, RecordError};
-use crate::sort_keys::SortKeys;
+use crate::sort_keys::{CustomList, SortKeys};
 use crate::style::{place_in_style, Style};
 
 choice! {
     EditAction {
         WriteCells = "writeCells",
+        CopyCells = "copyCells",
+        FillCells = "fillCells",
         ClearCells = "clearCells",
         EnterText = "enterText",
         SetCellStyle = "setCellStyle",
@@ -47,6 +49,56 @@ impl ClearedParts {
     pub(super) fn has(&self, part: ClearedPart) -> bool {
         self.0.contains(&part)
     }
+}
+
+choice! {
+    /// What a paste takes over, as in Excel's Paste Special.
+    CopiedPart {
+        /// Values, and formulas that follow their cells.
+        Content = "content",
+        /// The results in place of the formulas.
+        Values = "values",
+        Styles = "styles",
+    }
+}
+
+checked_list! {
+    CopiedParts of CopiedPart, up to 3
+}
+
+impl CopiedParts {
+    pub(super) fn has(&self, part: CopiedPart) -> bool {
+        self.0.contains(&part)
+    }
+}
+
+choice! {
+    /// How a fill goes on from its source.
+    FillKind {
+        /// Repeats the source, as Ctrl+D does.
+        Copy = "copy",
+        /// What dragging the corner does: it goes on with a series, and copies one number.
+        Auto = "auto",
+        /// As `auto`, and counts one number up, too.
+        Series = "series",
+        /// From the first date, by one of these for each cell.
+        Days = "days",
+        Weekdays = "weekdays",
+        Months = "months",
+        Years = "years",
+    }
+}
+
+checked_list! {
+    /// Lists of words that a series goes on with, besides the days and months.
+    #[derive(Default)]
+    FillLists of CustomList, up to 1_000
+}
+
+#[derive(Clone, Debug)]
+pub struct FillRule {
+    pub kind: FillKind,
+    pub lists: FillLists,
 }
 
 choice! {
@@ -88,6 +140,22 @@ pub enum Edit {
     SetCellStyle {
         target: A1Reference,
         style: Box<Style>,
+    },
+    /// Repeats the source when the target has room for whole copies of it.
+    CopyCells {
+        source: A1Reference,
+        target: A1Reference,
+        /// Content and styles without it.
+        parts: Option<CopiedParts>,
+    },
+    /// The target has the same rows or the same columns as the source, beside it. Several
+    /// areas leave out the rows between them.
+    FillCells {
+        source: A1Reference,
+        target: A1Reference,
+        rule: FillRule,
+        /// As with [`Self::CopyCells`].
+        parts: Option<CopiedParts>,
     },
     ClearCells {
         target: A1Reference,
@@ -153,6 +221,29 @@ impl Edit {
                 Self::WriteCells {
                     target: fields.field("target"),
                     values: fields.read("values", CellInputs::read),
+                }
+            }
+            EditAction::CopyCells => {
+                let fields = Fields::open(input, &["action", "source", "target", "parts"]);
+                Self::CopyCells {
+                    source: fields.field("source"),
+                    target: fields.field("target"),
+                    parts: fields.field("parts"),
+                }
+            }
+            EditAction::FillCells => {
+                let known = ["action", "source", "target", "fill", "customLists", "parts"];
+                let fields = Fields::open(input, &known);
+                let kind: Option<FillKind> = fields.field("fill");
+                let lists: Option<FillLists> = fields.field("customLists");
+                Self::FillCells {
+                    source: fields.field("source"),
+                    target: fields.field("target"),
+                    rule: FillRule {
+                        kind: kind.unwrap_or(FillKind::Copy),
+                        lists: lists.unwrap_or_default(),
+                    },
+                    parts: fields.field("parts"),
                 }
             }
             EditAction::ClearCells => {

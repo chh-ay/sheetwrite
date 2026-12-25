@@ -5,12 +5,12 @@ use std::cell::RefCell;
 
 use sheetwrite_base::{Area, CellPos, Lines};
 use sheetwrite_document::{
-    AllowedChange, BlockSize, CalculatedCells, CellBlock, ChangeRefusal, DocumentObject,
-    EditableWorkbook, EditedSheet, EditedWorkbook, Formula, FormulaReference, FormulaReferences,
-    LockState, NoOrder, NoTyping, ObjectScope, ObjectType, OnDemandObject, Permissions,
-    ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue, SheetArea,
-    SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell, TypedCells, UndoList,
-    ValidationRule,
+    AllowedChange, BlockSize, CalculatedCells, CellBlock, CellInput, ChangeRefusal, CopiedCells,
+    DocumentObject, EditableWorkbook, EditedSheet, EditedWorkbook, FillRule, Formula,
+    FormulaReference, FormulaReferences, LockState, NoOrder, NoTyping, ObjectScope, ObjectType,
+    OnDemandObject, Permissions, ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove,
+    RuleAnswer, RuleValue, SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table,
+    TriedCell, TypedCells, UndoList, ValidationRule,
 };
 
 use crate::calc::parse;
@@ -303,6 +303,29 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         self.read_results(|store| store.styles_after(cells, change))
     }
 
+    fn copied_cells(&self, cells: &SheetArea, is_values: bool) -> Option<CopiedCells> {
+        self.read_results(|store| store.copied_cells(cells, is_values))
+    }
+
+    fn series_after(
+        &self,
+        source: Area,
+        copied: &CopiedCells,
+        target: Area,
+        rule: &FillRule,
+    ) -> Vec<Option<CellInput<'static>>> {
+        self.read(|store| store.series_after(source, copied, target, rule))
+    }
+
+    fn styles_after_paste(
+        &self,
+        sheet_id: &SheetId,
+        pasted: &StyleRuns,
+        keeps_locks: bool,
+    ) -> Option<StyleRuns> {
+        self.read_results(|store| store.styles_after_paste(sheet_id, pasted, keeps_locks))
+    }
+
     fn formula_at<'t>(
         &self,
         _sheet_id: &SheetId,
@@ -406,7 +429,11 @@ impl CellStore {
             .collect()
     }
 
-    fn spills_over(&self, sheet: SheetHandle, area: Area) -> impl Iterator<Item = Area> + '_ {
+    pub(super) fn spills_over(
+        &self,
+        sheet: SheetHandle,
+        area: Area,
+    ) -> impl Iterator<Item = Area> + '_ {
         let data = self.sheets.get(sheet.index()).into_iter();
         let installed = data.flat_map(move |own| own.spill.installed_over(rect_of(area)));
 
