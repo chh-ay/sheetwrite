@@ -19,17 +19,7 @@ import {
   validateReleaseManifest,
   verifyReleaseArtifacts,
 } from "./release-artifacts.js";
-import {
-  BUN_VERSION,
-  CARGO_AUDIT_VERSION,
-  CARGO_LLVM_COV_VERSION,
-  NODE_VERSION,
-  NPM_VERSION,
-  PUBLISHABLE_PACKAGE_ORDER,
-  RUST_VERSION,
-  WASM_PACK_VERSION,
-  WASM_TARGET,
-} from "./workspace-tooling.js";
+import { PUBLISHABLE_PACKAGE_ORDER, RELEASE_TOOLCHAIN } from "./workspace-tooling.js";
 
 type PackageArtifact = ReleaseArtifactManifest["packages"][number];
 
@@ -61,16 +51,7 @@ function manifest(packages?: PackageArtifact[]): ReleaseArtifactManifest {
     schemaVersion: RELEASE_ARTIFACT_SCHEMA_VERSION,
     sourceCommit: "a".repeat(40),
     dirty: false,
-    toolchain: {
-      bun: BUN_VERSION,
-      node: NODE_VERSION,
-      npm: NPM_VERSION,
-      rust: RUST_VERSION,
-      wasmTarget: WASM_TARGET,
-      wasmPack: WASM_PACK_VERSION,
-      cargoAudit: CARGO_AUDIT_VERSION,
-      cargoLlvmCov: CARGO_LLVM_COV_VERSION,
-    },
+    toolchain: RELEASE_TOOLCHAIN,
     buildCommand: RELEASE_BUILD_COMMAND,
     packages:
       packages ??

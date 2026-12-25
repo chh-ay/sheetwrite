@@ -7,8 +7,8 @@ list, read `package.json`.
 ## Contributing a change
 
 ```sh
+mise install                      # once
 bun install --frozen-lockfile     # once
-bun scripts/install-tools.ts wasm-pack  # once — pinned, checksum-verified wasm-pack
 
 bun test path/to/focused.test.ts  # while editing
 bun run verify:ci                 # before you push

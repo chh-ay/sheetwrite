@@ -1,0 +1,14 @@
+[settings]
+locked = true
+
+[tools]
+bun = "1.5.0"
+node = "26.15.1"
+npm = "12.2.3"
+cargo-audit = "0.23.0"
+cargo-deny = "0.22.3"
+"github:WebAssembly/binaryen" = { version = "134.a", version_prefix = "version_" }
+"github:jdx/mr-boxington" = "2.1.0"
+"github:taiki-e/cargo-llvm-cov" = "0.9.4"
+"github:wasm-bindgen/wasm-pack" = "0.15.2"
+typos = "1.53.0"
