@@ -9,14 +9,17 @@ use std::ops::Range;
 use rustc_hash::FxHashMap;
 use std::rc::Rc;
 
+use super::functions::module_of;
 use crate::calc::{Ast, Func, LAMBDA_CALL};
-use crate::convert::usize_from_u32;
+use crate::convert::{u32_from_usize, usize_from_u32};
+use crate::families::{is_resident, Module};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value};
 
 use super::almost_whole::position_from;
 use super::calc_reason::CalcReason;
+use super::cells::{cut_groups, CellsBuilder, RowGroup, BLOCK_ROWS};
 use super::index::index_selects_whole_axis;
 use super::let_slots::LetUse;
 use super::lift::lifts;
@@ -24,7 +27,7 @@ use super::lookup::integer_arg;
 use super::matrix::{
     intersection_range, optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS,
 };
-use super::range_view::{RowReader, ValueRows};
+use super::range_view::ValueRows;
 use super::reference::{is_runtime_reference, RewriteAt, RewriteScope};
 use super::shape::Extent;
 use super::value::{bool_from_value, number_from_value};
@@ -48,7 +51,7 @@ pub(super) use produces::xlookup_returns_array;
 pub(crate) use produces::Shapes;
 pub(crate) use several::gives_several;
 pub(crate) use several::written_extent;
-use sort_keys::order_by_keys;
+use sort_keys::{order_by_keys, SortKey};
 
 #[derive(Clone, Copy)]
 enum Cut {
@@ -87,6 +90,23 @@ impl Cut {
         }
         Ok(kept)
     }
+}
+
+/// The rows of `groups` that `include`, one column of the same length, marks.
+fn marked_rows(include: &EvalMatrix, groups: &[RowGroup]) -> FormulaResult<Vec<RowGroup>> {
+    let marks = include.cells().row_groups(0..include.rows);
+    let mut marked = cut_groups(groups, &marks);
+    let mut first_error = Ok(());
+    marked.retain(|group| {
+        first_error.is_ok()
+            && bool_from_value(&include.value(usize_from_u32(group.first), 0)).unwrap_or_else(
+                |error| {
+                    first_error = Err(error);
+                    false
+                },
+            )
+    });
+    first_error.map(|()| marked)
 }
 
 fn check_filter_size(array: Extent, include_cells: usize) -> FormulaResult<()> {
@@ -154,19 +174,12 @@ struct Representative {
     next: Option<usize>,
 }
 
-impl Representative {
-    /// The representative of the first item with new values.
-    const fn first(item: usize) -> Self {
-        Self {
-            item,
-            count: 1,
-            next: None,
-        }
-    }
-}
-
 /// UNIQUE's representatives and the hash chains that find them.
-struct UniqueItems {
+struct UniqueItems<'v> {
+    /// The values of all items, one item after the other.
+    values: &'v [Value],
+    /// How many values an item has.
+    width: usize,
     /// Collision chains in insertion order, without an allocation per hash.
     buckets: FxHashMap<u64, Chain>,
     representatives: Vec<Representative>,
@@ -174,31 +187,33 @@ struct UniqueItems {
     text_key: Vec<u8>,
 }
 
-impl UniqueItems {
-    fn with_capacity(items: usize) -> Self {
+impl<'v> UniqueItems<'v> {
+    fn new(values: &'v [Value], width: usize) -> Self {
         Self {
+            values,
+            width,
             buckets: FxHashMap::default(),
-            representatives: Vec::with_capacity(items),
+            representatives: Vec::new(),
             text_key: Vec::new(),
         }
     }
 
-    /// Counts `item` of `reader` on the representative with its values, or
-    /// makes it a new one at the end of its hash chain. Without a limit on the
+    fn item(&self, index: usize) -> &'v [Value] {
+        &self.values[index * self.width..(index + 1) * self.width]
+    }
+
+    /// Counts `item` `times` times on the representative with its values, or makes
+    /// it a new one at the end of its hash chain. Without a limit on the
     /// comparisons: items that share a hash make it slower, never wrong.
     #[inline]
-    fn meet(
-        &mut self,
-        reader: RowReader<'_>,
-        item: usize,
-        by_col: bool,
-    ) -> Result<(), FormulaError> {
-        let hash = item_hash(reader, item, by_col, &mut self.text_key);
+    fn meet(&mut self, item: usize, times: usize) -> Result<(), FormulaError> {
+        let values = self.item(item);
+        let hash = item_hash(values, &mut self.text_key);
         let mut position = self.buckets.get(&hash).map(|chain| chain.first);
         while let Some(index) = position {
             let candidate = self.representatives[index];
-            if items_equal(reader, candidate.item, item, by_col)? {
-                self.representatives[index].count += 1;
+            if items_equal(self.item(candidate.item), values)? {
+                self.representatives[index].count += times;
                 return Ok(());
             }
             position = candidate.next;
@@ -210,7 +225,11 @@ impl UniqueItems {
         } else {
             self.buckets.insert(hash, Chain::of(next));
         }
-        self.representatives.push(Representative::first(item));
+        self.representatives.push(Representative {
+            item,
+            count: times,
+            next: None,
+        });
         Ok(())
     }
 }
@@ -245,16 +264,25 @@ impl CellStore {
     /// The one array dispatch, built once per result form so that a caller
     /// that wants a matrix gets a computed one as it is, and a row step's
     /// argument keeps the rows of its base.
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "every other node is no array expression"
-    )]
     pub(super) fn eval_array<T: ArrayResult>(
         &self,
         ast: &Ast,
         sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
+    ) -> Option<Result<T, FormulaError>> {
+        T::calculate(self, ast, EvalAt::new(sheet, depth), pass)
+    }
+
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other node is no array expression"
+    )]
+    fn calculate_array<T: ArrayResult>(
+        &self,
+        ast: &Ast,
+        EvalAt { sheet, depth }: EvalAt,
+        pass: &mut EvalPass<'_>,
     ) -> Option<Result<T, FormulaError>> {
         if super::analysis::stack_low(pass) {
             return Some(Err(FormulaError::Num));
@@ -268,7 +296,7 @@ impl CellStore {
             | Ast::Chain(..)
                 if ast_produces_array(ast, pass.shapes(self.name_scope(sheet))) =>
             {
-                self.eval_operator_array(ast, sheet, pass, depth + 1)
+                self.eval_operator_array_family(ast, sheet, pass, depth + 1)
             }
             Ast::Func(Func::AnchorArray, arguments, _) => {
                 let range = self.spill_reference(arguments, sheet);
@@ -282,6 +310,13 @@ impl CellStore {
                     pass,
                 ),
             Ast::InvalidRef | Ast::Detached(_) => Err(FormulaError::Ref),
+            // The functions that return lists are the array family; see
+            // `families.json`.
+            Ast::Func(func, ..)
+                if module_of(*func) == Some(Module::Array) && !is_resident(Module::Array) =>
+            {
+                Err(FormulaError::Loading)
+            }
             // An array argument shares its values with the call frame, so a
             // row step over it copies none.
             Ast::Parameter { depth, index, .. } => {
@@ -381,61 +416,73 @@ impl CellStore {
             }
             Ast::Func(Func::Filter, arguments, _) => {
                 return Some(
-                    self.eval_filter(arguments, sheet, pass, depth + 1)
+                    self.eval_filter_family(arguments, sheet, pass, depth + 1)
                         .and_then(T::rows),
                 )
             }
             Ast::Func(Func::Sort, arguments, _) => {
                 return Some(
-                    self.eval_sort(arguments, sheet, pass, depth + 1)
+                    self.eval_sort_family(arguments, sheet, pass, depth + 1)
                         .and_then(T::rows),
                 )
             }
             Ast::Func(Func::Unique, arguments, _) => {
                 return Some(
-                    self.eval_unique(arguments, sheet, pass, depth + 1)
+                    self.eval_unique_family(arguments, sheet, pass, depth + 1)
                         .and_then(T::rows),
                 )
             }
             Ast::Func(func @ (Func::Take | Func::Drop), arguments, _) => {
                 let Some(lifted) = self.eval_lifted_family(ast, sheet, pass, depth + 1) else {
                     return Some(
-                        self.eval_cut(*func, arguments, EvalAt::new(sheet, depth + 1), pass)
+                        self.eval_cut_family(*func, arguments, EvalAt::new(sheet, depth + 1), pass)
                             .and_then(T::rows),
                     );
                 };
 
                 lifted
             }
-            // Rarely used dynamic-array built-ins live in the array family;
-            // see `families.json`.
-            Ast::Func(
-                Func::ChooseCols | Func::ChooseRows | Func::Transpose | Func::TrimRange,
-                ..,
-            ) if !crate::families::is_resident(crate::families::Module::Array) => {
-                Err(FormulaError::Loading)
-            }
             Ast::Func(Func::ChooseCols, arguments, _) => {
                 return Some(
-                    self.eval_choose_axis(arguments, false, EvalAt::new(sheet, depth + 1), pass)
-                        .and_then(T::rows),
+                    self.eval_choose_axis_family(
+                        arguments,
+                        false,
+                        EvalAt::new(sheet, depth + 1),
+                        pass,
+                    )
+                    .and_then(T::rows),
                 )
             }
             Ast::Func(Func::ChooseRows, arguments, _) => {
                 return Some(
-                    self.eval_choose_axis(arguments, true, EvalAt::new(sheet, depth + 1), pass)
-                        .and_then(T::rows),
+                    self.eval_choose_axis_family(
+                        arguments,
+                        true,
+                        EvalAt::new(sheet, depth + 1),
+                        pass,
+                    )
+                    .and_then(T::rows),
                 )
             }
             Ast::Func(Func::Transpose, arguments, _) => {
-                self.eval_transpose(arguments, sheet, pass, depth + 1)
+                self.eval_transpose_family(arguments, sheet, pass, depth + 1)
             }
             Ast::Func(Func::TrimRange, arguments, _) => self
                 .eval_lifted_family(ast, sheet, pass, depth + 1)
                 .unwrap_or_else(|| self.eval_trim_range(arguments, sheet, pass, depth + 1)),
+            Ast::Func(func @ (Func::Row | Func::Column), arguments, _)
+                if ast_produces_array(ast, pass.shapes(self.name_scope(sheet))) =>
+            {
+                self.coordinate_matrix(
+                    *func == Func::Row,
+                    arguments,
+                    EvalAt::new(sheet, depth + 1),
+                    pass,
+                )
+            }
             Ast::Func(Func::Sequence, arguments, _) => self
                 .eval_lifted_family(ast, sheet, pass, depth + 1)
-                .unwrap_or_else(|| self.eval_sequence(arguments, sheet, pass, depth + 1)),
+                .unwrap_or_else(|| self.eval_sequence_family(arguments, sheet, pass, depth + 1)),
             // Out of line; `eval_branches_family` says why.
             Ast::Func(
                 Func::If | Func::IfError | Func::IfNa | Func::Ifs | Func::Switch | Func::Choose,
@@ -491,11 +538,9 @@ impl CellStore {
         };
 
         // A call run once, for an argument that failed as a whole, is one value.
-        match matrix.values.as_slice() {
-            [Value::Error(error)]
-                if lifts(*func, arguments, pass.shapes(self.name_scope(sheet))) =>
-            {
-                Err(*error)
+        match matrix.lone_error() {
+            Some(error) if lifts(*func, arguments, pass.shapes(self.name_scope(sheet))) => {
+                Err(error)
             }
             _ => Ok(rows),
         }
@@ -563,7 +608,8 @@ impl CellStore {
         bool_from_value(&self.scalar_array_arg(ast, at.sheet, pass, at.depth + 1))
     }
 
-    fn eval_filter(
+    #[inline(never)]
+    fn eval_filter_family(
         &self,
         arguments: &[Ast],
         sheet: SheetHandle,
@@ -573,7 +619,7 @@ impl CellStore {
         if !(2..=3).contains(&arguments.len()) {
             return Err(FormulaError::Value);
         }
-        let known_include = self.argument_bound(&arguments[1], sheet).known();
+        let known_include = self.argument_bound(&arguments[1], sheet).known_values();
         self.check_known_size(&arguments[0], sheet, |array| {
             check_filter_size(array, known_include.map_or(0, Extent::cells))
         })?;
@@ -581,7 +627,6 @@ impl CellStore {
         let array = self.eval_rows_arg(&arguments[0], sheet, pass, depth + 1)?;
         let include = self.eval_array_matrix_arg(&arguments[1], sheet, pass, depth + 1)?;
         let (array_rows, array_cols) = array.shape();
-        check_filter_size(array.extent(), include.values.len())?;
         array.validate_copies(2)?;
 
         let filter_rows = include.rows == array_rows && include.columns == 1;
@@ -590,13 +635,20 @@ impl CellStore {
             return Err(FormulaError::Value);
         }
 
-        let mut selected = Vec::with_capacity(if filter_rows { array_rows } else { array_cols });
-        for (index, value) in include.values.iter().enumerate() {
-            if bool_from_value(value)? {
-                selected.push(index);
-            }
-        }
-        if selected.is_empty() {
+        let marked = if filter_rows && (array.repeats_rows() || include.cells().repeats_rows()) {
+            marked_rows(&include, &array.row_groups())?
+        } else {
+            let mut lines = Vec::with_capacity(include.cell_count());
+            let mut line = 0;
+            include.try_each(&mut |value| {
+                let is_kept = bool_from_value(&value)?;
+                lines.extend(is_kept.then(|| RowGroup::one(line)));
+                line += 1;
+                Ok(())
+            })?;
+            lines
+        };
+        if marked.is_empty() {
             let Some(empty) = optional_ast(arguments, 2) else {
                 return Err(CalcReason::EmptyArray.error());
             };
@@ -607,22 +659,17 @@ impl CellStore {
             )));
         }
         if filter_rows {
-            return Ok(array.pick(selected.into_iter()));
+            return Ok(array.pick(&marked));
         }
-        // `ValueRows` picks only rows, so picked columns are copied.
-        let matrix = array.into_matrix();
-        let (rows, columns) = (matrix.rows, selected.len());
-        let cells = rows.checked_mul(columns).ok_or(FormulaError::Num)?;
-        let mut values = Vec::with_capacity(cells);
-        for row in 0..matrix.rows {
-            for &column in &selected {
-                values.push(matrix.values[row * matrix.columns + column].clone());
-            }
-        }
-        Ok(ValueRows::matrix(EvalMatrix::new(rows, columns, values)))
+        let columns: Vec<usize> = marked
+            .iter()
+            .map(|group| usize_from_u32(group.first))
+            .collect();
+        Ok(array.with_columns(&columns))
     }
 
-    fn eval_sort(
+    #[inline(never)]
+    fn eval_sort_family(
         &self,
         arguments: &[Ast],
         sheet: SheetHandle,
@@ -648,50 +695,66 @@ impl CellStore {
         let array = self.eval_rows_arg(&arguments[0], sheet, pass, depth + 1)?;
         let by_col = option?;
         let (array_rows, array_cols) = array.shape();
-        let (item_count, dimension) = if by_col {
-            (array_cols, array_rows)
-        } else {
-            (array_rows, array_cols)
+        let dimension = if by_col { array_rows } else { array_cols };
+        // Rows that show the same stay together, so they are sorted as one.
+        let groups = (!by_col && array.repeats_rows()).then(|| array.row_groups());
+        let row_items = groups.as_ref().map_or(array_rows, Vec::len);
+        let item_count = if by_col { array_cols } else { row_items };
+        let compared = Extent {
+            rows: if by_col { 1 } else { row_items },
+            columns: array_cols,
         };
-        check_sort_size(array.extent(), by_col, 1)?;
+        check_sort_size(compared, by_col, 1)?;
         array.validate_copies(2)?;
 
         let sort_keys = self.sort_keys(arguments, dimension, EvalAt::new(sheet, depth), pass)?;
-        check_sort_size(array.extent(), by_col, sort_keys.len())?;
+        check_sort_size(compared, by_col, sort_keys.len())?;
 
         // One lookup per item instead of two per comparison.
         let reader = array.reader();
         let mut key_values = Vec::with_capacity(item_count * sort_keys.len());
         let position = |item: usize, line: usize| if by_col { (line, item) } else { (item, line) };
-        for item in 0..item_count {
-            key_values.extend(sort_keys.iter().map(|key| {
+        let first_line = |index: usize| {
+            groups
+                .as_ref()
+                .map_or(index, |found| usize_from_u32(found[index].first))
+        };
+        if let (ValueRows::Matrix(matrix), [key], None, false) =
+            (&array, sort_keys.as_slice(), &groups, by_col)
+        {
+            matrix.cells().try_each_in_column(key.line, &mut |value| {
+                key_values.push(value);
+                Ok(())
+            })?;
+        } else {
+            let key_of = |item: usize, key: &SortKey| {
                 let (row, column) = position(item, key.line);
-                reader.value(row, column).unwrap_or(&Value::Blank)
-            }));
+                reader.value(row, column).unwrap_or(Value::Blank)
+            };
+            for item in (0..item_count).map(first_line) {
+                key_values.extend(sort_keys.iter().map(|key| key_of(item, key)));
+            }
         }
         let descending: Vec<bool> = sort_keys.iter().map(|key| key.is_descending).collect();
         let order = order_by_keys(&key_values, &descending);
 
         if !by_col {
-            return Ok(array.pick(order.into_iter().map(usize_from_u32)));
+            let Some(found) = groups else {
+                return Ok(array.pick_rows(order));
+            };
+            let sorted: Vec<RowGroup> = order
+                .into_iter()
+                .map(|index| found[usize_from_u32(index)])
+                .collect();
+            return Ok(array.pick(&sorted));
         }
 
-        // `ValueRows` picks only rows, so reordered columns are copied.
-        let matrix = array.into_matrix();
-        let mut values = Vec::with_capacity(matrix.values.len());
-        for row in 0..matrix.rows {
-            for &column in &order {
-                values.push(matrix.values[row * matrix.columns + usize_from_u32(column)].clone());
-            }
-        }
-        Ok(ValueRows::matrix(EvalMatrix::new(
-            matrix.rows,
-            matrix.columns,
-            values,
-        )))
+        let columns: Vec<usize> = order.into_iter().map(usize_from_u32).collect();
+        Ok(array.with_columns(&columns))
     }
 
-    fn eval_unique(
+    #[inline(never)]
+    fn eval_unique_family(
         &self,
         arguments: &[Ast],
         sheet: SheetHandle,
@@ -712,44 +775,74 @@ impl CellStore {
 
         let array = self.eval_rows_arg(&arguments[0], sheet, pass, depth + 1)?;
         let by_col = option?;
-        let item_count = array.extent().items(by_col);
-        check_unique_size(array.extent(), by_col)?;
+        let Extent { rows, columns } = array.extent();
+        // Rows that show the same are read as one.
+        let groups = array.repeats_rows().then(|| array.row_groups());
+        let compared = Extent {
+            rows: groups.as_ref().map_or(rows, Vec::len),
+            columns,
+        };
+        check_unique_size(compared, by_col)?;
         array.validate_copies(2)?;
         let exactly_once =
             self.optional_bool_array_arg(optional_ast(arguments, 2), false, arguments_at, pass)?;
-        let reader = array.reader();
 
-        let mut unique = UniqueItems::with_capacity(item_count);
-        for item in 0..item_count {
-            unique.meet(reader, item, by_col)?;
+        let first_row = |row: usize| {
+            groups
+                .as_ref()
+                .map_or(row, |found| usize_from_u32(found[row].first))
+        };
+        let width = if by_col { compared.rows } else { columns };
+        // Each item is read several times, so its values are listed once, next to
+        // each other.
+        let mut listed: Vec<Value> = Vec::new();
+        listed.try_reserve_exact(compared.cells())?;
+        let reader = array.reader();
+        let value_of = |place: usize| {
+            let (item, line) = (place.div_euclid(width), place % width);
+            let (row, column) = if by_col { (line, item) } else { (item, line) };
+            reader.value(first_row(row), column).unwrap_or(Value::Blank)
+        };
+        if let (ValueRows::Matrix(matrix), None, false) = (&array, &groups, by_col) {
+            matrix.try_each(&mut |value| {
+                listed.push(value);
+                Ok(())
+            })?;
+        } else {
+            listed.extend((0..compared.cells()).map(value_of));
+        }
+
+        let mut unique = UniqueItems::new(&listed, width);
+        for item in 0..compared.items(by_col) {
+            let times = match &groups {
+                Some(found) if !by_col => usize_from_u32(found[item].count),
+                Some(_) | None => 1,
+            };
+            unique.meet(item, times)?;
         }
 
         let retained: Vec<usize> = unique
             .representatives
             .into_iter()
-            .filter_map(|kept| (!exactly_once || kept.count == 1).then_some(kept.item))
+            .filter(|kept| !exactly_once || kept.count == 1)
+            .map(|kept| {
+                if by_col {
+                    kept.item
+                } else {
+                    first_row(kept.item)
+                }
+            })
             .collect();
         if retained.is_empty() {
             return Err(CalcReason::EmptyArray.error());
         }
         if !by_col {
-            return Ok(array.pick(retained.into_iter()));
+            return Ok(array.pick_rows(retained.into_iter().map(u32_from_usize).collect()));
         }
-
-        // `ValueRows` picks only rows, so kept columns are copied.
-        let matrix = array.into_matrix();
-        let (rows, columns) = (matrix.rows, retained.len());
-        let cells = rows.checked_mul(columns).ok_or(FormulaError::Num)?;
-        let mut values = Vec::with_capacity(cells);
-        for row in 0..matrix.rows {
-            for &column in &retained {
-                values.push(matrix.values[row * matrix.columns + column].clone());
-            }
-        }
-        Ok(ValueRows::matrix(EvalMatrix::new(rows, columns, values)))
+        Ok(array.with_columns(&retained))
     }
     #[inline(never)]
-    fn eval_transpose(
+    fn eval_transpose_family(
         &self,
         arguments: &[Ast],
         sheet: SheetHandle,
@@ -764,16 +857,18 @@ impl CellStore {
         EvalMatrix::validate_shape(source.columns, source.rows, 2, 0)?;
         source.validate_copies(2)?;
         let mut values = Vec::new();
-        values.try_reserve_exact(source.values.len())?;
-        for row in 0..source.columns {
-            for column in 0..source.rows {
-                values.push(source.values[column * source.columns + row].clone());
+        values.try_reserve_exact(source.cell_count())?;
+        for index in 0..source.columns {
+            for run in source.cells().runs() {
+                let column = run.rows.column(index);
+                values.extend((0..run.count).map(|row| column.value(row)));
             }
         }
         Ok(EvalMatrix::new(source.columns, source.rows, values))
     }
 
-    pub(super) fn eval_sequence(
+    #[inline(never)]
+    pub(super) fn eval_sequence_family(
         &self,
         arguments: &[Ast],
         sheet: SheetHandle,
@@ -802,16 +897,27 @@ impl CellStore {
         }
 
         let cells = EvalMatrix::validate_shape(rows, columns, 1, 0)?;
-        let mut values = Vec::new();
-        values.try_reserve_exact(cells)?;
-        for index in 0..cells {
-            let value = start + step * index as f64;
-            if !value.is_finite() {
-                return Err(FormulaError::Num);
-            }
-            values.push(Value::Number(value));
+        let number_at = |index: usize| start + step * index as f64;
+        // The numbers between the first and the last lie between those two.
+        if !number_at(0).is_finite() || !number_at(cells - 1).is_finite() {
+            return Err(FormulaError::Num);
         }
-        Ok(EvalMatrix::new(rows, columns, values))
+        if rows <= BLOCK_ROWS {
+            let values = (0..cells).map(|index| Value::Number(number_at(index)));
+            return Ok(EvalMatrix::new(rows, columns, values.collect()));
+        }
+
+        let mut result = CellsBuilder::new(Extent { rows, columns });
+        for first in (0..rows).step_by(BLOCK_ROWS) {
+            let block = first..rows.min(first + BLOCK_ROWS);
+            let count = block.len();
+            let column_from = |column: usize| {
+                let numbers = block.clone().map(|row| number_at(row * columns + column));
+                numbers.map(Value::Number).collect()
+            };
+            result.push_columns((0..columns).map(column_from).collect(), count);
+        }
+        Ok(result.finish().into())
     }
 
     /// The rows or columns TAKE and DROP are asked for; `None` without a count.
@@ -832,7 +938,8 @@ impl CellStore {
     }
 
     /// `func` is TAKE or DROP.
-    pub(super) fn eval_cut(
+    #[inline(never)]
+    pub(super) fn eval_cut_family(
         &self,
         func: Func,
         arguments: &[Ast],
@@ -854,29 +961,18 @@ impl CellStore {
         let (source_rows, source_cols) = source.shape();
         let rows = cut.kept(source_rows, row_count)?;
         let columns = cut.kept(source_cols, column_count)?;
-        let cells = EvalMatrix::validate_shape(rows.len(), columns.len(), 2, 0)?;
         source.validate_copies(2)?;
+        let kept = source.span(rows.start, rows.len());
         if columns.len() == source_cols {
-            return Ok(source.span(rows.start, rows.len()));
+            return Ok(kept);
         }
 
-        // `ValueRows` spans only whole rows, so a column cut is copied.
-        let matrix = source.into_matrix();
-        let mut values = Vec::new();
-        values.try_reserve_exact(cells)?;
-        for row in rows.clone() {
-            let start = row * matrix.columns;
-            values.extend_from_slice(&matrix.values[start + columns.start..start + columns.end]);
-        }
-        Ok(ValueRows::matrix(EvalMatrix::new(
-            rows.len(),
-            columns.len(),
-            values,
-        )))
+        let kept_columns: Vec<usize> = columns.collect();
+        Ok(kept.with_columns(&kept_columns))
     }
 
     #[inline(never)]
-    fn eval_choose_axis(
+    fn eval_choose_axis_family(
         &self,
         arguments: &[Ast],
         rows_axis: bool,
@@ -924,8 +1020,6 @@ impl CellStore {
 
         let source = self.eval_rows_arg(&arguments[0], sheet, pass, depth + 1)?;
         let dimension = source.extent().items(!rows_axis);
-        let (output_rows, output_cols) = output_size(source.extent());
-        let cells = check_output(source.extent())?;
         source.validate_copies(2)?;
         for index in &mut indices {
             let normalized = if *index > 0 {
@@ -942,24 +1036,12 @@ impl CellStore {
             }
             *index = i32::try_from(normalized)?;
         }
+        let chosen: Vec<usize> = indices.into_iter().map(|index| index as usize).collect();
         if rows_axis {
-            return Ok(source.pick(indices.into_iter().map(|row| row as usize)));
+            let rows: Vec<RowGroup> = chosen.into_iter().map(RowGroup::one).collect();
+            return Ok(source.pick(&rows));
         }
-
-        // `ValueRows` picks only rows, so chosen columns are copied.
-        let matrix = source.into_matrix();
-        let mut values = Vec::new();
-        values.try_reserve_exact(cells)?;
-        for row in 0..matrix.rows {
-            for &column in &indices {
-                values.push(matrix.values[row * matrix.columns + column as usize].clone());
-            }
-        }
-        Ok(ValueRows::matrix(EvalMatrix::new(
-            output_rows,
-            output_cols,
-            values,
-        )))
+        Ok(source.with_columns(&chosen))
     }
 }
 
@@ -967,6 +1049,13 @@ impl CellStore {
 /// budget: a matrix for callers that read every value, a spill included, or
 /// rows of one base for a row step's argument.
 pub(super) trait ArrayResult: Sized {
+    /// [`CellStore::eval_array`] for this form.
+    fn calculate(
+        store: &CellStore,
+        ast: &Ast,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Option<Result<Self, FormulaError>>;
     fn computed(matrix: EvalMatrix) -> Result<Self, FormulaError>;
     /// The rows a row step kept.
     fn rows(rows: ValueRows) -> Result<Self, FormulaError>;
@@ -974,7 +1063,29 @@ pub(super) trait ArrayResult: Sized {
     fn shared(rows: usize, columns: usize, values: &Rc<[Value]>) -> Result<Self, FormulaError>;
 }
 
+impl CellStore {
+    #[inline(never)]
+    fn calculate_rows_family(
+        &self,
+        ast: &Ast,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Option<Result<ValueRows, FormulaError>> {
+        self.calculate_array(ast, at, pass)
+    }
+}
+
 impl ArrayResult for EvalMatrix {
+    fn calculate(
+        store: &CellStore,
+        ast: &Ast,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Option<Result<Self, FormulaError>> {
+        // Calculated as rows, so that the dispatch is compiled once.
+        let calculated = store.calculate_rows_family(ast, at, pass)?;
+        Some(calculated.and_then(Self::rows))
+    }
     fn computed(matrix: Self) -> Result<Self, FormulaError> {
         matrix.validate_copies(1)?;
         Ok(matrix)
@@ -990,6 +1101,14 @@ impl ArrayResult for EvalMatrix {
 }
 
 impl ArrayResult for ValueRows {
+    fn calculate(
+        store: &CellStore,
+        ast: &Ast,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Option<Result<Self, FormulaError>> {
+        store.calculate_rows_family(ast, at, pass)
+    }
     fn computed(matrix: EvalMatrix) -> Result<Self, FormulaError> {
         matrix.validate_copies(1)?;
         Ok(Self::matrix(matrix))
@@ -1045,7 +1164,7 @@ mod tests {
 
         let hash = |value: &Value| {
             let mut hasher = FxHasher::default();
-            hash_item_value(Some(value), &mut hasher, &mut Vec::new());
+            hash_item_value(value, &mut hasher, &mut Vec::new());
             hasher.finish()
         };
         let values = [
@@ -1113,7 +1232,7 @@ mod tests {
             let mut hasher = FxHasher::default();
             for column in 0..COLUMNS {
                 let value = Value::Number(cell(row, column));
-                hash_item_value(Some(&value), &mut hasher, &mut Vec::new());
+                hash_item_value(&value, &mut hasher, &mut Vec::new());
             }
             hasher.finish()
         };

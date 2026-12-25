@@ -474,6 +474,35 @@ fn depreciation_over_long_lives() {
     ]);
 }
 
+/// YIELD searches from Excel's estimate, so it ends in `#NUM!` for the same
+/// extreme bonds, at a coupon of 15 and not at 14.
+#[test]
+fn yield_gives_up_where_excel_does() {
+    assert_results(&[
+        (
+            "=YIELD(44000,45000,14,95,100,2,0)",
+            "6.45667089381456±0.0000000001",
+        ),
+        ("=YIELD(44000,45000,15,95,100,2,0)", "#NUM!"),
+        ("=YIELD(44000,45000,20,95,100,2,0)", "#NUM!"),
+        ("=YIELD(44000,45000,20,95,100,4,0)", "18.98539±0.000005"),
+        // A redemption far below the price.
+        (
+            "=YIELD(44000,45000,0.05,95,10,2,0)",
+            "-0.527444044154899±0.0000000001",
+        ),
+        ("=YIELD(44000,45000,0.05,95,8,2,0)", "#NUM!"),
+        ("=YIELD(44000,45000,0.05,30,3,2,0)", "-0.28172±0.000005"),
+        ("=YIELD(44000,45000,0.05,30,1,2,0)", "#NUM!"),
+        // A price far above it.
+        (
+            "=YIELD(44000,45000,0.05,2000,100,2,0)",
+            "-0.830066582633036±0.0000000001",
+        ),
+        ("=YIELD(44000,44200,0.05,95,3,2,0)", "#NUM!"),
+    ]);
+}
+
 /// PV and FV go through `1 + rate` and lose the digits of a tiny rate, while
 /// PMT and IPMT keep them. PPMT doesn't lose a principal that is tiny beside
 /// the payment.

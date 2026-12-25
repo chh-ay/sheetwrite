@@ -713,10 +713,10 @@ impl CellStore {
         let lookup = self.table_lookup(call.func, call.args, at, pass)?;
         let found = self.search_table(&lookup, call.args.get(3), at, pass)?;
         let values = numbers
-            .values
-            .iter()
+            .written_out()
+            .into_iter()
             .map(|number| {
-                let whole = position_from(number).ok().ok_or(FormulaError::Ref)?;
+                let whole = position_from(&number).ok().ok_or(FormulaError::Ref)?;
                 lookup.value(self, whole, found)
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -802,7 +802,7 @@ impl CellStore {
             .rows
             .clone()
             .flat_map(|row| block.columns.clone().map(move |column| (row, column)))
-            .filter_map(|(row, column)| source.get(row, column).cloned())
+            .filter_map(|(row, column)| source.get(row, column))
             .collect();
         Ok(EvalMatrix::new(
             block.rows.len(),
@@ -1001,14 +1001,14 @@ impl CellStore {
             }
         }
 
-        let mut matrix = self.argument_matrix(evaluated, at, pass)?;
+        let matrix = self.argument_matrix(evaluated, at, pass)?;
         let is_plain_value = reference.is_none()
             && (matrix.rows, matrix.columns) == (1, 1)
             && self.gives_one_value(ast, at, pass);
 
         let rows = matrix.rows;
         let columns = matrix.columns;
-        let values = std::mem::take(&mut matrix.values);
+        let values = matrix.written_out();
         let computed = WrittenShape {
             rows,
             columns,
@@ -1379,7 +1379,7 @@ impl CellStore {
 
         let cell = CellRange::new(read.sheet, row, column, row, column);
         let matrix = self.eval_range_matrix(cell, pass, at.depth)?;
-        matrix.values.first().cloned().ok_or(FormulaError::Na)
+        Ok(matrix.value(0, 0))
     }
 }
 

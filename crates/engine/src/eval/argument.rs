@@ -274,9 +274,7 @@ impl CellStore {
         Some(match returned {
             Argument::Value(value) => list.push_value(value, false).map(|()| Extent::CELL),
             Argument::Array(matrix) => matrix
-                .values
-                .iter()
-                .try_for_each(|value| list.push_value(value.clone(), true))
+                .try_each(&mut |value| list.push_value(value, true))
                 .map(|()| Extent {
                     rows: matrix.rows,
                     columns: matrix.columns,

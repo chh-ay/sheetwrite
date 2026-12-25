@@ -38,7 +38,7 @@ fn rows_of(cells: &Cells<'_>) -> Written {
 
 /// An array of random parts, and the same rows written out.
 fn random_array(random: &mut Random, size: Extent) -> (Cells<'static>, Written) {
-    let mut builder = CellsBuilder::new(size, Origin::Array);
+    let mut builder = CellsBuilder::new(size);
     let mut written: Written = Vec::new();
     while written.len() < size.rows {
         let left = size.rows - written.len();
@@ -124,7 +124,7 @@ fn a_range_shows_its_sheet_and_empty_cells_after_it() {
     for (row_start, row_end) in [(1000, 1005), (1000, 5999), (0, 3), (4000, 4001)] {
         let range = CellRange::new(SheetHandle::from_index(0), row_start, 0, row_end, 3);
         let cells = Cells::of_range(range, &sheet, &texts).expect("a sheet held whole");
-        assert_eq!(cells.origin(), Origin::Range(range));
+        assert_eq!(cells.range(), Some(range));
         for run in cells.runs() {
             // Two columns in the sheet, and the empty ones after them.
             if let Rows::Each(columns) = run.rows {
@@ -219,13 +219,94 @@ fn arrays_that_are_cut_elsewhere_give_their_rows_side_by_side() {
     }
 }
 
+/// Excel's rule: one row repeats down, one column across, and `#N/A` stands
+/// outside a smaller array.
+fn stretched(rows: &Written, row: usize, column: usize) -> Value {
+    let found_row = if rows.len() == 1 { 0 } else { row };
+    let found = rows.get(found_row).and_then(|cells| {
+        let found_column = if cells.len() == 1 { 0 } else { column };
+        cells.get(found_column).cloned()
+    });
+    found.unwrap_or(Value::Error(FormulaError::Na))
+}
+
+#[test]
+fn a_calculation_for_each_element_stretches_its_operands() {
+    let mut random = Random(13);
+    for _ in 0..300 {
+        let size = Extent {
+            rows: 1 + random.below(4 * BLOCK_ROWS),
+            columns: 1 + random.below(4),
+        };
+        let operand = |random: &mut Random| {
+            let rows = [1, size.rows, 1 + random.below(size.rows)][random.below(3)];
+            let columns = [1, size.columns, 1 + random.below(size.columns)][random.below(3)];
+            random_array(random, Extent { rows, columns })
+        };
+        let (left, left_rows) = operand(&mut random);
+        let (right, right_rows) = operand(&mut random);
+
+        // The left value, and the right one where the left is an error.
+        let pick = |left: Value, right: &dyn Fn() -> Value| match left {
+            Value::Error(_) => right(),
+            Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => left,
+        };
+        let operands = [Source::Cells(&left), Source::Cells(&right)];
+        let result = calculate_elements(&operands, size, Repeats::Once, &mut |elements| {
+            Ok(pick(elements.value(0), &|| elements.value(1)))
+        })
+        .expect("no error of its own");
+
+        let expected: Written = (0..size.rows)
+            .map(|row| {
+                (0..size.columns)
+                    .map(|column| {
+                        let other = || stretched(&right_rows, row, column);
+                        pick(stretched(&left_rows, row, column), &other)
+                    })
+                    .collect()
+            })
+            .collect();
+        assert_eq!(rows_of(&result), expected);
+    }
+}
+
+#[test]
+fn rows_that_never_read_a_row_number_are_calculated_once() {
+    let rows = usize_from_u32(crate::calc::SHEET_ROWS);
+    let size = Extent { rows, columns: 1 };
+    let mut empty = CellsBuilder::new(size);
+    empty.push_tail(TailRow::Empty, rows);
+    let column = empty.finish();
+    let row_numbers = Cells::counting(1.0, rows);
+    let operands = [Source::Cells(&column), Source::Cells(&row_numbers)];
+
+    // `IF(A:A="",0,ROW(A:A))` on an empty column.
+    let mut calls = 0;
+    let result = calculate_elements(&operands, size, Repeats::Once, &mut |elements| {
+        calls += 1;
+        Ok(match elements.value(0) {
+            Value::Blank => Value::Number(0.0),
+            Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Error(_) => {
+                elements.value(1)
+            }
+        })
+    });
+
+    assert_eq!(calls, 1);
+    assert_eq!(
+        result.expect("no error of its own").value(rows - 1, 0),
+        Value::Number(0.0)
+    );
+}
+
 /// The reason for the type: a whole column costs as much as its data.
 #[test]
 fn a_whole_column_is_as_many_runs_as_its_data() {
     let rows = usize_from_u32(crate::calc::SHEET_ROWS);
-    let mut builder = CellsBuilder::new(Extent { rows, columns: 1 }, Origin::Array);
+    let mut builder = CellsBuilder::new(Extent { rows, columns: 1 });
     let sevens = std::iter::repeat_n(Value::Number(7.0), 8).collect();
-    builder.push_columns(Few::One(sevens), 8);
+    builder.push_columns(vec![sevens], 8);
     builder.push_tail(TailRow::Empty, rows - 8);
     let column = builder.finish();
 
