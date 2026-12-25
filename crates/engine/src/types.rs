@@ -4,10 +4,10 @@
 mod shared_formula;
 
 use crate::calc::{
-    follow_edit, follow_edit_back, has_unresolved_local_sheets, invalidate_sheet_refs,
-    refresh_sheet_spans, refresh_table_refs, relink_sheet_refs, rename_sheet_refs,
-    resolve_structured_refs, Ast, Func, LostReferences, NameUse, ParseFeatures, RangeFlags,
-    RefFlags, SheetSpanRef, StructuralEdit, TableRefresh, WrittenNames, WrittenTableRef,
+    follow_edit, follow_edit_back, has_unresolved_sheets, invalidate_sheet_refs,
+    refresh_sheet_spans, refresh_table_refs, rename_sheet_refs, resolve_structured_refs,
+    unlink_sheet_refs, Ast, Func, LostReferences, NameUse, ParseFeatures, RangeFlags, RefFlags,
+    SheetSpanRef, StructuralEdit, TableRefresh, WrittenNames, WrittenTableRef,
 };
 use crate::cell_move::{move_cell_refs, CellMove};
 use crate::convert::{u32_from_usize, usize_from_u32};
@@ -743,7 +743,7 @@ impl FormulaEntry {
         source: String,
         features: ParseFeatures,
     ) -> Self {
-        let waits_for_sheet = features.detached_sheets && has_unresolved_local_sheets(&ast);
+        let waits_for_sheet = features.detached_sheets && has_unresolved_sheets(&ast);
         // A formula of values, cells and operators has no function, range,
         // name or array: every flag below stays clear, and its reads are the
         // only metadata that needs a walk.
@@ -832,7 +832,7 @@ impl FormulaEntry {
         entry.set_flag(Self::NAME_REFS, features.names);
         entry.set_flag(
             Self::WAITS_FOR_SHEET,
-            features.detached_sheets && entry.ast.as_ref().is_some_and(has_unresolved_local_sheets),
+            features.detached_sheets && entry.ast.as_ref().is_some_and(has_unresolved_sheets),
         );
         entry.set_flag(
             Self::CALLS_SUBTOTAL,
@@ -1005,26 +1005,24 @@ impl FormulaEntry {
         self.rewrite_ast(names, |ast| move_cell_refs(ast, names.sheet, edit))
     }
 
-    /// Point the entry's references to a sheet of another workbook at the
-    /// link sheet `handle` (`Some`), or back to unresolved references when
-    /// the link sheet `key` names goes away (`None`).
-    pub(crate) fn relink_sheet(
+    /// See [`unlink_sheet_refs`].
+    pub(crate) fn unlink_sheets(
         &mut self,
-        key: &str,
-        handle: Option<SheetHandle>,
+        gone: &[SheetHandle],
         names: NameScope<'_>,
         sheet_names: &[String],
     ) -> bool {
         let Some(ast) = &mut self.ast else {
             return false;
         };
-        if !relink_sheet_refs(ast, key, handle, sheet_names) {
+        if !unlink_sheet_refs(ast, gone, sheet_names) {
             return false;
         }
 
-        // A relinked reference writes the same text, so the source stays as
+        // An unlinked reference writes the same text, so the source stays as
         // the user wrote it instead of being written again from the tree.
         self.reads = rewritten_reads(ast, names);
+        self.set_flag(Self::WAITS_FOR_SHEET, true);
         true
     }
 

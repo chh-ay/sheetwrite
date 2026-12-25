@@ -134,55 +134,33 @@ pub(crate) fn for_each_table_ref(ast: &Ast, visit: &mut TableRefVisit<'_>) {
     }
 }
 
-/// Point the references whose sheet name has the lookup `key` at `handle`,
-/// or back to unresolved sheet references when `handle` is `None`. Only the
-/// sheets of linked workbooks come and go this way; the text stays the same.
-pub(crate) fn relink_sheet_refs(
-    ast: &mut Ast,
-    key: &str,
-    handle: Option<SheetHandle>,
-    names: &[String],
-) -> bool {
-    let relinked = match (&*ast, handle) {
-        (Ast::Detached(reference), Some(linked))
-            if sheet_name_key(&reference.sheet.name) == key =>
-        {
-            bound_target(reference, linked)
+/// Makes the references to the sheets `gone` wait for a sheet with that name
+/// again. Only the sheets of linked workbooks go this way; the text stays the same.
+pub(crate) fn unlink_sheet_refs(ast: &mut Ast, gone: &[SheetHandle], names: &[String]) -> bool {
+    let (sheet, quoted, target) = match *ast {
+        Ast::AbsCell(sheet, row, column, flags) => {
+            (sheet, flags.quoted(), Ast::Cell(row, column, flags))
         }
-        (Ast::AbsCell(sheet, row, column, flags), None)
-            if names
-                .get(sheet.handle.index())
-                .is_some_and(|name| sheet_name_key(name) == key) =>
-        {
-            Some(Ast::Detached(Box::new(DetachedRef {
-                sheet: UnresolvedSheetRef {
-                    name: names[sheet.handle].clone(),
-                    quoted: flags.quoted(),
-                },
-                target: Ast::Cell(*row, *column, *flags),
-            })))
+        Ast::AbsRange(sheet, r0, c0, r1, c1, flags) => {
+            let target = Ast::Range(r0, c0, r1, c1, flags);
+            (sheet, flags.start.quoted(), target)
         }
-        (Ast::AbsRange(sheet, r0, c0, r1, c1, flags), None)
-            if names
-                .get(sheet.handle.index())
-                .is_some_and(|name| sheet_name_key(name) == key) =>
-        {
-            Some(Ast::Detached(Box::new(DetachedRef {
-                sheet: UnresolvedSheetRef {
-                    name: names[sheet.handle].clone(),
-                    quoted: flags.start.quoted(),
-                },
-                target: Ast::Range(*r0, *c0, *r1, *c1, *flags),
-            })))
+        _ => {
+            return ast.fold_children_mut(&mut |child| unlink_sheet_refs(child, gone, names));
         }
-        _ => None,
     };
-    if let Some(replacement) = relinked {
-        *ast = replacement;
-        true
-    } else {
-        ast.fold_children_mut(&mut |child| relink_sheet_refs(child, key, handle, names))
+    if !gone.contains(&sheet.handle) {
+        return false;
     }
+
+    *ast = Ast::Detached(Box::new(DetachedRef {
+        sheet: UnresolvedSheetRef {
+            name: names[sheet.handle].clone(),
+            quoted,
+        },
+        target,
+    }));
+    true
 }
 
 /// Replace every cell, range, name and table reference to the removed sheet

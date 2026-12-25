@@ -6,7 +6,7 @@ use crate::object_type::ObjectType;
 use crate::on_demand_object::OnDemandObject;
 use crate::record::from_json;
 use crate::sheet_name::SheetName;
-use crate::tabs::{SheetVisibility, Tab, TabChange, TabRefusal};
+use crate::tabs::{SheetKind, SheetVisibility, Tab, TabChange, TabRefusal};
 
 fn workbook(id: &str, name: &str, sheet_id: &str) -> ObjectChange {
     let json = format!(
@@ -53,6 +53,7 @@ fn no_two_sheets_have_one_id_be_they_tabs_or_linked() {
     let tab = Tab {
         sheet_id: SheetId::new("l1").unwrap(),
         name: SheetName::new("New").unwrap(),
+        kind: SheetKind::Worksheet,
         visibility: SheetVisibility::Visible,
     };
     let added = document.change_as_this_person(DocumentChanges {

@@ -27,6 +27,7 @@ pub(crate) const fn can_have(kind: SheetKind, object_type: ObjectType) -> bool {
         | ObjectType::Hierarchy
         | ObjectType::StoredTable
         | ObjectType::SavedQuery
+        | ObjectType::LinkedWorkbook
         | ObjectType::Pivot => matches!(kind, SheetKind::Worksheet),
     }
 }

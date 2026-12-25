@@ -174,6 +174,39 @@ fn a_link_name_follows_its_values_and_its_removal() {
     );
 }
 
+/// A name of this workbook, as cells and in a formula, outlives new values with more rows.
+#[test]
+fn an_own_name_waits_for_the_linked_sheet_that_it_reads() {
+    let mut store = CellStore::new();
+    let report = store.add_sheet(1, 2);
+    store.set_sheet_name(report, "report", "Report");
+    let annual = store.add_external_sheet("Budget.xlsx", "Annual Plan", 1, 3);
+    assert!(store.set_named_range("Far", -1, annual, 0, 0, 2, 0));
+    let doubled = "=SUM('[Budget.xlsx]Annual Plan'!$A$1:$A$3)*2";
+    assert!(store.set_named_formula("Doubled", -1, doubled));
+    store.set_formula(report, 0, 0, "=SUM(Far)", 0);
+    store.set_formula(report, 1, 0, "=Doubled", 0);
+
+    for rows in [4, 5] {
+        assert!(store.remove_external_sheet("Budget.xlsx", "Annual Plan"));
+        for row in 0..2 {
+            let shown = store.get_cell(report, row, 0).string();
+            assert_eq!(shown.as_deref(), Some("#REF!"));
+        }
+
+        let values = store.add_external_sheet("Budget.xlsx", "Annual Plan", 1, rows);
+        store.set_number(values, 2, 0, 7.0, 0);
+        store.recompute(values);
+        assert_eq!(store.get_cell(report, 0, 0).num(), 7.0);
+        assert_eq!(store.get_cell(report, 1, 0).num(), 14.0);
+    }
+
+    let source = |name| store.named_formula_source(name, -1);
+    assert_eq!(source("Doubled").as_deref(), Some(doubled));
+    let far = "='[Budget.xlsx]Annual Plan'!$A$1:$A$3";
+    assert_eq!(source("Far").as_deref(), Some(far));
+}
+
 /// A rename rewrites only the references of the text: the names of a link
 /// stay as written.
 #[test]

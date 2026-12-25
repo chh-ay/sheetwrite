@@ -1,7 +1,7 @@
-use super::Definition;
+use super::{DefinedName, Definition};
 use crate::calc::{
-    invalidate_sheet_refs, rename_sheet_refs, sheet_name_key, unresolved_sheet_names, Ast, NameId,
-    WrittenNames,
+    invalidate_sheet_refs, rename_sheet_refs, serialize, sheet_name_key, unlink_sheet_refs,
+    unresolved_sheet_names, Ast, NameId, WrittenNames,
 };
 use crate::formula_rewrite::{write_references_as, Spelling};
 use crate::sheet_handle::SheetHandle;
@@ -37,6 +37,40 @@ impl CellStore {
         changed.extend(rewritten);
     }
 
+    /// Names that read cells of these linked sheets wait for them, as formulas do. Returns those
+    /// names.
+    pub(in crate::store) fn unlink_names(&mut self, gone: &[SheetHandle]) -> Vec<NameId> {
+        let sheets = self.tabs.names();
+        let mut changed = Vec::new();
+        self.bindings
+            .names
+            .settled()
+            .retain(&mut |id, _, definition| {
+                let is_changed = match definition {
+                    DefinedName::Formula(formula) => {
+                        unlink_sheet_refs(&mut formula.ast, gone, sheets)
+                    }
+                    DefinedName::Range(range) if gone.contains(&range.sheet) => {
+                        let name = std::mem::take(&mut range.name);
+                        let on = range.sheet;
+                        let mut cells = definition.tree().into_owned();
+                        rename_sheet_refs(&mut cells, on, &sheets[on]);
+                        unlink_sheet_refs(&mut cells, gone, sheets);
+                        let waiting = Definition::parsed(name, serialize(&cells), cells);
+                        *definition = DefinedName::Formula(Box::new(waiting));
+                        true
+                    }
+                    DefinedName::Range(_) => false,
+                };
+                if is_changed {
+                    changed.push(id);
+                }
+                true
+            });
+
+        changed
+    }
+
     /// A formula such as `=Sheet2!Rate` binds once the workbook has the sheet. Returns whether
     /// there were any.
     pub(in crate::store) fn bind_names_awaiting_sheet(&mut self, name: &str) -> bool {
@@ -58,7 +92,10 @@ impl CellStore {
                 continue;
             };
             let ast = formula.ast.clone();
-            let bound = self.bind_qualified_names(ast);
+            let Ok(resolved) = self.resolve_sheets(ast) else {
+                continue;
+            };
+            let bound = self.bind_qualified_names(resolved);
 
             if let Some(formula) = self.bindings.names.formula_at_position(at) {
                 formula.ast = bound;

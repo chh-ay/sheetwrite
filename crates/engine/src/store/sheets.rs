@@ -407,7 +407,7 @@ impl CellStore {
 
     /// Parses the formulas again that wait for a sheet called `name`, which
     /// the workbook has now, and returns the sheets that hold them.
-    fn bind_pending_sheet_formulas(&mut self, name: &str) -> Vec<SheetHandle> {
+    pub(super) fn bind_pending_sheet_formulas(&mut self, name: &str) -> Vec<SheetHandle> {
         let mut affected = Vec::new();
         for formula in self
             .formula_slots

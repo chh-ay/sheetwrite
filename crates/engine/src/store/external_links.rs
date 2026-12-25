@@ -21,9 +21,13 @@ impl CellStore {
         }
 
         let handle = self.try_add_sheet(n_cols, row_count)?;
-        let key = sheet_name_key(&name);
-        self.tabs.link(handle, name, key.clone());
-        self.relink_external_sheet(&key, Some(handle));
+        self.tabs.link(handle, name.clone(), sheet_name_key(&name));
+        let affected = self.bind_pending_sheet_formulas(&name);
+        if self.bind_names_awaiting_sheet(&name) {
+            self.recompute_all_sheets();
+        } else if !affected.is_empty() {
+            self.recompute_with_volatile_sheets(affected);
+        }
 
         Ok(handle.raw())
     }
@@ -36,15 +40,15 @@ impl CellStore {
 
         // Unlink first, so removing the sheet leaves no reference to turn
         // into #REF! text.
-        self.relink_external_sheet(&key, None);
+        self.unlink_sheets(&[handle]);
         self.remove_sheet(handle.raw())
     }
 }
 
 impl CellStore {
-    /// Points the references back to an unresolved one without `handle`, and recalculates those
-    /// formulas.
-    fn relink_external_sheet(&mut self, key: &str, handle: Option<SheetHandle>) {
+    /// Formulas and names that read these sheets keep their text and wait for them, in one walk
+    /// for all sheets.
+    fn unlink_sheets(&mut self, gone: &[SheetHandle]) {
         let mut affected = Vec::new();
         for (formula_sheet, data) in SheetHandle::enumerate(self.sheets.iter_mut()) {
             if !self.tabs.is_live(formula_sheet) {
@@ -55,7 +59,7 @@ impl CellStore {
             let names = NameScope::new(&self.bindings, formula_sheet);
             data.formulas
                 .rewrite_entries(&mut self.formula_slots, |_, entry| {
-                    changed |= entry.relink_sheet(key, handle, names, self.tabs.names());
+                    changed |= entry.unlink_sheets(gone, names, self.tabs.names());
                 });
             if changed {
                 data.formulas.mark_all_dirty();
@@ -65,6 +69,13 @@ impl CellStore {
 
         if !affected.is_empty() {
             self.graph.invalidate();
+        }
+
+        let changed_names = self.unlink_names(gone);
+        if !changed_names.is_empty() {
+            self.rebind_name_users(&changed_names);
+            self.recompute_all_sheets();
+        } else if !affected.is_empty() {
             self.recompute_with_volatile_sheets(affected);
         }
     }

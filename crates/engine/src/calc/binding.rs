@@ -43,7 +43,7 @@ pub(crate) fn bind_sheet_refs(
 
 /// The cell or range of `reference` on the sheet with `handle`; `None` for a
 /// name, which only the name table binds (`CellStore::bind_formula_names`).
-pub(super) const fn bound_target(reference: &DetachedRef, handle: SheetHandle) -> Option<Ast> {
+const fn bound_target(reference: &DetachedRef, handle: SheetHandle) -> Option<Ast> {
     let sheet = SheetRef { handle };
     if let Ast::Cell(row, column, flags) = reference.target {
         return Some(Ast::AbsCell(sheet, row, column, flags));
@@ -55,15 +55,17 @@ pub(super) const fn bound_target(reference: &DetachedRef, handle: SheetHandle) -
     None
 }
 
-/// Whether `ast` refers to a sheet that this workbook misses.
-pub(crate) fn has_unresolved_local_sheets(ast: &Ast) -> bool {
+/// Whether `ast` refers to a sheet, of this workbook or a linked one, that isn't there.
+pub(crate) fn has_unresolved_sheets(ast: &Ast) -> bool {
     misses_sheet(ast, &|_| true)
 }
 
 /// Whether `ast` reads cells of a sheet that this workbook misses, which a
 /// defined name can't; it can use a name there, and waits for the sheet.
 pub(crate) fn has_unresolved_local_cells(ast: &Ast) -> bool {
-    misses_sheet(ast, &|reference| !matches!(reference.target, Ast::Name(_)))
+    misses_sheet(ast, &|reference| {
+        !is_external_sheet(&reference.sheet.name) && !matches!(reference.target, Ast::Name(_))
+    })
 }
 
 /// Which references to a missing sheet count.
@@ -71,7 +73,7 @@ type Counts<'a> = dyn Fn(&DetachedRef) -> bool + 'a;
 
 fn misses_sheet(ast: &Ast, counts: &Counts<'_>) -> bool {
     if let Ast::Detached(reference) = ast {
-        return !is_external_sheet(&reference.sheet.name) && counts(reference);
+        return counts(reference);
     }
     if let Ast::SheetSpan(span) = ast {
         return span.first.name.is_some() || span.last.name.is_some();
