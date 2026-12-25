@@ -231,11 +231,28 @@ pub fn rename_structured_reference(
         is_its_column.then(|| name_after(name)).flatten()
     };
 
+    rename_tables(
+        source,
+        &|name| table_after.filter(|_| same_name(name, table)),
+        &new_column,
+    )
+}
+
+/// The new name of a table. `None` when it stays.
+type NewTableName<'f, 'n> = dyn Fn(&str) -> Option<&'n str> + 'f;
+
+/// Tables and their columns get their new names at once. `new_column` is asked with the
+/// old name of the table.
+pub(crate) fn rename_tables(
+    source: &str,
+    new_table: &NewTableName<'_, '_>,
+    new_column: &NewName<'_, '_>,
+) -> String {
     replace_lexemes(source, &|lexemes, index| {
-        let new_table = table_after.filter(|_| names_table(lexemes, index, table));
-        new_table
+        table_named_at(lexemes, index)
+            .and_then(new_table)
             .map(str::to_owned)
-            .or_else(|| renamed_columns(lexemes, index, &new_column))
+            .or_else(|| renamed_columns(lexemes, index, new_column))
     })
 }
 
@@ -272,10 +289,10 @@ fn replace_lexemes(source: &str, replacement: &Replacement<'_>) -> String {
     out
 }
 
-/// Whether lexeme `index` is the name of `table`: before brackets, or alone,
+/// The name in lexeme `index`, if a table can have it: before brackets, or alone,
 /// where it reads the whole table. A function, a sheet and a name after a
 /// sheet are none.
-fn names_table(lexemes: &[Lexeme<'_>], index: usize, table: &str) -> bool {
+fn table_named_at<'l>(lexemes: &'l [Lexeme<'_>], index: usize) -> Option<&'l str> {
     let follows_sheet = index
         .checked_sub(1)
         .is_some_and(|before| lexemes[before].tok == Tok::Bang);
@@ -283,9 +300,14 @@ fn names_table(lexemes: &[Lexeme<'_>], index: usize, table: &str) -> bool {
         lexemes.get(index + 1).map(|next| &next.tok),
         Some(Tok::LParen | Tok::Bang)
     );
-    !follows_sheet
-        && !is_call_or_sheet
-        && matches!(&lexemes[index].tok, Tok::Ident(name, false) if same_name(name, table))
+    if follows_sheet || is_call_or_sheet {
+        return None;
+    }
+
+    match &lexemes[index].tok {
+        Tok::Ident(name, false) => Some(name),
+        _ => None,
+    }
 }
 
 /// The brackets at lexeme `index` when one of their columns has a new name.

@@ -9,6 +9,7 @@ use super::*;
 use crate::families::{is_loaded, request, Module};
 use crate::formula_rewrite::{remove_formula_sheet, rename_formula_sheet, shift_from};
 use crate::formula_slots::FormulaBits;
+use crate::store::new_names::write_new_names;
 use crate::tables::TableEdit;
 use sheetwrite_base::{CellPos, Cut, LineMove, LineShift, PartShift, Shift};
 use sheetwrite_document::{
@@ -319,8 +320,14 @@ impl CellStore {
         changes: DocumentChanges,
         made_by: MadeBy,
     ) -> Result<DocumentChanges, DocumentRefusal> {
-        let undo = self.objects.document.change_made_by(changes, made_by)?;
-        self.objects_changed(&undo.objects);
+        let mut undo = self.objects.document.change_made_by(changes, made_by)?;
+        if let Err(refusal) = write_new_names(&mut self.objects.document, &mut undo) {
+            let taken_back = self.objects.document.change_made_by(undo, MadeBy::Undo);
+            debug_assert!(taken_back.is_ok(), "the document was like this before");
+            return Err(refusal);
+        }
+
+        self.objects_changed(&undo.objects_before());
         Ok(undo)
     }
 

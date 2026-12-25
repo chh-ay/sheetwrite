@@ -7,6 +7,8 @@ mod tables;
 pub use tables::RowsToRemove;
 pub use tables::TypedHeaders;
 
+use std::borrow::Cow;
+
 use moved_formulas::with_new_formulas;
 use on_demand_move::follow_family;
 
@@ -58,6 +60,30 @@ pub struct DocumentChanges {
     pub objects: ObjectChanges,
     /// Of objects that are there, or that `objects` puts there.
     pub patches: Vec<ObjectPatch>,
+}
+
+impl DocumentChanges {
+    /// Of an undo: each object that it gives back, whole or in some fields, as it was.
+    #[must_use]
+    pub fn objects_before(&self) -> Cow<'_, ObjectChanges> {
+        if self.patches.is_empty() {
+            return Cow::Borrowed(&self.objects);
+        }
+
+        let mut all = self.objects.clone();
+        for patch in &self.patches {
+            all.insert(patch.key(), Some(patch.shared().clone()));
+        }
+        Cow::Owned(all)
+    }
+
+    /// Of an undo: takes back first what was changed after it. An object that it gives
+    /// back whole is right already.
+    pub fn add_later_patches(&mut self, mut later: Vec<ObjectPatch>) {
+        later.retain(|patch| self.objects.get(&patch.key()).is_none());
+        later.append(&mut self.patches);
+        self.patches = later;
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -787,6 +813,17 @@ impl Document {
         }
 
         Ok(self.objects.apply(changes))
+    }
+
+    /// As [`Self::change_formulas`]. What undoes it leaves the other fields alone.
+    pub fn change_formulas_by_field(
+        &mut self,
+        change: &FormulaRewrite<'_>,
+    ) -> Result<Vec<ObjectPatch>, ObjectRefusal> {
+        let mut undo = self.change_formulas(change)?;
+        let keys = undo.iter().map(|(key, _)| key.clone()).collect();
+
+        Ok(self.patches_back(&mut undo, keys))
     }
 
     fn object_after<'d>(

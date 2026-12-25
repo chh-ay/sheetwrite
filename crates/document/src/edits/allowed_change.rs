@@ -174,11 +174,11 @@ const fn locks_of(object_type: ObjectType) -> LocksOfObject {
         ObjectType::Link
         | ObjectType::Merge
         | ObjectType::ValidationRule
-        | ObjectType::ConditionalFormat => LocksOfObject::ItsCells,
+        | ObjectType::ConditionalFormat
+        | ObjectType::Table => LocksOfObject::ItsCells,
         ObjectType::ProtectedRange => LocksOfObject::ItsPermission,
         ObjectType::Note => LocksOfObject::None,
         ObjectType::SpillHolder
-        | ObjectType::Table
         | ObjectType::DefinedName
         | ObjectType::NamedView
         | ObjectType::Picture

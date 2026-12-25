@@ -69,6 +69,7 @@ mod model_source;
 mod time_intelligence_tests;
 pub(crate) use model_source::model_error;
 pub(crate) mod names;
+mod new_names;
 mod object_formulas;
 #[cfg(test)]
 mod object_formulas_tests;
