@@ -149,21 +149,12 @@ impl CellStore {
         Ok(())
     }
 
-    pub(in crate::eval) fn operator_bound(
-        &self,
-        left: &Ast,
-        right: &Ast,
-        sheet: SheetHandle,
-    ) -> SizeBound {
+    fn operator_bound(&self, left: &Ast, right: &Ast, sheet: SheetHandle) -> SizeBound {
         self.argument_bound(left, sheet)
             .covering(self.argument_bound(right, sheet))
     }
 
-    pub(in crate::eval) fn chain_bound(
-        &self,
-        chain: &OperatorChain,
-        sheet: SheetHandle,
-    ) -> SizeBound {
+    fn chain_bound(&self, chain: &OperatorChain, sheet: SheetHandle) -> SizeBound {
         chain.operands().fold(SizeBound::CELL, |covered, operand| {
             covered.covering(self.argument_bound(operand, sheet))
         })
@@ -188,7 +179,7 @@ impl CellStore {
         clippy::wildcard_enum_match_arm,
         reason = "every other node tells nothing about its size"
     )]
-    fn size_bound(&self, ast: &Ast, sheet: SheetHandle) -> SizeBound {
+    pub(in crate::eval) fn size_bound(&self, ast: &Ast, sheet: SheetHandle) -> SizeBound {
         let names = self.name_scope(sheet);
         if let Some(range) = range_from_ast(ast, names) {
             return self.range_bound(range);
