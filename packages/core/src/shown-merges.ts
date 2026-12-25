@@ -1,4 +1,9 @@
-import { mergeAnchorAt, type MergeRect, prepareMergeIndex } from "./canvas-paint.js";
+import {
+  intersectingMerges,
+  mergeAnchorAt,
+  type MergeRect,
+  prepareMergeIndex,
+} from "./canvas-paint.js";
 import type { AnchorCell, CellRef, SelRect } from "./selection.js";
 import { NO_STRING } from "./store/wire-tags.js";
 import type { VisibleWindowView } from "./types/store.js";
@@ -11,6 +16,18 @@ interface ShownLines {
   toDataRow(viewRow: number): number;
 }
 
+/** The first index in `count` rising numbers whose number is at least `least`, or `count`. */
+function first_at_least(count: number, number_at: (index: number) => number, least: number) {
+  let low = 0;
+  let high = count;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (number_at(middle) < least) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
 /**
  * The active sheet's merges in view rows. As in Excel, a merge stays one cell
  * while any part of it shows. Known limit: in a sorted view, one over several
@@ -19,7 +36,7 @@ interface ShownLines {
 export class ShownMerges {
   all: readonly MergeRect[] = [];
   /** Those whose first cell is hidden. */
-  hiddenStarts: readonly MergeRect[] = [];
+  private hidden_starts: readonly MergeRect[] = [];
 
   constructor(private readonly lines: ShownLines) {}
 
@@ -30,7 +47,16 @@ export class ShownMerges {
     this.all = view.hidesLines
       ? merges.flatMap((merge) => this.shown_part(merge, view.isSorted))
       : merges;
-    this.hiddenStarts = this.all.filter((merge) => merge.hiddenStart !== undefined);
+    this.hidden_starts = this.all.filter((merge) => merge.hiddenStart !== undefined);
+  }
+
+  /** The merges in a window of view rows whose first cell is hidden. */
+  hiddenStartsIn(
+    rows: { readonly start: number; readonly end: number },
+    cols: readonly number[],
+  ): readonly MergeRect[] {
+    if (this.hidden_starts.length === 0) return this.hidden_starts;
+    return intersectingMerges(prepareMergeIndex(this.hidden_starts), rows.start, rows.end, cols);
   }
 
   at(row: number, col: number): MergeRect | null {
@@ -47,16 +73,20 @@ export class ShownMerges {
 
   /** The view row that shows a data cell; for a merge's first cell, the first of its rows that shows. */
   viewRowOf({ row, col }: Readonly<CellRef>): number | null {
-    const merge = this.hiddenStarts.find(
+    const shown = this.lines.toViewRow(row);
+    if (shown !== null) return shown;
+
+    const merge = this.hidden_starts.find(
       (candidate) => candidate.c0 === col && candidate.hiddenStart?.dataRow === row,
     );
-    return merge ? merge.r0 : this.lines.toViewRow(row);
+    return merge?.r0 ?? null;
   }
 
   private shown_part(merge: Readonly<SelRect>, is_sorted: boolean): MergeRect[] {
     const { r0, c0, c1 } = merge;
     const rows = this.shown_rows(merge, is_sorted);
-    const shown_col = this.lines.columnIndices.find((col) => col >= c0);
+    const columns = this.lines.columnIndices;
+    const shown_col = columns[first_at_least(columns.length, (index) => columns[index] ?? 0, c0)];
     if (rows === null || shown_col === undefined || shown_col > c1) return [];
 
     const rect = { r0: rows[0], c0, r1: rows[1], c1 };
@@ -78,14 +108,7 @@ export class ShownMerges {
 
   /** How many rows show above data row `row`, in a view that is not sorted. */
   private shown_rows_above(row: number): number {
-    let low = 0;
-    let high = this.lines.rowCount;
-    while (low < high) {
-      const middle = (low + high) >>> 1;
-      if (this.lines.toDataRow(middle) < row) low = middle + 1;
-      else high = middle;
-    }
-    return low;
+    return first_at_least(this.lines.rowCount, (index) => this.lines.toDataRow(index), row);
   }
 }
 

@@ -187,8 +187,11 @@ export interface ReadWindowControllerOptions {
   onEngineTrap?: (cause: unknown) => void;
   /** The table and PivotTable styles drawn under the cells' own (`region-styles.ts`); null for none. */
   regionStyles?: () => PaintedWindowTransform | null;
-  /** The merges whose first cell is hidden. */
-  hiddenStarts: () => readonly MergeRect[];
+  /** The merges in a window of view rows whose first cell is hidden. */
+  hiddenStartsIn: (
+    rows: { readonly start: number; readonly end: number },
+    cols: readonly number[],
+  ) => readonly MergeRect[];
   /** A change to each window before it paints, such as the Format Cells preview; null for none. */
   previewWindow?: () => PaintedWindowTransform | null;
 }
@@ -314,36 +317,25 @@ export class ReadWindowController {
     );
 
     const { leadRows: lead_rows, leadColumns: lead_columns } = window;
-    const lead_column_count = lead_columns.end - lead_columns.start;
-    const body_columns = window.columns.end - window.columns.start;
-    const hidden = this.options.hiddenStarts();
-    const cols = new Uint32Array(lead_column_count + body_columns + hidden.length);
-    for (let index = 0; index < lead_column_count; index++) {
-      cols[index] = geometry.columnIndices[lead_columns.start + index] ?? 0;
+    const shown_cols = [
+      ...geometry.columnIndices.slice(lead_columns.start, lead_columns.end),
+      ...geometry.columnIndices.slice(window.columns.start, window.columns.end),
+    ];
+    const cols = [...shown_cols];
+    const rows: number[] = [];
+    for (const span of [lead_rows, window.rows]) {
+      for (let row = span.start; row < span.end; row++) rows.push(geometry.toDataRow(row));
+      for (const { c0, hiddenStart: start } of this.options.hiddenStartsIn(span, shown_cols)) {
+        cols.push(c0);
+        if (start) rows.push(start.dataRow);
+      }
     }
-    for (let offset = 0; offset < body_columns; offset++) {
-      cols[lead_column_count + offset] = geometry.columnIndices[window.columns.start + offset] ?? 0;
-    }
-    cols.set(
-      hidden.map(({ c0 }) => c0),
-      lead_column_count + body_columns,
-    );
 
-    const lead_row_count = lead_rows.end - lead_rows.start;
-    const body_rows = window.rows.end - window.rows.start;
-    const rows = new Uint32Array(lead_row_count + body_rows + hidden.length);
-    for (let index = 0; index < lead_row_count; index++) {
-      rows[index] = geometry.toDataRow(lead_rows.start + index);
-    }
-    for (let offset = 0; offset < body_rows; offset++) {
-      rows[lead_row_count + offset] = geometry.toDataRow(window.rows.start + offset);
-    }
-    rows.set(
-      hidden.map((merge) => merge.hiddenStart?.dataRow ?? 0),
-      lead_row_count + body_rows,
+    return new PaintedCells(
+      this.options.activeSheet(),
+      Uint32Array.from(rows).sort(),
+      Uint32Array.from(cols).sort(),
     );
-
-    return new PaintedCells(this.options.activeSheet(), rows.sort(), cols.sort());
   }
 
   /**
@@ -1118,7 +1110,7 @@ export class ReadWindowController {
     const is_waiting_in_vain = haveEngineFamiliesFailed() && !this.options.datasourceEnabled;
     const engine = storeEngine(this.options.store);
     const whole = engine
-      ? withHiddenStarts(view, this.options.hiddenStarts(), (row, col) =>
+      ? withHiddenStarts(view, this.options.hiddenStartsIn(view.rows, view.cols), (row, col) =>
           engine.getDataWindow(view.sheet, { start: row, end: row + 1 }, [col], true),
         )
       : view;

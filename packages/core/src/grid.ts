@@ -1956,7 +1956,7 @@ export class GridImpl implements Grid {
         this.on_engine_failed(stopEngine(cause, this.engine_generation));
       },
       regionStyles: () => this.region_styles_window(),
-      hiddenStarts: () => this.merges.hiddenStarts,
+      hiddenStartsIn: (rows, cols) => this.merges.hiddenStartsIn(rows, cols),
       previewWindow: () => this.format_preview,
     });
     this.row_selection = createRowSelection(opts.rowSelection, interaction_deps, {
