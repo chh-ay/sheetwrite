@@ -1,7 +1,7 @@
 use sheetwrite_document::{
     Alignment, Border, Borders, BuiltInFormat, CellProtection, Color, FileProblems, Fill, Font,
-    FontName, FontSize, FormatKind, Gradient, GradientShape, Loss, NumberFormat, Pattern,
-    PatternFill, ProblemCode, Rgb, Style,
+    FontName, FontSize, Gradient, GradientShape, Loss, NumberFormat, Pattern, PatternFill,
+    ProblemCode, Rgb, Style,
 };
 
 use super::{number_of_rotation, Use};
@@ -164,7 +164,7 @@ impl NewFormats {
             self.problems
                 .report((ProblemCode::SimplifiedFormat, &message), None);
         }
-        NumberFormat::BuiltIn(FormatKind::of(code).built_in())
+        NumberFormat::BuiltIn(BuiltInFormat::similar_to(code))
     }
 
     #[must_use]

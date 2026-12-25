@@ -3,11 +3,19 @@ mod date_parts;
 mod tokens;
 
 pub use self::accepted::is_malformed;
-pub use self::date_parts::{
-    is_second_fraction, meridiem_len, run_len, DatePart, DateParts, DateUnit, NumberForm,
-    SECONDS_PER_HOUR, SECONDS_PER_MINUTE,
-};
-pub use self::tokens::{parse_section, starts_with_general, Section, Token};
+pub use self::date_parts::is_second_fraction;
+pub use self::date_parts::meridiem_len;
+pub use self::date_parts::run_len;
+pub use self::date_parts::DatePart;
+pub use self::date_parts::DateParts;
+pub use self::date_parts::DateUnit;
+pub use self::date_parts::NumberForm;
+pub use self::date_parts::SECONDS_PER_HOUR;
+pub use self::date_parts::SECONDS_PER_MINUTE;
+pub use self::tokens::parse_section;
+pub use self::tokens::starts_with_general;
+pub use self::tokens::Section;
+pub use self::tokens::Token;
 use crate::record::{whole_number, write_string, Fields, Input, ObjectWriter, Record};
 use crate::text_rules::is_within;
 
@@ -31,10 +39,7 @@ impl NumberFormat {
             Self::BuiltIn(number) => {
                 matches!(number.get(), 14..=17 | 22 | 27..=31 | 36 | 50..=54 | 57 | 58)
             }
-            Self::Code(code) => {
-                let kind = FormatKind::of(code.as_str());
-                matches!(kind, FormatKind::Date | FormatKind::DateAndTime)
-            }
+            Self::Code(code) => NumberForm::of_code(code.as_str()) == NumberForm::Date,
         }
     }
 }
@@ -148,104 +153,25 @@ const fn is_date_letter(ch: char) -> bool {
     )
 }
 
-/// What a format code makes of a number.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FormatKind {
-    General,
-    WholeNumber,
-    Decimal,
-    Percent,
-    Date,
-    Time,
-    /// Hours, minutes or seconds that go on past a day, such as `[h]:mm`.
-    ElapsedTime,
-    DateAndTime,
-    Text,
-}
-
-impl FormatKind {
-    /// `m` means minutes beside hours or seconds.
+impl BuiltInFormat {
+    /// The one that shows a value most like `code` does. An amount loses its currency, because
+    /// Excel's own formats take the one of the computer.
     #[must_use]
-    pub fn of(code: &str) -> Self {
-        let mut letters = code.chars();
-        let (mut has_day, mut has_month, mut has_time, mut is_elapsed) =
-            (false, false, false, false);
-        let (mut has_digit, mut has_decimals, mut has_percent, mut has_text) =
-            (false, false, false, false);
-        let mut before = None;
+    pub fn similar_to(code: &str) -> Self {
+        let lower = code.to_ascii_lowercase();
+        let has = |wanted: fn(&DateUnit) -> bool| {
+            DateParts::of(lower.as_bytes()).any(|part| wanted(&part.unit))
+        };
 
-        while let Some(letter) = letters.next() {
-            match letter.to_ascii_lowercase() {
-                'y' | 'd' => has_day = true,
-                'm' => has_month = true,
-                'h' | 's' => has_time = true,
-                '%' => has_percent = true,
-                '@' => has_text = true,
-                '0' | '#' | '?' => {
-                    has_digit = true;
-                    has_decimals |= before == Some('.');
-                }
-                // The next character is shown, or as wide as a gap.
-                '\\' | '_' | '*' => _ = letters.next(),
-                '"' => _ = letters.by_ref().find(|end| *end == '"'),
-                // A color, a currency, a condition, or elapsed time such as `[h]`.
-                '[' => is_elapsed |= is_elapsed_time(letters.by_ref()),
-                _ => {}
-            }
-            before = Some(letter);
-        }
-
-        let shows_time = has_time || is_elapsed;
-        if has_day || has_month && !shows_time {
-            return if shows_time {
-                Self::DateAndTime
-            } else {
-                Self::Date
-            };
-        }
-
-        if is_elapsed {
-            Self::ElapsedTime
-        } else if has_time {
-            Self::Time
-        } else if has_percent {
-            Self::Percent
-        } else if has_decimals {
-            Self::Decimal
-        } else if has_digit {
-            Self::WholeNumber
-        } else if has_text {
-            Self::Text
-        } else {
-            Self::General
-        }
-    }
-
-    /// The format that every Excel has for it.
-    #[must_use]
-    pub const fn built_in(self) -> BuiltInFormat {
-        BuiltInFormat(match self {
-            Self::General => 0,
-            Self::WholeNumber => 3,
-            Self::Decimal => 4,
-            Self::Percent => 10,
-            Self::Date => 14,
-            Self::Time => 21,
-            Self::DateAndTime => 22,
-            Self::ElapsedTime => 46,
-            Self::Text => 49,
+        Self(match NumberForm::of_code(code) {
+            NumberForm::Decimal => 4,
+            NumberForm::Percent => 10,
+            NumberForm::Date if has(|unit| matches!(unit, DateUnit::Hour)) => 22,
+            NumberForm::Date => 14,
+            NumberForm::Time if has(|unit| matches!(unit, DateUnit::Elapsed(_))) => 46,
+            NumberForm::Time => 21,
         })
     }
-}
-
-/// Takes a bracket up to its end. Only elapsed time has one of `h`, `m` or `s` and nothing else.
-fn is_elapsed_time(letters: &mut impl Iterator<Item = char>) -> bool {
-    let inside: String = letters.take_while(|end| *end != ']').collect();
-    let lower = inside.to_ascii_lowercase();
-    !lower.is_empty()
-        && lower
-            .chars()
-            .all(|letter| matches!(letter, 'h' | 'm' | 's'))
 }
 
 #[cfg(test)]

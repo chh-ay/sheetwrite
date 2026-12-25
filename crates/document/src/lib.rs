@@ -542,7 +542,6 @@ pub use style::FontFamily;
 pub use style::FontName;
 pub use style::FontSize;
 pub use style::FormatCode;
-pub use style::FormatKind;
 pub use style::Fraction;
 pub use style::Gradient;
 pub use style::GradientShape;

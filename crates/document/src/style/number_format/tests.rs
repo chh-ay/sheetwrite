@@ -1,26 +1,20 @@
-use super::FormatKind;
+use super::BuiltInFormat;
 
 #[test]
-fn tells_what_a_code_shows() {
+fn a_similar_format_shows_the_same_kind_of_value() {
     let cases = [
-        (
-            FormatKind::Date,
-            "yyyy-mm-dd D.M. mmm [$-409]mmmm [Red]mmm;@",
-        ),
-        (FormatKind::Time, "h:mm mm:ss.0"),
-        (FormatKind::ElapsedTime, "[h]:mm [mm]"),
-        (FormatKind::Percent, "0% 0.0%"),
-        (FormatKind::Decimal, "0.00 [Red]0.0"),
-        (FormatKind::WholeNumber, "0\\d _d0 [Red]0 #,##0"),
-        (FormatKind::Text, "@"),
-        (FormatKind::General, "General \"y ["),
+        (14, "yyyy-mm-dd"),
+        (14, "[$-409]mmmm"),
+        (22, "dd.mm.yyyy hh:mm"),
+        (21, "h:mm AM/PM"),
+        (46, "[h]:mm"),
+        (10, "0.0%\"!\""),
+        (4, "0.0\" kg\""),
+        (4, "# ?/?"),
+        (4, "#,##0 \"days\""),
     ];
-    for (kind, codes) in cases {
-        for code in codes.split(' ') {
-            assert_eq!(FormatKind::of(code), kind, "{code}");
-        }
+    for (number, code) in cases {
+        let similar = BuiltInFormat::similar_to(code);
+        assert_eq!(similar.get(), number, "{code}");
     }
-
-    assert_eq!(FormatKind::of("h:mm d/m"), FormatKind::DateAndTime);
-    assert_eq!(FormatKind::of("#,##0 \"days\""), FormatKind::WholeNumber);
 }
