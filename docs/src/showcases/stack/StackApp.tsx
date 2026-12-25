@@ -22,6 +22,10 @@ function calm_theme(element: HTMLElement): Partial<Theme> {
   return { ...theme, font, rowHeight: 36, headerHeight: 36 };
 }
 
+/** The café's sheet is full of numbers, so its text is small. */
+const app_theme = (app: StackAppId, element: HTMLElement): Partial<Theme> =>
+  app === "vue" ? siteGridTheme(element) : calm_theme(element);
+
 /** Starts the framework's app in its place on the page. */
 export function StackApp(props: { readonly app: StackAppId }) {
   const [error, set_error] = createSignal<string | null>(null);
@@ -34,10 +38,10 @@ export function StackApp(props: { readonly app: StackAppId }) {
     let running: ReturnType<MountStackApp> | undefined;
     MOUNTS[props.app]()
       .then(({ mount }) => {
-        if (!is_gone) running = mount(element, calm_theme(element));
+        if (!is_gone) running = mount(element, app_theme(props.app, element));
       })
       .catch((cause: unknown) => set_error(errorText(cause)));
-    const stop_theme = observeSiteTheme(() => running?.setTheme(calm_theme(element)));
+    const stop_theme = observeSiteTheme(() => running?.setTheme(app_theme(props.app, element)));
     onCleanup(() => {
       is_gone = true;
       stop_theme();

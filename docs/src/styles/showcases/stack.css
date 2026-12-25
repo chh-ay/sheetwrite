@@ -41,8 +41,11 @@
 }
 
 .sw-stack__app > main {
+  box-sizing: border-box;
   min-width: 0;
   min-height: 0;
+  height: 100%;
+  max-height: 100%;
   border: var(--sw-hairline) solid var(--sw-border-strong);
 }
 
@@ -113,6 +116,142 @@
   outline-offset: var(--sw-focus-offset);
 }
 
+/* ── Vue: who works in each half hour stands on the sheet's columns ─── */
+.sw-stack[data-app="vue"] .sw-stack__app {
+  display: flex;
+  flex-direction: column;
+}
+
+.sw-stack[data-app="vue"] main {
+  flex: 0 1 auto;
+}
+
+/* The picture takes what the sheet leaves, and its squares grow with it. */
+.cafe {
+  --square: clamp(1.25rem, calc((100cqh - 4.5rem) / 10), 2.5rem);
+
+  position: relative;
+  flex: 1 0 15.625rem;
+  container-type: size;
+  overflow: hidden;
+  background: #fff1d2;
+}
+
+:root[data-theme="dark"] .cafe {
+  background: #241d33;
+}
+
+.cafe__facts {
+  position: absolute;
+  inset-block: var(--sw-space-3);
+  inset-inline-start: var(--sw-space-4);
+  font-size: var(--sw-text-body);
+}
+
+.cafe__facts :is(h2, p) {
+  margin: 0;
+}
+
+.cafe__facts h2 {
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-bold) var(--sw-text-h2) / var(--sw-leading-heading) var(--sw-font-display);
+}
+
+.cafe__facts b {
+  color: var(--sw-fg-strong);
+  font-family: var(--sw-font-display);
+  font-variant-numeric: tabular-nums;
+}
+
+.cafe__empty b {
+  color: #c22a10;
+}
+
+:root[data-theme="dark"] .cafe__empty b {
+  color: #ff8a73;
+}
+
+.cafe__facts ul {
+  position: absolute;
+  bottom: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--sw-text-small);
+}
+
+.cafe__facts li {
+  display: flex;
+  align-items: center;
+  gap: var(--sw-space-2);
+}
+
+.cafe__facts i {
+  width: 1.375rem;
+  height: 0.75rem;
+}
+
+/* The half hours end where the sheet's columns end, one pixel for its frame. */
+.cafe__day {
+  position: absolute;
+  inset-inline-end: 1px;
+  bottom: 0.375rem;
+  display: flex;
+  align-items: end;
+}
+
+.cafe__day > div {
+  position: relative;
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 3px;
+  box-sizing: border-box;
+  width: var(--slot);
+  padding-inline: 2px;
+}
+
+.cafe__day :is(span, button) {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  height: var(--square);
+  padding: 0;
+  overflow: hidden;
+  color: #1c1330;
+  font: var(--sw-weight-bold) clamp(0.5625rem, 0.72vw, 0.8125rem) / 1 var(--sw-font-body);
+  letter-spacing: -0.02em;
+  cursor: pointer;
+  transition: opacity var(--sw-motion-fast);
+}
+
+.cafe__day[data-lit] span:not([data-lit]) {
+  opacity: 0.28;
+}
+
+.cafe__day button {
+  border: 2.5px dashed;
+  background: #fff;
+  color: #161816;
+}
+
+.cafe__day button:enabled {
+  font-size: 0.875rem;
+}
+
+.cafe__day button:hover:enabled {
+  background: #161816;
+  color: #fff;
+}
+
+.cafe__day button:disabled {
+  cursor: default;
+}
+
+.cafe__day button:focus-visible {
+  outline: var(--sw-focus-width) solid var(--sw-focus-color);
+  outline-offset: 1px;
+}
+
 /* ── Then: its code ─────────────────────────────────────────────────── */
 .sw-stack-page__code {
   padding-block: var(--sw-space-8) var(--sw-space-section);
@@ -151,6 +290,71 @@
 @media (max-width: 71.999rem) {
   .sw-stack__app {
     height: 80dvh;
+  }
+
+  /* The café: the day's facts, its people, the hours, then the names. */
+  .sw-stack[data-app="vue"] .sw-stack__app {
+    height: auto;
+  }
+
+  .sw-stack[data-app="vue"] main {
+    height: 30rem;
+    max-height: none;
+  }
+
+  .cafe {
+    --square: 1.125rem;
+
+    flex: none;
+    container-type: normal;
+    padding: var(--sw-space-3) 1px 1.75rem;
+  }
+
+  .cafe__facts {
+    position: static;
+    padding-inline: var(--sw-space-3);
+  }
+
+  .cafe__facts ul {
+    position: static;
+    display: flex;
+    gap: var(--sw-space-4);
+    margin-block: var(--sw-space-2) var(--sw-space-3);
+  }
+
+  .cafe__day {
+    position: static;
+    justify-content: end;
+    min-height: calc(10 * (var(--square) + 2px));
+  }
+
+  .cafe__day > div {
+    gap: 2px;
+    padding-inline: 0.5px;
+  }
+
+  .cafe__day > div::after {
+    position: absolute;
+    top: calc(100% + var(--sw-space-1));
+    inset-inline-start: 0;
+    color: var(--sw-fg-strong);
+    font-size: var(--sw-text-small);
+    content: attr(data-time);
+  }
+
+  .cafe__day span {
+    font-size: 0;
+  }
+
+  /* A place is half an hour wide; DayPicture.ts takes a finger's press beside it, too. */
+  .sw-stack[data-app="vue"] .cafe__day button {
+    min-width: 0;
+    min-height: 0;
+    border-width: 1.5px;
+  }
+
+  .cafe__day button:disabled {
+    font-size: 0;
   }
 }
 

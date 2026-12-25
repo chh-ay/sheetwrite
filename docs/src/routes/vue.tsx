@@ -9,7 +9,7 @@ export const Route = createFileRoute("/vue")({
   head: () => ({
     meta: pageMeta(
       "Sheetwrite in Vue",
-      "A café's week of shifts in Vue: change a time, and the hours follow.",
+      "A café's week in Vue: who works when. Fill a gap, or pull a shift longer.",
       "/vue/",
     ),
     links: stackLinks,
@@ -19,7 +19,7 @@ export const Route = createFileRoute("/vue")({
       <StackPage
         Code={VueCode}
         app="vue"
-        text="A café's week. Change a time, and the hours follow."
+        text="A café's week: who works when. Fill a gap, or pull a shift longer."
         title="Vue"
       />
     </NoHydration>
