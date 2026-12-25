@@ -55,7 +55,7 @@ jobs:
         uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           version: ${{ env.MISE_VERSION }}
-          cache_save: ${{ env.SAVE_CACHE }}
+          cache_save: true
           install_args: bun
       - name: Pick the jobs
         id: paths
@@ -82,7 +82,7 @@ jobs:
         uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           version: ${{ env.MISE_VERSION }}
-          cache_save: ${{ env.SAVE_CACHE }}
+          cache_save: true
       - name: Cache Bun downloads
         id: bun-downloads
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -148,7 +148,7 @@ jobs:
         uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           version: ${{ env.MISE_VERSION }}
-          cache_save: ${{ env.SAVE_CACHE }}
+          cache_save: true
           install_args: bun node
       - name: Cache Bun downloads
         id: bun-downloads
@@ -202,7 +202,7 @@ jobs:
         uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           version: ${{ env.MISE_VERSION }}
-          cache_save: ${{ env.SAVE_CACHE }}
+          cache_save: true
           install_args: bun node
       - name: Cache Bun downloads
         id: bun-downloads
@@ -247,7 +247,7 @@ jobs:
         uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           version: ${{ env.MISE_VERSION }}
-          cache_save: ${{ env.SAVE_CACHE }}
+          cache_save: true
           install_args: bun github:jdx/mr-boxington github:taiki-e/cargo-llvm-cov
       - name: Install pinned Rust toolchain
         run: rustup toolchain install
@@ -289,7 +289,7 @@ jobs:
         uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           version: ${{ env.MISE_VERSION }}
-          cache_save: ${{ env.SAVE_CACHE }}
+          cache_save: true
           install_args: bun node
       - name: Cache Bun downloads
         id: bun-downloads
@@ -338,7 +338,7 @@ jobs:
         uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           version: ${{ env.MISE_VERSION }}
-          cache_save: ${{ env.SAVE_CACHE }}
+          cache_save: true
           install_args: bun node
       - name: Cache Bun downloads
         id: bun-downloads
@@ -399,7 +399,7 @@ jobs:
         uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           version: ${{ env.MISE_VERSION }}
-          cache_save: ${{ env.SAVE_CACHE }}
+          cache_save: true
       - name: Cache Bun downloads
         id: bun-downloads
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -483,7 +483,7 @@ jobs:
         uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           version: ${{ env.MISE_VERSION }}
-          cache_save: ${{ env.SAVE_CACHE }}
+          cache_save: true
           install_args: bun node npm
       - name: Setup the oldest Bun
         if: matrix.version
@@ -545,7 +545,7 @@ jobs:
         uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           version: ${{ env.MISE_VERSION }}
-          cache_save: ${{ env.SAVE_CACHE }}
+          cache_save: true
           install_args: bun node npm
       - name: Cache Bun downloads
         id: bun-downloads
@@ -602,7 +602,7 @@ jobs:
         uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           version: ${{ env.MISE_VERSION }}
-          cache_save: ${{ env.SAVE_CACHE }}
+          cache_save: true
           install_args: bun node npm
       - name: Cache Bun downloads
         id: bun-downloads
@@ -675,7 +675,7 @@ jobs:
         uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           version: ${{ env.MISE_VERSION }}
-          cache_save: ${{ env.SAVE_CACHE }}
+          cache_save: true
           install_args: bun node
       - name: Cache Bun downloads
         id: bun-downloads
