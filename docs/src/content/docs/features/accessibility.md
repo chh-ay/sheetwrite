@@ -43,15 +43,14 @@ Result: the hidden mirror for the first grid on the page, with A1 focused. The t
 <summary>Full setup</summary>
 
 ```ts compile title="A small grid with its ARIA mirror"
-import { createGrid, initSheetwrite } from "@sheetwrite/core";
+import { createGrid } from "@sheetwrite/core";
 import "@sheetwrite/core/styles.css";
 
 const host = document.querySelector<HTMLElement>("#grid");
 if (host === null) throw new Error("Missing #grid host");
 host.style.height = "240px";
 
-await initSheetwrite();
-const grid = createGrid(host, {
+const grid = await createGrid(host, {
   workbook: {
     activeSheet: "sheet1",
     sheets: [{
@@ -144,7 +143,7 @@ Each paint writes the mirror and `aria-activedescendant` as its last step, after
 it has read the scroll position and placed the cell editor, so the page never
 lays out the mirror in the middle of a paint. The write happens in the same task
 as the paint: in the frame that shows a scroll, a key or an edit, and before
-`grid.refresh()` or `createGrid` returns.
+`grid.refresh()` returns or `createGrid` resolves.
 
 Sketch of the emitted structure:
 

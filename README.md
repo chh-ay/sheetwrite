@@ -177,11 +177,10 @@ npm install @sheetwrite/core
 ```
 
 ```ts compile
-import { createGrid, initSheetwrite } from "@sheetwrite/core";
+import { createGrid } from "@sheetwrite/core";
 import "@sheetwrite/core/styles.css";
 
-await initSheetwrite();
-createGrid(document.querySelector<HTMLElement>("#grid")!, {
+await createGrid(document.querySelector<HTMLElement>("#grid")!, {
   workbook: { activeSheet: "s", sheets: [{ id: "s", name: "Prices", rowCount: 2, columns: [
     { key: "name", header: "Name", width: 180 },
     { key: "price", header: "Price", width: 100, numberFormat: "$0.00" },

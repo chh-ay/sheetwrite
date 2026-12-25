@@ -1,4 +1,3 @@
-import { installCharts } from "@docs/lib/addons.js";
 import { observeSiteTheme } from "@docs/lib/site-theme.js";
 import { whenStylesReady } from "@docs/lib/styles-ready.js";
 import { frameOnStart } from "@docs/showcases/lib/first-view.js";
@@ -22,7 +21,6 @@ import {
   PIVOT_GROUP_FIELD_BASE,
   type PivotDefinition,
   type PivotResultView,
-  initSheetwrite,
   type SheetSlicer,
   type Workbook,
 } from "@sheetwrite/core";
@@ -407,18 +405,16 @@ export function revenueSlicers(result: PivotResultView, hostWidth: number): Shee
 export function createAnalysisScenario(host: HTMLElement): AnalysisScenario {
   let shell: SpreadsheetShell | null = null;
   let dip_order: CellAddress | null = null;
-  let disposed = false;
+  const disposal = new AbortController();
   let stop_framing: (() => void) | undefined;
 
   const ready = (async () => {
-    // The chart reads the pivot as soon as it is placed, so the pivot family
-    // loads first; charts draw through the optional package, and the pivot's
-    // field list and tabs come with the pivots add-on.
-    await initSheetwrite({ engine: { preload: ["pivot"] }, addons: [pivotsAddon()] });
-
-    await installCharts();
-    await whenStylesReady();
-    if (disposed) return;
+    // Dynamic: chart code stays out of the first chunk.
+    const [{ chartsAddon: charts_addon }] = await Promise.all([
+      import("@sheetwrite/charts"),
+      whenStylesReady(),
+    ]);
+    disposal.signal.throwIfAborted();
 
     const orders = buildStoryOrders();
     const workbook = analysisWorkbook(orders);
@@ -428,7 +424,7 @@ export function createAnalysisScenario(host: HTMLElement): AnalysisScenario {
     if (orders_sheet) {
       fitColumnsToHost(orders_sheet.columns, host.clientWidth, orders_sheet.rowCount ?? 0);
     }
-    shell = createSpreadsheetShell(host, {
+    shell = await createSpreadsheetShell(host, {
       // As every other showcase: compact on a phone, full on a desktop.
       ribbon: { mode: "auto" },
       grid: {
@@ -436,6 +432,11 @@ export function createAnalysisScenario(host: HTMLElement): AnalysisScenario {
         data: ordersData(orders),
         theme: siteGridTheme(),
         config: {},
+        // The chart reads the pivot as soon as it is placed, so the pivot
+        // family loads first; charts draw through the optional package, and
+        // the pivot's field list and tabs come with the pivots add-on.
+        engine: { preload: ["pivot"], addons: [pivotsAddon(), charts_addon()] },
+        signal: disposal.signal,
       },
     });
     const { grid } = shell;
@@ -483,7 +484,7 @@ export function createAnalysisScenario(host: HTMLElement): AnalysisScenario {
     dipCell: () => dip()?.addr ?? null,
     dipTotal: () => dip()?.value ?? null,
     dispose() {
-      disposed = true;
+      disposal.abort();
       stop_framing?.();
       stop_theme();
       shell?.destroy();

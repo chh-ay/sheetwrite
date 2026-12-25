@@ -323,11 +323,11 @@ async function exact_auto_fit(mode: BenchmarkMode): Promise<ResourceScenarioResu
   const operation = "auto-fit" as const;
   const rows = mode === "smoke" ? 10_000 : 100_000;
   let input: ColumnarDataset | undefined = makeColumnar(rows);
-  const grid = createGrid(document.createElement("div"), {
+  const grid = (await createGrid(document.createElement("div"), {
     workbook: workbook(rows),
     data: toSheetwriteColumnar(input),
     config: { toolbar: false, tabs: false },
-  }) as ResourceGrid;
+  })) as ResourceGrid;
   input = undefined;
   Bun.gc(true);
   const before = await grid_snapshot(grid, operation, "before");
@@ -388,7 +388,7 @@ async function snapshot_scenario(mode: BenchmarkMode): Promise<ResourceScenarioR
 
 async function sort_filter_refusal(): Promise<ResourceScenarioResult> {
   const operation = "scroll" as const;
-  const grid = createGrid(document.createElement("div"), {
+  const grid = await createGrid(document.createElement("div"), {
     workbook: workbook(PAGED_ROWS),
     datasourceStorage: {
       mode: "paged",

@@ -71,25 +71,31 @@ synchronously, when the package is imported. No formula shows `#GETTING_DATA` th
 
 ## Load families up front
 
-Pass `engine: { preload }` to `initSheetwrite` to load families with the engine. It resolves when
-the engine and those families are ready, so a grid created after it shows no `#GETTING_DATA` for
-them when it first draws.
+Pass `engine: { preload }` to `createGrid` to load families before the grid shows. It then shows no
+`#GETTING_DATA` for them when it first draws, but it shows later. Preload only what the first sheet
+needs.
 
 ```ts compile title="Load every family with the engine"
-import { initSheetwrite } from "@sheetwrite/core";
+import { createGrid, type Workbook } from "@sheetwrite/core";
 
-await initSheetwrite({ engine: { preload: "all" } });
+declare const host: HTMLElement;
+declare const workbook: Workbook;
+
+const grid = await createGrid(host, { workbook, engine: { preload: "all" } });
 ```
 
 ```ts compile title="Load the families the first sheet needs"
-import { initSheetwrite } from "@sheetwrite/core";
+import { createGrid, type Workbook } from "@sheetwrite/core";
 
-await initSheetwrite({ engine: { preload: ["finance", "dates"] } });
+declare const host: HTMLElement;
+declare const workbook: Workbook;
+
+const grid = await createGrid(host, { workbook, engine: { preload: ["finance", "dates"] } });
 ```
 
-A later call with `preload` loads the families that are not loaded yet. The React, Vue and Svelte
-components call `initSheetwrite()` when they mount, without `preload`, so they keep what is
-already loaded.
+A later grid with `preload` loads the families that are not loaded yet. The React, Vue and Svelte
+components have no `preload` option: call `await initSheetwrite({ preload })` before the
+first one mounts. Use the same call when you need the engine without a grid.
 
 ## Load families later
 
@@ -98,24 +104,36 @@ that reads every formula's value. Families already loaded are skipped, and the f
 for the others calculate again when they arrive.
 
 ```ts compile title="Load families before an export"
-import { type EngineFamily, initSheetwrite, loadEngineFamilies } from "@sheetwrite/core";
+import { createGrid, type EngineFamily, loadEngineFamilies, type Workbook } from "@sheetwrite/core";
 
+declare const host: HTMLElement;
+declare const workbook: Workbook;
 const REPORT_FAMILIES: readonly EngineFamily[] = ["stats", "finance"];
 
-await initSheetwrite();
+const grid = await createGrid(host, { workbook });
+// Later, before the export:
 await loadEngineFamilies(REPORT_FAMILIES);
 ```
 
-`EngineFamily` is the union of the names, and `EngineOptions` is the type of the
-`engine` option.
+`EngineFamily` is the union of the names. `EngineOptions` is the type of the `engine` option, and of
+what `initSheetwrite` takes.
 
 ## Add-ons that need a family
 
-An add-on that calls functions from a family lists it in `engineFamilies`. `initSheetwrite` loads
+An add-on that calls functions from a family lists it in `engineFamilies`. Sheetwrite loads
 those families before it runs the add-on's `setup`.
 
 ```ts compile title="An add-on that reads pivot fields for each grid"
-import { type Grid, initSheetwrite, type PivotSourceField, type SheetwriteAddon } from "@sheetwrite/core";
+import {
+  createGrid,
+  type Grid,
+  type PivotSourceField,
+  type SheetwriteAddon,
+  type Workbook,
+} from "@sheetwrite/core";
+
+declare const host: HTMLElement;
+declare const workbook: Workbook;
 
 const REPORT_SHEET = "report";
 const REVENUE_PIVOT = "revenue";
@@ -139,7 +157,7 @@ const fieldListAddon: SheetwriteAddon = {
   },
 };
 
-await initSheetwrite({ addons: [fieldListAddon] });
+const grid = await createGrid(host, { workbook, engine: { addons: [fieldListAddon] } });
 ```
 
 ## Call the engine directly

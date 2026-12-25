@@ -457,7 +457,7 @@ const attribution = [
   await attributeEntry({
     assetFiles: core_graph_scripts,
     bundler: "vite",
-    eagerImports: ["@sheetwrite/core#createGrid", "@sheetwrite/core#initSheetwrite"],
+    eagerImports: ["@sheetwrite/core#createGrid"],
     entry: "index.html",
     name: "core-first-paint",
     opaqueAssetFiles: opaque_scripts,
