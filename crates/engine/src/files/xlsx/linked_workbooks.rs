@@ -7,14 +7,13 @@ use super::names::{fixed_range, insert_as, FixedRange};
 use super::sheet_size::SheetSize;
 use super::{cell_values, ImportError, LoadProblem};
 use crate::calc::{parse, NameId};
+use crate::cells::MAX_DENSE_CELLS;
 use crate::formula_xlsx::renamed_workbooks;
 use crate::sheet_handle::SheetHandle;
 use crate::store::bulk_load::{LoadedFormula, SavedResult};
 use crate::store::names::NameTarget;
 use crate::store::CellStore;
 
-/// Rows times columns. A linked sheet has few cells, but they can lie far apart.
-const SHEET_SIZE_MAX: usize = 5_000_000;
 /// Excel's Euro Currency Tools.
 const EURO_TOOLS: &str = "EUROTOOL.XLAM";
 
@@ -204,7 +203,7 @@ fn attach_sheet(
         size.reach(cell.at.row.index(), cell.at.col.index());
     }
 
-    let fits = size.cells() <= SHEET_SIZE_MAX;
+    let fits = size.cells() <= MAX_DENSE_CELLS;
     let held = if fits { size } else { SheetSize::ONE_CELL };
     let handle = store
         .new_external_sheet(book, &sheet.name, held.columns, held.rows)
