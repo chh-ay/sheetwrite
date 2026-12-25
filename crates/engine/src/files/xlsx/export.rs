@@ -257,7 +257,7 @@ impl SheetExport {
             }
 
             self.replaced_count += 1;
-            if let Some(position) = cell_at(cell.at) {
+            if let Some(position) = cell_at(cell.at.0, cell.at.1) {
                 let value = cell
                     .value
                     .as_ref()
@@ -276,7 +276,7 @@ impl SheetExport {
         writer: &mut SheetWriter<W>,
         host: &mut impl HostSpelling,
     ) -> sheetwrite_xlsx::Result<()> {
-        let Some(position) = cell_at(at) else {
+        let Some(position) = cell_at(at.0, at.1) else {
             return Ok(());
         };
         if cell.is_own {
@@ -342,7 +342,7 @@ impl SheetExport {
 
         let installed = spilling.installed;
         let end = installed.map_or(at, |range| (range.row_end, range.col_end));
-        let area = Area::new(position, cell_at(end).unwrap_or(position));
+        let area = Area::new(position, cell_at(end.0, end.1).unwrap_or(position));
 
         let mut written = WrittenCell::new(position, result_value(store, shown));
         written.style = style;
@@ -404,8 +404,8 @@ impl SheetExport {
 
     /// `known` is what is in the way if it isn't a cell.
     fn obstacle(&self, range: SpillRange, known: Option<SpillObstacle>) -> ErrorReason {
-        let area = cell_at(range.anchor)
-            .zip(cell_at((range.row_end, range.col_end)))
+        let area = cell_at(range.anchor.0, range.anchor.1)
+            .zip(cell_at(range.row_end, range.col_end))
             .map(|(first, last)| Area::new(first, last));
         let mut merged = self.options.merged.iter();
         let by = known.unwrap_or_else(|| {

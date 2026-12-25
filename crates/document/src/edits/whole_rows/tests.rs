@@ -3,13 +3,13 @@ use sheetwrite_base::{Area, Axis, CellPos, Cut, Row};
 
 use super::{check_cut, check_removal, check_sort};
 use crate::address::A1Reference;
+use crate::block_area::cells_of;
 use crate::document::tests::Random;
 use crate::edits::apply::Permissions;
 use crate::edits::plan::tests::model::{
     area, position, Model, COLUMN_COUNT, READS_BY_ROW, ROW_COUNT,
 };
 use crate::edits::result::Problems;
-use crate::edits::target::cells_of;
 use crate::formula::a1_text::A1Text;
 use crate::ids::{ObjectScope, SheetId};
 use crate::moved_cells::MovedCells;

@@ -296,7 +296,7 @@ impl CellStore {
     fn formulas_before(&self, losses: &MoveLosses) -> Result<Vec<Change>, ChangeRefusal> {
         let mut places: BTreeMap<u32, Vec<CellPos>> = BTreeMap::new();
         for &[handle, row, column] in losses.cells().as_chunks().0 {
-            if let Some(cell) = cell_at((row, column)) {
+            if let Some(cell) = cell_at(row, column) {
                 places.entry(handle).or_default().push(cell);
             }
         }
@@ -413,7 +413,7 @@ fn scattered_formulas(cells: &[CellBefore]) -> Result<ScatteredCells, BlockError
         block.set_content(CellOffset { row, column: 0 }, CellSource::Formula(formula))?;
 
         let (sheet_row, sheet_column) = cell.at.local();
-        places.extend(cell_at((sheet_row, sheet_column)));
+        places.extend(cell_at(sheet_row, sheet_column));
     }
 
     ScatteredCells::new(places, block.finish()).ok_or(BlockError::TooLarge)

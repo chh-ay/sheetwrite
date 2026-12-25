@@ -50,7 +50,7 @@ impl CellStore {
 
         readers
             .into_iter()
-            .filter_map(|reader| Some((reader.sheet.raw(), cell_at((reader.row, reader.column))?)))
+            .filter_map(|reader| Some((reader.sheet.raw(), cell_at(reader.row, reader.column)?)))
             .collect()
     }
 }

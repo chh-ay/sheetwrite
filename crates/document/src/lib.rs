@@ -4,6 +4,7 @@
 mod address;
 mod anchor;
 mod areas;
+mod block_area;
 mod cell_block;
 mod cell_reference;
 mod change;

@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use sheetwrite_base::{Area, CellError, CellPos, Col, Row};
+use sheetwrite_base::{Area, CellError, CellPos};
 
 use crate::cell_block::{BlockSize, CellBlock};
 use crate::change::ChangeRefusal;
@@ -228,16 +228,4 @@ pub trait EditableWorkbook: EditedWorkbook + Sized {
 
     /// Leaves everything as it was before the first change.
     fn take_back(self);
-}
-
-/// `None` when it goes past Excel's last row or column.
-pub(crate) fn area_of_block(first: CellPos, size: BlockSize) -> Option<Area> {
-    let last_row = first.row.index().checked_add(size.rows.get() - 1)?;
-    let last_column = first.col.index().checked_add(size.columns.get() - 1)?;
-    let last = CellPos {
-        row: Row::new(last_row)?,
-        col: Col::new(last_column)?,
-    };
-
-    Some(Area::new(first, last))
 }

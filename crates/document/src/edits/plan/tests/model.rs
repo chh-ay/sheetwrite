@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use sheetwrite_base::{Area, CellError, CellPos, Col, Row};
 
-use super::super::{cells_of, offset_in};
 use crate::areas::Areas;
+use crate::block_area::{area_of_block, cells_of, offset_in};
 use crate::cell_block::{BlockCell, BlockSize, CellBlock};
 use crate::change::{Change, ChangeRefusal, NoRoom};
 use crate::edits::allowed_change::AllowedChange;
@@ -15,8 +15,8 @@ use crate::edits::cell_input::CellInput;
 use crate::edits::edit::{edits_from_json, Edit};
 use crate::edits::result::EditResult;
 use crate::edits::workbook::{
-    area_of_block, CalculatedCells, EditableWorkbook, EditedSheet, EditedWorkbook, LockState,
-    ProtectedWorkbook, RuleAnswer, RuleValue, TriedCell, TypedCells, UndoList,
+    CalculatedCells, EditableWorkbook, EditedSheet, EditedWorkbook, LockState, ProtectedWorkbook,
+    RuleAnswer, RuleValue, TriedCell, TypedCells, UndoList,
 };
 use crate::formula::a1_text::A1Text;
 use crate::formula::{EndFromCell, Formula, FormulaReferences};

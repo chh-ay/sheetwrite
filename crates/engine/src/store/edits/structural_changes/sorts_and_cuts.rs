@@ -83,10 +83,10 @@ impl CellStore {
 
         let first = area.first();
         let places = lost.into_iter().filter_map(|offset| {
-            cell_at((
+            cell_at(
                 first.row.index() + offset.div_euclid(columns.count()),
                 first.col.index() + offset % columns.count(),
-            ))
+            )
         });
         let cells = self
             .scattered_before(sheet, places.collect(), BlockParts::Content)

@@ -7,10 +7,10 @@
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Axis, CellPos, Cut, LineMove, LineShift, Lines, Shift};
 
+use super::left_cells::LeftCells;
 use super::row_sort::RowSort;
-use super::{Change, ScatteredCells};
+use super::Change;
 use crate::cell_block::builder::BlockError;
-use crate::cell_block::{BlockSize, CellBlock, CellOffset};
 use crate::document::moved_formulas::pieces_after_move;
 use crate::document::DocumentChanges;
 use crate::formula::FormulaReferences;
@@ -21,7 +21,6 @@ use crate::object::shared::SharedObject;
 use crate::objects::references_of;
 use crate::sheet_area::SheetArea;
 use crate::sorted_rows::RowOrder;
-use crate::style_runs::StyleRuns;
 
 /// The lines of a sheet that were edited first.
 #[derive(Clone, Copy)]
@@ -67,14 +66,10 @@ impl Change {
     /// When there is no room for the cells that are left.
     pub fn after(&self, earlier: EarlierLines<'_>) -> Result<AfterEarlier, BlockError> {
         match self {
-            Self::Cells {
-                sheet,
-                first,
-                block,
-            } => earlier.cells(sheet, *first, block),
-            Self::ScatteredCells { sheet, cells } => earlier.scattered_cells(sheet, cells),
-            Self::ClearCells(area) => Ok(earlier.cleared_cells(area)),
-            Self::Styles { sheet, styles } => earlier.styles(sheet, styles),
+            Self::Cells { .. }
+            | Self::ScatteredCells { .. }
+            | Self::ClearCells(_)
+            | Self::Styles { .. } => earlier.left_of(self),
             Self::Shift {
                 sheet,
                 shift: Shift::Lines(shift),
@@ -100,7 +95,7 @@ impl Change {
 }
 
 impl AfterEarlier {
-    fn of(changes: Vec<Change>, is_shortened: bool) -> Self {
+    pub(super) fn of(changes: Vec<Change>, is_shortened: bool) -> Self {
         if changes.is_empty() {
             Self::NoLongerFits
         } else {
@@ -111,17 +106,12 @@ impl AfterEarlier {
         }
     }
 
-    fn whole(change: Option<Change>) -> Self {
+    pub(super) fn whole(change: Option<Change>) -> Self {
         Self::of(change.into_iter().collect(), false)
     }
 }
 
-impl EarlierLines<'_> {
-    fn is_on(&self, sheet: &SheetId) -> bool {
-        self.sheet_id == sheet
-    }
-
-    /// The parts of the area that are left, each before and after the edit.
+impl LeftCells for EarlierLines<'_> {
     fn parts(&self, sheet: &SheetId, area: Area) -> Vec<(Area, Area)> {
         if self.is_on(sheet) {
             self.edit.split(area)
@@ -130,7 +120,6 @@ impl EarlierLines<'_> {
         }
     }
 
-    /// The formula of a cell on `sheet`, with its references where their cells are now.
     fn formula(&self, sheet: &SheetId, text: &str) -> String {
         let moved = MovedCells::on_sheet(self.sheet_id, Shift::Lines(self.edit));
 
@@ -146,96 +135,11 @@ impl EarlierLines<'_> {
             Some(reference.moved_to(named_sheet, followed.area))
         })
     }
+}
 
-    fn cells(
-        &self,
-        sheet: &SheetId,
-        first: CellPos,
-        block: &CellBlock,
-    ) -> Result<AfterEarlier, BlockError> {
-        let size = block.size();
-        let whole = area_of(first, size).ok_or(BlockError::TooLarge)?;
-        let parts = self.parts(sheet, whole);
-
-        let mut changes = Vec::with_capacity(parts.len());
-        for &(before, after) in &parts {
-            let places: Vec<_> = offsets_in(whole, before).collect();
-            let part = block.selected(size_of(before)?, &places, &mut |text| {
-                self.formula(sheet, text)
-            })?;
-            changes.push(Change::Cells {
-                sheet: sheet.clone(),
-                first: after.first(),
-                block: Box::new(part),
-            });
-        }
-
-        Ok(AfterEarlier::of(changes, is_shortened(whole, &parts)))
-    }
-
-    fn scattered_cells(
-        &self,
-        sheet: &SheetId,
-        cells: &ScatteredCells,
-    ) -> Result<AfterEarlier, BlockError> {
-        let count = cells.places().len();
-        let mut rows = Vec::with_capacity(count);
-        let mut places = Vec::with_capacity(count);
-        for (row, &place) in (0..).zip(cells.places()) {
-            if let [(_, after)] = self.parts(sheet, Area::new(place, place)).as_slice() {
-                rows.push(CellOffset { row, column: 0 });
-                places.push(after.first());
-            }
-        }
-        if places.is_empty() {
-            return Ok(AfterEarlier::NoLongerFits);
-        }
-
-        let is_shortened = places.len() < count;
-        let row_count = u32::try_from(places.len())
-            .ok()
-            .ok_or(BlockError::TooLarge)?;
-        let size = BlockSize::new(row_count, 1).ok_or(BlockError::TooLarge)?;
-        let block = cells
-            .block()
-            .selected(size, &rows, &mut |text| self.formula(sheet, text))?;
-        let change = ScatteredCells::new(places, block).map(|left| Change::ScatteredCells {
-            sheet: sheet.clone(),
-            cells: left,
-        });
-
-        Ok(AfterEarlier::of(change.into_iter().collect(), is_shortened))
-    }
-
-    fn cleared_cells(&self, area: &SheetArea) -> AfterEarlier {
-        let parts = self.parts(&area.sheet_id, area.area);
-        let is_shortened = is_shortened(area.area, &parts);
-        let changes = parts.into_iter().map(|(_, after)| {
-            Change::ClearCells(SheetArea {
-                sheet_id: area.sheet_id.clone(),
-                area: after,
-            })
-        });
-
-        AfterEarlier::of(changes.collect(), is_shortened)
-    }
-
-    fn styles(&self, sheet: &SheetId, styles: &StyleRuns) -> Result<AfterEarlier, BlockError> {
-        let whole = styles.area();
-        let parts = self.parts(sheet, whole);
-
-        let mut changes = Vec::with_capacity(parts.len());
-        for &(before, after) in &parts {
-            let of_each_cell = cells_of(whole).zip(styles.styles());
-            let inside = of_each_cell.filter(|(cell, _)| before.contains(*cell));
-            let part = StyleRuns::new(after, inside.map(|(_, style)| style));
-            changes.push(Change::Styles {
-                sheet: sheet.clone(),
-                styles: part.ok_or(BlockError::TooLarge)?,
-            });
-        }
-
-        Ok(AfterEarlier::of(changes, is_shortened(whole, &parts)))
+impl EarlierLines<'_> {
+    fn is_on(&self, sheet: &SheetId) -> bool {
+        self.sheet_id == sheet
     }
 
     fn lines(&self, sheet: &SheetId, shift: LineShift) -> AfterEarlier {
@@ -426,47 +330,6 @@ impl EarlierLines<'_> {
 
         (left, is_shortened)
     }
-}
-
-fn is_shortened(whole: Area, parts: &[(Area, Area)]) -> bool {
-    let cell_count = |area: Area| {
-        let count = |axis| u64::from(area.lines(axis).count());
-        count(Axis::Row) * count(Axis::Column)
-    };
-    let left: u64 = parts.iter().map(|&(before, _)| cell_count(before)).sum();
-    left < cell_count(whole)
-}
-
-fn area_of(first: CellPos, size: BlockSize) -> Option<Area> {
-    let rows = Lines::new(Axis::Row, first.row.index(), size.rows.get())?;
-    let columns = Lines::new(Axis::Column, first.col.index(), size.columns.get())?;
-    Some(Area::new(first, first).with_lines(rows).with_lines(columns))
-}
-
-fn size_of(area: Area) -> Result<BlockSize, BlockError> {
-    let count = |axis| area.lines(axis).count();
-    BlockSize::new(count(Axis::Row), count(Axis::Column)).ok_or(BlockError::TooLarge)
-}
-
-/// Down one column after the other.
-fn cells_of(area: Area) -> impl Iterator<Item = CellPos> {
-    let (rows, columns) = (area.lines(Axis::Row), area.lines(Axis::Column));
-    let places = (columns.first()..=columns.last())
-        .flat_map(move |column| (rows.first()..=rows.last()).map(move |row| (row, column)));
-    places.filter_map(|(row, column)| {
-        Some(CellPos {
-            row: sheetwrite_base::Row::new(row)?,
-            col: sheetwrite_base::Col::new(column)?,
-        })
-    })
-}
-
-fn offsets_in(whole: Area, part: Area) -> impl Iterator<Item = CellOffset> {
-    let start = whole.first();
-    cells_of(part).map(move |cell| CellOffset {
-        row: cell.row.index() - start.row.index(),
-        column: cell.col.index() - start.col.index(),
-    })
 }
 
 /// From the first to the last, with neighbours as one.

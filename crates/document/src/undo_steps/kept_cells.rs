@@ -6,9 +6,9 @@ use std::rc::Rc;
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Axis, CellPos, LineShift};
 
+use crate::block_area::area_of_block;
 use crate::cell_block::{CellBlock, CellOffset};
 use crate::change::{Change, Undo};
-use crate::edits::workbook::area_of_block;
 use crate::ids::SheetId;
 use crate::style_runs::StyleRuns;
 

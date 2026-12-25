@@ -1,4 +1,4 @@
-use sheetwrite_base::{Area, CellPos, Col, Row};
+use sheetwrite_base::Area;
 
 use crate::address::A1Reference;
 use crate::edits::workbook::{EditedSheet, EditedWorkbook};
@@ -41,16 +41,4 @@ impl Target<'_> {
             area,
         }
     }
-}
-
-/// Down each column, as the engine keeps its cells.
-pub(super) fn cells_of(area: Area) -> impl Iterator<Item = CellPos> {
-    let columns = area.first().col.index()..=area.last().col.index();
-    let rows = area.first().row.index()..=area.last().row.index();
-
-    columns.filter_map(Col::new).flat_map(move |column| {
-        rows.clone()
-            .filter_map(Row::new)
-            .map(move |row| CellPos { row, col: column })
-    })
 }

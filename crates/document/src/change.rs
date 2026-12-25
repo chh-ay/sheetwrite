@@ -1,4 +1,5 @@
 pub(crate) mod after_earlier_lines;
+mod left_cells;
 mod line_order;
 pub(crate) mod passed_edits;
 pub(crate) mod row_sort;

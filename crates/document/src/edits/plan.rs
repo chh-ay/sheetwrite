@@ -1,11 +1,11 @@
 use std::borrow::Cow;
-use std::num::NonZeroU32;
 
 use sheetwrite_base::{Area, Axis, CellPos, Col, Row};
 
 use crate::address::A1Reference;
+use crate::block_area::{area_of_block, cells_of, offset_in, size_of};
 use crate::cell_block::builder::{BlockError, BlockParts, CellBlockBuilder, CellSource};
-use crate::cell_block::{BlockCell, BlockSize, CellBlock, CellOffset};
+use crate::cell_block::{BlockCell, BlockSize, CellBlock};
 use crate::change::NoRoom;
 use crate::edits::allowed_change::{
     AllowedChange, ClearableCells, JudgedCells, OpenCells, WritableCells,
@@ -14,10 +14,10 @@ use crate::edits::apply::{EditOptions, OnRefusedCell};
 use crate::edits::cell_input::{CellInput, CellInputs};
 use crate::edits::edit::{ClearedPart, Edit, EditAction};
 use crate::edits::problems::{fixed_problem, no_room_problem};
-use crate::edits::target::{cells_of, sheet_of, Refusal, Target};
+use crate::edits::target::{sheet_of, Refusal, Target};
 use crate::edits::validation::{failing_cells, ActiveRule, NewContent};
 use crate::edits::value_problems::value_problems;
-use crate::edits::workbook::{area_of_block, EditedSheet, EditedWorkbook, TypedCells};
+use crate::edits::workbook::{EditedSheet, EditedWorkbook, TypedCells};
 use crate::ids::SheetId;
 use crate::problem::{Problem, ProblemCode};
 use crate::style::Style;
@@ -426,7 +426,11 @@ impl Planner<'_> {
         }
 
         for piece in pieces {
-            let part = part_of(&block, target.area, piece.open().area())?;
+            let own = piece.open().area();
+            let places: Vec<_> = cells_of(own).map(|at| offset_in(target.area, at)).collect();
+            let part = block
+                .selected(size_of(own), &places, &mut str::to_owned)
+                .map_err(no_memory)?;
             self.keep_write(target, piece, part)?;
         }
 
@@ -669,18 +673,6 @@ fn without_unused_lines(area: Area, size: BlockSize) -> Area {
     used.fold(area, Area::with_lines)
 }
 
-fn size_of(area: Area) -> BlockSize {
-    let count = |axis: Axis| {
-        let lines = area.lines(axis);
-        NonZeroU32::MIN.saturating_add(lines.last() - lines.first())
-    };
-
-    BlockSize {
-        rows: count(Axis::Row),
-        columns: count(Axis::Column),
-    }
-}
-
 fn area_of_sheet(size: BlockSize) -> Option<Area> {
     let first = CellPos {
         row: Row::new(0)?,
@@ -688,13 +680,6 @@ fn area_of_sheet(size: BlockSize) -> Option<Area> {
     };
 
     area_of_block(first, size)
-}
-
-const fn offset_in(area: Area, at: CellPos) -> CellOffset {
-    CellOffset {
-        row: at.row.index() - area.first().row.index(),
-        column: at.col.index() - area.first().col.index(),
-    }
 }
 
 /// The cell that goes to `at` when the block goes to `area`.
@@ -715,20 +700,6 @@ fn set(
     block
         .set_content(offset_in(area, at), source)
         .map_err(no_memory)
-}
-
-/// The cells of `piece` from a block that goes to `area`.
-fn part_of(block: &CellBlock, area: Area, piece: Area) -> Result<CellBlock, Refusal> {
-    let mut part = new_block(piece)?;
-    for at in cells_of(piece) {
-        let input = cell_of(block, area, at).and_then(CellInput::from_block);
-        if let Some(cell) = input {
-            let source = cell.source(&mut part).map_err(no_memory)?;
-            set(&mut part, piece, at, source)?;
-        }
-    }
-
-    Ok(part.finish())
 }
 
 fn not_possible(action: EditAction) -> Refusal {

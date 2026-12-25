@@ -4,9 +4,10 @@ use std::iter::repeat;
 
 use sheetwrite_base::{Area, Axis, CellPos};
 
+use crate::block_area::cells_of;
 use crate::edits::apply::Permissions;
 use crate::edits::problems::{refused_by_reason, RefusedCells};
-use crate::edits::target::{cells_of, Target};
+use crate::edits::target::Target;
 use crate::edits::workbook::{LockState, ProtectedWorkbook};
 use crate::formula::{EndFromCell, Formula, ReferenceFromCell};
 use crate::ids::SheetId;

@@ -2,6 +2,7 @@
 
 use sheetwrite_base::Area;
 
+use crate::block_area::area_of_block;
 use crate::cell_block::CellBlock;
 use crate::change::Change;
 use crate::edits::apply::Permissions;
@@ -9,7 +10,7 @@ use crate::edits::closed_cells::refused_cells;
 use crate::edits::open_cells::open_cells;
 use crate::edits::problems::RefusedCells;
 use crate::edits::target::Target;
-use crate::edits::workbook::{area_of_block, CalculatedCells, EditedWorkbook, ProtectedWorkbook};
+use crate::edits::workbook::{CalculatedCells, EditedWorkbook, ProtectedWorkbook};
 use crate::moved_cells::MadeBy;
 use crate::problem::Problem;
 use crate::sheet_area::SheetArea;

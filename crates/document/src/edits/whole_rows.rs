@@ -5,12 +5,13 @@ use sheetwrite_base::a1_notation::write_column_letters;
 use sheetwrite_base::{Area, Axis, CellPos, Lines};
 
 use crate::address::A1Reference;
+use crate::block_area::area_of_block;
 use crate::edits::apply::Permissions;
 use crate::edits::closed_cells::{closed_cells, closed_ranges, lock_references, ClosedBy};
 use crate::edits::problems::refused_by_reason;
 use crate::edits::result::Problems;
 use crate::edits::target::sheet_of;
-use crate::edits::workbook::{area_of_block, EditedSheet, EditedWorkbook, ProtectedWorkbook};
+use crate::edits::workbook::{EditedSheet, EditedWorkbook, ProtectedWorkbook};
 use crate::formula::EndFromCell;
 use crate::object_type::ObjectType;
 use crate::problem::{Problem, ProblemCode, ProblemObject};
