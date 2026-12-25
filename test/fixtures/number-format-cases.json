@@ -2219,8 +2219,8 @@
       "1900 59.99:59.9x",
       "each fraction of a second has its own digits"
     ],
-    [45000, "0\\", "#VALUE!", "a backslash at the end", "#"],
-    [45000, "d\\", "#VALUE!", "", "#"],
+    [45000, "0\\", "#VALUE!", "a backslash at the end, which Excel refuses in cells, too", "45000"],
+    [45000, "d\\", "#VALUE!", "", "15"],
     [45000, "0\\\\", "45000\\", ""]
   ]
 }
