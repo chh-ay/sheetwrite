@@ -197,6 +197,17 @@ impl<T: LineValue> LineRuns<T> {
         Self::from_runs(runs.into_iter().map(to_run).collect::<Option<_>>()?)
     }
 
+    /// One value for all of these lines, in any order.
+    pub(crate) fn alike(all: impl IntoIterator<Item = Lines>, value: T) -> Self {
+        let mut runs = Self::default();
+        let number = runs.values.number_of(value);
+        for lines in all {
+            runs.numbers.set(range(lines), number);
+        }
+
+        runs
+    }
+
     fn from_runs(runs: Vec<Run<T>>) -> Option<Self> {
         let is_valid = runs.iter().all(|run| run.first <= run.last)
             && runs.is_sorted_by(|before, run| before.last < run.first)
@@ -325,6 +336,18 @@ impl<T: LineSettings> LineRuns<T> {
         }
 
         self.numbers.put(all, &after);
+    }
+
+    /// Whether the patches would change nothing.
+    pub(crate) fn has(&self, patches: &LineRuns<T::Patch>) -> bool {
+        let changes_nothing = |number: u32, patch: &T::Patch| {
+            let mut settings = self.values.get(number).cloned().unwrap_or_default();
+            settings.change(patch) == T::Patch::default()
+        };
+        patches.iter().all(|(lines, patch)| {
+            let mut own = self.numbers.runs_in(range(lines));
+            own.all(|(_, number)| changes_nothing(number, patch))
+        })
     }
 
     /// The patches that make these settings from the default ones.

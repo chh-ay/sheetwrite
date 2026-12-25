@@ -72,10 +72,10 @@ impl EditResult {
         } else {
             list.written_cells
         };
-        let status = match (list.is_refused, written_cells.is_empty()) {
+        let status = match (list.is_refused, list.has_changes) {
             (true, _) => EditStatus::Refused,
-            (false, true) => EditStatus::Unchanged,
-            (false, false) => EditStatus::Changed,
+            (false, false) => EditStatus::Unchanged,
+            (false, true) => EditStatus::Changed,
         };
         if problems.len() > LISTED_MAX {
             problems.sort_by_key(|problem| problem.severity != ProblemSeverity::Error);

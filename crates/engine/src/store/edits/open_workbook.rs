@@ -7,9 +7,9 @@ use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::{
     AllowedChange, BlockSize, CalculatedCells, CellBlock, ChangeRefusal, DocumentObject,
     EditableWorkbook, EditedSheet, EditedWorkbook, Formula, FormulaReference, FormulaReferences,
-    LockState, ObjectScope, ObjectType, OnDemandObject, Permissions, ProtectedRange,
-    ProtectedWorkbook, RuleAnswer, RuleValue, SheetArea, SheetId, Style, StyleRuns, TriedCell,
-    TypedCells, UndoList, ValidationRule,
+    FrozenPanes, LockState, ObjectScope, ObjectType, OnDemandObject, Permissions, ProtectedRange,
+    ProtectedWorkbook, RuleAnswer, RuleValue, SettingsChange, SheetArea, SheetId, Style, StyleRuns,
+    TriedCell, TypedCells, UndoList, ValidationRule,
 };
 
 use crate::calc::parse;
@@ -150,6 +150,17 @@ impl EditedWorkbook for OpenWorkbook<'_> {
                 )?,
             })
         })
+    }
+
+    fn frozen_panes(&self, sheet_id: &SheetId) -> FrozenPanes {
+        self.read(|store| {
+            let settings = store.objects.document().settings(sheet_id);
+            settings.map(|own| own.frozen).unwrap_or_default()
+        })
+    }
+
+    fn has_settings(&self, sheet_id: &SheetId, change: &SettingsChange) -> bool {
+        self.read(|store| store.objects.document().has_settings(sheet_id, change))
     }
 
     fn validation_rules(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ValidationRule> {

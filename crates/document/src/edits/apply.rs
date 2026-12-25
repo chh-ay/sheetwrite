@@ -94,7 +94,7 @@ pub fn apply_edits(
     }
 
     let mut local_revision = revision_before;
-    let has_changes = !list.is_refused && !list.written_cells.is_empty();
+    let has_changes = !list.is_refused && list.has_changes;
     if has_changes {
         // A user who lacks a permission couldn't undo what it was given for.
         let undo_list = if options.permissions.as_slice().is_empty() {

@@ -149,6 +149,15 @@ impl Document {
     }
 
     /// `None` for a sheet with the default settings.
+    /// Whether the change would leave the settings of the sheet as they are.
+    #[must_use]
+    pub fn has_settings(&self, sheet_id: &SheetId, change: &SettingsChange) -> bool {
+        self.settings(sheet_id).map_or_else(
+            || SheetSettings::default().has(change),
+            |settings| settings.has(change),
+        )
+    }
+
     #[must_use]
     pub fn settings(&self, sheet_id: &SheetId) -> Option<&SheetSettings> {
         let place = self.place_of_settings(sheet_id).ok()?;

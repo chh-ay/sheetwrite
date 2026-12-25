@@ -20,10 +20,12 @@ use crate::edits::workbook::{
 };
 use crate::formula::a1_text::A1Text;
 use crate::formula::{EndFromCell, Formula, FormulaReferences};
+use crate::frozen_panes::FrozenPanes;
 use crate::ids::{ObjectId, SheetId};
 use crate::protected_range::ProtectedRange;
 use crate::record::from_json;
 use crate::sheet_area::SheetArea;
+use crate::sheet_settings::SettingsChange;
 use crate::style::Style;
 use crate::style_runs::StyleRuns;
 use crate::validation_rule::ValidationRule;
@@ -418,6 +420,14 @@ impl EditedWorkbook for Model {
         })
     }
 
+    fn frozen_panes(&self, _sheet_id: &SheetId) -> FrozenPanes {
+        FrozenPanes::default()
+    }
+
+    fn has_settings(&self, _sheet_id: &SheetId, _change: &SettingsChange) -> bool {
+        false
+    }
+
     fn validation_rules(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ValidationRule> {
         let is_here = sheet_id.as_str() == "s1";
         let mut rules = self.rules.clone();
@@ -620,6 +630,14 @@ impl EditedWorkbook for ModelInSteps<'_> {
 
     fn sheet(&self, typed_name: &str) -> Option<EditedSheet> {
         self.model.sheet(typed_name)
+    }
+
+    fn frozen_panes(&self, _sheet_id: &SheetId) -> FrozenPanes {
+        FrozenPanes::default()
+    }
+
+    fn has_settings(&self, _sheet_id: &SheetId, _change: &SettingsChange) -> bool {
+        false
     }
 
     fn validation_rules(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ValidationRule> {

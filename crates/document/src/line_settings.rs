@@ -10,6 +10,17 @@ decimal_number! {
 }
 
 decimal_number! {
+    /// As a screen of 96 dots per inch shows it: four pixels are three points.
+    HeightInPixels, 0.0..=546.0
+}
+
+impl From<HeightInPixels> for HeightInPoints {
+    fn from(height: HeightInPixels) -> Self {
+        Self(height.get() * 0.75)
+    }
+}
+
+decimal_number! {
     /// In digits of the workbook's default font, with the space beside the text,
     /// as a file has it. Excel shows a width without that space.
     WidthInDigits, 0.0..=256.0

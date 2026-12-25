@@ -4,14 +4,17 @@ use sheetwrite_base::{Area, CellPos};
 
 use crate::cell_block::CellBlock;
 use crate::change::Change;
+use crate::document::DocumentChanges;
 use crate::edits::apply::Permissions;
 use crate::edits::closed_cells::refused_cells;
 use crate::edits::open_cells::open_cells;
+use crate::edits::plan::area_of_sheet;
 use crate::edits::problems::RefusedCells;
 use crate::edits::target::Target;
-use crate::edits::workbook::{area_of_block, ProtectedWorkbook};
+use crate::edits::workbook::{area_of_block, EditedSheet, ProtectedWorkbook};
 use crate::problem::Problem;
 use crate::sheet_area::SheetArea;
+use crate::sheet_settings::SettingsChange;
 use crate::style_runs::StyleRuns;
 
 /// Whoever makes changes takes nothing else, so no edit can forget to ask the locks.
@@ -23,6 +26,33 @@ impl AllowedChange {
     #[must_use]
     pub const fn confirmed(change: Change) -> Self {
         Self(change)
+    }
+
+    /// Locks protect what is in cells and how it looks. Heights, widths, hidden and
+    /// frozen lines change neither, so with one locked cell they can still change.
+    ///
+    /// # Errors
+    ///
+    /// The reasons, when the change restyles a line with a locked cell.
+    pub(super) fn settings(
+        sheet: &EditedSheet,
+        change: SettingsChange,
+        workbook: &dyn ProtectedWorkbook,
+        given: &Permissions,
+    ) -> Result<Self, Vec<Problem>> {
+        let restyled = change.restyled_lines().into_iter();
+        let problems: Vec<Problem> = restyled
+            .filter_map(|lines| Some(area_of_sheet(sheet.size)?.with_lines(lines)))
+            .flat_map(|area| JudgedCells::ask(&Target { sheet, area }, workbook, given).1)
+            .collect();
+        if !problems.is_empty() {
+            return Err(problems);
+        }
+
+        Ok(Self(Change::Document(DocumentChanges {
+            settings: vec![(sheet.sheet_id.clone(), change)],
+            ..DocumentChanges::default()
+        })))
     }
 
     #[must_use]

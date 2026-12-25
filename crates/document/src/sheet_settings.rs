@@ -1,4 +1,4 @@
-use sheetwrite_base::{Axis, Cut, LineShift, Shift};
+use sheetwrite_base::{Axis, Cut, LineShift, Lines, Shift};
 
 use crate::frozen_panes::FrozenPanes;
 use crate::line_runs::LineRuns;
@@ -55,6 +55,24 @@ pub enum SettingsChange {
 }
 
 impl SettingsChange {
+    /// The lines whose cells look or read otherwise after the change.
+    pub(crate) fn restyled_lines(&self) -> Vec<Lines> {
+        match self {
+            Self::Columns(patches) => patches
+                .iter()
+                .filter(|(_, patch)| patch.format.is_some() || patch.number_locale.is_some())
+                .map(|(lines, _)| lines)
+                .collect(),
+            Self::Rows(_)
+            | Self::LineDefaults(_)
+            | Self::View(_)
+            | Self::Frozen(_)
+            | Self::Filter(_)
+            | Self::PageSetup(_)
+            | Self::Protection(_) => Vec::new(),
+        }
+    }
+
     /// The change for the same rows and columns after somebody else's edit of lines
     /// on its sheet; `None` when they are gone. The second value says whether a part
     /// of it is gone with its lines.
@@ -122,6 +140,22 @@ impl SheetSettings {
             SettingsChange::Protection(protection) => {
                 replace_if_new(&mut self.protection, protection.map(|boxed| *boxed))
                     .map(|before| SettingsChange::Protection(before.map(Box::new)))
+            }
+        }
+    }
+
+    /// Whether the change would change nothing.
+    pub(crate) fn has(&self, change: &SettingsChange) -> bool {
+        match change {
+            SettingsChange::Rows(patches) => self.rows.has(patches),
+            SettingsChange::Columns(patches) => self.columns.has(patches),
+            SettingsChange::LineDefaults(defaults) => self.line_defaults == *defaults,
+            SettingsChange::View(view) => self.view == *view,
+            SettingsChange::Frozen(frozen) => self.frozen == *frozen,
+            SettingsChange::Filter(filter) => self.filter == *filter,
+            SettingsChange::PageSetup(setup) => self.page_setup == **setup,
+            SettingsChange::Protection(protection) => {
+                self.protection.as_ref() == protection.as_deref()
             }
         }
     }

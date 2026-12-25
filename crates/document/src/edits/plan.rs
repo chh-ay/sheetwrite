@@ -33,6 +33,8 @@ const FORMULA_BYTES_MAX: usize = if cfg!(test) { 1024 } else { 256 * 1024 * 1024
 pub(super) struct PlannedList {
     /// Those that the workbook hasn't made yet.
     pub(super) changes: Vec<AllowedChange>,
+    /// Whether the workbook was given any. Settings change without a written cell.
+    pub(super) has_changes: bool,
     pub(super) written_cells: Vec<A1Reference>,
     pub(super) problems: Vec<Problem>,
     pub(super) is_refused: bool,
@@ -44,6 +46,7 @@ pub(super) struct PlannedList {
 impl PlannedList {
     /// The changes so far, to make them before the next edit is planned.
     pub(super) fn take_changes(&mut self) -> Vec<AllowedChange> {
+        self.has_changes |= !self.changes.is_empty();
         std::mem::take(&mut self.changes)
     }
 
@@ -80,7 +83,7 @@ impl Planner<'_> {
         rules
     }
 
-    fn report(&mut self, problem: Problem) {
+    pub(super) fn report(&mut self, problem: Problem) {
         let of_edit = problem.in_edit(self.list.edit_index);
         self.list.problems.push(of_edit);
     }
@@ -106,6 +109,11 @@ impl Planner<'_> {
                 }
                 Ok(())
             }
+            Edit::SetRowLayout { target, patch } => self.add_row_layout(&target, patch),
+            Edit::UpdateSheetSettings {
+                sheet_name,
+                settings,
+            } => self.add_sheet_settings(&sheet_name, settings),
             Edit::NotSupported(action) => Err(not_possible(action)),
         }
     }
@@ -166,7 +174,7 @@ impl Planner<'_> {
         Ok(())
     }
 
-    fn report_unchanged(&mut self, address: &A1Reference, is_all_there: bool) {
+    pub(super) fn report_unchanged(&mut self, address: &A1Reference, is_all_there: bool) {
         if is_all_there {
             let message = format!("{address} already holds this.");
             self.report(Problem::new(ProblemCode::NoChange, message).at(address.clone()));
@@ -538,7 +546,7 @@ impl Planner<'_> {
     }
 
     /// For cells that stay as they are. What is left out doesn't stop the rest.
-    fn refuse(&mut self, problems: Vec<Problem>) {
+    pub(super) fn refuse(&mut self, problems: Vec<Problem>) {
         let is_skipping = self.options.on_refused_cell == OnRefusedCell::Skip;
         self.list.is_refused |= !problems.is_empty() && !is_skipping;
 
@@ -668,7 +676,7 @@ fn size_of(area: Area) -> BlockSize {
     }
 }
 
-fn area_of_sheet(size: BlockSize) -> Option<Area> {
+pub(super) fn area_of_sheet(size: BlockSize) -> Option<Area> {
     let first = CellPos {
         row: Row::new(0)?,
         col: Col::new(0)?,

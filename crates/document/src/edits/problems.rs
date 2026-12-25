@@ -158,7 +158,7 @@ pub(super) fn change_problem(refusal: ChangeRefusal) -> Problem {
         }
         ChangeRefusal::Document(_) | ChangeRefusal::NotMadeHere => Problem::new(
             ProblemCode::EditNotSupported,
-            "The workbook can't move cells or change objects here yet.",
+            "The workbook can't move cells or change objects and settings here yet.",
         ),
     }
 }
