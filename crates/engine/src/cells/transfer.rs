@@ -77,7 +77,6 @@ impl CellStorage {
             dense_calculated_cells += usize::from(calculated);
         }
 
-        values_changed();
         Ok(Self {
             n_cols,
             row_count,
@@ -87,6 +86,7 @@ impl CellStorage {
             paged,
             dense_calculated_cells,
             replaced_results: None,
+            changed_at: Cell::new(values_changed()),
         })
     }
 }

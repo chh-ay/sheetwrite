@@ -8,6 +8,7 @@ use crate::types::{
     CellKey, FormulaError, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER,
     KIND_STRING, NO_STRING,
 };
+use std::cell::Cell;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use dense_or_pages::local_chunk_rows;
@@ -314,6 +315,8 @@ pub(crate) struct CellStorage {
     dense_calculated_cells: usize,
     /// `None` unless an edit may be taken back.
     replaced_results: Option<Box<replaced_results::ReplacedResults>>,
+    /// See [`Self::changed_at`].
+    changed_at: Cell<u64>,
 }
 
 /// The value revision: it changes with every call that can change a value
@@ -333,8 +336,8 @@ pub(crate) fn values_revision() -> u64 {
 
 /// Takes a new value revision: a call that can change a value starts with it.
 #[inline]
-pub(crate) fn values_changed() {
-    VALUES_REVISION.fetch_add(1, Ordering::Relaxed);
+pub(crate) fn values_changed() -> u64 {
+    VALUES_REVISION.fetch_add(1, Ordering::Relaxed) + 1
 }
 
 impl CellStorage {
@@ -394,7 +397,6 @@ impl CellStorage {
     pub(crate) fn try_new(n_cols: usize, row_count: usize) -> Result<Self, String> {
         let (kind, payload, style) = try_dense_buffers(n_cols, row_count)?;
 
-        values_changed();
         Ok(Self {
             n_cols,
             row_count,
@@ -404,12 +406,12 @@ impl CellStorage {
             paged: None,
             dense_calculated_cells: 0,
             replaced_results: None,
+            changed_at: Cell::new(values_changed()),
         })
     }
 
     /// A dense sheet with no rows or columns; it allocates nothing.
     pub(crate) fn empty() -> Self {
-        values_changed();
         Self {
             n_cols: 0,
             row_count: 0,
@@ -419,13 +421,13 @@ impl CellStorage {
             paged: None,
             dense_calculated_cells: 0,
             replaced_results: None,
+            changed_at: Cell::new(values_changed()),
         }
     }
 
     /// A sheet whose cells live in local pages: no datasource, every cell
     /// loaded. The store checks its workbook's local-cell limit first.
     pub(crate) fn try_new_local(n_cols: usize, row_count: usize) -> Result<Self, String> {
-        values_changed();
         Ok(Self {
             n_cols,
             row_count,
@@ -435,6 +437,7 @@ impl CellStorage {
             paged: Some(Box::new(PagedStorage::new_local(local_chunk_rows(n_cols))?)),
             dense_calculated_cells: 0,
             replaced_results: None,
+            changed_at: Cell::new(values_changed()),
         })
     }
 
@@ -451,7 +454,6 @@ impl CellStorage {
     }
 
     pub(crate) fn new_paged(shape: PagedShape) -> Result<Self, String> {
-        values_changed();
         Ok(Self {
             n_cols: shape.n_cols,
             row_count: shape.row_count,
@@ -465,6 +467,7 @@ impl CellStorage {
             )?)),
             dense_calculated_cells: 0,
             replaced_results: None,
+            changed_at: Cell::new(values_changed()),
         })
     }
 
@@ -1172,7 +1175,13 @@ impl CellStorage {
 
     #[inline]
     fn changed(&self) {
-        values_changed();
+        self.changed_at.set(values_changed());
+    }
+
+    /// The value revision that the last change of these cells took, of their styles too. Another
+    /// sheet's changes leave it alone.
+    pub(crate) const fn changed_at(&self) -> u64 {
+        self.changed_at.get()
     }
 
     pub(crate) fn remove_calculated(&mut self, index: usize) {

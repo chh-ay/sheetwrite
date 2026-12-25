@@ -133,6 +133,17 @@ impl<'a> ModelRows<'a> {
         columns
     }
 
+    /// While this stays the same and so does the model, [`Self::date_columns`] gives the same.
+    pub(crate) fn keys_changed_at(&self) -> u64 {
+        let keys = self.relationships().map(|each| &each.primary_key);
+        let sheets = keys.filter_map(|key| match self.key_column(key) {
+            Ok(KeyColumn::Cells { sheet, .. }) => Some(sheet),
+            Ok(KeyColumn::Stored { .. }) | Err(_) => None,
+        });
+        let changes = sheets.map(|sheet| self.sheets[sheet].cells.changed_at());
+        changes.max().unwrap_or(0)
+    }
+
     fn model_objects(&self, object_type: ObjectType) -> impl Iterator<Item = &'a OnDemandObject> {
         self.objects
             .iter(&ObjectScope::Workbook, object_type)

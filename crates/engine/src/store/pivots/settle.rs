@@ -5,7 +5,7 @@ use std::rc::Rc;
 use super::shown::note_pivot;
 use super::source::SourceRect;
 use super::{Pivot, PivotRegistry};
-use crate::families::AwaitedModules;
+use crate::families::{is_resident, AwaitedModules, Module};
 use crate::sheet_handle::SheetHandle;
 use crate::spill::SpillRange;
 use crate::store::CellStore;
@@ -57,14 +57,7 @@ impl CellStore {
     /// Works round by round, until nothing changes. Pending changes wait, recorded, while the pivot
     /// family is not resident.
     pub(crate) fn settle_pivots(&mut self) {
-        let Some(mut registry) = self.pivots.take() else {
-            return;
-        };
-        self.find_pivots_out_of_date(&mut registry);
-        let is_idle = registry.is_idle();
-        self.pivots = Some(registry);
-
-        if !is_idle && crate::families::is_resident(crate::families::Module::Pivot) {
+        if self.pivots.is_some() && is_resident(Module::Pivot) {
             self.settle_pivots_family();
         }
     }
@@ -72,6 +65,7 @@ impl CellStore {
     /// The `_family` suffix keeps wasm-opt from inlining it back.
     #[inline(never)]
     fn settle_pivots_family(&mut self) {
+        self.find_pivots_out_of_date();
         for _ in 0..MAX_SETTLE_ROUNDS {
             let mut changed = self.update_pivots();
             if changed.is_empty() {

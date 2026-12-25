@@ -78,6 +78,7 @@
       "data_model::",
       "store::relationships::",
       "store::model_source::",
+      "store::model_rows::",
       "store::stored_tables::"
     ],
     "entries": [
@@ -86,7 +87,6 @@
     ],
     "requires": ["lambda"],
     "copies": [
-      "^eval::literal_cell_value$",
       "^eval::value::compare_sorted$",
       "^<eval::analysis::groupby::grouping::KeyPart as core::hash::Hash>::hash::<"
     ]
