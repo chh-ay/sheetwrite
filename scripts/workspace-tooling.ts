@@ -3,20 +3,24 @@ import { resolve } from "node:path";
 
 import { runEngineReleaseBuild } from "./engine-release-build.js";
 
-export const BUN_VERSION = "1.5.0";
-export const RUST_VERSION = "1.101.0";
-export const NODE_VERSION = "26.15.1";
-export const NPM_VERSION = "12.2.3";
 export const WASM_TARGET = "wasm32-unknown-unknown";
-export const WASM_PACK_VERSION = "0.15.2";
-export const MBX_VERSION = "2.1.0";
-/**
- * The binaryen release whose wasm-opt optimizes the engines: the wasm-opt cache runs it
- * instead of the one wasm-pack would download. `install-tools.ts` pins its digests.
- */
-export const BINARYEN_VERSION = "version_134.a";
-export const CARGO_AUDIT_VERSION = "0.23.0";
-export const CARGO_LLVM_COV_VERSION = "0.9.4";
+
+const pins_of = (file: string): unknown =>
+  Bun.TOML.parse(readFileSync(resolve(import.meta.dir, "..", file), "utf8"));
+const { tools } = pins_of("mise.toml") as { tools: { [tool: string]: string } };
+const { toolchain } = pins_of("rust-toolchain.toml") as { toolchain: { channel: string } };
+
+/** The versions that a release is built with, by their names in its manifest. */
+export const RELEASE_TOOLCHAIN = {
+  bun: tools.bun ?? "",
+  node: tools.node ?? "",
+  npm: tools.npm ?? "",
+  rust: toolchain.channel,
+  wasmTarget: WASM_TARGET,
+  wasmPack: tools["github:wasm-bindgen/wasm-pack"] ?? "",
+  cargoAudit: tools["cargo-audit"] ?? "",
+  cargoLlvmCov: tools["github:taiki-e/cargo-llvm-cov"] ?? "",
+};
 
 /** Dependency order of the published packages: build, typecheck and publish all follow it. */
 export const PUBLISHABLE_PACKAGE_ORDER = [
