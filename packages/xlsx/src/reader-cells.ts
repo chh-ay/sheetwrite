@@ -4,17 +4,17 @@ import type {
   SnapshotCell,
   Style,
   WorkbookSnapshot,
+  XlsxWorkbookWarning,
 } from "@sheetwrite/core";
 import {
   cellA1,
   DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
   shownFormat,
   type SnapshotCells,
-  type XlsxCellProblem,
   XlsxCells,
+  type XlsxProblem,
   XlsxResourceError,
 } from "@sheetwrite/core/codec";
-import { formulaCallsExternalData } from "@sheetwrite/core/external-links";
 
 import { canonicalJson } from "./canonical-json.js";
 import type { CellRect } from "./cell-reference.js";
@@ -24,16 +24,6 @@ import type { ParsedStyles } from "./styles.js";
 
 /** More filled cells than this don't fit into a workbook. */
 const FILLED_CELLS_MAX = DEFAULT_SNAPSHOT_RESOURCE_LIMITS.maxFilledCells;
-/** The engine gives all sheets of a file together this many blank cells for spills. */
-const SPILL_CELLS_MAX = 2_000_000;
-
-/** The number of a link that the engine didn't read, as a file writes it: `[1]`. */
-const READS_LINK = /\[\d+\]/;
-
-function reads_outside(formula: string): boolean {
-  return READS_LINK.test(formula) || formulaCallsExternalData(formula);
-}
-
 /** Reads the cells of the file. The caller has to `dispose` them, or give them to a store. */
 export async function readCells(
   data: Blob | ArrayBuffer | Uint8Array,
@@ -78,7 +68,9 @@ function cells_failure(error: unknown, context: XlsxCodecContext): unknown {
     return new XlsxResourceError("maxXmlDepth", limit, limit + 1, context.operation);
   }
 
-  return error.message.startsWith("file ") ? file_failure(error.message.slice(5)) : error;
+  if (!error.message.startsWith("file ")) return error;
+  const { message } = JSON.parse(error.message.slice(5)) as XlsxProblem;
+  return file_failure(message);
 }
 
 function file_failure(reason: string): unknown {
@@ -112,44 +104,76 @@ export function valueCells(
   });
 }
 
-const PROBLEM_WARNINGS: Partial<
-  Record<
-    XlsxCellProblem["kind"],
-    readonly [code: "rich-text" | "unsupported-feature" | "unsupported-cell-value", message: string]
-  >
-> = {
-  richText: ["rich-text", "Rich text formatting was flattened"],
-  phoneticText: ["rich-text", "Phonetic guide text was omitted from the displayed text"],
-  dateText: ["unsupported-cell-value", "Date text that is no date was kept as text"],
-  unknownError: ["unsupported-cell-value", "Unknown Excel error was read as #VALUE!"],
-  dataTable: [
-    "unsupported-feature",
-    "Excel data table was kept as the values it saved, which do not recalculate",
-  ],
-  overlappingArray: [
-    "unsupported-feature",
-    "Dynamic array overlaps another spill; the values saved in its cells were kept",
-  ],
-};
+/**
+ * The codec's own code for each problem of the engine. A problem that isn't here is an
+ * `unsupported-feature`, so that nothing new is lost in silence. `null` isn't reported.
+ */
+// Really wanted: the engine's problems as they are, with their own codes.
+const SLOP_PROBLEM_WARNINGS: Readonly<Partial<Record<string, XlsxWorkbookWarning["code"] | null>>> =
+  {
+    "rich-text": "rich-text",
+    "phonetic-text": "rich-text",
+    "date-text": "unsupported-cell-value",
+    "unknown-error-value": "unsupported-cell-value",
+    "simplified-format": "format-loss",
+    "data-table": "unsupported-feature",
+    "overlapping-array": "unsupported-feature",
+    "spill-needs-room": "unsupported-feature",
+    "formula-not-loaded": "formula-loss",
+    "outside-formula-not-loaded": "external-formula",
+    "refused-formula": "formula-loss",
+    "live-data-formula": "external-formula",
+    "getting-data": "unsupported-feature",
+    // The text is the same, and nobody can do anything about it.
+    apostrophe: null,
+    // TypeScript reads all of these itself and reports what it can't keep.
+    "unknown-format": null,
+    "macro-name": null,
+    "program-link": null,
+    "unknown-total": null,
+    "name-not-loaded": null,
+    "table-not-loaded": null,
+    "linked-workbook-not-loaded": null,
+    "linked-values-not-loaded": null,
+    "content-not-read": null,
+    "calculation-content-not-read": null,
+    "hidden-rows-not-read": null,
+    "pivot-table-not-read": null,
+    "excel-name-not-read": null,
+    "sheet-protection-not-read": null,
+    "edit-rules-not-read": null,
+  };
 
-/** Reports what the engine read but could not keep. The TypeScript readers report the rest. */
+/** Reports what the engine lost. The TypeScript readers and writers report the rest. */
+export function warnProblems(
+  problems: readonly XlsxProblem[],
+  place: Pick<XlsxWorkbookWarning, "sheet" | "part">,
+  context: XlsxCodecContext,
+): void {
+  for (const { code: found, message, location } of problems) {
+    const code = SLOP_PROBLEM_WARNINGS[found];
+    if (code === null) continue;
+    emitWarning(context, {
+      code: code ?? "unsupported-feature",
+      message,
+      ...place,
+      // A sheet's name can have a `!` too, but a cell can't.
+      ...(location === undefined ? {} : { cell: location.slice(location.lastIndexOf("!") + 1) }),
+    });
+  }
+}
+
+/** Reports what the engine read but could not keep. */
 export function warnCellProblems(
   cells: XlsxCells,
   sheet_names: readonly string[],
   context: XlsxCodecContext,
 ): void {
-  for (const { kind, sheet, cell } of cells.problems()) {
-    const warning = PROBLEM_WARNINGS[kind];
-    if (warning === undefined) continue;
-    const [code, message] = warning;
-    const name = sheet === undefined ? undefined : sheet_names[sheet];
-    emitWarning(context, {
-      code,
-      message,
-      // Only the texts that all sheets share belong to no sheet.
-      ...(name === undefined ? { part: "xl/sharedStrings.xml" } : { sheet: name }),
-      ...(cell === undefined ? {} : { cell: cellA1(cell.row, cell.col) }),
-    });
+  const [of_workbook = [], ...of_sheets] = cells.problems();
+  // Only the texts that all sheets share belong to no sheet.
+  warnProblems(of_workbook, { part: "xl/sharedStrings.xml" }, context);
+  for (const [index, problems] of of_sheets.entries()) {
+    warnProblems(problems, { sheet: sheet_names[index] }, context);
   }
 }
 
@@ -189,22 +213,11 @@ export function cellsForSnapshot(
     cells,
     sheets: targets,
     styles: Array.from({ length: cells.formatCount() }, (_, format) => styles.formatAt(format)),
-    onProblem: ({ kind, name, cell, formula }) => {
-      if (kind === "spillRoom") {
-        emitWarning(context, {
-          code: "unsupported-feature",
-          message: `The result of a formula needs more than ${SPILL_CELLS_MAX} new cells and shows #SPILL!`,
-          sheet: name,
-        });
+    onProblems: (problems) => {
+      for (const [index, sheet] of sheets.entries()) {
+        const found = problems[sheet_order[index] ?? -1] ?? [];
+        warnProblems(found, { sheet: sheet.name }, context);
       }
-
-      if (kind !== "formula") return;
-      emitWarning(context, {
-        code: reads_outside(formula) ? "external-formula" : "formula-loss",
-        message: `Formula ${formula} can't be calculated here; the cell keeps its saved value, or the formula if the file has no value`,
-        sheet: name,
-        cell,
-      });
     },
   };
 }

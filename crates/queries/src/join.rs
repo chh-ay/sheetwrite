@@ -1,10 +1,12 @@
 //! Sort-merge joins enumerate key runs twice so expansion is bounded before output.
 
+use sheetwrite_document::{QueryJoinKey, QueryJoinKeys, QueryJoinKind};
+
 use crate::budget::OutputBudget;
 use crate::buffers::{at, at_mut, flat_index, row_index};
 use crate::column::{validate_names, Batch, Column, Value};
 use crate::keys::{compare_keys, sorted_rows};
-use crate::plan::{Diagnostic, JoinKind, Limits};
+use crate::limits::{Diagnostic, Limits};
 use std::{cmp::Ordering, ops::Range};
 
 struct Merge<'a> {
@@ -17,22 +19,22 @@ struct Merge<'a> {
 }
 
 impl<'a> Merge<'a> {
-    fn new(
-        left: &'a Batch,
-        right: &'a Batch,
-        keys: &[(String, String)],
-    ) -> Result<Self, Diagnostic> {
+    fn new(left: &'a Batch, right: &'a Batch, keys: &[QueryJoinKey]) -> Result<Self, Diagnostic> {
         if keys.is_empty() {
             return Err(Diagnostic::new("join-keys"));
         }
 
         let left_keys = keys
             .iter()
-            .map(|pair| left.column_index(&pair.0).and_then(flat_index))
+            .map(|key| left.column_index(&key.left_column_id).and_then(flat_index))
             .collect::<Result<Vec<_>, _>>()?;
         let right_keys = keys
             .iter()
-            .map(|pair| right.column_index(&pair.1).and_then(flat_index))
+            .map(|key| {
+                right
+                    .column_index(&key.right_column_id)
+                    .and_then(flat_index)
+            })
             .collect::<Result<Vec<_>, _>>()?;
 
         for (left_key, right_key) in left_keys.iter().zip(&right_keys) {
@@ -111,7 +113,7 @@ impl<'a> JoinOutput<'a> {
     fn new(
         left: &'a Batch,
         right: &'a Batch,
-        kind: JoinKind,
+        kind: QueryJoinKind,
         limits: &Limits,
     ) -> Result<Self, Diagnostic> {
         let include_left = kind.keeps_left();
@@ -234,24 +236,25 @@ fn run_count(
     left: usize,
     right: usize,
     matched: bool,
-    kind: JoinKind,
+    kind: QueryJoinKind,
 ) -> Result<usize, Diagnostic> {
     if matched {
         return match kind {
-            JoinKind::LeftSemi => Ok(left),
-            JoinKind::RightSemi => Ok(right),
-            JoinKind::LeftAnti | JoinKind::RightAnti => Ok(0),
-            JoinKind::Inner | JoinKind::Left | JoinKind::Right | JoinKind::Full => {
-                left.checked_mul(right).ok_or_else(Diagnostic::limit)
-            }
+            QueryJoinKind::LeftSemi => Ok(left),
+            QueryJoinKind::RightSemi => Ok(right),
+            QueryJoinKind::LeftAnti | QueryJoinKind::RightAnti => Ok(0),
+            QueryJoinKind::Inner
+            | QueryJoinKind::Left
+            | QueryJoinKind::Right
+            | QueryJoinKind::Full => left.checked_mul(right).ok_or_else(Diagnostic::limit),
         };
     }
 
     Ok(match kind {
-        JoinKind::Left | JoinKind::LeftAnti => left,
-        JoinKind::Right | JoinKind::RightAnti => right,
-        JoinKind::Full => left + right,
-        JoinKind::Inner | JoinKind::LeftSemi | JoinKind::RightSemi => 0,
+        QueryJoinKind::Left | QueryJoinKind::LeftAnti => left,
+        QueryJoinKind::Right | QueryJoinKind::RightAnti => right,
+        QueryJoinKind::Full => left + right,
+        QueryJoinKind::Inner | QueryJoinKind::LeftSemi | QueryJoinKind::RightSemi => 0,
     })
 }
 
@@ -259,14 +262,14 @@ fn run_count(
 pub(crate) fn join(
     left: &Batch,
     right: &Batch,
-    keys: &[(String, String)],
-    kind: JoinKind,
+    keys: &QueryJoinKeys,
+    kind: QueryJoinKind,
     limits: &Limits,
 ) -> Result<Batch, Diagnostic> {
     // Table.Join uses key equality. M defines null = null as true, unlike SQL.
     // https://learn.microsoft.com/powerquery-m/table-join
     // https://learn.microsoft.com/powerquery-m/m-spec-operators#equality-operators
-    let merge = Merge::new(left, right, keys)?;
+    let merge = Merge::new(left, right, keys.as_slice())?;
     let mut output = JoinOutput::new(left, right, kind, limits)?;
     let mut rows = 0usize;
 

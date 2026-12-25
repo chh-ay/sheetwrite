@@ -2,12 +2,12 @@ use std::fmt::Write;
 use std::io::Cursor;
 
 use sheetwrite_base::{Axis, CellPos, Lines};
-use sheetwrite_document::{BlockCell, CellOffset};
+use sheetwrite_document::{AffectedFormulas, BlockCell, CellOffset, Problem, ProblemCode};
 
 use crate::{
     ColumnSettings, ColumnWidth, DateSystem, Error, ErrorKind, FileFormula, FormulaKind,
-    FormulaText, Limits, PackageFault, PackageWriter, ProblemKind, Result, RowHeight, RowSettings,
-    SheetFault, Skipped, SkippedEffect, Target, Visibility, WorkbookReader,
+    FormulaText, Limits, PackageFault, PackageWriter, Result, RowHeight, RowSettings, SheetFault,
+    Target, Visibility, WorkbookReader,
 };
 
 const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -84,7 +84,22 @@ pub(crate) fn write_styled_workbook(
 pub(crate) const ONE_SHEET: &str =
     "<sheets><sheet name=\"A\" sheetId=\"1\" r:id=\"rId1\"/></sheets>";
 
-pub(crate) type ReadCells = (Vec<String>, Vec<ProblemKind>);
+pub(crate) type ReadCells = (Vec<String>, Vec<ProblemCode>);
+
+/// Without those about content that isn't read.
+pub(crate) fn kept_differently<'a>(
+    problems: impl IntoIterator<Item = &'a Problem>,
+) -> Vec<ProblemCode> {
+    let codes = problems.into_iter().map(|problem| problem.code);
+    codes
+        .filter(|code| {
+            !matches!(
+                code,
+                ProblemCode::ContentNotRead | ProblemCode::CalculationContentNotRead
+            )
+        })
+        .collect()
+}
 
 fn read_cells(file: &[u8]) -> Result<ReadCells> {
     let mut workbook = WorkbookReader::open(Cursor::new(file), &Limits::default())?;
@@ -120,7 +135,7 @@ fn read_cells(file: &[u8]) -> Result<ReadCells> {
         .into_iter()
         .map(|((row, column), cell)| format!("{row},{column} {cell}"))
         .collect();
-    let problems = sheet.problems().iter().map(|found| found.kind).collect();
+    let problems = kept_differently(sheet.problems());
     Ok((spelled, problems))
 }
 
@@ -179,7 +194,7 @@ fn reads_every_kind_of_value() {
         ]
     );
 
-    assert_eq!(problems, [ProblemKind::UnknownError]);
+    assert_eq!(problems, [ProblemCode::UnknownErrorValue]);
 }
 
 /// The texts are the ones Excel wrote for these numbers.
@@ -215,7 +230,7 @@ fn reads_the_dates_of_a_strict_file() {
         assert_eq!(cells, [format!("0,0 0 {number}")], "{written}");
         let is_text = number.starts_with('"');
         assert_eq!(
-            problems.contains(&ProblemKind::DateText),
+            problems.contains(&ProblemCode::DateText),
             is_text,
             "{written}"
         );
@@ -250,7 +265,7 @@ fn leaves_out_the_values_that_formulas_fill_in() {
         ]
     );
 
-    assert_eq!(problems, [ProblemKind::DataTable]);
+    assert_eq!(problems, [ProblemCode::DataTable]);
 }
 
 /// Excel opens such a file. The second formula can't spill there, so its cells keep their values.
@@ -274,7 +289,7 @@ fn the_first_of_two_overlapping_areas_wins() {
             "2,2 0 5",
         ]
     );
-    assert_eq!(problems, [ProblemKind::OverlappingArray]);
+    assert_eq!(problems, [ProblemCode::OverlappingArray]);
 }
 
 #[test]
@@ -482,27 +497,27 @@ fn says_what_it_skipped_and_what_that_can_change() {
          <novelty><tableParts/></novelty><tableParts count=\"0\"/>";
     let file = write_workbook(&workbook_xml, "", sheet_xml);
     let mut workbook = WorkbookReader::open(Cursor::new(file), &Limits::default()).unwrap();
-    let spell = |skipped: &[Skipped]| -> Vec<String> {
-        let line = |content: &Skipped| {
-            let mark = match content.effect {
-                SkippedEffect::NoFormula => "",
-                SkippedEffect::FormulasWith(_) => "?",
-                SkippedEffect::AnyFormula => "!",
+    let spell = |skipped: &[Problem]| -> Vec<String> {
+        let line = |content: &Problem| {
+            let mark = match content.code.affected_formulas() {
+                AffectedFormulas::None => "",
+                AffectedFormulas::Calling(_) => "?",
+                AffectedFormulas::Any => "!",
             };
-            format!("{}{mark} {}", content.name, content.count)
+            format!("{}{mark} {}", content.message, content.count.unwrap_or(1))
         };
         skipped.iter().map(line).collect()
     };
 
     assert_eq!(
-        spell(workbook.skipped()),
+        spell(&workbook.problems().cloned().collect::<Vec<_>>()),
         [
-            "the 1904 date system! 1",
-            "iterative calculation! 1",
-            "calculation with displayed precision! 1",
-            "the unknown workbook element <novelty>! 1",
-            "the unknown extension new! 1",
-            "charts 1",
+            "The 1904 date system can't be read here.! 1",
+            "Iterative calculation can't be read here.! 1",
+            "Calculation with displayed precision can't be read here.! 1",
+            "The unknown workbook element <novelty> can't be read here.! 1",
+            "The unknown extension new can't be read here.! 1",
+            "Charts can't be read here. 1",
         ]
     );
 
@@ -515,14 +530,14 @@ fn says_what_it_skipped_and_what_that_can_change() {
         .collect();
     assert_eq!(hidden_rows, [(0, 0), (2, 2), (3, 3)]);
     assert_eq!(
-        spell(sheet.skipped()),
+        spell(sheet.problems()),
         [
-            "pictures and data types in cells! 1",
-            "the unknown cell element <odd>! 1",
-            "the unknown row element <even>! 1",
-            "the unknown sheet element <AlternateContent>! 1",
-            "merged cells 2",
-            "the unknown sheet element <novelty>! 1",
+            "Pictures and data types in cells can't be read here.! 1",
+            "The unknown cell element <odd> can't be read here.! 1",
+            "The unknown row element <even> can't be read here.! 1",
+            "The unknown sheet element <AlternateContent> can't be read here.! 1",
+            "Merged cells can't be read here. 2",
+            "The unknown sheet element <novelty> can't be read here.! 1",
         ]
     );
 }
@@ -787,9 +802,8 @@ fn names_only_so_many_kinds_of_unknown_content() {
     let workbook = WorkbookReader::open(Cursor::new(file), &Limits::default()).unwrap();
 
     let counts: Vec<u32> = workbook
-        .skipped()
-        .iter()
-        .map(|content| content.count)
+        .problems()
+        .map(|content| content.count.unwrap_or(1))
         .collect();
     assert_eq!((counts.len(), counts[7], counts[100]), (102, 2, 49_900));
 }

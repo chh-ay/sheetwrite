@@ -233,8 +233,8 @@ fn closed_problems(
 fn tears_pivot(shift: LineShift, pivot: Area) -> bool {
     let is_taken_along = matches!(shift, LineShift::Move(moved)
         if moved.from().intersection(pivot.lines(shift.axis())).is_some());
-    let parts = shift.split(pivot);
-    let is_whole = matches!(parts.as_slice(), [(part, _)] if *part == pivot);
+    let mut parts = shift.split(pivot);
+    let is_whole = parts.next().is_some_and(|(part, _)| part == pivot) && parts.next().is_none();
 
     is_taken_along || !is_whole
 }

@@ -364,7 +364,12 @@ impl Planner<'_> {
         Ok(())
     }
 
-    fn keep_shift(&mut self, sheet: &EditedSheet, shift: Shift, places: Vec<(Area, Area)>) {
+    fn keep_shift(
+        &mut self,
+        sheet: &EditedSheet,
+        shift: Shift,
+        places: impl IntoIterator<Item = (Area, Area)>,
+    ) {
         let given = &self.options.permissions;
         let judged = AllowedChange::shift(sheet, shift, self.workbook, given);
         let place = |area| A1Reference::new(Some(&sheet.name), area);

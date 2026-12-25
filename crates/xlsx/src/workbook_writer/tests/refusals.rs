@@ -85,7 +85,7 @@ fn row_settings_that_no_program_could_read_are_refused_by_their_row() {
             is_custom: true,
         })
     };
-    let settings = hidden([2, 4]);
+    let settings = hidden(2, 4);
 
     for run in [
         RowSettings {

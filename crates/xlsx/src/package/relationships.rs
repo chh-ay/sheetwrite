@@ -5,8 +5,7 @@ use crate::input::Input;
 use crate::part_name::{check_part_name, encode_part_name, resolve_part_name};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
-use crate::xml::text::push_escaped;
-use crate::xml::XML_DECLARATION;
+use crate::xml::writer::OpenTag;
 
 const NAMESPACE: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
 /// Excel allows 65,530 links on a sheet, and each link to the web is a relationship.
@@ -161,35 +160,25 @@ impl NewRelationships {
             return None;
         }
 
-        let mut xml = format!("{XML_DECLARATION}<Relationships xmlns=\"{NAMESPACE}\">");
-
+        let mut xml = String::new();
+        let mut list = OpenTag::root(&mut xml, "Relationships")
+            .attribute("xmlns", NAMESPACE)
+            .content();
         for relationship in &self.listed {
-            xml.push_str("<Relationship Id=\"");
-            push_escaped(&mut xml, &relationship.id);
-            xml.push_str("\" Type=\"");
-            push_escaped(&mut xml, &relationship.kind);
-            xml.push_str("\" Target=\"");
-
-            match &relationship.target {
-                Target::Part(name) => {
-                    xml.push('/');
-                    push_escaped(&mut xml, &encode_part_name(name));
-                }
-                Target::Location(location) => {
-                    xml.push('#');
-                    push_escaped(&mut xml, location);
-                }
-                Target::Unusable(written) => push_escaped(&mut xml, written),
-                Target::External(address) => {
-                    push_escaped(&mut xml, address);
-                    xml.push_str("\" TargetMode=\"External");
-                }
-            }
-
-            xml.push_str("\"/>");
+            let (target, mode) = match &relationship.target {
+                Target::Part(name) => (format!("/{}", encode_part_name(name)), None),
+                Target::Location(location) => (format!("#{location}"), None),
+                Target::Unusable(written) => (written.clone(), None),
+                Target::External(address) => (address.clone(), Some("External")),
+            };
+            list.child("Relationship")
+                .attribute("Id", relationship.id.as_str())
+                .attribute("Type", relationship.kind.as_str())
+                .attribute("Target", target.as_str())
+                .optional_attribute("TargetMode", mode);
         }
 
-        xml.push_str("</Relationships>");
+        list.end();
         Some(xml)
     }
 }
