@@ -8,7 +8,6 @@ use sheetwrite_document::{
     Tint, Underline, VerticalAlignment,
 };
 
-use crate::formats::CELL_FORMATS_MAX;
 use crate::workbook_tests::kept_differently;
 use crate::workbook_writer::tests::{cell, inside, open, part, plain_sheet, shown, write};
 use crate::{ErrorKind, NewFormats, NewWorkbook, Result, SheetFault, WrittenCell, WrittenValue};
@@ -405,18 +404,6 @@ fn equal_parts_are_written_once() {
     assert!(xml.contains("<cellXfs count=\"2\">"));
 }
 
-/// A reader may take the first two fills of a file for no fill.
-#[test]
-fn a_cells_own_gray_is_not_the_reserved_fill() {
-    let gray = PatternFill::new(Some(Pattern::Gray125), None, None).unwrap();
-    let mut formats = NewFormats::default();
-    let place = formats.place_of(with_fill(Fill::Pattern(gray)));
-
-    let xml = part(&write_formats(formats, place).unwrap(), "xl/styles.xml");
-    assert!(xml.contains("<fills count=\"3\">"));
-    assert!(inside(&xml, "cellXfs").contains("fillId=\"2\""));
-}
-
 /// Excel opens no such workbook.
 #[test]
 fn a_format_that_is_not_in_the_list_is_refused() {
@@ -452,7 +439,15 @@ fn past_excels_limit_a_cell_keeps_its_number_format_and_protection() {
         ..simplified.clone()
     });
 
-    assert!(formats.count() <= CELL_FORMATS_MAX);
+    // Recorded in Excel: 65,430 formats open, 65,431 don't.
+    for number in 0..2_000 {
+        let code = FormatCode::new(&format!("0\"{number}\"")).map(NumberFormat::Code);
+        formats.place_of(Style {
+            number_format: code,
+            ..colored(70_000)
+        });
+    }
+    assert_eq!(formats.count(), 65_430);
     assert_eq!(formats.place_of(colored(63_999)), 63_999);
     let problems = formats.problems().as_slice();
     assert_eq!(kept_differently(problems), [ProblemCode::SimplifiedFormat]);

@@ -1,7 +1,7 @@
 use sheetwrite_document::{
     Alignment, Border, Borders, BuiltInFormat, CellProtection, Color, FileProblems, Fill, Font,
-    FontName, FontSize, Gradient, GradientShape, Loss, NumberFormat, PatternFill, ProblemCode, Rgb,
-    Style,
+    FontName, FontSize, Gradient, GradientShape, Loss, NumberFormat, Pattern, PatternFill,
+    ProblemCode, Rgb, Style,
 };
 
 use super::{number_of_rotation, Use, CELL_FORMATS_MAX};
@@ -12,9 +12,7 @@ use crate::xml::writer::{DistinctElements, Element, OpenTag, XmlValue};
 
 /// The ids below are Excel's own formats.
 const FIRST_OWN_NUMBER_FORMAT: u32 = 164;
-/// Excel takes the first two fills for these, whatever a file says.
 const NO_FILL: &str = "none";
-const RESERVED_FILL: &str = "gray125";
 
 /// Excel takes the currency of these from the computer when a file has only the number.
 const LOCAL_AMOUNTS: [u8; 8] = [5, 6, 7, 8, 41, 42, 43, 44];
@@ -69,7 +67,7 @@ impl NewFormats {
     pub fn new(usual: Style) -> Self {
         let mut fills = DistinctElements::new("fill");
         fills.place_of(|fill| write_plain_pattern(fill, NO_FILL));
-        fills.add_apart(|fill| write_plain_pattern(fill, RESERVED_FILL));
+        fills.place_of(|fill| write_plain_pattern(fill, Pattern::Gray125.word()));
 
         let mut whole = usual.as_whole_format();
         let font = &mut whole.font;

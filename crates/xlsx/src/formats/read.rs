@@ -8,7 +8,7 @@ use rustc_hash::FxHashMap;
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
 use sheetwrite_document::{
     Alignment, Borders, BuiltInFormat, CellProtection, FileProblems, Fill, Font, FormatCode,
-    NumberFormat, Problem, Style,
+    NumberFormat, Pattern, PatternFill, Problem, Style,
 };
 
 use self::alignment::parse_alignment;
@@ -16,7 +16,7 @@ use self::border::read_borders;
 pub(crate) use self::color::Palette;
 use self::fill::read_fill;
 use self::font::read_font;
-use super::Use;
+use super::{Use, GRAY_FILL_PLACE};
 use crate::error::{Result, SheetFault};
 use crate::input::Input;
 use crate::number::{parse_flag, parse_index};
@@ -123,11 +123,18 @@ impl Styles {
         Some(Style {
             number_format: self.number_format(format.number_format),
             font: self.fonts.get(format.font).cloned().unwrap_or_default(),
-            fill: self.fills.get(format.fill).cloned().flatten(),
+            fill: self.fill(format.fill),
             borders: self.borders.get(format.border).cloned().unwrap_or_default(),
             alignment: format.alignment.clone(),
             protection: format.protection.clone(),
         })
+    }
+
+    fn fill(&self, place: usize) -> Option<Fill> {
+        if place == GRAY_FILL_PLACE {
+            return PatternFill::new(Some(Pattern::Gray125), None, None).map(Fill::Pattern);
+        }
+        self.fills.get(place).cloned().flatten()
     }
 
     pub(crate) fn changes(&self) -> &[Style] {

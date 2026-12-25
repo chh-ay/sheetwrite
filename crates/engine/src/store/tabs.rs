@@ -267,6 +267,16 @@ impl Tabs {
             tabs.by_name
                 .insert(key, sheet_handle(input, tabs.names.len())?);
         }
+        for _ in 0..input.count()? {
+            let sheet_id = SheetId::new(&input.text()?).ok_or("a removed sheet has no id")?;
+            let removed = RemovedSheet {
+                sheet: sheet_handle(input, tabs.names.len())?,
+                n_cols: input.usize()?,
+                row_count: input.usize()?,
+                kept: None,
+            };
+            tabs.removed.insert(sheet_id, removed);
+        }
 
         Ok(tabs)
     }
@@ -319,6 +329,14 @@ impl Tabs {
         for (key, &handle) in &self.by_name {
             out.text(key);
             out.usize(handle.index());
+        }
+
+        out.usize(self.removed.len());
+        for (sheet_id, before) in &self.removed {
+            out.text(sheet_id.as_str());
+            out.usize(before.sheet.index());
+            out.usize(before.n_cols);
+            out.usize(before.row_count);
         }
     }
 }

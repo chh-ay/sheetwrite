@@ -20,6 +20,7 @@ fn add(place: usize, sheet: &str) -> TabChange {
             name: name(&format!("Sheet {sheet}")),
             visibility: SheetVisibility::Visible,
             kind: SheetKind::Worksheet,
+            color: None,
         },
     }
 }

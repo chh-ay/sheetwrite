@@ -151,7 +151,10 @@ impl CellStore {
                     let before = document.tabs().tab(sheet_id);
                     removed.extend(before.map(|tab| tab.name.clone()));
                 }
-                TabChange::Add { .. } | TabChange::Move { .. } | TabChange::Show { .. } => {}
+                TabChange::Add { .. }
+                | TabChange::Move { .. }
+                | TabChange::Show { .. }
+                | TabChange::Paint { .. } => {}
             }
         }
 
@@ -503,6 +506,7 @@ impl WorkbookObjects {
                     name: sheet_name,
                     visibility: SheetVisibility::Visible,
                     kind: SheetKind::Worksheet,
+                    color: None,
                 },
             });
         }
@@ -541,9 +545,14 @@ impl WorkbookObjects {
         })
     }
 
-    /// Reads what [`Self::as_transfer`] wrote, once all sheets have their names.
-    /// Returns `false` for another text.
-    pub(crate) fn read_transfer(&mut self, objects: &str) -> bool {
+    /// Reads the document's tabs and what [`Self::as_transfer`] wrote. Returns `false`
+    /// for other texts.
+    pub(crate) fn read_transfer(&mut self, tabs: &str, objects: &str) -> bool {
+        let Ok(all) = from_json(tabs) else {
+            return false;
+        };
+
+        self.document = Document::with_tabs(all);
         self.document
             .change_from_json_with(objects, on_demand_code(), MadeBy::Peer)
             .is_ok()

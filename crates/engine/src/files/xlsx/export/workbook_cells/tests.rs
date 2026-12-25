@@ -24,7 +24,10 @@ fn store_with_two_cells() -> (CellStore, u32) {
 
 fn open_sheet() -> SheetWriter<Vec<u8>> {
     let workbook = NewWorkbook {
-        sheets: vec![NewSheet::new("Data")],
+        sheets: vec![NewSheet {
+            name: "Data".to_owned(),
+            ..NewSheet::default()
+        }],
         ..NewWorkbook::default()
     };
     workbook

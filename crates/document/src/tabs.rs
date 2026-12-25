@@ -1,6 +1,7 @@
 use crate::ids::SheetId;
-use crate::record::{choice, record};
+use crate::record::{choice, record, write_list_with, Input, Record};
 use crate::sheet_name::SheetName;
+use crate::style::Color;
 
 choice! {
     SheetVisibility {
@@ -28,6 +29,7 @@ record! {
         visibility: SheetVisibility = "visibility",
         /// It never changes.
         kind: SheetKind = "kind",
+        color: Option<Color> = "color",
     }
 }
 
@@ -58,6 +60,10 @@ pub enum TabChange {
     Show {
         sheet_id: SheetId,
         visibility: SheetVisibility,
+    },
+    Paint {
+        sheet_id: SheetId,
+        color: Option<Color>,
     },
 }
 
@@ -237,6 +243,14 @@ impl Tabs {
                     visibility: previous,
                 })
             }
+            TabChange::Paint { sheet_id, color } => {
+                let place = self.known_place(&sheet_id)?;
+                let previous = std::mem::replace(&mut self.0[place].color, color);
+                Ok(TabChange::Paint {
+                    sheet_id,
+                    color: previous,
+                })
+            }
         }
     }
 
@@ -261,7 +275,10 @@ impl Tabs {
             TabChange::Remove { sheet_id } | TabChange::Rename { sheet_id, .. } => {
                 self.tab(sheet_id)
             }
-            TabChange::Add { .. } | TabChange::Move { .. } | TabChange::Show { .. } => None,
+            TabChange::Add { .. }
+            | TabChange::Move { .. }
+            | TabChange::Show { .. }
+            | TabChange::Paint { .. } => None,
         });
         for tab in newly_named {
             let mut others = self.0.iter().filter(|other| other.sheet_id != tab.sheet_id);
@@ -278,6 +295,17 @@ impl Tabs {
         let mut keys: Vec<&str> = self.0.iter().map(|tab| tab.name.key()).collect();
         keys.sort_unstable();
         keys.windows(2).any(|pair| pair[0] == pair[1])
+    }
+}
+
+/// As one instance of the engine gives them to another. Nothing is checked again.
+impl Record for Tabs {
+    fn read(input: &mut Input<'_, '_>) -> Self {
+        Self(input.list(Self::COUNT_MAX))
+    }
+
+    fn write(&self, out: &mut String) {
+        write_list_with(out, self.0.iter(), Tab::write);
     }
 }
 

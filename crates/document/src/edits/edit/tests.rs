@@ -114,11 +114,11 @@ fn says_which_value_is_wrong_and_what_can_be_there() {
 
 #[test]
 fn a_known_edit_without_support_is_read_whatever_it_holds() {
-    let edits = edits_from_json(r#"[{"action":"insertCells","target":"Data!3:3"}]"#).unwrap();
+    let edits = edits_from_json(r#"[{"action":"setColumnLayout","target":"Data!C:C"}]"#).unwrap();
 
     assert!(matches!(
         edits.as_slice(),
-        [Edit::NotSupported(EditAction::InsertCells)]
+        [Edit::NotSupported(EditAction::SetColumnLayout)]
     ));
 }
 

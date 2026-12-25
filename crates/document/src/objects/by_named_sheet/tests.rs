@@ -179,6 +179,7 @@ fn a_formula_follows_a_sheet_that_came_after_it() {
                     name: SheetName::new("Late").unwrap(),
                     visibility: SheetVisibility::Visible,
                     kind: SheetKind::Worksheet,
+                    color: None,
                 },
             }],
             ..DocumentChanges::default()

@@ -42,6 +42,8 @@ choice! {
         Protected = "protected",
         /// The formula of a protected range locks the cells.
         Locked = "locked",
+        /// The sheet is protected as a whole and doesn't allow this.
+        ProtectedSheet = "protected-sheet",
         PivotOutput = "pivot-output",
         SplitsSpill = "splits-spill",
         NotLoaded = "not-loaded",
@@ -163,7 +165,7 @@ pub enum AffectedFormulas {
 
 impl ProblemCode {
     #[must_use]
-    #[expect(clippy::too_many_lines, reason = "one list with every code")]
+    #[expect(clippy::too_many_lines, reason = "a table with a line for each code")]
     pub const fn severity(self) -> ProblemSeverity {
         match self {
             Self::FileAccess
@@ -187,6 +189,7 @@ impl ProblemCode {
             | Self::OutsideSheet
             | Self::Protected
             | Self::Locked
+            | Self::ProtectedSheet
             | Self::PivotOutput
             | Self::SplitsSpill
             | Self::NotLoaded
@@ -296,7 +299,7 @@ impl ProblemCode {
     }
 
     #[must_use]
-    #[expect(clippy::too_many_lines, reason = "one list with every code")]
+    #[expect(clippy::too_many_lines, reason = "a table with a line for each code")]
     pub const fn hint(self) -> &'static str {
         match self {
             Self::FileAccess => "Check that the file exists and that you may open it.",
@@ -332,6 +335,7 @@ impl ProblemCode {
             Self::UnknownField => "Check the spelling, or leave the field out.",
             Self::OutsideSheet => "Choose cells inside the sheet.",
             Self::Protected | Self::Locked => "Write to other cells.",
+            Self::ProtectedSheet => "Take the protection off the sheet first.",
             Self::PivotOutput => "Change the pivot table, or write beside it.",
             Self::SplitsSpill => "Clear the cell that holds the formula.",
             Self::NotLoaded => "Load the cells, then make the edit again.",
@@ -354,7 +358,7 @@ impl ProblemCode {
             Self::RemovesTableRows => "Keep one row, or remove the whole table.",
             Self::TableDoesntFitItsArea => "Give the table one column for each column of its area, and a row for data.",
             Self::FormulaTooLong => "Shorten the formula first.",
-            Self::PartsCellsFromLock => "Move whole rows.",
+            Self::PartsCellsFromLock => "Insert, delete or move whole rows or columns instead.",
             Self::TooManyAreas => "Use fewer areas.",
             Self::TooManyObjects | Self::TooManySheets => "Remove some first.",
             Self::NameTaken => "Choose another name.",
