@@ -20,6 +20,8 @@ export interface StackStep {
   readonly hint: string;
   /** Shows the reader the place, such as a selected cell. */
   readonly start?: (grid: Grid) => void;
+  /** The reader pulls the corner of the selected cells, so it beckons. */
+  readonly isPull?: boolean;
   /** Does the step for a reader who only watches. */
   readonly act?: (grid: Grid) => void;
   readonly isDone: (grid: Grid) => boolean;

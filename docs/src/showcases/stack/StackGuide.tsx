@@ -15,6 +15,10 @@ const MOUNTS: Readonly<Record<StackAppId, () => Promise<{ mount: MountStackApp }
   react: () => import("./react/mount.js"),
 };
 
+/** How far beside the selection's corner a press still means the corner, in pixels. */
+const NEAR = 40;
+const corner = () => document.querySelector<HTMLElement>("#stack-app .sheetwrite-fill-handle");
+
 const indent = (line: string): number => line.length - line.trimStart().length;
 
 /** The shown file's lines, or those of the block that starts with `start`. */
@@ -41,8 +45,12 @@ export function StackGuide(props: { readonly app: StackAppId }) {
   const [at, set_at] = createSignal(0);
   const [is_done, set_done] = createSignal(false);
   const [is_open, set_open] = createSignal(false);
+  /** The reader selected other cells than the step speaks of. */
+  const [is_lost, set_lost] = createSignal(false);
   const [error, set_error] = createSignal<string | null>(null);
   const step = () => steps[at()];
+  /** The selection the step speaks of. */
+  let place = "";
 
   const show_code = (lit: readonly HTMLElement[] = []): void => {
     const code = document.getElementById("stack-code");
@@ -68,6 +76,23 @@ export function StackGuide(props: { readonly app: StackAppId }) {
     if (code !== null) code.hidden = true;
     set_open(false);
   };
+  /** Selects the step's cells, ready for the reader's keys and hand. */
+  const show_place = (): void => {
+    const sheet = grid();
+    const start = step()?.start;
+    set_lost(false);
+    if (sheet === undefined || start === undefined) return;
+    start(sheet);
+    place = JSON.stringify(sheet.getSelection());
+    document
+      .querySelector<HTMLElement>("#stack-app main [tabindex]")
+      ?.focus({ preventScroll: true });
+    // A wide window shows the whole sheet; a narrow page may have to scroll to it.
+    if (matchMedia("(min-width: 72rem)").matches) return;
+    requestAnimationFrame(() =>
+      corner()?.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" }),
+    );
+  };
   const go_on = (): void => {
     const sheet = grid();
     if (sheet === undefined) return;
@@ -75,18 +100,7 @@ export function StackGuide(props: { readonly app: StackAppId }) {
     step()?.next?.act(sheet);
     set_at(at() + 1);
     set_done(step()?.isDone(sheet) ?? false);
-    const start = step()?.start;
-    if (start === undefined) return;
-    start(sheet);
-    // The reader can type at once.
-    document
-      .querySelector<HTMLElement>("#stack-app main [tabindex]")
-      ?.focus({ preventScroll: true });
-    requestAnimationFrame(() =>
-      document
-        .querySelector("#stack-app .sheetwrite-fill-handle")
-        ?.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" }),
-    );
+    if (!is_done()) show_place();
   };
 
   onMount(() => {
@@ -108,6 +122,24 @@ export function StackGuide(props: { readonly app: StackAppId }) {
       .catch((cause: unknown) => set_error(errorText(cause)));
     const stop_theme = observeSiteTheme(() => running?.setTheme(siteGridTheme(host)));
 
+    // A press just beside the corner selects other cells; it meant the corner.
+    let is_near = false;
+    const on_press = (event: PointerEvent): void => {
+      const box = corner()?.getBoundingClientRect();
+      is_near =
+        box !== undefined && Math.hypot(event.clientX - box.x, event.clientY - box.y) < NEAR;
+    };
+    const on_release = (): void => {
+      setTimeout(() => {
+        if (is_done() || step()?.start === undefined) return;
+        const is_elsewhere = JSON.stringify(grid()?.getSelection()) !== place;
+        if (is_elsewhere && is_near && !is_lost()) show_place();
+        else set_lost(is_elsewhere);
+      });
+    };
+    host.addEventListener("pointerdown", on_press, { capture: true });
+    window.addEventListener("pointerup", on_release);
+
     const close = document.querySelector("#stack-code > button");
     close?.addEventListener("click", hide_code);
     const on_key = (event: KeyboardEvent): void => {
@@ -118,6 +150,8 @@ export function StackGuide(props: { readonly app: StackAppId }) {
     onCleanup(() => {
       is_gone = true;
       stop_theme();
+      host.removeEventListener("pointerdown", on_press, { capture: true });
+      window.removeEventListener("pointerup", on_release);
       close?.removeEventListener("click", hide_code);
       document.removeEventListener("keydown", on_key);
       running?.unmount();
@@ -125,7 +159,12 @@ export function StackGuide(props: { readonly app: StackAppId }) {
   });
 
   return (
-    <section aria-label="What to do" aria-live="polite" class="sw-stack__guide">
+    <section
+      aria-label="What to do"
+      aria-live="polite"
+      class="sw-stack__guide"
+      data-pull={step()?.isPull && !is_done() && !is_lost() ? "" : undefined}
+    >
       <Show
         fallback={
           <>
@@ -146,7 +185,19 @@ export function StackGuide(props: { readonly app: StackAppId }) {
               fallback={
                 <>
                   <h2>{now().title}</h2>
-                  <p>{now().hint}</p>
+                  <Show
+                    fallback={
+                      <p>
+                        You selected other cells.{" "}
+                        <button class="sw-stack__link" onClick={show_place} type="button">
+                          Show me the place again
+                        </button>
+                      </p>
+                    }
+                    when={!is_lost()}
+                  >
+                    <p>{now().hint}</p>
+                  </Show>
                   <Show when={now().act}>
                     {(act) => (
                       <button
@@ -169,7 +220,7 @@ export function StackGuide(props: { readonly app: StackAppId }) {
                 <Icon name="check" /> {now().result}
               </h2>
               <p>{now().why}</p>
-              <p class="sw-stack__lines">
+              <p>
                 <Show
                   fallback={
                     <>
@@ -179,7 +230,11 @@ export function StackGuide(props: { readonly app: StackAppId }) {
                   when={now().lines}
                 >
                   {(start) => (
-                    <button onClick={() => show_code(codeLines(start()))} type="button">
+                    <button
+                      class="sw-stack__link"
+                      onClick={() => show_code(codeLines(start()))}
+                      type="button"
+                    >
                       <strong>{codeLines(start()).length}</strong> lines of yours: show them
                     </button>
                   )}

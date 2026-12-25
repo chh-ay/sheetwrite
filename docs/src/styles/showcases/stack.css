@@ -60,7 +60,7 @@
   color: var(--sw-accent-ink);
 }
 
-.sw-stack__guide .sw-stack__lines button {
+.sw-stack__guide .sw-stack__link {
   min-height: 0;
   padding: 0;
   border: 0;
@@ -87,13 +87,18 @@
   scroll-margin-block: calc(2 * var(--sw-space-8));
 }
 
-/* The guide points at the selected cells: their handle beckons until the step is done. */
-.sw-stack:has(.sw-stack__instead) .sheetwrite-fill-handle::after {
+/* The corner to pull beckons until the reader did it. */
+.sw-stack:has([data-pull]) .sheetwrite-fill-handle::after {
   position: absolute;
   inset: calc(-2 * var(--sw-hairline));
   border: calc(2 * var(--sw-hairline)) solid var(--sw-accent);
   content: "";
   animation: handle-beckons calc(5 * var(--sw-motion-base)) ease-out infinite;
+}
+
+/* What the last step left behind is no part of the next one. */
+.sw-stack:has(.sw-stack__instead) .sheetwrite-auto-fill-options {
+  display: none;
 }
 
 @keyframes handle-beckons {
@@ -289,6 +294,31 @@
 }
 
 @media (min-width: 72rem) {
+  /* The sentence, the picture and the sheet are as high as the window, so nothing scrolls away. */
+  .sw-stack-page__screen {
+    display: flex;
+    flex-direction: column;
+    height: calc(100dvh - var(--sw-header-height) - var(--sw-sheet-tabs-height));
+    min-height: calc(20 * var(--sw-space-8));
+  }
+
+  .sw-stack {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .sw-stack__app {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+
+  .sw-stack[data-app="react"] .sw-stack__app > main {
+    flex: 1;
+    height: auto;
+    min-height: 0;
+  }
+
   .sw-stack__guide {
     position: absolute;
     top: 0;
@@ -324,7 +354,7 @@
     display: none;
   }
 
-  .sw-stack__guide button:not(.sw-stack__lines button),
+  .sw-stack__guide button:not(.sw-stack__link),
   .message button {
     min-height: var(--sw-target-coarse);
   }

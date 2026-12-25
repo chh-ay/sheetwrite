@@ -36,21 +36,23 @@ export function StackPage(props: {
       <script innerHTML={EMBED_SCRIPT} />
       <SiteTopbar pathname={`/showcases/${props.app}/`} />
       <main class="sw-stack-page" id="main-content">
-        <header class="sw-stack-page__head">
-          <BackToShowcases />
-          <h1>{claim}</h1>
-        </header>
-        <div class="sw-stack" data-app={props.app}>
-          <Island component={StackGuide} name="stack-guide" props={{ app: props.app }} />
-          <div class="sw-stack__app" id="stack-app" />
-          <aside aria-label={file} class="sw-stack__code" hidden id="stack-code">
-            <button aria-label="Close the code" type="button">
-              <Icon name="close" />
-            </button>
-            <div class="sw-stack__file" tabindex="-1">
-              <Code />
-            </div>
-          </aside>
+        <div class="sw-stack-page__screen">
+          <header class="sw-stack-page__head">
+            <BackToShowcases />
+            <h1>{claim}</h1>
+          </header>
+          <div class="sw-stack" data-app={props.app}>
+            <Island component={StackGuide} name="stack-guide" props={{ app: props.app }} />
+            <div class="sw-stack__app" id="stack-app" />
+            <aside aria-label={file} class="sw-stack__code" hidden id="stack-code">
+              <button aria-label="Close the code" type="button">
+                <Icon name="close" />
+              </button>
+              <div class="sw-stack__file" tabindex="-1">
+                <Code />
+              </div>
+            </aside>
+          </div>
         </div>
         <section class="sw-stack-page__install">
           <h2>Put it in your {props.name} app</h2>

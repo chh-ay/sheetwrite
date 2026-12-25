@@ -34,6 +34,7 @@ export const PLANNER: StackApp = {
     {
       title: "Omar stays until midnight",
       hint: "His shift is selected in the sheet. Pull its green corner two cells to the right.",
+      isPull: true,
       start: (grid) => {
         grid.setSelection({ kind: "range", range: omar(5, 14) });
         // On a narrow screen the corner and midnight are farther right.
