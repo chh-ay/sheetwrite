@@ -806,13 +806,28 @@ interface InitOutput
       number];
     readonly xlsxexport_copyPart: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => [number,
       number];
-    readonly xlsxexport_finish: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number,
+    readonly xlsxexport_finish: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number,
       number];
     readonly xlsxexport_finishSheet: (a: number) => [number,
       number];
+    readonly xlsxexport_formatProblems: (a: number) => [number,
+      number,
+      number,
+      number];
     readonly xlsxexport_new: (a: number, b: number, c: number) => number;
+    readonly xlsxexport_numberFormatId: (a: number, b: number, c: number) => [number,
+      number,
+      number];
+    readonly xlsxexport_placeOfChange: (a: number, b: number, c: number) => [number,
+      number,
+      number];
+    readonly xlsxexport_placeOfFormat: (a: number, b: number, c: number) => [number,
+      number,
+      number];
     readonly xlsxexport_rows: (a: number, b: number, c: number, d: number, e: number) => [number,
       number,
+      number];
+    readonly xlsxexport_setUsualFormat: (a: number, b: number, c: number) => [number,
       number];
     readonly xlsxexport_startPlainSheet: (a: number) => [number,
       number];
@@ -820,7 +835,7 @@ interface InitOutput
       number];
     readonly xlsxexport_take: (a: number) => [number,
       number];
-    readonly xlsxexport_takeWarnings: (a: number) => [number,
+    readonly xlsxexport_takeProblems: (a: number) => [number,
       number];
     readonly xlsximport_cellCounts: (a: number) => [number,
       number];
@@ -1016,14 +1031,19 @@ class XlsxExport
     cellCount: () => number;
     cells: (places: Uint32Array | number[], numbers: Float64Array | number[], texts: string[]) => void;
     copyPart: (name: string, content_type: string, kept: string[], data: Uint8Array | number[], checksum: number, size: number) => void;
-    finish: (formats: string, pieces: string[], relationship_fields: string[], of_package: string[]) => void;
+    finish: (pieces: string[], relationship_fields: string[], of_package: string[]) => void;
     finishSheet: () => void;
+    formatProblems: () => string;
     free: () => void;
+    numberFormatId: (format: string) => number;
+    placeOfChange: (style: string) => number;
+    placeOfFormat: (style: string) => number;
     rows: (cells: XlsxCells, store: CellStore, count: number, spell?: Function | null) => boolean;
+    setUsualFormat: (style: string) => void;
     startPlainSheet: () => void;
     startSheet: (sheet: number, formats: Uint32Array | number[], merged: Uint32Array | number[], places: Uint32Array | number[], numbers: Float64Array | number[], texts: string[]) => void;
     take: () => Uint8Array;
-    takeWarnings: () => string[]
+    takeProblems: () => string
   }
 
 class XlsxImport
@@ -1032,13 +1052,13 @@ class XlsxImport
     [Symbol.dispose]: () => void;
     cellCounts: () => Uint32Array;
     clear: (sheet: number, area: Uint32Array | number[]) => void;
-    fill: (store: CellStore, sheets: Uint32Array | number[], styles: Uint32Array | number[]) => string[];
+    fill: (store: CellStore, sheets: Uint32Array | number[], styles: Uint32Array | number[]) => string;
     formatCount: () => number;
     free: () => void;
     hasFormulaIn: (sheet: number, area: Uint32Array | number[]) => boolean;
     modulesForSpills: () => number;
     oldArrays: (sheet: number) => Uint32Array;
-    problems: () => Uint32Array;
+    problems: () => string;
     rowSettings: (sheet: number) => Float64Array;
     sheetNames: () => string[];
     sheetSizes: () => Uint32Array;

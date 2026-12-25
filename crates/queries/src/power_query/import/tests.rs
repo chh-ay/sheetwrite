@@ -1,7 +1,9 @@
+use sheetwrite_document::ObjectId;
+
 use super::super::{import_section, Loss, SectionImport};
 use crate::column::{Batch, Column, Value};
 use crate::execute::execute;
-use crate::plan::{ColumnSpec, Limits};
+use crate::limits::Limits;
 
 type ReasonRow<'a> = (&'a str, &'a str, &'a str);
 
@@ -36,9 +38,9 @@ fn source_batch(section: &SectionImport, name: &str, rows: &[&[Value<'_>]]) -> B
     let query = section
         .queries
         .iter()
-        .find(|query| query.name == name)
+        .find(|query| query.name.as_str() == name)
         .unwrap();
-    let declared: &[ColumnSpec] = &query.source.columns;
+    let declared = query.source.columns().as_slice();
     let mut columns: Vec<Column> = declared.iter().cloned().map(Column::new).collect();
     for row in rows {
         for (column, value) in columns.iter_mut().zip(*row) {
@@ -126,12 +128,12 @@ fn imported_steps_give_the_rows_that_excel_gives() {
         );
         let inputs = ["type", "#1 rates"].map(|name| {
             let rates = source_batch(&section, name, &[&[Value::Text("x"), Value::Number(9.0)]]);
-            (name.to_owned(), rates)
+            (ObjectId::new(name).unwrap(), rates)
         });
         let query = section
             .queries
             .iter()
-            .find(|query| query.name == "Q")
+            .find(|query| query.name.as_str() == "Q")
             .unwrap();
         let output = execute(source, &query.steps, &inputs, &Limits::default()).unwrap();
         assert_eq!(lines(&output), expected, "{step}");
@@ -139,7 +141,7 @@ fn imported_steps_give_the_rows_that_excel_gives() {
 }
 
 #[test]
-fn a_part_of_a_step_that_the_plan_cannot_hold_is_reported() {
+fn a_part_of_a_step_that_a_saved_query_cannot_hold_is_reported() {
     for (step, reason, detail) in [
         (
             r#"Table.ReplaceErrorValues(Table.TransformColumnTypes(Named, {{"Key", type number}}), {{"Key", 0}})"#,
@@ -178,7 +180,7 @@ fn a_part_of_a_step_that_the_plan_cannot_hold_is_reported() {
             "argument",
             "Table.Group",
         ),
-        // A local binding hides the query of that name, and it is no table the plan can join.
+        // A local binding hides the query of that name, and it is no table to join.
         (
             r#"Table.Join(Named, {"Key"}, Named, {"Key"}, JoinKind.Inner)"#,
             "step",
@@ -201,7 +203,7 @@ fn a_part_of_a_step_that_the_plan_cannot_hold_is_reported() {
 }
 
 #[test]
-fn source_bindings_import_only_in_an_order_the_plan_can_hold() {
+fn source_bindings_import_only_in_an_order_a_source_can_hold() {
     let import = |bindings: &str, input: &str| {
         let text = format!(
             r#"section Section1;

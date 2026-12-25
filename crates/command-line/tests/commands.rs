@@ -41,7 +41,7 @@ fn inspect_describes_the_sheets_and_what_it_did_not_read() {
                     "name": "Data", "visibility": "visible", "usedRange": "B2:D2",
                     "cellCount": 2, "formulaCount": 1, "errorCount": 1,
                     "notRead": [
-                        {"name": "merged cells", "count": 1, "canChangeResults": false}
+                        {"message": "Merged cells can't be read here.", "count": 1, "canChangeResults": false}
                     ],
                 },
                 {
@@ -49,7 +49,7 @@ fn inspect_describes_the_sheets_and_what_it_did_not_read() {
                     "cellCount": 0, "formulaCount": 0, "errorCount": 0, "notRead": [],
                 },
             ],
-            "notRead": [{"name": "defined names", "count": 1, "canChangeResults": true}],
+            "notRead": [{"message": "Defined names can't be read here.", "count": 1, "canChangeResults": true}],
         })
     );
 }
@@ -293,7 +293,7 @@ fn recalc_refuses_a_workbook_whose_results_could_be_wrong() {
             formula,
             None,
             "not-calculated",
-            "The results may depend on defined names, which this program can't read yet.",
+            "Defined names can't be read here. The results may depend on this.",
         ),
         (
             "table.xlsx",
@@ -304,7 +304,7 @@ fn recalc_refuses_a_workbook_whose_results_could_be_wrong() {
                  </tableColumns>",
             ),
             "not-calculated",
-            "The results may depend on tables (on Data), which this program can't read yet.",
+            "Tables can't be read here. The results may depend on this (on Data).",
         ),
         (
             "hidden.xlsx",
@@ -312,7 +312,7 @@ fn recalc_refuses_a_workbook_whose_results_could_be_wrong() {
             hidden,
             None,
             "not-calculated",
-            "The results may depend on hidden rows (on Data), which this program can't read yet.",
+            "Hidden rows can't be read here. The results may depend on this (on Data).",
         ),
         (
             "macro.xlsx",
@@ -444,7 +444,7 @@ fn a_name_of_the_workbook_is_not_called_unknown() {
     assert_eq!(
         messages,
         [
-            "The results may depend on defined names, which this program can't read yet.",
+            "Defined names can't be read here. The results may depend on this.",
             "This program doesn't know Tax, which a formula uses.",
         ]
     );
