@@ -7,6 +7,7 @@ use rustc_hash::FxHashSet;
 use sheetwrite_base::a1_notation::write_area;
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, CellPos, Row};
+use sheetwrite_document::{is_within, CellText};
 
 use super::pieces::{Ids, SheetPieces};
 use super::tables::{NewTable, TableRow};
@@ -25,8 +26,6 @@ use crate::spreadsheet::spreadsheet_part;
 use crate::subjects::{TABLES, WORKSHEETS};
 use crate::workbook::Visibility;
 use crate::xml::writer::LeftOpen;
-
-const TEXT_UNITS_MAX: usize = 32_767;
 
 #[derive(Debug, Clone)]
 pub struct NewSheet {
@@ -217,7 +216,9 @@ impl<W: Write> SheetWriter<W> {
         match cell.value {
             // The shared texts are the writer's own, which gives them their places.
             WrittenValue::SharedText(_) => return Err(SheetFault::SharedString),
-            WrittenValue::TypedText(text) | WrittenValue::ResultText(text) if is_too_long(text) => {
+            WrittenValue::TypedText(text) | WrittenValue::ResultText(text)
+                if !is_within(text, CellText::UNITS_MAX) =>
+            {
                 return Err(SheetFault::LongText);
             }
             WrittenValue::TypedText(_)
@@ -373,11 +374,6 @@ impl<W: Write> SheetWriter<W> {
             write_end_tag(&mut self.xml, "", "row");
         }
     }
-}
-
-/// Excel wants to repair a workbook with a longer text in a cell.
-fn is_too_long(text: &str) -> bool {
-    text.len() > TEXT_UNITS_MAX && text.encode_utf16().count() > TEXT_UNITS_MAX
 }
 
 impl<W> fmt::Debug for SheetWriter<W> {
