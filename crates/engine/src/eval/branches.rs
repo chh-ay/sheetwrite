@@ -95,7 +95,7 @@ impl Branching {
     }
 
     /// Whether argument `index` of `count` decides which one the call returns.
-    fn selects_by(self, index: usize, count: usize) -> bool {
+    const fn selects_by(self, index: usize, count: usize) -> bool {
         match self {
             Self::If | Self::IfError | Self::IfNa | Self::Choose => index == 0,
             Self::Ifs => index.is_multiple_of(2),
