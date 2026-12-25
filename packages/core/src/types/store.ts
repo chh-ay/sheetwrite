@@ -29,23 +29,16 @@ export type ChartViewProviderFactory = (store: Store) => ChartViewProvider;
  */
 export type ChartRendererFactory = (store: Store) => ChartRenderer;
 
-/** Retained logical payload and allocated capacity attributed to one exclusive owner. */
-export interface ResourceOwnerBytes {
-  /** Name of the part of the engine that owns the memory, such as a cell store. */
+/** The most memory that one kind of temporary allocation took since the last reset. */
+export interface TransientResourcePeak {
+  /** Name of the part of the engine that made the temporary allocations. */
   readonly owner: string;
-  /** Bytes containing live logical payload. Never includes runtime observations. */
-  readonly logicalBytes: number;
-  /** Container capacity owned exclusively by this owner. */
-  readonly allocatedBytes: number;
-  /** Number of items the owner holds, such as cells or strings. */
-  readonly entries: number;
-  /** How the byte counts were measured, from exact capacity to an entry count only. */
-  readonly measurement:
-    | "exact-capacity"
-    | "hash-capacity-v1"
-    | "typed-array-byte-length"
-    | "utf16-upper-bound"
-    | "entry-count-only";
+  /** Largest number of temporary bytes held at once. */
+  readonly peakBytes: number;
+  /** Number of temporary allocations made. */
+  readonly allocations: number;
+  /** How the peak was measured; always counted by the engine itself. */
+  readonly measurement: "instrumented-operation-peak";
 }
 
 /**
@@ -88,14 +81,8 @@ export interface VisibleWindowView {
   localStrings?: readonly string[];
   /** Internal count of WASM boundary calls used to produce this window. */
   ffiCalls?: number;
-  /** Every wasm-bindgen method/accessor/free crossing used by diagnostics. */
-  ffiBoundaryCalls?: number;
-  /** Exact copied input bytes for this packed boundary operation. */
-  ffiInputBytes?: number;
   /** Exact copied output bytes for this packed boundary operation. */
   ffiOutputBytes?: number;
-  /** Largest individual copied buffer/string payload in this operation. */
-  ffiLargestTransferBytes?: number;
 }
 
 /** What a window's numbers show, by the offset of their cell in `values`. */

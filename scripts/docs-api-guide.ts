@@ -538,7 +538,7 @@ export const API_MEMBER_TASKS: Readonly<Record<string, readonly ApiMemberTask[]>
     },
     {
       task: "Events and cleanup",
-      members: ["on", "refresh", "trimMemory", "destroy", "getRuntimeResourceSnapshot"],
+      members: ["on", "refresh", "trimMemory", "destroy"],
     },
   ],
   DocumentOp: [

@@ -13,7 +13,6 @@ import {
   type CompatibilityFixture,
   type CompatibilityRecord,
 } from "../docs/src/showcases/compatibility.js";
-import { STORE_MEMORY_PROTOCOL_VERSION } from "../packages/core/src/resource-accounting.js";
 import { compareReviewedObservation } from "./conformance/compare.js";
 import { loadCorpus } from "./conformance/corpus.js";
 import { generateConformanceEvidence, readFormulaInventory } from "./conformance/generate.js";
@@ -78,14 +77,13 @@ export type PublishedCompatibilityFixture = CompatibilityFixture & {
 };
 
 /**
- * The fixtures with Sheetwrite's own ones at the package version being built
- * and the store-memory protocol it speaks, read from their sources so the page
- * cannot name an old release.
+ * The fixtures with Sheetwrite's own ones at the package version being built,
+ * so the page cannot name an old release.
  */
 export async function publishedCompatibilityFixtures(
   fixtures: readonly CompatibilityFixture[] = COMPATIBILITY_FIXTURES,
 ): Promise<PublishedCompatibilityFixture[]> {
-  const current = `${await sheetwrite_version()} protocol ${STORE_MEMORY_PROTOCOL_VERSION}`;
+  const current = await sheetwrite_version();
   return fixtures.map((fixture) => ({
     ...fixture,
     producerVersion: fixture.producerVersion ?? current,
