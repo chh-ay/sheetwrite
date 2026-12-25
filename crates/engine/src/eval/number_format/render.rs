@@ -71,10 +71,8 @@ impl<'a> Places<'a> {
 
     fn write(&mut self, placeholder: char, text: &mut String) {
         self.write_beyond(text);
-        let Some(place) = self.left.checked_sub(1) else {
-            return;
-        };
-        self.left = place;
+        self.left -= 1;
+        let place = self.left;
         match self.digit(place).or_else(|| padding(placeholder)) {
             Some(' ') => text.push(' '),
             Some(digit) => self.push(digit, place, text),
