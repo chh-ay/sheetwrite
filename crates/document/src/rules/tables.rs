@@ -79,7 +79,7 @@ fn first_on(
     key: &ObjectKey,
     object_type: ObjectType,
 ) -> Option<ObjectKey> {
-    let on_these_cells = objects.meeting(&key.scope, object_type, area);
+    let on_these_cells = objects.meeting(&key.scope, object_type, &[area]);
     let mut keys = on_these_cells
         .into_iter()
         .map(|object| ObjectKey::of(object, &key.scope));

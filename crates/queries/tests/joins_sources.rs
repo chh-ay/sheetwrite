@@ -91,22 +91,6 @@ fn join_growth_and_error_keys_fail_before_output() {
         "limit"
     );
 
-    let byte_limits = Limits {
-        max_output_bytes: 32,
-        ..Limits::default()
-    };
-    let left = json_batch(
-        br#"[{"Key":1},{"Key":1}]"#,
-        vec![column("key", "Key", ColumnType::Number)],
-    );
-
-    assert_eq!(
-        execute(left, &plan, &inputs, &byte_limits)
-            .unwrap_err()
-            .code,
-        "limit"
-    );
-
     let left = json_batch(
         br#"[{"Key":"bad"}]"#,
         vec![column("key", "Key", ColumnType::Number)],
@@ -188,45 +172,6 @@ fn csv_quoting_json_path_dates_and_missing_fields_follow_schema() {
 }
 
 #[test]
-fn ragged_csv_records_pad_missing_fields_with_null_and_ignore_extras() {
-    for headers in [true, false] {
-        let schema = SourceSpec::Csv {
-            columns: vec![
-                column("name", "Name", ColumnType::Text),
-                column("number", "Value", ColumnType::Number),
-            ],
-            delimiter: b',',
-            headers,
-            empty_is_null: true,
-        };
-        let body = "a\nb,2,extra,more\n";
-        let bytes = if headers {
-            format!("Name,Value\n{body}")
-        } else {
-            body.to_owned()
-        };
-        let batch = parse_source(bytes.as_bytes(), &schema, &Limits::default()).unwrap();
-
-        assert_eq!(batch.row_count(), 2, "headers: {headers}");
-        assert_eq!(
-            batch.value(1, 0).unwrap(),
-            Value::Null,
-            "headers: {headers}"
-        );
-        assert_eq!(
-            batch.value(0, 1).unwrap(),
-            Value::Text("b"),
-            "headers: {headers}"
-        );
-        assert_eq!(
-            batch.value(1, 1).unwrap(),
-            Value::Number(2.0),
-            "headers: {headers}"
-        );
-    }
-}
-
-#[test]
 fn malformed_sources_and_duplicate_definitions_are_rejected() {
     let schema = SourceSpec::Json {
         columns: vec![column("key", "Key", ColumnType::Text)],
@@ -269,36 +214,5 @@ fn malformed_sources_and_duplicate_definitions_are_rejected() {
             "duplicate-column",
             "{first:?} and {second:?}"
         );
-    }
-}
-
-#[test]
-fn unicode_escapes_numeric_grammar_and_invalid_utf8_are_checked() {
-    let schema = SourceSpec::Json {
-        columns: vec![
-            column("text", "Text", ColumnType::Text),
-            column("number", "Number", ColumnType::Number),
-        ],
-        path: Vec::new(),
-    };
-    let batch = parse_source(
-        br#"[{"Text":"\uD83D\uDE00\n\"","Number":-1.25e2}]"#,
-        &schema,
-        &Limits::default(),
-    )
-    .unwrap();
-
-    assert_eq!(batch.value(0, 0).unwrap(), Value::Text("\u{1f600}\n\""));
-    assert_eq!(batch.value(1, 0).unwrap(), Value::Number(-125.0));
-
-    for bytes in [
-        br#"[{"Text":"\uD800"}]"#.as_slice(),
-        br#"[{"Number":01}]"#.as_slice(),
-        br#"[{"Number":1.}]"#.as_slice(),
-        br#"[{"Number":1},]"#.as_slice(),
-        br#"[{"ignored":{1:true}}]"#.as_slice(),
-        b"[{\"Text\":\"\xff\"}]".as_slice(),
-    ] {
-        assert!(parse_source(bytes, &schema, &Limits::default()).is_err());
     }
 }

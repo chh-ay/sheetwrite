@@ -1,11 +1,7 @@
-//! Lookup argument validation and exact/approximate matching.
-//!
-//! A lookup range of literal sources is searched where it is stored: each
-//! entry is read from its kind byte and payload, and text from the string
-//! pool, so no copy of the range is built. When several formulas read one
-//! range, its search state lives in pass state, indexed by range group. So do
-//! the results of such a range with formulas in it, once they are settled. Any
-//! other range is evaluated into values for that one lookup.
+//! Lookup argument validation and exact/approximate matching. A range of literal sources is
+//! searched where it is stored, so no copy of it is built. When several formulas read one range,
+//! its search state lives in pass state, and so do the settled results of such a range with
+//! formulas in it. Any other range is evaluated into values for that one lookup.
 
 use std::cell::OnceCell;
 use std::cmp::Ordering;
@@ -53,7 +49,6 @@ pub(super) fn integer_arg(value: &Value) -> Result<i32, FormulaError> {
     Ok(number as i32)
 }
 
-/// A 1-based position, rounded down, as a 0-based index.
 pub(super) fn positive_index(value: &Value) -> Result<usize, FormulaError> {
     let index = integer_arg(value)?;
     if index <= 0 {
@@ -62,7 +57,6 @@ pub(super) fn positive_index(value: &Value) -> Result<usize, FormulaError> {
     Ok(index as usize - 1)
 }
 
-/// Which part of a lookup range holds the search list.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ListPart {
     /// The whole range in row-major order (`MATCH`, `XMATCH`, `XLOOKUP`).
@@ -73,9 +67,7 @@ pub(crate) enum ListPart {
     FirstRow = 2,
 }
 
-/// Where XLOOKUP found its key: the position in its lookup array, none when
-/// the key is missing, the array's written length, and whether the array is a
-/// column, so a return range gives the row at that position.
+/// Where XLOOKUP found its key, and what its return range has to fit.
 pub(super) struct XlookupFound {
     position: Option<usize>,
     len: usize,
@@ -89,9 +81,8 @@ pub(super) struct XlookupBlock {
 }
 
 impl XlookupFound {
-    /// The block of a return range of `rows` by `columns` that belongs to the
-    /// key, or `None` for a missing key. A return range that doesn't fit the
-    /// lookup array is `#VALUE!` either way.
+    /// Returns `None` for a missing key. A return range that doesn't fit the lookup array is
+    /// `#VALUE!` either way.
     pub(super) fn block(
         &self,
         rows: usize,
@@ -141,7 +132,6 @@ impl LookupQuery<'_> {
     }
 }
 
-/// One list entry, borrowed from storage or from a value.
 #[derive(Clone, Copy, Debug)]
 enum Entry<'a> {
     Blank,
@@ -151,11 +141,8 @@ enum Entry<'a> {
     Error(FormulaError),
 }
 
-/// A typed error cell's error, or `None` for an empty cell: the kinds a lookup
-/// list's hot `match` leaves to its default arm. Out of line so that `match`
-/// keeps three explicit kinds. A fourth (`KIND_ERROR`) gave the exact
-/// number scan a second jump table, and lookups ran 1–4% slower on
-/// JavaScriptCore.
+/// The kinds a lookup list's hot `match` leaves to its default arm. A fourth explicit kind gave the
+/// exact number scan a second jump table, and lookups ran 1–4% slower on JavaScriptCore.
 #[inline(never)]
 fn error_or_blank(kind: u8, payload: u64) -> Option<FormulaError> {
     (kind == KIND_ERROR).then(|| FormulaError::from_calculated_or_value_error(payload))
@@ -172,7 +159,6 @@ impl<'a> Entry<'a> {
         }
     }
 
-    /// A stored literal: the same value `literal_cell_value` builds.
     #[inline]
     fn literal(strings: &'a StringStorage, kind: u8, payload: u64) -> Self {
         match kind {
@@ -221,9 +207,8 @@ fn compare(left_entry: Entry<'_>, right_entry: Entry<'_>) -> Ordering {
     }
 }
 
-/// What every search reads: a list's length and its entries by position.
-/// Each list type gets its own copy of the searches, so the dense loops
-/// stay as tight as they are without paged sheets.
+/// Each list type gets its own copy of the searches, so the dense loops stay as tight as they are
+/// without paged sheets.
 trait SearchList {
     fn len(&self) -> usize;
 
@@ -232,7 +217,6 @@ trait SearchList {
 
     fn entry(&self, position: usize) -> Entry<'_>;
 
-    /// Dense storage has a faster scan than an entry per position.
     fn find_number(&self, key: f64, occurrence: Occurrence) -> Option<usize> {
         occurrence.find(
             self.len(),
@@ -241,7 +225,6 @@ trait SearchList {
     }
 }
 
-/// A search list: a dense range's literal sources read in place, or values.
 /// Matching on the list kind per entry keeps one copy of every search.
 enum ListView<'a> {
     /// Entry `i` is the slot `first + i * step` of a dense sheet's sources.
@@ -323,9 +306,8 @@ impl SearchList for ListView<'_> {
     }
 }
 
-/// A clamped range of literal sources, on a dense sheet or a loaded paged
-/// one, which lookups read in place. `first` is the slot of its top-left
-/// cell.
+/// A clamped range of literal sources, which lookups read in place. `first` is the slot of its
+/// top-left cell.
 #[derive(Clone, Copy)]
 pub(crate) struct StorageRange {
     pub(super) sheet: SheetHandle,
@@ -336,8 +318,7 @@ pub(crate) struct StorageRange {
 }
 
 impl StorageRange {
-    /// Where the entries of `part` stand in the sheet's cells, column after
-    /// column: the first one, the distance between two, and their number.
+    /// Returns the first entry, the distance between two, and their number.
     const fn entries(&self, part: ListPart) -> (usize, usize, usize) {
         let (step, count) = match part {
             ListPart::FirstColumn => (1, self.rows),
@@ -356,14 +337,12 @@ use crate::calc::{Ast, Func};
 use crate::store::CellStore;
 use crate::types::{CellRange, EvalResult, FORMULA_RECURSION_LIMIT, LITERAL_KIND_BITS};
 
-/// A lookup argument: a range read in place, or the values of anything else.
 enum LookupArg {
     Storage {
         range: StorageRange,
         known: KnownList,
         written: WrittenShape,
     },
-    /// The settled results of a range several formulas read.
     Settled {
         settled: SettledRange,
         known: KnownList,
@@ -430,7 +409,7 @@ impl LookupArg {
         }
     }
 
-    /// The value at `row` and `column`; `None` outside the written shape.
+    /// `None` outside the written shape.
     fn cell(&self, store: &CellStore, row: usize, column: usize) -> Option<Value> {
         let (rows, columns) = self.shape();
         if row >= rows || column >= columns {
@@ -490,7 +469,6 @@ impl LookupArg {
     }
 }
 
-/// A `VLOOKUP` or `HLOOKUP` call with its key and table read.
 struct TableLookup {
     /// The part of the table that holds the keys.
     part: ListPart,
@@ -500,8 +478,7 @@ struct TableLookup {
 }
 
 impl TableLookup {
-    /// The value in the 1-based column or row `number`, beside the key in the
-    /// `found` row or column.
+    /// `number` is 1-based.
     fn value(&self, store: &CellStore, number: i32, found: usize) -> Result<Value, FormulaError> {
         let index = usize::try_from(number)
             .ok()
@@ -518,9 +495,7 @@ impl TableLookup {
 }
 
 impl CellStore {
-    /// `INDEX`, `MATCH`, `XMATCH`, `VLOOKUP`, `HLOOKUP` and `XLOOKUP`. See
-    /// `eval_func_family` for why families live in out-of-line `*_family`
-    /// handlers.
+    /// See `eval_func_family` for why families live in out-of-line `*_family` handlers.
     #[inline(never)]
     pub(super) fn eval_lookup_family(
         &self,
@@ -637,7 +612,6 @@ impl CellStore {
         }
     }
 
-    /// The key and the table of a `VLOOKUP` or `HLOOKUP` call.
     fn table_lookup(
         &self,
         func: Func,
@@ -662,8 +636,7 @@ impl CellStore {
         })
     }
 
-    /// The row where `VLOOKUP`, or the column where `HLOOKUP`, finds its key;
-    /// `#N/A` when it finds none.
+    /// Gives `#N/A` when it finds none.
     fn search_table(
         &self,
         lookup: &TableLookup,
@@ -696,9 +669,8 @@ impl CellStore {
         .ok_or(FormulaError::Na)
     }
 
-    /// `VLOOKUP` or `HLOOKUP` of one key with an array of column or row
-    /// `numbers`: one search, then a value for each number. A missing key, or
-    /// one number that names no column, is one error for the whole call.
+    /// One search serves every number. A missing key, or one number that names no column, is one
+    /// error for the whole call.
     pub(super) fn lookup_numbers(
         &self,
         call: LiftedCall<'_>,
@@ -724,8 +696,7 @@ impl CellStore {
         Ok(EvalMatrix::new(numbers.rows, numbers.columns, values))
     }
 
-    /// Where XLOOKUP finds its key in its lookup array, a row or a column,
-    /// with the array's length, which its return range must have.
+    /// Returns the array's length too, which its return range must have.
     pub(super) fn xlookup_position(
         &self,
         arguments: &[Ast],
@@ -768,8 +739,8 @@ impl CellStore {
         })
     }
 
-    /// XLOOKUP as an array: the row or column of its return range that belongs
-    /// to the key, or its fourth argument when the key is missing.
+    /// The row or column of the return range that belongs to the key, or the fourth argument when
+    /// the key is missing.
     #[inline(never)]
     pub(super) fn eval_xlookup_array(
         &self,
@@ -864,8 +835,6 @@ impl CellStore {
         }
     }
 
-    /// Searches the `part` list of `arg`: in place for a stored range, with
-    /// its pass state when several formulas read it.
     fn search_list(
         &self,
         (argument, part): (&LookupArg, ListPart),
@@ -939,8 +908,7 @@ impl CellStore {
         }
     }
 
-    /// How this pass finds what it knows about `range`, and whether it reads the
-    /// range, or one with the same start, more than once.
+    /// Tells also whether the pass reads the range, or one with the same start, more than once.
     pub(super) fn known_list(
         &self,
         range: CellRange,
@@ -953,9 +921,8 @@ impl CellStore {
         }
     }
 
-    /// Reads a lookup argument. A range of literal sources is kept in place,
-    /// after the checks `eval_range_matrix` makes; anything else is evaluated
-    /// into values for this lookup.
+    /// A range of literal sources is kept in place, after the checks `eval_range_matrix` makes;
+    /// anything else is evaluated into values for this lookup.
     fn lookup_arg(
         &self,
         ast: &Ast,
@@ -1025,12 +992,10 @@ impl CellStore {
         })
     }
 
-    /// `range` clamped to the sheet, when every cell is a literal source. A
-    /// paged sheet takes [`Self::paged_storage_range`]. The structural, shape
-    /// and byte checks and their errors are those of `eval_range_matrix`.
-    /// `Ok(None)` is a range with a formula or spill cell, a paged range that
-    /// is not fully loaded, one past the sheet's edge, or a depth past the
-    /// literal fast path.
+    /// `range` clamped to the sheet, when every cell is a literal source, with the checks and
+    /// errors of `eval_range_matrix`. `Ok(None)` is a range with a formula or spill cell, a paged
+    /// range that is not fully loaded, one past the sheet's edge, or a depth past the literal fast
+    /// path.
     fn storage_range(
         &self,
         range: CellRange,
@@ -1067,9 +1032,8 @@ impl CellStore {
                 return Ok(None);
             };
 
-            // One pass without a branch per cell: every literal kind fits in
-            // `LITERAL_KIND_BITS`, so one OR over the column finds any other
-            // kind, and a second flag notes whether any cell holds text.
+            // Every literal kind fits in `LITERAL_KIND_BITS`, so one OR over the column finds any
+            // other kind without a branch per cell.
             let (any_kind, any_text) = column_kinds.iter().fold((0, 0), |(any, text), &kind| {
                 (any | kind, text | u8::from(kind == KIND_STRING))
             });
@@ -1111,9 +1075,7 @@ impl CellStore {
 }
 
 impl CellStore {
-    /// [`Self::storage_range`] for a paged sheet: every cell loaded, and a
-    /// literal source with no calculated value over it. One pass over the
-    /// range's runs, so a range several formulas read is checked once.
+    /// One pass over the range's runs, so a range several formulas read is checked once.
     #[inline(never)]
     fn paged_storage_range(
         &self,
@@ -1171,8 +1133,7 @@ fn pending_error<'a>(mut values: impl Iterator<Item = &'a Value>) -> Option<Form
     })
 }
 
-/// A found 0-based index as `MATCH` and `XMATCH` show it, 1-based, or
-/// `#N/A` when nothing matched.
+/// Returns a 1-based position, or `#N/A` when nothing matched.
 fn position_value(found: Option<usize>) -> Value {
     found.map_or(Value::Error(FormulaError::Na), |index| {
         Value::number((index + 1) as f64)
@@ -1190,8 +1151,6 @@ fn classic_key(key: Value) -> Result<Value, FormulaError> {
     }
 }
 
-/// The bytes of the text in the dense cells at `indices`, whose kind bytes
-/// and payloads are `kinds` and `payloads`.
 fn text_bytes(
     strings: &StringStorage,
     kinds: &[u8],
@@ -1211,9 +1170,8 @@ fn text_bytes(
     Ok(bytes)
 }
 
-/// Adds the bytes of the text in the paged cells at `span` to `bytes`.
-/// Whether every cell there is a literal source with no calculated value
-/// over it; the walk stops at the first that is not.
+/// Returns whether every cell of `span` is a literal source with no calculated value over it; the
+/// walk stops at the first that is not.
 fn add_literal_text(
     strings: &StringStorage,
     cells: &CellStorage,
@@ -1241,12 +1199,9 @@ fn add_literal_text(
 }
 
 impl CellStore {
-    /// `LOOKUP(lookup_value, lookup_vector, [result_vector])` and
-    /// `LOOKUP(lookup_value, array)`. The search finds the largest value at
-    /// or below `lookup_value` in an ascending list. The array form
-    /// searches the first row of an array wider than it is tall, and the
-    /// first column otherwise, and returns the value at the same position
-    /// in the last row or column.
+    /// The search finds the largest value at or below `lookup_value` in an ascending list. The
+    /// array form searches the first row of an array wider than it is tall, and the first column
+    /// otherwise, and returns the value at the same position in the last row or column.
     #[inline(never)]
     pub(super) fn eval_vector_lookup(
         &self,

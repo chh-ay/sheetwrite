@@ -1,5 +1,3 @@
-//! Asks for the engine code that a formula needs, before anything calculates it.
-
 use super::array::node_shape;
 use super::functions::module_of;
 use crate::calc::{parse, Ast, Func, Shape};

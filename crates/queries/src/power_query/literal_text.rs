@@ -22,9 +22,7 @@ fn escaped(out: &mut String, value: &str) {
             '\t' => out.push_str("#(tab)"),
             '#' if characters.peek() == Some(&'(') => out.push_str("#(#)"),
             control if control.is_control() => {
-                // Short escapes take four hex digits; longer code points take eight.
                 let code = u32::from(control);
-                // Writing to a String cannot fail.
                 _ = if code <= 0xffff {
                     write!(out, "#({code:04X})")
                 } else {
@@ -44,7 +42,6 @@ pub(crate) fn identifier(out: &mut String, name: &str) {
     out.push('"');
 }
 
-/// A field access `[#"name"]`; quoted identifiers are valid inside brackets.
 pub(crate) fn field(out: &mut String, name: &str) {
     out.push('[');
     identifier(out, name);

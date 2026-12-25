@@ -1,6 +1,5 @@
-//! Fills a new sheet while its file is read. A [`SheetLoad`] keeps its cells
-//! and texts to itself until [`SheetLoad::attach`]: nothing reads or edits a
-//! half-filled sheet, and dropping the load leaves no trace.
+//! A [`SheetLoad`] keeps its cells and texts to itself until [`SheetLoad::attach`]: nothing reads
+//! or edits a half-filled sheet, and dropping the load leaves no trace.
 
 mod areas;
 mod formulas;
@@ -56,7 +55,6 @@ impl RowBlock {
     }
 }
 
-/// Cells that a sheet gets in one step.
 pub(crate) trait Block {
     fn count_set(&self) -> usize;
 
@@ -91,11 +89,10 @@ pub(crate) struct SheetLoad<B> {
     rows: usize,
     columns: usize,
     cells_max: usize,
-    /// How many of the added cells aren't empty.
     set_cells: usize,
 }
 
-/// The store's style for each style number that the loaded cells carry.
+/// The store's styles by the style number that the loaded cells carry.
 type StyleIds<'a> = &'a [u32];
 
 impl<B: Block> SheetLoad<B> {
@@ -216,14 +213,13 @@ fn count_set(cells: &[StyledCell]) -> usize {
 }
 
 impl SheetLoad<RowBlock> {
-    /// Adds rows below all others.
     pub(crate) fn append(&mut self, mut block: RowBlock) -> Result<(), LoadRefusal> {
         block.first_row = self.rows;
         let size = (self.rows + block.rows(), block.width());
         self.add(size, block, Self::rows_that_fit)
     }
 
-    /// The loaded rows and those of `block` before the first one that is too many or too wide.
+    /// Counts the rows before the first one that is too many or too wide.
     fn rows_that_fit(&self, block: &RowBlock) -> usize {
         let mut columns = self.columns;
         let mut rows = self.rows;
@@ -287,7 +283,7 @@ impl Block for RowBlock {
 }
 
 impl StringStorage {
-    /// Returns the new id of each text, or `None` when the ids stay the same.
+    /// Returns the new ids by old id, or `None` when the ids stay the same.
     fn adopt(&mut self, loaded: Self) -> Option<Vec<u32>> {
         if self.len() == 0 {
             let epoch = self.epoch.wrapping_add(1);

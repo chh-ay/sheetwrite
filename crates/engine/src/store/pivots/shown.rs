@@ -1,5 +1,3 @@
-//! What pivots show, kept while an edit may be taken back.
-
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -10,11 +8,8 @@ use crate::sheet_handle::SheetHandle;
 use crate::spill::SpillRange;
 use crate::types::{CellKey, FormulaError};
 
-/// The sheet of a pivot and its place among the sheet's pivots.
 type PivotKey = (SheetHandle, usize);
 
-/// The pivots that an edit changed, as they were before it. One that isn't here is as
-/// it was.
 #[derive(Default)]
 pub(super) struct PivotsBeforeEdit(BTreeMap<PivotKey, ShownPivot>);
 
@@ -28,8 +23,8 @@ struct ShownPivot {
     was_waiting: bool,
 }
 
-/// Notes what a pivot shows now, unless nobody asked for it or an older state is
-/// noted. Everything that changes a pivot in an edit calls this first.
+/// Does nothing when nobody asked for it or an older state is noted. Everything that changes a
+/// pivot in an edit calls this first.
 pub(super) fn note_pivot(
     notes: Option<&mut PivotsBeforeEdit>,
     key: PivotKey,
@@ -49,7 +44,6 @@ pub(super) fn note_pivot(
     });
 }
 
-/// Where a pivot starts and what it reads, which a move of cells changes.
 pub(crate) struct PivotPlace {
     anchor: CellKey,
     source: SourceRef,
@@ -110,7 +104,6 @@ impl PivotRegistry {
         }
     }
 
-    /// The cells that the pivots of a sheet fill.
     pub(crate) fn output_ranges(
         &self,
         sheet: SheetHandle,
@@ -119,7 +112,7 @@ impl PivotRegistry {
         pivots.filter_map(|pivot| pivot.attempt)
     }
 
-    /// All of each pivot but its answers, which [`CellStore`] has to be asked for.
+    /// Leaves out its answers, which [`CellStore`] has to be asked for.
     #[cfg(test)]
     pub(crate) fn described(&self) -> Vec<String> {
         let Self {
@@ -139,7 +132,6 @@ impl PivotRegistry {
         lines
     }
 
-    /// From now on, notes each pivot before its first change.
     pub(crate) fn note_changes(&mut self) {
         self.before_edit = Some(PivotsBeforeEdit::default());
     }
@@ -148,8 +140,8 @@ impl PivotRegistry {
         self.before_edit = None;
     }
 
-    /// The pivots show what they showed at [`Self::note_changes`]. The caches of those
-    /// that changed may not fit, so each is made again at the next change of its source.
+    /// The pivots show what they did at [`Self::note_changes`]. The caches of those that changed
+    /// may not fit, so each is made again at the next change of its source.
     pub(crate) fn restore_changes(&mut self) {
         let noted = self.before_edit.take().unwrap_or_default();
         for ((sheet, index), before) in noted.0 {

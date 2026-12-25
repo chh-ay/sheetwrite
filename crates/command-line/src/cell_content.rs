@@ -13,15 +13,15 @@ const RELATIVE_NOISE: f64 = 1e-9;
 /// What is left when equal amounts cancel out.
 const ABSOLUTE_NOISE: f64 = 1e-12;
 
-/// What a cell holds or a formula gives, in the JSON that edits take too: a text that looks like a
-/// formula is `{"text": "=A1"}`.
+/// What a cell holds or a formula gives, in the JSON that edits take too.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum CellContent {
     Blank,
     Number(f64),
     Logical(bool),
     Text(String),
-    FormulaLikeText(String),
+    /// With its `=`.
+    Formula(String),
     Error(CellError),
 }
 
@@ -32,7 +32,7 @@ impl CellContent {
             BlockCell::Blank | BlockCell::NotLoaded => Self::Blank,
             BlockCell::Number(number) => Self::Number(number),
             BlockCell::Bool(is_true) => Self::Logical(is_true),
-            BlockCell::Text(text) => Self::from_text(text),
+            BlockCell::Text(text) => Self::Text(text.to_owned()),
             BlockCell::Error(error) => Self::Error(error),
             // Excel saves no blank result: it is 0 or an empty text.
             BlockCell::Formula(formula) => {
@@ -44,7 +44,7 @@ impl CellContent {
     /// What someone would type to get the cell: its formula, or its value.
     pub(crate) fn input_of(cell: BlockCell<'_>) -> Self {
         match cell {
-            BlockCell::Formula(formula) => Self::Text(formula.text().to_owned()),
+            BlockCell::Formula(formula) => Self::Formula(formula.text().to_owned()),
             BlockCell::Blank
             | BlockCell::NotLoaded
             | BlockCell::Number(_)
@@ -80,14 +80,6 @@ impl CellContent {
 
         self.is_saved_form_of(calculated)
     }
-
-    fn from_text(text: &str) -> Self {
-        if text.starts_with('=') {
-            Self::FormulaLikeText(text.to_owned())
-        } else {
-            Self::Text(text.to_owned())
-        }
-    }
 }
 
 impl Serialize for CellContent {
@@ -101,7 +93,7 @@ impl Serialize for CellContent {
             },
             Self::Logical(is_true) => serializer.serialize_bool(*is_true),
             Self::Text(text) => serializer.serialize_str(text),
-            Self::FormulaLikeText(text) => serializer.collect_map([("text", text)]),
+            Self::Formula(text) => serializer.collect_map([("formula", text)]),
             Self::Error(error) => serializer.collect_map([("error", error.shown_text())]),
         }
     }
@@ -120,7 +112,7 @@ impl fmt::Display for CellContent {
             Self::Logical(true) => formatter.write_str("TRUE"),
             Self::Logical(false) => formatter.write_str("FALSE"),
             // A line end or a tab in a cell would look like the next cell.
-            Self::Text(text) | Self::FormulaLikeText(text) => {
+            Self::Text(text) | Self::Formula(text) => {
                 let shown = text.replace('\n', "\\n").replace('\t', "\\t");
                 formatter.write_str(&shown)
             }

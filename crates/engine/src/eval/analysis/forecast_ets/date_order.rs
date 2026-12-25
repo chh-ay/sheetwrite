@@ -78,7 +78,6 @@ fn partition(points: &mut [Point]) -> Split {
             .skip(left + 1)
             .position(|point| point.time > pivot)
             .map_or(count, |offset| left + 1 + offset);
-        // The first point is never later than the pivot, so one is found.
         right = points
             .iter()
             .take(right)

@@ -1,13 +1,7 @@
-//! Multi-area references: unions `(A1,C3)`, intersections `A1:C3 B2:D4` and
-//! 3-D references `Sheet1:Sheet3!A1`; and the implicit intersection `@A1:A9`
-//! of one reference with the formula's row or column.
-//!
-//! An intersection of single-area references is itself a single area, so
-//! `range_from_ast` resolves it and every range consumer accepts it. Unions
-//! and 3-D references have several areas: the aggregate functions read them
-//! area by area here, INDEX picks one area of a union, AREAS counts areas, and
-//! every other position gives `#VALUE!`, as a union does in Excel. A defined
-//! name whose formula is a union (`Data!$A$1,Data!$A$3`) reads as that union.
+//! Multi-area references: unions `(A1,C3)`, intersections `A1:C3 B2:D4` and 3-D references
+//! `Sheet1:Sheet3!A1`; and the implicit intersection `@A1:A9`. The aggregate functions read several
+//! areas one by one here, INDEX picks one area of a union, AREAS counts areas, and every other
+//! position gives `#VALUE!`, as a union does in Excel.
 
 use crate::calc::{Ast, Func, NameUse, SheetSpanRef};
 use crate::convert::{f64_from_usize, usize_from_u32};
@@ -24,11 +18,8 @@ use super::place::placed_range;
 use super::shape::Extent;
 use super::{EvalAt, EvalPass};
 
-/// One range of a multi-area reference and the depth to read it at, or the
-/// error of a part that can't be read.
 pub(super) type AreaRange = Result<(CellRange, usize), FormulaError>;
 
-/// The area that INDEX reads.
 #[cfg_attr(
     target_arch = "wasm32",
     expect(
@@ -37,7 +28,6 @@ pub(super) type AreaRange = Result<(CellRange, usize), FormulaError>;
     )
 )]
 pub(super) enum IndexArea<'a> {
-    /// A reference, resolved for the cell being evaluated.
     Range(CellRange),
     /// An expression that is no reference, such as an array.
     Expression(&'a Ast),
@@ -53,13 +43,11 @@ pub(super) fn has_areas(argument: &Ast, names: NameScope<'_>) -> bool {
     matches!(argument, Ast::Func(Func::Union, ..) | Ast::SheetSpan(_))
 }
 
-/// Whether the name `used` holds a union of areas for the formula's sheet.
 #[inline]
 fn is_union_name(used: NameUse, names: NameScope<'_>) -> bool {
     names.facts(used).has(NameFacts::UNION)
 }
 
-/// The functions that Excel lets read a 3-D reference.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "every other function refuses a 3-D reference; listing them all would only repeat the registry"
@@ -156,10 +144,8 @@ impl CellStore {
         }
     }
 
-    /// `@operand`, Excel's implicit intersection operator ([implicit
-    /// intersection](https://support.microsoft.com/en-us/office/implicit-intersection-operator-ce3be07b-0101-4450-a24e-c1c999be2b34)):
-    /// a reference reads its cell in the formula's row or column, an array
-    /// its top-left value, and a single value is itself.
+    /// `@operand`: a reference reads its cell in the formula's row or column, an array its top-left
+    /// value, and a single value is itself.
     pub(super) fn eval_implicit_intersection(
         &self,
         arguments: &[Ast],
@@ -215,10 +201,8 @@ impl CellStore {
         }
     }
 
-    /// Pushes every cell of `areas`, the ranges of a union or 3-D reference as
-    /// [`Self::area_ranges`] lists them, as one argument of an aggregate
-    /// function, area by area. Its shape is one column of all those cells,
-    /// since the areas need not line up.
+    /// Pushes every cell of `areas` as one argument of an aggregate function, area by area. Its
+    /// shape is one column, since the areas need not line up.
     pub(super) fn eval_area_values(
         &self,
         areas: Vec<AreaRange>,
@@ -233,8 +217,7 @@ impl CellStore {
 
         let cells = values.len() - start;
         if cells == 0 {
-            // Every sheet of the span is smaller than the range. One blank
-            // keeps the argument, and the aggregates skip blank cells.
+            // One blank keeps the argument, and the aggregates skip blank cells.
             values.push_range(Value::Blank)?;
             return Ok(Extent::CELL);
         }
@@ -244,8 +227,6 @@ impl CellStore {
         })
     }
 
-    /// [`Self::area_ranges`] of each part of a union, in order, up to and
-    /// including the first error.
     fn union_area_ranges(
         &self,
         func: Func,
@@ -268,9 +249,9 @@ impl CellStore {
         ranges
     }
 
-    /// The ranges of a union or 3-D reference that `func` reads, in order,
-    /// each with the depth to read it at. A part that `func` can't read ends
-    /// the list with its error, so the ranges before it are still read first.
+    /// The ranges of a union or 3-D reference that `func` reads, each with the depth to read it at.
+    /// A part that `func` can't read ends the list with its error, so the ranges before it are
+    /// still read first.
     pub(super) fn area_ranges(
         &self,
         func: Func,
@@ -324,9 +305,7 @@ impl CellStore {
         }
     }
 
-    /// The ranges of the union that the name `used` holds, as
-    /// [`Self::area_ranges`] reads them, for the cell being evaluated. A name
-    /// that holds no formula ends the list with its error.
+    /// A name that holds no formula ends the list with its error.
     #[cold]
     #[inline(never)]
     fn name_area_ranges(
@@ -341,10 +320,7 @@ impl CellStore {
             .unwrap_or_else(|| vec![Err(read.error().unwrap_or(FormulaError::Value))])
     }
 
-    /// The range of a 3-D reference on each of its sheets, each with the
-    /// depth to read it at.
     fn sheet_span_ranges(&self, span: &SheetSpanRef, depth: usize) -> Vec<AreaRange> {
-        // This workbook misses its first or last sheet.
         if span.sheets.is_empty() {
             return vec![Err(FormulaError::Ref)];
         }
@@ -369,9 +345,8 @@ impl CellStore {
             .collect()
     }
 
-    /// The area that INDEX reads: area `area_num` (from 1, default 1) of a
-    /// union or of a name that holds one, or the reference itself, which
-    /// has only area 1.
+    /// The area that INDEX reads: area `area_num` (from 1) of a union or of a name that holds one,
+    /// or the reference itself, which has only area 1.
     pub(super) fn index_area<'a>(
         &self,
         reference: &'a Ast,
@@ -387,7 +362,6 @@ impl CellStore {
         self.area_at(reference, index, sheet, depth)
     }
 
-    /// Area `index` (from 0) of `reference`, as [`Self::index_area`] reads it.
     fn area_at<'a>(
         &self,
         reference: &'a Ast,
@@ -440,8 +414,7 @@ impl CellStore {
         Ok(range_from_ast(area, names).map_or(IndexArea::Expression(area), IndexArea::Range))
     }
 
-    /// Area `index` of the union that the name `used` holds, resolved for the
-    /// cell being evaluated. An area that is no reference is `#VALUE!`.
+    /// An area that is no reference is `#VALUE!`.
     #[cold]
     #[inline(never)]
     fn name_area_at(

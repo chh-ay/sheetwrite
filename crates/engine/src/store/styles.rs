@@ -1,5 +1,3 @@
-//! The workbook's list of styles. Cells hold only their numbers.
-
 use rustc_hash::FxHashMap;
 use sheetwrite_document::{from_json, to_json, RecordError, Style, StyleId, ThemePalette};
 
@@ -34,7 +32,6 @@ impl CellStore {
     /// Why the text is no style. Then no number was given.
     pub fn changed_styles(&mut self, shown: &[u32], change: &str) -> Result<Vec<u32>, RecordError> {
         let laid_over: Style = from_json(change)?;
-        // A range has few different styles, however many cells it has.
         let mut known: FxHashMap<u32, u32> = FxHashMap::default();
 
         Ok(shown
@@ -50,15 +47,14 @@ impl CellStore {
             .collect())
     }
 
-    /// The styles with these numbers as a JSON list. A number that nobody has given
-    /// reads as the plain style.
+    /// Returns a JSON list. A number that nobody has given reads as the plain style.
     #[must_use]
     pub fn styles_as_json(&self, numbers: &[u32]) -> String {
         self.styles_as_list(numbers, to_json)
     }
 
-    /// The same list in the form that the painters read, with the colors of `theme`.
-    /// Without one they are those of Excel's Office theme.
+    /// Returns the form that the painters read, with the colors of `theme`; without one, those of
+    /// Excel's Office theme.
     #[must_use]
     pub fn painted_styles_as_json(&self, numbers: &[u32], theme: &[u32]) -> String {
         let colors = ThemePalette::new(theme).unwrap_or_default();

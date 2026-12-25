@@ -59,7 +59,6 @@ impl Argument {
         }
     }
 
-    /// `@argument`
     pub(super) fn intersected(self) -> Self {
         match self {
             Self::Reference(Reference::Range(range)) => Self::range(
@@ -116,7 +115,6 @@ fn is_position(func: Func, argument: usize) -> bool {
     }
 }
 
-/// The list that a function like `SUM` reads its arguments into.
 pub(super) trait ArgumentList {
     /// Adds one value, read from a cell when `from_cell`. An error value stops
     /// a list that doesn't keep errors.
@@ -132,7 +130,6 @@ pub(super) trait ArgumentList {
     ) -> FormulaResult<Extent>;
 }
 
-/// The argument at `index` of a call of `func`.
 #[derive(Clone, Copy)]
 pub(super) struct ArgumentSlot<'a> {
     pub(super) func: Func,
@@ -140,7 +137,6 @@ pub(super) struct ArgumentSlot<'a> {
     pub(super) argument: &'a Ast,
 }
 
-/// Whether `argument` may stand for a reference that isn't written there.
 const fn may_pass_reference(argument: &Ast) -> bool {
     if let Ast::Func(called, ..) = argument {
         return can_return_reference(*called);
@@ -152,7 +148,6 @@ const fn may_pass_reference(argument: &Ast) -> bool {
     )
 }
 
-/// Whether a call of `func` can return a reference.
 const fn can_return_reference(func: Func) -> bool {
     source_argument(func).is_some()
         || is_runtime_reference(func)
@@ -215,11 +210,9 @@ fn can_be_reference(ast: &Ast, names: NameScope<'_>) -> bool {
 }
 
 impl CellStore {
-    /// Adds an argument that a call, a LET name, a defined name or a LAMBDA
-    /// parameter may pass on as a reference to `list`, for the functions that
-    /// read a cell unlike a value: with an empty A1, `=AVERAGE(5,IF(TRUE,A1))`
-    /// is 5 and `=AVERAGE(5,)` is 2.5. Returns its shape, or `None` for any
-    /// other argument, which isn't added.
+    /// Adds an argument that may stand for a reference to `list`, for the functions that read a
+    /// cell unlike a value: with an empty A1, `=AVERAGE(5,IF(TRUE,A1))` is 5 and `=AVERAGE(5,)` is
+    /// 2.5. Returns `None` for any other argument, which isn't added.
     #[inline]
     pub(super) fn push_passed_argument(
         &self,
@@ -467,7 +460,6 @@ impl CellStore {
         Ok(areas)
     }
 
-    /// A call that returns part of its argument `source`.
     fn eval_selection(
         &self,
         call: ReferenceCall<'_>,

@@ -80,23 +80,23 @@ const binaryen_release = (target: string, sha256: string): ToolRelease => {
 const WASM_PACK: ToolReleases = {
   "darwin-arm64": wasm_pack_release(
     "aarch64-apple-darwin",
-    "bcaf2a418ae39c874b072ea122fec58e11970862cbd8fd4eca2f00a17f76c536",
+    "c8a41df50f9ae19ebc4eb61bbfcfc4669259c84c254bbcd815824ea229dfcb5a",
   ),
   "darwin-x64": wasm_pack_release(
     "x86_64-apple-darwin",
-    "9387715ad345a1fe58751d60c80f49d9139957540728bafd0668d005a37cef62",
+    "f04cf7e055c6aba1b25ceca082db4469d553e8a58adb1491b3c7b86394dcc721",
   ),
   "linux-arm64": wasm_pack_release(
     "aarch64-unknown-linux-musl",
-    "7004853c7925ae1984033b5f25866ec604bbc921ef956d5e6c5595bc5af6d30c",
+    "67add01f837e0f1596606dd03aa7ff923dbc66abc2504ae2b480c31d6702307a",
   ),
   "linux-x64": wasm_pack_release(
     "x86_64-unknown-linux-musl",
-    "410101009739b9d01c7d5affaaad6e9c9a24b4cba6791a4805db8e89b9bf7af2",
+    "2de6f571dc0dcaa5e141930310b2ac63be16d93712f74897c110399a16203adf",
   ),
   "win32-x64": wasm_pack_release(
     "x86_64-pc-windows-msvc",
-    "80afe1f95aaa3f7442917c4457c8316bd1a383c1f27eb0e40601ff3ee3217583",
+    "654ec99ea00e815f9558d470ea1170e83f5e76c95cdc87ea7aef499e38099947",
   ),
 };
 
@@ -184,7 +184,7 @@ const MBX: ToolReleases = {
 
 /**
  * The binaryen release the wasm-opt cache runs; wasm-pack's own download (binaryen 130
- * for wasm-pack 0.15.1) is never used. No Windows entry: the wasm-opt cache does not run there.
+ * for wasm-pack 0.15.2) is never used. No Windows entry: the wasm-opt cache does not run there.
  */
 const BINARYEN: ToolReleases = {
   "darwin-arm64": binaryen_release(

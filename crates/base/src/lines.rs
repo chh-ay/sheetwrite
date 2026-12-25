@@ -5,7 +5,6 @@ pub enum Axis {
 }
 
 impl Axis {
-    /// How many rows or columns Excel's sheet has.
     #[inline]
     #[must_use]
     pub const fn length(self) -> u32 {
@@ -33,7 +32,6 @@ pub struct Lines {
 }
 
 impl Lines {
-    /// `None` for no lines, and past Excel's last row or column.
     #[inline]
     #[must_use]
     pub const fn new(axis: Axis, first: u32, count: u32) -> Option<Self> {
@@ -83,7 +81,6 @@ impl Lines {
         self.last - self.first + 1
     }
 
-    /// Whether they are all rows or all columns there are, as in `A:A`.
     #[inline]
     #[must_use]
     pub const fn is_whole_sheet(self) -> bool {

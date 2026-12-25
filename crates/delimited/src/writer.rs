@@ -1,5 +1,3 @@
-//! Records to a file's bytes.
-
 use crate::dialect::separator_line;
 use crate::encoding::Encoding;
 use crate::problem::{Occurrences, Place};
@@ -97,7 +95,6 @@ impl Writer {
         self.text.push('"');
     }
 
-    /// A field with nothing between its delimiters.
     pub fn blank(&mut self) {
         if self.place.column > 0 {
             self.text.push(char::from(self.options.delimiter));
@@ -137,7 +134,6 @@ impl Writer {
         }
     }
 
-    /// Fields where `?` replaced a character.
     #[must_use]
     pub const fn missing_characters(&self) -> &Occurrences {
         &self.missing_characters

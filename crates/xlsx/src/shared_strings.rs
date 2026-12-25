@@ -6,7 +6,6 @@ use crate::problem::{Problem, ProblemKind, Problems};
 use crate::spreadsheet::{check_root, Rich};
 use crate::xml::reader::{Token, XmlReader};
 
-/// The texts most cells refer to by number, in one buffer.
 #[derive(Debug, Default)]
 pub(crate) struct SharedStrings {
     text: String,

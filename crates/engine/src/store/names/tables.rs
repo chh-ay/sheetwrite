@@ -1,12 +1,8 @@
-//! Defined names and workbook tables: a table's name read as a name, and the
-//! named formulas that follow a change to a table.
-
 use super::*;
 use crate::calc::{rename_table_refs, same_name, WrittenTableRef};
 use crate::tables::Table;
 
-/// Point each name `old` of `ast` at the table `name`, which it was the name
-/// of; whether there was one.
+/// Points each name `old` at the table `name`; returns whether there was one.
 fn rename_whole_table(ast: &mut Ast, old: &str, name: &str) -> bool {
     let mut names_table = false;
     let written = std::mem::replace(ast, Ast::Missing);
@@ -22,9 +18,8 @@ fn rename_whole_table(ast: &mut Ast, old: &str, name: &str) -> bool {
 }
 
 impl CellStore {
-    /// The data of the workbook table `name`, which its name alone reads, for
-    /// a formula on `formula_sheet`. The definition of a name, on no sheet,
-    /// keeps its table references unbound until a cell reads it.
+    /// Gives what a table's name alone reads. The definition of a name, on no sheet, keeps its
+    /// table references unbound until a cell reads it.
     pub(super) fn whole_table(&self, name: &str, formula_sheet: SheetHandle) -> Option<Ast> {
         self.bindings.tables.named(name)?;
         let written = WrittenTableRef::whole(Cow::Borrowed(name));
@@ -43,8 +38,7 @@ impl CellStore {
             .map(Ast::Structured)
     }
 
-    /// Whether the table `name`, or without a name the one that holds the cell `at`, has more than
-    /// one data row.
+    /// Without a name, this is about the table that holds the cell `at`.
     pub(crate) fn has_several_rows(&self, name: Option<&str>, at: AbsCellKey) -> bool {
         let tables = &self.bindings.tables;
         let found = match name {
@@ -66,8 +60,7 @@ impl CellStore {
         ids.iter().copied().filter(names_table).collect()
     }
 
-    /// Add to `changed` the names whose formula has a table reference: a
-    /// table edit changes how the formulas that use them read.
+    /// A table edit changes how the formulas that use them read.
     pub(in crate::store) fn add_names_over_tables(&self, changed: &mut Vec<NameId>) {
         for (id, entry) in self.bindings.names.entries_with_ids() {
             let mut uses_table = false;
@@ -80,8 +73,7 @@ impl CellStore {
         }
     }
 
-    /// Follow the rename of a table or of its columns in every named formula:
-    /// the table in `slot` was `previous`.
+    /// The table in `slot` was `previous`.
     pub(in crate::store) fn rename_table_in_named_formulas(&mut self, slot: u16, previous: &Table) {
         let Bindings { names, tables } = &mut self.bindings;
         let Some(table) = tables.get(slot) else {

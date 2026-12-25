@@ -9,7 +9,6 @@ use sheetwrite_base::{CellPos, Cut, Shift};
 use self::row_sort::RowSort;
 use crate::cell_block::CellBlock;
 use crate::document::{DocumentChanges, DocumentRefusal};
-use crate::edits::workbook::{CellStep, NoRoom};
 use crate::ids::SheetId;
 use crate::sheet_area::SheetArea;
 use crate::style_runs::StyleRuns;
@@ -103,17 +102,17 @@ impl Change {
     }
 }
 
-impl From<CellStep> for Change {
-    fn from(step: CellStep) -> Self {
-        match step {
-            CellStep::Write { area, block } => Self::Cells {
-                first: area.area.first(),
-                sheet: area.sheet_id,
-                block,
-            },
-            CellStep::Clear(area) => Self::ClearCells(area),
-        }
-    }
+/// What the store can't take in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoRoom {
+    /// A sheet that loads from a data source keeps this many changed cells
+    /// until they are saved.
+    UnsavedCells {
+        count_max: usize,
+    },
+    /// The workbook holds as many formulas as it can.
+    Formulas,
+    Memory,
 }
 
 /// Why changes can't be made. Then none of them is.

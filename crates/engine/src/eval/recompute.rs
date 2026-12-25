@@ -73,14 +73,7 @@ impl CellStore {
 
         self.order_affected(&affected, &mut memo);
 
-        // A formula that was an array can still have to give up its spill, as
-        // when the name it reads now stands for one cell.
-        let holds_spill = self.sheets.iter().any(|sheet| !sheet.spill.is_empty());
-        if self
-            .graph
-            .index()
-            .is_some_and(|index| !holds_spill && !index.has_dynamic_arrays())
-        {
+        if !self.can_have_spills() {
             if self.independent_pass() {
                 self.evaluate_independent_pass(&affected, &mut memo);
             } else {
@@ -300,6 +293,19 @@ impl CellStore {
         }
 
         self.recompute_at_volatile_serial(seeds);
+    }
+
+    /// Whether a formula has a spill, or can get one when it is calculated.
+    pub(crate) fn can_have_spills(&self) -> bool {
+        if !self.has_formulas() {
+            return false;
+        }
+
+        // A formula that was an array can still have to give up its spill, as
+        // when the name it reads now stands for one cell.
+        let holds_spill = self.sheets.iter().any(|sheet| !sheet.spill.is_empty());
+        let index = self.graph.index();
+        holds_spill || index.is_none_or(|known| known.has_dynamic_arrays())
     }
 
     /// Recalculates `seeds`, then the pivots whose sources or outputs changed.

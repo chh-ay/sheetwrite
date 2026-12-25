@@ -1,12 +1,7 @@
-//! FORECAST.ETS, FORECAST.ETS.CONFINT, FORECAST.ETS.SEASONALITY and
-//! FORECAST.ETS.STAT: Excel's additive exponential-smoothing forecasts.
-//!
-//! Microsoft documents the arguments of these functions but not the
-//! algorithm. The experiments behind each rule are on issue #384. Known gaps:
-//! - FORECAST.ETS.CONFINT at a confidence of 85% or less can differ in the
-//!   last digits, because Excel's normal quantile uses its own algorithm;
-//! - a target 2,147,483,647.5 steps out differs from the tenth digit on;
-//! - a timeline with points off the step grid.
+//! Excel's additive exponential-smoothing forecasts. Microsoft documents the arguments but not the
+//! algorithm. Known gaps: FORECAST.ETS.CONFINT at a confidence of 85% or less can differ in the
+//! last digits, a target 2,147,483,647.5 steps out differs from the tenth digit on, and a timeline
+//! with points off the step grid.
 
 mod calendar_units;
 mod date_order;
@@ -38,8 +33,6 @@ family_functions! {
     FORECAST_ETS_STAT = "FORECAST.ETS.STAT",
 }
 
-/// The arguments that take one value: the target, the confidence level,
-/// the statistic and the seasonality, completion and aggregation codes.
 /// The values and timeline are ranges or arrays.
 pub(super) const fn value_args(function: Function) -> ValueArgs {
     match function {
@@ -54,12 +47,9 @@ pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResu
     calculate(function, values).map_or_else(Value::Error, Value::number)
 }
 
-/// The confidence level CONFINT uses when none is given.
 const DEFAULT_LEVEL: f64 = 0.95;
-/// The seasonality code that asks for detection, the default.
 const DETECT_SEASONS: usize = 1;
 
-/// The whole numbers a code argument takes, and its default.
 #[derive(Clone, Copy, Debug)]
 struct Codes {
     default: Option<f64>,
@@ -67,7 +57,6 @@ struct Codes {
     highest: f64,
 }
 
-/// Seasonality: 1 detects, 0 is none; at most the hours of a leap year.
 const SEASONALITY_CODES: Codes = Codes {
     default: Some(1.0),
     lowest: 0.0,
@@ -91,7 +80,6 @@ const STATISTIC_CODES: Codes = Codes {
 /// FORECAST.ETS takes horizons below 2^31 steps; CONFINT needs the step
 /// above the horizon below it too.
 const HORIZON_LIMIT: f64 = 2_147_483_648.0;
-/// The statistics FORECAST.ETS.STAT shows, by code.
 const ALPHA: usize = 1;
 const BETA: usize = 2;
 const GAMMA: usize = 3;
@@ -108,14 +96,12 @@ enum Seasons {
     Length(usize),
 }
 
-/// The optional arguments after the timeline.
 #[derive(Clone, Copy, Debug)]
 struct Options {
     seasons: Seasons,
     data: DataOptions,
 }
 
-/// How missing steps are filled and points on one date combined.
 #[derive(Clone, Copy, Debug)]
 struct DataOptions {
     completion: Completion,
@@ -212,7 +198,6 @@ fn calculate(function: Function, values: &FuncAccumulator) -> FormulaResult<f64>
     }
 }
 
-/// Statistic `code`, 1 to 7, of `fit` over `series`.
 fn shown_statistic(fit: &Fit, series: &[f64], code: usize) -> f64 {
     let weights = fit.shown_weights();
     match code {
@@ -232,8 +217,6 @@ fn shown_statistic(fit: &Fit, series: &[f64], code: usize) -> f64 {
     }
 }
 
-/// The series in the values and timeline arguments at `data` and
-/// `data + 1`, and the model fitted to it.
 fn fitted(values: &FuncAccumulator, data: usize, options: Options) -> FormulaResult<Fitted> {
     let series = read_series(values, data, options.data)?;
     let period = match options.seasons {
@@ -257,7 +240,6 @@ fn read_series(
     )
 }
 
-/// The seasonality, completion and aggregation arguments from `first`.
 fn read_options(values: &FuncAccumulator, first: usize) -> FormulaResult<Options> {
     let length = whole_number(values, first, SEASONALITY_CODES)?;
     let seasons = if length == DETECT_SEASONS {
@@ -271,7 +253,6 @@ fn read_options(values: &FuncAccumulator, first: usize) -> FormulaResult<Options
     })
 }
 
-/// The completion and aggregation arguments from `first`.
 fn read_data_options(values: &FuncAccumulator, first: usize) -> FormulaResult<DataOptions> {
     let completion = match whole_number(values, first, COMPLETION_CODES)? {
         0 => Completion::Zeros,
@@ -292,8 +273,7 @@ fn read_data_options(values: &FuncAccumulator, first: usize) -> FormulaResult<Da
     })
 }
 
-/// The code argument at `index`; a fraction or a number outside the codes
-/// is `#NUM!`, as Excel does not truncate these codes.
+/// A fraction or a number outside the codes is `#NUM!`: Excel does not truncate these codes.
 fn whole_number(values: &FuncAccumulator, index: usize, codes: Codes) -> FormulaResult<usize> {
     let number = number_arg(values, index, codes.default)?;
     if number.fract() != 0.0 || number < codes.lowest || number > codes.highest {
