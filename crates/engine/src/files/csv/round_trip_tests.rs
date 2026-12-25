@@ -7,9 +7,10 @@ use super::column::{ColumnRequest, ColumnSummary};
 use super::export::{used_size, Content, Export, ExportOptions};
 use super::field::{ColumnType, Convert};
 use super::import::{Import, ImportOptions, LoadedFile, QuotedFields};
-use super::number_text::{push_number, NumberForm};
+use super::number_text::push_number;
 use crate::cells::{payload_num, payload_str_id, MAX_DENSE_CELLS};
 use crate::convert::u32_from_usize;
+use crate::eval::number_format::NumberForm;
 use crate::eval::number_locale::NumberLocale;
 use crate::eval::text_entry::{Conventions, EntryFormat};
 use crate::query::find::formats::FormatTable;
@@ -430,7 +431,7 @@ fn a_cell_the_formula_bar_and_a_file_agree_on_what_is_a_date() {
             Some("3/15/2023  2:24:00 PM"),
             "2023-03-15 14:24:00",
         ),
-        ("AM/PM", "PM", Some("3/15/2023  2:24:00 PM"), "45000.6"),
+        ("AM/PM", "PM", None, "45000.6"),
         ("@_d", "45000.6", None, "45000.6"),
     ] {
         let mut text = String::new();

@@ -14,8 +14,7 @@ mod render;
 mod section_choice;
 mod tokens;
 pub(super) use accepted::is_malformed;
-pub(crate) use date_parts::date_kind;
-pub(crate) use date_parts::DateKind;
+pub(crate) use date_parts::NumberForm;
 use render::render;
 use section_choice::{section_for, Choice};
 use tokens::parse_section;
@@ -450,14 +449,13 @@ pub(super) fn format_number(number: f64, code: &str) -> Result<Option<String>, F
     format_number_shown(number, code, Shown::default())
 }
 
-/// A negative number that its section rounds to zero is shown as one just above zero, which another
+/// A negative number that its section rounds to zero is shown without its sign, which another
 /// section may take: -0.4 with `0"a";[>=100]0"b";0"c"` is `0a`.
 fn format_number_shown(
     number: f64,
     code: &str,
     shown: Shown<'_>,
 ) -> Result<Option<String>, FormulaError> {
-    const ABOVE_ZERO: f64 = 1e-300;
     let (part, value) = match section_for(number, code) {
         Choice::Section(part, value) => (part, value),
         Choice::General => return Ok(Some(shown_general(number, shown))),
@@ -468,7 +466,7 @@ fn format_number_shown(
     };
 
     render(&section, value, shown)?.map_or_else(
-        || format_number_shown(ABOVE_ZERO, code, shown),
+        || format_number_shown(value.abs(), code, shown),
         |text| Ok(Some(text)),
     )
 }

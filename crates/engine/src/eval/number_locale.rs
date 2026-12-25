@@ -8,7 +8,7 @@ use std::borrow::Cow;
 
 use rustc_hash::FxHashMap;
 
-use super::number_format::{cell_number_text, date_kind, general_in_places, significant, DateKind};
+use super::number_format::{cell_number_text, general_in_places, significant, NumberForm};
 use super::text_entry::{Conventions, DateOrder};
 
 const MONTHS: usize = 12;
@@ -247,19 +247,20 @@ impl NumberLocale {
     /// other code, and a date Excel cannot show.
     pub(crate) fn formula_bar_text(&self, number: f64, code: &str) -> Option<String> {
         let (short_date, long_time) = (&*self.short_date, &*self.long_time);
-        let shown_code = match date_kind(code) {
+        let shown_code = match NumberForm::of_code(code) {
             // Keep in step with `formula_bar_shows`.
-            None => {
-                return code.ends_with('%').then(|| {
-                    let percent = significant(number * 100.0).to_string();
-                    format!("{}%", localized(percent, &self.decimal))
-                });
+            NumberForm::Decimal => return None,
+            NumberForm::Percent => {
+                let percent = significant(number * 100.0).to_string();
+                return Some(format!("{}%", localized(percent, &self.decimal)));
             }
-            Some(DateKind::Time) if number < 1.0 => long_time.to_owned(),
-            Some(_) if number.fract() == 0.0 && !self.whole_date_shows_time => {
+            NumberForm::Time if number < 1.0 => long_time.to_owned(),
+            NumberForm::Date | NumberForm::Time
+                if number.fract() == 0.0 && !self.whole_date_shows_time =>
+            {
                 short_date.to_owned()
             }
-            Some(_) => format!("{short_date}  {long_time}"),
+            NumberForm::Date | NumberForm::Time => format!("{short_date}  {long_time}"),
         };
 
         Some(self.cell_text(number, &shown_code)).filter(|text| text != "#")
@@ -405,7 +406,7 @@ impl NumberLocales {
 }
 
 pub(crate) fn formula_bar_shows(code: &str) -> bool {
-    date_kind(code).is_some() || code.ends_with('%')
+    NumberForm::of_code(code) != NumberForm::Decimal
 }
 
 fn localized(text: String, decimal: &str) -> String {

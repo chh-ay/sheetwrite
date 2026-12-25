@@ -7,7 +7,7 @@ use sheetwrite_document::NumberFormat;
 use sheetwrite_xlsx::{DateSystem, WorkbookReader};
 
 use crate::convert::usize_from_u32;
-use crate::eval::number_format::{date_kind, DateKind};
+use crate::eval::number_format::NumberForm;
 
 /// The number that a workbook counting from 1900 has for 1 January 1904.
 const DAYS_TO_1904: f64 = 1462.0;
@@ -53,6 +53,6 @@ fn shows_date(format: &NumberFormat) -> bool {
         NumberFormat::BuiltIn(number) => {
             matches!(number.get(), 14..=17 | 22 | 27..=31 | 36 | 50..=54 | 57 | 58)
         }
-        NumberFormat::Code(code) => date_kind(code.as_str()) == Some(DateKind::Date),
+        NumberFormat::Code(code) => NumberForm::of_code(code.as_str()) == NumberForm::Date,
     }
 }

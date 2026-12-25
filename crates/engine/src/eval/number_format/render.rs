@@ -51,10 +51,15 @@ impl<'a> Places<'a> {
         }
     }
 
-    fn push(&self, digit: char, place: usize, text: &mut String) {
-        text.push(digit);
+    /// Behind a `?` without a digit, the group comma is a space, too.
+    fn push(&self, shown: char, place: usize, text: &mut String) {
+        text.push(shown);
         if place > 0 && place.is_multiple_of(GROUP_SIZE) {
-            text.push_str(self.group.unwrap_or_default());
+            match self.group {
+                Some(_) if shown == ' ' => text.push(' '),
+                Some(group) => text.push_str(group),
+                None => {}
+            }
         }
     }
 
@@ -80,10 +85,8 @@ impl<'a> Places<'a> {
         self.write_beyond(text);
         self.left -= 1;
         let place = self.left;
-        match self.digit(place).or_else(|| padding(placeholder)) {
-            Some(' ') => text.push(' '),
-            Some(digit) => self.push(digit, place, text),
-            None => {}
+        if let Some(shown) = self.digit(place).or_else(|| padding(placeholder)) {
+            self.push(shown, place, text);
         }
     }
 }
@@ -397,7 +400,7 @@ impl<'t, 'a> Fraction<'t, 'a> {
                 .places(self.numerator.clone())
                 .any(|place| place == '0');
         let mut whole_digits = Decimal::of(whole).integer_digits();
-        if whole_digits.is_empty() && is_blank {
+        if whole_digits.is_empty() && (is_blank || numerator == 0.0 && !self.drops_whole_zero()) {
             whole_digits.push('0');
         }
         self.write_whole(
@@ -408,21 +411,28 @@ impl<'t, 'a> Fraction<'t, 'a> {
         if is_blank {
             self.write_blank(&mut text);
         } else {
-            self.write_fraction(numerator, denominator, &mut text);
+            self.write_fraction(numerator, denominator, self.tokens.len(), &mut text);
         }
         Some(text)
     }
 
-    /// Everything before the numerator. Text behind a whole number that shows no digit becomes
-    /// spaces, or nothing before a numerator that starts with `0` (`# 0/100` writes `50/100`).
+    /// Whether a whole number of zero goes without a trace, as in `# 0/100`, where 0.5 is `50/100`:
+    /// between a `#` and a numerator that starts with `#` or `0`.
+    fn drops_whole_zero(&self) -> bool {
+        let last_whole = self.places(0..self.numerator.start).last();
+        let first = self.places(self.numerator.clone()).next();
+        last_whole == Some('#') && first != Some('?')
+    }
+
+    /// Everything before the numerator. Behind an empty place, text becomes spaces: 0.5 is ` 1/2`
+    /// with `# ?/?`.
     fn write_whole(&self, mut whole: Places<'_>, is_blank: bool, text: &mut String) {
+        let is_zero = whole.digits.is_empty();
         let head = &self.tokens[..self.numerator.start];
         let whole_end = head
             .iter()
             .rposition(Token::is_place)
-            .map_or(head.len(), |last| last + 1);
-        let shows_whole =
-            !whole.digits.is_empty() || self.places(0..whole_end).any(|place| place == '0');
+            .map_or(0, |last| last + 1);
         for token in &head[..whole_end] {
             if let Token::Digit(placeholder) = token {
                 whole.write(*placeholder, text);
@@ -431,20 +441,21 @@ impl<'t, 'a> Fraction<'t, 'a> {
             }
         }
 
-        let starts_with_zero = self.places(self.numerator.clone()).next() == Some('0');
-        if starts_with_zero && !shows_whole {
-            return;
-        }
+        let is_empty = is_zero && matches!(self.places(0..whole_end).last(), Some('#' | '?'));
         for token in &head[whole_end..] {
-            if shows_whole && !is_blank {
-                text.push_str(token.literal());
+            if is_blank || is_empty && self.drops_whole_zero() {
+                break;
+            }
+            if is_empty {
+                push_spaces(text, token.shown_width());
             } else {
-                push_spaces(text, token.literal().chars().count());
+                text.push_str(token.literal());
             }
         }
     }
 
-    /// Spaces for a fraction of zero, up to the last place of the section.
+    /// Spaces for a fraction of zero, as wide as `0/1` in its places, up to the last place of the
+    /// section. In `# #/#` and `# #/16` only the other places of the denominator are left of it.
     fn write_blank(&self, text: &mut String) {
         let end = self
             .tokens
@@ -454,24 +465,26 @@ impl<'t, 'a> Fraction<'t, 'a> {
                 self.denominator.end.max(last + 1)
             });
 
-        // The denominator of 0/1 has one digit.
-        let mut missing = self.denominator.len() - 1;
-        for (index, token) in self.tokens[..end]
-            .iter()
-            .enumerate()
-            .skip(self.numerator.start)
-        {
-            let is_missing =
-                *token == Token::Digit('#') && missing > 0 && index >= self.denominator.start;
-            if is_missing {
-                missing -= 1;
-            } else if token.is_place() {
-                text.push(' ');
-            } else if let Some(written) = token.written_denominator() {
-                push_spaces(text, written.to_string().len());
-            } else {
-                push_spaces(text, token.literal().chars().count());
+        let numerator_is_hidden = self
+            .places(self.numerator.clone())
+            .all(|place| place == '#');
+        let mut denominator = self.places(self.denominator.clone()).peekable();
+        if numerator_is_hidden && matches!(denominator.peek(), None | Some('#')) {
+            push_spaces(text, denominator.filter(|place| *place != '#').count());
+            for token in &self.tokens[self.denominator.end..end] {
+                push_spaces(text, token.shown_width());
             }
+        } else {
+            let before = self.tokens[..self.numerator.start]
+                .iter()
+                .rev()
+                .take_while(|token| !token.is_place());
+            push_spaces(text, before.map(Token::shown_width).sum());
+
+            let mut fraction = String::new();
+            let denominator = self.fixed_denominator().map_or(1.0, f64::from);
+            self.write_fraction(0.0, denominator, end, &mut fraction);
+            push_spaces(text, fraction.chars().count());
         }
 
         for token in &self.tokens[end..] {
@@ -479,7 +492,8 @@ impl<'t, 'a> Fraction<'t, 'a> {
         }
     }
 
-    fn write_fraction(&self, numerator: f64, denominator: f64, text: &mut String) {
+    /// The fraction and what follows it, up to the token at `end`.
+    fn write_fraction(&self, numerator: f64, denominator: f64, end: usize, text: &mut String) {
         let mut top = Decimal::of(numerator).integer_digits();
         if top.is_empty() {
             top.push('0');
@@ -503,16 +517,18 @@ impl<'t, 'a> Fraction<'t, 'a> {
             missing = self.write_denominator(&bottom, text);
         }
 
-        for token in &self.tokens[self.denominator.end..] {
+        let mut shows_zeros = false;
+        for token in &self.tokens[self.denominator.end..end] {
             match token.placeholder() {
                 Some('#') if missing > 0 => missing -= 1,
-                Some('?') => {
+                Some('?') if !shows_zeros || !left_over.is_empty() => {
                     let mut digits = left_over.chars();
                     push_digit(digits.next(), '?', text);
                     left_over = digits.as_str();
                 }
-                // Behind a fraction, a `#` shows 0 too.
+                // Behind a fraction, a `#` shows 0 too, and so does each `?` after it.
                 Some(_) => {
+                    shows_zeros = true;
                     text.push_str(left_over);
                     left_over = "";
                     text.push('0');
@@ -522,29 +538,19 @@ impl<'t, 'a> Fraction<'t, 'a> {
         }
     }
 
-    /// Digits fill the places from the left up to the first `0`, and from there on from the right:
-    /// `1/2 ` for `?/??`, but `1/02` for `0/00`, and `1/8604` for 1/864 in `?/??00`. Each `#`, also
-    /// behind the denominator, goes for one digit that it lacks; returns how many are still lacking.
+    /// Digits fill the places from the left, but each `0` and each `#` first goes for one digit that
+    /// is lacking: `1/2 ` for `?/??`, `1/02` for `0/00`, `1/020` for `0/0?0`, and `1/8604` for 1/864
+    /// in `?/??00`. Returns how many are still lacking, for each `#` behind the denominator.
     fn write_denominator(&self, digits: &str, text: &mut String) -> usize {
-        let count = self.denominator.len();
-        let zero_at = self
-            .places(self.denominator.clone())
-            .position(|place| place == '0')
-            .unwrap_or(count);
-
-        let mut missing = count.saturating_sub(digits.len());
-        let mut from_left = digits.chars();
-        for placeholder in self.places(self.denominator.clone()).take(zero_at) {
-            if placeholder == '#' && missing > 0 {
+        let mut missing = self.denominator.len().saturating_sub(digits.len());
+        let mut left = digits.chars();
+        for placeholder in self.places(self.denominator.clone()) {
+            if placeholder != '?' && missing > 0 {
                 missing -= 1;
+                push_digit(None, placeholder, text);
             } else {
-                push_digit(from_left.next(), placeholder, text);
+                push_digit(left.next(), placeholder, text);
             }
-        }
-
-        let mut from_right = Places::new(from_left.as_str(), count - zero_at, None);
-        for placeholder in self.places(self.denominator.clone()).skip(zero_at) {
-            from_right.write(placeholder, text);
         }
         missing
     }

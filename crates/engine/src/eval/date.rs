@@ -1,4 +1,5 @@
 use std::cell::Cell;
+use std::ops::Range;
 
 use crate::calc::Func;
 use crate::clock::local_milliseconds;
@@ -13,10 +14,9 @@ use super::functions::{
     bool_arg, integer_arg, number_arg, require_arity, text_arg, FuncAccumulator,
 };
 use super::number_format::date_parts::{
-    is_second_fraction, meridiem_len, run_len, DatePart, DateParts, DateUnit, SECONDS_PER_HOUR,
-    SECONDS_PER_MINUTE,
+    meridiem_len, DatePart, DateParts, DateUnit, SECONDS_PER_HOUR, SECONDS_PER_MINUTE,
 };
-use super::number_format::{code_bytes, significant, whole_text};
+use super::number_format::{significant, whole_text};
 use super::number_locale::{NumberLocale, Shown};
 use super::value::{number_from_text, number_from_value, read_date_time};
 use sheetwrite_base::calendar::{civil_from_days, days_from_civil, days_in_month, YearMonthDay};
@@ -227,67 +227,78 @@ const SHOWN_EXTRA_LEN: usize = 16;
 /// The Buddhist calendar counts from 543 years earlier.
 const BUDDHIST_YEARS: i64 = 543;
 
-/// The seconds in the unit that counts on past its limit, in a section with a bracket such as `[m]`.
-/// It's the largest unit there, wherever it stands: `[h] h` with 1.5 is `36 36`, and `[m] h` counts
-/// the hours. `None` without such a bracket.
-fn counted_unit(code: &[u8]) -> Option<u64> {
-    let mut has_bracket = false;
-    let mut largest = 0;
-    for part in DateParts::of(code) {
-        has_bracket |= matches!(part.unit, DateUnit::Elapsed(_));
-        // Before the bracket, `m` and `mm` don't count.
-        if let Some(unit) = part
-            .unit
-            .seconds()
-            .filter(|_| has_bracket || part.unit != DateUnit::Minute)
-        {
-            largest = largest.max(unit);
-        }
-        if has_bracket && largest == SECONDS_PER_HOUR {
-            break;
-        }
-    }
-
-    has_bracket.then_some(largest)
-}
-
-/// What a date section has beside its plain codes. One scan finds the bytes that most don't have.
+/// What a date section has beside its plain codes.
+#[derive(Default)]
 struct CodeMarks {
-    is_twelve_hour: bool,
-    /// The decimals of a second that the section shows.
+    /// Where the hour with `AM/PM` starts: the last one, and any before it are of 24 hours.
+    twelve_hour_at: Option<usize>,
+    /// The most decimals of a second that the section shows.
     fraction_digits: usize,
-    /// See [`counted_unit`].
+    /// The seconds in the unit that counts on past its limit, in a section with a bracket such as
+    /// `[m]`. It's the largest unit there, wherever it stands: `[h] h` with 1.5 is `36 36`, and
+    /// `[m] h` counts the hours.
     counted: Option<u64>,
+    /// Minutes or seconds before a bracket with the same unit, as in `ss [s]`, which Excel can't
+    /// show.
+    is_refused: bool,
 }
 
 impl CodeMarks {
+    /// One scan finds the bytes that most codes don't have.
     fn of(code: &[u8]) -> Self {
-        let (mut is_twelve_hour, mut has_point, mut has_bracket) = (false, false, false);
+        let (mut has_meridiem, mut has_point, mut has_bracket) = (false, false, false);
         for (at, byte) in code.iter().enumerate() {
             match byte {
-                b'a' => is_twelve_hour |= meridiem_len(&code[at..]) > 0,
+                b'a' => has_meridiem |= meridiem_len(&code[at..]) > 0,
                 b'.' => has_point = true,
                 b'[' => has_bracket = true,
                 _ => {}
             }
         }
 
-        let fraction = if has_point {
-            code_bytes(code).find(|&(at, _)| is_second_fraction(code, at))
-        } else {
-            None
-        };
-        Self {
-            is_twelve_hour,
-            fraction_digits: fraction
-                .map_or(0, |(at, _)| run_len(code, at + 1).min(MAX_SECOND_DIGITS)),
-            counted: if has_bracket {
-                counted_unit(code)
-            } else {
-                None
-            },
+        let mut marks = Self::default();
+        if has_meridiem {
+            let hours = DateParts::of(code).filter(|part| part.unit == DateUnit::Hour);
+            marks.twelve_hour_at = hours.last().map(|part| part.letters.start);
         }
+        if has_point {
+            let digits = DateParts::of(code)
+                .filter(|part| part.unit == DateUnit::SecondFraction)
+                .map(|part| second_digits(&part.letters));
+            marks.fraction_digits = digits.max().unwrap_or(0);
+        }
+        if has_bracket {
+            marks.count_units(code);
+        }
+        marks
     }
+
+    fn count_units(&mut self, code: &[u8]) {
+        let mut largest = 0;
+        for DatePart { unit, letters } in DateParts::of(code) {
+            let Some(seconds) = unit.seconds() else {
+                continue;
+            };
+
+            if matches!(unit, DateUnit::Elapsed(_)) {
+                self.is_refused |= seconds < SECONDS_PER_HOUR
+                    && DateParts::of(&code[..letters.start - 1])
+                        .any(|before| before.unit.seconds() == Some(seconds));
+                self.counted = Some(largest);
+            }
+            // Before the bracket, `m` and `mm` don't count.
+            if self.counted.is_some() || unit != DateUnit::Minute {
+                largest = largest.max(seconds);
+            }
+        }
+
+        self.counted = self.counted.map(|_| largest);
+    }
+}
+
+/// The decimals that `.00` shows.
+fn second_digits(letters: &Range<usize>) -> usize {
+    (letters.len() - 1).min(MAX_SECOND_DIGITS)
 }
 
 /// What Excel shows for a counted unit behind another code: 12 hours and a day for each second of
@@ -382,10 +393,15 @@ fn date_text(
     let mut long = Vec::new();
     let code = lowercase(section, &mut short, &mut long);
     let CodeMarks {
-        is_twelve_hour,
+        twelve_hour_at,
         fraction_digits,
         counted,
+        is_refused,
     } = CodeMarks::of(code);
+    if is_refused {
+        return Some((String::new(), false));
+    }
+
     let fraction_scale = 10u64.pow(fraction_digits as u32);
     let exact_units = written_serial * SECONDS_PER_DAY as f64 * fraction_scale as f64;
     let units = exact_units.round() as u64;
@@ -416,7 +432,7 @@ fn date_text(
                 None
             }
             DateUnit::Hour => {
-                let shown_hour = if is_twelve_hour {
+                let shown_hour = if twelve_hour_at == Some(letters.start) {
                     (hour + 11) % 12 + 1
                 } else {
                     hour
@@ -427,7 +443,9 @@ fn date_text(
             DateUnit::Second => Some((day_seconds % SECONDS_PER_MINUTE, run.min(2))),
             DateUnit::SecondFraction => {
                 text = locale.decimal().as_bytes();
-                Some((units % fraction_scale, fraction_digits))
+                let digits = second_digits(&letters);
+                let dropped = 10u64.pow((fraction_digits - digits) as u32);
+                Some(((units % fraction_scale).div_euclid(dropped), digits))
             }
             // A smaller unit than the largest shows the clock.
             DateUnit::Elapsed(seconds_in_unit) => {
@@ -475,7 +493,7 @@ fn date_text(
         if let Some((value, width)) = number {
             push_padded(&mut shown, value, width);
         }
-        if unit.kind().is_some() {
+        if unit.is_code() {
             has_code = true;
             // A count from zero has a sign and no last day.
             has_date_code |= !counts_on || follows_other_code;

@@ -1,5 +1,8 @@
 //! A section of a number format as tokens.
 
+use std::iter::Peekable;
+use std::str::CharIndices;
+
 use super::date_parts::{elapsed_unit, meridiem_len};
 use super::is_date_letter;
 
@@ -58,6 +61,15 @@ impl Token<'_> {
             || matches!(self, Self::Literal(text) if matches!(text.as_bytes(), [b'1'..=b'9']))
     }
 
+    /// The characters it takes, one for a place.
+    pub(super) fn shown_width(&self) -> usize {
+        if self.is_place() {
+            1
+        } else {
+            self.literal().chars().count()
+        }
+    }
+
     /// The token as text, where it stands for no digits.
     pub(super) const fn literal(&self) -> &str {
         match self {
@@ -81,6 +93,39 @@ pub(super) struct Section<'a> {
 }
 
 impl Section<'_> {
+    /// The number that `rest` starts with, the 16 of `?/16`. A place right behind it is taken by
+    /// Excel, which then can't show it.
+    fn read_denominator(
+        &mut self,
+        rest: &str,
+        chars: &mut Peekable<CharIndices<'_>>,
+    ) -> Option<Token<'static>> {
+        let end = rest.find(|next: char| !next.is_ascii_digit());
+        let (digits, behind) = rest.split_at(end.unwrap_or(rest.len()));
+        self.refused |= behind.starts_with(['0', '#', '?']);
+        for _ in 1..digits.len() {
+            chars.next();
+        }
+
+        digits.parse().ok().map(Token::Denominator)
+    }
+
+    fn ends_in_denominator(&self) -> bool {
+        let places = self
+            .tokens
+            .iter()
+            .rev()
+            .take_while(|token| token.is_place());
+        let start = self.tokens.len() - places.count();
+        start < self.tokens.len()
+            && self.tokens[..start].contains(&Token::Slash)
+            && !self.tokens[..start]
+                .iter()
+                .rev()
+                .take_while(|token| **token != Token::Slash)
+                .any(|token| token.is_place() || token.written_denominator().is_some())
+    }
+
     fn has_exponent(&self) -> bool {
         self.tokens
             .iter()
@@ -96,29 +141,34 @@ fn char_at(code: &str, index: usize, ch: char) -> &str {
 pub(super) fn parse_section(code: &str) -> Option<Section<'_>> {
     let mut section = Section::default();
     let mut chars = code.char_indices().peekable();
+    // From the slash of a fraction up to its denominator, with any text between.
+    let mut awaits_denominator = false;
     while let Some((index, ch)) = chars.next() {
         let token = match ch {
-            '0' | '#' | '?' => Token::Digit(ch),
+            '0' | '#' | '?' => {
+                awaits_denominator = false;
+                Token::Digit(ch)
+            }
+            '1'..='9' if awaits_denominator => {
+                awaits_denominator = false;
+                section.read_denominator(&code[index..], &mut chars)?
+            }
             '.' => Token::Point,
             '%' => Token::Percent,
             ',' => Token::Comma,
+            // Excel takes a digit behind the places of a denominator and then can't show it.
+            '1'..='9' if section.ends_in_denominator() => {
+                section.refused = true;
+                Token::Literal(char_at(code, index, ch))
+            }
             '/' => {
-                section.tokens.push(Token::Slash);
-                let follows_places = section.tokens.iter().any(Token::is_place);
-                let written = written_number(&code[index + 1..]).filter(|_| follows_places);
-                let Some((denominator, length)) = written else {
-                    continue;
-                };
-                chars.nth(length - 1);
-                Token::Denominator(denominator)
+                awaits_denominator = section.tokens.iter().any(Token::is_place);
+                Token::Slash
             }
             '"' => {
-                let start = index + 1;
-                let end = chars
-                    .by_ref()
-                    .find(|&(_, next)| next == '"')
-                    .map_or(code.len(), |(end, _)| end);
-                Token::Literal(&code[start..end])
+                let closing = chars.by_ref().find(|&(_, next)| next == '"');
+                let end = closing.map_or(code.len(), |(at, _)| at);
+                Token::Literal(&code[index + 1..end])
             }
             '\\' => {
                 let (next_index, next) = chars.next()?;
@@ -130,7 +180,7 @@ pub(super) fn parse_section(code: &str) -> Option<Section<'_>> {
             }
             '*' => {
                 chars.next();
-                continue;
+                Token::Literal("")
             }
             // Colors and conditions change no characters; a currency tag writes its symbol.
             '[' => {
@@ -170,15 +220,6 @@ pub(super) fn parse_section(code: &str) -> Option<Section<'_>> {
     }
     settle_commas(&mut section);
     Some(section)
-}
-
-/// The number that `code` starts with, and its length; `None` for `0`, which is a place.
-fn written_number(code: &str) -> Option<(u32, usize)> {
-    let digits = code
-        .find(|next: char| !next.is_ascii_digit())
-        .map_or(code, |end| &code[..end]);
-    let number = digits.parse().ok().filter(|_| !digits.starts_with('0'))?;
-    Some((number, digits.len()))
 }
 
 /// `A/P`, `AM/PM`, and `aaa`, the name of the day.
@@ -266,7 +307,6 @@ impl CommaPlaces {
         if !before.is_some_and(|token| token.takes_comma()) {
             return CommaMeaning::Text;
         }
-
         let is_behind_whole = Some(index) > self.last_whole && index < self.whole_end;
         if self.denominator_end == Some(index) {
             CommaMeaning::Refused

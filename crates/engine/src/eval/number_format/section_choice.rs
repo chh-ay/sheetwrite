@@ -7,8 +7,8 @@ use super::{code_bytes, has_text_placeholder, sections, MAX_SECTIONS};
 pub(super) enum Choice<'a> {
     /// A section and the value it shows.
     Section(&'a str, f64),
-    /// As General would: the Text format, `@` alone, and a number that misses the
-    /// condition of the only section.
+    /// As General would: the Text format, `@` alone, a number that misses the
+    /// condition of the only section, and a section of a condition alone.
     General,
     /// `#VALUE!`: no section takes the number.
     Nothing,
@@ -34,6 +34,13 @@ pub(super) fn section_for(number: f64, code: &str) -> Choice<'_> {
     } else {
         None
     };
+
+    let is_condition_alone = |part: &str| {
+        part.find(']') == part.len().checked_sub(1) && section_condition(part).is_some()
+    };
+    if matches!(conditional, Some(Choice::Section(part, _)) if is_condition_alone(part)) {
+        return Choice::General;
+    }
 
     conditional.unwrap_or_else(|| match (parts.len(), number) {
         (1, _) => Choice::Section(parts[0], number),

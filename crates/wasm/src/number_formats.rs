@@ -34,6 +34,14 @@ impl NumberFormatter {
             .ok_or_else(|| javascript_error("malformed table of number locales"))
     }
 
+    /// What the format `code` makes of a number: a decimal (0), a percentage
+    /// (1), a date (2) or only a time (3).
+    #[wasm_bindgen(js_name = numberForm)]
+    #[must_use]
+    pub fn number_form(&self, code: &str) -> u32 {
+        self.0.number_form(code)
+    }
+
     /// What a cell shows for a text in the format `code`.
     #[wasm_bindgen(js_name = showText)]
     #[must_use]

@@ -188,8 +188,7 @@ pub(in crate::eval) fn is_malformed(code: &str) -> bool {
         };
         match ch {
             '"' => _ = chars.any(|next| next == '"'),
-            '\\' => _ = chars.next(),
-            '_' | '*' => {
+            '_' | '*' | '\\' => {
                 if chars.next().is_none() {
                     return true;
                 }

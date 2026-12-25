@@ -1,7 +1,7 @@
 //! TEXT against the recorded number formats in
 //! `test/fixtures/number-format-cases.json`.
 
-use super::number_format::{date_kind, general_in_places, DateKind};
+use super::number_format::{general_in_places, NumberForm};
 use super::value::format_basic_text;
 use crate::types::Value;
 
@@ -71,7 +71,7 @@ fn text_matches_the_shared_cases() {
 }
 
 #[test]
-fn a_format_shows_a_date_a_time_or_neither() {
+fn a_format_makes_a_number_a_date_a_time_or_a_percentage() {
     let dates = [
         "yyyy-mm-dd",
         "D.M.",
@@ -83,16 +83,22 @@ fn a_format_shows_a_date_a_time_or_neither() {
         "aaa",
         "bbbb",
         "e",
+        "g",
         "[<1]h:mm;d/m/yyyy",
+        "0;d/m/yyyy",
+        "d/m/yyyy;0",
     ];
-    let times = [
-        "h:mm", "mm:ss.0", "[h]:mm", "[mm]", "AM/PM", "A/P", "[Red]s",
-    ];
-    let others = [
+    let times = ["h:mm", "mm:ss.0", "[h]:mm", "[mm]", "[Red]s"];
+    let percentages = ["0%", "0.0%_)", "0%;-0", "[Red]0%\" of all\""];
+    let decimals = [
         "General",
         "0.00",
         "#,##0 \"days\"",
         "0\\d",
+        "0\"%\"",
+        "0\\%",
+        "AM/PM",
+        "A/P",
         "_d0",
         "@_d",
         "[Red]0",
@@ -101,13 +107,14 @@ fn a_format_shows_a_date_a_time_or_neither() {
         "0;0;0;\"on \"d",
     ];
 
-    for (codes, kind) in [
-        (&dates[..], Some(DateKind::Date)),
-        (&times[..], Some(DateKind::Time)),
-        (&others[..], None),
+    for (codes, form) in [
+        (&dates[..], NumberForm::Date),
+        (&times[..], NumberForm::Time),
+        (&percentages[..], NumberForm::Percent),
+        (&decimals[..], NumberForm::Decimal),
     ] {
         for code in codes {
-            assert_eq!(date_kind(code), kind, "{code}");
+            assert_eq!(NumberForm::of_code(code), form, "{code}");
         }
     }
 }

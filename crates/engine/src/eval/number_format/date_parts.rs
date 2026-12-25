@@ -2,40 +2,49 @@
 
 use std::ops::Range;
 
-use super::tokens::parse_section;
+use super::tokens::{parse_section, Token};
 use super::{code_bytes, sections};
 
 pub(in crate::eval) const SECONDS_PER_HOUR: u64 = 3_600;
 pub(in crate::eval) const SECONDS_PER_MINUTE: u64 = 60;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum DateKind {
-    Date,
+/// What a number format makes of a number, for Excel's formula bar and in a CSV file. Of two forms
+/// in one code, the later one here wins.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum NumberForm {
+    /// Also General and formats of text alone.
+    Decimal,
+    Percent,
     Time,
+    Date,
 }
 
-/// What a cell with this format shows: a date, a time, or `None` for a number or a text. A date in
-/// one of the sections for numbers makes it a date, and otherwise a time there makes it a time.
-pub(crate) fn date_kind(code: &str) -> Option<DateKind> {
-    const NUMBER_SECTIONS: usize = 3;
+impl NumberForm {
+    /// The whole code decides, whichever section shows the number (verified in Excel 16.0.20625).
+    pub(crate) fn of_code(code: &str) -> Self {
+        const NUMBER_SECTIONS: usize = 3;
 
-    let (parts, count) = sections(code);
-    let mut kind = None;
-    for section in &parts[..count.min(NUMBER_SECTIONS)] {
-        if parse_section(section).is_some() {
-            continue;
-        }
+        let (parts, count) = sections(code);
+        let shown = parts[..count.min(NUMBER_SECTIONS)].iter();
+        shown
+            .map(|section| Self::of_section(section))
+            .max()
+            .unwrap_or(Self::Decimal)
+    }
 
-        let lower = section.to_ascii_lowercase();
-        for part in DateParts::of(lower.as_bytes()) {
-            match part.unit.kind() {
-                Some(DateKind::Date) => return Some(DateKind::Date),
-                Some(DateKind::Time) => kind = Some(DateKind::Time),
-                None => {}
-            }
+    fn of_section(section: &str) -> Self {
+        let Some(read) = parse_section(section) else {
+            let lower = section.to_ascii_lowercase();
+            let forms = DateParts::of(lower.as_bytes()).filter_map(|part| part.unit.form());
+            return forms.max().unwrap_or(Self::Decimal);
+        };
+
+        if read.tokens.contains(&Token::Percent) {
+            Self::Percent
+        } else {
+            Self::Decimal
         }
     }
-    kind
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -71,24 +80,28 @@ pub(in crate::eval) enum DateUnit {
 }
 
 impl DateUnit {
-    /// `None` for what makes no section a date or a time by itself.
-    pub(in crate::eval) const fn kind(&self) -> Option<DateKind> {
+    /// `None` for what makes no format a date or a time by itself, as `AM/PM` doesn't.
+    const fn form(&self) -> Option<NumberForm> {
         match self {
             Self::Year { .. }
             | Self::BuddhistYear { .. }
             | Self::Era
             | Self::Month
             | Self::Day
-            | Self::Weekday => Some(DateKind::Date),
-            Self::Hour | Self::Minute | Self::Second | Self::Elapsed(_) | Self::Meridiem => {
-                Some(DateKind::Time)
-            }
+            | Self::Weekday => Some(NumberForm::Date),
+            Self::Hour | Self::Minute | Self::Second | Self::Elapsed(_) => Some(NumberForm::Time),
             Self::SecondFraction
+            | Self::Meridiem
             | Self::Separator
             | Self::Gap
             | Self::Text(_)
             | Self::Unreadable => None,
         }
+    }
+
+    /// Whether it makes a section one of a date or time, which `AM/PM` does.
+    pub(in crate::eval) fn is_code(&self) -> bool {
+        self.form().is_some() || *self == Self::Meridiem
     }
 
     /// The seconds in a unit of time.
@@ -125,8 +138,10 @@ pub(in crate::eval) struct DatePart {
 enum NextM {
     Month,
     Minutes,
-    /// The minutes are written, and only another hour brings them back.
+    /// The minutes are written, and only another hour or a second right behind brings them back.
     MonthAgain,
+    /// `[m]` has counted the minutes, and only another hour brings them back.
+    MonthOnly,
 }
 
 /// Reads a section in lowercase. `m` and `mm` are minutes after an hour or a second, also with a day
@@ -158,7 +173,8 @@ impl<'a> DateParts<'a> {
             b'b' => DateUnit::BuddhistYear { digits },
             b'g' => DateUnit::Era,
             b'm' if run <= 2
-                && (self.next_m == NextM::Minutes || second_follows(&self.code[end..])) =>
+                && (self.next_m == NextM::Minutes
+                    || self.next_m != NextM::MonthOnly && second_follows(&self.code[end..])) =>
             {
                 DateUnit::Minute
             }
@@ -247,7 +263,8 @@ impl Iterator for DateParts<'_> {
         self.at = end;
         self.next_m = match (unit.seconds(), self.next_m) {
             (Some(SECONDS_PER_HOUR), _) | (Some(1), NextM::Month) => NextM::Minutes,
-            (Some(SECONDS_PER_MINUTE), _) => NextM::MonthAgain,
+            (Some(SECONDS_PER_MINUTE), _) if unit == DateUnit::Minute => NextM::MonthAgain,
+            (Some(SECONDS_PER_MINUTE), _) => NextM::MonthOnly,
             (_, NextM::Minutes) if unit == DateUnit::Month => NextM::MonthAgain,
             (_, next_m) => next_m,
         };
@@ -266,10 +283,10 @@ pub(in crate::eval) fn is_second_fraction(code: &[u8], at: usize) -> bool {
     code[at] == b'.' && code.get(at + 1) == Some(&b'0')
 }
 
-/// A second, or its fraction alone (`mm:.0`), makes an `m` before it minutes.
+/// A second, or its fraction alone (`mm:.0`), makes an `m` before it minutes; `[s]` doesn't.
 fn second_follows(rest: &[u8]) -> bool {
     code_bytes(rest)
-        .find(|&(at, byte)| b"seymdhb".contains(&byte) || is_second_fraction(rest, at))
+        .find(|&(at, byte)| b"seymdhb[".contains(&byte) || is_second_fraction(rest, at))
         .is_some_and(|(_, byte)| matches!(byte, b's' | b'.'))
 }
 
