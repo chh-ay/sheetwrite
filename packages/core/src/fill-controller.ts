@@ -13,7 +13,7 @@ import {
   type FillOptions,
   type FillSeries,
 } from "./fill-series.js";
-import { numberFormatDateKind } from "./number-format-kind.js";
+import { numberFormatDateKind } from "./number-texts.js";
 import type { SelRect } from "./selection.js";
 import type { SheetwriteStore } from "./store.js";
 import { storeEngine } from "./store/engine-registry.js";
