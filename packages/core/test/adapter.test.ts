@@ -4,7 +4,6 @@ import { expectSame } from "../../../test/expect-same.js";
 import {
   applyChangedLiveGridOptions,
   createAdapterGridController,
-  createGridController,
   createSimpleGridInput,
   extractGridOptions,
   getGridResetReason,
@@ -12,6 +11,7 @@ import {
   gridSizeStyle,
 } from "../src/adapter.js";
 import { engineGeneration, stopEngine } from "../src/engine.js";
+import { buildGridController } from "../src/grid-controller.js";
 import { initSheetwrite } from "../src/grid.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { Grid, GridOptions } from "../src/types.js";
@@ -140,7 +140,7 @@ it("applies live readOnly and config changes to the existing grid", async () => 
     readOnly: false,
     config: { toolbar: true },
   };
-  const controller = createGridController(host, previous, {});
+  const controller = buildGridController(host, previous, {});
   const grid = controller.grid;
   const addr = { sheet: "s1", row: 0, col: 0 };
   const edit = (value: string) =>

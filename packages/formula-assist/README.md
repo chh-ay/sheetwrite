@@ -9,13 +9,17 @@ npm install @sheetwrite/core @sheetwrite/formula-assist
 ```
 
 ```ts
-import { initSheetwrite } from "@sheetwrite/core";
+import { createGrid } from "@sheetwrite/core";
 import { formulaAssistAddon } from "@sheetwrite/formula-assist";
 
-await initSheetwrite({ addons: [formulaAssistAddon()] });
+const grid = await createGrid(host, {
+  workbook,
+  data,
+  engine: { addons: [formulaAssistAddon()] },
+});
 ```
 
-Grids created after `initSheetwrite` get suggestions in their formula bar. The cell editor keeps Excel's AutoComplete. The add-on entry only registers itself; the predictor is a separate chunk that starts loading when the grid mounts, then counts the workbook's formulas while the page is idle. `@sheetwrite/core` is a peer dependency.
+This grid and all later ones on the page get suggestions in their formula bar. With a React, Vue or Svelte component, call `await initSheetwrite({ addons: [formulaAssistAddon()] })` before it mounts. The cell editor keeps Excel's AutoComplete. The add-on entry only registers itself; the predictor is a separate chunk that starts loading when the grid mounts, then counts the workbook's formulas while the page is idle. `@sheetwrite/core` is a peer dependency.
 
 The ranges a suggestion names get a faint fill on the grid in their reference color, before you take it, so a wrong suggestion is easy to see.
 

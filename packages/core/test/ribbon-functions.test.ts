@@ -5,7 +5,8 @@ import {
   type FormulaFunctionMetadata,
   functionsAddon,
 } from "../src/functions.js";
-import { createGrid, initSheetwrite } from "../src/grid.js";
+import { buildGrid } from "../src/grid-start.js";
+import { initSheetwrite } from "../src/grid.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { GridConfig } from "../src/types.js";
 import { answerDialog, elementAdded, makeWorkbook } from "./fixtures.js";
@@ -56,7 +57,7 @@ async function setup(config: GridConfig, functions: readonly FormulaFunctionDefi
   const host = document.createElement("div");
   Object.defineProperties(host, { clientWidth: { value: 900 }, clientHeight: { value: 500 } });
   document.body.appendChild(host);
-  const grid = createGrid(host, { workbook: makeWorkbook(3), config, addons: { functions } });
+  const grid = buildGrid(host, { workbook: makeWorkbook(3), config, addons: { functions } });
   cleanups.push(() => grid.destroy());
   await import(RIBBON_MODULE);
   await settled();

@@ -1,7 +1,8 @@
 import { it } from "bun:test";
 import assert from "node:assert/strict";
 
-import { createGrid, initSheetwrite, PIVOT_GROUP_FIELD_BASE } from "../src/index.js";
+import { buildGrid } from "../src/grid-start.js";
+import { initSheetwrite, PIVOT_GROUP_FIELD_BASE } from "../src/index.js";
 import type { DocumentOp, PivotDefinition } from "../src/index.js";
 import { loadPanels } from "../src/panels/panel-loader.js";
 import { pivotsAddon } from "../src/pivots.js";
@@ -21,7 +22,7 @@ it("inserts a pivot and edits its field list with one setPivot per action", asyn
     header: `C${index}`,
     width: 80,
   }));
-  const grid = createGrid(host, {
+  const grid = buildGrid(host, {
     workbook: {
       activeSheet: "data",
       sheets: [{ id: "data", name: "Data", rowCount: 30, columns }],

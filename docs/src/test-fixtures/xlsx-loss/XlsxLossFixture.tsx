@@ -1,6 +1,6 @@
 import { errorText } from "@docs/lib/errors.js";
 import {
-  createGridFromSnapshot,
+  createGrid,
   fromXlsxWorkbook,
   type Grid,
   initSheetwrite,
@@ -158,21 +158,25 @@ export function XlsxLossFixture() {
   const [result, set_result] = createSignal("");
 
   onMount(() => {
-    let is_cancelled = false;
+    const removal = new AbortController();
     onCleanup(() => {
-      is_cancelled = true;
+      removal.abort();
       grid?.destroy();
     });
     void (async () => {
       try {
         await initSheetwrite({ addons: [xlsxAddon()] });
         const opened = await opened_workbook();
-        if (is_cancelled) return;
+        if (removal.signal.aborted) return;
         if (host === undefined) throw new Error("The grid host is missing");
-        grid = createGridFromSnapshot(host, opened, { theme: siteGridTheme() });
+        grid = await createGrid(host, {
+          snapshot: opened,
+          theme: siteGridTheme(),
+          signal: removal.signal,
+        });
         set_status("ready");
       } catch (error) {
-        if (!is_cancelled) {
+        if (!removal.signal.aborted) {
           set_status("error");
           set_result(errorText(error));
         }

@@ -5,26 +5,29 @@ order: 90
 icon: function
 ---
 
-```ts prelude="core" partial="requires a grid created after this call with the inputs shown below" title="Give every grid a custom function"
+```ts prelude="core" partial="requires a host and a workbook with an empty sheet1" title="Give every grid a custom function"
 import { functionsAddon } from "@sheetwrite/core/functions";
 
-await initSheetwrite({
-  addons: [
-    functionsAddon([
-      {
-        metadata: {
-          name: "TAXRATE",
-          description: "Sales tax rate of a region.",
-          arguments: [
-            { name: "region", description: "A country code, such as EU.", types: ["text"] },
-          ],
-          returnKind: "number",
-          examples: ['=TAXRATE("EU")'],
+const grid = await createGrid(host, {
+  workbook,
+  engine: {
+    addons: [
+      functionsAddon([
+        {
+          metadata: {
+            name: "TAXRATE",
+            description: "Sales tax rate of a region.",
+            arguments: [
+              { name: "region", description: "A country code, such as EU.", types: ["text"] },
+            ],
+            returnKind: "number",
+            examples: ['=TAXRATE("EU")'],
+          },
+          implementation: (region) => (region === "EU" ? 0.2 : 0.07),
         },
-        implementation: (region) => (region === "EU" ? 0.2 : 0.07),
-      },
-    ]),
-  ],
+      ]),
+    ],
+  },
 });
 grid.applyTransaction({
   patches: [
@@ -46,7 +49,7 @@ grid.applyTransaction({
 <summary>Full setup</summary>
 
 ```ts compile title="Give a grid a custom function"
-import { createGrid, initSheetwrite } from "@sheetwrite/core";
+import { createGrid } from "@sheetwrite/core";
 import { functionsAddon } from "@sheetwrite/core/functions";
 import "@sheetwrite/core/styles.css";
 
@@ -54,25 +57,25 @@ const host = document.querySelector<HTMLElement>("#grid");
 if (host === null) throw new Error("Missing #grid host");
 host.style.height = "320px";
 
-await initSheetwrite({
-  addons: [
-    functionsAddon([
-      {
-        metadata: {
-          name: "TAXRATE",
-          description: "Sales tax rate of a region.",
-          arguments: [
-            { name: "region", description: "A country code, such as EU.", types: ["text"] },
-          ],
-          returnKind: "number",
-          examples: ['=TAXRATE("EU")'],
+const grid = await createGrid(host, {
+  engine: {
+    addons: [
+      functionsAddon([
+        {
+          metadata: {
+            name: "TAXRATE",
+            description: "Sales tax rate of a region.",
+            arguments: [
+              { name: "region", description: "A country code, such as EU.", types: ["text"] },
+            ],
+            returnKind: "number",
+            examples: ['=TAXRATE("EU")'],
+          },
+          implementation: (region) => (region === "EU" ? 0.2 : 0.07),
         },
-        implementation: (region) => (region === "EU" ? 0.2 : 0.07),
-      },
-    ]),
-  ],
-});
-const grid = createGrid(host, {
+      ]),
+    ],
+  },
   workbook: {
     activeSheet: "sheet1",
     sheets: [{
@@ -103,10 +106,10 @@ Every custom function is ready when the first grid is created.
 
 Import `functionsAddon` from `@sheetwrite/core/functions`. An application that does not import this entry carries none of its JavaScript.
 
-Each function is `{ metadata, implementation }`. The functions given to `functionsAddon([...])` apply to every grid created after `initSheetwrite`. Functions for one grid go in its settings, and apply to that grid only:
+Each function is `{ metadata, implementation }`. The functions given to `functionsAddon([...])` apply to the grid that installs the add-on and to every later one. In React, Vue or Svelte, call `await initSheetwrite({ addons: [functionsAddon([...])] })` before the component mounts. Functions for one grid go in its settings, and apply to that grid only:
 
-```ts prelude="core" partial="requires initSheetwrite with functionsAddon()" title="A function for one grid"
-const rates = createGrid(host, {
+```ts prelude="core" partial="requires functionsAddon() in the engine.addons of the page's first grid" title="A function for one grid"
+const rates = await createGrid(host, {
   workbook,
   addons: {
     functions: [
@@ -119,9 +122,9 @@ const rates = createGrid(host, {
 });
 ```
 
-A grid-specific function replaces an init function with the same name in that grid. Functions register when the grid is created; there is no later add or remove. Names are not case-sensitive.
+A grid-specific function replaces a function of the add-on with the same name in that grid. Functions register when the grid is created; there is no later add or remove. Names are not case-sensitive.
 
-A name must start with a letter or `_` and contain only letters, digits, `_` and `.`. A name that is a built-in function or a cell reference, such as `A1` or `R1C1`, or malformed metadata, makes `createGrid` throw a `SheetwriteError` with code `invalid-function`.
+A name must start with a letter or `_` and contain only letters, digits, `_` and `.`. A name that is a built-in function or a cell reference, such as `A1` or `R1C1`, or malformed metadata, makes `createGrid` reject with a `SheetwriteError` with code `invalid-function`.
 
 ## Arguments and results
 
@@ -140,29 +143,32 @@ The function must not read calculated cells or change the store. The store is bu
 
 A function whose value comes from elsewhere, such as a server lookup, returns a promise. As in Excel, the formula shows `#BUSY!` until the promise settles, then its result, and the formulas that read the cell recalculate. `#BUSY!` passes on to those formulas like any error, so `=IFERROR(QUOTE(A2), "…")` shows the fallback while the call runs.
 
-```ts prelude="core" partial="requires initSheetwrite with functionsAddon() and a quote endpoint" title="A cancelable server lookup"
+```ts prelude="core" partial="requires a host, a workbook and a quote endpoint" title="A cancelable server lookup"
 import { functionsAddon } from "@sheetwrite/core/functions";
 
-await initSheetwrite({
-  addons: [
-    functionsAddon([
-      {
-        metadata: {
-          name: "QUOTE",
-          description: "Last price of a ticker.",
-          arguments: [{ name: "ticker", types: ["text"] }],
-          returnKind: "number",
+const grid = await createGrid(host, {
+  workbook,
+  engine: {
+    addons: [
+      functionsAddon([
+        {
+          metadata: {
+            name: "QUOTE",
+            description: "Last price of a ticker.",
+            arguments: [{ name: "ticker", types: ["text"] }],
+            returnKind: "number",
+          },
+          cancelable: true,
+          async implementation({ signal }, ticker) {
+            const response = await fetch(`/quotes/${encodeURIComponent(String(ticker))}`, { signal });
+            if (response.status === 404) return { kind: "error", error: "#N/A" };
+            if (!response.ok) throw new Error(`Quote failed: ${response.status}`);
+            return ((await response.json()) as { price: number }).price;
+          },
         },
-        cancelable: true,
-        async implementation({ signal }, ticker) {
-          const response = await fetch(`/quotes/${encodeURIComponent(String(ticker))}`, { signal });
-          if (response.status === 404) return { kind: "error", error: "#N/A" };
-          if (!response.ok) throw new Error(`Quote failed: ${response.status}`);
-          return ((await response.json()) as { price: number }).price;
-        },
-      },
-    ]),
-  ],
+      ]),
+    ],
+  },
 });
 ```
 

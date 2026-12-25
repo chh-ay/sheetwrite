@@ -165,7 +165,7 @@ async function run_repetition(repetition: number): Promise<RendererPrefetchRepet
   let peak_active_requests = 0;
 
   try {
-    const mounted = createGrid(host, {
+    const mounted = await createGrid(host, {
       workbook: trace_workbook(),
       datasource: {
         capabilities: { columns: "windowed" },
@@ -318,6 +318,7 @@ async function run_repetition(repetition: number): Promise<RendererPrefetchRepet
 }
 
 async function run_renderer_prefetch_trace(): Promise<RendererPrefetchReport> {
+  // The engine loads before the trace replaces the page's frames and clock.
   await initSheetwrite();
   const repetitions: RendererPrefetchRepetition[] = [];
   for (let repetition = 1; repetition <= REPETITIONS; repetition++) {

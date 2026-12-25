@@ -4,7 +4,8 @@ import type { EngineInstance } from "@sheetwrite/wasm";
 
 import { validateWorkbookSnapshot } from "../src/document-protocol.js";
 import { getEngine } from "../src/engine.js";
-import { createGrid, initSheetwrite } from "../src/index.js";
+import { buildGrid } from "../src/grid-start.js";
+import { initSheetwrite } from "../src/index.js";
 import { DEFAULT_SNAPSHOT_RESOURCE_LIMITS } from "../src/snapshot-limits.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
@@ -219,7 +220,7 @@ describe("a refused operation leaves the workbook usable", () => {
     ...operations.map(([name, run]) => [name, "paged", run] as const),
   ])("%s, with %s sheets", (_, mode, operation) => {
     const host = mountHost();
-    const grid = createGrid(host, { workbook: workbook(1, 1), datasourceStorage: { mode } });
+    const grid = buildGrid(host, { workbook: workbook(1, 1), datasourceStorage: { mode } });
     try {
       if (!(grid.store instanceof SheetwriteStore)) throw new Error("the grid made another store");
       grid.store.loadPage(SHEET, {
@@ -275,7 +276,7 @@ describe("Grid.insertRows past a document limit", () => {
   it("emits mutation-rejected and shows the limit instead of doing nothing", () => {
     const max_rows = DEFAULT_SNAPSHOT_RESOURCE_LIMITS.maxRowsPerSheet;
     const host = mountHost();
-    const grid = createGrid(host, { workbook: workbook(max_rows, 1) });
+    const grid = buildGrid(host, { workbook: workbook(max_rows, 1) });
     try {
       const rejected: MutationIssue[] = [];
       grid.on("mutation-rejected", ({ issues }) => rejected.push(...issues));
