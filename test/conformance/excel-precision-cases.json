@@ -4910,12 +4910,7 @@
       "excel": {
         "type": "number",
         "value": 0.06500000688073143
-      },
-      "sheetwrite": {
-        "type": "number",
-        "value": 0.06500000688075465
-      },
-      "reason": "yield"
+      }
     },
     {
       "subject": {
@@ -4930,7 +4925,7 @@
       },
       "sheetwrite": {
         "type": "number",
-        "value": 0.04877733377045903
+        "value": 0.048777333770458786
       },
       "reason": "yield"
     },
@@ -4976,7 +4971,7 @@
       },
       "sheetwrite": {
         "type": "number",
-        "value": -0.01588796048442486
+        "value": -0.01588796048442487
       },
       "reason": "yield"
     },
@@ -4993,7 +4988,7 @@
       },
       "sheetwrite": {
         "type": "number",
-        "value": 0.023373891996774976
+        "value": 0.02337389199677472
       },
       "reason": "yield"
     },
@@ -5019,12 +5014,7 @@
       "excel": {
         "type": "number",
         "value": 50.000000000000014
-      },
-      "sheetwrite": {
-        "type": "number",
-        "value": 49.99999999999999
-      },
-      "reason": "yield"
+      }
     },
     {
       "subject": {

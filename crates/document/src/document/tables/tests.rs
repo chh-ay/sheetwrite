@@ -1,13 +1,14 @@
-use sheetwrite_base::{Axis, CellPos, Lines};
+use sheetwrite_base::{Axis, CellPos, LineMove, LineShift, Lines, Shift};
 
 use super::super::recorded_edits::{area, cell, edit, empty_document, objects, sheet};
 use super::super::{Document, DocumentRefusal};
+use crate::formula::a1_text::A1Text;
 use crate::ids::{ObjectId, ObjectScope};
 use crate::merge::{Merge, MergeArea};
+use crate::moved_cells::{MadeBy, MovedCells};
 use crate::object::change::{ObjectChange, ObjectChanges};
 use crate::object::refusal::ObjectRefusal;
 use crate::object::DocumentObject;
-use crate::on_demand_object::{BoxedOnDemandObject, OnDemandObject};
 use crate::sort_keys::TableSortKeys;
 use crate::table::{HeaderText, Table, TableColumn, TableColumns, TableName};
 use crate::ColumnId;
@@ -178,6 +179,18 @@ const RECORDED: &[Recorded] = &[
         "row_moved_inside",
         "s1 B3:D7 H1,H2,H3",
         &["move rows 4:4 before 7"],
+        Some("s1 B3:D7 H1,H2,H3"),
+    ),
+    (
+        "first_row_moved_last",
+        "s1 B3:D7 H1,H2,H3",
+        &["move rows 4:4 before 8"],
+        Some("s1 B3:D7 H1,H2,H3"),
+    ),
+    (
+        "last_row_moved_first",
+        "s1 B3:D7 H1,H2,H3",
+        &["move rows 7:7 before 4"],
         Some("s1 B3:D7 H1,H2,H3"),
     ),
     (
@@ -469,7 +482,7 @@ fn table(name: &str, words: &str) -> ObjectChange {
 
     ObjectChange::Put {
         scope: ObjectScope::Sheet(sheet(sheet_name)),
-        object: OnDemandObject::Table(Box::new(Table {
+        object: DocumentObject::Table(Box::new(Table {
             id: ObjectId::new(name).unwrap(),
             name: TableName::new(name).unwrap(),
             area: area(at),
@@ -479,8 +492,7 @@ fn table(name: &str, words: &str) -> ObjectChange {
             style: None,
             filter: None,
             sort_keys: None,
-        }))
-        .into(),
+        })),
     }
 }
 
@@ -504,7 +516,7 @@ fn described(document: &Document) -> String {
     let Some((ObjectScope::Sheet(sheet_id), object)) = all.first() else {
         return String::new();
     };
-    let Some(OnDemandObject::Table(table)) = object.on_demand() else {
+    let DocumentObject::Table(table) = object else {
         return String::new();
     };
 
@@ -543,29 +555,24 @@ fn a_filter_and_a_sort_key_go_with_their_column_as_in_excel() {
     for (words, area_after, column_after) in FILTERED {
         let mut start = table("T", "s1 B2:D8 H1,H2,H3");
         let ObjectChange::Put {
-            object: DocumentObject::OnDemand(object),
+            object: DocumentObject::Table(sorted),
             ..
         } = &mut start
         else {
             unreachable!()
         };
-        let OnDemandObject::Table(plain) = object.object() else {
-            unreachable!()
-        };
-        *object = BoxedOnDemandObject::new(OnDemandObject::Table(Box::new(Table {
-            filter: Some(crate::from_json(
-                r#"{"columns":[{"columnId":"c1","condition":{"compare":{"first":{"operator":"greater","operand":{"number":2}}}}}]}"#,
-            )
-            .unwrap()),
-            sort_keys: Some(crate::from_json(r#"[{"columnId":"c1","by":{"value":{}}}]"#).unwrap()),
-            ..Table::clone(plain)
-        })));
+        sorted.filter = Some(crate::from_json(
+            r#"{"columns":[{"columnId":"c1","condition":{"compare":{"first":{"operator":"greater","operand":{"number":2}}}}}]}"#,
+        )
+        .unwrap());
+        sorted.sort_keys =
+            Some(crate::from_json(r#"[{"columnId":"c1","by":{"value":{}}}]"#).unwrap());
 
         let mut document = with(vec![start]);
         edit(&mut document, words).unwrap();
 
         let all = objects(&document);
-        let Some(OnDemandObject::Table(after)) = all[0].1.on_demand() else {
+        let DocumentObject::Table(after) = &all[0].1 else {
             unreachable!()
         };
         let column_of = |id: &ColumnId| {
@@ -639,7 +646,7 @@ fn a_new_column_goes_on_from_the_header_to_its_left() {
             edit(&mut document, "insert columns C:C").unwrap();
 
             let all = objects(&document);
-            let Some(OnDemandObject::Table(after)) = all[0].1.on_demand() else {
+            let DocumentObject::Table(after) = &all[0].1 else {
                 panic!()
             };
             if names(after)[1] != *expected {
@@ -663,7 +670,7 @@ fn a_typed_header_renames_its_column_and_the_undo_takes_it_back() {
         let undo = document.change(headers.changes.into()).unwrap();
 
         let all = objects(&document);
-        let Some(OnDemandObject::Table(after)) = all[0].1.on_demand() else {
+        let DocumentObject::Table(after) = &all[0].1 else {
             panic!()
         };
         assert_eq!(names(after), *recorded, "{name}");
@@ -747,16 +754,19 @@ fn removing_every_data_row_leaves_one_empty_row() {
     assert!(matches!(refusal, ObjectRefusal::RemovesTableRows(_)));
 }
 
-#[test]
-fn tables_overlap_neither_each_other_nor_a_merge() {
-    let merge = ObjectChange::Put {
+fn merge(at: &str) -> ObjectChange {
+    ObjectChange::Put {
         scope: ObjectScope::Sheet(sheet("s1")),
         object: DocumentObject::Merge(Merge {
             id: ObjectId::new("m").unwrap(),
-            area: MergeArea::new(area("G4:H4")).unwrap(),
+            area: MergeArea::new(area(at)).unwrap(),
         }),
-    };
-    let mut document = with(vec![table("T", "s1 B3:D7 H1,H2,H3"), merge]);
+    }
+}
+
+#[test]
+fn tables_overlap_neither_each_other_nor_a_merge() {
+    let mut document = with(vec![table("T", "s1 B3:D7 H1,H2,H3"), merge("G4:H4")]);
 
     let mut refused = |at: &str| {
         let change = ObjectChanges::new(vec![table("U", at)]).unwrap();
@@ -788,13 +798,6 @@ fn tables_overlap_neither_each_other_nor_a_merge() {
 /// Excel lets the table that was cut vanish without a word. We refuse the edit.
 #[test]
 fn a_table_or_a_merge_is_not_put_onto_a_table() {
-    let merge = |at: &str| ObjectChange::Put {
-        scope: ObjectScope::Sheet(sheet("s1")),
-        object: DocumentObject::Merge(Merge {
-            id: ObjectId::new("m").unwrap(),
-            area: MergeArea::new(area(at)).unwrap(),
-        }),
-    };
     let mut document = with(vec![
         table("T", "s1 B3:D7 H1,H2,H3"),
         table("U", "s1 G3:H7 a,b"),
@@ -816,6 +819,53 @@ fn a_table_or_a_merge_is_not_put_onto_a_table() {
         refusal,
         DocumentRefusal::Object(ObjectRefusal::OverlapsTable(_))
     ));
+    assert_eq!(objects(&document), before);
+}
+
+#[test]
+fn a_merge_goes_where_it_meets_a_table_that_somebody_else_made() {
+    let the_table = || table("T", "s1 B3:D7 H1,H2,H3");
+    let alone = objects(&with(vec![the_table()]));
+
+    for made_by in [MadeBy::Undo, MadeBy::Peer] {
+        for (there, arriving) in [(the_table(), merge("D7:E7")), (merge("D7:E7"), the_table())] {
+            let mut document = with(vec![there]);
+            let before = objects(&document);
+
+            let arrived = ObjectChanges::new(vec![arriving]).unwrap();
+            let changed = document.change_tabs_and_objects(Vec::new(), arrived, made_by);
+            assert_eq!(objects(&document), alone, "{made_by:?}");
+
+            let (_, undo) = changed.unwrap();
+            document.change(undo.into()).unwrap();
+            assert_eq!(objects(&document), before, "{made_by:?}");
+        }
+    }
+}
+
+/// The merge only moves along with its row, so nothing but the undo knows where it was.
+#[test]
+fn a_merge_in_a_row_that_a_peer_moves_into_a_table_comes_back_with_the_undo() {
+    let mut document = with(vec![table("T", "s1 B3:D7 H1,H2,H3"), merge("B10:C10")]);
+    let before = objects(&document);
+    let sheet_id = sheet("s1");
+    let row = Lines::new(Axis::Row, 9, 1).unwrap();
+    let into_table = Shift::Lines(LineShift::Move(LineMove::new(row, 4).unwrap()));
+    let moved = MovedCells::on_sheet(&sheet_id, into_table).made_by(MadeBy::Peer);
+    let make = |document: &mut Document| {
+        let nothing_else = ObjectChanges::default();
+        document.move_objects(&moved, nothing_else, &A1Text)
+    };
+
+    let outcome = make(&mut document).unwrap();
+    assert_eq!(described(&document), "s1 B3:D8 H1,H2,H3");
+    assert_eq!(objects(&document).len(), 1);
+    document.take_back_objects(outcome);
+    assert_eq!(objects(&document), before);
+
+    let lost = make(&mut document).unwrap().not_restored_by_moving_back;
+    let back = moved.reversed().made_by(MadeBy::Undo);
+    document.move_objects(&back, lost, &A1Text).unwrap();
     assert_eq!(objects(&document), before);
 }
 

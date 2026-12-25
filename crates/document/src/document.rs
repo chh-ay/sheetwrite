@@ -15,7 +15,9 @@ use crate::formula::{Formula, FormulaReferences};
 use crate::ids::ObjectScope;
 use crate::ids::SheetId;
 use crate::images::{Image, ImageId, ImageRefusal, Images};
-use crate::moved_cells::{AfterMove, LineEdit, MoveRefusal, MovedCells, WithoutMissingSheets};
+use crate::moved_cells::{
+    AfterMove, LineEdit, MadeBy, MoveRefusal, MovedCells, WithoutMissingSheets,
+};
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::refusal::ObjectRefusal;
 use crate::object::shared::SharedObject;
@@ -191,7 +193,17 @@ impl Document {
     /// Changes that belong together should come in one set: each call compares
     /// them with every merge and note of their sheet.
     pub fn change(&mut self, changes: DocumentChanges) -> Result<DocumentChanges, DocumentRefusal> {
-        let (tabs, objects) = self.change_tabs_and_objects(changes.tabs, changes.objects)?;
+        self.change_made_by(changes, MadeBy::ThisPerson)
+    }
+
+    /// [`Self::change`] for an edit that can be an undo or someone else's.
+    pub fn change_made_by(
+        &mut self,
+        changes: DocumentChanges,
+        made_by: MadeBy,
+    ) -> Result<DocumentChanges, DocumentRefusal> {
+        let (tabs, objects) =
+            self.change_tabs_and_objects(changes.tabs, changes.objects, made_by)?;
 
         let mut settings_undo = Vec::new();
         for sheet_id in self.removed_by(&tabs) {
@@ -227,12 +239,13 @@ impl Document {
         &mut self,
         tabs: Vec<TabChange>,
         objects: ObjectChanges,
+        made_by: MadeBy,
     ) -> Result<TabAndObjectChanges, DocumentRefusal> {
         let tabs_undo = self.tabs.change(tabs).map_err(DocumentRefusal::Tab)?;
         self.formulas_may_name_others(&tabs_undo);
         let has_removed_sheets = !self.removed_by(&tabs_undo).is_empty();
 
-        match self.change_objects(objects, has_removed_sheets) {
+        match self.change_objects(objects, has_removed_sheets, made_by) {
             Ok(objects_undo) => Ok((tabs_undo, objects_undo)),
             Err(refusal) => {
                 self.restore_tabs(tabs_undo);
@@ -337,16 +350,43 @@ impl Document {
         &mut self,
         changes: ObjectChanges,
         has_removed_sheets: bool,
+        made_by: MadeBy,
     ) -> Result<ObjectChanges, DocumentRefusal> {
         let mut all_changes = self.on_existing_sheets(changes)?;
         if has_removed_sheets {
             all_changes = all_changes.joined_with(self.effects_of_removal());
         }
 
-        let mut previous = self.change_after_move(all_changes, ObjectChanges::default())?;
+        let mut previous =
+            self.change_after_move(all_changes, ObjectChanges::default(), made_by)?;
         // One that wasn't there is new, so there is nothing to look up.
         previous.retain(|key, object| object.is_none() || self.objects.shared(key) != object);
         Ok(previous)
+    }
+
+    /// Takes away the merges that have met a table through somebody else's edit or an
+    /// undo. Everyone's document comes to this by itself, so it is part of what has
+    /// changed, but not of the edit. Returns `previous` with those merges.
+    fn without_merges_on_tables(
+        &mut self,
+        previous: ObjectChanges,
+        made_by: MadeBy,
+    ) -> ObjectChanges {
+        let leaving = match made_by {
+            MadeBy::ThisPerson => Vec::new(),
+            MadeBy::Undo | MadeBy::Peer => rules::merges_on_tables(&self.objects, &previous),
+        };
+        if leaving.is_empty() {
+            return previous;
+        }
+
+        let removed = ObjectChanges::default().removing(leaving.clone());
+        let gone = self.objects.apply(removed);
+        let mut changed = previous.joined_with(gone);
+        // Where a merge came with this edit and goes, nothing has changed.
+        changed.retain(|key, before| before.is_some() || leaving.binary_search(key).is_err());
+
+        changed
     }
 
     /// Returns `moved` with the changed objects, all as they were before the
@@ -355,8 +395,10 @@ impl Document {
         &mut self,
         changes: ObjectChanges,
         moved: ObjectChanges,
+        made_by: MadeBy,
     ) -> Result<ObjectChanges, ObjectRefusal> {
-        let replaced = self.objects.apply(changes);
+        let applied = self.objects.apply(changes);
+        let replaced = self.without_merges_on_tables(applied, made_by);
         let outcome = rules::check(&self.objects, &self.images, &replaced);
         let previous = moved.joined_with(replaced);
         if let Err(refusal) = outcome {
@@ -473,9 +515,19 @@ impl Document {
         changes: ObjectChanges,
         formulas: &dyn FormulaReferences,
     ) -> Result<MovedObjects, DocumentRefusal> {
-        match moved.line_edit() {
-            Some(edit) if changes.is_empty() => Ok(self.move_with_lines(moved, edit, formulas)?),
-            _ => self.move_and_record(moved, changes, formulas),
+        let Some(edit) = moved.line_edit().filter(|_| changes.is_empty()) else {
+            return self.move_and_record(moved, changes, formulas);
+        };
+
+        let outcome = self.move_with_lines(moved, edit, formulas);
+        match (outcome, moved.maker()) {
+            // The merge has to go, and only a move that records everything knows where
+            // it was before.
+            (
+                Err(ObjectRefusal::OverlapsMerge(_) | ObjectRefusal::OverlapsTable(_)),
+                MadeBy::Undo | MadeBy::Peer,
+            ) => self.move_and_record(moved, changes, formulas),
+            (moved_or_refused, _) => Ok(moved_or_refused?),
         }
     }
 
@@ -573,7 +625,9 @@ impl Document {
             }
         };
 
-        let previous = self.change_after_move(existing, moved_objects)?;
+        let made_by = moved.maker();
+        let changed = self.change_after_move(existing, moved_objects, made_by)?;
+        let previous = self.without_merges_on_tables(changed, made_by);
         self.objects.read_formulas(formulas);
         let checked = rules::check_tables(&self.objects, &previous);
         let back = match checked.and_then(|()| self.changes_of_move(&moved.reversed(), formulas)) {

@@ -172,6 +172,7 @@ describe("Grid editing (Layer 3)", () => {
   // The merge covers rows 3 to 5 of the first two columns.
   it.each([
     { hidden: "a row above", row: 1, last: 5 },
+    { hidden: "the first row", row: 3, last: 5 },
     { hidden: "a middle row", row: 4, last: 5 },
     { hidden: "the last row", row: 5, last: 4 },
   ])("a merged cell stays one cell when $hidden is hidden", ({ row, last }) => {

@@ -68,7 +68,7 @@ export function selectionBorderEditPatches(
     (count, rect) => count + (rect.r1 - rect.r0 + 1) * (rect.c1 - rect.c0 + 1),
     0,
   );
-  const merges = deps.merges();
+  const merges = deps.shownMerges();
   if (merges.length === 0 || cell_count > CELL_LIMIT) {
     return rects.flatMap((rect) => band_patches(deps, rect, edits));
   }
@@ -78,8 +78,7 @@ export function selectionBorderEditPatches(
     for (let row = rect.r0; row <= rect.r1; row++) {
       for (let col = rect.c0; col <= rect.c1; col++) {
         const anchor = deps.anchorCell(row, col);
-        const data_row = deps.toDataRow(anchor.row);
-        const key = `${data_row}:${anchor.col}`;
+        const key = `${anchor.dataRow}:${anchor.col}`;
         if (cells.has(key)) continue;
 
         const span = merges.find(
@@ -91,7 +90,7 @@ export function selectionBorderEditPatches(
           left: span.c0 <= rect.c0,
           right: span.c1 >= rect.c1,
         });
-        if (borders) cells.set(key, { row: data_row, col: anchor.col, borders });
+        if (borders) cells.set(key, { row: anchor.dataRow, col: anchor.col, borders });
       }
     }
   }

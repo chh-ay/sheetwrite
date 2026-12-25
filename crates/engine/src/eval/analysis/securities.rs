@@ -65,11 +65,7 @@ const DAYS_PER_YEAR: f64 = 365.0;
 const DAYS_PER_LEAP_YEAR: f64 = 366.0;
 const SOLVER_MAX_ITERATIONS: usize = 100;
 const SOLVER_TOLERANCE: f64 = 1e-10;
-const BISECTION_MAX_ITERATIONS: usize = 200;
-const BRACKET_SHIFT: f64 = 0.01;
-const BRACKET_GROWTH: f64 = 1.6;
-const BRACKET_MAX_TRIES: usize = 60;
-const LOWEST_RATE: f64 = -1.0;
+const SOLVER_SLOPE_STEP: f64 = 1e-5;
 
 pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResult {
     match calculate(function, values) {
@@ -418,10 +414,8 @@ impl Bond {
         (self.period_days - self.accrued_days) / self.period_days
     }
 
-    /// YIELD's search starts here, also when the redemption isn't the face value.
-    fn estimated_yield(&self, price: f64) -> f64 {
-        let years = (self.coupons - 1.0 + self.remaining_share()) / self.frequency;
-        (FACE_VALUE * self.rate + (FACE_VALUE - price) / years) / f64::midpoint(FACE_VALUE, price)
+    fn years_left(&self) -> f64 {
+        (self.coupons - 1.0 + self.remaining_share()) / self.frequency
     }
 
     /// The price is per 100 of face value.
@@ -459,8 +453,7 @@ fn price(values: &FuncAccumulator) -> FormulaResult<f64> {
     Ok(bond.price(annual_yield))
 }
 
-/// With one coupon left the yield has a closed form; otherwise Newton's method solves PRICE for it,
-/// from the same guess as Excel's.
+/// With one coupon left the yield has a closed form.
 #[inline(never)]
 fn bond_yield(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 6, 7)?;
@@ -477,13 +470,13 @@ fn bond_yield(values: &FuncAccumulator) -> FormulaResult<f64> {
         return Ok(gain * bond.frequency * bond.last_period_days / bond.days_to_coupon);
     }
 
-    let gap = |annual_yield| bond.price(annual_yield) - price;
-    // Excel gives up when a step of its search leaves the yields that have a
-    // price, though there is a yield (verified in Excel 16.0.20625). It also
-    // finds some yields below -100%. Which ones isn't known, so all are refused.
-    newton(&gap, bond.estimated_yield(price))
-        .filter(|annual_yield| *annual_yield > LOWEST_RATE)
-        .ok_or(FormulaError::Num)
+    let gain = price - FACE_VALUE;
+    // Without the last step, YIELD has Excel's digits.
+    let (annual_yield, _) = solve(
+        &|annual_yield| bond.price(annual_yield) - price,
+        first_yield(bond.rate, bond.years_left(), gain, gain),
+    )?;
+    Ok(annual_yield)
 }
 
 #[inline(never)]
@@ -644,95 +637,41 @@ fn bond_equivalent(discount: f64, days: f64) -> FormulaResult<f64> {
 }
 
 /// Gives NaN when that is too large for a number: Excel shows `#NUM!` then, where dividing by
-/// infinity would drop the payment.
+/// infinity would drop the payment. A base that isn't positive belongs to no price.
 fn growth(base: f64, periods: f64) -> f64 {
     let value = base.powf(periods);
 
-    if value.is_infinite() {
+    if value.is_infinite() || base <= 0.0 {
         f64::NAN
     } else {
         value
     }
 }
 
-fn sign(number: f64) -> i8 {
-    if number > 0.0 {
-        1
-    } else if number < 0.0 {
-        -1
-    } else {
-        0
-    }
+/// Where Excel's search for a yield starts, so where it ends without one (verified in Excel
+/// 16.0.20625). `gain` is the price above the face value, also when the redemption is another
+/// amount.
+fn first_yield(rate: f64, years: f64, gain: f64, averaged_gain: f64) -> f64 {
+    (rate * FACE_VALUE * years - gain)
+        / (averaged_gain / 4.0 + averaged_gain * years / 2.0 + FACE_VALUE * years)
 }
 
-/// A root with another sign than the guess is not taken; a bracket search with bisection runs
-/// instead, so the root nearest a positive guess wins.
-fn solve(function: &dyn Fn(f64) -> f64, guess: f64) -> FormulaResult<f64> {
-    match newton(function, guess) {
-        Some(root) if sign(root) == sign(guess) => Ok(root),
-        _ => bisect(function, guess),
-    }
-}
-
-fn newton(function: &dyn Fn(f64) -> f64, guess: f64) -> Option<f64> {
-    let mut rate = guess;
+/// Newton's method, as in Excel: `#NUM!` when a step leaves the yields that have a price, though
+/// there may be one. Gives the rate and the step from there that is below the tolerance.
+fn solve(function: &dyn Fn(f64) -> f64, first: f64) -> FormulaResult<(f64, f64)> {
+    let mut rate = first;
 
     for _ in 0..SOLVER_MAX_ITERATIONS {
-        let step = SOLVER_TOLERANCE.sqrt() * rate.abs().max(1.0);
+        let step = SOLVER_SLOPE_STEP * rate.abs().max(1.0);
         let slope = (function(rate + step) - function(rate - step)) / (2.0 * step);
-        let next = rate - function(rate) / slope;
+        let change = function(rate) / slope;
 
-        if !next.is_finite() {
-            return None;
+        ensure(change.is_finite())?;
+        if change.abs() < SOLVER_TOLERANCE {
+            return Ok((rate, -change));
         }
 
-        if (next - rate).abs() < SOLVER_TOLERANCE {
-            return Some(next);
-        }
-
-        rate = next;
-    }
-
-    None
-}
-
-fn bisect(function: &dyn Fn(f64) -> f64, guess: f64) -> FormulaResult<f64> {
-    ensure(guess > LOWEST_RATE)?;
-
-    let floor = LOWEST_RATE + SOLVER_TOLERANCE;
-    let mut lower = (guess - BRACKET_SHIFT).max(floor);
-    let mut upper = guess + BRACKET_SHIFT;
-    let mut is_bracketed = false;
-
-    for _ in 0..BRACKET_MAX_TRIES {
-        if function(lower) * function(upper) <= 0.0 {
-            is_bracketed = true;
-            break;
-        }
-
-        let width = upper - lower;
-
-        lower = (lower - BRACKET_GROWTH * width).max(floor);
-        upper += BRACKET_GROWTH * width;
-    }
-
-    ensure(is_bracketed)?;
-
-    let lower_sign = sign(function(lower));
-
-    for _ in 0..BISECTION_MAX_ITERATIONS {
-        let middle = lower + (upper - lower) / 2.0;
-        let value = function(middle);
-
-        if value.abs() < SOLVER_TOLERANCE || upper - lower < SOLVER_TOLERANCE {
-            return Ok(middle);
-        }
-
-        if sign(value) == lower_sign {
-            lower = middle;
-        } else {
-            upper = middle;
-        }
+        rate -= change;
     }
 
     Err(FormulaError::Num)

@@ -102,6 +102,44 @@ fn edits_that_move_objects_are_undone_redone_and_taken_back_whole() {
 }
 
 #[test]
+fn a_merge_gives_way_to_a_table_that_somebody_else_made() {
+    let table = r#"[{"type":"table","sheetId":"s1","put":{"id":"t3","name":"New","area":"A9:B12",
+        "columns":[{"id":"c1","name":"One"},{"id":"c2","name":"Two"}]}}]"#;
+    let mut store = two_tables();
+    assert!(store.change_objects(table).contains("refused"));
+
+    let theirs = from_json::<ObjectChanges>(table).unwrap();
+    let made = store.make_confirmed(&[Change::Document(theirs.into())]);
+    assert!(made.is_ok());
+}
+
+#[test]
+fn the_settings_of_a_column_go_with_it_and_come_back() {
+    let mut store = two_tables();
+    let german = r#"[{"firstIndex":6,"lastIndex":6,"settings":{"numberLocale":"de-DE"}}]"#;
+    assert!(store.change_columns(0, german).unwrap());
+    let german_column = |store: &CellStore| {
+        let sheet_id = SheetId::new("s1").unwrap();
+        let settings = store.objects.document().settings(&sheet_id)?;
+        (0..9).find(|&column| {
+            let own = settings.columns.get(column);
+            own.is_some_and(|its| its.number_locale.is_some())
+        })
+    };
+
+    let column = |index| Lines::new(Axis::Column, index, 1).unwrap();
+    let inserted = shift_on("s1", LineShift::Insert(column(5)));
+    store.make_confirmed(&[inserted]).unwrap();
+    assert_eq!(german_column(&store), Some(7));
+
+    let removed = shift_on("s1", LineShift::Remove(column(7)));
+    let undo = store.make_confirmed(&[removed]).unwrap().undo;
+    assert_eq!(german_column(&store), None);
+    store.make_undo(&undo).unwrap();
+    assert_eq!(german_column(&store), Some(7));
+}
+
+#[test]
 fn only_an_undo_takes_a_row_out_of_a_table_and_never_its_first_or_last_one() {
     let mut store = two_tables();
     store.make_confirmed(&[move_row(11, 3)]).unwrap();

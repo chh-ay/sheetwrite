@@ -154,36 +154,6 @@ impl CellStore {
         Ok(())
     }
 
-    /// Reads the tables with their columns.
-    fn read_tables(&mut self, input: &mut Reader<'_>) -> TransferResult<()> {
-        let sheets = self.tabs.names().len();
-        for _ in 0..input.count()? {
-            let mut table = Table {
-                id: input.text()?,
-                name: input.text()?,
-                sheet: sheet_handle(input, sheets)?,
-                row_start: input.u32()?,
-                col_start: input.u32()?,
-                row_end: input.u32()?,
-                col_end: input.u32()?,
-                header_row: input.bool()?,
-                totals_row: input.bool()?,
-                columns: Vec::new(),
-            };
-
-            for _ in 0..input.count()? {
-                table.columns.push(TableColumn {
-                    id: input.text()?,
-                    name: input.text()?,
-                    column: input.u32()?,
-                });
-            }
-
-            self.bindings.tables.insert(table);
-        }
-        Ok(())
-    }
-
     fn read_objects(&mut self, objects: &str) -> Result<(), String> {
         let tabs = &self.tabs;
         let mut sheets = SheetHandle::enumerate(tabs.names().iter());
@@ -225,8 +195,8 @@ impl CellStore {
                 return Err("invalid transferred columns".into());
             }
         }
+        store.read_all_tables();
         store.read_defined_names(&mut input)?;
-        store.read_tables(&mut input)?;
 
         // The formulas below read the names' formulas, so bind them first.
         store.bind_all_names();
@@ -307,29 +277,6 @@ impl CellStore {
             out.text(source);
         }
     }
-
-    /// Writes the tables with their columns, as `read_tables` reads them.
-    fn write_tables(&self, out: &mut Writer) {
-        out.usize(self.bindings.tables.len());
-
-        for (_, table) in self.bindings.tables.iter() {
-            out.text(&table.id);
-            out.text(&table.name);
-            out.u32(table.sheet.raw());
-            out.u32(table.row_start);
-            out.u32(table.col_start);
-            out.u32(table.row_end);
-            out.u32(table.col_end);
-            out.bool(table.header_row);
-            out.bool(table.totals_row);
-            out.usize(table.columns.len());
-            for column in &table.columns {
-                out.text(&column.id);
-                out.text(&column.name);
-                out.u32(column.column);
-            }
-        }
-    }
 }
 
 impl CellStore {
@@ -357,8 +304,8 @@ impl CellStore {
             // Of one edit.
             keeps_spill_holders: _,
             spill_holder_changes: _,
-            bindings: _,       // `write_defined_names` and `write_tables` below
-            undo_record: _,    // only open inside an edit
+            bindings: _, // `write_defined_names` below; the tables are among the objects
+            undo_record: _, // only open inside an edit
             unsaved_before: _, // likewise
             // Rebuilt when needed.
             formula_results: _,
@@ -390,7 +337,6 @@ impl CellStore {
             out.text(&own);
         }
         self.write_defined_names(&mut out);
-        self.write_tables(&mut out);
 
         graph.write_transfer(&mut out);
         edit.write_transfer(&mut out);
@@ -700,32 +646,16 @@ mod tests {
     }
 
     #[test]
-    fn memory_transfer_rejects_tables_and_named_ranges_on_a_missing_sheet() {
+    fn memory_transfer_rejects_a_named_range_on_a_missing_sheet() {
         let mut original = CellStore::new();
         original.add_sheet(2, 2);
         assert!(original.set_named_range("Budget", -1, 0, 0, 0, 1, 1));
-        assert!(original.set_table(
-            "table-id",
-            "Sales",
-            0,
-            0,
-            0,
-            1,
-            0,
-            true,
-            false,
-            vec!["column-id".into()],
-            vec!["Amount".into()],
-        ));
-        let bytes = original.export_memory_state();
+        let mut bytes = original.export_memory_state();
         assert!(CellStore::read_memory_state(test_clock(), &bytes).is_ok());
 
-        // A named range's sheet follows its name; a table's follows its name.
-        for marker in [b"Budget".as_slice(), b"Sales".as_slice()] {
-            let mut tampered = bytes.clone();
-            patch_u32_after(&mut tampered, marker, MISSING_SHEET);
-            assert!(CellStore::read_memory_state(test_clock(), &tampered).is_err());
-        }
+        // Its sheet follows its name.
+        patch_u32_after(&mut bytes, b"Budget", MISSING_SHEET);
+        assert!(CellStore::read_memory_state(test_clock(), &bytes).is_err());
     }
 
     #[test]

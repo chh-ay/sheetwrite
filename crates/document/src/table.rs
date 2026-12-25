@@ -140,7 +140,10 @@ impl Table {
     fn after(&self, cells: TableCells) -> Self {
         Self {
             area: cells.area,
+            hides_header: !cells.has_header,
             has_totals: cells.has_totals,
+            // Its buttons are in the header.
+            filter: self.filter.clone().filter(|_| cells.has_header),
             ..self.clone()
         }
     }

@@ -31,6 +31,13 @@ export function CollaborationFaults(props: Readonly<{ actors: Actors }>) {
                   class="sw-clb__controls"
                   role="toolbar"
                 >
+                  <Button
+                    {...pendingProps(actionPending())}
+                    disabled={!views[key].ready}
+                    onClick={() => engine()?.sampleEdit(key)}
+                  >
+                    {actionPending() ? "Applying edit…" : `Add $500 to ${views[key].account}`}
+                  </Button>
                   <Button onClick={() => engine()?.loseNextAck(key)} variant="quiet">
                     Lose next ack
                   </Button>

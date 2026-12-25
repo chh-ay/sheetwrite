@@ -1,0 +1,894 @@
+/* The home page is one sheet of equal columns. Every box is placed by rows and columns; their sizes
+   are multiples of 8, so that --u (1, 1.25, 1.5) keeps every line on a whole pixel.
+   home/page-sheet.ts and home/plan.ts hold the same numbers for the grids. */
+.sw-home {
+  & {
+    --u: 1;
+    --cell: calc(32px * var(--u));
+    --gutter: calc(48px * var(--u));
+    --free: calc(96px * var(--u));
+    --left: calc(6 * var(--free));
+    /* The whole free columns that fit; the last one, cut by the window's edge, stays empty. */
+    --right: round(down, 100cqw - var(--gutter) - var(--left), var(--free));
+  }
+  main {
+    /* The frame's lower line lies on the letters. */
+    margin-top: calc(-1 * var(--sw-hairline));
+    container-type: inline-size;
+    padding: 0;
+  }
+  /* The grid makes its host `relative`, so the host needs its size, too. */
+  .host {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  /* ── The letters stay under the formula bar ───────────────────────── */
+  .letters {
+    position: sticky;
+    top: var(--sw-header-height);
+    z-index: 5;
+    display: flex;
+    height: var(--cell);
+    overflow: hidden;
+    background: var(--grid-head);
+    color: var(--soft);
+    font: 600 calc(15px * var(--u)) / var(--cell) var(--sw-font-body);
+    text-align: center;
+    border-bottom: 1px solid var(--line);
+  }
+  .letters span {
+    flex: none;
+    width: var(--free);
+    border-right: 1px solid var(--line);
+  }
+  .letters .corner {
+    width: var(--gutter);
+  }
+
+  /* ── The real grid ────────────────────────────────────────────────── */
+  .start {
+    position: relative;
+    height: calc(var(--rows) * var(--cell));
+    border: 0;
+  }
+  /* Its own letters lie under the ones that stay. */
+  .start > .host {
+    top: calc(-1 * var(--cell));
+    height: calc(100% + var(--cell));
+  }
+  .before {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    counter-reset: row;
+    font-size: round(15px * var(--u), 1px);
+  }
+  .before .sheet-row {
+    display: flex;
+    height: var(--cell);
+    line-height: var(--cell);
+  }
+  .before .sheet-row > * {
+    flex: none;
+    width: var(--free);
+    padding: 0 6px;
+    border: solid var(--line);
+    border-width: 0 1px 1px 0;
+  }
+  .before .sheet-row > b {
+    width: var(--gutter);
+    padding: 0;
+    background: var(--grid-head);
+    color: var(--soft);
+    font-weight: 400;
+    text-align: center;
+    border-bottom-color: transparent;
+  }
+  .before .sheet-row > b::before {
+    counter-increment: row;
+    content: counter(row);
+  }
+  .before .sheet-row > :nth-child(n + 3):nth-child(-n + 5) {
+    text-align: right;
+  }
+  .before .strong > span {
+    font-weight: 700;
+  }
+  .only-narrow {
+    display: none !important;
+  }
+
+  /* What stands here before the grid runs is the same page as text. Once it runs, only its cells show;
+     the text stays for those who read the page with a screen reader or a search engine. */
+  .start[data-running] > .cells:not(:focus-visible) {
+    clip-path: inset(50%);
+    height: 1px !important;
+    width: 1px !important;
+    overflow: hidden;
+  }
+
+  /* ── Boxes in cells ───────────────────────────────────────────────── */
+  .cells {
+    position: absolute;
+    z-index: 2;
+    margin: 0;
+    background: var(--paper);
+  }
+  .cells.left {
+    left: var(--gutter);
+    width: calc(var(--left) - 1px);
+  }
+  .cells.right {
+    left: calc(var(--gutter) + var(--left));
+    width: calc(var(--right) - 1px);
+  }
+  /* The same places, fonts and line heights as the cells in sheet.js have. */
+  .start .cells {
+    left: calc(var(--gutter) + var(--at, 0) * var(--free));
+    width: calc(var(--span, 6) * var(--free) - 1px);
+    max-width: calc(100cqw - var(--gutter) - var(--at, 0) * var(--free));
+    box-sizing: border-box;
+    padding: 0 6px;
+    overflow: hidden;
+  }
+  .start h1.cells {
+    top: 0;
+    height: calc(5 * var(--cell) - 1px);
+    padding-top: calc(var(--title-top, 8px) * var(--u) - 2px);
+    font: 700 calc(60px * var(--u)) / 1.2 var(--sw-font-display);
+    letter-spacing: 0;
+  }
+  .start .cells.lead {
+    --at: 6;
+    top: 0;
+    height: calc(3 * var(--cell) - 1px);
+    padding-top: calc(5px - 3px * var(--u));
+    color: var(--ink);
+    font-size: round(18px * var(--u), 1px);
+    line-height: 1.2;
+  }
+  .start .go {
+    --at: 6;
+    --span: 2;
+    top: calc(3 * var(--cell));
+    height: calc(2 * var(--cell) - 1px);
+    display: grid;
+    place-items: center;
+    background: var(--green);
+    color: var(--on-green);
+    font-size: round(16px * var(--u), 1px);
+    font-weight: 700;
+    text-decoration: none;
+  }
+  .start .get {
+    --at: 8;
+    --span: 4;
+    top: calc(3 * var(--cell));
+    height: calc(2 * var(--cell));
+    padding: 0;
+    display: grid;
+    grid: var(--cell) var(--cell) / 1fr 1fr;
+    font-size: round(15px * var(--u), 1px);
+    line-height: calc(var(--cell) - 1px);
+  }
+  .start .get > * {
+    padding: 0 6px;
+    margin: 0 1px 1px 0;
+  }
+  .start .get b {
+    color: var(--green);
+    text-align: center;
+  }
+  .start .get code {
+    grid-column: 1 / -1;
+    margin-right: 0;
+    background: var(--code-paper);
+    color: var(--ink);
+    font: inherit;
+    font-family: var(--sw-font-mono);
+  }
+  .start .cells.speaks {
+    top: calc(13 * var(--cell));
+    height: calc(2 * var(--cell) - 1px);
+    padding-top: calc(4.5px - 2.5px * var(--u));
+    font-size: round(20px * var(--u), 1px);
+    line-height: 1.2;
+  }
+  .start .hint {
+    top: calc(15 * var(--cell));
+    height: calc(var(--cell) - 1px);
+    color: var(--soft);
+    font-size: round(16px * var(--u), 1px);
+    line-height: calc(var(--cell) - 1px);
+  }
+  /* The button of the list, inside its cell: sheet.js knows where the cell is. */
+  .list-arrow {
+    position: absolute;
+    z-index: 3;
+    display: none;
+    box-sizing: border-box;
+    width: calc(24px * var(--u));
+    height: calc(24px * var(--u));
+    border: 1px solid var(--line-strong);
+    background: var(--paper);
+    color: var(--ink);
+    font: calc(12px * var(--u)) / calc(22px * var(--u)) var(--sw-font-body);
+    text-align: center;
+    pointer-events: none;
+  }
+  .list-arrow::before {
+    content: "▼";
+  }
+  .start[data-running] .list-arrow {
+    display: block;
+  }
+  /* One arrow is enough: the grid's own stands over the next cell. */
+  #plan .sheetwrite-list-button {
+    display: none;
+  }
+
+  /* ── The sheet goes on: same columns, next rows ───────────────────── */
+  .sw-home-rows {
+    position: relative;
+    counter-reset: row 25;
+    overflow: hidden;
+    background: var(--paper);
+  }
+  .lines {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+  }
+  .lines b {
+    display: block;
+    box-sizing: border-box;
+    height: var(--cell);
+    border-bottom: 1px solid var(--line);
+  }
+  .lines i {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: calc(var(--gutter) + var(--n) * var(--free) - 1px);
+    width: 1px;
+    background: var(--line);
+  }
+  /* sheet.js paints one row as the grid paints its own; stretched, it is all the upright lines. */
+  .lines canvas,
+  .letters canvas {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    image-rendering: pixelated;
+  }
+  :root[data-lines] & .lines i {
+    background: none;
+  }
+  :root[data-lines] & .letters span {
+    border-right-color: transparent;
+  }
+  .numbers {
+    position: absolute;
+    z-index: 3;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: var(--gutter);
+    overflow: hidden;
+    background: var(--grid-head);
+    border-right: 1px solid var(--line);
+    color: var(--soft);
+    font: calc(15px * var(--u)) / var(--cell) var(--sw-font-body);
+    text-align: center;
+  }
+  .numbers b {
+    display: block;
+    height: var(--cell);
+    font-weight: 400;
+    counter-increment: row;
+  }
+  .numbers b::before {
+    content: counter(row);
+  }
+
+  /* ── Follow your edit: all that comes of it stands on one line ────── */
+  .follow {
+    position: relative;
+    height: calc(var(--rows) * var(--cell));
+  }
+  .follow h2,
+  .ways h2 {
+    top: var(--cell);
+    height: calc(2 * var(--cell) - 1px);
+    padding: calc(12px * var(--u)) calc(7px * var(--u)) 0;
+    font: 800 calc(40px * var(--u)) / 1 var(--sw-font-display);
+    letter-spacing: -0.02em;
+  }
+  .follow .lead {
+    top: var(--cell);
+    left: calc(var(--gutter) + var(--left));
+    width: calc(6 * var(--free) - 1px);
+    height: calc(2 * var(--cell) - 1px);
+    display: flex;
+    align-items: end;
+    padding: 0 calc(7px * var(--u)) calc(7px * var(--u));
+    color: var(--soft);
+    font-size: calc(18px * var(--u));
+  }
+  .hero {
+    z-index: 4;
+    top: calc(5 * var(--cell));
+    left: var(--gutter);
+    width: var(--left);
+    height: calc(9 * var(--cell));
+    outline: calc(4px * var(--u)) solid var(--green);
+    outline-offset: calc(-4px * var(--u));
+  }
+  .hero {
+    cursor: ew-resize;
+    touch-action: pan-y;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .hero label {
+    position: absolute;
+    top: calc(12px * var(--u));
+    left: calc(14px * var(--u));
+    color: var(--soft);
+    font-size: calc(16px * var(--u));
+    pointer-events: none;
+  }
+  .hero input:not(:focus) {
+    pointer-events: none;
+  }
+  .hero input {
+    width: 100%;
+    height: 100%;
+    box-sizing: border-box;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--green);
+    font: 800 calc(var(--fit, 256px) * var(--u)) / 1 var(--sw-font-display);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.04em;
+    text-align: center;
+    outline: 0;
+  }
+  .hero:focus-within {
+    background: var(--green-soft);
+  }
+  .trial {
+    position: absolute;
+    width: 200px;
+    height: 100px;
+    overflow: hidden;
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .hero .handle {
+    position: absolute;
+    right: calc(-8px * var(--u));
+    bottom: calc(-8px * var(--u));
+    width: calc(12px * var(--u));
+    height: calc(12px * var(--u));
+    background: var(--green);
+    border: calc(3px * var(--u)) solid var(--paper);
+  }
+  .reach {
+    --wide-cells: 3;
+    top: calc(9 * var(--cell));
+    left: calc(var(--gutter) + var(--left) + var(--from) * var(--free));
+    width: calc(var(--wide-cells) * var(--free) - 1px);
+    height: calc(5 * var(--cell) - 1px);
+    display: flex;
+    flex-direction: column;
+    justify-content: end;
+    box-sizing: border-box;
+    padding: 0 calc(7px * var(--u));
+    overflow: hidden;
+  }
+  /* How fast it was: measured in the reader's browser, in the free cells above what it changed. */
+  .quick {
+    top: calc(5 * var(--cell));
+    left: calc(var(--gutter) + var(--left));
+    width: calc(6 * var(--free) - 1px);
+    height: calc(3 * var(--cell) - 1px);
+    display: flex;
+    align-items: center;
+    gap: calc(14px * var(--u));
+    box-sizing: border-box;
+    padding: 0 calc(7px * var(--u)) 0 calc(28px * var(--u));
+  }
+  .quick b {
+    color: var(--green);
+    font-size: calc(56px * var(--u));
+    line-height: 1;
+    letter-spacing: -0.04em;
+    white-space: nowrap;
+  }
+  .reach.one {
+    --from: 0;
+    padding-left: calc(28px * var(--u));
+  }
+  .reach.total {
+    --from: 3;
+  }
+  .reach.chart {
+    --from: 6;
+    --wide-cells: 2;
+    top: calc(5 * var(--cell));
+    height: calc(9 * var(--cell) - 1px);
+  }
+  .follow small {
+    color: var(--soft);
+    font-size: calc(16px * var(--u));
+    line-height: calc(24px * var(--u));
+  }
+  .follow code {
+    background: none;
+    padding: 0;
+    color: inherit;
+    font: calc(15px * var(--u)) var(--sw-font-mono);
+  }
+  .follow b {
+    font-family: var(--sw-font-display);
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+  }
+  .reach b {
+    font-size: calc(56px * var(--u));
+    line-height: 1;
+    letter-spacing: -0.04em;
+    padding-bottom: calc(16px * var(--u));
+    transition: color 500ms ease;
+  }
+  .bars {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: calc(6px * var(--u));
+    height: 100%;
+  }
+  .bars span {
+    display: flex;
+    flex-direction: column;
+    justify-content: end;
+  }
+  .bars small {
+    text-align: center;
+    font-size: calc(13px * var(--u));
+  }
+  .bars i {
+    height: calc(var(--part, 0) * 78%);
+    background: var(--line-strong);
+    transition:
+      height 500ms ease,
+      background 500ms ease;
+  }
+
+  .yours {
+    --soft-here: #a5aba6;
+    position: absolute;
+    z-index: 2;
+    top: calc(14 * var(--cell) - 1px);
+    left: var(--gutter);
+    right: 0;
+    height: calc(8 * var(--cell) + 1px);
+    background: #161816;
+    color: #fff;
+  }
+  :root[data-theme="dark"] & .yours {
+    background: #282c29;
+  }
+  .yours > * {
+    position: absolute;
+    margin: 0;
+  }
+  .yours small,
+  .yours .played,
+  .yours .call {
+    color: var(--soft-here);
+  }
+  .yours small {
+    display: block;
+    margin-bottom: calc(8px * var(--u));
+  }
+  .yours .border {
+    top: calc(1.5 * var(--cell));
+    left: calc(7px * var(--u));
+    width: calc(var(--left) - 40px * var(--u));
+    font: 800 calc(40px * var(--u)) / 1.05 var(--sw-font-display);
+    letter-spacing: -0.02em;
+  }
+  .yours .app {
+    top: calc(1.5 * var(--cell));
+    left: calc(var(--left) + 28px * var(--u));
+  }
+  .yours .server {
+    top: calc(1.5 * var(--cell));
+    left: calc(var(--left) + 4 * var(--free) + 7px * var(--u));
+  }
+  .yours b {
+    display: block;
+    font-size: calc(36px * var(--u));
+    line-height: calc(48px * var(--u));
+    letter-spacing: -0.02em;
+    min-height: calc(48px * var(--u));
+    transition: color 500ms ease;
+  }
+  .yours .was {
+    color: var(--soft-here);
+    margin: 0 0.3em;
+  }
+  .yours .call {
+    display: block;
+    margin-top: calc(12px * var(--u));
+  }
+  .yours .past {
+    color: #868d87;
+  }
+  .yours .played {
+    bottom: calc(1.3 * var(--cell));
+    left: calc(7px * var(--u));
+    font-size: calc(16px * var(--u));
+  }
+
+  /* What the last edit reached, one after the other */
+  .reach.lit b {
+    color: var(--green);
+  }
+  .reach.lit .bars .now i {
+    background: var(--green);
+  }
+  .yours .lit b:first-of-type {
+    color: #3edc9b;
+  }
+
+  /* ── Where to go, and the end of the page ─────────────────────────── */
+  .ways {
+    position: relative;
+    padding-top: calc(4 * var(--cell));
+  }
+  .ways ul,
+  .end ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .ways a {
+    display: grid;
+    grid-template-columns: var(--left) var(--right);
+    height: calc(3 * var(--cell));
+    margin-left: var(--gutter);
+    color: var(--soft);
+    text-decoration: none;
+  }
+  .ways strong,
+  .ways span,
+  .end a {
+    box-sizing: border-box;
+    width: calc(100% - 1px);
+    height: calc(100% - 1px);
+    display: flex;
+    align-items: center;
+    background: var(--paper);
+    padding: 0 calc(7px * var(--u));
+  }
+  .ways strong {
+    color: var(--green);
+    font: 800 calc(28px * var(--u)) / 1.1 var(--sw-font-display);
+    letter-spacing: -0.02em;
+  }
+  .ways span {
+    font-size: calc(18px * var(--u));
+  }
+  .ways a:is(:hover, :focus-visible) :is(strong, span) {
+    background: var(--green-soft);
+  }
+  .end {
+    position: relative;
+    padding: calc(3 * var(--cell)) 0 calc(4 * var(--cell));
+  }
+  .end ul {
+    display: grid;
+    grid-template-columns: var(--left) calc(2 * var(--free)) calc(3 * var(--free)) calc(
+        3 * var(--free)
+      );
+    margin-left: var(--gutter);
+  }
+  .end li {
+    height: calc(4 * var(--cell));
+  }
+  .end a {
+    flex-direction: column;
+    align-items: start;
+    justify-content: center;
+    color: var(--ink);
+    text-decoration: none;
+  }
+  .end small {
+    color: var(--soft);
+    font-size: calc(18px * var(--u));
+    line-height: calc(28px * var(--u));
+  }
+  .end b {
+    font: 800 calc(28px * var(--u)) / calc(36px * var(--u)) var(--sw-font-display);
+    letter-spacing: -0.02em;
+  }
+  .end li:first-child b {
+    font-size: calc(24px * var(--u));
+  }
+  .end a:is(:hover, :focus-visible) {
+    background: var(--green-soft);
+  }
+
+  @media (min-width: 1700px) {
+    & {
+      --u: 1.25;
+    }
+  }
+  @media (min-width: 2200px) {
+    & {
+      --u: 1.5;
+    }
+  }
+
+  @media (min-width: 1120px) and (max-width: 1391px) {
+    .reach {
+      --wide-cells: 2;
+    }
+    .quick {
+      width: calc(4 * var(--free) - 1px);
+      padding-left: 14px;
+    }
+    .quick b {
+      font-size: 40px;
+    }
+    .reach.one {
+      padding-left: calc(14px * var(--u));
+    }
+    .reach.total {
+      --from: 2;
+    }
+    .reach.chart {
+      --from: 4;
+      width: calc(var(--right) - 4 * var(--free) - 1px);
+    }
+    .reach b {
+      font-size: 40px;
+    }
+    .bars small {
+      display: none;
+    }
+    .follow .lead {
+      width: calc(var(--right) - 1px);
+    }
+    .yours .server {
+      left: calc(var(--left) + 3 * var(--free) + 7px);
+    }
+    .end ul {
+      grid-template-columns: var(--left) calc(2 * var(--free)) calc(2 * var(--free)) calc(
+          var(--right) - 4 * var(--free)
+        );
+    }
+  }
+
+  /* ── Narrow: the same sheet, the texts below each other ───────────── */
+  @media (max-width: 1119px) {
+    & {
+      --right: calc(100cqw - var(--gutter));
+      --left: var(--right);
+    }
+    .start,
+    .area {
+      height: calc(var(--narrow-rows) * var(--cell));
+    }
+    .sw-home-rows {
+      counter-reset: row 33;
+    }
+    .only-narrow {
+      display: flex !important;
+    }
+    .cells.left,
+    .cells.right {
+      left: var(--gutter);
+      width: var(--right);
+    }
+    .start .cells {
+      --at: 0;
+    }
+    .start h1.cells {
+      --title-top: 8px;
+      height: calc(4 * var(--cell) - 1px);
+      font-size: 48px;
+    }
+    .start .cells.lead {
+      --at: 0;
+      top: calc(4 * var(--cell));
+      font-size: 17px;
+    }
+    .start .go {
+      --at: 0;
+      top: calc(7 * var(--cell));
+    }
+    .start .get {
+      --at: 2;
+      top: calc(7 * var(--cell));
+    }
+    .start .cells.speaks {
+      top: calc(29 * var(--cell));
+      font-size: 19px;
+    }
+    .start .hint {
+      top: calc(31 * var(--cell));
+    }
+    .follow {
+      height: calc(var(--narrow-rows) * var(--cell));
+    }
+    .follow h2,
+    .ways h2 {
+      font-size: 32px;
+    }
+    .follow .lead {
+      top: calc(3 * var(--cell));
+      left: var(--gutter);
+      width: var(--right);
+      height: calc(2 * var(--cell) - 1px);
+      align-items: start;
+      padding-top: 4px;
+      font-size: 17px;
+      line-height: 24px;
+    }
+    .hero {
+      top: calc(6 * var(--cell));
+      width: calc(round(down, 100cqw - var(--gutter), var(--free)) - 1px);
+      height: calc(6 * var(--cell));
+    }
+    .hero input {
+      font-size: calc(var(--fit, 256px) * 0.6);
+    }
+    .reach,
+    .reach.chart {
+      left: var(--gutter);
+      width: var(--right);
+      height: calc(3 * var(--cell) - 1px);
+      padding: 0 7px;
+    }
+    .quick {
+      top: calc(13 * var(--cell));
+      left: var(--gutter);
+      width: var(--right);
+      padding: 0 7px;
+    }
+    .quick b {
+      font-size: 48px;
+    }
+    .reach.one {
+      top: calc(16 * var(--cell));
+      padding-left: 7px;
+    }
+    .reach.total {
+      top: calc(19 * var(--cell));
+    }
+    .reach.chart {
+      top: calc(23 * var(--cell));
+      height: calc(7 * var(--cell) - 1px);
+    }
+    .reach b {
+      font-size: 48px;
+      padding-bottom: 8px;
+    }
+    .yours {
+      top: calc(30 * var(--cell) - 1px);
+      height: calc(15 * var(--cell) + 1px);
+    }
+    .yours .border {
+      top: var(--cell);
+      width: auto;
+      right: 16px;
+      font-size: 32px;
+    }
+    .yours .app {
+      top: calc(4 * var(--cell));
+      left: 7px;
+    }
+    .yours .server {
+      top: calc(8.4 * var(--cell));
+      left: 7px;
+    }
+    .yours .played {
+      bottom: 20px;
+      right: 16px;
+    }
+    .ways a {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: calc(2 * var(--cell)) calc(3 * var(--cell));
+      height: auto;
+    }
+    .ways strong {
+      font-size: 24px;
+      align-items: end;
+      padding-bottom: 6px;
+      height: 100%;
+    }
+    .ways span {
+      align-items: start;
+      padding-right: 14px;
+      font-size: 17px;
+      line-height: 24px;
+    }
+    .end ul {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .end li {
+      height: calc(3 * var(--cell));
+    }
+  }
+  @media (max-width: 699px) {
+    & {
+      --gutter: 40px;
+    }
+    & {
+      --free: round(down, (100cqw - var(--gutter)) / 4, 8px);
+    }
+    .start .cells {
+      --span: 4;
+    }
+    .start h1.cells {
+      --title-top: 9px;
+      height: calc(3 * var(--cell) - 1px);
+      font-size: 34px;
+    }
+    .start .cells.lead {
+      top: calc(3 * var(--cell));
+      height: calc(4 * var(--cell) - 1px);
+    }
+    .start .go {
+      --span: 4;
+    }
+    .start .get {
+      --at: 0;
+      --span: 4;
+      top: calc(9 * var(--cell));
+      height: calc(3 * var(--cell));
+    }
+    .start .cells.speaks {
+      height: calc(3 * var(--cell) - 1px);
+      font-size: 18px;
+    }
+    .start .hint {
+      top: calc(32 * var(--cell));
+    }
+  }
+  /* The narrowest phones: page-sheet.ts gives the cells the same sizes. */
+  @media (max-width: 359px) {
+    & {
+      --free: round(down, (100cqw - var(--gutter)) / 4, 4px);
+    }
+    .start .before,
+    .start .get code {
+      font-size: 14px;
+    }
+    .start h1.cells {
+      --title-top: 13px;
+      font-size: 30px;
+    }
+    .follow h2,
+    .ways h2,
+    .yours .border {
+      font-size: 28px;
+    }
+    .hero input {
+      font-size: calc(var(--fit, 256px) * 0.5);
+    }
+    .quick b {
+      font-size: 36px;
+    }
+  }
+}

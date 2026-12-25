@@ -1,0 +1,11 @@
+```tsx prelude="home"
+import { Sheetwrite } from "@sheetwrite/react";
+import "@sheetwrite/react/styles.css";
+
+<Sheetwrite
+  columns={columns}
+  defaultRows={rows}
+  height={420}
+  onGridChange={(event) => save(event.transaction)}
+/>
+```

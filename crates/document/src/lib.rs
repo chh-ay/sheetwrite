@@ -340,6 +340,7 @@ pub use object_type::ObjectType;
 pub use objects::Objects;
 pub use on_demand_object::BoxedOnDemandObject;
 pub use on_demand_object::OnDemandObject;
+pub use opening::positions_of_merges_on_tables;
 pub use page_setup::HeaderAndFooter;
 pub use page_setup::Inches;
 pub use page_setup::PageBreaks;

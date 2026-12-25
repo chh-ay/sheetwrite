@@ -1,0 +1,363 @@
+/* A type as a sheet (scripts/docs-api-types.ts, lib/type-table.ts): one row for
+   each option, in columns the eye can follow down. A row that holds more
+   opens like a group of rows in Excel; its sign stands in the row heads. */
+.sw-docs .sw-prose .api-type {
+  display: table;
+  /* A wide window gives its room to the text first, then to the types. */
+  --name-width: 21%;
+  --type-width: 27%;
+  --default-width: var(--sw-type-default-width);
+
+  width: calc(100% + var(--sw-gutter) + var(--sw-cell-start) + var(--sw-article-end));
+  max-width: none;
+  margin: var(--sw-space-4) 0 0 calc(-1 * (var(--sw-gutter) + var(--sw-cell-start)));
+  overflow: visible;
+  border: 0;
+  border-collapse: separate;
+  border-spacing: 0;
+  border-top: var(--sw-hairline) solid var(--sw-border-strong);
+  border-radius: 0;
+  background: transparent;
+  font-size: var(--sw-text-small);
+  line-height: var(--sw-leading-ui);
+  table-layout: fixed;
+}
+.sw-docs .sw-prose .api-type :is(th, td) {
+  border: solid var(--sw-border);
+  border-width: 0 var(--sw-hairline) var(--sw-hairline) 0;
+  padding: var(--sw-space-2) var(--sw-space-3);
+  color: var(--sw-fg);
+  background: transparent;
+  overflow-wrap: break-word;
+  text-align: start;
+  vertical-align: top;
+}
+.sw-docs .sw-prose .api-type thead :is(th, td) {
+  position: sticky;
+  top: var(--sw-header-height);
+  z-index: var(--sw-z-sticky);
+  padding-block: var(--sw-space-1);
+  color: var(--sw-fg-muted);
+  background: var(--sw-surface-2);
+  font: var(--sw-weight-semibold) var(--sw-text-small) / var(--sw-leading-ui) var(--sw-font-body);
+}
+.api-type thead th:nth-child(2) {
+  width: var(--name-width);
+}
+.api-type thead th:nth-child(3) {
+  width: var(--type-width);
+}
+.api-type thead th:nth-child(4) {
+  width: var(--default-width);
+}
+.api-type--bare thead th:nth-child(4) {
+  width: auto;
+}
+.sw-docs .sw-prose :is(.api-type--cases, .api-type--bare) {
+  --default-width: 0px;
+}
+.sw-docs .sw-prose .api-type--cases {
+  --name-width: 24%;
+  --type-width: 30%;
+}
+@media (min-width: 80rem) {
+  .sw-docs .sw-prose .api-type {
+    --name-width: var(--sw-type-name-wide);
+    --type-width: var(--sw-type-type-wide);
+  }
+}
+@media (min-width: 110rem) {
+  .sw-docs .sw-prose .api-type {
+    --name-width: var(--sw-type-name-wider);
+    --type-width: var(--sw-type-type-wider);
+  }
+}
+@media (min-width: 140rem) {
+  .sw-docs .sw-prose .api-type {
+    --name-width: var(--sw-type-name-widest);
+    --type-width: var(--sw-type-type-widest);
+  }
+}
+/* The cell goes on to the edge; its text ends at a length the eye can follow. */
+@media (min-width: 80rem) {
+  .sw-docs .sw-prose .api-row > .api-row__about {
+    padding-inline-end: max(
+      var(--sw-space-3),
+      100vw - var(--sw-gutter) - var(--name-width) - var(--type-width) - var(--default-width) -
+        var(--sw-measure-cell)
+    );
+  }
+}
+.api-type--cases thead th:nth-child(4) {
+  width: auto;
+}
+.sw-docs .sw-prose .api-row--case > th :is(a, button) {
+  color: var(--sw-code-string);
+}
+.sw-docs .sw-prose .api-type tbody .api-row__sign {
+  position: relative;
+}
+.sw-docs .sw-prose .api-type .api-row__sign {
+  width: var(--sw-gutter);
+  padding: 0;
+  background: var(--sw-surface-2);
+}
+.api-row[id] {
+  scroll-margin-top: calc(var(--sw-header-height) + var(--sw-space-12));
+}
+
+/* Names and types in the code's face and colours. */
+.sw-docs .sw-prose .api-row > th {
+  padding-inline-start: calc(var(--sw-space-3) + var(--level, 0) * var(--sw-cell-start));
+  font: var(--sw-weight-semibold) var(--sw-text-code) / var(--sw-leading-ui) var(--sw-font-mono);
+}
+.sw-docs .sw-prose .api-row > th a,
+.api-row__open {
+  color: var(--sw-code-property);
+  text-decoration: none;
+}
+.api-row__open {
+  border: 0;
+  padding: 0;
+  background: none;
+  cursor: pointer;
+  font: inherit;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.api-row__type,
+.api-row__default {
+  font: var(--sw-weight-regular) var(--sw-text-code) / var(--sw-leading-ui) var(--sw-font-mono);
+}
+.api-row__type > *,
+.api-row__default > * {
+  white-space: nowrap;
+}
+.api-type .tok-say,
+.api-returns .tok-say,
+.api-row__what {
+  color: var(--sw-fg-muted);
+  font: var(--sw-weight-regular) var(--sw-text-small) / var(--sw-leading-ui) var(--sw-font-body);
+}
+.api-row__type > .tok-say {
+  white-space: pre-wrap;
+}
+/* Code in a cell is text among text: no box of its own. */
+.sw-docs .sw-prose .api-type td code {
+  border: 0;
+  padding: 0;
+  background: none;
+}
+.tok-string,
+.tok-number {
+  color: var(--sw-code-string);
+}
+.tok-number {
+  font-weight: var(--sw-weight-bold);
+}
+.sw-docs .sw-prose a.tok-type,
+.tok-type {
+  color: var(--sw-code-type);
+}
+.tok-property {
+  color: var(--sw-code-property);
+}
+.tok-punctuation {
+  color: var(--sw-code-punctuation);
+}
+
+/* The sign of a group of rows, and the line beside them, as in Excel's outline. */
+.api-row[data-opens] {
+  cursor: pointer;
+}
+.api-row[data-opens] > .api-row__sign::before,
+.api-type__all::before {
+  position: absolute;
+  top: calc(var(--sw-space-2) + var(--sw-hairline));
+  left: calc(50% - var(--sw-type-sign) / 2);
+  z-index: var(--sw-z-raised);
+  width: var(--sw-type-sign);
+  height: var(--sw-type-sign);
+  border: var(--sw-hairline) solid var(--sw-border-strong);
+  color: var(--sw-accent-strong);
+  background: var(--sw-surface-1);
+  content: "+";
+  font: var(--sw-weight-bold) var(--sw-text-caption) /
+    calc(var(--sw-type-sign) - 2 * var(--sw-hairline)) var(--sw-font-mono);
+  text-align: center;
+}
+.api-row[data-open] > .api-row__sign::before,
+.api-type__all[data-open]::before {
+  content: "−";
+}
+.api-type__all {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.api-type__all::before {
+  top: calc(50% - var(--sw-type-sign) / 2);
+}
+:is(.api-row, .api-row-rest):not([data-level="0"]) > .api-row__sign::after,
+.api-row[data-open] > .api-row__sign::after {
+  position: absolute;
+  inset: 0 auto calc(-1 * var(--sw-hairline)) 50%;
+  border-inline-start: var(--sw-hairline) solid var(--sw-border-strong);
+  content: "";
+}
+.api-row[data-open][data-level="0"] > .api-row__sign::after {
+  top: calc(var(--sw-space-2) + var(--sw-type-sign));
+}
+[data-level="1"] {
+  --level: 1;
+}
+[data-level="2"] {
+  --level: 2;
+}
+.sw-docs .sw-prose :is(.api-row, .api-row-rest):not([data-level="0"]) > :not(.api-row__sign) {
+  background: var(--sw-surface-0);
+}
+.sw-docs .sw-prose .api-row[data-open] > :not(.api-row__sign) {
+  background: var(--sw-accent-soft);
+}
+.sw-docs .sw-prose .api-row-rest > td:last-child {
+  padding: var(--sw-space-2) var(--sw-space-3) var(--sw-space-3)
+    calc(var(--sw-space-3) + var(--level, 0) * var(--sw-cell-start));
+}
+.sw-docs .sw-prose .api-row-rest p {
+  margin: 0;
+}
+.sw-docs .sw-prose .api-row-rest * + p {
+  margin-top: var(--sw-space-2);
+}
+.api-type tr[data-closed] {
+  display: none;
+}
+/* Closed, it takes no room. It stays a row, so that the browser's search finds its text. */
+.sw-docs .sw-prose .api-type .api-row-rest[aria-hidden] > td {
+  border: 0;
+  padding: 0;
+}
+.api-row-rest[aria-hidden] > .api-row__sign.api-row__sign::after {
+  content: none;
+}
+/* The selected row, as a selected cell: the formula bar shows it. */
+.api-row[data-selected] > th {
+  outline: calc(2 * var(--sw-hairline)) solid var(--sw-accent);
+  outline-offset: calc(-1 * var(--sw-hairline));
+}
+.sw-docs .sw-prose .api-type .api-row-group > th {
+  padding: var(--sw-space-8) var(--sw-space-3) var(--sw-space-2);
+}
+.sw-docs .sw-prose .api-row-group .api-member-group {
+  margin: 0;
+  scroll-margin-top: calc(var(--sw-header-height) + var(--sw-space-16));
+}
+@media (hover: hover) {
+  .api-row[data-opens]:hover .api-row__open,
+  .api-row > th a:hover {
+    text-decoration: underline;
+  }
+}
+
+/* Without script nothing opens: everything is open, and there is nothing to press. */
+@media (scripting: none) {
+  .api-type tr[data-closed] {
+    display: table-row;
+  }
+  .api-type__all,
+  .api-row[data-opens] > .api-row__sign::before {
+    display: none;
+  }
+  .api-row__open {
+    cursor: auto;
+  }
+}
+
+/* A phone: name and type on one line, the text below, the sign at the right. */
+@media (max-width: 42rem) {
+  .sw-docs .sw-prose .api-type,
+  .api-type tbody:not([hidden]) {
+    display: block;
+  }
+  .api-type thead,
+  .api-row-group > .api-row__sign,
+  .api-row-rest > .api-row__sign {
+    display: none;
+  }
+  .api-type tr:not([hidden], [data-closed]) {
+    position: relative;
+    display: block;
+    border-bottom: var(--sw-hairline) solid var(--sw-border);
+  }
+  .api-type .api-row-rest[aria-hidden][aria-hidden] {
+    border-bottom: 0;
+  }
+  @media (scripting: none) {
+    .api-type tr[data-closed] {
+      position: relative;
+      display: block;
+      border-bottom: var(--sw-hairline) solid var(--sw-border);
+    }
+  }
+  .api-row:not([hidden]) {
+    padding: var(--sw-space-3) var(--sw-space-12) var(--sw-space-3)
+      calc(var(--sw-cell-start) + var(--level, 0) * var(--sw-space-3));
+  }
+  .sw-docs .sw-prose .api-row > :is(th, td) {
+    display: inline;
+    border: 0;
+    padding: 0;
+    background: none;
+  }
+  /* Rows inside a row stand on a quiet ground, over their whole width. */
+  .api-type :is(.api-row, .api-row-rest):not([data-level="0"]) {
+    background: var(--sw-surface-0);
+  }
+  .sw-docs .sw-prose .api-row > th {
+    margin-inline-end: var(--sw-space-3);
+  }
+  .sw-docs .sw-prose .api-row[data-open] {
+    background: var(--sw-accent-soft);
+  }
+  .sw-docs .sw-prose .api-type tbody .api-row > .api-row__sign {
+    position: absolute;
+    inset: 0 0 auto auto;
+    display: block;
+    width: var(--sw-space-12);
+    height: var(--sw-space-12);
+    background: none;
+  }
+  :is(.api-row, .api-row-rest) > .api-row__sign.api-row__sign.api-row__sign::after {
+    content: none;
+  }
+  .sw-docs .sw-prose .api-row > .api-row__default:not(:empty) {
+    margin-inline-start: var(--sw-space-3);
+  }
+  .api-row__default > code::before {
+    color: var(--sw-fg-muted);
+    content: "default ";
+    font: var(--sw-weight-regular) var(--sw-text-small) / 1 var(--sw-font-body);
+  }
+  .sw-docs .sw-prose .api-row > .api-row__about {
+    display: block;
+    margin-top: var(--sw-space-1);
+  }
+  .sw-docs .sw-prose .api-type :is(.api-row-rest, .api-row-group) > :last-child {
+    display: block;
+    border: 0;
+  }
+  /* The whole row takes the tap; a type's link lies above it. */
+  .api-row[data-opens] .api-row__open::after {
+    position: absolute;
+    inset: 0;
+    content: "";
+  }
+  .api-row__type a {
+    position: relative;
+    z-index: var(--sw-z-raised);
+  }
+}

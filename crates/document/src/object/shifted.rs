@@ -17,7 +17,8 @@ pub(crate) enum Shifted {
 }
 
 impl DocumentObject {
-    /// `None` when it is on several areas, or on none.
+    /// `None` when it is on several areas or on none, and for a table: formulas read
+    /// its cells, so the engine has to know which tables moved.
     pub(crate) fn only_place(&self) -> Option<Area> {
         match self {
             Self::Note(note) => Some(Area::new(note.cell, note.cell)),
@@ -25,7 +26,7 @@ impl DocumentObject {
             Self::Link(link) => only_area(&link.areas),
             Self::ProtectedRange(range) => only_area(&range.areas),
             Self::SpillHolder(holder) => Some(Area::new(holder.cell, holder.cell)),
-            Self::DefinedName(_) | Self::OnDemand(_) => None,
+            Self::DefinedName(_) | Self::Table(_) | Self::OnDemand(_) => None,
         }
     }
 
@@ -64,7 +65,7 @@ impl DocumentObject {
             Self::Link(link) => link.areas.move_only(area),
             Self::ProtectedRange(range) => range.areas.move_only(area),
             Self::SpillHolder(holder) => holder.cell = area.first(),
-            Self::DefinedName(_) | Self::OnDemand(_) => {}
+            Self::DefinedName(_) | Self::Table(_) | Self::OnDemand(_) => {}
         }
     }
 }

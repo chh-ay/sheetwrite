@@ -624,6 +624,42 @@ a.sw-tooltip__term {
     var(--sw-surface-1);
 }
 
+/* The page's table stands where the grid will: same rows, no frame of its own. */
+.sw-docs .sw-prose .sw-live-grid__table {
+  display: table;
+  width: auto;
+  margin: 0;
+  border: 0;
+  border-collapse: collapse;
+  font-size: var(--sw-text-small);
+}
+
+.sw-docs .sw-prose .sw-live-grid__table :is(td, th) {
+  height: 1.75rem;
+  min-width: 4.5rem;
+  padding: 0 var(--sw-space-2);
+  border: var(--sw-hairline) solid var(--sw-grid-line);
+}
+
+.sw-docs .sw-prose .sw-live-grid__table td[data-numeric] {
+  text-align: right;
+}
+
+/* Without script the table stays, and nothing in it is live. */
+@media (scripting: none) {
+  .sw-live-grid__live {
+    display: none;
+  }
+}
+
+.sw-docs .sw-prose .sw-live-grid__table th {
+  min-width: 3rem;
+  background: var(--sw-surface-2);
+  color: var(--sw-fg-muted);
+  font-weight: var(--sw-weight-regular);
+  text-align: center;
+}
+
 .sw-live-grid__status {
   margin: 0;
   padding: calc(var(--sw-live-row) + var(--sw-space-3)) var(--sw-space-4) var(--sw-space-4);

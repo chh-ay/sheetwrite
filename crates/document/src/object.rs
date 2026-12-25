@@ -17,16 +17,18 @@ use crate::on_demand_object::{read_family, BoxedOnDemandObject, OnDemandObject};
 use crate::protected_range::ProtectedRange;
 use crate::record::{Fields, ObjectWriter, Record};
 use crate::spill_holder::SpillHolder;
+use crate::table::Table;
 use crate::tabs::Tabs;
 
 /// The types whose code is always there. Each is a `record!` with a field
 /// `id: ObjectId` and implements `FollowsCells`. The others are in
-/// `on_demand_object.rs`.
+/// `on_demand_object.rs`. A large type is in a `Box`, because a note takes the
+/// space of the largest variant.
 macro_rules! resident_objects {
-    ($($variant:ident),* $(,)?) => {
+    ($($variant:ident($object:ty)),* $(,)?) => {
         #[derive(Clone, Debug, PartialEq, Eq)]
         pub enum DocumentObject {
-            $($variant($variant),)*
+            $($variant($object),)*
             OnDemand(BoxedOnDemandObject),
         }
 
@@ -161,12 +163,13 @@ macro_rules! resident_objects {
 }
 
 resident_objects! {
-    Note,
-    Link,
-    Merge,
-    ProtectedRange,
-    SpillHolder,
-    DefinedName,
+    Note(Note),
+    Link(Link),
+    Merge(Merge),
+    ProtectedRange(ProtectedRange),
+    SpillHolder(SpillHolder),
+    DefinedName(DefinedName),
+    Table(Box<Table>),
 }
 
 impl From<OnDemandObject> for DocumentObject {
@@ -201,7 +204,11 @@ impl DocumentObject {
             Self::OnDemand(_) => true,
             Self::ProtectedRange(range) => range.locked_when.is_some(),
             Self::DefinedName(name) => matches!(name.target, NameTarget::Formula(_)),
-            Self::Note(_) | Self::Link(_) | Self::Merge(_) | Self::SpillHolder(_) => false,
+            Self::Note(_)
+            | Self::Link(_)
+            | Self::Merge(_)
+            | Self::SpillHolder(_)
+            | Self::Table(_) => false,
         }
     }
 }

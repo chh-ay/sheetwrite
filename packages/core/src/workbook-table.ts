@@ -4,7 +4,7 @@ import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import { formulaNameKey } from "./name-key.js";
 import { rangesIntersect, validColumnFilter } from "./store/ranges.js";
-import type { Sheet, SheetSnapshot } from "./types/document.js";
+import type { Sheet } from "./types/document.js";
 import type {
   WorkbookTable,
   WorkbookTableColumn,
@@ -412,27 +412,9 @@ function valid_style(
   ].every((value) => value === undefined || typeof value === "boolean");
 }
 
-/**
- * Sheetwrite 0.8.1 and earlier kept a deleted header or totals row in the
- * table's settings. With one row left, a table can't have both; the row is the
- * header when it holds the names of the columns.
- */
-export function tableWithItsRows(table: WorkbookTable, sheet: SheetSnapshot): WorkbookTable {
-  const { start, end } = table.range;
-  if (!table.headerRow || !table.totalsRow || start.row !== end.row) return table;
-
-  const texts = new Map<number, string>();
-  for (const block of sheet.cells) {
-    for (const { rowOffset: row_offset, colOffset: col_offset, value } of block.cells) {
-      if (block.startRow + row_offset !== start.row || value.kind !== "literal") continue;
-      texts.set(block.startCol + col_offset, String(value.value));
-    }
-  }
-  const is_header = table.columns.every(
-    ({ name }, offset) => texts.get(start.col + offset) === name,
-  );
-
-  return is_header ? { ...table, totalsRow: false } : { ...table, headerRow: false };
+/** Whether it has a row between header and totals, as every table in Excel does. */
+export function tableHasDataRow({ range, headerRow, totalsRow }: WorkbookTable): boolean {
+  return range.end.row - range.start.row >= Number(headerRow) + Number(totalsRow);
 }
 
 /**
@@ -491,7 +473,7 @@ export function validWorkbookTable(
   const width = c1 - c0 + 1;
   if (width > limits.maxColumnsPerTable || table.columns.length !== width) return false;
   if (typeof table.headerRow !== "boolean" || typeof table.totalsRow !== "boolean") return false;
-  if (table.headerRow && table.totalsRow && r0 === r1) return false;
+  if (!tableHasDataRow(table)) return false;
   const column_names = new Set<string>();
   const column_ids = new Set<string>();
   const rule_budget = { nodes: 0, characters: 0 };

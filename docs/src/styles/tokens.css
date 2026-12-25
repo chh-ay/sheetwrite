@@ -11,67 +11,42 @@
  * against WCAG AA in both themes.
  */
 /* ── Typefaces ─────────────────────────────────────────────────────────
-   Recursive Sans for headings and figures, Atkinson Hyperlegible Next for
-   body and interface text, Recursive Mono for code, cell values and
-   eyebrows. Both families are under the SIL Open Font License (the licences
-   are beside the files in src/fonts), self-hosted, latin and latin-ext only;
-   the browser fetches latin-ext only for text that needs it. The latin
-   heading and body files are preloaded first in the document head
-   (routes/__root.tsx).
-
-   Why these two. A spreadsheet's page is numbers and cell references.
-   Atkinson Hyperlegible Next is drawn so that 0 and O, and 1, l and I, cannot
-   be taken for each other. Recursive's sans and mono are one drawing in two
-   spacings, so a heading, a figure and a cell share their letterforms, and
-   its figures are one width.
+   Archivo for everything that is read, its expanded cut at weight 800 for
+   titles, and Recursive Mono for code and cell references. All are under the
+   SIL Open Font License (the licences are beside the files in src/fonts),
+   self-hosted, latin and latin-ext only; the browser fetches latin-ext only
+   for text that needs it. The latin files of Archivo are preloaded first in
+   the document head (routes/__root.tsx).
 
    Every face is `font-display: optional`: a face that is not ready for the
    first paint is not swapped in later, so a font never moves the layout
    (CLS). That page view keeps the metric-matched fallback below; the font,
    now cached, renders from the next view on.
 
-   The files are cut from the fontsource variable files
-   (@fontsource-variable/recursive, its `mono` files, which hold the MONO and
-   weight axes, and @fontsource-variable/atkinson-hyperlegible-next) to what
-   the site sets: headings from semibold to bold, code and text from regular
-   to bold.
-     fonttools varLib.instancer <recursive-…-mono-normal.woff2> MONO=0 wght=600:700
-     fonttools varLib.instancer <recursive-…-mono-normal.woff2> MONO=1 wght=400:700
-     fonttools varLib.instancer <atkinson-…-wght-normal.woff2> wght=400:700
-     pyftsubset <instance> --unicodes=<* or the heading range below>
-       --layout-features=kern,liga,calt,ccmp,mark,mkmk,locl,tnum,pnum --flavor=woff2
-   Latin files: headings 29.5 KB, text 20.0 KB, code 33.9 KB. One heading
-   weight alone would be 19.7 KB; the page title is bold and the headings
-   under it semibold, and that step is worth the 10 KB.
-
-   The text files' line metrics are set in the files (hhea, OS/2 typo and
-   win, USE_TYPO_METRICS): ascent 0.944, descent 0.276 in place of the
-   drawing's 0.984 and 0.316. The drawing's content area, 1.3 em, is taller
-   than the 1.25 line of a control; a one-line list that scrolls then
-   overflows by a pixel, which Firefox makes a tab stop. The new sum is
-   1.22 em, and the difference of the two is unchanged, so the baseline sits
-   where the drawing puts it. In the file, not in `ascent-override`, which
-   Safari does not read. */
+   The files are cut from the fontsource variable files (`standard` of
+   @fontsource-variable/archivo holds the width and weight axes) with
+   fontTools: text at wdth=100, wght=400:700, titles at wdth=112, wght=800,
+   with kern, liga, calt, ccmp, mark, mkmk, locl, tnum and pnum.
+   Latin files: text 29.4 KB, titles 13.2 KB, code 33.9 KB. */
 @font-face {
-  font-family: "Recursive Sans";
+  font-family: "Archivo Expanded";
   font-style: normal;
   font-display: optional;
-  font-weight: 600 700;
-  src: url("../fonts/recursive-sans-latin-600-700.woff2") format("woff2-variations");
+  font-weight: 600 900;
+  src: url("../fonts/archivo-expanded-latin-800.woff2") format("woff2-variations");
   unicode-range:
-    U+0020-007E, U+00A0-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2013-2014, U+2018-201A,
-    U+201C-201E, U+2022, U+2026, U+2032-2033, U+20AC, U+2122, U+2191, U+2193, U+2212;
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
 /* Same descriptors as the latin face: Chromium joins unicode-range subsets
-   only when their weight ranges match, and otherwise picks one face for all
-   characters. */
+   only when their weight ranges match. */
 @font-face {
-  font-family: "Recursive Sans";
+  font-family: "Archivo Expanded";
   font-style: normal;
   font-display: optional;
-  font-weight: 600 700;
-  src: url("../fonts/recursive-sans-latin-ext-600-700.woff2") format("woff2-variations");
+  font-weight: 600 900;
+  src: url("../fonts/archivo-expanded-latin-ext-800.woff2") format("woff2-variations");
   unicode-range:
     U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
     U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F,
@@ -79,22 +54,22 @@
 }
 
 @font-face {
-  font-family: "Atkinson Hyperlegible Next";
+  font-family: "Archivo";
   font-style: normal;
   font-display: optional;
   font-weight: 400 700;
-  src: url("../fonts/atkinson-hyperlegible-next-latin-400-700.woff2") format("woff2-variations");
+  src: url("../fonts/archivo-latin-400-700.woff2") format("woff2-variations");
   unicode-range:
     U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
     U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
 @font-face {
-  font-family: "Atkinson Hyperlegible Next";
+  font-family: "Archivo";
   font-style: normal;
   font-display: optional;
   font-weight: 400 700;
-  src: url("../fonts/atkinson-hyperlegible-next-latin-ext-400-700.woff2") format("woff2-variations");
+  src: url("../fonts/archivo-latin-ext-400-700.woff2") format("woff2-variations");
   unicode-range:
     U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
     U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F,
@@ -124,85 +99,77 @@
     U+A720-A7FF;
 }
 
-/* Metric-matched fallbacks: Arial (Liberation Sans on Linux) scaled to each
-   face's width, with line metrics from the face's hhea table divided by the
-   scale, so a view that misses the web fonts looks as close to them as the
-   fallback allows.
-   Each weight the site sets has its own band, scaled by the width ratio of
-   the web font to the fallback, measured in Chromium on the site's own text
-   at that weight: running text at 400, the docs tabs and sidebar at 500,
-   navigation at 600, emphasis at 700, and headings, whose two weights set
-   to one width in Recursive. Atkinson Hyperlegible Next, as its files here
-   have it: ascent 0.944, descent 0.276. Recursive: 0.95, 0.25. */
+/* Recursive's @ closes up at the size of code, so `@sheetwrite` was hard to
+   read; this one character is Source Code Pro's, as wide. */
 @font-face {
-  font-family: "Recursive Sans Fallback";
-  font-weight: 100 549;
+  font-family: "Recursive Mono";
+  font-style: normal;
+  font-display: optional;
+  font-weight: 400 700;
+  src: url("../fonts/source-code-pro-at-400-700.woff2") format("woff2-variations");
+  unicode-range: U+0040;
+}
+
+/* Metric-matched fallbacks: Arial (Liberation Sans on Linux) scaled to each
+   face's width, measured on the docs' own text at each weight, with Archivo's
+   line metrics (ascent 0.878, descent 0.21) divided by the scale. */
+@font-face {
+  font-family: "Archivo Fallback";
+  font-weight: 100 449;
   src:
     local("Arial"), local("ArialMT"), local("Liberation Sans"), local("LiberationSans"),
     local("Helvetica");
-  size-adjust: 100%;
-  ascent-override: 95%;
-  descent-override: 25%;
+  size-adjust: 97.76%;
+  ascent-override: 89.81%;
+  descent-override: 21.48%;
   line-gap-override: 0%;
 }
 
 @font-face {
-  font-family: "Recursive Sans Fallback";
-  font-weight: 550 900;
+  font-family: "Archivo Fallback";
+  font-weight: 450 549;
+  src:
+    local("Arial"), local("ArialMT"), local("Liberation Sans"), local("LiberationSans"),
+    local("Helvetica");
+  size-adjust: 99.4%;
+  ascent-override: 88.33%;
+  descent-override: 21.13%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: "Archivo Fallback";
+  font-weight: 550 649;
   src:
     local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold"),
     local("LiberationSans-Bold"), local("Helvetica Bold"), local("Helvetica-Bold");
-  size-adjust: 106.08%;
-  ascent-override: 89.55%;
-  descent-override: 23.57%;
+  size-adjust: 94.43%;
+  ascent-override: 92.98%;
+  descent-override: 22.24%;
   line-gap-override: 0%;
 }
 
 @font-face {
-  font-family: "Atkinson Hyperlegible Next Fallback";
-  font-weight: 100 449;
-  src:
-    local("Liberation Sans"), local("LiberationSans"), local("Arial"), local("ArialMT"),
-    local("Helvetica");
-  size-adjust: 99%;
-  ascent-override: 95.35%;
-  descent-override: 27.88%;
-  line-gap-override: 0%;
-}
-
-@font-face {
-  font-family: "Atkinson Hyperlegible Next Fallback";
-  font-weight: 450 549;
-  src:
-    local("Liberation Sans"), local("LiberationSans"), local("Arial"), local("ArialMT"),
-    local("Helvetica");
-  size-adjust: 102.1%;
-  ascent-override: 92.46%;
-  descent-override: 27.03%;
-  line-gap-override: 0%;
-}
-
-@font-face {
-  font-family: "Atkinson Hyperlegible Next Fallback";
-  font-weight: 550 649;
-  src:
-    local("Liberation Sans Bold"), local("LiberationSans-Bold"), local("Arial Bold"),
-    local("Arial-BoldMT"), local("Helvetica Bold"), local("Helvetica-Bold");
-  size-adjust: 97.06%;
-  ascent-override: 97.26%;
-  descent-override: 28.44%;
-  line-gap-override: 0%;
-}
-
-@font-face {
-  font-family: "Atkinson Hyperlegible Next Fallback";
+  font-family: "Archivo Fallback";
   font-weight: 650 900;
   src:
-    local("Liberation Sans Bold"), local("LiberationSans-Bold"), local("Arial Bold"),
-    local("Arial-BoldMT"), local("Helvetica Bold"), local("Helvetica-Bold");
-  size-adjust: 99.25%;
-  ascent-override: 95.11%;
-  descent-override: 27.81%;
+    local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold"),
+    local("LiberationSans-Bold"), local("Helvetica Bold"), local("Helvetica-Bold");
+  size-adjust: 97.52%;
+  ascent-override: 90.04%;
+  descent-override: 21.54%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: "Archivo Expanded Fallback";
+  font-weight: 100 900;
+  src:
+    local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold"),
+    local("LiberationSans-Bold"), local("Helvetica Bold"), local("Helvetica-Bold");
+  size-adjust: 114.65%;
+  ascent-override: 76.58%;
+  descent-override: 18.32%;
   line-gap-override: 0%;
 }
 
@@ -338,13 +305,11 @@
 
 :root {
   /* ── Type ─────────────────────────────────────────────────────────────
-     Three roles: Recursive Sans for display, headings and figures, Atkinson
-     Hyperlegible Next for body and interface text, Recursive Mono for code,
-     cell values and eyebrows. Roles, not raw sizes: a stylesheet picks the
-     role that matches the text's job. */
-  --sw-font-body:
-    "Atkinson Hyperlegible Next", "Atkinson Hyperlegible Next Fallback", system-ui, sans-serif;
-  --sw-font-display: "Recursive Sans", "Recursive Sans Fallback", system-ui, sans-serif;
+     Three roles: Archivo Expanded for titles, Archivo for body and interface
+     text, Recursive Mono for code and cell references. Roles, not raw sizes:
+     a stylesheet picks the role that matches the text's job. */
+  --sw-font-body: "Archivo", "Archivo Fallback", system-ui, sans-serif;
+  --sw-font-display: "Archivo Expanded", "Archivo Expanded Fallback", system-ui, sans-serif;
   --sw-font-mono:
     "Recursive Mono", "Recursive Mono Fallback SF Mono", "Recursive Mono Fallback Menlo",
     "Recursive Mono Fallback Consolas", "Recursive Mono Fallback DejaVu Sans Mono",
@@ -354,31 +319,28 @@
   --font-display: var(--sw-font-display);
   --font-mono: var(--sw-font-mono);
 
-  /* Recursive Sans is wide: a title in it fills the line that a title a
-     tenth larger filled in a narrower face. The three large roles are sized
-     for that, so a title keeps its line count at every width. */
   /* Landing and showcase hero headline. */
   --sw-text-display: clamp(2.375rem, 1.4rem + 2.9vw, 3.75rem);
   /* Page title (h1) and landing section titles. */
-  --sw-text-h1: clamp(1.75rem, 1.35rem + 1.5vw, 2.5rem);
+  --sw-text-h1: clamp(2.25rem, 1.7rem + 2vw, 3.25rem);
   /* Section heading (h2). */
-  --sw-text-h2: clamp(1.375rem, 1.22rem + 0.7vw, 1.75rem);
+  --sw-text-h2: clamp(1.3125rem, 1.25rem + 0.3vw, 1.5rem);
   /* Subsection heading (h3) and card titles in feature grids. */
-  --sw-text-h3: 1.25rem;
+  --sw-text-h3: 1.125rem;
   /* Minor heading (h4), card titles in dense grids. */
-  --sw-text-h4: 1.0625rem;
+  --sw-text-h4: 1rem;
   /* Introductory paragraph under a title. */
-  --sw-text-lead: clamp(1.0625rem, 1rem + 0.3vw, 1.1875rem);
+  --sw-text-lead: clamp(1.0625rem, 1rem + 0.2vw, 1.125rem);
   /* Running text. */
-  --sw-text-body: 1rem;
+  --sw-text-body: 1.0625rem;
   /* Interface text: navigation, buttons, table cells, card bodies. */
-  --sw-text-small: 0.875rem;
+  --sw-text-small: 0.9375rem;
   /* Captions, metadata, badges and footnotes. */
-  --sw-text-caption: 0.8125rem;
+  --sw-text-caption: 0.875rem;
   /* Uppercase eyebrows and keyboard hints; always mono, always tracked. */
   --sw-text-eyebrow: 0.75rem;
   /* Code blocks; inline code is 0.9em of the surrounding text. */
-  --sw-text-code: 0.8125rem;
+  --sw-text-code: 0.875rem;
   --sw-text-code-inline: 0.9em;
 
   --sw-leading-display: 1.05;
@@ -392,10 +354,10 @@
   --sw-weight-semibold: 600;
   --sw-weight-bold: 700;
 
-  /* Recursive Sans is drawn wide and open for text sizes; set large, it
-     takes negative tracking, more the larger it is. */
-  --sw-tracking-display: -0.03em;
-  --sw-tracking-heading: -0.015em;
+  /* The titles are wide and heavy; they take negative tracking, more the
+     larger they are. */
+  --sw-tracking-display: -0.035em;
+  --sw-tracking-heading: -0.02em;
   --sw-tracking-eyebrow: 0.08em;
 
   /* Line lengths: prose stays near 65 characters, leads a little shorter. */
@@ -403,6 +365,8 @@
      ch measure changes width when the web font swaps in. These are the widths
      65ch and 60ch give in Atkinson Hyperlegible Next (1ch = 0.648em). */
   --sw-measure-prose: 42.125rem;
+  /* A table's last cell holds longer lines: about 100 characters of its smaller text. */
+  --sw-measure-cell: 43rem;
   /* A lead's larger text never runs wider than the prose under it. */
   --sw-measure-lead: min(var(--sw-measure-prose), calc(38.875 * var(--sw-text-lead)));
 
@@ -442,7 +406,7 @@
   --sw-py: 0.5em;
   --sw-px: 0.75em;
   /* The radius as a fraction of half the control's height: 0 square, 1 pill. */
-  --sw-radius-policy: 0.5;
+  --sw-radius-policy: 0;
   --sw-target-fine: 2rem;
   --sw-target-dense: 1.5rem;
   --sw-target-coarse: 2.75rem;
@@ -480,24 +444,35 @@
   /* ── Layout ───────────────────────────────────────────────────────────
      One page frame for the landing, the hub, every showcase and the product
      bar: content and the brand mark share the same edges at every width. */
-  --sw-header-height: 4rem;
-  /* One-row header of documentation pages on phones. */
-  --sw-header-height-compact: 3.5rem;
-  --sw-sidebar-width: 17.5rem;
-  --sw-content-width: 51rem;
-  /* The docs reading area beside the sidebar, without and with the outline. */
-  --sw-docs-frame: 70rem;
-  --sw-docs-frame-wide: 86.5rem;
+  /* The site's frame (styles/frame.css): the title bar and the formula bar
+     at the top, the sheet tabs at the bottom, and the row heads at the left. */
+  --sw-title-bar-height: 2.75rem;
+  --sw-formula-bar-height: 2.25rem;
+  /* The formula bar's first field, which names the row being read. */
+  --sw-name-box-width: calc(2 * var(--sw-gutter));
+  --sw-header-height: var(--sw-title-bar-height);
+  --sw-sheet-tabs-height: 2.5rem;
+  --sw-gutter: 3rem;
+  /* From a row head to the text beside it. */
+  --sw-cell-start: 1.25rem;
+  /* The cells of a page's neighbours: their column beside the title, and a row's height. */
+  --sw-neighbours-width: 27rem;
+  --sw-neighbour-height: 2.375rem;
+  /* The tables of types: the Default column, and the sign of a row that opens. */
+  --sw-type-default-width: 8.5rem;
+  /* The name and type columns, by window: wide, wider, widest. */
+  --sw-type-name-wide: 17rem;
+  --sw-type-name-wider: 19rem;
+  --sw-type-name-widest: 22rem;
+  --sw-type-type-wide: 22rem;
+  --sw-type-type-wider: 32rem;
+  --sw-type-type-widest: 48rem;
+  --sw-type-sign: 1.0625rem;
   --sw-page-gutter: clamp(1rem, 4vw, 4rem);
   --sw-page-max: 92rem;
   --sw-page-inset: max(var(--sw-page-gutter), (100% - var(--sw-page-max)) / 2);
-  /* The width of the page's outermost content, whose edges the site header
-     shares. A page with a wider or narrower frame sets it on its root (the
-     landing's 80rem; a showcase stage's 120rem). */
-  --sw-frame-max: var(--sw-page-max);
-  /* Fixed widths in the docs bar, so the web font swapping in moves nothing. */
-  --sw-docs-search-width: 13.5rem;
-  --sw-header-search-max: 28rem;
+  /* The search field's fixed width, so the web font swapping in moves nothing. */
+  --sw-docs-search-width: 15rem;
   /* The column of a showcase's "Try it" steps beside its app, and the column
      of a step's number: a digit and its full stop, close to the title. */
   --sw-try-pane-width: 18rem;
@@ -505,14 +480,12 @@
   /* The showcase hub's list: its column (inside the 240–280 a sidebar takes),
      and a row's height in a window of 800 px and in a shorter one. */
   --sw-hub-list-width: 16.5rem;
-  --sw-hub-row-height: 1.75rem;
-  --sw-hub-row-height-short: 1.625rem;
+  --sw-hub-row-height: 1.6875rem;
+  --sw-hub-row-height-short: 1.5625rem;
   /* Pages laid out on a sheet (styles/sheet.css): a row's height, and how far
      a cell's text stands from the cell's line. */
   --sw-sheet-row: 2rem;
   --sw-sheet-pad: 1rem;
-  /* The sheet's frame: ten columns of 8rem. */
-  --sw-sheet-frame-max: 80rem;
   /* The product's glyphs (styles/site/glyph.css): the core icon sheet's
      stroke, and its width and height in glyphs (16 columns at a pitch of
      1.5 cells). */
@@ -538,10 +511,9 @@
   /* The key chip in the search button: wide enough for "Ctrl K". */
   --sw-kbd-width: 3.75rem;
   /* The docs outline column, the menu's side panel (wide enough for the five
-     section tabs in one row), and the API page's wider reading column. */
-  --sw-docs-outline-width: 14rem;
+     section tabs in one row). */
+  --sw-docs-outline-width: 15.5rem;
   --sw-nav-drawer-width: 26rem;
-  --sw-api-content-width: 76rem;
   /* Grid cards' narrowest column. */
   --sw-card-min: 14rem;
   --sw-fact-min: 10.5rem;
@@ -576,14 +548,7 @@
   --sw-z-skip: 2000;
 
   /* ── Showcase frame ───────────────────────────────────────────────────
-     A showcase's page frame: wide enough for a working grid, not so wide
-     that it fills thousands of pixels with empty rows. The grid takes the
-     viewport under the header less the window and try bars, within a floor
-     and a ceiling; folded code stops at a short screen. */
-  --sw-showcase-frame-max: 120rem;
-  --sw-showcase-grid-min: 24rem;
-  --sw-showcase-grid-max: 60rem;
-  --sw-showcase-chrome-height: 9rem;
+     Folded code stops at a short screen. */
   --sw-code-fold-height: 26rem;
   --sw-control-group-min: 17rem;
 
@@ -616,12 +581,11 @@
      `:first-child` / `:last-child` rules apply. */
   --sw-edge-icon: calc(var(--sw-pill) - var(--sw-lh) / 2 - var(--sw-px));
   --sw-edge-label: calc(var(--sw-radius) * (1 - pi / 4) * var(--sw-radius-policy));
-  /* Surfaces and the shapes inside them stay concentric: an inner radius is
-     the outer one less the inset between them. */
+  /* Surfaces take the corners of the controls in them: a sheet's are square. */
   --sw-inset: calc(var(--sw-py) / 2);
-  --sw-radius-inner: max(0px, var(--sw-radius) - var(--sw-inset));
-  --sw-radius-surface: calc(var(--sw-radius) + var(--sw-inset));
-  --sw-radius-lg: calc(var(--sw-radius) + 2 * var(--sw-py));
+  --sw-radius-inner: var(--sw-radius);
+  --sw-radius-surface: var(--sw-radius);
+  --sw-radius-lg: var(--sw-radius);
   /* Fully round shapes that are not controls: dots, bars, tracks. */
   --sw-radius-round: calc(infinity * var(--sw-hairline));
   --sw-focus-width: calc(2 * var(--sw-hairline));
@@ -631,6 +595,18 @@
 @media (max-width: 37.5rem) {
   :root {
     --sw-space-section: var(--sw-space-12);
+  }
+}
+
+/* A phone's frame: bars a finger can use, and no column of row heads. */
+@media (max-width: 42rem) {
+  :root {
+    --sw-title-bar-height: 3rem;
+    --sw-formula-bar-height: 2.75rem;
+    --sw-name-box-width: 3.75rem;
+    --sw-sheet-tabs-height: 3rem;
+    --sw-gutter: 0rem;
+    --sw-cell-start: var(--sw-space-4);
   }
 }
 
@@ -655,30 +631,31 @@
 }
 
 /* ── Light theme ──────────────────────────────────────────────────────────
-   A cool blue-grey ground with white cards, near-black navy text and a deep
-   green brand. Text on every surface clears 4.5:1; borders that mark a field
-   clear 3:1. */
-:root {
+   White cells, the grey of a sheet's row and column heads, and one deep
+   green for what is selected and what a reader can act on. Text on every surface clears 4.5:1; borders that mark a field
+   clear 3:1. `.sw-light` marks a part that keeps these colours in either theme. */
+:root,
+.sw-light {
   color-scheme: light;
 
-  --sw-surface-0: #f5f7fb;
+  --sw-surface-0: #f7f8f7;
   --sw-surface-1: #ffffff;
-  --sw-surface-2: #eef2f8;
-  --sw-surface-3: #e1e7f0;
+  --sw-surface-2: #f1f3f1;
+  --sw-surface-3: #e4e8e4;
   /* A deep navy band for emphasis sections; it keeps dark-theme text tokens. */
-  --sw-surface-inverse: #0c1830;
-  --sw-fg-inverse: #f2f6fb;
-  --sw-fg-inverse-muted: #b4c0d3;
+  --sw-surface-inverse: #121412;
+  --sw-fg-inverse: #f1f3f1;
+  --sw-fg-inverse-muted: #b9beb9;
 
-  --sw-fg: #1a2333;
-  --sw-fg-strong: #0a1220;
-  --sw-fg-muted: #4b5567;
-  --sw-border: #d6dde7;
-  --sw-border-strong: #b9c3d1;
+  --sw-fg: #161816;
+  --sw-fg-strong: #0c0e0c;
+  --sw-fg-muted: #525753;
+  --sw-border: #d9dcd9;
+  --sw-border-strong: #a9aea9;
   /* Field and control edges: 3:1 on every surface. */
-  --sw-field-edge: #747e8e;
+  --sw-field-edge: #767c77;
   /* Background grid lines: visible, but quieter than any content border. */
-  --sw-grid-line: #e2e7ef;
+  --sw-grid-line: #d9dcd9;
 
   /* Brand green. `accent` is text-safe on surfaces 0–3 and carries white
      ink on fills; `accent-strong` is the hover and pressed step. */
@@ -713,26 +690,26 @@
   --sw-fw-svelte: #b33d0a;
   --sw-fw-svelte-strong: #8c2f06;
 
-  --sw-shadow-sm: 0 1px 2px rgb(15 23 42 / 6%), 0 1px 3px rgb(15 23 42 / 8%);
-  --sw-shadow-md: 0 0.5rem 1.5rem rgb(15 23 42 / 8%), 0 2px 6px rgb(15 23 42 / 6%);
-  --sw-shadow-lg: 0 1.25rem 3rem rgb(15 23 42 / 12%), 0 2px 8px rgb(15 23 42 / 8%);
-  --sw-backdrop: rgb(10 18 32 / 45%);
+  --sw-shadow-sm: 0 1px 2px rgb(12 14 12 / 6%), 0 1px 3px rgb(12 14 12 / 8%);
+  --sw-shadow-md: 0 0.5rem 1.5rem rgb(12 14 12 / 8%), 0 2px 6px rgb(12 14 12 / 6%);
+  --sw-shadow-lg: 0 1.25rem 3rem rgb(12 14 12 / 12%), 0 2px 8px rgb(12 14 12 / 8%);
+  --sw-backdrop: rgb(12 14 12 / 45%);
   /* Overlays and masks. The mask colour is alpha only: masks read opacity, not hue. */
   --sw-mask-opaque: #000;
 
   /* Code: one theme, the same hue for each role in both modes. */
-  --sw-code-bg: #f7f9fc;
-  --sw-code-fg: #1f2a3c;
-  --sw-code-comment: #5c6779;
-  --sw-code-keyword: #8417c4;
-  --sw-code-function: #0f5bd6;
-  --sw-code-string: #027a45;
-  --sw-code-number: #b04200;
-  --sw-code-type: #00748f;
-  --sw-code-property: #c0185a;
-  --sw-code-punctuation: #4b5567;
-  --sw-code-line-highlight: #e3ecff;
-  --sw-code-line-marker: #1d5fd6;
+  --sw-code-bg: #f7f8f7;
+  --sw-code-fg: #161816;
+  --sw-code-comment: #5f6661;
+  --sw-code-keyword: #c80a84;
+  --sw-code-function: #02784a;
+  --sw-code-string: #945a05;
+  --sw-code-number: #8a5300;
+  --sw-code-type: #676f0b;
+  --sw-code-property: #097386;
+  --sw-code-punctuation: #636a65;
+  --sw-code-line-highlight: #e6f4ec;
+  --sw-code-line-marker: #00744f;
 
   /* Live demo status colours. */
   --sw-state-resolved: var(--sw-accent);
@@ -743,29 +720,29 @@
 }
 
 /* ── Dark theme ───────────────────────────────────────────────────────────
-   A deep navy ground (not black), raised navy cards, soft white text near
-   14:1 and a bright mint brand kept for actions, links and focus.
+   The sheet lies deepest and its heads stand above it; the green is a step
+   brighter.
    `.sw-inverse` marks a band (the landing hero) that uses these colours in
    either theme, so its text, buttons and accents keep their contrast. */
 :root[data-theme="dark"],
 .sw-inverse {
   color-scheme: dark;
 
-  --sw-surface-0: #0a101c;
-  --sw-surface-1: #101828;
-  --sw-surface-2: #172235;
-  --sw-surface-3: #202d44;
-  --sw-surface-inverse: #17284a;
-  --sw-fg-inverse: #f2f6fb;
-  --sw-fg-inverse-muted: #b4c0d3;
+  --sw-surface-0: #0d0f0d;
+  --sw-surface-1: #121412;
+  --sw-surface-2: #1f2220;
+  --sw-surface-3: #2b2f2c;
+  --sw-surface-inverse: #1f2220;
+  --sw-fg-inverse: #f1f3f1;
+  --sw-fg-inverse-muted: #b9beb9;
 
-  --sw-fg: #d9e1ec;
-  --sw-fg-strong: #f4f7fb;
-  --sw-fg-muted: #a2adbf;
-  --sw-border: #26324a;
-  --sw-border-strong: #3a4862;
-  --sw-field-edge: #6f7d95;
-  --sw-grid-line: #151f31;
+  --sw-fg: #e4e7e4;
+  --sw-fg-strong: #f4f6f4;
+  --sw-fg-muted: #a5aba6;
+  --sw-border: #2c302d;
+  --sw-border-strong: #59605b;
+  --sw-field-edge: #7b837d;
+  --sw-grid-line: #2c302d;
 
   --sw-accent: #3edc9b;
   --sw-accent-strong: #7eeabd;
@@ -794,20 +771,20 @@
   --sw-shadow-sm: 0 1px 2px rgb(0 0 0 / 30%);
   --sw-shadow-md: 0 0.5rem 1.5rem rgb(0 0 0 / 35%), 0 2px 6px rgb(0 0 0 / 25%);
   --sw-shadow-lg: 0 1.5rem 3.5rem rgb(0 0 0 / 50%), 0 2px 8px rgb(0 0 0 / 35%);
-  --sw-backdrop: rgb(4 8 16 / 62%);
+  --sw-backdrop: rgb(0 0 0 / 62%);
 
-  --sw-code-bg: #0d1524;
-  --sw-code-fg: #d9e1ec;
-  --sw-code-comment: #8a96aa;
-  --sw-code-keyword: #c38bff;
-  --sw-code-function: #6aa8ff;
-  --sw-code-string: #3ddc91;
-  --sw-code-number: #ff9f4a;
-  --sw-code-type: #2fd0ea;
-  --sw-code-property: #ff6fa3;
-  --sw-code-punctuation: #a2adbf;
-  --sw-code-line-highlight: #16284a;
-  --sw-code-line-marker: #6aa5ff;
+  --sw-code-bg: #191c1a;
+  --sw-code-fg: #e4e7e4;
+  --sw-code-comment: #9aa29c;
+  --sw-code-keyword: #fc88c2;
+  --sw-code-function: #00f59b;
+  --sw-code-string: #fb9d00;
+  --sw-code-number: #ffb84a;
+  --sw-code-type: #d0e008;
+  --sw-code-property: #05d2f4;
+  --sw-code-punctuation: #939b95;
+  --sw-code-line-highlight: #0f2f22;
+  --sw-code-line-marker: #3edc9b;
 }
 
 @media (prefers-reduced-motion: reduce) {

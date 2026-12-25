@@ -209,11 +209,7 @@ impl CellStore {
 
         // The references to these tables are on the removed sheet, so the
         // walk above already made them `#REF!`.
-        let tables_before = self.bindings.tables.len();
-        self.bindings
-            .tables
-            .retain_mut(|table| table.sheet != handle);
-        if self.bindings.tables.len() != tables_before {
+        if self.bindings.tables.remove_on_sheet(handle) {
             self.add_names_over_tables(&mut changed_names);
         }
 

@@ -88,6 +88,9 @@ const ROLE_SCOPES: Readonly<Record<CodeRole, readonly string[]>> = {
   ],
 };
 
+/** What a reader looks for first; the weight also tells numbers from strings, which share a hue. */
+const STRONG_ROLES: ReadonlySet<CodeRole> = new Set(["keyword", "function", "number"]);
+
 function code_colour(tokens: ReadonlyMap<string, string>, role: string): string {
   return tokenColour(tokens, `--sw-code-${role}`);
 }
@@ -109,7 +112,10 @@ function build_theme(theme: SiteTheme): ExpressiveCodeTheme {
       ...CODE_ROLES.map((role) => ({
         name: role,
         scope: [...ROLE_SCOPES[role]],
-        settings: { foreground: code_colour(tokens, role) },
+        settings: {
+          foreground: code_colour(tokens, role),
+          ...(STRONG_ROLES.has(role) && { fontStyle: "bold" }),
+        },
       })),
     ],
   });

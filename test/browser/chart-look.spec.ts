@@ -14,7 +14,7 @@ declare global {
 // chart at 1440 in both themes and at 390, the phone layout.
 
 /** The widget font of the spreadsheet showcase (docs/src/styles/tokens.css). */
-const SHOWCASE_FONT = '13px "Atkinson Hyperlegible Next"';
+const SHOWCASE_FONT = '13px "Archivo"';
 const BOOT_TIMEOUT_MS = 40_000;
 /**
  * The share of pixels a screenshot may differ by: antialiasing at glyph and
@@ -284,7 +284,8 @@ async function shoot_charts(
     await nextFrames(page);
     const shot = await fixed_copy(page, chart);
     await nextFrames(page);
-    await expect(shot).toHaveScreenshot(`${id}-${tag}.png`, {
+    // Soft, so that one run shows every picture that changed.
+    await expect.soft(shot).toHaveScreenshot(`${id}-${tag}.png`, {
       animations: "disabled",
       maxDiffPixelRatio: MAX_DIFF_PIXEL_RATIO,
     });
