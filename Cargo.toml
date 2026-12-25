@@ -31,6 +31,7 @@ debug = "line-tables-only"
 opt-level = 3
 lto = "fat"
 codegen-units = 1
+trim-paths = "object"
 
 # The history kernel loads only when a diff opens, so it is built for size: it
 # has no formula engine and no hot inner loop that needs aggressive inlining.
