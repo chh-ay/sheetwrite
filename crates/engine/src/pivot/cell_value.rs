@@ -47,9 +47,7 @@ impl PivotCache {
         let filter = &self.definition.filters[index];
         match column {
             0 => self.field_caption(filter.field),
-            1 if self.page_misses.get(row).copied().unwrap_or(0) == 0 => {
-                Value::text(ALL_ITEMS_CAPTION)
-            }
+            1 if self.page_misses[row] == 0 => Value::text(ALL_ITEMS_CAPTION),
             1 => match filter.keep.as_slice() {
                 [item] => self.item_caption(filter.field, item, || {
                     item_label(&self.groups, self.source_width, filter.field, item.clone())

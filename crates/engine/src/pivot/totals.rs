@@ -20,6 +20,22 @@ pub(super) const CONTRIBUTION_TEXT: u8 = 2;
 const CONTRIBUTION_BOOL: u8 = 3;
 const CONTRIBUTION_ERROR: u8 = 4;
 
+/// What one source row gives one value field.
+#[derive(Clone, Copy)]
+pub(super) struct Contribution {
+    pub(super) kind: u8,
+    /// A number's bits, a counted text's id, 0 or 1 for a logical value, or an error's slot.
+    pub(super) payload: u64,
+}
+
+impl Contribution {
+    pub(super) const BLANK: Self = Self::new(CONTRIBUTION_BLANK, 0);
+
+    const fn new(kind: u8, payload: u64) -> Self {
+        Self { kind, payload }
+    }
+}
+
 /// Multiset key tags. MIN and MAX store only numbers, so their keys sort in
 /// numeric order; DISTINCTCOUNT counts keys of every tag.
 const TAG_NUMBER: u8 = 0;
@@ -133,7 +149,7 @@ impl Partial {
     pub(super) fn update(
         &mut self,
         aggregation: Aggregation,
-        (kind, payload): (u8, u64),
+        Contribution { kind, payload }: Contribution,
         row: u32,
         adding: bool,
     ) {
@@ -200,7 +216,7 @@ impl Partial {
             return;
         }
         let Some(count) = multiset.get_mut(&key) else {
-            return;
+            unreachable!("a row takes out only what it has put in");
         };
         *count -= 1;
         if *count != 0 {
@@ -349,16 +365,16 @@ pub(super) fn contribution(
     value: Value,
     folded: &mut String,
     texts: &mut TextIds,
-) -> (u8, u64) {
+) -> Contribution {
     match value {
-        Value::Blank => (CONTRIBUTION_BLANK, 0),
+        Value::Blank => Contribution::BLANK,
         number @ Value::Number(_) => match range_number(&number) {
-            Ok(Some(finite)) => (CONTRIBUTION_NUMBER, finite.to_bits()),
-            Ok(None) => (CONTRIBUTION_BLANK, 0),
-            Err(error) => (CONTRIBUTION_ERROR, error.slot() as u64),
+            Ok(Some(finite)) => Contribution::new(CONTRIBUTION_NUMBER, finite.to_bits()),
+            Ok(None) => Contribution::BLANK,
+            Err(error) => Contribution::new(CONTRIBUTION_ERROR, error.slot() as u64),
         },
 
-        Value::Text(text) => (
+        Value::Text(text) => Contribution::new(
             CONTRIBUTION_TEXT,
             if aggregation == Aggregation::DistinctCount {
                 folded.clear();
@@ -368,7 +384,7 @@ pub(super) fn contribution(
                 0
             },
         ),
-        Value::Bool(boolean) => (CONTRIBUTION_BOOL, u64::from(boolean)),
-        Value::Error(error) => (CONTRIBUTION_ERROR, error.slot() as u64),
+        Value::Bool(boolean) => Contribution::new(CONTRIBUTION_BOOL, u64::from(boolean)),
+        Value::Error(error) => Contribution::new(CONTRIBUTION_ERROR, error.slot() as u64),
     }
 }

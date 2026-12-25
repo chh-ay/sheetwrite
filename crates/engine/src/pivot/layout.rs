@@ -138,8 +138,11 @@ impl PivotLayout {
         let cells = self.shown.get(slot).filter(|cells| !cells.is_empty())?;
         let row = *self.shown_rows.get(usize_from_u32(groups.0))?;
         let column = *self.shown_cols.get(usize_from_u32(groups.1))?;
-        let index = usize_from_u32(row) * self.shown_width + usize_from_u32(column);
-        Some(cells.get(index).cloned().unwrap_or(Value::Blank))
+        if row == NO_GROUP || column == NO_GROUP {
+            return Some(Value::Blank);
+        }
+
+        Some(cells[usize_from_u32(row) * self.shown_width + usize_from_u32(column)].clone())
     }
 
     pub(crate) fn shows_group(&self, on_rows: bool, group: u32) -> bool {
@@ -171,10 +174,8 @@ fn shown_groups(lines: &[Line], groups: usize) -> ShownGroups {
     let mut index = vec![NO_GROUP; groups];
     let mut shown = Vec::new();
     for line in lines.iter().filter(|line| line.shows_values()) {
-        if let Some(entry) = index
-            .get_mut(usize_from_u32(line.group))
-            .filter(|entry| **entry == NO_GROUP)
-        {
+        let entry = &mut index[usize_from_u32(line.group)];
+        if *entry == NO_GROUP {
             *entry = u32_from_usize(shown.len());
             shown.push(line.group);
         }
@@ -207,9 +208,7 @@ fn line_positions(lines: &[Line], groups: usize, slots: usize) -> Vec<u32> {
             continue;
         }
         let index = usize_from_u32(line.group) * slots + line.slot().unwrap_or(0);
-        if let Some(entry) = positions.get_mut(index) {
-            *entry = u32_from_usize(position);
-        }
+        positions[index] = u32_from_usize(position);
     }
     positions
 }
@@ -532,9 +531,7 @@ impl PivotCache {
             let fails = !filter.keeps(&source.value(row, filter.field), &mut self.folded);
             let word = row * words + page.div_euclid(usize_from_u32(u64::BITS));
             let bit = 1u64 << (page % usize_from_u32(u64::BITS));
-            let Some(bits) = self.page_bits.get_mut(word) else {
-                continue;
-            };
+            let bits = &mut self.page_bits[word];
             if fails == (*bits & bit != 0) {
                 continue;
             }

@@ -11,7 +11,7 @@ use super::grouping::GroupedSource;
 use super::layout::report_filters;
 use super::plan::{Aggregation, PivotDefinition};
 use super::source::{item_label, PivotSource};
-use super::totals::{contribution, Partial, CONTRIBUTION_BLANK, CONTRIBUTION_TEXT};
+use super::totals::{contribution, Contribution, Partial, CONTRIBUTION_BLANK, CONTRIBUTION_TEXT};
 use super::value_filters::Ranking;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::eval::analysis::grouping::key_part;
@@ -439,14 +439,14 @@ impl PivotCache {
 
         let values = self.definition.values.len();
         for (index, value) in self.definition.values.iter().enumerate() {
-            let (kind, payload) = contribution(
+            let entered = contribution(
                 value.aggregation,
                 source.value(row, value.field),
                 &mut self.folded,
                 &mut self.texts,
             );
-            self.contribution_kinds[row * values + index] = kind;
-            self.contribution_payloads[row * values + index] = payload;
+            self.contribution_kinds[row * values + index] = entered.kind;
+            self.contribution_payloads[row * values + index] = entered.payload;
         }
         true
     }
@@ -527,7 +527,7 @@ impl PivotCache {
             return RowUpdate::KeysRead;
         }
 
-        let mut contributions = [(CONTRIBUTION_BLANK, 0); IN_PLACE_VALUES];
+        let mut contributions = [Contribution::BLANK; IN_PLACE_VALUES];
         for (slot, value) in contributions.iter_mut().zip(&self.definition.values) {
             *slot = contribution(
                 value.aggregation,
@@ -543,7 +543,7 @@ impl PivotCache {
     fn replace_contributions(
         &mut self,
         row: usize,
-        contributions: &[(u8, u64)],
+        contributions: &[Contribution],
         changes: &mut Changes,
     ) {
         let mut row_path = std::mem::take(&mut self.row_path);
@@ -553,7 +553,7 @@ impl PivotCache {
         let values = self.definition.values.len();
         for &row_group in &row_path {
             for &col_group in &col_path {
-                self.replace_pair_contributions(row, (row_group, col_group), contributions);
+                self.replace_pair_contributions(row, row_group, col_group, contributions);
                 changes.record_pair(row_group, col_group);
             }
         }
@@ -568,10 +568,8 @@ impl PivotCache {
                 self.texts
                     .release(self.contribution_payloads[offset] as u32);
             }
-            (
-                self.contribution_kinds[offset],
-                self.contribution_payloads[offset],
-            ) = contributions[index];
+            self.contribution_kinds[offset] = contributions[index].kind;
+            self.contribution_payloads[offset] = contributions[index].payload;
         }
     }
 
@@ -580,17 +578,18 @@ impl PivotCache {
     fn replace_pair_contributions(
         &mut self,
         row: usize,
-        (row_group, col_group): (u32, u32),
-        contributions: &[(u8, u64)],
+        row_group: u32,
+        col_group: u32,
+        contributions: &[Contribution],
     ) {
         let values = self.definition.values.len();
         let slot = self.pair_slot(row_group, col_group, false) as usize;
         for (index, value) in self.definition.values.iter().enumerate() {
             let offset = row * values + index;
-            let old = (
-                self.contribution_kinds[offset],
-                self.contribution_payloads[offset],
-            );
+            let old = Contribution {
+                kind: self.contribution_kinds[offset],
+                payload: self.contribution_payloads[offset],
+            };
             let partial = &mut self.partials[slot * values + index];
             partial.update(value.aggregation, old, row as u32, false);
             partial.update(value.aggregation, contributions[index], row as u32, true);
@@ -650,7 +649,7 @@ impl PivotCache {
 
         for &row_group in &row_path {
             for &col_group in &col_path {
-                self.apply_pair(row, (row_group, col_group), adding);
+                self.apply_pair(row, row_group, col_group, adding);
                 changes.record_pair(row_group, col_group);
             }
         }
@@ -661,14 +660,14 @@ impl PivotCache {
 
     /// This is inlined into its one caller, so the path loop compiles as one body.
     #[inline(always)]
-    fn apply_pair(&mut self, row: usize, (row_group, col_group): (u32, u32), adding: bool) {
+    fn apply_pair(&mut self, row: usize, row_group: u32, col_group: u32, adding: bool) {
         let values = self.definition.values.len();
         let slot = self.pair_slot(row_group, col_group, adding);
         for (index, value) in self.definition.values.iter().enumerate() {
-            let contribution = (
-                self.contribution_kinds[row * values + index],
-                self.contribution_payloads[row * values + index],
-            );
+            let contribution = Contribution {
+                kind: self.contribution_kinds[row * values + index],
+                payload: self.contribution_payloads[row * values + index],
+            };
             self.partials[slot as usize * values + index].update(
                 value.aggregation,
                 contribution,

@@ -2,6 +2,7 @@
 //! cells is.
 
 use super::SourceRef;
+use crate::convert::u32_from_usize;
 use crate::eval::settled_cell_value;
 use crate::pivot::{source_fields, CellArea, CellPath, LineKind, PivotCache, PivotLayout};
 use crate::sheet_handle::SheetHandle;
@@ -106,7 +107,7 @@ impl CellStore {
         if self.pivots.is_none() && query != QUERY_CALCULATED_COLUMN {
             return PivotOutput::default();
         }
-        self.pivot_query_family(handle, index, query, (first as usize, second as usize))
+        self.pivot_query_family(handle, index, query, first as usize, second as usize)
     }
 
     #[inline(never)]
@@ -198,7 +199,7 @@ impl CellStore {
             layout.page_rows,
             layout.report_columns(),
         ]
-        .map(|count| u32::try_from(count).unwrap_or(u32::MAX));
+        .map(u32_from_usize);
         let mut cells: Vec<Value> = (0..layout.rows * layout.columns)
             .map(|offset| cache.cell(layout, offset))
             .collect();
@@ -213,9 +214,7 @@ impl CellStore {
         };
 
         for MeasureValue { offset, value, .. } in measures {
-            if let Some(cell) = cells.get_mut(offset) {
-                *cell = value;
-            }
+            cells[offset] = value;
         }
 
         for cell in &cells {
@@ -249,12 +248,17 @@ impl CellStore {
     }
 
     #[inline(never)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each question becomes a function of its own when pivots are in the document"
+    )]
     fn pivot_query_family(
         &self,
         sheet: SheetHandle,
         index: usize,
         query: u32,
-        (first, second): (usize, usize),
+        first: usize,
+        second: usize,
     ) -> PivotOutput {
         if query == QUERY_CELL_PATH {
             return self.pivot_cell_path(sheet, index, first, second);
@@ -421,18 +425,19 @@ impl CellStore {
     /// Counts since its cache was built. No value shows this measure of incremental work.
     #[cfg(test)]
     pub(crate) fn pivot_aggregate_updates(&self, sheet: SheetHandle, index: usize) -> usize {
-        self.pivots
-            .as_deref()
-            .and_then(|registry| registry.sheets.get(&sheet)?.get(index)?.cache.as_ref())
-            .map_or(0, |cache| cache.aggregate_updates)
+        self.settled_cache(sheet, index).aggregate_updates
     }
 
     #[cfg(test)]
     pub(crate) fn pivot_output_reads(&self, sheet: SheetHandle, index: usize) -> usize {
-        self.pivots
-            .as_deref()
-            .and_then(|registry| registry.sheets.get(&sheet)?.get(index)?.cache.as_ref())
-            .map_or(0, |cache| cache.output_reads.get())
+        self.settled_cache(sheet, index).output_reads.get()
+    }
+
+    #[cfg(test)]
+    fn settled_cache(&self, sheet: SheetHandle, index: usize) -> &PivotCache {
+        let registry = self.pivots.as_deref().expect("the test made a pivot");
+        let pivot = &registry.sheets[&sheet][index];
+        pivot.cache.as_ref().expect("a settled pivot has a cache")
     }
 }
 

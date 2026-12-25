@@ -34,12 +34,7 @@ impl AxisOrder<'_> {
         let level = left_group.depth as usize - 1;
         let labels = compare_group_values(&left_group.label, &right_group.label);
         if let Some(descending) = self.sort.levels.get(level).copied().flatten() {
-            let value = |group: u32| {
-                self.sort
-                    .values
-                    .get(group as usize)
-                    .unwrap_or(&Value::Blank)
-            };
+            let value = |group: u32| &self.sort.values[group as usize];
             return compare_by_value(value(left), value(right), descending).then(labels);
         }
 

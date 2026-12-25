@@ -186,17 +186,11 @@ impl ShowAsAxis {
     }
 
     fn parent(&self, group: u32) -> u32 {
-        self.parents
-            .get(usize_from_u32(group))
-            .copied()
-            .unwrap_or(NO_GROUP)
+        self.parents[usize_from_u32(group)]
     }
 
     fn depth(&self, group: u32) -> u32 {
-        self.depths
-            .get(usize_from_u32(group))
-            .copied()
-            .unwrap_or_default()
+        self.depths[usize_from_u32(group)]
     }
 
     fn ancestor(&self, mut group: u32, depth: u32) -> u32 {
@@ -208,15 +202,8 @@ impl ShowAsAxis {
 
     fn children(&self, group: u32) -> &[u32] {
         let index = usize_from_u32(group);
-        match (
-            self.child_starts.get(index),
-            self.child_starts.get(index + 1),
-        ) {
-            (Some(&start), Some(&end)) => {
-                &self.children[usize_from_u32(start)..usize_from_u32(end)]
-            }
-            _ => &[],
-        }
+        let (start, end) = (self.child_starts[index], self.child_starts[index + 1]);
+        &self.children[usize_from_u32(start)..usize_from_u32(end)]
     }
 
     fn path_below(&self, group: u32, depth: u32, path: &mut Vec<KeyPart>) -> Option<()> {
@@ -256,7 +243,7 @@ struct Run {
 impl Run {
     /// `own` is the aggregate of the sibling at `position`.
     fn view(&self, view: RunView, position: usize, own: &Value) -> Value {
-        let running = || self.running.get(position).cloned().unwrap_or(Value::Blank);
+        let running = || self.running[position].clone();
         match view {
             RunView::Running => running(),
             RunView::PercentOfRunning => {
@@ -473,7 +460,7 @@ impl<'a, F: Fn(u32, u32) -> Value> ShowAsGrid<'a, F> {
         let anchor = axis.ancestor(along.group, along.base.level);
         let parent = axis.parent(anchor);
         let siblings = axis.children(parent);
-        let position = usize_from_u32(*axis.positions.get(usize_from_u32(anchor))?);
+        let position = usize_from_u32(axis.positions[usize_from_u32(anchor)]);
         match item {
             BaseItem::Item(key) => {
                 let part = key_part(key).ok()?;
@@ -509,14 +496,8 @@ impl<'a, F: Fn(u32, u32) -> Value> ShowAsGrid<'a, F> {
                 let run = grid.run(along, &key);
                 grid.runs.insert(key.clone(), run);
             }
-            let position = axis
-                .positions
-                .get(usize_from_u32(anchor))
-                .copied()
-                .unwrap_or_default();
-            grid.runs.get(&key).map_or(Value::Blank, |run| {
-                run.view(view, usize_from_u32(position), &own)
-            })
+            let position = usize_from_u32(axis.positions[usize_from_u32(anchor)]);
+            grid.runs[&key].view(view, position, &own)
         })
     }
 

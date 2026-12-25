@@ -277,14 +277,9 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
             Item::Scalar(self.scalar(value, context))
         };
         let index = usize_from_u32(slot);
-        let saved = self
-            .variables
-            .get_mut(index)
-            .and_then(|entry| entry.replace(item));
+        let saved = self.variables[index].replace(item);
         let result = body(self);
-        if let Some(entry) = self.variables.get_mut(index) {
-            *entry = saved;
-        }
+        self.variables[index] = saved;
         result
     }
 
