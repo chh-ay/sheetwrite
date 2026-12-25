@@ -1,26 +1,41 @@
 //! One edit that is made in steps, because a later part depends on what the earlier
 //! ones did, and that can be taken back until it is finished.
 
-use sheetwrite_document::{Change, ChangeRefusal, MadeBy, SheetId, Undo};
+use std::iter::from_fn;
+
+use sheetwrite_document::{AllowedChange, Change, ChangeRefusal, MadeBy, SheetId, Undo};
 
 use super::carried_along::CarriedAlong;
 use super::made_changes::MadeChanges;
 use super::room::UnsavedLimit;
 use super::structural_changes::{is_structural, make_next, moves_cells};
-use crate::eval::date::SharedTime;
-use crate::eval::RandomSource;
+use crate::eval::{RandomSource, SpillHolderChange};
 use crate::formula_slots::{ChangedFormulas, FormulaId};
 use crate::graph::{DirtyRect, DirtyState};
 use crate::store::CellStore;
 use crate::types::AbsCellKey;
 
+/// Whether the whole is a new edit of this person, whoever made its single changes: an
+/// arrival puts this person's waiting edits on again, and they have their marks already.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WholeEdit {
+    /// When two spills want one cell, the one that held it before keeps it, and the edit
+    /// gets the mark that tells the others.
+    New,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "`Workbook::undo` will use it, the next step")
+    )]
+    MadeBefore,
+}
+
 /// Makes one edit out of several lists of changes: one revision, one undo, one
 /// report. Dropping it takes everything back, so an error between two steps leaves no
 /// half of an edit.
 #[must_use = "dropping it takes the changes back"]
-pub struct ChangesInSteps<'s> {
+pub(crate) struct ChangesInSteps<'s> {
     store: &'s mut CellStore,
-    made_by: MadeBy,
+    whole: WholeEdit,
     revision: u64,
     /// The first step first.
     undo_of_steps: Vec<UndoOfStep>,
@@ -44,15 +59,14 @@ struct BeforeSteps {
     circular: Vec<AbsCellKey>,
     spill_loops: Vec<Vec<AbsCellKey>>,
     circular_revision: u32,
-    time: SharedTime,
     random_state: u64,
-    spill_holder_changes: Vec<u32>,
+    spill_holder_changes: Vec<SpillHolderChange>,
     moved_merges: Vec<(SheetId, DirtyRect)>,
 }
 
 impl CellStore {
     /// Begins an edit whose parts are made with [`ChangesInSteps::make`].
-    pub fn changes_in_steps(&mut self, made_by: MadeBy) -> ChangesInSteps<'_> {
+    pub(crate) fn changes_in_steps(&mut self, whole: WholeEdit) -> ChangesInSteps<'_> {
         let before = BeforeSteps::of(self);
         self.keep_unsaved_cells();
         for sheet in &mut self.sheets {
@@ -67,7 +81,7 @@ impl CellStore {
         let revision = self.begin_history_step();
         ChangesInSteps {
             store: self,
-            made_by,
+            whole,
             revision,
             undo_of_steps: Vec::new(),
             before: Some(before),
@@ -79,7 +93,7 @@ impl std::fmt::Debug for ChangesInSteps<'_> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("ChangesInSteps")
-            .field("made_by", &self.made_by)
+            .field("whole", &self.whole)
             .field("revision", &self.revision)
             .field("step_count", &self.undo_of_steps.len())
             .finish_non_exhaustive()
@@ -94,28 +108,63 @@ impl ChangesInSteps<'_> {
     /// # Errors
     ///
     /// Why nothing was changed. The steps before stay as they are.
-    pub fn make(&mut self, changes: &[Change]) -> Result<(), ChangeRefusal> {
+    pub(crate) fn make(&mut self, allowed: Vec<AllowedChange>) -> Result<(), ChangeRefusal> {
+        self.all_or_none(|steps| {
+            let mut left = allowed.into_iter().peekable();
+            while let Some(first) = left.next() {
+                let made_by = first.made_by();
+                let mut alike = Vec::with_capacity(left.len() + 1);
+                alike.push(first.into_change());
+                let others = from_fn(|| left.next_if(|next| next.made_by() == made_by));
+                alike.extend(others.map(AllowedChange::into_change));
+                steps.make_parts(&alike, made_by)?;
+            }
+
+            Ok(())
+        })
+    }
+
+    /// Makes an undo or a redo as [`Self::make`] makes an edit. It may do what an edit
+    /// may not: a row that was moved into a table can leave it again.
+    ///
+    /// # Errors
+    ///
+    /// Why nothing was changed.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "`Workbook::undo` will use it, the next step")
+    )]
+    pub(crate) fn make_undo(&mut self, undo: &Undo) -> Result<(), ChangeRefusal> {
+        self.all_or_none(|steps| steps.make_parts(undo.changes(), MadeBy::Undo))
+    }
+
+    fn all_or_none(
+        &mut self,
+        make: impl FnOnce(&mut Self) -> Result<(), ChangeRefusal>,
+    ) -> Result<(), ChangeRefusal> {
         let steps_before = self.undo_of_steps.len();
-        // The changes after a move are written in the places that it leaves.
+        let made = make(self);
+        if made.is_err() {
+            self.take_back_to(steps_before);
+        }
+
+        made
+    }
+
+    /// The changes after a move are written in the places that it leaves.
+    fn make_parts(&mut self, changes: &[Change], made_by: MadeBy) -> Result<(), ChangeRefusal> {
         let mut left = changes;
         while !left.is_empty() {
-            match make_next(left, |part| self.make_part(part)) {
-                Ok(next) => {
-                    self.undo_of_steps.push(next.made);
-                    left = next.rest;
-                }
-                Err(refusal) => {
-                    self.take_back_to(steps_before);
-                    return Err(refusal);
-                }
-            }
+            let next = make_next(left, |part| self.make_part(part, made_by))?;
+            self.undo_of_steps.push(next.made);
+            left = next.rest;
         }
 
         Ok(())
     }
 
     /// Makes one part of [`make_next`].
-    fn make_part(&mut self, part: &[Change]) -> Result<UndoOfStep, ChangeRefusal> {
+    fn make_part(&mut self, part: &[Change], made_by: MadeBy) -> Result<UndoOfStep, ChangeRefusal> {
         let moved = part.first().filter(|change| is_structural(change));
         let carried = moved
             .filter(|change| moves_cells(change))
@@ -124,7 +173,7 @@ impl ChangesInSteps<'_> {
         self.store.formula_slots.begin_saving(std::iter::empty());
         let made = if let Some(change) = moved {
             self.store.note_results_before_move(change);
-            self.store.make_structural_part(part, self.made_by)
+            self.store.make_structural_part(part, made_by)
         } else {
             self.write_all(part)
         };
@@ -181,15 +230,31 @@ impl ChangesInSteps<'_> {
 
     /// The store with the steps so far. Results can be out of date.
     #[must_use]
-    pub const fn store(&self) -> &CellStore {
+    pub(crate) const fn store(&self) -> &CellStore {
         self.store
     }
 
     /// The store with the results of the steps so far. For questions that try a value
     /// in a cell and put the old one back.
-    pub fn calculated_store(&mut self) -> &mut CellStore {
-        self.store.recompute_changed();
+    pub(crate) fn calculated_store(&mut self) -> &mut CellStore {
+        match self.whole {
+            WholeEdit::New => self
+                .store
+                .keeping_spill_holders(CellStore::recompute_changed),
+            WholeEdit::MadeBefore => self.store.recompute_changed(),
+        }
         self.store
+    }
+
+    fn add_marks(&mut self) -> Result<Option<Change>, ChangeRefusal> {
+        if self.whole != WholeEdit::New || !self.store.knows_all_spills() {
+            return Ok(None);
+        }
+
+        let marks = self.calculated_store().marks_of_own_edit()?;
+        let added = marks.map(|changes| Change::Document(changes.into()));
+        self.all_or_none(|steps| steps.make_parts(added.as_slice(), MadeBy::ThisPerson))?;
+        Ok(added)
     }
 
     /// Whether the edit could be finished as it is now.
@@ -197,7 +262,7 @@ impl ChangesInSteps<'_> {
     /// # Errors
     ///
     /// When it leaves more unsaved cells than a sheet may have.
-    pub fn check_limits(&self) -> Result<(), ChangeRefusal> {
+    pub(crate) fn check_limits(&self) -> Result<(), ChangeRefusal> {
         self.store
             .check_unsaved_limit()
             .map_err(ChangeRefusal::NoRoom)
@@ -207,9 +272,11 @@ impl ChangesInSteps<'_> {
     ///
     /// # Errors
     ///
-    /// Those of [`Self::check_limits`]. The steps are taken back then.
-    pub fn finish(mut self) -> Result<MadeChanges, ChangeRefusal> {
+    /// Those of [`Self::check_limits`], or when the document refuses a mark. The steps
+    /// are taken back then.
+    pub(crate) fn finish(mut self) -> Result<MadeChanges, ChangeRefusal> {
         self.check_limits()?;
+        let added = self.add_marks()?;
         self.before = None;
         self.store.stop_noting();
         self.store.commit_sources();
@@ -223,13 +290,14 @@ impl ChangesInSteps<'_> {
                     .flat_map(|step| step.changes)
                     .collect(),
             ),
+            added,
             revision: self.revision,
         })
     }
 
     /// Leaves the store as it was before the first step, results included. Nothing is
     /// calculated or reported.
-    pub fn take_back(self) {
+    pub(crate) fn take_back(self) {
         // Dropping it does that.
     }
 }
@@ -277,7 +345,6 @@ impl BeforeSteps {
                 .map(|ids| places(ids))
                 .collect(),
             circular_revision: store.circular.revision(),
-            time: store.time.clone(),
             random_state: store.random.state(),
             spill_holder_changes: store.spill_holder_changes.clone(),
             moved_merges: store.objects.moved_merges.clone(),
@@ -299,7 +366,6 @@ impl BeforeSteps {
             .circular
             .restore(ids, spill_loops.collect(), self.circular_revision);
 
-        store.time = self.time;
         store.random = RandomSource::from_state(self.random_state);
         store.objects.moved_merges = self.moved_merges;
         store.spill_holder_changes = self.spill_holder_changes;

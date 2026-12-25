@@ -8,8 +8,8 @@ use miniz_oxide::inflate::core::{decompress, DecompressorOxide};
 use miniz_oxide::inflate::TINFLStatus;
 
 use super::read_exact;
-use crate::convert::{u64_from_usize, usize_from_u64};
 use crate::error::{Result, ZipFault};
+use sheetwrite_base::number_conversion::{u64_from_usize, usize_from_u64};
 
 const COMPRESSED_BYTES: usize = 64 * 1024;
 const HISTORY_BYTES: usize = 32 * 1024;

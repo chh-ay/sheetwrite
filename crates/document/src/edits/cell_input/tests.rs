@@ -7,7 +7,10 @@ fn values(json: &str) -> Option<CellInputs> {
     let text = format!(r#"[{{"action":"writeCells","target":"Data!A1","values":{json}}}]"#);
     match edits_from_json(&text).ok()?.pop()? {
         Edit::WriteCells { values, .. } => Some(values),
-        Edit::ClearCells { .. } | Edit::NotSupported(_) => None,
+        Edit::ClearCells { .. }
+        | Edit::EnterText { .. }
+        | Edit::SetCellStyle { .. }
+        | Edit::NotSupported(_) => None,
     }
 }
 

@@ -1,3 +1,5 @@
+use sheetwrite_base::number_conversion::usize_from_u32;
+
 use super::arguments::{conversions, identifier, name_or_names, names, text, Conversion};
 use super::{column_pairs, refuse, Outcome, COLUMN_COUNT_MAX, NUMBER_TYPE_LOSS};
 use crate::name_key::NameIndex;
@@ -220,7 +222,7 @@ impl<'a> CsvTable<'a> {
                 } else {
                     None
                 }
-                .map(usize::from);
+                .map(usize_from_u32);
                 self.width.is_some()
             }
             "Encoding" => {

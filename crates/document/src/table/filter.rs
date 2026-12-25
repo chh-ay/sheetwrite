@@ -1,9 +1,10 @@
+use sheetwrite_base::number_conversion::usize_from_u32;
+use sheetwrite_base::Axis;
+
 use crate::column_id::ColumnId;
 use crate::filter::FilterCondition;
 use crate::record::{checked_list, record};
 use crate::sorted_positions::are_different;
-
-const COLUMNS_MAX: usize = 16_384;
 
 record! {
     /// The buttons in the header row of a table. Which rows it hides is in the
@@ -17,7 +18,7 @@ checked_list! {
     /// Only columns with a condition or without a button. One that the table
     /// doesn't have is without effect.
     #[derive(Default)]
-    TableFilterColumns of TableFilterColumn, up to COLUMNS_MAX, if have_own_ids
+    TableFilterColumns of TableFilterColumn, up to usize_from_u32(Axis::Column.length()), if have_own_ids
 }
 
 record! {

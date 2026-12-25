@@ -42,7 +42,6 @@ import {
 } from "./engine.js";
 import { SheetwriteError } from "./errors.js";
 import { DEFAULT_DISTINCT_VALUES_LIMIT } from "./grid-constants.js";
-import { reportOpenedAboveLimit } from "./host-data.js";
 import { releaseOwnedArrays } from "./json-bytes.js";
 import { patchSheetId } from "./operation-facts.js";
 import {
@@ -316,7 +315,7 @@ export class SheetwriteStore implements Store {
     const store = SheetwriteStore.open(saved, options);
     const filled_cells = cellsToFill(store.workbook, undefined);
     if (filled_cells > store.filled_cells_max) {
-      reportOpenedAboveLimit(store, filled_cells, store.filled_cells_max, options.onDataProblem);
+      store.data_engine.loadProblems.openedAboveLimit(filled_cells, store.filled_cells_max);
     }
     return store;
   }
@@ -367,6 +366,7 @@ export class SheetwriteStore implements Store {
         mutationPolicy: this.mutation_policy,
         transactionResourceLimits: this.transaction_resource_limits,
         snapshotResourceLimits: this.snapshot_resource_limits,
+        onDataProblem: this.data_engine.loadProblems.tell,
       }),
     );
   }
@@ -1576,7 +1576,9 @@ function required_operation_sheets(operation: DocumentOp, include_primary: boole
   const primary_sheet = patchSheetId(operation);
   if (include_primary && primary_sheet !== null) required_sheets.push(primary_sheet);
 
-  if (operation.op === "setNamedRange") {
+  if (operation.op === "moveCells") {
+    required_sheets.push(operation.to.sheet);
+  } else if (operation.op === "setNamedRange") {
     if (operation.namedRange.range) required_sheets.push(operation.namedRange.range.sheet);
     if (operation.namedRange.scope !== undefined) {
       required_sheets.push(operation.namedRange.scope);

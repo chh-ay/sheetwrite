@@ -80,6 +80,7 @@ mod tables;
 mod transfer;
 mod types;
 mod window;
+mod workbook;
 
 #[cfg(test)]
 mod cell_move_tests;
@@ -110,6 +111,7 @@ pub use eval::custom::CustomCallOrigin;
 pub use eval::custom::CustomFunction;
 pub use eval::custom::CustomImplementation;
 pub use eval::needed_code::request_code_of;
+pub use eval::SpillHolderChange;
 pub use families::{set_resident_families, take_pending_families};
 pub use formula_rewrite::formula_after_edit;
 pub use formula_rewrite::line_edits;
@@ -128,10 +130,6 @@ pub use sheetwrite_document::MadeBy;
 pub use shown_numbers::NumberFormat;
 pub use shown_numbers::NumberFormatter;
 pub use stack::set_family_stack;
-pub use store::edits::changes_in_steps::ChangesInSteps;
-pub use store::edits::made_changes::MadeChanges;
-pub use store::edits::open_workbook::MadeEdit;
-pub use store::edits::open_workbook::OpenWorkbook;
 pub use store::edits::undo_record::RecordedUndo;
 pub use store::lost_formulas::LostFormulas;
 pub use store::lost_formulas::MoveLosses;
@@ -145,9 +143,11 @@ pub use store::planned_unsaved_cells::PlannedRoom;
 pub use store::range_transfer::{RangeSnapshot, SourceSnapshot};
 pub use store::{CellOut, CellSnapshot, CellStore};
 pub use transfer::TransferSource;
+pub use types::AbsCellKey;
 pub use types::CellKey;
 pub use types::Value;
 pub use window::WindowView;
+pub use workbook::Workbook;
 
 #[must_use]
 pub fn function_names() -> Vec<String> {

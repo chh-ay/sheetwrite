@@ -79,6 +79,7 @@ import {
   type DocumentValidationError,
   isValidCalculationSettings,
   storedCalculationSettings,
+  validateDocumentOperationShape,
 } from "../document-protocol.js";
 import {
   type EngineName,
@@ -117,13 +118,14 @@ import {
 } from "../find-formatted-texts.js";
 import type { FormulaFunctionMetadata } from "../functions/types.js";
 import { DEFAULT_DISTINCT_VALUES_LIMIT } from "../grid-constants.js";
-import { hostColumnType, HostTexts, UnreadTexts, warnDataProblem } from "../host-data.js";
+import { hostColumnType, HostTexts } from "../host-data.js";
 import {
   cloneCellHyperlink,
   isHyperlinkAddress,
   MAX_HYPERLINKS_PER_SHEET,
   sanitizeCellHyperlink,
 } from "../hyperlink.js";
+import { LoadProblems, UnreadTexts } from "../load-problems.js";
 import { formulaNameKey } from "../name-key.js";
 import { numberFormatDateKind } from "../number-format-kind.js";
 import { movedCellBounds, patchSheetId, pivotWrittenRange } from "../operation-facts.js";
@@ -256,9 +258,9 @@ import type { WorkbookTable } from "../types/table.js";
 import type { ChangeEvent } from "../types/transaction.js";
 import type { ValidationReads } from "../validation-rule.js";
 import {
-  assertWorkbookTables,
   DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS,
-  validWorkbookTable,
+  tableFitsSnapshot,
+  validateWorkbookTableName,
 } from "../workbook-table.js";
 import type { SnapshotCells } from "../xlsx-cells.js";
 import type { ApplyOptions } from "./apply-options.js";
@@ -294,6 +296,7 @@ import {
   integerAt,
   MAX_VALIDATION_RULES,
   mergeCrossesFreeze,
+  mergesOverlap,
   normalizedRange,
   normalizeMerge,
   positiveCount,
@@ -609,7 +612,7 @@ export interface HostFunctionHooks {
 export class StoreDataEngine {
   private wasm: CellStore;
   private readonly workbook: Workbook;
-  private readonly reported_columns = new WeakSet<Column>();
+  readonly loadProblems: LoadProblems;
   private readonly storage_options: SheetwriteStoreOptions;
   /** The lists of rules this transaction changed; see `ListDrafts`. */
   private list_drafts = new ListDrafts();
@@ -733,12 +736,12 @@ export class StoreDataEngine {
       );
     }
 
-    // The store checked the tables already, in `assertWorkbookAllocationLimits`.
     assertWorkbookCharts(workbook.sheets);
 
     this.workbook = workbook;
     this.sheets = new SheetRegistry(workbook);
     this.storage_options = options;
+    this.loadProblems = new LoadProblems(options.onDataProblem);
     this.wasm = new (getEngine().CellStore)();
     this.objects = new SheetObjects(
       () => this.wasm,
@@ -824,7 +827,9 @@ export class StoreDataEngine {
       this.view.flushHiddenRows();
       for (const sheet of workbook.sheets) {
         for (const table of sheet.tables ?? []) {
-          if (!this.sync_table(table)) {
+          const is_table =
+            validateDocumentOperationShape({ op: "addTable", table }, "table").length === 0;
+          if (!is_table || !this.sync_table(sheet, table, true)) {
             throw store_failure(
               "invalid-snapshot",
               errorMessage("store-table-invalid", `invalid workbook table: ${table.id}`),
@@ -1359,8 +1364,11 @@ export class StoreDataEngine {
     };
   }
 
-  private sync_table(table: WorkbookTable): boolean {
-    const range = normalizedRange(table.range);
+  /** Whether the engine took the table: it alone decides whether it fits the workbook. */
+  private sync_table(sheet: Sheet, table: WorkbookTable, is_new: boolean): boolean {
+    const { range } = table;
+    // The binding would cut a number past 32 bits.
+    if (!rangeInSheet(range, sheet) || !validateWorkbookTableName(table.name).ok) return false;
     const text_bytes =
       (table.id.length +
         table.name.length +
@@ -1385,6 +1393,7 @@ export class StoreDataEngine {
       table.columns.map((column) => column.id),
       table.columns.map((column) => column.name),
       this.by_peer,
+      is_new,
     );
   }
 
@@ -4350,24 +4359,11 @@ export class StoreDataEngine {
       case "addTable": {
         const sheet = this.sheets.find(patch.table.range.sheet);
         if (!sheet) return false;
-        const table_count = this.workbook.sheets.reduce(
-          (count, candidate) => count + (candidate.tables?.length ?? 0),
-          0,
-        );
-        if (
-          table_count >= DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS.maxTables ||
-          (this.workbook.namedRanges ?? []).some(
-            (range) => formulaNameKey(range.name) === formulaNameKey(patch.table.name),
-          )
-        ) {
-          return false;
-        }
-
-        const existing = this.workbook.sheets.flatMap((candidate) => candidate.tables ?? []);
-        if (!validWorkbookTable(patch.table, sheet, existing)) return false;
         const table = structuredClone(patch.table);
         dropInactiveTableFilters(table);
-        if (!this.sync_table(table)) return !this.by_peer && this.refuse(REFUSED_TABLE);
+        if (!this.sync_table(sheet, table, true)) {
+          return !this.by_peer && this.refuse(REFUSED_TABLE);
+        }
         if (this.by_peer) this.objects.readMergesAgain(sheet);
         sheet.tables = [...(sheet.tables ?? []), table];
         if (tableHidesRows(table)) this.view.filtersChanged(sheet.id);
@@ -4400,24 +4396,14 @@ export class StoreDataEngine {
               : (patch.patch.sortState ?? current.sortState),
         };
 
-        const existing = this.workbook.sheets.flatMap((candidate_sheet) =>
-          (candidate_sheet.tables ?? []).filter((table) => table.id !== current.id),
-        );
-        if (
-          (this.workbook.namedRanges ?? []).some(
-            (range) => formulaNameKey(range.name) === formulaNameKey(candidate.name),
-          )
-        ) {
-          return false;
-        }
-
-        if (!validWorkbookTable(candidate, sheet, existing)) return false;
         const next = structuredClone(candidate);
         if (next.style === undefined) delete next.style;
         if (next.autoFilter === undefined) delete next.autoFilter;
         if (next.sortState === undefined) delete next.sortState;
         dropInactiveTableFilters(next);
-        if (!this.sync_table(next)) return !this.by_peer && this.refuse(REFUSED_TABLE);
+        if (!this.sync_table(sheet, next, false)) {
+          return !this.by_peer && this.refuse(REFUSED_TABLE);
+        }
         if (this.by_peer) this.objects.readMergesAgain(sheet);
         const next_tables = [...tables];
         next_tables[index] = next;
@@ -5165,6 +5151,23 @@ export class StoreDataEngine {
       hiddenRows: new Set(),
     };
 
+    // A sheet that was built and taken away again leaves `#REF!` in formulas that wait for it.
+    const tables = this.workbook.sheets.flatMap((one) => one.tables ?? []);
+    const names = new Set(this.workbook.namedRanges?.map((one) => formulaNameKey(one.name)));
+    for (const table of sheet.tables ?? []) {
+      const { start, end } = table.range;
+      const cells = { r0: start.row, c0: start.col, r1: end.row, c1: end.col };
+      if (
+        tables.length >= DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS.maxTables ||
+        names.has(formulaNameKey(table.name)) ||
+        !tableFitsSnapshot(table, sheet, tables) ||
+        (!this.by_peer && merges.some((merge) => mergesOverlap(merge, cells)))
+      ) {
+        return false;
+      }
+      tables.push(table);
+    }
+
     // Charts may read sheets already present, so bounds are checked against every tab.
     if (snapshot.charts) {
       const charts: ChartDefinition[] = [];
@@ -5178,16 +5181,6 @@ export class StoreDataEngine {
 
       sheet.charts = charts;
       if (computesPivots(sheet)) this.pivot_sheets_dirty.add(sheet.id);
-    }
-
-    try {
-      assertWorkbookTables(
-        [...this.workbook.sheets, sheet],
-        DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS,
-        (this.workbook.namedRanges ?? []).map((range) => range.name),
-      );
-    } catch {
-      return false;
     }
 
     if (snapshot.pivots?.length) {
@@ -5270,8 +5263,9 @@ export class StoreDataEngine {
     if (!this.objects.load([sheet])) return false;
 
     this.sync_sheet_order();
-    for (const table of sheet.tables ?? []) {
-      if (!this.sync_table(table)) return false;
+    if (sheet.tables?.some((table) => !this.sync_table(sheet, table, true))) {
+      this.remove_sheet_snapshot(sheet.id);
+      return false;
     }
     if (sheet.tables?.length) this.objects.readMergesAgain(sheet);
 
@@ -5662,7 +5656,7 @@ export class StoreDataEngine {
         if (incomplete) skipped.push(incomplete);
         return true;
       },
-      (col, unread) => this.report_unread(meta, col, unread),
+      (col, unread) => this.loadProblems.columnLoaded(meta, col, unread),
     );
 
     this.loads.pageLoaded(sheet, columns, start, start + row_count, skipped);
@@ -5780,6 +5774,7 @@ export class StoreDataEngine {
       settings.prefixFormulaLikeText,
       columns,
       table.locales,
+      table.tags,
       table.codes,
       table.styleCodes,
       table.columnCodes,
@@ -5926,14 +5921,9 @@ export class StoreDataEngine {
     this.disposed = true;
   }
 
-  /** Tells the host once per column about texts that don't fit the column. */
-  private report_unread(sheet: Sheet, col: number, unread: UnreadTexts): void {
-    const problem = unread.problem(sheet.name, col);
-    const column = sheet.columns[col];
-    if (problem === undefined || column === undefined || this.reported_columns.has(column)) return;
-
-    this.reported_columns.add(column);
-    (this.storage_options.onDataProblem ?? warnDataProblem)(problem);
+  /** The problems of the data as it is loaded now. */
+  problems(): Problem[] {
+    return this.loadProblems.list(this.workbook.sheets, () => this.wasm.storedCells());
   }
 
   /**
@@ -5989,12 +5979,12 @@ export class StoreDataEngine {
         }
       }
 
-      const unread = new UnreadTexts(type);
+      const unread = new UnreadTexts(type, 0, row_count);
       host_texts.read((row, value) => {
         if (typeof value === "string") unread.note(value, row);
         write_columnar_value(kinds, numbers, texts, base + row, value);
       });
-      this.report_unread(meta, col, unread);
+      this.loadProblems.columnLoaded(meta, col, unread);
     }
 
     // Column-major, as the column block takes its text.

@@ -4,11 +4,13 @@
 
 pub mod a1_notation;
 mod area;
+pub mod calendar;
 mod cell_error;
 mod cell_kind;
 mod excel_decimal;
 mod json;
 mod lines;
+mod name_key;
 pub mod number_conversion;
 mod number_key;
 mod sheet_name_key;
@@ -19,6 +21,8 @@ mod text_order;
 mod a1_notation_tests;
 #[cfg(test)]
 mod area_tests;
+#[cfg(test)]
+mod calendar_tests;
 #[cfg(test)]
 mod excel_decimal_tests;
 #[cfg(test)]
@@ -42,6 +46,7 @@ pub use json::JsonReader;
 pub use json::NextKey;
 pub use lines::Axis;
 pub use lines::Lines;
+pub use name_key::name_key;
 pub use number_key::NumberKey;
 pub use sheet_name_key::sheet_name_key;
 pub use shift::Carried;

@@ -1,7 +1,8 @@
 import { afterEach, beforeAll, beforeEach, expect, it } from "bun:test";
 
 import { type ExternalLinkResolver, externalLinksAddon } from "../src/external-links.js";
-import { createGrid, initSheetwrite } from "../src/grid.js";
+import { buildGrid } from "../src/grid-start.js";
+import { initSheetwrite } from "../src/grid.js";
 import { loadPanels } from "../src/panels/panel-loader.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { ExternalLink, Grid, Workbook } from "../src/types.js";
@@ -55,7 +56,7 @@ async function setup(external_links?: ExternalLink[], resolve?: ExternalLinkReso
   const host = document.createElement("div");
   Object.defineProperties(host, { clientWidth: { value: 1400 }, clientHeight: { value: 500 } });
   document.body.appendChild(host);
-  const grid = createGrid(host, {
+  const grid = buildGrid(host, {
     workbook,
     readOnly: false,
     config: { ribbon: true },

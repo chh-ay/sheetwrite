@@ -1,7 +1,8 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
 import { expectSame } from "../../../test/expect-same.js";
-import { createGrid, initSheetwrite } from "../src/grid.js";
+import { buildGrid } from "../src/grid-start.js";
+import { initSheetwrite } from "../src/grid.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { DocumentOp, Grid } from "../src/types.js";
 import {
@@ -28,7 +29,7 @@ afterEach(() => {
 });
 
 function make_grid(row_count = 10, host = mountHost()): Grid {
-  return createGrid(host, {
+  return buildGrid(host, {
     workbook: makeWorkbook(row_count),
     data: makeColumnarData(row_count),
     config: { toolbar: false, find: false, contextMenu: false },
@@ -186,6 +187,29 @@ describe("StyleActions merge policy", () => {
       grid.actions.undo();
       expect(merges(grid)).toEqual([]);
       expect(grid.store.getCell(b6).resolved).toBe("m2");
+      grid.destroy();
+    });
+
+    it("asks nothing on a table, where the merge is refused", async () => {
+      const { host, grid } = two_values();
+      const table = {
+        id: "t",
+        name: "Sales",
+        range: { sheet: "s1", start: { row: 4, col: 0 }, end: { row: 6, col: 0 } },
+        headerRow: true,
+        totalsRow: false,
+        columns: [{ id: "a", name: "Item" }],
+      };
+      const { status } = grid.applyTransaction({ patches: [{ op: "addTable", table }] });
+      expect(status).toBe("applied");
+
+      grid.actions.merge({ ask: true });
+      await Promise.resolve();
+
+      expect(host.querySelector(".sheetwrite-dialog")).toBeNull();
+      expect(merges(grid)).toEqual([]);
+      expect(grid.store.getCell(b6).resolved).toBe("m2");
+      expect(host.textContent).toContain("Cells in a table can't be merged.");
       grid.destroy();
     });
 

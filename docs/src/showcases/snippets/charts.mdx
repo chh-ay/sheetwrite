@@ -4,7 +4,6 @@ import {
   type ChartDefinition,
   createGrid,
   fromXlsxWorkbook,
-  initSheetwrite,
   toXlsxWorkbook,
   type Workbook,
 } from "@sheetwrite/core";
@@ -14,13 +13,12 @@ import { xlsxAddon } from "@sheetwrite/xlsx";
 // A "sales" sheet: months in A2:A7, North, South and West in B:D, the margin in E
 declare const workbook: Workbook;
 
-// Charts draw through @sheetwrite/charts; .xlsx files read and write through @sheetwrite/xlsx
-await initSheetwrite({ addons: [chartsAddon(), xlsxAddon()] });
 // The grid fills its host, so the host needs a height
 const host = document.querySelector<HTMLElement>("#grid");
 if (host === null) throw new Error("Missing #grid host");
 host.style.height = "480px";
-const grid = createGrid(host, { workbook });
+// Charts draw through @sheetwrite/charts; .xlsx files read and write through @sheetwrite/xlsx
+const grid = await createGrid(host, { workbook, engine: { addons: [chartsAddon(), xlsxAddon()] } });
 
 const column = (col: number) => ({
   sheet: "sales",

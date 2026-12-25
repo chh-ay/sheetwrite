@@ -188,7 +188,7 @@ fn send(store: &mut CellStore, kept: &[KeptCells]) {
             });
         }
     }
-    store.make_changes(&changes).unwrap();
+    store.make_confirmed(&changes).unwrap();
 }
 
 /// My edit, someone else's rows, and my undo must leave what their edits alone
@@ -202,12 +202,12 @@ fn an_undo_after_someone_elses_rows_leaves_only_their_edits() {
         let (mut mine, mut theirs) = (new_store(), new_store());
         for _ in 0..3 {
             let start = random_change(&mut random);
-            mine.make_changes(std::slice::from_ref(&start)).unwrap();
-            theirs.make_changes(&[start]).unwrap();
+            mine.make_confirmed(std::slice::from_ref(&start)).unwrap();
+            theirs.make_confirmed(&[start]).unwrap();
         }
 
         let my_edit = random_change(&mut random);
-        let undo = mine.make_changes(&[my_edit]).unwrap().undo;
+        let undo = mine.make_confirmed(&[my_edit]).unwrap().undo;
         let mut kept = KeptCells::of_undo(undo).unwrap();
 
         for _ in 0..random.below(4) {

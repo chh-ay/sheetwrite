@@ -30,7 +30,7 @@ impl Document {
     /// For tests that change objects only. `None` when the change was made.
     pub(crate) fn refusal_of(&mut self, list: Vec<ObjectChange>) -> Option<ObjectRefusal> {
         let changes = ObjectChanges::new(list).unwrap();
-        match self.change(changes.into()).err()? {
+        match self.change_as_this_person(changes.into()).err()? {
             DocumentRefusal::Object(refusal) => Some(refusal),
             refusal @ (DocumentRefusal::Tab(_) | DocumentRefusal::NoSuchSheet(_)) => {
                 panic!("only objects change here: {refusal:?}")
@@ -145,7 +145,7 @@ fn refused<T>(refusal: ObjectRefusal) -> Result<T, DocumentRefusal> {
 
 fn with(list: Vec<ObjectChange>) -> Document {
     let mut document = Document::with_sheets(&["s1", "s2"]);
-    document.change(changes(list)).unwrap();
+    document.change_as_this_person(changes(list)).unwrap();
     document
 }
 
@@ -193,14 +193,14 @@ fn a_change_can_be_undone_and_made_again() {
         ObjectChange::Remove(key(&sheet, ObjectType::Note, "old")),
         put_on(&sheet, note("new", cell(1, 1))),
     ]);
-    let undo = document.change(replace).unwrap();
+    let undo = document.change_as_this_person(replace).unwrap();
     let expected = [note("new", cell(1, 1)), note("other", cell(2, 1))];
     assert_eq!(listed(&document, &sheet, ObjectType::Note), expected);
 
-    let redo = document.change(undo).unwrap();
+    let redo = document.change_as_this_person(undo).unwrap();
     assert_eq!(all(&document), before);
 
-    document.change(redo).unwrap();
+    document.change_as_this_person(redo).unwrap();
     assert_eq!(listed(&document, &sheet, ObjectType::Note), expected);
 }
 
@@ -216,7 +216,7 @@ fn a_cell_has_one_note() {
     let second = changes(vec![put_on(&sheet, note("n3", cell(1, 1)))]);
     let in_the_way = key(&sheet, ObjectType::Note, "n1");
     assert_eq!(
-        document.change(second),
+        document.change_as_this_person(second),
         refused(ObjectRefusal::CellHasNote(in_the_way))
     );
     assert_eq!(all(&document), before);
@@ -225,7 +225,7 @@ fn a_cell_has_one_note() {
         put_on(&sheet, note("n1", cell(2, 1))),
         put_on(&sheet, note("n2", cell(1, 1))),
     ]);
-    assert!(document.change(swapped).is_ok());
+    assert!(document.change_as_this_person(swapped).is_ok());
 }
 
 #[test]
@@ -234,15 +234,16 @@ fn a_merge_may_not_overlap_another_but_may_replace_itself() {
     let mut document = with(vec![put_on(&sheet, merge("m1", area((0, 0), (1, 1))))]);
 
     let overlapping = merge("m2", area((1, 1), (2, 2)));
-    let refusal = document.change(changes(vec![put_on(&sheet, overlapping.clone())]));
+    let refusal =
+        document.change_as_this_person(changes(vec![put_on(&sheet, overlapping.clone())]));
     let first = key(&sheet, ObjectType::Merge, "m1");
     assert_eq!(refusal, refused(ObjectRefusal::OverlapsMerge(first)));
 
     let elsewhere = vec![put_on(&on_sheet("s2"), overlapping)];
-    assert!(document.change(changes(elsewhere)).is_ok());
+    assert!(document.change_as_this_person(changes(elsewhere)).is_ok());
 
     let grown = vec![put_on(&sheet, merge("m1", area((0, 0), (5, 5))))];
-    assert!(document.change(changes(grown)).is_ok());
+    assert!(document.change_as_this_person(changes(grown)).is_ok());
 }
 
 #[test]
@@ -254,7 +255,9 @@ fn the_order_of_changes_made_together_never_matters() {
 
     for _ in 0..2 {
         let mut document = with(vec![put_on(&sheet, merge("m1", area((0, 0), (1, 1))))]);
-        document.change(changes(in_order.clone())).unwrap();
+        document
+            .change_as_this_person(changes(in_order.clone()))
+            .unwrap();
         let merges = listed(&document, &sheet, ObjectType::Merge);
         assert_eq!(merges, std::slice::from_ref(&second));
 
@@ -271,12 +274,15 @@ fn a_change_says_when_it_does_nothing() {
     let mut document = with(vec![put_on(&sheet, note("n1", cell(1, 1)))]);
 
     let same = changes(vec![put_on(&sheet, note("n1", cell(1, 1)))]);
-    assert_eq!(document.change(same), Ok(DocumentChanges::default()));
+    assert_eq!(
+        document.change_as_this_person(same),
+        Ok(DocumentChanges::default())
+    );
 
     let missing = key(&sheet, ObjectType::Link, "n1");
     let removed = changes(vec![ObjectChange::Remove(missing.clone())]);
     assert_eq!(
-        document.change(removed),
+        document.change_as_this_person(removed),
         refused(ObjectRefusal::NotFound(missing))
     );
 }
@@ -287,15 +293,17 @@ fn an_undo_that_a_newer_change_is_in_the_way_of_is_refused() {
     let mut document = with(vec![put_on(&sheet, merge("m1", area((0, 0), (1, 1))))]);
 
     let removed = ObjectChange::Remove(key(&sheet, ObjectType::Merge, "m1"));
-    let undo = document.change(changes(vec![removed])).unwrap();
+    let undo = document
+        .change_as_this_person(changes(vec![removed]))
+        .unwrap();
     let newer = merge("m2", area((1, 1), (2, 2)));
     document
-        .change(changes(vec![put_on(&sheet, newer.clone())]))
+        .change_as_this_person(changes(vec![put_on(&sheet, newer.clone())]))
         .unwrap();
 
     let in_the_way = key(&sheet, ObjectType::Merge, "m2");
     assert_eq!(
-        document.change(undo),
+        document.change_as_this_person(undo),
         refused(ObjectRefusal::OverlapsMerge(in_the_way))
     );
     assert_eq!(listed(&document, &sheet, ObjectType::Merge), [newer]);
@@ -319,7 +327,7 @@ fn an_undo_of_a_move_happens_whole_or_not_at_all() {
     // After the rows are back, this one is where the first one was.
     let newer = merge("m2", area((1, 0), (2, 1)));
     document
-        .change(changes(vec![put_on(&sheet, newer)]))
+        .change_as_this_person(changes(vec![put_on(&sheet, newer)]))
         .unwrap();
     let before_undo = all(&document);
 
@@ -355,7 +363,7 @@ fn merges_put_together_are_refused_exactly_when_two_of_them_overlap() {
         let numbered = areas.iter().enumerate();
         let put = numbered.map(|(number, at)| put_on(&sheet, merge(&format!("m{number}"), *at)));
         let refusal = Document::with_sheets(&["s1", "s2"])
-            .change(changes(put.collect()))
+            .change_as_this_person(changes(put.collect()))
             .err();
         assert_eq!(refusal.is_some(), overlaps, "round {round}: {areas:?}");
         refused_count += u32::from(overlaps);
@@ -394,7 +402,7 @@ fn a_single_merge_is_refused_exactly_when_it_overlaps_another() {
             }
             1 if document.objects().object(&at).is_some() => {
                 document
-                    .change(changes(vec![ObjectChange::Remove(at)]))
+                    .change_as_this_person(changes(vec![ObjectChange::Remove(at)]))
                     .unwrap();
             }
             _ => {
@@ -404,7 +412,11 @@ fn a_single_merge_is_refused_exactly_when_it_overlaps_another() {
                 let overlaps = others.iter().any(|other| place.intersects(*other));
 
                 let put = changes(vec![put_on(&sheet, merge(&name, place))]);
-                assert_eq!(document.change(put).is_err(), overlaps, "round {round}");
+                assert_eq!(
+                    document.change_as_this_person(put).is_err(),
+                    overlaps,
+                    "round {round}"
+                );
                 refused_count += u32::from(overlaps);
             }
         }
@@ -624,7 +636,7 @@ fn shifting_in_place_equals_recording_every_change() {
             let scope = ObjectScope::Sheet(random.sheet_id());
             let put = put_on(&scope, random.object());
             // One that overlaps an earlier one is refused and left out.
-            object_count += usize::from(document.change(changes(vec![put])).is_ok());
+            object_count += usize::from(document.change_as_this_person(changes(vec![put])).is_ok());
         }
 
         let moved = MovedCells::on_sheet(&sheet, random.shift());
@@ -675,7 +687,7 @@ fn undoing_a_move_restores_every_object() {
             // One that overlaps an earlier one is refused and left out.
             overlap_count += u32::from(
                 document
-                    .change(changes(vec![put_on(&scope, object)]))
+                    .change_as_this_person(changes(vec![put_on(&scope, object)]))
                     .is_err(),
             );
         }
@@ -693,7 +705,7 @@ fn undoing_a_move_restores_every_object() {
         };
         let put_pivot = put_on(&ObjectScope::Workbook, pivot("p", &cells, &start_cell));
         document
-            .change(changes(vec![put_query, put_pivot]))
+            .change_as_this_person(changes(vec![put_query, put_pivot]))
             .unwrap();
 
         let before = all(&document);

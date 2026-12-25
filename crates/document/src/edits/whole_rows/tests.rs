@@ -227,7 +227,7 @@ fn a_cut_that_the_document_refuses_has_a_reason_in_words() {
             object: DocumentObject::ProtectedRange(model.protected[0].clone()),
         };
         document
-            .change(ObjectChanges::new(vec![put]).unwrap().into())
+            .change_as_this_person(ObjectChanges::new(vec![put]).unwrap().into())
             .unwrap();
         let moved = MovedCells::cut(&sheet_id, &sheet_id, cut);
         let outcome = document.move_cells(&moved, ObjectChanges::default(), &A1Text);

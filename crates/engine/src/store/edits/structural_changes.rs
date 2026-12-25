@@ -191,10 +191,14 @@ impl CellStore {
         changes: &DocumentChanges,
         made_by: MadeBy,
     ) -> Result<Vec<Change>, ChangeRefusal> {
+        if !changes.tabs.is_empty() {
+            return Err(ChangeRefusal::NotMadeHere);
+        }
+
         let undo = self
-            .change_document_objects(only_objects(changes)?.clone(), made_by)
+            .change_document(changes.clone(), made_by)
             .map_err(ChangeRefusal::Document)?;
-        Ok(vec![Change::Document(undo.into())])
+        Ok(vec![Change::Document(undo)])
     }
 
     fn make_line_shift(
@@ -415,8 +419,6 @@ fn scattered_formulas(cells: &[CellBefore]) -> Result<ScatteredCells, BlockError
     ScatteredCells::new(places, block.finish()).ok_or(BlockError::TooLarge)
 }
 
-#[cfg(test)]
-mod arrival_tests;
 #[cfg(test)]
 mod carried_tests;
 #[cfg(test)]

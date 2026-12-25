@@ -3,13 +3,16 @@ use std::borrow::Cow;
 use sheetwrite_base::{Area, CellError, CellPos, Col, Row};
 
 use crate::cell_block::{BlockSize, CellBlock};
-use crate::change::{Change, ChangeRefusal};
+use crate::change::ChangeRefusal;
+use crate::edits::allowed_change::AllowedChange;
 use crate::edits::apply::Permissions;
 use crate::edits::cell_input::CellInput;
 use crate::formula::{Formula, FormulaReferences};
 use crate::ids::{ObjectId, SheetId};
 use crate::protected_range::ProtectedRange;
 use crate::sheet_area::SheetArea;
+use crate::style::Style;
+use crate::style_runs::StyleRuns;
 use crate::validation_rule::ValidationRule;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,6 +54,24 @@ pub enum LockState {
 pub struct TriedCell<'v> {
     pub at: CellPos,
     pub value: CellInput<'v>,
+}
+
+/// Why nobody can type into cells.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NoTyping {
+    /// This workbook can't read typed texts.
+    NotHere,
+    /// The number locale of a column that nobody has passed: `1,5` is another number in each.
+    UnknownLocale(String),
+}
+
+/// Cells in which a typed text makes the same.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TypedCells {
+    pub area: Area,
+    pub input: CellInput<'static>,
+    /// The number of the format that shows it as typed. `None` keeps the cells' own.
+    pub style: Option<u32>,
 }
 
 /// The result of a formula in a validation rule.
@@ -164,6 +185,14 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// As [`Self::holds`], for blank cells.
     fn is_blank(&self, area: &SheetArea) -> bool;
 
+    /// What the text makes in the cells, which depends on the number format that each
+    /// shows.
+    fn typed_cells(&self, cells: &SheetArea, text: &str) -> Result<Vec<TypedCells>, NoTyping>;
+
+    /// The styles of the cells after a change of what they show, or without a style of
+    /// their own. `None` where cells can't get styles.
+    fn styles_after(&self, cells: &SheetArea, change: Option<&Style>) -> Option<StyleRuns>;
+
     /// The formula in cell `at` that says what `text` says in `written_at`.
     ///
     /// # Errors
@@ -183,7 +212,7 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// # Errors
     ///
     /// Why they can't be made.
-    fn check_changes(&self, changes: &[Change]) -> Result<(), ChangeRefusal>;
+    fn check_changes(&self, changes: Vec<AllowedChange>) -> Result<(), ChangeRefusal>;
 }
 
 /// A workbook while a list of edits is made. Nobody else sees any of it before
@@ -196,7 +225,7 @@ pub trait EditableWorkbook: EditedWorkbook + Sized {
     /// # Errors
     ///
     /// Why none of these was made. Those of earlier calls stay.
-    fn make(&mut self, changes: Vec<Change>) -> Result<(), ChangeRefusal>;
+    fn make(&mut self, changes: Vec<AllowedChange>) -> Result<(), ChangeRefusal>;
 
     /// Keeps all changes with one new revision, which it returns, and as one entry
     /// of the undo list if they go there.

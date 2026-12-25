@@ -166,12 +166,15 @@ async function start(): Promise<void> {
       : sheet_shape(row_count);
   await phases.wait("engine load", engine, engine_started);
 
-  const grid = phases.run("create grid", () =>
+  const create_started = performance.now();
+  const grid = await phases.wait(
+    "create grid",
     createGrid(host, {
       workbook: { activeSheet: SHEET, sheets: [sheet] },
       data,
       protectionResolver: () => "deny",
     }),
+    create_started,
   );
   if (rules === "after-mount") {
     phases.run("rules after mount", () => {
