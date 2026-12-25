@@ -219,8 +219,8 @@ fn damage_never_stops_the_reader() {
     };
     for (column, name) in [(1, "Region"), (2, "Note"), (9, "Sparse")] {
         let segments = &table.columns[column].segments;
-        let read_rows = |rows: &[u8]| read_ids(rows, segments, &mut budget()).map(|_ids| ());
-        let read_values = |values: &[u8]| read_dictionary(values, &mut budget()).map(|_values| ());
+        let read_rows = |rows: &[u8]| read_ids(rows, segments, &mut budget());
+        let read_values = |values: &[u8]| read_dictionary(values, &mut budget());
         let rows = file(&mut files, &format!(".{name}.0.idf")).clone();
         check_damage(&rows, read_rows);
         let values = file(&mut files, &format!(".{name}.dictionary")).clone();
@@ -233,14 +233,14 @@ fn damage_never_stops_the_reader() {
     }
 }
 
-fn check_damage(whole: &[u8], read: impl Fn(&[u8]) -> Result<()>) {
+fn check_damage<T>(whole: &[u8], read: impl Fn(&[u8]) -> Result<T>) {
     read(whole).unwrap();
     for at in (0..whole.len()).filter(|at| *at < 100 || at % 499 == 0) {
         assert!(read(&whole[..at]).is_err(), "cut at {at}");
         for change in [0x01, 0x80, 0xFF] {
             let mut damaged = whole.to_vec();
             damaged[at] ^= change;
-            let _other_values = read(&damaged);
+            _ = read(&damaged);
         }
     }
 }

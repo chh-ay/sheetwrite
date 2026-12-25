@@ -37,7 +37,8 @@ impl<'a> Fields<'a> {
     }
 
     /// A size, which the format stores as an `i64`.
+    #[expect(clippy::map_err_ignore, reason = "only a negative size fails")]
     pub(crate) fn size(&mut self) -> Result<usize> {
-        usize::try_from(self.i64()?).map_err(|_error| ZipFault::Size.into())
+        usize::try_from(self.i64()?).map_err(|_| ZipFault::Size.into())
     }
 }
