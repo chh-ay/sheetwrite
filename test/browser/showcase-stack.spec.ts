@@ -178,17 +178,22 @@ test("the framework pages keep their edges and numbers at every width @portabili
               const boxes = [...parts].map((part) => part.getBoundingClientRect());
               const left = Math.min(...boxes.map((box) => box.left));
               const right = Math.max(...boxes.map((box) => box.right));
-              const margins = [left, document.documentElement.clientWidth - right].map(Math.round);
+              // To the body's edge: beside it the page keeps room for a scroll bar.
+              const end = document.body.getBoundingClientRect().right - right;
               const title = document.querySelector("h1")?.getBoundingClientRect().left ?? 0;
               return {
-                isEven: margins[0] === margins[1] && Math.round(title) === margins[0],
+                margins: [left, end, title].map(Math.round).join(" "),
                 sideways: scroller.scrollWidth - scroller.clientWidth,
                 cutNumbers: window.__cutNumbers,
               };
             }),
           { message: `${path} at ${width} px` },
         )
-        .toEqual({ isEven: true, sideways: 0, cutNumbers: [] });
+        .toEqual({
+          margins: expect.stringMatching(/^(\d+) \1 \1$/),
+          sideways: 0,
+          cutNumbers: [],
+        });
     }
   }
 });
