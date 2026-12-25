@@ -1,9 +1,9 @@
 {
-  "reason": "The engine's own code is in two files: `primary` holds what recorded everyday work runs (319,390 B), `rest` everything else (323,001 B). First load (338,993 B) is what a page needs for its first values: the primary with its scripts, without `rest`. Of the 15.5 KB for cell formats (#2327), 0.8 KB stayed in `primary` by itself; the recorded job with a styled sheet then brought 18 KB there that read, check and paint styles. Each has the fixed headroom of 2,048 B that pull requests share. `pivot` and `objects` as before.",
+  "reason": "The engine's own code is in two files: `primary` holds what recorded everyday work runs (325,281 B), `rest` everything else (351,557 B). First load (344,916 B) is what a page needs for its first values: the primary with its scripts, without `rest`. With #2330 and the other merges since, `primary` grew by 6.3 KB and `rest` by 29 KB. Each has the fixed headroom of 2,048 B that pull requests share. `pivot` keeps its budget: it calls into two files, so it is a little larger than on develop.",
   "engine": {
-    "firstLoadBrotliBytes": 341041,
+    "firstLoadBrotliBytes": 346964,
     "modules": {
-      "primary": 321438,
+      "primary": 327329,
       "stats": 27472,
       "finance": 24291,
       "engineering": 17532,
@@ -19,11 +19,11 @@
       "dax": 55536,
       "forecast": 22219,
       "csv": 35450,
-      "objects": 119480,
+      "objects": 114111,
       "search": 12466,
       "xlsxExport": 67938,
       "xlsxImport": 98700,
-      "rest": 325049
+      "rest": 353605
     }
   }
 }
