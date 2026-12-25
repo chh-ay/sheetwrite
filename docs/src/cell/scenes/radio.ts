@@ -57,7 +57,7 @@ const scene: Scene = {
     const radio = stage.add("g");
     radio.add("path", {
       d: "M30 -62L48 -104",
-      stroke: INK,
+      stroke: paint(INK, "#c9b8ff"),
       "stroke-width": 5,
       "stroke-linecap": "round",
     });

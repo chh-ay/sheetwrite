@@ -239,10 +239,7 @@ function CollaborationShowcase() {
           }),
           proofTab({
             explain: (
-              <ShowcaseSection
-                id="database-failure-lab"
-                title="Failure lab and storage"
-              >
+              <ShowcaseSection id="database-failure-lab" title="Failure lab and storage">
                 <Island
                   component={DatabaseLab}
                   hydrate="open"

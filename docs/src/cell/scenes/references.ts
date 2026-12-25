@@ -69,7 +69,7 @@ const scene: Scene = {
     stage.add("path", {
       d: "M212 150V190M199 176Q201 192 212 192T225 176M205 158H219",
       fill: "none",
-      stroke: INK,
+      stroke: paint(INK, "#cfe6ff"),
       "stroke-width": 4,
       "stroke-linecap": "round",
     });

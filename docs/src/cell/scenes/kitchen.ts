@@ -80,7 +80,7 @@ const scene: Scene = {
     const guest = new Creature(stage, 172);
     stage.add("path", {
       d: "M8 128H88M48 130V166M28 166H68",
-      stroke: INK,
+      stroke: paint(INK, "#9a7aa8"),
       "stroke-width": 7,
       "stroke-linecap": "round",
     });

@@ -35,7 +35,7 @@ const scene: Scene = {
     const people = TALL.map((_, index) => new Creature(stage, 121 + index));
     stage.add("path", {
       d: "M304 128L280 190M304 128L328 190M304 128V188",
-      stroke: INK,
+      stroke: paint(INK, "#8fa6d6"),
       "stroke-width": 5,
       "stroke-linecap": "round",
     });

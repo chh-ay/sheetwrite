@@ -8,7 +8,7 @@ const EACH = 2.2;
 const FLOOR = 160;
 const MIRRORS = [
   { x: -8, code: "0%", shows: "50%", skin: "#ff8fa8", width: 72, height: 66 },
-  { x: 117, code: "$0.00", shows: "$0.50", skin: "#ffc93c", width: 92, height: 58 },
+  { x: 117, code: "$0.00", shows: "$0.50", skin: "#ffc93c", width: 92, height: 66 },
   { x: 243, code: "# ?/?", shows: "1/2", skin: "#8fe36a", width: 60, height: 80 },
   { x: 368, code: "h:mm", shows: "12:00", skin: "#b99bff", width: 88, height: 62 },
 ] as const;

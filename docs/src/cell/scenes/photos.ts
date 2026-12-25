@@ -57,11 +57,16 @@ function plant(stage: Shape): (size: number) => void {
 const scene: Scene = {
   ...CARD,
   margin: MARGIN,
-  still: 5.9,
+  still: 6.9,
   build(stage) {
     band(stage, paint("#cfe3ff", "#1b1d42"));
     band(stage, paint("#5b78c9", "#0a0b20"), FLOOR, 40);
-    stage.add("path", { d: "M-70 14Q90 34 250 8", fill: "none", stroke: INK, "stroke-width": 4 });
+    stage.add("path", {
+      d: "M-70 14Q90 34 250 8",
+      fill: "none",
+      stroke: paint(INK, "#aab4e6"),
+      "stroke-width": 4,
+    });
     const photos = PLACES.map((x, index) => {
       const all = stage.add("g");
       all.add("rect", {

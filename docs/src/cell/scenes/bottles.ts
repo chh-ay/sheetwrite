@@ -71,7 +71,7 @@ const scene: Scene = {
     });
     stage.add("path", {
       d: "M-54 74H18M-48 74V138M12 74V138",
-      stroke: INK,
+      stroke: paint(INK, "#8b93c4"),
       "stroke-width": 9,
       "stroke-linecap": "round",
     });
