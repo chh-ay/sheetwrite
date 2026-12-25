@@ -71,7 +71,6 @@ impl MovedCells<'_> {
     pub(crate) fn follow_table(&self, scope: &ObjectScope, table: TableCells) -> AfterEdit {
         let after = match self.effect_in(scope) {
             None => None,
-            Some(EffectOnSheet::PastedOver(cut)) => under_a_paste(cut, table),
             Some(EffectOnSheet::CutAway(cut)) => cut
                 .source()
                 .covers(table.area)
@@ -81,7 +80,9 @@ impl MovedCells<'_> {
             Some(EffectOnSheet::Shift(Shift::Cut(cut))) if cut.source().covers(table.area) => cut
                 .moved_part(table.area)
                 .map(|area| on_own_sheet(TableCells { area, ..table })),
-            Some(EffectOnSheet::Shift(Shift::Cut(cut))) => under_a_paste(cut, table),
+            Some(EffectOnSheet::PastedOver(cut) | EffectOnSheet::Shift(Shift::Cut(cut))) => {
+                under_a_paste(cut, table)
+            }
             Some(EffectOnSheet::Shift(Shift::Lines(shift))) => {
                 let after = self.after_lines(shift, table);
                 let gives_way = match self.made_by {
