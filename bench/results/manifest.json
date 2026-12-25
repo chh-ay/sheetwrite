@@ -13,8 +13,6 @@
     "reader": "bench/src/formula-artifact.ts",
     "names": "pairedGateReport"
   },
-  "formula-regression-raw.json": "bench/test/matched-formula-evidence.test.ts",
-  "formula-regression-results.json": "bench/test/matched-formula-evidence.test.ts",
   "formula-primary-results.json": "scripts/docs-performance.ts",
   "formula-results.json": "scripts/docs-performance.ts",
   "interaction-results.json": "docs/src/showcases/scenarios/scale.ts",
@@ -47,7 +45,6 @@
   "render-results.json": "bench/package.json",
   "render-results.md": "bench/README.md",
   "render-scale.json": "scripts/docs-performance.ts",
-  "resource-results.json": "bench/test/resource-protocol.test.ts",
   "version-comparison/": "docs/src/lib/version-bars.ts",
   "xlsx-results.json": "scripts/docs-performance.ts"
 }

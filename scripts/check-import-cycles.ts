@@ -561,7 +561,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "QueryCapability",
       "ResolvedCell",
       "Store",
-      "ResourceOwnerBytes",
+      "TransientResourcePeak",
       "PaintedWindow",
       "VisibleWindowView",
       "WindowNumbers",

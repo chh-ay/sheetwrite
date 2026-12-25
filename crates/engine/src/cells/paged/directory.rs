@@ -2,7 +2,6 @@
 //! paged storage's three directories uses.
 
 use super::NONE;
-use crate::memory::MemoryOwnerStats;
 use crate::transfer::Writer;
 use crate::transfer::{Reader, TransferResult};
 
@@ -100,16 +99,6 @@ impl Directory {
             self.columns[column][leaf_index] = NONE;
             self.free_leaves.push(leaf as u32);
         }
-    }
-
-    pub(super) fn add_memory_stats(&self, owner: &mut MemoryOwnerStats) {
-        owner.add_vec::<Vec<u32>>(self.columns.len(), self.columns.capacity());
-        for leaves in &self.columns {
-            owner.add_vec::<u32>(leaves.len(), leaves.capacity());
-        }
-        owner.add_vec::<u32>(self.leaves.len(), self.leaves.capacity());
-        owner.add_vec::<u32>(self.leaf_ids.len(), self.leaf_ids.capacity());
-        owner.add_vec::<u32>(self.free_leaves.len(), self.free_leaves.capacity());
     }
 
     /// Writes the directory in the order [`Directory::read_transfer`] reads it.

@@ -43,14 +43,10 @@ function repo_path(path: string): boolean {
   return usable_text(path) && !path.startsWith("/") && !path.includes("..") && !path.includes("\\");
 }
 
-/**
- * Shape and consistency problems of the inventory. `protocolVersion` is the
- * current store-memory protocol; a record verified under another one is stale.
- */
+/** Shape and consistency problems of the inventory. */
 export function collectCompatibilityIssues(
   records: readonly CompatibilityRecord[],
   fixtures: readonly CompatibilityFixture[],
-  protocolVersion: number,
 ): string[] {
   const issues: string[] = [];
   if (records.length === 0) issues.push("compatibility inventory is empty");
@@ -145,9 +141,6 @@ export function collectCompatibilityIssues(
     }
     if (record.resultMode === "warning" && !record.warningCode) {
       issues.push(`warning compatibility result has no warning code: ${record.id}`);
-    }
-    if (record.lastVerifiedProtocolVersion !== protocolVersion) {
-      issues.push(`stale compatibility protocol version: ${record.id}`);
     }
   }
 
