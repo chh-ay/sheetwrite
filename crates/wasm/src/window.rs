@@ -146,3 +146,43 @@ impl WindowView {
         self.0.take_conditional_values()
     }
 }
+
+/// TRIAL for move 10, never merged.
+#[wasm_bindgen]
+#[derive(Debug, Default)]
+pub struct ViewMemory(sheetwrite_engine::ViewMemory);
+
+#[wasm_bindgen]
+impl ViewMemory {
+    #[wasm_bindgen(constructor)]
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    #[wasm_bindgen(js_name = setFormats)]
+    pub fn set_formats(
+        &mut self,
+        locales: Vec<String>,
+        tags: Vec<String>,
+        codes: Vec<String>,
+        style_codes: Vec<u32>,
+        column_codes: Vec<u32>,
+        column_tags: Vec<u32>,
+    ) -> bool {
+        self.0.set_formats(
+            &locales,
+            &tags,
+            codes,
+            [style_codes, column_codes, column_tags],
+        )
+    }
+}
+
+#[wasm_bindgen]
+impl CellStore {
+    #[wasm_bindgen(js_name = viewTrial)]
+    pub fn view_trial(&self, sheet: u32, parts: &[u32], memory: &mut ViewMemory) -> Vec<u8> {
+        self.0.view_trial(sheet, parts, &mut memory.0)
+    }
+}

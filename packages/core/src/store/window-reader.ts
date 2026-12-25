@@ -58,6 +58,7 @@ import {
   CONDITIONAL_RULES_UPDATED,
   CONDITIONAL_HAS_SCALES,
 } from "./wire-tags.js";
+import { decodeView, trial, TrialReader } from "./view-trial.js";
 
 const EMPTY_CONDITIONAL_VALUES = new Float64Array(0);
 const EMPTY_PIN_COLUMNS = new Uint32Array(0);
@@ -258,6 +259,59 @@ export type InstrumentedVisibleWindowView = VisibleWindowView &
 
 /** Owns packed-window decoding, caches, and reusable viewport scratch. */
 export class StoreWindowReader {
+  private readonly trial_reader = new TrialReader();
+
+  /** The same steps as at the end of `read_pinned`. */
+  private trial_window(
+    sheet: SheetId,
+    rows: { start: number; end: number },
+    cols: readonly number[],
+    seen: ReturnType<typeof decodeView>,
+    has_cond_rules: boolean,
+  ): InstrumentedVisibleWindowView {
+    const { styleIds: style_ids, styleDict: style_dict } = seen;
+    const { columns } = this.sheets.sheetMeta(sheet);
+    const shown_columns = cols.map((col) => columns[col]);
+    const area = { rows, cols, order: undefined, cellCount: style_ids.length };
+    const linked = this.linked_plain_cells(area, style_ids, style_dict, sheet);
+    const window_styles = new WindowStyles(this.styles, style_ids, style_dict, shown_columns);
+    for (const cell of linked) window_styles.change(cell, "link", LINK_STYLE);
+    this.add_pivot_formats(area, window_styles, sheet);
+    if (has_cond_rules) this.load_missing_code();
+    const drawn =
+      has_cond_rules && seen.condMatches.length > 0
+        ? this.add_rule_styles(
+            sheet,
+            seen as unknown as DecodedPackedWindow,
+            seen.conditionalValues,
+            window_styles,
+          )
+        : [];
+    const looks: ConditionalLook[] = window_styles.painted();
+    const style_numbers = [...window_styles.numbers];
+    for (const { cell, look } of drawn) {
+      const place = style_ids[cell]!;
+      style_ids[cell] = looks.push({ ...looks[place]!, ...look }) - 1;
+      style_numbers.push(style_numbers[place]!);
+    }
+
+    return {
+      sheet,
+      rows: { start: rows.start, end: rows.end },
+      cols,
+      values: seen.values,
+      styleIds: style_ids,
+      styles: looks,
+      styleNumbers: style_numbers,
+      valueKinds: seen.kinds,
+      numberValues: seen.numbers,
+      stringLocalIds: seen.localIds,
+      localStrings: seen.localStrings,
+      trialNumbers: seen.shown,
+      ffiOutputBytes: seen.byteLength,
+    } as unknown as InstrumentedVisibleWindowView;
+  }
+
   private readonly cols_u32_cache = new WeakMap<ReadonlyArray<number>, Uint32Array>();
   private values_scratch: CellScalar[] = [];
   private readonly string_cache = new Map<number, string>();
@@ -512,6 +566,15 @@ export class StoreWindowReader {
         ffi_largest_transfer_bytes,
         this.conditional_rule_largest_input_bytes,
       );
+    }
+
+    if (trial.on && !is_paged && !data_rows) {
+      const { columns: all } = this.sheets.sheetMeta(sheet);
+      const memory = this.trial_reader.memory(this.styles, all);
+      const seen = this.trial_reader.read({ rows, columns: cols }, (parts) =>
+        this.wasm.viewTrial(handle, parts, memory),
+      );
+      return this.trial_window(sheet, rows, cols, seen, has_cond_rules);
     }
 
     let view: WindowView;

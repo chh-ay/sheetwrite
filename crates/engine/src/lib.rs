@@ -146,6 +146,7 @@ pub use transfer::TransferSource;
 pub use types::AbsCellKey;
 pub use types::CellKey;
 pub use types::Value;
+pub use window::view_trial::ViewMemory;
 pub use window::WindowView;
 pub use workbook::Workbook;
 

@@ -21,6 +21,7 @@ import type { OverlayPainter } from "./overlay-painter.js";
 import { scheduleFrame } from "./scope.js";
 import { withHiddenStarts } from "./shown-merges.js";
 import { storeEngine } from "./store/engine-registry.js";
+import { trial } from "./store/view-trial.js";
 import { KIND_ERROR, KIND_STRING, NO_STRING } from "./store/wire-tags.js";
 import type { CellScalar, Column } from "./types/cell.js";
 import type { SheetId } from "./types/coordinates.js";
@@ -645,11 +646,14 @@ export class ReadWindowController {
         this.cached_pane_views = [];
         // Store windows borrow a reusable value scratch array. Unrelated reads
         // must not overwrite a window retained across display-neutral edits.
+        const started = performance.now();
         this.last_paint_view = this.previewed(
           this.retain_main_view(
             this.options.store.getVisibleWindow(active_sheet, rows, this.windowed_column_indices),
           ),
         );
+        trial.spent += performance.now() - started;
+        trial.reads += 1;
       }
 
       if (columns_changed && !refresh_data && this.last_paint_view) {
@@ -768,6 +772,14 @@ export class ReadWindowController {
     const lead_checks = has_lead_rows ? this.options.rowChecks(lead_rows) : undefined;
     const body_checks = this.options.rowChecks(body_rows);
 
+    if (trial.on && refresh_data) {
+      trial.panes = [
+        ...(has_lead_rows && has_lead_columns ? [{ rows: lead_rows, columns: lead_columns }] : []),
+        ...(has_lead_rows ? [{ rows: lead_rows, columns: body_columns }] : []),
+        ...(has_lead_columns ? [{ rows: body_rows, columns: lead_columns }] : []),
+        { rows: body_rows, columns: body_columns },
+      ];
+    }
     const pane_view = (
       rows: { start: number; end: number },
       columns: readonly number[],
@@ -775,12 +787,15 @@ export class ReadWindowController {
       const slot = panes.length;
       let view = this.cached_pane_views[slot];
       if (refresh_data || !view) {
+        const started = performance.now();
         view = this.previewed(
           this.retain_pane_view(
             this.options.store.getVisibleWindow(active_sheet, rows, columns),
             slot,
           ),
         );
+        trial.spent += performance.now() - started;
+        trial.reads += 1;
         this.cached_pane_views[slot] = view;
       } else if (columns_changed) {
         view = this.numbered(view);

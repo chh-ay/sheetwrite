@@ -13,6 +13,7 @@ import {
   type ShownNumber,
 } from "./number-texts.js";
 import { PLAIN_LOOK } from "./plain-look.js";
+import type { TrialNumbers } from "./store/view-trial.js";
 import type { Column } from "./types/cell.js";
 import type { PaintedWindow, VisibleWindowView, WindowNumbers } from "./types/store.js";
 
@@ -50,10 +51,11 @@ export function withNumberTexts(
   zoom: number,
   font_px: number,
 ): PaintedWindow {
-  limitNumberTexts();
+  const given = (view as { trialNumbers?: TrialNumbers }).trialNumbers;
+  if (given === undefined) limitNumberTexts();
   const { values, styleIds: style_ids, styles, cols } = view;
-  const texts = new Array<string | undefined>(values.length);
-  const colors = new Uint8Array(values.length);
+  const texts = given?.texts ?? new Array<string | undefined>(values.length);
+  const colors = given?.colors ?? new Uint8Array(values.length);
   const numbers: WindowNumbers = { texts, colors, narrow: new Map() };
 
   const formats = new Map<number, NumberFormatTexts>();
@@ -89,6 +91,15 @@ export function withNumberTexts(
     colors[cell.offset] = shown.color;
     if (cell.format.code === "" && may_overflow(cell.offset, shown.text)) tight.push(cell);
   };
+
+  if (given !== undefined) {
+    for (const offset of given.general) {
+      if (!may_overflow(offset, texts[offset] ?? "")) continue;
+      tight.push({ offset, value: values[offset] as number, format: format_at(offset) });
+    }
+    add_narrow_texts(tight, numbers);
+    return { ...view, numbers };
+  }
 
   for (let offset = 0; offset < values.length; offset++) {
     const value = values[offset];

@@ -24,6 +24,7 @@ use crate::types::{
 };
 
 mod conditional;
+pub(crate) mod view_trial;
 
 use conditional::{
     cond_matches_for_window, visit_rule_values, CondWindow, RangeStats, Shown, WindowRows,
@@ -647,16 +648,24 @@ impl CellStore {
         columns: &[u32],
     ) -> WindowView {
         let handle = SheetHandle::from_raw(sheet);
-        let Some(data) = self.sheets.get(handle.index()) else {
-            return WindowView::empty(self.strings.epoch);
-        };
+        match self.read_window(handle, (row_start, row_end), columns) {
+            Some((cells, cond)) => WindowView::new(self.strings.epoch, cells, cond),
+            None => WindowView::empty(self.strings.epoch),
+        }
+    }
+
+    fn read_window(
+        &self,
+        handle: SheetHandle,
+        (row_start, row_end): (usize, usize),
+        columns: &[u32],
+    ) -> Option<(WindowCells, CondWindow)> {
+        let data = self.sheets.get(handle.index())?;
         let clamped_row_start = row_start.min(data.cells.row_count());
         let clamped_row_end = row_end.min(data.cells.row_count());
         let n_rows = clamped_row_end.saturating_sub(clamped_row_start);
         let n_cols = columns.len();
-        let Some(mut cells) = WindowCells::new(n_rows, n_cols) else {
-            return WindowView::empty(self.strings.epoch);
-        };
+        let mut cells = WindowCells::new(n_rows, n_cols)?;
         let source = WindowSource {
             sheet: data,
             slots: &self.formula_slots,
@@ -687,7 +696,7 @@ impl CellStore {
         };
         let cond = cond_matches_for_window(self, handle, &rows, columns, &cells);
 
-        WindowView::new(self.strings.epoch, cells, cond)
+        Some((cells, cond))
     }
 
     pub fn get_window_rows(&self, sheet: u32, rows: &[u32], columns: &[u32]) -> WindowView {
