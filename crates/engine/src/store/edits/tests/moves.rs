@@ -1,8 +1,9 @@
 //! Cells that get other places, on a real store.
 
+use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::{
-    from_json, Change, DocumentChanges, EditResult, EditStatus, ProblemCode, SettingsChange,
-    SheetId,
+    from_json, Change, DocumentChanges, DocumentObject, EditResult, EditStatus, ObjectType,
+    ProblemCode, SettingsChange, SheetId,
 };
 
 use super::{apply, check, codes, put, store};
@@ -199,6 +200,41 @@ fn rows_are_sorted_with_all_their_cells_and_hidden_rows_stay() {
     assert_eq!(rows(&merged), "3 4 1 2 5");
     let refused = [(ProblemCode::SplitsMerge, "Data!A1:C5".to_owned())];
     assert_eq!(codes(&apply(&mut merged, &whole).0), refused);
+}
+
+#[test]
+fn a_table_remembers_how_all_its_rows_were_sorted() {
+    let sort = |target: &str| {
+        let key = r#"{"column":"B","by":{"value":{"isCaseSensitive":false}},"isDescending":false}"#;
+        format!(r#"[{{"action":"sortRows","target":"{target}","keys":[{key}]}}]"#)
+    };
+    let mut store = numbered();
+    let table = r#"{"id":"t1","name":"Sales","area":"A1:B5","columns":[{"id":"a","name":"a"},{"id":"b","name":"b"}]}"#;
+    put(&mut store, &[("table", table)]);
+    let sorted_columns = |store: &CellStore| {
+        let sheet_id = SheetId::new("s1").unwrap();
+        let whole = Area::new(CellPos::A1, CellPos::A1);
+        let on_sheet = store.objects_on(&sheet_id, ObjectType::Table, &[whole]);
+        let [DocumentObject::Table(table)] = on_sheet[..] else {
+            panic!("one table");
+        };
+        let keys = table.sort_keys.iter().flat_map(|keys| keys.as_slice());
+        keys.map(|key| key.column_id.as_str().to_owned())
+            .collect::<Vec<_>>()
+    };
+
+    apply(&mut store, &sort("Data!A2:B4"));
+    assert_eq!(sorted_columns(&store), [""; 0], "not all of its rows");
+
+    // B is blank, so no row moves, and the table still shows the new order.
+    let (result, made) = apply(&mut store, &sort("Data!A2:B5"));
+    assert_eq!(result.status, EditStatus::Changed);
+    assert_eq!(sorted_columns(&store), ["b"]);
+    let again = apply(&mut store, &sort("Data!A2:B5")).0;
+    assert_eq!(again.status, EditStatus::Unchanged);
+
+    store.make_undo(&made.unwrap().changes.undo).unwrap();
+    assert_eq!(sorted_columns(&store), [""; 0]);
 }
 
 #[test]

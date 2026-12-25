@@ -29,6 +29,7 @@ use crate::sort_keys::SortKeys;
 use crate::sorted_rows::RowOrder;
 use crate::style::Style;
 use crate::style_runs::StyleRuns;
+use crate::table::Table;
 use crate::validation_rule::ValidationRule;
 
 /// A lock that names a range and still depends on the row it is in.
@@ -442,6 +443,10 @@ impl EditedWorkbook for Model {
         rules
     }
 
+    fn tables(&self, _sheet_id: &SheetId, _areas: &[Area]) -> Vec<Table> {
+        Vec::new()
+    }
+
     fn rule_values(
         &self,
         sheet_id: &SheetId,
@@ -668,6 +673,10 @@ impl EditedWorkbook for ModelInSteps<'_> {
 
     fn validation_rules(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ValidationRule> {
         self.model.validation_rules(sheet_id, areas)
+    }
+
+    fn tables(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<Table> {
+        self.model.tables(sheet_id, areas)
     }
 
     fn rule_values(

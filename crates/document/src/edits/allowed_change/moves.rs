@@ -17,10 +17,14 @@ use crate::edits::problems::{fixed_problem, refused_by_reason};
 use crate::edits::target::Target;
 use crate::edits::workbook::{CalculatedCells, EditedSheet, EditedWorkbook, ProtectedWorkbook};
 use crate::formula::EndFromCell;
+use crate::ids::ObjectScope;
+use crate::object::change::{ObjectChange, ObjectChanges};
+use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use crate::problem::{Problem, ProblemCode, ProblemObject};
 use crate::protected_range::ProtectedRange;
 use crate::sheet_protection::SheetAction;
+use crate::sort_keys::SortKeys;
 use crate::sorted_rows::RowOrder;
 
 /// `Err` says why the cells have to stay where they are.
@@ -98,21 +102,44 @@ impl AllowedChange {
         Ok(Self::of_this_person(change))
     }
 
-    /// The target is the rows without a header. `None` when each is in its place
-    /// already.
+    /// The target is the rows without a header. When they are all rows of a table, it
+    /// remembers the keys, as in Excel. Without a change, each row is in its place already.
     ///
     /// Locked rows may be sorted if each keeps its lock: the sort has to take along
     /// all cells of the range and all that the lock reads, and no row from outside.
     pub(in crate::edits) fn sort(
         target: &Target<'_>,
         order: RowOrder,
+        keys: &SortKeys,
         workbook: &dyn EditedWorkbook,
         given: &Permissions,
-    ) -> Judged<Option<Self>> {
+    ) -> Judged<Vec<Self>> {
         none_or(sort_problems(target, workbook, given))?;
-        let sort = RowSort::new(&target.sheet_area(target.area), order);
-        Ok(sort.map(|rows| Self::of_this_person(Change::Permute(rows))))
+        let moved = RowSort::new(&target.sheet_area(target.area), order).map(Change::Permute);
+        let remembered = keys_in_table(target, keys, workbook);
+        let changes = moved.into_iter().chain(remembered);
+        Ok(changes.map(Self::of_this_person).collect())
     }
+}
+
+fn keys_in_table(
+    target: &Target<'_>,
+    keys: &SortKeys,
+    workbook: &dyn EditedWorkbook,
+) -> Option<Change> {
+    let sheet_id = &target.sheet.sheet_id;
+    let tables = workbook.tables(sheet_id, &[target.area]);
+    let table = tables.iter().find(|table| {
+        let data = table.cells().data_rows();
+        data.map(|rows| table.area.with_lines(rows)) == Some(target.area)
+    })?;
+    let sorted = table.sorted_by(keys).filter(|sorted| sorted != table)?;
+
+    let put = ObjectChange::Put {
+        scope: ObjectScope::Sheet(sheet_id.clone()),
+        object: DocumentObject::Table(Box::new(sorted)),
+    };
+    ObjectChanges::new(vec![put]).map(|changes| Change::Document(changes.into()))
 }
 
 fn none_or(problems: Vec<Problem>) -> Judged<()> {

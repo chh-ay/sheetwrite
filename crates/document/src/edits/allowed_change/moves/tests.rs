@@ -19,6 +19,7 @@ use crate::object::change::{ObjectChange, ObjectChanges};
 use crate::object::refusal::ObjectRefusal;
 use crate::object::DocumentObject;
 use crate::problem::Problem;
+use crate::sort_keys::SortKeys;
 use crate::sorted_rows::RowOrder;
 use crate::Document;
 use crate::DocumentRefusal;
@@ -62,7 +63,8 @@ fn sort(model: &Model, rows: Area, order: RowOrder) -> Vec<Problem> {
         sheet: &sheet,
         area: rows,
     };
-    let judged = AllowedChange::sort(&target, order, model, &Permissions::default());
+    let keys = SortKeys::default();
+    let judged = AllowedChange::sort(&target, order, &keys, model, &Permissions::default());
     judged.err().unwrap_or_default()
 }
 

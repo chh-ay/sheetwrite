@@ -9,7 +9,7 @@ use sheetwrite_document::{
     EditableWorkbook, EditedSheet, EditedWorkbook, Formula, FormulaReference, FormulaReferences,
     LockState, ObjectScope, ObjectType, OnDemandObject, Permissions, ProtectedRange,
     ProtectedWorkbook, RowOrder, RuleAnswer, RuleValue, SheetArea, SheetId, SheetProtection,
-    SortKeys, Style, StyleRuns, TriedCell, TypedCells, UndoList, ValidationRule,
+    SortKeys, Style, StyleRuns, Table, TriedCell, TypedCells, UndoList, ValidationRule,
 };
 
 use crate::calc::parse;
@@ -169,6 +169,15 @@ impl EditedWorkbook for OpenWorkbook<'_> {
                 .objects_on(sheet_id, ObjectType::ValidationRule, areas)
                 .into_iter();
             found.filter_map(validation_rule).cloned().collect()
+        })
+    }
+
+    fn tables(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<Table> {
+        self.read(|store| {
+            let found = store
+                .objects_on(sheet_id, ObjectType::Table, areas)
+                .into_iter();
+            found.filter_map(table).cloned().collect()
         })
     }
 
@@ -342,6 +351,14 @@ impl EditableWorkbook for OpenWorkbook<'_> {
 const fn protected_range(object: &DocumentObject) -> Option<&ProtectedRange> {
     if let DocumentObject::ProtectedRange(range) = object {
         Some(range)
+    } else {
+        None
+    }
+}
+
+const fn table(object: &DocumentObject) -> Option<&Table> {
+    if let DocumentObject::Table(table) = object {
+        Some(table)
     } else {
         None
     }

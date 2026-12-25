@@ -8,7 +8,7 @@ use sheetwrite_document::{
     AllowedChange, BlockCell, BlockSize, CalculatedCells, CellBlock, Change, ChangeRefusal,
     EditOptions, EditableWorkbook, EditedSheet, EditedWorkbook, Formula, FormulaReference,
     FormulaReferences, LockState, Permissions, ProtectedRange, ProtectedWorkbook, RowOrder,
-    RuleAnswer, RuleValue, SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns,
+    RuleAnswer, RuleValue, SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table,
     TriedCell, TypedCells, UndoList, ValidationRule,
 };
 use sheetwrite_engine::check_formula_syntax;
@@ -125,6 +125,11 @@ impl EditedWorkbook for FileEdits<'_> {
     /// The reader doesn't give them yet either, and `edit` says so. Without them, nothing asks for
     /// the values below.
     fn validation_rules(&self, _sheet_id: &SheetId, _areas: &[Area]) -> Vec<ValidationRule> {
+        Vec::new()
+    }
+
+    /// Asked only for a sort, and nobody can sort here.
+    fn tables(&self, _sheet_id: &SheetId, _areas: &[Area]) -> Vec<Table> {
         Vec::new()
     }
 

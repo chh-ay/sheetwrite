@@ -17,7 +17,7 @@ use crate::moved_cells::{
 };
 use crate::record::{checked_list, checked_text, choice, one_of, record};
 use crate::short_text::ShortText;
-use crate::sort_keys::TableSortKeys;
+use crate::sort_keys::{SortKeys, TableSortKey, TableSortKeys};
 use crate::sorted_positions::are_different;
 use crate::tabs::Tabs;
 use crate::text_rules::is_within;
@@ -117,6 +117,26 @@ impl Table {
             has_header: !self.hides_header,
             has_totals: self.has_totals,
         }
+    }
+
+    /// After a sort of all its rows. `None` when a key is of no column of it.
+    pub(crate) fn sorted_by(&self, keys: &SortKeys) -> Option<Self> {
+        let first_column = self.area.first().col.index();
+        let own_keys = keys.as_slice().iter().map(|key| {
+            let place = key.column.index().checked_sub(first_column)?;
+            let column = self.columns.as_slice().get(usize_from_u32(place))?;
+            Some(TableSortKey {
+                column_id: column.id.clone(),
+                by: key.by.clone(),
+                is_descending: key.is_descending,
+            })
+        });
+        let sort_keys = TableSortKeys::new(own_keys.collect::<Option<_>>()?)?;
+
+        Some(Self {
+            sort_keys: Some(sort_keys),
+            ..self.clone()
+        })
     }
 
     /// Whether it has a column for each one of its area, at least one row between

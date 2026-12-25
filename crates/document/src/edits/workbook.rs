@@ -16,6 +16,7 @@ use crate::sort_keys::SortKeys;
 use crate::sorted_rows::RowOrder;
 use crate::style::Style;
 use crate::style_runs::StyleRuns;
+use crate::table::Table;
 use crate::validation_rule::ValidationRule;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -159,6 +160,9 @@ pub trait EditedWorkbook: ProtectedWorkbook {
 
     /// Those with a cell in one of the areas.
     fn validation_rules(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ValidationRule>;
+
+    /// Those with a cell in one of the areas.
+    fn tables(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<Table>;
 
     /// What the formula of a rule, written for `written_at`, gives in each of the
     /// cells, as if that cell already held its new value.

@@ -317,9 +317,12 @@ impl Planner<'_> {
         })?;
 
         let given = &self.options.permissions;
-        match AllowedChange::sort(&target, order, self.workbook, given) {
-            Ok(Some(change)) => self.keep(change, target.reference(target.area)),
-            Ok(None) => self.report_unchanged(address, true),
+        match AllowedChange::sort(&target, order, keys, self.workbook, given) {
+            Ok(changes) if changes.is_empty() => self.report_unchanged(address, true),
+            Ok(changes) => {
+                self.list.changes.extend(changes);
+                self.list.written_cells.push(target.reference(target.area));
+            }
             Err(problems) => self.refuse(problems),
         }
         Ok(())
