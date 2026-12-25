@@ -595,7 +595,8 @@ fn xlookup_follows_a_list_that_shrinks_to_one_cell() {
 /// ranges can have another size.
 #[test]
 fn formulas_of_one_form_each_return_as_many_cells_as_their_range() {
-    const FORMS: [[(&str, [&str; 2]); 2]; 3] = [
+    type ShownFormula = (&'static str, [&'static str; 2]);
+    const FORMS: [[ShownFormula; 2]; 3] = [
         [
             ("=XLOOKUP(A2,A1:A4,B1:C4)", ["20", "200"]),
             ("=XLOOKUP(A2,A1:A4,B1:B4)", ["20", ""]),
