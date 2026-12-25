@@ -61,6 +61,8 @@ test("while a grid starts, changes of its sheets wait, and entries keep their ce
   await enter("70");
   await page.getByRole("tab", { name: "Costs" }).click();
   await enter("80");
+  // This key waits for the grid, although a tab has the focus by the time the grid is ready.
+  await page.keyboard.press("Delete");
   await page.getByRole("tab", { name: "Costs" }).dblclick();
   await page.keyboard.type("Plan");
   await page.keyboard.press("Enter");

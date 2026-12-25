@@ -1055,7 +1055,7 @@ export class GridImpl implements Grid {
       actOnKey: (key) => this.interactions.actOnKey(key),
       enter: (cell) => this.interactions.enter(cell, "stay"),
       place: () => ({ sheet: this.active_sheet, selection: this.getSelection() }),
-      goTo: ({ sheet, selection }) => {
+      goTo: ({ sheet = this.active_sheet, selection }) => {
         if (sheet === this.active_sheet && this.interactions.pointAt(selection)) return true;
         if (!this.interactions.leaveEdit()) return false;
         this.setActiveSheet(sheet);
@@ -2569,19 +2569,17 @@ export class GridImpl implements Grid {
     const bar = this.tab_bar;
     if (!bar) return;
     const actions = (grid: GridImpl) => grid.sheet_tab_actions(() => grid.sheet_tabs);
-    // While the grid starts, a change waits for its turn.
-    const change = (
-      sheet: SheetId,
-      work: (grid: GridImpl) => SheetLifecycleResult,
-    ): SheetLifecycleResult => {
+    // While the grid starts, a change waits for its turn; `null` is a sheet to add.
+    const change = (id: SheetId | null, work: (grid: GridImpl) => SheetLifecycleResult) => {
       if (!this.heldInput.whenStarted) return work(this);
-      this.heldInput.hold((grid) => work(grid).status !== "rejected");
-      return { status: "noop", epoch: this.store_epoch, reason: "empty", sheet };
+      this.heldInput.hold((grid) => work(grid).status !== "rejected", id === null);
+      const sheet = id ?? this.active_sheet;
+      return { status: "noop", epoch: this.store_epoch, reason: "empty", sheet } as const;
     };
     this.sheet_tabs = new sheet_tabs(bar, {
       onActivate: (id) => this.setActiveSheet(id),
       focusSheet: () => this.host.focus({ preventScroll: true }),
-      onAdd: (index) => change(this.active_sheet, (grid) => insertSheet(grid, index)),
+      onAdd: (index) => change(null, (grid) => insertSheet(grid, index)),
       onRemove: (id) => change(id, (grid) => actions(grid).remove(id)),
       onRename: (id, name) => change(id, (grid) => grid.renameSheet(id, name)),
       onMove: (id, to_index) => change(id, (grid) => grid.moveSheet(id, to_index)),
@@ -4071,7 +4069,7 @@ export class GridImpl implements Grid {
     }
 
     this.interactions.reconcile("sheet");
-    this.heldInput.moves++;
+    this.heldInput.sheetShown();
     this.hidden_active = null;
     this.notes?.dismiss();
     this.cancel_auto_fit();

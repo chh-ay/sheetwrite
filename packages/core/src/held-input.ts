@@ -26,7 +26,8 @@ type HeldChange = (grid: GridImpl) => boolean;
 
 /** What a person sees when they press a key: the sheet and what is selected on it. */
 export interface HeldPlace {
-  readonly sheet: SheetId;
+  /** Undefined after "add a sheet": the new sheet, whose id only the ready grid knows. */
+  readonly sheet: SheetId | undefined;
   readonly selection: Selection | null;
 }
 
@@ -95,13 +96,17 @@ export class HeldInput {
   private is_closed = false;
   private last_place: HeldPlace | undefined;
   private started: PromiseWithResolvers<void> | undefined;
+  private is_on_new_sheet = false;
+  private is_sending = false;
+  /** Where the person's focus was when the grid had started; what waits isn't meant for it. */
+  private own_focus: Element | null = null;
   /** How often a click, a key or a sheet tab has moved the selection at once. */
   moves = 0;
 
   constructor(private readonly host: HeldInputHost) {}
 
   get isWaiting(): boolean {
-    return this.state !== "ready" || this.loads > 0;
+    return !this.is_sending && (this.state !== "ready" || this.loads > 0);
   }
 
   /** Whether something waits that later keys must not overtake; an entry has its cell already. */
@@ -111,6 +116,11 @@ export class HeldInput {
 
   get isStarting(): boolean {
     return this.state === "starting";
+  }
+
+  /** Whether a key comes from here, and not from the person now. */
+  get isReplaying(): boolean {
+    return this.state === "replaying";
   }
 
   /** Resolves when the grid has started and has done what waited; undefined when it has. */
@@ -159,8 +169,23 @@ export class HeldInput {
       : undefined;
   }
 
-  hold(act: Step["act"]): void {
-    this.add({ act, moves: this.moves, place: this.host.place() });
+  /** With `adds_sheet`, what follows belongs to the sheet that `act` adds. */
+  hold(act: Step["act"], adds_sheet = false): void {
+    this.add({ act, ...this.now() });
+    this.is_on_new_sheet ||= adds_sheet;
+  }
+
+  sheetShown(): void {
+    this.is_on_new_sheet = false;
+    this.moves++;
+  }
+
+  private now(): Omit<Step, "act"> {
+    const { sheet, selection } = this.host.place();
+    return {
+      moves: this.moves,
+      place: { sheet: this.is_on_new_sheet ? undefined : sheet, selection },
+    };
   }
 
   private add(...steps: Step[]): void {
@@ -177,6 +202,7 @@ export class HeldInput {
     this.moves = before.moves;
     this.add(...before.steps.splice(0));
     if (before.last_place) this.host.goTo(before.last_place);
+    this.is_on_new_sheet = before.is_on_new_sheet;
   }
 
   loadStarted(): void {
@@ -209,7 +235,7 @@ export class HeldInput {
    * copy, a paste would bring what was copied before.
    */
   async release(): Promise<void> {
-    const now = { moves: this.moves, place: this.host.place() };
+    const now = this.now();
     let at = now;
     const go_to = (next: Omit<Step, "act">): boolean => {
       if (next.moves === at.moves) return true;
@@ -218,7 +244,10 @@ export class HeldInput {
     };
 
     this.state = "replaying";
-    if (this.started) this.host.changesAllowed();
+    if (this.started) {
+      this.host.changesAllowed();
+      this.own_focus = this.focused();
+    }
     let is_done = true;
     try {
       await this.loaded?.promise;
@@ -241,6 +270,7 @@ export class HeldInput {
       this.state = "ready";
       this.started?.resolve();
       this.started = undefined;
+      this.own_focus = null;
       if (is_done) this.wait?.done();
       else {
         this.steps.length = 0;
@@ -249,14 +279,19 @@ export class HeldInput {
     }
   }
 
-  /** The key acts where the focus is now: on the grid, in its cell editor, or in what a command focused. */
+  /** Null when nothing but the page has the focus. */
+  private focused(): Element | null {
+    const { ownerDocument: page } = this.host.element;
+    const root = this.host.element.getRootNode();
+    const { activeElement: focused } = root instanceof ShadowRoot ? root : page;
+    return focused === page.body ? null : focused;
+  }
+
+  /** The key acts on the grid, or in what a step before it focused: the cell editor or a command's field. */
   private act(key: KeyboardEvent): boolean {
     this.clipboard = undefined;
-    const { element } = this.host;
-    const root = element.getRootNode();
-    const target = (root instanceof ShadowRoot ? root : element.ownerDocument).activeElement;
-    // Nothing focused: the key was pressed on the grid.
-    if (!target || target === element || target === element.ownerDocument.body) {
+    const target = this.focused();
+    if (!target || target === this.host.element || target === this.own_focus) {
       this.host.actOnKey(key);
       return true;
     }
@@ -273,7 +308,9 @@ export class HeldInput {
       shiftKey: key.shiftKey,
       altKey: key.altKey,
     });
+    this.is_sending = true;
     target.dispatchEvent(copy);
+    this.is_sending = false;
     if (copy.defaultPrevented) return true;
     const is_field = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
     return !is_field || type_in_field(target, key);

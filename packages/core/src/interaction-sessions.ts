@@ -2149,8 +2149,8 @@ export class InteractionSessions {
   }
 
   actOnKey(e: KeyboardEvent): void {
-    // A key cancels a menu whose code is still loading.
-    this.menu_request++;
+    // A key cancels a menu whose code is still loading; one that waited came before the menu.
+    if (!this.deps.heldInput.isReplaying) this.menu_request++;
     // The inline editor keeps its keys and forwards host shortcuts itself.
     if (this.isEditing) return;
     // Keys typed into an editable widget inside the host (find bar, custom
