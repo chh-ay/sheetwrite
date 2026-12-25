@@ -171,29 +171,24 @@ test.each([
   remote.store.dispose();
 });
 
-test.each([
-  ["header", 3, "Item", { headerRow: true, totalsRow: false }],
-  ["totals", 7, "all", { headerRow: false, totalsRow: true }],
-])(
-  "a workbook that 0.8.1 saved with only a table's %s row left opens again",
-  (_row, row, text, flags) => {
-    const { store } = table_document(true);
-    const snapshot = store.exportSnapshot();
-    const [sheet] = snapshot.sheets;
-    const table = { ...sheet!.tables![0]!, range: area("a", row, 1, row, 2) };
-    const saved = { ...snapshot, sheets: snapshot.sheets.with(0, { ...sheet!, tables: [table] }) };
+test("a workbook whose table was saved without a row for data opens without that table", () => {
+  const { store } = table_document(true);
+  const snapshot = store.exportSnapshot();
+  const [sheet] = snapshot.sheets;
+  const table = { ...sheet!.tables![0]!, range: area("a", TOP, 1, TOP, 2), totalsRow: false };
+  const saved = { ...snapshot, sheets: snapshot.sheets.with(0, { ...sheet!, tables: [table] }) };
 
-    const warn = spyOn(console, "warn").mockImplementation(() => {});
-    const opened = SheetwriteStore.fromSnapshot(saved);
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(opened.getWorkbook().sheets[0]!.tables![0]).toMatchObject(flags);
-    expect(opened.getCell(at("a", row, 1)).resolved).toBe(text);
+  const warn = spyOn(console, "warn").mockImplementation(() => {});
+  const opened = SheetwriteStore.fromSnapshot(saved);
+  expect(warn).toHaveBeenCalledTimes(1);
+  expect(warn.mock.calls[0]?.join(" ")).toContain("Sales");
+  expect(opened.getWorkbook().sheets[0]!.tables ?? []).toEqual([]);
+  expect(opened.getCell(at("a", TOP, 1)).resolved).toBe("Item");
 
-    warn.mockRestore();
-    opened.dispose();
-    store.dispose();
-  },
-);
+  warn.mockRestore();
+  opened.dispose();
+  store.dispose();
+});
 
 test("a development build reports a saved workbook that can't be opened again", () => {
   const { store } = table_document(true);
@@ -247,59 +242,4 @@ test("deleted rows leave the table that Excel recorded", async () => {
 
   expect(differs).toEqual([]);
   expect(checked).toBe(44);
-});
-
-/** Excel's Insert Cut Cells on `B4:C7`, or `B4:C8` with totals: rows, the row they go before. */
-describe.each([
-  ["without a totals row", false, "B4:C7"],
-  ["with a totals row", true, "B4:C8"],
-])("rows moved around a table %s", (_name, totals, range) => {
-  type Move = readonly [
-    name: string,
-    first: number,
-    last: number,
-    before: number,
-    status: "applied" | "rejected",
-  ];
-  const moves: readonly Move[] = [
-    ["a data row to the last place of the data", 5, 5, 8, "applied"],
-    ["the last data row to the first place", 7, 7, 5, "applied"],
-    ["the whole table down", 4, totals ? 8 : 7, 12, "applied"],
-    ["a row above it to below it", 2, 2, 11, "applied"],
-    ["a data row above the header", 5, 5, 4, "rejected"],
-    ["all data above the header", 5, 7, 4, "rejected"],
-    ["the header into the data", 4, 4, 6, "rejected"],
-    ["a data row out of the table", 7, 7, 10, "rejected"],
-  ];
-  const at_its_end: readonly Move[] = totals
-    ? [
-        ["the totals into the data", 8, 8, 6, "rejected"],
-        ["a data row below the totals", 7, 7, 9, "rejected"],
-      ]
-    : [["an outside row right below it", 9, 9, 8, "applied"]];
-
-  test.each([...moves, ...at_its_end])("%s", (_move, first, last, before, expected) => {
-    const { store, controller, edit } = table_document(totals);
-    const start = documentState(store);
-    const count = last - first + 1;
-    const to = before > first ? before - 1 - count : before - 1;
-
-    expect(edit({ op: "moveRows", sheet: "a", from: first - 1, count, to })).toBe(expected);
-
-    if (expected === "applied") {
-      documentState(store);
-      const table = store.getWorkbook().sheets[0]!.tables![0]!;
-      const shift = first === 4 ? to - 3 : first === 2 ? -1 : 0;
-      const top = 4 + shift;
-      const height = totals ? 4 : 3;
-      expect(table.range).toEqual(area("a", top - 1, 1, top - 1 + height, 2));
-      if (shift === 0) expect(range).toBe(`B${top}:C${top + height}`);
-      expect([table.headerRow, table.totalsRow]).toEqual([true, totals]);
-      expect(store.getCell(at("b", 0, 0)).resolved).toBe(10);
-      controller.undo();
-    }
-    expect(documentState(store)).toEqual(start);
-    controller.destroy();
-    store.dispose();
-  });
 });

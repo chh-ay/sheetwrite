@@ -411,7 +411,8 @@ fn take_moves_back(name: &str, start: fn() -> CellStore, seed: u64) {
     for _ in 0..=random.below(3) {
         let (sheet, sheet_id) = [(0, "s1"), (1, "s2")][random.below(2)];
         let shift = random_line_shift(&mut random, steps.store(), sheet);
-        steps.make(&[shift_on(sheet_id, shift)]).unwrap();
+        // It would tear the table, for example.
+        let _is_refused = steps.make(&[shift_on(sheet_id, shift)]).is_err();
         if random.below(2) == 0 {
             let _calculated = steps.calculated_store();
         }
@@ -421,8 +422,8 @@ fn take_moves_back(name: &str, start: fn() -> CellStore, seed: u64) {
 
     // What is left behind unseen shows in what comes after.
     let next = [shift_of(random_line_shift(&mut random, &tried, 0))];
-    tried.make_changes(&next).unwrap();
-    untouched.make_changes(&next).unwrap();
+    let refusals = [&mut tried, &mut untouched].map(|store| store.make_changes(&next).err());
+    assert_eq!(refusals[0], refusals[1], "{name}, story {seed}");
     let (after, expected) = (whole_store(&tried), whole_store(&untouched));
     assert_eq!(after, expected, "{name}, next edit after story {seed}");
 }

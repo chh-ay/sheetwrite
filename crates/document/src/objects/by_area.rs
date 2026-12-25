@@ -182,6 +182,7 @@ pub(crate) fn for_each_area(object: &DocumentObject, visit: &mut dyn FnMut(Area)
         DocumentObject::ProtectedRange(range) => {
             range.areas.as_slice().iter().copied().for_each(visit);
         }
+        DocumentObject::Table(table) => visit(table.area),
         DocumentObject::DefinedName(_) => {}
         DocumentObject::OnDemand(on_demand) => {
             for_each_on_demand_area(on_demand.object(), object.rule_areas(), visit);
@@ -196,8 +197,6 @@ fn for_each_on_demand_area(
 ) {
     if let Some(areas) = rule_areas {
         areas.as_slice().iter().copied().for_each(visit);
-    } else if let OnDemandObject::Table(table) = object {
-        visit(table.area);
     } else if let OnDemandObject::SparklineGroup(group) = object {
         for sparkline in group.sparklines.as_slice() {
             visit(Area::new(sparkline.cell, sparkline.cell));

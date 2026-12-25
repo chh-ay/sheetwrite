@@ -14,7 +14,7 @@ use crate::memory::MemoryOwnerStats;
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
-use crate::types::{EvalResult, FormulaError, Value};
+use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 use super::array::ArrayResult;
 use super::matrix::{range_from_ast, EvalMatrix};
@@ -287,19 +287,14 @@ pub(crate) struct LetFrame {
     waiting: Vec<(usize, KeptBinding)>,
 }
 
+type SharedArray = FormulaResult<Rc<EvalMatrix>>;
+
 /// What an expanded LET binding evaluated to in the call `owner`.
 #[derive(Default)]
 pub(crate) struct KeptBinding {
     owner: CallId,
     pub(crate) scalar: Option<EvalResult>,
-    pub(crate) array: Option<Result<SharedArray, FormulaError>>,
-}
-
-#[derive(Clone)]
-pub(crate) struct SharedArray {
-    pub(crate) rows: usize,
-    pub(crate) columns: usize,
-    pub(crate) values: Rc<[Value]>,
+    pub(crate) array: Option<SharedArray>,
 }
 
 pub(crate) enum ResolvedScope {
@@ -557,7 +552,7 @@ impl CellStore {
             return self.eval_array(name.expression, sheet, pass, depth);
         }
         let shared = self.shared_let_array_family(name, sheet, pass, depth)?;
-        Some(shared.and_then(|array| T::shared(array.rows, array.columns, &array.values)))
+        Some(shared.and_then(T::shared))
     }
 
     /// Whether evaluating `expression` again costs no more than sharing it.
@@ -577,7 +572,7 @@ impl CellStore {
         sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
-    ) -> Option<Result<SharedArray, FormulaError>> {
+    ) -> Option<SharedArray> {
         let owner = pass.results.let_owner(name.lambdas);
         let known = pass
             .results
@@ -588,11 +583,7 @@ impl CellStore {
         }
         let array = self
             .eval_array::<EvalMatrix>(name.expression, sheet, pass, depth)?
-            .map(|matrix| SharedArray {
-                rows: matrix.rows,
-                columns: matrix.columns,
-                values: matrix.written_out().into(),
-            });
+            .map(Rc::new);
         if let Some(kept) = pass.results.kept_let_binding_mut(name.slot, owner) {
             kept.array = Some(array.clone());
         }
