@@ -318,7 +318,8 @@ impl CellStore {
             [value] => match self.eval_argument(value, EvalAt::new(sheet, depth + 1), pass) {
                 Argument::Reference(_) => 1,
                 Argument::Value(Value::Error(error)) => return Err(error),
-                Argument::Array(_)
+                Argument::References(_)
+                | Argument::Array(_)
                 | Argument::Value(
                     Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank,
                 ) => return Err(FormulaError::Na),

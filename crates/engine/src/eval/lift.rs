@@ -22,6 +22,7 @@ use super::matrix::{add_text_bytes, count_cells_built, range_from_ast, EvalMatri
 use super::operators::{reads_only_cells, Operand};
 use super::range_view::ValueRows;
 use super::reference::{is_runtime_reference, is_single_cell};
+use super::reference_list::{may_be_reference_list, takes_reference_list, ReferenceList};
 use super::shape::Extent;
 use super::shape::SizeBound;
 use super::{EvalAt, EvalPass, FORMULA_RECURSION_LIMIT};
@@ -32,12 +33,15 @@ const FIRST_REPEATED: usize = u16::BITS as usize - 2;
 
 /// Bit `i` of `positions` is argument `i`; the last two bits repeat, for the up
 /// to 255 arguments of SUMIFS. A range in one of `refused_ranges` is `#VALUE!`,
-/// and so is TRUE or FALSE in one of `refused_logicals`.
+/// and so is TRUE or FALSE in one of `refused_logicals`. An argument in
+/// `references` needs the reference itself: a list of references there runs the
+/// call once for each, and a list anywhere else is only its values.
 #[derive(Clone, Copy)]
 pub(crate) struct LiftedArgs {
     positions: u16,
     refused_ranges: u16,
     refused_logicals: u16,
+    references: u16,
     from_tool_pak: bool,
 }
 
@@ -52,6 +56,7 @@ impl LiftedArgs {
             positions,
             refused_ranges: 0,
             refused_logicals: 0,
+            references: 0,
             from_tool_pak: false,
         }
     }
@@ -83,6 +88,24 @@ impl LiftedArgs {
         }
     }
 
+    /// The same arguments, where every other one takes references, as the
+    /// ranges of SUMIFS do.
+    pub(crate) const fn references_elsewhere(self) -> Self {
+        Self {
+            references: !self.positions,
+            ..self
+        }
+    }
+
+    /// The same arguments, which read the cell behind each reference of a list
+    /// where other functions give `#VALUE!`.
+    pub(crate) const fn reading_references(self) -> Self {
+        Self {
+            references: self.references | self.positions,
+            ..self
+        }
+    }
+
     /// The same arguments, where a reference to more than one cell in one of
     /// them makes the call `#VALUE!`.
     pub(crate) const fn refusing_ranges(self) -> Self {
@@ -99,7 +122,7 @@ impl LiftedArgs {
         Self {
             refused_logicals: self.positions,
             from_tool_pak: true,
-            ..self.refusing_ranges()
+            ..self.refusing_ranges().reading_references()
         }
     }
 
@@ -133,6 +156,11 @@ impl LiftedArgs {
     /// Whether the argument at `index` takes one value.
     pub(crate) const fn takes(self, index: usize) -> bool {
         self.positions & Self::bit(index) != 0
+    }
+
+    /// Whether the argument at `index` needs the reference itself.
+    pub(super) const fn takes_reference(self, index: usize) -> bool {
+        self.references & Self::bit(index) != 0
     }
 
     /// Whether a range in the argument at `index` makes the call `#VALUE!`.
@@ -170,10 +198,6 @@ const BUILT_CELL_STEPS: usize = 4;
 /// every nested call in every visible cell. Each argument is checked once.
 #[inline]
 pub(super) fn lifts(func: Func, arguments: &[Ast], shapes: Shapes<'_>) -> bool {
-    if reads_first_cell(func, arguments) {
-        return false;
-    }
-
     arguments
         .iter()
         .position(|argument| ast_produces_array(argument, shapes))
@@ -204,6 +228,13 @@ pub(super) const fn reads_first_cell(func: Func, arguments: &[Ast]) -> bool {
 /// so the common case stays small.
 #[inline(never)]
 fn array_at_lifted_arg(func: Func, arguments: &[Ast], first: usize, shapes: Shapes<'_>) -> bool {
+    if takes_reference_list(func, arguments, shapes) {
+        return true;
+    }
+    if reads_first_cell(func, arguments) {
+        return false;
+    }
+
     let lifted_args = lifted_args(func);
     lifted_args.takes(first)
         || (!lifted_args.is_none()
@@ -227,13 +258,46 @@ pub(super) fn literal(value: &Value) -> Ast {
         Value::Blank | Value::Error(_) => Ast::Array(Box::new(ArrayLiteral {
             columns: 1,
             values: Rc::from([value.clone()]),
+            references: None,
         })),
+    }
+}
+
+/// An argument of a lifted call, evaluated once for all elements.
+pub(super) struct LiftedOperand {
+    pub(super) values: Operand,
+    /// Of an argument that needs the reference itself: `values` are then the places
+    /// of its entries.
+    references: Option<ReferenceList>,
+}
+
+impl LiftedOperand {
+    const fn of(values: Operand) -> Self {
+        Self {
+            values,
+            references: None,
+        }
+    }
+
+    fn listing(references: ReferenceList) -> Self {
+        Self {
+            values: Operand::Array(references.places()),
+            references: Some(references),
+        }
+    }
+
+    /// The argument that stands for `value`, one of this operand's.
+    pub(super) fn element_node(&self, value: &Value) -> Ast {
+        match &self.references {
+            Some(list) => list.entry_node(value),
+            None => literal(value),
+        }
     }
 }
 
 /// The arguments of the call for one element. [`fill_element_args`] fills in those
 /// that differ from element to element.
-fn element_args(arguments: &[Ast], operands: &[Option<Operand>]) -> Box<[Ast]> {
+pub(super) fn element_args(arguments: &[Ast], operands: &[Option<LiftedOperand>]) -> Box<[Ast]> {
     arguments
         .iter()
         .zip(operands)
@@ -250,19 +314,20 @@ fn element_args(arguments: &[Ast], operands: &[Option<Operand>]) -> Box<[Ast]> {
 /// (verified in Excel 16.0.20625).
 fn fill_element_args(
     element: &mut [Ast],
-    operands: &[Option<Operand>],
+    operands: &[Option<LiftedOperand>],
     values: impl Iterator<Item = Value>,
 ) {
     let lifted = element.iter_mut().zip(operands);
-    let places = lifted.filter_map(|(argument, operand)| operand.is_some().then_some(argument));
-    for (argument, value) in places.zip(values) {
-        *argument = literal(&value);
+    let places =
+        lifted.filter_map(|(argument, operand)| operand.as_ref().map(|held| (argument, held)));
+    for ((argument, operand), value) in places.zip(values) {
+        *argument = operand.element_node(&value);
     }
 }
 
-fn first_element_args(arguments: &[Ast], operands: &[Option<Operand>]) -> Box<[Ast]> {
+fn first_element_args(arguments: &[Ast], operands: &[Option<LiftedOperand>]) -> Box<[Ast]> {
     let mut element = element_args(arguments, operands);
-    let firsts = operands.iter().flatten().map(Operand::first);
+    let firsts = operands.iter().flatten().map(|held| held.values.first());
     fill_element_args(&mut element, operands, firsts);
     element
 }
@@ -300,13 +365,17 @@ fn first_table_number(numbers: &EvalMatrix) -> Value {
 }
 
 /// The rows and columns that all operands are broadcast to.
-fn common_shape(operands: &[Option<Operand>]) -> (usize, usize) {
-    operands.iter().flatten().map(Operand::shape).fold(
-        (1, 1),
-        |(rows, columns), (operand_rows, operand_columns)| {
-            (rows.max(operand_rows), columns.max(operand_columns))
-        },
-    )
+pub(super) fn common_shape(operands: &[Option<LiftedOperand>]) -> (usize, usize) {
+    operands
+        .iter()
+        .flatten()
+        .map(|held| held.values.shape())
+        .fold(
+            (1, 1),
+            |(rows, columns), (operand_rows, operand_columns)| {
+                (rows.max(operand_rows), columns.max(operand_columns))
+            },
+        )
 }
 
 #[derive(Clone, Copy)]
@@ -355,7 +424,7 @@ impl ElementSteps {
 
 /// The arguments of a lifted call, `None` for one that doesn't take one value,
 /// and the bytes of all of them.
-type LiftedOperands = (Vec<Option<Operand>>, usize);
+pub(super) type LiftedOperands = (Vec<Option<LiftedOperand>>, usize);
 
 impl CellStore {
     /// A lifted `call` as an array, or `None` when no argument that takes
@@ -422,24 +491,32 @@ impl CellStore {
     fn eval_table_numbers(
         &self,
         call: LiftedCall<'_>,
-        operands: &mut [Option<Operand>],
+        operands: &mut [Option<LiftedOperand>],
         pass: &mut EvalPass<'_>,
     ) -> Option<Result<EvalMatrix, FormulaError>> {
         let at = EvalAt::new(call.sheet, call.depth);
         let has_several_keys = TABLE_KEYS.into_iter().any(|index| {
-            let Some(Some(key @ Operand::Array(_))) = operands.get(index) else {
+            let Some(Some(LiftedOperand {
+                values: key @ Operand::Array(_),
+                ..
+            })) = operands.get(index)
+            else {
                 return false;
             };
 
             key.shape() != (1, 1) || !self.gives_one_value(&call.args[index], at, pass)
         });
-        let Some(Some(Operand::Array(numbers))) = operands.get(TABLE_NUMBERS) else {
+        let Some(Some(LiftedOperand {
+            values: Operand::Array(numbers),
+            references: None,
+        })) = operands.get(TABLE_NUMBERS)
+        else {
             return None;
         };
 
         if has_several_keys {
             let first = first_table_number(numbers);
-            operands[TABLE_NUMBERS] = Some(Operand::Scalar(first));
+            operands[TABLE_NUMBERS] = Some(LiftedOperand::of(Operand::Scalar(first)));
             return None;
         }
 
@@ -467,7 +544,7 @@ impl CellStore {
                 Operand::Scalar(self.eval_one_cell(&cell, at.depth + 1, pass))
             }
             Argument::Reference(_) if refuses_range => return Err(FormulaError::Value),
-            array @ (Argument::Reference(_) | Argument::Array(_)) => {
+            array @ (Argument::Reference(_) | Argument::References(_) | Argument::Array(_)) => {
                 match self.argument_matrix(array, at, pass) {
                     Ok(matrix) => Operand::Array(matrix),
                     Err(error) => Operand::Scalar(Value::Error(error)),
@@ -476,8 +553,36 @@ impl CellStore {
         })
     }
 
+    /// An argument that needs the reference itself, evaluated once when it may be a
+    /// list of them. `None` for one that gives no reference: the call reads it.
+    fn reference_operand(
+        &self,
+        argument: &Ast,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Option<LiftedOperand> {
+        if !may_be_reference_list(argument, pass.shapes(self.name_scope(at.sheet))) {
+            return None;
+        }
+
+        match self.eval_argument(argument, at.deeper(), pass) {
+            Argument::References(list) => Some(LiftedOperand::listing(list)),
+            Argument::Reference(Reference::Range(range)) => {
+                Some(LiftedOperand::listing(ReferenceList::one(range)))
+            }
+            Argument::Value(error @ Value::Error(_)) => {
+                Some(LiftedOperand::of(Operand::Scalar(error)))
+            }
+            Argument::Reference(Reference::Union(_))
+            | Argument::Array(_)
+            | Argument::Value(Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank) => {
+                None
+            }
+        }
+    }
+
     /// The arguments that take one value, each evaluated once.
-    fn lifted_operands(
+    pub(super) fn lifted_operands(
         &self,
         func: Func,
         arguments: &[Ast],
@@ -488,13 +593,23 @@ impl CellStore {
         let mut operands = Vec::with_capacity(arguments.len());
         let mut bytes = 0_usize;
         for (index, argument) in arguments.iter().enumerate() {
-            let lifted = lifted_args.takes(index) && !matches!(argument, Ast::Missing);
-            let operand = lifted
-                .then(|| self.lifted_operand(argument, lifted_args.refuses_range(index), at, pass))
-                .transpose()?;
+            let as_reference = lifted_args
+                .takes_reference(index)
+                .then(|| self.reference_operand(argument, at, pass))
+                .flatten();
+            let is_lifted = as_reference.is_none()
+                && lifted_args.takes(index)
+                && !matches!(argument, Ast::Missing);
+            let operand = if is_lifted {
+                let refuses_range = lifted_args.refuses_range(index);
+                let values = self.lifted_operand(argument, refuses_range, at, pass)?;
+                Some(LiftedOperand::of(values))
+            } else {
+                as_reference
+            };
             if let Some(evaluated) = &operand {
                 bytes = bytes
-                    .checked_add(evaluated.bytes())
+                    .checked_add(evaluated.values.bytes())
                     .ok_or(FormulaError::Num)?;
             }
             operands.push(operand);
@@ -533,7 +648,9 @@ impl CellStore {
         let shared = self.shared_arguments(arguments, &operands, at, pass);
         if (rows, columns) == (1, 1)
             && arguments.iter().zip(&operands).all(|(argument, operand)| {
-                !matches!(operand, Some(Operand::Array(_)))
+                !operand
+                    .as_ref()
+                    .is_some_and(|held| matches!(held.values, Operand::Array(_)))
                     || self.gives_one_value(argument, at, pass)
             })
         {
@@ -554,7 +671,11 @@ impl CellStore {
             shared_cells: shared.cells,
             spent: 0,
         };
-        let sources: Vec<Source<'_>> = operands.iter().flatten().map(Operand::source).collect();
+        let sources: Vec<Source<'_>> = operands
+            .iter()
+            .flatten()
+            .map(|held| held.values.source())
+            .collect();
         // Each element is another random number.
         let repeats = if func == Func::RandBetween {
             Repeats::EachRow
@@ -609,7 +730,7 @@ impl CellStore {
     fn shared_arguments<'a>(
         &self,
         arguments: &'a [Ast],
-        operands: &[Option<Operand>],
+        operands: &[Option<LiftedOperand>],
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> SharedArguments<'a> {

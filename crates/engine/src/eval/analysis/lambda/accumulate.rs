@@ -49,6 +49,7 @@ pub(super) fn reduce(
     match accumulator {
         Slot::Array { matrix, .. } => Ok(EvalMatrix::unshared(matrix)),
         Slot::Value(value, _) | Slot::OneCell(value, _) => Ok(EvalMatrix::one_value(value)),
+        Slot::References(list) => Ok(list.values()),
         Slot::Missing => Ok(EvalMatrix::new(1, 1, vec![Value::Blank])),
         Slot::Closure { .. } => Err(CalcReason::Lambda.error()),
     }

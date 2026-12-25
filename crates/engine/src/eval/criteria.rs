@@ -378,7 +378,10 @@ impl CellStore {
             {
                 return Err(FormulaError::Value)
             }
-            Argument::Reference(Reference::Union(_)) | Argument::Array(_) | Argument::Value(_) => {}
+            Argument::Reference(Reference::Union(_))
+            | Argument::References(_)
+            | Argument::Array(_)
+            | Argument::Value(_) => {}
         }
 
         self.argument_matrix(evaluated, at, pass)

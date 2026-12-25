@@ -176,6 +176,7 @@ impl EvalMatrix {
         Ast::Array(Box::new(ArrayLiteral {
             columns: u32_from_usize(self.columns),
             values: self.written_out().into(),
+            references: None,
         }))
     }
 }

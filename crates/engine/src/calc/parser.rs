@@ -590,6 +590,7 @@ impl<'a> Parser<'a, '_> {
         Ok(Ast::Array(Box::new(ArrayLiteral {
             columns: width,
             values: values.into(),
+            references: None,
         })))
     }
 

@@ -8,6 +8,7 @@ use crate::convert::usize_from_u32;
 use crate::eval::index::index_selects_whole_axis;
 use crate::eval::lift::reads_first_cell;
 use crate::eval::matrix::range_from_ast;
+use crate::eval::reference_list::reference_list_shape;
 use crate::eval::shape::Extent;
 
 pub(crate) use crate::eval::analysis::lambda::Shapes;
@@ -297,7 +298,9 @@ pub(crate) fn call_shape(func: Func, arguments: &[Ast]) -> Shape {
         | Func::Choose => Shape::any(arguments.iter().map(node_shape)),
         Func::Index if index_selects_whole_axis(arguments) => Shape::Array,
         // An edit can change how many rows the range has.
-        Func::ToNumber | Func::ToText if reads_first_cell(func, arguments) => Shape::Scalar,
+        Func::ToNumber | Func::ToText if reads_first_cell(func, arguments) => {
+            Shape::any(arguments.iter().map(reference_list_shape))
+        }
         Func::Row | Func::Column => match arguments.first() {
             Some(Ast::Range(..) | Ast::AbsRange(..)) => Shape::Dynamic,
             reference => reference.map_or(Shape::Scalar, node_shape),
@@ -325,13 +328,15 @@ fn gives_list(func: Func, reference: &Ast, shapes: Shapes<'_>) -> bool {
 /// An array when an argument of `func` that takes one value is.
 fn lifted_args_shape(func: Func, arguments: &[Ast]) -> Shape {
     let lifted_args = crate::calc::lifted_args(func);
-    Shape::any(
-        arguments
-            .iter()
-            .enumerate()
-            .filter(|&(index, _)| lifted_args.takes(index))
-            .map(|(_, argument)| node_shape(argument)),
-    )
+    Shape::any(arguments.iter().enumerate().map(|(index, argument)| {
+        if lifted_args.takes(index) {
+            node_shape(argument)
+        } else if lifted_args.takes_reference(index) {
+            reference_list_shape(argument)
+        } else {
+            Shape::Scalar
+        }
+    }))
 }
 
 /// The extent of `ast` when the tree tells it.

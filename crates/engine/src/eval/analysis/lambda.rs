@@ -29,6 +29,7 @@ use crate::types::{
 mod accumulate;
 mod resolve;
 
+use super::super::reference_list::{may_be_reference_list, ReferenceList};
 use accumulate::{reduce, reduce_produces_array, scan};
 pub(crate) use resolve::resolve_parameters;
 use resolve::valid_parameters;
@@ -88,6 +89,7 @@ pub(crate) enum Slot {
         matrix: Rc<EvalMatrix>,
         source: Source,
     },
+    References(ReferenceList),
     /// The definition is shared with the tree that wrote it, so a closure costs one handle.
     Closure {
         definition: Rc<LambdaDefinition>,
@@ -118,7 +120,7 @@ impl Slot {
 
     const fn is_array(&self) -> bool {
         match self {
-            Self::OneCell(..) | Self::Array { .. } => true,
+            Self::OneCell(..) | Self::Array { .. } | Self::References(_) => true,
             Self::Value(..) | Self::Missing | Self::Closure { .. } => false,
         }
     }
@@ -330,6 +332,7 @@ pub(crate) struct ShapeScope<'a> {
 enum Kind<'a> {
     Scalar,
     Array,
+    References,
     Closure(&'a LambdaDefinition, Shapes<'a>),
 }
 
@@ -370,7 +373,9 @@ impl<'a> Shapes<'a> {
             definition, link, ..
         } = slot
         else {
-            return Some(if slot.is_array() {
+            return Some(if matches!(slot, Slot::References(_)) {
+                Kind::References
+            } else if slot.is_array() {
                 Kind::Array
             } else {
                 Kind::Scalar
@@ -396,12 +401,16 @@ impl<'a> Shapes<'a> {
         )
     }
 
+    pub(in crate::eval) fn parameter_is_reference_list(self, depth: u16, index: u16) -> bool {
+        matches!(self.kind(depth, index), Some(Kind::References))
+    }
+
     /// Returns the shapes that the LAMBDA was created in, too.
     fn callee(self, function: &'a Ast) -> Option<(&'a LambdaDefinition, Self)> {
         if let Ast::Parameter { depth, index, .. } = function {
             match self.kind(*depth, *index)? {
                 Kind::Closure(definition, created) => Some((definition, created)),
-                Kind::Scalar | Kind::Array => None,
+                Kind::Scalar | Kind::Array | Kind::References => None,
             }
         } else {
             definition(function, self.names)
@@ -419,7 +428,9 @@ impl<'a> Shapes<'a> {
         if let Ok(shared) = definition(argument, self.names) {
             return Kind::Closure(shared, self);
         }
-        if ast_produces_array(argument, self) {
+        if may_be_reference_list(argument, self) {
+            Kind::References
+        } else if ast_produces_array(argument, self) {
             Kind::Array
         } else {
             Kind::Scalar
@@ -449,12 +460,15 @@ pub(crate) fn parameter_count(
 pub(in crate::eval) fn parameter_reference(
     frame: Option<&CallFrame>,
     argument: &Ast,
-) -> Option<CellRange> {
+) -> Option<Argument> {
     let Ast::Parameter { depth, index, .. } = argument else {
         return None;
     };
     match frame?.slot(*depth, *index)? {
-        Slot::Value(_, source) | Slot::OneCell(_, source) | Slot::Array { source, .. } => *source,
+        Slot::Value(_, source) | Slot::OneCell(_, source) | Slot::Array { source, .. } => {
+            source.map(|range| Argument::Reference(Reference::Range(range)))
+        }
+        Slot::References(list) => Some(Argument::References(list.clone())),
         Slot::Closure { .. } | Slot::Missing => None,
     }
 }
@@ -463,6 +477,7 @@ pub(crate) fn parameter_value(frame: Option<&CallFrame>, depth: u16, index: u16)
     match frame.and_then(|active| active.slot(depth, index)) {
         Some(Slot::Value(value, _) | Slot::OneCell(value, _)) => value.clone(),
         Some(Slot::Array { matrix, .. }) => matrix.value(0, 0),
+        Some(Slot::References(list)) => list.values().into_first(),
         Some(Slot::Missing) => Value::Blank,
         // A LAMBDA is not a value, as `=LAMBDA(x,x)` is not.
         Some(Slot::Closure { .. }) => Value::Error(CalcReason::Lambda.error()),
@@ -504,7 +519,7 @@ pub(in crate::eval) fn push_parameter(
             matrix,
             source: None,
         } => Some(list.push_matrix(matrix)),
-        Slot::Value(..) | Slot::Missing | Slot::Closure { .. } => None,
+        Slot::Value(..) | Slot::References(_) | Slot::Missing | Slot::Closure { .. } => None,
     }
 }
 
@@ -836,6 +851,10 @@ impl<'a, 'p> Context<'a, 'p> {
                     range: Some(range),
                 })
             }
+            Argument::References(list) => Ok(HelperSource {
+                matrix: list.values(),
+                range: None,
+            }),
             Argument::Array(matrix) => Ok(HelperSource {
                 matrix,
                 range: None,
@@ -926,6 +945,7 @@ impl<'a, 'p> Context<'a, 'p> {
                     Slot::element(value, Some(source))
                 }
             }
+            Argument::References(list) => Slot::References(list),
             Argument::Array(matrix) => Slot::array(matrix, None),
             Argument::Value(Value::Error(error)) if is_array => return Err(error),
             // The body was shaped for an array here.

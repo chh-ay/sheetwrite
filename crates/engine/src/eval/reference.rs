@@ -38,6 +38,7 @@ use super::argument::{Argument, Reference};
 use super::lookup::positive_index;
 use super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_COLS, SPILL_MAX_ROWS};
 use super::place::{current_formula_origin, read_shifted};
+use super::reference_list::lists_references;
 use super::shape::Extent;
 use super::value::{bool_from_value, number_from_value, text_from_value};
 use super::{address_text, sheet_envelopes, EvalAt, EvalPass};
@@ -121,6 +122,7 @@ impl RewriteScope {
                 Some(Ast::Array(Box::new(crate::calc::ArrayLiteral {
                     columns: 1,
                     values: Rc::from([Value::Error(error)]),
+                    references: None,
                 })))
             }
             Err(_) => None,
@@ -335,6 +337,10 @@ impl CellStore {
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> Value {
+        if lists_references(func, arguments, pass.shapes(self.name_scope(at.sheet))) {
+            return Value::Error(FormulaError::Value);
+        }
+
         match self.runtime_range(func, arguments, at, pass) {
             Ok(range) if is_single_cell(range) => self.eval_at(
                 EvalAt::new(range.sheet, at.depth + 1),
@@ -371,7 +377,11 @@ impl CellStore {
         // A formula that is one call over arguments the rewrite keeps becomes
         // the node its range resolves to, so the arguments are not copied.
         if let Ast::Func(func, arguments, _) = ast {
-            if is_runtime_reference(*func) && !arguments.iter().any(rewrite_replaces) {
+            let shapes = pass.shapes(self.name_scope(sheet));
+            if is_runtime_reference(*func)
+                && !arguments.iter().any(rewrite_replaces)
+                && !lists_references(*func, arguments, shapes)
+            {
                 let range =
                     self.runtime_range(*func, arguments, EvalAt::new(sheet, depth + 1), pass);
                 return RewriteScope::Root
@@ -510,7 +520,10 @@ impl CellStore {
         for argument in arguments.iter_mut() {
             self.rewrite_references(argument, rewrite.child(), pass);
         }
-        if matches!(rewrite.scope, RewriteScope::Deferred | RewriteScope::Body) {
+        let shapes = pass.shapes(self.name_scope(rewrite.at.sheet));
+        if matches!(rewrite.scope, RewriteScope::Deferred | RewriteScope::Body)
+            || lists_references(func, arguments, shapes)
+        {
             return None;
         }
         rewrite
@@ -829,6 +842,7 @@ impl CellStore {
                 }
             }
             Argument::Reference(Reference::Union(_)) => return Err(FormulaError::Ref),
+            Argument::References(list) => list.size(),
             Argument::Array(matrix) => matrix.cells().size(),
             Argument::Value(Value::Error(error)) => return Err(error),
             Argument::Value(Value::Blank) => return Err(FormulaError::Value),

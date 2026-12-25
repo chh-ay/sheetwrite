@@ -755,6 +755,7 @@ impl CellStore {
                 return self.argument_matrix(cells, at, pass);
             }
             computed @ (Argument::Reference(Reference::Union(_))
+            | Argument::References(_)
             | Argument::Array(_)
             | Argument::Value(_)) => computed,
         };
@@ -794,6 +795,7 @@ impl CellStore {
                 self.eval_range_matrix(range, pass, at.depth + 1)
             }
             Argument::Reference(Reference::Union(_)) => Err(FormulaError::Value),
+            Argument::References(list) => Ok(list.values()),
             Argument::Array(matrix) => Ok(matrix),
             Argument::Value(Value::Error(error)) => Err(error),
             Argument::Value(value) => Ok(EvalMatrix::new(1, 1, vec![value])),

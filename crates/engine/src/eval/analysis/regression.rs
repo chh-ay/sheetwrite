@@ -2,6 +2,7 @@ use super::super::array::{ast_produces_array, Shapes};
 use super::super::functions::{numeric_entries, require_arity, FuncAccumulator};
 use super::super::lift::LiftedArgs;
 use super::super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS};
+use super::super::reference_list::may_be_reference_list;
 use super::super::shape::{Extent, SizeBound};
 use super::super::statistics;
 use super::super::value::{aggregate_number, bool_from_value};
@@ -215,19 +216,6 @@ fn validate_frequency_resources(data_cells: usize, bin_cells: usize) -> Result<(
     Ok(())
 }
 
-/// `OFFSET(A1,{0;1},0)`: one reference for each element, not one array.
-fn gives_several_references(ast: &Ast, shapes: Shapes<'_>) -> bool {
-    let Ast::Func(func @ (Func::Offset | Func::Indirect), arguments, _) = ast else {
-        return false;
-    };
-
-    let base_arguments = usize::from(*func == Func::Offset);
-    arguments
-        .iter()
-        .skip(base_arguments)
-        .any(|selector| ast_produces_array(selector, shapes))
-}
-
 struct Evaluation<'a, 'p> {
     store: &'a CellStore,
     sheet: SheetHandle,
@@ -241,7 +229,7 @@ impl Evaluation<'_, '_> {
 
     fn matrix(&mut self, ast: &Ast) -> Result<EvalMatrix, FormulaError> {
         let shapes = self.pass.shapes(self.store.name_scope(self.sheet));
-        if gives_several_references(ast, shapes) {
+        if may_be_reference_list(ast, shapes) {
             return Err(FormulaError::Value);
         }
 

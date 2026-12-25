@@ -30,6 +30,7 @@ use super::matrix::{
 };
 use super::range_view::ValueRows;
 use super::reference::{is_runtime_reference, is_single_cell, RewriteAt, RewriteScope};
+use super::reference_list::lists_references;
 use super::shape::Extent;
 use super::value::{bool_from_value, number_from_value};
 use super::{EvalAt, EvalPass};
@@ -303,6 +304,13 @@ impl CellStore {
                 let range = self.spill_reference(arguments, sheet);
                 return self.eval_array(&range, sheet, pass, depth);
             }
+            Ast::Func(func, arguments, _)
+                if lists_references(*func, arguments, pass.shapes(self.name_scope(sheet))) =>
+            {
+                let at = EvalAt::new(sheet, depth + 1);
+                let listed = self.eval_argument(ast, at, pass);
+                self.argument_matrix(listed, at, pass)
+            }
             Ast::Func(func, arguments, _) if is_runtime_reference(*func) => self
                 .eval_runtime_reference_matrix(
                     *func,
@@ -325,6 +333,7 @@ impl CellStore {
                 match pass.results.call_frame()?.slot(*depth, *index)? {
                     Slot::Array { matrix, .. } => return Some(T::shared(Rc::clone(matrix))),
                     Slot::OneCell(value, _) => Ok(EvalMatrix::one_value(value.clone())),
+                    Slot::References(list) => Ok(list.values()),
                     Slot::Value(..) | Slot::Closure { .. } | Slot::Missing => return None,
                 }
             }
@@ -981,7 +990,7 @@ impl CellStore {
                 Argument::Reference(cell @ Reference::Range(range)) if is_single_cell(range) => {
                     self.eval_one_cell(&cell, at.depth + 1, pass)
                 }
-                array @ (Argument::Reference(_) | Argument::Array(_)) => {
+                array @ (Argument::Reference(_) | Argument::References(_) | Argument::Array(_)) => {
                     add_listed_positions(&mut positions, &self.argument_matrix(array, at, pass)?)?;
                     continue;
                 }

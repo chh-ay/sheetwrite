@@ -423,8 +423,8 @@ pub(crate) fn function_names() -> Vec<String> {
 // (IF, CHOOSE, LET, CHOOSEROWS). Sorted by `registered_name_cmp`.
 define_function_registry! {
     canonical {
-        ToNumber => "N", LiftedArgs::ALL;
-        ToText => "T", LiftedArgs::ALL;
+        ToNumber => "N", LiftedArgs::ALL.reading_references();
+        ToText => "T", LiftedArgs::ALL.reading_references();
         Fv => "FV", LiftedArgs::ALL;
         If => "IF", LiftedArgs::NONE;
         Ln => "LN", LiftedArgs::ALL;
@@ -456,7 +456,7 @@ define_function_registry! {
         Npv => "NPV", LiftedArgs::at(&[0]);
         Odd => "ODD", LiftedArgs::ALL;
         Pmt => "PMT", LiftedArgs::ALL;
-        Row => "ROW", LiftedArgs::NONE;
+        Row => "ROW", LiftedArgs::NONE.references_elsewhere();
         Sec => "SEC", LiftedArgs::ALL;
         Sin => "SIN", LiftedArgs::ALL;
         Sum => "SUM", LiftedArgs::NONE;
@@ -467,7 +467,7 @@ define_function_registry! {
         Asin => "ASIN", LiftedArgs::ALL;
         Atan => "ATAN", LiftedArgs::ALL;
         Base => "BASE", LiftedArgs::ALL;
-        Cell => "CELL", LiftedArgs::at(&[0]);
+        Cell => "CELL", LiftedArgs::at(&[0]).references_elsewhere();
         Char => "CHAR", LiftedArgs::ALL;
         Code => "CODE", LiftedArgs::ALL;
         Cosh => "COSH", LiftedArgs::ALL;
@@ -507,7 +507,7 @@ define_function_registry! {
         Year => "YEAR", LiftedArgs::ALL;
         Acosh => "ACOSH", LiftedArgs::ALL;
         Acoth => "ACOTH", LiftedArgs::ALL;
-        Areas => "AREAS", LiftedArgs::NONE;
+        Areas => "AREAS", LiftedArgs::NONE.references_elsewhere();
         Asinh => "ASINH", LiftedArgs::ALL;
         Atan2 => "ATAN2", LiftedArgs::ALL;
         Atanh => "ATANH", LiftedArgs::ALL;
@@ -532,7 +532,7 @@ define_function_registry! {
         Round => "ROUND", LiftedArgs::ALL;
         Sheet => "SHEET", LiftedArgs::NONE;
         Small => "SMALL", LiftedArgs::at(&[1]);
-        SumIf => "SUMIF", LiftedArgs::at(&[1]);
+        SumIf => "SUMIF", LiftedArgs::at(&[1]).references_elsewhere();
         Today => "TODAY", LiftedArgs::NONE;
         Trunc => "TRUNC", LiftedArgs::ALL;
         Upper => "UPPER", LiftedArgs::ALL;
@@ -542,7 +542,7 @@ define_function_registry! {
         VarPA => "VARPA", LiftedArgs::NONE;
         Arabic => "ARABIC", LiftedArgs::ALL;
         Choose => "CHOOSE", LiftedArgs::NONE;
-        Column => "COLUMN", LiftedArgs::NONE;
+        Column => "COLUMN", LiftedArgs::NONE.references_elsewhere();
         Concat => "CONCAT", LiftedArgs::NONE;
         Correl => "CORREL", LiftedArgs::NONE;
         CountA => "COUNTA", LiftedArgs::NONE;
@@ -550,18 +550,18 @@ define_function_registry! {
         IsEven => "ISEVEN", LiftedArgs::ALL.of_tool_pak();
         IsText => "ISTEXT", LiftedArgs::ALL;
         Lookup => "LOOKUP", LiftedArgs::at(&[0]);
-        MaxIfs => "MAXIFS", LiftedArgs::every_second_from(2);
+        MaxIfs => "MAXIFS", LiftedArgs::every_second_from(2).references_elsewhere();
         Median => "MEDIAN", LiftedArgs::NONE;
-        MinIfs => "MINIFS", LiftedArgs::every_second_from(2);
+        MinIfs => "MINIFS", LiftedArgs::every_second_from(2).references_elsewhere();
         Minute => "MINUTE", LiftedArgs::ALL;
         MRound => "MROUND", LiftedArgs::ALL.of_tool_pak();
-        Offset => "OFFSET", LiftedArgs::NONE;
+        Offset => "OFFSET", LiftedArgs::at(&[1, 2, 3, 4]).references_elsewhere();
         Proper => "PROPER", LiftedArgs::ALL;
         Search => "SEARCH", LiftedArgs::ALL;
         Second => "SECOND", LiftedArgs::ALL;
         Sheets => "SHEETS", LiftedArgs::NONE;
         StdevA => "STDEVA", LiftedArgs::NONE;
-        SumIfs => "SUMIFS", LiftedArgs::every_second_from(2);
+        SumIfs => "SUMIFS", LiftedArgs::every_second_from(2).references_elsewhere();
         Switch => "SWITCH", LiftedArgs::NONE;
         Unique => "UNIQUE", LiftedArgs::NONE;
         XMatch => "XMATCH", LiftedArgs::at(&[0, 2, 3]);
@@ -569,7 +569,7 @@ define_function_registry! {
         Average => "AVERAGE", LiftedArgs::NONE;
         Ceiling => "CEILING", LiftedArgs::ALL;
         Columns => "COLUMNS", LiftedArgs::NONE;
-        CountIf => "COUNTIF", LiftedArgs::at(&[1]);
+        CountIf => "COUNTIF", LiftedArgs::at(&[1]).references_elsewhere();
         Days360 => "DAYS360", LiftedArgs::ALL;
         Decimal => "DECIMAL", LiftedArgs::ALL;
         Degrees => "DEGREES", LiftedArgs::ALL;
@@ -581,7 +581,7 @@ define_function_registry! {
         IsError => "ISERROR", LiftedArgs::ALL;
         Product => "PRODUCT", LiftedArgs::NONE;
         Radians => "RADIANS", LiftedArgs::ALL;
-        RankEq => "RANK.EQ", LiftedArgs::at(&[0, 2]);
+        RankEq => "RANK.EQ", LiftedArgs::at(&[0, 2]).references_elsewhere();
         Replace => "REPLACE", LiftedArgs::ALL;
         RoundUp => "ROUNDUP", LiftedArgs::ALL;
         StdevP => "STDEV.P", LiftedArgs::NONE;
@@ -595,18 +595,18 @@ define_function_registry! {
         Workday => "WORKDAY", LiftedArgs::at(&[0, 1]).of_tool_pak();
         XLookup => "XLOOKUP", LiftedArgs::at(&[0, 4, 5]);
         AverageA => "AVERAGEA", LiftedArgs::NONE;
-        CountIfs => "COUNTIFS", LiftedArgs::every_second_from(1);
-        Indirect => "INDIRECT", LiftedArgs::NONE;
+        CountIfs => "COUNTIFS", LiftedArgs::every_second_from(1).references_elsewhere();
+        Indirect => "INDIRECT", LiftedArgs::at(&[0, 1]);
         IsNumber => "ISNUMBER", LiftedArgs::ALL;
         Quotient => "QUOTIENT", LiftedArgs::ALL.of_tool_pak();
         Sequence => "SEQUENCE", LiftedArgs::ALL;
-        Subtotal => "SUBTOTAL", LiftedArgs::at(&[0]);
+        Subtotal => "SUBTOTAL", LiftedArgs::at(&[0]).references_elsewhere();
         TextJoin => "TEXTJOIN", LiftedArgs::at(&[1]);
         YearFrac => "YEARFRAC", LiftedArgs::ALL.of_tool_pak();
-        AverageIf => "AVERAGEIF", LiftedArgs::at(&[1]);
+        AverageIf => "AVERAGEIF", LiftedArgs::at(&[1]).references_elsewhere();
         DateValue => "DATEVALUE", LiftedArgs::ALL;
         Hyperlink => "HYPERLINK", LiftedArgs::ALL;
-        IsFormula => "ISFORMULA", LiftedArgs::NONE;
+        IsFormula => "ISFORMULA", LiftedArgs::NONE.references_elsewhere();
         IsLogical => "ISLOGICAL", LiftedArgs::ALL;
         IsNonText => "ISNONTEXT", LiftedArgs::ALL;
         ModeSngl => "MODE.SNGL", LiftedArgs::NONE;
@@ -614,15 +614,15 @@ define_function_registry! {
         TimeValue => "TIMEVALUE", LiftedArgs::ALL;
         Transpose => "TRANSPOSE", LiftedArgs::NONE;
         TrimRange => "TRIMRANGE", LiftedArgs::at(&[1, 2]);
-        AverageIfs => "AVERAGEIFS", LiftedArgs::every_second_from(2);
+        AverageIfs => "AVERAGEIFS", LiftedArgs::every_second_from(2).references_elsewhere();
         ChooseCols => "CHOOSECOLS", LiftedArgs::NONE;
         ChooseRows => "CHOOSEROWS", LiftedArgs::NONE;
-        CountBlank => "COUNTBLANK", LiftedArgs::NONE;
+        CountBlank => "COUNTBLANK", LiftedArgs::NONE.references_elsewhere();
         ErrorType => "ERROR.TYPE", LiftedArgs::ALL;
         Substitute => "SUBSTITUTE", LiftedArgs::ALL;
         SumProduct => "SUMPRODUCT", LiftedArgs::NONE;
         Concatenate => "CONCATENATE", LiftedArgs::ALL;
-        FormulaText => "FORMULATEXT", LiftedArgs::NONE;
+        FormulaText => "FORMULATEXT", LiftedArgs::NONE.references_elsewhere();
         IsoCeiling => "ISO.CEILING", LiftedArgs::ALL;
         NetworkDays => "NETWORKDAYS", LiftedArgs::at(&[0, 1]).of_tool_pak();
         NumberValue => "NUMBERVALUE", LiftedArgs::ALL;

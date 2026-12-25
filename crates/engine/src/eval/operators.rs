@@ -147,6 +147,19 @@ impl From<EvalMatrix> for Operand {
 }
 
 impl Operand {
+    /// The value at a place of the result: one row repeats down, one column
+    /// across, and outside a smaller array there is `#N/A`.
+    pub(super) fn shown_at(&self, row: usize, column: usize) -> Value {
+        let Self::Array(matrix) = self else {
+            return self.first();
+        };
+        let own_row = if matrix.rows == 1 { 0 } else { row };
+        let own_column = if matrix.columns == 1 { 0 } else { column };
+        matrix
+            .get(own_row, own_column)
+            .unwrap_or(Value::Error(FormulaError::Na))
+    }
+
     /// `op` applied to every element.
     fn with_unary(mut self, op: UnaryOp) -> FormulaResult<Self> {
         if let Self::Scalar(value) = &self {
