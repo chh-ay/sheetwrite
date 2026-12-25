@@ -109,6 +109,20 @@ export const workbook: Workbook = {
           condition: { kind: "list", source: `=Prices!$A$1:$A$${PRICES.length}` },
           policy: "reject",
         },
+        {
+          id: "quantity",
+          range: area(TOP, END - 1, QUANTITY, QUANTITY),
+          condition: { kind: "number", comparison: { operator: "greaterThanOrEqual", value: 0 } },
+          policy: "reject",
+          helpText: "How many? Write a number.",
+        },
+        {
+          id: "discount",
+          range: area(TOP, END - 1, DISCOUNT, DISCOUNT),
+          condition: { kind: "number", comparison: { operator: "between", min: 0, max: 1 } },
+          policy: "reject",
+          helpText: "Write a discount between 0% and 100%, such as 7%.",
+        },
       ],
       activeCell: { row: TOP + 1, col: QUANTITY },
     },
@@ -234,8 +248,9 @@ export function readInvoice(grid: Grid, typed?: Typed): Invoice {
     const { resolved } = grid.store.getCell({ sheet: SHEET, row, col });
     if (typed?.row !== row || typed.col !== col) return resolved;
     const { value } = parseCellEntry(typed.text, col === DISCOUNT ? DISCOUNT_FORMAT : undefined);
-    const is_number = value.kind === "literal" && typeof value.value === "number";
-    return is_number ? value.value : resolved;
+    const number = value.kind === "literal" && typeof value.value === "number" ? value.value : -1;
+    const is_accepted = number >= 0 && (col !== DISCOUNT || number <= 1);
+    return is_accepted ? number : resolved;
   };
   const number = (row: number, col: number) => Number(read(row, col)) || 0;
   const text = (row: number) => String(read(row, QUANTITY) ?? "");
