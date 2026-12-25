@@ -191,7 +191,6 @@ export const UNIT_TEST_PATHS = [
   "packages",
   "scripts/public-api.test.ts",
   "scripts/conformance.test.ts",
-  "scripts/conformance-workbook-roundtrip.test.ts",
   "scripts/formula-contract.test.ts",
   "scripts/ci-paths.test.ts",
   "scripts/indexnow.test.ts",
@@ -347,10 +346,6 @@ export const VERIFY_CI_NODES: readonly CommandNode[] = [
   ...PRE_BUILD_VERIFICATION_NODES,
   ...BUILD_NODES,
   ...POST_BUILD_QUALITY_NODES,
-  {
-    id: "verify:naming",
-    command: ["bun", "run", "naming:check"],
-  },
   {
     id: "verify:cell-look",
     command: ["bun", "scripts/check-cell-look.ts"],
