@@ -374,7 +374,7 @@ const LOOP_SHEETS: [&[TypedCell]; 12] = [
     ],
     &[
         (1, 4, "=SORT(D3:E4)"),
-        (1, 7, "=IF(F2>1,E2,F2)"),
+        (2, 7, "=IF(F2>1,E2,F2)"),
         (1, 3, "=SEQUENCE(2)+E2*0+H3"),
         (9, 6, "=SEQUENCE(2)+H3"),
         (1, 5, "=INDIRECT(\"G11\")"),

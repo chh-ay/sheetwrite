@@ -393,13 +393,17 @@ impl CellStore {
     }
 
     /// The loop that `formulas` form. While loops iterate, and once formulas took turns
-    /// with a spill, with those that one of them was in before.
+    /// with a spill, with those that one of them was in before. Not for spills alone
+    /// without iteration: the others show their 0 then, and these have to show one, too.
     fn joined_loop(
         &mut self,
         mut formulas: Vec<FormulaId>,
         results: &mut FormulaResults,
     ) -> OpenLoop {
-        if self.circular.is_iterating() || results.spill_pass().loops.are_joined(&formulas) {
+        let spill_pass = results.spill_pass();
+        let has_value = |id: &FormulaId| !spill_pass.spills.ids.contains(*id);
+        let took_turns = formulas.iter().any(has_value) && spill_pass.loops.are_joined(&formulas);
+        if self.circular.is_iterating() || took_turns {
             formulas = self.join_loops(formulas, results);
         }
 
