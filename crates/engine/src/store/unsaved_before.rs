@@ -1,7 +1,7 @@
 //! Which cells were unsaved before a transaction. When one of its operations is
 //! refused, the host takes the others back, and the same cells are unsaved again.
 
-use sheetwrite_document::SheetId;
+use sheetwrite_document::{NoRoom, SheetId};
 
 use super::CellStore;
 use crate::cells::UnsavedCell;
@@ -25,6 +25,20 @@ impl CellStore {
                 self.unsaved_before.push((sheet_id.clone(), unsaved));
             }
         }
+    }
+
+    /// Whether a sheet has more unsaved cells than it may, and more than at
+    /// [`Self::keep_unsaved_cells`].
+    pub(super) fn check_unsaved_limit(&self) -> Result<(), NoRoom> {
+        let passed = self.unsaved_before.iter().find_map(|(sheet_id, before)| {
+            let sheet = self.tabs.with_id(sheet_id)?;
+            let cells = &self.sheets[sheet].cells;
+            let unsaved_count = cells.paged_stats()?.dirty_cells;
+            let count_max = cells.unsaved_cells_max()?;
+            (unsaved_count > count_max.max(before.len())).then_some(count_max)
+        });
+
+        passed.map_or(Ok(()), |count_max| Err(NoRoom::UnsavedCells { count_max }))
     }
 
     pub fn forget_unsaved_cells(&mut self) {

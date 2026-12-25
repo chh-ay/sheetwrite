@@ -72,6 +72,12 @@ impl EditState {
         };
     }
 
+    /// Ends an edit that was taken back. The next one gets its revision.
+    pub(super) const fn drop_edit(&mut self, revision: u64) {
+        self.running = Running::Idle;
+        self.last_revision = (revision & !NEEDS_NO_ROOM).wrapping_sub(1);
+    }
+
     pub(super) const fn end_edit(&mut self) {
         self.running = Running::Idle;
     }

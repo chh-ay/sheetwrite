@@ -36,7 +36,6 @@ export const WASM_MEMORY_OWNERS = [
   "wasm.sheet-indexes-metadata",
   "wasm.spill-ranges",
   "wasm.spill-owners",
-  "wasm.spill-blockers",
 ] as const;
 
 /** One retained-memory owner reported by the WASM cell store. */

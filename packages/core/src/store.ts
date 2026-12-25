@@ -104,7 +104,7 @@ import { withoutStaleXlsxGraphs } from "./store/xlsx-graphs.js";
 import { setTransactionStorageRevision } from "./transaction-admission.js";
 import type { InverseApplicationOptions, TransactionInverses } from "./transaction-inverses.js";
 import { TransactionPreparation } from "./transaction-preparation.js";
-import { rollbackPrefix, takeBackApplied } from "./transaction-rollback.js";
+import { appliedTransaction, rollbackPrefix, takeBackApplied } from "./transaction-rollback.js";
 import type { CellScalar, Column, ColumnFilter } from "./types/cell.js";
 import type { CellAddress, Range, SheetId } from "./types/coordinates.js";
 import type { Dashboard, DashboardItem } from "./types/dashboard.js";
@@ -1273,10 +1273,7 @@ export class SheetwriteStore implements Store {
     if (kept) this.workbook.xlsxSource = freezeXlsxSource(kept);
 
     this.epoch += 1;
-    const transaction =
-      effects.appliedPatches.length === effective_tx.patches.length
-        ? effective_tx
-        : { ...effective_tx, patches: effects.appliedPatches };
+    const transaction = appliedTransaction(effective_tx, effects.appliedPatches);
     setTransactionStorageRevision(transaction, effects.storageRevision);
     // A formula of this commit may call a family that is not loaded yet.
     requestMissingCode(this.workbook.sheets);

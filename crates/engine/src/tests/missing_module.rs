@@ -136,6 +136,59 @@ fn a_formulas_code_is_asked_for_before_anything_calculates_it() {
     }
 }
 
+/// Everyday formulas over ranges show their value at once; only the functions
+/// that return lists, and conditions over arrays, load the array module.
+#[test]
+fn calculating_with_arrays_needs_no_module() {
+    // A1:A4 holds 1, 2, 4 and 8.
+    const AT_ONCE: &[(&str, &str)] = &[
+        ("=SUMPRODUCT((A1:A4>1)*A1:A4)", "14"),
+        ("=SUMPRODUCT(--(A1:A4>1),A1:A4)", "14"),
+        ("=SUM((A1:A4>1)*A1:A4)", "14"),
+        ("=MATCH(1,(A1:A4>1)*(A1:A4<8),0)", "2"),
+        ("=LOOKUP(2,1/(A1:A4<>\"\"),A1:A4)", "8"),
+        ("=SUM({1,2,3})", "6"),
+        ("=SUM(COUNTIF(A1:A4,{1,2}))", "2"),
+        ("=SUM(LARGE(A1:A4,{1,2}))", "12"),
+        ("=SUM(LEN(A1:A4))", "4"),
+        ("=A1:A4*2", "2"),
+        ("=A1:A4", "1"),
+        ("=SUM(ROW(A1:A4))", "10"),
+        ("=SUM(INDEX(A1:B4,0,1))", "15"),
+    ];
+    const LISTS: &[(&str, &str)] = &[
+        ("=SUM(FILTER(A1:A4,A1:A4>1))", "14"),
+        ("=SORT(A1:A4,,-1)", "8"),
+        ("=ROWS(UNIQUE(A1:A4))", "4"),
+        ("=SUM(SEQUENCE(4))", "10"),
+        ("=SUM(TAKE(A1:A4,2))", "3"),
+        ("=SUM(TRANSPOSE(A1:A4))", "15"),
+        ("=SUM(IF(A1:A4>1,A1:A4))", "14"),
+    ];
+
+    for &(formula, expected) in AT_ONCE {
+        let (mut store, sheet) = store_with_numbers();
+        let _loader = Loader::with_nothing_loaded();
+
+        store.set_formula(sheet, 0, 2, formula, 0);
+        store.recompute(sheet);
+        assert_eq!(shown(&store, sheet, 0, 2), expected, "{formula}");
+        assert_eq!(take_pending_families(), 0, "{formula}");
+    }
+
+    for &(formula, expected) in LISTS {
+        let (mut store, sheet) = store_with_numbers();
+        let mut loader = Loader::with_nothing_loaded();
+
+        store.set_formula(sheet, 0, 2, formula, 0);
+        store.recompute(sheet);
+        assert_eq!(shown(&store, sheet, 0, 2), WAITING, "{formula}");
+
+        while loader.load_requested(&mut store) {}
+        assert_eq!(shown(&store, sheet, 0, 2), expected, "{formula}");
+    }
+}
+
 /// Every order of `modules`.
 fn orders(modules: &[Module]) -> Vec<Vec<Module>> {
     if modules.is_empty() {

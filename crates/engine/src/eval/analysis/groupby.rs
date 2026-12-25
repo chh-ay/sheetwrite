@@ -140,7 +140,7 @@ impl Context<'_, '_> {
         let mut total = 0.0;
         let mut last = 0.0;
         for &row in rows {
-            match range_number(&values.values[row * values.columns + column]) {
+            match range_number(&values.value(row, column)) {
                 Ok(Some(number)) => {
                     total += number;
                     last = number;
@@ -249,8 +249,9 @@ impl Axis {
         for &row in included {
             groups[0].rows.push(row);
             let mut parent = 0;
+            let row_values = fields.row(row);
             for width in 1..=fields.columns {
-                let values = &fields.values[row * fields.columns..row * fields.columns + width];
+                let values = &row_values[..width];
                 let value = &values[width - 1];
                 let bucket = buckets
                     .entry(GroupKey {
@@ -591,7 +592,7 @@ impl Aggregator {
             } else {
                 indices
                     .iter()
-                    .map(|&row| values.values[row * values.columns + column].clone())
+                    .map(|&row| values.value(row, column))
                     .collect()
             };
             Slot::Array {
@@ -694,13 +695,13 @@ fn sort_codes(
     if matrix.rows != 1 && matrix.columns != 1 {
         return Err(FormulaError::Value);
     }
-    let mut codes = Vec::with_capacity(matrix.values.len());
-    for value in &matrix.values {
-        let number = number_from_value(value)?;
+    let mut codes = Vec::with_capacity(matrix.cell_count());
+    for value in matrix.written_out() {
+        let number = number_from_value(&value)?;
         if number.fract() != 0.0 || number == 0.0 || number.abs() > (fields + values) as f64 {
             return Err(FormulaError::Value);
         }
-        if matrix.values.len() > 1 && number.abs() > fields as f64 {
+        if matrix.cell_count() > 1 && number.abs() > fields as f64 {
             return Err(FormulaError::Value);
         }
         codes.push(number as i32);
@@ -756,8 +757,8 @@ pub(crate) fn evaluate_matrix(
         || headers == 3
         || (headers == -1
             && values.rows > 1
-            && matches!(values.values[0], Value::Text(_))
-            && matches!(values.values[values.columns], Value::Number(_)));
+            && matches!(values.value(0, 0), Value::Text(_))
+            && matches!(values.value(1, 0), Value::Number(_)));
     // Excel shows headers only when `field_headers` asks for them
     // (2 or 3), and totals only the grand total by default, at any depth.
     let show_headers = headers == 2 || headers == 3;
@@ -815,7 +816,7 @@ pub(crate) fn evaluate_matrix(
     for row in usize::from(has_headers)..values.rows {
         if filter
             .as_ref()
-            .map(|matrix| bool_from_value(&matrix.values[row]))
+            .map(|matrix| bool_from_value(&matrix.value(row, 0)))
             .transpose()?
             .unwrap_or(true)
         {
@@ -1029,7 +1030,7 @@ pub(crate) fn evaluate_matrix(
 /// has headers, else Excel's generated `Row Field 1`, `Value 1`.
 fn header_name(fields: &EvalMatrix, has_headers: bool, column: usize, generated: &str) -> Value {
     if has_headers {
-        fields.values[column].clone()
+        fields.value(0, column)
     } else {
         Value::text(format!("{generated} {}", column + 1))
     }

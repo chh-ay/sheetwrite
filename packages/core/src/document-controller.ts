@@ -1,6 +1,7 @@
 // Inverse capture and the undo and redo stacks. `GridImpl` creates one per grid;
 // `SheetwriteStore` creates one for a rollback.
 
+import { cellA1 } from "./a1.js";
 import {
   atomicBatchLimits,
   isAtomicBatch,
@@ -70,6 +71,7 @@ import {
 } from "./step-refusal.js";
 import { storeEngine } from "./store/engine-registry.js";
 import type { MoveCellsOperation } from "./store/move-cells.js";
+import { shownObject } from "./store/object-lists.js";
 import { normalizedRange, rangesIntersect } from "./store/ranges.js";
 import type { UnloadedIssue } from "./store/unloaded-cells.js";
 import { awaitingFormulaRestores, spanFormulaRestores } from "./tab-edit-formulas.js";
@@ -937,9 +939,7 @@ export class DocumentController {
       case "setHyperlink":
       case "removeHyperlink": {
         const id = patch.op === "setHyperlink" ? patch.hyperlink.id : patch.id;
-        const previous = this.sheet_by_id(patch.sheet)?.hyperlinks?.find(
-          (entry) => entry.id === id,
-        );
+        const previous = shownObject(this.sheet_by_id(patch.sheet), "link", id);
         return entry_inverse(
           previous,
           (hyperlink) => ({
@@ -1012,9 +1012,7 @@ export class DocumentController {
       case "setProtectedRange":
       case "removeProtectedRange": {
         const id = patch.op === "setProtectedRange" ? patch.protectedRange.id : patch.id;
-        const previous = this.sheet_by_id(patch.sheet)?.protectedRanges?.find(
-          (entry) => entry.id === id,
-        );
+        const previous = shownObject(this.sheet_by_id(patch.sheet), "protectedRange", id);
         return entry_inverse(
           previous,
           (protected_range) => ({
@@ -1029,18 +1027,20 @@ export class DocumentController {
       }
 
       case "setSpillHolders": {
-        const marks = this.sheet_by_id(patch.sheet)?.spillHolders ?? [];
+        const sheet = this.sheet_by_id(patch.sheet);
         const cells = patch.cells.map(({ row, col }) => ({
           row,
           col,
-          holds: marks.some((mark) => mark.row === row && mark.col === col),
+          holds: shownObject(sheet, "spillHolder", cellA1(row, col)) !== undefined,
         }));
         return [{ ...patch, cells }];
       }
 
       case "setNote": {
-        const previous = this.sheet_by_id(patch.addr.sheet)?.notes?.find(
-          (note) => note.addr.row === patch.addr.row && note.addr.col === patch.addr.col,
+        const previous = shownObject(
+          this.sheet_by_id(patch.addr.sheet),
+          "note",
+          cellA1(patch.addr.row, patch.addr.col),
         );
         // Undo restores the note's visibility too: a removed note comes back
         // shown or hidden, and Show/Hide Note undoes.

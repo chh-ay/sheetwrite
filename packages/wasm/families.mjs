@@ -40,7 +40,7 @@ function with_requirements(names) {
  */
 const STACK_BYTES = 64 * 1024;
 const DEEP_STACK_BYTES = 256 * 1024;
-const DEEP_FAMILIES = new Set(["lambda", "dax", "pivot"]);
+const DEEP_FAMILIES = new Set(["array", "dax", "lambda", "pivot"]);
 const STACK_ALIGN = 16;
 
 /**

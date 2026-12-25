@@ -15,12 +15,14 @@ use super::analysis::lambda::{call_produces_array, parameter_reference};
 use super::argument::{Argument, Reference};
 use super::array::{ast_produces_array, call_shape, xlookup_returns_array, Shapes};
 use super::branches::{branches_are_lifted, returnable_arguments};
+use super::cells::{calculate_elements, Repeats, Source};
 use super::index::index_selects_whole_axis;
 use super::lookup::integer_arg;
 use super::matrix::{add_text_bytes, count_cells_built, range_from_ast, EvalMatrix};
 use super::operators::Operand;
 use super::range_view::ValueRows;
 use super::reference::{is_runtime_reference, is_single_cell};
+use super::shape::Extent;
 use super::shape::SizeBound;
 use super::{EvalAt, EvalPass, FORMULA_RECURSION_LIMIT};
 
@@ -168,10 +170,33 @@ const BUILT_CELL_STEPS: usize = 4;
 /// every nested call in every visible cell. Each argument is checked once.
 #[inline]
 pub(super) fn lifts(func: Func, arguments: &[Ast], shapes: Shapes<'_>) -> bool {
+    if reads_first_cell(func, arguments) {
+        return false;
+    }
+
     arguments
         .iter()
         .position(|argument| ast_produces_array(argument, shapes))
         .is_some_and(|first| array_at_value_arg(func, arguments, first, shapes))
+}
+
+/// Whether `func` is N or T and its argument may be a reference, of which they
+/// read the first cell: `N(A1:A3)` is one number, and `N(+A1:A3)` a list (both
+/// verified in Excel 16.0.20625). ROW and COLUMN give numbers, no reference:
+/// `SUM(N(ROW(A1:A3)))` is 6.
+pub(super) const fn reads_first_cell(func: Func, arguments: &[Ast]) -> bool {
+    matches!(func, Func::ToNumber | Func::ToText)
+        && !matches!(
+            arguments,
+            [Ast::Bin(..)
+                | Ast::Cmp(..)
+                | Ast::Neg(..)
+                | Ast::Pos(..)
+                | Ast::Percent(..)
+                | Ast::Chain(..)
+                | Ast::Func(Func::Row | Func::Column, ..)
+                | Ast::Array(_)]
+        )
 }
 
 /// Whether an argument of `func` that takes one value is an array, given
@@ -206,28 +231,38 @@ pub(super) fn literal(value: &Value) -> Ast {
     }
 }
 
-/// The arguments of the call for the element at `row`, `column`: each lifted
-/// argument's element as a literal, every other argument as written. Outside
-/// a smaller lifted argument the call gets `#N/A` there, as the operators
-/// give, and handles it as it handles any error: GETPIVOTDATA's
-/// `"Product",{"A","B","A"}` beside two regions is `#REF!` in the third
-/// element (verified in Excel 16.0.20625).
+/// The arguments of the call for one element: each lifted argument's `value_of`
+/// that element as a literal, every other argument as written. Outside a
+/// smaller lifted argument the call gets `#N/A`, as the operators give, and
+/// handles it as it handles any error: GETPIVOTDATA's `"Product",{"A","B","A"}`
+/// beside two regions is `#REF!` in the third element (verified in Excel
+/// 16.0.20625).
+#[inline(never)]
 fn element_args(
     arguments: &[Ast],
     operands: &[Option<Operand>],
-    row: usize,
-    column: usize,
+    value_of: &dyn Fn(usize) -> Value,
 ) -> Box<[Ast]> {
+    let mut lifted_count = 0;
     arguments
         .iter()
         .zip(operands)
-        .map(|(argument, operand)| match operand {
-            Some(lifted) => lifted
-                .at(row, column)
-                .map_or_else(|| literal(&Value::Error(FormulaError::Na)), literal),
-            None => argument.clone(),
+        .map(|(argument, operand)| {
+            if operand.is_none() {
+                return argument.clone();
+            }
+
+            let value = value_of(lifted_count);
+            lifted_count += 1;
+            literal(&value)
         })
         .collect()
+}
+
+/// [`element_args`] for the first element.
+fn first_element_args(arguments: &[Ast], operands: &[Option<Operand>]) -> Box<[Ast]> {
+    let firsts: Vec<Value> = operands.iter().flatten().map(Operand::first).collect();
+    element_args(arguments, operands, &|index| firsts[index].clone())
 }
 
 /// The argument of `VLOOKUP` and `HLOOKUP` that numbers the columns or rows
@@ -247,13 +282,12 @@ const fn is_table_lookup(func: Func) -> bool {
 /// column past every table, so a found key gives `#REF!` and a missing one
 /// `#N/A`.
 fn first_table_number(numbers: &EvalMatrix) -> Value {
-    let past_every_table = Value::Number(f64::from(i32::MAX));
-    numbers
-        .values
-        .first()
-        .filter(|number| integer_arg(number).is_ok())
-        .cloned()
-        .unwrap_or(past_every_table)
+    let first = numbers.value(0, 0);
+    if integer_arg(&first).is_ok() {
+        first
+    } else {
+        Value::Number(f64::from(i32::MAX))
+    }
 }
 
 /// The rows and columns that all operands are broadcast to.
@@ -309,6 +343,10 @@ impl ElementSteps {
         Ok(())
     }
 }
+
+/// The arguments of a lifted call, `None` for one that doesn't take one value,
+/// and the bytes of all of them.
+type LiftedOperands = (Vec<Option<Operand>>, usize);
 
 impl CellStore {
     /// A lifted `call` as an array, or `None` when no argument that takes
@@ -396,7 +434,7 @@ impl CellStore {
             return None;
         }
 
-        let element = element_args(call.args, operands, 0, 0);
+        let element = first_element_args(call.args, operands);
         let one_key = LiftedCall {
             args: &element,
             ..call
@@ -429,6 +467,32 @@ impl CellStore {
         })
     }
 
+    /// The arguments that take one value, each evaluated once.
+    fn lifted_operands(
+        &self,
+        func: Func,
+        arguments: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> FormulaResult<LiftedOperands> {
+        let value_args = value_args(func);
+        let mut operands = Vec::with_capacity(arguments.len());
+        let mut bytes = 0_usize;
+        for (index, argument) in arguments.iter().enumerate() {
+            let lifted = value_args.takes(index) && !matches!(argument, Ast::Missing);
+            let operand = lifted
+                .then(|| self.lifted_operand(argument, value_args.refuses_range(index), at, pass))
+                .transpose()?;
+            if let Some(evaluated) = &operand {
+                bytes = bytes
+                    .checked_add(evaluated.bytes())
+                    .ok_or(FormulaError::Num)?;
+            }
+            operands.push(operand);
+        }
+        Ok((operands, bytes))
+    }
+
     /// The lifted call: the arguments that take one value evaluated once and
     /// broadcast to one shape, and the function run once for each element.
     /// An empty argument stays empty, so each call reads its default.
@@ -443,26 +507,11 @@ impl CellStore {
             sheet,
             depth,
         } = call;
-        let value_args = value_args(func);
         let at = EvalAt::new(sheet, depth);
         self.lifted_bound(func, arguments, sheet)
             .refuse_too_large()?;
 
-        let mut operands = Vec::with_capacity(arguments.len());
-        let mut operand_bytes = 0_usize;
-        for (index, argument) in arguments.iter().enumerate() {
-            let lifted = value_args.takes(index) && !matches!(argument, Ast::Missing);
-            let operand = lifted
-                .then(|| self.lifted_operand(argument, value_args.refuses_range(index), at, pass))
-                .transpose()?;
-            if let Some(evaluated) = &operand {
-                operand_bytes = operand_bytes
-                    .checked_add(evaluated.bytes())
-                    .ok_or(FormulaError::Num)?;
-            }
-            operands.push(operand);
-        }
-
+        let (mut operands, operand_bytes) = self.lifted_operands(func, arguments, at, pass)?;
         if is_table_lookup(func) {
             if let Some(result) = self.eval_table_numbers(call, &mut operands, pass) {
                 return result;
@@ -477,16 +526,13 @@ impl CellStore {
                     || self.gives_one_value(argument, at, pass)
             })
         {
-            let element = element_args(&shared.arguments, &operands, 0, 0);
+            let element = first_element_args(&shared.arguments, &operands);
             if returns_array(func, &element, pass.shapes(self.name_scope(sheet))) {
                 return self.eval_array_function(func, &element, at, pass);
             }
         }
 
-        let cells = EvalMatrix::validate_shape(rows, columns, 1, operand_bytes)?;
-        let mut bytes = operand_bytes + cells * size_of::<Value>();
-        let mut values = Vec::with_capacity(cells);
-        let positions = (0..rows).flat_map(|row| (0..columns).map(move |column| (row, column)));
+        let mut bytes = operand_bytes;
         let source = match shared.arguments.first() {
             Some(argument) if selects_from_source(func) && func != Func::Index => {
                 Some(self.listed_source(func, argument, at, pass))
@@ -497,8 +543,17 @@ impl CellStore {
             shared_cells: shared.cells,
             spent: 0,
         };
-        for (row, column) in positions {
-            let element = element_args(&shared.arguments, &operands, row, column);
+        let sources: Vec<Source<'_>> = operands.iter().flatten().map(Operand::source).collect();
+        // Each element is another random number.
+        let repeats = if func == Func::RandBetween {
+            Repeats::EachRow
+        } else {
+            Repeats::Once
+        };
+        let size = Extent { rows, columns };
+        let result = calculate_elements(&sources, size, repeats, &mut |elements| {
+            let element =
+                element_args(&shared.arguments, &operands, &|index| elements.value(index));
             let value = match &source {
                 Some(listed) => listed
                     .as_ref()
@@ -512,10 +567,10 @@ impl CellStore {
                 None => self.charged_element(&Ast::call(func, element), at, &mut steps, pass)?,
             };
             add_text_bytes(&mut bytes, &value)?;
-            values.push(value);
-        }
+            Ok(value)
+        })?;
 
-        Ok(EvalMatrix::new(rows, columns, values))
+        Ok(result.into())
     }
 
     /// The call for one element, its cost added to `steps`.
@@ -571,7 +626,7 @@ impl CellStore {
 
             match self.argument_matrix(evaluated, at, pass) {
                 Ok(matrix) => {
-                    shared.cells += matrix.values.len();
+                    shared.cells += matrix.cell_count();
                     shared.arguments.to_mut()[index] = matrix.into_node();
                 }
                 Err(error) if index == 0 => shared.source_error = Some(error),
@@ -595,10 +650,12 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
     ) -> Result<EvalMatrix, FormulaError> {
         let id = match func {
-            Func::Sequence => return self.eval_sequence(element, at.sheet, pass, at.depth + 1),
+            Func::Sequence => {
+                return self.eval_sequence_family(element, at.sheet, pass, at.depth + 1)
+            }
             Func::Take | Func::Drop => {
                 return self
-                    .eval_cut(func, element, at.deeper(), pass)
+                    .eval_cut_family(func, element, at.deeper(), pass)
                     .map(ValueRows::into_matrix)
             }
             Func::TrimRange => {

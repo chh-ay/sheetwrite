@@ -165,9 +165,9 @@ fn cells_of_object(object: &DocumentObject) -> BTreeSet<CellPos> {
             | OnDemandObject::DashboardItem(_)
             | OnDemandObject::ValidationRule(_)
             | OnDemandObject::ConditionalFormat(_)
-            | OnDemandObject::Table(_)
-            | OnDemandObject::DefinedName(_) => panic!("{object:?} is tested elsewhere"),
+            | OnDemandObject::Table(_) => panic!("{object:?} is tested elsewhere"),
         },
+        DocumentObject::DefinedName(_) => panic!("{object:?} is tested elsewhere"),
     }
 }
 
@@ -426,7 +426,7 @@ fn a_sort_takes_along_what_lies_in_one_of_its_rows() {
 }
 
 #[test]
-fn a_link_points_to_its_target_cells_wherever_they_go() {
+fn a_link_keeps_the_address_of_its_target_wherever_cells_go() {
     let (sheet, other) = (SheetId::new("s1").unwrap(), SheetId::new("s2").unwrap());
     let on = |sheet: &SheetId, at: &str| {
         LinkTarget::Cells(SheetArea {
@@ -445,19 +445,22 @@ fn a_link_points_to_its_target_cells_wherever_they_go() {
         }
     };
 
-    let here = |shift| MovedCells::on_sheet(&sheet, shift);
-
-    assert_eq!(target_after(&here(insert(3, 4))), on(&sheet, "A7"));
-    assert_eq!(target_after(&here(remove(5, 5))), LinkTarget::Broken);
-    assert_eq!(target_after(&here(remove(9, 9))), on(&sheet, "A5"));
-    assert_eq!(
-        target_after(&here(Shift::Cut(cut("A5", "F9")))),
-        on(&sheet, "F9")
-    );
-
+    let rows_above = MovedCells::on_sheet(&sheet, insert(3, 4));
+    let its_own_row = MovedCells::on_sheet(&sheet, remove(5, 5));
     let to_other = MovedCells::cut(&sheet, &other, cut("A5", "F9"));
+    for moved in [rows_above, its_own_row, to_other] {
+        assert_eq!(target_after(&moved), on(&sheet, "A5"));
+    }
 
-    assert_eq!(target_after(&to_other), on(&other, "F9"));
+    // The link's own cell moves with its row.
+    let item = link("A5", on(&sheet, "A5"));
+    let moved = MovedCells::on_sheet(&sheet, insert(3, 4));
+    let AfterMove::Changed { on_own_sheet, .. } =
+        item.after_move(&ObjectScope::Sheet(sheet.clone()), &moved)
+    else {
+        panic!("the link moves");
+    };
+    assert_eq!(on_own_sheet, Some(link("A7", on(&sheet, "A5"))));
 }
 
 struct Random(u64);

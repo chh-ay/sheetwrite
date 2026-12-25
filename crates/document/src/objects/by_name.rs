@@ -1,0 +1,80 @@
+use super::sorted_blocks::SortedBlocks;
+use crate::ids::ObjectId;
+use crate::object::shared::SharedObject;
+use crate::object::DocumentObject;
+use crate::on_demand_object::OnDemandObject;
+use crate::sorted_positions::sorted_positions;
+use crate::text_rules::folded;
+
+/// The name that some others may not have.
+pub(crate) fn own_name(object: &DocumentObject) -> Option<&str> {
+    if let DocumentObject::DefinedName(defined) = object {
+        return Some(defined.name.as_str());
+    }
+
+    match object.on_demand()? {
+        OnDemandObject::Table(table) => Some(table.name.as_str()),
+        OnDemandObject::NamedView(view) => Some(view.name.as_str()),
+        OnDemandObject::Slicer(slicer) => Some(slicer.name.as_str()),
+        OnDemandObject::Timeline(timeline) => Some(timeline.name.as_str()),
+        OnDemandObject::Measure(measure) => Some(measure.name.as_str()),
+        OnDemandObject::CalculatedColumn(column) => Some(column.name.as_str()),
+        OnDemandObject::Hierarchy(hierarchy) => Some(hierarchy.name.as_str()),
+        OnDemandObject::StoredTable(table) => Some(table.name.as_str()),
+        OnDemandObject::SavedQuery(query) => Some(query.name.as_str()),
+        OnDemandObject::ValidationRule(_)
+        | OnDemandObject::ConditionalFormat(_)
+        | OnDemandObject::Picture(_)
+        | OnDemandObject::SparklineGroup(_)
+        | OnDemandObject::Chart(_)
+        | OnDemandObject::DashboardItem(_)
+        | OnDemandObject::Relationship(_)
+        | OnDemandObject::DateTable(_)
+        | OnDemandObject::Pivot(_) => None,
+    }
+}
+
+/// Finds the objects of a list by their own name, in any letter case.
+/// Without the objects themselves, so that they can change in place.
+#[derive(Clone, Debug, Default)]
+pub(super) struct IdsByName {
+    /// In the order of the folded names.
+    sorted: SortedBlocks<(String, ObjectId)>,
+}
+
+impl IdsByName {
+    pub(super) fn new(objects: &[SharedObject]) -> Self {
+        let named: Vec<_> = objects.iter().filter_map(entry).collect();
+        let order = sorted_positions(named.len(), &|one, other| {
+            named.get(one).cmp(&named.get(other))
+        });
+
+        Self {
+            sorted: SortedBlocks::new(order.into_iter().map(|position| named[position].clone())),
+        }
+    }
+
+    pub(super) fn insert(&mut self, object: &SharedObject) {
+        if let Some(added) = entry(object) {
+            self.sorted.insert(added, Ord::cmp);
+        }
+    }
+
+    pub(super) fn remove(&mut self, object: &SharedObject) {
+        if let Some(removed) = entry(object) {
+            self.sorted.remove(&|other| other.cmp(&removed), &|_| true);
+        }
+    }
+
+    /// While a change is checked, two objects can have the same name.
+    pub(super) fn ids<'n>(&'n self, folded_name: &'n str) -> impl Iterator<Item = &'n ObjectId> {
+        self.sorted
+            .from(&|(name, _)| name.as_str() < folded_name)
+            .take_while(move |(name, _)| name == folded_name)
+            .map(|(_, id)| id)
+    }
+}
+
+fn entry(object: &SharedObject) -> Option<(String, ObjectId)> {
+    Some((folded(own_name(object)?), object.id().clone()))
+}

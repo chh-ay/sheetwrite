@@ -44,15 +44,12 @@ fn first_on(
     key: &ObjectKey,
     object_type: ObjectType,
 ) -> Option<ObjectKey> {
-    let others = objects.iter(&key.scope, object_type);
-    let mut in_the_way = others.filter(|other| {
-        let is_itself = object_type == key.object_type && *other.id() == key.id;
-        !is_itself && area_of(other).is_some_and(|taken| taken.intersects(area))
-    });
+    let on_these_cells = objects.meeting(&key.scope, object_type, area);
+    let mut keys = on_these_cells
+        .into_iter()
+        .map(|object| ObjectKey::of(object, &key.scope));
 
-    in_the_way
-        .next()
-        .map(|object| ObjectKey::of(object, &key.scope))
+    keys.find(|other| other != key)
 }
 
 /// `None` for an object that is neither a table nor a merge.

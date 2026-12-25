@@ -32,7 +32,7 @@ const MAX_DIRTY_RECTS: usize = 64;
 const FORMULAS_PER_SEEDED_CELL: usize = 64;
 
 /// Inclusive source coordinates; rectangles never enumerate logical sheet area.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct DirtyRect {
     pub(crate) row_start: u32,
     pub(crate) col_start: u32,
@@ -114,8 +114,8 @@ impl DirtyRect {
 /// writes append to the tail, which may hold repeats, so the list is sorted
 /// and deduplicated in place before it grows: repeated edits of a few cells
 /// stay bounded without hashing.
-#[derive(Default)]
-struct DirtyCells {
+#[derive(Clone, Debug, Default)]
+pub(crate) struct DirtyCells {
     cells: Vec<CellKey>,
     sorted_len: usize,
 }
@@ -206,7 +206,8 @@ pub(crate) enum DirtySeeds<'a> {
 /// Exactly one representation is live: scalar edits stay exact, bulk source
 /// writes store bounds, and structural/load paths stay whole-sheet. Switching
 /// from cells to ranges carries every earlier cell into the bounded list.
-enum DirtyState {
+#[derive(Clone, Debug)]
+pub(crate) enum DirtyState {
     Cells(DirtyCells),
     Ranges(Vec<DirtyRect>),
     All,
@@ -714,6 +715,14 @@ impl SheetFormulas {
             DirtyState::Ranges(ranges) => !ranges.is_empty(),
             DirtyState::All => true,
         }
+    }
+
+    pub(crate) const fn dirty(&self) -> &DirtyState {
+        &self.dirty
+    }
+
+    pub(crate) fn set_dirty(&mut self, dirty: DirtyState) {
+        self.dirty = dirty;
     }
 
     /// Marks one source cell dirty. Repeated writes of one cell coalesce, so

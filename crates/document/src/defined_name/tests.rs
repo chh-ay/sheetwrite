@@ -4,7 +4,7 @@ use crate::document::DocumentChanges;
 use crate::formula::Formula;
 use crate::ids::SheetId;
 use crate::object::change::ObjectChanges;
-use crate::on_demand_object::OnDemandObject;
+use crate::object::DocumentObject;
 use crate::record::from_json;
 use crate::tabs::TabChange;
 
@@ -95,6 +95,47 @@ fn a_name_follows_its_cells() {
     }
 }
 
+/// Each step is one change of `id=name`, or of `id` alone to remove it.
+#[test]
+fn a_name_is_free_once_nothing_in_its_scope_has_it() {
+    let cases = [
+        ("a=Rate; b=rate", false),
+        ("a=Rate; a=RATE; b=Rate", false),
+        ("a=Rate; a=Net; b=Rate", true),
+        ("a=Rate; a; b=Rate", true),
+        ("a=Rate b=Net; a=Net b=Rate", true),
+        ("a=Rate b=Net; a=Net", false),
+        ("a=Rate b=Net c=Tax; b=Tax c=Net; a=Tax", false),
+        ("a=Rate b=Net c=Tax; b=Tax c=Net; a=Gross b=Rate", true),
+    ];
+
+    for (steps, is_taken) in cases {
+        let mut document = empty_document();
+        let outcomes: Vec<_> = steps
+            .split("; ")
+            .map(|step| document.change(names(step).into()).is_ok())
+            .collect();
+
+        let (last, before) = outcomes.split_last().unwrap();
+        assert!(before.iter().all(|is_made| *is_made), "{steps}");
+        assert_eq!(*last, is_taken, "{steps}");
+    }
+}
+
+fn names(step: &str) -> ObjectChanges {
+    let changes: Vec<_> = step
+        .split(' ')
+        .map(|change| match change.split_once('=') {
+            Some((id, name)) => format!(
+                r#"{{"type":"name","put":{{"id":"{id}","name":"{name}","target":{{"formula":"=1"}}}}}}"#
+            ),
+            None => format!(r#"{{"type":"name","remove":"{change}"}}"#),
+        })
+        .collect();
+
+    from_json(&format!("[{}]", changes.join(","))).unwrap()
+}
+
 /// Excel keeps the name and shows `#REF!`.
 #[test]
 fn a_name_outlives_the_sheet_it_points_to() {
@@ -116,8 +157,8 @@ fn a_name_outlives_the_sheet_it_points_to() {
     let left = objects(&document);
     assert_eq!(left.len(), 1);
     assert!(matches!(
-        left[0].1.on_demand(),
-        Some(OnDemandObject::DefinedName(defined))
+        &left[0].1,
+        DocumentObject::DefinedName(defined)
             if defined.target == NameTarget::Formula(Formula::new("=#REF!").unwrap())
     ));
 
