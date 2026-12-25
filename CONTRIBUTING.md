@@ -229,14 +229,6 @@ you can tell from a name alone whether it is public.
 - **Destructured keys** keep their key and get a snake_case alias:
   `const { rowIndex: row_index } = cell`.
 
-`bun run naming:check` enforces this, and CI runs it. It lists every
-non-exported function, local variable, parameter and private member whose name
-is not snake_case, and fails when there is one.
-`bun scripts/snake-case-internals.ts apply` renames them with the TypeScript
-checker. When a new name would clash with one already in scope, pick a name in
-`scripts/snake-case-internals.names.json`. Generated `*.gen.ts` files are
-skipped.
-
 ## Adding a glyph
 
 Every command the toolbar, the ribbon, the context menu or the sheet tab menu
