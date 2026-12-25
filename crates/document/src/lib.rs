@@ -334,6 +334,7 @@ pub use link::Link;
 pub use link::LinkLabel;
 pub use link::LinkTarget;
 pub use link::WebAddress;
+pub use linked_workbook::book_key;
 pub use linked_workbook::LinkedName;
 pub use linked_workbook::LinkedNameFormula;
 pub use linked_workbook::LinkedNames;

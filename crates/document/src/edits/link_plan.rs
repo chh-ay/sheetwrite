@@ -11,8 +11,8 @@ use crate::edits::object_plan::ObjectPlace;
 use crate::edits::plan::{area_of_sheet, not_possible, Planner};
 use crate::edits::target::{Refusal, Target};
 use crate::edits::workbook::LinkReaders;
-use crate::ids::{ObjectId, SheetId};
-use crate::linked_workbook::{LinkedSheet, LinkedSheets, LinkedWorkbook, NameInLink};
+use crate::ids::{ObjectId, ObjectScope, SheetId};
+use crate::linked_workbook::{book_key, LinkedSheet, LinkedSheets, LinkedWorkbook, NameInLink};
 use crate::object::patch::ObjectPatch;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
@@ -75,6 +75,14 @@ fn read_values(input: &mut Input<'_, '_>) -> Option<CellBlock> {
     }
 }
 
+fn linked_workbook(object: &DocumentObject) -> Option<&LinkedWorkbook> {
+    if let Some(OnDemandObject::LinkedWorkbook(workbook)) = object.on_demand() {
+        Some(workbook)
+    } else {
+        None
+    }
+}
+
 impl Planner<'_> {
     /// A sheet that isn't among `given` is gone from the other workbook.
     pub(super) fn set_linked_values(
@@ -84,9 +92,8 @@ impl Planner<'_> {
     ) -> Result<(), Refusal> {
         let place = ObjectPlace::of_workbook();
         let before = self.object(&place, ObjectType::LinkedWorkbook, id)?;
-        let Some(OnDemandObject::LinkedWorkbook(known)) = before.on_demand() else {
-            return Err(not_possible(EditAction::SetLinkedValues));
-        };
+        let known =
+            linked_workbook(&before).ok_or_else(|| not_possible(EditAction::SetLinkedValues))?;
 
         let given_sheets = given.iter().map(|sheet| self.linked_sheet(known, sheet));
         let sheets = LinkedSheets::new(given_sheets.collect()).ok_or_else(|| {
@@ -95,7 +102,7 @@ impl Planner<'_> {
         })?;
         let after = LinkedWorkbook {
             sheets,
-            ..known.as_ref().clone()
+            ..known.clone()
         };
 
         let mut changes = Vec::new();
@@ -166,6 +173,36 @@ impl Planner<'_> {
         Ok(true)
     }
 
+    /// A link that gets the source of another one becomes one with it, as in Excel, and shows its
+    /// values. Returns whether it did. Another file with the same name isn't the same source.
+    pub(super) fn join_links(&mut self, before: &DocumentObject, after: &DocumentObject) -> bool {
+        let (Some(earlier), Some(changed)) = (linked_workbook(before), linked_workbook(after))
+        else {
+            return false;
+        };
+        let is_renamed = book_key(&earlier.name) != book_key(&changed.name);
+        let found = self
+            .workbook
+            .linked_workbook_called(&changed.name)
+            .filter(|_| is_renamed);
+        let Some(other) = found else {
+            return false;
+        };
+        if changed.address != other.address && changed.address != earlier.address {
+            return false;
+        }
+
+        let joined = LinkedWorkbook {
+            id: earlier.id.clone(),
+            ..other.clone()
+        };
+        let whole = DocumentObject::from(OnDemandObject::LinkedWorkbook(Box::new(joined)));
+        let patch = ObjectPatch::between(ObjectScope::Workbook, before, whole.into());
+        let change = patch.map(|content| AllowedChange::joined_links(content, &other));
+        self.list.changes.extend(change);
+        true
+    }
+
     /// Without the workbook, whatever reads it would show `#REF!`.
     pub(super) fn check_not_read(&self, object: &DocumentObject) -> Result<(), Refusal> {
         let readers = self.readers_of(object);
@@ -199,12 +236,10 @@ impl Planner<'_> {
 
     /// Nothing for another object.
     fn readers_of(&self, object: &DocumentObject) -> LinkReaders {
-        if let Some(OnDemandObject::LinkedWorkbook(workbook)) = object.on_demand() {
+        linked_workbook(object).map_or_else(LinkReaders::default, |workbook| {
             self.workbook
                 .readers_of_linked_workbook(workbook.name.as_str())
-        } else {
-            LinkReaders::default()
-        }
+        })
     }
 
     /// A sheet keeps its id, so that what reads it goes on reading it.

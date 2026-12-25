@@ -5,11 +5,12 @@ use std::cell::RefCell;
 
 use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::{
-    AllowedChange, BlockSize, CalculatedCells, CellBlock, ChangeRefusal, DocumentObject,
+    book_key, AllowedChange, BlockSize, CalculatedCells, CellBlock, ChangeRefusal, DocumentObject,
     EditableWorkbook, EditedSheet, EditedWorkbook, FinishedEdit, Formula, FormulaReference,
-    FormulaReferences, FrozenPanes, LinkReaders, LockState, NewIds, NoTyping, ObjectId, ObjectKey,
-    ObjectScope, ObjectType, Permissions, ProtectedRange, ProtectedWorkbook, RuleAnswer, RuleValue,
-    SettingsChange, SheetArea, SheetId, Style, StyleRuns, Tabs, TriedCell, TypedCells, UndoList,
+    FormulaReferences, FrozenPanes, LinkReaders, LinkedWorkbook, LockState, NameInLink, NewIds,
+    NoTyping, ObjectId, ObjectKey, ObjectScope, ObjectType, Permissions, ProtectedRange,
+    ProtectedWorkbook, RuleAnswer, RuleValue, SettingsChange, SheetArea, SheetId, Style, StyleRuns,
+    Tabs, TriedCell, TypedCells, UndoList,
 };
 
 use crate::calc::{is_external_sheet, parse};
@@ -18,6 +19,7 @@ use crate::convert::u32_from_usize;
 use crate::formula_rewrite::translate_formula;
 use crate::sheet_handle::SheetHandle;
 use crate::store::edits::changes_in_steps::{ChangesInSteps, WholeEdit};
+use crate::store::edits::linked_sheets::linked_workbooks;
 use crate::store::edits::made_changes::MadeChanges;
 use crate::store::edits::room::rect_of;
 use crate::store::edits::structural_changes::is_structural;
@@ -187,6 +189,16 @@ impl EditedWorkbook for OpenWorkbook<'_> {
 
     fn object(&self, key: &ObjectKey) -> Option<DocumentObject> {
         self.read(|store| store.document().objects().object(key).cloned())
+    }
+
+    fn linked_workbook_called(&self, name: &NameInLink) -> Option<LinkedWorkbook> {
+        let key = book_key(name);
+        self.read(|store| {
+            let mut linked = linked_workbooks(store.document());
+            linked
+                .find(|workbook| book_key(&workbook.name) == key)
+                .cloned()
+        })
     }
 
     fn readers_of_linked_workbook(&self, name: &str) -> LinkReaders {

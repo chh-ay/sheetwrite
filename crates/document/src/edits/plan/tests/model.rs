@@ -23,6 +23,7 @@ use crate::formula::a1_text::A1Text;
 use crate::formula::{EndFromCell, Formula, FormulaReferences};
 use crate::frozen_panes::FrozenPanes;
 use crate::ids::{ObjectId, SheetId};
+use crate::linked_workbook::{LinkedWorkbook, NameInLink};
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
@@ -452,6 +453,10 @@ impl EditedWorkbook for Model {
         None
     }
 
+    fn linked_workbook_called(&self, _name: &NameInLink) -> Option<LinkedWorkbook> {
+        None
+    }
+
     fn readers_of_linked_workbook(&self, _name: &str) -> LinkReaders {
         LinkReaders::default()
     }
@@ -704,6 +709,10 @@ impl EditedWorkbook for ModelInSteps<'_> {
 
     fn object(&self, key: &ObjectKey) -> Option<DocumentObject> {
         self.model.object(key)
+    }
+
+    fn linked_workbook_called(&self, name: &NameInLink) -> Option<LinkedWorkbook> {
+        self.model.linked_workbook_called(name)
     }
 
     fn readers_of_linked_workbook(&self, name: &str) -> LinkReaders {

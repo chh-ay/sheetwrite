@@ -73,6 +73,10 @@ impl Planner<'_> {
             return Ok(());
         }
 
+        if self.join_links(&before, patch.whole()) {
+            return Ok(());
+        }
+
         check_cells(place.sheet.as_ref(), patch.whole())?;
         self.keep_object(&place, EditedObject::Changed { before, patch });
         Ok(())

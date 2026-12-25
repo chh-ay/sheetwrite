@@ -16,7 +16,7 @@ const ADD: &str = r#"[{"action":"setObject","type":"linkedWorkbook","object":{
 /// The formulas of Excel's recording, and one with a name of the linked workbook.
 fn formulas_that_wait() -> CellStore {
     let mut store = store();
-    assert!(store.set_named_formula("Far", -1, "='[Budget.xlsx]Annual'!$A$1:$A$3"));
+    assert!(store.set_named_formula("Far", -1, "=[Budget.xlsx]Annual!$A$1:$A$3"));
     for (row, formula) in [
         "=[Budget.xlsx]Annual!A1",
         "=SUM([Budget.xlsx]Annual!A1:A3)",
@@ -157,6 +157,83 @@ fn another_source_is_named_by_every_formula() {
 
     undone(&mut store, &renamed.changes.undo);
     assert_eq!(everything(&store), before);
+}
+
+/// What people meet: a name on a linked sheet, new values with one row more, then Ctrl+Z and Ctrl+Y.
+#[test]
+fn a_name_reads_its_cells_after_new_values_an_undo_and_a_redo() {
+    let mut store = store();
+    changed(&mut store, ADD);
+    changed(&mut store, &values("[[1],[2],[3]]"));
+    let far = "='[Budget.xlsx]Annual'!$A$1:$A$3";
+    assert!(store.set_named_formula("Far", -1, far));
+    let typed = changed(
+        &mut store,
+        r#"[{"action":"writeCells","target":"Data!A1","values":{"formula":"=SUM(Far)"}}]"#,
+    );
+    assert_eq!(store.get_cell(0, 0, 0).num(), 6.0);
+
+    changed(&mut store, &values("[[10],[20],[30],[40]]"));
+    assert_eq!(store.get_cell(0, 0, 0).num(), 60.0);
+    let redo = undone(&mut store, &typed.changes.undo);
+    assert_eq!(store.formula_source(0, 0, 0), None);
+    undone(&mut store, &redo);
+    assert_eq!(store.get_cell(0, 0, 0).num(), 60.0);
+    assert_eq!(store.named_formula_source("Far", -1).as_deref(), Some(far));
+}
+
+/// Recorded in Excel: all formulas name Sales, show its values, and one link is left.
+#[test]
+fn a_link_that_gets_the_source_of_another_becomes_one_with_it() {
+    let mut store = formulas_that_wait();
+    changed(&mut store, ADD);
+    changed(&mut store, &values("[[1],[2],[3]]"));
+
+    let sales_ids = NewIds::new(2);
+    let sales_id = sales_ids.next();
+    let add = ADD
+        .replace("Budget", "Sales")
+        .replace("\"annual\"", "\"sales\"");
+    let fill =
+        values("[[100],[101],[102]]").replace(NewIds::new(1).next().as_str(), sales_id.as_str());
+    for edits in [&add, &fill] {
+        let (result, _) = apply_with_ids(&mut store, edits, &NewIds::new(2));
+        assert_eq!(result.status, EditStatus::Changed, "{:?}", codes(&result));
+    }
+    store.set_formula(0, 5, 0, "=[Sales.xlsx]Annual!A1", 0);
+    assert!(store.set_named_formula("Always", -1, "='[Sales.xlsx]Annual'!$A$2"));
+    store.set_formula(0, 6, 0, "=Always", 0);
+    store.recompute(0);
+    let always = |store: &CellStore| [5, 6].map(|row| store.get_cell(0, row, 0).num());
+    let before = everything(&store);
+
+    let change_source = |name: &str, address: &str| {
+        format!(
+            r#"[{{"action":"setObject","type":"linkedWorkbook","id":"{}","object":{{"name":"{name}"{address}}}}}]"#,
+            NewIds::new(1).next().as_str()
+        )
+    };
+    let other_file = change_source(
+        "sales.xlsx",
+        r#","address":"https://other.example/Sales.xlsx""#,
+    );
+    let (refused, _) = apply(&mut store, &other_file);
+    assert_eq!(codes(&refused)[0].0, ProblemCode::NameTaken);
+
+    let joined = changed(&mut store, &change_source("sales.xlsx", ""));
+    assert_eq!(shown(&store), ["100", "303", "100", "303", "303"]);
+    assert_eq!(always(&store), [100.0, 101.0]);
+    assert_eq!(sources(&store)[0], "=[Sales.xlsx]Annual!A1");
+    assert!(store.sheet_called("[Budget.xlsx]Annual").is_none());
+    let after = everything(&store);
+
+    let redo = undone(&mut store, &joined.changes.undo);
+    assert_eq!(shown(&store), ["1", "6", "1", "6", "6"]);
+    assert_eq!(always(&store), [100.0, 101.0]);
+    assert_eq!(everything(&store), before);
+
+    undone(&mut store, &redo);
+    assert_eq!(everything(&store), after);
 }
 
 #[test]

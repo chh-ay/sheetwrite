@@ -38,6 +38,12 @@ checked_text! {
     }
 }
 
+/// What formulas find the workbook by.
+#[must_use]
+pub fn book_key(name: &NameInLink) -> String {
+    sheet_name_key(&format!("[{}]", name.as_str()))
+}
+
 record! {
     LinkedSheet {
         id: SheetId = "id",

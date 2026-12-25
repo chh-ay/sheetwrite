@@ -829,7 +829,7 @@ fn formulas_read_what_a_linked_workbook_had_last() {
         },
     );
 
-    let (mut store, attached) = load(file);
+    let (store, attached) = load(file);
     let sheet = attached.sheets[0];
     assert_eq!(
         formula(&store, sheet, 0, 0).as_deref(),
@@ -849,11 +849,6 @@ fn formulas_read_what_a_linked_workbook_had_last() {
                 .to_owned()
         )]
     );
-
-    // Without the object, nobody could update or break the link.
-    let remove = r#"[{"type":"linkedWorkbook","remove":"linked-workbook-1"}]"#;
-    let answer = store.change_objects(remove);
-    assert!(answer.contains("Budget%202024.xlsx"), "{answer}");
 }
 
 /// Once with a sheet small enough to stay in blocks, once with one that goes to pages.

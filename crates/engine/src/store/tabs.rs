@@ -38,6 +38,17 @@ pub(super) struct RemovedSheet {
     pub(super) row_count: usize,
     /// While its edit may be taken back.
     pub(super) kept: Option<Box<KeptSheet>>,
+    /// Names that read another linked workbook since this one went.
+    pub(super) respelled_names: Vec<RespelledName>,
+}
+
+/// A defined name with its formula, which names a linked workbook.
+pub(super) struct RespelledName {
+    pub(super) name: String,
+    /// As [`NameInput`](super::names::NameInput) has it.
+    pub(super) scope: i32,
+    pub(super) before: String,
+    pub(super) after: String,
 }
 
 impl Tabs {
@@ -155,6 +166,19 @@ impl Tabs {
 
     pub(super) fn keep_place_of(&mut self, sheet_id: SheetId, removed: RemovedSheet) {
         self.removed.insert(sheet_id, removed);
+    }
+
+    pub(super) fn keep_respelled_names(&mut self, sheet_id: &SheetId, names: Vec<RespelledName>) {
+        if let Some(removed) = self.removed.get_mut(sheet_id) {
+            removed.respelled_names = names;
+        }
+    }
+
+    pub(super) fn take_respelled_names(&mut self, sheet_id: &SheetId) -> Vec<RespelledName> {
+        let removed = self.removed.get_mut(sheet_id);
+        removed.map_or_else(Vec::new, |before| {
+            std::mem::take(&mut before.respelled_names)
+        })
     }
 
     /// `None` for a sheet that wasn't removed here, or is there again.

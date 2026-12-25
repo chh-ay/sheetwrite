@@ -7,10 +7,11 @@ use sheetwrite_base::{Area, Axis, CellPos};
 use sheetwrite_document::{
     AllowedChange, BlockCell, BlockSize, CalculatedCells, CellBlock, Change, ChangeRefusal,
     DocumentObject, EditOptions, EditableWorkbook, EditedSheet, EditedWorkbook, FinishedEdit,
-    Formula, FormulaReference, FormulaReferences, FrozenPanes, LinkReaders, LockState, NewIds,
-    NoTyping, ObjectChanges, ObjectId, ObjectKey, ObjectType, Permissions, ProtectedRange,
-    ProtectedWorkbook, RuleAnswer, RuleValue, SettingsChange, SheetArea, SheetId, SheetKind,
-    SheetName, SheetVisibility, Style, StyleRuns, Tab, Tabs, TriedCell, TypedCells, UndoList,
+    Formula, FormulaReference, FormulaReferences, FrozenPanes, LinkReaders, LinkedWorkbook,
+    LockState, NameInLink, NewIds, NoTyping, ObjectChanges, ObjectId, ObjectKey, ObjectType,
+    Permissions, ProtectedRange, ProtectedWorkbook, RuleAnswer, RuleValue, SettingsChange,
+    SheetArea, SheetId, SheetKind, SheetName, SheetVisibility, Style, StyleRuns, Tab, Tabs,
+    TriedCell, TypedCells, UndoList,
 };
 use sheetwrite_engine::check_formula_syntax;
 
@@ -150,6 +151,10 @@ impl EditedWorkbook for FileEdits<'_> {
     }
 
     /// Nothing gets it: [`FileEdits::make`] refuses every object.
+    fn linked_workbook_called(&self, _name: &NameInLink) -> Option<LinkedWorkbook> {
+        None
+    }
+
     fn readers_of_linked_workbook(&self, _name: &str) -> LinkReaders {
         LinkReaders::default()
     }

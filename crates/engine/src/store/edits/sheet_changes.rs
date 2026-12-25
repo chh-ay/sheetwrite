@@ -157,6 +157,7 @@ impl CellStore {
             n_cols,
             row_count,
             kept: Some(Box::new(taken.kept)),
+            respelled_names: Vec::new(),
         };
         self.tabs.keep_place_of(sheet_id.clone(), place);
 

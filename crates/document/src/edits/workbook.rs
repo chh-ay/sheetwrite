@@ -10,6 +10,7 @@ use crate::edits::cell_input::CellInput;
 use crate::formula::{Formula, FormulaReferences};
 use crate::frozen_panes::FrozenPanes;
 use crate::ids::{ObjectId, SheetId};
+use crate::linked_workbook::{LinkedWorkbook, NameInLink};
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
@@ -172,6 +173,9 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     fn has_settings(&self, sheet_id: &SheetId, change: &SettingsChange) -> bool;
 
     fn object(&self, key: &ObjectKey) -> Option<DocumentObject>;
+
+    /// By its name in capital or small letters.
+    fn linked_workbook_called(&self, name: &NameInLink) -> Option<LinkedWorkbook>;
 
     /// What reads the linked workbook with this name, also through a name.
     fn readers_of_linked_workbook(&self, name: &str) -> LinkReaders;

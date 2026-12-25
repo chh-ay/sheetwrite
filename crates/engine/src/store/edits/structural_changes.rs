@@ -227,7 +227,7 @@ impl CellStore {
         let undo = self
             .change_document(changes.clone(), made_by)
             .map_err(ChangeRefusal::Document)?;
-        let lost = self.follow_linked_workbooks(&undo, &|_| (1, 1))?;
+        let lost = self.follow_linked_workbooks(&undo)?;
 
         let mut all = vec![Change::Document(undo)];
         all.extend(lost);
