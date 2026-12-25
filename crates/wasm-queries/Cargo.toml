@@ -1,0 +1,24 @@
+[package]
+name = "sheetwrite-wasm-queries"
+version = "0.8.1"
+edition = "2021"
+license = "MIT"
+description = "The JavaScript exports of the query steps."
+publish = false
+
+[lib]
+# Cargo skips LTO without a warning when `rlib` stands beside it. With it, joins and groups take
+# about a quarter less time, and the module is about 3% larger.
+crate-type = ["cdylib"]
+
+[dependencies]
+sheetwrite-base = { path = "../base" }
+sheetwrite-document = { path = "../document" }
+sheetwrite-queries = { path = "../queries" }
+wasm-bindgen = "0.2"
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = ["-O3", "-g"]
+
+[lints]
+workspace = true

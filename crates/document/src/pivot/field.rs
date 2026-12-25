@@ -7,6 +7,7 @@ use super::PivotCaption;
 use crate::chosen::Chosen;
 use crate::column_id::ColumnId;
 use crate::data_model::ModelColumn;
+use crate::formula::Formula;
 use crate::record::{
     checked_list, checked_text, one_of, record, whole_number, write_list, Input, Record,
 };
@@ -15,7 +16,6 @@ use crate::text_rules::is_within;
 
 const FIELD_COUNT_MAX: usize = 1_024;
 const ITEM_COUNT_MAX: usize = 10_000;
-const FORMULA_UNITS_MAX: usize = 8_192;
 
 whole_number! {
     /// Its own in the pivot. It stays when the columns of the source move.
@@ -61,7 +61,7 @@ impl Record for PivotItems {
 checked_text! {
     /// It calculates with the sums of other fields, which it names.
     PivotFormula: |formula: &str| {
-        !formula.is_empty() && is_within(formula, FORMULA_UNITS_MAX)
+        !formula.is_empty() && is_within(formula, Formula::UNITS_MAX)
     }
 }
 

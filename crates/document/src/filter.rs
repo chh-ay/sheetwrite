@@ -1,5 +1,6 @@
 use crate::finite_number::FiniteNumber;
 use crate::record::{checked_list, checked_text, choice, one_of, record, whole_number};
+use crate::scalar_value::CellText;
 use crate::style::Color;
 use crate::text_rules::is_within;
 
@@ -36,11 +37,7 @@ checked_list! {
 }
 
 checked_text! {
-    ShownText: fits_in_a_cell
-}
-
-fn fits_in_a_cell(text: &str) -> bool {
-    is_within(text, 32_767)
+    ShownText: |text: &str| is_within(text, CellText::UNITS_MAX)
 }
 
 record! {

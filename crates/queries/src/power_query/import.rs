@@ -14,28 +14,34 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::ops::Range;
 
+use sheetwrite_base::Axis;
+use sheetwrite_document::{
+    ColumnId, ColumnName, ObjectId, QueryColumn, QueryColumns, QueryName, QuerySteps, SavedQuery,
+};
+
 use super::parse::{parse_section, Member};
 use super::syntax::Kind;
-use super::{dependency_order, Loss, QuerySource, SavedQuery};
+use super::{dependency_order, Loss};
 use crate::column::{Batch, Column};
-use crate::name_key::NameIndex;
-use crate::plan::{ColumnSpec, Limits};
+use crate::limits::Limits;
+use crate::name_index::NameIndex;
 use arguments::{column_pairs, identifier};
 use source::{typed_source, DeclaredColumn, TypedSource};
 use steps::Builder;
 
 /// Most columns of an imported table, as a worksheet has no more.
-const COLUMN_COUNT_MAX: u16 = 16_384;
+const COLUMN_COUNT_MAX: u32 = Axis::Column.length();
 /// Most queries of one section; a workbook saves no more.
 const QUERY_COUNT_MAX: usize = 1_024;
+const SECTION_BYTES_MAX: usize = 4 * 1024 * 1024;
 /// Per section. 1,000 queries with 20 steps over 100 columns visit about 10 million.
 const COLUMN_VISIT_COUNT_MAX: usize = 1 << 30;
 
 const FIRST_SUFFIX: u32 = 2;
 
-/// The plan keeps the number but not that M rounds it or reads `50%` as 0.5.
+/// A step keeps the number but not that M rounds it or reads `50%` as 0.5.
 const NUMBER_TYPE_LOSS: &str = "number-type";
-/// The plan has no place for a member's attributes, such as the description of a query.
+/// A saved query has no place for a member's attributes, such as its description.
 const ATTRIBUTES_LOSS: &str = "attributes";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -105,26 +111,36 @@ impl ColumnIds {
         for table in joined {
             budget.spend(table.columns().len())?;
             for column in table.columns() {
-                ids.taken.insert(column.id().to_owned(), FIRST_SUFFIX);
+                ids.taken
+                    .insert(column.id().as_str().to_owned(), FIRST_SUFFIX);
             }
         }
 
         Ok(ids)
     }
 
-    fn columns(&mut self, declared: Vec<DeclaredColumn>) -> Outcome<Vec<ColumnSpec>> {
-        if declared.len() > usize::from(COLUMN_COUNT_MAX) {
-            return refuse("limit", "");
+    fn columns(&mut self, declared: &[DeclaredColumn]) -> Outcome<QueryColumns> {
+        if declared.is_empty() {
+            return refuse("schema", "Table.TransformColumnTypes");
         }
 
-        Ok(declared
-            .into_iter()
-            .map(|(name, column_type)| ColumnSpec {
-                id: self.fresh(&name),
-                name,
-                column_type,
+        let columns = declared.iter().map(|(name, column_type)| {
+            let (id, header) = self.column(name)?;
+            Ok(QueryColumn {
+                id,
+                name: header,
+                column_type: *column_type,
             })
-            .collect())
+        });
+
+        QueryColumns::new(columns.collect::<Outcome<_>>()?).map_or_else(|| refuse("limit", ""), Ok)
+    }
+
+    /// An id for a new column with this name. Both are at most as long as Excel's names.
+    fn column(&mut self, name: &str) -> Outcome<(ColumnId, ColumnName)> {
+        ColumnId::new(&self.fresh(name))
+            .zip(ColumnName::new(name))
+            .map_or_else(|| refuse("limit", name), Ok)
     }
 
     fn fresh(&mut self, name: &str) -> String {
@@ -153,7 +169,7 @@ struct ImportedMember {
 type MemberLoss = (Option<usize>, &'static str);
 
 struct Inputs<'a> {
-    outputs: &'a [(String, Batch)],
+    outputs: &'a [(ObjectId, Batch)],
     named: Vec<&'a Batch>,
 }
 
@@ -174,15 +190,13 @@ fn import_member(
     };
 
     let TypedSource {
-        kind,
-        source_id,
-        locator,
+        origin,
         columns: declared,
         binding_count,
         loss,
     } = typed_source(bindings)?;
     let mut ids = ColumnIds::apart_from(&inputs.named, budget)?;
-    let columns = ids.columns(declared)?;
+    let source = origin.with_columns(ids.columns(&declared)?)?;
 
     let mut builder = Builder {
         locals: body.local_names().collect(),
@@ -190,7 +204,7 @@ fn import_member(
         limits: Limits::default(),
         budget,
         ids,
-        table: source_table(&columns)?,
+        table: source_table(source.columns())?,
         steps: Vec::new(),
         losses: Vec::new(),
     };
@@ -210,6 +224,14 @@ fn import_member(
         return refuse("argument", function);
     }
 
+    let (Some(id), Some(name)) = (ObjectId::new(&member.name), QueryName::new(&member.name)) else {
+        return refuse("limit", "shared");
+    };
+    // The list also refuses a condition that is nested too deeply to be saved.
+    let Some(steps) = QuerySteps::new(builder.steps) else {
+        return refuse("limit", "Table.SelectRows");
+    };
+
     let source_losses = loss
         .into_iter()
         .chain(member.has_attributes.then_some(ATTRIBUTES_LOSS));
@@ -219,15 +241,10 @@ fn import_member(
         .collect();
     Ok(ImportedMember {
         query: SavedQuery {
-            id: member.name.clone(),
-            name: member.name.clone(),
-            source: QuerySource {
-                kind,
-                source_id,
-                locator,
-                columns,
-            },
-            steps: builder.steps,
+            id,
+            name,
+            source,
+            steps,
             output: None,
         },
         output: builder.table,
@@ -235,14 +252,15 @@ fn import_member(
     })
 }
 
-fn source_table(columns: &[ColumnSpec]) -> Outcome<Batch> {
+fn source_table(columns: &QueryColumns) -> Outcome<Batch> {
     const FUNCTION: &str = "Table.TransformColumnTypes";
 
-    if columns.is_empty() {
-        return refuse("schema", FUNCTION);
-    }
-
-    let empty = columns.iter().cloned().map(Column::new).collect();
+    let empty = columns
+        .as_slice()
+        .iter()
+        .cloned()
+        .map(Column::new)
+        .collect();
     Batch::new(empty, 0, &Limits::default()).map_err(|issue| Refusal {
         reason: "plan",
         detail: format!("{FUNCTION}: {}", issue.code),
@@ -276,6 +294,10 @@ fn named_members(member: &Member, position: usize, members: &NameIndex<'_>) -> V
 /// Reads a section document; supported members become queries, the rest are
 /// reported with their text spans. A malformed section fails as a whole.
 pub fn import_section(text: &str) -> Result<SectionImport, &'static str> {
+    if text.len() > SECTION_BYTES_MAX {
+        return Err("limit");
+    }
+
     let members = parse_section(text)?;
     let names: Vec<&str> = members.iter().map(|member| member.name.as_str()).collect();
     let positions = NameIndex::new(&names);
@@ -289,7 +311,7 @@ pub fn import_section(text: &str) -> Result<SectionImport, &'static str> {
         left: Cell::new(COLUMN_VISIT_COUNT_MAX),
     };
     let mut section = SectionImport::default();
-    let mut outputs: Vec<(String, Batch)> = Vec::new();
+    let mut outputs: Vec<(ObjectId, Batch)> = Vec::new();
     // The index in `outputs` of each member, or why it stays as text; `None` before its turn.
     let mut results: Vec<Option<Outcome<usize>>> = members.iter().map(|_| None).collect();
 

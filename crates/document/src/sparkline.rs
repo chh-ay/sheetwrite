@@ -26,7 +26,7 @@ pub struct Sparklines(Vec<Sparkline>);
 
 impl Sparklines {
     /// As many as a column has cells.
-    pub const COUNT_MAX: usize = 1_048_576;
+    pub const COUNT_MAX: usize = usize_from_u32(Axis::Row.length());
 
     #[must_use]
     pub fn new(sparklines: Vec<Sparkline>) -> Option<Self> {

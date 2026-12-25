@@ -1,6 +1,8 @@
 //! Bulk render-window assembly: one boundary crossing per visible window,
 //! including the conditional-format rules evaluated against it.
 
+use sheetwrite_document::{is_within, Formula};
+
 use crate::eval::statistics::percentile;
 use crate::eval::ConditionalPlace;
 use crate::formula_slots::{FormulaResults, FormulaStore};
@@ -27,8 +29,6 @@ use conditional::{cond_matches_for_window, CondWindow, Shown, WindowRows};
 /// Global style id of a cell with no style of its own.
 const NO_STYLE_ID: u32 = 0;
 
-/// Longest formula source a rule parses; a longer one never holds.
-const MAX_CONDITIONAL_FORMULA_BYTES: usize = 8_192;
 
 /// Matches of one window are reported as one bit per rule, in words of this
 /// many bits.
@@ -195,7 +195,7 @@ fn translated_formula(ast: &Ast, shift: (i64, i64)) -> Ast {
 
 /// `source` parsed for `sheet` at A1; `None` when it is too long or does not parse.
 fn conditional_formula(store: &CellStore, source: &str, sheet: SheetHandle) -> Option<Ast> {
-    (source.len() <= MAX_CONDITIONAL_FORMULA_BYTES)
+    is_within(source, Formula::UNITS_MAX)
         .then(|| store.parse_formula_entry(source, sheet, 0, 0).ast)
         .flatten()
 }

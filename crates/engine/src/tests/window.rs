@@ -202,6 +202,34 @@ fn conditional_formula_rules_shift_relative_refs_stop_and_follow_dependency_edit
 }
 
 #[test]
+fn conditional_formula_rules_as_long_as_excel_allows_hold_in_any_script() {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(1, 1);
+    let mut rule_matches = |formula: String| {
+        store.set_conditional_rules(
+            sheet,
+            &[6],
+            &[0, 0, 0, 0],
+            &[0.0],
+            vec![formula],
+            &[0],
+            &[],
+            Vec::new(),
+            &[],
+        );
+        decode_window(store.get_window(sheet, 0, 1, &[0])).cond_matches
+    };
+    let padded = |units: usize| {
+        let formula = "=LEN(A1&\"\u{8a9e}\")=1".to_owned();
+        let spaces = " ".repeat(units - formula.encode_utf16().count());
+        formula + &spaces
+    };
+
+    assert_eq!(rule_matches(padded(8_192)), vec![1]);
+    assert_eq!(rule_matches(padded(8_193)), vec![0]);
+}
+
+#[test]
 fn conditional_formula_rules_read_computed_references_once() {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(2, 4);

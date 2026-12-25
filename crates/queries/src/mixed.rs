@@ -1,6 +1,6 @@
 use crate::buffers::{at, flat_index, row_index, Bits, Texts};
 use crate::column::Value;
-use crate::plan::Diagnostic;
+use crate::limits::Diagnostic;
 
 pub(crate) const NULL_TAG: u8 = 0;
 pub(crate) const NUMBER_TAG: u8 = 1;
@@ -10,7 +10,7 @@ pub(crate) const DATE_TAG: u8 = 4;
 pub(crate) const DATE_TIME_TAG: u8 = 5;
 pub(crate) const ERROR_TAG: u8 = 6;
 
-/// Tags select compact typed lanes; indexes select a lane entry or interned error code.
+/// A tag says in which list the value of a row is, and an index where it is there.
 #[derive(Debug, Default)]
 pub(crate) struct Mixed {
     pub(crate) tags: Vec<u8>,

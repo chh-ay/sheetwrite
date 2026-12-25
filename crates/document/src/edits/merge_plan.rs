@@ -3,10 +3,10 @@
 use sheetwrite_base::Area;
 
 use crate::address::A1Reference;
-use crate::edits::allowed_change::{EditedObject, WritableCells};
+use crate::edits::allowed_change::{AskedCells, EditedObject, WritableCells};
 use crate::edits::edit::EditAction;
 use crate::edits::object_plan::ObjectPlace;
-use crate::edits::plan::{allowed, area_of_sheet, not_possible, Planner};
+use crate::edits::plan::{allowed, not_possible, Planner};
 use crate::edits::target::{sheet_of, Refusal, Target};
 use crate::edits::workbook::EditedSheet;
 use crate::ids::SheetId;
@@ -19,10 +19,9 @@ use crate::problem::{Problem, ProblemCode};
 impl Planner<'_> {
     pub(super) fn merge_cells(&mut self, address: &A1Reference) -> Result<(), Refusal> {
         let sheet = sheet_of(self.workbook, address)?;
-        let all = area_of_sheet(sheet.size);
 
         for &named in address.areas() {
-            if !all.is_some_and(|cells| cells.covers(named)) {
+            if !sheet.cells.covers(named) {
                 let message = format!("{address} reaches past the end of the sheet.");
                 let problem = Problem::new(ProblemCode::OutsideSheet, message);
                 return Err(Box::new(problem.at(address.clone())));
@@ -81,7 +80,7 @@ impl Planner<'_> {
 
         let place = ObjectPlace::on_sheet(sheet.clone());
         for cells in self.writable(&target, open)? {
-            self.check_loaded(&target, cells.open())?;
+            self.check_loaded(&target, cells.open().cells())?;
             for old in &merges_inside {
                 self.keep_object(
                     &place,
@@ -131,18 +130,25 @@ impl Planner<'_> {
 
         // A note never moves along.
         self.remove_notes(target.sheet, place, &merged.area().without(at_corner));
-        let open: Vec<_> = parts.iter().map(WritableCells::open).collect();
+        let open: Vec<_> = parts
+            .iter()
+            .map(|part| AskedCells::Content(part.open()))
+            .collect();
         for object_type in [ObjectType::ValidationRule, ObjectType::ConditionalFormat] {
             self.take_cells(&open, object_type, |_| false)?;
         }
         // One that is on other cells of the merge too leaves the corner as well.
-        self.take_cells(&[cells.open()], ObjectType::Link, |link| {
-            let mut is_covered = false;
-            for_each_area(link, &mut |own| {
-                is_covered |= covered.iter().any(|area| area.intersects(own));
-            });
-            !is_covered
-        })?;
+        self.take_cells(
+            &[AskedCells::Content(cells.open())],
+            ObjectType::Link,
+            |link| {
+                let mut is_covered = false;
+                for_each_area(link, &mut |own| {
+                    is_covered |= covered.iter().any(|area| area.intersects(own));
+                });
+                !is_covered
+            },
+        )?;
 
         let mut is_written = false;
         for part in parts {
@@ -151,7 +157,7 @@ impl Planner<'_> {
                 .styles_after(part.open().cells(), None)
                 .ok_or_else(|| not_possible(EditAction::MergeCells))?;
             if !styles.changes_nothing() {
-                let plain = allowed(part.open().restyle(styles), &reference)?;
+                let plain = allowed(part.restyle_along(styles), &reference)?;
                 self.list.changes.push(plain);
                 is_written = true;
             }

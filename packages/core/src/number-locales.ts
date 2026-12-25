@@ -1,13 +1,10 @@
-// What a locale changes when a number or a date is shown: separators, the
-// names of months and days, the short date and the long time. For the locales
-// below these are Excel's own, read off in Excel 16.0 desktop with Windows set
-// to each region: Excel takes them from Windows, not from ICU, so they differ
-// from `Intl` (fr-FR groups digits with a space and abbreviates January as
-// `janv`). Any other tag is read from `Intl`. The cases these produce are in
-// `test/fixtures/number-locale-cases.json`, which the engine's locale
-// formatter reads too.
+// The signs of a locale that TypeScript reads itself, before or without the
+// engine. The engine has its own table of Excel's locales, with their names of
+// months and days (`crates/engine/src/eval/number_locale.rs`); both are checked
+// against `test/fixtures/number-locale-cases.json`. Any other tag is read from
+// `Intl` and passed to the engine whole.
 
-/** The parts of showing numbers and dates that differ by locale. */
+/** The signs and codes of numbers and dates in a locale. */
 export interface NumberLocale {
   readonly decimal: string;
   readonly group: string;
@@ -17,53 +14,12 @@ export interface NumberLocale {
   readonly shortDate: string;
   /** The long time as a format code (`h:mm:ss AM/PM`, `hh:mm:ss`). */
   readonly longTime: string;
-  /** The long date as a format code (`dddd, mmmm d, yyyy`), from `Intl` for every locale. */
-  readonly longDate: string;
-  readonly monthNames: readonly string[];
-  readonly monthAbbreviations: readonly string[];
-  /** From Sunday. */
-  readonly dayNames: readonly string[];
-  /** From Sunday. */
-  readonly dayAbbreviations: readonly string[];
   /**
    * Whether the formula bar shows a whole date with its time, `00:00:00`
    * (`15.01.2026  00:00:00` in de-DE), where other locales show the date alone.
    */
   readonly wholeDateShowsTime: boolean;
 }
-
-const ENGLISH_NAMES = {
-  monthNames: [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-  ],
-  monthAbbreviations: [
-    "Jan",
-    "Feb",
-    "Mar",
-    "Apr",
-    "May",
-    "Jun",
-    "Jul",
-    "Aug",
-    "Sep",
-    "Oct",
-    "Nov",
-    "Dec",
-  ],
-  dayNames: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
-  dayAbbreviations: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
-} as const;
 
 /** US English: the default of every formatter. */
 const US_NUMBER_LOCALE: NumberLocale = {
@@ -72,13 +28,12 @@ const US_NUMBER_LOCALE: NumberLocale = {
   dateSeparator: "/",
   shortDate: "m/d/yyyy",
   longTime: "h:mm:ss AM/PM",
-  longDate: "dddd, mmmm d, yyyy",
-  ...ENGLISH_NAMES,
   wholeDateShowsTime: false,
 };
 
-/** Excel's data for the locales it was read off in. */
-const EXCEL_NUMBER_LOCALES: Readonly<Record<string, NumberLocale>> = {
+/** Excel's locales, which the engine knows itself. */
+// Really wanted: the engine's functions for number formats show and read every text.
+export const SLOP_EXCEL_LOCALES: Readonly<Record<string, NumberLocale>> = {
   "en-US": US_NUMBER_LOCALE,
   "en-GB": {
     decimal: ".",
@@ -86,8 +41,6 @@ const EXCEL_NUMBER_LOCALES: Readonly<Record<string, NumberLocale>> = {
     dateSeparator: "/",
     shortDate: "dd/mm/yyyy",
     longTime: "hh:mm:ss",
-    longDate: "dddd, d mmmm yyyy",
-    ...ENGLISH_NAMES,
     wholeDateShowsTime: false,
   },
   "de-DE": {
@@ -96,37 +49,6 @@ const EXCEL_NUMBER_LOCALES: Readonly<Record<string, NumberLocale>> = {
     dateSeparator: ".",
     shortDate: "dd.mm.yyyy",
     longTime: "hh:mm:ss",
-    longDate: "dddd, d. mmmm yyyy",
-    monthNames: [
-      "Januar",
-      "Februar",
-      "März",
-      "April",
-      "Mai",
-      "Juni",
-      "Juli",
-      "August",
-      "September",
-      "Oktober",
-      "November",
-      "Dezember",
-    ],
-    monthAbbreviations: [
-      "Jan",
-      "Feb",
-      "Mrz",
-      "Apr",
-      "Mai",
-      "Jun",
-      "Jul",
-      "Aug",
-      "Sep",
-      "Okt",
-      "Nov",
-      "Dez",
-    ],
-    dayNames: ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"],
-    dayAbbreviations: ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"],
     wholeDateShowsTime: true,
   },
   "fr-FR": {
@@ -135,37 +57,6 @@ const EXCEL_NUMBER_LOCALES: Readonly<Record<string, NumberLocale>> = {
     dateSeparator: "/",
     shortDate: "dd/mm/yyyy",
     longTime: "hh:mm:ss",
-    longDate: "dddd d mmmm yyyy",
-    monthNames: [
-      "janvier",
-      "février",
-      "mars",
-      "avril",
-      "mai",
-      "juin",
-      "juillet",
-      "août",
-      "septembre",
-      "octobre",
-      "novembre",
-      "décembre",
-    ],
-    monthAbbreviations: [
-      "janv",
-      "févr",
-      "mars",
-      "avr",
-      "mai",
-      "juin",
-      "juil",
-      "août",
-      "sept",
-      "oct",
-      "nov",
-      "déc",
-    ],
-    dayNames: ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"],
-    dayAbbreviations: ["dim", "lun", "mar", "mer", "jeu", "ven", "sam"],
     wholeDateShowsTime: false,
   },
 };
@@ -245,11 +136,6 @@ function intl_locale(locale: string): NumberLocale {
     group: number_parts.find((part) => part.type === "group")?.value ?? ",",
     ...intl_short_date(locale),
     longTime: cycle === "h11" || cycle === "h12" ? "h:mm:ss AM/PM" : "hh:mm:ss",
-    longDate: intl_long_date(locale),
-    monthNames: intl_names(locale, "month", "long"),
-    monthAbbreviations: intl_names(locale, "month", "short"),
-    dayNames: intl_names(locale, "weekday", "long"),
-    dayAbbreviations: intl_names(locale, "weekday", "short"),
     wholeDateShowsTime: false,
   };
 }
@@ -262,7 +148,7 @@ function intl_locale(locale: string): NumberLocale {
  */
 export function numberLocale(locale: string | undefined): NumberLocale {
   if (locale === undefined) return US_NUMBER_LOCALE;
-  const excel = EXCEL_NUMBER_LOCALES[locale];
+  const excel = SLOP_EXCEL_LOCALES[locale];
   if (excel !== undefined) return excel;
   let found = intl_locales.get(locale);
   if (found === undefined) {
@@ -312,27 +198,33 @@ function currency_sign(locale: string): string {
   return (region && REGION_CURRENCY_SIGNS[region]) ?? "";
 }
 
-/** The locales a code can name by a Windows ID, such as `[$-407]` for German names. */
-export const NAMED_LOCALES: readonly string[] = Object.keys(EXCEL_NUMBER_LOCALES);
-
-/** `locale` as the engine takes it: its tag and parts, in the order of `LOCALE_FIELDS`. */
-export function packedNumberLocale(locale: string): readonly string[] {
-  const shown = numberLocale(locale);
-  return [
-    locale,
-    shown.decimal,
-    shown.group,
-    shown.dateSeparator,
-    shown.shortDate,
-    shown.longTime,
-    shown.wholeDateShowsTime ? "1" : "",
-    shown.longDate,
-    currency_sign(locale),
-    ...shown.monthNames,
-    ...shown.monthAbbreviations,
-    ...shown.dayNames,
-    ...shown.dayAbbreviations,
-  ];
+// Really wanted: a locale passed to the engine once, as a value with named fields.
+/**
+ * The parts of `locales` as the engine takes them, in the order of its
+ * `LOCALE_FIELDS`. Excel's own are left out: the engine knows them.
+ */
+export function slopPackedNumberLocales(locales: Iterable<string>): string[] {
+  const packed: string[] = [];
+  for (const locale of locales) {
+    if (SLOP_EXCEL_LOCALES[locale] !== undefined) continue;
+    const shown = numberLocale(locale);
+    packed.push(
+      locale,
+      shown.decimal,
+      shown.group,
+      shown.dateSeparator,
+      shown.shortDate,
+      shown.longTime,
+      shown.wholeDateShowsTime ? "1" : "",
+      intl_long_date(locale),
+      currency_sign(locale),
+      ...intl_names(locale, "month", "long"),
+      ...intl_names(locale, "month", "short"),
+      ...intl_names(locale, "weekday", "long"),
+      ...intl_names(locale, "weekday", "short"),
+    );
+  }
+  return packed;
 }
 
 /**
