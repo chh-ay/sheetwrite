@@ -272,7 +272,7 @@ base64 and hex methods the packages call, and every earlier Node 26 has the `JSO
 lists every runtime.
 
 ```sh verify
-mise install --locked
+mise install
 rustup toolchain install
 bun install --frozen-lockfile
 ```

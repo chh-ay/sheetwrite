@@ -7,7 +7,7 @@ list, read `package.json`.
 ## Contributing a change
 
 ```sh
-mise install --locked             # once
+mise install                      # once
 bun install --frozen-lockfile     # once
 
 bun test path/to/focused.test.ts  # while editing

@@ -13,7 +13,7 @@ Everyone who takes part agrees to the [Code of Conduct](.github/CODE_OF_CONDUCT.
 `mise.toml` and `rust-toolchain.toml` pin every tool. With [mise](https://mise.jdx.dev/) [activated in your shell](https://mise.jdx.dev/getting-started.html) and [rustup](https://rustup.rs/) installed:
 
 ```sh
-mise install --locked
+mise install
 rustup toolchain install
 bun install --frozen-lockfile
 ```
