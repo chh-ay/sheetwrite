@@ -206,12 +206,12 @@ const cases: EditingCase[] = [
     expected: original,
   },
   {
-    name: "deleting a child column leaves a boundary-blocked anchor",
+    name: "deleting the last column lets the spill run past the sheet's end",
     patches: [{ op: "removeColumns", sheet: "s1", at: 2, count: 1 }],
     expected: [
-      ["#SPILL!", null],
-      [null, null],
-      [null, null],
+      [1, null],
+      [3, null],
+      [5, null],
       [null, null],
     ],
   },

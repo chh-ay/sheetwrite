@@ -1,4 +1,5 @@
 import type {
+  Column,
   PivotDefinition,
   SheetSnapshot,
   SnapshotCell,
@@ -81,6 +82,8 @@ const META_CHUNK = 30_000;
 const CHUNK_BYTES = 64 * 1024;
 /** Cells of a sheet without a store that go to the engine at once. */
 const PLAIN_GROUP_CELLS = 4096;
+/** Stands for each column behind the last one that the snapshot lists, which a spill can reach. */
+const PAST_THE_COLUMNS: Column = { key: "", header: "", width: 0 };
 
 export interface AbsoluteCell {
   readonly row: number;
@@ -639,7 +642,7 @@ function* write_workbook(
     return (target) =>
       target.writeSheet(
         sheet.id,
-        (column, style) => styles.cellStyleId(sheet.columns[column]!, style),
+        (column, style) => styles.cellStyleId(sheet.columns[column] ?? PAST_THE_COLUMNS, style),
         sheet.merges ?? [],
         cellsShownOtherwise(
           sheet,
