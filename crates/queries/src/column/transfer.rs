@@ -1,5 +1,3 @@
-//! Owned wire lanes are validated here before the execution module sees a column.
-
 use super::{Column, Payload, Value};
 use crate::buffers::{at, row_index, Bits, Texts};
 use crate::mixed::Mixed;
@@ -71,7 +69,6 @@ impl Column {
         Ok(buffers)
     }
 
-    /// Adopts host lanes after validating their shapes; no payload is cloned.
     pub(crate) fn from_buffers(buffers: ColumnBuffers, rows: usize) -> Result<Self, Diagnostic> {
         let column_type = buffers.column_type.ok_or_else(|| Diagnostic::new("type"))?;
         let mut metadata =

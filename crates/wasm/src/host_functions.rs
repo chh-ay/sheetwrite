@@ -64,7 +64,7 @@ impl FlatArguments {
     fn new(arguments: &[CustomArgument]) -> Self {
         let cells = arguments
             .iter()
-            .map(|argument| argument.values().len())
+            .map(|argument| argument.rows() * argument.columns())
             .sum();
         let mut flat = Self {
             shapes: Vec::with_capacity(arguments.len() * 2),
@@ -88,7 +88,7 @@ impl FlatArguments {
         ]);
 
         for value in argument.values() {
-            self.push(value);
+            self.push(&value);
         }
     }
 

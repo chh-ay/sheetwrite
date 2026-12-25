@@ -1,4 +1,4 @@
-use super::{assert_results_on, assert_spills};
+use super::{assert_results_on, assert_spills, formula_mismatches, write_cells, CellStore, DATA};
 
 #[test]
 fn sizes_count_before_an_error_in_a_value() {
@@ -177,5 +177,111 @@ fn array_functions_take_an_argument_of_any_size() {
         ("=TAKE(Data!A1:B3,0)", 1, &["#CALC!"]),
         ("=DROP(Data!A1:B3,0)", 2, &["1", "10", "2", "20", "3", "30"]),
         ("=DROP(Data!A1:B3,3)", 1, &["#CALC!"]),
+        ("=CHOOSEROWS(Data!A1:B3,{1,-1})", 2, &["1", "10", "3", "30"]),
+        ("=SUM(CHOOSECOLS(Data!A:B,{2;1},1))", 1, &["72"]),
+        ("=CHOOSEROWS(Data!A1:B3,{1,2;3,1})", 1, &["#VALUE!"]),
+        ("=CHOOSEROWS(Data!A1:B3,{9,#N/A})", 1, &["#VALUE!"]),
+        ("=CHOOSEROWS(Data!A1:B3,{TRUE})", 1, &["#VALUE!"]),
+        // The formula tells a million rows, but the failed list is one entry.
+        (
+            "=CHOOSEROWS(Data!A1:B3,IFERROR(SEQUENCE(1048576,1,NA()),1))",
+            2,
+            &["1", "10", "", ""],
+        ),
     ]);
+}
+
+/// An operator gives `#N/A` outside the smaller of its two arrays and doesn't
+/// look at what the larger one holds there; a function does.
+#[test]
+fn operators_give_na_outside_the_smaller_array() {
+    assert_spills(&[
+        ("={1,2,\"a\"}*{1,2}", 3, &["1", "4", "#N/A"]),
+        ("={1,2}*{1,2,\"a\"}", 3, &["1", "4", "#N/A"]),
+        ("={1,2,#DIV/0!}&{1,2}", 3, &["11", "22", "#N/A"]),
+        ("={1,2,#DIV/0!}={1,2}", 3, &["TRUE", "TRUE", "#N/A"]),
+        ("=ERROR.TYPE({1,2,\"a\"}*{1,2})", 3, &["#N/A", "#N/A", "7"]),
+        ("=ROUND({1,2,#DIV/0!},{1,2})", 3, &["1", "2", "#DIV/0!"]),
+        ("=IF({1,1,#DIV/0!},{1,2})", 3, &["1", "2", "#DIV/0!"]),
+        ("=NA()*\"a\"", 1, &["#N/A"]),
+        ("=\"a\"*NA()", 1, &["#VALUE!"]),
+    ]);
+}
+
+#[test]
+fn an_error_in_an_argument_comes_before_a_spill_past_the_last_column() {
+    assert_spills(&[
+        ("=SEQUENCE(1,20000)", 1, &["#SPILL!"]),
+        ("=SEQUENCE(1,20000,NA())", 1, &["#N/A"]),
+        ("=SEQUENCE(1,20000,\"a\")", 1, &["#VALUE!"]),
+        ("=IFERROR(SEQUENCE(1,20000,NA()),5)", 1, &["5"]),
+        // The formula tells three cells, but the failed argument is one value.
+        ("=IFERROR(SEQUENCE(3,1,NA()),5)", 1, &["5", ""]),
+        ("=IF(SEQUENCE(3,1,NA()),1,2)", 1, &["#N/A", ""]),
+        ("=ISERROR(SEQUENCE(3,1,NA()))", 1, &["TRUE", ""]),
+        ("=TRANSPOSE(IFERROR(SEQUENCE(3,1,NA()),5))", 2, &["5", ""]),
+        ("=IFERROR(SEQUENCE(1,20000),5)", 1, &["#SPILL!"]),
+        ("=SEQUENCE(1,20000)*NA()", 1, &["#SPILL!"]),
+        ("=TAKE(SEQUENCE(1,20000),1,3)", 3, &["1", "2", "3"]),
+    ]);
+}
+
+/// A sheet's empty rows below its data change no result, whether it stores each
+/// cell or has Excel's full size and pages.
+#[test]
+fn whole_columns_give_the_same_on_a_short_and_on_a_full_sheet() {
+    const COLUMNS: usize = 8;
+    const LAST_ROW: usize = 2999;
+    let cases = [
+        // The empty cell is one of the values.
+        ("=ROWS(UNIQUE(Data!A:A))", "6"),
+        ("=SUM(UNIQUE(Data!A:A))", "91"),
+        ("=INDEX(SORT(Data!A:A),4)", "42"),
+        ("=INDEX(SORT(Data!A:A,1,-1),1)", "43"),
+        ("=SUM(FILTER(Data!A:B,Data!A:A<>\"\"))", "151"),
+        ("=SUM(VLOOKUP({3;1},Data!A:B,2,FALSE))", "40"),
+        (
+            "=SUM(IFERROR(VLOOKUP(Data!A1:A1048576,Data!A:B,2,FALSE),0))",
+            "60",
+        ),
+        ("=SUM(CHOOSEROWS(Data!A:B,1,3))", "44"),
+        ("=SUM(BYCOL(Data!A:B,LAMBDA(c,MAX(c))))", "73"),
+        ("=SUM(TOCOL(Data!A:A,1))", "91"),
+        ("=MAX(IF(Data!A:A<>\"\",ROW(Data!A:A)))", "3001"),
+        ("=COUNTA(Data!A:B+0)", "2097152"),
+        ("=COUNTBLANK(Data!A:A)", "1048571"),
+        (
+            "=ROWS(FILTER(Data!A5:A1048576,Data!A5:A1048576<>\"\"))",
+            "2",
+        ),
+        ("=SUM(--ISBLANK(SORT(Data!A:A)))", "1048571"),
+        ("=SUM(TOROW(Data!A:A))", "91"),
+        // More cells than 32 bits can count.
+        ("=SUM(Data!A:A*TRANSPOSE(Data!A:A))", "#NUM!"),
+        // Wider than a sheet.
+        ("=TOROW(Data!A:A)", "#SPILL!"),
+        ("=WRAPCOLS(Data!A:A,4)", "#SPILL!"),
+        // A column without any cell isn't one empty cell.
+        ("=SLOPE(Data!G:G,Data!G:G)", "#DIV/0!"),
+        ("=ROWS(UNIQUE(Data!G:G))", "1"),
+    ];
+
+    for rows in [4000, 1_048_576] {
+        let mut store = CellStore::new();
+        let report = store.add_sheet(2, cases.len());
+        let data = store.add_sheet(COLUMNS, rows);
+        store.set_sheet_name(report, "report", "Report");
+        store.set_sheet_name(data, "data", "Data");
+        write_cells(&mut store, data, DATA);
+        // Spills into the last two rows with content.
+        store.set_formula(data, LAST_ROW, 0, "=SEQUENCE(2,1,42)", 0);
+        store.commit_sources();
+
+        let mismatches = formula_mismatches(&mut store, report, 0, &cases);
+        assert!(
+            mismatches.is_empty(),
+            "{rows} rows:\n{}",
+            mismatches.join("\n")
+        );
+    }
 }

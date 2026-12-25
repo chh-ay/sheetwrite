@@ -45,3 +45,4 @@ mod structural_edit;
 mod tables;
 mod transfer;
 mod window;
+mod written_size;

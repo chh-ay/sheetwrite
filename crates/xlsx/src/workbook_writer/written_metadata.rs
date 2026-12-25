@@ -57,7 +57,6 @@ enum Structure {
 impl Structure {
     const ALL: [Self; 3] = [Self::WithReason, Self::FromAnotherCell, Self::WithSize];
 
-    /// In [`Self::ALL`].
     const fn place(self) -> u32 {
         match self {
             Self::WithReason => 0,
@@ -78,7 +77,6 @@ impl Structure {
     }
 }
 
-/// A part of the workbook, with its type and relationship in full.
 pub(super) struct MetadataPart {
     pub(super) name: &'static str,
     pub(super) content_type: &'static str,

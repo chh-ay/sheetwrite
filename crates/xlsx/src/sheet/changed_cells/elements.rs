@@ -1,5 +1,3 @@
-//! What a change of cells has to know of a sheet's elements, and where they lie in its XML.
-
 use std::ops::Range;
 
 use sheetwrite_base::{Area, CellPos, Row};
@@ -22,7 +20,6 @@ pub(super) struct TagShape {
     pub(super) is_self_closing: bool,
 }
 
-/// Where a start tag lies.
 #[derive(Clone, Copy)]
 pub(super) struct TagPlace {
     pub(super) start: usize,
@@ -30,9 +27,7 @@ pub(super) struct TagPlace {
     pub(super) is_self_closing: bool,
 }
 
-/// An element of a sheet that a change of cells concerns.
 pub(super) enum SheetChild {
-    /// The used area.
     Dimension {
         tag_name: String,
         area: Option<Area>,
@@ -62,7 +57,6 @@ pub(super) struct FormulaStart {
     pub(super) open_tag: String,
 }
 
-/// A `<c>` up to its end tag.
 pub(super) struct OldCell {
     pub(super) at: CellPos,
     pub(super) start: usize,
@@ -81,7 +75,6 @@ pub(super) struct KeptAttributes {
     pub(super) of_formula: String,
 }
 
-/// The `<f>` of a cell.
 pub(super) struct OldFormula {
     pub(super) place: Range<usize>,
     /// `None` for a what-if data table.
@@ -102,7 +95,6 @@ impl TagShape {
 }
 
 impl SheetChild {
-    /// `None` for an element that a change of cells doesn't concern.
     pub(super) fn of(tag: StartTag<'_>) -> Option<Self> {
         Some(match tag.local_name() {
             b"dimension" => Self::Dimension {
@@ -138,7 +130,6 @@ impl ColumnStyle {
 }
 
 impl RowStart {
-    /// `None` for another element.
     pub(super) fn of(tag: StartTag<'_>, next_row: u32) -> Option<Self> {
         (tag.local_name() == b"row").then(|| Self {
             row: parse_row(tag, next_row),
@@ -149,7 +140,6 @@ impl RowStart {
 }
 
 impl CellStart {
-    /// `None` for another element.
     pub(super) fn of(tag: StartTag<'_>, row: Row, next_column: u32) -> Option<Self> {
         (tag.local_name() == b"c").then(|| Self {
             at: CellTag::parse(tag, row, next_column).map(|cell| cell.at),
@@ -160,7 +150,6 @@ impl CellStart {
 }
 
 impl FormulaStart {
-    /// `None` for another element.
     pub(super) fn of(tag: StartTag<'_>, at: CellPos) -> Option<Self> {
         if tag.local_name() != b"f" {
             return None;

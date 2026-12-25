@@ -37,7 +37,6 @@ pub struct NewSheet {
 }
 
 impl NewSheet {
-    /// A visible sheet without settings.
     #[must_use]
     pub fn new(name: &str) -> Self {
         Self {
@@ -50,7 +49,6 @@ impl NewSheet {
     }
 }
 
-/// Each row that has settings.
 #[derive(Debug)]
 struct SettledRows {
     runs: Peekable<vec::IntoIter<RowSettings>>,
@@ -86,14 +84,10 @@ pub struct SheetWriter<W> {
     xml: String,
     open_row: Option<Row>,
     last_cell: Option<CellPos>,
-    /// The rows with settings that aren't written yet.
     settled_rows: Peekable<SettledRows>,
-    /// The areas that formulas fill, from the open row on.
     filled_areas: Vec<Area>,
-    /// The shared formulas whose first cell was written.
     shared_formulas: FxHashSet<u32>,
     tables: Vec<NewTable>,
-    /// The tables with their header or totals in the open row.
     tables_in_row: Vec<(usize, TableRow)>,
 }
 
@@ -250,7 +244,6 @@ impl<W: Write> SheetWriter<W> {
         is_complete.then_some(()).ok_or(SheetFault::Formula)
     }
 
-    /// Whether a formula would fill several cells of which one is in a table.
     fn meets_table(&self, filled: Area) -> bool {
         let mut tables = self.tables.iter();
         filled.first() != filled.last() && tables.any(|table| table.area().intersects(filled))
@@ -342,7 +335,6 @@ impl<W: Write> SheetWriter<W> {
         Ok(())
     }
 
-    /// A row with settings and without cells.
     fn write_empty_row(&mut self, row: u32, settings: &RowSettings) -> Result<()> {
         self.make_room()?;
         self.push_row_tag(row, Some(settings));
@@ -350,7 +342,6 @@ impl<W: Write> SheetWriter<W> {
         Ok(())
     }
 
-    /// Leaves the tag open.
     fn push_row_tag(&mut self, row: u32, known: Option<&RowSettings>) {
         self.xml.push_str(&format!("<row r=\"{}\"", row + 1));
         let Some(settings) = known else {

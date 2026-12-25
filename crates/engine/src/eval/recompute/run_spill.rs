@@ -4,8 +4,9 @@
 use super::waves::{spill_cells, PendingAnchor};
 use super::CIRCULAR_MARK;
 use crate::convert::usize_from_u32;
+use crate::eval::cells::CellsInOrder;
 use crate::eval::info::reads_own_value;
-use crate::eval::matrix::count_cells_built;
+use crate::eval::matrix::{SPILL_MAX_CELLS, SPILL_MAX_COLS};
 use crate::eval::place::FormulaOriginGuard;
 use crate::eval::*;
 use crate::types::CellKey;
@@ -21,7 +22,6 @@ impl CellStore {
         affected: &FormulaWork,
         results: &mut FormulaResults,
     ) -> SpillResult {
-        let work_before = results.waves().spill_work;
         loop {
             // One formula changes nothing that it reads.
             results.set_final_inputs(!self.circular.is_iterating());
@@ -29,7 +29,6 @@ impl CellStore {
             results.set_final_inputs(false);
 
             if !results.unfinished.is_run_complete() {
-                results.waves().spill_work = work_before;
                 return result;
             }
             let waves = results.waves();
@@ -45,7 +44,6 @@ impl CellStore {
             if !reads_itself {
                 return result;
             }
-            waves.spill_work = work_before;
             self.empty_spill(anchor.id, waves);
         }
     }
@@ -85,7 +83,7 @@ impl CellStore {
             .vacate(local, &mut data.cells, &mut waves.vacated_spill);
 
         let (value, changed) = match result {
-            Ok(matrix) if !can_be_one_value || matrix.values.len() > 1 => {
+            Ok(matrix) if !can_be_one_value || matrix.cell_count() > 1 => {
                 self.install_spill(anchor, matrix, waves)
             }
             // A reference that resolved to one cell is a plain value, as in
@@ -160,17 +158,18 @@ impl CellStore {
         // The formula read a cell on a loop. As in Excel, that comes before cells
         // that block the spill.
         let circular = Value::Error(FormulaError::Circular);
-        result.and_then(|matrix| {
-            if matrix.values.contains(&circular) {
-                Err(FormulaError::Circular)
-            } else {
-                Ok(matrix)
-            }
-        })
+        let matrix = result?;
+        if matrix.cells().has_errors() {
+            let mut refuse_loop = |value: Value| {
+                let is_right = value != circular;
+                is_right.then_some(()).ok_or(FormulaError::Circular)
+            };
+            matrix.try_each(&mut refuse_loop)?;
+        }
+        Ok(matrix)
     }
 
-    /// The matrix the `anchor`'s formula `ast` evaluates to, charged to the
-    /// wave's `spill_work` budget.
+    /// The matrix the `anchor`'s formula `ast` evaluates to.
     fn eval_anchor_array(
         &self,
         ast: &Ast,
@@ -202,42 +201,46 @@ impl CellStore {
         };
 
         bound.refuse_too_large()?;
-        let charged = bound.cells().unwrap_or(1);
-        let work_before = pass.results.waves().spill_work;
-        let work = dynamic_recompute_within_limit(work_before, charged).ok_or(FormulaError::Num)?;
+        // An array past its sheet's edge fills no cells, but an error in an
+        // argument comes before `#SPILL!`. One cell can still be a plain value.
+        let data = &self.sheets[sheet];
+        let fits = |size: &Extent| {
+            size.cells() > 1
+                && usize_from_u32(key.row) + size.rows <= data.cells.row_count()
+                && usize_from_u32(key.column) + size.columns <= data.cells.n_cols()
+        };
+        if let Some(size) = bound.known().filter(fits) {
+            let held = data.spill.installed(key.local());
+            let freed = held.map_or(0, SpillRange::cells);
+            if !self.has_room_for_spill(size.cells(), freed) {
+                return Err(FormulaError::Num);
+            }
+        }
         let _origin = FormulaOriginGuard::push(key.local());
         // The formula tells an array, but the calculation can still leave one
         // value: once spill references are resolved, or for a LET too long to
         // write out.
-        let (evaluated, built) = count_cells_built(|| {
-            self.eval_dynamic_array(ast, sheet, pass, 0)
-                .unwrap_or_else(|| match self.eval_ast(ast, sheet, pass, 0) {
-                    Value::Error(error) => Err(error),
-                    value @ (Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank) => {
-                        Ok(EvalMatrix::new(1, 1, vec![value]))
-                    }
-                })
-        });
-
-        let uncharged = match &evaluated {
-            Ok(matrix) => {
-                debug_assert!(
-                    bound.holds(matrix.rows, matrix.columns),
-                    "a spill has the size its formula tells"
-                );
-                matrix.values.len().saturating_sub(charged)
-            }
-            // An array refused only once its source was built costs what a
-            // spill of that source costs.
-            Err(FormulaError::Num) if bound.cells().is_none() => built,
-            Err(_) => 0,
-        };
-
-        // An overrun spends the whole budget, so later formulas of the pass
-        // fail before reading their ranges.
-        let total = dynamic_recompute_within_limit(work, uncharged);
-        pass.results.waves().spill_work = total.unwrap_or(usize::MAX);
-        total.ok_or(FormulaError::Num).and(evaluated)
+        let matrix = self
+            .eval_dynamic_array(ast, sheet, pass, 0)
+            .unwrap_or_else(|| match self.eval_ast(ast, sheet, pass, 0) {
+                Value::Error(error) => Err(error),
+                value @ (Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank) => {
+                    Ok(EvalMatrix::new(1, 1, vec![value]))
+                }
+            })?;
+        // A calculation may have more cells than a spill, because it keeps rows
+        // that repeat once.
+        if matrix.cell_count() > SPILL_MAX_CELLS {
+            return Err(FormulaError::Num);
+        }
+        if matrix.columns > SPILL_MAX_COLS {
+            return Err(FormulaError::Spill);
+        }
+        debug_assert!(
+            bound.holds(matrix.rows, matrix.columns),
+            "a spill has the size its formula tells"
+        );
+        Ok(matrix)
     }
 
     /// Records what the new spill of the anchor `key` changes: the anchors its
@@ -319,6 +322,18 @@ impl CellStore {
         waves.changed.push((anchor, clock));
     }
 
+    /// Whether the workbook has room for `cells` more spilled cells once `freed`
+    /// of those it holds are gone.
+    pub(crate) fn has_room_for_spill(&self, cells: usize, freed: usize) -> bool {
+        let held: usize = self
+            .sheets
+            .iter()
+            .map(|sheet| sheet.spill.owner_count())
+            .sum();
+        self.limits
+            .admit_spilled(held.saturating_sub(freed) + cells)
+    }
+
     /// Fills the cells of `matrix`, when nothing is in their way. Returns what
     /// the anchor itself shows, and the other cells whose value changed.
     fn install_spill(
@@ -359,14 +374,9 @@ impl CellStore {
             return refused(error);
         }
 
-        let current_owner_cells = self.sheets.iter().try_fold(0usize, |total, sheet| {
-            total.checked_add(sheet.spill.owner_count())
-        });
-        let within_budget = current_owner_cells
-            .and_then(|total| total.checked_add(matrix.values.len()))
-            .is_some_and(|owners| self.limits.admit_spilled(owners));
+        let has_room = self.has_room_for_spill(matrix.cell_count(), 0);
         let data = &mut self.sheets[key.sheet];
-        if !within_budget {
+        if !has_room {
             data.spill.compact(&mut data.cells);
             return refused(FormulaError::Num);
         }
@@ -375,7 +385,13 @@ impl CellStore {
         }
 
         let strings = &mut self.strings;
-        let value_at = |offset: usize| spilled_slot(strings, &matrix.values[offset]);
+        let columns = matrix.columns;
+        // `install` and `reinstall` ask for the cells row by row.
+        let mut cells = CellsInOrder::of(matrix.cells());
+        let value_at = |offset: usize| {
+            let (row, column) = (offset.div_euclid(columns), offset % columns);
+            cells.spilled_slot(row, column, strings)
+        };
         let vacated = &waves.vacated_spill;
         let changed = if vacated.owned_cells() == 0 {
             data.spill.install(range, &mut data.cells, value_at)

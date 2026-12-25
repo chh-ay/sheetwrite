@@ -7,6 +7,7 @@ pub(crate) mod analysis;
 mod areas;
 mod argument;
 mod array;
+mod array_products;
 mod branches;
 mod calc_reason;
 #[expect(
@@ -65,12 +66,14 @@ mod range_operator;
 mod range_products;
 mod range_reader;
 mod range_view;
+mod read_size;
 mod recompute;
 mod rectangles;
 #[cfg(test)]
 mod rectangles_tests;
 mod reference;
 pub(crate) mod regex_patterns;
+mod row_column;
 mod settled_columns;
 #[cfg(test)]
 mod settled_columns_tests;
@@ -112,7 +115,6 @@ use crate::types::{
 
 use areas::has_areas;
 use argument::ArgumentSlot;
-use array::dynamic_recompute_within_limit;
 pub(crate) use array::{
     ast_produces_array, call_shape, gives_several, node_shape, produces_array_with, written_extent,
     Shapes,
@@ -147,6 +149,9 @@ use matrix::{argument_range, range_from_ast, EvalMatrix};
 pub(crate) use matrix::{intersection_range, matrix_resource_stats, reset_matrix_resource_stats};
 pub(crate) use random::RandomSource;
 pub(crate) use range_operator::read_envelopes;
+use range_view::RangeView;
+use read_size::ReadSize;
+
 pub(crate) use recompute::Waves;
 use reference::{RewriteAt, RewriteScope};
 pub(crate) use settled_columns::SettledStore;
@@ -996,6 +1001,7 @@ impl CellStore {
             if let Some(result) = self
                 .sum_product_range_family(arguments, sheet, depth + 1)
                 .or_else(|| self.sum_product_streamed_family(arguments, sheet, pass, depth + 1))
+                .or_else(|| self.sum_product_arrays(arguments, at.deeper(), pass))
             {
                 return result;
             }
@@ -1051,7 +1057,8 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> EvalResult {
-        let mut values = FuncAccumulator::for_func(func);
+        let read_size = ReadSize::of_call(self, func, arguments, sheet);
+        let mut values = FuncAccumulator::for_func(func, read_size);
         let keeps_errors = values.keeps_errors();
         // An error in a later argument wins over a refused TRUE or FALSE:
         // `OCT2BIN(FALSE,#N/A)` is `#N/A`.
@@ -1111,24 +1118,20 @@ impl CellStore {
                                 rows: matrix.rows,
                                 columns: matrix.columns,
                             };
-                            for value in &matrix.values {
-                                if let (Value::Error(error), false) = (value, keeps_errors) {
-                                    break 'collect Err(*error);
-                                }
-
-                                // One calculated error counts as given directly, not as read
-                                // from a cell.
-                                let given_directly =
-                                    matrix.values.len() == 1 && matches!(value, Value::Error(_));
-                                let pushed = if given_directly {
-                                    values.push_scalar(value.clone())
-                                } else {
-                                    values.push_range(value.clone())
-                                };
-
-                                if let Err(error) = pushed {
-                                    break 'collect Err(error);
-                                }
+                            // One calculated error counts as given directly, not as read
+                            // from a cell.
+                            let is_one = matrix.cell_count() == 1;
+                            let pushed = matrix.try_each(&mut |value| match value {
+                                Value::Error(error) if !keeps_errors => Err(error),
+                                Value::Error(_) if is_one => values.push_scalar(value),
+                                Value::Error(_)
+                                | Value::Number(_)
+                                | Value::Text(_)
+                                | Value::Bool(_)
+                                | Value::Blank => values.push_range(value),
+                            });
+                            if let Err(error) = pushed {
+                                break 'collect Err(error);
                             }
                             shape
                         }
@@ -1385,16 +1388,52 @@ impl CellStore {
     ) -> Option<EvalResult> {
         let EvalAt { sheet, depth } = at;
         let mut fold = ReductionFold::new(func)?;
-        let mut ranges = Vec::with_capacity(arguments.len());
-        for argument in arguments {
-            ranges.push(range_from_ast(argument, self.name_scope(sheet))?);
+        let names = self.name_scope(sheet);
+        let is_read_whole = |argument: &Ast| {
+            range_from_ast(argument, names).is_some()
+                || (!has_areas(argument, names)
+                    && produces_array_with(argument, || pass.shapes(names)))
+        };
+        if !arguments.iter().all(is_read_whole) {
+            return None;
         }
-        for range in ranges {
-            if let Err(error) = self.fold_range(range, &mut fold, pass, depth) {
+
+        for argument in arguments {
+            let folded = match range_from_ast(argument, names) {
+                Some(range) => self
+                    .fold_range(range, &mut fold, pass, depth)
+                    .map(|_is_literal| ()),
+                None => self.fold_array_family(argument, &mut fold, at, pass)?,
+            };
+            if let Err(error) = folded {
                 return Some(Value::Error(error));
             }
         }
         Some(fold.finish())
+    }
+
+    /// Pushes the cells of `range` in a `size` that its sheet doesn't store
+    /// whole.
+    #[cold]
+    #[inline(never)]
+    fn eval_longer_range_values(
+        &self,
+        (range, size): (CellRange, Extent),
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+        values: &mut FuncAccumulator,
+    ) -> FormulaResult<Extent> {
+        let matrix = RangeView::clipped(self, range, at.depth)?.materialize(size, pass)?;
+        values.reserve(size.cells())?;
+        let keeps_errors = values.keeps_errors();
+        matrix.try_each(&mut |value| match value {
+            Value::Error(error) if !keeps_errors => Err(error),
+            Value::Error(_) | Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => {
+                values.push_range(value)
+            }
+        })?;
+
+        Ok(size)
     }
 
     /// Pushes the cells of `range` as one argument.
@@ -1427,6 +1466,11 @@ impl CellStore {
         }
 
         let extent = Extent { rows, columns };
+        let size = values.read_size().of_range(self, range, extent)?;
+        if size != extent {
+            let at = EvalAt::new(sheet, depth);
+            return self.eval_longer_range_values((range, size), at, pass, values);
+        }
         if is_past_edge {
             values.reserve(total)?;
             for _ in 0..total {

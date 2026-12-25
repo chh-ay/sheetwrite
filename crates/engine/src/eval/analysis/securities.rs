@@ -73,7 +73,6 @@ const BILL_YEAR_DAYS: f64 = 360.0;
 const BILL_HALF_YEAR_DAYS: f64 = 182.0;
 const DAYS_PER_YEAR: f64 = 365.0;
 const DAYS_PER_LEAP_YEAR: f64 = 366.0;
-const YIELD_GUESS: f64 = 0.05;
 /// The same iteration limit as XIRR and RATE.
 const SOLVER_MAX_ITERATIONS: usize = 100;
 const SOLVER_TOLERANCE: f64 = 1e-10;
@@ -451,6 +450,14 @@ impl Bond {
         (self.period_days - self.accrued_days) / self.period_days
     }
 
+    /// The usual estimate of the yield: a year's coupon and its share of the
+    /// gain, against the average of the price and the face value. YIELD's
+    /// search starts here, also when the redemption isn't the face value.
+    fn estimated_yield(&self, price: f64) -> f64 {
+        let years = (self.coupons - 1.0 + self.remaining_share()) / self.frequency;
+        (FACE_VALUE * self.rate + (FACE_VALUE - price) / years) / f64::midpoint(FACE_VALUE, price)
+    }
+
     /// The clean price per 100 for an annual yield, as PRICE defines it.
     #[inline(never)]
     fn price(&self, annual_yield: f64) -> f64 {
@@ -489,7 +496,7 @@ fn price(values: &FuncAccumulator) -> FormulaResult<f64> {
 
 /// YIELD(settlement, maturity, rate, pr, redemption, frequency, [basis]).
 /// With one coupon left the yield has a closed form; otherwise Newton's
-/// method solves PRICE for the yield.
+/// method solves PRICE for the yield, from the same guess as Excel's.
 #[inline(never)]
 fn bond_yield(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 6, 7)?;
@@ -506,10 +513,13 @@ fn bond_yield(values: &FuncAccumulator) -> FormulaResult<f64> {
         return Ok(gain * bond.frequency * bond.last_period_days / bond.days_to_coupon);
     }
 
-    solve(
-        &|annual_yield| bond.price(annual_yield) - price,
-        YIELD_GUESS,
-    )
+    let gap = |annual_yield| bond.price(annual_yield) - price;
+    // Excel gives up when a step of its search leaves the yields that have a
+    // price, though there is a yield (verified in Excel 16.0.20625). It also
+    // finds some yields below -100%. Which ones isn't known, so all are refused.
+    newton(&gap, bond.estimated_yield(price))
+        .filter(|annual_yield| *annual_yield > LOWEST_RATE)
+        .ok_or(FormulaError::Num)
 }
 
 /// DURATION and MDURATION(settlement, maturity, coupon, yld, frequency,
