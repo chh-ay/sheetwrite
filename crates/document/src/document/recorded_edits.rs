@@ -147,7 +147,9 @@ pub(crate) fn edit(document: &mut Document, words: &str) -> Result<(), ObjectRef
             .move_cells(how, changes, &A1Text)
             .map_err(|refusal| match refusal {
                 DocumentRefusal::Object(why) => why,
-                DocumentRefusal::Tab(_) | DocumentRefusal::NoSuchSheet(_) => panic!("{refusal:?}"),
+                DocumentRefusal::Tab(_)
+                | DocumentRefusal::NoSuchSheet(_)
+                | DocumentRefusal::SheetWithoutCells(_) => panic!("{refusal:?}"),
             })
     };
 

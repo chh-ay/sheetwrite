@@ -7,9 +7,10 @@ use sheetwrite_base::{Area, Axis, CellPos};
 use sheetwrite_document::{
     AllowedChange, BlockCell, BlockSize, CalculatedCells, CellBlock, Change, ChangeRefusal,
     DocumentObject, EditOptions, EditableWorkbook, EditedSheet, EditedWorkbook, FinishedEdit,
-    Formula, FormulaReference, FormulaReferences, LockState, NewIds, ObjectChanges, ObjectId,
-    ObjectKey, Permissions, ProtectedRange, ProtectedWorkbook, RuleAnswer, RuleValue, SheetArea,
-    SheetId, Style, StyleRuns, TriedCell, TypedCells, UndoList, ValidationRule,
+    Formula, FormulaReference, FormulaReferences, FrozenPanes, LockState, NewIds, ObjectChanges,
+    ObjectId, ObjectKey, Permissions, ProtectedRange, ProtectedWorkbook, RuleAnswer, RuleValue,
+    SettingsChange, SheetArea, SheetId, Style, StyleRuns, TriedCell, TypedCells, UndoList,
+    ValidationRule,
 };
 use sheetwrite_engine::check_formula_syntax;
 
@@ -111,6 +112,15 @@ impl EditedWorkbook for FileEdits<'_> {
             name: self.0.sheets.get(index)?.name.clone(),
             size: BlockSize::new(Axis::Row.length(), Axis::Column.length())?,
         })
+    }
+
+    /// A file takes in no settings yet, see [`FileEdits`].
+    fn frozen_panes(&self, _sheet_id: &SheetId) -> FrozenPanes {
+        FrozenPanes::default()
+    }
+
+    fn has_settings(&self, _sheet_id: &SheetId, _change: &SettingsChange) -> bool {
+        false
     }
 
     /// The reader doesn't give them yet.

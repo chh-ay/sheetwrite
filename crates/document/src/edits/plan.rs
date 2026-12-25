@@ -38,7 +38,7 @@ pub(super) struct PlannedList {
     pub(super) written_cells: Vec<A1Reference>,
     pub(super) problems: Vec<Problem>,
     pub(super) is_refused: bool,
-    /// Once they are taken.
+    /// Once they are taken. Settings and objects change without a written cell.
     pub(super) has_changes: bool,
     edit_index: u32,
     written_cell_count: u64,
@@ -109,6 +109,11 @@ impl Planner<'_> {
                 self.report_unchanged(&target, is_all_there);
                 Ok(())
             }
+            Edit::SetRowLayout { target, patch } => self.add_row_layout(&target, patch),
+            Edit::UpdateSheetSettings {
+                sheet_name,
+                settings,
+            } => self.add_sheet_settings(&sheet_name, settings),
             Edit::ClearCells { target, parts } => self.clear_parts(&target, parts.as_ref()),
             Edit::SetObject(object) => self.set_object(object),
             Edit::RemoveObject(object) => self.remove_object(object),
@@ -191,7 +196,7 @@ impl Planner<'_> {
         Ok(is_all_there)
     }
 
-    fn report_unchanged(&mut self, address: &A1Reference, is_all_there: bool) {
+    pub(super) fn report_unchanged(&mut self, address: &A1Reference, is_all_there: bool) {
         if is_all_there {
             let message = format!("{address} already holds this.");
             self.report(Problem::new(ProblemCode::NoChange, message).at(address.clone()));

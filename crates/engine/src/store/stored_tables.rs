@@ -1,75 +1,28 @@
-//! Only Excel's data model holds the rows of these read-only tables. The host decodes Excel's
-//! column store and sends each column once, as Excel stored it: one data identifier per row and the
-//! column's values by identifier.
+//! Only Excel's data model holds the rows of these read-only tables. They arrive from its part of
+//! the file, one whole table at a time.
 
 use std::rc::Rc;
 
+use sheetwrite_document::{PackedColumn, PackedValue};
+
 use super::CellStore;
-use crate::convert::usize_from_u32;
 use crate::types::Value;
-
-/// Excel writes a blank as 2; the identifiers below this one read as blank ([MS-XLDM] 2.3.2.1).
-const FIRST_ID: i32 = 3;
-const MAX_STORED_TABLES: usize = 1_024;
-const MAX_STORED_COLUMNS: usize = 16_384;
-
-const KIND_NUMBER: u8 = 0;
-/// Excel stores 0 and 1.
-const KIND_BOOLEAN: u8 = 1;
-
-#[derive(Debug)]
-enum StoredValues {
-    /// Not sent yet: every row reads as blank.
-    Pending,
-    /// Identifier `k` is text `k - 3`.
-    Text(Box<[Rc<str>]>),
-    /// Identifier `k` is number `k - 3`.
-    Numbers(Box<[f64]>),
-    /// Identifier `k` is `(k + base) / magnitude`, Excel's value encoding.
-    Arithmetic { base: f64, magnitude: f64 },
-}
 
 #[derive(Debug)]
 pub(crate) struct StoredColumn {
     pub(crate) id: Box<str>,
-    boolean: bool,
-    /// They are in Excel's storage order.
-    ids: Box<[i32]>,
-    values: StoredValues,
+    pub(crate) rows: PackedColumn,
 }
 
 impl StoredColumn {
     pub(crate) fn value(&self, row: u32) -> Value {
-        let Some(&id) = self.ids.get(usize_from_u32(row)) else {
-            return Value::Blank;
-        };
-        if id < FIRST_ID {
-            return Value::Blank;
-        }
-        let number = match &self.values {
-            StoredValues::Pending => return Value::Blank,
-            StoredValues::Text(texts) => {
-                return texts
-                    .get(index_of(id))
-                    .map_or(Value::Blank, |text| Value::Text(Rc::clone(text)));
-            }
-            StoredValues::Numbers(numbers) => match numbers.get(index_of(id)) {
-                Some(&number) => number,
-                None => return Value::Blank,
-            },
-            StoredValues::Arithmetic { base, magnitude } => (f64::from(id) + base) / magnitude,
-        };
-        if self.boolean {
-            Value::Bool(number != 0.0)
-        } else {
-            Value::number(number)
+        match self.rows.value(row) {
+            PackedValue::Blank => Value::Blank,
+            PackedValue::Text(text) => Value::Text(Rc::clone(text)),
+            PackedValue::Number(number) => Value::number(number),
+            PackedValue::Logical(is_true) => Value::Bool(is_true),
         }
     }
-}
-
-/// `id` is at least [`FIRST_ID`].
-fn index_of(id: i32) -> usize {
-    usize::try_from(id - FIRST_ID).unwrap_or(usize::MAX)
 }
 
 #[derive(Debug)]
@@ -82,26 +35,10 @@ pub(crate) struct StoredTable {
 
 impl StoredTable {
     pub(crate) fn retained_bytes(&self) -> usize {
-        let columns: usize = self
-            .columns
-            .iter()
-            .map(|column| {
-                let values = match &column.values {
-                    StoredValues::Pending | StoredValues::Arithmetic { .. } => 0,
-                    StoredValues::Text(texts) => texts
-                        .iter()
-                        // An `Rc<str>` holds two counts beside its text.
-                        .map(|text| size_of::<Rc<str>>() + 2 * size_of::<usize>() + text.len())
-                        .sum(),
-                    StoredValues::Numbers(numbers) => size_of_val::<[f64]>(numbers),
-                };
-                size_of::<StoredColumn>()
-                    + column.id.len()
-                    + size_of_val::<[i32]>(&column.ids)
-                    + values
-            })
-            .sum();
-        self.id.len() + self.name.len() + columns
+        let columns = self.columns.iter().map(|column| {
+            size_of::<StoredColumn>() + column.id.len() + column.rows.retained_bytes()
+        });
+        self.id.len() + self.name.len() + columns.sum::<usize>()
     }
 
     pub(crate) fn column_by_id(&self, id: &str) -> Option<(u32, &StoredColumn)> {
@@ -113,197 +50,24 @@ impl StoredTable {
     }
 }
 
-/// Whether each is blank or names one of `count` values.
-fn ids_fit(ids: &[i32], rows: u32, count: Option<usize>) -> bool {
-    ids.len() == usize_from_u32(rows)
-        && ids
-            .iter()
-            .all(|&id| id < FIRST_ID || count.is_none_or(|limit| index_of(id) < limit))
-}
-
-struct ColumnContent {
-    ids: Vec<i32>,
-    boolean: bool,
-    values: StoredValues,
-}
-
 impl CellStore {
-    pub fn set_stored_table(
-        &mut self,
-        id: String,
-        name: String,
-        rows: u32,
-        column_ids: Vec<String>,
-    ) -> bool {
+    /// Replaces the table with the same id.
+    pub(crate) fn add_stored_table(&mut self, table: StoredTable) {
         let tables = self.stored_tables.get_or_insert_with(Box::default);
-        let existing = tables.iter().position(|table| *table.id == *id);
-        if column_ids.len() > MAX_STORED_COLUMNS
-            || (existing.is_none() && tables.len() >= MAX_STORED_TABLES)
-        {
-            return false;
-        }
-        let table = StoredTable {
-            id: id.into(),
-            name: name.into(),
-            rows,
-            columns: column_ids
-                .into_iter()
-                .map(|column| StoredColumn {
-                    id: column.into(),
-                    boolean: false,
-                    ids: Box::default(),
-                    values: StoredValues::Pending,
-                })
-                .collect(),
-        };
+        let existing = tables.iter().position(|existing| existing.id == table.id);
         match existing {
             Some(index) => tables[index] = table,
             None => tables.push(table),
         }
-        self.stored_tables_changed();
-        true
-    }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
-    pub fn set_stored_text_column(
-        &mut self,
-        table: &str,
-        column: u32,
-        ids: Vec<i32>,
-        text: String,
-        ends: Vec<u32>,
-    ) -> bool {
-        let units: Vec<u16> = text.encode_utf16().collect();
-        let mut start = 0;
-        let mut texts = Vec::with_capacity(ends.len());
-        for &end in &ends {
-            let stop = usize_from_u32(end);
-            let Some(slice) = units.get(start..stop) else {
-                return false;
-            };
-            texts.push(Rc::from(String::from_utf16_lossy(slice)));
-            start = stop;
-        }
-        self.set_stored_column(
-            table,
-            column,
-            ColumnContent {
-                ids,
-                boolean: false,
-                values: StoredValues::Text(texts.into()),
-            },
-        )
-    }
-
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
-    pub fn set_stored_number_column(
-        &mut self,
-        table: &str,
-        column: u32,
-        kind: u8,
-        ids: Vec<i32>,
-        numbers: Vec<f64>,
-    ) -> bool {
-        (kind == KIND_NUMBER || kind == KIND_BOOLEAN)
-            && self.set_stored_column(
-                table,
-                column,
-                ColumnContent {
-                    ids,
-                    boolean: kind == KIND_BOOLEAN,
-                    values: StoredValues::Numbers(numbers.into()),
-                },
-            )
-    }
-
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
-    pub fn set_stored_arithmetic_column(
-        &mut self,
-        table: &str,
-        column: u32,
-        kind: u8,
-        ids: Vec<i32>,
-        base: f64,
-        magnitude: f64,
-    ) -> bool {
-        if (kind != KIND_NUMBER && kind != KIND_BOOLEAN)
-            || magnitude == 0.0
-            || !magnitude.is_finite()
-            || !base.is_finite()
-        {
-            return false;
-        }
-        self.set_stored_column(
-            table,
-            column,
-            ColumnContent {
-                ids,
-                boolean: kind == KIND_BOOLEAN,
-                values: StoredValues::Arithmetic { base, magnitude },
-            },
-        )
-    }
-}
-
-impl CellStore {
-    fn set_stored_column(&mut self, table: &str, column: u32, content: ColumnContent) -> bool {
-        let ColumnContent {
-            ids,
-            boolean,
-            values,
-        } = content;
-        let count = match &values {
-            StoredValues::Text(texts) => Some(texts.len()),
-            StoredValues::Numbers(numbers) => Some(numbers.len()),
-            StoredValues::Arithmetic { .. } | StoredValues::Pending => None,
-        };
-        let Some(found) = self
-            .stored_tables
-            .as_deref_mut()
-            .and_then(|tables| tables.iter_mut().find(|candidate| &*candidate.id == table))
-        else {
-            return false;
-        };
-        let rows = found.rows;
-        let Some(target) = found.columns.get_mut(usize_from_u32(column)) else {
-            return false;
-        };
-        if !ids_fit(&ids, rows, count) {
-            return false;
-        }
-        target.boolean = boolean;
-        target.ids = ids.into();
-        target.values = values;
-        self.stored_tables_changed();
-        true
-    }
-
-    pub(crate) fn stored_table(&self, id: &str) -> Option<(usize, &StoredTable)> {
-        self.stored_tables
-            .as_deref()?
-            .iter()
-            .enumerate()
-            .find(|(_, table)| &*table.id == id)
-    }
-
-    /// They are in the order the host sent them.
-    pub(crate) fn stored_table_list(&self) -> &[StoredTable] {
-        self.stored_tables.as_deref().map_or(&[], Vec::as_slice)
-    }
-
-    /// Model pivots read stored tables, so they build again.
-    fn stored_tables_changed(&mut self) {
+        // Model pivots read stored tables, so they build again.
         if self.invalidate_model_pivots() {
             self.settle_pivots();
         }
+    }
+
+    /// They are in the order they arrived.
+    pub(crate) fn stored_table_list(&self) -> &[StoredTable] {
+        self.stored_tables.as_deref().map_or(&[], Vec::as_slice)
     }
 }

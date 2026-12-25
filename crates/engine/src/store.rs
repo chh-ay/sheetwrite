@@ -17,7 +17,7 @@ use crate::cells::{
 };
 use crate::clock::ChosenClock;
 use crate::eval::date::SharedTime;
-use crate::eval::{IterationLimits, RandomSource};
+use crate::eval::{IterationLimits, RandomSource, SpillHolderChange};
 use crate::formula_slots::{FormulaId, FormulaResults, FormulaStore, SavedFormula};
 use crate::graph::{DirtyRect, FormulaGraph};
 use crate::memory::{
@@ -64,6 +64,7 @@ pub(crate) mod measures;
 mod model_axis_tests;
 mod model_items;
 mod model_layout;
+pub(crate) mod model_rows;
 mod model_source;
 #[cfg(test)]
 mod time_intelligence_tests;
@@ -75,9 +76,6 @@ mod object_formulas_tests;
 pub(crate) mod objects;
 #[cfg(test)]
 mod objects_tests;
-pub(crate) mod pivot_output;
-#[cfg(test)]
-pub(crate) mod pivot_tests;
 pub(crate) mod pivots;
 pub(crate) mod planned_unsaved_cells;
 mod precedents;
@@ -158,7 +156,7 @@ pub struct CellStore {
     /// Whether the pass follows an own edit, so spills keep the cells they hold.
     pub(crate) keeps_spill_holders: bool,
     /// See [`CellStore::take_spill_holder_changes`].
-    pub(crate) spill_holder_changes: Vec<u32>,
+    pub(crate) spill_holder_changes: Vec<SpillHolderChange>,
     pub(crate) pivots: Option<Box<pivots::PivotRegistry>>,
     #[expect(
         clippy::box_collection,

@@ -11,11 +11,23 @@ choice! {
     }
 }
 
+choice! {
+    #[derive(Default)]
+    SheetKind {
+        #[default]
+        Worksheet = "worksheet",
+        /// Shows charts and dashboard items, and has no cells, rows or columns.
+        Dashboard = "dashboard",
+    }
+}
+
 record! {
     Tab {
         sheet_id: SheetId = "sheetId",
         name: SheetName = "name",
         visibility: SheetVisibility = "visibility",
+        /// It never changes.
+        kind: SheetKind = "kind",
     }
 }
 

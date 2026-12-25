@@ -122,6 +122,7 @@ fn getpivotdata_shows_ref_for_what_the_pivot_does_not_show() {
             "{formula}"
         );
     }
+
     assert_eq!(
         report_cell(
             &mut store,

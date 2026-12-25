@@ -1,5 +1,7 @@
 //! Notes, links, merges and protected ranges, as JSON.
 
+use sheetwrite_base::{Axis, Lines};
+use sheetwrite_document::to_json;
 use wasm_bindgen::prelude::*;
 
 use crate::cell_store::CellStore;
@@ -46,13 +48,22 @@ impl CellStore {
         self.0.sheet_object_areas(sheet, object_type)
     }
 
-    /// How many rows and columns of a sheet are frozen. A merge can't be drawn
-    /// across their edge, so an edit that would move one there is refused.
-    #[wasm_bindgen(js_name = setFrozenLines)]
-    pub fn set_frozen_lines(&mut self, sheet: u32, rows: u32, columns: u32) {
-        self.0
-            .store_for_old_calls()
-            .set_frozen_lines(sheet, rows, columns);
+    /// The rows from `first` to `last` that have settings, as a list of
+    /// `{"firstIndex", "lastIndex", "settings"}`; empty for a missing sheet.
+    #[wasm_bindgen(js_name = rowSettings)]
+    #[must_use]
+    pub fn row_settings(&self, sheet: u32, first: u32, last: u32) -> String {
+        let rows = self.0.sheet_settings(sheet).map(|own| &own.rows);
+        rows.zip(Lines::between(Axis::Row, first, last))
+            .map_or_else(|| "[]".to_owned(), |(all, asked)| all.json_of(asked))
+    }
+
+    /// How many rows and columns of a sheet stay in sight, as `{"rowCount", "columnCount"}`.
+    #[wasm_bindgen(js_name = frozenPanes)]
+    #[must_use]
+    pub fn frozen_panes(&self, sheet: u32) -> String {
+        let settings = self.0.sheet_settings(sheet);
+        to_json(&settings.map(|own| own.frozen).unwrap_or_default())
     }
 
     /// What the last edit that moved cells did, as `changeObjects` answers, with

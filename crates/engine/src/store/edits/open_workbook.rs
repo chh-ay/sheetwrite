@@ -7,9 +7,10 @@ use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::{
     AllowedChange, BlockSize, CalculatedCells, CellBlock, ChangeRefusal, DocumentObject,
     EditableWorkbook, EditedSheet, EditedWorkbook, FinishedEdit, Formula, FormulaReference,
-    FormulaReferences, LockState, NewIds, ObjectId, ObjectKey, ObjectScope, ObjectType,
-    OnDemandObject, Permissions, ProtectedRange, ProtectedWorkbook, RuleAnswer, RuleValue,
-    SheetArea, SheetId, Style, StyleRuns, TriedCell, TypedCells, UndoList, ValidationRule,
+    FormulaReferences, FrozenPanes, LockState, NewIds, ObjectId, ObjectKey, ObjectScope,
+    ObjectType, OnDemandObject, Permissions, ProtectedRange, ProtectedWorkbook, RuleAnswer,
+    RuleValue, SettingsChange, SheetArea, SheetId, Style, StyleRuns, TriedCell, TypedCells,
+    UndoList, ValidationRule,
 };
 
 use crate::calc::parse;
@@ -17,7 +18,7 @@ use crate::cell_area::area_between;
 use crate::convert::u32_from_usize;
 use crate::formula_rewrite::translate_formula;
 use crate::sheet_handle::SheetHandle;
-use crate::store::edits::changes_in_steps::ChangesInSteps;
+use crate::store::edits::changes_in_steps::{ChangesInSteps, WholeEdit};
 use crate::store::edits::made_changes::MadeChanges;
 use crate::store::edits::room::rect_of;
 use crate::store::edits::structural_changes::is_structural;
@@ -60,7 +61,7 @@ impl<'s> OpenWorkbook<'s> {
         made: &'s mut Option<MadeEdit>,
     ) -> Self {
         Self {
-            steps: RefCell::new(store.changes_in_steps()),
+            steps: RefCell::new(store.changes_in_steps(WholeEdit::New)),
             permissions,
             new_ids,
             read_typing,
@@ -154,6 +155,17 @@ impl EditedWorkbook for OpenWorkbook<'_> {
                 )?,
             })
         })
+    }
+
+    fn frozen_panes(&self, sheet_id: &SheetId) -> FrozenPanes {
+        self.read(|store| {
+            let settings = store.objects.document().settings(sheet_id);
+            settings.map(|own| own.frozen).unwrap_or_default()
+        })
+    }
+
+    fn has_settings(&self, sheet_id: &SheetId, change: &SettingsChange) -> bool {
+        self.read(|store| store.objects.document().has_settings(sheet_id, change))
     }
 
     fn object(&self, key: &ObjectKey) -> Option<DocumentObject> {
@@ -341,7 +353,7 @@ fn validation_rule(object: &DocumentObject) -> Option<&ValidationRule> {
 }
 
 impl CellStore {
-    fn objects_on(
+    pub(super) fn objects_on(
         &self,
         sheet_id: &SheetId,
         object_type: ObjectType,

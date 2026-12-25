@@ -800,7 +800,7 @@ export class SheetwriteStore implements Store {
   private stored_table_host(): StoredTableHost {
     return {
       disposed: () => this.generation !== engineGeneration() || this.data_engine.isDisposed,
-      deliver: (send) => this.data_engine.setStoredRows(send),
+      deliver: (send) => this.data_engine.sendWaitingPivots(send),
       changed: () => this.notify_engine_results(),
     };
   }

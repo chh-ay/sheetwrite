@@ -15,7 +15,14 @@ import {
 import { SheetwriteStore } from "../src/store.js";
 import { storeEngine } from "../src/store/engine-registry.js";
 import { installCanvasTestStubs } from "../src/testing.js";
-import type { CellValue, DocumentOp, Problem, Workbook, WorkbookSnapshot } from "../src/types.js";
+import type {
+  CellValue,
+  DocumentOp,
+  Problem,
+  SheetSnapshot,
+  Workbook,
+  WorkbookSnapshot,
+} from "../src/types.js";
 
 let restore_stubs: () => void;
 beforeAll(async () => {
@@ -58,32 +65,35 @@ function long_texts(cells: number): SheetwriteStore {
 }
 
 describe("a saved document opens again", () => {
-  const added_sheet = (index: number): DocumentOp => ({
-    op: "addSheet",
-    sheet: {
-      id: `more-${index}`,
-      name: `More ${index}`,
-      order: index + 1,
-      rowCount: 1,
-      columns: [{ key: "a", header: "A", width: 80 }],
-      cells: [],
-    },
+  const added_sheet_of = (row_count: number, index = 0): SheetSnapshot => ({
+    id: `more-${index}`,
+    name: `More ${index}`,
+    order: index + 1,
+    rowCount: row_count,
+    columns: [{ key: "a", header: "A", width: 80 }],
+    cells: [],
   });
 
   it.each<[string, () => SheetwriteStore]>([
     [
       "with more sheets than the default limit",
-      () => edited(Array.from({ length: SHEETS }, (_, index) => added_sheet(index))),
+      () =>
+        edited(
+          Array.from({ length: SHEETS }, (_, index) => ({
+            op: "addSheet",
+            sheet: added_sheet_of(1, index),
+          })),
+        ),
     ],
     [
-      "with more row groups and other entries than the default limit",
+      "with more row heights and other entries than the default limit",
       () => {
-        const row_groups = Array.from({ length: ENTRIES + 1 }, (_, row) => ({
-          start: row,
-          end: row,
-          collapsed: false,
-        }));
-        return edited([{ op: "setSheetMeta", sheet: "s", patch: { rowGroups: row_groups } }]);
+        expect(ROWS).toBeGreaterThan(ENTRIES);
+        const heights = Array.from({ length: ROWS }, (_, row): [number, { height: number }] => [
+          row,
+          { height: 30 },
+        ]);
+        return edited([{ op: "addSheet", sheet: { ...added_sheet_of(ROWS), rowMeta: heights } }]);
       },
     ],
     ["with more than 512 MiB of JSON", () => long_texts(2_800)],

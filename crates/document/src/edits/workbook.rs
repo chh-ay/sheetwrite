@@ -8,11 +8,13 @@ use crate::edits::allowed_change::AllowedChange;
 use crate::edits::apply::Permissions;
 use crate::edits::cell_input::CellInput;
 use crate::formula::{Formula, FormulaReferences};
+use crate::frozen_panes::FrozenPanes;
 use crate::ids::{ObjectId, SheetId};
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::DocumentObject;
 use crate::protected_range::ProtectedRange;
 use crate::sheet_area::SheetArea;
+use crate::sheet_settings::SettingsChange;
 use crate::style::Style;
 use crate::style_runs::StyleRuns;
 use crate::validation_rule::ValidationRule;
@@ -141,6 +143,11 @@ pub trait EditedWorkbook: ProtectedWorkbook {
 
     /// By the name as someone typed it, in capital or small letters.
     fn sheet(&self, typed_name: &str) -> Option<EditedSheet>;
+
+    fn frozen_panes(&self, sheet_id: &SheetId) -> FrozenPanes;
+
+    /// Whether the change would leave the settings of the sheet as they are.
+    fn has_settings(&self, sheet_id: &SheetId, change: &SettingsChange) -> bool;
 
     fn object(&self, key: &ObjectKey) -> Option<DocumentObject>;
 

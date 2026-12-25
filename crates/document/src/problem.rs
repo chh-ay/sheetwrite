@@ -81,6 +81,9 @@ choice! {
         PivotHasProblem = "pivot-has-problem",
         PivotsReadDifferentSources = "pivots-read-different-sources",
         OverlapsDashboardItem = "overlaps-dashboard-item",
+        WrongKindOfSheet = "wrong-kind-of-sheet",
+        /// A dashboard has no cells, rows or columns.
+        SheetWithoutCells = "sheet-without-cells",
         ImageNotFound = "image-not-found",
     }
 }
@@ -143,6 +146,8 @@ impl ProblemCode {
             | Self::PivotHasProblem
             | Self::PivotsReadDifferentSources
             | Self::OverlapsDashboardItem
+            | Self::WrongKindOfSheet
+            | Self::SheetWithoutCells
             | Self::ImageNotFound => ProblemSeverity::Error,
             Self::CircularReference
             | Self::SavedResultDiffers
@@ -223,6 +228,8 @@ impl ProblemCode {
             Self::PivotHasProblem => "Correct the pivot table.",
             Self::PivotsReadDifferentSources => "Choose pivot tables with one source.",
             Self::OverlapsDashboardItem => "Choose a free place.",
+            Self::WrongKindOfSheet => "Choose another sheet.",
+            Self::SheetWithoutCells => "Choose a worksheet.",
             Self::ImageNotFound => "Add the image first.",
         }
     }

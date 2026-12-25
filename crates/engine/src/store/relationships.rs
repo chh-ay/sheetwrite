@@ -2,13 +2,10 @@
 //! which change with the cells.
 
 use super::CellStore;
-use crate::cells::payload_str_id;
 use crate::convert::u32_from_usize;
-use crate::data_model::{KeyCell, KeyIndex, KeyProblem, KEY_ERROR, NO_MATCH};
-use crate::eval::settled_cell_value;
+use crate::data_model::{KeyProblem, KEY_ERROR, NO_MATCH};
 use crate::sheet_handle::SheetHandle;
 use crate::tables::{Table, TableColumn};
-use crate::types::{string_from_pool_ref, KIND_STRING};
 
 /// Twin of `MAX_RELATIONSHIPS` in `packages/core/src/data-model.ts`.
 const MAX_RELATIONSHIPS: usize = 1_024;
@@ -108,7 +105,7 @@ impl KeyColumn {
         }
     }
 
-    fn of(table: &Table, column_id: &str) -> Result<Self, RelationshipError> {
+    pub(super) fn of(table: &Table, column_id: &str) -> Result<Self, RelationshipError> {
         let column = table
             .columns
             .iter()
@@ -229,7 +226,7 @@ impl CellStore {
 impl CellStore {
     /// Returns `[code, firstRow, secondRow, unmatched]`.
     fn status_record(&self, relationship: &Relationship) -> [u32; 4] {
-        match self.relationship_rows(relationship) {
+        match self.model_rows().relationship_rows(relationship) {
             Ok(RelationshipRows { rows: map, .. }) => {
                 // Error keys match no row, so they count as unmatched.
                 let unmatched = map
@@ -250,104 +247,6 @@ impl CellStore {
                 [STATUS_DUPLICATE_KEY, first, second, 0]
             }
         }
-    }
-
-    /// Tables are kept by slot, so this scans.
-    #[inline(never)]
-    pub(super) fn table_by_id(&self, id: &str) -> Option<&Table> {
-        self.bindings.tables.with_id(id).map(|(_, table)| table)
-    }
-
-    /// Looks in the workbook tables, then in the stored ones.
-    pub(crate) fn key_column(&self, column: &ColumnRef) -> Result<KeyColumn, RelationshipError> {
-        if let Some(table) = self.table_by_id(&column.table) {
-            return KeyColumn::of(table, &column.column);
-        }
-        let (index, table) = self
-            .stored_table(&column.table)
-            .ok_or(RelationshipError::MissingTable)?;
-        let (position, _) = table
-            .column_by_id(&column.column)
-            .ok_or(RelationshipError::MissingColumn)?;
-        Ok(KeyColumn::Stored {
-            table: index,
-            column: position,
-            rows: table.rows,
-        })
-    }
-
-    pub(super) fn key_value(&self, column: KeyColumn, row: u32) -> crate::types::Value {
-        match column {
-            KeyColumn::Cells {
-                sheet,
-                first_row,
-                column: sheet_column,
-                ..
-            } => settled_cell_value(
-                &self.sheets[sheet],
-                &self.strings,
-                (first_row + row) as usize,
-                sheet_column as usize,
-                &self.formula_slots,
-            ),
-            KeyColumn::Stored {
-                table,
-                column: position,
-                ..
-            } => self
-                .stored_table_list()
-                .get(table)
-                .and_then(|found| found.columns.get(position as usize))
-                .map_or(crate::types::Value::Blank, |found| found.value(row)),
-        }
-    }
-
-    /// Literal text is borrowed from the string pool; a settled value would copy it into a new
-    /// `Rc<str>`. A stored column's text is shared.
-    fn key_cell(&self, key_column: KeyColumn, row: u32) -> KeyCell<'_> {
-        let KeyColumn::Cells {
-            sheet,
-            first_row,
-            column: sheet_column,
-            ..
-        } = key_column
-        else {
-            return KeyCell::Value(self.key_value(key_column, row));
-        };
-        let cells = &self.sheets[sheet].cells;
-        let (sheet_row, column) = ((first_row + row) as usize, sheet_column as usize);
-        if cells.contains_cell(sheet_row, column) && cells.is_loaded(sheet_row, column) {
-            let index = cells.index(sheet_row, column);
-            let string_id = (cells.source_kind_at(index) == KIND_STRING)
-                .then(|| payload_str_id(cells.source_payload_at(index)));
-            let pooled =
-                string_id.and_then(|id| Some((string_from_pool_ref(&self.strings, id)?, id)));
-            if let Some((text, id)) = pooled {
-                return KeyCell::Text(text, id);
-            }
-        }
-        KeyCell::Value(self.key_value(key_column, row))
-    }
-
-    /// Checks both key columns (see [`KeyIndex::build`]). The sorted index is freed here; the map
-    /// lives only as long as its caller keeps it.
-    pub(crate) fn relationship_rows(
-        &self,
-        relationship: &Relationship,
-    ) -> Result<RelationshipRows, RelationshipError> {
-        let one = self.key_column(&relationship.to)?;
-        let many = self.key_column(&relationship.from)?;
-        let keyed = KeyIndex::build(
-            one.rows(),
-            |row| self.key_cell(one, row),
-            many.rows(),
-            |row| self.key_cell(many, row),
-        )
-        .map_err(RelationshipError::Keys)?;
-        Ok(RelationshipRows {
-            rows: keyed.many_rows,
-            from: many,
-        })
     }
 }
 

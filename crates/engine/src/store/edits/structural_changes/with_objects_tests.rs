@@ -2,15 +2,17 @@
 
 use sheetwrite_base::{Area, Axis, Cut, LineMove, LineShift, Lines, Shift};
 use sheetwrite_document::{
-    from_json, Change, MadeBy, ObjectChange, ObjectChanges, ObjectId, ObjectKey, ObjectScope,
-    ObjectType, SheetId,
+    from_json, Change, DocumentChanges, MadeBy, ObjectChange, ObjectChanges, ObjectId, ObjectKey,
+    ObjectScope, ObjectType, SettingsChange, SheetId,
 };
 
 use super::tests::{everything, shift_on};
+use crate::store::edits::changes_in_steps::WholeEdit;
 use crate::store::edits::made_changes::tests::at;
 use crate::store::edits::whole_store::whole_store;
 use crate::store::objects::REFUSED_BY_OBJECT;
 use crate::store::CellStore;
+use crate::tests::support::freeze;
 
 const OBJECTS: &str = r#"[
     {"type":"table","sheetId":"s1","put":{"id":"t1","name":"Sales","area":"A2:B5","columns":[
@@ -43,7 +45,9 @@ fn two_tables() -> CellStore {
 
 fn seen(store: &CellStore) -> Vec<String> {
     let tables = [0, 1].map(|sheet| format!("{:?}", store.sheet_objects(sheet, "table")));
-    everything(store).into_iter().chain(tables).collect()
+    let settings = format!("{:?}", store.objects.settings_as_transfer());
+    let cells = everything(store).into_iter();
+    cells.chain(tables).chain([settings]).collect()
 }
 
 fn move_row(from: u32, to: u32) -> Change {
@@ -71,6 +75,23 @@ fn cut_onto_the_other(first_column: usize) -> Change {
     }
 }
 
+/// Each table is a print area of its own, and some rows have a height or are hidden.
+fn give_settings(store: &mut CellStore) {
+    let rows = r#"[{"firstIndex":3,"lastIndex":3,"settings":{"isHidden":true}},
+        {"firstIndex":11,"lastIndex":11,"settings":{"height":{"points":30,"source":"set"}}}]"#;
+    let print_areas = r#"{"areas":["A2:B5","D2:E5"]}"#;
+    let settings = [
+        SettingsChange::Rows(from_json(rows).unwrap()),
+        SettingsChange::PageSetup(Box::new(from_json(print_areas).unwrap())),
+    ];
+    let sheet_id = SheetId::new("s1").unwrap();
+    let changes = DocumentChanges {
+        settings: settings.map(|one| (sheet_id.clone(), one)).into(),
+        ..DocumentChanges::default()
+    };
+    store.make_confirmed(&[Change::Document(changes)]).unwrap();
+}
+
 #[test]
 fn edits_that_move_objects_are_undone_redone_and_taken_back_whole() {
     let merged_rows = Lines::new(Axis::Row, 8, 2).unwrap();
@@ -83,10 +104,11 @@ fn edits_that_move_objects_are_undone_redone_and_taken_back_whole() {
         vec![shift_on("s1", LineShift::Move(across_frozen_lines))],
     ] {
         let mut store = two_tables();
-        store.set_frozen_lines(0, 9, 0);
+        freeze(&mut store, "s1", 9, 0);
+        give_settings(&mut store);
         let (before, whole) = (seen(&store), whole_store(&store));
 
-        let mut steps = store.changes_in_steps();
+        let mut steps = store.changes_in_steps(WholeEdit::MadeBefore);
         steps.make_confirmed(&edit).unwrap();
         steps.take_back();
         assert_eq!(whole_store(&store), whole);
@@ -114,6 +136,34 @@ fn a_merge_gives_way_to_a_table_that_somebody_else_made() {
 }
 
 #[test]
+fn the_settings_of_a_column_go_with_it_and_come_back() {
+    let mut store = two_tables();
+    let german = r#"[{"type":"settings","sheetId":"s1","put":{"columns":[
+        {"firstIndex":6,"lastIndex":6,"settings":{"numberLocale":"de-DE"}}]}}]"#;
+    let changed = store.change_objects(german);
+    assert!(changed.starts_with(r#"{"changed""#), "{changed}");
+    let german_column = |store: &CellStore| {
+        let sheet_id = SheetId::new("s1").unwrap();
+        let settings = store.objects.document().settings(&sheet_id)?;
+        (0..9).find(|&column| {
+            let own = settings.columns.get(column);
+            own.is_some_and(|its| its.number_locale.is_some())
+        })
+    };
+
+    let column = |index| Lines::new(Axis::Column, index, 1).unwrap();
+    let inserted = shift_on("s1", LineShift::Insert(column(5)));
+    store.make_confirmed(&[inserted]).unwrap();
+    assert_eq!(german_column(&store), Some(7));
+
+    let removed = shift_on("s1", LineShift::Remove(column(7)));
+    let undo = store.make_confirmed(&[removed]).unwrap().undo;
+    assert_eq!(german_column(&store), None);
+    store.make_undo(&undo).unwrap();
+    assert_eq!(german_column(&store), Some(7));
+}
+
+#[test]
 fn only_an_undo_takes_a_row_out_of_a_table_and_never_its_first_or_last_one() {
     let mut store = two_tables();
     store.make_confirmed(&[move_row(11, 3)]).unwrap();
@@ -137,4 +187,34 @@ fn only_an_undo_takes_a_row_out_of_a_table_and_never_its_first_or_last_one() {
         assert!(store.make_undo(&undo).is_err(), "{area}");
         assert_eq!(whole_store(&store), whole);
     }
+}
+
+/// Row 12 has a height. A row that somebody inserts above moves it, on both ways.
+#[test]
+fn a_height_goes_with_its_row_and_comes_back_with_a_removed_one() {
+    let mut store = two_tables();
+    give_settings(&mut store);
+    let tall_row = |own: &CellStore| {
+        let sheet_id = SheetId::new("s1").unwrap();
+        let settings = own.objects.document().settings(&sheet_id)?;
+        (0..20).find(|&row| {
+            settings
+                .rows
+                .get(row)
+                .is_some_and(|its| its.height.is_some())
+        })
+    };
+
+    let row = |index| Lines::new(Axis::Row, index, 1).unwrap();
+    let inserted = shift_on("s1", LineShift::Insert(row(6)));
+    let undo_insert = store.make_confirmed(&[inserted]).unwrap().undo;
+    assert_eq!(tall_row(&store), Some(12));
+
+    let removed = shift_on("s1", LineShift::Remove(row(12)));
+    let undo_remove = store.make_confirmed(&[removed]).unwrap().undo;
+    assert_eq!(tall_row(&store), None);
+    store.make_undo(&undo_remove).unwrap();
+    assert_eq!(tall_row(&store), Some(12));
+    store.make_undo(&undo_insert).unwrap();
+    assert_eq!(tall_row(&store), Some(11));
 }

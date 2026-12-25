@@ -6,8 +6,8 @@ use super::lexer::Operator;
 use super::model::{ColumnId, Model, TableIndex};
 use super::parser::{parse, parse_inside, BinaryOperator, Node, NodeId, Syntax, UnaryOperator};
 use super::{too_deep, DaxError};
-use crate::calc::{lookup_func, Ast, Func};
-use crate::convert::{u16_from_usize, u32_from_usize, usize_from_u32};
+use crate::calc::{lookup_func, Func};
+use crate::convert::{u32_from_usize, usize_from_u32};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct ExprId(u32);
@@ -218,9 +218,9 @@ const SIGNATURES: [Signature; 46] = [
     },
 ];
 
-/// These DAX functions mean what the worksheet function of the same name means, so the cell
-/// evaluator computes them.
-const WORKSHEET_FUNCTIONS: [&str; 47] = [
+/// These DAX functions mean what the worksheet function of the same name means, so
+/// [`call_with_values`](crate::eval::call_with_values) computes them.
+pub(super) const WORKSHEET_FUNCTIONS: [&str; 47] = [
     "ABS",
     "ACOS",
     "ASIN",
@@ -314,7 +314,7 @@ pub(crate) enum Expr {
         values: Arguments,
     },
     Worksheet {
-        call: u32,
+        function: Func,
         arguments: Arguments,
     },
 }
@@ -339,7 +339,6 @@ pub(crate) struct Program {
     expressions: Vec<Expr>,
     arguments: Vec<ExprId>,
     pub(crate) texts: Vec<Rc<str>>,
-    pub(crate) worksheet: Vec<Ast>,
     pub(crate) variables: u32,
     sources: Vec<MeasureSource>,
     measures: Vec<MeasureState>,
@@ -360,7 +359,6 @@ impl Program {
             expressions: Vec::new(),
             arguments: Vec::new(),
             texts: Vec::new(),
-            worksheet: Vec::new(),
             variables: 0,
             sources,
             measures,
@@ -747,24 +745,15 @@ impl Binder<'_, '_> {
         let shared = WORKSHEET_FUNCTIONS
             .iter()
             .any(|known| known.eq_ignore_ascii_case(name));
-        let func: Func = lookup_func(name)
+        let function = lookup_func(name)
             .filter(|_| shared)
             .ok_or(DaxError::UnknownFunction)?;
-        let parameters: Box<[Ast]> = (0..arguments.len())
-            .map(|index| Ast::Parameter {
-                depth: 0,
-                index: u16_from_usize(index),
-                name: format!("_dax_argument_{index}").into_boxed_str(),
-            })
-            .collect();
-        self.program.worksheet.push(Ast::call(func, parameters));
-        let call = u32_from_usize(self.program.worksheet.len() - 1);
         let mut bound = Vec::with_capacity(arguments.len());
         for argument in arguments {
             bound.push(self.bind(*argument)?);
         }
         Ok(Expr::Worksheet {
-            call,
+            function,
             arguments: self.program.push_arguments(&bound),
         })
     }

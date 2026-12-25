@@ -38,9 +38,12 @@
 //! see [`compare_by_value`].
 
 use std::cmp::Ordering;
+use std::hash::Hash;
 
 use rustc_hash::FxHashMap;
 
+use super::cache::PivotCache;
+use super::layout::lines::Siblings;
 use crate::convert::{f64_from_usize, usize_from_u32};
 use crate::eval::analysis::grouping::{key_part, KeyPart};
 use crate::types::{FormulaError, Value};
@@ -183,17 +186,11 @@ impl ShowAsAxis {
     }
 
     fn parent(&self, group: u32) -> u32 {
-        self.parents
-            .get(usize_from_u32(group))
-            .copied()
-            .unwrap_or(NO_GROUP)
+        self.parents[usize_from_u32(group)]
     }
 
     fn depth(&self, group: u32) -> u32 {
-        self.depths
-            .get(usize_from_u32(group))
-            .copied()
-            .unwrap_or_default()
+        self.depths[usize_from_u32(group)]
     }
 
     fn ancestor(&self, mut group: u32, depth: u32) -> u32 {
@@ -205,15 +202,8 @@ impl ShowAsAxis {
 
     fn children(&self, group: u32) -> &[u32] {
         let index = usize_from_u32(group);
-        match (
-            self.child_starts.get(index),
-            self.child_starts.get(index + 1),
-        ) {
-            (Some(&start), Some(&end)) => {
-                &self.children[usize_from_u32(start)..usize_from_u32(end)]
-            }
-            _ => &[],
-        }
+        let (start, end) = (self.child_starts[index], self.child_starts[index + 1]);
+        &self.children[usize_from_u32(start)..usize_from_u32(end)]
     }
 
     fn path_below(&self, group: u32, depth: u32, path: &mut Vec<KeyPart>) -> Option<()> {
@@ -253,7 +243,7 @@ struct Run {
 impl Run {
     /// `own` is the aggregate of the sibling at `position`.
     fn view(&self, view: RunView, position: usize, own: &Value) -> Value {
-        let running = || self.running.get(position).cloned().unwrap_or(Value::Blank);
+        let running = || self.running[position].clone();
         match view {
             RunView::Running => running(),
             RunView::PercentOfRunning => {
@@ -470,7 +460,7 @@ impl<'a, F: Fn(u32, u32) -> Value> ShowAsGrid<'a, F> {
         let anchor = axis.ancestor(along.group, along.base.level);
         let parent = axis.parent(anchor);
         let siblings = axis.children(parent);
-        let position = usize_from_u32(*axis.positions.get(usize_from_u32(anchor))?);
+        let position = usize_from_u32(axis.positions[usize_from_u32(anchor)]);
         match item {
             BaseItem::Item(key) => {
                 let part = key_part(key).ok()?;
@@ -506,14 +496,8 @@ impl<'a, F: Fn(u32, u32) -> Value> ShowAsGrid<'a, F> {
                 let run = grid.run(along, &key);
                 grid.runs.insert(key.clone(), run);
             }
-            let position = axis
-                .positions
-                .get(usize_from_u32(anchor))
-                .copied()
-                .unwrap_or_default();
-            grid.runs.get(&key).map_or(Value::Blank, |run| {
-                run.view(view, usize_from_u32(position), &own)
-            })
+            let position = usize_from_u32(axis.positions[usize_from_u32(anchor)]);
+            grid.runs[&key].view(view, position, &own)
         })
     }
 
@@ -607,6 +591,62 @@ pub(crate) fn compare_by_value(left: &Value, right: &Value, descending: bool) ->
         (Value::Number(first), Value::Number(second)) if descending => second.total_cmp(first),
         (Value::Number(first), Value::Number(second)) => first.total_cmp(second),
         _ => place(left).cmp(&place(right)),
+    }
+}
+
+impl PivotCache {
+    /// The cells are for the `rows` and `columns` groups in output order (see
+    /// [`PivotLayout::shown`]). The list is empty when every slot shows its aggregates.
+    pub(super) fn shown_values(
+        &self,
+        rows: &[u32],
+        columns: &[u32],
+        siblings: [&Siblings; 2],
+    ) -> Vec<Vec<Value>> {
+        if self.outputs.iter().all(|value| value.show_as.is_none()) {
+            return Vec::new();
+        }
+
+        let row_axis = self.show_as_axis(true, siblings[0]);
+        let col_axis = self.show_as_axis(false, siblings[1]);
+        (0..self.outputs.len())
+            .map(|slot| {
+                let Some(show) = self.outputs[slot].show_as.as_deref() else {
+                    return Vec::new();
+                };
+                let mut grid = ShowAsGrid::new(&row_axis, &col_axis, |row, column| {
+                    self.slot_value(slot, (row, column))
+                });
+                let mut cells = Vec::with_capacity(rows.len() * columns.len());
+                let positions = rows
+                    .iter()
+                    .flat_map(|&row| columns.iter().map(move |&column| (row, column)));
+                cells.extend(positions.map(|(row, column)| grid.cell(show, row, column)));
+                cells
+            })
+            .collect()
+    }
+
+    /// Lists every group of the layout in its order, keyed by its item as the output shows it, so a
+    /// base item names a grouped field's item by text.
+    fn show_as_axis(&self, on_rows: bool, siblings: &Siblings) -> ShowAsAxis {
+        let axis = self.axis(on_rows);
+        let groups: Vec<_> = siblings
+            .groups
+            .iter()
+            .map(|&group| {
+                let entry = &axis.groups[group as usize];
+                let label =
+                    self.shown_label(on_rows, entry.depth as usize - 1, entry.label.clone());
+                (group, entry.parent, entry.depth, label)
+            })
+            .collect();
+        ShowAsAxis::new(
+            axis.groups.len(),
+            groups
+                .iter()
+                .map(|(group, parent, depth, label)| (*group, *parent, *depth, label)),
+        )
     }
 }
 

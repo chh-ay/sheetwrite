@@ -31,7 +31,7 @@ pub(in crate::store) fn whole_store(store: &CellStore) -> Vec<String> {
         unsaved_before,
         _formula_templates: _, // one per program
         bindings,
-        time,
+        time: _, // each edit reads the clock anew
         random,
         limits,
         circular,
@@ -44,11 +44,12 @@ pub(in crate::store) fn whole_store(store: &CellStore) -> Vec<String> {
 
     let mut lines = vec![
         format!("edit {edit:?}"),
-        format!("clock {time:?}"),
         format!("random numbers {}", random.state()),
         format!("limits {limits:?}"),
         format!("tabs {:?}", tabs.names()),
         format!("objects {}", objects.as_transfer()),
+        format!("settings {:?}", objects.settings_as_transfer()),
+        format!("merges to look at {:?}", objects.moved_merges),
         format!("spill holders {keeps_spill_holders} {spill_holder_changes:?}"),
         format!("open undo record {}", undo_record.is_some()),
         format!("unsaved cells are kept {}", !unsaved_before.is_empty()),

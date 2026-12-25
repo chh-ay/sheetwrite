@@ -4,7 +4,7 @@
 //! `SUMMARIZECOLUMNS` query over its connection), regions down with a grand
 //! total.
 
-use super::pivot_tests::{ModelSource, PivotPayload};
+use super::pivots::tests::{ModelSource, PivotPayload};
 use super::*;
 use crate::convert::usize_from_u32;
 use crate::eval::settled_cell_value;

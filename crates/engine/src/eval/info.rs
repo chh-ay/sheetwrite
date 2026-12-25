@@ -505,11 +505,29 @@ pub(super) fn error_from_text(text: &str) -> Option<FormulaError> {
         .find(|error| error.shown_text().eq_ignore_ascii_case(text))
 }
 
+/// The answer of a function that only asks for the kind of a value, `None` for every other one.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other function asks for more than the kind of one value"
+)]
+#[inline]
+pub(super) const fn is_of_kind(func: Func, value: &Value) -> Option<bool> {
+    match func {
+        Func::IsBlank => Some(matches!(value, Value::Blank)),
+        Func::IsNumber => Some(matches!(value, Value::Number(_))),
+        Func::IsText => Some(matches!(value, Value::Text(_))),
+        Func::IsNonText => Some(!matches!(value, Value::Text(_))),
+        Func::IsLogical => Some(matches!(value, Value::Bool(_))),
+        Func::IsError => Some(matches!(value, Value::Error(_))),
+        _ => None,
+    }
+}
+
 /// These functions read error values instead of passing them on. A value that is not an error, or
 /// an error Excel does not number, is `#N/A`.
 fn value_information(func: Func, value: Value) -> Value {
-    if func == Func::IsNonText {
-        return Value::Bool(!matches!(value, Value::Text(_)));
+    if let Some(answer) = is_of_kind(func, &value) {
+        return Value::Bool(answer);
     }
 
     let number = match value {
@@ -528,10 +546,6 @@ impl CellStore {
     #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "callers pass only the functions matched here; listing the 200 other Func variants adds nothing"
-    )]
-    #[expect(
-        clippy::cognitive_complexity,
-        reason = "one flat match over the IS functions, TYPE, N and T; moving N and T's top-left read out would need a sixth argument"
     )]
     pub(super) fn eval_information_family(
         &self,
@@ -570,12 +584,11 @@ impl CellStore {
                 .flatten();
             let value =
                 top_left.unwrap_or_else(|| self.eval_ast(&arguments[0], sheet, pass, depth + 1));
+            if let Some(answer) = is_of_kind(func, &value) {
+                return Value::Bool(answer);
+            }
+
             return match func {
-                Func::IsBlank => Value::Bool(matches!(value, Value::Blank)),
-                Func::IsNumber => Value::Bool(matches!(value, Value::Number(_))),
-                Func::IsText => Value::Bool(matches!(value, Value::Text(_))),
-                Func::IsLogical => Value::Bool(matches!(value, Value::Bool(_))),
-                Func::IsError => Value::Bool(matches!(value, Value::Error(_))),
                 Func::IsErr => Value::Bool(matches!(
                     value,
                     Value::Error(error) if error != FormulaError::Na

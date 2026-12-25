@@ -15,7 +15,7 @@ use crate::types::Value;
 /// every row.
 pub(super) fn column_values(model: &Model<'_>, column: &CalculatedColumn) -> Rc<[Value]> {
     let rows = model.table(column.table).rows;
-    let mut program = Program::new(model.store().measure_sources());
+    let mut program = Program::new(model.rows().measure_sources());
     let root = match program.bind_column(model, column.table, &column.formula) {
         Ok(root) => root,
         Err(error) => return repeated(Value::Error(error.formula_error()), rows),

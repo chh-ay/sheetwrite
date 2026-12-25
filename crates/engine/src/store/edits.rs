@@ -10,6 +10,7 @@ pub(crate) mod made_changes;
 pub(crate) mod open_workbook;
 pub(super) mod room;
 pub(crate) mod rule_formulas;
+mod spill_marks;
 mod structural_changes;
 mod tried_values;
 mod typing;
@@ -17,6 +18,8 @@ pub(crate) mod undo_record;
 
 #[cfg(test)]
 mod confirmed_changes;
+#[cfg(test)]
+mod settings_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

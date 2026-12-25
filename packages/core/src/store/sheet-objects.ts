@@ -37,6 +37,7 @@ import {
   withTwins,
 } from "./object-lists.js";
 import type { SheetRegistry } from "./sheet-registry.js";
+import type { SettingsChange, SheetRows } from "./sheet-rows.slop.js";
 import {
   type TableChange,
   type TableObject,
@@ -50,23 +51,26 @@ export interface MovedRestores {
   /** Names and formulas can read them, so they come first. */
   readonly tables: readonly DocumentOp[];
   readonly others: readonly DocumentOp[];
+  readonly settings: readonly SettingsChange[];
 }
 
-export const NO_RESTORES: MovedRestores = { tables: [], others: [] };
+export const NO_RESTORES: MovedRestores = { tables: [], others: [], settings: [] };
 
-const is_of_table = (change: ObjectChange | TableChange): change is TableChange =>
-  change.type === "table";
+type AnyChange = ObjectChange | TableChange | SettingsChange;
+
+const is_of_table = (change: AnyChange): change is TableChange => change.type === "table";
+const is_of_settings = (change: AnyChange): change is SettingsChange => change.type === "settings";
 
 type Answer =
   | { readonly refused: { readonly code: string } }
   | {
       readonly changed: readonly {
-        readonly type: ObjectType | "table";
+        readonly type: ObjectType | "table" | "settings";
         readonly sheetId: SheetId;
         /** Only the places of the objects are new. */
         readonly shifted?: true;
       }[];
-      readonly undo: readonly (ObjectChange | TableChange)[];
+      readonly undo: readonly (ObjectChange | TableChange | SettingsChange)[];
       readonly afterMovingBack?: readonly (ObjectChange | TableChange)[];
     };
 
@@ -147,6 +151,7 @@ export class SheetObjects {
     private readonly sheets: SheetRegistry,
     /** Whether the edit that applies is in someone else's document already, or an undo. */
     private readonly by_peer: () => boolean,
+    private readonly rows: SheetRows,
   ) {}
 
   /** The engine takes away merges that meet someone else's table. */
@@ -164,7 +169,6 @@ export class SheetObjects {
 
     for (const sheet of sheets) {
       const sheet_id = sheet.id;
-      this.frozenLinesChanged(sheet);
 
       // A file can have them, and they show nothing.
       const notes = sheet.notes?.filter(({ text }) => text.length > 0);
@@ -220,11 +224,6 @@ export class SheetObjects {
     });
 
     return true;
-  }
-
-  frozenLinesChanged(sheet: Sheet): void {
-    const handle = this.sheets.handleOf(sheet.id);
-    this.wasm().setFrozenLines(handle, sheet.frozenRows ?? 0, sheet.frozenCols ?? 0);
   }
 
   /** Sets the note of a cell, or removes it with an empty text. */
@@ -361,7 +360,8 @@ export class SheetObjects {
       const sheet = this.sheets.find(sheet_id);
       // An edit can remove the sheet itself.
       if (!sheet) continue;
-      if (type === "table") with_tables.push(sheet);
+      if (type === "settings") this.rows.forget(sheet_id);
+      else if (type === "table") with_tables.push(sheet);
       else this.outdate(sheet, type, shifted === true);
     }
 
@@ -376,8 +376,11 @@ export class SheetObjects {
       tables: this.follow_tables(with_tables, here.filter(is_of_table)),
       others: [
         ...after_back.flatMap(removeOperation),
-        ...here.flatMap((change) => (is_of_table(change) ? [] : putOperation(change))),
+        ...here.flatMap((change) =>
+          is_of_table(change) || is_of_settings(change) ? [] : putOperation(change),
+        ),
       ],
+      settings: here.filter(is_of_settings),
     };
   }
 

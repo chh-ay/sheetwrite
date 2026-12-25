@@ -144,5 +144,6 @@ export {
 } from "./xlsx-file.js";
 export { cellsOfSnapshot } from "./xlsx-snapshot-cells.js";
 export { XlsxStoreCells } from "./xlsx-store-cells.js";
+export { type ExcelModelColumn, OpenExcelModel, isDamagedModel } from "./open-excel-model.js";
 export { isDevelopmentBuild } from "./development-build.js";
 export { DEFAULT_XLSX_RESOURCE_LIMITS, XlsxResourceError } from "./xlsx-resource-limits.js";

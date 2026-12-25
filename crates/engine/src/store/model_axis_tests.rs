@@ -6,7 +6,7 @@
 //! 3 have no sales.
 
 use super::dax_measure_tests::{install_table, settled};
-use super::pivot_tests::{ModelSource, PivotPayload};
+use super::pivots::tests::{ModelSource, PivotPayload};
 use super::CellStore;
 use crate::convert::usize_from_u32;
 use crate::types::Value;

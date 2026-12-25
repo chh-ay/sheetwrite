@@ -190,6 +190,11 @@ impl CellStore {
 
         store.tabs = Tabs::read_transfer(&mut input)?;
         store.read_objects(&input.text()?)?;
+        for _ in 0..input.count()? {
+            if !store.objects.read_settings(&input.text()?, &input.text()?) {
+                return Err("invalid transferred settings".into());
+            }
+        }
         store.read_all_tables();
         store.read_defined_names(&mut input)?;
 
@@ -325,6 +330,12 @@ impl CellStore {
         }
         tabs.write_transfer(&mut out);
         out.text(&objects.as_transfer());
+        let settings = objects.settings_as_transfer();
+        out.usize(settings.len());
+        for (sheet_id, own) in settings {
+            out.text(sheet_id);
+            out.text(&own);
+        }
         self.write_defined_names(&mut out);
 
         graph.write_transfer(&mut out);
@@ -355,12 +366,12 @@ impl CellStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tests::support::test_clock;
+    use crate::tests::support::{hide_rows, test_clock};
     use sheetwrite_document::SheetId;
 
     #[test]
     fn pivot_memory_transfer_rebuilds_from_resent_definition_without_formula_sources() {
-        use crate::store::pivot_tests::{PivotPayload, SUM};
+        use crate::store::pivots::tests::{PivotPayload, SUM};
 
         const KEY: usize = 0;
         const VALUE: usize = 1;
@@ -470,7 +481,9 @@ mod tests {
         original.recompute_changed();
         // Row 0 is hidden by hand. The filter keeps rows 0, 1 and 3 of the
         // four, so it hides row 2.
-        assert!(original.set_row_visibility(0, &[0, 0], Some(vec![0, 1, 3])));
+        original.set_sheet_name(0, "s1", "Data");
+        hide_rows(&mut original, 0, 0, 0);
+        assert!(original.set_filtered_rows(0, Some(&[0, 1, 3])));
 
         let mut replacement =
             CellStore::read_memory_state(test_clock(), &original.export_memory_state()).unwrap();
@@ -479,8 +492,8 @@ mod tests {
         assert_eq!(replacement.get_cell(0, 0, 1).num(), 8.0);
         assert_eq!(replacement.get_cell(0, 1, 1).num(), 9.0);
 
-        assert!(replacement.set_row_visibility(0, &[], None));
-        assert_eq!(replacement.get_cell(0, 0, 1).num(), 13.0);
+        assert!(replacement.set_filtered_rows(0, None));
+        assert_eq!(replacement.get_cell(0, 0, 1).num(), 12.0);
     }
 
     #[test]

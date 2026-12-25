@@ -94,6 +94,7 @@ fn pivot_groups_dates_by_years_and_months() {
         date_numbers.extend([DATE as f64, GROUP_DATES, NO_NAME, part, 1.0]);
         date_numbers.extend(AUTO_BOUNDS);
     }
+
     date_numbers.extend([0.0, 0.0, 0.0]);
     let dates: &'static [f64] = date_numbers.leak();
     let by_month: &'static [usize] = &[GROUPED_FIELD, GROUPED_FIELD + 1];
@@ -103,6 +104,7 @@ fn pivot_groups_dates_by_years_and_months() {
         &sales_pivot(source, by_month, dates),
         &["pivot"],
     );
+
     assert_eq!(
         sales_column(&store, output, 0),
         [
@@ -115,6 +117,7 @@ fn pivot_groups_dates_by_years_and_months() {
             "Grand Total"
         ]
     );
+
     assert_eq!(
         sales_column(&store, output, 1)[2..],
         ["10", "50", "", "40", "100"]

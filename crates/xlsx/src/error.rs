@@ -1,3 +1,4 @@
+use std::collections::TryReserveError;
 use std::fmt;
 
 use sheetwrite_document::{BlockError, Problem, ProblemCode};
@@ -32,6 +33,8 @@ pub enum ErrorKind {
     Xml(XmlFault),
     Package(PackageFault),
     Sheet(SheetFault),
+    /// Only Excel's data model is damaged; the rest of the workbook can be read.
+    Model(ModelFault),
     /// The file is fine, but the change can't be made in it.
     Change(ChangeFault),
     /// More inflated bytes than [`crate::Limits`] allows.
@@ -99,6 +102,17 @@ pub enum SheetFault {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModelFault {
+    Archive,
+    Compression,
+    MissingFile,
+    Layout,
+    Packing,
+    Rows,
+    Dictionary,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChangeFault {
     /// An array formula or a spill fills the cell.
     InsideArray,
@@ -139,7 +153,7 @@ impl Error {
 
     #[cold]
     #[must_use]
-    pub(crate) fn about(mut self, subject: String) -> Self {
+    pub fn about(mut self, subject: String) -> Self {
         self.0.subject.get_or_insert(subject);
         self
     }
@@ -171,6 +185,7 @@ impl ErrorKind {
             Self::Xml(fault) => (fault.description(), ProblemCode::InvalidWorkbook),
             Self::Package(fault) => (fault.description(), ProblemCode::InvalidWorkbook),
             Self::Sheet(fault) => (fault.description(), ProblemCode::InvalidWorkbook),
+            Self::Model(fault) => (fault.description(), ProblemCode::InvalidWorkbook),
             Self::Change(fault) => fault.description(),
             Self::TooLarge(_) => (
                 "The file is too large once it is unpacked",
@@ -292,6 +307,20 @@ impl SheetFault {
     }
 }
 
+impl ModelFault {
+    const fn description(self) -> &'static str {
+        match self {
+            Self::Archive => "The data model's list of files is damaged",
+            Self::Compression => "A compressed file of the data model is corrupt",
+            Self::MissingFile => "The data model lacks a table, a column or a file",
+            Self::Layout => "The data model describes a column in an impossible way",
+            Self::Packing => "The data model packs a column in an unknown way",
+            Self::Rows => "The packed rows of a column don't fit their description",
+            Self::Dictionary => "The values of a column are damaged or lack one that a row names",
+        }
+    }
+}
+
 impl fmt::Display for Error {
     #[cold]
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -306,6 +335,7 @@ impl fmt::Display for Error {
             | ErrorKind::Xml(_)
             | ErrorKind::Package(_)
             | ErrorKind::Sheet(_)
+            | ErrorKind::Model(_)
             | ErrorKind::Change(_) => {}
         }
 
@@ -370,6 +400,18 @@ impl From<ChangeFault> for Error {
 impl From<SheetFault> for Error {
     fn from(fault: SheetFault) -> Self {
         ErrorKind::Sheet(fault).into()
+    }
+}
+
+impl From<ModelFault> for Error {
+    fn from(fault: ModelFault) -> Self {
+        ErrorKind::Model(fault).into()
+    }
+}
+
+impl From<TryReserveError> for Error {
+    fn from(_: TryReserveError) -> Self {
+        ErrorKind::Io(std::io::ErrorKind::OutOfMemory).into()
     }
 }
 

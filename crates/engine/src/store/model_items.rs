@@ -6,9 +6,9 @@
 
 use rustc_hash::FxHashSet;
 
+use super::model_rows::ModelRows;
 use super::model_source::FieldColumn;
 use super::relationships::Relationship;
-use super::CellStore;
 use crate::data_model::{BLANK_KEY, KEY_ERROR, NO_MATCH};
 use crate::eval::analysis::grouping::{key_part, KeyPart};
 use crate::pivot::PivotDefinition;
@@ -35,7 +35,7 @@ pub(super) struct MappedRelationship<'a> {
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct ItemSource<'a> {
-    pub(super) store: &'a CellStore,
+    pub(super) model: &'a ModelRows<'a>,
     pub(super) base: &'a str,
     pub(super) fields: &'a [ItemField<'a>],
     pub(super) mapped: &'a [MappedRelationship<'a>],
@@ -177,7 +177,7 @@ fn table_tuples(
 
 fn cell_value(source: &ItemSource<'_>, field: usize, row: Option<u32>) -> Value {
     row.map_or(Value::Blank, |found| {
-        source.fields[field].column.value(source.store, found)
+        source.fields[field].column.value(source.model, found)
     })
 }
 
@@ -235,11 +235,9 @@ fn has_blank_row(source: &ItemSource<'_>, table: &str) -> bool {
             .any(|&row| matches!(row, NO_MATCH | BLANK_KEY | KEY_ERROR))
     };
     source
-        .store
+        .model
         .relationships
-        .as_deref()
-        .into_iter()
-        .flatten()
+        .iter()
         .filter(|relationship| !relationship.is_measure() && relationship.to.table == table)
         .any(|relationship| {
             match source
@@ -249,7 +247,7 @@ fn has_blank_row(source: &ItemSource<'_>, table: &str) -> bool {
             {
                 Some(mapped) => unmatched(mapped.rows),
                 None => source
-                    .store
+                    .model
                     .relationship_rows(relationship)
                     .is_ok_and(|mapping| unmatched(&mapping.rows)),
             }

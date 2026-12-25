@@ -43,7 +43,7 @@ impl CellStore {
                 self.take_back_sorted(sort, &areas[..index], &objects);
                 return Err(refusal);
             }
-            objects.splice(0..0, self.objects_back());
+            objects.splice(0..0, self.document_back());
         }
 
         undo.append(&mut objects);
@@ -60,7 +60,7 @@ impl CellStore {
             };
             let status = self.reorder_rows(sheet, area, back.as_slice(), MadeBy::Undo);
             debug_assert_eq!(status, BLOCK_OK, "the way back of a sort that was made");
-            let _restored_below = self.objects_back();
+            _ = self.document_back();
         }
         self.write_back(objects);
     }
@@ -174,7 +174,7 @@ impl CellStore {
         }
 
         // Right behind the cut back, so that they can be made together.
-        undo.splice(1..1, self.objects_back());
+        undo.splice(1..1, self.document_back());
         Ok(undo)
     }
 }

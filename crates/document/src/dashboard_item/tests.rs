@@ -6,6 +6,7 @@ use crate::object::refusal::ObjectRefusal;
 use crate::object_type::ObjectType;
 use crate::on_demand_object::OnDemandObject;
 use crate::record::{from_json, to_json};
+use crate::tabs::SheetKind;
 
 fn item_json(id: &str, place: [u32; 4], content: &str) -> String {
     let [column, row, column_count, row_count] = place;
@@ -62,7 +63,7 @@ fn items_of_one_dashboard_do_not_overlap() {
             object: OnDemandObject::DashboardItem(from_json(&json).unwrap()).into(),
         }
     };
-    let mut document = Document::with_sheets(&["s1", "s2"]);
+    let mut document = Document::with_sheets_of_kind(SheetKind::Dashboard, &["s1", "s2"]);
     let mut change = |list| document.refusal_of(list);
 
     let side_by_side = vec![put("s1", "a", [0, 0, 6, 4]), put("s1", "b", [6, 0, 6, 4])];
@@ -83,4 +84,9 @@ fn items_of_one_dashboard_do_not_overlap() {
     // Two items can trade places in one change.
     let traded = vec![put("s1", "a", [6, 0, 6, 4]), put("s1", "b", [0, 0, 6, 4])];
     assert_eq!(change(traded), None);
+
+    let on_worksheet =
+        Document::with_sheets(&["s1"]).refusal_of(vec![put("s1", "a", [0, 0, 1, 1])]);
+    let is_refused = matches!(on_worksheet, Some(ObjectRefusal::WrongKindOfSheet(_)));
+    assert!(is_refused, "only a dashboard has items");
 }

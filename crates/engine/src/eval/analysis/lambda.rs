@@ -5,7 +5,6 @@
 //! (`#CALC!`), a LET-bound one is called only inside its LET, and a named one has no enclosing
 //! parameters.
 
-use crate::formula_slots::FormulaResults;
 use crate::sheet_handle::SheetHandle;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -1325,16 +1324,6 @@ pub(in crate::eval) fn evaluate_with_slots(
     let result = context.aggregation_value(expression);
     context.pass.results.call_frame_mut().pop();
     result
-}
-
-/// Binds the parameters for the measures of a pivot cell. [`unbind_slots`] ends it.
-pub(crate) fn bind_slots(results: &mut FormulaResults, mut slots: Vec<Slot>) {
-    let let_base = results.let_base();
-    results.call_frame_mut().push(NO_CALL, let_base, &mut slots);
-}
-
-pub(crate) fn unbind_slots(results: &mut FormulaResults) {
-    results.call_frame_mut().pop();
 }
 
 #[cfg(test)]

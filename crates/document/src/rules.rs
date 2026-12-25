@@ -10,6 +10,7 @@ mod overlap;
 mod pictures;
 mod pivots;
 mod saved_queries;
+mod sheet_kinds;
 mod slicers;
 mod sparklines;
 mod tables;
@@ -24,6 +25,7 @@ use crate::object_type::ObjectType;
 use crate::objects::Objects;
 pub(crate) use linked_workbooks::linked_sheet_id_in_use;
 use overlap::object_in_the_way;
+pub(crate) use sheet_kinds::can_have;
 pub(crate) use tables::merges_on;
 pub(crate) use tables::merges_on_tables;
 
