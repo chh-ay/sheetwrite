@@ -61,7 +61,8 @@ impl CellStore {
         alike_cells(&looks, asked)
     }
 
-    /// Without a format, a cell is locked.
+    /// Without a format, a cell is locked. Joined column by column, because `Areas` compares
+    /// each piece with all others, and here every second row can be one.
     pub(in crate::store) fn locked_by_format(&mut self, cells: &SheetArea) -> Vec<Area> {
         let mut locked: Vec<Area> = Vec::new();
         let mut in_last_column = Vec::new();
@@ -73,9 +74,7 @@ impl CellStore {
 
             if rows_of(&in_column) == rows_of(&in_last_column) {
                 let start = locked.len() - in_column.len();
-                for (whole, part) in locked[start..].iter_mut().zip(&in_column) {
-                    *whole = Area::new(whole.first(), part.last());
-                }
+                widen(&mut locked[start..], &in_column);
             } else {
                 locked.extend(&in_column);
             }
@@ -154,6 +153,13 @@ fn alike_cells(looks: &[Look], asked: Area) -> Vec<AlikeCells> {
             })
         })
         .collect()
+}
+
+/// Each area by the part at its right side.
+fn widen(areas: &mut [Area], parts: &[Area]) {
+    for (whole, part) in areas.iter_mut().zip(parts) {
+        *whole = Area::new(whole.first(), part.last());
+    }
 }
 
 fn rows_of(areas: &[Area]) -> Vec<Lines> {

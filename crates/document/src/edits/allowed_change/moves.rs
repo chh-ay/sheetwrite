@@ -2,7 +2,7 @@
 //! places. They are made as a whole or not at all: no cell can be skipped.
 
 use sheetwrite_base::a1_notation::write_column_letters;
-use sheetwrite_base::{Area, Axis, CellPos, Cut, LineShift, Lines, PartShift, Shift};
+use sheetwrite_base::{Area, Axis, Cut, LineShift, Lines, PartShift, Shift};
 
 use super::AllowedChange;
 use crate::address::A1Reference;
@@ -15,7 +15,7 @@ use crate::edits::closed_cells::{
 };
 use crate::edits::problems::{fixed_problem, refused_by_reason};
 use crate::edits::target::Target;
-use crate::edits::workbook::{area_of_block, EditedSheet, EditedWorkbook, ProtectedWorkbook};
+use crate::edits::workbook::{EditedSheet, EditedWorkbook, ProtectedWorkbook};
 use crate::formula::EndFromCell;
 use crate::object_type::ObjectType;
 use crate::problem::{Problem, ProblemCode, ProblemObject};
@@ -33,7 +33,7 @@ impl AllowedChange {
         workbook: &dyn EditedWorkbook,
         given: &Permissions,
     ) -> Judged<Self> {
-        let whole_sheet = area_of_block(CellPos::A1, sheet.size);
+        let whole_sheet = sheet.cells;
         let on_sheet = |action| refused_on_sheet(sheet, action, workbook).into_iter();
 
         // A pivot is made again at its place when whole lines move through it. What Excel
@@ -50,20 +50,18 @@ impl AllowedChange {
                     Axis::Row => SheetAction::DeleteRows,
                     Axis::Column => SheetAction::DeleteColumns,
                 };
-                let removed = whole_sheet.map(|all| all.with_lines(lines)).into_iter();
-                let closed = removed
-                    .flat_map(|area| closed_problems(&Target { sheet, area }, workbook, given));
+                let area = whole_sheet.with_lines(lines);
+                let closed = closed_problems(&Target { sheet, area }, workbook, given);
                 on_sheet(action).chain(closed).collect()
             }
             Shift::Lines(LineShift::Move(moved)) => {
-                let taken = whole_sheet
-                    .map(|all| all.with_lines(moved.from()))
-                    .into_iter();
-                let lost = taken.flat_map(|cells| lost_locks(sheet, cells, workbook, given));
+                let taken = whole_sheet.with_lines(moved.from());
+                let lost = lost_locks(sheet, taken, workbook, given);
                 on_sheet(SheetAction::MoveLines).chain(lost).collect()
             }
             Shift::Part(part) => {
-                let pushed = whole_sheet.and_then(|all| cells_not_left_alone(all, part));
+                // Behind the end of the sheet there is nothing to push.
+                let pushed = cells_not_left_alone(whole_sheet, part);
                 let held = pushed.into_iter().flat_map(|area| {
                     let target = Target { sheet, area };
                     let closed = closed_problems(&target, workbook, given).into_iter();
@@ -183,8 +181,7 @@ fn cut_problems(
         problems.extend(pivot_problem(&target, workbook));
 
         // Also ranges beside the cells: their locks can read these cells.
-        let whole_sheet = area_of_block(CellPos::A1, sheet.size);
-        for range in &workbook.protected_ranges(&sheet.sheet_id, whole_sheet.as_slice()) {
+        for range in &workbook.protected_ranges(&sheet.sheet_id, &[sheet.cells]) {
             let on_sheet = RangeOnSheet::new(range, sheet, workbook);
             problems.extend(on_sheet.parted_by(area));
             problems.extend(if is_pasted {

@@ -21,7 +21,21 @@ pub struct EditedSheet {
     pub sheet_id: SheetId,
     /// As its tab shows it.
     pub name: String,
-    pub size: BlockSize,
+    /// From A1 to its last cell.
+    pub cells: Area,
+}
+
+impl EditedSheet {
+    /// `None` for a sheet larger than Excel's.
+    #[must_use]
+    pub fn new(sheet_id: SheetId, name: String, size: BlockSize) -> Option<Self> {
+        let cells = area_of_block(CellPos::A1, size)?;
+        Some(Self {
+            sheet_id,
+            name,
+            cells,
+        })
+    }
 }
 
 /// Calculated cells that an edit can't change one by one.

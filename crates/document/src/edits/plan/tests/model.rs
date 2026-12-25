@@ -430,11 +430,7 @@ impl EditedWorkbook for Model {
             _ => return None,
         };
 
-        Some(EditedSheet {
-            sheet_id: SheetId::new(id).unwrap(),
-            name: name.to_owned(),
-            size: self.size,
-        })
+        EditedSheet::new(SheetId::new(id).unwrap(), name.to_owned(), self.size)
     }
 
     fn validation_rules(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ValidationRule> {

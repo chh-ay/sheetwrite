@@ -152,14 +152,14 @@ impl EditedWorkbook for OpenWorkbook<'_> {
             let handle = store.sheet_called(typed_name)?;
             let cells = &store.sheets.get(handle.index())?.cells;
 
-            Some(EditedSheet {
-                sheet_id: store.tabs.id(handle)?.clone(),
-                name: store.tabs.names()[handle].clone(),
-                size: BlockSize::new(
+            EditedSheet::new(
+                store.tabs.id(handle)?.clone(),
+                store.tabs.names()[handle].clone(),
+                BlockSize::new(
                     u32_from_usize(cells.row_count()),
                     u32_from_usize(cells.n_cols()),
                 )?,
-            })
+            )
         })
     }
 

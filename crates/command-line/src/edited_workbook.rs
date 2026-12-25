@@ -115,11 +115,11 @@ impl EditedWorkbook for FileEdits<'_> {
 
     fn sheet(&self, typed_name: &str) -> Option<EditedSheet> {
         let index = self.0.sheet_indexes().index_of_name(typed_name)?;
-        Some(EditedSheet {
-            sheet_id: SheetId::new(&format!("{ID_START}{index}"))?,
-            name: self.0.sheets.get(index)?.name.clone(),
-            size: BlockSize::new(Axis::Row.length(), Axis::Column.length())?,
-        })
+        EditedSheet::new(
+            SheetId::new(&format!("{ID_START}{index}"))?,
+            self.0.sheets.get(index)?.name.clone(),
+            BlockSize::new(Axis::Row.length(), Axis::Column.length())?,
+        )
     }
 
     /// The reader doesn't give them yet either, and `edit` says so. Without them, nothing asks for

@@ -1,14 +1,14 @@
 use std::borrow::Cow;
 use std::num::NonZeroU32;
 
-use sheetwrite_base::{Area, Axis, CellPos, Col, Row};
+use sheetwrite_base::{Area, Axis, CellPos};
 
 use crate::address::A1Reference;
 use crate::cell_block::builder::{BlockError, BlockParts, CellBlockBuilder, CellSource};
 use crate::cell_block::{BlockCell, BlockSize, CellBlock, CellOffset};
 use crate::change::NoRoom;
 use crate::edits::allowed_change::{
-    AllowedChange, ClearableCells, JudgedCells, OpenCells, WritableCells,
+    AllowedChange, ClearableCells, JudgedCells, OpenCells, RestylableCells, WritableCells,
 };
 use crate::edits::apply::{EditOptions, OnRefusedCell};
 use crate::edits::cell_input::{CellInput, CellInputs};
@@ -20,6 +20,7 @@ use crate::edits::value_problems::value_problems;
 use crate::edits::workbook::{area_of_block, EditedSheet, EditedWorkbook, TypedCells};
 use crate::ids::SheetId;
 use crate::problem::{Problem, ProblemCode};
+use crate::sheet_area::SheetArea;
 use crate::style::Style;
 use crate::style_runs::StyleRuns;
 use crate::validation_rule::{AlertStyle, ValidationRule};
@@ -132,7 +133,7 @@ impl Planner<'_> {
                 for &area in address.areas() {
                     let target = Target {
                         sheet: &sheet,
-                        area: without_unused_lines(area, sheet.size),
+                        area: without_unused_lines(area, sheet.cells),
                     };
                     is_all_there &= self.write_one(&target, &value)?;
                 }
@@ -157,9 +158,8 @@ impl Planner<'_> {
         let mut pieces = Vec::new();
 
         // Past the end of the sheet there is nothing to clear.
-        let all = area_of_sheet(sheet.size);
         for area in address.areas() {
-            if let Some(inside) = all.and_then(|cells| cells.intersection(*area)) {
+            if let Some(inside) = sheet.cells.intersection(*area) {
                 let open = self.open_cells(&sheet, inside, NewContent::Cleared);
                 is_all_there &= is_whole(&open, inside);
                 pieces.extend(open);
@@ -190,7 +190,7 @@ impl Planner<'_> {
         for &area in address.areas() {
             let target = Target {
                 sheet: &sheet,
-                area: without_unused_lines(area, sheet.size),
+                area: without_unused_lines(area, sheet.cells),
             };
             is_all_there &= self.type_into(&target, text, written_at)?;
         }
@@ -230,7 +230,7 @@ impl Planner<'_> {
                 let format = cells
                     .style
                     .map(|number| StyleRuns::uniform(cells.area, number));
-                self.keep_format(target, writable.open(), format, is_there)?;
+                self.keep_format(target, &writable, format, is_there)?;
             }
         }
 
@@ -242,7 +242,7 @@ impl Planner<'_> {
     fn keep_format(
         &mut self,
         target: &Target<'_>,
-        open: &OpenCells,
+        writable: &WritableCells,
         format: Option<StyleRuns>,
         is_text_there: bool,
     ) -> Result<(), Refusal> {
@@ -251,7 +251,7 @@ impl Planner<'_> {
         };
 
         let reference = target.reference(styles.area());
-        let restyled = allowed(open.restyle(styles), &reference)?;
+        let restyled = allowed(writable.restyle_as_typed(styles), &reference)?;
         self.list.changes.push(restyled);
         if is_text_there {
             self.list.written_cells.push(reference);
@@ -292,7 +292,7 @@ impl Planner<'_> {
         for &area in address.areas() {
             let target = Target {
                 sheet: &sheet,
-                area: without_unused_lines(area, sheet.size),
+                area: without_unused_lines(area, sheet.cells),
             };
             is_all_there &= self.restyle(&target, change)?;
         }
@@ -304,13 +304,13 @@ impl Planner<'_> {
     fn restyle(&mut self, target: &Target<'_>, change: Option<&Style>) -> Result<bool, Refusal> {
         self.check_size(target)?;
         let given = &self.options.permissions;
-        let (judged, problems) = JudgedCells::ask_formats(target, self.workbook, given);
+        let (pieces, problems) = RestylableCells::ask(target, self.workbook, given);
         self.refuse(problems);
-        let pieces = judged.open();
-        let mut is_all_there = is_whole(&pieces, target.area);
+        let mut is_all_there =
+            matches!(pieces.as_slice(), [whole] if whole.cells().area == target.area);
 
         for open in pieces {
-            self.check_loaded(target, &open)?;
+            self.check_loaded(target, open.cells())?;
             let styles = self
                 .workbook
                 .styles_after(open.cells(), change)
@@ -320,7 +320,7 @@ impl Planner<'_> {
             }
 
             is_all_there = false;
-            let reference = target.reference(open.area());
+            let reference = target.reference(open.cells().area);
             self.keep(allowed(open.restyle(styles), &reference)?, reference);
         }
 
@@ -334,7 +334,7 @@ impl Planner<'_> {
             sheet,
             area: open.area(),
         };
-        self.check_loaded(&target, open)?;
+        self.check_loaded(&target, open.cells())?;
 
         let is_there = self.workbook.is_blank(open.cells());
         if !is_there {
@@ -344,8 +344,8 @@ impl Planner<'_> {
         Ok(is_there)
     }
 
-    fn check_loaded(&self, target: &Target<'_>, open: &OpenCells) -> Result<(), Refusal> {
-        let Some(unknown) = self.workbook.cells_not_loaded(open.cells()) else {
+    fn check_loaded(&self, target: &Target<'_>, cells: &SheetArea) -> Result<(), Refusal> {
+        let Some(unknown) = self.workbook.cells_not_loaded(cells) else {
             return Ok(());
         };
 
@@ -437,8 +437,8 @@ impl Planner<'_> {
     }
 
     fn check_size(&mut self, target: &Target<'_>) -> Result<(), Refusal> {
-        let sheet = area_of_sheet(target.sheet.size);
-        if let Some(all) = sheet.filter(|all| !all.covers(target.area)) {
+        let all = target.sheet.cells;
+        if !all.covers(target.area) {
             let reference = target.reference(target.area);
             let last_cell = A1Reference::new(None, Area::new(all.last(), all.last()));
             let message = format!(
@@ -660,13 +660,11 @@ fn area_for_block(address: &A1Reference, size: BlockSize) -> Result<Area, Refusa
 
 /// Excel's way to write to a whole column or row: `B:B` ends where the sheet
 /// ends. A column that the sheet doesn't have stays an error.
-fn without_unused_lines(area: Area, size: BlockSize) -> Area {
+fn without_unused_lines(area: Area, whole_sheet: Area) -> Area {
     let used = [Axis::Row, Axis::Column].into_iter().filter_map(|axis| {
         let lines = area.lines(axis);
         let is_whole = lines.count() == axis.length();
-        area_of_sheet(size)
-            .filter(|_| is_whole)
-            .map(|all| all.lines(axis))
+        is_whole.then(|| whole_sheet.lines(axis))
     });
 
     used.fold(area, Area::with_lines)
@@ -682,15 +680,6 @@ fn size_of(area: Area) -> BlockSize {
         rows: count(Axis::Row),
         columns: count(Axis::Column),
     }
-}
-
-fn area_of_sheet(size: BlockSize) -> Option<Area> {
-    let first = CellPos {
-        row: Row::new(0)?,
-        col: Col::new(0)?,
-    };
-
-    area_of_block(first, size)
 }
 
 const fn offset_in(area: Area, at: CellPos) -> CellOffset {
