@@ -99,7 +99,8 @@ pub(super) fn insert_columns(columns: &mut Vec<TableColumn>, at: usize, count: u
         inserted.push(TableColumn {
             id: free_id(columns, &mut next_id),
             name: name.clone(),
-            total: None,
+            formula: None,
+            hidden_total: None,
         });
         left = Some(name);
     }

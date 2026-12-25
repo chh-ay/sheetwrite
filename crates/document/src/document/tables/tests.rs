@@ -477,7 +477,8 @@ fn columns(names: &[&str]) -> TableColumns {
         .map(|(position, name)| TableColumn {
             id: ColumnId::new(&format!("c{position}")).unwrap(),
             name: HeaderText::new(name).unwrap(),
-            total: None,
+            formula: None,
+            hidden_total: None,
         });
 
     TableColumns::new(columns.collect()).unwrap()
@@ -614,6 +615,63 @@ fn a_filter_and_a_sort_key_go_with_their_column_as_in_excel() {
             "{words}: sort key"
         );
     }
+}
+
+/// The table B3:D8 with `=B4*2+F4+$H$1+F20` in its column D and a hidden total
+/// `=C9/2`. An edit, and the two formulas afterwards.
+const WITH_FORMULAS: &[(&str, &str, &str)] = &[
+    ("insert rows 1:1", "=B5*2+F5+$H$2+F21", "=C10/2"),
+    ("insert rows 4:4", "=B4*2+F4+$H$1+F20", "=C10/2"),
+    ("insert rows 6:6", "=B4*2+F4+$H$1+F21", "=C10/2"),
+    ("delete rows 4:4", "=B4*2+F4+$H$1+F20", "=C8/2"),
+    ("insert columns B:B", "=C4*2+G4+$I$1+G20", "=D9/2"),
+    ("insert columns C:C", "=B4*2+G4+$I$1+G20", "=D9/2"),
+    ("delete columns F:F", "=B4*2+#REF!+$G$1+#REF!", "=C9/2"),
+    ("cut B3:D8 to K3", "=K4*2+F4+$H$1+F20", "=C9/2"),
+    // The first cell leaves the table, and what it reads goes along with it.
+    ("cut D4:D4 to K9", "=B4*2+F4+$H$1+F20", "=C9/2"),
+];
+
+#[test]
+fn the_formulas_of_a_column_follow_moved_cells() {
+    for (words, formula, total) in WITH_FORMULAS {
+        let columns = r#"[{"id":"c0","name":"H1"},
+            {"id":"c1","name":"H2","hiddenTotal":{"formula":"=C9/2"}},
+            {"id":"c2","name":"H3","formula":"=B4*2+F4+$H$1+F20"}]"#;
+        let mut document = empty_document();
+        document
+            .change_from_json(&format!(
+                r#"[{{"type":"table","sheetId":"s1","put":{{"id":"t","name":"T","area":"B3:D8","columns":{columns}}}}}]"#
+            ))
+            .unwrap();
+        edit(&mut document, words).unwrap();
+
+        let all = objects(&document);
+        let DocumentObject::Table(after) = &all[0].1 else {
+            unreachable!()
+        };
+        let texts: Vec<_> = after
+            .columns
+            .as_slice()
+            .iter()
+            .flat_map(TableColumn::formulas)
+            .map(|text| text.as_str())
+            .collect();
+        assert_eq!(texts, [*total, *formula], "{words}");
+    }
+}
+
+#[test]
+fn a_shown_totals_row_has_no_hidden_total() {
+    let put = |has_totals: bool| {
+        let json = format!(
+            r#"[{{"type":"table","sheetId":"s1","put":{{"id":"t","name":"T","area":"B2:B8","totals":{has_totals},"columns":[{{"id":"c0","name":"H1","hiddenTotal":{{"function":"sum"}}}}]}}}}]"#
+        );
+        empty_document().change_from_json(&json)
+    };
+
+    assert!(put(false).is_ok());
+    assert!(put(true).is_err());
 }
 
 /// The buttons are in the header row.

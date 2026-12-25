@@ -1,14 +1,19 @@
 //! Makes an object follow an edit together with the references in its formulas.
 
+use std::collections::BTreeMap;
+
 use sheetwrite_base::CellPos;
 
 use crate::areas::Areas;
 use crate::formula::{Formula, FormulaReferences, ReferenceFromCell};
-use crate::ids::ObjectScope;
-use crate::moved_cells::{AfterMove, MoveRefusal, MovedCells, ReadByLock, SameFormulas};
+use crate::ids::{ObjectScope, SheetId};
+use crate::moved_cells::{
+    AfterMove, FollowsCells, MoveRefusal, MovedCells, ReadByLock, SameFormulas,
+};
 use crate::object::DocumentObject;
 use crate::objects::ObjectReferences;
 use crate::protected_range::ProtectedRange;
+use crate::table::Table;
 
 /// The new text of a formula.
 type FormulaText<'c> = dyn FnMut(&Formula) -> String + 'c;
@@ -44,6 +49,12 @@ pub(crate) fn pieces_after_move(
                 formulas,
             );
         }
+    }
+
+    if let (DocumentObject::Table(table), ObjectScope::Sheet(sheet_id)) = (object, scope) {
+        let cells_after = table.after_move(scope, moved).map(DocumentObject::Table);
+        let after = without_formulas(cells_after)?;
+        return table_with_formulas(table, sheet_id, moved, &read, after, formulas);
     }
 
     let after = moved.formulas_after_edit(scope, object.rule_areas(), &read)?;
@@ -111,6 +122,103 @@ fn locked_range_after_move(
     }))
 }
 
+/// The cells follow as those of a table without formulas; `after` is what became of
+/// them. As in Excel, the formula of a column follows like the one in the first of its
+/// cells that stays, and is written for the first data cell that there is then. A
+/// total goes on to read the same cells.
+fn table_with_formulas(
+    before: &Table,
+    sheet_id: &SheetId,
+    moved: &MovedCells<'_>,
+    references: &[Vec<ReferenceFromCell>],
+    after: Option<Pieces>,
+    formulas: &dyn FormulaReferences,
+) -> Result<Option<Pieces>, MoveRefusal> {
+    let mut left = references;
+    let columns_before: BTreeMap<_, _> = before
+        .columns_with_cells()
+        .ok_or(MoveRefusal::TearsTable)?
+        .map(|(column, cells)| {
+            let (own, others) = left.split_at(column.formulas().count());
+            left = others;
+            (&column.id, (cells, own))
+        })
+        .collect();
+
+    let written = |object: DocumentObject, is_on_target_sheet: bool| {
+        let DocumentObject::Table(table) = &object else {
+            return Ok(object);
+        };
+
+        let mut texts = Vec::new();
+        for (column, cells) in table.columns_with_cells().ok_or(MoveRefusal::TearsTable)? {
+            // An inserted column has no formula.
+            let Some(&(cells_before, own)) = columns_before.get(&column.id) else {
+                continue;
+            };
+            let same_cells = (cells_before.first(), cells.first());
+            let of_column = column.formula.as_ref().map(|_| {
+                moved
+                    .first_cell_staying(sheet_id, cells_before, cells, is_on_target_sheet)
+                    .unwrap_or(same_cells)
+            });
+            let places = of_column.into_iter().chain(std::iter::repeat(same_cells));
+
+            for ((formula, read), place) in column.formulas().zip(own).zip(places) {
+                let followed =
+                    moved.formula_from_new_place(sheet_id, place, is_on_target_sheet, read);
+                texts.push(text_with(formula, followed, cells.first(), formulas));
+            }
+        }
+        if texts.is_empty() {
+            return Ok(object);
+        }
+
+        let mut next_text = texts.into_iter();
+        with_new_formulas(&object, None, &mut |formula| {
+            next_text
+                .next()
+                .unwrap_or_else(|| formula.as_str().to_owned())
+        })
+        .ok_or(MoveRefusal::FormulaTooLong)
+    };
+
+    let is_moved = after.is_some();
+    let pieces = after.unwrap_or_else(|| Pieces {
+        on_own_sheet: vec![DocumentObject::Table(Box::new(before.clone()))],
+        on_target_sheet: Vec::new(),
+    });
+    let on_own_sheet = pieces.on_own_sheet.into_iter();
+    let on_target_sheet = pieces.on_target_sheet.into_iter();
+    let changed = Pieces {
+        on_own_sheet: on_own_sheet
+            .map(|object| written(object, false))
+            .collect::<Result<_, _>>()?,
+        on_target_sheet: on_target_sheet
+            .map(|object| written(object, true))
+            .collect::<Result<_, _>>()?,
+    };
+
+    let is_same = !is_moved
+        && matches!(changed.on_own_sheet.as_slice(), [DocumentObject::Table(only)] if **only == *before);
+    Ok((!is_same).then_some(changed))
+}
+
+/// The formula with these references in their order, as `cell` sees them. `None` is one
+/// that is gone.
+fn text_with(
+    formula: &Formula,
+    references: Vec<Option<ReferenceFromCell>>,
+    cell: CellPos,
+    formulas: &dyn FormulaReferences,
+) -> String {
+    let mut next = references.into_iter();
+
+    formulas.with_references(formula.as_str(), &mut |_| {
+        Some(next.next().flatten()?.seen_from(cell))
+    })
+}
+
 fn without_formulas(after: AfterMove<DocumentObject>) -> Result<Option<Pieces>, MoveRefusal> {
     match after {
         AfterMove::Same => Ok(None),
@@ -138,12 +246,8 @@ fn piece_of(
     let first_cell = first_cell_of(areas.as_ref());
     let mut references_of_next = same.references.into_iter();
     let piece = with_new_formulas(object, areas, &mut |formula| {
-        let mut references = references_of_next.next().into_iter().flatten();
-
-        formulas.with_references(formula.as_str(), &mut |_| {
-            let after = references.next().flatten()?;
-            Some(after.seen_from(first_cell))
-        })
+        let references = references_of_next.next().into_iter().flatten().collect();
+        text_with(formula, references, first_cell, formulas)
     });
 
     piece.ok_or(MoveRefusal::FormulaTooLong)

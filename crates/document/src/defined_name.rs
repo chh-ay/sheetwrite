@@ -6,6 +6,7 @@ use crate::ids::{ObjectId, ObjectScope};
 use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
 use crate::record::{checked_text, one_of, record};
 use crate::sheet_area::SheetArea;
+use crate::short_text::ShortText;
 use crate::tabs::Tabs;
 use crate::text_rules::is_within;
 
@@ -30,6 +31,9 @@ record! {
         id: ObjectId = "id",
         name: NameText = "name",
         target: NameTarget = "target",
+        comment: Option<ShortText> = "comment",
+        /// Left out of the list of names. Formulas can use it.
+        is_hidden: bool = "hidden",
     }
 }
 

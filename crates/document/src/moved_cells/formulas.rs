@@ -112,6 +112,56 @@ impl MovedCells<'_> {
         }
     }
 
+    /// The first of these cells that is among those of `after` then, and its place there.
+    pub(crate) fn first_cell_staying(
+        &self,
+        sheet_id: &SheetId,
+        before: Area,
+        after: Area,
+        is_on_target_sheet: bool,
+    ) -> Option<(CellPos, CellPos)> {
+        let mut starts = self
+            .effect_on(sheet_id)
+            .map_or_else(Vec::new, |effect| effect.starts_of_change(Axis::Row));
+        starts.sort_unstable();
+        let first_cells = cut_at(before.lines(Axis::Row), &starts)
+            .into_iter()
+            .map(|rows| before.with_lines(rows).first());
+
+        let mut staying = first_cells.filter_map(|cell| {
+            let followed = self.follow_reference(&SheetArea {
+                sheet_id: sheet_id.clone(),
+                area: Area::new(cell, cell),
+            })?;
+            let place = followed.area.first();
+            let is_there = (followed.sheet_id != *sheet_id) == is_on_target_sheet;
+
+            (is_there && after.contains(place)).then_some((cell, place))
+        });
+        staying.next()
+    }
+
+    /// What a formula of the cell `from` reads from `to`, its place after the edit.
+    pub(crate) fn formula_from_new_place(
+        &self,
+        sheet_id: &SheetId,
+        (from, to): (CellPos, CellPos),
+        is_on_target_sheet: bool,
+        references: &[ReferenceFromCell],
+    ) -> Vec<Option<ReferenceFromCell>> {
+        let follower = Follower {
+            moved: self,
+            own_sheet_id: Some(sheet_id),
+            effect_on_cells: self.effect_on(sheet_id),
+            references: &[],
+        };
+
+        references
+            .iter()
+            .map(|read| follower.reference_from_new_place(read, from, to, is_on_target_sheet))
+            .collect()
+    }
+
     /// In Excel, a rule stays under what is pasted on it. If a rule comes along
     /// from another sheet, it takes its cells afterwards.
     fn effect_on_rule(&self, sheet_id: &SheetId, areas: &Areas) -> Option<EffectOnSheet<'_>> {
@@ -347,7 +397,7 @@ impl Follower<'_> {
         to: CellPos,
         is_on_target_sheet: bool,
     ) -> Option<ReferenceFromCell> {
-        let after = self.reference_after(reference, from, to)?;
+        let after = self.reference_from_new_place(reference, from, to, is_on_target_sheet)?;
         let distances = |ends: [EndFromCell; 2]| ends.map(EndFromCell::distance);
         if distances(after.rows) != distances(reference.rows)
             || distances(after.columns) != distances(reference.columns)
@@ -355,24 +405,40 @@ impl Follower<'_> {
             return None;
         }
 
-        let own_sheet_id = if is_on_target_sheet {
-            self.moved.target_sheet_id()
-        } else {
-            self.own_sheet_id
-        };
-        let read_sheet_id = after.sheet_id.as_ref().or(self.own_sheet_id);
-        let is_on_own_sheet = read_sheet_id == own_sheet_id;
+        let own_sheet_id = self.own_sheet_after(is_on_target_sheet);
+        let is_on_own_sheet = after.sheet_id.is_none() || after.sheet_id.as_ref() == own_sheet_id;
         let is_fixed = [after.rows, after.columns]
             .into_iter()
             .flatten()
             .all(|end| end.distance().is_none());
-        if !is_on_own_sheet && !is_fixed {
-            return None;
-        }
 
-        let named = reference.sheet_id.is_some() || !is_on_own_sheet;
+        (is_on_own_sheet || is_fixed).then_some(after)
+    }
+
+    fn own_sheet_after(&self, is_on_target_sheet: bool) -> Option<&SheetId> {
+        if is_on_target_sheet {
+            self.moved.target_sheet_id()
+        } else {
+            self.own_sheet_id
+        }
+    }
+
+    /// Like [`Self::reference_after`], when the cell of the formula may go to the target
+    /// sheet: the reference names the sheet that it reads if that is another one.
+    fn reference_from_new_place(
+        &self,
+        reference: &ReferenceFromCell,
+        from: CellPos,
+        to: CellPos,
+        is_on_target_sheet: bool,
+    ) -> Option<ReferenceFromCell> {
+        let after = self.reference_after(reference, from, to)?;
+        let read_sheet_id = after.sheet_id.as_ref().or(self.own_sheet_id);
+        let is_named = reference.sheet_id.is_some()
+            || read_sheet_id != self.own_sheet_after(is_on_target_sheet);
+
         Some(ReferenceFromCell {
-            sheet_id: read_sheet_id.filter(|_| named).cloned(),
+            sheet_id: read_sheet_id.filter(|_| is_named).cloned(),
             ..after
         })
     }
