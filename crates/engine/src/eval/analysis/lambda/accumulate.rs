@@ -53,7 +53,7 @@ pub(super) fn reduce(
     // one-value parameters it is decided once: walking it for each element
     // cost the reduce-lambda gate rows 14%.
     let mut scalar_call_is_array = None;
-    for index in 0..array.matrix.values.len() {
+    for index in 0..array.matrix.cell_count() {
         let element = array.element(index);
         let is_scalar_call = matches!((&accumulator, &element), (Slot::Value(..), Slot::Value(..)));
         slots.push(accumulator);
@@ -70,7 +70,7 @@ pub(super) fn reduce(
         let result = if is_array {
             context
                 .body_matrix(body)
-                .map(|matrix| Slot::array(matrix, None))
+                .map(|matrix| Slot::array(&matrix, None))
         } else {
             Ok(Slot::element(context.body_scalar(body), None))
         };
@@ -102,7 +102,7 @@ pub(super) fn scan(
     let array = context.source(source)?;
     let mut accumulator = context.scalar(initial);
     let callee = context.callee(function)?;
-    let count = array.matrix.values.len();
+    let count = array.matrix.cell_count();
     let mut results = Vec::with_capacity(count);
     let mut slots = Vec::with_capacity(2);
     for index in 0..count {

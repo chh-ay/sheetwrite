@@ -16,6 +16,7 @@ use super::matrix::written_range;
 use super::preview_limits::RangeRead;
 use super::range_reader::RangeReader;
 use super::range_view::{LiteralColumn, LiteralColumns, RangeView};
+use super::shape::Extent;
 use super::value::aggregate_number;
 use super::EvalPass;
 
@@ -55,13 +56,14 @@ impl CellStore {
             let range = written_range(argument, self.name_scope(sheet))?;
             let reader = RangeView::clipped(self, range, depth).ok()?;
             reader.charge_preview(RangeRead::Typed).ok()?;
-            if *shape.get_or_insert_with(|| reader.shape()) != reader.shape() {
+            let size = (Extent::written(range), reader.shape());
+            if *shape.get_or_insert(size) != size {
                 return None;
             }
             ranges.push(reader.literal_columns()?);
         }
 
-        let (rows, columns) = shape?;
+        let (_, (rows, columns)) = shape?;
         // One cell may be empty, which is #VALUE!; the general path says so.
         if (rows, columns) == (1, 1) {
             return None;
@@ -101,9 +103,14 @@ impl CellStore {
     ) -> Option<EvalResult> {
         let mut readers: Vec<RangeReader<'_>> = Vec::new();
         readers.try_reserve_exact(arguments.len()).ok()?;
+        let mut written = None;
         for argument in arguments {
             let range = written_range(argument, self.name_scope(sheet))?;
             let reader = RangeReader::new(self, range, depth).ok()?;
+            let size = Extent::written(range);
+            if *written.get_or_insert(size) != size {
+                return None;
+            }
             if readers
                 .first()
                 .is_some_and(|first| first.shape() != reader.shape())

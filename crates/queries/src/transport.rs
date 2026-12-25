@@ -29,19 +29,16 @@ pub struct QueryFailure {
 
 #[wasm_bindgen]
 impl QueryFailure {
-    /// Single-use error code transfer; a repeated call returns empty text.
     #[wasm_bindgen(js_name = takeCode)]
     pub fn take_code(&mut self) -> String {
         mem::take(&mut self.code)
     }
 
-    /// Single-use column identity transfer; absent context is empty text.
     #[wasm_bindgen(js_name = takeColumn)]
     pub fn take_column(&mut self) -> String {
         mem::take(&mut self.column)
     }
 
-    /// Zero-based failed step, if execution had reached a step.
     #[wasm_bindgen(getter, js_name = step)]
     #[expect(
         clippy::missing_const_for_fn,
@@ -51,7 +48,6 @@ impl QueryFailure {
         self.step
     }
 
-    /// Zero-based input row, if the failure belongs to a specific row.
     #[wasm_bindgen(getter, js_name = row)]
     #[expect(
         clippy::missing_const_for_fn,
@@ -89,7 +85,6 @@ pub(crate) fn error(issue: Diagnostic) -> JsValue {
     failure.into()
 }
 
-/// An output column owns each lane until its matching take method moves it out.
 #[wasm_bindgen(js_name = QueryColumn)]
 #[derive(Debug)]
 #[expect(
@@ -102,7 +97,6 @@ pub struct QueryColumn {
 
 #[wasm_bindgen]
 impl QueryColumn {
-    /// A scalar type code does not transfer a payload buffer.
     #[wasm_bindgen(getter, js_name = columnType)]
     pub fn column_type(&self) -> Result<u8, JsValue> {
         self.buffers
@@ -117,7 +111,6 @@ impl QueryColumn {
         mem::take(&mut self.buffers.metadata)
     }
 
-    /// Single-use offsets for the UTF-8 metadata strings.
     #[wasm_bindgen(js_name = takeMetadataOffsets)]
     pub fn take_metadata_offsets(&mut self) -> Vec<u32> {
         mem::take(&mut self.buffers.metadata_offsets)
@@ -141,19 +134,16 @@ impl QueryColumn {
         mem::take(&mut self.buffers.error_codes)
     }
 
-    /// Single-use numeric payload transfer; a repeated call returns an empty lane.
     #[wasm_bindgen(js_name = takeNumbers)]
     pub fn take_numbers(&mut self) -> Vec<f64> {
         mem::take(&mut self.buffers.numbers)
     }
 
-    /// Single-use packed logical payload transfer.
     #[wasm_bindgen(js_name = takeLogical)]
     pub fn take_logical(&mut self) -> Vec<u8> {
         mem::take(&mut self.buffers.logical)
     }
 
-    /// Single-use UTF-8 payload transfer; offsets must be taken separately.
     #[wasm_bindgen(js_name = takeText)]
     pub fn take_text(&mut self) -> Vec<u8> {
         mem::take(&mut self.buffers.text)
@@ -165,19 +155,16 @@ impl QueryColumn {
         mem::take(&mut self.buffers.offsets)
     }
 
-    /// Single-use day counts relative to the Unix epoch.
     #[wasm_bindgen(js_name = takeDates)]
     pub fn take_dates(&mut self) -> Vec<i32> {
         mem::take(&mut self.buffers.dates)
     }
 
-    /// Single-use microsecond timestamps without a zone.
     #[wasm_bindgen(js_name = takeDateTimes)]
     pub fn take_date_times(&mut self) -> Vec<i64> {
         mem::take(&mut self.buffers.date_times)
     }
 
-    /// Single-use mixed tags; null and error have different codes.
     #[wasm_bindgen(js_name = takeTags)]
     pub fn take_tags(&mut self) -> Vec<u8> {
         mem::take(&mut self.buffers.tags)
@@ -236,7 +223,6 @@ impl QuerySchema {
     }
 }
 
-/// A batch owns columns until execution consumes it or takeColumn transfers one out.
 #[wasm_bindgen(js_name = QueryBatch)]
 #[derive(Debug)]
 #[expect(
@@ -250,7 +236,6 @@ pub struct QueryBatch {
 
 #[wasm_bindgen]
 impl QueryBatch {
-    /// Row count is explicitly u32, matching the flat index format.
     #[wasm_bindgen(constructor)]
     #[expect(
         clippy::missing_const_for_fn,
@@ -285,7 +270,6 @@ impl QueryBatch {
         Ok(())
     }
 
-    /// Scalar row count does not transfer the column buffers.
     #[wasm_bindgen(getter, js_name = rowCount)]
     #[expect(
         clippy::missing_const_for_fn,
@@ -295,7 +279,6 @@ impl QueryBatch {
         self.rows
     }
 
-    /// Scalar column count is checked against the transfer format's u32 limit.
     #[wasm_bindgen(getter, js_name = columnCount)]
     pub fn column_count(&self) -> Result<u32, JsValue> {
         flat_index(self.columns.len()).map_err(error)
@@ -352,7 +335,6 @@ pub struct QueryRunner {
 
 #[wasm_bindgen]
 impl QueryRunner {
-    /// Typed scalar limits do not need a JSON metadata decoder.
     #[wasm_bindgen(constructor)]
     pub fn new(
         max_rows: u32,
@@ -373,7 +355,6 @@ impl QueryRunner {
         })
     }
 
-    /// Host-owned bytes enter a schema; format options never include a URL or credential.
     #[wasm_bindgen(js_name = parseSource)]
     #[expect(
         clippy::too_many_arguments,
@@ -428,7 +409,6 @@ impl QueryRunner {
         Ok(())
     }
 
-    /// Plans arrive as typed code, literal and string lanes; nothing passes through JSON.
     #[wasm_bindgen(js_name = execute)]
     #[expect(
         clippy::too_many_arguments,

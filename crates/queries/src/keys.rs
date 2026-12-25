@@ -1,5 +1,3 @@
-//! Joins and groups share one checked key comparator and deterministic row order.
-
 use crate::buffers::{at, flat_index, row_index};
 use crate::column::{compare, Batch, Value};
 use crate::plan::Diagnostic;

@@ -122,7 +122,7 @@ impl IndexTarget {
     fn value(&self, row: usize, column: usize) -> Value {
         self.array
             .value(row, column)
-            .map_or(Value::Error(FormulaError::Ref), Clone::clone)
+            .unwrap_or(Value::Error(FormulaError::Ref))
     }
 }
 

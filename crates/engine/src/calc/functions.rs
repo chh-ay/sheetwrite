@@ -423,8 +423,8 @@ pub(crate) fn function_names() -> Vec<String> {
 // (IF, CHOOSE, LET, CHOOSEROWS). Sorted by `registered_name_cmp`.
 define_function_registry! {
     canonical {
-        ToNumber => "N", ValueArgs::NONE;
-        ToText => "T", ValueArgs::NONE;
+        ToNumber => "N", ValueArgs::ALL;
+        ToText => "T", ValueArgs::ALL;
         Fv => "FV", ValueArgs::ALL;
         If => "IF", ValueArgs::NONE;
         Ln => "LN", ValueArgs::ALL;

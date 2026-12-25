@@ -31,6 +31,21 @@ impl WrittenCount {
     }
 }
 
+/// The size of `count` columns of an array, which `chosen` name. A column that
+/// isn't there is `#VALUE!` for any size.
+fn chosen_columns_bound(array: Extent, chosen: &[Ast], count: usize) -> SizeBound {
+    let is_there = |column: &Ast| {
+        static_integer(Some(column))
+            .and_then(|number| usize::try_from(number.unsigned_abs()).ok())
+            .is_none_or(|number| number <= array.columns)
+    };
+    if chosen.iter().all(is_there) {
+        SizeBound::exactly(array.rows, count)
+    } else {
+        SizeBound::UNKNOWN
+    }
+}
+
 fn chosen_argument(call: &Ast) -> Option<&Ast> {
     let Ast::Func(Func::Choose, arguments, _) = call else {
         return None;
@@ -65,6 +80,16 @@ fn sequence_bound(arguments: &[Ast]) -> SizeBound {
 }
 
 impl CellStore {
+    /// How many rows or columns the arguments after the first of CHOOSEROWS or
+    /// CHOOSECOLS name, when the formula tells it. A list counts with each entry;
+    /// one that may fail as a whole has a single entry then, so it tells nothing.
+    fn chosen_count(&self, chosen: &[Ast], sheet: SheetHandle) -> Option<usize> {
+        chosen
+            .iter()
+            .map(|argument| self.argument_bound(argument, sheet).certain())
+            .try_fold(0, |count: usize, list| count.checked_add(list?.cells()))
+    }
+
     /// `None` when the formula gives one value, which never depends on what a
     /// cell holds.
     pub(in crate::eval) fn spill_bound(&self, ast: &Ast, sheet: SheetHandle) -> Option<SizeBound> {
@@ -117,28 +142,19 @@ impl CellStore {
     ) -> FormulaResult<()> {
         let bound = self.argument_bound(argument, sheet);
         bound.refuse_too_large()?;
-        if let Some(extent) = bound.known() {
+        if let Some(extent) = bound.known_values() {
             check(extent)?;
         }
 
         Ok(())
     }
 
-    pub(in crate::eval) fn operator_bound(
-        &self,
-        left: &Ast,
-        right: &Ast,
-        sheet: SheetHandle,
-    ) -> SizeBound {
+    fn operator_bound(&self, left: &Ast, right: &Ast, sheet: SheetHandle) -> SizeBound {
         self.argument_bound(left, sheet)
             .covering(self.argument_bound(right, sheet))
     }
 
-    pub(in crate::eval) fn chain_bound(
-        &self,
-        chain: &OperatorChain,
-        sheet: SheetHandle,
-    ) -> SizeBound {
+    fn chain_bound(&self, chain: &OperatorChain, sheet: SheetHandle) -> SizeBound {
         chain.operands().fold(SizeBound::CELL, |covered, operand| {
             covered.covering(self.argument_bound(operand, sheet))
         })
@@ -152,18 +168,18 @@ impl CellStore {
     ) -> SizeBound {
         let mut covered = SizeBound::CELL;
         for argument in arguments {
-            let bound = self.argument_bound(argument, sheet).or_error_value();
+            let bound = self.argument_bound(argument, sheet).or_unknown();
             covered = covered.covering(bound);
         }
 
-        covered
+        covered.unless_argument_fails()
     }
 
     #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "every other node tells nothing about its size"
     )]
-    fn size_bound(&self, ast: &Ast, sheet: SheetHandle) -> SizeBound {
+    pub(in crate::eval) fn size_bound(&self, ast: &Ast, sheet: SheetHandle) -> SizeBound {
         let names = self.name_scope(sheet);
         if let Some(range) = range_from_ast(ast, names) {
             return self.range_bound(range);
@@ -194,11 +210,20 @@ impl CellStore {
         }
     }
 
-    /// Reading a range stops at the sheet's last row and column.
     fn range_bound(&self, range: CellRange) -> SizeBound {
-        ClippedRange::of(self, range).map_or(SizeBound::UNKNOWN, |clipped| {
-            SizeBound::exactly(clipped.rows, clipped.columns)
-        })
+        let Ok(clipped) = ClippedRange::of(self, range) else {
+            return SizeBound::UNKNOWN;
+        };
+        let stored = Extent {
+            rows: clipped.rows,
+            columns: clipped.columns,
+        };
+        let written = self.written_size(range, stored);
+        if stored == written && !clipped.is_past_edge {
+            SizeBound::exactly(written.rows, written.columns)
+        } else {
+            SizeBound::past_sheet(written)
+        }
     }
 
     #[expect(
@@ -223,17 +248,25 @@ impl CellStore {
             }
             Func::Index => self.size_bound(source, sheet).or_smaller(),
             Func::FormulaText | Func::IsFormula => self.size_bound(first_area(source), sheet),
+            Func::Row | Func::Column => self.coordinates_bound(func == Func::Row, source, sheet),
             Func::Transpose => self
                 .argument_bound(source, sheet)
                 .and_then(|extent| SizeBound::exactly(extent.columns, extent.rows)),
             Func::Take => self.cut_bound(Cut::Take, arguments, sheet),
             Func::Drop => self.cut_bound(Cut::Drop, arguments, sheet),
-            Func::ChooseRows => self
-                .argument_bound(source, sheet)
-                .and_then(|extent| SizeBound::exactly(arguments.len() - 1, extent.columns)),
-            Func::ChooseCols => self
-                .argument_bound(source, sheet)
-                .and_then(|extent| SizeBound::exactly(extent.rows, arguments.len() - 1)),
+            // They can bring a source that is too large within the limit.
+            Func::ChooseRows | Func::ChooseCols => {
+                let chosen = &arguments[1..];
+                let Some(count) = self.chosen_count(chosen, sheet) else {
+                    return SizeBound::UNKNOWN;
+                };
+
+                let array = self.argument_bound(source, sheet).or_unknown();
+                array.and_then(|extent| match func {
+                    Func::ChooseRows => SizeBound::exactly(count, extent.columns),
+                    _ => chosen_columns_bound(extent, chosen, count),
+                })
+            }
             Func::Sequence => sequence_bound(arguments),
             Func::Let => expand_let_ast(arguments).map_or(SizeBound::UNKNOWN, |expanded| {
                 self.argument_bound(&expanded.ast, sheet)
@@ -252,16 +285,17 @@ impl CellStore {
             WrittenCount::Omitted | WrittenCount::Computed => Some(size),
         };
 
-        let bound =
-            self.argument_bound(&arguments[0], sheet)
-                .and_then(
-                    |Extent { rows, columns }| match (kept(rows, 1), kept(columns, 2)) {
-                        (Some(kept_rows), Some(kept_columns)) => {
-                            SizeBound::exactly(kept_rows, kept_columns)
-                        }
-                        _ => SizeBound::UNKNOWN,
-                    },
-                );
+        let bound = self
+            .argument_bound(&arguments[0], sheet)
+            .or_unknown()
+            .and_then(
+                |Extent { rows, columns }| match (kept(rows, 1), kept(columns, 2)) {
+                    (Some(kept_rows), Some(kept_columns)) => {
+                        SizeBound::exactly(kept_rows, kept_columns)
+                    }
+                    _ => SizeBound::UNKNOWN,
+                },
+            );
 
         let is_computed =
             |index: usize| matches!(WrittenCount::of(arguments, index), WrittenCount::Computed);

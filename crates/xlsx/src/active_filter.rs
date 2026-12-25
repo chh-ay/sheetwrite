@@ -6,7 +6,6 @@ use crate::input::Input;
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 
-/// The area that an `<autoFilter>` names, with its header row.
 pub(crate) fn filter_area(tag: StartTag<'_>) -> Option<Area> {
     tag.attribute(b"ref")
         .and_then(|written| parse_area(written.bytes()))
