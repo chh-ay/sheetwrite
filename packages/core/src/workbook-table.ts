@@ -44,7 +44,7 @@ export type WorkbookTableNameValidationResult =
   | { ok: true; name: string }
   | { ok: false; code: WorkbookTableNameIssueCode };
 
-const TABLE_NAME = /^[\p{L}_\\][\p{L}\p{N}_.\\]*$/u;
+const TABLE_NAME = /^[\p{L}_\\][\p{L}\p{M}\p{N}_.\\]*$/u;
 const A1_REFERENCE = /^[A-Za-z]{1,3}[1-9][0-9]*$/;
 const R1C1_REFERENCE = /^R[1-9][0-9]*C[1-9][0-9]*$/i;
 

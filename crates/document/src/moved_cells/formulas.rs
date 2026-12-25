@@ -415,7 +415,7 @@ impl Follower<'_> {
         (is_on_own_sheet || is_fixed).then_some(after)
     }
 
-    fn own_sheet_after(&self, is_on_target_sheet: bool) -> Option<&SheetId> {
+    const fn own_sheet_after(&self, is_on_target_sheet: bool) -> Option<&SheetId> {
         if is_on_target_sheet {
             self.moved.target_sheet_id()
         } else {

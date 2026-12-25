@@ -52,9 +52,7 @@ pub(crate) fn pieces_after_move(
     }
 
     if let (DocumentObject::Table(table), ObjectScope::Sheet(sheet_id)) = (object, scope) {
-        let cells_after = table.after_move(scope, moved).map(DocumentObject::Table);
-        let after = without_formulas(cells_after)?;
-        return table_with_formulas(table, sheet_id, moved, &read, after, formulas);
+        return table_with_formulas(table, sheet_id, moved, &read, formulas);
     }
 
     let after = moved.formulas_after_edit(scope, object.rule_areas(), &read)?;
@@ -122,18 +120,21 @@ fn locked_range_after_move(
     }))
 }
 
-/// The cells follow as those of a table without formulas; `after` is what became of
-/// them. As in Excel, the formula of a column follows like the one in the first of its
-/// cells that stays, and is written for the first data cell that there is then. A
-/// total goes on to read the same cells.
+/// The cells follow as those of a table without formulas. As in Excel, the formula of a
+/// column follows like the one in the first of its cells that stays, and is written for the
+/// first data cell that there is then. A total goes on to read the same cells.
 fn table_with_formulas(
     before: &Table,
     sheet_id: &SheetId,
     moved: &MovedCells<'_>,
     references: &[Vec<ReferenceFromCell>],
-    after: Option<Pieces>,
     formulas: &dyn FormulaReferences,
 ) -> Result<Option<Pieces>, MoveRefusal> {
+    let scope = ObjectScope::Sheet(sheet_id.clone());
+    let cells_after = before.after_move(&scope, moved);
+    let cells_after = cells_after.map(|table| DocumentObject::Table(Box::new(table)));
+    let after = without_formulas(cells_after)?;
+
     let mut left = references;
     let columns_before: BTreeMap<_, _> = before
         .columns_with_cells()

@@ -1,5 +1,7 @@
 //! Binding parsed names to sheets, spans, defined names and tables.
 
+use sheetwrite_base::same_local_name;
+
 use super::*;
 
 /// Bind the detached sheet references of a tree to sheet handles: a
@@ -247,7 +249,7 @@ pub(crate) fn names_used_only_locally(ast: Ast) -> Vec<String> {
         bind_defined_names(ast, &mut |written| {
             // Behind a sheet it is never the declared one, so the two can't be mixed up.
             if written.on_sheet.is_none() {
-                declared.retain(|name| !same_name(name, written.name));
+                declared.retain(|name| !same_local_name(name, written.name));
             }
             None
         });
@@ -277,7 +279,7 @@ fn collect_declared_names(ast: &Ast, found: &mut Vec<String>) {
 }
 
 fn is_local(locals: &[Box<str>], name: &str) -> bool {
-    locals.iter().any(|local| same_name(local, name))
+    locals.iter().any(|local| same_local_name(local, name))
 }
 
 #[expect(

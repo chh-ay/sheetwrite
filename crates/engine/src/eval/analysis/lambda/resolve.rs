@@ -1,4 +1,4 @@
-use sheetwrite_base::same_name;
+use sheetwrite_base::same_local_name;
 
 use super::*;
 use crate::calc::LAMBDA_CALL;
@@ -22,7 +22,7 @@ fn lookup(scopes: &[Scope], name: &str) -> Option<(u16, u16)> {
         if let Some(index) = scope
             .names
             .iter()
-            .position(|declared| same_name(declared, name))
+            .position(|declared| same_local_name(declared, name))
         {
             return scope.is_lambda.then_some((depth, index as u16));
         }
@@ -172,6 +172,6 @@ pub(super) fn valid_parameters(parameters: &[Ast]) -> bool {
                 && !parameters[..index]
                     .iter()
                     .filter_map(Ast::declared_parameter)
-                    .any(|earlier| same_name(earlier, name))
+                    .any(|earlier| same_local_name(earlier, name))
         })
 }

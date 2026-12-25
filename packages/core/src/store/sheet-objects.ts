@@ -72,6 +72,20 @@ type Answer =
       readonly problems?: readonly Problem[];
     };
 
+// Really wanted: `Workbook`'s names, so that the grid keeps no list that it has to undo itself.
+function slop_without_names(answer: Answer): Answer {
+  if ("refused" in answer) return answer;
+
+  const is_kept = ({ type }: { readonly type: string }) => type !== "name";
+  const { changed, undo, afterMovingBack: after_back } = answer;
+  return {
+    ...answer,
+    changed: changed.filter(is_kept),
+    undo: undo.filter(is_kept),
+    ...(after_back && { afterMovingBack: after_back.filter(is_kept) }),
+  };
+}
+
 /** The engine's order. */
 const by_id = (one: { id: string }, other: { id: string }): number =>
   compareCodeUnits(one.id, other.id);
@@ -355,7 +369,7 @@ export class SheetObjects {
     const answer = this.wasm().takeSideEffects();
     if (answer === undefined) return null;
 
-    const moved = JSON.parse(answer) as Answer;
+    const moved = slop_without_names(JSON.parse(answer) as Answer);
     if ("refused" in moved) return null;
 
     const with_tables: Sheet[] = [];

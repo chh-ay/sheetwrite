@@ -107,7 +107,8 @@ impl OwnFormulas for DefinedName {
 
 /// Recorded in Excel 16.0 (build 20625).
 fn is_name(name: &str) -> bool {
-    let is_word = |character: char| character.is_alphanumeric() || character == '_';
+    let is_word =
+        |character: char| sheetwrite_base::is_letter_or_digit(character) || character == '_';
     let mut characters = name.chars();
     let starts_well = characters
         .next()

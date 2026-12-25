@@ -1,7 +1,6 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use crate::defined_name::NameText;
 use crate::record::{write_string, Input, Record};
 use crate::text_rules::is_within;
 
@@ -64,8 +63,8 @@ impl ObjectId {
     }
 
     /// Every peer makes the same one for a name that it adds.
-    pub(crate) fn of_name(name: &NameText) -> Self {
-        Self(Rc::from(name.as_str().to_lowercase()))
+    pub(crate) fn of_name(name: &str) -> Self {
+        Self(Rc::from(name.to_lowercase()))
     }
 
     /// This id, or the one with the lowest number that is free. Every peer makes the same one.

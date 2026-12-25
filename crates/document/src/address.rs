@@ -167,8 +167,9 @@ impl<'a> SheetPrefix<'a> {
         }
         .with_valid_name()?;
 
-        let is_plain =
-            |character: char| character.is_alphanumeric() || matches!(character, '_' | '.');
+        let is_plain = |character: char| {
+            sheetwrite_base::is_letter_or_digit(character) || matches!(character, '_' | '.')
+        };
         if name.chars().all(is_plain) {
             Ok(on_sheet)
         } else {

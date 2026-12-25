@@ -617,9 +617,11 @@ fn a_filter_and_a_sort_key_go_with_their_column_as_in_excel() {
     }
 }
 
-/// The table B3:D8 with `=B4*2+F4+$H$1+F20` in its column D and a hidden total
-/// `=C9/2`. An edit, and the two formulas afterwards.
-const WITH_FORMULAS: &[(&str, &str, &str)] = &[
+/// An edit, the formula of the column and the hidden total afterwards.
+type EditOfFormulas = (&'static str, &'static str, &'static str);
+
+/// The table B3:D8 with `=B4*2+F4+$H$1+F20` in its column D and a hidden total `=C9/2`.
+const WITH_FORMULAS: &[EditOfFormulas] = &[
     ("insert rows 1:1", "=B5*2+F5+$H$2+F21", "=C10/2"),
     ("insert rows 4:4", "=B4*2+F4+$H$1+F20", "=C10/2"),
     ("insert rows 6:6", "=B4*2+F4+$H$1+F21", "=C10/2"),

@@ -79,7 +79,7 @@ fn whole_sheet_aggregates_read_every_row_and_only_copied_ranges_return_num() {
 #[test]
 fn formula_edge_rules_give_the_excel_result() {
     let mut store = CellStore::new();
-    let sheet = store.add_sheet(6, 32);
+    let sheet = store.add_sheet(6, 64);
     for (row, (left, right)) in [(1.0, 10.0), (2.0, 20.0), (3.0, 30.0)]
         .into_iter()
         .enumerate()
@@ -104,7 +104,15 @@ fn formula_edge_rules_give_the_excel_result() {
         ("=LET(x,2,LET(x,3,x)+x)", "5"),
         ("=SUM(LET(x,SEQUENCE(2),1),2)", "3"),
         ("=LET(x,1/0,7)", "7"),
-        ("=LAMBDA(größe,GRÖSSE+1)(2)", "3"),
+        ("=LET(größe,2,GRÖßE+1)", "3"),
+        ("=LAMBDA(größe,GRÖßE+1)(2)", "3"),
+        ("=LET(größe,2,GRÖSSE+1)", "#NAME?"),
+        ("=LAMBDA(größe,GRÖSSE+1)(2)", "#NAME?"),
+        ("=LET(число,2,ЧИСЛО+1)", "3"),
+        ("=LET(ä,2,a\u{308}+1)", "#NAME?"),
+        ("=LET(តម្លៃ,2,តម្លៃ+1)", "3"),
+        ("=LAMBDA(मूल्य,मूल्य+1)(2)", "3"),
+        ("=LET(数,2,數+1)", "#NAME?"),
         ("=CHOOSE(2,1/0,7)", "7"),
         ("=ROWS(CHOOSE(1,A1:B2))", "2"),
         ("=COLUMNS(CHOOSE(1,A1:B2))", "2"),

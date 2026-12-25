@@ -1,5 +1,6 @@
 //! When two spellings are the same name, as recorded in Excel 16.0 (build 20625). There are
-//! two rules, so each has its own type of key, and neither can stand in for the other.
+//! two rules: one for tables, columns and defined names, and one for sheets and for the names
+//! in LET and LAMBDA. Each has its own type of key, and neither can stand in for the other.
 //!
 //! Every screen that shows a workbook has to follow the same rules: which name is taken
 //! decides what a new one is called. A change of them needs a version in the document.
@@ -47,21 +48,34 @@ pub fn same_name(one: &str, other: &str) -> bool {
     name_key(one) == name_key(other)
 }
 
+/// Whether a LET or LAMBDA declares `one` where its formula uses `other`. Only the letter case
+/// is ignored: `Maße` and `MASSE` are one table, but two of these names.
+#[must_use]
+pub fn same_local_name(one: &str, other: &str) -> bool {
+    if one.is_ascii() && other.is_ascii() {
+        return one.eq_ignore_ascii_case(other);
+    }
+
+    small_letters(one) == small_letters(other)
+}
+
 /// For a sheet of another workbook, the folder before `[` is left out, so
 /// `C:\Reports\[Budget.xlsx]Annual` finds the link `[Budget.xlsx]Annual`.
 #[must_use]
 pub fn sheet_name_key(name: &str) -> SheetNameKey {
     let book_and_sheet = name.rfind('[').map_or(name, |start| &name[start..]);
 
-    // ASCII names, the common case, fold byte by byte.
-    let key = if book_and_sheet.is_ascii() {
-        book_and_sheet.to_ascii_lowercase()
-    } else {
-        let letters = book_and_sheet.chars().flat_map(char::to_lowercase);
-        letters.map(one_small_letter).collect()
-    };
+    SheetNameKey(small_letters(book_and_sheet).into_boxed_str())
+}
 
-    SheetNameKey(key.into_boxed_str())
+fn small_letters(name: &str) -> String {
+    // ASCII names, the common case, fold byte by byte.
+    if name.is_ascii() {
+        return name.to_ascii_lowercase();
+    }
+
+    let letters = name.chars().flat_map(char::to_lowercase);
+    letters.map(one_small_letter).collect()
 }
 
 /// Two small letters that Excel takes for another form of the usual one.

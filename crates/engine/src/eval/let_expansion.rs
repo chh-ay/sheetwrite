@@ -1,4 +1,4 @@
-use crate::calc::{same_name, Ast, Func, LAMBDA_CALL};
+use crate::calc::{Ast, Func, LAMBDA_CALL};
 use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value};
 
@@ -169,7 +169,7 @@ impl ValueWriter {
         self.names
             .iter()
             .rev()
-            .find(|written| same_name(&written.name, name))
+            .find(|written| sheetwrite_base::same_local_name(&written.name, name))
     }
 
     /// Gives the value for a place under `lambdas` LAMBDAs, or `None` when the name isn't in scope
@@ -272,12 +272,11 @@ pub(crate) fn expand_let_reachable_ast(ast: &Ast) -> Result<Ast, FormulaError> {
     LetExpansion::with_capacity(4)?.expand_node(ast, 0)
 }
 
+/// Letters of every script, but no dot, as recorded in Excel 16.0 (build 20625).
 pub(super) fn valid_let_name(name: &str) -> bool {
-    let mut chars = name.chars();
-    chars
-        .next()
-        .is_some_and(|first| first == '_' || first.is_ascii_alphabetic())
-        && chars.all(|ch| ch == '_' || ch == '.' || ch.is_ascii_alphanumeric())
+    let starts_well = |first: char| first == '_' || first.is_alphabetic();
+
+    name.starts_with(starts_well) && !name.contains(['.', '\\', '?', '$'])
 }
 
 fn used_let_name(ast: &Ast) -> Option<&str> {
@@ -330,7 +329,7 @@ impl<'a> LetExpansion<'a> {
         self.bindings
             .iter()
             .rev()
-            .find(|binding| same_name(binding.name, name))
+            .find(|binding| sheetwrite_base::same_local_name(binding.name, name))
             .copied()
     }
 

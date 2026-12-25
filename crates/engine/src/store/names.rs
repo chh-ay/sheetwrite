@@ -52,9 +52,9 @@ use uses::{
 use super::CellStore;
 use crate::calc::{
     bind_defined_names, for_each_table_ref, is_external_sheet, relative_reach,
-    resolve_structured_refs, same_name, sheet_name_needs_quotes, translate_name_refs,
-    workbook_name_key, write_sheet_name, Ast, NameId, NameKey, NameUse, NamedRangeRef, NodeVisit,
-    RangeFlags, RefFlags, SheetRef, WrittenNames, SHEET_COLS, SHEET_ROWS,
+    resolve_structured_refs, sheet_name_needs_quotes, translate_name_refs, workbook_name_key,
+    write_sheet_name, Ast, NameId, NameKey, NameUse, NamedRangeRef, NodeVisit, RangeFlags,
+    RefFlags, SheetRef, WrittenNames, SHEET_COLS, SHEET_ROWS,
 };
 use crate::eval::place::{current_formula_origin, shifted_cell, shifted_range};
 use crate::formula_slots::{FormulaId, FormulaStore};

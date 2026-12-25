@@ -54,7 +54,7 @@ impl Document {
     }
 
     fn free_name_id(&self, scope: &ObjectScope, name: &NameText) -> ObjectId {
-        ObjectId::of_name(name).first_free(|id| {
+        ObjectId::of_name(name.as_str()).first_free(|id| {
             let key = ObjectKey {
                 scope: scope.clone(),
                 object_type: ObjectType::DefinedName,

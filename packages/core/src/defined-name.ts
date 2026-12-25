@@ -14,7 +14,7 @@ export const EXCEL_COLUMNS = 16_384;
 /** The longest name Excel accepts. */
 const MAX_NAME_LENGTH = 255;
 
-const NAME_CHARACTERS = /^[\p{L}_\\][\p{L}\p{N}_.\\]*$/u;
+const NAME_CHARACTERS = /^[\p{L}_\\][\p{L}\p{M}\p{N}_.\\]*$/u;
 const A1_CELL = /^([A-Za-z]{1,3})(\d+)$/;
 const R1C1_CELL = /^(?:R(\d*))?(?:C(\d*))?$/i;
 
