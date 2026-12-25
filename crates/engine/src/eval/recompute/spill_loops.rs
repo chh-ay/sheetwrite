@@ -114,7 +114,7 @@ impl CellStore {
             let spill_pass = results.spill_pass();
             let readers = self.readers_of(&cells, spill_pass);
             let is_open = |reader: &FormulaId| {
-                affected.contains(*reader) && !spill_pass.looping.contains(*reader)
+                affected.contains(*reader) && !spill_pass.loops.is_closed(*reader)
             };
             open.extend(readers.into_iter().filter(is_open));
         }
@@ -161,9 +161,9 @@ impl CellStore {
         let mut came_back = true;
         for &id in &open.spills {
             if let Some(area) = self.result_cells(id) {
-                spill_pass.want(id, area);
+                spill_pass.loops.want(id, area);
             }
-            came_back &= !spill_pass.restarted.insert(id);
+            came_back &= !spill_pass.loops.restart(id);
         }
 
         // Without an array, a loop that iterates goes on from what it showed.
@@ -188,7 +188,7 @@ impl CellStore {
         }
 
         if came_back {
-            results.spill_pass().joined.note_settled(&open.formulas);
+            results.spill_pass().loops.note_settled(&open.formulas);
         }
         self.send_readers_back(None, affected, results);
         if came_back {
@@ -196,7 +196,7 @@ impl CellStore {
             let areas = open
                 .spills
                 .iter()
-                .filter_map(|&id| *spill_pass.wanted.get(id)?);
+                .filter_map(|&id| spill_pass.loops.wanted(id));
             let wanted = Some(areas.collect());
             let formulas = open.formulas;
             self.circular.add_spill_loop(SpillLoop { formulas, wanted });
@@ -238,7 +238,7 @@ impl CellStore {
         results: &mut FormulaResults,
     ) {
         for &id in formulas {
-            results.spill_pass().looping.remove(id);
+            results.spill_pass().loops.open(id);
             self.take_back(id, affected, results);
             self.note_result_change(id, results.spill_pass());
         }
@@ -251,7 +251,7 @@ impl CellStore {
         formulas: Vec<FormulaId>,
         results: &mut FormulaResults,
     ) -> Vec<FormulaId> {
-        let joined = results.spill_pass().joined.join(&formulas).to_vec();
+        let joined = results.spill_pass().loops.join(&formulas).to_vec();
         let mut found = FormulaWork::default();
         found.extend(formulas);
         found.extend(
@@ -261,7 +261,7 @@ impl CellStore {
         );
         let all = self.in_rows(&found);
         for &id in &all {
-            if results.spill_pass().looping.remove(id) {
+            if results.spill_pass().loops.open(id) {
                 self.circular.take_spill_loop_of(id);
             }
         }
@@ -276,8 +276,8 @@ impl CellStore {
         spill_pass: &SpillPass,
     ) -> bool {
         self.circular.is_iterating()
-            && spill_pass.looping.contains(id)
-            && !spill_pass.joined.are_settled_together(id, spill)
+            && spill_pass.loops.is_closed(id)
+            && !spill_pass.loops.are_settled_together(id, spill)
     }
 
     /// Opens the settled loop of `id` again, because the spill `outside` changed
@@ -289,7 +289,7 @@ impl CellStore {
         affected: &mut FormulaWork,
         results: &mut FormulaResults,
     ) -> bool {
-        results.spill_pass().joined.note_opened(id, outside);
+        results.spill_pass().loops.note_opened(id, outside);
         let settled = self.circular.take_spill_loop_of(id);
         if let Some(known) = &settled {
             self.run_loop_again(&known.formulas, affected, results);
@@ -310,7 +310,7 @@ impl CellStore {
         };
         let is_shown = |id: &&FormulaId| is_alone || !open.spills.contains(id);
         for &id in open.formulas.iter().filter(is_shown) {
-            results.spill_pass().looping.insert(id);
+            results.spill_pass().loops.close(id);
             self.note_result_change(id, results.spill_pass());
             self.settle_result(id, shown.clone(), results);
             if is_iterating {
@@ -341,7 +341,7 @@ impl CellStore {
                 } else {
                     Value::Number(0.0)
                 };
-                results.spill_pass().looping.insert(id);
+                results.spill_pass().loops.close(id);
                 self.settle_result(id, start, results);
             }
 
@@ -368,7 +368,7 @@ impl CellStore {
         for &id in &open.formulas {
             self.note_result_change(id, results.spill_pass());
             if !is_settled {
-                results.spill_pass().looping.remove(id);
+                results.spill_pass().loops.open(id);
                 self.take_back(id, affected, results);
             }
         }
@@ -382,9 +382,8 @@ impl CellStore {
         results: &mut FormulaResults,
     ) -> Value {
         let location = self.formula_slots.location(id);
-        let shown = location.map(|cell| self.starting_value(cell));
-        let start = results.spill_pass().starts.get_or_insert(id, shown);
-        start.clone().unwrap_or(Value::Blank)
+        let shown = location.map_or(Value::Blank, |cell| self.starting_value(cell));
+        results.spill_pass().loops.start_of(id, shown)
     }
 
     /// Runs the spill `id` once more for [`Self::sweep_loop`]. Whether its cells

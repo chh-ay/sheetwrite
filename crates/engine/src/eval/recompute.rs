@@ -10,6 +10,7 @@
 use super::*;
 use crate::convert::usize_from_u32;
 
+mod pass_loops;
 mod run_spill;
 mod spill_holders;
 mod spill_loops;

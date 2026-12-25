@@ -1,0 +1,124 @@
+//! What a pass knows about the loops that close through spills.
+
+use crate::formula_slots::{FormulaBits, FormulaId, FormulaMap};
+use crate::types::{CellRange, Value};
+
+/// Nothing of it is forgotten while a pass iterates, also when the cells of the spills
+/// change, so the pass ends: loops only grow together, and those that open others
+/// without a way back form no circle.
+#[derive(Default)]
+pub(crate) struct PassLoops {
+    /// Spills in a loop that started again from empty cells.
+    restarted: FormulaBits,
+    /// All cells that a spill in a loop wanted.
+    wanted: FormulaMap<Option<CellRange>>,
+    /// Formulas whose result stays until a spill outside their loop changes what
+    /// they read.
+    closed: FormulaBits,
+    /// What the formulas of loops that iterate showed before the pass.
+    starts: FormulaMap<Option<Value>>,
+
+    /// The loop of each formula that was in one.
+    loop_of: FormulaMap<usize>,
+    members: Vec<Vec<FormulaId>>,
+    /// Which of the settled loops, counted up, each formula was in last.
+    settled_in: FormulaMap<usize>,
+    settled_count: usize,
+    /// Settled loops that ran again: the formula in the loop, and the spill outside
+    /// it that changed what the formula read.
+    opened: Vec<(FormulaId, FormulaId)>,
+}
+
+impl PassLoops {
+    /// Records that the spill `id` starts again from empty cells. `false` when it did
+    /// before.
+    pub(super) fn restart(&mut self, id: FormulaId) -> bool {
+        self.restarted.insert(id)
+    }
+
+    pub(super) fn has_restarted(&self, id: FormulaId) -> bool {
+        self.restarted.contains(id)
+    }
+
+    pub(super) fn want(&mut self, id: FormulaId, area: CellRange) {
+        let all = self.wanted.get_or_insert(id, None);
+        *all = Some(all.map_or(area, |known| crate::eval::range_union(known, area)));
+    }
+
+    pub(super) fn wanted(&self, id: FormulaId) -> Option<CellRange> {
+        self.wanted.get(id).copied().flatten()
+    }
+
+    /// Has the formula `id` keep its result.
+    pub(super) fn close(&mut self, id: FormulaId) {
+        self.closed.insert(id);
+    }
+
+    /// Ends [`Self::close`]. Whether `id` was closed.
+    pub(super) fn open(&mut self, id: FormulaId) -> bool {
+        self.closed.remove(id)
+    }
+
+    pub(in crate::eval) fn is_closed(&self, id: FormulaId) -> bool {
+        self.closed.contains(id)
+    }
+
+    /// What `id` showed before the pass: `shown` when nobody asked before.
+    pub(super) fn start_of(&mut self, id: FormulaId, shown: Value) -> Value {
+        let start = self.starts.get_or_insert(id, None);
+        start.get_or_insert(shown).clone()
+    }
+
+    /// Joins `formulas` and all loops that one of them was in. Returns the whole
+    /// loop.
+    pub(super) fn join(&mut self, formulas: &[FormulaId]) -> &[FormulaId] {
+        let at = self.members.len();
+        let mut all = Vec::with_capacity(formulas.len());
+        for &id in formulas {
+            match self.loop_of.get(id).copied() {
+                Some(before) => all.append(&mut self.members[before]),
+                None => all.push(id),
+            }
+        }
+        for &id in &all {
+            *self.loop_of.get_or_insert(id, at) = at;
+        }
+        self.members.push(all);
+        &self.members[at]
+    }
+
+    /// Records that `formulas` were settled together. One that still ran wasn't,
+    /// although it is in their loop.
+    pub(super) fn note_settled(&mut self, formulas: &[FormulaId]) {
+        self.settled_count += 1;
+        for &id in formulas {
+            *self.settled_in.get_or_insert(id, 0) = self.settled_count;
+        }
+    }
+
+    /// Whether both formulas were last settled together.
+    pub(super) fn are_settled_together(&self, id: FormulaId, other: FormulaId) -> bool {
+        let own = self.settled_in.get(id);
+        own.is_some() && own == self.settled_in.get(other)
+    }
+
+    pub(super) fn note_opened(&mut self, id: FormulaId, outside: FormulaId) {
+        if !self.opened.contains(&(id, outside)) {
+            self.opened.push((id, outside));
+        }
+    }
+
+    /// The other formulas in the loop of `id`, and those in loops that the spill
+    /// `id` opened.
+    pub(super) fn resting_on(&self, id: FormulaId) -> impl Iterator<Item = FormulaId> + '_ {
+        let own = self.loop_of.get(id).map(|&at| self.members[at].iter());
+        let opened = self
+            .opened
+            .iter()
+            .filter(move |&&(_, outside)| outside == id);
+        own.into_iter()
+            .flatten()
+            .copied()
+            .chain(opened.map(|&(reader, _)| reader))
+    }
+}

@@ -1,7 +1,11 @@
 //! The state of a pass that has spills.
 
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use super::pass_loops::PassLoops;
 use super::spill_holders::HeldBefore;
 use super::spill_order::PassSpills;
 use crate::eval::random::RandomSource;
@@ -12,13 +16,13 @@ use crate::eval::reference::{
 use crate::formula_slots::{FormulaBits, FormulaId, FormulaMap};
 use crate::sheet_handle::SheetHandle;
 use crate::spill::VacatedSpill;
-use crate::types::{AbsCellKey, CellRange, FormulaEntry, Value};
+use crate::types::{AbsCellKey, CellRange, FormulaEntry};
 
 #[derive(Default)]
 pub(crate) struct SpillPass {
     pub(in crate::eval) spills: PassSpills,
-    /// The spills that have to run again.
-    pub(super) queue: Vec<FormulaId>,
+    /// The spills that have to run again, the first by cell on top.
+    pub(super) queue: BinaryHeap<Reverse<(u128, FormulaId)>>,
     /// Whether every spill has its result.
     pub(super) is_done: bool,
     /// The spill an anchor held before its new one, reused by every anchor.
@@ -41,87 +45,19 @@ pub(crate) struct SpillPass {
     /// each time it runs in a pass, or a size drawn anew would never settle.
     seeds: FormulaMap<u64>,
 
-    /// Spills in a loop that started again from empty cells.
-    pub(super) restarted: FormulaBits,
-    /// All cells that a spill in a loop wanted.
-    pub(super) wanted: FormulaMap<Option<CellRange>>,
-    /// Formulas whose result stays, because of a loop, until a spill outside that
-    /// loop changes what it read.
-    pub(in crate::eval) looping: FormulaBits,
-    /// What the formulas of loops that iterate showed before the pass.
-    pub(super) starts: FormulaMap<Option<Value>>,
-    pub(super) joined: JoinedLoops,
+    pub(in crate::eval) loops: PassLoops,
 }
 
-/// What a pass that iterates knows about its loops. Nothing of it is forgotten,
-/// also when the cells of their spills change, so the pass ends: loops only grow
-/// together, and those that open others without a way back form no circle.
-#[derive(Default)]
-pub(super) struct JoinedLoops {
-    /// The loop of each formula that was in one.
-    loop_of: FormulaMap<usize>,
-    members: Vec<Vec<FormulaId>>,
-    /// Which of the settled loops, counted up, each formula was in last.
-    settled_in: FormulaMap<usize>,
-    settled_count: usize,
-    /// Settled loops that ran again: the formula in the loop, and the spill outside
-    /// it that changed what the formula read.
-    opened: Vec<(FormulaId, FormulaId)>,
-}
-
-impl JoinedLoops {
-    /// Joins `formulas` and all loops that one of them was in. Returns the whole
-    /// loop.
-    pub(super) fn join(&mut self, formulas: &[FormulaId]) -> &[FormulaId] {
-        let at = self.members.len();
-        let mut all = Vec::with_capacity(formulas.len());
-        for &id in formulas {
-            match self.loop_of.get(id).copied() {
-                Some(before) => all.append(&mut self.members[before]),
-                None => all.push(id),
-            }
-        }
-        for &id in &all {
-            *self.loop_of.get_or_insert(id, at) = at;
-        }
-        self.members.push(all);
-        &self.members[at]
-    }
-
-    /// Records that `formulas` were settled together. One that still ran wasn't,
-    /// although it is in their loop.
-    pub(super) fn note_settled(&mut self, formulas: &[FormulaId]) {
-        self.settled_count += 1;
-        for &id in formulas {
-            *self.settled_in.get_or_insert(id, 0) = self.settled_count;
-        }
-    }
-
-    /// Whether both formulas were last settled together.
-    pub(super) fn are_settled_together(&self, id: FormulaId, other: FormulaId) -> bool {
-        let own = self.settled_in.get(id);
-        own.is_some() && own == self.settled_in.get(other)
-    }
-
-    pub(super) fn note_opened(&mut self, id: FormulaId, outside: FormulaId) {
-        if !self.opened.contains(&(id, outside)) {
-            self.opened.push((id, outside));
-        }
-    }
-
-    /// The other formulas in the loop of `id`, and those in loops that the spill
-    /// `id` opened.
-    pub(super) fn resting_on(&self, id: FormulaId) -> impl Iterator<Item = FormulaId> + '_ {
-        let own = self.loop_of.get(id).map(|&at| self.members[at].iter());
-        let opened = self
-            .opened
-            .iter()
-            .filter(move |&&(_, outside)| outside == id);
-        own.into_iter()
-            .flatten()
-            .copied()
-            .chain(opened.map(|&(reader, _)| reader))
-    }
+/// Whether a formula waits for a spill that changed cells late.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Wait {
+    /// It hasn't read one of them yet.
+    No,
+    /// It did read one, or the spill changed the room it has more than once. From
+    /// then on it runs only after the spill.
+    ForSpill,
+    /// The spill changed once more after that, so it may rest on the formula itself.
+    ForSpillThatChanged,
 }
 
 /// A spill that changed cells after a formula may have read them. The formula
@@ -132,12 +68,7 @@ pub(super) struct LateSpill {
     pub(super) area: Option<CellRange>,
     /// Whether the spill took or left cells that the formula wants for its own.
     pub(super) gave_room: bool,
-    /// Whether the formula did read one of them, or the spill changed the room it
-    /// has more than once. From then on it runs only after the spill.
-    pub(super) is_read: bool,
-    /// Whether the spill changed once more after the formula had waited for it.
-    /// Then it may rest on the formula itself.
-    pub(super) changed_again: bool,
+    pub(super) wait: Wait,
 }
 
 /// Finds the formulas that OFFSET or INDIRECT led to a cell. It is filled when
@@ -165,11 +96,6 @@ impl SpillPass {
         self.ran.insert(id);
     }
 
-    pub(super) fn want(&mut self, id: FormulaId, area: CellRange) {
-        let all = self.wanted.get_or_insert(id, None);
-        *all = Some(all.map_or(area, |known| crate::eval::range_union(known, area)));
-    }
-
     pub(super) fn has_run(&self, id: FormulaId) -> bool {
         self.ran.contains(id)
     }
@@ -183,8 +109,7 @@ impl SpillPass {
                 spill,
                 area: None,
                 gave_room: false,
-                is_read: false,
-                changed_again: false,
+                wait: Wait::No,
             });
         }
         &mut late[at]
@@ -195,7 +120,9 @@ impl SpillPass {
     /// time has `id` wait for it.
     pub(super) fn note_room(&mut self, id: FormulaId, spill: FormulaId) {
         let known = self.late_spill(id, spill);
-        known.is_read |= known.gave_room;
+        if known.gave_room && known.wait == Wait::No {
+            known.wait = Wait::ForSpill;
+        }
         known.gave_room = true;
     }
 
@@ -210,20 +137,23 @@ impl SpillPass {
         let known = self.late_spill(id, spill);
         let before = known.area;
         known.area = Some(before.map_or(area, |all| crate::eval::range_union(all, area)));
-        known.changed_again |= known.is_read;
-        known.area != before || known.is_read
+        if known.wait == Wait::No {
+            return known.area != before;
+        }
+        known.wait = Wait::ForSpillThatChanged;
+        true
     }
 
     /// Whether `spill` changed again after the formula `id` had waited for it.
     pub(super) fn changed_again(&self, id: FormulaId, spill: FormulaId) -> bool {
         let mut late = self.late.get(id).into_iter().flatten();
-        late.any(|known| known.spill == spill && known.changed_again)
+        late.any(|known| known.spill == spill && known.wait == Wait::ForSpillThatChanged)
     }
 
     /// The formulas that wait for the spill `id`, because they read its cells or
     /// want the room it has.
     pub(super) fn waiting_for(&self, id: FormulaId) -> impl Iterator<Item = FormulaId> + '_ {
-        let waits = move |late: &LateSpill| late.spill == id && late.is_read;
+        let waits = move |late: &LateSpill| late.spill == id && late.wait != Wait::No;
         let waiting = self
             .late
             .iter()
@@ -234,7 +164,9 @@ impl SpillPass {
     /// Records which spills the last run of `id` read.
     pub(in crate::eval) fn note_read_spills(&mut self, id: FormulaId, spills: &[FormulaId]) {
         for known in self.late.get_or_insert(id, Vec::new()) {
-            known.is_read |= spills.contains(&known.spill);
+            if known.wait == Wait::No && spills.contains(&known.spill) {
+                known.wait = Wait::ForSpill;
+            }
         }
     }
 

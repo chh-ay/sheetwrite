@@ -373,8 +373,10 @@ impl CellStore {
             return refused(FormulaError::Num);
         };
 
-        if spill_pass.restarted.contains(anchor.id) {
-            spill_pass.want(anchor.id, spill_cells(key.sheet, range));
+        if spill_pass.loops.has_restarted(anchor.id) {
+            spill_pass
+                .loops
+                .want(anchor.id, spill_cells(key.sheet, range));
         }
         // As in Excel, a spill over cells it reads is a circular reference, also
         // when something is in its way. Cells that OFFSET or INDIRECT chose are

@@ -362,7 +362,7 @@ impl CellStore {
             && results
                 .spill_pass
                 .as_deref()
-                .is_some_and(|spill_pass| spill_pass.looping.contains(id))
+                .is_some_and(|spill_pass| spill_pass.loops.is_closed(id))
     }
 
     /// Where the loop starts on the stack that the running formula closes by

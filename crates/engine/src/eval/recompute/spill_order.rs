@@ -18,6 +18,9 @@
 //! only once. When the loop closes again, what at least one of them shows is fixed
 //! for the pass. Only a loop that iterates can open again; see `JoinedLoops`.
 
+use std::cmp::Reverse;
+
+use super::spill_pass::Wait;
 use crate::eval::dependency::visit_direct_readers;
 use crate::eval::rectangles::GrowingRectangles;
 use crate::eval::*;
@@ -66,9 +69,7 @@ impl CellStore {
 
         let mut first_time = in_order.into_iter().map(|(_, id)| id);
         loop {
-            let queue = &mut results.spill_pass().queue;
-            let first = (0..queue.len()).min_by_key(|&at| self.key_of(queue[at]));
-            let again = first.map(|at| queue.swap_remove(at));
+            let again = results.spill_pass().queue.pop().map(|Reverse((_, id))| id);
             let Some(id) = again.or_else(|| first_time.next()) else {
                 break;
             };
@@ -244,14 +245,14 @@ impl CellStore {
         let Some(spill_pass) = results.spill_pass.as_deref() else {
             return before;
         };
-        if spill_pass.is_done || spill_pass.looping.contains(id) {
+        if spill_pass.is_done || spill_pass.loops.is_closed(id) {
             return before;
         }
         for late in spill_pass.late.get(id).into_iter().flatten() {
             if !is_open(late.spill, results) {
                 continue;
             }
-            if late.is_read {
+            if late.wait != Wait::No {
                 before.known.push(late.spill);
                 continue;
             }
@@ -321,7 +322,7 @@ impl CellStore {
         let again = std::mem::take(&mut spill_pass.again);
         let mut changed = std::mem::take(&mut spill_pass.changed);
         for id in again {
-            if results.spill_pass().looping.contains(id) {
+            if results.spill_pass().loops.is_closed(id) {
                 continue;
             }
             if let Some(holder) = spill {
@@ -396,7 +397,7 @@ impl CellStore {
         // Without iteration, a settled loop shows 0 whatever changes.
         let is_open = |id: FormulaId, spill_pass: &SpillPass| {
             affected.contains(id)
-                && (self.circular.is_iterating() || !spill_pass.looping.contains(id))
+                && (self.circular.is_iterating() || !spill_pass.loops.is_closed(id))
         };
 
         let mut found = vec![(reader, 0)];
@@ -420,7 +421,7 @@ impl CellStore {
 
             let mut readers = self.readers_of(&filled, spill_pass);
             readers.extend(spill_pass.waiting_for(id));
-            readers.extend(spill_pass.joined.resting_on(id));
+            readers.extend(spill_pass.loops.resting_on(id));
             readers.retain(|&next| is_open(next, spill_pass) && seen.insert(next));
             found.extend(readers.into_iter().map(|next| (next, at)));
             at += 1;
@@ -451,7 +452,7 @@ impl CellStore {
     ) -> bool {
         (results.has(id) || !affected.contains(id))
             && !results.visiting.contains(id)
-            && !results.spill_pass().looping.contains(id)
+            && !results.spill_pass().loops.is_closed(id)
     }
 
     /// Sorts formulas by their cells.
@@ -475,7 +476,7 @@ impl CellStore {
         results.unsettle(id);
         let spill_pass = results.spill_pass();
         if spill_pass.spills.ids.contains(id) {
-            spill_pass.queue.push(id);
+            spill_pass.queue.push(Reverse((self.key_of(id), id)));
         }
     }
 }
