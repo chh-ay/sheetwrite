@@ -10,16 +10,22 @@ const pins_of = (file: string): unknown =>
 const { tools } = pins_of("mise.toml") as { tools: { [tool: string]: string } };
 const { toolchain } = pins_of("rust-toolchain.toml") as { toolchain: { channel: string } };
 
+function pinned_version(tool: string): string {
+  const version = tools[tool];
+  if (version === undefined) throw new Error(`mise.toml pins no version of ${tool}`);
+  return version;
+}
+
 /** The versions that a release is built with, by their names in its manifest. */
 export const RELEASE_TOOLCHAIN = {
-  bun: tools.bun ?? "",
-  node: tools.node ?? "",
-  npm: tools.npm ?? "",
+  bun: pinned_version("bun"),
+  node: pinned_version("node"),
+  npm: pinned_version("npm"),
   rust: toolchain.channel,
   wasmTarget: WASM_TARGET,
-  wasmPack: tools["github:wasm-bindgen/wasm-pack"] ?? "",
-  cargoAudit: tools["cargo-audit"] ?? "",
-  cargoLlvmCov: tools["github:taiki-e/cargo-llvm-cov"] ?? "",
+  wasmPack: pinned_version("github:wasm-bindgen/wasm-pack"),
+  cargoAudit: pinned_version("cargo-audit"),
+  cargoLlvmCov: pinned_version("github:taiki-e/cargo-llvm-cov"),
 };
 
 /** Dependency order of the published packages: build, typecheck and publish all follow it. */
