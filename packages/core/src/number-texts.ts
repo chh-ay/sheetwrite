@@ -64,15 +64,16 @@ function formatter_with(locales: Iterable<string>): NumberFormatter {
   };
   source = current;
 
-  const added: string[] = [];
-  for (const locale of locales) {
-    if (current.locales.has(locale)) continue;
-    current.locales.add(locale);
-    added.push(...slopPackedNumberLocales([locale]));
-  }
-  if (added.length > 0) {
-    current.packed.push(...added);
-    current.formatter.setLocales(current.packed);
+  const added = new Set<string>();
+  for (const locale of locales) if (!current.locales.has(locale)) added.add(locale);
+  if (added.size > 0) {
+    // Throws for a tag that is no language, before any of them counts as known.
+    const packed = slopPackedNumberLocales(added);
+    if (packed.length > 0) {
+      current.formatter.setLocales([...current.packed, ...packed]);
+      current.packed.push(...packed);
+    }
+    for (const locale of added) current.locales.add(locale);
   }
 
   return current.formatter;

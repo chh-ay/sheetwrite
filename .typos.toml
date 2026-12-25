@@ -5,8 +5,8 @@
 extend-ignore-re = [
   # The addresses of file extensions, such as `{05C60535-1F16-4fd2-B633-F4F36F0B64E0}`.
   "\\{[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\\}",
-  # A language's months or days in one text, such as `"So|Mo|Di|Mi|Do|Fr|Sa"`.
-  "\"[^\"|\\s]+(\\|[^\"|\\s]+){6,11}\"",
+  # The names of a language's months or days.
+  "Names::Known\\(&\\[[^\\]]*\\]\\)",
 ]
 
 [default.extend-words]

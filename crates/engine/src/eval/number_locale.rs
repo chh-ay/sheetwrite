@@ -1,7 +1,7 @@
 //! What a locale changes when a cell shows a number or a date.
 //!
 //! The languages Excel's own words are known for stand here, in [`EXCEL_LOCALES`]. Any other
-//! locale comes from the host, as a row of [`LOCALE_FIELDS`] texts. The cases both sides read are in
+//! locale is passed as a row of [`LOCALE_FIELDS`] texts. The cases both sides read are in
 //! `test/fixtures/number-locale-cases.json`.
 
 use std::borrow::Cow;
@@ -14,17 +14,28 @@ use super::text_entry::{Conventions, DateOrder};
 const MONTHS: usize = 12;
 const DAYS: usize = 7;
 
-/// Strings per locale in the host's packed table: tag, decimal separator,
+/// Strings per locale in a packed table: tag, decimal separator,
 /// group separator, date separator, short date, long time, whether the
 /// formula bar shows a whole date's time (`1`, or empty for not), long date, currency sign (empty for `$` and `€`),
 /// then month names, month abbreviations, day names and day abbreviations from Sunday.
 pub(crate) const LOCALE_FIELDS: usize = 9 + 2 * MONTHS + 2 * DAYS;
 
-/// Names in order with a `|` between them: one text takes less of the engine's size than an array.
-type Names = Cow<'static, str>;
+/// The names of a locale's months or days, in order.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Names<const COUNT: usize> {
+    /// Excel's own.
+    Known(&'static [&'static str; COUNT]),
+    /// Another locale's.
+    Passed(Box<[String; COUNT]>),
+}
 
-pub(super) fn name_at(names: &str, index: usize) -> &str {
-    names.split('|').nth(index).unwrap_or_default()
+impl<const COUNT: usize> Names<COUNT> {
+    pub(super) fn get(&self, index: usize) -> &str {
+        match self {
+            Self::Known(names) => names[index],
+            Self::Passed(names) => &names[index],
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -38,23 +49,43 @@ pub(crate) struct NumberLocale {
     pub(crate) long_date: Cow<'static, str>,
     /// The currency's sign, read when typed; empty for `$` and `€`, which every locale reads.
     pub(crate) currency: Cow<'static, str>,
-    pub(crate) month_names: Names,
-    pub(crate) month_abbreviations: Names,
+    pub(crate) month_names: Names<MONTHS>,
+    pub(crate) month_abbreviations: Names<MONTHS>,
     /// From Sunday, as the abbreviations.
-    pub(crate) day_names: Names,
-    pub(crate) day_abbreviations: Names,
+    pub(crate) day_names: Names<DAYS>,
+    pub(crate) day_abbreviations: Names<DAYS>,
     /// de-DE shows `15.01.2026  00:00:00`, where other locales show the date alone.
     pub(crate) whole_date_shows_time: bool,
 }
 
-const ENGLISH_MONTHS: Names = Cow::Borrowed(
-    "January|February|March|April|May|June|July|August|September|October|November|December",
-);
-const ENGLISH_SHORT_MONTHS: Names =
-    Cow::Borrowed("Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec");
-const ENGLISH_DAYS: Names =
-    Cow::Borrowed("Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday");
-const ENGLISH_SHORT_DAYS: Names = Cow::Borrowed("Sun|Mon|Tue|Wed|Thu|Fri|Sat");
+const ENGLISH_MONTHS: Names<MONTHS> = Names::Known(&[
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+]);
+const ENGLISH_SHORT_MONTHS: Names<MONTHS> = Names::Known(&[
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+]);
+const ENGLISH_DAYS: Names<DAYS> = Names::Known(&[
+    "Sunday",
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+]);
+const ENGLISH_SHORT_DAYS: Names<DAYS> =
+    Names::Known(&["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]);
 
 /// The default: a cell without a locale, and TEXT.
 static US_ENGLISH: NumberLocale = NumberLocale {
@@ -95,12 +126,33 @@ static GERMAN: NumberLocale = NumberLocale {
     long_time: Cow::Borrowed("hh:mm:ss"),
     long_date: Cow::Borrowed("dddd, d. mmmm yyyy"),
     currency: Cow::Borrowed(""),
-    month_names: Cow::Borrowed(
-        "Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember",
-    ),
-    month_abbreviations: Cow::Borrowed("Jan|Feb|Mrz|Apr|Mai|Jun|Jul|Aug|Sep|Okt|Nov|Dez"),
-    day_names: Cow::Borrowed("Sonntag|Montag|Dienstag|Mittwoch|Donnerstag|Freitag|Samstag"),
-    day_abbreviations: Cow::Borrowed("So|Mo|Di|Mi|Do|Fr|Sa"),
+    month_names: Names::Known(&[
+        "Januar",
+        "Februar",
+        "März",
+        "April",
+        "Mai",
+        "Juni",
+        "Juli",
+        "August",
+        "September",
+        "Oktober",
+        "November",
+        "Dezember",
+    ]),
+    month_abbreviations: Names::Known(&[
+        "Jan", "Feb", "Mrz", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez",
+    ]),
+    day_names: Names::Known(&[
+        "Sonntag",
+        "Montag",
+        "Dienstag",
+        "Mittwoch",
+        "Donnerstag",
+        "Freitag",
+        "Samstag",
+    ]),
+    day_abbreviations: Names::Known(&["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"]),
     whole_date_shows_time: true,
 };
 
@@ -112,25 +164,40 @@ static FRENCH: NumberLocale = NumberLocale {
     long_time: Cow::Borrowed("hh:mm:ss"),
     long_date: Cow::Borrowed("dddd d mmmm yyyy"),
     currency: Cow::Borrowed(""),
-    month_names: Cow::Borrowed(
-        "janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre",
-    ),
-    month_abbreviations: Cow::Borrowed("janv|févr|mars|avr|mai|juin|juil|août|sept|oct|nov|déc"),
-    day_names: Cow::Borrowed("dimanche|lundi|mardi|mercredi|jeudi|vendredi|samedi"),
-    day_abbreviations: Cow::Borrowed("dim|lun|mar|mer|jeu|ven|sam"),
+    month_names: Names::Known(&[
+        "janvier",
+        "février",
+        "mars",
+        "avril",
+        "mai",
+        "juin",
+        "juillet",
+        "août",
+        "septembre",
+        "octobre",
+        "novembre",
+        "décembre",
+    ]),
+    month_abbreviations: Names::Known(&[
+        "janv", "févr", "mars", "avr", "mai", "juin", "juil", "août", "sept", "oct", "nov", "déc",
+    ]),
+    day_names: Names::Known(&[
+        "dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi",
+    ]),
+    day_abbreviations: Names::Known(&["dim", "lun", "mar", "mer", "jeu", "ven", "sam"]),
     whole_date_shows_time: false,
 };
 
-struct ExcelLocale {
+pub(super) struct ExcelLocale {
     /// The Windows locale ID, which a date code names in `[$-407]`.
     id: u32,
-    tag: &'static str,
-    locale: &'static NumberLocale,
+    pub(super) tag: &'static str,
+    pub(super) locale: &'static NumberLocale,
 }
 
 /// The locales whose words and signs were read off in Excel 16.0 with Windows set to each region.
 /// Windows has its own words: `Intl` abbreviates March as `Mär`, Excel as `Mrz`.
-static EXCEL_LOCALES: [ExcelLocale; 4] = [
+pub(super) static EXCEL_LOCALES: [ExcelLocale; 4] = [
     ExcelLocale {
         id: 0x409,
         tag: "en-US",
@@ -154,6 +221,50 @@ static EXCEL_LOCALES: [ExcelLocale; 4] = [
 ];
 
 impl NumberLocale {
+    /// US English, for a cell without a locale.
+    pub(crate) fn us() -> &'static Self {
+        &US_ENGLISH
+    }
+
+    /// Writes a cell as `formatNumber` does: a date Excel cannot show is `#`, which fills the cell.
+    pub(crate) fn cell_text(&self, number: f64, code: &str) -> String {
+        // The Text format shows a number as General does in a cell.
+        let is_general = code.is_empty() || code.eq_ignore_ascii_case("general");
+        let shown_code = if is_general { "@" } else { code };
+        cell_number_text(number, shown_code, Shown(self))
+    }
+
+    /// Fits the text in `places` characters besides a minus sign. When none fits it is `#`, which
+    /// fills the cell.
+    pub(crate) fn general_text(&self, number: f64, places: usize) -> String {
+        general_in_places(number, places)
+            .map_or_else(|| "#".into(), |text| text.replacen('.', &self.decimal, 1))
+    }
+
+    /// Writes what `formulaBarText` writes: a date in the short date, a time in the long time,
+    /// whatever the cell's code, two spaces between them, and a percentage with the locale's
+    /// decimal separator. Returns `None` where the formula bar shows the number as stored: any
+    /// other code, and a date Excel cannot show.
+    pub(crate) fn formula_bar_text(&self, number: f64, code: &str) -> Option<String> {
+        let (short_date, long_time) = (&*self.short_date, &*self.long_time);
+        let shown_code = match date_kind(code) {
+            // Keep in step with `formula_bar_shows`.
+            None => {
+                return code.ends_with('%').then(|| {
+                    let percent = significant(number * 100.0).to_string();
+                    format!("{}%", localized(percent, &self.decimal))
+                });
+            }
+            Some(DateKind::Time) if number < 1.0 => long_time.to_owned(),
+            Some(_) if number.fract() == 0.0 && !self.whole_date_shows_time => {
+                short_date.to_owned()
+            }
+            Some(_) => format!("{short_date}  {long_time}"),
+        };
+
+        Some(self.cell_text(number, &shown_code)).filter(|text| text != "#")
+    }
+
     pub(crate) fn conventions(&self) -> Conventions {
         let sign = |text: &str, other: char| text.chars().next().unwrap_or(other);
         let date_order = match self.short_date.chars().next() {
@@ -173,10 +284,15 @@ impl NumberLocale {
     }
 }
 
+fn passed_names<const COUNT: usize>(row: &[String; LOCALE_FIELDS], start: usize) -> Names<COUNT> {
+    Names::Passed(Box::new(std::array::from_fn(|index| {
+        row[start + index].clone()
+    })))
+}
+
 fn locale_of(row: &[String; LOCALE_FIELDS]) -> NumberLocale {
     const NAMES: usize = 9;
     let text = |at: usize| Cow::Owned(row[at].clone());
-    let names = |from: usize, count: usize| Cow::Owned(row[NAMES + from..][..count].join("|"));
     NumberLocale {
         decimal: text(1),
         group: text(2),
@@ -185,10 +301,10 @@ fn locale_of(row: &[String; LOCALE_FIELDS]) -> NumberLocale {
         long_time: text(5),
         long_date: text(7),
         currency: text(8),
-        month_names: names(0, MONTHS),
-        month_abbreviations: names(MONTHS, MONTHS),
-        day_names: names(2 * MONTHS, DAYS),
-        day_abbreviations: names(2 * MONTHS + DAYS, DAYS),
+        month_names: passed_names(row, NAMES),
+        month_abbreviations: passed_names(row, NAMES + MONTHS),
+        day_names: passed_names(row, NAMES + 2 * MONTHS),
+        day_abbreviations: passed_names(row, NAMES + 2 * MONTHS + DAYS),
         whole_date_shows_time: !row[6].is_empty(),
     }
 }
@@ -292,7 +408,7 @@ pub(crate) fn date_kind(code: &str) -> Option<DateKind> {
     (visible.contains(['h', 's']) || elapsed).then_some(DateKind::Time)
 }
 
-/// Every locale by its BCP 47 tag: Excel's, and those the host has passed.
+/// Locales by their BCP 47 tag: Excel's, and those passed to it.
 #[derive(Debug, Default)]
 pub(crate) struct NumberLocales {
     passed: FxHashMap<String, NumberLocale>,
@@ -310,10 +426,11 @@ impl NumberLocales {
         })
     }
 
-    /// US English for an empty or unknown tag.
-    pub(crate) fn get(&self, tag: &str) -> &NumberLocale {
+    /// US English for an empty tag. Returns `None` for a locale that is neither Excel's nor passed:
+    /// its numbers must not show in another one.
+    pub(crate) fn get(&self, tag: &str) -> Option<&NumberLocale> {
         if tag.is_empty() {
-            return &US_ENGLISH;
+            return Some(NumberLocale::us());
         }
 
         EXCEL_LOCALES
@@ -321,62 +438,6 @@ impl NumberLocales {
             .find(|known| known.tag == tag)
             .map(|known| known.locale)
             .or_else(|| self.passed.get(tag))
-            .unwrap_or(&US_ENGLISH)
-    }
-
-    pub(crate) fn conventions(&self, tag: &str) -> Conventions {
-        self.get(tag).conventions()
-    }
-
-    fn shown(&self, tag: Option<&str>) -> Shown<'_> {
-        Shown(self.get(tag.unwrap_or_default()))
-    }
-
-    /// Writes a cell as `formatNumber` does: a date Excel cannot show is `#`, which fills the cell.
-    pub(crate) fn cell_text(&self, number: f64, code: Option<&str>, tag: Option<&str>) -> String {
-        // The Text format shows a number as General does in a cell.
-        let shown_code = code
-            .filter(|written| !written.is_empty() && !written.eq_ignore_ascii_case("general"))
-            .unwrap_or("@");
-        cell_number_text(number, shown_code, self.shown(tag))
-    }
-
-    /// Fits the text in `places` characters besides a minus sign. When none fits it is `#`, which
-    /// fills the cell.
-    pub(crate) fn general_text(&self, number: f64, places: usize, tag: Option<&str>) -> String {
-        general_in_places(number, places).map_or_else(
-            || "#".into(),
-            |text| text.replacen('.', self.shown(tag).decimal(), 1),
-        )
-    }
-
-    /// Writes what `formulaBarText` writes: a date in the short date, a time in the long time,
-    /// whatever the cell's code, two spaces between them, and a percentage with the locale's
-    /// decimal separator. Returns `None` where the formula bar shows the number as stored: any
-    /// other code, and a date Excel cannot show.
-    pub(crate) fn formula_bar_text(
-        &self,
-        number: f64,
-        code: &str,
-        tag: Option<&str>,
-    ) -> Option<String> {
-        let locale = self.get(tag.unwrap_or_default());
-        let (short_date, long_time) = (&*locale.short_date, &*locale.long_time);
-        let shown_code = match date_kind(code) {
-            // Keep in step with `formula_bar_shows`.
-            None => {
-                return code.ends_with('%').then(|| {
-                    let percent = significant(number * 100.0).to_string();
-                    format!("{}%", localized(percent, &locale.decimal))
-                });
-            }
-            Some(DateKind::Time) if number < 1.0 => long_time.to_owned(),
-            Some(_) if number.fract() == 0.0 && !locale.whole_date_shows_time => {
-                short_date.to_owned()
-            }
-            Some(_) => format!("{short_date}  {long_time}"),
-        };
-        Some(self.cell_text(number, Some(&shown_code), tag)).filter(|text| text != "#")
     }
 }
 

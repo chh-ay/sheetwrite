@@ -239,7 +239,7 @@ impl EditedWorkbook for OpenWorkbook<'_> {
     }
 
     fn typed_cells(&self, cells: &SheetArea, text: &str) -> Option<Vec<TypedCells>> {
-        Some(self.read_results(|store| store.typed_cells(cells, text, self.read_typing)))
+        self.read_results(|store| store.typed_cells(cells, text, self.read_typing))
     }
 
     fn styles_after(&self, cells: &SheetArea, change: Option<&Style>) -> Option<StyleRuns> {

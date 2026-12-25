@@ -33,7 +33,7 @@ const US_NUMBER_LOCALE: NumberLocale = {
 
 /** Excel's locales, which the engine knows itself. */
 // Really wanted: the engine's functions for number formats show and read every text.
-const SLOP_EXCEL_LOCALES: Readonly<Record<string, NumberLocale>> = {
+export const SLOP_EXCEL_LOCALES: Readonly<Record<string, NumberLocale>> = {
   "en-US": US_NUMBER_LOCALE,
   "en-GB": {
     decimal: ".",

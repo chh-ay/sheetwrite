@@ -3,7 +3,7 @@
 //! `formatNumber` and `formulaBarText` read too.
 
 use super::number_format::format_number;
-use super::number_locale::NumberLocales;
+use super::number_locale::{ExcelLocale, Names, NumberLocales, EXCEL_LOCALES};
 
 const FIXTURE: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -117,33 +117,45 @@ fn row(json: &Json) -> &[Json] {
     items
 }
 
-#[test]
-fn excels_locales_have_the_signs_and_words_read_off_in_excel() {
-    let (fixture, _) = value(FIXTURE);
-    let table = NumberLocales::default();
-    for locale in field(&fixture, "locales") {
-        let parts = row(locale);
-        let known = table.get(text(&parts[0]));
+fn joined<const COUNT: usize>(names: &Names<COUNT>) -> String {
+    let all: Vec<&str> = (0..COUNT).map(|index| names.get(index)).collect();
+    all.join("|")
+}
 
-        let shown = [
-            &known.decimal,
-            &known.group,
-            &known.date_separator,
-            &known.short_date,
-            &known.long_time,
-            &known.month_names,
-            &known.month_abbreviations,
-            &known.day_names,
-            &known.day_abbreviations,
+/// TypeScript's own list is checked against the same file (`number-locales.test.ts`).
+#[test]
+fn excels_locales_are_those_read_off_in_excel() {
+    let (fixture, _) = value(FIXTURE);
+    let read_off = field(&fixture, "locales").iter().map(|parts| {
+        let texts: Vec<String> = row(parts)[..10]
+            .iter()
+            .map(|part| text(part).to_owned())
+            .collect();
+        (texts, matches!(row(parts)[10], Json::Bool(true)))
+    });
+
+    let known = EXCEL_LOCALES.iter().map(|ExcelLocale { tag, locale, .. }| {
+        let signs = [
+            &locale.decimal,
+            &locale.group,
+            &locale.date_separator,
+            &locale.short_date,
+            &locale.long_time,
+        ];
+        let names = [
+            joined(&locale.month_names),
+            joined(&locale.month_abbreviations),
+            joined(&locale.day_names),
+            joined(&locale.day_abbreviations),
         ];
 
-        let read_off: Vec<&str> = parts[1..10].iter().map(text).collect();
-        assert_eq!(shown.map(AsRef::as_ref).to_vec(), read_off);
-        assert_eq!(
-            known.whole_date_shows_time,
-            matches!(parts[10], Json::Bool(true))
-        );
-    }
+        let mut texts = vec![(*tag).to_owned()];
+        texts.extend(signs.map(ToString::to_string));
+        texts.extend(names);
+        (texts, locale.whole_date_shows_time)
+    });
+
+    assert_eq!(known.collect::<Vec<_>>(), read_off.collect::<Vec<_>>());
 }
 
 /// TEXT(45000.123, code) in Excel 16.0.20625 with Windows in US English.
@@ -174,6 +186,7 @@ fn text_shows_the_names_of_the_language_its_code_names() {
 fn cells_show_the_shared_locale_cases() {
     let (fixture, _) = value(FIXTURE);
     let table = NumberLocales::default();
+
     let cases = field(&fixture, "cases");
     assert!(cases.len() > 1_000, "read {} cases", cases.len());
     let failures: Vec<String> = cases
@@ -186,7 +199,7 @@ fn cells_show_the_shared_locale_cases() {
                 text(&parts[2]),
                 text(&parts[3]),
             );
-            let actual = table.cell_text(value, Some(code), Some(tag));
+            let actual = table.get(tag).unwrap().cell_text(value, code);
             (actual != expected)
                 .then(|| format!("{tag} {value} {code:?} = {actual:?}, expected {expected:?}"))
         })
@@ -203,6 +216,7 @@ fn cells_show_the_shared_locale_cases() {
 fn formula_bar_shows_the_shared_locale_cases() {
     let (fixture, _) = value(FIXTURE);
     let table = NumberLocales::default();
+
     let failures: Vec<String> = field(&fixture, "formulaBar")
         .iter()
         .filter_map(|case| {
@@ -215,7 +229,9 @@ fn formula_bar_shows_the_shared_locale_cases() {
             );
             // `None`: the formula bar shows the number as stored.
             let actual = table
-                .formula_bar_text(value, code, Some(tag))
+                .get(tag)
+                .unwrap()
+                .formula_bar_text(value, code)
                 .unwrap_or_else(|| value.to_string());
             (actual != expected)
                 .then(|| format!("{tag} {value} {code:?} = {actual:?}, expected {expected:?}"))

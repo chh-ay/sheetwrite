@@ -13,7 +13,7 @@ use super::day_count::{days_360_worksheet, Basis, Date};
 use super::functions::{
     bool_arg, integer_arg, number_arg, require_arity, text_arg, FuncAccumulator,
 };
-use super::number_locale::{name_at, NumberLocale, Shown};
+use super::number_locale::{NumberLocale, Shown};
 use super::value::{number_from_text, number_from_value, read_date_time};
 use sheetwrite_base::calendar::{civil_from_days, days_from_civil, days_in_month, YearMonthDay};
 
@@ -285,15 +285,15 @@ fn date_name(byte: u8, run: usize, names: &NumberLocale, month: i64, days: u64) 
     // Serial 1 was a Sunday in Excel's count.
     let weekday = ((days + 6) % 7) as usize;
     match (byte, run) {
-        (b'm', 3) => name_at(&names.month_abbreviations, month_index),
+        (b'm', 3) => names.month_abbreviations.get(month_index),
         (b'm', 5) => {
-            let month_name = name_at(&names.month_names, month_index);
+            let month_name = names.month_names.get(month_index);
             let first_letter = month_name.chars().next().map_or(0, char::len_utf8);
             &month_name[..first_letter]
         }
-        (b'm', _) => name_at(&names.month_names, month_index),
-        (_, 3) => name_at(&names.day_abbreviations, weekday),
-        _ => name_at(&names.day_names, weekday),
+        (b'm', _) => names.month_names.get(month_index),
+        (_, 3) => names.day_abbreviations.get(weekday),
+        _ => names.day_names.get(weekday),
     }
 }
 

@@ -223,5 +223,17 @@ fn a_malformed_table_changes_nothing() {
     );
     assert!(!past_tags);
 
+    let unknown_language = session.set_formats(
+        sheet,
+        Vec::new(),
+        strings(&["it-IT"]),
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
+        vec![1],
+        false,
+    );
+    assert!(!unknown_language);
+
     assert_eq!(read_formats(&session, sheet, FindFormats::generation), kept);
 }
