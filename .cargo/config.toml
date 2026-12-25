@@ -1,8 +1,3 @@
-# Cargo settings for every crate; Cargo reads this file from any directory
-# below it.
-
-# `cargo update` and new dependencies resolve only to releases at least a week
-# old, so a compromised or broken release has time to be yanked before it can
-# reach a lockfile. Versions already in a Cargo.lock stay.
+# Time for a compromised release to be noticed and withdrawn.
 [registry]
 global-min-publish-age = "7 days"

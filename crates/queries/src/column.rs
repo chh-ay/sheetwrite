@@ -380,8 +380,7 @@ const fn type_rank(value: Value<'_>) -> u8 {
 
 /// Display is the shortest decimal text that reads back to the same f64, with
 /// no exponent. The engine and the M writer share this one out-of-line copy,
-/// so the float formatter is linked once. `#[inline(never)]` and the
-/// `--no-inline=*_family` wasm-opt flag in Cargo.toml keep it out of line.
+/// so the float formatter is linked once.
 #[inline(never)]
 pub(crate) fn number_text_family(out: &mut String, value: f64) {
     _ = write!(out, "{value}");

@@ -20,5 +20,8 @@ sheetwrite-xlsx = { path = "../xlsx" }
 # `FxHashMap` and `FxHashSet` wherever a hash map is justified.
 rustc-hash = "2.1.5"
 
+[dev-dependencies]
+sheetwrite-document = { path = "../document", features = ["confirmed-changes"] }
+
 [lints]
 workspace = true

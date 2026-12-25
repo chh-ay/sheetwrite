@@ -3,7 +3,6 @@ use std::io::{Read, Seek, Write};
 use rustc_hash::FxHashMap;
 use sheetwrite_base::CellPos;
 
-use crate::convert::usize_from_u64;
 use crate::error::{ChangeFault, Result};
 use crate::package::relationships::relationships_part_name;
 use crate::package::CONTENT_TYPES_ENTRY;
@@ -11,6 +10,7 @@ use crate::sheet::changed_cells::{change_cells, CellChange, ChangedSheet};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 use crate::zip::rewriter::PartChange;
+use sheetwrite_base::number_conversion::usize_from_u64;
 
 use super::{related_part, WorkbookReader};
 

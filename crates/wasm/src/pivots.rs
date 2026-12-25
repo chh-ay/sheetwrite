@@ -56,7 +56,9 @@ impl CellStore {
     /// `false`, changing nothing, for a malformed payload or a dead sheet.
     #[wasm_bindgen(js_name = setPivots)]
     pub fn set_pivots(&mut self, sheet: u32, numbers: &[f64], strings: Vec<String>) -> bool {
-        self.0.set_pivots(sheet, numbers, strings)
+        self.0
+            .store_for_old_calls()
+            .set_pivots(sheet, numbers, strings)
     }
 
     /// One record per pivot of `sheet`, in the order sent: `[error (0 ok,
