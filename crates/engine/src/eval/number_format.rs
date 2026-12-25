@@ -9,10 +9,13 @@ use crate::float_text::rounded_digits;
 use crate::types::FormulaError;
 
 mod accepted;
+pub(super) mod date_parts;
 mod render;
 mod section_choice;
 mod tokens;
 pub(super) use accepted::is_malformed;
+pub(crate) use date_parts::date_kind;
+pub(crate) use date_parts::DateKind;
 use render::render;
 use section_choice::{section_for, Choice};
 use tokens::parse_section;
@@ -432,9 +435,12 @@ fn sections(code: &str) -> ([&str; MAX_SECTIONS], usize) {
     (parts, count + 1)
 }
 
-/// `e` is the year.
+/// `e` is the year, `b` the Buddhist one and `g` the era.
 const fn is_date_letter(ch: char) -> bool {
-    matches!(ch.to_ascii_lowercase(), 'd' | 'm' | 'y' | 'h' | 's') || ch == 'e'
+    matches!(
+        ch,
+        'd' | 'D' | 'm' | 'M' | 'y' | 'Y' | 'h' | 'H' | 's' | 'S' | 'e' | 'b' | 'g' | 'G'
+    )
 }
 
 /// Writes the number in US English, as TEXT does; `None` when the code cannot be read. A percent

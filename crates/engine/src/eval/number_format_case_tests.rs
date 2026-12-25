@@ -1,7 +1,7 @@
 //! TEXT against the recorded number formats in
 //! `test/fixtures/number-format-cases.json`.
 
-use super::number_format::general_in_places;
+use super::number_format::{date_kind, general_in_places, DateKind};
 use super::value::format_basic_text;
 use crate::types::Value;
 
@@ -68,6 +68,48 @@ fn text_matches_the_shared_cases() {
         rows.len(),
         failures.join("\n")
     );
+}
+
+#[test]
+fn a_format_shows_a_date_a_time_or_neither() {
+    let dates = [
+        "yyyy-mm-dd",
+        "D.M.",
+        "mmm",
+        "h:mm d/m",
+        "h:mm mmm",
+        "[$-409]mmmm",
+        "[Red]mmm;@",
+        "aaa",
+        "bbbb",
+        "e",
+        "[<1]h:mm;d/m/yyyy",
+    ];
+    let times = [
+        "h:mm", "mm:ss.0", "[h]:mm", "[mm]", "AM/PM", "A/P", "[Red]s",
+    ];
+    let others = [
+        "General",
+        "0.00",
+        "#,##0 \"days\"",
+        "0\\d",
+        "_d0",
+        "@_d",
+        "[Red]0",
+        "\"y",
+        "[",
+        "0;0;0;\"on \"d",
+    ];
+
+    for (codes, kind) in [
+        (&dates[..], Some(DateKind::Date)),
+        (&times[..], Some(DateKind::Time)),
+        (&others[..], None),
+    ] {
+        for code in codes {
+            assert_eq!(date_kind(code), kind, "{code}");
+        }
+    }
 }
 
 /// The widths, in characters, from which a cell shows another text.

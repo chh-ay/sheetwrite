@@ -4,7 +4,7 @@ use std::fmt::Write;
 
 use crate::convert::{excel_integer, usize_from_u32};
 use crate::eval::excel_date_parts;
-use crate::eval::number_locale::{date_kind, DateKind};
+use crate::eval::number_format::{date_kind, DateKind};
 use crate::float_text::{shortest_digits, Digits, NumberText};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

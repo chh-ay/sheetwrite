@@ -8,7 +8,7 @@ use std::borrow::Cow;
 
 use rustc_hash::FxHashMap;
 
-use super::number_format::{cell_number_text, general_in_places, significant};
+use super::number_format::{cell_number_text, date_kind, general_in_places, significant, DateKind};
 use super::text_entry::{Conventions, DateOrder};
 
 const MONTHS: usize = 12;
@@ -369,43 +369,6 @@ fn locale_id(section: &str) -> Option<u32> {
     let rest = &section[start + 2..];
     let (_, id) = rest[..rest.find(']')?].rsplit_once('-')?;
     u32::from_str_radix(id, 16).ok()
-}
-
-#[derive(Clone, Copy, PartialEq)]
-pub(crate) enum DateKind {
-    Date,
-    Time,
-}
-
-pub(crate) fn date_kind(code: &str) -> Option<DateKind> {
-    let mut visible = String::with_capacity(code.len());
-    let mut elapsed = false;
-    let mut chars = code.chars();
-    while let Some(ch) = chars.next() {
-        match ch {
-            '"' => {
-                chars.by_ref().find(|&next| next == '"');
-            }
-            '[' => {
-                let inside: String = chars.by_ref().take_while(|&next| next != ']').collect();
-                elapsed |= !inside.is_empty()
-                    && inside
-                        .chars()
-                        .all(|next| matches!(next.to_ascii_lowercase(), 'h' | 'm' | 's'));
-            }
-            '\\' => {
-                chars.next();
-            }
-            _ => visible.push(ch.to_ascii_lowercase()),
-        }
-    }
-    if visible.contains(['#', '0', '?']) {
-        return None;
-    }
-    if visible.contains(['d', 'y']) {
-        return Some(DateKind::Date);
-    }
-    (visible.contains(['h', 's']) || elapsed).then_some(DateKind::Time)
 }
 
 /// Locales by their BCP 47 tag: Excel's, and those passed to it.

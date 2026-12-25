@@ -1,7 +1,7 @@
 //! A section of a number format as tokens.
 
+use super::date_parts::{elapsed_unit, meridiem_len};
 use super::is_date_letter;
-use crate::eval::date::{is_elapsed_unit, meridiem_len};
 
 /// Literal text borrows from the format code.
 #[cfg_attr(
@@ -136,7 +136,7 @@ pub(super) fn parse_section(code: &str) -> Option<Section<'_>> {
             '[' => {
                 let rest = &code[index + 1..];
                 let inside = rest.split_once(']').map_or(rest, |(inside, _)| inside);
-                if is_elapsed_unit(inside) {
+                if elapsed_unit(inside.as_bytes()).is_some() {
                     return None;
                 }
 
@@ -158,9 +158,8 @@ pub(super) fn parse_section(code: &str) -> Option<Section<'_>> {
                 chars.nth(GENERAL.len() - 2);
                 Token::General
             }
-            'G' | 'g' => return None,
             'A' | 'a' if starts_date_word(&code.as_bytes()[index..]) => return None,
-            _ if is_date_letter(ch) || ch == 'b' => return None,
+            _ if is_date_letter(ch) => return None,
             _ => Token::Literal(char_at(code, index, ch)),
         };
         if section.tokens.is_empty() {

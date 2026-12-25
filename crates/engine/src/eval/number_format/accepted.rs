@@ -1,6 +1,6 @@
 //! Which number format codes TEXT takes.
 
-use super::super::date::{is_elapsed_unit, meridiem_len};
+use super::date_parts::{elapsed_unit, meridiem_len};
 use super::tokens::{starts_with_general, GENERAL};
 use super::{is_date_letter, MAX_SECTIONS};
 
@@ -123,7 +123,7 @@ impl SectionParts {
     /// hour, and a condition from the third section on.
     fn accept_bracket(&mut self, inside: &str, number: usize) -> bool {
         const LAST_WITH_CONDITION: usize = 2;
-        if !is_elapsed_unit(inside) {
+        if elapsed_unit(inside.as_bytes()).is_none() {
             let is_condition = inside.starts_with(['<', '>', '=']);
             return is_known_bracket(inside) && (number <= LAST_WITH_CONDITION || !is_condition);
         }
@@ -164,21 +164,15 @@ impl SectionParts {
 
 /// Whether a decimal point after `previous` still belongs to a date or time.
 const fn continues_date(previous: char) -> bool {
-    is_date_letter(previous)
-        || matches!(
-            previous.to_ascii_lowercase(),
-            'a' | 'b' | 'e' | 'g' | ':' | ']'
-        )
+    is_date_letter(previous) || matches!(previous, 'a' | 'A' | ':' | ']')
 }
 
 const fn is_place(ch: char) -> bool {
     matches!(ch, '0' | '#' | '?')
 }
 
-const fn is_date_code(ch: char) -> bool {
-    is_date_letter(ch)
-        || matches!(ch, 'b' | 'e' | 'G' | 'g')
-        || (!ch.is_ascii() && (ch.is_lowercase() || ch.is_uppercase()))
+const fn is_foreign_letter(ch: char) -> bool {
+    !ch.is_ascii() && (ch.is_lowercase() || ch.is_uppercase())
 }
 
 /// True of codes TEXT refuses, such as `0 kg` without quotes.
@@ -252,7 +246,7 @@ pub(in crate::eval) fn is_malformed(code: &str) -> bool {
             }
             'N' | 'n' | 'E' | 'B' => return true,
             _ => {
-                parts.date |= is_date_code(ch);
+                parts.date |= is_date_letter(ch) || is_foreign_letter(ch);
                 parts.hour |= matches!(ch, 'h' | 'H');
             }
         }
