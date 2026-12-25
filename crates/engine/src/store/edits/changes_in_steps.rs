@@ -12,12 +12,25 @@ use super::carried_along::CarriedAlong;
 use super::made_changes::MadeChanges;
 use super::room::UnsavedLimit;
 use super::structural_changes::{is_structural, make_next, moves_cells};
-use crate::eval::date::SharedTime;
-use crate::eval::RandomSource;
+use crate::eval::{RandomSource, SpillHolderChange};
 use crate::formula_slots::{ChangedFormulas, FormulaId};
 use crate::graph::{DirtyRect, DirtyState};
 use crate::store::CellStore;
 use crate::types::AbsCellKey;
+
+/// Whether the whole is a new edit of this person, whoever made its single changes: an
+/// arrival puts this person's waiting edits on again, and they have their marks already.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WholeEdit {
+    /// When two spills want one cell, the one that held it before keeps it, and the edit
+    /// gets the mark that tells the others.
+    New,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "`Workbook::undo` will use it, the next step")
+    )]
+    MadeBefore,
+}
 
 /// Makes one edit out of several lists of changes: one revision, one undo, one
 /// report. Dropping it takes everything back, so an error between two steps leaves no
@@ -25,6 +38,7 @@ use crate::types::AbsCellKey;
 #[must_use = "dropping it takes the changes back"]
 pub(crate) struct ChangesInSteps<'s> {
     store: &'s mut CellStore,
+    whole: WholeEdit,
     revision: u64,
     /// The first step first.
     undo_of_steps: Vec<UndoOfStep>,
@@ -48,15 +62,14 @@ struct BeforeSteps {
     circular: Vec<AbsCellKey>,
     spill_loops: Vec<Vec<AbsCellKey>>,
     circular_revision: u32,
-    time: SharedTime,
     random_state: u64,
-    spill_holder_changes: Vec<u32>,
+    spill_holder_changes: Vec<SpillHolderChange>,
     moved_merges: Vec<(SheetId, DirtyRect)>,
 }
 
 impl CellStore {
     /// Begins an edit whose parts are made with [`ChangesInSteps::make`].
-    pub(crate) fn changes_in_steps(&mut self) -> ChangesInSteps<'_> {
+    pub(crate) fn changes_in_steps(&mut self, whole: WholeEdit) -> ChangesInSteps<'_> {
         let before = BeforeSteps::of(self);
         self.keep_unsaved_cells();
         for sheet in &mut self.sheets {
@@ -71,6 +84,7 @@ impl CellStore {
         let revision = self.begin_history_step();
         ChangesInSteps {
             store: self,
+            whole,
             revision,
             undo_of_steps: Vec::new(),
             before: Some(before),
@@ -82,6 +96,7 @@ impl std::fmt::Debug for ChangesInSteps<'_> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("ChangesInSteps")
+            .field("whole", &self.whole)
             .field("revision", &self.revision)
             .field("step_count", &self.undo_of_steps.len())
             .finish_non_exhaustive()
@@ -231,7 +246,12 @@ impl ChangesInSteps<'_> {
     /// The store with the results of the steps so far. For questions that try a value
     /// in a cell and put the old one back.
     pub(crate) fn calculated_store(&mut self) -> &mut CellStore {
-        self.store.recompute_changed();
+        match self.whole {
+            WholeEdit::New => self
+                .store
+                .keeping_spill_holders(CellStore::recompute_changed),
+            WholeEdit::MadeBefore => self.store.recompute_changed(),
+        }
         self.store
     }
 
@@ -249,6 +269,17 @@ impl ChangesInSteps<'_> {
         keys
     }
 
+    fn add_marks(&mut self) -> Result<Option<Change>, ChangeRefusal> {
+        if self.whole != WholeEdit::New || !self.store.knows_all_spills() {
+            return Ok(None);
+        }
+
+        let marks = self.calculated_store().marks_of_own_edit()?;
+        let added = marks.map(|changes| Change::Document(changes.into()));
+        self.all_or_none(|steps| steps.make_parts(added.as_slice(), MadeBy::ThisPerson))?;
+        Ok(added)
+    }
+
     /// Whether the edit could be finished as it is now.
     ///
     /// # Errors
@@ -264,9 +295,11 @@ impl ChangesInSteps<'_> {
     ///
     /// # Errors
     ///
-    /// Those of [`Self::check_limits`]. The steps are taken back then.
+    /// Those of [`Self::check_limits`], or when the document refuses a mark. The steps
+    /// are taken back then.
     pub(crate) fn finish(mut self) -> Result<MadeChanges, ChangeRefusal> {
         self.check_limits()?;
+        let added = self.add_marks()?;
         self.before = None;
         self.store.stop_noting();
         self.store.commit_sources();
@@ -280,6 +313,7 @@ impl ChangesInSteps<'_> {
                     .flat_map(|step| step.changes)
                     .collect(),
             ),
+            added,
             revision: self.revision,
         })
     }
@@ -334,7 +368,6 @@ impl BeforeSteps {
                 .map(|ids| places(ids))
                 .collect(),
             circular_revision: store.circular.revision(),
-            time: store.time.clone(),
             random_state: store.random.state(),
             spill_holder_changes: store.spill_holder_changes.clone(),
             moved_merges: store.objects.moved_merges.clone(),
@@ -356,7 +389,6 @@ impl BeforeSteps {
             .circular
             .restore(ids, spill_loops.collect(), self.circular_revision);
 
-        store.time = self.time;
         store.random = RandomSource::from_state(self.random_state);
         store.objects.moved_merges = self.moved_merges;
         store.spill_holder_changes = self.spill_holder_changes;
