@@ -1,6 +1,14 @@
-//! Maps the bindings after the typed source to plan steps. The engine runs each step on a table
-//! without rows, so an imported plan is one it accepts. The columns of a plan step never depend
-//! on the rows.
+//! Maps the bindings after the typed source to steps. Each step runs once on a table without
+//! rows, so an imported query is one that can run. The columns of a step never depend on the
+//! rows.
+
+use sheetwrite_document::{
+    CellText, Chosen, ColumnId, ColumnName, FiniteNumber, NewQueryColumn, ObjectId, QueryAggregate,
+    QueryAggregates, QueryColumnIds, QueryColumnType, QueryComparison, QueryCondition,
+    QueryConditions, QueryGrouping, QueryJoin, QueryJoinKey, QueryJoinKeys, QueryJoinKind,
+    QueryOperator, QueryRename, QueryRenames, QueryStep, QuerySummary, QueryTextSearch,
+    QueryTypeChange, QueryUnpivot, ScalarValue,
+};
 
 use sheetwrite_base::number_conversion::usize_from_u32;
 
@@ -13,30 +21,27 @@ use super::{
 };
 use crate::column::{Batch, Column};
 use crate::execute::apply_step;
-use crate::name_key::NameIndex;
-use crate::plan::{
-    Aggregate, AggregateOp, ColumnType, CompareOp, ErrorPolicy, JoinKind, Limits, Literal,
-    OutputColumn, Plan, Predicate, Step,
-};
+use crate::limits::Limits;
+use crate::name_index::NameIndex;
 use crate::power_query::syntax::{Expr, Junction, Kind};
 use crate::power_query::{join_form, JoinForm, LEFT_ROW, MATCHES, RIGHT_ROW};
 
-const JOIN_KINDS: [JoinKind; 8] = [
-    JoinKind::Inner,
-    JoinKind::Left,
-    JoinKind::Right,
-    JoinKind::Full,
-    JoinKind::LeftSemi,
-    JoinKind::RightSemi,
-    JoinKind::LeftAnti,
-    JoinKind::RightAnti,
+const JOIN_KINDS: [QueryJoinKind; 8] = [
+    QueryJoinKind::Inner,
+    QueryJoinKind::Left,
+    QueryJoinKind::Right,
+    QueryJoinKind::Full,
+    QueryJoinKind::LeftSemi,
+    QueryJoinKind::RightSemi,
+    QueryJoinKind::LeftAnti,
+    QueryJoinKind::RightAnti,
 ];
 
 struct Joined<'a> {
     left_names: Vec<&'a str>,
     input: &'a str,
     right_names: Vec<&'a str>,
-    join: JoinKind,
+    join: QueryJoinKind,
 }
 
 impl<'a> Joined<'a> {
@@ -108,24 +113,29 @@ impl<'a> Joined<'a> {
     }
 }
 
-fn join_of(form: JoinForm<'_>) -> Option<JoinKind> {
+fn join_of(form: JoinForm<'_>) -> Option<QueryJoinKind> {
     JOIN_KINDS.into_iter().find(|join| join_form(*join) == form)
 }
 
 struct LabelledAggregate {
-    aggregate: Aggregate,
-    label: Option<ColumnType>,
+    aggregate: QueryAggregate,
+    label: Option<QueryColumnType>,
+}
+
+/// The lists of a step hold no more than a table has columns.
+fn within_limit<T>(list: Option<T>, function: &str) -> Outcome<T> {
+    list.map_or_else(|| refuse("limit", function), Ok)
 }
 
 pub(super) struct Builder<'a> {
     /// The query's own bindings, which hide other queries of the same name.
     pub locals: Vec<&'a str>,
-    pub inputs: &'a [(String, Batch)],
+    pub inputs: &'a [(ObjectId, Batch)],
     pub limits: Limits,
     pub budget: &'a ColumnBudget,
     pub ids: ColumnIds,
     pub table: Batch,
-    pub steps: Plan,
+    pub steps: Vec<QueryStep>,
     pub losses: Vec<(usize, &'static str)>,
 }
 
@@ -150,12 +160,12 @@ impl Builder<'_> {
         }
         match (function, rest) {
             ("Table.SelectRows", [each, ..]) => {
-                let predicate = self.condition(each)?;
-                self.push(Step::Filter { predicate }, function)
+                let condition = self.condition(each)?;
+                self.push(QueryStep::Filter(condition), function)
             }
             ("Table.SelectColumns", [list, ..]) => {
                 let columns = self.columns(name_or_names(list), function)?;
-                self.push(Step::Select { columns }, function)
+                self.push(QueryStep::Select(columns), function)
             }
             ("Table.RemoveColumns", [list, ..]) => {
                 let listed = name_or_names(list);
@@ -164,7 +174,7 @@ impl Builder<'_> {
                     return refuse("argument", function);
                 }
                 let columns = self.other_columns(listed, function)?;
-                self.push(Step::Select { columns }, function)
+                self.push(QueryStep::Select(columns), function)
             }
             ("Table.RenameColumns", [renames, ..]) => self.rename(renames, function),
             ("Table.TransformColumnTypes", arguments) => {
@@ -189,7 +199,7 @@ impl Builder<'_> {
         }
     }
 
-    fn push(&mut self, step: Step, function: &str) -> Outcome<()> {
+    fn push(&mut self, step: QueryStep, function: &str) -> Outcome<()> {
         if self.steps.len() >= self.limits.max_steps {
             return refuse("limit", function);
         }
@@ -214,31 +224,27 @@ impl Builder<'_> {
         find_column(&self.table, name)
     }
 
-    fn column_id(&self, name: &str) -> Outcome<String> {
-        self.column(name).map(|column| column.id().to_owned())
+    fn column_id(&self, name: &str) -> Outcome<ColumnId> {
+        self.column(name).map(|column| column.id().clone())
     }
 
-    fn columns(&self, listed: Option<Vec<&str>>, function: &str) -> Outcome<Vec<String>> {
+    fn columns(&self, listed: Option<Vec<&str>>, function: &str) -> Outcome<QueryColumnIds> {
         let Some(list) = listed else {
             return refuse("step", function);
         };
 
-        list.into_iter().map(|name| self.column_id(name)).collect()
+        let ids = list.into_iter().map(|name| self.column_id(name));
+        within_limit(QueryColumnIds::new(ids.collect::<Outcome<_>>()?), function)
     }
 
-    fn other_columns(&self, listed: Option<Vec<&str>>, function: &str) -> Outcome<Vec<String>> {
+    fn other_columns(&self, listed: Option<Vec<&str>>, function: &str) -> Outcome<QueryColumnIds> {
         let excluded = self.columns(listed, function)?;
-        let excluded_ids: Vec<&str> = excluded.iter().map(String::as_str).collect();
+        let excluded_ids: Vec<&str> = excluded.as_slice().iter().map(ColumnId::as_str).collect();
         let index = NameIndex::new(&excluded_ids);
+        let ids = self.table.columns().iter().map(Column::id);
+        let others = ids.filter(|id| !index.contains(id.as_str())).cloned();
 
-        Ok(self
-            .table
-            .columns()
-            .iter()
-            .map(Column::id)
-            .filter(|id| !index.contains(id))
-            .map(str::to_owned)
-            .collect())
+        within_limit(QueryColumnIds::new(others.collect()), function)
     }
 
     /// All renames read the names from before the step, so two columns can swap names.
@@ -246,15 +252,19 @@ impl Builder<'_> {
         let Some(renamed) = column_pairs(renames) else {
             return refuse("step", function);
         };
-        let mut columns = Vec::with_capacity(renamed.len());
+        let mut renames_by_id = Vec::with_capacity(renamed.len());
         for (old, new) in renamed {
             let Some(name) = text(new) else {
                 return refuse("step", function);
             };
-            columns.push((self.column_id(old)?, name.to_owned()));
+            renames_by_id.push(QueryRename {
+                column_id: self.column_id(old)?,
+                name: within_limit(ColumnName::new(name), function)?,
+            });
         }
 
-        self.push(Step::Rename { columns }, function)
+        let step = QueryStep::Rename(within_limit(QueryRenames::new(renames_by_id), function)?);
+        self.push(step, function)
     }
 
     fn change_types(
@@ -264,15 +274,11 @@ impl Builder<'_> {
     ) -> Outcome<()> {
         let null_columns = NameIndex::new(null_on_error);
         for (name, mapping) in conversions {
-            let step = Step::ChangeType {
-                column: self.column_id(name)?,
+            let step = QueryStep::ChangeType(QueryTypeChange {
+                column_id: self.column_id(name)?,
                 column_type: mapping.column_type,
-                on_error: if null_columns.contains(name) {
-                    ErrorPolicy::Null
-                } else {
-                    ErrorPolicy::Error
-                },
-            };
+                turns_errors_into_null: null_columns.contains(name),
+            });
             if !mapping.is_exact {
                 self.losses.push((self.steps.len(), NUMBER_TYPE_LOSS));
             }
@@ -282,7 +288,7 @@ impl Builder<'_> {
         Ok(())
     }
 
-    /// The plan can only turn errors of the converted columns to null.
+    /// A step can only turn errors of the converted columns to null.
     fn replaced_errors(&mut self, input: &Expr, rest: &[Expr], previous: &str) -> Outcome<()> {
         const FUNCTION: &str = "Table.ReplaceErrorValues";
 
@@ -324,24 +330,25 @@ impl Builder<'_> {
         if self.locals.contains(input) || left_names.len() != right_names.len() {
             return refuse("step", function);
         }
-        let Some((_, right)) = self.inputs.iter().find(|entry| entry.0 == *input) else {
+        let Some((query_id, right)) = self.inputs.iter().find(|entry| entry.0.as_str() == *input)
+        else {
             return refuse("dependency", input);
         };
 
         let mut keys = Vec::with_capacity(left_names.len());
         for (left_name, right_name) in left_names.iter().zip(right_names) {
             self.budget.spend(right.columns().len())?;
-            keys.push((
-                self.column_id(left_name)?,
-                find_column(right, right_name)?.id().to_owned(),
-            ));
+            keys.push(QueryJoinKey {
+                left_column_id: self.column_id(left_name)?,
+                right_column_id: find_column(right, right_name)?.id().clone(),
+            });
         }
 
-        let step = Step::Join {
-            input: (*input).to_owned(),
-            keys,
-            join: *join,
-        };
+        let step = QueryStep::Join(QueryJoin {
+            query_id: query_id.clone(),
+            kind: *join,
+            keys: within_limit(QueryJoinKeys::new(keys), function)?,
+        });
         self.push(step, function)
     }
 
@@ -419,7 +426,7 @@ impl Builder<'_> {
         let (Some(key_names), Kind::List(items)) = (name_or_names(keys), aggregates.read()) else {
             return refuse("step", FUNCTION);
         };
-        let key_ids = self.columns(Some(key_names.clone()), FUNCTION)?;
+        let key_column_ids = self.columns(Some(key_names.clone()), FUNCTION)?;
         let mut folds = Vec::with_capacity(items.len());
         let mut labels = Vec::with_capacity(items.len());
         for item in items {
@@ -428,19 +435,17 @@ impl Builder<'_> {
             labels.push(entry.label);
         }
 
-        self.push(
-            Step::Group {
-                keys: key_ids,
-                aggregates: folds,
-            },
-            FUNCTION,
-        )?;
+        let step = QueryStep::Group(QueryGrouping {
+            key_column_ids,
+            aggregates: within_limit(QueryAggregates::new(folds), FUNCTION)?,
+        });
+        self.push(step, FUNCTION)?;
 
         // M only labels an aggregate with its type, it converts nothing. A label other than the
         // type the engine gives cannot be kept.
         let results = self.table.columns().iter().skip(key_names.len());
         if results.zip(&labels).all(|(column, label)| {
-            label.is_none_or(|kind| kind == column.column_type() || kind == ColumnType::Mixed)
+            label.is_none_or(|kind| kind == column.column_type() || kind == QueryColumnType::Mixed)
         }) {
             Ok(key_names)
         } else {
@@ -463,66 +468,65 @@ impl Builder<'_> {
         let Some((fold, [argument, ..])) = body.call() else {
             return refuse("aggregate", body.function_name());
         };
-        let op = match fold {
-            "Table.RowCount" => AggregateOp::CountRows,
-            "List.NonNullCount" => AggregateOp::Count,
-            "List.Sum" => AggregateOp::Sum,
-            "List.Average" => AggregateOp::Average,
-            "List.Min" => AggregateOp::Min,
-            "List.Max" => AggregateOp::Max,
-            _ => return refuse("aggregate", fold),
-        };
-        let column = match (op, argument.read()) {
-            (AggregateOp::CountRows, Kind::Identifier(rows)) if rows == "_" => None,
-            (
-                AggregateOp::Count
-                | AggregateOp::Sum
-                | AggregateOp::Average
-                | AggregateOp::Min
-                | AggregateOp::Max,
-                Kind::Field(None, field),
-            ) => Some(self.column_id(field)?),
+        let summary = match (fold, argument.read()) {
+            ("Table.RowCount", Kind::Identifier(rows)) if rows == "_" => {
+                QuerySummary::RowCount(Chosen)
+            }
+            (_, Kind::Field(None, field)) => {
+                let summary_of = match fold {
+                    "List.NonNullCount" => QuerySummary::ValueCount,
+                    "List.Sum" => QuerySummary::Sum,
+                    "List.Average" => QuerySummary::Average,
+                    "List.Min" => QuerySummary::Min,
+                    "List.Max" => QuerySummary::Max,
+                    _ => return refuse("aggregate", fold),
+                };
+                summary_of(self.column_id(field)?)
+            }
             _ => return refuse("aggregate", fold),
         };
         let declared_type = declared.first().map(type_mapping).transpose()?;
+        let (id, header) = self.ids.column(name)?;
 
         Ok(LabelledAggregate {
-            aggregate: Aggregate {
-                id: self.ids.fresh(name),
-                name: name.to_owned(),
-                op,
-                column,
+            aggregate: QueryAggregate {
+                id,
+                name: header,
+                summary,
             },
             label: declared_type.map(|mapping| mapping.column_type),
         })
     }
 
-    fn unpivot(&mut self, columns: Vec<String>, made: [&Expr; 2], function: &str) -> Outcome<()> {
+    fn unpivot(
+        &mut self,
+        column_ids: QueryColumnIds,
+        made: [&Expr; 2],
+        function: &str,
+    ) -> Outcome<()> {
         let [Some(attribute), Some(value)] = made.map(text) else {
             return refuse("step", function);
         };
-        let step = Step::Unpivot {
-            columns,
-            attribute: self.output(attribute),
-            value: self.output(value),
-        };
+        let step = QueryStep::Unpivot(QueryUnpivot {
+            column_ids,
+            name_column: self.new_column(attribute)?,
+            value_column: self.new_column(value)?,
+        });
         self.push(step, function)
     }
 
-    fn output(&mut self, name: &str) -> OutputColumn {
-        OutputColumn {
-            id: self.ids.fresh(name),
-            name: name.to_owned(),
-        }
+    fn new_column(&mut self, name: &str) -> Outcome<NewQueryColumn> {
+        let (id, header) = self.ids.column(name)?;
+        Ok(NewQueryColumn { id, name: header })
     }
 
     /// Sheetwrite 0.8 exports `each (condition) = true`; only true selects a row either way.
-    fn condition(&self, each: &Expr) -> Outcome<Predicate> {
+    fn condition(&self, each: &Expr) -> Outcome<QueryCondition> {
         let Kind::Each(body) = each.read() else {
             return refuse("expression", "Table.SelectRows");
         };
 
-        if let Kind::Compare(CompareOp::Eq, inner, value) = body.read() {
+        if let Kind::Compare(QueryOperator::Equal, inner, value) = body.read() {
             let is_wrapped = matches!(value.read(), Kind::Logical(true))
                 && !matches!(inner.read(), Kind::Field(None, _));
             if is_wrapped {
@@ -533,23 +537,15 @@ impl Builder<'_> {
         self.predicate(body)
     }
 
-    fn predicate(&self, expression: &Expr) -> Outcome<Predicate> {
+    fn predicate(&self, expression: &Expr) -> Outcome<QueryCondition> {
         Ok(match expression.read() {
             Kind::Junction(junction, operands) => return self.junction(*junction, operands),
-            Kind::Not(inner) => Predicate::Not {
-                predicate: Box::new(self.predicate(inner)?),
-            },
+            Kind::Not(inner) => QueryCondition::Not(Box::new(self.predicate(inner)?)),
             Kind::Compare(op, left, right) => return self.comparison(*op, left, right),
-            Kind::Field(None, name) => Predicate::IsTrue {
-                column: self.column_id(name)?,
-            },
+            Kind::Field(None, name) => QueryCondition::IsTrue(self.column_id(name)?),
             Kind::Call(..) => return self.text_contains(expression),
-            Kind::Logical(true) => Predicate::And {
-                predicates: Vec::new(),
-            },
-            Kind::Logical(false) => Predicate::Or {
-                predicates: Vec::new(),
-            },
+            Kind::Logical(true) => return joined_by(Junction::And, Vec::new()),
+            Kind::Logical(false) => return joined_by(Junction::Or, Vec::new()),
             Kind::Null
             | Kind::Number(_)
             | Kind::Text(_)
@@ -567,27 +563,24 @@ impl Builder<'_> {
         })
     }
 
-    fn junction(&self, junction: Junction, operands: &[Expr]) -> Outcome<Predicate> {
-        let mut predicates = Vec::with_capacity(operands.len());
+    fn junction(&self, junction: Junction, operands: &[Expr]) -> Outcome<QueryCondition> {
+        let mut conditions = Vec::with_capacity(operands.len());
         for operand in operands {
             match (junction, self.predicate(operand)?) {
-                (Junction::And, Predicate::And { predicates: inner })
-                | (Junction::Or, Predicate::Or { predicates: inner })
-                    if !inner.is_empty() =>
+                (Junction::And, QueryCondition::And(inner))
+                | (Junction::Or, QueryCondition::Or(inner))
+                    if !inner.as_slice().is_empty() =>
                 {
-                    predicates.extend(inner);
+                    conditions.extend_from_slice(inner.as_slice());
                 }
-                (_, other) => predicates.push(other),
+                (_, other) => conditions.push(other),
             }
         }
 
-        Ok(match junction {
-            Junction::And => Predicate::And { predicates },
-            Junction::Or => Predicate::Or { predicates },
-        })
+        joined_by(junction, conditions)
     }
 
-    fn text_contains(&self, expression: &Expr) -> Outcome<Predicate> {
+    fn text_contains(&self, expression: &Expr) -> Outcome<QueryCondition> {
         const FUNCTION: &str = "Text.Contains";
 
         let Some([target, needle, ..]) = expression.call_of(FUNCTION) else {
@@ -597,13 +590,18 @@ impl Builder<'_> {
             return refuse("expression", FUNCTION);
         };
 
-        Ok(Predicate::Contains {
-            column: self.column_id(name)?,
+        Ok(QueryCondition::Contains(QueryTextSearch {
+            column_id: self.column_id(name)?,
             text: part.to_owned(),
-        })
+        }))
     }
 
-    fn comparison(&self, written: CompareOp, left: &Expr, right: &Expr) -> Outcome<Predicate> {
+    fn comparison(
+        &self,
+        written: QueryOperator,
+        left: &Expr,
+        right: &Expr,
+    ) -> Outcome<QueryCondition> {
         let (name, operand, op) = match (left.read(), right.read()) {
             (Kind::Field(None, name), _) => (name, right, written),
             (_, Kind::Field(None, name)) => (name, left, mirrored(written)),
@@ -612,20 +610,30 @@ impl Builder<'_> {
         let Some(value) = literal(operand) else {
             return refuse("expression", "comparison value");
         };
-        let column = self.column_id(name)?;
+        let column_id = self.column_id(name)?;
 
         Ok(match (op, value) {
-            (CompareOp::Eq, Literal::Null) => Predicate::IsNull { column },
-            (CompareOp::Neq, Literal::Null) => Predicate::Not {
-                predicate: Box::new(Predicate::IsNull { column }),
-            },
-            (_, other) => Predicate::Compare {
-                column,
-                op,
+            (QueryOperator::Equal, ScalarValue::Null) => QueryCondition::IsNull(column_id),
+            (QueryOperator::NotEqual, ScalarValue::Null) => {
+                QueryCondition::Not(Box::new(QueryCondition::IsNull(column_id)))
+            }
+            (operator, other) => QueryCondition::Compare(QueryComparison {
+                column_id,
+                operator,
                 value: other,
-            },
+            }),
         })
     }
+}
+
+/// Without conditions, `And` is true and `Or` is false.
+fn joined_by(junction: Junction, conditions: Vec<QueryCondition>) -> Outcome<QueryCondition> {
+    let list = within_limit(QueryConditions::new(conditions), "Table.SelectRows")?;
+
+    Ok(match junction {
+        Junction::And => QueryCondition::And(list),
+        Junction::Or => QueryCondition::Or(list),
+    })
 }
 
 fn find_column<'a>(table: &'a Batch, name: &str) -> Outcome<&'a Column> {
@@ -662,28 +670,28 @@ fn is_repeated(names: &[&str]) -> bool {
     NameIndex::new(names).has_repeated()
 }
 
-const fn mirrored(op: CompareOp) -> CompareOp {
+const fn mirrored(op: QueryOperator) -> QueryOperator {
     match op {
-        CompareOp::Lt => CompareOp::Gt,
-        CompareOp::Lte => CompareOp::Gte,
-        CompareOp::Gt => CompareOp::Lt,
-        CompareOp::Gte => CompareOp::Lte,
-        CompareOp::Eq | CompareOp::Neq => op,
+        QueryOperator::Less => QueryOperator::Greater,
+        QueryOperator::LessOrEqual => QueryOperator::GreaterOrEqual,
+        QueryOperator::Greater => QueryOperator::Less,
+        QueryOperator::GreaterOrEqual => QueryOperator::LessOrEqual,
+        QueryOperator::Equal | QueryOperator::NotEqual => op,
     }
 }
 
-fn literal(expression: &Expr) -> Option<Literal> {
+fn literal(expression: &Expr) -> Option<ScalarValue> {
     Some(match expression.read() {
-        Kind::Null => Literal::Null,
-        Kind::Logical(value) => Literal::Logical(*value),
-        Kind::Number(value) => Literal::Number(*value),
+        Kind::Null => ScalarValue::Null,
+        Kind::Logical(value) => ScalarValue::Logical(*value),
+        Kind::Number(value) => ScalarValue::Number(FiniteNumber::new(*value)?),
         Kind::Negate(inner) => {
             let Kind::Number(value) = inner.read() else {
                 return None;
             };
-            Literal::Number(-value)
+            ScalarValue::Number(FiniteNumber::new(-value)?)
         }
-        Kind::Text(value) => Literal::Text(value.clone()),
+        Kind::Text(value) => ScalarValue::Text(CellText::new(value)?),
         Kind::Identifier(_)
         | Kind::List(_)
         | Kind::Record(_)
