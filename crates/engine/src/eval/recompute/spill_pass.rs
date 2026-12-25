@@ -40,9 +40,6 @@ pub(crate) struct SpillPass {
     /// each time it runs in a pass, or a size drawn anew would never settle.
     seeds: FormulaMap<u64>,
 
-    /// Formulas that get their result while a loop that reads them is open. Should one
-    /// lead back into it, it isn't waited for again.
-    pub(super) finishing: FormulaBits,
     /// Spills in a loop that started again from empty cells.
     pub(super) restarted: FormulaBits,
     /// All cells that a spill in a loop wanted.

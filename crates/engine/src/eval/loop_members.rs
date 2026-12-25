@@ -10,13 +10,6 @@ use super::EvalPass;
 use crate::formula_slots::{FormulaId, FormulaMap, FormulaResults, FormulaWork};
 use crate::store::CellStore;
 
-/// What following the reads of some formulas found.
-pub(super) struct FoundLoops {
-    pub(super) loops: Vec<Vec<FormulaId>>,
-    /// Every formula without a result that was met.
-    pub(super) met: Vec<FormulaId>,
-}
-
 impl CellStore {
     /// The loops that `roots` lead to by what they read, among the formulas of the
     /// pass without a result.
@@ -26,7 +19,7 @@ impl CellStore {
         start: LoopStart,
         affected: &FormulaWork,
         results: &mut FormulaResults,
-    ) -> FoundLoops {
+    ) -> Vec<Vec<FormulaId>> {
         let mut met: Vec<FormulaId> = Vec::new();
         let mut places = FormulaMap::default();
         let mut place_of = |id: FormulaId, met: &mut Vec<FormulaId>| {
@@ -52,11 +45,10 @@ impl CellStore {
             reads.push(places_read);
         }
 
-        let loops = circles(&reads)
+        circles(&reads)
             .into_iter()
             .map(|places| places.into_iter().map(|place| met[place]).collect())
-            .collect();
-        FoundLoops { loops, met }
+            .collect()
     }
 
     /// The formulas without a result that `id` reads. The run leaves nothing behind:

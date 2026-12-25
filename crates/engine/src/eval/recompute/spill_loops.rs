@@ -9,7 +9,6 @@
 use super::spill_order::cells_of;
 use crate::eval::unfinished::LoopStart;
 use crate::eval::*;
-use crate::formula_slots::FormulaBits;
 use crate::store::circular::SpillLoop;
 use crate::types::CellKey;
 
@@ -126,56 +125,25 @@ impl CellStore {
         } else {
             LoopStart::Empty
         };
-        for id in open.ids() {
-            if matches!(start, LoopStart::Shown) {
+        if matches!(start, LoopStart::Shown) {
+            for id in open.ids() {
                 self.shown_before(id, results);
             }
+        }
+
+        // They may rest on the loop.
+        for id in open.ids() {
             if results.has(id) {
                 self.take_back(id, affected, results);
             }
         }
 
+        let loops = self.loops_from(chain, start, affected, results);
+        let of_chain = |members: &&Vec<FormulaId>| members.iter().any(|id| chain.contains(id));
         let mut found = FormulaWork::default();
-        let mut tried = FormulaBits::default();
-        loop {
-            let search = self.loops_from(chain, start, affected, results);
-            let of_chain = |members: &&Vec<FormulaId>| members.iter().any(|id| chain.contains(id));
-            let members = search.loops.iter().filter(of_chain).flatten().copied();
-            found.clear();
-            found.extend(chain.iter().copied().chain(members));
-
-            // Their results can have a member read something else. One that turns out to
-            // lead back gets none, and counts as 0 like the members.
-            let finishing = &results.spill_pass().finishing;
-            let mut outside = search.met;
-            outside
-                .retain(|&id| !found.contains(id) && !finishing.contains(id) && tried.insert(id));
-            if outside.is_empty() {
-                break;
-            }
-            for id in outside {
-                if !results.has(id) {
-                    results.spill_pass().finishing.insert(id);
-                    self.finish_first(id, affected, results);
-                    results.spill_pass().finishing.remove(id);
-                }
-            }
-        }
+        found.extend(chain.iter().copied());
+        found.extend(loops.iter().filter(of_chain).flatten().copied());
         self.in_rows(&found)
-    }
-
-    /// Gives the formula `id` its result while a loop that it isn't in is open.
-    fn finish_first(
-        &mut self,
-        id: FormulaId,
-        affected: &mut FormulaWork,
-        results: &mut FormulaResults,
-    ) {
-        if self.pending_anchor(id, results).is_some() {
-            self.run_spill(id, affected, results);
-        } else {
-            self.evaluate_one(id, affected, results);
-        }
     }
 
     /// Ends the loop that `chain` closes through the cells of a spill.
