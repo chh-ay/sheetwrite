@@ -36,11 +36,11 @@ fn need_later_holders(data: &SheetData, blocked: SpillRange, needed: &mut Formul
     }
 }
 
-/// A mark that has to be set, or removed, so that everyone sees the same spills.
+/// What is missing so that everyone sees the same spills.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct SpillHolderChange {
-    pub(crate) cell: AbsCellKey,
-    pub(crate) holds: bool,
+pub(crate) enum SpillHolderChange {
+    Mark(AbsCellKey),
+    RemoveMark(AbsCellKey),
 }
 
 impl CellStore {
@@ -72,11 +72,13 @@ impl CellStore {
     /// its spills, four numbers each: sheet, row, column, and 1 to set it or 0.
     pub fn take_spill_holder_changes(&mut self) -> Option<Vec<u32>> {
         let changes = std::mem::take(&mut self.spill_holder_changes);
-        let numbers = changes
-            .iter()
-            .flat_map(|&SpillHolderChange { cell, holds }| {
-                [cell.sheet.raw(), cell.row, cell.column, u32::from(holds)]
-            });
+        let numbers = changes.iter().flat_map(|&change| {
+            let (cell, is_set) = match change {
+                SpillHolderChange::Mark(cell) => (cell, 1),
+                SpillHolderChange::RemoveMark(cell) => (cell, 0),
+            };
+            [cell.sheet.raw(), cell.row, cell.column, is_set]
+        });
         (!changes.is_empty()).then(|| numbers.collect())
     }
 
@@ -90,15 +92,23 @@ impl CellStore {
             }
         }
 
-        let mut changes = Vec::new();
-        for (ids, others, holds) in [(&needed, &marked, true), (&marked, &needed, false)] {
+        let only_in = |ids: &FormulaBits, others: &FormulaBits| -> Vec<AbsCellKey> {
             let missing = ids.ids().filter(|&id| !others.contains(id));
-            let cells = missing.filter_map(|id| self.formula_slots.location(id));
-            changes.extend(cells.map(|cell| SpillHolderChange { cell, holds }));
-        }
-        let left = without_formula.into_iter();
-        changes.extend(left.map(|cell| SpillHolderChange { cell, holds: false }));
-        changes
+            missing
+                .filter_map(|id| self.formula_slots.location(id))
+                .collect()
+        };
+        let unmarked = only_in(&needed, &marked).into_iter();
+        let not_needed = only_in(&marked, &needed).into_iter();
+
+        unmarked
+            .map(SpillHolderChange::Mark)
+            .chain(
+                not_needed
+                    .chain(without_formula)
+                    .map(SpillHolderChange::RemoveMark),
+            )
+            .collect()
     }
 
     /// Clears the spills that are in the way of the `range` that the formula of `key`

@@ -16,18 +16,22 @@ impl CellStore {
     /// The marks that a calculated own edit still has to add or remove.
     pub(super) fn marks_of_own_edit(&self) -> Option<ObjectChanges> {
         let mut list = Vec::new();
-        for SpillHolderChange { cell: key, holds } in self.missing_spill_holder_changes() {
+        for change in self.missing_spill_holder_changes() {
+            let (SpillHolderChange::Mark(key) | SpillHolderChange::RemoveMark(key)) = change;
             let sheet_id = self.tabs.id(key.sheet)?;
             let scope = ObjectScope::Sheet(sheet_id.clone());
             let cell = cell_at(key.row, key.column)?;
-            if holds {
-                let id = self.unused_mark_id(&scope, cell)?;
-                let object = DocumentObject::SpillHolder(SpillHolder { id, cell });
-                list.push(ObjectChange::Put { scope, object });
-            } else {
-                let here = self.objects_on(sheet_id, MARK, &[Area::new(cell, cell)]);
-                let keys = here.into_iter().map(|mark| ObjectKey::of(mark, &scope));
-                list.extend(keys.map(ObjectChange::Remove));
+            match change {
+                SpillHolderChange::Mark(_) => {
+                    let id = self.unused_mark_id(&scope, cell)?;
+                    let object = DocumentObject::SpillHolder(SpillHolder { id, cell });
+                    list.push(ObjectChange::Put { scope, object });
+                }
+                SpillHolderChange::RemoveMark(_) => {
+                    let here = self.objects_on(sheet_id, MARK, &[Area::new(cell, cell)]);
+                    let keys = here.into_iter().map(|mark| ObjectKey::of(mark, &scope));
+                    list.extend(keys.map(ObjectChange::Remove));
+                }
             }
         }
 
