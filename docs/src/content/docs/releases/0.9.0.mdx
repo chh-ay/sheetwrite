@@ -7,7 +7,8 @@ Sheetwrite 0.9.0 is one big switch. Its engine now holds the cells, the formats 
 workbook, and follows Excel's rules in many more places. Two things to know before you start:
 
 - **Apps write their code for 0.9.0 again.** Names, options and results have changed in many places.
-  The docs describe 0.9.0 only.
+  The docs describe 0.9.0 only. A grid now starts with `await createGrid(…)`, which loads the engine
+  by itself.
 - **0.9.0 opens nothing that 0.8 or older saved.** People
   [bring their work along as Excel files](#bring-workbooks-from-08).
 
@@ -15,7 +16,7 @@ workbook, and follows Excel's rules in many more places. Two things to know befo
 
 <Highlights pictures={[null, null, null, null, null]}>
 
-- **Excel's results.** Of 370,418 formulas that were recorded in Excel, 93.9% give Excel's result. In
+- **Excel's results.** Of 370,418 formulas that were recorded in Excel, 94.1% give Excel's result. In
   0.8.1 it was 80.1%. See [formulas](#formulas).
 - **Excel's cell formats.** A format has Excel's properties, and an Excel file keeps them when it is
   opened and saved.
@@ -34,7 +35,8 @@ workbook, and follows Excel's rules in many more places. Two things to know befo
 3. Open that file with 0.9.0.
 
 Values, formulas, formats, links, protected ranges and dashboards come along. The format of column
-headers doesn't, and a warning names those columns. The version history stays behind.
+headers doesn't, and a warning names those columns. The version history stays behind. Text without a
+format of its own stays in the middle of its cell, as 0.8 showed it.
 
 **Do this while 0.8 can still open the workbook.** It could save a workbook that it then refused to
 open, see [faults of 0.8.1](#faults-of-081-that-are-fixed). 0.9.0 can't open such a saved workbook
@@ -47,12 +49,12 @@ A workbook, an edit or a version from 0.8 is refused with a message that says wh
 **How close to Excel:** about 377,000 formulas were recorded in Excel, many of them chosen to find
 differences. Most of them ran in both versions:
 
-| 370,418 formulas, commit `bf4a5b561` | 0.8.1 | 0.9.0 |
+| 370,418 formulas, commit `5995e7f53` | 0.8.1 | 0.9.0 |
 | --- | ---: | ---: |
-| Excel's result | 80.1% | 93.9% |
-| Another value than Excel, without an error | 10.4% | 1.7% |
+| Excel's result | 80.1% | 94.1% |
+| Another value than Excel, without an error | 10.4% | 1.6% |
 
-91 of these formulas were right in 0.8.1 and are wrong now. In two large real workbooks with
+93 of these formulas were right in 0.8.1 and are wrong now. In two large real workbooks with
 1,132,291 formulas, 985 differ from the result that Excel saved (commit `317f60f57`).
 
 ### Results as in Excel
@@ -68,10 +70,12 @@ Each of these gave another result in 0.8.1. **They can change numbers in your wo
 | `=0^0` | `#NUM!` |
 | `=(-8)^(1/3)` | -2 |
 | `=AVERAGE(5,)` | 2.5, because an empty argument counts as 0 |
+| `=SUM(5,IF(1,"2",A1:A3))` | 7, because the text "2" counts as typed |
 | `=COUNTIF(A1:A3,10)` over 10, the text "10" and 5 | 2 |
 | `=SUM(SUMIFS(B1:B4,A1:A4,{4,6}))` | the rows with 4 and those with 6 |
 | `=MATCH(5,A1:A4,0)` over 1, `#N/A`, 5 and 7 | 3 |
 | `=XLOOKUP(6,A1:A3,B1:D3)` | the whole row |
+| `=CHOOSECOLS(A1:C3,{1,3})` | the first and the third column |
 | `=A50` on a sheet with 40 rows | 0 |
 | `=TEXT("7","00")` | 07 |
 | `=SORT({"zebra";"Ärger";"azur"})` | Ärger, azur, zebra |
@@ -117,6 +121,7 @@ does, **also in some cases where 0.8 showed a number:**
 - **Text stands at the bottom of its cell,** as in Excel. It was in the middle.
 - **The number format decides how an entry is read.** In the Text format, `007` stays text; elsewhere
   it is 7. `$4.50` gets a currency format, and `0x10` stays text.
+- **A text shows the text part of its number format:** `npm` in the format `@" x"` shows `npm x`.
 - **A theme colors everything in the grid,** also the cell editor, the date picker, the freeze bars
   and the charts.
 
@@ -133,7 +138,9 @@ does, **also in some cases where 0.8 showed a number:**
   was changed."
 - **Filters wait.** A row that you edit no longer disappears from a filtered sheet. **Data ›
   Reapply** filters again.
-- **Rows of a table and merged cells** follow Excel's rules when they are moved or deleted.
+- **Tables** follow Excel's rules when rows and columns are inserted, moved or deleted. Cells in a
+  table can't be merged. A file with such merged cells opens with the cells split, and a warning
+  names them.
 - **On a touch screen,** a tap anywhere on a row number or column letter selects it.
 - **Week numbers** can show in the date picker.
 - **A page scrolls on** when the pointer is over a chart that can't scroll any further.
@@ -167,7 +174,7 @@ does, **also in some cases where 0.8 showed a number:**
 
 ## Faults of 0.8.1 that are fixed
 
-Each of these was repeated with the published 0.8.1 and is gone in commit `bf4a5b561`.
+Each of these was repeated with the published 0.8.1 and is gone in commit `5995e7f53`.
 
 - **A saved workbook could not be opened again,** and saving gave no warning. 8,000,000 numbers were
   enough, or a table whose header row had been deleted.
@@ -183,7 +190,7 @@ Each of these was repeated with the published 0.8.1 and is gone in commit `bf4a5
 
 ## Known faults
 
-Both are in 0.8.1 and still in commit `bf4a5b561`.
+Both are in 0.8.1 and still in commit `5995e7f53`.
 
 - **Two people can keep different numbers in the same cell** after one of them was offline.
   `sync.recoverConflict()` can answer `recovered` although both changed that cell, and nothing shows
@@ -206,11 +213,8 @@ All numbers here are open until the final build of 0.9.0. Each one names what wa
 
 ### Slower or larger than 0.8.1
 
-- **The engine is 45% larger to download:** 638,182 bytes instead of 440,175. That is the first
-  engine file, compressed with Brotli, at commit `bf4a5b561`.
-- **Pages from the cache start later:** 811 ms instead of 734 until a plain sheet shows its values,
-  and 1,893 ms instead of 1,739 for formula results. Medians of 9 visits with a slowed-down
-  processor, at commit `317f60f57`.
+- **The engine is 50% larger to download:** 658,699 bytes instead of 440,175. That is the first
+  engine file, compressed with Brotli, at commit `5995e7f53`.
 - **Some calculations take longer.** One Linux computer, commit `317f60f57`, against 0.8.1:
 
 | Measured | Longer by |
@@ -226,8 +230,9 @@ All numbers here are open until the final build of 0.9.0. Each one names what wa
 | 10,000 formulas that use one name | 5% |
 | 10,000 lookups in 1,000 rows | 4% |
 
-- **Array formulas over 1 to 5 cells** take up to 36% longer, 0.1 to 0.3 millionths of a second each.
-  That compares commit `8b90c9b5f` with the older commit `4ba0d1b42`, not with 0.8.1.
+- **Array formulas over 1 to 5 cells** take longer than in 0.8.1: 6 to 55% for conditions and
+  arithmetic such as `=SUMPRODUCT((A1:A5=5)*B1:B5)`, and 20 to 70% with `SORT`, `UNIQUE`, `IF`,
+  `TEXTJOIN` and `MMULT`. A busy laptop, commit `defd2ef73`.
 
 ### Faster than 0.8.1
 

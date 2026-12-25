@@ -52,7 +52,7 @@ const RELEASES: readonly Release[] = [
     summary:
       "Far more formulas with Excel's results, Excel's cell formats, CSV files, Insert Function and undo that keeps every step.",
     highlights: [
-      "93.9% of 370,418 recorded formulas give Excel's result, 80.1% in 0.8.1",
+      "94.1% of 370,418 recorded formulas give Excel's result, 80.1% in 0.8.1",
       "Excel's cell formats, which Excel files keep when they are opened and saved",
       "Undo that keeps every step, and leaves alone what others have written since",
       "Insert Function with its arguments, and rows and columns that can be dragged",
@@ -62,7 +62,7 @@ const RELEASES: readonly Release[] = [
     figure: {
       headline: ["Excel's rules", ["Formulas, formats and tables", "work as Excel's do"]],
       tiles: [
-        ["93.9%", "Excel's results", ["Of 370,418 formulas,", "80.1% in 0.8.1"]],
+        ["94.1%", "Excel's results", ["Of 370,418 formulas,", "80.1% in 0.8.1"]],
         ["Kept", "Cell formats", ["Excel files keep them,", "opened and saved"]],
         ["Every step", "Undo", ["Also beside other", "people's edits"]],
         ["Step by step", "Insert Function", ["Each argument explained,", "with its value"]],
