@@ -56,6 +56,8 @@ choice! {
         Validation = "validation",
         /// The rule warns about the value and doesn't refuse it.
         ValidationAlert = "validation-alert",
+        /// Something in a saved workbook contradicted itself and is corrected.
+        Repaired = "repaired",
     }
 }
 
@@ -95,7 +97,8 @@ impl ProblemCode {
             Self::CircularReference
             | Self::SavedResultDiffers
             | Self::NotChecked
-            | Self::ValidationAlert => ProblemSeverity::Warning,
+            | Self::ValidationAlert
+            | Self::Repaired => ProblemSeverity::Warning,
             Self::NoSavedResult | Self::NoChange => ProblemSeverity::Info,
         }
     }
@@ -147,6 +150,7 @@ impl ProblemCode {
             Self::WorkbookChanged => "Check the edits again. Their cells may have moved.",
             Self::Validation => "Write a value that the rule of the cell allows.",
             Self::ValidationAlert => "Check the value. The rule warns about it and doesn't refuse it.",
+            Self::Repaired => "Check the correction, then save the workbook.",
         }
     }
 }

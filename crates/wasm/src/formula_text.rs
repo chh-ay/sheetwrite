@@ -177,50 +177,13 @@ pub fn rename_structured_reference(
         param_description = "Table whose references change; empty, with a `column`, means references without a table name."
     )]
     table: &str,
-    #[wasm_bindgen(param_description = "Column to rename; empty renames the table itself.")]
-    column: &str,
-    #[wasm_bindgen(param_description = "The new table or column name.")] to: &str,
-) -> String {
-    sheetwrite_engine::rename_structured_reference(source, table, column, to)
-}
-
-/// Rename columns of a table in the structured references of a formula, all at
-/// once, so two columns can trade their names. `before` and `after` list the
-/// names of the table's columns. Names match without case.
-#[wasm_bindgen(
-    js_name = renameTableColumns,
-    return_description = "The formula with the new names; the text unchanged when it can't be read as a formula."
-)]
-#[must_use]
-pub fn rename_table_columns(
-    #[wasm_bindgen(param_description = "Formula text.")] source: &str,
-    #[wasm_bindgen(param_description = "Name of the table.")] table: &str,
-    #[wasm_bindgen(param_description = "Names of its columns before.")] before: Vec<String>,
-    #[wasm_bindgen(param_description = "Names of the same columns now.")] after: Vec<String>,
     #[wasm_bindgen(
-        param_description = "Whether the formula is in the table, where it can leave the table's name out."
+        param_description = "Columns to rename, all at once; an empty one is the table itself."
     )]
-    is_in_table: bool,
+    before: Vec<String>,
+    #[wasm_bindgen(param_description = "The new name of each.")] after: Vec<String>,
 ) -> String {
-    sheetwrite_engine::rename_table_columns(source, table, &before, &after, is_in_table)
-}
-
-/// The names of a saved table's columns after its header cells, as Excel names
-/// them when a person types into a header: a taken name gets a number.
-#[wasm_bindgen(
-    js_name = namesFromHeaders,
-    return_description = "The names of all columns, or `undefined` when they can't be those of a table."
-)]
-#[must_use]
-pub fn names_from_headers(
-    #[wasm_bindgen(param_description = "Names of the table's columns.")] names: Vec<String>,
-    #[wasm_bindgen(param_description = "Positions of the columns whose header differs.")]
-    positions: &[u32],
-    #[wasm_bindgen(param_description = "The text in each of these headers.")] texts: Vec<String>,
-    #[wasm_bindgen(param_description = "The number in each of them, or NaN for a text.")]
-    numbers: &[f64],
-) -> Option<Vec<String>> {
-    sheetwrite_engine::names_from_headers(&names, positions, &texts, numbers)
+    sheetwrite_engine::rename_structured_reference(source, table, &before, &after)
 }
 
 /// Write the new name of a renamed sheet in each reference and qualified name

@@ -3,9 +3,10 @@
  * it has. The filter and sort rules of its file and the formulas of its columns are only in
  * the list of a `Sheet`, and go along with their columns.
  */
+import { getEngine } from "../engine.js";
 import type { SheetId } from "../types/coordinates.js";
 import type { DocumentOp, Sheet } from "../types/document.js";
-import type { WorkbookTable } from "../types/table.js";
+import type { WorkbookTable, WorkbookTableXmlElement } from "../types/table.js";
 import { remapWorkbookTableRuleColumns } from "../workbook-table.js";
 import { rangeOf } from "./object-changes.js";
 
@@ -27,7 +28,10 @@ export type TableChange = { readonly type: "table"; readonly sheetId: SheetId } 
 function table_after(sheet: SheetId, object: TableObject, before?: WorkbookTable): WorkbookTable {
   const range = rangeOf(sheet, object.area);
   const own = new Map(before?.columns.map((column) => [column.id, column]));
-  const columns = object.columns.map(({ id, name }) => own.get(id) ?? { id, name });
+  const columns = object.columns.map(({ id, name }) => {
+    const column = own.get(id);
+    return column?.name === name ? column : { ...column, id, name };
+  });
   const flags = { headerRow: object.hideHeader !== true, totalsRow: object.totals === true };
   if (!before) return { id: object.id, name: object.name, range, columns, ...flags };
 
@@ -36,8 +40,8 @@ function table_after(sheet: SheetId, object: TableObject, before?: WorkbookTable
   const keeps_its_columns =
     start === first &&
     columns.length === before.columns.length &&
-    columns.every((column, place) => column === before.columns[place]);
-  if (keeps_its_columns) return { ...before, range, ...flags };
+    columns.every((column, place) => column.id === before.columns[place]?.id);
+  if (keeps_its_columns) return { ...before, range, columns, ...flags };
 
   const places = new Map(columns.map(({ id }, place) => [id, start + place]));
   const remap = (col: number): number | null =>
@@ -69,6 +73,42 @@ export function tablesAfter(
 
 export const tablesById = (sheets: readonly Sheet[]): Map<string, WorkbookTable> =>
   new Map(sheets.flatMap(({ tables }) => tables ?? []).map((table) => [table.id, table]));
+
+/**
+ * The formulas of columns that the file keeps, after columns got other names than in `before`.
+ * Excel calls a file damaged when one names no column. This goes when the document owns these
+ * formulas, with the move of tables to `Workbook` (XlsxFormats).
+ */
+export function renameInColumnFormulas(
+  sheets: readonly Sheet[],
+  before: ReadonlyMap<string, WorkbookTable>,
+): void {
+  const names = ({ columns }: WorkbookTable): string[] => columns.map(({ name }) => name);
+  const all = sheets.flatMap(({ tables }) => tables ?? []);
+  const renamed = all.filter((table) =>
+    before.get(table.id)?.columns.some(({ name }, place) => name !== table.columns[place]?.name),
+  );
+
+  for (const table of all) {
+    const follow = (kept: WorkbookTableXmlElement): WorkbookTableXmlElement => {
+      const text = renamed.reduce((formula, own) => {
+        const change = [names(before.get(own.id)!), names(own)] as const;
+        const named = getEngine().renameStructuredReference(formula, own.name, ...change);
+        // In its own table, a formula can leave the name of the table out.
+        return own === table ? getEngine().renameStructuredReference(named, "", ...change) : named;
+      }, `=${kept.text}`);
+      return { ...kept, text: text.slice(1) };
+    };
+    table.columns = table.columns.map((column) => {
+      const { calculatedColumnFormula: calculated, totalsRowFormula: total } = column;
+      return {
+        ...column,
+        ...(calculated ? { calculatedColumnFormula: follow(calculated) } : {}),
+        ...(total ? { totalsRowFormula: follow(total) } : {}),
+      };
+    });
+  }
+}
 
 /**
  * The operations that restore tables which moving the cells back doesn't; `after` has the

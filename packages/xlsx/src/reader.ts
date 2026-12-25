@@ -12,7 +12,6 @@ import {
   mapPredicateFormulas,
   type SnapshotCells,
   withXlsxFormulaEngine,
-  type XlsxCells,
 } from "@sheetwrite/core/codec";
 
 import { CHART_CONTENT } from "./chart-xml.js";
@@ -429,26 +428,6 @@ function a_reader_takes_cells(
   );
 }
 
-/** Whether validation has to rename a column, for which it needs the cells in the snapshot. */
-function a_header_differs(
-  cells: XlsxCells,
-  sheets: readonly SheetSnapshot[],
-  places: readonly (number | undefined)[],
-): boolean {
-  return sheets.some(({ tables }, index) => {
-    const place = places[index];
-    if (place === undefined) return false;
-
-    return tables?.some(({ headerRow: has_header, range: { start, end }, columns }) => {
-      if (!has_header) return false;
-
-      const area = { r0: start.row, c0: start.col, r1: start.row, c1: end.col };
-      const shown = new Map(cells.valuesIn(place, area).map(({ col, value }) => [col, value]));
-      return columns.some(({ name }, position) => shown.get(start.col + position) !== name);
-    });
-  });
-}
-
 /** The snapshot of a preflighted OOXML workbook, as assembled and not yet validated. */
 async function assemble_workbook(
   data: Blob | ArrayBuffer | Uint8Array,
@@ -534,8 +513,13 @@ async function assemble_loaded(
   };
 
   await import_workbook_formulas(snapshot, context);
-  const places = source_sheets.map((source) => source.place);
-  const cells = cellsForSnapshot(loaded.cells, sheets, places, loaded.styles, context);
+  const cells = cellsForSnapshot(
+    loaded.cells,
+    sheets,
+    source_sheets.map((source) => source.place),
+    loaded.styles,
+    context,
+  );
   // Pivots take cells out, so they come before anything copies the cells.
   const read_pivots = await readPivots(
     loaded.packageFile,
@@ -563,8 +547,7 @@ async function assemble_loaded(
   const goes_to_store =
     cells_go_to === "store" &&
     formats_from_type.size === 0 &&
-    !a_reader_takes_cells(loaded, resolved_metadata) &&
-    !a_header_differs(loaded.cells, sheets, places);
+    !a_reader_takes_cells(loaded, resolved_metadata);
   if (!goes_to_store) {
     await addSnapshotCells(snapshot, cells);
     trimCellStyles(snapshot, formats_from_type);

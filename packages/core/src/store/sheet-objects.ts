@@ -17,6 +17,7 @@ import type {
   Sheet,
   SpillHolderChange,
 } from "../types/document.js";
+import type { Problem } from "../types/problem.js";
 import {
   linkObject,
   linkOf,
@@ -44,6 +45,7 @@ import {
 } from "./object-lists.js";
 import type { SheetRegistry } from "./sheet-registry.js";
 import {
+  renameInColumnFormulas,
   type TableChange,
   type TableObject,
   tableRestores,
@@ -365,7 +367,7 @@ export class SheetObjects {
 
   /** Why an object refused the last move of cells; undefined when none did. */
   takeRefusal(): string | undefined {
-    const answer = this.wasm().takeMovedObjects();
+    const answer = this.wasm().takeSideEffects();
     const moved = answer === undefined ? undefined : (JSON.parse(answer) as Answer);
 
     return moved && "refused" in moved ? moved.refused.code : undefined;
@@ -377,7 +379,7 @@ export class SheetObjects {
    * back; null when it changed none, or when the engine refused the edit.
    */
   takeMoved(): MovedRestores | null {
-    const answer = this.wasm().takeMovedObjects();
+    const answer = this.wasm().takeSideEffects();
     if (answer === undefined) return null;
 
     const moved = JSON.parse(answer) as Answer;
@@ -406,6 +408,22 @@ export class SheetObjects {
         ...here.flatMap((change) => (is_of_table(change) ? [] : putOperation(change))),
       ],
     };
+  }
+
+  /** Reads the tables that the last load corrected. Returns what was wrong with them. */
+  takeRepaired(): readonly Problem[] {
+    const answer = this.wasm().takeSideEffects();
+    if (answer === undefined) return [];
+
+    const { problems = [] } = JSON.parse(answer) as { readonly problems?: readonly Problem[] };
+    if (problems.length === 0) return problems;
+
+    const { sheets } = this.sheets.workbook;
+    const before = tablesById(sheets);
+    const with_tables = sheets.filter(({ tables }) => tables?.length);
+    this.follow_tables(with_tables, []);
+    renameInColumnFormulas(sheets, before);
+    return problems;
   }
 
   /** Returns the operations that restore what `undo` has of the tables. */

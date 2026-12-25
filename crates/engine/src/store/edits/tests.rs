@@ -294,7 +294,7 @@ fn a_lock_follows_the_sheet_that_it_reads() {
     assert!(store.remove_sheet(status));
     assert!(ranges(&store).contains("=#REF!"), "{}", ranges(&store));
     assert_eq!(locked_rows(&mut store), [true, true], "removed");
-    let undo = store.take_moved_objects().unwrap();
+    let undo = store.take_side_effects().unwrap();
     assert!(undo.contains("'New status'!$A1="), "{undo}");
 }
 

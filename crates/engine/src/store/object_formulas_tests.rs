@@ -93,7 +93,7 @@ fn formulas_of_rules_keep_their_text_and_follow_their_references() {
         assert!(store.move_only_objects([sheet; 2], ObjectMove::Shift(shift)));
         assert_eq!(formulas(&store, sheet), expected, "{formula}");
 
-        let undo = store.take_moved_objects().as_deref().map(undo_of);
+        let undo = store.take_side_effects().as_deref().map(undo_of);
         assert!(store.move_only_objects([sheet; 2], ObjectMove::Shift(shift.reversed())));
         if let Some(changes) = undo {
             store.change_objects(&changes);

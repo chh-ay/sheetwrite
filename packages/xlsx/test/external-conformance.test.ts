@@ -447,34 +447,46 @@ describe("pinned external XLSX behavioral vectors", () => {
     const file = await fixture("sheetwrite-0.8.1-table-headers.xlsx");
     await initSheetwrite();
 
-    const read = await backend.fromXlsxWorkbook(file, { onWarning: on_warning });
+    const saved = await backend.fromXlsxWorkbook(file);
+    // The file keeps this formula for new rows.
+    const kept = { text: "RenamedSales[[#This Row],[Units]]*2" };
+    saved.sheets[0]!.tables![0]!.columns[2]!.calculatedColumnFormula = kept;
     const check = await backend.readCheckedFile(new Blob([new Uint8Array(file)]), {
       onWarning: on_warning,
     });
-
-    const { snapshot: opened } = check();
-    expect(opened.sheets).toEqual(read.sheets);
-    const store = SheetwriteStore.fromSnapshot(opened);
-    const headers = opened.sheets.map(({ id, tables }) => {
-      const [header, sum, doubled] = [
-        { row: 0, col: 1 },
-        { row: 0, col: 4 },
-        { row: 3, col: 2 },
-      ].map((at) => store.getCell({ sheet: id, ...at }).resolved);
-      expect([sum, doubled]).toEqual([10, 10]);
-      expect(header).toBe(tables![0]!.columns[1]!.name);
-      return header;
-    });
-    store.dispose();
-
-    expect(headers).toEqual(["Pieces", "Units", "2024", "Item2"]);
-    const messages = [
-      "Column Units of table RenamedSales is called Pieces now, as its header cell says",
-      "The header of column Units in table EmptiedSales held no text and shows its name now",
-      "Column Units of table NumberSales is called 2024 now, as its header cell says",
-      "Column Units of table TakenSales is called Item2 now, as its header cell says",
+    const problems: string[] = [];
+    const stores = [
+      SheetwriteStore.fromSnapshot(saved, {
+        onDataProblem: ({ message }) => problems.push(message),
+      }),
+      SheetwriteStore.fromSnapshot(check()),
     ];
-    expect(warnings.map(({ message }) => message)).toEqual([...messages, ...messages]);
+
+    for (const store of stores) {
+      const headers = store.exportSnapshot().sheets.map(({ id, tables }) => {
+        const [header, sum, doubled] = [
+          { row: 0, col: 1 },
+          { row: 0, col: 4 },
+          { row: 3, col: 2 },
+        ].map((at) => store.getCell({ sheet: id, ...at }).resolved);
+        expect([sum, doubled]).toEqual([10, 10]);
+        expect(header).toBe(tables![0]!.columns[1]!.name);
+        return header;
+      });
+      expect(headers).toEqual(["Pieces", "Units", "2024", "Item2"]);
+    }
+    const [column] = stores[0]!.exportSnapshot().sheets[0]!.tables![0]!.columns.slice(2);
+    expect(column!.calculatedColumnFormula?.text).toBe("RenamedSales[[#This Row],[Pieces]]*2");
+    for (const store of stores) store.dispose();
+
+    const messages = [
+      "The header cells of table RenamedSales did not match its columns: Units is Pieces now.",
+      "The header cells of table EmptiedSales did not match its columns: Units shows its name again.",
+      "The header cells of table NumberSales did not match its columns: Units is 2024 now.",
+      "The header cells of table TakenSales did not match its columns: Units is Item2 now.",
+    ];
+    expect(problems).toEqual(messages);
+    expect(warnings.map(({ message }) => message)).toEqual(messages);
   });
 
   // Excel's Name Manager keeps constants and formulas as names, not only cell ranges.

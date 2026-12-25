@@ -24,6 +24,7 @@ use crate::object::shifted::Shifted;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use crate::objects::Objects;
+use crate::problem::Problem;
 use crate::rules;
 use crate::sheet_settings::{SettingsChange, SheetSettings};
 use crate::tabs::{TabChange, TabRefusal, Tabs};
@@ -81,7 +82,7 @@ pub struct ShiftedObjects {
     pub lists: Vec<(ObjectScope, ObjectType)>,
 }
 
-/// What moving cells did to the objects.
+/// What moving or loading cells did to the objects.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MovedObjects {
     /// The changed objects as they were before, without the shifted ones.
@@ -91,6 +92,8 @@ pub struct MovedObjects {
     pub not_restored_by_moving_back: ObjectChanges,
     /// The same objects as moving the cells back leaves them.
     pub after_moving_back: ObjectChanges,
+    /// What a load corrected in the saved objects.
+    pub problems: Vec<Problem>,
 }
 
 impl MovedObjects {
@@ -488,6 +491,7 @@ impl Document {
     /// Takes [`Self::move_cells`] back, when the cells couldn't move after all.
     pub fn take_back(&mut self, moved: &MovedCells<'_>, outcome: MovedDocument) {
         self.take_back_objects(MovedObjects {
+            problems: Vec::new(),
             previous: outcome.previous_objects,
             shifted: outcome.shifted_objects,
             not_restored_by_moving_back: outcome.not_restored_by_moving_back.objects,
@@ -633,6 +637,7 @@ impl Document {
             self.left_by_moving_back(&previous, &back);
 
         Ok(MovedObjects {
+            problems: Vec::new(),
             previous,
             shifted: None,
             not_restored_by_moving_back,
