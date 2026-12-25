@@ -3,7 +3,7 @@ import type { Grid, Theme } from "@sheetwrite/core";
 import { Sheetwrite } from "@sheetwrite/react";
 import { useEffect, useState } from "react";
 
-import { fitColumns } from "../fit-columns.js";
+import { fitSheet } from "../fit-sheet.js";
 import { cities, columns, customers } from "./customers.js";
 
 const [CITY, REVENUE] = [1, 3];
@@ -17,7 +17,7 @@ export function Revenue({ theme }: { theme?: Partial<Theme> }) {
   // A number that changes in the sheet changes its bar.
   useEffect(() => {
     if (!grid) return;
-    fitColumns(grid);
+    fitSheet(grid);
     const read = () => setRevenue(revenueByCity(grid));
     read();
     return grid.on("change", read);
