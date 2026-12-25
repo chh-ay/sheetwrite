@@ -36,11 +36,6 @@ const SIMPLIFIED: Loss<'static> = (
 /// Recorded in Excel 16 in English: 206 different codes open, 207 don't. Microsoft's list of
 /// limits says 200 to 250, depending on the language.
 const OWN_NUMBER_FORMATS_MAX: usize = 206;
-const REPLACED_NUMBER_FORMAT: Loss<'static> = (
-    ProblemCode::SimplifiedFormat,
-    "The workbook has more number formats of its own than Excel can open. The cells with this one \
-     show their value in a similar format of Excel.",
-);
 
 /// The formats of a new workbook. Each gets its place when it is asked for, and all are written
 /// at the end.
@@ -160,7 +155,14 @@ impl NewFormats {
 
         if self.replaced_number_formats.find(code).is_none() {
             self.replaced_number_formats.index_of(code);
-            self.problems.report(REPLACED_NUMBER_FORMAT, None);
+            let first = self.replaced_number_formats.iter().next().unwrap_or(code);
+            let message = format!(
+                "Excel can't open a workbook with more than {OWN_NUMBER_FORMATS_MAX} number \
+                 formats of its own. Cells with one of the others, from {first} on, show their \
+                 value in a similar format."
+            );
+            self.problems
+                .report((ProblemCode::SimplifiedFormat, &message), None);
         }
         NumberFormat::BuiltIn(FormatKind::of(code).built_in())
     }
