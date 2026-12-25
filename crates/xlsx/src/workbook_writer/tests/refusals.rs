@@ -49,7 +49,10 @@ fn one_sheet() -> NewWorkbook {
 
 #[test]
 fn sheets_need_names_of_their_own_and_one_to_show() {
-    let named = NewSheet::new;
+    let named = |name: &str| NewSheet {
+        name: name.to_owned(),
+        ..NewSheet::default()
+    };
     let with = |sheets: &[NewSheet]| {
         reason(NewWorkbook {
             sheets: sheets.to_vec(),
