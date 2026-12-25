@@ -1,11 +1,12 @@
 use std::borrow::Cow;
 
 use rustc_hash::FxHashSet;
+use sheetwrite_document::{FileProblems, ProblemCode};
 use sheetwrite_xlsx::{LinkedName, LinkedSheet, LinkedValue, LinkedWorkbook};
 
 use super::names::{fixed_range, insert_as, FixedRange};
 use super::sheet_size::SheetSize;
-use super::{cell_values, ImportError, LoadProblem};
+use super::{cell_values, ImportError};
 use crate::calc::{parse, NameId};
 use crate::formula_xlsx::renamed_workbooks;
 use crate::sheet_handle::SheetHandle;
@@ -112,10 +113,11 @@ impl LinkedWorkbooks {
     pub(super) fn attach(
         &self,
         store: &mut CellStore,
-        problems: &mut Vec<LoadProblem>,
+        problems: &mut FileProblems,
     ) -> Result<Vec<NameId>, ImportError> {
-        let ambiguous = self.ambiguous.iter().cloned();
-        problems.extend(ambiguous.map(LoadProblem::LinkedWorkbook));
+        for address in &self.ambiguous {
+            problems.report((ProblemCode::LinkedWorkbookNotLoaded, address), None);
+        }
 
         let mut inserted = Vec::new();
         for linked in self.links.iter().flatten() {
@@ -131,13 +133,13 @@ impl Linked {
     fn attach_sheets(
         &self,
         store: &mut CellStore,
-        problems: &mut Vec<LoadProblem>,
+        problems: &mut FileProblems,
     ) -> Result<(), ImportError> {
         // A formula that reads a sheet that isn't there is `#REF!`, as it is in Excel.
         for sheet in self.workbook.sheets.iter().filter(|sheet| !sheet.is_unread) {
             if !attach_sheet(&self.name, sheet, store)? {
                 let name = format!("[{}]{}", self.name, sheet.name);
-                problems.push(LoadProblem::LinkedValues(name));
+                problems.report((ProblemCode::LinkedValuesNotLoaded, &name), None);
             }
         }
 
@@ -148,14 +150,14 @@ impl Linked {
         &self,
         store: &mut CellStore,
         inserted: &mut Vec<NameId>,
-        problems: &mut Vec<LoadProblem>,
+        problems: &mut FileProblems,
     ) {
         for name in &self.workbook.names {
             if let Some(id) = self.insert_name(name, store) {
                 inserted.push(id);
             } else {
                 let shown = format!("{}!{}", self.name, name.name);
-                problems.push(LoadProblem::Name(shown));
+                problems.report((ProblemCode::NameNotLoaded, &shown), None);
             }
         }
     }

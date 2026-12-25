@@ -10,7 +10,7 @@ import {
 import type { CellErrorCode, CellScalar } from "./types/cell.js";
 import type { MergeRange, SheetId } from "./types/coordinates.js";
 import type { Style } from "./types/style.js";
-import type { XlsxRowRun } from "./xlsx-cells.js";
+import type { XlsxProblem, XlsxRowRun } from "./xlsx-cells.js";
 import { loadXlsxExport } from "./xlsx-export-modules.js";
 
 /** Gives a formula's text another form, or `undefined` to leave it. */
@@ -102,17 +102,10 @@ export interface XlsxWorkbookParts {
   readonly packageRelationships: readonly XlsxRelationship[];
 }
 
-/** A cell that the file couldn't take as it was. */
+/** The cells of a sheet that the file couldn't take as they were. */
 interface XlsxLostContent {
   readonly sheet: SheetId;
-  readonly row: number;
-  readonly col: number;
-  /** A formula that Excel refuses, one that reads live data, or a typed `#GETTING_DATA`. */
-  readonly kind: "refused" | "live-data" | "getting-data";
-  /** Only for `refused`, else empty. */
-  readonly formula: string;
-  /** Why Excel refuses it. Only for `refused`, else empty. */
-  readonly reason: string;
+  readonly problems: readonly XlsxProblem[];
 }
 
 /** How large one part and the whole file may be, unpacked. */
@@ -133,7 +126,6 @@ export function xlsxFileExcess(
 
 const VISIBILITIES = ["visible", "hidden", "veryHidden"] as const;
 const KIND = { number: 0, bool: 1, text: 2, error: 3, blank: 4, kept: 5 } as const;
-const WARNING_TEXTS = 4;
 
 /** What a ZIP file without its 64-bit extension can hold. */
 const MAX_ZIP_BYTES = 0xffff_ffff;
@@ -341,11 +333,7 @@ export class XlsxFile {
   }
 
   #collect_lost(sheet: SheetId): void {
-    const texts = this.#call((file) => file.takeWarnings());
-    for (let at = 0; at < texts.length; at += WARNING_TEXTS) {
-      const [kind = "", place = "", formula = "", reason = ""] = texts.slice(at);
-      const [row = 0, col = 0] = place.split(" ").map(Number);
-      this.#lost.push({ sheet, row, col, kind: kind as XlsxLostContent["kind"], formula, reason });
-    }
+    const lists = JSON.parse(this.#call((file) => file.takeProblems())) as XlsxProblem[][];
+    this.#lost.push(...lists.map((problems) => ({ sheet, problems })));
   }
 }

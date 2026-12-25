@@ -7,7 +7,8 @@ mod font;
 use rustc_hash::FxHashMap;
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
 use sheetwrite_document::{
-    Alignment, Borders, BuiltInFormat, CellProtection, Fill, Font, FormatCode, NumberFormat, Style,
+    Alignment, Borders, BuiltInFormat, CellProtection, FileProblems, Fill, Font, FormatCode,
+    NumberFormat, Problem, Style,
 };
 
 use self::alignment::parse_alignment;
@@ -18,7 +19,7 @@ use self::font::read_font;
 use crate::error::{Result, SheetFault};
 use crate::input::Input;
 use crate::number::{parse_flag, parse_index};
-use crate::problem::{Problem, ProblemKind, Problems};
+use crate::problem::{known, APOSTROPHE, NAMED_STYLE};
 use crate::spreadsheet::check_root;
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
@@ -44,7 +45,7 @@ pub(crate) struct Styles {
     borders: Vec<Borders>,
     cell_formats: Vec<CellFormat>,
     changes: Vec<Style>,
-    problems: Problems,
+    problems: FileProblems,
 }
 
 /// A format as the file has it: the places of its parts in their lists. Whole formats would take
@@ -149,7 +150,7 @@ impl Styles {
             return Err(SheetFault::TooManyStyles);
         }
 
-        if let Some((number, format)) = id.zip(self.problems.known(parse_format_code(tag))) {
+        if let Some((number, format)) = id.zip(known(&mut self.problems, parse_format_code(tag))) {
             self.number_formats.insert(number, format);
         }
 
@@ -184,7 +185,7 @@ impl Styles {
                 Token::Start(tag) => match tag.local_name() {
                     b"font" => change.font = read_font(xml, palette, &mut self.problems)?,
                     b"numFmt" => {
-                        change.number_format = self.problems.known(parse_format_code(tag));
+                        change.number_format = known(&mut self.problems, parse_format_code(tag));
                         xml.skip_element()?;
                     }
                     b"fill" => {
@@ -220,18 +221,18 @@ impl Styles {
 impl CellFormat {
     /// The `apply…` flags only say what a named style may change later, so Excel shows the parts of
     /// a cell's format whatever they are.
-    fn parse(tag: StartTag<'_>, problems: &mut Problems) -> Result<Self, SheetFault> {
+    fn parse(tag: StartTag<'_>, problems: &mut FileProblems) -> Result<Self, SheetFault> {
         let place = |name: &[u8]| match tag.attribute(name) {
             Some(value) => parse_index(value.bytes()).ok_or(SheetFault::Style),
             None => Ok(0),
         };
 
         if place(b"xfId")? > 0 {
-            problems.report(ProblemKind::NamedStyle, None);
+            problems.report(NAMED_STYLE, None);
         }
 
         if flag(tag, b"quotePrefix") == Some(true) {
-            problems.report(ProblemKind::Apostrophe, None);
+            problems.report(APOSTROPHE, None);
         }
 
         Ok(Self {
@@ -247,7 +248,7 @@ impl CellFormat {
     fn read_children(
         &mut self,
         xml: &mut XmlReader<impl Input>,
-        problems: &mut Problems,
+        problems: &mut FileProblems,
     ) -> Result<()> {
         loop {
             match xml.next_token()? {

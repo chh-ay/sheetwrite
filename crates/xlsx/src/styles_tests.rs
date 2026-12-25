@@ -4,13 +4,13 @@ use sheetwrite_document::{
     Alignment, Border, Borders, BuiltInFormat, CellProtection, Color, DiagonalBorder, Fill,
     FiniteNumber, Font, FontFamily, FontName, FontSize, FormatCode, Fraction, Gradient,
     GradientShape, GradientStop, GradientStops, HorizontalAlignment, Indent, InnerRectangle,
-    LineStyle, NumberFormat, PaletteIndex, Pattern, PatternFill, RelativeIndent, Rgb,
+    LineStyle, NumberFormat, PaletteIndex, Pattern, PatternFill, ProblemCode, RelativeIndent, Rgb,
     RotationDegrees, Style, TextPosition, TextRotation, ThemeColor, ThemeFont, Tint, Underline,
     VerticalAlignment,
 };
 
-use crate::workbook_tests::{write_styled_workbook, ONE_SHEET};
-use crate::{ErrorKind, Limits, ProblemKind, Result, SheetFault, WorkbookReader};
+use crate::workbook_tests::{kept_differently, write_styled_workbook, ONE_SHEET};
+use crate::{ErrorKind, Limits, Result, SheetFault, WorkbookReader};
 
 const RED: Rgb = Rgb {
     red: 255,
@@ -30,8 +30,8 @@ fn open(styles: &str) -> Result<MemoryWorkbook> {
     WorkbookReader::open(Cursor::new(file), &Limits::default())
 }
 
-fn problems(workbook: &MemoryWorkbook) -> Vec<ProblemKind> {
-    workbook.problems().map(|found| found.kind).collect()
+fn problems(workbook: &MemoryWorkbook) -> Vec<ProblemCode> {
+    kept_differently(workbook.problems())
 }
 
 const fn plain(color: Rgb) -> Color {
@@ -288,7 +288,7 @@ fn a_line_of_an_unknown_style_changes_nothing() {
         ..Borders::default()
     };
     assert_eq!(workbook.format_changes()[0].borders, borders);
-    assert_eq!(problems(&workbook), [ProblemKind::UnknownFormat]);
+    assert_eq!(problems(&workbook), [ProblemCode::UnknownFormat]);
 }
 
 #[test]
@@ -338,23 +338,23 @@ fn reports_what_a_format_cannot_keep() {
     for (styles, problem) in [
         (
             "<fonts><font><sz val=\"0.5\"/></font></fonts>",
-            ProblemKind::UnknownFormat,
+            ProblemCode::UnknownFormat,
         ),
         (
             "<fonts><font><color theme=\"12\"/></font></fonts>",
-            ProblemKind::UnknownFormat,
+            ProblemCode::UnknownFormat,
         ),
         (
             "<fills><fill><patternFill patternType=\"plaid\"/></fill></fills>",
-            ProblemKind::UnknownFormat,
+            ProblemCode::UnknownFormat,
         ),
         (
             "<cellXfs><xf xfId=\"3\"/></cellXfs>",
-            ProblemKind::NamedStyle,
+            ProblemCode::NamedStyle,
         ),
         (
             "<cellXfs><xf quotePrefix=\"1\"/></cellXfs>",
-            ProblemKind::Apostrophe,
+            ProblemCode::Apostrophe,
         ),
     ] {
         assert_eq!(problems(&open(styles).unwrap()), [problem], "{styles}");

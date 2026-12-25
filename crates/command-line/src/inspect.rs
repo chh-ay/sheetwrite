@@ -3,8 +3,8 @@ use std::io::{self, Write};
 use serde::Serialize;
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Axis};
-use sheetwrite_document::{A1Reference, Problem, ProblemCode};
-use sheetwrite_xlsx::{Skipped, SkippedEffect, Visibility};
+use sheetwrite_document::{A1Reference, AffectedFormulas, Problem, ProblemCode};
+use sheetwrite_xlsx::Visibility;
 
 use crate::arguments::InspectArguments;
 use crate::cell_content::CellContent;
@@ -76,7 +76,7 @@ fn describe_workbook(workbook: WorkbookFile) -> WorkbookReport {
     WorkbookReport {
         file: workbook.name,
         sheets: workbook.sheets.iter().map(describe_sheet).collect(),
-        not_read: workbook.skipped.iter().map(NotRead::of).collect(),
+        not_read: workbook.problems.iter().map(NotRead::of).collect(),
     }
 }
 
@@ -94,16 +94,16 @@ fn describe_sheet(sheet: &FileSheet) -> SheetReport {
         cell_count: sheet.counts.cells,
         formula_count: sheet.counts.formulas,
         error_count: sheet.counts.errors,
-        not_read: sheet.skipped.iter().map(NotRead::of).collect(),
+        not_read: sheet.problems.iter().map(NotRead::of).collect(),
     }
 }
 
 impl NotRead {
-    fn of(content: &Skipped) -> Self {
+    fn of(content: &Problem) -> Self {
         Self {
-            name: content.name.to_string(),
-            count: content.count,
-            can_change_results: content.effect != SkippedEffect::NoFormula,
+            name: content.message.clone(),
+            count: content.count.unwrap_or(1),
+            can_change_results: content.code.affected_formulas() != AffectedFormulas::None,
         }
     }
 }

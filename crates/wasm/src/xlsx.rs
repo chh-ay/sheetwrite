@@ -4,9 +4,9 @@ use std::io::Cursor;
 
 use sheetwrite_base::number_conversion::u32_from_usize;
 use sheetwrite_base::{Area, CellPos, Col, Row};
+use sheetwrite_document::{problems_answer, to_json, FileProblems};
 use sheetwrite_engine::files::xlsx::{
-    FoundValue, ImportError, ImportOptions, Limits, LoadProblem, LoadRefusal, LoadedWorkbook,
-    ProblemKind,
+    FoundValue, ImportError, ImportOptions, Limits, LoadRefusal, LoadedWorkbook,
 };
 use wasm_bindgen::prelude::*;
 
@@ -16,7 +16,7 @@ use crate::javascript::javascript_error;
 
 fn failure(error: ImportError) -> JsError {
     javascript_error(match error {
-        ImportError::File(fault) => format!("file {fault}"),
+        ImportError::File(fault) => format!("file {}", to_json(&fault.to_problem())),
         ImportError::Sheet(name, refusal) => {
             let reason = match refusal {
                 LoadRefusal::TooManyCells { rows_that_fit } => {
@@ -35,46 +35,6 @@ fn failure(error: ImportError) -> JsError {
 }
 
 const NONE: u32 = u32::MAX;
-
-/// The number that JavaScript knows a problem by.
-const fn problem_code(kind: ProblemKind) -> u32 {
-    match kind {
-        ProblemKind::RichText => 0,
-        ProblemKind::PhoneticText => 1,
-        ProblemKind::DateText => 2,
-        ProblemKind::UnknownError => 3,
-        ProblemKind::DataTable => 4,
-        ProblemKind::UnknownFormat => 5,
-        ProblemKind::NamedStyle => 6,
-        ProblemKind::Apostrophe => 7,
-        ProblemKind::MacroName => 8,
-        ProblemKind::ProgramLink => 9,
-        ProblemKind::UnknownTotal => 10,
-        ProblemKind::OverlappingArray => 11,
-    }
-}
-
-fn spell_problem(problem: LoadProblem) -> [String; 4] {
-    let mut at = String::new();
-    let mut text = String::new();
-    let (kind, detail) = match problem {
-        LoadProblem::Name(name) => ("name", name),
-        LoadProblem::Table(name) => ("table", name),
-        LoadProblem::LinkedWorkbook(address) => ("linkedWorkbook", address),
-        LoadProblem::LinkedValues(sheet) => ("linkedValues", sheet),
-        LoadProblem::SpillRoom(sheet) => ("spillRoom", sheet),
-        LoadProblem::Formula {
-            sheet,
-            cell,
-            text: formula,
-        } => {
-            at = cell;
-            text = formula;
-            ("formula", sheet)
-        }
-    };
-    [kind.to_owned(), detail, at, text]
-}
 
 /// First row, first column, last row, last column.
 pub(crate) fn parse_area(area: &[u32]) -> Result<Area, JsError> {
@@ -248,25 +208,12 @@ impl XlsxImport {
         self.workbook.format_count()
     }
 
-    /// What was read but couldn't be kept as the file has it, five numbers each: the sheet, what it
-    /// is (see `problem_code`), the row and column of the first cell with it, and how often. The
-    /// largest number stands for no sheet and no cell.
+    /// What isn't kept as the file has it, or not read, as JSON: a list of problems for what belongs
+    /// to no sheet, then one for each sheet.
     #[wasm_bindgen(js_name = problems)]
     #[must_use]
-    pub fn problems(&self) -> Vec<u32> {
-        let problems = self.workbook.problems();
-        problems
-            .flat_map(|(sheet, problem)| {
-                let first = problem.cell;
-                [
-                    sheet.map_or(NONE, u32_from_usize),
-                    problem_code(problem.kind),
-                    first.map_or(NONE, |cell| cell.row.index()),
-                    first.map_or(NONE, |cell| cell.col.index()),
-                    problem.count,
-                ]
-            })
-            .collect()
+    pub fn problems(&self) -> String {
+        problems_answer(self.workbook.problems())
     }
 
     /// How many cells of each sheet have a value, a formula or a format of their own in the file,
@@ -296,8 +243,7 @@ impl XlsxImport {
 
     /// Gives the cells to `sheets` of `store`, which hold nothing yet; the largest number leaves
     /// a sheet of the file out. `styles` has the store's style of each cell format of the file.
-    /// Returns what the store couldn't take: in turn what it is, its name or cell, and the
-    /// text of a formula.
+    /// Returns what the store couldn't take, as JSON: a list of problems for each sheet of the file.
     #[wasm_bindgen(js_name = fill)]
     #[expect(
         clippy::needless_pass_by_value,
@@ -308,13 +254,13 @@ impl XlsxImport {
         store: &mut CellStore,
         sheets: Vec<u32>,
         styles: Vec<u32>,
-    ) -> Result<Vec<String>, JsError> {
+    ) -> Result<String, JsError> {
         let wanted = sheets
             .into_iter()
             .map(|sheet| (sheet != NONE).then_some(sheet));
         let sheets: Vec<_> = wanted.collect();
         let filled = self.workbook.fill(&mut store.0, &sheets, &styles);
-        let problems = filled.map_err(failure)?.into_iter();
-        Ok(problems.flat_map(spell_problem).collect())
+        let problems = filled.map_err(failure)?;
+        Ok(problems_answer(problems.iter().map(FileProblems::as_slice)))
     }
 }

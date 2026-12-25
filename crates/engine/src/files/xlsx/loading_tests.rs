@@ -1,13 +1,12 @@
 use std::io::Cursor;
 
 use sheetwrite_base::{Area, CellPos, Col, Row};
+use sheetwrite_document::{FileProblems, ProblemCode};
 use sheetwrite_xlsx::{Limits, LinkedWorkbook};
 
 use super::linked_workbooks::LinkedWorkbooks;
 use super::test_workbook::{write_workbook, write_workbook_with, Extras, MAIN};
-use super::{
-    AttachedWorkbook, FoundValue, ImportError, ImportOptions, LoadProblem, LoadedWorkbook,
-};
+use super::{AttachedWorkbook, FoundValue, ImportError, ImportOptions, LoadedWorkbook};
 use crate::cells::{payload_num, payload_str_id};
 use crate::families::Module;
 use crate::formula_rewrite::translate_formula;
@@ -27,12 +26,21 @@ fn read(file: Vec<u8>, filled_cells_max: usize) -> Result<LoadedWorkbook, Import
     LoadedWorkbook::read(Cursor::new(file), &options)
 }
 
-fn unreadable(cell: &str, text: &str) -> LoadProblem {
-    LoadProblem::Formula {
-        sheet: "Sheet1".to_owned(),
-        cell: cell.to_owned(),
-        text: text.to_owned(),
-    }
+/// Each with its cell, or its text without one.
+pub(super) fn problems(attached: &AttachedWorkbook) -> Vec<(ProblemCode, String)> {
+    let all = attached.problems.iter().flat_map(FileProblems::as_slice);
+    all.map(|problem| {
+        let place = problem.location.as_ref().map(ToString::to_string);
+        (
+            problem.code,
+            place.unwrap_or_else(|| problem.message.clone()),
+        )
+    })
+    .collect()
+}
+
+fn unreadable(cell: &str) -> (ProblemCode, String) {
+    (ProblemCode::FormulaNotLoaded, format!("Sheet1!{cell}"))
 }
 
 pub(super) fn load(file: Vec<u8>) -> (CellStore, AttachedWorkbook) {
@@ -44,7 +52,7 @@ pub(super) fn load(file: Vec<u8>) -> (CellStore, AttachedWorkbook) {
 
 fn load_sheets(sheets: &[&str]) -> (CellStore, Vec<u32>) {
     let (store, attached) = load(write_workbook(sheets));
-    assert_eq!(attached.problems, []);
+    assert_eq!(problems(&attached), []);
     (store, attached.sheets)
 }
 
@@ -167,8 +175,8 @@ fn keeps_the_value_of_a_shared_formula_whose_first_cell_is_missing() {
 
     assert_eq!(shown(&store, attached.sheets[0], 0, 0), "8");
     assert_eq!(formula(&store, attached.sheets[0], 0, 0), None);
-    let problem = unreadable("A1", "");
-    assert_eq!(attached.problems, [problem]);
+    let problem = unreadable("A1");
+    assert_eq!(problems(&attached), [problem]);
 }
 
 #[test]
@@ -183,8 +191,8 @@ fn keeps_the_value_of_a_formula_it_cannot_read() {
     assert_eq!(formula(&store, sheet, 0, 0), None);
     assert_eq!(formula(&store, sheet, 1, 1).as_deref(), Some("=SUM("));
     assert_eq!(shown(&store, sheet, 1, 2), "16");
-    let problems = [unreadable("A1", "=1+"), unreadable("B2", "=SUM(")];
-    assert_eq!(attached.problems, problems);
+    let expected = [unreadable("A1"), unreadable("B2")];
+    assert_eq!(problems(&attached), expected);
 }
 
 #[test]
@@ -322,8 +330,9 @@ fn a_spill_that_needs_too_many_cells_spoils_no_other_one() {
     assert_eq!(shown(&store, sheet, 0, 0), "#SPILL!");
     assert_eq!(shown(&store, sheet, 1, 4), "2");
     assert_eq!(size(&store, sheet), (2, 5));
-    let problem = LoadProblem::SpillRoom("Sheet1".to_owned());
-    assert_eq!(attached.problems, [problem]);
+    let [(ProblemCode::SpillNeedsRoom, _)] = problems(&attached)[..] else {
+        panic!("{:?}", problems(&attached));
+    };
 }
 
 #[test]
@@ -360,7 +369,7 @@ fn a_reference_too_far_away_reads_an_empty_cell() {
 
     assert_eq!(shown(&store, attached.sheets[0], 0, 0), "1");
     assert_eq!(shown(&store, attached.sheets[0], 0, 1), "1");
-    assert!(attached.problems.is_empty());
+    assert!(problems(&attached).is_empty());
 }
 
 #[test]
@@ -501,7 +510,7 @@ fn formulas_use_the_names_of_the_file() {
     );
 
     let (store, attached) = load(file);
-    assert_eq!(attached.problems, []);
+    assert_eq!(problems(&attached), []);
     let first: Vec<String> = (0..3)
         .map(|column| shown(&store, attached.sheets[0], 0, column))
         .collect();
@@ -559,7 +568,7 @@ fn an_old_formula_takes_one_value_of_a_name_for_several_cells() {
     );
 
     let (store, attached) = load(file);
-    assert_eq!(attached.problems, []);
+    assert_eq!(problems(&attached), []);
     let sheet = attached.sheets[0];
     for (column, (written, text, value)) in (4..).zip(cases) {
         assert_eq!(formula(&store, sheet, 1, column).as_deref(), Some(text));
@@ -626,7 +635,7 @@ fn many_names_load_in_one_pass() {
     );
 
     let (store, attached) = load(file);
-    assert_eq!(attached.problems, []);
+    assert_eq!(problems(&attached), []);
     assert_eq!(shown(&store, attached.sheets[0], 0, 1), "40000");
 }
 
@@ -646,8 +655,8 @@ fn reports_only_the_names_that_are_lost() {
 
     let (store, attached) = load(file);
     assert_eq!(
-        attached.problems,
-        [LoadProblem::Name("_xlnm.Criteria".to_owned())]
+        problems(&attached),
+        [(ProblemCode::NameNotLoaded, "_xlnm.Criteria".to_owned())]
     );
     let sheet = attached.sheets[0];
     let area = store.named_formula_source("Print_Area", sheet.cast_signed());
@@ -685,11 +694,14 @@ fn two_linked_workbooks_with_one_name_do_not_mix() {
     let (store, attached) = load(file);
     let row = [0, 1, 2].map(|column| shown(&store, attached.sheets[0], 0, column));
     assert_eq!(row, ["11", "21", "1"]);
-    let problems = [
-        LoadProblem::LinkedWorkbook("file:///C:\\Old\\Budget%202024.xlsx".to_owned()),
-        unreadable("B1", "=[2]Annual!A1+1"),
+    let expected = [
+        (
+            ProblemCode::LinkedWorkbookNotLoaded,
+            "file:///C:\\Old\\Budget%202024.xlsx".to_owned(),
+        ),
+        (ProblemCode::OutsideFormulaNotLoaded, "Sheet1!B1".to_owned()),
     ];
-    assert_eq!(attached.problems, problems);
+    assert_eq!(problems(&attached), expected);
 }
 
 #[test]
@@ -755,7 +767,7 @@ fn blank_columns_take_no_room_from_the_formulas_of_other_sheets() {
         .iter()
         .map(|sheet| shown(&store, *sheet, 0, 1));
     assert_eq!(results.collect::<Vec<_>>(), ["1", "1", "1"]);
-    assert_eq!(attached.problems, []);
+    assert_eq!(problems(&attached), []);
 }
 
 /// A sheet of 16,384 columns and 100,000 rows would have too many cells.
@@ -769,7 +781,7 @@ fn settings_for_all_columns_leave_the_room_that_formulas_need() {
 
     let (store, attached) = load(write_workbook_with(&[rows], &extras));
     assert_eq!(shown(&store, attached.sheets[0], 0, 0), "1");
-    assert_eq!(attached.problems, []);
+    assert_eq!(problems(&attached), []);
 }
 
 #[test]
@@ -791,7 +803,7 @@ fn an_unread_sheet_of_a_linked_workbook_is_no_blank_one() {
         formula(&store, sheet, 0, 0).as_deref(),
         Some("='[Budget 2024.xlsx]List'!B2")
     );
-    assert_eq!(attached.problems, []);
+    assert_eq!(problems(&attached), []);
 }
 
 #[test]
@@ -825,8 +837,9 @@ fn formulas_read_what_a_linked_workbook_had_last() {
     );
     assert_eq!(shown(&store, sheet, 0, 1), "13");
     assert_eq!(
-        attached.problems,
-        [LoadProblem::LinkedValues(
+        problems(&attached),
+        [(
+            ProblemCode::LinkedValuesNotLoaded,
             "[Budget 2024.xlsx]Far".to_owned()
         )]
     );
@@ -926,7 +939,8 @@ fn fills_sheets_that_are_there_already() {
     let targets = [Some(sheets[0]), Some(sheets[1]), None];
     let filled = read(file, 1000).unwrap().fill(&mut store, &targets, &[0]);
 
-    assert_eq!(filled.unwrap(), []);
+    let found = filled.unwrap();
+    assert!(found.iter().all(|list| list.as_slice().is_empty()));
     assert_eq!(shown(&store, sheets[0], 1, 2), "8");
     assert_eq!(
         formula(&store, sheets[0], 1, 2).as_deref(),

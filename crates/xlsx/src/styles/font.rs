@@ -1,19 +1,19 @@
 use sheetwrite_document::{
-    Font, FontFamily, FontName, FontSize, TextPosition, ThemeFont, Underline,
+    FileProblems, Font, FontFamily, FontName, FontSize, TextPosition, ThemeFont, Underline,
 };
 
 use super::color::Palette;
 use crate::error::Result;
 use crate::input::Input;
 use crate::number::{parse_flag, parse_index, parse_number};
-use crate::problem::Problems;
+use crate::problem::known;
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 
 pub(super) fn read_font(
     xml: &mut XmlReader<impl Input>,
     palette: &Palette,
-    problems: &mut Problems,
+    problems: &mut FileProblems,
 ) -> Result<Font> {
     let mut font = Font::default();
     loop {
@@ -28,7 +28,12 @@ pub(super) fn read_font(
     }
 }
 
-fn set_property(font: &mut Font, tag: StartTag<'_>, palette: &Palette, problems: &mut Problems) {
+fn set_property(
+    font: &mut Font,
+    tag: StartTag<'_>,
+    palette: &Palette,
+    problems: &mut FileProblems,
+) {
     let written = tag.attribute(b"val");
     let value = written.map_or(&b""[..], |text| text.bytes());
     // `<b/>` is on.
@@ -42,23 +47,23 @@ fn set_property(font: &mut Font, tag: StartTag<'_>, palette: &Palette, problems:
         b"shadow" => font.shadow = is_on,
         b"condense" => font.condense = is_on,
         b"extend" => font.extend = is_on,
-        b"u" => font.underline = problems.known(parse_underline(value)),
-        b"vertAlign" => font.position = problems.known(parse_position(value)),
+        b"u" => font.underline = known(problems, parse_underline(value)),
+        b"vertAlign" => font.position = known(problems, parse_position(value)),
         b"sz" => {
             let size = parse_number(value).and_then(FontSize::from_points);
-            font.size = problems.known(size);
+            font.size = known(problems, size);
         }
-        b"color" => font.color = problems.known(palette.parse_color(tag)),
+        b"color" => font.color = known(problems, palette.parse_color(tag)),
         b"name" => {
             let name = written.and_then(|text| FontName::new(&text.decode()));
-            font.name = problems.known(name);
+            font.name = known(problems, name);
         }
-        b"family" => font.family = problems.known(parse_family(value)),
+        b"family" => font.family = known(problems, parse_family(value)),
         b"charset" => {
             let set = parse_index(value).and_then(|number| u8::try_from(number).ok());
-            font.character_set = problems.known(set);
+            font.character_set = known(problems, set);
         }
-        b"scheme" => font.theme_font = problems.known(parse_theme_font(value)),
+        b"scheme" => font.theme_font = known(problems, parse_theme_font(value)),
         _ => {}
     }
 }

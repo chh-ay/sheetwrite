@@ -7,7 +7,6 @@ import type {
   XlsxWorkbookExportContext,
 } from "@sheetwrite/core";
 import {
-  cellA1,
   colToA1,
   DEFAULT_MAX_CHANGE,
   DEFAULT_MAX_ITERATIONS,
@@ -48,6 +47,7 @@ import { prepareSlicers, slicerFields } from "./pivot-slicers.js";
 import { preparePivots } from "./pivot.js";
 import type { QueryConnection } from "./query-connection.js";
 import { QUERY_TABLE_CONTENT, type QueryTableBinding } from "./query-table.js";
+import { warnProblems } from "./reader-cells.js";
 import {
   assertResource,
   boundedErrorText,
@@ -533,27 +533,8 @@ function warn_of_lost_content(
   context: XlsxCodecContext,
 ): void {
   const names = new Map(sheets.map(({ id, name }) => [id, name]));
-  for (const { sheet, row, col, kind, formula, reason } of file.lostContent()) {
-    const place = { sheet: names.get(sheet), cell: cellA1(row, col) };
-    if (kind === "refused") {
-      emitWarning(context, {
-        ...place,
-        code: "formula-loss",
-        message: `Formula ${formula} was written as its value because Excel refuses it (${reason})`,
-      });
-    } else if (kind === "live-data") {
-      emitWarning(context, {
-        ...place,
-        code: "external-formula",
-        message: "External-data formula was neutralized as inert text on export",
-      });
-    } else {
-      emitWarning(context, {
-        ...place,
-        code: "unsupported-feature",
-        message: "The error #GETTING_DATA was written as #N/A, because an XLSX file can't hold it",
-      });
-    }
+  for (const { sheet, problems } of file.lostContent()) {
+    warnProblems(problems, { sheet: names.get(sheet) }, context);
   }
 }
 

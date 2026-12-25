@@ -8,6 +8,7 @@ use std::io::Write;
 
 use rustc_hash::FxHashMap;
 use sheetwrite_base::{Area, CellError, CellPos, Col, Row};
+use sheetwrite_document::{FileProblems, Loss, ProblemCode};
 use sheetwrite_xlsx::{ErrorReason, SpillObstacle, WrittenFormula};
 
 pub use self::workbook_cells::WorkbookCells;
@@ -95,20 +96,15 @@ fn may_need_host(formula: &str) -> bool {
     formula.contains(['[', '!']) || HOST_FUNCTIONS.into_iter().any(has_call)
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ExportWarning {
-    /// Excel would remove the formula, so its cell has only the value.
-    RefusedFormula {
-        at: CellKey,
-        formula: String,
-        reason: String,
-    },
-    /// The formula reads live data from outside, such as `RTD`. A file must not start that where it
-    /// is opened, so the cell has the formula's text.
-    LiveData { at: CellKey },
-    /// A typed `#GETTING_DATA`, which a file can't hold, was written as `#N/A`.
-    GettingData { at: CellKey },
-}
+const GETTING_DATA: Loss<'static> = (
+    ProblemCode::GettingData,
+    "The error #GETTING_DATA was written as #N/A, because an XLSX file can't hold it",
+);
+const MORE_REFUSED: &str = "More formulas were written as their values because Excel refuses them";
+const LIVE_DATA: Loss<'static> = (
+    ProblemCode::LiveDataFormula,
+    "External-data formula was neutralized as inert text on export",
+);
 
 /// Writes the cells of a sheet.
 pub struct SheetExport {
@@ -116,7 +112,7 @@ pub struct SheetExport {
     options: SheetOptions,
     /// How many of the replaced cells are written.
     replaced_count: usize,
-    warnings: Vec<ExportWarning>,
+    problems: FileProblems,
     cell_count: usize,
     row: Vec<(u32, TakenCell)>,
 }
@@ -152,12 +148,12 @@ struct RowSource<'a> {
 
 impl SheetExport {
     #[must_use]
-    pub const fn new(sheet: u32, options: SheetOptions) -> Self {
+    pub fn new(sheet: u32, options: SheetOptions) -> Self {
         Self {
             sheet: SheetHandle::from_raw(sheet),
             options,
             replaced_count: 0,
-            warnings: Vec::new(),
+            problems: FileProblems::default(),
             cell_count: 0,
             row: Vec::new(),
         }
@@ -169,9 +165,10 @@ impl SheetExport {
         self.cell_count
     }
 
+    /// What the file couldn't take as it was. The places are on this sheet and don't name it.
     #[must_use]
-    pub fn take_warnings(&mut self) -> Vec<ExportWarning> {
-        std::mem::take(&mut self.warnings)
+    pub fn into_problems(self) -> FileProblems {
+        self.problems
     }
 
     /// Writes up to `row_count` more rows that have cells. False after the last one. `store` has the
@@ -298,7 +295,8 @@ impl SheetExport {
             Content::Blank => WrittenValue::Blank,
             Content::Typed => {
                 if error_of(cell.shown).is_some_and(is_on_its_way) {
-                    self.warnings.push(ExportWarning::GettingData { at });
+                    self.problems
+                        .report_own(GETTING_DATA, GETTING_DATA.1, Some(position));
                 }
                 typed_value(source.store, cell.shown, false)
             }
@@ -369,16 +367,18 @@ impl SheetExport {
         formula: &str,
     ) -> Spelled {
         if reads_live_data(formula) {
-            self.warnings.push(ExportWarning::LiveData { at });
+            self.problems
+                .report_own(LIVE_DATA, LIVE_DATA.1, position(at));
             return Spelled::Text(formula.to_owned());
         }
 
         if let Some(fault) = check_formula_syntax(formula) {
-            self.warnings.push(ExportWarning::RefusedFormula {
-                at,
-                formula: formula.to_owned(),
-                reason: fault.message(),
-            });
+            let message = format!(
+                "Formula {formula} was written as its value because Excel refuses it ({})",
+                fault.message()
+            );
+            let loss = (ProblemCode::RefusedFormula, message.as_str());
+            self.problems.report_own(loss, MORE_REFUSED, position(at));
             return Spelled::Value;
         }
 
@@ -444,7 +444,7 @@ pub fn written_value(value: &ReplacedValue) -> WrittenValue<'_> {
     }
 }
 
-fn position((row, column): CellKey) -> Option<CellPos> {
+pub(super) fn position((row, column): CellKey) -> Option<CellPos> {
     Some(CellPos {
         row: Row::new(row)?,
         col: Col::new(column)?,

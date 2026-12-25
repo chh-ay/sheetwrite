@@ -11,6 +11,7 @@ use std::io::Cursor;
 use sheetwrite_base::{Axis, CellError, CellPos, Lines};
 
 use crate::address::{parse_area, parse_cell};
+use crate::workbook_tests::kept_differently;
 use crate::{
     ColumnFormula, ColumnTotal, DateSystem, DefinedName, ErrorKind, Limits, LinkedCell, LinkedName,
     LinkedSheet, LinkedValue, LinkedWorkbook, NewSheet, NewWorkbook, PackageReader, Result,
@@ -265,7 +266,7 @@ fn a_workbook_reads_back_with_its_sheets_names_and_links() {
     assert_eq!(read.date_system(), DateSystem::From1904);
     assert_eq!(read.names(), names);
     assert_eq!(read.linked_workbooks(), links);
-    assert_eq!(read.problems().count(), 0);
+    assert_eq!(kept_differently(read.problems()), []);
 }
 
 fn column(name: &str, total: Option<ColumnTotal>) -> TableColumn {

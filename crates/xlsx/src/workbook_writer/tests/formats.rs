@@ -9,6 +9,7 @@ use sheetwrite_document::{
 };
 
 use super::{cell, inside, open, part, plain_sheet, write};
+use crate::workbook_tests::kept_differently;
 use crate::{CellFormats, ErrorKind, NewWorkbook, Result, SheetFault, WrittenCell, WrittenValue};
 
 const RED: Color = Color::Rgb {
@@ -39,7 +40,7 @@ fn assert_read_back(formats: &[Style]) {
     for (index, format) in (0..).zip(formats) {
         assert_eq!(read.cell_format(index).as_ref(), Some(format), "{index}");
     }
-    assert_eq!(read.problems().count(), 0);
+    assert_eq!(kept_differently(read.problems()), []);
 }
 
 fn with_font(font: Font) -> Style {

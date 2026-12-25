@@ -2,13 +2,14 @@
 
 use std::io::Cursor;
 
+use sheetwrite_document::{FileProblems, ProblemCode};
 use sheetwrite_xlsx::{Limits, NewSheet, NewWorkbook, PackageReader};
 
 use super::export::{
-    ExportWarning, HostSpelling, ReplacedCell, ReplacedValue, SheetExport, SheetOptions,
-    SheetWriter, WorkbookCells,
+    HostSpelling, ReplacedCell, ReplacedValue, SheetExport, SheetOptions, SheetWriter,
+    WorkbookCells,
 };
-use super::loading_tests::{formula, load, shown};
+use super::loading_tests::{formula, load, problems, shown};
 use super::test_workbook::{write_workbook, write_workbook_with, Extras};
 use crate::sheet_handle::SheetHandle;
 use crate::store::{pivot_tests, CellStore};
@@ -26,7 +27,7 @@ impl HostSpelling for Host {
 
 struct Exported {
     file: Vec<u8>,
-    warnings: Vec<ExportWarning>,
+    problems: FileProblems,
 }
 
 fn started_sheet() -> SheetWriter<Vec<u8>> {
@@ -56,7 +57,7 @@ fn export(store: &mut CellStore, sheet: u32, options: SheetOptions, slice: usize
 
     Exported {
         file: writer.finish().unwrap().finish().unwrap(),
-        warnings: export.take_warnings(),
+        problems: export.into_problems(),
     }
 }
 
@@ -206,7 +207,7 @@ fn an_export_that_ends_halfway_lets_the_store_clean_its_texts() {
 fn a_sheet_comes_back_whatever_the_slices() {
     let (mut store, sheet) = loaded();
     let whole = export(&mut store, sheet, SheetOptions::default(), 1000);
-    assert_eq!(whole.warnings, []);
+    assert_eq!(whole.problems.as_slice(), []);
 
     for slice in [1, 2, 3] {
         let sliced = export(&mut store, sheet, SheetOptions::default(), slice);
@@ -214,7 +215,7 @@ fn a_sheet_comes_back_whatever_the_slices() {
     }
 
     let (read, attached) = load(whole.file);
-    assert_eq!(attached.problems, []);
+    assert_eq!(problems(&attached), []);
     let (before, after) = (content(&store, sheet), content(&read, attached.sheets[0]));
     assert_eq!(after, before);
 }
@@ -543,17 +544,18 @@ fn formulas_that_excel_refuses_or_that_start_something_are_not_written() {
     assert!(!row.contains("RTD(") && !row.contains("1+"), "{row}");
     assert!(row.contains("<f>[1]Plan!A1</f>"), "{row}");
     assert!(row.contains("<f ca=\"1\">NOW()</f>"), "{row}");
-    assert!(
-        matches!(
-            exported.warnings.as_slice(),
-            [
-                ExportWarning::LiveData { at: (9, 0) },
-                ExportWarning::RefusedFormula { at: (9, 1), .. },
-            ]
-        ),
-        "{:?}",
-        exported.warnings
-    );
+    let problems = exported.problems.as_slice().iter();
+    let found: Vec<_> = problems
+        .map(|problem| {
+            let place = problem.location.as_ref().map(ToString::to_string);
+            (problem.code, place)
+        })
+        .collect();
+    let expected = [
+        (ProblemCode::LiveDataFormula, Some("A10".to_owned())),
+        (ProblemCode::RefusedFormula, Some("B10".to_owned())),
+    ];
+    assert_eq!(found, expected);
 }
 
 /// A pivot table's output reaches past the store's cells, and a link has a format of its own.

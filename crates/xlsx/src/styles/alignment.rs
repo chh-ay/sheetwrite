@@ -1,37 +1,37 @@
 use sheetwrite_document::{
-    Alignment, HorizontalAlignment, Indent, ReadingOrder, RelativeIndent, RotationDegrees,
-    TextRotation, VerticalAlignment,
+    Alignment, FileProblems, HorizontalAlignment, Indent, ReadingOrder, RelativeIndent,
+    RotationDegrees, TextRotation, VerticalAlignment,
 };
 
 use crate::number::{parse_flag, parse_index};
-use crate::problem::Problems;
+use crate::problem::known;
 use crate::xml::tag::StartTag;
 
 /// Up to here `textRotation` counts upwards from level, and after it downwards.
 const UPRIGHT_DEGREES: u8 = 90;
 
-pub(super) fn parse_alignment(tag: StartTag<'_>, problems: &mut Problems) -> Alignment {
+pub(super) fn parse_alignment(tag: StartTag<'_>, problems: &mut FileProblems) -> Alignment {
     let mut alignment = Alignment::default();
     for attribute in tag.attributes() {
         let value = attribute.value.bytes();
         let is_on = Some(parse_flag(value));
 
         match attribute.name {
-            b"horizontal" => alignment.horizontal = problems.known(parse_horizontal(value)),
-            b"vertical" => alignment.vertical = problems.known(parse_vertical(value)),
-            b"textRotation" => alignment.rotation = problems.known(parse_rotation(value)),
+            b"horizontal" => alignment.horizontal = known(problems, parse_horizontal(value)),
+            b"vertical" => alignment.vertical = known(problems, parse_vertical(value)),
+            b"textRotation" => alignment.rotation = known(problems, parse_rotation(value)),
             b"wrapText" => alignment.wrap_text = is_on,
             b"shrinkToFit" => alignment.shrink_to_fit = is_on,
             b"justifyLastLine" => alignment.justify_last_line = is_on,
             b"indent" => {
                 let indent = parse_small_index(value).and_then(Indent::new);
-                alignment.indent = problems.known(indent);
+                alignment.indent = known(problems, indent);
             }
             b"relativeIndent" => {
                 let indent = parse_relative_indent(value);
-                alignment.relative_indent = problems.known(indent);
+                alignment.relative_indent = known(problems, indent);
             }
-            b"readingOrder" => alignment.reading_order = problems.known(parse_order(value)),
+            b"readingOrder" => alignment.reading_order = known(problems, parse_order(value)),
             _ => {}
         }
     }

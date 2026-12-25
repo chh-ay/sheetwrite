@@ -7,11 +7,12 @@ use std::rc::Rc;
 use js_sys::{Function, Reflect};
 use sheetwrite_base::number_conversion::excel_integer;
 use sheetwrite_base::{Axis, CellError, CellPos, Col, Lines, Row};
+use sheetwrite_document::{problems_answer, FileProblems};
 use sheetwrite_engine::files::xlsx::export::{
-    written_value, CellFormats, DeflatedBytes, Error, ErrorKind, Excess, ExportWarning, ExtraPart,
-    HostSpelling, Limits, NewRelationship, NewSheet, NewWorkbook, Relationship, ReplacedCell,
-    ReplacedValue, RowHeight, RowSettings, SheetExport, SheetOptions, SheetPieces, SheetWriter,
-    Target, Visibility, WorkbookCells, WorkbookPieces, WorkbookWriter, WrittenCell, WrittenValue,
+    written_value, CellFormats, DeflatedBytes, Error, ErrorKind, Excess, ExtraPart, HostSpelling,
+    Limits, NewRelationship, NewSheet, NewWorkbook, Relationship, ReplacedCell, ReplacedValue,
+    RowHeight, RowSettings, SheetExport, SheetOptions, SheetPieces, SheetWriter, Target,
+    Visibility, WorkbookCells, WorkbookPieces, WorkbookWriter, WrittenCell, WrittenValue,
 };
 use wasm_bindgen::prelude::*;
 
@@ -226,7 +227,7 @@ impl XlsxCells {
 pub struct XlsxExport {
     stage: Stage,
     output: Output,
-    warnings: Vec<String>,
+    problems: Vec<FileProblems>,
 }
 
 #[wasm_bindgen]
@@ -249,7 +250,7 @@ impl XlsxExport {
         Self {
             stage: Stage::Description(workbook),
             output: Output::default(),
-            warnings: Vec::new(),
+            problems: Vec::new(),
         }
     }
 
@@ -439,11 +440,7 @@ impl XlsxExport {
         };
         let OpenSheet { writer, export } = *sheet;
 
-        if let Some(mut finished) = export {
-            for warning in finished.take_warnings() {
-                self.warnings.extend(warning_fields(warning));
-            }
-        }
+        self.problems.extend(export.map(SheetExport::into_problems));
         self.stage = Stage::BetweenSheets(Box::new(writer.finish().map_err(failure)?));
         Ok(())
     }
@@ -520,11 +517,12 @@ impl XlsxExport {
         self.output.0.take()
     }
 
-    /// Four texts for each formula that wasn't written as one: `refused` or `live-data`, its cell as
-    /// `row column`, the formula, and the reason. Empty the second time.
-    #[wasm_bindgen(js_name = takeWarnings)]
-    pub fn take_warnings(&mut self) -> Vec<String> {
-        std::mem::take(&mut self.warnings)
+    /// What the finished sheets of a store couldn't keep in the file, as JSON: a list of problems for
+    /// each. Empty the second time.
+    #[wasm_bindgen(js_name = takeProblems)]
+    pub fn take_problems(&mut self) -> String {
+        let finished = std::mem::take(&mut self.problems);
+        problems_answer(finished.iter().map(FileProblems::as_slice))
     }
 
     /// Ends the file. Its last bytes are there for `take`. `formats` is the whole of `xl/styles.xml`.
@@ -588,32 +586,5 @@ impl XlsxExport {
         let writer = workbook.start_sheet().map_err(failure)?;
         self.stage = Stage::InSheet(Box::new(OpenSheet { writer, export }));
         Ok(())
-    }
-}
-
-fn warning_fields(warning: ExportWarning) -> [String; 4] {
-    match warning {
-        ExportWarning::RefusedFormula {
-            at: (row, column),
-            formula,
-            reason,
-        } => [
-            "refused".to_owned(),
-            format!("{row} {column}"),
-            formula,
-            reason,
-        ],
-        ExportWarning::LiveData { at: (row, column) } => [
-            "live-data".to_owned(),
-            format!("{row} {column}"),
-            String::new(),
-            String::new(),
-        ],
-        ExportWarning::GettingData { at: (row, column) } => [
-            "getting-data".to_owned(),
-            format!("{row} {column}"),
-            String::new(),
-            String::new(),
-        ],
     }
 }

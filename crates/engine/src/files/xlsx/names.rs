@@ -1,7 +1,7 @@
+use sheetwrite_document::{FileProblems, ProblemCode};
 use sheetwrite_xlsx::DefinedName;
 
 use super::linked_workbooks::LinkedWorkbooks;
-use super::LoadProblem;
 use crate::calc::{parse, Ast, NameId, RangeFlags, RefFlags};
 use crate::convert::usize_from_u32;
 use crate::formula_xlsx::formula_from_file;
@@ -51,7 +51,7 @@ pub(super) fn attach(
     store: &mut CellStore,
     sheets: &[SheetHandle],
     links: &LinkedWorkbooks,
-    problems: &mut Vec<LoadProblem>,
+    problems: &mut FileProblems,
 ) -> Vec<NameId> {
     let mut ids = Vec::with_capacity(names.len());
     for name in names {
@@ -62,7 +62,7 @@ pub(super) fn attach(
         };
         match inserted {
             Some(id) => ids.push(id),
-            None => problems.push(LoadProblem::Name(name.name.clone())),
+            None => problems.report((ProblemCode::NameNotLoaded, &name.name), None),
         }
     }
 

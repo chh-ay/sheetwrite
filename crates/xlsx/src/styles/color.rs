@@ -1,10 +1,10 @@
 use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_document::{Color, PaletteIndex, Rgb, ThemeColor, Tint};
+use sheetwrite_document::{Color, FileProblems, PaletteIndex, Rgb, ThemeColor, Tint};
 
 use crate::error::Result;
 use crate::input::Input;
 use crate::number::{parse_flag, parse_index, parse_number};
-use crate::problem::Problems;
+use crate::problem::known;
 use crate::spreadsheet::check_root;
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
@@ -59,13 +59,13 @@ impl Palette {
     pub(super) fn read_color(
         &self,
         xml: &mut XmlReader<impl Input>,
-        problems: &mut Problems,
+        problems: &mut FileProblems,
     ) -> Result<Option<Color>> {
         let mut color = None;
         loop {
             match xml.next_token()? {
                 Token::Start(tag) if tag.local_name() == b"color" => {
-                    color = problems.known(self.parse_color(tag));
+                    color = known(problems, self.parse_color(tag));
                     xml.skip_element()?;
                 }
                 Token::Start(_) => xml.skip_element()?,
