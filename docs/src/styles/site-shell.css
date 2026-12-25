@@ -262,6 +262,7 @@ details[open] > summary > .sw-disclosure-icon {
 
 /* An index reads as a searchable catalogue; a symbol reads as a set of explicit disclosures. */
 .sw-symbol-filter {
+  padding-block-start: var(--sw-space-8);
   display: grid;
   gap: var(--sw-space-2);
   margin-bottom: var(--sw-space-6);
