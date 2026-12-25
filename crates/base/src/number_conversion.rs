@@ -89,6 +89,31 @@ pub const fn f64_from_i64(value: i64) -> f64 {
     number
 }
 
+/// Widens a `u64` to the `f64` that Power Query M numbers are. Exact up to
+/// 2^53; a larger value rounds to the nearest `f64`, as M itself stores it.
+#[inline(always)]
+#[must_use]
+pub const fn f64_from_u64(value: u64) -> f64 {
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_precision_loss,
+        reason = "M numbers are doubles, so a value above 2^53 rounds as M rounds it"
+    )]
+    let number = value as f64;
+    number
+}
+
+#[must_use]
+pub fn u64_from_usize(value: usize) -> u64 {
+    u64::try_from(value).unwrap_or(u64::MAX)
+}
+
+/// Narrows a size in a file to a length in memory, saturating.
+#[must_use]
+pub fn usize_from_u64(value: u64) -> usize {
+    usize::try_from(value).unwrap_or(usize::MAX)
+}
+
 /// Excel's rule for a whole-number argument: drop the fraction toward zero, and
 /// `#NUM!` outside `i64`.
 #[inline(always)]

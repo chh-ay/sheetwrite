@@ -244,12 +244,27 @@ describe("the sheet menu", () => {
   });
 
   /** Microsoft Support: Excel asks before it deletes a sheet that holds data. */
+  it("keeps plain keys on a tab away from the cells", () => {
+    const at = { kind: "cell", addr: { sheet: "a", row: 2, col: 0 } } as const;
+    grid.setSelection(at);
+    const tab = host.querySelector<HTMLElement>('[role="tab"][data-sheet-id="a"]');
+    if (!tab) throw new Error("expected the tab of a");
+    tab.focus();
+    for (const key of ["Enter", "Tab", " ", "x", "ArrowRight", "Backspace"]) {
+      tab.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+      expect([key, grid.getSelection()]).toEqual([key, at]);
+      expect(host.querySelector("textarea:not([readonly])")).toBeNull();
+    }
+  });
+
   it("asks before removing a sheet with data, and removes an empty sheet at once", async () => {
     const remove = (id: SheetId): void => {
       const tab = host.querySelector<HTMLElement>(`[role="tab"][data-sheet-id="${id}"]`);
       if (!tab) throw new Error(`expected the tab of ${id}`);
       tab.focus();
-      tab.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+      tab.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true }),
+      );
     };
     set("a", 0, { kind: "literal", value: 5 });
 
@@ -266,8 +281,11 @@ describe("the sheet menu", () => {
     await answerDialog(host, "Delete");
     expect(names()).toEqual(["Costs", "Old", "Notes"]);
 
+    set("d", 0, { kind: "literal", value: 7 });
     remove("b");
     expect(names()).toEqual(["Old", "Notes"]);
+    // Notes shows now, and the tab's key didn't clear its cell.
+    expect(store.getCell({ sheet: "d", row: 0, col: 0 }).resolved).toBe(7);
     expect(host.querySelector(".sheetwrite-dialog")).toBeNull();
   });
 });

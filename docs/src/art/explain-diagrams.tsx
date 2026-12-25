@@ -172,21 +172,20 @@ export function EngineApiDiagram() {
       ]}
       steps={[
         {
-          title: "Initialize",
-          code: ["initSheetwrite()"],
-          lines: ["Once, before the first grid"],
+          title: "Create the grid",
+          code: ["createGrid(host, { workbook })"],
+          lines: ["Loads the engine once"],
           tone: "accent",
         },
         {
-          title: "Create the grid",
-          code: ["createGrid(host, { workbook })"],
-          lines: ["Every function calculates"],
+          title: "Calculate",
+          lines: ["Every function works"],
         },
       ]}
       text={{
         title: "One engine, loaded by family",
         description:
-          "@sheetwrite/wasm is the one formula engine. initSheetwrite loads its primary module once, before you create a grid; each family of functions loads the first time a formula needs it, and the grid then calculates every function.",
+          "@sheetwrite/wasm is the one formula engine. The page's first createGrid loads its primary module once; each family of functions loads the first time a formula needs it, and the grid then calculates every function.",
       }}
     />
   );

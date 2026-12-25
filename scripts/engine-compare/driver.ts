@@ -1124,47 +1124,6 @@ export class CaseDriver {
 
   private send_model(): boolean {
     const model = this.definitions.model;
-    // An engine before 0.9.0 takes five strings for each relationship, measure and column.
-    if ("setRelationships" in this.store) {
-      const engine = this.store as {
-        setRelationships(strings: string[], inactive: Uint32Array): boolean;
-      };
-      const relationships = model?.relationships ?? [];
-      const inactive = relationships.flatMap((one, at) => (one.active === false ? [at] : []));
-      return engine.setRelationships(
-        [
-          ...relationships.flatMap(({ id, from, to }) => [
-            id,
-            from.table,
-            from.column,
-            to.table,
-            to.column,
-          ]),
-          ...(model?.measures ?? []).flatMap((one) => [
-            one.id,
-            one.table,
-            one.formula,
-            "",
-            one.name,
-          ]),
-          ...(model?.calculatedColumns ?? []).flatMap((one) => [
-            one.id,
-            one.table,
-            one.formula,
-            "\0",
-            one.name,
-          ]),
-          ...(model?.dateTables ?? []).flatMap((one) => [
-            one.table,
-            one.table,
-            one.column,
-            "\u0001",
-            "",
-          ]),
-        ],
-        new Uint32Array(inactive),
-      );
-    }
     return this.slop_data_model.send(this.store, model, []);
   }
 

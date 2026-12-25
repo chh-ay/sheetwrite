@@ -6,7 +6,7 @@ icon: server
 ---
 
 ```ts prelude="core" partial="requires a workbook and host-provided datasource" title="Mount a paged datasource"
-createGrid(host, {
+await createGrid(host, {
   workbook,
   datasource,
   datasourceStorage: { mode: "paged" },
@@ -72,7 +72,7 @@ const datasource: DataSource = {
   },
 };
 
-createGrid(host, {
+await createGrid(host, {
   workbook,
   datasource,
   datasourceStorage: { mode: "paged" },

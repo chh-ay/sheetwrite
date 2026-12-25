@@ -8,7 +8,7 @@ icon: ribbon
 Set `config` to show the built-in toolbar, or `config: { ribbon: true }` to show an Excel-style ribbon instead. The toolbar, the full ribbon and the compact ribbon render one command model: the same commands, glyphs, enabled and pressed state, keyboard behavior and accessible names.
 
 ```ts prelude="core" partial="requires a host and the Budget workbook shown in Full setup" title="Show the ribbon"
-const grid = createGrid(host, { workbook, config: { ribbon: true } });
+const grid = await createGrid(host, { workbook, config: { ribbon: true } });
 console.log(grid.getCommandState("undo").disabled); // true: no history yet
 ```
 
@@ -54,7 +54,7 @@ The ribbon appears above the grid with the Home, Insert, Formulas, Data, Review 
 <summary>Full setup</summary>
 
 ```ts compile title="Grid with the Excel-style ribbon"
-import { createGrid, initSheetwrite, type Workbook } from "@sheetwrite/core";
+import { createGrid, type Workbook } from "@sheetwrite/core";
 import "@sheetwrite/core/styles.css";
 
 const host = document.querySelector<HTMLElement>("#grid");
@@ -76,8 +76,7 @@ const workbook: Workbook = {
   ],
 };
 
-await initSheetwrite();
-const grid = createGrid(host, { workbook, config: { ribbon: true } });
+const grid = await createGrid(host, { workbook, config: { ribbon: true } });
 console.log(grid.getCommandState("undo").disabled); // true: no history yet
 ```
 
@@ -203,7 +202,7 @@ The compact ribbon shows the selected tab's commands on one row, like Excel's si
 - Groups that do not fit on the row fold into dropdown buttons, as in the full ribbon.
 
 ```ts prelude="core" partial="requires a host and the Budget workbook shown in Full setup" title="Compact ribbon on narrow screens"
-const grid = createGrid(host, {
+const grid = await createGrid(host, {
   workbook,
   config: { ribbon: { mode: "auto", compactWidth: 900 } },
 });
@@ -278,11 +277,11 @@ The ribbon and the toolbar are sized and colored from the inputs in `@sheetwrite
 The toolbar shows the ribbon's commands on one row, in ribbon order (Home, Insert, Formulas, Data, View), with a separator between groups. Commands that do not fit move, in order, into a **More commands** button at the end of the row. It opens the remaining commands in a popup group, so every command stays reachable at any width.
 
 ```ts prelude="core" partial="requires surrounding host state" title="Toolbar flags"
-createGrid(host, { workbook, config: {} });                 // toolbar with the default commands
-createGrid(host, { workbook, config: { sort: false } });    // toolbar, no sort commands
-createGrid(host, { workbook, config: { export: true } });   // toolbar with Export CSV and Export XLSX
-createGrid(host, { workbook, config: { toolbar: false } }); // no toolbar
-createGrid(host, { workbook });                             // no toolbar (config omitted)
+await createGrid(host, { workbook, config: {} });                 // toolbar with the default commands
+await createGrid(host, { workbook, config: { sort: false } });    // toolbar, no sort commands
+await createGrid(host, { workbook, config: { export: true } });   // toolbar with Export CSV and Export XLSX
+await createGrid(host, { workbook, config: { toolbar: false } }); // no toolbar
+await createGrid(host, { workbook });                             // no toolbar (config omitted)
 ```
 
 | Key | Effect |
@@ -324,7 +323,7 @@ These `GridConfig` fields ([`CommandFlags`](/docs/api/core/command-flags/)) choo
 A custom `toolbar: ToolbarItem[]` list names built-in actions, separators, or `onClick(grid)` callbacks. Every control acts on the current selection; see [Selection and keyboard → Selection model](/docs/features/grid/selection-and-keyboard/#selection-model).
 
 ```ts prelude="core" partial="requires surrounding host state" title="Custom toolbar items"
-createGrid(host, {
+await createGrid(host, {
   workbook,
   config: {
     toolbar: [
@@ -356,7 +355,7 @@ Every toolbar option from releases before 0.7 keeps working. These parts render 
 
 ### Export buttons
 
-- The export flag always enables CSV. The XLSX button requires an explicit optional installation and `initSheetwrite({ addons: [xlsxAddon()] })` before use. The framework packages do not install an XLSX backend.
+- The export flag always enables CSV. The XLSX button requires an explicit optional installation and `engine: { addons: [xlsxAddon()] }` in `createGrid`, or `initSheetwrite({ addons: [xlsxAddon()] })` before a component mounts. The framework packages do not install an XLSX backend.
 - Direct `grid.exportXlsx(...)` calls reject on failure.
 - Built-in toolbar and context-menu actions show an alert and emit one `export-error` event for CSV or XLSX failures.
 - `grid.actions.exportXlsx()` returns a promise that does not reject.

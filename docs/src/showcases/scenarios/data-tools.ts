@@ -2,12 +2,7 @@ import { observeSiteTheme } from "@docs/lib/site-theme.js";
 import { frameOnStart } from "@docs/showcases/lib/first-view.js";
 import { fitColumnsToHost, openAtTopLeft } from "@docs/showcases/lib/grid-view.js";
 import { siteGridTheme } from "@docs/showcases/site-grid-theme.js";
-import {
-  createGrid,
-  initSheetwrite,
-  type ApplyTransactionResult,
-  type Grid,
-} from "@sheetwrite/core";
+import { createGrid, type ApplyTransactionResult, type Grid } from "@sheetwrite/core";
 
 export const DATA_ROWS = 4800;
 export const DATA_SHEET = "operations";
@@ -164,7 +159,7 @@ export interface DataToolsScenario {
 
 export function createDataToolsScenario(host: HTMLElement): DataToolsScenario {
   let grid: Grid | null = null;
-  let disposed = false;
+  const disposal = new AbortController();
   let manager = false;
   let sequence = 0;
   const listeners = new Set<() => void>();
@@ -280,37 +275,37 @@ export function createDataToolsScenario(host: HTMLElement): DataToolsScenario {
       probes: { ...state.probes, [key]: { stored, outcome } },
     };
   }
-  const ready = initSheetwrite()
-    .then(() => {
-      if (disposed) return;
-      const columns = DATA_COLUMNS.map((column) => ({ ...column }));
-      fitColumnsToHost(columns, host.clientWidth, DATA_ROWS);
-      grid = createGrid(host, {
-        workbook: {
-          activeSheet: DATA_SHEET,
-          sheets: [
-            {
-              id: DATA_SHEET,
-              name: "Dispatch operations",
-              rowCount: DATA_ROWS + FIRST_ORDER,
-              columns,
-              frozenRows: FIRST_ORDER,
-              // Excel's AutoFilter: filter buttons on the header row, which never filters.
-              autoFilter: {
-                range: {
-                  sheet: DATA_SHEET,
-                  start: { row: 0, col: 0 },
-                  end: { row: LAST_ORDER, col: DATA_COLUMNS.length - 1 },
-                },
-              },
+  const columns = DATA_COLUMNS.map((column) => ({ ...column }));
+  fitColumnsToHost(columns, host.clientWidth, DATA_ROWS);
+  const ready = createGrid(host, {
+    workbook: {
+      activeSheet: DATA_SHEET,
+      sheets: [
+        {
+          id: DATA_SHEET,
+          name: "Dispatch operations",
+          rowCount: DATA_ROWS + FIRST_ORDER,
+          columns,
+          frozenRows: FIRST_ORDER,
+          // Excel's AutoFilter: filter buttons on the header row, which never filters.
+          autoFilter: {
+            range: {
+              sheet: DATA_SHEET,
+              start: { row: 0, col: 0 },
+              end: { row: LAST_ORDER, col: DATA_COLUMNS.length - 1 },
             },
-          ],
+          },
         },
-        data: buildOperationsData(),
-        theme: siteGridTheme(host),
-        // The ribbon's Data tab: Filter, and Data Validation for the rules below.
-        config: { toolbar: true, ribbon: { mode: "auto" }, tabs: false },
-      });
+      ],
+    },
+    data: buildOperationsData(),
+    theme: siteGridTheme(host),
+    // The ribbon's Data tab: Filter, and Data Validation for the rules below.
+    config: { toolbar: true, ribbon: { mode: "auto" }, tabs: false },
+    signal: disposal.signal,
+  })
+    .then((started) => {
+      grid = started;
       openAtTopLeft(grid);
       unsubscribes.push(frameOnStart(grid, host));
       const range = (col: number) => ({
@@ -391,6 +386,7 @@ export function createDataToolsScenario(host: HTMLElement): DataToolsScenario {
       refresh();
     })
     .catch((cause: unknown) => {
+      if (disposal.signal.aborted) return;
       state = { ...state, error: String(cause) };
       publish();
     });
@@ -469,7 +465,7 @@ export function createDataToolsScenario(host: HTMLElement): DataToolsScenario {
       refresh();
     },
     dispose() {
-      disposed = true;
+      disposal.abort();
       for (const unsubscribe of unsubscribes) unsubscribe();
       grid?.destroy();
       grid = null;

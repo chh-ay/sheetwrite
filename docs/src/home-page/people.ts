@@ -7,7 +7,7 @@
  * lands in the other sheet. Until it lands, that sheet's cells are covered with
  * the numbers they showed before.
  */
-import { type CellAddress, initSheetwrite, type VersionedOperation } from "@sheetwrite/core";
+import type { CellAddress, VersionedOperation } from "@sheetwrite/core";
 
 import { ShowcaseCollaborationServer } from "../showcases/collaboration-protocol.js";
 import {
@@ -252,7 +252,6 @@ function state_in_words(
 }
 
 export const startPeople: StartScene = async (section) => {
-  await initSheetwrite();
   const hosts = {
     mine: part<HTMLElement>(section, "#mine"),
     hers: part<HTMLElement>(section, "#hers"),
@@ -263,7 +262,7 @@ export const startPeople: StartScene = async (section) => {
   const plug = part<HTMLButtonElement>(section, "[data-plug]");
   const top = pageRowOf(hosts.mine);
   const column_width = (): number => pageColumns(section.clientWidth).column;
-  const first = firstDocument(hosts.mine, top, column_width());
+  const first = await firstDocument(hosts.mine, top, column_width());
   const server = new ShowcaseCollaborationServer(first);
 
   const places = new ScenePlaces(section, hosts);
@@ -277,8 +276,8 @@ export const startPeople: StartScene = async (section) => {
   /** Set once both windows are open; they report their first states before that. */
   let courier: Courier | undefined;
 
-  const open_window = (key: PersonKey, start: CellAddress): Person =>
-    new Person({
+  const open_window = (key: PersonKey, start: CellAddress): Promise<Person> =>
+    Person.open({
       key,
       host: hosts[key],
       server,
@@ -308,8 +307,8 @@ export const startPeople: StartScene = async (section) => {
     waits.textContent = state_in_words(persons, is_online, courier.isIdle);
   };
   const persons = {
-    mine: open_window("mine", cellAt(SHEET, top + 1, MINE_COLUMN)),
-    hers: open_window("hers", cellAt(SHEET, top + 3, HERS_COLUMN)),
+    mine: await open_window("mine", cellAt(SHEET, top + 1, MINE_COLUMN)),
+    hers: await open_window("hers", cellAt(SHEET, top + 3, HERS_COLUMN)),
   };
   const carrier = new Courier({
     section,

@@ -1,5 +1,5 @@
 import { errorText } from "@docs/lib/errors.js";
-import { createGrid, type Grid, initSheetwrite, type Workbook } from "@sheetwrite/core";
+import { createGrid, type Grid, type Workbook } from "@sheetwrite/core";
 import { createSignal, onCleanup, onMount } from "solid-js";
 
 import "@sheetwrite/core/styles.css";
@@ -33,19 +33,17 @@ export function FormulasEngineFixture() {
   onMount(() => {
     const element = host;
     if (!element) return;
-    let is_disposed = false;
+    const removal = new AbortController();
     let grid: Grid | undefined;
     let stop_changes: (() => void) | undefined;
     onCleanup(() => {
-      is_disposed = true;
+      removal.abort();
       stop_changes?.();
       grid?.destroy();
     });
 
-    void initSheetwrite().then(
-      () => {
-        if (is_disposed) return;
-        const mounted = createGrid(element, { workbook });
+    void createGrid(element, { workbook, signal: removal.signal }).then(
+      (mounted) => {
         grid = mounted;
         const address = { sheet: "distribution", row: 0, col: 0 };
         const report_value = () => {
@@ -67,7 +65,7 @@ export function FormulasEngineFixture() {
         report_value();
       },
       (error: unknown) => {
-        if (!is_disposed) set_status(errorText(error));
+        if (!removal.signal.aborted) set_status(errorText(error));
       },
     );
   });

@@ -42,7 +42,6 @@ import {
 } from "./engine.js";
 import { SheetwriteError } from "./errors.js";
 import { DEFAULT_DISTINCT_VALUES_LIMIT } from "./grid-constants.js";
-import { reportOpenedAboveLimit } from "./host-data.js";
 import { releaseOwnedArrays } from "./json-bytes.js";
 import { patchSheetId } from "./operation-facts.js";
 import {
@@ -316,7 +315,7 @@ export class SheetwriteStore implements Store {
     const store = SheetwriteStore.open(saved, options);
     const filled_cells = cellsToFill(store.workbook, undefined);
     if (filled_cells > store.filled_cells_max) {
-      reportOpenedAboveLimit(store, filled_cells, store.filled_cells_max, options.onDataProblem);
+      store.data_engine.loadProblems.openedAboveLimit(filled_cells, store.filled_cells_max);
     }
     return store;
   }
@@ -367,6 +366,7 @@ export class SheetwriteStore implements Store {
         mutationPolicy: this.mutation_policy,
         transactionResourceLimits: this.transaction_resource_limits,
         snapshotResourceLimits: this.snapshot_resource_limits,
+        onDataProblem: this.data_engine.loadProblems.tell,
       }),
     );
   }
