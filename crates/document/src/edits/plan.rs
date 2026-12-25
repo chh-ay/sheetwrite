@@ -12,7 +12,7 @@ use crate::edits::allowed_change::{
 };
 use crate::edits::apply::{EditOptions, OnRefusedCell};
 use crate::edits::cell_input::{CellInput, CellInputs};
-use crate::edits::edit::{ClearedPart, Edit, EditAction};
+use crate::edits::edit::{ClearedPart, ClearedParts, Edit, EditAction};
 use crate::edits::problems::{fixed_problem, no_room_problem};
 use crate::edits::target::{cells_of, sheet_of, Refusal, Target};
 use crate::edits::validation::{failing_cells, ActiveRule, NewContent};
@@ -38,6 +38,8 @@ pub(super) struct PlannedList {
     pub(super) written_cells: Vec<A1Reference>,
     pub(super) problems: Vec<Problem>,
     pub(super) is_refused: bool,
+    /// Once they are taken.
+    pub(super) has_changes: bool,
     edit_index: u32,
     written_cell_count: u64,
     formula_byte_count: usize,
@@ -46,7 +48,12 @@ pub(super) struct PlannedList {
 impl PlannedList {
     /// The changes so far, to make them before the next edit is planned.
     pub(super) fn take_changes(&mut self) -> Vec<AllowedChange> {
+        self.has_changes |= !self.changes.is_empty();
         std::mem::take(&mut self.changes)
+    }
+
+    pub(super) const fn edit_index(&self) -> u32 {
+        self.edit_index
     }
 
     /// For the whole list, whatever its other edits are.
@@ -82,7 +89,7 @@ impl Planner<'_> {
         rules
     }
 
-    fn report(&mut self, problem: Problem) {
+    pub(super) fn report(&mut self, problem: Problem) {
         let of_edit = problem.in_edit(self.list.edit_index);
         self.list.problems.push(of_edit);
     }
@@ -102,20 +109,29 @@ impl Planner<'_> {
                 self.report_unchanged(&target, is_all_there);
                 Ok(())
             }
-            Edit::ClearCells { target, parts } => {
-                let clears = |part| parts.as_ref().is_some_and(|all| all.has(part));
-                let mut is_all_there = true;
-                if clears(ClearedPart::Styles) {
-                    is_all_there &= self.add_style(&target, None)?;
-                }
-                if parts.is_none() || clears(ClearedPart::Content) {
-                    is_all_there &= self.add_clear(&target)?;
-                }
-                self.report_unchanged(&target, is_all_there);
-                Ok(())
-            }
+            Edit::ClearCells { target, parts } => self.clear_parts(&target, parts.as_ref()),
+            Edit::SetObject(object) => self.set_object(object),
+            Edit::RemoveObject(object) => self.remove_object(object),
             Edit::NotSupported(action) => Err(not_possible(action)),
         }
+    }
+
+    fn clear_parts(
+        &mut self,
+        target: &A1Reference,
+        parts: Option<&ClearedParts>,
+    ) -> Result<(), Refusal> {
+        let clears = |part| parts.is_some_and(|all| all.has(part));
+        let mut is_all_there = true;
+        if clears(ClearedPart::Styles) {
+            is_all_there &= self.add_style(target, None)?;
+        }
+        if parts.is_none() || clears(ClearedPart::Content) {
+            is_all_there &= self.add_clear(target)?;
+        }
+
+        self.report_unchanged(target, is_all_there);
+        Ok(())
     }
 
     fn add_write(&mut self, address: &A1Reference, values: CellInputs) -> Result<(), Refusal> {
@@ -559,7 +575,7 @@ impl Planner<'_> {
     }
 
     /// For cells that stay as they are. What is left out doesn't stop the rest.
-    fn refuse(&mut self, problems: Vec<Problem>) {
+    pub(super) fn refuse(&mut self, problems: Vec<Problem>) {
         let is_skipping = self.options.on_refused_cell == OnRefusedCell::Skip;
         self.list.is_refused |= !problems.is_empty() && !is_skipping;
 
@@ -681,7 +697,7 @@ fn size_of(area: Area) -> BlockSize {
     }
 }
 
-fn area_of_sheet(size: BlockSize) -> Option<Area> {
+pub(super) fn area_of_sheet(size: BlockSize) -> Option<Area> {
     let first = CellPos {
         row: Row::new(0)?,
         col: Col::new(0)?,

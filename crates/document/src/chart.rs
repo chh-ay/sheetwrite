@@ -103,7 +103,7 @@ whole_number! {
 }
 
 record! {
-    Chart {
+    Chart changed by field {
         id: ObjectId = "id",
         anchor: Anchor = "anchor",
         layer: Layer = "layer",

@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::rc::Rc;
 
 use crate::record::{write_string, Input, Record};
@@ -70,6 +71,31 @@ impl ObjectId {
         }
 
         Self(Rc::from(start + &ending))
+    }
+}
+
+/// Ids for objects that a person makes. Nobody else who edits the same workbook gets one of
+/// them, and later ones come after earlier ones.
+#[derive(Clone, Debug)]
+pub struct NewIds {
+    start: String,
+    given_count: Cell<u32>,
+}
+
+impl NewIds {
+    /// `random` is another number each time that a workbook is opened.
+    #[must_use]
+    pub fn new(random: u64) -> Self {
+        Self {
+            start: format!("n{random:016x}"),
+            given_count: Cell::new(0),
+        }
+    }
+
+    pub fn next(&self) -> ObjectId {
+        let number = self.given_count.get() + 1;
+        self.given_count.set(number);
+        ObjectId(Rc::from(format!("{}-{number:010}", self.start)))
     }
 }
 

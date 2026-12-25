@@ -14,10 +14,12 @@ use crate::cell_block::{BlockSize, CellBlock, CellOffset};
 use crate::document::moved_formulas::pieces_after_move;
 use crate::document::DocumentChanges;
 use crate::formula::FormulaReferences;
-use crate::ids::SheetId;
+use crate::ids::{ObjectScope, SheetId};
 use crate::moved_cells::{MadeBy, MovedCells};
 use crate::object::change::ObjectChanges;
+use crate::object::patch::ObjectPatch;
 use crate::object::shared::SharedObject;
+use crate::object::DocumentObject;
 use crate::objects::references_of;
 use crate::sheet_area::SheetArea;
 use crate::sorted_rows::RowOrder;
@@ -192,9 +194,7 @@ impl EarlierLines<'_> {
         }
 
         let is_shortened = places.len() < count;
-        let row_count = u32::try_from(places.len())
-            .ok()
-            .ok_or(BlockError::TooLarge)?;
+        let row_count = u32::try_from(places.len())?;
         let size = BlockSize::new(row_count, 1).ok_or(BlockError::TooLarge)?;
         let block = cells
             .block()
@@ -379,14 +379,16 @@ impl EarlierLines<'_> {
             return AfterEarlier::NoLongerFits;
         }
 
-        let (objects, is_shortened) = self.objects(&changes.objects);
+        let (objects, has_lost_objects) = self.objects(&changes.objects);
+        let (patches, has_lost_patches) = self.patches(&changes.patches);
+        let is_shortened = has_lost_objects || has_lost_patches;
         let after = DocumentChanges {
             tabs: changes.tabs.clone(),
             settings: changes.settings.clone(),
             objects,
+            patches,
         };
-        let is_empty =
-            after.tabs.is_empty() && after.settings.is_empty() && after.objects.is_empty();
+        let is_empty = after == DocumentChanges::default();
 
         AfterEarlier::of(
             (!is_empty)
@@ -400,8 +402,6 @@ impl EarlierLines<'_> {
     /// Whether some are left out: their cells are gone, or the lines tear them apart. Of
     /// a rule that its formulas split, the first part stays.
     fn objects(&self, changes: &ObjectChanges) -> (ObjectChanges, bool) {
-        let moved =
-            MovedCells::on_sheet(self.sheet_id, Shift::Lines(self.edit)).made_by(MadeBy::Peer);
         let mut left = ObjectChanges::default();
         let mut is_shortened = false;
 
@@ -411,13 +411,7 @@ impl EarlierLines<'_> {
                 continue;
             };
 
-            let references = references_of(object, self.formulas);
-            let after = pieces_after_move(object, &key.scope, &moved, references, self.formulas);
-            let pieces = match after {
-                Ok(None) => vec![object.clone()],
-                Ok(Some(pieces)) => pieces.on_own_sheet,
-                Err(_) => Vec::new(),
-            };
+            let pieces = self.pieces(&key.scope, object);
             is_shortened |= pieces.len() != 1;
             if let Some(piece) = pieces.into_iter().next() {
                 left.push(key.clone(), Some(SharedObject::from(piece)));
@@ -425,6 +419,33 @@ impl EarlierLines<'_> {
         }
 
         (left, is_shortened)
+    }
+
+    /// As [`Self::objects`]. The new values follow with the object that each patch keeps.
+    fn patches(&self, patches: &[ObjectPatch]) -> (Vec<ObjectPatch>, bool) {
+        let mut left = Vec::with_capacity(patches.len());
+        let mut is_shortened = false;
+
+        for patch in patches {
+            let pieces = self.pieces(patch.scope(), patch.whole());
+            is_shortened |= pieces.len() != 1;
+            let first = pieces.into_iter().next();
+            left.extend(first.map(|whole| patch.moved_to(whole)));
+        }
+
+        (left, is_shortened)
+    }
+
+    fn pieces(&self, scope: &ObjectScope, object: &DocumentObject) -> Vec<DocumentObject> {
+        let moved =
+            MovedCells::on_sheet(self.sheet_id, Shift::Lines(self.edit)).made_by(MadeBy::Peer);
+        let references = references_of(object, self.formulas);
+
+        match pieces_after_move(object, scope, &moved, references, self.formulas) {
+            Ok(None) => vec![object.clone()],
+            Ok(Some(pieces)) => pieces.on_own_sheet,
+            Err(_) => Vec::new(),
+        }
     }
 }
 

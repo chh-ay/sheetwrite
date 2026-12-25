@@ -134,7 +134,7 @@ one_of! {
 }
 
 record! {
-    DashboardItem {
+    DashboardItem changed by field {
         id: ObjectId = "id",
         grid_box: DashboardBox = "box",
         content: DashboardContent = "content",

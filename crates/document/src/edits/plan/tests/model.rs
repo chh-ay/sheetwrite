@@ -15,12 +15,14 @@ use crate::edits::cell_input::CellInput;
 use crate::edits::edit::{edits_from_json, Edit};
 use crate::edits::result::EditResult;
 use crate::edits::workbook::{
-    area_of_block, CalculatedCells, EditableWorkbook, EditedSheet, EditedWorkbook, LockState,
-    ProtectedWorkbook, RuleAnswer, RuleValue, TriedCell, TypedCells, UndoList,
+    area_of_block, CalculatedCells, EditableWorkbook, EditedSheet, EditedWorkbook, FinishedEdit,
+    LockState, ProtectedWorkbook, RuleAnswer, RuleValue, TriedCell, TypedCells, UndoList,
 };
 use crate::formula::a1_text::A1Text;
 use crate::formula::{EndFromCell, Formula, FormulaReferences};
 use crate::ids::{ObjectId, SheetId};
+use crate::object::change::{ObjectChanges, ObjectKey};
+use crate::object::DocumentObject;
 use crate::protected_range::ProtectedRange;
 use crate::record::from_json;
 use crate::sheet_area::SheetArea;
@@ -418,6 +420,14 @@ impl EditedWorkbook for Model {
         })
     }
 
+    fn object(&self, _key: &ObjectKey) -> Option<DocumentObject> {
+        None
+    }
+
+    fn new_object_id(&self) -> ObjectId {
+        ObjectId::new("new").unwrap()
+    }
+
     fn validation_rules(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ValidationRule> {
         let is_here = sheet_id.as_str() == "s1";
         let mut rules = self.rules.clone();
@@ -622,6 +632,14 @@ impl EditedWorkbook for ModelInSteps<'_> {
         self.model.sheet(typed_name)
     }
 
+    fn object(&self, key: &ObjectKey) -> Option<DocumentObject> {
+        self.model.object(key)
+    }
+
+    fn new_object_id(&self) -> ObjectId {
+        self.model.new_object_id()
+    }
+
     fn validation_rules(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ValidationRule> {
         self.model.validation_rules(sheet_id, areas)
     }
@@ -705,7 +723,7 @@ impl EditableWorkbook for ModelInSteps<'_> {
         Ok(())
     }
 
-    fn finish(self, undo_list: UndoList) -> Result<u32, ChangeRefusal> {
+    fn finish(self, undo_list: UndoList) -> Result<FinishedEdit, ChangeRefusal> {
         if let Err(refusal) = self.model.check_changes(Vec::new()) {
             self.take_back();
             return Err(refusal);
@@ -717,7 +735,10 @@ impl EditableWorkbook for ModelInSteps<'_> {
         // Each list of a test has all the room.
         self.model.unsaved.clear();
         self.model.revision += 1;
-        Ok(self.model.revision)
+        Ok(FinishedEdit {
+            local_revision: self.model.revision,
+            changed_objects: ObjectChanges::default(),
+        })
     }
 
     fn take_back(self) {

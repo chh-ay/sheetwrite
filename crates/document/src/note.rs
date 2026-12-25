@@ -37,7 +37,7 @@ impl Record for NoteText {
 
 record! {
     /// A cell has at most one.
-    Note {
+    Note changed by field {
         id: ObjectId = "id",
         cell: CellPos = "cell",
         text: NoteText = "text",

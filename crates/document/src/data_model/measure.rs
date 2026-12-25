@@ -6,7 +6,7 @@ use crate::tabs::Tabs;
 
 record! {
     /// Calculated for each cell of a pivot, with the filters of that cell.
-    Measure {
+    Measure changed by field {
         id: ObjectId = "id",
         name: ModelName = "name",
         /// Only the table that lists it: it can read every table.

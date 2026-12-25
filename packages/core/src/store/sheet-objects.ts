@@ -11,7 +11,6 @@ import { compareCodeUnits } from "../plain-data.js";
 import type { CellHyperlink } from "../types/cell.js";
 import type { CellAddress, MergeRange, Range, SheetId } from "../types/coordinates.js";
 import type {
-  CellNote,
   DocumentOp,
   ProtectedRange,
   Sheet,
@@ -175,8 +174,15 @@ export class SheetObjects {
       // A file can have them, and they show nothing.
       const notes = sheet.notes?.filter(({ text }) => text.length > 0);
       const merges = sheet.merges?.filter(({ r0, c0, r1, c1 }) => r0 !== r1 || c0 !== c1);
-      if (notes && !this.open_notes(sheet, notes)) return false;
       if (merges && !this.open_merges(sheet, merges)) return false;
+
+      if (notes?.length) {
+        const objects = notes.map(({ addr, text, visible }) =>
+          noteObject(this.next_id(), addr, text, visible === true),
+        );
+        for (const put of objects) changes.push({ type: "note", sheetId: sheet_id, put });
+        shows.push(() => this.show(sheet, "note", source_of(sheet_id, "note", objects)));
+      }
 
       if (sheet.hyperlinks?.length) {
         const links = sheet.hyperlinks.map(linkObject).sort(by_id);
@@ -202,34 +208,6 @@ export class SheetObjects {
     if (changes.length > 0 && this.change(changes) === "refused") return false;
 
     for (const show of shows) show();
-
-    return true;
-  }
-
-  private open_notes(sheet: Sheet, notes: readonly CellNote[]): boolean {
-    const cells = new Uint32Array(notes.length * 2);
-    const shown: number[] = [];
-    notes.forEach(({ addr, visible }, position) => {
-      cells[position * 2] = addr.row;
-      cells[position * 2 + 1] = addr.col;
-      if (visible) shown.push(position);
-    });
-
-    const texts = JSON.stringify(notes.map(({ text }) => text.toWellFormed()));
-    const handle = this.sheets.handleOf(sheet.id);
-    const first_id = this.take_ids(notes.length);
-    if (!this.wasm().openNotes(handle, first_id, cells, texts, Uint32Array.from(shown))) {
-      return false;
-    }
-
-    this.show(sheet, "note", {
-      shown: notes.map(({ addr: { row, col }, text, visible }) => ({
-        addr: { sheet: sheet.id, row, col },
-        text,
-        ...(visible ? { visible: true } : {}),
-      })),
-      ids: () => counted_ids(first_id, notes.length),
-    });
 
     return true;
   }

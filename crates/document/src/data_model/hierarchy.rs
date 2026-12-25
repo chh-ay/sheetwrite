@@ -20,7 +20,7 @@ checked_list! {
 record! {
     /// A pivot takes its levels as fields in one go. A level whose column is
     /// gone is skipped.
-    Hierarchy {
+    Hierarchy changed by field {
         id: ObjectId = "id",
         name: ModelName = "name",
         table_id: ObjectId = "tableId",

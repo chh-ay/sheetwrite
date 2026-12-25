@@ -1,6 +1,7 @@
 pub(crate) mod moved_formulas;
 mod moved_rules;
 mod on_demand_move;
+mod patches;
 mod tables;
 
 pub use tables::RenamedColumn;
@@ -18,6 +19,7 @@ use crate::moved_cells::{
     AfterMove, LineEdit, MadeBy, MoveRefusal, MovedCells, WithoutMissingSheets,
 };
 use crate::object::change::{ObjectChanges, ObjectKey};
+use crate::object::patch::ObjectPatch;
 use crate::object::refusal::ObjectRefusal;
 use crate::object::shared::SharedObject;
 use crate::object::shifted::Shifted;
@@ -54,6 +56,8 @@ pub struct DocumentChanges {
     pub tabs: Vec<TabChange>,
     pub settings: Vec<(SheetId, SettingsChange)>,
     pub objects: ObjectChanges,
+    /// Of objects that are there, or that `objects` puts there.
+    pub patches: Vec<ObjectPatch>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -204,8 +208,9 @@ impl Document {
         changes: DocumentChanges,
         made_by: MadeBy,
     ) -> Result<DocumentChanges, DocumentRefusal> {
-        let (tabs, objects) =
-            self.change_tabs_and_objects(changes.tabs, changes.objects, made_by)?;
+        let patched = self.with_patched_objects(changes.objects, changes.patches)?;
+        let (tabs, mut objects) =
+            self.change_tabs_and_objects(changes.tabs, patched.changes, made_by)?;
 
         let mut settings_undo = Vec::new();
         for sheet_id in self.removed_by(&tabs) {
@@ -227,10 +232,12 @@ impl Document {
 
         // The undo removes an added sheet, and its settings with it.
         settings_undo.retain(|(sheet_id, _)| !removes(&tabs, sheet_id));
+        let patches = self.patches_back(&mut objects, patched.keys);
         Ok(DocumentChanges {
             tabs,
             settings: settings_undo,
             objects,
+            patches,
         })
     }
 
@@ -493,6 +500,7 @@ impl Document {
                 tabs: Vec::new(),
                 settings: self.move_settings(moved),
                 objects: objects.not_restored_by_moving_back,
+                patches: Vec::new(),
             },
         })
     }

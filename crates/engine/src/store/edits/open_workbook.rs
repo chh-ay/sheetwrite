@@ -6,10 +6,10 @@ use std::cell::RefCell;
 use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::{
     AllowedChange, BlockSize, CalculatedCells, CellBlock, ChangeRefusal, DocumentObject,
-    EditableWorkbook, EditedSheet, EditedWorkbook, Formula, FormulaReference, FormulaReferences,
-    LockState, ObjectScope, ObjectType, OnDemandObject, Permissions, ProtectedRange,
-    ProtectedWorkbook, RuleAnswer, RuleValue, SheetArea, SheetId, Style, StyleRuns, TriedCell,
-    TypedCells, UndoList, ValidationRule,
+    EditableWorkbook, EditedSheet, EditedWorkbook, FinishedEdit, Formula, FormulaReference,
+    FormulaReferences, LockState, NewIds, ObjectId, ObjectKey, ObjectScope, ObjectType,
+    OnDemandObject, Permissions, ProtectedRange, ProtectedWorkbook, RuleAnswer, RuleValue,
+    SheetArea, SheetId, Style, StyleRuns, TriedCell, TypedCells, UndoList, ValidationRule,
 };
 
 use crate::calc::parse;
@@ -20,6 +20,7 @@ use crate::sheet_handle::SheetHandle;
 use crate::store::edits::changes_in_steps::ChangesInSteps;
 use crate::store::edits::made_changes::MadeChanges;
 use crate::store::edits::room::rect_of;
+use crate::store::edits::structural_changes::is_structural;
 use crate::store::edits::typing::ReadTyping;
 use crate::store::pivots::STATUS_STRIDE;
 use crate::store::CellStore;
@@ -31,6 +32,7 @@ pub(crate) struct OpenWorkbook<'s> {
     /// rule looks at it.
     steps: RefCell<ChangesInSteps<'s>>,
     permissions: &'s Permissions,
+    new_ids: &'s NewIds,
     read_typing: &'s ReadTyping<'s>,
     made: &'s mut Option<MadeEdit>,
 }
@@ -53,12 +55,14 @@ impl<'s> OpenWorkbook<'s> {
     pub(crate) fn new(
         store: &'s mut CellStore,
         permissions: &'s Permissions,
+        new_ids: &'s NewIds,
         read_typing: &'s ReadTyping<'s>,
         made: &'s mut Option<MadeEdit>,
     ) -> Self {
         Self {
             steps: RefCell::new(store.changes_in_steps()),
             permissions,
+            new_ids,
             read_typing,
             made,
         }
@@ -150,6 +154,14 @@ impl EditedWorkbook for OpenWorkbook<'_> {
                 )?,
             })
         })
+    }
+
+    fn object(&self, key: &ObjectKey) -> Option<DocumentObject> {
+        self.read(|store| store.document().objects().object(key).cloned())
+    }
+
+    fn new_object_id(&self) -> ObjectId {
+        self.new_ids.next()
     }
 
     fn validation_rules(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ValidationRule> {
@@ -269,6 +281,14 @@ impl EditedWorkbook for OpenWorkbook<'_> {
     }
 
     fn check_changes(&self, changes: Vec<AllowedChange>) -> Result<(), ChangeRefusal> {
+        if changes.iter().any(|own| is_structural(own.change())) {
+            // Only making them says whether the document takes them. Whoever checks takes
+            // everything back afterwards.
+            let mut steps = self.steps.borrow_mut();
+            steps.make(changes)?;
+            return steps.check_limits();
+        }
+
         let steps = self.steps.borrow();
         // The steps can pass the limit already when these changes need no more room.
         steps.check_limits()?;
@@ -285,11 +305,18 @@ impl EditableWorkbook for OpenWorkbook<'_> {
         self.steps.get_mut().make(changes)
     }
 
-    fn finish(self, undo_list: UndoList) -> Result<u32, ChangeRefusal> {
+    fn finish(self, undo_list: UndoList) -> Result<FinishedEdit, ChangeRefusal> {
         let revision_before = self.local_revision();
-        let changes = self.steps.into_inner().finish()?;
+        let steps = self.steps.into_inner();
+        let objects = steps.store().document().objects();
+        let changed_objects = objects.as_changes(steps.changed_objects());
+
+        let changes = steps.finish()?;
         *self.made = Some(MadeEdit { changes, undo_list });
-        Ok(revision_before.wrapping_add(1))
+        Ok(FinishedEdit {
+            local_revision: revision_before.wrapping_add(1),
+            changed_objects,
+        })
     }
 
     fn take_back(self) {

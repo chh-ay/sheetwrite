@@ -2,6 +2,7 @@ use crate::ids::ObjectId;
 use crate::object::change::ObjectKey;
 use crate::object_type::ObjectType;
 use crate::pivot::PivotProblem;
+use crate::problem::ProblemCode;
 
 /// Why a change isn't made. A key names the object that is in the way.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -57,36 +58,72 @@ pub enum ObjectRefusal {
 }
 
 impl ObjectRefusal {
-    /// The stable name of the reason, for programs.
     #[must_use]
-    pub const fn code(&self) -> &'static str {
+    pub const fn code(&self) -> ProblemCode {
         match self {
-            Self::NotFound(_) => "not-found",
-            Self::CellHasNote(_) => "cell-has-note",
-            Self::CellHasSparkline(_) => "cell-has-sparkline",
-            Self::OverlapsMerge(_) => "overlaps-merge",
-            Self::TearsMerge(_) => "tears-merge",
-            Self::OverlapsTable(_) => "overlaps-table",
-            Self::TearsTable(_) => "tears-table",
-            Self::RemovesTableHeader(_) => "removes-table-header",
-            Self::RemovesTableRows(_) => "removes-table-rows",
-            Self::TableDoesntFitItsArea(_) => "table-doesnt-fit-its-area",
-            Self::FormulaTooLong(_) => "formula-too-long",
-            Self::PartsCellsFromLock(_) => "parts-cells-from-lock",
-            Self::TooManyAreas(_) => "too-many-areas",
-            Self::TooMany(_) => "too-many-objects",
-            Self::NameTaken(_) => "name-taken",
-            Self::RelatesTableToItself(_) => "relates-table-to-itself",
-            Self::ColumnsAlreadyRelated(_) => "columns-already-related",
-            Self::TablesAlreadyRelated(_) => "tables-already-related",
-            Self::ClosesRelationshipCycle(_) => "closes-relationship-cycle",
-            Self::OutputTableTaken(_) => "output-table-taken",
-            Self::JoinsMissingQuery { .. } => "joins-missing-query",
-            Self::JoinsItself(_) => "joins-itself",
-            Self::PivotHasProblem { .. } => "pivot-has-problem",
-            Self::PivotsReadDifferentSources(_) => "pivots-read-different-sources",
-            Self::OverlapsDashboardItem(_) => "overlaps-dashboard-item",
-            Self::ImageNotFound(_) => "image-not-found",
+            Self::NotFound(_) => ProblemCode::ObjectNotFound,
+            Self::CellHasNote(_) => ProblemCode::CellHasNote,
+            Self::CellHasSparkline(_) => ProblemCode::CellHasSparkline,
+            Self::OverlapsMerge(_) => ProblemCode::OverlapsMerge,
+            Self::TearsMerge(_) => ProblemCode::TearsMerge,
+            Self::OverlapsTable(_) => ProblemCode::OverlapsTable,
+            Self::TearsTable(_) => ProblemCode::TearsTable,
+            Self::RemovesTableHeader(_) => ProblemCode::RemovesTableHeader,
+            Self::RemovesTableRows(_) => ProblemCode::RemovesTableRows,
+            Self::TableDoesntFitItsArea(_) => ProblemCode::TableDoesntFitItsArea,
+            Self::FormulaTooLong(_) => ProblemCode::FormulaTooLong,
+            Self::PartsCellsFromLock(_) => ProblemCode::PartsCellsFromLock,
+            Self::TooManyAreas(_) => ProblemCode::TooManyAreas,
+            Self::TooMany(_) => ProblemCode::TooManyObjects,
+            Self::NameTaken(_) => ProblemCode::NameTaken,
+            Self::RelatesTableToItself(_) => ProblemCode::RelatesTableToItself,
+            Self::ColumnsAlreadyRelated(_) => ProblemCode::ColumnsAlreadyRelated,
+            Self::TablesAlreadyRelated(_) => ProblemCode::TablesAlreadyRelated,
+            Self::ClosesRelationshipCycle(_) => ProblemCode::ClosesRelationshipCycle,
+            Self::OutputTableTaken(_) => ProblemCode::OutputTableTaken,
+            Self::JoinsMissingQuery { .. } => ProblemCode::JoinsMissingQuery,
+            Self::JoinsItself(_) => ProblemCode::JoinsItself,
+            Self::PivotHasProblem { .. } => ProblemCode::PivotHasProblem,
+            Self::PivotsReadDifferentSources(_) => ProblemCode::PivotsReadDifferentSources,
+            Self::OverlapsDashboardItem(_) => ProblemCode::OverlapsDashboardItem,
+            Self::ImageNotFound(_) => ProblemCode::ImageNotFound,
+        }
+    }
+
+    /// As a sentence.
+    #[must_use]
+    pub const fn message(&self) -> &'static str {
+        match self {
+            Self::NotFound(_) => "There is no such object any more.",
+            Self::CellHasNote(_) => "The cell has a note already.",
+            Self::CellHasSparkline(_) => "The cell has a sparkline already.",
+            Self::OverlapsMerge(_) => "Some of the cells are merged already.",
+            Self::TearsMerge(_) => "Only a part of the merged cells would move.",
+            Self::OverlapsTable(_) => "Some of the cells are in a table.",
+            Self::TearsTable(_) => "Only a part of the table would move.",
+            Self::RemovesTableHeader(_) => "The table would lose its header.",
+            Self::RemovesTableRows(_) => "The table would lose all its rows.",
+            Self::TableDoesntFitItsArea(_) => {
+                "The table has more or fewer columns than its area, or no row for data."
+            }
+            Self::FormulaTooLong(_) => "A formula would be longer than Excel's longest.",
+            Self::PartsCellsFromLock(_) => {
+                "Cells would part from the ones that say whether they are locked."
+            }
+            Self::TooManyAreas(_) => "The object would be in more pieces than it can have.",
+            Self::TooMany(_) => "The workbook can't hold one more of this type.",
+            Self::NameTaken(_) => "The name is taken.",
+            Self::RelatesTableToItself(_) => "A table would be related to itself.",
+            Self::ColumnsAlreadyRelated(_) => "These columns are related already.",
+            Self::TablesAlreadyRelated(_) => "These tables have an active relationship already.",
+            Self::ClosesRelationshipCycle(_) => "The relationships would form a circle.",
+            Self::OutputTableTaken(_) => "Another query loads to the same table.",
+            Self::JoinsMissingQuery { .. } => "The query joins one that doesn't exist.",
+            Self::JoinsItself(_) => "The query would join itself.",
+            Self::PivotHasProblem { .. } => "The pivot table can't be made this way.",
+            Self::PivotsReadDifferentSources(_) => "The pivot tables don't have the same source.",
+            Self::OverlapsDashboardItem(_) => "Another item is in that place.",
+            Self::ImageNotFound(_) => "The image isn't in the workbook.",
         }
     }
 

@@ -8,7 +8,7 @@ record! {
     /// Excel's "Mark as Date Table": a filter on the column replaces every
     /// other filter on the table. A table has at most one, so its id is the
     /// id of the mark.
-    DateTable {
+    DateTable changed by field {
         id: ObjectId = "tableId",
         column_id: ColumnId = "columnId",
     }

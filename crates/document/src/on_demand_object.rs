@@ -1,5 +1,5 @@
-//! The objects that a sheet can be shown and edited without. A browser loads
-//! their code only when it first reads one.
+//! The objects that a sheet can be shown and edited without. Their code can be
+//! loaded later, when one is first read.
 //!
 //! The other code gets there through [`OnDemand`] and through functions whose
 //! name ends in `_family`. An object comes only from [`read_family`], so whoever
@@ -11,9 +11,11 @@ use crate::areas::Areas;
 use crate::formula::FormulaChange;
 use crate::ids::{ObjectId, ObjectScope};
 use crate::images::ImageId;
-use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
+use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, OwnFormulas, WithoutMissingSheets};
 use crate::object_type::{object_kinds, ObjectType};
-use crate::record::{Fields, ObjectWriter, Record};
+use crate::record::{
+    read_onto, ChangedByField, FieldSet, Fields, ObjectWriter, ReadFields, Record, RecordError,
+};
 use crate::tabs::Tabs;
 
 /// Not `Debug`: a trait object keeps all its functions, used or not.
@@ -25,6 +27,14 @@ trait OnDemand {
     fn image_id(&self) -> Option<ImageId>;
     fn boxed_clone(&self) -> BoxedOnDemandObject;
     fn equals(&self, other: &OnDemandObject) -> bool;
+    fn read_onto(&self, text: &str) -> Result<ReadFields<BoxedOnDemandObject>, RecordError>;
+    fn with_fields_of(
+        &self,
+        other: &OnDemandObject,
+        fields: FieldSet,
+    ) -> Option<BoxedOnDemandObject>;
+    fn fields_unlike(&self, other: &OnDemandObject) -> Option<FieldSet>;
+    fn with_dependent_fields(&self, fields: FieldSet) -> FieldSet;
     fn after_move(
         &self,
         scope: &ObjectScope,
@@ -44,8 +54,8 @@ trait OnDemand {
 
 macro_rules! on_demand_objects {
     (
-        resident { $($resident:ident($resident_object:ty) = $resident_name:literal on $($resident_scope:ident)|+),* $(,)? }
-        on_demand { $($variant:ident($object:ty) = $later_name:literal on $($later_scope:ident)|+),* $(,)? }
+        resident { $($resident:ident($resident_object:ty) = $resident_name:literal on $($resident_scope:ident)|+, moved by $resident_edits:ident),* $(,)? }
+        on_demand { $($variant:ident($object:ty) = $later_name:literal on $($later_scope:ident)|+, moved by $later_edits:ident),* $(,)? }
     ) => {
         #[derive(Clone, Debug, PartialEq, Eq)]
         pub enum OnDemandObject {
@@ -91,6 +101,48 @@ macro_rules! on_demand_objects {
                 self == other
             }
 
+            fn read_onto(
+                &self,
+                text: &str,
+            ) -> Result<ReadFields<BoxedOnDemandObject>, RecordError> {
+                let read = match self {
+                    $(Self::$variant(object) => read_onto(object, text)
+                        .map(|read| read.map(Self::$variant))?),*
+                };
+
+                Ok(read.map(BoxedOnDemandObject::new))
+            }
+
+            fn with_fields_of(
+                &self,
+                other: &OnDemandObject,
+                fields: FieldSet,
+            ) -> Option<BoxedOnDemandObject> {
+                let after = match (self, other) {
+                    $((Self::$variant(object), Self::$variant(source)) => {
+                        Self::$variant(object.with_fields_of(source, fields))
+                    })*
+                    _ => return None,
+                };
+
+                Some(BoxedOnDemandObject::new(after))
+            }
+
+            fn fields_unlike(&self, other: &OnDemandObject) -> Option<FieldSet> {
+                match (self, other) {
+                    $((Self::$variant(object), Self::$variant(source)) => {
+                        Some(object.fields_unlike(source))
+                    })*
+                    _ => None,
+                }
+            }
+
+            fn with_dependent_fields(&self, fields: FieldSet) -> FieldSet {
+                match self {
+                    $(Self::$variant(object) => object.with_dependent_fields(fields)),*
+                }
+            }
+
             fn after_move(
                 &self,
                 scope: &ObjectScope,
@@ -120,7 +172,9 @@ macro_rules! on_demand_objects {
 
             fn rule_areas(&self) -> Option<&Areas> {
                 match self {
-                    $(Self::$variant(object) => object.rule_areas()),*
+                    $(Self::$variant(object) => {
+                        object.rule_areas()
+                    }),*
                 }
             }
 
@@ -130,9 +184,7 @@ macro_rules! on_demand_objects {
                 change: &mut FormulaChange<'_>,
             ) -> Option<BoxedOnDemandObject> {
                 let changed = match self {
-                    $(Self::$variant(object) => {
-                        object.with_formulas(areas, change).map(Self::$variant)
-                    }),*
+                    $(Self::$variant(object) => object.with_formulas(areas, change).map(Self::$variant)),*
                 };
 
                 changed.map(BoxedOnDemandObject::new)
@@ -213,6 +265,22 @@ impl BoxedOnDemandObject {
 
     pub(crate) fn image_id(&self) -> Option<ImageId> {
         self.0.image_id()
+    }
+
+    pub(crate) fn read_onto(&self, text: &str) -> Result<ReadFields<Self>, RecordError> {
+        self.0.read_onto(text)
+    }
+
+    pub(crate) fn with_fields_of(&self, other: &Self, fields: FieldSet) -> Option<Self> {
+        self.0.with_fields_of(other.object(), fields)
+    }
+
+    pub(crate) fn fields_unlike(&self, other: &Self) -> Option<FieldSet> {
+        self.0.fields_unlike(other.object())
+    }
+
+    pub(crate) fn with_dependent_fields(&self, fields: FieldSet) -> FieldSet {
+        self.0.with_dependent_fields(fields)
     }
 
     pub(crate) fn after_move(

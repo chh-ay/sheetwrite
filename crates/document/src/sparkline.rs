@@ -137,7 +137,7 @@ record! {
 
 record! {
     /// Sparklines that share their settings.
-    SparklineGroup {
+    SparklineGroup changed by field {
         id: ObjectId = "id",
         sparklines: Sparklines = "sparklines",
         sparkline_type: SparklineType = "sparklineType",

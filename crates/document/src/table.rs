@@ -95,7 +95,7 @@ record! {
 }
 
 record! {
-    Table {
+    Table changed by field {
         id: ObjectId = "id",
         name: TableName = "name",
         /// With the header and the totals row.

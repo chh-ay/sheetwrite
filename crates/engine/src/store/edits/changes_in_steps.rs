@@ -1,9 +1,12 @@
 //! One edit that is made in steps, because a later part depends on what the earlier
 //! ones did, and that can be taken back until it is finished.
 
+use std::collections::BTreeSet;
 use std::iter::from_fn;
 
-use sheetwrite_document::{AllowedChange, Change, ChangeRefusal, MadeBy, SheetId, Undo};
+use sheetwrite_document::{
+    AllowedChange, Change, ChangeRefusal, MadeBy, ObjectKey, ObjectPatch, SheetId, Undo,
+};
 
 use super::carried_along::CarriedAlong;
 use super::made_changes::MadeChanges;
@@ -224,6 +227,20 @@ impl ChangesInSteps<'_> {
     pub(crate) fn calculated_store(&mut self) -> &mut CellStore {
         self.store.recompute_changed();
         self.store
+    }
+
+    /// The objects that the steps changed. Those that only followed moved cells aren't all
+    /// among them.
+    pub(crate) fn changed_objects(&self) -> BTreeSet<ObjectKey> {
+        let changes = self.undo_of_steps.iter().flat_map(|step| &step.changes);
+        let mut keys = BTreeSet::new();
+        for change in changes {
+            if let Change::Document(undo) = change {
+                keys.extend(undo.objects.iter().map(|(key, _)| key.clone()));
+                keys.extend(undo.patches.iter().map(ObjectPatch::key));
+            }
+        }
+        keys
     }
 
     /// Whether the edit could be finished as it is now.

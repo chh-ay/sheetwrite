@@ -91,7 +91,7 @@ pub(super) fn make_next<'c, T>(
 }
 
 const fn only_objects(changes: &DocumentChanges) -> Result<&ObjectChanges, ChangeRefusal> {
-    if changes.tabs.is_empty() && changes.settings.is_empty() {
+    if changes.tabs.is_empty() && changes.settings.is_empty() && changes.patches.is_empty() {
         Ok(&changes.objects)
     } else {
         Err(ChangeRefusal::NotMadeHere)

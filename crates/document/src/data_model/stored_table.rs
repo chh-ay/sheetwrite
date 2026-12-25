@@ -52,7 +52,7 @@ record! {
     /// A table that only Excel's data model holds, because its query loads to
     /// no sheet. Nothing here edits its rows: they stay in the kept part of the
     /// Excel file.
-    StoredTable {
+    StoredTable changed by field {
         id: ObjectId = "id",
         name: ColumnName = "name",
         row_count: StoredRowCount = "rowCount",

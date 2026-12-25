@@ -4,14 +4,23 @@ use sheetwrite_base::Area;
 
 use crate::cell_block::CellBlock;
 use crate::change::Change;
+use crate::document::DocumentChanges;
 use crate::edits::apply::Permissions;
-use crate::edits::closed_cells::refused_cells;
+use crate::edits::closed_cells::{closed_range_problem, refused_cells};
 use crate::edits::open_cells::open_cells;
 use crate::edits::problems::RefusedCells;
 use crate::edits::target::Target;
-use crate::edits::workbook::{area_of_block, CalculatedCells, EditedWorkbook, ProtectedWorkbook};
+use crate::edits::workbook::{
+    area_of_block, CalculatedCells, EditedSheet, EditedWorkbook, ProtectedWorkbook,
+};
+use crate::ids::ObjectScope;
 use crate::moved_cells::MadeBy;
-use crate::problem::Problem;
+use crate::object::change::{ObjectChanges, ObjectKey};
+use crate::object::patch::ObjectPatch;
+use crate::object::DocumentObject;
+use crate::object_type::ObjectType;
+use crate::objects::for_each_area;
+use crate::problem::{Problem, ProblemCode};
 use crate::sheet_area::SheetArea;
 use crate::style_runs::StyleRuns;
 
@@ -54,6 +63,150 @@ impl AllowedChange {
     #[must_use]
     pub fn into_change(self) -> Change {
         self.change
+    }
+}
+
+/// What an edit makes of one object.
+pub(super) enum EditedObject {
+    New(DocumentObject),
+    Changed {
+        before: DocumentObject,
+        patch: ObjectPatch,
+    },
+    Removed(DocumentObject),
+}
+
+impl EditedObject {
+    fn object_type(&self) -> ObjectType {
+        match self {
+            Self::New(object) | Self::Removed(object) => object.object_type(),
+            Self::Changed { patch, .. } => patch.whole().object_type(),
+        }
+    }
+
+    const fn before(&self) -> Option<&DocumentObject> {
+        match self {
+            Self::New(_) => None,
+            Self::Changed { before, .. } | Self::Removed(before) => Some(before),
+        }
+    }
+
+    fn after(&self) -> Option<&DocumentObject> {
+        match self {
+            Self::New(object) => Some(object),
+            Self::Changed { patch, .. } => Some(patch.whole()),
+            Self::Removed(_) => None,
+        }
+    }
+
+    /// The cells that it is on before or after the edit.
+    fn areas(&self) -> Vec<Area> {
+        let (mut areas, mut after) = (Vec::new(), Vec::new());
+        if let Some(object) = self.before() {
+            for_each_area(object, &mut |area| areas.push(area));
+        }
+        if let Some(object) = self.after() {
+            for_each_area(object, &mut |area| after.push(area));
+        }
+
+        after.retain(|area| !areas.contains(area));
+        areas.append(&mut after);
+        areas
+    }
+
+    fn into_changes(self, scope: ObjectScope) -> DocumentChanges {
+        match self {
+            Self::New(object) => ObjectChanges::of_one(&scope, object).into(),
+            Self::Removed(object) => {
+                let key = ObjectKey::of(&object, &scope);
+                ObjectChanges::default().removing(vec![key]).into()
+            }
+            Self::Changed { patch, .. } => DocumentChanges {
+                patches: vec![patch],
+                ..DocumentChanges::default()
+            },
+        }
+    }
+}
+
+/// What the locks of cells say about an object.
+enum LocksOfObject {
+    /// One closed cell refuses it, before or after the edit.
+    ItsCells,
+    /// Its own permission, as it was before the edit.
+    ItsPermission,
+    None,
+    /// Nobody has decided it yet.
+    Unknown,
+}
+
+const fn locks_of(object_type: ObjectType) -> LocksOfObject {
+    match object_type {
+        ObjectType::Link
+        | ObjectType::Merge
+        | ObjectType::ValidationRule
+        | ObjectType::ConditionalFormat => LocksOfObject::ItsCells,
+        ObjectType::ProtectedRange => LocksOfObject::ItsPermission,
+        ObjectType::Note => LocksOfObject::None,
+        ObjectType::SpillHolder
+        | ObjectType::Table
+        | ObjectType::DefinedName
+        | ObjectType::NamedView
+        | ObjectType::Picture
+        | ObjectType::SparklineGroup
+        | ObjectType::Chart
+        | ObjectType::Slicer
+        | ObjectType::Timeline
+        | ObjectType::DashboardItem
+        | ObjectType::Relationship
+        | ObjectType::Measure
+        | ObjectType::CalculatedColumn
+        | ObjectType::DateTable
+        | ObjectType::Hierarchy
+        | ObjectType::StoredTable
+        | ObjectType::SavedQuery
+        | ObjectType::Pivot => LocksOfObject::Unknown,
+    }
+}
+
+impl AllowedChange {
+    /// `sheet` is `None` for an object of the workbook. `Err` has the reasons against it.
+    pub(super) fn object(
+        sheet: Option<&EditedSheet>,
+        object: EditedObject,
+        workbook: &dyn ProtectedWorkbook,
+        given: &Permissions,
+    ) -> Result<Self, Vec<Problem>> {
+        let problems = match (locks_of(object.object_type()), sheet) {
+            (LocksOfObject::None, _) | (LocksOfObject::ItsCells, None) => Vec::new(),
+            (LocksOfObject::ItsCells, Some(own)) => {
+                let areas = object.areas().into_iter();
+                let targets = areas.map(|area| Target { sheet: own, area });
+                targets
+                    .flat_map(|cells| JudgedCells::ask(&cells, workbook, given).1)
+                    .collect()
+            }
+            (LocksOfObject::ItsPermission, _) => {
+                let closed = object
+                    .before()
+                    .and_then(|before| closed_range_problem(before, workbook, given));
+                closed.into_iter().collect()
+            }
+            (LocksOfObject::Unknown, _) => vec![Problem::new(
+                ProblemCode::EditNotSupported,
+                "Objects of this type can't be edited here yet.",
+            )],
+        };
+        if !problems.is_empty() {
+            return Err(problems);
+        }
+
+        let scope = sheet.map_or(ObjectScope::Workbook, |own| {
+            ObjectScope::Sheet(own.sheet_id.clone())
+        });
+        Ok(Self::of_this_person(Change::Document(
+            object.into_changes(scope),
+        )))
     }
 }
 

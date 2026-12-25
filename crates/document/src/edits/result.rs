@@ -2,6 +2,7 @@ use sheetwrite_base::number_conversion::u32_from_usize;
 
 use crate::address::A1Reference;
 use crate::edits::plan::PlannedList;
+use crate::object::change::ObjectChanges;
 use crate::problem::{Problem, ProblemSeverity};
 use crate::record::{checked_list, choice, record};
 
@@ -43,6 +44,9 @@ record! {
     EditEffects {
         /// Cleared cells too.
         written_cells: WrittenCells = "writtenCells",
+        /// As they are now, also those that changed along without being asked for. Empty
+        /// for a check.
+        changed_objects: ObjectChanges = "changedObjects",
         omitted_counts: OmittedCounts = "omittedCounts",
     }
 }
@@ -72,10 +76,10 @@ impl EditResult {
         } else {
             list.written_cells
         };
-        let status = match (list.is_refused, written_cells.is_empty()) {
+        let status = match (list.is_refused, list.has_changes) {
             (true, _) => EditStatus::Refused,
-            (false, true) => EditStatus::Unchanged,
-            (false, false) => EditStatus::Changed,
+            (false, false) => EditStatus::Unchanged,
+            (false, true) => EditStatus::Changed,
         };
         if problems.len() > LISTED_MAX {
             problems.sort_by_key(|problem| problem.severity != ProblemSeverity::Error);
@@ -93,6 +97,7 @@ impl EditResult {
             local_revision,
             effects: EditEffects {
                 written_cells: WrittenCells(written_cells),
+                changed_objects: ObjectChanges::default(),
                 omitted_counts,
             },
             problems: Problems(problems),

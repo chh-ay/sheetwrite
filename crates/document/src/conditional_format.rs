@@ -27,7 +27,7 @@ pub use threshold::Threshold;
 use crate::areas::Areas;
 use crate::formula::FormulaChange;
 use crate::ids::{ObjectId, ObjectScope};
-use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
+use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, OwnFormulas, WithoutMissingSheets};
 use crate::record::{record, whole_number};
 use crate::style::Style;
 use crate::tabs::Tabs;
@@ -42,7 +42,7 @@ whole_number!(
 record! {
     /// Changes how cells look by what they hold. Its formulas are written for the
     /// first cell of its first area.
-    ConditionalFormat {
+    ConditionalFormat changed by field {
         id: ObjectId = "id",
         areas: Areas = "areas",
         priority: FormatPriority = "priority",
@@ -64,6 +64,10 @@ impl FollowsCells for ConditionalFormat {
     fn without_missing_sheets(&self, _tabs: &Tabs) -> WithoutMissingSheets<Self> {
         WithoutMissingSheets::Same
     }
+}
+
+impl OwnFormulas for ConditionalFormat {
+    const CHANGED_TOGETHER: &'static [&'static str] = &["areas", "condition"];
 
     fn rule_areas(&self) -> Option<&Areas> {
         Some(&self.areas)

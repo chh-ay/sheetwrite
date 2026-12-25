@@ -90,6 +90,10 @@ impl ObjectChanges {
         is_in_order(&changes).then_some(Self(changes))
     }
 
+    pub(crate) fn of_one(scope: &ObjectScope, object: DocumentObject) -> Self {
+        Self(vec![(ObjectKey::of(&object, scope), Some(object.into()))])
+    }
+
     #[must_use]
     pub const fn is_empty(&self) -> bool {
         self.0.is_empty()

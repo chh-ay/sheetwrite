@@ -4,6 +4,8 @@ use sheetwrite_base::JsonKind;
 use crate::address::A1Reference;
 use crate::edits::cell_input::{name_of, CellInputs};
 use crate::edits::result::Problems;
+use crate::ids::ObjectId;
+use crate::object_type::ObjectType;
 use crate::problem::{Problem, ProblemCode};
 use crate::record::{checked_list, choice, entries_from_json, Choice, Fields, Input, RecordError};
 use crate::style::{place_in_style, Style};
@@ -20,10 +22,8 @@ choice! {
         SortRows = "sortRows",
         SetColumnLayout = "setColumnLayout",
         SetRowLayout = "setRowLayout",
-        SetSheetObject = "setSheetObject",
-        RemoveSheetObject = "removeSheetObject",
-        SetDefinedName = "setDefinedName",
-        RemoveDefinedName = "removeDefinedName",
+        SetObject = "setObject",
+        RemoveObject = "removeObject",
         AddSheet = "addSheet",
         UpdateSheetSettings = "updateSheetSettings",
         RemoveSheet = "removeSheet",
@@ -48,6 +48,24 @@ impl ClearedParts {
     }
 }
 
+/// An object that is new or changes. Without a sheet, it belongs to the workbook.
+#[derive(Clone, Debug)]
+pub struct GivenObject {
+    pub(super) sheet_name: Option<String>,
+    pub(super) object_type: ObjectType,
+    /// `None` makes a new object.
+    pub(super) id: Option<ObjectId>,
+    /// A JSON object: all fields of a new object, or only those that change.
+    pub(super) fields: Box<str>,
+}
+
+#[derive(Clone, Debug)]
+pub struct NamedObject {
+    pub(super) sheet_name: Option<String>,
+    pub(super) object_type: ObjectType,
+    pub(super) id: ObjectId,
+}
+
 #[derive(Clone, Debug)]
 pub enum Edit {
     /// A target of one cell is the first cell of a block.
@@ -57,7 +75,10 @@ pub enum Edit {
     },
     /// Reads the text as if someone typed it in each of the cells. A formula is
     /// written for the first one.
-    EnterText { target: A1Reference, text: String },
+    EnterText {
+        target: A1Reference,
+        text: String,
+    },
     /// Changes only what the style names. The rest stays as each cell shows it.
     SetCellStyle {
         target: A1Reference,
@@ -68,6 +89,8 @@ pub enum Edit {
         /// Only the content without it, as Excel's Delete key does.
         parts: Option<ClearedParts>,
     },
+    SetObject(GivenObject),
+    RemoveObject(NamedObject),
     /// Planning refuses it by its name.
     NotSupported(EditAction),
 }
@@ -125,16 +148,29 @@ impl Edit {
                     style: fields.field("style"),
                 }
             }
+            EditAction::SetObject => {
+                let fields = Fields::open(input, &["action", "sheetName", "type", "id", "object"]);
+                Self::SetObject(GivenObject {
+                    sheet_name: fields.field("sheetName"),
+                    object_type: fields.field("type"),
+                    id: fields.field("id"),
+                    fields: fields.read("object", |object| object.raw_object()),
+                })
+            }
+            EditAction::RemoveObject => {
+                let fields = Fields::open(input, &["action", "sheetName", "type", "id"]);
+                Self::RemoveObject(NamedObject {
+                    sheet_name: fields.field("sheetName"),
+                    object_type: fields.field("type"),
+                    id: fields.field("id"),
+                })
+            }
             EditAction::InsertCells
             | EditAction::DeleteCells
             | EditAction::MoveCells
             | EditAction::SortRows
             | EditAction::SetColumnLayout
             | EditAction::SetRowLayout
-            | EditAction::SetSheetObject
-            | EditAction::RemoveSheetObject
-            | EditAction::SetDefinedName
-            | EditAction::RemoveDefinedName
             | EditAction::AddSheet
             | EditAction::UpdateSheetSettings
             | EditAction::RemoveSheet
@@ -185,7 +221,7 @@ fn unknown_edit(place: &str, unknown: &UnknownAction) -> Problem {
 }
 
 /// `place` is that of the edit, or of the list.
-fn unreadable(place: &str, error: &RecordError) -> Problem {
+pub(super) fn unreadable(place: &str, error: &RecordError) -> Problem {
     let invalid = |message: String| Problem::new(ProblemCode::InvalidEdit, message);
     let at = |field: &str| {
         let separator = if field.is_empty() { "" } else { "." };

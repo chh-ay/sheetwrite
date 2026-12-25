@@ -2,7 +2,7 @@ use crate::areas::Areas;
 use crate::comparison::RuleComparison;
 use crate::formula::{Formula, FormulaChange};
 use crate::ids::{ObjectId, ObjectScope};
-use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
+use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, OwnFormulas, WithoutMissingSheets};
 use crate::record::{checked_list, checked_text, choice, one_of, record};
 use crate::scalar_value::ScalarValue;
 use crate::tabs::Tabs;
@@ -109,7 +109,7 @@ record! {
 record! {
     /// What can be typed into cells. Its formulas are written for the first cell
     /// of its first area.
-    ValidationRule {
+    ValidationRule changed by field {
         id: ObjectId = "id",
         areas: Areas = "areas",
         /// `None` takes any value: the rule only shows its prompt.
@@ -129,6 +129,10 @@ impl FollowsCells for ValidationRule {
     fn without_missing_sheets(&self, _tabs: &Tabs) -> WithoutMissingSheets<Self> {
         WithoutMissingSheets::Same
     }
+}
+
+impl OwnFormulas for ValidationRule {
+    const CHANGED_TOGETHER: &'static [&'static str] = &["areas", "condition"];
 
     fn rule_areas(&self) -> Option<&Areas> {
         Some(&self.areas)

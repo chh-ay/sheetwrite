@@ -6,7 +6,7 @@ use crate::tabs::Tabs;
 
 record! {
     /// Calculated once for each row of its table.
-    CalculatedColumn {
+    CalculatedColumn changed by field {
         id: ObjectId = "id",
         name: ModelName = "name",
         table_id: ObjectId = "tableId",

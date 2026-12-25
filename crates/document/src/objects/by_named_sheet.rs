@@ -13,7 +13,7 @@ use crate::formula::{FormulaReferences, ReferenceFromCell};
 use crate::ids::{ObjectId, ObjectScope, SheetId};
 use crate::object::change::ObjectKey;
 use crate::object::DocumentObject;
-use crate::object_type::ObjectType;
+use crate::object_type::{MovedBy, ObjectType};
 
 /// The references of each formula of an object, in the order of
 /// `FollowsCells::with_formulas`, seen from the cell it is written for. `None`
@@ -42,46 +42,8 @@ struct ReadObject {
     named_sheets: Vec<SheetId>,
 }
 
-/// The edits that can change objects of a type when cells move.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum ConcernedBy {
-    ItsOwnSheet,
-    /// Also the sheets that it names in a formula or a name.
-    NamedSheets,
-    AnySheet,
-}
-
-pub(super) const fn concerned_by(object_type: ObjectType) -> ConcernedBy {
-    match object_type {
-        ObjectType::Note
-        | ObjectType::Link
-        | ObjectType::Merge
-        | ObjectType::SpillHolder
-        | ObjectType::Table => ConcernedBy::ItsOwnSheet,
-        ObjectType::ProtectedRange
-        | ObjectType::ValidationRule
-        | ObjectType::ConditionalFormat
-        | ObjectType::DefinedName => ConcernedBy::NamedSheets,
-        ObjectType::NamedView
-        | ObjectType::Picture
-        | ObjectType::SparklineGroup
-        | ObjectType::Chart
-        | ObjectType::Slicer
-        | ObjectType::Timeline
-        | ObjectType::DashboardItem
-        | ObjectType::Relationship
-        | ObjectType::Measure
-        | ObjectType::CalculatedColumn
-        | ObjectType::DateTable
-        | ObjectType::Hierarchy
-        | ObjectType::StoredTable
-        | ObjectType::SavedQuery
-        | ObjectType::Pivot => ConcernedBy::AnySheet,
-    }
-}
-
 const fn can_name_sheets(object_type: ObjectType) -> bool {
-    matches!(concerned_by(object_type), ConcernedBy::NamedSheets)
+    matches!(object_type.moved_by(), MovedBy::NamedSheets)
 }
 
 impl ObjectsByNamedSheet {
