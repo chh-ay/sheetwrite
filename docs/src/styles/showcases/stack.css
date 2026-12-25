@@ -46,6 +46,12 @@
   border-top: var(--sw-hairline) solid var(--sw-border-strong);
 }
 
+.sw-stack__app > [role="status"] {
+  place-self: center;
+  margin: 0;
+  color: var(--sw-danger);
+}
+
 /* ── React: the runs of the cash plan ───────────────────────────────── */
 .futures {
   position: relative;
@@ -124,6 +130,8 @@
   border-inline-start: calc(2 * var(--sw-hairline)) solid var(--sw-info);
   cursor: ew-resize;
   touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .futures-flag:focus-visible {
@@ -207,6 +215,15 @@
   align-content: start;
   justify-items: start;
   min-width: 0;
+}
+
+.sw-stack-page__code p {
+  margin: 0;
+}
+
+.sw-stack-page__code p a {
+  color: var(--sw-accent-strong);
+  text-decoration: underline;
 }
 
 .sw-stack-page__code .expressive-code {

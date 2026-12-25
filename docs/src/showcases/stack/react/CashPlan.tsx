@@ -10,17 +10,28 @@ export function CashPlan({ theme }: { theme?: Partial<Theme> }) {
   const [grid, setGrid] = useState<Grid | null>(null);
   const outcome = useOutcome(grid);
 
-  // The picture writes one cell of the sheet: the month in which new money arrives.
-  // While the flag moves, the store only tries each month; the drop is what undo takes back.
-  function moveMoney(month: number, start?: number) {
-    if (!grid) return;
-    grid.store.applyTransaction(arriveIn(start ?? month));
-    if (start !== undefined) grid.applyTransaction(arriveIn(month));
+  // The flag writes one cell of the sheet: the month in which the new money arrives.
+  // The store takes each month the flag passes; the grid takes the move, as one step to undo.
+  const pass = (month: number) => grid?.store.applyTransaction(arriveIn(month));
+  function move(from: number, to: number) {
+    pass(from);
+    grid?.applyTransaction(arriveIn(to));
   }
 
   return (
     <>
-      {outcome && <Futures onMove={moveMoney} outcome={outcome} theme={theme} />}
+      {outcome && (
+        <Futures
+          onMove={move}
+          onPass={pass}
+          onUndo={() => grid?.undo()}
+          outcome={outcome}
+          theme={theme}
+        />
+      )}
+      {outcome === null && (
+        <p role="status">The plan has an error. Undo the last change to see the runs again.</p>
+      )}
       <main>
         <SheetwriteGrid ref={setGrid} workbook={workbook} data={data} theme={theme} fill />
       </main>
@@ -30,7 +41,7 @@ export function CashPlan({ theme }: { theme?: Partial<Theme> }) {
 
 // The picture reads the sheet's results again after each change, whoever made it.
 function useOutcome(grid: Grid | null) {
-  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [outcome, setOutcome] = useState<Outcome | null>();
   useEffect(() => {
     if (!grid) return;
     prepare(grid);

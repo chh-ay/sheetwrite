@@ -11,7 +11,8 @@ import type {
 
 /*
  * A company's cash over two years. "Plan" is the model; "Runs" calculates it
- * 1,000 times, each row with its own luck from "Luck".
+ * 1,000 times, each row with its own luck from "Luck". A run that is out of cash
+ * stays out, even when new money arrives later.
  */
 
 export const RUNS = 1000;
@@ -29,11 +30,15 @@ const letter = (index: number): string =>
   index < 26 ? String.fromCharCode(65 + index) : `A${letter(index - 26)}`;
 /** A month's column on the sheet "Plan". */
 const on = (month: number): string => letter(LEFT + month);
-const run = (month: number): string => `Runs!${letter(month)}:${letter(month)}`;
+/** A month's column on the sheets "Runs" and "Luck", where column A counts the runs. */
+const at = (month: number): string => letter(1 + month);
+const run = (month: number): string => `Runs!${at(month)}:${at(month)}`;
 
 /** What the company chooses, from B2 down. */
 const choices: [label: string, value: CellScalar, format: string][] = [
   ["Cash today", 620_000, "#,##0"],
+  ["New money", 500_000, "#,##0"],
+  ["… arrives in", "Nov 27", "@"],
   ["Price per customer", 59, "#,##0"],
   ["New customers a month", 118, "#,##0"],
   ["Customers who leave", 0.034, "0.0%"],
@@ -41,23 +46,21 @@ const choices: [label: string, value: CellScalar, format: string][] = [
   ["Cost of a person", 6_900, "#,##0"],
   ["Other costs", 14_000, "#,##0"],
   ["Revenue varies by", 0.16, "0%"],
-  ["New money", 500_000, "#,##0"],
-  ["… arrives in", "Nov 27", "@"],
 ];
-const ARRIVES = { sheet: "plan", row: 10, col: 1 };
+const ARRIVES = { sheet: "plan", row: 3, col: 1 };
 
 /** What follows from it, month by month. Text that starts with "=" is a formula. */
 const lines: [label: string, cell: (month: number) => CellScalar, format: string][] = [
-  ["Customers", (m) => (m === 0 ? 640 : `=${on(m - 1)}2*(1-$B$5)+$B$4`), "#,##0"],
-  ["People", (m) => (m === 0 ? 9 : `=${on(m - 1)}3+$B$6`), "0.0"],
-  ["Revenue", (m) => `=${on(m)}2*$B$3`, "#,##0"],
-  ["Costs", (m) => `=${on(m)}3*$B$7+$B$8`, "#,##0"],
+  ["Customers", (m) => (m === 0 ? 640 : `=${on(m - 1)}2*(1-$B$7)+$B$6`), "#,##0"],
+  ["People", (m) => (m === 0 ? 9 : `=${on(m - 1)}3+$B$8`), "0.0"],
+  ["Revenue", (m) => `=${on(m)}2*$B$5`, "#,##0"],
+  ["Costs", (m) => `=${on(m)}3*$B$9+$B$10`, "#,##0"],
   ["Profit", (m) => `=${on(m)}4-${on(m)}5`, "#,##0"],
-  ["New money", (m) => `=IF($B$11=${on(m)}$1,$B$10,0)`, "#,##0;;"],
+  ["New money", (m) => `=IF($B$4=${on(m)}$1,$B$3,0)`, "#,##0;;"],
   ["Cash, best 10%", (m) => `=PERCENTILE(${run(m)},0.9)`, "#,##0"],
   ["Cash, middle", (m) => `=MEDIAN(${run(m)})`, "#,##0"],
   ["Cash, worst 10%", (m) => `=PERCENTILE(${run(m)},0.1)`, "#,##0"],
-  ["Runs with cash left", (m) => `=COUNTIF(Runs!Y:Y,">${m + 1}")/${RUNS}`, "0%"],
+  ["Runs with cash left", (m) => `=COUNTIF(${run(m)},">=0")/${RUNS}`, "0.0%"],
 ];
 const LAST = lines.length;
 
@@ -71,15 +74,15 @@ const plan: CellScalar[][] = [
   ]),
 ];
 
-/** A run's cash in each month, and in column Y the month in which it runs out (99: never). */
+/** Each run's cash at the end of each month. */
 const runs: CellScalar[][] = Array.from({ length: RUNS }, (_, index) => {
-  const row = index + 1;
-  const flow = (m: number) =>
-    `Plan!${on(m)}$4*(1+Plan!$B$9*Luck!${letter(m)}${row})-Plan!${on(m)}$5+Plan!${on(m)}$7`;
-  return [
-    ...months.map((_, m) => `=${m === 0 ? "Plan!$B$2" : `${letter(m - 1)}${row}`}+${flow(m)}`),
-    `=IFERROR(MATCH(TRUE,INDEX(A${row}:X${row}<0,0),0),99)`,
-  ];
+  const row = index + 2;
+  return months.map((_, m) => {
+    const flow = `Plan!${on(m)}$4*(1+Plan!$B$11*Luck!${at(m)}${row})-Plan!${on(m)}$5+Plan!${on(m)}$7`;
+    if (m === 0) return `=Plan!$B$2+${flow}`;
+    const before = `${at(m - 1)}${row}`;
+    return `=IF(${before}<0,${before},${before}+${flow})`;
+  });
 });
 
 /** Random, but the same on each visit. A good month makes the next one likely good. */
@@ -98,13 +101,13 @@ const luck: CellScalar[][] = (() => {
   });
 })();
 
+const isFormula = (content: CellScalar): content is string =>
+  typeof content === "string" && content.startsWith("=");
 const value = (content: CellScalar): CellValue =>
-  typeof content === "string" && content.startsWith("=")
-    ? { kind: "formula", src: content }
-    : { kind: "literal", value: content };
+  isFormula(content) ? { kind: "formula", src: content } : { kind: "literal", value: content };
 
-const cells = (row: number, col: number, toRow = row, toCol = col): Range => ({
-  sheet: "plan",
+const cells = (row: number, col: number, toRow = row, toCol = col, sheet = "plan"): Range => ({
+  sheet,
   start: { row, col },
   end: { row: toRow, col: toCol },
 });
@@ -132,14 +135,22 @@ const conditionalFormats: ConditionalFormatRule[] = [
     when: {
       kind: "colorScale",
       points: [
-        { type: "number", value: 0.3, color: "#ff8a66" },
-        { type: "number", value: 0.7, color: "#ffe08a" },
+        { type: "number", value: 0.6, color: "#ff8a66" },
+        { type: "number", value: 0.85, color: "#ffe08a" },
         { type: "number", value: 1, color: "#7fe0b4" },
       ],
     },
     style: { font: { color: "#0d1f17" } },
   },
 ];
+
+/** A sheet with a row for each run, under the months. */
+const byRun = (width: number, numberFormat: string) => ({
+  rowCount: 1 + RUNS,
+  columns: [{ key: "run", header: "", width: 64 }, ...monthColumns(width, numberFormat)],
+  frozenRows: 1,
+  frozenCols: 1,
+});
 
 export const workbook: Workbook = {
   activeSheet: "plan",
@@ -151,7 +162,7 @@ export const workbook: Workbook = {
       columns: planColumns,
       frozenRows: 1,
       frozenCols: isNarrow ? 0 : LEFT,
-      activeCell: { row: 5, col: 1 },
+      activeCell: { row: 7, col: 1 },
       conditionalFormats,
       validationRules: [
         {
@@ -161,15 +172,17 @@ export const workbook: Workbook = {
           policy: "reject",
           helpText: "Choose one of the plan's months.",
         },
+        ...[cells(1, 1, 2, 1), cells(4, 1, choices.length, 1)].map((range, index) => ({
+          id: `number-${index}`,
+          range,
+          condition: { kind: "number" as const },
+          policy: "reject" as const,
+          helpText: "The plan needs a number here.",
+        })),
       ],
     },
-    {
-      id: "runs",
-      name: "Runs",
-      rowCount: RUNS,
-      columns: [...monthColumns(82, "#,##0"), { key: "end", header: "", width: 82 }],
-    },
-    { id: "luck", name: "Luck", rowCount: RUNS, columns: monthColumns(64, "0.00") },
+    { id: "runs", name: "Runs", ...byRun(82, "#,##0") },
+    { id: "luck", name: "Luck", ...byRun(64, "0.00") },
   ],
 };
 
@@ -182,34 +195,32 @@ export const data = {
 
 /** Fills the two other sheets, and gives the first one its formats. No step to undo. */
 export function prepare({ store }: Grid): void {
+  const heading = { font: { bold: true }, alignment: { horizontal: "right" as const } };
   for (const [sheet, rows] of Object.entries({ luck, runs })) {
-    const colCount = rows[0]?.length ?? 0;
     const formulas: [number, string][] = [];
-    const values = rows.flat().map((content, index) => {
-      if (typeof content !== "string") return content;
-      formulas.push([index, content]);
-      return null;
+    const values = [["Run", ...months], ...rows.map((row, index) => [index + 1, ...row])]
+      .flat()
+      .map((content, index) => {
+        if (!isFormula(content)) return content;
+        formulas.push([index, content]);
+        return null;
+      });
+    const block = { rowCount: 1 + RUNS, colCount: 1 + MONTHS, values, formulas };
+    store.applyTransaction({
+      patches: [
+        { op: "setBlock", range: cells(0, 0, RUNS, MONTHS, sheet), block },
+        { op: "setRangeStyle", range: cells(0, 0, 0, MONTHS, sheet), style: heading },
+      ],
     });
-    const range = {
-      sheet,
-      start: { row: 0, col: 0 },
-      end: { row: RUNS - 1, col: colCount - 1 },
-    };
-    const block = { rowCount: RUNS, colCount, values, formulas };
-    store.applyTransaction({ patches: [{ op: "setBlock", range, block }] });
   }
   store.applyTransaction({
     patches: [
       {
         op: "setRangeStyle",
-        range: cells(0, 0, 0, LEFT + MONTHS - 1),
+        range: cells(0, 0, 0, LEFT - 1),
         style: { font: { bold: true } },
       },
-      {
-        op: "setRangeStyle",
-        range: cells(0, LEFT, 0, LEFT + MONTHS - 1),
-        style: { alignment: { horizontal: "right" } },
-      },
+      { op: "setRangeStyle", range: cells(0, LEFT, 0, LEFT + MONTHS - 1), style: heading },
       ...choices.map(([, , code], index) => ({
         op: "setRangeStyle" as const,
         range: cells(index + 1, 1),
@@ -234,10 +245,12 @@ export const arriveIn = (month: number) => ({
 });
 
 export interface Outcome {
+  /** Cash today, before the first month. */
+  readonly today: number;
   /** Each run's cash, 24 months after 24 months. */
   readonly cash: Float64Array;
-  /** The month in which each run is out of cash, counted from 1; 99 when it never is. */
-  readonly ends: Float64Array;
+  /** The first month in which each run is out of cash, or 24. */
+  readonly ends: Uint8Array;
   /** The share of runs with cash left at the end. */
   readonly left: number;
   readonly newMoney: number;
@@ -245,24 +258,23 @@ export interface Outcome {
   readonly arrives: number;
 }
 
-/** Reads what the picture shows: 25,000 results of "Runs", and three cells of "Plan". */
-export function readOutcome(store: Store): Outcome {
-  const cash = new Float64Array(RUNS * MONTHS);
-  const ends = new Float64Array(RUNS);
-  const width = MONTHS + 1;
-  const columns = Array.from({ length: width }, (_, col) => col);
-  const results = store.getDataWindow?.("runs", { start: 0, end: RUNS }, columns).values ?? [];
-  for (let index = 0; index < RUNS; index++) {
-    for (let month = 0; month < MONTHS; month++)
-      cash[index * MONTHS + month] = Number(results[index * width + month]);
-    ends[index] = Number(results[index * width + MONTHS]);
-  }
+/** Reads what the picture shows: 24,000 results of "Runs", and four cells of "Plan". Null after an error. */
+export function readOutcome(store: Store): Outcome | null {
+  const columns = months.map((_, month) => 1 + month);
+  const results = store.getDataWindow?.("runs", { start: 1, end: 1 + RUNS }, columns).values ?? [];
+  const cash = Float64Array.from(results, Number);
+  if (cash.some(Number.isNaN)) return null;
+  const ends = Uint8Array.from({ length: RUNS }, (_, index) => {
+    const end = cash.subarray(index * MONTHS, (index + 1) * MONTHS).findIndex((left) => left < 0);
+    return end < 0 ? MONTHS : end;
+  });
   const read = (row: number, col: number) => store.getCell({ sheet: "plan", row, col }).resolved;
   return {
+    today: Number(read(1, 1)),
     cash,
     ends,
     left: Number(read(LAST, LEFT + MONTHS - 1)),
-    newMoney: Number(read(9, 1)),
+    newMoney: Number(read(2, 1)),
     arrives: months.indexOf(String(read(ARRIVES.row, ARRIVES.col))),
   };
 }

@@ -21,7 +21,7 @@ export const Route = createFileRoute("/react")({
         app="react"
         name="React"
         packages="@sheetwrite/react @sheetwrite/core"
-        text="The sheet is the model, and the chart is a React component that reads it. Change a blue number, and 1,000 runs of the plan are calculated again."
+        text="The sheet is a Sheetwrite grid, and the chart is a React component that reads it. Change a blue number or pull the flag: 1,000 runs of the plan are calculated again."
         title="A cash plan in React"
       />
     </NoHydration>

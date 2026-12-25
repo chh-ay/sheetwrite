@@ -15,15 +15,25 @@ test("the chart follows the sheet, and its flag writes the sheet @portability", 
   for (let press = 0; press < 3; press++) await page.keyboard.press("ArrowRight");
   await expect(flag).toHaveAttribute("aria-valuetext", "Feb 28");
   await expect(share).not.toHaveText("91%");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(flag).toHaveAttribute("aria-valuetext", "Jan 28");
 
-  // The blue number for new people a month: B6.
+  // The blue number for new people a month: B8.
   const sheet = page.locator(".sw-stack__app main");
   const box = await sheet.boundingBox();
   if (box === null) throw new Error("The sheet has no box");
-  await page.mouse.click(box.x + 260, box.y + 32 + 5.5 * 28);
+  await page.mouse.click(box.x + 260, box.y + 32 + 7.5 * 28);
   await page.keyboard.type("2");
   await page.keyboard.press("Enter");
   await expect(share).toHaveText("0%");
   await page.keyboard.press("ControlOrMeta+z");
   await expect(share).not.toHaveText("0%");
+
+  // Text over a month's revenue, E4: the plan has an error, and undo brings the chart back.
+  await page.mouse.click(box.x + 520, box.y + 32 + 3.5 * 28);
+  await page.keyboard.type("abc");
+  await page.keyboard.press("Enter");
+  await expect(share).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(share).toHaveText(/^[1-9]\d%$/);
 });
