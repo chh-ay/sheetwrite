@@ -297,6 +297,17 @@ impl CellStore {
         })
     }
 
+    /// The range that `argument` writes, which needs no evaluation; `None` past
+    /// the limit on depth, too.
+    #[inline]
+    pub(super) fn written_range(&self, argument: &Ast, at: EvalAt) -> Option<CellRange> {
+        if at.depth > FORMULA_RECURSION_LIMIT {
+            return None;
+        }
+
+        range_from_ast(argument, self.name_scope(at.sheet))
+    }
+
     /// Evaluates `argument` once, without reading a reference's cells.
     pub(super) fn eval_argument(
         &self,
@@ -308,12 +319,11 @@ impl CellStore {
             return Argument::error(FormulaError::Num);
         }
 
-        let names = self.name_scope(at.sheet);
-        if let Some(range) = range_from_ast(argument, names) {
+        if let Some(range) = self.written_range(argument, at) {
             return Argument::range(Ok(range));
         }
 
-        if !can_be_reference(argument, names) {
+        if !can_be_reference(argument, self.name_scope(at.sheet)) {
             return self.eval_computed(argument, at, pass);
         }
 

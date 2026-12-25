@@ -2,4 +2,4 @@
 "@sheetwrite/wasm": patch
 ---
 
-`VLOOKUP` and `HLOOKUP` take about 9% less time to calculate.
+`VLOOKUP`, `HLOOKUP` and `XLOOKUP` take a little less time to calculate.

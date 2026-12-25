@@ -962,14 +962,11 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
     ) -> Result<LookupArg, FormulaError> {
         let EvalAt { depth, .. } = at;
-        let direct = range_from_ast(ast, self.name_scope(at.sheet));
-        let evaluated = match direct {
-            Some(range) if depth < FORMULA_RECURSION_LIMIT => {
-                Argument::Reference(Reference::Range(range))
-            }
+        let evaluated = match self.written_range(ast, at.deeper()) {
+            Some(range) => Argument::Reference(Reference::Range(range)),
             // A LAMBDA that isn't called holds nothing to find.
-            _ if matches!(ast, Ast::Lambda(_)) => Argument::Value(Value::Blank),
-            _ => self.eval_argument(ast, at.deeper(), pass),
+            None if matches!(ast, Ast::Lambda(_)) => Argument::Value(Value::Blank),
+            None => self.eval_argument(ast, at.deeper(), pass),
         };
         let reference = if let Argument::Reference(Reference::Range(range)) = evaluated {
             Some(range)
