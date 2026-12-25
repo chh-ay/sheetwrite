@@ -2,7 +2,7 @@ import type { CellStore } from "@sheetwrite/wasm";
 
 import { formulaBarText } from "./cell-input.js";
 import { isGeneralCode } from "./number-format-kind.js";
-import { packedNumberLocales } from "./number-locales.js";
+import { slopPackedNumberLocales } from "./number-locales.js";
 import { formatNumber } from "./number-texts.js";
 import { hasWildcards } from "./search-replace.js";
 import type { CellScalar } from "./types/cell.js";
@@ -146,7 +146,7 @@ export function numberFormatTable({ styles, columns }: FindSheetFormats): FindFo
 
   const tags = [...tag_index.keys()];
   return {
-    locales: packedNumberLocales(tags),
+    locales: slopPackedNumberLocales(tags),
     tags,
     codes,
     styleCodes: style_codes,

@@ -32,7 +32,8 @@ const US_NUMBER_LOCALE: NumberLocale = {
 };
 
 /** Excel's locales, which the engine knows itself. */
-const EXCEL_NUMBER_LOCALES: Readonly<Record<string, NumberLocale>> = {
+// Really wanted: the engine's functions for number formats show and read every text.
+const SLOP_EXCEL_LOCALES: Readonly<Record<string, NumberLocale>> = {
   "en-US": US_NUMBER_LOCALE,
   "en-GB": {
     decimal: ".",
@@ -147,7 +148,7 @@ function intl_locale(locale: string): NumberLocale {
  */
 export function numberLocale(locale: string | undefined): NumberLocale {
   if (locale === undefined) return US_NUMBER_LOCALE;
-  const excel = EXCEL_NUMBER_LOCALES[locale];
+  const excel = SLOP_EXCEL_LOCALES[locale];
   if (excel !== undefined) return excel;
   let found = intl_locales.get(locale);
   if (found === undefined) {
@@ -197,14 +198,15 @@ function currency_sign(locale: string): string {
   return (region && REGION_CURRENCY_SIGNS[region]) ?? "";
 }
 
+// Really wanted: a locale passed to the engine once, as a value with named fields.
 /**
  * The parts of `locales` as the engine takes them, in the order of its
  * `LOCALE_FIELDS`. Excel's own are left out: the engine knows them.
  */
-export function packedNumberLocales(locales: Iterable<string>): string[] {
+export function slopPackedNumberLocales(locales: Iterable<string>): string[] {
   const packed: string[] = [];
   for (const locale of locales) {
-    if (EXCEL_NUMBER_LOCALES[locale] !== undefined) continue;
+    if (SLOP_EXCEL_LOCALES[locale] !== undefined) continue;
     const shown = numberLocale(locale);
     packed.push(
       locale,

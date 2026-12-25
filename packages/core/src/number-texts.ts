@@ -9,7 +9,7 @@ import type { CellTexts } from "./cell-texts.js";
 import { availableEngine } from "./engine.js";
 import { formatColor } from "./number-colors.js";
 import { isGeneralCode } from "./number-format-kind.js";
-import { packedNumberLocales } from "./number-locales.js";
+import { slopPackedNumberLocales } from "./number-locales.js";
 
 const DEFAULT_LOCALE = "en-US";
 
@@ -68,7 +68,7 @@ function formatter_with(locales: Iterable<string>): NumberFormatter {
   for (const locale of locales) {
     if (current.locales.has(locale)) continue;
     current.locales.add(locale);
-    added.push(...packedNumberLocales([locale]));
+    added.push(...slopPackedNumberLocales([locale]));
   }
   if (added.length > 0) {
     current.packed.push(...added);
