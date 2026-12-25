@@ -101,7 +101,8 @@ impl CellStore {
 
         // While loops iterate, one that can't shows 0 to its readers too, whenever
         // they were typed.
-        let shows_0 = given == Value::Error(FormulaError::Circular) && self.circular.is_iterating();
+        let is_circular = given == Value::Error(FormulaError::Circular);
+        let shows_0 = is_circular && self.circular.is_iterating();
         let value = if shows_0 { Value::Number(0.0) } else { given };
         let shown = if value == Value::Error(FormulaError::Circular) {
             CIRCULAR_MARK
@@ -119,6 +120,9 @@ impl CellStore {
         let has_readers = spill_pass.has_run(id);
         let shows_other = has_readers && counts && shown_before != Some(shown);
         self.record_anchor_changes(key, changed, shows_other, spill_pass);
+        if is_circular && !shows_0 {
+            self.ask_loops_beside(anchor, affected, results);
+        }
 
         if self.held_cells(id).is_none() {
             self.finish_formula(id, value, affected, results);
@@ -175,7 +179,8 @@ impl CellStore {
             return Err(FormulaError::Circular);
         }
         let matrix = result?;
-        if matrix.cells().has_errors() {
+        // A search asks only for the size.
+        if matrix.cells().has_errors() && !pass.results.unfinished.is_search() {
             let mut refuse_loop = |value: Value| {
                 let is_right = value != circular;
                 is_right.then_some(()).ok_or(FormulaError::Circular)

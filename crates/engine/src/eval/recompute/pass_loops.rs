@@ -12,6 +12,8 @@ pub(crate) struct PassLoops {
     restarted: FormulaBits,
     /// All cells that a spill in a loop wanted.
     wanted: FormulaMap<Option<CellRange>>,
+    /// Spills beside a loop whose wanted cells had their readers run again.
+    announced: FormulaBits,
     /// Formulas whose result stays until a spill outside their loop changes what
     /// they read.
     closed: FormulaBits,
@@ -38,6 +40,12 @@ impl PassLoops {
 
     pub(super) fn has_restarted(&self, id: FormulaId) -> bool {
         self.restarted.contains(id)
+    }
+
+    /// Records that the readers of the cells `id` wants run again. `false` when they
+    /// did before.
+    pub(super) fn announce(&mut self, id: FormulaId) -> bool {
+        self.announced.insert(id)
     }
 
     pub(super) fn want(&mut self, id: FormulaId, area: CellRange) {

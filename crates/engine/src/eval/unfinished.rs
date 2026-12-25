@@ -103,6 +103,21 @@ impl UnfinishedFormulas {
         self.search = Some(start);
     }
 
+    /// What a formula gets that reads a cell of a settled loop: it shows the loop too,
+    /// but a search goes on with 0 to find what else the formula reads.
+    #[cold]
+    const fn loop_value(&mut self) -> EvalResult {
+        if self.is_search() {
+            return PLACEHOLDER;
+        }
+        self.met_loop = true;
+        Value::Error(FormulaError::Circular)
+    }
+
+    pub(super) const fn is_search(&self) -> bool {
+        self.search.is_some()
+    }
+
     #[inline]
     pub(super) const fn is_watched(&self) -> bool {
         !self.watched.is_empty()
@@ -358,7 +373,9 @@ impl CellStore {
             }
 
             let value = cached_formula_value(data, &self.strings, i, error);
-            pass.results.unfinished.met_loop |= value == Value::Error(FormulaError::Circular);
+            if value == Value::Error(FormulaError::Circular) {
+                return pass.results.unfinished.loop_value();
+            }
             return value;
         }
 
@@ -383,7 +400,9 @@ impl CellStore {
             Some((kind, payload)) => {
                 if kind == KIND_ERROR {
                     let error = FormulaError::from_calculated_or_value_error(payload);
-                    pass.results.unfinished.met_loop |= error == FormulaError::Circular;
+                    if error == FormulaError::Circular {
+                        return pass.results.unfinished.loop_value();
+                    }
                     not_loaded::read_error(error);
                 }
 

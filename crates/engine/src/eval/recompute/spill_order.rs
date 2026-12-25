@@ -249,6 +249,16 @@ impl CellStore {
         })
     }
 
+    /// The cells of [`Self::expected_range`], unless a filled cell keeps the spill out.
+    pub(super) fn fillable_cells(&self, id: FormulaId) -> Option<CellRange> {
+        let sheet = self.formula_slots.location(id)?.sheet;
+        let data = &self.sheets[sheet];
+        let range = self.expected_range(id).filter(|&range| {
+            SpillState::is_blocked_by_spills_only(range, &data.cells, &data.formulas)
+        })?;
+        Some(spill_cells(sheet, range))
+    }
+
     /// The spills without a result that can fill a cell in `areas`, each with the cells
     /// that it may fill. Not `id` itself, and none that a filled cell keeps out.
     pub(super) fn fillers_of(
@@ -265,18 +275,9 @@ impl CellStore {
         let mut found = Vec::new();
         spills.retain(|&spill| !results.has(spill));
         for spill in spills {
-            let Some(key) = self.formula_slots.location(spill) else {
-                continue;
-            };
-            let data = &self.sheets[key.sheet];
-            let expected = self
-                .expected_range(spill)
-                .filter(|&range| {
-                    SpillState::is_blocked_by_spills_only(range, &data.cells, &data.formulas)
-                })
-                .map(|range| spill_cells(key.sheet, range));
+            let fillable = self.fillable_cells(spill).into_iter();
             let wanted = results.spill_pass().loops.wanted(spill);
-            found.extend(expected.into_iter().chain(wanted).map(|area| (area, spill)));
+            found.extend(fillable.chain(wanted).map(|area| (area, spill)));
         }
         found
     }

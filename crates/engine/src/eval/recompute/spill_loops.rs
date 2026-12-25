@@ -7,7 +7,7 @@
 //! form a loop on their own show 0 themselves. That holds until a spill outside
 //! the loop changes what one of the formulas read: then all of them run again.
 
-use super::spill_order::cells_of;
+use super::spill_order::{cells_of, PendingAnchor};
 use crate::eval::loop_members::OpenReads;
 use crate::eval::unfinished::{LoopStart, NeededFirst};
 use crate::eval::*;
@@ -106,58 +106,45 @@ impl CellStore {
         affected: &mut FormulaWork,
         results: &mut FormulaResults,
     ) -> Result<Vec<FormulaId>, NeededFirst> {
-        let mut open = FormulaWork::default();
-        open.extend(chain.iter().copied());
-        let mut from = 0;
-        while let Some(id) = open.id_at(from) {
-            from += 1;
-            // Nothing has a result that rests on a formula that never had one. A spill
-            // that hasn't run yet can still fill its cells from the last pass.
-            let has_had_one = !affected.contains(id)
-                || results.spill_pass().has_run(id)
-                || self.held_cells(id).is_some();
-            if from > chain.len() && !results.has(id) && !has_had_one {
-                continue;
-            }
-            let spill_pass = results.spill_pass();
-            // A spill that started again fills none of its cells at the moment.
-            let filled = self.result_cells(id).into_iter();
-            let cells: Vec<_> = filled
-                .chain(spill_pass.loops.wanted(id))
-                .flat_map(cells_of)
-                .collect();
-            let readers = self.readers_of(&cells, spill_pass);
-            let is_open = |reader: &FormulaId| !spill_pass.loops.is_closed(*reader);
-            open.extend(readers.into_iter().filter(is_open));
-        }
-
         let has_array = chain.iter().any(|&id| self.has_array(id, results));
         let start = if self.circular.is_iterating() && !has_array {
             LoopStart::Shown
         } else {
             LoopStart::Empty
         };
-        if matches!(start, LoopStart::Shown) {
-            for id in open.ids() {
-                self.shown_before(id, results);
-            }
-        }
 
+        let mut open = FormulaWork::default();
+        open.extend(chain.iter().copied());
         // Set aside for the search, which finds those that do rest on the loop.
         let mut resting = FormulaWork::default();
-        for id in open.ids().skip(chain.len()) {
-            let has_result = results.is_settled(id) || !affected.contains(id);
-            if has_result && matches!(start, LoopStart::Empty) {
-                self.join_pass(id, affected, results);
-                results.unsettle(id);
-                resting.insert(id);
+        let mut followed = 0;
+        while followed < open.len() {
+            self.follow_open(&mut open, followed, chain, affected, results);
+            followed = open.len();
+            if matches!(start, LoopStart::Shown) {
+                for id in open.ids() {
+                    self.shown_before(id, results);
+                }
+            }
+
+            for id in open.ids().skip(chain.len()) {
+                let has_result = results.is_settled(id) || !affected.contains(id);
+                if has_result && matches!(start, LoopStart::Empty) {
+                    self.join_pass(id, affected, results);
+                    results.unsettle(id);
+                    resting.insert(id);
+                }
+            }
+            for id in open.ids().filter(|&id| results.has(id)).collect::<Vec<_>>() {
+                self.take_back(id, affected, results);
+            }
+
+            for id in self.size_open_spills(start, affected, results) {
+                if open.contains(id) {
+                    open.extend(self.open_readers(id, results));
+                }
             }
         }
-        for id in open.ids().filter(|&id| results.has(id)).collect::<Vec<_>>() {
-            self.take_back(id, affected, results);
-        }
-
-        self.size_open_spills(start, affected, results);
         let reads = loop {
             let roots: Vec<_> = chain.iter().copied().chain(resting.ids()).collect();
             let reads =
@@ -198,15 +185,59 @@ impl CellStore {
         }
     }
 
+    /// Adds to `open` what rests on its formulas from number `from` on, `chain` first.
+    fn follow_open(
+        &self,
+        open: &mut FormulaWork,
+        mut from: usize,
+        chain: &[FormulaId],
+        affected: &FormulaWork,
+        results: &mut FormulaResults,
+    ) {
+        while let Some(id) = open.id_at(from) {
+            from += 1;
+            // Nothing has a result that rests on a formula that never had one. A spill
+            // that hasn't run yet can fill its cells from the last pass, and one that
+            // started again filled them before.
+            let has_had_one = !affected.contains(id)
+                || results.spill_pass().has_run(id)
+                || results.spill_pass().loops.wanted(id).is_some()
+                || self.held_cells(id).is_some();
+            if from <= chain.len() || results.has(id) || has_had_one {
+                open.extend(self.open_readers(id, results));
+            }
+        }
+    }
+
+    /// The formulas that can still change and read what `id` shows, or a cell that it
+    /// can fill: a spill that is refused or started again fills none at the moment.
+    fn open_readers(&self, id: FormulaId, results: &mut FormulaResults) -> Vec<FormulaId> {
+        let spill_pass = results.spill_pass();
+        let is_spill = spill_pass.spills.ids.contains(id);
+        let can_fill = is_spill.then(|| self.fillable_cells(id)).flatten();
+        let cells: Vec<_> = self
+            .result_cells(id)
+            .into_iter()
+            .chain(spill_pass.loops.wanted(id))
+            .chain(can_fill)
+            .flat_map(cells_of)
+            .collect();
+        let mut readers = self.readers_of(&cells, spill_pass);
+        readers.retain(|&reader| !spill_pass.loops.is_closed(reader));
+        readers
+    }
+
     /// Records the cells that the spills want whose size only a run tells, as it is
-    /// when the loop starts. Each spill of the pass is asked once.
+    /// when the loop starts, and returns these spills. Each one of the pass is asked
+    /// once.
     fn size_open_spills(
         &mut self,
         start: LoopStart,
         affected: &FormulaWork,
         results: &mut FormulaResults,
-    ) {
-        for id in std::mem::take(&mut results.spill_pass().spills.unsized_ids) {
+    ) -> Vec<FormulaId> {
+        let mut asked = std::mem::take(&mut results.spill_pass().spills.unsized_ids);
+        for &id in &asked {
             let anchor = self.pending_anchor(id, results);
             if results.has(id) {
                 continue;
@@ -218,6 +249,35 @@ impl CellStore {
                 spill_pass.spills.reach.push(area, id);
             }
         }
+        asked.retain(|&id| results.spill_pass().loops.wanted(id).is_some());
+        asked
+    }
+
+    /// Has the readers of the cells that `anchor` wants run again. It fills none,
+    /// because it reads a loop, but it belongs to that loop if a member reads them.
+    /// Each spill asks once in a pass.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn ask_loops_beside(
+        &self,
+        anchor: PendingAnchor,
+        affected: &FormulaWork,
+        results: &mut FormulaResults,
+    ) {
+        if !results.spill_pass().loops.announce(anchor.id) {
+            return;
+        }
+        let Some(area) = self.search_size(anchor, LoopStart::Empty, affected, results) else {
+            return;
+        };
+
+        let spill_pass = results.spill_pass();
+        spill_pass.loops.want(anchor.id, area);
+        spill_pass.spills.reach.push(area, anchor.id);
+        let filled = cells_of(area).filter(|&cell| cell != anchor.key);
+        spill_pass
+            .changed
+            .extend(filled.map(|cell| (cell, anchor.id)));
     }
 
     /// The formulas without a result that `id` reads as the loop starts. An empty cell
