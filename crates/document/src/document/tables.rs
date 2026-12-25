@@ -1,32 +1,23 @@
 //! What an edit needs to know of the tables on a sheet before it is made.
 
+use std::collections::BTreeSet;
+
 use sheetwrite_base::{Area, Axis, CellPos, Col, Lines};
 
 use super::Document;
-use crate::column_id::ColumnId;
-use crate::ids::{ObjectId, ObjectScope, SheetId};
-use crate::object::change::{ObjectChange, ObjectChanges};
+use crate::ids::{ObjectScope, SheetId};
+use crate::object::change::ObjectChange;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use crate::table::{HeaderText, Table};
 
 /// Texts put into header cells rename columns.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct TypedHeaders {
-    /// For [`Document::change`], whose result undoes the renaming.
-    pub changes: ObjectChanges,
-    /// Formulas that name these columns must follow, and the cells show the new
-    /// names.
-    pub renamed: Vec<RenamedColumn>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RenamedColumn {
-    pub table_id: ObjectId,
-    pub column_id: ColumnId,
-    pub header: CellPos,
-    pub before: HeaderText,
-    pub after: HeaderText,
+    /// The tables with their new names.
+    pub tables: Vec<ObjectChange>,
+    /// What each header cell that was typed into must show.
+    pub shown: Vec<(CellPos, HeaderText)>,
 }
 
 /// A table keeps a row for data, so removing them all empties the first one.
@@ -45,30 +36,57 @@ impl Document {
     #[must_use]
     pub fn type_headers(&self, sheet_id: &SheetId, typed: &[(CellPos, &str)]) -> TypedHeaders {
         let scope = ObjectScope::Sheet(sheet_id.clone());
-        let mut list = Vec::new();
-        let mut renamed = Vec::new();
+        let mut tables = Vec::new();
+        let mut shown = Vec::new();
 
         for table in self.tables(&scope) {
             let headers: Vec<_> = typed
                 .iter()
                 .filter_map(|(cell, text)| Some((table.header_at(*cell)?, *text)))
                 .collect();
-            let after = table.with_headers(&headers);
-            if after == *table {
+            if headers.is_empty() {
                 continue;
             }
 
-            renamed.extend(renamed_columns(table, &after));
-            list.push(ObjectChange::Put {
-                scope: scope.clone(),
-                object: DocumentObject::Table(Box::new(after)),
-            });
+            let after = table.with_headers(&headers);
+            let typed_into: BTreeSet<_> = headers.iter().map(|(position, _)| *position).collect();
+            let named = columns_in(table.area).zip(after.columns.as_slice());
+            shown.extend(
+                named
+                    .enumerate()
+                    .filter(|(position, _)| typed_into.contains(position))
+                    .map(|(_, (cell, column))| (cell, column.name.clone())),
+            );
+
+            if after != *table {
+                tables.push(ObjectChange::Put {
+                    scope: scope.clone(),
+                    object: DocumentObject::Table(Box::new(after)),
+                });
+            }
         }
 
-        TypedHeaders {
-            changes: ObjectChanges::new(list).unwrap_or_default(),
-            renamed,
-        }
+        TypedHeaders { tables, shown }
+    }
+
+    /// The header cells of tables among these, one row for each table.
+    #[must_use]
+    pub fn headers_in(&self, sheet_id: &SheetId, cells: Area) -> Vec<Area> {
+        let scope = ObjectScope::Sheet(sheet_id.clone());
+        let on_cells = self.objects.meeting(&scope, ObjectType::Table, &[cells]);
+        let tables = on_cells.into_iter().filter_map(|object| {
+            if let DocumentObject::Table(table) = object {
+                Some(table)
+            } else {
+                None
+            }
+        });
+
+        tables
+            .filter(|table| !table.hides_header)
+            .filter_map(|table| row_of(table.area, table.area.first().row.index()))
+            .filter_map(|header| header.intersection(cells))
+            .collect()
     }
 
     /// Which of these rows to remove instead of all of them, so that every table
@@ -131,29 +149,15 @@ fn row_of(area: Area, row: u32) -> Option<Area> {
     Some(area.with_lines(Lines::between(Axis::Row, row, row)?))
 }
 
-fn renamed_columns(before: &Table, after: &Table) -> Vec<RenamedColumn> {
-    let columns = before
-        .columns
-        .as_slice()
-        .iter()
-        .zip(after.columns.as_slice());
-    let first = before.area.first();
-    let headers = (first.col.index()..).map_while(Col::new);
-
-    columns
-        .zip(headers)
-        .filter(|((old, new), _)| old.name != new.name)
-        .map(|((old, new), column)| RenamedColumn {
-            table_id: before.id.clone(),
-            column_id: old.id.clone(),
-            header: CellPos {
-                col: column,
-                ..first
-            },
-            before: old.name.clone(),
-            after: new.name.clone(),
+/// The first cell of each column.
+fn columns_in(area: Area) -> impl Iterator<Item = CellPos> {
+    let first = area.first();
+    (first.col.index()..=area.last().col.index())
+        .filter_map(Col::new)
+        .map(move |column| CellPos {
+            col: column,
+            ..first
         })
-        .collect()
 }
 
 #[cfg(test)]

@@ -4,7 +4,6 @@ mod moved_rules;
 mod on_demand_move;
 mod tables;
 
-pub use tables::RenamedColumn;
 pub use tables::RowsToRemove;
 pub use tables::TypedHeaders;
 

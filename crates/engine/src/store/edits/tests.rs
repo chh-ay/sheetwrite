@@ -7,6 +7,8 @@ use sheetwrite_document::{
     RuleAnswer, RuleValue, SheetArea, SheetId, TriedCell, UndoList,
 };
 
+mod header_names;
+
 use super::open_workbook::{MadeEdit, OpenWorkbook};
 use crate::shown_numbers::NumberFormatter;
 use crate::store::pivot_tests::{fixture, PivotPayload, SUM};

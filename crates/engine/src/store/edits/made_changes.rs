@@ -71,7 +71,8 @@ impl CellStore {
         &mut self,
         allowed: Vec<AllowedChange>,
     ) -> Result<MadeChanges, ChangeRefusal> {
-        if allowed.iter().any(|own| is_structural(own.change())) {
+        let mut list = allowed.iter().map(AllowedChange::change);
+        if list.clone().any(is_structural) || self.writes_headers(&mut list) {
             let mut steps = self.changes_in_steps();
             steps.make(allowed)?;
             return steps.finish();
@@ -90,7 +91,7 @@ impl CellStore {
     ///
     /// Why nothing was changed.
     pub(crate) fn make_undo(&mut self, undo: &Undo) -> Result<MadeChanges, ChangeRefusal> {
-        if undo.changes().iter().any(is_structural) {
+        if undo.changes().iter().any(is_structural) || self.writes_headers(undo.changes()) {
             let mut steps = self.changes_in_steps();
             steps.make_undo(undo)?;
             return steps.finish();
@@ -127,11 +128,11 @@ impl CellStore {
 
     pub(super) fn checked<'c>(
         &self,
-        changes: &'c [Change],
+        changes: impl IntoIterator<Item = &'c Change>,
         limit: UnsavedLimit,
     ) -> Result<CheckedChanges<'c>, ChangeRefusal> {
         let writes: Vec<_> = changes
-            .iter()
+            .into_iter()
             .map(|change| self.cell_write(change))
             .collect::<Result<_, _>>()?;
         self.check_kept_content(&writes)?;

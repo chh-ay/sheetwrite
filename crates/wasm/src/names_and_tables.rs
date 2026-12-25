@@ -225,6 +225,7 @@ impl CellStore {
         is_new: bool,
     ) -> bool {
         let store = self.0.store_for_old_calls();
+
         is_new != store.has_table(id)
             && store.set_table(
                 id,

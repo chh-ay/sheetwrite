@@ -46,12 +46,7 @@ impl TakenNames {
     /// `H1` becomes `H12` when there is one already. A name that would get too
     /// long loses characters at its end.
     fn different_from(&self, name: &str) -> HeaderText {
-        let mut start = name.to_owned();
-        while !is_within(&start, HEADER_UNITS_MAX - NUMBER_DIGITS_MAX) {
-            start.pop();
-        }
-
-        self.numbered(&start, 2)
+        self.numbered(cut(name, HEADER_UNITS_MAX - NUMBER_DIGITS_MAX), 2)
     }
 
     /// `Column1`, or the next number that is free.
@@ -80,6 +75,17 @@ impl TakenNames {
 
         HeaderText(format!("{start}{free}").into_boxed_str())
     }
+}
+
+/// Its longest start that has at most so many UTF-16 units.
+fn cut(text: &str, units_max: usize) -> &str {
+    let mut units = 0;
+    let too_far = text.char_indices().find(|(_, letter)| {
+        units += letter.len_utf16();
+        units > units_max
+    });
+
+    too_far.and_then(|(at, _)| text.get(..at)).unwrap_or(text)
 }
 
 /// New columns go on from the header to their left.
@@ -134,7 +140,7 @@ impl Table {
         let mut taken =
             TakenNames::of(others.filter_map(|(at, column)| (!is_typed(at)).then_some(column)));
 
-        for (order, (position, text)) in typed.iter().enumerate() {
+        for (order, (position, whole)) in typed.iter().enumerate() {
             let is_replaced = typed
                 .iter()
                 .skip(order + 1)
@@ -143,6 +149,7 @@ impl Table {
                 continue;
             };
 
+            let text = cut(whole, HEADER_UNITS_MAX);
             let name = if text.is_empty() {
                 taken.plain()
             } else {
