@@ -324,7 +324,7 @@ impl CellStore {
                 use super::analysis::lambda::Slot;
                 match pass.results.call_frame()?.slot(*depth, *index)? {
                     Slot::Array { matrix, .. } => return Some(T::shared(Rc::clone(matrix))),
-                    Slot::OneCell(value, _) => Ok(EvalMatrix::new(1, 1, vec![value.clone()])),
+                    Slot::OneCell(value, _) => Ok(EvalMatrix::one_value(value.clone())),
                     Slot::Value(..) | Slot::Closure { .. } | Slot::Missing => return None,
                 }
             }

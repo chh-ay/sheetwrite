@@ -1126,7 +1126,7 @@ pub(crate) fn external_name_key(text: &str) -> Option<String> {
 /// linked workbook, such as `Budget.xlsx!Total`, has the key of
 /// `external_name_key`, so every spelling of it finds the same name.
 pub(crate) fn workbook_name_key(value: &str) -> String {
-    external_name_key(value).unwrap_or_else(|| value.to_uppercase())
+    external_name_key(value).unwrap_or_else(|| sheetwrite_base::name_key(value))
 }
 
 /// Whether two table or column names are the same name, as

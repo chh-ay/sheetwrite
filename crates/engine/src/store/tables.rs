@@ -120,7 +120,10 @@ impl CellStore {
         let tables = &self.bindings.tables;
         let known_on = tables.with_id(id).map(|(_, table)| table.sheet);
         if (known_on.is_none() && tables.len() >= MAX_TABLES)
+            || known_on.is_some_and(|sheet| sheet != handle)
             || !self.is_live(handle)
+            || row_start > row_end
+            || col_start > col_end
             || row_end >= self.sheets[handle].cells.row_count()
             || col_end >= self.sheets[handle].cells.n_cols()
             || !matches!(parse(name), Ok(Ast::Name(_)))
@@ -149,15 +152,15 @@ impl CellStore {
             return false;
         };
 
-        let moved_from = known_on.filter(|sheet| *sheet != handle);
-        let left = moved_from.and_then(|sheet| self.table_key(sheet, id));
         let put = ObjectChange::Put {
             scope,
             object: DocumentObject::Table(Box::new(table)),
         };
+        self.change_tables(vec![put], made_by)
+    }
 
-        let removed = left.map(ObjectChange::Remove).into_iter();
-        self.change_tables(removed.chain([put]).collect(), made_by)
+    pub fn has_table(&self, id: &str) -> bool {
+        self.bindings.tables.with_id(id).is_some()
     }
 
     pub fn remove_table(&mut self, id: &str) -> bool {

@@ -189,6 +189,29 @@ describe("StyleActions merge policy", () => {
       grid.destroy();
     });
 
+    it("asks nothing on a table, where the merge is refused", async () => {
+      const { host, grid } = two_values();
+      const table = {
+        id: "t",
+        name: "Sales",
+        range: { sheet: "s1", start: { row: 4, col: 0 }, end: { row: 6, col: 0 } },
+        headerRow: true,
+        totalsRow: false,
+        columns: [{ id: "a", name: "Item" }],
+      };
+      const { status } = grid.applyTransaction({ patches: [{ op: "addTable", table }] });
+      expect(status).toBe("applied");
+
+      grid.actions.merge({ ask: true });
+      await Promise.resolve();
+
+      expect(host.querySelector(".sheetwrite-dialog")).toBeNull();
+      expect(merges(grid)).toEqual([]);
+      expect(grid.store.getCell(b6).resolved).toBe("m2");
+      expect(host.textContent).toContain("Cells in a table can't be merged.");
+      grid.destroy();
+    });
+
     it("names the values it would discard and their cells: the first five, then a count", async () => {
       const host = mountHost();
       const grid = make_grid(10, host);
