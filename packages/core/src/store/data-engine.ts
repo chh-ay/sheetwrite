@@ -265,6 +265,7 @@ import {
 import type { SnapshotCells } from "../xlsx-cells.js";
 import type { ApplyOptions } from "./apply-options.js";
 import { dropInactiveTableFilters, tableHidesRows } from "./autofilter.js";
+import { ColumnFormats } from "./column-formats.js";
 import { fillFromCsv, fillFromXlsx } from "./file-cells.js";
 import { expectedFilledCells, FilledCells, filledCellsOf } from "./filled-cells.js";
 import { decodePreview, type FormulaPreview, PREVIEW_FIELDS } from "./formula-preview-result.js";
@@ -617,6 +618,7 @@ export class StoreDataEngine {
   readonly sheets: SheetRegistry;
   private readonly objects: SheetObjects;
   private readonly styles = new StyleList(() => this.wasm);
+  private readonly column_formats: ColumnFormats;
   private readonly range_styles = new RangeStyles(
     () => this.wasm,
     this.styles,
@@ -741,6 +743,7 @@ export class StoreDataEngine {
     this.storage_options = options;
     this.wasm = new (getEngine().CellStore)();
     this.objects = new SheetObjects(() => this.wasm, this.sheets);
+    this.column_formats = new ColumnFormats(() => this.wasm, this.sheets, this.styles);
     this.filled = new FilledCells(
       () => this.wasm,
       (style) => this.styles.formatsPlainCells(style),
@@ -795,7 +798,9 @@ export class StoreDataEngine {
         this.sheets.bind(sheet.id, handle);
         if ((sheet.hiddenRows?.size ?? 0) > 0 || sheet.rowGroups?.some((group) => group.collapsed))
           this.view.queueHiddenRows(sheet.id);
+        this.column_formats.changed(sheet.id);
       }
+      this.column_formats.flush();
 
       // A link can go to any sheet, so the engine knows them all by now.
       if (!this.objects.load(workbook.sheets)) {
@@ -2600,6 +2605,7 @@ export class StoreDataEngine {
    * recalculation report with it, so a commit costs no extra boundary call.
    */
   private commit_engine_sources(): void {
+    this.column_formats.flush();
     this.recalculated_rect_count = this.wasm.commitSources(this.keeps_spill_holders);
   }
 
@@ -2797,6 +2803,7 @@ export class StoreDataEngine {
       );
     }
     meta.columns.push(...additions);
+    this.column_formats.changed(sheet);
   }
 
   /** Persisted cells only: empty space and unstyled spill children need no history payload. */
@@ -4013,6 +4020,7 @@ export class StoreDataEngine {
         if (!applied) return false;
 
         meta.columns.splice(patch.at, 0, ...patch.columns);
+        this.column_formats.changed(patch.sheet);
         if (patch.atEnd) {
           this.view.columnsChanged(patch.sheet, insertRemap(patch.at, count));
           return true;
@@ -4088,6 +4096,7 @@ export class StoreDataEngine {
         }
 
         meta.columns[patch.col] = next;
+        this.column_formats.changed(patch.sheet);
         if (shownNumberFormat(null, next) !== shownNumberFormat(null, column)) {
           this.refresh_date_keys({
             sheet: patch.sheet,
@@ -5037,6 +5046,7 @@ export class StoreDataEngine {
     }
 
     for (const sheet of new Set([from.sheet, to.sheet])) {
+      this.column_formats.changed(sheet);
       this.window_reader.conditionalRulesChanged(sheet);
     }
     if (before && changes) {
@@ -5310,6 +5320,7 @@ export class StoreDataEngine {
 
     this.view.queueHiddenRows(snapshot.id);
     this.sheets.insertSheet(sheet, snapshot.order);
+    this.column_formats.changed(snapshot.id);
     if (!this.objects.load([sheet])) return false;
 
     this.sync_sheet_order();

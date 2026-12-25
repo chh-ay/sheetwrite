@@ -3,7 +3,6 @@ use sheetwrite_base::Axis;
 use crate::line_runs::{LineSettings, LineValue};
 use crate::record::{choice, decimal_number, record, whole_number};
 use crate::record::{Fields, Input, ObjectWriter, Record};
-use crate::short_text::ShortText;
 use crate::style::Style;
 
 decimal_number! {
@@ -131,7 +130,7 @@ line_settings! {
         /// workbook's plain style, and an empty format stays empty when that changes.
         format: Option<Style> = "format",
         /// How typed numbers and dates read here, such as `de-DE`; US English without one.
-        number_locale: Option<ShortText> = "numberLocale",
+        number_locale: Option<String> = "numberLocale",
     }
 }
 
