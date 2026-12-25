@@ -66,7 +66,7 @@ struct SheetPivot {
     definition: PivotDefinition,
 }
 
-struct Pivot {
+pub(super) struct Pivot {
     saved: SheetPivot,
     /// `None` until built, and after a source error, a failed build, a
     /// cycle, or while its anchor collides with another pivot's.
@@ -276,16 +276,27 @@ impl CellStore {
     }
 
     /// Pivots that read the sheet show `#REF!`.
-    pub(crate) fn forget_pivot_sheet(&mut self, sheet: SheetHandle) {
+    /// Returns those that the sheet had.
+    pub(super) fn forget_pivot_sheet(&mut self, sheet: SheetHandle) -> Vec<Pivot> {
         let Some(registry) = self.pivots.as_deref_mut() else {
-            return;
+            return Vec::new();
         };
-        registry.sheets.remove(&sheet);
+        let forgotten = registry.sheets.remove(&sheet).unwrap_or_default();
         for pivot in registry.pivots_mut() {
             pivot.pending.rebuild = true;
         }
-        if registry.sheets.is_empty() {
+        if registry.sheets.is_empty() && registry.before_edit.is_none() {
             self.pivots = None;
+        }
+
+        forgotten
+    }
+
+    /// For a sheet whose edit is taken back.
+    pub(super) fn put_pivots_back(&mut self, sheet: SheetHandle, pivots: Vec<Pivot>) {
+        if !pivots.is_empty() {
+            let registry = self.pivots.get_or_insert_default();
+            registry.sheets.insert(sheet, pivots);
         }
     }
 

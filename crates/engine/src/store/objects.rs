@@ -131,8 +131,63 @@ impl CellStore {
         (marked, without_formula)
     }
 
+    /// Changes the document as a change of its tabs needs it: the formulas of objects get
+    /// the new name of a sheet, and lose a removed one. What follows is up to the caller.
+    pub(super) fn change_document_with_tabs(
+        &mut self,
+        changes: DocumentChanges,
+        made_by: MadeBy,
+    ) -> Result<DocumentChanges, DocumentRefusal> {
+        let document = &mut self.objects.document;
+        let mut renamed = Vec::new();
+        let mut removed = Vec::new();
+        for change in &changes.tabs {
+            match change {
+                TabChange::Rename { sheet_id, name } => {
+                    let before = document.tabs().tab(sheet_id).map(|tab| tab.name.clone());
+                    renamed.extend(before.map(|earlier| (earlier, name.clone())));
+                }
+                TabChange::Remove { sheet_id } => {
+                    let before = document.tabs().tab(sheet_id);
+                    removed.extend(before.map(|tab| tab.name.clone()));
+                }
+                TabChange::Add { .. } | TabChange::Move { .. } | TabChange::Show { .. } => {}
+            }
+        }
+
+        let mut undo = document.change_made_by(changes, made_by)?;
+        let mut given_back = ObjectChanges::default();
+        for (earlier, name) in &renamed {
+            let rename = |text: &str| rename_formula_sheet(text, earlier.as_str(), name.as_str());
+            match document.change_formulas(&rename) {
+                // The earlier name undoes that by itself.
+                Ok(before) => given_back = given_back.joined_with(before),
+                Err(refusal) => {
+                    undo.objects = undo.objects.joined_with(given_back);
+                    let is_back = document.change_made_by(undo, MadeBy::Undo).is_ok();
+                    debug_assert!(is_back, "the change was made here");
+                    return Err(DocumentRefusal::Object(refusal));
+                }
+            }
+        }
+        for name in &removed {
+            let remove = |text: &str| remove_formula_sheet(text, name.as_str());
+            // A formula that would get too long keeps the name, which means `#REF!` too.
+            let before = document.change_formulas(&remove).unwrap_or_default();
+            undo.objects = undo.objects.joined_with(before);
+        }
+
+        Ok(undo)
+    }
+
+    pub(super) fn read_hidden_rows_of(&mut self, sheet_id: &SheetId) {
+        if let Some(sheet) = self.tabs.with_id(sheet_id) {
+            self.read_hidden_rows(sheet);
+        }
+    }
+
     /// Everything that follows the document, given what undoes the change.
-    fn document_changed(&mut self, undo: &DocumentChanges) {
+    pub(super) fn document_changed(&mut self, undo: &DocumentChanges) {
         self.objects_changed(&undo.objects);
 
         let mut sheets: Vec<_> = undo
