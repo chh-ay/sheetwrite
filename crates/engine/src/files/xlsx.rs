@@ -46,7 +46,6 @@ use crate::convert::usize_from_u32;
 use crate::families::Module;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::types::CellKey;
 
 #[derive(Debug)]
 pub enum ImportError {

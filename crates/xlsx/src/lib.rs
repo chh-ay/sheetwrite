@@ -30,6 +30,7 @@ mod shared_strings;
 mod sheet;
 mod skipped;
 mod spreadsheet;
+mod subjects;
 mod tables;
 #[cfg(test)]
 mod tests;

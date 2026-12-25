@@ -20,6 +20,7 @@ use crate::shared_strings::SharedStrings;
 use crate::sheet::{Shared, SheetReader};
 use crate::skipped;
 use crate::spreadsheet::{check_root, relationship_id};
+use crate::subjects::{FORMATS, LINKED_WORKBOOK, SHARED_STRINGS, TABLE, WORKSHEET};
 use crate::tables::{Table, TakenNames};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
@@ -85,8 +86,8 @@ impl<F: Read + Seek> WorkbookReader<F> {
         let mut xml = package.xml(&main_part)?;
         let mut listed = Listed::read(&mut xml, &relationships)?;
 
-        let strings_part = related_part(&relationships, "sharedStrings");
-        let styles_part = related_part(&relationships, "styles");
+        let strings_part = related_part(&relationships, SHARED_STRINGS);
+        let styles_part = related_part(&relationships, FORMATS);
         let sheet_parts = listed
             .sheets
             .iter()
@@ -245,7 +246,7 @@ impl<'a> Unlisted<'a> {
     }
 
     fn take_link(&mut self, tag: StartTag<'_>) -> Option<String> {
-        let part = part_of(self.take(tag)?, "externalLink")?;
+        let part = part_of(self.take(tag)?, LINKED_WORKBOOK)?;
         self.list_part(part).then(|| part.to_owned())
     }
 }
@@ -320,7 +321,7 @@ impl Sheet {
             return Err(PackageFault::Relationship.into());
         }
 
-        let part = part_of(relationship, "worksheet");
+        let part = part_of(relationship, WORKSHEET);
         if part.is_some_and(|part_name| !unlisted.list_part(part_name)) {
             return Err(SheetFault::Listing.into());
         }
@@ -333,8 +334,7 @@ impl Sheet {
     }
 }
 
-/// Excel also refuses tables that
-/// overlap and names it doesn't allow; whoever puts the tables into a document checks those.
+/// Excel also refuses tables that overlap and names it doesn't allow; whoever puts the tables into a document checks those.
 fn read_tables<F: Read + Seek>(
     package: &mut PackageReader<F>,
     sheets: &[Sheet],
@@ -350,7 +350,7 @@ fn read_tables<F: Read + Seek>(
         };
 
         for relationship in package.relationships(sheet_part)? {
-            let Some(part) = part_of(&relationship, "table") else {
+            let Some(part) = part_of(&relationship, TABLE) else {
                 continue;
             };
 

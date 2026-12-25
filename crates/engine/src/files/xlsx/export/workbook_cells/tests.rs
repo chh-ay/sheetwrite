@@ -1,7 +1,8 @@
+use crate::files::xlsx::export_tests::plain_options;
 use sheetwrite_xlsx::{NewSheet, NewWorkbook, SheetWriter};
 
 use super::{State, WorkbookCells};
-use crate::files::xlsx::export::{HostSpelling, SheetExport, SheetOptions};
+use crate::files::xlsx::export::{HostSpelling, SheetExport};
 use crate::store::CellStore;
 
 struct NoHost;
@@ -40,7 +41,7 @@ fn a_cell_that_is_missing_in_the_file_stops_the_export() {
     // Nobody tells the cells of this change.
     store.clear_cell(sheet, 4, 0, 0);
 
-    let mut export = SheetExport::new(sheet, SheetOptions::default());
+    let mut export = SheetExport::new(sheet, plain_options(&cells, &store, sheet));
     let ended = export
         .rows(&store, &mut open_sheet(), &mut NoHost)
         .write(&mut cells, 10);
@@ -56,7 +57,7 @@ fn a_file_whose_cells_did_not_fit_in_memory_ends_with_an_error() {
     let mut cells = WorkbookCells::start(&mut store);
     let (mut writer, mut export) = (
         open_sheet(),
-        SheetExport::new(sheet, SheetOptions::default()),
+        SheetExport::new(sheet, plain_options(&cells, &store, sheet)),
     );
     assert_eq!(
         export

@@ -34,6 +34,7 @@ use crate::linked_workbooks::LinkedWorkbook;
 use crate::package::relationships::{Relationship, Target};
 use crate::package::{NewPart, PackageWriter};
 use crate::spreadsheet::MAIN_NAMESPACE;
+use crate::subjects::{FORMATS, LINKED_WORKBOOK, SHARED_STRINGS, WORKSHEET};
 use crate::tables::Table;
 use crate::workbook::Visibility;
 use crate::xml::writer::{Element, OpenTag};
@@ -121,22 +122,9 @@ struct Contents {
     metadata: WrittenMetadata,
 }
 
-struct SidePart {
-    name: &'static str,
-    relationship: &'static str,
-    content_type: &'static str,
-}
+const FORMATS_NAME: &str = "xl/styles.xml";
+const SHARED_STRINGS_NAME: &str = "xl/sharedStrings.xml";
 
-const FORMATS: SidePart = SidePart {
-    name: "xl/styles.xml",
-    relationship: "styles",
-    content_type: "styles",
-};
-const SHARED_STRINGS: SidePart = SidePart {
-    name: "xl/sharedStrings.xml",
-    relationship: "sharedStrings",
-    content_type: "sharedStrings",
-};
 impl<W: Write> WorkbookWriter<W> {
     pub fn start_sheet(mut self) -> Result<SheetWriter<W>> {
         let index = self.contents.sheet_count;
@@ -148,7 +136,7 @@ impl<W: Write> WorkbookWriter<W> {
         let part_name = sheet_part_name(self.contents.sheet_count);
         let part = self
             .package
-            .start_part(&part_name, &content_type("worksheet"))?;
+            .start_part(&part_name, &content_type(WORKSHEET))?;
         SheetWriter::start(part, self.workbook, self.contents, index)
     }
 
@@ -217,14 +205,14 @@ impl<W: Write> WorkbookWriter<W> {
             CellFormats::Listed(formats) => formats_xml(&formats),
             CellFormats::Part(xml) => xml,
         };
-        package = write_part(package, FORMATS.name, FORMATS.content_type, &formats)?;
-        let mut side_parts = vec![FORMATS];
+        package = write_part(package, FORMATS_NAME, FORMATS, &formats)?;
+        let mut side_parts = vec![(FORMATS_NAME, FORMATS)];
         if !contents.strings.is_empty() {
-            let kind = content_type(SHARED_STRINGS.content_type);
-            let mut part = package.start_part(SHARED_STRINGS.name, &kind)?;
+            let kind = content_type(SHARED_STRINGS);
+            let mut part = package.start_part(SHARED_STRINGS_NAME, &kind)?;
             write_shared_strings(&mut part, &contents.strings)?;
             package = part.finish()?;
-            side_parts.push(SHARED_STRINGS);
+            side_parts.push((SHARED_STRINGS_NAME, SHARED_STRINGS));
         }
         let metadata_parts = contents.metadata.parts();
         for metadata in &metadata_parts {
@@ -236,7 +224,7 @@ impl<W: Write> WorkbookWriter<W> {
         let mut link_names = Vec::with_capacity(workbook.linked_workbooks.len());
         for (index, linked) in workbook.linked_workbooks.iter().flatten().enumerate() {
             let name = format!("xl/externalLinks/externalLink{}.xml", index + 1);
-            let part = package.start_part(&name, &content_type("externalLink"))?;
+            let part = package.start_part(&name, &content_type(LINKED_WORKBOOK))?;
             package = write_linked_workbook(part, linked)?;
             link_names.push(name);
         }
@@ -256,9 +244,9 @@ impl<W: Write> WorkbookWriter<W> {
             content_type("sheet.main")
         };
         let mut part = package.start_part(main_part, &main_type)?;
-        for side_part in side_parts {
-            let target = Target::Part(side_part.name.to_owned());
-            part.relate(&relationship(side_part.relationship), target)?;
+        for (name, kind) in side_parts {
+            let target = Target::Part(name.to_owned());
+            part.relate(&relationship(kind), target)?;
         }
         for metadata in metadata_parts {
             let target = Target::Part(metadata.name.to_owned());
@@ -291,7 +279,7 @@ fn workbook_xml<W: Write>(
     let mut sheets = root.child("sheets").content();
     for (index, sheet) in workbook.sheets.iter().enumerate() {
         let target = Target::Part(sheet_part_name(index + 1));
-        let id = part.relate(&relationship("worksheet"), target)?;
+        let id = part.relate(&relationship(WORKSHEET), target)?;
         let state = match sheet.visibility {
             Visibility::Visible => None,
             Visibility::Hidden => Some("hidden"),
@@ -311,7 +299,7 @@ fn workbook_xml<W: Write>(
         references.piece(&pieces.external_references);
         for name in link_names {
             let target = Target::Part(name.clone());
-            let id = part.relate(&relationship("externalLink"), target)?;
+            let id = part.relate(&relationship(LINKED_WORKBOOK), target)?;
             references
                 .child("externalReference")
                 .attribute("r:id", id.as_str());

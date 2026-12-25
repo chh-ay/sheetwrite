@@ -46,9 +46,22 @@ fn started_sheet() -> SheetWriter<Vec<u8>> {
         .unwrap()
 }
 
-fn export(store: &mut CellStore, sheet: u32, options: SheetOptions, slice: usize) -> Exported {
+/// Every style of the sheet has a format in the file, here the first one.
+pub(super) fn plain_options(cells: &WorkbookCells, store: &CellStore, sheet: u32) -> SheetOptions {
+    let styles = cells.column_styles(store, sheet).into_iter();
+    SheetOptions {
+        formats: styles.map(|style| (style, 0)).collect(),
+        ..SheetOptions::default()
+    }
+}
+
+fn export(store: &mut CellStore, sheet: u32, mut options: SheetOptions, slice: usize) -> Exported {
     let mut writer = started_sheet();
     let mut cells = WorkbookCells::start(store);
+    for (style, plain) in plain_options(&cells, store, sheet).formats {
+        options.formats.entry(style).or_insert(plain);
+    }
+
     let mut export = SheetExport::new(sheet, options);
     while export
         .rows(store, &mut writer, &mut Host)
@@ -161,7 +174,7 @@ fn a_file_has_the_state_at_its_start() {
 
             let mut writer = started_sheet();
             let mut cells = WorkbookCells::start(&mut store);
-            let mut export = SheetExport::new(sheet, SheetOptions::default());
+            let mut export = SheetExport::new(sheet, plain_options(&cells, &store, sheet));
             for _ in 0..rows_before {
                 let slice = export
                     .rows(&store, &mut writer, &mut Host)
@@ -193,7 +206,7 @@ fn an_export_that_ends_halfway_lets_the_store_clean_its_texts() {
     {
         let mut writer = started_sheet();
         let mut cells = WorkbookCells::start(&mut store);
-        let mut export = SheetExport::new(sheet, SheetOptions::default());
+        let mut export = SheetExport::new(sheet, plain_options(&cells, &store, sheet));
         let slice = export
             .rows(&store, &mut writer, &mut Host)
             .write(&mut cells, 1);

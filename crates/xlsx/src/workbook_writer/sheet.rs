@@ -21,6 +21,7 @@ use crate::rows::RowSettings;
 use crate::sheet::{
     fills_from, write_cell, write_end_tag, write_row_tag, WrittenCell, WrittenFormula, WrittenValue,
 };
+use crate::subjects::TABLE;
 use crate::workbook::Visibility;
 use crate::xml::writer::LeftOpen;
 
@@ -264,6 +265,13 @@ impl<W: Write> SheetWriter<W> {
             .about(format!("the sheet {name}, {written} of {stored} cells"))
     }
 
+    /// For a caller that has a cell whose format isn't in the workbook's list.
+    #[cold]
+    #[must_use]
+    pub fn missing_format(&self, at: CellPos) -> Error {
+        self.refused(SheetFault::Style, at)
+    }
+
     #[cold]
     fn refused(&self, fault: SheetFault, at: CellPos) -> Error {
         let mut subject = format!("the cell {}!", self.workbook.sheets[self.index].name);
@@ -290,7 +298,7 @@ impl<W: Write> SheetWriter<W> {
                 let number = self.contents.table_count;
                 let name = format!("xl/tables/table{number}.xml");
                 let target = Target::Part(name.clone());
-                let id = self.part.relate(&relationship("table"), target)?;
+                let id = self.part.relate(&relationship(TABLE), target)?;
                 listed.child("tablePart").attribute("r:id", id.as_str());
                 table_parts.push((name, table.xml(number)?));
             }
@@ -305,7 +313,7 @@ impl<W: Write> SheetWriter<W> {
         self.part.write(self.xml.as_bytes())?;
         let mut package = self.part.finish()?;
         for (name, xml) in table_parts {
-            let mut part = package.start_part(&name, &content_type("table"))?;
+            let mut part = package.start_part(&name, &content_type(TABLE))?;
             part.write(xml.as_bytes())?;
             package = part.finish()?;
         }

@@ -343,12 +343,8 @@ impl<W: Write, H: HostSpelling> RowsExport<'_, W, H> {
         let TakenCell { shown, content, .. } = cell;
         let mut written = WrittenCell::new(position, WrittenValue::Blank);
         let formats = &self.export.options.formats;
-        let format = formats.get(&(at.1, shown.style));
-        debug_assert!(
-            format.is_some() || shown.style == 0,
-            "a style without a format"
-        );
-        written.style = format.copied().unwrap_or(0);
+        let format = formats.get(&(at.1, shown.style)).copied();
+        written.style = format.ok_or_else(|| self.writer.missing_format(position))?;
         written.hides_outer_format = shown.style != 0;
 
         if let Some(next) = self.export.next_replaced(|next| next == at) {
