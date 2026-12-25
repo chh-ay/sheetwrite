@@ -14,7 +14,7 @@ const TEXT_UNITS_MAX: usize = 32_767;
 const FORMULA_UNITS_MAX: usize = 8_192;
 
 const CELL_FORMS: &str =
-    r##"a number, a text, true, false, null, {"text": "=x"} or {"error": "#N/A"}"##;
+    r##"a number, a text, true, false, null, {"formula": "=A1"} or {"error": "#N/A"}"##;
 
 /// What is written to one cell.
 #[derive(Clone, Debug, PartialEq)]
@@ -39,15 +39,6 @@ pub enum CellInputs {
 }
 
 impl<'t> CellInput<'t> {
-    /// A text that starts with `=` is a formula. Nothing else is interpreted.
-    fn from_text(text: Cow<'t, str>) -> Self {
-        if text.len() > 1 && text.starts_with('=') {
-            Self::Formula(text)
-        } else {
-            Self::Text(text)
-        }
-    }
-
     /// What is wrong with it, as the rest of a sentence.
     fn fault(&self) -> Option<String> {
         let too_long = |text: &str, units_max: usize, holder: &str| {
@@ -63,6 +54,9 @@ impl<'t> CellInput<'t> {
                 (!number.is_finite()).then(|| "is a number too large for a cell".to_owned())
             }
             Self::Text(text) => too_long(text, TEXT_UNITS_MAX, "cell"),
+            Self::Formula(text) if text.len() < 2 || !text.starts_with('=') => {
+                Some("needs a formula that starts with =".to_owned())
+            }
             Self::Formula(text) => too_long(text, FORMULA_UNITS_MAX, "formula"),
         }
     }
@@ -123,7 +117,7 @@ impl<'t> CellInput<'t> {
         let cell = match input.kind() {
             Some(JsonKind::Bool) => Self::Bool(bool::read(input)),
             Some(JsonKind::Number) => Self::Number(input.number()),
-            Some(JsonKind::String) => Self::from_text(input.string()),
+            Some(JsonKind::String) => Self::Text(input.string()),
             Some(JsonKind::Object) => Self::read_named(input),
             Some(JsonKind::Array) => {
                 input.explain(|| format!("is a list, and a cell takes {CELL_FORMS}"));
@@ -141,14 +135,15 @@ impl<'t> CellInput<'t> {
         }
     }
 
-    /// `{"text":"=x"}` or `{"error":"#N/A"}`.
+    /// `{"formula":"=A1"}` or `{"error":"#N/A"}`. A text is never taken for a formula,
+    /// so a value from a customer that starts with `=` can't become one.
     fn read_named(input: &mut Input<'t, '_>) -> Self {
-        let fields = Fields::open(input, &["text", "error"]);
-        let text: Option<String> = fields.field("text");
+        let fields = Fields::open(input, &["formula", "error"]);
+        let formula: Option<String> = fields.field("formula");
         let error: Option<String> = fields.field("error");
 
-        match (text, error) {
-            (Some(plain), None) => Self::Text(Cow::Owned(plain)),
+        match (formula, error) {
+            (Some(text), None) => Self::Formula(Cow::Owned(text)),
             (None, Some(shown)) => CellError::from_shown_text(&shown).map_or_else(
                 || {
                     input.explain(|| "names no error, and Excel's look like #N/A".to_owned());
@@ -157,7 +152,7 @@ impl<'t> CellInput<'t> {
                 Self::Error,
             ),
             _ => {
-                input.explain(|| "needs either text or error".to_owned());
+                input.explain(|| "needs either formula or error".to_owned());
                 Self::Blank
             }
         }

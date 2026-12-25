@@ -13,7 +13,7 @@ use crate::formula_slots::{FormulaId, FormulaResults, FormulaWork};
 use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::types::{AbsCellKey, CellRange, EvalResult, Value};
+use crate::types::{cell_key, AbsCellKey, CellRange, EvalResult, Value};
 
 const PLACEHOLDER: EvalResult = Value::Number(0.0);
 
@@ -190,7 +190,7 @@ impl CellStore {
         pass: &EvalPass<'_>,
     ) -> Option<FormulaId> {
         pass.results.spill_pass.as_ref()?;
-        let owner = data.spill.owner((row as u32, column as u32))?;
+        let owner = data.spill.owner(cell_key(row, column)?)?;
         let filler = data.formulas.id(owner)?;
         let is_open = pass.affected.contains(filler) && !pass.results.has(filler);
         is_open.then_some(filler)
@@ -215,7 +215,10 @@ impl CellStore {
         (row, column): (usize, usize),
         pass: &mut EvalPass<'_>,
     ) -> bool {
-        let cell = AbsCellKey::from_local(sheet, (row as u32, column as u32));
+        let Some(local) = cell_key(row, column) else {
+            return false;
+        };
+        let cell = AbsCellKey::from_local(sheet, local);
         let filler = Self::open_filler(&self.sheets[sheet], (row, column), pass);
         let results = &mut *pass.results;
         let mut watched = results.unfinished.watched.iter();
@@ -223,6 +226,7 @@ impl CellStore {
             area.contains(cell) && pass.affected.contains(spill) && !results.has(spill)
         });
         let open = filler.or_else(|| late.map(|&(_, spill)| spill));
+
         let unfinished = &mut results.unfinished;
         if unfinished.is_watched() {
             unfinished.note_watched_read(cell);
@@ -230,6 +234,7 @@ impl CellStore {
         let Some(spill) = open else {
             return false;
         };
+
         // A spill gives up its old cells itself when it reads them.
         if unfinished
             .stack
@@ -241,6 +246,7 @@ impl CellStore {
         if !unfinished.is_run_complete() {
             return true;
         }
+
         if self.is_swept(spill, results) {
             // It still fills the cells of its last sweep.
             if let Some(anchor) = self.formula_slots.location(spill) {
@@ -248,9 +254,12 @@ impl CellStore {
             }
             return false;
         }
+
         if !results.visiting.contains(spill) {
             results.unfinished.missing_filler = Some(spill);
-        } else if !self.meets_waiting(spill, results) {
+            return true;
+        }
+        if !self.meets_waiting(spill, results) {
             results.unfinished.met_loop = true;
         }
         true
@@ -338,6 +347,7 @@ impl CellStore {
         if self.is_swept(id, results) {
             return None;
         }
+
         let unfinished = &results.unfinished;
         let is_start = |entry: &Unfinished| entry.is_started && entry.id == id;
         let start = unfinished.stack.iter().rposition(is_start)?;
@@ -348,6 +358,7 @@ impl CellStore {
             .iter()
             .filter(|entry| entry.is_started)
             .collect();
+
         let writes = |reader: FormulaId, read: FormulaId| {
             let entry = self.formula_slots.get(reader);
             let cell = self.formula_slots.location(read);
@@ -357,6 +368,7 @@ impl CellStore {
             })
         };
         let is_spill = |formula: FormulaId| self.pending_anchor(formula, results).is_some();
+
         // While a loop iterates, its arrays can change their size in each sweep, and
         // a single value can become one.
         let needs_spill = if self.circular.is_iterating() {
@@ -631,7 +643,9 @@ impl CellStore {
         let settled = self.finish_runtime_formula(cell, affected, results);
         if !is_in_loop {
             self.settle_result(id, result, results);
-        } else if let Some(value) = settled {
+            return;
+        }
+        if let Some(value) = settled {
             results.pull(id, value);
         }
     }

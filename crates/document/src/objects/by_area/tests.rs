@@ -147,7 +147,9 @@ fn finds_what_a_look_at_every_object_finds() {
                 .filter(|link| is_on(link, cells))
                 .map(DocumentObject::id)
                 .collect();
-            let met = document.objects().meeting(&scope, ObjectType::Link, cells);
+            let met = document
+                .objects()
+                .meeting(&scope, ObjectType::Link, &[cells]);
             let found: Vec<_> = met.iter().map(|object| object.id()).collect();
 
             assert_eq!(found, expected, "{}", a1(cells));

@@ -2,7 +2,7 @@
 
 mod saved_formulas;
 
-use crate::convert::usize_from_u32;
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::eval::KnownList;
 use rustc_hash::FxHashMap;
 pub(crate) use saved_formulas::ChangedFormulas;
@@ -1124,7 +1124,7 @@ impl FormulaResults {
             if self.pulled_places.len() <= id.index() {
                 self.pulled_places.resize(id.index() + 1, 0);
             }
-            self.pulled_places[id.index()] = self.pulled.len() as u32;
+            self.pulled_places[id.index()] = u32_from_usize(self.pulled.len());
             self.pulled.push((id, value));
         } else if let Some(current) = self.pulled_mut(id) {
             *current = value;

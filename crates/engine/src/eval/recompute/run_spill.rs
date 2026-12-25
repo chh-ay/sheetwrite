@@ -293,7 +293,9 @@ impl CellStore {
         }
         if !cells.is_empty() {
             self.note_spill_change(key, cells, spill_pass);
-        } else if shows_other {
+            return;
+        }
+        if shows_other {
             spill_pass
                 .changed
                 .extend(self.formula_id(key).map(|id| (key, id)));

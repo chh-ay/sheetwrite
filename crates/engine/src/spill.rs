@@ -110,6 +110,7 @@ impl VacatedSpill {
             installed.is_none_or(|new| new.anchor == range.anchor),
             "a spill is reinstalled at its own anchor"
         );
+
         let mut cleared = Vec::new();
         let mut push_owned = |row: u32, first_col: u32| {
             let owned = (first_col..=range.col_end)
@@ -121,12 +122,14 @@ impl VacatedSpill {
                 });
             cleared.extend(owned);
         };
+
         // Both ranges start at the anchor, so the installed one covers the
         // leading rows and columns of the vacated one.
         let (kept_rows_end, kept_cols_end) = match installed {
             Some(new) => (new.row_end, new.col_end),
             None => (range.anchor.0, range.anchor.1),
         };
+
         for row in range.anchor.0..=range.row_end {
             let in_kept_rows = installed.is_some() && row <= kept_rows_end;
             if !in_kept_rows {
@@ -292,6 +295,7 @@ impl OwnerRuns {
                 if runs.try_reserve(1).is_err() || self.columns.try_reserve(1).is_err() {
                     return false;
                 }
+
                 let last_found = std::cell::Cell::new(0);
                 let spill_column = ColumnRuns {
                     column,
@@ -529,6 +533,15 @@ impl SpillState {
             .values()
             .copied()
             .filter(|range| self.owner(range.anchor) == Some(range.anchor))
+    }
+
+    /// The installed spills with a cell in `rect`, once for each column they have there.
+    pub(crate) fn installed_over(&self, rect: DirtyRect) -> impl Iterator<Item = SpillRange> + '_ {
+        let runs = self
+            .owners
+            .iter()
+            .flat_map(move |owners| owners.runs_over(rect));
+        runs.filter_map(|(_, run)| self.installed(run.anchor))
     }
 
     /// The attempted ranges that no spill holds: a `#SPILL!` anchor's
@@ -899,6 +912,7 @@ impl SpillState {
     ) -> Result<(), FormulaError> {
         self.register_attempt(range);
         let meets_spill = self.owns_any_of(range);
+
         // A cell that isn't loaded comes first: another spill can take its cells
         // before or after this one is kept out, and both have to show the same.
         let admitted = if meets_spill && cells.is_fully_loaded() {
@@ -911,6 +925,7 @@ impl SpillState {
                 Ok(())
             })
         };
+
         if admitted.is_err() {
             self.compact(cells);
         }

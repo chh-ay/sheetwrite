@@ -91,10 +91,12 @@ impl CellStore {
         else {
             return Vec::new();
         };
+
         let changed = late
             .iter()
             .filter_map(|known| Some((known.area?, known.spill)));
         let watched: Vec<_> = changed.collect();
+
         let mut marked = Vec::new();
         for cell in watched.iter().flat_map(|&(area, _)| cells_of(area)) {
             let cells = &mut self.sheets[cell.sheet].cells;
@@ -110,6 +112,7 @@ impl CellStore {
                 marked.push(cell);
             }
         }
+
         results.unfinished.start_watching(watched);
         marked
     }
@@ -248,7 +251,9 @@ impl CellStore {
             }
             if late.is_read {
                 before.known.push(late.spill);
-            } else if !results.visiting.contains(late.spill) {
+                continue;
+            }
+            if !results.visiting.contains(late.spill) {
                 before.possible.push(late.spill);
             }
         }
@@ -351,11 +356,12 @@ impl CellStore {
             if !has_old || !results.spill_pass().is_outdated_by(id, owner, area) {
                 continue;
             }
+            if is_settled && !self.reopen_loop(id, owner, affected, results) {
+                continue;
+            }
             if !is_settled {
                 self.take_back(id, affected, results);
                 ran_with_old.extend(self.formula_slots.location(id));
-            } else if !self.reopen_loop(id, owner, affected, results) {
-                continue;
             }
             if taking_turns.is_none() && results.spill_pass().changed_again(id, owner) {
                 taking_turns = self.loop_from(id, owner, affected, results.spill_pass());
@@ -395,6 +401,7 @@ impl CellStore {
             affected.contains(id)
                 && (self.circular.is_iterating() || !spill_pass.looping.contains(id))
         };
+
         let mut found = vec![(reader, 0)];
         let mut seen = FormulaBits::default();
         seen.insert(reader);
@@ -407,11 +414,13 @@ impl CellStore {
                 chain.reverse();
                 return Some(chain);
             }
+
             let filled: Vec<_> = self
                 .result_cells(id)
                 .into_iter()
                 .flat_map(cells_of)
                 .collect();
+
             let mut readers = self.readers_of(&filled, spill_pass);
             readers.extend(spill_pass.waiting_for(id));
             readers.extend(spill_pass.joined.resting_on(id));

@@ -169,11 +169,13 @@ fn a_spill_reads_the_end_of_a_chain() {
                 runs_up,
                 ..down("a chain", |row, previous| format!("={previous}+$A{row}"))
             };
+
             let mut sheets = chain.enter();
             let sheet = sheets.ids[0];
             sheets.store.set_formula(sheet, 0, 3, formula, 0);
             sheets.store.commit_sources();
             chain.assert_balances(&sheets, |_| 0.0, formula);
+
             let spilled = [0, 1].map(|row| number(&sheets.store, sheet, row, 3));
             let expected = match (runs_up, formula.starts_with("=SEQ")) {
                 (false, true) => [3_001.0, 3_002.0],
@@ -251,6 +253,7 @@ fn a_loop_that_grows_while_a_formula_waits_for_it_ends() {
         let sheet = store.add_sheet(7, 1);
         assert!(store.set_iterative_calculation(true, 100, 0.001));
         store.set_number(sheet, 0, 6, 1.0, 0);
+
         let formulas = [
             (0, first),
             (3, "=INDIRECT(\"E1\")"),
@@ -261,6 +264,7 @@ fn a_loop_that_grows_while_a_formula_waits_for_it_ends() {
             store.set_formula(sheet, 0, column, formula, 0);
             store.commit_sources();
         }
+
         let shown = formulas.map(|(column, _)| number(&store, sheet, 0, column));
         let is_same = |(ours, excel): (&f64, &f64)| (ours / excel - 1.0).abs() < 1e-12;
         assert!(shown.iter().zip(&EXCEL).all(is_same), "{first}: {shown:?}");
@@ -312,6 +316,7 @@ fn loops_through_spills_end_and_show_the_same_however_they_are_typed() {
             (5, 7, "=H1+1"),
         ],
     ];
+
     for formulas in sheets {
         let [at_once, one_by_one] = [true, false].map(|is_at_once| {
             let mut store = CellStore::new();
@@ -321,6 +326,7 @@ fn loops_through_spills_end_and_show_the_same_however_they_are_typed() {
             for typed in formulas.chunks(count) {
                 enter(&mut store, sheet, typed);
             }
+
             let cells = (0..14).flat_map(|row| (0..8).map(move |column| (row, column)));
             let values = cells.map(|(row, column)| shown(&store, sheet, row, column));
             values.collect::<Vec<_>>()
