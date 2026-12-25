@@ -110,6 +110,7 @@ impl CellStore {
         }
 
         match source {
+            // Excel takes formulas of up to 8,192 UTF-16 units (recorded).
             Some(formula_text) if is_within(&formula_text, Formula::UNITS_MAX) => {
                 Ok(Value::text(&*formula_text))
             }
