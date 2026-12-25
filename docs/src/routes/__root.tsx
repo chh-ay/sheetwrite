@@ -1,5 +1,5 @@
-import bodyFont from "@docs/fonts/atkinson-hyperlegible-next-latin-400-700.woff2?url";
-import headingFont from "@docs/fonts/recursive-sans-latin-600-700.woff2?url";
+import headingFont from "@docs/fonts/archivo-expanded-latin-800.woff2?url";
+import bodyFont from "@docs/fonts/archivo-latin-400-700.woff2?url";
 import { excelRecordedChecks } from "@docs/generated/compatibility-summary.json";
 import {
   ogImagePath,
@@ -114,7 +114,7 @@ export const Route = createRootRoute({
         { name: "viewport", content: "width=device-width, initial-scale=1" },
         { name: "description", content: SITE_DESCRIPTION },
         { name: "robots", content: "index, follow" },
-        { name: "theme-color", content: "#080b12" },
+        { name: "theme-color", content: "#1f2220" },
         { property: "og:type", content: "website" },
         { name: "application-name", content: SITE_NAME },
         { property: "og:site_name", content: SITE_NAME },

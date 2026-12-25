@@ -52,7 +52,8 @@ const SERVER_POLL_MS = 100;
  */
 const DEMO_ALONE_CSS = `
   :root { scrollbar-width: none; }
-  .sw-header, .sw-showcase-page > :not(.sw-showcase-page__stage) { display: none !important; }
+  body { padding-bottom: 0 !important; }
+  .sw-site-frame, .sw-sheet-tabs, .sw-showcase-page > :not(.sw-showcase-page__stage) { display: none !important; }
   .sw-showcase-page { width: auto !important; max-width: none !important; margin: 0 !important; padding: 0 !important; }
   .sw-showcase-page__stage { margin: 0 !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; }
 `;

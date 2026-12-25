@@ -337,7 +337,7 @@ test.describe("on a touch phone", () => {
   test("the selected tab shows whole between the arrows once the page has loaded, and after each activation", async ({
     page,
   }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
+    await page.setViewportSize({ width: 320, height: 700 });
     await page.goto("/showcases/analysis/");
     // The demo boots as it nears the screen, after the strip first laid out.
     await expect

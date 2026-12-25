@@ -19,6 +19,7 @@ import artStylesheet from "../art/art.css?url";
 import stylesheet from "../styles/showcases/host-rows.css?url";
 import targetsStylesheet from "../styles/showcases/touch-targets.css?url";
 import layoutStylesheet from "@docs/styles/showcase-layout.css?url";
+import workbookStylesheet from "@docs/styles/showcase-workbook.css?url";
 
 export const Route = createFileRoute("/showcases/host-rows")({
   head: () => ({
@@ -32,6 +33,7 @@ export const Route = createFileRoute("/showcases/host-rows")({
       { rel: "stylesheet", href: targetsStylesheet },
       { rel: "stylesheet", href: layoutStylesheet },
       { rel: "stylesheet", href: stylesheet },
+      { rel: "stylesheet", href: workbookStylesheet },
     ],
   }),
   component: HostRowsShowcase,
