@@ -19,8 +19,6 @@ use crate::tables::TableEdit;
 pub(super) use from_document::tables_among;
 
 const MAX_TABLES: usize = 1_024;
-/// The document allows a whole cell's text. What Excel does with a longer header isn't recorded.
-const COLUMN_NAME_UNITS_MAX: usize = 255;
 
 /// Makes the new entry of the formula in the cell it is given after a table
 /// edit, reading the tables (and the defined names) of the formula's sheet as
@@ -109,9 +107,8 @@ fn table_columns(ids: &[String], names: &[String]) -> Option<TableColumns> {
             total: None,
         })
     });
-    let fits = |name: &String| name.encode_utf16().count() <= COLUMN_NAME_UNITS_MAX;
 
-    (ids.len() == names.len() && names.iter().all(fits))
+    (ids.len() == names.len())
         .then(|| columns.collect::<Option<Vec<_>>>())
         .flatten()
         .and_then(TableColumns::new)

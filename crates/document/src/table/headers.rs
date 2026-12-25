@@ -8,8 +8,8 @@ use crate::column_id::ColumnId;
 use crate::record::checked_text;
 use crate::text_rules::{folded, is_within};
 
-/// As long as a text in a cell.
-const HEADER_UNITS_MAX: usize = 32_767;
+/// Excel cuts a longer text off.
+const HEADER_UNITS_MAX: usize = 255;
 const NUMBER_DIGITS_MAX: usize = 10;
 
 checked_text! {
