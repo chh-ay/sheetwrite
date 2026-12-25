@@ -14,7 +14,7 @@ use super::functions::{
     bool_arg, integer_arg, number_arg, require_arity, text_arg, FuncAccumulator,
 };
 use super::number_format::{code_bytes, significant, whole_text};
-use super::number_locale::Shown;
+use super::number_locale::{NumberLocale, Shown};
 use super::value::{number_from_text, number_from_value, read_date_time};
 use sheetwrite_base::calendar::{civil_from_days, days_from_civil, days_in_month, YearMonthDay};
 
@@ -198,19 +198,6 @@ fn date_number_arg(values: &FuncAccumulator, index: usize) -> Result<f64, Formul
     }
 }
 
-/// The month names end to end, with where each ends: one byte string and a
-/// table of ends take less engine size than an array of string slices.
-const MONTH_NAMES: &[u8] =
-    b"JanuaryFebruaryMarchAprilMayJuneJulyAugustSeptemberOctoberNovemberDecember";
-const MONTH_NAME_ENDS: [u8; 13] = [0, 7, 15, 20, 25, 28, 32, 36, 42, 51, 58, 66, 74];
-/// The weekday names from Sunday, stored as [`MONTH_NAMES`] is.
-const WEEKDAY_NAMES: &[u8] = b"SundayMondayTuesdayWednesdayThursdayFridaySaturday";
-const WEEKDAY_NAME_ENDS: [u8; 8] = [0, 6, 12, 19, 28, 36, 42, 50];
-
-fn packed_name(names: &'static [u8], ends: &[u8], index: usize) -> &'static [u8] {
-    &names[usize::from(ends[index])..usize::from(ends[index + 1])]
-}
-
 /// Writes at most [`MAX_PADDED_DIGITS`] digits, and writes them itself: the formatting machinery
 /// would add to the engine's size.
 fn push_padded(shown: &mut Vec<u8>, number: u64, width: usize) {
@@ -387,48 +374,22 @@ fn late_count(unit: u64, units: f64, shown: u64, fraction_scale: u64) -> u64 {
     significant(hours * SECONDS_PER_HOUR.div_euclid(unit) as f64) as u64
 }
 
-struct DateNames<'a> {
-    month: &'a str,
-    month_abbreviation: &'a str,
-    weekday: &'a str,
-    weekday_abbreviation: &'a str,
-}
-
-fn date_names<'a>(locale: &'a Shown<'_>, section: &str, month: i64, days: u64) -> DateNames<'a> {
+/// The name that `run` letters `m` or `d` show: `mmm`, `mmmm`, `mmmmm`,
+/// `ddd` or `dddd`.
+fn date_name(byte: u8, run: usize, names: &NumberLocale, month: i64, days: u64) -> &str {
     let month_index = month as usize - 1;
     // Serial 1 was a Sunday in Excel's count.
     let weekday = ((days + 6) % 7) as usize;
-    if let Some(names) = locale.names_for(section) {
-        return DateNames {
-            month: &names.month_names[month_index],
-            month_abbreviation: &names.month_abbreviations[month_index],
-            weekday: &names.day_names[weekday],
-            weekday_abbreviation: &names.day_abbreviations[weekday],
-        };
-    }
-    let english = |names, ends: &[u8], index| {
-        std::str::from_utf8(packed_name(names, ends, index)).unwrap_or_default()
-    };
-    let month_name = english(MONTH_NAMES, &MONTH_NAME_ENDS, month_index);
-    let weekday_name = english(WEEKDAY_NAMES, &WEEKDAY_NAME_ENDS, weekday);
-    DateNames {
-        month: month_name,
-        month_abbreviation: &month_name[..3],
-        weekday: weekday_name,
-        weekday_abbreviation: &weekday_name[..3],
-    }
-}
-
-/// The name that `run` letters `m` or `d` show: `mmm`, `mmmm`, `mmmmm`,
-/// `ddd` or `dddd`.
-fn date_name<'a>(byte: u8, run: usize, names: &DateNames<'a>) -> &'a [u8] {
-    let first_letter = names.month.chars().next().map_or(0, char::len_utf8);
     match (byte, run) {
-        (b'm', 3) => names.month_abbreviation.as_bytes(),
-        (b'm', 5) => &names.month.as_bytes()[..first_letter],
-        (b'm', _) => names.month.as_bytes(),
-        (_, 3) => names.weekday_abbreviation.as_bytes(),
-        _ => names.weekday.as_bytes(),
+        (b'm', 3) => names.month_abbreviations.get(month_index),
+        (b'm', 5) => {
+            let month_name = names.month_names.get(month_index);
+            let first_letter = month_name.chars().next().map_or(0, char::len_utf8);
+            &month_name[..first_letter]
+        }
+        (b'm', _) => names.month_names.get(month_index),
+        (_, 3) => names.day_abbreviations.get(weekday),
+        _ => names.day_names.get(weekday),
     }
 }
 
@@ -525,7 +486,7 @@ pub(super) fn format_date_serial(
     section: &str,
     locale: Shown<'_>,
 ) -> Result<Option<String>, FormulaError> {
-    match date_text(serial, is_negative, section, &locale) {
+    match date_text(serial, is_negative, section, locale) {
         None => Ok(None),
         Some((_, false)) => Err(FormulaError::Value),
         Some((text, true)) => Ok(Some(text)),
@@ -547,7 +508,7 @@ fn date_text(
     serial: f64,
     is_negative: bool,
     section: &str,
-    locale: &Shown<'_>,
+    locale: Shown<'_>,
 ) -> Option<(String, bool)> {
     let written_serial = serial.abs();
     let mut short = [0u8; SHORT_CODE_LEN];
@@ -568,7 +529,7 @@ fn date_text(
     let YearMonthDay { year, month, day } = excel_date_parts(days.min(LAST_DAY) as f64)?;
     let day_seconds = seconds % SECONDS_PER_DAY as u64;
     let hour = day_seconds.div_euclid(SECONDS_PER_HOUR);
-    let names = date_names(locale, section, month, days);
+    let names = locale.names_for(section);
 
     let mut shown = Vec::with_capacity(code.len() + SHOWN_EXTRA_LEN);
     let mut has_code = false;
@@ -599,7 +560,7 @@ fn date_text(
             b'm' if run <= 2 => Some((month as u64, run)),
             b'd' if run <= 2 => Some((day as u64, run)),
             b'm' | b'd' => {
-                text = date_name(byte, run, &names);
+                text = date_name(byte, run, names, month, days).as_bytes();
                 None
             }
             b'h' => {
@@ -617,7 +578,7 @@ fn date_text(
             }
             b'a' if run >= 3 => {
                 is_code = true;
-                text = date_name(b'd', run, &names);
+                text = date_name(b'd', run, names, month, days).as_bytes();
                 None
             }
             b'.' if fraction_digits > 0 && code.get(index + 1) == Some(&b'0') => {

@@ -3,7 +3,12 @@
 use sheetwrite_engine::NumberFormat;
 use wasm_bindgen::prelude::*;
 
-use crate::javascript::chosen_clock;
+use crate::javascript::{chosen_clock, javascript_error};
+
+/// An unknown locale must not show or read numbers in US English in silence.
+fn unknown_locale() -> JsError {
+    javascript_error("a number locale that the formatter was not given")
+}
 
 /// Shows numbers as cells do. It belongs to no workbook.
 #[wasm_bindgen]
@@ -18,11 +23,15 @@ impl NumberFormatter {
         Self::default()
     }
 
-    /// Replaces the locales with those of `packed`, as `findTextsFormats`
-    /// takes them. US English needs none. False when the table is not whole.
+    /// Replaces the locales added before with those of `packed`, as
+    /// `findTextsFormats` takes them. Excel's own (en-US, en-GB, de-DE and
+    /// fr-FR) need none. Throws when the table is not whole.
     #[wasm_bindgen(js_name = setLocales)]
-    pub fn set_locales(&mut self, packed: Vec<String>) -> bool {
-        self.0.set_locales(&packed)
+    pub fn set_locales(&mut self, packed: Vec<String>) -> Result<(), JsError> {
+        self.0
+            .set_locales(&packed)
+            .then_some(())
+            .ok_or_else(|| javascript_error("malformed table of number locales"))
     }
 
     /// What a cell shows for a text in the format `code`.
@@ -44,7 +53,9 @@ impl NumberFormatter {
         spans: &[u32],
         locale: &str,
     ) -> Result<Vec<f64>, JsError> {
-        Ok(self.0.read_entries(text, spans, locale, chosen_clock()?))
+        self.0
+            .read_entries(text, spans, locale, chosen_clock()?)
+            .ok_or_else(unknown_locale)
     }
 
     /// Reads the texts of a column of numbers, or of dates with `holds_dates`:
@@ -63,9 +74,8 @@ impl NumberFormatter {
 
     /// The number formats typed text can give a cell, empty for General.
     #[wasm_bindgen(js_name = entryFormats)]
-    #[must_use]
-    pub fn entry_formats(&self, locale: &str) -> Vec<String> {
-        self.0.entry_formats(locale)
+    pub fn entry_formats(&self, locale: &str) -> Result<Vec<String>, JsError> {
+        self.0.entry_formats(locale).ok_or_else(unknown_locale)
     }
 
     /// The texts of `numbers`. `formats` holds two strings for each format:
@@ -79,20 +89,21 @@ impl NumberFormatter {
     /// section, 1 to 56, or 0, then all texts as UTF-8. A text of one `#`
     /// fills its cell.
     #[wasm_bindgen(js_name = showNumbers)]
-    #[must_use]
     pub fn show_numbers(
         &self,
         numbers: &[f64],
         indices: &[u32],
         formats: Vec<String>,
         places: &[u8],
-    ) -> Vec<u8> {
+    ) -> Result<Vec<u8>, JsError> {
         let (pairs, _) = formats.as_chunks::<2>();
         let formats: Vec<NumberFormat<'_>> = pairs
             .iter()
             .map(|[code, locale]| NumberFormat { code, locale })
             .collect();
 
-        self.0.show_numbers(numbers, indices, &formats, places)
+        self.0
+            .show_numbers(numbers, indices, &formats, places)
+            .ok_or_else(unknown_locale)
     }
 }

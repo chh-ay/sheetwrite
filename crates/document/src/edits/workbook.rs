@@ -177,7 +177,7 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     fn is_blank(&self, area: &SheetArea) -> bool;
 
     /// What the text makes in the cells, which depends on the number format that each
-    /// shows. `None` where nobody can type.
+    /// shows. `None` where nobody can type, or in a language that isn't known.
     fn typed_cells(&self, cells: &SheetArea, text: &str) -> Option<Vec<TypedCells>>;
 
     /// The styles of the cells after a change of what they show, or without a style of
