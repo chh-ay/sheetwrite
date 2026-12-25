@@ -5,10 +5,11 @@ use std::sync::LazyLock;
 
 use sheetwrite_base::{Area, Axis, CellPos};
 use sheetwrite_document::{
-    BlockCell, BlockSize, CalculatedCells, CellBlock, Change, ChangeRefusal, EditOptions,
-    EditableWorkbook, EditedSheet, EditedWorkbook, Formula, FormulaReference, FormulaReferences,
-    LockState, Permissions, ProtectedRange, ProtectedWorkbook, RuleAnswer, RuleValue, SheetArea,
-    SheetId, TriedCell, UndoList, ValidationRule,
+    AllowedChange, BlockCell, BlockSize, CalculatedCells, CellBlock, Change, ChangeRefusal,
+    EditOptions, EditableWorkbook, EditedSheet, EditedWorkbook, Formula, FormulaReference,
+    FormulaReferences, LockState, Permissions, ProtectedRange, ProtectedWorkbook, RuleAnswer,
+    RuleValue, SheetArea, SheetId, Style, StyleRuns, TriedCell, TypedCells, UndoList,
+    ValidationRule,
 };
 use sheetwrite_engine::check_formula_syntax;
 
@@ -200,15 +201,23 @@ impl EditedWorkbook for FileEdits<'_> {
         }
     }
 
-    fn check_changes(&self, _changes: &[Change]) -> Result<(), ChangeRefusal> {
+    fn typed_cells(&self, _cells: &SheetArea, _text: &str) -> Option<Vec<TypedCells>> {
+        None
+    }
+
+    fn styles_after(&self, _cells: &SheetArea, _change: Option<&Style>) -> Option<StyleRuns> {
+        None
+    }
+
+    fn check_changes(&self, _changes: Vec<AllowedChange>) -> Result<(), ChangeRefusal> {
         Ok(())
     }
 }
 
 impl EditableWorkbook for FileEdits<'_> {
-    fn make(&mut self, changes: Vec<Change>) -> Result<(), ChangeRefusal> {
+    fn make(&mut self, changes: Vec<AllowedChange>) -> Result<(), ChangeRefusal> {
         for change in changes {
-            let (sheet_id, cells) = match change {
+            let (sheet_id, cells) = match change.into_change() {
                 Change::Cells {
                     sheet,
                     first,

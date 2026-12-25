@@ -80,6 +80,7 @@ mod tables;
 mod transfer;
 mod types;
 mod window;
+mod workbook;
 
 #[cfg(test)]
 mod cell_move_tests;
@@ -128,10 +129,6 @@ pub use sheetwrite_document::MadeBy;
 pub use shown_numbers::NumberFormat;
 pub use shown_numbers::NumberFormatter;
 pub use stack::set_family_stack;
-pub use store::edits::changes_in_steps::ChangesInSteps;
-pub use store::edits::made_changes::MadeChanges;
-pub use store::edits::open_workbook::MadeEdit;
-pub use store::edits::open_workbook::OpenWorkbook;
 pub use store::edits::undo_record::RecordedUndo;
 pub use store::lost_formulas::LostFormulas;
 pub use store::lost_formulas::MoveLosses;
@@ -148,6 +145,7 @@ pub use transfer::TransferSource;
 pub use types::CellKey;
 pub use types::Value;
 pub use window::WindowView;
+pub use workbook::Workbook;
 
 #[must_use]
 pub fn function_names() -> Vec<String> {

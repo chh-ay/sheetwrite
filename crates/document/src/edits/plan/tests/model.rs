@@ -9,13 +9,14 @@ use super::super::{cells_of, offset_in};
 use crate::areas::Areas;
 use crate::cell_block::{BlockCell, BlockSize, CellBlock};
 use crate::change::{Change, ChangeRefusal, NoRoom};
+use crate::edits::allowed_change::AllowedChange;
 use crate::edits::apply::{apply_edits, check_edits, EditOptions, OnRefusedCell, Permissions};
 use crate::edits::cell_input::CellInput;
 use crate::edits::edit::{edits_from_json, Edit};
 use crate::edits::result::EditResult;
 use crate::edits::workbook::{
     area_of_block, CalculatedCells, EditableWorkbook, EditedSheet, EditedWorkbook, LockState,
-    ProtectedWorkbook, RuleAnswer, RuleValue, TriedCell, UndoList,
+    ProtectedWorkbook, RuleAnswer, RuleValue, TriedCell, TypedCells, UndoList,
 };
 use crate::formula::a1_text::A1Text;
 use crate::formula::{EndFromCell, Formula, FormulaReferences};
@@ -23,6 +24,8 @@ use crate::ids::{ObjectId, SheetId};
 use crate::protected_range::ProtectedRange;
 use crate::record::from_json;
 use crate::sheet_area::SheetArea;
+use crate::style::Style;
+use crate::style_runs::StyleRuns;
 use crate::validation_rule::ValidationRule;
 
 /// A lock that names a range and still depends on the row it is in.
@@ -53,6 +56,7 @@ pub(in crate::edits) struct Model {
     pub(in crate::edits) spill: Option<Area>,
     pub(in crate::edits) unsaved: BTreeSet<Place>,
     pub(in crate::edits) unsaved_cells_max: usize,
+    pub(in crate::edits) styles: BTreeMap<Place, u32>,
     pub(in crate::edits) has_memory: bool,
     pub(in crate::edits) permissions: Permissions,
     /// Whether locks are asked once for each row.
@@ -75,6 +79,7 @@ impl Default for Model {
             spill: None,
             unsaved: BTreeSet::new(),
             unsaved_cells_max: 1_000,
+            styles: BTreeMap::new(),
             has_memory: true,
             permissions: Permissions::new(Vec::new()).unwrap(),
             knows_same_rows: true,
@@ -237,8 +242,8 @@ impl Model {
 
                 cleared.map(|place| (place.clone(), None)).collect()
             }
-            Change::Styles { .. }
-            | Change::Shift { .. }
+            Change::Styles { .. } => Vec::new(),
+            Change::Shift { .. }
             | Change::CutToSheet { .. }
             | Change::Permute { .. }
             | Change::ScatteredCells { .. }
@@ -247,6 +252,12 @@ impl Model {
     }
 
     fn make(&mut self, change: &Change) {
+        if let Change::Styles { sheet, styles } = change {
+            let of_cells = cells_of(styles.area()).zip(styles.styles());
+            let changed = of_cells.filter_map(|(at, style)| Some((place(sheet, at), style?)));
+            self.styles.extend(changed);
+        }
+
         for (place, content) in self.contents(change) {
             self.not_loaded.remove(&place);
             match content {
@@ -495,6 +506,27 @@ impl EditedWorkbook for Model {
             .map(|&(_, row, column)| Area::new(position(row, column), position(row, column)))
     }
 
+    /// Numbers, percents and formulas. Only a percent brings a format.
+    fn typed_cells(&self, cells: &SheetArea, text: &str) -> Option<Vec<TypedCells>> {
+        let (input, style) = if text.starts_with('=') {
+            (CellInput::Formula(Cow::Owned(text.to_owned())), None)
+        } else if let Some(percent) = text.strip_suffix('%') {
+            (
+                CellInput::Number(percent.parse::<f64>().ok()? / 100.0),
+                Some(9),
+            )
+        } else {
+            (CellInput::Number(text.parse().ok()?), None)
+        };
+
+        let area = cells.area;
+        Some(vec![TypedCells { area, input, style }])
+    }
+
+    fn styles_after(&self, cells: &SheetArea, change: Option<&Style>) -> Option<StyleRuns> {
+        Some(StyleRuns::uniform(cells.area, change.map_or(0, |_| 7)))
+    }
+
     fn holds(&self, area: &SheetArea, block: &CellBlock) -> bool {
         block_cells(area, block)
             .into_iter()
@@ -528,8 +560,8 @@ impl EditedWorkbook for Model {
         Ok(Cow::Owned(format!("=@+{rows},{columns}")))
     }
 
-    fn check_changes(&self, changes: &[Change]) -> Result<(), ChangeRefusal> {
-        let contents = changes.iter().flat_map(|change| self.contents(change));
+    fn check_changes(&self, changes: Vec<AllowedChange>) -> Result<(), ChangeRefusal> {
+        let contents = changes.iter().flat_map(|own| self.contents(own.change()));
         let written: BTreeSet<Place> = contents.map(|(place, _)| place).collect();
         let unsaved = self.unsaved.union(&written).count();
         let count_max = self.unsaved_cells_max;
@@ -627,6 +659,14 @@ impl EditedWorkbook for ModelInSteps<'_> {
         self.model.cells_not_loaded(area)
     }
 
+    fn typed_cells(&self, cells: &SheetArea, text: &str) -> Option<Vec<TypedCells>> {
+        self.model.typed_cells(cells, text)
+    }
+
+    fn styles_after(&self, cells: &SheetArea, change: Option<&Style>) -> Option<StyleRuns> {
+        self.model.styles_after(cells, change)
+    }
+
     fn holds(&self, area: &SheetArea, block: &CellBlock) -> bool {
         self.model.holds(area, block)
     }
@@ -645,18 +685,18 @@ impl EditedWorkbook for ModelInSteps<'_> {
         self.model.formula_at(sheet_id, text, written_at, at)
     }
 
-    fn check_changes(&self, changes: &[Change]) -> Result<(), ChangeRefusal> {
+    fn check_changes(&self, changes: Vec<AllowedChange>) -> Result<(), ChangeRefusal> {
         self.model.check_changes(changes)
     }
 }
 
 impl EditableWorkbook for ModelInSteps<'_> {
-    fn make(&mut self, changes: Vec<Change>) -> Result<(), ChangeRefusal> {
+    fn make(&mut self, changes: Vec<AllowedChange>) -> Result<(), ChangeRefusal> {
         if !self.model.has_memory {
             return Err(ChangeRefusal::NoRoom(NoRoom::Memory));
         }
 
-        for change in &changes {
+        for change in changes.iter().map(AllowedChange::change) {
             for (place, _) in self.model.contents(change) {
                 self.model.unsaved.insert(place);
             }
@@ -666,7 +706,7 @@ impl EditableWorkbook for ModelInSteps<'_> {
     }
 
     fn finish(self, undo_list: UndoList) -> Result<u32, ChangeRefusal> {
-        if let Err(refusal) = self.model.check_changes(&[]) {
+        if let Err(refusal) = self.model.check_changes(Vec::new()) {
             self.take_back();
             return Err(refusal);
         }

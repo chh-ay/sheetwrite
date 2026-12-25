@@ -1,5 +1,7 @@
+import { SheetwriteError } from "./errors.js";
 import type { NoticeCenter } from "./notices.js";
 import { isAbortError } from "./scope.js";
+import type { CellAddress } from "./types/coordinates.js";
 import type { ClipboardOutcome, Grid } from "./types/grid.js";
 import type { NoticeAction, NoticeKind } from "./types/notice.js";
 
@@ -106,4 +108,18 @@ function actionFeedbackFor(grid: Grid): ActionFeedback | undefined {
   return channels.get(grid);
 }
 
-export { ActionFeedback, actionFeedbackFor, attachActionFeedback };
+/** Follows the link of a cell for the user. Returns `false` when there is none to follow. */
+function followHyperlink(grid: Grid, address: CellAddress): boolean {
+  try {
+    return grid.activateHyperlink(address);
+  } catch (cause) {
+    if (!(cause instanceof SheetwriteError) || cause.code !== "unsafe-hyperlink") throw cause;
+    actionFeedbackFor(grid)?.show(
+      "This link can't be opened. The cells it leads to aren't in this workbook.",
+      "warning",
+    );
+    return true;
+  }
+}
+
+export { ActionFeedback, actionFeedbackFor, attachActionFeedback, followHyperlink };
