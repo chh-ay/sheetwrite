@@ -69,7 +69,7 @@ pub fn check_edits(
     let mut list = plan_edits(edits, &mut workbook, options);
     let left = list.take_changes();
     if !list.is_refused {
-        if let Err(refusal) = workbook.check_changes(&left) {
+        if let Err(refusal) = workbook.check_changes(left) {
             list.refuse(change_problem(refusal));
         }
     }

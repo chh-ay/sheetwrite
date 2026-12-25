@@ -93,7 +93,9 @@ impl CellStore {
         c0: usize,
         snapshot: &RangeSnapshot,
     ) -> bool {
-        self.0.restore_range(sheet, r0, c0, &snapshot.0)
+        self.0
+            .store_for_old_calls()
+            .restore_range(sheet, r0, c0, &snapshot.0)
     }
 
     /// The number of each cell of `snapshot`, column by column, as in

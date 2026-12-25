@@ -1,4 +1,4 @@
-import { type ActionFeedback, actionFeedbackFor } from "./action-feedback.js";
+import { type ActionFeedback, actionFeedbackFor, followHyperlink } from "./action-feedback.js";
 import { BUILT_IN_COMMANDS } from "./built-in-commands.js";
 import { h } from "./dom.js";
 import { iconNode } from "./icons/resolve.js";
@@ -146,7 +146,7 @@ function default_items(grid: Grid, can_open_hyperlinks: boolean): ContextMenuIte
       visible: () => linked_cell() !== null,
       onClick: () => {
         const cell = linked_cell();
-        if (cell !== null) grid.activateHyperlink(cell);
+        if (cell !== null) followHyperlink(grid, cell);
       },
     },
     { action: "separator" },

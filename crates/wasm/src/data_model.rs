@@ -178,6 +178,7 @@ impl StoredTableImport {
         id: &str,
         name: &str,
     ) -> Result<(), JsError> {
-        Ok(self.0.finish(&mut model.0, &mut store.0, [id, name])?)
+        let store = store.0.store_for_old_calls();
+        Ok(self.0.finish(&mut model.0, store, [id, name])?)
     }
 }

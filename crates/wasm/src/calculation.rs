@@ -14,7 +14,7 @@ impl CellStore {
     /// recalculations read the clock.
     #[wasm_bindgen(js_name = recomputeVolatile)]
     pub fn recompute_volatile(&mut self, serial: f64) -> bool {
-        self.0.recompute_volatile(serial)
+        self.0.store_for_old_calls().recompute_volatile(serial)
     }
 
     /// Recompute formulas affected by cells changed since the last call.
@@ -24,7 +24,7 @@ impl CellStore {
     /// per-pass memo table to reuse formula results across dependent reads.
     #[wasm_bindgen(js_name = recompute)]
     pub fn recompute(&mut self, sheet: u32) {
-        self.0.recompute(sheet)
+        self.0.store_for_old_calls().recompute(sheet)
     }
 
     /// The cells of the formulas that Excel calculates whenever it
@@ -36,7 +36,7 @@ impl CellStore {
     /// those formulas, for the whole workbook.
     #[wasm_bindgen(js_name = alwaysCalculatedCells)]
     pub fn always_calculated_cells(&mut self) -> Vec<u32> {
-        self.0.always_calculated_cells()
+        self.0.store_for_old_calls().always_calculated_cells()
     }
 
     /// Turns iterative calculation on or off with Excel's limits: at most
@@ -52,6 +52,7 @@ impl CellStore {
         max_change: f64,
     ) -> bool {
         self.0
+            .store_for_old_calls()
             .set_iterative_calculation(enabled, max_iterations, max_change)
     }
 
@@ -60,7 +61,7 @@ impl CellStore {
     /// column, in row-major order. Empty when no formula shows one.
     #[wasm_bindgen(js_name = circularReferences)]
     pub fn circular_references(&mut self) -> Vec<u32> {
-        self.0.circular_references()
+        self.0.store_for_old_calls().circular_references()
     }
 
     /// Changes each time a formula starts or stops showing a circular
@@ -74,7 +75,9 @@ impl CellStore {
     /// Disabling releases its storage. Enabling starts with an empty report.
     #[wasm_bindgen(js_name = setRecalculationTracking)]
     pub fn set_recalculation_tracking(&mut self, enabled: bool) {
-        self.0.set_recalculation_tracking(enabled)
+        self.0
+            .store_for_old_calls()
+            .set_recalculation_tracking(enabled)
     }
 
     /// Rectangles waiting in the report: `-1` when tracking is off or the
@@ -94,7 +97,7 @@ impl CellStore {
     /// Taking clears the report but retains its capacity for the next commit.
     #[wasm_bindgen(js_name = recalculatedRects)]
     pub fn recalculated_rects(&mut self) -> Vec<u32> {
-        self.0.recalculated_rects()
+        self.0.store_for_old_calls().recalculated_rects()
     }
 
     /// Stable spill owner row, or `u32::MAX` when the cell is not part of a
