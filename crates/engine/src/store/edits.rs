@@ -12,8 +12,11 @@ pub(super) mod room;
 pub(crate) mod rule_formulas;
 mod structural_changes;
 mod tried_values;
+mod typing;
 pub(crate) mod undo_record;
 
+#[cfg(test)]
+mod confirmed_changes;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
