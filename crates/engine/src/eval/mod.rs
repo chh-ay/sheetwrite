@@ -123,10 +123,10 @@ use clipped_range::ClippedRange;
 pub(crate) use criteria::{sum_range_extent, Criterion};
 pub(crate) use date::excel_date_parts;
 pub(crate) use date::YearMonthDay;
+use dependency::collect_affected_formulas;
 pub(crate) use dependency::{
     always_calculated_formulas, build_dep_index, direct_readers, DepIndex,
 };
-use dependency::{collect_affected_formulas, order_formulas, OrderInputs};
 use functions::{
     apply_func_inline, counts_empty_value, empty_is_left_out, refuses_logical_value,
     treats_cell_as_reference, FuncAccumulator, ReductionFold,
@@ -152,7 +152,7 @@ pub(crate) use range_operator::read_envelopes;
 use range_view::RangeView;
 use read_size::ReadSize;
 
-pub(crate) use recompute::Waves;
+pub(crate) use recompute::SpillPass;
 use reference::{RewriteAt, RewriteScope};
 pub(crate) use settled_columns::SettledStore;
 pub(crate) use settled_columns::INDEX_ENTRY_BYTES;
@@ -433,7 +433,10 @@ impl CellStore {
         // Literal sources cannot be shadowed by calculated output. Decode their
         // payload directly instead of resolving the overlay a second time.
         let (kind, payload) = if source_kind == KIND_EMPTY {
-            data.cells.calculated_cell_at(i).unwrap_or((KIND_EMPTY, 0))
+            match data.cells.calculated_cell_at(i) {
+                Some(_) if self.waits_for_filler(sheet, (row, column), pass) => (KIND_EMPTY, 0),
+                filled => filled.unwrap_or((KIND_EMPTY, 0)),
+            }
         } else {
             (source_kind, source_payload)
         };
@@ -463,13 +466,22 @@ impl CellStore {
                 not_loaded::read_error(shown);
             }
 
-            return cached_formula_value(data, &self.strings, i, error);
+            let value = cached_formula_value(data, &self.strings, i, error);
+            pass.results.unfinished.met_loop |= value == Value::Error(FormulaError::Circular);
+            return value;
         }
 
+        if pass.results.unfinished.is_watched() {
+            let cell = AbsCellKey::from_local(sheet, key);
+            pass.results.unfinished.note_watched_read(cell);
+        }
         // A formula this pass settled has its result in its cell already;
         // iteration still records the read.
         if !pass.results.is_settled(id) {
             return self.read_unfinished(id, AbsCellKey::from_local(sheet, key), pass);
+        }
+        if self.circular.keeps_values() && self.circular.formulas().contains(id) {
+            pass.results.unfinished.met_loop = true;
         }
         if self.circular.is_iterating() && pass.results.unfinished.is_run_complete() {
             iteration::record_iteration_read(AbsCellKey::from_local(sheet, key));
@@ -479,7 +491,9 @@ impl CellStore {
         match data.cells.calculated_cell_at(i) {
             Some((kind, payload)) => {
                 if kind == KIND_ERROR {
-                    not_loaded::read_error(FormulaError::from_calculated_or_value_error(payload));
+                    let error = FormulaError::from_calculated_or_value_error(payload);
+                    pass.results.unfinished.met_loop |= error == FormulaError::Circular;
+                    not_loaded::read_error(error);
                 }
 
                 literal_cell_value(&self.strings, kind, payload)
@@ -506,9 +520,10 @@ impl CellStore {
         };
         let _origin = place::FormulaOriginGuard::push(local);
         let calculation = not_loaded::Calculation::start();
-        let recorded = match pass.results.waves.as_deref_mut() {
-            Some(waves) if entry.volatile() || entry.reads_at_runtime() => {
-                Some(Box::new(waves.start(id, entry, &self.random)))
+        pass.results.unfinished.met_loop = false;
+        let recorded = match pass.results.spill_pass.as_deref_mut() {
+            Some(spill_pass) if entry.volatile() || entry.reads_at_runtime() => {
+                Some(Box::new(spill_pass.start(id, entry, &self.random)))
             }
             _ => None,
         };
@@ -525,11 +540,14 @@ impl CellStore {
             self.eval_ast(ast, sheet, pass, 1)
         };
         if let Some(run) = recorded {
-            if let Some(waves) = pass.results.waves.as_deref_mut() {
-                waves.finish(*run, &self.random);
+            if let Some(spill_pass) = pass.results.spill_pass.as_deref_mut() {
+                spill_pass.finish(*run, &self.random);
             }
         }
 
+        if pass.results.unfinished.met_loop && !self.circular.is_iterating() {
+            return Value::Error(FormulaError::Circular);
+        }
         if calculation.waits() {
             return Value::Error(FormulaError::Loading);
         }

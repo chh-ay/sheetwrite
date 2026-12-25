@@ -1,10 +1,10 @@
-//! The per-node state of the dependency walks.
+//! The per-node state of the component walk.
 
 use super::*;
 
 /// A walk's state per node: per formula by its position in the walk, and per
 /// range group in the order the walk reaches it (parallel to
-/// `ranges.members`). The order walk and the component walk share it.
+/// `ranges.members`).
 pub(super) struct NodeStates<'a, T> {
     formulas: Vec<T>,
     ranges: &'a mut GroupMarks,
@@ -15,15 +15,6 @@ impl<'a, T: Copy> NodeStates<'a, T> {
     pub(super) fn new(initial: T, formulas: usize, ranges: &'a mut GroupMarks) -> Self {
         Self {
             formulas: vec![initial; formulas],
-            ranges,
-            range_states: Vec::new(),
-        }
-    }
-
-    /// States that start per formula, from `formulas` in walk order.
-    pub(super) const fn from_formulas(formulas: Vec<T>, ranges: &'a mut GroupMarks) -> Self {
-        Self {
-            formulas,
             ranges,
             range_states: Vec::new(),
         }

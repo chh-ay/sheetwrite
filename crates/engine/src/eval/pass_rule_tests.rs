@@ -30,7 +30,8 @@ struct Scenario {
     /// The cells to show, read after the first recalculation and after the edit.
     shown: &'static [&'static str],
     /// `cell=value` pairs and `#` formula evaluations, first recalculation
-    /// then edit, separated by `|`.
+    /// then edit, separated by `|`. A formula that reads one without a result
+    /// waits for it and runs again, which counts once more.
     expected: &'static str,
 }
 
@@ -80,7 +81,7 @@ const SCENARIOS: &[Scenario] = &[
         formulas: &[("B4", "=B3*2"), ("B3", "=B2+B1"), ("B2", "=B1+1"), ("B1", "=A1*10")],
         edit: ("A1", 2.0),
         shown: &["B1", "B2", "B3", "B4"],
-        expected: "B1=10 B2=11 B3=21 B4=42 #4|B1=20 B2=21 B3=41 B4=82 #4",
+        expected: "B1=10 B2=11 B3=21 B4=42 #4|B1=20 B2=21 B3=41 B4=82 #5",
     },
     Scenario {
         name: "a diamond whose join is entered first",
@@ -104,7 +105,7 @@ const SCENARIOS: &[Scenario] = &[
         ],
         edit: ("A2", 5.0),
         shown: &["C1", "C2", "C3", "D1", "D2"],
-        expected: "C1=2 C2=4 C3=6 D1=12 D2=3 #5|C1=2 C2=10 C3=12 D1=24 D2=3 #4",
+        expected: "C1=2 C2=4 C3=6 D1=12 D2=3 #6|C1=2 C2=10 C3=12 D1=24 D2=3 #4",
     },
     Scenario {
         name: "text, logical, empty-cell and empty-text results read by later formulas",
@@ -136,7 +137,7 @@ const SCENARIOS: &[Scenario] = &[
         ],
         edit: ("A1", 4.0),
         shown: &["B1", "B2", "C1", "C2", "C3"],
-        expected: "B1=#DIV/0! B2=#N/A C1=#DIV/0! C2=-1 C3=TRUE #5|B1=0.25 B2=#N/A C1=#N/A C2=0.25 C3=TRUE #3",
+        expected: "B1=#DIV/0! B2=#N/A C1=#DIV/0! C2=-1 C3=TRUE #6|B1=0.25 B2=#N/A C1=#N/A C2=0.25 C3=TRUE #3",
     },
     Scenario {
         name: "a cycle and the formulas reading it, without iteration",
@@ -151,7 +152,7 @@ const SCENARIOS: &[Scenario] = &[
         ],
         edit: ("A1", 2.0),
         shown: &["B1", "C1", "D1", "D2", "D3"],
-        expected: "B1=0 C1=0 D1=0 D2=5 D3=6 #2|B1=0 C1=0 D1=0 D2=10 D3=11 #2",
+        expected: "B1=0 C1=0 D1=0 D2=5 D3=6 #6|B1=0 C1=0 D1=0 D2=10 D3=11 #6",
     },
     Scenario {
         name: "a formula that reads itself",
@@ -160,7 +161,7 @@ const SCENARIOS: &[Scenario] = &[
         formulas: &[("B1", "=B1+A1"), ("B2", "=B1+1"), ("B3", "=A1+1")],
         edit: ("A1", 3.0),
         shown: &["B1", "B2", "B3"],
-        expected: "B1=0 B2=0 B3=2 #1|B1=0 B2=0 B3=4 #1",
+        expected: "B1=0 B2=0 B3=2 #3|B1=0 B2=0 B3=4 #3",
     },
     Scenario {
         name: "a cycle settled by iterative calculation",
@@ -169,7 +170,7 @@ const SCENARIOS: &[Scenario] = &[
         formulas: &[("C1", "=B1*2"), ("B1", "=A1+B2/2"), ("B2", "=B1/2")],
         edit: ("A1", 20.0),
         shown: &["B1", "B2", "C1"],
-        expected: "B1=13.3331298828125 B2=6.66656494140625 C1=26.666259765625 #17|B1=26.666463213041425 B2=13.333231606520712 C1=53.33292642608285 #17",
+        expected: "B1=13.3331298828125 B2=6.66656494140625 C1=26.666259765625 #20|B1=26.666463213041425 B2=13.333231606520712 C1=53.33292642608285 #20",
     },
     Scenario {
         name: "volatile draws read by later formulas",
@@ -223,7 +224,7 @@ const SCENARIOS: &[Scenario] = &[
         formulas: &[("B1", "=INDIRECT(\"B2\")+A1"), ("B2", "=B1+1"), ("B3", "=B2*2")],
         edit: ("A1", 5.0),
         shown: &["B1", "B2", "B3"],
-        expected: "B1=0 B2=0 B3=0 #6|B1=0 B2=0 B3=0 #3",
+        expected: "B1=0 B2=0 B3=0 #4|B1=0 B2=0 B3=0 #4",
     },
     Scenario {
         name: "INDIRECT pulls a chain whose formulas come later in reading order",
@@ -238,7 +239,7 @@ const SCENARIOS: &[Scenario] = &[
         ],
         edit: ("A1", 2.0),
         shown: &["B1", "C1", "C2", "C3", "D1"],
-        expected: "B1=12 C1=4 C2=5 C3=6 D1=18 #8|B1=8 C1=3 C2=4 C3=5 D1=13 #7",
+        expected: "B1=12 C1=4 C2=5 C3=6 D1=18 #8|B1=8 C1=3 C2=4 C3=5 D1=13 #8",
     },
     Scenario {
         name: "OFFSET over formulas that a later formula also reads",
@@ -252,7 +253,7 @@ const SCENARIOS: &[Scenario] = &[
         ],
         edit: ("A2", 6.0),
         shown: &["B1", "C1", "C2", "D1"],
-        expected: "B1=15 C1=3 C2=12 D1=27 #4|B1=35 C1=5 C2=30 D1=65 #4",
+        expected: "B1=15 C1=3 C2=12 D1=27 #5|B1=35 C1=5 C2=30 D1=65 #5",
     },
     Scenario {
         name: "a runtime cycle settled by iterative calculation, with readers",
@@ -266,7 +267,7 @@ const SCENARIOS: &[Scenario] = &[
         ],
         edit: ("A1", 4.0),
         shown: &["B1", "B2", "D1", "D2"],
-        expected: "B1=10.66650390625 B2=5.333251953125 D1=53.33251953125 D2=9 #21|B1=5.333658844232559 B2=2.6668294221162796 D1=26.668294221162796 D2=5 #19",
+        expected: "B1=10.66650390625 B2=5.333251953125 D1=53.33251953125 D2=9 #20|B1=5.333658844232559 B2=2.6668294221162796 D1=26.668294221162796 D2=5 #18",
     },
     Scenario {
         name: "an iterated cycle read by formulas upstream and downstream",
@@ -282,7 +283,7 @@ const SCENARIOS: &[Scenario] = &[
         ],
         edit: ("A1", 5.0),
         shown: &["B1", "B2", "C1", "C2", "E1", "E2"],
-        expected: "B1=6 B2=1 C1=6.666656494140625 C2=2.6666641235351563 E1=9.333320617675781 E2=18.666641235351563 #16|B1=15 B2=4 C1=17.066645304352278 C2=8.26666132608807 E1=25.333306630440347 E2=50.666613260880695 #16",
+        expected: "B1=6 B2=1 C1=6.666656494140625 C2=2.6666641235351563 E1=9.333320617675781 E2=18.666641235351563 #17|B1=15 B2=4 C1=17.066645304352278 C2=8.26666132608807 E1=25.333306630440347 E2=50.666613260880695 #17",
     },
     Scenario {
         name: "a spill anchor between a chain and its readers",
@@ -298,7 +299,7 @@ const SCENARIOS: &[Scenario] = &[
         edit: ("A1", 3.0),
         shown: &["B1", "C1", "D1", "D2", "D3", "D4", "E1", "E2"],
         // The spill grows but D2 keeps its value, so E2 does not run again.
-        expected: "B1=2 C1=3 D1=1 D2=2 D3=3 D4= E1=9 E2=4 #5|B1=3 C1=4 D1=1 D2=2 D3=3 D4=4 E1=14 E2=4 #4",
+        expected: "B1=2 C1=3 D1=1 D2=2 D3=3 D4= E1=9 E2=4 #7|B1=3 C1=4 D1=1 D2=2 D3=3 D4=4 E1=14 E2=4 #6",
     },
     Scenario {
         name: "an error read through a chain and caught at its end",
@@ -307,7 +308,7 @@ const SCENARIOS: &[Scenario] = &[
         formulas: &[("B3", "=IFERROR(B2,7)"), ("B2", "=B1+A1"), ("B1", "=1/(A1-1)")],
         edit: ("A1", 2.0),
         shown: &["B1", "B2", "B3"],
-        expected: "B1=#DIV/0! B2=#DIV/0! B3=7 #3|B1=1 B2=3 B3=3 #3",
+        expected: "B1=#DIV/0! B2=#DIV/0! B3=7 #4|B1=1 B2=3 B3=3 #4",
     },
 ];
 

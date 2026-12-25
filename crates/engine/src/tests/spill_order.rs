@@ -249,6 +249,25 @@ fn a_reader_of_a_whole_column_sees_a_spill_become_blocked() {
     }
 }
 
+/// B2 wants C2, which the spill in C1 holds, and B3, which isn't loaded.
+#[test]
+fn a_spill_kept_out_twice_shows_the_same_whichever_was_typed_first() {
+    let typed = [((1, 1), "=SEQUENCE(2,2)"), ((0, 2), "=SEQUENCE(2)")];
+    for order in [[0, 1], [1, 0]] {
+        let mut store = CellStore::new();
+        let sheet = store.add_paged_sheet(5, 8, 4, 1_000_000, DEFAULT_MAX_PAGED_DIRTY_CELLS);
+        for (row, column) in [(1, 2), (2, 2)] {
+            store.clear_cell(sheet, row, column, 0);
+        }
+        for ((row, column), formula) in order.map(|at| typed[at]) {
+            store.set_formula(sheet, row, column, formula, 0);
+            store.commit_sources();
+        }
+        assert_eq!(shown(&store, sheet, 1, 1), "#GETTING_DATA", "{order:?}");
+        assert_eq!(shown(&store, sheet, 1, 2), "2", "{order:?}");
+    }
+}
+
 /// What Excel shows without iteration, whichever formula was typed last: the
 /// spill keeps its cells, and the formula that closes the loop shows 0.
 #[test]

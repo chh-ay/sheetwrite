@@ -1,7 +1,7 @@
-//! Runs one spill of a wave: its formula, its cells, and what that changes for
+//! Runs one spill: its formula, its cells, and what that changes for
 //! others.
 
-use super::waves::{spill_cells, PendingAnchor};
+use super::spill_order::{spill_cells, PendingAnchor};
 use super::CIRCULAR_MARK;
 use crate::convert::usize_from_u32;
 use crate::eval::cells::CellsInOrder;
@@ -23,20 +23,21 @@ impl CellStore {
         results: &mut FormulaResults,
     ) -> SpillResult {
         loop {
-            // One formula changes nothing that it reads.
-            results.set_final_inputs(!self.circular.is_iterating());
+            // One formula changes nothing that it reads, but a watched run records it.
+            let is_watched = results.unfinished.is_watched();
+            results.set_final_inputs(!self.circular.is_iterating() && !is_watched);
             let result = self.eval_anchor_formula(anchor, &mut EvalPass { affected, results });
             results.set_final_inputs(false);
 
             if !results.unfinished.is_run_complete() {
                 return result;
             }
-            let waves = results.waves();
+            let spill_pass = results.spill_pass();
             let held = self.sheets[anchor.key.sheet]
                 .spill
                 .installed(anchor.key.local());
             let own = held.map(|range| spill_cells(anchor.key.sheet, range));
-            let chosen = waves.chosen.get(anchor.id);
+            let chosen = spill_pass.chosen.get(anchor.id);
             let reads_itself = own.is_some_and(|cells| {
                 self.reads_written(anchor.id, cells)
                     || chosen.is_some_and(|reads| reads.ranges.iter().any(|&at| cells.meets(at)))
@@ -44,7 +45,7 @@ impl CellStore {
             if !reads_itself {
                 return result;
             }
-            self.empty_spill(anchor.id, waves);
+            self.empty_spill(anchor.id, spill_pass);
         }
     }
 
@@ -68,7 +69,7 @@ impl CellStore {
         &mut self,
         anchor: PendingAnchor,
         result: SpillResult,
-        affected: &FormulaWork,
+        affected: &mut FormulaWork,
         results: &mut FormulaResults,
     ) {
         let PendingAnchor {
@@ -77,14 +78,14 @@ impl CellStore {
             can_be_one_value,
         } = anchor;
         let local = key.local();
-        let waves = results.waves();
+        let spill_pass = results.spill_pass();
         let data = &mut self.sheets[key.sheet];
         data.spill
-            .vacate(local, &mut data.cells, &mut waves.vacated_spill);
+            .vacate(local, &mut data.cells, &mut spill_pass.vacated_spill);
 
-        let (value, changed) = match result {
+        let (given, changed) = match result {
             Ok(matrix) if !can_be_one_value || matrix.cell_count() > 1 => {
-                self.install_spill(anchor, matrix, waves)
+                self.install_spill(anchor, matrix, spill_pass)
             }
             // A reference that resolved to one cell is a plain value, as in
             // Excel: it owns no spill cell and spends none of the spill-owner
@@ -97,6 +98,10 @@ impl CellStore {
             }
         };
 
+        // While loops iterate, one that can't shows 0 to its readers too, whenever
+        // they were typed.
+        let shows_0 = given == Value::Error(FormulaError::Circular) && self.circular.is_iterating();
+        let value = if shows_0 { Value::Number(0.0) } else { given };
         let shown = if value == Value::Error(FormulaError::Circular) {
             CIRCULAR_MARK
         } else {
@@ -107,16 +112,18 @@ impl CellStore {
             .calculated_cell_at(cells.index(usize_from_u32(key.row), usize_from_u32(key.column)));
         // With iteration, a loop's value differs each time it runs.
         let counts = !self.circular.is_iterating()
-            || waves.vacated_spill.range().is_some()
+            || spill_pass.vacated_spill.range().is_some()
             || self.sheets[key.sheet].spill.attempt(local).is_some();
-        let shows_other = counts && shown_before != Some(shown);
-        self.record_anchor_changes(key, changed, shows_other, waves);
-        if shown == CIRCULAR_MARK {
-            waves.found_loops.push((key, u32::MAX));
-        }
+        // Before its first result in the pass, its readers waited for it.
+        let has_readers = spill_pass.has_run(id);
+        let shows_other = has_readers && counts && shown_before != Some(shown);
+        self.record_anchor_changes(key, changed, shows_other, spill_pass);
 
         if self.held_cells(id).is_none() {
             self.finish_formula(id, value, affected, results);
+            if shows_0 {
+                self.circular.insert(id);
+            }
             return;
         }
         // Its cells are there already, so its value can't wait for a loop.
@@ -145,20 +152,24 @@ impl CellStore {
         FORMULA_EVALUATIONS.with(|count| count.set(count.get() + 1));
         let _origin = FormulaOriginGuard::push(key.local());
         let calculation = not_loaded::Calculation::start();
-        let run = pass.results.waves().start(id, entry, &self.random);
+        pass.results.unfinished.met_loop = false;
+        let run = pass.results.spill_pass().start(id, entry, &self.random);
         let evaluated = if can_be_one_value {
             let resolved = self.resolve_spill_refs(stored_ast, key.sheet, pass, 0);
             self.eval_anchor_array(&resolved, anchor, pass)
         } else {
             self.eval_anchor_array(stored_ast, anchor, pass)
         };
-        pass.results.waves().finish(run, &self.random);
+        pass.results.spill_pass().finish(run, &self.random);
         let result = calculation.settle(evaluated);
 
         // The formula read a cell on a loop. As in Excel, that comes before cells
         // that block the spill.
         let circular = Value::Error(FormulaError::Circular);
         let matrix = result?;
+        if pass.results.unfinished.met_loop && !self.circular.is_iterating() {
+            return Err(FormulaError::Circular);
+        }
         if matrix.cells().has_errors() {
             let mut refuse_loop = |value: Value| {
                 let is_right = value != circular;
@@ -251,10 +262,10 @@ impl CellStore {
         key: AbsCellKey,
         changed: Vec<CellKey>,
         shows_other: bool,
-        waves: &mut Waves,
+        spill_pass: &mut SpillPass,
     ) {
         let local = key.local();
-        let vacated_range = waves.vacated_spill.range();
+        let vacated_range = spill_pass.vacated_spill.range();
         // Formulas that use `A1#` read only the anchor cell, so it counts as
         // changed with its range and its spilled cells, too.
         let spill = &self.sheets[key.sheet].spill;
@@ -269,19 +280,23 @@ impl CellStore {
             vacated_range.filter(|range| installed_range != Some(*range) && !range.is_anchor_only())
         {
             let colliding = spill.anchors_colliding_with(local, vacated);
-            self.run_spills_again(key.sheet, colliding, waves);
+            self.run_spills_again(key.sheet, colliding, spill_pass);
         }
 
         // The install reported the cells whose value changed; the vacated cells
         // it did not write back were cleared.
-        let mut cells = waves.vacated_spill.cleared_outside(installed_range);
+        let mut cells = spill_pass.vacated_spill.cleared_outside(installed_range);
         cells.extend(changed);
         let is_resized = installed_range != vacated_range;
         if self.keeps_spill_holders && is_resized {
-            self.note_resize(key, vacated_range, waves);
+            self.note_resize(key, vacated_range, spill_pass);
         }
-        if is_resized || shows_other || !cells.is_empty() {
-            self.note_spill_change(key, cells, waves.clock(), waves);
+        if !cells.is_empty() {
+            self.note_spill_change(key, cells, spill_pass);
+        } else if shows_other {
+            spill_pass
+                .changed
+                .extend(self.formula_id(key).map(|id| (key, id)));
         }
     }
 
@@ -290,36 +305,38 @@ impl CellStore {
         &self,
         sheet: SheetHandle,
         anchors: Vec<CellKey>,
-        waves: &mut Waves,
+        spill_pass: &mut SpillPass,
     ) {
         let formulas = &self.sheets[sheet].formulas;
-        for id in anchors.into_iter().filter_map(|at| formulas.id(at)) {
-            waves.run_again(id);
-        }
+        let ids = anchors.into_iter().filter_map(|at| formulas.id(at));
+        spill_pass.again.extend(ids);
     }
 
     /// Has the readers of the spilled `cells`, and of `anchor` with its `A1#`, run
-    /// after this change, if they last ran by `clock`.
+    /// after this change.
     #[inline(never)]
     pub(super) fn note_spill_change(
         &mut self,
         anchor: AbsCellKey,
         cells: Vec<CellKey>,
-        clock: u32,
-        waves: &mut Waves,
+        spill_pass: &mut SpillPass,
     ) {
         let sheet = anchor.sheet;
         if !cells.is_empty() {
             self.record_recalculated_cells(sheet, &cells);
             let formulas = &mut self.sheets[sheet].formulas;
             formulas.mark_cells_dirty(cells.iter().copied());
-            waves.seeded_sheets.insert(sheet);
+            spill_pass.seeded_sheets.insert(sheet);
         }
-        for cell in cells {
-            let key = AbsCellKey::from_local(sheet, cell);
-            waves.changed.push((key, clock));
-        }
-        waves.changed.push((anchor, clock));
+        let Some(id) = self.formula_id(anchor) else {
+            return;
+        };
+        let keys = cells
+            .iter()
+            .map(|&cell| AbsCellKey::from_local(sheet, cell));
+        spill_pass
+            .changed
+            .extend(keys.chain([anchor]).map(|key| (key, id)));
     }
 
     /// Whether the workbook has room for `cells` more spilled cells once `freed`
@@ -340,7 +357,7 @@ impl CellStore {
         &mut self,
         anchor: PendingAnchor,
         matrix: EvalMatrix,
-        waves: &mut Waves,
+        spill_pass: &mut SpillPass,
     ) -> (EvalResult, Vec<CellKey>) {
         let key = anchor.key;
         let refused = |error| (Value::Error(error), Vec::new());
@@ -350,6 +367,9 @@ impl CellStore {
             return refused(FormulaError::Num);
         };
 
+        if spill_pass.restarted.contains(anchor.id) {
+            spill_pass.want(anchor.id, spill_cells(key.sheet, range));
+        }
         // As in Excel, a spill over cells it reads is a circular reference, also
         // when something is in its way. Cells that OFFSET or INDIRECT chose are
         // none: it runs without its own.
@@ -368,7 +388,7 @@ impl CellStore {
             return refused(error);
         }
 
-        self.make_room(key, range, waves);
+        self.make_room(key, range, spill_pass);
         let data = &mut self.sheets[key.sheet];
         if let Err(error) = data.spill.admit(range, &mut data.cells, &data.formulas) {
             return refused(error);
@@ -392,7 +412,7 @@ impl CellStore {
             let (row, column) = (offset.div_euclid(columns), offset % columns);
             cells.spilled_slot(row, column, strings)
         };
-        let vacated = &waves.vacated_spill;
+        let vacated = &spill_pass.vacated_spill;
         let changed = if vacated.owned_cells() == 0 {
             data.spill.install(range, &mut data.cells, value_at)
         } else {

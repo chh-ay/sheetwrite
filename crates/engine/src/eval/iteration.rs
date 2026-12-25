@@ -20,7 +20,7 @@ use rustc_hash::FxHashSet;
 
 use crate::convert::usize_from_u32;
 use crate::sheet::formula_error_with_entry;
-use crate::sorting::sort_cells_row_major;
+use crate::sorting::{key96, sort_by_key96, sort_cells_row_major};
 use crate::store::CellStore;
 use crate::types::{AbsCellKey, CellRange, EvalResult, FormulaEntry, FormulaError, Value};
 
@@ -187,6 +187,15 @@ pub(super) fn leave_pending_loop(key: AbsCellKey) -> bool {
     })
 }
 
+/// Whether `key` is in a loop that isn't settled.
+pub(super) fn is_in_open_loop(key: AbsCellKey) -> bool {
+    BACK_EDGES.with(|slot| {
+        let state = slot.borrow();
+        state
+            .as_ref()
+            .is_some_and(|edges| edges.pending.contains(&key))
+    })
+}
 /// Sets the formula that is swept once more, and returns the one before.
 fn replace_swept(key: Option<AbsCellKey>) -> Option<AbsCellKey> {
     BACK_EDGES.with(|slot| {
@@ -290,7 +299,20 @@ impl CellStore {
             let mut ids = formulas.iter();
             !self.circular.is_iterating() || ids.any(|&id| self.circular.formulas().contains(id))
         };
-        let through_spills: Vec<_> = self.circular.spill_loops().iter().filter(shows_0).collect();
+        let listed = self
+            .circular
+            .spill_loops()
+            .iter()
+            .map(|known| &known.formulas);
+        let mut through_spills: Vec<_> = listed.filter(shows_0).collect();
+        // They are kept in the order in which they were found.
+        sort_by_key96(&mut through_spills, |formulas| {
+            let cells = formulas
+                .iter()
+                .filter_map(|&id| self.formula_slots.location(id));
+            let keys = cells.map(|cell| key96(cell.sheet.raw(), cell.row, cell.column));
+            keys.min().unwrap_or_default()
+        });
         for formulas in &through_spills {
             let cells = formulas
                 .iter()
@@ -373,49 +395,6 @@ impl CellStore {
         cells.iter().filter_map(|&cell| self.formula_id(cell))
     }
 
-    /// Settles `formulas`, which are on or behind loops of written references:
-    /// each loop iterates, after the formulas it reads, and the others run once.
-    /// A loop with a spill waits until the spill's cells are known.
-    #[inline(never)]
-    pub(super) fn settle_written_loops(
-        &mut self,
-        formulas: &[FormulaId],
-        limits: IterationLimits,
-        affected: &FormulaWork,
-        results: &mut FormulaResults,
-    ) {
-        // A pass applies the index before it looks for loops.
-        let Some(index) = self.graph.index() else {
-            return;
-        };
-        let components = circular_components(&self.formula_slots, index, formulas, formulas, None);
-
-        for (members, is_loop) in components.iter() {
-            // A formula that met the loop before its turn had to settle it.
-            let is_open = |id| !results.has(id) && !self.has_array(id, results);
-            if is_loop && self.formula_ids(members).all(is_open) {
-                self.start_loop(members, results);
-                self.sweep_loop(members.to_vec(), limits.max_iterations, affected, results);
-            } else {
-                self.run_formulas(members, affected, results);
-            }
-        }
-    }
-
-    /// Gives the `members` of a loop the values that they showed before.
-    fn start_loop(&mut self, members: &[AbsCellKey], results: &mut FormulaResults) {
-        for &key in members {
-            let Some(id) = self.formula_id(key) else {
-                continue;
-            };
-            if let Some(waves) = results.waves.as_deref_mut() {
-                waves.spills.remove(id);
-            }
-            let start = self.starting_value(key);
-            self.settle_result(id, start, results);
-        }
-    }
-
     /// Sweeps a loop, which holds the values it starts from, until no member
     /// moves by more than the maximum change, `sweeps` times at most. Each
     /// member's new value is written before the next member reads it, so a sweep
@@ -425,7 +404,7 @@ impl CellStore {
         &mut self,
         mut members: Vec<AbsCellKey>,
         sweeps: u32,
-        affected: &FormulaWork,
+        affected: &mut FormulaWork,
         results: &mut FormulaResults,
     ) {
         BACK_EDGES.with(|state| {
@@ -439,11 +418,13 @@ impl CellStore {
 
         for _ in 0..sweeps {
             let mut converged = true;
-            for &key in &members {
+            // A refuted guess makes the loop void.
+            let is_void = members.iter().any(|&key| {
                 converged &= self.sweep_member(key, affected, results);
-            }
+                !results.unfinished.is_run_complete()
+            });
             converged &= !take_joined_members(&mut members);
-            if converged {
+            if converged || is_void {
                 break;
             }
         }
@@ -459,7 +440,7 @@ impl CellStore {
     fn sweep_member(
         &mut self,
         key: AbsCellKey,
-        affected: &FormulaWork,
+        affected: &mut FormulaWork,
         results: &mut FormulaResults,
     ) -> bool {
         let Some((id, limits)) = self.formula_id(key).zip(self.circular.limits()) else {
@@ -488,7 +469,7 @@ impl CellStore {
     fn resweep_member(
         &mut self,
         member: AbsCellKey,
-        affected: &FormulaWork,
+        affected: &mut FormulaWork,
         results: &mut FormulaResults,
         limits: IterationLimits,
     ) -> Option<bool> {
@@ -515,7 +496,7 @@ impl CellStore {
     pub(super) fn finish_runtime_formula(
         &mut self,
         key: AbsCellKey,
-        affected: &FormulaWork,
+        affected: &mut FormulaWork,
         results: &mut FormulaResults,
     ) -> Option<EvalResult> {
         let pending = BACK_EDGES.with(|slot| {
@@ -540,6 +521,17 @@ impl CellStore {
         let mut members: Vec<_> = pending.into_iter().collect();
         sort_cells_row_major(&mut members);
         let limits = self.circular.limits()?;
+        // Discovery ran them in the order of their reads. Excel sweeps row by row,
+        // from what they showed before.
+        for &member in &members {
+            let start = self.starting_value(member);
+            if let Some(value) = self
+                .formula_id(member)
+                .and_then(|id| results.pulled_mut(id))
+            {
+                *value = start;
+            }
+        }
         let swept = self.resweep_members(&members, affected, results, limits);
         if swept.is_none() {
             let ids = members.iter().filter_map(|&member| self.formula_id(member));
@@ -555,11 +547,11 @@ impl CellStore {
     fn resweep_members(
         &mut self,
         members: &[AbsCellKey],
-        affected: &FormulaWork,
+        affected: &mut FormulaWork,
         results: &mut FormulaResults,
         limits: IterationLimits,
     ) -> Option<()> {
-        for _ in 1..limits.max_iterations {
+        for _ in 0..limits.max_iterations {
             let mut converged = true;
             for &member in members {
                 converged &= self.resweep_member(member, affected, results, limits)?;

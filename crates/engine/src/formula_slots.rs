@@ -19,9 +19,6 @@ use crate::types::{
 
 const NO_FREE_SLOT: u32 = u32::MAX;
 const BITS_PER_WORD: usize = u64::BITS as usize;
-/// Pass order entries kept between passes: 16 KB, enough for the formulas
-/// a typical edit reaches, so those passes allocate no order list.
-const RETAINED_ORDER_CAPACITY: usize = 4096;
 const SLOT_GROWTH_DIVISOR: usize = 8;
 const MIN_SLOT_GROWTH: usize = 1;
 
@@ -912,22 +909,18 @@ pub(crate) struct FormulaResults {
     /// top-level evaluation plus the circular ones of an iterating pass.
     pulled: Vec<(FormulaId, EvalResult)>,
     pulled_bits: FormulaBits,
-    /// Each formula after those it reads.
-    pub(crate) order: Vec<FormulaId>,
-    /// On or behind a circular reference, and not written yet.
-    pub(crate) circular: Vec<FormulaId>,
+    /// By the index of an id in `pulled_bits`: its place in `pulled`.
+    pulled_places: Vec<u32>,
     /// Whether the formulas of the pass and all spills are known, and no loop
     /// iterates: a settled result then stays as it is.
     has_final_inputs: bool,
-    /// Whether `order` and `circular` list the formulas of the pass.
-    pub(crate) ordered: bool,
     work: FormulaWork,
     /// Formulas that started and have no result yet, so reading one closes a
     /// loop.
     pub(crate) visiting: FormulaBits,
     pub(crate) unfinished: crate::eval::UnfinishedFormulas,
-    /// Set while spills run in waves.
-    pub(crate) waves: Option<Box<crate::eval::Waves>>,
+    /// Set in a pass that has spills.
+    pub(crate) spill_pass: Option<Box<crate::eval::SpillPass>>,
     range_sums: RangeSums,
     lookups: crate::eval::LookupStates,
     /// Pass state most passes never use. Boxed and created on first use, so
@@ -1029,8 +1022,8 @@ impl RangeSums {
 impl FormulaResults {
     /// Out of line, so its many callers share one copy.
     #[inline(never)]
-    pub(crate) fn waves(&mut self) -> &mut crate::eval::Waves {
-        self.waves.get_or_insert_default()
+    pub(crate) fn spill_pass(&mut self) -> &mut crate::eval::SpillPass {
+        self.spill_pass.get_or_insert_default()
     }
 
     /// Reuse cleared work storage, never values from a previous pass.
@@ -1094,7 +1087,11 @@ impl FormulaResults {
     pub(crate) fn unsettle(&mut self, id: FormulaId) {
         self.forget_settled(id);
         if self.pulled_bits.remove(id) {
-            self.pulled.retain(|&(pulled, _)| pulled != id);
+            let place = self.pulled_places[id.index()] as usize;
+            self.pulled.remove(place);
+            for (moved, _) in &self.pulled[place..] {
+                self.pulled_places[moved.index()] -= 1;
+            }
         }
     }
 
@@ -1105,11 +1102,8 @@ impl FormulaResults {
         if !self.pulled_bits.contains(id) {
             return None;
         }
-        self.pulled
-            .iter()
-            .rev()
-            .find(|&&(pulled, _)| pulled == id)
-            .map(|(_, value)| value)
+        let place = self.pulled_places[id.index()] as usize;
+        self.pulled.get(place).map(|(_, value)| value)
     }
 
     /// Iterative calculation updates a pulled result in place.
@@ -1117,11 +1111,8 @@ impl FormulaResults {
         if !self.pulled_bits.contains(id) {
             return None;
         }
-        self.pulled
-            .iter_mut()
-            .rev()
-            .find(|(pulled, _)| *pulled == id)
-            .map(|(_, value)| value)
+        let place = self.pulled_places[id.index()] as usize;
+        self.pulled.get_mut(place).map(|(_, value)| value)
     }
 
     /// Keeps `id`'s result until the pass writes it to storage. Only runtime
@@ -1130,6 +1121,10 @@ impl FormulaResults {
     pub(crate) fn pull(&mut self, id: FormulaId, value: EvalResult) {
         self.forget_settled(id);
         if self.pulled_bits.insert(id) {
+            if self.pulled_places.len() <= id.index() {
+                self.pulled_places.resize(id.index() + 1, 0);
+            }
+            self.pulled_places[id.index()] = self.pulled.len() as u32;
             self.pulled.push((id, value));
         } else if let Some(current) = self.pulled_mut(id) {
             *current = value;
@@ -1146,6 +1141,9 @@ impl FormulaResults {
             return None;
         }
         let (id, value) = self.pulled.swap_remove(0);
+        if let Some((moved, _)) = self.pulled.first() {
+            self.pulled_places[moved.index()] = 0;
+        }
         self.pulled_bits.remove(id);
         Some((id, value))
     }
@@ -1376,9 +1374,6 @@ impl FormulaResults {
         self.settled.clear_all();
         self.visiting.clear_all();
         self.pulled_bits.clear_all();
-        self.order.clear();
-        self.circular.clear();
-        self.ordered = false;
         self.has_final_inputs = false;
         self.range_sums.sums.clear();
         self.range_sums.last = None;
@@ -1399,13 +1394,6 @@ impl FormulaResults {
         if self.pulled.capacity() > SLOT_PAGE_LEN {
             self.pulled = Vec::new();
         }
-        // A medium pass reuses its order list; a wide one must not pin it.
-        if self.order.capacity() > RETAINED_ORDER_CAPACITY {
-            self.order = Vec::new();
-        }
-        if self.circular.capacity() > SLOT_PAGE_LEN {
-            self.circular = Vec::new();
-        }
         if self.range_sums.sums.capacity() > SLOT_PAGE_LEN {
             self.range_sums.sums = Vec::new();
         }
@@ -1422,8 +1410,6 @@ impl FormulaResults {
         self.settled.add_memory_stats(formulas);
         self.pulled_bits.add_memory_stats(formulas);
         formulas.add_vec::<(FormulaId, EvalResult)>(self.pulled.len(), self.pulled.capacity());
-        formulas.add_vec::<FormulaId>(self.order.len(), self.order.capacity());
-        formulas.add_vec::<FormulaId>(self.circular.len(), self.circular.capacity());
         self.visiting.add_memory_stats(formulas);
         self.work.add_memory_stats(formulas);
         self.lookups.add_memory_stats(formulas);

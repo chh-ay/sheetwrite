@@ -220,6 +220,32 @@ impl OwnedRun {
 struct ColumnRuns {
     column: u32,
     runs: Vec<OwnedRun>,
+    /// Where the last search ended. Spills run row by row, so the next one mostly
+    /// ends there or one place on.
+    last_found: std::cell::Cell<usize>,
+}
+
+impl ColumnRuns {
+    /// The place of the first run that ends in `row` or below.
+    fn first_reaching(&self, row: u32) -> usize {
+        let ends_above = |place: usize| self.runs.get(place).is_some_and(|run| run.row_end < row);
+        let is_first = |place: usize| (place == 0 || ends_above(place - 1)) && !ends_above(place);
+
+        let near = self.last_found.get().min(self.runs.len());
+        let place = [near, (near + 1).min(self.runs.len())]
+            .into_iter()
+            .find(|&place| is_first(place))
+            .unwrap_or_else(|| self.runs.partition_point(|run| run.row_end < row));
+        self.last_found.set(place);
+        place
+    }
+
+    /// The places of the runs that meet rows `row_start..=row_end`.
+    fn meeting(&self, row_start: u32, row_end: u32) -> std::ops::Range<usize> {
+        let first = self.first_reaching(row_start);
+        let meets = |run: &&OwnedRun| run.row_start <= row_end;
+        first..first + self.runs[first..].iter().take_while(meets).count()
+    }
 }
 
 /// Vacated runs a sheet may always keep; see [`OwnerRuns::drop_vacant_runs`].
@@ -241,10 +267,9 @@ struct OwnerRuns {
 impl OwnerRuns {
     /// The anchor of the live run that covers `cell`.
     fn owner(&self, cell: CellKey) -> Option<CellKey> {
-        let column_runs = self.runs(cell.1)?;
-        let after = column_runs.partition_point(|run| run.row_start <= cell.0);
-        let run = column_runs.get(after.checked_sub(1)?)?;
-        (run.is_live() && run.row_end >= cell.0).then_some(run.anchor)
+        let spill_column = self.runs(cell.1)?;
+        let run = spill_column.runs.get(spill_column.first_reaching(cell.0))?;
+        (run.is_live() && run.row_start <= cell.0).then_some(run.anchor)
     }
 
     /// Room for one more run in each column from `col_start` to `col_end`.
@@ -267,7 +292,13 @@ impl OwnerRuns {
                 if runs.try_reserve(1).is_err() || self.columns.try_reserve(1).is_err() {
                     return false;
                 }
-                self.columns.insert(at, ColumnRuns { column, runs });
+                let last_found = std::cell::Cell::new(0);
+                let spill_column = ColumnRuns {
+                    column,
+                    runs,
+                    last_found,
+                };
+                self.columns.insert(at, spill_column);
                 true
             }
         }
@@ -287,11 +318,11 @@ impl OwnerRuns {
     /// rows are cut from whatever covered them and the new run is inserted.
     fn insert_run(&mut self, column: u32, run: OwnedRun) {
         let (row_start, row_end) = (run.row_start, run.row_end);
-        let Some(column_runs) = runs_mut(&mut self.columns, column) else {
+        let Some(spill_column) = runs_mut(&mut self.columns, column) else {
             return;
         };
-        let at = column_runs.partition_point(|other| other.row_start < row_start);
-        if let Some(slot) = column_runs.get_mut(at) {
+        let at = spill_column.first_reaching(row_start);
+        if let Some(slot) = spill_column.runs.get_mut(at) {
             if !slot.is_live() && slot.row_start == row_start && slot.row_end == row_end {
                 *slot = run;
                 self.vacant_runs -= 1;
@@ -301,18 +332,18 @@ impl OwnerRuns {
         }
 
         self.cut(column, row_start, row_end);
-        let Some(column_runs) = runs_mut(&mut self.columns, column) else {
+        let Some(spill_column) = runs_mut(&mut self.columns, column) else {
             return;
         };
-        let at = column_runs.partition_point(|other| other.row_start < row_start);
-        column_runs.insert(at, run);
+        let at = spill_column.first_reaching(row_start);
+        spill_column.runs.insert(at, run);
         self.owned_cells += run.rows();
     }
 
     /// The runs of column `column` that meet rows `row_start..=row_end`.
     fn runs_meeting(&self, column: u32, row_start: u32, row_end: u32) -> &[OwnedRun] {
-        self.runs(column).map_or(&[], |column_runs| {
-            runs_between(column_runs, row_start, row_end)
+        self.runs(column).map_or(&[], |spill_column| {
+            &spill_column.runs[spill_column.meeting(row_start, row_end)]
         })
     }
 
@@ -325,7 +356,7 @@ impl OwnerRuns {
             .iter()
             .take_while(move |spill_column| spill_column.column <= rect.col_end)
             .flat_map(move |spill_column| {
-                runs_between(&spill_column.runs, rect.row_start, rect.row_end)
+                spill_column.runs[spill_column.meeting(rect.row_start, rect.row_end)]
                     .iter()
                     .filter(|run| run.is_live())
                     .map(move |&run| (spill_column.column, run))
@@ -352,14 +383,11 @@ impl OwnerRuns {
     /// Marks the runs of `anchor` in column `column` that meet rows
     /// `row_start..=row_end` vacant.
     fn vacate(&mut self, column: u32, anchor: CellKey, row_start: u32, row_end: u32) {
-        let Some(column_runs) = runs_mut(&mut self.columns, column) else {
+        let Some(spill_column) = runs_mut(&mut self.columns, column) else {
             return;
         };
-        let first = column_runs.partition_point(|run| run.row_end < row_start);
-        for run in column_runs[first..]
-            .iter_mut()
-            .take_while(|run| run.row_start <= row_end)
-        {
+        let meeting = spill_column.meeting(row_start, row_end);
+        for run in &mut spill_column.runs[meeting] {
             if run.anchor == anchor {
                 self.owned_cells -= run.rows();
                 self.vacant_runs += 1;
@@ -372,17 +400,16 @@ impl OwnerRuns {
     /// live runs keep what lies outside them, vacated runs that meet them are
     /// dropped.
     fn cut(&mut self, column: u32, row_start: u32, row_end: u32) {
-        let Some(column_runs) = runs_mut(&mut self.columns, column) else {
+        let Some(spill_column) = runs_mut(&mut self.columns, column) else {
             return;
         };
-        let first = column_runs.partition_point(|run| run.row_end < row_start);
-        let last = column_runs.partition_point(|run| run.row_start <= row_end);
-        if first >= last {
+        let meeting = spill_column.meeting(row_start, row_end);
+        if meeting.is_empty() {
             return;
         }
 
         let mut kept = Vec::new();
-        for run in &column_runs[first..last] {
+        for run in &spill_column.runs[meeting.clone()] {
             if !run.is_live() {
                 self.vacant_runs -= 1;
                 continue;
@@ -403,7 +430,7 @@ impl OwnerRuns {
                 });
             }
         }
-        column_runs.splice(first..last, kept);
+        spill_column.runs.splice(meeting, kept);
     }
 
     /// Drops every vacated run once there are more than `VACANT_RUN_SLACK`
@@ -427,12 +454,12 @@ impl OwnerRuns {
             - self.vacant_runs
     }
 
-    fn runs(&self, column: u32) -> Option<&Vec<OwnedRun>> {
+    fn runs(&self, column: u32) -> Option<&ColumnRuns> {
         let at = self
             .columns
             .binary_search_by_key(&column, |spill_column| spill_column.column)
             .ok()?;
-        self.columns.get(at).map(|spill_column| &spill_column.runs)
+        self.columns.get(at)
     }
 }
 
@@ -563,6 +590,18 @@ impl SpillState {
             let is_counted = column == run.anchor.1.max(rect.col_start)
                 && !self.incomplete.contains_key(&run.anchor);
             if is_counted {
+                anchors.push(run.anchor);
+            }
+        }
+        anchors
+    }
+
+    /// Every anchor that holds a cell of `rect`, once, also one that lost others of
+    /// its cells to a source write.
+    pub(crate) fn holders_over(&self, rect: DirtyRect) -> Vec<CellKey> {
+        let mut anchors = Vec::new();
+        for (_, run) in self.owners.iter().flat_map(|owners| owners.runs_over(rect)) {
+            if !anchors.contains(&run.anchor) {
                 anchors.push(run.anchor);
             }
         }
@@ -859,9 +898,19 @@ impl SpillState {
         formulas: &SheetFormulas,
     ) -> Result<(), FormulaError> {
         self.register_attempt(range);
-        // Most destinations meet no installed spill; only then is each cell's
-        // owner looked up.
-        let admitted = self.collision(range, cells, formulas, self.owns_any_of(range));
+        let meets_spill = self.owns_any_of(range);
+        // A cell that isn't loaded comes first: another spill can take its cells
+        // before or after this one is kept out, and both have to show the same.
+        let admitted = if meets_spill && cells.is_fully_loaded() {
+            Err(FormulaError::Spill)
+        } else {
+            let others = Self::collision(range, cells, formulas);
+            others.and(if meets_spill {
+                Err(FormulaError::Spill)
+            } else {
+                Ok(())
+            })
+        };
         if admitted.is_err() {
             self.compact(cells);
         }
@@ -885,23 +934,20 @@ impl SpillState {
 
     /// Whether only other spills can keep one out of `range`.
     pub(crate) fn is_blocked_by_spills_only(
-        &self,
         range: SpillRange,
         cells: &CellStorage,
         formulas: &SheetFormulas,
     ) -> bool {
-        self.collision(range, cells, formulas, false).is_ok()
+        Self::collision(range, cells, formulas).is_ok()
     }
 
-    /// What keeps a spill out of `range`; the cells of others only with `sees_spills`.
+    /// What but the cells of other spills keeps one out of `range`.
     /// Out of line, so its callers share one copy.
     #[inline(never)]
     fn collision(
-        &self,
         range: SpillRange,
         cells: &CellStorage,
         formulas: &SheetFormulas,
-        sees_spills: bool,
     ) -> Result<(), FormulaError> {
         if range.row_end as usize >= cells.row_count() || range.col_end as usize >= cells.n_cols() {
             return Err(FormulaError::Spill);
@@ -916,10 +962,7 @@ impl SpillState {
             }
 
             let index = cells.index(row as usize, column as usize);
-            if (sees_spills && self.owner((row, column)).is_some())
-                || formulas.contains((row, column))
-                || cells.source_kind_at(index) != KIND_EMPTY
-            {
+            if formulas.contains((row, column)) || cells.source_kind_at(index) != KIND_EMPTY {
                 return Err(FormulaError::Spill);
             }
         }
@@ -1144,6 +1187,7 @@ impl SpillState {
                 _ => owners.columns.push(ColumnRuns {
                     column,
                     runs: vec![run],
+                    last_found: std::cell::Cell::new(0),
                 }),
             }
             owners.owned_cells += run.rows();
@@ -1162,20 +1206,11 @@ impl SpillState {
     }
 }
 
-/// The runs of one column that meet rows `row_start..=row_end`.
-fn runs_between(runs: &[OwnedRun], row_start: u32, row_end: u32) -> &[OwnedRun] {
-    let first = runs.partition_point(|run| run.row_end < row_start);
-    let last = runs.partition_point(|run| run.row_start <= row_end);
-    runs.get(first..last).unwrap_or_default()
-}
-
-fn runs_mut(columns: &mut [ColumnRuns], column: u32) -> Option<&mut Vec<OwnedRun>> {
+fn runs_mut(columns: &mut [ColumnRuns], column: u32) -> Option<&mut ColumnRuns> {
     let at = columns
         .binary_search_by_key(&column, |spill_column| spill_column.column)
         .ok()?;
-    columns
-        .get_mut(at)
-        .map(|spill_column| &mut spill_column.runs)
+    columns.get_mut(at)
 }
 
 #[cfg(test)]

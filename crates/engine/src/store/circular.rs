@@ -6,7 +6,16 @@ use super::CellStore;
 use crate::eval::IterationLimits;
 use crate::formula_slots::{FormulaBits, FormulaId};
 use crate::transfer::{Reader, TransferResult, Writer};
-use crate::types::AbsCellKey;
+use crate::types::{AbsCellKey, CellRange};
+
+/// A loop that closes through the cells of a spill. It runs again when one of its
+/// formulas does, or when a cell changes that one of its spills wants: something
+/// there can block the spill, which ends the loop.
+pub(crate) struct SpillLoop {
+    pub(crate) formulas: Vec<FormulaId>,
+    /// `None` when they aren't known.
+    pub(crate) wanted: Option<Vec<CellRange>>,
+}
 
 #[derive(Default)]
 pub(crate) struct Circular {
@@ -19,10 +28,12 @@ pub(crate) struct Circular {
     /// that does not recalculate one still reads it as circular, so a
     /// formula entered later that reads a loop shows 0 too, as in Excel.
     formulas: FormulaBits,
-    /// The loops that close through the cells of a spill, with all their
-    /// formulas. No written reference tells them, so they run again in each
-    /// pass, which finds the loop again or not.
-    spill_loops: Vec<Vec<FormulaId>>,
+    /// The loops that close through the cells of a spill. No written reference
+    /// tells them.
+    spill_loops: Vec<SpillLoop>,
+    /// All formulas in `spill_loops`, and perhaps some that left it, so that a loop
+    /// without any of them needs no search.
+    in_spill_loops: FormulaBits,
     /// Counts the changes of the loops, so the host reads the loops again
     /// only after one.
     revision: u32,
@@ -96,6 +107,7 @@ impl Circular {
             limits,
             formulas,
             spill_loops,
+            in_spill_loops: _,
             revision,
             keeps_values,
         } = self;
@@ -103,7 +115,7 @@ impl Circular {
         places.sort_unstable_by_key(|at| (at.sheet, at.row, at.column));
         let loops: Vec<Vec<_>> = spill_loops
             .iter()
-            .map(|ids| ids.iter().map(|&id| place(id)).collect())
+            .map(|known| known.formulas.iter().map(|&id| place(id)).collect())
             .collect();
         let own_limits = limits
             .as_deref()
@@ -119,36 +131,63 @@ impl Circular {
     pub(crate) fn restore(
         &mut self,
         ids: impl Iterator<Item = FormulaId>,
-        spill_loops: Vec<Vec<FormulaId>>,
+        spill_loops: impl Iterator<Item = SpillLoop>,
         revision: u32,
     ) {
         self.formulas = FormulaBits::default();
         for id in ids {
             self.formulas.insert(id);
         }
-        self.spill_loops = spill_loops;
+        self.take_spill_loops();
+        for known in spill_loops {
+            self.add_spill_loop(known);
+        }
         self.revision = revision;
     }
 
-    pub(crate) fn spill_loops(&self) -> &[Vec<FormulaId>] {
+    pub(crate) fn spill_loops(&self) -> &[SpillLoop] {
         &self.spill_loops
     }
 
-    /// Adds a loop, unless it is part of a listed one.
-    pub(crate) fn add_spill_loop(&mut self, formulas: Vec<FormulaId>) {
-        let is_in = |listed: &Vec<FormulaId>| formulas.iter().all(|id| listed.contains(id));
-        if self.spill_loops.iter().any(is_in) {
-            return;
+    /// Adds a loop, unless it is part of a listed one. Listed ones that are part of
+    /// it go.
+    pub(crate) fn add_spill_loop(&mut self, added: SpillLoop) {
+        let formulas = &added.formulas;
+        if formulas.iter().any(|&id| self.in_spill_loops.contains(id)) {
+            let is_in = |inner: &[FormulaId], outer: &[FormulaId]| {
+                inner.iter().all(|id| outer.contains(id))
+            };
+            let mut listed = self.spill_loops.iter();
+            if listed.any(|known| is_in(formulas, &known.formulas)) {
+                return;
+            }
+            self.spill_loops
+                .retain(|known| !is_in(&known.formulas, formulas));
         }
 
-        self.spill_loops.push(formulas);
+        for &id in formulas {
+            self.in_spill_loops.insert(id);
+        }
+        self.spill_loops.push(added);
         self.count_change();
     }
 
-    pub(crate) fn take_spill_loops(&mut self) -> Vec<Vec<FormulaId>> {
+    /// Takes the loop that `id` is in off the list.
+    pub(crate) fn take_spill_loop_of(&mut self, id: FormulaId) -> Option<SpillLoop> {
+        if !self.in_spill_loops.contains(id) {
+            return None;
+        }
+        let mut listed = self.spill_loops.iter();
+        let at = listed.position(|known| known.formulas.contains(&id))?;
+        self.count_change();
+        Some(self.spill_loops.remove(at))
+    }
+
+    pub(crate) fn take_spill_loops(&mut self) -> Vec<SpillLoop> {
         if !self.spill_loops.is_empty() {
             self.count_change();
         }
+        self.in_spill_loops.clear_all();
         std::mem::take(&mut self.spill_loops)
     }
 
@@ -192,10 +231,11 @@ impl Circular {
             circular.formulas.insert(read_formula(input)?);
         }
         for _ in 0..input.count()? {
-            let formulas = (0..input.count()?).map(|_| read_formula(input));
-            circular
-                .spill_loops
-                .push(formulas.collect::<Result<_, _>>()?);
+            let members = (0..input.count()?).map(|_| read_formula(input));
+            circular.add_spill_loop(SpillLoop {
+                formulas: members.collect::<Result<_, _>>()?,
+                wanted: None,
+            });
         }
         circular.revision = input.u32()?;
 
@@ -224,8 +264,8 @@ impl Circular {
         };
         write_cells(out, &mut self.formulas.ids());
         out.usize(self.spill_loops.len());
-        for formulas in &self.spill_loops {
-            write_cells(out, &mut formulas.iter().copied());
+        for spill_loop in &self.spill_loops {
+            write_cells(out, &mut spill_loop.formulas.iter().copied());
         }
         out.u32(self.revision);
     }

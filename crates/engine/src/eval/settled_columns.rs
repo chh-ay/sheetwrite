@@ -355,11 +355,11 @@ impl CellStore {
         let index = data.cells.index(row, column);
         let (source_kind, source_payload) = data.cells.source_at(index);
         if source_kind == KIND_EMPTY {
-            return Some(
-                data.cells
-                    .calculated_cell_at(index)
-                    .unwrap_or((KIND_EMPTY, 0)),
-            );
+            let filled = data.cells.calculated_cell_at(index);
+            if filled.is_some() && Self::open_filler(data, (row, column), pass).is_some() {
+                return None;
+            }
+            return Some(filled.unwrap_or((KIND_EMPTY, 0)));
         }
         if source_kind != KIND_FORMULA {
             return Some((source_kind, source_payload));

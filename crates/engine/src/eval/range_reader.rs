@@ -246,7 +246,10 @@ impl CellStore {
             return self.eval_at(EvalAt::new(sheet, depth + 1), row, column, pass);
         }
 
-        let (kind, payload) = cells.calculated_cell_at(index).unwrap_or((KIND_EMPTY, 0));
+        let (kind, payload) = match cells.calculated_cell_at(index) {
+            Some(_) if self.waits_for_filler(sheet, (row, column), pass) => (KIND_EMPTY, 0),
+            filled => filled.unwrap_or((KIND_EMPTY, 0)),
+        };
         super::literal_cell_value(&self.strings, kind, payload)
     }
 }

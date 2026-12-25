@@ -11,8 +11,9 @@ use crate::eval::date::SharedTime;
 use crate::eval::RandomSource;
 use crate::formula_slots::{ChangedFormulas, FormulaId};
 use crate::graph::{DirtyRect, DirtyState};
+use crate::store::circular::SpillLoop;
 use crate::store::CellStore;
-use crate::types::AbsCellKey;
+use crate::types::{AbsCellKey, CellRange};
 
 /// Makes one edit out of several lists of changes: one revision, one undo, one
 /// report. Dropping it takes everything back, so an error between two steps leaves no
@@ -34,6 +35,9 @@ struct UndoOfStep {
     carried: Option<CarriedAlong>,
 }
 
+/// The cells of a loop, and the areas that its spills want.
+type LoopPlaces = (Vec<AbsCellKey>, Option<Vec<CellRange>>);
+
 /// What the changes back don't restore. Cells, spills and pivots note their old state
 /// themselves when it changes, so that an edit doesn't pay for all of them.
 struct BeforeSteps {
@@ -41,7 +45,7 @@ struct BeforeSteps {
     /// calculates them, so there are never more than it has to do.
     waiting: Vec<DirtyState>,
     circular: Vec<AbsCellKey>,
-    spill_loops: Vec<Vec<AbsCellKey>>,
+    spill_loops: Vec<LoopPlaces>,
     circular_revision: u32,
     time: SharedTime,
     random_state: u64,
@@ -275,7 +279,7 @@ impl BeforeSteps {
                 .circular
                 .spill_loops()
                 .iter()
-                .map(|ids| places(ids))
+                .map(|known| (places(&known.formulas), known.wanted.clone()))
                 .collect(),
             circular_revision: store.circular.revision(),
             time: store.time.clone(),
@@ -295,10 +299,13 @@ impl BeforeSteps {
         let id_at = |key: AbsCellKey| sheets[key.sheet].formulas.id(key.local());
         let ids = self.circular.into_iter().filter_map(id_at);
         let loops = self.spill_loops.into_iter();
-        let spill_loops = loops.map(|places| places.into_iter().filter_map(id_at).collect());
+        let spill_loops = loops.map(|(places, wanted)| SpillLoop {
+            formulas: places.into_iter().filter_map(id_at).collect(),
+            wanted,
+        });
         store
             .circular
-            .restore(ids, spill_loops.collect(), self.circular_revision);
+            .restore(ids, spill_loops, self.circular_revision);
 
         store.time = self.time;
         store.random = RandomSource::from_state(self.random_state);

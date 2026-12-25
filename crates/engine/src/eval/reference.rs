@@ -416,7 +416,12 @@ impl CellStore {
         }
         match ast {
             Ast::Func(Func::AnchorArray, arguments, _) => {
-                *ast = self.spill_reference(arguments, sheet)
+                *ast = self.spill_reference(arguments, sheet);
+                if let Ast::AbsRange(at, row, column, ..) = ast {
+                    // Its size alone is a read of the anchor.
+                    let at_anchor = EvalAt::new(at.handle, depth + 1);
+                    self.eval_at(at_anchor, *row as usize, *column as usize, pass);
+                }
             }
             Ast::Func(func, arguments, _) if is_runtime_reference(*func) => {
                 if let Some(node) = self.rewritten_runtime_call(*func, arguments, rewrite, pass) {

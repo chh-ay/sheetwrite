@@ -236,16 +236,17 @@ fn a_formula_that_waits_does_not_repeat_its_host_calls() {
 }
 
 /// E1 and F1 iterate while A1 waits for D1, and F1 reads A1 only after a few
-/// rounds.
+/// rounds. The values are Excel's, 16.0 build 20625, with the formulas typed one
+/// after the other: 100 rounds when F1 closes the loop and 100 more for C1.
 #[test]
 fn a_loop_that_grows_while_a_formula_waits_for_it_ends() {
-    for (first, expected) in [
-        (
-            "=INDIRECT(\"C1\")+INDIRECT(\"D1\")",
-            [100.0, 99.0, 99.0, 99.0],
-        ),
-        ("=INDIRECT(\"D1\")", [99.0, 99.0, 99.0, 99.0]),
-    ] {
+    const EXCEL: [f64; 4] = [
+        6.032_012_245_012_549e32,
+        8.840_343_616_618_79e32,
+        1.295_615_328_442_192_4e33,
+        1.898_816_552_943_447_4e33,
+    ];
+    for first in ["=INDIRECT(\"C1\")+INDIRECT(\"D1\")", "=INDIRECT(\"D1\")"] {
         let mut store = CellStore::new();
         let sheet = store.add_sheet(7, 1);
         assert!(store.set_iterative_calculation(true, 100, 0.001));
@@ -256,13 +257,75 @@ fn a_loop_that_grows_while_a_formula_waits_for_it_ends() {
             (4, "=INDIRECT(\"F1\")+1"),
             (5, "=IF(E1>5,INDIRECT(\"A1\"),0)+E1"),
         ];
-        for (column, formula) in formulas {
+        for (column, formula) in formulas.into_iter().chain([(2, "=INDIRECT(\"G1\")")]) {
             store.set_formula(sheet, 0, column, formula, 0);
+            store.commit_sources();
         }
-        store.set_formula(sheet, 0, 2, "=INDIRECT(\"G1\")", 0);
-        store.commit_sources();
         let shown = formulas.map(|(column, _)| number(&store, sheet, 0, column));
-        assert_eq!(shown, expected, "{first}");
+        let is_same = |(ours, excel): (&f64, &f64)| (ours / excel - 1.0).abs() < 1e-12;
+        assert!(shown.iter().zip(&EXCEL).all(is_same), "{first}: {shown:?}");
+    }
+}
+
+type TypedCell = (usize, usize, &'static str);
+
+fn enter(store: &mut CellStore, sheet: u32, typed: &[TypedCell]) {
+    for &(row, column, formula) in typed {
+        store.set_formula(sheet, row, column, formula, 0);
+    }
+    store.commit_sources();
+}
+
+/// Loops through spills whose size follows from the loop.
+#[test]
+fn loops_through_spills_end_and_show_the_same_however_they_are_typed() {
+    let sheets: [&[TypedCell]; 6] = [
+        &[(3, 0, "=OFFSET(B1,0,0,COUNT(A4:B5)+1,1)")],
+        &[
+            (4, 2, "=E7:F10*2"),
+            (8, 4, "=INDIRECT(\"F11:F12\")"),
+            (10, 5, "=C7:C7*2"),
+            (1, 7, "=B8:B8*2"),
+            (5, 4, "=INDIRECT(\"D5:E8\")"),
+            (7, 1, "=SEQUENCE(MOD(SUM(F11:F14),3)+1,1)"),
+        ],
+        &[
+            (2, 2, "=INDIRECT(\"B4:C6\")"),
+            (5, 1, "=OFFSET(D1,0,0,IF(ISERROR(B6),1,3),1)"),
+            (5, 2, "=SORT(D4:E5)"),
+        ],
+        &[
+            (2, 5, "=SEQUENCE(COUNT(D7:E8)+1,1,N(D5))"),
+            (3, 4, "=SORT(D2:E5)"),
+            (4, 3, "=SEQUENCE(MOD(SUM(A10:B11),3)+1,1)"),
+            (7, 0, "=INDIRECT(\"E2:F5\")"),
+        ],
+        &[
+            (3, 0, "=INDIRECT(\"F11:G12\")"),
+            (9, 6, "=SEQUENCE(3,1,N(H1))"),
+            (10, 5, "=MAX(A4:A4)"),
+        ],
+        &[
+            (8, 6, "=SEQUENCE(COUNT(C8:D9)+1)"),
+            (4, 7, "=OFFSET(F2,0,0,MOD(SUM(F10:G13),3)+1,1)"),
+            (6, 2, "=SEQUENCE(3,1,N(H5))"),
+            (5, 7, "=H1+1"),
+        ],
+    ];
+    for formulas in sheets {
+        let [at_once, one_by_one] = [true, false].map(|is_at_once| {
+            let mut store = CellStore::new();
+            let sheet = store.add_sheet(8, 14);
+            assert!(store.set_iterative_calculation(true, 60, 0.0001));
+            let count = if is_at_once { formulas.len() } else { 1 };
+            for typed in formulas.chunks(count) {
+                enter(&mut store, sheet, typed);
+            }
+            let cells = (0..14).flat_map(|row| (0..8).map(move |column| (row, column)));
+            let values = cells.map(|(row, column)| shown(&store, sheet, row, column));
+            values.collect::<Vec<_>>()
+        });
+        assert_eq!(at_once, one_by_one, "{formulas:?}");
     }
 }
 

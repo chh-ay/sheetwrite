@@ -46,7 +46,7 @@ mod bulk_load_tests;
 #[cfg(test)]
 mod calculated_column_tests;
 mod cell_reads;
-mod circular;
+pub(crate) mod circular;
 #[cfg(test)]
 mod dax_measure_tests;
 mod edit_state;

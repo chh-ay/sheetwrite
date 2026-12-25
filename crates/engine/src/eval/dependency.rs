@@ -1,9 +1,9 @@
-//! Formula dependency indexes, affected-set growth, and the order of a pass.
+//! Formula dependency indexes, affected-set growth, and the loops among formulas.
 
 use std::cell::RefCell;
 use std::cmp::Ordering;
 
-use crate::formula_slots::{FormulaBits, FormulaId, FormulaResults, FormulaStore, FormulaWork};
+use crate::formula_slots::{FormulaBits, FormulaId, FormulaStore, FormulaWork};
 use crate::sheet_handle::SheetHandle;
 use rustc_hash::FxHashSet;
 
@@ -17,7 +17,6 @@ mod circular;
 mod direct_reads;
 mod dirty_walk;
 mod node_states;
-mod order;
 mod spill_edges;
 
 pub(super) use circular::circular_components;
@@ -26,8 +25,6 @@ pub(super) use dirty_walk::collect_affected_formulas;
 pub(crate) use dirty_walk::direct_readers;
 pub(crate) use dirty_walk::visit_direct_readers;
 use node_states::NodeStates;
-pub(super) use order::order_formulas;
-pub(super) use order::OrderInputs;
 pub(super) use spill_edges::ChosenReads;
 pub(super) use spill_edges::Counts;
 pub(super) use spill_edges::SpillEdges;
@@ -1685,7 +1682,7 @@ mod tests {
     }
 
     #[test]
-    fn a_long_chain_is_ordered_or_circular_without_the_native_stack() {
+    fn a_long_chain_calculates_or_is_circular_without_the_native_stack() {
         const CHAIN_ROWS: usize = 16_384;
         // Far below what a native recursion over CHAIN_ROWS formulas needs.
         const NATIVE_STACK_BYTES: usize = 512 * 1024;
@@ -1718,47 +1715,23 @@ mod tests {
         }
     }
 
-    /// A chain of `ROWS` formulas, each reading the one below, which the walk
+    /// A chain of `ROWS` formulas, each reading the one below, which the pass
     /// has to follow to its end, and then closed into a cycle.
     fn check_long_chain<const ROWS: usize>(reads_range: bool) {
         let mut store = CellStore::new();
         let sheet = store.add_sheet(1, ROWS);
-        let mut affected = FormulaWork::default();
-        store.set_formula(sheet, ROWS - 1, 0, "=1", 0);
-        for row in 0..ROWS {
-            if row < ROWS - 1 {
-                store.set_formula(sheet, row, 0, &read_of_row(reads_range, row + 2), 0);
-            }
-            affected.select(
-                &store.sheets,
-                AbsCellKey::new(SheetHandle::from_raw(sheet), row as u32, 0),
-            );
+        store.set_formula(sheet, ROWS - 1, 0, "=7", 0);
+        for row in 0..ROWS - 1 {
+            store.set_formula(sheet, row, 0, &read_of_row(reads_range, row + 2), 0);
         }
-
-        let ordered = order_of(&store, &affected);
-        assert!(ordered.circular.is_empty());
-        let rows: Vec<u32> = ordered
-            .order
-            .iter()
-            .filter_map(|&id| Some(store.formula_slots.location(id)?.row))
-            .collect();
-        assert!(rows.iter().copied().eq((0..ROWS as u32).rev()));
+        store.commit_sources();
+        assert_eq!(store.get_cell(sheet, 0, 0).num(), 7.0);
+        assert!(store.circular_references().is_empty());
 
         store.set_formula(sheet, ROWS - 1, 0, "=A1", 0);
-        assert_eq!(order_of(&store, &affected).circular.len(), ROWS);
-    }
-
-    fn order_of(store: &CellStore, affected: &FormulaWork) -> FormulaResults {
-        let index = build_dep_index(&store.sheets, &store.formula_slots);
-        let mut results = FormulaResults::default();
-        let inputs = OrderInputs {
-            sheets: &store.sheets,
-            slots: &store.formula_slots,
-            affected,
-            index: &index,
-            circular: &FormulaBits::default(),
-        };
-        order_formulas(inputs, &mut results);
-        results
+        store.commit_sources();
+        assert_eq!(store.get_cell(sheet, 0, 0).num(), 0.0);
+        // One loop, which starts with the number of its cells.
+        assert_eq!(store.circular_references().first(), Some(&(ROWS as u32)));
     }
 }

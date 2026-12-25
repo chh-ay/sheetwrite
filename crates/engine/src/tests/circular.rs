@@ -157,6 +157,47 @@ fn a_spill_over_its_own_cell_is_a_loop_before_it_is_blocked() {
     }
 }
 
+/// E12 counts itself. D23 reads that loop through C12 and F12, although C13 alone
+/// already matches.
+#[test]
+fn a_range_with_a_reader_of_a_loop_shows_0_also_beside_a_match() {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(24, 24);
+    for (name, formula) in [
+        ("A3", "=TRUE"),
+        ("B3", "=A3"),
+        ("C12", "=COUNTIF(INDIRECT(\"F1:F24\"),A12)"),
+        ("E12", "=COUNTIFS(E2:E21,D12,D2:D21,\"<>\")"),
+        ("F12", "=XLOOKUP(B1:B12,E1:E24,B1:B24,\"none\")"),
+        ("C13", "=MATCH(A3,OFFSET(B1,0,0,24,1),0)"),
+        ("D23", "=XMATCH(3,C1:C24)"),
+    ] {
+        let (row, column) = cell(name);
+        store.set_formula(sheet, row, column, formula, 0);
+    }
+    store.commit_sources();
+    assert_eq!(shown(&store, sheet, &["C13", "D23"]), "C13=3 D23=0");
+}
+
+/// INDEX reads only the cell that it picks, so another cell of its range may read
+/// the formula.
+#[test]
+fn index_reads_only_the_cell_that_it_picks() {
+    for formula in ["=INDEX(A1:A3,1)", "=INDEX(A1:A3,MATCH(1,C1:C3,0))"] {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(5, 5);
+        store.set_number(sheet, 0, 0, 10.0, 0);
+        store.set_formula(sheet, 1, 0, "=B1+1", 0);
+        store.set_number(sheet, 2, 0, 30.0, 0);
+        store.set_number(sheet, 0, 2, 1.0, 0);
+        store.set_formula(sheet, 0, 1, formula, 0);
+        store.commit_sources();
+        let values = shown(&store, sheet, &["B1", "A2"]);
+        assert_eq!(values, "B1=10 A2=11", "{formula}");
+        assert!(store.circular_references().is_empty(), "{formula}");
+    }
+}
+
 /// SUMIFS and SUMIF add the matching rows only, so a row that doesn't match may
 /// read the result. Excel stored such results in a real workbook, where INDIRECT
 /// gives the summed column.
@@ -179,7 +220,6 @@ fn conditional_sums_read_only_the_rows_that_match() {
         store.set_number(sheet, 2, 1, 30.0, 0);
         store.set_formula(sheet, 0, 2, formula, 0);
         store.commit_sources();
-
         let values = shown(&store, sheet, &["C1", "B2"]);
         assert_eq!(values, "C1=10 B2=11", "{formula}");
         assert!(store.circular_references().is_empty(), "{formula}");

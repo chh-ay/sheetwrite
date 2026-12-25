@@ -10,8 +10,10 @@ use super::custom::CustomArgument;
 use super::recompute::{PendingAnchor, SpillResult};
 use super::{iteration, EvalPass};
 use crate::formula_slots::{FormulaId, FormulaResults, FormulaWork};
+use crate::sheet::SheetData;
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::types::{AbsCellKey, EvalResult, Value};
+use crate::types::{AbsCellKey, CellRange, EvalResult, Value};
 
 const PLACEHOLDER: EvalResult = Value::Number(0.0);
 
@@ -41,13 +43,25 @@ struct HostCall {
 #[derive(Default)]
 pub(crate) struct UnfinishedFormulas {
     stack: Vec<Unfinished>,
-    /// Entries below belong to an outer [`CellStore::finish_missing`].
+    /// The lowest entry that the running level may drop. Those below belong to
+    /// outer levels, and to the formula that [`CellStore::finish_missing`] runs for.
     floor: usize,
     missing: FormulaWork,
+    /// The unfinished spill that filled a cell which the running formula read.
+    missing_filler: Option<FormulaId>,
+    /// The cells that spills changed too late for an earlier run of the running
+    /// formula, and those of these spills that this run read.
+    watched: Vec<(CellRange, FormulaId)>,
+    read_spills: Vec<FormulaId>,
     /// The guess on the stack without which the running formula would not read
     /// a formula that waits for it. It stays set until [`CellStore::advance_top`]
     /// of the level that holds the guess has dropped it.
     refuted_guess: Option<usize>,
+    /// Where the loop starts on the stack that the running formula closes through
+    /// the cells of a spill.
+    spill_loop: Option<usize>,
+    /// Whether the running formula read one that shows a loop, so it shows it too.
+    pub(super) met_loop: bool,
     /// What the running formula asked the host, in this run and the ones
     /// before it, and how many of these calls this run has made.
     host_calls: Vec<HostCall>,
@@ -58,7 +72,33 @@ impl UnfinishedFormulas {
     /// Whether the running formula has read nothing without a result.
     #[inline]
     pub(super) const fn is_run_complete(&self) -> bool {
-        self.missing.is_empty() && self.refuted_guess.is_none()
+        self.missing.is_empty()
+            && self.missing_filler.is_none()
+            && self.refuted_guess.is_none()
+            && self.spill_loop.is_none()
+    }
+
+    #[inline]
+    pub(super) const fn is_watched(&self) -> bool {
+        !self.watched.is_empty()
+    }
+
+    pub(super) fn start_watching(&mut self, areas: Vec<(CellRange, FormulaId)>) {
+        self.watched = areas;
+        self.read_spills.clear();
+    }
+
+    /// The spills whose changed cells the watched run read.
+    pub(super) fn end_watching(&mut self) -> Vec<FormulaId> {
+        self.watched.clear();
+        std::mem::take(&mut self.read_spills)
+    }
+
+    /// Records a read of `cell` in a watched run.
+    #[inline(never)]
+    pub(super) fn note_watched_read(&mut self, cell: AbsCellKey) {
+        let read = self.watched.iter().filter(|(area, _)| area.contains(cell));
+        self.read_spills.extend(read.map(|&(_, spill)| spill));
     }
 
     #[inline]
@@ -83,6 +123,16 @@ impl UnfinishedFormulas {
         lowest
     }
 
+    fn push(&mut self, id: FormulaId, is_guess: bool) {
+        self.stack.push(Unfinished {
+            id,
+            is_started: false,
+            is_guess,
+            pulled_before: 0,
+            host_calls: Vec::new(),
+        });
+    }
+
     /// The formulas without a result that the last run read.
     pub(super) fn take_missing(&mut self) -> FormulaWork {
         std::mem::take(&mut self.missing)
@@ -92,16 +142,13 @@ impl UnfinishedFormulas {
         let count = self.missing.len();
         for position in (0..count).rev() {
             if let Some(id) = self.missing.id_at(position) {
-                self.stack.push(Unfinished {
-                    id,
-                    is_started: false,
-                    is_guess: position > 0,
-                    pulled_before: 0,
-                    host_calls: Vec::new(),
-                });
+                self.push(id, position > 0);
             }
         }
         self.missing.clear();
+        if let Some(spill) = self.missing_filler.take() {
+            self.push(spill, false);
+        }
     }
 
     /// Runs `call`, unless an earlier run of the formula made the same call at
@@ -131,6 +178,82 @@ impl UnfinishedFormulas {
             result: result.clone(),
         });
         result
+    }
+}
+
+impl CellStore {
+    /// The unfinished spill that filled the cell.
+    #[inline]
+    pub(super) fn open_filler(
+        data: &SheetData,
+        (row, column): (usize, usize),
+        pass: &EvalPass<'_>,
+    ) -> Option<FormulaId> {
+        pass.results.spill_pass.as_ref()?;
+        let owner = data.spill.owner((row as u32, column as u32))?;
+        let filler = data.formulas.id(owner)?;
+        let is_open = pass.affected.contains(filler) && !pass.results.has(filler);
+        is_open.then_some(filler)
+    }
+
+    /// Whether an unfinished spill filled the cell, so the running formula has to
+    /// wait for it.
+    #[inline]
+    pub(super) fn waits_for_filler(
+        &self,
+        sheet: SheetHandle,
+        cell: (usize, usize),
+        pass: &mut EvalPass<'_>,
+    ) -> bool {
+        pass.results.spill_pass.is_some() && self.wait_for_filler(sheet, cell, pass)
+    }
+
+    #[inline(never)]
+    fn wait_for_filler(
+        &self,
+        sheet: SheetHandle,
+        (row, column): (usize, usize),
+        pass: &mut EvalPass<'_>,
+    ) -> bool {
+        let cell = AbsCellKey::from_local(sheet, (row as u32, column as u32));
+        let filler = Self::open_filler(&self.sheets[sheet], (row, column), pass);
+        let results = &mut *pass.results;
+        let mut watched = results.unfinished.watched.iter();
+        let late = watched.find(|&&(area, spill)| {
+            area.contains(cell) && pass.affected.contains(spill) && !results.has(spill)
+        });
+        let open = filler.or_else(|| late.map(|&(_, spill)| spill));
+        let unfinished = &mut results.unfinished;
+        if unfinished.is_watched() {
+            unfinished.note_watched_read(cell);
+        }
+        let Some(spill) = open else {
+            return false;
+        };
+        // A spill gives up its old cells itself when it reads them.
+        if unfinished
+            .stack
+            .last()
+            .is_none_or(|entry| entry.id == spill)
+        {
+            return false;
+        }
+        if !unfinished.is_run_complete() {
+            return true;
+        }
+        if self.is_swept(spill, results) {
+            // It still fills the cells of its last sweep.
+            if let Some(anchor) = self.formula_slots.location(spill) {
+                iteration::record_iteration_read(anchor);
+            }
+            return false;
+        }
+        if !results.visiting.contains(spill) {
+            results.unfinished.missing_filler = Some(spill);
+        } else if !self.meets_waiting(spill, results) {
+            results.unfinished.met_loop = true;
+        }
+        true
     }
 }
 
@@ -171,12 +294,79 @@ impl CellStore {
             return PLACEHOLDER;
         }
 
-        results.unfinished.refuted_guess = results.unfinished.guess_after(id);
-        if results.unfinished.refuted_guess.is_some() {
+        if self.meets_waiting(id, results) {
             return PLACEHOLDER;
         }
+        if self.is_swept(id, results) {
+            iteration::record_iteration_read(cell);
+            return self.starting_value(cell);
+        }
 
+        results.unfinished.met_loop = true;
         self.back_edge_value(cell)
+    }
+
+    /// Records why the running formula can't get the result of `id`, which waits for
+    /// it: a guess was wrong, or they are a loop through a spill. `false` for a loop
+    /// of written references.
+    fn meets_waiting(&self, id: FormulaId, results: &mut FormulaResults) -> bool {
+        results.unfinished.refuted_guess = results.unfinished.guess_after(id);
+        if results.unfinished.refuted_guess.is_none() {
+            results.unfinished.spill_loop = self.spill_loop_from(id, results);
+        }
+        !results.unfinished.is_run_complete()
+    }
+
+    /// Whether the running formula `id` is a member of a loop that is being swept.
+    /// Its readers get the value of its last sweep. Taken for a new loop, it would
+    /// start the sweeps again within each one.
+    fn is_swept(&self, id: FormulaId, results: &FormulaResults) -> bool {
+        self.circular.is_iterating()
+            && results.visiting.contains(id)
+            && results
+                .spill_pass
+                .as_deref()
+                .is_some_and(|spill_pass| spill_pass.looping.contains(id))
+    }
+
+    /// Where the loop starts on the stack that the running formula closes by
+    /// reading `id`, when a formula of it reads another only through the cells of a
+    /// spill. Otherwise the whole loop shows 0.
+    #[inline(never)]
+    fn spill_loop_from(&self, id: FormulaId, results: &FormulaResults) -> Option<usize> {
+        results.spill_pass.as_deref()?;
+        if self.is_swept(id, results) {
+            return None;
+        }
+        let unfinished = &results.unfinished;
+        let is_start = |entry: &Unfinished| entry.is_started && entry.id == id;
+        let start = unfinished.stack.iter().rposition(is_start)?;
+        if start < unfinished.floor {
+            return None;
+        }
+        let chain: Vec<&Unfinished> = unfinished.stack[start..]
+            .iter()
+            .filter(|entry| entry.is_started)
+            .collect();
+        let writes = |reader: FormulaId, read: FormulaId| {
+            let entry = self.formula_slots.get(reader);
+            let cell = self.formula_slots.location(read);
+            entry.zip(cell).is_some_and(|(formula, at)| {
+                formula.reads.cells.contains(&at)
+                    || formula.reads.ranges.iter().any(|range| range.contains(at))
+            })
+        };
+        let is_spill = |formula: FormulaId| self.pending_anchor(formula, results).is_some();
+        // While a loop iterates, its arrays can change their size in each sweep, and
+        // a single value can become one.
+        let needs_spill = if self.circular.is_iterating() {
+            chain.iter().any(|entry| is_spill(entry.id))
+        } else {
+            let read = chain[1..].iter().map(|entry| entry.id).chain([id]);
+            let mut links = chain.iter().zip(read);
+            links.any(|(entry, read)| is_spill(read) && !writes(entry.id, read))
+        };
+        needs_spill.then_some(start)
     }
 
     /// Puts the reader of `cell`, which has a result, into the loop that `cell`
@@ -202,13 +392,14 @@ impl CellStore {
     pub(super) fn run_formula(
         &mut self,
         id: FormulaId,
-        affected: &FormulaWork,
+        affected: &mut FormulaWork,
         results: &mut FormulaResults,
     ) -> EvalResult {
         results.unfinished.forget_host_calls();
         loop {
             let result = self.eval_formula_body(id, &mut EvalPass { affected, results });
-            if results.unfinished.missing.is_empty() {
+            if results.unfinished.missing.is_empty() && results.unfinished.missing_filler.is_none()
+            {
                 return result;
             }
 
@@ -226,12 +417,13 @@ impl CellStore {
     pub(super) fn finish_missing(
         &mut self,
         reader: FormulaId,
-        affected: &FormulaWork,
+        affected: &mut FormulaWork,
         results: &mut FormulaResults,
     ) {
         let pulled_before = results.pulled_count();
         let unfinished = &mut results.unfinished;
-        let enclosing_floor = std::mem::replace(&mut unfinished.floor, unfinished.stack.len());
+        let first_waiting = unfinished.stack.len() + 1;
+        let enclosing_floor = std::mem::replace(&mut unfinished.floor, first_waiting);
         unfinished.stack.push(Unfinished {
             id: reader,
             is_started: true,
@@ -240,7 +432,6 @@ impl CellStore {
             host_calls: std::mem::take(&mut unfinished.host_calls),
         });
         unfinished.queue_missing();
-        let first_waiting = results.unfinished.floor + 1;
         self.run_waiting(first_waiting, pulled_before, affected, results);
 
         let unfinished = &mut results.unfinished;
@@ -258,13 +449,16 @@ impl CellStore {
     pub(super) fn run_spill(
         &mut self,
         id: FormulaId,
-        affected: &FormulaWork,
+        affected: &mut FormulaWork,
         results: &mut FormulaResults,
     ) {
         let pulled_before = results.pulled_count();
-        results.unfinished.missing.insert(id);
-        results.unfinished.queue_missing();
-        self.run_waiting(0, pulled_before, affected, results);
+        let unfinished = &mut results.unfinished;
+        let first_waiting = unfinished.stack.len();
+        let enclosing_floor = std::mem::replace(&mut unfinished.floor, first_waiting);
+        unfinished.push(id, false);
+        self.run_waiting(first_waiting, pulled_before, affected, results);
+        results.unfinished.floor = enclosing_floor;
         results.unfinished.forget_host_calls();
         self.flush_pulled(results);
     }
@@ -274,7 +468,7 @@ impl CellStore {
         &mut self,
         first_waiting: usize,
         pulled_before: usize,
-        affected: &FormulaWork,
+        affected: &mut FormulaWork,
         results: &mut FormulaResults,
     ) {
         while results.unfinished.stack.len() > first_waiting {
@@ -286,8 +480,14 @@ impl CellStore {
     }
 
     /// Runs the top formula once, and finishes it unless it lacks a value.
-    fn advance_top(&mut self, affected: &FormulaWork, results: &mut FormulaResults) {
+    fn advance_top(&mut self, affected: &mut FormulaWork, results: &mut FormulaResults) {
         let pulled_count = results.pulled_count();
+        let waiting = results.unfinished.stack.last();
+        if waiting.is_some_and(|top| top.is_started && results.is_settled(top.id)) {
+            // It waited for a loop that it turned out to be in, and ended with it.
+            self.drop_from(results.unfinished.stack.len() - 1, pulled_count, results);
+            return;
+        }
         let Some(top) = results.unfinished.stack.last_mut() else {
             return;
         };
@@ -303,12 +503,18 @@ impl CellStore {
                 return;
             }
             self.start_formula(id, results);
+            if self.let_spills_go_first(id, results) {
+                self.settle_stack(affected, results);
+                return;
+            }
         }
 
+        let marked = self.watch(id, results);
         let run = match self.pending_anchor(id, results) {
             Some(anchor) => Run::Spill(anchor, self.run_anchor(anchor, affected, results)),
             None => Run::Value(self.eval_formula_body(id, &mut EvalPass { affected, results })),
         };
+        self.end_watch(id, marked, results);
         let unfinished = &mut results.unfinished;
         if let Some(top) = unfinished.stack.last_mut() {
             top.host_calls = std::mem::take(&mut unfinished.host_calls);
@@ -316,16 +522,54 @@ impl CellStore {
         if unfinished.is_run_complete() {
             unfinished.stack.pop();
             match run {
-                Run::Spill(anchor, array) => self.finish_spill(anchor, array, affected, results),
+                Run::Spill(anchor, array) => {
+                    self.finish_spill(anchor, array, affected, results);
+                    self.send_readers_back(Some(id), affected, results);
+                }
                 Run::Value(value) => self.finish_formula(id, value, affected, results),
             }
+        }
+        self.settle_stack(affected, results);
+    }
+
+    /// Puts the spills on the stack that `id` waits for or lets go first. Whether
+    /// there are any, or one waits for `id`.
+    fn let_spills_go_first(&self, id: FormulaId, results: &mut FormulaResults) -> bool {
+        let before = self.spills_before(id, results);
+        let mut known = before.known.iter();
+        if let Some(&spill) = known.find(|&&spill| results.visiting.contains(spill)) {
+            return self.meets_waiting(spill, results);
+        }
+        let unfinished = &mut results.unfinished;
+        for &spill in before.possible.iter().rev() {
+            unfinished.push(spill, true);
+        }
+        for &spill in before.known.iter().rev() {
+            unfinished.push(spill, false);
+        }
+        !before.known.is_empty() || !before.possible.is_empty()
+    }
+
+    /// Ends the loop or drops the guess that the last run found, or puts what it
+    /// lacks on the stack.
+    fn settle_stack(&mut self, affected: &mut FormulaWork, results: &mut FormulaResults) {
+        if let Some(start) = results.unfinished.spill_loop.take() {
+            let on_loop = results.unfinished.stack[start..].iter();
+            let chain: Vec<FormulaId> = on_loop
+                .filter(|entry| entry.is_started)
+                .map(|entry| entry.id)
+                .collect();
+            let pulled_before = results.unfinished.stack[start].pulled_before;
+            self.drop_from(start, pulled_before, results);
+            // Its sweeps can refute a guess further down.
+            self.break_loop(&chain, affected, results);
         }
 
         let unfinished = &mut results.unfinished;
         match unfinished.refuted_guess {
             // The formula below runs without the guess, and asks again if it
             // does read it.
-            Some(guess) if guess > unfinished.floor => {
+            Some(guess) if guess >= unfinished.floor => {
                 unfinished.refuted_guess = None;
                 let pulled_before = unfinished.stack[guess].pulled_before;
                 self.drop_from(guess, pulled_before, results);
@@ -367,7 +611,7 @@ impl CellStore {
         &mut self,
         id: FormulaId,
         result: EvalResult,
-        affected: &FormulaWork,
+        affected: &mut FormulaWork,
         results: &mut FormulaResults,
     ) {
         results.visiting.remove(id);
@@ -376,13 +620,18 @@ impl CellStore {
             return;
         }
 
-        // A loop found here can still change it.
-        results.pull(id, result);
-        let settled = self
-            .formula_slots
-            .location(id)
-            .and_then(|cell| self.finish_runtime_formula(cell, affected, results));
-        if let Some(value) = settled {
+        let Some(cell) = self.formula_slots.location(id) else {
+            return;
+        };
+        let is_in_loop = iteration::is_in_open_loop(cell);
+        if is_in_loop {
+            // The loop can still change it.
+            results.pull(id, result.clone());
+        }
+        let settled = self.finish_runtime_formula(cell, affected, results);
+        if !is_in_loop {
+            self.settle_result(id, result, results);
+        } else if let Some(value) = settled {
             results.pull(id, value);
         }
     }

@@ -1,8 +1,7 @@
 //! Recalculation: the entry points the store calls on an edit or a clock
 //! tick, and one pass over the formulas that dirty cells affect: select the
-//! affected formulas, evaluate them without dynamic arrays in one pass, or
-//! run the spills first, in waves, and then evaluate the rest, writing each
-//! result back to its cell.
+//! affected formulas, run the spills and what they need first, and then
+//! evaluate the rest, writing each result back to its cell.
 //!
 //! The steps of the pass are split for reading, not for the compiled engine:
 //! the ones `recompute_formulas` calls are `#[inline(always)]`, so the pass
@@ -14,13 +13,13 @@ use crate::convert::usize_from_u32;
 mod run_spill;
 mod spill_holders;
 mod spill_loops;
-mod wave_state;
-mod waves;
+mod spill_order;
+mod spill_pass;
 
 pub(super) use run_spill::SpillResult;
-pub(crate) use wave_state::Waves;
-pub(super) use waves::spill_cells;
-pub(super) use waves::PendingAnchor;
+pub(super) use spill_order::spill_cells;
+pub(super) use spill_order::PendingAnchor;
+pub(crate) use spill_pass::SpillPass;
 
 /// What the cell of a circular formula holds during a pass, and after it.
 const CIRCULAR_MARK: (u8, u64) = (KIND_ERROR, FormulaError::CIRCULAR_PAYLOAD);
@@ -40,8 +39,7 @@ impl CellStore {
             return;
         }
 
-        let with_loops = self.seed_spill_loops(edited);
-        let seeds = with_loops.as_deref().unwrap_or(edited);
+        let seeds = edited;
 
         let _iteration_pass = IterationPassGuard::begin(self.circular.is_iterating());
 
@@ -63,6 +61,7 @@ impl CellStore {
             memo.take_work(),
         );
         self.select_spills_over_dirty_cells(seeds, &mut affected);
+        self.select_known_loops(seeds, &mut affected);
 
         if affected.is_empty() {
             self.finish_recompute(seeds.iter().copied(), None);
@@ -70,8 +69,6 @@ impl CellStore {
             self.formula_results = Some(memo);
             return;
         }
-
-        self.order_affected(&affected, &mut memo);
 
         // A formula that was an array can still have to give up its spill, as
         // when the name it reads now stands for one cell.
@@ -84,7 +81,7 @@ impl CellStore {
             if self.independent_pass() {
                 self.evaluate_independent_pass(&affected, &mut memo);
             } else {
-                self.evaluate_selected(&affected, &mut memo);
+                self.evaluate_selected(&mut affected, &mut memo);
             }
 
             self.finish_recompute(seeds.iter().copied(), Some(&affected));
@@ -94,53 +91,19 @@ impl CellStore {
             return;
         }
 
-        if !self.circular.is_iterating() {
-            self.flush_circular(&mut memo);
+        memo.spill_pass().seeded_sheets.extend(seeds);
+        // Without a new reference, a loop can only close through a changed cell.
+        let has_new_reads = self.has_edited_formula(seeds) || self.formula_slots.has_volatile();
+        if has_new_reads {
+            self.select_readers(0, affected.len(), &mut affected);
         }
-        let waves = memo.waves();
-        waves.seeded_sheets.extend(seeds);
-        waves.has_new_formulas = self.has_edited_formula(seeds);
-        let has_index = self.settle_spills(&mut affected, &mut memo);
-        let settled = memo.waves.take().unwrap_or_default();
-        if !has_index {
-            // The dependency index went away during the settle.
-            if !self.circular.formulas().is_empty() {
-                self.show_circular_as_0();
-            }
-            memo.finish(affected);
-            self.formula_results = Some(memo);
-            return;
-        }
-
-        self.order_affected(&affected, &mut memo);
-        self.evaluate_selected(&affected, &mut memo);
+        self.run_spills(&mut affected, &mut memo);
+        let settled = memo.spill_pass.take().unwrap_or_default();
+        self.evaluate_selected(&mut affected, &mut memo);
 
         self.finish_recompute(settled.seeded_sheets.iter().copied(), Some(&affected));
         memo.finish(affected);
         self.formula_results = Some(memo);
-    }
-
-    /// Marks the formulas of the known loops through spills to run again, and
-    /// returns `seeds` with their sheets.
-    #[inline(always)]
-    fn seed_spill_loops(&mut self, seeds: &[SheetHandle]) -> Option<Vec<SheetHandle>> {
-        if self.circular.spill_loops().is_empty() {
-            return None;
-        }
-
-        let mut sheets = seeds.to_vec();
-        for id in self.circular.take_spill_loops().into_iter().flatten() {
-            let Some(key) = self.formula_slots.location(id) else {
-                continue;
-            };
-            self.sheets[key.sheet]
-                .formulas
-                .mark_cells_dirty([key.local()]);
-            if !sheets.contains(&key.sheet) {
-                sheets.push(key.sheet);
-            }
-        }
-        Some(sheets)
     }
 
     /// Selects the anchors whose spilled range holds a dirty cell of the
@@ -170,21 +133,6 @@ impl CellStore {
                     affected.select(&self.sheets, AbsCellKey::from_local(sheet, anchor));
                 });
             }
-        }
-    }
-
-    /// Orders `affected` for the evaluation.
-    #[inline(always)]
-    fn order_affected(&self, affected: &FormulaWork, memo: &mut FormulaResults) {
-        if let Some(index) = self.graph.index() {
-            let inputs = OrderInputs {
-                sheets: &self.sheets,
-                slots: &self.formula_slots,
-                affected,
-                index,
-                circular: self.circular.formulas(),
-            };
-            order_formulas(inputs, memo);
         }
     }
 }
@@ -409,66 +357,28 @@ impl CellStore {
         }
     }
 
-    /// Writes the results of the circular formulas.
-    fn flush_circular(&mut self, results: &mut FormulaResults) {
-        if !results.circular.is_empty() {
-            self.write_circular_results(results);
-        }
-    }
-
-    #[inline(never)]
-    fn write_circular_results(&mut self, results: &mut FormulaResults) {
-        let mut circular = std::mem::take(&mut results.circular);
-        for &id in &circular {
-            self.settle_result(id, Value::Error(FormulaError::Circular), results);
-        }
-        // Hand the emptied buffer back, so the next pass reuses its capacity.
-        circular.clear();
-        results.circular = circular;
-    }
-
-    /// Evaluates every selected formula once, each after the formulas it
-    /// reads, and writes its result before the next one runs.
-    fn evaluate_selected(&mut self, affected: &FormulaWork, results: &mut FormulaResults) {
-        match self.circular.limits() {
-            Some(limits) if !results.circular.is_empty() => {
-                let circular = std::mem::take(&mut results.circular);
-                self.settle_written_loops(&circular, limits, affected, results);
-            }
-            _ => self.flush_circular(results),
-        }
+    /// Evaluates every selected formula, each after the formulas it reads, and
+    /// writes its result before the next one runs.
+    fn evaluate_selected(&mut self, affected: &mut FormulaWork, results: &mut FormulaResults) {
         results.set_final_inputs(!self.circular.is_iterating());
 
-        if results.ordered {
-            // Without the circular formulas, whose results are written.
-            let order = std::mem::take(&mut results.order);
-            for &id in &order {
-                self.evaluate_one(id, affected, results);
-            }
-            results.order = order;
-        } else {
-            for id in affected.ids() {
+        // Each RAND draws the next number, and `affected` holds them as they were
+        // found, which depends on earlier edits.
+        if self.formula_slots.has_volatile() {
+            let mut volatile = FormulaWork::default();
+            volatile.extend(affected.ids().filter(|&id| {
+                let formula = self.formula_slots.get(id);
+                formula.is_some_and(|entry| entry.volatile())
+            }));
+            for id in self.in_rows(&volatile) {
                 self.evaluate_one(id, affected, results);
             }
         }
-    }
 
-    /// Runs the formulas in `cells`, each as a spill if it is one of the wave.
-    pub(super) fn run_formulas(
-        &mut self,
-        cells: &[AbsCellKey],
-        affected: &FormulaWork,
-        results: &mut FormulaResults,
-    ) {
-        for &cell in cells {
-            let Some(id) = self.formula_id(cell) else {
-                continue;
-            };
-            if self.pending_anchor(id, results).is_some() {
-                self.run_spill(id, affected, results);
-            } else {
-                self.evaluate_one(id, affected, results);
-            }
+        let mut place = 0;
+        while let Some(id) = affected.id_at(place) {
+            place += 1;
+            self.evaluate_one(id, affected, results);
         }
     }
 
@@ -477,7 +387,7 @@ impl CellStore {
     pub(super) fn evaluate_one(
         &mut self,
         id: FormulaId,
-        affected: &FormulaWork,
+        affected: &mut FormulaWork,
         results: &mut FormulaResults,
     ) {
         // Between top-level formulas only iteration's circular formulas wait in
@@ -508,12 +418,12 @@ impl CellStore {
         let keeps_value =
             (circular || !self.circular.formulas().is_empty()) && self.note_circular(id, circular);
         // A value from this pass isn't one that was there to keep.
-        let has_run = |waves: &Waves| !waves.ran_by(id, 0);
-        if !keeps_value || results.waves.as_deref().is_some_and(has_run) {
+        let has_run = |spill_pass: &SpillPass| spill_pass.has_run(id);
+        if !keeps_value || results.spill_pass.as_deref().is_some_and(has_run) {
             self.store_formula_result(id, result);
         }
         results.settle(id);
-        if let Some(record) = results.waves.as_deref_mut() {
+        if let Some(record) = results.spill_pass.as_deref_mut() {
             record.note_run(id);
         }
     }
