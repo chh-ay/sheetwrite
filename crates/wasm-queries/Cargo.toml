@@ -7,8 +7,8 @@ description = "The JavaScript exports of the query steps."
 publish = false
 
 [lib]
-# Cargo skips LTO without a warning when `rlib` stands beside it. With it, a filter, a join and a
-# group take about a third less time, and the module is about 3% larger.
+# Cargo skips LTO without a warning when `rlib` stands beside it. With it, joins and groups take
+# about a quarter less time, and the module is about 3% larger.
 crate-type = ["cdylib"]
 
 [dependencies]

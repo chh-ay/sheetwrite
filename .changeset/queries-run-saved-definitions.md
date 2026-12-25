@@ -3,7 +3,7 @@
 "@sheetwrite/wasm": patch
 ---
 
-Queries run about a third faster: filters, joins and groups over 10,000 and 100,000 rows take 28 to 39% less time.
+Queries run faster: over 10,000 and 100,000 rows, joins and groups take about a quarter less time, and filters 13% less. The WebAssembly file of `@sheetwrite/queries` is 12 KB larger, compressed.
 
 `@sheetwrite/queries` now takes the same queries that a workbook can save, also when you run them without a workbook. What was allowed only there is refused:
 
