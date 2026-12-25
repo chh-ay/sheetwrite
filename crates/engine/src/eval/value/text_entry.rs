@@ -361,6 +361,11 @@ fn read_any(text: &str, conventions: &Conventions) -> Option<Entry> {
         if let Some(entry) = dressed_number(&number) {
             return Some(entry);
         }
+
+        // Without the sign it is a date, and a date has none.
+        if number.ends_with('%') && number.starts_with(|first: char| first.is_ascii_digit()) {
+            return dressed_number(&format!("0 {number}"));
+        }
     }
 
     if folded.len() != text.len() && text.is_ascii() {

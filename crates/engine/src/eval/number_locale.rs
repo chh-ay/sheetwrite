@@ -8,7 +8,7 @@ use std::borrow::Cow;
 
 use rustc_hash::FxHashMap;
 
-use super::number_format::{cell_number_text, general_in_places, significant};
+use super::number_format::{cell_number_text, general_in_places, is_percent_code, significant};
 use super::text_entry::{Conventions, DateOrder};
 
 const MONTHS: usize = 12;
@@ -250,7 +250,7 @@ impl NumberLocale {
         let shown_code = match date_kind(code) {
             // Keep in step with `formula_bar_shows`.
             None => {
-                return code.ends_with('%').then(|| {
+                return is_percent_code(code).then(|| {
                     let percent = significant(number * 100.0).to_string();
                     format!("{}%", localized(percent, &self.decimal))
                 });
@@ -442,7 +442,7 @@ impl NumberLocales {
 }
 
 pub(crate) fn formula_bar_shows(code: &str) -> bool {
-    date_kind(code).is_some() || code.ends_with('%')
+    date_kind(code).is_some() || is_percent_code(code)
 }
 
 fn localized(text: String, decimal: &str) -> String {

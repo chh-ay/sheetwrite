@@ -1,6 +1,6 @@
 import { cellErrorCode } from "./cell-error.js";
 import { CellTexts } from "./cell-texts.js";
-import { numberFormatDateKind } from "./number-format-kind.js";
+import { isPercentCode, numberFormatDateKind } from "./number-format-kind.js";
 import { numberLocale } from "./number-locales.js";
 import {
   ENTRY_BOOLEAN,
@@ -127,7 +127,7 @@ export function formulaBarText(
   const kind = date_kind_of(numberFormat);
   const shown = numberLocale(locale);
   if (kind === null) {
-    if (!numberFormat?.endsWith("%")) return null;
+    if (!isPercentCode(numberFormat)) return null;
     const percent = percent_text(value * 100);
     return `${shown.decimal === "." ? percent : percent.replace(".", shown.decimal)}%`;
   }

@@ -447,6 +447,23 @@ fn sections(code: &str) -> ([&str; MAX_SECTIONS], usize) {
     (parts, count + 1)
 }
 
+/// Whether Excel takes the code for a percent format: any of its sections has the sign, not in
+/// quotes, escaped, or as the width or filling of a space.
+pub(crate) fn is_percent_code(code: &str) -> bool {
+    let mut signs = code.chars();
+    while let Some(sign) = signs.next() {
+        match sign {
+            '%' => return true,
+            '\\' | '_' | '*' => _ = signs.next(),
+            '"' => _ = signs.find(|&quoted| quoted == '"'),
+            '[' => _ = signs.find(|&inside| inside == ']'),
+            _ => {}
+        }
+    }
+
+    false
+}
+
 /// `e` is the year.
 const fn is_date_letter(ch: char) -> bool {
     matches!(ch.to_ascii_lowercase(), 'd' | 'm' | 'y' | 'h' | 's') || ch == 'e'
