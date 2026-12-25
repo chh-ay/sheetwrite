@@ -7,7 +7,7 @@ use crate::store::edits::open_workbook::OpenWorkbook;
 use crate::store::CellStore;
 
 /// Whoever wants to change it says what they want, never which cells to write: locks,
-/// validation rules, spills and undo then hold for every edit.
+/// validation rules and spills then hold for every edit. It can't undo one yet.
 #[derive(Debug)]
 pub struct Workbook {
     store: CellStore,

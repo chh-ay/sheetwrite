@@ -1,5 +1,4 @@
 mod changes_as_json;
-mod moved_columns;
 pub(crate) mod moved_formulas;
 mod moved_rules;
 mod on_demand_move;
@@ -165,12 +164,20 @@ impl Document {
 
         let mut document = Self::default();
         document
-            .change(DocumentChanges {
+            .change_as_this_person(DocumentChanges {
                 tabs: sheet_ids.iter().enumerate().map(add).collect(),
                 ..DocumentChanges::default()
             })
             .unwrap();
         document
+    }
+
+    #[cfg(test)]
+    pub(crate) fn change_as_this_person(
+        &mut self,
+        changes: DocumentChanges,
+    ) -> Result<DocumentChanges, DocumentRefusal> {
+        self.change_made_by(changes, MadeBy::ThisPerson)
     }
 
     #[must_use]
@@ -238,11 +245,6 @@ impl Document {
     ///
     /// Changes that belong together should come in one set: each call compares
     /// them with every merge and note of their sheet.
-    pub fn change(&mut self, changes: DocumentChanges) -> Result<DocumentChanges, DocumentRefusal> {
-        self.change_made_by(changes, MadeBy::ThisPerson)
-    }
-
-    /// [`Self::change`] for an edit that can be an undo or someone else's.
     pub fn change_made_by(
         &mut self,
         changes: DocumentChanges,

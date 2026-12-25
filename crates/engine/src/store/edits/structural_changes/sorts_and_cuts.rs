@@ -60,7 +60,7 @@ impl CellStore {
             };
             let status = self.reorder_rows(sheet, area, back.as_slice(), MadeBy::Undo);
             debug_assert_eq!(status, BLOCK_OK, "the way back of a sort that was made");
-            let _restored_below = self.document_back();
+            _ = self.document_back();
         }
         self.write_back(objects);
     }

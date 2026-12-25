@@ -2,9 +2,10 @@
 
 use sheetwrite_base::{Area, Axis, CellPos, Col, LineShift, Lines, Row, Shift};
 use sheetwrite_document::{
-    apply_edits, check_edits, edits_from_json, AllowedChange, CellInput, Change, EditOptions,
-    EditResult, EditStatus, EditableWorkbook, EditedWorkbook, Formula, Permissions, ProblemCode,
-    RuleAnswer, RuleValue, SheetArea, SheetId, TriedCell, UndoList,
+    apply_edits, check_edits, edits_from_json, from_json, AllowedChange, CellInput, Change,
+    DocumentChanges, EditOptions, EditResult, EditStatus, EditableWorkbook, EditedWorkbook,
+    Formula, Permissions, ProblemCode, RuleAnswer, RuleValue, SettingsChange, SheetArea, SheetId,
+    TriedCell, UndoList,
 };
 
 use super::open_workbook::{MadeEdit, OpenWorkbook};
@@ -237,15 +238,21 @@ fn an_edit_is_judged_after_the_ones_before_it() {
     assert_eq!(changed.local_revision, applied.local_revision + 2);
 }
 
-/// B has dollars, C is a text column, and D2 has a link.
+/// B has dollars, C is a text column, D2 has a link, and E is General in small letters.
 #[test]
 fn a_typed_text_and_a_format_start_from_what_the_cell_shows() {
     let mut store = store();
     let columns = r##"[
         {"firstIndex":1,"lastIndex":1,"settings":{"format":{"numberFormat":{"code":"$0.00"}}}},
-        {"firstIndex":2,"lastIndex":2,"settings":{"format":{"numberFormat":{"code":"@"}}}}
+        {"firstIndex":2,"lastIndex":2,"settings":{"format":{"numberFormat":{"code":"@"}}}},
+        {"firstIndex":4,"lastIndex":4,"settings":{"format":{"numberFormat":{"code":"general"}}}}
     ]"##;
-    assert!(store.change_columns(0, columns).unwrap());
+    let settings = SettingsChange::Columns(from_json(columns).unwrap());
+    let of_sheet = DocumentChanges {
+        settings: vec![(SheetId::new("s1").unwrap(), settings)],
+        ..DocumentChanges::default()
+    };
+    store.make_confirmed(&[Change::Document(of_sheet)]).unwrap();
     let link = r#"{"id":"l1","areas":["D2"],"target":{"web":"https://example.com"}}"#;
     put(&mut store, &[("link", link)]);
 
@@ -255,7 +262,7 @@ fn a_typed_text_and_a_format_start_from_what_the_cell_shows() {
     };
     apply(
         &mut store,
-        r#"[{"action":"enterText","target":"Data!A2:D2","text":"5%"}]"#,
+        r#"[{"action":"enterText","target":"Data!A2:E2","text":"5%"}]"#,
     );
     assert_eq!(store.get_cell(0, 1, 0).num(), 0.05);
     assert_eq!(style_of(&store, 0), r#"[{"numberFormat":{"code":"0%"}}]"#);
@@ -263,12 +270,20 @@ fn a_typed_text_and_a_format_start_from_what_the_cell_shows() {
     assert_eq!(store.get_cell(0, 1, 1).style(), 0, "B keeps its dollars");
     assert_eq!(store.get_cell(0, 1, 2).string().as_deref(), Some("5%"));
     assert!(style_of(&store, 3).contains("#0563c1"), "D is still a link");
+    assert_eq!(style_of(&store, 4), r#"[{"numberFormat":{"code":"0%"}}]"#);
 
     let bold = r#"[{"action":"setCellStyle","target":"Data!B2","style":{"font":{"bold":true}}}]"#;
     apply(&mut store, bold);
     let shown = style_of(&store, 1);
     assert!(shown.contains("$0.00") && shown.contains("bold"), "{shown}");
     assert_eq!(apply(&mut store, bold).0.status, EditStatus::Unchanged);
+
+    // F2 is blank, so only its format goes.
+    apply(&mut store, &bold.replace("B2", "F2"));
+    let both = r#"[{"action":"clearCells","target":"Data!F2","parts":["content","styles"]}]"#;
+    let cleared = apply(&mut store, both).0;
+    assert_eq!(cleared.status, EditStatus::Changed);
+    assert!(codes(&cleared).is_empty());
 }
 
 /// Row 3 is locked and becomes row 4.

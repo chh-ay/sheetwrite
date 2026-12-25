@@ -7,7 +7,9 @@ use crate::address::A1Reference;
 use crate::cell_block::builder::{BlockError, BlockParts, CellBlockBuilder, CellSource};
 use crate::cell_block::{BlockCell, BlockSize, CellBlock, CellOffset};
 use crate::change::NoRoom;
-use crate::edits::allowed_change::{AllowedChange, JudgedCells, OpenCells};
+use crate::edits::allowed_change::{
+    AllowedChange, ClearableCells, JudgedCells, OpenCells, WritableCells,
+};
 use crate::edits::apply::{EditOptions, OnRefusedCell};
 use crate::edits::cell_input::{CellInput, CellInputs};
 use crate::edits::edit::{ClearedPart, Edit, EditAction};
@@ -98,15 +100,21 @@ impl Planner<'_> {
         match edit {
             Edit::WriteCells { target, values } => self.add_write(&target, values),
             Edit::EnterText { target, text } => self.add_typed(&target, &text),
-            Edit::SetCellStyle { target, style } => self.add_style(&target, Some(&style)),
+            Edit::SetCellStyle { target, style } => {
+                let is_all_there = self.add_style(&target, Some(&style))?;
+                self.report_unchanged(&target, is_all_there);
+                Ok(())
+            }
             Edit::ClearCells { target, parts } => {
                 let clears = |part| parts.as_ref().is_some_and(|all| all.has(part));
+                let mut is_all_there = true;
                 if clears(ClearedPart::Styles) {
-                    self.add_style(&target, None)?;
+                    is_all_there &= self.add_style(&target, None)?;
                 }
                 if parts.is_none() || clears(ClearedPart::Content) {
-                    self.add_clear(&target)?;
+                    is_all_there &= self.add_clear(&target)?;
                 }
+                self.report_unchanged(&target, is_all_there);
                 Ok(())
             }
             Edit::SetRowLayout { target, patch } => self.add_row_layout(&target, patch),
@@ -150,7 +158,8 @@ impl Planner<'_> {
         Ok(())
     }
 
-    fn add_clear(&mut self, address: &A1Reference) -> Result<(), Refusal> {
+    /// Returns whether the cells are blank already.
+    fn add_clear(&mut self, address: &A1Reference) -> Result<bool, Refusal> {
         let sheet = sheet_of(self.workbook, address)?;
         let mut is_all_there = true;
         let mut pieces = Vec::new();
@@ -165,13 +174,13 @@ impl Planner<'_> {
             }
         }
 
-        self.check_fixed_cells(&sheet, &pieces, true)?;
-        for open in pieces {
-            is_all_there &= self.clear(&sheet, open)?;
+        let clearable = ClearableCells::ask(pieces, self.workbook)
+            .map_err(|cells| Box::new(fixed_problem(cells, &sheet)))?;
+        for cells in clearable {
+            is_all_there &= self.clear(&sheet, cells)?;
         }
 
-        self.report_unchanged(address, is_all_there);
-        Ok(())
+        Ok(is_all_there)
     }
 
     pub(super) fn report_unchanged(&mut self, address: &A1Reference, is_all_there: bool) {
@@ -217,21 +226,19 @@ impl Planner<'_> {
             Some(cells.input.borrowed())
         };
         let pieces = self.open_cells(target.sheet, target.area, NewContent::Values(&value_at));
-        self.check_fixed_cells(target.sheet, &pieces, false)?;
-
         let written_first = written_at.unwrap_or_else(|| target.area.first());
         let mut is_all_there = is_whole(&pieces, target.area);
-        for open in &pieces {
-            for cells in self.typed_cells(target, open.area(), text)? {
+        for writable in self.writable(target, pieces)? {
+            for cells in self.typed_cells(target, writable.open().area(), text)? {
                 let block = self.filled(target, cells.area, &cells.input, written_first)?;
-                let part = allowed(open.part(cells.area), &target.reference(cells.area))?;
+                let part = allowed(writable.part(cells.area), &target.reference(cells.area))?;
                 let is_there = self.keep_write(target, part, block)?;
                 is_all_there &= is_there && cells.style.is_none();
 
                 let format = cells
                     .style
                     .map(|number| StyleRuns::uniform(cells.area, number));
-                self.keep_format(target, open, format, is_there)?;
+                self.keep_format(target, writable.open(), format, is_there)?;
             }
         }
 
@@ -281,7 +288,12 @@ impl Planner<'_> {
     }
 
     /// Nobody asks a validation rule about a style. Without one, the cells lose theirs.
-    fn add_style(&mut self, address: &A1Reference, change: Option<&Style>) -> Result<(), Refusal> {
+    /// Returns whether every cell has the style already.
+    fn add_style(
+        &mut self,
+        address: &A1Reference,
+        change: Option<&Style>,
+    ) -> Result<bool, Refusal> {
         let sheet = sheet_of(self.workbook, address)?;
         let mut is_all_there = true;
 
@@ -293,8 +305,7 @@ impl Planner<'_> {
             is_all_there &= self.restyle(&target, change)?;
         }
 
-        self.report_unchanged(address, is_all_there);
-        Ok(())
+        Ok(is_all_there)
     }
 
     /// Returns whether every cell has the style already.
@@ -304,6 +315,7 @@ impl Planner<'_> {
         let mut is_all_there = is_whole(&pieces, target.area);
 
         for open in pieces {
+            self.check_loaded(target, &open)?;
             let styles = self
                 .workbook
                 .styles_after(open.cells(), change)
@@ -321,25 +333,31 @@ impl Planner<'_> {
     }
 
     /// Returns whether the cells are blank already.
-    fn clear(&mut self, sheet: &EditedSheet, open: OpenCells) -> Result<bool, Refusal> {
+    fn clear(&mut self, sheet: &EditedSheet, cells: ClearableCells) -> Result<bool, Refusal> {
+        let open = cells.open();
         let target = Target {
             sheet,
             area: open.area(),
         };
-        if let Some(unknown) = self.workbook.cells_not_loaded(open.cells()) {
-            let reference = target.reference(unknown);
-            let message = format!("{reference} isn't loaded yet.");
-            return Err(Box::new(
-                Problem::new(ProblemCode::NotLoaded, message).at(reference),
-            ));
-        }
+        self.check_loaded(&target, open)?;
 
         let is_there = self.workbook.is_blank(open.cells());
         if !is_there {
-            self.keep(open.clear(), target.reference(target.area));
+            self.keep(cells.clear(), target.reference(target.area));
         }
 
         Ok(is_there)
+    }
+
+    fn check_loaded(&self, target: &Target<'_>, open: &OpenCells) -> Result<(), Refusal> {
+        let Some(unknown) = self.workbook.cells_not_loaded(open.cells()) else {
+            return Ok(());
+        };
+
+        let reference = target.reference(unknown);
+        let message = format!("{reference} isn't loaded yet.");
+        let problem = Problem::new(ProblemCode::NotLoaded, message);
+        Err(Box::new(problem.at(reference)))
     }
 
     /// Returns whether the cells hold the value already.
@@ -353,10 +371,10 @@ impl Planner<'_> {
         let pieces = self.open_cells(target.sheet, target.area, NewContent::Values(&value_at));
         let mut is_all_there = is_whole(&pieces, target.area);
 
-        self.check_fixed_cells(target.sheet, &pieces, false)?;
-        for open in pieces {
-            let block = self.filled(target, open.area(), value, target.area.first())?;
-            is_all_there &= self.keep_write(target, open, block)?;
+        for writable in self.writable(target, pieces)? {
+            let area = writable.open().area();
+            let block = self.filled(target, area, value, target.area.first())?;
+            is_all_there &= self.keep_write(target, writable, block)?;
         }
 
         Ok(is_all_there)
@@ -405,19 +423,19 @@ impl Planner<'_> {
     fn write_block(&mut self, target: &Target<'_>, block: CellBlock) -> Result<bool, Refusal> {
         self.check_size(target)?;
         let value_at = |at| cell_of(&block, target.area, at).and_then(CellInput::from_block);
-        let mut pieces = self.open_cells(target.sheet, target.area, NewContent::Values(&value_at));
-        self.check_fixed_cells(target.sheet, &pieces, false)?;
+        let open = self.open_cells(target.sheet, target.area, NewContent::Values(&value_at));
+        let mut pieces = self.writable(target, open)?;
 
-        for open in &pieces {
-            self.check_formulas(target, open.area(), &block)?;
+        for piece in &pieces {
+            self.check_formulas(target, piece.open().area(), &block)?;
         }
-        if let Some(whole) = pieces.pop_if(|open| open.area() == target.area) {
+        if let Some(whole) = pieces.pop_if(|piece| piece.open().area() == target.area) {
             return self.keep_write(target, whole, block);
         }
 
-        for open in pieces {
-            let part = part_of(&block, target.area, open.area())?;
-            self.keep_write(target, open, part)?;
+        for piece in pieces {
+            let part = part_of(&block, target.area, piece.open().area())?;
+            self.keep_write(target, piece, part)?;
         }
 
         Ok(false)
@@ -560,28 +578,27 @@ impl Planner<'_> {
         });
     }
 
-    fn check_fixed_cells(
+    fn writable(
         &self,
-        sheet: &EditedSheet,
-        pieces: &[OpenCells],
-        is_clear: bool,
-    ) -> Result<(), Refusal> {
-        let areas = areas_of(pieces);
-        let fixed = self.workbook.fixed_cells(&sheet.sheet_id, &areas, is_clear);
-        fixed.map_or(Ok(()), |cells| Err(Box::new(fixed_problem(cells, sheet))))
+        target: &Target<'_>,
+        pieces: Vec<OpenCells>,
+    ) -> Result<Vec<WritableCells>, Refusal> {
+        WritableCells::ask(pieces, self.workbook)
+            .map_err(|cells| Box::new(fixed_problem(cells, target.sheet)))
     }
 
     /// Leaves out a write that would change nothing, and returns whether it did.
     fn keep_write(
         &mut self,
         target: &Target<'_>,
-        open: OpenCells,
+        writable: WritableCells,
         block: CellBlock,
     ) -> Result<bool, Refusal> {
+        let open = writable.open();
         let is_there = self.workbook.holds(open.cells(), &block);
         if !is_there {
             let reference = target.reference(open.area());
-            self.keep(allowed(open.write(block), &reference)?, reference);
+            self.keep(allowed(writable.write(block), &reference)?, reference);
         }
 
         Ok(is_there)

@@ -13,11 +13,11 @@ use crate::tables::TableEdit;
 use sheetwrite_base::{CellPos, Cut, LineMove, LineShift, PartShift, Shift};
 use sheetwrite_document::{
     change_answer, document_as_changes, from_json, from_json_with, move_answer, objects_answer,
-    refusal_answer, shifted_areas, to_json, ChangeError, ColumnPatch, Document, DocumentChanges,
-    DocumentObject, DocumentRefusal, FrozenColumnCount, FrozenPanes, FrozenRowCount, LineRuns,
-    MadeBy, MovedCells, MovedObjects, ObjectChanges, ObjectKey, ObjectRefusal, ObjectScope,
-    ObjectType, OnDemandCode, RecordError, RowOrder, SettingsChange, SheetId, SheetName,
-    SheetSettings, SheetVisibility, SortedRows, Tab, TabChange,
+    refusal_answer, shifted_areas, to_json, ChangeError, Document, DocumentChanges, DocumentObject,
+    DocumentRefusal, FrozenColumnCount, FrozenPanes, FrozenRowCount, MadeBy, MovedCells,
+    MovedObjects, ObjectChanges, ObjectKey, ObjectRefusal, ObjectScope, ObjectType, OnDemandCode,
+    RecordError, RowOrder, SettingsChange, SheetId, SheetName, SheetSettings, SheetVisibility,
+    SortedRows, Tab, TabChange,
 };
 
 /// The host sends the names of sheets and the frozen rows and columns, until the
@@ -367,22 +367,6 @@ impl CellStore {
         Ok(undo)
     }
 
-    /// Changes the settings of columns, as a list of `{"firstIndex", "lastIndex",
-    /// "settings"}`. Returns `false` for a sheet without an id.
-    ///
-    /// # Errors
-    ///
-    /// Why the text is no such list.
-    pub fn change_columns(&mut self, sheet: u32, patches: &str) -> Result<bool, RecordError> {
-        let columns: LineRuns<ColumnPatch> = from_json(patches)?;
-        let Some(sheet_id) = self.tabs.id(SheetHandle::from_raw(sheet)).cloned() else {
-            return Ok(false);
-        };
-
-        self.objects.document.change_columns(&sheet_id, &columns);
-        Ok(true)
-    }
-
     /// The objects and settings that moving the cells back doesn't restore after the
     /// last move; `None` when it restores all.
     pub(crate) fn take_document_back(&mut self) -> Option<DocumentChanges> {
@@ -492,7 +476,8 @@ impl WorkbookObjects {
             tabs,
             ..DocumentChanges::default()
         };
-        Ok(self.document.change(changes)?.objects)
+        let undo = self.document.change_made_by(changes, MadeBy::ThisPerson)?;
+        Ok(undo.objects)
     }
 
     /// The objects for another instance of the engine, see `store/transfer.rs`.

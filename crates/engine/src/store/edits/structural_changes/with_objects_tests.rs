@@ -137,8 +137,10 @@ fn a_merge_gives_way_to_a_table_that_somebody_else_made() {
 #[test]
 fn the_settings_of_a_column_go_with_it_and_come_back() {
     let mut store = two_tables();
-    let german = r#"[{"firstIndex":6,"lastIndex":6,"settings":{"numberLocale":"de-DE"}}]"#;
-    assert!(store.change_columns(0, german).unwrap());
+    let german = r#"[{"type":"settings","sheetId":"s1","put":{"columns":[
+        {"firstIndex":6,"lastIndex":6,"settings":{"numberLocale":"de-DE"}}]}}]"#;
+    let changed = store.change_objects(german);
+    assert!(changed.starts_with(r#"{"changed""#), "{changed}");
     let german_column = |store: &CellStore| {
         let sheet_id = SheetId::new("s1").unwrap();
         let settings = store.objects.document().settings(&sheet_id)?;

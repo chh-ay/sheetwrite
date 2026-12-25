@@ -23,11 +23,11 @@ const OBJECTS: &str = r#"[
 ]"#;
 
 /// Columns B to D, and F, have a format or a locale.
-const COLUMN_SETTINGS: &str = r#"[
+const COLUMN_SETTINGS: &str = r#"[{"type":"settings","sheetId":"s1","put":{"columns":[
     {"firstIndex":1,"lastIndex":2,"settings":{"format":{"font":{"bold":true}}}},
     {"firstIndex":3,"lastIndex":3,"settings":{"format":{},"numberLocale":"de-DE"}},
     {"firstIndex":5,"lastIndex":5,"settings":{"width":12.5}}
-]"#;
+]}}]"#;
 
 /// A sheet with the formulas that a move changes, and another one that reads it.
 pub(super) fn two_sheets() -> CellStore {
@@ -44,9 +44,10 @@ pub(super) fn two_sheets() -> CellStore {
     store.set_formula(other, 1, 0, "=SUM(Data!A2:B5)", 0);
     store.set_formula(other, 2, 0, "=RAND()", 0);
     store.commit_sources();
-    let changed = store.change_objects(OBJECTS);
-    assert!(changed.starts_with(r#"{"changed""#), "{changed}");
-    assert!(store.change_columns(0, COLUMN_SETTINGS).unwrap());
+    for changes in [OBJECTS, COLUMN_SETTINGS] {
+        let changed = store.change_objects(changes);
+        assert!(changed.starts_with(r#"{"changed""#), "{changed}");
+    }
     store
 }
 

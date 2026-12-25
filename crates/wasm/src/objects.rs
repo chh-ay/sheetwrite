@@ -75,7 +75,7 @@ impl CellStore {
     #[wasm_bindgen(js_name = rowRuns)]
     #[must_use]
     pub fn row_runs(&self, sheet: u32, first: u32, last: u32) -> Vec<f64> {
-        let settings = self.0.store().sheet_settings(sheet);
+        let settings = self.0.sheet_settings(sheet);
         let (Some(own), Some(asked)) = (settings, Lines::between(Axis::Row, first, last)) else {
             return Vec::new();
         };
@@ -88,7 +88,7 @@ impl CellStore {
     #[wasm_bindgen(js_name = frozenLines)]
     #[must_use]
     pub fn frozen_lines(&self, sheet: u32) -> Vec<u32> {
-        let settings = self.0.store().sheet_settings(sheet);
+        let settings = self.0.sheet_settings(sheet);
         let frozen = settings.map(|own| own.frozen).unwrap_or_default();
 
         vec![

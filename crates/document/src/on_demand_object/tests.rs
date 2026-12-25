@@ -26,7 +26,7 @@ fn only_an_object_on_demand_waits_for_its_code() {
 
     let note = format!("[{NOTE}]");
     let undo = document.change_from_json_with(&note, OnDemandCode::NotLoaded, MadeBy::ThisPerson);
-    document.change(undo.unwrap()).unwrap();
+    document.change_as_this_person(undo.unwrap()).unwrap();
 
     let accepted = document.change_from_json_with(&both, OnDemandCode::Loaded, MadeBy::ThisPerson);
     assert!(accepted.is_ok(), "{accepted:?}");
