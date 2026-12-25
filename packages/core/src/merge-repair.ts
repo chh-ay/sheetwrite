@@ -19,7 +19,7 @@ export function mergesThatStay(
   path: string,
   repairs: DocumentValidationError[],
 ): MergeRange[] {
-  const overlapping = mergesToLeaveOut(merges, overlaps_earlier);
+  const overlapping = merges_to_leave_out(merges, overlaps_earlier);
   const on_tables = new Set(merges_on_tables(merges, tables));
 
   return merges.filter(({ r0, c0, r1, c1 }, index) => {
@@ -58,7 +58,7 @@ function merges_on_tables(
  * until 0.8.1. `overlaps_earlier` marks those that overlap any earlier merge; past
  * `MAX_COMPARISONS`, all of these are left out.
  */
-function mergesToLeaveOut(
+function merges_to_leave_out(
   merges: readonly MergeRange[],
   overlaps_earlier: readonly boolean[],
 ): boolean[] {

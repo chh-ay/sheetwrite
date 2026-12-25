@@ -47,10 +47,8 @@ test.each([
   expect(me.controller.commit(mine, "api").status).toBe("applied");
   expect(them.controller.commit(theirs, "api").status).toBe("applied");
   const messages: string[] = [];
-  const lost = new LostMerges(
-    () => me.store,
-    (message) => messages.push(message),
-  );
+  const notify = ({ message }: { message: string }) => messages.push(message);
+  const lost = new LostMerges(() => me.store, { notify });
 
   const here = lost.watch(theirs, false, () => me.controller.applyRemoteOperations(theirs));
   const there = them.controller.applyRemoteOperations(mine);
@@ -66,10 +64,8 @@ test("an own merge that waited and finds a table is reported once", () => {
   const { controller, store } = openDocument();
   controller.applyRemoteOperations([ADD_TABLE]);
   const messages: string[] = [];
-  const lost = new LostMerges(
-    () => store,
-    (message) => messages.push(message),
-  );
+  const notify = ({ message }: { message: string }) => messages.push(message);
+  const lost = new LostMerges(() => store, { notify });
 
   for (let replay = 0; replay < 2; replay++) {
     lost.watch([ON_TABLE], true, () => controller.applyRemoteOperations([ON_TABLE]));
@@ -78,17 +74,21 @@ test("an own merge that waited and finds a table is reported once", () => {
   expect(messages).toEqual([expect.stringContaining("Cells in a table can't be merged.")]);
 });
 
-test("a person can't merge cells of a table, and reads why", () => {
+test.each([
+  ["merge cells of a table", ADD_TABLE, ON_TABLE, "Cells in a table can't be merged."],
+  ["put a table on merged cells", ON_TABLE, ADD_TABLE, "A table can't be here"],
+])("a person can't %s, and reads why", (_name, first, refused, reason) => {
   const { controller, store } = openDocument();
-  controller.commit([ADD_TABLE], "api");
+  controller.commit([first], "api");
+  const before = shown(store);
 
-  const outcome = controller.commit([ON_TABLE], "api");
+  const outcome = controller.commit([refused], "api");
 
   expect(outcome).toMatchObject({
     status: "rejected",
-    issues: [{ message: "Cells in a table can't be merged." }],
+    issues: [{ message: expect.stringContaining(reason) }],
   });
-  expect(shown(store).merges).toEqual([]);
+  expect(shown(store)).toEqual(before);
 });
 
 test("an undo that brings a table back onto someone else's merge takes the merge away", () => {

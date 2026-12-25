@@ -1096,6 +1096,7 @@ export class CaseDriver {
       table.totals,
       table.columns.map((column) => `${id}.${column}`),
       table.columns,
+      false,
     );
   }
 

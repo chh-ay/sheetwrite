@@ -6,7 +6,6 @@
 // state. Callers: the store and its data engine, the document controller, the
 // codec, persistence and the history archive.
 
-import { rangeA1 } from "./a1.js";
 import { isBase64Text } from "./base64-text.js";
 import { cellErrorCode } from "./cell-error.js";
 import {

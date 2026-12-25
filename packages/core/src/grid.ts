@@ -863,10 +863,7 @@ export class GridImpl implements Grid {
   /** What the note popover is made with, but its theme, which is the current one then. */
   private readonly note_options: Omit<NotePopoverDependencies, "theme">;
   private readonly action_feedback: ActionFeedback;
-  private readonly lost_merges = new LostMerges(
-    () => this.store,
-    (message) => void this.notify({ message }),
-  );
+  private readonly lost_merges = new LostMerges(() => this.store, this);
   /** A skeleton `renderGridSkeleton` put in the host; it covers it until the first frame. */
   private skeleton: HTMLElement | null;
   /** The renderer has drawn the grid's first frame. */

@@ -557,6 +557,8 @@ const REFUSED_OWNED = "This operation would move part of a table or PivotTable."
 const REFUSED_HEADER = "A table's header row can't be deleted without the rest of the table.";
 const REFUSED_MERGE = "We can't do that to a merged cell.";
 const REFUSED_MERGE_IN_TABLE = "Cells in a table can't be merged.";
+const REFUSED_TABLE =
+  "A table can't be here: its cells are merged or in another table, or its name is taken.";
 const REFUSED_ENGINE = "The engine refused this operation.";
 
 /** By the code of `crates/document/src/object/refusal.rs`; any other object is a merge. */
@@ -4363,7 +4365,7 @@ export class StoreDataEngine {
         if (!validWorkbookTable(patch.table, sheet, existing)) return false;
         const table = structuredClone(patch.table);
         dropInactiveTableFilters(table);
-        if (!this.sync_table(table)) return false;
+        if (!this.sync_table(table)) return !this.by_peer && this.refuse(REFUSED_TABLE);
         if (this.by_peer) this.objects.readMergesAgain(sheet);
         sheet.tables = [...(sheet.tables ?? []), table];
         if (tableHidesRows(table)) this.view.filtersChanged(sheet.id);
@@ -4413,7 +4415,7 @@ export class StoreDataEngine {
         if (next.autoFilter === undefined) delete next.autoFilter;
         if (next.sortState === undefined) delete next.sortState;
         dropInactiveTableFilters(next);
-        if (!this.sync_table(next)) return false;
+        if (!this.sync_table(next)) return !this.by_peer && this.refuse(REFUSED_TABLE);
         if (this.by_peer) this.objects.readMergesAgain(sheet);
         const next_tables = [...tables];
         next_tables[index] = next;

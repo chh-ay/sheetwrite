@@ -11,7 +11,7 @@ export class LostMerges {
 
   constructor(
     private readonly store: () => { getWorkbook(): Workbook },
-    private readonly notify: (message: string) => void,
+    private readonly host: { notify(options: { message: string }): unknown },
   ) {}
 
   /** Applies edits that come from outside. `areOwn` is for the person's own, which waited. */
@@ -34,9 +34,9 @@ export class LostMerges {
     for (const sheet_id of lost) {
       const name = this.sheet(sheet_id)?.name;
       if (name === undefined) continue;
-      this.notify(
-        `Merged cells on "${name}" are in someone else's table now, so they were split. Cells in a table can't be merged.`,
-      );
+      this.host.notify({
+        message: `Merged cells on "${name}" are in someone else's table now, so they were split. Cells in a table can't be merged.`,
+      });
     }
 
     return outcome;
