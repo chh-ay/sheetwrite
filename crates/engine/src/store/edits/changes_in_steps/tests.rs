@@ -1,4 +1,4 @@
-use sheetwrite_document::{Change, MadeBy};
+use sheetwrite_document::Change;
 
 use crate::store::edits::changes_in_steps::WholeEdit;
 use crate::store::edits::made_changes::tests::{
@@ -23,11 +23,13 @@ fn an_edit_notes_only_the_spills_that_it_changes() {
         store.commit_sources();
         let before = whole_store(&store);
 
-        let mut steps = store.changes_in_steps(MadeBy::Peer, WholeEdit::MadeBefore);
+        let mut steps = store.changes_in_steps(WholeEdit::MadeBefore);
         let number = block(1, 1, &[Content::Number(3.0)], None);
         // Nothing reads the first cell. The second is read by one spill.
         for (place, noted_count) in [((5, 3), 0), ((0, 0), 1)] {
-            steps.make(&[cells(place, number.clone())]).unwrap();
+            steps
+                .make_confirmed(&[cells(place, number.clone())])
+                .unwrap();
             let noted = steps.calculated_store().sheets[0].spill.noted_count();
             assert_eq!(noted, noted_count, "beside {spill_count} spills");
         }
@@ -45,11 +47,11 @@ fn a_refused_step_leaves_the_ones_before_it() {
     let outside = Change::ClearCells(area((ROWS, 0), (ROWS, 0)));
 
     let mut alone = self::store(None);
-    alone.make_changes(std::slice::from_ref(&good)).unwrap();
+    alone.make_confirmed(std::slice::from_ref(&good)).unwrap();
 
-    let mut steps = store.changes_in_steps(MadeBy::Peer, WholeEdit::MadeBefore);
-    steps.make(&[good]).unwrap();
-    assert!(steps.make(&[outside]).is_err());
+    let mut steps = store.changes_in_steps(WholeEdit::MadeBefore);
+    steps.make_confirmed(&[good]).unwrap();
+    assert!(steps.make_confirmed(&[outside]).is_err());
     steps.finish().unwrap();
     assert_eq!(seen(&store), seen(&alone));
 }
@@ -67,19 +69,21 @@ fn the_limit_of_unsaved_cells_counts_for_the_whole_edit() {
 
     let mut unlimited = self::store(Some(UNSAVED_MAX));
     let taking_away = unlimited
-        .make_changes(std::slice::from_ref(&too_many))
+        .make_confirmed(std::slice::from_ref(&too_many))
         .unwrap()
         .undo;
 
-    let mut steps = store.changes_in_steps(MadeBy::Peer, WholeEdit::MadeBefore);
-    steps.make(std::slice::from_ref(&too_many)).unwrap();
+    let mut steps = store.changes_in_steps(WholeEdit::MadeBefore);
+    steps
+        .make_confirmed(std::slice::from_ref(&too_many))
+        .unwrap();
     assert!(steps.finish().is_err());
     assert_eq!(whole_store(&store), before);
 
     let mut store = self::store(Some(LIMIT));
-    let mut steps = store.changes_in_steps(MadeBy::Peer, WholeEdit::MadeBefore);
-    steps.make(&[too_many]).unwrap();
-    steps.make(taking_away.changes()).unwrap();
+    let mut steps = store.changes_in_steps(WholeEdit::MadeBefore);
+    steps.make_confirmed(&[too_many]).unwrap();
+    steps.make_confirmed(taking_away.changes()).unwrap();
     steps.finish().unwrap();
     assert_eq!(store.sheets[0].cells.unsaved_places().count(), 0);
 }

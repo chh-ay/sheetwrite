@@ -52,7 +52,7 @@ impl CellStore {
     /// Raw pool IDs must be discarded when `stringPoolEpoch` changes.
     #[wasm_bindgen(js_name = compactStringStorage)]
     pub fn compact_string_storage(&mut self) {
-        self.0.compact_string_storage()
+        self.0.store_for_old_calls().compact_string_storage()
     }
 
     /// Raw string IDs are valid only within this epoch, including window IDs.

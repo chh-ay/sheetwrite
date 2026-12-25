@@ -10,6 +10,7 @@ use super::tests::{everything, shift_on};
 use crate::store::edits::changes_in_steps::WholeEdit;
 use crate::store::edits::made_changes::tests::at;
 use crate::store::edits::whole_store::whole_store;
+use crate::store::objects::REFUSED_BY_OBJECT;
 use crate::store::CellStore;
 
 const OBJECTS: &str = r#"[
@@ -86,12 +87,12 @@ fn edits_that_move_objects_are_undone_redone_and_taken_back_whole() {
         store.set_frozen_lines(0, 9, 0);
         let (before, whole) = (seen(&store), whole_store(&store));
 
-        let mut steps = store.changes_in_steps(MadeBy::Peer, WholeEdit::MadeBefore);
-        steps.make(&edit).unwrap();
+        let mut steps = store.changes_in_steps(WholeEdit::MadeBefore);
+        steps.make_confirmed(&edit).unwrap();
         steps.take_back();
         assert_eq!(whole_store(&store), whole);
 
-        let undo = store.make_changes(&edit).unwrap().undo;
+        let undo = store.make_confirmed(&edit).unwrap().undo;
         let after = seen(&store);
         assert_ne!(after, before);
         let redo = store.make_undo(&undo).unwrap().undo;
@@ -102,24 +103,35 @@ fn edits_that_move_objects_are_undone_redone_and_taken_back_whole() {
 }
 
 #[test]
+fn a_merge_gives_way_to_a_table_that_somebody_else_made() {
+    let table = r#"[{"type":"table","sheetId":"s1","put":{"id":"t3","name":"New","area":"A9:B12",
+        "columns":[{"id":"c1","name":"One"},{"id":"c2","name":"Two"}]}}]"#;
+    let mut store = two_tables();
+    assert!(store.change_objects(table).contains("refused"));
+
+    let theirs = from_json::<ObjectChanges>(table).unwrap();
+    let made = store.make_confirmed(&[Change::Document(theirs.into())]);
+    assert!(made.is_ok());
+}
+
+#[test]
 fn only_an_undo_takes_a_row_out_of_a_table_and_never_its_first_or_last_one() {
     let mut store = two_tables();
-    store.make_changes(&[move_row(11, 3)]).unwrap();
-    let mut by_user = store.changes_in_steps(MadeBy::ThisPerson, WholeEdit::New);
-    assert!(by_user.make(&[move_row(3, 11)]).is_err());
-    by_user.take_back();
+    store.make_confirmed(&[move_row(11, 3)]).unwrap();
+    let status = store.move_rows(0, 3, 1, 11, MadeBy::ThisPerson);
+    assert_eq!(status, REFUSED_BY_OBJECT);
 
     // Someone makes a table around the row after it was moved.
     for area in ["A7:B9", "A6:B7"] {
         let mut store = two_tables();
-        let undo = store.make_changes(&[move_row(11, 6)]).unwrap().undo;
+        let undo = store.make_confirmed(&[move_row(11, 6)]).unwrap().undo;
         let json = format!(
             r#"[{{"type":"table","sheetId":"s1","put":{{"id":"t3","name":"New","area":"{area}",
             "columns":[{{"id":"c1","name":"One"}},{{"id":"c2","name":"Two"}}]}}}}]"#
         );
         let table = from_json::<ObjectChanges>(&json).unwrap();
         store
-            .make_changes(&[Change::Document(table.into())])
+            .make_confirmed(&[Change::Document(table.into())])
             .unwrap();
 
         let whole = whole_store(&store);

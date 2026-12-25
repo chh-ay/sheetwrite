@@ -1,17 +1,9 @@
 import { colToA1, labelToCol } from "./a1.js";
 import { isStyle } from "./cell-style-validation.js";
-import { errorMessage } from "./error-text.js";
-import { SheetwriteError } from "./errors.js";
 import { formulaNameKey } from "./name-key.js";
-import { rangesIntersect, validColumnFilter } from "./store/ranges.js";
+import { rangeInSheet, rangesIntersect } from "./store/ranges.js";
 import type { Sheet } from "./types/document.js";
-import type {
-  WorkbookTable,
-  WorkbookTableColumn,
-  WorkbookTableStyle,
-  WorkbookTableUnsupportedFeature,
-  WorkbookTableXmlElement,
-} from "./types/table.js";
+import type { WorkbookTable, WorkbookTableXmlElement } from "./types/table.js";
 
 /** Excel's default style for a new table. */
 export const DEFAULT_TABLE_STYLE = "TableStyleMedium2";
@@ -23,32 +15,21 @@ export const TABLE_STYLE_FAMILIES = [
   ["Dark", 11],
 ] as const;
 
-/** Size limits for workbook tables: their settings, names and IDs. */
-export interface WorkbookTableResourceLimits {
-  /** The largest number of tables in one workbook; defaults to 1,024. */
-  maxTables: number;
-  /** The largest number of columns in one table; defaults to 16,384. */
-  maxColumnsPerTable: number;
-  /** The longest table or column name, in UTF-16 code units; defaults to 255. */
-  maxNameLength: number;
-  /** The longest table or column ID, in UTF-16 code units; defaults to 128. */
-  maxIdLength: number;
-  /** The longest table style name, in UTF-16 code units; defaults to 255. */
-  maxStyleNameLength: number;
-  /** The largest number of kept Excel features that Sheetwrite does not model, on one table; defaults to 16. */
-  maxUnsupportedFeaturesPerTable: number;
-}
+/** For a table, a column, a column's ID and a style. The engine refuses longer ones, too. */
+export const MAX_TABLE_NAME_LENGTH = 255;
 
-/** Independent metadata ceilings enforced before table arrays cross the WASM boundary. */
-export const DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS: Readonly<WorkbookTableResourceLimits> =
-  Object.freeze({
-    maxTables: 1_024,
-    maxColumnsPerTable: 16_384,
-    maxNameLength: 255,
-    maxIdLength: 128,
-    maxStyleNameLength: 255,
-    maxUnsupportedFeaturesPerTable: 16,
-  });
+/** Size limits for workbook tables. */
+export const DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS = Object.freeze({
+  /** The largest number of tables in one workbook. */
+  maxTables: 1_024,
+  /** The largest number of columns in one table. */
+  maxColumnsPerTable: 16_384,
+  /** The longest table or column name, in UTF-16 code units. */
+  maxNameLength: MAX_TABLE_NAME_LENGTH,
+});
+
+/** As many characters as one cell holds in Excel. */
+export const MAX_TOTALS_LABEL_LENGTH = 32_767;
 
 /** Stable reason code returned when a workbook table name is rejected. */
 export type WorkbookTableNameIssueCode =
@@ -66,17 +47,6 @@ export type WorkbookTableNameValidationResult =
 const TABLE_NAME = /^[\p{L}_\\][\p{L}\p{N}_.\\]*$/u;
 const A1_REFERENCE = /^[A-Za-z]{1,3}[1-9][0-9]*$/;
 const R1C1_REFERENCE = /^R[1-9][0-9]*C[1-9][0-9]*$/i;
-const UNSUPPORTED_FEATURES: Readonly<Record<WorkbookTableUnsupportedFeature, true>> = Object.freeze(
-  {
-    "auto-filter": true,
-    "sort-state": true,
-    "calculated-columns": true,
-    "totals-functions": true,
-    "query-table": true,
-    "external-data": true,
-    extensions: true,
-  },
-);
 
 /**
  * Locale-independent key used for table and table-column collision checks.
@@ -98,7 +68,7 @@ export function workbookTableNameKey(name: string): string {
 export function validateWorkbookTableName(
   input: string,
   existingNames: readonly string[] = [],
-  maxLength = DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS.maxNameLength,
+  maxLength: number = DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS.maxNameLength,
 ): WorkbookTableNameValidationResult {
   const name = input.normalize("NFC");
   if (name.length === 0) return { ok: false, code: "empty" };
@@ -114,15 +84,9 @@ export function validateWorkbookTableName(
   return { ok: true, name };
 }
 
-function valid_id(value: string, limits: Readonly<WorkbookTableResourceLimits>): boolean {
-  return value.length > 0 && value.length <= limits.maxIdLength;
-}
-
 const TABLE_RULE_MAX_DEPTH = 8;
 const TABLE_RULE_MAX_NODES = 16_384;
 const TABLE_RULE_MAX_TEXT = 1_048_576;
-/** The most characters one cell holds in Excel, and so a totals-row label. */
-const MAX_CELL_TEXT_LENGTH = 32_767;
 const TABLE_RULE_FIELDS = new Set(["name", "attributes", "text", "children", "differentialStyle"]);
 const XML_TAB = 0x09;
 const XML_LINE_FEED = 0x0a;
@@ -182,18 +146,6 @@ const TABLE_RULE_ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
   calculatedColumnFormula: ["array"],
   totalsRowFormula: ["array"],
 };
-const TOTALS_FUNCTIONS = new Set([
-  "none",
-  "sum",
-  "min",
-  "max",
-  "average",
-  "count",
-  "countNums",
-  "stdDev",
-  "var",
-  "custom",
-]);
 
 /**
  * Validate inert table-rule trees before they enter snapshots or XML output.
@@ -346,212 +298,41 @@ export function remapWorkbookTableRuleColumns(
   };
 }
 
-function valid_column(
-  column: WorkbookTableColumn,
-  names: Set<string>,
-  ids: Set<string>,
-  limits: Readonly<WorkbookTableResourceLimits>,
-  budget: { nodes: number; characters: number },
-): boolean {
-  const id_key = workbookTableNameKey(column.id);
-  if (!valid_id(column.id, limits) || column.id !== column.id.normalize("NFC") || ids.has(id_key)) {
-    return false;
-  }
-
-  if (
-    column.name.length === 0 ||
-    column.name.length > limits.maxNameLength ||
-    column.name !== column.name.normalize("NFC")
-  ) {
-    return false;
-  }
-
-  const key = workbookTableNameKey(column.name);
-  if (names.has(key)) return false;
-  if (column.totalsRowLabel !== undefined) {
-    budget.characters += column.totalsRowLabel.length;
-    if (
-      column.totalsRowLabel.length > MAX_CELL_TEXT_LENGTH ||
-      budget.characters > TABLE_RULE_MAX_TEXT
-    ) {
-      return false;
-    }
-  }
-
-  if (column.totalsRowFunction !== undefined && !TOTALS_FUNCTIONS.has(column.totalsRowFunction)) {
-    return false;
-  }
-
-  if (
-    column.totalsRowFormula !== undefined &&
-    !validWorkbookTableXmlElement(column.totalsRowFormula, "totalsRowFormula", budget)
-  )
-    return false;
-  if (
-    column.calculatedColumnFormula !== undefined &&
-    !validWorkbookTableXmlElement(column.calculatedColumnFormula, "calculatedColumnFormula", budget)
-  )
-    return false;
-  if (column.filter !== undefined && !validColumnFilter(column.filter)) return false;
-  ids.add(id_key);
-  names.add(key);
-  return true;
-}
-
-function valid_style(
-  style: WorkbookTableStyle | undefined,
-  limits: Readonly<WorkbookTableResourceLimits>,
-): boolean {
-  if (!style) return true;
-  if (style.name !== undefined && style.name.length > limits.maxStyleNameLength) return false;
-  return [
-    style.showFirstColumn,
-    style.showLastColumn,
-    style.showRowStripes,
-    style.showColumnStripes,
-  ].every((value) => value === undefined || typeof value === "boolean");
-}
-
 /** Whether it has a row between header and totals, as every table in Excel does. */
 export function tableHasDataRow({ range, headerRow, totalsRow }: WorkbookTable): boolean {
   return range.end.row - range.start.row >= Number(headerRow) + Number(totalsRow);
 }
 
-/**
- * Check one table against the sheet's size and the names and IDs used in the workbook.
- *
- * @param table - The table to check.
- * @param sheet - The sheet the table is on; the table must fit inside it.
- * @param existing - Tables already accepted; the new one must not share an ID or
- *   name with them, or overlap them.
- * @param limits - The limits to check against; defaults to the built-in limits.
- * @returns `true` when the table is valid.
- */
-export function validWorkbookTable(
-  table: WorkbookTable,
-  sheet: Sheet,
-  existing: readonly WorkbookTable[],
-  limits: Readonly<WorkbookTableResourceLimits> = DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS,
-): boolean {
-  if (!valid_id(table.id, limits) || existing.some((candidate) => candidate.id === table.id)) {
-    return false;
-  }
-
-  const validated_name = validateWorkbookTableName(
-    table.name,
-    existing.map((candidate) => candidate.name),
-    limits.maxNameLength,
-  );
-  if (!validated_name.ok || validated_name.name !== table.name) return false;
-  if (table.range.sheet !== sheet.id) return false;
-  const r0 = Math.min(table.range.start.row, table.range.end.row);
-  const r1 = Math.max(table.range.start.row, table.range.end.row);
-  const c0 = Math.min(table.range.start.col, table.range.end.col);
-  const c1 = Math.max(table.range.start.col, table.range.end.col);
-  if (
-    table.range.start.row !== r0 ||
-    table.range.end.row !== r1 ||
-    table.range.start.col !== c0 ||
-    table.range.end.col !== c1
-  ) {
-    return false;
-  }
-
-  if (
-    !Number.isSafeInteger(r0) ||
-    !Number.isSafeInteger(r1) ||
-    !Number.isSafeInteger(c0) ||
-    !Number.isSafeInteger(c1) ||
-    r0 < 0 ||
-    c0 < 0 ||
-    r1 >= sheet.rowCount ||
-    c1 >= sheet.columns.length
-  ) {
-    return false;
-  }
-
-  const width = c1 - c0 + 1;
-  if (width > limits.maxColumnsPerTable || table.columns.length !== width) return false;
-  if (typeof table.headerRow !== "boolean" || typeof table.totalsRow !== "boolean") return false;
-  if (!tableHasDataRow(table)) return false;
-  const column_names = new Set<string>();
-  const column_ids = new Set<string>();
-  const rule_budget = { nodes: 0, characters: 0 };
-  if (
-    !table.columns.every((column) =>
-      valid_column(column, column_names, column_ids, limits, rule_budget),
-    )
-  ) {
-    return false;
-  }
-
-  if (!valid_style(table.style, limits)) return false;
-  if (
-    table.autoFilter !== undefined &&
-    !validWorkbookTableXmlElement(table.autoFilter, "autoFilter", rule_budget)
-  )
-    return false;
-  if (
-    table.sortState !== undefined &&
-    !validWorkbookTableXmlElement(table.sortState, "sortState", rule_budget)
-  )
-    return false;
-  if (
-    (table.unsupportedFeatures?.length ?? 0) > limits.maxUnsupportedFeaturesPerTable ||
-    new Set(table.unsupportedFeatures).size !== (table.unsupportedFeatures?.length ?? 0) ||
-    table.unsupportedFeatures?.some((feature) => UNSUPPORTED_FEATURES[feature] !== true)
-  ) {
-    return false;
-  }
-
-  return !existing.some((candidate) => rangesIntersect(candidate.range, table.range));
+function are_different(texts: readonly string[]): boolean {
+  return new Set(texts).size === texts.length;
 }
 
 /**
- * Reject an invalid or oversized live workbook before table arrays are copied to WASM.
- *
- * @param sheets - The workbook's sheets, with their tables.
- * @param limits - The limits to check against; defaults to the built-in limits.
- * @param reservedNames - Names tables must not use, such as the workbook's defined names.
- * @throws SheetwriteError with code `resource-limit` when there are too many tables,
- *   and `invalid-snapshot` when a table is invalid or its name is taken.
+ * Whether a snapshot's table fits its sheet and the tables before it. For readers
+ * without an engine, which decides for everything else and must not be laxer.
  */
-export function assertWorkbookTables(
-  sheets: readonly Sheet[],
-  limits: Readonly<WorkbookTableResourceLimits> = DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS,
-  reservedNames: readonly string[] = [],
-): void {
-  const table_count = sheets.reduce((count, sheet) => count + (sheet.tables?.length ?? 0), 0);
-  if (table_count > limits.maxTables) {
-    throw new SheetwriteError(
-      "resource-limit",
-      "snapshot-allocate",
-      errorMessage(
-        "workbook-table-limit-exceeded",
-        `Sheetwrite: workbook table limit is ${limits.maxTables}; observed ${table_count}`,
-      ),
-      { context: { resource: "tables", limit: limits.maxTables, actual: table_count } },
-    );
-  }
-  const reserved = new Set(reservedNames.map(workbookTableNameKey));
-  const accepted: WorkbookTable[] = [];
-  for (const sheet of sheets) {
-    for (const table of sheet.tables ?? []) {
-      if (
-        reserved.has(workbookTableNameKey(table.name)) ||
-        !validWorkbookTable(table, sheet, accepted, limits)
-      ) {
-        throw new SheetwriteError(
-          "invalid-snapshot",
-          "snapshot-allocate",
-          errorMessage(
-            "workbook-table-invalid",
-            `Sheetwrite: invalid or namespace-conflicting workbook table ${table.id || "<empty>"}`,
-          ),
-          { context: { tableId: table.id, sheet: sheet.id } },
-        );
-      }
-      accepted.push(table);
-    }
-  }
+export function tableFitsSnapshot(
+  table: WorkbookTable,
+  sheet: Pick<Sheet, "id" | "rowCount" | "columns">,
+  before: readonly WorkbookTable[],
+): boolean {
+  const { start, end } = table.range;
+  const name = formulaNameKey(table.name);
+
+  return (
+    validateWorkbookTableName(table.name).ok &&
+    rangeInSheet(table.range, sheet) &&
+    start.row <= end.row &&
+    start.col <= end.col &&
+    tableHasDataRow(table) &&
+    table.columns.length === end.col - start.col + 1 &&
+    are_different(table.columns.map((column) => column.id)) &&
+    are_different(table.columns.map((column) => formulaNameKey(column.name))) &&
+    !before.some(
+      (other) =>
+        other.id === table.id ||
+        formulaNameKey(other.name) === name ||
+        rangesIntersect(other.range, table.range),
+    )
+  );
 }

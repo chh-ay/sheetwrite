@@ -17,15 +17,15 @@ impl CellStore {
     pub(super) fn marks_of_own_edit(&self) -> Option<ObjectChanges> {
         let mut list = Vec::new();
         for SpillHolderChange { cell: key, holds } in self.missing_spill_holder_changes() {
-            let scope = ObjectScope::Sheet(self.tabs.id(key.sheet)?.clone());
+            let sheet_id = self.tabs.id(key.sheet)?;
+            let scope = ObjectScope::Sheet(sheet_id.clone());
             let cell = cell_at(key.row, key.column)?;
             if holds {
                 let id = self.unused_mark_id(&scope, cell)?;
                 let object = DocumentObject::SpillHolder(SpillHolder { id, cell });
                 list.push(ObjectChange::Put { scope, object });
             } else {
-                let objects = self.document_objects();
-                let here = objects.meeting(&scope, MARK, &[Area::new(cell, cell)]);
+                let here = self.objects_on(sheet_id, MARK, &[Area::new(cell, cell)]);
                 let keys = here.into_iter().map(|mark| ObjectKey::of(mark, &scope));
                 list.extend(keys.map(ObjectChange::Remove));
             }
@@ -46,7 +46,7 @@ impl CellStore {
                     object_type: MARK,
                     id: id.clone(),
                 };
-                self.document_objects().object(&key).is_none()
+                self.objects.document().objects().object(&key).is_none()
             })
     }
 }

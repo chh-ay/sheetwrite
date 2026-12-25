@@ -1,5 +1,5 @@
 use sheetwrite_base::{Axis, LineMove, LineShift, Lines};
-use sheetwrite_document::{Change, MadeBy, SheetId};
+use sheetwrite_document::{Change, SheetId};
 
 use super::tests::{shift_on, with_a_pivot};
 use crate::store::edits::changes_in_steps::WholeEdit;
@@ -72,7 +72,7 @@ fn an_edit_that_is_taken_back_leaves_the_whole_workbook_as_it_was() {
     let mut tried = full_workbook();
     let before = whole_store(&tried);
 
-    let mut steps = tried.changes_in_steps(MadeBy::Peer, WholeEdit::MadeBefore);
+    let mut steps = tried.changes_in_steps(WholeEdit::MadeBefore);
     for step in [
         // The spill gets the cell of the typed 9, and then loses one to the 7.
         on_rest(5, 1, Content::Blank),
@@ -90,12 +90,12 @@ fn an_edit_that_is_taken_back_leaves_the_whole_workbook_as_it_was() {
         // The pivot loses the last row of its source.
         shift_on("s1", LineShift::Remove(row(9))),
     ] {
-        steps.make(&[step]).unwrap();
+        steps.make_confirmed(&[step]).unwrap();
         let _calculated = steps.calculated_store();
     }
     let row_count = steps.store().sheets[2].cells.row_count();
     let refused = [shift_on("s3", LineShift::Insert(row(1))), outside];
-    assert!(steps.make(&refused).is_err());
+    assert!(steps.make_confirmed(&refused).is_err());
     assert_eq!(steps.store().sheets[2].cells.row_count(), row_count);
     steps.take_back();
     assert_eq!(whole_store(&tried), before);
@@ -103,7 +103,7 @@ fn an_edit_that_is_taken_back_leaves_the_whole_workbook_as_it_was() {
     let mut untouched = full_workbook();
     for store in [&mut tried, &mut untouched] {
         let next = [source_number(5), on_rest(0, 0, Content::Number(3.0))];
-        store.make_changes(&next).unwrap();
+        store.make_confirmed(&next).unwrap();
     }
     assert_eq!(whole_store(&tried), whole_store(&untouched));
 }

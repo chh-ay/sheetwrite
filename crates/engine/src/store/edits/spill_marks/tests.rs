@@ -1,5 +1,5 @@
 use sheetwrite_base::{Axis, LineShift, Lines, Shift};
-use sheetwrite_document::{Change, MadeBy, SheetId};
+use sheetwrite_document::{Change, SheetId};
 
 use crate::store::edits::changes_in_steps::WholeEdit;
 use crate::store::edits::made_changes::tests::{block, cells, Content};
@@ -20,8 +20,8 @@ fn wide_and_high() -> [Change; 2] {
 }
 
 fn own_edit(store: &mut CellStore, change: &Change) -> MadeChanges {
-    let mut steps = store.changes_in_steps(MadeBy::ThisPerson, WholeEdit::New);
-    steps.make(std::slice::from_ref(change)).unwrap();
+    let mut steps = store.changes_in_steps(WholeEdit::New);
+    steps.make_confirmed(std::slice::from_ref(change)).unwrap();
     steps.finish().unwrap()
 }
 
@@ -42,7 +42,7 @@ fn the_spill_that_held_the_cells_keeps_them_for_everyone() {
         for change in edits {
             let made = own_edit(&mut mine, change);
             let sent: Vec<_> = std::iter::once(change.clone()).chain(made.added).collect();
-            theirs.make_changes(&sent).unwrap();
+            theirs.make_confirmed(&sent).unwrap();
             last_undo = Some(made.undo);
         }
         assert_eq!([shown(&mine), shown(&theirs)], [expected; 2]);

@@ -89,12 +89,12 @@ fn lines_that_the_sheet_does_not_have_are_refused() {
     let row_count = u32::try_from(ROWS).unwrap();
     let past_the_end = Lines::new(Axis::Row, row_count, 1).unwrap();
 
-    let refused = store.make_changes(&[shift_of(LineShift::Remove(past_the_end))]);
+    let refused = store.make_confirmed(&[shift_of(LineShift::Remove(past_the_end))]);
     assert!(matches!(refused, Err(ChangeRefusal::OutsideSheet(_))));
     assert_eq!(everything(&store), before);
 
     // Right behind the last row is a place for new ones.
     store
-        .make_changes(&[shift_of(LineShift::Insert(past_the_end))])
+        .make_confirmed(&[shift_of(LineShift::Insert(past_the_end))])
         .unwrap();
 }

@@ -501,7 +501,7 @@ fn with_rules(object_type: ObjectType, rules: &[Rule]) -> Document {
 
     let mut document = empty_document();
     document
-        .change(ObjectChanges::new(put.collect()).unwrap().into())
+        .change_as_this_person(ObjectChanges::new(put.collect()).unwrap().into())
         .unwrap();
     document
 }
