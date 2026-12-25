@@ -5,6 +5,9 @@
 //! runs once while none of them has a result, and reads the others as at the start
 //! of the loop, see [`LoopStart`]. What it reads after that counts. So the members follow from the sheet, not from the order of typing.
 
+use rustc_hash::FxHashSet;
+
+use super::recompute::spill_cells;
 use super::reference::RuntimeReads;
 use super::unfinished::LoopStart;
 use super::EvalPass;
@@ -12,6 +15,33 @@ use crate::formula_slots::{FormulaId, FormulaMap, FormulaResults, FormulaWork};
 use crate::store::CellStore;
 
 impl CellStore {
+    /// The loops that `formulas` form with each other, outside a pass.
+    pub(super) fn loops_among(&self, formulas: &FormulaWork) -> Vec<Vec<FormulaId>> {
+        let mut results = FormulaResults::default();
+        results.spill_pass().spills = self.spills_of(formulas);
+        let roots: Vec<FormulaId> = formulas.ids().collect();
+        let draws = self.random.replace_state(0);
+        let mut loops = self.loops_from(&roots, LoopStart::Empty, formulas, &mut results);
+        self.random.replace_state(draws);
+
+        // A spill over cells that it reads was refused, so no run meets them.
+        let in_loop: FxHashSet<FormulaId> = loops.iter().flatten().copied().collect();
+        let refused = roots
+            .into_iter()
+            .filter(|&id| !in_loop.contains(&id) && self.wants_cells_it_reads(id));
+        loops.extend(refused.map(|id| vec![id]));
+        loops
+    }
+
+    fn wants_cells_it_reads(&self, id: FormulaId) -> bool {
+        let cell = self.formula_slots.location(id);
+        let wanted = cell.and_then(|key| {
+            let range = self.sheets[key.sheet].spill.attempt(key.local())?;
+            Some(spill_cells(key.sheet, range))
+        });
+        wanted.is_some_and(|area| self.reads_written(id, area))
+    }
+
     /// The loops that `roots` lead to by what they read, among the formulas of the
     /// pass without a result.
     pub(super) fn loops_from(

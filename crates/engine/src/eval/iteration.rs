@@ -17,8 +17,6 @@ use crate::sorting::{key96, sort_by_key96, sort_cells_row_major};
 use crate::store::CellStore;
 use crate::types::{AbsCellKey, EvalResult, FormulaError, Value};
 
-use super::recompute::spill_cells;
-use super::unfinished::LoopStart;
 use super::value::cached_formula_value;
 use super::{EvalAt, EvalPass};
 use crate::formula_slots::{FormulaId, FormulaResults, FormulaWork};
@@ -327,28 +325,7 @@ impl CellStore {
         sort_cells_row_major(&mut cyclic);
         let mut formulas = FormulaWork::default();
         formulas.extend(self.formula_ids(&cyclic));
-        let mut results = FormulaResults::default();
-        results.spill_pass().spills = self.spills_of(&formulas);
-        let roots: Vec<FormulaId> = formulas.ids().collect();
-        let draws = self.random.replace_state(0);
-        let loops = self.loops_from(&roots, LoopStart::Empty, &formulas, &mut results);
-        self.random.replace_state(draws);
-        // A spill over cells that it reads was refused, so no run meets them.
-        let reads_itself = |id: FormulaId| {
-            let cell = self.formula_slots.location(id);
-            let wanted = cell.and_then(|key| {
-                let range = self.sheets[key.sheet].spill.attempt(key.local())?;
-                Some(spill_cells(key.sheet, range))
-            });
-            wanted.is_some_and(|area| self.reads_written(id, area))
-        };
-        let in_loop: FxHashSet<FormulaId> = loops.iter().flatten().copied().collect();
-        let refused = roots
-            .into_iter()
-            .filter(|&id| !in_loop.contains(&id) && reads_itself(id))
-            .map(|id| vec![id]);
-        let of_one: Vec<_> = refused.collect();
-        for members in loops.into_iter().chain(of_one) {
+        for members in self.loops_among(&formulas) {
             let cells = members
                 .iter()
                 .filter_map(|&id| self.formula_slots.location(id));

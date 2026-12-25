@@ -133,7 +133,7 @@ fn after_each_edit_every_formula_shows_what_it_gives_alone() {
                 checked += alone.checked;
             }
 
-            let mut fresh = sheet_with(&inputs);
+            let fresh = sheet_with(&inputs);
             if !is_contested(&store) && !is_contested(&fresh) {
                 assert_eq!(all_shown(&store), all_shown(&fresh), "{inputs:?}");
                 assert_eq!(loops, fresh.circular_references(), "{inputs:?}");
@@ -454,7 +454,7 @@ fn a_loop_that_changes_no_cell_is_found() {
             ("C7", "=SUM(B6:B6)"),
             ("B3", last),
         ];
-        let mut at_once = sheet_of(&cells);
+        let at_once = sheet_of(&cells);
         let mut typed = sheet_of(&cells[..2]);
         write(&mut typed, cell_named("B3"), last);
         typed.commit_sources();
