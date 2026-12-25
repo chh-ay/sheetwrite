@@ -259,10 +259,11 @@ impl OpenColumn {
         Some(())
     }
 
+    #[expect(clippy::map_err_ignore, reason = "only a count past u32 fails")]
     fn row_count(&self) -> Result<u32> {
         let counts = self.segments.iter().map(|segment| segment.row_count);
         let sum = counts.map(u64::from).sum::<u64>();
-        u32::try_from(sum).map_err(|_error| ModelFault::Layout.into())
+        u32::try_from(sum).map_err(|_| ModelFault::Layout.into())
     }
 
     /// `None` for a column without rows of its own to read.

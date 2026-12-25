@@ -131,8 +131,12 @@ fn slice<'a>(part: &'a [u8], place: &Range<usize>) -> Result<&'a [u8]> {
         .ok_or_else(|| ModelFault::Archive.into())
 }
 
+#[expect(
+    clippy::map_err_ignore,
+    reason = "the fault already says that a place is wrong"
+)]
 fn place(offset: &str, size: &str) -> Result<Range<usize>> {
-    let number = |digits: &str| digits.parse::<u64>().map_err(|_error| ModelFault::Archive);
+    let number = |digits: &str| digits.parse::<u64>().map_err(|_| ModelFault::Archive);
     let start = number(offset)?;
     let end = start
         .checked_add(number(size)?)
