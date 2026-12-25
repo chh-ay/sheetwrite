@@ -274,7 +274,7 @@ const ENGINE_SCENARIO = "docs/src/showcases/scenarios/engine.ts";
 const FORMULAS_SCENARIO = "docs/src/showcases/scenarios/formulas.ts";
 const SPREADSHEET_SCENARIO = "docs/src/showcases/scenarios/spreadsheet.ts";
 const SORT_SCENARIO = "docs/src/showcases/scenarios/sort.ts";
-const SHELF_PRICES = "docs/src/showcases/stack/react/prices.ts";
+const PLANNER_EVENING = "docs/src/showcases/stack/react/friday.ts";
 const BUSINESS_SCENARIO = "docs/src/showcases/scenarios/business.ts";
 const OFFLINE_SCENARIO = "docs/src/showcases/scenarios/offline.ts";
 const INTEROP_SCENARIO = "docs/src/showcases/scenarios/interoperability.ts";
@@ -419,11 +419,11 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     area: "modeling",
     primary: "react",
     interaction:
-      "Type a number or a formula into the price sheet; the shelf's price recalculates in the Rust engine.",
+      "Change the rule or a shift in the planner's sheet; the missing people and the pay recalculate in the Rust engine.",
     scope: "browser",
     accessibility: "A formula is typed into its cell, keyboard-only.",
     testPath: REACT_SPEC,
-    sharedModules: [SHELF_PRICES],
+    sharedModules: [PLANNER_EVENING],
     boundary:
       "Function coverage is the documented engine set; volatile recalc scheduling is engine-owned.",
   },
@@ -1291,7 +1291,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     scope: "browser",
     accessibility: "Reset state is observable through visible text, not console output.",
     testPath: LIFECYCLE_SPEC,
-    sharedModules: [SHELF_PRICES],
+    sharedModules: [PLANNER_EVENING],
     boundary:
       "Only initial | input-reset | renderer-reset reasons exist; host renders around them.",
   },

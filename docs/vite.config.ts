@@ -60,8 +60,8 @@ const SHOWCASE_PAGES = [
  * only in its page's island (src/showcases/frameworks/FrameworkMount.tsx).
  */
 export const REACT_WORKBENCH_FILES = [
-  "showcases/stack/react/Drawing.tsx",
-  "showcases/stack/react/Shelf.tsx",
+  "showcases/stack/react/Chart.tsx",
+  "showcases/stack/react/Planner.tsx",
   // The React fixture of /test/framework-lifecycle/react/ (test builds only).
   "test-fixtures/framework-lifecycle/ReactFixture.tsx",
 ].map((file) => `${DOCS_SOURCE}${file}`);

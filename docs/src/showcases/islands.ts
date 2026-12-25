@@ -181,9 +181,9 @@ export const SHOWCASE_ISLANDS = {
         with_props(VersionHistoryStage),
       ),
   },
-  "stack-steps": {
-    source: "src/showcases/stack/StackSteps.tsx",
-    load: () => import("./stack/StackSteps.js").then(({ StackSteps }) => with_props(StackSteps)),
+  "stack-guide": {
+    source: "src/showcases/stack/StackGuide.tsx",
+    load: () => import("./stack/StackGuide.js").then(({ StackGuide }) => with_props(StackGuide)),
   },
   "workbench-vanilla": {
     source: "src/showcases/frameworks/vanilla/VanillaWorkbench.tsx",

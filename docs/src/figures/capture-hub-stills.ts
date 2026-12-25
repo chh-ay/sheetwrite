@@ -87,10 +87,13 @@ async function wait_for_server(origin: string): Promise<void> {
   );
 }
 
+/** Whether a page has an embedded form: every showcase, and the React page. */
+const embeds = (href: string): boolean => href.startsWith("/showcases/") || href === "/react/";
+
 /** A row's address as the picture is taken of it: a showcase embedded, a workbench as it is. */
 function capture_address(origin: string, href: string): URL {
   const address = new URL(href, origin);
-  if (href.startsWith("/showcases/")) address.searchParams.set("embed", "1");
+  if (embeds(href)) address.searchParams.set("embed", "1");
   return address;
 }
 
@@ -112,7 +115,7 @@ async function capture(
     await page.clock.setFixedTime(CAPTURE_TIME);
     await page.addInitScript((saved) => localStorage.setItem("sheetwrite-theme", saved), theme);
     const address = capture_address(origin, href);
-    if (!href.startsWith("/showcases/")) {
+    if (!embeds(href)) {
       // The demo-alone styles are in the page's HTML, so its first layout is the one captured.
       await page.route(address.href, async (route) => {
         const response = await route.fetch();

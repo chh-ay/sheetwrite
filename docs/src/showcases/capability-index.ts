@@ -45,8 +45,8 @@ const FRAMEWORK_ROWS: readonly IndexedCapability[] = [
     owner: "react",
     name: "React",
     glyph: "site:frameworks",
-    summary: "Filters held in React state, formulas, copy and paste.",
-    proof: "Reload the data; your filters stay",
+    summary: "A shift planner in React, with a finished spreadsheet inside.",
+    proof: "Close the gap, pull a shift, change a rule",
     href: "/react/",
   },
   {

@@ -1,206 +1,349 @@
-/* "Does it fit our stack?" (showcases/stack): the file, then the app it makes. */
-.sw-stack {
-  display: grid;
-  grid-template-rows: minmax(0, 1fr);
-  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+/* "Does it fit our stack?" (showcases/stack): the sentence, then the app that proves it. */
+.sw-stack-page__head {
+  padding: 0 var(--sw-space-4) var(--sw-space-3);
 }
 
-/* ── The file ───────────────────────────────────────────────────────── */
+.sw-stack-page__head h1 {
+  margin: 0;
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-bold) var(--sw-text-h2) / var(--sw-leading-heading) var(--sw-font-display);
+  letter-spacing: var(--sw-tracking-heading);
+  text-wrap: balance;
+}
+
+.sw-stack {
+  position: relative;
+  border-block: var(--sw-hairline) solid var(--sw-border-strong);
+}
+
+/* ── The guide: one next thing, in the empty corner of the picture ──── */
+.sw-stack__guide {
+  display: grid;
+  gap: var(--sw-space-2);
+  align-content: start;
+  justify-items: start;
+  padding: var(--sw-space-4);
+  color: var(--sw-fg);
+  font-size: var(--sw-text-small);
+  line-height: var(--sw-leading-body);
+}
+
+.sw-stack__guide :is(h2, p) {
+  margin: 0;
+}
+
+.sw-stack__guide h2 {
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-bold) var(--sw-text-h4) / var(--sw-leading-ui) var(--sw-font-display);
+}
+
+.sw-stack__guide h2 svg {
+  display: inline;
+  vertical-align: text-bottom;
+  color: var(--sw-accent-strong);
+}
+
+.sw-stack__guide button {
+  min-height: var(--sw-space-8);
+  padding: 0 var(--sw-space-4);
+  border: var(--sw-hairline) solid var(--sw-field-edge);
+  border-radius: 0;
+  background: var(--sw-surface-1);
+  color: var(--sw-fg);
+  font: var(--sw-weight-semibold) var(--sw-text-small) / 1 var(--sw-font-body);
+  cursor: pointer;
+}
+
+.sw-stack__guide .sw-stack__next {
+  border-color: var(--sw-accent);
+  background: var(--sw-accent);
+  color: var(--sw-accent-ink);
+}
+
+.sw-stack__guide .sw-stack__lines button {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--sw-accent-strong);
+  line-height: inherit;
+  text-decoration: underline;
+}
+
+/* ── The app ────────────────────────────────────────────────────────── */
+.sw-stack__app {
+  color: var(--sw-fg);
+  font-size: var(--sw-text-small);
+  line-height: var(--sw-leading-ui);
+}
+
+.sw-stack[data-app="react"] .sw-stack__app > main {
+  height: calc(13.5 * var(--sw-space-8));
+  border-top: var(--sw-hairline) solid var(--sw-border-strong);
+}
+
+/* Clear of the bar at the page's foot. */
+.sw-stack__app .sheetwrite-fill-handle {
+  scroll-margin-block: calc(4 * var(--sw-space-8));
+}
+
+/* The guide points at the selected cells: their handle beckons until the step is done. */
+.sw-stack:has(.sw-stack__instead) .sheetwrite-fill-handle::after {
+  position: absolute;
+  inset: -2px;
+  border: 2px solid var(--sw-accent);
+  content: "";
+  animation: handle-beckons 1200ms ease-out infinite;
+}
+
+@keyframes handle-beckons {
+  to {
+    transform: scale(4);
+    opacity: 0;
+  }
+}
+
+/* ── React: over each half hour of the sheet, the people who are there ── */
+.evening {
+  position: relative;
+  height: calc(8.5 * var(--sw-space-8));
+}
+
+/* The squares rise from their cells, so only the sides cut them off. */
+.evening-hours {
+  position: absolute;
+  inset: 0 0 0 var(--evening-left);
+  z-index: var(--sw-z-raised);
+  overflow-x: clip;
+  pointer-events: none;
+}
+
+.evening-hours > div {
+  position: absolute;
+  inset: 0;
+}
+
+.evening i {
+  position: absolute;
+}
+
+.evening .person {
+  bottom: 0;
+  height: 0.9375rem;
+  transform: translateY(var(--level));
+  transition: transform var(--sw-motion-base);
+  animation: person-rises 700ms cubic-bezier(0.2, 0.9, 0.3, 1.1) backwards;
+}
+
+@keyframes person-rises {
+  from {
+    transform: translateY(var(--cell));
+  }
+}
+
+.evening .hole {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--sw-danger) 0 0.375rem,
+    transparent 0.375rem 0.625rem
+  );
+}
+
+.evening .need {
+  border-top: 2px solid var(--sw-fg-strong);
+}
+
+.evening-message {
+  position: absolute;
+  top: var(--sw-space-3);
+  left: calc(var(--evening-left) + var(--hole));
+}
+
+.message {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--sw-space-2) var(--sw-space-3);
+  align-items: center;
+  padding: var(--sw-space-2) var(--sw-space-3);
+  border: 2px solid var(--sw-fg-strong);
+  background: var(--sw-surface-1);
+}
+
+.message svg {
+  width: var(--sw-space-8);
+}
+
+.message p {
+  margin: 0;
+}
+
+.message > div {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 2;
+  gap: var(--sw-space-2);
+}
+
+.message button {
+  min-height: var(--sw-space-8);
+  padding: 0 var(--sw-space-3);
+  border: var(--sw-hairline) solid var(--sw-accent);
+  border-radius: 0;
+  background: var(--sw-accent-soft);
+  color: var(--sw-accent-strong);
+  font: var(--sw-weight-semibold) var(--sw-text-small) / 1 var(--sw-font-body);
+  cursor: pointer;
+}
+
+.message button:first-child {
+  background: var(--sw-accent);
+  color: var(--sw-accent-ink);
+}
+
+.evening output {
+  position: absolute;
+  top: var(--sw-space-3);
+  right: var(--sw-space-4);
+  text-align: end;
+}
+
+.evening output strong {
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-bold) var(--sw-text-h4) / 1.3 var(--sw-font-display);
+  font-variant-numeric: tabular-nums;
+}
+
+.evening output > span {
+  display: block;
+}
+
+/* ── The file, over the sheet when the reader asks for it ───────────── */
 .sw-stack__code {
-  overflow: auto;
-  border-inline-end: var(--sw-hairline) solid var(--sw-border-strong);
+  position: absolute;
+  inset: 0 0 0 auto;
+  z-index: var(--sw-z-bar);
+  width: min(46rem, 60%);
+  border-inline-start: var(--sw-hairline) solid var(--sw-border-strong);
   background: var(--sw-code-bg);
+}
+
+.sw-stack__code > button {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: var(--sw-z-raised);
+  display: grid;
+  place-items: center;
+  width: var(--sw-target-coarse);
+  height: var(--sw-target-coarse);
+  border: 0;
+  background: var(--sw-code-bg);
+  color: var(--sw-fg);
+  cursor: pointer;
+}
+
+.sw-stack__file {
+  height: 100%;
+  overflow: auto;
   scrollbar-width: thin;
 }
 
-.sw-stack__code .expressive-code,
-.sw-stack__code .expressive-code .frame pre {
+.sw-stack__file:focus {
+  outline: none;
+}
+
+.sw-stack__file .expressive-code,
+.sw-stack__file .expressive-code .frame pre {
   margin: 0;
   border: 0;
   border-radius: 0;
   max-height: none;
 }
 
-/* The file's name stays in view, on the line of the app's own head. */
-.sw-stack__code .expressive-code .frame .header {
-  position: sticky;
-  top: 0;
-  z-index: var(--sw-z-raised);
-  background: var(--sw-code-bg);
-}
-
-.sw-stack__code .ec-line {
-  transition: background-color var(--sw-motion-fast);
-}
-
-.sw-stack__code .ec-line[data-lit] {
+.sw-stack__file .ec-line[data-lit] {
   background: var(--sw-code-line-highlight);
 }
 
-/* ── The app: plain elements, as the file has them ──────────────────── */
-.sw-stack__app {
+/* ── Then: in the reader's own app ──────────────────────────────────── */
+.sw-stack-page__install {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  min-width: 0;
-  color: var(--sw-fg);
-  font-size: var(--sw-text-small);
-  line-height: var(--sw-leading-ui);
+  gap: var(--sw-space-4);
+  justify-items: start;
+  padding: var(--sw-space-section) var(--sw-space-4);
 }
 
-.sw-stack__app > :is(header, footer) {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sw-space-2) var(--sw-space-4);
-  align-items: center;
-  padding: var(--sw-space-3) var(--sw-space-4);
-}
-
-.sw-stack__app > footer {
-  border-top: var(--sw-hairline) solid var(--sw-border-strong);
-}
-
-.sw-stack__app > main {
-  min-height: 0;
-}
-
-.sw-stack__app h2 {
+.sw-stack-page__install h2 {
   margin: 0;
   color: var(--sw-fg-strong);
-  font: var(--sw-weight-semibold) var(--sw-text-h4) / 1.3 var(--sw-font-display);
+  font: var(--sw-weight-bold) var(--sw-text-h3) / var(--sw-leading-heading) var(--sw-font-display);
 }
 
-.sw-stack__app p {
+.sw-stack-page__install .sw-install {
+  width: min(34rem, 100%);
   margin: 0;
 }
 
-.sw-stack__app output {
-  color: var(--sw-fg-muted);
-}
-
-.sw-stack__app output strong {
-  margin-inline-start: var(--sw-space-2);
-  color: var(--sw-fg-strong);
-  font: var(--sw-weight-bold) var(--sw-text-h4) / 1.3 var(--sw-font-display);
-  font-variant-numeric: tabular-nums;
-}
-
-.sw-stack__app > header > output,
-.sw-stack__app > footer > [role="group"] {
-  margin-inline-start: auto;
-}
-
-/* Buttons that belong together stand like cells of one row. */
-.sw-stack__app :is(nav, [role="group"]) {
-  display: flex;
-}
-
-.sw-stack__app > :is(header, footer) button {
-  min-height: var(--sw-space-8);
-  padding: 0 var(--sw-space-3);
-  border: var(--sw-hairline) solid var(--sw-field-edge);
-  border-radius: 0;
-  background: var(--sw-surface-1);
-  color: var(--sw-fg);
-  font: var(--sw-weight-medium) var(--sw-text-small) / 1 var(--sw-font-body);
-  cursor: pointer;
-}
-
-.sw-stack__app > :is(header, footer) button + button {
-  margin-inline-start: calc(-1 * var(--sw-hairline));
-}
-
-.sw-stack__app > :is(header, footer) button[aria-pressed="true"] {
-  position: relative;
-  border-color: var(--sw-accent);
-  background: var(--sw-accent-soft);
-  color: var(--sw-accent-strong);
-}
-
-@media (hover: hover) {
-  .sw-stack__app > :is(header, footer) button:not([aria-pressed="true"]):hover {
-    background: var(--sw-surface-2);
-  }
-}
-
-/* ── React: a shelf over its price list ─────────────────────────────── */
-.sw-stack[data-app="react"] > .sw-stack__app {
-  grid-template-rows: auto minmax(0, 1fr) calc(10 * var(--sw-space-8));
-}
-
-.sw-stack__app > main {
-  border-top: var(--sw-hairline) solid var(--sw-border-strong);
-}
-
-.sw-stack__app .shelf {
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  touch-action: pan-y;
-  /* A pull must not select the sizes. */
-  user-select: none;
-}
-
-.shelf text {
-  fill: var(--sw-fg-strong);
-  font-weight: var(--sw-weight-semibold);
-  text-anchor: middle;
-}
-
-/* The fill handle of a selected cell. */
-.shelf-handle {
-  outline: none;
-  cursor: nesw-resize;
-  touch-action: none;
-}
-
-.shelf-corner {
-  fill: var(--sw-accent);
-  stroke: var(--sw-surface-1);
-  stroke-width: 2.5;
-}
-
-.shelf-handle:focus-visible .shelf-corner {
-  outline: var(--sw-focus-width) solid var(--sw-focus-color);
-  outline-offset: var(--sw-focus-offset);
-}
-
-.sw-showcase__try .sw-install {
-  margin: 0;
-}
-
-/* The hub's picture shows the app, not its file. */
-:root[data-embed] .sw-stack__code {
+/* The hub's picture shows the app alone. */
+:root[data-embed] :is(.sw-stack-page__head, .sw-stack-page__install, .sw-stack__guide) {
   display: none;
 }
 
-:root[data-embed] .sw-stack {
-  grid-template-columns: minmax(0, 1fr);
+@media (min-width: 72rem) {
+  .sw-stack__guide {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: var(--sw-z-raised);
+    /* Up to where the half hours start (EVENING in friday.ts). */
+    width: 19rem;
+  }
 }
 
-/* ── Tablet and phone ───────────────────────────────────────────────── */
 @media (max-width: 71.999rem) {
-  /* Its parts take their place on the page: the app, the name and the task, then the file. */
-  .sw-stack {
+  /* The task stays in view while the reader scrolls to the sheet. */
+  .sw-stack > [data-island] {
     display: contents;
   }
 
-  .sw-stack__app {
-    order: 0;
-    height: var(--wb-height);
+  .sw-stack__guide {
+    position: sticky;
+    top: var(--sw-header-height);
+    z-index: var(--sw-z-sticky);
+    border-bottom: var(--sw-hairline) solid var(--sw-border);
+    background: var(--sw-surface-0);
   }
 
   .sw-stack__code {
-    order: 4;
-    overflow: visible;
-    border-block-start: var(--sw-hairline) solid var(--sw-border-strong);
-    border-inline-end: 0;
+    position: fixed;
+    inset: var(--sw-header-height) 0 0;
+    width: auto;
   }
 
-  .sw-stack__app > :is(header, footer) button {
+  .sw-stack__guide button:not(.sw-stack__lines button),
+  .message button {
     min-height: var(--sw-target-coarse);
   }
+}
 
-  .sw-stack__app > :is(header, footer) > :is(output, [role="group"]) {
-    margin-inline-start: 0;
+@media (max-width: 44rem) {
+  .evening {
+    height: calc(9 * var(--sw-space-8));
+  }
+
+  .evening-message {
+    right: var(--sw-space-3);
+    left: var(--sw-space-3);
+  }
+
+  .evening:has(.message) output {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .evening .person,
+  .sw-stack__app .sheetwrite-fill-handle::after {
+    transition: none;
+    animation: none;
   }
 }

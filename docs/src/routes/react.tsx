@@ -9,7 +9,7 @@ export const Route = createFileRoute("/react")({
   head: () => ({
     meta: pageMeta(
       "Sheetwrite in React",
-      "A React component whose numbers are cells of a spreadsheet: pull the shelf, and formulas give its price. The code runs beside it.",
+      "A shift planner in React with a finished spreadsheet inside: close a gap, pull a shift, change a rule, and see the few lines that do it.",
       "/react/",
     ),
     links: stackLinks,

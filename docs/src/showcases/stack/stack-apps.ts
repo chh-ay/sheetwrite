@@ -1,9 +1,9 @@
-import type { Theme } from "@sheetwrite/core";
+import type { Grid, Theme } from "@sheetwrite/core";
 
 /*
- * The apps under "Does it fit our stack?": each page shows one short file and
- * runs that same file beside it. A step names the code that does it, and those
- * lines light up while the reader points at the step or after they did it.
+ * The apps under "Does it fit our stack?". Each page proves one sentence with
+ * a running app. Its guide always holds one next thing to do; then it says
+ * what happened, and which lines of the shown file did it.
  */
 
 export type StackAppId = "react";
@@ -12,52 +12,32 @@ export type StackAppId = "react";
 export type MountStackApp = (
   host: HTMLElement,
   theme: Partial<Theme>,
+  onGrid: (grid: Grid) => void,
 ) => { setTheme(theme: Partial<Theme>): void; unmount(): void };
 
 export interface StackStep {
   readonly title: string;
   readonly hint: string;
-  /** The app's own button that does the step, by its text, and what the step's button says. */
-  readonly press?: { readonly button: string; readonly label: string };
-  /** What in the app shows that the reader did it: the step is done once this text changes. */
-  readonly watch?: string;
-  /** Each lights a block of the code: the line that has this text, and what is indented under it. */
-  readonly lights: readonly string[];
+  /** Shows the reader the place, such as a selected cell. */
+  readonly start?: (grid: Grid) => void;
+  /** Does the step for a reader who only watches. */
+  readonly act?: (grid: Grid) => void;
+  readonly isDone: (grid: Grid) => boolean;
+  /** What happened, once the step is done. */
+  readonly result: string;
+  readonly why: string;
+  /** The block of the file that did it, by its first line; without one the sheet did it. */
+  readonly lines?: string;
+  /** What the button to the next step says and does. */
+  readonly next?: { readonly label: string; readonly act: (grid: Grid) => void };
 }
 
 export interface StackApp {
-  /** The file the page shows and runs. */
+  /** The sentence the page proves. */
+  readonly claim: string;
+  /** The file the page runs and shows. */
   readonly file: string;
-  readonly task: string;
   readonly packages: string;
   readonly steps: readonly StackStep[];
+  readonly end: string;
 }
-
-export const STACK_APPS: Readonly<Record<StackAppId, StackApp>> = {
-  react: {
-    file: "Shelf.tsx",
-    task: "The shelf is React, and its price is a spreadsheet. Each number on the page is a cell.",
-    packages: "@sheetwrite/react @sheetwrite/core",
-    steps: [
-      {
-        title: "Pull the shelf",
-        hint: "Take its green corner. React writes two cells, and the formulas give its price.",
-        press: { button: "Wide", label: "Make it wide" },
-        watch: "svg",
-        lights: ["function resize"],
-      },
-      {
-        title: "Change the price rule",
-        hint: "Type 60 in B5, or a formula of your own in B8.",
-        watch: "output strong",
-        lights: ["function useCell"],
-      },
-      {
-        title: "Write a formula from React",
-        hint: "The button puts =IF(B3>2,20,0) in B7. In the sheet, Ctrl+Z takes it back.",
-        press: { button: "Start the sale", label: "Start the sale" },
-        lights: ["function startSale"],
-      },
-    ],
-  },
-};
