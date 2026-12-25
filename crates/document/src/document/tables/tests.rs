@@ -499,7 +499,7 @@ fn table(name: &str, words: &str) -> ObjectChange {
 fn with(objects: Vec<ObjectChange>) -> Document {
     let mut document = empty_document();
     document
-        .change(ObjectChanges::new(objects).unwrap().into())
+        .change_as_this_person(ObjectChanges::new(objects).unwrap().into())
         .unwrap();
     document
 }
@@ -667,7 +667,9 @@ fn a_typed_header_renames_its_column_and_the_undo_takes_it_back() {
 
         let headers = document.type_headers(&sheet("s1"), &texts);
         let shown: Vec<_> = headers.renamed.iter().map(|column| column.header).collect();
-        let undo = document.change(headers.changes.into()).unwrap();
+        let undo = document
+            .change_as_this_person(headers.changes.into())
+            .unwrap();
 
         let all = objects(&document);
         let DocumentObject::Table(after) = &all[0].1 else {
@@ -681,7 +683,7 @@ fn a_typed_header_renames_its_column_and_the_undo_takes_it_back() {
             "{name}"
         );
 
-        document.change(undo).unwrap();
+        document.change_as_this_person(undo).unwrap();
         assert_eq!(objects(&document), before, "{name}");
     }
 }
@@ -770,7 +772,7 @@ fn tables_overlap_neither_each_other_nor_a_merge() {
 
     let mut refused = |at: &str| {
         let change = ObjectChanges::new(vec![table("U", at)]).unwrap();
-        document.change(change.into()).err()
+        document.change_as_this_person(change.into()).err()
     };
     assert!(matches!(
         refused("s1 D7:E9 a,b"),
@@ -814,7 +816,9 @@ fn a_table_or_a_merge_is_not_put_onto_a_table() {
     }
 
     let onto_table = ObjectChanges::new(vec![merge("D7:E7")]).unwrap();
-    let refusal = document.change(onto_table.into()).unwrap_err();
+    let refusal = document
+        .change_as_this_person(onto_table.into())
+        .unwrap_err();
     assert!(matches!(
         refusal,
         DocumentRefusal::Object(ObjectRefusal::OverlapsTable(_))
@@ -837,7 +841,7 @@ fn a_merge_goes_where_it_meets_a_table_that_somebody_else_made() {
             assert_eq!(objects(&document), alone, "{made_by:?}");
 
             let (_, undo) = changed.unwrap();
-            document.change(undo.into()).unwrap();
+            document.change_as_this_person(undo.into()).unwrap();
             assert_eq!(objects(&document), before, "{made_by:?}");
         }
     }
@@ -897,7 +901,7 @@ fn a_name_is_spelled_like_no_table_and_unlike_the_others_in_its_scope() {
         (on_sheet("s1"), "Rate"),
     ] {
         let change = ObjectChanges::new(vec![name("n2", scope, text)]).unwrap();
-        let refusal = document.change(change.into()).unwrap_err();
+        let refusal = document.change_as_this_person(change.into()).unwrap_err();
         assert!(
             matches!(
                 refusal,

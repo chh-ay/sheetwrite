@@ -206,7 +206,9 @@ impl XlsxCells {
     #[wasm_bindgen(constructor)]
     #[must_use]
     pub fn new(store: &mut CellStore) -> Self {
-        let cells = Rc::new(RefCell::new(WorkbookCells::start(&mut store.0)));
+        let cells = Rc::new(RefCell::new(WorkbookCells::start(
+            store.0.store_for_old_calls(),
+        )));
         store.0.add_reader(&cells);
         Self(cells)
     }

@@ -24,6 +24,7 @@ impl CellStore {
         row_count: usize,
     ) -> Result<u32, JsError> {
         self.0
+            .store_for_old_calls()
             .new_external_sheet(book, sheet, n_cols, row_count)
             .map_err(javascript_error)
     }
@@ -33,7 +34,9 @@ impl CellStore {
     /// is added again. Returns `false` when the store does not hold it.
     #[wasm_bindgen(js_name = removeExternalSheet)]
     pub fn remove_external_sheet(&mut self, book: &str, sheet: &str) -> bool {
-        self.0.remove_external_sheet(book, sheet)
+        self.0
+            .store_for_old_calls()
+            .remove_external_sheet(book, sheet)
     }
 
     /// Replaces the hidden rows of `sheet`. `manual` holds the rows that the
@@ -56,7 +59,9 @@ impl CellStore {
         manual: &[u32],
         kept: Option<Vec<u32>>,
     ) -> bool {
-        self.0.set_row_visibility(sheet, manual, kept)
+        self.0
+            .store_for_old_calls()
+            .set_row_visibility(sheet, manual, kept)
     }
 
     /// Whether a formula may read the rows that views hide: a cell formula
@@ -80,8 +85,11 @@ impl CellStore {
         expected_cells: Option<usize>,
     ) -> Result<u32, JsError> {
         match expected_cells {
-            Some(cells) => self.0.new_sheet_to_fill(n_cols, row_count, cells),
-            None => self.0.new_sheet(n_cols, row_count),
+            Some(cells) => self
+                .0
+                .store_for_old_calls()
+                .new_sheet_to_fill(n_cols, row_count, cells),
+            None => self.0.store_for_old_calls().new_sheet(n_cols, row_count),
         }
         .map_err(javascript_error)
     }
@@ -114,6 +122,7 @@ impl CellStore {
         max_dirty_cells: usize,
     ) -> Result<u32, JsError> {
         self.0
+            .store_for_old_calls()
             .new_paged_sheet(n_cols, row_count, chunk_rows, byte_budget, max_dirty_cells)
             .map_err(javascript_error)
     }
@@ -123,7 +132,7 @@ impl CellStore {
     /// `id` or the name is refused (see `admitted_sheet_name_key`).
     #[wasm_bindgen(js_name = setSheetName)]
     pub fn set_sheet_name(&mut self, sheet: u32, id: &str, name: &str) -> bool {
-        self.0.set_sheet_name(sheet, id, name)
+        self.0.store_for_old_calls().set_sheet_name(sheet, id, name)
     }
 
     /// Rename a live stable sheet handle and rewrite every resolved formula AST
@@ -131,13 +140,13 @@ impl CellStore {
     /// or the name is refused (see `admitted_sheet_name_key`).
     #[wasm_bindgen(js_name = renameSheet)]
     pub fn rename_sheet(&mut self, sheet: u32, id: &str, name: &str) -> bool {
-        self.0.rename_sheet(sheet, id, name)
+        self.0.store_for_old_calls().rename_sheet(sheet, id, name)
     }
 
     /// Tombstone a stable sheet handle and invalidate every formula reference to it.
     #[wasm_bindgen(js_name = removeSheet)]
     pub fn remove_sheet(&mut self, sheet: u32) -> bool {
-        self.0.remove_sheet(sheet)
+        self.0.store_for_old_calls().remove_sheet(sheet)
     }
 
     /// Gives the sheet added last the handle of the removed sheet `retired`
@@ -149,7 +158,7 @@ impl CellStore {
     /// same sheet again.
     #[wasm_bindgen(js_name = reviveSheet)]
     pub fn revive_sheet(&mut self, retired: u32) {
-        self.0.revive_sheet(retired)
+        self.0.store_for_old_calls().revive_sheet(retired)
     }
 
     /// Set the workbook tab order: every live sheet handle exactly once.
@@ -159,7 +168,7 @@ impl CellStore {
     /// that omits, repeats or adds a handle.
     #[wasm_bindgen(js_name = setSheetOrder)]
     pub fn set_sheet_order(&mut self, order: &[u32]) -> bool {
-        self.0.set_sheet_order(order)
+        self.0.store_for_old_calls().set_sheet_order(order)
     }
 
     /// Row and column pairs of the formulas on `sheet` that hold a 3-D
