@@ -91,18 +91,24 @@ impl Workbook {
         let ((result, after), made) = self.open(WholeEdit::MadeBefore, |workbook| {
             apply_undo(&step, workbook, options)
         });
-        match (after, made) {
-            (StepAfter::Made, Some(MadeEdit { changes, .. })) => {
-                let back = match direction {
-                    Direction::Undo => Direction::Redo,
-                    Direction::Redo => Direction::Undo,
-                };
-                self.steps
-                    .put(back, UndoStep::new(changes.undo, step.revision()));
+        let stays = match after {
+            StepAfter::Kept => {
+                self.steps.put(direction, step);
+                return result;
             }
-            (StepAfter::Kept, _) => self.steps.put(direction, step),
-            (StepAfter::Dropped, _) | (StepAfter::Made, None) => {}
+            StepAfter::Dropped => step.what_stays(),
+            StepAfter::Made { left_out } => left_out.into_iter().map(OthersChange::Cells).collect(),
+        };
+        if let Some(MadeEdit { changes, .. }) = made {
+            let back = match direction {
+                Direction::Undo => Direction::Redo,
+                Direction::Redo => Direction::Undo,
+            };
+            let step_back = UndoStep::new(changes.undo, step.revision());
+            self.steps.put(back, step_back);
         }
+        self.steps
+            .go_past_rest(direction, stays, &self.store.object_formulas());
 
         result
     }

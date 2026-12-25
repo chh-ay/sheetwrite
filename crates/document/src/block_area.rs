@@ -2,7 +2,7 @@
 
 use std::num::NonZeroU32;
 
-use sheetwrite_base::{Area, Axis, CellPos, Col, Row};
+use sheetwrite_base::{Area, Axis, CellPos, Col, LineShift, Lines, PartShift, Row};
 
 use crate::cell_block::{BlockSize, CellOffset};
 
@@ -47,4 +47,28 @@ pub(crate) fn cells_of(area: Area) -> impl Iterator<Item = CellPos> {
             .filter_map(Row::new)
             .map(move |row| CellPos { row, col: column })
     })
+}
+
+/// The cells that go or are pushed, up to the end of the sheet.
+pub(crate) fn cells_not_left_alone(whole_sheet: Area, part: PartShift) -> Option<Area> {
+    let axis = part.shift().axis();
+    let last = whole_sheet.lines(axis).last();
+    let first = match part.shift() {
+        LineShift::Insert(lines) | LineShift::Remove(lines) => lines.first(),
+        LineShift::Move(moved) => moved.from().first().min(moved.landing().first()),
+    };
+
+    let lines = Lines::between(axis, first, last)?;
+    Some(whole_sheet.with_lines(lines).with_lines(part.across()))
+}
+
+/// Each line from one edge of the sheet to the other.
+pub(crate) fn cells_of_lines(lines: Lines) -> Option<Area> {
+    let axis = lines.axis().other();
+    let along = Lines::new(axis, 0, axis.length())?;
+    Some(
+        Area::new(CellPos::A1, CellPos::A1)
+            .with_lines(lines)
+            .with_lines(along),
+    )
 }

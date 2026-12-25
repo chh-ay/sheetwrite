@@ -10,11 +10,14 @@ use sheetwrite_document::{
 
 use super::changes_in_steps::WholeEdit;
 use super::open_workbook::{MadeEdit, OpenWorkbook};
+use crate::query::find::formats::tests::packed_locale;
 use crate::shown_numbers::NumberFormatter;
 use crate::store::pivot_tests::{fixture, PivotPayload, SUM};
 use crate::store::CellStore;
 use crate::types::KIND_EMPTY;
 use crate::{translate_formula, KIND_BOOL, KIND_FORMULA};
+
+mod moves;
 
 const ROW_COUNT: u32 = 12;
 const COLUMN_COUNT: u32 = 8;
@@ -69,8 +72,10 @@ fn open<T>(
     then: impl FnOnce(OpenWorkbook<'_>) -> T,
 ) -> (T, Option<MadeEdit>) {
     let permissions = Permissions::new(Vec::new()).unwrap();
+    let mut numbers = NumberFormatter::default();
+    assert!(numbers.set_locales(&packed_locale()));
     let read_typing = |text: &str, is_text_cell: bool, locale: &str| {
-        NumberFormatter::default().typed_input(text, is_text_cell, locale)
+        numbers.typed_input(text, is_text_cell, locale)
     };
     let mut made = None;
     let answer = then(OpenWorkbook::new(
@@ -240,14 +245,16 @@ fn an_edit_is_judged_after_the_ones_before_it() {
     assert_eq!(changed.local_revision, applied.local_revision + 2);
 }
 
-/// B has dollars, C is a text column, D2 has a link, and E is General in small letters.
+/// B has dollars, C is a text column, D2 has a link, E is General in small letters, and G
+/// reads German numbers.
 #[test]
 fn a_typed_text_and_a_format_start_from_what_the_cell_shows() {
     let mut store = store();
     let columns = r##"[
         {"firstIndex":1,"lastIndex":1,"settings":{"format":{"numberFormat":{"code":"$0.00"}}}},
         {"firstIndex":2,"lastIndex":2,"settings":{"format":{"numberFormat":{"code":"@"}}}},
-        {"firstIndex":4,"lastIndex":4,"settings":{"format":{"numberFormat":{"code":"general"}}}}
+        {"firstIndex":4,"lastIndex":4,"settings":{"format":{"numberFormat":{"code":"general"}}}},
+        {"firstIndex":6,"lastIndex":6,"settings":{"numberLocale":"de-DE"}}
     ]"##;
     let settings = SettingsChange::Columns(from_json(columns).unwrap());
     let of_sheet = DocumentChanges {
@@ -273,6 +280,16 @@ fn a_typed_text_and_a_format_start_from_what_the_cell_shows() {
     assert_eq!(store.get_cell(0, 1, 2).string().as_deref(), Some("5%"));
     assert!(style_of(&store, 3).contains("#0563c1"), "D is still a link");
     assert_eq!(style_of(&store, 4), r#"[{"numberFormat":{"code":"0%"}}]"#);
+
+    apply(
+        &mut store,
+        r#"[{"action":"enterText","target":"Data!F1:G1","text":"1,5"}]"#,
+    );
+    assert_eq!(store.get_cell(0, 0, 6).num(), 1.5);
+    assert!(
+        store.get_cell(0, 0, 5).num() != 1.5,
+        "F reads English numbers"
+    );
 
     let bold = r#"[{"action":"setCellStyle","target":"Data!B2","style":{"font":{"bold":true}}}]"#;
     apply(&mut store, bold);

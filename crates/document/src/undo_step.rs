@@ -2,10 +2,12 @@
 
 use sheetwrite_base::{Area, LineShift, Shift};
 
+use crate::block_area::cells_of_lines;
 use crate::cell_block::builder::BlockError;
 use crate::change::after_earlier_lines::AfterEarlier;
 use crate::change::passed_edits::PassedEdit;
-use crate::change::{Change, Undo};
+use crate::change::{on_sheet, Change, Undo};
+use crate::document::DocumentChanges;
 use crate::formula::FormulaReferences;
 use crate::ids::SheetId;
 use crate::object::change::ObjectKey;
@@ -30,18 +32,16 @@ pub enum OthersChange {
     Object(ObjectKey),
 }
 
-/// A step without the cells that others wrote since.
+/// What a step can still do beside other people.
 #[derive(Debug)]
-pub(crate) struct LeftOfStep {
-    pub changes: Vec<Change>,
-    pub left_out: Vec<LeftOutOnSheet>,
-}
-
-#[derive(Debug)]
-pub(crate) struct LeftOutOnSheet {
-    pub sheet_id: SheetId,
-    /// Each of them once.
-    pub areas: Vec<Area>,
+pub(crate) enum LeftOfStep {
+    Changes {
+        changes: Vec<Change>,
+        /// Left out, because others wrote there since. Each area once, sheet by sheet.
+        others: Vec<SheetArea>,
+    },
+    /// The step would remove or move these cells, which somebody else wrote.
+    HeldBy(SheetArea),
 }
 
 impl OthersChange {
@@ -60,30 +60,22 @@ impl OthersChange {
             }];
         }
         if let Change::Document(changes) = change {
-            let keys = changes.objects.iter().map(|(key, _)| key.clone());
+            let DocumentChanges {
+                tabs,
+                settings,
+                objects,
+            } = changes;
+            debug_assert!(
+                tabs.is_empty() && settings.is_empty(),
+                "the engine makes neither yet, so no step knows what to do about them"
+            );
+
+            let keys = objects.iter().map(|(key, _)| key.clone());
             return keys.map(Self::Object).collect();
         }
 
         let areas = change.touched_areas().into_iter();
         areas.map(Self::Cells).collect()
-    }
-}
-
-impl LeftOfStep {
-    fn leave_out(&mut self, sheet_id: &SheetId, areas: Vec<Area>) {
-        let mut on_sheets = self.left_out.iter_mut();
-        if let Some(same) = on_sheets.find(|same| same.sheet_id == *sheet_id) {
-            let new: Vec<Area> = areas
-                .into_iter()
-                .filter(|area| !same.areas.contains(area))
-                .collect();
-            same.areas.extend(new);
-        } else {
-            self.left_out.push(LeftOutOnSheet {
-                sheet_id: sheet_id.clone(),
-                areas,
-            });
-        }
     }
 }
 
@@ -152,34 +144,60 @@ impl UndoStep {
         Ok(for_step_before)
     }
 
+    /// For the steps before this one, when it can't be made: what its edit did stays, as if
+    /// somebody else had done it.
+    #[must_use]
+    pub fn what_stays(&self) -> Vec<OthersChange> {
+        let edit = self.undo.changes().iter().rev();
+        let parts = edit.flat_map(OthersChange::of).map(|part| match part {
+            OthersChange::Lines { sheet, edit } => OthersChange::Lines {
+                sheet,
+                edit: edit.reversed(),
+            },
+            OthersChange::Cells(_) | OthersChange::Object(_) => part,
+        });
+        parts.collect()
+    }
+
     pub(crate) fn left(&self) -> Result<LeftOfStep, BlockError> {
-        let mut left = LeftOfStep {
-            changes: Vec::with_capacity(self.undo.changes().len()),
-            left_out: Vec::new(),
-        };
+        let sheets = self.others.sheets();
+        let mut others: Vec<SheetArea> = sheets
+            .flat_map(|sheet| {
+                self.others
+                    .on_sheet(sheet)
+                    .map(|area| on_sheet(sheet, area))
+            })
+            .collect();
+
+        let mut left = Vec::with_capacity(self.undo.changes().len());
+        let mut left_out: Vec<SheetArea> = Vec::new();
         for change in self.undo.changes() {
-            let Some(written) = change.written_cells() else {
-                left.changes.push(change.clone());
-                continue;
-            };
-            let others: Vec<Area> = self.others.on_sheet(written.sheet_id).collect();
-            let shared: Vec<Area> = written
-                .areas
-                .iter()
-                .flat_map(|area| others.iter().filter_map(|other| area.intersection(*other)))
-                .collect();
-            if shared.is_empty() {
-                left.changes.push(change.clone());
-                continue;
+            if let Some(held) = held_by_others(change, &others) {
+                return Ok(LeftOfStep::HeldBy(held));
+            }
+            if change.moves_cells() {
+                let moved = others.into_iter();
+                others = moved.flat_map(|cells| place_after(change, cells)).collect();
             }
 
-            if let AfterEarlier::Left { changes, .. } = change.without(&shared)? {
-                left.changes.extend(changes);
+            let shared = shared_cells(&change.touched_areas(), &others);
+            if change.moves_cells() || shared.is_empty() {
+                left.push(change.clone());
+                continue;
             }
-            left.leave_out(written.sheet_id, shared);
+            let areas: Vec<Area> = shared.iter().map(|cells| cells.area).collect();
+            if let AfterEarlier::Left { changes, .. } = change.without(&areas)? {
+                left.extend(changes);
+            }
+            left_out.extend(shared);
         }
 
-        Ok(left)
+        left_out.sort_by(|one, next| one.sheet_id.cmp(&next.sheet_id));
+        left_out.dedup();
+        Ok(LeftOfStep::Changes {
+            changes: left,
+            others: left_out,
+        })
     }
 
     fn go_past_lines(
@@ -213,6 +231,35 @@ impl UndoStep {
     }
 }
 
+/// A line with somebody else's cell isn't removed, and what they wrote into cut or sorted
+/// cells isn't moved.
+fn held_by_others(change: &Change, others: &[SheetArea]) -> Option<SheetArea> {
+    let removed = if let Change::Shift {
+        sheet,
+        shift: Shift::Lines(LineShift::Remove(lines)),
+    } = change
+    {
+        cells_of_lines(*lines).map(|area| on_sheet(sheet, area))
+    } else {
+        None
+    };
+
+    let mut taken = change.moved_areas();
+    taken.extend(removed);
+    shared_cells(&taken, others).into_iter().next()
+}
+
+fn shared_cells(cells: &[SheetArea], others: &[SheetArea]) -> Vec<SheetArea> {
+    let pairs = cells.iter().flat_map(|own| {
+        let same_sheet = others.iter().filter(|other| other.sheet_id == own.sheet_id);
+        same_sheet.filter_map(|other| {
+            let area = own.area.intersection(other.area)?;
+            Some(on_sheet(&own.sheet_id, area))
+        })
+    });
+    pairs.collect()
+}
+
 fn place_after(change: &Change, place: SheetArea) -> Vec<SheetArea> {
     if let Change::Shift {
         sheet,
@@ -224,11 +271,7 @@ fn place_after(change: &Change, place: SheetArea) -> Vec<SheetArea> {
         }
 
         let parts = edit.split(place.area).into_iter();
-        let after = parts.map(|(_, area)| SheetArea {
-            sheet_id: sheet.clone(),
-            area,
-        });
-        return after.collect();
+        return parts.map(|(_, area)| on_sheet(sheet, area)).collect();
     }
 
     // The cell can be anywhere in what a cut or a sort moves. Rather leave out too much than

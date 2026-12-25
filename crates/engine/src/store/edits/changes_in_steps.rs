@@ -8,7 +8,7 @@ use sheetwrite_document::{AllowedChange, Change, ChangeRefusal, MadeBy, SheetId,
 use super::carried_along::CarriedAlong;
 use super::made_changes::MadeChanges;
 use super::room::UnsavedLimit;
-use super::structural_changes::{is_structural, make_next, moves_cells};
+use super::structural_changes::make_next;
 use crate::eval::{RandomSource, SpillHolderChange};
 use crate::formula_slots::{ChangedFormulas, FormulaId};
 use crate::graph::{DirtyRect, DirtyState};
@@ -120,15 +120,14 @@ impl ChangesInSteps<'_> {
         })
     }
 
-    /// Makes an undo or a redo as [`Self::make`] makes an edit. It may do what an edit
-    /// may not: a row that was moved into a table can leave it again.
+    /// Makes an undo or a redo that nobody has judged, to ask what it would do. It may do
+    /// what an edit may not: a row that was moved into a table can leave it again.
     ///
     /// # Errors
     ///
     /// Why nothing was changed.
-    #[cfg(test)]
-    pub(crate) fn make_undo(&mut self, undo: &Undo) -> Result<(), ChangeRefusal> {
-        self.all_or_none(|steps| steps.make_parts(undo.changes(), MadeBy::Undo))
+    pub(crate) fn try_undo(&mut self, changes: &[Change]) -> Result<(), ChangeRefusal> {
+        self.all_or_none(|steps| steps.make_parts(changes, MadeBy::Undo))
     }
 
     fn all_or_none(
@@ -158,9 +157,9 @@ impl ChangesInSteps<'_> {
 
     /// Makes one part of [`make_next`].
     fn make_part(&mut self, part: &[Change], made_by: MadeBy) -> Result<UndoOfStep, ChangeRefusal> {
-        let moved = part.first().filter(|change| is_structural(change));
+        let moved = part.first().filter(|change| change.is_structural());
         let carried = moved
-            .filter(|change| moves_cells(change))
+            .filter(|change| change.moves_cells())
             .map(|_| CarriedAlong::of(self.store));
 
         self.store.formula_slots.begin_saving(std::iter::empty());

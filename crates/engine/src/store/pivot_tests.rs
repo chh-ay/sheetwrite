@@ -111,6 +111,13 @@ pub(crate) fn fixture(rows: usize) -> (CellStore, u32, u32) {
     (store, source, output)
 }
 
+/// Fills cells of `output` from A1 on.
+pub(crate) fn make_fixture_pivot(store: &mut CellStore, source: u32, output: u32) {
+    let pivot = fixture_pivot(source, 12, &[SUM]);
+    assert!(store.set_pivots(output, &pivot.numbers(), vec!["pivot".into()]));
+    store.recompute(output);
+}
+
 /// Installs the fixture pivot at A1 of `output` and requires its output.
 pub(crate) fn install(store: &mut CellStore, source: u32, output: u32, rows: usize, kinds: &[u32]) {
     let payload = fixture_pivot(source, rows, kinds).numbers();

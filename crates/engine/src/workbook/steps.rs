@@ -59,6 +59,17 @@ impl Steps {
         go_past(&mut self.redo, theirs.to_vec(), formulas);
     }
 
+    /// Something of the step that was taken last stays as it is. The steps behind it were
+    /// made for a workbook without it.
+    pub(super) fn go_past_rest(
+        &mut self,
+        direction: Direction,
+        rest: Vec<OthersChange>,
+        formulas: &dyn FormulaReferences,
+    ) {
+        go_past(self.list(direction), rest, formulas);
+    }
+
     const fn list(&mut self, direction: Direction) -> &mut Vec<UndoStep> {
         match direction {
             Direction::Undo => &mut self.undo,

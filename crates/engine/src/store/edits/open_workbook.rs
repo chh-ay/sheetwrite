@@ -3,13 +3,14 @@
 use std::borrow::Cow;
 use std::cell::RefCell;
 
-use sheetwrite_base::{Area, CellPos};
+use sheetwrite_base::{Area, CellPos, Lines};
 use sheetwrite_document::{
-    AllowedChange, BlockSize, CalculatedCells, CellBlock, ChangeRefusal, DocumentObject,
+    AllowedChange, BlockSize, CalculatedCells, CellBlock, Change, ChangeRefusal, DocumentObject,
     EditableWorkbook, EditedSheet, EditedWorkbook, Formula, FormulaReference, FormulaReferences,
-    LockState, ObjectScope, ObjectType, OnDemandObject, Permissions, ProtectedRange,
-    ProtectedWorkbook, RuleAnswer, RuleValue, SheetArea, SheetId, Style, StyleRuns, TriedCell,
-    TypedCells, UndoList, UndoableWorkbook, ValidationRule,
+    LockState, NoOrder, ObjectScope, ObjectType, OnDemandObject, Permissions, ProtectedRange,
+    ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue, SheetArea, SheetId,
+    SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell, TypedCells, UndoList,
+    UndoableWorkbook, ValidationRule,
 };
 
 use crate::calc::parse;
@@ -96,6 +97,17 @@ impl ProtectedWorkbook for OpenWorkbook<'_> {
         })
     }
 
+    fn sheet_protection(&self, sheet_id: &SheetId) -> Option<SheetProtection> {
+        self.read(|store| {
+            let settings = store.objects.document().settings(sheet_id)?;
+            settings.protection.clone()
+        })
+    }
+
+    fn locked_by_format(&self, area: &SheetArea) -> Vec<Area> {
+        self.read_results(|store| store.locked_by_format(area))
+    }
+
     fn permissions(&self) -> &Permissions {
         self.permissions
     }
@@ -144,6 +156,19 @@ impl EditedWorkbook for OpenWorkbook<'_> {
                 .into_iter();
             found.filter_map(validation_rule).cloned().collect()
         })
+    }
+
+    fn tables(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<Table> {
+        self.read(|store| {
+            let found = store
+                .objects_on(sheet_id, ObjectType::Table, areas)
+                .into_iter();
+            found.filter_map(table).cloned().collect()
+        })
+    }
+
+    fn rows_to_remove(&self, sheet_id: &SheetId, rows: Lines) -> RowsToRemove {
+        self.read(|store| store.objects.document().rows_to_remove(sheet_id, rows))
     }
 
     fn rule_values(
@@ -210,6 +235,30 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         })
     }
 
+    fn spills(&self, cells: &SheetArea) -> Vec<Area> {
+        if self.read(|store| !store.can_have_spills()) {
+            return Vec::new();
+        }
+        self.read_results(|store| {
+            // Nothing is known of a sheet that isn't there, so nothing may be sorted.
+            let Some(sheet) = store.tabs.with_id(&cells.sheet_id) else {
+                return vec![cells.area];
+            };
+            let met = store.spills_over(sheet, cells.area);
+            met.filter(|area| area.first() != area.last()).collect()
+        })
+    }
+
+    fn pivots(&self, sheet_id: &SheetId) -> Vec<Area> {
+        if self.read(|store| store.pivots.is_none()) {
+            return Vec::new();
+        }
+        self.read_results(|store| {
+            let sheet = store.tabs.with_id(sheet_id);
+            sheet.map_or_else(Vec::new, |handle| store.pivot_areas(handle))
+        })
+    }
+
     fn cells_not_loaded(&self, area: &SheetArea) -> Option<Area> {
         let first = self.read(|store| store.first_cell_not_loaded(area))?;
         Some(Area::new(first, first))
@@ -221,6 +270,14 @@ impl EditedWorkbook for OpenWorkbook<'_> {
 
     fn is_blank(&self, area: &SheetArea) -> bool {
         self.read(|store| store.is_area_blank(area))
+    }
+
+    fn has_nothing(&self, area: &SheetArea) -> bool {
+        self.read(|store| store.has_nothing(area))
+    }
+
+    fn sorted_rows(&self, rows: &SheetArea, keys: &SortKeys) -> Result<RowOrder, NoOrder> {
+        self.read_results(|store| store.sorted_rows(rows, keys))
     }
 
     fn typed_cells(&self, cells: &SheetArea, text: &str) -> Option<Vec<TypedCells>> {
@@ -289,12 +346,12 @@ impl UndoableWorkbook for OpenWorkbook<'_> {
 
     fn on_trial<T>(
         &mut self,
-        changes: Vec<AllowedChange>,
+        changes: &[Change],
         ask: impl FnOnce(&Self) -> T,
     ) -> Result<T, ChangeRefusal> {
         let steps = self.steps.get_mut();
         let step_count = steps.step_count();
-        steps.make(changes)?;
+        steps.try_undo(changes)?;
 
         let answer = ask(self);
         self.steps.get_mut().take_back_to(step_count);
@@ -305,6 +362,14 @@ impl UndoableWorkbook for OpenWorkbook<'_> {
 const fn protected_range(object: &DocumentObject) -> Option<&ProtectedRange> {
     if let DocumentObject::ProtectedRange(range) = object {
         Some(range)
+    } else {
+        None
+    }
+}
+
+const fn table(object: &DocumentObject) -> Option<&Table> {
+    if let DocumentObject::Table(table) = object {
+        Some(table)
     } else {
         None
     }
@@ -327,14 +392,14 @@ impl CellStore {
     fn edited_sheet(&self, handle: SheetHandle) -> Option<EditedSheet> {
         let cells = &self.sheets.get(handle.index())?.cells;
 
-        Some(EditedSheet {
-            sheet_id: self.tabs.id(handle)?.clone(),
-            name: self.tabs.names()[handle].clone(),
-            size: BlockSize::new(
+        EditedSheet::new(
+            self.tabs.id(handle)?.clone(),
+            self.tabs.names()[handle].clone(),
+            BlockSize::new(
                 u32_from_usize(cells.row_count()),
                 u32_from_usize(cells.n_cols()),
             )?,
-        })
+        )
     }
 
     pub(super) fn objects_on(

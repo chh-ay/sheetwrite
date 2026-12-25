@@ -42,10 +42,14 @@ choice! {
         Protected = "protected",
         /// The formula of a protected range locks the cells.
         Locked = "locked",
+        /// The sheet is protected as a whole and doesn't allow this.
+        ProtectedSheet = "protected-sheet",
         PivotOutput = "pivot-output",
         SplitsSpill = "splits-spill",
         /// An undo leaves alone what somebody else wrote since.
         ChangedByOther = "changed-by-other",
+        SplitsMerge = "splits-merge",
+        SplitsTable = "splits-table",
         NotLoaded = "not-loaded",
         NoRoom = "no-room",
         NoChange = "no-change",
@@ -60,6 +64,9 @@ choice! {
         ValidationAlert = "validation-alert",
     }
 }
+
+/// In the order in which they were found.
+pub type Problems = Vec<Problem>;
 
 impl ProblemCode {
     #[must_use]
@@ -86,8 +93,12 @@ impl ProblemCode {
             | Self::OutsideSheet
             | Self::Protected
             | Self::Locked
+            | Self::ProtectedSheet
             | Self::PivotOutput
             | Self::SplitsSpill
+            | Self::ChangedByOther
+            | Self::SplitsMerge
+            | Self::SplitsTable
             | Self::NotLoaded
             | Self::NoRoom
             | Self::FileExists
@@ -97,7 +108,6 @@ impl ProblemCode {
             Self::CircularReference
             | Self::SavedResultDiffers
             | Self::NotChecked
-            | Self::ChangedByOther
             | Self::ValidationAlert => ProblemSeverity::Warning,
             Self::NoSavedResult | Self::NoChange => ProblemSeverity::Info,
         }
@@ -139,9 +149,12 @@ impl ProblemCode {
             Self::UnknownField => "Check the spelling, or leave the field out.",
             Self::OutsideSheet => "Choose cells inside the sheet.",
             Self::Protected | Self::Locked => "Write to other cells.",
+            Self::ProtectedSheet => "Take the protection off the sheet first.",
             Self::PivotOutput => "Change the pivot table, or write beside it.",
             Self::SplitsSpill => "Clear the cell that holds the formula.",
             Self::ChangedByOther => "Change the cells by hand if you want the old values.",
+            Self::SplitsMerge => "Take all merged cells, or unmerge them first.",
+            Self::SplitsTable => "Take the whole table, or whole rows of it below its header.",
             Self::NotLoaded => "Load the cells, then make the edit again.",
             Self::NoRoom => "Save the changes, or edit fewer cells.",
             Self::NoChange => "Nothing needs to be done.",

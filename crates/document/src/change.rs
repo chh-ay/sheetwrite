@@ -5,10 +5,10 @@ pub(crate) mod passed_edits;
 pub(crate) mod row_sort;
 
 use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::{Area, CellPos, Cut, Lines, PartShift, Shift};
+use sheetwrite_base::{Area, CellPos, Cut, Shift};
 
 use self::row_sort::RowSort;
-use crate::block_area::area_of_block;
+use crate::block_area::{area_of_block, cells_not_left_alone, cells_of_lines};
 use crate::cell_block::CellBlock;
 use crate::document::{DocumentChanges, DocumentRefusal};
 use crate::ids::SheetId;
@@ -126,6 +126,15 @@ impl Change {
         areas.map(|area| on_sheet(written.sheet_id, area)).collect()
     }
 
+    /// Whether other cells are in the places of the sheet after the change.
+    #[must_use]
+    pub const fn moves_cells(&self) -> bool {
+        matches!(
+            self,
+            Self::Shift { .. } | Self::CutToSheet { .. } | Self::Permute(_)
+        )
+    }
+
     /// What a cut, a sort or a shift of cells puts in another place.
     pub(crate) fn moved_areas(&self) -> Vec<SheetArea> {
         match self {
@@ -133,8 +142,12 @@ impl Change {
                 sheet,
                 shift: Shift::Part(part),
             } => {
-                let across = all_cells_across(*part).into_iter();
-                across.map(|area| on_sheet(sheet, area)).collect()
+                let whole_sheet = cells_of_lines(part.across());
+                let pushed = whole_sheet.and_then(|cells| cells_not_left_alone(cells, *part));
+                pushed
+                    .into_iter()
+                    .map(|area| on_sheet(sheet, area))
+                    .collect()
             }
             Self::Shift {
                 sheet,
@@ -181,6 +194,21 @@ impl Change {
             | Self::Document(_) => 0,
         };
         size_of::<Self>() + held
+    }
+
+    /// Whether cells get other places or the document beside them changes. The changes
+    /// after it are written in terms of what it leaves.
+    #[must_use]
+    pub const fn is_structural(&self) -> bool {
+        match self {
+            Self::Shift { .. } | Self::CutToSheet { .. } | Self::Permute(_) | Self::Document(_) => {
+                true
+            }
+            Self::Cells { .. }
+            | Self::ScatteredCells { .. }
+            | Self::ClearCells(_)
+            | Self::Styles { .. } => false,
+        }
     }
 
     /// Also for a cut inside of one sheet.
@@ -272,18 +300,11 @@ impl Undo {
     }
 }
 
-fn on_sheet(sheet: &SheetId, area: Area) -> SheetArea {
+pub(crate) fn on_sheet(sheet: &SheetId, area: Area) -> SheetArea {
     SheetArea {
         sheet_id: sheet.clone(),
         area,
     }
-}
-
-fn all_cells_across(part: PartShift) -> Option<Area> {
-    let axis = part.shift().axis();
-    let along = Lines::new(axis, 0, axis.length())?;
-    let across = Area::new(CellPos::A1, CellPos::A1).with_lines(part.across());
-    Some(across.with_lines(along))
 }
 
 #[cfg(test)]

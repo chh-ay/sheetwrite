@@ -5,12 +5,16 @@ use sheetwrite_base::Area;
 
 use crate::address::A1Reference;
 use crate::change::{ChangeRefusal, NoRoom};
+use crate::document::DocumentRefusal;
 use crate::edits::closed_cells::{ClosedBy, ClosedCells};
-use crate::edits::workbook::{CalculatedCells, EditedSheet, LockState};
+use crate::edits::edit::EditAction;
+use crate::edits::workbook::{CalculatedCells, EditedSheet, LockState, NoOrder};
 use crate::formula::FormulaReferences;
+use crate::object::refusal::ObjectRefusal;
 use crate::object_type::ObjectType;
 use crate::problem::{Places, Problem, ProblemCode, ProblemObject};
 use crate::protected_range::ProtectedRange;
+use crate::sheet_protection::SheetAction;
 
 /// A rule with more refused places than this gives one problem that counts them.
 pub(super) const PLACES_LISTED_MAX: usize = 1_000;
@@ -43,13 +47,60 @@ pub(super) fn refused_by_reason(
     }
 
     for RefusedCells { problem, areas } in &mut refused {
-        if areas.len() > 1 {
-            problem.count = Some(u32_from_usize(areas.len()));
-            problem.places = Some(Places::on_sheet(&sheet.name, areas));
-        }
+        count_places(problem, sheet, areas);
     }
 
     refused
+}
+
+fn count_places(problem: &mut Problem, sheet: &EditedSheet, areas: &[Area]) {
+    if areas.len() > 1 {
+        problem.count = Some(u32_from_usize(areas.len()));
+        problem.places = Some(Places::on_sheet(&sheet.name, areas));
+    }
+}
+
+/// `None` without such cells.
+pub(super) fn locked_by_format_problem(
+    sheet: &EditedSheet,
+    areas: Vec<Area>,
+) -> Option<RefusedCells> {
+    let reference = A1Reference::new(Some(&sheet.name), *areas.first()?);
+    let message = format!(
+        "{reference} is locked, and the sheet {} is protected.",
+        sheet.name
+    );
+    let mut problem = Problem::new(ProblemCode::ProtectedSheet, message)
+        .with_hint("Take the protection off the sheet, or write to cells that aren't locked.")
+        .at(reference);
+
+    count_places(&mut problem, sheet, &areas);
+    Some(RefusedCells { problem, areas })
+}
+
+pub(super) fn sheet_problem(sheet: &EditedSheet, action: SheetAction) -> Problem {
+    let what = match action {
+        SheetAction::FormatCells => "formatting cells",
+        SheetAction::FormatRows => "formatting rows",
+        SheetAction::FormatColumns => "formatting columns",
+        SheetAction::InsertRows => "inserting rows",
+        SheetAction::InsertColumns => "inserting columns",
+        SheetAction::DeleteRows => "deleting rows",
+        SheetAction::DeleteColumns => "deleting columns",
+        SheetAction::MoveLines => "moving rows or columns",
+        SheetAction::PushCells => "inserting or deleting single cells",
+        SheetAction::Sort => "sorting",
+        SheetAction::Filter => "filtering",
+        SheetAction::InsertLinks => "inserting links",
+        SheetAction::EditObjects => "changing notes, charts and pictures",
+        SheetAction::ChangePivots => "changing pivot tables",
+    };
+    let message = format!(
+        "The sheet {} is protected and doesn't allow {what}.",
+        sheet.name
+    );
+    Problem::new(ProblemCode::ProtectedSheet, message)
+        .with_hint("Take the protection off the sheet first.")
 }
 
 fn closed_problem(
@@ -162,7 +213,8 @@ pub(super) fn change_problem(refusal: ChangeRefusal) -> Problem {
                 format!("{place} isn't loaded yet, and its style can't be saved alone."),
             )
         }
-        ChangeRefusal::NoSuchSheet(_) => {
+        ChangeRefusal::NoSuchSheet(_)
+        | ChangeRefusal::Document(DocumentRefusal::NoSuchSheet(_)) => {
             Problem::new(ProblemCode::SheetNotFound, "The sheet of an edit is gone.")
         }
         ChangeRefusal::OutsideSheet(cells) => {
@@ -173,11 +225,90 @@ pub(super) fn change_problem(refusal: ChangeRefusal) -> Problem {
                 format!("{place} is outside the sheet."),
             )
         }
-        ChangeRefusal::Document(_) | ChangeRefusal::NotMadeHere => Problem::new(
-            ProblemCode::EditNotSupported,
-            "The workbook can't move cells or change objects here yet.",
-        ),
+        ChangeRefusal::Document(DocumentRefusal::Object(object)) => object_problem(&object),
+        ChangeRefusal::Document(DocumentRefusal::Tab(_)) | ChangeRefusal::NotMadeHere => {
+            Problem::new(
+                ProblemCode::EditNotSupported,
+                "The workbook can't move cells or change objects here yet.",
+            )
+        }
     }
+}
+
+/// Why the objects around moved cells don't let them go.
+fn object_problem(refusal: &ObjectRefusal) -> Problem {
+    let (code, message) = match refusal {
+        ObjectRefusal::TearsMerge(_) | ObjectRefusal::OverlapsMerge(_) => (
+            ProblemCode::SplitsMerge,
+            "The move would split merged cells.".to_owned(),
+        ),
+        ObjectRefusal::TearsTable(_) | ObjectRefusal::OverlapsTable(_) => (
+            ProblemCode::SplitsTable,
+            "The move would split a table.".to_owned(),
+        ),
+        ObjectRefusal::RemovesTableHeader(_) => (
+            ProblemCode::SplitsTable,
+            "A table's header row can't go without the rest of the table.".to_owned(),
+        ),
+        ObjectRefusal::RemovesTableRows(_) => (
+            ProblemCode::SplitsTable,
+            "A table keeps at least one row under its header.".to_owned(),
+        ),
+        ObjectRefusal::PartsCellsFromLock(_) => (
+            ProblemCode::Locked,
+            "The move would part cells from the ones that say whether they are locked. \
+             Insert, delete or move whole rows or columns instead."
+                .to_owned(),
+        ),
+        ObjectRefusal::NotFound(_)
+        | ObjectRefusal::CellHasNote(_)
+        | ObjectRefusal::CellHasSparkline(_)
+        | ObjectRefusal::TableDoesntFitItsArea(_)
+        | ObjectRefusal::FormulaTooLong(_)
+        | ObjectRefusal::TooManyAreas(_)
+        | ObjectRefusal::TooMany(_)
+        | ObjectRefusal::NameTaken(_)
+        | ObjectRefusal::RelatesTableToItself(_)
+        | ObjectRefusal::ColumnsAlreadyRelated(_)
+        | ObjectRefusal::TablesAlreadyRelated(_)
+        | ObjectRefusal::ClosesRelationshipCycle(_)
+        | ObjectRefusal::OutputTableTaken(_)
+        | ObjectRefusal::JoinsMissingQuery { .. }
+        | ObjectRefusal::JoinsItself(_)
+        | ObjectRefusal::PivotHasProblem { .. }
+        | ObjectRefusal::PivotsReadDifferentSources(_)
+        | ObjectRefusal::OverlapsDashboardItem(_)
+        | ObjectRefusal::ImageNotFound(_) => (
+            ProblemCode::InvalidEdit,
+            format!("The workbook refuses the edit: {}.", refusal.code()),
+        ),
+    };
+
+    let object = refusal.object().map(|key| ProblemObject {
+        object_type: key.object_type,
+        id: key.id.clone(),
+        name: None,
+    });
+    Problem {
+        object,
+        ..Problem::new(code, message)
+    }
+}
+
+/// `place` are the rows that should be sorted.
+pub(super) fn no_order_problem(reason: NoOrder, place: A1Reference) -> Problem {
+    match reason {
+        NoOrder::MergedCells => {
+            let message = "To sort these rows, all merged cells need to have the same size.";
+            Problem::new(ProblemCode::SplitsMerge, message).at(place)
+        }
+        NoOrder::NotHere => not_possible(EditAction::SortRows),
+    }
+}
+
+pub(super) fn not_possible(action: EditAction) -> Problem {
+    let message = format!("The edit {} isn't possible here yet.", action.word());
+    Problem::new(ProblemCode::EditNotSupported, message)
 }
 
 pub(super) fn no_room_problem(no_room: NoRoom) -> Problem {

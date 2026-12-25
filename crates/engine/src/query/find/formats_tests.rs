@@ -9,7 +9,7 @@ const DAYS: usize = 7;
 
 /// de-DE's separators, short date and long time as the host packs them,
 /// with names a test can tell from US English's (`month1`, `mon1`, ...).
-fn packed_locale() -> Vec<String> {
+pub(crate) fn packed_locale() -> Vec<String> {
     let mut packed = strings(&[
         "de-DE",
         ",",
