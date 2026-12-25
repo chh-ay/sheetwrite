@@ -17,7 +17,7 @@ use crate::cell_area::area_between;
 use crate::convert::u32_from_usize;
 use crate::formula_rewrite::translate_formula;
 use crate::sheet_handle::SheetHandle;
-use crate::store::edits::changes_in_steps::ChangesInSteps;
+use crate::store::edits::changes_in_steps::{ChangesInSteps, WholeEdit};
 use crate::store::edits::made_changes::MadeChanges;
 use crate::store::edits::room::rect_of;
 use crate::store::edits::typing::ReadTyping;
@@ -57,7 +57,7 @@ impl<'s> OpenWorkbook<'s> {
         made: &'s mut Option<MadeEdit>,
     ) -> Self {
         Self {
-            steps: RefCell::new(store.changes_in_steps()),
+            steps: RefCell::new(store.changes_in_steps(WholeEdit::New)),
             permissions,
             read_typing,
             made,
@@ -325,7 +325,7 @@ fn validation_rule(object: &DocumentObject) -> Option<&ValidationRule> {
 }
 
 impl CellStore {
-    fn objects_on(
+    pub(super) fn objects_on(
         &self,
         sheet_id: &SheetId,
         object_type: ObjectType,

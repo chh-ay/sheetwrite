@@ -66,6 +66,7 @@
     "crates/document/src/address.rs": 1,
     "crates/document/src/cell_block.rs": 1,
     "crates/document/src/document/settings_tests.rs": 1,
+    "crates/document/src/edits/plan.rs": 1,
     "crates/document/src/edits/plan/tests.rs": 1,
     "crates/document/src/link/tests.rs": 1,
     "crates/document/src/moved_cells/tests.rs": 1,
