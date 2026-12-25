@@ -4,11 +4,9 @@ use sheetwrite_base::{Axis, Lines};
 
 use crate::address::A1Reference;
 use crate::edits::allowed_change::AllowedChange;
-use crate::edits::edit::SheetSettingsUpdate;
 use crate::edits::plan::Planner;
-use crate::edits::target::{sheet_called, sheet_of, Refusal};
+use crate::edits::target::{sheet_of, Refusal};
 use crate::edits::workbook::EditedSheet;
-use crate::frozen_panes::{FrozenColumnCount, FrozenPanes, FrozenRowCount};
 use crate::line_runs::LineRuns;
 use crate::line_settings::RowPatch;
 use crate::problem::{Problem, ProblemCode};
@@ -28,31 +26,8 @@ impl Planner<'_> {
         Ok(())
     }
 
-    pub(super) fn add_sheet_settings(
-        &mut self,
-        sheet_name: &str,
-        settings: SheetSettingsUpdate,
-    ) -> Result<(), Refusal> {
-        let sheet = sheet_called(self.workbook, sheet_name)?;
-        let now = self.workbook.frozen_panes(&sheet.sheet_id);
-        let frozen = FrozenPanes {
-            rows: settings
-                .frozen_rows
-                .map_or(now.rows, |count| FrozenRowCount::new(count.get())),
-            columns: settings
-                .frozen_columns
-                .map_or(now.columns, |count| FrozenColumnCount::new(count.get())),
-        };
-
-        if !self.add_settings(&sheet, SettingsChange::Frozen(frozen)) {
-            let message = format!("The sheet {} already has these settings.", sheet.name);
-            self.report(Problem::new(ProblemCode::NoChange, message));
-        }
-        Ok(())
-    }
-
     /// Returns `false` for a change that would change nothing.
-    fn add_settings(&mut self, sheet: &EditedSheet, change: SettingsChange) -> bool {
+    pub(super) fn add_settings(&mut self, sheet: &EditedSheet, change: SettingsChange) -> bool {
         if self.workbook.has_settings(&sheet.sheet_id, &change) {
             return false;
         }

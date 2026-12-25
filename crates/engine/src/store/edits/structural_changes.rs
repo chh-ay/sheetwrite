@@ -44,6 +44,10 @@ pub(super) const fn moves_cells(change: &Change) -> bool {
     is_structural(change) && !matches!(change, Change::Document(_))
 }
 
+pub(super) const fn changes_tabs(change: &Change) -> bool {
+    matches!(change, Change::Document(changes) if !changes.tabs.is_empty())
+}
+
 const fn is_cut(change: &Change) -> bool {
     matches!(
         change,
@@ -214,7 +218,7 @@ impl CellStore {
         made_by: MadeBy,
     ) -> Result<Vec<Change>, ChangeRefusal> {
         if !changes.tabs.is_empty() {
-            return Err(ChangeRefusal::NotMadeHere);
+            return self.make_tab_changes(changes, made_by);
         }
 
         let undo = self

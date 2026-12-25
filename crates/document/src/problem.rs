@@ -85,6 +85,9 @@ choice! {
         /// A dashboard has no cells, rows or columns.
         SheetWithoutCells = "sheet-without-cells",
         ImageNotFound = "image-not-found",
+        /// A workbook shows at least one sheet.
+        LastVisibleSheet = "last-visible-sheet",
+        TooManySheets = "too-many-sheets",
     }
 }
 
@@ -148,7 +151,9 @@ impl ProblemCode {
             | Self::OverlapsDashboardItem
             | Self::WrongKindOfSheet
             | Self::SheetWithoutCells
-            | Self::ImageNotFound => ProblemSeverity::Error,
+            | Self::ImageNotFound
+            | Self::LastVisibleSheet
+            | Self::TooManySheets => ProblemSeverity::Error,
             Self::CircularReference
             | Self::SavedResultDiffers
             | Self::NotChecked
@@ -217,7 +222,7 @@ impl ProblemCode {
             Self::FormulaTooLong => "Shorten the formula first.",
             Self::PartsCellsFromLock => "Move whole rows.",
             Self::TooManyAreas => "Use fewer areas.",
-            Self::TooManyObjects => "Remove some first.",
+            Self::TooManyObjects | Self::TooManySheets => "Remove some first.",
             Self::NameTaken => "Choose another name.",
             Self::RelatesTableToItself => "Choose two tables.",
             Self::ColumnsAlreadyRelated => "Change the relationship that is there.",
@@ -231,6 +236,7 @@ impl ProblemCode {
             Self::WrongKindOfSheet => "Choose another sheet.",
             Self::SheetWithoutCells => "Choose a worksheet.",
             Self::ImageNotFound => "Add the image first.",
+            Self::LastVisibleSheet => "Add or show another sheet first.",
         }
     }
 }

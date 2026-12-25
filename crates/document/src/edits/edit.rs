@@ -9,9 +9,11 @@ use crate::line_settings::{HeightInPixels, HeightSource, RowHeight, RowPatch};
 use crate::object_type::ObjectType;
 use crate::problem::{Problem, ProblemCode};
 use crate::record::{
-    checked_list, choice, entries_from_json, whole_number, Choice, Fields, Input, RecordError,
+    checked_list, choice, entries_from_json, whole_number, Choice, Fields, Input, Record,
+    RecordError,
 };
 use crate::style::{place_in_style, Style};
+use crate::tabs::{SheetKind, SheetVisibility};
 
 choice! {
     EditAction {
@@ -97,8 +99,14 @@ pub enum Edit {
         target: A1Reference,
         patch: RowPatch,
     },
+    AddSheet(NewSheet),
+    RemoveSheet {
+        sheet_name: String,
+    },
     UpdateSheetSettings {
         sheet_name: String,
+        /// The new name.
+        name: Option<String>,
         settings: SheetSettingsUpdate,
     },
     SetObject(GivenObject),
@@ -115,22 +123,60 @@ whole_number! {
     ColumnsToFreeze(u32), 0..=16_383
 }
 
-/// `None` leaves a setting as it is.
+whole_number! {
+    /// Where a tab stands among all tabs, hidden ones too, counted from 0.
+    TabIndex(u32), 0..=9_999
+}
+
+#[derive(Clone, Debug)]
+pub struct NewSheet {
+    pub name: String,
+    pub kind: SheetKind,
+    /// Without a place, it becomes the last tab.
+    pub settings: SheetSettingsUpdate,
+}
+
+/// `None` leaves a setting as it is, or gives a new sheet the usual one.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SheetSettingsUpdate {
+    pub tab_index: Option<TabIndex>,
+    pub visibility: Option<SheetVisibility>,
     pub frozen_rows: Option<RowsToFreeze>,
     pub frozen_columns: Option<ColumnsToFreeze>,
 }
 
 impl SheetSettingsUpdate {
-    fn read(input: &mut Input<'_, '_>) -> Self {
-        let (rows, columns) = ("frozenRowCount", "frozenColumnCount");
-        let fields = Fields::open(input, &[rows, columns]);
+    const NAMES: [&str; 4] = [
+        "tabIndex",
+        "visibility",
+        "frozenRowCount",
+        "frozenColumnCount",
+    ];
+
+    fn of_new_sheet(input: &mut Input<'_, '_>) -> Self {
+        Self::from_fields(&Fields::open(input, &Self::NAMES))
+    }
+
+    /// With the sheet's new name, which a new sheet has beside its settings.
+    fn with_name(input: &mut Input<'_, '_>) -> (Option<String>, Self) {
+        let [index, visibility, rows, columns] = Self::NAMES;
+        let fields = Fields::open(input, &["name", index, visibility, rows, columns]);
+        (given(&fields, "name"), Self::from_fields(&fields))
+    }
+
+    fn from_fields(fields: &Fields<'_, '_>) -> Self {
+        let [index, visibility, rows, columns] = Self::NAMES;
         Self {
-            frozen_rows: fields.has(rows).then(|| fields.field(rows)),
-            frozen_columns: fields.has(columns).then(|| fields.field(columns)),
+            tab_index: given(fields, index),
+            visibility: given(fields, visibility),
+            frozen_rows: given(fields, rows),
+            frozen_columns: given(fields, columns),
         }
     }
+}
+
+fn given<T: Record>(fields: &Fields<'_, '_>, name: &'static str) -> Option<T> {
+    fields.has(name).then(|| fields.field(name))
 }
 
 /// `heightInPixels` is `null` for a row that is to fit its text again.
@@ -216,11 +262,32 @@ impl Edit {
                     patch: row_patch(&fields),
                 }
             }
+            EditAction::AddSheet => {
+                let fields = Fields::open(input, &["action", "sheetName", "kind", "settings"]);
+                let read_settings = || fields.read("settings", SheetSettingsUpdate::of_new_sheet);
+                Self::AddSheet(NewSheet {
+                    name: fields.field("sheetName"),
+                    kind: given(&fields, "kind").unwrap_or_default(),
+                    settings: if fields.has("settings") {
+                        read_settings()
+                    } else {
+                        SheetSettingsUpdate::default()
+                    },
+                })
+            }
+            EditAction::RemoveSheet => {
+                let fields = Fields::open(input, &["action", "sheetName"]);
+                Self::RemoveSheet {
+                    sheet_name: fields.field("sheetName"),
+                }
+            }
             EditAction::UpdateSheetSettings => {
                 let fields = Fields::open(input, &["action", "sheetName", "settings"]);
+                let (name, settings) = fields.read("settings", SheetSettingsUpdate::with_name);
                 Self::UpdateSheetSettings {
                     sheet_name: fields.field("sheetName"),
-                    settings: fields.read("settings", SheetSettingsUpdate::read),
+                    name,
+                    settings,
                 }
             }
             EditAction::SetObject => {
@@ -245,8 +312,6 @@ impl Edit {
             | EditAction::MoveCells
             | EditAction::SortRows
             | EditAction::SetColumnLayout
-            | EditAction::AddSheet
-            | EditAction::RemoveSheet
             | EditAction::UpdateWorkbookSettings => Self::NotSupported(action),
         })
     }

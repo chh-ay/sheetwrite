@@ -46,7 +46,7 @@ pub(in crate::store) fn whole_store(store: &CellStore) -> Vec<String> {
         format!("edit {edit:?}"),
         format!("random numbers {}", random.state()),
         format!("limits {limits:?}"),
-        format!("tabs {:?}", tabs.names()),
+        format!("tabs {:?} in the order {:?}", tabs.names(), tabs.order()),
         format!("objects {}", objects.as_transfer()),
         format!("settings {:?}", objects.settings_as_transfer()),
         format!("merges to look at {:?}", objects.moved_merges),

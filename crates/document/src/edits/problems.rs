@@ -7,12 +7,14 @@ use crate::address::A1Reference;
 use crate::change::{ChangeRefusal, NoRoom};
 use crate::document::DocumentRefusal;
 use crate::edits::closed_cells::{ClosedBy, ClosedCells};
+use crate::edits::target::Refusal;
 use crate::edits::workbook::{CalculatedCells, EditedSheet, LockState};
 use crate::formula::FormulaReferences;
 use crate::object::refusal::ObjectRefusal;
 use crate::object_type::ObjectType;
 use crate::problem::{Places, Problem, ProblemCode, ProblemObject};
 use crate::protected_range::ProtectedRange;
+use crate::tabs::{TabRefusal, Tabs};
 
 /// A rule with more refused places than this gives one problem that counts them.
 pub(super) const PLACES_LISTED_MAX: usize = 1_000;
@@ -167,13 +169,41 @@ pub(super) fn change_problem(refusal: ChangeRefusal) -> Problem {
             ProblemCode::SheetWithoutCells,
             "A dashboard has no cells, rows or columns.",
         ),
-        ChangeRefusal::Document(DocumentRefusal::Tab(_)) | ChangeRefusal::NotMadeHere => {
-            Problem::new(
-                ProblemCode::EditNotSupported,
-                "The workbook can't move cells or change objects here yet.",
-            )
-        }
+        ChangeRefusal::Document(DocumentRefusal::Tab(reason)) => *tab_problem(reason),
+        ChangeRefusal::NotMadeHere => Problem::new(
+            ProblemCode::EditNotSupported,
+            "The workbook can't move cells or change its document here yet.",
+        ),
     }
+}
+
+/// Why the tabs can't change like this.
+pub(super) fn tab_problem(refusal: TabRefusal) -> Refusal {
+    Box::new(match refusal {
+        TabRefusal::NotFound(_) => {
+            Problem::new(ProblemCode::SheetNotFound, "The sheet of an edit is gone.")
+        }
+        TabRefusal::IdInUse(_) => Problem::new(
+            ProblemCode::NameTaken,
+            "Another sheet has the id of the new one.",
+        ),
+        TabRefusal::NameInUse(_) => {
+            Problem::new(ProblemCode::NameTaken, "Another sheet has this name.")
+        }
+        TabRefusal::NoSuchPlace(place) => {
+            let message = format!("There is no place {place} among the tabs.");
+            Problem::new(ProblemCode::InvalidEdit, message)
+                .with_hint("Count the tabs from 0, hidden ones too.")
+        }
+        TabRefusal::NoVisibleSheet => Problem::new(
+            ProblemCode::LastVisibleSheet,
+            "The workbook has to show at least one sheet.",
+        ),
+        TabRefusal::TooManySheets => Problem::new(
+            ProblemCode::TooManySheets,
+            format!("A workbook has at most {} sheets.", Tabs::COUNT_MAX),
+        ),
+    })
 }
 
 fn object_problem(refusal: &ObjectRefusal) -> Problem {

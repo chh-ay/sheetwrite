@@ -110,10 +110,13 @@ impl Planner<'_> {
                 Ok(())
             }
             Edit::SetRowLayout { target, patch } => self.add_row_layout(&target, patch),
+            Edit::AddSheet(new) => self.add_sheet(&new),
+            Edit::RemoveSheet { sheet_name } => self.remove_sheet(&sheet_name),
             Edit::UpdateSheetSettings {
                 sheet_name,
+                name,
                 settings,
-            } => self.add_sheet_settings(&sheet_name, settings),
+            } => self.update_sheet(&sheet_name, name.as_deref(), settings),
             Edit::ClearCells { target, parts } => self.clear_parts(&target, parts.as_ref()),
             Edit::SetObject(object) => self.set_object(object),
             Edit::RemoveObject(object) => self.remove_object(object),

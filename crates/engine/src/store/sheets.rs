@@ -2,11 +2,29 @@
 //! formulas that wait for a sheet name.
 
 use super::*;
+use crate::calc::NameId;
 use crate::calc::{SHEET_COLS, SHEET_ROWS};
 use crate::cells::CellStorage;
 use crate::convert::usize_from_u32;
+use crate::window::CondRule;
+use pivots::Pivot;
 use sheetwrite_base::{CellPos, Col, Row};
 use sheetwrite_document::SheetId;
+
+/// A sheet that [`CellStore::take_sheet_out`] took, and what read it, whose results are
+/// out of date now.
+pub(super) struct TakenSheet {
+    pub(super) readers: Vec<SheetHandle>,
+    pub(super) names: Vec<NameId>,
+    pub(super) kept: KeptSheet,
+}
+
+/// What a removed sheet had besides its formulas and its part of the document.
+pub(super) struct KeptSheet {
+    data: SheetData,
+    rules: Vec<CondRule>,
+    pivots: Vec<Pivot>,
+}
 
 impl CellStore {
     /// Fails when the sheet is too large to hold.
@@ -127,6 +145,26 @@ impl CellStore {
             return false;
         }
 
+        let (old_name, affected) = self.rename_in_formulas(handle, sheet_id, name, name_key);
+        self.objects.rename_sheet_in_formulas(&old_name, name);
+        if self.bind_names_awaiting_sheet(name) {
+            self.recompute_all_sheets();
+        } else {
+            self.recompute_with_volatile_sheets(affected);
+        }
+
+        true
+    }
+
+    /// Gives the sheet its new name, in formulas too. Returns the old one and the sheets
+    /// with changed formulas. The document and the results are up to the caller.
+    pub(super) fn rename_in_formulas(
+        &mut self,
+        handle: SheetHandle,
+        sheet_id: SheetId,
+        name: &str,
+        name_key: String,
+    ) -> (String, Vec<SheetHandle>) {
         let mut affected = Vec::new();
 
         for (formula_sheet, data) in SheetHandle::enumerate(self.sheets.iter_mut()) {
@@ -153,7 +191,6 @@ impl CellStore {
             self.respell_changed_formulas(&affected);
         }
         self.rename_sheet_in_named_formulas(handle, &old_name, name);
-        self.objects.rename_sheet_in_formulas(&old_name, name);
         for pending_sheet in self.bind_pending_sheet_formulas(name) {
             if !affected.contains(&pending_sheet) {
                 affected.push(pending_sheet);
@@ -161,13 +198,7 @@ impl CellStore {
         }
         self.graph.invalidate();
 
-        if self.bind_names_awaiting_sheet(name) {
-            self.recompute_all_sheets();
-        } else {
-            self.recompute_with_volatile_sheets(affected);
-        }
-
-        true
+        (old_name, affected)
     }
 
     pub fn remove_sheet(&mut self, sheet: u32) -> bool {
@@ -176,6 +207,27 @@ impl CellStore {
             return false;
         }
 
+        let removed_name = self.tabs.names()[handle].clone();
+        let removed_id = self.tabs.id(handle).cloned();
+        let taken = self.take_sheet_out(handle);
+        if let Some(sheet_id) = removed_id {
+            self.objects.remove_sheet(sheet_id, &removed_name);
+        }
+
+        if taken.names.is_empty() {
+            self.recompute_with_volatile_sheets(taken.readers);
+        } else {
+            self.rebind_name_users(&taken.names);
+            self.recompute_all_sheets();
+        }
+        self.strings.request_collection();
+
+        true
+    }
+
+    /// Removes the cells of a sheet, and turns what read them into `#REF!`. The document
+    /// and the results are up to the caller.
+    pub(super) fn take_sheet_out(&mut self, handle: SheetHandle) -> TakenSheet {
         let mut affected = Vec::new();
 
         for (formula_sheet, data) in SheetHandle::enumerate(self.sheets.iter_mut()) {
@@ -213,17 +265,15 @@ impl CellStore {
             self.add_names_over_tables(&mut changed_names);
         }
 
-        let removed_name = self.tabs.names()[handle].clone();
-        let removed_id = self.tabs.remove(handle);
+        self.tabs.remove(handle);
         for id in self.sheets[handle].formulas.ids() {
             let _ = self.formula_slots.retire(id);
         }
-        self.sheets[handle] = SheetData::empty();
-        self.conditional_rules.remove_sheet(handle);
-        if let Some(sheet_id) = removed_id {
-            self.objects.remove_sheet(sheet_id, &removed_name);
-        }
-        self.forget_pivot_sheet(handle);
+        let kept = KeptSheet {
+            data: std::mem::replace(&mut self.sheets[handle], SheetData::empty()),
+            rules: self.conditional_rules.remove_sheet(handle),
+            pivots: self.forget_pivot_sheet(handle),
+        };
         for span_sheet in self.refresh_sheet_spans() {
             if !affected.contains(&span_sheet) {
                 affected.push(span_sheet);
@@ -231,16 +281,28 @@ impl CellStore {
         }
         self.graph.invalidate();
 
-        if changed_names.is_empty() {
-            self.recompute_with_volatile_sheets(affected);
-        } else {
-            self.rebind_name_users(&changed_names);
-            self.recompute_all_sheets();
+        TakenSheet {
+            readers: affected,
+            names: changed_names,
+            kept,
         }
+    }
 
-        self.strings.request_collection();
+    /// Everything as it was, for a sheet that is there again with its formulas.
+    pub(super) fn put_kept_sheet_back(&mut self, handle: SheetHandle, kept: KeptSheet) {
+        let KeptSheet {
+            data,
+            rules,
+            pivots,
+        } = kept;
+        let sheet = &mut self.sheets[handle];
+        sheet.cells = data.cells;
+        sheet.spill = data.spill;
+        sheet.visibility = data.visibility;
 
-        true
+        self.conditional_rules.put_back(handle, rules);
+        self.put_pivots_back(handle, pivots);
+        self.graph.invalidate();
     }
 
     pub fn revive_sheet(&mut self, retired: u32) {
@@ -324,17 +386,27 @@ impl CellStore {
         row_count: usize,
         expected_cells: Option<usize>,
     ) -> Result<SheetHandle, String> {
-        check_sheet_size(row_count, n_cols)?;
-        let cells = n_cols.saturating_mul(row_count);
-        let stays_sparse = expected_cells.is_some_and(|expected| is_sparse(expected, cells));
-        let sheet = if !stays_sparse && self.dense_cells_fit(None, cells) {
-            SheetData::try_new(n_cols, row_count)?
-        } else {
-            SheetData::try_new_local(n_cols, row_count)?
-        };
+        let sheet = self.new_sheet_data(n_cols, row_count, expected_cells)?;
         self.sheets.push(sheet);
 
         Ok(self.tabs.add())
+    }
+
+    pub(super) fn new_sheet_data(
+        &self,
+        n_cols: usize,
+        row_count: usize,
+        expected_cells: Option<usize>,
+    ) -> Result<SheetData, String> {
+        check_sheet_size(row_count, n_cols)?;
+        let cells = n_cols.saturating_mul(row_count);
+        let stays_sparse = expected_cells.is_some_and(|expected| is_sparse(expected, cells));
+
+        if !stays_sparse && self.dense_cells_fit(None, cells) {
+            SheetData::try_new(n_cols, row_count)
+        } else {
+            SheetData::try_new_local(n_cols, row_count)
+        }
     }
 
     /// Moves a dense sheet to local pages, as growing past the dense cap does.
@@ -407,7 +479,7 @@ impl CellStore {
 
     /// Parses the formulas again that wait for a sheet called `name`, which
     /// the workbook has now, and returns the sheets that hold them.
-    fn bind_pending_sheet_formulas(&mut self, name: &str) -> Vec<SheetHandle> {
+    pub(super) fn bind_pending_sheet_formulas(&mut self, name: &str) -> Vec<SheetHandle> {
         let mut affected = Vec::new();
         for formula in self
             .formula_slots
@@ -460,7 +532,7 @@ impl CellStore {
     /// changed formula is replaced through the dependency index, which
     /// patches only that formula's reads, and is marked dirty. Returns the
     /// sheets whose formulas changed.
-    fn refresh_sheet_spans(&mut self) -> Vec<SheetHandle> {
+    pub(super) fn refresh_sheet_spans(&mut self) -> Vec<SheetHandle> {
         let mut affected = Vec::new();
         let order = self.tab_order().into_owned();
 
