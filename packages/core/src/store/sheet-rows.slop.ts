@@ -1,3 +1,4 @@
+// Really wanted: Workbook::lines, and Workbook::edit with setRowLayout and updateSheetSettings.
 /**
  * Heights, hidden rows, groups and frozen lines of sheets. The engine holds them, moves them with
  * their cells and undoes them. This only translates the operations of the document into its patches.
@@ -19,7 +20,7 @@ import {
   type RowRun,
   type RowSpan,
   readRowRuns,
-} from "./row-runs.js";
+} from "./row-runs.slop.js";
 import type { SheetRegistry } from "./sheet-registry.js";
 
 const LAST_ROW = 1_048_575;
@@ -203,9 +204,13 @@ export class SheetRows {
   /** How many rows and columns stay in sight. */
   frozen(sheet: SheetId): readonly [rows: number, columns: number] {
     const handle = this.sheets.handles.get(sheet);
-    const [rows = 0, columns = 0] = handle === undefined ? [] : this.wasm().frozenLines(handle);
+    if (handle === undefined) return [0, 0];
 
-    return [rows, columns];
+    const frozen: { rowCount?: number; columnCount?: number } = JSON.parse(
+      this.wasm().frozenPanes(handle),
+    );
+
+    return [frozen.rowCount ?? 0, frozen.columnCount ?? 0];
   }
 
   /** The settings of one row; undefined for a row without any. */

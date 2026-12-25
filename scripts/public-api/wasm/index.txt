@@ -83,7 +83,7 @@ class CellStore
     formulaSource: (sheet: number, row: number, column: number) => string | undefined;
     formulasAwaitingSheet: (name: string) => Uint32Array;
     free: () => void;
-    frozenLines: (sheet: number) => Uint32Array;
+    frozenPanes: (sheet: number) => string;
     getCell: (sheet: number, row: number, column: number) => CellOut;
     getWindow: (sheet: number, row_start: number, row_end: number, columns: Uint32Array | number[]) => WindowView;
     getWindowRows: (sheet: number, rows: Uint32Array | number[], columns: Uint32Array | number[]) => WindowView;
@@ -148,7 +148,7 @@ class CellStore
     reviveSheet: (retired: number) => void;
     rowCount: (sheet: number) => number;
     rowOrderTargets: (order: Uint32Array | number[]) => Uint32Array;
-    rowRuns: (sheet: number, first: number, last: number) => Float64Array;
+    rowSettings: (sheet: number, first: number, last: number) => string;
     search: (sheet: number, columns: Uint32Array | number[], query: string, case_insensitive: boolean, whole_cell: boolean, formulas: boolean) => Uint32Array;
     setBlockPacked: (sheet: number, start_row: number, start_col: number, rows: number, columns: number, kinds: Uint8Array | number[], numbers: Float64Array | number[], text_buf: Uint8Array | number[], text_offsets: Uint32Array | number[], styles: Uint32Array | number[], formula_offsets: Uint32Array | number[], formula_sources: string[]) => number;
     setBool: (sheet: number, row: number, column: number, value: boolean, style: number) => void;
@@ -428,7 +428,7 @@ interface InitOutput
       number];
     readonly cellstore_formulasAwaitingSheet: (a: number, b: number, c: number) => [number,
       number];
-    readonly cellstore_frozenLines: (a: number, b: number) => [number,
+    readonly cellstore_frozenPanes: (a: number, b: number) => [number,
       number];
     readonly cellstore_getCell: (a: number, b: number, c: number, d: number) => number;
     readonly cellstore_getWindow: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
@@ -521,7 +521,7 @@ interface InitOutput
     readonly cellstore_rowCount: (a: number, b: number) => number;
     readonly cellstore_rowOrderTargets: (a: number, b: number, c: number) => [number,
       number];
-    readonly cellstore_rowRuns: (a: number, b: number, c: number, d: number) => [number,
+    readonly cellstore_rowSettings: (a: number, b: number, c: number, d: number) => [number,
       number];
     readonly cellstore_search: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number,
       number];

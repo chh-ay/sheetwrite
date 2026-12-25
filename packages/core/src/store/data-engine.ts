@@ -314,7 +314,7 @@ import {
 import { endOfSets, type SetRun, setRunAt } from "./set-runs.js";
 import { type MovedRestores, NO_RESTORES, SheetObjects } from "./sheet-objects.js";
 import { SheetRegistry } from "./sheet-registry.js";
-import { type SavedRows, SheetRows, savedRows, settingsOperations } from "./sheet-rows.js";
+import { type SavedRows, SheetRows, savedRows, settingsOperations } from "./sheet-rows.slop.js";
 import { reportUnloadableSnapshot, StoreSnapshotCodec } from "./snapshot-codec.js";
 import { sortKeyArguments } from "./sort-key-arguments.js";
 import { spillHolderOperations } from "./spill-holders.js";

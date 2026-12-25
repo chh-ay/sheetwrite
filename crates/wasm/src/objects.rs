@@ -1,7 +1,7 @@
 //! Notes, links, merges and protected ranges, as JSON.
 
 use sheetwrite_base::{Axis, Lines};
-use sheetwrite_document::{FrozenColumnCount, FrozenRowCount, GroupDepth, RowSettings};
+use sheetwrite_document::to_json;
 use wasm_bindgen::prelude::*;
 
 use crate::cell_store::CellStore;
@@ -69,32 +69,22 @@ impl CellStore {
         self.0.sheet_object_areas(sheet, object_type)
     }
 
-    /// The rows from `first` to `last` that have settings, as runs of rows that are alike.
-    /// Five numbers each: the first and the last row, the height in pixels or 0 without
-    /// one, the group depth, and 1 for hidden plus 2 for a collapsed group beside it.
-    #[wasm_bindgen(js_name = rowRuns)]
+    /// The rows from `first` to `last` that have settings, as a list of
+    /// `{"firstIndex", "lastIndex", "settings"}`; empty for a missing sheet.
+    #[wasm_bindgen(js_name = rowSettings)]
     #[must_use]
-    pub fn row_runs(&self, sheet: u32, first: u32, last: u32) -> Vec<f64> {
-        let settings = self.0.sheet_settings(sheet);
-        let (Some(own), Some(asked)) = (settings, Lines::between(Axis::Row, first, last)) else {
-            return Vec::new();
-        };
-
-        let runs = own.rows.iter_in(asked);
-        runs.flat_map(|(rows, its)| packed_run(rows, its)).collect()
+    pub fn row_settings(&self, sheet: u32, first: u32, last: u32) -> String {
+        let rows = self.0.sheet_settings(sheet).map(|own| &own.rows);
+        rows.zip(Lines::between(Axis::Row, first, last))
+            .map_or_else(|| "[]".to_owned(), |(all, asked)| all.json_of(asked))
     }
 
-    /// How many rows and columns of a sheet stay in sight.
-    #[wasm_bindgen(js_name = frozenLines)]
+    /// How many rows and columns of a sheet stay in sight, as `{"rowCount", "columnCount"}`.
+    #[wasm_bindgen(js_name = frozenPanes)]
     #[must_use]
-    pub fn frozen_lines(&self, sheet: u32) -> Vec<u32> {
+    pub fn frozen_panes(&self, sheet: u32) -> String {
         let settings = self.0.sheet_settings(sheet);
-        let frozen = settings.map(|own| own.frozen).unwrap_or_default();
-
-        vec![
-            frozen.rows.map_or(0, FrozenRowCount::get),
-            frozen.columns.map_or(0, FrozenColumnCount::get),
-        ]
+        to_json(&settings.map(|own| own.frozen).unwrap_or_default())
     }
 
     /// What the last edit that moved cells did, as `changeObjects` answers, with
@@ -103,20 +93,6 @@ impl CellStore {
     pub fn take_moved_objects(&mut self) -> Option<String> {
         self.0.store_for_old_calls().take_moved_objects()
     }
-}
-
-/// See [`CellStore::row_runs`].
-fn packed_run(rows: Lines, settings: &RowSettings) -> [f64; 5] {
-    let height = settings.height.as_ref();
-    let marks = u8::from(settings.is_hidden) + 2 * u8::from(settings.has_collapsed_group);
-
-    [
-        f64::from(rows.first()),
-        f64::from(rows.last()),
-        height.map_or(0.0, |set| set.points.pixels()),
-        f64::from(settings.group_depth.map_or(0, GroupDepth::get)),
-        f64::from(marks),
-    ]
 }
 
 /// Changes that an undo step holds, after a later edit of one sheet; `undefined`

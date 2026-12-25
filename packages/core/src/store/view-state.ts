@@ -28,9 +28,9 @@ import {
   keepOutsideScopes,
 } from "./autofilter.js";
 import { EngineFilteredRows } from "./engine-filtered-rows.js";
-import { hiddenSpans, isInSpans, type RowSpan, rowsOutside } from "./row-runs.js";
+import { hiddenSpans, isInSpans, type RowSpan, rowsOutside } from "./row-runs.slop.js";
 import type { SheetRegistry } from "./sheet-registry.js";
-import type { SheetRows } from "./sheet-rows.js";
+import type { SheetRows } from "./sheet-rows.slop.js";
 import { sortKeyArguments } from "./sort-key-arguments.js";
 import {
   FILTER_COMPARE,

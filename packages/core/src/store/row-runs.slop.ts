@@ -1,3 +1,4 @@
+// Really wanted: Workbook::lines, and an edit that groups rows.
 /**
  * Heights, hidden rows and groups of rows as the engine's document holds them: runs of rows that
  * are alike. A group is a depth on each of its rows. When it is collapsed, its rows are hidden and
@@ -30,34 +31,37 @@ export interface RowPatchRun {
   };
 }
 
-const NUMBERS_PER_RUN = 5;
-const HIDDEN = 1;
-const BELOW_COLLAPSED = 2;
 /** On a screen of 96 dots per inch. */
 export const POINTS_PER_PIXEL = 0.75;
 
+interface SettingsRun {
+  readonly firstIndex: number;
+  readonly lastIndex: number;
+  readonly settings: {
+    readonly height?: { readonly points: number };
+    readonly isHidden?: boolean;
+    readonly groupDepth?: number;
+    readonly hasCollapsedGroup?: boolean;
+  };
+}
+
 /** The runs of rows with settings from `first` to `last`, in order. */
 export function readRowRuns(
-  wasm: Pick<CellStore, "rowRuns">,
+  wasm: Pick<CellStore, "rowSettings">,
   handle: number,
   first: number,
   last: number,
 ): RowRun[] {
-  const packed = wasm.rowRuns(handle, first, last);
-  const runs: RowRun[] = [];
-  for (let at = 0; at < packed.length; at += NUMBERS_PER_RUN) {
-    const marks = packed[at + 4]!;
-    runs.push({
-      first: packed[at]!,
-      last: packed[at + 1]!,
-      height: packed[at + 2]! || undefined,
-      depth: packed[at + 3]!,
-      hidden: (marks & HIDDEN) !== 0,
-      belowCollapsed: (marks & BELOW_COLLAPSED) !== 0,
-    });
-  }
+  const runs: SettingsRun[] = JSON.parse(wasm.rowSettings(handle, first, last));
 
-  return runs;
+  return runs.map(({ firstIndex, lastIndex, settings }) => ({
+    first: firstIndex,
+    last: lastIndex,
+    height: settings.height && settings.height.points / POINTS_PER_PIXEL,
+    depth: settings.groupDepth ?? 0,
+    hidden: settings.isHidden ?? false,
+    belowCollapsed: settings.hasCollapsedGroup ?? false,
+  }));
 }
 
 /** The groups that the depths of the rows make, outer ones first. */

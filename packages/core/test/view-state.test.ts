@@ -2,9 +2,9 @@ import { describe, expect, it } from "bun:test";
 
 import type { CellStore } from "@sheetwrite/wasm";
 
-import type { RowRun } from "../src/store/row-runs.js";
+import type { RowRun } from "../src/store/row-runs.slop.js";
 import { SheetRegistry } from "../src/store/sheet-registry.js";
-import type { SheetRows } from "../src/store/sheet-rows.js";
+import type { SheetRows } from "../src/store/sheet-rows.slop.js";
 import { StoreViewState } from "../src/store/view-state.js";
 import type { Workbook } from "../src/types.js";
 

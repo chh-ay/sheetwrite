@@ -43,7 +43,7 @@ import {
   withTwins,
 } from "./object-lists.js";
 import type { SheetRegistry } from "./sheet-registry.js";
-import type { SettingsChange, SheetRows } from "./sheet-rows.js";
+import type { SettingsChange, SheetRows } from "./sheet-rows.slop.js";
 import {
   type TableChange,
   type TableObject,

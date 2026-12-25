@@ -5,7 +5,7 @@
 import { type AxisChange, indexAfterChange } from "./axis-resize.js";
 import { formulaEdit } from "./history-formulas.js";
 import { followLines, type LineEdit } from "./store/line-items.js";
-import { frozenAfterEdit, groupsAfterEdit } from "./store/sheet-rows.js";
+import { frozenAfterEdit, groupsAfterEdit } from "./store/sheet-rows.slop.js";
 import type { DocumentOp, Sheet, Workbook } from "./types/document.js";
 
 export type SettingOperation = Extract<

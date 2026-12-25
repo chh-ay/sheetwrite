@@ -247,6 +247,14 @@ impl<T: LineValue> LineRuns<T> {
             })
     }
 
+    /// Those of `lines`, in the JSON of the whole list.
+    #[must_use]
+    pub fn json_of(&self, lines: Lines) -> String {
+        let mut out = String::new();
+        write_runs(&mut out, self.iter_in(lines));
+        out
+    }
+
     /// The values go with their lines, and inserted lines get the default. Returns
     /// the numbers of the lines that are gone, counted from the first of them.
     fn follow(&mut self, shift: LineShift) -> Runs {
@@ -494,9 +502,7 @@ impl<T: LineValue> Record for LineRuns<T> {
     }
 
     fn write(&self, out: &mut String) {
-        write_list_with(out, self.iter(), |(lines, value), list| {
-            write_run(list, lines.first(), lines.last(), value);
-        });
+        write_runs(out, self.iter());
     }
 
     fn is_left_out(&self) -> bool {
@@ -517,6 +523,12 @@ impl<T: LineValue> Record for Run<T> {
     fn write(&self, out: &mut String) {
         write_run(out, self.first, self.last, &self.value);
     }
+}
+
+fn write_runs<'r, T: LineValue + 'r>(out: &mut String, runs: impl Iterator<Item = (Lines, &'r T)>) {
+    write_list_with(out, runs, |(lines, value), list| {
+        write_run(list, lines.first(), lines.last(), value);
+    });
 }
 
 fn write_run(out: &mut String, first: u32, last: u32, value: &impl Record) {

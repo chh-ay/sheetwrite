@@ -6,7 +6,7 @@ import {
   hiddenByHand,
   type RowPatchRun,
   type RowRun,
-} from "../src/store/row-runs.js";
+} from "../src/store/row-runs.slop.js";
 import type { RowGroup } from "../src/types/document.js";
 
 const group = (start: number, end: number, collapsed = false): RowGroup => ({

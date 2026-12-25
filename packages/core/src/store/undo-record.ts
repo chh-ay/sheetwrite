@@ -19,7 +19,7 @@ import { followLines, type LineEdit, lineMove, type MoveLinesOperation } from ".
 import { cellBlockMove, followCells, type MoveCellsOperation } from "./move-cells.js";
 import { OBJECT_LISTS } from "./object-lists.js";
 import { deleteRemap, insertRemap } from "./ranges.js";
-import { ROW_VIEWS } from "./sheet-rows.js";
+import { ROW_VIEWS } from "./sheet-rows.slop.js";
 
 /**
  * A workbook whose lists stay as they are: an edit replaces lists, never their

@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import type { CellStore } from "@sheetwrite/wasm";
 
 import { SheetRegistry } from "../../packages/core/src/store/sheet-registry.js";
-import type { SheetRows } from "../../packages/core/src/store/sheet-rows.js";
+import type { SheetRows } from "../../packages/core/src/store/sheet-rows.slop.js";
 import { StoreViewState } from "../../packages/core/src/store/view-state.js";
 import type { Workbook } from "../../packages/core/src/types.js";
 import { forceGc, median, now, summarize } from "./stats.js";
