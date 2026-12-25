@@ -1,21 +1,10 @@
-//! Calculated fields and calculated items: a pivot formula over other
-//! fields (`=Revenue - Cost`) or over items of one field (`=East + West`).
-//!
-//! Excel evaluates a calculated field on sums: in every cell, each field the
-//! formula names is the SUM of that field over the cell's source rows, and
-//! totals evaluate the formula on their own sums instead of adding the cells
-//! above them ("Calculate values in a `PivotTable`",
-//! <https://support.microsoft.com/en-us/excel/calculate-values-in-a-pivottable>).
-//! A calculated item reads, in each cell, the values of the items it names
-//! with the cell's other keys. [`CalcFormula`] parses either kind once,
-//! resolving names through the caller, and evaluates it per cell on the
-//! operands the caller reads.
-//!
-//! The formula language is the part of Excel's that a pivot formula allows:
-//! numbers, text, `TRUE`/`FALSE`, field or item names (quoted as
-//! `'Unit Price'` when they are not plain words), `+ - * / ^ & %`, the
-//! comparisons, and the functions below. Cell references, names and arrays
-//! have no meaning in a pivot and are refused.
+//! Calculated fields and calculated items: a pivot formula over other fields (`=Revenue - Cost`) or
+//! over items of one field (`=East + West`). Excel evaluates a calculated field on sums: in every
+//! cell, each field the formula names is the SUM of that field over the cell's source rows, and
+//! totals evaluate the formula on their own sums instead of adding the cells above them
+//! (<https://support.microsoft.com/en-us/excel/calculate-values-in-a-pivottable>). A calculated
+//! item reads the values of the items it names with the cell's other keys. Cell references, names
+//! and arrays have no meaning in a pivot and are refused.
 
 use std::cmp::Ordering;
 use std::ops::RangeInclusive;
@@ -26,22 +15,19 @@ use crate::float_text::NumberText;
 use crate::stack::family_low;
 use crate::types::{FormulaError, Value};
 
-/// Nested functions, brackets and signs a formula may have: 64, Excel's limit
-/// for a formula in a cell. Operators and `%` don't nest.
+/// Excel has this limit for a formula in a cell. Operators and `%` don't nest.
 const MAX_DEPTH: usize = 64;
-/// The decimal places ROUND accepts, as the worksheet function does.
+/// The worksheet function accepts the same decimal places.
 const ROUND_PLACES: RangeInclusive<f64> = -308.0..=308.0;
 const PERCENT: f64 = 100.0;
 
-/// Why a formula cannot be a pivot formula.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CalcError {
-    /// Not a formula: a stray character, a missing parenthesis or operand.
+    /// A character is stray, or a parenthesis or an operand is missing.
     Syntax,
-    /// A name that is no field (item) or function, Excel's `#NAME?`.
+    /// The name is no field, item or function: Excel's `#NAME?`.
     UnknownName,
     Arity,
-    /// Nested past [`MAX_DEPTH`].
     TooDeep,
 }
 
@@ -122,41 +108,32 @@ impl Function {
 #[derive(Clone, Debug, PartialEq)]
 enum Node {
     Constant(Value),
-    /// Operand `n` of [`CalcFormula::operands`].
     Operand(u32),
     Negate(Box<Self>),
-    /// A value and how many `%` follow it.
     Percent(Box<Self>, usize),
-    /// Operators of one precedence, each with its right operand, applied
-    /// left to right.
     Chain(Box<Self>, Vec<(Operator, Self)>),
     Call(Function, Vec<Self>),
 }
 
-/// A calculated field of a pivot definition: its name and formula text.
-/// The cache parses the formula when it is built, against the source
-/// field names of that build.
+/// The cache parses the formula when it is built, against the source field names of that build.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct CalculatedField {
     pub(crate) name: String,
     pub(crate) formula: String,
 }
 
-/// A parsed pivot formula and the fields or items it reads.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct CalcFormula {
     root: Node,
-    /// What each operand names, as the resolver returned it, each once.
+    /// Each operand is here once, as the resolver returned it.
     operands: Vec<usize>,
 }
 
-/// What a name in a formula stands for: a field (or item) index, or `None`
-/// for a name that is none.
+/// Gives the index of the field or item that a name stands for.
 pub(crate) type Resolve<'r> = dyn FnMut(&str) -> Option<usize> + 'r;
 
 impl CalcFormula {
-    /// Parses `text`, with or without its leading `=`. `resolve` gives the
-    /// field (or item) a name stands for, comparing without case.
+    /// The leading `=` is optional. `resolve` compares without case.
     pub(crate) fn parse(text: &str, resolve: &mut Resolve<'_>) -> Result<Self, CalcError> {
         let body = text.trim_start().strip_prefix('=').unwrap_or(text);
         let mut parser = Parser {
@@ -177,13 +154,11 @@ impl CalcFormula {
         })
     }
 
-    /// The fields or items the formula reads, in operand order.
     pub(crate) fn operands(&self) -> &[usize] {
         &self.operands
     }
 
-    /// The formula's value, with operand `n` read by `operand(n)`: for a
-    /// calculated field, the sum of field `operands()[n]` in the cell.
+    /// For a calculated field, `operand(n)` is the sum of field `operands()[n]` in the cell.
     pub(crate) fn evaluate(&self, operand: &dyn Fn(usize) -> Value) -> Value {
         evaluate(&self.root, operand)
     }
@@ -192,18 +167,15 @@ impl CalcFormula {
 struct Parser<'a, 'r> {
     text: &'a str,
     position: usize,
-    /// Nesting of the node being parsed, bounded by [`MAX_DEPTH`].
     depth: usize,
     resolve: &'r mut Resolve<'r>,
     operands: Vec<usize>,
 }
 
-/// The operators of one precedence level and their tokens.
 type OperatorLevel = &'static [(&'static str, Operator)];
-/// One step of the parser, run one level deeper by [`Parser::deeper`].
 type ParseStep<'a, 'r> = fn(&mut Parser<'a, 'r>) -> Result<Node, CalcError>;
 
-/// Binary operators by precedence, loosest first, as Excel binds them.
+/// The loosest operators come first, as Excel binds them.
 const LEVELS: [OperatorLevel; 5] = [
     &[
         ("<=", Operator::LessEqual),
@@ -238,7 +210,6 @@ impl<'a, 'r> Parser<'a, 'r> {
         found
     }
 
-    /// Binary operators of precedence `level` and tighter, left to right.
     fn expression(&mut self, level: usize) -> Result<Node, CalcError> {
         let Some(operators) = LEVELS.get(level) else {
             return self.unary();
@@ -255,7 +226,7 @@ impl<'a, 'r> Parser<'a, 'r> {
         })
     }
 
-    /// Eats `token` unless it starts a longer operator (`<` of `<=`).
+    /// A token that starts a longer operator (`<` of `<=`) doesn't count.
     fn peek(&mut self, token: &str) -> bool {
         self.skip_space();
         let rest = self.rest();
@@ -264,7 +235,6 @@ impl<'a, 'r> Parser<'a, 'r> {
         !longer && self.eat(token)
     }
 
-    /// Runs `parse` one level deeper, refused past [`MAX_DEPTH`].
     fn deeper(&mut self, parse: ParseStep<'a, 'r>) -> Result<Node, CalcError> {
         if self.depth >= MAX_DEPTH || family_low() {
             return Err(CalcError::TooDeep);
@@ -324,7 +294,6 @@ impl<'a, 'r> Parser<'a, 'r> {
         let mut end = rest
             .find(|character: char| !(character.is_ascii_digit() || character == '.'))
             .unwrap_or(rest.len());
-        // An exponent: digits, `E`, an optional sign, digits.
         if let Some(exponent) = rest.get(end..).filter(|tail| tail.starts_with(['e', 'E'])) {
             let signed = usize::from(exponent[1..].starts_with(['+', '-']));
             let digits = exponent[1 + signed..]
@@ -348,7 +317,7 @@ impl<'a, 'r> Parser<'a, 'r> {
         self.delimited('\'')
     }
 
-    /// Text between two `quote`s, a doubled quote standing for one.
+    /// A doubled quote stands for one.
     fn delimited(&mut self, quote: char) -> Result<String, CalcError> {
         let rest = self.rest();
         let mut text = String::new();
@@ -369,7 +338,6 @@ impl<'a, 'r> Parser<'a, 'r> {
         Err(CalcError::Syntax)
     }
 
-    /// A function call, `TRUE`, `FALSE`, or a field name.
     fn word(&mut self) -> Result<Node, CalcError> {
         let rest = self.rest();
         let end = rest
@@ -446,8 +414,7 @@ fn evaluate(node: &Node, operand: &dyn Fn(usize) -> Value) -> Value {
     }
 }
 
-/// A value as a number, as arithmetic reads it: blank is 0, `TRUE` 1, and
-/// text must be a number.
+/// Blank is 0, `TRUE` is 1, and text must be a number.
 fn number_of(value: &Value) -> Result<f64, FormulaError> {
     match value {
         Value::Number(number) => Ok(*number),
@@ -533,8 +500,8 @@ fn text_of(value: &Value) -> String {
     }
 }
 
-/// Excel's comparison order: numbers, then text without case, then
-/// booleans; a blank compares as the other side's empty value.
+/// Excel orders numbers, then text without case, then booleans; a blank compares as the other
+/// side's empty value.
 fn compare(first: &Value, second: &Value) -> Ordering {
     const fn type_rank(value: &Value) -> u8 {
         match value {
@@ -614,9 +581,8 @@ fn call(function: Function, arguments: &[Node], operand: &dyn Fn(usize) -> Value
     }
 }
 
-/// AND (`all` true) or OR of the arguments' truth values. `argument` is generic, not
-/// `dyn`: a closure called through the function table would be an engine-split root
-/// and keep the calculated-field evaluator in the primary module.
+/// `argument` is generic, not `dyn`: a closure called through the function table would be an
+/// engine-split root and keep the calculated-field evaluator in the primary module.
 fn all_truths(count: usize, argument: impl Fn(usize) -> Value, all: bool) -> Value {
     for index in 0..count {
         match truth(&argument(index)) {
@@ -642,7 +608,7 @@ fn over_numbers(
     }
 }
 
-/// Excel's MOD, whose result takes the divisor's sign.
+/// Excel's MOD takes the divisor's sign.
 fn modulo(dividend: &Value, divisor: &Value) -> Value {
     match (number_of(dividend), number_of(divisor)) {
         (Ok(_), Ok(0.0)) => Value::Error(FormulaError::DivZero),
@@ -651,8 +617,7 @@ fn modulo(dividend: &Value, divisor: &Value) -> Value {
     }
 }
 
-/// ROUND, ROUNDDOWN or ROUNDUP of `number` at `places` decimal places, on
-/// the decimal value Excel shows, as the worksheet functions round.
+/// This rounds the decimal value Excel shows, as the worksheet functions do.
 fn round_with(number: &Value, places: &Value, rounding: Rounding) -> Value {
     match (number_of(number), number_of(places)) {
         (Ok(_), Ok(digits)) if !ROUND_PLACES.contains(&digits.trunc()) => {

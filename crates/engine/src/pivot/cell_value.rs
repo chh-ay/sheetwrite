@@ -1,5 +1,4 @@
-//! What each cell of a pivot's output shows: report filter rows, headers,
-//! labels and values, in Excel's captions. `cell_path.rs` says what each
+//! What each cell of a pivot's output shows, in Excel's captions. `cell_path.rs` says what each
 //! cell is, and `layout.rs` where it goes.
 
 use super::layout::{same_item, Form, Level, Line, LineKind, PivotLayout, ROOT_LEVEL};
@@ -11,14 +10,11 @@ use crate::convert::usize_from_u32;
 use crate::eval::analysis::grouping::TOTAL_LABEL;
 use crate::types::Value;
 
-/// The caption of a report filter that hides no item.
 const ALL_ITEMS_CAPTION: &str = "(All)";
-/// The caption of a report filter that keeps several items.
 const MULTIPLE_ITEMS_CAPTION: &str = "(Multiple Items)";
 const VALUES_CAPTION: &str = "Values";
 
 impl PivotCache {
-    /// The value of the output cell at row-major `offset` of `layout`.
     pub(crate) fn cell(&self, layout: &PivotLayout, offset: usize) -> Value {
         #[cfg(test)]
         self.output_reads.set(self.output_reads.get() + 1);
@@ -35,8 +31,7 @@ impl PivotCache {
         }
     }
 
-    /// A report filter row: the field's caption, then "(All)", its one kept
-    /// item, or "(Multiple Items)". The row after the last is blank.
+    /// The row after the last filter is blank.
     pub(super) fn page_cell(&self, layout: &PivotLayout, row: usize, column: usize) -> Value {
         let Some(&index) = layout.pages.get(row) else {
             return Value::Blank;
@@ -57,12 +52,9 @@ impl PivotCache {
         }
     }
 
-    /// A header cell, as Excel lays out a pivot's header. With column
-    /// fields, the first row holds the one value field's caption in the
-    /// corner and "Column Labels" (compact) or each column level's caption
-    /// above the value columns; the column labels follow, one row per
-    /// column level. The last header row holds "Row Labels" (compact) or
-    /// each label column's field caption above the label columns.
+    /// With column fields, the first row holds the one value field's caption in the corner and the
+    /// column captions above the value columns; the column labels follow, one row per column level.
+    /// The last header row holds the captions of the label columns.
     fn header_cell(&self, layout: &PivotLayout, row: usize, column: usize) -> Value {
         let definition = &self.definition;
         let has_columns = !definition.columns.is_empty();
@@ -101,8 +93,7 @@ impl PivotCache {
         self.column_label(layout, line, level)
     }
 
-    /// The caption above label column `column`: "Row Labels" over a compact
-    /// column, else its field's caption.
+    /// A compact column shows "Row Labels".
     fn row_header_caption(&self, layout: &PivotLayout, column: usize) -> Value {
         let options = &self.definition.options;
         if !options.field_headers {
@@ -131,8 +122,6 @@ impl PivotCache {
         }
     }
 
-    /// The caption row above the value columns: "Column Labels" in compact
-    /// form, else one column level's caption per value column.
     fn column_header_caption(&self, layout: &PivotLayout, offset: usize) -> Value {
         let options = &self.definition.options;
         if !options.field_headers {
@@ -167,8 +156,6 @@ impl PivotCache {
         }
     }
 
-    /// The label of column line `line` in the header row of column level
-    /// `level`.
     fn column_label(&self, layout: &PivotLayout, line: Line, level: u16) -> Value {
         if line.level == ROOT_LEVEL {
             return if line.kind == LineKind::Total
@@ -202,7 +189,6 @@ impl PivotCache {
         }
     }
 
-    /// A data row cell: the row labels, then one value per value column.
     fn body_cell(&self, layout: &PivotLayout, row: usize, column: usize) -> Value {
         let line = layout.row_lines[row];
         if column < layout.label_cols {
@@ -227,14 +213,12 @@ impl PivotCache {
         }
     }
 
-    /// The slot of a lone value field, which no Σ Values level names.
+    /// No Σ Values level names a lone value field.
     fn single_value_slot(&self) -> Option<usize> {
         (self.outputs.len() == 1).then_some(0)
     }
 
-    /// Value field `slot` of a pair of groups, as its Show Values As
-    /// calculation shows it, with the pivot table options' captions for an
-    /// empty cell and an error.
+    /// An empty cell and an error show the captions of the pivot table options.
     fn value_cell(&self, layout: &PivotLayout, groups: (u32, u32), slot: usize) -> Value {
         if self
             .outputs
@@ -260,10 +244,8 @@ impl PivotCache {
         }
     }
 
-    /// Label column `column` of row line `line`: the item's own label in its
-    /// level's column; in a column to its left, the label of the ancestor
-    /// there when the line starts that ancestor's block (tabular form) or
-    /// the ancestor repeats its labels.
+    /// A column to the left of the item's own shows the ancestor there when the line starts that
+    /// ancestor's block (tabular form) or the ancestor repeats its labels.
     fn row_label(&self, layout: &PivotLayout, line: Line, column: usize) -> Value {
         match line.kind {
             LineKind::Blank => return Value::Blank,
@@ -303,8 +285,6 @@ impl PivotCache {
         }
     }
 
-    /// The label of `line`'s item or ancestor at `level`: a value field's
-    /// caption, or an item's caption.
     fn level_label(&self, on_rows: bool, line: Line, level: Level) -> Value {
         match level {
             Level::Values => line
@@ -327,9 +307,7 @@ impl PivotCache {
         }
     }
 
-    /// An item's caption in the output: its custom name, "(blank)" for an
-    /// empty item, else `shown`, its key as its field shows it (a grouped
-    /// field's item text).
+    /// An empty item shows "(blank)". `shown` is its key as its field shows it.
     fn item_caption(&self, field: usize, label: &Value, shown: impl FnOnce() -> Value) -> Value {
         if let Some(name) = self
             .definition
@@ -347,9 +325,8 @@ impl PivotCache {
         }
     }
 
-    /// "<item> Total", or "<item> <value caption>" for one value of an item
-    /// above Σ Values when its captions show, as Excel labels subtotals on
-    /// the row (`on_rows`) or column axis of `layout`.
+    /// Excel labels a subtotal `<item> Total`, or `<item> <value caption>` for one value of an item
+    /// above Σ Values when its captions show.
     fn total_label(&self, on_rows: bool, line: Line, layout: &PivotLayout) -> Value {
         let (levels, values_shown) = if on_rows {
             (&layout.row_levels, true)
@@ -370,8 +347,7 @@ impl PivotCache {
         }
     }
 
-    /// "Grand Total", or "Total <value caption>" for one value when Σ Values'
-    /// captions show on the axis.
+    /// With Σ Values' captions on the axis, one value shows `Total <value caption>`.
     fn grand_total_label(&self, line: Line, values_shown: bool) -> Value {
         match line.slot() {
             Some(slot) if values_shown => {
@@ -381,8 +357,7 @@ impl PivotCache {
         }
     }
 
-    /// A field's caption: its custom name, its header, or `ColumnN` when
-    /// blank.
+    /// A blank header gives `ColumnN`.
     pub(super) fn field_caption(&self, field: usize) -> Value {
         if let Some((_, name)) = self
             .definition

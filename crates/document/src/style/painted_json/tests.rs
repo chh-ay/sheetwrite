@@ -36,6 +36,14 @@ const PROPERTIES: &[(&str, &str)] = &[
         r##""color":"#4472c4","verticalAlign":"bottom""##,
     ),
     (
+        r#"{"font":{"color":{"theme":"text1"}}}"#,
+        r#""verticalAlign":"bottom""#,
+    ),
+    (
+        r##"{"font":{"color":{"theme":"text1"}},"fill":{"solid":"#ffff00"}}"##,
+        r##""color":"#000000","backgroundColor":"#ffff00","verticalAlign":"bottom""##,
+    ),
+    (
         r##"{"fill":{"solid":"#ffff00"}}"##,
         r##""backgroundColor":"#ffff00","verticalAlign":"bottom""##,
     ),

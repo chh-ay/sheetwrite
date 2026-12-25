@@ -1,4 +1,6 @@
 use sheetwrite_base::{Area, Axis, CellPos, Col, Cut, LineShift, Lines, Row, Shift};
+use sheetwrite_document::MadeBy;
+use sheetwrite_document::ObjectChanges;
 
 use crate::sheet_handle::SheetHandle;
 use crate::store::objects::ObjectMove;
@@ -89,11 +91,15 @@ fn formulas_of_rules_keep_their_text_and_follow_their_references() {
 
     for (formula, shift, expected) in cases {
         let (mut store, [sheet, _]) = store_with_a_format(formula);
-        assert!(store.objects_follow([sheet; 2], ObjectMove::Shift(shift)));
+        assert!(store.objects_follow([sheet; 2], ObjectMove::Shift(shift), MadeBy::ThisPerson));
         assert_eq!(formulas(&store, sheet), expected, "{formula}");
 
         let undo = store.take_moved_objects().as_deref().map(undo_of);
-        assert!(store.objects_follow([sheet; 2], ObjectMove::Shift(shift.reversed())));
+        assert!(store.objects_follow(
+            [sheet; 2],
+            ObjectMove::Shift(shift.reversed()),
+            MadeBy::ThisPerson
+        ));
         if let Some(changes) = undo {
             store.change_objects(&changes);
         }
@@ -111,10 +117,18 @@ fn a_reference_changes_its_sheet_with_the_cut() {
     };
 
     let (mut store, sheets) = store_with_a_format("=$B$12>1");
-    assert!(store.objects_follow(sheets, ObjectMove::Cut(cut((11, 1), (11, 1), cell(2, 7)))));
+    assert!(store.objects_follow(
+        sheets,
+        ObjectMove::Cut(cut((11, 1), (11, 1), cell(2, 7)), &ObjectChanges::default()),
+        MadeBy::ThisPerson
+    ));
     assert_eq!(formulas(&store, sheets[0]), ["='My plan'!$H$3>1"]);
 
     let (mut store, sheets) = store_with_a_format("='My plan'!$B2>Data!C$1");
-    assert!(store.objects_follow(sheets, ObjectMove::Cut(cut((3, 0), (4, 0), cell(8, 5)))));
+    assert!(store.objects_follow(
+        sheets,
+        ObjectMove::Cut(cut((3, 0), (4, 0), cell(8, 5)), &ObjectChanges::default()),
+        MadeBy::ThisPerson
+    ));
     assert_eq!(formulas(&store, sheets[1]), ["=$B9>H$1"]);
 }

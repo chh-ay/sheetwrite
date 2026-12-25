@@ -113,6 +113,12 @@ pub struct Rgb {
 }
 
 impl Rgb {
+    pub(super) const BLACK: Self = Self {
+        red: 0,
+        green: 0,
+        blue: 0,
+    };
+
     /// Reads `#4472c4`.
     #[must_use]
     pub fn from_hex(text: &str) -> Option<Self> {
@@ -130,11 +136,7 @@ impl Rgb {
 impl Record for Rgb {
     fn read(input: &mut Input<'_, '_>) -> Self {
         let text = input.string();
-        input.checked(Self::from_hex(&text), || Self {
-            red: 0,
-            green: 0,
-            blue: 0,
-        })
+        input.checked(Self::from_hex(&text), || Self::BLACK)
     }
 
     fn write(&self, out: &mut String) {

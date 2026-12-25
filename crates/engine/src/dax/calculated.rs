@@ -1,7 +1,5 @@
-//! Calculated columns: a DAX formula evaluated once for each row of its
-//! table, in that row's context and with no filter, as Excel's data model
-//! computes a calculated column ("Calculated Columns in Power Pivot").
-//! `CALCULATE` and measure references in the formula turn the row into
+//! A calculated column evaluates its DAX formula once for each row of its table, in that row's
+//! context and with no filter. `CALCULATE` and measure references in the formula turn the row into
 //! filters by context transition.
 
 use std::rc::Rc;
@@ -13,8 +11,8 @@ use super::model::{repeated, CalculatedColumn, Model};
 use crate::store::measures::PivotCells;
 use crate::types::Value;
 
-/// The values of `column`, one per data row of its table. A formula that
-/// does not bind gives its error in every row.
+/// Returns one value per data row of its table. A formula that does not bind gives its error in
+/// every row.
 pub(super) fn column_values(model: &Model<'_>, column: &CalculatedColumn) -> Rc<[Value]> {
     let rows = model.table(column.table).rows;
     let mut program = Program::new(model.store().measure_sources());
@@ -22,8 +20,8 @@ pub(super) fn column_values(model: &Model<'_>, column: &CalculatedColumn) -> Rc<
         Ok(root) => root,
         Err(error) => return repeated(Value::Error(error.formula_error()), rows),
     };
-    // The pivot path's cell filter, without a cell: one evaluator type
-    // serves measures and calculated columns.
+    // This is the pivot path's cell filter without a cell, so one evaluator type serves measures
+    // and calculated columns.
     let cell = PivotCells::no_cell(model, column.table);
     let context = Context::of_cell(&cell);
     let mut evaluator = Evaluator::new(model, &program, &cell);

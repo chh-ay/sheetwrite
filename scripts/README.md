@@ -148,9 +148,8 @@ a script nobody will run.
   On failure, the verifier prints the failing family and its measured artifact
   to stderr. The structured error and raw evidence remain in
   `test-results/performance-gates/`.
-- **`compatibility:excel:*` and `compatibility:roundtrip:libreoffice`** need desktop Excel or
-  LibreOffice. They are run deliberately, when refreshing the oracle corpus, not as part of a
-  normal change. `compatibility:excel:workbook`
+- **`compatibility:excel:*`** needs desktop Excel. It is run deliberately, when refreshing the
+  oracle corpus, not as part of a normal change. `compatibility:excel:workbook`
   writes the workbook a maintainer calculates in desktop Excel, and
   `compatibility:excel:read` records the results Excel saved; see
   [the compatibility formulas check](../docs/contributing/excel-checks/compatibility-formulas.md).

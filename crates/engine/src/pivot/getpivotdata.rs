@@ -1,18 +1,11 @@
-//! `GETPIVOTDATA` over a pivot cache: the value cell that a data field and
-//! field and item pairs name.
-
 use super::*;
 
 impl PivotCache {
-    /// `GETPIVOTDATA`: the value cell of `data_field` in the row and column
-    /// groups that `items` name. `data_field` is a value field's caption, or
-    /// the source field it aggregates. Each item names a row or column field
-    /// and one of its keys; the fields named on each axis must be its outer
-    /// levels, so they name a group the output shows. An item may also name
-    /// a report filter that shows that one item. Anything the output does
-    /// not show is `#REF!`, as in Excel. Names compare without case.
-    /// The cache holds no measure values, so `measure_value(offset)` reads
-    /// the written output cell of a measure.
+    /// `data_field` is a value field's caption, or the source field it aggregates. The fields named
+    /// on each axis must be its outer levels, so they name a group the output shows; an item may
+    /// also name a report filter that shows that one item. Anything the output does not show is
+    /// `#REF!`, as in Excel. Names compare without case. The cache holds no measure values, so
+    /// `measure_value(offset)` reads the written output cell of a measure.
     pub(crate) fn data_value(
         &self,
         layout: &PivotLayout,
@@ -68,8 +61,7 @@ impl PivotCache {
         }
     }
 
-    /// Whether report filter `page`, in page order, shows `item` as its one
-    /// item; one that shows "(All)" or several items shows none.
+    /// A filter that shows "(All)" or several items shows none.
     fn page_shows(&self, layout: &PivotLayout, page: usize, item: &Value) -> bool {
         let filter = &self.definition.filters[layout.pages[page]];
         if self.page_misses.get(page).copied().unwrap_or(0) == 0 || filter.keep.len() != 1 {
@@ -78,9 +70,7 @@ impl PivotCache {
         same_item(&self.page_cell(layout, page, 1), item)
     }
 
-    /// The group of the row (`on_rows`) or column axis that `items` name on
-    /// its fields: the root when they name none, else the group of the named
-    /// outer levels. A grouped field's item is named by its text.
+    /// No named fields give the root. A grouped field's item is named by its text.
     fn named_group(&self, on_rows: bool, items: &[(String, Value)]) -> Result<u32, FormulaError> {
         let (axis, fields) = if on_rows {
             (&self.row_axis, &self.definition.rows)
@@ -115,15 +105,13 @@ impl PivotCache {
     }
 }
 
-/// The child of `group` on `axis` whose key is `item`.
 fn find_item(axis: &Axis, group: u32, item: &Value) -> Option<u32> {
     let key = key_part(item).ok()?;
     axis.find(group, key_hash(group, &key), item)
 }
 
-/// A GETPIVOTDATA item as a number: a number, or text that writes the number
-/// exactly as it shows, so "2020" names the item 2020 and "2020.0" or
-/// " 2020" names none (verified in Excel 16.0.20625).
+/// Text must write the number exactly as it shows: "2020" names the item 2020, "2020.0" and " 2020"
+/// name none (verified in Excel 16.0.20625).
 fn item_number(item: &Value) -> Option<f64> {
     match item {
         Value::Number(number) => Some(*number),
@@ -135,8 +123,7 @@ fn item_number(item: &Value) -> Option<f64> {
     }
 }
 
-/// Whether two GETPIVOTDATA items name the same item: text without case, a
-/// number and its text ([`item_number`]), or equal logical values.
+/// Text compares without case, and a number equals its text ([`item_number`]).
 fn same_item(left: &Value, right: &Value) -> bool {
     match (left, right) {
         (Value::Text(left_text), Value::Text(right_text)) => same_name(left_text, right_text),
