@@ -16,7 +16,7 @@ use crate::edits::edit::{edits_from_json, Edit};
 use crate::edits::result::EditResult;
 use crate::edits::workbook::{
     area_of_block, CalculatedCells, EditableWorkbook, EditedSheet, EditedWorkbook, LockState,
-    ProtectedWorkbook, RuleAnswer, RuleValue, TriedCell, TypedCells, UndoList,
+    NoTyping, ProtectedWorkbook, RuleAnswer, RuleValue, TriedCell, TypedCells, UndoList,
 };
 use crate::formula::a1_text::A1Text;
 use crate::formula::{EndFromCell, Formula, FormulaReferences};
@@ -507,20 +507,22 @@ impl EditedWorkbook for Model {
     }
 
     /// Numbers, percents and formulas. Only a percent brings a format.
-    fn typed_cells(&self, cells: &SheetArea, text: &str) -> Option<Vec<TypedCells>> {
+    fn typed_cells(&self, cells: &SheetArea, text: &str) -> Result<Vec<TypedCells>, NoTyping> {
+        #[expect(
+            clippy::map_err_ignore,
+            reason = "the model reads only numbers, and why a text is none changes no answer"
+        )]
+        let number = |digits: &str| digits.parse::<f64>().map_err(|_| NoTyping::NotHere);
         let (input, style) = if text.starts_with('=') {
             (CellInput::Formula(Cow::Owned(text.to_owned())), None)
         } else if let Some(percent) = text.strip_suffix('%') {
-            (
-                CellInput::Number(percent.parse::<f64>().ok()? / 100.0),
-                Some(9),
-            )
+            (CellInput::Number(number(percent)? / 100.0), Some(9))
         } else {
-            (CellInput::Number(text.parse().ok()?), None)
+            (CellInput::Number(number(text)?), None)
         };
 
         let area = cells.area;
-        Some(vec![TypedCells { area, input, style }])
+        Ok(vec![TypedCells { area, input, style }])
     }
 
     fn styles_after(&self, cells: &SheetArea, change: Option<&Style>) -> Option<StyleRuns> {
@@ -659,7 +661,7 @@ impl EditedWorkbook for ModelInSteps<'_> {
         self.model.cells_not_loaded(area)
     }
 
-    fn typed_cells(&self, cells: &SheetArea, text: &str) -> Option<Vec<TypedCells>> {
+    fn typed_cells(&self, cells: &SheetArea, text: &str) -> Result<Vec<TypedCells>, NoTyping> {
         self.model.typed_cells(cells, text)
     }
 

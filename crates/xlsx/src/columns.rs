@@ -1,3 +1,4 @@
+use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Axis, Lines};
 
 use crate::error::{Result, SheetFault};
@@ -8,7 +9,7 @@ use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 
 /// Every column could have settings of its own.
-const RUNS_MAX: usize = 16_384;
+const RUNS_MAX: usize = usize_from_u32(Axis::Column.length());
 const OUTLINE_LEVEL_MAX: u32 = 7;
 
 /// What a sheet says about columns side by side. Columns that it doesn't name are as the sheet's

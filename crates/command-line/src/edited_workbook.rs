@@ -7,8 +7,8 @@ use sheetwrite_base::{Area, Axis, CellPos};
 use sheetwrite_document::{
     AllowedChange, BlockCell, BlockSize, CalculatedCells, CellBlock, Change, ChangeRefusal,
     EditOptions, EditableWorkbook, EditedSheet, EditedWorkbook, Formula, FormulaReference,
-    FormulaReferences, LockState, Permissions, ProtectedRange, ProtectedWorkbook, RuleAnswer,
-    RuleValue, SheetArea, SheetId, Style, StyleRuns, TriedCell, TypedCells, UndoList,
+    FormulaReferences, LockState, NoTyping, Permissions, ProtectedRange, ProtectedWorkbook,
+    RuleAnswer, RuleValue, SheetArea, SheetId, Style, StyleRuns, TriedCell, TypedCells, UndoList,
     ValidationRule,
 };
 use sheetwrite_engine::check_formula_syntax;
@@ -201,8 +201,8 @@ impl EditedWorkbook for FileEdits<'_> {
         }
     }
 
-    fn typed_cells(&self, _cells: &SheetArea, _text: &str) -> Option<Vec<TypedCells>> {
-        None
+    fn typed_cells(&self, _cells: &SheetArea, _text: &str) -> Result<Vec<TypedCells>, NoTyping> {
+        Err(NoTyping::NotHere)
     }
 
     fn styles_after(&self, _cells: &SheetArea, _change: Option<&Style>) -> Option<StyleRuns> {

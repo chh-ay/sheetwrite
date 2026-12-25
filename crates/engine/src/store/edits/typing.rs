@@ -6,7 +6,7 @@ use rustc_hash::FxHashMap;
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Axis, Col};
 use sheetwrite_document::{
-    FormatCode, NumberFormat, SheetArea, Style, StyleId, StyleRuns, TypedCells,
+    FormatCode, NoTyping, NumberFormat, SheetArea, Style, StyleId, StyleRuns, TypedCells,
 };
 
 use crate::eval::text_entry::TypedInput;
@@ -23,7 +23,7 @@ impl CellStore {
         cells: &SheetArea,
         text: &str,
         read_typing: &ReadTyping<'_>,
-    ) -> Option<Vec<TypedCells>> {
+    ) -> Result<Vec<TypedCells>, NoTyping> {
         let mut typed = Vec::new();
         for column in columns_of(cells.area) {
             let locale = self.number_locale(cells, column);
@@ -32,15 +32,17 @@ impl CellStore {
             for alike in self.looks(cells, column) {
                 let first = known
                     .entry(alike.look.shown)
-                    .or_insert_with(|| self.typed_into(&alike, text, &locale, read_typing));
+                    .or_insert_with(|| self.typed_into(&alike, text, &locale, read_typing))
+                    .as_ref()
+                    .ok_or_else(|| NoTyping::UnknownLocale(locale.clone()))?;
                 typed.push(TypedCells {
                     area: alike.area,
-                    ..first.clone()?
+                    ..first.clone()
                 });
             }
         }
 
-        Some(typed)
+        Ok(typed)
     }
 
     /// The entry brings its format only to a cell that shows General.

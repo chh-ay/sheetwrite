@@ -38,7 +38,6 @@ fn a_block_holds_each_text_with_its_section_color() {
         (2469.0, 3, "€ 2469", 0),
         (-7.0, 3, "7", 10),
         (1.0, 4, "😀1", 0),
-        (0.25, 9, "0.25", 0),
     ];
 
     let numbers = cases.map(|(number, ..)| number);
@@ -112,6 +111,9 @@ fn typed_entries_read_as_in_excel() {
 #[test]
 fn a_locale_that_was_not_added_shows_and_reads_nothing() {
     let formatter = NumberFormatter::default();
+    let past_the_formats = formatter.show_numbers(&[0.25], &[0], &[], &[]);
+    assert_eq!(past_the_formats, None);
+
     let italian = NumberFormat {
         code: "#,##0.00",
         locale: "it-IT",

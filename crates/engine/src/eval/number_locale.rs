@@ -226,7 +226,7 @@ impl NumberLocale {
         &US_ENGLISH
     }
 
-    /// Writes a cell as `formatNumber` does: a date Excel cannot show is `#`, which fills the cell.
+    /// Writes what a cell shows: a date Excel cannot show is `#`, which fills the cell.
     pub(crate) fn cell_text(&self, number: f64, code: &str) -> String {
         // The Text format shows a number as General does in a cell.
         let is_general = code.is_empty() || code.eq_ignore_ascii_case("general");
@@ -241,7 +241,7 @@ impl NumberLocale {
             .map_or_else(|| "#".into(), |text| text.replacen('.', &self.decimal, 1))
     }
 
-    /// Writes what `formulaBarText` writes: a date in the short date, a time in the long time,
+    /// Writes what the formula bar shows: a date in the short date, a time in the long time,
     /// whatever the cell's code, two spaces between them, and a percentage with the locale's
     /// decimal separator. Returns `None` where the formula bar shows the number as stored: any
     /// other code, and a date Excel cannot show.

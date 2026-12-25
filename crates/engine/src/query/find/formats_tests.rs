@@ -7,7 +7,7 @@ use super::*;
 const MONTHS: usize = 12;
 const DAYS: usize = 7;
 
-/// A locale of the host with German signs and names a test can tell from
+/// A passed locale with German signs and names a test can tell from
 /// any other's (`month1`, `mon1`, ...).
 fn packed_locale() -> Vec<String> {
     let mut packed = strings(&[

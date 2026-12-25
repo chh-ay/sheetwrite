@@ -117,8 +117,8 @@ impl NumberFormat<'_> {
     }
 }
 
-/// Shows numbers as cells do, in Excel's locales and those added to it. In any other it answers
-/// `None`.
+/// Shows numbers as cells do, in Excel's locales and those added to it. In any other, and for a
+/// number without a format, it answers `None`.
 #[derive(Debug, Default)]
 pub struct NumberFormatter {
     locales: NumberLocales,
@@ -243,7 +243,7 @@ impl NumberFormatter {
     }
 
     /// The texts of `numbers`, each in the format of `formats` that its index
-    /// names; an index past the end is General. `places` narrows a General
+    /// names. `places` narrows a General
     /// number to the characters that fit besides a minus sign, 0 for a cell
     /// wide enough; it may be shorter than `numbers`.
     ///
@@ -259,22 +259,16 @@ impl NumberFormatter {
         formats: &[NumberFormat<'_>],
         places: &[u8],
     ) -> Option<Vec<u8>> {
-        const GENERAL: NumberFormat<'_> = NumberFormat {
-            code: "",
-            locale: "",
-        };
-
         let known: Vec<(&NumberFormat<'_>, &NumberLocale)> = formats
             .iter()
             .map(|format| Some((format, self.locales.get(format.locale)?)))
             .collect::<Option<_>>()?;
-        let general = (&GENERAL, NumberLocale::us());
 
         let ends_length = numbers.len() * size_of::<u32>();
         let mut block = vec![0; ends_length + numbers.len()];
         let mut end = 0;
         for (at, (&number, &index)) in numbers.iter().zip(indices).enumerate() {
-            let &(format, locale) = known.get(usize_from_u32(index)).unwrap_or(&general);
+            let &(format, locale) = known.get(usize_from_u32(index))?;
             let text = match places.get(at) {
                 Some(&room) if room > 0 && format.is_general() => {
                     locale.general_text(number, usize::from(room))
