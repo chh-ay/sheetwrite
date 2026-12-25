@@ -3,6 +3,7 @@ use crate::ids::{ObjectScope, SheetId};
 use crate::moved_cells::MadeBy;
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object_type::ObjectType;
+use crate::problem::Problem;
 use crate::record::OnDemandCode;
 use crate::record::{
     from_json_with, to_json, write_list, write_string, Choice, ObjectWriter, Record, RecordError,
@@ -150,6 +151,21 @@ pub fn shifted_areas(
     }
 
     Some(numbers)
+}
+
+/// Lists of problems, such as one for each sheet of a file.
+#[must_use]
+pub fn problems_answer<'a>(lists: impl IntoIterator<Item = &'a [Problem]>) -> String {
+    let mut out = "[".to_owned();
+    for (position, problems) in lists.into_iter().enumerate() {
+        if position > 0 {
+            out.push(',');
+        }
+        write_list(&mut out, problems);
+    }
+
+    out.push(']');
+    out
 }
 
 /// Every object, as the changes that put them into an empty document.

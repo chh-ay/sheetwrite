@@ -4,6 +4,7 @@ use sheetwrite_document::{
 };
 
 use super::{apply, open, put, store};
+use crate::store::edits::changes_in_steps::WholeEdit;
 use crate::store::edits::whole_store::whole_store;
 use crate::store::CellStore;
 use crate::tests::support::{formula_text, string};
@@ -174,7 +175,7 @@ fn a_cut_names_the_headers_that_it_empties_or_fills() {
         let cut = Cut::new(area_named(source), area_named(target).first()).unwrap();
         let change = [Change::cut_between(&sheet, &sheet, cut)];
 
-        let mut steps = store.changes_in_steps();
+        let mut steps = store.changes_in_steps(WholeEdit::MadeBefore);
         steps.make_confirmed(&change).unwrap();
         steps.take_back();
         assert_eq!(whole_store(&store), whole);

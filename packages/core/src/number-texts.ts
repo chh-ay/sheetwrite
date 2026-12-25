@@ -9,7 +9,7 @@ import type { CellTexts } from "./cell-texts.js";
 import { availableEngine } from "./engine.js";
 import { formatColor } from "./number-colors.js";
 import { isGeneralCode } from "./number-format-kind.js";
-import { NAMED_LOCALES, packedNumberLocale } from "./number-locales.js";
+import { slopPackedNumberLocales } from "./number-locales.js";
 
 const DEFAULT_LOCALE = "en-US";
 
@@ -41,7 +41,9 @@ export interface NumberFormatTexts {
 interface Source {
   readonly engine: EngineInstance;
   readonly formatter: NumberFormatter;
-  readonly locales: Map<string, readonly string[]>;
+  /** The packed parts of the locales passed to it. */
+  readonly packed: string[];
+  readonly locales: Set<string>;
 }
 
 const formats = new Map<string, NumberFormatTexts>();
@@ -57,16 +59,22 @@ function formatter_with(locales: Iterable<string>): NumberFormatter {
   const current = kept ?? {
     engine,
     formatter: new engine.NumberFormatter(),
-    locales: new Map(NAMED_LOCALES.map((locale) => [locale, packedNumberLocale(locale)])),
+    packed: [],
+    locales: new Set([""]),
   };
   source = current;
 
-  const known = current.locales;
-  const known_count = kept === undefined ? 0 : known.size;
-  for (const locale of locales) {
-    if (locale !== "" && !known.has(locale)) known.set(locale, packedNumberLocale(locale));
+  const added = new Set<string>();
+  for (const locale of locales) if (!current.locales.has(locale)) added.add(locale);
+  if (added.size > 0) {
+    // Throws for a tag that is no language, before any of them counts as known.
+    const packed = slopPackedNumberLocales(added);
+    if (packed.length > 0) {
+      current.formatter.setLocales([...current.packed, ...packed]);
+      current.packed.push(...packed);
+    }
+    for (const locale of added) current.locales.add(locale);
   }
-  if (known.size !== known_count) current.formatter.setLocales([...known.values()].flat());
 
   return current.formatter;
 }

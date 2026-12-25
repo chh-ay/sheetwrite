@@ -2,11 +2,13 @@ use std::fmt::Write as _;
 use std::io::Cursor;
 use std::path::Path;
 
+use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, CellPos, Col, Row};
-use sheetwrite_document::{BlockCell, CellOffset, Style};
+use sheetwrite_document::{BlockCell, CellOffset, FormatCode, NumberFormat, Style};
 
+use super::shown;
 use crate::{
-    CellFormats, FileFormula, FormulaKind, FormulaText, Limits, NewSheet, NewWorkbook, PlacedBlock,
+    FileFormula, FormulaKind, FormulaText, Limits, NewFormats, NewSheet, NewWorkbook, PlacedBlock,
     Result, RowSettings, Table, WorkbookReader, WrittenCell, WrittenFormula, WrittenValue,
 };
 
@@ -62,7 +64,7 @@ fn moved(from: CellPos, rows: u32, columns: u32) -> CellPos {
 
 pub(super) type OpenWorkbook<'a> = WorkbookReader<Cursor<&'a [u8]>>;
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(super) struct ReadSheet {
     /// By row and column.
     pub(super) cells: Vec<Cell>,
@@ -126,9 +128,11 @@ fn cells_of(placed: &PlacedBlock) -> Vec<Cell> {
             ..blank
         }
     });
-    let is_something =
-        |cell: &Cell| cell.formula.is_some() || cell.value != Value::Blank || cell.style != 0;
     cells.filter(is_something).collect()
+}
+
+fn is_something(cell: &Cell) -> bool {
+    cell.formula.is_some() || cell.value != Value::Blank || cell.style != 0
 }
 
 /// The tables, without what their filters hide, which isn't written.
@@ -142,11 +146,50 @@ fn unfiltered(workbook: &OpenWorkbook<'_>) -> Vec<Table> {
         .collect()
 }
 
-/// Every format of the workbook, in its place.
+/// Every format of the workbook, in its place, without what it only says to be off.
 fn formats(workbook: &OpenWorkbook<'_>) -> Vec<Style> {
     (0..workbook.cell_format_count())
-        .map(|index| workbook.cell_format(index).unwrap())
+        .map(|index| workbook.cell_format(index).unwrap().as_whole_format())
         .collect()
+}
+
+/// With the code of a built-in number format, since a file can have either.
+fn by_code(format: &Style) -> Style {
+    let code = match &format.number_format {
+        Some(NumberFormat::BuiltIn(built_in)) => built_in.code().and_then(FormatCode::new),
+        Some(NumberFormat::Code(_)) | None => None,
+    };
+    let mut spelled = format.clone();
+    if let Some(known) = code {
+        spelled.number_format = Some(NumberFormat::Code(known));
+    }
+    spelled
+}
+
+/// The formats of a new file for these, and the place of each.
+fn placed_formats(listed: &[Style]) -> (NewFormats, Vec<u32>) {
+    let mut formats = NewFormats::new(listed[0].clone());
+    let places = listed
+        .iter()
+        .map(|format| formats.place_of(format.clone()))
+        .collect();
+    (formats, places)
+}
+
+fn with_places(sheets: &[ReadSheet], places: &[u32]) -> Vec<ReadSheet> {
+    let place = |style: u32| places[usize_from_u32(style)];
+    let mut moved = sheets.to_vec();
+    for sheet in &mut moved {
+        for cell in &mut sheet.cells {
+            cell.style = place(cell.style);
+        }
+        for row in &mut sheet.rows {
+            row.style = row.style.map(place);
+        }
+        // A cell with the usual format and nothing else isn't written.
+        sheet.cells.retain(is_something);
+    }
+    moved
 }
 
 fn written(cell: &Cell) -> WrittenCell<'_> {
@@ -183,7 +226,7 @@ fn written(cell: &Cell) -> WrittenCell<'_> {
     }
 }
 
-fn copy(workbook: &OpenWorkbook<'_>, sheets: &[ReadSheet]) -> Result<Vec<u8>> {
+fn copy(workbook: &OpenWorkbook<'_>, sheets: &[ReadSheet], formats: NewFormats) -> Result<Vec<u8>> {
     let listed = workbook.sheets().iter();
     let new_sheets: Vec<_> = listed
         .zip(sheets)
@@ -195,7 +238,7 @@ fn copy(workbook: &OpenWorkbook<'_>, sheets: &[ReadSheet]) -> Result<Vec<u8>> {
         .collect();
     let new_workbook = NewWorkbook {
         sheets: new_sheets,
-        cell_formats: CellFormats::Listed(formats(workbook)),
+        formats,
         date_system: workbook.date_system(),
         names: workbook.names().to_vec(),
         tables: workbook.tables().to_vec(),
@@ -236,11 +279,14 @@ fn a_copy_of_every_workbook_reads_the_same() {
             else {
                 continue;
             };
-            let Ok(sheets) = read_sheets(&mut original) else {
+            let Ok(in_original) = read_sheets(&mut original) else {
                 continue;
             };
 
-            let copied = copy(&original, &sheets);
+            let listed = formats(&original);
+            let (new_formats, places) = placed_formats(&listed);
+            let sheets = with_places(&in_original, &places);
+            let copied = copy(&original, &sheets, new_formats);
             if name == DAMAGED {
                 assert!(copied.is_err(), "{name} is written as damaged as it was");
                 continue;
@@ -251,7 +297,12 @@ fn a_copy_of_every_workbook_reads_the_same() {
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
 
             assert_eq!(read_sheets(&mut read).unwrap(), sheets, "{name}");
-            assert_eq!(formats(&read), formats(&original), "{name}");
+            let written_formats = formats(&read);
+            for (place, format) in places.iter().zip(&listed) {
+                let expected = shown(format, &listed[0]);
+                let written = &written_formats[usize_from_u32(*place)];
+                assert_eq!(by_code(written), by_code(&expected), "{name}");
+            }
             assert_eq!(unfiltered(&read), unfiltered(&original), "{name}");
             assert_eq!(read.names(), original.names(), "{name}");
             assert_eq!(

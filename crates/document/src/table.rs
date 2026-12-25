@@ -28,7 +28,6 @@ use crate::tabs::Tabs;
 use crate::text_rules::is_within;
 
 const NAME_UNITS_MAX: usize = 255;
-const COLUMN_COUNT_MAX: usize = 16_384;
 
 checked_text! {
     /// Excel opens files with names that its own dialog refuses, such as `a b`.
@@ -100,7 +99,7 @@ impl TableColumn {
 checked_list! {
     /// One for each column of the table's area. No two have the same name, in any
     /// letter case.
-    TableColumns of TableColumn, up to COLUMN_COUNT_MAX, if have_own_ids_and_names
+    TableColumns of TableColumn, up to usize_from_u32(Axis::Column.length()), if have_own_ids_and_names
 }
 
 fn have_own_ids_and_names(columns: &[TableColumn]) -> bool {

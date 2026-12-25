@@ -7,7 +7,7 @@ use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::{
     AllowedChange, BlockSize, CalculatedCells, CellBlock, ChangeRefusal, DocumentObject,
     EditableWorkbook, EditedSheet, EditedWorkbook, FinishedEdit, Formula, FormulaReference,
-    FormulaReferences, LockState, NewIds, ObjectId, ObjectKey, ObjectScope, ObjectType,
+    FormulaReferences, LockState, NewIds, NoTyping, ObjectId, ObjectKey, ObjectScope, ObjectType,
     OnDemandObject, Permissions, ProtectedRange, ProtectedWorkbook, RuleAnswer, RuleValue,
     SheetArea, SheetId, Style, StyleRuns, TriedCell, TypedCells, UndoList, ValidationRule,
 };
@@ -18,7 +18,7 @@ use crate::cell_area::area_between;
 use crate::convert::u32_from_usize;
 use crate::formula_rewrite::translate_formula;
 use crate::sheet_handle::SheetHandle;
-use crate::store::edits::changes_in_steps::ChangesInSteps;
+use crate::store::edits::changes_in_steps::{ChangesInSteps, WholeEdit};
 use crate::store::edits::made_changes::MadeChanges;
 use crate::store::edits::room::rect_of;
 use crate::store::edits::structural_changes::is_structural;
@@ -61,7 +61,7 @@ impl<'s> OpenWorkbook<'s> {
         made: &'s mut Option<MadeEdit>,
     ) -> Self {
         Self {
-            steps: RefCell::new(store.changes_in_steps()),
+            steps: RefCell::new(store.changes_in_steps(WholeEdit::New)),
             permissions,
             new_ids,
             read_typing,
@@ -251,8 +251,8 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         self.read(|store| store.is_area_blank(area))
     }
 
-    fn typed_cells(&self, cells: &SheetArea, text: &str) -> Option<Vec<TypedCells>> {
-        Some(self.read_results(|store| store.typed_cells(cells, text, self.read_typing)))
+    fn typed_cells(&self, cells: &SheetArea, text: &str) -> Result<Vec<TypedCells>, NoTyping> {
+        self.read_results(|store| store.typed_cells(cells, text, self.read_typing))
     }
 
     fn styles_after(&self, cells: &SheetArea, change: Option<&Style>) -> Option<StyleRuns> {
@@ -344,7 +344,7 @@ fn validation_rule(object: &DocumentObject) -> Option<&ValidationRule> {
 }
 
 impl CellStore {
-    fn objects_on(
+    pub(super) fn objects_on(
         &self,
         sheet_id: &SheetId,
         object_type: ObjectType,

@@ -105,7 +105,7 @@ pub(crate) enum ObjectMove<'a> {
 
 impl CellStore {
     /// The formulas with a [`sheetwrite_document::SpillHolder`], and the cells that
-    /// have one but no formula any more.
+    /// have one but no formula any more, each once.
     pub(crate) fn spill_holders(&self) -> (FormulaBits, Vec<AbsCellKey>) {
         let mut marked = FormulaBits::default();
         let mut without_formula = Vec::new();
@@ -125,6 +125,10 @@ impl CellStore {
                 }
             }
         }
+
+        // Two marks can come to lie on one cell.
+        without_formula.sort_unstable();
+        without_formula.dedup();
         (marked, without_formula)
     }
 

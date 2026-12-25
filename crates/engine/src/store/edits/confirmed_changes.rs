@@ -2,7 +2,7 @@
 
 use sheetwrite_document::{AllowedChange, Change, ChangeRefusal, Undo};
 
-use super::changes_in_steps::ChangesInSteps;
+use super::changes_in_steps::{ChangesInSteps, WholeEdit};
 use super::made_changes::MadeChanges;
 use crate::store::CellStore;
 
@@ -11,13 +11,13 @@ impl CellStore {
         &mut self,
         changes: &[Change],
     ) -> Result<MadeChanges, ChangeRefusal> {
-        let mut steps = self.changes_in_steps();
+        let mut steps = self.changes_in_steps(WholeEdit::MadeBefore);
         steps.make_confirmed(changes)?;
         steps.finish()
     }
 
     pub(crate) fn make_undo(&mut self, undo: &Undo) -> Result<MadeChanges, ChangeRefusal> {
-        let mut steps = self.changes_in_steps();
+        let mut steps = self.changes_in_steps(WholeEdit::MadeBefore);
         steps.make_undo(undo)?;
         steps.finish()
     }

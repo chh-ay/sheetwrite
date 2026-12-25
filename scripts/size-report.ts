@@ -223,7 +223,7 @@ async function core_stylesheets(): Promise<{ name: string; bytes: Uint8Array }[]
  * Brotli bytes of the primary engine module, each family module and the first
  * load, read from an unpacked `@sheetwrite/wasm`, each with its budget from
  * `scripts/size-budgets.json`. Each budget is the size CI measured on develop
- * when the budgets were last set, plus a fixed headroom of 2,048 bytes that
+ * when the budgets were last set, plus a fixed headroom of 4,096 bytes that
  * pull requests share (docs/contributing/rust.md). A module without a budget,
  * or a budget without a module, fails: a new family needs a reviewed budget.
  */

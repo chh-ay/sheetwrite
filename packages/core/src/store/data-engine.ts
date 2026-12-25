@@ -5788,6 +5788,7 @@ export class StoreDataEngine {
       settings.prefixFormulaLikeText,
       columns,
       table.locales,
+      table.tags,
       table.codes,
       table.styleCodes,
       table.columnCodes,

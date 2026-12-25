@@ -1,20 +1,20 @@
 use std::borrow::Cow;
 
 use rustc_hash::FxHashSet;
+use sheetwrite_document::{FileProblems, ProblemCode};
 use sheetwrite_xlsx::{LinkedName, LinkedSheet, LinkedValue, LinkedWorkbook};
 
-use super::names::{fixed_range, insert_as, FixedRange};
+use super::names::{fixed_range, insert_as, report_name, FixedRange};
 use super::sheet_size::SheetSize;
-use super::{cell_values, ImportError, LoadProblem};
+use super::{cell_values, ImportError};
 use crate::calc::{parse, NameId};
+use crate::cells::MAX_DENSE_CELLS;
 use crate::formula_xlsx::renamed_workbooks;
 use crate::sheet_handle::SheetHandle;
 use crate::store::bulk_load::{LoadedFormula, SavedResult};
 use crate::store::names::NameTarget;
 use crate::store::CellStore;
 
-/// Rows times columns. A linked sheet has few cells, but they can lie far apart.
-const SHEET_SIZE_MAX: usize = 5_000_000;
 /// Excel's Euro Currency Tools.
 const EURO_TOOLS: &str = "EUROTOOL.XLAM";
 
@@ -112,10 +112,14 @@ impl LinkedWorkbooks {
     pub(super) fn attach(
         &self,
         store: &mut CellStore,
-        problems: &mut Vec<LoadProblem>,
+        problems: &mut FileProblems,
     ) -> Result<Vec<NameId>, ImportError> {
-        let ambiguous = self.ambiguous.iter().cloned();
-        problems.extend(ambiguous.map(LoadProblem::LinkedWorkbook));
+        for address in &self.ambiguous {
+            let message = format!(
+                "Two linked workbooks have the same file name, so {address} can't be used."
+            );
+            problems.report((ProblemCode::LinkedWorkbookNotLoaded, &message), None);
+        }
 
         let mut inserted = Vec::new();
         for linked in self.links.iter().flatten() {
@@ -131,13 +135,16 @@ impl Linked {
     fn attach_sheets(
         &self,
         store: &mut CellStore,
-        problems: &mut Vec<LoadProblem>,
+        problems: &mut FileProblems,
     ) -> Result<(), ImportError> {
         // A formula that reads a sheet that isn't there is `#REF!`, as it is in Excel.
         for sheet in self.workbook.sheets.iter().filter(|sheet| !sheet.is_unread) {
             if !attach_sheet(&self.name, sheet, store)? {
-                let name = format!("[{}]{}", self.name, sheet.name);
-                problems.push(LoadProblem::LinkedValues(name));
+                let message = format!(
+                    "The saved values of [{}]{} take too much space and were left out.",
+                    self.name, sheet.name
+                );
+                problems.report((ProblemCode::LinkedValuesNotLoaded, &message), None);
             }
         }
 
@@ -148,14 +155,14 @@ impl Linked {
         &self,
         store: &mut CellStore,
         inserted: &mut Vec<NameId>,
-        problems: &mut Vec<LoadProblem>,
+        problems: &mut FileProblems,
     ) {
         for name in &self.workbook.names {
             if let Some(id) = self.insert_name(name, store) {
                 inserted.push(id);
             } else {
                 let shown = format!("{}!{}", self.name, name.name);
-                problems.push(LoadProblem::Name(shown));
+                report_name(problems, &shown);
             }
         }
     }
@@ -204,7 +211,7 @@ fn attach_sheet(
         size.reach(cell.at.row.index(), cell.at.col.index());
     }
 
-    let fits = size.cells() <= SHEET_SIZE_MAX;
+    let fits = size.cells() <= MAX_DENSE_CELLS;
     let held = if fits { size } else { SheetSize::ONE_CELL };
     let handle = store
         .new_external_sheet(book, &sheet.name, held.columns, held.rows)

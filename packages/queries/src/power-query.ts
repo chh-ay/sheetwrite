@@ -8,14 +8,11 @@ import type {
 } from "@sheetwrite/core";
 
 import type * as WasmBindings from "../pkg/sheetwrite_queries.js";
-import { unpackStrings } from "./encoding.js";
+import { savedQueryJson, savedQueryOf } from "./definitions.slop.js";
 import { QueryError } from "./errors.js";
-import { decodeQueries, encodeQueries } from "./query-wire.js";
 
 type WasmModule = typeof WasmBindings;
 
-const UNSUPPORTED_WIDTH = 3;
-const SPAN_WIDTH = 2;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -48,16 +45,14 @@ function named_losses(
 }
 
 function encode(wasm: WasmModule, queries: readonly SavedQuery[]): PowerQueryExport {
-  const lanes = encodeQueries(queries);
-  const section = failure(wasm, () =>
-    wasm.emitPowerQuery(lanes.codes, lanes.numbers, lanes.text, lanes.offsets),
-  );
+  const section = failure(wasm, () => wasm.emitPowerQuery(queries.map(savedQueryJson)));
 
   try {
-    const text = section.takeText();
-    const members = unpackStrings(section.takeMemberText(), section.takeMemberOffsets());
-
-    return { section: text, members, losses: named_losses(section.takeLosses(), queries) };
+    return {
+      section: section.takeText(),
+      members: section.takeMembers(),
+      losses: named_losses(section.takeLosses(), queries),
+    };
   } finally {
     section.free();
   }
@@ -67,32 +62,16 @@ function decode(wasm: WasmModule, section: string): PowerQueryImport {
   const imported = failure(wasm, () => wasm.importPowerQuery(section));
 
   try {
-    const queries = decodeQueries({
-      codes: imported.takeCodes(),
-      numbers: imported.takeNumbers(),
-      text: imported.takeText(),
-      offsets: imported.takeOffsets(),
-    });
+    const queries = imported.takeQueries().map(savedQueryOf);
     const losses = named_losses(imported.takeLosses(), queries);
-    const spans = imported.takeSpans();
-    const strings = unpackStrings(
-      imported.takeUnsupportedText(),
-      imported.takeUnsupportedOffsets(),
-    );
 
-    // Spans are UTF-8 byte offsets, so the member text is cut from the encoded document.
+    // Places are counted in bytes of UTF-8, so the member text is cut from the encoded document.
     const bytes = encoder.encode(section);
-    const unsupported: PowerQueryUnsupported[] = [];
-    for (let index = 0; index * UNSUPPORTED_WIDTH < strings.length; index += 1) {
-      const start = spans[index * SPAN_WIDTH] ?? 0;
-      const end = spans[index * SPAN_WIDTH + 1] ?? start;
-      unsupported.push({
-        member: strings[index * UNSUPPORTED_WIDTH] ?? "",
-        reason: strings[index * UNSUPPORTED_WIDTH + 1] ?? "",
-        detail: strings[index * UNSUPPORTED_WIDTH + 2] ?? "",
-        text: decoder.decode(bytes.subarray(start, end)),
-      });
-    }
+    const unsupported = imported.takeUnsupported().map((entry): PowerQueryUnsupported => {
+      const { member, reason, detail, start, end } = entry;
+      entry.free();
+      return { member, reason, detail, text: decoder.decode(bytes.subarray(start, end)) };
+    });
 
     return { queries, losses, unsupported };
   } finally {

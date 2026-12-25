@@ -5,7 +5,10 @@ use sheetwrite_base::a1_notation::{
 };
 use sheetwrite_base::{sheet_name_key, Area};
 
+use crate::text_rules::is_within;
+
 /// The longest formula Excel takes, which bounds the number of areas too.
+/// `Formula::UNITS_MAX` can't stand here, because `Formula` rests on addresses.
 const TEXT_UNITS_MAX: usize = 8_192;
 
 /// Characters that Excel allows in no sheet name, besides those that a
@@ -41,7 +44,7 @@ impl A1Reference {
         if text.trim().is_empty() {
             return Err(AddressError::Empty);
         }
-        if text.encode_utf16().count() > TEXT_UNITS_MAX {
+        if !is_within(text, TEXT_UNITS_MAX) {
             return Err(AddressError::TooLong);
         }
         if text.trim_start().starts_with('=') {

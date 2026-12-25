@@ -7,6 +7,7 @@ use sheetwrite_document::{
 };
 
 use super::tests::{everything, shift_on};
+use crate::store::edits::changes_in_steps::WholeEdit;
 use crate::store::edits::made_changes::tests::at;
 use crate::store::edits::whole_store::whole_store;
 use crate::store::objects::REFUSED_BY_OBJECT;
@@ -90,7 +91,7 @@ fn edits_that_move_objects_are_undone_redone_and_taken_back_whole() {
         store.set_frozen_lines(0, 9, 0);
         let (before, whole) = (seen(&store), whole_store(&store));
 
-        let mut steps = store.changes_in_steps();
+        let mut steps = store.changes_in_steps(WholeEdit::MadeBefore);
         steps.make_confirmed(&edit).unwrap();
         steps.take_back();
         assert_eq!(whole_store(&store), whole);

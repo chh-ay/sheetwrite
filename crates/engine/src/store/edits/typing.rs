@@ -7,16 +7,16 @@ use rustc_hash::FxHashMap;
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Axis, Col};
 use sheetwrite_document::{
-    CellInput, FormatCode, NumberFormat, SheetArea, Style, StyleId, StyleRuns, TypedCells,
+    CellInput, FormatCode, NoTyping, NumberFormat, SheetArea, Style, StyleId, StyleRuns, TypedCells,
 };
 
+use crate::eval::text_entry::TypedInput;
 use crate::store::cell_look::AlikeCells;
 use crate::store::CellStore;
 
-/// Reads a typed text for a cell that may be a text cell, in a number locale. Gives the
-/// input, and the code of the format that shows it as typed, empty for General.
-pub(crate) type ReadTyping<'r> =
-    dyn Fn(&str, bool, &str) -> (CellInput<'static>, Cow<'static, str>) + 'r;
+/// Reads a typed text for a cell that may be a text cell, in a number locale. `None` when
+/// nobody knows the locale.
+pub(crate) type ReadTyping<'r> = dyn Fn(&str, bool, &str) -> Option<TypedInput> + 'r;
 
 impl CellStore {
     pub(super) fn typed_cells(
@@ -24,16 +24,18 @@ impl CellStore {
         cells: &SheetArea,
         text: &str,
         read_typing: &ReadTyping<'_>,
-    ) -> Vec<TypedCells> {
+    ) -> Result<Vec<TypedCells>, NoTyping> {
         let mut typed = Vec::new();
         for column in columns_of(cells.area) {
             let locale = self.number_locale(cells, column);
-            let mut known: FxHashMap<_, TypedCells> = FxHashMap::default();
+            let mut known: FxHashMap<_, Option<TypedCells>> = FxHashMap::default();
 
             for alike in self.looks(cells, column) {
                 let first = known
                     .entry((alike.look.shown, alike.look.is_header))
-                    .or_insert_with(|| self.typed_into(&alike, text, &locale, read_typing));
+                    .or_insert_with(|| self.typed_into(&alike, text, &locale, read_typing))
+                    .as_ref()
+                    .ok_or_else(|| NoTyping::UnknownLocale(locale.clone()))?;
                 typed.push(TypedCells {
                     area: alike.area,
                     ..first.clone()
@@ -41,7 +43,7 @@ impl CellStore {
             }
         }
 
-        typed
+        Ok(typed)
     }
 
     /// The entry brings its format only to a cell that shows General.
@@ -51,7 +53,7 @@ impl CellStore {
         text: &str,
         locale: &str,
         read_typing: &ReadTyping<'_>,
-    ) -> TypedCells {
+    ) -> Option<TypedCells> {
         let shown = cells.look.shown;
         let style = self
             .styles
@@ -59,7 +61,7 @@ impl CellStore {
             .unwrap_or_else(|| self.styles.plain());
         let format = style.number_format.as_ref();
         let shown_code = format.and_then(NumberFormat::shown_code);
-        let (mut input, entry_code) = read_typing(text, shown_code == Some("@"), locale);
+        let (mut input, entry_code) = read_typing(text, shown_code == Some("@"), locale)?;
         // The header of a table column keeps what the person sees while typing.
         if cells.look.is_header && matches!(input, CellInput::Number(_)) {
             input = CellInput::Text(Cow::Owned(text.trim().to_owned()));
@@ -74,11 +76,11 @@ impl CellStore {
             };
             self.styles.changed(shown, &change).number()
         });
-        TypedCells {
+        Some(TypedCells {
             area: cells.area,
             input,
             style: after,
-        }
+        })
     }
 
     pub(super) fn styles_after(

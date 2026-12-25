@@ -10,8 +10,8 @@ use sheetwrite_document::{
     A1Reference, BlockCell, BlockFormula, CellBlock, CellOffset, Problem, ProblemCode,
 };
 use sheetwrite_xlsx::{
-    DefinedName, Error, ErrorKind, Excess, Limits, PlacedBlock, ProblemKind, RowSettings, Skipped,
-    SkippedEffect, Visibility, WorkbookReader,
+    DefinedName, Error, ErrorKind, Excess, Limits, PlacedBlock, RowSettings, Visibility,
+    WorkbookReader,
 };
 
 use crate::arguments::FileArguments;
@@ -31,7 +31,7 @@ pub(crate) struct WorkbookFile {
     pub(crate) bytes: Vec<u8>,
     pub(crate) sheets: Vec<FileSheet>,
     /// What belongs to no sheet and is not read.
-    pub(crate) skipped: Vec<Skipped>,
+    pub(crate) problems: Vec<Problem>,
     /// The names that formulas may use because the workbook defines them.
     pub(crate) own_names: FxHashSet<NameKey>,
 }
@@ -40,7 +40,7 @@ pub(crate) struct WorkbookFile {
 pub(crate) struct FileSheet {
     pub(crate) name: String,
     pub(crate) visibility: Visibility,
-    pub(crate) skipped: Vec<Skipped>,
+    pub(crate) problems: Vec<Problem>,
     /// The smallest area with every value and formula; `None` for an empty sheet.
     pub(crate) used_area: Option<Area>,
     /// The same before any edit.
@@ -184,31 +184,30 @@ fn read_bytes(path: &Path, limits: &Limits) -> Result<Vec<u8>, Error> {
 fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
     let bytes = read_bytes(path, limits)?;
     let mut workbook = WorkbookReader::open(Cursor::new(bytes.as_slice()), limits)?;
-    let mut skipped = workbook.skipped().to_vec();
-    skipped.extend(workbook.problems().map(not_kept));
+    let mut problems: Vec<Problem> = workbook.problems().cloned().collect();
     let own_names = names_defined_by(&workbook);
     let names = workbook.names();
     let excels_own_count = names.iter().filter(|name| is_excels_own(name)).count();
     let link_count = workbook.linked_workbooks().len();
-    for (name, count, effect) in [
+    for (code, message, count) in [
         (
-            "defined names",
+            ProblemCode::CalculationContentNotRead,
+            "Defined names can't be read here.",
             names.len() - excels_own_count,
-            SkippedEffect::AnyFormula,
         ),
         // A formula that uses one directly has a name that this program doesn't know.
         (
-            "print areas, print titles and filter ranges",
+            ProblemCode::ExcelNameNotRead,
+            "Print areas, print titles and filter ranges can't be read here.",
             excels_own_count,
-            SkippedEffect::FormulasWith(&["INDIRECT"]),
         ),
         (
-            "links to other workbooks",
+            ProblemCode::CalculationContentNotRead,
+            "Links to other workbooks can't be read here.",
             link_count,
-            SkippedEffect::AnyFormula,
         ),
     ] {
-        skipped.extend(not_calculated(name, count, effect));
+        problems.extend(not_calculated(code, message, count));
     }
     let table_sheets: Vec<usize> = workbook.tables().iter().map(|table| table.sheet).collect();
 
@@ -218,7 +217,7 @@ fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
         let mut read = FileSheet {
             name: sheet.name,
             visibility: sheet.visibility,
-            skipped: Vec::new(),
+            problems: Vec::new(),
             used_area: None,
             used_area_in_file: None,
             counts: CellCounts::default(),
@@ -236,16 +235,15 @@ fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
             }
 
             read.find_filled_areas(&formulas.old_arrays);
-            read.skipped = cells.skipped().to_vec();
-            read.skipped.extend(hidden_rows(cells.rows()));
-            read.skipped.extend(cells.problems().iter().map(not_kept));
+            read.problems = cells.problems().to_vec();
+            read.problems.extend(hidden_rows(cells.rows()));
         }
 
         let on_sheet = table_sheets.iter().filter(|place| **place == index);
-        read.skipped.extend(not_calculated(
-            "tables",
+        read.problems.extend(not_calculated(
+            ProblemCode::CalculationContentNotRead,
+            "Tables can't be read here.",
             on_sheet.count(),
-            SkippedEffect::AnyFormula,
         ));
         read.measure();
         read.used_area_in_file = read.used_area;
@@ -256,7 +254,7 @@ fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
         name: path.display().to_string(),
         bytes,
         sheets,
-        skipped,
+        problems,
         own_names,
     })
 }
@@ -298,55 +296,21 @@ fn names_defined_by<F: Read + Seek>(workbook: &WorkbookReader<F>) -> FxHashSet<N
         .collect()
 }
 
-fn hidden_rows(runs: &[RowSettings]) -> Option<Skipped> {
+fn hidden_rows(runs: &[RowSettings]) -> Option<Problem> {
     let hidden = runs.iter().filter(|run| run.hides_cells());
     let count: u32 = hidden.map(|run| run.rows.count()).sum();
 
     not_calculated(
-        "hidden rows",
+        ProblemCode::HiddenRowsNotRead,
+        "Hidden rows can't be read here.",
         usize_from_u32(count),
-        SkippedEffect::FormulasWith(&["SUBTOTAL", "AGGREGATE"]),
     )
 }
 
 /// Content that was read but that the engine doesn't get yet, so formulas with it can't be
 /// calculated.
-fn not_calculated(name: &'static str, count: usize, effect: SkippedEffect) -> Option<Skipped> {
-    (count > 0).then(|| Skipped {
-        name: Cow::Borrowed(name),
-        count: u32_from_usize(count),
-        effect,
-    })
-}
-
-/// What the reader kept in another form counts as not read.
-const fn not_kept(problem: &sheetwrite_xlsx::Problem) -> Skipped {
-    let (name, effect) = match problem.kind {
-        ProblemKind::RichText => ("formats inside a text", SkippedEffect::NoFormula),
-        ProblemKind::PhoneticText => (
-            "phonetic guides",
-            SkippedEffect::FormulasWith(&["PHONETIC"]),
-        ),
-        ProblemKind::UnknownFormat => (
-            "formats this program doesn't know",
-            SkippedEffect::NoFormula,
-        ),
-        ProblemKind::NamedStyle => ("links to named styles", SkippedEffect::NoFormula),
-        ProblemKind::Apostrophe => ("apostrophes before a text", SkippedEffect::NoFormula),
-        ProblemKind::DateText => ("dates in an unknown form", SkippedEffect::AnyFormula),
-        ProblemKind::UnknownError => ("unknown error values", SkippedEffect::AnyFormula),
-        ProblemKind::DataTable => ("what-if data tables", SkippedEffect::AnyFormula),
-        ProblemKind::MacroName => ("names of macros", SkippedEffect::AnyFormula),
-        ProblemKind::ProgramLink => ("links to running programs", SkippedEffect::AnyFormula),
-        ProblemKind::UnknownTotal => ("unknown totals of tables", SkippedEffect::NoFormula),
-        ProblemKind::OverlappingArray => ("overlapping array formulas", SkippedEffect::AnyFormula),
-    };
-
-    Skipped {
-        name: Cow::Borrowed(name),
-        count: problem.count,
-        effect,
-    }
+fn not_calculated(code: ProblemCode, message: &str, count: usize) -> Option<Problem> {
+    (count > 0).then(|| Problem::new(code, message).in_places(u32_from_usize(count)))
 }
 
 impl WorkbookFile {

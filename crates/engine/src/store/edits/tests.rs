@@ -93,7 +93,7 @@ fn check(store: &mut CellStore, edits: &str) -> EditResult {
     result
 }
 
-fn apply(store: &mut CellStore, edits: &str) -> (EditResult, Option<MadeEdit>) {
+pub(super) fn apply(store: &mut CellStore, edits: &str) -> (EditResult, Option<MadeEdit>) {
     let list = edits_from_json(edits).unwrap();
     open(store, |workbook| {
         apply_edits(list, workbook, &EditOptions::default())
@@ -287,6 +287,35 @@ fn a_typed_text_and_a_format_start_from_what_the_cell_shows() {
     let cleared = apply(&mut store, both).0;
     assert_eq!(cleared.status, EditStatus::Changed);
     assert!(codes(&cleared).is_empty());
+}
+
+/// B is German, whose signs the engine knows, and C is Italian.
+#[test]
+fn a_text_typed_in_an_unknown_language_is_refused_with_a_way_out() {
+    let mut store = store();
+    let columns = r#"[
+        {"firstIndex":1,"lastIndex":1,"settings":{"numberLocale":"de-DE"}},
+        {"firstIndex":2,"lastIndex":2,"settings":{"numberLocale":"it-IT"}}
+    ]"#;
+    let settings = SettingsChange::Columns(from_json(columns).unwrap());
+    let of_sheet = DocumentChanges {
+        settings: vec![(SheetId::new("s1").unwrap(), settings)],
+        ..DocumentChanges::default()
+    };
+    store.make_confirmed(&[Change::Document(of_sheet)]).unwrap();
+
+    let typed =
+        |target: &str| format!(r#"[{{"action":"enterText","target":"{target}","text":"1,5"}}]"#);
+    apply(&mut store, &typed("Data!B2"));
+    assert_eq!(store.get_cell(0, 1, 1).num(), 1.5);
+
+    let (refused, made) = apply(&mut store, &typed("Data!C2"));
+    assert!(made.is_none());
+    let [problem] = refused.problems.as_slice() else {
+        panic!("{:?}", refused.problems);
+    };
+    assert!(problem.message.contains("\"it-IT\""), "{}", problem.message);
+    assert!(problem.hint.contains("number locale"), "{}", problem.hint);
 }
 
 /// Row 3 is locked and becomes row 4.

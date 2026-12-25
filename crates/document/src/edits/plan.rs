@@ -13,7 +13,9 @@ use crate::edits::allowed_change::{
 use crate::edits::apply::{EditOptions, OnRefusedCell};
 use crate::edits::cell_input::{CellInput, CellInputs};
 use crate::edits::edit::{ClearedPart, ClearedParts, Edit, EditAction};
-use crate::edits::problems::{fixed_problem, no_room_problem};
+use crate::edits::problems::{
+    fixed_problem, no_room_problem, no_typing_problem, not_possible_problem,
+};
 use crate::edits::target::{cells_of, sheet_of, Refusal, Target};
 use crate::edits::validation::{failing_cells, ActiveRule, NewContent};
 use crate::edits::value_problems::value_problems;
@@ -284,7 +286,7 @@ impl Planner<'_> {
         let typed = self
             .workbook
             .typed_cells(&target.sheet_area(area), text)
-            .ok_or_else(|| not_possible(EditAction::EnterText))?;
+            .map_err(|reason| no_typing_problem(reason, target.reference(area)))?;
 
         match typed.iter().find_map(|cells| cells.input.fault()) {
             None => Ok(typed),
@@ -748,10 +750,7 @@ fn part_of(block: &CellBlock, area: Area, piece: Area) -> Result<CellBlock, Refu
 }
 
 fn not_possible(action: EditAction) -> Refusal {
-    Box::new(Problem::new(
-        ProblemCode::EditNotSupported,
-        format!("The edit {} isn't possible here yet.", action.word()),
-    ))
+    Box::new(not_possible_problem(action))
 }
 
 fn no_memory(_: BlockError) -> Refusal {

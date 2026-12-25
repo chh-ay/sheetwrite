@@ -84,7 +84,77 @@ choice! {
         PivotsReadDifferentSources = "pivots-read-different-sources",
         OverlapsDashboardItem = "overlaps-dashboard-item",
         ImageNotFound = "image-not-found",
+        /// Text with formatting of its own inside the cell; only the text is kept.
+        RichText = "rich-text",
+        /// A reading aid over the text, as Japanese workbooks have.
+        PhoneticText = "phonetic-text",
+        /// A date as text (`t="d"`) that is no date, kept as that text.
+        DateText = "date-text",
+        /// An error this program doesn't know, kept as `#VALUE!`.
+        UnknownErrorValue = "unknown-error-value",
+        /// The results of a what-if data table; they are kept as values.
+        DataTable = "data-table",
+        /// A value in a format that this program doesn't know or Excel can't have; it is left
+        /// unset.
+        UnknownFormat = "unknown-format",
+        /// The workbook has more formats than a file can hold, so cells lost a part of theirs.
+        SimplifiedFormat = "simplified-format",
+        /// Cells that follow a named style such as Good. They keep its look, but no longer follow
+        /// it.
+        NamedStyle = "named-style",
+        /// Cells whose text was typed after an apostrophe; the text is kept.
+        Apostrophe = "apostrophe",
+        /// A name that stands for a macro. Its formula, mostly `#REF!`, says nothing.
+        MacroName = "macro-name",
+        /// A link to a running program (DDE or OLE). Formulas that use it have only their saved
+        /// result.
+        ProgramLink = "program-link",
+        /// A formula whose area has cells of another one's area. Those cells keep their saved
+        /// values.
+        OverlappingArray = "overlapping-array",
+        /// A total of a table column that this program doesn't know. The cell below keeps its
+        /// formula.
+        UnknownTotal = "unknown-total",
+        NameNotLoaded = "name-not-loaded",
+        TableNotLoaded = "table-not-loaded",
+        /// Another workbook with the same file name as one before it.
+        LinkedWorkbookNotLoaded = "linked-workbook-not-loaded",
+        /// The saved values of a sheet of another workbook, such as `[Budget.xlsx]Annual`.
+        LinkedValuesNotLoaded = "linked-values-not-loaded",
+        /// A spill needs more blank cells than a file gets, so it shows `#SPILL!`.
+        SpillNeedsRoom = "spill-needs-room",
+        /// The cell has the saved result, or the text of the formula if the file has none.
+        FormulaNotLoaded = "formula-not-loaded",
+        /// As [`Self::FormulaNotLoaded`], for a formula that reads another workbook or live data.
+        OutsideFormulaNotLoaded = "outside-formula-not-loaded",
+        /// Excel would remove the formula, so its cell has only the value.
+        RefusedFormula = "refused-formula",
+        /// The formula reads live data from outside, such as `RTD`. A file must not start that
+        /// where it is opened, so the cell has the formula's text.
+        LiveDataFormula = "live-data-formula",
+        /// A typed `#GETTING_DATA`, which a file can't hold, was written as `#N/A`.
+        GettingData = "getting-data",
+        /// Content that no formula and no edit depends on.
+        ContentNotRead = "content-not-read",
+        /// Content that any formula can depend on, and all that nobody knows.
+        CalculationContentNotRead = "calculation-content-not-read",
+        HiddenRowsNotRead = "hidden-rows-not-read",
+        PivotTableNotRead = "pivot-table-not-read",
+        /// The names under which Excel keeps print areas, print titles and filters.
+        ExcelNameNotRead = "excel-name-not-read",
+        SheetProtectionNotRead = "sheet-protection-not-read",
+        /// Rules and merged cells, against which Excel would check an edit.
+        EditRulesNotRead = "edit-rules-not-read",
     }
+}
+
+/// Which formulas can give another result because of a problem with a file's content.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AffectedFormulas {
+    None,
+    /// Only those that call one of these functions.
+    Calling(&'static [&'static str]),
+    Any,
 }
 
 impl ProblemCode {
@@ -150,9 +220,71 @@ impl ProblemCode {
             | Self::SavedResultDiffers
             | Self::NotChecked
             | Self::ValidationAlert
-            | Self::Repaired => ProblemSeverity::Warning,
+            | Self::Repaired
+            | Self::RichText
+            | Self::PhoneticText
+            | Self::DateText
+            | Self::UnknownErrorValue
+            | Self::DataTable
+            | Self::UnknownFormat
+            | Self::SimplifiedFormat
+            | Self::NamedStyle
+            | Self::Apostrophe
+            | Self::MacroName
+            | Self::ProgramLink
+            | Self::OverlappingArray
+            | Self::UnknownTotal
+            | Self::NameNotLoaded
+            | Self::TableNotLoaded
+            | Self::LinkedWorkbookNotLoaded
+            | Self::LinkedValuesNotLoaded
+            | Self::SpillNeedsRoom
+            | Self::FormulaNotLoaded
+            | Self::OutsideFormulaNotLoaded
+            | Self::RefusedFormula
+            | Self::LiveDataFormula
+            | Self::GettingData
+            | Self::ContentNotRead
+            | Self::CalculationContentNotRead
+            | Self::HiddenRowsNotRead
+            | Self::PivotTableNotRead
+            | Self::ExcelNameNotRead
+            | Self::SheetProtectionNotRead
+            | Self::EditRulesNotRead => ProblemSeverity::Warning,
             Self::NoSavedResult | Self::NoChange => ProblemSeverity::Info,
         }
+    }
+
+    /// For the codes of a file's content. A code that isn't named here counts as able to change any
+    /// result, so a new one can't make a recalculation wrong unnoticed.
+    #[must_use]
+    pub const fn affected_formulas(self) -> AffectedFormulas {
+        if matches!(
+            self,
+            Self::RichText
+                | Self::UnknownFormat
+                | Self::SimplifiedFormat
+                | Self::NamedStyle
+                | Self::Apostrophe
+                | Self::UnknownTotal
+                | Self::ContentNotRead
+                | Self::SheetProtectionNotRead
+                | Self::EditRulesNotRead
+        ) {
+            return AffectedFormulas::None;
+        }
+
+        AffectedFormulas::Calling(if matches!(self, Self::PhoneticText) {
+            &["PHONETIC"]
+        } else if matches!(self, Self::HiddenRowsNotRead) {
+            &["SUBTOTAL", "AGGREGATE"]
+        } else if matches!(self, Self::PivotTableNotRead) {
+            &["GETPIVOTDATA"]
+        } else if matches!(self, Self::ExcelNameNotRead) {
+            &["INDIRECT"]
+        } else {
+            return AffectedFormulas::Any;
+        })
     }
 
     #[must_use]
@@ -195,7 +327,7 @@ impl ProblemCode {
             Self::SplitsSpill => "Clear the cell that holds the formula.",
             Self::NotLoaded => "Load the cells, then make the edit again.",
             Self::NoRoom => "Save the changes, or edit fewer cells.",
-            Self::NoChange => "Nothing needs to be done.",
+            Self::NoChange | Self::Apostrophe => "Nothing needs to be done.",
             Self::NotChecked => "Look at the cells in Excel.",
             Self::FileExists => "Choose another name for the new file.",
             Self::FileChanged => "Run the command again, with the file as it is now.",
@@ -228,6 +360,28 @@ impl ProblemCode {
             Self::PivotsReadDifferentSources => "Choose pivot tables with one source.",
             Self::OverlapsDashboardItem => "Choose a free place.",
             Self::ImageNotFound => "Add the image first.",
+            Self::RichText | Self::PhoneticText => "Keep the original file if you need it.",
+            Self::DateText => "Type the date again.",
+            Self::UnknownErrorValue => "Check the cell in Excel.",
+            Self::DataTable => "Keep the original file if you need it to recalculate.",
+            Self::UnknownFormat => "Check how the cells look, and format them again.",
+            Self::SimplifiedFormat => "Use fewer different formats, and save again.",
+            Self::NamedStyle => "Change the format of the cells directly.",
+            Self::MacroName => "Run the macros in Excel. They stay in the file.",
+            Self::ProgramLink => "Update the data in Excel.",
+            Self::OverlappingArray => "Move one of the formulas.",
+            Self::UnknownTotal => "Choose the total again.",
+            Self::NameNotLoaded => "Check what the name refers to in Excel.",
+            Self::TableNotLoaded => "Make the table again from its cells.",
+            Self::LinkedWorkbookNotLoaded => "Rename one of the files, and link it again in Excel.",
+            Self::LinkedValuesNotLoaded => "Copy the values you need into this workbook.",
+            Self::SpillNeedsRoom => "Make the formula return fewer rows or columns.",
+            Self::FormulaNotLoaded => "Correct the formula, or calculate it in Excel.",
+            Self::OutsideFormulaNotLoaded => "Update it in Excel.",
+            Self::RefusedFormula => "Correct the formula and save again.",
+            Self::LiveDataFormula => "Enter the formula again in Excel.",
+            Self::GettingData => "Wait until the data is there, and save again.",
+            Self::ContentNotRead | Self::CalculationContentNotRead | Self::HiddenRowsNotRead | Self::PivotTableNotRead | Self::ExcelNameNotRead | Self::SheetProtectionNotRead | Self::EditRulesNotRead => "Look at them in Excel.",
         }
     }
 }

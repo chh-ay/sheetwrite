@@ -6,10 +6,12 @@ use crate::error::{Result, SheetFault};
 use crate::input::Input;
 use crate::number::{parse_flag, parse_index, parse_number};
 use crate::package::relationships::{Relationship, Target};
-use crate::problem::{ProblemKind, Problems};
+use crate::problem::{PROGRAM_LINK, UNKNOWN_ERROR};
 use crate::spreadsheet::{check_root, has_flag, parse_error, read_text, relationship_id};
+use crate::subjects::LINKED_WORKBOOKS;
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
+use sheetwrite_document::FileProblems;
 
 /// Far more than a workbook has; each takes memory even without a name.
 const SHEETS_MAX: usize = 65_536;
@@ -68,9 +70,9 @@ impl LinkedWorkbook {
     pub(crate) fn read(
         mut xml: XmlReader<impl Input>,
         relationships: &[Relationship],
-        problems: &mut Problems,
+        problems: &mut FileProblems,
     ) -> Result<Option<Self>> {
-        check_root(&mut xml, b"externalLink")?;
+        check_root(&mut xml, LINKED_WORKBOOKS.word.as_bytes())?;
 
         let mut book_address = None;
         let mut sheets: Vec<LinkedSheet> = Vec::new();
@@ -119,7 +121,7 @@ impl LinkedWorkbook {
         }
 
         if book_address.is_none() {
-            problems.report(ProblemKind::ProgramLink, None);
+            problems.report(PROGRAM_LINK, None);
         }
 
         Ok(book_address.map(|address| Self {
@@ -172,7 +174,7 @@ fn open_sheet(sheets: &mut [LinkedSheet], tag: StartTag<'_>) -> usize {
 fn read_value(
     xml: &mut XmlReader<impl Input>,
     value_type: ValueType,
-    problems: &mut Problems,
+    problems: &mut FileProblems,
 ) -> Result<Option<LinkedValue>> {
     let mut text = String::new();
     loop {
@@ -196,7 +198,7 @@ fn read_value(
         ValueType::Bool => LinkedValue::Bool(parse_flag(text.as_bytes())),
         ValueType::Text => LinkedValue::Text(text),
         ValueType::Error => LinkedValue::Error(parse_error(&text).unwrap_or_else(|| {
-            problems.report(ProblemKind::UnknownError, None);
+            problems.report(UNKNOWN_ERROR, None);
             CellError::Value
         })),
     }))

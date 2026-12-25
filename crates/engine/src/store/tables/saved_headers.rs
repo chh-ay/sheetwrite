@@ -6,8 +6,8 @@ use std::collections::BTreeSet;
 
 use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::{
-    BlockCell, BlockParts, CellBlock, CellOffset, DocumentObject, HeaderText, MadeBy, ObjectChange,
-    ObjectChanges, ObjectKey, ObjectType, Problem, ProblemCode, ProblemObject,
+    A1Reference, BlockCell, BlockParts, CellBlock, CellOffset, DocumentObject, HeaderText, MadeBy,
+    ObjectChange, ObjectChanges, ObjectKey, ObjectType, Problem, ProblemCode, ProblemObject,
     Table as TableInDocument,
 };
 
@@ -60,7 +60,9 @@ impl CellStore {
                 continue;
             }
 
-            let named = named_by_cells(table, &wrong);
+            let sheet_name = &self.tabs.names()[sheet];
+            let location = A1Reference::new(Some(sheet_name), header_of(table));
+            let named = named_by_cells(table, &wrong, location);
             puts.push(ObjectChange::Put {
                 scope: key.scope,
                 object: DocumentObject::Table(Box::new(named.table)),
@@ -107,12 +109,8 @@ impl CellStore {
             return Some(wrong);
         }
 
-        let first = table.area.first();
-        let last = CellPos {
-            row: first.row,
-            ..table.area.last()
-        };
-        let header = Area::new(first, last);
+        let header = header_of(table);
+        let first = header.first();
         let block = self.block_before(sheet, header, BlockParts::Content);
         let Some(content) = block.as_ref().ok().and_then(CellBlock::content) else {
             return Some(wrong);
@@ -151,7 +149,21 @@ impl CellStore {
     }
 }
 
-fn named_by_cells(table: &TableInDocument, wrong: &[WrongHeader]) -> NamedByCells {
+fn header_of(table: &TableInDocument) -> Area {
+    let first = table.area.first();
+    let last = CellPos {
+        row: first.row,
+        ..table.area.last()
+    };
+
+    Area::new(first, last)
+}
+
+fn named_by_cells(
+    table: &TableInDocument,
+    wrong: &[WrongHeader],
+    location: A1Reference,
+) -> NamedByCells {
     let typed: Vec<_> = wrong
         .iter()
         .filter_map(|header| Some((header.position, header.typed.as_deref()?)))
@@ -186,7 +198,9 @@ fn named_by_cells(table: &TableInDocument, wrong: &[WrongHeader]) -> NamedByCell
     };
     let problem = Problem {
         count: Some(count),
-        ..Problem::new(ProblemCode::Repaired, message).about(object)
+        ..Problem::new(ProblemCode::Repaired, message)
+            .at(location)
+            .about(object)
     };
     NamedByCells {
         table: named,

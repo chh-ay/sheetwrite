@@ -1,7 +1,6 @@
-use sheetwrite_document::MadeBy;
+use sheetwrite_document::{FileProblems, MadeBy, ProblemCode};
 use sheetwrite_xlsx::Table;
 
-use super::LoadProblem;
 use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
@@ -10,7 +9,7 @@ pub(super) fn attach(
     tables: &[Table],
     store: &mut CellStore,
     sheets: &[SheetHandle],
-    problems: &mut Vec<LoadProblem>,
+    problems: &mut FileProblems,
 ) {
     for (index, table) in tables.iter().enumerate() {
         let id = format!("table-{}", index + 1);
@@ -18,7 +17,11 @@ pub(super) fn attach(
             .get(table.sheet)
             .is_some_and(|sheet| set_table(&id, table, store, *sheet));
         if !is_set {
-            problems.push(LoadProblem::Table(table.name.clone()));
+            let message = format!(
+                "The table {} can't be used here. Its cells were kept.",
+                table.name
+            );
+            problems.report((ProblemCode::TableNotLoaded, &message), None);
         }
     }
 }

@@ -24,14 +24,16 @@ fn write(store: &mut CellStore, sheet: u32, (row, column): Cell, source: &str) {
 }
 
 /// Sets or removes marks, as the operation that an edit brings does.
-fn mark(store: &mut CellStore, changes: &[u32]) {
-    for change in changes.as_chunks::<4>().0 {
-        let id = format!("{}-{}", change[1], change[2]);
-        let cell = a1(change[1], change[2]);
-        let action = if change[3] == 1 {
-            format!(r#""put":{{"id":"{id}","cell":"{cell}"}}"#)
-        } else {
-            format!(r#""remove":"{id}""#)
+fn mark(store: &mut CellStore, changes: &[SpillHolderChange]) {
+    for change in changes {
+        let (SpillHolderChange::Mark(key) | SpillHolderChange::RemoveMark(key)) = change;
+        let id = format!("{}-{}", key.row, key.column);
+        let action = match change {
+            SpillHolderChange::Mark(_) => {
+                let cell = a1(key.row, key.column);
+                format!(r#""put":{{"id":"{id}","cell":"{cell}"}}"#)
+            }
+            SpillHolderChange::RemoveMark(_) => format!(r#""remove":"{id}""#),
         };
         let answer = store.change_objects(&format!(
             r#"[{{"type":"spillHolder","sheetId":"s0",{action}}}]"#
@@ -62,12 +64,12 @@ fn marks(store: &CellStore) -> Vec<Cell> {
 }
 
 /// One edit made here, in its own calculation. Returns the marks it changes.
-fn edit(store: &mut CellStore, cell: Cell, source: &str) -> Vec<u32> {
+fn edit(store: &mut CellStore, cell: Cell, source: &str) -> Vec<SpillHolderChange> {
     store.begin_mutation();
     write(store, 0, cell, source);
     store.commit_own_edit();
     let before = shown(store);
-    let changes = store.take_spill_holder_changes().unwrap_or_default();
+    let changes = store.take_spill_holder_changes();
     mark(store, &changes);
 
     // Marks say what the sheet shows already, so they change nothing here.
@@ -77,7 +79,7 @@ fn edit(store: &mut CellStore, cell: Cell, source: &str) -> Vec<u32> {
 }
 
 /// The same edit as a peer gets it, together with the marks it changed.
-fn follow(store: &mut CellStore, cell: Cell, source: &str, changes: &[u32]) {
+fn follow(store: &mut CellStore, cell: Cell, source: &str, changes: &[SpillHolderChange]) {
     store.begin_mutation();
     write(store, 0, cell, source);
     mark(store, changes);
@@ -92,13 +94,15 @@ fn opened(sources: &Sources, marks: &[Cell]) -> CellStore {
         write(&mut store, 0, cell_at(index), source);
     }
     for &(row, column) in marks {
-        mark(
-            &mut store,
-            &[0, u32_from_usize(row), u32_from_usize(column), 1],
-        );
+        mark(&mut store, &[SpillHolderChange::Mark(key(row, column))]);
     }
     store.commit_sources();
     store
+}
+
+fn key(row: usize, column: usize) -> AbsCellKey {
+    let sheet = SheetHandle::from_raw(0);
+    AbsCellKey::new(sheet, u32_from_usize(row), u32_from_usize(column))
 }
 
 const fn cell_at(index: usize) -> Cell {
@@ -210,9 +214,13 @@ fn a_mark_moves_the_cells_to_its_spill() {
     let mut store = opened(&sources, &[]);
     assert!(is_blocked(&store, A2));
 
-    for (holds, blocked, holder) in [(true, B1, A2), (false, A2, B1)] {
+    let mark_of_a2 = key(1, 0);
+    for (change, blocked, holder) in [
+        (SpillHolderChange::Mark(mark_of_a2), B1, A2),
+        (SpillHolderChange::RemoveMark(mark_of_a2), A2, B1),
+    ] {
         store.begin_mutation();
-        mark(&mut store, &[0, 1, 0, u32::from(holds)]);
+        mark(&mut store, &[change]);
         store.commit_sources();
         assert!(is_blocked(&store, blocked));
         assert!(!is_blocked(&store, holder));
@@ -253,7 +261,7 @@ fn inserted_rows_take_the_mark_along() {
     store.begin_mutation();
     store.add_rows(0, 0, 1);
     store.commit_own_edit();
-    assert_eq!(store.take_spill_holder_changes(), None);
+    assert!(store.take_spill_holder_changes().is_empty());
     assert_eq!(marks(&store), [(2, 0)]);
     assert!(is_blocked(&store, B2));
     assert!(!is_blocked(&store, (2, 0)));

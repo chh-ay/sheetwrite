@@ -8,16 +8,20 @@
 //! then by added row-index columns, and groups sort by their keys, which gives
 //! the engine's order.
 
+use sheetwrite_base::{name_key, NameKey};
+use sheetwrite_document::{
+    ColumnId, CsvSource, ObjectId, PublicLocator, QueryColumnIds, QueryColumnType, QueryColumns,
+    QueryCondition, QueryConditions, QueryGrouping, QueryJoin, QueryJoinKind, QueryOperator,
+    QueryRename, QueryRenames, QuerySource, QueryStep, QuerySummary, QueryTypeChange, QueryUnpivot,
+    RecordPath, SavedQuery, ScalarValue, SourceId,
+};
+
 use super::literal_text::{field, identifier, member_name, text};
 use super::{
-    dependency_order, join_form, JoinForm, Loss, QuerySourceKind, SavedQuery, CULTURE,
-    HOST_SOURCE_MESSAGE, HOST_SOURCE_REASON, LEFT_ROW, MATCHES, RIGHT_ROW, UTF8_CODE_PAGE,
+    dependency_order, join_form, JoinForm, Loss, CULTURE, HOST_SOURCE_MESSAGE, HOST_SOURCE_REASON,
+    LEFT_ROW, MATCHES, RIGHT_ROW, UTF8_CODE_PAGE,
 };
 use crate::column::number_text_family;
-use crate::name_key::{nfc, same_lower};
-use crate::plan::{
-    Aggregate, AggregateOp, ColumnType, CompareOp, ErrorPolicy, JoinKind, Literal, Predicate, Step,
-};
 
 #[derive(Debug)]
 pub struct Section {
@@ -28,18 +32,18 @@ pub struct Section {
 
 #[derive(Clone)]
 struct Column {
-    id: String,
+    id: ColumnId,
     name: String,
 }
 
-const fn type_value(kind: ColumnType) -> &'static str {
+const fn type_value(kind: QueryColumnType) -> &'static str {
     match kind {
-        ColumnType::Number => "type number",
-        ColumnType::Logical => "type logical",
-        ColumnType::Text => "type text",
-        ColumnType::Date => "type date",
-        ColumnType::DateTime => "type datetime",
-        ColumnType::Mixed => "type any",
+        QueryColumnType::Number => "type number",
+        QueryColumnType::Logical => "type logical",
+        QueryColumnType::Text => "type text",
+        QueryColumnType::Date => "type date",
+        QueryColumnType::DateTime => "type datetime",
+        QueryColumnType::Mixed => "type any",
     }
 }
 
@@ -58,16 +62,10 @@ fn name_list(out: &mut String, names: &[&str]) {
 struct MemberSchema {
     member: String,
     columns: Vec<Column>,
-    query: String,
+    query: ObjectId,
 }
 
-struct JoinStep<'s> {
-    other: &'s str,
-    keys: &'s [(String, String)],
-    join: JoinKind,
-}
-
-fn type_conversion(input: &str, name: &str, column_type: ColumnType) -> String {
+fn type_conversion(input: &str, name: &str, column_type: QueryColumnType) -> String {
     let mut conversion = String::from("Table.TransformColumnTypes(");
     conversion.push_str(input);
     conversion.push_str(", {{");
@@ -127,78 +125,79 @@ impl Writer<'_> {
 
     /// Display name of a column identity; unknown identities fail in the engine
     /// before export, so the identity itself is the fallback.
-    fn name<'b>(&'b self, id: &'b str) -> &'b str {
+    fn name<'b>(&'b self, id: &'b ColumnId) -> &'b str {
         self.columns
             .iter()
-            .find(|column| column.id == id)
-            .map_or(id, |column| column.name.as_str())
+            .find(|column| column.id == *id)
+            .map_or_else(|| id.as_str(), |column| column.name.as_str())
     }
 
-    fn literal(out: &mut String, literal: &Literal) {
+    fn column(&self, id: &ColumnId) -> Option<Column> {
+        self.columns.iter().find(|column| column.id == *id).cloned()
+    }
+
+    fn literal(out: &mut String, literal: &ScalarValue) {
         match literal {
-            Literal::Null => out.push_str("null"),
-            Literal::Logical(true) => out.push_str("true"),
-            Literal::Logical(false) => out.push_str("false"),
-            Literal::Number(value) => number_text_family(out, *value),
-            Literal::Text(value) => text(out, value),
+            ScalarValue::Null => out.push_str("null"),
+            ScalarValue::Logical(true) => out.push_str("true"),
+            ScalarValue::Logical(false) => out.push_str("false"),
+            ScalarValue::Number(value) => number_text_family(out, value.get()),
+            ScalarValue::Text(value) => text(out, value.as_str()),
         }
     }
 
-    fn predicate(&self, out: &mut String, predicate: &Predicate) {
-        match predicate {
-            Predicate::Compare { column, op, value } => {
-                field(out, self.name(column));
-                out.push_str(match op {
-                    CompareOp::Eq => " = ",
-                    CompareOp::Neq => " <> ",
-                    CompareOp::Lt => " < ",
-                    CompareOp::Lte => " <= ",
-                    CompareOp::Gt => " > ",
-                    CompareOp::Gte => " >= ",
+    fn condition(&self, out: &mut String, condition: &QueryCondition) {
+        match condition {
+            QueryCondition::Compare(comparison) => {
+                field(out, self.name(&comparison.column_id));
+                out.push_str(match comparison.operator {
+                    QueryOperator::Equal => " = ",
+                    QueryOperator::NotEqual => " <> ",
+                    QueryOperator::Less => " < ",
+                    QueryOperator::LessOrEqual => " <= ",
+                    QueryOperator::Greater => " > ",
+                    QueryOperator::GreaterOrEqual => " >= ",
                 });
-                Self::literal(out, value);
+                Self::literal(out, &comparison.value);
             }
-            Predicate::IsNull { column } => {
-                field(out, self.name(column));
+            QueryCondition::IsNull(id) => {
+                field(out, self.name(id));
                 out.push_str(" = null");
             }
-            Predicate::IsTrue { column } => field(out, self.name(column)),
-            Predicate::Contains {
-                column,
-                text: needle,
-            } => {
+            QueryCondition::IsTrue(id) => field(out, self.name(id)),
+            QueryCondition::Contains(search) => {
                 out.push_str("Text.Contains(");
-                field(out, self.name(column));
+                field(out, self.name(&search.column_id));
                 out.push_str(", ");
-                text(out, needle);
+                text(out, &search.text);
                 out.push(')');
             }
-            Predicate::And { predicates } => self.junction(out, predicates, true),
-            Predicate::Or { predicates } => self.junction(out, predicates, false),
-            Predicate::Not { predicate: inner } => {
+            QueryCondition::And(conditions) => self.junction(out, conditions, true),
+            QueryCondition::Or(conditions) => self.junction(out, conditions, false),
+            QueryCondition::Not(inner) => {
                 out.push_str("not (");
-                self.predicate(out, inner);
+                self.condition(out, inner);
                 out.push(')');
             }
         }
     }
 
-    fn junction(&self, out: &mut String, predicates: &[Predicate], is_and: bool) {
-        // An empty conjunction is true and an empty disjunction is false, as in the engine.
-        if predicates.is_empty() {
+    fn junction(&self, out: &mut String, conditions: &QueryConditions, is_and: bool) {
+        // An empty conjunction is true and an empty disjunction is false, as in a run.
+        if conditions.as_slice().is_empty() {
             out.push_str(if is_and { "true" } else { "false" });
             return;
         }
 
         let operator = if is_and { " and " } else { " or " };
         out.push('(');
-        for (index, child) in predicates.iter().enumerate() {
+        for (index, child) in conditions.as_slice().iter().enumerate() {
             if index > 0 {
                 out.push_str(operator);
             }
 
             out.push('(');
-            self.predicate(out, child);
+            self.condition(out, child);
             out.push(')');
         }
         out.push(')');
@@ -220,27 +219,27 @@ impl Writer<'_> {
         out.push_str("})");
     }
 
-    fn step(&mut self, out: &mut String, input: &str, step: &Step, index: usize) {
+    fn step(&mut self, out: &mut String, input: &str, step: &QueryStep, index: usize) {
         match step {
-            Step::Filter { predicate } => {
-                // A null condition drops the row, in M as in the engine.
+            QueryStep::Filter(condition) => {
+                // A null condition drops the row, in M as in a run.
                 out.push_str("Table.SelectRows(");
                 out.push_str(input);
                 out.push_str(", each ");
-                self.predicate(out, predicate);
+                self.condition(out, condition);
                 out.push(')');
             }
-            Step::Select { columns } => self.select(out, input, columns),
-            Step::Rename { columns } => self.rename(out, input, columns),
-            Step::ChangeType {
-                column,
+            QueryStep::Select(ids) => self.select(out, input, ids),
+            QueryStep::Rename(renames) => self.rename(out, input, renames),
+            QueryStep::ChangeType(QueryTypeChange {
+                column_id,
                 column_type,
-                on_error,
-            } => {
-                let name = self.name(column).to_owned();
+                turns_errors_into_null,
+            }) => {
+                let name = self.name(column_id).to_owned();
                 let conversion = type_conversion(input, &name, *column_type);
 
-                if *on_error == ErrorPolicy::Null {
+                if *turns_errors_into_null {
                     out.push_str("Table.ReplaceErrorValues(");
                     out.push_str(&conversion);
                     out.push_str(", {{");
@@ -250,89 +249,81 @@ impl Writer<'_> {
                     out.push_str(&conversion);
                 }
             }
-            Step::Join {
-                input: other,
-                keys,
-                join,
-            } => self.join(
-                out,
-                input,
-                JoinStep {
-                    other,
-                    keys,
-                    join: *join,
-                },
-                index,
-            ),
-            Step::Group { keys, aggregates } => self.group(out, input, keys, aggregates),
-            Step::Unpivot {
-                columns,
-                attribute,
-                value,
-            } => {
-                let names: Vec<&str> = columns.iter().map(|id| self.name(id)).collect();
+            QueryStep::Join(join) => self.join(out, input, join, index),
+            QueryStep::Group(grouping) => self.group(out, input, grouping),
+            QueryStep::Unpivot(QueryUnpivot {
+                column_ids,
+                name_column,
+                value_column,
+            }) => {
+                let ids = column_ids.as_slice();
+                let names: Vec<&str> = ids.iter().map(|id| self.name(id)).collect();
                 out.push_str("Table.Unpivot(");
                 out.push_str(input);
                 out.push_str(", ");
                 name_list(out, &names);
                 out.push_str(", ");
-                text(out, &attribute.name);
+                text(out, name_column.name.as_str());
                 out.push_str(", ");
-                text(out, &value.name);
+                text(out, value_column.name.as_str());
                 out.push(')');
 
-                self.columns.retain(|column| !columns.contains(&column.id));
-                self.columns.push(Column {
-                    id: attribute.id.clone(),
-                    name: attribute.name.clone(),
-                });
-                self.columns.push(Column {
-                    id: value.id.clone(),
-                    name: value.name.clone(),
-                });
+                self.columns.retain(|column| !ids.contains(&column.id));
+                for made in [name_column, value_column] {
+                    self.columns.push(Column {
+                        id: made.id.clone(),
+                        name: made.name.as_str().to_owned(),
+                    });
+                }
             }
         }
     }
 
-    fn select(&mut self, out: &mut String, input: &str, columns: &[String]) {
-        let names: Vec<&str> = columns.iter().map(|id| self.name(id)).collect();
+    fn select(&mut self, out: &mut String, input: &str, ids: &QueryColumnIds) {
+        let names: Vec<&str> = ids.as_slice().iter().map(|id| self.name(id)).collect();
         out.push_str("Table.SelectColumns(");
         out.push_str(input);
         out.push_str(", ");
         name_list(out, &names);
         out.push(')');
 
-        self.columns = columns
+        self.columns = ids
+            .as_slice()
             .iter()
-            .filter_map(|id| self.columns.iter().find(|column| &column.id == id).cloned())
+            .filter_map(|id| self.column(id))
             .collect();
     }
 
-    fn rename(&mut self, out: &mut String, input: &str, columns: &[(String, String)]) {
+    fn rename(&mut self, out: &mut String, input: &str, renames: &QueryRenames) {
         out.push_str("Table.RenameColumns(");
         out.push_str(input);
         out.push_str(", {");
-        for (position, (id, name)) in columns.iter().enumerate() {
+        for (position, QueryRename { column_id, name }) in renames.as_slice().iter().enumerate() {
             if position > 0 {
                 out.push_str(", ");
             }
 
             out.push('{');
-            text(out, self.name(id));
+            text(out, self.name(column_id));
             out.push_str(", ");
-            text(out, name);
+            text(out, name.as_str());
             out.push('}');
         }
         out.push_str("})");
 
-        for (id, name) in columns {
-            if let Some(column) = self.columns.iter_mut().find(|column| &column.id == id) {
-                column.name.clone_from(name);
+        for QueryRename { column_id, name } in renames.as_slice() {
+            if let Some(column) = self
+                .columns
+                .iter_mut()
+                .find(|column| column.id == *column_id)
+            {
+                name.as_str().clone_into(&mut column.name);
             }
         }
     }
 
-    fn group(&mut self, out: &mut String, input: &str, keys: &[String], aggregates: &[Aggregate]) {
+    fn group(&mut self, out: &mut String, input: &str, grouping: &QueryGrouping) {
+        let keys = grouping.key_column_ids.as_slice();
         let key_names: Vec<String> = keys.iter().map(|id| self.name(id).to_owned()).collect();
         let key_refs: Vec<&str> = key_names.iter().map(String::as_str).collect();
         let mut grouped = String::from("Table.Group(");
@@ -341,41 +332,35 @@ impl Writer<'_> {
         name_list(&mut grouped, &key_refs);
         grouped.push_str(", {");
 
-        let mut next: Vec<Column> = keys
-            .iter()
-            .filter_map(|id| self.columns.iter().find(|column| &column.id == id).cloned())
-            .collect();
+        let mut next: Vec<Column> = keys.iter().filter_map(|id| self.column(id)).collect();
 
-        for (position, aggregate) in aggregates.iter().enumerate() {
+        for (position, aggregate) in grouping.aggregates.as_slice().iter().enumerate() {
             if position > 0 {
                 grouped.push_str(", ");
             }
 
-            let source = aggregate
-                .column
-                .as_deref()
-                .map(|id| self.name(id).to_owned());
+            let (function, source) = match &aggregate.summary {
+                QuerySummary::RowCount(_) => ("Table.RowCount", None),
+                QuerySummary::ValueCount(id) => ("List.NonNullCount", Some(id)),
+                QuerySummary::Sum(id) => ("List.Sum", Some(id)),
+                QuerySummary::Average(id) => ("List.Average", Some(id)),
+                QuerySummary::Min(id) => ("List.Min", Some(id)),
+                QuerySummary::Max(id) => ("List.Max", Some(id)),
+            };
             grouped.push('{');
-            text(&mut grouped, &aggregate.name);
+            text(&mut grouped, aggregate.name.as_str());
             grouped.push_str(", each ");
-            grouped.push_str(match aggregate.op {
-                AggregateOp::CountRows => "Table.RowCount",
-                AggregateOp::Count => "List.NonNullCount",
-                AggregateOp::Sum => "List.Sum",
-                AggregateOp::Average => "List.Average",
-                AggregateOp::Min => "List.Min",
-                AggregateOp::Max => "List.Max",
-            });
+            grouped.push_str(function);
             grouped.push('(');
-            match &source {
-                Some(name) => field(&mut grouped, name),
+            match source {
+                Some(id) => field(&mut grouped, self.name(id)),
                 None => grouped.push('_'),
             }
             grouped.push_str(")}");
 
             next.push(Column {
                 id: aggregate.id.clone(),
-                name: aggregate.name.clone(),
+                name: aggregate.name.as_str().to_owned(),
             });
         }
         grouped.push_str("})");
@@ -384,10 +369,13 @@ impl Writer<'_> {
         self.columns = next;
     }
 
-    fn join(&mut self, out: &mut String, input: &str, step: JoinStep<'_>, index: usize) {
-        let JoinStep { other, keys, join } = step;
-        let Some(schema) = self.schemas.iter().find(|entry| entry.query == other) else {
-            // The engine rejects a join to a missing input before export.
+    fn join(&mut self, out: &mut String, input: &str, step: &QueryJoin, index: usize) {
+        let (join, keys) = (step.kind, step.keys.as_slice());
+        let Some(schema) = self
+            .schemas
+            .iter()
+            .find(|entry| entry.query == step.query_id)
+        else {
             self.loss(Some(index), "join-input");
             out.push_str(input);
             return;
@@ -395,17 +383,20 @@ impl Writer<'_> {
         let mut member = String::new();
         identifier(&mut member, &schema.member);
         let right = schema.columns.clone();
-        let right_name = |id: &str| -> String {
+        let right_name = |id: &ColumnId| -> String {
             right
                 .iter()
-                .find(|column| column.id == id)
-                .map_or_else(|| id.to_owned(), |column| column.name.clone())
+                .find(|column| column.id == *id)
+                .map_or_else(|| id.as_str().to_owned(), |column| column.name.clone())
         };
         let left_keys: Vec<String> = keys
             .iter()
-            .map(|pair| self.name(&pair.0).to_owned())
+            .map(|key| self.name(&key.left_column_id).to_owned())
             .collect();
-        let right_keys: Vec<String> = keys.iter().map(|pair| right_name(&pair.1)).collect();
+        let right_keys: Vec<String> = keys
+            .iter()
+            .map(|key| right_name(&key.right_column_id))
+            .collect();
         let left_names: Vec<&str> = left_keys.iter().map(String::as_str).collect();
         let right_names: Vec<&str> = right_keys.iter().map(String::as_str).collect();
         let left = (input, left_names.as_slice());
@@ -429,7 +420,7 @@ impl Writer<'_> {
         };
         let order: Vec<&str> = keys_kept.iter().chain(helpers).copied().collect();
 
-        if matches!(join, JoinKind::Right | JoinKind::Full) {
+        if matches!(join, QueryJoinKind::Right | QueryJoinKind::Full) {
             // Unmatched right rows have null left keys in M, so they sort first instead of by key.
             self.loss(Some(index), "outer-join-order");
         }
@@ -492,89 +483,88 @@ fn filtering_join(kept: JoinSide<'_>, other: JoinSide<'_>, kind: &str) -> String
     joined
 }
 
-fn source_steps(writer: &mut Writer<'_>, query: &SavedQuery, bindings: &mut Bindings<'_>) {
-    let source = &query.source;
-    let names: Vec<&str> = source
-        .columns
+fn source_steps(writer: &mut Writer<'_>, source: &QuerySource, bindings: &mut Bindings<'_>) {
+    let columns = source.columns();
+    let names: Vec<&str> = columns
+        .as_slice()
         .iter()
         .map(|column| column.name.as_str())
         .collect();
-    let web = source
-        .locator
-        .as_deref()
-        .filter(|locator| locator.starts_with("https://") || locator.starts_with("http://"));
 
-    let Some(locator) = web.filter(|_| !matches!(source.kind, QuerySourceKind::Host)) else {
-        // A host source, or a file source without an http(s) locator, has no M connector.
-        // The query evaluates to an error that names the source, and refresh in Excel
-        // reports it. The loss names which of the two causes applies.
-        writer.loss(
-            None,
-            if matches!(source.kind, QuerySourceKind::Host) {
-                "host-source"
-            } else {
-                "source-locator"
-            },
-        );
-        bindings.push("Source", host_source_error(&source.source_id));
-        typed_binding(writer, query, bindings);
-        return;
+    // Without a connector, the query evaluates to an error that names the source, and refresh
+    // in Excel reports it.
+    let mut without_connector = |loss, source_id: &SourceId| {
+        writer.loss(None, loss);
+        bindings.push("Source", host_source_error(source_id.as_str()));
     };
-
-    let mut fetched = String::from("Web.Contents(");
-    text(&mut fetched, locator);
-    fetched.push(')');
-
-    match &source.kind {
-        QuerySourceKind::Csv {
-            delimiter,
-            headers,
-            empty_is_null,
-        } => {
-            // Csv.Document options record: https://learn.microsoft.com/powerquery-m/csv-document
-            let mut document = String::from("Csv.Document(");
-            document.push_str(&fetched);
-            document.push_str(", [Delimiter = ");
-            text(&mut document, &char::from(*delimiter).to_string());
-            if !*headers {
-                // Declared columns pad short records with null and drop extra fields, as the engine does.
-                document.push_str(&format!(", Columns = {}", names.len()));
-            }
-            document.push_str(&format!(
-                ", Encoding = {UTF8_CODE_PAGE}, QuoteStyle = QuoteStyle.Csv])"
-            ));
-            bindings.push("Source", document);
-
-            if *headers {
-                let promoted = format!(
-                    "Table.PromoteHeaders({}, [PromoteAllScalars = true])",
-                    bindings.last()
-                );
-                bindings.push("Promoted", promoted);
-                let mut selected = format!("Table.SelectColumns({}, ", bindings.last());
-                name_list(&mut selected, &names);
-                selected.push(')');
-                bindings.push("Selected", selected);
-            } else {
-                let renamed = numbered_renames(&bindings.last(), &names);
-                bindings.push("Selected", renamed);
-            }
-
-            if *empty_is_null {
-                let mut blanks = format!(
-                    "Table.ReplaceValue({}, \"\", null, Replacer.ReplaceValue, ",
-                    bindings.last()
-                );
-                name_list(&mut blanks, &names);
-                blanks.push(')');
-                bindings.push("Blanks", blanks);
-            }
-        }
-        QuerySourceKind::Json { path } => json_steps(&fetched, path, &names, bindings),
-        QuerySourceKind::Host => {}
+    match source {
+        QuerySource::Host(host) => without_connector("host-source", &host.source_id),
+        QuerySource::Csv(csv) => match fetched(csv.locator.as_ref()) {
+            Some(contents) => csv_steps(&contents, csv, &names, bindings),
+            None => without_connector("source-locator", &csv.source_id),
+        },
+        QuerySource::Json(json) => match fetched(json.locator.as_ref()) {
+            Some(contents) => json_steps(&contents, &json.path, &names, bindings),
+            None => without_connector("source-locator", &json.source_id),
+        },
     }
 
-    typed_binding(writer, query, bindings);
+    typed_binding(writer, columns, bindings);
+}
+
+/// M reads a file from the web, and nothing from an address of another kind.
+fn fetched(locator: Option<&PublicLocator>) -> Option<String> {
+    let address = locator?.as_str();
+    if !address.starts_with("https://") && !address.starts_with("http://") {
+        return None;
+    }
+
+    let mut contents = String::from("Web.Contents(");
+    text(&mut contents, address);
+    contents.push(')');
+    Some(contents)
+}
+
+fn csv_steps(contents: &str, source: &CsvSource, names: &[&str], bindings: &mut Bindings<'_>) {
+    // Csv.Document options record: https://learn.microsoft.com/powerquery-m/csv-document
+    let mut document = String::from("Csv.Document(");
+    document.push_str(contents);
+    document.push_str(", [Delimiter = ");
+    let delimiter = char::from(source.delimiter.character());
+    text(&mut document, &delimiter.to_string());
+    if source.has_no_header_row {
+        // Declared columns pad short records with null and drop extra fields, as a run does.
+        document.push_str(&format!(", Columns = {}", names.len()));
+    }
+    document.push_str(&format!(
+        ", Encoding = {UTF8_CODE_PAGE}, QuoteStyle = QuoteStyle.Csv])"
+    ));
+    bindings.push("Source", document);
+
+    if source.has_no_header_row {
+        let renamed = numbered_renames(&bindings.last(), names);
+        bindings.push("Selected", renamed);
+    } else {
+        let promoted = format!(
+            "Table.PromoteHeaders({}, [PromoteAllScalars = true])",
+            bindings.last()
+        );
+        bindings.push("Promoted", promoted);
+        let mut selected = format!("Table.SelectColumns({}, ", bindings.last());
+        name_list(&mut selected, names);
+        selected.push(')');
+        bindings.push("Selected", selected);
+    }
+
+    if !source.keeps_empty_text {
+        let mut blanks = format!(
+            "Table.ReplaceValue({}, \"\", null, Replacer.ReplaceValue, ",
+            bindings.last()
+        );
+        name_list(&mut blanks, names);
+        blanks.push(')');
+        bindings.push("Blanks", blanks);
+    }
 }
 
 fn host_source_error(source_id: &str) -> String {
@@ -605,14 +595,14 @@ fn numbered_renames(input: &str, names: &[&str]) -> String {
     named
 }
 
-fn json_steps(fetched: &str, path: &[String], names: &[&str], bindings: &mut Bindings<'_>) {
-    bindings.push("Source", format!("Json.Document({fetched})"));
+fn json_steps(contents: &str, path: &RecordPath, names: &[&str], bindings: &mut Bindings<'_>) {
+    bindings.push("Source", format!("Json.Document({contents})"));
     let mut records = bindings.last();
-    for member in path {
+    for member in path.as_slice() {
         field(&mut records, member);
     }
 
-    // Missing fields are null, and fields outside the schema are ignored, as in the engine.
+    // Missing fields are null, and fields outside the schema are ignored, as in a run.
     let mut table = String::from("Table.FromRecords(");
     table.push_str(&records);
     table.push_str(", ");
@@ -621,16 +611,15 @@ fn json_steps(fetched: &str, path: &[String], names: &[&str], bindings: &mut Bin
     bindings.push("Selected", table);
 }
 
-fn typed_binding(writer: &mut Writer<'_>, query: &SavedQuery, bindings: &mut Bindings<'_>) {
-    let source = &query.source;
+fn typed_binding(writer: &mut Writer<'_>, columns: &QueryColumns, bindings: &mut Bindings<'_>) {
     let mut typed = format!("Table.TransformColumnTypes({}, {{", bindings.last());
-    for (position, column) in source.columns.iter().enumerate() {
+    for (position, column) in columns.as_slice().iter().enumerate() {
         if position > 0 {
             typed.push_str(", ");
         }
 
         typed.push('{');
-        text(&mut typed, &column.name);
+        text(&mut typed, column.name.as_str());
         typed.push_str(", ");
         typed.push_str(type_value(column.column_type));
         typed.push('}');
@@ -644,36 +633,28 @@ fn typed_binding(writer: &mut Writer<'_>, query: &SavedQuery, bindings: &mut Bin
 
 fn joined_queries(query: &SavedQuery, queries: &[SavedQuery]) -> Vec<usize> {
     query
-        .steps
-        .iter()
-        .filter_map(|step| {
-            if let Step::Join { input, .. } = step {
-                queries.iter().position(|candidate| &candidate.id == input)
-            } else {
-                None
-            }
-        })
+        .joined_query_ids()
+        .filter_map(|id| queries.iter().position(|candidate| candidate.id == *id))
         .collect()
 }
 
-/// Unique as Excel requires for query names: compared in NFC with letter case ignored in every
-/// alphabet, as core compares saved query names. A name that had to change is a loss.
+/// No two members have one name, also without case. A name that had to change is a loss.
 fn member_names(queries: &[SavedQuery], losses: &mut Vec<Loss>) -> Vec<String> {
     let mut members: Vec<String> = Vec::with_capacity(queries.len());
-    let mut keys: Vec<String> = Vec::with_capacity(queries.len());
+    let mut keys: Vec<NameKey> = Vec::with_capacity(queries.len());
 
     for (index, query) in queries.iter().enumerate() {
-        let base = member_name(&query.name);
+        let base = member_name(query.name.as_str());
         let mut candidate = base.clone();
-        let mut key = nfc(&candidate).into_owned();
+        let mut key = name_key(&candidate);
         let mut suffix = 2;
-        while keys.iter().any(|taken| same_lower(taken, &key)) {
+        while keys.contains(&key) {
             candidate = format!("{base} ({suffix})");
-            key = nfc(&candidate).into_owned();
+            key = name_key(&candidate);
             suffix += 1;
         }
 
-        if candidate != query.name {
+        if candidate != query.name.as_str() {
             losses.push(Loss {
                 query: index,
                 step: None,
@@ -725,11 +706,12 @@ pub fn emit_section(queries: &[SavedQuery]) -> Section {
             query: index,
             columns: query
                 .source
-                .columns
+                .columns()
+                .as_slice()
                 .iter()
                 .map(|column| Column {
                     id: column.id.clone(),
-                    name: column.name.clone(),
+                    name: column.name.as_str().to_owned(),
                 })
                 .collect(),
             losses: &mut losses,
@@ -740,9 +722,9 @@ pub fn emit_section(queries: &[SavedQuery]) -> Section {
             members: &members,
             list: Vec::new(),
         };
-        source_steps(&mut writer, query, &mut bindings);
+        source_steps(&mut writer, &query.source, &mut bindings);
 
-        for (position, step) in query.steps.iter().enumerate() {
+        for (position, step) in query.steps.as_slice().iter().enumerate() {
             let input = bindings.last();
             let mut expression = String::new();
             writer.step(&mut expression, &input, step, position);

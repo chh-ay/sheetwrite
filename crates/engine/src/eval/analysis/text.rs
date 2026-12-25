@@ -1,3 +1,5 @@
+use sheetwrite_document::CellText;
+
 use crate::formula_slots::FormulaResults;
 use crate::sheet_handle::SheetHandle;
 use std::rc::Rc;
@@ -49,7 +51,9 @@ pub(super) const fn value_args(function: Function) -> ValueArgs {
         Function::ARRAYTOTEXT => ValueArgs::at(&[1]),
     }
 }
-const MAX_TEXT_CHARS: usize = 32_767;
+/// In characters here, not UTF-16 units: our cells may hold longer texts than
+/// Excel's, and formulas that read those must go on working.
+const MAX_TEXT_CHARS: usize = CellText::UNITS_MAX;
 const MAX_TEXT_BYTES: usize = MAX_TEXT_CHARS * 4;
 const MAX_MATCH_WORK: usize = 2_000_000;
 const MAX_DECIMALS: i64 = 127;
