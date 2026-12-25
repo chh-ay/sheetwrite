@@ -4,11 +4,16 @@
 //! `SUMMARIZECOLUMNS` query over its connection), regions down with a grand
 //! total.
 
+use sheetwrite_document::{
+    CalculatedColumn, ColumnId, DateTable, DaxFormula, MadeBy, Measure, ModelColumn, ModelName,
+    ObjectChange, ObjectChanges, ObjectId, ObjectKey, ObjectScope, ObjectType, OnDemandObject,
+    Relationship,
+};
+
 use super::pivot_tests::{ModelSource, PivotPayload};
 use super::*;
-use crate::convert::usize_from_u32;
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::eval::settled_cell_value;
-use crate::store::relationships::CALCULATED_COLUMN;
 use crate::types::Value;
 
 struct OrderRow {
@@ -205,6 +210,104 @@ pub(super) struct Fixture {
     output: u32,
 }
 
+fn model_column([table_id, column_id]: [&str; 2]) -> ModelColumn {
+    ModelColumn {
+        table_id: ObjectId::new(table_id).unwrap(),
+        column_id: ColumnId::new(column_id).unwrap(),
+    }
+}
+
+/// All that a data model has besides its tables.
+#[derive(Default)]
+pub(crate) struct TestModel(Vec<OnDemandObject>);
+
+impl TestModel {
+    fn with(mut self, object: OnDemandObject) -> Self {
+        self.0.push(object);
+        self
+    }
+
+    pub(crate) fn relate(self, id: &str, foreign_key: [&str; 2], primary_key: [&str; 2]) -> Self {
+        self.with(OnDemandObject::Relationship(Relationship {
+            id: ObjectId::new(id).unwrap(),
+            foreign_key: model_column(foreign_key),
+            primary_key: model_column(primary_key),
+            is_inactive: false,
+        }))
+    }
+
+    pub(super) fn relate_inactive(
+        self,
+        id: &str,
+        foreign_key: [&str; 2],
+        primary_key: [&str; 2],
+    ) -> Self {
+        self.with(OnDemandObject::Relationship(Relationship {
+            id: ObjectId::new(id).unwrap(),
+            foreign_key: model_column(foreign_key),
+            primary_key: model_column(primary_key),
+            is_inactive: true,
+        }))
+    }
+
+    pub(super) fn measure(self, id: &str, table_id: &str, name: &str, formula: &str) -> Self {
+        self.with(OnDemandObject::Measure(Measure {
+            id: ObjectId::new(id).unwrap(),
+            name: ModelName::new(name).unwrap(),
+            table_id: ObjectId::new(table_id).unwrap(),
+            formula: DaxFormula::new(formula).unwrap(),
+        }))
+    }
+
+    pub(super) fn calculate(self, id: &str, table_id: &str, name: &str, formula: &str) -> Self {
+        let position = u32_from_usize(self.0.len());
+        self.with(OnDemandObject::CalculatedColumn(CalculatedColumn {
+            id: ObjectId::new(id).unwrap(),
+            name: ModelName::new(name).unwrap(),
+            table_id: ObjectId::new(table_id).unwrap(),
+            formula: DaxFormula::new(formula).unwrap(),
+            position,
+        }))
+    }
+
+    pub(super) fn mark_dates(self, column: [&str; 2]) -> Self {
+        let ModelColumn {
+            table_id,
+            column_id,
+        } = model_column(column);
+        self.with(OnDemandObject::DateTable(DateTable {
+            id: table_id,
+            column_id,
+        }))
+    }
+
+    /// In place of the model that `store` has.
+    pub(crate) fn install(self, store: &mut CellStore) {
+        let scope = ObjectScope::Workbook;
+        let puts = self.0.into_iter().map(|object| ObjectChange::Put {
+            scope: scope.clone(),
+            object: object.into(),
+        });
+        let model = ObjectChanges::new(puts.collect()).unwrap();
+        let objects = store.document().objects();
+        let old = [
+            ObjectType::Relationship,
+            ObjectType::Measure,
+            ObjectType::CalculatedColumn,
+            ObjectType::DateTable,
+        ];
+        let old = old.into_iter().flat_map(|kind| objects.iter(&scope, kind));
+        let old = old.map(|object| ObjectKey::of(object, &scope));
+        let gone = old.filter(|key| model.iter().all(|(new, _)| new != key));
+        let changes = model.clone().removing(gone.collect());
+
+        store
+            .change_document_objects(changes, MadeBy::ThisPerson)
+            .unwrap();
+        store.settle_pivots();
+    }
+}
+
 impl Fixture {
     /// The orders and customers model, with each calculated column of
     /// `calculated` (`[table, name, formula]`) and the pivot of `measures`.
@@ -239,31 +342,15 @@ impl Fixture {
             store.set_string(customers, row + 1, 0, id, 0);
             store.set_string(customers, row + 1, 1, region, 0);
         }
-        let mut model: Vec<String> = ["r1", "orders", "Customer", "customers", "ID"]
-            .map(String::from)
-            .to_vec();
+        let mut model =
+            TestModel::default().relate("r1", ["orders", "Customer"], ["customers", "ID"]);
         for (index, entry) in measures.iter().enumerate() {
-            model.extend([
-                format!("m{index}"),
-                "orders".into(),
-                entry.formula.into(),
-                String::new(),
-                entry.name.into(),
-            ]);
+            model = model.measure(&format!("m{index}"), "orders", entry.name, entry.formula);
         }
         for (index, [table, name, formula]) in calculated.iter().enumerate() {
-            model.extend([
-                format!("c{index}"),
-                (*table).into(),
-                (*formula).into(),
-                CALCULATED_COLUMN.into(),
-                (*name).into(),
-            ]);
+            model = model.calculate(&format!("c{index}"), table, name, formula);
         }
-        assert!(
-            store.set_relationships(model, Vec::new()),
-            "the model installs"
-        );
+        model.install(&mut store);
         install_pivot(
             &mut store,
             output,
@@ -346,7 +433,7 @@ pub(super) fn install_table(
             false,
             names.clone(),
             names,
-            crate::MadeBy::ThisPerson
+            MadeBy::ThisPerson
         ),
         "the table installs"
     );

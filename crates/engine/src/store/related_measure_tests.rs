@@ -7,6 +7,7 @@
 use super::pivot_tests::{ModelSource, PivotPayload};
 use super::*;
 use crate::eval::settled_cell_value;
+use crate::store::dax_measure_tests::TestModel;
 use crate::types::Value;
 
 const ORDERS: usize = 60;
@@ -212,17 +213,12 @@ impl Fixture {
 
     /// Relates orders to customers and defines [`MEASURES`] on customers.
     fn define_model(&mut self) {
-        let mut model = vec!["r1", "orders", "customer", "customers", "id"]
-            .into_iter()
-            .map(String::from)
-            .collect::<Vec<_>>();
+        let mut model =
+            TestModel::default().relate("r1", ["orders", "customer"], ["customers", "id"]);
         for (id, name, formula) in MEASURES {
-            model.extend([id, "customers", formula, "", name].map(String::from));
+            model = model.measure(id, "customers", name, formula);
         }
-        assert!(
-            self.store.set_relationships(model, Vec::new()),
-            "the relationships install"
-        );
+        model.install(&mut self.store);
     }
 
     fn write_customer(&mut self, row: usize) {

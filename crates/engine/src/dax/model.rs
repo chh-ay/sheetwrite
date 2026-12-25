@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use rustc_hash::FxHashMap;
+use sheetwrite_document as document;
 
 use crate::cells::payload_num;
 use crate::convert::{u32_from_usize, usize_from_u32};
@@ -13,7 +14,6 @@ use crate::eval::settled_cell_value;
 use crate::formula_slots::FormulaStore;
 use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
-use crate::store::relationships::{ColumnRef, Relationship};
 use crate::store::stored_tables::StoredColumn;
 use crate::store::CellStore;
 use crate::types::{FormulaError, StringStorage, Value, KIND_NUMBER};
@@ -77,11 +77,11 @@ pub(crate) struct ModelTable {
 
 /// `many` is the foreign key, `one` the unique key.
 #[derive(Debug)]
-pub(crate) struct ModelRelationship {
+pub(crate) struct ModelRelationship<'s> {
     pub(crate) many: ColumnId,
     pub(crate) one: ColumnId,
     pub(crate) active: bool,
-    definition: Relationship,
+    definition: &'s document::Relationship,
 }
 
 /// For each many-side row, the matched one-side row or a marker of [`crate::data_model`]; or why
@@ -92,7 +92,7 @@ type RelationshipMap = Result<Rc<[u32]>, FormulaError>;
 pub(crate) struct Model<'s> {
     store: &'s CellStore,
     pub(crate) tables: Vec<ModelTable>,
-    pub(crate) relationships: Vec<ModelRelationship>,
+    pub(crate) relationships: Vec<ModelRelationship<'s>>,
     maps: RefCell<Vec<Option<RelationshipMap>>>,
     /// `USERELATIONSHIP` made these sets; [`Activation`] `n` is entry `n - 1`.
     activations: RefCell<Vec<ActiveRelationships>>,
@@ -190,10 +190,10 @@ fn model_tables(store: &CellStore) -> Vec<ModelTable> {
 }
 
 impl<'s> Model<'s> {
-    /// Leaves out measures, and relationships whose tables or columns don't exist. A relationship
-    /// joins worksheet columns only, so calculated columns join their tables after the
-    /// relationships resolve, and date columns, which may be calculated, after them.
-    pub(crate) fn build(store: &'s CellStore, relationships: &[Relationship]) -> Self {
+    /// Leaves out what names a table or column that doesn't exist. A relationship can't use a
+    /// calculated column, so those join their tables after the relationships resolve, and date
+    /// columns, which may be calculated, after them.
+    pub(crate) fn build(store: &'s CellStore) -> Self {
         let mut model = Self {
             store,
             tables: model_tables(store),
@@ -205,25 +205,22 @@ impl<'s> Model<'s> {
             calculated_values: RefCell::new(Vec::new()),
             date_columns: Vec::new(),
         };
-        for relationship in relationships.iter().filter(|record| record.is_link()) {
+        for relationship in store.relationships() {
             if let (Some(many), Some(one)) = (
-                model.column_by_ref(&relationship.from),
-                model.column_by_ref(&relationship.to),
+                model.column_by_ref(&relationship.foreign_key),
+                model.column_by_ref(&relationship.primary_key),
             ) {
                 model.relationships.push(ModelRelationship {
                     many,
                     one,
-                    active: relationship.active,
-                    definition: relationship.clone(),
+                    active: !relationship.is_inactive,
+                    definition: relationship,
                 });
             }
         }
         model.maps = RefCell::new(vec![None; model.relationships.len()]);
-        for record in relationships
-            .iter()
-            .filter(|record| record.is_calculated_column())
-        {
-            model.add_calculated(record);
+        for column in store.calculated_columns() {
+            model.add_calculated(column);
         }
         model.calculated_values = RefCell::new(
             model
@@ -232,32 +229,32 @@ impl<'s> Model<'s> {
                 .map(|_| CalculatedValues::Pending)
                 .collect(),
         );
-        model.date_columns = relationships
+        model.date_columns = store
+            .date_columns()
             .iter()
-            .filter(|record| record.is_date_column())
-            .filter_map(|record| model.column_by_ref(&record.from))
+            .filter_map(|column| model.column_by_ref(column))
             .collect();
         model
     }
 
     /// Adds nothing when the table is gone or already has a column of that name.
-    fn add_calculated(&mut self, record: &Relationship) {
-        let Some(table) = self.table_by_id(&record.from.table) else {
+    fn add_calculated(&mut self, column: &document::CalculatedColumn) {
+        let Some(table) = self.table_by_id(column.table_id.as_str()) else {
             return;
         };
-        if self.column_by_name(table, &record.to.column).is_some() {
+        if self.column_by_name(table, column.name.as_str()).is_some() {
             return;
         }
         let source = ColumnSource::Calculated(u32_from_usize(self.calculated.len()));
         self.calculated.push(CalculatedColumn {
             table,
-            formula: record.from.column.as_str().into(),
+            formula: column.formula.as_str().into(),
         });
         self.tables[usize_from_u32(table)]
             .columns
             .push(ModelColumn {
-                id: record.id.as_str().into(),
-                name: record.to.column.as_str().into(),
+                id: column.id.as_str().into(),
+                name: column.name.as_str().into(),
                 source,
             });
     }
@@ -295,12 +292,12 @@ impl<'s> Model<'s> {
             })
     }
 
-    pub(crate) fn column_by_ref(&self, reference: &ColumnRef) -> Option<ColumnId> {
-        let table = self.table_by_id(&reference.table)?;
+    pub(crate) fn column_by_ref(&self, reference: &document::ModelColumn) -> Option<ColumnId> {
+        let table = self.table_by_id(reference.table_id.as_str())?;
         self.table(table)
             .columns
             .iter()
-            .position(|column| *column.id == *reference.column)
+            .position(|column| *column.id == *reference.column_id.as_str())
             .map(|column| ColumnId {
                 table,
                 column: u32_from_usize(column),
@@ -478,7 +475,7 @@ impl<'s> Model<'s> {
         }
         let map = self
             .store
-            .relationship_rows(&self.relationships[relationship].definition)
+            .relationship_rows(self.relationships[relationship].definition)
             .map(|rows| Rc::from(rows.rows))
             .map_err(crate::store::model_error);
         if let Some(slot) = self.maps.borrow_mut().get_mut(relationship) {

@@ -61,7 +61,7 @@ impl CellStore {
         let mut built = PivotCache::build(definition, source)?;
         built.name_measures(|id| {
             let measure = self.measure_by_id(id);
-            measure.map(|found| found.to.column.clone())
+            measure.map(|found| found.name.as_str().to_owned())
         });
         Ok(built)
     }

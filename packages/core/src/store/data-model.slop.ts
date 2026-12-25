@@ -1,0 +1,97 @@
+// Really wanted: `Workbook::edit` with `setObject` and `removeObject` for each object of the data model.
+
+import type { CellStore } from "@sheetwrite/wasm";
+
+import type {
+  DataModel,
+  RelationshipStatus,
+  TableColumnRef,
+  TableRelationship,
+} from "../types/data-model.js";
+
+const slop_column = ({ table, column }: TableColumnRef) => ({ tableId: table, columnId: column });
+
+const slop_relationship = ({ id, from, to, active }: TableRelationship) => ({
+  id,
+  foreignKey: slop_column(from),
+  primaryKey: slop_column(to),
+  ...(active === false ? { inactive: true } : {}),
+});
+
+/** Each object as the document reads it, by its type and ID. */
+function slop_objects(
+  model: DataModel | undefined,
+  date_keys: readonly TableColumnRef[],
+): Map<string, { type: string; id: string; put: object }> {
+  const objects = new Map<string, { type: string; id: string; put: object }>();
+  const add = (type: string, id: string, put: object) =>
+    objects.set(`${type} ${id}`, { type, id, put });
+  // The engine doesn't know the number formats of whole columns, so a key of dates marks its table.
+  for (const key of date_keys) add("dateTable", key.table, slop_column(key));
+  for (const mark of model?.dateTables ?? []) add("dateTable", mark.table, slop_column(mark));
+  for (const one of model?.relationships ?? []) add("relationship", one.id, slop_relationship(one));
+  for (const { id, name, table, formula } of model?.measures ?? []) {
+    add("measure", id, { id, name, tableId: table, formula });
+  }
+  for (const [position, column] of (model?.calculatedColumns ?? []).entries()) {
+    const { id, name, table, formula } = column;
+    add("calculatedColumn", id, { id, name, tableId: table, formula, position });
+  }
+  return objects;
+}
+
+/** Sends the document what changed since the last model. */
+export class SlopDataModel {
+  private sent = new Map<string, string>();
+
+  /** False when the document refuses the model; it then keeps the last one. */
+  send(
+    wasm: CellStore,
+    model: DataModel | undefined,
+    date_keys: readonly TableColumnRef[],
+  ): boolean {
+    const objects = slop_objects(model, date_keys);
+    const next = new Map([...objects].map(([key, { put }]) => [key, JSON.stringify(put)]));
+    const changes: object[] = [];
+    for (const [key, { type, put }] of objects) {
+      if (this.sent.get(key) !== next.get(key)) changes.push({ type, put });
+    }
+    for (const key of this.sent.keys()) {
+      if (next.has(key)) continue;
+      const [type = ""] = key.split(" ", 1);
+      changes.push({ type, remove: key.slice(type.length + 1) });
+    }
+    if (changes.length > 0) {
+      const answer = JSON.parse(wasm.changeObjects(JSON.stringify(changes), false)) as object;
+      if ("refused" in answer) return false;
+    }
+    this.sent = next;
+    return true;
+  }
+}
+
+/** Undefined while the module for it isn't loaded. */
+export function slop_relationship_status(
+  wasm: CellStore,
+  relationship: TableRelationship,
+): RelationshipStatus | undefined {
+  const text = wasm.checkRelationship(JSON.stringify(slop_relationship(relationship)));
+  if (text === undefined) return undefined;
+  const answer = JSON.parse(text) as { unmatched: number } | { problem: string; rows: number[] };
+  if ("unmatched" in answer) return { status: "ok", unmatched: answer.unmatched };
+  const [first = 0, second = 0] = answer.rows;
+  switch (answer.problem) {
+    case "missing-table":
+      return { status: "missingTable" };
+    case "missing-column":
+      return { status: "missingColumn" };
+    case "primary-key-type":
+      return { status: "typeMismatch", side: "to", row: first };
+    case "foreign-key-type":
+      return { status: "typeMismatch", side: "from", row: first };
+    case "duplicate-key":
+      return { status: "duplicateKey", rows: [first, second] };
+    default:
+      throw new Error(`Sheetwrite: unknown problem of a relationship: ${answer.problem}`);
+  }
+}
