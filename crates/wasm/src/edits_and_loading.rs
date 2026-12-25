@@ -1,7 +1,7 @@
 //! Edits and page loads: their revisions, which rows are loaded and which stay in memory.
 
 use sheetwrite_base::number_conversion::u32_from_usize;
-use sheetwrite_engine::PlannedRoom;
+use sheetwrite_engine::{PlannedRoom, SpillHolderChange};
 use wasm_bindgen::prelude::*;
 
 use crate::cell_store::CellStore;
@@ -209,7 +209,15 @@ impl CellStore {
     /// @internal
     #[wasm_bindgen(js_name = takeSpillHolderChanges)]
     pub fn take_spill_holder_changes(&mut self) -> Option<Vec<u32>> {
-        self.0.store_for_old_calls().take_spill_holder_changes()
+        let changes = self.0.store_for_old_calls().take_spill_holder_changes();
+        let numbers = changes.iter().flat_map(|&change| {
+            let (cell, is_set) = match change {
+                SpillHolderChange::Mark(cell) => (cell, 1),
+                SpillHolderChange::RemoveMark(cell) => (cell, 0),
+            };
+            [cell.sheet.raw(), cell.row, cell.column, is_set]
+        });
+        (!changes.is_empty()).then(|| numbers.collect())
     }
 
     /// Whether a source rectangle can replace its spill cells without cutting
