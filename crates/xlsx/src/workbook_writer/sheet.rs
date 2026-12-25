@@ -27,7 +27,7 @@ use crate::subjects::{TABLES, WORKSHEETS};
 use crate::workbook::Visibility;
 use crate::xml::writer::LeftOpen;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct NewSheet {
     pub name: String,
     pub visibility: Visibility,
@@ -36,19 +36,6 @@ pub struct NewSheet {
     /// From the top down. Excel takes all hidden ones for rows that a person hid, not a filter.
     pub rows: Vec<RowSettings>,
     pub pieces: SheetPieces,
-}
-
-impl NewSheet {
-    #[must_use]
-    pub fn new(name: &str) -> Self {
-        Self {
-            name: name.to_owned(),
-            visibility: Visibility::Visible,
-            used_area: None,
-            rows: Vec::new(),
-            pieces: SheetPieces::default(),
-        }
-    }
 }
 
 #[derive(Debug)]
