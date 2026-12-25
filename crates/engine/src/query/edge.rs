@@ -1,5 +1,4 @@
-//! Data edges: where Ctrl+Arrow lands from a cell, in data order or in a view
-//! order.
+//! Data edges: where Ctrl+Arrow lands from a cell, in data order or in a view order.
 
 use super::*;
 
@@ -28,8 +27,8 @@ impl CellStore {
             (column, data.cells.n_cols(), d_col)
         };
 
-        // Column-major layout: vertical scans walk a contiguous column slice,
-        // horizontal scans stride by `row_count`.
+        // The layout is column-major: vertical scans walk a contiguous column slice, horizontal
+        // scans stride by `row_count`.
         let occupied = |scan_position: usize| {
             let index = if vertical {
                 column * data.cells.row_count() + scan_position
@@ -66,8 +65,8 @@ impl CellStore {
         if d_row == 0 {
             return self.data_edge(sheet, order[row] as usize, column, 0, d_col);
         }
-        // A cell is occupied as `dataEdge` decides: a formula is data whatever
-        // it returns, as in Excel.
+        // A cell is occupied as `dataEdge` decides: a formula is data whatever it returns, as in
+        // Excel.
         let occupied = |view: usize| {
             order.get(view).is_some_and(|&shown_row| {
                 let data_row = shown_row as usize;
@@ -82,7 +81,7 @@ impl CellStore {
     }
 }
 
-/// The edge from `at` in steps of 1 or -1; with a step of 0, `at` itself.
+/// With a step of 0 the edge is `at` itself.
 fn edge_scan(mut at: usize, limit: usize, step: isize, occupied: impl Fn(usize) -> bool) -> usize {
     if limit == 0 || step == 0 {
         return at.min(limit.saturating_sub(1));

@@ -1,7 +1,4 @@
-//! Resolves the names of parsed DAX formulas against one pass's model into
-//! a [`Program`]: tables, columns, measures and variables become indices,
-//! each function call is checked against its signature, and every measure a
-//! formula reaches is bound once into the same program.
+//! Every measure a formula reaches is bound once into the same program.
 
 use std::rc::Rc;
 
@@ -12,18 +9,15 @@ use super::{too_deep, DaxError};
 use crate::calc::{lookup_func, Ast, Func};
 use crate::convert::{u16_from_usize, u32_from_usize, usize_from_u32};
 
-/// Index of an expression in [`Program::expressions`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct ExprId(u32);
 
-/// A run of [`Program::arguments`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Arguments {
     start: u32,
     count: u32,
 }
 
-/// The DAX functions the engine evaluates itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Function {
     Sum,
@@ -56,8 +50,7 @@ pub(crate) enum Function {
     Not,
     MinPair,
     MaxPair,
-    /// `USERELATIONSHIP(column, column)`: a `CALCULATE` modifier that
-    /// turns on the relationship between the two columns.
+    /// `USERELATIONSHIP` turns on the relationship between two columns.
     UseRelationship,
 }
 
@@ -68,20 +61,16 @@ pub(crate) enum TableFunction {
     AllExcept,
     Values,
     Distinct,
-    /// A time-intelligence function of a dates column.
     Dates(DatesFunction),
 }
 
-/// The time-intelligence table functions; see [`super::time`].
+/// These are the time-intelligence table functions; see [`super::time`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DatesFunction {
-    /// `DATESYTD`, `DATESQTD` and `DATESMTD`.
     ToDate(Period),
     SamePeriodLastYear,
     DateAdd,
-    /// `PREVIOUSMONTH`, `PREVIOUSQUARTER` and `PREVIOUSYEAR`.
     Previous(Period),
-    /// `NEXTMONTH`, `NEXTQUARTER` and `NEXTYEAR`.
     Next(Period),
 }
 
@@ -92,16 +81,15 @@ pub(crate) enum Period {
     Year,
 }
 
-/// `TOTALYTD`, `TOTALQTD` and `TOTALMTD`, which the binder writes as
-/// `CALCULATE(expression, DATESYTD(dates[, year end]), filter)`.
+/// The binder writes `TOTALYTD`, `TOTALQTD` and `TOTALMTD` as `CALCULATE(expression,
+/// DATESYTD(dates[, year end]), filter)`.
 const TOTAL_FUNCTIONS: [(&str, Period); 3] = [
     ("TOTALYTD", Period::Year),
     ("TOTALQTD", Period::Quarter),
     ("TOTALMTD", Period::Month),
 ];
 
-/// `DATEADD`'s interval keywords and the numbers its evaluation reads: the
-/// days or months of one step.
+/// `DATEADD`'s interval keywords and the days or months of one step.
 const INTERVALS: [(&str, f64); 4] = [
     ("DAY", 0.0),
     ("MONTH", 1.0),
@@ -113,10 +101,8 @@ struct Signature {
     name: &'static str,
     function: Function,
     minimum: usize,
-    /// The most arguments; [`VARIADIC`] for no limit.
     maximum: usize,
-    /// The positions that must be a column reference, from this argument
-    /// on when `columns_from` is set.
+    /// From this argument on, every position must be a column reference when `columns_from` is set.
     column_at: Option<usize>,
     columns_from: Option<usize>,
 }
@@ -146,7 +132,6 @@ const fn of_column(name: &'static str, function: Function) -> Signature {
     }
 }
 
-/// The functions with their signatures, from DAX's function reference.
 const SIGNATURES: [Signature; 46] = [
     of_column("SUM", Function::Sum),
     of_column("AVERAGE", Function::Average),
@@ -233,8 +218,8 @@ const SIGNATURES: [Signature; 46] = [
     },
 ];
 
-/// DAX scalar functions that mean what the worksheet function of the same
-/// name means, so the cell evaluator computes them.
+/// These DAX functions mean what the worksheet function of the same name means, so the cell
+/// evaluator computes them.
 const WORKSHEET_FUNCTIONS: [&str; 47] = [
     "ABS",
     "ACOS",
@@ -285,13 +270,10 @@ const WORKSHEET_FUNCTIONS: [&str; 47] = [
     "YEAR",
 ];
 
-/// The function of a time-intelligence table function.
 const fn dates(function: DatesFunction) -> Function {
     Function::Table(TableFunction::Dates(function))
 }
 
-/// Every function name DAX evaluates, in upper case; `MIN` and `MAX`
-/// appear twice, once per signature.
 fn every_function_name() -> impl Iterator<Item = &'static str> {
     SIGNATURES
         .iter()
@@ -300,12 +282,10 @@ fn every_function_name() -> impl Iterator<Item = &'static str> {
         .chain(WORKSHEET_FUNCTIONS)
 }
 
-/// Whether `name` is a function DAX evaluates, in any case.
 pub(crate) fn is_function_name(name: &str) -> bool {
     every_function_name().any(|known| known.eq_ignore_ascii_case(name))
 }
 
-/// Every function name DAX evaluates, once each, in upper case.
 #[cfg(test)]
 pub(crate) fn function_names() -> std::collections::BTreeSet<&'static str> {
     every_function_name().collect()
@@ -314,30 +294,25 @@ pub(crate) fn function_names() -> std::collections::BTreeSet<&'static str> {
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Expr {
     Number(f64),
-    /// Entry `n` of [`Program::texts`].
     Text(u32),
     Bool(bool),
     Column(ColumnId),
     Table(TableIndex),
-    /// Measure `n`, evaluated in a `CALCULATE` of the current context.
     Measure(u32),
     Variable(u32),
     Unary(UnaryOperator, ExprId),
     Binary(BinaryOperator, ExprId, ExprId),
     Call(Function, Arguments),
-    /// `VAR` slot `slot` holds `value` while `body` evaluates.
     Let {
         slot: u32,
         value: ExprId,
         body: ExprId,
     },
-    /// A table constructor: `values` row-major, `columns` per row.
+    /// `values` are row-major, with `columns` per row.
     Constructor {
         columns: u32,
         values: Arguments,
     },
-    /// A worksheet function with the meaning DAX gives it, evaluated on the
-    /// scalar values of `arguments`: entry `call` of [`Program::worksheet`].
     Worksheet {
         call: u32,
         arguments: Arguments,
@@ -353,37 +328,32 @@ enum MeasureState {
     Bound(Result<ExprId, DaxError>),
 }
 
-/// One measure of the model, as the binder reads it.
 #[derive(Debug)]
 pub(crate) struct MeasureSource {
     pub(crate) name: Rc<str>,
     pub(crate) formula: Rc<str>,
 }
 
-/// The bound formulas of one pass.
 #[derive(Debug)]
 pub(crate) struct Program {
     expressions: Vec<Expr>,
     arguments: Vec<ExprId>,
     pub(crate) texts: Vec<Rc<str>>,
-    /// Worksheet calls whose arguments are parameters `0..n`.
     pub(crate) worksheet: Vec<Ast>,
     pub(crate) variables: u32,
     sources: Vec<MeasureSource>,
     measures: Vec<MeasureState>,
-    /// The measures being bound now, each inside the one before it.
+    /// Each measure being bound now is inside the one before it.
     nesting: u32,
-    /// The expressions being bound now, each inside the one before it.
+    /// Each expression being bound now is inside the one before it.
     depth: u32,
 }
 
-/// Measures nested deeper than this, each referring to the next, are an
-/// error, so binding stays within the stack: each level can hold a syntax
-/// tree as deep as the parser allows.
+/// Measures nested deeper than this are an error, so binding stays within the stack: each level can
+/// hold a syntax tree as deep as the parser allows.
 const MAX_MEASURE_NESTING: u32 = 32;
 
 impl Program {
-    /// An empty program over the measures of a model.
     pub(crate) fn new(sources: Vec<MeasureSource>) -> Self {
         let measures = sources.iter().map(|_| MeasureState::Unbound).collect();
         Self {
@@ -399,7 +369,6 @@ impl Program {
         }
     }
 
-    /// The expression `id` names. Ids come from this program.
     pub(crate) fn expression(&self, id: ExprId) -> Expr {
         self.expressions[usize_from_u32(id.0)]
     }
@@ -409,7 +378,7 @@ impl Program {
         &self.arguments[start..start + usize_from_u32(arguments.count)]
     }
 
-    /// The root of measure `index`, bound on first use.
+    /// The measure is bound on first use.
     pub(crate) fn measure_root(&self, index: u32) -> Result<ExprId, DaxError> {
         match self.measures.get(usize_from_u32(index)) {
             Some(MeasureState::Bound(root)) => *root,
@@ -417,8 +386,8 @@ impl Program {
         }
     }
 
-    /// Binds the formula of a calculated column of `table`, where `[Name]`
-    /// may also name a column of that table, read in the current row.
+    /// In a calculated column `[Name]` may also name a column of its own table, read in the current
+    /// row.
     pub(crate) fn bind_column(
         &mut self,
         model: &Model<'_>,
@@ -436,7 +405,6 @@ impl Program {
         binder.bind(syntax.root)
     }
 
-    /// The index of the measure named `name`, ignoring case.
     pub(crate) fn measure_named(&self, name: &str) -> Option<u32> {
         self.sources
             .iter()
@@ -444,7 +412,7 @@ impl Program {
             .map(u32_from_usize)
     }
 
-    /// Binds measure `index` and every measure it reaches.
+    /// Binds every measure it reaches too.
     pub(crate) fn bind_measure(
         &mut self,
         model: &Model<'_>,
@@ -492,8 +460,8 @@ impl Program {
         }
     }
 
-    /// Whether `id` gives a table rather than a scalar, as far as binding
-    /// knows; a variable's kind shows only when it is evaluated.
+    /// Whether `id` gives a table rather than a scalar, as far as binding knows; a variable's kind
+    /// shows only when it is evaluated.
     pub(crate) fn is_table(&self, id: ExprId) -> bool {
         let mut result = id;
         while let Expr::Let { body, .. } = self.expression(result) {
@@ -516,7 +484,6 @@ impl Program {
     }
 }
 
-/// One `VAR` name in scope and its slot.
 struct ScopeEntry {
     name: Box<str>,
     slot: u32,
@@ -527,7 +494,6 @@ struct Binder<'b, 'm> {
     program: &'b mut Program,
     syntax: &'b Syntax,
     scopes: Vec<ScopeEntry>,
-    /// The table whose row a calculated column reads.
     row_table: Option<TableIndex>,
 }
 
@@ -565,8 +531,7 @@ impl Binder<'_, '_> {
         Ok(self.program.push(expression))
     }
 
-    /// A chain of binary operators, bound in a loop: each operator nests all
-    /// that is to its left.
+    /// Binds a chain of operators in a loop: each operator nests all that is to its left.
     fn operators(&mut self, id: NodeId) -> Result<ExprId, DaxError> {
         let syntax = self.syntax;
         let mut chain = Vec::new();
@@ -589,7 +554,6 @@ impl Binder<'_, '_> {
         Ok(bound)
     }
 
-    /// A table constructor: its values row-major.
     fn constructor(&mut self, rows: &[Vec<NodeId>]) -> Result<Expr, DaxError> {
         let columns = rows.first().map_or(0, Vec::len);
         let mut values = Vec::with_capacity(rows.len() * columns);
@@ -602,7 +566,7 @@ impl Binder<'_, '_> {
         })
     }
 
-    /// A bare name: a variable in scope, a table, or `TRUE`/`FALSE`.
+    /// A bare name is a variable in scope, a table, or `TRUE`/`FALSE`.
     fn name(&self, name: &str) -> Result<Expr, DaxError> {
         if let Some(entry) = self
             .scopes
@@ -624,8 +588,7 @@ impl Binder<'_, '_> {
         }
     }
 
-    /// `Table[Name]`: a column of the table, or a measure written with a
-    /// table prefix.
+    /// `Table[Name]` is a column of the table, or a measure written with a table prefix.
     fn column(&mut self, table: &str, column: &str) -> Result<Expr, DaxError> {
         let index = self.model.table_by_name(table).ok_or(DaxError::Reference)?;
         if let Some(found) = self.model.column_by_name(index, column) {
@@ -634,7 +597,7 @@ impl Binder<'_, '_> {
         self.measure(column)
     }
 
-    /// `[Name]`: a measure, or a column of the calculated column's table.
+    /// `[Name]` is a measure, or a column of the calculated column's table.
     fn bracketed(&mut self, name: &str) -> Result<Expr, DaxError> {
         if self.program.measure_named(name).is_some() {
             return self.measure(name);
@@ -728,9 +691,9 @@ impl Binder<'_, '_> {
         ))
     }
 
-    /// `TOTALYTD(expression, dates[, filter][, year end])`, `TOTALQTD` and
-    /// `TOTALMTD` as `CALCULATE(expression, DATESYTD(dates[, year end])[,
-    /// filter])`. A text third argument of `TOTALYTD` is its year end.
+    /// Binds `TOTALYTD(expression, dates[, filter][, year end])` as `CALCULATE(expression,
+    /// DATESYTD(dates[, year end])[, filter])`, and `TOTALQTD` and `TOTALMTD` alike. A text third
+    /// argument of `TOTALYTD` is its year end.
     fn total_to_date(&mut self, period: Period, arguments: &[NodeId]) -> Result<Expr, DaxError> {
         let most = if period == Period::Year { 4 } else { 3 };
         if !(2..=most).contains(&arguments.len()) {
@@ -768,8 +731,7 @@ impl Binder<'_, '_> {
         ))
     }
 
-    /// `DATEADD`'s interval: `DAY`, `MONTH`, `QUARTER` or `YEAR`, as the
-    /// number of days or months a step takes (see [`INTERVALS`]).
+    /// Returns the days or months a step takes (see [`INTERVALS`]).
     fn interval(&mut self, id: NodeId) -> Result<ExprId, DaxError> {
         let Node::Name(word) = self.syntax.node(id) else {
             return Err(DaxError::Kind);
@@ -781,8 +743,6 @@ impl Binder<'_, '_> {
         Ok(self.program.push(Expr::Number(*step)))
     }
 
-    /// A worksheet function DAX shares: its arguments become parameters of
-    /// a cell call that [`super::eval`] binds to their values.
     fn worksheet_call(&mut self, name: &str, arguments: &[NodeId]) -> Result<Expr, DaxError> {
         let shared = WORKSHEET_FUNCTIONS
             .iter()
@@ -810,7 +770,7 @@ impl Binder<'_, '_> {
     }
 }
 
-/// `operator` with its operands swapped: `value < column` is `column > value`.
+/// `value < column` is `column > value`.
 pub(crate) const fn swapped(operator: Operator) -> Operator {
     match operator {
         Operator::Less => Operator::Greater,

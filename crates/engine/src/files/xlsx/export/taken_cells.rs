@@ -41,7 +41,6 @@ pub(super) struct TakenCell {
 /// A result that has no room.
 #[derive(Clone, Copy)]
 pub(super) struct Blocked {
-    /// The area that it needs.
     pub(super) needed: SpillRange,
     /// What is in its way, unless that is a cell.
     pub(super) by: Option<SpillObstacle>,
