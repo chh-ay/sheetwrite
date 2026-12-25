@@ -112,6 +112,10 @@ impl PassLoops {
         }
     }
 
+    /// Whether `id` is in a settled loop, also as a spill that shows more than 0.
+    pub(super) fn is_settled(&self, id: FormulaId) -> bool {
+        self.settled_in.get(id).is_some_and(|&at| at != 0)
+    }
     /// Whether both formulas were last settled together.
     pub(super) fn are_settled_together(&self, id: FormulaId, other: FormulaId) -> bool {
         let own = self.settled_in.get(id).filter(|&&at| at != 0);

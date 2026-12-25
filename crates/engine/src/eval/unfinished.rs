@@ -590,6 +590,11 @@ impl CellStore {
         self.flush_pulled(results);
     }
 
+    /// Finishes everything on the stack, for a caller that runs no formula itself.
+    pub(super) fn run_stack(&mut self, affected: &mut FormulaWork, results: &mut FormulaResults) {
+        self.run_waiting(0, results.pulled_count(), affected, results);
+    }
+
     /// Finishes the formulas on the stack from `first_waiting` up.
     fn run_waiting(
         &mut self,

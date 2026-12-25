@@ -101,7 +101,7 @@ impl CellStore {
     /// error lists formulas beside the loop that need their results first: what a
     /// member reads can depend on them.
     fn whole_loop(
-        &self,
+        &mut self,
         chain: &[FormulaId],
         affected: &mut FormulaWork,
         results: &mut FormulaResults,
@@ -364,7 +364,7 @@ impl CellStore {
         spill: FormulaId,
         spill_pass: &SpillPass,
     ) -> bool {
-        spill_pass.loops.is_closed(id) && !spill_pass.loops.are_settled_together(id, spill)
+        spill_pass.loops.is_settled(id) && !spill_pass.loops.are_settled_together(id, spill)
     }
 
     /// Opens the settled loop of `id` again, because the spill `outside` changed

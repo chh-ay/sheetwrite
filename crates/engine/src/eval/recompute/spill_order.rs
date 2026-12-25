@@ -74,7 +74,13 @@ impl CellStore {
         loop {
             let again = results.spill_pass().queue.pop().map(|Reverse((_, id))| id);
             let Some(id) = again.or_else(|| first_time.next()) else {
-                break;
+                if results.spill_pass().changed.is_empty() {
+                    break;
+                }
+                // The last spill opened a loop again, whose readers don't know yet.
+                self.send_readers_back(None, affected, results);
+                self.run_stack(affected, results);
+                continue;
             };
             if !results.has(id) {
                 self.run_spill(id, affected, results);
@@ -386,11 +392,11 @@ impl CellStore {
         while let Some((read, owner)) = ran_with_old.pop() {
             let cell = self.formula_slots.location(read);
             for id in self.readers_of(cell.as_slice(), results.spill_pass()) {
-                if self.has_used(id, affected, results) {
+                if self.is_settled_without(id, owner, results.spill_pass()) {
+                    self.reopen_loop(id, owner, affected, results);
+                } else if self.has_used(id, affected, results) {
                     ran_with_old.push((id, owner));
                     self.run_again(id, affected, results);
-                } else if self.is_settled_without(id, owner, results.spill_pass()) {
-                    self.reopen_loop(id, owner, affected, results);
                 }
             }
         }
