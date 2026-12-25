@@ -1,13 +1,7 @@
-//! The range operator between references that are not the two ends of one
-//! written range (`A1:A2:A3`, `A1:INDEX(B1:B9,3)`), and the trim references
-//! (`A1:.B9`, `A1.:B9`, `A1.:.B9`).
-//!
-//! Both are references whose cells are known only during evaluation, as
-//! OFFSET's are, so they take the same paths: formula cells resolve them
-//! into plain references before evaluation (`resolve_spill_refs`), and
-//! every reader of a reference resolves them where it meets one. Unlike
-//! OFFSET they are not volatile: a formula depends on every cell either
-//! can cover (`ReadSet`), so an edit there recalculates it.
+//! The range operator between references that are not the two ends of one written range
+//! (`A1:INDEX(B1:B9,3)`), and the trim references (`A1:.B9`, `A1.:B9`, `A1.:.B9`). Their cells are
+//! known only during evaluation, as OFFSET's are, so they take the same paths. Unlike OFFSET they
+//! are not volatile: a formula depends on every cell either can cover (`ReadSet`).
 
 use crate::calc::{Ast, TrimEdges};
 use crate::convert::u32_from_usize;
@@ -20,18 +14,14 @@ use super::matrix::{optional_ast, range_from_ast};
 use super::range_view::RangeView;
 use super::{not_loaded, range_union, sheet_envelopes, EvalAt, EvalPass};
 
-/// The smallest range around `reads`, the reads of a range operator's
-/// operands, on each sheet they touch: a formula with the operator depends
-/// on it. Whatever the operands give at run time lies inside the cells they
-/// read (`A1:INDEX(B1:B9,3)` covers `A1:B3`), and the operator covers every
-/// cell between them, read or not.
+/// The smallest range around `reads` on each sheet they touch: a formula with the operator depends
+/// on it, as the operator covers every cell between its operands, read or not.
 pub(crate) fn read_envelopes(reads: &ReadSet) -> impl Iterator<Item = CellRange> {
     let cells = reads.cells.iter().map(|&cell| CellRange::of_cell(cell));
     sheet_envelopes(cells.chain(reads.ranges.iter().copied())).into_iter()
 }
 
-/// `covered` grown to cover `range` too; `#VALUE!` when they lie on
-/// different sheets, as Excel's range operator gives.
+/// Gives `#VALUE!` when they lie on different sheets, as Excel's range operator does.
 fn cover(covered: Option<CellRange>, range: CellRange) -> Result<CellRange, FormulaError> {
     match covered {
         None => Ok(range),
@@ -53,8 +43,6 @@ fn first_filled(
 }
 
 impl CellStore {
-    /// The smallest range around the references that the range operator's
-    /// `operands` give now, as Excel covers `A1:A2:A5` with `A1:A5`.
     pub(super) fn range_operator_range(
         &self,
         operands: &[Ast],
@@ -108,11 +96,9 @@ impl CellStore {
         Argument::Reference(Reference::Range(range))
     }
 
-    /// The range a trim reference covers now: its written range without the
-    /// blank rows and columns at `edges`. Only an empty cell is blank; a
-    /// formula is not, even one that returns "" (verified in Excel
-    /// 16.0.20625, where TRIMRANGE trims such a cell and `:.` keeps it). A
-    /// range without a value is `#REF!`, as in Excel.
+    /// Only an empty cell is blank; a formula is not, even one that returns "" (verified in Excel
+    /// 16.0.20625, where TRIMRANGE trims such a cell and `:.` keeps it). A range without a value is
+    /// `#REF!`, as in Excel.
     pub(super) fn trimmed_range(
         &self,
         arguments: &[Ast],
@@ -122,8 +108,7 @@ impl CellStore {
         let [written] = arguments else {
             return Err(FormulaError::Value);
         };
-        // A written range is `#REF!` once an edit deleted it, or while its
-        // sheet is not one of this workbook's.
+        // The range was deleted by an edit, or lies on a sheet that is not one of this workbook's.
         let range = range_from_ast(written, self.name_scope(sheet)).ok_or(FormulaError::Ref)?;
         let view = RangeView::clipped(self, range, 0)?;
         if view.is_past_edge {

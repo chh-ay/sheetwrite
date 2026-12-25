@@ -1,5 +1,3 @@
-//! Matrix values and AST-to-range conversion helpers.
-
 use crate::calc::{ArrayLiteral, Ast, Func, NameUse, SHEET_COLS, SHEET_ROWS};
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::formula_slots::{FormulaResults, FormulaWork};
@@ -23,7 +21,6 @@ thread_local! {
     static MATRIX_CELLS_BUILT: Cell<usize> = const { Cell::new(0) };
 }
 
-/// The matrix cells `build` allocates, with its result.
 pub(super) fn count_cells_built<T>(build: impl FnOnce() -> T) -> (T, usize) {
     let before = MATRIX_CELLS_BUILT.get();
     let built = build();
@@ -55,7 +52,6 @@ pub(super) struct EvalMatrix {
 }
 
 impl EvalMatrix {
-    /// An array from its `values`, row by row.
     pub(super) fn new(rows: usize, columns: usize, values: Vec<Value>) -> Self {
         Self::from(Cells::from_rows(Extent { rows, columns }, values))
     }
@@ -68,17 +64,14 @@ impl EvalMatrix {
         self.rows.saturating_mul(self.columns)
     }
 
-    /// The value at `row` and `column`, which must lie in the array.
     pub(super) fn value(&self, row: usize, column: usize) -> Value {
         self.cells.value(row, column)
     }
 
-    /// The value at `index`, counted row by row.
     pub(super) fn value_at(&self, index: usize) -> Value {
         self.value(index.div_euclid(self.columns), index % self.columns)
     }
 
-    /// The values of `row`, or none when the array has fewer rows.
     pub(super) fn row(&self, row: usize) -> Vec<Value> {
         if row >= self.rows {
             return Vec::new();
@@ -89,7 +82,6 @@ impl EvalMatrix {
             .collect()
     }
 
-    /// The error that the whole array is, when it is one cell with an error.
     pub(super) fn lone_error(&self) -> Option<FormulaError> {
         match self.value(0, 0) {
             Value::Error(error) if self.cell_count() == 1 => Some(error),
@@ -99,12 +91,10 @@ impl EvalMatrix {
         }
     }
 
-    /// [`Cells::written_out`].
     pub(super) fn written_out(&self) -> Vec<Value> {
         self.cells.written_out()
     }
 
-    /// [`Cells::try_each`].
     pub(super) fn try_each(&self, each: &mut EachValue<'_>) -> FormulaResult<()> {
         self.cells.try_each(each)
     }
@@ -141,7 +131,6 @@ impl From<Cells<'static>> for EvalMatrix {
 }
 
 impl EvalMatrix {
-    /// The values of a short array, to be overwritten.
     pub(super) const fn short_values_mut(&mut self) -> Option<&mut [Value]> {
         self.cells.short_values_mut()
     }
@@ -172,9 +161,8 @@ impl Drop for EvalMatrix {
 }
 
 impl EvalMatrix {
-    /// The cell count of an array of `rows` × `columns` that is about to be
-    /// built, checked against the array shape, cell and byte limits and,
-    /// during a result preview, its smaller array limit.
+    /// The array shape, the cell and byte limits and, during a result preview, its smaller array
+    /// limit apply.
     pub(super) fn validate_shape(
         rows: usize,
         columns: usize,
@@ -186,8 +174,7 @@ impl EvalMatrix {
         Ok(cells)
     }
 
-    /// Whether an array may hold `cells` different values. Rows that repeat
-    /// count once.
+    /// Rows that repeat count once.
     pub(super) fn validate_held(cells: usize) -> Result<(), FormulaError> {
         if cells.saturating_mul(size_of::<Value>()) > SPILL_MAX_BYTES {
             return Err(FormulaError::Num);
@@ -195,9 +182,8 @@ impl EvalMatrix {
         preview_limits::array(cells)
     }
 
-    /// The cell count of a reference read in place, checked against the
-    /// array shape limit. Nothing is allocated, so a preview's smaller array
-    /// limit does not apply.
+    /// A reference read in place allocates nothing, so a preview's smaller array limit does not
+    /// apply.
     pub(super) fn validate_reference_shape(
         rows: usize,
         columns: usize,
@@ -232,8 +218,7 @@ impl EvalMatrix {
         Ok(cells)
     }
 
-    /// Whether one or two copies of the array stay within the byte limit. A
-    /// short array's always do, even with the longest texts.
+    /// The copies of a short array always fit, even with the longest texts.
     pub(super) fn validate_copies(&self, copies: usize) -> Result<(), FormulaError> {
         debug_assert!(copies <= 2, "short arrays aren't measured");
         if self.cells.short_values().is_some() {
@@ -250,7 +235,7 @@ impl EvalMatrix {
         Ok(())
     }
 
-    /// The memory that the array holds, with its texts.
+    /// The texts count too.
     pub(super) fn bytes(&self) -> usize {
         self.cells.held_bytes() + self.cells.text_bytes()
     }
@@ -260,8 +245,7 @@ impl EvalMatrix {
     }
 }
 
-/// Adds the bytes of `value`'s text to `bytes`, the running size of a matrix
-/// being built element by element; `#NUM!` once it passes
+/// `bytes` is the running size of a matrix being built element by element; `#NUM!` once it passes
 /// [`SPILL_MAX_BYTES`].
 #[inline]
 pub(super) fn add_text_bytes(bytes: &mut usize, value: &Value) -> Result<(), FormulaError> {
@@ -282,10 +266,8 @@ pub(super) fn optional_ast(arguments: &[Ast], index: usize) -> Option<&Ast> {
     }
 }
 
-/// The range of an argument written as a range, such as `A1:B10` or
-/// `Sheet2!$A$1:$A$9`. A single-cell reference, a defined name or a LET value
-/// returns `None`: functions that read a lone cell as a scalar value coerce it
-/// differently from a range.
+/// A single-cell reference, a defined name or a LET value returns `None`: functions that read a
+/// lone cell as a scalar value coerce it differently from a range.
 pub(super) fn written_range(ast: &Ast, names: NameScope<'_>) -> Option<CellRange> {
     match ast {
         Ast::Range(..) | Ast::AbsRange(..) => range_from_ast(ast, names),
@@ -320,8 +302,8 @@ pub(super) fn written_range(ast: &Ast, names: NameScope<'_>) -> Option<CellRange
     }
 }
 
-/// Whether `argument` is written as a range: a range, a table column or a
-/// defined name of a range. A lone cell, a LET value or a formula is not.
+/// Whether `ast` is a range, a table column or a defined name of a range. A lone cell, a LET value
+/// or a formula is not.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "every other node is not a written range"
@@ -334,9 +316,8 @@ pub(crate) fn is_range_argument(argument: &Ast, names: NameScope<'_>) -> bool {
     }
 }
 
-/// The range an argument of an aggregate or statistic names: a written
-/// range, a defined name of one, a table column or an intersection. A lone
-/// cell is a value there, not a range.
+/// Returns the cells of a written range, a defined name of one, a table column or an intersection.
+/// A lone cell is a value there, not a range.
 pub(super) fn argument_range(argument: &Ast, names: NameScope<'_>) -> Option<CellRange> {
     match argument {
         Ast::Range(..) | Ast::AbsRange(..) => range_from_ast(argument, names),
@@ -373,8 +354,7 @@ pub(super) fn argument_range(argument: &Ast, names: NameScope<'_>) -> Option<Cel
     }
 }
 
-/// The cells the defined name `used` covers: its range, or its formula's when
-/// that is one reference. Out of line, as [`NameScope::range_family`] is.
+/// This is out of line, as [`NameScope::range_family`] is.
 #[inline(never)]
 fn name_reference_family(used: NameUse, names: NameScope<'_>) -> Option<CellRange> {
     let read = names.read(used);
@@ -384,10 +364,8 @@ fn name_reference_family(used: NameUse, names: NameScope<'_>) -> Option<CellRang
     })
 }
 
-/// The cells a reference argument covers, reading defined names through
-/// `names`; `None` when `ast` is not one reference. A written range, the
-/// argument most callers meet, is read inline; every other node takes
-/// [`node_range`].
+/// `None` when `ast` is not one reference. A written range, the argument most callers meet, is read
+/// inline; every other node takes [`node_range`].
 #[inline]
 #[expect(
     clippy::wildcard_enum_match_arm,
@@ -405,7 +383,6 @@ pub(crate) fn range_from_ast(ast: &Ast, names: NameScope<'_>) -> Option<CellRang
     }
 }
 
-/// [`range_from_ast`] of any node; out of line, so its callers stay small.
 #[inline(never)]
 fn node_range(ast: &Ast, names: NameScope<'_>) -> Option<CellRange> {
     let formula_sheet = names.sheet;
@@ -467,11 +444,8 @@ fn node_range(ast: &Ast, names: NameScope<'_>) -> Option<CellRange> {
     }
 }
 
-/// The range the range operator covers when every operand is a written or
-/// named reference on one sheet, as in `A1:A2:A5`; `None` when an operand
-/// is known only at run time, which evaluation resolves
-/// (`CellStore::range_operator_range`), or the operands lie on different
-/// sheets, which it reports.
+/// Returns `None` when an operand is known only at run time, which evaluation resolves
+/// (`CellStore::range_operator_range`), or the operands lie on different sheets, which it reports.
 fn written_range_operator(operands: &[Ast], names: NameScope<'_>) -> Option<CellRange> {
     let mut covered: Option<CellRange> = None;
     for operand in operands {
@@ -485,10 +459,8 @@ fn written_range_operator(operands: &[Ast], names: NameScope<'_>) -> Option<Cell
     covered
 }
 
-/// The cells every operand of an intersection covers. Every operand must be
-/// a single-area reference: anything else is `#VALUE!` (`#REF!` for a deleted
-/// reference). References that share no cell, or sit on different sheets,
-/// are `#NULL!`.
+/// Every operand must be a single-area reference: anything else is `#VALUE!` (`#REF!` for a deleted
+/// reference). References that share no cell, or sit on different sheets, are `#NULL!`.
 pub(crate) fn intersection_range(
     operands: &[Ast],
     names: NameScope<'_>,
@@ -496,8 +468,7 @@ pub(crate) fn intersection_range(
     let mut common: Option<CellRange> = None;
     let mut empty = false;
 
-    // Every operand is checked before an empty result is reported, so a
-    // non-reference operand stays #VALUE! wherever it sits.
+    // A non-reference operand stays #VALUE! wherever it sits.
     for operand in operands {
         let Some(range) = range_from_ast(operand, names) else {
             return Err(match operand {
@@ -561,8 +532,7 @@ pub(crate) fn intersection_range(
 }
 
 impl CellStore {
-    /// The values that an expression such as `INDIRECT(A1)` gives in the cell, row
-    /// by row. The error can be that something isn't loaded.
+    /// Returns the values row by row. The error can be that something isn't loaded.
     pub(crate) fn values_named_by(
         &self,
         ast: &Ast,
@@ -608,8 +578,7 @@ impl CellStore {
         self.eval_range_matrix(range, pass, depth)
     }
 
-    /// The array that a range gives, with empty rows and columns where its sheet
-    /// stores no cell; see [`Self::array_size`].
+    /// Rows and columns where the sheet stores no cell are empty; see [`Self::array_size`].
     pub(super) fn eval_range_matrix(
         &self,
         range: CellRange,
@@ -637,7 +606,6 @@ impl CellStore {
         }
     }
 
-    /// The part of a range that its sheet stores.
     pub(super) fn stored_range_matrix(
         &self,
         range: CellRange,

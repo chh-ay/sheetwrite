@@ -145,7 +145,8 @@ impl ObjectChanges {
     }
 
     /// Both together. An object that is in both stays as it is here.
-    pub(crate) fn joined_with(self, others: Self) -> Self {
+    #[must_use]
+    pub fn joined_with(self, others: Self) -> Self {
         if self.is_empty() {
             return others;
         }

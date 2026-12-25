@@ -1,7 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs";
 
-import { captureExcel } from "./conformance/adapters/excel.js";
-import { captureGoogle } from "./conformance/adapters/google.js";
 import { recordCapture } from "./conformance/capture.js";
 import { CLOSE_ULPS } from "./conformance/compare.js";
 import { loadCorpus } from "./conformance/corpus.js";
@@ -19,16 +17,6 @@ import { runOffline } from "./conformance/offline.js";
 import { captureLibreOfficeWorkbookRoundtrips } from "./conformance/roundtrip.js";
 import type { OfflineConformanceResult } from "./conformance/types.js";
 
-export { validateExcelCapture } from "./conformance/adapters/excel.js";
-export type {
-  GoogleCaptureDependencies,
-  GoogleWorkbookManifest,
-} from "./conformance/adapters/google.js";
-export {
-  captureGoogleWithDependencies,
-  MAX_GOOGLE_ARRAY_ENVELOPE_CELLS,
-  MAX_GOOGLE_CASES_PER_WORKBOOK,
-} from "./conformance/adapters/google.js";
 export { runSheetwriteCase } from "./conformance/adapters/sheetwrite.js";
 export { checkSha256, recordCapture, verifyCaptureArtifacts } from "./conformance/capture.js";
 export { compareResults, compareReviewedObservation } from "./conformance/compare.js";
@@ -240,14 +228,6 @@ async function main(): Promise<void> {
     const result = await runOffline(corpus);
     console.log(excelAgreementSummary(result));
     console.log(compatibilityCheckSummary(result, process.argv.includes("--allow-unclaimed")));
-    return;
-  }
-  if (command === "capture-excel") {
-    console.log(await captureExcel(corpus));
-    return;
-  }
-  if (command === "capture-google") {
-    console.log(await captureGoogle(corpus));
     return;
   }
   throw new Error(`Unknown compatibility command: ${command}`);

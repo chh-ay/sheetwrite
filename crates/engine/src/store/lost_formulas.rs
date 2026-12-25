@@ -1,8 +1,5 @@
-//! The formulas that an edit changed for good.
-//!
-//! Undo of a structural edit is the edit back, then these. Formulas follow both
-//! edits by the same rules, so only the few that don't end where they started
-//! are kept.
+//! Undo of a structural edit is the edit back, then the formulas kept here. Formulas follow both
+//! edits by the same rules, so only the few that don't end where they started are kept.
 
 use super::names::NameScope;
 use super::CellStore;
@@ -10,23 +7,21 @@ use crate::calc::{Ast, LostReferences, StructuralEdit, WrittenNames};
 use crate::sheet_handle::SheetHandle;
 use crate::types::{AbsCellKey, CellKey, FormulaEntry};
 
-/// Whether the formula cell at `[sheet, row, column]` stays out of a losses walk.
 type CellFilter<'a> = dyn Fn(SheetHandle, u32, u32) -> bool + 'a;
 
 /// A change of a formula's tree on its sheet, then the change back. The way back
 /// can change a tree that the change itself left alone.
 type RoundTrip<'a> = dyn Fn(&mut Ast, SheetHandle) + 'a;
 
-/// A cell outside the edited cells whose source the edit changed. `at` is its
-/// place before the edit, which it has again after the edit back.
+/// The cell is outside the edited ones. `at` is its place before the edit, which it has again after
+/// the edit back.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct CellBefore {
     pub(crate) at: AbsCellKey,
     pub(crate) source: String,
 }
 
-/// The formulas outside the edited cells that undoing an edit has to write
-/// again, because the edit back does not restore them.
+/// What undoing an edit has to write again, because the edit back does not restore it.
 #[derive(Debug)]
 pub struct LostFormulas {
     cells: Vec<CellBefore>,
@@ -53,8 +48,6 @@ impl LostFormulas {
     }
 }
 
-/// Follows an edit in the formulas of a sheet and collects the ones it
-/// changes for good.
 pub(crate) struct LostSources<'a> {
     cells: &'a mut Vec<CellBefore>,
     written: WrittenNames<'a>,
@@ -65,8 +58,7 @@ impl<'a> LostSources<'a> {
         Self { cells, written }
     }
 
-    /// Follows `edit` in the formula `entry` of `names.sheet`, which was at
-    /// `cell` before the edit.
+    /// `cell` is its place before the edit.
     pub(crate) fn follow(
         &mut self,
         entry: &mut FormulaEntry,
@@ -103,8 +95,7 @@ impl<'a> LostSources<'a> {
     }
 }
 
-/// What undoing a move has to write again, because the move back does not
-/// restore it.
+/// What undoing a move has to write again, because the move back does not restore it.
 #[derive(Debug, Default)]
 pub struct MoveLosses {
     cells: Vec<u32>,
@@ -124,9 +115,8 @@ impl MoveLosses {
 }
 
 impl CellStore {
-    /// The formulas and names, except the formulas of the cells that `skip`
-    /// names, that `there_and_back` does not leave as they were. A name's formula
-    /// has no sheet of its own.
+    /// Collects the formulas and names that `there_and_back` does not leave as they were, without
+    /// the cells that `skip` names. A name's formula has no sheet of its own.
     pub(crate) fn losses_there_and_back(
         &self,
         skip: &CellFilter<'_>,

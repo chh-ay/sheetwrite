@@ -1,15 +1,8 @@
-//! IF, IFERROR, IFNA, IFS, SWITCH and CHOOSE when an argument is an array.
-//!
-//! `eval_func_family` runs the scalar forms of these functions and evaluates only
-//! the argument a call takes. This module serves a call that the shape
-//! checks mark as an array ([`ast_produces_array`]). When every selecting
-//! argument (the IF and IFS conditions, the value IFERROR and IFNA test, the
-//! SWITCH expression and its cases, the CHOOSE index) is one value, the call
-//! still evaluates only the argument it takes, which can be an array or a
-//! range. When a selecting argument is an array, the call is lifted as in
-//! Excel: every argument broadcasts to the largest row and column count, an
-//! argument with more than one but fewer rows or columns than that gives
-//! #N/A outside itself, and the scalar rule picks each element.
+//! IF, IFERROR, IFNA, IFS, SWITCH and CHOOSE when an argument is an array. When every selecting
+//! argument (a condition, the tested value, SWITCH's expression and cases, CHOOSE's index) is one
+//! value, only the argument the call takes is evaluated. Otherwise the call is lifted as in Excel:
+//! every argument broadcasts to the largest row and column count, one with more than one but fewer
+//! rows or columns gives #N/A outside itself, and the scalar rule picks each element.
 
 use std::cmp::Ordering;
 
@@ -28,7 +21,6 @@ use super::shape::{Extent, SizeBound};
 use super::value::{bool_from_value, compare_values};
 use super::{EvalAt, EvalPass};
 
-/// A function that returns one of its arguments.
 #[derive(Clone, Copy)]
 enum Branching {
     If,
@@ -39,10 +31,7 @@ enum Branching {
     Choose,
 }
 
-/// What a call returns for one element: the argument at an index, or a
-/// value its rule computed (an error, FALSE for IF without
-/// `value_if_false`, 0 for IFERROR without `value_if_error`, or the value
-/// IFERROR and IFNA tested).
+/// What a call returns for one element: the argument at an index, or a value its rule computed.
 enum Pick {
     Argument(usize),
     Value(Value),
@@ -54,7 +43,6 @@ pub(super) fn branches_are_lifted(func: Func, arguments: &[Ast], shapes: Shapes<
     Branching::of(func).is_some_and(|kind| kind.lifts(arguments, shapes))
 }
 
-/// The arguments that an unlifted call of `func` can return as they are.
 pub(super) fn returnable_arguments(func: Func, arguments: &[Ast]) -> impl Iterator<Item = &Ast> {
     let kind = Branching::of(func);
     arguments
@@ -83,14 +71,12 @@ impl Branching {
         }
     }
 
-    /// The kind of a call that returns one of its arguments as it is. IFERROR
-    /// and IFNA test the value first, and return that.
+    /// IFERROR and IFNA test the value first, and return that.
     fn of_selecting(func: Func, count: usize) -> Option<Self> {
         Self::of(func)
             .filter(|kind| !matches!(kind, Self::IfError | Self::IfNa) && kind.takes(count))
     }
 
-    /// Whether a call takes `count` arguments, as the scalar forms check.
     const fn takes(self, count: usize) -> bool {
         match self {
             Self::If => matches!(count, 2 | 3),
@@ -102,7 +88,6 @@ impl Branching {
         }
     }
 
-    /// Whether a selecting argument is an array, so the call is lifted.
     fn lifts(self, arguments: &[Ast], shapes: Shapes<'_>) -> bool {
         let is_array = |argument: &Ast| ast_produces_array(argument, shapes);
         match self {
@@ -119,9 +104,7 @@ impl Branching {
         }
     }
 
-    /// Whether an unlifted call of `count` arguments can return argument
-    /// `index` as it is: a branch, a value, a result, a choice, or the value
-    /// IFERROR and IFNA test.
+    /// Whether an unlifted call of `count` arguments can return argument `index` as it is.
     fn returns_argument(self, index: usize, count: usize) -> bool {
         match self {
             Self::If | Self::Choose => index > 0,
@@ -134,8 +117,7 @@ impl Branching {
         }
     }
 
-    /// The scalar rule of the function. `element` gives the value of an
-    /// argument; the rule asks only for the arguments it needs, in order.
+    /// The scalar rule. It asks `element` only for the arguments it needs, in order.
     fn pick(self, arguments: &[Ast], mut element: impl FnMut(usize) -> Value) -> Pick {
         match self {
             Self::If => match bool_from_value(&element(0)) {
@@ -180,7 +162,6 @@ const fn switch_pairs_end(count: usize) -> usize {
     }
 }
 
-/// IFS: the value after the first TRUE condition, #N/A when none is TRUE.
 fn pick_ifs(count: usize, mut element: impl FnMut(usize) -> Value) -> Pick {
     for condition in (0..count).step_by(2) {
         match bool_from_value(&element(condition)) {
@@ -192,8 +173,7 @@ fn pick_ifs(count: usize, mut element: impl FnMut(usize) -> Value) -> Pick {
     Pick::Value(Value::Error(FormulaError::Na))
 }
 
-/// SWITCH: the result after the first case equal to the expression, else
-/// the default, else #N/A.
+/// Returns the result after the first case equal to the expression, else the default, else #N/A.
 fn pick_switch(count: usize, mut element: impl FnMut(usize) -> Value) -> Pick {
     let expression = element(0);
     if let Value::Error(error) = expression {
@@ -223,11 +203,9 @@ struct LiftedCall<'a> {
 }
 
 impl CellStore {
-    /// An IF, IFERROR, IFNA, IFS, SWITCH or CHOOSE `call` as an array, or
-    /// `None` when it is a scalar expression. CHOOSE always answers, so
-    /// `ROWS(CHOOSE(1,5))` is 1. Out of line, like every `*_family` handler,
-    /// so neither the shape check nor the array path adds to the evaluator
-    /// the array dispatch is inlined into.
+    /// Evaluates `call` as an array, and returns `None` when it is a scalar expression. CHOOSE
+    /// always answers, so `ROWS(CHOOSE(1,5))` is 1. Out of line, so neither the shape check nor the
+    /// array path adds to the evaluator the array dispatch is inlined into.
     #[inline(never)]
     pub(super) fn eval_branches_family(
         &self,
@@ -275,12 +253,10 @@ impl CellStore {
         chosen
     }
 
-    /// The argument a call of `func` returns as it is, a reference too, as
-    /// in `A1:IF(B1,A3,A4)`: the branch, choice or result the scalar rule
-    /// takes. `None` when the call returns none of its arguments whole: a
-    /// lifted call, IFERROR and IFNA, whose result is never a reference, and
-    /// every other function. The value the call gives instead of an
-    /// argument, such as IF's FALSE, is `Err`.
+    /// The argument a call of `func` returns as it is, a reference too, as in `A1:IF(B1,A3,A4)`.
+    /// Returns `None` when the call returns none of its arguments whole: a lifted call, IFERROR and
+    /// IFNA, and every other function. The value the call gives instead of an argument, such as
+    /// IF's FALSE, is `Err`.
     pub(super) fn returned_argument<'a>(
         &self,
         func: Func,
@@ -314,9 +290,6 @@ impl CellStore {
         }
     }
 
-    /// A branching `call` as an array: the argument it takes, or the lifted
-    /// call when a selecting argument is an array. Any other node is
-    /// #VALUE!.
     #[inline(never)]
     fn eval_branches(
         &self,
@@ -376,10 +349,8 @@ impl CellStore {
             .or_smaller()
     }
 
-    /// One argument of a branching call: an empty argument stays empty, and
-    /// any other is its array or its value. An array that fails
-    /// is that error as a value, which IFERROR and IFNA test and the other
-    /// functions return where they take it.
+    /// An empty argument stays empty. An array that fails is that error as a value, which IFERROR
+    /// and IFNA test.
     fn branch_operand(
         &self,
         argument: &Ast,
@@ -397,8 +368,7 @@ impl CellStore {
         }
     }
 
-    /// The lifted call: every argument evaluated and broadcast to one shape,
-    /// each element picked by the function's scalar rule.
+    /// Every argument is evaluated and broadcast to one shape.
     fn eval_lifted_branches(
         &self,
         call: LiftedCall<'_>,
@@ -460,9 +430,7 @@ pub(super) fn check_stack(pass: &EvalPass<'_>) -> Result<(), FormulaError> {
 /// asking at every level cost the lambda-call and named-lambda rows 3%.
 const STACK_CHECK_MASK: usize = 0b11;
 
-/// Whether a LAMBDA call is in progress with too little stack left to go
-/// deeper, for the evaluator at level `depth`, which asks only at every
-/// fourth level.
+/// Measures the stack only at every fourth level.
 #[inline(always)]
 pub(super) fn stack_low_at(pass: &EvalPass<'_>, depth: usize) -> bool {
     depth & STACK_CHECK_MASK == 0 && super::analysis::call_stack_low(pass)

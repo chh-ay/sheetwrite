@@ -8,7 +8,6 @@ use crate::cells::payload_num;
 
 use super::number_format::significant_bounds;
 
-/// The lowest and the highest number that equal one number.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct NumberBand {
     pub(super) low: f64,
@@ -19,7 +18,6 @@ pub(super) struct NumberBand {
 #[derive(Clone, Copy)]
 pub(super) enum BandPart {
     Within,
-    /// The band and everything above it.
     FromLow,
     Above,
 }

@@ -1,13 +1,6 @@
-//! Excel's securities functions: coupon dates, accrued interest, bond
-//! prices, yields and durations, discounted securities and Treasury bills.
-//!
-//! Each function follows its Microsoft Support page for arguments and
-//! errors. Dates are truncated serials, `frequency` is 1, 2 or 4, and
-//! `basis` selects one of Excel's day-count bases.
-//!
-//! The first argument with an error gives the result. Some functions read
-//! their last argument before the others, as Excel does (verified in Excel
-//! 16.0.20625).
+//! Each function follows its Microsoft Support page. The first argument with an error gives the
+//! result, but some functions read their last argument before the others, as Excel does (verified
+//! in Excel 16.0.20625).
 
 mod coupons;
 mod odd;
@@ -49,8 +42,8 @@ family_functions! {
     YIELDMAT,
 }
 
-/// The arguments of `function` that take one value: every argument, as in the
-/// rest of the Analysis ToolPak. Only the method of ACCRINT is TRUE or FALSE.
+/// Every argument takes one value, as in the rest of the Analysis ToolPak. Only the method of
+/// ACCRINT is TRUE or FALSE.
 pub(super) const fn value_args(function: Function) -> ValueArgs {
     let arguments = ValueArgs::ALL.of_tool_pak();
     if matches!(function, Function::ACCRINT) {
@@ -60,24 +53,19 @@ pub(super) const fn value_args(function: Function) -> ValueArgs {
     }
 }
 
-/// The place of `calc_method` in ACCRINT.
 const ACCRINT_METHOD_ARGUMENT: usize = 7;
-/// Prices and yields are per 100 of face value.
 const FACE_VALUE: f64 = 100.0;
-/// The par value that ACCRINT and ACCRINTM use when the argument is empty.
+/// ACCRINT and ACCRINTM use this when the argument is empty.
 const DEFAULT_PAR: f64 = 1_000.0;
-/// Treasury bill rates use a 360-day year.
 const BILL_YEAR_DAYS: f64 = 360.0;
-/// A Treasury bill of more than half a year has a semiannual coupon
-/// equivalent, which TBILLEQ solves as a quadratic.
+/// TBILLEQ solves a bill of more than half a year as a quadratic: it has a semiannual coupon
+/// equivalent.
 const BILL_HALF_YEAR_DAYS: f64 = 182.0;
 const DAYS_PER_YEAR: f64 = 365.0;
 const DAYS_PER_LEAP_YEAR: f64 = 366.0;
-/// The same iteration limit as XIRR and RATE.
 const SOLVER_MAX_ITERATIONS: usize = 100;
 const SOLVER_TOLERANCE: f64 = 1e-10;
 const BISECTION_MAX_ITERATIONS: usize = 200;
-/// Bracket search: start width, growth factor and tries.
 const BRACKET_SHIFT: f64 = 0.01;
 const BRACKET_GROWTH: f64 = 1.6;
 const BRACKET_MAX_TRIES: usize = 60;
@@ -131,8 +119,7 @@ fn date_arg(values: &FuncAccumulator, index: usize) -> Result<Date, FormulaError
     Date::from_serial(number_arg(values, index, None)?)
 }
 
-/// Reads a truncated `frequency`: 1 (annual), 2 (semiannual) or 4
-/// (quarterly). Any other value is `#NUM!`.
+/// The frequency is truncated. Any value but 1, 2 or 4 is `#NUM!`.
 #[inline(never)]
 fn frequency_arg(values: &FuncAccumulator, index: usize) -> FormulaResult<f64> {
     let frequency = number_arg(values, index, None)?.trunc();
@@ -147,7 +134,6 @@ fn basis_arg(values: &FuncAccumulator, index: usize) -> Result<Basis, FormulaErr
     Basis::from_number(number_arg(values, index, Some(0.0))?)
 }
 
-/// COUPDAYBS, COUPDAYS, COUPDAYSNC, COUPNCD, COUPNUM and COUPPCD.
 #[inline(never)]
 fn coupon(function: Function, values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 3, 4)?;
@@ -177,8 +163,6 @@ fn coupon(function: Function, values: &FuncAccumulator) -> FormulaResult<f64> {
     })
 }
 
-/// ACCRINT(issue, `first_interest`, settlement, rate, par, frequency,
-/// [basis], [`calc_method`]).
 #[inline(never)]
 fn accrued_interest(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 6, 8)?;
@@ -213,20 +197,16 @@ fn accrued_interest(values: &FuncAccumulator) -> FormulaResult<f64> {
     Ok(par * rate / frequency * accrual.periods()?)
 }
 
-/// The interest periods of ACCRINT, which `first_interest` sets in both
-/// directions.
 struct Accrual {
     issue: Date,
     first_interest: Date,
     settlement: Date,
     frequency: f64,
     basis: Basis,
-    /// `calc_method`. FALSE leaves out the whole periods before the first
-    /// interest date.
+    /// FALSE leaves out the whole periods before the first interest date.
     is_from_issue: bool,
 }
 
-/// An interest period, from one coupon date to the next.
 #[derive(Clone, Copy)]
 struct Period {
     start: Date,
@@ -266,8 +246,7 @@ impl Accrual {
         )
     }
 
-    /// The coupon date after `date`. Counting from the issue date needs each
-    /// one, so there a date after the year 9999 is `#NUM!`.
+    /// Counting from the issue date needs each one, so there a date after the year 9999 is `#NUM!`.
     fn next_date(&self, date: Date) -> FormulaResult<Date> {
         let next = self.step(date, 1);
 
@@ -276,9 +255,8 @@ impl Accrual {
         Ok(next)
     }
 
-    /// Adds the periods from the issue date to `end` to `held`: a share of
-    /// the one that holds the issue date, and the whole ones after it. `#NUM!`
-    /// when one of them starts before serial 0 (verified in Excel 16.0.20625).
+    /// Adds a share of the period that holds the issue date, and the whole ones after it. Gives
+    /// `#NUM!` when one of them starts before serial 0 (verified in Excel 16.0.20625).
     fn add_periods_before(&self, end: Date, held: f64) -> FormulaResult<f64> {
         let mut period = Period { start: end, end };
         let mut periods = held;
@@ -303,8 +281,7 @@ impl Accrual {
         Ok(periods)
     }
 
-    /// The length of a period before the first interest date, as Excel counts
-    /// it for each basis.
+    /// Counts the days as Excel does for each basis.
     fn early_period_days(&self, period: Period) -> f64 {
         if self.basis == Basis::EuropeanThirty {
             self.basis.days(period.start, period.end)
@@ -314,7 +291,6 @@ impl Accrual {
         }
     }
 
-    /// The share of the first interest period, up to the settlement date.
     /// `period_days` is the length of the period before `first_interest`.
     fn share_of(&self, period: Period, period_days: f64) -> f64 {
         let start = period.start.max(self.issue);
@@ -343,8 +319,7 @@ impl Accrual {
         days / period_days
     }
 
-    /// The periods from `date` to the settlement date. From the issue date,
-    /// Excel counts whole periods and the days of the last one; otherwise it
+    /// From the issue date, Excel counts whole periods and the days of the last one; otherwise it
     /// divides all days at once.
     fn periods_after(&self, date: Date, period_days: f64) -> FormulaResult<f64> {
         if self.settlement <= date {
@@ -368,7 +343,6 @@ impl Accrual {
     }
 }
 
-/// ACCRINTM(issue, settlement, rate, par, [basis]).
 #[inline(never)]
 fn accrued_at_maturity(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 4, 5)?;
@@ -387,18 +361,13 @@ fn accrued_at_maturity(values: &FuncAccumulator) -> FormulaResult<f64> {
     Ok(par * rate * days / year_days)
 }
 
-/// A coupon bond between settlement and maturity.
 struct Bond {
     rate: f64,
     redemption: f64,
     frequency: f64,
-    /// Coupons payable from settlement to maturity.
     coupons: f64,
-    /// Days from the previous coupon date to settlement.
     accrued_days: f64,
-    /// Days in the coupon period that holds the settlement date.
     period_days: f64,
-    /// Days from settlement to the next coupon date.
     days_to_coupon: f64,
     /// The length of the last coupon period in YIELD: its real days when the
     /// basis counts real days against a year of 360 or 365.
@@ -445,20 +414,17 @@ impl Bond {
         FACE_VALUE * self.rate / self.frequency
     }
 
-    /// The share of the current period left after settlement.
     fn remaining_share(&self) -> f64 {
         (self.period_days - self.accrued_days) / self.period_days
     }
 
-    /// The usual estimate of the yield: a year's coupon and its share of the
-    /// gain, against the average of the price and the face value. YIELD's
-    /// search starts here, also when the redemption isn't the face value.
+    /// YIELD's search starts here, also when the redemption isn't the face value.
     fn estimated_yield(&self, price: f64) -> f64 {
         let years = (self.coupons - 1.0 + self.remaining_share()) / self.frequency;
         (FACE_VALUE * self.rate + (FACE_VALUE - price) / years) / f64::midpoint(FACE_VALUE, price)
     }
 
-    /// The clean price per 100 for an annual yield, as PRICE defines it.
+    /// The price is per 100 of face value.
     #[inline(never)]
     fn price(&self, annual_yield: f64) -> f64 {
         let coupon = self.coupon();
@@ -482,7 +448,6 @@ impl Bond {
     }
 }
 
-/// PRICE(settlement, maturity, rate, yld, redemption, frequency, [basis]).
 #[inline(never)]
 fn price(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 6, 7)?;
@@ -494,9 +459,8 @@ fn price(values: &FuncAccumulator) -> FormulaResult<f64> {
     Ok(bond.price(annual_yield))
 }
 
-/// YIELD(settlement, maturity, rate, pr, redemption, frequency, [basis]).
-/// With one coupon left the yield has a closed form; otherwise Newton's
-/// method solves PRICE for the yield, from the same guess as Excel's.
+/// With one coupon left the yield has a closed form; otherwise Newton's method solves PRICE for it,
+/// from the same guess as Excel's.
 #[inline(never)]
 fn bond_yield(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 6, 7)?;
@@ -522,8 +486,6 @@ fn bond_yield(values: &FuncAccumulator) -> FormulaResult<f64> {
         .ok_or(FormulaError::Num)
 }
 
-/// DURATION and MDURATION(settlement, maturity, coupon, yld, frequency,
-/// [basis]): the Macaulay duration, and the modified duration.
 #[inline(never)]
 fn duration(values: &FuncAccumulator, is_modified: bool) -> FormulaResult<f64> {
     require_arity(values, 5, 6)?;
@@ -565,8 +527,6 @@ fn duration(values: &FuncAccumulator, is_modified: bool) -> FormulaResult<f64> {
     })
 }
 
-/// DISC, INTRATE, PRICEDISC, RECEIVED and YIELDDISC(settlement, maturity,
-/// first, second, [basis]): securities that pay no coupon.
 #[inline(never)]
 fn discounted(function: Function, values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 4, 5)?;
@@ -596,8 +556,6 @@ fn discounted(function: Function, values: &FuncAccumulator) -> FormulaResult<f64
     }
 }
 
-/// PRICEMAT and YIELDMAT(settlement, maturity, issue, rate, yld or pr,
-/// [basis]): securities that pay all interest at maturity.
 #[inline(never)]
 fn interest_at_maturity(values: &FuncAccumulator, is_price: bool) -> FormulaResult<f64> {
     require_arity(values, 5, 6)?;
@@ -636,8 +594,7 @@ fn interest_at_maturity(values: &FuncAccumulator, is_price: bool) -> FormulaResu
     Ok(gain / (price + accrued) / settlement_to_maturity)
 }
 
-/// TBILLEQ, TBILLPRICE and TBILLYIELD(settlement, maturity, discount or
-/// pr). Maturity must be at most one year after settlement.
+/// Maturity must be at most one year after settlement.
 #[inline(never)]
 fn treasury_bill(function: Function, values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 3, 3)?;
@@ -665,7 +622,6 @@ fn treasury_bill(function: Function, values: &FuncAccumulator) -> FormulaResult<
     }
 }
 
-/// TBILLEQ: the bond-equivalent yield of a Treasury bill.
 fn bond_equivalent(discount: f64, days: f64) -> FormulaResult<f64> {
     if days <= BILL_HALF_YEAR_DAYS {
         return Ok(DAYS_PER_YEAR * discount / (BILL_YEAR_DAYS - discount * days));
@@ -687,9 +643,8 @@ fn bond_equivalent(discount: f64, days: f64) -> FormulaResult<f64> {
     Ok(2.0 * (discriminant.sqrt() - share) / linear)
 }
 
-/// What one unit grows to over `periods`. NaN when that is too large for a
-/// number: Excel gives `#NUM!` then, where dividing by infinity would drop the
-/// payment.
+/// Gives NaN when that is too large for a number: Excel shows `#NUM!` then, where dividing by
+/// infinity would drop the payment.
 fn growth(base: f64, periods: f64) -> f64 {
     let value = base.powf(periods);
 
@@ -710,10 +665,8 @@ fn sign(number: f64) -> i8 {
     }
 }
 
-/// Finds a rate where `function` is zero. Newton's method runs first; a
-/// root with another sign than the guess is not taken, and a bracket
-/// search with bisection runs instead, so the root nearest a positive
-/// guess wins.
+/// A root with another sign than the guess is not taken; a bracket search with bisection runs
+/// instead, so the root nearest a positive guess wins.
 fn solve(function: &dyn Fn(f64) -> f64, guess: f64) -> FormulaResult<f64> {
     match newton(function, guess) {
         Some(root) if sign(root) == sign(guess) => Ok(root),
