@@ -2,7 +2,7 @@
 //! merges, typed values under and beside spills, circular formulas and random numbers.
 
 use sheetwrite_document::{
-    Change, DocumentObject, ObjectChange, ObjectChanges, ObjectScope, SheetId,
+    Change, DocumentObject, MadeBy, ObjectChange, ObjectChanges, ObjectScope, SheetId,
 };
 
 use sheetwrite_document::from_json;
@@ -106,7 +106,7 @@ fn everything_together_is_taken_back_whole_and_goes_on_the_same() {
         assert_eq!(is_made[0], is_made[1]);
         let before = whole_store(&tried);
 
-        let mut steps = tried.changes_in_steps();
+        let mut steps = tried.changes_in_steps(MadeBy::Peer);
         for _ in 0..=random.below(5) {
             let list: Vec<_> = (0..=random.below(2))
                 .map(|_| random_step(&mut random, steps.store()))
@@ -138,7 +138,7 @@ fn a_pivot_answers_the_same_after_a_check() {
         cells((row, column), content)
     };
 
-    let mut steps = store.changes_in_steps();
+    let mut steps = store.changes_in_steps(MadeBy::Peer);
     steps.make(&[number(2, 2)]).unwrap();
     let _calculated = steps.calculated_store();
     steps.take_back();

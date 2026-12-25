@@ -2,6 +2,7 @@
 //! that would break it up, so do we. Where a peer's document has the edit already,
 //! the table goes on with the rows that stay together.
 
+use super::MadeBy;
 use sheetwrite_base::{Area, Axis, LineMove, LineShift, Lines, PartShift, Shift};
 
 use super::{EffectOnSheet, MoveRefusal, MovedCells};
@@ -84,7 +85,10 @@ impl MovedCells<'_> {
                 .map(|area| on_own_sheet(TableCells { area, ..table })),
             Some(EffectOnSheet::Shift(Shift::Lines(shift))) => {
                 let after = self.after_lines(shift, table);
-                let gives_way = self.tables_give_way && shift.axis() == Axis::Row;
+                let gives_way = match self.made_by {
+                    MadeBy::ThisPerson | MadeBy::Undo => false,
+                    MadeBy::Peer => shift.axis() == Axis::Row,
+                };
                 if after.is_err() && gives_way {
                     Some(after_torn_rows(shift, table))
                 } else {
@@ -154,8 +158,11 @@ impl MovedCells<'_> {
                 if stays_among_data(moved, table) {
                     return Ok(None);
                 }
-
-                if !self.brings_back && moves_out_of(moved, table) {
+                let is_allowed = match self.made_by {
+                    MadeBy::ThisPerson | MadeBy::Peer => false,
+                    MadeBy::Undo => is_between_others(moved, table),
+                };
+                if moves_out_of(moved, table) && !is_allowed {
                     return Err(MoveRefusal::TearsTable);
                 }
 
@@ -258,6 +265,14 @@ const fn moves_out_of(moved: LineMove, table: TableCells) -> bool {
     let (from, rows) = (moved.from(), table.rows());
 
     from.meets(rows) && !from.covers(rows)
+}
+
+/// Rows that were moved into the table are still between two others of it. Without its
+/// first or last row, it would lose its header or reach to where that row goes.
+const fn is_between_others(moved: LineMove, table: TableCells) -> bool {
+    let (from, rows) = (moved.from(), table.rows());
+
+    rows.first() < from.first() && from.last() < rows.last()
 }
 
 fn column_edit(shift: LineShift, columns: Lines) -> Result<ColumnEdit, MoveRefusal> {

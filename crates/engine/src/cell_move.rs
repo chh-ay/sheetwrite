@@ -23,6 +23,7 @@ use crate::types::{cell_key, FormulaEntry, KIND_FORMULA};
 use sheetwrite_base::{
     Area, Axis, Carried, CellPos, Cut, CutAway, LineShift, Lines, PartShift, Shift,
 };
+use sheetwrite_document::{MadeBy, ObjectChanges};
 
 /// One corner of a block: its sheet and its top-left cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -342,28 +343,38 @@ impl CellStore {
         ) else {
             return BLOCK_INVALID;
         };
+        self.make_cell_move(&edit, &ObjectChanges::default(), MadeBy::ThisPerson)
+    }
+
+    /// `objects` change together with a cut, see [`ObjectMove::Cut`].
+    pub(crate) fn make_cell_move(
+        &mut self,
+        edit: &CellMove,
+        objects: &ObjectChanges,
+        made_by: MadeBy,
+    ) -> u32 {
         if edit.from == edit.to {
             return BLOCK_OK;
         }
 
         let revision = self.edit.next_cell_revision();
-        if !self.can_dirty(&edit, revision) {
+        if !self.can_dirty(edit, revision) {
             return BLOCK_RESOURCE_LIMIT;
         }
 
         let sheets = [edit.from.sheet, edit.to.sheet];
         let cells = match edit.follows {
-            Shift::Cut(cut) => ObjectMove::Cut(cut),
-            Shift::Part(part) => match self.last_cell(sheet) {
+            Shift::Cut(cut) => ObjectMove::Cut(cut, objects),
+            Shift::Part(part) => match self.last_cell(edit.from.sheet.raw()) {
                 Some(last_cell) => ObjectMove::ShiftPart(part, last_cell),
                 None => return BLOCK_INVALID,
             },
             shift @ Shift::Lines(_) => ObjectMove::Shift(shift),
         };
-        status_of_move(self.objects_follow(sheets, cells, |store, _| {
-            store.move_cell_references(&edit);
+        status_of_move(self.move_with_objects(sheets, cells, made_by, |store, _| {
+            store.move_cell_references(edit);
             let written =
-                store.move_block_cells(&edit, revision) && store.clear_shift_gap(&edit, revision);
+                store.move_block_cells(edit, revision) && store.clear_shift_gap(edit, revision);
             store.graph.invalidate();
 
             written.then_some(())
@@ -410,7 +421,7 @@ impl CellStore {
     /// The move of a block, when both blocks lie on live sheets; a shift
     /// also needs one sheet, one axis, and every cell between the blocks.
     #[inline(never)]
-    fn cell_move(
+    pub(crate) fn cell_move(
         &self,
         [sheet, to_sheet]: [SheetHandle; 2],
         [row, column, rows, columns, to_row, to_col]: [usize; 6],

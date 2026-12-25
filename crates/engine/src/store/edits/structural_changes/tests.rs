@@ -1,5 +1,7 @@
 use sheetwrite_base::{Area, Axis, Cut, LineMove, LineShift, Lines, Shift};
-use sheetwrite_document::{Change, ChangeRefusal, RowOrder, RowSort, SheetArea, SheetId, Undo};
+use sheetwrite_document::{
+    Change, ChangeRefusal, MadeBy, RowOrder, RowSort, SheetArea, SheetId, Undo,
+};
 
 use crate::sheet_handle::SheetHandle;
 use crate::store::edits::made_changes::tests::{
@@ -174,19 +176,19 @@ fn shift_directly(store: &mut CellStore, shift: LineShift) {
         LineShift::Insert(lines) => {
             let (first, count) = place(lines);
             store
-                .insert_lines(sheet, lines.axis(), first, count)
+                .insert_lines(sheet, lines.axis(), first, count, MadeBy::ThisPerson)
                 .unwrap();
         }
         LineShift::Remove(lines) => {
             let (first, count) = place(lines);
             store
-                .remove_lines(sheet, lines.axis(), first, count)
+                .remove_lines(sheet, lines.axis(), first, count, MadeBy::ThisPerson)
                 .unwrap();
         }
         LineShift::Move(moved) => {
             let (first, count) = place(moved.from());
             let (to, _) = place(moved.landing());
-            let made_by = sheetwrite_document::MadeBy::Peer;
+            let made_by = MadeBy::Peer;
             match moved.from().axis() {
                 Axis::Row => store.move_rows(0, first, count, to, made_by),
                 Axis::Column => store.move_cols(0, first, count, to, made_by),
@@ -236,7 +238,7 @@ fn an_edit_of_cells_and_moves_is_undone_as_one_and_taken_back_whole() {
         let mut store = two_sheets();
         let (before, random_number) = (repeatable(&store), everything(&store));
 
-        let mut steps = store.changes_in_steps();
+        let mut steps = store.changes_in_steps(MadeBy::Peer);
         let mut is_refused = false;
         for _ in 0..3 {
             let shift = random_line_shift(&mut random, steps.store(), 0);
@@ -379,7 +381,7 @@ fn take_sorts_and_cuts_back(mut store: CellStore, seed: u64) {
     let mut random = Random(seed);
     let before = whole_store(&store);
 
-    let mut steps = store.changes_in_steps();
+    let mut steps = store.changes_in_steps(MadeBy::Peer);
     for _ in 0..3 {
         let change = random_sort_or_cut(&mut random, steps.store());
         let _is_refused = steps.make(&[change]).is_err();
@@ -405,7 +407,7 @@ fn take_moves_back(name: &str, start: fn() -> CellStore, seed: u64) {
     let (mut tried, mut untouched) = (start(), start());
     let before = whole_store(&tried);
 
-    let mut steps = tried.changes_in_steps();
+    let mut steps = tried.changes_in_steps(MadeBy::Peer);
     for _ in 0..=random.below(3) {
         let (sheet, sheet_id) = [(0, "s1"), (1, "s2")][random.below(2)];
         let shift = random_line_shift(&mut random, steps.store(), sheet);

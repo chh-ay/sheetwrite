@@ -251,7 +251,7 @@ impl CellStore {
         self.read_changed_tables(&tables_among(&moved.previous))
     }
 
-    /// The tables that whole lines have moved, for [`Self::objects_follow`]: the
+    /// The tables that whole lines have moved, for [`Self::move_with_objects`]: the
     /// references in the formulas name the columns where they are now.
     ///
     /// Adds the formulas to `lost_cells` that lose a table without losing cells, such as

@@ -139,13 +139,8 @@ impl CellStore {
         to: usize,
         made_by_peer: bool,
     ) -> u32 {
-        let made_by = edit_made_by(made_by_peer);
-        if made_by_peer {
-            self.0
-                .made_by_peer(|store| store.move_rows(sheet, from, count, to, made_by))
-        } else {
-            self.0.move_rows(sheet, from, count, to, made_by)
-        }
+        self.0
+            .move_rows(sheet, from, count, to, edit_made_by(made_by_peer))
     }
 
     /// Column counterpart of [`CellStore::move_rows`].
@@ -247,14 +242,9 @@ impl CellStore {
         count: usize,
         made_by_peer: bool,
     ) -> Option<LostFormulas> {
-        let lost = if made_by_peer {
-            self.0
-                .made_by_peer(|store| store.remove_rows(sheet, at, count))
-        } else {
-            self.0.remove_rows(sheet, at, count)
-        };
-
-        lost.map(LostFormulas)
+        self.0
+            .remove_rows_made_by(sheet, at, count, edit_made_by(made_by_peer))
+            .map(LostFormulas)
     }
 
     /// Insert `count` columns at `at`. Returns the formulas that undo has

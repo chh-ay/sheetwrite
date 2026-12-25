@@ -82,6 +82,9 @@ impl<T: FollowsCells> FollowsCells for Box<T> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MadeBy {
     ThisPerson,
+    /// An undo or a redo. What it leads to was there before, so it may do what the
+    /// person's own edit may not.
+    Undo,
     Peer,
 }
 
@@ -93,11 +96,6 @@ pub struct MovedCells<'a> {
     /// Where a shift of a part of the lines ends; `None` for an edit that moves
     /// nothing past the sheet's end.
     last_cell: Option<CellPos>,
-    /// An undo or a redo. It isn't refused where the user's own edit would be: a row
-    /// that was moved into a table may leave it again.
-    brings_back: bool,
-    /// Whether a table goes on with the rows that stay together, instead of refusing.
-    tables_give_way: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -270,8 +268,6 @@ impl<'a> MovedCells<'a> {
             movement,
             made_by: MadeBy::ThisPerson,
             last_cell: None,
-            brings_back: false,
-            tables_give_way: false,
         }
     }
 
@@ -283,24 +279,6 @@ impl<'a> MovedCells<'a> {
     #[must_use]
     pub const fn made_by(self, made_by: MadeBy) -> Self {
         Self { made_by, ..self }
-    }
-
-    /// For an edit that a peer's document has already, whatever it did to the tables.
-    #[must_use]
-    pub const fn over_tables(self) -> Self {
-        Self {
-            tables_give_way: true,
-            ..self
-        }
-    }
-
-    /// An undo that is made from its own list of changes, as [`Self::reversed`] is.
-    #[must_use]
-    pub const fn bringing_back(self) -> Self {
-        Self {
-            brings_back: true,
-            ..self
-        }
     }
 
     /// Nothing is left past `last_cell`, the last one of the sheet.
@@ -329,13 +307,16 @@ impl<'a> MovedCells<'a> {
 
     /// Whether a merge on `area` comes apart where it can't stay whole. A line that
     /// lands inside one always does that, as in Excel.
-    pub(crate) fn takes_apart(&self, area: Area) -> bool {
+    pub(crate) const fn takes_apart(&self, area: Area) -> bool {
         let Some((_, Shift::Lines(LineShift::Move(moved)))) = self.shift_on_sheet() else {
             return false;
         };
 
         let from = moved.from();
-        self.made_by == MadeBy::Peer || !from.meets(area.lines(from.axis()))
+        match self.made_by {
+            MadeBy::ThisPerson => !from.meets(area.lines(from.axis())),
+            MadeBy::Undo | MadeBy::Peer => true,
+        }
     }
 
     /// Cells cut from one sheet and pasted on another one, or on the same.
@@ -364,8 +345,7 @@ impl<'a> MovedCells<'a> {
         matches!(self.movement, Movement::Sort { .. })
     }
 
-    /// The edit that brings the cells back. An undo is made with this one. What it leads
-    /// to was there before, so it isn't refused, also when it takes an undo back.
+    /// The edit that brings the cells back.
     #[must_use]
     pub const fn reversed(&self) -> Self {
         let movement = match self.movement {
@@ -393,7 +373,7 @@ impl<'a> MovedCells<'a> {
 
         Self {
             movement,
-            brings_back: true,
+            made_by: MadeBy::Undo,
             ..*self
         }
     }
