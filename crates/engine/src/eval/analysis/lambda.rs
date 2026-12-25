@@ -10,7 +10,7 @@ use crate::sheet_handle::SheetHandle;
 use std::cell::Cell;
 use std::rc::Rc;
 
-use super::super::argument::{Argument, Reference};
+use super::super::argument::{Argument, ArgumentList, Reference, ValueSource};
 use super::super::array::ast_produces_array;
 use super::super::matrix::{EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS};
 use super::super::shape::{Extent, SizeBound};
@@ -432,37 +432,40 @@ pub(crate) fn parameter_value(frame: Option<&CallFrame>, depth: u16, index: u16)
     }
 }
 
-/// An error stops the reading.
-pub(in crate::eval) type ReadValue<'a> = dyn FnMut(Value) -> Result<(), FormulaError> + 'a;
-
-/// Reads the values in row-major order, without copying the array. Returns `None` when `argument`
-/// is not an array or one-cell parameter.
-pub(in crate::eval) fn read_parameter_values(
+/// Adds the values of an array or one-cell parameter to `list` without copying the array; `None` for
+/// any other argument.
+pub(in crate::eval) fn push_parameter(
     frame: Option<&CallFrame>,
     argument: &Ast,
-    read: &mut ReadValue<'_>,
+    list: &mut dyn ArgumentList,
 ) -> Option<FormulaResult<Extent>> {
     let Ast::Parameter { depth, index, .. } = argument else {
         return None;
     };
-    let slot = frame?.slot(*depth, *index)?;
-    let shape = parameter_slot_shape(slot)?;
-    Some(read_slot_values(slot, read).map(|()| shape))
-}
-
-/// Reads the values in row-major order. A scalar, missing or closure slot is `#VALUE!`.
-fn read_slot_values(slot: &Slot, read: &mut ReadValue<'_>) -> Result<(), FormulaError> {
-    match slot {
-        Slot::OneCell(value, _) => read(value.clone()),
-        Slot::Array { matrix, .. } => matrix.try_each(read),
-        Slot::Value(..) | Slot::Missing | Slot::Closure { .. } => Err(FormulaError::Value),
-    }
-}
-
-fn parameter_slot_shape(slot: &Slot) -> Option<Extent> {
-    match slot {
-        Slot::OneCell(..) => Some(Extent::CELL),
-        Slot::Array { matrix, .. } => Some(matrix.cells().size()),
+    match frame?.slot(*depth, *index)? {
+        Slot::OneCell(value, reference) => {
+            let source = if reference.is_some() {
+                ValueSource::Cell
+            } else {
+                ValueSource::Typed
+            };
+            Some(
+                list.push_value(value.clone(), source)
+                    .map(|()| Extent::CELL),
+            )
+        }
+        Slot::Array {
+            matrix,
+            source: Some(_),
+        } => Some(
+            matrix
+                .try_each(&mut |value| list.push_value(value, ValueSource::Cell))
+                .map(|()| matrix.cells().size()),
+        ),
+        Slot::Array {
+            matrix,
+            source: None,
+        } => Some(list.push_matrix(matrix)),
         Slot::Value(..) | Slot::Missing | Slot::Closure { .. } => None,
     }
 }
@@ -808,9 +811,7 @@ impl<'a, 'p> Context<'a, 'p> {
             Argument::Array(matrix) => Slot::array(matrix, None),
             Argument::Value(Value::Error(error)) if is_array => return Err(error),
             // The body was shaped for an array here.
-            Argument::Value(value) if is_array => {
-                Slot::array(EvalMatrix::new(1, 1, vec![value]), None)
-            }
+            Argument::Value(value) if is_array => Slot::OneCell(value, None),
             // The body can handle an error: `LAMBDA(x,IFERROR(x,0))(1/0)` is 0.
             Argument::Value(value) => Slot::element(value, None),
         })

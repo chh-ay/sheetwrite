@@ -88,18 +88,20 @@ impl Branching {
         }
     }
 
+    #[inline(never)]
     fn lifts(self, arguments: &[Ast], shapes: Shapes<'_>) -> bool {
-        let is_array = |argument: &Ast| ast_produces_array(argument, shapes);
+        arguments.iter().enumerate().any(|(index, argument)| {
+            self.selects_by(index, arguments.len()) && ast_produces_array(argument, shapes)
+        })
+    }
+
+    /// Whether argument `index` of `count` decides which one the call returns.
+    const fn selects_by(self, index: usize, count: usize) -> bool {
         match self {
-            Self::If | Self::IfError | Self::IfNa | Self::Choose => {
-                arguments.first().is_some_and(is_array)
-            }
-            Self::Ifs => arguments.iter().step_by(2).any(is_array),
+            Self::If | Self::IfError | Self::IfNa | Self::Choose => index == 0,
+            Self::Ifs => index.is_multiple_of(2),
             Self::Switch => {
-                let cases = arguments
-                    .get(1..switch_pairs_end(arguments.len()))
-                    .unwrap_or_default();
-                arguments.first().is_some_and(is_array) || cases.iter().step_by(2).any(is_array)
+                index == 0 || (index < switch_pairs_end(count) && !index.is_multiple_of(2))
             }
         }
     }
@@ -114,6 +116,27 @@ impl Branching {
                 let pairs_end = switch_pairs_end(count);
                 ((2..pairs_end).contains(&index) && index.is_multiple_of(2)) || index == pairs_end
             }
+        }
+    }
+
+    /// The whole argument that a call returns when what it tests turned out to be one value, as in
+    /// `IFERROR(IF(TRUE,A1,B1:B4),C1:C4)`. `None` for a lifted call, and for an error, which still
+    /// fills the size of all arguments.
+    fn whole_result(self, arguments: &[Ast], operands: &mut Vec<Operand>) -> Option<EvalMatrix> {
+        let is_lifted = operands.iter().enumerate().any(|(index, operand)| {
+            self.selects_by(index, arguments.len()) && matches!(operand, Operand::Array(_))
+        });
+        if is_lifted {
+            return None;
+        }
+
+        match self.pick(arguments, |index| operands[index].first()) {
+            Pick::Argument(index) if matches!(arguments[index], Ast::Missing) => {
+                Some(EvalMatrix::one_value(Value::Blank))
+            }
+            Pick::Argument(index) => Some(operands.swap_remove(index).into()),
+            Pick::Value(Value::Error(_)) => None,
+            Pick::Value(value) => Some(EvalMatrix::one_value(value)),
         }
     }
 
@@ -228,8 +251,8 @@ impl CellStore {
 
     /// The argument that `argument` stands for: `A1` for `IF(TRUE,A1)`, through
     /// any number of nested calls. `Err` is the value of a call that returns none
-    /// of its arguments, and `None` means that `argument` is no such call. For
-    /// an argument that gives no array.
+    /// of its arguments, and `None` means that `argument` is no such call. A
+    /// lifted call is an array and ends the search.
     pub(super) fn chosen_argument<'a>(
         &self,
         mut argument: &'a Ast,
@@ -241,6 +264,9 @@ impl CellStore {
             let Some(kind) = Branching::of_selecting(*func, arguments.len()) else {
                 break;
             };
+            if kind.lifts(arguments, pass.shapes(self.name_scope(at.sheet))) {
+                break;
+            }
 
             match self.picked_argument(kind, arguments, at, pass) {
                 Ok(picked) => argument = picked,
@@ -328,7 +354,7 @@ impl CellStore {
             }
             Pick::Value(value) => value,
         };
-        Ok(EvalMatrix::new(1, 1, vec![value]))
+        Ok(EvalMatrix::one_value(value))
     }
 
     pub(super) fn branches_bound(
@@ -362,7 +388,7 @@ impl CellStore {
             return Operand::Scalar(Value::Blank);
         }
         match self.eval_dynamic_array(argument, sheet, pass, depth + 1) {
-            Some(Ok(matrix)) => Operand::Array(matrix),
+            Some(Ok(matrix)) => matrix.into(),
             Some(Err(error)) => Operand::Scalar(Value::Error(error)),
             None => Operand::Scalar(self.eval_ast(argument, sheet, pass, depth + 1)),
         }
@@ -398,14 +424,24 @@ impl CellStore {
             operands.push(operand);
         }
 
+        if let Some(result) = kind.whole_result(arguments, &mut operands) {
+            return Ok(result);
+        }
+
         let mut bytes = operand_bytes;
         let sources: Vec<Source<'_>> = operands.iter().map(Operand::source).collect();
         let size = Extent { rows, columns };
         let result = calculate_elements(&sources, size, Repeats::Once, &mut |elements| {
             let value_of = |index| elements.value(index);
-            let value = match kind.pick(arguments, value_of) {
+            let picked = match kind.pick(arguments, value_of) {
                 Pick::Argument(index) => value_of(index),
                 Pick::Value(value) => value,
+            };
+            // An empty cell's value is 0 in the array.
+            let value = if matches!(picked, Value::Blank) {
+                Value::number(0.0)
+            } else {
+                picked
             };
             add_text_bytes(&mut bytes, &value)?;
             Ok(value)

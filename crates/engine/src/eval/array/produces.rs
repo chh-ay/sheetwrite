@@ -24,7 +24,7 @@ pub(crate) use crate::eval::analysis::lambda::Shapes;
 pub(crate) fn ast_produces_array(ast: &Ast, shapes: Shapes<'_>) -> bool {
     match ast {
         Ast::Num(_) | Ast::Str(_) | Ast::Bool(_) | Ast::Cell(..) | Ast::AbsCell(..) => false,
-        Ast::Range(..) | Ast::AbsRange(..) => true,
+        Ast::Range(..) | Ast::AbsRange(..) => !ast.is_one_cell(),
         _ => node_produces_array(ast, shapes),
     }
 }
@@ -39,7 +39,7 @@ pub(crate) fn ast_produces_array(ast: &Ast, shapes: Shapes<'_>) -> bool {
 pub(crate) fn produces_array_with<'a>(ast: &Ast, shapes: impl FnOnce() -> Shapes<'a>) -> bool {
     match ast {
         Ast::Num(_) | Ast::Str(_) | Ast::Bool(_) | Ast::Cell(..) | Ast::AbsCell(..) => false,
-        Ast::Range(..) | Ast::AbsRange(..) => true,
+        Ast::Range(..) | Ast::AbsRange(..) => !ast.is_one_cell(),
         Ast::Func(_, _, shape)
         | Ast::Bin(_, _, _, shape)
         | Ast::Cmp(_, _, _, shape)
@@ -91,9 +91,8 @@ fn node_produces_array(ast: &Ast, _shapes: Shapes<'_>) -> bool {
             | Func::TrimRange,
             ..,
         )
-        | Ast::Range(..)
-        | Ast::AbsRange(..)
         | Ast::Array(_) => true,
+        Ast::Range(..) | Ast::AbsRange(..) => !ast.is_one_cell(),
         // LAMBDA parameters, calls and the analysis functions whose shape is
         // decided when asked take one call out of line.
         Ast::Parameter { .. } | Ast::UnknownFunc(_) | Ast::Func(Func::Analysis(_), ..) => {
@@ -172,6 +171,7 @@ fn analysis_produces_array_family(ast: &Ast, shapes: Shapes<'_>) -> bool {
 /// unknown call) is [`Shape::Dynamic`].
 pub(crate) fn node_shape(ast: &Ast) -> Shape {
     match ast {
+        Ast::Range(..) | Ast::AbsRange(..) if ast.is_one_cell() => Shape::Scalar,
         Ast::Range(..) | Ast::AbsRange(..) | Ast::Array(_) => Shape::Array,
         Ast::Func(_, _, shape)
         | Ast::Bin(_, _, _, shape)

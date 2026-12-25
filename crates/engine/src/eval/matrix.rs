@@ -6,6 +6,7 @@ use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{CellKey, CellRange, FormulaError, FormulaResult, Value};
 
+use super::argument::ValueSource;
 use super::cells::{Cells, EachValue};
 use super::place::{placed_cell, placed_range};
 use super::shape::Extent;
@@ -49,12 +50,34 @@ pub(crate) struct EvalMatrix {
     pub(super) rows: usize,
     pub(super) columns: usize,
     cells: Cells<'static>,
-    accounted_bytes: u64,
+    accounted_bytes: usize,
+    is_one_value: bool,
 }
 
 impl EvalMatrix {
     pub(super) fn new(rows: usize, columns: usize, values: Vec<Value>) -> Self {
         Self::from(Cells::from_rows(Extent { rows, columns }, values))
+    }
+
+    /// One value from a call that could have given an array, such as `IFERROR(A1,B1:B4)`. Excel
+    /// reads it as typed, unlike the array `{1}`.
+    pub(super) fn one_value(value: Value) -> Self {
+        let mut matrix = Self::new(1, 1, vec![value]);
+        matrix.is_one_value = true;
+        matrix
+    }
+
+    pub(super) const fn is_one_value(&self) -> bool {
+        self.is_one_value
+    }
+
+    /// Where a list function takes the values from. One calculated error counts as typed.
+    pub(super) fn source(&self) -> ValueSource {
+        if self.is_one_value || self.lone_error().is_some() {
+            ValueSource::Typed
+        } else {
+            ValueSource::Array
+        }
     }
 
     pub(super) const fn cells(&self) -> &Cells<'static> {
@@ -102,7 +125,11 @@ impl EvalMatrix {
 
     /// Copies the array only while others still share it.
     pub(super) fn unshared(shared: Rc<Self>) -> Self {
-        Rc::try_unwrap(shared).unwrap_or_else(|array| array.cells.clone().into())
+        Rc::try_unwrap(shared).unwrap_or_else(|array| {
+            let mut copy = Self::from(array.cells.clone());
+            copy.is_one_value = array.is_one_value;
+            copy
+        })
     }
 }
 
@@ -120,10 +147,9 @@ impl From<Cells<'static>> for EvalMatrix {
         } else {
             cells.held_bytes()
         };
-        let bytes = u64::try_from(held_bytes).unwrap_or(u64::MAX);
         MATRIX_RESOURCE_STATS.with(|stats| {
             let [live, peak, allocations] = stats.get();
-            let current = live.saturating_add(bytes);
+            let current = live.saturating_add(held_bytes as u64);
             stats.set([current, peak.max(current), allocations.saturating_add(1)]);
         });
 
@@ -131,7 +157,8 @@ impl From<Cells<'static>> for EvalMatrix {
             rows,
             columns,
             cells,
-            accounted_bytes: bytes,
+            accounted_bytes: held_bytes,
+            is_one_value: false,
         }
     }
 }
@@ -158,7 +185,7 @@ impl Drop for EvalMatrix {
         MATRIX_RESOURCE_STATS.with(|stats| {
             let [current, peak, allocations] = stats.get();
             stats.set([
-                current.saturating_sub(self.accounted_bytes),
+                current.saturating_sub(self.accounted_bytes as u64),
                 peak,
                 allocations,
             ]);
