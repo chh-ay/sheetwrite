@@ -2,6 +2,7 @@
 //! holds, as columns read them, and model pivots and measures over one
 //! related to a workbook table.
 
+use crate::store::dax_measure_tests::TestModel;
 use std::rc::Rc;
 
 use sheetwrite_document::{PackedColumn, PackedValues, StoredColumnType};
@@ -64,13 +65,10 @@ fn install(formula: &str) -> (CellStore, u32) {
         store.set_string(regions, row + 1, 1, manager, 0);
     }
     store.add_stored_table(sales(vec![4, 5, 6, 7, 8]));
-    let model = [
-        "r1", "Sales", "Region", "Regions", "Region", "m0", "Sales", formula, "", "Measure",
-    ];
-    assert!(
-        store.set_relationships(model.map(String::from).to_vec(), Vec::new()),
-        "the model installs"
-    );
+    let model = TestModel::default()
+        .relate("r1", ["Sales", "Region"], ["Regions", "Region"])
+        .measure("m0", "Sales", "Measure", formula);
+    model.install(&mut store);
     // Model source over the sales with one field, managers down, the measure.
     assert!(
         store.set_pivots(output, &pivot_numbers(&[(2, 3)]), pivot_strings()),
@@ -136,27 +134,11 @@ fn a_model_pivot_groups_stored_rows_by_a_related_workbook_column() {
 #[test]
 fn a_calculated_column_computes_over_stored_rows() {
     let (mut store, output) = install("=SUM(Sales[Double])");
-    let model = [
-        "r1",
-        "Sales",
-        "Region",
-        "Regions",
-        "Region",
-        "c1",
-        "Sales",
-        "=[Units] * 2",
-        "\u{0}",
-        "Double",
-        "m0",
-        "Sales",
-        "=SUM(Sales[Double])",
-        "",
-        "Measure",
-    ];
-    assert!(
-        store.set_relationships(model.map(String::from).to_vec(), Vec::new()),
-        "the model with the calculated column installs"
-    );
+    let model = TestModel::default()
+        .relate("r1", ["Sales", "Region"], ["Regions", "Region"])
+        .calculate("c1", "Sales", "Double", "=[Units] * 2")
+        .measure("m0", "Sales", "Measure", "=SUM(Sales[Double])");
+    model.install(&mut store);
     store.recompute_changed();
     assert_eq!(
         output_grid(&store, output).last().cloned(),

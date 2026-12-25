@@ -1,6 +1,7 @@
 //! Each reader answers `None` for a malformed payload.
 
 use rustc_hash::FxHashSet;
+use sheetwrite_document::{ColumnId, ModelColumn, ObjectId};
 
 use super::{SheetPivot, SourceRef};
 use crate::pivot::calc::CalculatedField;
@@ -12,7 +13,6 @@ use crate::pivot::{
     CALC_FIELD_BASE, GROUP_FIELD_BASE,
 };
 use crate::sheet_handle::SheetHandle;
-use crate::store::relationships::ColumnRef;
 use crate::types::Value;
 
 /// Its field slot names a measure ID in the string payload.
@@ -417,9 +417,10 @@ impl Payload<'_> {
 
                 let mut fields = Vec::with_capacity(count);
                 for _ in 0..count {
-                    let table = self.text()?;
-                    let column = self.text()?;
-                    fields.push(ColumnRef { table, column });
+                    fields.push(ModelColumn {
+                        table_id: ObjectId::new(&self.text()?)?,
+                        column_id: ColumnId::new(&self.text()?)?,
+                    });
                 }
                 Some(SourceRef::Model { table, fields })
             }

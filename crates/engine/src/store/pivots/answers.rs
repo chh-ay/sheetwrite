@@ -63,7 +63,7 @@ impl CellStore {
         let model = self.model_rows();
         built.name_measures(|id| {
             let measure = model.measure(id);
-            measure.map(|found| found.to.column.clone())
+            measure.map(|found| found.name.as_str().to_owned())
         });
         Ok(built)
     }

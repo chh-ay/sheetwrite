@@ -1,15 +1,21 @@
 //! What a pivot over the data model and a measure read of the workbook.
 
-use super::relationships::{
-    ColumnRef, KeyColumn, Relationship, RelationshipError, RelationshipRows,
+use sheetwrite_document::{
+    CalculatedColumn, DateTable, DocumentObject, Measure, ModelColumn, ObjectScope, ObjectType,
+    Objects, OnDemandObject, Relationship, StoredColumnType, StyleId, StyleTable,
 };
+
+use super::relationships::{KeyColumn, RelationshipError, RelationshipRows};
 use super::stored_tables::StoredTable;
 use super::CellStore;
 use crate::cells::payload_str_id;
+use crate::convert::usize_from_u32;
 use crate::data_model::{KeyCell, KeyIndex};
+use crate::eval::number_format::shows_date;
 use crate::eval::settled_cell_value;
 use crate::formula_slots::FormulaStore;
 use crate::sheet::SheetData;
+use crate::sheet_handle::SheetHandle;
 use crate::tables::{Table, TableSlots};
 use crate::types::{string_from_pool_ref, StringStorage, Value, KIND_STRING};
 
@@ -22,16 +28,14 @@ pub(crate) struct ModelRows<'a> {
     pub(crate) slots: &'a FormulaStore,
     pub(crate) tables: &'a TableSlots,
     pub(crate) stored: &'a [StoredTable],
-    /// With the measures, calculated columns and date columns.
-    pub(crate) relationships: &'a [Relationship],
+    pub(crate) styles: &'a StyleTable,
+    /// With the relationships, measures, calculated columns and date tables.
+    pub(crate) objects: &'a Objects,
 }
 
 impl std::fmt::Debug for ModelRows<'_> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("ModelRows")
-            .field("relationships", &self.relationships)
-            .finish_non_exhaustive()
+        formatter.debug_struct("ModelRows").finish_non_exhaustive()
     }
 }
 
@@ -43,7 +47,8 @@ impl CellStore {
             slots: &self.formula_slots,
             tables: &self.bindings.tables,
             stored: self.stored_table_list(),
-            relationships: self.relationships.as_deref().map_or(&[][..], Vec::as_slice),
+            styles: &self.styles,
+            objects: self.document().objects(),
         }
     }
 }
@@ -66,26 +71,126 @@ impl<'a> ModelRows<'a> {
             .or_else(|| self.stored_table(id).map(|(_, table)| table.rows))
     }
 
-    pub(crate) fn measure(&self, id: &str) -> Option<&'a Relationship> {
-        self.measures().find(|record| record.id == id)
+    pub(crate) fn measure(&self, id: &str) -> Option<&'a Measure> {
+        self.measures().find(|measure| measure.id.as_str() == id)
     }
 
-    pub(crate) fn measures(&self) -> impl Iterator<Item = &'a Relationship> {
-        self.relationships
-            .iter()
-            .filter(|record| record.is_measure())
+    pub(crate) fn relationships(&self) -> impl Iterator<Item = &'a Relationship> {
+        let objects = self.model_objects(ObjectType::Relationship);
+        objects.filter_map(|object| {
+            if let OnDemandObject::Relationship(relationship) = object {
+                Some(relationship)
+            } else {
+                None
+            }
+        })
+    }
+
+    pub(crate) fn measures(&self) -> impl Iterator<Item = &'a Measure> {
+        let objects = self.model_objects(ObjectType::Measure);
+        objects.filter_map(|object| {
+            if let OnDemandObject::Measure(measure) = object {
+                Some(measure)
+            } else {
+                None
+            }
+        })
+    }
+
+    /// In the order in which people see them.
+    pub(crate) fn calculated_columns(&self) -> Vec<&'a CalculatedColumn> {
+        let mut columns = Vec::new();
+        for object in self.model_objects(ObjectType::CalculatedColumn) {
+            if let OnDemandObject::CalculatedColumn(column) = object {
+                columns.push(column);
+            }
+        }
+        columns.sort_by_key(|column| column.position);
+        columns
+    }
+
+    /// A filter on one of these replaces every other filter on its table: the columns that somebody
+    /// marked, and as in Excel each primary key that shows dates.
+    pub(crate) fn date_columns(&self) -> Vec<ModelColumn> {
+        let mut columns = Vec::new();
+        for object in self.model_objects(ObjectType::DateTable) {
+            if let OnDemandObject::DateTable(DateTable { id, column_id }) = object {
+                columns.push(ModelColumn {
+                    table_id: id.clone(),
+                    column_id: column_id.clone(),
+                });
+            }
+        }
+        for relationship in self.relationships() {
+            let column = &relationship.primary_key;
+            if self
+                .key_column(column)
+                .is_ok_and(|key| self.is_of_dates(key))
+            {
+                columns.push(column.clone());
+            }
+        }
+        columns
+    }
+
+    fn model_objects(&self, object_type: ObjectType) -> impl Iterator<Item = &'a OnDemandObject> {
+        self.objects
+            .iter(&ObjectScope::Workbook, object_type)
+            .filter_map(DocumentObject::on_demand)
+    }
+
+    /// Whether every filled cell shows a date, and there is one. A text or a plain number ends the
+    /// search, so only a column of dates is read whole.
+    fn is_of_dates(&self, key: KeyColumn) -> bool {
+        let (sheet, first_row, column) = match key {
+            KeyColumn::Cells {
+                sheet,
+                first_row,
+                column,
+                ..
+            } => (sheet, first_row, column),
+            KeyColumn::Stored { table, column, .. } => {
+                let stored = &self.stored[table].columns[usize_from_u32(column)];
+                return stored.rows.column_type() == StoredColumnType::Date;
+            }
+        };
+
+        let mut has_date = false;
+        for row in 0..key.rows() {
+            match self.key_value(key, row) {
+                Value::Blank => {}
+                Value::Number(_) if self.cell_shows_date(sheet, first_row + row, column) => {
+                    has_date = true;
+                }
+                Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Error(_) => {
+                    return false
+                }
+            }
+        }
+        has_date
+    }
+
+    fn cell_shows_date(&self, sheet: SheetHandle, row: u32, column: u32) -> bool {
+        let cells = &self.sheets[sheet].cells;
+        let index = cells.index(usize_from_u32(row), usize_from_u32(column));
+        let number = StyleId::from_number(cells.style_at(index));
+        let format = self
+            .styles
+            .get(number)
+            .and_then(|style| style.number_format.as_ref());
+        format.is_some_and(shows_date)
     }
 
     /// Looks in the workbook tables, then in the stored ones.
-    pub(crate) fn key_column(&self, column: &ColumnRef) -> Result<KeyColumn, RelationshipError> {
-        if let Some(table) = self.table(&column.table) {
-            return KeyColumn::of(table, &column.column);
+    pub(crate) fn key_column(&self, column: &ModelColumn) -> Result<KeyColumn, RelationshipError> {
+        if let Some(table) = self.table(column.table_id.as_str()) {
+            return KeyColumn::of(table, column.column_id.as_str());
         }
         let (index, table) = self
-            .stored_table(&column.table)
+            .stored_table(column.table_id.as_str())
             .ok_or(RelationshipError::MissingTable)?;
         let (position, _) = table
-            .column_by_id(&column.column)
+            .column_by_id(column.column_id.as_str())
             .ok_or(RelationshipError::MissingColumn)?;
         Ok(KeyColumn::Stored {
             table: index,
@@ -153,8 +258,8 @@ impl<'a> ModelRows<'a> {
         &self,
         relationship: &Relationship,
     ) -> Result<RelationshipRows, RelationshipError> {
-        let one = self.key_column(&relationship.to)?;
-        let many = self.key_column(&relationship.from)?;
+        let one = self.key_column(&relationship.primary_key)?;
+        let many = self.key_column(&relationship.foreign_key)?;
         let keyed = KeyIndex::build(
             one.rows(),
             |row| self.key_cell(one, row),

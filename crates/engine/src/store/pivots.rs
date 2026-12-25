@@ -28,6 +28,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use rustc_hash::FxHashMap;
+use sheetwrite_document::ModelColumn;
 
 use self::answers::AnswersOnDemand;
 use self::changed_rows::Pending;
@@ -38,7 +39,6 @@ use self::source::SourceRect;
 use crate::pivot::{PivotCache, PivotDefinition, PivotLayout};
 use crate::sheet_handle::SheetHandle;
 use crate::spill::SpillRange;
-use crate::store::relationships::ColumnRef;
 use crate::store::CellStore;
 use crate::types::{CellKey, FormulaError};
 
@@ -53,7 +53,7 @@ pub(super) enum SourceRef {
     Table(String),
     Model {
         table: String,
-        fields: Vec<ColumnRef>,
+        fields: Vec<ModelColumn>,
     },
     Invalid,
 }
@@ -120,10 +120,10 @@ impl Pivot {
             SourceRef::Table(id) => id.capacity(),
             SourceRef::Model { table, fields } => {
                 table.capacity()
-                    + fields.capacity() * size_of::<ColumnRef>()
+                    + fields.capacity() * size_of::<ModelColumn>()
                     + fields
                         .iter()
-                        .map(|field| field.table.capacity() + field.column.capacity())
+                        .map(|field| field.table_id.as_str().len() + field.column_id.as_str().len())
                         .sum::<usize>()
             }
             SourceRef::Range { .. } | SourceRef::Invalid => 0,

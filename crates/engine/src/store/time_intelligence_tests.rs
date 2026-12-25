@@ -8,6 +8,7 @@ use super::dax_measure_tests::{install_table, settled};
 use super::pivots::tests::{ModelSource, PivotPayload};
 use super::CellStore;
 use crate::convert::{u32_from_usize, usize_from_u32};
+use crate::store::dax_measure_tests::TestModel;
 use crate::types::{FormulaError, Value};
 
 /// The serial of 2025-01-01, the dates table's first day.
@@ -448,25 +449,14 @@ fn install_model(link: DateLink, measures: &[ExcelMeasure]) -> (CellStore, u32) 
     } else {
         "DateKey"
     };
-    let mut model: Vec<String> = ["r1", "Sales", key, "Dates", key]
-        .map(String::from)
-        .to_vec();
+    let mut model = TestModel::default().relate("r1", ["Sales", key], ["Dates", key]);
     if link != DateLink::Key {
-        model.extend(["Dates", "Dates", "Date", "\u{1}", ""].map(String::from));
+        model = model.mark_dates(["Dates", "Date"]);
     }
     for (index, entry) in measures.iter().enumerate() {
-        model.extend([
-            format!("m{index}"),
-            "Sales".into(),
-            entry.formula.into(),
-            String::new(),
-            entry.name.into(),
-        ]);
+        model = model.measure(&format!("m{index}"), "Sales", entry.name, entry.formula);
     }
-    assert!(
-        store.set_relationships(model, Vec::new()),
-        "the model installs"
-    );
+    model.install(&mut store);
     for index in 0..measures.len() {
         let strings = ["pivot", "Sales", "Dates", "MonthNo", "Year"]
             .map(String::from)

@@ -3,7 +3,8 @@
 use wasm_bindgen::prelude::*;
 
 use sheetwrite_base::number_conversion::u32_from_usize;
-use sheetwrite_engine::{NameInput, NameRefusal, NameTarget};
+use sheetwrite_document::{from_json, Relationship};
+use sheetwrite_engine::{KeyProblem, NameInput, NameRefusal, NameTarget, RelationshipError};
 
 use crate::cell_store::CellStore;
 use crate::moving_cells::edit_made_by;
@@ -55,49 +56,35 @@ impl CellStore {
         self.0.store_for_old_calls().remove_named_range(name, scope)
     }
 
-    /// Replaces every relationship, measure, calculated column and date
-    /// column with the packed definitions: five strings each, `[id,
-    /// fromTable, fromColumn, toTable, toColumn]`, by stable table and column
-    /// IDs, `[id, homeTable, formula, "", name]` for a measure, `[id,
-    /// homeTable, formula, "\0", name]` for a calculated column, or `[id,
-    /// table, column, "\u{1}", ""]` for the date column of a date table.
-    /// `inactive` lists the record indices of the inactive relationships,
-    /// which filters follow only where a measure's `USERELATIONSHIP` turns
-    /// them on. Returns `false`, changing nothing, for a malformed payload.
-    #[wasm_bindgen(js_name = setRelationships)]
-    pub fn set_relationships(&mut self, strings: Vec<String>, inactive: Vec<u32>) -> bool {
-        self.0
-            .store_for_old_calls()
-            .set_relationships(strings, inactive)
-    }
-
-    /// `[code, firstRow, secondRow, unmatched]` for the relationship with
-    /// `id`, or an empty array for an unknown ID. Codes: 0 ok, 1 missing
-    /// table, 2 missing column, 3 and 4 a key of the wrong kind on the one
-    /// or the many side (`firstRow`), 5 a duplicate one-side key (both
-    /// rows). Rows are data-row offsets in their table. `unmatched` counts
-    /// the non-blank many-side keys that match no one-side row. The keys
-    /// are checked now, from the settled cell values.
-    #[wasm_bindgen(js_name = relationshipStatus)]
-    pub fn relationship_status(&self, id: &str) -> Vec<u32> {
-        self.0.relationship_status(id)
-    }
-
-    /// The `relationshipStatus` record of a relationship that is not saved:
-    /// the keys of `fromTable`'s `fromColumn` (the many side) checked against
-    /// those of `toTable`'s `toColumn` (the one side). A caller checks a
-    /// relationship with it before committing one. Empty while the pivot
-    /// family is not loaded; the call asks for it.
-    #[wasm_bindgen(js_name = relationshipKeyStatus)]
-    pub fn relationship_key_status(
-        &self,
-        from_table: String,
-        from_column: String,
-        to_table: String,
-        to_column: String,
-    ) -> Vec<u32> {
-        self.0
-            .relationship_key_status(from_table, from_column, to_table, to_column)
+    /// How the keys of a relationship are as the cells are now. It is given as the document's
+    /// object and needn't be in the model. The answer is `{"unmatched":2}`, how many foreign keys
+    /// lead to no row, or `{"problem":"…","rows":[…]}`. Rows count from 0 below the header.
+    /// Undefined for a text that is no relationship, or while the module `pivot` isn't loaded.
+    ///
+    /// @enginePublic Core shows with this what is wrong with a relationship.
+    #[wasm_bindgen(js_name = checkRelationship)]
+    #[must_use]
+    pub fn check_relationship(&self, relationship: &str) -> Option<String> {
+        let read: Relationship = from_json(relationship).ok()?;
+        Some(match self.0.check_relationship(&read)? {
+            Ok(unmatched) => format!(r#"{{"unmatched":{unmatched}}}"#),
+            Err(error) => {
+                let (code, rows) = match error {
+                    RelationshipError::MissingTable => ("missing-table", vec![]),
+                    RelationshipError::MissingColumn => ("missing-column", vec![]),
+                    RelationshipError::Keys(KeyProblem::OneSideType { row }) => {
+                        ("primary-key-type", vec![row])
+                    }
+                    RelationshipError::Keys(KeyProblem::ManySideType { row }) => {
+                        ("foreign-key-type", vec![row])
+                    }
+                    RelationshipError::Keys(KeyProblem::DuplicateKey { first, second }) => {
+                        ("duplicate-key", vec![first, second])
+                    }
+                };
+                format!(r#"{{"problem":"{code}","rows":{rows:?}}}"#)
+            }
+        })
     }
 
     /// Add the table `id`, or replace it unless `is_new`, over the cells

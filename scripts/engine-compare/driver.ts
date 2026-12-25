@@ -1,6 +1,6 @@
 import { installExternalLinks } from "../../packages/core/src/external-link.js";
 import { encodePivotPayload, pivotRewrites, planPivotEdit } from "../../packages/core/src/pivot.js";
-import { modelRecords } from "../../packages/core/src/store/model-records.js";
+import { SlopDataModel } from "../../packages/core/src/store/data-model.slop.js";
 import {
   CELL_STATE_UNLOADED,
   KIND_BOOL,
@@ -1120,10 +1120,11 @@ export class CaseDriver {
     return this.store.setPivots(handle, payload.numbers, payload.strings);
   }
 
+  private readonly slop_data_model = new SlopDataModel();
+
   private send_model(): boolean {
     const model = this.definitions.model;
-    const records = modelRecords(model, []);
-    return this.store.setRelationships(records.strings, records.inactive);
+    return this.slop_data_model.send(this.store, model, []);
   }
 
   /** The definitions a host sends again after a move: its ranges, which the engine does not move. */

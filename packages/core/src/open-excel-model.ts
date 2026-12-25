@@ -135,8 +135,9 @@ export class OpenExcelModel {
 
   /** Reads the rows of `table` for a store, with pauses for the page. */
   async read(table: StoredTable): Promise<ArrivedTable> {
-    const names = table.columns.map((column) => column.id);
-    const rows = this.#call((model) => model.readTable(table.source.table, names));
+    const { id, name, source } = table;
+    const column_ids = table.columns.map((column) => column.id);
+    const rows = this.#call((model) => model.readTable(source.table, id, name, column_ids));
     try {
       const turns = new PageTurns();
       while (this.#call((model) => rows.readColumn(model))) {
@@ -150,8 +151,8 @@ export class OpenExcelModel {
   }
 
   /** Gives a table that was read to `store`, an object of the same engine. */
-  fill(store: CellStore, { table, rows }: ArrivedTable): void {
-    this.#call((model) => rows.fill(model, store, table.id, table.name));
+  fill(store: CellStore, { rows }: ArrivedTable): void {
+    this.#call((model) => rows.fill(model, store));
   }
 
   dispose(): void {

@@ -8,6 +8,7 @@
 use super::dax_measure_tests::{install_pivot, install_table, settled};
 use super::CellStore;
 use crate::convert::{f64_from_usize, usize_from_u32};
+use crate::store::dax_measure_tests::TestModel;
 use crate::types::{FormulaError, Value};
 
 /// Orders: order day, ship day and amount.
@@ -105,25 +106,14 @@ fn install_model() -> (CellStore, u32) {
             store.set_number(days, row + 1, column, *value, 0);
         }
     }
-    let mut model: Vec<String> = [
-        "ordered", "Orders", "OrderDay", "Days", "Day", "shipped", "Orders", "ShipDay", "Days",
-        "Day",
-    ]
-    .map(String::from)
-    .to_vec();
+    let mut model = TestModel::default()
+        .relate("ordered", ["Orders", "OrderDay"], ["Days", "Day"])
+        .relate_inactive("shipped", ["Orders", "ShipDay"], ["Days", "Day"]);
     for (index, entry) in MEASURES.iter().enumerate() {
-        model.extend([
-            format!("m{index}"),
-            "Orders".into(),
-            entry.formula.into(),
-            String::new(),
-            format!("Measure {index}"),
-        ]);
+        let (id, name) = (format!("m{index}"), format!("Measure {index}"));
+        model = model.measure(&id, "Orders", &name, entry.formula);
     }
-    assert!(
-        store.set_relationships(model, vec![1]),
-        "the model installs with the ship-day relationship inactive"
-    );
+    model.install(&mut store);
     install_pivot(
         &mut store,
         output,

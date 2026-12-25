@@ -10,8 +10,10 @@ use crate::types::FormulaError;
 
 mod accepted;
 mod section_choice;
+mod shows_date;
 pub(super) use accepted::is_malformed;
 use section_choice::{section_for, Choice};
+pub(crate) use shows_date::shows_date;
 
 const SIGNIFICANT_DIGITS: u32 = 15;
 /// In this range of decimal exponents General writes plain decimals, and scientific form otherwise.

@@ -6,12 +6,13 @@ use std::rc::Rc;
 use sheetwrite_document::{PackedColumn, PackedValue};
 
 use super::CellStore;
+use crate::convert::u32_from_usize;
 use crate::types::Value;
 
 #[derive(Debug)]
-pub(crate) struct StoredColumn {
-    pub(crate) id: Box<str>,
-    pub(crate) rows: PackedColumn,
+pub struct StoredColumn {
+    pub id: Box<str>,
+    pub rows: PackedColumn,
 }
 
 impl StoredColumn {
@@ -26,11 +27,11 @@ impl StoredColumn {
 }
 
 #[derive(Debug)]
-pub(crate) struct StoredTable {
-    pub(crate) id: Box<str>,
-    pub(crate) name: Box<str>,
-    pub(crate) rows: u32,
-    pub(crate) columns: Vec<StoredColumn>,
+pub struct StoredTable {
+    pub id: Box<str>,
+    pub name: Box<str>,
+    pub rows: u32,
+    pub columns: Vec<StoredColumn>,
 }
 
 impl StoredTable {
@@ -42,17 +43,14 @@ impl StoredTable {
     }
 
     pub(crate) fn column_by_id(&self, id: &str) -> Option<(u32, &StoredColumn)> {
-        self.columns
-            .iter()
-            .enumerate()
-            .find(|(_, column)| &*column.id == id)
-            .and_then(|(index, column)| Some((u32::try_from(index).ok()?, column)))
+        let index = self.columns.iter().position(|column| &*column.id == id)?;
+        Some((u32_from_usize(index), &self.columns[index]))
     }
 }
 
 impl CellStore {
     /// Replaces the table with the same id.
-    pub(crate) fn add_stored_table(&mut self, table: StoredTable) {
+    pub fn add_stored_table(&mut self, table: StoredTable) {
         let tables = self.stored_tables.get_or_insert_with(Box::default);
         let existing = tables.iter().position(|existing| existing.id == table.id);
         match existing {

@@ -155,12 +155,16 @@ impl<'a> Page<'a> {
         Ok(page)
     }
 
+    #[expect(
+        clippy::map_err_ignore,
+        reason = "where the text would lie says nothing"
+    )]
     fn text(&mut self, offset: u32, budget: &mut Budget) -> Result<Rc<str>> {
         let read = match self {
             Self::Plain(page) => page.next_text(),
             Self::Coded(page) => {
                 let found = page.starts.binary_search(&offset);
-                let index = found.map_err(|_index| ModelFault::Dictionary)?;
+                let index = found.map_err(|_| ModelFault::Dictionary)?;
                 if let Some(known) = &page.texts[index] {
                     return Ok(Rc::clone(known));
                 }

@@ -3,10 +3,7 @@
 
 mod called_functions;
 mod cell_values;
-pub mod data_model;
 mod date_shift;
-#[cfg(test)]
-mod date_shift_tests;
 pub mod export;
 #[cfg(test)]
 mod export_tests;
@@ -32,9 +29,13 @@ use std::io::{Read, Seek};
 pub use crate::store::bulk_load::LoadRefusal;
 use sheetwrite_base::a1_notation::write_column_letters;
 use sheetwrite_base::Area;
+pub use sheetwrite_xlsx::Error;
 pub use sheetwrite_xlsx::Limits;
+pub use sheetwrite_xlsx::ModelFault;
+pub use sheetwrite_xlsx::ModelReader;
 pub use sheetwrite_xlsx::Problem;
 pub use sheetwrite_xlsx::ProblemKind;
+pub use sheetwrite_xlsx::TableLayout;
 use sheetwrite_xlsx::{DefinedName, RowSettings, Table, WorkbookReader};
 
 use self::date_shift::DateShift;
@@ -51,7 +52,7 @@ use crate::types::CellKey;
 
 #[derive(Debug)]
 pub enum ImportError {
-    File(sheetwrite_xlsx::Error),
+    File(Error),
     /// The sheet with this name doesn't fit.
     Sheet(String, LoadRefusal),
     /// All sheets together have more filled cells than the caller takes.
@@ -60,8 +61,8 @@ pub enum ImportError {
     Store(String),
 }
 
-impl From<sheetwrite_xlsx::Error> for ImportError {
-    fn from(error: sheetwrite_xlsx::Error) -> Self {
+impl From<Error> for ImportError {
+    fn from(error: Error) -> Self {
         Self::File(error)
     }
 }

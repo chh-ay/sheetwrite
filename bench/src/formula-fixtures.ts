@@ -2268,20 +2268,12 @@ function measure_pivot_fixture(count: number): TimedFixture {
     ),
     "orders table set",
   );
-  // Measure records: [id, homeTable, formula, "", name].
-  assert(
-    store.setRelationships(
-      ORDER_MEASURES.flatMap((formula, index) => [
-        `m${index}`,
-        "orders",
-        formula,
-        "",
-        `Measure ${index}`,
-      ]),
-      new Uint32Array(),
-    ),
-    "measures set",
-  );
+  const measures = ORDER_MEASURES.map((formula, index) => ({
+    type: "measure",
+    put: { id: `m${index}`, name: `Measure ${index}`, tableId: "orders", formula },
+  }));
+  const answer = JSON.parse(store.changeObjects(JSON.stringify(measures), false)) as object;
+  assert(!("refused" in answer), "measures set");
   const { numbers, strings } = measurePivotFixturePayload();
   assert(store.setPivots(output, numbers, strings), "pivot set");
   store.recompute(orders);

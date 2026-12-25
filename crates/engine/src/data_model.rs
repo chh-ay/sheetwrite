@@ -26,7 +26,7 @@ pub(crate) const KEY_ERROR: u32 = u32::MAX - 2;
 /// Why a relationship cannot resolve keys. Rows are data-row offsets in
 /// their table, header excluded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum KeyProblem {
+pub enum KeyProblem {
     /// The one-side key at `row` is not of the column's key kind: a boolean,
     /// an error, or a number among text keys (or text among numbers).
     OneSideType { row: u32 },

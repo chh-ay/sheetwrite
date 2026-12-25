@@ -158,11 +158,6 @@ pub struct CellStore {
     /// See [`CellStore::take_spill_holder_changes`].
     pub(crate) spill_holder_changes: Vec<SpillHolderChange>,
     pub(crate) pivots: Option<Box<pivots::PivotRegistry>>,
-    #[expect(
-        clippy::box_collection,
-        reason = "boxed so the field stays one pointer: most workbooks have no model"
-    )]
-    pub(crate) relationships: Option<Box<Vec<relationships::Relationship>>>,
     /// Read-only model tables whose rows only Excel's data model holds.
     /// `None` until the host sends one.
     #[expect(
@@ -212,7 +207,6 @@ impl CellStore {
             keeps_spill_holders: false,
             spill_holder_changes: Vec::new(),
             pivots: None,
-            relationships: None,
             stored_tables: None,
         }
     }

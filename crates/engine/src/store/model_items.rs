@@ -6,9 +6,10 @@
 
 use rustc_hash::FxHashSet;
 
+use sheetwrite_document::Relationship;
+
 use super::model_rows::ModelRows;
 use super::model_source::FieldColumn;
-use super::relationships::Relationship;
 use crate::data_model::{BLANK_KEY, KEY_ERROR, NO_MATCH};
 use crate::eval::analysis::grouping::{key_part, KeyPart};
 use crate::pivot::PivotDefinition;
@@ -236,9 +237,8 @@ fn has_blank_row(source: &ItemSource<'_>, table: &str) -> bool {
     };
     source
         .model
-        .relationships
-        .iter()
-        .filter(|relationship| !relationship.is_measure() && relationship.to.table == table)
+        .relationships()
+        .filter(|relationship| relationship.primary_key.table_id.as_str() == table)
         .any(|relationship| {
             match source
                 .mapped

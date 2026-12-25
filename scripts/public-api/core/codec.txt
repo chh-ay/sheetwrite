@@ -177,7 +177,6 @@ class OpenExcelModel
       readonly content: Uint8Array;
     }[];
     fill: (store: CellStore, {
-      table,
       rows
     }: ArrivedTable) => void;
     read: (table: StoredTable) => Promise<ArrivedTable>;
