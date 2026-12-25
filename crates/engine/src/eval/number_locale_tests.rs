@@ -124,6 +124,7 @@ fn excels_locales_have_the_signs_and_words_read_off_in_excel() {
     for locale in field(&fixture, "locales") {
         let parts = row(locale);
         let known = table.get(text(&parts[0]));
+
         let shown = [
             &known.decimal,
             &known.group,
@@ -135,6 +136,7 @@ fn excels_locales_have_the_signs_and_words_read_off_in_excel() {
             &known.day_names,
             &known.day_abbreviations,
         ];
+
         let read_off: Vec<&str> = parts[1..10].iter().map(text).collect();
         assert_eq!(shown.map(AsRef::as_ref).to_vec(), read_off);
         assert_eq!(
