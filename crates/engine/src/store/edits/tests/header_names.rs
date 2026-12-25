@@ -1,4 +1,7 @@
-use sheetwrite_document::{apply_edits, edits_from_json, EditOptions};
+use sheetwrite_base::{Area, Cut};
+use sheetwrite_document::{
+    apply_edits, edits_from_json, A1Reference, Change, EditOptions, SheetId,
+};
 
 use super::{apply, open, put, store};
 use crate::store::edits::whole_store::whole_store;
@@ -131,6 +134,68 @@ fn an_undo_gets_a_number_when_the_old_name_is_taken() {
 
     store.make_undo(&undo).unwrap();
     assert_eq!(headers(&store), ["Item", "Units2", "Units"]);
+}
+
+/// Recorded in Excel. `Sales` stays in A1:C4, and `=SUM(Sales[Units])` follows its column.
+#[test]
+fn a_cut_names_the_headers_that_it_empties_or_fills() {
+    let cases = [
+        // The header and a row of data go beside the table.
+        (
+            "A1:C2",
+            "E1",
+            ["Column1", "Column2", "Column3"],
+            "=SUM(Sales[Column2])",
+        ),
+        (
+            "B1",
+            "E1",
+            ["Item", "Column1", "Price"],
+            "=SUM(Sales[Column1])",
+        ),
+        (
+            "A1",
+            "B1",
+            ["Column1", "Item", "Price"],
+            "=SUM(Sales[Item])",
+        ),
+        (
+            "E1",
+            "B1",
+            ["Item", "Column1", "Price"],
+            "=SUM(Sales[Column1])",
+        ),
+    ];
+
+    for (source, target, expected, formula) in cases {
+        let mut store = sales();
+        let whole = whole_store(&store);
+        let sheet = SheetId::new("s1").unwrap();
+        let [source, target] = [source, target].map(area_named);
+        let cut = Cut::new(source, target.first()).unwrap();
+        let change = [Change::cut_between(&sheet, &sheet, cut)];
+
+        let mut steps = store.changes_in_steps();
+        steps.make_confirmed(&change).unwrap();
+        steps.take_back();
+        assert_eq!(whole_store(&store), whole);
+
+        let undo = store.make_confirmed(&change).unwrap().undo;
+        assert_eq!(headers(&store), expected);
+        assert_eq!(formula_text(&store, 0, 6, 4), formula);
+
+        let redo = store.make_undo(&undo).unwrap().undo;
+        assert_eq!(headers(&store), ["Item", "Units", "Price"]);
+        assert_eq!(formula_text(&store, 0, 6, 4), "=SUM(Sales[Units])");
+
+        store.make_undo(&redo).unwrap();
+        assert_eq!(headers(&store), expected);
+    }
+}
+
+fn area_named(text: &str) -> Area {
+    let reference = A1Reference::read(text).unwrap();
+    reference.areas()[0]
 }
 
 /// Somebody typed it before they saw the table over that cell.

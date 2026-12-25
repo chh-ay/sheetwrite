@@ -159,9 +159,10 @@ impl ChangesInSteps<'_> {
     /// The changes after a move are written in the places that it leaves.
     fn make_parts(&mut self, changes: &[Change], made_by: MadeBy) -> Result<(), ChangeRefusal> {
         let mut left = changes;
-        while !left.is_empty() {
+        while let [first, ..] = left {
             let next = make_next(left, |part| self.make_part(part, made_by))?;
             self.undo_of_steps.push(next.made);
+            self.name_headers_after_cut(first, made_by)?;
             left = next.rest;
         }
 
@@ -170,19 +171,42 @@ impl ChangesInSteps<'_> {
 
     /// Makes one part of [`make_next`].
     fn make_part(&mut self, part: &[Change], made_by: MadeBy) -> Result<UndoOfStep, ChangeRefusal> {
-        let moved = part.first().filter(|change| is_structural(change));
-        let carried = moved
-            .filter(|change| moves_cells(change))
-            .map(|_| CarriedAlong::of(self.store));
-
-        self.store.formula_slots.begin_saving(std::iter::empty());
-        let made = if let Some(change) = moved {
-            self.store.note_results_before_move(change);
-            let made = self.store.make_structural_part(part, made_by);
-            made.map(|undo| MadePart { undo, names: None })
-        } else {
-            self.write_all(part, made_by)
+        let Some(change) = part.first().filter(|change| is_structural(change)) else {
+            return self.make_step(None, |steps| steps.write_all(part, made_by));
         };
+
+        let carried = moves_cells(change).then(|| CarriedAlong::of(self.store));
+        self.make_step(carried, |steps| {
+            steps.store.note_results_before_move(change);
+            let undo = steps.store.make_structural_part(part, made_by)?;
+            Ok(MadePart { undo, names: None })
+        })
+    }
+
+    /// A cut can empty header cells, or bring other contents into them.
+    fn name_headers_after_cut(
+        &mut self,
+        change: &Change,
+        made_by: MadeBy,
+    ) -> Result<(), ChangeRefusal> {
+        let headers = self.store.headers_after_cut(change).map_err(no_memory)?;
+        let named = self.store.headers_named_by(&headers).map_err(no_memory)?;
+        if named.tables.is_empty() && named.cells.is_empty() {
+            return Ok(());
+        }
+
+        let step = self.make_step(None, |steps| steps.write_with_names(&[], named, made_by))?;
+        self.undo_of_steps.push(step);
+        Ok(())
+    }
+
+    fn make_step(
+        &mut self,
+        carried: Option<CarriedAlong>,
+        make: impl FnOnce(&mut Self) -> Result<MadePart, ChangeRefusal>,
+    ) -> Result<UndoOfStep, ChangeRefusal> {
+        self.store.formula_slots.begin_saving(std::iter::empty());
+        let made = make(self);
         let formulas = self.store.formula_slots.end_saving();
 
         match made {
@@ -205,8 +229,16 @@ impl ChangesInSteps<'_> {
         changes: &[Change],
         made_by: MadeBy,
     ) -> Result<MadePart, ChangeRefusal> {
-        let NamedHeaders { tables, cells } =
-            self.store.headers_named_by(changes).map_err(no_memory)?;
+        let named = self.store.headers_named_by(changes).map_err(no_memory)?;
+        self.write_with_names(changes, named, made_by)
+    }
+
+    fn write_with_names(
+        &mut self,
+        changes: &[Change],
+        NamedHeaders { tables, cells }: NamedHeaders,
+        made_by: MadeBy,
+    ) -> Result<MadePart, ChangeRefusal> {
         let all = changes.iter().chain(&cells);
         let checked = self.store.checked(all, UnsavedLimit::OfWholeEdit)?;
         let undo = self.store.changes_back(&checked)?;

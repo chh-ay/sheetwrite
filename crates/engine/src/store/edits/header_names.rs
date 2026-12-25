@@ -7,7 +7,7 @@
 use std::borrow::Cow;
 
 use rustc_hash::FxHashMap;
-use sheetwrite_base::{Area, CellPos};
+use sheetwrite_base::{Area, CellPos, Shift};
 use sheetwrite_document::{
     AllowedChange, BlockCell, BlockError, BlockParts, BlockSize, CellBlock, CellBlockBuilder,
     CellOffset, CellSource, Change, DocumentObject, HeaderText, ObjectChange, ObjectScope,
@@ -78,6 +78,46 @@ impl CellStore {
         }
 
         Ok(named)
+    }
+
+    /// What the header cells hold where a cut has taken cells away or put them, as if it
+    /// were written there. Empty for any other change.
+    pub(super) fn headers_after_cut(&self, change: &Change) -> Result<Vec<Change>, BlockError> {
+        let places = match change {
+            Change::Shift {
+                sheet,
+                shift: Shift::Cut(cut),
+            } => [(sheet, cut.source()), (sheet, cut.target())],
+            Change::CutToSheet {
+                source,
+                target,
+                cut,
+            } => [(source, cut.source()), (target, cut.target())],
+            Change::Shift { .. }
+            | Change::Permute(_)
+            | Change::Cells { .. }
+            | Change::ScatteredCells { .. }
+            | Change::ClearCells(_)
+            | Change::Styles { .. }
+            | Change::Document(_) => return Ok(Vec::new()),
+        };
+
+        let mut contents = Vec::new();
+        for (sheet_id, area) in places {
+            let Some(sheet) = self.tabs.with_id(sheet_id) else {
+                continue;
+            };
+            for header in self.document().headers_in(sheet_id, area) {
+                let block = self.block_before(sheet, header, BlockParts::Content)?;
+                contents.push(Change::Cells {
+                    sheet: sheet_id.clone(),
+                    first: header.first(),
+                    block: Box::new(block),
+                });
+            }
+        }
+
+        Ok(contents)
     }
 
     /// The formulas of an author are typed with the names before the edit, and written
@@ -181,8 +221,8 @@ impl CellStore {
     ) -> Vec<TypedHeader<'c>> {
         let size = block.size();
         let corner = (first.row.index(), first.col.index());
-        let area = area_at(corner, (size.rows.get(), size.columns.get()));
-        let Some((content, area)) = block.content().zip(area) else {
+        let written = area_at(corner, (size.rows.get(), size.columns.get()));
+        let Some((content, area)) = block.content().zip(written) else {
             return Vec::new();
         };
 

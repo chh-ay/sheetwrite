@@ -170,6 +170,18 @@ const RECORDED: &[Recorded] = &[
         Some("s1 B3:D7 H1,H2,H3"),
     ),
     (
+        "cut_over_whole",
+        "s1 B3:D7 H1,H2,H3",
+        &["cut G1:L9 to A1"],
+        Some(""),
+    ),
+    (
+        "cut_over_whole_other",
+        "Other B3:D7 H1,H2,H3",
+        &["cut G1:L9 to Other!A1"],
+        Some(""),
+    ),
+    (
         "cut_onto_header",
         "s1 B3:D7 H1,H2,H3",
         &["cut G3:G4 to C3"],

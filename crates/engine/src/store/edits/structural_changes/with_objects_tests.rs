@@ -80,7 +80,8 @@ fn edits_that_move_objects_are_undone_redone_and_taken_back_whole() {
     let across_frozen_lines = LineMove::new(merged_rows, 11).unwrap();
     for edit in [
         vec![move_row(11, 3)],
-        vec![cut_onto_the_other(1, 0), without_table("t2")],
+        // The second table goes with it.
+        vec![cut_onto_the_other(1, 0)],
         // Half of the first table's data. The cut back needs the objects behind it.
         vec![cut_onto_the_other(2, 1), without_table("t2")],
         vec![shift_on("s1", LineShift::Move(across_frozen_lines))],
