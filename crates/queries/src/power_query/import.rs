@@ -14,6 +14,9 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::ops::Range;
 
+use sheetwrite_base::number_conversion::usize_from_u32;
+use sheetwrite_base::Axis;
+
 use super::parse::{parse_section, Member};
 use super::syntax::Kind;
 use super::{dependency_order, Loss, QuerySource, SavedQuery};
@@ -25,7 +28,7 @@ use source::{typed_source, DeclaredColumn, TypedSource};
 use steps::Builder;
 
 /// Most columns of an imported table, as a worksheet has no more.
-const COLUMN_COUNT_MAX: u16 = 16_384;
+const COLUMN_COUNT_MAX: u32 = Axis::Column.length();
 /// Most queries of one section; a workbook saves no more.
 const QUERY_COUNT_MAX: usize = 1_024;
 /// Per section. 1,000 queries with 20 steps over 100 columns visit about 10 million.
@@ -113,7 +116,7 @@ impl ColumnIds {
     }
 
     fn columns(&mut self, declared: Vec<DeclaredColumn>) -> Outcome<Vec<ColumnSpec>> {
-        if declared.len() > usize::from(COLUMN_COUNT_MAX) {
+        if declared.len() > usize_from_u32(COLUMN_COUNT_MAX) {
             return refuse("limit", "");
         }
 
