@@ -2,6 +2,8 @@
 //! without rows, so an imported plan is one it accepts. The columns of a plan step never depend
 //! on the rows.
 
+use sheetwrite_base::number_conversion::usize_from_u32;
+
 use super::arguments::{
     column_pairs, conversions, identifier, is_number, name_or_names, names, pairs, text,
     type_mapping, Conversion,
@@ -199,7 +201,7 @@ impl Builder<'_> {
                 detail: format!("{function}: {}", issue.code),
             })?;
         self.budget.spend(self.table.columns().len())?;
-        if self.table.columns().len() > usize::from(COLUMN_COUNT_MAX) {
+        if self.table.columns().len() > usize_from_u32(COLUMN_COUNT_MAX) {
             return refuse("limit", function);
         }
 
