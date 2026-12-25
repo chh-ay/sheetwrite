@@ -3,7 +3,7 @@
 "@sheetwrite/wasm": minor
 ---
 
-**One line makes pages that start with a sheet faster.** With it, the first visit shows its values about 0.4 seconds sooner than with 0.8.1, and without it about 0.2 seconds sooner (measured on "Fast 4G" with a slow processor). The line lets the engine download beside your JavaScript instead of after it. With Vite, also for React, Vue and Svelte, it is the new plugin:
+**One line makes pages that start with a sheet faster.** With it, the first visit of a page with a plain sheet shows its values about 0.2 seconds sooner than with 0.8.1 (measured on "Fast 4G" with a slow processor). The line lets the engine download beside your JavaScript instead of after it. With Vite, also for React, Vue and Svelte, it is the new plugin:
 
 ```ts
 import { sheetwrite } from "@sheetwrite/core/vite";
