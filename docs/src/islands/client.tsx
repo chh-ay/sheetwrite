@@ -67,20 +67,6 @@ const CORE_ISLANDS: Readonly<Record<CoreIslandName, () => Promise<IslandRender>>
     import("../components/ApiSymbolFilter.js").then(({ ApiSymbolFilter }) =>
       with_props(ApiSymbolFilter),
     ),
-  "landing-hero": () =>
-    import("../components/landing/HeroSheet.js").then(({ HeroSheet }) => with_props(HeroSheet)),
-  "landing-architecture": () =>
-    import("../components/landing/ArchitectureScene.js").then(({ ArchitectureScene }) =>
-      with_props(ArchitectureScene),
-    ),
-  "landing-stories": () =>
-    import("../components/landing/StoryReel.js").then(({ StoryReel }) => with_props(StoryReel)),
-  "landing-code": () =>
-    Promise.all([import("../components/landing/CodeTabs.js"), import("./markup.js")]).then(
-      ([{ CodeTabs }, { markupOf: markup_of }]): IslandRender =>
-        (island) =>
-          createComponent(CodeTabs, { panels: markup_of(island) }),
-    ),
 };
 
 const ISLANDS: Readonly<Record<IslandName, () => Promise<IslandRender>>> = {
@@ -377,16 +363,9 @@ if (forwarded === undefined || forwards_in_page) {
   installGridScrollHints();
   installFigureTips();
   installDocsShell();
-  if (document.querySelector(".sw-landing") !== null) {
-    void import("../lib/landing.js").then(({ installLanding: install_landing }) =>
-      install_landing(),
-    );
-  }
-  const hub_preview = document.querySelector<HTMLElement>(".sw-hub-preview");
-  if (hub_preview !== null) {
-    void import("../showcases/hub-preview.js").then(({ installHubPreview: install_hub_preview }) =>
-      install_hub_preview(hub_preview),
-    );
+  const home = document.querySelector<HTMLElement>(".sw-home");
+  if (home !== null) {
+    void import("../home-page/home.js").then(({ startHome: start_home }) => start_home(home));
   }
   revealAnchoredMember();
   injectAnalytics({ framework: "solid" });

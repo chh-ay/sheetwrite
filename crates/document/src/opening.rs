@@ -1,16 +1,21 @@
 //! The long lists of a sheet that is opened. Places come as numbers and texts as
 //! one list, so an object costs no JSON of its own and no undo is written.
 
+use std::collections::BTreeSet;
+
 use sheetwrite_base::{Area, CellPos, Col, Row};
 
 use crate::document::Document;
 use crate::ids::{ObjectId, ObjectScope, SheetId};
 use crate::merge::{Merge, MergeArea};
+use crate::moved_cells::MadeBy;
 use crate::note::{Note, NoteText};
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::shared::SharedObject;
 use crate::object::DocumentObject;
+use crate::objects::Objects;
 use crate::record::{from_json, write_list, Input, Record};
+use crate::rules::merges_on;
 use crate::spill_holder::SpillHolder;
 
 impl Document {
@@ -59,20 +64,15 @@ impl Document {
     /// [`Self::open_notes`] for merges. `areas` holds the first row and column and
     /// the last row and column of each.
     pub fn open_merges(&mut self, sheet_id: &SheetId, first_id: u32, areas: &[u32]) -> bool {
-        let (places, rest) = areas.as_chunks::<4>();
-        if !rest.is_empty() {
+        let Some(places) = areas_from(areas) else {
             return false;
-        }
-
-        let merges = (0..)
-            .zip(places)
-            .map(|(position, &[row, column, last_row, last_column])| {
-                let area = Area::new(cell(row, column)?, cell(last_row, last_column)?);
-                Some(DocumentObject::Merge(Merge {
-                    id: counted_id(first_id, position)?,
-                    area: MergeArea::new(area)?,
-                }))
-            });
+        };
+        let merges = (0..).zip(places).map(|(position, area)| {
+            Some(DocumentObject::Merge(Merge {
+                id: counted_id(first_id, position)?,
+                area: MergeArea::new(area)?,
+            }))
+        });
 
         self.open(sheet_id, merges.collect())
     }
@@ -102,8 +102,54 @@ impl Document {
             changes.push(key, Some(SharedObject::from(object)));
         }
 
-        self.change_tabs_and_objects(Vec::new(), changes).is_ok()
+        self.change_tabs_and_objects(Vec::new(), changes, MadeBy::Peer)
+            .is_ok()
     }
+}
+
+/// Which merges of a sheet go because they meet a table, for a file that is read before
+/// there is a document. Areas are first row and column, last row and column. `None`
+/// when one can't be there.
+#[must_use]
+pub fn positions_of_merges_on_tables(tables: &[u32], merges: &[u32]) -> Option<Vec<u32>> {
+    let scope = ObjectScope::Workbook;
+    let merged = areas_from(merges)?;
+    let mut ids = Vec::with_capacity(merged.len());
+    let mut opened = ObjectChanges::default();
+    for (position, area) in (0..).zip(merged) {
+        let id = counted_id(0, position)?;
+        let merge = DocumentObject::Merge(Merge {
+            id: id.clone(),
+            area: MergeArea::new(area)?,
+        });
+        opened.push(
+            ObjectKey::of(&merge, &scope),
+            Some(SharedObject::from(merge)),
+        );
+        ids.push(id);
+    }
+
+    let mut objects = Objects::default();
+    objects.apply(opened);
+    let areas = areas_from(tables)?.into_iter();
+    let leaving: BTreeSet<_> = areas
+        .flat_map(|area| merges_on(&objects, &scope, area))
+        .map(|key| key.id)
+        .collect();
+
+    let positions = (0..).zip(&ids).filter(|(_, id)| leaving.contains(id));
+    Some(positions.map(|(position, _)| position).collect())
+}
+
+fn areas_from(numbers: &[u32]) -> Option<Vec<Area>> {
+    let (areas, rest) = numbers.as_chunks::<4>();
+    let read = |&[row, column, last_row, last_column]: &[u32; 4]| {
+        Some(Area::new(cell(row, column)?, cell(last_row, last_column)?))
+    };
+
+    rest.is_empty()
+        .then(|| areas.iter().map(read).collect::<Option<Vec<_>>>())
+        .flatten()
 }
 
 /// As `next_id` of `sheet-objects.ts` counts: the zeros keep the ids in order.

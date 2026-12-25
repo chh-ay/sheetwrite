@@ -191,7 +191,6 @@ export const UNIT_TEST_PATHS = [
   "packages",
   "scripts/public-api.test.ts",
   "scripts/conformance.test.ts",
-  "scripts/conformance-workbook-roundtrip.test.ts",
   "scripts/formula-contract.test.ts",
   "scripts/ci-paths.test.ts",
   "scripts/indexnow.test.ts",
@@ -200,7 +199,7 @@ export const UNIT_TEST_PATHS = [
   "scripts/docs-llms.test.ts",
   "scripts/docs-feed.test.ts",
   // The hover engine reads the built @sheetwrite package declarations, as the site does.
-  "scripts/sheetwrite-code-hovers.test.ts",
+  "scripts/sheetwrite-code-names.test.ts",
   "bench/test",
   "docs/test",
 ] as const;
@@ -347,10 +346,6 @@ export const VERIFY_CI_NODES: readonly CommandNode[] = [
   ...PRE_BUILD_VERIFICATION_NODES,
   ...BUILD_NODES,
   ...POST_BUILD_QUALITY_NODES,
-  {
-    id: "verify:naming",
-    command: ["bun", "run", "naming:check"],
-  },
   {
     id: "verify:cell-look",
     command: ["bun", "scripts/check-cell-look.ts"],

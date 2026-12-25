@@ -56,8 +56,12 @@ export class ColumnIndex {
 
   /** Sum of widths of visible columns before `absoluteCol`. */
   leftOf(absoluteCol: number): number {
-    const position = this.positionOf(absoluteCol);
-    return position === -1 ? this.total : (this.offsets[position] ?? this.total);
+    // A hidden column has no place of its own: it is where the next visible one begins.
+    for (let col = absoluteCol; col < this.positions.length; col++) {
+      const position = this.positionOf(col);
+      if (position !== -1) return this.offsets[position] ?? this.total;
+    }
+    return this.total;
   }
 
   /** Visible-column position of `absoluteCol`, or -1 when hidden/out of range. */

@@ -259,35 +259,6 @@ export function RibbonCommandsDiagram() {
   );
 }
 
-/** The Grid section: its pages by what the user does. */
-export function GridSectionDiagram() {
-  return (
-    <TileFigure
-      columns={4}
-      narrowColumns={2}
-      text={{
-        title: "What the Grid pages cover",
-        description:
-          "Edit: editing and clipboard, custom editors, resize, merge and fill. Select: selection and keyboard, search, touch. Commands: the toolbar and ribbon, the context menu, the status bar. Set up: options and presentation, and the grid's methods.",
-      }}
-      tiles={[
-        {
-          eyebrow: "Edit",
-          title: "Change cells",
-          lines: ["Editing, clipboard,", "custom editors, fill"],
-        },
-        { eyebrow: "Select", title: "Move around", lines: ["Selection, keys,", "search, touch"] },
-        {
-          eyebrow: "Commands",
-          title: "Run actions",
-          lines: ["Ribbon, toolbar,", "menu, status bar"],
-        },
-        { eyebrow: "Set up", title: "Configure", lines: ["Options and the", "grid's methods"] },
-      ]}
-    />
-  );
-}
-
 /** Fonts and alignment: style fields and what each paints. */
 export function FontFieldsDiagram() {
   return (
@@ -340,31 +311,6 @@ export function NumberFormatCodesDiagram() {
   );
 }
 
-/** The Formatting section: what each page sets. */
-export function FormattingSectionDiagram() {
-  return (
-    <TileFigure
-      columns={4}
-      narrowColumns={2}
-      text={{
-        title: "What the Formatting pages cover",
-        description:
-          "Styles: fills, borders and the theme. Fonts and alignment: font, size, emphasis, alignment and wrap. Number formats: Excel format codes and locales. Conditional formats: rules that restyle cells from their values.",
-      }}
-      tiles={[
-        {
-          eyebrow: "Styles",
-          title: "Fills, borders",
-          lines: ["And the theme the", "canvas paints with"],
-        },
-        { eyebrow: "Fonts", title: "Text", lines: ["Font, size, emphasis,", "alignment and wrap"] },
-        { eyebrow: "Numbers", title: "Format codes", code: ["$#,##0.00", "0.0%"] },
-        { eyebrow: "Conditional", title: "Rules", lines: ["Restyle cells", "from their values"] },
-      ]}
-    />
-  );
-}
-
 /** Charts: the cells the example's line chart reads. */
 export function ChartRangesDiagram() {
   return (
@@ -411,29 +357,6 @@ export function ChartRangesDiagram() {
   );
 }
 
-/** The Analysis section: cells, the pivots over them and the charts over either. */
-export function AnalysisSectionDiagram() {
-  return (
-    <FlowFigure
-      steps={[
-        { title: "Cells or a table", lines: ["Your rows, a range", "or a workbook table"] },
-        { title: "Pivot table", lines: ["Groups and sums", "the rows"] },
-        {
-          title: "Chart",
-          lines: ["Reads cells or a pivot,", "redraws when they change"],
-          tone: "accent",
-        },
-      ]}
-      note="Dashboards put pivots, slicers, charts and KPI cards on one sheet."
-      text={{
-        title: "How the Analysis features build on each other",
-        description:
-          "A pivot table groups and sums the rows of a range or a workbook table. A chart reads cell ranges, or a pivot, and redraws when they change. Dashboards put pivots, slicers, charts and KPI cards on one sheet.",
-      }}
-    />
-  );
-}
-
 /** Validation, protection and notes: what checks a local write. */
 export function WriteChecksDiagram() {
   return (
@@ -467,40 +390,6 @@ export function WriteChecksDiagram() {
           tone: "muted",
           unreached: true,
         },
-      ]}
-    />
-  );
-}
-
-/** The Data section: what each page does with rows. */
-export function DataSectionDiagram() {
-  return (
-    <TileFigure
-      columns={3}
-      narrowColumns={2}
-      text={{
-        title: "What the Data pages cover",
-        description:
-          "Data operations: sort, filter and views. Datasources: load pages of rows from your source. Host-owned rows: keep rows in your own store. Validation, protection and notes: check and annotate input. Persistence: save documents and versions.",
-      }}
-      tiles={[
-        {
-          eyebrow: "Operations",
-          title: "Sort and filter",
-          lines: ["In place, or the", "view only"],
-        },
-        {
-          eyebrow: "Datasources",
-          title: "Load by page",
-          lines: ["Rows from your", "source, on demand"],
-        },
-        { eyebrow: "Host rows", title: "Your store", lines: ["Rows stay in your", "own records"] },
-        {
-          eyebrow: "Input",
-          title: "Check and note",
-          lines: ["Validation, protection", "and notes"],
-        },
-        { eyebrow: "Persistence", title: "Save", lines: ["Documents and", "named versions"] },
       ]}
     />
   );
@@ -557,40 +446,6 @@ export function FormulaHelpPartsDiagram() {
           title: "Result preview",
           code: ["= 0.99"],
           lines: ["When the formula has no problem"],
-        },
-      ]}
-    />
-  );
-}
-
-/** The Formulas section: what its pages cover. */
-export function FormulasSectionDiagram() {
-  return (
-    <TileFigure
-      columns={3}
-      narrowColumns={2}
-      text={{
-        title: "What the Formulas pages cover",
-        description:
-          "Writing formulas and references, with formula help. Dynamic arrays and spills. Lookups, criteria, finance and the analysis functions. Custom functions. Recalculation: iterative calculation and volatile functions.",
-      }}
-      tiles={[
-        { eyebrow: "Write", title: "References", lines: ["Point mode, help", "and operators"] },
-        { eyebrow: "Arrays", title: "Spills", code: ["=SEQUENCE(3)", "=SUM(A1#)"] },
-        {
-          eyebrow: "Functions",
-          title: "Lookups, analysis",
-          lines: ["XLOOKUP, GROUPBY,", "LAMBDA and more"],
-        },
-        {
-          eyebrow: "Extend",
-          title: "Your functions",
-          lines: ["JavaScript functions", "in formulas"],
-        },
-        {
-          eyebrow: "Recalculate",
-          title: "Cycles, volatiles",
-          lines: ["Iteration, NOW,", "OFFSET, INDIRECT"],
         },
       ]}
     />
@@ -898,17 +753,12 @@ export const FEATURE_DIAGRAMS: Readonly<Record<string, () => JSX.Element>> = {
   "selection-shapes": SelectionShapesDiagram,
   "status-totals": StatusTotalsDiagram,
   "ribbon-commands": RibbonCommandsDiagram,
-  "grid-section": GridSectionDiagram,
   "font-fields": FontFieldsDiagram,
   "number-format-codes": NumberFormatCodesDiagram,
-  "formatting-section": FormattingSectionDiagram,
   "chart-ranges": ChartRangesDiagram,
-  "analysis-section": AnalysisSectionDiagram,
   "write-checks": WriteChecksDiagram,
-  "data-section": DataSectionDiagram,
   "groupby-spill": GroupBySpillDiagram,
   "formula-help": FormulaHelpPartsDiagram,
-  "formulas-section": FormulasSectionDiagram,
   autofilter: AutoFilterDiagram,
   "keyboard-shortcuts": KeyboardShortcutsDiagram,
   "paste-special": PasteSpecialDiagram,

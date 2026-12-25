@@ -33,7 +33,6 @@ export const AT_START = "start";
 
 /** Body pictures by docs address. */
 export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePlacement[]>> = {
-  "/docs/start/first-grid/": [{ after: AFTER_LEAD, picture: "first-grid" }],
   "/docs/start/installation/": [{ after: "runtime-initialization", picture: "load-order" }],
   "/docs/start/engine-families/": [{ after: AFTER_LEAD, picture: "engines" }],
   "/docs/concepts/calculation-engine/": [
@@ -114,7 +113,6 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
     { after: "order-and-precedence", picture: "rule-precedence" },
   ],
   "/docs/features/grid/": [
-    { after: AT_START, picture: "grid-section" },
     {
       after: AT_START,
       shot: {
@@ -329,11 +327,6 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
   "/docs/frameworks/vue/": [{ after: "listen-to-changes", picture: "vue-adapter" }],
   "/docs/frameworks/svelte/": [{ after: "listen-to-changes", picture: "svelte-adapter" }],
   "/docs/frameworks/vanilla/": [{ after: "listen-to-changes", picture: "vanilla-lifecycle" }],
-  "/docs/tutorials/excel-in-javascript/": [{ after: AFTER_LEAD, picture: "tutorial-javascript" }],
-  "/docs/tutorials/excel-in-react/": [{ after: AFTER_LEAD, picture: "tutorial-react" }],
-  "/docs/tutorials/excel-in-vue/": [{ after: AFTER_LEAD, picture: "tutorial-vue" }],
-  "/docs/tutorials/excel-in-svelte/": [{ after: AFTER_LEAD, picture: "tutorial-svelte" }],
-  "/docs/tutorials/excel-in-nodejs/": [{ after: AFTER_LEAD, picture: "tutorial-nodejs" }],
   "/docs/tutorials/spreadsheet-app-with-ribbon/": [
     { after: "shell-ownership", picture: "tutorial-shell" },
   ],
@@ -377,9 +370,7 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
     { after: "release-retained-engine-memory", picture: "engine-memory-release" },
   ],
   // Each release post's summary is placed from lib/releases.ts by rehype-docs-pictures.
-  "/docs/releases/": [{ after: AFTER_LEAD, picture: "releases" }],
   "/docs/features/formatting/": [
-    { after: AT_START, picture: "formatting-section" },
     {
       after: AT_START,
       shot: {
@@ -428,7 +419,6 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
   ],
   "/docs/features/formatting/styles/": [{ after: "resolution-order", picture: "theme-layers" }],
   "/docs/features/analysis/": [
-    { after: AT_START, picture: "analysis-section" },
     {
       after: AT_START,
       shot: {
@@ -475,7 +465,6 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
     },
   ],
   "/docs/features/data/": [
-    { after: AT_START, picture: "data-section" },
     {
       after: AT_START,
       shot: {
@@ -514,7 +503,6 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
     },
   ],
   "/docs/features/formulas/": [
-    { after: AT_START, picture: "formulas-section" },
     {
       after: AT_START,
       shot: {
@@ -564,17 +552,6 @@ export const CARD_ART_NAMES: ReadonlySet<string> = new Set([
   "performance",
 ]);
 
-/** Section pages: the section card's illustration beside the page title. */
-export const SECTION_HEADER_ART: Readonly<Record<string, string>> = {
-  "/docs/start/": "getting-started",
-  "/docs/frameworks/": "frameworks",
-  "/docs/tutorials/": "tutorials",
-  "/docs/concepts/": "concepts",
-  "/docs/features/": "features",
-  "/docs/import-export/": "import-export",
-  "/docs/performance/": "performance",
-};
-
 /**
  * The Releases index and every release post show a release figure. This is
  * `RELEASES_HREF`, kept here so the release registry stays out of page bundles.
@@ -585,7 +562,6 @@ const RELEASES_PREFIX = "/docs/releases/";
 export function pageHasArt(href: string): boolean {
   return (
     (DOCS_PICTURE_PLACEMENTS[href] ?? []).some((placement) => "picture" in placement) ||
-    href in SECTION_HEADER_ART ||
     href.startsWith(RELEASES_PREFIX)
   );
 }

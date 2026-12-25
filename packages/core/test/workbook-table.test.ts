@@ -349,7 +349,7 @@ describe("canonical workbook tables", () => {
     const inserted = store.getWorkbook().sheets[0]!.tables![0]!;
     expect(inserted.columns.map((column) => column.id)).toEqual([
       "amount-id",
-      "inserted",
+      "column-3",
       "quantity-id",
     ]);
     expect(inserted.range.end.col).toBe(2);

@@ -101,6 +101,20 @@ function mount_grid(theme?: Partial<Theme>): {
   return { grid, host, scroller };
 }
 
+it("the active cell's outline ends where the column beside it is hidden", () => {
+  const { grid, host } = mount_grid();
+  grid.applyTransaction({
+    patches: [{ op: "setColumn", sheet: "s1", col: 1, patch: { visible: false } }],
+  });
+  grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 0, col: 0 } });
+  grid.refresh();
+
+  const drawn = host.querySelectorAll<HTMLElement>(".sheetwrite-overlay > div");
+  const widths = [...drawn].map(({ style }) => Number.parseFloat(style.width || "0"));
+  expect(Math.max(...widths)).toBe(COL_WIDTH);
+  grid.destroy();
+});
+
 describe("search highlights follow the active view", () => {
   it("re-maps every highlight when a sort reverses the view", () => {
     const { grid, host } = mount_grid();

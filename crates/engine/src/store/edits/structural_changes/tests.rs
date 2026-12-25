@@ -1,5 +1,7 @@
 use sheetwrite_base::{Area, Axis, Cut, LineMove, LineShift, Lines, Shift};
-use sheetwrite_document::{Change, ChangeRefusal, RowOrder, RowSort, SheetArea, SheetId, Undo};
+use sheetwrite_document::{
+    Change, ChangeRefusal, MadeBy, RowOrder, RowSort, SheetArea, SheetId, Undo,
+};
 
 use crate::sheet_handle::SheetHandle;
 use crate::store::edits::made_changes::tests::{
@@ -186,7 +188,7 @@ fn shift_directly(store: &mut CellStore, shift: LineShift) {
         LineShift::Move(moved) => {
             let (first, count) = place(moved.from());
             let (to, _) = place(moved.landing());
-            let made_by = sheetwrite_document::MadeBy::Peer;
+            let made_by = MadeBy::Peer;
             match moved.from().axis() {
                 Axis::Row => store.move_rows(0, first, count, to, made_by),
                 Axis::Column => store.move_cols(0, first, count, to, made_by),
@@ -217,11 +219,11 @@ fn lines_move_like_before_and_undo_and_redo_lead_back_and_forth() {
 
         let mut redos = Vec::new();
         for (undo, before) in undos.iter().zip(&states).rev() {
-            redos.push(by_change.make_changes(undo.changes()).unwrap().undo);
+            redos.push(by_change.make_undo(undo).unwrap().undo);
             assert_eq!(&repeatable(&by_change), before, "undo in story {seed}");
         }
         for (redo, after) in redos.iter().rev().zip(&states[1..]) {
-            by_change.make_changes(redo.changes()).unwrap();
+            by_change.make_undo(redo).unwrap();
             assert_eq!(&repeatable(&by_change), after, "redo in story {seed}");
         }
     }
@@ -236,7 +238,7 @@ fn an_edit_of_cells_and_moves_is_undone_as_one_and_taken_back_whole() {
         let mut store = two_sheets();
         let (before, random_number) = (repeatable(&store), everything(&store));
 
-        let mut steps = store.changes_in_steps();
+        let mut steps = store.changes_in_steps(MadeBy::Peer);
         let mut is_refused = false;
         for _ in 0..3 {
             let shift = random_line_shift(&mut random, steps.store(), 0);
@@ -268,9 +270,9 @@ fn an_edit_of_cells_and_moves_is_undone_as_one_and_taken_back_whole() {
         } else {
             let made = steps.finish().unwrap();
             let after = repeatable(&store);
-            let redo = store.make_changes(made.undo.changes()).unwrap().undo;
+            let redo = store.make_undo(&made.undo).unwrap().undo;
             assert_eq!(repeatable(&store), before, "undo of story {seed}");
-            store.make_changes(redo.changes()).unwrap();
+            store.make_undo(&redo).unwrap();
             assert_eq!(repeatable(&store), after, "redo of story {seed}");
         }
     }
@@ -355,11 +357,11 @@ fn undo_and_redo_of_sorts_and_cuts_lead_back_and_forth() {
 
         let mut redos = Vec::new();
         for (undo, before) in undos.iter().zip(&states).rev() {
-            redos.push(store.make_changes(undo.changes()).unwrap().undo);
+            redos.push(store.make_undo(undo).unwrap().undo);
             assert_eq!(&repeatable(&store), before, "undo in story {seed}");
         }
         for (redo, after) in redos.iter().rev().zip(&states[1..]) {
-            store.make_changes(redo.changes()).unwrap();
+            store.make_undo(redo).unwrap();
             assert_eq!(&repeatable(&store), after, "redo in story {seed}");
         }
     }
@@ -379,7 +381,7 @@ fn take_sorts_and_cuts_back(mut store: CellStore, seed: u64) {
     let mut random = Random(seed);
     let before = whole_store(&store);
 
-    let mut steps = store.changes_in_steps();
+    let mut steps = store.changes_in_steps(MadeBy::Peer);
     for _ in 0..3 {
         let change = random_sort_or_cut(&mut random, steps.store());
         let _is_refused = steps.make(&[change]).is_err();
@@ -405,11 +407,12 @@ fn take_moves_back(name: &str, start: fn() -> CellStore, seed: u64) {
     let (mut tried, mut untouched) = (start(), start());
     let before = whole_store(&tried);
 
-    let mut steps = tried.changes_in_steps();
+    let mut steps = tried.changes_in_steps(MadeBy::Peer);
     for _ in 0..=random.below(3) {
         let (sheet, sheet_id) = [(0, "s1"), (1, "s2")][random.below(2)];
         let shift = random_line_shift(&mut random, steps.store(), sheet);
-        steps.make(&[shift_on(sheet_id, shift)]).unwrap();
+        // It would tear the table, for example.
+        let _is_refused = steps.make(&[shift_on(sheet_id, shift)]).is_err();
         if random.below(2) == 0 {
             let _calculated = steps.calculated_store();
         }
@@ -419,8 +422,8 @@ fn take_moves_back(name: &str, start: fn() -> CellStore, seed: u64) {
 
     // What is left behind unseen shows in what comes after.
     let next = [shift_of(random_line_shift(&mut random, &tried, 0))];
-    tried.make_changes(&next).unwrap();
-    untouched.make_changes(&next).unwrap();
+    let refusals = [&mut tried, &mut untouched].map(|store| store.make_changes(&next).err());
+    assert_eq!(refusals[0], refusals[1], "{name}, story {seed}");
     let (after, expected) = (whole_store(&tried), whole_store(&untouched));
     assert_eq!(after, expected, "{name}, next edit after story {seed}");
 }

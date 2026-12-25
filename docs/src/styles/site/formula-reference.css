@@ -248,8 +248,8 @@
 }
 .sw-prose .sw-unsupported > li {
   margin: 0;
-  padding: var(--sw-space-3) var(--sw-space-4);
-  border-left: 2px solid var(--sw-border-strong);
+  padding: var(--sw-space-3) 0;
+  border-top: var(--sw-hairline) solid var(--sw-border);
 }
 .sw-prose .sw-unsupported p {
   margin: 0 0 var(--sw-space-1);

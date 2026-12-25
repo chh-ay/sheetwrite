@@ -74,9 +74,9 @@ export const CORE_ROOT: StyleRoot = {
   ],
 };
 
-/** The docs site's own sheets: its controls read tokens; its showcase and
- * landing art still carry their own measures. */
-const DOCS_ART = "docs: showcase, landing and figure art";
+/** The docs site's own sheets: its controls read tokens; its showcase
+ * art and the home page's sheet still carry their own measures. */
+const DOCS_ART = "docs: showcase, home page and figure art";
 const DOCS_PAGES = "docs: page-specific layouts";
 
 export const DOCS_ROOT: StyleRoot = {
@@ -97,20 +97,21 @@ export const DOCS_ROOT: StyleRoot = {
       "styles/content/live-grid.css",
       "styles/docs-figures.css",
       "styles/feature-showcases.css",
-      "styles/landing/architecture.css",
-      "styles/landing/base.css",
-      "styles/landing/code.css",
-      "styles/landing/hero.css",
-      "styles/landing/responsive.css",
-      "styles/landing/story-reel.css",
+      "styles/home/canvas.css",
+      "styles/home/code.css",
+      "styles/home/colors.css",
+      "styles/home/scenes.css",
+      "styles/home/sheet.css",
       "styles/react-workbench.css",
       "styles/showcase-capability-hero.css",
+      "styles/showcase-workbook.css",
       "styles/showcase.css",
       "styles/showcases/demo-video.css",
       "styles/showcases/formatting.css",
       "styles/showcases/formula-assist.css",
       "styles/showcases/formulas.css",
       "styles/showcases/host-rows.css",
+      "styles/showcases/hub.css",
       "styles/showcases/interoperability.css",
       "styles/showcases/performance.css",
       "styles/showcases/proof-cards.css",
@@ -125,7 +126,7 @@ export const DOCS_ROOT: StyleRoot = {
       "styles/content/update.css",
       "styles/reset.css",
       "styles/site/api-reference.css",
-      "styles/site/code-hovers.css",
+      "styles/site/code-explanations.css",
       "styles/site/content-components.css",
       "styles/site/evidence.css",
       "styles/site/formula-reference.css",
