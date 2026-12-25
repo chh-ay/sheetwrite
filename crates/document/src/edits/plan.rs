@@ -97,15 +97,21 @@ impl Planner<'_> {
         match edit {
             Edit::WriteCells { target, values } => self.add_write(&target, values),
             Edit::EnterText { target, text } => self.add_typed(&target, &text),
-            Edit::SetCellStyle { target, style } => self.add_style(&target, Some(&style)),
+            Edit::SetCellStyle { target, style } => {
+                let is_all_there = self.add_style(&target, Some(&style))?;
+                self.report_unchanged(&target, is_all_there);
+                Ok(())
+            }
             Edit::ClearCells { target, parts } => {
                 let clears = |part| parts.as_ref().is_some_and(|all| all.has(part));
+                let mut is_all_there = true;
                 if clears(ClearedPart::Styles) {
-                    self.add_style(&target, None)?;
+                    is_all_there &= self.add_style(&target, None)?;
                 }
                 if parts.is_none() || clears(ClearedPart::Content) {
-                    self.add_clear(&target)?;
+                    is_all_there &= self.add_clear(&target)?;
                 }
+                self.report_unchanged(&target, is_all_there);
                 Ok(())
             }
             Edit::NotSupported(action) => Err(not_possible(action)),
@@ -144,7 +150,8 @@ impl Planner<'_> {
         Ok(())
     }
 
-    fn add_clear(&mut self, address: &A1Reference) -> Result<(), Refusal> {
+    /// Returns whether the cells are blank already.
+    fn add_clear(&mut self, address: &A1Reference) -> Result<bool, Refusal> {
         let sheet = sheet_of(self.workbook, address)?;
         let mut is_all_there = true;
         let mut pieces = Vec::new();
@@ -165,8 +172,7 @@ impl Planner<'_> {
             is_all_there &= self.clear(&sheet, cells)?;
         }
 
-        self.report_unchanged(address, is_all_there);
-        Ok(())
+        Ok(is_all_there)
     }
 
     fn report_unchanged(&mut self, address: &A1Reference, is_all_there: bool) {
@@ -274,7 +280,12 @@ impl Planner<'_> {
     }
 
     /// Nobody asks a validation rule about a style. Without one, the cells lose theirs.
-    fn add_style(&mut self, address: &A1Reference, change: Option<&Style>) -> Result<(), Refusal> {
+    /// Returns whether every cell has the style already.
+    fn add_style(
+        &mut self,
+        address: &A1Reference,
+        change: Option<&Style>,
+    ) -> Result<bool, Refusal> {
         let sheet = sheet_of(self.workbook, address)?;
         let mut is_all_there = true;
 
@@ -286,8 +297,7 @@ impl Planner<'_> {
             is_all_there &= self.restyle(&target, change)?;
         }
 
-        self.report_unchanged(address, is_all_there);
-        Ok(())
+        Ok(is_all_there)
     }
 
     /// Returns whether every cell has the style already.
@@ -297,6 +307,7 @@ impl Planner<'_> {
         let mut is_all_there = is_whole(&pieces, target.area);
 
         for open in pieces {
+            self.check_loaded(target, &open)?;
             let styles = self
                 .workbook
                 .styles_after(open.cells(), change)
@@ -320,13 +331,7 @@ impl Planner<'_> {
             sheet,
             area: open.area(),
         };
-        if let Some(unknown) = self.workbook.cells_not_loaded(open.cells()) {
-            let reference = target.reference(unknown);
-            let message = format!("{reference} isn't loaded yet.");
-            return Err(Box::new(
-                Problem::new(ProblemCode::NotLoaded, message).at(reference),
-            ));
-        }
+        self.check_loaded(&target, open)?;
 
         let is_there = self.workbook.is_blank(open.cells());
         if !is_there {
@@ -334,6 +339,17 @@ impl Planner<'_> {
         }
 
         Ok(is_there)
+    }
+
+    fn check_loaded(&self, target: &Target<'_>, open: &OpenCells) -> Result<(), Refusal> {
+        let Some(unknown) = self.workbook.cells_not_loaded(open.cells()) else {
+            return Ok(());
+        };
+
+        let reference = target.reference(unknown);
+        let message = format!("{reference} isn't loaded yet.");
+        let problem = Problem::new(ProblemCode::NotLoaded, message);
+        Err(Box::new(problem.at(reference)))
     }
 
     /// Returns whether the cells hold the value already.

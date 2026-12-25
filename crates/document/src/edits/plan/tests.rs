@@ -189,12 +189,10 @@ fn refuses_to_change_calculated_cells_and_to_clear_unknown_ones() {
         not_loaded: BTreeSet::from([("s1".to_owned(), 1, 1)]),
         ..Model::default()
     };
-    assert_refused(
-        &loading,
-        &clear("Data!A1:C3"),
-        ProblemCode::NotLoaded,
-        "Data!B2",
-    );
+    let styles = r#"{"action":"clearCells","target":"Data!A1:C3","parts":["styles"]}"#;
+    for list in [clear("Data!A1:C3").as_str(), styles] {
+        assert_refused(&loading, list, ProblemCode::NotLoaded, "Data!B2");
+    }
 }
 
 /// Two edits can fit alone and not together, and memory can end at any time.

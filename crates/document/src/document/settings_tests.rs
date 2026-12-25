@@ -79,7 +79,7 @@ fn a_removed_sheet_takes_what_is_on_it_and_its_undo_brings_it_back() {
     let at = area((0, 0), (1, 1));
     let areas = || Areas::new(vec![at]).unwrap();
     document
-        .change(changes(vec![
+        .change_as_this_person(changes(vec![
             put_on(&on_sheet("s1"), note("n1", cell(0, 0))),
             put_on(&on_sheet("s2"), note("n2", cell(0, 0))),
             put_on(&on_sheet("s2"), link("l1", areas(), to("s1", at))),
@@ -87,14 +87,16 @@ fn a_removed_sheet_takes_what_is_on_it_and_its_undo_brings_it_back() {
         ]))
         .unwrap();
     document
-        .change(settings_change("s1", frozen(2, 1)))
+        .change_as_this_person(settings_change("s1", frozen(2, 1)))
         .unwrap();
 
     let before = document.clone();
     let remove = |id| TabChange::Remove {
         sheet_id: sheet(id),
     };
-    let undo = document.change(tab_changes(vec![remove("s1")])).unwrap();
+    let undo = document
+        .change_as_this_person(tab_changes(vec![remove("s1")]))
+        .unwrap();
 
     assert_eq!(document.settings(&sheet("s1")), None);
     let ids: Vec<_> = document
@@ -111,10 +113,10 @@ fn a_removed_sheet_takes_what_is_on_it_and_its_undo_brings_it_back() {
         .any(|(_, object)| **object == broken));
 
     let after = document.clone();
-    let redo = document.change(undo).unwrap();
+    let redo = document.change_as_this_person(undo).unwrap();
     assert_eq!(document, before);
 
-    document.change(redo).unwrap();
+    document.change_as_this_person(redo).unwrap();
     assert_eq!(document, after);
 
     // The last sheet can't go with the other changes, so none of them is made.
@@ -124,13 +126,13 @@ fn a_removed_sheet_takes_what_is_on_it_and_its_undo_brings_it_back() {
         visibility: SheetVisibility::Hidden,
     }];
     let refusal = Err(DocumentRefusal::Tab(TabRefusal::NoVisibleSheet));
-    assert_eq!(document.change(last), refusal);
+    assert_eq!(document.change_as_this_person(last), refusal);
     assert_eq!(document, after);
 
     let mut to_unknown = settings_change("s2", frozen(1, 1));
     to_unknown.settings.push((sheet("s1"), frozen(1, 1)));
     let refusal = Err(DocumentRefusal::NoSuchSheet(sheet("s1")));
-    assert_eq!(document.change(to_unknown), refusal);
+    assert_eq!(document.change_as_this_person(to_unknown), refusal);
     assert_eq!(document, after);
 }
 
@@ -159,7 +161,7 @@ fn new_objects_are_on_sheets_that_exist_and_point_to_them() {
     ] {
         let mut document = before.clone();
         let refusal = Err(DocumentRefusal::NoSuchSheet(sheet(missing)));
-        assert_eq!(document.change(change), refusal);
+        assert_eq!(document.change_as_this_person(change), refusal);
         assert_eq!(document, before);
     }
 
@@ -168,13 +170,13 @@ fn new_objects_are_on_sheets_that_exist_and_point_to_them() {
         removing(put_on(&on_sheet("s2"), link_to("s1"))),
     ] {
         let mut document = before.clone();
-        let undo = document.change(change).unwrap();
+        let undo = document.change_as_this_person(change).unwrap();
         let objects: Vec<_> = document.objects().all().collect();
         let areas = Areas::new(vec![at]).unwrap();
         let broken = link("l1", areas, LinkTarget::Broken);
         assert_eq!(objects, [(&on_sheet("s2"), &broken.into())]);
 
-        document.change(undo).unwrap();
+        document.change_as_this_person(undo).unwrap();
         assert_eq!(document, before);
     }
 }
@@ -198,12 +200,12 @@ fn a_pivot_is_not_put_on_a_missing_sheet() {
 
     let mut document = two_sheets();
     let refusal = Err(DocumentRefusal::NoSuchSheet(sheet("s9")));
-    assert_eq!(document.change(pivot_on("s9")), refusal);
+    assert_eq!(document.change_as_this_person(pivot_on("s9")), refusal);
 
     // One that is there already stays as it was.
-    document.change(pivot_on("s1")).unwrap();
+    document.change_as_this_person(pivot_on("s1")).unwrap();
     let before = document.clone();
-    assert_eq!(document.change(pivot_on("s9")), refusal);
+    assert_eq!(document.change_as_this_person(pivot_on("s9")), refusal);
     assert_eq!(document, before);
 
     let mut with_removal = pivot_on("s1");
@@ -211,7 +213,7 @@ fn a_pivot_is_not_put_on_a_missing_sheet() {
         sheet_id: sheet("s1"),
     }];
     let on_removed = Err(DocumentRefusal::NoSuchSheet(sheet("s1")));
-    assert_eq!(document.change(with_removal), on_removed);
+    assert_eq!(document.change_as_this_person(with_removal), on_removed);
     assert_eq!(document, before);
 }
 
@@ -235,13 +237,15 @@ fn a_removed_sheet_takes_its_pivots_and_leaves_those_that_read_it() {
         pivot_at("on it", "s2", "s1"),
         pivot_at("reads it", "s1", "s2"),
     ];
-    document.change(changes(pivots)).unwrap();
+    document.change_as_this_person(changes(pivots)).unwrap();
 
     let before = document.clone();
     let remove = TabChange::Remove {
         sheet_id: sheet("s1"),
     };
-    let undo = document.change(tab_changes(vec![remove])).unwrap();
+    let undo = document
+        .change_as_this_person(tab_changes(vec![remove]))
+        .unwrap();
 
     let left: Vec<_> = document
         .objects()
@@ -256,7 +260,7 @@ fn a_removed_sheet_takes_its_pivots_and_leaves_those_that_read_it() {
         .collect();
     assert_eq!(left, [("elsewhere", false), ("reads it", true)]);
 
-    document.change(undo).unwrap();
+    document.change_as_this_person(undo).unwrap();
     assert_eq!(document, before);
 }
 
@@ -276,10 +280,12 @@ fn views_of_a_sheet_have_different_names() {
         put_on(&on_sheet("s1"), view("v1", "Open")),
         put_on(&on_sheet("s2"), view("v1", "Open")),
     ];
-    document.change(changes(first)).unwrap();
+    document.change_as_this_person(changes(first)).unwrap();
 
     let same_name = vec![put_on(&on_sheet("s1"), view("v2", "OPEN"))];
-    let refusal = document.change(changes(same_name)).unwrap_err();
+    let refusal = document
+        .change_as_this_person(changes(same_name))
+        .unwrap_err();
     assert!(matches!(
         refusal,
         DocumentRefusal::Object(ObjectRefusal::NameTaken(key)) if key.id == id("v1")
@@ -413,11 +419,11 @@ fn undoing_a_move_restores_the_settings() {
         for _ in 0..random.below(9) {
             let sheet_id = ["s1", "s2"][usize::from(random.may())];
             let change = settings_change(sheet_id, random.settings());
-            document.change(change).unwrap();
+            document.change_as_this_person(change).unwrap();
         }
 
         let view = put_on(&on_sheet("s1"), random.view());
-        document.change(changes(vec![view])).unwrap();
+        document.change_as_this_person(changes(vec![view])).unwrap();
 
         let before = document.clone();
         let moved = match random.below(4) {
@@ -442,7 +448,7 @@ fn undoing_a_move_restores_the_settings() {
             .move_cells(&moved.reversed(), ObjectChanges::default(), &A1Text)
             .unwrap();
         document
-            .change(outcome.not_restored_by_moving_back)
+            .change_as_this_person(outcome.not_restored_by_moving_back)
             .unwrap();
         assert_eq!(document, before, "round {round}: {moved:?}");
 

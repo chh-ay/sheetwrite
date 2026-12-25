@@ -243,7 +243,7 @@ impl NumberFormat {
             Self::BuiltIn(format) => format.code()?,
             Self::Code(code) => code.as_str(),
         };
-        (code != "General").then_some(code)
+        (!code.eq_ignore_ascii_case("General")).then_some(code)
     }
 }
 

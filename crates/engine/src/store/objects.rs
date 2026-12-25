@@ -310,7 +310,8 @@ impl CellStore {
     }
 
     /// [`Self::change_document`] for tables, without the code for settings, which would
-    /// come into the first download with them. It goes once that code is there anyway.
+    /// come into the first download with them. It goes when the engine owns the settings
+    /// of sheets, which needs that code there anyway.
     pub(crate) fn change_document_objects(
         &mut self,
         changes: ObjectChanges,

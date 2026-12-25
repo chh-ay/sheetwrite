@@ -3,8 +3,8 @@
 use rustc_hash::FxHashMap;
 use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::{
-    AllowedChange, BlockCell, BlockError, BlockParts, BlockSize, CellBlock, CellOffset, Change,
-    ChangeRefusal, MadeBy, NoRoom, ScatteredCells, SheetArea, SheetId, StyleRuns, Undo,
+    BlockCell, BlockError, BlockParts, BlockSize, CellBlock, CellOffset, Change, ChangeRefusal,
+    MadeBy, NoRoom, ScatteredCells, SheetArea, SheetId, StyleRuns, Undo,
 };
 
 use super::cells_before::parts_of;
@@ -54,68 +54,8 @@ enum WrittenCells<'c> {
     Styles(&'c StyleRuns),
 }
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "`Workbook::undo` will use it, the next step")
-)]
 impl CellStore {
-    /// Makes all the changes in their order, or none of them, and calculates.
-    ///
-    /// The undo holds what is in the cells now, so a redo brings back what someone
-    /// else wrote there in the meantime.
-    ///
-    /// # Errors
-    ///
-    /// Why nothing was changed.
-    pub(crate) fn make_changes(
-        &mut self,
-        allowed: Vec<AllowedChange>,
-    ) -> Result<MadeChanges, ChangeRefusal> {
-        if allowed.iter().any(|own| is_structural(own.change())) {
-            let mut steps = self.changes_in_steps();
-            steps.make(allowed)?;
-            return steps.finish();
-        }
-        let changes: Vec<_> = allowed
-            .into_iter()
-            .map(AllowedChange::into_change)
-            .collect();
-        self.make_cell_changes(&changes)
-    }
-
-    /// Makes an undo or a redo. It may do what an edit may not: a row that was moved
-    /// into a table can leave it again.
-    ///
-    /// # Errors
-    ///
-    /// Why nothing was changed.
-    pub(crate) fn make_undo(&mut self, undo: &Undo) -> Result<MadeChanges, ChangeRefusal> {
-        if undo.changes().iter().any(is_structural) {
-            let mut steps = self.changes_in_steps();
-            steps.make_undo(undo)?;
-            return steps.finish();
-        }
-        self.make_cell_changes(undo.changes())
-    }
-
-    fn make_cell_changes(&mut self, changes: &[Change]) -> Result<MadeChanges, ChangeRefusal> {
-        let checked = self.checked(changes, UnsavedLimit::OfThisList)?;
-        let undo = self.changes_back(&checked)?;
-
-        let revision = self.begin_mutation();
-        let written = self.write_checked(&checked, revision);
-        self.commit_sources();
-
-        written.map(|()| MadeChanges {
-            undo: Undo::new(undo),
-            revision,
-        })
-    }
-}
-
-impl CellStore {
-    /// Whether [`Self::make_changes`] would make these changes now. It changes
-    /// nothing.
+    /// Whether these changes to cells could be made now. It changes nothing.
     ///
     /// # Errors
     ///

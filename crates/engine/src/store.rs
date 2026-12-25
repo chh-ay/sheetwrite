@@ -45,6 +45,7 @@ pub(crate) mod bulk_load;
 mod bulk_load_tests;
 #[cfg(test)]
 mod calculated_column_tests;
+mod cell_look;
 mod cell_reads;
 mod circular;
 #[cfg(test)]
