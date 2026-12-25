@@ -1,7 +1,9 @@
 //! Rows in a new order, and cells that are cut and pasted.
 
 use sheetwrite_base::{Area, Axis, CellPos, Cut};
-use sheetwrite_document::{BlockParts, Change, ChangeRefusal, RowSort, SheetId};
+use sheetwrite_document::{
+    BlockParts, Change, ChangeRefusal, MadeBy, ObjectChanges, RowSort, SheetId,
+};
 
 use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
@@ -11,7 +13,11 @@ use crate::store::edits::undo_record::cell_at;
 use crate::store::CellStore;
 
 impl CellStore {
-    pub(super) fn make_sort(&mut self, sort: &RowSort) -> Result<Vec<Change>, ChangeRefusal> {
+    pub(super) fn make_sort(
+        &mut self,
+        sort: &RowSort,
+        made_by: MadeBy,
+    ) -> Result<Vec<Change>, ChangeRefusal> {
         let any = Area::new(CellPos::A1, CellPos::A1).with_lines(sort.rows());
         let areas: Vec<_> = sort
             .columns()
@@ -29,11 +35,9 @@ impl CellStore {
         let mut objects = Vec::new();
         for (index, &area) in areas.iter().enumerate() {
             let sheet = self.sheet_with(sort.sheet_id(), area)?;
-            let (row, column) = first_of(area);
-            let column_count = usize_from_u32(area.lines(Axis::Column).count());
             // Whoever plans a sort refuses one that takes a spill apart. Here it is
             // decided already, perhaps by someone who saw no spill.
-            let status = self.permute_rows(sheet.raw(), row, column, column_count, rows, true);
+            let status = self.reorder_rows(sheet, area, rows, made_by);
             if status != BLOCK_OK {
                 let refusal = self.why_not_moved();
                 self.take_back_sorted(sort, &areas[..index], &objects);
@@ -54,16 +58,7 @@ impl CellStore {
             let Ok(sheet) = self.sheet_with(sort.sheet_id(), area) else {
                 continue;
             };
-            let (row, column) = first_of(area);
-            let column_count = usize_from_u32(area.lines(Axis::Column).count());
-            let status = self.permute_rows(
-                sheet.raw(),
-                row,
-                column,
-                column_count,
-                back.as_slice(),
-                true,
-            );
+            let status = self.reorder_rows(sheet, area, back.as_slice(), MadeBy::Undo);
             debug_assert_eq!(status, BLOCK_OK, "the way back of a sort that was made");
             let _restored_below = self.objects_back();
         }
@@ -104,9 +99,10 @@ impl CellStore {
 
     pub(super) fn make_cut(
         &mut self,
-        source: &SheetId,
-        target: &SheetId,
+        [source, target]: [&SheetId; 2],
         cut: Cut,
+        objects: &ObjectChanges,
+        made_by: MadeBy,
     ) -> Result<Vec<Change>, ChangeRefusal> {
         let from = self.sheet_with(source, cut.source())?;
         let to = self.sheet_with(target, cut.target())?;
@@ -133,17 +129,14 @@ impl CellStore {
         );
         undo.extend(self.formulas_before(&losses)?);
 
-        let status = self.move_cells(
-            from_handle,
-            row,
-            column,
-            row_count,
-            column_count,
-            to_handle,
-            to_row,
-            to_column,
-            false,
-        );
+        let edit = self
+            .cell_move(
+                [from, to],
+                [row, column, row_count, column_count, to_row, to_column],
+                false,
+            )
+            .ok_or(ChangeRefusal::NotMadeHere)?;
+        let status = self.make_cell_move(&edit, objects, made_by);
         self.finish_move(status, undo)
     }
 
@@ -180,7 +173,8 @@ impl CellStore {
             return Err(self.why_not_moved());
         }
 
-        undo.extend(self.objects_back());
+        // Right behind the cut back, so that they can be made together.
+        undo.splice(1..1, self.objects_back());
         Ok(undo)
     }
 }

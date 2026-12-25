@@ -100,7 +100,10 @@ export interface VisibleWindowView {
 
 /** What a window's numbers show, by the offset of their cell in `values`. */
 export interface WindowNumbers {
-  /** The text of each number; `#` fills the cell, as for a date Excel cannot show. */
+  /**
+   * The text of each number, and of each text its format changes; `#` fills the
+   * cell, as for a date Excel cannot show.
+   */
   readonly texts: readonly (string | undefined)[];
   /** Excel's color number of the format's section, 1 to 56, or 0. */
   readonly colors: Uint8Array;
