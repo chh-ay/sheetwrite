@@ -3,7 +3,7 @@ use sheetwrite_base::Axis;
 use crate::areas::Areas;
 use crate::formula::{Formula, FormulaChange};
 use crate::ids::{ObjectId, ObjectScope};
-use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
+use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, OwnFormulas, WithoutMissingSheets};
 use crate::record::{checked_text, one_of, record};
 use crate::sheet_area::SheetArea;
 use crate::short_text::ShortText;
@@ -27,7 +27,7 @@ one_of! {
 
 record! {
     /// On a sheet, it hides the name of the workbook that is spelled the same.
-    DefinedName {
+    DefinedName changed by field {
         id: ObjectId = "id",
         name: NameText = "name",
         target: NameTarget = "target",
@@ -83,6 +83,14 @@ impl FollowsCells for DefinedName {
                 on_target_sheet: None,
             }
         }
+    }
+}
+
+impl OwnFormulas for DefinedName {
+    const CHANGED_TOGETHER: &'static [&'static str] = &[];
+
+    fn rule_areas(&self) -> Option<&Areas> {
+        None
     }
 
     fn with_formulas(&self, _areas: Option<Areas>, change: &mut FormulaChange<'_>) -> Option<Self> {

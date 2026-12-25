@@ -1,5 +1,5 @@
-//! The long lists of a sheet that is opened. Places come as numbers and texts as
-//! one list, so an object costs no JSON of its own and no undo is written.
+//! The long lists of a sheet that is opened. Places come as numbers, so an object costs no
+//! JSON of its own and no undo is written.
 
 use std::collections::BTreeSet;
 
@@ -9,60 +9,17 @@ use crate::document::Document;
 use crate::ids::{ObjectId, ObjectScope, SheetId};
 use crate::merge::{Merge, MergeArea};
 use crate::moved_cells::MadeBy;
-use crate::note::{Note, NoteText};
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::shared::SharedObject;
 use crate::object::DocumentObject;
 use crate::objects::Objects;
-use crate::record::{from_json, write_list, Input, Record};
 use crate::rules::merges_on;
 use crate::spill_holder::SpillHolder;
 
 impl Document {
-    /// Adds notes with ids that count up from `first_id`. `cells` holds the row and
-    /// column of each, `texts` is a JSON list, and `shown` holds the positions of
-    /// those that are always shown, in order. Returns `false`, adding none, when
+    /// Adds merges with ids that count up from `first_id`. `areas` holds the first row
+    /// and column and the last row and column of each. Returns `false`, adding none, when
     /// one can't be there.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
-    pub fn open_notes(
-        &mut self,
-        sheet_id: &SheetId,
-        first_id: u32,
-        cells: &[u32],
-        texts: &str,
-        shown: &[u32],
-    ) -> bool {
-        let Ok(Texts(note_texts)) = from_json(texts) else {
-            return false;
-        };
-
-        let (places, rest) = cells.as_chunks::<2>();
-        if !rest.is_empty() || places.len() != note_texts.len() {
-            return false;
-        }
-
-        let mut next_shown = shown.iter().peekable();
-        let mut positions = 0..;
-        let notes = places.iter().zip(note_texts).map(|(&[row, column], text)| {
-            let position = positions.next();
-            Some(DocumentObject::Note(Note {
-                id: counted_id(first_id, position?)?,
-                cell: cell(row, column)?,
-                text,
-                is_shown: next_shown
-                    .next_if(|&&other| Some(other) == position)
-                    .is_some(),
-            }))
-        });
-
-        self.open(sheet_id, notes.collect())
-    }
-
-    /// [`Self::open_notes`] for merges. `areas` holds the first row and column and
-    /// the last row and column of each.
     pub fn open_merges(&mut self, sheet_id: &SheetId, first_id: u32, areas: &[u32]) -> bool {
         let Some(places) = areas_from(areas) else {
             return false;
@@ -152,7 +109,7 @@ fn areas_from(numbers: &[u32]) -> Option<Vec<Area>> {
         .flatten()
 }
 
-/// As `next_id` of `sheet-objects.ts` counts: the zeros keep the ids in order.
+/// The zeros keep the ids in the order in which they were counted.
 fn counted_id(first: u32, position: u32) -> Option<ObjectId> {
     let number = first.checked_add(position)?;
     ObjectId::new(&format!("{number:012}"))
@@ -163,18 +120,6 @@ fn cell(row: u32, column: u32) -> Option<CellPos> {
         row: Row::new(row)?,
         col: Col::new(column)?,
     })
-}
-
-struct Texts(Vec<NoteText>);
-
-impl Record for Texts {
-    fn read(input: &mut Input<'_, '_>) -> Self {
-        Self(input.list(ObjectChanges::COUNT_MAX))
-    }
-
-    fn write(&self, out: &mut String) {
-        write_list(out, &self.0);
-    }
 }
 
 #[cfg(test)]

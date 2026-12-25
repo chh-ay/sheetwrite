@@ -1,7 +1,7 @@
 use super::ModelName;
 use crate::column_id::ColumnId;
-use crate::ids::ObjectId;
-use crate::moved_cells::{FollowsCells, WithoutMissingSheets};
+use crate::ids::{ObjectId, ObjectScope};
+use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
 use crate::record::{checked_list, record};
 use crate::repeats::first_repeat;
 use crate::tabs::Tabs;
@@ -20,7 +20,7 @@ checked_list! {
 record! {
     /// A pivot takes its levels as fields in one go. A level whose column is
     /// gone is skipped.
-    Hierarchy {
+    Hierarchy changed by field {
         id: ObjectId = "id",
         name: ModelName = "name",
         table_id: ObjectId = "tableId",
@@ -29,6 +29,10 @@ record! {
 }
 
 impl FollowsCells for Hierarchy {
+    fn after_move(&self, _scope: &ObjectScope, _moved: &MovedCells<'_>) -> AfterMove<Self> {
+        AfterMove::Same
+    }
+
     fn without_missing_sheets(&self, _tabs: &Tabs) -> WithoutMissingSheets<Self> {
         WithoutMissingSheets::Same
     }

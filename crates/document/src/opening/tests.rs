@@ -2,10 +2,6 @@ use crate::document::Document;
 use crate::ids::SheetId;
 use crate::opening::positions_of_merges_on_tables;
 
-const NOTES: &str = r#"[
-    {"type":"note","sheetId":"s1","put":{"id":"000000000007","cell":"B3","text":"a \"b\""}},
-    {"type":"note","sheetId":"s1","put":{"id":"000000000008","cell":"A1","text":"c","shown":true}}
-]"#;
 const MERGES: &str = r#"[
     {"type":"merge","sheetId":"s1","put":{"id":"000000000001","area":"A1:B2"}},
     {"type":"merge","sheetId":"s1","put":{"id":"000000000002","area":"D:E"}}
@@ -28,10 +24,6 @@ fn opening_a_list_gives_the_objects_that_changes_give() {
         document.change_from_json(changes).unwrap();
         Some(document)
     };
-
-    let texts = r#"["a \"b\"","c"]"#;
-    let notes = opened(|document, sheet| document.open_notes(sheet, 7, &[2, 1, 0, 0], texts, &[1]));
-    assert_eq!(notes, changed(NOTES));
 
     let areas = [0, 0, 1, 1, 0, 3, 1_048_575, 4];
     let merges = opened(|document, sheet| document.open_merges(sheet, 1, &areas));
@@ -56,21 +48,6 @@ fn a_merge_that_touches_a_table_leaves_a_read_file() {
 
 #[test]
 fn a_list_with_one_object_that_cannot_be_there_is_refused() {
-    let notes = [
-        (&[0, 0, 0, 0][..], r#"["a","b"]"#), // Two on one cell.
-        (&[0, 0], r#"[""]"#),
-        (&[0, 0], r#"["a","b"]"#),
-        (&[0, 0, 1], r#"["a"]"#),
-        (&[1_048_576, 0], r#"["a"]"#),
-        (&[0, 0], r#"["a""#),
-    ];
-    for (cells, texts) in notes {
-        let open = |document: &mut Document, sheet: &SheetId| {
-            document.open_notes(sheet, 1, cells, texts, &[])
-        };
-        assert_eq!(opened(open), None, "{cells:?} {texts}");
-    }
-
     let merges = [
         &[0, 0, 0, 0][..], // A single cell.
         &[0, 0, 1, 1, 1, 1, 2, 2],

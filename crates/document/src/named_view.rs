@@ -17,7 +17,7 @@ record! {
     /// A way to look at a sheet that somebody saved by name, as a sheet view in
     /// Excel. Who shows it sorts and filters without changing what others see;
     /// the cells are the same for everybody.
-    NamedView {
+    NamedView changed by field {
         id: ObjectId = "id",
         name: ShortText = "name",
         filters: ViewFilters = "filters",

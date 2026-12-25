@@ -17,7 +17,8 @@ use crate::column_id::ColumnId;
 use crate::formula::{Formula, FormulaChange};
 use crate::ids::{ObjectId, ObjectScope};
 use crate::moved_cells::{
-    AfterMove, ColumnEdit, FollowsCells, MovedCells, TableAfter, TableCells, WithoutMissingSheets,
+    AfterMove, ColumnEdit, FollowsCells, MovedCells, OwnFormulas, TableAfter, TableCells,
+    WithoutMissingSheets,
 };
 use crate::record::{checked_list, checked_text, choice, one_of, record};
 use crate::short_text::ShortText;
@@ -127,7 +128,7 @@ record! {
 }
 
 record! {
-    Table {
+    Table changed by field {
         id: ObjectId = "id",
         name: TableName = "name",
         /// With the header and the totals row.
@@ -246,12 +247,14 @@ impl Table {
     }
 }
 
-impl FollowsCells for Table {
-    fn without_missing_sheets(&self, _tabs: &Tabs) -> WithoutMissingSheets<Self> {
-        WithoutMissingSheets::Same
+impl OwnFormulas for Table {
+    const CHANGED_TOGETHER: &'static [&'static str] = &["area", "hideHeader", "columns"];
+
+    /// Each column has a first cell of its own.
+    fn rule_areas(&self) -> Option<&Areas> {
+        None
     }
 
-    /// It has no `rule_areas`, because each column has a first cell of its own.
     fn with_formulas(&self, _areas: Option<Areas>, change: &mut FormulaChange<'_>) -> Option<Self> {
         if !self.has_formulas() {
             return None;
@@ -263,6 +266,12 @@ impl FollowsCells for Table {
             columns: TableColumns::new(changed.collect())?,
             ..self.clone()
         })
+    }
+}
+
+impl FollowsCells for Table {
+    fn without_missing_sheets(&self, _tabs: &Tabs) -> WithoutMissingSheets<Self> {
+        WithoutMissingSheets::Same
     }
 
     fn after_move(&self, scope: &ObjectScope, moved: &MovedCells<'_>) -> AfterMove<Self> {

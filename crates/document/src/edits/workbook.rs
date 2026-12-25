@@ -9,6 +9,8 @@ use crate::edits::apply::Permissions;
 use crate::edits::cell_input::CellInput;
 use crate::formula::{Formula, FormulaReferences};
 use crate::ids::{ObjectId, SheetId};
+use crate::object::change::{ObjectChanges, ObjectKey};
+use crate::object::DocumentObject;
 use crate::protected_range::ProtectedRange;
 use crate::sheet_area::SheetArea;
 use crate::style::Style;
@@ -84,6 +86,13 @@ pub enum RuleAnswer {
     NotLoaded,
 }
 
+#[derive(Debug)]
+pub struct FinishedEdit {
+    pub local_revision: u32,
+    /// Those that changed, as they are now.
+    pub changed_objects: ObjectChanges,
+}
+
 /// Whether an edit goes into the list of what the user can undo.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UndoList {
@@ -132,6 +141,11 @@ pub trait EditedWorkbook: ProtectedWorkbook {
 
     /// By the name as someone typed it, in capital or small letters.
     fn sheet(&self, typed_name: &str) -> Option<EditedSheet>;
+
+    fn object(&self, key: &ObjectKey) -> Option<DocumentObject>;
+
+    /// Another one each time.
+    fn new_object_id(&self) -> ObjectId;
 
     /// Those with a cell in one of the areas.
     fn validation_rules(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ValidationRule>;
@@ -218,13 +232,13 @@ pub trait EditableWorkbook: EditedWorkbook + Sized {
     /// Why none of these was made. Those of earlier calls stay.
     fn make(&mut self, changes: Vec<AllowedChange>) -> Result<(), ChangeRefusal>;
 
-    /// Keeps all changes with one new revision, which it returns, and as one entry
-    /// of the undo list if they go there.
+    /// Keeps all changes with one new revision, and as one entry of the undo list if they
+    /// go there.
     ///
     /// # Errors
     ///
     /// Why they can't be kept. Then everything is as it was before the first one.
-    fn finish(self, undo_list: UndoList) -> Result<u32, ChangeRefusal>;
+    fn finish(self, undo_list: UndoList) -> Result<FinishedEdit, ChangeRefusal>;
 
     /// Leaves everything as it was before the first change.
     fn take_back(self);

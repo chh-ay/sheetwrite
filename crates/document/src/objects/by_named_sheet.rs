@@ -13,7 +13,7 @@ use crate::formula::{FormulaReferences, ReferenceFromCell};
 use crate::ids::{ObjectId, ObjectScope, SheetId};
 use crate::object::change::ObjectKey;
 use crate::object::DocumentObject;
-use crate::object_type::ObjectType;
+use crate::object_type::{MovedBy, ObjectType};
 
 /// The references of each formula of an object, in the order of
 /// `FollowsCells::with_formulas`, seen from the cell it is written for. `None`
@@ -42,33 +42,8 @@ struct ReadObject {
     named_sheets: Vec<SheetId>,
 }
 
-/// Whether the objects of this type can only be changed by edits of their own
-/// sheet and of those that they name in a formula or a name.
-pub(super) const fn is_found_by_sheet(object_type: ObjectType) -> bool {
-    matches!(
-        object_type,
-        ObjectType::Note
-            | ObjectType::Link
-            | ObjectType::Merge
-            | ObjectType::ProtectedRange
-            | ObjectType::SpillHolder
-            | ObjectType::ValidationRule
-            | ObjectType::ConditionalFormat
-            | ObjectType::Table
-            | ObjectType::DefinedName
-    )
-}
-
-/// Whether objects of this type can name a sheet.
-pub(super) const fn can_name_sheets(object_type: ObjectType) -> bool {
-    matches!(
-        object_type,
-        ObjectType::ProtectedRange
-            | ObjectType::ValidationRule
-            | ObjectType::ConditionalFormat
-            | ObjectType::Table
-            | ObjectType::DefinedName
-    )
+const fn can_name_sheets(object_type: ObjectType) -> bool {
+    matches!(object_type.moved_by(), MovedBy::NamedSheets)
 }
 
 impl ObjectsByNamedSheet {

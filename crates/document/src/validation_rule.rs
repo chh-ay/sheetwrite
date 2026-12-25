@@ -1,8 +1,8 @@
 use crate::areas::Areas;
 use crate::comparison::RuleComparison;
 use crate::formula::{Formula, FormulaChange};
-use crate::ids::ObjectId;
-use crate::moved_cells::{FollowsCells, WithoutMissingSheets};
+use crate::ids::{ObjectId, ObjectScope};
+use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, OwnFormulas, WithoutMissingSheets};
 use crate::record::{checked_list, checked_text, choice, one_of, record};
 use crate::scalar_value::ScalarValue;
 use crate::tabs::Tabs;
@@ -109,7 +109,7 @@ record! {
 record! {
     /// What can be typed into cells. Its formulas are written for the first cell
     /// of its first area.
-    ValidationRule {
+    ValidationRule changed by field {
         id: ObjectId = "id",
         areas: Areas = "areas",
         /// `None` takes any value: the rule only shows its prompt.
@@ -121,9 +121,18 @@ record! {
 }
 
 impl FollowsCells for ValidationRule {
+    /// Never asked: a rule always goes by its formulas, also when it has none.
+    fn after_move(&self, _scope: &ObjectScope, _moved: &MovedCells<'_>) -> AfterMove<Self> {
+        AfterMove::Same
+    }
+
     fn without_missing_sheets(&self, _tabs: &Tabs) -> WithoutMissingSheets<Self> {
         WithoutMissingSheets::Same
     }
+}
+
+impl OwnFormulas for ValidationRule {
+    const CHANGED_TOGETHER: &'static [&'static str] = &["areas", "condition"];
 
     fn rule_areas(&self) -> Option<&Areas> {
         Some(&self.areas)
