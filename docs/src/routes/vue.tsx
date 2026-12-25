@@ -4,12 +4,10 @@ import VueSnippetSource from "@docs/showcases/snippets/vue-workbench.mdx?source"
 import { createFileRoute } from "@tanstack/solid-router";
 import { NoHydration } from "solid-js/web";
 
-import { FRAMEWORK_PROOF_ART } from "../art/proof-art.js";
 import { Island } from "../islands/Island.js";
 import { VueWorkbenchIsland } from "../showcases/frameworks/FrameworkMount.js";
 import { type FrameworkPanel, FrameworkPage } from "../showcases/frameworks/FrameworkPage.js";
 
-import artStylesheet from "../art/art.css?url";
 import proofCardsStylesheet from "../styles/showcases/proof-cards.css?url";
 import targetsStylesheet from "../styles/showcases/touch-targets.css?url";
 import heroStylesheet from "@docs/styles/showcase-capability-hero.css?url";
@@ -100,7 +98,6 @@ export const Route = createFileRoute("/vue")({
   head: () => ({
     meta: pageMeta("Vue business workbench — Sheetwrite", description, "/vue/"),
     links: [
-      { rel: "stylesheet", href: artStylesheet },
       { rel: "stylesheet", href: targetsStylesheet },
       { rel: "stylesheet", href: stageStylesheet },
       { rel: "stylesheet", href: heroStylesheet },
@@ -117,7 +114,6 @@ function VueRoute() {
     <NoHydration>
       <FrameworkPage
         code={code}
-        proofArt={FRAMEWORK_PROOF_ART}
         description={description}
         eyebrow="Vue"
         framework="vue"

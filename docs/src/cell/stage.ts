@@ -16,6 +16,8 @@ export type Pointer = { readonly x: number; readonly y: number } | null;
 export interface Scene {
   readonly width: number;
   readonly height: number;
+  /** How much further it goes on both sides: a page shows that part, a card doesn't. */
+  readonly margin?: number;
   /** The moment, in seconds, that stands for the scene when nothing moves. */
   readonly still: number;
   /** Builds the scene and gives the function that draws it at a time in seconds. */

@@ -494,8 +494,7 @@
   font-weight: var(--sw-weight-semibold);
 }
 
-/* The ownership map: the library lane, the seam naming the interfaces
-   between them, then the host lane. */
+/* The ownership map: the library lane, then the host lane. */
 .sw-showcase__section.sw-proofs-boundary {
   max-width: none;
   gap: var(--sw-space-4);
@@ -518,19 +517,9 @@
   height: 100%;
 }
 
-.sw-proofs-boundary__seam {
-  width: min(100%, 20rem);
-  justify-self: center;
-}
-
 @media (min-width: 72rem) {
   .sw-proofs-boundary__map {
-    grid-template-columns: minmax(0, 1fr) 18rem minmax(0, 1fr);
-    gap: 0;
-  }
-
-  .sw-proofs-boundary__seam {
-    width: 100%;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
 }
 

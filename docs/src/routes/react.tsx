@@ -4,12 +4,10 @@ import ReactSnippetSource from "@docs/showcases/snippets/react-workbench.mdx?sou
 import { createFileRoute } from "@tanstack/solid-router";
 import { NoHydration } from "solid-js/web";
 
-import { FRAMEWORK_PROOF_ART } from "../art/proof-art.js";
 import { Island } from "../islands/Island.js";
 import { ReactWorkbenchIsland } from "../showcases/frameworks/FrameworkMount.js";
 import { type FrameworkPanel, FrameworkPage } from "../showcases/frameworks/FrameworkPage.js";
 
-import artStylesheet from "../art/art.css?url";
 import proofCardsStylesheet from "../styles/showcases/proof-cards.css?url";
 import targetsStylesheet from "../styles/showcases/touch-targets.css?url";
 import demoSelectStylesheet from "@docs/styles/demo-select.css?url";
@@ -99,7 +97,6 @@ export const Route = createFileRoute("/react")({
   head: () => ({
     meta: pageMeta("React analytics workbench — Sheetwrite", description, "/react/"),
     links: [
-      { rel: "stylesheet", href: artStylesheet },
       { rel: "stylesheet", href: targetsStylesheet },
       { rel: "stylesheet", href: stageStylesheet },
       { rel: "stylesheet", href: heroStylesheet },
@@ -118,7 +115,6 @@ function ReactRoute() {
     <NoHydration>
       <FrameworkPage
         code={code}
-        proofArt={FRAMEWORK_PROOF_ART}
         description={description}
         eyebrow="React"
         framework="react"

@@ -46,7 +46,7 @@ export const CONTENT_COMPONENTS = {
   Steps: [],
   Step: ["title", "id", "titleSize"],
   CardGroup: ["cols"],
-  Card: ["title", "href", "icon", "illustration", "screenshot", "alt", "size", "cta"],
+  Card: ["title", "href", "icon", "picture", "screenshot", "alt", "size", "cta"],
   Note: ["title"],
   Tip: ["title"],
   Warning: ["title"],
@@ -137,9 +137,10 @@ export function shotUrl(name: string, theme: "light" | "dark", scale: 1 | 2): st
   return `${SHOTS_PATH}${name}-${theme}-${scale}x.avif`;
 }
 
-/** Where diagram and illustration SVG files live. */
+/** Where diagram SVG files live. */
 export const DIAGRAMS_PATH = "/figures/diagrams/";
-export const ILLUSTRATIONS_PATH = "/figures/illustrations/";
+/** Stands for a card's picture until rehype-docs-pictures puts it in. */
+export const CARD_PICTURE_TAG = "card-picture";
 
 const text = (value: string): ContentNode => ({ type: "text", value });
 
@@ -301,7 +302,7 @@ function card(node: ContentNode): ContentNode {
     title: required(node, "title"),
     href: attribute(node, "href"),
     icon: attribute(node, "icon"),
-    illustration: attribute(node, "illustration"),
+    picture: attribute(node, "picture"),
     screenshot:
       attribute(node, "screenshot") === undefined
         ? undefined
@@ -322,8 +323,8 @@ export interface DocCard {
   href?: string;
   /** A sprite icon above the title. */
   icon?: string;
-  /** An illustration in public/figures/illustrations, across the top; replaces the icon. */
-  illustration?: string;
+  /** A picture with the cell (cell/pictures.ts), across the top; replaces the icon. */
+  picture?: string;
   /** A capture from the screenshot script, across the top; replaces the icon. */
   screenshot?: { name: string; alt: string; size: ShotSize };
   /** The link text at the foot of a linked card. */
@@ -332,47 +333,34 @@ export interface DocCard {
   badge?: HastNode;
 }
 
-/** What a card shows above its title: a screenshot, an illustration, an icon or nothing. */
+/** What a card shows above its title: a screenshot, a picture, an icon or nothing. */
 function card_art(
   icon: string | undefined,
-  illustration: string | undefined,
+  picture: string | undefined,
   screenshot: DocCard["screenshot"],
 ): HastNode[] {
   if (screenshot !== undefined) {
     const shots = themed_shots(screenshot.name, screenshot.alt, screenshot.size, CARD_SHOT_SIZES);
     return [{ ...shots, properties: { className: ["sw-shots", "sw-card__shot"] } }];
   }
-  if (illustration !== undefined) {
-    return [
-      element(
-        "svg",
-        [element("use", [], { href: `${ILLUSTRATIONS_PATH}${illustration}.svg#art` })],
-        {
-          className: ["sw-card__art"],
-          viewBox: "0 0 320 160",
-          ariaHidden: "true",
-          focusable: "false",
-        },
-      ),
-    ];
-  }
+  if (picture !== undefined) return [element(CARD_PICTURE_TAG, [], { dataName: picture })];
   return icon === undefined
     ? []
     : [element("span", [spriteIcon(icon, "lg")], { className: ["sw-card__icon"] })];
 }
 
-/** One card: a link when it has an `href`, with its illustration or icon on top. */
+/** One card: a link when it has an `href`, with its picture or icon on top. */
 export function docCard({
   title,
   body,
   href,
   icon,
-  illustration,
+  picture,
   screenshot,
   cta,
   badge,
 }: DocCard): HastNode {
-  const art = card_art(icon, illustration, screenshot);
+  const art = card_art(icon, picture, screenshot);
   const heading = element("span", [text(title)], { className: ["sw-card__title"] });
   const content = [
     ...art,

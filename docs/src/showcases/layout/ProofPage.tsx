@@ -1,6 +1,5 @@
 import { For, type JSX } from "solid-js";
 
-import { BoundarySeam } from "../../art/diagrams.js";
 import { ShowcaseSection } from "./ShowcaseLayout.js";
 import type { ShowcaseCode, ShowcaseTab } from "./ShowcasePage.js";
 
@@ -19,8 +18,6 @@ export interface BoundaryRow {
 /** The text of a protocol showcase page, which its route owns. */
 export interface ProofPageContent {
   boundary: readonly BoundaryRow[];
-  /** The interfaces the host implements and Sheetwrite calls, each with its methods. */
-  boundaryInterfaces: readonly (readonly [name: string, methods: readonly string[]])[];
   boundaryLede: string;
   description: string;
   guideHref: string;
@@ -38,8 +35,6 @@ interface ProofTabProps {
   stage: JSX.Element;
   /** How it works: sections with their pictures, between the demo and the code. */
   explain?: JSX.Element;
-  /** A picture for each verification point, by its title. */
-  proofArt?: Readonly<Record<string, () => JSX.Element>>;
 }
 
 /**
@@ -60,7 +55,7 @@ export function proofTab(props: Readonly<ProofTabProps>): ShowcaseTab {
     children: (
       <>
         <ShowcaseSection id={`${content.slug}-proof-points`} title="What the scenario proves">
-          <ProofCards art={props.proofArt} points={content.verification} />
+          <ProofCards points={content.verification} />
         </ShowcaseSection>
         <section
           aria-labelledby={`${content.slug}-boundary`}
@@ -79,9 +74,6 @@ export function proofTab(props: Readonly<ProofTabProps>): ShowcaseTab {
               owner="Sheetwrite"
               rows={content.boundary.filter((row) => row.owner === "sheetwrite")}
             />
-            <div class="sw-proofs-boundary__seam">
-              <BoundarySeam interfaces={content.boundaryInterfaces} />
-            </div>
             <BoundaryLane
               label="Host-owned responsibilities"
               lane="host"
@@ -97,36 +89,20 @@ export function proofTab(props: Readonly<ProofTabProps>): ShowcaseTab {
 }
 
 /**
- * What a scenario proves, as cards: each claim with the picture of it (when
- * one is drawn) above its title and detail. Styles: showcase-layout.css.
+ * What a scenario proves, as cards. Styles: showcase-layout.css.
  */
-export function ProofCards(
-  props: Readonly<{
-    points: readonly VerificationPoint[];
-    art?: Readonly<Record<string, () => JSX.Element>> | undefined;
-  }>,
-) {
+export function ProofCards(props: Readonly<{ points: readonly VerificationPoint[] }>) {
   return (
     <ul class="sw-proof-cards">
       <For each={props.points}>
-        {(point) => {
-          const Art = props.art?.[point.title];
-          return (
-            <li>
-              <article class="sw-proof-card">
-                {Art === undefined ? null : (
-                  <div class="sw-proof-card__art">
-                    <Art />
-                  </div>
-                )}
-                <div class="sw-proof-card__body">
-                  <strong>{point.title}</strong>
-                  <p>{point.detail}</p>
-                </div>
-              </article>
-            </li>
-          );
-        }}
+        {(point) => (
+          <li>
+            <article class="sw-proof-card">
+              <strong>{point.title}</strong>
+              <p>{point.detail}</p>
+            </article>
+          </li>
+        )}
       </For>
     </ul>
   );

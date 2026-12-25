@@ -25,7 +25,7 @@ class Player {
   step(seconds: number, pointer: { x: number; y: number } | null): void {
     if (this.draw === undefined || this.scene === undefined) return;
     this.time += seconds;
-    this.draw(this.time, pointer === null ? null : this.inside(pointer, this.scene));
+    this.draw(this.time, pointer === null ? null : this.inside(pointer));
   }
 
   rest(): void {
@@ -34,10 +34,11 @@ class Player {
     this.draw?.(this.time, null);
   }
 
-  private inside(pointer: { x: number; y: number }, scene: Scene): Pointer {
+  private inside(pointer: { x: number; y: number }): Pointer {
     const box = this.svg.getBoundingClientRect();
-    const scale = scene.width / Math.max(1, box.width);
-    return { x: (pointer.x - box.left) * scale, y: (pointer.y - box.top) * scale };
+    const view = this.svg.viewBox.baseVal;
+    const scale = view.width / Math.max(1, box.width);
+    return { x: view.x + (pointer.x - box.left) * scale, y: (pointer.y - box.top) * scale };
   }
 }
 

@@ -50,8 +50,6 @@ interface FrameworkPageProps {
   readonly description: string;
   readonly prompt: string;
   readonly proof: readonly FrameworkProof[];
-  /** A picture for each proof, by its title. */
-  readonly proofArt?: Readonly<Record<string, () => JSX.Element>>;
   /** The panels of a workbench that renders in the browser only. */
   readonly panels?: readonly FrameworkPanel[];
   /** The code behind the workbench. */
@@ -182,7 +180,7 @@ export function FrameworkPage(props: FrameworkPageProps) {
               and Grid APIs.
             </p>
           </header>
-          <ProofCards art={props.proofArt} points={props.proof} />
+          <ProofCards points={props.proof} />
         </section>
 
         <footer class="sw-showcase-page__footer">

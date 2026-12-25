@@ -14,7 +14,6 @@ import DashboardsSnippetSource from "@docs/showcases/snippets/dashboards.mdx?sou
 import { createFileRoute } from "@tanstack/solid-router";
 import { NoHydration } from "solid-js/web";
 
-import { DashboardDiagram, PivotChartDiagram } from "../art/explain-diagrams.js";
 import { Island } from "../islands/Island.js";
 import { AnalysisStage } from "../showcases/analysis/AnalysisStage.js";
 import { DashboardsStage } from "../showcases/dashboards/DashboardsStage.js";
@@ -23,7 +22,6 @@ import { ShowcaseTabsPage } from "../showcases/layout/ShowcasePage.js";
 import { ANALYSIS_WORKBOOK_TITLE } from "../showcases/scenarios/analysis.js";
 import { ExcelDownload } from "../showcases/ui/ExcelDownload.js";
 
-import artStylesheet from "../art/art.css?url";
 import targetsStylesheet from "../styles/showcases/touch-targets.css?url";
 import featureStylesheet from "@docs/styles/feature-showcases.css?url";
 import layoutStylesheet from "@docs/styles/showcase-layout.css?url";
@@ -37,7 +35,6 @@ export const Route = createFileRoute("/showcases/analysis")({
       "/showcases/analysis/",
     ),
     links: [
-      { rel: "stylesheet", href: artStylesheet },
       { rel: "stylesheet", href: targetsStylesheet },
       { rel: "stylesheet", href: layoutStylesheet },
       { rel: "stylesheet", href: featureStylesheet },
@@ -91,11 +88,7 @@ function AnalysisShowcase() {
               />
             ),
             explain: (
-              <ShowcaseSection
-                id="analysis-chart"
-                figure={<PivotChartDiagram />}
-                title="The chart is the pivot's PivotChart"
-              >
+              <ShowcaseSection id="analysis-chart" title="The chart is the pivot's PivotChart">
                 <p>
                   The chart reads the pivot, not its cells, as an Excel PivotChart does. It plots
                   each month that the pivot's filters keep, one line per region, and never a
@@ -147,11 +140,7 @@ function AnalysisShowcase() {
               </>
             ),
             explain: (
-              <ShowcaseSection
-                id="dashboards-rules"
-                figure={<DashboardDiagram />}
-                title="How a dashboard works"
-              >
+              <ShowcaseSection id="dashboards-rules" title="How a dashboard works">
                 <ul>
                   <li>
                     A dashboard is a sheet with <code>kind: "dashboard"</code>. Its pivots compute

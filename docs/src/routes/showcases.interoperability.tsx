@@ -2,7 +2,7 @@ import { pageMeta } from "@docs/lib/seo.js";
 import { createFileRoute } from "@tanstack/solid-router";
 import { NoHydration } from "solid-js/web";
 
-import { XlsxFlowFigure } from "../art/blueprint-figures.js";
+import CellPicture from "../cell/CellPicture.js";
 import { Island } from "../islands/Island.js";
 import { InteropStage } from "../showcases/interop/InteropStage.js";
 import { InteropLabs } from "../showcases/interop/labs/InteropLabs.js";
@@ -50,7 +50,7 @@ function InteroperabilityShowcase() {
         }}
         explain={
           <ShowcaseSection
-            figure={<XlsxFlowFigure />}
+            figure={<CellPicture name="airport" />}
             id="interoperability-flow"
             title="Where a file goes, and where it stops"
           >

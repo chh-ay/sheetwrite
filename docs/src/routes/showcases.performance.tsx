@@ -22,7 +22,7 @@ import { createFileRoute } from "@tanstack/solid-router";
 import { For, Show } from "solid-js";
 import { NoHydration } from "solid-js/web";
 
-import { PagingDiagram, RecalculationDiagram } from "../art/diagrams.js";
+import CellPicture from "../cell/CellPicture.js";
 import { Island } from "../islands/Island.js";
 import { ShowcaseSection } from "../showcases/layout/ShowcaseLayout.js";
 import { ShowcaseTabsPage } from "../showcases/layout/ShowcasePage.js";
@@ -293,7 +293,7 @@ function PerformanceShowcase() {
             ),
             explain: (
               <ShowcaseSection
-                figure={<PagingDiagram />}
+                figure={<CellPicture name="lantern" />}
                 id="performance-paging"
                 title="What stays loaded"
               >
@@ -349,7 +349,7 @@ function PerformanceShowcase() {
             explain: (
               <ShowcaseSection
                 id="recalculation-notes"
-                figure={<RecalculationDiagram />}
+                figure={<CellPicture name="calculation-order" />}
                 title="What the timings include"
               >
                 <ul>

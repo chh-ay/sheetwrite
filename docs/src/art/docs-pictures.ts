@@ -1,9 +1,5 @@
-// Where the docs show pictures: the diagram or screenshot beside each section
-// that explains a mechanism or shows a feature, each section card's
-// illustration, the section pages' header art and the tab landing pages'
-// marks. Read by lib/rehype-docs-pictures.ts (page bodies) and DocsShell (page
-// headers). Pages not listed get no art: API symbol and formula function pages
-// carry none.
+// Which picture or screenshot stands where in the docs pages: after a heading or
+// the lead paragraph. Read by lib/rehype-docs-pictures.ts and DocumentRoute.
 import type { FramedCrop, ShotSize } from "../lib/content-components.js";
 
 /**
@@ -33,17 +29,14 @@ export const AT_START = "start";
 
 /** Body pictures by docs address. */
 export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePlacement[]>> = {
-  "/docs/start/installation/": [{ after: "runtime-initialization", picture: "load-order" }],
-  "/docs/start/engine-families/": [{ after: AFTER_LEAD, picture: "engines" }],
   "/docs/concepts/calculation-engine/": [
     { after: "what-happens-on-an-edit", picture: "calculation-order" },
     { after: "spills", picture: "spill" },
-    { after: "paged-data-and-values-still-loading", picture: "loading" },
-    { after: "errors-are-values", picture: "error-flow" },
-    { after: "volatile-functions", picture: "volatile" },
+    { after: "paged-data-and-values-still-loading", picture: "station" },
+    { after: "errors-are-values", picture: "errors" },
   ],
   "/docs/concepts/documents-and-operations/": [
-    { after: "document-protocol-and-storage-transactions", picture: "document-ops" },
+    { after: "document-protocol-and-storage-transactions", picture: "gate" },
   ],
   "/docs/concepts/error-handling/": [
     {
@@ -70,39 +63,27 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
     },
   ],
   "/docs/concepts/runtime-ownership/": [
+    { after: "architecture-at-a-glance", picture: "kitchen" },
     { after: "virtualization--scaled-scroll", picture: "scrolling" },
   ],
-  "/docs/frameworks/lifecycle/": [{ after: "when-the-grid-is-ready", picture: "generations" }],
-  "/docs/import-export/": [{ after: AFTER_LEAD, picture: "xlsx" }],
+  "/docs/import-export/": [{ after: AFTER_LEAD, picture: "airport" }],
   "/docs/import-export/csv-and-tsv/": [
-    { after: "text-that-looks-like-a-formula", picture: "csv-injection" },
+    { after: "text-that-looks-like-a-formula", picture: "muzzle" },
   ],
-  "/docs/import-export/large-files-and-streaming/": [
-    { after: "streaming-functions", picture: "streaming-import" },
-  ],
-  "/docs/import-export/kept-parts-and-round-trips/": [
-    { after: "parts-sheetwrite-does-not-model", picture: "kept-parts" },
-  ],
-  "/docs/import-export/xlsx-import/": [
-    { after: "choose-how-to-import", picture: "import-contracts" },
-  ],
-  "/docs/features/worker-rendering/": [{ after: "how-it-works", picture: "worker-rendering" }],
-  "/docs/features/accessibility/": [{ after: "the-sr-only-mirror", picture: "aria-mirror" }],
+  "/docs/features/worker-rendering/": [{ after: "how-it-works", picture: "two-floors" }],
+  "/docs/features/accessibility/": [{ after: "the-sr-only-mirror", picture: "radio" }],
   "/docs/features/collaboration/": [
-    { after: "durable-pending-commits", picture: "pending-commits" },
+    { after: "durable-pending-commits", picture: "bottles" },
     { after: "remote-operations-and-version-gaps", picture: "collaboration" },
   ],
-  "/docs/features/data/host-owned-rows/": [{ after: AFTER_LEAD, picture: "row-bridge" }],
+  "/docs/features/data/host-owned-rows/": [{ after: AFTER_LEAD, picture: "bridge" }],
   "/docs/features/data/datasources/": [
-    { after: "storage", picture: "paging" },
-    { after: "cells-that-visible-formulas-read", picture: "formula-reads" },
+    { after: "storage", picture: "lantern" },
+    { after: "cells-that-visible-formulas-read", picture: "fishing" },
   ],
-  "/docs/features/data/persistence/": [
-    { after: "opt-in-version-archives", picture: "version-archive" },
-  ],
-  "/docs/features/data/data-operations/": [{ after: "display-views", picture: "view-pipeline" }],
-  "/docs/features/analysis/data-model/": [{ after: AFTER_LEAD, picture: "relationships" }],
-  "/docs/features/analysis/dashboards/": [{ after: "slicers", picture: "dashboard-slicers" }],
+  "/docs/features/data/persistence/": [{ after: "opt-in-version-archives", picture: "photos" }],
+  "/docs/features/data/data-operations/": [{ after: "display-views", picture: "sorting" }],
+  "/docs/features/analysis/data-model/": [{ after: AFTER_LEAD, picture: "keys" }],
   "/docs/features/formulas/iterative-calculation/": [
     { after: "how-a-cycle-calculates", picture: "iteration" },
   ],
@@ -110,7 +91,7 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
     { after: "spill-references", picture: "spill" },
   ],
   "/docs/features/formatting/conditional-formats/": [
-    { after: "order-and-precedence", picture: "rule-precedence" },
+    { after: "order-and-precedence", picture: "dressing" },
   ],
   "/docs/features/grid/": [
     {
@@ -136,7 +117,6 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
     },
   ],
   "/docs/features/grid/context-menu/": [
-    { after: "how-the-bundled-menu-works", picture: "context-menu" },
     {
       after: AFTER_LEAD,
       shot: {
@@ -147,12 +127,8 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
       },
     },
   ],
-  "/docs/features/grid/custom-editors/": [
-    { after: "editor-contract", picture: "editor-lifecycle" },
-  ],
   "/docs/features/grid/editing-and-clipboard/": [
-    { after: "clipboard-interoperability", picture: "paste-formats" },
-    { after: "paste-special", picture: "paste-special" },
+    { after: "paste-special", picture: "adding" },
     {
       after: AFTER_LEAD,
       shot: {
@@ -188,7 +164,6 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
     },
   ],
   "/docs/features/grid/options-and-presentation/": [
-    { after: "custom-cell-renderers", picture: "cell-renderer-hooks" },
     {
       after: "spreadsheet-and-data-grid-presentation",
       shot: {
@@ -212,8 +187,6 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
     },
   ],
   "/docs/features/grid/search/": [
-    { after: "options-and-result", picture: "search-steps" },
-    { after: "options-and-find-all-in-the-find-bar", picture: "find-all" },
     {
       after: AFTER_LEAD,
       shot: {
@@ -225,7 +198,7 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
     },
   ],
   "/docs/features/grid/selection-and-keyboard/": [
-    { after: "selection-model", picture: "selection-shapes" },
+    { after: "selection-model", picture: "selection" },
     {
       after: "selection-model",
       shot: {
@@ -237,7 +210,6 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
     },
   ],
   "/docs/features/grid/status-bar/": [
-    { after: "what-it-shows", picture: "status-totals" },
     {
       after: AFTER_LEAD,
       shot: {
@@ -250,7 +222,6 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
     },
   ],
   "/docs/features/grid/toolbar-and-ribbon/": [
-    { after: AFTER_LEAD, picture: "ribbon-commands" },
     {
       after: "ribbon",
       shot: {
@@ -261,12 +232,9 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
       },
     },
   ],
-  "/docs/features/grid/touch/": [{ after: "touch-gestures", picture: "touch-gestures" }],
+  "/docs/features/grid/touch/": [{ after: "touch-gestures", picture: "finger" }],
   "/docs/features/formulas/authoring-and-references/": [
-    { after: "point-mode-and-reference-rewriting", picture: "reference-rewrite" },
-  ],
-  "/docs/features/formulas/custom-functions/": [
-    { after: "registration", picture: "custom-functions" },
+    { after: "point-mode-and-reference-rewriting", picture: "references" },
   ],
   "/docs/features/formulas/formula-assist/": [
     {
@@ -281,7 +249,6 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
     },
   ],
   "/docs/features/formulas/formula-help/": [
-    { after: AFTER_LEAD, picture: "formula-help" },
     {
       after: AFTER_LEAD,
       shot: {
@@ -317,21 +284,11 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
     },
   ],
   "/docs/features/formulas/offset-and-indirect/": [
-    { after: "dynamic-references", picture: "dynamic-references" },
+    { after: "dynamic-references", picture: "offset" },
   ],
-  "/docs/features/formulas/operators/": [{ after: "intersection", picture: "reference-operators" }],
-  "/docs/features/formulas/volatile-functions/": [
-    { after: "recalculation-and-clock", picture: "volatile-clock" },
-  ],
-  "/docs/frameworks/react/": [{ after: "listen-to-changes", picture: "react-adapter" }],
-  "/docs/frameworks/vue/": [{ after: "listen-to-changes", picture: "vue-adapter" }],
-  "/docs/frameworks/svelte/": [{ after: "listen-to-changes", picture: "svelte-adapter" }],
-  "/docs/frameworks/vanilla/": [{ after: "listen-to-changes", picture: "vanilla-lifecycle" }],
+  "/docs/features/formulas/operators/": [{ after: "intersection", picture: "intersection" }],
   "/docs/tutorials/spreadsheet-app-with-ribbon/": [
-    { after: "shell-ownership", picture: "tutorial-shell" },
-  ],
-  "/docs/start/upgrade-to-0-6-0/": [
-    { after: "update-packages-together", picture: "upgrade-0-6-0" },
+    { after: "shell-ownership", picture: "building" },
   ],
   "/docs/start/upgrade-to-0-7-0/": [
     {
@@ -356,20 +313,6 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
       },
     },
   ],
-  "/docs/import-export/libreoffice-compatibility/": [
-    { after: "what-the-comparison-proves", picture: "libreoffice-round-trip" },
-  ],
-  "/docs/import-export/xlsx-export/": [{ after: "table-interchange", picture: "xlsx-exports" }],
-  "/docs/reference/api-contract/": [{ after: AFTER_LEAD, picture: "api-gate" }],
-  "/docs/reference/document-operations/": [{ after: "snapshots-and-rebase", picture: "rebase" }],
-  "/docs/reference/events/": [{ after: "event-direction", picture: "event-direction" }],
-  "/docs/performance/benchmark-protocol/": [
-    { after: "matched-local-regression-check", picture: "regression-check" },
-  ],
-  "/docs/performance/memory/": [
-    { after: "release-retained-engine-memory", picture: "engine-memory-release" },
-  ],
-  // Each release post's summary is placed from lib/releases.ts by rehype-docs-pictures.
   "/docs/features/formatting/": [
     {
       after: AT_START,
@@ -394,7 +337,7 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
     },
   ],
   "/docs/features/formatting/fonts-and-alignment/": [
-    { after: "font-and-alignment-fields", picture: "font-fields" },
+    { after: "font-and-alignment-fields", picture: "formatting" },
     {
       after: AFTER_LEAD,
       shot: {
@@ -406,7 +349,7 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
     },
   ],
   "/docs/features/formatting/number-formats/": [
-    { after: "format-codes", picture: "number-format-codes" },
+    { after: "format-codes", picture: "mirrors" },
     {
       after: AFTER_LEAD,
       shot: {
@@ -417,7 +360,6 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
       },
     },
   ],
-  "/docs/features/formatting/styles/": [{ after: "resolution-order", picture: "theme-layers" }],
   "/docs/features/analysis/": [
     {
       after: AT_START,
@@ -441,7 +383,6 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
     },
   ],
   "/docs/features/analysis/charts/": [
-    { after: AFTER_LEAD, picture: "chart-ranges" },
     {
       after: "insert-and-edit-in-the-grid",
       shot: {
@@ -453,7 +394,6 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
     },
   ],
   "/docs/features/analysis/pivot-tables/": [
-    { after: "define-a-pivot", picture: "pivot-flow" },
     {
       after: AFTER_LEAD,
       shot: {
@@ -487,11 +427,8 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
       },
     },
   ],
-  "/docs/features/data/autofilter/": [{ after: AFTER_LEAD, picture: "autofilter" }],
-  "/docs/features/grid/keyboard-shortcuts/": [{ after: AFTER_LEAD, picture: "keyboard-shortcuts" }],
+  "/docs/features/data/autofilter/": [{ after: AFTER_LEAD, picture: "filter" }],
   "/docs/features/data/validation-protection-and-notes/": [
-    { after: "validation", picture: "write-checks" },
-    { after: "error-alerts-and-input-messages", picture: "validation-alerts" },
     {
       after: AFTER_LEAD,
       shot: {
@@ -526,7 +463,7 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
     },
   ],
   "/docs/features/formulas/analysis-formulas/": [
-    { after: "summarize-groupby-pivotby-percentof", picture: "groupby-spill" },
+    { after: "summarize-groupby-pivotby-percentof", picture: "groups" },
     {
       after: AFTER_LEAD,
       shot: {
@@ -539,30 +476,7 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
   ],
 };
 
-/** Section cards (`illustration="…"`) drawn by the art; others keep their image. */
-export const CARD_ART_NAMES: ReadonlySet<string> = new Set([
-  "getting-started",
-  "frameworks",
-  "tutorials",
-  "formatting",
-  "concepts",
-  "features",
-  "import-export",
-  "api-reference",
-  "formulas",
-  "performance",
-]);
-
-/**
- * The Releases index and every release post show a release figure. This is
- * `RELEASES_HREF`, kept here so the release registry stays out of page bundles.
- */
-const RELEASES_PREFIX = "/docs/releases/";
-
-/** Whether a page shows any art, so its head links the art stylesheet; screenshots aren't art. */
+/** Whether a page places a picture, so its head links the art stylesheet; screenshots aren't art. */
 export function pageHasArt(href: string): boolean {
-  return (
-    (DOCS_PICTURE_PLACEMENTS[href] ?? []).some((placement) => "picture" in placement) ||
-    href.startsWith(RELEASES_PREFIX)
-  );
+  return (DOCS_PICTURE_PLACEMENTS[href] ?? []).some((placement) => "picture" in placement);
 }

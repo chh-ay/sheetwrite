@@ -3,7 +3,6 @@ import { createFileRoute } from "@tanstack/solid-router";
 import { For } from "solid-js";
 import { NoHydration } from "solid-js/web";
 
-import { DataGuardsDiagram, SortModesDiagram } from "../art/explain-diagrams.js";
 import { Island } from "../islands/Island.js";
 import { DataEvents } from "../showcases/data-tools/DataEvents.js";
 import { DataToolsStage } from "../showcases/data-tools/DataToolsStage.js";
@@ -18,7 +17,6 @@ import SortSnippetSource from "../showcases/snippets/sort.mdx?source";
 import { SortStage } from "../showcases/sort/SortStage.js";
 import { ExcelDownload } from "../showcases/ui/ExcelDownload.js";
 
-import artStylesheet from "../art/art.css?url";
 import stylesheet from "../styles/showcases/data-tools.css?url";
 import targetsStylesheet from "../styles/showcases/touch-targets.css?url";
 import featureStylesheet from "@docs/styles/feature-showcases.css?url";
@@ -33,7 +31,6 @@ export const Route = createFileRoute("/showcases/data-tools")({
       "/showcases/data-tools/",
     ),
     links: [
-      { rel: "stylesheet", href: artStylesheet },
       { rel: "stylesheet", href: targetsStylesheet },
       { rel: "stylesheet", href: layoutStylesheet },
       { rel: "stylesheet", href: featureStylesheet },
@@ -76,11 +73,7 @@ function DataToolsShowcase() {
               />
             ),
             explain: (
-              <ShowcaseSection
-                id="data-rules"
-                figure={<DataGuardsDiagram />}
-                title="What each rule does"
-              >
+              <ShowcaseSection id="data-rules" title="What each rule does">
                 <ul>
                   <For each={RULE_PROBES}>
                     {(probe) => (
@@ -151,11 +144,7 @@ function DataToolsShowcase() {
               </>
             ),
             explain: (
-              <ShowcaseSection
-                id="sort-rules"
-                figure={<SortModesDiagram />}
-                title="How the sort treats the workbook"
-              >
+              <ShowcaseSection id="sort-rules" title="How the sort treats the workbook">
                 <ul>
                   <li>
                     Values, formulas, styles and notes move with their row. A formula that reads its

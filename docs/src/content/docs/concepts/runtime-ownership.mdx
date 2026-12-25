@@ -4,7 +4,6 @@ description: "How Sheetwrite is built: the WebAssembly engine that holds the dat
 order: 10
 icon: key
 ---
-import RuntimeArchitecture from "../../../components/RuntimeArchitecture";
 
 This page explains which part of Sheetwrite owns what: the engine owns cell
 data, the renderer only paints, and the grid connects them. Read it before you
@@ -15,8 +14,6 @@ write a custom store or move rendering to a worker.
 Sheetwrite splits cleanly into a **data engine** (Rust → WASM) and a **renderer**
 (canvas). The TypeScript core (`@sheetwrite/core`) owns the grid's DOM, the
 scrolling math, user input, and the link between the two.
-
-<RuntimeArchitecture />
 
 The renderer never owns document cells. Each frame requests one bulk resolved
 window per painted pane; an unfrozen sheet uses one window, while frozen panes

@@ -3,9 +3,7 @@ import { COLLABORATION_ACTORS } from "@docs/showcases/collaboration-protocol.js"
 import { createFileRoute } from "@tanstack/solid-router";
 import { NoHydration } from "solid-js/web";
 
-import { CollaborationRecoveryDiagram } from "../art/diagrams.js";
-import { StorageDiagram } from "../art/explain-diagrams.js";
-import { COLLABORATION_PROOF_ART, DATABASE_PROOF_ART } from "../art/proof-art.js";
+import CellPicture from "../cell/CellPicture.js";
 import { Island } from "../islands/Island.js";
 import { CollaborationFaults } from "../showcases/collaboration/CollaborationFaults.js";
 import { CollaborationStage } from "../showcases/collaboration/CollaborationStage.js";
@@ -84,10 +82,6 @@ const COLLABORATION_PAGE: ProofPageContent = {
         "Who a collaborator is, what they may edit, and where the service runs are host decisions. Presence identity is advisory UI state, never access control.",
     },
   ],
-  boundaryInterfaces: [
-    ["PersistenceAdapter", ["load(documentId)", "commit(request)"]],
-    ["RemoteOperationSource", ["subscribe(…)"]],
-  ],
   boundaryLede:
     "Everything moving on this page is the real sync code, running in your browser tab. The server is a stand-in: the jobs listed below stay with your server, never Sheetwrite.",
   description,
@@ -157,7 +151,6 @@ const DATABASE_PAGE: ProofPageContent = {
         "HTTP, WebSocket, queues, regions, backups: the adapter interface is transport-neutral by design and ships no network code.",
     },
   ],
-  boundaryInterfaces: [["PersistenceAdapter", ["load(documentId)", "commit(request)"]]],
   boundaryLede:
     "This showcase saves to and reloads from a real browser database, so you can inspect every step. The parts your product must own stay yours.",
   description: database_description,
@@ -211,11 +204,10 @@ function CollaborationShowcase() {
         label="Sync and storage"
         tabs={[
           proofTab({
-            proofArt: COLLABORATION_PROOF_ART,
             explain: (
               <ShowcaseSection
                 id="collaboration-faults"
-                figure={<CollaborationRecoveryDiagram />}
+                figure={<CellPicture name="collaboration" />}
                 layout="half"
                 title="Protocol faults"
               >
@@ -246,12 +238,9 @@ function CollaborationShowcase() {
             ),
           }),
           proofTab({
-            proofArt: DATABASE_PROOF_ART,
             explain: (
               <ShowcaseSection
-                figure={<StorageDiagram />}
                 id="database-failure-lab"
-                layout="half"
                 title="Failure lab and storage"
               >
                 <Island

@@ -29,21 +29,16 @@ describe("render errors in prerendered pages", () => {
 });
 
 describe("captions in prerendered pages", () => {
-  it("finds a figure caption and a diagram note that show backticks as text", () => {
+  it("finds a figure caption that shows backticks as text", () => {
     const page =
-      "<figure><figcaption>Result: call `setViewSort` to sort the view</figcaption></figure>" +
-      '<div class="sw-art-diagram"><p data-hk="0-1" class="sw-art-note">' +
-      "With `contextMenu: false`, no menu opens.</p></div>";
-    expect(captionBackticks(page)).toEqual([
-      "Result: call `setViewSort` to sort the view",
-      "With `contextMenu: false`, no menu opens.",
-    ]);
+      "<figure><figcaption>Result: call `setViewSort` to sort the view</figcaption></figure>";
+    expect(captionBackticks(page)).toEqual(["Result: call `setViewSort` to sort the view"]);
   });
 
   it("passes captions whose code renders as code, a backtick inside it included", () => {
     const page =
       '<figure><figcaption>Call <code class="sw-code-token">setViewSort</code></figcaption></figure>' +
-      '<p class="sw-art-note">A template literal opens with <code>`</code>.</p>';
+      "<figure><figcaption>A template literal opens with <code>`</code>.</figcaption></figure>";
     expect(captionBackticks(page)).toEqual([]);
   });
 });

@@ -5,7 +5,7 @@ import VersionHistorySnippetSource from "@docs/showcases/snippets/version-histor
 import { createFileRoute } from "@tanstack/solid-router";
 import { NoHydration } from "solid-js/web";
 
-import { VersionsDiagram } from "../art/explain-diagrams.js";
+import CellPicture from "../cell/CellPicture.js";
 import { Island } from "../islands/Island.js";
 import { ShowcaseSection } from "../showcases/layout/ShowcaseLayout.js";
 import { ShowcasePage } from "../showcases/layout/ShowcasePage.js";
@@ -42,7 +42,7 @@ function VersionHistoryShowcase() {
         explain={
           <ShowcaseSection
             id="version-history-rules"
-            figure={<VersionsDiagram />}
+            figure={<CellPicture name="photos" />}
             title="How versions are kept"
           >
             <ul>

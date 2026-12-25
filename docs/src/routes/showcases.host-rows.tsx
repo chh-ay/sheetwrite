@@ -2,7 +2,7 @@ import { pageMeta } from "@docs/lib/seo.js";
 import { createFileRoute } from "@tanstack/solid-router";
 import { NoHydration } from "solid-js/web";
 
-import { HostImportDiagram } from "../art/explain-diagrams.js";
+import CellPicture from "../cell/CellPicture.js";
 import { Island } from "../islands/Island.js";
 import {
   ACCOUNT_COLUMNS,
@@ -46,7 +46,7 @@ function HostRowsShowcase() {
         explain={
           <ShowcaseSection
             id="host-rows-loading"
-            figure={<HostImportDiagram />}
+            figure={<CellPicture name="bridge" />}
             title="How the import loads"
           >
             <p>

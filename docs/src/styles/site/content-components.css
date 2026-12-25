@@ -247,18 +247,8 @@
   --sw-icon-accent: var(--sw-accent);
 }
 
-/* The card's picture, over its title. Illustrations
-   (public/figures/illustrations) draw in these colours, so they follow the
-   theme. */
+/* The card's picture, over its title. */
 .sw-card__art {
-  --sw-art-line: var(--sw-border-strong);
-  --sw-art-ink: var(--sw-fg-muted);
-  --sw-art-muted: color-mix(in srgb, var(--sw-fg-muted) 60%, var(--sw-surface-1));
-  --sw-art-surface: var(--sw-surface-1);
-  --sw-art-accent: var(--sw-accent);
-  --sw-art-accent-soft: var(--sw-accent-soft);
-  --sw-art-on-accent: var(--sw-accent-ink);
-  --sw-art-dot: var(--sw-border);
   display: block;
   width: 100%;
   height: auto;
