@@ -1,13 +1,9 @@
-//! Filter contexts, following "Filter context" in Microsoft's DAX overview.
-//!
-//! A [`Context`] is the pivot cell's items and report filters still in force
-//! (`kept`, one bit per level of the cell, see [`CellFilter`]), plus the
-//! filters `CALCULATE` added. A filter on a column of table `U` filters `U`
-//! and every table that reaches `U` through active many-to-one
-//! relationships, so filters flow from the one side to the many side. A
-//! filter on the rows of a table `T` (a table expression such as
-//! `FILTER(T, …)`) also filters the tables `T` reaches, to the rows its rows
-//! reach, as DAX's expanded tables do.
+//! Filter contexts, following "Filter context" in Microsoft's DAX overview. A [`Context`] has the
+//! pivot cell's items and report filters still in force (`kept`, one bit per level of the cell),
+//! plus the filters `CALCULATE` added. A filter on a column of table `U` filters `U` and every
+//! table that reaches `U` through active many-to-one relationships, so filters flow from the one
+//! side to the many side. A filter on the rows of a table `T`, such as `FILTER(T, …)`, also filters
+//! the tables `T` reaches, to the rows its rows reach, as DAX's expanded tables do.
 
 use std::rc::Rc;
 
@@ -20,18 +16,15 @@ use super::scalar::compare;
 use crate::convert::usize_from_u32;
 use crate::types::{FormulaError, Value};
 
-/// Which data rows of a table a [`RowSet`] holds.
 #[derive(Clone, Debug)]
 enum Listing {
-    /// Rows `0..n`.
     All(u32),
     Listed(Rc<[u32]>),
 }
 
-/// Rows of one table, ascending, and whether the table's blank row is
-/// among them ([`BLANK_ROW`], after the data rows): the row that the
-/// unmatched keys of a relationship relate to, which `VALUES` and `ALL`
-/// list.
+/// Ascending rows of one table, and whether the table's blank row is among them ([`BLANK_ROW`],
+/// after the data rows): the row that the unmatched keys of a relationship relate to, which
+/// `VALUES` and `ALL` list.
 #[derive(Clone, Debug)]
 pub(crate) struct RowSet {
     listing: Listing,
@@ -41,7 +34,6 @@ pub(crate) struct RowSet {
 assert_size!(RowSet, wasm32: 12, native: 24);
 
 impl RowSet {
-    /// Every data row of a table of `count` rows.
     pub(crate) const fn all(count: u32) -> Self {
         Self {
             listing: Listing::All(count),
@@ -49,7 +41,7 @@ impl RowSet {
         }
     }
 
-    /// The listed data rows, which must be ascending.
+    /// `rows` must be ascending.
     pub(crate) const fn listed(rows: Rc<[u32]>) -> Self {
         Self {
             listing: Listing::Listed(rows),
@@ -63,7 +55,7 @@ impl RowSet {
         self
     }
 
-    /// The rows, ascending, then the blank row.
+    /// The rows come ascending, then the blank row.
     pub(crate) fn iter(&self) -> impl Iterator<Item = u32> + '_ {
         let data = match &self.listing {
             Listing::All(count) => RowIter::All(0..*count),
@@ -72,8 +64,7 @@ impl RowSet {
         data.chain(self.blank_row.then_some(BLANK_ROW))
     }
 
-    /// The rows without the blank row, for scans that loop over them
-    /// directly.
+    /// Leaves out the blank row, for scans that loop over the rows directly.
     pub(crate) fn scan_rows(&self) -> ScanRows<'_> {
         match &self.listing {
             Listing::All(count) => ScanRows::Below(*count),
@@ -85,8 +76,7 @@ impl RowSet {
         self.blank_row
     }
 
-    /// Row `index` in [`RowSet::iter`] order; past the data rows, the blank
-    /// row.
+    /// The rows are in [`RowSet::iter`] order; past the data rows comes the blank row.
     pub(crate) fn nth(&self, index: usize) -> u32 {
         let row = match &self.listing {
             Listing::All(count) => u32::try_from(index).ok().filter(|row| row < count),
@@ -107,7 +97,7 @@ impl RowSet {
         self.len() == 0
     }
 
-    /// Whether `row` is among the rows; `None` stands for the blank row.
+    /// `None` stands for the blank row.
     pub(crate) fn contains(&self, row: Option<u32>) -> bool {
         match (row.filter(|found| *found != BLANK_ROW), &self.listing) {
             (None, _) => self.blank_row,
@@ -117,15 +107,12 @@ impl RowSet {
     }
 }
 
-/// The rows of a [`RowSet`] without its blank row: every row below a
-/// count, or a list, ascending.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum ScanRows<'a> {
     Below(u32),
     Listed(&'a [u32]),
 }
 
-/// The data rows of a [`RowSet`], ascending.
 #[derive(Debug)]
 enum RowIter<'a> {
     All(std::ops::Range<u32>),
@@ -143,8 +130,7 @@ impl Iterator for RowIter<'_> {
     }
 }
 
-/// A value as a set key: equal keys are values DAX treats as one group
-/// value. BLANK is its own key; text folds case.
+/// Equal keys are values DAX treats as one group value. BLANK is its own key; text folds case.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum ValueKey {
     Blank,
@@ -156,7 +142,7 @@ pub(crate) enum ValueKey {
 assert_size!(ValueKey, wasm32: 16, native: 24);
 
 impl ValueKey {
-    /// The key of `value`; an error has none.
+    /// An error has no key.
     pub(crate) fn of(value: &Value) -> Option<Self> {
         Some(match value {
             Value::Blank => Self::Blank,
@@ -168,19 +154,16 @@ impl ValueKey {
     }
 }
 
-/// A set of tuples, one key per column.
 pub(crate) type KeySet = FxHashSet<Box<[ValueKey]>>;
 
-/// One filter `CALCULATE` added.
 #[derive(Debug)]
 pub(crate) enum Filter {
-    /// Rows whose `column` value compares to `value` with `operator`.
     Compare {
         column: ColumnId,
         operator: Operator,
         value: Value,
     },
-    /// Rows whose values in `columns`, all of one table, are a tuple of `keys`.
+    /// Rows pass whose values in `columns`, all of one table, are a tuple of `keys`.
     Values {
         columns: Rc<[ColumnId]>,
         keys: Rc<KeySet>,
@@ -202,9 +185,8 @@ impl Filter {
         }
     }
 
-    /// Whether the filter is on a date table's date column, so it replaces
-    /// every filter on that table. A filter of whole rows replaces them
-    /// already.
+    /// A filter on a date table's date column replaces every filter on that table. A filter of
+    /// whole rows replaces them already.
     pub(crate) fn on_date_column(&self, model: &Model<'_>) -> bool {
         match self {
             Self::Compare { column, .. } => model.is_date_column(*column),
@@ -215,8 +197,8 @@ impl Filter {
         }
     }
 
-    /// Whether every column the filter is on is one `removed` names, so
-    /// removing those columns' filters removes this one.
+    /// Whether `removed` names every column the filter is on, so removing those columns' filters
+    /// removes this one.
     fn covered_by(&self, model: &Model<'_>, removed: &impl Fn(ColumnId) -> bool) -> bool {
         match self {
             Self::Compare { column, .. } => removed(*column),
@@ -225,8 +207,7 @@ impl Filter {
         }
     }
 
-    /// Whether `row` of the filter's own table passes it; for
-    /// [`Filter::Rows`], the row is in the list.
+    /// `row` is of the filter's own table.
     fn passes(&self, model: &Model<'_>, row: Option<u32>) -> bool {
         let value_of =
             |column: ColumnId| row.map_or(Value::Blank, |found| model.value(column, found));
@@ -248,18 +229,16 @@ impl Filter {
     }
 }
 
-/// The part of a context that a pivot cell gives: its row items, column
-/// items and report filters, one bit each in [`Context::kept`]. Evaluation
-/// takes it as a type parameter, not a trait object, so no function table
-/// entry pulls the evaluator out of the pivot family.
+/// The part of a context that a pivot cell gives: its row items, column items and report filters,
+/// one bit each in [`Context::kept`]. Evaluation takes it as a type parameter, not a trait object,
+/// so no function table entry pulls the evaluator out of the pivot family.
 pub(crate) trait CellFilter {
     fn all_levels(&self) -> u64;
 
-    /// The bits of the levels whose column `removed` names.
+    /// Returns the bits of the levels whose column `removed` names.
     fn levels_of(&self, removed: impl Fn(ColumnId) -> bool) -> u64;
 
-    /// The rows of `table` the levels in `kept` select, counting only the
-    /// levels on columns `table` reaches under `activation`; `None` when no
+    /// Counts only the levels on columns `table` reaches under `activation`. Returns `None` when no
     /// such level constrains it.
     fn rows(
         &self,
@@ -268,17 +247,15 @@ pub(crate) trait CellFilter {
         activation: Activation,
     ) -> Result<Option<RowSet>, FormulaError>;
 
-    /// A key that two cells share exactly when their levels in `kept` hold
-    /// the same items, so a value computed with only those levels in force
-    /// is the same in both.
+    /// Two cells share the key exactly when their levels in `kept` hold the same items, so a value
+    /// computed with only those levels in force is the same in both.
     fn identity(&self, kept: u64) -> CellIdentity;
 
-    /// Whether the blank row of `table` passes the levels in `kept` on the
-    /// columns `table` reaches: their items and report filters admit BLANK.
+    /// Whether the levels in `kept` on the columns `table` reaches admit BLANK, so its blank row
+    /// passes.
     fn admits_blank_row(&self, table: TableIndex, kept: u64, activation: Activation) -> bool;
 }
 
-/// What identifies a cell's items at some of its levels.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct CellIdentity {
     pub(crate) keys: Box<[ValueKey]>,
@@ -286,14 +263,12 @@ pub(crate) struct CellIdentity {
 
 #[derive(Clone, Debug)]
 pub(crate) struct Context {
-    /// The cell levels still in force.
     pub(crate) kept: u64,
     pub(crate) filters: Vec<Rc<Filter>>,
     pub(crate) activation: Activation,
 }
 
 impl Context {
-    /// The context of a cell: every level in force, no other filter.
     pub(crate) fn of_cell(cell: &impl CellFilter) -> Self {
         Self {
             kept: cell.all_levels(),
@@ -302,8 +277,8 @@ impl Context {
         }
     }
 
-    /// Removes the filters on the columns `removed` names: their cell
-    /// levels, and the added filters on those columns only.
+    /// Removes the cell levels on the columns `removed` names, and the added filters on those
+    /// columns only.
     pub(crate) fn remove(
         &mut self,
         model: &Model<'_>,
@@ -320,7 +295,7 @@ impl Context {
         self.filters.clear();
     }
 
-    /// Adds `filter`, which replaces the filters on its columns.
+    /// The filter replaces the filters on its columns.
     pub(crate) fn replace(&mut self, model: &Model<'_>, cell: &impl CellFilter, filter: Filter) {
         match &filter {
             Filter::Compare { column, .. } => {
@@ -339,7 +314,6 @@ impl Context {
         self.filters.push(Rc::new(filter));
     }
 
-    /// Adds each of `filters`, as [`Context::replace`] does.
     pub(crate) fn replace_all(
         &mut self,
         model: &Model<'_>,
@@ -351,8 +325,8 @@ impl Context {
         }
     }
 
-    /// Whether the context has a filter whose value is the same in every
-    /// cell, so a value computed in it can be shared between cells.
+    /// Whether the context has a filter whose value is the same in every cell, so cells can share a
+    /// value computed in it.
     pub(crate) fn is_shareable(&self) -> bool {
         self.filters
             .iter()
@@ -435,7 +409,7 @@ fn apply(
     else {
         return Ok(rows.clone());
     };
-    // A table the filtered rows reach: the rows they reach.
+    // The filtered rows reach only some rows of this table.
     let Some(route) = model.route(filtered, table, activation) else {
         return Ok(rows.clone());
     };

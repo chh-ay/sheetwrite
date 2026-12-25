@@ -57,8 +57,12 @@ export class LostMerges {
       const is_there = sheet_of(store, operation.sheet)?.merges?.some(
         (merge) => merge.r0 === r0 && merge.c0 === c0 && merge.r1 === r1 && merge.c1 === c1,
       );
+      const is_on_table = sheet_of(store, operation.sheet)?.tables?.some(
+        ({ range: { start, end } }) =>
+          start.row <= r1 && r0 <= end.row && start.col <= c1 && c0 <= end.col,
+      );
       if (is_there) this.told.delete(key);
-      else if (!this.told.has(key)) {
+      else if (is_on_table && !this.told.has(key)) {
         this.told.add(key);
         lost.add(operation.sheet);
       }
@@ -75,7 +79,15 @@ function state_before(store: Store, operations: readonly DocumentOp[]) {
   const sheets = new Set<SheetId>();
   for (const operation of operations) {
     if (operation.op === "addTable") sheets.add(operation.table.range.sheet);
-    if (operation.op === "updateTable" || operation.op === "moveRows") sheets.add(operation.sheet);
+    if (operation.op === "updateTable") sheets.add(operation.sheet);
+    if (operation.op === "moveRows") {
+      // A row that lands in a merge splits it, too, but not because of a table.
+      const { sheet, from, count } = operation;
+      const has_merge = sheet_of(store, sheet)?.merges?.some(
+        ({ r0, r1 }) => from <= r0 && r1 < from + count,
+      );
+      if (has_merge) sheets.add(sheet);
+    }
   }
 
   return [...sheets].map((id) => {

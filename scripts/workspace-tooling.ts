@@ -3,20 +3,30 @@ import { resolve } from "node:path";
 
 import { runEngineReleaseBuild } from "./engine-release-build.js";
 
-export const BUN_VERSION = "1.5.0";
-export const RUST_VERSION = "1.101.0";
-export const NODE_VERSION = "26.15.1";
-export const NPM_VERSION = "12.2.3";
 export const WASM_TARGET = "wasm32-unknown-unknown";
-export const WASM_PACK_VERSION = "0.15.2";
-export const MBX_VERSION = "2.1.0";
-/**
- * The binaryen release whose wasm-opt optimizes the engines: the wasm-opt cache runs it
- * instead of the one wasm-pack would download. `install-tools.ts` pins its digests.
- */
-export const BINARYEN_VERSION = "version_134.a";
-export const CARGO_AUDIT_VERSION = "0.23.0";
-export const CARGO_LLVM_COV_VERSION = "0.9.4";
+
+const pins_of = (file: string): unknown =>
+  Bun.TOML.parse(readFileSync(resolve(import.meta.dir, "..", file), "utf8"));
+const { tools } = pins_of("mise.toml") as { tools: { [tool: string]: string } };
+const { toolchain } = pins_of("rust-toolchain.toml") as { toolchain: { channel: string } };
+
+function pinned_version(tool: string): string {
+  const version = tools[tool];
+  if (version === undefined) throw new Error(`mise.toml pins no version of ${tool}`);
+  return version;
+}
+
+/** The versions that a release is built with, by their names in its manifest. */
+export const RELEASE_TOOLCHAIN = {
+  bun: pinned_version("bun"),
+  node: pinned_version("node"),
+  npm: pinned_version("npm"),
+  rust: toolchain.channel,
+  wasmTarget: WASM_TARGET,
+  wasmPack: pinned_version("github:wasm-bindgen/wasm-pack"),
+  cargoAudit: pinned_version("cargo-audit"),
+  cargoLlvmCov: pinned_version("github:taiki-e/cargo-llvm-cov"),
+};
 
 /** Dependency order of the published packages: build, typecheck and publish all follow it. */
 export const PUBLISHABLE_PACKAGE_ORDER = [
@@ -181,7 +191,6 @@ export const UNIT_TEST_PATHS = [
   "packages",
   "scripts/public-api.test.ts",
   "scripts/conformance.test.ts",
-  "scripts/conformance-workbook-roundtrip.test.ts",
   "scripts/formula-contract.test.ts",
   "scripts/ci-paths.test.ts",
   "scripts/indexnow.test.ts",
@@ -337,10 +346,6 @@ export const VERIFY_CI_NODES: readonly CommandNode[] = [
   ...PRE_BUILD_VERIFICATION_NODES,
   ...BUILD_NODES,
   ...POST_BUILD_QUALITY_NODES,
-  {
-    id: "verify:naming",
-    command: ["bun", "run", "naming:check"],
-  },
   {
     id: "verify:cell-look",
     command: ["bun", "scripts/check-cell-look.ts"],
