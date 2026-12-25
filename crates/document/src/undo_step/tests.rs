@@ -17,7 +17,7 @@ fn an_undo_leaves_alone_a_note_that_somebody_else_changed() {
         objects: ObjectChanges::default().removing(vec![note("n1"), note("n2")]),
         ..DocumentChanges::default()
     };
-    let mut step = UndoStep::new(Undo::new(vec![Change::Document(removes_both)]));
+    let mut step = UndoStep::new(Undo::new(vec![Change::Document(removes_both)]), 1);
 
     let theirs = vec![OthersChange::Object(note("n1"))];
     let for_step_before = step.go_past(theirs, &A1Text).unwrap();

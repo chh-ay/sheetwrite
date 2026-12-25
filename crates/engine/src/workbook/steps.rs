@@ -10,11 +10,38 @@ pub(super) struct Steps {
     limits: StepLimits,
 }
 
+/// Where the step of an edit is that another edit completes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum StepPlace {
+    Newest,
+    Undone,
+    /// The user has gone on since, or can't undo the edit.
+    Elsewhere,
+}
+
 impl Steps {
     /// After a new edit, nothing can be done again.
-    pub(super) fn add(&mut self, undo: Undo) {
+    pub(super) fn add(&mut self, undo: Undo, revision: u32) {
         self.redo.clear();
-        self.put(Direction::Undo, UndoStep::new(undo));
+        self.put(Direction::Undo, UndoStep::new(undo, revision));
+    }
+
+    pub(super) fn place_of(&self, revision: u32) -> StepPlace {
+        let is_it = |step: &UndoStep| step.revision() == revision;
+        if self.undo.last().is_some_and(is_it) {
+            StepPlace::Newest
+        } else if self.redo.iter().any(is_it) {
+            StepPlace::Undone
+        } else {
+            StepPlace::Elsewhere
+        }
+    }
+
+    pub(super) fn join_newest(&mut self, later: Undo) {
+        if let Some(newest) = self.undo.last_mut() {
+            newest.join(later);
+            self.drop_oldest();
+        }
     }
 
     pub(super) fn take(&mut self, direction: Direction) -> Option<UndoStep> {

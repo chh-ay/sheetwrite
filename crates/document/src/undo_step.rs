@@ -16,6 +16,8 @@ use crate::undo_steps::others_cells::OthersCells;
 #[derive(Debug, Default)]
 pub struct UndoStep {
     undo: Undo,
+    /// The local revision that the edit made. It stays while the step is undone and redone.
+    revision: u32,
     /// Where they are now.
     others: OthersCells,
 }
@@ -87,11 +89,24 @@ impl LeftOfStep {
 
 impl UndoStep {
     #[must_use]
-    pub fn new(undo: Undo) -> Self {
+    pub fn new(undo: Undo, revision: u32) -> Self {
         Self {
             undo,
+            revision,
             others: OthersCells::default(),
         }
+    }
+
+    #[must_use]
+    pub const fn revision(&self) -> u32 {
+        self.revision
+    }
+
+    /// A later edit belongs to the step. It's taken back first.
+    pub fn join(&mut self, later: Undo) {
+        let mut changes = later.into_changes();
+        changes.extend_from_slice(self.undo.changes());
+        self.undo = Undo::new(changes);
     }
 
     #[must_use]

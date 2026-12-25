@@ -11,7 +11,7 @@ use crate::shown_numbers::NumberFormatter;
 use crate::store::edits::changes_in_steps::WholeEdit;
 use crate::store::edits::open_workbook::{MadeEdit, OpenWorkbook};
 use crate::store::CellStore;
-use steps::Steps;
+use steps::{StepPlace, Steps};
 
 /// Whoever wants to change it says what they want, never which cells to write: locks,
 /// validation rules and spills then hold for every edit.
@@ -37,15 +37,26 @@ impl Workbook {
 
     /// Makes all the edits, or none of them when one is refused.
     pub fn edit(&mut self, edits: Vec<Edit>, options: &EditOptions) -> EditResult {
+        let completed = options.completes.map(|first| self.steps.place_of(first));
+        if completed == Some(StepPlace::Undone) {
+            return EditResult::unchanged(self.store.local_revision());
+        }
+
         let (result, made) = self.open(WholeEdit::New, |workbook| {
             apply_edits(edits, workbook, options)
         });
-        if let Some(MadeEdit {
+        let Some(MadeEdit {
             changes,
             undo_list: UndoList::Added,
         }) = made
-        {
-            self.steps.add(changes.undo);
+        else {
+            return result;
+        };
+        match completed {
+            None => self.steps.add(changes.undo, result.local_revision),
+            Some(StepPlace::Newest) => self.steps.join_newest(changes.undo),
+            // Without a step of its own, the user's own steps stay as they are.
+            Some(StepPlace::Undone | StepPlace::Elsewhere) => {}
         }
 
         result
@@ -86,7 +97,8 @@ impl Workbook {
                     Direction::Undo => Direction::Redo,
                     Direction::Redo => Direction::Undo,
                 };
-                self.steps.put(back, UndoStep::new(changes.undo));
+                self.steps
+                    .put(back, UndoStep::new(changes.undo, step.revision()));
             }
             (StepAfter::Kept, _) => self.steps.put(direction, step),
             (StepAfter::Dropped, _) | (StepAfter::Made, None) => {}

@@ -27,6 +27,16 @@ fn write(workbook: &mut Workbook, target: &str, values: &str) -> EditResult {
     result
 }
 
+/// Writes 5 as a part of the edit that gave `first`.
+fn complete(workbook: &mut Workbook, first: &EditResult, cell: &str) -> EditResult {
+    let edits = format!(r#"[{{"action":"writeCells","target":"Data!{cell}","values":[[5]]}}]"#);
+    let options = EditOptions {
+        completes: Some(first.local_revision),
+        ..EditOptions::default()
+    };
+    workbook.edit(edits_from_json(&edits).unwrap(), &options)
+}
+
 /// Somebody else's edit, which no lock stops.
 fn write_as_other(workbook: &mut Workbook, place: (usize, usize), content: Content) {
     let change = cells(place, block(1, 1, &[content], None));
@@ -195,4 +205,28 @@ fn undo_finds_my_cells_in_their_new_rows() {
     workbook.redo(&EditOptions::default());
     workbook.redo(&EditOptions::default());
     assert_eq!(shown(&workbook), ["", "", "3", "9"]);
+}
+
+/// Column widths after a pivot: the page can only measure what it has drawn.
+#[test]
+fn an_edit_that_completes_the_last_one_is_undone_with_it() {
+    let mut workbook = empty();
+    let options = EditOptions::default();
+    let first = write(&mut workbook, "A1", "[[1]]");
+    complete(&mut workbook, &first, "B1");
+    assert_eq!(shown(&workbook), ["1", "5", "", ""]);
+
+    workbook.undo(&options);
+    assert_eq!(shown(&workbook), ["", "", "", ""]);
+    // The first one is undone, so there is nothing to complete.
+    let too_late = complete(&mut workbook, &first, "B2");
+    assert_eq!(too_late.status, EditStatus::Unchanged);
+    workbook.redo(&options);
+    assert_eq!(shown(&workbook), ["1", "5", "", ""]);
+
+    write(&mut workbook, "A2", "[[3]]");
+    complete(&mut workbook, &first, "B2");
+    assert_eq!(shown(&workbook), ["1", "5", "3", "5"]);
+    workbook.undo(&options);
+    assert_eq!(shown(&workbook), ["1", "5", "", "5"]);
 }

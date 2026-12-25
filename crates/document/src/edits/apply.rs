@@ -35,6 +35,10 @@ record! {
         /// Refuses the list when the workbook has changed since this revision.
         /// Without it, the list is planned on the workbook as it is now.
         expected_local_revision: Option<u32> = "expectedLocalRevision",
+        /// The `localRevision` of an edit that changed something and needs this one, too:
+        /// the page can measure the column widths of a pivot only once it's drawn. Both are
+        /// one step for the user.
+        completes: Option<u32> = "completes",
     }
 }
 
@@ -45,6 +49,7 @@ impl Default for EditOptions {
             permissions: Permissions::default(),
             ignores_validation: false,
             expected_local_revision: None,
+            completes: None,
         }
     }
 }
