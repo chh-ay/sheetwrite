@@ -379,7 +379,9 @@ impl CellStore {
         // loop. One that still runs meets it itself.
         let is_running = |id: &FormulaId| results.visiting.contains(*id);
         if let Some(chain) = taking_turns.filter(|chain| !chain.iter().any(is_running)) {
-            self.break_loop(&chain, affected, results);
+            if let Err(beside) = self.break_loop(&chain, affected, results) {
+                results.run_first(beside);
+            }
         }
     }
 
@@ -475,6 +477,7 @@ impl CellStore {
         }
         results.unsettle(id);
         let spill_pass = results.spill_pass();
+        spill_pass.loops.send_back(id);
         if spill_pass.spills.ids.contains(id) {
             spill_pass.queue.push(Reverse((self.key_of(id), id)));
         }

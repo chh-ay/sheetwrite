@@ -200,6 +200,22 @@ impl UnfinishedFormulas {
     }
 }
 
+impl FormulaResults {
+    /// Has `formulas` run before what is on the stack. One that is on it already
+    /// waited for a loop on a guess, which is dropped.
+    pub(super) fn run_first(&mut self, formulas: Vec<FormulaId>) {
+        for id in formulas {
+            if self.visiting.contains(id) {
+                let guess = self.unfinished.guess_after(id);
+                let known = self.unfinished.refuted_guess;
+                self.unfinished.refuted_guess = known.into_iter().chain(guess).min();
+            } else {
+                self.unfinished.push(id, false);
+            }
+        }
+    }
+}
+
 impl CellStore {
     /// The unfinished spill that filled the cell.
     #[inline]
@@ -630,7 +646,12 @@ impl CellStore {
     /// Puts the spills on the stack that `id` waits for or lets go first. Whether
     /// there are any, or one waits for `id`.
     fn let_spills_go_first(&self, id: FormulaId, results: &mut FormulaResults) -> bool {
-        let before = self.spills_before(id, results);
+        let mut before = self.spills_before(id, results);
+        let spill_pass = results.spill_pass.as_deref();
+        if spill_pass.is_some_and(|spill_pass| spill_pass.loops.went_first(id)) {
+            // Its run shows what it reads.
+            before.possible.clear();
+        }
         let mut known = before.known.iter();
         if let Some(&spill) = known.find(|&&spill| results.visiting.contains(spill)) {
             return self.meets_waiting(spill, results);
@@ -654,10 +675,18 @@ impl CellStore {
                 .filter(|entry| entry.is_started)
                 .map(|entry| entry.id)
                 .collect();
-            let pulled_before = results.unfinished.stack[start].pulled_before;
+            let first = &results.unfinished.stack[start];
+            let (is_guess, pulled_before) = (first.is_guess, first.pulled_before);
             self.drop_from(start, pulled_before, results);
             // Its sweeps can refute a guess further down.
-            self.break_loop(&chain, affected, results);
+            if let Err(beside) = self.break_loop(&chain, affected, results) {
+                // It closes the loop again after them. If it was a guess, the formula
+                // below asks again when it does read it.
+                if !is_guess {
+                    results.unfinished.push(chain[0], false);
+                }
+                results.run_first(beside);
+            }
         }
 
         let unfinished = &mut results.unfinished;

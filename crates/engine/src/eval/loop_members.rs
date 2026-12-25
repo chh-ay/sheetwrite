@@ -3,7 +3,8 @@
 //!
 //! What a loop shows depends on all its members, so they are found together. Each
 //! runs once while none of them has a result, and reads the others as at the start
-//! of the loop, see [`LoopStart`]. What it reads after that counts. So the members follow from the sheet, not from the order of typing.
+//! of the loop, see [`LoopStart`]. What it reads after that counts. So the members
+//! follow from the sheet, not from the order of typing.
 
 use rustc_hash::FxHashSet;
 
@@ -14,6 +15,32 @@ use super::EvalPass;
 use crate::formula_slots::{FormulaId, FormulaMap, FormulaResults, FormulaWork};
 use crate::store::CellStore;
 
+/// Formulas without a result, and which of them each one reads.
+pub(super) struct OpenReads {
+    formulas: Vec<FormulaId>,
+    reads: Vec<Vec<usize>>,
+}
+
+impl OpenReads {
+    pub(super) fn loops(&self) -> Vec<Vec<FormulaId>> {
+        circles(&self.reads)
+            .into_iter()
+            .map(|places| places.into_iter().map(|at| self.formulas[at]).collect())
+            .collect()
+    }
+
+    /// What `members` read that isn't one of them.
+    pub(super) fn beside<'a>(
+        &'a self,
+        members: &'a FormulaWork,
+    ) -> impl Iterator<Item = FormulaId> + 'a {
+        let own = self.formulas.iter().zip(&self.reads);
+        own.filter(|(&id, _)| members.contains(id))
+            .flat_map(|(_, reads)| reads.iter().map(|&at| self.formulas[at]))
+            .filter(|&id| !members.contains(id))
+    }
+}
+
 impl CellStore {
     /// The loops that `formulas` form with each other, outside a pass.
     pub(super) fn loops_among(&self, formulas: &FormulaWork) -> Vec<Vec<FormulaId>> {
@@ -21,7 +48,8 @@ impl CellStore {
         results.spill_pass().spills = self.spills_of(formulas);
         let roots: Vec<FormulaId> = formulas.ids().collect();
         let draws = self.random.replace_state(0);
-        let mut loops = self.loops_from(&roots, LoopStart::Empty, formulas, &mut results);
+        let reads = self.open_reads(&roots, LoopStart::Empty, formulas, &mut results);
+        let mut loops = reads.loops();
         self.random.replace_state(draws);
 
         // A spill over cells that it reads was refused, so no run meets them.
@@ -42,15 +70,15 @@ impl CellStore {
         wanted.is_some_and(|area| self.reads_written(id, area))
     }
 
-    /// The loops that `roots` lead to by what they read, among the formulas of the
-    /// pass without a result.
-    pub(super) fn loops_from(
+    /// What `roots` lead to by what they read, among the formulas of the pass
+    /// without a result.
+    pub(super) fn open_reads(
         &self,
         roots: &[FormulaId],
         start: LoopStart,
         affected: &FormulaWork,
         results: &mut FormulaResults,
-    ) -> Vec<Vec<FormulaId>> {
+    ) -> OpenReads {
         let mut met: Vec<FormulaId> = Vec::new();
         let mut places = FormulaMap::default();
         let mut place_of = |id: FormulaId, met: &mut Vec<FormulaId>| {
@@ -76,10 +104,10 @@ impl CellStore {
             reads.push(places_read);
         }
 
-        circles(&reads)
-            .into_iter()
-            .map(|places| places.into_iter().map(|place| met[place]).collect())
-            .collect()
+        OpenReads {
+            formulas: met,
+            reads,
+        }
     }
 
     /// The formulas without a result that `id` reads. The run leaves nothing behind:

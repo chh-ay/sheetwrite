@@ -15,6 +15,8 @@ pub(crate) struct PassLoops {
     /// Formulas whose result stays until a spill outside their loop changes what
     /// they read.
     closed: FormulaBits,
+    /// Formulas beside a loop that get their result before it ends.
+    went_first: FormulaBits,
     /// What the formulas of loops that iterate showed before the pass.
     starts: FormulaMap<Option<Value>>,
 
@@ -38,6 +40,20 @@ impl PassLoops {
 
     pub(super) fn has_restarted(&self, id: FormulaId) -> bool {
         self.restarted.contains(id)
+    }
+
+    /// Records that a loop waits for `id`, which it reads. `false` when one did since
+    /// `id` was last sent back, so an ending is put off only so often.
+    pub(super) fn let_go_first(&mut self, id: FormulaId) -> bool {
+        self.went_first.insert(id)
+    }
+
+    pub(in crate::eval) fn went_first(&self, id: FormulaId) -> bool {
+        self.went_first.contains(id)
+    }
+
+    pub(super) fn send_back(&mut self, id: FormulaId) {
+        self.went_first.remove(id);
     }
 
     pub(super) fn want(&mut self, id: FormulaId, area: CellRange) {

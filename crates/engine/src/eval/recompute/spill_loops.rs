@@ -94,13 +94,15 @@ impl CellStore {
     }
 
     /// Every formula of the pass on the loop that `chain` closes. Written references
-    /// only say who can't have a result yet, because it may rest on the loop.
+    /// only say who can't have a result yet, because it may rest on the loop. The
+    /// error lists formulas beside the loop that need their results first: what a
+    /// member reads can depend on them.
     fn whole_loop(
         &self,
         chain: &[FormulaId],
         affected: &mut FormulaWork,
         results: &mut FormulaResults,
-    ) -> Vec<FormulaId> {
+    ) -> Result<Vec<FormulaId>, Vec<FormulaId>> {
         let mut open = FormulaWork::default();
         open.extend(chain.iter().copied());
         let mut from = 0;
@@ -133,28 +135,36 @@ impl CellStore {
 
         // They may rest on the loop.
         for id in open.ids() {
-            if results.has(id) {
+            if results.has(id) && !results.spill_pass().loops.went_first(id) {
                 self.take_back(id, affected, results);
             }
         }
 
-        let loops = self.loops_from(chain, start, affected, results);
+        let reads = self.open_reads(chain, start, affected, results);
         let of_chain = |members: &&Vec<FormulaId>| members.iter().any(|id| chain.contains(id));
         let mut found = FormulaWork::default();
         found.extend(chain.iter().copied());
-        found.extend(loops.iter().filter(of_chain).flatten().copied());
-        self.in_rows(&found)
+        found.extend(reads.loops().iter().filter(of_chain).flatten().copied());
+
+        let mut beside: Vec<_> = reads.beside(&found).collect();
+        beside.retain(|&id| results.spill_pass().loops.let_go_first(id));
+        if beside.is_empty() {
+            Ok(self.in_rows(&found))
+        } else {
+            Err(beside)
+        }
     }
 
-    /// Ends the loop that `chain` closes through the cells of a spill.
+    /// Ends the loop that `chain` closes through the cells of a spill, or returns
+    /// the formulas that have to run before that.
     #[inline(never)]
     pub(in crate::eval) fn break_loop(
         &mut self,
         chain: &[FormulaId],
         affected: &mut FormulaWork,
         results: &mut FormulaResults,
-    ) {
-        let formulas = self.whole_loop(chain, affected, results);
+    ) -> Result<(), Vec<FormulaId>> {
+        let formulas = self.whole_loop(chain, affected, results)?;
         let mut open = self.joined_loop(formulas, results);
         affected.extend(open.formulas.iter().copied());
         let spill_pass = results.spill_pass();
@@ -172,7 +182,7 @@ impl CellStore {
         let limits = self.circular.limits();
         if let Some(swept) = limits.filter(|_| came_back && !is_alone) {
             if !self.iterate_spill_loop(&mut open, swept, affected, results) {
-                return;
+                return Ok(());
             }
         } else {
             for &id in &open.spills {
@@ -201,6 +211,7 @@ impl CellStore {
             let formulas = open.formulas;
             self.circular.add_spill_loop(SpillLoop { formulas, wanted });
         }
+        Ok(())
     }
 
     /// The loop that `formulas` form. While loops iterate, with those that one of them

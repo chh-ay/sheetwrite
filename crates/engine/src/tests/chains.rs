@@ -403,6 +403,31 @@ fn loops_through_spills_end_and_show_the_same_however_they_are_typed() {
     }
 }
 
+/// D1 reads the loop only while E1 has no result. In the second sheet, E1 also
+/// names a cell of the loop that it never reads.
+#[test]
+fn a_formula_beside_a_loop_is_not_taken_for_a_member() {
+    for beside in ["=C1-2", "=IF(C1=7,5,A1)"] {
+        let formulas = [
+            (0, 0, "=SEQUENCE(3)+B1*0+D1"),
+            (0, 1, "=A2"),
+            (0, 3, "=IF(E1=5,C1,B1)"),
+            (0, 4, beside),
+        ];
+        let backwards: Vec<TypedCell> = formulas.iter().rev().copied().collect();
+        for (typed, count) in [(&formulas[..], 4), (&formulas, 1), (&backwards, 1)] {
+            let mut store = CellStore::new();
+            let sheet = store.add_sheet(5, 4);
+            store.set_number(sheet, 0, 2, 7.0, 0);
+            for cells in typed.chunks(count) {
+                enter(&mut store, sheet, cells);
+            }
+            let values = [0, 1, 3, 4].map(|column| shown(&store, sheet, 0, column));
+            assert_eq!(values, ["8", "0", "7", "5"], "{beside}, {count}, {typed:?}");
+        }
+    }
+}
+
 /// C4 and E6 iterate and read all other formulas. E9 reads C6 before C6 has
 /// joined that loop, and the text in F7 reaches C6 only later.
 #[test]
