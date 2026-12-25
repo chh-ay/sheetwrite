@@ -27,6 +27,12 @@ import { inflateSync } from "node:zlib";
 import coreSheet from "@sheetwrite/core/icons.json" with { type: "json" };
 
 import { entrySlug } from "../../../scripts/docs-paths.ts";
+import publicApi from "../generated/public-api.json" with { type: "json" };
+import { type SiteTheme, themeTokens, tokenColour } from "../lib/design-tokens.ts";
+import { type GlyphName, glyphMarkup } from "../lib/glyphs.ts";
+import { DOCS_NAVIGATION, type NavigationItem } from "../lib/navigation.ts";
+import { LATEST_RELEASE, RELEASES, RELEASES_HREF, type Release } from "../lib/releases.ts";
+import { HUB_INDEX } from "../showcases/capability-index.ts";
 import {
   PLAN_CHART_TITLE,
   PLAN_HEADERS,
@@ -34,13 +40,7 @@ import {
   PLAN_TOTAL_LABEL,
   planCurrency,
   planTotals,
-} from "../components/landing/plan-sheet.ts";
-import publicApi from "../generated/public-api.json" with { type: "json" };
-import { type SiteTheme, themeTokens, tokenColour } from "../lib/design-tokens.ts";
-import { type GlyphName, glyphMarkup } from "../lib/glyphs.ts";
-import { DOCS_NAVIGATION, type NavigationItem } from "../lib/navigation.ts";
-import { LATEST_RELEASE, RELEASES, RELEASES_HREF, type Release } from "../lib/releases.ts";
-import { HUB_INDEX } from "../showcases/capability-index.ts";
+} from "./plan-figures.ts";
 
 const DOCS = join(import.meta.dir, "../..");
 

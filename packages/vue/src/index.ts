@@ -62,7 +62,7 @@ export interface SheetwriteGridExpose {
 export interface SheetwriteGridProps<Id extends RowBridgeId = RowBridgeId> {
   /** Live workbook schema adopted by the Grid. */
   workbook: Workbook;
-  /** Eager column-major values for the active sheet. */
+  /** The first values of the active sheet, one list per column. */
   data?: ColumnarData;
   /** Lazy row provider requested for visible windows. */
   datasource?: DataSource;

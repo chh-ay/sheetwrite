@@ -14,14 +14,15 @@ import remarkMdxFrontmatter from "remark-mdx-frontmatter";
 import type { Plugin } from "vite";
 
 import { inlineIcon } from "../icons/inline-icon.ts";
+import { shareCodeExplanations } from "./code-explanation-store.ts";
 import { codeHangingIndent } from "./code-indent.ts";
 import { FORMULA_LANGUAGE, siteCodeThemes, typeScriptFragmentLanguages } from "./code-theme.ts";
 import { CALLOUTS, callout, contentComponents } from "./content-components.ts";
-import { dedupeCodePopovers } from "./dedupe-code-popovers.ts";
 import { gateHoverRules, scopeCopyButtonStates } from "./expressive-code-styles.ts";
 import { markGeneratedPages } from "./generated-content.ts";
 import { renderGridResults } from "./grid-result.ts";
 import { codeWords, SHORT_CODE_CLASS, SHORT_CODE_LENGTH } from "./inline-code.ts";
+import { refuseMarkupAsText } from "./markup-as-text.ts";
 import { exportOutline } from "./outline.ts";
 import { renderPerfBars } from "./perf-bars.ts";
 import { isPerfCompare, parsePerfCompare } from "./perf-compare.ts";
@@ -29,7 +30,8 @@ import { parseReleaseLanes, renderReleaseLanes } from "./release-lanes.ts";
 import { rovingCodeFocus } from "./roving-code-focus.ts";
 import { runnableCodeBlocks } from "./runnable-code.ts";
 import { renderSectionCards } from "./section-cards.ts";
-import { sheetwriteCodeHovers } from "./sheetwrite-code-hovers.ts";
+import { sheetFences } from "./sheet-fence.ts";
+import { sheetwriteCodeNames } from "./sheetwrite-code-names.ts";
 import { isVersionCompare, renderVersionCompare } from "./version-bars.ts";
 
 interface HastNode {
@@ -48,11 +50,11 @@ interface HastNode {
 const INSTALL_COMMAND = /^(?:npm install|npm i|pnpm add|yarn add|bun add)\s+((?:[@\w./-]+\s*)+)$/;
 
 /**
- * A one-line install fence becomes a `PackageCommand` terminal, so every page
+ * A one-line install fence becomes a `PackageCommand`, so every page
  * offers npm, pnpm, Yarn, and Bun from the same Markdown. Runs before
  * Expressive Code, which would otherwise render the fence as plain code.
  */
-function install_commands_as_terminals() {
+function install_commands() {
   return (tree: HastNode): void => {
     const visit = (node: HastNode): void => {
       // Text nodes have no children key; writing one breaks later plugins.
@@ -530,7 +532,7 @@ const expressive_code_options: RehypeExpressiveCodeOptions = {
   themeCssSelector: (theme: ExpressiveCodeTheme) => `[data-theme='${theme.type}']`,
   plugins: [
     codeHangingIndent(),
-    sheetwriteCodeHovers({
+    sheetwriteCodeNames({
       // The docs package: the samples resolve its packages and its tsconfig.
       cwd: new URL("../..", import.meta.url).pathname,
       shouldTransform: (code_block) => !/\bgenerated\b/.test(code_block.meta),
@@ -601,10 +603,13 @@ export const DOCS_MDX_OPTIONS = {
     remarkGfm,
   ],
   rehypePlugins: [
-    // First: Steps, Cards, callouts and the figures become static HTML, and
+    refuseMarkupAsText,
+    // A sheet becomes a component before contentComponents imports the ones a page uses.
+    sheetFences,
+    // Steps, Cards, callouts and the figures become static HTML, and
     // CodeGroup becomes Tabs, before fences are highlighted.
     contentComponents,
-    install_commands_as_terminals,
+    install_commands,
     release_lane_fences,
     markdown_alerts_as_callouts,
     runnableCodeBlocks,
@@ -627,7 +632,7 @@ export const DOCS_MDX_OPTIONS = {
     [renderSectionCards, { contentRoot: new URL("../content/docs/", import.meta.url).pathname }],
     hydrate_formula_reference,
     hydrate_perf_figure,
-    dedupeCodePopovers,
+    shareCodeExplanations,
     rovingCodeFocus,
     // Prerendered heading ids: fragment links must resolve before hydration.
     rehypeSlug,

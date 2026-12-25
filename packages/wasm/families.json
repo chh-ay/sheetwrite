@@ -125,7 +125,7 @@
     "entries": [
       "^<sheetwrite_document::on_demand_object::OnDemandObject as sheetwrite_document::on_demand_object::OnDemand>::",
       "^core::ptr::drop_glue::<sheetwrite_document::on_demand_object::OnDemandObject>$",
-      "^sheetwrite_document::(on_demand_object::read|rules::check_on_demand|rules::check_tables|document::on_demand_move::follow)_family$",
+      "^sheetwrite_document::(on_demand_object::read|rules::check_on_demand|document::on_demand_move::follow)_family$",
       "^<{0,2}(sheetwrite_engine::store::object_formulas::|sheetwrite_document::document::(moved_formulas|moved_rules)::|dyn sheetwrite_document::formula::FormulaReferences>::)"
     ]
   },

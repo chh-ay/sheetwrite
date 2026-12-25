@@ -77,8 +77,9 @@ impl<T: FollowsCells> FollowsCells for Box<T> {
     }
 }
 
-/// Whose edit moves the cells. Excel doesn't let a person take a merge apart. A
-/// peer's edit is in the peer's document already, so here the merge gives way.
+/// Whose edit it is. Excel doesn't let a person take a merge apart, or merge cells of a
+/// table. A peer's edit is in the peer's document already, so here the merge gives way.
+/// A file that is opened counts as a peer's: it is so already, and we didn't decide it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MadeBy {
     ThisPerson,
@@ -279,6 +280,10 @@ impl<'a> MovedCells<'a> {
     #[must_use]
     pub const fn made_by(self, made_by: MadeBy) -> Self {
         Self { made_by, ..self }
+    }
+
+    pub(crate) const fn maker(&self) -> MadeBy {
+        self.made_by
     }
 
     /// Nothing is left past `last_cell`, the last one of the sheet.

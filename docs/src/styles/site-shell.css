@@ -37,82 +37,6 @@
   color: var(--sw-accent-strong);
   font-weight: var(--sw-weight-semibold);
 }
-/* Layout: a full-height sidebar beside one column that holds the top bar and
-   the page. Below 64rem the sidebar moves into the menu drawer. */
-.sw-docs {
-  /* The reading column's width (its tracks, outline included), whose edges
-     the top bar's content shares. */
-  --sw-docs-frame-max: var(--sw-content-width);
-  /* The docs frame (the sidebar, then the reading column with its gutters)
-     is centred: on a screen wider than the frame, the rest is shared out on
-     both sides, so the column always starts one gutter after the sidebar. */
-  --sw-docs-outside: max(
-    0px,
-    (100% - var(--sw-sidebar-width) - var(--sw-docs-frame-max) - 2 * var(--sw-page-gutter)) / 2
-  );
-
-  display: grid;
-  grid-template-columns: var(--sw-sidebar-width) minmax(0, 1fr);
-  grid-template-rows: auto 1fr;
-  padding-inline: var(--sw-docs-outside);
-  /* The top bar's edge reaches past the frame (below); nothing scrolls sideways. */
-  overflow-x: clip;
-  /* The sidebar is sticky and one screen tall; its surface (out to the
-     screen's left edge) and hairline run the full page height from here. */
-  background: linear-gradient(
-    to right,
-    var(--sw-surface-0) calc(var(--sw-docs-outside) + var(--sw-sidebar-width) - var(--sw-hairline)),
-    var(--sw-border) 0 calc(var(--sw-docs-outside) + var(--sw-sidebar-width)),
-    var(--sw-surface-1) 0
-  );
-}
-
-/* Until the inline reveal script has placed the current row in view (Solid
-   docs pages, DocsShell.tsx), the sidebar shows its surface without its links. */
-html[data-nav-reveal="pending"] .sw-sidebar__nav {
-  visibility: hidden;
-}
-.sw-sidebar {
-  position: sticky;
-  top: 0;
-  grid-column: 1;
-  grid-row: 1 / span 2;
-  display: flex;
-  flex-direction: column;
-  height: 100vh;
-  border-right: var(--sw-hairline) solid var(--sw-border);
-  background: var(--sw-surface-0);
-  overflow-y: auto;
-  /* The gutter is reserved even before the list overflows, so opening a
-     group never narrows the column and reflows its text. */
-  scrollbar-gutter: stable;
-  scrollbar-width: thin;
-}
-/* The brand row lines up with the top bar beside it. */
-.sw-sidebar__brand {
-  position: sticky;
-  top: 0;
-  z-index: var(--sw-z-raised);
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: var(--sw-space-2);
-  min-height: var(--sw-header-height);
-  padding: 0 var(--sw-space-4);
-  color: var(--sw-fg-strong);
-  background: var(--sw-surface-0);
-  font: var(--sw-weight-bold) var(--sw-text-body) / 1 var(--sw-font-display);
-  text-decoration: none;
-}
-.sw-sidebar > .sw-sidebar__nav {
-  padding: var(--sw-space-4) var(--sw-space-3) var(--sw-space-12);
-}
-/* Clips the current page's band (below) at the column's edges. */
-.sw-sidebar__nav {
-  display: grid;
-  gap: var(--sw-space-6);
-  overflow-x: clip;
-}
 /* A section: a small label over its pages. */
 .sw-nav-section {
   display: grid;
@@ -178,37 +102,19 @@ html[data-nav-reveal="pending"] .sw-sidebar__nav {
     background: var(--sw-surface-2);
   }
 }
-/* The current page: a band from one edge of the column to the other, as a
-   selected row is in a sheet. Its edges are the column's own, and the row's
-   text stays on the edge every other row keeps. */
+/* The current page is the selected row. */
 .sw-sidebar__nav a[aria-current="page"] {
-  position: relative;
-  isolation: isolate;
-  border-radius: 0;
+  background: var(--sw-accent-soft);
   color: var(--sw-accent-strong);
   font-weight: var(--sw-weight-semibold);
 }
-.sw-sidebar__nav a[aria-current="page"]::before {
-  position: absolute;
-  inset: 0 -100vw;
-  z-index: var(--sw-z-behind);
-  background: var(--sw-accent-soft);
-  content: "";
-}
-/* Disclosure rows (nested groups, the inline outline): no native marker; a
+/* Nested groups: no native marker; a
    chevron from the sprite turns down when the row is open. */
-.sw-nav-subgroup > summary,
-.sw-toc-inline > summary {
+.sw-nav-subgroup > summary {
   cursor: pointer;
   list-style: none;
 }
-.sw-toc-inline > summary {
-  display: flex;
-  align-items: center;
-  gap: var(--sw-gap);
-}
-.sw-nav-subgroup > summary::-webkit-details-marker,
-.sw-toc-inline > summary::-webkit-details-marker {
+.sw-nav-subgroup > summary::-webkit-details-marker {
   display: none;
 }
 .sw-disclosure-icon {
@@ -237,96 +143,6 @@ details[open] > summary > .sw-disclosure-icon {
     var(--sw-font-body);
 }
 
-/* The top bar over the reading column: the site's sections left; search, the
-   version, GitHub and the theme right. One row at every width, as the site
-   header is (components.css): what the row has no room for is in the menu. */
-.sw-docs-bar {
-  position: sticky;
-  top: 0;
-  z-index: var(--sw-z-bar);
-  /* First in the source, so the tabs and search come before the sidebar in
-     the tab order; placed over the reading column. */
-  grid-row: 1;
-  grid-column: 2;
-  display: flex;
-  align-items: stretch;
-  justify-content: space-between;
-  gap: var(--sw-space-6);
-  min-height: var(--sw-header-height);
-  padding: 0 max(var(--sw-page-gutter), (100% - var(--sw-docs-frame-max)) / 2);
-  border-bottom: var(--sw-hairline) solid var(--sw-border);
-  background: color-mix(in srgb, var(--sw-surface-1) 92%, transparent);
-  backdrop-filter: blur(var(--sw-blur-surface));
-}
-/* Past the frame, the bar's surface and bottom edge run on to the screen's
-   right edge, as the page's surface does below it. */
-.sw-docs-bar::after {
-  position: absolute;
-  top: 0;
-  bottom: calc(-1 * var(--sw-hairline));
-  left: 100%;
-  width: 50vw;
-  border-bottom: var(--sw-hairline) solid var(--sw-border);
-  background: inherit;
-  backdrop-filter: inherit;
-  content: "";
-}
-.sw-docs-bar__brand {
-  display: none;
-  align-items: center;
-  gap: var(--sw-space-2);
-  color: var(--sw-fg-strong);
-  font: var(--sw-weight-bold) var(--sw-text-body) / 1 var(--sw-font-display);
-  text-decoration: none;
-}
-/* The sections' links and their current mark are the site header's
-   (.sw-site-sections, components.css). */
-.sw-docs-tabs {
-  display: flex;
-  flex: none;
-  align-items: stretch;
-  gap: var(--sw-space-1);
-}
-.sw-docs-bar__actions {
-  display: flex;
-  flex: 1 0 auto;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--sw-space-2);
-}
-/* A fixed width, so the web font swapping in moves nothing in the bar. */
-.sw-docs-bar .sw-search-button {
-  width: var(--sw-docs-search-width);
-}
-.sw-docs-bar__link {
-  flex: none;
-  color: var(--sw-fg-muted);
-}
-@media (hover: hover) {
-  .sw-docs-bar__link:hover {
-    color: var(--sw-fg-strong);
-    background: var(--sw-surface-2);
-  }
-}
-
-/* The reading column keeps the content width and centers in the space right
-   of the sidebar; wide screens add the outline as a second column. */
-.sw-document {
-  grid-row: 2;
-  grid-column: 2;
-  display: grid;
-  /* A fixed track, not one sized to its content: while the page is still
-     arriving, a column sized to the content parsed so far would widen as
-     longer lines arrive and move everything in it. */
-  grid-template-columns: min(100%, var(--sw-content-width));
-  justify-content: center;
-  align-content: start;
-  min-width: 0;
-  padding: var(--sw-space-12) var(--sw-page-gutter) var(--sw-space-16);
-}
-.sw-document__header {
-  margin-bottom: var(--sw-space-group);
-}
 /* The page's group, in the accent colour above the title, after the icon its
    sidebar entry shows: the same glyph, in the label's colour and size. */
 .sw-document__eyebrow {
@@ -354,10 +170,16 @@ details[open] > summary > .sw-disclosure-icon {
 .sw-document__header h1 > span {
   min-width: 0;
 }
-/* A feature's product glyph beside its page's title. */
+/* A feature's product glyph beside its page's title, on the title's first line. */
+.sw-document__header h1:has(> .sw-document__glyph) {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
 .sw-document__glyph {
   --sw-glyph-size: var(--sw-glyph-title);
 
+  flex: none;
+  margin-top: calc((1lh - var(--sw-glyph-size)) / 2);
   color: var(--sw-accent-strong);
 }
 /* The page's one-sentence summary: the lead under the title. */
@@ -408,6 +230,10 @@ details[open] > summary > .sw-disclosure-icon {
 .sw-docs .sw-prose blockquote {
   max-width: var(--sw-measure-prose);
 }
+/* The rows of a figure are no running text. */
+.sw-docs .sw-prose figure li {
+  max-width: none;
+}
 /* Plain Markdown disclosures (formula contracts, long examples) use the
    sprite chevron instead of the browser's triangle. Classed disclosures (API
    members, evidence rows) draw their own. */
@@ -432,157 +258,6 @@ details[open] > summary > .sw-disclosure-icon {
 }
 .sw-prose details:not([class])[open] > summary::before {
   transform: rotate(90deg);
-}
-
-.sw-toc {
-  display: none;
-}
-/* The outline's label is set like the sidebar's section rows: body face,
-   one weight up, no second (mono, uppercase) label style. */
-.sw-toc__label {
-  display: block;
-  margin-bottom: var(--sw-space-2);
-  padding-left: var(--sw-space-4);
-  color: var(--sw-fg-strong);
-  font: var(--sw-weight-semibold) var(--sw-text-small) / var(--sw-leading-ui) var(--sw-font-display);
-}
-.sw-toc ul,
-.sw-toc-inline ul {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-}
-.sw-toc a,
-.sw-toc-inline a {
-  display: block;
-  padding: var(--sw-space-1) var(--sw-space-2);
-  color: var(--sw-fg-muted);
-  font-size: var(--sw-text-caption);
-  line-height: var(--sw-leading-ui);
-  text-decoration: none;
-  overflow-wrap: anywhere;
-  transition:
-    color var(--sw-motion-fast) var(--sw-motion-standard),
-    border-color var(--sw-motion-fast) var(--sw-motion-standard);
-}
-/* In the side outline, the current section marks its piece of the rail. */
-.sw-toc a {
-  margin-left: calc(var(--sw-hairline) * -1);
-  padding-left: var(--sw-space-4);
-  border-left: var(--sw-focus-width) solid transparent;
-}
-@media (hover: hover) {
-  .sw-toc a:hover,
-  .sw-toc-inline a:hover {
-    color: var(--sw-fg-strong);
-  }
-}
-@media (hover: hover) {
-  .sw-toc a:hover {
-    border-left-color: var(--sw-border-strong);
-  }
-}
-/* Colour and the rail mark the current section, not weight: a bolder label
-   can wrap onto one more line and push every entry below it down. */
-.sw-toc a[aria-current="location"] {
-  border-left-color: var(--sw-accent);
-  color: var(--sw-accent-strong);
-}
-/* A long outline scrolls in its column, and the menu's pages in the menu;
-   lib/shell.ts marks an end that hides entries, and that edge fades, because
-   overlay scroll bars show nothing. */
-:is(.sw-toc, .sw-nav-dialog__body)[data-more="end"] {
-  mask-image: linear-gradient(
-    to bottom,
-    var(--sw-mask-opaque) calc(100% - var(--sw-space-12)),
-    transparent
-  );
-}
-:is(.sw-toc, .sw-nav-dialog__body)[data-more="start"] {
-  mask-image: linear-gradient(
-    to top,
-    var(--sw-mask-opaque) calc(100% - var(--sw-space-12)),
-    transparent
-  );
-}
-:is(.sw-toc, .sw-nav-dialog__body)[data-more="start end"] {
-  mask-image: linear-gradient(
-    transparent,
-    var(--sw-mask-opaque) var(--sw-space-12),
-    var(--sw-mask-opaque) calc(100% - var(--sw-space-12)),
-    transparent
-  );
-}
-/* The same for the story reel's row of tabs, which scrolls sideways only
-   on a phone (story-reel.css): lib/sideways-rail.ts marks the end that hides
-   tabs. Wider, the tabs share the row and nothing fades. */
-@media (max-width: 32rem) {
-  .sw-reel__tabs[data-more="end"]:not([data-more-guess]) {
-    mask-image: linear-gradient(
-      to right,
-      var(--sw-mask-opaque) calc(100% - var(--sw-scroll-cover)),
-      transparent
-    );
-  }
-  .sw-reel__tabs[data-more="start"] {
-    mask-image: linear-gradient(
-      to left,
-      var(--sw-mask-opaque) calc(100% - var(--sw-scroll-cover)),
-      transparent
-    );
-  }
-  .sw-reel__tabs[data-more="start end"] {
-    mask-image: linear-gradient(
-      to right,
-      transparent,
-      var(--sw-mask-opaque) var(--sw-scroll-cover),
-      var(--sw-mask-opaque) calc(100% - var(--sw-scroll-cover)),
-      transparent
-    );
-  }
-}
-/* Before the reel starts, its end is faded where the four tabs cannot fit:
-   they fit from 465 px with the site's fonts and 472 px with the fallback,
-   so the guess fades up to 471 px. */
-@media (max-width: 29.4375rem) {
-  .sw-reel__tabs[data-more-guess] {
-    mask-image: linear-gradient(
-      to right,
-      var(--sw-mask-opaque) calc(100% - var(--sw-scroll-cover)),
-      transparent
-    );
-  }
-}
-.sw-toc li[data-depth="1"],
-.sw-toc-inline li[data-depth="1"] {
-  padding-left: var(--sw-space-3);
-}
-/* The page header already ends with a rule, so the inline outline closes
-   with one rule of its own instead of adding a second line above. */
-.sw-toc-inline {
-  margin: calc(var(--sw-space-4) * -1) 0 var(--sw-space-8);
-  border-bottom: var(--sw-hairline) solid var(--sw-border);
-  padding: 0 0 var(--sw-space-3);
-}
-.sw-toc-inline:not(:has(li)) {
-  display: none;
-}
-.sw-toc-inline > summary {
-  min-height: var(--sw-control-height);
-  color: var(--sw-fg-muted);
-  font-size: var(--sw-text-small);
-}
-.sw-toc-inline .sw-toc__label {
-  display: inline;
-  margin: 0;
-  padding: 0;
-}
-.sw-toc-inline ul {
-  margin-top: var(--sw-space-3);
-}
-/* Rows start on the summary's edge: no band marks them, so no inset either. */
-.sw-toc-inline a {
-  padding-inline: 0;
 }
 
 /* An index reads as a searchable catalogue; a symbol reads as a set of explicit disclosures. */
@@ -689,197 +364,11 @@ details[open] > summary > .sw-disclosure-icon {
   text-align: right;
 }
 
-/* The menu opens from the edge its button sits on (the inline end: right,
-   or left in a right-to-left page) and closes back to it. Below 600 px it is
-   the whole screen; from there up, a panel over the dimmed page. Under
-   reduced motion the durations are 0, so it appears in place. */
-.sw-nav-dialog {
-  --sw-menu-from: 1;
-  inset-block: 0;
-  inset-inline: auto 0;
-  width: var(--sw-nav-drawer-width);
-  max-width: 100vw;
-  height: 100dvh;
-  max-height: 100dvh;
-  margin: 0;
-  border: 0;
-  border-inline-start: var(--sw-hairline) solid var(--sw-border);
-  border-radius: 0;
-  padding: 0;
-  color: var(--sw-fg);
-  background: var(--sw-surface-1);
-  translate: calc(var(--sw-menu-from) * 100%) 0;
-  transition:
-    translate var(--sw-motion-base) var(--sw-motion-decelerate),
-    overlay var(--sw-motion-base) allow-discrete,
-    display var(--sw-motion-base) allow-discrete;
-}
-.sw-nav-dialog:dir(rtl) {
-  --sw-menu-from: -1;
-}
-.sw-nav-dialog[open] {
-  display: flex;
-  flex-direction: column;
-  translate: 0 0;
-}
-@starting-style {
-  .sw-nav-dialog[open] {
-    translate: calc(var(--sw-menu-from) * 100%) 0;
-  }
-}
-@media (max-width: 37.5rem) {
-  .sw-nav-dialog {
-    width: 100vw;
-    border-inline-start: 0;
-  }
-}
-.sw-nav-dialog::backdrop {
-  background: var(--sw-backdrop);
-  opacity: 0;
-  transition:
-    opacity var(--sw-motion-base) var(--sw-motion-standard),
-    overlay var(--sw-motion-base) allow-discrete,
-    display var(--sw-motion-base) allow-discrete;
-}
-.sw-nav-dialog[open]::backdrop {
-  opacity: 1;
-}
-@starting-style {
-  .sw-nav-dialog[open]::backdrop {
-    opacity: 0;
-  }
-}
-/* The open menu stops the page scrolling and gives up the scroll bar's
-   gutter, which would otherwise stay beside the panel as a strip the
-   backdrop does not dim. */
-html:has(.sw-nav-dialog[open]) {
-  overflow: hidden;
-  scrollbar-gutter: auto;
-}
-/* The menu (components/SiteMenu.tsx): its head, the section tabs in the
-   documentation, then one list that scrolls. Every line of text starts on
-   the page's edge. Two sizes: rows in the interface size, group names in
-   the caption size. Space separates the groups; the head's rule is the page
-   header's. */
-.sw-nav-dialog {
-  /* Text starts on the page's edge (the header's brand and the page's
-     content start there too): the inset and a row's own add up to it. */
-  --sw-drawer-row-inset: calc(0.75 * var(--sw-text-small));
-  --sw-drawer-inset: calc(var(--sw-page-gutter) - var(--sw-drawer-row-inset));
-  /* Until lib/shell.ts measures the page header: the phone header's. */
-  --sw-menu-head-height: var(--sw-header-height-compact);
-  --sw-menu-brand-start: var(--sw-page-gutter);
-  --sw-menu-brand-top: 0px;
-  --sw-menu-brand-height: var(--sw-header-height-compact);
-  --sw-menu-toggle-top: var(--sw-space-2);
-  --sw-menu-toggle-end: var(--sw-space-3);
-  --sw-menu-toggle-size: var(--sw-target-coarse);
-}
-/* The page header's row again: its brand where it was, the theme beside the
-   close button, and the close button where the menu button was, at its
-   size, so the one seems to turn into the other. */
-.sw-nav-dialog__head {
-  position: relative;
-  flex: none;
-  box-sizing: border-box;
-  height: var(--sw-menu-head-height);
-  border-bottom: var(--sw-hairline) solid var(--sw-border);
-}
-/* Three classes: the menu sits in the page's header bar, whose phone rule
-   positions the bar's links and icon buttons itself. */
-.sw-nav-dialog > .sw-nav-dialog__head > .sw-nav-dialog__brand {
-  position: absolute;
-  inset-block-start: var(--sw-menu-brand-top);
-  inset-inline-start: var(--sw-menu-brand-start);
-  height: var(--sw-menu-brand-height);
-  margin: 0;
-}
-.sw-nav-dialog > .sw-nav-dialog__head > .sw-icon-button {
-  position: absolute;
-  inset-block-start: var(--sw-menu-toggle-top);
-  inset-inline-end: var(--sw-menu-toggle-end);
-  width: var(--sw-menu-toggle-size);
-  height: var(--sw-menu-toggle-size);
-}
-.sw-nav-dialog > .sw-nav-dialog__head > [data-theme-toggle] {
-  inset-inline-end: calc(
-    var(--sw-menu-toggle-end) + var(--sw-menu-toggle-size) + var(--sw-space-2)
-  );
-}
-.sw-nav-dialog__body {
-  flex: 1 1 auto;
-  min-height: 0;
-  padding-block: var(--sw-space-2) var(--sw-space-8);
-  overflow: hidden auto;
-  overscroll-behavior: contain;
-}
-/* Outside the documentation the site's sections are the list. */
-.sw-nav-dialog__sections {
-  display: grid;
-  padding-inline: var(--sw-drawer-inset);
-}
-.sw-nav-dialog__sections a {
-  display: flex;
-  align-items: center;
-  min-height: var(--sw-target-coarse);
-  padding-inline: var(--sw-drawer-row-inset);
-  color: var(--sw-fg);
-  font: var(--sw-weight-medium) var(--sw-text-small) / var(--sw-leading-ui) var(--sw-font-body);
-  text-decoration: none;
-  white-space: nowrap;
-}
-/* The current section: colour and weight, no fill. */
-.sw-nav-dialog__sections a[aria-current] {
-  color: var(--sw-accent-strong);
-  font-weight: var(--sw-weight-semibold);
-}
-/* In the documentation the sections are one row of tabs to switch to, over
-   the section's pages. The five fit from 375 px; narrower, the row scrolls
-   sideways and lib/sideways-rail.ts marks the edge that hides some, which
-   fades wide enough to read as "more". */
-.sw-nav-dialog__sections--row {
-  display: flex;
-  flex: none;
-  gap: var(--sw-space-3);
-  padding-block: var(--sw-space-1);
-  padding-inline: var(--sw-page-gutter);
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.sw-nav-dialog__sections--row a {
-  padding-inline: 0;
-}
-.sw-nav-dialog__sections--row::-webkit-scrollbar {
-  display: none;
-}
-.sw-nav-dialog__sections--row[data-more="end"] {
-  mask-image: linear-gradient(
-    to right,
-    var(--sw-mask-opaque) calc(100% - var(--sw-space-12)),
-    transparent
-  );
-}
-.sw-nav-dialog__sections--row[data-more="start"] {
-  mask-image: linear-gradient(
-    to left,
-    var(--sw-mask-opaque) calc(100% - var(--sw-space-12)),
-    transparent
-  );
-}
-.sw-nav-dialog__sections--row[data-more="start end"] {
-  mask-image: linear-gradient(
-    to right,
-    transparent,
-    var(--sw-mask-opaque) var(--sw-space-12),
-    var(--sw-mask-opaque) calc(100% - var(--sw-space-12)),
-    transparent
-  );
-}
 /* The section's pages: rows touch inside a group, groups stand a clear gap
    apart, and a group's name sits close over its pages. */
 .sw-nav-dialog .sw-sidebar__nav {
-  gap: var(--sw-space-8);
-  padding: var(--sw-space-6) var(--sw-drawer-inset) 0;
+  gap: var(--sw-space-6);
+  padding: var(--sw-space-4) var(--sw-drawer-inset) 0;
 }
 .sw-nav-dialog .sw-nav-section__label {
   margin-bottom: var(--sw-space-1);
@@ -890,25 +379,21 @@ html:has(.sw-nav-dialog[open]) {
 }
 .sw-nav-dialog :is(.sw-sidebar__nav a, .sw-nav-subgroup > summary) {
   box-sizing: border-box;
-  min-height: var(--sw-target-coarse);
+  min-height: var(--sw-target-fine);
   padding-block: 0;
   padding-inline: var(--sw-drawer-row-inset);
   align-items: center;
 }
-/* The current page: colour and weight, as the current section is. */
-.sw-nav-dialog .sw-sidebar__nav a[aria-current="page"]::before {
-  content: none;
-}
 /* Release notes and the source close the list, apart from the pages. */
 .sw-nav-dialog__more {
   display: grid;
-  padding: var(--sw-space-8) var(--sw-drawer-inset) 0;
+  padding: var(--sw-space-6) var(--sw-drawer-inset) 0;
 }
 .sw-nav-dialog__more a {
   display: flex;
   align-items: center;
   gap: var(--sw-space-2);
-  min-height: var(--sw-target-coarse);
+  min-height: var(--sw-target-fine);
   padding-inline: var(--sw-drawer-row-inset);
   color: var(--sw-fg);
   font: var(--sw-weight-medium) var(--sw-text-small) / var(--sw-leading-ui) var(--sw-font-body);
@@ -918,147 +403,12 @@ html:has(.sw-nav-dialog[open]) {
   color: var(--sw-fg-muted);
   font-weight: var(--sw-weight-regular);
 }
-/* A side panel (600 px and up) leaves the page's brand in view beside it. */
-@media (min-width: 37.5625rem) {
-  .sw-nav-dialog > .sw-nav-dialog__head > .sw-nav-dialog__brand {
-    display: none;
+@media (pointer: coarse), (max-width: 42rem) {
+  .sw-nav-dialog :is(.sw-sidebar__nav a, .sw-nav-subgroup > summary, .sw-nav-dialog__more a) {
+    min-height: var(--sw-target-coarse);
   }
 }
-/* A screen too short for the three parts: the whole drawer scrolls. */
-@media (max-height: 30rem) {
-  .sw-nav-dialog[open] {
-    display: block;
-    overflow-y: auto;
-  }
-  .sw-nav-dialog__body {
-    overflow: hidden;
-  }
-}
-
-/* Symbol pages: a wider reading column that holds the reference and its
-   example aside; the aside takes the outline's place on the right. */
-.sw-docs--api {
-  --sw-content-width: var(--sw-api-content-width);
-}
-.sw-docs--api .sw-toc {
-  display: none;
-}
-
-@media (min-width: 88rem) {
-  .sw-docs:not(.sw-docs--api) {
-    --sw-docs-frame-max: calc(
-      var(--sw-content-width) + var(--sw-space-16) + var(--sw-docs-outline-width)
-    );
-  }
-  .sw-docs:not(.sw-docs--api) .sw-document {
-    grid-template-columns:
-      min(100% - var(--sw-docs-outline-width) - var(--sw-space-16), var(--sw-content-width))
-      var(--sw-docs-outline-width);
-    column-gap: var(--sw-space-16);
-  }
-  .sw-document > :not(.sw-toc) {
-    grid-column: 1;
-  }
-  .sw-toc {
-    display: block;
-    position: sticky;
-    top: calc(var(--sw-header-height) + var(--sw-space-8));
-    grid-column: 2;
-    /* Spans every row of the reading column, so it sticks for the whole page. */
-    grid-row: 1 / span 8;
-    align-self: start;
-    max-height: calc(100vh - var(--sw-header-height) - var(--sw-space-16));
-    overflow-y: auto;
-    scrollbar-gutter: stable;
-    scrollbar-width: thin;
-    border-left: var(--sw-hairline) solid var(--sw-border);
-  }
-  .sw-document > .sw-toc-inline {
-    display: none;
-  }
-}
-@media (max-width: 63.999rem) {
-  /* Anchors land below the bar, which is one compact row here. */
-  html:has(.sw-docs) {
-    --sw-header-height: var(--sw-header-height-compact);
-  }
-  .sw-docs {
-    grid-template-columns: minmax(0, 1fr);
-    background: var(--sw-surface-1);
-  }
-  .sw-sidebar {
-    display: none;
-  }
-  /* The bar is the brand, search and the menu button: the sections, the
-     version and the theme are in the menu, with the section's pages. */
-  .sw-docs-bar {
-    grid-column: 1;
-    gap: var(--sw-space-4);
-    min-height: var(--sw-header-height-compact);
-  }
-  .sw-docs-bar__brand {
-    display: flex;
-    flex: none;
-  }
-  .sw-docs-tabs,
-  .sw-docs-bar__link,
-  .sw-docs-bar__actions > [data-theme-toggle] {
-    display: none;
-  }
-  .sw-docs-bar .sw-nav-toggle {
-    display: inline-grid;
-  }
-  .sw-document {
-    grid-column: 1;
-    padding: var(--sw-space-8) var(--sw-page-gutter) var(--sw-space-12);
-  }
-}
-/* The search control as its icon; its label stays as the accessible name.
-   Phones use it beside the brand, in the site header too. Between the
-   sidebar's breakpoint and the outline's, the documentation's bar shares the
-   narrow reading column's edges, so the sections keep their room; the site
-   header does the same over the widths where its row is full. */
-@media (min-width: 64rem) and (max-width: 87.999rem), (max-width: 42rem) {
-  /* Icon only: the icon is the first and last visible child, so both its
-     edges pull out and the button comes out square and concentric. Bare, as
-     the menu and theme buttons beside it are. */
-  :is(.sw-docs, .sw-header) .sw-search-button {
-    width: auto;
-    border-color: transparent;
-    color: var(--sw-fg);
-    background: transparent;
-  }
-  :is(.sw-docs, .sw-header) .sw-search-button > .sw-icon {
-    margin-inline: var(--sw-edge-icon);
-  }
-  :is(.sw-docs, .sw-header) .sw-search-button span {
-    position: absolute;
-    width: var(--sw-hairline);
-    height: var(--sw-hairline);
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
-  }
-  :is(.sw-docs, .sw-header) .sw-search-button kbd {
-    display: none;
-  }
-}
-
 @media (max-width: 42rem) {
-  .sw-document {
-    padding-top: var(--sw-space-6);
-  }
-  /* The bar's icon buttons keep their size but take a 44 px touch target,
-     the height of the tab row's targets. The inset is measured from the
-     padding box, so it also reaches over the buttons' border. */
-  .sw-docs-bar :is(.sw-search-button, .sw-icon-button) {
-    position: relative;
-  }
-  .sw-docs-bar :is(.sw-search-button, .sw-icon-button)::after {
-    position: absolute;
-    inset: calc((var(--sw-target-coarse) - var(--sw-control-height)) / -2 - var(--sw-hairline));
-    content: "";
-  }
   .sw-doc-pager,
   .sw-docs .api-symbol-grid {
     grid-template-columns: 1fr;
@@ -1076,7 +426,6 @@ html:has(.sw-nav-dialog[open]) {
   :is(
     .sw-page-actions .sw-button,
     .sw-runnable__actions .sw-button,
-    .sw-terminal__copy,
     .sw-document__colophon a,
     .sw-release-strip a,
     .sw-prose td a,
@@ -1087,7 +436,6 @@ html:has(.sw-nav-dialog[open]) {
   :is(
     .sw-page-actions .sw-button,
     .sw-runnable__actions .sw-button,
-    .sw-terminal__copy,
     .sw-release-strip a,
     .sw-prose td a,
     .sw-document__colophon a,
@@ -1100,33 +448,11 @@ html:has(.sw-nav-dialog[open]) {
   .sw-prose {
     --sw-code-copy-size: var(--sw-target-coarse);
   }
-  .sw-terminal__tabs button {
-    min-width: var(--sw-target-coarse);
-  }
-  /* The 44 px tabs take the gaps' place, and the prompt glyph leaves the bar,
-     so the tabs and Copy fit a phone's column; a narrower one wraps Copy to
-     its own row instead of pushing it past the edge. */
-  .sw-terminal__tabs {
-    gap: 0;
-  }
-  .sw-terminal__bar {
-    flex-wrap: wrap;
-    gap: 0 var(--sw-space-2);
-  }
-  .sw-terminal__icon {
-    display: none;
+  .sw-install :is(select, button) {
+    min-height: var(--sw-target-coarse);
   }
   .sw-tabs__list [role="tab"] {
     min-height: var(--sw-target-coarse);
-  }
-  .sw-toc-inline > summary {
-    min-height: var(--sw-target-coarse);
-  }
-  /* A symbol's member index: 44 px pill links. */
-  .sw-prose .api-member-index a {
-    display: inline-flex;
-    min-height: var(--sw-target-coarse);
-    align-items: center;
   }
   /* A link that is a whole list item or paragraph ("See also", next steps,
      "Read the notes", from mark_link_rows in lib/mdx-pipeline.ts), a release's
@@ -1180,12 +506,6 @@ html:has(.sw-nav-dialog[open]) {
   }
   .sw-docs .api-symbol-card__desc {
     display: none;
-  }
-  /* The open outline's rows are 44 px tall. */
-  .sw-toc-inline a {
-    display: flex;
-    min-height: var(--sw-target-coarse);
-    align-items: center;
   }
   /* Article disclosures (signature profiles, accordions): text centred where
      the browser can centre a block's content, at the top elsewhere. */

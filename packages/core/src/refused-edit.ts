@@ -1,9 +1,10 @@
 import { rangeA1 } from "./a1.js";
+import { LostMerges } from "./lost-merges.js";
 import { rangeContains } from "./store/ranges.js";
 import type { UnloadedIssue } from "./store/unloaded-cells.js";
 import type { CellAddress } from "./types/coordinates.js";
-import type { CommitReason, MutationIssue } from "./types/document.js";
-import type { ApplyTransactionResult } from "./types/transaction.js";
+import type { CommitReason, DocumentOp, MutationIssue, Workbook } from "./types/document.js";
+import type { ApplyTransactionResult, RemoteOperationOptions } from "./types/transaction.js";
 
 /** An edit, or a part of one, that changed nothing. */
 export interface EditRefusal {
@@ -64,7 +65,28 @@ export class RefusedEdit {
 
   private is_left_to_caller = false;
 
-  constructor(private readonly deps: RefusedEditDeps) {}
+  private readonly lost_merges: LostMerges;
+
+  constructor(private readonly deps: RefusedEditDeps) {
+    this.lost_merges = new LostMerges(deps.notify);
+  }
+
+  /** Applies edits from outside, and tells the person which merged cells that split. */
+  applyRemote(
+    store: { getWorkbook(): Workbook },
+    document: {
+      applyRemoteOperations(
+        operations: readonly DocumentOp[],
+        options: RemoteOperationOptions,
+      ): ApplyTransactionResult;
+    },
+    operations: readonly DocumentOp[],
+    options: RemoteOperationOptions,
+  ): ApplyTransactionResult {
+    return this.lost_merges.watch(store, operations, options.localReplay === true, () =>
+      document.applyRemoteOperations(operations, options),
+    );
+  }
 
   /** Runs `edit`, whose caller reads the result and shows a refusal itself. */
   leaveToCaller(edit: () => ApplyTransactionResult): ApplyTransactionResult {

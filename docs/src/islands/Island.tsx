@@ -15,11 +15,7 @@ export type CoreIslandName =
   | "live-grid"
   | "runnable-code"
   | "search"
-  | "api-symbol-filter"
-  | "landing-hero"
-  | "landing-architecture"
-  | "landing-stories"
-  | "landing-code";
+  | "api-symbol-filter";
 
 /**
  * When an island's code loads and hydrates. `load`: after the page's first

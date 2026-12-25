@@ -1,5 +1,6 @@
 use crate::document::{Document, DocumentRefusal, MovedObjects};
 use crate::ids::{ObjectScope, SheetId};
+use crate::moved_cells::MadeBy;
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object_type::ObjectType;
 use crate::record::OnDemandCode;
@@ -30,7 +31,7 @@ impl From<DocumentRefusal> for ChangeError {
 impl Document {
     /// [`Self::change_tabs_and_objects`] with changes of objects as JSON.
     pub fn change_from_json(&mut self, changes: &str) -> Result<ObjectChanges, ChangeError> {
-        self.change_from_json_with(changes, OnDemandCode::Loaded)
+        self.change_from_json_with(changes, OnDemandCode::Loaded, MadeBy::ThisPerson)
     }
 
     /// [`Self::change_from_json`] in a browser, see [`from_json_with`].
@@ -38,9 +39,10 @@ impl Document {
         &mut self,
         changes: &str,
         code: OnDemandCode,
+        made_by: MadeBy,
     ) -> Result<ObjectChanges, ChangeError> {
         let objects: ObjectChanges = from_json_with(changes, code)?;
-        let (_, undo) = self.change_tabs_and_objects(Vec::new(), objects)?;
+        let (_, undo) = self.change_tabs_and_objects(Vec::new(), objects, made_by)?;
         Ok(undo)
     }
 }

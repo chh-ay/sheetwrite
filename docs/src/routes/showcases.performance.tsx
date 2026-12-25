@@ -37,6 +37,7 @@ import stylesheet from "../styles/showcases/performance.css?url";
 import targetsStylesheet from "../styles/showcases/touch-targets.css?url";
 import featureStylesheet from "@docs/styles/feature-showcases.css?url";
 import layoutStylesheet from "@docs/styles/showcase-layout.css?url";
+import workbookStylesheet from "@docs/styles/showcase-workbook.css?url";
 
 export const Route = createFileRoute("/showcases/performance")({
   head: () => ({
@@ -51,6 +52,7 @@ export const Route = createFileRoute("/showcases/performance")({
       { rel: "stylesheet", href: layoutStylesheet },
       { rel: "stylesheet", href: featureStylesheet },
       { rel: "stylesheet", href: stylesheet },
+      { rel: "stylesheet", href: workbookStylesheet },
     ],
   }),
   component: PerformanceShowcase,

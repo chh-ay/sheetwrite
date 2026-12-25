@@ -199,7 +199,7 @@ export const UNIT_TEST_PATHS = [
   "scripts/docs-llms.test.ts",
   "scripts/docs-feed.test.ts",
   // The hover engine reads the built @sheetwrite package declarations, as the site does.
-  "scripts/sheetwrite-code-hovers.test.ts",
+  "scripts/sheetwrite-code-names.test.ts",
   "bench/test",
   "docs/test",
 ] as const;

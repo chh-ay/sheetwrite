@@ -40,7 +40,7 @@
 .sw-fx-families li {
   padding: var(--sw-space-1) var(--sw-space-3);
   border: var(--sw-hairline) solid var(--sw-border);
-  border-radius: var(--sw-radius-round);
+  border-radius: var(--sw-radius);
   color: var(--sw-fg);
   font-size: var(--sw-text-caption);
 }

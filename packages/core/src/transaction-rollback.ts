@@ -5,26 +5,29 @@ import type { DocumentOp } from "./types/document.js";
 import type { Transaction } from "./types/transaction.js";
 
 /**
- * The operations the engine can refuse (see `StoreDataEngineEffects.refused`).
- * Only the operations before the last of these can need a rollback.
+ * Operations the engine never refuses (see `StoreDataEngineEffects.refused`), of which an edit can
+ * have many. An operation missing here costs memory; a refusable one here would stop the workbook.
  */
-const REFUSABLE = new Set<DocumentOp["op"]>([
-  "moveCells",
-  "moveRows",
-  "moveColumns",
-  "permuteRows",
-  "addMerge",
+const NEVER_REFUSED = new Set<DocumentOp["op"]>([
+  "set",
+  "setRange",
+  "setBlock",
+  "restoreBlock",
+  "setRangeStyle",
+  "clearRange",
+  "setColumn",
+  "setRowMeta",
 ]);
 
 /**
  * How many leading operations a rollback may have to put back: those before
- * the last operation the engine can refuse. Zero when it can refuse none
+ * the last operation the engine may refuse. Zero when it can refuse none
  * after another has applied, so a paste or fill captures nothing.
  */
 export function rollbackPrefix(patches: readonly DocumentOp[]): number {
   for (let index = patches.length - 1; index > 0; index--) {
     const patch = patches[index];
-    if (patch && REFUSABLE.has(patch.op)) return index;
+    if (patch && !NEVER_REFUSED.has(patch.op)) return index;
   }
   return 0;
 }

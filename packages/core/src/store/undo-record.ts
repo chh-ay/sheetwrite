@@ -1,6 +1,6 @@
 /**
  * What an edit that moves cells takes from the workbook besides the cells:
- * rules it shortens, names it breaks. The engine gives back notes, links,
+ * rules it shortens, names it breaks. The engine gives back tables, notes, links,
  * merges and protected ranges itself. The record takes the
  * edit back on a copy of the lists and compares it with the workbook before.
  */
@@ -9,14 +9,7 @@ import type { LostFormulas } from "@sheetwrite/wasm";
 import { axisResize, isResizeOperation, type ResizeOperation } from "../axis-resize.js";
 import type { SheetId } from "../types/coordinates.js";
 import type { DocumentOp, NamedRangeSnapshot, Sheet, Workbook } from "../types/document.js";
-import {
-  followLines,
-  type LineEdit,
-  lineMove,
-  type MoveLinesOperation,
-  rangeAfterLines,
-  tableAfterMove,
-} from "./line-items.js";
+import { followLines, type LineEdit, lineMove, type MoveLinesOperation } from "./line-items.js";
 import { cellBlockMove, followCells, type MoveCellsOperation } from "./move-cells.js";
 import { OBJECT_LISTS } from "./object-lists.js";
 import { deleteRemap, insertRemap } from "./ranges.js";
@@ -95,37 +88,6 @@ function lost_sheet_meta(before: Sheet, back: Sheet, undoing: LineEdit | null): 
   return Object.keys(patch).length > 0 ? [{ op: "setSheetMeta", sheet: before.id, patch }] : [];
 }
 
-function lost_tables(before: Sheet, after: Sheet, edit: LineEdit): DocumentOp[] {
-  return (before.tables ?? []).flatMap((table): DocumentOp[] => {
-    const kept = after.tables?.find((candidate) => candidate.id === table.id);
-    if (!kept) return [{ op: "addTable", table }];
-
-    const range =
-      edit.formulas.kind === "move"
-        ? tableAfterMove(kept, edit).range
-        : rangeAfterLines(kept.range, edit);
-    const has_its_columns = kept.columns.length >= table.columns.length;
-    const has_its_rows = kept.headerRow === table.headerRow && kept.totalsRow === table.totalsRow;
-    if (same(range, table.range) && has_its_columns && has_its_rows) return [];
-
-    return [
-      {
-        op: "updateTable",
-        sheet: before.id,
-        tableId: table.id,
-        patch: {
-          range: table.range,
-          headerRow: table.headerRow,
-          totalsRow: table.totalsRow,
-          columns: table.columns,
-          autoFilter: table.autoFilter ?? null,
-          sortState: table.sortState ?? null,
-        },
-      },
-    ];
-  });
-}
-
 /** The operations that restore what `back`, a sheet with its edit taken back, does not hold. */
 function lost_in_sheet(before: Sheet, back: Sheet, undoing: LineEdit | null): DocumentOp[] {
   const { id } = before;
@@ -163,18 +125,11 @@ function lost_items(
   ];
 }
 
-/** Tables come first, because names and formulas can read them. */
 function lost_with_lines(before: Workbook, after: Workbook, undoing: LineEdit): DocumentOp[] {
   const back = keep_lists(after);
   followLines(back, undoing);
 
-  const index = before.sheets.findIndex(({ id }) => id === undoing.sheet);
-  const [sheet, sheet_after] = [before.sheets[index]!, after.sheets[index]!];
-
-  return [
-    ...lost_tables(sheet, sheet_after, undoing),
-    ...lost_items(before, back, new Set([undoing.sheet]), undoing),
-  ];
+  return lost_items(before, back, new Set([undoing.sheet]), undoing);
 }
 
 function lost_with_cells(

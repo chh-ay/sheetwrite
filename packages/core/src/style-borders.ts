@@ -1,4 +1,5 @@
-import type { SelRect } from "./selection.js";
+import type { MergeRect } from "./canvas-paint.js";
+import type { AnchorCell, SelRect } from "./selection.js";
 import { mergesOverlap } from "./store/ranges.js";
 import type { SheetId } from "./types/coordinates.js";
 import type { DocumentOp } from "./types/document.js";
@@ -8,8 +9,9 @@ import type { Border, Borders } from "./types/style.js";
 /** Grid reads that border patches need; style actions supply them. */
 export interface BorderPatchDeps {
   activeSheet: () => SheetId;
-  merges: () => SelRect[];
-  anchorCell: (row: number, col: number) => { row: number; col: number };
+  /** In view rows. */
+  shownMerges: () => readonly MergeRect[];
+  anchorCell: (row: number, col: number) => AnchorCell;
   toDataRow: (viewRow: number) => number;
 }
 
@@ -46,11 +48,10 @@ class BorderTargets {
 
   add(row: number, col: number, edge: BorderEdge): void {
     const anchor = this.deps.anchorCell(row, col);
-    const data_row = this.deps.toDataRow(anchor.row);
-    const key = `${data_row}:${anchor.col}`;
+    const key = `${anchor.dataRow}:${anchor.col}`;
     let target = this.cells.get(key);
     if (!target) {
-      target = { row: data_row, col: anchor.col, borders: {} };
+      target = { row: anchor.dataRow, col: anchor.col, borders: {} };
       this.cells.set(key, target);
     }
 
@@ -96,7 +97,7 @@ function subtract_merged_edges(
   edge: BorderEdge,
   targets: BorderTargets,
 ): SelRect[] {
-  for (const merge of deps.merges()) {
+  for (const merge of deps.shownMerges()) {
     const remainder: SelRect[] = [];
     for (const strip of strips) {
       if (!mergesOverlap(strip, merge)) {

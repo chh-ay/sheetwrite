@@ -377,8 +377,22 @@ fn narrowed_searches_read_renamed_formula_text() {
     let table = |store: &mut CellStore, name: &str| {
         let ids = vec!["c1".to_owned()];
         let names = vec!["Amount".to_owned()];
+        store.give_ids();
         assert!(
-            store.set_table("t1", name, sheet, 0, 0, 3, 0, true, false, ids, names),
+            store.set_table(
+                "t1",
+                name,
+                sheet,
+                0,
+                0,
+                3,
+                0,
+                true,
+                false,
+                ids,
+                names,
+                crate::MadeBy::ThisPerson
+            ),
             "the table is set"
         );
     };

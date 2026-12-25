@@ -1,5 +1,6 @@
 use crate::document::Document;
 use crate::json_answers::ChangeError;
+use crate::moved_cells::MadeBy;
 use crate::record::OnDemandCode;
 use crate::record::{from_json, to_json, RecordError};
 use crate::ObjectChanges;
@@ -15,7 +16,8 @@ fn only_an_object_on_demand_waits_for_its_code() {
     let mut document = Document::with_sheets(&["s1"]);
     let both = format!("[{NOTE},{MEASURE}]");
 
-    let refused = document.change_from_json_with(&both, OnDemandCode::NotLoaded);
+    let refused =
+        document.change_from_json_with(&both, OnDemandCode::NotLoaded, MadeBy::ThisPerson);
     assert_eq!(
         refused,
         Err(ChangeError::Unreadable(RecordError::NotLoaded))
@@ -23,10 +25,10 @@ fn only_an_object_on_demand_waits_for_its_code() {
     assert_eq!(document.objects().all().count(), 0);
 
     let note = format!("[{NOTE}]");
-    let undo = document.change_from_json_with(&note, OnDemandCode::NotLoaded);
+    let undo = document.change_from_json_with(&note, OnDemandCode::NotLoaded, MadeBy::ThisPerson);
     document.change(undo.unwrap().into()).unwrap();
 
-    let accepted = document.change_from_json_with(&both, OnDemandCode::Loaded);
+    let accepted = document.change_from_json_with(&both, OnDemandCode::Loaded, MadeBy::ThisPerson);
     assert!(accepted.is_ok(), "{accepted:?}");
     assert_eq!(document.objects().all().count(), 2);
 }
@@ -43,14 +45,14 @@ fn a_protected_range_waits_for_the_code_only_with_a_lock() {
 
     let locked = range(r#","lockedWhen":"=$B2>1""#);
     assert_eq!(
-        document.change_from_json_with(&locked, OnDemandCode::NotLoaded),
+        document.change_from_json_with(&locked, OnDemandCode::NotLoaded, MadeBy::ThisPerson),
         Err(ChangeError::Unreadable(RecordError::NotLoaded))
     );
     assert!(document
-        .change_from_json_with(&locked, OnDemandCode::Loaded)
+        .change_from_json_with(&locked, OnDemandCode::Loaded, MadeBy::ThisPerson)
         .is_ok());
     assert!(document
-        .change_from_json_with(&range(""), OnDemandCode::NotLoaded)
+        .change_from_json_with(&range(""), OnDemandCode::NotLoaded, MadeBy::ThisPerson)
         .is_ok());
 }
 
