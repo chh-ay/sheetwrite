@@ -50,7 +50,7 @@ import type { PickList } from "./pick-list.js";
 import type { PivotExpandButton, PivotFieldButton } from "./pivot-buttons.js";
 import { MIN_COLUMN_WIDTH, MIN_ROW_HEIGHT, resizeTargetAt } from "./resize.js";
 import type { RowSelection } from "./row-selection.js";
-import type { CellRef, SelectionModel, SelRect } from "./selection.js";
+import type { AnchorCell, CellRef, SelectionModel, SelRect } from "./selection.js";
 import type { SheetKey } from "./sheet-commands.js";
 import type { SheetwriteStore } from "./store.js";
 import { filterScopeAt } from "./store/autofilter.js";
@@ -147,6 +147,8 @@ export interface InteractionDependencies {
   highlightCells: (ranges: HighlightRange[] | null) => void;
   columnHeader: (col: number) => string;
   toViewRow: (dataRow: number) => number | null;
+  /** The view row that shows a data cell; for a merge's first cell, the first of its rows that shows. */
+  viewRowOf: (cell: Readonly<CellRef>) => number | null;
   /** The active cell on a row the view hides, in sheet coordinates; null otherwise. */
   hiddenActive: () => CellAddress | null;
   /** The view row nearest to sheet row `row` in `direction` that shows; null when none. */
@@ -255,7 +257,7 @@ export interface InteractionDependencies {
     contentTop: number,
     scrollLeft: number,
   ) => { x: number; y: number; w: number; h: number };
-  anchorCell: (row: number, col: number) => CellRef;
+  anchorCell: (row: number, col: number) => AnchorCell;
   toDataRow: (viewRow: number) => number;
   /** The data rows view rows `first` to `last` span with the rows hidden by hand between them. */
   rowSpan: (first: number, last: number) => { first: number; last: number } | null;
@@ -570,7 +572,7 @@ export class InteractionSessions {
     }
     const address = this.editing_address;
     if (!address) return;
-    const view_row = this.deps.toViewRow(address.row);
+    const view_row = this.deps.viewRowOf(address);
     const column = this.deps.sheet().columns[address.col];
     if (address.sheet !== this.deps.activeSheet() || view_row === null || !column) {
       this.cancel_editor();
@@ -601,7 +603,7 @@ export class InteractionSessions {
   reposition(contentTop: number, scrollLeft: number): void {
     const address = this.editing_address;
     if (!address) return;
-    const row = this.deps.toViewRow(address.row);
+    const row = this.deps.viewRowOf(address);
     if (row === null) return;
     const layout = this.deps.screenRect(row, address.col, contentTop, scrollLeft);
     const rect = this.on_screen(layout);
@@ -679,11 +681,7 @@ export class InteractionSessions {
       const entries = module.pickListEntries(this.deps, cell.row, cell.col);
       if (entries.length === 0) return;
 
-      const address = {
-        sheet: this.deps.activeSheet(),
-        row: this.deps.toDataRow(cell.row),
-        col: cell.col,
-      };
+      const address = { sheet: this.deps.activeSheet(), row: cell.dataRow, col: cell.col };
       const current = this.deps.store.getCell(address).resolved;
       this.deps.onEditStart();
       const list = (this.pick_list ??= new module.PickList(this.deps.viewportEl));
@@ -841,7 +839,7 @@ export class InteractionSessions {
     this.report_cell_mode();
     try {
       if (address.sheet !== this.deps.activeSheet()) return;
-      const view_row = this.deps.toViewRow(address.row);
+      const view_row = this.deps.viewRowOf(address);
       if (view_row === null) return;
       // An entry over a pivot's output goes to the pivot: a value caption
       // takes it as its name; elsewhere Excel's refusal explains why not.
@@ -963,7 +961,7 @@ export class InteractionSessions {
     const { address } = entry;
     const current = (): number | null =>
       generation === this.generation && address.sheet === this.deps.activeSheet()
-        ? this.deps.toViewRow(address.row)
+        ? this.deps.viewRowOf(address)
         : null;
     void Promise.all([import("./validation-alert.js"), import("./dialog.js")]).then(
       async ([{ validationAlert: validation_alert }, code]) => {
@@ -974,7 +972,7 @@ export class InteractionSessions {
         const answer = await validation_alert({ ...this.deps.dialogs, code }, rule, format).result;
         if (shown !== this.generation) return;
         this.cancel_editor();
-        view_row = this.deps.toViewRow(address.row);
+        view_row = this.deps.viewRowOf(address);
         if (view_row === null || address.sheet !== this.deps.activeSheet()) return;
         if (answer === "retry" || answer === "no") {
           this.beginEdit(view_row, address.col, text, true);
@@ -1026,7 +1024,7 @@ export class InteractionSessions {
 
     const data_addr = {
       sheet: this.deps.activeSheet(),
-      row: this.deps.toDataRow(edit_cell.row),
+      row: edit_cell.dataRow,
       col: edit_cell.col,
     };
 
@@ -1358,11 +1356,10 @@ export class InteractionSessions {
     const patches: DocumentOp[] = [];
     this.deps.selection().forEachRect((rect) => {
       for (let row = rect.r0; row <= rect.r1; row++) {
-        const data_row = this.deps.toDataRow(row);
         for (let col = rect.c0; col <= rect.c1; col++) {
           const anchor = this.deps.anchorCell(row, col);
           if (anchor.row !== row || anchor.col !== col) continue;
-          const addr = { sheet: address.sheet, row: data_row, col };
+          const addr = { sheet: address.sheet, row: anchor.dataRow, col };
           patches.push({
             op: "set",
             addr,
@@ -1494,7 +1491,7 @@ export class InteractionSessions {
     this.deps.emitSelection();
   }
 
-  cellAtPointer(clientX: number, clientY: number): CellRef | null {
+  cellAtPointer(clientX: number, clientY: number): AnchorCell | null {
     const rect = this.deps.viewportEl.getBoundingClientRect();
     const py = clientY - rect.top;
     const theme = this.deps.theme();
@@ -1798,7 +1795,7 @@ export class InteractionSessions {
    * on the active cell, which keeps the selection, a range included, and
    * opens the action bar by it once the tap ends.
    */
-  private press_for_tap_menu(e: PointerEvent, cell: CellRef, additive: boolean): boolean {
+  private press_for_tap_menu(e: PointerEvent, cell: AnchorCell, additive: boolean): boolean {
     const focus = this.deps.selection().focusCell;
     const is_tap_again =
       !additive && this.menu_settings !== null && focus?.row === cell.row && focus.col === cell.col;
@@ -1806,11 +1803,7 @@ export class InteractionSessions {
       // As in Excel for iPad, a tap on a link follows it. A tap on the active
       // cell opens its menu instead, which offers Open Hyperlink, so a linked
       // cell can still be edited.
-      const address = {
-        sheet: this.deps.activeSheet(),
-        row: this.deps.toDataRow(cell.row),
-        col: cell.col,
-      };
+      const address = { sheet: this.deps.activeSheet(), row: cell.dataRow, col: cell.col };
       if (this.deps.canActivateHyperlinks && this.deps.hasHyperlink(address)) {
         this.tap_menu.tap(e, TAP_SLOP, () => this.deps.activateHyperlink(address));
       } else {
@@ -2607,7 +2600,7 @@ export class InteractionSessions {
       ? dateToSerial(new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())))
       : (now.getHours() * MINUTES_PER_HOUR + now.getMinutes()) / MINUTES_PER_DAY;
     const sheet = this.deps.activeSheet();
-    const at = { row: this.deps.toDataRow(cell.row), col: cell.col };
+    const at = { row: cell.dataRow, col: cell.col };
     this.deps.commit(
       [
         { op: "set", addr: { sheet, ...at }, value: { kind: "literal", value } },
@@ -2668,11 +2661,7 @@ export class InteractionSessions {
   /** Whether a list validation rule covers the cell at view `row`, `col`. */
   private has_list_rule(row: number, col: number): boolean {
     const cell = this.deps.anchorCell(row, col);
-    const addr = {
-      sheet: this.deps.activeSheet(),
-      row: this.deps.toDataRow(cell.row),
-      col: cell.col,
-    };
+    const addr = { sheet: this.deps.activeSheet(), row: cell.dataRow, col: cell.col };
     return (
       this.deps
         .sheet()

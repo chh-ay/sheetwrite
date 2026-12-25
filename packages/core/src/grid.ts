@@ -32,7 +32,6 @@ import {
   fontFor,
   intersectingMerges,
   layoutTextLines,
-  mergeAnchorAt,
   onExcelTextLayoutInstalled,
   prepareMergeIndex,
   turnedTextSize,
@@ -179,7 +178,7 @@ import { createRowSelection, type RowSelection, rowCheckWidth } from "./row-sele
 import { registerSheetViews, type SavedSheetView, withSheetViews } from "./saved-sheet-views.js";
 import { FirstFailure, scheduleFrame, Scope, ScopeSlot } from "./scope.js";
 import { SearchController } from "./search-controller.js";
-import { type CellRef, SelectionModel, type SelRect } from "./selection.js";
+import { SelectionModel, type SelRect } from "./selection.js";
 import {
   changesSheetTabs,
   insertSheet,
@@ -190,7 +189,7 @@ import {
 import { planSheetCopy } from "./sheet-copy.js";
 import { validateSheetName } from "./sheet-name.js";
 import type { SheetTabs } from "./sheet-tabs.js";
-import { shownMerges } from "./shown-merges.js";
+import { ShownMerges } from "./shown-merges.js";
 import { mountSidePanel, PanelWidth } from "./side-panel.js";
 import { slicerSelectionOps, workbookSlicers } from "./slicers.js";
 import { currentRegion, looksLikeHeader } from "./sort-target.js";
@@ -773,7 +772,7 @@ export class GridImpl implements Grid {
   private overscan: number;
   private displayed_hidden_rows: Set<number>;
   /** The active sheet's merges in shown rows, made with the layout. */
-  private shown_merges: readonly SelRect[] = [];
+  private readonly merges: ShownMerges;
   private displayed_has_view: boolean;
   private readonly transaction_resource_limits: Readonly<TransactionResourceLimits>;
   private read_only: boolean;
@@ -972,8 +971,8 @@ export class GridImpl implements Grid {
     activeCell: () => {
       const focus = this.selection.focusCell;
       if (!focus) return null;
-      const { row, col } = this.anchor_cell(focus.row, focus.col);
-      return { sheet: this.active_sheet, row: this.to_data_row(row), col };
+      const { dataRow: row, col } = this.merges.anchorCell(focus.row, focus.col);
+      return { sheet: this.active_sheet, row, col };
     },
     isLoading: (addr) => this.store.getCellLoadState?.(addr) === "unloaded",
     revealActiveCell: () => {
@@ -1220,6 +1219,7 @@ export class GridImpl implements Grid {
       },
       host.clientHeight - this.tab_bar_height,
     );
+    this.merges = new ShownMerges(this.geometry);
 
     this.selection = new SelectionModel(sheet.rowCount, this.first_col(), this.last_col());
 
@@ -1303,7 +1303,7 @@ export class GridImpl implements Grid {
       sheet: () => this.sheet(),
       colIndices: () => this.geometry.columnIndices,
       readOnly: () => this.read_only,
-      mergeAnchorAt: (row, col) => this.merge_anchor_at(row, col),
+      mergeAnchorAt: (row, col) => this.merges.at(row, col),
       toDataRow: (view_row) => this.to_data_row(view_row),
       toViewRow: (data_row) => this.to_view_row(data_row),
       rowSpan: (first, last) => this.row_span(first, last),
@@ -1371,7 +1371,8 @@ export class GridImpl implements Grid {
       sheet: () => this.sheet(),
       readOnly: () => this.read_only,
       merges: () => this.sheet().merges ?? [],
-      anchorCell: (row, col) => this.anchor_cell(row, col),
+      shownMerges: () => this.merges.all,
+      anchorCell: (row, col) => this.merges.anchorCell(row, col),
       toDataRow: (view_row) => this.to_data_row(view_row),
       commit: (patches) => this.document.commit(patches, "style"),
     };
@@ -1532,6 +1533,7 @@ export class GridImpl implements Grid {
       highlightCells: (ranges) => this.highlightCells(ranges),
       columnHeader: (col) => this.column_header(col),
       toViewRow: (row) => this.to_view_row(row),
+      viewRowOf: (cell) => this.merges.viewRowOf(cell),
       editListeners: this.listeners,
       hiddenActive: () => this.hidden_active,
       nearestShownRow: (row, direction) => this.nearest_shown_row(row, direction),
@@ -1642,7 +1644,7 @@ export class GridImpl implements Grid {
       zoom: () => this.zoom,
       screenRect: (row, col, content_top, scroll_left) =>
         this.screen_rect(row, col, content_top, scroll_left),
-      anchorCell: (row, col) => this.anchor_cell(row, col),
+      anchorCell: (row, col) => this.merges.anchorCell(row, col),
       toDataRow: (view_row) => this.to_data_row(view_row),
       rowSpan: (first, last) => this.row_span(first, last),
       customLists: () => allCustomLists(this.config?.customLists),
@@ -1750,7 +1752,7 @@ export class GridImpl implements Grid {
       searchActive: () => this.search_controller.active,
       searchVersion: () => this.search_controller.version,
       geometryVersion: () => this.read_windows.geometryVersion,
-      shownMerges: () => this.shown_merges,
+      shownMerges: () => this.merges.all,
       validationRuleAt: (row, col) => this.validation_rule_at(row, col),
       refusedEdit: () => this.refused_edit.message(),
       pivotButtons: () => this.pivot_field_buttons(),
@@ -1954,6 +1956,7 @@ export class GridImpl implements Grid {
         this.on_engine_failed(stopEngine(cause, this.engine_generation));
       },
       regionStyles: () => this.region_styles_window(),
+      hiddenStartsIn: (rows, cols) => this.merges.hiddenStartsIn(rows, cols),
       previewWindow: () => this.format_preview,
     });
     this.row_selection = createRowSelection(opts.rowSelection, interaction_deps, {
@@ -2865,7 +2868,7 @@ export class GridImpl implements Grid {
     w: number;
     h: number;
   } {
-    const merge = this.merge_anchor_at(row, col);
+    const merge = this.merges.at(row, col);
     return this.geometry.rangeRect(
       {
         sheet: this.active_sheet,
@@ -2882,7 +2885,7 @@ export class GridImpl implements Grid {
     row: number,
     col: number,
   ): { top: number; bottom: number; left: number; right: number } {
-    const merge = this.merge_anchor_at(row, col);
+    const merge = this.merges.at(row, col);
     const { geometry } = this;
     const top = geometry.rowOffset(merge?.r0 ?? row);
     const left = geometry.columnLeft(merge?.c0 ?? col);
@@ -2928,22 +2931,19 @@ export class GridImpl implements Grid {
         dom_renderer_columns[col] = 1;
       }
     }
-    this.shown_merges = sheet.merges ?? [];
-    if (this.loadable?.hasView(this.active_sheet)) {
-      this.shown_merges = shownMerges(this.shown_merges, {
-        count: this.geometry.rowCount,
-        isSorted: (sheet.sortKeys?.length ?? 0) > 0,
-        toViewRow: (row) => this.to_view_row(row),
-        toDataRow: (row) => this.to_data_row(row),
-      });
-    }
+    this.merges.update(sheet.merges ?? [], {
+      hidesLines:
+        this.loadable?.hasView(this.active_sheet) === true ||
+        this.geometry.columnIndices.length < sheet.columns.length,
+      isSorted: (sheet.sortKeys?.length ?? 0) > 0,
+    });
     const layout = {
       columns,
       rowHeight: this.theme.rowHeight,
       headerHeight: this.theme.headerHeight,
       totalRows: this.geometry.rowCount,
       zoom: this.zoom,
-      merges: this.shown_merges,
+      merges: this.merges.all,
 
       domRendererColumns: dom_renderer_columns,
       headerLooks: storeEngine(this.store)?.headerLooks(sheet.id),
@@ -3195,15 +3195,6 @@ export class GridImpl implements Grid {
     }
   }
 
-  private merge_anchor_at(row: number, col: number): SelRect | null {
-    return mergeAnchorAt(prepareMergeIndex(this.shown_merges), row, col);
-  }
-
-  private anchor_cell(row: number, col: number): CellRef {
-    const merge = this.merge_anchor_at(row, col);
-    return merge ? { row: merge.r0, col: merge.c0 } : { row, col };
-  }
-
   /**
    * What a screen reader hears after the cell at view `row`, `col`: its note,
    * and the input message of its validation rule, which Excel shows beside it.
@@ -3263,8 +3254,8 @@ export class GridImpl implements Grid {
   private validation_rule_at(row: number, col: number): DataValidationRule | undefined {
     const rules = this.sheet().validationRules;
     if (!rules?.length) return undefined;
-    const cell = this.anchor_cell(row, col);
-    const addr = { sheet: this.active_sheet, row: this.to_data_row(cell.row), col: cell.col };
+    const cell = this.merges.anchorCell(row, col);
+    const addr = { sheet: this.active_sheet, row: cell.dataRow, col: cell.col };
     return rules.find((rule) => rangeContains(rule.range, addr));
   }
 
@@ -3279,7 +3270,7 @@ export class GridImpl implements Grid {
     if (first === undefined) return null;
     if (rects.length > 1) return rects;
 
-    const cell = this.merge_anchor_at(first.r0, first.c0) ?? {
+    const cell = this.merges.at(first.r0, first.c0) ?? {
       ...first,
       r1: first.r0,
       c1: first.c0,
@@ -3325,11 +3316,11 @@ export class GridImpl implements Grid {
 
   /** A view cell, resolved to its merge anchor, with the data address its note lives at. */
   private note_cell(row: number, col: number): NoteCell {
-    const anchor = this.anchor_cell(row, col);
+    const anchor = this.merges.anchorCell(row, col);
     return {
       row: anchor.row,
       col: anchor.col,
-      address: { sheet: this.active_sheet, row: this.to_data_row(anchor.row), col: anchor.col },
+      address: { sheet: this.active_sheet, row: anchor.dataRow, col: anchor.col },
     };
   }
 
@@ -3385,7 +3376,7 @@ export class GridImpl implements Grid {
 
     const address = { sheet: target.sheet, row: target.row, col: target.col };
     if (!this.goToCell(address)) return;
-    const row = this.to_view_row(address.row);
+    const row = this.merges.viewRowOf(address);
     if (row === null) return;
 
     const cell = this.note_cell(row, address.col);
@@ -3428,7 +3419,7 @@ export class GridImpl implements Grid {
     const patches: DocumentOp[] = [];
     const rects: SelRect[] = [];
     this.selection.forEachRect((rect) => rects.push(rect));
-    const merge_index = prepareMergeIndex(this.shown_merges);
+    const merge_index = prepareMergeIndex(this.merges.all);
     const intersects_merge = rects.some(
       (rect) =>
         intersectingMerges(merge_index, rect.r0, rect.r1 + 1, [rect.c0, rect.c1]).length > 0,
@@ -3463,11 +3454,11 @@ export class GridImpl implements Grid {
       for (const rect of rects) {
         for (let r = rect.r0; r <= rect.r1; r++) {
           for (let c = rect.c0; c <= rect.c1; c++) {
-            const cell = this.anchor_cell(r, c);
+            const cell = this.merges.anchorCell(r, c);
             const key = cell.row * sheet.columns.length + cell.col;
             if (seen.has(key)) continue;
             seen.add(key);
-            const addr = { row: this.to_data_row(cell.row), col: cell.col };
+            const addr = { row: cell.dataRow, col: cell.col };
             patches.push({
               op: "clearRange",
               range: { sheet: this.active_sheet, start: addr, end: addr },
@@ -4255,9 +4246,9 @@ export class GridImpl implements Grid {
     const column = sheet.columns[col];
     if (!column || row < 0 || row >= this.geometry.rowCount) return null;
 
-    const cell = this.anchor_cell(row, col);
+    const cell = this.merges.anchorCell(row, col);
     return this.cell_input_at(
-      { sheet: this.active_sheet, row: this.to_data_row(cell.row), col: cell.col },
+      { sheet: this.active_sheet, row: cell.dataRow, col: cell.col },
       column,
     );
   }
@@ -6240,10 +6231,10 @@ export class GridImpl implements Grid {
   getFocusCellStyle(): PaintedStyle {
     const focus = this.selection.focusCell;
     if (!focus) return PLAIN_LOOK;
-    const anchor = this.anchor_cell(focus.row, focus.col);
+    const anchor = this.merges.anchorCell(focus.row, focus.col);
     return shownLook(this.store, {
       sheet: this.active_sheet,
-      row: this.to_data_row(anchor.row),
+      row: anchor.dataRow,
       col: anchor.col,
     });
   }
@@ -6729,7 +6720,7 @@ export class GridImpl implements Grid {
       return false;
     }
 
-    const row = this.to_view_row(addr.row);
+    const row = this.merges.viewRowOf(addr);
     if (row !== null) {
       const cell = { sheet: addr.sheet, row, col: addr.col };
       this.setSelection({ kind: "cell", addr: cell });
