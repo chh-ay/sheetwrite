@@ -64,7 +64,6 @@
 <alloc::vec::Vec<char> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<char, core::str::iter::Chars>>::from_iter
 <alloc::vec::Vec<sheetwrite_document::cell_block::BlockKind>>::try_reserve_exact
 <alloc::vec::Vec<sheetwrite_document::ids::SheetId> as core::ops::drop::Drop>::drop
-<alloc::vec::Vec<sheetwrite_document::object::change::ObjectKey>>::extend_trusted::<core::option::IntoIter<sheetwrite_document::object::change::ObjectKey>>
 <alloc::vec::Vec<sheetwrite_document::tabs::Tab>>::insert
 <alloc::vec::Vec<sheetwrite_document::undo_steps::ActionId>>::extend_desugared::<core::iter::adapters::filter_map::FilterMap<alloc::vec::into_iter::IntoIter<sheetwrite_document::undo_steps::StepPart>, <sheetwrite_document::undo_steps::UndoSteps>::drop_parts::{closure#0}>>
 <alloc::vec::Vec<sheetwrite_document::undo_steps::Step> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<sheetwrite_document::undo_steps::Step, alloc::vec::drain::Drain<sheetwrite_document::undo_steps::Step>>>::from_iter
@@ -76,7 +75,7 @@
 <alloc::vec::Vec<u8>>::into_boxed_slice
 <alloc::vec::Vec<usize>>::dedup_by::<<alloc::vec::Vec<usize>>::dedup::{closure#0}>
 <alloc::vec::Vec<usize>>::extend_trusted::<core::result::IntoIter<usize>>
-<alloc::vec::into_iter::IntoIter<&sheetwrite_document::object::shared::SharedObject> as core::iter::traits::iterator::Iterator>::try_fold::<(), core::iter::adapters::map::map_try_fold<&sheetwrite_document::object::shared::SharedObject, sheetwrite_document::object::change::ObjectKey, (), core::ops::control_flow::ControlFlow<sheetwrite_document::object::change::ObjectKey>, sheetwrite_document::rules::overlap::object_in_the_way::{closure#2}::{closure#0}, core::iter::traits::iterator::Iterator::find::check<sheetwrite_document::object::change::ObjectKey, sheetwrite_document::rules::overlap::object_in_the_way::{closure#2}::{closure#1}>::{closure#0}>::{closure#0}, core::ops::control_flow::ControlFlow<sheetwrite_document::object::change::ObjectKey>>
+<alloc::vec::into_iter::IntoIter<&sheetwrite_document::object::DocumentObject> as core::iter::traits::iterator::Iterator>::try_fold::<(), core::iter::adapters::map::map_try_fold<&sheetwrite_document::object::DocumentObject, sheetwrite_document::object::change::ObjectKey, (), core::ops::control_flow::ControlFlow<sheetwrite_document::object::change::ObjectKey>, sheetwrite_document::rules::overlap::object_in_the_way::{closure#2}::{closure#0}, core::iter::traits::iterator::Iterator::find::check<sheetwrite_document::object::change::ObjectKey, sheetwrite_document::rules::overlap::object_in_the_way::{closure#2}::{closure#1}>::{closure#0}>::{closure#0}, core::ops::control_flow::ControlFlow<sheetwrite_document::object::change::ObjectKey>>
 <alloc::vec::into_iter::IntoIter<sheetwrite_document::ids::SheetId> as core::ops::drop::Drop>::drop
 <alloc::vec::into_iter::IntoIter<sheetwrite_document::object::DocumentObject> as core::ops::drop::Drop>::drop
 <alloc::vec::into_iter::IntoIter<sheetwrite_document::object::change::ObjectChange> as core::ops::drop::Drop>::drop
