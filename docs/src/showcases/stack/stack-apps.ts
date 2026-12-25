@@ -43,7 +43,7 @@ export const STACK_APPS: Readonly<Record<StackAppId, StackApp>> = {
         title: "Pull the shelf",
         hint: "Take its green corner. React writes two cells, and the formulas give its price.",
         press: { button: "Wide", label: "Make it wide" },
-        watch: "svg text",
+        watch: "svg",
         lights: ["function resize"],
       },
       {
