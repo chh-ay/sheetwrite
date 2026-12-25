@@ -88,6 +88,7 @@ macro_rules! object_kinds {
                 StoredTable(crate::data_model::StoredTable) = "storedTable" on Workbook, moved by AnySheet,
                 SavedQuery(Box<crate::saved_query::SavedQuery>) = "savedQuery" on Workbook, moved by AnySheet,
                 Pivot(Box<crate::pivot::Pivot>) = "pivot" on Workbook, moved by AnySheet,
+                LinkedWorkbook(Box<crate::linked_workbook::LinkedWorkbook>) = "linkedWorkbook" on Workbook, moved by AnySheet,
             }
         }
     };

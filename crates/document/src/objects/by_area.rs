@@ -212,6 +212,7 @@ fn for_each_on_demand_area(object: &OnDemandObject, visit: &mut dyn FnMut(Area))
         | OnDemandObject::Hierarchy(_)
         | OnDemandObject::StoredTable(_)
         | OnDemandObject::SavedQuery(_)
+        | OnDemandObject::LinkedWorkbook(_)
         | OnDemandObject::Pivot(_) => return,
     };
 

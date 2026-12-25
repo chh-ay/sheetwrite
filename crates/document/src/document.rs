@@ -254,11 +254,38 @@ impl Document {
         self.formulas_may_name_others(&tabs_undo);
         let has_removed_sheets = !self.removed_by(&tabs_undo).is_empty();
 
-        match self.change_objects(objects, has_removed_sheets, made_by) {
+        let outcome = self
+            .change_objects(objects, has_removed_sheets, made_by)
+            .and_then(|objects_undo| self.with_own_sheet_ids(&tabs_undo, objects_undo));
+        match outcome {
             Ok(objects_undo) => Ok((tabs_undo, objects_undo)),
             Err(refusal) => {
                 self.restore_tabs(tabs_undo);
                 Err(refusal)
+            }
+        }
+    }
+
+    /// Takes the objects back when a linked sheet has the id of another sheet.
+    fn with_own_sheet_ids(
+        &mut self,
+        tabs_undo: &[TabChange],
+        objects_undo: ObjectChanges,
+    ) -> Result<ObjectChanges, DocumentRefusal> {
+        let linked = ObjectType::LinkedWorkbook;
+        let has_new_tab = tabs_undo
+            .iter()
+            .any(|change| matches!(change, TabChange::Remove { .. }));
+        let has_new_id = has_new_tab || objects_undo.object_types().contains(&linked);
+        if !has_new_id || !self.objects.has(linked) {
+            return Ok(objects_undo);
+        }
+
+        match rules::linked_sheet_id_in_use(&self.objects, &self.tabs) {
+            None => Ok(objects_undo),
+            Some(sheet_id) => {
+                self.objects.apply(objects_undo);
+                Err(DocumentRefusal::Tab(TabRefusal::IdInUse(sheet_id)))
             }
         }
     }

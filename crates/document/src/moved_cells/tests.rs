@@ -162,6 +162,7 @@ fn cells_of_object(object: &DocumentObject) -> BTreeSet<CellPos> {
             | OnDemandObject::Hierarchy(_)
             | OnDemandObject::StoredTable(_)
             | OnDemandObject::SavedQuery(_)
+            | OnDemandObject::LinkedWorkbook(_)
             | OnDemandObject::Pivot(_)
             | OnDemandObject::DashboardItem(_)
             | OnDemandObject::ValidationRule(_)

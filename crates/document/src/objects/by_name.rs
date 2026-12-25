@@ -1,4 +1,4 @@
-use sheetwrite_base::name_key;
+use sheetwrite_base::{name_key, sheet_name_key};
 
 use super::sorted_blocks::SortedBlocks;
 use crate::ids::ObjectId;
@@ -11,10 +11,11 @@ use crate::text_rules::folded;
 
 /// The spelling that finds an object of this type by its name.
 pub(crate) fn own_name_key(object_type: ObjectType, name: &str) -> String {
-    if object_type == ObjectType::SavedQuery {
-        folded(name)
-    } else {
-        name_key(name)
+    match object_type {
+        ObjectType::SavedQuery => folded(name),
+        // Formulas find the workbook by this key.
+        ObjectType::LinkedWorkbook => sheet_name_key(&format!("[{name}]")),
+        _ => name_key(name),
     }
 }
 
@@ -40,6 +41,7 @@ pub(crate) fn own_name(object: &DocumentObject) -> Option<&str> {
         OnDemandObject::Hierarchy(hierarchy) => Some(hierarchy.name.as_str()),
         OnDemandObject::StoredTable(table) => Some(table.name.as_str()),
         OnDemandObject::SavedQuery(query) => Some(query.name.as_str()),
+        OnDemandObject::LinkedWorkbook(workbook) => Some(workbook.name.as_str()),
         OnDemandObject::ValidationRule(_)
         | OnDemandObject::ConditionalFormat(_)
         | OnDemandObject::Picture(_)

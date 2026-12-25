@@ -165,6 +165,7 @@ const fn locks_of(object_type: ObjectType) -> LocksOfObject {
         | ObjectType::Hierarchy
         | ObjectType::StoredTable
         | ObjectType::SavedQuery
+        | ObjectType::LinkedWorkbook
         | ObjectType::Pivot => LocksOfObject::Unknown,
     }
 }

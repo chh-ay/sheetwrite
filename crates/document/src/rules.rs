@@ -3,6 +3,7 @@
 
 mod dashboard_items;
 mod data_model;
+mod linked_workbooks;
 mod named_views;
 mod names;
 mod overlap;
@@ -21,6 +22,7 @@ use crate::object::refusal::ObjectRefusal;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use crate::objects::Objects;
+pub(crate) use linked_workbooks::linked_sheet_id_in_use;
 use overlap::object_in_the_way;
 pub(crate) use tables::merges_on;
 pub(crate) use tables::merges_on_tables;
@@ -45,6 +47,7 @@ enum OnDemandRule {
     Pivots,
     Slicers,
     DashboardItems,
+    LinkedWorkbooks,
 }
 
 /// What can be broken when an object of this type is added, changed or removed.
@@ -66,6 +69,7 @@ const fn rules_about(object_type: ObjectType) -> &'static [Rule] {
         | ObjectType::Hierarchy
         | ObjectType::StoredTable => &[Rule::OnDemand(OnDemandRule::DataModel)],
         ObjectType::SavedQuery => &[Rule::OnDemand(OnDemandRule::SavedQueries)],
+        ObjectType::LinkedWorkbook => &[Rule::OnDemand(OnDemandRule::LinkedWorkbooks)],
         // A pivot doesn't know its slicers.
         ObjectType::Pivot => &[
             Rule::OnDemand(OnDemandRule::Pivots),
@@ -146,6 +150,7 @@ fn check_on_demand_family(
         OnDemandRule::Pivots => pivots::check(objects, previous),
         OnDemandRule::Slicers => slicers::check(objects, previous),
         OnDemandRule::DashboardItems => dashboard_items::check(objects, previous),
+        OnDemandRule::LinkedWorkbooks => linked_workbooks::check(objects, previous),
     }
 }
 
