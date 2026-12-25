@@ -414,8 +414,7 @@ fn fill_dates(store: &mut CellStore, dates: u32) {
 
 /// The dates table, sales and `measures`, with one pivot per measure,
 /// months down and years across, on sheets after the tables. Sales relate
-/// to the dates as `link` says. A date column record stands for what core
-/// sends for a marked date table and for a relationship key of dates.
+/// to the dates as `link` says.
 fn install_model(link: DateLink, measures: &[ExcelMeasure]) -> (CellStore, u32) {
     let mut store = CellStore::new();
     let dates = store.add_sheet(5, DAYS + 1);
