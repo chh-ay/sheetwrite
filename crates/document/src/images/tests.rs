@@ -136,7 +136,7 @@ fn put_picture(id: ImageId) -> ObjectChanges {
 fn a_picture_needs_its_image_and_an_undo_finds_it_again() {
     let mut document = Document::with_sheets(&["s1", "s2"]);
     let id = ImageId::of(&png(b"a").bytes);
-    let refused = document.change(put_picture(id).into());
+    let refused = document.change_as_this_person(put_picture(id).into());
     assert!(
         matches!(
             refused,
@@ -146,11 +146,13 @@ fn a_picture_needs_its_image_and_an_undo_finds_it_again() {
     );
 
     document.add_image(id, png(b"a")).unwrap();
-    let remove = document.change(put_picture(id).into()).unwrap();
-    let put_back = document.change(remove).unwrap();
+    let remove = document
+        .change_as_this_person(put_picture(id).into())
+        .unwrap();
+    let put_back = document.change_as_this_person(remove).unwrap();
 
     document.drop_unused_images(|named| named == id);
-    document.change(put_back).unwrap();
+    document.change_as_this_person(put_back).unwrap();
 
     // The picture alone keeps it now.
     document.drop_unused_images(|_| false);

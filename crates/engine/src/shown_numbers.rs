@@ -2,6 +2,11 @@
 //! each with the format it has after pivots and conditional formats, and gets
 //! all texts as one block, so no text crosses the border alone.
 
+use std::borrow::Cow;
+
+use sheetwrite_base::CellError;
+use sheetwrite_document::CellInput;
+
 use crate::clock::ChosenClock;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::eval::number_format::{format_text, section_color};
@@ -119,6 +124,40 @@ pub struct NumberFormatter {
 }
 
 impl NumberFormatter {
+    /// What a typed text makes in a cell, and the code of the number format that shows it
+    /// as typed, empty for General.
+    pub fn typed_input(
+        &self,
+        text: &str,
+        is_text_cell: bool,
+        locale: &str,
+    ) -> (CellInput<'static>, Cow<'static, str>) {
+        let as_text = |kept: &str| CellInput::Text(Cow::Owned(kept.to_owned()));
+        let trimmed = text.trim();
+        let input = if trimmed.is_empty() {
+            CellInput::Blank
+        } else if is_text_cell {
+            as_text(text)
+        } else if text.starts_with('\'') {
+            as_text(&trimmed[1..])
+        } else if trimmed.len() > 1 && trimmed.starts_with('=') {
+            CellInput::Formula(Cow::Owned(trimmed.to_owned()))
+        } else {
+            let conventions = &self.locales.conventions(locale);
+            let (kind, number, format) = read_entry(text, conventions);
+            match kind {
+                entry_kind::NUMBER => {
+                    return (CellInput::Number(number), format.code(conventions));
+                }
+                entry_kind::BOOLEAN => CellInput::Bool(number > 0.0),
+                _ => CellError::from_shown_text(&trimmed.to_ascii_uppercase())
+                    .map_or_else(|| as_text(text), CellInput::Error),
+            }
+        };
+
+        (input, Cow::Borrowed(""))
+    }
+
     /// Replaces the locales with those of a packed table; false, keeping the
     /// ones before, when the table is not whole.
     pub fn set_locales(&mut self, packed: &[String]) -> bool {

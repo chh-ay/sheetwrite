@@ -6469,6 +6469,7 @@ export class GridImpl implements Grid {
 
   refresh(): void {
     this.datasource_controller.retryFailed();
+    this.read_windows.invalidate();
     this.render();
   }
 

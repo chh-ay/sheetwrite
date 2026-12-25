@@ -50,7 +50,7 @@ fn a_query_keeps_no_place_on_a_removed_sheet() {
 
     let before = document.clone();
     let undo = document
-        .change(DocumentChanges {
+        .change_as_this_person(DocumentChanges {
             tabs: vec![TabChange::Remove {
                 sheet_id: SheetId::new("s1").unwrap(),
             }],
@@ -64,7 +64,7 @@ fn a_query_keeps_no_place_on_a_removed_sheet() {
     };
     assert!(has_output(&before) && !has_output(&document));
 
-    document.change(undo).unwrap();
+    document.change_as_this_person(undo).unwrap();
     assert_eq!(document, before);
 }
 
@@ -137,7 +137,10 @@ fn a_query_does_not_load_to_a_missing_sheet() {
 
     let refusal = DocumentRefusal::NoSuchSheet(SheetId::new("s1").unwrap());
     let before = document.clone();
-    assert_eq!(document.change(to_missing_sheet.into()), Err(refusal));
+    assert_eq!(
+        document.change_as_this_person(to_missing_sheet.into()),
+        Err(refusal)
+    );
     assert_eq!(document, before);
 
     assert_eq!(document.refusal_of(vec![query("a", &[])]), None);

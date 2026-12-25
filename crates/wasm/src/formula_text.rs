@@ -434,6 +434,7 @@ impl CellStore {
         out: &mut [f64],
     ) -> Option<String> {
         self.0
+            .store_for_old_calls()
             .preview_formula_with_fields(cell, source, kind, number, text, out)
     }
 

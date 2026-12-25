@@ -191,15 +191,19 @@ impl CellStore {
         recalculate: bool,
     ) -> bool {
         let Some(host_callback) = callback else {
-            return self.0.remove_custom_function(name);
+            return self.0.store_for_old_calls().remove_custom_function(name);
         };
 
         let function = host_function(host_callback.unchecked_into(), volatile);
 
         if recalculate {
-            self.0.install_custom_function(name, function)
+            self.0
+                .store_for_old_calls()
+                .install_custom_function(name, function)
         } else {
-            self.0.insert_custom_function(name, function)
+            self.0
+                .store_for_old_calls()
+                .insert_custom_function(name, function)
         }
     }
 
@@ -210,6 +214,8 @@ impl CellStore {
     #[wasm_bindgen(js_name = recalculateHostCallers)]
     pub fn recalculate_host_callers(&mut self, names: &str) {
         let functions: Vec<String> = names.lines().map(str::to_owned).collect();
-        self.0.recalculate_custom_callers(&functions);
+        self.0
+            .store_for_old_calls()
+            .recalculate_custom_callers(&functions);
     }
 }

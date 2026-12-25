@@ -30,7 +30,7 @@ fn story(seed: u64) -> Story {
     for _ in 0..=random.below(3) {
         let edit = shift_on("s1", random_line_shift(&mut random, &their_sheets, 0));
         their_sheets
-            .make_changes(std::slice::from_ref(&edit))
+            .make_confirmed(std::slice::from_ref(&edit))
             .unwrap();
         text.push_str(&format!("\ntheirs {edit:?}"));
         theirs.push(edit);
@@ -43,13 +43,13 @@ fn story(seed: u64) -> Story {
         for number in 0..random.below(3) {
             let change = random_part(&mut random, &my_sheets, number == 0);
             my_sheets
-                .make_changes(std::slice::from_ref(&change))
+                .make_confirmed(std::slice::from_ref(&change))
                 .unwrap();
             edit.push(change);
         }
         let written = new_text(&mut random, &my_sheets, typed);
         my_sheets
-            .make_changes(std::slice::from_ref(&written))
+            .make_confirmed(std::slice::from_ref(&written))
             .unwrap();
         text.push_str(&format!("\nmine {edit:?}, then {typed}"));
         mine.extend([edit, vec![written]]);
@@ -371,7 +371,7 @@ fn made_both_ways(theirs: &[Change], mine: &[Vec<Change>], texts: [&str; 3]) -> 
     let mut my_lines = Named::new();
     let mut meanings = Vec::new();
     for (index, edit) in mine.iter().enumerate() {
-        mine_first.make_changes(edit).unwrap();
+        mine_first.make_confirmed(edit).unwrap();
         meanings.push(my_lines.make(edit, new_names(index)));
     }
 
@@ -382,7 +382,7 @@ fn made_both_ways(theirs: &[Change], mine: &[Vec<Change>], texts: [&str; 3]) -> 
     let mut lines = Named::new();
     for (number, edit) in theirs.iter().enumerate() {
         theirs_first
-            .make_changes(std::slice::from_ref(edit))
+            .make_confirmed(std::slice::from_ref(edit))
             .unwrap();
         lines.make(std::slice::from_ref(edit), new_names(100 + number));
 
@@ -404,7 +404,7 @@ fn made_both_ways(theirs: &[Change], mine: &[Vec<Change>], texts: [&str; 3]) -> 
             earlier = passed.earlier;
         }
         if !is_dropped {
-            mine_first.make_changes(&earlier).unwrap();
+            mine_first.make_confirmed(&earlier).unwrap();
         }
     }
 
@@ -416,7 +416,7 @@ fn made_both_ways(theirs: &[Change], mine: &[Vec<Change>], texts: [&str; 3]) -> 
             let described = |what| format!("edit {index}: {what}, {meaning:?} became {left:?}");
             fault = fault.or_else(|| checked.err().map(described));
         }
-        theirs_first.make_changes(edit).unwrap();
+        theirs_first.make_confirmed(edit).unwrap();
     }
 
     BothWays {
