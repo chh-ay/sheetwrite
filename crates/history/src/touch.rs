@@ -1,11 +1,8 @@
-//! Who changed which cells of one sheet, in the coordinates of the later
-//! version. Each log operation that writes cells adds one rectangle with its
-//! author; structural operations move, cut or remove the rectangles as they
-//! move the cells, so authorship follows the cells, not the final row number.
+//! Who changed which cells of one sheet. Structural operations move the rectangles as they move the
+//! cells, so authorship follows the cells, not the row number.
 
 use crate::axis::{transform, AxisOp, NONE};
 
-/// Rows `r0..=r1` and columns `c0..=c1`, written by `author`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Touch {
     pub r0: u32,
@@ -66,7 +63,6 @@ impl Touches {
             return;
         }
 
-        // A write that repeats the previous one (same cells, same author) adds nothing.
         if self.list.last() == Some(&touch) {
             return;
         }
@@ -74,12 +70,10 @@ impl Touches {
         self.list.push(touch);
     }
 
-    /// Move the rows of every rectangle as `op` moves the rows of the sheet.
     pub(crate) fn apply_rows(&mut self, op: AxisOp) {
         self.apply(op, true);
     }
 
-    /// Move the columns of every rectangle as `op` moves the columns of the sheet.
     pub(crate) fn apply_cols(&mut self, op: AxisOp) {
         self.apply(op, false);
     }
@@ -106,11 +100,8 @@ impl Touches {
         std::mem::swap(&mut self.list, &mut self.scratch);
     }
 
-    /// The last person who wrote each cell `(rows[i], columns[i])`, into
-    /// `authors[i]`, which holds `NONE` until a logged write reaches the cell.
-    /// `rows` is in ascending order. One sweep over the log, newest write
-    /// first, finds each write's rows by binary search and stops once every
-    /// cell has its author, instead of sweeping the log once per cell.
+    /// Writes the last author of each cell `(rows[i], columns[i])` into `authors[i]`, which starts
+    /// as `NONE`. `rows` ascends, so one sweep over the log, newest write first, serves all cells.
     pub(crate) fn last_authors(&self, rows: &[u32], columns: &[u32], authors: &mut [u32]) {
         let mut missing = rows.len();
         for touch in self.list.iter().rev() {
@@ -123,7 +114,6 @@ impl Touches {
         }
     }
 
-    /// Every person who wrote the cell, in the order of their first write.
     pub(crate) fn authors(&self, row: u32, column: u32, out: &mut Vec<u32>) {
         for touch in &self.list {
             if touch.contains(row, column) && !out.contains(&touch.author) {

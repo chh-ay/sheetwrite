@@ -18,6 +18,7 @@ use crate::types::{
 
 use super::argument::ArgumentList;
 use super::near_zero;
+use super::read_size::ReadSize;
 use super::shape::Extent;
 use super::value::{aggregate_number, bool_from_value, number_from_value, text_from_value};
 use super::{date, financial, math, statistics, text, EvalPass};
@@ -86,11 +87,12 @@ pub(super) struct FuncAccumulator {
     args: [MaybeUninit<FuncArg>; MAX_FUNCTION_ARGS],
     arg_count: usize,
     keeps_errors: bool,
+    read_size: ReadSize,
 }
 
 impl Default for FuncAccumulator {
     fn default() -> Self {
-        Self::new(false, Vec::new())
+        Self::new(false, ReadSize::Stored, Vec::new())
     }
 }
 
@@ -115,12 +117,13 @@ impl ArgumentList for FuncAccumulator {
 }
 
 impl FuncAccumulator {
-    const fn new(keeps_errors: bool, values: Vec<FuncValue>) -> Self {
+    const fn new(keeps_errors: bool, read_size: ReadSize, values: Vec<FuncValue>) -> Self {
         Self {
             values,
             args: [MaybeUninit::uninit(); MAX_FUNCTION_ARGS],
             arg_count: 0,
             keeps_errors,
+            read_size,
         }
     }
 }
@@ -145,11 +148,15 @@ impl FuncAccumulator {
     /// (`ARGUMENT_LISTS`); [`Self::finish_call`] returns it. COUNT and COUNTA
     /// keep error values to skip or count, and some analysis functions to
     /// choose among; every other call stops at the first error.
-    pub(super) fn for_func(func: Func) -> Self {
+    pub(super) fn for_func(func: Func, read_size: ReadSize) -> Self {
         let keeps_errors = matches!(func, Func::Count | Func::CountA)
             || matches!(func, Func::Analysis(id) if super::analysis::keeps_errors(id));
 
-        Self::new(keeps_errors, take_argument_list())
+        Self::new(keeps_errors, read_size, take_argument_list())
+    }
+
+    pub(super) const fn read_size(&self) -> ReadSize {
+        self.read_size
     }
 
     /// Ends the call: its emptied list is kept for the next call. By
@@ -595,6 +602,16 @@ pub(super) fn module_of(func: Func) -> Option<Module> {
         | Func::Arabic
         | Func::Base
         | Func::Decimal => Some(Module::Math),
+        Func::Filter
+        | Func::Sort
+        | Func::Unique
+        | Func::Sequence
+        | Func::Take
+        | Func::Drop
+        | Func::ChooseCols
+        | Func::ChooseRows
+        | Func::Transpose
+        | Func::TrimRange => Some(Module::Array),
         _ => None,
     }
 }
@@ -704,6 +721,24 @@ enum ReductionKind {
     CountA,
 }
 
+/// `sum` with `number` added `times` times, rounded as one addition after the
+/// other rounds. Whole numbers are added in one step, as far as they are exact.
+pub(super) fn repeated_sum(sum: f64, number: f64, times: usize) -> f64 {
+    const EXACT: f64 = (1_u64 << f64::MANTISSA_DIGITS) as f64;
+    if number == 0.0 {
+        return sum;
+    }
+
+    let together = number * times as f64;
+    let total = sum + together;
+    let is_whole = sum.fract() == 0.0 && number.fract() == 0.0;
+    if is_whole && sum.abs().max(together.abs()).max(total.abs()) <= EXACT {
+        return total;
+    }
+
+    (0..times).fold(sum, |added, _| added + number)
+}
+
 /// A running fold for [`ReductionKind`], fed one value at a time. It mirrors
 /// the accumulator path's error order and empty-input results, so a streamed
 /// range and a materialized one answer the same. It keeps no values, so it
@@ -751,6 +786,7 @@ impl ReductionFold {
         matches!(self.kind, ReductionKind::Count | ReductionKind::CountA)
     }
 
+    #[inline(never)]
     pub(super) fn push(&mut self, value: &Value) -> Result<(), FormulaError> {
         match self.kind {
             ReductionKind::Count => {
@@ -795,6 +831,22 @@ impl ReductionFold {
                 self.max = self.max.max(number);
             }
         }
+    }
+
+    /// [`Self::push`] for the same value `times` times.
+    pub(super) fn push_repeated(
+        &mut self,
+        value: &Value,
+        times: usize,
+    ) -> Result<(), FormulaError> {
+        let before = self.count;
+        self.push(value)?;
+        let counted = self.count - before;
+        self.count = before + counted * times as u64;
+        if let (Value::Number(number), 1) = (value, counted) {
+            self.sum = repeated_sum(self.sum, *number, times - 1);
+        }
+        Ok(())
     }
 
     /// Folds a column of numbers and empty cells in row order, as

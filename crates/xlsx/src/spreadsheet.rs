@@ -1,5 +1,3 @@
-//! What the parts of a workbook have in common.
-
 use std::borrow::Cow;
 
 use sheetwrite_base::CellError;
@@ -19,7 +17,6 @@ const NAMESPACES: [&str; 2] = [
     "http://purl.oclc.org/ooxml/spreadsheetml/main",
 ];
 
-/// Takes the part's first start tag, which must be `name` of the spreadsheet format.
 pub(crate) fn check_root(xml: &mut XmlReader<impl Input>, name: &[u8]) -> Result<()> {
     let Token::Start(root) = xml.next_token()? else {
         return Err(xml.locate(XmlFault::Syntax));
@@ -69,7 +66,6 @@ pub(crate) struct Rich {
 }
 
 impl Rich {
-    /// Appends the text of the open `<si>` or `<is>` to `target`, up to its end tag.
     pub(crate) fn read(xml: &mut XmlReader<impl Input>, target: &mut String) -> Result<Self> {
         let mut rich = Self::default();
         loop {

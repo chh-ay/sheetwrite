@@ -55,7 +55,6 @@ pub(in crate::edits) struct Model {
     pub(in crate::edits) spill: Option<Area>,
     pub(in crate::edits) unsaved: BTreeSet<Place>,
     pub(in crate::edits) unsaved_cells_max: usize,
-    pub(in crate::edits) styles: BTreeMap<Place, u32>,
     pub(in crate::edits) has_memory: bool,
     pub(in crate::edits) permissions: Permissions,
     /// Whether locks are asked once for each row.
@@ -78,7 +77,6 @@ impl Default for Model {
             spill: None,
             unsaved: BTreeSet::new(),
             unsaved_cells_max: 1_000,
-            styles: BTreeMap::new(),
             has_memory: true,
             permissions: Permissions::new(Vec::new()).unwrap(),
             knows_same_rows: true,
@@ -241,8 +239,8 @@ impl Model {
 
                 cleared.map(|place| (place.clone(), None)).collect()
             }
-            Change::Styles { .. } => Vec::new(),
-            Change::Shift { .. }
+            Change::Styles { .. }
+            | Change::Shift { .. }
             | Change::CutToSheet { .. }
             | Change::Permute { .. }
             | Change::ScatteredCells { .. }
@@ -251,12 +249,6 @@ impl Model {
     }
 
     fn make(&mut self, change: &Change) {
-        if let Change::Styles { sheet, styles } = change {
-            let of_cells = cells_of(styles.area()).zip(styles.styles());
-            let changed = of_cells.filter_map(|(at, style)| Some((place(sheet, at), style?)));
-            self.styles.extend(changed);
-        }
-
         for (place, content) in self.contents(change) {
             self.not_loaded.remove(&place);
             match content {

@@ -89,7 +89,7 @@ impl CellStore {
             }
         };
 
-        let is_array = matrix.values.len() > 1;
+        let is_array = matrix.cell_count() > 1;
         if anchor == FormulaError::Spill.shown_text() && is_array {
             let is_free = |at: usize| {
                 let (down, right) = place_in(&matrix, at);
@@ -100,14 +100,15 @@ impl CellStore {
                     self.spill_meets_table(key.sheet, range)
                         || self.spill_meets_merge(key.sheet, range)
                 });
-            let fits = !is_blocked && (0..matrix.values.len()).all(is_free);
+            let fits = !is_blocked && (0..matrix.cell_count()).all(is_free);
             return fits.then(|| "shows #SPILL!, but nothing is in its way".to_owned());
         }
 
-        matrix.values.iter().enumerate().find_map(|(at, value)| {
+        let mut values = matrix.written_out().into_iter().enumerate();
+        values.find_map(|(at, value)| {
             let (down, right) = place_in(&matrix, at);
             let shows = shown(self, sheet, row + down, column + right);
-            let alone = text_of(value);
+            let alone = text_of(&value);
             (!is_same(&shows, &alone))
                 .then(|| format!("+{down},{right} shows {shows:?}, alone {alone:?}"))
         })

@@ -162,8 +162,8 @@ impl Context<'_, '_> {
         let matrix = self.matrix(ast)?;
         let mut delimiters = Vec::new();
         let mut bytes = 0usize;
-        for value in &matrix.values {
-            let delimiter = text_from_value(value)?.into_owned();
+        for value in matrix.written_out() {
+            let delimiter = text_from_value(&value)?.into_owned();
             bytes = bytes
                 .checked_add(delimiter.len())
                 .ok_or(FormulaError::Num)?;
@@ -545,11 +545,7 @@ fn to_text(
             if column != 0 {
                 output.push_str(column_separator);
             }
-            serialize(
-                &mut output,
-                &matrix.values[row * matrix.columns + column],
-                strict,
-            )?;
+            serialize(&mut output, &matrix.value(row, column), strict)?;
             // Past this many bytes the text is past Excel's limit already.
             if output.len() > MAX_TEXT_BYTES {
                 return Err(FormulaError::Calc);
@@ -584,10 +580,10 @@ fn array_to_text_source(
     );
     let matrix = context.matrix(source)?;
     if is_single_value {
-        match matrix.values.first() {
-            Some(Value::Error(error)) => return Err(*error),
-            Some(Value::Blank) => return Err(FormulaError::Value),
-            Some(Value::Number(_) | Value::Text(_) | Value::Bool(_)) | None => {}
+        match matrix.value(0, 0) {
+            Value::Error(error) => return Err(error),
+            Value::Blank => return Err(FormulaError::Value),
+            Value::Number(_) | Value::Text(_) | Value::Bool(_) => {}
         }
     }
     Ok(matrix)

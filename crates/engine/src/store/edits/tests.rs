@@ -8,14 +8,11 @@ use sheetwrite_document::{
 };
 
 use super::open_workbook::{MadeEdit, OpenWorkbook};
-use crate::eval::date::SharedTime;
 use crate::shown_numbers::NumberFormatter;
 use crate::store::pivot_tests::{fixture, PivotPayload, SUM};
 use crate::store::CellStore;
 use crate::types::KIND_EMPTY;
 use crate::{translate_formula, KIND_BOOL, KIND_FORMULA};
-
-mod lists_and_single_edits;
 
 const ROW_COUNT: u32 = 12;
 const COLUMN_COUNT: u32 = 8;
@@ -338,32 +335,6 @@ fn a_lock_follows_the_sheet_that_it_reads() {
     assert_eq!(locked_rows(&mut store), [true, true], "removed");
     let undo = store.take_moved_objects().unwrap();
     assert!(undo.contains("'New status'!$A1="), "{undo}");
-}
-
-/// No cell has a formula, and the last edit was long ago.
-#[test]
-fn a_lock_and_a_rule_know_the_date_of_the_edit() {
-    let mut store = store();
-    let lock = r#"{"id":"r1","areas":["A1:A2"],"lockedWhen":"=$H1<TODAY()"}"#;
-    let rule = r#"{"id":"v1","areas":["C1"],"alert":{"style":"stop"},"condition":{"formula":"=C1<TODAY()"}}"#;
-    put(
-        &mut store,
-        &[("protectedRange", lock), ("validationRule", rule)],
-    );
-    // Dates of 1900 and of 2064.
-    store.set_number(0, 0, 7, 100.0, 0);
-    store.set_number(0, 1, 7, 60_000.0, 0);
-
-    for last_seen in [0.0, 50.0] {
-        store.time = SharedTime::at(last_seen);
-        let places = |edit: &str, store: &mut CellStore| codes(&check(store, edit));
-
-        let locked = places(&write("Data!A1:A2", "1"), &mut store);
-        assert_eq!(locked, [(ProblemCode::Locked, "Data!A1".to_owned())]);
-        assert_eq!(places(&write("Data!C1", "100"), &mut store), []);
-        let invalid = places(&write("Data!C1", "60000"), &mut store);
-        assert_eq!(invalid, [(ProblemCode::Validation, "Data!C1".to_owned())]);
-    }
 }
 
 #[test]

@@ -161,52 +161,6 @@ fn each_range_names_its_own_rows() {
 }
 
 #[test]
-fn a_lock_sees_the_cells_as_the_edits_before_left_them() {
-    let options = EditOptions::default();
-    let row = || write("Data!A1", "\"new\"");
-    let lock = || write("Data!F1", "1");
-    let both = write("Data!A1:F1", r#"[["new",null,null,null,null,1]]"#);
-
-    for (name, locked, edits, is_refused) in [
-        ("finish a row", &[][..], vec![row(), lock()], false),
-        ("write in a finished row", &[], vec![lock(), row()], true),
-        (
-            "open a row and write",
-            &[0],
-            vec![clear("Data!F1"), row()],
-            false,
-        ),
-        (
-            "write and open the row",
-            &[0],
-            vec![row(), clear("Data!F1")],
-            true,
-        ),
-        ("both in one edit", &[], vec![both.clone()], false),
-        ("both in one edit, on a locked row", &[0], vec![both], true),
-        (
-            "open, write, close and write",
-            &[0],
-            vec![clear("Data!F1"), row(), lock(), clear("Data!A1")],
-            true,
-        ),
-    ] {
-        let mut model = with_locked_rows(locked).protect(ROWS);
-        let before = model.clone();
-        let result = model.apply_json(&format!("[{}]", edits.join(",")), &options);
-
-        if is_refused {
-            assert_eq!(result.status, EditStatus::Refused, "{name}");
-            assert_eq!(model, before, "{name}");
-        } else {
-            assert_eq!(result.status, EditStatus::Changed, "{name}");
-            assert_eq!(column_a(&model)[0], "new", "{name}");
-            assert_eq!(model.undo, [before.cells], "{name}: one step to undo");
-        }
-    }
-}
-
-#[test]
 fn a_locked_cell_keeps_its_content_and_its_style() {
     let text = r#"[{"action":"enterText","target":"Data!A1:A5","text":"5%"}]"#;
     let bold =

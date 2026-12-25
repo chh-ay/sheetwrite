@@ -9,18 +9,15 @@ use crate::plan::Diagnostic;
 const BITS_PER_BYTE: usize = 8;
 const MAX_TEXT_BYTES: usize = 64 * 1024 * 1024;
 
-/// The UTF-8 bytes and row end offsets of a [`Texts`] lane, in transfer order.
 pub(crate) type TextParts = (Vec<u8>, Vec<u32>);
 
 impl From<TryFromIntError> for Diagnostic {
-    /// An index that does not fit its target integer is past a resource limit.
     fn from(_: TryFromIntError) -> Self {
         Self::limit()
     }
 }
 
 impl From<FromUtf8Error> for Diagnostic {
-    /// Host text that is not valid UTF-8 is rejected as a whole.
     fn from(_: FromUtf8Error) -> Self {
         Self::new("utf8")
     }
@@ -37,19 +34,16 @@ pub(crate) fn at<T>(values: &[T], index: usize) -> Result<&T, Diagnostic> {
     values.get(index).ok_or_else(|| Diagnostic::new("shape"))
 }
 
-/// Mutable indexing uses the same checked contract as immutable indexing.
 pub(crate) fn at_mut<T>(values: &mut [T], index: usize) -> Result<&mut T, Diagnostic> {
     values
         .get_mut(index)
         .ok_or_else(|| Diagnostic::new("shape"))
 }
 
-/// Host u32 indexes are checked before becoming native pointer-sized indexes.
 pub(crate) fn row_index(row: u32) -> Result<usize, Diagnostic> {
     Ok(usize::try_from(row)?)
 }
 
-/// All persisted row, lane, and UTF-8 positions fit the same flat u32 format.
 pub(crate) fn flat_index(index: usize) -> Result<u32, Diagnostic> {
     Ok(u32::try_from(index)?)
 }
@@ -85,9 +79,9 @@ impl Bits {
         })
     }
 
-    /// A new byte starts cleared so unused high bits never become valid rows.
     pub(crate) fn push(&mut self, value: bool) -> Result<(), Diagnostic> {
         if self.len.is_multiple_of(BITS_PER_BYTE) {
+            // Cleared, so unused high bits never become valid rows.
             self.bytes.push(0);
         }
 
@@ -100,7 +94,6 @@ impl Bits {
         Ok(())
     }
 
-    /// Reads only existing rows; padding bits are not rows.
     pub(crate) fn get(&self, row: usize) -> Result<bool, Diagnostic> {
         if row >= self.len {
             return Err(Diagnostic::new("shape"));
@@ -110,12 +103,10 @@ impl Bits {
         Ok(byte & (1 << (row % BITS_PER_BYTE)) != 0)
     }
 
-    /// Number of rows; the padding bits in the last byte are not counted.
     pub(crate) const fn len(&self) -> usize {
         self.len
     }
 
-    /// Ownership crosses the WASM seam once, without cloning the packed mask.
     pub(crate) fn into_bytes(self) -> Vec<u8> {
         self.bytes
     }
@@ -138,7 +129,6 @@ impl Default for Texts {
 }
 
 impl Texts {
-    /// Valid UTF-8 and monotonic character boundaries let reads avoid re-decoding strings.
     pub(crate) fn from_parts(bytes: Vec<u8>, offsets: Vec<u32>) -> Result<Self, Diagnostic> {
         if bytes.len() > MAX_TEXT_BYTES {
             return Err(Diagnostic::limit());
@@ -167,7 +157,6 @@ impl Texts {
         })
     }
 
-    /// Every appended string ends on a UTF-8 boundary and within `MAX_TEXT_BYTES`.
     pub(crate) fn push(&mut self, value: &str) -> Result<(), Diagnostic> {
         let end = self
             .bytes
@@ -184,7 +173,6 @@ impl Texts {
         Ok(())
     }
 
-    /// Invalid offsets or UTF-8 become diagnostics instead of an indexing panic.
     pub(crate) fn get(&self, row: usize) -> Result<&str, Diagnostic> {
         let start = row_index(*at(&self.offsets, row)?)?;
         let end = row_index(*at(&self.offsets, row + 1)?)?;
@@ -193,12 +181,10 @@ impl Texts {
             .ok_or_else(|| Diagnostic::new("shape"))
     }
 
-    /// The final offset is a sentinel, not an additional string.
     pub(crate) const fn len(&self) -> usize {
         self.offsets.len().saturating_sub(1)
     }
 
-    /// Moves both lanes together so the byte ranges cannot drift from the offsets.
     pub(crate) fn into_parts(self) -> TextParts {
         (self.bytes.into_bytes(), self.offsets)
     }

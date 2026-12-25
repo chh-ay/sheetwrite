@@ -1,7 +1,6 @@
 use crate::number::parse_flag;
 use crate::xml::tag::StartTag;
 
-/// The day that date number 0 stands for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DateSystem {
     #[default]
@@ -11,7 +10,6 @@ pub enum DateSystem {
 }
 
 impl DateSystem {
-    /// Reads a `<workbookPr>`.
     pub(crate) fn parse(tag: StartTag<'_>) -> Self {
         match tag.attribute(b"date1904") {
             Some(flag) if parse_flag(flag.bytes()) => Self::From1904,

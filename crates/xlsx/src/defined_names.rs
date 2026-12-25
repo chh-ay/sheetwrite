@@ -17,7 +17,6 @@ pub struct DefinedName {
     pub sheet: Option<usize>,
     /// As the file spells it, without `=`.
     pub formula: String,
-    /// Whether Excel leaves it out of the Name Manager.
     pub is_hidden: bool,
     pub comment: Option<String>,
 }
@@ -27,17 +26,14 @@ impl DefinedName {
         !self.formula.is_empty()
     }
 
-    /// Whether the sheet it belongs to exists.
     pub(crate) fn has_sheet(&self, sheet_count: usize) -> bool {
         self.sheet.is_none_or(|place| place < sheet_count)
     }
 
-    /// Another one for each name that Excel tells apart.
     pub(crate) fn key(&self) -> NameKey {
         (self.sheet, self.name.to_lowercase())
     }
 
-    /// Reads the start tag; the formula follows it.
     pub(crate) fn parse(tag: StartTag<'_>, problems: &mut Problems) -> Option<Self> {
         let flag = |name: &[u8]| {
             let value = tag.attribute(name);
@@ -63,7 +59,6 @@ impl DefinedName {
     }
 }
 
-/// A name's sheet, and the name in lower case.
 pub(crate) type NameKey = (Option<usize>, String);
 
 /// A name that comes twice counts once, with its last formula, as in Excel.
@@ -74,7 +69,6 @@ pub(crate) struct DefinedNames {
 }
 
 impl DefinedNames {
-    /// Reads the formula of `defined`, whose start tag was given last, and adds it.
     pub(crate) fn read(
         &mut self,
         mut defined: DefinedName,
@@ -96,7 +90,6 @@ impl DefinedNames {
         Ok(())
     }
 
-    /// The names, or `None` if one belongs to a sheet that doesn't exist.
     pub(crate) fn finish(self, sheet_count: usize) -> Option<Vec<DefinedName>> {
         let mut names = self.names.iter();
         names

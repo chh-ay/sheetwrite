@@ -40,13 +40,10 @@ const ATTRIBUTES_LOSS: &str = "attributes";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unsupported {
-    /// The member name as written in the section.
     pub member: String,
     /// Stable code for why the member was not imported, such as `step` or `dependency`.
     pub reason: &'static str,
-    /// The M function or form that is outside the supported subset, if one is known.
     pub detail: String,
-    /// Byte range of the member's text in the section document.
     pub span: Range<usize>,
 }
 

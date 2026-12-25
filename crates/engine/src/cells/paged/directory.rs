@@ -38,6 +38,21 @@ impl Directory {
         }
     }
 
+    /// The block after the last one of `column` that has an id.
+    pub(super) fn blocks_end(&self, column: usize) -> usize {
+        let Some(leaves) = self.columns.get(column) else {
+            return 0;
+        };
+        let Some(last) = leaves.iter().rposition(|&leaf| leaf != NONE) else {
+            return 0;
+        };
+
+        let first_id = leaves[last] as usize * LEAF_IDS;
+        let ids = &self.leaves[first_id..first_id + LEAF_IDS];
+        let in_leaf = ids.iter().rposition(|&id| id != NONE);
+        last * LEAF_IDS + in_leaf.map_or(0, |block| block + 1)
+    }
+
     /// Names slab `id` at `column` and `block`, growing the column and taking a
     /// free leaf as needed.
     pub(super) fn set(&mut self, column: usize, block: usize, id: u32) {

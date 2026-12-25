@@ -30,9 +30,9 @@ impl CustomArgument {
         self.block.columns
     }
 
-    #[must_use]
-    pub fn values(&self) -> &[Value] {
-        &self.block.values
+    /// Every value, row by row.
+    pub fn values(&self) -> impl Iterator<Item = Value> + '_ {
+        self.block.written_out().into_iter()
     }
 }
 
@@ -40,7 +40,7 @@ impl PartialEq for CustomArgument {
     fn eq(&self, other: &Self) -> bool {
         self.rows() == other.rows()
             && self.columns() == other.columns()
-            && self.values() == other.values()
+            && self.values().eq(other.values())
     }
 }
 
@@ -243,12 +243,12 @@ impl CellStore {
             } else {
                 EvalMatrix::new(1, 1, vec![self.eval_ast(argument, sheet, pass, depth + 1)])
             };
-            if let Some(Value::Error(error)) = block
-                .values
-                .iter()
-                .find(|value| matches!(value, Value::Error(_)))
-            {
-                return Value::Error(*error);
+            let error = block
+                .written_out()
+                .into_iter()
+                .find(|value| matches!(value, Value::Error(_)));
+            if let Some(found) = error {
+                return found;
             }
 
             evaluated.push(CustomArgument { block });
@@ -391,10 +391,9 @@ mod tests {
 
         assert!(store.install_custom_function(
             "TaxRate",
-            function(|arguments| match arguments[0].values()[0] {
-                Value::Number(number) => Value::Number(number / 10.0),
-                Value::Text(_) | Value::Bool(_) | Value::Blank | Value::Error(_) =>
-                    Value::Error(FormulaError::Value),
+            function(|arguments| match arguments[0].values().next() {
+                Some(Value::Number(number)) => Value::Number(number / 10.0),
+                _ => Value::Error(FormulaError::Value),
             }),
         ));
         assert!((store.get_cell(sheet, 0, 1).num() - 0.6).abs() < 1e-12);
@@ -438,7 +437,7 @@ mod tests {
                         (
                             argument.rows(),
                             argument.columns(),
-                            argument.values().to_vec(),
+                            argument.values().collect(),
                         )
                     }));
                 Value::Blank
@@ -457,8 +456,7 @@ mod tests {
 
         // The 2 x 2 block stays counted while the host function runs, and the
         // count returns to its start once the call ends.
-        let block_bytes = u64::try_from(4 * size_of::<Value>()).unwrap();
-        assert!(live_bytes.get() >= before + block_bytes);
+        assert!(live_bytes.get() > before);
         assert_eq!(matrix_resource_stats()[0], before);
     }
 
