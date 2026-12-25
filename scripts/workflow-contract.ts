@@ -69,7 +69,7 @@ export interface NamedWorkflow {
 
 const REVIEWED_ACTION_PINS: Readonly<Record<string, string>> = {
   "actions/checkout": "3d3c42e5aac5ba805825da76410c181273ba90b1",
-  "actions/setup-node": "949feb2413d6458794dcd2491c4babbbce0c15c1",
+  "jdx/mise-action": "c722c743dbd892aaee8cd40b27c07c71f159aa28",
   "oven-sh/setup-bun": "0c5077e51419868618aeaa5fe8019c62421857d6",
   "changesets/action": "ae32849d5ba541f9ae29e40e22a623bc13562f51",
   "actions/upload-artifact": "cf430e030ddbb5b0abf93d22962f4752f3646cd9",

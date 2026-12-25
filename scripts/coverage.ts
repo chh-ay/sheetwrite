@@ -17,11 +17,9 @@ import {
   scoredRuntimePaths,
   serialiseNormalizedLcov,
 } from "./coverage-check.js";
-import { captureProcess, runInherited } from "./script-io.js";
+import { runInherited } from "./script-io.js";
 import { COVERED_PACKAGE_TEST_ROOTS } from "./workspace-tooling.js";
 
-const CARGO_LLVM_COV_VERSION = "0.9.4";
-const RUST_VERSION = "1.101.0";
 const TYPESCRIPT_ROOTS = [
   "packages/core/src",
   "packages/react/src",
@@ -113,16 +111,6 @@ export async function discoverRuntimePaths(
 }
 
 const run = (command: readonly string[], root: string) => runInherited(command, { cwd: root });
-
-async function output_of(command: readonly string[], root: string): Promise<string> {
-  const stdout = await captureProcess(command, {
-    cwd: root,
-    stdin: "ignore",
-    failure: ({ stderr, exitCode: exit_code }) =>
-      `${command.join(" ")} failed with exit code ${exit_code}: ${stderr.trim()}`,
-  });
-  return stdout.trim();
-}
 
 function ratio(counts: { covered: number; total: number }): string {
   const percent = counts.total === 0 ? 100 : (counts.covered * 100) / counts.total;
@@ -275,17 +263,6 @@ export async function runRustCoverage(root = resolve(import.meta.dir, "..")): Pr
   const raw_root = `${artifact_root}/raw`;
   await rm(resolve(root, artifact_root), { recursive: true, force: true });
   await mkdir(resolve(root, raw_root), { recursive: true });
-
-  const cargo_version = await output_of(["cargo", "llvm-cov", "--version"], root);
-  if (cargo_version !== `cargo-llvm-cov ${CARGO_LLVM_COV_VERSION}`) {
-    throw new Error(
-      `Expected cargo-llvm-cov ${CARGO_LLVM_COV_VERSION}, received ${cargo_version || "no version"}`,
-    );
-  }
-  const rust_version = await output_of(["rustc", "--version"], root);
-  if (!rust_version.startsWith(`rustc ${RUST_VERSION} `)) {
-    throw new Error(`Expected rustc ${RUST_VERSION}, received ${rust_version || "no version"}`);
-  }
 
   const repository_sources = ["--ignore-filename-regex", String.raw`\.cargo|\.rustup`] as const;
   const normalized: CoverageRecord[] = [];
