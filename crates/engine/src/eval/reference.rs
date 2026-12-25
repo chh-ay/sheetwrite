@@ -27,16 +27,18 @@ use std::rc::Rc;
 use crate::calc::{
     parse_a1, write_column_letters, Ast, CellRef, Func, NameUse, RangeFlags, RefFlags, SheetRef,
 };
+use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{CellRange, EvalResult, FormulaError, Value};
 
 use super::almost_whole::position_from;
-use super::argument::Reference;
+use super::argument::{Argument, Reference};
 use super::lookup::positive_index;
 use super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_COLS, SPILL_MAX_ROWS};
 use super::place::{current_formula_origin, read_shifted};
+use super::shape::Extent;
 use super::value::{bool_from_value, number_from_value, text_from_value};
 use super::{address_text, sheet_envelopes, EvalAt, EvalPass};
 
@@ -812,8 +814,8 @@ impl CellStore {
         Ok(self.eval_ast(selected, sheet, pass, depth + 1))
     }
 
-    /// ROWS or COLUMNS(array). A written reference has its shape without its
-    /// cells, which keeps `ROWS(A:A)` at 1048576 instead of the used rows.
+    /// ROWS or COLUMNS(array). A reference has its size without its cells, which keeps `ROWS(A:A)` at
+    /// 1048576 instead of the used rows. One value has one row, but an empty value has no size.
     fn eval_extent(
         &self,
         is_rows: bool,
@@ -821,30 +823,27 @@ impl CellStore {
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> Result<Value, FormulaError> {
-        let EvalAt { sheet, depth } = at;
-        if arguments.len() != 1 {
+        let [argument] = arguments else {
             return Err(FormulaError::Value);
-        }
-        if let Some(range) = range_from_ast(&arguments[0], self.name_scope(sheet)) {
-            if self.sheets.get(range.sheet.index()).is_none() {
-                return Err(FormulaError::Ref);
+        };
+        let size = match self.eval_argument(argument, at.deeper(), pass) {
+            Argument::Reference(Reference::Range(range)) => {
+                if self.sheets.get(range.sheet.index()).is_none() {
+                    return Err(FormulaError::Ref);
+                }
+                Extent {
+                    rows: usize_from_u32(range.row_end - range.row_start) + 1,
+                    columns: usize_from_u32(range.col_end - range.col_start) + 1,
+                }
             }
-            let (start, end) = if is_rows {
-                (range.row_start, range.row_end)
-            } else {
-                (range.col_start, range.col_end)
-            };
-            return Ok(Value::number(f64::from(end - start) + 1.0));
-        }
-        if matches!(&arguments[0], Ast::Func(Func::Union, ..)) {
-            return Err(FormulaError::Ref);
-        }
-        let matrix = self.eval_matrix_arg(&arguments[0], sheet, pass, depth + 1)?;
-        Ok(Value::number(if is_rows {
-            matrix.rows as f64
-        } else {
-            matrix.columns as f64
-        }))
+            Argument::Reference(Reference::Union(_)) => return Err(FormulaError::Ref),
+            Argument::Array(matrix) => matrix.cells().size(),
+            Argument::Value(Value::Error(error)) => return Err(error),
+            Argument::Value(Value::Blank) => return Err(FormulaError::Value),
+            Argument::Value(_) => Extent::CELL,
+        };
+        let count = if is_rows { size.rows } else { size.columns };
+        Ok(Value::number(count as f64))
     }
 
     /// `ADDRESS(row, column, [abs_num], [a1], [sheet_text])`.

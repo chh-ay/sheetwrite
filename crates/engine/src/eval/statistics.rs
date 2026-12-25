@@ -413,10 +413,50 @@ fn variance(numbers: &[f64], spread: Spread) -> Result<f64, FormulaError> {
     })
 }
 
+/// How a function reads the values of an array.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum ArrayValues {
+    LikeCells,
+    /// COUNTA.
+    AllCount,
+    /// AVERAGEA: no logical values, and 0 for text.
+    TextIsZero,
+    /// MAXA, MINA, STDEVA, STDEVPA, VARA and VARPA: no text either.
+    NumbersOnly,
+}
+
+impl ArrayValues {
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other function reads an array like cells"
+    )]
+    pub(super) const fn of(func: Func) -> Self {
+        match func {
+            Func::CountA => Self::AllCount,
+            Func::AverageA => Self::TextIsZero,
+            Func::MaxA | Func::MinA | Func::StdevA | Func::StdevPA | Func::VarA | Func::VarPA => {
+                Self::NumbersOnly
+            }
+            _ => Self::LikeCells,
+        }
+    }
+
+    /// `value` as the cell that counts the same; an empty cell doesn't count.
+    pub(super) fn read(self, value: Value) -> Value {
+        match (self, value) {
+            (Self::AllCount, Value::Blank) | (Self::TextIsZero, Value::Text(_)) => {
+                Value::number(0.0)
+            }
+            (Self::NumbersOnly, Value::Text(_))
+            | (Self::TextIsZero | Self::NumbersOnly, Value::Bool(_)) => Value::Blank,
+            (_, same) => same,
+        }
+    }
+}
+
 /// The values of AVERAGEA, MAXA, MINA, STDEVA, STDEVPA, VARA and VARPA. A
 /// logical value counts as 1 or 0 and text in a reference as 0. Text typed
-/// as an argument is read as a number, and empty text is 0. Empty cells
-/// are skipped.
+/// as an argument is read as a number. Empty cells are skipped.
 fn counted_numbers(values: &FuncAccumulator) -> Result<Vec<f64>, FormulaError> {
     require_arity(values, 1, MAX_FUNCTION_ARGS)?;
 
@@ -432,7 +472,6 @@ fn counted_numbers(values: &FuncAccumulator) -> Result<Vec<f64>, FormulaError> {
         let counted = match &entry.value {
             Value::Bool(value) => Some(if *value { 1.0 } else { 0.0 }),
             Value::Text(_) if entry.from_range => Some(0.0),
-            Value::Text(text) if text.is_empty() => Some(0.0),
             value @ (Value::Number(_) | Value::Text(_) | Value::Blank | Value::Error(_)) => {
                 aggregate_number(value, entry.from_range)?
             }
