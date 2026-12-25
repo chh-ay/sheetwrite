@@ -2584,7 +2584,7 @@ export class StoreDataEngine {
   private commit_engine_sources(): void {
     this.recalculated_rect_count = this.wasm.commitSources(this.keeps_spill_holders);
     for (const problem of this.slop_read_repaired_tables()) {
-      (this.storage_options.onDataProblem ?? warnDataProblem)(problem);
+      this.loadProblems.tell(problem);
     }
   }
 

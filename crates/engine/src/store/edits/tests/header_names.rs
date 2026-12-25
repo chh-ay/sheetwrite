@@ -171,8 +171,7 @@ fn a_cut_names_the_headers_that_it_empties_or_fills() {
         let mut store = sales();
         let whole = whole_store(&store);
         let sheet = SheetId::new("s1").unwrap();
-        let [source, target] = [source, target].map(area_named);
-        let cut = Cut::new(source, target.first()).unwrap();
+        let cut = Cut::new(area_named(source), area_named(target).first()).unwrap();
         let change = [Change::cut_between(&sheet, &sheet, cut)];
 
         let mut steps = store.changes_in_steps();
