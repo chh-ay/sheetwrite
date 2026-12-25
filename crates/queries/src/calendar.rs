@@ -1,84 +1,22 @@
 //! ISO 8601 calendar text for the two schema formats; day counts use the proleptic Gregorian calendar.
 //!
 //! Only `YYYY-MM-DD` and `YYYY-MM-DDTHH:MM:SS[.fraction]` are accepted, so a refresh never
-//! depends on a locale or a guessed layout. The day-count arithmetic is the civil-from-days
-//! method by Howard Hinnant: <https://howardhinnant.github.io/date_algorithms.html>
+//! depends on a locale or a guessed layout.
 
 use std::fmt::Write;
+
+use sheetwrite_base::calendar::{civil_from_days, days_from_civil, days_in_month, YearMonthDay};
 
 const MICROS_PER_SECOND: i64 = 1_000_000;
 const MICROS_PER_MILLI: i64 = 1_000;
 const SECONDS_PER_DAY: i64 = 86_400;
 const SECONDS_PER_HOUR: i64 = 3_600;
 const SECONDS_PER_MINUTE: i64 = 60;
-const DAYS_PER_ERA: i64 = 146_097;
-const YEARS_PER_ERA: i64 = 400;
-const EPOCH_SHIFT_DAYS: i64 = 719_468;
 const MAX_FRACTION_DIGITS: usize = 9;
 const MICRO_DIGITS: usize = 6;
 const DATE_LENGTH: usize = 10;
 const TIME_LENGTH: usize = 8;
 const MAX_FOUR_DIGIT_YEAR: i64 = 9_999;
-
-/// Days in each month of a common year; February gains a day in leap years.
-const MONTH_DAYS: [u32; 12] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-
-const fn is_leap(year: i64) -> bool {
-    (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
-}
-
-fn days_in_month(year: i64, month: u32) -> u32 {
-    let days = usize::try_from(month.saturating_sub(1))
-        .ok()
-        .and_then(|index| MONTH_DAYS.get(index).copied())
-        .unwrap_or_default();
-
-    if month == 2 && is_leap(year) {
-        days + 1
-    } else {
-        days
-    }
-}
-
-/// Whole days from 1970-01-01 for a valid proleptic Gregorian date.
-fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
-    // The count runs from March, so January and February belong to the year before.
-    let march_year = if month <= 2 { year - 1 } else { year };
-    let era = march_year.div_euclid(YEARS_PER_ERA);
-    let year_of_era = march_year - era * YEARS_PER_ERA;
-    let shifted_month = i64::from((month + 9) % 12);
-    let day_of_year = (153 * shifted_month + 2).div_euclid(5) + i64::from(day) - 1;
-    let day_of_era =
-        year_of_era * 365 + year_of_era.div_euclid(4) - year_of_era.div_euclid(100) + day_of_year;
-
-    era * DAYS_PER_ERA + day_of_era - EPOCH_SHIFT_DAYS
-}
-
-/// Inverse of `days_from_civil`; every `i64` day count within range has one civil date.
-fn civil_from_days(days: i64) -> (i64, u32, u32) {
-    let shifted = days + EPOCH_SHIFT_DAYS;
-    let era = shifted.div_euclid(DAYS_PER_ERA);
-    let day_of_era = shifted - era * DAYS_PER_ERA;
-    let year_of_era = (day_of_era - day_of_era.div_euclid(1_460) + day_of_era.div_euclid(36_524)
-        - day_of_era.div_euclid(146_096))
-    .div_euclid(365);
-    let day_of_year =
-        day_of_era - (365 * year_of_era + year_of_era.div_euclid(4) - year_of_era.div_euclid(100));
-    let shifted_month = (5 * day_of_year + 2).div_euclid(153);
-    let day = day_of_year - (153 * shifted_month + 2).div_euclid(5) + 1;
-    let month = if shifted_month < 10 {
-        shifted_month + 3
-    } else {
-        shifted_month - 9
-    };
-    let year = year_of_era + era * YEARS_PER_ERA + i64::from(month <= 2);
-
-    (
-        year,
-        u32::try_from(month).unwrap_or_default(),
-        u32::try_from(day).unwrap_or_default(),
-    )
-}
 
 /// Exactly `count` ASCII digits; signs, spaces and other widths are rejected.
 fn digits(bytes: &[u8], start: usize, count: usize) -> Option<u32> {
@@ -101,8 +39,8 @@ fn date_days(bytes: &[u8]) -> Option<i64> {
     }
 
     let year = i64::from(digits(bytes, 0, 4)?);
-    let month = digits(bytes, 5, 2)?;
-    let day = digits(bytes, 8, 2)?;
+    let month = i64::from(digits(bytes, 5, 2)?);
+    let day = i64::from(digits(bytes, 8, 2)?);
 
     if !(1..=12).contains(&month) || day == 0 || day > days_in_month(year, month) {
         return None;
@@ -111,8 +49,6 @@ fn date_days(bytes: &[u8]) -> Option<i64> {
     Some(days_from_civil(year, month, day))
 }
 
-/// Whole days from the Unix epoch for `YYYY-MM-DD` text. The count does not depend on
-/// worksheet serial numbers.
 pub(crate) fn date_from_text(value: &str) -> Option<i32> {
     let bytes = value.as_bytes();
     if bytes.len() != DATE_LENGTH {
@@ -150,7 +86,6 @@ pub(crate) fn datetime_from_text(value: &str) -> Option<i64> {
     seconds.checked_mul(MICROS_PER_SECOND)?.checked_add(micros)
 }
 
-/// An empty tail means whole seconds; otherwise a dot and one to nine digits follow.
 fn fraction_micros(fraction: &[u8]) -> Option<i64> {
     let Some((&b'.', digits)) = fraction.split_first() else {
         return fraction.is_empty().then_some(0);
@@ -179,7 +114,7 @@ fn fraction_micros(fraction: &[u8]) -> Option<i64> {
 }
 
 fn write_date(text: &mut String, days: i64) -> Option<()> {
-    let (year, month, day) = civil_from_days(days);
+    let YearMonthDay { year, month, day } = civil_from_days(days);
 
     // ISO 8601 expanded years carry a sign outside the four-digit range.
     if (0..=MAX_FOUR_DIGIT_YEAR).contains(&year) {
@@ -191,8 +126,6 @@ fn write_date(text: &mut String, days: i64) -> Option<()> {
     }
 }
 
-/// Invariant `YYYY-MM-DD` text for a stored day count. A year outside `0..=9999` uses the
-/// signed ISO 8601 expanded form, such as `+10000-01-01`.
 pub(crate) fn format_date(days: i32) -> Option<String> {
     let mut text = String::with_capacity(DATE_LENGTH);
     write_date(&mut text, i64::from(days))?;

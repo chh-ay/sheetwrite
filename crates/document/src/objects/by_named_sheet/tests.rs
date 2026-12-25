@@ -171,7 +171,7 @@ fn a_formula_follows_a_sheet_that_came_after_it() {
     insert(&mut document, &first, &[&first]);
 
     document
-        .change(DocumentChanges {
+        .change_as_this_person(DocumentChanges {
             tabs: vec![TabChange::Add {
                 place: 1,
                 tab: Tab {

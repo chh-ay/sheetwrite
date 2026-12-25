@@ -12,9 +12,9 @@ import { lineStartOffsets } from "./source-offsets.js";
  */
 
 const CORE_TYPES =
-  'import type { AddSheetInput, AggregateOp, ApplyTransactionResult, AutoFilter, CellAddress, CellEditor, CellErrorCode, CellHyperlink, CellInputSnapshot, CellMode, CellPaintContext, CellRenderer, CellScalar, ChangeEvent, ChartDefinition, ChartRef, Column, ColumnFilter, ColumnarData, ConditionalFormatRule, CsvExportOptions, CsvExportReport, DataSource, DataValidationRule, DocumentOp, Grid, GridActions, GridCommandName, GridCommandState, GridConfig, GridEvents, GridOptions, GridPanel, GridTransaction, GridViewState, HighlightRange, InsertPictureOptions, InsertPictureResult, KeyBindings, KeyboardAction, MutationPolicyMode, Notice, NoticeOptions, PaintedStyle, PersistenceAdapter, PictureRef, PivotDefinition, PivotResultView, PivotSourceField, PresenceOverlay, ProgressOptions, ProgressTask, ProtectedRange, ProtectionResolver, Range, RemoteOperationOptions, ReplacePreview, ReplaceResult, ResolvedCell, RowGroup, RuntimeMemoryObservation, RuntimeResourceOperation, RuntimeResourcePhase, RuntimeResourceSnapshot, ScrollPosition, SearchOptions, SearchResult, Selection, SelectionSummary, SheetId, SheetLifecycleResult, SheetPicture, SheetSlicer, SheetVisibility, SortKey, Store, Style, Theme, Transaction, VisibleWindowView, Workbook, WorkbookSnapshot, WorkbookSource, XlsxWorkbookWarning } from "@sheetwrite/core";\nimport type { SyncCoordinator } from "@sheetwrite/core/sync";';
+  'import type { AddSheetInput, AggregateOp, ApplyTransactionResult, AutoFilter, CellAddress, CellEditor, CellErrorCode, CellHyperlink, CellInputSnapshot, CellMode, CellPaintContext, CellRenderer, CellScalar, ChangeEvent, ChartDefinition, ChartRef, Column, ColumnFilter, ColumnarData, ConditionalFormatRule, CsvExportOptions, CsvExportReport, DataSource, DataValidationRule, DocumentOp, Grid, GridActions, GridCommandName, GridCommandState, GridConfig, GridEvents, GridOptions, GridPanel, GridTransaction, GridViewState, HighlightRange, InsertPictureOptions, InsertPictureResult, KeyBindings, KeyboardAction, MutationPolicyMode, Notice, NoticeOptions, PaintedStyle, PersistenceAdapter, PictureRef, PivotDefinition, PivotResultView, PivotSourceField, PresenceOverlay, Problem, ProgressOptions, ProgressTask, ProtectedRange, ProtectionResolver, Range, RemoteOperationOptions, ReplacePreview, ReplaceResult, ResolvedCell, RowGroup, RuntimeMemoryObservation, RuntimeResourceOperation, RuntimeResourcePhase, RuntimeResourceSnapshot, ScrollPosition, SearchOptions, SearchResult, Selection, SelectionSummary, SheetId, SheetLifecycleResult, SheetPicture, SheetSlicer, SheetVisibility, SortKey, Store, Style, Theme, Transaction, VisibleWindowView, Workbook, WorkbookSnapshot, WorkbookSource, XlsxWorkbookWarning } from "@sheetwrite/core";\nimport type { SyncCoordinator } from "@sheetwrite/core/sync";';
 const CORE_VALUES =
-  'import { createGrid, createGridFromSnapshot, initSheetwrite, validateWorkbookSnapshot } from "@sheetwrite/core";';
+  'import { createGrid, initSheetwrite, validateWorkbookSnapshot } from "@sheetwrite/core";';
 const CORE_PRELUDE = [
   CORE_TYPES,
   CORE_VALUES,
@@ -46,8 +46,20 @@ const FRAMEWORK_PRELUDE = [
   "declare let bindings: KeyBindings;",
 ].join("\n");
 
+/** The home page's code: what the reader's own app has. */
+const HOME_PRELUDE = [
+  'import type { CellScalar, Transaction, Workbook } from "@sheetwrite/core";',
+  'import type { SimpleColumn } from "@sheetwrite/core/adapter";',
+  "declare const element: HTMLElement;",
+  "declare const workbook: Workbook;",
+  "declare const columns: readonly SimpleColumn<Record<string, CellScalar>>[];",
+  "declare const rows: readonly Record<string, CellScalar>[];",
+  "declare function save(transaction: Transaction): void;",
+].join("\n");
+
 const HOVER_PRELUDES: ReadonlyMap<string, string> = new Map([
   ["core", CORE_PRELUDE],
+  ["home", HOME_PRELUDE],
   ["framework", FRAMEWORK_PRELUDE],
   [
     "react",

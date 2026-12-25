@@ -16,8 +16,6 @@ type ReleaseTile = readonly [lead: string, title: string, lines: readonly string
  * claim comes from the post's Highlights and Changes sections.
  */
 interface ReleaseFigure {
-  /** Its card on the Releases index: a title and up to two lines that read without the post. */
-  readonly headline: readonly [title: string, lines: readonly string[]];
   /** The post's summary figure: one tile per highlight. */
   readonly tiles: readonly ReleaseTile[];
   /** The heading id the summary follows; the lead paragraph when absent. */
@@ -31,7 +29,7 @@ interface PublishedRelease {
   readonly date: string;
   /** One line for the sidebar card and the release list. */
   readonly summary: string;
-  /** The changes a minor release leads with; the landing lists the newest set. */
+  /** The changes a release leads with, listed in the news feed. */
   readonly highlights?: readonly string[];
   readonly figure: ReleaseFigure;
 }
@@ -88,7 +86,6 @@ const RELEASES: readonly Release[] = [
       "Menus, dialogs and panes on one 4-point spacing scale, with motion as they open and close",
     ],
     figure: {
-      headline: ["Excel's results", ["Circular references, text", "and six more functions"]],
       tiles: [
         ["0", "Circular references", ["A loop shows 0, and the", "status bar names its cell"]],
         ["6 functions", "Formulas", ["RANDARRAY, FILTERXML,", "EUROCONVERT and more"]],
@@ -112,7 +109,6 @@ const RELEASES: readonly Release[] = [
       "Faster File > Open and XLSX save, dashboards, charts and pivot UI as add-ons, and grid UI that loads on first use",
     ],
     figure: {
-      headline: ["One engine", ["Every function and pivot,", "loaded by family"]],
       tiles: [
         ["15 families", "Engine", ["Every function and pivot,", "each family on first use"]],
         [
@@ -147,7 +143,6 @@ const RELEASES: readonly Release[] = [
       "Dashboard slicers that show every value, and PIVOTBY and GROUPBY blanks as in Excel",
     ],
     figure: {
-      headline: ["Excel's behaviour", ["Charts and the name box", "work as Excel's do"]],
       tiles: [
         ["Categories", "Charts", ["Leading date or text columns", "label the categories"]],
         ["Names", "Name box", ["Go to and define names,", "Excel's invalid-reference alert"]],
@@ -169,10 +164,6 @@ const RELEASES: readonly Release[] = [
       "A glyph and Excel's name for every menu command, and Excel's merged-sort and delete-sheet alerts",
     ],
     figure: {
-      headline: [
-        "Fixes and phones",
-        ["Two 0.7.2 regressions fixed,", "and a layout that fits phones"],
-      ],
       tiles: [
         ["Fixed", "Formula bar", ["One line again when mounted", "outside the shell"]],
         [
@@ -197,7 +188,6 @@ const RELEASES: readonly Release[] = [
       "One set of CSS tokens that sizes and colors every control, and a Theme accent color",
     ],
     figure: {
-      headline: ["One design system", ["Every control from a few", "CSS tokens, with an accent"]],
       tiles: [
         [
           "1 layout",
@@ -221,7 +211,6 @@ const RELEASES: readonly Release[] = [
       "A taller name box and formula bar: 32 px, and 44 px on touch screens",
     ],
     figure: {
-      headline: ["Side panels", ["One layout, resizable,", "full width on phones"]],
       tiles: [
         ["1 layout", "Side panels", ["Header, sections and cards,", "in both themes"]],
         [
@@ -246,7 +235,6 @@ const RELEASES: readonly Release[] = [
       "Formula assist, which suggests the rest of a formula from the workbook",
     ],
     figure: {
-      headline: ["Dashboards", ["Pivots, slicers, PivotCharts and", "KPI cards on one sheet"]],
       tiles: [
         [
           "12 columns",
@@ -267,7 +255,6 @@ const RELEASES: readonly Release[] = [
     date: "2026-10-30",
     summary: "Faster data-grid edits, paged scrolling, text lookups and XLSX rejects.",
     figure: {
-      headline: ["Data-grid edits", ["As fast as 0.5.4 again"]],
       tiles: [
         ["0.79×", "Data-grid edits", ["The time of 0.6.0,", "the same as 0.5.4"]],
         ["0.60×", "Paged scrolling", ["Back to evicted pages,", "the time of 0.6.0"]],
@@ -292,7 +279,6 @@ const RELEASES: readonly Release[] = [
       "An Excel-style ribbon, and XLSX files that keep the parts Sheetwrite does not model",
     ],
     figure: {
-      headline: ["Charts", ["Column, bar, line, area, pie,", "doughnut and scatter"]],
       tiles: [
         ["7", "Chart types", ["Column, bar, line, area, pie,", "doughnut and scatter"]],
         ["Pivots", "Pivot tables", ["Insert and edit from the ribbon;", "kept in XLSX files"]],
@@ -308,7 +294,6 @@ const RELEASES: readonly Release[] = [
     date: "2026-10-24",
     summary: "No more references to unpublished source maps.",
     figure: {
-      headline: ["Source maps", ["No references to source map", "files the packages don't ship"]],
       tiles: [
         ["0", "Missing source maps", ["No .map references to files", "the packages don't ship"]],
         ["Bars", "Size charts", ["Before and after bars", "for each package"]],
@@ -320,7 +305,6 @@ const RELEASES: readonly Release[] = [
     date: "2026-10-24",
     summary: "Readable published JavaScript and package READMEs for every package manager.",
     figure: {
-      headline: ["Readable package code", ["Stack traces point", "to real lines"]],
       tiles: [
         ["Readable", "Package code", ["Stack traces point", "to real lines"]],
         ["4", "Install commands", ["npm, pnpm, Yarn and Bun on", "every package README"]],
@@ -332,7 +316,6 @@ const RELEASES: readonly Release[] = [
     date: "2026-10-23",
     summary: "Smaller packages, lower CSV import memory and shifted shortcuts.",
     figure: {
-      headline: ["Smaller packages", ["Downloads 4.5% smaller,", "installs 13.2% smaller"]],
       tiles: [
         ["4.5%", "Smaller downloads", ["Installs are 13.2% smaller too"]],
         ["21 MiB", "Less CSV memory", ["Peak for a 1,000,000-row import,", "9.6% lower"]],
@@ -346,7 +329,6 @@ const RELEASES: readonly Release[] = [
     date: "2026-10-18",
     summary: "Typed shortcuts, command feedback and faster column sums.",
     figure: {
-      headline: ["Typed shortcuts", ["Platform-aware labels", "in menus and toolbars"]],
       tiles: [
         ["⌘⇧K", "Typed shortcuts", ["Platform-aware labels", "in menus and toolbars"]],
         ["Busy", "Command feedback", ["Busy states and visible errors", "on built-in buttons"]],
@@ -366,10 +348,6 @@ const RELEASES: readonly Release[] = [
       "Faster formula kernels, bulk loading, and streamed CSV and XLSX imports",
     ],
     figure: {
-      headline: [
-        "Full formula engine",
-        ["Grouping, pivots, stats, finance,", "regex and reshaping functions"],
-      ],
       tiles: [
         [
           "LAMBDA",
@@ -411,18 +389,8 @@ const PUBLISHED_RELEASES = RELEASES.filter(
   (release): release is PublishedRelease => release.unreleased !== true,
 );
 
-/**
- * The newest published release: the header, the release card and the landing
- * name it, and the landing lists its highlights.
- */
+/** The newest published release, named in the header, on the release card and on the home page. */
 const LATEST_RELEASE = PUBLISHED_RELEASES[0] as PublishedRelease;
-
-if (LATEST_RELEASE.highlights === undefined) {
-  throw new Error(
-    `Release ${LATEST_RELEASE.version} needs highlights: the landing lists the newest release's highlights.`,
-  );
-}
-const LATEST_HIGHLIGHTS: readonly string[] = LATEST_RELEASE.highlights;
 
 const RELEASES_HREF: string = "/docs/releases/";
 
@@ -455,7 +423,7 @@ function releaseContext(active_href: string | undefined): ReleaseContext | undef
 /**
  * What the site's pages show of the registry, resolved when the docs are
  * generated (`generated/release-facts.json`): the header version, the
- * latest-release card, the landing's highlights and the sidebar's release
+ * latest-release card and the sidebar's release
  * links. Pages read these strings, so the registry and its helpers stay out
  * of the browser bundles.
  */
@@ -467,11 +435,6 @@ function releaseFacts() {
       date: LATEST_RELEASE.date,
       dateLabel: releaseDate(LATEST_RELEASE),
       summary: LATEST_RELEASE.summary,
-      href: releaseHref(LATEST_RELEASE.version),
-    },
-    highlighted: {
-      version: LATEST_RELEASE.version,
-      highlights: LATEST_HIGHLIGHTS,
       href: releaseHref(LATEST_RELEASE.version),
     },
     links: [

@@ -461,9 +461,8 @@ fn a_spill_that_reads_a_later_one_cell_spill_sees_it() {
     assert_eq!(store.get_cell(sheet, 1, 1).kind(), KIND_EMPTY);
 }
 
-/// Array formulas whose size comes from a cell all spill in one pass: each is
-/// charged against the pass budget for what it produces, not for the largest
-/// possible spill.
+/// Array formulas whose size comes from a cell all spill in one pass: each takes
+/// the room of what it produces, not of the largest possible spill.
 #[test]
 fn array_sizes_read_from_cells_spill_in_every_formula_of_a_pass() {
     let sources = [
@@ -506,29 +505,6 @@ fn array_sizes_read_from_cells_spill_in_every_formula_of_a_pass() {
             );
         }
     }
-}
-
-/// The pass budget still stops a pass whose arrays really pass it: three
-/// arrays of 900,000 cells sized from a cell, each obstructed so that none
-/// installs, spend it with the third.
-#[test]
-fn array_sizes_read_from_cells_still_spend_the_pass_budget() {
-    let mut store = CellStore::new();
-    let sheet = store.add_sheet(4, 1_000_000);
-    store.set_number(sheet, 0, 3, 900_000.0, 0);
-    for column in 0..3 {
-        store.set_formula(sheet, 0, column, "=SEQUENCE($D$1)", 0);
-        store.set_number(sheet, 5, column, 1.0, 0);
-    }
-    store.recompute(sheet);
-
-    let errors = (0..3)
-        .map(|column| string(&store, sheet, 0, column))
-        .collect::<Vec<_>>();
-    assert_eq!(
-        errors,
-        ["#SPILL!", "#SPILL!", "#NUM!"].map(|error| Some(error.to_owned()))
-    );
 }
 
 #[test]
@@ -618,21 +594,39 @@ fn xlookup_follows_a_list_that_shrinks_to_one_cell() {
 /// The parser reuses the tree of an earlier formula of the same form, whose
 /// ranges can have another size.
 #[test]
-fn xlookups_of_one_form_each_return_as_many_cells_as_their_range() {
-    const WIDE: &str = "=XLOOKUP(A2,A1:A4,B1:C4)";
-    const NARROW: &str = "=XLOOKUP(A2,A1:A4,B1:B4)";
-    for (first, last, expected) in [(WIDE, NARROW, ["20", ""]), (NARROW, WIDE, ["20", "200"])] {
+fn formulas_of_one_form_each_return_as_many_cells_as_their_range() {
+    type ShownFormula = (&'static str, [&'static str; 2]);
+    const FORMS: [[ShownFormula; 2]; 3] = [
+        [
+            ("=XLOOKUP(A2,A1:A4,B1:C4)", ["20", "200"]),
+            ("=XLOOKUP(A2,A1:A4,B1:B4)", ["20", ""]),
+        ],
+        // A range of one cell is one value.
+        [("=A2:B2*10", ["20", "200"]), ("=A2:A2*10", ["20", ""])],
+        [
+            ("=-Sheet1!A2:B2", ["-2", "-20"]),
+            ("=-Sheet1!A2:A2", ["-2", ""]),
+        ],
+    ];
+    let orders = FORMS
+        .into_iter()
+        .flat_map(|[wide, narrow]| [(wide, narrow), (narrow, wide)]);
+
+    for ((first, _), (last, expected)) in orders {
         let mut store = CellStore::new();
         let sheet = store.add_sheet(12, 12);
+        store.set_sheet_name(sheet, "one", "Sheet1");
         for row in 0..4 {
             for (column, factor) in [1.0, 10.0, 100.0].into_iter().enumerate() {
                 store.set_number(sheet, row, column, (row + 1) as f64 * factor, 0);
             }
         }
+
         for (row, formula) in [first, first, last].into_iter().enumerate() {
             store.set_formula(sheet, row + 5, 6, formula, 0);
         }
         store.recompute(sheet);
+
         assert_eq!(
             [6, 7].map(|column| shown(&store, sheet, 7, column)),
             expected,

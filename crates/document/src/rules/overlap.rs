@@ -20,7 +20,7 @@ pub(super) fn object_in_the_way(
         };
 
         for_each_area(object, &mut |area| {
-            let others = objects.meeting(&key.scope, object_type, area);
+            let others = objects.meeting(&key.scope, object_type, &[area]);
             in_the_way.extend(
                 others
                     .into_iter()

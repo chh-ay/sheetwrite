@@ -104,7 +104,7 @@ const CALIBRATION_HEADROOM = 1.25;
 const MIN_MEASURABLE_MS = 0.01;
 const MAX_CALIBRATION_GROWTH = 100;
 const DEFAULT_STYLE = 0;
-const WASM_PACKAGE = "packages/wasm/pkg";
+const ENGINE_LOADER = "packages/wasm/loader-node.mjs";
 /** filterRows needles: a label prefix shared by about 1 in 450 labels, and a mixed-column text. */
 const FILTER_LABEL_NEEDLE = "item-12";
 const FILTER_MIXED_NEEDLE = "x1";
@@ -301,7 +301,7 @@ interface Engine {
 }
 interface EngineModule {
   CellStore: new () => Engine;
-  initSync(options: { module: Uint8Array }): unknown;
+  load(): Promise<void>;
 }
 
 /** Where a reader sends what it read. Timed samples discard it; the digest pass hashes it. */
@@ -999,10 +999,9 @@ function read_iterations(path: string): Record<string, number> {
 }
 
 async function load_engine(checkout: string): Promise<Engine> {
-  const pkg_dir = resolve(checkout, WASM_PACKAGE);
   // Dynamic import: the engine package is chosen per process from argv (base or candidate).
-  const engine_module = (await import(resolve(pkg_dir, "sheetwrite_wasm.js"))) as EngineModule;
-  engine_module.initSync({ module: readFileSync(resolve(pkg_dir, "sheetwrite_wasm_bg.wasm")) });
+  const engine_module = (await import(resolve(checkout, ENGINE_LOADER))) as EngineModule;
+  await engine_module.load();
   return new engine_module.CellStore();
 }
 

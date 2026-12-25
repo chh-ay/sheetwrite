@@ -1,11 +1,12 @@
 use crate::convert::{div_floor_nonnegative, rem_floor_nonnegative};
 
-use super::super::date::{date_parts, date_serial, iso_week_number, workdays_arg, YearMonthDay};
+use super::super::date::{date_parts, date_serial, iso_week_number, workdays_arg};
 use super::super::functions::{require_arity, text_arg, FuncAccumulator};
 use super::super::lift::ValueArgs;
 use super::super::value::{number_from_text, number_from_value};
 use super::arguments::integer_arg;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
+use sheetwrite_base::calendar::YearMonthDay;
 
 family_functions! {
     #[expect(
@@ -35,7 +36,6 @@ pub(super) const fn value_args(function: Function) -> ValueArgs {
     }
 }
 
-/// The place of `weekend` in the `.INTL` functions.
 const WEEKEND_ARGUMENT: usize = 2;
 
 const MAX_SERIAL: i64 = 2_958_465;

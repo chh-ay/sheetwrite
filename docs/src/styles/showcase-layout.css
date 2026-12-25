@@ -7,11 +7,6 @@
    frame's edges; text keeps its reading measure inside it, beside a picture
    where it has one. */
 .sw-showcase {
-  /* The page frame, which the site header shares: up to 120rem, wide enough
-     for a working grid, not so wide that it fills thousands of pixels with
-     empty rows. */
-  --sw-frame-max: var(--sw-showcase-frame-max);
-
   min-height: 100vh;
   /* Clip without making the page a scroll container: the header and code
      aside stick to the viewport. */
@@ -21,11 +16,9 @@
 }
 
 .sw-showcase__page {
-  --sw-page-inset: max(var(--sw-page-gutter), (100% - var(--sw-frame-max)) / 2);
-
   display: grid;
   gap: var(--sw-space-related);
-  padding: var(--sw-space-related) var(--sw-page-inset) var(--sw-space-section);
+  padding: var(--sw-space-related) var(--sw-cell-start) var(--sw-space-section);
 }
 
 /* The head: the way back, then the showcase's name with what to do in it on
@@ -80,9 +73,14 @@
   scrollbar-width: none;
 }
 
+:root[data-embed] body {
+  padding-bottom: 0;
+}
+
 :root[data-embed]
   :is(
-    .sw-header,
+    .sw-site-frame,
+    .sw-sheet-tabs,
     .sw-showcase__head,
     .sw-showcase__task,
     .sw-showcase__try,
@@ -110,6 +108,11 @@
   padding: 0;
 }
 
+/* No column for the steps, which are left out here. */
+:root[data-embed] .sw-showcase__demo:has(> .sw-showcase__try) {
+  display: block;
+}
+
 /* The hub supplies the outer frame for both the still and the live sheet. */
 :root[data-embed] .sw-showcase,
 :root[data-embed] .sw-showcase__app {
@@ -118,13 +121,9 @@
   box-shadow: none;
 }
 
-/* Each showcase's grid host, whatever sizes it on its own page. */
-:root[data-embed] :is(.sw-showcase__grid, .sw-si-workbench, .sw-si-stage, .sw-sp-grid) {
-  height: 100vh;
-}
-
-:root[data-embed] .sw-si-workbench {
-  display: block;
+/* The workbook takes the whole frame. */
+:root[data-embed] .sw-showcase {
+  --wb-height: 100dvh;
 }
 
 /* A page of several showcases: its name, then one tab per showcase. The tabs
@@ -248,7 +247,6 @@
   border: var(--sw-hairline) solid var(--sw-border);
   border-radius: var(--sw-radius-surface);
   background: var(--sw-surface-1);
-  box-shadow: var(--sw-shadow-md);
 }
 
 /* Every panel grid sizes its column to the card, not to its widest label,
@@ -587,20 +585,8 @@ a.sw-showcase__call-name::after {
   }
 }
 
-/* The grid host inside a demo: the hero of the page. It ends at the foot of
-   the first screen, so the workbook shows whole on arrival, from its ribbon
-   to its sheet tabs; never so short that it shows a strip of rows. The page
-   measures where the host starts (ShowcasePage.tsx), since the head above it
-   wraps differently at each width; the estimate holds until it has. */
+/* The grid host inside a demo; showcase-workbook.css gives it its height. */
 .sw-showcase__grid {
-  /* The estimate; the page writes its measure over it, inline. */
-  --sw-showcase-grid-height: clamp(
-    var(--sw-showcase-grid-min),
-    100svh - var(--sw-header-height) - var(--sw-showcase-chrome-height),
-    var(--sw-showcase-grid-max)
-  );
-
-  height: var(--sw-showcase-grid-height);
   min-width: 0;
 }
 

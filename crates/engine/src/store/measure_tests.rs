@@ -111,6 +111,7 @@ impl MeasureFixture {
         let output = store.add_sheet(40, 80);
         let scratch = store.add_sheet(3, ROWS + 1);
         let ids: Vec<String> = COLUMN_IDS.map(String::from).to_vec();
+        store.give_ids();
         assert!(
             store.set_table(
                 "orders",
@@ -123,7 +124,8 @@ impl MeasureFixture {
                 true,
                 false,
                 ids.clone(),
-                ids
+                ids,
+                crate::MadeBy::ThisPerson
             ),
             "the orders table installs"
         );

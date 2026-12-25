@@ -1,5 +1,3 @@
-//! Statistical function family dispatch.
-
 use crate::calc::Func;
 use crate::convert::{excel_integer, f64_from_usize};
 use crate::types::{EvalResult, FormulaError, Value, MAX_FUNCTION_ARGS, RANGE_CELL_LIMIT};
@@ -11,11 +9,9 @@ use super::paired_sums::{check_lone_value, PairedSums};
 use super::statistic_args::StatisticArgs;
 use super::value::{aggregate_number, number_from_value};
 
-/// The most values `MEDIAN`, `PERCENTILE.INC` and the other selections read.
 pub(super) const MAX_SELECTION_VALUES: usize = RANGE_CELL_LIMIT as usize;
 const MAX_CRITERIA_PAIRS: usize = 126;
 
-/// A statistic that reads only numbers, through [`StatisticArgs`].
 #[derive(Clone, Copy)]
 pub(super) enum NumberStatistic {
     Median,
@@ -30,9 +26,7 @@ pub(super) enum NumberStatistic {
     Paired(PairedKind),
 }
 
-/// The spread that VAR.S, VAR.P, STDEV.S and STDEV.P report, and their `A`
-/// forms: a variance or its square root, over a sample (divided by n − 1) or
-/// a whole population (divided by n).
+/// VAR and STDEV over a sample (divided by n − 1) or a whole population (divided by n).
 #[derive(Clone, Copy)]
 pub(super) enum Spread {
     SampleVariance,
@@ -42,25 +36,21 @@ pub(super) enum Spread {
 }
 
 impl Spread {
-    /// Whether the divisor is n − 1.
     const fn is_sample(self) -> bool {
         matches!(self, Self::SampleVariance | Self::SampleDeviation)
     }
 
-    /// Whether the result is the square root of the variance.
     const fn is_deviation(self) -> bool {
         matches!(self, Self::SampleDeviation | Self::PopulationDeviation)
     }
 }
 
 impl NumberStatistic {
-    /// Whether the statistic pairs the cells of two arguments by position.
     pub(super) const fn is_paired(self) -> bool {
         matches!(self, Self::Paired(_))
     }
 
-    /// The argument whose range LARGE, SMALL and RANK.EQ may read as the
-    /// sorted numbers of a range shared in the pass.
+    /// Returns the sorted numbers when the pass shares the range.
     pub(super) const fn ordered_arg(self) -> Option<usize> {
         match self {
             Self::Large | Self::Small => Some(0),
@@ -167,8 +157,6 @@ fn aggregate_result(result: Result<f64, FormulaError>) -> Value {
     result.map_or_else(Value::Error, Value::number)
 }
 
-/// `#VALUE!` unless the statistic has between `minimum` and `maximum`
-/// arguments.
 fn require_args(
     values: &StatisticArgs,
     minimum: usize,
@@ -185,7 +173,6 @@ fn require_at_least_one_arg(values: &StatisticArgs) -> Result<(), FormulaError> 
     require_args(values, 1, MAX_FUNCTION_ARGS)
 }
 
-/// Argument `index` as one number; `default` when it is left out.
 fn number_at(
     values: &StatisticArgs,
     index: usize,
@@ -197,7 +184,7 @@ fn number_at(
     }
 }
 
-/// Argument `index` as an integer, truncated toward zero.
+/// The number is truncated toward zero.
 fn integer_at(values: &StatisticArgs, index: usize) -> Result<i64, FormulaError> {
     let number = number_at(values, index, None)?;
     if !number.is_finite() || number < i64::MIN as f64 || number > i64::MAX as f64 {
@@ -295,7 +282,6 @@ fn large_small(values: &mut StatisticArgs, ascending: bool) -> Result<f64, Formu
     Ok(*selected)
 }
 
-/// RANK.EQ counts in place: it needs no copy of the numbers.
 fn rank_eq(values: &mut StatisticArgs) -> Result<f64, FormulaError> {
     require_args(values, 2, 3)?;
     let target = number_at(values, 0, None)?;
@@ -322,8 +308,7 @@ fn rank_eq(values: &mut StatisticArgs) -> Result<f64, FormulaError> {
     Ok((before + 1) as f64)
 }
 
-/// [`rank_eq`] over the sorted numbers of a shared range: the same checks
-/// and count, found by binary search.
+/// [`rank_eq`] by binary search in the sorted numbers of a shared range.
 fn sorted_rank(values: &StatisticArgs, target: f64) -> Result<f64, FormulaError> {
     let sorted = values.ordered().unwrap_or_default();
     let below = sorted.partition_point(|&value| value < target);
@@ -357,8 +342,7 @@ fn quartile_inc(values: &mut StatisticArgs) -> Result<f64, FormulaError> {
     percentile(numbers, quartile as f64 * 0.25)
 }
 
-/// The `PERCENTILE.INC` of `numbers` at `fraction`, which it reorders;
-/// conditional-format percentile thresholds read it too.
+/// Reorders `numbers`. Conditional-format percentile thresholds read it too.
 pub(crate) fn percentile(numbers: &mut [f64], fraction: f64) -> Result<f64, FormulaError> {
     if numbers.is_empty() || !(0.0..=1.0).contains(&fraction) {
         return Err(FormulaError::Num);
@@ -429,10 +413,50 @@ fn variance(numbers: &[f64], spread: Spread) -> Result<f64, FormulaError> {
     })
 }
 
+/// How a function reads the values of an array.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum ArrayValues {
+    LikeCells,
+    /// COUNTA.
+    AllCount,
+    /// AVERAGEA: no logical values, and 0 for text.
+    TextIsZero,
+    /// MAXA, MINA, STDEVA, STDEVPA, VARA and VARPA: no text either.
+    NumbersOnly,
+}
+
+impl ArrayValues {
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other function reads an array like cells"
+    )]
+    pub(super) const fn of(func: Func) -> Self {
+        match func {
+            Func::CountA => Self::AllCount,
+            Func::AverageA => Self::TextIsZero,
+            Func::MaxA | Func::MinA | Func::StdevA | Func::StdevPA | Func::VarA | Func::VarPA => {
+                Self::NumbersOnly
+            }
+            _ => Self::LikeCells,
+        }
+    }
+
+    /// `value` as the cell that counts the same; an empty cell doesn't count.
+    pub(super) fn read(self, value: Value) -> Value {
+        match (self, value) {
+            (Self::AllCount, Value::Blank) | (Self::TextIsZero, Value::Text(_)) => {
+                Value::number(0.0)
+            }
+            (Self::NumbersOnly, Value::Text(_))
+            | (Self::TextIsZero | Self::NumbersOnly, Value::Bool(_)) => Value::Blank,
+            (_, same) => same,
+        }
+    }
+}
+
 /// The values of AVERAGEA, MAXA, MINA, STDEVA, STDEVPA, VARA and VARPA. A
 /// logical value counts as 1 or 0 and text in a reference as 0. Text typed
-/// as an argument is read as a number, and empty text is 0. Empty cells
-/// are skipped.
+/// as an argument is read as a number. Empty cells are skipped.
 fn counted_numbers(values: &FuncAccumulator) -> Result<Vec<f64>, FormulaError> {
     require_arity(values, 1, MAX_FUNCTION_ARGS)?;
 
@@ -448,7 +472,6 @@ fn counted_numbers(values: &FuncAccumulator) -> Result<Vec<f64>, FormulaError> {
         let counted = match &entry.value {
             Value::Bool(value) => Some(if *value { 1.0 } else { 0.0 }),
             Value::Text(_) if entry.from_range => Some(0.0),
-            Value::Text(text) if text.is_empty() => Some(0.0),
             value @ (Value::Number(_) | Value::Text(_) | Value::Blank | Value::Error(_)) => {
                 aggregate_number(value, entry.from_range)?
             }
@@ -471,7 +494,6 @@ fn counted_average(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     Ok(sum / numbers.len() as f64)
 }
 
-/// MAXA and MINA: 0 when there is no value.
 fn counted_extreme(values: &FuncAccumulator, is_maximum: bool) -> Result<f64, FormulaError> {
     let numbers = counted_numbers(values)?;
     let extreme = if is_maximum {

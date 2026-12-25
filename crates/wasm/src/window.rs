@@ -50,7 +50,7 @@ impl CellStore {
         threshold_formulas: Vec<String>,
         areas: &[u32],
     ) {
-        self.0.set_conditional_rules(
+        self.0.store_for_old_calls().set_conditional_rules(
             sheet,
             kinds,
             bounds,

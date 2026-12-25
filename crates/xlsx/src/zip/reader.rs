@@ -10,11 +10,11 @@ use super::{
     read_exact, DIRECTORY_SIGNATURE, END_SIGNATURE, FLAG_DESCRIPTOR, FLAG_ENCRYPTED,
     LOCAL_SIGNATURE, METHOD_DEFLATED, METHOD_STORED,
 };
-use crate::convert::{u64_from_usize, usize_from_u64};
 use crate::error::{Error, Result, ZipFault};
 use crate::input::Input;
 use crate::limits::Limits;
 use crate::part_name::{compare_part_names, decode_part_name};
+use sheetwrite_base::number_conversion::{u64_from_usize, usize_from_u64};
 
 const LOCAL_HEADER_BYTES: usize = 30;
 const END_RECORD_BYTES: usize = 22;
@@ -99,7 +99,6 @@ impl<F: Read + Seek> Archive<F> {
         Ok(raw_entries)
     }
 
-    /// Gives the file at the start of the entry's bytes.
     pub(crate) fn file_at(&mut self, entry: &RawEntry) -> Result<&mut F> {
         self.file.seek(SeekFrom::Start(entry.bytes.start))?;
         Ok(&mut self.file)
@@ -139,9 +138,7 @@ impl<F: Read + Seek> Archive<F> {
     }
 }
 
-/// An entry as it lies in the file.
 pub(crate) struct RawEntry {
-    /// `None` for a folder.
     pub(crate) name: Option<String>,
     /// As the archive spells it, percent-encoded.
     pub(crate) encoded_name: String,
@@ -400,7 +397,6 @@ fn read_at(file: &mut (impl Read + Seek), offset: u64, target: &mut [u8]) -> Res
 }
 
 impl Entry {
-    /// The bytes of the archive its header, name and data take at least.
     fn span(&self, name_bytes: usize) -> Range<u64> {
         let start = u64::from(self.local_offset);
         let header_bytes = u64_from_usize(LOCAL_HEADER_BYTES + name_bytes);
@@ -433,7 +429,6 @@ impl<'a> Fields<'a> {
 }
 
 struct Record<'a> {
-    /// Still without its name.
     entry: Entry,
     raw_name: &'a [u8],
 }

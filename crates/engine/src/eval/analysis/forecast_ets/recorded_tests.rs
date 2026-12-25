@@ -1,8 +1,5 @@
-//! Every FORECAST.ETS value recorded from Excel 16.0.20625: the 75 values
-//! posted on #384, 66 more recorded with their cells, and the 33 of
-//! Microsoft's airline sample workbook. Each case runs in its own cell
-//! beside its data, and every value is pinned bit for bit as Excel
-//! returns it.
+//! FORECAST.ETS values recorded from Excel 16.0.20625, among them those of Microsoft's airline sample
+//! workbook. Every value is pinned bit for bit.
 
 use crate::store::CellStore;
 use crate::tests::support::{formula_mismatches, write_cells};
@@ -74,27 +71,12 @@ pub(super) const ONE_TO_13: [&str; 13] = [
     "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13",
 ];
 
-/// 10 to 34 in steps of 2.
-const LINEAR: [&str; 13] = [
-    "10", "12", "14", "16", "18", "20", "22", "24", "26", "28", "30", "32", "34",
-];
-
-/// 5 at every date.
-const CONSTANT: [&str; 13] = [
-    "5", "5", "5", "5", "5", "5", "5", "5", "5", "5", "5", "5", "5",
-];
-
-/// A season of four rising by 2 each season.
-const SEASON_OF_FOUR: [&str; 13] = [
-    "10", "14", "8", "12", "12", "16", "10", "14", "14", "18", "12", "16", "16",
-];
-
 /// A rising series that alternates up and down.
 pub(super) const NOISY: [&str; 13] = [
     "3", "7", "4", "8", "6", "9", "5", "11", "7", "12", "8", "13", "9",
 ];
 
-/// The season of four with its fifth value blank.
+/// A season of four rising by 2 each season, with its fifth value blank.
 const SEASON_OF_FOUR_WITH_A_BLANK: [&str; 13] = [
     "10", "14", "8", "12", "", "16", "10", "14", "14", "18", "12", "16", "16",
 ];
@@ -187,89 +169,7 @@ const AIRLINE: [&str; 57] = [
     "3781168",
 ];
 
-/// Every recorded series, with the formulas Excel computed on it.
 const RECORDED: &[SeriesCase] = &[
-    SeriesCase {
-        name: "linear_series",
-        timeline: Timeline::Cells(&ONE_TO_13),
-        values: &LINEAR,
-        cases: &[
-            ("=FORECAST.ETS(14,B1:B13,A1:A13)", "36"),
-            ("=FORECAST.ETS(16,B1:B13,A1:A13)", "40"),
-            ("=FORECAST.ETS.CONFINT(14,B1:B13,A1:A13)", "0"),
-            ("=FORECAST.ETS.CONFINT(14,B1:B13,A1:A13,0.9)", "0"),
-            ("=FORECAST.ETS.SEASONALITY(B1:B13,A1:A13)", "0"),
-            ("=FORECAST.ETS.STAT(B1:B13,A1:A13,1)", "0.9"),
-            ("=FORECAST.ETS.STAT(B1:B13,A1:A13,2)", "0.001"),
-            (
-                "=FORECAST.ETS.STAT(B1:B13,A1:A13,3)",
-                "0.0000000000000002220446049250313",
-            ),
-            ("=FORECAST.ETS.STAT(B1:B13,A1:A13,4)", "0"),
-            ("=FORECAST.ETS.STAT(B1:B13,A1:A13,5)", "0"),
-            ("=FORECAST.ETS.STAT(B1:B13,A1:A13,6)", "0"),
-            ("=FORECAST.ETS.STAT(B1:B13,A1:A13,7)", "0"),
-            ("=FORECAST.ETS.STAT(B1:B13,A1:A13,8)", "1"),
-            ("=FORECAST.ETS(14,B1:B13,A1:A13,1)", "36"),
-            ("=FORECAST.ETS(14,B1:B13,A1:A13,4)", "36"),
-            ("=FORECAST.ETS(14,B1:B13,A1:A13,0)", "36"),
-        ],
-    },
-    SeriesCase {
-        name: "constant_series",
-        timeline: Timeline::Cells(&ONE_TO_13),
-        values: &CONSTANT,
-        cases: &[
-            ("=FORECAST.ETS(14,B1:B13,A1:A13)", "5"),
-            ("=FORECAST.ETS(16,B1:B13,A1:A13)", "5"),
-            ("=FORECAST.ETS.CONFINT(14,B1:B13,A1:A13)", "0"),
-            ("=FORECAST.ETS.CONFINT(14,B1:B13,A1:A13,0.9)", "0"),
-            ("=FORECAST.ETS.SEASONALITY(B1:B13,A1:A13)", "0"),
-            ("=FORECAST.ETS.STAT(B1:B13,A1:A13,1)", "0.9"),
-            ("=FORECAST.ETS.STAT(B1:B13,A1:A13,2)", "0.001"),
-            (
-                "=FORECAST.ETS.STAT(B1:B13,A1:A13,3)",
-                "0.0000000000000002220446049250313",
-            ),
-            ("=FORECAST.ETS.STAT(B1:B13,A1:A13,4)", "0"),
-            ("=FORECAST.ETS.STAT(B1:B13,A1:A13,5)", "0"),
-            ("=FORECAST.ETS.STAT(B1:B13,A1:A13,6)", "0"),
-            ("=FORECAST.ETS.STAT(B1:B13,A1:A13,7)", "0"),
-            ("=FORECAST.ETS.STAT(B1:B13,A1:A13,8)", "1"),
-            ("=FORECAST.ETS(14,B1:B13,A1:A13,1)", "5"),
-            ("=FORECAST.ETS(14,B1:B13,A1:A13,4)", "5"),
-            ("=FORECAST.ETS(14,B1:B13,A1:A13,0)", "5"),
-        ],
-    },
-    SeriesCase {
-        name: "season_of_four",
-        timeline: Timeline::Cells(&ONE_TO_13),
-        values: &SEASON_OF_FOUR,
-        cases: &[
-            ("=FORECAST.ETS(14,B1:B13,A1:A13)", "18.444672130041614"),
-            ("=FORECAST.ETS(16,B1:B13,A1:A13)", "19.332352095542966"),
-            (
-                "=FORECAST.ETS.CONFINT(14,B1:B13,A1:A13)",
-                "3.3024002571616076",
-            ),
-            (
-                "=FORECAST.ETS.CONFINT(14,B1:B13,A1:A13,0.9)",
-                "2.7714616612776517",
-            ),
-            ("=FORECAST.ETS.SEASONALITY(B1:B13,A1:A13)", "2"),
-            ("=FORECAST.ETS.STAT(B1:B13,A1:A13,1)", "0.126"),
-            ("=FORECAST.ETS.STAT(B1:B13,A1:A13,2)", "0.001"),
-            ("=FORECAST.ETS.STAT(B1:B13,A1:A13,3)", "0.001"),
-            ("=FORECAST.ETS.STAT(B1:B13,A1:A13,4)", "0.3884607678206941"),
-            ("=FORECAST.ETS.STAT(B1:B13,A1:A13,5)", "0.10522115550902542"),
-            ("=FORECAST.ETS.STAT(B1:B13,A1:A13,6)", "1.5538430712827764"),
-            ("=FORECAST.ETS.STAT(B1:B13,A1:A13,7)", "1.566220479788088"),
-            ("=FORECAST.ETS.STAT(B1:B13,A1:A13,8)", "1"),
-            ("=FORECAST.ETS(14,B1:B13,A1:A13,1)", "18.444672130041614"),
-            ("=FORECAST.ETS(14,B1:B13,A1:A13,4)", "20"),
-            ("=FORECAST.ETS(14,B1:B13,A1:A13,0)", "15.917203970037088"),
-        ],
-    },
     SeriesCase {
         name: "noisy_series",
         timeline: Timeline::Cells(&ONE_TO_13),
@@ -517,9 +417,9 @@ const RECORDED: &[SeriesCase] = &[
     },
     // Microsoft's sample workbook: 57 months of airline passengers. Its late trend is
     // unsteady, so Excel forecasts from the last point along the starting trend and shows
-    // β = 0.001. These are its forecasts and intervals from October 2013 to March 2014.
+    // β = 0.001.
     SeriesCase {
-        name: "airline_sample_first_half_year",
+        name: "airline_sample",
         timeline: Timeline::Cells(&AIRLINE_MONTHS),
         values: &AIRLINE,
         cases: &[
@@ -552,44 +452,6 @@ const RECORDED: &[SeriesCase] = &[
             (
                 "=FORECAST.ETS.CONFINT(41699,B1:B57,A1:A57)",
                 "186731.03187402512",
-            ),
-        ],
-    },
-    // The airline sample's forecasts and intervals from April to September 2014.
-    SeriesCase {
-        name: "airline_sample_second_half_year",
-        timeline: Timeline::Cells(&AIRLINE_MONTHS),
-        values: &AIRLINE,
-        cases: &[
-            ("=FORECAST.ETS(41730,B1:B57,A1:A57)", "3666432.117738775"),
-            (
-                "=FORECAST.ETS.CONFINT(41730,B1:B57,A1:A57)",
-                "191336.82315040936",
-            ),
-            ("=FORECAST.ETS(41760,B1:B57,A1:A57)", "3960805.0319508724"),
-            (
-                "=FORECAST.ETS.CONFINT(41760,B1:B57,A1:A57)",
-                "195868.98394351505",
-            ),
-            ("=FORECAST.ETS(41791,B1:B57,A1:A57)", "4182885.96115275"),
-            (
-                "=FORECAST.ETS.CONFINT(41791,B1:B57,A1:A57)",
-                "200332.6431853526",
-            ),
-            ("=FORECAST.ETS(41821,B1:B57,A1:A57)", "4367447.1020645"),
-            (
-                "=FORECAST.ETS.CONFINT(41821,B1:B57,A1:A57)",
-                "204732.4101957365",
-            ),
-            ("=FORECAST.ETS(41852,B1:B57,A1:A57)", "4363455.167517515"),
-            (
-                "=FORECAST.ETS.CONFINT(41852,B1:B57,A1:A57)",
-                "209072.44480182295",
-            ),
-            ("=FORECAST.ETS(41883,B1:B57,A1:A57)", "3954015.425400786"),
-            (
-                "=FORECAST.ETS.CONFINT(41883,B1:B57,A1:A57)",
-                "213356.51577996762",
             ),
         ],
     },

@@ -1,8 +1,3 @@
-//! Table expressions and `CALCULATE`: `FILTER`, `ALL`, `ALLEXCEPT`,
-//! `VALUES` and `DISTINCT`, how a `CALCULATE` argument changes the filter
-//! context, and context transition, after Microsoft's DAX reference for
-//! each function.
-
 use std::rc::Rc;
 
 use rustc_hash::FxHashMap;
@@ -16,7 +11,7 @@ use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::types::{FormulaError, Value};
 
 impl<C: CellFilter> Evaluator<'_, '_, C> {
-    /// [`Evaluator::table`] without its limit.
+    /// This is [`Evaluator::table`] without its limit.
     pub(super) fn table_inner(
         &mut self,
         id: ExprId,
@@ -85,10 +80,9 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
         }
     }
 
-    /// The visible rows of the table `ids` names, or the distinct tuples of
-    /// the columns it names; with the table's blank row when it is visible
-    /// and `blank` lists it, as `VALUES` and `ALL` do. Another table
-    /// expression gives its own rows.
+    /// Lists the visible rows of the table `ids` names, or the distinct tuples of the columns it
+    /// names, with the table's blank row when it is visible and `blank` lists it, as `VALUES` and
+    /// `ALL` do. Another table expression gives its own rows.
     fn listed(
         &mut self,
         ids: &[ExprId],
@@ -131,8 +125,7 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
         blank_row_visible(self.model, self.cell, table, context)
     }
 
-    /// `FILTER(table, condition)`: the rows of `table` where `condition`,
-    /// evaluated in each row's context, is true.
+    /// Keeps the rows of `table` where `condition`, evaluated in each row's context, is true.
     fn filter_table(
         &mut self,
         table: ExprId,
@@ -181,9 +174,8 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
         }))
     }
 
-    /// The distinct tuples of the columns `ids` name, all of one table,
-    /// over that table's visible rows, with the blank row's tuple when
-    /// `blank` lists a visible blank row.
+    /// Lists the distinct tuples of the columns `ids` name, all of one table, over that table's
+    /// visible rows, with the blank row's tuple when `blank` lists a visible blank row.
     fn distinct_columns(
         &mut self,
         ids: &[ExprId],
@@ -232,9 +224,8 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
         }))
     }
 
-    /// Applies `ALL(…)` or `ALLEXCEPT(table, column, …)` to `context`.
-    /// `ALL(table)` removes the filters on every column of the table and of
-    /// the tables it reaches, its expanded table.
+    /// `ALL(table)` removes the filters on every column of the table and of the tables it reaches,
+    /// its expanded table.
     pub(crate) fn remove_filters(
         &self,
         function: TableFunction,
@@ -277,9 +268,8 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
         }
     }
 
-    /// The columns `ids` name after the first argument, for `ALLEXCEPT`, or
-    /// all of them when the first is a column; `None` when one is not a
-    /// column.
+    /// Returns the columns after the first argument, for `ALLEXCEPT`, or all of them when the first
+    /// is a column; `None` when one is not a column.
     fn columns_of(&self, ids: &[ExprId]) -> Option<Vec<ColumnId>> {
         let skip = usize::from(matches!(
             ids.first().map(|id| self.program.expression(*id)),
@@ -297,12 +287,10 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
             .collect()
     }
 
-    /// `CALCULATE(expression, filter, …)`: `expression` in the context
-    /// that the filters make from `context`. The filters are evaluated in
-    /// `context`; then every row context becomes a filter (context
-    /// transition), `USERELATIONSHIP` turns its relationships on, `ALL` and
-    /// `ALLEXCEPT` remove filters, and each other filter replaces the
-    /// filters on its columns.
+    /// Evaluates `expression` in the context that the filters make from `context`. The filters are
+    /// evaluated in `context`; then every row context becomes a filter (context transition),
+    /// `USERELATIONSHIP` turns its relationships on, `ALL` and `ALLEXCEPT` remove filters, and each
+    /// other filter replaces the filters on its columns.
     pub(crate) fn calculate(
         &mut self,
         expression: ExprId,
@@ -340,9 +328,8 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
             FilterArgument::Remove(..) | FilterArgument::Activate(_) => None,
         });
         for filter in filters {
-            // As in Excel's model, a filter on a date table's date column
-            // replaces every filter on that table: a month filter does not
-            // cut a year to date down to that month.
+            // As in Excel's model, a filter on a date table's date column replaces every filter on
+            // that table: a month filter does not cut a year to date down to that month.
             if filter.on_date_column(self.model) {
                 let table = filter.table();
                 inner.remove(self.model, self.cell, |column| column.table == table);
@@ -357,7 +344,6 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
         value
     }
 
-    /// One `CALCULATE` filter argument, evaluated in `context`.
     fn filter_argument(
         &mut self,
         id: ExprId,
@@ -386,9 +372,7 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
         self.boolean_filter(id, context)
     }
 
-    /// The relationship `USERELATIONSHIP(first, second)` names: one that
-    /// joins the two columns, in either order. Naming no relationship is
-    /// an error.
+    /// The relationship joins the two columns in either order. Naming none is an error.
     fn used_relationship(&self, ids: &[ExprId]) -> Result<FilterArgument, FormulaError> {
         let columns = self.columns_of(ids).ok_or(FormulaError::Value)?;
         let [first, second] = columns[..] else {
@@ -400,8 +384,8 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
             .ok_or(FormulaError::Value)
     }
 
-    /// `Table[Column] op value`, with the value evaluated once in
-    /// `context`; a comparison of columns is a general boolean filter.
+    /// The value is evaluated once in `context`; a comparison of columns is a general boolean
+    /// filter.
     fn comparison_filter(
         &mut self,
         id: ExprId,
@@ -432,9 +416,8 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
         }))
     }
 
-    /// A boolean filter over one column: the values of that column for
-    /// which it is true, as `FILTER(ALL(column), condition)`. Excel's data
-    /// model refuses a boolean filter over more than one column.
+    /// Keeps the values of the one column it reads for which it is true, as `FILTER(ALL(column),
+    /// condition)`. Excel's data model refuses a boolean filter over more than one column.
     fn boolean_filter(
         &mut self,
         id: ExprId,
@@ -471,14 +454,13 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
         }))
     }
 
-    /// Whether `id` reads a column, outside a nested table function.
     fn reads_column(&self, id: ExprId) -> bool {
         let mut columns = Vec::new();
         self.collect_columns(id, &mut columns);
         !columns.is_empty()
     }
 
-    /// The distinct columns `id` reads in its own row context.
+    /// Only its own row context counts.
     fn collect_columns(&self, id: ExprId, columns: &mut Vec<ColumnId>) {
         // Follows a chain of operators or variables in a loop: only the
         // binder's limit bounds the rest.
@@ -523,8 +505,8 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
         }
     }
 
-    /// Context transition: each row context becomes a filter on its row's
-    /// values in every column.
+    /// In a context transition each row context becomes a filter on its row's values in every
+    /// column.
     pub(crate) fn transition(&mut self, context: &mut Context) -> Result<(), FormulaError> {
         let frames = std::mem::take(&mut self.frames);
         let mut result = Ok(());
@@ -553,8 +535,8 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
         result
     }
 
-    /// The rows of `table` equal to `row` in every column, `row` included;
-    /// the blank row alone for the blank row.
+    /// Returns the rows of `table` equal to `row` in every column, `row` included, and the blank
+    /// row alone for the blank row.
     fn duplicates_of(&mut self, table: TableIndex, row: u32) -> Result<RowSet, FormulaError> {
         if row == BLANK_ROW {
             return Ok(RowSet::listed(Rc::from([])).with_blank_row(true));
@@ -603,31 +585,27 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
     }
 }
 
-/// One row's values as a key, `None` for an error value.
 #[derive(Debug, PartialEq, Eq, Hash)]
 struct RowKey {
     values: Vec<Option<ValueKey>>,
 }
 
-/// One evaluated `CALCULATE` filter argument.
 enum FilterArgument {
-    /// `ALL` or `ALLEXCEPT` with its arguments, applied after context transition.
+    /// This applies after context transition.
     Remove(TableFunction, Arguments),
-    /// `USERELATIONSHIP`'s relationship, turned on before `ALL` applies.
+    /// The relationship is turned on before `ALL` applies.
     Activate(usize),
     Add(Filter),
 }
 
-/// Whether `VALUES`, `ALL` or `DISTINCT` lists a table's blank row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum BlankRow {
     Listed,
     Left,
 }
 
-/// Whether a function evaluates an argument in new row contexts, or reads
-/// a column argument as a column, so the columns inside it are not read
-/// in the caller's row context.
+/// Whether a function evaluates an argument in new row contexts, or reads a column argument as a
+/// column, so the columns inside it are not read in the caller's row context.
 const fn is_iterating(function: Function) -> bool {
     matches!(
         function,
@@ -651,8 +629,7 @@ const fn is_iterating(function: Function) -> bool {
     )
 }
 
-/// A table used as a `CALCULATE` filter: model rows filter their table, and
-/// tuples with lineage filter their columns.
+/// Model rows filter their table, and tuples with lineage filter their columns.
 fn table_filter(source: &TableValue) -> Result<Filter, FormulaError> {
     match source {
         TableValue::Rows { table, rows } => Ok(Filter::Rows {
@@ -684,8 +661,7 @@ fn table_filter(source: &TableValue) -> Result<Filter, FormulaError> {
     }
 }
 
-/// The filters context transition makes from tuple `index` of `table`:
-/// one per table among its columns' lineage, on that tuple's values.
+/// Returns one filter per table among its columns' lineage, on that tuple's values.
 fn tuple_filters(table: &TableValue, index: usize) -> Vec<Filter> {
     let TableValue::Tuples { columns, values } = table else {
         return Vec::new();

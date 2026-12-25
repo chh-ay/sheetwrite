@@ -68,19 +68,14 @@ impl CellStore {
 
 /// The first error of an array, row by row.
 fn first_error(cells: &Cells<'_>) -> Option<FormulaError> {
-    let error_of = |value: &Value| match value {
-        Value::Error(error) => Some(*error),
-        Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => None,
+    let mut stop_at_error = |value: Value| match value {
+        Value::Error(error) => Err(error),
+        Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => Ok(()),
     };
 
     cells
         .has_errors()
-        .then(|| {
-            cells
-                .written_out()
-                .into_iter()
-                .find_map(|value| error_of(&value))
-        })
+        .then(|| cells.try_each(&mut stop_at_error).err())
         .flatten()
 }
 
@@ -115,10 +110,10 @@ fn products_total(arrays: &[EvalMatrix]) -> Option<f64> {
             .iter()
             .map(|array| array.cells().run_from(row))
             .collect();
-        let count = runs.as_slice().iter().map(|run| run.count).min()?;
+        let count = runs.iter().map(|run| run.count).min()?;
         // `1E200*1E200*0` is #NUM!, so an empty row settles it only before two
         // numbers were multiplied.
-        let mut deciding = runs.as_slice().iter().take(2);
+        let mut deciding = runs.iter().take(2);
         if !deciding.any(|run| matches!(run.rows, Rows::Empty)) {
             total = add_products(
                 total,

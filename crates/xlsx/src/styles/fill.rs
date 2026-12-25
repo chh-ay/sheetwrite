@@ -15,7 +15,6 @@ use crate::xml::tag::StartTag;
 /// Excel stores at most 256; the rest would only take memory.
 const STOPS_READ_MAX: usize = 257;
 
-/// What `patternType` says.
 #[derive(Clone, Copy)]
 enum PatternType {
     LeftOut,
@@ -24,7 +23,6 @@ enum PatternType {
     Lines(Pattern),
 }
 
-/// Reads the open `<fill>` up to its end tag. `None` leaves the fill unset.
 pub(super) fn read_fill(
     xml: &mut XmlReader<impl Input>,
     used_by: Use,

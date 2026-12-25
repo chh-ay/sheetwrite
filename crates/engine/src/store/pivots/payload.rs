@@ -1,6 +1,4 @@
-//! The reader of a `setPivots` payload: each pivot definition in wire
-//! order, and one field reader per part of it, each reading its slots and
-//! answering `None` for a malformed payload.
+//! Each reader answers `None` for a malformed payload.
 
 use super::*;
 use crate::pivot::Form;
@@ -16,7 +14,7 @@ impl Payload<'_> {
         as_index(self.number()?)
     }
 
-    /// Skips `count` unused slots, which must still be finite numbers.
+    /// Unused slots must still be finite numbers.
     fn skip(&mut self, count: usize) -> Option<()> {
         for _ in 0..count {
             self.number()?;
@@ -24,17 +22,14 @@ impl Payload<'_> {
         Some(())
     }
 
-    /// A count of items that each take `numbers_per_item` numbers; a count
-    /// the rest of the payload cannot hold is malformed.
+    /// A count the rest of the payload cannot hold is malformed.
     fn count(&mut self, numbers_per_item: usize) -> Option<usize> {
         let count = self.index()? as usize;
         (count.saturating_mul(numbers_per_item) <= self.numbers.len() - self.at).then_some(count)
     }
 
-    /// [`Self::count`] of a section after the value filters, 0 at the end of
-    /// the payload: the last pivot may stop after its value filters, as a
-    /// payload written before groups, calculated fields, Show Values As and
-    /// value sorts does (the benchmark fixtures encode one pivot by hand).
+    /// Returns 0 at the end of the payload: the last pivot may stop after its value filters, as the
+    /// benchmark fixtures do.
     fn trailing_count(&mut self, numbers_per_item: usize) -> Option<usize> {
         if self.at == self.numbers.len() {
             return Some(0);
@@ -52,8 +47,7 @@ impl Payload<'_> {
         (0..count).map(|_| Some(self.index()? as usize)).collect()
     }
 
-    /// The next pivot definition in wire order; `None` for a malformed
-    /// payload or one that names a grouped or calculated field it lacks.
+    /// Returns `None` also for a pivot that names a grouped or calculated field it lacks.
     pub(super) fn definition(&mut self) -> Option<SheetPivot> {
         let id = self.text()?;
         let source = self.source()?;
@@ -110,8 +104,7 @@ impl Payload<'_> {
     }
 }
 
-/// The level of base field `field` on the row or column axis, 1 for the
-/// outer field; `None` when it is on neither.
+/// Returns 1 for the outer field, and `None` when it is on neither axis.
 fn base_level(field: usize, rows: &[usize], columns: &[usize]) -> Option<BaseLevel> {
     let level_in = |fields: &[usize]| {
         fields
@@ -132,7 +125,6 @@ fn base_level(field: usize, rows: &[usize], columns: &[usize]) -> Option<BaseLev
         })
 }
 
-/// Whether every grouped and calculated field a definition names exists.
 fn derived_fields_exist(definition: &PivotDefinition) -> bool {
     let grouped_ok = |field: usize| {
         field < GROUP_FIELD_BASE || field - GROUP_FIELD_BASE < definition.groups.len()
@@ -160,8 +152,8 @@ fn derived_fields_exist(definition: &PivotDefinition) -> bool {
 }
 
 impl Payload<'_> {
-    /// The descending flag of each row and column level. A sort on a field
-    /// outside its axis is ignored; levels without one sort ascending.
+    /// Reads the descending flags. A sort on a field outside its axis is ignored; levels without
+    /// one sort ascending.
     fn sort(&mut self, rows: &[usize], columns: &[usize]) -> Option<SortDirections> {
         let mut directions = SortDirections {
             rows: vec![false; rows.len()],
@@ -182,14 +174,12 @@ impl Payload<'_> {
     }
 }
 
-/// Whether each row and column level of a pivot sorts descending.
 struct SortDirections {
     rows: Vec<bool>,
     columns: Vec<bool>,
 }
 
 impl Payload<'_> {
-    /// A text slot, or `None` inside the `Some` for [`NO_NAME`].
     #[expect(
         clippy::option_option,
         reason = "the outer `None` is a malformed payload, the inner one an absent text, as `Payload` reads every slot"
@@ -202,15 +192,12 @@ impl Payload<'_> {
         Some(Some(self.strings.get(as_index(slot)? as usize)?.clone()))
     }
 
-    /// The report layout and captions: `[flags, valuesPosition, valuesForm,
-    /// emptyText, errorText, rowCaption, columnCaption,
-    /// ...rowLevels, ...columnLevels, nFieldNames, ...(field, name),
-    /// nItemNames, ...(field, kind, payload, name), nCollapsed, ...(field,
-    /// all, nItems, ...(kind, payload)), nOrders, ...(field, nItems,
-    /// ...(kind, payload))]`, one level per row and column
-    /// field (see [`LevelOptions::from_bits`]).
-    /// A payload that ends before them, as core sends a last pivot with
-    /// Excel's defaults, takes compact form with subtotals at the top.
+    /// Reads `[flags, valuesPosition, valuesForm, emptyText, errorText, rowCaption, columnCaption,
+    /// ...rowLevels, ...columnLevels, nFieldNames, ...(field, name), nItemNames, ...(field, kind,
+    /// payload, name), nCollapsed, ...(field, all, nItems, ...(kind, payload)), nOrders, ...(field,
+    /// nItems, ...(kind, payload))]`, one level per row and column field (see
+    /// [`LevelOptions::from_bits`]). A payload that ends before them, as core sends a last pivot
+    /// with Excel's defaults, takes compact form with subtotals at the top.
     pub(super) fn output_options(&mut self, rows: usize, columns: usize) -> Option<OutputOptions> {
         if self.at == self.numbers.len() {
             return Some(OutputOptions::uniform(rows, columns, Form::Compact, true));
@@ -255,8 +242,7 @@ impl Payload<'_> {
         })
     }
 
-    /// The output options' custom item names: `nItemNames, ...(field, kind,
-    /// payload, name)`.
+    /// Reads `nItemNames, ...(field, kind, payload, name)`.
     pub(super) fn item_names(&mut self) -> Option<Vec<ItemName>> {
         let mut names = Vec::new();
         for _ in 0..self.count(ITEM_NAME_NUMBERS)? {
@@ -268,8 +254,7 @@ impl Payload<'_> {
         Some(names)
     }
 
-    /// The output options' collapsed items: `nCollapsed, ...(field, all,
-    /// nItems, ...(kind, payload))`.
+    /// Reads `nCollapsed, ...(field, all, nItems, ...(kind, payload))`.
     pub(super) fn collapsed(&mut self) -> Option<Vec<Collapsed>> {
         let mut collapsed = Vec::new();
         for _ in 0..self.count(COLLAPSED_NUMBERS)? {
@@ -283,8 +268,7 @@ impl Payload<'_> {
         Some(collapsed)
     }
 
-    /// The output options' manual item orders: `nOrders, ...(field,
-    /// nItems, ...(kind, payload))`.
+    /// Reads `nOrders, ...(field, nItems, ...(kind, payload))`.
     pub(super) fn item_orders(&mut self) -> Option<Vec<ItemOrder>> {
         let mut orders = Vec::new();
         for _ in 0..self.count(ITEM_ORDER_NUMBERS)? {
@@ -393,7 +377,7 @@ impl Payload<'_> {
         Some(filters)
     }
 
-    /// A count, then that many kept values (see [`Self::filter_value`]).
+    /// Reads a count, then the values (see [`Self::filter_value`]).
     pub(super) fn filter_values(&mut self) -> Option<Vec<Value>> {
         let count = self.count(FILTER_VALUE_NUMBERS)?;
         let mut values = Vec::with_capacity(count);
@@ -403,7 +387,7 @@ impl Payload<'_> {
         Some(values)
     }
 
-    /// One kept value: a kind, then its payload (unused for a blank).
+    /// Reads a kind, then its payload (unused for a blank).
     pub(super) fn filter_value(&mut self) -> Option<Value> {
         match self.index()? {
             FILTER_NULL => {
@@ -417,8 +401,7 @@ impl Payload<'_> {
         }
     }
 
-    /// Label filters: a field, an operator, and two operands as kept values
-    /// (see [`LabelFilter::new`]).
+    /// Reads a field, an operator, and two operands as kept values (see [`LabelFilter::new`]).
     pub(super) fn label_filters(&mut self) -> Option<Vec<LabelFilter>> {
         let count = self.count(LABEL_FILTER_NUMBERS)?;
         (0..count)
@@ -431,8 +414,7 @@ impl Payload<'_> {
             .collect()
     }
 
-    /// Date filters, after the sorts by value: a field and the serials of
-    /// its first and last day.
+    /// Reads what follows the sorts by value: a field and the serials of its first and last day.
     pub(super) fn date_filters(&mut self) -> Option<Vec<DateFilter>> {
         let count = self.trailing_count(DATE_FILTER_NUMBERS)?;
         (0..count)
@@ -444,8 +426,8 @@ impl Payload<'_> {
             .collect()
     }
 
-    /// Value filters: a field, a value field slot, an operator and two
-    /// numbers (see [`ValueRule::from_code`]).
+    /// Reads a field, a value field slot, an operator and two numbers (see
+    /// [`ValueRule::from_code`]).
     pub(super) fn value_filters(&mut self) -> Option<Vec<ValueFilter>> {
         let count = self.count(VALUE_FILTER_NUMBERS)?;
         (0..count)
@@ -459,8 +441,7 @@ impl Payload<'_> {
             .collect()
     }
 
-    /// Grouped fields: a base field, a kind, a name (or `NO_NAME`), then the
-    /// rule (see [`Self::group_rule`]).
+    /// Reads a base field, a kind, a name (or `NO_NAME`), then the rule (see [`Self::group_rule`]).
     pub(super) fn groups(&mut self) -> Option<Vec<FieldGroup>> {
         let count = self.trailing_count(GROUP_NUMBERS)?;
         let mut groups = Vec::with_capacity(count);
@@ -479,9 +460,8 @@ impl Payload<'_> {
         Some(groups)
     }
 
-    /// A grouping rule. Dates: a part, a number of days and the bounds;
-    /// numbers: the range width and the bounds; items: the item groups, each
-    /// a name and its kept values.
+    /// A rule for dates has a part, a number of days and the bounds; for numbers the range width
+    /// and the bounds; for items the item groups, each a name and its kept values.
     pub(super) fn group_rule(&mut self, kind: u32) -> Option<GroupRule> {
         Some(match kind {
             GROUP_DATES => {
@@ -520,7 +500,7 @@ impl Payload<'_> {
         })
     }
 
-    /// "Starting at" and "Ending at": each a flag (0 for auto) and a number.
+    /// Reads for each a flag (0 for auto) and a number.
     pub(super) fn bounds(&mut self) -> Option<GroupBounds> {
         let mut bound = || {
             let given = self.index()? != 0;
@@ -533,7 +513,7 @@ impl Payload<'_> {
         })
     }
 
-    /// Calculated fields: a name and a formula, both strings.
+    /// Reads for each a name and a formula, both strings.
     pub(super) fn calculated_fields(&mut self) -> Option<Vec<CalculatedField>> {
         let count = self.trailing_count(CALCULATED_NUMBERS)?;
         let mut fields = Vec::with_capacity(count);
@@ -546,11 +526,9 @@ impl Payload<'_> {
         Some(fields)
     }
 
-    /// Show Values As of each value field, in output order: a calculation
-    /// code, a base field (or `NO_NAME`), and a base item kind and value;
-    /// none at all when every value field shows its aggregates. A base
-    /// field on neither axis leaves the calculation without one, which shows
-    /// `#N/A` as in Excel.
+    /// Reads them in output order: a calculation code, a base field (or `NO_NAME`), and a base item
+    /// kind and value; none at all when every value field shows its aggregates. A base field on
+    /// neither axis leaves the calculation without one, which shows `#N/A` as in Excel.
     pub(super) fn show_values_as(
         &mut self,
         values: &mut [PivotValue],
@@ -586,9 +564,8 @@ impl Payload<'_> {
         Some(())
     }
 
-    /// Sorts by value: an axis, the sorted field, a value field slot, a
-    /// direction, and the other axis's items, outer first. A sort of a
-    /// field off its axis, or of a missing value field, is ignored.
+    /// Reads an axis, the sorted field, a value field slot, a direction, and the other axis's
+    /// items, outer first. A sort of a field off its axis, or of a missing value field, is ignored.
     pub(super) fn value_sorts(
         &mut self,
         rows: &[usize],

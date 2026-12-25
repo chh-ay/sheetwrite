@@ -3,12 +3,12 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test
 import type { AutoFilterHost } from "../src/autofilter-actions.js";
 import { DEFAULT_THEME } from "../src/grid.js";
 import {
-  createGridFromSnapshot,
   type Grid,
   initSheetwrite,
   type PivotDefinition,
   type WorkbookSnapshot,
 } from "../src/index.js";
+import { gridFromSnapshot } from "../src/persistence.js";
 import { openPivotDropdown } from "../src/pivot-dropdown.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import { snapshotLiteral } from "./fixtures.js";
@@ -111,7 +111,7 @@ function mount(): { grid: Grid; host: AutoFilterHost } {
     ],
   };
   const element = document.body.appendChild(document.createElement("div"));
-  const grid = createGridFromSnapshot(element, snapshot);
+  const grid = gridFromSnapshot(element, snapshot);
   grids.push(grid);
   const host: AutoFilterHost = {
     grid,

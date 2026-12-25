@@ -1,14 +1,7 @@
-//! What one cell of a pivot's output is, for core's in-grid commands (the
-//! pivot menu, a double-click, Generate `GETPIVOTDATA`, typing over a
-//! label and the +/- buttons): its part of the report, the value field it
-//! shows or names, the row and column groups behind it, and the field whose
-//! label or caption it is. Show Details lists the source rows behind a value
-//! from the same groups.
-//!
-//! It reads the layout's lines ([`super::layout`]) rather than the output
-//! cells, so every report layout (compact, outline or tabular form per
-//! field, subtotals at the top or the bottom, blank lines, Σ Values on
-//! either axis, hidden field headers, report filter rows) answers alike.
+//! What one cell of a pivot's output is, for the pivot menu, a double-click, Generate
+//! `GETPIVOTDATA`, typing over a label and the +/- buttons. Show Details lists the source rows
+//! behind a value from the same groups. This reads the layout's lines ([`super::layout`]) rather
+//! than the output cells, so every report layout answers alike.
 
 use std::ops::Range;
 
@@ -17,11 +10,10 @@ use super::{PivotCache, NO_GROUP};
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::types::Value;
 
-/// Receives one +/- button: its level, its field's depth and whether the item is collapsed.
+/// It receives the level, its field's depth and whether the item is collapsed.
 type PushButton<'a> = dyn FnMut(u16, u32, bool) + 'a;
 
-/// One expand button as [`PivotCache::expand_buttons`] lists it: the
-/// cell's row and column, whether the item is collapsed, and its depth.
+/// The four numbers are the cell's row and column, whether the item is collapsed, and its depth.
 fn button((row, column): (usize, usize), collapsed: bool, depth: u32) -> [u32; 4] {
     [
         u32_from_usize(row),
@@ -31,45 +23,40 @@ fn button((row, column): (usize, usize), collapsed: bool, depth: u32) -> [u32; 4
     ]
 }
 
-/// The part of a pivot's report a cell shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CellArea {
-    /// Outside the output, or the empty report's box.
+    /// This includes the box of an empty report.
     Outside = 0,
-    /// A report filter row: its field's caption or its selection.
+    /// This is a report filter's caption or its selection.
     Page = 1,
-    /// "Row Labels", or a row field's caption in outline or tabular form.
+    /// This is "Row Labels", or a row field's caption in outline or tabular form.
     RowHeader = 2,
-    /// "Column Labels", or a column field's caption.
+    /// This is "Column Labels", or a column field's caption.
     ColumnHeader = 3,
-    /// A value field's caption.
     ValueHeader = 4,
-    /// A row item's label, a subtotal's label or "Grand Total".
+    /// This is an item's label, a subtotal's label or "Grand Total".
     RowLabel = 5,
-    /// A column item's label, a subtotal's label or "Grand Total".
+    /// This is an item's label, a subtotal's label or "Grand Total".
     ColumnLabel = 6,
-    /// An aggregate, a subtotal or a grand total.
+    /// Subtotals and grand totals are values too.
     Value = 7,
     Blank = 8,
 }
 
-/// What one output cell is. Groups are the axis groups of its line, whose
-/// ancestors are its items; a group at the root is a grand total.
+/// The groups are the axis groups of the cell's line; a group at the root is a grand total.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct CellPath {
     pub(crate) area: CellArea,
-    /// The value field the cell shows or names, an index into the outputs.
+    /// This is an index into the outputs.
     pub(crate) slot: Option<usize>,
-    /// The row group of the cell's line; `None` off the body.
+    /// It is `None` off the body.
     pub(crate) row_group: Option<u32>,
-    /// The column group of the cell's line; `None` over the label columns.
+    /// It is `None` over the label columns.
     pub(crate) col_group: Option<u32>,
-    /// The axis (`true` for rows) and depth (from 1) of the field whose
-    /// label or caption the cell shows: a label names its own item or an
-    /// ancestor's, an outline or tabular caption its field. `None` for a
-    /// compact "Row Labels" or "Column Labels" and for a grand total.
+    /// The axis (`true` for rows) and depth (from 1) of the field whose label or caption the cell
+    /// shows. It is `None` for a compact "Row Labels" or "Column Labels" and for a grand total.
     pub(crate) field: Option<(bool, u32)>,
-    /// A report filter row's field, a source field index.
+    /// This is a source field index.
     pub(crate) page_field: Option<usize>,
 }
 
@@ -86,17 +73,14 @@ impl CellPath {
     }
 }
 
-/// One data row or value column of the output, as [`PivotCache::axis_lines`] lists it.
 pub(crate) struct AxisLine<'a> {
     pub(crate) kind: LineKind,
-    /// Its value field when Σ Values is on the axis.
+    /// It is there when Σ Values is on the axis.
     pub(crate) slot: Option<usize>,
-    /// Its items, as [`PivotCache::group_items`] gives them.
     pub(crate) items: Vec<(usize, &'a Value)>,
 }
 
 impl PivotCache {
-    /// What output cell (`row`, `column`) of `layout` is; see [`CellPath`].
     pub(crate) fn cell_path(&self, layout: &PivotLayout, row: usize, column: usize) -> CellPath {
         if row >= layout.rows || column >= layout.columns {
             return CellPath::area(CellArea::Outside);
@@ -134,7 +118,6 @@ impl PivotCache {
         path
     }
 
-    /// A report filter row: its caption and selection name its field.
     fn page_path(&self, layout: &PivotLayout, row: usize, column: usize) -> CellPath {
         let field = layout
             .pages
@@ -150,9 +133,7 @@ impl PivotCache {
         }
     }
 
-    /// A header cell: the corner's value caption, the row captions in the
-    /// last header row, the column captions in the first, and the column
-    /// labels and value captions between (`header_cell` in `cell_value.rs`).
+    /// `header_cell` in `cell_value.rs` shows the same cells.
     fn header_path(&self, layout: &PivotLayout, row: usize, column: usize) -> CellPath {
         let has_columns = !self.definition.columns.is_empty();
         let headers = self.definition.options.field_headers;
@@ -205,8 +186,7 @@ impl PivotCache {
         self.column_label_path(layout, line, level)
     }
 
-    /// The field of the caption over label column `column`: none for a compact
-    /// "Row Labels", the column's first field otherwise.
+    /// A compact "Row Labels" names no field.
     fn row_caption_field(&self, layout: &PivotLayout, column: usize) -> Option<(bool, u32)> {
         let first = layout
             .level_columns
@@ -227,8 +207,7 @@ impl PivotCache {
         }
     }
 
-    /// The caption row above the value columns: "Column Labels" in compact
-    /// form over the first value column, else each column level's caption.
+    /// `column_header_caption` in `cell_value.rs` shows the same cells.
     fn column_caption_path(&self, layout: &PivotLayout, offset: usize) -> CellPath {
         let options = &self.definition.options;
         if !options.field_headers {
@@ -259,8 +238,7 @@ impl PivotCache {
         }
     }
 
-    /// The label of column `line` in the header row of column level
-    /// `shown` (`column_label` in layout.rs).
+    /// `column_label` in `cell_value.rs` shows the same cells.
     fn column_label_path(&self, layout: &PivotLayout, line: Line, shown: Option<u16>) -> CellPath {
         let mut path = CellPath::area(CellArea::Blank);
         path.col_group = Some(line.group);
@@ -318,9 +296,7 @@ impl PivotCache {
         }
     }
 
-    /// Label column `column` of row `line` (`row_label` in layout.rs): its
-    /// item's label in its level's column, an ancestor's to its left where
-    /// the line shows it.
+    /// `row_label` in `cell_value.rs` shows the same cells.
     fn row_label_path(&self, layout: &PivotLayout, line: Line, column: usize) -> CellPath {
         let mut path = CellPath::area(CellArea::Blank);
         path.row_group = Some(line.group);
@@ -372,8 +348,7 @@ impl PivotCache {
         path
     }
 
-    /// The data rows (`on_rows`) or value columns of `layout`, in output
-    /// order. None for an empty report.
+    /// An empty report has no lines.
     pub(crate) fn axis_lines<'a>(
         &'a self,
         layout: &'a PivotLayout,
@@ -394,9 +369,6 @@ impl PivotCache {
         })
     }
 
-    /// The items of `group` on the row axis (`on_rows`) or the column axis:
-    /// each ancestor's field, as the definition names it, and key, outermost
-    /// first. Empty for a grand total.
     pub(crate) fn group_items(&self, on_rows: bool, group: u32) -> Vec<(usize, &Value)> {
         let axis = self.axis(on_rows);
         let fields = if on_rows {
@@ -416,10 +388,8 @@ impl PivotCache {
             .collect()
     }
 
-    /// The source rows behind the values of `groups`, a row group and a
-    /// column group, ascending: the rows the pivot counts (its filters keep
-    /// them) whose leaf groups descend from both. A collapsed item's rows
-    /// stay under it, as its totals count them.
+    /// The rows are ascending and only those the filters keep. A collapsed item's rows stay under
+    /// it, as its totals count them.
     pub(crate) fn detail_rows(&self, groups: (u32, u32)) -> Vec<u32> {
         let depth = |on_rows: bool, group: u32| {
             self.axis(on_rows)
@@ -445,12 +415,9 @@ impl PivotCache {
         rows
     }
 
-    /// Excel's +/- buttons in output rows `rows`: `[row, col, collapsed,
-    /// depth]`, the depth (from 1) of the item's field on its axis,
-    /// for each output cell that shows the label of an item of a field that
-    /// is not the innermost of its axis, with `collapsed` 1 when its inner
-    /// items are hidden. Totals and blank lines have none. It walks only the
-    /// lines of `rows`, so a window of a long pivot costs its own rows.
+    /// Each button is `[row, col, collapsed, depth]`, for an item of a field that is not the
+    /// innermost of its axis. This walks only the lines of `rows`, so a window of a long pivot
+    /// costs its own rows.
     pub(crate) fn expand_buttons(&self, layout: &PivotLayout, rows: Range<usize>) -> Vec<u32> {
         let mut buttons = Vec::new();
         if layout.placeholder {
@@ -496,9 +463,7 @@ impl PivotCache {
         buttons
     }
 
-    /// Calls `push(level, depth, collapsed)` for each level whose item label `line`
-    /// shows and whose field has inner fields: its own level, and in tabular
-    /// form the outer levels whose items start on it.
+    /// In tabular form a line also shows the outer levels whose items start on it.
     fn push_line_buttons(
         &self,
         layout: &PivotLayout,

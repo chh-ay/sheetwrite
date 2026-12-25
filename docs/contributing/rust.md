@@ -60,8 +60,7 @@ bun scripts/check-engine-exports.ts  # after build:packages: callers of generate
 - **Spelling and dependencies.** The same check runs `typos` over the crate
   sources (`.typos.toml` lists the Excel function names it would flag) and
   `cargo deny` for the licenses, bans and sources of every dependency
-  (`deny.toml`). `bun scripts/install-tools.ts rust-checks` installs both at
-  the versions CI uses.
+  (`deny.toml`).
 - **No unused or brand-new dependencies.** The `[workspace.lints.cargo]` table denies
   `unused_dependencies`. `.cargo/config.toml` sets a minimum publish age of
   seven days, so `cargo update` resolves only to releases that old; versions
@@ -127,7 +126,6 @@ rewrites the source paths in the engine's panic locations. CI uses it through
 its GitHub Action. To set it up on a Mac or Linux machine:
 
 ```sh
-cargo install mbx --locked     # or a checksum-verified release archive: mr-boxington.jdx.dev/installation
 mbx setup                      # installs the Cargo shim; prints the directory to put first on PATH
 mbx settings set gc.max_total_size 30GiB   # one disk budget for everything mbx keeps
 mbx settings set scheduler.reserve_cpus 2  # keep cores free for the editor and browser
@@ -142,9 +140,7 @@ shell, including non-interactive ones (`.zshenv` for zsh; on macOS it is
 too. `command -v cargo` shows which one runs; `MBX_DISABLE=1` turns mbx off for
 one command. Check reuse by building the engine in a second checkout: the
 build summary (`mbx[cache]: N hits, …`) should report hits for every
-dependency and for the history and query crates. The exports crate itself
-(`crates/wasm`) always compiles, in every checkout: mbx never caches a
-workspace library with both `cdylib` and `rlib` crate types.
+dependency.
 
 **Never build the engine incrementally.** Outside CI, mbx by default compiles
 a workspace crate it has seen change with its own incremental state, and it
@@ -166,6 +162,17 @@ pointing every copy at one target directory; with such a tool, keep `target/`
 in place with `mbx settings set target.views false`. Ordinary git worktrees
 need nothing.
 
+**Line numbers in backtraces.** Test builds hold no debug information. A failed
+assertion still names its file and line, but a backtrace shows only function
+names. To see the lines, too, set it for one command:
+
+```sh
+RUST_BACKTRACE=1 CARGO_PROFILE_DEV_DEBUG=line-tables-only cargo test -p sheetwrite-engine NAME
+```
+
+Cargo keeps both builds, so going back compiles nothing again. A debugger needs
+`CARGO_PROFILE_DEV_DEBUG=full`.
+
 **`wasm-opt` outputs.** The package builds run `wasm-pack` through
 `scripts/wasm-pack.ts`, which puts `scripts/bin` first on `PATH`; `wasm-pack`
 runs the first `wasm-opt` it finds, so `wasm-opt` goes through
@@ -173,10 +180,8 @@ runs the first `wasm-opt` it finds, so `wasm-opt` goes through
 SHA-256 of the input `.wasm`, the `wasm-opt --version` of the binary that
 would run and its flags from `Cargo.toml`; an engine whose code did not change
 skips `wasm-opt` entirely, and the restored file is the one the same command
-wrote. A miss runs the first other `wasm-opt` on `PATH`, else binaryen
-`BINARYEN_VERSION` from `scripts/workspace-tooling.ts` (not the binaryen
-`wasm-pack` itself would download), installed with a checked digest on first use
-(`bun scripts/install-tools.ts wasm-opt` installs it ahead of time). With
+wrote. A miss runs the first other `wasm-opt` on `PATH`, which `mise.toml`
+pins. With
 `mbx` on `PATH`, the miss runs under `mbx reserve` on one core of the same
 pool as the compilers, with one `wasm-opt` thread (`BINARYEN_CORES=1`):
 `wasm-opt` gains little from threads, and a build no longer starts one thread
@@ -191,9 +196,7 @@ count.
 Windows builds keep `wasm-pack`'s own `wasm-opt`: the shim is a POSIX shell
 script.
 
-**In CI.** Each job that runs Cargo installs the pinned mbx
-(`bun scripts/install-tools.ts mbx`, version `MBX_VERSION` in
-`scripts/workspace-tooling.ts`) and runs its GitHub Action, which restores
+**In CI.** Each job that runs Cargo runs the GitHub Action of mbx, which restores
 that job's compiled crates from the GitHub Actions cache. The Canonical
 Artifacts job also restores the `wasm-opt` store. Pushes to `develop`, and the
 docs build of a release, save new entries; pull requests only restore them.

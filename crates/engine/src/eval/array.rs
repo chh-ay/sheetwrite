@@ -9,8 +9,9 @@ use std::ops::Range;
 use rustc_hash::FxHashMap;
 use std::rc::Rc;
 
+use super::argument::{Argument, Reference};
 use super::functions::module_of;
-use crate::calc::{Ast, Func, LAMBDA_CALL};
+use crate::calc::{Ast, Func, LAMBDA_CALL, SHEET_ROWS};
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::families::{is_resident, Module};
 use crate::sheet_handle::SheetHandle;
@@ -28,7 +29,7 @@ use super::matrix::{
     intersection_range, optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS,
 };
 use super::range_view::ValueRows;
-use super::reference::{is_runtime_reference, RewriteAt, RewriteScope};
+use super::reference::{is_runtime_reference, is_single_cell, RewriteAt, RewriteScope};
 use super::shape::Extent;
 use super::value::{bool_from_value, number_from_value};
 use super::{EvalAt, EvalPass};
@@ -320,19 +321,12 @@ impl CellStore {
             // An array argument shares its values with the call frame, so a
             // row step over it copies none.
             Ast::Parameter { depth, index, .. } => {
-                let frame = pass.results.call_frame();
-                if let Some(super::analysis::lambda::Slot::Array {
-                    rows,
-                    columns,
-                    values,
-                    ..
-                }) = frame.and_then(|call_frame| call_frame.slot(*depth, *index))
-                {
-                    return Some(T::shared(*rows, *columns, values));
+                use super::analysis::lambda::Slot;
+                match pass.results.call_frame()?.slot(*depth, *index)? {
+                    Slot::Array { matrix, .. } => return Some(T::shared(Rc::clone(matrix))),
+                    Slot::OneCell(value, _) => Ok(EvalMatrix::one_value(value.clone())),
+                    Slot::Value(..) | Slot::Closure { .. } | Slot::Missing => return None,
                 }
-                Ok(super::analysis::lambda::parameter_matrix(
-                    frame, *depth, *index,
-                )?)
             }
             Ast::UnknownFunc(call) if call.name == LAMBDA_CALL => {
                 let arguments = &call.args;
@@ -377,7 +371,7 @@ impl CellStore {
                 let (rows, columns) = (array.rows(), array.columns());
                 return Some(
                     EvalMatrix::validate_shape(rows, columns, 1, 0)
-                        .and_then(|_| T::shared(rows, columns, &array.values)),
+                        .and_then(|_| T::constant(rows, columns, &array.values)),
                 );
             }
             Ast::LetSlot {
@@ -971,6 +965,32 @@ impl CellStore {
         Ok(kept.with_columns(&kept_columns))
     }
 
+    /// The rows or columns that CHOOSEROWS or CHOOSECOLS are asked for. The error
+    /// of an entry in a list counts only once those before it are found
+    /// (Excel 16.0.20625).
+    fn chosen_positions(
+        &self,
+        arguments: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> FormulaResult<Vec<FormulaResult<i32>>> {
+        let mut positions = Vec::with_capacity(arguments.len());
+        for ast in arguments {
+            let one_value = match self.eval_argument(ast, at.deeper(), pass) {
+                Argument::Value(value) => value,
+                Argument::Reference(cell @ Reference::Range(range)) if is_single_cell(range) => {
+                    self.eval_one_cell(&cell, at.depth + 1, pass)
+                }
+                array @ (Argument::Reference(_) | Argument::Array(_)) => {
+                    add_listed_positions(&mut positions, &self.argument_matrix(array, at, pass)?)?;
+                    continue;
+                }
+            };
+            positions.push(Ok(chosen_position(&one_value)?));
+        }
+        Ok(positions)
+    }
+
     #[inline(never)]
     fn eval_choose_axis_family(
         &self,
@@ -984,65 +1004,72 @@ impl CellStore {
         if arguments.len() < 2 {
             return Err(FormulaError::Value);
         }
-        let selector_count = arguments.len() - 1;
-        let index_bytes = selector_count
-            .checked_mul(size_of::<i32>())
-            .ok_or(FormulaError::Num)?;
-        let selector_shape = if rows_axis {
-            (selector_count, 1)
-        } else {
-            (1, selector_count)
-        };
-        EvalMatrix::validate_shape(selector_shape.0, selector_shape.1, 0, index_bytes)?;
-        let mut indices = Vec::new();
-        indices.try_reserve_exact(selector_count)?;
-        for ast in &arguments[1..] {
-            // These drop the fraction: -2.5 is the second from the end.
-            let position = number_from_value(&self.scalar_array_arg(ast, sheet, pass, depth + 1))?;
-            let index = integer_arg(&Value::Number(position.trunc()))?;
-            if index == 0 {
-                return Err(FormulaError::Value);
-            }
-            indices.push(index);
-        }
-        let output_size = |source: Extent| {
-            if rows_axis {
-                (selector_count, source.columns)
-            } else {
-                (source.rows, selector_count)
-            }
-        };
+        let positions = self.chosen_positions(&arguments[1..], at, pass)?;
         let check_output = |source: Extent| {
-            let (rows, columns) = output_size(source);
-            EvalMatrix::validate_shape(rows, columns, 2, index_bytes)
+            let (rows, columns) = if rows_axis {
+                (positions.len(), source.columns)
+            } else {
+                (source.rows, positions.len())
+            };
+            EvalMatrix::validate_shape(rows, columns, 2, 0)
         };
         self.check_known_size(&arguments[0], sheet, check_output)?;
 
         let source = self.eval_rows_arg(&arguments[0], sheet, pass, depth + 1)?;
         let dimension = source.extent().items(!rows_axis);
         source.validate_copies(2)?;
-        for index in &mut indices {
-            let normalized = if *index > 0 {
-                *index as usize - 1
-            } else if *index < 0 {
-                dimension
-                    .checked_sub(index.unsigned_abs() as usize)
-                    .ok_or(FormulaError::Value)?
+        let index_of = |position: FormulaResult<i32>| {
+            let signed = position?;
+            let distance = usize_from_u32(signed.unsigned_abs());
+            let index = if signed > 0 {
+                distance - 1
             } else {
-                return Err(FormulaError::Value);
+                dimension.checked_sub(distance).ok_or(FormulaError::Value)?
             };
-            if normalized >= dimension {
-                return Err(FormulaError::Value);
-            }
-            *index = i32::try_from(normalized)?;
-        }
-        let chosen: Vec<usize> = indices.into_iter().map(|index| index as usize).collect();
+            (index < dimension)
+                .then_some(index)
+                .ok_or(FormulaError::Value)
+        };
+        let chosen: Vec<usize> = positions
+            .into_iter()
+            .map(index_of)
+            .collect::<FormulaResult<_>>()?;
         if rows_axis {
             let rows: Vec<RowGroup> = chosen.into_iter().map(RowGroup::one).collect();
             return Ok(source.pick(&rows));
         }
         Ok(source.with_columns(&chosen))
     }
+}
+
+/// Drops the fraction: -2.5 is the second from the end.
+fn chosen_position(value: &Value) -> FormulaResult<i32> {
+    let number = number_from_value(value)?;
+    let position = integer_arg(&Value::Number(number.trunc()))?;
+
+    (position != 0)
+        .then_some(position)
+        .ok_or(FormulaError::Value)
+}
+
+fn add_listed_positions(
+    positions: &mut Vec<FormulaResult<i32>>,
+    list: &EvalMatrix,
+) -> FormulaResult<()> {
+    if list.rows > 1 && list.columns > 1 {
+        return Err(FormulaError::Value);
+    }
+    if positions.len() + list.cell_count() > usize_from_u32(SHEET_ROWS) {
+        return Err(FormulaError::Num);
+    }
+
+    list.try_each(&mut |value| {
+        positions.push(match value {
+            Value::Text(_) | Value::Bool(_) => Err(FormulaError::Value),
+            Value::Number(_) | Value::Blank | Value::Error(_) => chosen_position(&value),
+        });
+        Ok(())
+    })
 }
 
 /// The form an array dispatch returns, each checked against the array byte
@@ -1059,8 +1086,10 @@ pub(super) trait ArrayResult: Sized {
     fn computed(matrix: EvalMatrix) -> Result<Self, FormulaError>;
     /// The rows a row step kept.
     fn rows(rows: ValueRows) -> Result<Self, FormulaError>;
-    /// `values` of an array constant or a LAMBDA array argument, `columns` per row.
-    fn shared(rows: usize, columns: usize, values: &Rc<[Value]>) -> Result<Self, FormulaError>;
+    /// The array of a LET name or a LAMBDA argument.
+    fn shared(matrix: Rc<EvalMatrix>) -> Result<Self, FormulaError>;
+    /// `values` of an array constant, `columns` per row.
+    fn constant(rows: usize, columns: usize, values: &Rc<[Value]>) -> Result<Self, FormulaError>;
 }
 
 impl CellStore {
@@ -1095,7 +1124,11 @@ impl ArrayResult for EvalMatrix {
         Self::computed(rows.into_matrix())
     }
 
-    fn shared(rows: usize, columns: usize, values: &Rc<[Value]>) -> Result<Self, FormulaError> {
+    fn shared(matrix: Rc<Self>) -> Result<Self, FormulaError> {
+        Self::computed(Self::unshared(matrix))
+    }
+
+    fn constant(rows: usize, columns: usize, values: &Rc<[Value]>) -> Result<Self, FormulaError> {
         Self::computed(Self::new(rows, columns, values.to_vec()))
     }
 }
@@ -1119,16 +1152,14 @@ impl ArrayResult for ValueRows {
         Ok(rows)
     }
 
-    /// Shared with the formula tree or the call frame, so nothing is copied or counted.
-    fn shared(rows: usize, columns: usize, values: &Rc<[Value]>) -> Result<Self, FormulaError> {
-        Ok(Self::shared(rows, columns, Rc::clone(values)))
+    /// Nothing is copied or counted, here and for a constant.
+    fn shared(matrix: Rc<EvalMatrix>) -> Result<Self, FormulaError> {
+        Ok(Self::shared(matrix))
     }
-}
 
-pub(super) fn dynamic_recompute_within_limit(total: usize, next: usize) -> Option<usize> {
-    total
-        .checked_add(next)
-        .filter(|sum| *sum <= SPILL_MAX_RECOMPUTE_CELLS)
+    fn constant(rows: usize, columns: usize, values: &Rc<[Value]>) -> Result<Self, FormulaError> {
+        Ok(Self::constant(rows, columns, Rc::clone(values)))
+    }
 }
 
 #[cfg(test)]
@@ -1343,26 +1374,6 @@ mod tests {
             );
             assert_eq!(matrix_resource_stats(), [0, 0, 0], "{formula}");
         }
-    }
-
-    #[test]
-    fn arrays_refused_after_their_source_is_built_spend_the_spill_budget() {
-        const REFUSED: usize = 20;
-        let mut store = CellStore::new();
-        let sheet = store.add_sheet(2, REFUSED);
-        store.set_number(sheet, 0, 0, 600_000.0, 0);
-        for row in 0..REFUSED {
-            let formula = "=HSTACK(SEQUENCE($A$1),SEQUENCE($A$1))";
-            store.set_formula(sheet, row, 1, formula, 0);
-        }
-        reset_matrix_resource_stats();
-        store.recompute(sheet);
-
-        for row in 0..REFUSED {
-            assert_eq!(text(&store, sheet, row, 1).as_deref(), Some("#NUM!"));
-        }
-        let sources_built = matrix_resource_stats()[2];
-        assert!(sources_built <= 4, "{sources_built} sources were built");
     }
 
     /// Row steps pick rows of the matrix their range was read into: the

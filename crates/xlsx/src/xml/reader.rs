@@ -4,9 +4,9 @@ use std::ops::Range;
 use super::is_space;
 use super::tag::{same_name, scan_start_tag, AttributeSpan, StartTag};
 use super::text::{check_references, RawText, TextKind};
-use crate::convert::u64_from_usize;
 use crate::error::{Error, Result, XmlFault};
 use crate::input::Input;
+use sheetwrite_base::number_conversion::u64_from_usize;
 
 const WINDOW_BYTES: usize = 64 * 1024;
 /// The longest tag or run of text. A query's packed data is one run of megabytes.
@@ -26,7 +26,6 @@ pub enum Token<'a> {
     /// The innermost open element ends. A self-closing tag gives `Start`, then `End`.
     End,
     Text(RawText<'a>),
-    /// The part ends, after its root element closed.
     Finish,
 }
 
@@ -39,18 +38,15 @@ pub struct XmlReader<I> {
     unread: Range<usize>,
     /// The window is known to be UTF-8 up to here.
     checked_end: usize,
-    /// Bytes of the part before the window.
     passed_bytes: u64,
     input_ended: bool,
     phase: Phase,
-    /// The names of the open elements, back to back.
     open_names: Vec<u8>,
     open_name_ends: Vec<usize>,
     attributes: Vec<AttributeSpan>,
     markup: Markup,
 }
 
-/// A copy of what was read, as the part has it.
 #[derive(Default)]
 struct Markup {
     bytes: Vec<u8>,
@@ -63,7 +59,6 @@ enum Phase {
     /// Nothing is read, so a byte order mark may come.
     Start,
     Content,
-    /// A self-closing tag was given; its end is next.
     SelfClosed,
     AfterRoot,
 }
@@ -84,7 +79,6 @@ enum Scan {
 }
 
 impl<I: Input> XmlReader<I> {
-    /// Reads `input`; `part` names it in errors.
     pub fn new(input: I, part: &str) -> Self {
         Self {
             input,

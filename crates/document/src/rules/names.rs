@@ -2,8 +2,7 @@ use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::refusal::ObjectRefusal;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
-use crate::objects::{own_name, Objects};
-use crate::text_rules::folded;
+use crate::objects::{own_name, own_name_key, Objects};
 
 pub(super) type Named<'o> = (&'o ObjectKey, &'o DocumentObject);
 type ExcludeEachOther<'f> = dyn Fn(Named<'_>, Named<'_>) -> bool + 'f;
@@ -30,7 +29,7 @@ pub(super) fn check_names(
             continue;
         };
 
-        for other_key in objects.named(object_types, &folded(name)) {
+        for other_key in objects.named(object_types, &own_name_key(key.object_type, name)) {
             let is_in_the_way = other_key != *key
                 && objects
                     .object(&other_key)

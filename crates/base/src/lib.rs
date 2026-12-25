@@ -2,16 +2,15 @@
 //! how numbers convert. It depends on no other crate, reads no clock and knows
 //! no workbook: whether a cell lies on its sheet is the sheet's to say.
 
-/// Cells, areas and sheet names as Excel's formulas write them: `B2`, `A:C`,
-/// `'Q1 Sales'`.
 pub mod a1_notation;
 mod area;
+pub mod calendar;
 mod cell_error;
 mod cell_kind;
 mod excel_decimal;
 mod json;
 mod lines;
-/// Conversions between number types, and integer division.
+mod name_key;
 pub mod number_conversion;
 mod number_key;
 mod sheet_name_key;
@@ -22,6 +21,8 @@ mod text_order;
 mod a1_notation_tests;
 #[cfg(test)]
 mod area_tests;
+#[cfg(test)]
+mod calendar_tests;
 #[cfg(test)]
 mod excel_decimal_tests;
 #[cfg(test)]
@@ -45,6 +46,7 @@ pub use json::JsonReader;
 pub use json::NextKey;
 pub use lines::Axis;
 pub use lines::Lines;
+pub use name_key::name_key;
 pub use number_key::NumberKey;
 pub use sheet_name_key::sheet_name_key;
 pub use shift::Carried;

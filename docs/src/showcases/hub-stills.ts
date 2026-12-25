@@ -1,8 +1,7 @@
 /*
  * The pictures of the showcases' sheets that the showcase hub shows: each
- * showcase as it opens, its sheet alone and whole, as the hub frames it
- * live. figures/capture-hub-stills.ts writes them, in the site's two themes;
- * hub-preview.ts loads the picture of the site's theme. A framework
+ * showcase as it opens, its sheet alone and whole.
+ * figures/capture-hub-stills.ts writes them, in the site's two themes. A framework
  * workbench is a page of its own with no sheet-alone form, so its picture is
  * its demo as it opens.
  */

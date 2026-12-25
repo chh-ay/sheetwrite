@@ -21,10 +21,10 @@ use crate::graph::DirtyRect;
 use crate::row_order::order_targets;
 use crate::sheet_handle::SheetHandle;
 use crate::store::lost_formulas::MoveLosses;
-use crate::store::objects::{ObjectMove, REFUSED_BY_OBJECT};
+use crate::store::objects::{status_of_move, ObjectMove};
 use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
 use crate::types::{cell_key, CellKey, FormulaEntry, KIND_EMPTY, KIND_FORMULA};
-use sheetwrite_base::{LineMove, LineShift};
+use sheetwrite_base::{Area, Axis, LineMove, LineShift};
 use sheetwrite_document::MadeBy;
 
 /// The cells of one moved column, read before any cell is written: their
@@ -74,6 +74,19 @@ struct PermutedBlock {
     columns: usize,
 }
 
+impl PermutedBlock {
+    fn of(sheet: SheetHandle, area: Area) -> Self {
+        let count = |axis| usize_from_u32(area.lines(axis).count());
+        Self {
+            sheet,
+            start_row: usize_from_u32(area.first().row.index()),
+            start_col: usize_from_u32(area.first().col.index()),
+            rows: count(Axis::Row),
+            columns: count(Axis::Column),
+        }
+    }
+}
+
 impl CellStore {
     #[expect(
         clippy::too_many_arguments,
@@ -88,23 +101,49 @@ impl CellStore {
         order: &[u32],
         takes_spills_apart: bool,
     ) -> u32 {
-        let handle = SheetHandle::from_raw(sheet);
-        let block = PermutedBlock {
-            sheet: handle,
-            start_row,
-            start_col,
-            rows: order.len(),
-            columns,
+        let sizes = [start_row, start_col, order.len(), columns].map(u32::try_from);
+        let [Ok(row), Ok(column), Ok(row_count), Ok(column_count)] = sizes else {
+            return BLOCK_INVALID;
         };
+        let Some(area) = area_at((row, column), (row_count, column_count)) else {
+            return BLOCK_INVALID;
+        };
+
+        let handle = SheetHandle::from_raw(sheet);
+        // Only someone else's sort and an undo take a spill apart.
+        if takes_spills_apart {
+            return self.reorder_rows(handle, area, order, MadeBy::Peer);
+        }
+
+        let block = PermutedBlock::of(handle, area);
+        if self.permutation_fits(block, order) && !self.spills_cut_by(block).is_empty() {
+            return PERMUTE_PARTIAL_SPILL;
+        }
+
+        self.reorder_rows(handle, area, order, MadeBy::ThisPerson)
+    }
+
+    /// `order` has an entry for each row of the area. A spill that moves only in part
+    /// gives way.
+    pub(crate) fn reorder_rows(
+        &mut self,
+        handle: SheetHandle,
+        area: Area,
+        order: &[u32],
+        made_by: MadeBy,
+    ) -> u32 {
+        let block = PermutedBlock::of(handle, area);
         if !self.permutation_fits(block, order) {
             return BLOCK_INVALID;
         }
 
+        let PermutedBlock {
+            start_row,
+            start_col,
+            columns,
+            ..
+        } = block;
         let cut = self.spills_cut_by(block);
-        if !cut.is_empty() && !takes_spills_apart {
-            return PERMUTE_PARTIAL_SPILL;
-        }
-
         let revision = self.edit.next_cell_revision();
         if !self.sheets[handle].cells.can_dirty_rect(
             (start_row, start_col),
@@ -114,31 +153,20 @@ impl CellStore {
             return BLOCK_RESOURCE_LIMIT;
         }
 
-        let Some(area) = area_at(
-            (u32_from_usize(start_row), u32_from_usize(start_col)),
-            (u32_from_usize(block.rows), u32_from_usize(columns)),
-        ) else {
-            return BLOCK_INVALID;
-        };
         let (sheets, cells) = ([handle; 2], ObjectMove::Sort(area, order));
-        if !self.objects_follow(sheets, cells) {
-            return REFUSED_BY_OBJECT;
-        }
+        status_of_move(self.move_with_objects(sheets, cells, made_by, |store, _| {
+            // Their formulas fill new ranges after the move.
+            let data = &mut store.sheets[handle];
+            for rect in cut {
+                data.spill
+                    .clear((rect.row_start, rect.col_start), &mut data.cells);
+                data.formulas.mark_dirty_rect(rect);
+            }
 
-        // Their formulas fill new ranges after the move.
-        let data = &mut self.sheets[handle];
-        for rect in cut {
-            data.spill
-                .clear((rect.row_start, rect.col_start), &mut data.cells);
-            data.formulas.mark_dirty_rect(rect);
-        }
-
-        if self.permute_block_rows(block, order, revision, true) {
-            BLOCK_OK
-        } else {
-            self.take_back_objects();
-            BLOCK_RESOURCE_LIMIT
-        }
+            store
+                .permute_block_rows(block, order, revision, true)
+                .then_some(())
+        }))
     }
 
     #[expect(
@@ -568,34 +596,30 @@ impl CellStore {
             return BLOCK_RESOURCE_LIMIT;
         }
 
-        let cells = ObjectMove::MoveLines(moved, made_by);
-        if !self.objects_follow([sheet; 2], cells) {
-            return REFUSED_BY_OBJECT;
-        }
+        let cells = ObjectMove::MoveLines(moved);
+        status_of_move(
+            self.move_with_objects([sheet; 2], cells, made_by, |store, moved_tables| {
+                moved_tables.extend(store.move_references(sheet, moved));
+                let order = moved_order(start, span, LineShift::Move(moved));
+                let is_empty = rect_size.0 == 0 || rect_size.1 == 0;
+                let written = is_empty
+                    || if columns {
+                        store.permute_columns(sheet, start, &order, revision)
+                    } else {
+                        let rows = PermutedBlock {
+                            sheet,
+                            start_row: start,
+                            start_col: 0,
+                            rows: span,
+                            columns: column_count,
+                        };
+                        store.permute_block_rows(rows, &order, revision, false)
+                    };
+                store.graph.invalidate();
 
-        self.move_references(sheet, moved);
-        let order = moved_order(start, span, LineShift::Move(moved));
-        let written = rect_size.0 == 0
-            || rect_size.1 == 0
-            || if columns {
-                self.permute_columns(sheet, start, &order, revision)
-            } else {
-                let rows = PermutedBlock {
-                    sheet,
-                    start_row: start,
-                    start_col: 0,
-                    rows: span,
-                    columns: column_count,
-                };
-                self.permute_block_rows(rows, &order, revision, false)
-            };
-        self.graph.invalidate();
-        if written {
-            BLOCK_OK
-        } else {
-            self.take_back_objects();
-            BLOCK_RESOURCE_LIMIT
-        }
+                written.then_some(())
+            }),
+        )
     }
 }
 

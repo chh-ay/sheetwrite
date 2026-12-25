@@ -1,45 +1,45 @@
+import type { ApiHead } from "@docs/lib/api-head.js";
 import {
   TAB_LANDING_PAGES,
   type DocumentNeighbours,
   documentNeighbours,
   nearestNavigationItem,
+  pageGroup,
   tabForHref,
 } from "@docs/lib/navigation.js";
 import type { OutlineItem } from "@docs/lib/outline.js";
 import { editUrl, reportProblemUrl } from "@docs/lib/page-links.js";
 import { For, type JSX, Show } from "solid-js";
 
-import { DOCS_CARD_ART } from "../art/docs-art.js";
-import { SECTION_HEADER_ART } from "../art/docs-pictures.js";
 import type { IconName } from "../icons/icon-names.js";
 import { Island } from "../islands/Island.js";
-import { revealCurrentNavigation } from "../lib/shell-ids.js";
+import { NAVIGATION_DIALOG_ID } from "../lib/shell-ids.js";
 import { ApiSymbolFilter, MINIMUM_FILTERABLE_CARDS } from "./ApiSymbolFilter.js";
-import { BrandMark } from "./BrandMark.js";
-import { NavigationSections } from "./DocsNavigation.js";
-import { DocsTopbar } from "./DocsTopbar.js";
 import { Glyph } from "./Glyph.js";
 import { Icon } from "./Icon.js";
-import { InlineTableOfContents, TableOfContents } from "./TableOfContents.js";
+import { SiteFrame } from "./SiteFrame.js";
+import { TableOfContents } from "./TableOfContents.js";
 
 /*
- * The documentation page layout: the sidebar, the top bar, the page head, the
- * article with its outline, and the footer. It is static markup; search and
- * the API filter are islands, and lib/shell.ts adds the theme toggle, the
- * menu, the outline's current section and the sidebar's scroll position.
+ * The documentation page layout: the site's frame, the page head with the
+ * pages of its group, the article with its outline, and the footer. It is
+ * static markup; search and the API filter are islands, and lib/shell.ts adds
+ * the theme toggle, Contents and the outline's current section.
  */
 
 interface DocsShellProps {
   readonly activeHref?: string;
+  /** What the head of an API symbol page shows. */
+  readonly api?: ApiHead;
   readonly children: JSX.Element;
   readonly description: string;
-  /** Declaration kind of an API symbol page, shown as a chip beside the title. */
+  /** Declaration kind of an API symbol page, named over the title. */
   readonly kind?: string;
   /** The page's outline from the build. */
   readonly outline?: readonly OutlineItem[];
   /**
-   * Include the outline: on the right on wide screens, a collapsible row above
-   * the article on narrow ones. Not-found pages omit it.
+   * Include the outline: beside the text on wide screens, and in the formula
+   * bar on all. Not-found pages omit it.
    */
   readonly reserveOutline?: boolean;
   /** An API entry point's exported symbol count, so its filter renders on the server. */
@@ -48,16 +48,6 @@ interface DocsShellProps {
   readonly sourcePath?: string;
   readonly title: string;
 }
-
-/**
- * Holds the sidebar's links out of sight until REVEAL_SCRIPT has scrolled the
- * current row into view. A browser that paints while the sidebar is still
- * parsing (Firefox can) then shows its surface for that frame, not the list
- * at the top jumping to the current row.
- */
-const HOLD_SCRIPT = 'document.documentElement.dataset.navReveal="pending"';
-/** Places the current page's sidebar row and tab in view while the page parses. */
-const REVEAL_SCRIPT = `(${revealCurrentNavigation.toString()})()`;
 
 /** Reading order: the neighbours of this page, when it sits in one. */
 function DocumentPager(props: DocumentNeighbours) {
@@ -126,16 +116,6 @@ function eyebrow_for(
   return eyebrow.label.toLowerCase() === title.toLowerCase() ? undefined : eyebrow;
 }
 
-/** A section page's illustration beside its title (art/docs-pictures.ts); nothing elsewhere. */
-function SectionArt(props: { readonly href: string | undefined }) {
-  const Art = DOCS_CARD_ART[SECTION_HEADER_ART[props.href ?? ""] ?? ""];
-  return Art === undefined ? null : (
-    <div class="sw-section-art">
-      <Art />
-    </div>
-  );
-}
-
 /**
  * A title that is one code name (`IndexedDbPendingCommitStorageErrorCode`,
  * `@sheetwrite/react/styles/dashboard.css`) gets places to wrap: after each
@@ -157,6 +137,60 @@ function WrappableTitle(props: { readonly title: string }): JSX.Element {
   );
 }
 
+interface NeighboursProps {
+  readonly activeHref?: string;
+  readonly label: string;
+  /** What opens the cells where there is no room for them. */
+  readonly summary: string;
+  readonly pages: readonly {
+    readonly label: string;
+    readonly href: string;
+    readonly count?: number;
+  }[];
+  /** Pages left out, which Contents lists. */
+  readonly hidden?: number;
+}
+
+/** What stands beside this page, as cells beside its title. */
+function Neighbours(props: NeighboursProps) {
+  return (
+    <nav aria-label={props.label} class="sw-neighbours" data-pagefind-ignore>
+      <details>
+        <summary>{props.summary}</summary>
+        <ul>
+          <For each={props.pages}>
+            {(page) => (
+              <li>
+                <a
+                  aria-current={page.href === props.activeHref ? "page" : undefined}
+                  href={page.href}
+                >
+                  {page.label}
+                  <Show when={page.count}>
+                    {(count) => <span class="sw-neighbours__count">{count()}</span>}
+                  </Show>
+                </a>
+              </li>
+            )}
+          </For>
+          <Show when={(props.hidden ?? 0) > 0}>
+            <li>
+              <button
+                command="show-modal"
+                commandfor={NAVIGATION_DIALOG_ID}
+                data-open-contents
+                type="button"
+              >
+                {props.hidden} more
+              </button>
+            </li>
+          </Show>
+        </ul>
+      </details>
+    </nav>
+  );
+}
+
 export function DocsShell(props: DocsShellProps) {
   // API page titles arrive as "Symbol | @sheetwrite/pkg"; the package reads
   // better as the eyebrow than as part of a display-size heading.
@@ -169,19 +203,12 @@ export function DocsShell(props: DocsShellProps) {
 
   return (
     <div class={`sw-docs${props.kind === undefined ? "" : " sw-docs--api"}`}>
-      <a class="sw-skip-link" href="#main-content">
-        Skip to content
-      </a>
-      <DocsTopbar activeHref={props.activeHref} activeTab={tab} />
-      <script innerHTML={HOLD_SCRIPT} />
-      <aside class="sw-sidebar">
-        <a aria-label="Sheetwrite home" class="sw-sidebar__brand" href="/">
-          <BrandMark />
-          <span>Sheetwrite</span>
-        </a>
-        <NavigationSections activeHref={props.activeHref} tab={tab} />
-      </aside>
-      <script innerHTML={REVEAL_SCRIPT} />
+      <SiteFrame
+        activeHref={props.activeHref}
+        api={props.api}
+        outline={props.reserveOutline === true ? outline : []}
+        section={tab}
+      />
       <main
         class="sw-document"
         data-pagefind-body
@@ -191,34 +218,63 @@ export function DocsShell(props: DocsShellProps) {
         id="main-content"
       >
         <header class="sw-document__header">
-          <Show when={eyebrow_for(props.activeHref, title_main, title_package)}>
-            {(eyebrow) => (
-              <p class="sw-document__eyebrow" data-pagefind-ignore>
-                {/* One mark per head: a feature's glyph by its title replaces the eyebrow's icon. */}
-                <Show when={glyph === undefined && eyebrow().icon}>
-                  {(icon) => <Icon name={icon()} />}
-                </Show>
-                {eyebrow().label}
-              </p>
-            )}
-          </Show>
-          <SectionArt href={props.activeHref} />
-          <h1>
-            <Show when={glyph}>{(name) => <Glyph class="sw-document__glyph" name={name()} />}</Show>
-            <span data-pagefind-meta="title">
-              <WrappableTitle title={title_main} />
-            </span>
-            <Show when={props.kind}>
-              {(kind) => (
-                <span class="api-status" data-kind={kind()} data-pagefind-ignore>
-                  {kind()}
-                </span>
+          <div class="sw-document__title">
+            <Show when={eyebrow_for(props.activeHref, title_main, title_package)}>
+              {(eyebrow) => (
+                <p class="sw-document__eyebrow" data-pagefind-ignore>
+                  {/* One mark per head: a feature's glyph by its title replaces the eyebrow's icon. */}
+                  <Show when={glyph === undefined && eyebrow().icon}>
+                    {(icon) => <Icon name={icon()} />}
+                  </Show>
+                  <Show fallback={eyebrow().label} when={title_package && props.kind}>
+                    {(kind) => `Reference: ${kind()} of ${eyebrow().label}`}
+                  </Show>
+                </p>
               )}
             </Show>
-          </h1>
-          {/* Symbol pages repeat this sentence as the body's opening summary. */}
-          <Show when={title_package === undefined}>
-            <p class="sw-document__lead">{props.description}</p>
+            <h1>
+              <Show when={glyph}>
+                {(name) => <Glyph class="sw-document__glyph" name={name()} />}
+              </Show>
+              <span data-pagefind-meta="title">
+                <WrappableTitle title={title_main} />
+              </span>
+            </h1>
+            <Show fallback={<p class="sw-document__lead">{props.description}</p>} when={props.api}>
+              {(api) => (
+                <>
+                  <p class="sw-document__lead" innerHTML={api().lead} />
+                  <Show when={api().syntax}>
+                    {(syntax) => <p class="sw-document__syntax" innerHTML={syntax()} />}
+                  </Show>
+                </>
+              )}
+            </Show>
+          </div>
+          <Show
+            fallback={
+              <Show when={pageGroup(props.activeHref)}>
+                {(group) => (
+                  <Neighbours
+                    activeHref={props.activeHref}
+                    hidden={group().hidden}
+                    label={group().label}
+                    pages={group().pages}
+                    summary={`More in ${group().label}`}
+                  />
+                )}
+              </Show>
+            }
+            when={props.api}
+          >
+            {(api) => (
+              <Neighbours
+                activeHref={props.activeHref}
+                label={api().nearby.label}
+                pages={api().nearby.links}
+                summary={api().nearby.label}
+              />
+            )}
           </Show>
         </header>
         <Show when={symbol_count >= MINIMUM_FILTERABLE_CARDS}>
@@ -228,9 +284,6 @@ export function DocsShell(props: DocsShellProps) {
             name="api-symbol-filter"
             props={{ symbolCount: symbol_count }}
           />
-        </Show>
-        <Show when={props.reserveOutline === true}>
-          <InlineTableOfContents items={outline} />
         </Show>
         <article
           class={`sw-prose${props.activeHref === "/docs/reference/compatibility-limits/" ? " sw-prose--resource-limits" : ""}`}

@@ -10,10 +10,10 @@ use super::{
     DESCRIPTOR_SIGNATURE, DIRECTORY_SIGNATURE, END_SIGNATURE, FLAG_DESCRIPTOR, FLAG_UTF8,
     LOCAL_SIGNATURE, METHOD_DEFLATED,
 };
-use crate::convert::u64_from_usize;
 use crate::error::{Result, ZipFault};
 use crate::limits::Limits;
 use crate::part_name::compare_part_names;
+use sheetwrite_base::number_conversion::u64_from_usize;
 
 const COMPRESSED_BYTES: usize = 64 * 1024;
 /// Where a record of the directory says at which byte the entry's local header starts.
@@ -29,7 +29,6 @@ pub(crate) struct ArchiveWriter<W> {
     output: W,
     offset: u64,
     limits: Limits,
-    /// Of the finished entries, without copied ones.
     inflated_bytes: u64,
     written: Vec<WrittenEntry>,
     compressor: Box<CompressorOxide>,
@@ -38,24 +37,20 @@ pub(crate) struct ArchiveWriter<W> {
 }
 
 struct WrittenEntry {
-    /// `None` for a folder of a copied archive.
     name: Option<String>,
-    /// What the archive's directory says about it.
     record: Vec<u8>,
 }
 
-/// An entry of another archive, to be copied byte for byte.
+/// To be copied byte for byte.
 pub(crate) struct CopiedEntry<'a, R> {
     pub(crate) name: Option<String>,
     pub(crate) record: &'a [u8],
-    /// Its local header, its data and what follows them.
     pub(crate) bytes: R,
     pub(crate) byte_count: u64,
     /// Where in `bytes` the local header starts.
     pub(crate) header_offset: u64,
 }
 
-/// An archive with an open entry; [`Self::finish`] gives the archive back.
 pub(crate) struct EntryWriter<W> {
     archive: ArchiveWriter<W>,
     name: String,
@@ -63,7 +58,6 @@ pub(crate) struct EntryWriter<W> {
     data_offset: u64,
     inflated_bytes: u64,
     checksum: Checksum,
-    /// The checksum of data that came compressed.
     given_checksum: Option<u32>,
 }
 
@@ -71,7 +65,6 @@ pub(crate) struct EntryWriter<W> {
 #[derive(Clone, Copy, Debug)]
 pub struct DeflatedBytes<'a> {
     pub data: &'a [u8],
-    /// The CRC-32 of the inflated bytes.
     pub checksum: u32,
     pub inflated_bytes: u32,
 }
@@ -210,7 +203,6 @@ impl<W: Write> EntryWriter<W> {
         self.archive.deflate(bytes, TDEFLFlush::None)
     }
 
-    /// Writes all of the entry; [`Self::write`] has no place beside it.
     pub(crate) fn write_deflated(&mut self, bytes: DeflatedBytes<'_>) -> Result<()> {
         self.inflated_bytes = bytes.inflated_bytes.into();
         self.check_size()?;

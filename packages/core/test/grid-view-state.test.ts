@@ -1,8 +1,8 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
 import { SheetwriteError } from "../src/errors.js";
+import { buildGrid } from "../src/grid-start.js";
 import { initSheetwrite } from "../src/grid.js";
-import { createGrid } from "../src/index.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { Grid, GridViewState, Sheet } from "../src/types.js";
 import { makeWorkbook, mountHost, scrollerOf } from "./fixtures.js";
@@ -28,7 +28,7 @@ function mount(rows = 200, change: (sheet: Sheet) => void = () => {}) {
   change(first);
   workbook.sheets.push({ ...first, id: "s2", name: "Sheet 2", hiddenRows: undefined });
   const host = mountHost();
-  const grid = createGrid(host, { workbook });
+  const grid = buildGrid(host, { workbook });
   return { grid, host };
 }
 

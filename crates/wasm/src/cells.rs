@@ -34,7 +34,9 @@ impl CellStore {
         reason = "a WebAssembly export on the load path: JavaScript passes the cell and value as plain arguments, without building an object per cell"
     )]
     pub fn set_number(&mut self, sheet: u32, row: usize, column: usize, value: f64, style: u32) {
-        self.0.set_number(sheet, row, column, value, style)
+        self.0
+            .store_for_old_calls()
+            .set_number(sheet, row, column, value, style)
     }
 
     /// Writes the boolean `value` with style `style` to the cell at `row`,
@@ -45,7 +47,9 @@ impl CellStore {
         reason = "a WebAssembly export on the load path: JavaScript passes the cell and value as plain arguments, without building an object per cell"
     )]
     pub fn set_bool(&mut self, sheet: u32, row: usize, column: usize, value: bool, style: u32) {
-        self.0.set_bool(sheet, row, column, value, style)
+        self.0
+            .store_for_old_calls()
+            .set_bool(sheet, row, column, value, style)
     }
 
     /// Writes the error constant whose `FormulaError` slot is `slot`, such as
@@ -66,7 +70,9 @@ impl CellStore {
         slot: u32,
         style: u32,
     ) -> bool {
-        self.0.set_error(sheet, row, column, slot, style)
+        self.0
+            .store_for_old_calls()
+            .set_error(sheet, row, column, slot, style)
     }
 
     /// Writes the text `value` with style `style` to the cell at `row`, `column`
@@ -77,7 +83,9 @@ impl CellStore {
         reason = "a WebAssembly export on the load path: JavaScript passes the cell and value as plain arguments, without building an object per cell"
     )]
     pub fn set_string(&mut self, sheet: u32, row: usize, column: usize, value: &str, style: u32) {
-        self.0.set_string(sheet, row, column, value, style)
+        self.0
+            .store_for_old_calls()
+            .set_string(sheet, row, column, value, style)
     }
 
     /// Empties the cell at `row`, `column` of `sheet`, removing its value or
@@ -86,7 +94,9 @@ impl CellStore {
     /// @enginePublic Scalar clearing complements the public scalar value setters.
     #[wasm_bindgen(js_name = clearCell)]
     pub fn clear_cell(&mut self, sheet: u32, row: usize, column: usize, style: u32) {
-        self.0.clear_cell(sheet, row, column, style)
+        self.0
+            .store_for_old_calls()
+            .clear_cell(sheet, row, column, style)
     }
 
     /// Clear a rectangle while independently controlling contents and style.
@@ -106,7 +116,9 @@ impl CellStore {
         contents: bool,
         style: bool,
     ) -> bool {
-        self.0.clear_range(sheet, r0, c0, r1, c1, contents, style)
+        self.0
+            .store_for_old_calls()
+            .clear_range(sheet, r0, c0, r1, c1, contents, style)
     }
 
     /// Unique style ids present in a rectangle; cost stays inside WASM.
@@ -143,6 +155,7 @@ impl CellStore {
         new_ids: &[u32],
     ) -> bool {
         self.0
+            .store_for_old_calls()
             .remap_range_styles(sheet, r0, c0, r1, c1, old_ids, new_ids)
     }
 
@@ -179,7 +192,9 @@ impl CellStore {
         source: &str,
         style: u32,
     ) -> f64 {
-        self.0.set_formula(sheet, row, column, source, style)
+        self.0
+            .store_for_old_calls()
+            .set_formula(sheet, row, column, source, style)
     }
 
     /// The formula of the cell at `row`, `column` of `sheet` as written, with its
@@ -246,7 +261,7 @@ impl CellStore {
         formula_offsets: &[u32],
         formula_sources: Vec<String>,
     ) -> u32 {
-        self.0.set_sparse_block(
+        self.0.store_for_old_calls().set_sparse_block(
             sheet,
             start_row,
             start_col,
@@ -294,7 +309,7 @@ impl CellStore {
         formula_offsets: &[u32],
         formula_sources: Vec<String>,
     ) -> u32 {
-        self.0.set_block_packed(
+        self.0.store_for_old_calls().set_block_packed(
             sheet,
             start_row,
             start_col,
@@ -338,7 +353,7 @@ impl CellStore {
         formula_offsets: &[u32],
         formula_sources: Vec<String>,
     ) -> u32 {
-        self.0.set_column_block_packed(
+        self.0.store_for_old_calls().set_column_block_packed(
             sheet,
             start_row,
             start_col,

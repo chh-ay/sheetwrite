@@ -23,7 +23,7 @@ impl ThemePalette {
         })))
     }
 
-    const fn color(&self, name: ThemeColor) -> Rgb {
+    pub(super) const fn color(&self, name: ThemeColor) -> Rgb {
         let Self(
             [text1, background1, text2, background2, accent1, accent2, accent3, accent4, accent5, accent6, hyperlink, followed],
         ) = *self;

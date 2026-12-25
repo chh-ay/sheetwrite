@@ -1,0 +1,15 @@
+```vue prelude="home"
+<script setup lang="ts">
+import { Sheetwrite } from "@sheetwrite/vue";
+import "@sheetwrite/vue/styles.css";
+</script>
+
+<template>
+  <Sheetwrite
+    :columns="columns"
+    :default-rows="rows"
+    :height="420"
+    @grid-change="(event) => save(event.transaction)"
+  />
+</template>
+```

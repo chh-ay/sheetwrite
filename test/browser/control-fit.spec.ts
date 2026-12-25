@@ -373,7 +373,7 @@ async function open_analysis(page: Page): Promise<void> {
 test("a side panel's OK and Cancel stay whole in view while its form scrolls @portability", async ({
   page,
 }) => {
-  await page.setViewportSize(DESKTOP);
+  await page.setViewportSize({ width: 1_440, height: 640 });
   await open_analysis(page);
   await page.evaluate(() =>
     window.__sheetwriteAnalysisGrid?.setSelection({

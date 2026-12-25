@@ -92,7 +92,6 @@ fn push_decoded(target: &mut String, source: &str) {
     target.push_str(rest);
 }
 
-/// The unit of the escape at the start of `text`.
 fn escaped_unit(text: &str) -> Option<u16> {
     match text.as_bytes().first_chunk::<ESCAPE_BYTES>()? {
         [b'_', b'x' | b'X', digits @ .., b'_'] if digits.iter().all(u8::is_ascii_hexdigit) => {

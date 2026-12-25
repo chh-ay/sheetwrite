@@ -153,6 +153,7 @@ impl CellStore {
             self.respell_changed_formulas(&affected);
         }
         self.rename_sheet_in_named_formulas(handle, &old_name, name);
+        self.objects.rename_sheet_in_formulas(&old_name, name);
         for pending_sheet in self.bind_pending_sheet_formulas(name) {
             if !affected.contains(&pending_sheet) {
                 affected.push(pending_sheet);
@@ -208,14 +209,11 @@ impl CellStore {
 
         // The references to these tables are on the removed sheet, so the
         // walk above already made them `#REF!`.
-        let tables_before = self.bindings.tables.len();
-        self.bindings
-            .tables
-            .retain_mut(|table| table.sheet != handle);
-        if self.bindings.tables.len() != tables_before {
+        if self.bindings.tables.remove_on_sheet(handle) {
             self.add_names_over_tables(&mut changed_names);
         }
 
+        let removed_name = self.tabs.names()[handle].clone();
         let removed_id = self.tabs.remove(handle);
         for id in self.sheets[handle].formulas.ids() {
             let _ = self.formula_slots.retire(id);
@@ -223,7 +221,7 @@ impl CellStore {
         self.sheets[handle] = SheetData::empty();
         self.conditional_rules.remove_sheet(handle);
         if let Some(sheet_id) = removed_id {
-            self.objects.remove_sheet(sheet_id);
+            self.objects.remove_sheet(sheet_id, &removed_name);
         }
         self.forget_pivot_sheet(handle);
         for span_sheet in self.refresh_sheet_spans() {

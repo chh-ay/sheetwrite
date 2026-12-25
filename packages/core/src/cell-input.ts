@@ -24,14 +24,14 @@ export function cellScalarToText(value: CellScalar): string {
 }
 
 /**
- * The text a cell paints: numbers through the cell's effective number format
- * (cell style, then column), everything else as {@link cellScalarToText}.
+ * The text a cell paints: numbers and texts through the cell's effective number
+ * format (cell style, then column), everything else as {@link cellScalarToText}.
  * Measuring code uses this so widths match what the canvas draws.
  */
 export function cellDisplayText(value: CellScalar, numberFormat?: string, locale?: string): string {
-  return typeof value === "number"
-    ? formatNumber(value, numberFormat, locale)
-    : cellScalarToText(value);
+  const formatted =
+    typeof value === "number" || (typeof value === "string" && cellErrorCode(value) === null);
+  return formatted ? formatNumber(value, numberFormat, locale) : cellScalarToText(value);
 }
 
 /**

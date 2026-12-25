@@ -28,7 +28,7 @@ fn edits_show_every_changed_cell_and_save_only_when_asked() {
         "edit-preview.json",
         &json!([
             {"action": "writeCells", "target": "data!A1", "values": 5},
-            {"action": "writeCells", "target": "Data!C1:C2", "values": "=B1&\"<\""},
+            {"action": "writeCells", "target": "Data!C1:C2", "values": {"formula": "=B1&\"<\""}},
             {"action": "clearCells", "target": "Data!A2"},
         ]),
     );
@@ -38,9 +38,9 @@ fn edits_show_every_changed_cell_and_save_only_when_asked() {
             "writtenCount": 4, "omittedWrittenCount": 0,
             "written": [
                 {"cell": "Data!A1", "before": 1, "after": 5},
-                {"cell": "Data!C1", "before": null, "after": "=B1&\"<\""},
+                {"cell": "Data!C1", "before": null, "after": {"formula": "=B1&\"<\""}},
                 {"cell": "Data!A2", "before": 2, "after": null},
-                {"cell": "Data!C2", "before": null, "after": "=B2&\"<\""},
+                {"cell": "Data!C2", "before": null, "after": {"formula": "=B2&\"<\""}},
             ],
             "results": {
                 "now": "2026-01-01T00:00:00", "seed": 0, "formulaCount": 4, "changedCount": 4,
@@ -140,14 +140,14 @@ fn what_cannot_be_done_is_refused_with_its_reason() {
         (
             "syntax",
             ROWS,
-            write("Data!A2", json!("=SUM(")),
+            write("Data!A2", json!({"formula": "=SUM("})),
             4,
             "formula-syntax",
         ),
         (
             "dynamic",
             ROWS,
-            write("Data!D1", json!("=SEQUENCE(3)")),
+            write("Data!D1", json!({"formula": "=SEQUENCE(3)"})),
             4,
             "edit-not-supported",
         ),
@@ -161,7 +161,7 @@ fn what_cannot_be_done_is_refused_with_its_reason() {
         (
             "macro",
             ROWS,
-            write("Data!D1", json!("=MYMACRO(1)")),
+            write("Data!D1", json!({"formula": "=MYMACRO(1)"})),
             4,
             "unknown-name",
         ),
@@ -453,7 +453,7 @@ fn a_corrected_formula_reaches_the_cells_that_read_it() {
     let book = one_sheet("corrected.xlsx", rows);
     let edits = write_edits(
         "corrected.json",
-        &json!([{"action": "writeCells", "target": "Data!A1", "values": "=SUM(1,2)"}]),
+        &json!([{"action": "writeCells", "target": "Data!A1", "values": {"formula": "=SUM(1,2)"}}]),
     );
     let output = new_path("corrected-saved.xlsx");
 
@@ -561,7 +561,7 @@ fn a_new_formula_is_doubtful_where_the_file_has_other_results() {
     for (values, messages) in [
         (json!(5), vec![]),
         (
-            json!("=B1*2"),
+            json!({"formula": "=B1*2"}),
             vec![
                 "This program gets 2 where the file has 99, so a new formula that reads this cell \
                  may have a wrong result.",

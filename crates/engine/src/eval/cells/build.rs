@@ -32,10 +32,7 @@ impl CellsBuilder {
 
     fn row_count(&self) -> usize {
         let before_tails = self.block_rows + self.open_rows;
-        self.tails
-            .as_slice()
-            .last()
-            .map_or(before_tails, |tail| tail.end)
+        self.tails.last().map_or(before_tails, |tail| tail.end)
     }
 
     /// Adds `count` rows of one kind, without writing them out.
@@ -53,11 +50,7 @@ impl CellsBuilder {
     pub(in crate::eval) fn push_columns(&mut self, columns: Vec<ColumnValues>, count: usize) {
         debug_assert!(count <= BLOCK_ROWS, "the rows of one block");
         debug_assert!(
-            !columns.is_empty()
-                && columns
-                    .as_slice()
-                    .iter()
-                    .all(|column| column.len() == count),
+            !columns.is_empty() && columns.iter().all(|column| column.len() == count),
             "a value for each row in each column"
         );
         self.write_out_tails();
@@ -108,10 +101,10 @@ impl CellsBuilder {
     #[inline(never)]
     fn append(&mut self, added: &[ColumnValues], first: usize, count: usize) {
         while self.open.len() < added.len() {
-            let last = self.open.as_slice().last().cloned().unwrap_or_default();
+            let last = self.open.last().cloned().unwrap_or_default();
             self.open.push(last);
         }
-        for (index, open) in self.open.as_mut_slice().iter_mut().enumerate() {
+        for (index, open) in self.open.iter_mut().enumerate() {
             let rows = added
                 .get(index)
                 .or_else(|| added.last())
@@ -187,12 +180,7 @@ fn whole_block(row: &TailRow) -> Option<Block> {
     match row {
         TailRow::Empty => Some(Block::Empty),
         TailRow::Same(values) => Some(Block::Columns(
-            values
-                .as_slice()
-                .iter()
-                .cloned()
-                .map(Column::Same)
-                .collect(),
+            values.iter().cloned().map(Column::Same).collect(),
         )),
         TailRow::Counting(_) => None,
     }

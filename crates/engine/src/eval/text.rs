@@ -1,5 +1,3 @@
-//! Unicode code-point text functions with bounded output growth.
-
 use crate::calc::Func;
 use crate::convert::excel_integer;
 use crate::families::{is_resident, Module};
@@ -23,14 +21,12 @@ const MAX_RESULT_UNITS: usize = 32_767;
 /// and T return `#VALUE!` for it (verified in Excel 16.0.20625).
 const MAX_SHORT_TEXT_UNITS: usize = 255;
 
-/// Whether `text` is long text ([`MAX_SHORT_TEXT_UNITS`]).
 pub(super) fn is_long_text(text: &str) -> bool {
     text.len() > MAX_SHORT_TEXT_UNITS && text.encode_utf16().count() > MAX_SHORT_TEXT_UNITS
 }
 
-/// Whether `text` is longer than Excel's longest text result. Text of no
-/// more bytes than that fits, since no character takes fewer UTF-8 bytes
-/// than UTF-16 units, so only a long text is counted.
+/// Text of no more bytes than the limit fits, since no character takes fewer UTF-8 bytes than
+/// UTF-16 units, so only a long text is counted.
 fn exceeds_text_limit(text: &str) -> bool {
     text.len() > MAX_RESULT_UNITS && text.encode_utf16().count() > MAX_RESULT_UNITS
 }
@@ -57,7 +53,6 @@ pub(super) fn truncated_text(text: String) -> Value {
     Value::text(text)
 }
 
-/// The first [`MAX_RESULT_UNITS`] UTF-16 units of `text`, whole characters.
 #[cold]
 #[inline(never)]
 fn cut_text(mut text: String) -> Value {
@@ -73,7 +68,6 @@ fn cut_text(mut text: String) -> Value {
     Value::text(text)
 }
 
-/// The functions few workbooks use, which load on demand.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "`apply` sends only the functions listed here"
@@ -309,16 +303,14 @@ fn mid(values: &FuncAccumulator) -> Value {
     bounded_text(&rest[..code_point_prefix(rest, count)]).unwrap_or_else(Value::Error)
 }
 
-/// The byte length of the first `count` code points of `text`, or of all of
-/// it when it has fewer.
+/// Returns all of `text` when it has fewer.
 fn code_point_prefix(text: &str, count: usize) -> usize {
     text.char_indices()
         .nth(count)
         .map_or(text.len(), |(offset, _)| offset)
 }
 
-/// The byte offset where the last `count` code points of `text` start, or 0
-/// when it has fewer.
+/// Returns 0 when the text has fewer.
 fn code_point_suffix(text: &str, count: usize) -> usize {
     let Some(last) = count.checked_sub(1) else {
         return text.len();
@@ -622,7 +614,6 @@ const WINDOWS_1252_HIGH: [char; 32] = [
 /// The code CODE gives a character that code page 1252 lacks: `?`.
 const UNMAPPED_CODE: u8 = b'?';
 
-/// CHAR: the character of a code page 1252 code from 1 to 255.
 fn character(values: &FuncAccumulator) -> Value {
     let code = match single_code(values, almost_whole) {
         Ok(code) => code,
@@ -664,9 +655,7 @@ fn single_code(values: &FuncAccumulator, to_whole: fn(f64) -> f64) -> Result<i64
     excel_integer(to_whole(number_arg(values, 0, None)?))
 }
 
-/// CODE: the code page 1252 code of the first character, `?` (63) for a
-/// character the page lacks (Excel 16.0: `CODE("€")` is 128, `CODE("😀")`
-/// 63).
+/// `?` (63) for a character the page lacks (Excel 16.0: `CODE("€")` is 128, `CODE("😀")` 63).
 fn code(values: &FuncAccumulator) -> Value {
     first_character(values, |first| {
         let code = u32::from(first);
@@ -682,7 +671,6 @@ fn code(values: &FuncAccumulator) -> Value {
     })
 }
 
-/// UNICODE: the code point of the first character.
 fn code_point(values: &FuncAccumulator) -> Value {
     first_character(values, |first| f64::from(u32::from(first)))
 }
@@ -771,8 +759,7 @@ struct Separators {
     group: Option<char>,
 }
 
-/// NUMBERVALUE's separators: one decimal character and at most one group
-/// character, different from each other.
+/// Takes one decimal character and at most one group character, different from each other.
 fn number_separators(decimal: &str, group: &str) -> Option<Separators> {
     let mut decimal_chars = decimal.chars();
     let decimal_separator = decimal_chars.next()?;
@@ -785,16 +772,15 @@ fn number_separators(decimal: &str, group: &str) -> Option<Separators> {
     })
 }
 
-/// Whether spaces inside a number are skipped. NUMBERVALUE documents that it
-/// ignores them, even in the middle of the text; VALUE and coercion do not.
+/// NUMBERVALUE documents that it ignores spaces, even in the middle of the text; VALUE and coercion
+/// do not.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum InnerSpaces {
     Ignore,
     Reject,
 }
 
-/// Reads a number with the given separators and any trailing `%` signs. Group
-/// separators may appear anywhere before the decimal separator.
+/// Group separators may appear anywhere before the decimal separator, and trailing `%` signs count.
 pub(super) fn parse_number(
     text: &str,
     decimal: char,

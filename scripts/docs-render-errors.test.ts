@@ -84,11 +84,11 @@ describe("API reference pages", () => {
     expect(apiPageBackticks(page)).toEqual(["``"]);
   });
 
-  it("passes backticks inside code samples, inline code and hidden popover templates", () => {
+  it("passes backticks inside code samples, inline code and the templates of code explanations", () => {
     const page =
       "<main><pre><code>const text = `${value}`;</code></pre>" +
       "<p>Wrap it in <code>`</code>.</p>" +
-      '<template class="sw-code-popover-store"><span>`T`</span></template></main>' +
+      '<template class="sw-code-explanations"><span>`T`</span></template></main>' +
       "<script>const a = `b`;</script>";
     expect(apiPageBackticks(page)).toEqual([]);
   });

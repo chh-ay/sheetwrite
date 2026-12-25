@@ -391,7 +391,7 @@ export function formatSelectionDialog(
   const sheet = deps.activeSheet();
   const address_of = (row: number, col: number) => {
     const anchor = deps.anchorCell(row, col);
-    return { sheet, row: deps.toDataRow(anchor.row), col: anchor.col };
+    return { sheet, row: anchor.dataRow, col: anchor.col };
   };
   const look_at = (row: number, col: number) => shownLook(deps.store, address_of(row, col));
   const rects: SelRect[] = [];

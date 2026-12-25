@@ -4,7 +4,7 @@ use sheetwrite_base::{Area, Axis, CellPos, Cut, Row};
 use super::{check_cut, check_removal, check_sort};
 use crate::address::A1Reference;
 use crate::document::tests::Random;
-use crate::edits::apply::EditOptions;
+use crate::edits::apply::Permissions;
 use crate::edits::plan::tests::model::{
     area, position, Model, COLUMN_COUNT, READS_BY_ROW, ROW_COUNT,
 };
@@ -32,7 +32,7 @@ fn messages(problems: &Problems) -> Vec<&str> {
 
 #[test]
 fn says_which_rows_and_columns_have_to_stay_together() {
-    let options = EditOptions::default();
+    let options = Permissions::default();
     let model = Model::default()
         .with("s1", (3, 4), "Number(1.0)")
         .protect(ORDERS);
@@ -74,7 +74,7 @@ fn says_which_rows_and_columns_have_to_stay_together() {
 /// cells have to stay together.
 #[test]
 fn a_range_whose_lock_does_not_name_its_cells_stays_as_it_is() {
-    let options = EditOptions::default();
+    let options = Permissions::default();
     let no_lock = ORDERS.replace(r#","lockedWhen":"=$E2=1""#, "");
     let with_lock = |lock: &str| ORDERS.replace("=$E2=1", lock);
 
@@ -170,7 +170,7 @@ fn no_allowed_sort_opens_a_locked_cell() {
 
         let locked: Vec<CellPos> = cells_of(sorted).filter(|&at| model.is_closed(at)).collect();
         let rows = A1Reference::new(Some("Data"), sorted);
-        let problems = check_sort(&rows, &model, &EditOptions::default());
+        let problems = check_sort(&rows, &model, &Permissions::default());
         if !problems.as_slice().is_empty() {
             assert!(!locked.is_empty(), "{sorted:?}: nothing is locked");
             refused += 1;
@@ -227,13 +227,13 @@ fn a_cut_that_the_document_refuses_has_a_reason_in_words() {
             object: DocumentObject::ProtectedRange(model.protected[0].clone()),
         };
         document
-            .change(ObjectChanges::new(vec![put]).unwrap().into())
+            .change_as_this_person(ObjectChanges::new(vec![put]).unwrap().into())
             .unwrap();
         let moved = MovedCells::cut(&sheet_id, &sheet_id, cut);
         let outcome = document.move_cells(&moved, ObjectChanges::default(), &A1Text);
 
         let named = |cells| A1Reference::new(Some("Data"), cells);
-        let options = EditOptions::default();
+        let options = Permissions::default();
         let problems = check_cut(&named(source), &named(cut.target()), &model, &options);
         if let Err(refusal) = outcome {
             assert!(matches!(

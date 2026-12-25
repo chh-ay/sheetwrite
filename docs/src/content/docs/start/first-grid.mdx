@@ -21,13 +21,7 @@ npm install @sheetwrite/core
 <Step title="Create the grid" titleSize="h2">
 
 ```ts compile runnable title="Complete first grid"
-import {
-  createGrid,
-  createGridFromSnapshot,
-  initSheetwrite,
-  type ColumnarData,
-  type Workbook,
-} from "@sheetwrite/core";
+import { createGrid, type ColumnarData, type Workbook } from "@sheetwrite/core";
 import "@sheetwrite/core/styles.css";
 
 const host = document.querySelector<HTMLElement>("#grid");
@@ -57,14 +51,15 @@ const data: ColumnarData = {
   },
 };
 
-await initSheetwrite();
-const grid = createGrid(host, { workbook, data });
+const grid = await createGrid(host, { workbook, data });
 grid.on("change", ({ transaction }) => {
   console.log(transaction.patches);
 });
 ```
 
-Call `initSheetwrite()` before `createGrid`. It is safe to call more than once: calls at the same time share one start, and a failed start can be tried again. Call `grid.destroy()` when you remove its element for good.
+`createGrid` loads the engine by itself. If the start fails, the promise rejects and you can call `createGrid` again.
+
+Call `grid.destroy()` when you remove its element for good. If the element can go away while the grid starts, pass a `signal` too: see [Clean up](/docs/frameworks/vanilla/#clean-up).
 
 Put a sheet's validation rules and protected ranges on the sheet you pass to `createGrid` (`validationRules`, `protectedRanges`) rather than setting them one call at a time after it: each call is a transaction of its own. [Many rules at once](/docs/features/data/validation-protection-and-notes/#many-rules-at-once) has the measured difference.
 
@@ -93,13 +88,14 @@ Your users can type the same formula into the cell. `GROUPBY`, `LAMBDA`, regress
 </Step>
 <Step title="Save and open the document" titleSize="h2">
 
-`exportSnapshot()` returns the whole workbook: values, formulas, styles and sheet settings. Store it as JSON, and open it later with `createGridFromSnapshot`. The selection, scroll position and zoom are not saved in it.
+`exportSnapshot()` returns the whole workbook: values, formulas, styles and sheet settings. Store it as JSON, and open it later by passing it to `createGrid` as `snapshot`. The selection, scroll position and zoom are not saved in it.
 
 ```ts prelude="core" partial="continues the complete example above" title="Save and open"
 const saved = JSON.stringify(grid.exportSnapshot());
 grid.destroy();
 
-const reopened = createGridFromSnapshot(host, JSON.parse(saved));
+const snapshot = JSON.parse(saved) as WorkbookSnapshot;
+const reopened = await createGrid(host, { snapshot });
 console.log(reopened.store.getCell({ sheet: "sales", row: 3, col: 1 }).resolved); // 25
 // Call reopened.destroy() when the host is removed.
 ```
@@ -111,7 +107,13 @@ To save to a server, send each change as it happens instead of whole snapshots. 
 
 ## Try it
 
-<LiveGrid name="first-grid" height={176} label="The Sales sheet of the first grid" caption="The grid from the example. Edit an amount, or type `=SUM(B1:B3)` in the empty row." />
+```sheet label="The Sales sheet of the first grid" rows=4
+| Notebook | 12 |
+| Pen      | 4  |
+| Folder   | 9  |
+```
+
+The grid from the example. Edit an amount, or type `=SUM(B1:B3)` in the empty row.
 
 ## Next steps
 

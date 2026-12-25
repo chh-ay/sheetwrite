@@ -3,18 +3,18 @@
 use std::borrow::Cow;
 use std::sync::LazyLock;
 
-use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Axis, CellPos};
 use sheetwrite_document::{
-    BlockCell, BlockSize, CalculatedCells, CellBlock, CellStep, EditOptions, EditableWorkbook,
-    EditedSheet, EditedWorkbook, Formula, FormulaReference, FormulaReferences, LockState, NoRoom,
-    Permissions, ProtectedRange, RuleAnswer, RuleValue, SheetArea, SheetId, TriedCell, UndoList,
+    AllowedChange, BlockCell, BlockSize, CalculatedCells, CellBlock, Change, ChangeRefusal,
+    EditOptions, EditableWorkbook, EditedSheet, EditedWorkbook, Formula, FormulaReference,
+    FormulaReferences, LockState, Permissions, ProtectedRange, ProtectedWorkbook, RuleAnswer,
+    RuleValue, SheetArea, SheetId, Style, StyleRuns, TriedCell, TypedCells, UndoList,
     ValidationRule,
 };
 use sheetwrite_engine::check_formula_syntax;
 
 use crate::formula_text::moved_formula;
-use crate::workbook_file::{moved, offsets_of, FileSheet, WorkbookFile};
+use crate::workbook_file::{moved, offsets_of, ChangedCells, FileSheet, WorkbookFile};
 
 /// The file has no ids that last, so a sheet's place in the list serves as one.
 const ID_START: &str = "sheet-";
@@ -61,23 +61,13 @@ fn is_covered(whole: Area, areas: &[Area]) -> bool {
     left.is_empty()
 }
 
-impl EditedWorkbook for WorkbookFile {
-    fn local_revision(&self) -> u32 {
-        0
-    }
+/// A file while a list of edits is made in memory.
+pub(crate) struct FileEdits<'f>(pub(crate) &'f mut WorkbookFile);
 
-    fn sheet(&self, typed_name: &str) -> Option<EditedSheet> {
-        let index = self.sheet_indexes().index_of_name(typed_name)?;
-        Some(EditedSheet {
-            sheet_id: SheetId::new(&format!("{ID_START}{index}"))?,
-            name: self.sheets.get(index)?.name.clone(),
-            size: BlockSize::new(Axis::Row.length(), Axis::Column.length())?,
-        })
-    }
-
+impl ProtectedWorkbook for FileEdits<'_> {
     /// The reader doesn't give them yet; `edit` refuses a protected sheet as a whole. Without
     /// them, nothing asks for the locks below, which are closed to be safe.
-    fn protected_ranges(&self, _sheet_id: &SheetId) -> Vec<&ProtectedRange> {
+    fn protected_ranges(&self, _sheet_id: &SheetId, _areas: &[Area]) -> Vec<ProtectedRange> {
         Vec::new()
     }
 
@@ -102,16 +92,30 @@ impl EditedWorkbook for WorkbookFile {
         _sheet_id: &SheetId,
         _lock: &Formula,
         _written_at: CellPos,
-        area: Area,
+        _area: Area,
     ) -> Vec<LockState> {
-        let rows = area.last().row.index() - area.first().row.index() + 1;
-        let columns = area.last().col.index() - area.first().col.index() + 1;
-        vec![LockState::Locked; usize_from_u32(rows) * usize_from_u32(columns)]
+        // A cell without an answer counts as locked.
+        Vec::new()
+    }
+}
+
+impl EditedWorkbook for FileEdits<'_> {
+    fn local_revision(&self) -> u32 {
+        0
+    }
+
+    fn sheet(&self, typed_name: &str) -> Option<EditedSheet> {
+        let index = self.0.sheet_indexes().index_of_name(typed_name)?;
+        Some(EditedSheet {
+            sheet_id: SheetId::new(&format!("{ID_START}{index}"))?,
+            name: self.0.sheets.get(index)?.name.clone(),
+            size: BlockSize::new(Axis::Row.length(), Axis::Column.length())?,
+        })
     }
 
     /// The reader doesn't give them yet either, and `edit` says so. Without them, nothing asks for
     /// the values below.
-    fn validation_rules(&self, _sheet_id: &SheetId) -> Vec<&ValidationRule> {
+    fn validation_rules(&self, _sheet_id: &SheetId, _areas: &[Area]) -> Vec<ValidationRule> {
         Vec::new()
     }
 
@@ -141,7 +145,7 @@ impl EditedWorkbook for WorkbookFile {
         areas: &[Area],
         is_clear: bool,
     ) -> Option<CalculatedCells> {
-        let filled_areas = &self.sheet_with_id(sheet_id)?.filled_areas;
+        let filled_areas = &self.0.sheet_with_id(sheet_id)?.filled_areas;
         let fixed = filled_areas.iter().find(|filled| {
             let may_change = if filled.is_old_array {
                 is_covered(filled.area, areas)
@@ -161,7 +165,7 @@ impl EditedWorkbook for WorkbookFile {
     }
 
     fn holds(&self, area: &SheetArea, block: &CellBlock) -> bool {
-        let (Some(sheet), Some(content)) = (self.sheet_with_id(&area.sheet_id), block.content())
+        let (Some(sheet), Some(content)) = (self.0.sheet_with_id(&area.sheet_id), block.content())
         else {
             return false;
         };
@@ -174,7 +178,8 @@ impl EditedWorkbook for WorkbookFile {
     }
 
     fn is_blank(&self, area: &SheetArea) -> bool {
-        self.sheet_with_id(&area.sheet_id)
+        self.0
+            .sheet_with_id(&area.sheet_id)
             .is_none_or(|sheet| sheet.cells_in(area.area).next().is_none())
     }
 
@@ -196,24 +201,52 @@ impl EditedWorkbook for WorkbookFile {
         }
     }
 
-    fn check_room(&self, _steps: &[CellStep]) -> Result<(), NoRoom> {
+    fn typed_cells(&self, _cells: &SheetArea, _text: &str) -> Option<Vec<TypedCells>> {
+        None
+    }
+
+    fn styles_after(&self, _cells: &SheetArea, _change: Option<&Style>) -> Option<StyleRuns> {
+        None
+    }
+
+    fn check_changes(&self, _changes: Vec<AllowedChange>) -> Result<(), ChangeRefusal> {
         Ok(())
     }
 }
 
-impl EditableWorkbook for WorkbookFile {
-    fn apply(&mut self, steps: Vec<CellStep>, _undo_list: UndoList) -> Result<(), NoRoom> {
-        for step in steps {
-            let id = step.area().sheet_id.clone();
-            if let Some(sheet) = self.sheet_with_id_mut(&id) {
-                sheet.change(step);
+impl EditableWorkbook for FileEdits<'_> {
+    fn make(&mut self, changes: Vec<AllowedChange>) -> Result<(), ChangeRefusal> {
+        for change in changes {
+            let (sheet_id, cells) = match change.into_change() {
+                Change::Cells {
+                    sheet,
+                    first,
+                    block,
+                } => (sheet, ChangedCells::Written { first, block }),
+                Change::ClearCells(area) => (area.sheet_id, ChangedCells::Cleared(area.area)),
+                Change::Shift { .. }
+                | Change::CutToSheet { .. }
+                | Change::Permute { .. }
+                | Change::ScatteredCells { .. }
+                | Change::Styles { .. }
+                | Change::Document(_) => return Err(ChangeRefusal::NotMadeHere),
+            };
+            if let Some(sheet) = self.0.sheet_with_id_mut(&sheet_id) {
+                sheet.change(cells);
             }
-        }
-
-        for sheet in &mut self.sheets {
-            sheet.finish_changes();
         }
 
         Ok(())
     }
+
+    fn finish(self, _undo_list: UndoList) -> Result<u32, ChangeRefusal> {
+        for sheet in &mut self.0.sheets {
+            sheet.finish_changes();
+        }
+
+        Ok(self.local_revision())
+    }
+
+    /// The command ends when its edits are refused, and the file was only read.
+    fn take_back(self) {}
 }

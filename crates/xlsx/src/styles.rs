@@ -1,5 +1,3 @@
-//! The cell formats of a workbook.
-
 mod alignment;
 mod border;
 mod color;

@@ -1,22 +1,11 @@
-//! Incremental cache of one pivot table; the `PIVOTBY` formula has none.
-//!
-//! For each source row the cache keeps the group it belongs to on the row
-//! axis and on the column axis, and the values it contributed. For every pair
-//! of row and column groups, at every level (leaf, subtotal and grand total),
-//! it keeps one partial aggregate per value field. An edit of k source rows
-//! removes the old contribution of each row and adds the new one in every
-//! pair of groups on the row's paths: O(k · (row levels + 1) · (column
-//! levels + 1) · value fields) partial updates, independent of the source
-//! size.
-//!
-//! COUNT and COUNTA keep reversible counters; SUM and AVERAGE keep an exact
-//! sum, so removals do not drift from a fresh build. MIN, MAX and
-//! DISTINCTCOUNT keep a counted ordered multiset, so removing an extreme reads
-//! the next one without a scan of the source rows.
-//!
-//! Group keys, their order and the numbers that aggregates count come from
-//! [`crate::eval::analysis::grouping`], which `GROUPBY` and `PIVOTBY` share.
-//! The output's report layout is in [`layout`].
+//! An incremental cache of one pivot table; the `PIVOTBY` formula has none. For each source row it
+//! keeps the row and column group it belongs to and the values it contributed, and for every pair
+//! of groups, at every level, one partial aggregate per value field. An edit takes the old
+//! contribution of each edited row out and adds the new one in every pair on the row's paths, so
+//! its cost does not depend on the source size. SUM and AVERAGE keep an exact sum, so removals do
+//! not drift from a fresh build. MIN, MAX and DISTINCTCOUNT keep a counted ordered multiset, so
+//! removing an extreme reads the next one without a scan of the source rows. Group keys and their
+//! order come from [`crate::eval::analysis::grouping`], which `GROUPBY` and `PIVOTBY` share.
 
 pub(crate) mod calc;
 mod cell_path;
@@ -49,13 +38,11 @@ use crate::store::pivot_output::MAX_PIVOT_OUTPUT_CELLS;
 use crate::types::{FormulaError, Value};
 use exact_sum::ExactSum;
 
-/// The first field number of grouped fields in a definition: grouped field
-/// `g` is `GROUP_FIELD_BASE + g`, past every source field (Excel's 16,384
-/// columns), so a column added to the source does not renumber it. The
-/// cache numbers it after the source's own fields.
+/// Grouped field `g` is `GROUP_FIELD_BASE + g` in a definition, past every source field (Excel's
+/// 16,384 columns), so a column added to the source does not renumber it. The cache numbers it
+/// after the source's own fields.
 pub(crate) const GROUP_FIELD_BASE: usize = 16_384;
-/// The first field number of calculated fields on the wire: value field
-/// `CALC_FIELD_BASE + c` shows calculated field `c`.
+/// On the wire, value field `CALC_FIELD_BASE + c` shows calculated field `c`.
 pub(crate) const CALC_FIELD_BASE: usize = 32_768;
 
 pub(crate) use cell_path::{CellArea, CellPath};
@@ -69,39 +56,34 @@ pub(crate) use update::MustRebuild;
 pub(crate) use update::SourceChange;
 pub(crate) use update::UpdatedCache;
 
-/// Row and column groups one pivot may hold; more gives `#NUM!`.
+/// More groups give `#NUM!`.
 pub(crate) const MAX_PIVOT_GROUPS: usize = 100_000;
 
-/// A row outside the pivot: filtered out, or with an error in a key field.
+/// This marks a row that is filtered out, or has an error in a key field.
 const NO_GROUP: u32 = u32::MAX;
-/// Value fields whose new contributions an in-place row update keeps on the
-/// stack. A pivot with more updates its rows by leaving and entering their
-/// groups.
+/// An in-place row update keeps the new contributions of this many value fields on the stack. A
+/// pivot with more updates its rows by leaving and entering their groups.
 const IN_PLACE_VALUES: usize = 8;
-/// What moving one row in or out of its groups costs, in rows a build
-/// groups: a move updates its pair at every level, a build its leaf pair
-/// and rolls the levels up once. On 100,000 rows with three row fields and
-/// one column field, a move cost about 1.5 times a build's row.
+/// What moving one row in or out of its groups costs, in rows a build groups: a move updates its
+/// pair at every level, a build its leaf pair and rolls the levels up once. With three row fields
+/// and one column field a move cost about 1.5 times a build's row.
 const MOVE_COST: usize = 2;
-/// A cache whose filters keep fewer than one source row in this many is
-/// built again rather than given new filters: that pass tests every source
-/// row, and on 100,000 rows a build of the tenth a slicer click keeps cost
-/// less than that pass and the build after it.
+/// A cache whose filters keep fewer than one source row in this many is built again rather than
+/// given new filters: that pass tests every source row, and a build of the tenth a slicer click
+/// keeps cost less than that pass.
 const FEW_GROUPED_ROWS_DIVISOR: usize = 4;
-/// New filters are first tried on this many blocks of neighbouring rows,
-/// spread over the source. Spread, so sorted sources give a fair sample;
-/// neighbours, so items that repeat every few rows do too.
+/// New filters are first tried on this many blocks of neighbouring rows, spread over the source.
+/// Spread, so sorted sources give a fair sample; neighbours, so items that repeat every few rows do
+/// too.
 const SAMPLE_BLOCKS: usize = 32;
 const SAMPLE_BLOCK_ROWS: usize = 32;
-/// Between the aggregation and the field in a value field's caption.
 const CAPTION_JOIN: &str = " of ";
 /// Group 0 of each axis is the grand total.
 const ROOT: u32 = 0;
 
-/// What a source row contributed to one value field, stored per row so an
-/// edit can remove exactly the old contribution. A text payload is a
-/// [`TextIds`] id for DISTINCTCOUNT and unused otherwise; an error payload
-/// is its error slot.
+/// The kind of what a source row contributed to one value field, stored per row so an edit can
+/// remove exactly the old contribution. A text payload is a [`TextIds`] id for DISTINCTCOUNT and
+/// unused otherwise; an error payload is its error slot.
 const CONTRIBUTION_BLANK: u8 = 0;
 const CONTRIBUTION_NUMBER: u8 = 1;
 const CONTRIBUTION_TEXT: u8 = 2;
@@ -114,15 +96,14 @@ const TAG_NUMBER: u8 = 0;
 const TAG_TEXT: u8 = 1;
 const TAG_BOOL: u8 = 2;
 
-// Field types that [`source_fields`] reports for the field list: the one
-// type of every nonblank value, blank for an empty field, or mixed.
+// The field list shows the one type of every nonblank value of a field, blank for an empty field,
+// or mixed.
 const FIELD_BLANK: u8 = 0;
 const FIELD_NUMBER: u8 = 1;
 const FIELD_TEXT: u8 = 2;
 const FIELD_BOOL: u8 = 3;
 const FIELD_MIXED: u8 = 4;
 
-/// How a value field combines the values of a group's source rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Aggregation {
     Sum,
@@ -140,9 +121,8 @@ pub(crate) enum Aggregation {
 }
 
 impl Aggregation {
-    /// The wire code: SUM 0, COUNT 1, AVERAGE 2, MIN 3, MAX 4, COUNTA 5,
-    /// DISTINCTCOUNT 6, PRODUCT 8, STDEV 9, STDEVP 10, VAR 11, VARP 12 (7
-    /// marks a measure).
+    /// The wire codes are SUM 0, COUNT 1, AVERAGE 2, MIN 3, MAX 4, COUNTA 5, DISTINCTCOUNT 6,
+    /// PRODUCT 8, STDEV 9, STDEVP 10, VAR 11 and VARP 12 (7 marks a measure).
     pub(crate) const fn from_code(code: u32) -> Option<Self> {
         Some(match code {
             0 => Self::Sum,
@@ -161,8 +141,7 @@ impl Aggregation {
         })
     }
 
-    /// The caption prefix Excel gives a value field: `StdDev` in "`StdDev`
-    /// of Sales".
+    /// Excel heads a value field with this prefix: `StdDev` in "`StdDev` of Sales".
     const fn caption(self) -> &'static str {
         match self {
             Self::Sum => "Sum",
@@ -185,9 +164,8 @@ impl Aggregation {
         !matches!(self, Self::Count | Self::CountA)
     }
 
-    /// PRODUCT and the deviations read every number, so they keep them all
-    /// like MIN and MAX: removing a row then needs no division or
-    /// cancellation that would drift from a fresh build.
+    /// PRODUCT and the deviations keep every number like MIN and MAX: removing a row then needs no
+    /// division or cancellation that would drift from a fresh build.
     const fn keeps_multiset(self) -> bool {
         matches!(
             self,
@@ -202,8 +180,7 @@ impl Aggregation {
         )
     }
 
-    /// SUM and AVERAGE read the exact sum; the deviations take their mean
-    /// from it.
+    /// The deviations take their mean from the exact sum.
     const fn keeps_sum(self) -> bool {
         matches!(
             self,
@@ -212,25 +189,21 @@ impl Aggregation {
     }
 }
 
-/// One value field of a pivot: the source field it aggregates, how, and an
-/// optional caption that replaces the generated "Sum of Field".
+/// One value field of a pivot. An optional caption replaces the generated "Sum of Field".
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct PivotValue {
     pub(crate) field: usize,
     pub(crate) aggregation: Aggregation,
     pub(crate) name: Option<String>,
-    /// Saved measure identity; measure values keep no row contributions.
+    /// Measure values keep no row contributions.
     pub(crate) measure: Option<String>,
-    /// How the value cells show the aggregate (Show Values As); `None`
-    /// shows it as it is, and keeps the common value field small.
+    /// `None` shows the aggregate as it is, and keeps the common value field small.
     pub(crate) show_as: Option<Box<ShowAs>>,
 }
 
 impl PivotValue {
-    /// The calculated field this value shows, when calculated fields are
-    /// numbered from `first`: [`CALC_FIELD_BASE`] in a saved definition,
-    /// after the source's and grouped fields in a cache. It keeps no row
-    /// contributions.
+    /// Calculated fields are numbered from `first`: [`CALC_FIELD_BASE`] in a saved definition,
+    /// after the source's and grouped fields in a cache. They keep no row contributions.
     pub(crate) fn calculated(&self, first: usize) -> Option<usize> {
         self.measure
             .is_none()
@@ -239,22 +212,21 @@ impl PivotValue {
     }
 }
 
-/// A keep-list: a row stays when its value equals one of `keep`.
+/// A row stays when its value equals one of `keep`.
 #[derive(Clone, Debug)]
 pub(crate) struct PivotFilter {
     pub(crate) field: usize,
     keep: Vec<Value>,
-    /// Indices into `keep` by key bucket, built once so checking a row costs
-    /// one bucket lookup instead of a scan of every kept value. Kept values
-    /// that cannot be keys (errors) match no row, so no bucket holds them.
+    /// Indices into `keep` by key bucket, so checking a row costs one lookup instead of a scan of
+    /// every kept value. Kept errors cannot be keys and match no row, so no bucket holds them.
     buckets: FxHashMap<KeyPart, Vec<usize>>,
-    /// The buckets of nonempty text, by case fold, kept apart so a text row
-    /// looks up its borrowed fold instead of building an owned key.
+    /// Nonempty text has buckets of its own by case fold, so a text row looks up its borrowed fold
+    /// instead of building an owned key.
     text_buckets: FxHashMap<String, Vec<usize>>,
 }
 
-/// The buckets derive from `keep`, so the keep-list alone decides equality,
-/// which decides whether a redefined pivot keeps its cache.
+/// The buckets derive from `keep`, so the keep-list alone decides equality, which decides whether a
+/// redefined pivot keeps its cache.
 impl PartialEq for PivotFilter {
     fn eq(&self, other: &Self) -> bool {
         self.field == other.field && self.keep == other.keep
@@ -281,7 +253,7 @@ impl PivotFilter {
         }
     }
 
-    /// Whether `value` passes; `folded` is a reused case-fold buffer.
+    /// `folded` is a reused case-fold buffer.
     pub(crate) fn keeps(&self, value: &Value, folded: &mut String) -> bool {
         let indices = match value {
             Value::Text(text) => {
@@ -297,8 +269,8 @@ impl PivotFilter {
             }
         };
 
-        // Text that folds to one key shares a bucket, but differs in case only
-        // up to the fold, so compare within it.
+        // Text that folds to one key shares a bucket, but differs in case only up to the fold, so
+        // the bucket is compared again.
         indices.is_some_and(|bucket| {
             bucket
                 .iter()
@@ -322,15 +294,12 @@ impl PivotFilter {
     }
 }
 
-/// Excel's Date Filters Between, as a timeline sets it: keeps the source
-/// rows whose value is a date serial on a day from `start` through `end`,
-/// times of day included. Text, blanks and errors never pass.
+/// Excel's Date Filters Between, as a timeline sets it. It keeps date serials on a day from `start`
+/// through `end`, times of day included. Text, blanks and errors never pass.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct DateFilter {
     pub(crate) field: usize,
-    /// Serial of the first day kept.
     pub(crate) start: f64,
-    /// Serial of the last day kept.
     pub(crate) end: f64,
 }
 
@@ -341,42 +310,40 @@ impl DateFilter {
     }
 }
 
-/// The caption Excel shows for a blank item, which label filters match.
+/// Label filters match this caption of a blank item.
 const BLANK_CAPTION: &str = "(blank)";
 
-/// The label of the grand-total row and column, as Excel shows it.
 const GRAND_TOTAL_LABEL: &str = "Grand Total";
 
-/// The header caption above the row labels in a compact layout.
 const ROW_LABELS_CAPTION: &str = "Row Labels";
 
-/// The header caption above the column labels in a compact layout.
 const COLUMN_LABELS_CAPTION: &str = "Column Labels";
 
-/// What a label filter asks of an item's caption.
 #[derive(Clone, Debug)]
 enum LabelRule {
-    /// Equals, Begins With, Ends With and Contains: a whole-caption Excel
-    /// wildcard pattern (`*`, `?`, `~`), compared without case.
+    /// Equals, Begins With, Ends With and Contains are a whole-caption Excel wildcard pattern (`*`,
+    /// `?`, `~`), compared without case.
     Pattern(Rc<Wildcard>),
-    /// Greater Than, or Greater Than Or Equal To with `inclusive`.
-    Above { bound: Value, inclusive: bool },
-    /// Less Than, or Less Than Or Equal To with `inclusive`.
-    Below { bound: Value, inclusive: bool },
-    /// Between, both ends included.
+    /// With `inclusive` this is Greater Than Or Equal To; [`Self::Below`] is alike.
+    Above {
+        bound: Value,
+        inclusive: bool,
+    },
+    Below {
+        bound: Value,
+        inclusive: bool,
+    },
     Between(Value, Value),
 }
 
-/// Excel's Label Filters condition on one row or column field: a source row
-/// stays when its item passes. A "does not" condition is its positive rule
-/// with `negated`. Order conditions compare as the axis sorts its items.
+/// Excel's Label Filters condition: a source row stays when its item passes. A "does not" condition
+/// is its positive rule with `negated`. Order conditions compare as the axis sorts its items.
 #[derive(Clone, Debug)]
 pub(crate) struct LabelFilter {
     pub(crate) field: usize,
     rule: LabelRule,
     negated: bool,
-    /// The wire operator and operands, which alone decide equality, as the
-    /// rule derives from them.
+    /// The wire operator and operands alone decide equality, as the rule derives from them.
     op: u32,
     operands: [Value; 2],
 }
@@ -387,10 +354,9 @@ impl PartialEq for LabelFilter {
     }
 }
 
-/// Label filter operators on the wire, in pairs of a rule and its negation:
-/// equals, begins with, ends with, contains, greater than, greater than or
-/// equal to, less than, less than or equal to (whose negations are the
-/// other order rules, so they have none), between.
+/// The wire operators come in pairs of a rule and its negation: equals, begins with, ends with,
+/// contains, greater than, greater than or equal to, less than, less than or equal to (whose
+/// negations are the other order rules, so they have none), between.
 const LABEL_EQUALS: u32 = 0;
 const LABEL_NOT_EQUALS: u32 = 1;
 const LABEL_BEGINS_WITH: u32 = 2;
@@ -406,8 +372,7 @@ const LABEL_LESS_OR_EQUAL: u32 = 11;
 const LABEL_BETWEEN: u32 = 12;
 const LABEL_NOT_BETWEEN: u32 = 13;
 
-/// The caption text of an item: its text, a number in General, TRUE or
-/// FALSE, or Excel's "(blank)".
+/// Gives the text, a number in General, TRUE or FALSE, or Excel's "(blank)".
 fn caption_text(value: &Value) -> Cow<'_, str> {
     match value {
         Value::Text(text) if !text.is_empty() => Cow::Borrowed(text),
@@ -419,9 +384,8 @@ fn caption_text(value: &Value) -> Cow<'_, str> {
 }
 
 impl LabelFilter {
-    /// The filter of wire operator `op` on `field`; `None` for an unknown
-    /// operator or a pattern too long to parse. Text conditions read the
-    /// first operand's caption as the pattern.
+    /// Returns `None` for an unknown operator or a pattern too long to parse. Text conditions read
+    /// the first operand's caption as the pattern.
     pub(crate) fn new(field: usize, op: u32, operands: [Value; 2]) -> Option<Self> {
         let pattern = |prefix: &str, suffix: &str| -> Option<LabelRule> {
             let text = caption_text(&operands[0]);
@@ -483,8 +447,7 @@ impl LabelFilter {
     }
 }
 
-/// How Excel's Top 10 filter counts: items, a percent of the parent's
-/// total, or a running sum.
+/// Excel's Top 10 filter counts items, a percent of the parent's total, or a running sum.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum TopBy {
     Items,
@@ -492,7 +455,6 @@ pub(crate) enum TopBy {
     Sum,
 }
 
-/// What a value filter asks of an item's aggregate.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum ValueRule {
     Equal(f64),
@@ -501,11 +463,10 @@ pub(crate) enum ValueRule {
     GreaterOrEqual(f64),
     Less(f64),
     LessOrEqual(f64),
-    /// Both ends included.
     Between(f64, f64),
     NotBetween(f64, f64),
-    /// Excel's Top 10: the largest items (or the smallest, `bottom`) among
-    /// their siblings, `count` of them or up to `count` percent or sum.
+    /// Excel's Top 10 keeps the largest items (or the smallest, `bottom`) among their siblings,
+    /// `count` of them or up to `count` percent or sum.
     Top {
         bottom: bool,
         by: TopBy,
@@ -514,10 +475,9 @@ pub(crate) enum ValueRule {
 }
 
 impl ValueRule {
-    /// The rule of wire operator `op` with operands `first` and `second`:
-    /// 0 to 7 compare (equal, not equal, greater, greater or equal, less,
-    /// less or equal, between, not between); 8 to 10 keep the top items,
-    /// percent or sum and 11 to 13 the bottom ones.
+    /// Operators 0 to 7 compare (equal, not equal, greater, greater or equal, less, less or equal,
+    /// between, not between); 8 to 10 keep the top items, percent or sum and 11 to 13 the bottom
+    /// ones.
     pub(crate) fn from_code(op: u32, first: f64, second: f64) -> Option<Self> {
         let top = |bottom: bool, by: TopBy| Self::Top {
             bottom,
@@ -543,8 +503,7 @@ impl ValueRule {
         })
     }
 
-    /// Whether a comparison keeps `number`; a Top 10 rule ranks siblings
-    /// instead (see [`keep_top`]).
+    /// A Top 10 rule ranks siblings instead (see [`keep_top`]).
     fn compares(self, number: f64) -> bool {
         match self {
             Self::Equal(operand) => number == operand,
@@ -560,9 +519,8 @@ impl ValueRule {
     }
 }
 
-/// Excel's Value Filters on one row or column field: an item stays when its
-/// aggregate of value field `slot` (in output order) passes `rule`. Items
-/// are compared with their siblings under one parent item, and totals then
+/// Excel's Value Filters: an item stays when its aggregate of value field `slot` (in output order)
+/// passes `rule`. Items are compared with their siblings under one parent item, and totals then
 /// count only the items that stay, as in Excel.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ValueFilter {
@@ -571,23 +529,20 @@ pub(crate) struct ValueFilter {
     pub(crate) rule: ValueRule,
 }
 
-/// One item of a value-filtered field: its axis group, that group's parent,
-/// and its aggregate when it is a number.
+/// The aggregate is there only when it is a number.
 struct RankedItem {
     parent: u32,
     group: u32,
     number: Option<f64>,
 }
 
-/// The items of one value-filtered field, and whether the field groups the rows.
 struct RankedField {
     on_rows: bool,
     items: Vec<RankedItem>,
 }
 
-/// Marks in `hidden` the groups of `items` that `rule` leaves out. A Top 10
-/// rule ranks each item among its siblings under one parent. An item
-/// without a number never stays. `groups` are those of the items' axis.
+/// Marks the groups in `hidden` that `rule` leaves out. A Top 10 rule ranks each item among its
+/// siblings under one parent. An item without a number never stays.
 fn hide_failing(
     items: &mut [RankedItem],
     rule: ValueRule,
@@ -628,9 +583,9 @@ fn hide_failing(
     }
 }
 
-/// Marks in `hidden` the ranked `siblings` a Top 10 rule leaves out. By
-/// count, every item tied with the last one kept stays; by percent or sum,
-/// Excel stops at the item that reaches the limit and splits a tie.
+/// Marks the siblings in `hidden` that a Top 10 rule leaves out. By count, every item tied with the
+/// last one kept stays; by percent or sum, Excel stops at the item that reaches the limit and
+/// splits a tie.
 fn keep_top(siblings: &[RankedItem], by: TopBy, count: f64, hidden: &mut [bool]) {
     let total: f64 = siblings.iter().filter_map(|item| item.number).sum();
     let limit = match by {
@@ -658,56 +613,46 @@ fn keep_top(siblings: &[RankedItem], by: TopBy, count: f64, hidden: &mut [bool])
     }
 }
 
-/// Sort by values on one axis level: its items ordered by value field
-/// `slot`'s aggregate in the item of the other axis that `path` names
-/// (outer keys first; empty for the Grand Total), as Excel's Sort Smallest
-/// to Largest or Largest to Smallest on a value cell orders them.
+/// Orders the items of one axis level by value field `slot`'s aggregate in the item of the other
+/// axis that `path` names (outer keys first; empty for the Grand Total), as Excel's Sort Smallest
+/// to Largest on a value cell does.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ValueSort {
     pub(crate) on_rows: bool,
-    /// The sorted level, 0 for the outer field.
     pub(crate) level: usize,
     pub(crate) slot: usize,
     pub(crate) path: Vec<Value>,
     pub(crate) descending: bool,
 }
 
-/// What a pivot table shows: its row and column fields, value fields,
-/// filters, sort directions and layout options. The source and anchor are
-/// the store's; this is all the cache needs to group and aggregate.
+/// All the cache needs to group and aggregate. The source and anchor are the store's.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct PivotDefinition {
     pub(crate) rows: Vec<usize>,
     pub(crate) columns: Vec<usize>,
     pub(crate) values: Vec<PivotValue>,
     pub(crate) filters: Vec<PivotFilter>,
-    /// Date ranges that limit which source rows contribute.
     pub(crate) date_filters: Vec<DateFilter>,
     pub(crate) label_filters: Vec<LabelFilter>,
     pub(crate) value_filters: Vec<ValueFilter>,
-    /// Sort direction of each row level; `true` is descending.
     pub(crate) row_descending: Vec<bool>,
     pub(crate) column_descending: Vec<bool>,
     pub(crate) row_totals: bool,
     pub(crate) column_totals: bool,
-    /// Report layout, subtotals and captions.
     pub(crate) options: OutputOptions,
-    /// Grouped fields, numbered from [`GROUP_FIELD_BASE`] in the lists above.
+    /// These are numbered from [`GROUP_FIELD_BASE`] in the lists above.
     pub(crate) groups: Vec<FieldGroup>,
-    /// Calculated fields, which value fields name by `calculated`.
     pub(crate) calculated: Vec<CalculatedField>,
-    /// Levels whose items sort by a value field instead of their labels.
+    /// These levels sort by a value field instead of their labels.
     pub(crate) value_sorts: Vec<ValueSort>,
 }
 
 impl PivotDefinition {
-    /// Whether any keep-list, date range or label filter limits the rows.
     const fn has_row_filters(&self) -> bool {
         !self.filters.is_empty() || !self.date_filters.is_empty() || !self.label_filters.is_empty()
     }
 
-    /// Every source field the cache reads, grouped fields' base fields
-    /// included, so a source narrower than this is invalid.
+    /// The fields that grouped fields group count too, so a source narrower than this is invalid.
     pub(crate) fn max_field(&self) -> Option<usize> {
         self.rows
             .iter()
@@ -726,10 +671,9 @@ impl PivotDefinition {
             .max()
     }
 
-    /// Whether `other` differs from this definition in its row filters
-    /// alone, which [`PivotCache::update`] takes.
+    /// [`PivotCache::update`] takes new row filters alone.
     pub(crate) fn same_but_row_filters(&self, other: &Self) -> bool {
-        // Named field by field, so a new field must say which side it is on.
+        // The fields are named one by one, so a new field must say which side it is on.
         let Self {
             rows,
             columns,
@@ -761,19 +705,16 @@ impl PivotDefinition {
             && *value_sorts == other.value_sorts
     }
 
-    /// Whether a source edit rebuilds the cache instead of updating it: an
-    /// automatic grouping bound moves every key, and a calculated field resolves its names against
-    /// the headers, so an edit that changes them (`headers_changed`)
-    /// resolves them again.
+    /// An automatic grouping bound moves every key, and a calculated field resolves its names
+    /// against the headers, so such an edit rebuilds the cache.
     pub(crate) fn rebuilds_on_edit(&self, headers_changed: bool) -> bool {
         (headers_changed && !self.calculated.is_empty())
             || self.groups.iter().any(FieldGroup::has_auto_bounds)
     }
 
-    /// The definition with grouped field `GROUP_FIELD_BASE + g` numbered
-    /// `width + g`, after a source of `width` fields, as a
-    /// [`GroupedSource`] reads it, and calculated field `c`'s value fields
-    /// numbered after the grouped ones, where the cache keeps their names.
+    /// Numbers grouped field `GROUP_FIELD_BASE + g` as `width + g`, after a source of `width`
+    /// fields, as a [`GroupedSource`] reads it, and calculated fields after the grouped ones, where
+    /// the cache keeps their names.
     fn with_grouped_fields(&self, width: usize) -> Self {
         let renumber = |field: &mut usize| {
             if *field >= GROUP_FIELD_BASE {
@@ -817,7 +758,6 @@ impl PivotDefinition {
         definition
     }
 
-    /// Heap bytes the definition owns: field lists, value names and filter keeps.
     pub(crate) fn retained_bytes(&self) -> usize {
         (self.rows.capacity() + self.columns.capacity()) * size_of::<usize>()
             + value_bytes(&self.values)
@@ -843,7 +783,6 @@ impl PivotDefinition {
     }
 }
 
-/// Heap bytes of a value-field list: its entries, names and measure IDs.
 fn value_bytes(values: &Vec<PivotValue>) -> usize {
     values.capacity() * size_of::<PivotValue>()
         + values
@@ -864,7 +803,6 @@ fn text_bytes(values: &[Value]) -> usize {
         .sum()
 }
 
-/// The data rows of a pivot source. Row 0 is the first row below the header.
 pub(crate) trait PivotSource {
     fn rows(&self) -> usize;
     fn width(&self) -> usize;
@@ -873,19 +811,19 @@ pub(crate) trait PivotSource {
 }
 
 struct AxisGroup {
-    /// The key of the group's first source row, as `PIVOTBY` shows it.
+    /// This is the key of the group's first source row, as `PIVOTBY` shows it.
     label: Value,
-    /// The source row `label` came from.
+    /// The source row that `label` came from.
     donor: u32,
     parent: u32,
     depth: u32,
-    /// Source rows in the group; a group with none is removed.
+    /// A group without rows is removed.
     rows: u32,
     next_same_hash: u32,
 }
 
-/// The groups of one axis: a tree whose level `n` groups rows by the first
-/// `n` axis fields, with the grand total at the root.
+/// A tree whose level `n` groups rows by the first `n` axis fields, with the grand total at the
+/// root.
 struct Axis {
     width: usize,
     groups: Vec<AxisGroup>,
@@ -919,10 +857,9 @@ impl Axis {
         }
     }
 
-    /// Counts source `row` in its group at every level, creating missing
-    /// groups. A row before a group's donor, or the donor itself, sets its
-    /// label. The caller checked that no key is an error. Returns the leaf
-    /// group and whether a group was created or relabeled.
+    /// Counts source `row` in its group at every level, creating missing groups. A row before a
+    /// group's donor, or the donor itself, sets its label. The caller checked that no key is an
+    /// error. Returns the leaf group and whether a group was created or relabeled.
     fn enter(&mut self, keys: &[Value], row: u32) -> (u32, bool) {
         self.groups[ROOT as usize].rows += 1;
         let mut parent = ROOT;
@@ -952,8 +889,8 @@ impl Axis {
         (parent, changed)
     }
 
-    /// Lets source `row`, a member of `group` with key `value`, name the
-    /// group when it comes first. Whether the label changed.
+    /// Lets source `row`, a member of `group` with key `value`, name the group when it comes first.
+    /// Returns whether the label changed.
     #[inline]
     fn offer_label(&mut self, group: u32, value: &Value, row: u32) -> bool {
         let entry = &mut self.groups[group as usize];
@@ -979,8 +916,7 @@ impl Axis {
         None
     }
 
-    /// Stores the new `group` under its key's `hash`, at the head of the
-    /// chain of groups whose keys share it.
+    /// The new group goes to the head of the chain of groups whose keys share its hash.
     fn insert(&mut self, hash: u64, mut group: AxisGroup) -> u32 {
         group.next_same_hash = self.by_hash.get(&hash).copied().unwrap_or(NO_GROUP);
 
@@ -997,11 +933,9 @@ impl Axis {
         index
     }
 
-    /// Uncounts source `row` from `leaf` up to the root. `kept` is the leaf
-    /// the row entered again, if any; groups on its path still hold the row.
-    /// Pushes each surviving group that lost its label row to `orphans`,
-    /// with that row. Returns whether a group lost its last row and was
-    /// removed.
+    /// Uncounts source `row` from `leaf` up to the root. `kept` is the leaf the row entered again,
+    /// if any; groups on its path still hold the row. Pushes each surviving group that lost its
+    /// label row to `orphans`, with that row. Returns whether a group was removed.
     fn leave(&mut self, leaf: u32, row: u32, kept: u32, orphans: &mut Vec<(u32, u32)>) -> bool {
         let mut group = leaf;
         let mut removed = false;
@@ -1025,11 +959,9 @@ impl Axis {
         }
     }
 
-    /// Gives each orphaned group its first remaining member as label row, as
-    /// `PIVOTBY` labels a group by its first row. Every row has its final
-    /// group, so leaves and source values agree. All members follow the old
-    /// label row, so the walk reads only the in-memory `leaves` up to the
-    /// next member, and one source value per group. Returns whether a label
+    /// Gives each orphaned group its first remaining member as label row, as `PIVOTBY` labels a
+    /// group by its first row. Every row has its final group by now. All members follow the old
+    /// label row, so the walk reads only `leaves` up to the next member. Returns whether a label
     /// changed.
     fn adopt_donors(
         &mut self,
@@ -1040,9 +972,8 @@ impl Axis {
     ) -> bool {
         let mut relabeled = false;
         for &(group, old_donor) in orphans {
-            // A later leave emptied the group (its slot may since hold a new
-            // group with another label row), or a lower row entered and
-            // named it: nothing to find.
+            // A later leave emptied the group (its slot may since hold a new group with another
+            // label row), or a lower row entered and named it.
             let entry = &self.groups[group as usize];
             if entry.rows == 0 || entry.donor != old_donor {
                 continue;
@@ -1054,8 +985,8 @@ impl Axis {
                 continue;
             };
 
-            // The donor is a member, so its key equals the group's and the
-            // group keeps its hash chain.
+            // The donor is a member, so its key equals the group's and the group keeps its hash
+            // chain.
             let label = source.value(donor, fields[depth as usize - 1]);
             let entry = &mut self.groups[group as usize];
             entry.donor = donor as u32;
@@ -1067,7 +998,6 @@ impl Axis {
         relabeled
     }
 
-    /// The first row from `start` that `group`, at `depth`, holds.
     fn first_member_from(
         &self,
         leaves: &[u32],
@@ -1076,10 +1006,8 @@ impl Axis {
         depth: u32,
     ) -> Option<usize> {
         if depth as usize == self.width {
-            // A leaf group's members are the rows whose leaf it is: one
-            // comparison per row, where walking each row's ancestors costs
-            // a parent chain. Leaf groups have the most rows between
-            // members, so this is the longest scan.
+            // A leaf group's members are the rows whose leaf it is: one comparison per row instead
+            // of a walk up each row's ancestors. This is the longest scan.
             return leaves
                 .get(start..)
                 .and_then(|rest| rest.iter().position(|&leaf| leaf == group))
@@ -1118,9 +1046,8 @@ impl Axis {
         self.live -= 1;
     }
 
-    /// Whether `keys`, one per level, still select `leaf` and its ancestors
-    /// for `row`, a member of them, and leave each label as it is: entering
-    /// the row again would change nothing.
+    /// Whether entering `row` again under `keys` would change nothing: they still select `leaf` and
+    /// its ancestors and leave each label as it is.
     fn selects(&self, leaf: u32, keys: &[Value], row: u32) -> bool {
         let mut group = leaf;
         for key in keys.iter().rev() {
@@ -1138,7 +1065,6 @@ impl Axis {
         true
     }
 
-    /// `group` and its ancestors, the root last.
     fn path(&self, mut group: u32, path: &mut Vec<u32>) {
         path.clear();
         loop {
@@ -1157,8 +1083,7 @@ impl Axis {
         group
     }
 
-    /// The label of `group` in the header cell of axis level `level`: its own
-    /// key or an ancestor's, `Total` just below a subtotal, `Grand Total` for
+    /// Gives the group's own key or an ancestor's, `Total` just below a subtotal, `Grand Total` for
     /// the root, or blank.
     fn level_label(&self, group: u32, level: usize) -> Value {
         let depth = self.groups[group as usize].depth as usize;
@@ -1177,7 +1102,6 @@ impl Axis {
         }
     }
 
-    /// Whether `group` or one of its ancestors is marked in `hidden`.
     fn hides(&self, mut group: u32, hidden: &[bool]) -> bool {
         while group != ROOT && group != NO_GROUP {
             if hidden[group as usize] {
@@ -1203,8 +1127,8 @@ impl Axis {
     }
 }
 
-/// Distinct text keys of DISTINCTCOUNT fields, case-folded and counted, so a
-/// row's contribution stores a small id instead of its text.
+/// Case-folded and counted text keys of DISTINCTCOUNT fields, so a row's contribution stores a
+/// small id instead of its text.
 #[derive(Default)]
 struct TextIds {
     ids: FxHashMap<Rc<str>, u32>,
@@ -1214,7 +1138,7 @@ struct TextIds {
 }
 
 impl TextIds {
-    /// The id of `folded`, a case fold from [`fold_case_into`].
+    /// `folded` is a case fold from [`fold_case_into`].
     fn acquire(&mut self, folded: &str) -> u32 {
         if let Some(&id) = self.ids.get(folded) {
             self.uses[id as usize] += 1;
@@ -1255,20 +1179,19 @@ impl TextIds {
     }
 }
 
-/// The partial aggregate of one value field over one pair of groups.
 #[derive(Default)]
 struct Partial {
-    /// The numbers' exact sum, for SUM and AVERAGE only.
+    /// Only the aggregations that [`Aggregation::keeps_sum`] names keep this.
     sum: ExactSum,
     numbers: u32,
     nonblank: u32,
-    /// Error rows by source row: the first one is the aggregate's error.
+    /// The first error by source row is the aggregate's error.
     #[expect(
         clippy::type_complexity,
         reason = "an optional boxed map: error-free partials keep one pointer, not an inline tree header; a named wrapper would add nothing"
     )]
     errors: Option<Box<BTreeMap<u32, FormulaError>>>,
-    /// `(tag, key) → rows` for MIN, MAX and DISTINCTCOUNT.
+    /// `(tag, key) → rows` of the aggregations that keep a multiset.
     #[expect(
         clippy::type_complexity,
         reason = "an optional boxed map: SUM, COUNT and AVERAGE partials keep one pointer, not an unused tree header; a named wrapper would add nothing"
@@ -1276,8 +1199,8 @@ struct Partial {
     multiset: Option<Box<BTreeMap<(u8, u64), u32>>>,
 }
 
-/// Number bits that sort like the numbers: flip negatives, set the sign bit
-/// of positives. Negative zero folds into zero.
+/// Number bits that sort like the numbers: negatives are flipped and positives get the sign bit.
+/// Negative zero folds into zero.
 fn ordered_bits(number: f64) -> u64 {
     let bits = (number + 0.0).to_bits();
     if bits >> 63 == 1 {
@@ -1295,8 +1218,7 @@ const fn number_from_ordered_bits(bits: u64) -> f64 {
     })
 }
 
-/// `number`, or `#NUM!` when an aggregate overflowed, as the worksheet
-/// functions report it.
+/// An aggregate that overflowed is `#NUM!`, as the worksheet functions report it.
 const fn finite_number(number: f64) -> Value {
     if number.is_finite() {
         Value::number(number)
@@ -1306,9 +1228,8 @@ const fn finite_number(number: f64) -> Value {
 }
 
 impl Partial {
-    // Inline at each caller: a row added or removed, and a value replaced
-    // in place. With more than one caller wasm-opt keeps it out of line,
-    // and every edit then pays a call per aggregate.
+    // This is inline at each caller. With more than one caller wasm-opt keeps it out of line, and
+    // every edit then pays a call per aggregate.
     #[inline(always)]
     fn update(
         &mut self,
@@ -1358,8 +1279,7 @@ impl Partial {
         }
     }
 
-    /// Adds or removes the `error` of source `row`. Inlined into
-    /// [`Self::update`], which runs it for every changed source row.
+    /// This is inlined into [`Self::update`], which runs it for every changed source row.
     #[inline(always)]
     fn count_error(&mut self, row: u32, error: FormulaError, adding: bool) {
         if adding {
@@ -1372,8 +1292,7 @@ impl Partial {
         }
     }
 
-    /// Adds or removes one occurrence of `key` in the multiset. Inlined into
-    /// [`Self::update`], which runs it for every changed source row.
+    /// This is inlined into [`Self::update`], which runs it for every changed source row.
     #[inline(always)]
     fn count_key(&mut self, key: (u8, u64), adding: bool) {
         let multiset = self.multiset.get_or_insert_default();
@@ -1394,7 +1313,7 @@ impl Partial {
         }
     }
 
-    /// Adds the rows `other` aggregates, as if each had been added here.
+    /// The result is as if each row of `other` had been added here.
     fn merge(&mut self, other: &Self) {
         self.sum.merge(&other.sum);
         self.numbers += other.numbers;
@@ -1454,9 +1373,8 @@ impl Partial {
         }
     }
 
-    /// PRODUCT of the numbers: 0 without numbers, as the worksheet
-    /// function's. The walk stops at a zero factor or once the product
-    /// overflows, so a large group costs a few dozen factors, not one per
+    /// PRODUCT without numbers is 0, as the worksheet function's. The walk stops at a zero factor
+    /// or once the product overflows, so a large group costs a few dozen factors, not one per
     /// distinct number.
     #[cold]
     #[inline(never)]
@@ -1478,10 +1396,9 @@ impl Partial {
         finite_number(product)
     }
 
-    /// VAR, VARP, STDEV or STDEVP of the numbers: `#DIV/0!` without two
-    /// numbers (one for the population forms). The mean comes from the
-    /// exact sum the partial keeps, so one pass over the distinct numbers
-    /// sums the squared deviations, as the worksheet functions do.
+    /// Gives `#DIV/0!` without two numbers (one for the population forms). The mean comes from the
+    /// exact sum, so one pass over the distinct numbers sums the squared deviations, as the
+    /// worksheet functions do.
     #[cold]
     #[inline(never)]
     fn deviation(&self, aggregation: Aggregation) -> Value {
@@ -1526,24 +1443,22 @@ impl Partial {
     }
 }
 
-/// How an axis orders the items of each level: by key in each level's
-/// direction, or by value on the levels `sort` names; and which items it
-/// leaves out.
+/// Items are ordered by key in each level's direction, or by value on the levels `sort` names.
 struct AxisOrder<'a> {
     descending: &'a [bool],
-    /// The axis's fields, outermost first, which `manual` names.
+    /// The axis's fields come outermost first; `manual` names them.
     fields: &'a [usize],
-    /// Manual item orders; a level sorted by value ignores its own.
+    /// A level sorted by value ignores its manual order.
     manual: &'a [ItemOrder],
     sort: &'a ValueOrder,
-    /// Groups left out, flagged by group id: a model pivot's items whose
-    /// every measure is BLANK. Empty leaves out none.
+    /// A model pivot leaves out the groups flagged here by id, whose every measure is BLANK. An
+    /// empty list leaves out none.
     left_out: &'a [bool],
 }
 
 impl AxisOrder<'_> {
-    /// The order of two siblings. "(blank)" is the largest label and has no
-    /// place of its own: descending, it comes first, as in Excel.
+    /// "(blank)" is the largest label and has no place of its own: descending, it comes first, as
+    /// in Excel.
     fn compare(
         &self,
         left: u32,
@@ -1580,17 +1495,14 @@ impl AxisOrder<'_> {
     }
 }
 
-/// The levels of an axis sorted by value, with their direction, and the
-/// sort value of each group of those levels, by group id.
 #[derive(Default)]
 struct ValueOrder {
     levels: Vec<Option<bool>>,
     values: Vec<Value>,
 }
 
-/// The item `key` of `field` as the output shows it: a grouped field's item
-/// text (`Jan`, `0-9`), any other key as it is. Grouped field `g` is field
-/// `source_width + g`.
+/// A grouped field's item shows its text (`Jan`, `0-9`), any other key as it is. Grouped field `g`
+/// is field `source_width + g`.
 fn item_label(groups: &[FieldGroup], source_width: usize, field: usize, key: Value) -> Value {
     match field
         .checked_sub(source_width)
@@ -1601,8 +1513,7 @@ fn item_label(groups: &[FieldGroup], source_width: usize, field: usize, key: Val
     }
 }
 
-/// Whether two names are equal without case. Text that is all ASCII
-/// compares in place, without allocation; other text compares lower-cased.
+/// ASCII text compares without allocation.
 fn same_name(left: &str, right: &str) -> bool {
     if left.is_ascii() && right.is_ascii() {
         left.eq_ignore_ascii_case(right)
@@ -1611,7 +1522,7 @@ fn same_name(left: &str, right: &str) -> bool {
     }
 }
 
-/// [`field_name`], borrowing a text header instead of copying it.
+/// This is [`field_name`], borrowing a text header instead of copying it.
 fn field_name_ref(header: &Value, field: usize) -> Cow<'_, str> {
     if let Value::Text(text) = header {
         if !text.is_empty() {
@@ -1621,7 +1532,7 @@ fn field_name_ref(header: &Value, field: usize) -> Cow<'_, str> {
     Cow::Owned(field_name(header, field))
 }
 
-/// The name of a source field: its header, or `ColumnN` for a blank header.
+/// A blank header gives `ColumnN`.
 pub(crate) fn field_name(header: &Value, field: usize) -> String {
     match header {
         Value::Text(text) if !text.is_empty() => text.to_string(),
@@ -1632,17 +1543,15 @@ pub(crate) fn field_name(header: &Value, field: usize) -> String {
     }
 }
 
-/// The source fields of a pivot, for the field list: each field's name and
-/// type, and the date parts Excel's automatic grouping gives it as a date
-/// field (bit `n` for [`crate::pivot::grouping::DatePart`] code `n`; 0 for a field that holds
-/// anything but numbers).
+/// The field list shows each field's name and type, and the date parts Excel's automatic grouping
+/// gives it as a date field (bit `n` for [`crate::pivot::grouping::DatePart`] code `n`; 0 for a
+/// field that holds anything but numbers).
 pub(crate) struct SourceFields {
     pub(crate) names: Vec<String>,
     pub(crate) types: Vec<u8>,
     pub(crate) date_groups: Vec<u8>,
 }
 
-/// The name, type and automatic date groups of every source field.
 pub(crate) fn source_fields(source: &impl PivotSource) -> SourceFields {
     let width = source.width();
     let names = (0..width)
@@ -1656,9 +1565,9 @@ pub(crate) fn source_fields(source: &impl PivotSource) -> SourceFields {
     }
 }
 
-/// The type of `field`: the one type of every nonblank value, blank for an
-/// empty field, or mixed; and for a number field, the bits of the date
-/// parts [`automatic_date_parts`] gives its smallest and largest number.
+/// Gives the one type of every nonblank value, blank for an empty field, or mixed; and for a number
+/// field, the bits of the date parts [`automatic_date_parts`] gives its smallest and largest
+/// number.
 fn field_type(source: &impl PivotSource, field: usize) -> (u8, u8) {
     let mut seen = FIELD_BLANK;
     let (mut smallest, mut largest) = (f64::INFINITY, f64::NEG_INFINITY);
@@ -1686,15 +1595,13 @@ fn field_type(source: &impl PivotSource, field: usize) -> (u8, u8) {
     (seen, bits)
 }
 
-/// The incremental grouping and aggregates of one pivot table over its
-/// source rows. An edit of k rows costs partial updates in proportion to k,
-/// not to the source size (see the module docs). The output cells are read
-/// from it on demand.
+/// The groups and aggregates of one pivot table. The output cells are read from it on demand. The
+/// module docs say what an edit costs.
 pub(crate) struct PivotCache {
     headers: Vec<Value>,
     row_axis: Axis,
     col_axis: Axis,
-    /// Leaf group of each source row on each axis, or `NO_GROUP`.
+    /// The leaf group of each source row, or `NO_GROUP`.
     row_leaf: Vec<u32>,
     col_leaf: Vec<u32>,
     /// What each source row contributed to each value field, row-major.
@@ -1703,48 +1610,41 @@ pub(crate) struct PivotCache {
     /// Rows whose key field holds an error; the first one is the pivot's error.
     key_errors: BTreeMap<u32, FormulaError>,
     texts: TextIds,
-    /// `(row group, column group) → slot`; slot `s` owns partials
-    /// `s * values .. (s + 1) * values`.
+    /// Maps a row and column group to a slot; slot `s` owns partials `s * values .. (s + 1) *
+    /// values`.
     pairs: FxHashMap<u64, u32>,
     pair_rows: Vec<u32>,
     free_pairs: Vec<u32>,
     partials: Vec<Partial>,
-    /// Scratch buffers for one row's keys, group paths and text case fold,
-    /// kept between rows so a row update does not allocate.
+    /// These buffers for one row's keys, group paths and case fold are kept between rows, so a row
+    /// update does not allocate.
     keys: Vec<Value>,
     row_path: Vec<u32>,
     col_path: Vec<u32>,
     folded: String,
-    /// Source rows a value filter leaves out, by row; empty without value
-    /// filters.
+    /// The source rows a value filter leaves out, by row; empty without value filters.
     value_filtered: Vec<bool>,
-    /// Whether the definition has keep-lists, date ranges or label filters;
-    /// without them the filter test passes every row at once.
+    /// Without keep-lists, date ranges and label filters the filter test passes every row at once.
     has_row_filters: bool,
-    /// The grouped fields, bound to the source the cache was built from:
-    /// field `source_width + g` reads grouping `g`.
+    /// Field `source_width + g` reads grouping `g`, bound to the source the cache was built from.
     groups: Rc<[FieldGroup]>,
-    /// The source's own field count.
     source_width: usize,
-    /// Where each output slot's aggregate is in `definition.values`; `None`
-    /// for a measure or a calculated field.
+    /// Where each output slot's aggregate is in `definition.values`; a measure or a calculated
+    /// field has none.
     aggregated: Vec<Option<u32>>,
-    /// Each calculated field's formula, `None` when it does not parse.
+    /// A formula that does not parse is `None`.
     formulas: Vec<Option<ParsedField>>,
-    /// The report filters: filters on fields off both axes, as indices
-    /// into the definition's filters, in page order.
+    /// Filters on fields off both axes, as indices into the definition's filters, in page order.
     pages: Vec<usize>,
-    /// Per report filter, the source rows it leaves out; with none it shows
-    /// "(All)".
+    /// How many source rows each report filter leaves out; with none it shows "(All)".
     page_misses: Vec<u32>,
-    /// The report filters each source row fails, as bits, `page_words`
-    /// words per row; empty without report filters.
+    /// The report filters each source row fails, as bits, `page_words` words per row; empty without
+    /// report filters.
     page_bits: Vec<u64>,
-    /// The value filters' unfiltered twin and the groups they hide; `None`
-    /// without value filters.
+    /// Only a pivot with value filters has one.
     ranking: Option<Box<Ranking>>,
-    /// Value fields in output order, measures included. `definition.values`
-    /// holds only the aggregated ones, so the row loops never skip a slot.
+    /// Measures are included here. `definition.values` holds only the aggregated value fields, so
+    /// the row loops never skip a slot.
     outputs: Vec<PivotValue>,
     definition: PivotDefinition,
     #[cfg(test)]
@@ -1753,16 +1653,14 @@ pub(crate) struct PivotCache {
     pub(crate) output_reads: std::cell::Cell<usize>,
 }
 
-/// A calculated field's parsed formula and, for each operand, the slot in
-/// `definition.values` that sums the operand's field.
+/// Each operand has the slot in `definition.values` that sums its field.
 struct ParsedField {
     formula: CalcFormula,
     sums: Vec<u32>,
 }
 
-/// The aggregates a cache keeps: each plain value field's, then a SUM of
-/// each field a calculated field reads, as Excel evaluates calculated
-/// fields on sums.
+/// A cache keeps each plain value field's aggregate, then a SUM of each field a calculated field
+/// reads, as Excel evaluates calculated fields on sums.
 struct ValuePlan {
     values: Vec<PivotValue>,
     aggregated: Vec<Option<u32>>,
@@ -1770,9 +1668,8 @@ struct ValuePlan {
 }
 
 impl ValuePlan {
-    /// The plan of `definition`'s value fields. Calculated fields resolve
-    /// names against the source `headers` without case; a formula that does
-    /// not parse has no plan, and its cells show `#NAME?`.
+    /// Calculated fields resolve names against the source `headers` without case. A formula that
+    /// does not parse has no plan, and its cells show `#NAME?`.
     fn new(definition: &PivotDefinition, headers: &[Value]) -> Self {
         let mut values: Vec<PivotValue> = Vec::new();
         let first_calculated = headers.len() + definition.groups.len();
@@ -1813,7 +1710,7 @@ impl ValuePlan {
     }
 }
 
-/// The slot in `values` that sums `field`, added when none does.
+/// Adds a slot when none sums `field`.
 fn sum_slot(values: &mut Vec<PivotValue>, field: usize) -> u32 {
     let found = values
         .iter()
@@ -1831,24 +1728,21 @@ fn sum_slot(values: &mut Vec<PivotValue>, field: usize) -> u32 {
     slot as u32
 }
 
-/// The groups of each axis that value filters hide, by group id.
 #[derive(PartialEq, Eq)]
 struct HiddenGroups {
     rows: Vec<bool>,
     columns: Vec<bool>,
 }
 
-/// What a value-filtered cache keeps to re-rank its items on an edit: a
-/// twin built without the value filters, which aggregates every item, and
-/// the groups the filters hid at the last ranking.
+/// What a value-filtered cache keeps to rank its items again on an edit: a twin built without the
+/// value filters, which aggregates every item, and the groups the filters hid at the last ranking.
 struct Ranking {
     twin: PivotCache,
     hidden: HiddenGroups,
 }
 
-/// For one axis depth: the groups there that the layout shows, by dense id,
-/// and for each leaf group the dense id of its ancestor there (`NO_GROUP`
-/// when hidden or not a leaf).
+/// For one axis depth: the groups there that the layout shows, by dense id, and for each leaf group
+/// the dense id of its ancestor there (`NO_GROUP` when hidden or not a leaf).
 struct ShownAncestors {
     groups: Vec<u32>,
     leaf_ids: Vec<u32>,
@@ -1882,16 +1776,12 @@ impl ShownAncestors {
     }
 }
 
-/// Buffers of one counting pass over the base rows for one pair of depths.
 struct CellScratch {
-    /// Start of each cell's rows in `order`; `starts[cell + 1]` first holds
-    /// the cell's row count.
+    /// Where each cell's rows start in `order`; `starts[cell + 1]` first holds the cell's row
+    /// count.
     starts: Vec<u32>,
-    /// Next free slot of each cell while rows are placed.
     next: Vec<u32>,
-    /// The cell of each base row, or `NO_GROUP`.
     cell_of_row: Vec<u32>,
-    /// Base rows grouped by cell.
     order: Vec<u32>,
 }
 
@@ -1906,29 +1796,23 @@ impl CellScratch {
     }
 }
 
-/// One measure value cell of a pivot output and its filter context.
 pub(crate) struct MeasureCell<'a> {
-    /// Row-major offset of the cell in the output.
     pub(crate) offset: usize,
     pub(crate) slot: usize,
-    /// Base rows of the cell, ascending.
     pub(crate) rows: &'a [u32],
     pub(crate) groups: (u32, u32),
 }
 
-/// The callback that evaluates each measure cell of a pivot output.
 pub(crate) type MeasureVisit<'v> = dyn FnMut(&MeasureCell<'_>) + 'v;
 
-/// The base rows of a pivot grouped by their row-axis and column-axis
-/// ancestors at one pair of depths: the rows of each group pair the cache
-/// already has, found by two counting passes over the rows, without hashing
-/// or comparing keys. A measure's `CALCULATE` that removes every axis level
-/// below those depths reads them (see `store::measures`).
+/// The base rows of a pivot grouped by their row and column ancestors at one pair of depths. Two
+/// counting passes over the rows find them, without hashing or comparing keys. A measure's
+/// `CALCULATE` that removes every axis level below those depths reads them (see `store::measures`).
 pub(crate) struct AncestorRows {
     depths: (u32, u32),
-    /// Dense id of each row-axis group at `depths.0`, or `NO_GROUP`.
+    /// The dense id of each row group at `depths.0`, or `NO_GROUP`.
     row_ids: Vec<u32>,
-    /// Dense id of each column-axis group at `depths.1`, or `NO_GROUP`.
+    /// The dense id of each column group at `depths.1`, or `NO_GROUP`.
     col_ids: Vec<u32>,
     /// The runs of row id `r` are `row_runs[r]..row_runs[r + 1]`.
     row_runs: Vec<u32>,
@@ -1936,7 +1820,7 @@ pub(crate) struct AncestorRows {
     run_cols: Vec<u32>,
     /// The start of each run in `order`, then the end of the last.
     run_starts: Vec<u32>,
-    /// Base rows ordered by row id, then column id, then row.
+    /// The base rows are ordered by row id, then column id, then row.
     order: Vec<u32>,
 }
 
@@ -1945,8 +1829,8 @@ impl AncestorRows {
         self.depths
     }
 
-    /// The run of the ancestors of `groups`, whose depths are at least
-    /// [`AncestorRows::depths`]; `None` when that pair has no rows.
+    /// The groups are at least as deep as [`AncestorRows::depths`]. Returns `None` when their
+    /// ancestors have no rows.
     pub(crate) fn run(&self, cache: &PivotCache, groups: (u32, u32)) -> Option<usize> {
         let row = self.row_ids[cache.row_axis.ancestor(groups.0, self.depths.0) as usize];
         let column = self.col_ids[cache.col_axis.ancestor(groups.1, self.depths.1) as usize];
@@ -1956,15 +1840,13 @@ impl AncestorRows {
         Some(first + offset)
     }
 
-    /// The base rows of run `run`, ascending.
     pub(crate) fn rows(&self, run: usize) -> &[u32] {
         &self.order[self.run_starts[run] as usize..self.run_starts[run + 1] as usize]
     }
 }
 
-/// For the groups of one axis at one depth: the dense id of each group at
-/// that depth with rows (`NO_GROUP` for others), the dense id of each leaf
-/// group's ancestor there, and how many ids there are.
+/// The dense id of each group at one depth with rows (`NO_GROUP` for others), the dense id of each
+/// leaf group's ancestor there, and how many ids there are.
 type DenseAncestors = (Vec<u32>, Vec<u32>, usize);
 
 fn dense_ancestors(axis: &Axis, depth: u32) -> DenseAncestors {
@@ -1991,8 +1873,8 @@ fn dense_ancestors(axis: &Axis, depth: u32) -> DenseAncestors {
     (ids, leaves, count as usize)
 }
 
-/// Orders `rows` stably by `key_of[row]`. Every key is below `keys`; with
-/// one key or none the rows are already in order.
+/// The sort is stable. Every key is below `keys`; with one key or none the rows are already in
+/// order.
 fn counting_sort(rows: Vec<u32>, keys: usize, key_of: &[u32]) -> Vec<u32> {
     if keys <= 1 {
         return rows;
@@ -2018,13 +1900,11 @@ fn pair_key(row_group: u32, col_group: u32) -> u64 {
     (u64::from(row_group) << 32) | u64::from(col_group)
 }
 
-/// The row and column group of a [`pair_key`].
 const fn pair_groups(key: u64) -> (u32, u32) {
     ((key >> 32) as u32, key as u32)
 }
 
-/// A pair of groups and the slot of its aggregates, while a build rolls
-/// them up.
+/// A build has these while it rolls the levels up.
 struct SlotPair {
     row_group: u32,
     col_group: u32,
@@ -2033,20 +1913,17 @@ struct SlotPair {
 
 /// What [`PivotCache::update_values`] did with a row.
 enum RowUpdate {
-    /// The row kept its groups and its new values replaced the old ones.
+    /// The row kept its groups, and its new values replaced the old ones.
     InPlace,
-    /// A key moved the row; its keys, free of errors, are in `keys`, read
-    /// after the filters passed.
+    /// A key moved the row. Its keys, free of errors, are in `keys`, and the filters passed.
     KeysRead,
-    /// The row was not grouped, a filter now drops it, a key holds an error,
-    /// or the pivot has more than [`IN_PLACE_VALUES`] value fields; the
-    /// caller reads the row again.
+    /// The caller reads the row again: it was not grouped, a filter now drops it, a key holds an
+    /// error, or the pivot has more than [`IN_PLACE_VALUES`] value fields.
     Skipped,
 }
 
-/// The kind and payload `value` contributes to a value field aggregated by
-/// `aggregation`. DISTINCTCOUNT text takes a reference to the id of its
-/// case fold, which the row releases when it stops contributing it.
+/// DISTINCTCOUNT text takes a reference to the id of its case fold, which the row releases when it
+/// stops contributing it.
 fn contribution(
     aggregation: Aggregation,
     value: Value,
@@ -2076,13 +1953,11 @@ fn contribution(
 }
 
 impl PivotCache {
-    /// Value definitions in output order.
     pub(crate) fn values(&self) -> &[PivotValue] {
         &self.outputs
     }
 
-    /// Gives each measure value without a custom caption its measure's name,
-    /// as Excel heads a measure column with the measure name.
+    /// Excel heads a measure column without a custom caption with the measure's name.
     pub(crate) fn name_measures(&mut self, mut name_of: impl FnMut(&str) -> Option<String>) {
         for value in &mut self.outputs {
             if value.name.is_none() {
@@ -2091,18 +1966,16 @@ impl PivotCache {
         }
     }
 
-    /// The definition the cache was built from, without measure values.
+    /// The definition has no measure values.
     pub(crate) const fn definition(&self) -> &PivotDefinition {
         &self.definition
     }
 
-    /// Depth of a row (`on_rows`) or column group: 0 for the grand total.
     pub(crate) fn group_depth(&self, on_rows: bool, group: u32) -> usize {
         self.axis(on_rows).groups[group as usize].depth as usize
     }
 
-    /// The base rows grouped by their ancestors at `depths`; see
-    /// [`AncestorRows`].
+    /// See [`AncestorRows`].
     #[inline(never)]
     pub(crate) fn ancestor_rows(&self, depths: (u32, u32)) -> AncestorRows {
         let (row_ids, row_leaves, row_count) = dense_ancestors(&self.row_axis, depths.0);
@@ -2122,8 +1995,8 @@ impl PivotCache {
                 grouped.push(row as u32);
             }
         }
-        // Column ids first, then a stable pass by row id: each pair's rows
-        // are one run, in row order.
+        // Column ids go first, then a stable pass by row id, so each pair's rows are one run, in
+        // row order.
         let by_col = counting_sort(grouped, col_count, &col_of);
         let order = counting_sort(by_col, row_count, &row_of);
 
@@ -2155,9 +2028,8 @@ impl PivotCache {
         }
     }
 
-    /// The label of a row or column group's ancestor at axis level `level`,
-    /// for a level below the group's depth, as the output shows it. At the
-    /// group's own depth the label is `Total`; past it, blank.
+    /// Gives the label of the group's ancestor at a level below its depth, `Total` at its own
+    /// depth, and blank past it.
     pub(crate) fn path_label(&self, on_rows: bool, group: u32, level: usize) -> Value {
         let label = self.axis(on_rows).level_label(group, level);
         if level < self.group_depth(on_rows, group) {
@@ -2167,8 +2039,7 @@ impl PivotCache {
         }
     }
 
-    /// An item key of axis level `level` as the output shows it: a grouped
-    /// field's item text, any other key as it is.
+    /// A grouped field's item shows its text, any other key as it is.
     fn shown_label(&self, on_rows: bool, level: usize, key: Value) -> Value {
         let fields = if on_rows {
             &self.definition.rows
@@ -2189,12 +2060,9 @@ impl PivotCache {
         }
     }
 
-    /// Calls `evaluate` for every measure cell of `layout` with the base
-    /// rows of that cell's filter context. For each pair of axis depths,
-    /// every leaf group maps to the dense id of its ancestor at that depth
-    /// that the layout shows, and one counting pass over the rows lists each
-    /// cell's rows together. Every cell is visited, with base rows or none:
-    /// a measure can read other tables.
+    /// Calls `evaluate` with the base rows of each cell's filter context. For each pair of axis
+    /// depths, one counting pass over the rows lists each cell's rows together. Cells without base
+    /// rows are visited too: a measure can read other tables.
     #[inline(never)]
     pub(crate) fn visit_measure_cells(
         &self,
@@ -2215,8 +2083,7 @@ impl PivotCache {
         }
     }
 
-    /// [`Self::visit_measure_cells`] for the row groups `rows` shows and the
-    /// column groups at `col_depth`.
+    /// Visits the row groups that `rows` shows with the column groups at `col_depth`.
     fn visit_depth_pair(
         &self,
         layout: &PivotLayout,
@@ -2227,9 +2094,9 @@ impl PivotCache {
         let columns = ShownAncestors::new(&self.col_axis, col_depth, |group| {
             layout.shows_group(false, group)
         });
-        // A depth pair the output shows no cell of has nothing to visit.
-        // Otherwise both id lists hold groups the output shows, so the cell
-        // index stays under the output cell bound and fits in `u32`.
+        // A depth pair without a shown cell has nothing to visit. Otherwise both id lists hold
+        // groups the output shows, so the cell index stays under the output cell bound and fits in
+        // `u32`.
         let width = columns.groups.len();
         if rows.groups.is_empty() || width == 0 {
             return;
@@ -2252,10 +2119,8 @@ impl PivotCache {
         self.visit_cells(layout, &mut scratch, [rows, &columns], evaluate);
     }
 
-    /// Places each row under its cell (counts in `starts[cell + 1]`, rows
-    /// stay ascending inside a cell) and evaluates every cell. Cell `c` pairs
-    /// row group `axes[0].groups[c / width]` with column group
-    /// `axes[1].groups[c % width]`.
+    /// Rows are counted in `starts[cell + 1]` and stay ascending inside a cell. Cell `c` pairs row
+    /// group `axes[0].groups[c / width]` with column group `axes[1].groups[c % width]`.
     fn visit_cells(
         &self,
         layout: &PivotLayout,
@@ -2302,15 +2167,11 @@ impl PivotCache {
         }
     }
 
-    /// Groups and aggregates every source row. Fails with `#REF!` when a
-    /// field is past the source width, and with `#NUM!` as soon as the groups
-    /// pass [`MAX_PIVOT_GROUPS`], before memory grows further. Grouped
-    /// fields read their base field through a [`GroupedSource`], with auto
-    /// bounds read from this source. With value filters, an unfiltered twin
-    /// ranks the items, and the cache leaves out
-    /// the rows of the items they hide, so totals count only the items
-    /// shown, as in Excel. The twin stays, so an edit re-ranks the items
-    /// instead of building both again (see [`Self::update`]).
+    /// Fails with `#REF!` when a field is past the source width, and with `#NUM!` as soon as the
+    /// groups pass [`MAX_PIVOT_GROUPS`], before memory grows further. With value filters, an
+    /// unfiltered twin ranks the items and stays for later edits (see [`Self::update`]), and the
+    /// cache leaves out the rows of hidden items, so totals count only the items shown, as in
+    /// Excel.
     pub(crate) fn build(
         definition: &PivotDefinition,
         source: &impl PivotSource,
@@ -2327,8 +2188,8 @@ impl PivotCache {
         }
         let groups: Rc<[FieldGroup]> = bound.into();
         let resolved = definition.with_grouped_fields(source.width());
-        // A pivot without grouped fields reads its source directly: the
-        // wrapper's field check costs a few percent on every source read.
+        // A pivot without grouped fields reads its source directly: the wrapper's field check costs
+        // a few percent on every source read.
         if groups.is_empty() {
             return Self::build_filtered(&resolved, source, groups);
         }
@@ -2339,9 +2200,7 @@ impl PivotCache {
         )
     }
 
-    /// [`Self::build`] of a `definition` resolved against `source`: with
-    /// value filters, an unfiltered twin finds the rows they hide, and stays
-    /// to rank the items again on an edit.
+    /// With value filters, an unfiltered twin finds the rows they hide.
     fn build_filtered(
         definition: &PivotDefinition,
         source: &impl PivotSource,
@@ -2352,7 +2211,7 @@ impl PivotCache {
         }
         let mut unfiltered = definition.clone();
         unfiltered.value_filters.clear();
-        // The twin only ranks: it shows no output, so no report filters.
+        // The twin only ranks: it shows no output, so it needs no report filters.
         unfiltered.options.report_filter_rows = false;
         let twin = Self::build_leaving_out(&unfiltered, source, Rc::clone(&groups), Vec::new())?;
         let hidden = twin.hidden_groups(&definition.value_filters);
@@ -2364,9 +2223,8 @@ impl PivotCache {
         Ok(cache)
     }
 
-    /// [`Self::build`] of a definition with grouped fields numbered after
-    /// the source's, read from `source` with `groups`, without the source
-    /// rows marked in `value_filtered`.
+    /// Leaves out the source rows marked in `value_filtered`. The definition's grouped fields are
+    /// numbered after the source's.
     fn build_leaving_out(
         requested: &PivotDefinition,
         source: &impl PivotSource,
@@ -2427,8 +2285,8 @@ impl PivotCache {
         cache.page_misses = vec![0; cache.pages.len()];
         cache.page_bits = vec![0; rows * page_words(cache.pages.len())];
 
-        // Report filters in their own pass, so the grouping loop is the
-        // same with or without them.
+        // Report filters have their own pass, so the grouping loop is the same with or without
+        // them.
         if !cache.pages.is_empty() {
             for row in 0..rows {
                 cache.track_pages(row, source);
@@ -2448,10 +2306,9 @@ impl PivotCache {
         Ok(cache)
     }
 
-    /// The groups of each axis that `filters` hide: each item whose
-    /// aggregate fails its field's filter, ranked among its siblings. A
-    /// filter on a measure or on a field off both axes keeps every item.
-    /// Costs one pass over the groups, not the source rows.
+    /// Hides each item whose aggregate fails its field's filter, ranked among its siblings. A
+    /// filter on a measure or on a field off both axes keeps every item. This costs one pass over
+    /// the groups, not the source rows.
     fn hidden_groups(&self, filters: &[ValueFilter]) -> HiddenGroups {
         let mut hidden = HiddenGroups {
             rows: vec![false; self.row_axis.groups.len()],
@@ -2473,7 +2330,6 @@ impl PivotCache {
         hidden
     }
 
-    /// Whether source `row` belongs to a group `hidden` hides.
     fn left_out(&self, row: usize, hidden: &HiddenGroups) -> bool {
         let (row_leaf, col_leaf) = (self.row_leaf[row], self.col_leaf[row]);
         row_leaf != NO_GROUP
@@ -2481,9 +2337,8 @@ impl PivotCache {
                 || self.col_axis.hides(col_leaf, &hidden.columns))
     }
 
-    /// The items of `filter`'s field with their aggregate of its value
-    /// field over every item of the other axis; `None` for a measure or a
-    /// field off both axes.
+    /// Each item has its aggregate over every item of the other axis. Returns `None` for a measure
+    /// or a field off both axes.
     fn ranked_items(&self, filter: &ValueFilter) -> Option<RankedField> {
         self.outputs
             .get(filter.slot)
@@ -2518,9 +2373,8 @@ impl PivotCache {
         Some(RankedField { on_rows, items })
     }
 
-    /// The aggregate of output slot `slot` over the pair of `groups` (row
-    /// group, column group): blank for a pair without rows or a measure,
-    /// `#NAME?` for a calculated field whose formula does not parse.
+    /// A pair without rows or a measure is blank, and a calculated field whose formula does not
+    /// parse is `#NAME?`.
     fn slot_value(&self, slot: usize, groups: (u32, u32)) -> Value {
         let Some(value) = self.outputs.get(slot) else {
             return Value::Blank;
@@ -2536,7 +2390,7 @@ impl PivotCache {
             let sum_of = |&sum: &u32| self.partials[base + sum as usize].result(Aggregation::Sum);
             return parsed
                 .formula
-                .evaluate(&|operand| parsed.sums.get(operand).map_or(Value::Blank, &sum_of));
+                .evaluate(&|operand| parsed.sums.get(operand).map_or(Value::Blank, sum_of));
         }
         match self.aggregated.get(slot) {
             Some(&Some(aggregated)) => {
@@ -2546,11 +2400,10 @@ impl PivotCache {
         }
     }
 
-    /// Adds the aggregates of every leaf pair, which the build filled, to
-    /// the pairs of all their ancestor groups: first up the row axis for each
-    /// leaf column group, then up the column axis for every row group. Each
-    /// pair merges into its parent pair once, where adding each row to every
-    /// pair on its paths updates `levels × levels` pairs per row.
+    /// Adds the aggregates of every leaf pair to the pairs of all their ancestor groups: first up
+    /// the row axis for each leaf column group, then up the column axis for every row group. Each
+    /// pair merges into its parent pair once, where adding each row to every pair on its paths
+    /// updates `levels × levels` pairs per row.
     fn roll_up(&mut self) {
         let mut row_level: Vec<SlotPair> = self
             .pairs
@@ -2578,9 +2431,8 @@ impl PivotCache {
         }
     }
 
-    /// Merges each pair of `level`, whose groups on the rolled axis share
-    /// one depth, into the pair with the parent group on that axis. Returns
-    /// the pairs this created.
+    /// Merges each pair of `level`, whose groups on the rolled axis share one depth, into the pair
+    /// with the parent group on that axis. Returns the pairs this created.
     fn merge_level(&mut self, level: &[SlotPair], on_rows: bool) -> Vec<SlotPair> {
         let values = self.definition.values.len();
         let mut created = Vec::new();
@@ -2623,7 +2475,7 @@ impl PivotCache {
         self.row_axis.live + self.col_axis.live
     }
 
-    /// The pivot's error: a key error in the source, or too many groups.
+    /// The error is a key error in the source, or too many groups.
     pub(crate) fn error(&self) -> Option<FormulaError> {
         if let Some((_, &error)) = self.key_errors.first_key_value() {
             return Some(error);
@@ -2631,10 +2483,8 @@ impl PivotCache {
         (self.group_count() > MAX_PIVOT_GROUPS).then_some(FormulaError::Num)
     }
 
-    /// The sort-by-value order of the row (`on_rows`) or column axis: each
-    /// sorted level's direction and the sort value of its groups, the
-    /// aggregate of the sort's value field in the other axis's item it
-    /// names.
+    /// Gives each sorted level's direction and the sort value of its groups: the aggregate of the
+    /// sort's value field in the other axis's item it names.
     fn value_order(&self, on_rows: bool) -> ValueOrder {
         let axis = self.axis(on_rows);
         let mut order = ValueOrder {
@@ -2656,9 +2506,7 @@ impl PivotCache {
         order
     }
 
-    /// Sets the sort value of each group with rows that `sort` orders, on
-    /// the row (`on_rows`) or column axis, in `values`: its aggregate paired
-    /// with the other axis's group `other`.
+    /// A group's sort value is its aggregate paired with the other axis's group `other`.
     fn fill_sort_values(&self, on_rows: bool, sort: &ValueSort, other: u32, values: &mut [Value]) {
         let pair_of = |group| {
             if on_rows {
@@ -2674,8 +2522,7 @@ impl PivotCache {
         }
     }
 
-    /// The group of the row (`on_rows`) or column axis whose items, as the
-    /// output shows them, are `path`, outer first; the root for no items.
+    /// `path` has the items as the output shows them, outer first. No items give the root.
     fn item_path(&self, on_rows: bool, path: &[Value]) -> Option<u32> {
         path.iter()
             .enumerate()
@@ -2684,8 +2531,7 @@ impl PivotCache {
             })
     }
 
-    /// The child of `parent` at axis level `level` whose item, as the output
-    /// shows it or by its key (Excel's sort scopes name a year by its key), equals `item`.
+    /// `item` is as the output shows it, or a key: Excel's sort scopes name a year by its key.
     fn child_shown_as(
         &self,
         on_rows: bool,
@@ -2705,9 +2551,8 @@ impl PivotCache {
             })
     }
 
-    /// Each output slot's cells as its Show Values As calculation shows
-    /// them, for the `rows` and `columns` groups in output order (see
-    /// [`PivotLayout::shown`]); empty when every slot shows its aggregates.
+    /// The cells are for the `rows` and `columns` groups in output order (see
+    /// [`PivotLayout::shown`]). The list is empty when every slot shows its aggregates.
     fn shown_values(
         &self,
         rows: &[u32],
@@ -2737,10 +2582,8 @@ impl PivotCache {
             .collect()
     }
 
-    /// The tree of the row (`on_rows`) or column axis for Show Values As:
-    /// every group the layout lists, `siblings` in its order, keyed by its
-    /// item as the output shows it, so a base item names a grouped field's
-    /// item by text.
+    /// Lists every group of the layout in its order, keyed by its item as the output shows it, so a
+    /// base item names a grouped field's item by text.
     fn show_as_axis(&self, on_rows: bool, siblings: &Siblings) -> ShowAsAxis {
         let axis = self.axis(on_rows);
         let groups: Vec<_> = siblings
@@ -2761,8 +2604,7 @@ impl PivotCache {
         )
     }
 
-    /// The caption of value field `slot` in output order: its custom name
-    /// (a measure's name), or "Sum of Field".
+    /// Gives the custom name (a measure's name), or "Sum of Field".
     fn value_caption(&self, slot: usize) -> String {
         let value = &self.outputs[slot];
         value.name.clone().unwrap_or_else(|| {
@@ -2774,9 +2616,8 @@ impl PivotCache {
         })
     }
 
-    /// Whether `wanted` is the caption of value field `slot`, without case.
-    /// An ASCII caption "Sum of Field" is matched part by part instead of
-    /// being built.
+    /// Case doesn't count. An ASCII caption "Sum of Field" is matched part by part instead of being
+    /// built.
     fn caption_is(&self, slot: usize, wanted: &str) -> bool {
         let value = &self.outputs[slot];
         if let Some(name) = &value.name {

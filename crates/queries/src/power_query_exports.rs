@@ -10,7 +10,6 @@ use crate::plan_wire::{PlanWire, PlanWriter};
 use crate::power_query::{decode_queries, emit_section, encode_queries, import_section, Loss};
 use crate::transport::error;
 
-/// Section documents above this size are rejected before lexing.
 const MAX_SECTION_BYTES: usize = 4 * 1024 * 1024;
 
 /// A string table with one entry per item, packed as UTF-8 plus offsets.
@@ -123,7 +122,6 @@ impl PowerQuerySection {
     }
 }
 
-/// Writes saved queries, encoded as query-list lanes, as one M section.
 #[wasm_bindgen(js_name = emitPowerQuery)]
 #[expect(unreachable_pub, reason = "a wasm-bindgen export")]
 pub fn emit_power_query(
@@ -216,7 +214,6 @@ impl PowerQueryImport {
     }
 }
 
-/// Reads an M section document without evaluating it.
 #[wasm_bindgen(js_name = importPowerQuery)]
 #[expect(unreachable_pub, reason = "a wasm-bindgen export")]
 pub fn import_power_query(text: &str) -> Result<PowerQueryImport, JsValue> {

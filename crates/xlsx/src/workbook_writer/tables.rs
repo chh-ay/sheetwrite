@@ -12,7 +12,6 @@ use crate::sheet::{WrittenCell, WrittenFormula, WrittenValue};
 use crate::tables::{ColumnFormula, ColumnTotal, Table, TableColumn, TotalFunction};
 use crate::xml::text::push_escaped;
 
-/// The row of a table that a cell lies in, if the table has to know of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum TableRow {
     Header,
@@ -55,7 +54,6 @@ impl NewTable {
         }
     }
 
-    /// Takes note of a cell in the header or the totals row of the table, or beside it.
     pub(super) fn notice(
         &mut self,
         row: TableRow,
@@ -84,7 +82,6 @@ impl NewTable {
         Ok(())
     }
 
-    /// `id` is another one for each table of the workbook.
     pub(super) fn xml(&self, id: u32) -> Result<String> {
         let table = &self.table;
         if table.has_header_row && self.written_header_count != table.columns.len() {
@@ -123,7 +120,6 @@ impl NewTable {
     }
 }
 
-/// What the table has to say about a cell of its totals row.
 fn total_of(
     table_name: &str,
     column_name: &str,

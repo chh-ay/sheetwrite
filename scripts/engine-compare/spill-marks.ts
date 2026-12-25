@@ -49,7 +49,7 @@ export class SpillMarks {
       return [{ type: "spillHolder", sheetId: sheet_id, put: { id, cell } }];
     });
 
-    if (changes.length > 0) this.store().changeObjects(JSON.stringify(changes));
+    if (changes.length > 0) this.store().changeObjects(JSON.stringify(changes), false);
   }
 
   /** Sets and removes the marks that the last commit of a person's own edit asks for. */

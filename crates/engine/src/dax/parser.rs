@@ -1,15 +1,11 @@
-//! Parses DAX tokens into a syntax tree, with the operator precedence of the
-//! DAX syntax reference, from tightest: `^`, the sign, `*` and `/`, `+` and
-//! `-`, `&`, the comparisons and `IN`, `NOT`, `&&`, then `||`.
-//!
-//! The tree is the parser's output only: names stay text until
-//! [`super::bind`] resolves them against the model, so it may own strings.
+//! The operators bind as the DAX syntax reference says, from tightest: `^`, the sign, `*` and `/`,
+//! `+` and `-`, `&`, the comparisons and `IN`, `NOT`, `&&`, then `||`. Names stay text until
+//! [`super::bind`] resolves them against the model.
 
 use super::lexer::{tokens, Operator, Token};
 use super::{too_deep, DaxError};
 use crate::convert::u32_from_usize;
 
-/// Index of a node in [`Syntax::nodes`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct NodeId(pub(crate) u32);
 
@@ -20,15 +16,13 @@ pub(crate) enum UnaryOperator {
     Not,
 }
 
-/// An operator that takes two operands: an arithmetic, text or comparison
-/// operator, or `IN` with a table on its right.
+/// `IN` is one too, with a table on its right.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BinaryOperator {
     Operator(Operator),
     In,
 }
 
-/// One `VAR name = value` of a [`Node::Variables`] block.
 #[derive(Debug)]
 pub(crate) struct Definition {
     pub(crate) name: Box<str>,
@@ -39,16 +33,14 @@ pub(crate) struct Definition {
 pub(crate) enum Node {
     Number(f64),
     Text(Box<str>),
-    /// A bare word that is not a call: a table, a variable, `TRUE` or `FALSE`.
+    /// A bare word that is not a call is a table, a variable, `TRUE` or `FALSE`.
     Name(Box<str>),
-    /// A `'quoted'` table name.
     QuotedTable(Box<str>),
-    /// `Table[Column]` or `'Table'[Column]`.
     Column {
         table: Box<str>,
         column: Box<str>,
     },
-    /// `[Name]`: a measure, or a column of the table in row context.
+    /// `[Name]` is a measure, or a column of the table in row context.
     Bracketed(Box<str>),
     Unary {
         operator: UnaryOperator,
@@ -63,18 +55,15 @@ pub(crate) enum Node {
         name: Box<str>,
         arguments: Vec<NodeId>,
     },
-    /// `VAR … RETURN body`.
     Variables {
         definitions: Vec<Definition>,
         body: NodeId,
     },
-    /// `{ … }`: each row lists one value per column.
     Constructor {
         rows: Vec<Vec<NodeId>>,
     },
 }
 
-/// A parsed DAX formula.
 #[derive(Debug)]
 pub(crate) struct Syntax {
     pub(crate) nodes: Vec<Node>,
@@ -82,27 +71,24 @@ pub(crate) struct Syntax {
 }
 
 impl Syntax {
-    /// The node `id` names. Ids come from this tree, so the lookup holds.
     pub(crate) fn node(&self, id: NodeId) -> &Node {
         &self.nodes[crate::convert::usize_from_u32(id.0)]
     }
 }
 
-/// Nesting deeper than this is refused, so parsing stays within the stack. A
-/// chain of binary operators other than `^` doesn't nest: the parser reads it
-/// in a loop, and so must everything that walks its left operands.
+/// Nesting deeper than this is refused, so parsing stays within the stack. A chain of binary
+/// operators other than `^` doesn't nest: the parser reads it in a loop, and so must everything
+/// that walks its left operands.
 const MAX_DEPTH: u32 = 256;
 
-/// One step of the parser, run one level deeper by [`Parser::deeper`].
 type ParseStep = fn(&mut Parser) -> Result<NodeId, DaxError>;
 
-/// Parses a DAX formula, with or without its leading `=`.
 pub(crate) fn parse(text: &str) -> Result<Syntax, DaxError> {
     parse_inside(text, 0)
 }
 
-/// [`parse`] for a measure read while `outer` nested expressions of others
-/// are being bound: all of them are on the stack together.
+/// A measure is read while `outer` nested expressions of others are being bound: all of them are on
+/// the stack together.
 pub(super) fn parse_inside(text: &str, outer: u32) -> Result<Syntax, DaxError> {
     let mut parser = Parser {
         tokens: tokens(text)?,
@@ -154,7 +140,6 @@ impl Parser {
         }
     }
 
-    /// Whether the next token is the keyword `word`, in any case.
     fn at_keyword(&self, word: &str) -> bool {
         matches!(self.peek(), Some(Token::Word(found)) if found.eq_ignore_ascii_case(word))
     }
@@ -180,8 +165,7 @@ impl Parser {
         self.deeper(|parser| parser.binary_level(0))
     }
 
-    /// The operators of each binary precedence level, loosest first; `NOT`
-    /// sits between `&&` and the comparisons.
+    /// The loosest level comes first; `NOT` sits between `&&` and the comparisons.
     const LEVELS: [&'static [Operator]; 6] = [
         &[Operator::Or],
         &[Operator::And],
@@ -226,8 +210,7 @@ impl Parser {
         }
     }
 
-    /// `NOT operand`, which binds looser than the comparisons, or a
-    /// comparison operand.
+    /// `NOT` binds looser than the comparisons.
     fn not_operand(&mut self) -> Result<NodeId, DaxError> {
         let is_not_operator =
             self.at_keyword("NOT") && self.tokens.get(self.position + 1) != Some(&Token::OpenParen);
@@ -242,7 +225,7 @@ impl Parser {
         }))
     }
 
-    /// A sign, which binds looser than `^`.
+    /// A sign binds looser than `^`.
     fn signed(&mut self) -> Result<NodeId, DaxError> {
         let operator = if self.at_operator(&[Operator::Minus]).is_some() {
             UnaryOperator::Negate
@@ -256,7 +239,7 @@ impl Parser {
         Ok(self.push(Node::Unary { operator, operand }))
     }
 
-    /// `base ^ exponent`; the exponent holds every `^` after it.
+    /// The exponent holds every `^` after it.
     fn power(&mut self) -> Result<NodeId, DaxError> {
         let left = self.primary()?;
         if self.at_operator(&[Operator::Power]).is_none() {
@@ -319,7 +302,6 @@ impl Parser {
         Ok(self.push(node))
     }
 
-    /// Call arguments after the `(`, through the `)`.
     fn arguments(&mut self) -> Result<Vec<NodeId>, DaxError> {
         let mut arguments = Vec::new();
         if self.peek() == Some(&Token::CloseParen) {
@@ -336,7 +318,6 @@ impl Parser {
         }
     }
 
-    /// `VAR name = value …` through `RETURN body`, after the first `VAR`.
     fn variables(&mut self) -> Result<NodeId, DaxError> {
         let mut definitions = Vec::new();
         loop {
@@ -362,8 +343,8 @@ impl Parser {
         Ok(self.push(Node::Variables { definitions, body }))
     }
 
-    /// A table constructor after the `{`, through the `}`: one-column rows
-    /// `{1, 2}` or rows of several columns `{(1, "a"), (2, "b")}`.
+    /// Reads after the `{`, through the `}`: one-column rows `{1, 2}` or rows of several columns
+    /// `{(1, "a"), (2, "b")}`.
     fn constructor(&mut self) -> Result<Node, DaxError> {
         let mut rows = Vec::new();
         loop {
@@ -388,8 +369,8 @@ impl Parser {
         }
     }
 
-    /// Whether the `(` at the cursor opens a row of several values, not a
-    /// parenthesized expression: a comma at its own nesting level.
+    /// Whether the `(` at the cursor opens a row of several values, not a parenthesized expression:
+    /// it has a comma at its own nesting level.
     fn is_row_tuple(&self) -> bool {
         let mut depth = 0_usize;
         for token in self.tokens.iter().skip(self.position) {

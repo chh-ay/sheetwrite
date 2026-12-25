@@ -40,6 +40,22 @@ impl StyleRuns {
     }
 
     #[must_use]
+    pub fn uniform(area: Area, style: u32) -> Self {
+        let run = StyleRun {
+            cell_count: cells_in(area),
+            style: Some(style),
+        };
+        Self {
+            area,
+            runs: vec![run],
+        }
+    }
+
+    pub(crate) fn changes_nothing(&self) -> bool {
+        self.runs.iter().all(|run| run.style.is_none())
+    }
+
+    #[must_use]
     pub const fn area(&self) -> Area {
         self.area
     }

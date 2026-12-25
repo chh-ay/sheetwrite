@@ -2,11 +2,12 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test
 
 import { filterColumnKind } from "../src/autofilter-actions.js";
 import type { FillController } from "../src/fill-controller.js";
-import { createGridFromSnapshot, exportCsv, type Grid, initSheetwrite } from "../src/index.js";
+import { exportCsv, type Grid, initSheetwrite } from "../src/index.js";
 import { formatNumber } from "../src/number-texts.js";
 import { chartSourceReader } from "../src/panels/chart-model.js";
 import { openRecommendedPivots } from "../src/panels/pivot-dialogs.js";
 import type { CellWrite } from "../src/pasted-cells.js";
+import { gridFromSnapshot } from "../src/persistence.js";
 import { pivotFieldIsDate } from "../src/pivot-labels.js";
 import { scanCells } from "../src/scan-cells.js";
 import { SheetwriteStore } from "../src/store.js";
@@ -72,7 +73,7 @@ function open(column: Pick<Column, "numberFormat">, style?: Style, row_count = 2
     sheets: [sheet],
   };
 
-  grid = createGridFromSnapshot(mountHost(), saved);
+  grid = gridFromSnapshot(mountHost(), saved);
   return grid;
 }
 
@@ -166,6 +167,25 @@ describe("a number shows the same everywhere", () => {
   });
 });
 
+// Recorded in Excel 16.0.
+it.each([
+  ['@" x"', "npm x"],
+  ["0;-0;0;", ""],
+  ['0.0_);(0.0);"-"_);@_)', "npm "],
+  ['General" u"', "npm"],
+])("the text npm in the format %s shows as %p", async (code, text) => {
+  const opened = open({}, { numberFormat: { code } });
+  const addr = { sheet: SHEET, row: 1, col: 0 };
+  opened.store.applyTransaction({
+    patches: [{ op: "set", addr, value: { kind: "literal", value: "npm" } }],
+  });
+  const csv = await exportCsv(opened.store, { content: "displayText" }).readAllText();
+
+  expect(painted(opened) ?? "npm").toBe(text);
+  expect(opened.getCellText(addr)).toBe(text);
+  expect(csv.split("\r\n")[HEADER_ROWS]?.split(",")[0]).toBe(text);
+});
+
 it("a number that shows as a date by its column's format is a date everywhere", () => {
   const { store } = open({ numberFormat: "yyyy-mm-dd" });
   const engine = storeEngine(store)!;
@@ -240,7 +260,7 @@ it("recommends pivots by a column that shows dates only by its format", async ()
     [45_352, 7],
   ];
   const rows = [["Day", "Amount"], ...numbers];
-  grid = createGridFromSnapshot(mountHost(), {
+  grid = gridFromSnapshot(mountHost(), {
     schemaVersion: 2,
     workbook: { activeSheet: SHEET },
     sheets: [

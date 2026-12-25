@@ -65,7 +65,6 @@ pub enum FormulaKind {
     Array,
 }
 
-/// What the cells of all sheets refer to.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Shared<'a> {
     pub(crate) strings: &'a SharedStrings,
@@ -75,7 +74,6 @@ pub(crate) struct Shared<'a> {
     pub(crate) keeps_sheet_markup: bool,
 }
 
-/// Reads a worksheet from top to bottom.
 pub struct SheetReader<'a, I> {
     xml: XmlReader<I>,
     shared: Shared<'a>,
@@ -100,7 +98,6 @@ enum Phase {
     Finished,
 }
 
-/// What a `<c>` says about its cell.
 #[derive(Clone, Copy)]
 struct CellTag {
     at: CellPos,
@@ -118,13 +115,11 @@ enum CellType {
     Bool,
     Error,
     Shared,
-    /// Text in `<v>`: a formula's result.
     Text,
     Date,
     Inline,
 }
 
-/// What an `<f>` says about its formula.
 #[derive(Clone, Copy)]
 struct FormulaTag {
     /// `None` for a data table, which has values but no formula.
@@ -179,7 +174,6 @@ impl<'a, I: Input> SheetReader<'a, I> {
         &self.columns
     }
 
-    /// The settings of the rows so far.
     pub fn rows(&self) -> &[RowSettings] {
         &self.rows
     }
@@ -191,14 +185,12 @@ impl<'a, I: Input> SheetReader<'a, I> {
     }
 
     /// The part as the file has it, but without its rows, once [`Self::next_block`] gave `None`.
-    /// Empty unless [`WorkbookReader::keep_sheet_markup`] asked for it.
-    ///
-    /// [`WorkbookReader::keep_sheet_markup`]: crate::WorkbookReader::keep_sheet_markup
+    /// Empty unless [`WorkbookReader::keep_sheet_markup`](crate::WorkbookReader::keep_sheet_markup)
+    /// asked for it.
     pub fn take_markup(&mut self) -> Vec<u8> {
         self.xml.take_markup()
     }
 
-    /// What was read but not kept as the file has it, so far.
     pub fn problems(&self) -> &[Problem] {
         self.problems.as_slice()
     }

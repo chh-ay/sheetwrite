@@ -28,7 +28,8 @@ impl ObjectKey {
         self.object_type == object_type && self.scope == *scope
     }
 
-    pub(crate) fn of(object: &DocumentObject, scope: &ObjectScope) -> Self {
+    #[must_use]
+    pub fn of(object: &DocumentObject, scope: &ObjectScope) -> Self {
         Self {
             scope: scope.clone(),
             object_type: object.object_type(),
@@ -125,6 +126,15 @@ impl ObjectChanges {
         }
     }
 
+    /// The same changes, but these objects go.
+    #[must_use]
+    pub fn removing(mut self, keys: Vec<ObjectKey>) -> Self {
+        for key in keys {
+            self.insert(key, None);
+        }
+        self
+    }
+
     pub(crate) fn remove(&mut self, key: &ObjectKey) {
         if let Ok(place) = self.place(key) {
             self.0.remove(place);
@@ -136,7 +146,8 @@ impl ObjectChanges {
     }
 
     /// Both together. An object that is in both stays as it is here.
-    pub(crate) fn joined_with(self, others: Self) -> Self {
+    #[must_use]
+    pub fn joined_with(self, others: Self) -> Self {
         if self.is_empty() {
             return others;
         }

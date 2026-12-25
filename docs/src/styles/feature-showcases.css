@@ -120,29 +120,6 @@
   background: var(--sw-accent);
 }
 
-/* A grid of short data is sized to it at every width: the shell chrome (ribbon,
-   formula bar, column headers and sheet tabs) plus `--sw-feature-grid-rows`
-   rows of the grid's default row height; `DemoGrid` overrides the default row
-   count inline from its `rows`. The ribbon is full beside the desktop panel and
-   compact where the panel follows the demo. It is never taller than the first
-   screen leaves it (showcase-layout.css): the sheet zooms out to show whole
-   there (first-view.ts) rather than run under the fold. */
-.sw-feature-grid[data-sized="true"] {
-  --sw-feature-grid-rows: 12;
-  --sw-feature-grid-chrome: 14rem;
-  --sw-feature-grid-row: 1.75rem;
-  height: min(
-    var(--sw-feature-grid-chrome) + var(--sw-feature-grid-rows) * var(--sw-feature-grid-row),
-    var(--sw-showcase-grid-height)
-  );
-}
-
-@media (max-width: 71.99rem) {
-  .sw-feature-grid[data-sized="true"] {
-    --sw-feature-grid-chrome: 10.5rem;
-  }
-}
-
 /* Charts and slicer chips take the site accent, as the sheet tabs do. The
    :root raises this over the grid stylesheet's own per-theme defaults. */
 :root .sw-feature-grid .sheetwrite {

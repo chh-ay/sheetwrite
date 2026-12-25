@@ -3,10 +3,9 @@
 use std::collections::BTreeSet;
 
 use super::model::{clear, skipping, write, Model};
-use super::{problems, with_permission, written};
-use crate::edits::apply::{check_edits, EditOptions};
-use crate::edits::edit::edits_from_json;
-use crate::edits::result::EditStatus;
+use super::{places_of, problems, with_permission, written};
+use crate::edits::apply::EditOptions;
+use crate::edits::result::{EditResult, EditStatus};
 use crate::problem::{ProblemCode, ProblemSeverity};
 
 const ROWS: &str = r#"{"id":"rows","areas":["A1:A5"],"label":"Orders","permission":"office","lockedWhen":"=$F1=1"}"#;
@@ -42,16 +41,11 @@ fn assert_skipped(name: &str, model: &Model, edits: &str, expected: &[&str], pla
     let result = skipped.apply_json(edits, &skipping());
     assert_eq!(result.status, EditStatus::Changed, "{name}");
     assert_eq!(column_a(&skipped), expected, "{name}");
-    let reported = problems(&result);
-    let named: Vec<_> = reported
+    let reported = result.problems.as_slice();
+    assert!(reported
         .iter()
-        .map(|(code, _, at)| (*code, at.as_str()))
-        .collect();
-    let locked_places: Vec<_> = places
-        .iter()
-        .map(|place| (ProblemCode::Protected, *place))
-        .collect();
-    assert_eq!(named, locked_places, "{name}");
+        .all(|problem| problem.code == ProblemCode::Locked));
+    assert_eq!(named_places(&result), places, "{name}");
 
     // An undo writes what the edit wrote, so no locked row.
     let is_locked = |written_cells: &String| places.contains(&written_cells.as_str());
@@ -64,10 +58,21 @@ fn assert_skipped(name: &str, model: &Model, edits: &str, expected: &[&str], pla
     assert_eq!(&refused, model, "{name}");
 }
 
+fn named_places(result: &EditResult) -> Vec<String> {
+    let reported = result.problems.as_slice().iter();
+    reported
+        .flat_map(places_of)
+        .map(|place| place.to_string())
+        .collect()
+}
+
 #[test]
 fn writes_the_open_rows_and_names_the_others() {
     let paste = write("Data!A1:A5", r#"[["a"],["b"],["c"],["d"],["e"]]"#);
-    let formulas = write("Data!A1:A5", r#"[["=1+1"],["b"],["=2+2"],["d"],["=3+3"]]"#);
+    let formulas = write(
+        "Data!A1:A5",
+        r#"[[{"formula":"=1+1"}],["b"],[{"formula":"=2+2"}],["d"],[{"formula":"=3+3"}]]"#,
+    );
     let cells = format!(
         "{},{},{}",
         write("Data!A1", "\"r0\""),
@@ -155,26 +160,30 @@ fn each_range_names_its_own_rows() {
     assert_eq!(column_a(&model), ["a", "kept 1", "kept 2", "kept 3", "e"]);
 }
 
-/// The order of the edits in a list never decides.
 #[test]
-fn a_lock_sees_the_cells_as_they_were_before_the_list() {
-    let options = EditOptions::default();
-    let list = |edits: &[String]| format!("[{}]", edits.join(","));
-    let row = write("Data!A1", "\"new\"");
+fn a_locked_cell_keeps_its_content_and_its_style() {
+    let text = r#"[{"action":"enterText","target":"Data!A1:A5","text":"5%"}]"#;
+    let bold =
+        r#"[{"action":"setCellStyle","target":"Data!A1:A5","style":{"font":{"bold":true}}}]"#;
+    let clear = r#"[{"action":"clearCells","target":"Data!A1:A5","parts":["styles"]}]"#;
+    for (edit, number) in [(text, 9), (bold, 7), (clear, 0)] {
+        let mut model = with_locked_rows(&[1, 3]).protect(ROWS);
 
-    let mut opened = with_locked_rows(&[0]).protect(ROWS);
-    let result = opened.apply_json(&list(&[clear("Data!F1"), row.clone()]), &options);
-    assert_eq!(result.status, EditStatus::Refused);
-    assert_eq!(problems(&result)[0].1, Some(1));
-
-    for edits in [
-        [write("Data!F1", "1"), row.clone()],
-        [row, write("Data!F1", "1")],
-    ] {
-        let mut closed = with_locked_rows(&[]).protect(ROWS);
-        let result = closed.apply_json(&list(&edits), &options);
-        assert_eq!(result.status, EditStatus::Changed);
-        assert_eq!(column_a(&closed)[0], "new");
+        let result = model.apply_json(edit, &skipping());
+        assert_eq!(named_places(&result), ["Data!A2", "Data!A4"], "{edit}");
+        assert_eq!(
+            written(&result),
+            ["Data!A1", "Data!A3", "Data!A5"],
+            "{edit}"
+        );
+        let styled = model
+            .styles
+            .iter()
+            .map(|((_, row, _), style)| (*row, *style));
+        assert_eq!(
+            styled.collect::<Vec<_>>(),
+            [(0, number), (2, number), (4, number)]
+        );
     }
 }
 
@@ -198,13 +207,13 @@ fn a_lock_without_a_clear_answer_stays_closed_and_says_why() {
     for (model, code, at, message) in [
         (
             with_locked_rows(&[1]).protect(ROWS),
-            ProblemCode::Protected,
+            ProblemCode::Locked,
             "Data!A2",
             "Data!A2 is locked by the protected range Orders, because =$F2=1 is true.",
         ),
         (
             error,
-            ProblemCode::Protected,
+            ProblemCode::Locked,
             "Data!A2",
             "Data!A2 is locked by the protected range Orders, because =$F2=1 gives #N/A.",
         ),
@@ -216,25 +225,25 @@ fn a_lock_without_a_clear_answer_stays_closed_and_says_why() {
         ),
         (
             text,
-            ProblemCode::Protected,
+            ProblemCode::Locked,
             "Data!A2",
             "Data!A2 is locked by the protected range Orders, because =$F2=1 gives a text and not TRUE or FALSE.",
         ),
         (
             two_rows,
-            ProblemCode::Protected,
+            ProblemCode::Locked,
             "Data!A1:A2",
             "Data!A1:A2 is locked by the protected range Orders, because =$F1:$F2=1 reads another row or column than that of the cell.",
         ),
         (
             table,
-            ProblemCode::Protected,
+            ProblemCode::Locked,
             "Data!A1:A2",
             "Data!A1:A2 is locked by the protected range Orders, because =[@Status]=1 doesn't name each cell that it reads.",
         ),
         (
             next_row,
-            ProblemCode::Protected,
+            ProblemCode::Locked,
             "Data!A1:A2",
             "Data!A1:A2 is locked by the protected range Orders, because =$F2=1 reads another row or column than that of the cell.",
         ),
@@ -270,16 +279,13 @@ fn a_permission_for_one_call_opens_the_range_and_stays_out_of_the_undo_list() {
 /// What a grid asks for the selected cells, to grey out those that are closed.
 #[test]
 fn a_check_of_a_clear_names_the_closed_cells_of_a_selection() {
-    let model = with_locked_rows(&[1, 3]).protect(ROWS);
-    let selection = edits_from_json(&format!("[{}]", clear("Data!A1:B5"))).unwrap();
+    let mut model = with_locked_rows(&[1, 3]).protect(ROWS);
+    let selection = format!("[{}]", clear("Data!A1:B5"));
 
-    let result = check_edits(selection, &model, &skipping());
-    let reported = result.problems.as_slice().iter();
-    let closed: Vec<_> = reported
-        .filter(|problem| problem.severity == ProblemSeverity::Warning)
-        .filter_map(|problem| Some(problem.location.as_ref()?.to_string()))
-        .collect();
-    assert_eq!(closed, ["Data!A2", "Data!A4"]);
+    let result = model.check_json(&selection, &skipping());
+    let mut reported = result.problems.as_slice().iter();
+    assert!(reported.all(|problem| problem.severity == ProblemSeverity::Warning));
+    assert_eq!(named_places(&result), ["Data!A2", "Data!A4"]);
 }
 
 #[test]
@@ -292,6 +298,6 @@ fn a_cell_without_an_answer_stays_locked() {
     let result = model.apply_json(&format!("[{}]", clear("Data!A1:A5")), &skipping());
     assert_eq!(
         problems(&result),
-        [(ProblemCode::Protected, Some(0), "Data!A3:A5".to_owned())]
+        [(ProblemCode::Locked, Some(0), "Data!A3:A5".to_owned())]
     );
 }

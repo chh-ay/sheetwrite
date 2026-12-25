@@ -1,0 +1,684 @@
+/* The product at work. Every part stands on the page's rows and columns.
+   --y is the row where a scene's content begins: one row is free, headline and text take the next ones. */
+.sw-home {
+  .sw-home-rows > .scene {
+    --y: 4;
+    position: relative;
+    height: calc(var(--rows) * var(--cell));
+    margin: 0;
+  }
+  .scene > h2,
+  .scene > .lead {
+    top: var(--cell);
+    height: calc(2 * var(--cell) - 1px);
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    padding: 0 calc(6px * var(--u));
+  }
+  .scene > h2 {
+    font: 800 calc(40px * var(--u)) / 1.04 var(--sw-font-display);
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+  .scene > .lead {
+    left: calc(var(--gutter) + var(--left));
+    width: calc(min(6 * var(--free), var(--right)) - 1px);
+    color: var(--soft);
+    font-size: calc(17px * var(--u));
+    line-height: calc(24px * var(--u));
+  }
+  .live {
+    position: absolute;
+    z-index: 2;
+    box-sizing: border-box;
+  }
+  .scene > canvas {
+    position: absolute;
+    z-index: 2;
+  }
+  .scene button,
+  .scene .pick {
+    font: calc(15px * var(--u)) var(--sw-font-body);
+    color: var(--ink);
+    cursor: pointer;
+  }
+  .scene :is(button, .pick, pre):focus-visible,
+  .scene .pick:focus-within {
+    outline: 2px solid var(--green);
+    outline-offset: -3px;
+  }
+
+  /* ── The code ─────────────────────────────────────────────────────── */
+  /* Each framework is a merged cell of two columns and three rows, and the code is one merged cell beside
+     them, as high as all four. What a name in it means stands in the next cell, so nothing moves. */
+  .frameworks {
+    top: calc(var(--y) * var(--cell));
+    left: var(--gutter);
+    width: calc(2 * var(--free));
+    display: grid;
+    grid-auto-rows: calc(3 * var(--cell));
+    background: none;
+  }
+  .frameworks button {
+    width: calc(100% - 1px);
+    height: calc(100% - 1px);
+    padding: 0 calc(12px * var(--u));
+    border: 0;
+    background: var(--grid-head);
+    font-size: calc(17px * var(--u));
+    text-align: left;
+  }
+  .frameworks button:hover {
+    background: var(--green-soft);
+  }
+  .frameworks [aria-selected="true"] {
+    background: var(--green) !important;
+    color: var(--on-green);
+    font-weight: 700;
+  }
+
+  /* ── Reports ──────────────────────────────────────────────────────── */
+  /* The choices as buttons, for the keyboard and for screen readers. */
+  .choose {
+    top: calc(5 * var(--cell));
+    left: var(--gutter);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 28px;
+    padding: 8px;
+  }
+  .choice {
+    display: flex;
+    align-items: center;
+  }
+  .choice span {
+    margin-right: 10px;
+    color: var(--soft);
+  }
+  .choice button {
+    min-height: 40px;
+    padding: 0 12px;
+    border: 1px solid var(--line-strong);
+    margin-left: -1px;
+    background: var(--paper);
+  }
+  .choice [aria-pressed="true"] {
+    background: var(--green);
+    color: var(--on-green);
+  }
+  /* One grid is the whole scene, row numbers included; the squares fly over it. */
+  .scene > .host {
+    z-index: 4;
+  }
+  .scene > .host:has([role="dialog"]) {
+    z-index: 30;
+  }
+  .scene[data-running] > .cells:not(:focus-within) {
+    clip-path: inset(50%);
+    width: 1px !important;
+    height: 1px !important;
+    overflow: hidden;
+  }
+  .scene > .cells:focus-within {
+    z-index: 6;
+  }
+  .reports canvas.orders {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    width: 100%;
+    height: 100%;
+    background: none;
+    pointer-events: none;
+  }
+
+  /* The page scrolls on over a sheet that nobody has pressed into. */
+  .sw-home-enters:not([data-inside]) .sheetwrite-scroller {
+    overflow: hidden !important;
+  }
+
+  /* ── An Excel file ────────────────────────────────────────────────── */
+  /* What one can do with the file, and what is in it: merged cells of two rows. */
+  .strip {
+    top: calc(var(--y) * var(--cell));
+    left: var(--gutter);
+    width: calc(var(--left) + var(--right));
+    display: grid;
+    grid-template-columns: repeat(auto-fill, var(--free));
+    grid-auto-rows: calc(2 * var(--cell));
+    background: none;
+  }
+  .strip > * {
+    grid-column: span 2;
+    min-width: 0;
+    box-sizing: border-box;
+    margin: 0 1px 1px 0;
+    padding: calc(8px * var(--u)) calc(6px * var(--u)) 0;
+    border: 0;
+    overflow: hidden;
+    background: var(--paper);
+    color: var(--soft);
+    font-size: calc(15px * var(--u));
+    line-height: calc(20px * var(--u));
+    white-space: nowrap;
+  }
+  .strip > .about {
+    grid-column: span 4;
+  }
+  .strip strong {
+    display: block;
+    overflow: hidden;
+    color: var(--ink);
+    font: 800 calc(24px * var(--u)) / calc(28px * var(--u)) var(--sw-font-display);
+    letter-spacing: -0.02em;
+    text-overflow: ellipsis;
+  }
+  .strip b {
+    font-weight: inherit;
+  }
+  /* Something was lost: its name matters more than the number, and gets two lines. */
+  .strip > [data-lossy] {
+    padding-top: calc(4px * var(--u));
+    line-height: calc(18px * var(--u));
+    white-space: normal;
+  }
+  .strip > [data-lossy] strong {
+    font: 700 calc(15px * var(--u)) / calc(18px * var(--u)) var(--sw-font-body);
+    letter-spacing: 0;
+  }
+  .strip > [data-lossy] span {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  .strip .pick,
+  .strip button {
+    display: grid;
+    place-items: center;
+    padding: 0;
+    font-size: calc(17px * var(--u));
+    font-weight: 700;
+  }
+  .strip .pick {
+    background: var(--green);
+    color: var(--on-green);
+  }
+  .strip button {
+    background: var(--grid-head);
+    color: var(--green);
+  }
+  .strip button:hover {
+    background: var(--green-soft);
+  }
+  .pick input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+  }
+  /* The file takes the sheet's place for its rows: its columns stand under the page's letters, and its row
+     numbers in the page's. */
+  .opened {
+    z-index: 4;
+    top: calc((var(--y) + 3) * var(--cell));
+    left: 0;
+    right: 0;
+    height: calc(23 * var(--cell));
+    background: var(--paper);
+  }
+  .opened .sheetwrite-tabbar {
+    box-sizing: border-box;
+    height: var(--cell);
+    min-height: 0;
+  }
+  .opened .host {
+    transition: opacity 300ms ease;
+  }
+  .file[data-waiting] .opened .host {
+    opacity: 0.3;
+  }
+  .drop {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    display: grid;
+    place-items: center;
+    margin: 0;
+    background: var(--green);
+    color: var(--on-green);
+    font: 800 calc(72px * var(--u)) var(--sw-font-display);
+    letter-spacing: -0.03em;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 200ms ease;
+  }
+  .file[data-over] .drop {
+    opacity: 1;
+  }
+  .file[data-failed] .about {
+    grid-column: 5 / -1;
+  }
+  .file[data-failed] .about > :not([data-name]),
+  .file[data-failed] .about ~ * {
+    display: none;
+  }
+  .file[data-failed] [data-name] {
+    font-size: calc(17px * var(--u));
+    line-height: calc(22px * var(--u));
+    white-space: normal;
+  }
+
+  /* ── Two people ───────────────────────────────────────────────────── */
+  /* Four columns lie between them, or three. */
+  .people {
+    --of-mine: #00754e;
+    --of-hers: #1570bb;
+    --between: min(4 * var(--free), var(--left) + var(--right) - 8 * var(--free));
+    --hers: calc(var(--gutter) + 4 * var(--free) + var(--between));
+  }
+  :root[data-theme="dark"] & .people {
+    --of-mine: #3edc9b;
+    --of-hers: #6db8ff;
+  }
+  .who.you {
+    box-shadow: inset 0 calc(-4px * var(--u)) var(--of-mine);
+  }
+  .who.ana {
+    box-shadow: inset 0 calc(-4px * var(--u)) var(--of-hers);
+  }
+  .who {
+    top: calc(var(--y) * var(--cell));
+    height: calc(2 * var(--cell) - 1px);
+    padding: 0 calc(6px * var(--u));
+    box-sizing: border-box;
+    overflow: hidden;
+    font: 800 calc(28px * var(--u)) / calc(2 * var(--cell) - 1px) var(--sw-font-display);
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+  }
+  .who small {
+    color: var(--soft);
+    font: 400 calc(16px * var(--u)) var(--sw-font-body);
+    letter-spacing: 0;
+  }
+  .who.you {
+    left: var(--gutter);
+    width: calc(4 * var(--free) - 1px);
+  }
+  .who.server {
+    left: calc(var(--gutter) + 4 * var(--free));
+    width: calc(var(--between) - 1px);
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+  .who.ana {
+    left: var(--hers);
+    width: calc(4 * var(--free) - 1px);
+  }
+  .plug {
+    top: calc((var(--y) + 11) * var(--cell));
+    left: var(--hers);
+    width: calc(4 * var(--free) - 1px);
+    height: calc(2 * var(--cell) - 1px);
+    padding: 0;
+    border: 0;
+    background: var(--green) !important;
+    color: var(--on-green) !important;
+    font-size: calc(17px * var(--u)) !important;
+    font-weight: 700 !important;
+  }
+  .people[data-offline] .plug {
+    background: var(--ink) !important;
+    color: var(--paper) !important;
+  }
+  .mine,
+  .hers,
+  .way {
+    top: calc((var(--y) + 2) * var(--cell));
+    width: calc(4 * var(--free));
+    height: calc(8 * var(--cell));
+  }
+  .mine {
+    left: var(--gutter);
+  }
+  .hers {
+    left: var(--hers);
+  }
+  /* The server keeps the changes in the middle, one line each, the newest on top. A free column on both
+     sides is the way to it. What waits for the connection stands beside Ana's sheet. */
+  .way {
+    position: absolute;
+    z-index: 2;
+    left: calc(var(--gutter) + 4 * var(--free));
+    width: calc(var(--between) - 1px);
+    font-size: calc(15px * var(--u));
+    line-height: calc(var(--cell) - 1px);
+  }
+  .way p {
+    position: absolute;
+    top: calc(var(--at) * var(--cell));
+    left: var(--free);
+    width: calc(var(--between) - 2 * var(--free) - 1px);
+    max-width: none;
+    height: calc(var(--cell) - 1px);
+    box-sizing: border-box;
+    display: flex;
+    margin: 0;
+    padding: 0 calc(6px * var(--u));
+    background: var(--grid-head);
+    transition: top 220ms ease;
+  }
+  .way p small {
+    width: calc(30px * var(--u));
+    color: var(--soft);
+    font-size: inherit;
+    font-variant-numeric: tabular-nums;
+  }
+  .way p b {
+    margin-left: auto;
+    font-variant-numeric: tabular-nums;
+  }
+  .way p.mine b {
+    color: var(--of-mine);
+  }
+  .way p.hers b {
+    color: var(--of-hers);
+  }
+  .way p.unseen {
+    background: var(--ink);
+  }
+  .way p.unseen > * {
+    color: var(--paper) !important;
+  }
+  .way > b {
+    position: absolute;
+    top: calc(var(--at) * var(--cell));
+    right: 0;
+    width: calc(var(--free) - 1px);
+    height: calc(var(--cell) - 1px);
+    box-sizing: border-box;
+    padding: 0 calc(6px * var(--u));
+    background: var(--ink);
+    color: var(--paper);
+    text-align: right;
+  }
+  .way > b,
+  .way p.unseen {
+    animation: waits 1.8s ease-in-out infinite;
+  }
+  /* The numbers that a sheet still shows while a change is on its way to it. */
+  .covers {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    pointer-events: none;
+  }
+  .covers b {
+    position: absolute;
+    box-sizing: border-box;
+    padding: 0 calc(6px * var(--u));
+    background: var(--paper);
+    font-size: calc(15px * var(--u));
+    font-weight: 400;
+    line-height: calc(var(--cell) + 1px);
+    text-align: right;
+  }
+  .covers .sum {
+    font-weight: 700;
+  }
+  .people canvas.flights {
+    inset: 0;
+    z-index: 6;
+    width: 100%;
+    height: 100%;
+    background: none;
+    pointer-events: none;
+  }
+  .waits {
+    top: calc((var(--y) + 10) * var(--cell));
+    left: calc(var(--gutter) + 4 * var(--free));
+    width: calc(var(--between) - 1px);
+    height: calc(var(--cell) - 1px);
+    color: var(--soft);
+    font-size: calc(15px * var(--u));
+    line-height: calc(var(--cell) - 1px);
+    text-align: center;
+    white-space: nowrap;
+  }
+
+  /* ── A million rows ───────────────────────────────────────────────── */
+  .orders-of-server {
+    top: calc(var(--y) * var(--cell));
+    left: var(--gutter);
+    width: calc(5 * var(--free));
+    height: calc(18 * var(--cell));
+  }
+  /* A square is a twelfth of a column wide and a quarter of a row high, as in the report. */
+  .wall {
+    top: calc(var(--y) * var(--cell));
+    left: calc(var(--gutter) + var(--left));
+    width: calc(6 * var(--free));
+    height: calc(14 * var(--cell));
+    cursor: pointer;
+  }
+  /* Two merged cells of three rows for the numbers, and one row for the hint. */
+  .loaded {
+    top: calc((var(--y) + 14) * var(--cell));
+    left: calc(var(--gutter) + var(--left));
+    width: calc(6 * var(--free));
+    display: grid;
+    grid: calc(3 * var(--cell)) var(--cell) / 1fr 1fr 1fr;
+    background: none;
+    color: var(--soft);
+    font-size: calc(16px * var(--u));
+    line-height: calc(20px * var(--u));
+  }
+  .loaded p {
+    margin: 0 1px 1px 0;
+    padding: calc(8px * var(--u)) calc(6px * var(--u)) 0;
+    background: var(--paper);
+  }
+  .loaded .how {
+    grid-column: 1 / -1;
+    padding-top: calc(5px * var(--u));
+  }
+  .loaded b {
+    display: block;
+    color: var(--green);
+    font: 800 calc(38px * var(--u)) / calc(42px * var(--u)) var(--sw-font-display);
+    letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Eleven columns: the last of twelve gives way. */
+  @media (min-width: 1120px) and (max-width: 1199px) {
+    .wall,
+    .loaded {
+      left: calc(var(--gutter) + 5 * var(--free));
+    }
+    .scene > .lead {
+      font-size: 16px;
+      line-height: 21px;
+    }
+    .waits {
+      font-size: 13px;
+    }
+    .way p small {
+      display: none;
+    }
+    .strip > .about {
+      grid-column: span 3;
+    }
+  }
+
+  /* ── Narrow: headline and text below each other, and so do the parts ─ */
+  @media (max-width: 1119px) {
+    .sw-home-rows > .scene {
+      --y: 6;
+      height: calc(var(--narrow-rows) * var(--cell));
+    }
+    .scene > .lead {
+      top: calc(3 * var(--cell));
+      left: var(--gutter);
+      width: calc(var(--right) - 1px);
+    }
+    .scene > .strip {
+      width: var(--right);
+    }
+    .strip > .about {
+      grid-column: span 3;
+    }
+    .opened {
+      top: calc((var(--y) + 5) * var(--cell));
+    }
+
+    .way {
+      display: none;
+    }
+    .scene > :is(.who, .waits) {
+      left: var(--gutter);
+      width: calc(4 * var(--free) - 1px);
+      text-align: left;
+    }
+    .who.server {
+      top: calc((var(--y) + 10) * var(--cell));
+    }
+    .waits {
+      top: calc((var(--y) + 12) * var(--cell));
+      padding: 0 6px;
+      box-sizing: border-box;
+    }
+    .who.ana {
+      top: calc((var(--y) + 14) * var(--cell));
+    }
+    .hers {
+      top: calc((var(--y) + 16) * var(--cell));
+      left: var(--gutter);
+    }
+    .plug {
+      top: calc((var(--y) + 25) * var(--cell));
+      left: var(--gutter);
+    }
+
+    .wall {
+      left: var(--gutter);
+      width: var(--right);
+    }
+    .loaded {
+      left: var(--gutter);
+    }
+    .orders-of-server {
+      top: calc((var(--y) + 19) * var(--cell));
+      height: calc(12 * var(--cell));
+    }
+  }
+  @media (min-width: 928px) and (max-width: 1119px) {
+    .sw-home-rows > .reports {
+      height: calc(37 * var(--cell));
+    }
+  }
+  @media (max-width: 699px) {
+    .sw-home-rows > .scene {
+      --y: 8;
+      height: calc(var(--phone-rows) * var(--cell));
+    }
+    .scene > h2 {
+      height: calc(3 * var(--cell) - 1px);
+      font-size: 32px;
+    }
+    .scene > .lead {
+      top: calc(4 * var(--cell));
+      height: calc(3 * var(--cell) - 1px);
+    }
+
+    .frameworks {
+      width: calc(4 * var(--free));
+      grid: calc(2 * var(--cell)) / repeat(4, var(--free));
+    }
+    .frameworks button {
+      padding: 0;
+      font-size: 14px;
+      letter-spacing: -0.01em;
+      text-align: center;
+    }
+
+    .strip > .about {
+      grid-column: span 4;
+    }
+    .strip .pick,
+    .strip button {
+      font-size: 15px;
+    }
+    .strip > [data-lossy],
+    .strip > [data-lossy] strong {
+      padding-top: 1px;
+      font-size: 13px;
+      line-height: 15px;
+    }
+    .strip > [data-lossy] span {
+      -webkit-line-clamp: 3;
+    }
+    .opened {
+      top: calc((var(--y) + 7) * var(--cell));
+    }
+    .file[data-failed] .about {
+      grid-column: 1 / -1;
+    }
+    .drop {
+      font-size: 40px;
+    }
+
+    .wall {
+      height: calc(7 * var(--cell));
+    }
+    .loaded {
+      top: calc((var(--y) + 7) * var(--cell));
+      width: calc(4 * var(--free));
+      grid: repeat(2, calc(3 * var(--cell))) var(--cell) / 1fr 1fr;
+    }
+    .loaded .measured {
+      grid-column: 1 / -1;
+    }
+    .orders-of-server {
+      top: calc((var(--y) + 15) * var(--cell));
+      width: calc(4 * var(--free));
+    }
+  }
+  @media (max-width: 359px) {
+    .scene > h2 {
+      font-size: 28px;
+    }
+    .frameworks button {
+      font-size: 13px;
+    }
+    .strip .pick,
+    .strip button {
+      font-size: 14px;
+    }
+  }
+  /* Without script nothing in them can run: headline and text stay. */
+  @media (scripting: none) {
+    .sw-home-rows > .scene:not(.code) {
+      height: calc(var(--y) * var(--cell));
+    }
+    .scene:not(.code) > :not(h2, .lead) {
+      display: none;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .way *,
+    .opened .host,
+    .drop {
+      transition: none;
+      animation: none;
+    }
+  }
+}
+
+@keyframes waits {
+  50% {
+    opacity: 0.62;
+  }
+}

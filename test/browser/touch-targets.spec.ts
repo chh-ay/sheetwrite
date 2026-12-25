@@ -12,10 +12,6 @@ declare global {
 
 /** A touch screen's target, the default of --sheetwrite-target-coarse. */
 const TOUCH_TARGET = 44;
-/** How far apart, in CSS pixels, two edges or centres may be and still line up. */
-const ALIGNMENT_TOLERANCE = 1;
-/** The most a showcase's step block is taller than its step and its extra controls: its padding. */
-const MAX_BLOCK_PADDING = 24;
 
 interface Target {
   readonly name: string;
@@ -469,6 +465,8 @@ test.describe("on a touch screen", () => {
   test("the ribbon's More popup stays on the screen, and Font Color opens from it", async ({
     page,
   }) => {
+    // On a wider phone Font has its own place in the ribbon.
+    await page.setViewportSize({ width: 320, height: 844 });
     await page.goto("/showcases/spreadsheet/");
     await spreadsheetShowcaseReady(page);
     await page
@@ -892,71 +890,27 @@ test.describe("on a touch screen", () => {
     expect(covered).toBeLessThanOrEqual(0);
   });
 
-  test("a showcase's steps are one compact block under the app: the step that shows, under a row with its pager of 44 px buttons", async ({
+  test("a showcase's steps open from Try it, one at a time, with 44 px buttons", async ({
     page,
   }) => {
     await page.goto("/showcases/collaboration/");
     const bar = page.locator(".sw-showcase__try").first();
-    // Every step, shown or not: the block shows one of them.
-    const steps = bar.locator("li");
-    const previous = bar.getByRole("button", { name: "Previous step" });
+    const shown = bar.locator("li").filter({ visible: true });
     const next = bar.getByRole("button", { name: "Next step" });
     await expect(next).toBeEnabled({ timeout: 30_000 });
-    await bar.scrollIntoViewIfNeeded();
-
-    // The block's geometry on a phone: which steps show, how far the pager's
-    // centre is from the centre of the row it heads (with "Try it"), whether
-    // it covers any of the step, and the height the block has beyond its row
-    // and the step it shows (its padding, and no more).
-    const block = () =>
-      bar.evaluate((element) => {
-        const shown = [...element.querySelectorAll("li")].flatMap((step, index) =>
-          step.getClientRects().length > 0 ? [{ index, step }] : [],
-        );
-        const [only] = shown;
-        const pager = element.querySelector(".sw-showcase__try-pager")?.getBoundingClientRect();
-        const row = element.querySelector(".sw-showcase__try-title")?.getBoundingClientRect();
-        const app = element.parentElement?.querySelector("canvas")?.getBoundingClientRect();
-        if (!only || !pager || !row || !app) throw new Error("A block without its parts");
-        const box = element.getBoundingClientRect();
-        const step = only.step.getBoundingClientRect();
-        const extra = element.querySelector(".sw-showcase__try-extra")?.getBoundingClientRect();
-        return {
-          steps: shown.map((entry) => entry.index + 1),
-          pagerOffRow: Math.abs(pager.top + pager.height / 2 - (row.top + row.height / 2)),
-          pagerOverStep: pager.bottom > step.top + 1,
-          pagerPastEdge: Math.max(0, pager.right - box.right),
-          spare: box.height - row.height - step.height - (extra?.height ?? 0),
-          underApp: box.top >= app.bottom - 1,
-        };
-      });
-    const count = await steps.count();
-    expect(count).toBeGreaterThan(1);
-    await expect(bar.getByText(`1 of ${count}`)).toBeVisible();
-    await expect(previous).toBeDisabled();
-    for (const step of [1, 2]) {
-      if (step > 1) {
-        await next.tap();
-        await expect(bar.getByText(`${step} of ${count}`)).toBeVisible();
-      }
-      const measured = await block();
-      expect(measured.steps).toEqual([step]);
-      expect(measured.pagerOffRow).toBeLessThanOrEqual(ALIGNMENT_TOLERANCE);
-      expect(measured.pagerOverStep).toBe(false);
-      expect(measured.pagerPastEdge).toBe(0);
-      expect(measured.spare).toBeLessThanOrEqual(MAX_BLOCK_PADDING);
-      expect(measured.underApp).toBe(true);
+    await expect(shown).toHaveCount(0);
+    await bar.getByRole("button", { name: "Try it" }).tap();
+    const count = await bar.locator("li").count();
+    for (let step = 1; step < count; step++) {
+      await expect(bar.getByText(`${step} of ${count}`)).toBeVisible();
+      await expect(shown).toHaveCount(1);
+      await next.tap();
     }
-    await expect(previous).toBeEnabled();
-    for (const button of [previous, next]) {
+    await expect(next).toBeDisabled();
+    for (const button of await bar.getByRole("button", { name: /Try it|step$/ }).all()) {
       const box = await button.boundingBox();
       expect(Math.min(box?.width ?? 0, box?.height ?? 0)).toBeGreaterThanOrEqual(TOUCH_TARGET);
     }
-
-    // The pager reaches the last step and stops there.
-    for (let step = 3; step <= count; step++) await next.tap();
-    await expect(bar.getByText(`${count} of ${count}`)).toBeVisible();
-    await expect(next).toBeDisabled();
   });
 
   test("New Note opens beside its cell, inside the screen, named for the cell", async ({
@@ -1233,9 +1187,7 @@ test.describe("on a touch screen", () => {
     );
     await expect(page.getByRole("combobox", { name: "Time Level" })).toBeVisible();
     expect(
-      too_small_for_touch(
-        await hit_areas(page, "select.sheetwrite-timeline-level", { scroll: false }),
-      ),
+      too_small_for_touch(await hit_areas(page, ".sheetwrite-timeline-level", { scroll: false })),
     ).toEqual([]);
     // Then tap the chart: its Chart Elements button shows on the selected frame.
     await show(

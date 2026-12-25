@@ -509,6 +509,25 @@ impl NodeShape {
 }
 
 impl Ast {
+    /// See [`AreaRef::is_one_cell`].
+    #[inline(never)]
+    pub(crate) fn is_one_cell(&self) -> bool {
+        if let Self::Range(first_row, first_column, last_row, last_column, flags)
+        | Self::AbsRange(_, first_row, first_column, last_row, last_column, flags) = self
+        {
+            let area = AreaRef {
+                first_row: *first_row,
+                first_column: *first_column,
+                last_row: *last_row,
+                last_column: *last_column,
+                flags: *flags,
+            };
+            area.is_one_cell()
+        } else {
+            false
+        }
+    }
+
     /// The name that this LAMBDA parameter declares: `x`, or `[x]` for one
     /// that a call can leave out, which parses as a column of a table.
     #[inline(never)]

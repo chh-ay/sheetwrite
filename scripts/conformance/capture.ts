@@ -1,5 +1,5 @@
 import { mkdir, open, readdir, writeFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 
 import { canonicalJson, isNonemptyString, isObject, sha256, sha256Bytes } from "./normalize.js";
 import { scanSecrets, validateResult } from "./schema.js";
@@ -142,24 +142,6 @@ export async function verifyCaptureArtifacts(
   return { verified, issues };
 }
 
-function artifact_path(producer: string): string {
-  return resolve(
-    "test-results/conformance",
-    `${producer}-${new Date().toISOString().replaceAll(":", "-")}.json`,
-  );
-}
-
-export async function persistCapture(artifact: CaptureArtifact): Promise<string> {
-  const path = artifact_path(artifact.producer);
-  await mkdir(dirname(path), { recursive: true });
-  const bytes = new TextEncoder().encode(`${canonicalJson(artifact)}\n`);
-  if (bytes.byteLength > MAX_CAPTURE_BYTES) {
-    throw new RangeError(`Conformance capture exceeds ${MAX_CAPTURE_BYTES} bytes`);
-  }
-  await writeFile(path, bytes, { flag: "wx" });
-  return `${path} sha256=${sha256Bytes(bytes)}`;
-}
-
 /**
  * What a producer ran for a check: its formula, cells and calculation. A
  * captured result is bound to this, so a check that changes after the capture
@@ -247,43 +229,4 @@ export async function withRecordedObservations(
         : entry;
     }),
   };
-}
-
-export async function readBoundedResponse(
-  response: Response,
-  limit = MAX_CAPTURE_BYTES,
-): Promise<Uint8Array> {
-  const raw_length = response.headers.get("content-length");
-  if (raw_length !== null) {
-    const length = Number(raw_length);
-    if (!Number.isSafeInteger(length) || length < 0 || length > limit) {
-      await response.body?.cancel();
-      throw new RangeError(`Oracle response Content-Length exceeds ${limit} bytes`);
-    }
-  }
-  if (!response.body) return new Uint8Array();
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > limit) throw new RangeError(`Oracle response exceeds ${limit} bytes`);
-      chunks.push(value);
-    }
-  } catch (error) {
-    await reader.cancel().catch(() => undefined);
-    throw error;
-  } finally {
-    reader.releaseLock();
-  }
-  const output = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    output.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return output;
 }

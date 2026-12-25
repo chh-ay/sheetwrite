@@ -17,7 +17,7 @@ use crate::cells::{
 };
 use crate::clock::ChosenClock;
 use crate::eval::date::SharedTime;
-use crate::eval::{IterationLimits, RandomSource};
+use crate::eval::{IterationLimits, RandomSource, SpillHolderChange};
 use crate::formula_slots::{FormulaId, FormulaResults, FormulaStore, SavedFormula};
 use crate::graph::{DirtyRect, FormulaGraph};
 use crate::memory::{
@@ -26,7 +26,7 @@ use crate::memory::{
 use crate::sheet::{formula_error_at, SheetData};
 use crate::sheet_handle::SheetHandle;
 use crate::sorting::sort_by_key96;
-use crate::tables::{Table, TableColumn};
+use crate::tables::Table;
 use crate::types::{
     cell_key, string_from_pool, AbsCellKey, CellKey, FormulaEntry, FormulaError, StringCollection,
     StringStorage, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING,
@@ -45,6 +45,7 @@ pub(crate) mod bulk_load;
 mod bulk_load_tests;
 #[cfg(test)]
 mod calculated_column_tests;
+mod cell_look;
 mod cell_reads;
 mod circular;
 #[cfg(test)]
@@ -157,7 +158,7 @@ pub struct CellStore {
     /// Whether the pass follows an own edit, so spills keep the cells they hold.
     pub(crate) keeps_spill_holders: bool,
     /// See [`CellStore::take_spill_holder_changes`].
-    pub(crate) spill_holder_changes: Vec<u32>,
+    pub(crate) spill_holder_changes: Vec<SpillHolderChange>,
     pub(crate) pivots: Option<Box<pivots::PivotRegistry>>,
     #[expect(
         clippy::box_collection,
@@ -184,11 +185,6 @@ impl std::fmt::Debug for CellStore {
 }
 
 impl CellStore {
-    /// Frees the store here, so that a crate that owns one needn't compile the
-    /// code for it again.
-    #[inline(never)]
-    pub fn free(self) {}
-
     /// RAND's values follow from `seed`: two stores with one seed show the same.
     #[must_use]
     pub fn for_host(_clock: ChosenClock, seed: u64) -> Self {
@@ -922,6 +918,7 @@ impl CellStore {
 
     #[inline(never)]
     pub fn commit_sources(&mut self) -> i32 {
+        self.edit.commit_count = self.edit.commit_count.wrapping_add(1);
         let ended_load = self.edit.end_load();
         self.move_filled_sheets_to_dense();
 

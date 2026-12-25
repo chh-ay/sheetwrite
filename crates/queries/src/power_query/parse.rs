@@ -10,13 +10,12 @@
 use std::ops::Range;
 
 use super::syntax::{Expr, Junction, Kind};
-use crate::convert::f64_from_u64;
 use crate::plan::{CompareOp, MAX_PREDICATE_DEPTH};
+use sheetwrite_base::number_conversion::f64_from_u64;
 
 /// Keeps hostile text from exhausting the stack. An exported condition takes two levels per
 /// nesting; the rest is for the `let`, the call and `each` around it.
 const MAX_DEPTH: usize = 2 * MAX_PREDICATE_DEPTH + 16;
-/// Bounds the work for one section document.
 const MAX_TOKENS: usize = 1 << 20;
 const HEX_RADIX: u32 = 16;
 const SHORT_ESCAPE_DIGITS: usize = 4;
@@ -76,7 +75,6 @@ enum Token {
 /// A token and its byte range in the section text.
 type Spanned = (Token, Range<usize>);
 
-/// One section member with the byte range of its text.
 #[derive(Debug)]
 pub(crate) struct Member {
     pub name: String,

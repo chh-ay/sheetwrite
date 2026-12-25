@@ -30,11 +30,10 @@ import { USAGE_RANGE, USAGE_TOTAL_CELL } from "@docs/showcases/scenarios/durable
 import { siteGridTheme } from "@docs/showcases/site-grid-theme.js";
 import {
   type ChangeEvent,
-  createGridFromSnapshot,
+  createGrid,
   type DocumentOp,
   type Grid,
   type HighlightRange,
-  initSheetwrite,
   type PersistenceCommitResponse,
   type WorkbookSnapshot,
 } from "@sheetwrite/core";
@@ -196,6 +195,8 @@ export function createCollaborationEngine(
   const accounts: Record<ClientKey, string> = { a: "the first deal", b: "the first deal" };
   const recovering: Record<ClientKey, boolean> = { a: false, b: false };
   let boot_generation = 0;
+  /** Gives up the grids that still start when their boot ends. */
+  let boot_abort = new AbortController();
   const flashes: Record<ClientKey, Map<string, HighlightRange & { until: number }>> = {
     a: new Map(),
     b: new Map(),
@@ -424,18 +425,23 @@ export function createCollaborationEngine(
     );
   };
 
-  const create_client = (
+  /**
+   * Starts a client that owns `link` and `storage`. When its grid does not
+   * start, both close; when `signal` gave the start up, it resolves null.
+   */
+  const create_client = async (
     key: ClientKey,
     options: {
       snapshot: WorkbookSnapshot;
       generation: number;
+      signal: AbortSignal;
       target: ShowcaseDocument;
       link: ShowcaseNetworkLink;
       storage: IndexedDbPendingCommitStorage;
       bus: ShowcasePresenceBus;
     },
-  ): ClientRuntime => {
-    const { snapshot, generation, target, link, storage, bus: presence_bus } = options;
+  ): Promise<ClientRuntime | null> => {
+    const { snapshot, generation, signal, target, link, storage, bus: presence_bus } = options;
     const host = hosts[key];
     const actor = key === "a" ? COLLABORATION_ACTORS[0] : COLLABORATION_ACTORS[1];
     host.replaceChildren();
@@ -449,20 +455,32 @@ export function createCollaborationEngine(
         return { ...sheet, columns };
       }),
     };
-    const grid = createGridFromSnapshot(host, fitted, {
-      presentation: "data-grid",
-      theme: siteGridTheme(),
-      config: {
-        contextMenu: [
-          { action: "copy", label: "Copy shared value" },
-          { action: "paste" },
-          { label: "Retry pending", onClick: () => retry_pending(key) },
-          { action: "exportXlsx", label: "Export this client's workbook" },
-        ],
-      },
-      transactionResourceLimits: { maxEncodedBytes: DEMO_TRANSACTION_BYTES },
-    });
-    openAtTopLeft(grid);
+    let grid: Grid;
+    try {
+      grid = await createGrid(host, {
+        snapshot: fitted,
+        presentation: "data-grid",
+        theme: siteGridTheme(),
+        config: {
+          toolbar: false,
+          contextMenu: [
+            { action: "copy", label: "Copy shared value" },
+            { action: "paste" },
+            { label: "Retry pending", onClick: () => retry_pending(key) },
+            { action: "exportXlsx", label: "Export this client's workbook" },
+          ],
+        },
+        transactionResourceLimits: { maxEncodedBytes: DEMO_TRANSACTION_BYTES },
+        signal,
+      });
+    } catch (error) {
+      link.destroy();
+      storage.close();
+      if (signal.aborted) return null;
+      throw error;
+    }
+    // Each person starts on a forecast of their own, so both selections show.
+    openAtTopLeft(grid, { sheet: grid.getActiveSheet(), row: key === "a" ? 2 : 7, col: 2 });
     const sync = new SyncCoordinator(grid, link, {
       documentId: DOCUMENT_ID[target],
       serverVersion: snapshot.version ?? 0,
@@ -500,6 +518,7 @@ export function createCollaborationEngine(
   ): Promise<void> => {
     const server = servers[target];
     if (!server || !bus || generation !== boot_generation) return;
+    const { signal } = boot_abort;
     const link = new ShowcaseNetworkLink(server);
     const snapshot = await server.load(DOCUMENT_ID[target]);
     link.startFrom(snapshot.version ?? 0);
@@ -508,12 +527,17 @@ export function createCollaborationEngine(
       return;
     }
     const storage = new IndexedDbPendingCommitStorage({ databaseName: QUEUE_DATABASE[key] });
-    const runtime = create_client(key, { snapshot, generation, target, link, storage, bus });
+    const runtime = await create_client(key, {
+      snapshot,
+      generation,
+      signal,
+      target,
+      link,
+      storage,
+      bus,
+    });
+    if (runtime === null) return;
     const { sync } = runtime;
-    if (generation !== boot_generation) {
-      if (clients[key] === runtime) dispose_client(key);
-      return;
-    }
     await sync.ready();
     if (generation !== boot_generation) {
       if (clients[key] === runtime) dispose_client(key);
@@ -615,8 +639,6 @@ export function createCollaborationEngine(
     try {
       await clear_queue_databases();
       if (generation !== boot_generation) return;
-      await initSheetwrite();
-      if (generation !== boot_generation) return;
       stop_servers();
       bus = new ShowcasePresenceBus();
       current_document = "forecast";
@@ -682,6 +704,8 @@ export function createCollaborationEngine(
   const recover_client = async (key: ClientKey, response: ConflictResponse) => {
     if (recovering[key]) return;
     recovering[key] = true;
+    const generation = boot_generation;
+    const { signal } = boot_abort;
     let frozen: Grid | null = null;
     try {
       const runtime = clients[key];
@@ -746,14 +770,16 @@ export function createCollaborationEngine(
       // the new coordinator; the ones this snapshot already holds are dropped.
       link.startFrom(latest.version ?? 0);
       await delay(0);
-      const next = create_client(key, {
+      const next = await create_client(key, {
         snapshot: latest,
-        generation: boot_generation,
+        generation,
+        signal,
         target,
         link,
         storage,
         bus,
       });
+      if (next === null) return;
       const { grid, sync, presence } = next;
       await sync.ready();
       if (boot_generation !== next.generation) return;
@@ -1108,6 +1134,8 @@ export function createCollaborationEngine(
         async () => {
           const generation = boot_generation + 1;
           boot_generation = generation;
+          boot_abort.abort();
+          boot_abort = new AbortController();
           for (const key of CLIENT_KEYS) dispose_client(key);
           stop_servers();
           if (generation !== boot_generation) return;
@@ -1119,6 +1147,7 @@ export function createCollaborationEngine(
     },
     dispose() {
       boot_generation += 1;
+      boot_abort.abort();
       stop_theme();
       for (const key of CLIENT_KEYS) dispose_client(key);
       stop_servers();

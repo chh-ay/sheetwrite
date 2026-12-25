@@ -1059,7 +1059,7 @@ export class ObjectLayer {
     const key = object_key(entry.object);
     const was_selected = this.selected_key === key;
     // A slicer's buttons and menus take their own presses; the slicer is selected too.
-    if (event.target instanceof Element && event.target.closest("button, select") !== null) {
+    if (event.target instanceof Element && event.target.closest("button") !== null) {
       this.select_key(key);
       return;
     }

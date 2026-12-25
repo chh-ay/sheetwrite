@@ -50,7 +50,6 @@ export {
 export {
   type EngineFamily,
   type EngineModules,
-  type EngineOptions,
   type EngineSource,
   loadEngineFamilies,
 } from "./engine.js";
@@ -89,14 +88,9 @@ export { DEFAULT_XLSX_RESOURCE_LIMITS, XlsxResourceError } from "./xlsx-resource
 
 export { withXlsxFormulaEngine, type XlsxFormulaEngine } from "./xlsx-formulas.js";
 
-export {
-  createGrid,
-  DEFAULT_THEME,
-  type InitSheetwriteOptions,
-  initSheetwrite,
-  isSheetwriteReady,
-  resolveThemeFromCss,
-} from "./grid.js";
+export { DEFAULT_THEME, initSheetwrite, isSheetwriteReady, resolveThemeFromCss } from "./grid.js";
+
+export { createGrid } from "./grid-start.js";
 
 export { type GridSkeletonOptions, renderGridSkeleton } from "./skeleton.js";
 
@@ -119,11 +113,9 @@ export { ICON_NAMES, type IconName } from "./icons/icon-names.js";
 export { formatNumber } from "./number-texts.js";
 
 export {
-  createGridFromSnapshot,
   MemoryPersistenceAdapter,
   PersistenceError,
   type PersistenceErrorCode,
-  type SnapshotGridOptions,
 } from "./persistence.js";
 
 export { PIVOT_CALCULATED_FIELD_BASE, PIVOT_GROUP_FIELD_BASE } from "./pivot-calculations.js";
@@ -345,7 +337,11 @@ export type {
   GridCommandStateChangeEvent,
   GridConfig,
   GridEvents,
+  CreateGridOptions,
+  EngineOptions,
   GridOptions,
+  GridSettings,
+  GridStartOptions,
   GridPanel,
   GridPresentation,
   GridTransaction,
@@ -551,13 +547,10 @@ export type {
 } from "./types.js";
 
 export {
-  assertWorkbookTables,
   DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS,
   validateWorkbookTableName,
-  validWorkbookTable,
   validWorkbookTableXmlElement,
   type WorkbookTableNameIssueCode,
   type WorkbookTableNameValidationResult,
-  type WorkbookTableResourceLimits,
   workbookTableNameKey,
 } from "./workbook-table.js";

@@ -2870,13 +2870,13 @@ function workbook_snapshot(built: Layout, start: CheckSheet): WorkbookSnapshot {
 }
 
 /** A grid over `snapshot` in the DOM, as a user's page has one; `dispose` removes it. */
-export function createCheckGrid(
+export async function createCheckGrid(
   sheetwrite: Sheetwrite,
   snapshot: WorkbookSnapshot,
-): { grid: Grid; dispose(): void } {
+): Promise<{ grid: Grid; dispose(): void }> {
   const host = document.createElement("div");
   document.body.appendChild(host);
-  const grid = sheetwrite.core.createGridFromSnapshot(host, snapshot);
+  const grid = await sheetwrite.core.createGrid(host, { snapshot });
   return {
     grid,
     dispose() {
@@ -2897,7 +2897,7 @@ async function sheetwrite_answers(
   built: Layout,
   start: CheckSheet,
 ): Promise<void> {
-  const scratch = createCheckGrid(sheetwrite, workbook_snapshot(built, start));
+  const scratch = await createCheckGrid(sheetwrite, workbook_snapshot(built, start));
   const read_answers = (checks: readonly BuiltCheck[]) => {
     for (const { sheet } of checks) {
       const block = sheet?.result;
@@ -2945,7 +2945,7 @@ export async function excelChecksWorkbook(
   const built = await layout(sheetwrite, options.afterSteps === true);
   const start = start_sheet(built.checks);
   await sheetwrite_answers(sheetwrite, built, start);
-  const final = createCheckGrid(sheetwrite, workbook_snapshot(built, start));
+  const final = await createCheckGrid(sheetwrite, workbook_snapshot(built, start));
   try {
     const warnings: string[] = [];
     const bytes = await sheetwrite.core.toXlsxWorkbook(final.grid, {

@@ -17,12 +17,12 @@ use self::elements::{
 use super::filled_columns::FilledColumns;
 use super::written_cell::{write_cell, write_formula, WrittenCell, WrittenFormula, WrittenValue};
 use super::{FormulaKind, FormulaTag};
-use crate::convert::usize_from_u64;
 use crate::error::{ChangeFault, Result, SheetFault};
 use crate::escaped_text::push_cell_text;
 use crate::spreadsheet::{check_root, read_text};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
+use sheetwrite_base::number_conversion::usize_from_u64;
 
 #[derive(Debug, Clone, Copy)]
 pub struct CellChange<'a> {
@@ -30,7 +30,6 @@ pub struct CellChange<'a> {
     pub content: NewContent<'a>,
 }
 
-/// What a cell holds from now on. It keeps its format.
 #[derive(Debug, Clone, Copy)]
 pub enum NewContent<'a> {
     Value(WrittenValue<'a>),
@@ -54,7 +53,6 @@ pub(crate) type MoveFormula<'m> = dyn FnMut(&str, CellPos, CellPos) -> String + 
 
 pub(crate) struct ChangedSheet {
     pub(crate) xml: String,
-    /// Whether other cells have formulas than before.
     pub(crate) has_other_formulas: bool,
 }
 
@@ -110,7 +108,6 @@ struct Rewriter<'a, 'm> {
     filled: FilledColumns,
     /// Areas that a formula filled before it was replaced.
     emptied: Vec<Area>,
-    /// Shared formulas whose first cell was replaced, by their number.
     unshared: FxHashMap<u32, SharedText>,
     has_other_formulas: bool,
     move_formula: &'m mut MoveFormula<'m>,
@@ -122,7 +119,6 @@ struct SharedText {
 }
 
 impl CellChange<'_> {
-    /// Whether it lies in `row` and before `end`.
     fn is_in(&self, row: Row, end: Option<CellPos>) -> bool {
         self.at.row == row && end.is_none_or(|cell| self.at < cell)
     }
@@ -285,7 +281,6 @@ impl Rewriter<'_, '_> {
         })
     }
 
-    /// Reads the rest of a `<c>`.
     fn read_formula(&mut self, at: CellPos) -> Result<Option<OldFormula>> {
         let mut formula = None;
         while let Some(start) = self.next_child(|tag| FormulaStart::of(tag, at))? {
@@ -448,7 +443,6 @@ impl<'a> Rewriter<'a, '_> {
         written
     }
 
-    /// Writes the changes before `end` as rows of their own.
     fn write_new_rows(&mut self, end: Option<Row>) -> Result<()> {
         while let Some(change) = self.changes.peek() {
             let row = change.at.row;
@@ -472,7 +466,6 @@ impl<'a> Rewriter<'a, '_> {
         Ok(())
     }
 
-    /// Writes the changes in `row` before `end` as new cells.
     fn write_new_cells(
         &mut self,
         row: Row,
@@ -507,7 +500,7 @@ impl<'a> Rewriter<'a, '_> {
         Ok(())
     }
 
-    /// The format of the row, or else the column, which shows where the file has no cell.
+    /// The format that shows where the file has no cell.
     fn outer_style(&self, row_style: Option<u32>, at: CellPos) -> u32 {
         let column = at.col.index();
         let of_column = || {
@@ -585,7 +578,6 @@ impl<'a> Rewriter<'a, '_> {
             .copied()
     }
 
-    /// How many bytes of the file the tokens so far cover.
     fn position(&self) -> usize {
         usize_from_u64(self.reader.offset())
     }
@@ -599,7 +591,6 @@ impl<'a> Rewriter<'a, '_> {
         }
     }
 
-    /// Where the end tag that was just read starts.
     fn start_of_end_tag(&self) -> usize {
         let end = self.position();
         self.xml[..end].rfind('<').unwrap_or(end)

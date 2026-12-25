@@ -1,19 +1,9 @@
-//! Grouped pivot fields: dates by year, quarter, month, day, hour, minute or
-//! second, numbers in equal ranges, and selected items under one name
-//! (Excel's Group Field and Group Selection).
-//!
-//! A grouping turns each value of its base field into the key of the item it
-//! falls in, so the pivot cache groups, totals and sorts grouped fields as it
-//! does source fields: a [`GroupedSource`] shows each grouping as one more
-//! field after the source's own. Dates and number ranges key by a number that
-//! sorts in Excel's item order (`Jan` before `Feb`, `<start` first, `>end`
-//! last), and [`FieldGroup::label`] gives the item text Excel shows for it.
-//!
-//! References: Group or ungroup data in a `PivotTable`
-//! (<https://support.microsoft.com/en-us/office/group-or-ungroup-data-in-a-pivottable-c9d1ddd0-6580-47d1-82bc-c84a5a340725>)
-//! and the `fieldGroup`, `rangePr` and `groupItems` parts of ECMA-376 Part 1,
-//! 18.10.1, whose example lists the items `<1/1/2002`, `Jan` .. `Dec`,
-//! `>5/6/2006` and `<1`, `1-2`, `3-4`, `>5`.
+//! Grouped pivot fields: dates by year, quarter, month, day, hour, minute or second, numbers in
+//! equal ranges, and selected items under one name (Excel's Group Field and Group Selection). A
+//! [`GroupedSource`] shows each grouping as one more field after the source's own, so the cache
+//! groups, totals and sorts it as a source field. Dates and number ranges key by a number that
+//! sorts in Excel's item order (`Jan` before `Feb`, `<start` first, `>end` last). The items follow
+//! `fieldGroup`, `rangePr` and `groupItems` of ECMA-376 Part 1, 18.10.1.
 
 use std::rc::Rc;
 
@@ -21,15 +11,16 @@ use rustc_hash::FxHashMap;
 
 use crate::convert::{div_floor_nonnegative, rem_floor_nonnegative};
 use crate::eval::analysis::grouping::{key_part, same_group_value, KeyPart};
+use crate::eval::excel_date_parts;
 use crate::eval::number_format::significant;
-use crate::eval::{excel_date_parts, YearMonthDay};
 use crate::float_text::NumberText;
 use crate::pivot::{field_name, PivotSource};
 use crate::types::Value;
+use sheetwrite_base::calendar::YearMonthDay;
 
-/// The key of the item before a grouping's start, first in item order.
+/// It sorts before every other item.
 const BEFORE_START: f64 = f64::MIN;
-/// The key of the item after a grouping's end, last in item order.
+/// It sorts after every other item.
 const AFTER_END: f64 = f64::MAX;
 
 const MONTH_NAMES: [&str; 12] = [
@@ -43,8 +34,7 @@ const SECONDS_PER_HOUR: i64 = 3_600;
 const SECONDS_PER_MINUTE: i64 = 60;
 const HOURS_PER_HALF_DAY: i64 = 12;
 
-/// A part of a date or time that a grouped date field shows: one of the
-/// "By" choices of Excel's Grouping dialog.
+/// These are the "By" choices of Excel's Grouping dialog.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DatePart {
     Seconds,
@@ -57,8 +47,7 @@ pub(crate) enum DatePart {
 }
 
 impl DatePart {
-    /// The wire code, in the order of ECMA-376's `ST_GroupBy` after `range`:
-    /// seconds 0, minutes 1, hours 2, days 3, months 4, quarters 5, years 6.
+    /// The wire codes are in the order of ECMA-376's `ST_GroupBy` after `range`.
     pub(crate) const fn from_code(code: u32) -> Option<Self> {
         Some(match code {
             0 => Self::Seconds,
@@ -72,12 +61,10 @@ impl DatePart {
         })
     }
 
-    /// The wire code of this part; see [`Self::from_code`].
     pub(crate) const fn code(self) -> u32 {
         self as u32
     }
 
-    /// The part's name in a grouped field's caption, "Months (Date)".
     const fn caption(self) -> &'static str {
         match self {
             Self::Seconds => "Seconds",
@@ -91,12 +78,10 @@ impl DatePart {
     }
 }
 
-/// The date parts Excel adds when a date field goes to Rows or Columns
-/// (automatic time grouping). Dates in two or more years group by years,
-/// quarters and months; dates in two or more months of one year, a whole
-/// year included, by months and days; dates in one month stay daily dates.
-/// The field itself stays below the parts. `first` and `last` are the
-/// field's smallest and largest serials (verified in Excel 16.0.20625).
+/// Excel adds these when a date field goes to Rows or Columns. Dates in two or more years group by
+/// years, quarters and months; dates in two or more months of one year by months and days; dates in
+/// one month stay daily dates. The field itself stays below the parts. `first` and `last` are its
+/// smallest and largest serials (verified in Excel 16.0.20625).
 pub(crate) fn automatic_date_parts(first: f64, last: f64) -> &'static [DatePart] {
     const YEAR_LEVELS: &[DatePart] = &[DatePart::Years, DatePart::Quarters, DatePart::Months];
     const MONTH_LEVELS: &[DatePart] = &[DatePart::Months, DatePart::Days];
@@ -112,43 +97,40 @@ pub(crate) fn automatic_date_parts(first: f64, last: f64) -> &'static [DatePart]
     }
 }
 
-/// How a grouped field turns its base field's values into item keys.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum GroupRule {
-    /// Dates by one part. `days` above 1 groups by runs of that many days
-    /// from the start date instead (Days with "Number of days").
+    /// With `days` above 1, dates group by runs of that many days from the start date (Days with
+    /// "Number of days").
     Dates {
         part: DatePart,
         days: u32,
         bounds: GroupBounds,
     },
-    /// Numbers in ranges `by` wide from the start.
-    Numbers { by: f64, bounds: GroupBounds },
-    /// Selected items under a group name each; other items stay themselves.
+    Numbers {
+        by: f64,
+        bounds: GroupBounds,
+    },
+    /// Items in no group stay themselves.
     Items(Vec<ItemGroup>),
 }
 
-/// The "Starting at" and "Ending at" of a date or number grouping. A missing
-/// bound is Excel's checked "Auto" box: the base field's smallest or largest
-/// number, read when the cache is built.
+/// A missing bound is Excel's checked "Auto" box: the base field's smallest or largest number, read
+/// when the cache is built.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct GroupBounds {
     pub(crate) start: Option<f64>,
     pub(crate) end: Option<f64>,
 }
 
-/// One named group of a Group Selection: the items it holds.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ItemGroup {
     pub(crate) name: Rc<str>,
     pub(crate) items: Vec<Value>,
 }
 
-/// Selected items by key bucket, each with the index of its item group.
 type ItemBuckets = FxHashMap<KeyPart, Vec<(Value, u32)>>;
 
-/// Each item of `groups` under its key, with the index of its group. An
-/// error item has no key and joins no group.
+/// An error item has no key and joins no group.
 fn item_buckets(groups: &[ItemGroup]) -> ItemBuckets {
     let mut members = ItemBuckets::default();
     for (group, items) in groups.iter().enumerate() {
@@ -164,20 +146,17 @@ fn item_buckets(groups: &[ItemGroup]) -> ItemBuckets {
     members
 }
 
-/// One grouped field: the source field it groups, how, and its caption.
 #[derive(Clone, Debug)]
 pub(crate) struct FieldGroup {
     base: usize,
     name: Option<String>,
     rule: GroupRule,
-    /// The bounds in effect, auto bounds read from the base field.
+    /// Auto bounds are read from the base field.
     start: f64,
     end: f64,
-    /// Whether every number of the base field is whole, which with whole
-    /// bounds and width gives number ranges Excel's `0-9` labels.
+    /// With whole bounds and width, whole values give number ranges Excel's `0-9` labels.
     whole_values: bool,
-    /// Item groups by the key bucket of each item, so keying a value is
-    /// one lookup instead of a scan of every selected item.
+    /// Keying a value is one lookup instead of a scan of every selected item.
     members: ItemBuckets,
 }
 
@@ -189,9 +168,8 @@ impl PartialEq for FieldGroup {
 }
 
 impl FieldGroup {
-    /// A grouping of source field `base`, captioned `name` or by default:
-    /// "Months (Date)" for a date part, the base name for number ranges and
-    /// "Region2" for a Group Selection, as Excel names them.
+    /// Without a name Excel captions a date part "Months (Date)", number ranges with the base name
+    /// and a Group Selection "Region2".
     pub(crate) fn new(base: usize, name: Option<String>, rule: GroupRule) -> Self {
         let members = if let GroupRule::Items(groups) = &rule {
             item_buckets(groups)
@@ -213,11 +191,9 @@ impl FieldGroup {
         self.base
     }
 
-    /// Whether keys depend on a bound read from the base field's values, so
-    /// an edit of the source can move them and the cache must be built
-    /// again: number ranges and day runs count from an auto start. A date
-    /// part with an auto bound has no out-of-range items, as every date is
-    /// within the field's own first and last date.
+    /// An edit of the source can then move the keys, and the cache must be built again: number
+    /// ranges and day runs count from an auto start. A date part with an auto bound has no
+    /// out-of-range items.
     pub(crate) const fn has_auto_bounds(&self) -> bool {
         match &self.rule {
             GroupRule::Numbers { bounds, .. } => bounds.start.is_none() || bounds.end.is_none(),
@@ -226,8 +202,7 @@ impl FieldGroup {
         }
     }
 
-    /// Reads auto bounds from the numbers of the base field in `source`.
-    /// Called once per build, before any key is read.
+    /// This runs once per build, before any key is read.
     pub(crate) fn bind(&mut self, source: &impl PivotSource) {
         let bounds = match &self.rule {
             GroupRule::Dates { bounds, .. } | GroupRule::Numbers { bounds, .. } => *bounds,
@@ -236,7 +211,6 @@ impl FieldGroup {
         let (mut smallest, mut largest) = (f64::INFINITY, f64::NEG_INFINITY);
         let mut whole_values = true;
         let numbers = matches!(self.rule, GroupRule::Numbers { .. });
-        // Number ranges and auto bounds read every number of the base field.
         let scanned_rows = if numbers || bounds.start.is_none() || bounds.end.is_none() {
             source.rows()
         } else {
@@ -251,7 +225,7 @@ impl FieldGroup {
         }
         self.whole_values = whole_values;
         if smallest > largest {
-            // No numbers: nothing to key, any bounds do.
+            // Without numbers there is nothing to key, so any bounds do.
             (smallest, largest) = (0.0, 0.0);
         }
         // An auto date start is the first date's day, not its time.
@@ -264,7 +238,6 @@ impl FieldGroup {
         self.end = bounds.end.unwrap_or(largest);
     }
 
-    /// The field's caption, given the base field's header.
     pub(crate) fn caption(&self, base_header: &Value) -> String {
         if let Some(name) = &self.name {
             return name.clone();
@@ -277,8 +250,7 @@ impl FieldGroup {
         }
     }
 
-    /// The key of the item `value` falls in. A value the rule cannot group
-    /// (text in a date field, an error) is its own key, as a blank is
+    /// A value the rule cannot group (text in a date field, an error) is its own key, as a blank is
     /// unless a date grouping has a start bound.
     pub(crate) fn key(&self, value: &Value) -> Value {
         match (&self.rule, value) {
@@ -321,14 +293,12 @@ impl FieldGroup {
             )
     }
 
-    /// How many ranges `by` wide a number grouping has between its bounds:
-    /// at least one, and the last one takes the end (verified in Excel
-    /// 16.0.20625: 0 to 8 by 2 makes `0-1`, `2-3`, `4-5`, `6-8`).
+    /// The last range takes the end (verified in Excel 16.0.20625: 0 to 8 by 2 makes `0-1`, `2-3`,
+    /// `4-5`, `6-8`).
     fn range_count(&self, by: f64) -> f64 {
         significant((self.end - self.start) / by).ceil().max(1.0)
     }
 
-    /// The lower end of the range `number` falls in, or an out-of-range key.
     fn range_key(&self, number: f64, by: f64) -> f64 {
         if number < self.start {
             return BEFORE_START;
@@ -339,8 +309,8 @@ impl FieldGroup {
         if by <= 0.0 {
             return self.start;
         }
-        // The quotient can fall just below a boundary (0.3 / 0.1 is
-        // 2.999..), so it is read at 15 significant digits, as FLOOR does.
+        // The quotient can fall just below a boundary (0.3 / 0.1 is 2.999..), so it is read at 15
+        // significant digits, as FLOOR does.
         let index = significant((number - self.start) / by)
             .floor()
             .min(self.range_count(by) - 1.0);
@@ -378,9 +348,8 @@ impl FieldGroup {
         Value::Number(key as f64)
     }
 
-    /// The item text Excel shows for `key`: `2024`, `Qtr1`, `Jan`, `1-Jan`,
-    /// `1/1/2024 - 1/7/2024`, `1 PM`, `:05`, `0-9`, `<1/1/2024`, `>100`. A
-    /// key the rule did not make (text in a date field, a Group Selection's
+    /// Excel shows `2024`, `Qtr1`, `Jan`, `1-Jan`, `1/1/2024 - 1/7/2024`, `1 PM`, `:05`, `0-9`,
+    /// `<1/1/2024`, `>100`. A key the rule did not make (text in a date field, a Group Selection's
     /// keys) shows as it is.
     pub(crate) fn label(&self, key: &Value) -> Value {
         let Value::Number(number) = *key else {
@@ -403,10 +372,9 @@ impl FieldGroup {
         if low == AFTER_END {
             return format!(">{}", general(self.start + ranges * by));
         }
-        // Over whole numbers with whole bounds and width, a range ends one
-        // below the next (`0-9`, `10-19`) and the last one at the end
-        // (`6-8`); other ranges end where the next starts (`0-2.5`), as
-        // Excel labels them.
+        // Over whole numbers with whole bounds and width, a range ends one below the next (`0-9`,
+        // `10-19`) and the last one at the end (`6-8`); other ranges end where the next starts
+        // (`0-2.5`), as Excel labels them.
         let whole = self.whole_values
             && by.fract() == 0.0
             && self.start.fract() == 0.0
@@ -470,8 +438,7 @@ fn month_name(month: i64) -> &'static str {
         .unwrap_or_default()
 }
 
-/// The key of a calendar part: the year, quarter, month, or month and day
-/// of a serial. `None` for a serial that is not a date.
+/// Returns `None` for a serial that is not a date.
 fn calendar_key(serial: f64, part: DatePart) -> Option<i64> {
     let YearMonthDay { year, month, day } = excel_date_parts(serial)?;
     Some(match part {
@@ -482,14 +449,13 @@ fn calendar_key(serial: f64, part: DatePart) -> Option<i64> {
     })
 }
 
-/// The second of the day a serial's time is, rounded to the nearest
-/// second as `SECOND` reads it.
+/// `SECOND` rounds to the nearest second too.
 fn second_of_day(serial: f64) -> i64 {
     let seconds = (serial.rem_euclid(1.0) * SECONDS_PER_DAY).round() as i64;
     rem_floor_nonnegative(seconds, SECONDS_PER_DAY as i64)
 }
 
-/// `m/d/yyyy`, the short date Excel writes in out-of-range items.
+/// Excel writes this short date, `m/d/yyyy`, in out-of-range items.
 fn short_date(serial: f64) -> String {
     excel_date_parts(serial).map_or_else(
         || general(serial),
@@ -497,24 +463,22 @@ fn short_date(serial: f64) -> String {
     )
 }
 
-/// A number in General format's 15 significant digits.
+/// General format shows 15 significant digits.
 fn general(number: f64) -> String {
     NumberText::of(significant(number)).as_str().to_owned()
 }
 
-/// A pivot source with grouped fields after its own: field `width + i`
-/// holds the keys of grouping `i` of its base field's values.
+/// Field `width + i` holds the keys of grouping `i` of its base field's values.
 #[derive(Debug)]
 pub(crate) struct GroupedSource<'a, S> {
     source: &'a S,
-    /// The source's own width, read once: every value read compares with it.
+    /// This is read once, because every value read compares with it.
     width: usize,
     groups: &'a [FieldGroup],
 }
 
 impl<'a, S: PivotSource> GroupedSource<'a, S> {
-    /// `source` with the fields of `groups`, which [`FieldGroup::bind`] has
-    /// bound to `source`.
+    /// [`FieldGroup::bind`] has bound `groups` to `source`.
     pub(crate) fn new(source: &'a S, groups: &'a [FieldGroup]) -> Self {
         Self {
             source,
@@ -523,9 +487,8 @@ impl<'a, S: PivotSource> GroupedSource<'a, S> {
         }
     }
 
-    /// The key of grouped field `field` in `row`, blank past the groups.
-    /// `#[inline(never)]` keeps grouping out of the source read that every
-    /// pivot without groups runs per cell.
+    /// A field past the groups is blank. `#[inline(never)]` keeps grouping out of the source read
+    /// that every pivot without groups runs per cell.
     #[inline(never)]
     fn grouped_value(&self, row: usize, field: usize) -> Value {
         match self.groups.get(field - self.width) {

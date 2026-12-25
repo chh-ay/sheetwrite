@@ -1,10 +1,22 @@
+use sheetwrite_base::name_key;
+
 use super::sorted_blocks::SortedBlocks;
 use crate::ids::ObjectId;
 use crate::object::shared::SharedObject;
 use crate::object::DocumentObject;
+use crate::object_type::ObjectType;
 use crate::on_demand_object::OnDemandObject;
 use crate::sorted_positions::sorted_positions;
 use crate::text_rules::folded;
+
+/// The spelling that finds an object of this type by its name.
+pub(crate) fn own_name_key(object_type: ObjectType, name: &str) -> String {
+    if object_type == ObjectType::SavedQuery {
+        folded(name)
+    } else {
+        name_key(name)
+    }
+}
 
 /// The name that some others may not have.
 pub(crate) fn own_name(object: &DocumentObject) -> Option<&str> {
@@ -12,8 +24,11 @@ pub(crate) fn own_name(object: &DocumentObject) -> Option<&str> {
         return Some(defined.name.as_str());
     }
 
+    if let DocumentObject::Table(table) = object {
+        return Some(table.name.as_str());
+    }
+
     match object.on_demand()? {
-        OnDemandObject::Table(table) => Some(table.name.as_str()),
         OnDemandObject::NamedView(view) => Some(view.name.as_str()),
         OnDemandObject::Slicer(slicer) => Some(slicer.name.as_str()),
         OnDemandObject::Timeline(timeline) => Some(timeline.name.as_str()),
@@ -38,7 +53,7 @@ pub(crate) fn own_name(object: &DocumentObject) -> Option<&str> {
 /// Without the objects themselves, so that they can change in place.
 #[derive(Clone, Debug, Default)]
 pub(super) struct IdsByName {
-    /// In the order of the folded names.
+    /// In the order of the names' keys.
     sorted: SortedBlocks<(String, ObjectId)>,
 }
 
@@ -67,14 +82,16 @@ impl IdsByName {
     }
 
     /// While a change is checked, two objects can have the same name.
-    pub(super) fn ids<'n>(&'n self, folded_name: &'n str) -> impl Iterator<Item = &'n ObjectId> {
+    pub(super) fn ids<'n>(&'n self, key: &'n str) -> impl Iterator<Item = &'n ObjectId> {
         self.sorted
-            .from(&|(name, _)| name.as_str() < folded_name)
-            .take_while(move |(name, _)| name == folded_name)
+            .from(&|(name, _)| name.as_str() < key)
+            .take_while(move |(name, _)| name == key)
             .map(|(_, id)| id)
     }
 }
 
 fn entry(object: &SharedObject) -> Option<(String, ObjectId)> {
-    Some((folded(own_name(object)?), object.id().clone()))
+    let key = own_name_key(object.object_type(), own_name(object)?);
+
+    Some((key, object.id().clone()))
 }

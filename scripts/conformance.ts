@@ -1,7 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs";
 
-import { captureExcel } from "./conformance/adapters/excel.js";
-import { captureGoogle } from "./conformance/adapters/google.js";
 import { recordCapture } from "./conformance/capture.js";
 import { CLOSE_ULPS } from "./conformance/compare.js";
 import { loadCorpus } from "./conformance/corpus.js";
@@ -16,19 +14,8 @@ import {
 } from "./conformance/excel-workbook.js";
 import { sha256 } from "./conformance/normalize.js";
 import { runOffline } from "./conformance/offline.js";
-import { captureLibreOfficeWorkbookRoundtrips } from "./conformance/roundtrip.js";
 import type { OfflineConformanceResult } from "./conformance/types.js";
 
-export { validateExcelCapture } from "./conformance/adapters/excel.js";
-export type {
-  GoogleCaptureDependencies,
-  GoogleWorkbookManifest,
-} from "./conformance/adapters/google.js";
-export {
-  captureGoogleWithDependencies,
-  MAX_GOOGLE_ARRAY_ENVELOPE_CELLS,
-  MAX_GOOGLE_CASES_PER_WORKBOOK,
-} from "./conformance/adapters/google.js";
 export { runSheetwriteCase } from "./conformance/adapters/sheetwrite.js";
 export { checkSha256, recordCapture, verifyCaptureArtifacts } from "./conformance/capture.js";
 export { compareResults, compareReviewedObservation } from "./conformance/compare.js";
@@ -47,18 +34,6 @@ export {
 } from "./conformance/generate.js";
 export { canonicalJson, sha256, sha256Bytes } from "./conformance/normalize.js";
 export { runOffline } from "./conformance/offline.js";
-export type {
-  WorkbookRoundtripArtifact,
-  WorkbookRoundtripChain,
-  WorkbookRoundtripResaver,
-} from "./conformance/roundtrip.js";
-export {
-  captureLibreOfficeWorkbookRoundtrips,
-  createLibreOfficeResaver,
-  runWorkbookRoundtrips,
-  structuralDifferences,
-  workbookFeatureState,
-} from "./conformance/roundtrip.js";
 export { validateCorpus, validateResult } from "./conformance/schema.js";
 export type {
   CaptureArtifact,
@@ -212,21 +187,6 @@ async function main(): Promise<void> {
     await read_excel_workbooks(process.argv.slice(3));
     return;
   }
-  if (command === "roundtrip-libreoffice") {
-    const artifact = await captureLibreOfficeWorkbookRoundtrips(process.argv[3]);
-    console.log(
-      `LibreOffice save-and-open checks: status=${artifact.status} checks=${artifact.chains.length} LibreOffice=${artifact.producerVersion}`,
-    );
-    if (artifact.status !== "pass") {
-      throw new Error(
-        `Workbook compatibility is PARTIAL: ${artifact.chains
-          .filter((chain) => chain.status !== "pass")
-          .map((chain) => `${chain.id} (${chain.differences.length} differences)`)
-          .join(", ")}`,
-      );
-    }
-    return;
-  }
   const corpus = await loadCorpus(
     process.argv.slice(3).find((argument) => !argument.startsWith("--")),
   );
@@ -240,14 +200,6 @@ async function main(): Promise<void> {
     const result = await runOffline(corpus);
     console.log(excelAgreementSummary(result));
     console.log(compatibilityCheckSummary(result, process.argv.includes("--allow-unclaimed")));
-    return;
-  }
-  if (command === "capture-excel") {
-    console.log(await captureExcel(corpus));
-    return;
-  }
-  if (command === "capture-google") {
-    console.log(await captureGoogle(corpus));
     return;
   }
   throw new Error(`Unknown compatibility command: ${command}`);

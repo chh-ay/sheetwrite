@@ -126,7 +126,7 @@ fn different_result(formula: &CalculatedFormula<'_>) -> Problem {
 fn shown(content: &CellContent) -> String {
     match content {
         CellContent::Blank => "nothing".to_owned(),
-        CellContent::Text(text) | CellContent::FormulaLikeText(text) => format!("\"{text}\""),
+        CellContent::Text(text) | CellContent::Formula(text) => format!("\"{text}\""),
         CellContent::Number(_) | CellContent::Logical(_) | CellContent::Error(_) => {
             content.to_string()
         }

@@ -179,7 +179,7 @@
   gap: var(--sw-space-1);
   margin-top: var(--sw-space-2) !important;
   padding: 0.0625rem var(--sw-space-2);
-  border-radius: var(--sw-radius-round);
+  border-radius: var(--sw-radius);
   background: var(--sw-surface-2);
   color: var(--sw-fg-muted);
   font-size: var(--sw-text-caption);

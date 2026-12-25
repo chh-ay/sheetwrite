@@ -1,14 +1,9 @@
-//! Calendar dates and Excel's five day-count bases, for YEARFRAC, DAYS360
-//! and the financial functions.
-//!
-//! The rules follow Excel's results, which differ from the textbook rules in
-//! some places. The 30/360 US rule changes the end date in two ways.
+//! Excel's five day-count bases, for YEARFRAC, DAYS360 and the financial functions. The rules
+//! follow Excel's results, which differ from the textbook rules in some places.
 
-use super::date::{
-    calendar_days_in_month, date_serial, days_from_civil, excel_date_parts, is_real_leap_year,
-    YearMonthDay,
-};
+use super::date::{date_serial, excel_date_parts};
 use crate::types::FormulaError;
+use sheetwrite_base::calendar::{days_from_civil, days_in_month, is_leap_year, YearMonthDay};
 
 pub(crate) const MONTHS_PER_YEAR: i64 = 12;
 const DAYS_PER_30_360_YEAR: f64 = 360.0;
@@ -18,18 +13,14 @@ const DAYS_PER_30_360_MONTH: i64 = 30;
 const FEBRUARY: i64 = 2;
 const LAST_YEAR: i64 = 9_999;
 
-/// Excel's day-count bases, the `basis` argument from 0 to 4.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Basis {
-    /// 0: 30/360 with the US (NASD) end-of-month rules.
+    /// The US (NASD) end-of-month rules apply.
     UsThirty,
-    /// 1: actual days over actual days in the year.
     ActualActual,
-    /// 2: actual days over 360.
     Actual360,
-    /// 3: actual days over 365.
     Actual365,
-    /// 4: 30/360 with the European end-of-month rule.
+    /// The European end-of-month rule applies.
     EuropeanThirty,
 }
 
@@ -52,7 +43,6 @@ impl Basis {
         })
     }
 
-    /// The days from `start` to `end` that count for interest.
     pub(crate) fn days(self, start: Date, end: Date) -> f64 {
         match self {
             Self::UsThirty => days_360_us(start, end, false),
@@ -61,7 +51,6 @@ impl Basis {
         }
     }
 
-    /// The days in a year for an interval from `start` to `end`.
     pub(crate) fn year_days(self, start: Date, end: Date) -> f64 {
         match self {
             Self::Actual365 => DAYS_PER_YEAR,
@@ -85,8 +74,7 @@ impl Basis {
     }
 }
 
-/// A calendar date. Fields are in year, month, day order, so the derived
-/// order is the date order.
+/// The field order makes the derived order the date order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Date {
     year: i64,
@@ -129,13 +117,12 @@ impl Date {
         date_serial(self.year, self.month, self.day).unwrap_or(f64::NAN)
     }
 
-    /// The days since an arbitrary fixed day in the real calendar, which has
-    /// no February 29, 1900.
+    /// Counts days from an arbitrary fixed day in the real calendar, which has no February 29,
+    /// 1900.
     fn calendar_day(self) -> i64 {
         days_from_civil(self.year, self.month, self.day)
     }
 
-    /// The calendar months from `self` to `later`, whatever their days.
     pub(crate) const fn months_until(self, later: Self) -> i64 {
         (later.year - self.year) * MONTHS_PER_YEAR + later.month - self.month
     }
@@ -149,7 +136,7 @@ impl Date {
     }
 
     pub(crate) const fn is_last_day_of_month(self) -> bool {
-        self.day == calendar_days_in_month(self.year, self.month)
+        self.day == days_in_month(self.year, self.month)
     }
 
     pub(crate) const fn is_after_excel_dates(self) -> bool {
@@ -157,20 +144,20 @@ impl Date {
     }
 
     pub(crate) const fn is_leap_year(self) -> bool {
-        is_real_leap_year(self.year)
+        is_leap_year(self.year)
     }
 
     const fn is_last_day_of_february(self) -> bool {
         self.month == FEBRUARY && self.is_last_day_of_month()
     }
 
-    /// Moves the date by whole months. The day stays the same unless the
-    /// new month is shorter; `to_last_day` moves it to the month's last day.
+    /// The day stays the same unless the new month is shorter; `to_last_day` moves it to the
+    /// month's last day.
     pub(crate) fn add_months(self, months: i64, to_last_day: bool) -> Self {
         let total = self.year * MONTHS_PER_YEAR + self.month - 1 + months;
         let year = total.div_euclid(MONTHS_PER_YEAR);
         let month = total.rem_euclid(MONTHS_PER_YEAR) + 1;
-        let last_day = calendar_days_in_month(year, month);
+        let last_day = days_in_month(year, month);
 
         let day = if to_last_day {
             last_day
@@ -186,7 +173,7 @@ impl Date {
     }
 
     pub(crate) const fn month_end(self) -> Self {
-        self.with_day(calendar_days_in_month(self.year, self.month))
+        self.with_day(days_in_month(self.year, self.month))
     }
 }
 
@@ -194,7 +181,6 @@ pub(crate) fn actual_days(start: Date, end: Date) -> f64 {
     end.serial() - start.serial()
 }
 
-/// The days from `start` to `end` in the real calendar.
 fn real_days(start: Date, end: Date) -> f64 {
     (end.calendar_day() - start.calendar_day()) as f64
 }
@@ -252,7 +238,6 @@ pub(crate) fn days_360_worksheet(start: Date, end: Date) -> f64 {
     days_360(start, start_day, end, end_day)
 }
 
-/// European 30/360 days: a 31st counts as the 30th.
 fn days_360_european(start: Date, end: Date) -> f64 {
     days_360(
         start,

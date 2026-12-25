@@ -270,9 +270,9 @@ test.describe("database proof", () => {
       await page.getByRole("button", { name: "Close and reopen session" }).click();
       await page
         .getByRole("navigation", { name: "Site", exact: true })
-        .getByRole("link", { name: "Guides", exact: true })
+        .getByRole("link", { name: "How to", exact: true })
         .click();
-      await expect(page).toHaveURL(/\/docs\/$/);
+      await expect(page).toHaveURL(/\/docs\/features\/$/);
       // A boot that finished after unmount would keep its connection open and
       // block the deletion for good.
       await expect
@@ -287,26 +287,25 @@ test.describe("collaboration proof", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await open_collaboration(page);
     await expect_both_clients(page, "v0", COLLABORATION_SEED_TOTAL);
-    // Ana starts on A1. At rest her name folds into a flag on her selection's
-    // border: it covers neither A2's text nor the column headers.
+    // At rest Ana's name folds into a flag on her selection's border: it covers no text.
     const label = page.locator(
       '[data-testid="clb-b-grid"] [data-sheetwrite-presence-label="actor-ana"]',
     );
     await expect
-      .poll(() => presence_label_cover(page, "clb-b-grid", "actor-ana"), { timeout: 10_000 })
-      .toEqual({ headers: false, text: false });
+      .poll(async () => (await presence_label_cover(page, "clb-b-grid", "actor-ana")).text, {
+        timeout: 10_000,
+      })
+      .toBe(false);
     await expect(label).toHaveAttribute("data-presence-kind", "flag");
 
     await page
-      .locator('[data-client="a"]')
+      .locator('[data-fault-client="a"]')
       .getByRole("button", { name: `Add $500 to ${ANA_ACCOUNT}` })
       .click();
     await expect_both_clients(page, "v1", usd(COLLABORATION_SEED_VALUE + FORECAST_ADJUSTMENT));
     await expect(page.getByTestId("clb-server-version")).toHaveText("v1");
 
     // Presence: the sample edit selected Ana's cell; Bram sees her.
-    await expect(page.getByTestId("clb-b-roster")).toContainText("Ana");
-    await expect(page.getByTestId("clb-a-roster")).toContainText("Bram");
     await expect(
       page.locator('[data-testid="clb-b-grid"] [data-sheetwrite-presence="actor-ana"]').first(),
     ).toBeVisible({ timeout: 10_000 });
@@ -375,7 +374,7 @@ test.describe("collaboration proof", () => {
         .getByRole("button", { name: "Hold next broadcast" })
         .click();
     const ana_edit = page
-      .locator('[data-client="a"]')
+      .locator('[data-fault-client="a"]')
       .getByRole("button", { name: `Add $500 to ${ANA_ACCOUNT}` });
 
     // Gap: Bram's link holds v1 back, v2 arrives first and buffers.

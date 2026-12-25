@@ -614,7 +614,7 @@ impl<'a> RangeView<'a> {
         columns.clear();
         columns.resize_with(self.columns, || ColumnValues::with_capacity(rows.len()));
         for row in rows {
-            for (column, values) in columns.as_mut_slice().iter_mut().enumerate() {
+            for (column, values) in columns.iter_mut().enumerate() {
                 values.push(blocks.cell(row, column, pass)?);
             }
         }
@@ -767,8 +767,8 @@ enum RowSet {
 /// The values under picked rows: a matrix a function computed, or values
 /// shared with the formula tree (an array constant).
 enum BaseValues {
-    Computed(EvalMatrix),
-    Shared(Rc<[Value]>),
+    Computed(Rc<EvalMatrix>),
+    Constant(Rc<[Value]>),
 }
 
 /// Rows of one base, in output order.
@@ -781,6 +781,16 @@ pub(super) struct BaseRows {
 }
 
 impl BaseRows {
+    fn every_row(matrix: Rc<EvalMatrix>) -> Box<Self> {
+        let Extent { rows, columns } = matrix.cells().size();
+        Box::new(Self {
+            values: BaseValues::Computed(matrix),
+            rows: RowSet::Span { start: 0 },
+            len: rows,
+            columns,
+        })
+    }
+
     /// The base row of output row `row`, which must be below `len`.
     fn base_row(&self, row: usize) -> usize {
         match &self.rows {
@@ -792,7 +802,7 @@ impl BaseRows {
     fn reader(&self) -> RowReader<'_> {
         let values = match &self.values {
             BaseValues::Computed(matrix) => RowValues::of(matrix),
-            BaseValues::Shared(values) => RowValues::Shared(values),
+            BaseValues::Constant(values) => RowValues::Shared(values),
         };
         let (start, list) = match &self.rows {
             RowSet::Span { start } => (*start, None),
@@ -875,10 +885,15 @@ impl ValueRows {
         Self::Matrix(matrix)
     }
 
+    /// Every row of a matrix that others read, too.
+    pub(super) fn shared(matrix: Rc<EvalMatrix>) -> Self {
+        Self::Rows(BaseRows::every_row(matrix))
+    }
+
     /// Every row of `values`, shared with the formula tree, `columns` per row.
-    pub(super) fn shared(rows: usize, columns: usize, values: Rc<[Value]>) -> Self {
+    pub(super) fn constant(rows: usize, columns: usize, values: Rc<[Value]>) -> Self {
         Self::Rows(Box::new(BaseRows {
-            values: BaseValues::Shared(values),
+            values: BaseValues::Constant(values),
             rows: RowSet::Span { start: 0 },
             len: rows,
             columns,
@@ -889,6 +904,21 @@ impl ValueRows {
         match self {
             Self::Matrix(matrix) => (matrix.rows, matrix.columns),
             Self::Rows(base) => (base.len, base.columns),
+        }
+    }
+
+    /// The matrix whose rows these all are, in its order.
+    pub(super) fn whole_matrix(&self) -> Option<&EvalMatrix> {
+        match self {
+            Self::Matrix(matrix) => Some(matrix),
+            Self::Rows(base) => match (&base.values, &base.rows) {
+                (BaseValues::Computed(matrix), RowSet::Span { start: 0 })
+                    if base.len == matrix.rows =>
+                {
+                    Some(matrix)
+                }
+                _ => None,
+            },
         }
     }
 
@@ -924,16 +954,7 @@ impl ValueRows {
     /// This array's rows over their base, boxed once.
     fn into_base(self) -> Box<BaseRows> {
         match self {
-            Self::Matrix(matrix) => {
-                let row_count = matrix.rows;
-                let columns = matrix.columns;
-                Box::new(BaseRows {
-                    values: BaseValues::Computed(matrix),
-                    rows: RowSet::Span { start: 0 },
-                    len: row_count,
-                    columns,
-                })
-            }
+            Self::Matrix(matrix) => BaseRows::every_row(Rc::new(matrix)),
             Self::Rows(base) => base,
         }
     }
@@ -947,7 +968,7 @@ impl ValueRows {
         match (&base.values, &base.rows) {
             (_, RowSet::List(list)) => list.len() < base.len,
             (BaseValues::Computed(matrix), RowSet::Span { .. }) => matrix.cells().repeats_rows(),
-            (BaseValues::Shared(_), RowSet::Span { .. }) => false,
+            (BaseValues::Constant(_), RowSet::Span { .. }) => false,
         }
     }
 
@@ -1044,7 +1065,7 @@ impl ValueRows {
             (BaseValues::Computed(matrix), RowSet::Span { .. }) => {
                 return matrix.validate_copies(copies)
             }
-            (BaseValues::Shared(_), RowSet::Span { .. }) => base.len,
+            (BaseValues::Constant(_), RowSet::Span { .. }) => base.len,
             (_, RowSet::List(list)) => list.len(),
         };
 
@@ -1054,7 +1075,7 @@ impl ValueRows {
             .ok_or(FormulaError::Num)?;
         let has_texts = match &base.values {
             BaseValues::Computed(matrix) => matrix.cells().text_bytes() > 0,
-            BaseValues::Shared(_) => true,
+            BaseValues::Constant(_) => true,
         };
         let counted = if has_texts { written } else { 0 };
         for row in 0..counted {
@@ -1090,8 +1111,8 @@ impl ValueRows {
                         };
                         return matrix.cells().picked(list, size).into();
                     }
-                    (BaseValues::Shared(_), RowSet::Span { .. }) => base.len,
-                    (BaseValues::Shared(_), RowSet::List(list)) => list.len(),
+                    (BaseValues::Constant(_), RowSet::Span { .. }) => base.len,
+                    (BaseValues::Constant(_), RowSet::List(list)) => list.len(),
                 };
 
                 let reader = base.reader();

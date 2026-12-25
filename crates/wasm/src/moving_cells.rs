@@ -17,7 +17,7 @@ pub struct LostFormulas(pub(crate) sheetwrite_engine::LostFormulas);
 #[derive(Debug)]
 pub struct MoveLosses(pub(crate) sheetwrite_engine::MoveLosses);
 
-const fn edit_made_by(peer: bool) -> MadeBy {
+pub(crate) const fn edit_made_by(peer: bool) -> MadeBy {
     if peer {
         MadeBy::Peer
     } else {
@@ -57,7 +57,7 @@ impl CellStore {
         to_col: usize,
         shift: bool,
     ) -> u32 {
-        self.0.move_cells(
+        self.0.store_for_old_calls().move_cells(
             sheet, row, column, rows, columns, to_sheet, to_row, to_col, shift,
         )
     }
@@ -109,7 +109,7 @@ impl CellStore {
         order: &[u32],
         takes_spills_apart: bool,
     ) -> u32 {
-        self.0.permute_rows(
+        self.0.store_for_old_calls().permute_rows(
             sheet,
             start_row,
             start_col,
@@ -125,7 +125,7 @@ impl CellStore {
     /// reference in the workbook follows the cells it names. Status: `0`
     /// success, `1` invalid rows, `3` resource limit (dirty capacity, or a
     /// cell write that failed), `5` an object that refuses the move. A peer's move takes a
-    /// merge apart where the person's own is refused.
+    /// merge or a table apart where the person's own is refused.
     #[wasm_bindgen(js_name = moveRows)]
     #[expect(
         clippy::too_many_arguments,
@@ -140,6 +140,7 @@ impl CellStore {
         made_by_peer: bool,
     ) -> u32 {
         self.0
+            .store_for_old_calls()
             .move_rows(sheet, from, count, to, edit_made_by(made_by_peer))
     }
 
@@ -158,6 +159,7 @@ impl CellStore {
         made_by_peer: bool,
     ) -> u32 {
         self.0
+            .store_for_old_calls()
             .move_cols(sheet, from, count, to, edit_made_by(made_by_peer))
     }
 
@@ -225,15 +227,30 @@ impl CellStore {
     /// cannot hold the rows.
     #[wasm_bindgen(js_name = addRows)]
     pub fn add_rows(&mut self, sheet: u32, at: usize, count: usize) -> Option<LostFormulas> {
-        self.0.add_rows(sheet, at, count).map(LostFormulas)
+        self.0
+            .store_for_old_calls()
+            .add_rows(sheet, at, count)
+            .map(LostFormulas)
     }
 
     /// Remove `count` rows from `at`, as many as the sheet has. Returns the
     /// formulas outside them that undo has to write again; `undefined`, changing
     /// nothing, when the sheet is missing or the edit is refused.
+    ///
+    /// With `made_by_peer`, a peer's document has lost the rows already, so no object
+    /// refuses.
     #[wasm_bindgen(js_name = removeRows)]
-    pub fn remove_rows(&mut self, sheet: u32, at: usize, count: usize) -> Option<LostFormulas> {
-        self.0.remove_rows(sheet, at, count).map(LostFormulas)
+    pub fn remove_rows(
+        &mut self,
+        sheet: u32,
+        at: usize,
+        count: usize,
+        made_by_peer: bool,
+    ) -> Option<LostFormulas> {
+        self.0
+            .store_for_old_calls()
+            .remove_rows_made_by(sheet, at, count, edit_made_by(made_by_peer))
+            .map(LostFormulas)
     }
 
     /// Insert `count` columns at `at`. Returns the formulas that undo has
@@ -241,7 +258,10 @@ impl CellStore {
     /// or cannot hold the columns.
     #[wasm_bindgen(js_name = insertCols)]
     pub fn insert_cols(&mut self, sheet: u32, at: usize, count: usize) -> Option<LostFormulas> {
-        self.0.insert_cols(sheet, at, count).map(LostFormulas)
+        self.0
+            .store_for_old_calls()
+            .insert_cols(sheet, at, count)
+            .map(LostFormulas)
     }
 
     /// Remove `count` columns from `at`, as many as the sheet has. Returns the
@@ -249,7 +269,10 @@ impl CellStore {
     /// nothing, when the sheet is missing or the edit is refused.
     #[wasm_bindgen(js_name = removeCols)]
     pub fn remove_cols(&mut self, sheet: u32, at: usize, count: usize) -> Option<LostFormulas> {
-        self.0.remove_cols(sheet, at, count).map(LostFormulas)
+        self.0
+            .store_for_old_calls()
+            .remove_cols(sheet, at, count)
+            .map(LostFormulas)
     }
 
     /// Sets the number of rows of a sheet by adding or taking the last ones.
@@ -258,13 +281,13 @@ impl CellStore {
     /// the sheet cannot hold the new ones.
     #[wasm_bindgen(js_name = resizeRows)]
     pub fn resize_rows(&mut self, sheet: u32, length: usize) -> bool {
-        self.0.resize_rows(sheet, length)
+        self.0.store_for_old_calls().resize_rows(sheet, length)
     }
 
     /// `resizeRows` for columns.
     #[wasm_bindgen(js_name = resizeColumns)]
     pub fn resize_columns(&mut self, sheet: u32, length: usize) -> bool {
-        self.0.resize_columns(sheet, length)
+        self.0.store_for_old_calls().resize_columns(sheet, length)
     }
 }
 

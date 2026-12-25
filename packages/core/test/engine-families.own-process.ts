@@ -71,10 +71,38 @@ describe("engine families", () => {
   it("preloads the families initSheetwrite names, and only those", async () => {
     expect(isEngineFamilyLoaded("finance")).toBe(false);
 
-    await initSheetwrite({ engine: { preload: ["finance"] } });
+    await initSheetwrite({ preload: ["finance"] });
 
     expect(isEngineFamilyLoaded("finance")).toBe(true);
     expect(isEngineFamilyLoaded("stats")).toBe(false);
+  });
+
+  it("opens and edits a workbook with a table before the objects family is there", () => {
+    const workbook = makeWorkbook(5);
+    const [sheet] = workbook.sheets;
+    const at = (row: number, col: number) => ({ sheet: "s1", row, col });
+    const table = {
+      id: "t",
+      name: "Sales",
+      range: { sheet: "s1", start: at(0, 0), end: at(2, 0) },
+      headerRow: true,
+      totalsRow: false,
+      columns: [{ id: "name", name: "Name" }],
+    };
+    const store = new SheetwriteStore({ ...workbook, sheets: [{ ...sheet!, tables: [table] }] });
+
+    store.applyTransaction({
+      patches: [
+        { op: "set", addr: at(1, 0), value: { kind: "literal", value: 2 } },
+        { op: "set", addr: at(0, 2), value: { kind: "formula", src: "=SUM(Sales[Name])" } },
+        { op: "addRows", sheet: "s1", at: 2, count: 1 },
+      ],
+    });
+
+    expect(isEngineFamilyLoaded("objects")).toBe(false);
+    expect(store.getCell(at(0, 2)).resolved).toBe(2);
+    expect(store.getWorkbook().sheets[0]!.tables![0]!.range.end.row).toBe(3);
+    store.dispose();
   });
 
   it("loads families on request with loadEngineFamilies", async () => {

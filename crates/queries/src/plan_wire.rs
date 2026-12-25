@@ -72,7 +72,6 @@ macro_rules! lane_codes {
     };
 }
 
-// Operator codes start at one; zero is never valid.
 lane_codes!(CompareOp {
     Eq = 1,
     Neq = 2,
@@ -101,21 +100,18 @@ lane_codes!(AggregateOp {
     Max = 6,
 });
 
-/// Borrowed host lanes for one plan. The decoder copies the string table once, then clones
-/// each string that the plan uses.
+/// Borrowed host lanes for one plan.
 #[derive(Debug)]
 pub struct PlanWire<'a> {
     /// Step, predicate and literal codes, starting with the step count.
     pub codes: &'a [u32],
     /// Number literals, indexed by `LITERAL_NUMBER` operands.
     pub numbers: &'a [f64],
-    /// UTF-8 bytes of the string table.
     pub text: &'a [u8],
     /// String table boundaries: string i is `text[offsets[i]..offsets[i + 1]]`.
     pub offsets: &'a [u32],
 }
 
-/// Reads typed lanes in order; the Power Query codec reuses it for query lists.
 pub(crate) struct Cursor<'a> {
     codes: &'a [u32],
     position: usize,
@@ -141,7 +137,6 @@ impl<'a> Cursor<'a> {
         })
     }
 
-    /// Whether every code was read; a padded lane is a definition failure.
     pub(crate) const fn finished(&self) -> bool {
         self.position == self.codes.len()
     }
@@ -201,7 +196,6 @@ impl<'a> Cursor<'a> {
                     .get(row_index(self.code()?)?)
                     .ok_or_else(definition)?;
 
-                // A number literal must be finite, like the values of a number column.
                 if !number.is_finite() {
                     return Err(definition());
                 }
@@ -320,7 +314,6 @@ impl<'a> Cursor<'a> {
 }
 
 impl Cursor<'_> {
-    /// A step count, then that many steps; the count respects the execution step limit.
     pub(crate) fn steps(&mut self, limits: &Limits) -> Result<Plan, Diagnostic> {
         let count = self.count()?;
         if count > limits.max_steps {
@@ -332,7 +325,6 @@ impl Cursor<'_> {
 }
 
 impl Cursor<'_> {
-    /// The string-table entry at an index that was already read from the code lane.
     pub(crate) fn string_at(&self, index: u32) -> Result<String, Diagnostic> {
         self.strings
             .get(row_index(index)?)

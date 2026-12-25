@@ -1,7 +1,6 @@
 /// Every whole number of this many digits is exact as an `f64`.
 const EXACT_DIGITS_MAX: usize = 15;
 
-/// The finite number a cell's `<v>` spells.
 pub(crate) fn parse_number(text: &[u8]) -> Option<f64> {
     if text.len() <= EXACT_DIGITS_MAX {
         if let Some(whole) = parse_digits(text) {
@@ -37,7 +36,6 @@ fn parse_digits(text: &[u8]) -> Option<f64> {
     Some(whole)
 }
 
-/// An index or a count, such as a cell's style.
 pub(crate) fn parse_index(text: &[u8]) -> Option<u32> {
     let trimmed = text.trim_ascii();
     if trimmed.is_empty() {
@@ -50,7 +48,6 @@ pub(crate) fn parse_index(text: &[u8]) -> Option<u32> {
     })
 }
 
-/// A flag as XML Schema spells it.
 pub(crate) const fn parse_flag(text: &[u8]) -> bool {
     matches!(text.trim_ascii(), b"1" | b"true")
 }

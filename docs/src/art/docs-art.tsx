@@ -7,7 +7,6 @@ import { cardLayout, DOCS_CARD } from "./blueprint-cards.js";
 import {
   DashboardSlicerFigure,
   EngineFamiliesFigure,
-  FirstGridFigure,
   LoadOrderFigure,
   PivotFlowFigure,
   RecalculationFigure,
@@ -91,7 +90,6 @@ export const DOCS_CARD_ART: Readonly<Record<string, (props: ArtProps) => JSX.Ele
 
 /** Docs diagrams by the name a placement uses. */
 export const DOCS_DIAGRAMS: Readonly<Record<string, () => JSX.Element>> = {
-  "first-grid": FirstGridFigure,
   engines: EngineFamiliesFigure,
   "load-order": LoadOrderFigure,
   "pivot-flow": PivotFlowFigure,

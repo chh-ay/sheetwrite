@@ -40,7 +40,6 @@ pub type PartSheetReader<'a, F> = SheetReader<'a, PartReader<'a, F>>;
 #[derive(Debug)]
 pub struct WorkbookReader<F> {
     package: PackageReader<F>,
-    /// The part that lists the sheets.
     main_part: String,
     sheets: Vec<Sheet>,
     date_system: DateSystem,
@@ -158,7 +157,6 @@ impl<F: Read + Seek> WorkbookReader<F> {
         &self.names
     }
 
-    /// The tables of all sheets.
     pub fn tables(&self) -> &[Table] {
         &self.tables
     }
@@ -169,7 +167,6 @@ impl<F: Read + Seek> WorkbookReader<F> {
         &self.linked_workbooks
     }
 
-    /// What was read outside the sheets but not kept as the file has it.
     pub fn problems(&self) -> impl Iterator<Item = &Problem> {
         let of_texts = self.strings.problems().iter();
         of_texts
@@ -177,7 +174,6 @@ impl<F: Read + Seek> WorkbookReader<F> {
             .chain(self.problems.as_slice())
     }
 
-    /// How many formats the cells of the workbook choose from.
     pub fn cell_format_count(&self) -> u32 {
         self.styles.cell_format_count()
     }
@@ -227,7 +223,6 @@ impl<F: Read + Seek> WorkbookReader<F> {
 /// What the lists of sheets and of linked workbooks can still refer to.
 struct Unlisted<'a> {
     relationships: FxHashMap<&'a str, &'a Relationship>,
-    /// The parts already listed, in lower case.
     listed_parts: FxHashSet<String>,
 }
 
@@ -263,7 +258,6 @@ struct Listed {
     sheets: Vec<Sheet>,
     date_system: DateSystem,
     names: Vec<DefinedName>,
-    /// The parts of the linked workbooks.
     links: Vec<String>,
     problems: Problems,
     skipped: SkippedList,
@@ -402,7 +396,6 @@ fn related_part<'a>(relationships: &'a [Relationship], kind: &str) -> Option<&'a
         .find_map(|relationship| part_of(relationship, kind))
 }
 
-/// The part `relationship` leads to, if it is of the office document's `kind`.
 fn part_of<'a>(relationship: &'a Relationship, kind: &str) -> Option<&'a str> {
     let is_kind = RELATIONSHIPS
         .iter()

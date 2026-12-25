@@ -1,20 +1,13 @@
-//! Why a formula's own evaluation returned `#CALC!`.
-//!
-//! Excel's files keep the reason beside a `#CALC!` result, as the error's
-//! sub-type. Evaluation creates every `#CALC!` through [`CalcReason::error`],
-//! which records the reason on the thread; an XLSX export previews a formula
-//! that shows `#CALC!` and reads the reason back ([`take_calc_reason`]). A
-//! formula that only passes on another cell's `#CALC!` records no reason, as
-//! Excel marks that error propagated. A text result past Excel's limit
-//! (`eval/text.rs`) records none either: Excel's sub-type for it, 9, also
-//! names the function, which these reasons do not carry.
+//! Why a formula's own evaluation returned `#CALC!`: Excel's files keep the reason beside the
+//! result, as the error's sub-type. [`CalcReason::error`] records it on the thread, and an XLSX
+//! export previews the formula and reads it back. A formula that only passes on another cell's
+//! `#CALC!` records no reason, as Excel marks that error propagated; nor does a text past Excel's
+//! limit, whose sub-type also names the function.
 
 use std::cell::Cell;
 
 use crate::types::FormulaError;
 
-/// Why a formula returned `#CALC!`, as the sub-types Excel 16.0 writes for
-/// the error.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CalcReason {
     /// A function needed one value per cell and got an array, as
@@ -50,8 +43,6 @@ impl CalcReason {
     }
 }
 
-/// The reason the latest [`CalcReason::error`] on this thread recorded,
-/// clearing it.
 pub(super) fn take_calc_reason() -> Option<CalcReason> {
     LAST_REASON.with(Cell::take)
 }

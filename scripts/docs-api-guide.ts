@@ -30,11 +30,7 @@ export const API_IMPORT_CHOICES: readonly ApiImportChoice[] = [
   {
     job: "Show a grid in a page",
     entries: ["@sheetwrite/core"],
-    names: [
-      "@sheetwrite/core:initSheetwrite",
-      "@sheetwrite/core:createGrid",
-      "@sheetwrite/core:GridOptions",
-    ],
+    names: ["@sheetwrite/core:createGrid", "@sheetwrite/core:Grid", "@sheetwrite/core:GridOptions"],
   },
   {
     job: "Add the ribbon, formula bar and sheet tabs",
@@ -128,8 +124,7 @@ export const API_PACKAGES: Readonly<Record<string, ApiPackageGuide>> = {
   },
   "@sheetwrite/wasm": {
     glyph: "autoSum",
-    purpose:
-      "The formula engine and cell store. `initSheetwrite` loads it; most apps never import it.",
+    purpose: "The formula engine and cell store. `createGrid` loads it; most apps never import it.",
   },
 };
 
@@ -195,11 +190,17 @@ const FRAMEWORK_START: readonly ApiStartName[] = [
 export const API_ENTRY_GUIDES: Readonly<Record<string, ApiEntryGuide>> = {
   "@sheetwrite/core": {
     start: [
-      { name: "initSheetwrite", says: "Load the engine once, before the first grid." },
-      { name: "createGrid", says: "Show a grid in an element. It returns the grid." },
+      {
+        name: "createGrid",
+        says: "Load the engine and show a grid in an element. Await it to get the grid.",
+      },
       {
         name: "Grid",
         says: "Everything you do to a grid on the page: cells, selection, sheets, events.",
+      },
+      {
+        name: "initSheetwrite",
+        says: "Load the engine without a grid: for stores, CSV, XLSX and formulas.",
       },
     ],
     tasks: [
@@ -235,7 +236,7 @@ export const API_ENTRY_GUIDES: Readonly<Record<string, ApiEntryGuide>> = {
       },
       {
         job: "Save and restore",
-        names: ["WorkbookSnapshot", "createGridFromSnapshot"],
+        names: ["WorkbookSnapshot", "CreateGridOptions"],
         guide: { label: "Persistence", href: "/docs/features/data/persistence/" },
       },
       {
@@ -310,6 +311,18 @@ export const API_ENTRY_GUIDES: Readonly<Record<string, ApiEntryGuide>> = {
       { name: "QuerySession", says: "Define, refresh and remove one grid's saved queries." },
       { name: "QuerySource", says: "Bytes from your app, read against the columns you give." },
     ],
+  },
+};
+
+/** What a field of a union's cases means wherever it stands without a comment, by export name. */
+export const API_COMMON_FIELDS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  DocumentOp: {
+    addr: "The cell.",
+    range: "The cells.",
+    sheet: "The sheet's id, not the name on its tab.",
+    at: "The index of the first one, counting from 0.",
+    count: "How many.",
+    id: "The id it was added with.",
   },
 };
 
@@ -519,11 +532,107 @@ export const API_MEMBER_TASKS: Readonly<Record<string, readonly ApiMemberTask[]>
         "setOverscan",
         "setMinColumns",
         "rendererKind",
+        "isLoading",
+        "getLoadProblems",
       ],
     },
     {
       task: "Events and cleanup",
       members: ["on", "refresh", "trimMemory", "destroy", "getRuntimeResourceSnapshot"],
+    },
+  ],
+  DocumentOp: [
+    {
+      task: "Cells",
+      members: [
+        "set",
+        "setRange",
+        "setBlock",
+        "restoreBlock",
+        "setRangeStyle",
+        "clearRange",
+        "moveCells",
+        "permuteRows",
+        "addMerge",
+        "removeMerge",
+        "setSpillHolders",
+        "setNote",
+        "setHyperlink",
+        "removeHyperlink",
+      ],
+    },
+    {
+      task: "Rows and columns",
+      members: [
+        "addRows",
+        "removeRows",
+        "moveRows",
+        "setRowMeta",
+        "addColumns",
+        "removeColumns",
+        "moveColumns",
+        "setColumn",
+      ],
+    },
+    {
+      task: "Sheets",
+      members: [
+        "addSheet",
+        "removeSheet",
+        "renameSheet",
+        "moveSheet",
+        "setSheetVisibility",
+        "setSheetMeta",
+      ],
+    },
+    {
+      task: "Rules and locks",
+      members: [
+        "setValidationRule",
+        "removeValidationRule",
+        "setProtectedRange",
+        "removeProtectedRange",
+      ],
+    },
+    {
+      task: "Tables, charts and pictures",
+      members: [
+        "addTable",
+        "updateTable",
+        "removeTable",
+        "setChart",
+        "removeChart",
+        "setPivot",
+        "removePivot",
+        "setSlicer",
+        "removeSlicer",
+        "addMedia",
+        "setPicture",
+        "removePicture",
+        "setDashboardItem",
+        "removeDashboardItem",
+      ],
+    },
+    {
+      task: "Names and calculation",
+      members: ["setNamedRange", "removeNamedRange", "setCalculation", "setExternalLinks"],
+    },
+    {
+      task: "Data model and queries",
+      members: [
+        "setRelationship",
+        "removeRelationship",
+        "setMeasure",
+        "removeMeasure",
+        "setDateTable",
+        "removeDateTable",
+        "setCalculatedColumn",
+        "removeCalculatedColumn",
+        "setHierarchy",
+        "removeHierarchy",
+        "setQuery",
+        "removeQuery",
+      ],
     },
   ],
 };

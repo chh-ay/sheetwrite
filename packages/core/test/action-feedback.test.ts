@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, spyOn } from "bun:test";
 
-import { createGrid, initSheetwrite } from "../src/grid.js";
+import { buildGrid } from "../src/grid-start.js";
+import { initSheetwrite } from "../src/grid.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { Grid, ToolbarItem } from "../src/types.js";
 import { makeColumnarData, makeWorkbook } from "./fixtures.js";
@@ -25,7 +26,7 @@ async function mount(toolbar: ToolbarItem[]): Promise<HTMLElement> {
   const host = document.createElement("div");
   Object.defineProperties(host, { clientWidth: { value: 800 }, clientHeight: { value: 400 } });
   document.body.append(host);
-  grid = createGrid(host, {
+  grid = buildGrid(host, {
     workbook: makeWorkbook(3),
     data: makeColumnarData(3),
     config: { toolbar, contextMenu: [{ id: "copy", action: "copy" }], find: true },

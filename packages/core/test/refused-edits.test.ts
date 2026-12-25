@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it, spyOn } from "bun:test";
 
-import { createGrid, initSheetwrite, SheetwriteStore } from "../src/index.js";
+import { buildGrid } from "../src/grid-start.js";
+import { initSheetwrite, SheetwriteStore } from "../src/index.js";
 import { storeEngine } from "../src/store/engine-registry.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import { transactionStorageRevision } from "../src/transaction-admission.js";
@@ -66,6 +67,17 @@ const typed: DocumentOp = {
 };
 /** Refused by the engine, since a merge spans rows 9 and 10. */
 const split_merge: DocumentOp = { op: "moveRows", sheet: "s", from: 10, count: 1, to: 11 };
+const table_on_merge: DocumentOp = {
+  op: "addTable",
+  table: {
+    id: "t",
+    name: "Sales",
+    range: area(8, 2, 11, 2),
+    headerRow: true,
+    totalsRow: false,
+    columns: [{ id: "c", name: "Units" }],
+  },
+};
 
 describe("an edit that is refused near the limit of unsaved cells", () => {
   it.each<[name: string, patches: DocumentOp[]]>([
@@ -83,6 +95,11 @@ describe("an edit that is refused near the limit of unsaved cells", () => {
       [{ op: "clearRange", range: area(3, 0, 3, 1) }, typed, split_merge],
     ],
     ["a sheet is removed first", [{ op: "removeSheet", sheet: "other" }, split_merge]],
+    ["a table is put on merged cells", [typed, table_on_merge]],
+    [
+      "rows are added at a wrong end",
+      [typed, { op: "addRows", sheet: "s", at: 3, count: 1, atEnd: true }],
+    ],
   ])("leaves everything as it was: %s", (_name, patches) => {
     const store = store_near_limit(8);
     const prepare: DocumentOp[] = [
@@ -143,7 +160,7 @@ describe("a grid with as many unsaved cells as it can hold", () => {
     const restore_canvas = installCanvasTestStubs();
     const columns = KEYS.map((key) => ({ key, header: key, width: 80 }));
     const host = document.createElement("div");
-    const grid = createGrid(host, {
+    const grid = buildGrid(host, {
       workbook: {
         activeSheet: "s",
         sheets: [{ id: "s", name: "S", rowCount: ROWS, columns }],
@@ -253,7 +270,7 @@ it("stops only the grid whose edit can be neither finished nor taken back", asyn
       activeSheet: "s",
       sheets: [{ id: "s", name: "S", rowCount: ROWS, columns }],
     };
-    const grid = createGrid(document.createElement("div"), { workbook });
+    const grid = buildGrid(document.createElement("div"), { workbook });
     grid.on("engine-failed", ({ error }) => events.push(`${name}: ${error.message}`));
     return grid;
   };

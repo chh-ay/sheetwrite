@@ -1,5 +1,6 @@
 use crate::document::Document;
 use crate::ids::SheetId;
+use crate::opening::positions_of_merges_on_tables;
 
 const NOTES: &str = r#"[
     {"type":"note","sheetId":"s1","put":{"id":"000000000007","cell":"B3","text":"a \"b\""}},
@@ -35,6 +36,22 @@ fn opening_a_list_gives_the_objects_that_changes_give() {
     let areas = [0, 0, 1, 1, 0, 3, 1_048_575, 4];
     let merges = opened(|document, sheet| document.open_merges(sheet, 1, &areas));
     assert_eq!(merges, changed(MERGES));
+}
+
+#[test]
+fn a_merge_that_touches_a_table_leaves_a_read_file() {
+    let tables = [2, 1, 5, 2, 8, 0, 9, 3];
+    let merges = [
+        [0, 1, 1, 2], // Above the first table,
+        [3, 1, 4, 1], // on it,
+        [5, 2, 6, 4], // across its corner,
+        [3, 3, 4, 4], // beside it,
+        [7, 0, 9, 3], // and over the whole second one.
+    ];
+
+    let leaving = positions_of_merges_on_tables(&tables, merges.as_flattened());
+    assert_eq!(leaving, Some(vec![1, 2, 4]));
+    assert_eq!(positions_of_merges_on_tables(&tables[1..], &[]), None);
 }
 
 #[test]

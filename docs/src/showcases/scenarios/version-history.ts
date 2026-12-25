@@ -1,7 +1,7 @@
 import {
   cellA1,
   colToA1,
-  createGridFromSnapshot,
+  createGrid,
   MemoryPersistenceAdapter,
   type CellScalar,
   type CommitJournal,
@@ -56,7 +56,7 @@ const FIRST_QUARTER_COL = 2;
 const TOTAL_COL = FIRST_QUARTER_COL + QUARTERS.length;
 const TOTAL_ROW = LINES.length + 1;
 /** Rows the Budget sheet fills: the header, every line and the total. */
-export const BUDGET_ROWS_USED = TOTAL_ROW + 1;
+const BUDGET_ROWS_USED = TOTAL_ROW + 1;
 /** Each quarter grows a line by this share of the one before. */
 const QUARTER_GROWTH = 0.03;
 
@@ -259,6 +259,7 @@ export function createVersionHistoryScenario(host: HTMLElement): HistoryScenario
       [historyAddon()],
     );
     if (!shell) return;
+    dispose = shell.dispose;
     requireApplied(shell.grid.applyRemoteOperations(budget_operations()), "The budget");
     // The first line's Q1 amount: the name box and formula bar read a real cell.
     openAtTopLeft(shell.grid, { sheet: BUDGET_SHEET, row: 1, col: FIRST_QUARTER_COL });
@@ -285,9 +286,12 @@ export function createVersionHistoryScenario(host: HTMLElement): HistoryScenario
       created.subscribe(journal);
       return created;
     };
+    const sam_grid = await createGrid(document.createElement("div"), {
+      snapshot,
+      signal: controller.signal,
+    });
     grid = shell.grid;
     sync = coordinator(grid, YOU);
-    const sam_grid = createGridFromSnapshot(document.createElement("div"), snapshot);
     sam = { grid: sam_grid, sync: coordinator(sam_grid, SAM) };
     // Each local edit in the grid is sent at once, as a connected app would.
     const yours = sync;

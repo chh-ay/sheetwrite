@@ -875,6 +875,29 @@ describe("stable formula sheet identity", () => {
     });
     store.dispose();
   });
+
+  it("refuses a whole list that moves cells onto a sheet it removed", () => {
+    const store = new SheetwriteStore(lifecycle_workbook());
+    const before = store.exportSnapshot();
+
+    const outcome = store.applyTransaction({
+      patches: [
+        { op: "removeSheet", sheet: "source" },
+        {
+          op: "moveCells",
+          range: { sheet: "summary", start: { row: 0, col: 0 }, end: { row: 0, col: 0 } },
+          to: at("source", 0, 0),
+        },
+      ],
+    });
+
+    expect(outcome).toMatchObject({
+      status: "rejected",
+      issues: [{ operationIndex: 1, message: "Sheet source does not exist" }],
+    });
+    expect(store.exportSnapshot()).toEqual(before);
+    store.dispose();
+  });
 });
 
 describe("range-native mutations", () => {

@@ -1,4 +1,4 @@
-import { installCharts, installXlsx } from "@docs/lib/addons.js";
+import { installXlsx } from "@docs/lib/addons.js";
 import {
   colToA1,
   fromXlsxWorkbook,
@@ -269,7 +269,7 @@ const CHART_GAP_PX = 12;
 const MIN_CHART_BESIDE_PX = 360;
 const MAX_CHART_WIDTH_PX = 640;
 const CHART_HEIGHT_PX = 360;
-/** On a phone the chart sits under the table and both fit the sized grid (ChartsStage `GRID_ROWS`). */
+/** On a phone the chart sits under the table and both fit the grid. */
 const NARROW_CHART_HEIGHT_PX = 224;
 const SCROLLBAR_RESERVE_PX = 18;
 
@@ -358,11 +358,13 @@ export function createChartsScenario(host: HTMLElement): ChartsScenario {
   };
 
   const ready = (async () => {
-    await installCharts();
+    // Dynamic: the page shows that chart code stays out of the first chunk.
+    const { chartsAddon: charts_addon } = await import("@sheetwrite/charts");
     const shell = await mountShowcaseShell(
       host,
       { workbook: sales_workbook(layout.columns) },
       controller.signal,
+      [charts_addon()],
     );
     if (!shell) return;
     grid = shell.grid;

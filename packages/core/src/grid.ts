@@ -11,7 +11,12 @@
 // through `createGrid`, the framework adapters and the shell.
 
 import { cellA1, colToA1 } from "./a1.js";
-import { type ActionFeedback, attachActionFeedback, errorDetail } from "./action-feedback.js";
+import {
+  type ActionFeedback,
+  attachActionFeedback,
+  errorDetail,
+  followHyperlink,
+} from "./action-feedback.js";
 import type { AddonRegistry } from "./addons.js";
 import { AriaMirror } from "./aria-mirror.js";
 import type { AutoFilterHost } from "./autofilter-actions.js";
@@ -32,7 +37,6 @@ import {
   fontFor,
   intersectingMerges,
   layoutTextLines,
-  mergeAnchorAt,
   onExcelTextLayoutInstalled,
   prepareMergeIndex,
   turnedTextSize,
@@ -83,8 +87,6 @@ import {
   loadEngine,
   onEngineFailure,
   onEngineFamilyFailure,
-  type EngineOptions,
-  type EngineSource,
   stopEngine,
 } from "./engine.js";
 import { errorMessage } from "./error-text.js";
@@ -114,7 +116,6 @@ import {
   registerTableCommands,
 } from "./grid-dialogs.js";
 import type { StepNumber } from "./history.js";
-import { announceDataProblem, tellOpenedAboveLimit } from "./host-data.js";
 import { hyperlinkAt, resolveHyperlinkTarget, sanitizeCellHyperlink } from "./hyperlink.js";
 import { type InteractionDependencies, InteractionSessions } from "./interaction-sessions.js";
 import { Keymap } from "./keymap.js";
@@ -132,6 +133,7 @@ import {
   sheetTabsModule,
   tabsShowAtOnce,
 } from "./lazy-ui.js";
+import { warnDataProblem } from "./load-problems.js";
 import { type MergeWarning, mergeSelection } from "./merge-command.js";
 import type { MoveGrips } from "./move-grips.js";
 import { type MoveLinesHost, moveSelected } from "./move-lines.js";
@@ -179,7 +181,7 @@ import { createRowSelection, type RowSelection, rowCheckWidth } from "./row-sele
 import { registerSheetViews, type SavedSheetView, withSheetViews } from "./saved-sheet-views.js";
 import { FirstFailure, scheduleFrame, Scope, ScopeSlot } from "./scope.js";
 import { SearchController } from "./search-controller.js";
-import { type CellRef, SelectionModel, type SelRect } from "./selection.js";
+import { SelectionModel, type SelRect } from "./selection.js";
 import {
   changesSheetTabs,
   insertSheet,
@@ -190,13 +192,14 @@ import {
 import { planSheetCopy } from "./sheet-copy.js";
 import { validateSheetName } from "./sheet-name.js";
 import type { SheetTabs } from "./sheet-tabs.js";
+import { ShownMerges } from "./shown-merges.js";
 import { mountSidePanel, PanelWidth } from "./side-panel.js";
 import { slicerSelectionOps, workbookSlicers } from "./slicers.js";
 import { currentRegion, looksLikeHeader } from "./sort-target.js";
 import type { SplitBars, SplitPlacement } from "./split-bars.js";
 import { IncompleteDataError, SHEET_LIFECYCLE_MESSAGES, SheetwriteStore } from "./store.js";
 import { autoFilterBody, filterScopes } from "./store/autofilter.js";
-import { addedSheetId, isStore, storeEngine, storeGeneration } from "./store/engine-registry.js";
+import { addedSheetId, storeEngine, storeGeneration } from "./store/engine-registry.js";
 import { shownObject } from "./store/object-lists.js";
 import type { SortRangePlan } from "./store/permute-rows.js";
 import {
@@ -224,7 +227,6 @@ import {
   beginGridTransactionAdmission,
   hasGridTransactionAdmission,
 } from "./transaction-admission.js";
-import type { SheetwriteAddon } from "./types/addon.js";
 import type {
   CellHyperlink,
   CellScalar,
@@ -262,6 +264,7 @@ import type {
   Workbook,
   WorkbookSnapshot,
 } from "./types/document.js";
+import type { EngineOptions, GridOptions } from "./types/grid-start.js";
 import type { KeyboardAction, KeyboardOptions } from "./types/grid.js";
 import type {
   CellEditor,
@@ -274,7 +277,6 @@ import type {
   GridCommandState,
   GridConfig,
   GridEvents,
-  GridOptions,
   GridPanel,
   GridPresentation,
   InsertPictureOptions,
@@ -291,6 +293,7 @@ import type { Notice, NoticeOptions, ProgressOptions, ProgressTask } from "./typ
 import type { PaintedStyle } from "./types/painted-style.js";
 import type { PictureRef, SheetPicture } from "./types/picture.js";
 import type { PivotDefinition, PivotResultView, PivotSourceField } from "./types/pivot.js";
+import type { Problem } from "./types/problem.js";
 import type { CellRenderer, FilterHeaderSpan, Renderer, Theme } from "./types/render.js";
 import type { SheetSlicer } from "./types/slicer.js";
 import type { Store, VisibleWindowView } from "./types/store.js";
@@ -563,31 +566,17 @@ export function adaptiveRowHeaderWidth(theme: Theme, data_row_count: number): nu
 }
 
 /**
- * What {@link initSheetwrite} loads: the engine, where its WASM comes from,
- * and the add-ons it installs.
- */
-export interface InitSheetwriteOptions {
-  /** Which engine families load with the engine; see {@link EngineOptions}. */
-  engine?: EngineOptions;
-  /** WASM location or bytes for bundlers that miss the asset, or the whole engine compiled. */
-  source?: EngineSource;
-  /**
-   * Add-ons to install, in this order, after the engine loads. A name listed
-   * twice rejects; a name installed by an earlier call is kept.
-   */
-  addons?: readonly SheetwriteAddon[];
-}
-
-/**
  * The add-on registry, once `initSheetwrite` installed any add-on. Its module
  * loads only then, so a page without add-ons carries none of its code.
  */
 let addons: AddonRegistry | undefined;
 
 /**
- * Load the WASM engine and install add-ons before `createGrid`. Every
- * function and pivot table computes; a family of functions loads when a
- * formula first needs it, unless `engine.preload` names it.
+ * Load the WASM engine and install add-ons, for code that uses the engine
+ * without a grid, such as stores, CSV, XLSX and formulas. A page that only
+ * shows a grid doesn't need it: {@link createGrid} does the same itself.
+ * Every function and pivot table computes; a family of functions loads when
+ * a formula first needs it, unless `preload` names it.
  *
  * @example
  * ```ts
@@ -600,12 +589,12 @@ let addons: AddonRegistry | undefined;
  * @see /docs/start/engine-families/
  * @see createGrid
  */
-export async function initSheetwrite(options: InitSheetwriteOptions = {}): Promise<void> {
+export async function initSheetwrite(options: EngineOptions = {}): Promise<void> {
   // The sheet tabs' code loads alongside the engine, and is here before a grid
   // paints its first frame; the engine takes far longer.
   const tabs = preloadSheetTabs();
   try {
-    await loadEngine(options.source, options.engine);
+    await loadEngine(options.source, options.preload);
   } catch (error) {
     throw normalizeSheetwriteError(error, "initialization-failed", "initialize");
   }
@@ -619,10 +608,10 @@ export async function initSheetwrite(options: InitSheetwriteOptions = {}): Promi
 }
 
 /**
- * Whether `initSheetwrite` has completed — the single readiness source.
+ * Whether the engine is loaded, through `initSheetwrite` or a grid.
  *
- * @returns `true` once the engine has loaded, so `createGrid` will not throw
- *   for a missing engine; add-ons may still be installing.
+ * @returns `true` once any call into the engine can be made; add-ons may
+ *   still be installing.
  */
 export function isSheetwriteReady(): boolean {
   return isLoaded();
@@ -682,54 +671,6 @@ export function whenFirstFramePainted(grid: Grid, callback: () => void): void {
   else callback();
 }
 
-/**
- * Creates a Grid and shows it in the element you pass.
- *
- * @example
- * ```ts
- * import { createGrid, initSheetwrite } from "@sheetwrite/core";
- *
- * await initSheetwrite();
- * const host = document.createElement("div");
- * host.style.height = "400px";
- * document.body.append(host);
- * const grid = createGrid(host, {
- *   workbook: {
- *     activeSheet: "sales",
- *     sheets: [{ id: "sales", name: "Sales", rowCount: 2,
- *       columns: [{ key: "amount", header: "Amount", width: 120 }] }],
- *   },
- *   data: { rowCount: 2, columns: { amount: [12, 18] } },
- * });
- * grid.scrollToCell({ sheet: "sales", row: 1, col: 0 });
- * // Call when the host view is removed.
- * grid.destroy();
- * ```
- * @param host - Element the grid renders into. The grid fills it and follows its
- *   size, so give it a height.
- * @param opts - The workbook, its data or datasource, and the grid's settings
- *   and callbacks.
- * @see Grid
- * @see GridOptions
- */
-export function createGrid(host: HTMLElement, opts: GridOptions): Grid {
-  if (!isLoaded()) {
-    throw new SheetwriteError(
-      "initialization-required",
-      "create-grid",
-      errorMessage(
-        "grid-engine-initialization-required",
-        "Sheetwrite: await initSheetwrite() before createGrid(). Calling load() from @sheetwrite/wasm does not initialize core.",
-      ),
-    );
-  }
-
-  const { workbook } = opts;
-  return isStore(workbook)
-    ? new GridImpl(host, { ...opts, workbook: workbook.getWorkbook() }, workbook)
-    : new GridImpl(host, { ...opts, workbook });
-}
-
 /** Options once the store, when the caller gave one, is apart from its workbook. */
 interface GridImplOptions extends GridOptions {
   workbook: Workbook;
@@ -771,6 +712,8 @@ export class GridImpl implements Grid {
   private readonly read_windows: ReadWindowController;
   private overscan: number;
   private displayed_hidden_rows: Set<number>;
+  /** The active sheet's merges in shown rows, made with the layout. */
+  private readonly merges: ShownMerges;
   private displayed_has_view: boolean;
   private readonly transaction_resource_limits: Readonly<TransactionResourceLimits>;
   private read_only: boolean;
@@ -931,6 +874,7 @@ export class GridImpl implements Grid {
   private active_sheet: SheetId;
   /** The sheet whose rows the view waits on; a `loading-change` stop reports it. */
   private loading_sheet: SheetId = "";
+  private is_loading = false;
   /** Memoized active `Sheet` object; invalidated on store change / tab switch. */
   private active_sheet_cache: Sheet | null = null;
   /** Shows the dashboard view while a dashboard sheet is active; spreadsheet grids only. */
@@ -969,8 +913,8 @@ export class GridImpl implements Grid {
     activeCell: () => {
       const focus = this.selection.focusCell;
       if (!focus) return null;
-      const { row, col } = this.anchor_cell(focus.row, focus.col);
-      return { sheet: this.active_sheet, row: this.to_data_row(row), col };
+      const { dataRow: row, col } = this.merges.anchorCell(focus.row, focus.col);
+      return { sheet: this.active_sheet, row, col };
     },
     isLoading: (addr) => this.store.getCellLoadState?.(addr) === "unloaded",
     revealActiveCell: () => {
@@ -1102,10 +1046,13 @@ export class GridImpl implements Grid {
         protectionResolver: opts.protectionResolver,
         mutationPolicy: opts.mutationPolicy,
         transactionResourceLimits: this.transaction_resource_limits,
-        onDataProblem: (problem) =>
-          announceDataProblem(problem, this.listeners["data-problem"], this.lifetime),
+        onDataProblem: (problem) => {
+          warnDataProblem(problem);
+          this.tell_problem(problem);
+        },
       });
-    tellOpenedAboveLimit(this.store, this.listeners["data-problem"], this.lifetime);
+    // A store that the app made has told its own callback, but not this grid's listeners.
+    if (store) for (const problem of this.getLoadProblems()) this.tell_problem(problem);
 
     this.loadable = this.store instanceof SheetwriteStore ? this.store : null;
     // A host store keeps the generation of the engine it was built on.
@@ -1217,6 +1164,7 @@ export class GridImpl implements Grid {
       },
       host.clientHeight - this.tab_bar_height,
     );
+    this.merges = new ShownMerges(this.geometry);
 
     this.selection = new SelectionModel(sheet.rowCount, this.first_col(), this.last_col());
 
@@ -1243,11 +1191,9 @@ export class GridImpl implements Grid {
         onVisibleWaitChange: (waiting) => {
           if (waiting) this.loading_sheet = this.active_sheet;
           this.aria_mirror.setBusy(waiting);
-          // The first paint runs inside the constructor, before any listener
-          // can subscribe, so each change is delivered a microtask later.
+          this.is_loading = waiting;
           const event = { sheet: this.loading_sheet, waiting };
-          queueMicrotask(() => {
-            if (this.lifetime.closed) return;
+          this.tell_later(() => {
             for (const fn of this.listeners["loading-change"]) fn(event);
           });
         },
@@ -1300,7 +1246,7 @@ export class GridImpl implements Grid {
       sheet: () => this.sheet(),
       colIndices: () => this.geometry.columnIndices,
       readOnly: () => this.read_only,
-      mergeAnchorAt: (row, col) => this.merge_anchor_at(row, col),
+      mergeAnchorAt: (row, col) => this.merges.at(row, col),
       toDataRow: (view_row) => this.to_data_row(view_row),
       toViewRow: (data_row) => this.to_view_row(data_row),
       rowSpan: (first, last) => this.row_span(first, last),
@@ -1368,7 +1314,8 @@ export class GridImpl implements Grid {
       sheet: () => this.sheet(),
       readOnly: () => this.read_only,
       merges: () => this.sheet().merges ?? [],
-      anchorCell: (row, col) => this.anchor_cell(row, col),
+      shownMerges: () => this.merges.all,
+      anchorCell: (row, col) => this.merges.anchorCell(row, col),
       toDataRow: (view_row) => this.to_data_row(view_row),
       commit: (patches) => this.document.commit(patches, "style"),
     };
@@ -1529,6 +1476,7 @@ export class GridImpl implements Grid {
       highlightCells: (ranges) => this.highlightCells(ranges),
       columnHeader: (col) => this.column_header(col),
       toViewRow: (row) => this.to_view_row(row),
+      viewRowOf: (cell) => this.merges.viewRowOf(cell),
       editListeners: this.listeners,
       hiddenActive: () => this.hidden_active,
       nearestShownRow: (row, direction) => this.nearest_shown_row(row, direction),
@@ -1639,20 +1587,14 @@ export class GridImpl implements Grid {
       zoom: () => this.zoom,
       screenRect: (row, col, content_top, scroll_left) =>
         this.screen_rect(row, col, content_top, scroll_left),
-      anchorCell: (row, col) => this.anchor_cell(row, col),
+      anchorCell: (row, col) => this.merges.anchorCell(row, col),
       toDataRow: (view_row) => this.to_data_row(view_row),
       rowSpan: (first, last) => this.row_span(first, last),
       customLists: () => allCustomLists(this.config?.customLists),
       clearSelection: () => this.clear_selection(),
       emitSelection: () => this.emit_selection(),
       scrollToCell: (addr) => this.scrollToCell(addr),
-      activateHyperlink: (addr) => {
-        try {
-          return this.activateHyperlink(addr);
-        } catch {
-          return false;
-        }
-      },
+      activateHyperlink: (addr) => followHyperlink(this, addr),
       hasHyperlink: (addr) => this.getHyperlink(addr) !== null,
       canActivateHyperlinks: this.hyperlink_activation !== "disabled",
       scheduleRender: () => this.schedule_render(),
@@ -1747,6 +1689,7 @@ export class GridImpl implements Grid {
       searchActive: () => this.search_controller.active,
       searchVersion: () => this.search_controller.version,
       geometryVersion: () => this.read_windows.geometryVersion,
+      shownMerges: () => this.merges.all,
       validationRuleAt: (row, col) => this.validation_rule_at(row, col),
       refusedEdit: () => this.refused_edit.message(),
       pivotButtons: () => this.pivot_field_buttons(),
@@ -1950,6 +1893,7 @@ export class GridImpl implements Grid {
         this.on_engine_failed(stopEngine(cause, this.engine_generation));
       },
       regionStyles: () => this.region_styles_window(),
+      hiddenStartsIn: (rows, cols) => this.merges.hiddenStartsIn(rows, cols),
       previewWindow: () => this.format_preview,
     });
     this.row_selection = createRowSelection(opts.rowSelection, interaction_deps, {
@@ -2107,7 +2051,9 @@ export class GridImpl implements Grid {
     else if (effects & RESIZE_ROWS) this.resize_rows(event.transaction.patches);
     // More rows can widen the row numbers, so the columns have less room.
     if (effects & (REBUILD_COLUMNS | REBUILD_ROWS)) this.rebuild_column_index();
-    if (effects & (REBUILD_COLUMNS | APPLY_LAYOUT)) this.apply_layout();
+    // Rows that hide, show or move take the merged cells along.
+    if (effects & (REBUILD_COLUMNS | REBUILD_ROWS | RECONCILE_VIEW | APPLY_LAYOUT))
+      this.apply_layout();
     if (effects & GEOMETRY_CHANGED) this.read_windows.invalidateData();
     this.search_controller.refreshAfterChange(
       event.transaction.patches,
@@ -2465,12 +2411,28 @@ export class GridImpl implements Grid {
     this.host.removeAttribute("aria-busy");
   }
 
+  /**
+   * Tells listeners a microtask later: much can happen in the constructor, and
+   * the controller of the framework components adds its own right after it.
+   */
+  private tell_later(tell: () => void): void {
+    queueMicrotask(() => {
+      if (!this.lifetime.closed) tell();
+    });
+  }
+
+  private tell_problem(problem: Problem): void {
+    this.tell_later(() => {
+      for (const fn of this.listeners["data-problem"]) fn(problem);
+    });
+  }
+
   private emit_renderer_fallback(error: unknown): void {
     const failure = normalizeSheetwriteError(error, "renderer-fallback", "renderer-worker", {
       requested: "worker",
     });
-    queueMicrotask(() => {
-      if (this.lifetime.closed) return;
+    console.warn(`Sheetwrite: the grid draws on the page, without its worker: ${failure.message}`);
+    this.tell_later(() => {
       for (const fn of this.listeners["renderer-fallback"]) {
         fn({ requested: "worker", error: failure });
       }
@@ -2479,6 +2441,14 @@ export class GridImpl implements Grid {
 
   rendererKind(): "canvas" | "worker" {
     return this.active_renderer_kind;
+  }
+
+  isLoading(): boolean {
+    return this.is_loading;
+  }
+
+  getLoadProblems(): readonly Problem[] {
+    return this.engine_failure ? [] : (storeEngine(this.store)?.problems() ?? []);
   }
 
   private sheet(id: SheetId = this.active_sheet): Sheet {
@@ -2859,7 +2829,7 @@ export class GridImpl implements Grid {
     w: number;
     h: number;
   } {
-    const merge = this.merge_anchor_at(row, col);
+    const merge = this.merges.at(row, col);
     return this.geometry.rangeRect(
       {
         sheet: this.active_sheet,
@@ -2876,7 +2846,7 @@ export class GridImpl implements Grid {
     row: number,
     col: number,
   ): { top: number; bottom: number; left: number; right: number } {
-    const merge = this.merge_anchor_at(row, col);
+    const merge = this.merges.at(row, col);
     const { geometry } = this;
     const top = geometry.rowOffset(merge?.r0 ?? row);
     const left = geometry.columnLeft(merge?.c0 ?? col);
@@ -2922,13 +2892,19 @@ export class GridImpl implements Grid {
         dom_renderer_columns[col] = 1;
       }
     }
+    this.merges.update(sheet.merges ?? [], {
+      hidesLines:
+        this.loadable?.hasView(this.active_sheet) === true ||
+        this.geometry.columnIndices.length < sheet.columns.length,
+      isSorted: (sheet.sortKeys?.length ?? 0) > 0,
+    });
     const layout = {
       columns,
       rowHeight: this.theme.rowHeight,
       headerHeight: this.theme.headerHeight,
       totalRows: this.geometry.rowCount,
       zoom: this.zoom,
-      merges: this.loadable?.hasView(this.active_sheet) ? [] : (sheet.merges ?? []),
+      merges: this.merges.all,
 
       domRendererColumns: dom_renderer_columns,
       headerLooks: storeEngine(this.store)?.headerLooks(sheet.id),
@@ -3180,20 +3156,6 @@ export class GridImpl implements Grid {
     }
   }
 
-  private merge_anchor_at(row: number, col: number): SelRect | null {
-    if (this.loadable?.hasView(this.active_sheet)) return null;
-
-    const merges = this.sheet().merges;
-    if (!merges) return null;
-
-    return mergeAnchorAt(prepareMergeIndex(merges), row, col);
-  }
-
-  private anchor_cell(row: number, col: number): CellRef {
-    const merge = this.merge_anchor_at(row, col);
-    return merge ? { row: merge.r0, col: merge.c0 } : { row, col };
-  }
-
   /**
    * What a screen reader hears after the cell at view `row`, `col`: its note,
    * and the input message of its validation rule, which Excel shows beside it.
@@ -3253,8 +3215,8 @@ export class GridImpl implements Grid {
   private validation_rule_at(row: number, col: number): DataValidationRule | undefined {
     const rules = this.sheet().validationRules;
     if (!rules?.length) return undefined;
-    const cell = this.anchor_cell(row, col);
-    const addr = { sheet: this.active_sheet, row: this.to_data_row(cell.row), col: cell.col };
+    const cell = this.merges.anchorCell(row, col);
+    const addr = { sheet: this.active_sheet, row: cell.dataRow, col: cell.col };
     return rules.find((rule) => rangeContains(rule.range, addr));
   }
 
@@ -3269,7 +3231,7 @@ export class GridImpl implements Grid {
     if (first === undefined) return null;
     if (rects.length > 1) return rects;
 
-    const cell = this.merge_anchor_at(first.r0, first.c0) ?? {
+    const cell = this.merges.at(first.r0, first.c0) ?? {
       ...first,
       r1: first.r0,
       c1: first.c0,
@@ -3315,11 +3277,11 @@ export class GridImpl implements Grid {
 
   /** A view cell, resolved to its merge anchor, with the data address its note lives at. */
   private note_cell(row: number, col: number): NoteCell {
-    const anchor = this.anchor_cell(row, col);
+    const anchor = this.merges.anchorCell(row, col);
     return {
       row: anchor.row,
       col: anchor.col,
-      address: { sheet: this.active_sheet, row: this.to_data_row(anchor.row), col: anchor.col },
+      address: { sheet: this.active_sheet, row: anchor.dataRow, col: anchor.col },
     };
   }
 
@@ -3375,7 +3337,7 @@ export class GridImpl implements Grid {
 
     const address = { sheet: target.sheet, row: target.row, col: target.col };
     if (!this.goToCell(address)) return;
-    const row = this.to_view_row(address.row);
+    const row = this.merges.viewRowOf(address);
     if (row === null) return;
 
     const cell = this.note_cell(row, address.col);
@@ -3418,14 +3380,11 @@ export class GridImpl implements Grid {
     const patches: DocumentOp[] = [];
     const rects: SelRect[] = [];
     this.selection.forEachRect((rect) => rects.push(rect));
-    const merges = sheet.merges;
-    const merge_index = merges ? prepareMergeIndex(merges) : null;
-    const intersects_merge =
-      merge_index !== null &&
-      rects.some(
-        (rect) =>
-          intersectingMerges(merge_index, rect.r0, rect.r1 + 1, [rect.c0, rect.c1]).length > 0,
-      );
+    const merge_index = prepareMergeIndex(this.merges.all);
+    const intersects_merge = rects.some(
+      (rect) =>
+        intersectingMerges(merge_index, rect.r0, rect.r1 + 1, [rect.c0, rect.c1]).length > 0,
+    );
     if (!intersects_merge) {
       for (const rect of rects) {
         let run_start = this.to_data_row(rect.r0);
@@ -3456,11 +3415,11 @@ export class GridImpl implements Grid {
       for (const rect of rects) {
         for (let r = rect.r0; r <= rect.r1; r++) {
           for (let c = rect.c0; c <= rect.c1; c++) {
-            const cell = this.anchor_cell(r, c);
+            const cell = this.merges.anchorCell(r, c);
             const key = cell.row * sheet.columns.length + cell.col;
             if (seen.has(key)) continue;
             seen.add(key);
-            const addr = { row: this.to_data_row(cell.row), col: cell.col };
+            const addr = { row: cell.dataRow, col: cell.col };
             patches.push({
               op: "clearRange",
               range: { sheet: this.active_sheet, start: addr, end: addr },
@@ -4248,9 +4207,9 @@ export class GridImpl implements Grid {
     const column = sheet.columns[col];
     if (!column || row < 0 || row >= this.geometry.rowCount) return null;
 
-    const cell = this.anchor_cell(row, col);
+    const cell = this.merges.anchorCell(row, col);
     return this.cell_input_at(
-      { sheet: this.active_sheet, row: this.to_data_row(cell.row), col: cell.col },
+      { sheet: this.active_sheet, row: cell.dataRow, col: cell.col },
       column,
     );
   }
@@ -5134,7 +5093,7 @@ export class GridImpl implements Grid {
     operations: readonly DocumentOp[],
     options: RemoteOperationOptions = {},
   ): ApplyTransactionResult {
-    return this.document.applyRemoteOperations(operations, options);
+    return this.refused_edit.applyRemote(this.store, this.document, operations, options);
   }
 
   setZoom(zoom: number): void {
@@ -6233,10 +6192,10 @@ export class GridImpl implements Grid {
   getFocusCellStyle(): PaintedStyle {
     const focus = this.selection.focusCell;
     if (!focus) return PLAIN_LOOK;
-    const anchor = this.anchor_cell(focus.row, focus.col);
+    const anchor = this.merges.anchorCell(focus.row, focus.col);
     return shownLook(this.store, {
       sheet: this.active_sheet,
-      row: this.to_data_row(anchor.row),
+      row: anchor.dataRow,
       col: anchor.col,
     });
   }
@@ -6520,6 +6479,7 @@ export class GridImpl implements Grid {
 
   refresh(): void {
     this.datasource_controller.retryFailed();
+    this.read_windows.invalidate();
     this.render();
   }
 
@@ -6722,7 +6682,7 @@ export class GridImpl implements Grid {
       return false;
     }
 
-    const row = this.to_view_row(addr.row);
+    const row = this.merges.viewRowOf(addr);
     if (row !== null) {
       const cell = { sheet: addr.sheet, row, col: addr.col };
       this.setSelection({ kind: "cell", addr: cell });

@@ -9,7 +9,6 @@ use crate::number_conversion::u32_from_usize;
 use crate::number_conversion::usize_from_u32;
 
 static ORDER: &[u8] = include_bytes!("order.bin");
-/// Read on the first text with a character outside ASCII.
 static TABLE: LazyLock<Table> = LazyLock::new(Table::read);
 
 const PAGE_BITS: u32 = 6;
@@ -19,7 +18,6 @@ const PAGE_COUNT: usize = 0x1_0000 >> PAGE_BITS;
 /// The page that lists nothing, shared by all code ranges without an entry.
 const EMPTY_PAGE: u32 = 0;
 
-/// The change from one letter to the next, as the generator numbers them.
 const CHANGE_LETTER: u32 = 0;
 const CHANGE_VARIANT: u32 = 2;
 const CHANGE_LETTER_VARIANT: u32 = 3;
@@ -50,9 +48,7 @@ pub(super) enum Kind {
     /// Reads as several letters; `value` is the start in `several`, and the
     /// letters end at the next `None`.
     Several,
-    /// A combining mark; `accent` is its weight.
     Mark,
-    /// Counts only between texts that are equal otherwise; `form` is its rank.
     Last,
     Ignored,
 }
@@ -73,7 +69,6 @@ const UNLISTED: Entry = Entry {
 };
 
 pub(super) struct Table {
-    /// The page of each 64 codes, in pages.
     pages: Vec<u32>,
     entries: Vec<Entry>,
     several: Vec<Option<char>>,
@@ -114,7 +109,6 @@ impl Reader {
         Small::try_from(self.number()).unwrap_or_default()
     }
 
-    /// The next stream: its length, then its bytes.
     fn stream(&mut self) -> Self {
         let length = usize_from_u32(self.number());
         let (stream, rest) = self.0.split_at(length.min(self.0.len()));
@@ -123,7 +117,6 @@ impl Reader {
     }
 }
 
-/// The letter read last, which the next one is a change from.
 struct LastLetter {
     entry: Entry,
     /// The ASCII weight before it, and how many letters ago that was.
@@ -286,7 +279,6 @@ impl Table {
         &self.several[usize_from_u32(entry.value)..]
     }
 
-    /// The first weight of the vowel a kana ends with, numbered from 1.
     pub(super) fn vowel(&self, number: u8) -> Option<u32> {
         self.vowels
             .get(usize::from(number).checked_sub(1)?)
@@ -294,12 +286,10 @@ impl Table {
     }
 }
 
-/// The first weight of a character the table doesn't list.
 pub(super) fn weight_by_code(character: char) -> u32 {
     let code = u32::from(character);
     match character {
         '\u{AC00}'..='\u{D7A3}' => weight(LEAD_HANGUL, (code - FIRST_SYLLABLE) * 2 + 1),
-        // Right before the syllables that start with it.
         '\u{1100}'..='\u{1112}' => weight(
             LEAD_HANGUL,
             (code - FIRST_INITIAL) * SYLLABLES_PER_INITIAL * 2,
