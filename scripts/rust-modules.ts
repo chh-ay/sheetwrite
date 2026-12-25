@@ -114,14 +114,6 @@ function tokenize(source: string): Token[] {
   return tokens;
 }
 
-/** Whether the source defines a function; `fn(u32)`, the type, is none. */
-export function definesFunction(source: string): boolean {
-  const tokens = tokenize(source);
-  return tokens.some(
-    ({ text }, index) => text === "fn" && /^\w/u.test(tokens[index + 1]?.text ?? ""),
-  );
-}
-
 const THROWING_NAME = /^(?:throw_str|throw_val|unwrap_throw|expect_throw)$/u;
 
 /** How often the source names one of wasm-bindgen's functions that throw from inside Rust. */
