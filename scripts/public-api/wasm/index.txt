@@ -55,6 +55,7 @@ class CellStore
     cellSnapshots: (sheet: number, rows: Uint32Array | number[], columns: Uint32Array | number[]) => CellSnapshot | undefined;
     cellState: (sheet: number, row: number, column: number) => number;
     cellStyleId: (sheet: number, row: number, column: number) => number;
+    changeColumns: (sheet: number, patches: string) => boolean;
     changeObjects: (changes: string, made_by_peer: boolean) => string;
     changedStyles: (shown: Uint32Array | number[], change: string) => Uint32Array;
     circularReferences: () => Uint32Array;
@@ -385,6 +386,9 @@ interface InitOutput
     readonly cellstore_cellSnapshots: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_cellState: (a: number, b: number, c: number, d: number) => number;
     readonly cellstore_cellStyleId: (a: number, b: number, c: number, d: number) => number;
+    readonly cellstore_changeColumns: (a: number, b: number, c: number, d: number) => [number,
+      number,
+      number];
     readonly cellstore_changeObjects: (a: number, b: number, c: number, d: number) => [number,
       number];
     readonly cellstore_changedStyles: (a: number, b: number, c: number, d: number, e: number) => [number,
