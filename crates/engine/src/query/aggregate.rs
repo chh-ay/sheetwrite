@@ -1,16 +1,12 @@
-//! Whole-column aggregates: the sum, average, minimum, maximum and count of
-//! the numeric cells of one column.
-
 use super::*;
 
-/// `aggregate` op codes; [`CellStore::aggregate`] lists every op.
+/// [`CellStore::aggregate`] lists every op.
 const AGGREGATE_SUM: u8 = 0;
 const AGGREGATE_AVERAGE: u8 = 1;
 const AGGREGATE_MIN: u8 = 2;
 const AGGREGATE_MAX: u8 = 3;
 
-/// Running column aggregate. For SUM it keeps only the sum; for every other
-/// op it also keeps the count, the minimum and the maximum.
+/// SUM keeps only the sum; every other op also keeps the count, the minimum and the maximum.
 struct NumericAccumulator {
     sum: f64,
     count: u32,
@@ -38,8 +34,7 @@ impl NumericAccumulator {
         }
     }
 
-    /// The aggregate `op` of the added values; 0 for the average, minimum
-    /// and maximum of none.
+    /// The average, minimum and maximum of no values are 0.
     fn result(self, op: u8) -> f64 {
         let Self {
             sum,
@@ -73,9 +68,9 @@ impl CellStore {
         let base = column * row_count;
         let mut accumulator = NumericAccumulator::new();
 
-        // Dense columns scan their slices directly. A run read per cell adds a
-        // dirty-overlay probe, a payload load and bounds checks for cells that
-        // are not numbers, which makes the scan 2.6 to 6 times slower.
+        // Dense columns scan their slices directly. A run read per cell adds a dirty-overlay probe,
+        // a payload load and bounds checks for cells that are not numbers, which makes the scan 2.6
+        // to 6 times slower.
         if let Some(dense) = data.cells.dense_column(column) {
             let RawCells { kinds, payloads } = dense.raw_slices();
             let numbers = kinds.iter().enumerate().filter_map(|(row, &raw)| {
@@ -87,8 +82,8 @@ impl CellStore {
             return accumulator.result(op);
         }
 
-        // Paged runs touch each source page once, keeping eviction order
-        // the same as a windowed read of this column.
+        // Paged runs touch each source page once, keeping eviction order the same as a windowed
+        // read of this column.
         let end = base + row_count;
         let mut start = base;
         while start < end {
@@ -104,13 +99,10 @@ impl CellStore {
     }
 }
 
-/// The number a dense column's cell at (`row`, `column`) holds, with its
-/// kind byte `raw` and `payload`. The kind byte decides first, so text,
-/// booleans and blanks never load their payload. A formula decodes its own
-/// slot and builds its key from the row and column, without the style load
-/// and the divide that a general cell read costs. Like paged storage and
-/// Excel, logical and blank results are not numbers, and a spilled number
-/// counts.
+/// The kind byte `raw` decides first, so text, booleans and blanks never load their payload. A
+/// formula builds its key from the row and column, without the style load and the divide that a
+/// general cell read costs. Like paged storage and Excel, logical and blank results are not
+/// numbers, and a spilled number counts.
 #[inline]
 fn dense_number(
     data: &SheetData,

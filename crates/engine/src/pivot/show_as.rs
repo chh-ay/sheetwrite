@@ -45,38 +45,34 @@ use crate::convert::{f64_from_usize, usize_from_u32};
 use crate::eval::analysis::grouping::{key_part, KeyPart};
 use crate::types::{FormulaError, Value};
 
-/// No group: the parent of the root, a group that is not on the axis.
+/// The parent of the root and a group that is not on the axis have this id.
 const NO_GROUP: u32 = u32::MAX;
 /// Group 0 of each axis is the grand total.
 const ROOT: u32 = 0;
 
-/// The base field of a calculation as the layout places it: the axis it is
-/// on and its level, 1 for the outer field.
+/// The level is 1 for the outer field.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct BaseLevel {
     pub(crate) on_rows: bool,
     pub(crate) level: u32,
 }
 
-/// The base item of % Of, Difference From and % Difference From.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum BaseItem {
     Item(Value),
-    /// The item before, in output order.
+    /// The order is that of the output.
     Previous,
-    /// The item after, in output order.
+    /// The order is that of the output.
     Next,
 }
 
-/// A base field (`None` when it is on neither axis) and its base item.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct BaseRef {
     pub(crate) base: Option<BaseLevel>,
     pub(crate) item: BaseItem,
 }
 
-/// One of Excel's Show Values As calculations. Calculations with a base
-/// field hold `None` when that field is on neither axis.
+/// Calculations with a base field hold `None` when that field is on neither axis.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum ShowAs {
     Normal,
@@ -97,13 +93,11 @@ pub(crate) enum ShowAs {
 }
 
 impl ShowAs {
-    /// The calculation of wire `code`, the `showDataAs` values of ECMA-376
-    /// and then of Excel 2010, in order: 0 normal, 1 Difference From, 2 %
-    /// Of, 3 % Difference From, 4 Running Total In, 5 % of Row Total, 6 %
-    /// of Column Total, 7 % of Grand Total, 8 Index, 9 % of Parent Row
-    /// Total, 10 % of Parent Column Total, 11 % of Parent Total, 12 %
-    /// Running Total In, 13 Rank Smallest to Largest, 14 Rank Largest to
-    /// Smallest.
+    /// The codes are the `showDataAs` values of ECMA-376 and then of Excel 2010, in order: 0
+    /// normal, 1 Difference From, 2 % Of, 3 % Difference From, 4 Running Total In, 5 % of Row
+    /// Total, 6 % of Column Total, 7 % of Grand Total, 8 Index, 9 % of Parent Row Total, 10 % of
+    /// Parent Column Total, 11 % of Parent Total, 12 % Running Total In, 13 Rank Smallest to
+    /// Largest, 14 Rank Largest to Smallest.
     pub(crate) fn from_code(code: u32, base: Option<BaseLevel>, item: BaseItem) -> Option<Self> {
         const CALCULATIONS: u32 = 15;
         if code >= CALCULATIONS {
@@ -130,15 +124,14 @@ impl ShowAs {
     }
 }
 
-/// The child of a group with a key: `(parent, key) → child`.
+/// A child is found by its parent and its key.
 type ChildByKey = FxHashMap<(u32, KeyPart), u32>;
 
-/// The tree of one pivot axis in output order, for Show Values As.
 #[derive(Debug, Default)]
 pub(crate) struct ShowAsAxis {
     parents: Vec<u32>,
     depths: Vec<u32>,
-    /// Each group's index among its parent's children.
+    /// This is each group's index among its parent's children.
     positions: Vec<u32>,
     /// The children of group `g` are `children[child_starts[g]..child_starts[g + 1]]`.
     child_starts: Vec<u32>,
@@ -148,9 +141,8 @@ pub(crate) struct ShowAsAxis {
 }
 
 impl ShowAsAxis {
-    /// The axis of `groups`: every group but the root (group 0), as
-    /// `(group, parent, depth, key)`, siblings in output order. Group ids
-    /// are below `len`.
+    /// `groups` has every group but the root as `(group, parent, depth, key)`, siblings in output
+    /// order. Group ids are below `count`.
     pub(crate) fn new<'a>(
         count: usize,
         groups: impl IntoIterator<Item = (u32, u32, u32, &'a Value)>,
@@ -224,7 +216,6 @@ impl ShowAsAxis {
         }
     }
 
-    /// The keys of `group`'s path below depth `depth`, outer first.
     fn path_below(&self, group: u32, depth: u32, path: &mut Vec<KeyPart>) -> Option<()> {
         path.clear();
         let mut current = group;
@@ -236,7 +227,6 @@ impl ShowAsAxis {
         Some(())
     }
 
-    /// The group below `start` whose keys are `path`, outer first.
     fn descend(&self, start: u32, path: &[KeyPart]) -> Option<u32> {
         path.iter().try_fold(start, |group, part| {
             self.by_key.get(&(group, part.clone())).copied()
@@ -244,7 +234,6 @@ impl ShowAsAxis {
     }
 }
 
-/// The run of sibling items a running total or rank reads.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct RunKey {
     base: (bool, u32),
@@ -253,18 +242,16 @@ struct RunKey {
     path: Vec<KeyPart>,
 }
 
-/// The running totals and the ranked values of one run of siblings.
 #[derive(Debug)]
 struct Run {
-    /// The running total at each sibling, blank before the first value.
+    /// The total is blank before the first value.
     running: Vec<Value>,
-    /// The distinct numbers of the run, ascending.
+    /// The numbers are distinct and ascending.
     ranked: Vec<f64>,
 }
 
 impl Run {
-    /// What `view` shows for the sibling at `position`, whose own aggregate
-    /// is `own`.
+    /// `own` is the aggregate of the sibling at `position`.
     fn view(&self, view: RunView, position: usize, own: &Value) -> Value {
         let running = || self.running.get(position).cloned().unwrap_or(Value::Blank);
         match view {
@@ -288,7 +275,6 @@ impl Run {
     }
 }
 
-/// What % Of, Difference From and % Difference From show.
 #[derive(Clone, Copy, Debug)]
 enum Comparison {
     Percent,
@@ -296,7 +282,6 @@ enum Comparison {
     PercentDifference,
 }
 
-/// What a running total or a rank shows of its run of siblings.
 #[derive(Clone, Copy, Debug)]
 enum RunView {
     Running,
@@ -305,8 +290,7 @@ enum RunView {
     RankDescending,
 }
 
-/// Show Values As for one value field of one layout. `value(row, column)` is
-/// the field's aggregate over a pair of row and column groups, blank when
+/// `value(row, column)` is the field's aggregate over a pair of row and column groups, blank when
 /// the pair has no source rows.
 #[derive(Debug)]
 pub(crate) struct ShowAsGrid<'a, F> {
@@ -317,8 +301,6 @@ pub(crate) struct ShowAsGrid<'a, F> {
     path: Vec<KeyPart>,
 }
 
-/// A cell on the base field's axis: its group there and its group on the
-/// other axis.
 #[derive(Clone, Copy, Debug)]
 struct Along {
     base: BaseLevel,
@@ -327,7 +309,6 @@ struct Along {
 }
 
 impl<'a, F: Fn(u32, u32) -> Value> ShowAsGrid<'a, F> {
-    /// The grid of `rows` and `columns`, reading aggregates from `value`.
     pub(crate) fn new(rows: &'a ShowAsAxis, columns: &'a ShowAsAxis, value: F) -> Self {
         Self {
             rows,
@@ -338,7 +319,6 @@ impl<'a, F: Fn(u32, u32) -> Value> ShowAsGrid<'a, F> {
         }
     }
 
-    /// The cell of the pair of `row` and `column` groups shown as `show`.
     pub(crate) fn cell(&mut self, show: &ShowAs, row: u32, column: u32) -> Value {
         let own = (self.value)(row, column);
         match show {
@@ -386,7 +366,7 @@ impl<'a, F: Fn(u32, u32) -> Value> ShowAsGrid<'a, F> {
         }
     }
 
-    /// ((cell) × (grand total)) / ((row total) × (column total)).
+    /// Excel's Index is ((cell) × (grand total)) / ((row total) × (column total)).
     fn index(&self, own: &Value, row: u32, column: u32) -> Value {
         let numbers = [
             own.clone(),
@@ -412,8 +392,7 @@ impl<'a, F: Fn(u32, u32) -> Value> ShowAsGrid<'a, F> {
         }
     }
 
-    /// Runs `compute` for a cell at or below the base field's level: `#N/A`
-    /// when the base field is on neither axis, blank above its level.
+    /// The result is `#N/A` when the base field is on neither axis, and blank above its level.
     fn with_base(
         &mut self,
         base: Option<BaseLevel>,
@@ -448,7 +427,6 @@ impl<'a, F: Fn(u32, u32) -> Value> ShowAsGrid<'a, F> {
         }
     }
 
-    /// The aggregate of `group` on the base axis with the cell's other group.
     fn value_along(&self, along: Along, group: u32) -> Value {
         if along.base.on_rows {
             (self.value)(group, along.other)
@@ -457,7 +435,6 @@ impl<'a, F: Fn(u32, u32) -> Value> ShowAsGrid<'a, F> {
         }
     }
 
-    /// % Of, Difference From or % Difference From the base item.
     fn compare_to_item(
         &mut self,
         comparison: Comparison,
@@ -478,8 +455,8 @@ impl<'a, F: Fn(u32, u32) -> Value> ShowAsGrid<'a, F> {
                     (Comparison::Difference | Comparison::PercentDifference, _) => Value::Blank,
                 };
             }
-            // A base item without the cell's inner item gives a blank cell,
-            // whatever the calculation (verified in Excel 16.0.20625).
+            // A base item without the cell's inner item gives a blank cell, whatever the
+            // calculation (verified in Excel 16.0.20625).
             axis.path_below(along.group, along.base.level, &mut grid.path)
                 .and_then(|()| axis.descend(base_item, &grid.path))
                 .map_or(Value::Blank, |group| {
@@ -488,7 +465,6 @@ impl<'a, F: Fn(u32, u32) -> Value> ShowAsGrid<'a, F> {
         })
     }
 
-    /// The item the base item names among the siblings of the cell's item.
     fn base_item(&self, item: &BaseItem, along: Along) -> Option<u32> {
         let axis = self.axis(along.base);
         let anchor = axis.ancestor(along.group, along.base.level);
@@ -508,8 +484,6 @@ impl<'a, F: Fn(u32, u32) -> Value> ShowAsGrid<'a, F> {
         }
     }
 
-    /// Running Total In, % Running Total In and the ranks, from the cell's
-    /// run of sibling items.
     fn from_run(&mut self, view: RunView, base: Option<BaseLevel>, row: u32, column: u32) -> Value {
         let own = (self.value)(row, column);
         self.with_base(base, row, column, |grid, along| {
@@ -573,8 +547,7 @@ impl<'a, F: Fn(u32, u32) -> Value> ShowAsGrid<'a, F> {
     }
 }
 
-/// A cell's value compared with its base item's. Difference From takes a
-/// blank on either side as 0; the percentages are blank when the base has
+/// Difference From takes a blank on either side as 0; the percentages are blank when the base has
 /// no value and `#NULL!` when only the base has one.
 fn compared(comparison: Comparison, own: &Value, base: &Value) -> Value {
     let percent_difference = match comparison {
@@ -593,8 +566,7 @@ fn compared(comparison: Comparison, own: &Value, base: &Value) -> Value {
     }
 }
 
-/// Difference From: `own - base`, a blank on either side counting as 0, or
-/// the first error or text.
+/// A blank on either side counts as 0, and the first error or text is the result.
 fn difference(own: &Value, base: &Value) -> Value {
     let as_number = |value: &Value| match value {
         Value::Blank => Ok(0.0),
@@ -607,8 +579,7 @@ fn difference(own: &Value, base: &Value) -> Value {
     }
 }
 
-/// `numerator / denominator`: blank or an error when either is, `#DIV/0!`
-/// for a zero denominator.
+/// The result is blank or an error when either side is, and `#DIV/0!` for a zero denominator.
 fn ratio(numerator: &Value, denominator: &Value) -> Value {
     match (numerator, denominator) {
         (Value::Number(_), Value::Number(divisor)) if *divisor == 0.0 => {
@@ -621,12 +592,9 @@ fn ratio(numerator: &Value, denominator: &Value) -> Value {
     }
 }
 
-/// The order of two sibling items sorted by a value field (Sort Smallest to
-/// Largest or Largest to Smallest, by the Grand Total or a selected column),
-/// given each item's value in that column: numbers in the direction, then
-/// errors, then items without a value, which stay last as blank cells do in
-/// any sort. Equal values compare equal, so a stable sort keeps the label
-/// order between them.
+/// Numbers come first in the direction, then errors, then items without a value, which stay last as
+/// blank cells do in any sort. Equal values compare equal, so a stable sort keeps the label order
+/// between them.
 pub(crate) fn compare_by_value(left: &Value, right: &Value, descending: bool) -> Ordering {
     const fn place(value: &Value) -> u8 {
         match value {

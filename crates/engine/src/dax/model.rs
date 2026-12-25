@@ -1,7 +1,5 @@
-//! The data model as one DAX pass reads it: every workbook table, its
-//! columns and their settled values, and the relationships with a map from
-//! each many-side row to its one-side row, built the first time a pass
-//! follows the relationship.
+//! The data model as one DAX pass reads it. The map of a relationship from each many-side row to
+//! its one-side row is built the first time a pass follows it.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -20,10 +18,9 @@ use crate::store::stored_tables::StoredColumn;
 use crate::store::CellStore;
 use crate::types::{FormulaError, StringStorage, Value, KIND_NUMBER};
 
-/// Index of a table in [`Model::tables`].
 pub(crate) type TableIndex = u32;
 
-/// The row that stands for a table's blank row, after its data rows.
+/// The number of a table's blank row, which comes after its data rows.
 pub(crate) const BLANK_ROW: u32 = u32::MAX;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -32,8 +29,8 @@ pub(crate) struct ColumnId {
     pub(crate) column: u32,
 }
 
-/// One column of a model table: a worksheet column of the table's range,
-/// a column of a stored table, or a calculated column of the data model.
+/// A model column is a worksheet column of the table's range, a column of a stored table, or a
+/// calculated column.
 #[derive(Debug)]
 pub(crate) struct ModelColumn {
     pub(crate) id: Box<str>,
@@ -43,8 +40,7 @@ pub(crate) struct ModelColumn {
 
 #[derive(Clone, Copy, Debug)]
 enum ColumnSource {
-    /// Worksheet column `column` of the table's range, whose data rows start
-    /// at sheet row `first_row` of sheet `sheet`.
+    /// The data rows start at sheet row `first_row` of sheet `sheet`.
     Sheet {
         sheet: SheetHandle,
         first_row: u32,
@@ -54,29 +50,23 @@ enum ColumnSource {
         table: u32,
         column: u32,
     },
-    /// Entry `n` of [`Model::calculated`].
     Calculated(u32),
 }
 
-/// A calculated column: a DAX formula evaluated once per row of its table,
-/// in that row's context and no filter.
 #[derive(Debug)]
 pub(crate) struct CalculatedColumn {
     pub(crate) table: TableIndex,
     pub(crate) formula: Rc<str>,
 }
 
-/// The values of a calculated column in one pass.
 #[derive(Debug)]
 enum CalculatedValues {
     Pending,
-    /// Being computed; a formula that reaches its own column is a cycle.
+    /// A formula that reaches its own column while it is computed is a cycle.
     Computing,
     Done(Rc<[Value]>),
 }
 
-/// One table of the model, over the data rows of a workbook table or of a
-/// stored table.
 #[derive(Debug)]
 pub(crate) struct ModelTable {
     pub(crate) id: Box<str>,
@@ -85,67 +75,58 @@ pub(crate) struct ModelTable {
     pub(crate) columns: Vec<ModelColumn>,
 }
 
-/// One relationship: `many` is the foreign key, `one` the unique key.
+/// `many` is the foreign key, `one` the unique key.
 #[derive(Debug)]
 pub(crate) struct ModelRelationship {
     pub(crate) many: ColumnId,
     pub(crate) one: ColumnId,
-    /// Whether filters follow it without `USERELATIONSHIP`.
     pub(crate) active: bool,
     definition: Relationship,
 }
 
-/// For each many-side row, the matched one-side row or a marker of
-/// [`crate::data_model`]; or why the keys do not resolve.
+/// For each many-side row, the matched one-side row or a marker of [`crate::data_model`]; or why
+/// the keys do not resolve.
 type RelationshipMap = Result<Rc<[u32]>, FormulaError>;
 
-/// The model of one pass.
 #[derive(Debug)]
 pub(crate) struct Model<'s> {
     store: &'s CellStore,
     pub(crate) tables: Vec<ModelTable>,
     pub(crate) relationships: Vec<ModelRelationship>,
     maps: RefCell<Vec<Option<RelationshipMap>>>,
-    /// The relationship sets `USERELATIONSHIP` made; [`Activation`] `n`
-    /// is entry `n - 1`.
+    /// `USERELATIONSHIP` made these sets; [`Activation`] `n` is entry `n - 1`.
     activations: RefCell<Vec<ActiveRelationships>>,
     routes: RefCell<RouteCache>,
     pub(crate) calculated: Vec<CalculatedColumn>,
     calculated_values: RefCell<Vec<CalculatedValues>>,
-    /// The date columns of date tables: a filter on one replaces every
-    /// filter on its table.
+    /// A filter on a date table's date column replaces every filter on its table.
     date_columns: Vec<ColumnId>,
 }
 
-/// The routes a pass has looked up, `None` for an unreachable table.
 #[derive(Debug, Default)]
 struct RouteCache {
     known: FxHashMap<RouteKey, Option<Route>>,
 }
 
-/// Which relationships of the model one activation makes active.
 #[derive(Debug)]
 struct ActiveRelationships {
     active: Box<[bool]>,
 }
 
-/// The relationships from one table to another, followed from the many
-/// side to the one side.
+/// The relationships are followed from the many side to the one side.
 #[derive(Clone, Debug)]
 pub(crate) struct Route {
     steps: Rc<[usize]>,
 }
 
-/// A table a route search reached, and the relationship it came by.
 #[derive(Clone, Copy, Debug)]
 struct Reached {
     table: TableIndex,
     by: Option<usize>,
 }
 
-/// Which relationships filters follow: the model's active ones
-/// ([`Activation::MODEL`]), or a set `USERELATIONSHIP` made, interned by
-/// [`Model::activate`].
+/// Which relationships filters follow: the model's active ones ([`Activation::MODEL`]), or a set
+/// `USERELATIONSHIP` made, interned by [`Model::activate`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Activation(u32);
 
@@ -153,7 +134,6 @@ impl Activation {
     pub(crate) const MODEL: Self = Self(0);
 }
 
-/// A route lookup: from one table to another under one activation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct RouteKey {
     from: TableIndex,
@@ -161,7 +141,6 @@ struct RouteKey {
     activation: Activation,
 }
 
-/// The tables of `store`'s model: its workbook tables, then its stored tables.
 fn model_tables(store: &CellStore) -> Vec<ModelTable> {
     let workbook_tables = store.bindings.tables.iter().map(|(_, table)| {
         let first_row = table.row_start + u32::from(table.header_row);
@@ -211,12 +190,9 @@ fn model_tables(store: &CellStore) -> Vec<ModelTable> {
 }
 
 impl<'s> Model<'s> {
-    /// The model of `store`'s tables and its relationships whose tables and
-    /// columns exist, with each calculated column among `relationships`
-    /// added to its table, and the date columns among them. Measures are
-    /// skipped. A relationship joins worksheet columns only, so calculated
-    /// columns join their tables after the relationships resolve, and date
-    /// columns, which may be calculated, after them.
+    /// Leaves out measures, and relationships whose tables or columns don't exist. A relationship
+    /// joins worksheet columns only, so calculated columns join their tables after the
+    /// relationships resolve, and date columns, which may be calculated, after them.
     pub(crate) fn build(store: &'s CellStore, relationships: &[Relationship]) -> Self {
         let mut model = Self {
             store,
@@ -264,8 +240,7 @@ impl<'s> Model<'s> {
         model
     }
 
-    /// Adds the calculated column `record` defines to its home table,
-    /// unless the table is gone or already has a column of that name.
+    /// Adds nothing when the table is gone or already has a column of that name.
     fn add_calculated(&mut self, record: &Relationship) {
         let Some(table) = self.table_by_id(&record.from.table) else {
             return;
@@ -298,7 +273,6 @@ impl<'s> Model<'s> {
             .map(u32_from_usize)
     }
 
-    /// The table named `name`, ignoring case.
     pub(crate) fn table_by_name(&self, name: &str) -> Option<TableIndex> {
         self.tables
             .iter()
@@ -306,12 +280,10 @@ impl<'s> Model<'s> {
             .map(u32_from_usize)
     }
 
-    /// The table at `index`. Indices come from this model.
     pub(crate) fn table(&self, index: TableIndex) -> &ModelTable {
         &self.tables[usize_from_u32(index)]
     }
 
-    /// The column named `name` of `table`, ignoring case.
     pub(crate) fn column_by_name(&self, table: TableIndex, name: &str) -> Option<ColumnId> {
         self.table(table)
             .columns
@@ -347,14 +319,13 @@ impl<'s> Model<'s> {
         })
     }
 
-    /// Whether `column` is a date table's date column: the one a marked
-    /// date table names, or a relationship's one-side key of date type.
+    /// A date table's date column is the one a marked date table names, or a relationship's
+    /// one-side key of date type.
     pub(crate) fn is_date_column(&self, column: ColumnId) -> bool {
         self.date_columns.contains(&column)
     }
 
-    /// The value of data row `row` of `column`; BLANK for the blank row and
-    /// for rows a removed table no longer has.
+    /// The blank row and rows a removed table no longer has are BLANK.
     #[inline]
     pub(crate) fn value(&self, column: ColumnId, row: u32) -> Value {
         match self.column(column).source {
@@ -381,22 +352,20 @@ impl<'s> Model<'s> {
             .get(usize_from_u32(column))
     }
 
-    /// Row `row` of a stored table's column; BLANK for the blank row.
     fn stored_value(&self, table: u32, column: u32, row: u32) -> Value {
         self.stored_column(table, column)
             .map_or(Value::Blank, |found| found.value(row))
     }
 
-    /// Row `row` of calculated column `index`. Out of line, so the reads of
-    /// worksheet columns, which scans repeat for every row, stay small.
+    /// This is out of line, so the reads of worksheet columns, which scans repeat for every row,
+    /// stay small.
     #[cold]
     #[inline(never)]
     fn calculated_value(&self, index: u32, row: u32) -> Value {
         computed_value(&self.calculated_column_values(index), row)
     }
 
-    /// How a scan reads the rows of `column`. A calculated column's values
-    /// are computed the first time a pass reads them.
+    /// A calculated column's values are computed the first time a pass reads them.
     pub(crate) fn column_cells(&self, column: ColumnId) -> ColumnRead<'s> {
         match self.column(column).source {
             ColumnSource::Sheet {
@@ -414,8 +383,6 @@ impl<'s> Model<'s> {
         }
     }
 
-    /// The cells of worksheet column `sheet_column` of `table_index`'s range,
-    /// whose data rows start at row `first_row` of `sheet`.
     fn sheet_cells(
         &self,
         table_index: TableIndex,
@@ -433,8 +400,7 @@ impl<'s> Model<'s> {
         }
     }
 
-    /// The values of `column`, one per data row of its table, when it is a
-    /// calculated column; `None` for a worksheet column.
+    /// Returns `None` for a worksheet column.
     pub(crate) fn calculated_values(&self, column: ColumnId) -> Option<Rc<[Value]>> {
         match self.column(column).source {
             ColumnSource::Sheet { .. } | ColumnSource::Stored { .. } => None,
@@ -442,10 +408,9 @@ impl<'s> Model<'s> {
         }
     }
 
-    /// The values of calculated column `index`, one per data row of its
-    /// table. A formula that reaches its own column, through other
-    /// calculated columns or measures, gives `#VALUE!` in every row, as a
-    /// circular dependency does in Excel's data model.
+    /// Returns one value per data row of its table. A formula that reaches its own column, through
+    /// other calculated columns or measures, gives `#VALUE!` in every row, as a circular dependency
+    /// does in Excel's data model.
     fn calculated_column_values(&self, index: u32) -> Rc<[Value]> {
         let position = usize_from_u32(index);
         let state = self
@@ -477,9 +442,8 @@ impl<'s> Model<'s> {
         }
     }
 
-    /// Whether `table` has a blank row: some relationship into it, active
-    /// or not, has a many-side key that matches no row. Excel's model adds
-    /// the row for an inactive relationship too.
+    /// Whether some relationship into `table`, active or not, has a many-side key that matches no
+    /// row. Excel's model adds the row for an inactive relationship too.
     pub(crate) fn has_blank_row(&self, table: TableIndex) -> bool {
         (0..self.relationships.len()).any(|relationship| {
             self.relationships[relationship].one.table == table
@@ -490,9 +454,8 @@ impl<'s> Model<'s> {
         })
     }
 
-    /// The one-side row of many-side row `row` through `relationship`:
-    /// `Ok(None)` for a blank or unmatched key, which relates to the one
-    /// side's blank row, and the key's error for an error key.
+    /// Returns `Ok(None)` for a blank or unmatched key, which relates to the one side's blank row,
+    /// and the key's error for an error key.
     pub(crate) fn related_row(
         &self,
         relationship: usize,
@@ -524,8 +487,7 @@ impl<'s> Model<'s> {
         map
     }
 
-    /// The relationship that joins columns `first` and `second`, in either
-    /// order, as `USERELATIONSHIP` names it.
+    /// The columns can be in either order, as `USERELATIONSHIP` names them.
     pub(crate) fn relationship_between(&self, first: ColumnId, second: ColumnId) -> Option<usize> {
         self.relationships.iter().position(|relationship| {
             (relationship.many == first && relationship.one == second)
@@ -533,10 +495,8 @@ impl<'s> Model<'s> {
         })
     }
 
-    /// The activation of `base` with `relationship` active, as
-    /// `USERELATIONSHIP` makes it: the relationships of the active route it
-    /// replaces between its two tables become inactive, so there is still
-    /// one active path between two tables.
+    /// The relationships of the active route that `relationship` replaces between its two tables
+    /// become inactive, so there is still one active path between two tables.
     pub(crate) fn activate(&self, base: Activation, relationship: usize) -> Activation {
         let mut active: Vec<bool> = (0..self.relationships.len())
             .map(|index| self.is_active(base, index))
@@ -568,8 +528,6 @@ impl<'s> Model<'s> {
         Activation(u32_from_usize(position + 1))
     }
 
-    /// The relationships active under `activation`, which
-    /// [`Model::activate`] made (0 is the model's own).
     fn is_active(&self, activation: Activation, relationship: usize) -> bool {
         if activation == Activation::MODEL {
             return self.relationships[relationship].active;
@@ -581,10 +539,9 @@ impl<'s> Model<'s> {
             .unwrap_or(false)
     }
 
-    /// The relationships from `from` to `to`, followed from the many side
-    /// to the one side under `activation`; an empty route when the tables
-    /// are the same, `None` when `to` is not reachable. Breadth-first, so
-    /// the shortest route wins, as in [`crate::store::model_routes`].
+    /// Follows relationships from the many side to the one side. The route is empty when the tables
+    /// are the same, and `None` when `to` is not reachable. The search is breadth-first, so the
+    /// shortest route wins, as in the store's `model_routes`.
     pub(crate) fn route(
         &self,
         from: TableIndex,
@@ -641,7 +598,6 @@ impl<'s> Model<'s> {
         None
     }
 
-    /// The route to entry `end` of a search, from its first entry.
     fn route_back(&self, reached: &[Reached], end: usize) -> Route {
         let mut steps = Vec::new();
         let mut step = end;
@@ -659,8 +615,7 @@ impl<'s> Model<'s> {
         }
     }
 
-    /// The row of the route's last table that `row` of its first table
-    /// reaches: `Ok(None)` for the blank row of an unmatched key.
+    /// Returns `Ok(None)` for the blank row of an unmatched key.
     pub(crate) fn follow(&self, route: &Route, row: u32) -> Result<Option<u32>, FormulaError> {
         let mut current = row;
         for &relationship in route.steps.iter() {
@@ -673,9 +628,7 @@ impl<'s> Model<'s> {
     }
 }
 
-/// How a scan reads one model column's rows: the cells of a worksheet
-/// column, a stored table's column (`None` once the store no longer has
-/// it), or a calculated column's values, one per data row.
+/// A stored table's column is `None` once the store no longer has it.
 pub(crate) enum ColumnRead<'s> {
     Sheet(ColumnCells<'s>),
     Stored(Option<&'s StoredColumn>),
@@ -683,7 +636,7 @@ pub(crate) enum ColumnRead<'s> {
 }
 
 impl ColumnRead<'_> {
-    /// The value of data row `row`; BLANK for the blank row.
+    /// The blank row is BLANK.
     pub(crate) fn value(&self, row: u32) -> Value {
         match self {
             Self::Sheet(cells) => cells.value(row),
@@ -693,7 +646,6 @@ impl ColumnRead<'_> {
     }
 }
 
-/// Row `row` of a calculated column's `values`; BLANK past them.
 fn computed_value(values: &[Value], row: u32) -> Value {
     values
         .get(usize_from_u32(row))
@@ -701,16 +653,14 @@ fn computed_value(values: &[Value], row: u32) -> Value {
         .unwrap_or(Value::Blank)
 }
 
-/// The cells of one worksheet column of a model table, with the sheet and
-/// offsets that a scan of its rows would otherwise look up for every row.
+/// Holds the sheet and offsets that a scan of the rows would otherwise look up for every row.
 pub(crate) struct ColumnCells<'s> {
     sheet: &'s SheetData,
     strings: &'s StringStorage,
     slots: &'s FormulaStore,
-    /// The sheet row of data row 0.
     first_row: usize,
     column: usize,
-    /// The table's data rows; others read as BLANK.
+    /// Rows past these read as BLANK.
     rows: u32,
 }
 
@@ -719,11 +669,10 @@ pub(crate) fn repeated(value: Value, rows: u32) -> Rc<[Value]> {
 }
 
 impl ColumnCells<'_> {
-    /// The number data row `row` holds as a literal, read from its payload
-    /// without building a value; `None` for every other cell, which
-    /// [`ColumnCells::value`] reads. Always inlined: a fold calls it for
-    /// every row, and the evaluator's second instance (for calculated
-    /// columns) would otherwise leave it a call.
+    /// Reads a literal number from its payload without building a value; `None` for every other
+    /// cell, which [`ColumnCells::value`] reads. This is always inlined: a fold calls it for every
+    /// row, and the evaluator's second instance (for calculated columns) would otherwise leave it a
+    /// call.
     #[inline(always)]
     pub(crate) fn literal_number(&self, row: u32) -> Option<f64> {
         if row >= self.rows {
@@ -741,7 +690,6 @@ impl ColumnCells<'_> {
         }
     }
 
-    /// The settled value of data row `row`; BLANK for the blank row.
     pub(crate) fn value(&self, row: u32) -> Value {
         if row >= self.rows {
             return Value::Blank;

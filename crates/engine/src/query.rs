@@ -1,5 +1,5 @@
-//! Whole-column queries: sort, filter, find, distinct values, data edges and
-//! aggregates, as cache-local scans of the column-major cell storage.
+//! Whole-column queries: sort, filter, find, distinct values, data edges and aggregates, as
+//! cache-local scans of the column-major cell storage.
 
 use std::borrow::Cow;
 use std::cell::{Cell, OnceCell};
@@ -46,7 +46,6 @@ thread_local! {
     static QUERY_STATS: Cell<[u64; 2]> = const { Cell::new([0, 0]) };
 }
 
-/// `filterRows` matches text in any letter case, anywhere in the cell.
 const FILTER_CASE_INSENSITIVE: bool = true;
 const FILTER_WHOLE_CELL: bool = false;
 
@@ -109,8 +108,7 @@ impl CellStore {
 }
 
 impl CellStore {
-    /// [`Self::filter_rows`] of a dense column, from its slices; `None` for
-    /// a column that is not dense.
+    /// Returns `None` for a column that is not dense.
     fn filter_dense_rows(
         &self,
         data: &SheetData,
@@ -139,10 +137,8 @@ impl CellStore {
     }
 }
 
-/// Single-key sort is a crate helper: JS sorts through `sortRowsMulti`,
-/// which calls it for one key and no candidate rows.
 impl CellStore {
-    /// Stable row order sorted by a column. Returns a data-row permutation.
+    /// The sort is stable and returns a data-row permutation.
     pub(crate) fn sort_rows(&self, sheet: SheetHandle, column: usize, ascending: bool) -> Vec<u32> {
         let Some(data) = self.sheets.get(sheet.index()) else {
             return Vec::new();
@@ -161,10 +157,9 @@ impl CellStore {
             return order;
         }
 
-        // Decorate-sort-undecorate: build each row's sort key once (one pool
-        // read per row), rank the keys, then radix-sort the packed ranks. A
-        // comparator that built both operands would rebuild keys about
-        // 2·n·log2(n) times, each a scattered heap read for text cells.
+        // Each row's sort key is built once, with one pool read per row; then the packed ranks are
+        // radix-sorted. A comparator would rebuild keys about 2·n·log2(n) times, each a scattered
+        // heap read for text cells.
         let mut keys = SortKeyBuilder::with_capacity(data.cells.row_count());
         let mut start = base;
         let end = base + data.cells.row_count();
@@ -191,9 +186,8 @@ impl CellStore {
         packed.into_iter().map(key_index).collect()
     }
 
-    /// The ranked sort keys of `rows` in `columns`, key-major: key `k` of the
-    /// row at position `p` is `k * rows.len() + p`. Key `k` orders text by
-    /// `lists[k]` when that list is given.
+    /// The keys are key-major: key `k` of the row at position `p` is `k * rows.len() + p`. Key `k`
+    /// orders text by `lists[k]` when that list is given.
     fn ranked_row_keys(
         &self,
         data: &SheetData,
@@ -202,9 +196,8 @@ impl CellStore {
         lists: &mut [Option<CustomList>],
     ) -> SortKeys {
         let row_count = rows.len();
-        // Decorate-sort-undecorate per key, for the reason `sort_rows` gives.
-        // Keys are stored key-major, so the first key, which orders nearly
-        // every row, stays contiguous.
+        // The keys are built once, for the reason `sort_rows` gives, and stored key-major, so the
+        // first key, which orders nearly every row, stays contiguous.
         let mut keys = SortKeyBuilder::with_capacity(row_count * columns.len());
         for (key, &column) in columns.iter().enumerate() {
             let base = column as usize * data.cells.row_count();
@@ -226,8 +219,7 @@ impl CellStore {
     }
 }
 
-/// Each sort key's custom list: key `k` takes the next `lengths[k]` of
-/// `entries`, and a length of 0 gives it none.
+/// Key `k` takes the next `lengths[k]` of `entries`; a length of 0 gives it no list.
 fn custom_lists(lengths: &[u32], entries: &[String]) -> Vec<Option<CustomList>> {
     let mut start = 0;
     lengths
@@ -241,12 +233,9 @@ fn custom_lists(lengths: &[u32], entries: &[String]) -> Vec<Option<CustomList>> 
         .collect()
 }
 
-/// Positions `0..rows.len()` sorted by `key_count` keys, then by row.
-///
-/// Starts in row order and sorts by the first key; then each run of
-/// positions that tie on every key so far is sorted by the next key, with
-/// the position's place in its run as the tie-break. That is the order of a
-/// stable sort by all keys, and most rows never compare a second key.
+/// This sorts by the first key, then each run of positions that tie on every key so far by the next
+/// one, with the position's place in its run as the tie-break. That is the order of a stable sort
+/// by all keys, and most rows never compare a second key.
 fn sort_positions_by_keys(
     ranked: &SortKeys,
     rows: &[u32],
@@ -268,8 +257,8 @@ fn sort_positions_by_keys(
 
     let mut runs = vec![(0, row_count)];
     let mut next_runs = Vec::new();
-    // A key with no number packs into 64 bits while the slot fits the bits
-    // below it, and a 64-bit sort compares in one instruction instead of two.
+    // A key with no number packs into 64 bits while the slot fits the bits below it, and a 64-bit
+    // sort compares in one instruction instead of two.
     let fits_narrow = row_count <= 1 << NARROW_SLOT_BITS;
     for key in 0..key_count {
         let key_ascending = ascending.get(key).copied().unwrap_or(1) != 0;
@@ -290,17 +279,15 @@ fn sort_positions_by_keys(
     positions
 }
 
-/// Bits below a 64-bit packed sort key's order for its slot in the run: the
-/// class and the 32-bit value of [`SortKeys::packed_narrow`] take the other 35.
+/// The class and the 32-bit value of [`SortKeys::packed_narrow`] take the other 35 bits.
 const NARROW_SLOT_BITS: u32 = 29;
 
-/// A packed sort key: an order whose unsigned order is the key's, above the
-/// slot of its position in the run, which breaks ties.
+/// The unsigned order of the key is the sort order. The slot of its position in the run, below it,
+/// breaks ties.
 trait PackedSortKey: Copy + Eq {
     fn sort(keys: &mut [Self]);
     fn with_slot(self, slot: usize) -> Self;
     fn slot(self) -> usize;
-    /// The key without its slot.
     fn order(self) -> Self;
 }
 
@@ -340,12 +327,10 @@ impl PackedSortKey for u128 {
     }
 }
 
-/// The positions `start..end` of a run, as `(start, end)`.
 type PositionRun = (usize, usize);
 
-/// Sorts each run of `positions` by one key, `pack` giving a position's
-/// key without its slot, and adds to `ties`, when given, the runs of
-/// positions that still tie after it.
+/// `pack` gives a position's key without its slot. The runs of positions that still tie are added
+/// to `ties`, when given.
 fn sort_runs_by_key<K: PackedSortKey>(
     positions: &mut [u32],
     runs: &[PositionRun],
@@ -374,8 +359,7 @@ fn sort_runs_by_key<K: PackedSortKey>(
     }
 }
 
-/// Appends to `next_runs` each run of two or more equal keys of `packed`,
-/// sorted keys of the positions from `start`: they differ only in the slot.
+/// Equal keys of `packed`, which are those of the positions from `start`, differ only in the slot.
 fn push_tie_runs<K: PackedSortKey>(
     packed: &[K],
     start: usize,
@@ -392,8 +376,7 @@ fn push_tie_runs<K: PackedSortKey>(
     }
 }
 
-/// `cached`, or the run from `index` to `end` in its place when it does not
-/// cover `index`.
+/// The run from `index` to `end` replaces `cached` when that does not cover `index`.
 fn run_covering<'cache, 'data>(
     cached: &'cache mut Option<CellRun<'data>>,
     data: &'data SheetData,
@@ -512,8 +495,8 @@ impl CellStore {
             return Vec::new();
         };
 
-        // Each filter reads its own column, down the rows that every earlier
-        // filter kept: one column at a time, in the store's column-major order.
+        // Each filter reads its own column, down the rows that every earlier filter kept, in the
+        // store's column-major order.
         let mut kept: Option<Vec<u32>> = None;
         for (rule, &column) in rules.iter_mut().zip(columns) {
             let rows = filter_column(self, data, column as usize, rule, kept.take());
@@ -527,8 +510,7 @@ impl CellStore {
     }
 }
 
-/// Whether the cell at `index`, of resolved `kind`, meets a COUNTIF criterion.
-/// Error cells meet it as their error value, as in COUNTIF.
+/// Error cells meet a criterion as their error value, as in COUNTIF.
 fn criterion_matches_cell(
     sheet: &SheetData,
     store: &CellStore,
@@ -601,8 +583,8 @@ fn sort_finite_number_column_comparison(
     base: usize,
     ascending: bool,
 ) -> Option<Vec<u32>> {
-    // Each row's key holds its value's order above the row, so the sort reads
-    // no cells and equal values keep their row order in both directions.
+    // Each row's key holds its value's order above the row, so the sort reads no cells and equal
+    // values keep their row order in both directions.
     let mut packed: Vec<u128> = Vec::with_capacity(sheet.cells.row_count());
     let end = base + sheet.cells.row_count();
     let mut start = base;
@@ -628,8 +610,7 @@ fn sort_finite_number_column_radix(
     let mut pairs = Vec::with_capacity(sheet.cells.row_count());
     let direction = |key: u64| if ascending { key } else { !key };
 
-    // A dense column gathers keys from its slices; only literal numbers sort
-    // here, so a formula or any other source ends the numeric path early.
+    // Only literal numbers sort here, so a formula or any other source ends the numeric path early.
     if let Some(dense) = sheet.cells.dense_column(column) {
         for (row, (kind, payload)) in dense.sources().enumerate() {
             if kind != KIND_NUMBER {
@@ -641,8 +622,8 @@ fn sort_finite_number_column_radix(
             ));
         }
     } else {
-        // Only paged storage has no dense column, and a paged blank source
-        // resolves through the run's overlays before it counts as blank.
+        // Only paged storage has no dense column, and a paged blank source resolves through the
+        // run's overlays before it counts as blank.
         let paged = sheet.cells.is_paged();
         let base = column * sheet.cells.row_count();
         let end = base + sheet.cells.row_count();
@@ -666,7 +647,7 @@ fn finite_number_sort_key(value: f64) -> Option<u64> {
     value.is_finite().then(|| number_order_bits(value))
 }
 
-/// Bits whose unsigned order is the order of `value`s, with -0 equal to 0.
+/// The unsigned order of these bits is the order of the numbers, with -0 equal to 0.
 fn number_order_bits(value: f64) -> u64 {
     const SIGN: u64 = 1 << 63;
     let normalized = if value == 0.0 { 0.0 } else { value };
@@ -686,8 +667,8 @@ fn radix_sort_numeric_pairs(pairs: &mut [NumericSortPair]) {
         return;
     }
 
-    // One read pass builds all eight histograms, so skippable passes are known
-    // up front and keys are scanned once instead of once per pass.
+    // One read pass builds all eight histograms, so skippable passes are known up front and keys
+    // are scanned once instead of once per pass.
     let mut counts = [[0usize; BUCKETS]; PASSES];
     for &(key, _) in pairs.iter() {
         for (pass, histogram) in counts.iter_mut().enumerate() {
@@ -699,8 +680,7 @@ fn radix_sort_numeric_pairs(pairs: &mut [NumericSortPair]) {
     let mut source_is_pairs = true;
 
     for (pass, histogram) in counts.iter().enumerate() {
-        // Every key shares this byte (sheet data is rarely full-range f64:
-        // money/ids/dates leave most high bytes constant) — nothing to move.
+        // Every key shares this byte, so there is nothing to move.
         if histogram.contains(&pair_count) {
             continue;
         }
@@ -712,7 +692,7 @@ fn radix_sort_numeric_pairs(pairs: &mut [NumericSortPair]) {
             running += count;
         }
 
-        // Ping-pong between the two buffers instead of copying back per pass.
+        // The two buffers swap roles instead of copying back per pass.
         let (source, target) = if source_is_pairs {
             (&*pairs, &mut *scratch)
         } else {

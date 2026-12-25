@@ -1,34 +1,28 @@
-//! The text of each number of a sheet, written once for a Find session.
-//!
-//! A search compares a number by its text, which costs more to write than to
-//! compare. While the find bar is open the host builds these texts a chunk
-//! at a time between frames ([`FindSession::build_texts`]); a search
-//! reads a built number's text from here and writes any other one as
-//! before. Any change to what cells hold (a new value revision) drops them,
-//! and the host builds them again.
+//! The text of each number of a sheet, written once for a Find session. A number's text costs more
+//! to write than to compare, so while the find bar is open the host builds these texts a chunk at a
+//! time between frames ([`FindSession::build_texts`]). A search writes the text of any number that
+//! isn't built. A new value revision drops the texts, and the host builds them again.
 
 use super::formats::{formats_of, FindFormats, FormattedText};
 use super::*;
 use crate::cells::{values_revision, CellStorage};
 use crate::convert::u32_from_usize;
 
-/// A sheet whose number texts would pass this many bytes keeps none: a
-/// search writes each number's text as it compares it.
+/// A sheet whose number texts would pass this many bytes keeps none: a search writes each number's
+/// text as it compares it.
 const MAX_TEXT_BYTES: usize = 64 * 1024 * 1024;
-/// The cells a formatted number counts as in a build's budget: formatting
-/// one takes about this many times as long as writing a number's own text.
+/// Formatting a number takes about this many times as long as writing its own text, so it counts as
+/// so many cells in a build's budget.
 const FORMATTED_CELL_COST: usize = 16;
-/// Bytes each row keeps besides its text: its length and its [`char_mask`].
+/// Each row keeps its length and its [`char_mask`] besides its text.
 const ROW_BYTES: usize = 3;
-/// [`char_mask`]'s bits for `-` and `.`; the digits take bits 0 to 9.
+/// The digits take bits 0 to 9 of a [`char_mask`].
 const MINUS_BIT: u16 = 1 << 10;
 const POINT_BIT: u16 = 1 << 11;
 
-/// The characters a number's text holds, one bit each: a digit's own
-/// bit, [`MINUS_BIT`] and [`POINT_BIT`]. A text holds a needle only when
-/// it holds each of the needle's characters, so a search tests the masks
+/// Each character of a number's text has one bit: a digit's own, [`MINUS_BIT`] and [`POINT_BIT`]. A
+/// text holds a needle only when it holds each of its characters, so a search tests the masks
 /// before it compares texts, and a one-character needle tests them alone.
-/// Other bytes set no bit: a finite number's text has none.
 pub(super) fn char_mask(text: &[u8]) -> u16 {
     text.iter().fold(0, |mask, &byte| {
         mask | match byte {
@@ -40,43 +34,35 @@ pub(super) fn char_mask(text: &[u8]) -> u16 {
     })
 }
 
-/// Rows a row's text offset is counted from: each block of this many rows
-/// keeps the offset of its first row's text.
+/// Each block of this many rows keeps the offset of its first row's text.
 const BLOCK_ROWS: usize = 64;
-/// A row's length when its text is not kept: a cell that is no literal
-/// number, or one in a run with edits or calculated values, which a search
-/// reads from the cell itself. A number's text is never empty.
+/// The text of a cell that is no literal number, or of one in a run with edits or calculated
+/// values, is not kept: a search reads the cell itself. A number's text is never empty.
 const NOT_KEPT: usize = 0;
 
-/// The number texts of one sheet, built column by column.
 pub(super) struct NumberTexts {
     sheet: SheetHandle,
-    /// The value revision the texts were read at.
+    /// The texts were read at this value revision.
     revision: u64,
-    /// The generation of the number formats they were written in, 0
-    /// without any ([`FindFormats::generation`]).
+    /// This is [`FindFormats::generation`] of the number formats the texts were written in, 0
+    /// without any.
     formats: u64,
-    /// Each column's texts, `None` before it is built or for a column
-    /// without a number.
+    /// A column has `None` before it is built and when it has no number.
     columns: Vec<Option<ColumnTexts>>,
-    /// The columns in the order they are built: those whose own number
-    /// format shows a formatted text first, as a search writes those texts
-    /// slowest. Set by the first build.
+    /// Columns whose own number format shows a formatted text are built first, as a search writes
+    /// those texts slowest. The first build sets this.
     order: Vec<usize>,
-    /// How many columns at the start of `order` have their own formats.
+    /// This many columns at the start of `order` have their own formats.
     formatted_columns: usize,
-    /// The place in `order` of the column being built, and its next row.
+    /// This is the place in `order` of the column being built, and its next row.
     next: (usize, usize),
-    /// The column being built.
     building: ColumnTexts,
-    /// Text bytes kept so far.
     bytes: usize,
-    /// Whether the texts passed [`MAX_TEXT_BYTES`] and none are kept.
+    /// The texts passed [`MAX_TEXT_BYTES`] and none are kept.
     skipped: bool,
 }
 
-/// A reader of one column's texts at rising rows: it keeps the next row
-/// and its text's offset, so rows read in order count no others.
+/// This keeps the next row and its text's offset, so rows read in rising order count no others.
 pub(super) struct TextWalk<'c> {
     column: &'c ColumnTexts,
     row: usize,
@@ -84,8 +70,7 @@ pub(super) struct TextWalk<'c> {
 }
 
 impl<'c> TextWalk<'c> {
-    /// The kept text of `row`, at or after the last row read; `None` when
-    /// it keeps none.
+    /// `row` is at or after the last row read. Returns `None` when it keeps no text.
     #[inline]
     pub(super) fn text(&mut self, row: usize) -> Option<&'c [u8]> {
         let column = self.column;
@@ -106,19 +91,17 @@ impl<'c> TextWalk<'c> {
     }
 }
 
-/// One column's number texts.
 pub(super) struct ColumnTexts {
-    /// Each row's text length, [`NOT_KEPT`] for a row that keeps none.
+    /// The length is [`NOT_KEPT`] for a row that keeps no text.
     lengths: Vec<u8>,
-    /// Each row's [`char_mask`], 0 for a row that keeps none.
+    /// The [`char_mask`] is 0 for a row that keeps no text.
     masks: Vec<u16>,
-    /// The offset in `text` of each block's first row.
+    /// This is the offset in `text` of each block's first row.
     block_starts: Vec<u32>,
     text: Vec<u8>,
-    /// Whether any row keeps a text.
     any_number: bool,
-    /// Whether a finite number keeps no text, so its length and mask rule
-    /// nothing out: a search has to read the cell.
+    /// A finite number keeps no text, so its length and mask rule nothing out: a search has to read
+    /// the cell.
     lacks_a_number: bool,
 }
 
@@ -134,13 +117,12 @@ impl ColumnTexts {
         }
     }
 
-    /// Whether each finite number of the column keeps its text, so a search
-    /// can compare the texts alone.
+    /// A search can then compare the texts alone.
     pub(super) const fn holds_every_number(&self) -> bool {
         !self.lacks_a_number
     }
 
-    /// The text bytes of `rows`; a row that keeps none has length 0.
+    /// A row that keeps no text has length 0.
     fn kept_bytes(&self, rows: Range<usize>) -> usize {
         self.lengths[rows]
             .iter()
@@ -148,8 +130,7 @@ impl ColumnTexts {
             .sum()
     }
 
-    /// The texts of `rows`, row by row; a row that keeps none gives an
-    /// empty text.
+    /// A row that keeps no text gives an empty one.
     pub(super) fn texts(&self, rows: Range<usize>) -> impl Iterator<Item = &[u8]> {
         let mut offset = self.walk(rows.start).offset;
         self.lengths[rows].iter().map(move |&length| {
@@ -159,12 +140,10 @@ impl ColumnTexts {
         })
     }
 
-    /// The [`char_mask`] of each row of `rows`.
     pub(super) fn masks(&self, rows: Range<usize>) -> &[u16] {
         &self.masks[rows]
     }
 
-    /// A reader of this column's texts from `row` on.
     pub(super) fn walk(&self, row: usize) -> TextWalk<'_> {
         let block_start = row - row.rem_euclid(BLOCK_ROWS);
         let offset = usize_from_u32(self.block_starts[row.div_euclid(BLOCK_ROWS)])
@@ -176,12 +155,12 @@ impl ColumnTexts {
         }
     }
 
-    /// The bytes [`NumberTexts::push_text`] counted for the rows so far.
+    /// [`NumberTexts::push_text`] counted these bytes for the rows so far.
     const fn counted_bytes(&self) -> usize {
         self.lengths.len() * ROW_BYTES + self.text.len()
     }
 
-    /// Adds the next row's text, `None` when it keeps none.
+    /// `None` stands for a row that keeps no text.
     #[expect(
         clippy::as_conversions,
         clippy::cast_possible_truncation,
@@ -224,8 +203,7 @@ impl FindSession {
         self.formats = Vec::new();
     }
 
-    /// Text bytes the built number texts hold, so a test can tell built texts
-    /// from skipped ones.
+    /// A test tells built texts from skipped ones by this.
     #[cfg(test)]
     pub(super) fn built_text_bytes(&self) -> usize {
         self.texts.as_ref().map_or(0, |texts| {
@@ -239,7 +217,7 @@ impl FindSession {
     }
 }
 
-/// The session's number texts, when they are of `sheet`.
+/// Returns `None` when the texts are of another sheet.
 pub(super) fn texts_of(
     texts: &mut Option<NumberTexts>,
     sheet: SheetHandle,
@@ -248,8 +226,8 @@ pub(super) fn texts_of(
 }
 
 impl NumberTexts {
-    /// No texts yet of `sheet` of `store`, at the value revision now, in
-    /// the number formats of generation `formats`.
+    /// The texts are those at the value revision now, in the number formats of generation
+    /// `formats`.
     fn new(store: &CellStore, sheet: SheetHandle, formats: u64) -> Self {
         let (columns, rows) = store
             .sheets
@@ -272,8 +250,8 @@ impl NumberTexts {
         }
     }
 
-    /// [`Self::build`], after starting over when what the cells hold or
-    /// their number formats changed since the texts were begun.
+    /// This starts over when what the cells hold or their number formats changed since the texts
+    /// were begun.
     fn build_current(
         &mut self,
         store: &CellStore,
@@ -291,7 +269,6 @@ impl NumberTexts {
         }
     }
 
-    /// Sets the order columns are built in, once: [`Self::order`].
     fn order_columns(&mut self, formats: Option<&FindFormats>) {
         if !self.order.is_empty() {
             return;
@@ -304,10 +281,8 @@ impl NumberTexts {
         self.order.extend(columns.filter(|&column| !shows(column)));
     }
 
-    /// Builds every column whose own format shows a formatted text, up to
-    /// the last one `needed` holds: a search that would format each of their
-    /// numbers writes their texts once instead, and the searches after it
-    /// read them.
+    /// This stops at the last such column that `needed` holds. A search that would format each of
+    /// their numbers writes their texts once instead, and the searches after it read them.
     pub(super) fn build_formatted(
         &mut self,
         store: &CellStore,
@@ -333,8 +308,8 @@ impl NumberTexts {
         }
     }
 
-    /// Builds up to `budget` more cells, a number in a number format of
-    /// `formats` as the text it shows; whether every column is built.
+    /// A number in a number format of `formats` gets the text it shows. Returns whether every
+    /// column is built.
     fn build(&mut self, store: &CellStore, budget: usize, formats: Option<&FindFormats>) -> bool {
         if self.skipped {
             return true;
@@ -348,8 +323,8 @@ impl NumberTexts {
         while self.next.0 < self.order.len() && left > 0 {
             let (place, start) = self.next;
             let column = self.order[place];
-            // A formatted column's cells count as many: formatting a number
-            // takes far longer than writing its own text.
+            // Formatting a number takes far longer than writing its own text, so its cell counts as
+            // many.
             let cost = if place < self.formatted_columns {
                 FORMATTED_CELL_COST
             } else {
@@ -376,9 +351,7 @@ impl NumberTexts {
         self.next.0 >= self.order.len()
     }
 
-    /// Keeps the built texts of `column` when it holds a number. A column
-    /// without one keeps nothing, so its bytes leave room for the columns
-    /// after it.
+    /// A column without a number keeps nothing, so its bytes leave room for the columns after it.
     fn finish_column(&mut self, column: usize) {
         let built = std::mem::replace(&mut self.building, ColumnTexts::new());
         if built.any_number {
@@ -388,7 +361,6 @@ impl NumberTexts {
         }
     }
 
-    /// Writes the texts of `rows` of `column` into the column being built.
     fn build_rows(
         &mut self,
         (data, formats): (&SheetData, Option<&FindFormats>),
@@ -416,11 +388,9 @@ impl NumberTexts {
         }
     }
 
-    /// Adds the texts of the cells at `indices`, one run, from `literal`:
-    /// the run's kind bytes and payloads from the given index on, when its
-    /// cells are plain sources. Cells past its slices are empty. With
-    /// `formatted`, a number whose cell has a number format keeps the text
-    /// it shows.
+    /// The cells at `indices` are one run. `literal` has the run's kind bytes and payloads from the
+    /// given index on, when its cells are plain sources; cells past its slices are empty. With
+    /// `formatted`, a number whose cell has a number format keeps the text it shows.
     fn push_run(
         &mut self,
         literal: Option<(RawCells<'_>, usize)>,
@@ -436,8 +406,8 @@ impl NumberTexts {
         }
     }
 
-    /// Adds the next row's text: `number`'s, when the row is a literal
-    /// number. A search compares only a finite number by its bytes.
+    /// `number` is there when the row is a literal number. A search compares only a finite number
+    /// by its bytes.
     fn push_number(&mut self, number: Option<f64>) {
         match number.filter(|value| value.is_finite()) {
             Some(value) => self.push_text(NumberText::of(value).as_str().as_bytes()),
@@ -445,8 +415,7 @@ impl NumberTexts {
         }
     }
 
-    /// Adds the next row's text, a number's. One longer than a row's length
-    /// byte is not kept: a search writes it again.
+    /// A text longer than a row's length byte is not kept: a search writes it again.
     fn push_text(&mut self, text: &[u8]) {
         if u8::try_from(text.len()).is_ok() {
             self.push_row(Some(text));
@@ -455,7 +424,6 @@ impl NumberTexts {
         }
     }
 
-    /// Adds the next row, a finite number whose text is not kept.
     fn push_number_without_text(&mut self) {
         self.building.lacks_a_number = true;
         self.push_row(None);
@@ -467,8 +435,8 @@ impl NumberTexts {
     }
 }
 
-/// The number at `index` of `literal`, a run's kind bytes and payloads from
-/// the given index on, when the cell there is a literal number.
+/// `literal` has a run's kind bytes and payloads from the given index on. Returns `None` for any
+/// other cell.
 fn literal_number(literal: Option<(RawCells<'_>, usize)>, index: usize) -> Option<f64> {
     literal.and_then(|(sources, first)| {
         let raw = *sources.kinds.get(index - first)?;
@@ -476,9 +444,8 @@ fn literal_number(literal: Option<(RawCells<'_>, usize)>, index: usize) -> Optio
     })
 }
 
-/// [`NumberTexts::push_run`] for a column whose numbers may show a number
-/// format: such a number keeps the text it shows. The text family's code:
-/// formats are set only while that family is resident.
+/// A number in a number format keeps the text it shows. This is the text family's code: formats are
+/// set only while that family is resident.
 #[inline(never)]
 fn find_formatted_run_family(
     texts: &mut NumberTexts,
@@ -500,8 +467,6 @@ fn find_formatted_run_family(
     }
 }
 
-/// Where a column's numbers in a number format are written as they show:
-/// the formats, the cells whose styles they read, and the column.
 struct ShownIn<'a> {
     formats: &'a FindFormats,
     cells: &'a CellStorage,
@@ -509,8 +474,8 @@ struct ShownIn<'a> {
 }
 
 impl NumberTexts {
-    /// Whether these are texts of `sheet`, in the formats of generation
-    /// `formats`, of what the cells hold now.
+    /// The texts are current for `sheet`, the formats of generation `formats` and what the cells
+    /// hold now.
     pub(super) fn are_current(&self, sheet: SheetHandle, formats: u64) -> bool {
         self.sheet == sheet
             && self.revision == values_revision()
@@ -518,7 +483,7 @@ impl NumberTexts {
             && !self.skipped
     }
 
-    /// The built texts of `column`, when it is built and holds a number.
+    /// Returns `None` for a column that is not built or holds no number.
     pub(super) fn column(&self, column: usize) -> Option<&ColumnTexts> {
         self.columns.get(column)?.as_ref()
     }
