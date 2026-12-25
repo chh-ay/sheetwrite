@@ -128,6 +128,50 @@ fn free_id(columns: &[TableColumn], last_number: &mut usize) -> ColumnId {
     }
 }
 
+/// The names of a saved table's columns after its header cells: each text with the
+/// position of its column. `None` when the names can't be those of a table.
+#[must_use]
+pub fn names_from_headers(names: &[String], typed: &[(usize, &str)]) -> Option<Vec<HeaderText>> {
+    let named = (0..).zip(names).map(|(position, name)| {
+        Some(TableColumn {
+            id: ColumnId::numbered(position),
+            name: HeaderText::new(name)?,
+            total: None,
+        })
+    });
+    let mut columns = named.collect::<Option<Vec<_>>>()?;
+    name_columns(&mut columns, typed);
+
+    Some(columns.into_iter().map(|column| column.name).collect())
+}
+
+fn name_columns(columns: &mut [TableColumn], typed: &[(usize, &str)]) {
+    let is_typed = |position| typed.iter().any(|(other, _)| *other == position);
+    let others = columns.iter().enumerate();
+    let mut taken =
+        TakenNames::of(others.filter_map(|(at, column)| (!is_typed(at)).then_some(column)));
+
+    for (order, (position, whole)) in typed.iter().enumerate() {
+        let is_replaced = typed
+            .iter()
+            .skip(order + 1)
+            .any(|(later, _)| later == position);
+        let Some(column) = columns.get_mut(*position).filter(|_| !is_replaced) else {
+            continue;
+        };
+
+        let text = cut(whole, HEADER_UNITS_MAX);
+        let name = if text.is_empty() {
+            taken.plain()
+        } else {
+            taken
+                .free(text)
+                .unwrap_or_else(|| taken.different_from(text))
+        };
+        column.name = taken.take(name);
+    }
+}
+
 impl Table {
     /// The table after these texts were put into its header cells, by position
     /// from the left. A text that another column has gets a number, and an empty
@@ -135,30 +179,7 @@ impl Table {
     /// texts for one cell, the later one counts.
     pub(crate) fn with_headers(&self, typed: &[(usize, &str)]) -> Self {
         let mut columns = self.columns.as_slice().to_vec();
-        let is_typed = |position| typed.iter().any(|(other, _)| *other == position);
-        let others = columns.iter().enumerate();
-        let mut taken =
-            TakenNames::of(others.filter_map(|(at, column)| (!is_typed(at)).then_some(column)));
-
-        for (order, (position, whole)) in typed.iter().enumerate() {
-            let is_replaced = typed
-                .iter()
-                .skip(order + 1)
-                .any(|(later, _)| later == position);
-            let Some(column) = columns.get_mut(*position).filter(|_| !is_replaced) else {
-                continue;
-            };
-
-            let text = cut(whole, HEADER_UNITS_MAX);
-            let name = if text.is_empty() {
-                taken.plain()
-            } else {
-                taken
-                    .free(text)
-                    .unwrap_or_else(|| taken.different_from(text))
-            };
-            column.name = taken.take(name);
-        }
+        name_columns(&mut columns, typed);
 
         Self {
             columns: TableColumns::new(columns).unwrap_or_else(|| self.columns.clone()),

@@ -223,6 +223,29 @@ pub fn rename_structured_reference(source: &str, table: &str, column: &str, to: 
     })
 }
 
+/// Each column of `before` gets the name at the same place in `after`. A formula in the
+/// table can also name its columns without the table.
+#[must_use]
+pub fn rename_table_columns(
+    source: &str,
+    table: &str,
+    before: &[String],
+    after: &[String],
+    is_in_table: bool,
+) -> String {
+    rename_columns(source, &|owner, name| {
+        let is_own = if owner.is_empty() {
+            is_in_table
+        } else {
+            same_name(owner, table)
+        };
+        let mut columns = before.iter().zip(after).filter(|_| is_own);
+        let (_, now) = columns.find(|(old, _)| same_name(old, name))?;
+
+        Some(now.as_str())
+    })
+}
+
 /// The new name of a column, asked with the name of its table, which is empty for
 /// brackets without one. `None` when it stays.
 type NewName<'f, 'n> = dyn Fn(&str, &str) -> Option<&'n str> + 'f;

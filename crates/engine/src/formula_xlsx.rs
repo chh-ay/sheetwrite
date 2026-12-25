@@ -1444,6 +1444,9 @@ mod tests {
                 let from = changed_formula_from_xlsx(xlsx, &tables);
                 assert_eq!(from.as_deref().unwrap_or(xlsx), shown, "{xlsx}");
             }
+            // As Sheetwrite 0.8.1 wrote it.
+            let in_sales = FormulaTables::new(&[], "Sales");
+            assert_eq!(changed_formula_from_xlsx("=[@h]*2", &in_sales), None);
             for (xlsx, shown) in [
                 ("=SUM(Sales[])", "=SUM(Sales)"),
                 ("=Sales[]", "=@Sales"),

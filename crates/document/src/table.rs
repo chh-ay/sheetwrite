@@ -5,6 +5,7 @@ mod series;
 pub use filter::TableFilter;
 pub use filter::TableFilterColumn;
 pub use filter::TableFilterColumns;
+pub use headers::names_from_headers;
 pub use headers::HeaderText;
 
 use sheetwrite_base::number_conversion::usize_from_u32;

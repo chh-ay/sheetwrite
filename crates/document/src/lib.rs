@@ -563,6 +563,7 @@ pub use style::Underline;
 pub use style::VerticalAlignment;
 pub use style_runs::StyleRun;
 pub use style_runs::StyleRuns;
+pub use table::names_from_headers;
 pub use table::ColumnTotal;
 pub use table::HeaderText;
 pub use table::Table;

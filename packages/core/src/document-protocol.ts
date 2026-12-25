@@ -82,6 +82,7 @@ import {
 } from "./snapshot-limits.js";
 import { DYNAMIC_DATE_FILTERS, validFilterCondition } from "./store/autofilter.js";
 import { MAX_VALIDATION_RULES, normalizeMerge, rangeInSheet } from "./store/ranges.js";
+import { nameColumnsByHeaders, tablesWithData } from "./table-repair.js";
 import { preparedRestore } from "./transaction-preparation.js";
 import type { MergeRange, Range } from "./types/coordinates.js";
 import type {
@@ -120,7 +121,6 @@ import {
   MAX_TABLE_NAME_LENGTH,
   MAX_TOTALS_LABEL_LENGTH,
   tableFitsSnapshot,
-  tableHasDataRow,
   validWorkbookTableXmlElement,
 } from "./workbook-table.js";
 
@@ -3269,6 +3269,7 @@ function has_duplicate_cell_address(sheet: SheetSnapshot): boolean {
 function validate_json_safe_snapshot(
   input: unknown,
   is_plain_data: boolean,
+  has_cells: boolean,
 ): DocumentValidationResult {
   const errors: DocumentValidationError[] = [];
   const candidate = recordAt(input, "$", errors);
@@ -3532,16 +3533,9 @@ function validate_json_safe_snapshot(
       );
     }
 
-    // Sheetwrite 0.8.1 let people delete all rows of data.
-    const tables = sheet.tables?.filter(tableHasDataRow);
-    for (const [index, table] of (sheet.tables ?? []).entries()) {
-      if (!tableHasDataRow(table)) {
-        invalid(
-          repairs,
-          `${path}.tables[${index}]`,
-          `Table ${table.name} had no row for data, so its cells are an ordinary range now`,
-        );
-      } else if (!tableFitsSnapshot(table, sheet, accepted_tables)) {
+    const tables = tablesWithData(sheet.tables, path, repairs);
+    for (const [index, table] of (tables ?? []).entries()) {
+      if (!tableFitsSnapshot(table, sheet, accepted_tables)) {
         invalid(
           errors,
           `${path}.tables[${index}]`,
@@ -3736,6 +3730,9 @@ function validate_json_safe_snapshot(
     ok: true,
     value: {
       ...validated,
+      workbook: has_cells
+        ? nameColumnsByHeaders(validated.workbook, normalized_sheets, repairs)
+        : validated.workbook,
       schemaVersion: WORKBOOK_SCHEMA_VERSION,
       sheets: normalized_sheets.sort((a, b) => a.order - b.order),
     },
@@ -3803,13 +3800,15 @@ export function validatePlainWorkbookSnapshot(
 /**
  * `validatePlainWorkbookSnapshot`, with the JSON size it measured on the
  * way, which a `CheckedSnapshot` records: zero when it stopped before that.
+ * Without `has_cells`, the engine holds the cells and `input` has none.
  */
 export function measurePlainWorkbookSnapshot(
   input: unknown,
   options: SnapshotValidationOptions,
+  has_cells: boolean,
 ): { result: DocumentValidationResult; serializedBytes: number } {
   const size = { bytes: 0 };
-  const result = validate_snapshot(input, options, true, size);
+  const result = validate_snapshot(input, options, true, size, has_cells);
   return { result, serializedBytes: size.bytes };
 }
 
@@ -3819,6 +3818,7 @@ function validate_snapshot(
   options: SnapshotValidationOptions,
   is_plain_data: boolean,
   size?: { bytes: number },
+  has_cells = true,
 ): DocumentValidationResult {
   try {
     const resolved = resolveSnapshotOptions(options);
@@ -3829,7 +3829,7 @@ function validate_snapshot(
     if (typeof bytes !== "number") return { ok: false, errors: [bytes] };
     if (size) size.bytes = bytes;
 
-    return validate_json_safe_snapshot(input, is_plain_data);
+    return validate_json_safe_snapshot(input, is_plain_data, has_cells);
   } catch (error) {
     const resource_failure = error instanceof RangeError;
     return {

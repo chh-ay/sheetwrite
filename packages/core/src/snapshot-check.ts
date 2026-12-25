@@ -50,6 +50,7 @@ export function checkBuiltWorkbookSnapshot(
   const { result, serializedBytes: serialized_bytes } = measurePlainWorkbookSnapshot(
     input,
     options,
+    cells === undefined,
   );
   if (!result.ok) return result;
 
