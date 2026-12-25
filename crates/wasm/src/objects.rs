@@ -12,7 +12,7 @@ impl CellStore {
     /// again when the family `objects` is there.
     #[wasm_bindgen(js_name = changeObjects)]
     pub fn change_objects(&mut self, changes: &str) -> String {
-        self.0.change_objects(changes)
+        self.0.store_for_old_calls().change_objects(changes)
     }
 
     /// Adds the notes of a sheet that is opened, with ids that count up from
@@ -32,14 +32,18 @@ impl CellStore {
         texts: &str,
         shown: &[u32],
     ) -> bool {
-        self.0.open_notes(sheet, start, cells, texts, shown)
+        self.0
+            .store_for_old_calls()
+            .open_notes(sheet, start, cells, texts, shown)
     }
 
     /// `openNotes` for merges. `areas` holds the first row and column and the last
     /// row and column of each.
     #[wasm_bindgen(js_name = openMerges)]
     pub fn open_merges(&mut self, sheet: u32, start: u32, areas: &[u32]) -> bool {
-        self.0.open_merges(sheet, start, areas)
+        self.0
+            .store_for_old_calls()
+            .open_merges(sheet, start, areas)
     }
 
     /// The objects of one type on a sheet as a JSON list; `undefined` for a type
@@ -63,14 +67,16 @@ impl CellStore {
     /// across their edge, so an edit that would move one there is refused.
     #[wasm_bindgen(js_name = setFrozenLines)]
     pub fn set_frozen_lines(&mut self, sheet: u32, rows: u32, columns: u32) {
-        self.0.set_frozen_lines(sheet, rows, columns);
+        self.0
+            .store_for_old_calls()
+            .set_frozen_lines(sheet, rows, columns);
     }
 
     /// What the last edit that moved cells did, as `changeObjects` answers, with
     /// `afterMovingBack`; `undefined` when it touched no object.
     #[wasm_bindgen(js_name = takeMovedObjects)]
     pub fn take_moved_objects(&mut self) -> Option<String> {
-        self.0.take_moved_objects()
+        self.0.store_for_old_calls().take_moved_objects()
     }
 }
 

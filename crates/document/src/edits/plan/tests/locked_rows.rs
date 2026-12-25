@@ -2,13 +2,11 @@
 
 use std::collections::BTreeSet;
 
-use super::model::{area, clear, skipping, write, Model};
+use super::model::{clear, skipping, write, Model};
 use super::{places_of, problems, with_permission, written};
 use crate::edits::apply::EditOptions;
-use crate::edits::edit::Edit;
 use crate::edits::result::{EditResult, EditStatus};
 use crate::problem::{ProblemCode, ProblemSeverity};
-use crate::style_runs::StyleRuns;
 
 const ROWS: &str = r#"{"id":"rows","areas":["A1:A5"],"label":"Orders","permission":"office","lockedWhen":"=$F1=1"}"#;
 
@@ -209,20 +207,30 @@ fn a_lock_sees_the_cells_as_the_edits_before_left_them() {
 }
 
 #[test]
-fn a_locked_cell_keeps_its_style_and_the_others_get_theirs() {
-    let mut model = with_locked_rows(&[1, 3]).protect(ROWS);
-    let styles = StyleRuns::new(area((0, 0), (4, 0)), [Some(7); 5]).unwrap();
-    let edit = Edit::StyleCells {
-        sheet_name: "Data".to_owned(),
-        styles,
-    };
+fn a_locked_cell_keeps_its_content_and_its_style() {
+    let text = r#"[{"action":"enterText","target":"Data!A1:A5","text":"5%"}]"#;
+    let bold =
+        r#"[{"action":"setCellStyle","target":"Data!A1:A5","style":{"font":{"bold":true}}}]"#;
+    let clear = r#"[{"action":"clearCells","target":"Data!A1:A5","parts":["styles"]}]"#;
+    for (edit, number) in [(text, 9), (bold, 7), (clear, 0)] {
+        let mut model = with_locked_rows(&[1, 3]).protect(ROWS);
 
-    let result = model.apply_list(vec![edit], &skipping());
-    assert_eq!(result.status, EditStatus::Changed);
-    assert_eq!(named_places(&result), ["Data!A2", "Data!A4"]);
-    assert_eq!(written(&result), ["Data!A1", "Data!A3", "Data!A5"]);
-    let styled = model.styles.keys().map(|&(_, row, _)| row);
-    assert_eq!(styled.collect::<Vec<_>>(), [0, 2, 4]);
+        let result = model.apply_json(edit, &skipping());
+        assert_eq!(named_places(&result), ["Data!A2", "Data!A4"], "{edit}");
+        assert_eq!(
+            written(&result),
+            ["Data!A1", "Data!A3", "Data!A5"],
+            "{edit}"
+        );
+        let styled = model
+            .styles
+            .iter()
+            .map(|((_, row, _), style)| (*row, *style));
+        assert_eq!(
+            styled.collect::<Vec<_>>(),
+            [(0, number), (2, number), (4, number)]
+        );
+    }
 }
 
 #[test]

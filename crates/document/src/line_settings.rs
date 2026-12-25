@@ -128,7 +128,7 @@ line_settings! {
         has_collapsed_group: bool = "hasCollapsedGroup",
         /// What cells without a format of their own look like. `None` leaves them the
         /// workbook's plain style, and an empty format stays empty when that changes.
-        format: Option<Style> = "format",
+        format: Option<Box<Style>> = "format",
         /// How typed numbers and dates read here, such as `de-DE`; US English without one.
         number_locale: Option<String> = "numberLocale",
     }

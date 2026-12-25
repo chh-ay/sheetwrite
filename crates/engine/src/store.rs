@@ -184,11 +184,6 @@ impl std::fmt::Debug for CellStore {
 }
 
 impl CellStore {
-    /// Frees the store here, so that a crate that owns one needn't compile the
-    /// code for it again.
-    #[inline(never)]
-    pub fn free(self) {}
-
     /// RAND's values follow from `seed`: two stores with one seed show the same.
     #[must_use]
     pub fn for_host(_clock: ChosenClock, seed: u64) -> Self {
@@ -922,6 +917,7 @@ impl CellStore {
 
     #[inline(never)]
     pub fn commit_sources(&mut self) -> i32 {
+        self.edit.commit_count = self.edit.commit_count.wrapping_add(1);
         let ended_load = self.edit.end_load();
         self.move_filled_sheets_to_dense();
 

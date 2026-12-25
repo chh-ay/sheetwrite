@@ -10,6 +10,8 @@ use crate::formula::{Formula, FormulaReferences};
 use crate::ids::{ObjectId, SheetId};
 use crate::protected_range::ProtectedRange;
 use crate::sheet_area::SheetArea;
+use crate::style::Style;
+use crate::style_runs::StyleRuns;
 use crate::validation_rule::ValidationRule;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,6 +53,15 @@ pub enum LockState {
 pub struct TriedCell<'v> {
     pub at: CellPos,
     pub value: CellInput<'v>,
+}
+
+/// Cells in which a typed text makes the same.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TypedCells {
+    pub area: Area,
+    pub input: CellInput<'static>,
+    /// The number of the format that shows it as typed. `None` keeps the cells' own.
+    pub style: Option<u32>,
 }
 
 /// The result of a formula in a validation rule.
@@ -163,6 +174,14 @@ pub trait EditedWorkbook: ProtectedWorkbook {
 
     /// As [`Self::holds`], for blank cells.
     fn is_blank(&self, area: &SheetArea) -> bool;
+
+    /// What the text makes in the cells, which depends on the number format that each
+    /// shows. `None` where nobody can type.
+    fn typed_cells(&self, cells: &SheetArea, text: &str) -> Option<Vec<TypedCells>>;
+
+    /// The styles of the cells after a change of what they show, or without a style of
+    /// their own. `None` where cells can't get styles.
+    fn styles_after(&self, cells: &SheetArea, change: Option<&Style>) -> Option<StyleRuns>;
 
     /// The formula in cell `at` that says what `text` says in `written_at`.
     ///

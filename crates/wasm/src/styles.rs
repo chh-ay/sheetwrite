@@ -11,7 +11,10 @@ impl CellStore {
     /// Sets what cells look like when nothing gives them a format.
     #[wasm_bindgen(js_name = setPlainStyle)]
     pub fn set_plain_style(&mut self, format: &str) -> Result<(), JsError> {
-        self.0.set_plain_style(format).map_err(|error| told(&error))
+        self.0
+            .store_for_old_calls()
+            .set_plain_style(format)
+            .map_err(|error| told(&error))
     }
 
     /// Changes the formats and number locales of columns: a JSON list of
@@ -19,21 +22,24 @@ impl CellStore {
     /// for a sheet without an id.
     #[wasm_bindgen(js_name = changeColumns)]
     pub fn change_columns(&mut self, sheet: u32, patches: &str) -> Result<bool, JsError> {
-        let changed = self.0.change_columns(sheet, patches);
+        let changed = self.0.store_for_old_calls().change_columns(sheet, patches);
         changed.map_err(|error| told(&error))
     }
 
     /// The number of a cell's whole format.
     #[wasm_bindgen(js_name = styleNumber)]
     pub fn style_number(&mut self, format: &str) -> Result<u32, JsError> {
-        self.0.style_number(format).map_err(|error| told(&error))
+        self.0
+            .store_for_old_calls()
+            .style_number(format)
+            .map_err(|error| told(&error))
     }
 
     /// The numbers of what cells look like after a change, from those of what they
     /// show now.
     #[wasm_bindgen(js_name = changedStyles)]
     pub fn changed_styles(&mut self, shown: &[u32], change: &str) -> Result<Vec<u32>, JsError> {
-        let changed = self.0.changed_styles(shown, change);
+        let changed = self.0.store_for_old_calls().changed_styles(shown, change);
         changed.map_err(|error| told(&error))
     }
 

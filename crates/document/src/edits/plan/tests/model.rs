@@ -15,7 +15,7 @@ use crate::edits::edit::{edits_from_json, Edit};
 use crate::edits::result::EditResult;
 use crate::edits::workbook::{
     area_of_block, CalculatedCells, EditableWorkbook, EditedSheet, EditedWorkbook, LockState,
-    ProtectedWorkbook, RuleAnswer, RuleValue, TriedCell, UndoList,
+    ProtectedWorkbook, RuleAnswer, RuleValue, TriedCell, TypedCells, UndoList,
 };
 use crate::formula::a1_text::A1Text;
 use crate::formula::{EndFromCell, Formula, FormulaReferences};
@@ -23,6 +23,8 @@ use crate::ids::{ObjectId, SheetId};
 use crate::protected_range::ProtectedRange;
 use crate::record::from_json;
 use crate::sheet_area::SheetArea;
+use crate::style::Style;
+use crate::style_runs::StyleRuns;
 use crate::validation_rule::ValidationRule;
 
 /// A lock that names a range and still depends on the row it is in.
@@ -503,6 +505,27 @@ impl EditedWorkbook for Model {
             .map(|&(_, row, column)| Area::new(position(row, column), position(row, column)))
     }
 
+    /// Numbers, percents and formulas. Only a percent brings a format.
+    fn typed_cells(&self, cells: &SheetArea, text: &str) -> Option<Vec<TypedCells>> {
+        let (input, style) = if text.starts_with('=') {
+            (CellInput::Formula(Cow::Owned(text.to_owned())), None)
+        } else if let Some(percent) = text.strip_suffix('%') {
+            (
+                CellInput::Number(percent.parse::<f64>().ok()? / 100.0),
+                Some(9),
+            )
+        } else {
+            (CellInput::Number(text.parse().ok()?), None)
+        };
+
+        let area = cells.area;
+        Some(vec![TypedCells { area, input, style }])
+    }
+
+    fn styles_after(&self, cells: &SheetArea, change: Option<&Style>) -> Option<StyleRuns> {
+        Some(StyleRuns::uniform(cells.area, change.map_or(0, |_| 7)))
+    }
+
     fn holds(&self, area: &SheetArea, block: &CellBlock) -> bool {
         block_cells(area, block)
             .into_iter()
@@ -633,6 +656,14 @@ impl EditedWorkbook for ModelInSteps<'_> {
 
     fn cells_not_loaded(&self, area: &SheetArea) -> Option<Area> {
         self.model.cells_not_loaded(area)
+    }
+
+    fn typed_cells(&self, cells: &SheetArea, text: &str) -> Option<Vec<TypedCells>> {
+        self.model.typed_cells(cells, text)
+    }
+
+    fn styles_after(&self, cells: &SheetArea, change: Option<&Style>) -> Option<StyleRuns> {
+        self.model.styles_after(cells, change)
     }
 
     fn holds(&self, area: &SheetArea, block: &CellBlock) -> bool {

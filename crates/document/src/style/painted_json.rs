@@ -221,7 +221,8 @@ fn number(value: f64) -> String {
 
 impl NumberFormat {
     /// `None` for General, which shows a number without a format.
-    fn shown_code(&self) -> Option<&str> {
+    #[must_use]
+    pub fn shown_code(&self) -> Option<&str> {
         let code = match self {
             Self::BuiltIn(format) => format.code()?,
             Self::Code(code) => code.as_str(),

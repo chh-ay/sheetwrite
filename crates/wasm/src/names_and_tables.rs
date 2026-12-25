@@ -33,7 +33,7 @@ impl CellStore {
             .map(|([name, formula], place)| name_input(name, formula, *place))
             .collect();
 
-        let refused = self.0.set_names(&names).into_iter();
+        let refused = self.0.store_for_old_calls().set_names(&names).into_iter();
         refused
             .flat_map(|name| [u32_from_usize(name.index), refusal_code(name.reason)])
             .collect()
@@ -51,7 +51,7 @@ impl CellStore {
     /// whether it refers to a range or holds a formula.
     #[wasm_bindgen(js_name = removeNamedRange)]
     pub fn remove_named_range(&mut self, name: &str, scope: i32) -> bool {
-        self.0.remove_named_range(name, scope)
+        self.0.store_for_old_calls().remove_named_range(name, scope)
     }
 
     /// Replaces every relationship, measure, calculated column and date
@@ -65,7 +65,9 @@ impl CellStore {
     /// them on. Returns `false`, changing nothing, for a malformed payload.
     #[wasm_bindgen(js_name = setRelationships)]
     pub fn set_relationships(&mut self, strings: Vec<String>, inactive: Vec<u32>) -> bool {
-        self.0.set_relationships(strings, inactive)
+        self.0
+            .store_for_old_calls()
+            .set_relationships(strings, inactive)
     }
 
     /// `[code, firstRow, secondRow, unmatched]` for the relationship with
@@ -111,7 +113,9 @@ impl CellStore {
         rows: u32,
         column_ids: Vec<String>,
     ) -> bool {
-        self.0.set_stored_table(id, name, rows, column_ids)
+        self.0
+            .store_for_old_calls()
+            .set_stored_table(id, name, rows, column_ids)
     }
 
     /// Sets column `column` of stored table `table` to text: `ids` holds
@@ -136,6 +140,7 @@ impl CellStore {
         ends: Vec<u32>,
     ) -> bool {
         self.0
+            .store_for_old_calls()
             .set_stored_text_column(table, column, ids, text, ends)
     }
 
@@ -158,6 +163,7 @@ impl CellStore {
         numbers: Vec<f64>,
     ) -> bool {
         self.0
+            .store_for_old_calls()
             .set_stored_number_column(table, column, kind, ids, numbers)
     }
 
@@ -181,6 +187,7 @@ impl CellStore {
         magnitude: f64,
     ) -> bool {
         self.0
+            .store_for_old_calls()
             .set_stored_arithmetic_column(table, column, kind, ids, base, magnitude)
     }
 
@@ -213,7 +220,7 @@ impl CellStore {
         column_ids: Vec<String>,
         column_names: Vec<String>,
     ) -> bool {
-        self.0.set_table(
+        self.0.store_for_old_calls().set_table(
             id,
             name,
             sheet,
@@ -232,7 +239,7 @@ impl CellStore {
     /// Returns whether the table existed.
     #[wasm_bindgen(js_name = removeTable)]
     pub fn remove_table(&mut self, id: &str) -> bool {
-        self.0.remove_table(id)
+        self.0.store_for_old_calls().remove_table(id)
     }
 }
 

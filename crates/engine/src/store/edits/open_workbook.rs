@@ -8,7 +8,8 @@ use sheetwrite_document::{
     BlockSize, CalculatedCells, CellBlock, Change, ChangeRefusal, DocumentObject, EditableWorkbook,
     EditedSheet, EditedWorkbook, Formula, FormulaReference, FormulaReferences, LockState,
     ObjectScope, ObjectType, OnDemandObject, Permissions, ProtectedRange, ProtectedWorkbook,
-    RuleAnswer, RuleValue, SheetArea, SheetId, TriedCell, UndoList, ValidationRule,
+    RuleAnswer, RuleValue, SheetArea, SheetId, Style, StyleRuns, TriedCell, TypedCells, UndoList,
+    ValidationRule,
 };
 
 use crate::calc::parse;
@@ -19,25 +20,29 @@ use crate::sheet_handle::SheetHandle;
 use crate::store::edits::changes_in_steps::ChangesInSteps;
 use crate::store::edits::made_changes::MadeChanges;
 use crate::store::edits::room::rect_of;
+use crate::store::edits::typing::ReadTyping;
 use crate::store::pivots::STATUS_STRIDE;
 use crate::store::CellStore;
 
 /// The workbook while a list of edits is planned and made. Dropped before
 /// [`EditableWorkbook::finish`], it leaves everything as it was.
-#[derive(Debug)]
-pub struct OpenWorkbook<'s> {
+pub(crate) struct OpenWorkbook<'s> {
     /// Reading can calculate, and a new value stands in its cell for as long as a
     /// rule looks at it.
     steps: RefCell<ChangesInSteps<'s>>,
     permissions: &'s Permissions,
-    local_revision: u32,
+    read_typing: &'s ReadTyping<'s>,
     made: &'s mut Option<MadeEdit>,
 }
 
 /// What [`EditableWorkbook::finish`] leaves for the list of what the user can undo,
 /// which isn't part of the store.
 #[derive(Debug)]
-pub struct MadeEdit {
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "`Workbook::undo` will read it, the next step")
+)]
+pub(crate) struct MadeEdit {
     pub changes: MadeChanges,
     pub undo_list: UndoList,
 }
@@ -45,16 +50,16 @@ pub struct MadeEdit {
 impl<'s> OpenWorkbook<'s> {
     /// `made` is written when the edit is finished, and stays as it is when nothing
     /// was changed.
-    pub fn new(
+    pub(crate) fn new(
         store: &'s mut CellStore,
         permissions: &'s Permissions,
-        local_revision: u32,
+        read_typing: &'s ReadTyping<'s>,
         made: &'s mut Option<MadeEdit>,
     ) -> Self {
         Self {
             steps: RefCell::new(store.changes_in_steps()),
             permissions,
-            local_revision,
+            read_typing,
             made,
         }
     }
@@ -128,7 +133,7 @@ impl ProtectedWorkbook for OpenWorkbook<'_> {
 
 impl EditedWorkbook for OpenWorkbook<'_> {
     fn local_revision(&self) -> u32 {
-        self.local_revision
+        self.read(|store| store.edit.commit_count)
     }
 
     fn sheet(&self, typed_name: &str) -> Option<EditedSheet> {
@@ -233,6 +238,14 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         self.read(|store| store.is_area_blank(area))
     }
 
+    fn typed_cells(&self, cells: &SheetArea, text: &str) -> Option<Vec<TypedCells>> {
+        Some(self.read_results(|store| store.typed_cells(cells, text, self.read_typing)))
+    }
+
+    fn styles_after(&self, cells: &SheetArea, change: Option<&Style>) -> Option<StyleRuns> {
+        self.read_results(|store| store.styles_after(cells, change))
+    }
+
     fn formula_at<'t>(
         &self,
         _sheet_id: &SheetId,
@@ -269,9 +282,10 @@ impl EditableWorkbook for OpenWorkbook<'_> {
     }
 
     fn finish(self, undo_list: UndoList) -> Result<u32, ChangeRefusal> {
+        let revision_before = self.local_revision();
         let changes = self.steps.into_inner().finish()?;
         *self.made = Some(MadeEdit { changes, undo_list });
-        Ok(self.local_revision + 1)
+        Ok(revision_before.wrapping_add(1))
     }
 
     fn take_back(self) {

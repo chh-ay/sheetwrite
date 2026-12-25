@@ -5,9 +5,8 @@ use crate::address::A1Reference;
 use crate::edits::cell_input::{name_of, CellInputs};
 use crate::edits::result::Problems;
 use crate::problem::{Problem, ProblemCode};
-use crate::record::{choice, entries_from_json, Choice, Fields, Input, RecordError};
-use crate::style::place_in_style;
-use crate::style_runs::StyleRuns;
+use crate::record::{checked_list, choice, entries_from_json, Choice, Fields, Input, RecordError};
+use crate::style::{place_in_style, Style};
 
 choice! {
     EditAction {
@@ -32,6 +31,23 @@ choice! {
     }
 }
 
+choice! {
+    ClearedPart {
+        Content = "content",
+        Styles = "styles",
+    }
+}
+
+checked_list! {
+    ClearedParts of ClearedPart, up to 2
+}
+
+impl ClearedParts {
+    pub(super) fn has(&self, part: ClearedPart) -> bool {
+        self.0.contains(&part)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub enum Edit {
     /// A target of one cell is the first cell of a block.
@@ -39,13 +55,18 @@ pub enum Edit {
         target: A1Reference,
         values: CellInputs,
     },
-    /// Leaves styles, notes and everything else in place.
-    ClearCells { target: A1Reference },
-    /// Gives each cell its own style and keeps the content. Only a program that has
-    /// the workbook's styles makes this one: a text can't name them.
-    StyleCells {
-        sheet_name: String,
-        styles: StyleRuns,
+    /// Reads the text as if someone typed it in each of the cells. A formula is
+    /// written for the first one.
+    EnterText { target: A1Reference, text: String },
+    /// Changes only what the style names. The rest stays as each cell shows it.
+    SetCellStyle {
+        target: A1Reference,
+        style: Box<Style>,
+    },
+    ClearCells {
+        target: A1Reference,
+        /// Only the content without it, as Excel's Delete key does.
+        parts: Option<ClearedParts>,
     },
     /// Planning refuses it by its name.
     NotSupported(EditAction),
@@ -84,14 +105,27 @@ impl Edit {
                 }
             }
             EditAction::ClearCells => {
-                let fields = Fields::open(input, &["action", "target"]);
+                let fields = Fields::open(input, &["action", "target", "parts"]);
                 Self::ClearCells {
                     target: fields.field("target"),
+                    parts: fields.field("parts"),
                 }
             }
-            EditAction::EnterText
-            | EditAction::SetCellStyle
-            | EditAction::InsertCells
+            EditAction::EnterText => {
+                let fields = Fields::open(input, &["action", "target", "text"]);
+                Self::EnterText {
+                    target: fields.field("target"),
+                    text: fields.field("text"),
+                }
+            }
+            EditAction::SetCellStyle => {
+                let fields = Fields::open(input, &["action", "target", "style"]);
+                Self::SetCellStyle {
+                    target: fields.field("target"),
+                    style: fields.field("style"),
+                }
+            }
+            EditAction::InsertCells
             | EditAction::DeleteCells
             | EditAction::MoveCells
             | EditAction::SortRows

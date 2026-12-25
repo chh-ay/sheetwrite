@@ -10,15 +10,16 @@ use crate::change::{Change, NoRoom};
 use crate::edits::apply::{EditOptions, OnRefusedCell};
 use crate::edits::cell_input::{CellInput, CellInputs};
 use crate::edits::closed_cells::refused_cells;
-use crate::edits::edit::Edit;
+use crate::edits::edit::{ClearedPart, Edit, EditAction};
 use crate::edits::open_cells::open_cells;
 use crate::edits::problems::{fixed_problem, no_room_problem, RefusedCells};
 use crate::edits::target::{cells_of, sheet_of, Refusal, Target};
 use crate::edits::validation::{failing_cells, ActiveRule, NewContent};
 use crate::edits::value_problems::value_problems;
-use crate::edits::workbook::{area_of_block, EditedSheet, EditedWorkbook};
+use crate::edits::workbook::{area_of_block, EditedSheet, EditedWorkbook, TypedCells};
 use crate::ids::SheetId;
 use crate::problem::{Problem, ProblemCode};
+use crate::style::Style;
 use crate::style_runs::StyleRuns;
 use crate::validation_rule::{AlertStyle, ValidationRule};
 
@@ -94,12 +95,19 @@ impl Planner<'_> {
     fn add(&mut self, edit: Edit) -> Result<(), Refusal> {
         match edit {
             Edit::WriteCells { target, values } => self.add_write(&target, values),
-            Edit::ClearCells { target } => self.add_clear(&target),
-            Edit::StyleCells { sheet_name, styles } => self.add_styles(&sheet_name, &styles),
-            Edit::NotSupported(action) => Err(Box::new(Problem::new(
-                ProblemCode::EditNotSupported,
-                format!("The edit {} isn't possible here yet.", action.word()),
-            ))),
+            Edit::EnterText { target, text } => self.add_typed(&target, &text),
+            Edit::SetCellStyle { target, style } => self.add_style(&target, Some(&style)),
+            Edit::ClearCells { target, parts } => {
+                let clears = |part| parts.as_ref().is_some_and(|all| all.has(part));
+                if clears(ClearedPart::Styles) {
+                    self.add_style(&target, None)?;
+                }
+                if parts.is_none() || clears(ClearedPart::Content) {
+                    self.add_clear(&target)?;
+                }
+                Ok(())
+            }
+            Edit::NotSupported(action) => Err(not_possible(action)),
         }
     }
 
@@ -131,10 +139,7 @@ impl Planner<'_> {
             }
         }
 
-        if is_all_there {
-            let message = format!("{address} already holds this.");
-            self.report(Problem::new(ProblemCode::NoChange, message).at(address.clone()));
-        }
+        self.report_unchanged(address, is_all_there);
         Ok(())
     }
 
@@ -162,36 +167,147 @@ impl Planner<'_> {
             is_all_there &= self.clear(&target)?;
         }
 
+        self.report_unchanged(address, is_all_there);
+        Ok(())
+    }
+
+    fn report_unchanged(&mut self, address: &A1Reference, is_all_there: bool) {
         if is_all_there {
             let message = format!("{address} already holds this.");
             self.report(Problem::new(ProblemCode::NoChange, message).at(address.clone()));
         }
+    }
+
+    fn add_typed(&mut self, address: &A1Reference, text: &str) -> Result<(), Refusal> {
+        let sheet = sheet_of(self.workbook, address)?;
+        let written_at = address.areas().first().map(|area| area.first());
+        let mut is_all_there = true;
+
+        for &area in address.areas() {
+            let target = Target {
+                sheet: &sheet,
+                area: without_unused_lines(area, sheet.size),
+            };
+            is_all_there &= self.type_into(&target, text, written_at)?;
+        }
+
+        self.report_unchanged(address, is_all_there);
         Ok(())
     }
 
-    /// The styles of closed cells stay. Nobody asks a validation rule about a style.
-    fn add_styles(&mut self, sheet_name: &str, styles: &StyleRuns) -> Result<(), Refusal> {
-        let address = A1Reference::new(Some(sheet_name), styles.area());
-        let sheet = sheet_of(self.workbook, &address)?;
-        let target = Target {
-            sheet: &sheet,
-            area: styles.area(),
+    /// As [`Self::write_one`].
+    fn type_into(
+        &mut self,
+        target: &Target<'_>,
+        text: &str,
+        written_at: Option<CellPos>,
+    ) -> Result<bool, Refusal> {
+        self.check_size(target)?;
+        let typed = self.typed_cells(target, target.area, text)?;
+        let value_at = |at: CellPos| {
+            // They go down each column, one after the other.
+            let is_before = |cells: &TypedCells| {
+                let last = cells.area.last();
+                (last.col, last.row) < (at.col, at.row)
+            };
+            let cells = typed.get(typed.partition_point(is_before))?;
+            Some(cells.input.borrowed())
         };
-        self.check_size(&target)?;
+        let pieces = self.open_cells(target.sheet, target.area, NewContent::Values(&value_at));
+        self.check_fixed_cells(target.sheet, &pieces, false)?;
 
-        let closed = self.closed_areas(&sheet, target.area);
-        let open = open_cells(target.area, &closed);
-        if open.is_empty() {
-            return Ok(());
+        let mut is_all_there = pieces == [target.area];
+        for piece in pieces {
+            for cells in self.typed_cells(target, piece, text)? {
+                let first = written_at.unwrap_or_else(|| target.area.first());
+                is_all_there &= self.keep_typed(target, &cells, first)?;
+            }
         }
 
+        Ok(is_all_there)
+    }
+
+    /// As [`Self::write_one`].
+    fn keep_typed(
+        &mut self,
+        target: &Target<'_>,
+        cells: &TypedCells,
+        first: CellPos,
+    ) -> Result<bool, Refusal> {
+        let block = self.filled(target, cells.area, &cells.input, first)?;
+        let is_there = self.keep_write(target, cells.area, block);
+        let Some(number) = cells.style else {
+            return Ok(is_there);
+        };
+
         self.list.changes.push(Change::Styles {
-            sheet: sheet.sheet_id.clone(),
-            styles: styles.without(&closed),
+            sheet: target.sheet.sheet_id.clone(),
+            styles: StyleRuns::uniform(cells.area, number),
         });
-        let references = open.into_iter().map(|piece| target.reference(piece));
-        self.list.written_cells.extend(references);
+        if is_there {
+            self.list.written_cells.push(target.reference(cells.area));
+        }
+        Ok(false)
+    }
+
+    fn typed_cells(
+        &self,
+        target: &Target<'_>,
+        area: Area,
+        text: &str,
+    ) -> Result<Vec<TypedCells>, Refusal> {
+        let typed = self
+            .workbook
+            .typed_cells(&target.sheet_area(area), text)
+            .ok_or_else(|| not_possible(EditAction::EnterText))?;
+
+        match typed.iter().find_map(|cells| cells.input.fault()) {
+            None => Ok(typed),
+            Some(fault) => {
+                let problem = Problem::new(ProblemCode::InvalidEdit, format!("The text {fault}."));
+                Err(Box::new(problem.at(target.reference(target.area))))
+            }
+        }
+    }
+
+    /// Nobody asks a validation rule about a style. Without one, the cells lose theirs.
+    fn add_style(&mut self, address: &A1Reference, change: Option<&Style>) -> Result<(), Refusal> {
+        let sheet = sheet_of(self.workbook, address)?;
+        let mut is_all_there = true;
+
+        for &area in address.areas() {
+            let target = Target {
+                sheet: &sheet,
+                area: without_unused_lines(area, sheet.size),
+            };
+            is_all_there &= self.restyle(&target, change)?;
+        }
+
+        self.report_unchanged(address, is_all_there);
         Ok(())
+    }
+
+    /// Returns whether every cell has the style already.
+    fn restyle(&mut self, target: &Target<'_>, change: Option<&Style>) -> Result<bool, Refusal> {
+        self.check_size(target)?;
+        let closed = self.closed_areas(target.sheet, target.area);
+        let mut is_all_there = closed.is_empty();
+
+        for piece in open_cells(target.area, &closed) {
+            let styles = self
+                .workbook
+                .styles_after(&target.sheet_area(piece), change)
+                .ok_or_else(|| not_possible(EditAction::SetCellStyle))?;
+            if styles.changes_nothing() {
+                continue;
+            }
+
+            is_all_there = false;
+            let sheet = target.sheet.sheet_id.clone();
+            self.keep(Change::Styles { sheet, styles }, target.reference(piece));
+        }
+
+        Ok(is_all_there)
     }
 
     /// Returns whether the cells are blank already.
@@ -226,7 +342,7 @@ impl Planner<'_> {
 
         self.check_fixed_cells(target.sheet, &pieces, false)?;
         for piece in pieces {
-            let block = self.filled(target, piece, value)?;
+            let block = self.filled(target, piece, value, target.area.first())?;
             is_all_there &= self.keep_write(target, piece, block);
         }
 
@@ -240,6 +356,7 @@ impl Planner<'_> {
         target: &Target<'_>,
         piece: Area,
         value: &CellInput<'static>,
+        written_at: CellPos,
     ) -> Result<CellBlock, Refusal> {
         let mut block = new_block(piece)?;
         let shared = value.source(&mut block).map_err(no_memory)?;
@@ -247,7 +364,7 @@ impl Planner<'_> {
         for at in cells_of(piece) {
             let own_text = match value {
                 CellInput::Formula(text) => {
-                    let moved = self.formula(target, text, target.area.first(), at)?;
+                    let moved = self.formula(target, text, written_at, at)?;
                     (moved != *text).then(|| moved.into_owned())
                 }
                 CellInput::Blank
@@ -572,6 +689,13 @@ fn part_of(block: &CellBlock, area: Area, piece: Area) -> Result<CellBlock, Refu
     }
 
     Ok(part.finish())
+}
+
+fn not_possible(action: EditAction) -> Refusal {
+    Box::new(Problem::new(
+        ProblemCode::EditNotSupported,
+        format!("The edit {} isn't possible here yet.", action.word()),
+    ))
 }
 
 fn no_memory(_: BlockError) -> Refusal {

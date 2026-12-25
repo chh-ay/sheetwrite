@@ -2804,6 +2804,7 @@ export class StoreDataEngine {
     }
     meta.columns.push(...additions);
     this.column_formats.changed(sheet);
+    this.column_formats.flush();
   }
 
   /** Persisted cells only: empty space and unstyled spill children need no history payload. */

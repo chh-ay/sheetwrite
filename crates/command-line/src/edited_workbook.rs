@@ -8,7 +8,7 @@ use sheetwrite_document::{
     BlockCell, BlockSize, CalculatedCells, CellBlock, Change, ChangeRefusal, EditOptions,
     EditableWorkbook, EditedSheet, EditedWorkbook, Formula, FormulaReference, FormulaReferences,
     LockState, Permissions, ProtectedRange, ProtectedWorkbook, RuleAnswer, RuleValue, SheetArea,
-    SheetId, TriedCell, UndoList, ValidationRule,
+    SheetId, Style, StyleRuns, TriedCell, TypedCells, UndoList, ValidationRule,
 };
 use sheetwrite_engine::check_formula_syntax;
 
@@ -198,6 +198,14 @@ impl EditedWorkbook for FileEdits<'_> {
         } else {
             Ok(Cow::Owned(moved_formula(text, written_at, at)))
         }
+    }
+
+    fn typed_cells(&self, _cells: &SheetArea, _text: &str) -> Option<Vec<TypedCells>> {
+        None
+    }
+
+    fn styles_after(&self, _cells: &SheetArea, _change: Option<&Style>) -> Option<StyleRuns> {
+        None
     }
 
     fn check_changes(&self, _changes: &[Change]) -> Result<(), ChangeRefusal> {
