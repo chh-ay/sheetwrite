@@ -46,7 +46,7 @@ impl CellStore {
                     lost.extend(self.formulas_awaiting(name.key())?);
                 }
                 TabChange::Remove { sheet_id } => lost.extend(self.lost_with(sheet_id)?),
-                TabChange::Move { .. } | TabChange::Show { .. } => {}
+                TabChange::Move { .. } | TabChange::Show { .. } | TabChange::Paint { .. } => {}
             }
         }
 
@@ -118,7 +118,7 @@ impl CellStore {
                     self.bind_names_to_sheet(name.as_str());
                 }
             }
-            TabChange::Move { .. } | TabChange::Show { .. } => {}
+            TabChange::Move { .. } | TabChange::Show { .. } | TabChange::Paint { .. } => {}
         }
     }
 

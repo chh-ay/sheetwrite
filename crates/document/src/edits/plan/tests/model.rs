@@ -3,12 +3,13 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
-use sheetwrite_base::{Area, CellError, CellPos, Col, Row};
+use sheetwrite_base::{Area, CellError, CellPos, Col, Lines, Row};
 
 use super::super::{cells_of, offset_in};
 use crate::areas::Areas;
 use crate::cell_block::{BlockCell, BlockSize, CellBlock};
 use crate::change::{Change, ChangeRefusal, NoRoom};
+use crate::document::RowsToRemove;
 use crate::edits::allowed_change::AllowedChange;
 use crate::edits::apply::{apply_edits, check_edits, EditOptions, OnRefusedCell, Permissions};
 use crate::edits::cell_input::CellInput;
@@ -16,7 +17,7 @@ use crate::edits::edit::{edits_from_json, Edit};
 use crate::edits::result::EditResult;
 use crate::edits::workbook::{
     area_of_block, CalculatedCells, EditableWorkbook, EditedSheet, EditedWorkbook, FinishedEdit,
-    LinkReaders, LockState, NoTyping, ProtectedWorkbook, RuleAnswer, RuleValue, TriedCell,
+    LinkReaders, LockState, NoOrder, NoTyping, ProtectedWorkbook, RuleAnswer, RuleValue, TriedCell,
     TypedCells, UndoList,
 };
 use crate::formula::a1_text::A1Text;
@@ -32,9 +33,13 @@ use crate::protected_range::ProtectedRange;
 use crate::record::from_json;
 use crate::sheet_area::SheetArea;
 use crate::sheet_name::SheetName;
+use crate::sheet_protection::SheetProtection;
 use crate::sheet_settings::SettingsChange;
+use crate::sort_keys::SortKeys;
+use crate::sorted_rows::RowOrder;
 use crate::style::Style;
 use crate::style_runs::StyleRuns;
+use crate::table::Table;
 use crate::tabs::{SheetKind, SheetVisibility, Tab, Tabs};
 use crate::validation_rule::ValidationRule;
 
@@ -61,6 +66,9 @@ pub(in crate::edits) struct Model {
     pub(in crate::edits) undo: Vec<Cells>,
     pub(in crate::edits) revision: u32,
     pub(in crate::edits) protected: Vec<ProtectedRange>,
+    pub(in crate::edits) sheet_protection: Option<SheetProtection>,
+    /// Cells of a protected sheet that their format leaves open.
+    pub(in crate::edits) unlocked: Option<Area>,
     pub(in crate::edits) rules: Vec<ValidationRule>,
     pub(in crate::edits) pivot: Option<Area>,
     pub(in crate::edits) spill: Option<Area>,
@@ -84,6 +92,8 @@ impl Default for Model {
             undo: Vec::new(),
             revision: 7,
             protected: Vec::new(),
+            sheet_protection: None,
+            unlocked: None,
             rules: Vec::new(),
             pivot: None,
             spill: None,
@@ -337,7 +347,7 @@ impl Model {
         check_edits(edits_from_json(edits).unwrap(), self.in_steps(), options)
     }
 
-    fn in_steps(&mut self) -> ModelInSteps<'_> {
+    pub(super) fn in_steps(&mut self) -> ModelInSteps<'_> {
         ModelInSteps {
             before: self.clone(),
             model: self,
@@ -360,6 +370,19 @@ impl ProtectedWorkbook for Model {
         let mut ranges = self.protected.clone();
         ranges.retain(|range| is_here && is_on(&range.areas, areas));
         ranges
+    }
+
+    fn sheet_protection(&self, sheet_id: &SheetId) -> Option<SheetProtection> {
+        let own = self.sheet_protection.clone();
+        own.filter(|_| sheet_id.as_str() == "s1")
+    }
+
+    fn locked_by_format(&self, area: &SheetArea) -> Vec<Area> {
+        let open = self.unlocked;
+        open.map_or_else(
+            || vec![area.area],
+            |cells| area.area.without(cells).into_iter().collect(),
+        )
     }
 
     fn permissions(&self) -> &Permissions {
@@ -421,11 +444,7 @@ impl EditedWorkbook for Model {
             _ => return None,
         };
 
-        Some(EditedSheet {
-            sheet_id: SheetId::new(id).unwrap(),
-            name: name.to_owned(),
-            size: self.size,
-        })
+        EditedSheet::new(SheetId::new(id).unwrap(), name.to_owned(), self.size)
     }
 
     fn tabs(&self) -> Tabs {
@@ -434,6 +453,7 @@ impl EditedWorkbook for Model {
             name: SheetName::kept(name),
             visibility: SheetVisibility::Visible,
             kind: SheetKind::Worksheet,
+            color: None,
         }))
     }
 
@@ -465,7 +485,7 @@ impl EditedWorkbook for Model {
         None
     }
 
-    fn size_of_linked_sheet(&self, _sheet_id: &SheetId) -> Option<BlockSize> {
+    fn cells_of_linked_sheet(&self, _sheet_id: &SheetId) -> Option<Area> {
         None
     }
 
@@ -489,6 +509,17 @@ impl EditedWorkbook for Model {
             .into_iter()
             .map(|rule| OnDemandObject::ValidationRule(Box::new(rule)).into())
             .collect()
+    }
+
+    fn tables(&self, _sheet_id: &SheetId, _areas: &[Area]) -> Vec<Table> {
+        Vec::new()
+    }
+
+    fn rows_to_remove(&self, _sheet_id: &SheetId, rows: Lines) -> RowsToRemove {
+        RowsToRemove {
+            removed: vec![rows],
+            cleared: Vec::new(),
+        }
     }
 
     fn rule_values(
@@ -565,6 +596,17 @@ impl EditedWorkbook for Model {
         (!has_formula(&spill)).then_some(CalculatedCells::Spill { area: spill })
     }
 
+    fn spills(&self, cells: &SheetArea) -> Vec<Area> {
+        let is_here = cells.sheet_id.as_str() == "s1";
+        let met = |own: &Area| is_here && own.intersects(cells.area);
+        self.spill.filter(met).into_iter().collect()
+    }
+
+    fn pivots(&self, sheet_id: &SheetId) -> Vec<Area> {
+        let is_here = sheet_id.as_str() == "s1";
+        self.pivot.filter(|_| is_here).into_iter().collect()
+    }
+
     fn cells_not_loaded(&self, area: &SheetArea) -> Option<Area> {
         let mut unknown = self.not_loaded.iter();
         unknown
@@ -609,6 +651,15 @@ impl EditedWorkbook for Model {
         Some(position(held.1, held.2))
     }
 
+    fn has_nothing(&self, area: &SheetArea) -> bool {
+        let is_loaded = !self.not_loaded.iter().any(|place| is_in(area, place));
+        is_loaded && self.first_content(area).is_none()
+    }
+
+    fn sorted_rows(&self, _rows: &SheetArea, _keys: &SortKeys) -> Result<RowOrder, NoOrder> {
+        Err(NoOrder::NotHere)
+    }
+
     /// `=@` stands for a formula with references: it says how far it moved.
     fn formula_at<'t>(
         &self,
@@ -645,7 +696,7 @@ impl EditedWorkbook for Model {
 }
 
 /// The model while a list of edits is made.
-struct ModelInSteps<'m> {
+pub(super) struct ModelInSteps<'m> {
     before: Model,
     model: &'m mut Model,
 }
@@ -653,6 +704,14 @@ struct ModelInSteps<'m> {
 impl ProtectedWorkbook for ModelInSteps<'_> {
     fn protected_ranges(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ProtectedRange> {
         self.model.protected_ranges(sheet_id, areas)
+    }
+
+    fn sheet_protection(&self, sheet_id: &SheetId) -> Option<SheetProtection> {
+        self.model.sheet_protection(sheet_id)
+    }
+
+    fn locked_by_format(&self, area: &SheetArea) -> Vec<Area> {
+        self.model.locked_by_format(area)
     }
 
     fn permissions(&self) -> &Permissions {
@@ -723,8 +782,8 @@ impl EditedWorkbook for ModelInSteps<'_> {
         self.model.shown_values(cells)
     }
 
-    fn size_of_linked_sheet(&self, sheet_id: &SheetId) -> Option<BlockSize> {
-        self.model.size_of_linked_sheet(sheet_id)
+    fn cells_of_linked_sheet(&self, sheet_id: &SheetId) -> Option<Area> {
+        self.model.cells_of_linked_sheet(sheet_id)
     }
 
     fn new_object_id(&self) -> ObjectId {
@@ -738,6 +797,14 @@ impl EditedWorkbook for ModelInSteps<'_> {
         areas: &[Area],
     ) -> Vec<DocumentObject> {
         self.model.objects_on(sheet_id, object_type, areas)
+    }
+
+    fn tables(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<Table> {
+        self.model.tables(sheet_id, areas)
+    }
+
+    fn rows_to_remove(&self, sheet_id: &SheetId, rows: Lines) -> RowsToRemove {
+        self.model.rows_to_remove(sheet_id, rows)
     }
 
     fn rule_values(
@@ -769,6 +836,14 @@ impl EditedWorkbook for ModelInSteps<'_> {
         self.model.fixed_cells(sheet_id, areas, is_clear)
     }
 
+    fn spills(&self, cells: &SheetArea) -> Vec<Area> {
+        self.model.spills(cells)
+    }
+
+    fn pivots(&self, sheet_id: &SheetId) -> Vec<Area> {
+        self.model.pivots(sheet_id)
+    }
+
     fn cells_not_loaded(&self, area: &SheetArea) -> Option<Area> {
         self.model.cells_not_loaded(area)
     }
@@ -787,6 +862,14 @@ impl EditedWorkbook for ModelInSteps<'_> {
 
     fn first_content(&self, area: &SheetArea) -> Option<CellPos> {
         self.model.first_content(area)
+    }
+
+    fn has_nothing(&self, area: &SheetArea) -> bool {
+        self.model.has_nothing(area)
+    }
+
+    fn sorted_rows(&self, rows: &SheetArea, keys: &SortKeys) -> Result<RowOrder, NoOrder> {
+        self.model.sorted_rows(rows, keys)
     }
 
     fn formula_at<'t>(

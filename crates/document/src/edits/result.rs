@@ -22,6 +22,18 @@ checked_list! {
     WrittenCells of A1Reference, up to LISTED_MAX
 }
 
+record! {
+    /// Cells and the place that they have now.
+    NewPlace {
+        source: A1Reference = "source",
+        target: A1Reference = "target",
+    }
+}
+
+checked_list! {
+    NewPlaces of NewPlace, up to LISTED_MAX
+}
+
 checked_list! {
     Problems of Problem, up to LISTED_MAX
 }
@@ -36,6 +48,7 @@ impl Problems {
 record! {
     OmittedCounts {
         written_cells: Option<u32> = "writtenCells",
+        moved_cells: Option<u32> = "movedCells",
         problems: Option<u32> = "problems",
     }
 }
@@ -47,6 +60,8 @@ record! {
         /// As they are now, also those that changed along without being asked for. Empty
         /// for a check.
         changed_objects: ObjectChanges = "changedObjects",
+        /// Rows that go from the end of a sheet move none.
+        moved_cells: NewPlaces = "movedCells",
         omitted_counts: OmittedCounts = "omittedCounts",
     }
 }
@@ -69,17 +84,17 @@ record! {
 
 impl EditResult {
     pub(super) fn new(list: PlannedList, local_revision: u32) -> Self {
-        let mut problems = list.problems;
-        // Nothing of a refused list is written.
-        let mut written_cells = if list.is_refused {
-            Vec::new()
-        } else {
-            list.written_cells
-        };
-        let status = match (list.is_refused, list.has_changes) {
+        let status = match (list.is_refused, list.has_changes()) {
             (true, _) => EditStatus::Refused,
-            (false, false) => EditStatus::Unchanged,
             (false, true) => EditStatus::Changed,
+            (false, false) => EditStatus::Unchanged,
+        };
+        let mut problems = list.problems;
+        // Nothing of a refused list is done.
+        let (mut written_cells, mut moved_cells) = if list.is_refused {
+            (Vec::new(), Vec::new())
+        } else {
+            (list.written_cells, list.moved_cells)
         };
         if problems.len() > LISTED_MAX {
             problems.sort_by_key(|problem| problem.severity != ProblemSeverity::Error);
@@ -87,6 +102,7 @@ impl EditResult {
 
         let omitted_counts = OmittedCounts {
             written_cells: cut(&mut written_cells),
+            moved_cells: cut(&mut moved_cells),
             problems: cut(&mut problems),
         };
 
@@ -98,6 +114,7 @@ impl EditResult {
             effects: EditEffects {
                 written_cells: WrittenCells(written_cells),
                 changed_objects: ObjectChanges::default(),
+                moved_cells: NewPlaces(moved_cells),
                 omitted_counts,
             },
             problems: Problems(problems),

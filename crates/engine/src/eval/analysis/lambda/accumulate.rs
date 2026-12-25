@@ -42,33 +42,9 @@ pub(super) fn reduce(
     if callee.definition.parameters.len() != 2 {
         return Err(FormulaError::Value);
     }
-    let mut slots = Vec::with_capacity(2);
-    // A body's shape depends only on its parameters' kinds, so for two one-value parameters it is
-    // decided once and not for each element.
-    let mut scalar_call_is_array = None;
+    let mut call = context.open(callee, 2)?;
     for index in 0..array.matrix.cell_count() {
-        let element = array.element(index);
-        let is_scalar_call = matches!((&accumulator, &element), (Slot::Value(..), Slot::Value(..)));
-        slots.push(accumulator);
-        slots.push(element);
-        context.enter_call(&callee, &mut slots)?;
-        let body = &callee.definition.body;
-        let is_array = match (is_scalar_call, scalar_call_is_array) {
-            (true, Some(decided)) => decided,
-            (true, None) => {
-                *scalar_call_is_array.insert(ast_produces_array(body, context.shapes()))
-            }
-            (false, _) => ast_produces_array(body, context.shapes()),
-        };
-        let result = if is_array {
-            context
-                .body_matrix(body)
-                .map(|matrix| Slot::array(matrix, None))
-        } else {
-            Ok(Slot::element(context.body_scalar(body), None))
-        };
-        context.leave_call();
-        accumulator = result?;
+        accumulator = call.accumulated([accumulator, array.element(index)])?;
     }
     match accumulator {
         Slot::Array { matrix, .. } => Ok(EvalMatrix::unshared(matrix)),
@@ -91,11 +67,9 @@ pub(super) fn scan(
     let callee = context.callee(function)?;
     let count = array.matrix.cell_count();
     let mut results = Vec::with_capacity(count);
-    let mut slots = Vec::with_capacity(2);
+    let mut call = context.open(callee, 2)?;
     for index in 0..count {
-        slots.push(Slot::element(accumulator, None));
-        slots.push(array.element(index));
-        accumulator = context.invoke(&callee, &mut slots)?;
+        accumulator = call.value([Slot::element(accumulator, None), array.element(index)])?;
         results.push(accumulator.clone());
     }
     Ok(EvalMatrix::new(

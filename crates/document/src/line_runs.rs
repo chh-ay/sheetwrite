@@ -74,11 +74,14 @@ impl<T> Default for Values<T> {
 impl<T> Values<T> {
     /// `None` for 0, the default.
     fn get(&self, number: u32) -> Option<&T> {
-        self.listed.get(number)
+        self.listed.get_own(number)
     }
 }
 
 impl<T: LineValue> Values<T> {
+    fn value_of(&self, number: u32) -> T {
+        self.get(number).cloned().unwrap_or_default()
+    }
     fn number_of(&mut self, value: T) -> u32 {
         if value == T::default() {
             0
@@ -143,7 +146,7 @@ impl<T: LineSettings> Patching<'_, T> {
             return *known;
         }
 
-        let mut settings = values.get(before.settings).cloned().unwrap_or_default();
+        let mut settings = values.value_of(before.settings);
         let undo = settings.change(patch);
         let patched = Patched {
             settings: values.number_of(settings),
@@ -369,7 +372,7 @@ impl<T: LineSettings> LineRuns<T> {
     /// Whether the patches would change nothing.
     pub(crate) fn has(&self, patches: &LineRuns<T::Patch>) -> bool {
         let changes_nothing = |number: u32, patch: &T::Patch| {
-            let mut settings = self.values.get(number).cloned().unwrap_or_default();
+            let mut settings = self.values.value_of(number);
             settings.change(patch) == T::Patch::default()
         };
         patches.iter().all(|(lines, patch)| {
@@ -478,7 +481,7 @@ impl<T: LineSettings> LineRuns<T> {
             }
 
             let patch_number = *known.entry(number).or_insert_with(|| {
-                let settings = self.values.get(number).cloned().unwrap_or_default();
+                let settings = self.values.value_of(number);
                 patches.values.number_of(settings.to_patch())
             });
             let changed = lines.start + run.start..lines.start + run.end;

@@ -1,6 +1,7 @@
 use sheetwrite_base::{Area, Axis, Lines};
 use sheetwrite_document::{LineRuns, RowPatch};
 
+use super::ImportError;
 use crate::convert::u32_from_usize;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
@@ -16,14 +17,23 @@ pub(super) struct HiddenRows {
 }
 
 impl HiddenRows {
-    pub(super) fn attach(&self, store: &mut CellStore, sheet: SheetHandle) {
-        if self.rows.is_empty() {
-            return;
+    pub(super) fn attach(
+        &self,
+        store: &mut CellStore,
+        sheet: SheetHandle,
+    ) -> Result<(), ImportError> {
+        if self.rows.is_empty() || self.hide_in(store, sheet) {
+            Ok(())
+        } else {
+            let reason = "The hidden rows of a sheet would be lost.";
+            Err(ImportError::Store(reason.to_owned()))
         }
+    }
 
+    /// Returns `false` when the store doesn't take them.
+    fn hide_in(&self, store: &mut CellStore, sheet: SheetHandle) -> bool {
         if self.filtered_areas.is_empty() {
-            hide(store, sheet, self.rows.iter().copied());
-            return;
+            return hide(store, sheet, self.rows.iter().copied());
         }
 
         let mut filtered = Vec::new();
@@ -40,8 +50,7 @@ impl HiddenRows {
         let kept = (0..u32_from_usize(store.sheets[sheet].cells.row_count()))
             .filter(|row| left_out.next_if_eq(row).is_none())
             .collect::<Vec<_>>();
-        store.set_filtered_rows(sheet.raw(), Some(&kept));
-        hide(store, sheet, by_hand.into_iter());
+        store.set_filtered_rows(sheet.raw(), Some(&kept)) && hide(store, sheet, by_hand.into_iter())
     }
 
     fn is_filtered(&self, row: u32) -> bool {
@@ -50,11 +59,11 @@ impl HiddenRows {
     }
 }
 
-fn hide(store: &mut CellStore, sheet: SheetHandle, runs: impl Iterator<Item = [u32; 2]>) {
+fn hide(store: &mut CellStore, sheet: SheetHandle, runs: impl Iterator<Item = [u32; 2]>) -> bool {
     let hidden = RowPatch {
         is_hidden: Some(true),
         ..RowPatch::default()
     };
     let lines = runs.filter_map(|[first, last]| Lines::between(Axis::Row, first, last));
-    store.change_rows(sheet, LineRuns::alike(lines, hidden));
+    store.change_rows(sheet, LineRuns::alike(lines, hidden))
 }

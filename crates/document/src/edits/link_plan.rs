@@ -8,7 +8,7 @@ use crate::edits::allowed_change::{AllowedChange, EditedObject};
 use crate::edits::cell_input::CellInputs;
 use crate::edits::edit::EditAction;
 use crate::edits::object_plan::ObjectPlace;
-use crate::edits::plan::{area_of_sheet, not_possible, Planner};
+use crate::edits::plan::{not_possible, Planner};
 use crate::edits::target::{Refusal, Target};
 use crate::edits::workbook::LinkReaders;
 use crate::ids::{ObjectId, ObjectScope, SheetId};
@@ -107,8 +107,8 @@ impl Planner<'_> {
 
         let mut changes = Vec::new();
         for (sheet, new) in after.sheets.as_slice().iter().zip(given) {
-            let size = self.workbook.size_of_linked_sheet(&sheet.id);
-            changes.extend(size.and_then(area_of_sheet).map(|area| {
+            let earlier = self.workbook.cells_of_linked_sheet(&sheet.id);
+            changes.extend(earlier.map(|area| {
                 Change::ClearCells(SheetArea {
                     sheet_id: sheet.id.clone(),
                     area,

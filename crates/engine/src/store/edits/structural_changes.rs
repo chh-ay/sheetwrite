@@ -5,6 +5,7 @@
 //! Names, tables and pivots follow here, but the undo doesn't bring back what they
 //! lost: they aren't objects of the document yet, and their owner sends them again.
 
+mod pushed_cells;
 mod sorts_and_cuts;
 
 use std::collections::BTreeMap;
@@ -26,23 +27,9 @@ use crate::store::blocks::BLOCK_OK;
 use crate::store::lost_formulas::{CellBefore, MoveLosses};
 use crate::store::CellStore;
 
-/// Whether the change is made alone, with [`CellStore::make_structural_part`].
-pub(super) const fn is_structural(change: &Change) -> bool {
-    match change {
-        Change::Shift { .. }
-        | Change::CutToSheet { .. }
-        | Change::Permute(_)
-        | Change::Document(_) => true,
-        Change::Cells { .. }
-        | Change::ScatteredCells { .. }
-        | Change::ClearCells(_)
-        | Change::Styles { .. } => false,
-    }
-}
-
 /// Whether other cells are in the places of the sheet after the change.
 pub(super) const fn moves_cells(change: &Change) -> bool {
-    is_structural(change) && !matches!(change, Change::Document(_))
+    change.is_structural() && !matches!(change, Change::Document(_))
 }
 
 /// Whether sheets come, go or get another name, tabs or those of linked workbooks.
@@ -82,7 +69,7 @@ pub(super) fn make_next<'c, T>(
 ) -> Result<MadePart<'c, T>, ChangeRefusal> {
     let cell_count = changes
         .iter()
-        .take_while(|change| !is_structural(change))
+        .take_while(|change| !change.is_structural())
         .count();
     let (part, rest) = changes.split_at(cell_count.max(1).min(changes.len()));
 
@@ -157,13 +144,13 @@ impl CellStore {
                 sheet,
                 shift: Shift::Lines(shift),
             } => self.make_line_shift(sheet, *shift, made_by),
+            Change::Shift {
+                sheet,
+                shift: Shift::Part(part),
+            } => self.make_part_shift(sheet, *part, made_by),
             Change::Permute(sort) => self.make_sort(sort, made_by),
             Change::Document(changes) => self.make_document_change(changes, made_by),
-            Change::Shift {
-                shift: Shift::Part(_),
-                ..
-            }
-            | Change::Cells { .. }
+            Change::Cells { .. }
             | Change::ScatteredCells { .. }
             | Change::ClearCells(_)
             | Change::Styles { .. } => Err(ChangeRefusal::NotMadeHere),

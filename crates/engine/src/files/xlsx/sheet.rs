@@ -386,10 +386,13 @@ impl SheetContent {
         store: &mut CellStore,
         sheet: SheetHandle,
         styles: &[u32],
-    ) -> Result<(), LoadRefusal> {
-        self.load.attach(store, sheet, styles)?;
-        self.hidden.attach(store, sheet);
-        Ok(())
+    ) -> Result<(), ImportError> {
+        let attached = self.load.attach(store, sheet, styles);
+        attached.map_err(|refusal| {
+            let name = store.tabs.names()[sheet].clone();
+            ImportError::Sheet(name, refusal)
+        })?;
+        self.hidden.attach(store, sheet)
     }
 }
 

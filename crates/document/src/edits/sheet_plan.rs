@@ -4,7 +4,7 @@ use sheetwrite_base::number_conversion::usize_from_u32;
 
 use crate::document::DocumentChanges;
 use crate::edits::allowed_change::AllowedChange;
-use crate::edits::edit::{NewSheet, SheetSettingsUpdate, TabIndex};
+use crate::edits::edit::{NewSheet, SheetSettingsUpdate, TabColor, TabIndex};
 use crate::edits::plan::Planner;
 use crate::edits::problems::tab_problem;
 use crate::edits::target::{sheet_called, Refusal};
@@ -37,6 +37,7 @@ impl Planner<'_> {
                 name: accepted_name(&new.name)?,
                 visibility: settings.visibility.unwrap_or(SheetVisibility::Visible),
                 kind: new.kind,
+                color: settings.color.and_then(TabColor::color),
             },
         }];
         tabs.change(added.clone()).map_err(tab_problem)?;
@@ -50,7 +51,9 @@ impl Planner<'_> {
                 .settings
                 .push((sheet_id, SettingsChange::Frozen(frozen)));
         }
-        self.list.changes.push(AllowedChange::new_sheet(changes));
+        self.list
+            .changes
+            .push(AllowedChange::without_locks(changes));
         Ok(())
     }
 
@@ -85,9 +88,25 @@ impl Planner<'_> {
             self.keep_tabs(&sheet, changes);
         }
 
+        let color_now = before.tab(&sheet.sheet_id).and_then(|tab| tab.color);
+        let new_color = settings.color.map(TabColor::color);
+        let changes_color = new_color.is_some_and(|color| color != color_now);
+        if let Some(color) = new_color.filter(|_| changes_color) {
+            let paint = TabChange::Paint {
+                sheet_id: sheet.sheet_id.clone(),
+                color,
+            };
+            self.list
+                .changes
+                .push(AllowedChange::without_locks(DocumentChanges {
+                    tabs: vec![paint],
+                    ..DocumentChanges::default()
+                }));
+        }
+
         let frozen = frozen_after(self.workbook.frozen_panes(&sheet.sheet_id), settings);
         let changes_settings = self.add_settings(&sheet, SettingsChange::Frozen(frozen));
-        if !changes_tabs && !changes_settings {
+        if !changes_tabs && !changes_settings && !changes_color {
             let message = format!("The sheet {} already has these settings.", sheet.name);
             self.report(Problem::new(ProblemCode::NoChange, message));
         }

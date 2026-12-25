@@ -5,7 +5,7 @@ use sheetwrite_base::Area;
 use crate::address::A1Reference;
 use crate::edits::allowed_change::{AllowedChange, EditedObject};
 use crate::edits::edit::{unreadable, GivenObject, NamedObject};
-use crate::edits::plan::{area_of_sheet, Planner};
+use crate::edits::plan::Planner;
 use crate::edits::target::{sheet_called, Refusal};
 use crate::edits::workbook::EditedSheet;
 use crate::ids::{ObjectId, ObjectScope};
@@ -166,10 +166,9 @@ fn check_cells(sheet: Option<&EditedSheet>, object: &DocumentObject) -> Result<(
         return Ok(());
     };
 
-    let cells = area_of_sheet(own.size);
     let mut outside: Option<Area> = None;
     for_each_area(object, &mut |area| {
-        if !cells.is_some_and(|all| all.contains(area.first())) {
+        if !own.cells.contains(area.first()) {
             outside.get_or_insert(area);
         }
     });

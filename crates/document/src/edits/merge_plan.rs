@@ -4,10 +4,10 @@ use sheetwrite_base::Area;
 
 use crate::address::A1Reference;
 use crate::areas::Areas;
-use crate::edits::allowed_change::{EditedObject, WritableCells};
+use crate::edits::allowed_change::{EditedObject, RestylableCells, WritableCells};
 use crate::edits::edit::EditAction;
 use crate::edits::object_plan::ObjectPlace;
-use crate::edits::plan::{allowed, area_of_sheet, not_possible, Planner};
+use crate::edits::plan::{allowed, not_possible, Planner};
 use crate::edits::target::{sheet_of, Refusal, Target};
 use crate::edits::workbook::EditedSheet;
 use crate::ids::SheetId;
@@ -21,10 +21,9 @@ use crate::problem::{Problem, ProblemCode};
 impl Planner<'_> {
     pub(super) fn merge_cells(&mut self, address: &A1Reference) -> Result<(), Refusal> {
         let sheet = sheet_of(self.workbook, address)?;
-        let all = area_of_sheet(sheet.size);
 
         for &named in address.areas() {
-            if !all.is_some_and(|cells| cells.covers(named)) {
+            if !sheet.cells.covers(named) {
                 let message = format!("{address} reaches past the end of the sheet.");
                 let problem = Problem::new(ProblemCode::OutsideSheet, message);
                 return Err(Box::new(problem.at(address.clone())));
@@ -81,16 +80,24 @@ impl Planner<'_> {
             return Ok(());
         }
 
+        // The covered cells lose their formats.
+        let given = &self.options.permissions;
+        let (formats, problems) = RestylableCells::ask(&target, self.workbook, given, false);
+        self.refuse(problems);
+        let Some(formatted) = formats.iter().find(|cells| cells.cells().area == area) else {
+            return Ok(());
+        };
+
         let place = ObjectPlace::on_sheet(sheet.clone());
         for cells in self.writable(&target, open)? {
-            self.check_loaded(&target, cells.open())?;
+            self.check_loaded(&target, cells.open().cells())?;
             for old in &merges_inside {
                 self.keep_object(
                     &place,
                     EditedObject::Removed(DocumentObject::Merge(old.clone())),
                 );
             }
-            self.leave_one_cell(&target, &place, merged, &cells)?;
+            self.leave_one_cell(&target, &place, merged, (&cells, formatted))?;
         }
 
         let id = self.workbook.new_object_id();
@@ -106,7 +113,7 @@ impl Planner<'_> {
         target: &Target<'_>,
         place: &ObjectPlace,
         merged: MergeArea,
-        cells: &WritableCells,
+        (cells, formatted): (&WritableCells, &RestylableCells),
     ) -> Result<(), Refusal> {
         let corner = merged.first();
         let first_content = self.workbook.first_content(cells.open().cells());
@@ -125,7 +132,7 @@ impl Planner<'_> {
                 .styles_after(part.open().cells(), None)
                 .ok_or_else(|| not_possible(EditAction::MergeCells))?;
             if !styles.changes_nothing() {
-                let plain = allowed(part.open().restyle(styles), &reference)?;
+                let plain = allowed(formatted.restyle(styles), &reference)?;
                 self.list.changes.push(plain);
                 is_written = true;
             }
