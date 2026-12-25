@@ -7,11 +7,11 @@ use super::*;
 const MONTHS: usize = 12;
 const DAYS: usize = 7;
 
-/// de-DE's separators, short date and long time as the host packs them,
-/// with names a test can tell from US English's (`month1`, `mon1`, ...).
+/// A locale of the host with German signs and names a test can tell from
+/// any other's (`month1`, `mon1`, ...).
 fn packed_locale() -> Vec<String> {
     let mut packed = strings(&[
-        "de-DE",
+        "x-test",
         ",",
         ".",
         ".",
@@ -56,6 +56,7 @@ fn pass_formats(session: &mut FindSession, sheet: u32, formulas: bool) -> bool {
     session.set_formats(
         sheet,
         packed_locale(),
+        strings(&["x-test"]),
         strings(&["#,##0.00", "General", "d-mmm-yy", "0.0%", "0.000"]),
         vec![0, 1, 2, 3, 4],
         vec![0, 1, 5],
@@ -194,11 +195,13 @@ fn a_malformed_table_changes_nothing() {
         Vec::new(),
         Vec::new(),
         Vec::new(),
+        Vec::new(),
         false
     ));
 
     let past_codes = session.set_formats(
         sheet,
+        Vec::new(),
         Vec::new(),
         strings(&["0"]),
         vec![2],
@@ -210,6 +213,7 @@ fn a_malformed_table_changes_nothing() {
 
     let past_tags = session.set_formats(
         sheet,
+        Vec::new(),
         Vec::new(),
         Vec::new(),
         Vec::new(),

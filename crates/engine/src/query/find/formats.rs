@@ -3,7 +3,7 @@
 //! ([`FindSession::set_formats`]) before a search, and again when any of them changes.
 
 use super::*;
-use crate::eval::number_locale::{formula_bar_shows, locale_of, NumberLocales, LOCALE_FIELDS};
+use crate::eval::number_locale::{formula_bar_shows, NumberLocales};
 
 thread_local! {
     /// The count of tables passed so far numbers each table.
@@ -38,7 +38,10 @@ pub(crate) struct FindFormats {
 
 #[derive(Clone, Debug)]
 pub struct FormatTable {
+    /// The locales Excel's own words aren't known for, packed.
     pub locales: Vec<String>,
+    /// The tags of the columns' locales, which `column_tags` counts from 1.
+    pub tags: Vec<String>,
     pub codes: Vec<String>,
     pub style_codes: Vec<u32>,
     pub column_codes: Vec<u32>,
@@ -49,12 +52,9 @@ pub struct FormatTable {
 impl FindFormats {
     /// Returns `None` when an index points past its table or the locale table is not whole.
     pub(crate) fn new(sheet: SheetHandle, table: FormatTable) -> Option<Self> {
-        let (rows, rest) = table.locales.as_chunks::<LOCALE_FIELDS>();
-        if !rest.is_empty() {
-            return None;
-        }
+        let locales = NumberLocales::new(&table.locales)?;
         let in_table = |index: u32, length: usize| usize_from_u32(index) <= length;
-        let tag_count = rows.len();
+        let tag_count = table.tags.len();
         let codes = &table.codes;
         if !table
             .style_codes
@@ -68,17 +68,15 @@ impl FindFormats {
         {
             return None;
         }
-        // US English's separators come first, then each passed locale's decimal and group.
-        let separators = rows
-            .iter()
-            .flat_map(|row| [&row[1], &row[2]])
-            .fold(ascii_set(".,"), |set, text| set | ascii_set(text));
+        // US English's separators come first, then those of each column's locale.
+        let separators = table.tags.iter().fold(ascii_set(".,"), |set, tag| {
+            let locale = locales.get(tag);
+            set | ascii_set(&locale.decimal) | ascii_set(&locale.group)
+        });
         let alphabets = codes
             .iter()
             .map(|code| code_alphabet(code, table.formulas).map(|set| set | separators))
             .collect();
-        let tags = rows.iter().map(|row| row[0].clone()).collect();
-        let locales = rows.iter().map(|row| (row[0].clone(), locale_of(row)));
         let shows: Vec<bool> = codes
             .iter()
             .map(|code| !is_general(code) && (!table.formulas || formula_bar_shows(code)))
@@ -94,8 +92,8 @@ impl FindFormats {
         Some(Self {
             sheet,
             generation,
-            locales: NumberLocales::new(locales),
-            tags,
+            locales,
+            tags: table.tags,
             codes: table.codes,
             alphabets,
             shows,
@@ -299,6 +297,7 @@ impl FindSession {
         &mut self,
         sheet: u32,
         locales: Vec<String>,
+        tags: Vec<String>,
         codes: Vec<String>,
         style_codes: Vec<u32>,
         column_codes: Vec<u32>,
@@ -307,6 +306,7 @@ impl FindSession {
     ) -> bool {
         let table = FormatTable {
             locales,
+            tags,
             codes,
             style_codes,
             column_codes,

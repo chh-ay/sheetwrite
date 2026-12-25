@@ -18,8 +18,9 @@ impl NumberFormatter {
         Self::default()
     }
 
-    /// Replaces the locales with those of `packed`, as `findTextsFormats`
-    /// takes them. US English needs none. False when the table is not whole.
+    /// Replaces the locales added before with those of `packed`, as
+    /// `findTextsFormats` takes them. Excel's own (en-US, en-GB, de-DE and
+    /// fr-FR) need none. False when the table is not whole.
     #[wasm_bindgen(js_name = setLocales)]
     pub fn set_locales(&mut self, packed: Vec<String>) -> bool {
         self.0.set_locales(&packed)

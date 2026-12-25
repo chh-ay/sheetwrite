@@ -34,7 +34,7 @@ const fixture = JSON.parse(
 beforeAll(() => initSheetwrite());
 
 describe("number locales", () => {
-  it("carries the separators, short date, long time and names Excel shows in each locale", () => {
+  it("carries the separators, short date and long time Excel shows in each locale", () => {
     for (const [
       tag,
       decimal,
@@ -42,24 +42,18 @@ describe("number locales", () => {
       date_separator,
       short_date,
       long_time,
-      months,
-      month_abbreviations,
-      days,
-      day_abbreviations,
+      ,
+      ,
+      ,
+      ,
       whole_date_shows_time,
     ] of fixture.locales) {
-      // The long date is `Intl`'s, not read off in Excel.
-      const { longDate: _long_date, ...excel_parts } = numberLocale(tag);
-      expect(excel_parts, tag).toEqual({
+      expect(numberLocale(tag), tag).toEqual({
         decimal,
         group,
         dateSeparator: date_separator,
         shortDate: short_date,
         longTime: long_time,
-        monthNames: months.split("|"),
-        monthAbbreviations: month_abbreviations.split("|"),
-        dayNames: days.split("|"),
-        dayAbbreviations: day_abbreviations.split("|"),
         wholeDateShowsTime: whole_date_shows_time,
       });
     }

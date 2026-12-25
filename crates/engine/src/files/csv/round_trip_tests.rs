@@ -99,6 +99,7 @@ fn write(store: &CellStore, sheet: SheetHandle, encoding: Encoding) -> Vec<u8> {
     let formats = EntryFormat::ALL.map(|format| format.code(&Conventions::us()).into_owned());
     let table = FormatTable {
         locales: Vec::new(),
+        tags: Vec::new(),
         codes: formats.to_vec(),
         style_codes: (1..=u32_from_usize(EntryFormat::ALL.len())).collect(),
         column_codes: Vec::new(),

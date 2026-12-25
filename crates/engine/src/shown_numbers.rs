@@ -10,7 +10,7 @@ use sheetwrite_document::CellInput;
 use crate::clock::ChosenClock;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::eval::number_format::{format_text, section_color};
-use crate::eval::number_locale::{locale_of, NumberLocales, LOCALE_FIELDS};
+use crate::eval::number_locale::NumberLocales;
 use crate::eval::text_entry::{Conventions, Entry, EntryFormat};
 use crate::files::csv::{convert, convert_typed, ColumnType, Convert, FieldValue};
 
@@ -117,7 +117,7 @@ impl NumberFormat<'_> {
     }
 }
 
-/// Shows numbers as cells do, in the locales the host has added.
+/// Shows numbers as cells do, in Excel's locales and those the host has added.
 #[derive(Debug, Default)]
 pub struct NumberFormatter {
     locales: NumberLocales,
@@ -158,15 +158,14 @@ impl NumberFormatter {
         (input, Cow::Borrowed(""))
     }
 
-    /// Replaces the locales with those of a packed table; false, keeping the
+    /// Replaces the locales added before with those of a packed table; false, keeping the
     /// ones before, when the table is not whole.
     pub fn set_locales(&mut self, packed: &[String]) -> bool {
-        let (rows, rest) = packed.as_chunks::<LOCALE_FIELDS>();
-        if !rest.is_empty() {
+        let Some(locales) = NumberLocales::new(packed) else {
             return false;
-        }
+        };
 
-        self.locales = NumberLocales::new(rows.iter().map(|row| (row[0].clone(), locale_of(row))));
+        self.locales = locales;
         true
     }
 

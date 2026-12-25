@@ -2,7 +2,8 @@
 //! `test/fixtures/number-locale-cases.json`, which the TypeScript
 //! `formatNumber` and `formulaBarText` read too.
 
-use super::number_locale::{NumberLocale, NumberLocales};
+use super::number_format::format_number;
+use super::number_locale::NumberLocales;
 
 const FIXTURE: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -116,39 +117,61 @@ fn row(json: &Json) -> &[Json] {
     items
 }
 
-fn names<const N: usize>(json: &Json) -> [String; N] {
-    let names: Vec<String> = text(json).split('|').map(str::to_owned).collect();
-    names.try_into().expect("name count")
+#[test]
+fn excels_locales_have_the_signs_and_words_read_off_in_excel() {
+    let (fixture, _) = value(FIXTURE);
+    let table = NumberLocales::default();
+    for locale in field(&fixture, "locales") {
+        let parts = row(locale);
+        let known = table.get(text(&parts[0]));
+        let shown = [
+            &known.decimal,
+            &known.group,
+            &known.date_separator,
+            &known.short_date,
+            &known.long_time,
+            &known.month_names,
+            &known.month_abbreviations,
+            &known.day_names,
+            &known.day_abbreviations,
+        ];
+        let read_off: Vec<&str> = parts[1..10].iter().map(text).collect();
+        assert_eq!(shown.map(AsRef::as_ref).to_vec(), read_off);
+        assert_eq!(
+            known.whole_date_shows_time,
+            matches!(parts[10], Json::Bool(true))
+        );
+    }
 }
 
-/// The fixture's locales, as the host would pass them once per session.
-fn locales(fixture: &Json) -> NumberLocales {
-    NumberLocales::new(field(fixture, "locales").iter().map(|locale| {
-        let parts = row(locale);
-        (
-            text(&parts[0]).to_owned(),
-            NumberLocale {
-                decimal: text(&parts[1]).to_owned(),
-                group: text(&parts[2]).to_owned(),
-                date_separator: text(&parts[3]).to_owned(),
-                short_date: text(&parts[4]).to_owned(),
-                long_time: text(&parts[5]).to_owned(),
-                long_date: "dddd, d. mmmm yyyy".to_owned(),
-                currency: String::new(),
-                month_names: names(&parts[6]),
-                month_abbreviations: names(&parts[7]),
-                day_names: names(&parts[8]),
-                day_abbreviations: names(&parts[9]),
-                whole_date_shows_time: matches!(parts[10], Json::Bool(true)),
-            },
-        )
-    }))
+/// TEXT(45000.123, code) in Excel 16.0.20625 with Windows in US English.
+#[test]
+fn text_shows_the_names_of_the_language_its_code_names() {
+    for (code, shown) in [
+        ("[$-407]mmmm", "März"),
+        ("[$-407]mmm", "Mrz"),
+        ("[$-407]dddd", "Mittwoch"),
+        ("[$-407]ddd", "Mi"),
+        ("[$-7]mmmm", "März"),
+        ("[$-409]mmmm", "March"),
+        ("[$-40C]mmmm", "mars"),
+        ("[$-40C]dddd", "mercredi"),
+        ("[$-407]#,##0.00", "45,000.12"),
+        ("[$-F800]dddd, mmmm dd, yyyy", "Wednesday, March 15, 2023"),
+        ("[$-F400]h:mm:ss AM/PM", "2:57:07 AM"),
+    ] {
+        assert_eq!(
+            format_number(45_000.123, code),
+            Ok(Some(shown.to_owned())),
+            "{code}"
+        );
+    }
 }
 
 #[test]
 fn cells_show_the_shared_locale_cases() {
     let (fixture, _) = value(FIXTURE);
-    let table = locales(&fixture);
+    let table = NumberLocales::default();
     let cases = field(&fixture, "cases");
     assert!(cases.len() > 1_000, "read {} cases", cases.len());
     let failures: Vec<String> = cases
@@ -177,7 +200,7 @@ fn cells_show_the_shared_locale_cases() {
 #[test]
 fn formula_bar_shows_the_shared_locale_cases() {
     let (fixture, _) = value(FIXTURE);
-    let table = locales(&fixture);
+    let table = NumberLocales::default();
     let failures: Vec<String> = field(&fixture, "formulaBar")
         .iter()
         .filter_map(|case| {
