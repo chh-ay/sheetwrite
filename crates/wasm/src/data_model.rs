@@ -1,0 +1,183 @@
+//! Excel's own data model: its part of a file, and the tables whose rows only it holds.
+
+use js_sys::{Float64Array, Int32Array};
+use sheetwrite_base::number_conversion::u32_from_usize;
+use sheetwrite_document::{PackedColumn, PackedValues, StoredColumnType};
+use sheetwrite_engine::files::xlsx::data_model::{ArrivingTable, ModelReader, TableLayout};
+use sheetwrite_engine::files::xlsx::Limits;
+use wasm_bindgen::prelude::*;
+
+use crate::cell_store::CellStore;
+
+/// The part `xl/model/item.data` of an `.xlsx` file.
+///
+/// @enginePublic Core reads the tables that only Excel's data model holds with this.
+#[wasm_bindgen]
+#[derive(Debug)]
+pub struct ExcelModel(ModelReader<Vec<u8>>);
+
+/// The columns of a table and how many rows they have.
+#[wasm_bindgen]
+#[derive(Debug)]
+pub struct ExcelModelTable(TableLayout);
+
+/// The rows of a column, for a writer that isn't in the engine.
+#[wasm_bindgen]
+#[derive(Debug)]
+pub struct ExcelModelColumn(PackedColumn);
+
+/// A table on its way into a store.
+#[wasm_bindgen]
+#[derive(Debug)]
+pub struct StoredTableImport(ArrivingTable);
+
+const fn type_name(column_type: StoredColumnType) -> &'static str {
+    match column_type {
+        StoredColumnType::Text => "text",
+        StoredColumnType::WholeNumber => "whole",
+        StoredColumnType::Decimal => "decimal",
+        StoredColumnType::Currency => "currency",
+        StoredColumnType::Date => "date",
+        StoredColumnType::Logical => "boolean",
+    }
+}
+
+#[wasm_bindgen]
+impl ExcelModel {
+    /// Fails for a part whose list of files can't be read. `unpacked_bytes_max` is the most that
+    /// a file of it, and all rows that are read, may take.
+    #[wasm_bindgen(constructor)]
+    pub fn new(part: Vec<u8>, unpacked_bytes_max: usize) -> Result<Self, JsError> {
+        let bytes_max = u64::from(u32_from_usize(unpacked_bytes_max));
+        let limits = Limits {
+            inflated_bytes_max: bytes_max,
+            part_bytes_max: bytes_max,
+        };
+        Ok(Self(ModelReader::open(part, &limits)?))
+    }
+
+    /// The path of each file in the part, with `\\` between the folders.
+    #[wasm_bindgen(js_name = paths)]
+    #[must_use]
+    pub fn paths(&self) -> Vec<String> {
+        self.0.paths().map(str::to_owned).collect()
+    }
+
+    /// The file at `index` of `paths`.
+    #[wasm_bindgen(js_name = file)]
+    pub fn file(&self, index: usize) -> Result<Vec<u8>, JsError> {
+        Ok(self.0.file(index)?)
+    }
+
+    /// The table with Excel's id `excel_id`.
+    #[wasm_bindgen(js_name = table)]
+    pub fn table(&self, excel_id: &str) -> Result<ExcelModelTable, JsError> {
+        Ok(ExcelModelTable(self.0.table(excel_id)?))
+    }
+
+    /// The column at `index` of `table`.
+    #[wasm_bindgen(js_name = column)]
+    pub fn column(
+        &mut self,
+        table: &ExcelModelTable,
+        index: usize,
+    ) -> Result<ExcelModelColumn, JsError> {
+        Ok(ExcelModelColumn(self.0.column(&table.0, index)?))
+    }
+
+    /// Begins to read a table for a store: the columns named `column_ids`.
+    #[wasm_bindgen(js_name = readTable)]
+    pub fn read_table(
+        &self,
+        excel_id: &str,
+        column_ids: Vec<String>,
+    ) -> Result<StoredTableImport, JsError> {
+        let table = ArrivingTable::open(&self.0, excel_id, column_ids)?;
+        Ok(StoredTableImport(table))
+    }
+}
+
+#[wasm_bindgen]
+impl ExcelModelTable {
+    #[wasm_bindgen(js_name = rowCount)]
+    #[must_use]
+    pub fn row_count(&self) -> u32 {
+        self.0.row_count()
+    }
+
+    #[wasm_bindgen(js_name = columnNames)]
+    #[must_use]
+    pub fn column_names(&self) -> Vec<String> {
+        let columns = self.0.columns();
+        columns.map(|(name, _)| name.to_owned()).collect()
+    }
+
+    /// `text`, `whole`, `decimal`, `currency`, `date` or `boolean` for each column.
+    #[wasm_bindgen(js_name = columnTypes)]
+    #[must_use]
+    pub fn column_types(&self) -> Vec<String> {
+        let columns = self.0.columns();
+        columns
+            .map(|(_, column_type)| type_name(column_type).to_owned())
+            .collect()
+    }
+}
+
+#[wasm_bindgen]
+impl ExcelModelColumn {
+    /// One number for each row: less than 3 is blank, 3 is the first value.
+    #[wasm_bindgen(js_name = ids)]
+    #[must_use]
+    pub fn ids(&self) -> Int32Array {
+        Int32Array::from(self.0.ids())
+    }
+
+    #[wasm_bindgen(js_name = texts)]
+    #[must_use]
+    pub fn texts(&self) -> Option<Vec<String>> {
+        match self.0.values() {
+            PackedValues::Texts(texts) => Some(texts.iter().map(|text| text.to_string()).collect()),
+            PackedValues::Numbers(_) | PackedValues::Scaled { .. } => None,
+        }
+    }
+
+    #[wasm_bindgen(js_name = numbers)]
+    #[must_use]
+    pub fn numbers(&self) -> Option<Float64Array> {
+        match self.0.values() {
+            PackedValues::Numbers(numbers) => Some(Float64Array::from(&**numbers)),
+            PackedValues::Texts(_) | PackedValues::Scaled { .. } => None,
+        }
+    }
+
+    /// Two numbers, if `(id + first) / second` is a row's value.
+    #[wasm_bindgen(js_name = scale)]
+    #[must_use]
+    pub fn scale(&self) -> Option<Vec<f64>> {
+        match self.0.values() {
+            PackedValues::Scaled { base, magnitude } => Some(vec![*base, *magnitude]),
+            PackedValues::Texts(_) | PackedValues::Numbers(_) => None,
+        }
+    }
+}
+
+#[wasm_bindgen]
+impl StoredTableImport {
+    /// Reads one more column of `model`. `false` if all are read.
+    #[wasm_bindgen(js_name = readColumn)]
+    pub fn read_column(&mut self, model: &mut ExcelModel) -> Result<bool, JsError> {
+        Ok(self.0.read_column(&mut model.0)?)
+    }
+
+    /// Reads what is left and gives the table to `store`, in place of the one with `id`.
+    #[wasm_bindgen(js_name = fill)]
+    pub fn fill(
+        self,
+        model: &mut ExcelModel,
+        store: &mut CellStore,
+        id: &str,
+        name: &str,
+    ) -> Result<(), JsError> {
+        Ok(self.0.finish(&mut model.0, &mut store.0, [id, name])?)
+    }
+}
