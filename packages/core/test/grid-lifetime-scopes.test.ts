@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it } from "bun:test";
 
-import { createGrid, initSheetwrite } from "../src/grid.js";
+import { buildGrid } from "../src/grid-start.js";
+import { initSheetwrite } from "../src/grid.js";
 import { createSpreadsheetShell } from "../src/shell.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import { makeColumnarData, makeWorkbook } from "./fixtures.js";
@@ -240,7 +241,7 @@ describe("grid destroy", () => {
     let summary: Promise<unknown>;
     // `using` destroys the grid where its block ends.
     {
-      using grid = createGrid(host, {
+      using grid = buildGrid(host, {
         workbook: makeWorkbook(ROWS),
         data: makeColumnarData(ROWS),
         config: { ribbon: true },
@@ -305,14 +306,14 @@ describe("grid destroy", () => {
     const host = mount_host();
     let toolbar_row: Element | null;
     {
-      using shell = createSpreadsheetShell(host, {
+      using shell = await createSpreadsheetShell(host, {
         grid: { workbook: makeWorkbook(3) },
         ribbon: true,
       });
       toolbar_row = shell.element.querySelector(".sheetwrite-shell-toolbar-row");
     }
     // A live shell's ribbon loads within the same wait.
-    const live = createSpreadsheetShell(mount_host(), {
+    const live = await createSpreadsheetShell(mount_host(), {
       grid: { workbook: makeWorkbook(3) },
       ribbon: true,
     });

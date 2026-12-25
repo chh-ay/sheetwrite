@@ -14,7 +14,7 @@ declare function workbookFor(data: ColumnarData): Workbook;
 async function openFile(file: File): Promise<Grid> {
   const data = await fromXlsxTable(await file.arrayBuffer(), options());
   grid.destroy();
-  return createGrid(host, { workbook: workbookFor(data), data });
+  return await createGrid(host, { workbook: workbookFor(data), data });
 }
 ```
 
@@ -40,7 +40,7 @@ npm install @sheetwrite/core @sheetwrite/xlsx
 ```
 
 ```ts compile
-import { createGrid, initSheetwrite } from "@sheetwrite/core";
+import { createGrid } from "@sheetwrite/core";
 import "@sheetwrite/core/styles.css";
 import {
   fromXlsxTable, toXlsxWorkbook, downloadBytes, isSheetwriteError,
@@ -64,7 +64,6 @@ const message = (error: unknown) => isSheetwriteError(error)
 const mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 export async function mountExcel(host: HTMLElement) {
-  await initSheetwrite({ addons: [xlsxAddon()] });
   const controller = new AbortController();
   const controls = document.createElement("div");
   const picker = document.createElement("input");
@@ -76,7 +75,10 @@ export async function mountExcel(host: HTMLElement) {
   controls.append(picker, save, status);
   host.before(controls);
   host.style.height = "480px";
-  let grid = createGrid(host, { workbook: workbookFor(initialData), data: initialData });
+  let grid = await createGrid(host, {
+    workbook: workbookFor(initialData), data: initialData,
+    engine: { addons: [xlsxAddon()] },
+  });
   const options = (): XlsxWorkbookOptions => ({
     signal: controller.signal, maxCells: 100_000,
     resourceLimits: { maxInputBytes: 8 * 1024 * 1024 },
@@ -99,7 +101,9 @@ export async function mountExcel(host: HTMLElement) {
       const data = await fromXlsxTable(await file.arrayBuffer(), options());
       if (controller.signal.aborted) return;
       grid.destroy();
-      grid = createGrid(host, { workbook: workbookFor(data), data });
+      grid = await createGrid(host, {
+        workbook: workbookFor(data), data, signal: controller.signal,
+      });
     });
   };
   save.onclick = () => void run(async () => {
@@ -130,7 +134,7 @@ try {
 
 ## Ownership and errors
 
-Await `initSheetwrite()` before creating a Grid. Keep the returned disposer in a single-page application and call it when the view leaves; `pagehide` covers this standalone example. The disposer aborts conversion, removes controls and destroys the Grid. A file parse failure keeps the current Grid. A successful import replaces it, so prior undo history does not carry over.
+`createGrid` loads the engine and installs the XLSX add-on, so await it. Keep the returned disposer in a single-page application and call it when the view leaves; `pagehide` covers this standalone example. The disposer aborts a conversion or a start that is still running, removes controls and destroys the Grid. A file parse failure keeps the current Grid. A successful import replaces it, so prior undo history does not carry over.
 
 Startup errors appear in the grid's element. Import and export errors appear beside the controls. No file is substituted when import fails.
 

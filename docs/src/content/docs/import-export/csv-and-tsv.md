@@ -16,7 +16,7 @@ await initSheetwrite();
 async function show(file: File, container: HTMLElement) {
   const { workbook, problems } = await openCsv(file);
   for (const problem of problems) console.warn(problem.at, problem.message);
-  return createGrid(container, { workbook });
+  return await createGrid(container, { workbook });
 }
 ```
 

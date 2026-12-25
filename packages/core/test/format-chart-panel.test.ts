@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
-import { createGrid, initSheetwrite } from "../src/grid.js";
+import { buildGrid } from "../src/grid-start.js";
+import { initSheetwrite } from "../src/grid.js";
 import { openChartElements } from "../src/panels/chart-elements.js";
 import { type ChartFormatElement, formatChartPanel } from "../src/panels/format-chart-panel.js";
 import { installCanvasTestStubs } from "../src/testing.js";
@@ -41,7 +42,7 @@ function chart(kind: ChartDefinition["kind"]): ChartDefinition {
 function grid_with(kind: ChartDefinition["kind"]): Grid {
   const host = document.createElement("div");
   document.body.appendChild(host);
-  const grid = createGrid(host, {
+  const grid = buildGrid(host, {
     workbook: {
       activeSheet: "s",
       sheets: [

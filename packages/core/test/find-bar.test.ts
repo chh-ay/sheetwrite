@@ -2,7 +2,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test
 
 import { expectSame } from "../../../test/expect-same.js";
 import { FindBar } from "../src/find-bar.js";
-import { createGrid, DEFAULT_THEME, initSheetwrite } from "../src/grid.js";
+import { buildGrid } from "../src/grid-start.js";
+import { DEFAULT_THEME, initSheetwrite } from "../src/grid.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { ColumnarData, Grid, Workbook } from "../src/types.js";
 import { makeWorkbook, mountHost } from "./fixtures.js";
@@ -33,7 +34,7 @@ const A = (row: number, col: number) => ({ sheet: "s1", row, col });
 /** A grid without its own find bar, and a FindBar over it. */
 function mount(data: ColumnarData, workbook: Workbook = makeWorkbook(data.rowCount)) {
   const host = mountHost();
-  const grid = createGrid(host, {
+  const grid = buildGrid(host, {
     workbook,
     data,
     config: { find: false, contextMenu: false, toolbar: false },
@@ -120,7 +121,7 @@ describe("FindBar options and Find All", () => {
     const base = makeWorkbook(3);
     const [first] = base.sheets;
     if (!first) throw new Error("makeWorkbook gives one sheet");
-    const grid = createGrid(host, {
+    const grid = buildGrid(host, {
       workbook: { ...base, sheets: [first, { ...first, id: "s2", name: "Sheet 2" }] },
       config: { find: false, contextMenu: false, toolbar: false },
     });

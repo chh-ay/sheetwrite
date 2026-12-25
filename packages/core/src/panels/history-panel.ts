@@ -4,7 +4,7 @@ import { shownNumberFormat } from "../cell-look.js";
 import { h } from "../dom.js";
 import { dropdown } from "../dropdown.js";
 import { isGeneralCode } from "../number-format-kind.js";
-import { createGridFromSnapshot } from "../persistence.js";
+import { gridFromSnapshot } from "../persistence.js";
 import type { SyncCoordinator } from "../sync.js";
 import type { Column } from "../types/cell.js";
 import type { Grid, GridPanel } from "../types/grid.js";
@@ -353,7 +353,7 @@ class HistoryPanel {
       "aria-label": "Read-only version preview",
     });
     section.append(host);
-    this.preview = createGridFromSnapshot(host, snapshot, {
+    this.preview = gridFromSnapshot(host, snapshot, {
       readOnly: true,
       config: { toolbar: false },
     });

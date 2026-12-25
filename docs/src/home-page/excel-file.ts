@@ -2,8 +2,9 @@
  * "They bring their Excel file": a sample workbook, or the reader's own file,
  * opened in the page and saved again as .xlsx.
  */
+import { chartsAddon } from "@sheetwrite/charts";
 import {
-  createGridFromSnapshot,
+  createGrid,
   downloadBytes,
   fromXlsxWorkbookFile,
   type Grid,
@@ -15,7 +16,7 @@ import {
 } from "@sheetwrite/core";
 import { pivotsAddon } from "@sheetwrite/core/pivots";
 
-import { installCharts, installXlsx } from "../lib/addons.js";
+import { installXlsx } from "../lib/addons.js";
 import {
   count,
   followInBar,
@@ -167,16 +168,18 @@ function follow_drops(section: HTMLElement, open: (file: File) => void): void {
 }
 
 export async function startExcelFile(section: HTMLElement): Promise<void> {
-  await initSheetwrite({ addons: [pivotsAddon()] });
-  await Promise.all([installCharts(), installXlsx()]);
+  await initSheetwrite({ addons: [pivotsAddon(), chartsAddon()] });
+  await installXlsx();
   const host = part<HTMLElement>(section, "#opened");
   const input = part<HTMLInputElement>(section, "[data-file]");
   let opened: OpenedFile | undefined;
-  let last_request = 0;
+  let last_request = new AbortController();
   scrollsWhenEntered(host);
 
   async function open(source: Blob | Promise<Blob>, name: string, is_sample = false) {
-    const request = ++last_request;
+    last_request.abort();
+    last_request = new AbortController();
+    const { signal } = last_request;
     section.toggleAttribute("data-waiting", true);
     const warnings: XlsxWorkbookWarning[] = [];
     try {
@@ -186,7 +189,7 @@ export async function startExcelFile(section: HTMLElement): Promise<void> {
         onWarning: (warning) => warnings.push(warning),
       });
       // The reader chose another file while this one was on its way.
-      if (request !== last_request) return;
+      if (signal.aborted) return;
       const least_rows = is_sample ? SAMPLE_ROWS : READER_ROWS;
       // A short file ends after its last row; Excel's sheet goes on. These rows stay empty, also when saved.
       const sheets = snapshot.sheets.map((sheet) => ({
@@ -195,14 +198,12 @@ export async function startExcelFile(section: HTMLElement): Promise<void> {
       }));
       opened?.grid.destroy();
       opened = undefined;
-      const grid = createGridFromSnapshot(
-        host,
-        { ...snapshot, sheets },
-        {
-          theme: file_theme(section, is_sample),
-          config: { tabs: true, toolbar: false, freezeBars: false },
-        },
-      );
+      const grid = await createGrid(host, {
+        snapshot: { ...snapshot, sheets },
+        signal,
+        theme: file_theme(section, is_sample),
+        config: { tabs: true, toolbar: false, freezeBars: false },
+      });
       opened = { grid, name, isSample: is_sample };
       fit(opened, section);
       const took = performance.now() - start;
@@ -210,7 +211,7 @@ export async function startExcelFile(section: HTMLElement): Promise<void> {
       describe(section, opened, took, warnings);
       section.toggleAttribute("data-failed", false);
     } catch (error) {
-      if (request !== last_request) return;
+      if (signal.aborted) return;
       const reason = error instanceof Error ? error.message : String(error);
       part(section, "[data-name]").textContent = `${name} could not be opened: ${reason}`;
       section.toggleAttribute("data-failed", true);
