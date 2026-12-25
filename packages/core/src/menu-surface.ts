@@ -57,7 +57,8 @@ function window_room(): PopupRoom {
 /**
  * Position of a popup of `size` anchored to `anchor`. The popup is
  * left-aligned with its anchor, sits on `placement.side` when it fits there,
- * and stays inside `room`.
+ * on the other side when it fits only there, and else on the roomier one. It
+ * stays inside `room`, over its anchor if it must.
  */
 export function popupPosition(
   anchor: Pick<DOMRectReadOnly, "left" | "top" | "bottom">,
@@ -65,14 +66,17 @@ export function popupPosition(
   placement: PopupPlacement,
   room: PopupRoom = window_room(),
 ): { left: number; top: number } {
-  const left = Math.max(room.left, Math.min(anchor.left, room.right - size.width));
   const below = anchor.bottom + placement.gap;
-  const above = anchor.top - size.height - placement.gap;
-  const fits_below = below + size.height <= room.bottom;
-  const fits_above = above >= room.top;
-  const prefer_below =
-    placement.side === "below" ? fits_below || !fits_above : !fits_above && fits_below;
-  return { left, top: Math.max(room.top, prefer_below ? below : above) };
+  const above = anchor.top - placement.gap - size.height;
+  const spare_below = room.bottom - size.height - below;
+  const spare_above = above - room.top;
+  const is_below =
+    spare_below >= 0 && spare_above >= 0 ? placement.side === "below" : spare_below >= spare_above;
+  const inside = (at: number, first: number, last: number) => Math.max(first, Math.min(at, last));
+  return {
+    left: inside(anchor.left, room.left, room.right - size.width),
+    top: inside(is_below ? below : above, room.top, room.bottom - size.height),
+  };
 }
 
 /**
