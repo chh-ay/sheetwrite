@@ -362,23 +362,21 @@ impl Document {
         previous: ObjectChanges,
         made_by: MadeBy,
     ) -> ObjectChanges {
-        match made_by {
-            MadeBy::ThisPerson => previous,
-            MadeBy::Undo | MadeBy::Peer => {
-                let leaving = rules::merges_on_tables(&self.objects, &previous);
-                let removed = ObjectChanges::default().removing(leaving.clone());
-                let gone = self.objects.apply(removed);
-                let mut changed = previous.joined_with(gone);
-                for key in &leaving {
-                    // It came with this edit, so nothing has changed there.
-                    if changed.get(key).is_some_and(Option::is_none) {
-                        changed.remove(key);
-                    }
-                }
-
-                changed
-            }
+        let leaving = match made_by {
+            MadeBy::ThisPerson => Vec::new(),
+            MadeBy::Undo | MadeBy::Peer => rules::merges_on_tables(&self.objects, &previous),
+        };
+        if leaving.is_empty() {
+            return previous;
         }
+
+        let removed = ObjectChanges::default().removing(leaving.clone());
+        let gone = self.objects.apply(removed);
+        let mut changed = previous.joined_with(gone);
+        // Where a merge came with this edit and goes, nothing has changed.
+        changed.retain(|key, before| before.is_some() || leaving.binary_search(key).is_err());
+
+        changed
     }
 
     /// Returns `moved` with the changed objects, all as they were before the
@@ -519,7 +517,7 @@ impl Document {
                 Err(ObjectRefusal::OverlapsMerge(_) | ObjectRefusal::OverlapsTable(_)),
                 MadeBy::Undo | MadeBy::Peer,
             ) => self.move_and_record(moved, changes, formulas),
-            (outcome, _) => Ok(outcome?),
+            (moved_or_refused, _) => Ok(moved_or_refused?),
         }
     }
 

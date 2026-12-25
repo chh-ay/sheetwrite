@@ -63,7 +63,7 @@ pub(crate) fn merges_on_tables(objects: &Objects, changed: &ObjectChanges) -> Ve
 }
 
 pub(crate) fn merges_on(objects: &Objects, scope: &ObjectScope, table: Area) -> Vec<ObjectKey> {
-    let merges = objects.meeting(scope, ObjectType::Merge, table);
+    let merges = objects.meeting(scope, ObjectType::Merge, &[table]);
 
     merges
         .into_iter()

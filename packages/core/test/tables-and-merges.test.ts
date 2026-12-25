@@ -47,10 +47,11 @@ test.each([
   expect(me.controller.commit(mine, "api").status).toBe("applied");
   expect(them.controller.commit(theirs, "api").status).toBe("applied");
   const messages: string[] = [];
-  const notify = ({ message }: { message: string }) => messages.push(message);
-  const lost = new LostMerges(() => me.store, { notify });
+  const lost = new LostMerges((message) => messages.push(message));
 
-  const here = lost.watch(theirs, false, () => me.controller.applyRemoteOperations(theirs));
+  const here = lost.watch(me.store, theirs, false, () =>
+    me.controller.applyRemoteOperations(theirs),
+  );
   const there = them.controller.applyRemoteOperations(mine);
 
   expect([here.status, there.status]).toEqual(["applied", "applied"]);
@@ -64,11 +65,10 @@ test("an own merge that waited and finds a table is reported once", () => {
   const { controller, store } = openDocument();
   controller.applyRemoteOperations([ADD_TABLE]);
   const messages: string[] = [];
-  const notify = ({ message }: { message: string }) => messages.push(message);
-  const lost = new LostMerges(() => store, { notify });
+  const lost = new LostMerges((message) => messages.push(message));
 
   for (let replay = 0; replay < 2; replay++) {
-    lost.watch([ON_TABLE], true, () => controller.applyRemoteOperations([ON_TABLE]));
+    lost.watch(store, [ON_TABLE], true, () => controller.applyRemoteOperations([ON_TABLE]));
   }
 
   expect(messages).toEqual([expect.stringContaining("Cells in a table can't be merged.")]);

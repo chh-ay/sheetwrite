@@ -113,9 +113,10 @@ impl Document {
 #[must_use]
 pub fn positions_of_merges_on_tables(tables: &[u32], merges: &[u32]) -> Option<Vec<u32>> {
     let scope = ObjectScope::Workbook;
-    let mut ids = Vec::with_capacity(merges.len() / 4);
+    let merged = areas_from(merges)?;
+    let mut ids = Vec::with_capacity(merged.len());
     let mut opened = ObjectChanges::default();
-    for (position, area) in (0..).zip(areas_from(merges)?) {
+    for (position, area) in (0..).zip(merged) {
         let id = counted_id(0, position)?;
         let merge = DocumentObject::Merge(Merge {
             id: id.clone(),

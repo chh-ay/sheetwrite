@@ -95,6 +95,7 @@ impl CellStore {
         let Some(area) = area_at((row, column), (row_count, column_count)) else {
             return BLOCK_INVALID;
         };
+
         let handle = SheetHandle::from_raw(sheet);
         // Only someone else's sort and an undo take a spill apart.
         let made_by = if takes_spills_apart {
@@ -102,6 +103,7 @@ impl CellStore {
         } else {
             MadeBy::ThisPerson
         };
+
         self.reorder_rows(handle, area, order, takes_spills_apart, made_by)
     }
 
