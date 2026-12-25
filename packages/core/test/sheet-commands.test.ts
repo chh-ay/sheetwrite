@@ -249,7 +249,9 @@ describe("the sheet menu", () => {
       const tab = host.querySelector<HTMLElement>(`[role="tab"][data-sheet-id="${id}"]`);
       if (!tab) throw new Error(`expected the tab of ${id}`);
       tab.focus();
-      tab.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+      tab.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true }),
+      );
     };
     set("a", 0, { kind: "literal", value: 5 });
 
@@ -266,8 +268,11 @@ describe("the sheet menu", () => {
     await answerDialog(host, "Delete");
     expect(names()).toEqual(["Costs", "Old", "Notes"]);
 
+    set("d", 0, { kind: "literal", value: 7 });
     remove("b");
     expect(names()).toEqual(["Old", "Notes"]);
+    // Notes shows now, and the tab's key didn't clear its cell.
+    expect(store.getCell({ sheet: "d", row: 0, col: 0 }).resolved).toBe(7);
     expect(host.querySelector(".sheetwrite-dialog")).toBeNull();
   });
 });

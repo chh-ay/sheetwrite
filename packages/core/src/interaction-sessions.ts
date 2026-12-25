@@ -2141,7 +2141,8 @@ export class InteractionSessions {
       (target instanceof HTMLInputElement ||
         target instanceof HTMLTextAreaElement ||
         (target instanceof HTMLElement && target.isContentEditable));
-    if (in_editable_widget) return;
+    // A key that a sheet tab has done isn't for the cells either.
+    if (in_editable_widget || (e.defaultPrevented && target !== this.deps.host)) return;
     // A key pressed while a command loads its code acts after that command.
     if (this.deps.holdKey(e)) {
       e.preventDefault();
