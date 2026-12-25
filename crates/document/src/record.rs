@@ -415,13 +415,21 @@ pub(crate) fn write_list<'r, T: Record + 'r>(
     out: &mut String,
     entries: impl IntoIterator<Item = &'r T>,
 ) {
+    write_list_with(out, entries, Record::write);
+}
+
+pub(crate) fn write_list_with<T>(
+    out: &mut String,
+    entries: impl IntoIterator<Item = T>,
+    write: impl Fn(T, &mut String),
+) {
     out.push('[');
     for (position, entry) in entries.into_iter().enumerate() {
         if position > 0 {
             out.push(',');
         }
 
-        entry.write(out);
+        write(entry, out);
     }
 
     out.push(']');

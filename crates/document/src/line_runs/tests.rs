@@ -252,6 +252,71 @@ fn runs_out_of_order_or_off_the_sheet_are_refused() {
     }
 }
 
+#[test]
+fn all_columns_with_three_widths_are_three_entries() {
+    let width_of = |column: u32| wide(f64::from(10 + 5 * column.div_euclid(6000)));
+    let each_column = (0..=LAST_COLUMN).map(|column| (columns(column, column), width_of(column)));
+    let runs = LineRuns::new(each_column).unwrap();
+
+    let three = concat!(
+        r#"[{"firstIndex":0,"lastIndex":5999,"settings":{"width":10}},"#,
+        r#"{"firstIndex":6000,"lastIndex":11999,"settings":{"width":15}},"#,
+        r#"{"firstIndex":12000,"lastIndex":16383,"settings":{"width":20}}]"#,
+    );
+    assert_eq!(to_json(&runs), three);
+}
+
+#[test]
+fn widths_that_no_column_has_any_more_take_no_memory() {
+    let kept = columns(9, 9);
+    let mut runs = LineRuns::new([(kept, wide(7.0))]).unwrap();
+    for step in 1..=1000 {
+        let dragged = wide(f64::from(step) / 8.0);
+        let undo = runs.change(&patch(columns(2, 2), dragged.to_patch()));
+        assert!(!undo.is_empty(), "{step}");
+    }
+
+    assert!(runs.values.listed.len() <= super::SWEEP_AT_LEAST);
+    assert_eq!(runs.get(2), Some(&wide(125.0)));
+    assert_eq!(runs.get(9), Some(&wide(7.0)));
+}
+
+#[test]
+fn a_patch_of_two_distant_rows_leaves_those_between_alone() {
+    let last = Axis::Row.length() - 1;
+    let hide = LineRuns::new([
+        (rows(0, 0), hidden().to_patch()),
+        (rows(last, last), hidden().to_patch()),
+    ]);
+    let mut runs = recorded_rows();
+    let undo = runs.change(&hide.unwrap());
+    assert_eq!(
+        shown(&runs),
+        "1-1 hidden, 4-4 tall, 5-5 hidden, 7-9 grouped, 1048576-1048576 hidden"
+    );
+
+    runs.change(&undo);
+    assert_eq!(runs, recorded_rows());
+}
+
+/// Another sheet numbers its settings itself.
+#[test]
+fn cut_rows_keep_their_settings_on_another_sheet() {
+    let mut from = recorded_rows();
+    let mut to = LineRuns::new([(rows(0, 0), grouped()), (rows(20, 21), hidden())]).unwrap();
+    let before = to.clone();
+
+    let cut = from.cut(rows(3, 4));
+    let undo = to.paste(&cut, rows(20, 21));
+    assert_eq!(shown(&from), "7-9 grouped");
+    assert_eq!(shown(&to), "1-1 grouped, 21-21 tall, 22-22 hidden");
+
+    from.paste(&to.cut(rows(20, 21)), rows(3, 4));
+    to.change(&undo);
+    assert_eq!(from, recorded_rows());
+    assert_eq!(to, before);
+}
+
 struct Random(u64);
 
 impl Random {

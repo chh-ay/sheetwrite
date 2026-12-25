@@ -54,6 +54,38 @@ pub enum SettingsChange {
     Protection(Option<Box<SheetProtection>>),
 }
 
+impl SettingsChange {
+    /// The change for the same rows and columns after somebody else's edit of lines
+    /// on its sheet; `None` when they are gone. The second value says whether a part
+    /// of it is gone with its lines.
+    pub(crate) fn after_lines(&self, shift: LineShift) -> (Option<Self>, bool) {
+        match self {
+            Self::Rows(patches) => {
+                let (after, has_lost) = patches.after_shift(shift);
+                ((!after.is_empty()).then_some(Self::Rows(after)), has_lost)
+            }
+            Self::Columns(patches) => {
+                let (after, has_lost) = patches.after_shift(shift);
+                let left = (!after.is_empty()).then_some(Self::Columns(after));
+                (left, has_lost)
+            }
+            Self::Frozen(frozen) => (Some(Self::Frozen(frozen.after_shift(shift))), false),
+            Self::Filter(Some(filter)) => {
+                let after = filter.after_shift(Shift::Lines(shift));
+                let is_gone = after.is_none();
+                (after.map(|left| Self::Filter(Some(left))), is_gone)
+            }
+            Self::PageSetup(setup) => {
+                let after = setup.after_shift(Shift::Lines(shift));
+                (Some(Self::PageSetup(Box::new(after))), false)
+            }
+            Self::Filter(None) | Self::LineDefaults(_) | Self::View(_) | Self::Protection(_) => {
+                (Some(self.clone()), false)
+            }
+        }
+    }
+}
+
 /// The settings of whole rows and columns that are cut.
 pub(crate) struct CutSettings {
     rows: Option<LineRuns<RowSettings>>,
@@ -199,17 +231,15 @@ impl SheetSettings {
 
     /// Returns what an undo has to change after it has cut the cells back.
     pub(crate) fn paste(&mut self, cut: Cut, settings: CutSettings) -> Vec<SettingsChange> {
-        let lines = |axis| (cut.source().lines(axis), cut.target().lines(axis));
+        let landing = cut.target();
         let mut undo = Vec::new();
         if let Some(rows) = settings.rows {
-            let (from, landing) = lines(Axis::Row);
-            let lost = self.rows.paste(rows, from, landing);
+            let lost = self.rows.paste(&rows, landing.lines(Axis::Row));
             undo.extend((!lost.is_empty()).then_some(SettingsChange::Rows(lost)));
         }
 
         if let Some(columns) = settings.columns {
-            let (from, landing) = lines(Axis::Column);
-            let lost = self.columns.paste(columns, from, landing);
+            let lost = self.columns.paste(&columns, landing.lines(Axis::Column));
             undo.extend((!lost.is_empty()).then_some(SettingsChange::Columns(lost)));
         }
 

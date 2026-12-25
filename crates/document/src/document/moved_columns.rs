@@ -48,7 +48,7 @@ impl Document {
         let landing = cut.target().lines(Axis::Column);
         let taken = self.with_settings_of(source_id, |settings| settings.columns.cut(from));
         let lost = self.with_settings_of(target_id, |settings| {
-            settings.columns.paste(taken, from, landing)
+            settings.columns.paste(&taken, landing)
         });
         Some((target_id.clone(), SettingsChange::Columns(lost)))
     }
