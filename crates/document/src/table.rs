@@ -8,7 +8,7 @@ pub use filter::TableFilterColumns;
 pub use headers::HeaderText;
 
 use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::{Area, Axis, CellPos};
+use sheetwrite_base::{name_key, Area, Axis, CellPos};
 
 use crate::column_id::ColumnId;
 use crate::ids::{ObjectId, ObjectScope};
@@ -20,7 +20,7 @@ use crate::short_text::ShortText;
 use crate::sort_keys::TableSortKeys;
 use crate::sorted_positions::are_different;
 use crate::tabs::Tabs;
-use crate::text_rules::{folded, is_within};
+use crate::text_rules::is_within;
 
 const NAME_UNITS_MAX: usize = 255;
 const COLUMN_COUNT_MAX: usize = 16_384;
@@ -74,7 +74,7 @@ fn have_own_ids_and_names(columns: &[TableColumn]) -> bool {
     let id_of = |position: usize| columns.get(position).map(|column| &column.id);
     let names: Vec<_> = columns
         .iter()
-        .map(|column| folded(column.name.as_str()))
+        .map(|column| name_key(column.name.as_str()))
         .collect();
 
     are_different(columns.len(), &|one, other| id_of(one).cmp(&id_of(other)))

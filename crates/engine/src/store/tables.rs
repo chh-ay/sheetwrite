@@ -79,25 +79,6 @@ fn rows_only_grew(previous: &Table, table: &Table) -> bool {
         && table.row_end >= previous.row_end
 }
 
-/// `A1` or `R1C1`, also past the end of a sheet. A saved table can't be named so either.
-fn reads_as_cell(name: &str) -> bool {
-    let is_number = |digits: &str| {
-        !digits.starts_with('0')
-            && !digits.is_empty()
-            && digits.bytes().all(|digit| digit.is_ascii_digit())
-    };
-    let lower = name.to_ascii_lowercase();
-    let numbers = lower
-        .strip_prefix('r')
-        .and_then(|rest| rest.split_once('c'));
-    let column = lower.trim_end_matches(|character: char| character.is_ascii_digit());
-
-    numbers.is_some_and(|(row, column)| is_number(row) && is_number(column))
-        || (1..=3).contains(&column.len())
-            && column.bytes().all(|letter| letter.is_ascii_lowercase())
-            && lower.strip_prefix(column).is_some_and(is_number)
-}
-
 /// `None` when an id or a name is empty, too long or there twice.
 fn table_columns(ids: &[String], names: &[String]) -> Option<TableColumns> {
     let columns = ids.iter().zip(names).map(|(id, name)| {
@@ -146,7 +127,6 @@ impl CellStore {
             || row_end >= self.sheets[handle].cells.row_count()
             || col_end >= self.sheets[handle].cells.n_cols()
             || !matches!(parse(name), Ok(Ast::Name(_)))
-            || reads_as_cell(name)
             // The document doesn't have the defined names yet.
             || self.bindings.names.defines(&workbook_name_key(name))
         {

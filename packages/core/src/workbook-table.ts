@@ -317,7 +317,7 @@ export function tableFitsSnapshot(
   before: readonly WorkbookTable[],
 ): boolean {
   const { start, end } = table.range;
-  const name = table.name.toLowerCase();
+  const name = formulaNameKey(table.name);
 
   return (
     validateWorkbookTableName(table.name).ok &&
@@ -326,11 +326,11 @@ export function tableFitsSnapshot(
     start.col <= end.col &&
     table.columns.length === end.col - start.col + 1 &&
     are_different(table.columns.map((column) => column.id)) &&
-    are_different(table.columns.map((column) => column.name.toLowerCase())) &&
+    are_different(table.columns.map((column) => formulaNameKey(column.name))) &&
     !before.some(
       (other) =>
         other.id === table.id ||
-        other.name.toLowerCase() === name ||
+        formulaNameKey(other.name) === name ||
         rangesIntersect(other.range, table.range),
     )
   );

@@ -79,6 +79,7 @@ import {
   type DocumentValidationError,
   isValidCalculationSettings,
   storedCalculationSettings,
+  validateDocumentOperationShape,
 } from "../document-protocol.js";
 import {
   type EngineName,
@@ -255,6 +256,7 @@ import type { Style } from "../types/style.js";
 import type { WorkbookTable } from "../types/table.js";
 import type { ChangeEvent } from "../types/transaction.js";
 import type { ValidationReads } from "../validation-rule.js";
+import { tableFitsSnapshot, validateWorkbookTableName } from "../workbook-table.js";
 import type { SnapshotCells } from "../xlsx-cells.js";
 import type { ApplyOptions } from "./apply-options.js";
 import { dropInactiveTableFilters, tableHidesRows } from "./autofilter.js";
@@ -818,7 +820,9 @@ export class StoreDataEngine {
       this.view.flushHiddenRows();
       for (const sheet of workbook.sheets) {
         for (const table of sheet.tables ?? []) {
-          if (!this.sync_table(sheet, table, true)) {
+          const is_table =
+            validateDocumentOperationShape({ op: "addTable", table }, "table").length === 0;
+          if (!is_table || !this.sync_table(sheet, table, true)) {
             throw store_failure(
               "invalid-snapshot",
               errorMessage("store-table-invalid", `invalid workbook table: ${table.id}`),
@@ -1357,7 +1361,7 @@ export class StoreDataEngine {
   private sync_table(sheet: Sheet, table: WorkbookTable, is_new: boolean): boolean {
     const { range } = table;
     // The binding would cut a number past 32 bits.
-    if (!rangeInSheet(range, sheet)) return false;
+    if (!rangeInSheet(range, sheet) || !validateWorkbookTableName(table.name).ok) return false;
     const text_bytes =
       (table.id.length +
         table.name.length +
@@ -5139,6 +5143,16 @@ export class StoreDataEngine {
       rowHeights: new Map(),
       hiddenRows: new Set(),
     };
+
+    // A sheet that was built and taken away again leaves `#REF!` in formulas that wait for it.
+    const tables = this.workbook.sheets.flatMap((one) => one.tables ?? []);
+    const names = new Set(this.workbook.namedRanges?.map((one) => formulaNameKey(one.name)));
+    for (const table of sheet.tables ?? []) {
+      if (names.has(formulaNameKey(table.name)) || !tableFitsSnapshot(table, sheet, tables)) {
+        return false;
+      }
+      tables.push(table);
+    }
 
     // Charts may read sheets already present, so bounds are checked against every tab.
     if (snapshot.charts) {

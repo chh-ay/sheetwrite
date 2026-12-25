@@ -176,6 +176,29 @@ describe("canonical workbook tables", () => {
     expect(validateWorkbookSnapshot(snapshot([candidate])).ok).toBe(false);
   });
 
+  it("leaves no trace of a sheet that is refused for its table", () => {
+    const store = new SheetwriteStore(workbook([table()]));
+    const at = { sheet: "summary", row: 0, col: 0 };
+    store.applyTransaction({
+      patches: [{ op: "set", addr: at, value: { kind: "formula", src: "=New!A1" } }],
+    });
+    const taken = { ...table(), range: { ...table().range, sheet: "new" } };
+    const sheet = { ...snapshot().sheets[1]!, id: "new", name: "New", tables: [taken] };
+
+    expect(store.applyTransaction({ patches: [{ op: "addSheet", sheet }] }).status).not.toBe(
+      "applied",
+    );
+
+    expect(store.getFormula(at)).toBe("=New!A1");
+    store.dispose();
+  });
+
+  it("doesn't open a workbook whose table couldn't be saved", () => {
+    const decomposed = table();
+    decomposed.columns[0]!.name = "Cafe\u0301";
+    expect(() => new SheetwriteStore(workbook([decomposed]))).toThrow("invalid workbook table");
+  });
+
   it("checks a saved table's names as strictly as an edit does", () => {
     const changes = (length: number): ((table: WorkbookTable) => void)[] => [
       (saved) => (saved.name = "x".repeat(length)),
@@ -193,9 +216,15 @@ describe("canonical workbook tables", () => {
     expect(changes(255).map(accepted)).toEqual(Array(3).fill([true, true]));
     expect(changes(256).map(accepted)).toEqual(Array(3).fill([false, false]));
 
-    const names = ["A1", "XFE1", "R1C1", "a b", "1a", "a?b"];
+    const names = ["A1", "XFE1", "R1C1", "a b", "1a", "a?b", "a$", "a ", "a\t"];
     const named = names.map((name) => accepted((saved) => (saved.name = name)));
     expect(named).toEqual(names.map(() => [false, false]));
+
+    const same_columns = accepted((saved) => {
+      saved.columns[0]!.name = "Maße";
+      saved.columns[1]!.name = "Masse";
+    });
+    expect(same_columns).toEqual([false, false]);
   });
 
   it("takes a totals-row label as long as a cell's text", () => {

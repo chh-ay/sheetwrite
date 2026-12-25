@@ -2,11 +2,13 @@
 //! two are the same, so Excel changes a text that is there already. Recorded in
 //! Excel 16.0 (build 20625).
 
+use sheetwrite_base::name_key;
+
 use super::series::next_in_series;
 use super::{Table, TableColumn, TableColumns};
 use crate::column_id::ColumnId;
 use crate::record::checked_text;
-use crate::text_rules::{folded, is_within};
+use crate::text_rules::is_within;
 
 /// Excel cuts a longer text off.
 const HEADER_UNITS_MAX: usize = 255;
@@ -17,25 +19,25 @@ checked_text! {
     HeaderText: |text: &str| !text.is_empty() && is_within(text, HEADER_UNITS_MAX)
 }
 
-/// The names in use, in lower case.
+/// The keys of the names in use.
 struct TakenNames(Vec<String>);
 
 impl TakenNames {
     fn of<'c>(columns: impl IntoIterator<Item = &'c TableColumn>) -> Self {
         let names = columns
             .into_iter()
-            .map(|column| folded(column.name.as_str()));
+            .map(|column| name_key(column.name.as_str()));
 
         Self(names.collect())
     }
 
     fn take(&mut self, name: HeaderText) -> HeaderText {
-        self.0.push(folded(name.as_str()));
+        self.0.push(name_key(name.as_str()));
         name
     }
 
     fn free(&self, name: &str) -> Option<HeaderText> {
-        let own = folded(name);
+        let own = name_key(name);
         let is_free = !self.0.contains(&own);
 
         is_free.then(|| HeaderText::new(name)).flatten()
@@ -58,7 +60,7 @@ impl TakenNames {
     }
 
     fn numbered(&self, start: &str, first_number: u32) -> HeaderText {
-        let start_in_use = folded(start);
+        let start_in_use = name_key(start);
         let in_use = self.0.iter().filter_map(|name| {
             let number = name.strip_prefix(&start_in_use)?;
             number
