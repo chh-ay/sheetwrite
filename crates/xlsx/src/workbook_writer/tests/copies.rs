@@ -215,6 +215,9 @@ fn copy(workbook: &OpenWorkbook<'_>, sheets: &[ReadSheet]) -> Result<Vec<u8>> {
     writer.finish()
 }
 
+/// Its header cells contradict its tables, with which Excel opens no workbook.
+const DAMAGED: &str = "sheetwrite-0.8.1-table-headers.xlsx";
+
 /// Every workbook of the repository that the reader opens is written from what it read, and then
 /// reads the same.
 #[test]
@@ -237,7 +240,13 @@ fn a_copy_of_every_workbook_reads_the_same() {
                 continue;
             };
 
-            let bytes = copy(&original, &sheets).unwrap_or_else(|error| panic!("{name}: {error}"));
+            let copied = copy(&original, &sheets);
+            if name == DAMAGED {
+                assert!(copied.is_err(), "{name} is written as damaged as it was");
+                continue;
+            }
+
+            let bytes = copied.unwrap_or_else(|error| panic!("{name}: {error}"));
             let mut read = WorkbookReader::open(Cursor::new(bytes.as_slice()), &limits)
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
 

@@ -1,5 +1,5 @@
 use super::*;
-use crate::calc::{rename_table_refs, same_name, WrittenTableRef};
+use crate::calc::{rename_table_refs, WrittenTableRef};
 use crate::tables::Table;
 
 /// Points each name `old` at the table `name`; returns whether there was one.

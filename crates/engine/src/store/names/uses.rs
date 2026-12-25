@@ -135,11 +135,7 @@ impl<'a> NameUses<'a> {
     /// Inside its LET, a variable reads its own value whatever defined name is spelled the same, as
     /// in Excel.
     fn add(&mut self, name: &'a str) {
-        if !self
-            .locals
-            .iter()
-            .any(|local| local.eq_ignore_ascii_case(name))
-        {
+        if !self.locals.iter().any(|local| same_name(local, name)) {
             self.names.push(Cow::Borrowed(name));
         }
     }

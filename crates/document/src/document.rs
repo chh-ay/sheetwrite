@@ -503,11 +503,11 @@ impl Document {
     /// Takes [`Self::move_cells`] back, when the cells couldn't move after all.
     pub fn take_back(&mut self, moved: &MovedCells<'_>, outcome: MovedDocument) {
         self.take_back_objects(MovedObjects {
-            problems: Vec::new(),
             previous: outcome.previous_objects,
             shifted: outcome.shifted_objects,
             not_restored_by_moving_back: outcome.not_restored_by_moving_back.objects,
             after_moving_back: ObjectChanges::default(),
+            problems: Vec::new(),
         });
         self.move_settings(&moved.reversed());
         self.restore_settings(outcome.not_restored_by_moving_back.settings);
@@ -649,11 +649,11 @@ impl Document {
             self.left_by_moving_back(&previous, &back);
 
         Ok(MovedObjects {
-            problems: Vec::new(),
             previous,
             shifted: None,
             not_restored_by_moving_back,
             after_moving_back,
+            problems: Vec::new(),
         })
     }
 

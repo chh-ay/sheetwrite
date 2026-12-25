@@ -52,9 +52,10 @@ use uses::{
 use super::CellStore;
 use crate::calc::{
     bind_defined_names, carry_bounds, for_each_table_ref, is_external_sheet, parse_name,
-    relative_reach, resolve_structured_refs, rewrite_axis, sheet_name_needs_quotes,
-    translate_name_refs, workbook_name_key, write_sheet_name, Ast, AxisEdit, NameId, NameUse,
-    NamedRangeRef, NodeVisit, RangeFlags, RefFlags, SheetRef, WrittenNames, SHEET_COLS, SHEET_ROWS,
+    relative_reach, resolve_structured_refs, rewrite_axis, same_name, sheet_name_needs_quotes,
+    translate_name_refs, workbook_name_key, write_sheet_name, Ast, AxisEdit, NameId, NameKey,
+    NameUse, NamedRangeRef, NodeVisit, RangeFlags, RefFlags, SheetRef, WrittenNames, SHEET_COLS,
+    SHEET_ROWS,
 };
 use crate::cell_area::area_between;
 use crate::cell_move::{move_cell_refs, CellMove, Fate};
@@ -105,11 +106,11 @@ pub(crate) struct NameTable {
 
 #[derive(Default)]
 struct NameParts {
-    ids: FxHashMap<Box<str>, NameId>,
+    ids: FxHashMap<NameKey, NameId>,
     entries: Vec<NameEntry>,
 }
 
-type KeyAndSpelling = (Box<str>, Box<str>);
+type KeyAndSpelling = (NameKey, Box<str>);
 
 type ScopedDefinition = (Option<SheetHandle>, DefinedName);
 
@@ -119,7 +120,7 @@ type FormulaCell = (SheetHandle, u32, u32);
 
 #[derive(Default)]
 struct UnsettledNames {
-    ids: FxHashMap<Box<str>, NameId>,
+    ids: FxHashMap<NameKey, NameId>,
     /// In id order.
     names: Vec<KeyAndSpelling>,
 }
@@ -448,20 +449,18 @@ impl<'a> NameScope<'a> {
 }
 
 impl NameTable {
-    /// `key` is a folded name.
-    fn intern(&self, key: String, spelling: &str) -> Option<NameId> {
+    fn intern(&self, key: NameKey, spelling: &str) -> Option<NameId> {
         if let Some(id) = self.id(&key) {
             return Some(id);
         }
         let mut pending = self.unsettled.try_borrow_mut().ok()?;
         let unsettled = pending.get_or_insert_with(Box::default);
-        if let Some(&id) = unsettled.ids.get(key.as_str()) {
+        if let Some(&id) = unsettled.ids.get(&key) {
             return Some(id);
         }
         let id = NameId::at(self.entries().len() + unsettled.names.len())?;
-        let boxed_key: Box<str> = key.into_boxed_str();
-        unsettled.names.push((boxed_key.clone(), spelling.into()));
-        unsettled.ids.insert(boxed_key, id);
+        unsettled.names.push((key.clone(), spelling.into()));
+        unsettled.ids.insert(key, id);
         Some(id)
     }
 
@@ -536,11 +535,11 @@ impl NameTable {
             id.index()
                 .checked_sub(self.entries().len())
                 .and_then(|index| names.get(index))
-                .is_some_and(|(key, _)| key.contains('!'))
+                .is_some_and(|(_, spelling)| spelling.contains('!'))
         })
     }
 
-    pub(super) fn id(&self, key: &str) -> Option<NameId> {
+    pub(super) fn id(&self, key: &NameKey) -> Option<NameId> {
         self.parts.as_deref()?.ids.get(key).copied()
     }
 
@@ -595,7 +594,7 @@ impl NameTable {
         }
     }
 
-    pub(super) fn get(&self, scope: Option<SheetHandle>, key: &str) -> Option<&DefinedName> {
+    pub(super) fn get(&self, scope: Option<SheetHandle>, key: &NameKey) -> Option<&DefinedName> {
         self.defined_at(scope, self.id(key)?)
     }
 
@@ -603,7 +602,7 @@ impl NameTable {
     pub(super) fn insert(
         &mut self,
         scope: Option<SheetHandle>,
-        key: String,
+        key: NameKey,
         spelling: &str,
         definition: DefinedName,
     ) -> Option<NameId> {
@@ -626,7 +625,7 @@ impl NameTable {
     }
 
     /// Returns the name's id when there was a definition.
-    pub(super) fn remove(&mut self, scope: Option<SheetHandle>, key: &str) -> Option<NameId> {
+    pub(super) fn remove(&mut self, scope: Option<SheetHandle>, key: &NameKey) -> Option<NameId> {
         let id = self.id(key)?;
         let entry = self.entries_mut().get_mut(id.index())?;
         let before = entry.definitions.len();
@@ -639,7 +638,7 @@ impl NameTable {
         removed.then_some(id)
     }
 
-    pub(super) fn defines(&self, key: &str) -> bool {
+    pub(super) fn defines(&self, key: &NameKey) -> bool {
         self.id(key)
             .and_then(|id| self.entry(id))
             .is_some_and(|entry| !entry.definitions.is_empty())
@@ -730,9 +729,9 @@ impl NameTable {
             return;
         };
         metadata.add_payload(size_of::<NameParts>(), size_of::<NameParts>());
-        metadata.add_hash_table::<Box<str>, NameId>(parts.ids.len(), parts.ids.capacity());
+        metadata.add_hash_table::<NameKey, NameId>(parts.ids.len(), parts.ids.capacity());
         for key in parts.ids.keys() {
-            metadata.add_payload(key.len(), key.len());
+            metadata.add_payload(key.heap_bytes(), key.heap_bytes());
         }
         let bytes = parts.entries.capacity() * size_of::<NameEntry>();
         metadata.add_payload(parts.entries.len() * size_of::<NameEntry>(), bytes);

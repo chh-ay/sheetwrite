@@ -29,7 +29,7 @@ import { argumentLabel, signature } from "./functions/signature.js";
 import type { FormulaFunctionMetadata } from "./functions/types.js";
 import { listStep } from "./list-step.js";
 import { fillsScreen, POPUP_VIEWPORT_MARGIN } from "./menu-surface.js";
-import { sheetNameKey } from "./name-key.js";
+import { formulaNameKey, sheetNameKey } from "./name-key.js";
 import { storeEngine } from "./store/engine-registry.js";
 import { checkStylePart } from "./style-parts.js";
 import { tableColumnText } from "./table-column-text.js";
@@ -195,7 +195,7 @@ function misspelled_names(
   const fixes = new Map<FormulaDiagnostic, FormulaFix>();
   const known = [...names.names, ...names.tables.map((table) => table.name)];
   if (known.length === 0) return fixes;
-  const keys = new Set(known.map((name) => name.toUpperCase()));
+  const keys = new Set(known.map(formulaNameKey));
   for (const token of analysis.tokens) {
     if (token.kind !== "function") continue;
     const called = text.slice(token.from, token.to).toUpperCase();
@@ -203,7 +203,7 @@ function misspelled_names(
   }
   for (const token of analysis.tokens) {
     const name = text.slice(token.from, token.to);
-    if (token.kind !== "name" || keys.has(name.toUpperCase()) || text.charAt(token.to) === "[") {
+    if (token.kind !== "name" || keys.has(formulaNameKey(name)) || text.charAt(token.to) === "[") {
       continue;
     }
     const near = nearest_name(name, known);
@@ -237,13 +237,13 @@ function unescaped_columns(
     const before = analysis.tokens[index - 1];
     const table_name =
       before?.to === token.from ? text.slice(before.from, before.to) : names.cellTable;
-    const table_key = table_name?.toUpperCase();
-    const table = names.tables.find(({ name }) => name.toUpperCase() === table_key);
+    const table_key = table_name === undefined ? undefined : formulaNameKey(table_name);
+    const table = names.tables.find(({ name }) => formulaNameKey(name) === table_key);
 
     const written = text.slice(token.from + 1, token.to - 1);
     const reads_row = written.startsWith("@");
-    const column_key = (reads_row ? written.slice(1) : written).toUpperCase();
-    const column = table?.columns.find((name) => name.toUpperCase() === column_key);
+    const column_key = formulaNameKey(reads_row ? written.slice(1) : written);
+    const column = table?.columns.find((name) => formulaNameKey(name) === column_key);
     // After `@`, a `:` joins two columns unless the name has its own brackets.
     const needs_escape = reads_row ? /['[\]#@:]/ : /['[\]#@]/;
     if (column === undefined || !needs_escape.test(column)) return;

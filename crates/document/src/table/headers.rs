@@ -2,7 +2,9 @@
 //! two are the same, so Excel changes a text that is there already. Recorded in
 //! Excel 16.0 (build 20625).
 
-use sheetwrite_base::name_key;
+use std::collections::BTreeSet;
+
+use sheetwrite_base::{name_key, NameKey};
 
 use super::series::next_in_series;
 use super::{Table, TableColumn, TableColumns};
@@ -20,7 +22,7 @@ checked_text! {
 }
 
 /// The keys of the names in use.
-struct TakenNames(Vec<String>);
+struct TakenNames(BTreeSet<NameKey>);
 
 impl TakenNames {
     fn of<'c>(columns: impl IntoIterator<Item = &'c TableColumn>) -> Self {
@@ -32,13 +34,12 @@ impl TakenNames {
     }
 
     fn take(&mut self, name: HeaderText) -> HeaderText {
-        self.0.push(name_key(name.as_str()));
+        self.0.insert(name_key(name.as_str()));
         name
     }
 
     fn free(&self, name: &str) -> Option<HeaderText> {
-        let own = name_key(name);
-        let is_free = !self.0.contains(&own);
+        let is_free = !self.0.contains(&name_key(name));
 
         is_free.then(|| HeaderText::new(name)).flatten()
     }
@@ -55,25 +56,14 @@ impl TakenNames {
     }
 
     fn numbered(&self, start: &str, first_number: u32) -> HeaderText {
-        let start_in_use = name_key(start);
-        let in_use = self.0.iter().filter_map(|name| {
-            let number = name.strip_prefix(&start_in_use)?;
-            number
-                .parse()
-                .ok()
-                .filter(|_| !number.starts_with(['0', '+']))
-        });
-        let mut numbers: Vec<u32> = in_use.collect();
-        numbers.sort_unstable();
-
-        let mut free = first_number;
-        for number in numbers {
-            if number == free {
-                free += 1;
-            }
+        let mut number = first_number;
+        let mut name = format!("{start}{number}");
+        while self.0.contains(&name_key(&name)) {
+            number += 1;
+            name = format!("{start}{number}");
         }
 
-        HeaderText(format!("{start}{free}").into_boxed_str())
+        HeaderText(name.into_boxed_str())
     }
 }
 

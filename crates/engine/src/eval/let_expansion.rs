@@ -1,4 +1,4 @@
-use crate::calc::{Ast, Func, LAMBDA_CALL};
+use crate::calc::{same_name, Ast, Func, LAMBDA_CALL};
 use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value};
 
@@ -169,7 +169,7 @@ impl ValueWriter {
         self.names
             .iter()
             .rev()
-            .find(|written| written.name.eq_ignore_ascii_case(name))
+            .find(|written| same_name(&written.name, name))
     }
 
     /// Gives the value for a place under `lambdas` LAMBDAs, or `None` when the name isn't in scope
@@ -330,7 +330,7 @@ impl<'a> LetExpansion<'a> {
         self.bindings
             .iter()
             .rev()
-            .find(|binding| binding.name.eq_ignore_ascii_case(name))
+            .find(|binding| same_name(binding.name, name))
             .copied()
     }
 

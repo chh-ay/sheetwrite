@@ -1,5 +1,5 @@
 use super::transfer::sheet_handle;
-use crate::calc::{is_external_sheet, sheet_name_key};
+use crate::calc::{is_external_sheet, sheet_name_key, SheetNameKey};
 use crate::memory::MemoryOwnerStats;
 use crate::sheet_handle::SheetHandle;
 use crate::transfer::{Reader, TransferResult, Writer};
@@ -24,7 +24,7 @@ pub(crate) struct Tabs {
     )]
     order: Option<Box<Vec<SheetHandle>>>,
     /// By [`sheet_name_key`].
-    by_name: FxHashMap<String, SheetHandle>,
+    by_name: FxHashMap<SheetNameKey, SheetHandle>,
 }
 
 impl Tabs {
@@ -32,7 +32,7 @@ impl Tabs {
         &self.names
     }
 
-    pub(super) const fn by_name(&self) -> &FxHashMap<String, SheetHandle> {
+    pub(super) const fn by_name(&self) -> &FxHashMap<SheetNameKey, SheetHandle> {
         &self.by_name
     }
 
@@ -72,7 +72,7 @@ impl Tabs {
 
     /// Returns the name's lookup key, or `None` unless the sheet is live and the name is nonempty
     /// and held by no other sheet, case-insensitively.
-    pub(super) fn admitted_name_key(&self, sheet: SheetHandle, name: &str) -> Option<String> {
+    pub(super) fn admitted_name_key(&self, sheet: SheetHandle, name: &str) -> Option<SheetNameKey> {
         if name.is_empty() || !self.is_live(sheet) {
             return None;
         }
@@ -104,7 +104,7 @@ impl Tabs {
         sheet: SheetHandle,
         sheet_id: SheetId,
         name: &str,
-        name_key: String,
+        name_key: SheetNameKey,
     ) -> String {
         self.ids[sheet] = Some(sheet_id);
         self.by_name.retain(|_, held| *held != sheet);
@@ -113,7 +113,7 @@ impl Tabs {
     }
 
     /// The new sheet becomes one of a linked workbook, which is not a tab, so it leaves the order.
-    pub(super) fn link(&mut self, sheet: SheetHandle, name: String, name_key: String) {
+    pub(super) fn link(&mut self, sheet: SheetHandle, name: String, name_key: SheetNameKey) {
         let mut order = self.order().into_owned();
         order.retain(|&tab| tab != sheet);
         self.order = Some(Box::new(order));
@@ -191,9 +191,9 @@ impl Tabs {
         for id in self.ids.iter().flatten() {
             stats.add_payload(id.as_str().len(), id.as_str().len());
         }
-        stats.add_hash_table::<String, usize>(self.by_name.len(), self.by_name.capacity());
+        stats.add_hash_table::<SheetNameKey, usize>(self.by_name.len(), self.by_name.capacity());
         for key in self.by_name.keys() {
-            stats.add_payload(key.len(), key.capacity());
+            stats.add_payload(key.heap_bytes(), key.heap_bytes());
         }
     }
 
@@ -206,9 +206,9 @@ impl Tabs {
         }
         tabs.read_order(input)?;
         for _ in 0..input.count()? {
-            let key = input.text()?;
-            tabs.by_name
-                .insert(key, sheet_handle(input, tabs.names.len())?);
+            let handle = sheet_handle(input, tabs.names.len())?;
+            let key = sheet_name_key(&tabs.names[handle]);
+            tabs.by_name.insert(key, handle);
         }
 
         Ok(tabs)
@@ -259,8 +259,7 @@ impl Tabs {
         }
 
         out.usize(self.by_name.len());
-        for (key, &handle) in &self.by_name {
-            out.text(key);
+        for &handle in self.by_name.values() {
             out.usize(handle.index());
         }
     }

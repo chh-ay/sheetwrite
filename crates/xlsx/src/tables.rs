@@ -1,6 +1,6 @@
 use rustc_hash::FxHashSet;
 use sheetwrite_base::number_conversion::u32_from_usize;
-use sheetwrite_base::{Area, Axis};
+use sheetwrite_base::{name_key, Area, Axis, NameKey};
 
 use crate::active_filter::has_condition;
 use crate::address::parse_area;
@@ -127,29 +127,24 @@ impl Table {
         let are_unique = self
             .columns
             .iter()
-            .all(|column| names.insert(column.name.to_lowercase()));
+            .all(|column| names.insert(name_key(&column.name)));
 
         are_unique && u32_from_usize(self.columns.len()) == self.area.lines(Axis::Column).count()
     }
 }
 
-/// The names that no further table can have, in lower case: those of the whole workbook and of the
-/// tables so far.
-pub(crate) struct TakenNames(FxHashSet<String>);
+/// The names that no further table can have: those of the whole workbook and of the tables so far.
+pub(crate) struct TakenNames(FxHashSet<NameKey>);
 
 impl TakenNames {
     pub(crate) fn of(names: &[DefinedName]) -> Self {
         let of_workbook = names.iter().filter(|defined| defined.sheet.is_none());
-        Self(
-            of_workbook
-                .map(|defined| defined.name.to_lowercase())
-                .collect(),
-        )
+        Self(of_workbook.map(|defined| name_key(&defined.name)).collect())
     }
 
     /// Gives `false` for a table without a name of its own, with which Excel opens no workbook.
     pub(crate) fn take(&mut self, table: &Table) -> bool {
-        !table.name.is_empty() && self.0.insert(table.name.to_lowercase())
+        !table.name.is_empty() && self.0.insert(name_key(&table.name))
     }
 }
 

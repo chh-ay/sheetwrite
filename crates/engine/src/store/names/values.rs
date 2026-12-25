@@ -4,7 +4,7 @@ use rustc_hash::FxHashMap;
 use sheetwrite_base::sheet_name_key;
 
 use super::{DefinedName, NameEntry, NameFacts};
-use crate::calc::{workbook_name_key, Ast};
+use crate::calc::{workbook_name_key, Ast, NameKey, SheetNameKey};
 use crate::eval::{gives_several, written_extent, Shapes};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
@@ -31,8 +31,8 @@ impl NameValues {
 /// They stay as they were when this was made.
 #[derive(Debug, Default)]
 pub(crate) struct NamesByValues {
-    names: FxHashMap<String, ValuesByScope>,
-    sheets: FxHashMap<String, SheetHandle>,
+    names: FxHashMap<NameKey, ValuesByScope>,
+    sheets: FxHashMap<SheetNameKey, SheetHandle>,
 }
 
 #[derive(Debug, Default)]

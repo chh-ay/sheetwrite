@@ -8,7 +8,7 @@
 use std::ptr;
 use std::rc::Rc;
 
-use crate::calc::{Ast, Func};
+use crate::calc::{same_name, Ast, Func};
 use crate::convert::usize_from_u32;
 use crate::memory::MemoryOwnerStats;
 use crate::sheet_handle::SheetHandle;
@@ -225,7 +225,7 @@ fn resolve_uses(ast: &mut Ast, bindings: &mut Vec<Binding>, next: &mut u32) {
         if let Some(&(_, slot)) = bindings
             .iter()
             .rev()
-            .find(|(binding, _)| binding.eq_ignore_ascii_case(name))
+            .find(|(binding, _)| same_name(binding, name))
         {
             *ast = Ast::LetName {
                 slot,

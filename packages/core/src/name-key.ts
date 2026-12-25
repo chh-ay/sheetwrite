@@ -1,22 +1,25 @@
+// `crates/base/src/name_key.rs` has the same two rules for the engine and the XLSX files.
+
 /**
- * NFC and locale-independent Unicode lowercase key used for worksheet-name identity.
+ * The same for all spellings that Excel takes for one sheet: only the letter case is ignored.
  *
  * @param name - A sheet name.
- * @returns The name in NFC form and lower case.
  */
 export function sheetNameKey(name: string): string {
-  return name.normalize("NFC").toLowerCase();
+  return name.toLowerCase().replaceAll("ς", "σ").replaceAll("ϵ", "ε");
 }
 
 /**
- * NFC and locale-independent Unicode uppercase key used for formula-name
- * identity. Tables, columns and named ranges share this namespace.
+ * The same for all spellings that Excel takes for one table, column or defined name. Letters
+ * written in two ways are one here, such as `ß` and `ss`.
  *
  * @param name - A table, column or defined name.
- * @returns The name in NFC form and upper case.
  */
 export function formulaNameKey(name: string): string {
-  return name.normalize("NFC").toUpperCase();
+  return sheetNameKey(name)
+    .normalize("NFC")
+    .replaceAll("ß", "ss")
+    .replace(/[ﬀ-ﬆ]/g, (ligature) => ligature.normalize("NFKC"));
 }
 
 /**
