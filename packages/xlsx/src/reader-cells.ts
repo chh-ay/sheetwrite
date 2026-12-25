@@ -104,28 +104,20 @@ export function valueCells(
   });
 }
 
-/** The problems that are warnings of the codec, with its code and its words. */
-const PROBLEM_WARNINGS: Readonly<
-  Partial<Record<string, readonly [code: XlsxWorkbookWarning["code"], message?: string]>>
-> = {
-  "rich-text": ["rich-text", "Rich text formatting was flattened"],
-  "phonetic-text": ["rich-text", "Phonetic guide text was omitted from the displayed text"],
-  "date-text": ["unsupported-cell-value", "Date text that is no date was kept as text"],
-  "unknown-error-value": ["unsupported-cell-value", "Unknown Excel error was read as #VALUE!"],
-  "data-table": [
-    "unsupported-feature",
-    "Excel data table was kept as the values it saved, which do not recalculate",
-  ],
-  "overlapping-array": [
-    "unsupported-feature",
-    "Dynamic array overlaps another spill; the values saved in its cells were kept",
-  ],
-  "spill-needs-room": ["unsupported-feature"],
-  "formula-not-loaded": ["formula-loss"],
-  "outside-formula-not-loaded": ["external-formula"],
-  "refused-formula": ["formula-loss"],
-  "live-data-formula": ["external-formula"],
-  "getting-data": ["unsupported-feature"],
+/** The problems that are warnings of the codec, with its code. */
+const PROBLEM_WARNINGS: Readonly<Partial<Record<string, XlsxWorkbookWarning["code"]>>> = {
+  "rich-text": "rich-text",
+  "phonetic-text": "rich-text",
+  "date-text": "unsupported-cell-value",
+  "unknown-error-value": "unsupported-cell-value",
+  "data-table": "unsupported-feature",
+  "overlapping-array": "unsupported-feature",
+  "spill-needs-room": "unsupported-feature",
+  "formula-not-loaded": "formula-loss",
+  "outside-formula-not-loaded": "external-formula",
+  "refused-formula": "formula-loss",
+  "live-data-formula": "external-formula",
+  "getting-data": "unsupported-feature",
 };
 
 /** Reports what the engine lost. The TypeScript readers and writers report the rest. */
@@ -135,12 +127,11 @@ export function warnProblems(
   context: XlsxCodecContext,
 ): void {
   for (const { code: found, message, location } of problems) {
-    const warning = PROBLEM_WARNINGS[found];
-    if (warning === undefined) continue;
-    const [code, own_message = message] = warning;
+    const code = PROBLEM_WARNINGS[found];
+    if (code === undefined) continue;
     emitWarning(context, {
       code,
-      message: own_message,
+      message,
       ...place,
       // A sheet's name can have a `!` too, but a cell can't.
       ...(location === undefined ? {} : { cell: location.slice(location.lastIndexOf("!") + 1) }),

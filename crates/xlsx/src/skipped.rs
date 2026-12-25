@@ -13,7 +13,12 @@ use crate::spreadsheet::has_flag;
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 
-const MORE_UNKNOWN: &str = "more unknown content";
+fn more_unknown(count: u32) -> String {
+    match count {
+        1 => "1 more unknown part was found.".to_owned(),
+        _ => format!("{count} more unknown parts were found."),
+    }
+}
 
 /// `None` for what is read elsewhere, or what nobody would miss.
 type Content = Option<Loss<'static>>;
@@ -30,10 +35,16 @@ const fn checks_edits(name: &'static str) -> Content {
     Some((ProblemCode::EditRulesNotRead, name))
 }
 
-const HIDDEN_ROWS: Content = Some((ProblemCode::HiddenRowsNotRead, "hidden rows"));
+const HIDDEN_ROWS: Content = Some((
+    ProblemCode::HiddenRowsNotRead,
+    "Hidden rows can't be read here.",
+));
 /// The rows that a filter hides are read, but not its conditions.
-const FILTER_SETTINGS: Content = kept("filter and sort settings");
-const PIVOT_TABLES: Content = Some((ProblemCode::PivotTableNotRead, "pivot tables"));
+const FILTER_SETTINGS: Content = kept("Filter and sort settings can't be read here.");
+const PIVOT_TABLES: Content = Some((
+    ProblemCode::PivotTableNotRead,
+    "Pivot tables can't be read here.",
+));
 
 /// What is left to pass over after an element's start tag.
 #[must_use]
@@ -55,25 +66,34 @@ fn add(problems: &mut FileProblems, content: Content) {
 
 fn add_unknown(problems: &mut FileProblems, name: &str) {
     let loss = (ProblemCode::CalculationContentNotRead, name);
-    problems.report_own(loss, MORE_UNKNOWN, None);
+    problems.report_own(loss, more_unknown, None);
 }
 
 pub(crate) fn add_unknown_element(problems: &mut FileProblems, place: &str, name: &[u8]) {
     let shown = String::from_utf8_lossy(name);
-    add_unknown(problems, &format!("the unknown {place} element <{shown}>"));
+    add_unknown(
+        problems,
+        &format!("The unknown {place} element <{shown}> can't be read here."),
+    );
 }
 
 pub(crate) fn add_part(problems: &mut FileProblems, name: &str) {
     match part_content(name) {
         Some(content) => add(problems, content),
-        None => add_unknown(problems, &format!("the unknown part {name}")),
+        None => add_unknown(
+            problems,
+            &format!("The unknown part {name} can't be read here."),
+        ),
     }
 }
 
 pub(crate) fn add_date_system(problems: &mut FileProblems, date_system: DateSystem) {
     match date_system {
         DateSystem::From1900 => {}
-        DateSystem::From1904 => add(problems, changes_results("the 1904 date system")),
+        DateSystem::From1904 => add(
+            problems,
+            changes_results("The 1904 date system can't be read here."),
+        ),
     }
 }
 
@@ -81,7 +101,7 @@ pub(crate) fn add_date_system(problems: &mut FileProblems, date_system: DateSyst
 pub(crate) fn add_rich_value(problems: &mut FileProblems) {
     add(
         problems,
-        changes_results("pictures and data types in cells"),
+        changes_results("Pictures and data types in cells can't be read here."),
     );
 }
 
@@ -94,7 +114,10 @@ pub(crate) fn add_workbook_element(problems: &mut FileProblems, tag: StartTag<'_
         b"extLst" => return Rest::Extensions(&WORKBOOK_EXTENSIONS),
         b"calcPr" => {
             if has_flag(tag, b"iterate") {
-                add(problems, changes_results("iterative calculation"));
+                add(
+                    problems,
+                    changes_results("Iterative calculation can't be read here."),
+                );
             }
 
             let has_full_precision = tag
@@ -103,7 +126,7 @@ pub(crate) fn add_workbook_element(problems: &mut FileProblems, tag: StartTag<'_
             if !has_full_precision {
                 add(
                     problems,
-                    changes_results("calculation with displayed precision"),
+                    changes_results("Calculation with displayed precision can't be read here."),
                 );
             }
         }
@@ -118,13 +141,13 @@ pub(crate) fn add_workbook_element(problems: &mut FileProblems, tag: StartTag<'_
 
 pub(crate) fn add_sheet_element(problems: &mut FileProblems, tag: StartTag<'_>) -> Rest {
     let entries: fn(StartTag<'_>) -> Content = match tag.local_name() {
-        b"mergeCells" => |_| checks_edits("merged cells"),
-        b"hyperlinks" => |_| kept("links"),
-        b"dataValidations" => |_| checks_edits("data validation rules"),
-        b"protectedRanges" => |_| checks_edits("protected ranges"),
-        b"scenarios" => |_| kept("scenarios"),
-        b"oleObjects" => |_| kept("embedded objects"),
-        b"controls" => |_| kept("form controls"),
+        b"mergeCells" => |_| checks_edits("Merged cells can't be read here."),
+        b"hyperlinks" => |_| kept("Links can't be read here."),
+        b"dataValidations" => |_| checks_edits("Data validation rules can't be read here."),
+        b"protectedRanges" => |_| checks_edits("Protected ranges can't be read here."),
+        b"scenarios" => |_| kept("Scenarios can't be read here."),
+        b"oleObjects" => |_| kept("Embedded objects can't be read here."),
+        b"controls" => |_| kept("Form controls can't be read here."),
         b"extLst" => return Rest::Extensions(&SHEET_EXTENSIONS),
         b"sheetFormatPr" => {
             if has_flag(tag, b"zeroHeight") {
@@ -184,7 +207,10 @@ fn add_extension(problems: &mut FileProblems, tag: StartTag<'_>, known: &[KnownE
 
     match found {
         Some((_, content)) => add(problems, *content),
-        None => add_unknown(problems, &format!("the unknown extension {address}")),
+        None => add_unknown(
+            problems,
+            &format!("The unknown extension {address} can't be read here."),
+        ),
     }
 }
 
@@ -194,9 +220,9 @@ const fn workbook_content(element: &[u8]) -> Option<Content> {
         b"fileVersion" | b"revisionPtr" | b"AlternateContent" | b"oleSize" | b"smartTagPr"
         | b"smartTagTypes" | b"webPublishing" | b"webPublishObjects" | b"fileRecoveryPr"
         | b"pivotCaches" => None,
-        b"fileSharing" | b"workbookProtection" => kept("workbook protection"),
-        b"bookViews" => kept("window settings"),
-        b"customWorkbookViews" => kept("custom views"),
+        b"fileSharing" | b"workbookProtection" => kept("Workbook protection can't be read here."),
+        b"bookViews" => kept("Window settings can't be read here."),
+        b"customWorkbookViews" => kept("Custom views can't be read here."),
         _ => return None,
     })
 }
@@ -207,15 +233,18 @@ const fn sheet_content(element: &[u8]) -> Option<Content> {
         b"tableParts" | b"dimension" | b"sheetCalcPr" | b"dataConsolidate" | b"phoneticPr"
         | b"customProperties" | b"cellWatches" | b"smartTags" | b"webPublishItems" | b"drawing"
         | b"legacyDrawing" | b"legacyDrawingHF" | b"drawingHF" | b"picture" => None,
-        b"sheetPr" => kept("sheet settings"),
-        b"sheetViews" | b"customSheetViews" => kept("sheet views"),
-        b"sheetProtection" => Some((ProblemCode::SheetProtectionNotRead, "sheet protection")),
+        b"sheetPr" => kept("Sheet settings can't be read here."),
+        b"sheetViews" | b"customSheetViews" => kept("Sheet views can't be read here."),
+        b"sheetProtection" => Some((
+            ProblemCode::SheetProtectionNotRead,
+            "Sheet protection can't be read here.",
+        )),
         b"autoFilter" | b"sortState" => FILTER_SETTINGS,
-        b"conditionalFormatting" => kept("conditional formats"),
+        b"conditionalFormatting" => kept("Conditional formats can't be read here."),
         b"printOptions" | b"pageMargins" | b"pageSetup" | b"headerFooter" | b"rowBreaks"
-        | b"colBreaks" => kept("print settings"),
-        b"ignoredErrors" => kept("ignored error checks"),
-        b"AlternateContent" => kept("form controls"),
+        | b"colBreaks" => kept("Print settings can't be read here."),
+        b"ignoredErrors" => kept("Ignored error checks can't be read here."),
+        b"AlternateContent" => kept("Form controls can't be read here."),
         _ => return None,
     })
 }
@@ -243,22 +272,25 @@ const SHEET_EXTENSIONS: [KnownExtension; 8] = [
     ("{A8765BA9-456A-4dab-B4F3-ACF838C121DE}", None),
     ("{3A4CF648-6AED-40f4-86FF-DC5316D8AED3}", None),
     ("{7E03D99C-DC04-49d9-9315-930204A7B6E9}", None),
-    ("{05C60535-1F16-4fd2-B633-F4F36F0B64E0}", kept("sparklines")),
+    (
+        "{05C60535-1F16-4fd2-B633-F4F36F0B64E0}",
+        kept("Sparklines can't be read here."),
+    ),
     (
         "{78C0D931-6437-407d-A8EE-F0AAD7539E65}",
-        kept("conditional formats"),
+        kept("Conditional formats can't be read here."),
     ),
     (
         "{CCE6A557-97BC-4b89-ADB6-D9C93CAAB3DF}",
-        checks_edits("data validation rules"),
+        checks_edits("Data validation rules can't be read here."),
     ),
     (
         "{FC87AEE6-9EDD-4A0A-B7FB-166176984837}",
-        checks_edits("protected ranges"),
+        checks_edits("Protected ranges can't be read here."),
     ),
     (
         "{1AD28BCE-077C-4C59-8B6E-1921CE8616D4}",
-        kept("filter and sort settings"),
+        kept("Filter and sort settings can't be read here."),
     ),
 ];
 
@@ -274,36 +306,78 @@ const PARTS: [(&str, Content); 37] = [
     // Excel makes these again.
     ("xl/calcChain.xml", None),
     ("xl/volatileDependencies.xml", None),
-    ("docProps/", kept("document properties")),
-    ("docMetadata/", kept("sensitivity labels")),
-    ("customXml/", kept("custom XML")),
-    ("xl/xmlMaps.xml", kept("custom XML")),
-    ("_xmlsignatures/", kept("digital signatures")),
-    ("xl/theme/", kept("theme")),
-    ("xl/charts/", kept("charts")),
-    ("xl/chartsheets/", kept("charts")),
-    ("xl/dialogsheets/", kept("dialog sheets")),
-    ("xl/drawings/", kept("drawings")),
-    ("xl/diagrams/", kept("drawings")),
-    ("xl/media/", kept("pictures")),
-    ("xl/comments", kept("notes and comments")),
-    ("xl/threadedComments/", kept("notes and comments")),
-    ("xl/persons/", kept("notes and comments")),
+    ("docProps/", kept("Document properties can't be read here.")),
+    (
+        "docMetadata/",
+        kept("Sensitivity labels can't be read here."),
+    ),
+    ("customXml/", kept("Custom XML can't be read here.")),
+    ("xl/xmlMaps.xml", kept("Custom XML can't be read here.")),
+    (
+        "_xmlsignatures/",
+        kept("Digital signatures can't be read here."),
+    ),
+    ("xl/theme/", kept("Theme can't be read here.")),
+    ("xl/charts/", kept("Charts can't be read here.")),
+    ("xl/chartsheets/", kept("Charts can't be read here.")),
+    (
+        "xl/dialogsheets/",
+        kept("Dialog sheets can't be read here."),
+    ),
+    ("xl/drawings/", kept("Drawings can't be read here.")),
+    ("xl/diagrams/", kept("Drawings can't be read here.")),
+    ("xl/media/", kept("Pictures can't be read here.")),
+    (
+        "xl/comments",
+        kept("Notes and comments can't be read here."),
+    ),
+    (
+        "xl/threadedComments/",
+        kept("Notes and comments can't be read here."),
+    ),
+    (
+        "xl/persons/",
+        kept("Notes and comments can't be read here."),
+    ),
     ("xl/pivotTables/", PIVOT_TABLES),
     ("xl/pivotCache/", PIVOT_TABLES),
-    ("xl/slicer", kept("slicers and timelines")),
-    ("xl/timeline", kept("slicers and timelines")),
-    ("xl/connections.xml", kept("data connections")),
-    ("xl/queryTables/", kept("data connections")),
-    ("xl/model/", kept("data model")),
-    ("xl/ctrlProps/", kept("form controls")),
-    ("xl/activeX/", kept("form controls")),
-    ("xl/embeddings/", kept("embedded objects")),
-    ("xl/printerSettings/", kept("print settings")),
-    ("xl/webextensions/", kept("add-ins")),
-    ("xl/featurePropertyBag/", kept("checkboxes")),
-    ("xl/vba", kept("macros")),
-    ("xl/macrosheets/", changes_results("Excel 4 macros")),
+    (
+        "xl/slicer",
+        kept("Slicers and timelines can't be read here."),
+    ),
+    (
+        "xl/timeline",
+        kept("Slicers and timelines can't be read here."),
+    ),
+    (
+        "xl/connections.xml",
+        kept("Data connections can't be read here."),
+    ),
+    (
+        "xl/queryTables/",
+        kept("Data connections can't be read here."),
+    ),
+    ("xl/model/", kept("Data model can't be read here.")),
+    ("xl/ctrlProps/", kept("Form controls can't be read here.")),
+    ("xl/activeX/", kept("Form controls can't be read here.")),
+    (
+        "xl/embeddings/",
+        kept("Embedded objects can't be read here."),
+    ),
+    (
+        "xl/printerSettings/",
+        kept("Print settings can't be read here."),
+    ),
+    ("xl/webextensions/", kept("Add-ins can't be read here.")),
+    (
+        "xl/featurePropertyBag/",
+        kept("Checkboxes can't be read here."),
+    ),
+    ("xl/vba", kept("Macros can't be read here.")),
+    (
+        "xl/macrosheets/",
+        changes_results("Excel 4 macros can't be read here."),
+    ),
 ];
 
 fn part_content(name: &str) -> Option<Content> {

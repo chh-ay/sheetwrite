@@ -512,12 +512,12 @@ fn says_what_it_skipped_and_what_that_can_change() {
     assert_eq!(
         spell(&workbook.problems().cloned().collect::<Vec<_>>()),
         [
-            "the 1904 date system! 1",
-            "iterative calculation! 1",
-            "calculation with displayed precision! 1",
-            "the unknown workbook element <novelty>! 1",
-            "the unknown extension new! 1",
-            "charts 1",
+            "The 1904 date system can't be read here.! 1",
+            "Iterative calculation can't be read here.! 1",
+            "Calculation with displayed precision can't be read here.! 1",
+            "The unknown workbook element <novelty> can't be read here.! 1",
+            "The unknown extension new can't be read here.! 1",
+            "Charts can't be read here. 1",
         ]
     );
 
@@ -532,12 +532,12 @@ fn says_what_it_skipped_and_what_that_can_change() {
     assert_eq!(
         spell(sheet.problems()),
         [
-            "pictures and data types in cells! 1",
-            "the unknown cell element <odd>! 1",
-            "the unknown row element <even>! 1",
-            "the unknown sheet element <AlternateContent>! 1",
-            "merged cells 2",
-            "the unknown sheet element <novelty>! 1",
+            "Pictures and data types in cells can't be read here.! 1",
+            "The unknown cell element <odd> can't be read here.! 1",
+            "The unknown row element <even> can't be read here.! 1",
+            "The unknown sheet element <AlternateContent> can't be read here.! 1",
+            "Merged cells can't be read here. 2",
+            "The unknown sheet element <novelty> can't be read here.! 1",
         ]
     );
 }

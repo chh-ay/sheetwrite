@@ -16,6 +16,8 @@ pub type Loss<'a> = (ProblemCode, &'a str);
 pub struct FileProblems {
     sheet_name: Option<String>,
     found: Vec<Problem>,
+    /// The places in `found` that count the rest of a code.
+    rests: Vec<(ProblemCode, usize)>,
 }
 
 impl FileProblems {
@@ -23,7 +25,7 @@ impl FileProblems {
     pub fn on_sheet(name: &str) -> Self {
         Self {
             sheet_name: Some(name.to_owned()),
-            found: Vec::new(),
+            ..Self::default()
         }
     }
 
@@ -37,10 +39,15 @@ impl FileProblems {
         }
     }
 
-    /// Counts only those of the same place as one. After the first ones, the others count under
-    /// `the_rest`.
+    /// Counts only those of the same place as one. After the first ones, the others count as one,
+    /// with the text that `the_rest` gives for their number.
     #[cold]
-    pub fn report_own(&mut self, loss: Loss<'_>, the_rest: &str, cell: Option<CellPos>) {
+    pub fn report_own(
+        &mut self,
+        loss: Loss<'_>,
+        the_rest: fn(u32) -> String,
+        cell: Option<CellPos>,
+    ) {
         let location = self.location_of(cell);
         let is_equal = |problem: &Problem| {
             (problem.code, problem.message.as_str()) == loss && problem.location == location
@@ -53,8 +60,17 @@ impl FileProblems {
         let of_code = self.found.iter().filter(|problem| problem.code == loss.0);
         if of_code.count() < OWN_TEXTS_MAX {
             self.add(loss, location);
+            return;
+        }
+
+        let mut rests = self.rests.iter();
+        if let Some(&(_, index)) = rests.find(|(code, _)| *code == loss.0) {
+            self.count_again(index);
+            let problem = &mut self.found[index];
+            problem.message = the_rest(problem.count.unwrap_or(1));
         } else {
-            self.report((loss.0, the_rest), cell);
+            self.rests.push((loss.0, self.found.len()));
+            self.add((loss.0, &the_rest(1)), location);
         }
     }
 

@@ -160,8 +160,8 @@ fn unchecked_content(workbook: &WorkbookFile) -> Vec<Problem> {
         let unread = sheet.problems.iter();
         for rules in unread.filter(|problem| problem.code == ProblemCode::EditRulesNotRead) {
             let message = format!(
-                "The sheet {} has {}, and the edits were not checked against them.",
-                sheet.name, rules.message
+                "{} The edits on the sheet {} were not checked against this.",
+                rules.message, sheet.name
             );
             problems.push(Problem::new(ProblemCode::NotChecked, message));
         }

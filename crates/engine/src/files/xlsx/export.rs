@@ -36,6 +36,7 @@ pub use sheetwrite_xlsx::WrittenValue;
 
 use self::taken_cells::{Blocked, Content, Spilling, TakenCell, TakenCells};
 use self::workbook_cells::WorkbookFacts;
+use super::more_formulas;
 use crate::cells::{payload_num, payload_str_id, StyledCell};
 use crate::formula_tokens::check_formula_syntax;
 use crate::formula_xlsx::{reads_live_data, FormulaPlace};
@@ -96,14 +97,21 @@ fn may_need_host(formula: &str) -> bool {
     formula.contains(['[', '!']) || HOST_FUNCTIONS.into_iter().any(has_call)
 }
 
+fn more_loading(count: u32) -> String {
+    match count {
+        1 => "1 more cell was still loading.".to_owned(),
+        _ => format!("{count} more cells were still loading."),
+    }
+}
+
 const GETTING_DATA: Loss<'static> = (
     ProblemCode::GettingData,
-    "The error #GETTING_DATA was written as #N/A, because an XLSX file can't hold it",
+    "A cell was still loading. It was saved as #N/A.",
 );
-const MORE_REFUSED: &str = "More formulas were written as their values because Excel refuses them";
 const LIVE_DATA: Loss<'static> = (
     ProblemCode::LiveDataFormula,
-    "External-data formula was neutralized as inert text on export",
+    "A formula that loads live data was saved as text, so that the file doesn't load data by itself \
+     when it's opened.",
 );
 
 /// Writes the cells of a sheet.
@@ -296,7 +304,7 @@ impl SheetExport {
             Content::Typed => {
                 if error_of(cell.shown).is_some_and(is_on_its_way) {
                     self.problems
-                        .report_own(GETTING_DATA, GETTING_DATA.1, Some(position));
+                        .report_own(GETTING_DATA, more_loading, Some(position));
                 }
                 typed_value(source.store, cell.shown, false)
             }
@@ -368,17 +376,17 @@ impl SheetExport {
     ) -> Spelled {
         if reads_live_data(formula) {
             self.problems
-                .report_own(LIVE_DATA, LIVE_DATA.1, position(at));
+                .report_own(LIVE_DATA, more_formulas, position(at));
             return Spelled::Text(formula.to_owned());
         }
 
         if let Some(fault) = check_formula_syntax(formula) {
             let message = format!(
-                "Formula {formula} was written as its value because Excel refuses it ({})",
+                "Excel can't read {formula}, so only its value was saved: {}",
                 fault.message()
             );
             let loss = (ProblemCode::RefusedFormula, message.as_str());
-            self.problems.report_own(loss, MORE_REFUSED, position(at));
+            self.problems.report_own(loss, more_formulas, position(at));
             return Spelled::Value;
         }
 

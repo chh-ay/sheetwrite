@@ -191,25 +191,25 @@ fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
     let names = workbook.names();
     let excels_own_count = names.iter().filter(|name| is_excels_own(name)).count();
     let link_count = workbook.linked_workbooks().len();
-    for (code, name, count) in [
+    for (code, message, count) in [
         (
             ProblemCode::CalculationContentNotRead,
-            "defined names",
+            "Defined names can't be read here.",
             names.len() - excels_own_count,
         ),
         // A formula that uses one directly has a name that this program doesn't know.
         (
             ProblemCode::ExcelNameNotRead,
-            "print areas, print titles and filter ranges",
+            "Print areas, print titles and filter ranges can't be read here.",
             excels_own_count,
         ),
         (
             ProblemCode::CalculationContentNotRead,
-            "links to other workbooks",
+            "Links to other workbooks can't be read here.",
             link_count,
         ),
     ] {
-        problems.extend(not_calculated(code, name, count));
+        problems.extend(not_calculated(code, message, count));
     }
     let table_sheets: Vec<usize> = workbook.tables().iter().map(|table| table.sheet).collect();
 
@@ -244,7 +244,7 @@ fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
         let on_sheet = table_sheets.iter().filter(|place| **place == index);
         read.problems.extend(not_calculated(
             ProblemCode::CalculationContentNotRead,
-            "tables",
+            "Tables can't be read here.",
             on_sheet.count(),
         ));
         read.measure();
@@ -303,15 +303,15 @@ fn hidden_rows(runs: &[RowSettings]) -> Option<Problem> {
 
     not_calculated(
         ProblemCode::HiddenRowsNotRead,
-        "hidden rows",
+        "Hidden rows can't be read here.",
         usize_from_u32(count),
     )
 }
 
 /// Content that was read but that the engine doesn't get yet, so formulas with it can't be
 /// calculated.
-fn not_calculated(code: ProblemCode, name: &str, count: usize) -> Option<Problem> {
-    (count > 0).then(|| Problem::new(code, name).in_places(u32_from_usize(count)))
+fn not_calculated(code: ProblemCode, message: &str, count: usize) -> Option<Problem> {
+    (count > 0).then(|| Problem::new(code, message).in_places(u32_from_usize(count)))
 }
 
 impl WorkbookFile {

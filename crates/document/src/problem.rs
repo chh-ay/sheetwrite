@@ -268,42 +268,34 @@ impl ProblemCode {
             Self::SplitsSpill => "Clear the cell that holds the formula.",
             Self::NotLoaded => "Load the cells, then make the edit again.",
             Self::NoRoom => "Save the changes, or edit fewer cells.",
-            Self::NoChange => "Nothing needs to be done.",
+            Self::NoChange | Self::Apostrophe => "Nothing needs to be done.",
             Self::NotChecked => "Look at the cells in Excel.",
             Self::FileExists => "Choose another name for the new file.",
             Self::FileChanged => "Run the command again, with the file as it is now.",
             Self::WorkbookChanged => "Check the edits again. Their cells may have moved.",
             Self::Validation => "Write a value that the rule of the cell allows.",
             Self::ValidationAlert => "Check the value. The rule warns about it and doesn't refuse it.",
-            Self::RichText
-            | Self::PhoneticText
-            | Self::DateText
-            | Self::UnknownErrorValue
-            | Self::DataTable
-            | Self::UnknownFormat
-            | Self::NamedStyle
-            | Self::Apostrophe
-            | Self::MacroName
-            | Self::ProgramLink
-            | Self::OverlappingArray
-            | Self::UnknownTotal
-            | Self::NameNotLoaded
-            | Self::TableNotLoaded
-            | Self::LinkedWorkbookNotLoaded
-            | Self::LinkedValuesNotLoaded
-            | Self::SpillNeedsRoom
-            | Self::FormulaNotLoaded
-            | Self::OutsideFormulaNotLoaded
-            | Self::RefusedFormula
-            | Self::LiveDataFormula
-            | Self::GettingData
-            | Self::ContentNotRead
-            | Self::CalculationContentNotRead
-            | Self::HiddenRowsNotRead
-            | Self::PivotTableNotRead
-            | Self::ExcelNameNotRead
-            | Self::SheetProtectionNotRead
-            | Self::EditRulesNotRead => "Keep the original file, and compare it in Excel.",
+            Self::RichText | Self::PhoneticText => "Keep the original file if you need it.",
+            Self::DateText => "Type the date again.",
+            Self::UnknownErrorValue => "Check the cell in Excel.",
+            Self::DataTable => "Keep the original file if you need it to recalculate.",
+            Self::UnknownFormat => "Check how the cells look, and format them again.",
+            Self::NamedStyle => "Change the format of the cells directly.",
+            Self::MacroName => "Run the macros in Excel. They stay in the file.",
+            Self::ProgramLink => "Update the data in Excel.",
+            Self::OverlappingArray => "Move one of the formulas.",
+            Self::UnknownTotal => "Choose the total again.",
+            Self::NameNotLoaded => "Check what the name refers to in Excel.",
+            Self::TableNotLoaded => "Make the table again from its cells.",
+            Self::LinkedWorkbookNotLoaded => "Rename one of the files, and link it again in Excel.",
+            Self::LinkedValuesNotLoaded => "Copy the values you need into this workbook.",
+            Self::SpillNeedsRoom => "Make the formula return fewer rows or columns.",
+            Self::FormulaNotLoaded => "Correct the formula, or calculate it in Excel.",
+            Self::OutsideFormulaNotLoaded => "Update it in Excel.",
+            Self::RefusedFormula => "Correct the formula and save again.",
+            Self::LiveDataFormula => "Enter the formula again in Excel.",
+            Self::GettingData => "Wait until the data is there, and save again.",
+            Self::ContentNotRead | Self::CalculationContentNotRead | Self::HiddenRowsNotRead | Self::PivotTableNotRead | Self::ExcelNameNotRead | Self::SheetProtectionNotRead | Self::EditRulesNotRead => "Look at them in Excel.",
         }
     }
 }

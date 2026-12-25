@@ -17,7 +17,11 @@ pub(super) fn attach(
             .get(table.sheet)
             .is_some_and(|sheet| set_table(&id, table, store, *sheet));
         if !is_set {
-            problems.report((ProblemCode::TableNotLoaded, &table.name), None);
+            let message = format!(
+                "The table {} can't be used here. Its cells were kept.",
+                table.name
+            );
+            problems.report((ProblemCode::TableNotLoaded, &message), None);
         }
     }
 }

@@ -30,16 +30,16 @@ use std::io::{Read, Seek};
 
 pub use crate::store::bulk_load::LoadRefusal;
 use sheetwrite_base::Area;
-use sheetwrite_document::{FileProblems, Problem, ProblemCode};
+use sheetwrite_document::{FileProblems, Loss, Problem, ProblemCode};
 pub use sheetwrite_xlsx::Limits;
 use sheetwrite_xlsx::{DefinedName, RowSettings, Table, WorkbookReader};
 
 use self::date_shift::DateShift;
 use self::export::position;
-use self::formulas::{SheetFormulas, SheetTable};
+use self::formulas::{SheetFormulas, SheetTable, Unreadable};
 use self::linked_workbooks::LinkedWorkbooks;
 use self::outside_data::reads_outside_data;
-use self::reach::{widen, Reach, BLANK_CELLS_MAX};
+use self::reach::{widen, Reach};
 use self::sheet::LoadedSheet;
 use self::spill_room::make_room_for_spills;
 use crate::convert::usize_from_u32;
@@ -73,7 +73,17 @@ pub struct ImportOptions {
     pub keeps_markup: bool,
 }
 
-const MORE_FORMULAS: &str = "More formulas can't be calculated here";
+const SPILL_NEEDS_ROOM: Loss<'static> = (
+    ProblemCode::SpillNeedsRoom,
+    "A formula has more results than fit on the sheet, so it shows #SPILL!.",
+);
+
+fn more_formulas(count: u32) -> String {
+    match count {
+        1 => "1 more formula like this was found.".to_owned(),
+        _ => format!("{count} more formulas like this were found."),
+    }
+}
 
 /// The number of a link that wasn't read, as a file writes it: `[1]`.
 fn reads_link(formula: &str) -> bool {
@@ -84,19 +94,26 @@ fn reads_link(formula: &str) -> bool {
     })
 }
 
-/// Its cell has the saved result, or the text of the formula if the file has none.
-fn report_formula(problems: &mut FileProblems, (row, column): CellKey, formula: &str) {
-    let is_outside = reads_link(formula) || reads_outside_data(formula);
-    let code = if is_outside {
-        ProblemCode::OutsideFormulaNotLoaded
-    } else {
-        ProblemCode::FormulaNotLoaded
+fn report_formula(problems: &mut FileProblems, unreadable: &Unreadable) {
+    // A shared formula has no text when the cell with it comes too late.
+    let formula = match unreadable.text.as_str() {
+        "" => "A formula",
+        text => text,
     };
-    let message = format!(
-        "Formula {formula} can't be calculated here; the cell keeps its saved value, or the \
-         formula if the file has no value"
-    );
-    problems.report_own((code, &message), MORE_FORMULAS, position((row, column)));
+    let is_outside = reads_link(formula) || reads_outside_data(formula);
+    let (code, reason) = if is_outside {
+        let reason = "reads data from outside the workbook";
+        (ProblemCode::OutsideFormulaNotLoaded, reason)
+    } else {
+        (ProblemCode::FormulaNotLoaded, "can't be calculated here")
+    };
+    let shown = if unreadable.has_saved_value {
+        "The cell keeps the value from the file."
+    } else {
+        "The cell shows the formula as text."
+    };
+    let message = format!("{formula} {reason}. {shown}");
+    problems.report_own((code, &message), more_formulas, position(unreadable.at));
 }
 
 /// A cell with a value and no formula, before any store has it.
@@ -341,11 +358,7 @@ impl LoadedWorkbook {
         let mut problems = self.fill_family(store, handles, styles)?;
         store.commit_sources();
         for index in make_room_for_spills(store, handles) {
-            let message = format!(
-                "The result of a formula needs more than {BLANK_CELLS_MAX} new cells and shows \
-                 #SPILL!"
-            );
-            problems[index].report((ProblemCode::SpillNeedsRoom, &message), None);
+            problems[index].report(SPILL_NEEDS_ROOM, None);
         }
 
         Ok(problems)
@@ -401,7 +414,7 @@ impl LoadedWorkbook {
 
                 let mut on_this_sheet = FileProblems::on_sheet(&store.tabs.names()[*handle]);
                 for formula in &unreadable {
-                    report_formula(&mut on_this_sheet, formula.at, &formula.text);
+                    report_formula(&mut on_this_sheet, formula);
                 }
                 problems.push(on_this_sheet);
                 (content, bound)

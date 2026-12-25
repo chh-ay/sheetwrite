@@ -2,25 +2,54 @@
 
 use sheetwrite_document::{FileProblems, Loss, ProblemCode};
 
-pub(crate) const RICH_TEXT: Loss<'static> = (ProblemCode::RichText, "formats inside a text");
-pub(crate) const PHONETIC_TEXT: Loss<'static> = (ProblemCode::PhoneticText, "phonetic guides");
-pub(crate) const DATE_TEXT: Loss<'static> = (ProblemCode::DateText, "dates in an unknown form");
-pub(crate) const UNKNOWN_ERROR: Loss<'static> =
-    (ProblemCode::UnknownErrorValue, "unknown error values");
-pub(crate) const DATA_TABLE: Loss<'static> = (ProblemCode::DataTable, "what-if data tables");
+pub(crate) const RICH_TEXT: Loss<'static> = (
+    ProblemCode::RichText,
+    "Part of a text has its own format, such as one bold word. Only the text was kept.",
+);
+pub(crate) const PHONETIC_TEXT: Loss<'static> = (
+    ProblemCode::PhoneticText,
+    "The reading aid above a text was left out.",
+);
+pub(crate) const DATE_TEXT: Loss<'static> = (
+    ProblemCode::DateText,
+    "A date in the file can't be read. It was kept as text.",
+);
+pub(crate) const UNKNOWN_ERROR: Loss<'static> = (
+    ProblemCode::UnknownErrorValue,
+    "The file has an error that Sheetwrite doesn't know. It is shown as #VALUE!.",
+);
+pub(crate) const DATA_TABLE: Loss<'static> = (
+    ProblemCode::DataTable,
+    "A what-if data table was kept as fixed values. It no longer recalculates.",
+);
 pub(crate) const UNKNOWN_FORMAT: Loss<'static> = (
     ProblemCode::UnknownFormat,
-    "formats this program doesn't know",
+    "A format in the file can't be read. It was left out.",
 );
-pub(crate) const NAMED_STYLE: Loss<'static> = (ProblemCode::NamedStyle, "links to named styles");
-pub(crate) const APOSTROPHE: Loss<'static> = (ProblemCode::Apostrophe, "apostrophes before a text");
-pub(crate) const MACRO_NAME: Loss<'static> = (ProblemCode::MacroName, "names of macros");
-pub(crate) const PROGRAM_LINK: Loss<'static> =
-    (ProblemCode::ProgramLink, "links to running programs");
-pub(crate) const OVERLAPPING_ARRAY: Loss<'static> =
-    (ProblemCode::OverlappingArray, "overlapping array formulas");
-pub(crate) const UNKNOWN_TOTAL: Loss<'static> =
-    (ProblemCode::UnknownTotal, "unknown totals of tables");
+pub(crate) const NAMED_STYLE: Loss<'static> = (
+    ProblemCode::NamedStyle,
+    "Cells use a named style, such as Good. They keep its look, but no longer follow the style.",
+);
+pub(crate) const APOSTROPHE: Loss<'static> = (
+    ProblemCode::Apostrophe,
+    "Text was typed after an apostrophe. The text was kept, the apostrophe wasn't.",
+);
+pub(crate) const MACRO_NAME: Loss<'static> = (
+    ProblemCode::MacroName,
+    "A name stands for a macro. Sheetwrite doesn't run macros.",
+);
+pub(crate) const PROGRAM_LINK: Loss<'static> = (
+    ProblemCode::ProgramLink,
+    "Formulas read data from another program. They keep their last results.",
+);
+pub(crate) const OVERLAPPING_ARRAY: Loss<'static> = (
+    ProblemCode::OverlappingArray,
+    "The results of two formulas overlap. The second one keeps the values from the file.",
+);
+pub(crate) const UNKNOWN_TOTAL: Loss<'static> = (
+    ProblemCode::UnknownTotal,
+    "A total in a table can't be read. The formula in its cell was kept.",
+);
 
 pub(crate) fn known<T>(problems: &mut FileProblems, value: Option<T>) -> Option<T> {
     if value.is_none() {

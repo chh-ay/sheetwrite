@@ -211,7 +211,7 @@ impl<'a> FormulaReasons<'a> {
 
 /// Content that isn't read and that a formula of the workbook depends on.
 struct UnreadContent<'a> {
-    name: &'a str,
+    message: &'a str,
     count: u32,
     /// Empty for what belongs to the workbook.
     sheet_names: Vec<&'a str>,
@@ -230,13 +230,16 @@ fn unread_content(workbook: &WorkbookFile, called_functions: &FxHashSet<String>)
             continue;
         }
 
-        match found.iter_mut().find(|known| known.name == content.message) {
+        match found
+            .iter_mut()
+            .find(|known| known.message == content.message)
+        {
             Some(known) => {
                 known.count = known.count.saturating_add(content.count.unwrap_or(1));
                 known.sheet_names.extend(sheet_name);
             }
             None => found.push(UnreadContent {
-                name: &content.message,
+                message: &content.message,
                 count: content.count.unwrap_or(1),
                 sheet_names: sheet_name.into_iter().collect(),
             }),
@@ -263,10 +266,7 @@ impl UnreadContent<'_> {
         } else {
             format!(" (on {})", self.sheet_names.join(", "))
         };
-        let message = format!(
-            "The results may depend on {}{place}, which this program can't read yet.",
-            self.name
-        );
+        let message = format!("{} The results may depend on this{place}.", self.message);
 
         Problem::new(ProblemCode::NotCalculated, message).in_places(self.count)
     }

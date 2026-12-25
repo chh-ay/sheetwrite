@@ -4,7 +4,7 @@ use rustc_hash::FxHashSet;
 use sheetwrite_document::{FileProblems, ProblemCode};
 use sheetwrite_xlsx::{LinkedName, LinkedSheet, LinkedValue, LinkedWorkbook};
 
-use super::names::{fixed_range, insert_as, FixedRange};
+use super::names::{fixed_range, insert_as, report_name, FixedRange};
 use super::sheet_size::SheetSize;
 use super::{cell_values, ImportError};
 use crate::calc::{parse, NameId};
@@ -116,7 +116,10 @@ impl LinkedWorkbooks {
         problems: &mut FileProblems,
     ) -> Result<Vec<NameId>, ImportError> {
         for address in &self.ambiguous {
-            problems.report((ProblemCode::LinkedWorkbookNotLoaded, address), None);
+            let message = format!(
+                "Two linked workbooks have the same file name, so {address} can't be used."
+            );
+            problems.report((ProblemCode::LinkedWorkbookNotLoaded, &message), None);
         }
 
         let mut inserted = Vec::new();
@@ -138,8 +141,11 @@ impl Linked {
         // A formula that reads a sheet that isn't there is `#REF!`, as it is in Excel.
         for sheet in self.workbook.sheets.iter().filter(|sheet| !sheet.is_unread) {
             if !attach_sheet(&self.name, sheet, store)? {
-                let name = format!("[{}]{}", self.name, sheet.name);
-                problems.report((ProblemCode::LinkedValuesNotLoaded, &name), None);
+                let message = format!(
+                    "The saved values of [{}]{} take too much space and were left out.",
+                    self.name, sheet.name
+                );
+                problems.report((ProblemCode::LinkedValuesNotLoaded, &message), None);
             }
         }
 
@@ -157,7 +163,7 @@ impl Linked {
                 inserted.push(id);
             } else {
                 let shown = format!("{}!{}", self.name, name.name);
-                problems.report((ProblemCode::NameNotLoaded, &shown), None);
+                report_name(problems, &shown);
             }
         }
     }

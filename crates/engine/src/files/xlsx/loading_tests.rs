@@ -656,7 +656,10 @@ fn reports_only_the_names_that_are_lost() {
     let (store, attached) = load(file);
     assert_eq!(
         problems(&attached),
-        [(ProblemCode::NameNotLoaded, "_xlnm.Criteria".to_owned())]
+        [(
+            ProblemCode::NameNotLoaded,
+            "The name _xlnm.Criteria can't be used here.".to_owned()
+        )]
     );
     let sheet = attached.sheets[0];
     let area = store.named_formula_source("Print_Area", sheet.cast_signed());
@@ -697,7 +700,9 @@ fn two_linked_workbooks_with_one_name_do_not_mix() {
     let expected = [
         (
             ProblemCode::LinkedWorkbookNotLoaded,
-            "file:///C:\\Old\\Budget%202024.xlsx".to_owned(),
+            "Two linked workbooks have the same file name, so \
+             file:///C:\\Old\\Budget%202024.xlsx can't be used."
+                .to_owned(),
         ),
         (ProblemCode::OutsideFormulaNotLoaded, "Sheet1!B1".to_owned()),
     ];
@@ -840,7 +845,8 @@ fn formulas_read_what_a_linked_workbook_had_last() {
         problems(&attached),
         [(
             ProblemCode::LinkedValuesNotLoaded,
-            "[Budget 2024.xlsx]Far".to_owned()
+            "The saved values of [Budget 2024.xlsx]Far take too much space and were left out."
+                .to_owned()
         )]
     );
 }

@@ -11,6 +11,11 @@ use crate::store::CellStore;
 
 const BUILT_IN: &str = "_xlnm.";
 
+pub(super) fn report_name(problems: &mut FileProblems, name: &str) {
+    let message = format!("The name {name} can't be used here.");
+    problems.report((ProblemCode::NameNotLoaded, &message), None);
+}
+
 enum Reading<'a> {
     Name(&'a str),
     /// Belongs to something else that the file holds too.
@@ -62,7 +67,7 @@ pub(super) fn attach(
         };
         match inserted {
             Some(id) => ids.push(id),
-            None => problems.report((ProblemCode::NameNotLoaded, &name.name), None),
+            None => report_name(problems, &name.name),
         }
     }
 

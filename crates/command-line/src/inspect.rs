@@ -39,7 +39,7 @@ struct SheetReport {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct NotRead {
-    name: String,
+    message: String,
     count: u32,
     can_change_results: bool,
 }
@@ -101,7 +101,7 @@ fn describe_sheet(sheet: &FileSheet) -> SheetReport {
 impl NotRead {
     fn of(content: &Problem) -> Self {
         Self {
-            name: content.message.clone(),
+            message: content.message.clone(),
             count: content.count.unwrap_or(1),
             can_change_results: content.code.affected_formulas() != AffectedFormulas::None,
         }
@@ -226,22 +226,14 @@ impl Report for WorkbookReport {
 }
 
 fn write_not_read(contents: &[NotRead], indent: &str, output: &mut dyn Write) -> io::Result<()> {
-    if contents.is_empty() {
-        return Ok(());
+    for content in contents {
+        match content.count {
+            1 => writeln!(output, "{indent}{}", content.message)?,
+            count => writeln!(output, "{indent}{} ({count} times)", content.message)?,
+        }
     }
 
-    let named: Vec<String> = contents
-        .iter()
-        .map(|content| match content.count {
-            1 => content.name.clone(),
-            count => format!("{} ({count})", content.name),
-        })
-        .collect();
-    writeln!(
-        output,
-        "{indent}In the file, but not read: {}",
-        named.join(", ")
-    )
+    Ok(())
 }
 
 impl Report for CellsReport {
