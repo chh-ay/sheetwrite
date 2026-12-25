@@ -1,9 +1,11 @@
 import { beforeAll, describe, expect, it, spyOn } from "bun:test";
 
 import { CellTexts } from "../src/cell-texts.js";
-import { createGrid, initSheetwrite } from "../src/grid.js";
+import { buildGrid } from "../src/grid-start.js";
+import { initSheetwrite } from "../src/grid.js";
 import { type HostValue, plainNumber, readHostTexts } from "../src/host-data.js";
 import { ENTRY_NUMBER, readColumnTexts } from "../src/number-texts.js";
+import { nextTurn, Scope } from "../src/scope.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type {
@@ -262,10 +264,10 @@ describe("a text that doesn't fit its column", () => {
         columns: { price: ["5.5", "59,00", "£5"] },
         columnTypes: COLUMN_TYPES,
       };
-      const grid = createGrid(mountHost(), { workbook: workbook(3), data });
+      const grid = buildGrid(mountHost(), { workbook: workbook(3), data });
       const problems: Problem[] = [];
       grid.on("data-problem", (problem) => problems.push(problem));
-      await Promise.resolve();
+      await nextTurn(new Scope());
 
       expect(problems).toMatchObject([PRICE_PROBLEM]);
       expect(warn).toHaveBeenCalledTimes(1);

@@ -5,11 +5,8 @@ order: 40
 icon: live
 ---
 
-```ts prelude="core" partial="requires an initialized grid and a host-owned WritableStream<Uint8Array> named destination" title="Stream a workbook to a destination"
-import { toXlsxWorkbookStream, initSheetwrite } from "@sheetwrite/core";
-import { xlsxAddon } from "@sheetwrite/xlsx";
-
-await initSheetwrite({ addons: [xlsxAddon()] });
+```ts prelude="core" partial="requires a grid started with engine: { addons: [xlsxAddon()] } and a host-owned WritableStream<Uint8Array> named destination" title="Stream a workbook to a destination"
+import { toXlsxWorkbookStream } from "@sheetwrite/core";
 
 declare const destination: WritableStream<Uint8Array>;
 const controller = new AbortController();
@@ -72,7 +69,7 @@ Replace the counting consumer with your real writable destination to save bytes.
 | `toXlsxWorkbookStream(snapshot, options?)` | Workbook snapshot | `ReadableStream<Uint8Array>`. |
 | `fromXlsxWorkbookFile(file, options?)` | A `File` or `Blob`, read in parts | `Promise<WorkbookSnapshot>`. |
 
-CSV and TSV need only the core package; XLSX needs the add-on: `initSheetwrite({ addons: [xlsxAddon()] })`.
+CSV and TSV need only the core package; XLSX needs the add-on: `engine: { addons: [xlsxAddon()] }` in `createGrid`, or `initSheetwrite({ addons: [xlsxAddon()] })` without a grid.
 
 Both XLSX imports, from bytes and from a Blob, keep the ZIP directory and read each worksheet a small decompressed chunk at a time. Neither builds a whole-worksheet string or XML tree. Snapshot cells are built as rows stream, with one cell representation rather than a second parsed record. The snapshot still holds **every imported cell**: streaming is not a lazy or constant-memory workbook store.
 

@@ -7,7 +7,8 @@ import { getEngine } from "../src/engine.js";
 import { SheetwriteError } from "../src/errors.js";
 import { GridImpl } from "../src/grid.js";
 import { reportOpenedAboveLimit } from "../src/host-data.js";
-import { createGridFromSnapshot, initSheetwrite } from "../src/index.js";
+import { initSheetwrite } from "../src/index.js";
+import { gridFromSnapshot } from "../src/persistence.js";
 import {
   DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
   type SnapshotResourceLimits,
@@ -189,7 +190,7 @@ describe("the memory for a saved document", () => {
     ]);
 
     with_memory_left(too_little, () => {
-      expect(() => createGridFromSnapshot(document.createElement("div"), saved)).toThrow(NO_ROOM);
+      expect(() => gridFromSnapshot(document.createElement("div"), saved)).toThrow(NO_ROOM);
     });
     with_memory_left(enough, () => track(SheetwriteStore.fromSnapshot(saved)));
 

@@ -25,13 +25,12 @@ Use **`SheetwriteGrid`** when you pass a whole `Workbook`, with its data loaded 
 <Tabs sync="framework" label="Framework">
   <Tab title="Vanilla">
 
-Without a framework there is one way: your code passes the workbook and data, waits for `initSheetwrite()`, and destroys the grid it gets back.
+Without a framework there is one way: your code passes the workbook and data to `createGrid`, awaits the grid, and destroys it. A view that can go away while its grid starts passes a `signal`; see [Clean up](/docs/frameworks/vanilla/#clean-up).
 
 ```ts prelude="framework" partial="requires host, workbook and data declarations" title="Vanilla lifecycle"
-import { createGrid, initSheetwrite } from "@sheetwrite/core";
+import { createGrid } from "@sheetwrite/core";
 
-await initSheetwrite();
-const grid = createGrid(host, { workbook, data });
+const grid = await createGrid(host, { workbook, data });
 
 // Later, when you remove the element for good:
 grid.destroy();
@@ -40,11 +39,10 @@ grid.destroy();
 A grid whose lifetime is one block, as in a test, a print or export job, or a script, can be declared with `using`: it is destroyed when the block ends, also when a line in it throws. `SheetwriteStore`, `SpreadsheetShell`, `SyncCoordinator`, `PresenceCoordinator`, `CommentCoordinator`, `IndexedDbPendingCommitStorage` and `HistoryArchive` work the same way: `using` calls their `dispose()`, `destroy()`, `close()` or `releaseMemory()`. In TypeScript, `using` needs `"ESNext.Disposable"` (or `"ESNext"`) in `lib`, or `@types/node`.
 
 ```ts prelude="framework" partial="requires host, workbook and data declarations" title="A grid for one block"
-import { createGrid, initSheetwrite } from "@sheetwrite/core";
+import { createGrid } from "@sheetwrite/core";
 
-await initSheetwrite();
 {
-  using grid = createGrid(host, { workbook, data });
+  using grid = await createGrid(host, { workbook, data });
   grid.setSelection({ kind: "range", range: { sheet: "sales", start: { row: 0, col: 0 }, end: { row: 9, col: 1 } } });
   console.log(grid.aggregate(1, "sum"));
 } // grid.destroy() runs here
@@ -186,7 +184,7 @@ The components name their events so they never clash with the element's own even
 
 ## Loading states and skeletons
 
-A grid waits twice: for Sheetwrite to start before the grid appears, and for rows from its data source after that.
+A grid can wait twice: for the engine before it first draws, and for rows from its data source after that.
 
 ### Before the grid mounts
 
@@ -233,7 +231,7 @@ To show your own loading UI instead, pass it as the fallback: React's `fallback`
   </Tab>
 </Tabs>
 
-Without a framework, call `renderGridSkeleton(host, options)` before `initSheetwrite`; `createGrid` removes the skeleton after its first frame. See [Show a skeleton while it loads](/docs/frameworks/vanilla/#show-a-skeleton-while-it-loads). Your own markup can use the same sizes: `gridSkeletonStyle(options)` from `@sheetwrite/core/adapter` returns the skeleton's CSS custom properties for the options you give the grid.
+Without a framework, call `renderGridSkeleton(host, options)` before `createGrid`, which removes the skeleton after its first frame. See [Show a skeleton while it loads](/docs/frameworks/vanilla/#show-a-skeleton-while-it-loads). Your own markup can use the same sizes: `gridSkeletonStyle(options)` from `@sheetwrite/core/adapter` returns the skeleton's CSS custom properties for the options you give the grid.
 
 The placeholder does not move by default. To add a shimmer, set `--sheetwrite-skeleton-shimmer: sheetwrite-shimmer` on the grid's element or a parent. It is CSS only, and reduced motion turns it off.
 
@@ -256,7 +254,7 @@ For assistive technology, the grid's `role="grid"` element carries `aria-busy="t
 
 ### React to loading
 
-The `loading-change` event fires when the rows the grid shows start or stop waiting on `getRows`, with `{ sheet, waiting }`. It fires once per change, a microtask after it, so a listener added right after `createGrid` hears the first wait. When a request fails, the rows keep waiting until the grid [gives them up](/docs/features/data/datasources/#when-a-request-fails).
+The `loading-change` event fires when the rows the grid shows start or stop waiting on `getRows`, with `{ sheet, waiting }`. It fires once per change, and a listener added right after `await createGrid(…)` hears the first wait too. When a request fails, the rows keep waiting until the grid [gives them up](/docs/features/data/datasources/#when-a-request-fails).
 
 <Tabs sync="framework" label="Framework">
   <Tab title="Vanilla">
@@ -316,6 +314,8 @@ To ask about particular cells, the store has `getCellLoadState(address)`: `"unlo
 If Sheetwrite cannot start, the components report the error instead of showing a grid that does nothing. React takes `fallback` and `onInitializationError`. Vue and Svelte take fallback content or slots, plus their error event or callback.
 
 A page starts Sheetwrite only once, and every component shares it. When several components pass a `wasmSource` at the same time, the first one is used. Until the start succeeds, a changed `wasmSource` or a remount tries again. Once Sheetwrite has started, its source stays the same until the page reloads.
+
+The components have no option for add-ons or `preload`. Call `await initSheetwrite({ addons, engine: { preload } })` before the first one mounts.
 
 ## Server rendering
 

@@ -7,6 +7,7 @@ import { CellTexts } from "./cell-texts.js";
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import { ENTRY_BOOLEAN, ENTRY_NUMBER, readColumnTexts } from "./number-texts.js";
+import type { Scope } from "./scope.js";
 import { referenceSheetName } from "./sheet-reference.js";
 import type { CellScalar, CellValue } from "./types/cell.js";
 import type { DataColumnType, DataColumnTypes } from "./types/data.js";
@@ -187,7 +188,7 @@ export class UnreadTexts {
 export function announceDataProblem(
   problem: Problem,
   listeners: ReadonlySet<(problem: Problem) => void>,
-  lifetime: { readonly closed: boolean },
+  lifetime: Pick<Scope, "setTimeout">,
 ): void {
   warnDataProblem(problem);
   tell_listeners_later(problem, listeners, lifetime);
@@ -217,7 +218,7 @@ export function reportOpenedAboveLimit(
 export function tellOpenedAboveLimit(
   store: object,
   listeners: ReadonlySet<(problem: Problem) => void>,
-  lifetime: { readonly closed: boolean },
+  lifetime: Pick<Scope, "setTimeout">,
 ): void {
   const problem = OPENED_ABOVE_LIMIT.get(store);
   if (problem) tell_listeners_later(problem, listeners, lifetime);
@@ -227,12 +228,12 @@ export function tellOpenedAboveLimit(
 function tell_listeners_later(
   problem: Problem,
   listeners: ReadonlySet<(problem: Problem) => void>,
-  lifetime: { readonly closed: boolean },
+  lifetime: Pick<Scope, "setTimeout">,
 ): void {
-  queueMicrotask(() => {
-    if (lifetime.closed) return;
+  // An app adds its listeners after `await createGrid`, so a new grid tells them in a later task.
+  lifetime.setTimeout(() => {
     for (const listener of listeners) listener(problem);
-  });
+  }, 0);
 }
 
 /** Tells a developer about a problem that no one listens for. */

@@ -55,6 +55,7 @@ export class Scope {
 
   /** Call `callback` after `delayMs`, unless the scope closes first. */
   setTimeout(callback: () => void, delayMs: number): void {
+    if (this.closed) return;
     const remove_clear = this.add(() => clearTimeout(timer));
     const timer = setTimeout(() => {
       remove_clear();

@@ -4,6 +4,7 @@ import { createAdapterGridController } from "../src/adapter.js";
 import type { SheetwriteError } from "../src/errors.js";
 import { DEFAULT_THEME, GridImpl, initSheetwrite } from "../src/grid.js";
 import { PLAIN_LOOK } from "../src/plain-look.js";
+import { nextTurn, Scope } from "../src/scope.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { GridEvents, PanePaint, RenderLayout, VisibleWindowView } from "../src/types.js";
 import type { PaintedWindow } from "../src/types/store.js";
@@ -378,7 +379,7 @@ describe("WorkerRenderer", () => {
       worker.fail(failure);
       await Promise.resolve();
       worker.fail(new Error("duplicate failure"));
-      await Promise.resolve();
+      await nextTurn(new Scope());
 
       expect(grid.rendererKind()).toBe("canvas");
       expect(events).toHaveLength(1);

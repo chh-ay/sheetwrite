@@ -1110,6 +1110,17 @@ type ContextMenuItems
     | readonly ContextMenuItem[]
     | ((context: ContextMenuContext) => readonly ContextMenuItem[]);
 
+type CreateGridOptions
+  export type CreateGridOptions = GridStartOptions & ( | (GridOptions & {
+    snapshot?: undefined;
+    snapshotResourceLimits?: undefined
+  }) | (GridSettings & {
+    snapshot: object;
+    snapshotResourceLimits?: Partial<SnapshotResourceLimits>;
+    workbook?: undefined;
+    data?: undefined;
+  }) );
+
 interface CsvColumn
   export interface CsvColumn {
     readonly sheetColumnLetters?: string;
@@ -2465,6 +2476,13 @@ interface GridConfig
     customLists?: readonly (readonly string[])[];
   }
 
+interface GridEngineOptions
+  export interface GridEngineOptions {
+    source?: EngineSource;
+    preload?: EngineOptions["preload"];
+    addons?: readonly SheetwriteAddon[];
+  }
+
 interface GridEvents
   export interface GridEvents {
     change: ChangeEvent;
@@ -2554,6 +2572,46 @@ interface GridOptions
   export interface GridOptions {
     workbook: Workbook | Store;
     data?: ColumnarData;
+    addons?: SheetwriteAddonSettings;
+    config?: GridConfig;
+    datasource?: DataSource;
+    datasourceStorage?: DataSourceStorageOptions;
+    datePicker?: boolean | DatePickerOptions | CellEditor;
+    editors?: Record<string, CellEditor>;
+    hyperlinkActivation?: "open"
+      | "event-only"
+      | "internal-navigation"
+      | "disabled";
+    minColumns?: number;
+    mutationPolicy?: MutationPolicyMode;
+    overscan?: number;
+    presentation?: GridPresentation;
+    progress?: ProgressPresentation;
+    protectionResolver?: ProtectionResolver;
+    readOnly?: boolean;
+    renderer?: "canvas"
+      | "worker";
+    renderers?: Record<string, CellRenderer>;
+    rowSelection?: boolean | RowSelectionOptions;
+    theme?: Partial<Theme>;
+    transactionResourceLimits?: Partial<TransactionResourceLimits>;
+    workerUrl?: string | URL;
+  }
+
+interface GridPanel
+  export interface GridPanel {
+    title: string;
+    render(body: HTMLElement): () => void;
+    focus?: boolean;
+    trimMemory?(): void;
+  }
+
+type GridPresentation
+  export type GridPresentation = "spreadsheet"
+    | "data-grid";
+
+interface GridSettings
+  export interface GridSettings {
     datasource?: DataSource;
     datasourceStorage?: DataSourceStorageOptions;
     renderer?: "canvas"
@@ -2580,20 +2638,14 @@ interface GridOptions
     addons?: SheetwriteAddonSettings;
   }
 
-interface GridPanel
-  export interface GridPanel {
-    title: string;
-    render(body: HTMLElement): () => void;
-    focus?: boolean;
-    trimMemory?(): void;
-  }
-
-type GridPresentation
-  export type GridPresentation = "spreadsheet"
-    | "data-grid";
-
 type GridSkeletonOptions
   export type GridSkeletonOptions = Partial< Pick<GridOptions, "workbook" | "theme" | "config" | "presentation"> >;
+
+interface GridStartOptions
+  export interface GridStartOptions {
+    engine?: GridEngineOptions;
+    signal?: AbortSignal;
+  }
 
 interface GridTransaction
   export interface GridTransaction {
@@ -5242,11 +5294,6 @@ interface SnapshotCell
     }>;
   }
 
-type SnapshotGridOptions
-  export type SnapshotGridOptions = Omit<GridOptions, "workbook" | "data"> & {
-    snapshotResourceLimits?: Partial<SnapshotResourceLimits>;
-  };
-
 class SnapshotResourceError
   class SnapshotResourceError extends SheetwriteError {
     constructor(resource: keyof SnapshotResourceLimits, limit: number, actual: number, options?: ErrorOptions);
@@ -6095,10 +6142,7 @@ function colToA1
   (col: number): string
 
 function createGrid
-  (host: HTMLElement, opts: GridOptions): Grid
-
-function createGridFromSnapshot
-  (host: HTMLElement, snapshot: unknown, options?: SnapshotGridOptions): Grid
+  (host: HTMLElement, options: CreateGridOptions): Promise<Grid>
 
 function createRowBridge
   <Row extends Record<string, CellScalar>, Id extends RowBridgeId = RowBridgeId>(options: RowBridgeOptions<Row, Id>): RowBridge<Id>

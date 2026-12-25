@@ -201,7 +201,7 @@ import { currentRegion, looksLikeHeader } from "./sort-target.js";
 import type { SplitBars, SplitPlacement } from "./split-bars.js";
 import { IncompleteDataError, SHEET_LIFECYCLE_MESSAGES, SheetwriteStore } from "./store.js";
 import { autoFilterBody, filterScopes } from "./store/autofilter.js";
-import { addedSheetId, isStore, storeEngine, storeGeneration } from "./store/engine-registry.js";
+import { addedSheetId, storeEngine, storeGeneration } from "./store/engine-registry.js";
 import { shownObject } from "./store/object-lists.js";
 import type { SortRangePlan } from "./store/permute-rows.js";
 import {
@@ -590,9 +590,11 @@ export interface InitSheetwriteOptions {
 let addons: AddonRegistry | undefined;
 
 /**
- * Load the WASM engine and install add-ons before `createGrid`. Every
- * function and pivot table computes; a family of functions loads when a
- * formula first needs it, unless `engine.preload` names it.
+ * Load the WASM engine and install add-ons, for code that uses the engine
+ * without a grid, such as stores, CSV, XLSX and formulas. A page that only
+ * shows a grid doesn't need it: {@link createGrid} does the same itself.
+ * Every function and pivot table computes; a family of functions loads when
+ * a formula first needs it, unless `engine.preload` names it.
  *
  * @example
  * ```ts
@@ -624,10 +626,10 @@ export async function initSheetwrite(options: InitSheetwriteOptions = {}): Promi
 }
 
 /**
- * Whether `initSheetwrite` has completed — the single readiness source.
+ * Whether the engine is loaded, through `initSheetwrite` or a grid.
  *
- * @returns `true` once the engine has loaded, so `createGrid` will not throw
- *   for a missing engine; add-ons may still be installing.
+ * @returns `true` once any call into the engine can be made; add-ons may
+ *   still be installing.
  */
 export function isSheetwriteReady(): boolean {
   return isLoaded();
@@ -685,54 +687,6 @@ export function whenFirstFramePainted(grid: Grid, callback: () => void): void {
   const waiters = first_frame_waiters.get(grid);
   if (waiters) waiters.push(callback);
   else callback();
-}
-
-/**
- * Creates a Grid and shows it in the element you pass.
- *
- * @example
- * ```ts
- * import { createGrid, initSheetwrite } from "@sheetwrite/core";
- *
- * await initSheetwrite();
- * const host = document.createElement("div");
- * host.style.height = "400px";
- * document.body.append(host);
- * const grid = createGrid(host, {
- *   workbook: {
- *     activeSheet: "sales",
- *     sheets: [{ id: "sales", name: "Sales", rowCount: 2,
- *       columns: [{ key: "amount", header: "Amount", width: 120 }] }],
- *   },
- *   data: { rowCount: 2, columns: { amount: [12, 18] } },
- * });
- * grid.scrollToCell({ sheet: "sales", row: 1, col: 0 });
- * // Call when the host view is removed.
- * grid.destroy();
- * ```
- * @param host - Element the grid renders into. The grid fills it and follows its
- *   size, so give it a height.
- * @param opts - The workbook, its data or datasource, and the grid's settings
- *   and callbacks.
- * @see Grid
- * @see GridOptions
- */
-export function createGrid(host: HTMLElement, opts: GridOptions): Grid {
-  if (!isLoaded()) {
-    throw new SheetwriteError(
-      "initialization-required",
-      "create-grid",
-      errorMessage(
-        "grid-engine-initialization-required",
-        "Sheetwrite: await initSheetwrite() before createGrid(). Calling load() from @sheetwrite/wasm does not initialize core.",
-      ),
-    );
-  }
-
-  const { workbook } = opts;
-  return isStore(workbook)
-    ? new GridImpl(host, { ...opts, workbook: workbook.getWorkbook() }, workbook)
-    : new GridImpl(host, { ...opts, workbook });
 }
 
 /** Options once the store, when the caller gave one, is apart from its workbook. */
@@ -1251,13 +1205,11 @@ export class GridImpl implements Grid {
         onVisibleWaitChange: (waiting) => {
           if (waiting) this.loading_sheet = this.active_sheet;
           this.aria_mirror.setBusy(waiting);
-          // The first paint runs inside the constructor, before any listener
-          // can subscribe, so each change is delivered a microtask later.
+          // The first paint runs inside the constructor, before any listener can subscribe.
           const event = { sheet: this.loading_sheet, waiting };
-          queueMicrotask(() => {
-            if (this.lifetime.closed) return;
+          this.lifetime.setTimeout(() => {
             for (const fn of this.listeners["loading-change"]) fn(event);
-          });
+          }, 0);
         },
         onError: (request, cause, retry_in_ms) => {
           const error = datasourceRequestError(request, cause);
@@ -2477,12 +2429,11 @@ export class GridImpl implements Grid {
     const failure = normalizeSheetwriteError(error, "renderer-fallback", "renderer-worker", {
       requested: "worker",
     });
-    queueMicrotask(() => {
-      if (this.lifetime.closed) return;
+    this.lifetime.setTimeout(() => {
       for (const fn of this.listeners["renderer-fallback"]) {
         fn({ requested: "worker", error: failure });
       }
-    });
+    }, 0);
   }
 
   rendererKind(): "canvas" | "worker" {

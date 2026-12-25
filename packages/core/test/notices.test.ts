@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
 
-import { createGrid, type Grid, initSheetwrite } from "../src/index.js";
+import { buildGrid } from "../src/grid-start.js";
+import { type Grid, initSheetwrite } from "../src/index.js";
 import { createSpreadsheetShell, type SpreadsheetShell } from "../src/shell.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import { makeColumnarData, makeWorkbook } from "./fixtures.js";
@@ -39,7 +40,7 @@ afterEach(() => {
 function mount(): { grid: Grid; host: HTMLElement } {
   const host = document.createElement("div");
   document.body.append(host);
-  grid = createGrid(host, { workbook: makeWorkbook(10), data: makeColumnarData(10) });
+  grid = buildGrid(host, { workbook: makeWorkbook(10), data: makeColumnarData(10) });
   return { grid, host };
 }
 
@@ -90,7 +91,7 @@ describe("notices", () => {
     expect(host.querySelector(".sheetwrite-notices")?.hasAttribute("hidden")).toBe(true);
   });
 
-  it("shows at most three notices; an older one waits and shows again when one goes", () => {
+  it("shows at most three notices; an older one waits and shows again when one goes", async () => {
     const { grid, host } = mount();
     const notices = ["one", "two", "three", "four"].map((message) => grid.notify({ message }));
 
@@ -101,10 +102,10 @@ describe("notices", () => {
 });
 
 describe("progress", () => {
-  function mount_shell(): HTMLElement {
+  async function mount_shell(): Promise<HTMLElement> {
     const host = document.createElement("div");
     document.body.append(host);
-    shell = createSpreadsheetShell(host, {
+    shell = await createSpreadsheetShell(host, {
       grid: { workbook: makeWorkbook(10), data: makeColumnarData(10) },
     });
     return host;
@@ -127,7 +128,7 @@ describe("progress", () => {
   });
 
   it("shows nothing for fast work", async () => {
-    const host = mount_shell();
+    const host = await mount_shell();
     shell?.grid.progress({ message: "Calculating" }).done();
     advance(PAST_PROGRESS_DELAY_MS);
 
@@ -136,7 +137,7 @@ describe("progress", () => {
   });
 
   it("shows long work in the status bar, reads it at its start and end, then hands over its outcome", async () => {
-    const host = mount_shell();
+    const host = await mount_shell();
     const task = shell?.grid.progress({ message: "Importing Sales.xlsx", value: 0.2 });
     advance(PAST_PROGRESS_DELAY_MS);
     await next_faked_frame();
@@ -162,7 +163,7 @@ describe("progress", () => {
   });
 
   it("shows work without a known share as indeterminate, with its count", async () => {
-    const host = mount_shell();
+    const host = await mount_shell();
     shell?.grid.progress({ message: "Waiting on results", count: 12 });
     advance(PAST_PROGRESS_DELAY_MS);
 
@@ -202,10 +203,10 @@ describe("progress pill", () => {
 });
 
 describe("F6 in the shell", () => {
-  it("reaches the notices between the sheet and the sheet tabs", () => {
+  it("reaches the notices between the sheet and the sheet tabs", async () => {
     const host = document.createElement("div");
     document.body.append(host);
-    shell = createSpreadsheetShell(host, {
+    shell = await createSpreadsheetShell(host, {
       grid: { workbook: makeWorkbook(10), data: makeColumnarData(10) },
     });
     const grid_host = host.querySelector<HTMLElement>(".sheetwrite-shell-grid");

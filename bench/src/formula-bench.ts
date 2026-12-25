@@ -39,7 +39,6 @@ import {
   ENGINE_ROOT,
   CellStore,
   type FormulaMatrixScenario,
-  initSync,
   ENGINE_GLUE_PATH,
   MATRIX_SCENARIO,
   RESIDENT_FAMILY_FILES,
@@ -820,8 +819,12 @@ function probe_memory(formulas: number): FormulaMemoryResult {
   return { formulas, wasmDeltaBytes: value.wasmDeltaBytes };
 }
 
-function run_memory_mode(formulas: number): FormulaMemoryResult {
-  const wasm = initSync({ module: readFileSync(WASM_PATH) });
+async function run_memory_mode(formulas: number): Promise<FormulaMemoryResult> {
+  // The engine runs already; its glue then only gives its memory. Every version has this call.
+  const { default: running_engine } = await import(ENGINE_GLUE_PATH.href);
+  const wasm: { memory: WebAssembly.Memory } = await running_engine({
+    module_or_path: readFileSync(WASM_PATH),
+  });
   forceGc();
   const before = wasm.memory.buffer.byteLength;
   const fixture = createFormulaFixture("independent-first-recompute", formulas);
@@ -998,7 +1001,7 @@ if (import.meta.main) {
   if (memory_text !== undefined) {
     const formulas = Number(memory_text);
     assert(Number.isInteger(formulas) && formulas > 0, "invalid memory formula count");
-    console.log(JSON.stringify(run_memory_mode(formulas)));
+    console.log(JSON.stringify(await run_memory_mode(formulas)));
   } else {
     const args = process.argv.slice(2).filter((argument) => argument !== "--");
     const output_path = optionValue(args, "--output");

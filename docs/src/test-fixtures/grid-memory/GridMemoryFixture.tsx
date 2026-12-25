@@ -1,4 +1,4 @@
-import { type ColumnarData, createGrid, type Grid, initSheetwrite } from "@sheetwrite/core";
+import { type ColumnarData, createGrid, type Grid } from "@sheetwrite/core";
 import { createSignal, onCleanup, onMount } from "solid-js";
 
 type FixtureStatus = "loading" | "ready" | "busy" | "scrolled" | "trimmed" | "error";
@@ -73,44 +73,43 @@ export function GridMemoryFixture() {
   onMount(() => {
     if (!host) return;
     const mounted_host = host;
-    let disposed = false;
+    const removal = new AbortController();
 
-    initSheetwrite().then(
-      async () => {
-        if (disposed) return;
-        const mounted_grid = createGrid(mounted_host, {
-          workbook: {
-            activeSheet: "s1",
-            sheets: [
+    createGrid(mounted_host, {
+      workbook: {
+        activeSheet: "s1",
+        sheets: [
+          {
+            id: "s1",
+            name: "Sheet 1",
+            rowCount: ROW_COUNT,
+            columns: [
+              ...TEXT_COLUMNS.map((key) => ({
+                key,
+                header: key,
+                width: 150,
+              })),
               {
-                id: "s1",
-                name: "Sheet 1",
-                rowCount: ROW_COUNT,
-                columns: [
-                  ...TEXT_COLUMNS.map((key) => ({
-                    key,
-                    header: key,
-                    width: 150,
-                  })),
-                  {
-                    key: "amount",
-                    header: "amount",
-                    width: 110,
-                    numberFormat: "#,##0.00",
-                  },
-                  {
-                    key: "share",
-                    header: "share",
-                    width: 90,
-                    numberFormat: "0.0%",
-                  },
-                ],
+                key: "amount",
+                header: "amount",
+                width: 110,
+                numberFormat: "#,##0.00",
+              },
+              {
+                key: "share",
+                header: "share",
+                width: 90,
+                numberFormat: "0.0%",
               },
             ],
           },
-          data: columnar_rows(),
-          config: { toolbar: false, contextMenu: false, find: false },
-        });
+        ],
+      },
+      data: columnar_rows(),
+      config: { toolbar: false, contextMenu: false, find: false },
+      signal: removal.signal,
+    }).then(
+      async (mounted_grid) => {
         grid = mounted_grid;
         await settled_frames();
         set_digest(await document_digest(mounted_grid));
@@ -118,13 +117,14 @@ export function GridMemoryFixture() {
         set_status("ready");
       },
       (error: unknown) => {
-        console.error("The grid memory fixture could not start the engine.", error);
-        if (!disposed) set_status("error");
+        if (removal.signal.aborted) return;
+        console.error("The grid memory fixture could not start its grid.", error);
+        set_status("error");
       },
     );
 
     onCleanup(() => {
-      disposed = true;
+      removal.abort();
       grid?.destroy();
       grid = undefined;
     });

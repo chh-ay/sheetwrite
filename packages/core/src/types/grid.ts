@@ -1174,13 +1174,12 @@ export type SheetwriteAddonSettings = Readonly<Record<string, unknown>>;
  *       columns: [{ key: "name", header: "Name", width: 120 }] },
  *   ] },
  *   data: { rowCount: 1, columns: { name: ["Ada"] } },
- *   config: { toolbar: true, contextMenu: true, keyboard: true },
  * };
  * ```
  * @see createGrid
  * @see GridConfig
  */
-export interface GridOptions {
+export interface GridOptions extends GridSettings {
   /**
    * The workbook to show: its schema, or a store, such as the one `openCsv`
    * returns. The grid makes its own store for a schema, which it adopts and
@@ -1190,6 +1189,10 @@ export interface GridOptions {
   workbook: Workbook | Store;
   /** The first values of `workbook.activeSheet`, one list per column; use instead of `datasource`. */
   data?: ColumnarData;
+}
+
+/** The settings of a grid, whatever it shows. */
+export interface GridSettings {
   /** Lazy row provider requested for visible windows; use instead of eager `data`. */
   datasource?: DataSource;
   /** Allocation and cache policy for datasource-backed cell storage. */
@@ -1480,8 +1483,8 @@ export interface GridEvents {
   "data-problem": Problem;
   /**
    * The rows the grid shows started (`waiting: true`) or stopped waiting on
-   * `DataSource.getRows`. Fires once per change, a microtask after it, so a
-   * listener added right after `createGrid` hears the first wait. `sheet` is
+   * `DataSource.getRows`. Fires once per change, in a later task, so a
+   * listener added right after `await createGrid` hears the first wait. `sheet` is
    * the sheet whose rows were awaited, also when the wait ends after a switch
    * to another sheet. While it waits, the grid's `role="grid"` element is
    * `aria-busy`.

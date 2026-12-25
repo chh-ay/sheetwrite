@@ -8,7 +8,7 @@ import {
   createGrid,
   type DocumentOp,
   type Grid,
-  initSheetwrite,
+  type GridEngineOptions,
   type MergeRange,
   type PivotDefinition,
   type SheetId,
@@ -118,8 +118,14 @@ function report_merges(view: ReportView): MergeRange[] {
   return merges;
 }
 
-function create_report_grid(host: HTMLElement, view: ReportView): Grid {
-  const grid = createGrid(host, {
+async function create_report_grid(
+  host: HTMLElement,
+  view: ReportView,
+  engine: GridEngineOptions,
+): Promise<Grid> {
+  const theme = () => ({ ...pageGridTheme(), headerHeight: 0, rowHeaderWidth: view.gutter });
+  const grid = await createGrid(host, {
+    engine,
     workbook: {
       activeSheet: REPORT,
       sheets: [
@@ -157,10 +163,12 @@ function create_report_grid(host: HTMLElement, view: ReportView): Grid {
         },
       ],
     },
-    theme: { ...pageGridTheme(), headerHeight: 0, rowHeaderWidth: view.gutter },
+    theme: theme(),
     minColumns: view.widths.length,
     config: { ...QUIET, contextMenu: false },
   });
+  // The reader may have chosen the other theme while the add-on loaded.
+  grid.replaceTheme(theme());
   // A press on the pivot would open its field list over the sheet. The choices above do its work here.
   grid.openPanel = () => {};
   return grid;
@@ -220,7 +228,7 @@ class Report {
   readonly #squares: OrderSquares;
   readonly #chosen: Chosen = { rows: "Region", columns: "Channel", show: "Orders" };
   #view: ReportView;
-  #grid: Grid;
+  #shown: Grid | undefined;
   #is_any_closed = false;
   /** How long the pivot table took for the last choice, until the reader points at a square. */
   #took: number | null = null;
@@ -231,22 +239,32 @@ class Report {
   #opened = "";
   #next_read = 0;
 
-  constructor(section: HTMLElement) {
+  private constructor(section: HTMLElement) {
     this.#section = section;
     this.#host = part<HTMLElement>(section, "#pivot");
     this.#canvas = part<HTMLCanvasElement>(section, ".orders");
     this.#lead = part(section, ".lead").textContent ?? "";
     this.#squares = createOrderSquares(section, this.#canvas, this.#orders);
     this.#view = measureReport(section);
-    this.#grid = this.#build();
-    this.#listen();
+  }
+
+  static async open(section: HTMLElement): Promise<Report> {
+    const report = new Report(section);
+    await report.#build({ addons: [pivotsAddon()] });
+    report.#listen();
+    return report;
+  }
+
+  get #grid(): Grid {
+    if (this.#shown === undefined) throw new Error("The report has no grid yet");
+    return this.#shown;
   }
 
   /** Builds the sheet again for the window or the theme as they are now. */
   async rebuild(): Promise<void> {
     this.#grid.destroy();
     this.#view = measureReport(this.#section);
-    this.#grid = this.#build();
+    await this.#build();
     await this.settle();
   }
 
@@ -272,10 +290,11 @@ class Report {
     }).observe(this.#section);
   }
 
-  #build(): Grid {
+  async #build(engine: GridEngineOptions = {}): Promise<void> {
     const view = this.#view;
     const { places, top } = view;
-    const grid = create_report_grid(this.#host, view);
+    const grid = await create_report_grid(this.#host, view, engine);
+    this.#shown = grid;
     // Over the cells, under the grid's own menus.
     this.#host.append(this.#canvas);
     grid.applyRemoteOperations([
@@ -295,7 +314,6 @@ class Report {
     followInBar(grid, this.#host);
     grid.setSelection({ kind: "cell", addr: cellAt(REPORT, top + places.pivot + 2, 1) });
     standAt(this.#host, top);
-    return grid;
   }
 
   #note(text: string): DocumentOp {
@@ -456,8 +474,7 @@ class Report {
 }
 
 export async function startReport(section: HTMLElement): Promise<void> {
-  await initSheetwrite({ addons: [pivotsAddon()] });
-  const report = new Report(section);
+  const report = await Report.open(section);
   onThemeChange(() => void report.rebuild());
   report.followSize();
   await report.settle();

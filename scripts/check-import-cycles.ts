@@ -677,6 +677,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "Grid",
       "GridActions",
       "GridPresentation",
+      "GridSettings",
       "GridConfig",
       "GridEvents",
       "GridOptions",
@@ -709,6 +710,11 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "ToolbarItem",
       "WorkbookSource",
     ],
+  },
+  "grid-start": {
+    source: "packages/core/src/types/grid-start.ts",
+    dependencies: ["addon", "grid"],
+    exports: ["CreateGridOptions", "GridEngineOptions", "GridStartOptions"],
   },
   notice: {
     source: "packages/core/src/types/notice.ts",
