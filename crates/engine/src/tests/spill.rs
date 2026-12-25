@@ -594,21 +594,38 @@ fn xlookup_follows_a_list_that_shrinks_to_one_cell() {
 /// The parser reuses the tree of an earlier formula of the same form, whose
 /// ranges can have another size.
 #[test]
-fn xlookups_of_one_form_each_return_as_many_cells_as_their_range() {
-    const WIDE: &str = "=XLOOKUP(A2,A1:A4,B1:C4)";
-    const NARROW: &str = "=XLOOKUP(A2,A1:A4,B1:B4)";
-    for (first, last, expected) in [(WIDE, NARROW, ["20", ""]), (NARROW, WIDE, ["20", "200"])] {
+fn formulas_of_one_form_each_return_as_many_cells_as_their_range() {
+    const FORMS: [[(&str, [&str; 2]); 2]; 3] = [
+        [
+            ("=XLOOKUP(A2,A1:A4,B1:C4)", ["20", "200"]),
+            ("=XLOOKUP(A2,A1:A4,B1:B4)", ["20", ""]),
+        ],
+        // A range of one cell is one value.
+        [("=A2:B2*10", ["20", "200"]), ("=A2:A2*10", ["20", ""])],
+        [
+            ("=-Sheet1!A2:B2", ["-2", "-20"]),
+            ("=-Sheet1!A2:A2", ["-2", ""]),
+        ],
+    ];
+    let orders = FORMS
+        .into_iter()
+        .flat_map(|[wide, narrow]| [(wide, narrow), (narrow, wide)]);
+
+    for ((first, _), (last, expected)) in orders {
         let mut store = CellStore::new();
         let sheet = store.add_sheet(12, 12);
+        store.set_sheet_name(sheet, "one", "Sheet1");
         for row in 0..4 {
             for (column, factor) in [1.0, 10.0, 100.0].into_iter().enumerate() {
                 store.set_number(sheet, row, column, (row + 1) as f64 * factor, 0);
             }
         }
+
         for (row, formula) in [first, first, last].into_iter().enumerate() {
             store.set_formula(sheet, row + 5, 6, formula, 0);
         }
         store.recompute(sheet);
+
         assert_eq!(
             [6, 7].map(|column| shown(&store, sheet, 7, column)),
             expected,
