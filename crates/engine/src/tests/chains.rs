@@ -374,6 +374,36 @@ const LOOP_SHEETS: [&[TypedCell]; 11] = [
     ],
 ];
 
+/// The spill's loop asks for a formula beside it, whose own loop is never final.
+#[test]
+fn a_loop_through_a_spill_ends_beside_one_that_iterates() {
+    let sheets: [&[TypedCell]; 2] = [
+        &[
+            (2, 2, "=MAX(B2:C4)"),
+            (3, 1, "=IF(C3>1,H3,C3)"),
+            (2, 7, "=F4"),
+            (2, 5, "=SEQUENCE(2)+H3+B4"),
+        ],
+        &[
+            (1, 4, "=N(INDIRECT(\"E2\"))+1"),
+            (1, 3, "=SEQUENCE(2,1,N(G13))"),
+            (12, 6, "=SORT(D2:E4)"),
+        ],
+    ];
+    for formulas in sheets {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(8, 14);
+        assert!(store.set_iterative_calculation(true, 60, 0.0001));
+        for cells in formulas.chunks(1) {
+            enter(&mut store, sheet, cells);
+        }
+
+        for &(row, column, formula) in formulas {
+            assert_ne!(shown(&store, sheet, row, column), "", "{formula}");
+        }
+    }
+}
+
 /// Loops through spills whose size follows from the loop.
 #[test]
 fn loops_through_spills_end_and_show_the_same_however_they_are_typed() {
