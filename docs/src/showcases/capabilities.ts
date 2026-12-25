@@ -274,7 +274,7 @@ const ENGINE_SCENARIO = "docs/src/showcases/scenarios/engine.ts";
 const FORMULAS_SCENARIO = "docs/src/showcases/scenarios/formulas.ts";
 const SPREADSHEET_SCENARIO = "docs/src/showcases/scenarios/spreadsheet.ts";
 const SORT_SCENARIO = "docs/src/showcases/scenarios/sort.ts";
-const PLANNER_EVENING = "docs/src/showcases/stack/react/friday.ts";
+const CASH_PLAN = "docs/src/showcases/stack/react/plan.ts";
 const BUSINESS_SCENARIO = "docs/src/showcases/scenarios/business.ts";
 const OFFLINE_SCENARIO = "docs/src/showcases/scenarios/offline.ts";
 const INTEROP_SCENARIO = "docs/src/showcases/scenarios/interoperability.ts";
@@ -419,11 +419,11 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     area: "modeling",
     primary: "react",
     interaction:
-      "Change the rule or a shift in the planner's sheet; the missing people and the pay recalculate in the Rust engine.",
+      "Change a blue number of the cash plan; 1,000 runs of it recalculate in the Rust engine.",
     scope: "browser",
     accessibility: "A formula is typed into its cell, keyboard-only.",
     testPath: REACT_SPEC,
-    sharedModules: [PLANNER_EVENING],
+    sharedModules: [CASH_PLAN],
     boundary:
       "Function coverage is the documented engine set; volatile recalc scheduling is engine-owned.",
   },
@@ -1291,7 +1291,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     scope: "browser",
     accessibility: "Reset state is observable through visible text, not console output.",
     testPath: LIFECYCLE_SPEC,
-    sharedModules: [PLANNER_EVENING],
+    sharedModules: [CASH_PLAN],
     boundary:
       "Only initial | input-reset | renderer-reset reasons exist; host renders around them.",
   },

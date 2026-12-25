@@ -9,14 +9,21 @@ export const Route = createFileRoute("/react")({
   head: () => ({
     meta: pageMeta(
       "Sheetwrite in React",
-      "A shift planner in React with a finished spreadsheet inside: close a gap, pull a shift, change a rule, and see the few lines that do it.",
+      "A two-year cash plan in React: the sheet is the model, and a chart of 1,000 runs follows every change.",
       "/react/",
     ),
     links: stackLinks,
   }),
   component: () => (
     <NoHydration>
-      <StackPage Code={ReactCode} app="react" name="React" />
+      <StackPage
+        Code={ReactCode}
+        app="react"
+        name="React"
+        packages="@sheetwrite/react @sheetwrite/core"
+        text="The sheet is the model, and the chart is a React component that reads it. Change a blue number, and 1,000 runs of the plan are calculated again."
+        title="A cash plan in React"
+      />
     </NoHydration>
   ),
 });

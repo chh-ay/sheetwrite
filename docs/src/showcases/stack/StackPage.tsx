@@ -6,7 +6,7 @@ import { PackageCommand } from "../../islands/content.js";
 import { Island } from "../../islands/Island.js";
 import { BackToShowcases, EMBED_SCRIPT } from "../layout/ShowcasePage.js";
 import type { StackAppId } from "./stack-apps.js";
-import { STACK_APPS, StackGuide } from "./StackGuide.js";
+import { StackApp } from "./StackApp.js";
 
 import stylesheet from "../../styles/showcases/stack.css?url";
 import targetsStylesheet from "../../styles/showcases/touch-targets.css?url";
@@ -17,19 +17,16 @@ export const stackLinks = [targetsStylesheet, layoutStylesheet, stylesheet].map(
   href,
 }));
 
-/**
- * A page under "Does it fit our stack?": the sentence it proves, the app that
- * proves it, and how to put it in the reader's own app. The app's file opens
- * over the sheet when the reader asks for it. Server only, except for the
- * guide's island, which starts the app.
- */
+/** A page under "Does it fit our stack?": a real app, its code, and how to install it. */
 export function StackPage(props: {
   readonly app: StackAppId;
   /** The framework's name. */
   readonly name: string;
+  readonly title: string;
+  readonly text: string;
+  readonly packages: string;
   readonly Code: Component;
 }) {
-  const { claim, file, packages } = STACK_APPS[props.app];
   const Code = props.Code;
   return (
     <div class="sw-showcase" data-showcase={props.app}>
@@ -39,28 +36,26 @@ export function StackPage(props: {
         <div class="sw-stack-page__screen">
           <header class="sw-stack-page__head">
             <BackToShowcases />
-            <h1>{claim}</h1>
+            <h1>{props.title}</h1>
+            <p>{props.text}</p>
           </header>
           <div class="sw-stack" data-app={props.app}>
-            <Island component={StackGuide} name="stack-guide" props={{ app: props.app }} />
-            <div class="sw-stack__app" id="stack-app" />
-            <aside aria-label={file} class="sw-stack__code" hidden id="stack-code">
-              <button aria-label="Close the code" type="button">
-                <Icon name="close" />
-              </button>
-              <div class="sw-stack__file" tabindex="-1">
-                <Code />
-              </div>
-            </aside>
+            <Island component={StackApp} name="stack-app" props={{ app: props.app }} />
           </div>
         </div>
-        <section class="sw-stack-page__install">
-          <h2>Put it in your {props.name} app</h2>
-          <PackageCommand packages={packages} />
-          <a class="sw-link-arrow" href={`/docs/frameworks/${props.app}/`}>
-            Read the {props.name} guide
-            <Icon name="arrow-right" />
-          </a>
+        <section class="sw-stack-page__code">
+          <div>
+            <h2>The app’s code</h2>
+            <Code />
+          </div>
+          <aside>
+            <h2>In your {props.name} app</h2>
+            <PackageCommand packages={props.packages} />
+            <a class="sw-link-arrow" href={`/docs/frameworks/${props.app}/`}>
+              Read the {props.name} guide
+              <Icon name="arrow-right" />
+            </a>
+          </aside>
         </section>
       </main>
     </div>

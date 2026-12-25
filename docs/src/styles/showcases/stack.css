@@ -1,305 +1,236 @@
-/* "Does it fit our stack?" (showcases/stack): the sentence, then the app that proves it. */
+/* "Does it fit our stack?" (showcases/stack): a real app, then its code. */
 .sw-stack-page__head {
   padding: 0 var(--sw-space-4) var(--sw-space-3);
 }
 
-.sw-stack-page__head h1 {
+.sw-stack-page :is(h1, h2) {
   margin: 0;
   color: var(--sw-fg-strong);
   font: var(--sw-weight-bold) var(--sw-text-h2) / var(--sw-leading-heading) var(--sw-font-display);
   letter-spacing: var(--sw-tracking-heading);
-  text-wrap: balance;
+}
+
+.sw-stack-page h2 {
+  font-size: var(--sw-text-h3);
+}
+
+.sw-stack-page__head p {
+  text-wrap: pretty;
+  margin: var(--sw-space-1) 0 0;
+  color: var(--sw-fg-muted);
 }
 
 .sw-stack {
-  position: relative;
+  display: grid;
   border-block: var(--sw-hairline) solid var(--sw-border-strong);
 }
 
-/* ── The guide: one next thing, in the empty corner of the picture ──── */
-.sw-stack__guide {
-  display: grid;
-  gap: var(--sw-space-2);
-  align-content: start;
-  justify-items: start;
-  padding: var(--sw-space-4);
-  color: var(--sw-fg);
-  font-size: var(--sw-text-small);
-  line-height: var(--sw-leading-body);
+.sw-stack > [data-island] {
+  display: contents;
 }
 
-.sw-stack__guide :is(h2, p) {
-  margin: 0;
-}
-
-.sw-stack__guide h2 {
-  color: var(--sw-fg-strong);
-  font: var(--sw-weight-bold) var(--sw-text-h4) / var(--sw-leading-ui) var(--sw-font-display);
-}
-
-.sw-stack__guide h2 svg {
-  display: inline;
-  vertical-align: text-bottom;
-  color: var(--sw-accent-strong);
-}
-
-.sw-stack__guide button {
-  min-height: var(--sw-space-8);
-  padding: 0 var(--sw-space-4);
-  border: var(--sw-hairline) solid var(--sw-field-edge);
-  border-radius: 0;
-  background: var(--sw-surface-1);
-  color: var(--sw-fg);
-  font: var(--sw-weight-semibold) var(--sw-text-small) / 1 var(--sw-font-body);
-  cursor: pointer;
-}
-
-.sw-stack__guide .sw-stack__next {
-  border-color: var(--sw-accent);
-  background: var(--sw-accent);
-  color: var(--sw-accent-ink);
-}
-
-.sw-stack__guide .sw-stack__link {
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--sw-accent-strong);
-  line-height: inherit;
-  text-decoration: underline;
-}
-
-/* ── The app ────────────────────────────────────────────────────────── */
 .sw-stack__app {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) calc(12.25 * var(--sw-space-8));
+  min-width: 0;
+  min-height: 0;
   color: var(--sw-fg);
   font-size: var(--sw-text-small);
   line-height: var(--sw-leading-ui);
 }
 
-.sw-stack[data-app="react"] .sw-stack__app > main {
-  height: calc(13.5 * var(--sw-space-8));
+.sw-stack__app > main {
+  grid-row: 2;
+  min-width: 0;
+  min-height: 0;
   border-top: var(--sw-hairline) solid var(--sw-border-strong);
 }
 
-/* Clear of the bar at the page's foot. */
-.sw-stack__app .sheetwrite-fill-handle {
-  scroll-margin-block: calc(2 * var(--sw-space-8));
-}
-
-/* The corner to pull beckons until the reader did it. */
-.sw-stack:has([data-pull]) .sheetwrite-fill-handle::after {
-  position: absolute;
-  inset: calc(-2 * var(--sw-hairline));
-  border: calc(2 * var(--sw-hairline)) solid var(--sw-accent);
-  content: "";
-  animation: handle-beckons calc(5 * var(--sw-motion-base)) ease-out infinite;
-}
-
-/* What the last step left behind is no part of the next one. */
-.sw-stack:has(.sw-stack__instead) .sheetwrite-auto-fill-options {
-  display: none;
-}
-
-@keyframes handle-beckons {
-  to {
-    transform: scale(4);
-    opacity: 0;
-  }
-}
-
-/* ── React: over each half hour of the sheet, the people who are there ── */
-.evening {
+/* ── React: the runs of the cash plan ───────────────────────────────── */
+.futures {
   position: relative;
-  height: calc(8.5 * var(--sw-space-8));
+  min-width: 0;
+  overflow: clip;
+  touch-action: pan-y;
 }
 
-/* The squares rise from their cells, so only the sides cut them off. */
-.evening-hours {
-  position: absolute;
-  inset: 0 0 0 var(--evening-left);
-  z-index: var(--sw-z-raised);
-  overflow-x: clip;
-  pointer-events: none;
-}
-
-.evening-hours > div {
+.futures canvas {
   position: absolute;
   inset: 0;
+  width: 100%;
+  height: 100%;
+  transition: opacity var(--sw-motion-base);
 }
 
-.evening i {
+.futures-axes {
   position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  font-size: var(--sw-text-caption);
 }
 
-.evening .person {
-  bottom: 0;
-  height: calc(15 * var(--sw-hairline));
-  transform: translateY(var(--level));
-  transition: transform var(--sw-motion-base);
-  animation: person-rises calc(3 * var(--sw-motion-base)) var(--sw-motion-decelerate) backwards;
+.futures-axes rect {
+  fill: var(--sw-danger-soft);
+  opacity: 0.6;
 }
 
-@keyframes person-rises {
-  from {
-    transform: translateY(var(--cell));
-  }
+.futures-axes line {
+  stroke: var(--sw-border);
 }
 
-.evening .hole {
-  background: repeating-linear-gradient(
-    -45deg,
-    var(--sw-danger) 0 calc(6 * var(--sw-hairline)),
-    transparent calc(6 * var(--sw-hairline)) calc(10 * var(--sw-hairline))
-  );
+.futures-axes [data-zero] line {
+  stroke: var(--sw-fg-strong);
 }
 
-.evening .need {
-  border-top: calc(2 * var(--sw-hairline)) solid var(--sw-fg-strong);
+.futures-axes text {
+  fill: var(--sw-fg-muted);
 }
 
-.evening-message {
+.futures[data-picked] canvas {
+  opacity: 0.35;
+}
+
+.futures p {
   position: absolute;
-  top: var(--sw-space-3);
-  left: calc(var(--evening-left) + var(--hole));
-}
-
-.message {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: var(--sw-space-2) var(--sw-space-3);
-  align-items: center;
-  padding: var(--sw-space-2) var(--sw-space-3);
-  border: calc(2 * var(--sw-hairline)) solid var(--sw-fg-strong);
-  background: var(--sw-surface-1);
-}
-
-.message svg {
-  width: var(--sw-space-8);
-}
-
-.message p {
   margin: 0;
 }
 
-.message > div {
-  display: flex;
-  flex-wrap: wrap;
-  grid-column: 2;
-  gap: var(--sw-space-2);
+.futures-share {
+  width: calc(5.25 * var(--sw-space-8));
+  padding-inline-start: var(--sw-space-4);
+  transform: translateY(-50%);
+  color: var(--sw-fg);
+  line-height: 1.25;
 }
 
-.message button {
-  min-height: var(--sw-space-8);
-  padding: 0 var(--sw-space-3);
-  border: var(--sw-hairline) solid var(--sw-accent);
-  border-radius: 0;
-  background: var(--sw-accent-soft);
+.futures-share strong {
+  display: block;
   color: var(--sw-accent-strong);
-  font: var(--sw-weight-semibold) var(--sw-text-small) / 1 var(--sw-font-body);
-  cursor: pointer;
-}
-
-.message button:first-child {
-  background: var(--sw-accent);
-  color: var(--sw-accent-ink);
-}
-
-.evening output {
-  position: absolute;
-  top: var(--sw-space-3);
-  right: var(--sw-space-4);
-  text-align: end;
-}
-
-.evening output strong {
-  color: var(--sw-fg-strong);
-  font: var(--sw-weight-bold) var(--sw-text-h4) / 1.3 var(--sw-font-display);
+  font: var(--sw-weight-bold) var(--sw-text-h1) / 1.1 var(--sw-font-display);
   font-variant-numeric: tabular-nums;
 }
 
-.evening output > span {
-  display: block;
+.futures-share[data-low] strong {
+  color: var(--sw-danger);
 }
 
-/* ── The file, over the sheet when the reader asks for it ───────────── */
-.sw-stack__code {
+/* Blue, as the cell it writes: what the reader can change. */
+.futures-flag {
   position: absolute;
-  inset: 0 0 0 auto;
-  z-index: var(--sw-z-bar);
-  width: min(calc(23 * var(--sw-space-8)), 60%);
-  border-inline-start: var(--sw-hairline) solid var(--sw-border-strong);
-  background: var(--sw-code-bg);
+  inset-block: var(--sw-space-3) 0;
+  left: var(--x);
+  width: 0;
+  border-inline-start: calc(2 * var(--sw-hairline)) solid var(--sw-info);
+  cursor: ew-resize;
+  touch-action: none;
 }
 
-.sw-stack__code > button {
-  position: absolute;
-  top: 0;
-  right: 0;
-  z-index: var(--sw-z-raised);
-  display: grid;
-  place-items: center;
-  width: var(--sw-target-coarse);
-  height: var(--sw-target-coarse);
-  border: 0;
-  background: var(--sw-code-bg);
-  color: var(--sw-fg);
-  cursor: pointer;
-}
-
-.sw-stack__file {
-  height: 100%;
-  overflow: auto;
-  scrollbar-width: thin;
-}
-
-.sw-stack__file:focus {
+.futures-flag:focus-visible {
   outline: none;
 }
 
-.sw-stack__file .expressive-code,
-.sw-stack__file .expressive-code .frame pre {
-  margin: 0;
-  border: 0;
-  border-radius: 0;
-  max-height: none;
+.futures-flag span {
+  position: absolute;
+  display: flex;
+  gap: var(--sw-space-2);
+  align-items: baseline;
+  padding: var(--sw-space-2) var(--sw-space-3);
+  transform: translateX(calc(var(--push) - 50%));
+  background: var(--sw-info);
+  color: var(--sw-surface-1);
+  font-weight: var(--sw-weight-bold);
+  white-space: nowrap;
 }
 
-.sw-stack__file .ec-line[data-lit] {
-  background: var(--sw-code-line-highlight);
+/* Two arrows: it goes both ways. */
+.futures-flag span::before {
+  content: "◂";
 }
 
-/* ── Then: in the reader's own app ──────────────────────────────────── */
-.sw-stack-page__install {
+.futures-flag span::after {
+  content: "▸";
+}
+
+.futures-flag:focus-visible span {
+  outline: var(--sw-focus-width) solid var(--sw-focus);
+  outline-offset: calc(2 * var(--sw-hairline));
+}
+
+.futures-run {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: var(--sw-accent-strong);
+  pointer-events: none;
+}
+
+.futures-run[data-out] {
+  color: var(--sw-danger);
+}
+
+.futures-run polyline {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+}
+
+.futures-run circle {
+  fill: currentColor;
+}
+
+.futures-note {
+  display: grid;
+  gap: calc(2 * var(--sw-hairline));
+  margin-inline: var(--sw-space-3) !important;
+  padding: var(--sw-space-2) var(--sw-space-3);
+  transform: translateY(calc(-100% - var(--sw-space-2)));
+  border: var(--sw-hairline) solid var(--sw-border-strong);
+  background: var(--sw-surface-1);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* ── Then: its code, and the reader's own app ───────────────────────── */
+.sw-stack-page__code {
+  display: grid;
+  gap: var(--sw-space-8);
+  padding: var(--sw-space-12) var(--sw-space-4) var(--sw-space-section);
+}
+
+.sw-stack-page__code > * {
   display: grid;
   gap: var(--sw-space-4);
+  align-content: start;
   justify-items: start;
-  padding: var(--sw-space-section) var(--sw-space-4);
+  min-width: 0;
 }
 
-.sw-stack-page__install h2 {
+.sw-stack-page__code .expressive-code {
+  width: 100%;
   margin: 0;
-  color: var(--sw-fg-strong);
-  font: var(--sw-weight-bold) var(--sw-text-h3) / var(--sw-leading-heading) var(--sw-font-display);
 }
 
-.sw-stack-page__install .sw-install {
-  width: min(calc(17 * var(--sw-space-8)), 100%);
+.sw-stack-page__code .sw-install {
+  width: 100%;
   margin: 0;
 }
 
 /* The hub's picture shows the app alone. */
-:root[data-embed] :is(.sw-stack-page__head, .sw-stack-page__install, .sw-stack__guide) {
+:root[data-embed] :is(.sw-stack-page__head, .sw-stack-page__code) {
   display: none;
 }
 
 @media (min-width: 72rem) {
-  /* The sentence, the picture and the sheet are as high as the window, so nothing scrolls away. */
+  /* The title, the picture and the sheet are as high as the window. */
   .sw-stack-page__screen {
     display: flex;
     flex-direction: column;
     height: calc(100dvh - var(--sw-header-height) - var(--sw-sheet-tabs-height));
-    min-height: calc(20 * var(--sw-space-8));
+    min-height: calc(22 * var(--sw-space-8));
   }
 
   .sw-stack {
@@ -307,74 +238,25 @@
     min-height: 0;
   }
 
-  .sw-stack__app {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-  }
-
-  .sw-stack[data-app="react"] .sw-stack__app > main {
-    flex: 1;
-    height: auto;
-    min-height: 0;
-  }
-
-  .sw-stack__guide {
-    position: absolute;
-    top: 0;
-    left: 0;
-    z-index: var(--sw-z-raised);
-    /* Up to where the half hours start (EVENING in friday.ts). */
-    width: calc(9.5 * var(--sw-space-8));
+  .sw-stack-page__code {
+    grid-template-columns: minmax(0, 1fr) calc(13 * var(--sw-space-8));
   }
 }
 
 @media (max-width: 71.999rem) {
-  /* The task stays in view while the reader scrolls to the sheet. */
-  .sw-stack > [data-island] {
-    display: contents;
-  }
-
-  .sw-stack__guide {
-    position: sticky;
-    top: var(--sw-header-height);
-    z-index: var(--sw-z-sticky);
-    border-bottom: var(--sw-hairline) solid var(--sw-border);
-    background: var(--sw-surface-0);
-  }
-
-  .sw-stack__code {
-    position: fixed;
-    inset: var(--sw-header-height) 0 0;
-    width: auto;
-  }
-
-  /* Beside the message there is no room for them. */
-  .evening:has(.message) output {
-    display: none;
-  }
-
-  .sw-stack__guide button:not(.sw-stack__link),
-  .message button {
-    min-height: var(--sw-target-coarse);
+  .sw-stack__app {
+    grid-template-rows: calc(11 * var(--sw-space-8)) calc(12.25 * var(--sw-space-8));
   }
 }
 
 @media (max-width: 44rem) {
-  .evening {
-    height: calc(9 * var(--sw-space-8));
+  .futures-share {
+    width: calc(2.75 * var(--sw-space-8));
+    padding-inline-start: var(--sw-space-2);
+    font-size: var(--sw-text-caption);
   }
 
-  .evening-message {
-    right: var(--sw-space-3);
-    left: var(--sw-space-3);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .evening .person,
-  .sw-stack__app .sheetwrite-fill-handle::after {
-    transition: none;
-    animation: none;
+  .futures-share strong {
+    font-size: var(--sw-text-h3);
   }
 }

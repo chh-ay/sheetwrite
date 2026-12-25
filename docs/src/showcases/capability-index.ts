@@ -45,8 +45,8 @@ const FRAMEWORK_ROWS: readonly IndexedCapability[] = [
     owner: "react",
     name: "React",
     glyph: "site:frameworks",
-    summary: "A shift planner in React, with a finished spreadsheet inside.",
-    proof: "Close the gap, pull a shift, change a rule",
+    summary: "A cash plan in React: the sheet is the model, the chart reads it.",
+    proof: "Change a number, and 1,000 runs follow",
     href: "/react/",
   },
   {

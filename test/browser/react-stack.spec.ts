@@ -1,42 +1,29 @@
 import { expect, test } from "./fixtures.js";
 
-// /react/: the guide leads through a planner whose picture and sheet are one set of cells.
-test("the planner closes its gap, and the guide counts the lines that did it @portability", async ({
+// /react/: the chart and the sheet are one set of cells, whichever of them the reader changes.
+test("the chart follows the sheet, and its flag writes the sheet @portability", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/react/");
-  const app = page.locator("#stack-app");
-  const guide = page.getByRole("region", { name: "What to do" });
-  const result = app.locator("output");
-  await expect(result).toContainText("1 person missing", { timeout: 30_000 });
+  const share = page.locator(".futures-share strong");
+  await expect(share).toHaveText("91%", { timeout: 30_000 });
 
-  await app.getByRole("button", { name: /^Clara/ }).click();
-  await expect(result).toContainText("0 people missing");
-  await guide.getByRole("button", { name: /lines of yours/ }).click();
-  await expect(page.locator("#stack-code [data-lit]").first()).toContainText("function giveShift");
-  await page.keyboard.press("Escape");
-  await expect(page.locator("#stack-code")).toBeHidden();
+  const flag = page.getByRole("slider", { name: "New money arrives in" });
+  await expect(flag).toHaveAttribute("aria-valuetext", "Nov 27");
+  await flag.focus();
+  for (let press = 0; press < 3; press++) await page.keyboard.press("ArrowRight");
+  await expect(flag).toHaveAttribute("aria-valuetext", "Feb 28");
+  await expect(share).not.toHaveText("91%");
 
-  // Omar's shift gets selected; its fill handle pulls it to midnight.
-  const corner = app.locator(".sheetwrite-fill-handle");
-  const before = await corner.boundingBox();
-  await guide.getByRole("button", { name: "Next" }).click();
-  await expect.poll(async () => (await corner.boundingBox())?.y).not.toBe(before?.y);
-  const handle = await corner.boundingBox();
-  if (handle === null) throw new Error("The selected shift has no fill handle");
-  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(handle.x + 100, handle.y, { steps: 5 });
-  await page.mouse.up();
-  await expect(guide).toContainText("0 lines of yours");
-
-  await guide.getByRole("button", { name: "Next" }).click();
-  await app.locator(".sheetwrite-host, main > *").first().focus();
-  await page.keyboard.type("6");
+  // The blue number for new people a month: B6.
+  const sheet = page.locator(".sw-stack__app main");
+  const box = await sheet.boundingBox();
+  if (box === null) throw new Error("The sheet has no box");
+  await page.mouse.click(box.x + 260, box.y + 32 + 5.5 * 28);
+  await page.keyboard.type("2");
   await page.keyboard.press("Enter");
-  await expect(result).toContainText("3 people missing");
-  await guide.getByRole("button", { name: "Undo it" }).click();
-  await expect(result).toContainText("0 people missing");
-  await expect(guide).toContainText(/Planner\.tsx: \d+ lines/);
+  await expect(share).toHaveText("0%");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(share).not.toHaveText("0%");
 });
