@@ -23,7 +23,6 @@ pub struct LinkedWorkbook {
     pub names: Vec<LinkedName>,
 }
 
-/// A defined name of the other workbook.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinkedName {
     pub name: String,
@@ -158,7 +157,6 @@ impl ValueType {
     }
 }
 
-/// The place of the sheet that a `<sheetData>` belongs to.
 fn open_sheet(sheets: &mut [LinkedSheet], tag: StartTag<'_>) -> usize {
     let place = tag.attribute(b"sheetId");
     let index = place.and_then(|written| parse_index(written.bytes()));
@@ -171,7 +169,6 @@ fn open_sheet(sheets: &mut [LinkedSheet], tag: StartTag<'_>) -> usize {
     current
 }
 
-/// Reads the open `<cell>` up to its end tag. `None` for a blank one.
 fn read_value(
     xml: &mut XmlReader<impl Input>,
     value_type: ValueType,

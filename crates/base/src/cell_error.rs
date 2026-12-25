@@ -70,14 +70,10 @@ impl From<std::collections::TryReserveError> for CellError {
 }
 
 impl CellError {
-    /// The errors that can be a cell's own value.
     pub const COUNT: usize = 11;
-    /// The errors a cell can show: those and [`Self::Loading`].
     pub const SHOWN_COUNT: usize = Self::COUNT + 1;
-    /// [`Self::Loading`]'s slot, which [`Self::from_stored`] refuses.
     #[expect(clippy::as_conversions, reason = "u64 holds every usize")]
     const LOADING_PAYLOAD: u64 = Self::COUNT as u64;
-    /// [`Self::Circular`]'s slot, which [`Self::from_calculated`] refuses.
     #[expect(clippy::as_conversions, reason = "u64 holds every usize")]
     pub const CIRCULAR_PAYLOAD: u64 = Self::SHOWN_COUNT as u64;
 
@@ -124,7 +120,6 @@ impl CellError {
         }
     }
 
-    /// The error with this [`Self::shown_text`], if a cell can have it as its own value.
     #[must_use]
     pub fn from_shown_text(text: &str) -> Option<Self> {
         if !text.starts_with('#') {

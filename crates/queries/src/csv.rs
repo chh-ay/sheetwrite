@@ -58,7 +58,6 @@ pub(crate) fn parse(
         return Err(Diagnostic::new("csv"));
     }
 
-    // A file without any record has no header either.
     if let Stage::Header(names) = &rows.stage {
         column_places(names, columns)?;
     }
@@ -80,7 +79,6 @@ fn is_malformed(problems: &Problems) -> bool {
 }
 
 enum Stage {
-    /// The names read so far.
     Header(Vec<String>),
 
     Rows(FieldPlaces),
@@ -148,7 +146,6 @@ impl RecordSink for TypedRows<'_> {
                 self.row_count += 1;
                 self.field_index = 0;
             }
-            // An empty line is no record.
             Stage::Header(_) | Stage::Rows(_) => {}
         }
 
@@ -156,7 +153,6 @@ impl RecordSink for TypedRows<'_> {
     }
 }
 
-/// Each declared column is the one field with its name in the header.
 fn column_places(names: &[String], columns: &[ColumnSpec]) -> Result<FieldPlaces, Diagnostic> {
     let place_of = |name: &String| columns.iter().position(|column| column.name == *name);
     let places: FieldPlaces = names.iter().map(place_of).collect();

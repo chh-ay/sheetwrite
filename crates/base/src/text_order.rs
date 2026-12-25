@@ -164,10 +164,8 @@ fn push_accented_key(text: &str, key: &mut Vec<u8>) -> bool {
     true
 }
 
-/// The first weights of a text while it stays within ASCII.
 struct AsciiLetters<'text> {
     bytes: &'text [u8],
-    /// Whether a character that counts last was passed over.
     has_last: bool,
 }
 
@@ -210,7 +208,6 @@ fn first_weights(text: &str) -> impl Iterator<Item = u32> + '_ {
     })
 }
 
-/// The order of two texts with the same letters.
 fn compare_ties(left: &str, right: &str) -> Ordering {
     if left.is_ascii() && right.is_ascii() {
         return ascii_last_characters(left).cmp(ascii_last_characters(right));
@@ -224,7 +221,6 @@ fn compare_ties(left: &str, right: &str) -> Ordering {
 /// A character that counts last. A later place sorts first, then a lower rank.
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 struct LastCharacter {
-    /// Falls by one with every letter in front of the character.
     place: u32,
     rank: u8,
 }
@@ -256,10 +252,8 @@ fn ascii_last_characters(text: &str) -> impl Iterator<Item = LastCharacter> + '_
     })
 }
 
-/// Everything a text weighs.
 #[derive(Default)]
 struct Weights {
-    /// The sum of the marks in front of the first letter.
     accent_in_front: u32,
     letters: Vec<Letter>,
     last: Vec<LastCharacter>,
@@ -329,7 +323,6 @@ impl Weights {
 
 type LevelWeight = fn(&Letter) -> u8;
 
-/// The form, and of a kana its size, what it repeats, its script and its width.
 const FORM_LEVEL_WEIGHTS: [LevelWeight; 5] = [
     |letter| if letter.is_kana() { 0 } else { letter.form },
     |letter| letter.kana(KANA_LARGE),
@@ -359,13 +352,11 @@ fn push_level(key: &mut Vec<u8>, weights: impl Iterator<Item = u32>) {
 struct Letter {
     first: u32,
     accent: u32,
-    /// The form, or for a kana [`KANA_FLAG`] and what it is.
     form: u8,
     repeats: u8,
 }
 
 impl Letter {
-    /// Whether every level from the form on is zero.
     const fn has_plain_form(self) -> bool {
         self.form == 0 && self.repeats == 0
     }
@@ -384,17 +375,13 @@ enum Part {
     Letter(Letter),
     /// An accent for the letter before it.
     Mark(u32),
-    /// The rank of a character that counts last.
     Last(u8),
 }
 
-/// The parts of a text, in one pass.
 struct Parts<'text> {
     table: &'static Table,
     characters: Chars<'text>,
-    /// What is left of a character that reads as several letters.
     several: &'static [Option<char>],
-    /// The letter that a repeating sign would repeat.
     previous: Option<Letter>,
 }
 
@@ -422,7 +409,6 @@ impl<'text> Parts<'text> {
         }
     }
 
-    /// A repeating sign repeats the letter with its marks.
     const fn mark(&mut self, accent: u32) -> Part {
         if let Some(previous) = &mut self.previous {
             previous.accent += accent;
@@ -430,7 +416,6 @@ impl<'text> Parts<'text> {
         Part::Mark(accent)
     }
 
-    /// The next letter of a character that reads as several.
     fn next_of_several(&mut self) -> Option<Letter> {
         let (&character, rest) = self.several.split_first()?;
         let Some(letter) = character else {
