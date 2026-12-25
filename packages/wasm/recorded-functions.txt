@@ -16,6 +16,7 @@
 <alloc::raw_vec::RawVec<alloc::vec::Vec<sheetwrite_base::area::Area>>>::grow_one
 <alloc::raw_vec::RawVec<calc::template::Template>>::grow_one
 <alloc::raw_vec::RawVec<core::option::Option<dax::filter::ValueKey>>>::grow_one
+<alloc::raw_vec::RawVec<core::option::Option<eval::operators::Operand>>>::grow_one
 <alloc::raw_vec::RawVec<core::option::Option<sheetwrite_base::cell_error::CellError>>>::grow_one
 <alloc::raw_vec::RawVec<core::option::Option<tables::Table>>>::grow_one
 <alloc::raw_vec::RawVec<dax::filter::Filter>>::grow_one
@@ -27,6 +28,7 @@
 <alloc::raw_vec::RawVec<permute::MovedColumn>>::grow_one
 <alloc::raw_vec::RawVec<sheet::SheetData>>::grow_one
 <alloc::raw_vec::RawVec<sheetwrite_base::area::CellPos>>::grow_one
+<alloc::raw_vec::RawVec<sheetwrite_base::shift::Shift>>::grow_one
 <alloc::raw_vec::RawVec<sheetwrite_document::line_runs::Run<sheetwrite_document::line_settings::ColumnPatch>>>::grow_one
 <alloc::raw_vec::RawVec<sheetwrite_document::named_view::ViewFilter>>::grow_one
 <alloc::raw_vec::RawVec<sheetwrite_document::object::shared::SharedObject>>::grow_one
@@ -41,6 +43,7 @@
 <alloc::raw_vec::RawVecInner>::grow_amortized
 <alloc::raw_vec::RawVecInner>::grow_exact
 <alloc::raw_vec::RawVecInner>::try_allocate_in
+<alloc::rc::Rc<[types::Value]>>::drop_slow
 <alloc::rc::Rc<[u8]>>::allocate_for_layout::<<alloc::rc::Rc<[u8]>>::allocate_for_slice::{closure#0}, <alloc::rc::Rc<[u8]>>::allocate_for_slice::{closure#1}>
 <alloc::rc::Rc<[u8]>>::allocate_for_slice
 <alloc::rc::Rc<[u8]>>::drop_slow
@@ -136,6 +139,7 @@
 <core::iter::adapters::cloned::Cloned<core::iter::adapters::filter::Filter<core::iter::adapters::filter_map::FilterMap<core::slice::iter::Iter<sheetwrite_document::tabs::TabChange>, <sheetwrite_document::document::Document>::removed_by::{closure#0}>, <sheetwrite_document::document::Document>::removed_by::{closure#1}>> as core::iter::traits::iterator::Iterator>::next
 <core::iter::adapters::cloned::Cloned<core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::iter::adapters::map::Map<core::slice::iter::Iter<(sheetwrite_document::object::change::ObjectKey, core::option::Option<sheetwrite_document::object::shared::SharedObject>)>, <sheetwrite_document::object::change::ObjectChanges>::iter::{closure#0}>, <store::objects::WorkbookObjects>::merges_across_frozen_lines::{closure#1}>, <store::objects::WorkbookObjects>::merges_across_frozen_lines::{closure#2}>> as core::iter::traits::iterator::Iterator>::next
 <core::iter::adapters::filter::Filter<core::iter::adapters::flatten::Flatten<core::iter::adapters::flatten::Flatten<core::array::iter::IntoIter<core::option::Option<alloc::vec::Vec<sheetwrite_document::undo_steps::StepPart>>, 2usize>>>, <sheetwrite_document::undo_steps::UndoSteps>::keep_applied::{closure#3}> as core::iter::traits::iterator::Iterator>::next
+<core::iter::adapters::flatten::FlattenCompat<_, _> as core::iter::traits::iterator::Iterator>::try_fold::flatten::<core::iter::adapters::map::Map<core::ops::range::Range<usize>, <eval::range_view::RangeView>::check_text_budget::{closure#0}::{closure#0}>, (), core::ops::control_flow::ControlFlow<&str>, core::iter::adapters::filter::filter_try_fold<usize, (), core::ops::control_flow::ControlFlow<&str>, <eval::range_view::RangeView>::check_text_budget::{closure#1}, core::iter::traits::iterator::Iterator::find_map::check<usize, &str, &mut <eval::range_view::RangeView>::check_text_budget::{closure#2}>::{closure#0}>::{closure#0}>::{closure#0}
 <core::iter::adapters::flatten::FlattenCompat<core::iter::adapters::map::Map<core::option::IntoIter<sheetwrite_document::cell_block::BlockContent>, <sheetwrite_document::cell_block::BlockContent>::formulas>, core::iter::adapters::filter_map::FilterMap<core::iter::adapters::zip::Zip<core::ops::range::RangeFrom<u32>, core::iter::adapters::map::Map<core::iter::adapters::zip::Zip<core::slice::iter::Iter<sheetwrite_document::cell_block::BlockKind>, core::slice::iter::Iter<u64>>, <sheetwrite_document::cell_block::BlockContent>::stored::{closure#0}>>, <sheetwrite_document::cell_block::BlockContent>::formulas::{closure#0}>> as core::iter::traits::iterator::Iterator>::next
 <core::option::Option<alloc::string::String> as sheetwrite_document::record::Record>::read
 <core::option::Option<bool> as sheetwrite_document::record::Record>::read
@@ -169,6 +173,25 @@
 <dlmalloc::dlmalloc::Dlmalloc<dlmalloc::sys::System>>::malloc
 <dlmalloc::dlmalloc::Dlmalloc<dlmalloc::sys::System>>::memalign
 <dlmalloc::dlmalloc::Dlmalloc<dlmalloc::sys::System>>::unlink_chunk
+<eval::cells::Cells>::from_rows
+<eval::cells::Cells>::has_errors
+<eval::cells::Cells>::run_from
+<eval::cells::Cells>::text_bytes
+<eval::cells::Cells>::try_each
+<eval::cells::Cells>::try_each_in_column
+<eval::cells::Cells>::with_repeated_end
+<eval::cells::Cells>::written_out
+<eval::cells::Columns>::column
+<eval::cells::build::CellsBuilder>::close_block
+<eval::cells::build::CellsBuilder>::finish
+<eval::cells::build::CellsBuilder>::push_columns
+<eval::cells::build::CellsBuilder>::push_tail
+<eval::cells::column::ColumnRows>::value
+<eval::cells::column::ColumnValues>::id_of
+<eval::cells::column::ColumnValues>::with_capacity
+<eval::cells::elementwise::OfNumbers<eval::operators::combined::{closure#1}> as eval::cells::elementwise::NumberRule>::column
+<eval::cells::elementwise::OfNumbers<eval::operators::combined::{closure#2}> as eval::cells::elementwise::NumberRule>::column
+<eval::cells::elementwise::OperandRows>::column
 <eval::cells::few::Few<(eval::criteria::CriteriaRange, eval::criteria::Criterion)>>::push
 <eval::clipped_range::ClippedRange>::of
 <eval::criteria::Criterion>::count
@@ -197,6 +220,8 @@
 <eval::lookup::LookupArg>::cell
 <eval::lookup::search::Search>::of_modes
 <eval::lookup::states::LookupStates>::get
+<eval::matrix::EvalMatrix as core::convert::From<eval::cells::Cells>>::from
+<eval::matrix::EvalMatrix>::bytes
 <eval::number_format::Decimal>::fraction_digits
 <eval::number_format::Decimal>::integer_digits
 <eval::number_format::Decimal>::of
@@ -207,7 +232,10 @@
 <eval::range_blocks::TypedCells>::typed_column
 <eval::range_view::RangeView>::cell
 <eval::range_view::RangeView>::literal_columns
+<eval::range_view::RangeView>::materialize
+<eval::range_view::ValueRows>::into_matrix
 <eval::read_size::ReadSize>::of_call
+<eval::shape::SizeBound>::covering
 <eval::value::text_entry::Conventions>::own_amount
 <eval::value::text_entry::Conventions>::read_common
 <eval::value::text_entry::EntryFormat>::code
@@ -260,7 +288,9 @@
 <i32 as core::fmt::Display>::fmt
 <i64 as alloc::string::SpecToString>::spec_to_string
 <query::distinct::DistinctScan>::list
+<query::distinct::DistinctScan>::meet_id
 <query::distinct::DistinctScan>::meet_key
+<query::distinct::PoolIdStamps>::grow_to
 <query::find::TextNeedle>::matches
 <query::find::scan::FindScan>::literal_matches
 <query::sort_keys::ComparableCell>::from_run
@@ -424,12 +454,15 @@
 <store::CellStore>::add_sheet_for
 <store::CellStore>::after_table_edit
 <store::CellStore>::area_at
+<store::CellStore>::argument_bound
+<store::CellStore>::argument_matrix
 <store::CellStore>::begin_structural_edit
 <store::CellStore>::bind_formula_names::{closure#0}
 <store::CellStore>::bind_names
 <store::CellStore>::bind_names_awaiting_sheet
 <store::CellStore>::bind_pending_sheet_formulas
 <store::CellStore>::block_before
+<store::CellStore>::calculate_rows_family
 <store::CellStore>::circular_references
 <store::CellStore>::collect_strings
 <store::CellStore>::commit_sources
@@ -444,13 +477,19 @@
 <store::CellStore>::eval_ast
 <store::CellStore>::eval_at
 <store::CellStore>::eval_chain_family
+<store::CellStore>::eval_computed
 <store::CellStore>::eval_conditional_ast
 <store::CellStore>::eval_criteria_family
 <store::CellStore>::eval_defined_name_family
 <store::CellStore>::eval_formula_body
 <store::CellStore>::eval_func_family
+<store::CellStore>::eval_lifted::{closure#1}
+<store::CellStore>::eval_lifted_family
 <store::CellStore>::eval_lookup_family
+<store::CellStore>::eval_operator_array_family
+<store::CellStore>::eval_range_matrix
 <store::CellStore>::eval_scalar_call_family
+<store::CellStore>::eval_sort_family::{closure#4}
 <store::CellStore>::eval_sum_family
 <store::CellStore>::evaluate_one
 <store::CellStore>::evaluate_selected
@@ -458,6 +497,7 @@
 <store::CellStore>::finish_formula_free_pass
 <store::CellStore>::finish_recompute::<core::iter::adapters::copied::Copied<core::slice::iter::Iter<sheet_handle::SheetHandle>>>
 <store::CellStore>::first_selected
+<store::CellStore>::fold_array_family
 <store::CellStore>::fold_ifs
 <store::CellStore>::fold_range
 <store::CellStore>::follow_lines
@@ -468,8 +508,11 @@
 <store::CellStore>::index_area
 <store::CellStore>::invalidate_table_pivots
 <store::CellStore>::known_list
+<store::CellStore>::lifted_bound
 <store::CellStore>::lookup_arg
 <store::CellStore>::objects_follow
+<store::CellStore>::operator_operand
+<store::CellStore>::operator_result
 <store::CellStore>::parse_formula_entry
 <store::CellStore>::permutation_fits
 <store::CellStore>::permute_block_rows
@@ -496,13 +539,16 @@
 <store::CellStore>::settle_result
 <store::CellStore>::shift_lines
 <store::CellStore>::shift_pivots
+<store::CellStore>::size_bound
 <store::CellStore>::source_before
 <store::CellStore>::spill_holders
 <store::CellStore>::start_formula
 <store::CellStore>::storage_range
 <store::CellStore>::store_formula_result
 <store::CellStore>::sum_if
+<store::CellStore>::sum_product_array_family
 <store::CellStore>::sum_product_range_family
+<store::CellStore>::sum_product_streamed_family
 <store::CellStore>::table_lookup
 <store::CellStore>::with_custom_volatile_seeds
 <store::CellStore>::write_moved_column
@@ -692,6 +738,8 @@ core::ptr::drop_glue::<alloc::vec::Vec<(sheetwrite_document::ids::SheetId, sheet
 core::ptr::drop_glue::<alloc::vec::Vec<(sheetwrite_document::object::change::ObjectKey, core::option::Option<sheetwrite_document::object::shared::SharedObject>)>>
 core::ptr::drop_glue::<alloc::vec::Vec<alloc::string::String>>
 core::ptr::drop_glue::<alloc::vec::Vec<core::option::Option<query::sort_keys::CustomList>>>
+core::ptr::drop_glue::<alloc::vec::Vec<eval::cells::Block>>
+core::ptr::drop_glue::<alloc::vec::Vec<eval::cells::Tail>>
 core::ptr::drop_glue::<alloc::vec::Vec<sheetwrite_document::object::DocumentObject>>
 core::ptr::drop_glue::<alloc::vec::Vec<sheetwrite_document::object::change::ObjectKey>>
 core::ptr::drop_glue::<alloc::vec::Vec<sheetwrite_document::tabs::TabChange>>
@@ -712,11 +760,14 @@ core::ptr::drop_glue::<core::option::Option<core::iter::adapters::map::Map<core:
 core::ptr::drop_glue::<core::option::Option<eval::dependency::DepIndex>>
 core::ptr::drop_glue::<core::option::Option<sheetwrite_document::document::ShiftedObjects>>
 core::ptr::drop_glue::<core::option::Option<sheetwrite_document::table::ColumnTotal>>
+core::ptr::drop_glue::<core::option::Option<types::Value>>
 core::ptr::drop_glue::<core::result::Result<calc::ast::Ast, alloc::string::String>>
+core::ptr::drop_glue::<eval::cells::Cells>
 core::ptr::drop_glue::<eval::criteria::Criterion>
 core::ptr::drop_glue::<eval::lookup::LookupArg>
 core::ptr::drop_glue::<eval::lookup::states::RememberedList>
 core::ptr::drop_glue::<eval::number_locale::NumberLocales>
+core::ptr::drop_glue::<eval::range_blocks::RangeBlocks>
 core::ptr::drop_glue::<formula_slots::FormulaResults>
 core::ptr::drop_glue::<formula_slots::FormulaStore>
 core::ptr::drop_glue::<graph::SheetFormulas>
@@ -750,6 +801,7 @@ core::slice::sort::shared::smallsort::insertion_sort_shift_left::<(types::CellRa
 core::slice::sort::shared::smallsort::insertion_sort_shift_left::<eval::dependency::RangeInterval, <[eval::dependency::RangeInterval]>::sort_unstable_by<eval::dependency::interval_order>::{closure#0}>
 core::slice::sort::shared::smallsort::insertion_sort_shift_left::<u64, <u64 as core::cmp::PartialOrd>::lt>
 core::slice::sort::shared::smallsort::sort4_stable::<(types::AbsCellKey, formula_slots::FormulaId), <[(types::AbsCellKey, formula_slots::FormulaId)]>::sort_unstable_by_key<(sheet_handle::SheetHandle, u32, u32, formula_slots::FormulaId), sorting::sort_cell_formulas_column_major::{closure#0}>::{closure#0}>
+core::slice::sort::shared::smallsort::sort4_stable::<(types::CellRange, formula_slots::FormulaId), <(types::CellRange, formula_slots::FormulaId) as core::cmp::PartialOrd>::lt>
 core::slice::sort::shared::smallsort::sort8_stable::<u128, <u128 as core::cmp::PartialOrd>::lt>
 core::slice::sort::shared::smallsort::sort8_stable::<u32, <[u32]>::sort_by<sorting::sort_indices_by::{closure#0}>::{closure#0}>
 core::slice::sort::stable::drift::sort::<u32, <[u32]>::sort_by<sorting::sort_indices_by::{closure#0}>::{closure#0}>
@@ -759,6 +811,7 @@ core::slice::sort::unstable::ipnsort::<(usize, usize), <(usize, usize) as core::
 core::slice::sort::unstable::ipnsort::<eval::dependency::RangeInterval, <[eval::dependency::RangeInterval]>::sort_unstable_by<eval::dependency::interval_order>::{closure#0}>
 core::slice::sort::unstable::ipnsort::<u64, <u64 as core::cmp::PartialOrd>::lt>
 core::slice::sort::unstable::quicksort::quicksort::<(types::AbsCellKey, formula_slots::FormulaId), <[(types::AbsCellKey, formula_slots::FormulaId)]>::sort_unstable_by_key<(sheet_handle::SheetHandle, u32, u32, formula_slots::FormulaId), sorting::sort_cell_formulas_column_major::{closure#0}>::{closure#0}>
+core::slice::sort::unstable::quicksort::quicksort::<(types::CellRange, formula_slots::FormulaId), <(types::CellRange, formula_slots::FormulaId) as core::cmp::PartialOrd>::lt>
 core::slice::sort::unstable::quicksort::quicksort::<(usize, usize), <(usize, usize) as core::cmp::PartialOrd>::lt>
 core::slice::sort::unstable::quicksort::quicksort::<u128, <u128 as core::cmp::PartialOrd>::lt>
 core::slice::sort::unstable::quicksort::quicksort::<u64, <u64 as core::cmp::PartialOrd>::lt>
@@ -777,12 +830,18 @@ eval::analysis::lambda::resolve::resolve_in
 eval::analysis::pivot_data::ast_calls_pivot_data
 eval::analysis::pivot_data::ast_calls_pivot_data::{closure#0}
 eval::areas::has_areas
+eval::argument::can_be_reference
 eval::array::produces::call_shape
 eval::array::produces::node_produces_array
 eval::array::produces::static_integer
 eval::array::produces::value_args_shape
 eval::array::produces::written_extent
 eval::array::produces::xlookup_returns_array
+eval::array_products::add_products::{closure#3}
+eval::cell_value_of::<<eval::cells::column::ValueSlice>::value::{closure#0}>
+eval::cells::elementwise::calculate_pairs
+eval::cells::elementwise::calculate_short::{closure#1}
+eval::cells::elementwise::number_pair
 eval::criteria::scan::count_area
 eval::criteria::typed_operand
 eval::date::apply
@@ -798,6 +857,7 @@ eval::index::index_selects_whole_axis
 eval::index::is_computed_table
 eval::lift::array_at_value_arg
 eval::lift::lifts
+eval::lift::literal
 eval::literal_cell_value
 eval::lookup::compare
 eval::lookup::search::find_match::<eval::lookup::ListView>
@@ -823,6 +883,13 @@ eval::number_format::sections
 eval::number_format::significant
 eval::number_locale::locale_id
 eval::number_locale::locale_of
+eval::operators::combined
+eval::operators::combined::{closure#0}
+eval::operators::element_by_element_family
+eval::operators::element_by_element_family::{closure#0}
+eval::operators::element_by_element_family::{closure#2}
+eval::operators::pair_result
+eval::operators::reads_only_cells
 eval::operators::unary
 eval::statistics::statistic
 eval::subtotal::ast_calls_subtotal
@@ -832,11 +899,18 @@ eval::text::change_case
 eval::text::checked_push_character
 eval::text::left_right
 eval::value::bool_from_value
+eval::value::compare_values
 eval::value::differ_only_in_case
+eval::value::number_from_text
 eval::value::text_entry::read_entry
 eval::value::text_from_value
+eval::value::text_value::date_and_time
 eval::value::text_value::decimal
+eval::value::text_value::dressed_number
+eval::value::text_value::folded_digits
+eval::value::text_value::grouped_decimal
 eval::value::text_value::iso_date_and_time
+eval::value::text_value::read_dressed
 eval::value::text_value::word_token
 files::csv::field::convert
 files::csv::field::convert_typed
@@ -864,6 +938,7 @@ numberformatter_readEntries multivalue shim
 numberformatter_setLocales
 numberformatter_showNumbers multivalue shim
 query::cell_reads::resolved_kind
+query::cell_reads::resolved_text
 query::find::formats::is_general
 query::find::pool_text_matches
 query::numeric_cell_value

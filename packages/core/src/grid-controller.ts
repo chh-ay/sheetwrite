@@ -169,7 +169,7 @@ function capture_details<Id extends RowBridgeId>(
 function connect<Id extends RowBridgeId>(
   grid: Grid,
   handlers: GridControllerHandlers<Id>,
-  rowBridge: RowBridge<Id> | undefined,
+  row_bridge: RowBridge<Id> | undefined,
 ): GridController {
   // A command-state snapshot reads up to `COMMAND_STATE_CELL_LIMIT` selected
   // cells, so the grid must only compute one while a host handler can consume
@@ -217,7 +217,7 @@ function connect<Id extends RowBridgeId>(
     grid.on("change", (event) => {
       sync_command_state_subscription();
       handlers.onGridChange?.(event);
-      const projection = rowBridge?.project(event);
+      const projection = row_bridge?.project(event);
       if (projection) handlers.onRowDelta?.(projection);
       // A host callback may add or drop the handler just before the queued
       // command-state emission, so reconcile again after calling it.

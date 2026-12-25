@@ -3,8 +3,11 @@
 
 import { cellEditText, type ParsedEntry, parseCellEntry } from "./cell-input.js";
 import { shownFormat } from "./cell-look.js";
+import type { EditNavigate } from "./editor.js";
 import { isGeneralCode } from "./number-format-kind.js";
 import type { CellScalar, CellValue, Column } from "./types/cell.js";
+import type { CellAddress } from "./types/coordinates.js";
+import type { DocumentOp } from "./types/document.js";
 import type { PaintedStyle } from "./types/painted-style.js";
 import type { Style } from "./types/style.js";
 
@@ -13,6 +16,15 @@ export interface OpenedCell {
   readonly text: string;
   /** Its formula, error or value. */
   readonly content: CellScalar;
+}
+
+/** An entry that is ready to be stored. */
+export interface CellEntry {
+  readonly address: Readonly<CellAddress>;
+  readonly value: CellValue;
+  /** One `set` for the cell, or one per selected cell for Ctrl+Enter. */
+  readonly patches: DocumentOp[];
+  readonly navigate: EditNavigate;
 }
 
 /**

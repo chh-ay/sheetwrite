@@ -510,9 +510,9 @@ export function createAdapterGridController<Id extends RowBridgeId = RowBridgeId
   /** Makes the grid at once when the engine is complete; otherwise it starts with the engine. */
   function create(): void {
     if (!host || !input || phase.kind === "running" || phase.kind === "starting") return;
-    const { options, rowBridge } = input;
+    const { options, rowBridge: row_bridge } = input;
     if (isSheetwriteReady()) {
-      adopt(buildGridController(host, options, handlers, rowBridge), options);
+      adopt(buildGridController(host, options, handlers, row_bridge), options);
     } else if (phase.kind === "idle") {
       start(host, input);
     }
@@ -520,7 +520,7 @@ export function createAdapterGridController<Id extends RowBridgeId = RowBridgeId
 
   function start(
     element: HTMLElement,
-    { options, rowBridge, wasmSource }: AdapterGridInput<Id>,
+    { options, rowBridge: row_bridge, wasmSource: wasm_source }: AdapterGridInput<Id>,
   ): void {
     const abort = new AbortController();
     const attempt: AdapterPhase = { kind: "starting", options, abort };
@@ -528,11 +528,11 @@ export function createAdapterGridController<Id extends RowBridgeId = RowBridgeId
     const attachment = lifetime;
     phase = attempt;
     set_initialization_state("loading");
-    const start_options = { ...options, engine: { source: wasmSource }, signal: abort.signal };
+    const start_options = { ...options, engine: { source: wasm_source }, signal: abort.signal };
     const uncover = (): void => {
       if (phase === attempt) set_initialization_state("ready");
     };
-    startGridController(element, start_options, handlers, rowBridge, uncover)
+    startGridController(element, start_options, handlers, row_bridge, uncover)
       .then(
         (created) => {
           if (phase !== attempt) return created.destroy();

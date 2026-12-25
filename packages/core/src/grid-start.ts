@@ -1,4 +1,3 @@
-import { EarlyInput } from "./early-input.js";
 import {
   completeEngine,
   endIncompleteEngine,
@@ -17,6 +16,7 @@ import {
   startPage,
   whenFirstFramePainted,
 } from "./grid.js";
+import type { HeldInput } from "./held-input.js";
 import { gridFromSnapshot } from "./persistence.js";
 import { isStore } from "./store/engine-registry.js";
 import type { CreateGridOptions } from "./types/grid-start.js";
@@ -193,7 +193,7 @@ export async function startGrid(
       : initSheetwrite({ source, addons, engine: { preload } });
 
   let grid: GridImpl | undefined;
-  let input: EarlyInput | undefined;
+  let held: HeldInput | undefined;
   let changes: HostChanges | undefined;
   let stop_recording: (() => () => void) | undefined;
   /** Whether a grid that went away had the focus, which the next one takes over. */
@@ -219,7 +219,6 @@ export async function startGrid(
   given_up.promise.catch(() => {});
   // The element is free at once: the caller may start another grid in it in the same task.
   const give_up = (): void => {
-    input?.drop();
     unmake();
     given_up.reject(signal?.reason);
   };
@@ -249,7 +248,8 @@ export async function startGrid(
       const rest = complete_engine();
       rest.catch(() => {});
       const made = make();
-      input?.attach(made);
+      made.heldInput.start(held);
+      held = made.heldInput;
       const picture = shown(made, hooks.paintedEarly);
       await unless_given_up(Promise.race([picture.then(() => rest), stopped.promise]));
     } catch (error) {
@@ -266,22 +266,21 @@ export async function startGrid(
   try {
     await unless_given_up(start());
 
-    if (!isEngineComplete() && can_start_early(options)) {
-      input = new EarlyInput(host);
-      await show_early();
-    }
+    if (!isEngineComplete() && can_start_early(options)) await show_early();
 
     while (!isEngineComplete()) {
       await unless_given_up(start());
       await unless_given_up(complete_engine());
     }
     const started = grid ?? make();
-    void input?.release(started);
+    if (held) {
+      if (held !== started.heldInput) started.heldInput.start(held);
+      void started.heldInput.release();
+    }
     // A new grid tells its first events one microtask later.
     await Promise.resolve();
     return { grid: started, sendEvents: stop_recording?.() ?? (() => {}) };
   } catch (error) {
-    input?.drop();
     unmake();
     throw error;
   } finally {

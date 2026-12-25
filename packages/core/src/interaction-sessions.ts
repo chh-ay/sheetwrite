@@ -14,7 +14,8 @@ import {
   fontFor,
 } from "./canvas-paint.js";
 import type { CellCommand } from "./cell-commands.js";
-import { entryStyle, entryText, type OpenedCell, typedEntry } from "./cell-entry.js";
+import type { CellEntry, OpenedCell } from "./cell-entry.js";
+import { entryStyle, entryText, typedEntry } from "./cell-entry.js";
 import { cellEditText } from "./cell-input.js";
 import type { ClientBox, ContextMenu } from "./context-menu.js";
 import type { CustomEditorController } from "./custom-editor.js";
@@ -42,7 +43,7 @@ import {
   FILL_HANDLE_TOUCH_HIT_RADIUS,
   TAP_SLOP,
 } from "./grid-constants.js";
-import type { HeldInput } from "./held-input.js";
+import type { EnteredCell, HeldInput } from "./held-input.js";
 import { isMac, type Keymap } from "./keymap.js";
 import { type LazyModule, lazyModule } from "./lazy-module.js";
 import { contextMenuModule, customEditorModule, validationEditorModule } from "./lazy-ui.js";
@@ -123,15 +124,6 @@ interface EditRequest {
   readonly focus?: boolean;
   /** Open the list of the cell's list rule, keeping the items that contain this text. */
   readonly list?: string;
-}
-
-/** A finished cell entry and the operations that store it. */
-interface CellEntry {
-  readonly address: Readonly<CellAddress>;
-  readonly value: CellValue;
-  /** One `set` for the cell, or one per selected cell for Ctrl+Enter. */
-  readonly patches: DocumentOp[];
-  readonly navigate: EditNavigate;
 }
 
 export interface InteractionDependencies {
@@ -841,65 +833,80 @@ export class InteractionSessions {
     this.active_editor = null;
     this.report_cell_mode();
     try {
-      if (address.sheet !== this.deps.activeSheet()) return;
-      const view_row = this.deps.toViewRow(address.row);
-      if (view_row === null) return;
-      // An entry over a pivot's output goes to the pivot: a value caption
-      // takes it as its name; elsewhere Excel's refusal explains why not.
-      if (typeof input === "string" && this.deps.pivotEntry(address, input)) return;
-
-      // Someone else changed the cell meanwhile, and this editor's text was
-      // left alone: Enter moves on, and the other edit stays.
-      const is_untouched = input === opened?.text && navigate !== "stay";
-      if (is_untouched && this.content_of(address) !== opened.content) {
-        this.move_after_commit(view_row, address.col, navigate);
-        this.focus_grid();
-        this.deps.scheduleRender();
+      const cell = { address, input, navigate, opened };
+      if (!this.deps.heldInput.isStarting) {
+        this.enter(cell);
         return;
       }
-
-      const column = this.deps.sheet().columns[address.col];
-      const look = shownLook(this.deps.store, address);
-      const parsed =
-        typeof input === "string" ? typedEntry(input, look, column, opened) : { value: input };
-      const value = parsed.value;
-      // An entry keeps the cell's formatting, as in Excel. A General entry
-      // gives an unformatted cell the format that shows it as typed, so the
-      // entry names its style.
-      const patches: DocumentOp[] =
-        navigate === "stay"
-          ? this.selection_fill(address, view_row, value, parsed.numberFormat)
-          : [
-              {
-                op: "set",
-                addr: { ...address },
-                value,
-                style: this.entered_format(address, column, parsed.numberFormat),
-              },
-            ];
-      const entry: CellEntry = { address, value, patches, navigate };
-      const decide = (): void => {
-        const rule = this.broken_rule(patches);
-        if (rule) {
-          const shown = {
-            numberFormat: look.numberFormat,
-            locale: column?.numberLocale,
-          };
-          const text =
-            typeof input === "string" ? input : entryText(value, shown.numberFormat, shown.locale);
-          this.alert_entry(rule, entry, text, shown);
-          return;
-        }
-        this.commit_cell_edit_at(entry, view_row);
-      };
-      // The grid's check and the store's check of the entry are one check:
-      // each list source is read once.
-      const reads = storeEngine(this.deps.store)?.validationReads;
-      if (reads) reads.check(decide);
-      else decide();
+      this.deps.heldInput.hold(cell);
+      const view_row = this.deps.toViewRow(address.row);
+      if (view_row !== null) this.move_after_commit(view_row, address.col, navigate);
+      this.deps.heldInput.moves++;
+      this.focus_grid();
+      this.deps.scheduleRender();
     } finally {
       this.deps.editDraft.end();
     }
+  }
+
+  /** Stores what was entered in a cell, then moves; an entry that waited has moved already and stays. */
+  enter({ address, input, navigate, opened }: EnteredCell, move = navigate): void {
+    if (address.sheet !== this.deps.activeSheet()) return;
+    const view_row = this.deps.toViewRow(address.row);
+    if (view_row === null) return;
+    // An entry over a pivot's output goes to the pivot: a value caption
+    // takes it as its name; elsewhere Excel's refusal explains why not.
+    if (typeof input === "string" && this.deps.pivotEntry(address, input)) return;
+
+    // Someone else changed the cell meanwhile, and this editor's text was
+    // left alone: Enter moves on, and the other edit stays.
+    const is_untouched = input === opened?.text && navigate !== "stay";
+    if (is_untouched && this.content_of(address) !== opened.content) {
+      this.move_after_commit(view_row, address.col, move);
+      this.focus_grid();
+      this.deps.scheduleRender();
+      return;
+    }
+
+    const column = this.deps.sheet().columns[address.col];
+    const look = shownLook(this.deps.store, address);
+    const parsed =
+      typeof input === "string" ? typedEntry(input, look, column, opened) : { value: input };
+    const value = parsed.value;
+    // An entry keeps the cell's formatting, as in Excel. A General entry
+    // gives an unformatted cell the format that shows it as typed, so the
+    // entry names its style.
+    const patches: DocumentOp[] =
+      navigate === "stay"
+        ? this.selection_fill(address, view_row, value, parsed.numberFormat)
+        : [
+            {
+              op: "set",
+              addr: { ...address },
+              value,
+              style: this.entered_format(address, column, parsed.numberFormat),
+            },
+          ];
+    const entry: CellEntry = { address, value, patches, navigate: move };
+    const decide = (): void => {
+      const rule = this.broken_rule(patches);
+      if (rule) {
+        const shown = {
+          numberFormat: look.numberFormat,
+          locale: column?.numberLocale,
+        };
+        const text =
+          typeof input === "string" ? input : entryText(value, shown.numberFormat, shown.locale);
+        this.alert_entry(rule, entry, text, shown);
+        return;
+      }
+      this.commit_cell_edit_at(entry, view_row);
+    };
+    // The grid's check and the store's check of the entry are one check:
+    // each list source is read once.
+    const reads = storeEngine(this.deps.store)?.validationReads;
+    if (reads) reads.check(decide);
+    else decide();
   }
 
   /**
@@ -1037,7 +1044,11 @@ export class InteractionSessions {
     const look = shownLook(this.deps.store, data_addr);
     const { numberFormat: number_format } = look;
     const text =
-      initial ?? formula ?? cell.error ?? cellEditText(current, number_format, column.numberLocale);
+      initial ??
+      this.deps.heldInput.textFor(data_addr) ??
+      formula ??
+      cell.error ??
+      cellEditText(current, number_format, column.numberLocale);
 
     // A typed character opens the editor with a new entry.
     const opened: OpenedCell | undefined =
@@ -1314,6 +1325,11 @@ export class InteractionSessions {
     return this.editor.commit(navigate ?? (has_several ? "down" : "none"));
   }
 
+  /** Ends an edit as a click elsewhere does; false in a formula, where a click may point at a cell. */
+  leaveEdit(): boolean {
+    return !this.isEditing || (!this.editor.value.startsWith("=") && this.commitEdit("none"));
+  }
+
   /** Cancel the open cell edit; both the editor and any formula bar show the stored value again. */
   cancelEdit(): void {
     if (this.isEditing) this.cancel_editor();
@@ -1340,7 +1356,8 @@ export class InteractionSessions {
       }
       this.move_after_commit(view_row, address.col, navigate);
     }
-    this.focus_grid();
+    // An entry from the start may come while the next one is being typed.
+    if (!this.isEditing) this.focus_grid();
     this.deps.scheduleRender();
   }
 
@@ -1554,6 +1571,7 @@ export class InteractionSessions {
   }
 
   private readonly on_pointer_down = (e: PointerEvent): void => {
+    this.deps.heldInput.moves++;
     // A press cancels a menu whose code is still loading.
     this.menu_request++;
     if (this.active_pointer_id !== null) return;
@@ -1608,7 +1626,7 @@ export class InteractionSessions {
 
     // Resize gesture: near a column boundary in the top header, or a row boundary
     // in the left gutter. Takes priority over selection; disabled while editing.
-    if (!this.isEditing && !this.deps.readOnly()) {
+    if (!this.isEditing && !this.deps.readOnly() && !this.deps.heldInput.isStarting) {
       const resize = this.resize_at(e);
       if (resize) {
         e.preventDefault();
@@ -1897,7 +1915,7 @@ export class InteractionSessions {
 
   private hits_fill_handle(client_x: number, client_y: number, radius: number): boolean {
     const handle = this.fillHandleScreen(this.deps.contentTop(), this.scroll_left());
-    if (!handle) return false;
+    if (!handle || this.deps.heldInput.isStarting) return false;
     const viewport = this.deps.viewportEl.getBoundingClientRect();
     return (
       Math.abs(this.deps.geometry.viewportX(client_x, viewport) - handle.x) <= radius &&
@@ -2054,14 +2072,6 @@ export class InteractionSessions {
     return this.deps.keymap().runCustom(e, this.focus_context(), this.deps.grid, editing);
   }
 
-  /** Whether the grid would act on this key. */
-  private takes_key(e: KeyboardEvent): boolean {
-    if (Object.hasOwn(MODIFIER_KEYS, e.key)) return false;
-    const keymap = this.deps.keymap();
-    if (keymap.action(e) !== null || keymap.hasCustom(e, this.focus_context())) return true;
-    return this.deps.heldInput.takesKey(e, this.deps.keyboard() !== false);
-  }
-
   /**
    * A key on the active cell of a row the view hides, as Excel's Go To leaves
    * it. Up, Down, Enter and Shift+Enter move to the nearest row that shows;
@@ -2119,22 +2129,17 @@ export class InteractionSessions {
 
   private readonly on_key_down = (e: KeyboardEvent): void => {
     if (this.deps.heldInput.isWaiting && !this.isEditing && !this.is_in_field(e)) {
-      if (!this.takes_key(e)) return;
-      e.preventDefault();
-      this.deps.heldInput.hold(e);
-      return;
+      const keymap = this.deps.keymap();
+      const is_shortcut = keymap.action(e) !== null || keymap.hasCustom(e, this.focus_context());
+      if (!this.deps.heldInput.receive(e, is_shortcut, this.deps.keyboard() !== false)) return;
     }
     this.actOnKey(e);
   };
 
   /** Whether the key went to an editable widget inside the host, such as the find bar. */
   private is_in_field({ target }: KeyboardEvent): boolean {
-    return (
-      target !== this.deps.host &&
-      (target instanceof HTMLInputElement ||
-        target instanceof HTMLTextAreaElement ||
-        (target instanceof HTMLElement && target.isContentEditable))
-    );
+    if (!(target instanceof HTMLElement) || target === this.deps.host) return false;
+    return target.isContentEditable || /^(INPUT|TEXTAREA)$/.test(target.tagName);
   }
 
   actOnKey(e: KeyboardEvent): void {

@@ -1052,6 +1052,13 @@ export class GridImpl implements Grid {
     this.heldInput = new HeldInput({
       element: host,
       actOnKey: (key) => this.interactions.actOnKey(key),
+      enter: (cell) => this.interactions.enter(cell, "stay"),
+      selection: () => this.getSelection(),
+      select: (selection) => {
+        if (!this.interactions.leaveEdit()) return false;
+        this.setSelection(selection);
+        return true;
+      },
       showWait: () => this.progress({ message: "Still loading. Your input waits." }),
     });
     this.presentation = opts.presentation ?? "spreadsheet";
@@ -1572,7 +1579,8 @@ export class GridImpl implements Grid {
           ? null
           : (pivotUiOf(this)?.reference(cell, from) ?? null),
       heldInput: this.heldInput,
-      autoComplete: () => this.config?.autoComplete !== false,
+      // It reads what is typed, which may need code that isn't there during the start.
+      autoComplete: () => this.config?.autoComplete !== false && !this.heldInput.isStarting,
       store: this.store,
       loadable: this.loadable,
       selection: () => this.selection,

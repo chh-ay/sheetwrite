@@ -67,6 +67,13 @@ const EVERYDAY_FORMULAS = [
   "=AND(B1>0,OR(B2>0,NOT(B3>0)))",
   "=B1%",
   "=SUMPRODUCT(B1:B50,C1:C50)",
+  '=SUMPRODUCT((A1:A100="Pen 1")*C1:C100)',
+  "=SUM((B1:B100>0)*C1:C100)",
+  // A few cells take a path of their own.
+  '=SUMPRODUCT((A1:A5="Pen 1")*C1:C5)',
+  "=SUM((B1:B5>0)*C1:C5)",
+  '=MATCH(1,(A1:A100="Pen 1")*(B1:B100<0),0)',
+  '=SUM(COUNTIF(A:A,{"Pen 1","Lamp 4"}))',
 ].map((src, row): [number, number, string] => [row, 4, src]);
 
 /** What people give a column that they want to stand out. */
@@ -101,8 +108,8 @@ function saved_sheet(
         startCol: 0,
         rowCount: cells.length,
         colCount: width,
-        cells: cells.flatMap((row, rowOffset) =>
-          row.map((cell, colOffset) => ({ rowOffset, colOffset, ...cell })),
+        cells: cells.flatMap((row, row_offset) =>
+          row.map((cell, col_offset) => ({ rowOffset: row_offset, colOffset: col_offset, ...cell })),
         ),
       },
     ],
@@ -430,6 +437,18 @@ export const ENGINE_JOBS: Readonly<Record<string, Job>> = {
     await page.keyboard.type("=B1+1");
     await press(page, "Enter", "Delete");
     await press(page, "ControlOrMeta+z", "ControlOrMeta+z", "ControlOrMeta+y");
+
+    // Into texts, which the grid completes from the column, and into several cells.
+    await page.mouse.click(100, 200);
+    await press(page, "F2", "End", "Backspace", "Enter");
+    await page.keyboard.type("Pe");
+    await press(page, "Enter");
+    await page.keyboard.type("7");
+    await press(page, "ArrowDown", "Backspace");
+    await page.keyboard.type("Lamp");
+    await press(page, "Escape", "Shift+ArrowDown");
+    await page.keyboard.type("3");
+    await press(page, "ControlOrMeta+Enter");
   },
 
   async "copy, cut, fill, bold"(page) {

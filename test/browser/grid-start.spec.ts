@@ -43,8 +43,8 @@ test("the first grid shows before all of the engine is there, and does then what
 
 /** Presses keys and drags over the amounts, `from` to `to`; both grids get the same. */
 const INPUT: Readonly<Record<string, (string | { from: number; to: number })[]>> = {
-  "Backspace while typing": ["1", "2", "3", "Backspace", "4", "Enter"],
-  "Backspace after F2": ["F2", "Backspace", "9", "Enter"],
+  "two entries, one edited with Home": ["1", "2", "3", "Home", "9", "Enter", "7", "Enter"],
+  "typing after a key that waits": ["Delete", "5", "6", "Backspace", "Enter", "F2", "8", "Enter"],
   "Delete after two drags": [{ from: 2, to: 1 }, { from: 0, to: 2 }, "Delete"],
   "undo after Enter": ["5", "Enter", "ControlOrMeta+z"],
 };
@@ -113,14 +113,14 @@ test("a copy that waited is what the paste after it brings, and a refused one br
 });
 
 /** A formula whose code is in the second file. */
-const OVER_RANGES = { kind: "formula", src: '=SUMPRODUCT((A1:A2="Pen")*B1:B2)' } as const;
+const RARE = { kind: "formula", src: "=SUBTOTAL(9,B1:B2)" } as const;
 
 test("grids that start together all show, whatever their formulas @portability", async ({
   page,
 }) => {
   const release = await open(page);
   const second_file = page.waitForRequest(/rest\.wasm/);
-  const sheets = [sales(undefined, OVER_RANGES), sales(), sales(undefined, OVER_RANGES)];
+  const sheets = [sales(undefined, RARE), sales(), sales(undefined, RARE)];
   const texts = page.evaluate(async (all) => {
     const grids = (all as Parameters<typeof window.core.createGrid>[1][]).map((options) => {
       const element = document.createElement("div");
@@ -133,12 +133,12 @@ test("grids that start together all show, whatever their formulas @portability",
   }, sheets as unknown[]);
   await second_file;
   release();
-  expect(await texts).toEqual(["4", "9", "4"]);
+  expect(await texts).toEqual(["16", "9", "16"]);
 });
 
 for (const [name, options, third] of [
   ["a pattern", sales({ fill: { pattern: { style: "lightTrellis" } } }), 9],
-  ["a formula over ranges", sales(undefined, OVER_RANGES), 4],
+  ["a rare formula", sales(undefined, RARE), 16],
 ] as const) {
   test(`${name} needs the second file, so its sheet shows after it @portability`, async ({
     page,

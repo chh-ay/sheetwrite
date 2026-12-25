@@ -1,9 +1,9 @@
 {
-  "reason": "The engine's own code is in two files: `primary` holds what recorded everyday work runs (353,101 B), `rest` everything else (326,403 B). First load (372,812 B) is what a page needs for its first values: the primary with its scripts, without `rest`. Since `await createGrid`, `primary` also holds what opens a real workbook, with names, several sheets and saved formulas: 28 KB came over from `rest`. Each has the fixed headroom of 2,048 B that pull requests share. `pivot` keeps its budget: it calls into two files, so it is a little larger than on develop.",
+  "reason": "The engine's own code is in two files: `primary` holds what recorded everyday work runs (388,694 B), `rest` everything else (291,920 B). First load (408,403 B) is what a page needs for its first values: the primary with its scripts, without `rest`. Since `await createGrid`, `primary` also holds what opens a real workbook, with names, several sheets and saved formulas: 28 KB came over from `rest`, and 35 KB for formulas over ranges such as `SUMPRODUCT((A1:A9>1)*B1:B9)`, whose sheet would otherwise wait for both files. Each has the fixed headroom of 2,048 B that pull requests share. `pivot` keeps its budget: it calls into two files, so it is a little larger than on develop.",
   "engine": {
-    "firstLoadBrotliBytes": 374860,
+    "firstLoadBrotliBytes": 410451,
     "modules": {
-      "primary": 355149,
+      "primary": 390742,
       "stats": 27472,
       "finance": 24291,
       "engineering": 17532,
@@ -23,7 +23,7 @@
       "search": 12466,
       "xlsxExport": 67938,
       "xlsxImport": 98700,
-      "rest": 328451
+      "rest": 293968
     }
   }
 }
