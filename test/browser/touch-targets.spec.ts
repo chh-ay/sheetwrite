@@ -1187,9 +1187,7 @@ test.describe("on a touch screen", () => {
     );
     await expect(page.getByRole("combobox", { name: "Time Level" })).toBeVisible();
     expect(
-      too_small_for_touch(
-        await hit_areas(page, "select.sheetwrite-timeline-level", { scroll: false }),
-      ),
+      too_small_for_touch(await hit_areas(page, ".sheetwrite-timeline-level", { scroll: false })),
     ).toEqual([]);
     // Then tap the chart: its Chart Elements button shows on the selected frame.
     await show(
