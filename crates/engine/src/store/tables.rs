@@ -5,7 +5,7 @@ mod from_document;
 
 use sheetwrite_base::{Axis, LineShift};
 use sheetwrite_document::{
-    ColumnId, DocumentObject, HeaderText, ObjectChange, ObjectChanges, ObjectId, ObjectKey,
+    ColumnId, DocumentObject, HeaderText, MadeBy, ObjectChange, ObjectChanges, ObjectId, ObjectKey,
     ObjectScope, ObjectType, Table as TableInDocument, TableColumn as ColumnInDocument,
     TableColumns, TableName,
 };
@@ -114,6 +114,7 @@ impl CellStore {
         totals_row: bool,
         column_ids: Vec<String>,
         column_names: Vec<String>,
+        made_by: MadeBy,
     ) -> bool {
         let handle = SheetHandle::from_raw(sheet);
         let tables = &self.bindings.tables;
@@ -156,7 +157,7 @@ impl CellStore {
         };
 
         let removed = left.map(ObjectChange::Remove).into_iter();
-        self.change_tables(removed.chain([put]).collect())
+        self.change_tables(removed.chain([put]).collect(), made_by)
     }
 
     pub fn remove_table(&mut self, id: &str) -> bool {
@@ -169,13 +170,13 @@ impl CellStore {
             return false;
         };
 
-        self.change_tables(vec![ObjectChange::Remove(key)])
+        self.change_tables(vec![ObjectChange::Remove(key)], MadeBy::ThisPerson)
     }
 
     /// Whether the document takes the changes. Then everything is calculated.
-    fn change_tables(&mut self, list: Vec<ObjectChange>) -> bool {
+    fn change_tables(&mut self, list: Vec<ObjectChange>, made_by: MadeBy) -> bool {
         let made = ObjectChanges::new(list)
-            .is_some_and(|changes| self.change_document_objects(changes).is_ok());
+            .is_some_and(|changes| self.change_document_objects(changes, made_by).is_ok());
         if made {
             self.recompute_all_sheets();
         }

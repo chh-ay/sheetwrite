@@ -17,7 +17,7 @@ pub struct LostFormulas(pub(crate) sheetwrite_engine::LostFormulas);
 #[derive(Debug)]
 pub struct MoveLosses(pub(crate) sheetwrite_engine::MoveLosses);
 
-const fn edit_made_by(peer: bool) -> MadeBy {
+pub(crate) const fn edit_made_by(peer: bool) -> MadeBy {
     if peer {
         MadeBy::Peer
     } else {
@@ -56,9 +56,19 @@ impl CellStore {
         to_row: usize,
         to_col: usize,
         shift: bool,
+        made_by_peer: bool,
     ) -> u32 {
-        self.0.move_cells(
-            sheet, row, column, rows, columns, to_sheet, to_row, to_col, shift,
+        self.0.move_cells_made_by(
+            sheet,
+            row,
+            column,
+            rows,
+            columns,
+            to_sheet,
+            to_row,
+            to_col,
+            shift,
+            edit_made_by(made_by_peer),
         )
     }
 

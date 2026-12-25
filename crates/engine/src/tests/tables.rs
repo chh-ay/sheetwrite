@@ -25,6 +25,7 @@ fn structured_references_cover_body_headers_totals_current_row_and_dependencies(
         true,
         vec!["amount-id".into(), "calc-id".into()],
         vec!["Amount".into(), "Calc".into()],
+        MadeBy::ThisPerson,
     ));
 
     store.set_formula(sheet, 0, 2, "=SUM(Sales[Amount])", 0);
@@ -312,6 +313,7 @@ fn references_follow_a_totals_row_that_is_turned_off_and_on() {
             on,
             columns(),
             columns(),
+            MadeBy::ThisPerson,
         )
     };
     assert!(set_totals(&mut store, true));

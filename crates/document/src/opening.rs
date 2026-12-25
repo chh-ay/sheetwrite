@@ -8,6 +8,7 @@ use sheetwrite_base::{Area, CellPos, Col, Row};
 use crate::document::Document;
 use crate::ids::{ObjectId, ObjectScope, SheetId};
 use crate::merge::{Merge, MergeArea};
+use crate::moved_cells::MadeBy;
 use crate::note::{Note, NoteText};
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::shared::SharedObject;
@@ -101,7 +102,8 @@ impl Document {
             changes.push(key, Some(SharedObject::from(object)));
         }
 
-        self.change_tabs_and_objects(Vec::new(), changes).is_ok()
+        self.change_tabs_and_objects(Vec::new(), changes, MadeBy::Peer)
+            .is_ok()
     }
 }
 

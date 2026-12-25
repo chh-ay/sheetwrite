@@ -171,10 +171,14 @@ impl CellStore {
     /// `crates/document/src/json_answers.rs`. With the code `not-loaded`, call it
     /// again when the family `objects` is there.
     pub fn change_objects(&mut self, changes: &str) -> String {
-        let changed = self
-            .objects
-            .document
-            .change_from_json_with(changes, on_demand_code());
+        self.change_objects_made_by(changes, MadeBy::ThisPerson)
+    }
+
+    pub fn change_objects_made_by(&mut self, changes: &str, made_by: MadeBy) -> String {
+        let changed =
+            self.objects
+                .document
+                .change_from_json_with(changes, on_demand_code(), made_by);
 
         match changed {
             Ok(undo) => {
@@ -309,12 +313,13 @@ impl CellStore {
     pub(crate) fn change_document_objects(
         &mut self,
         changes: ObjectChanges,
+        made_by: MadeBy,
     ) -> Result<ObjectChanges, DocumentRefusal> {
         // `Document::change` would bring the code for all settings into the first file.
-        let (_, undo) = self
-            .objects
-            .document
-            .change_tabs_and_objects(Vec::new(), changes)?;
+        let (_, undo) =
+            self.objects
+                .document
+                .change_tabs_and_objects(Vec::new(), changes, made_by)?;
         self.objects_changed(&undo);
         Ok(undo)
     }
@@ -416,9 +421,11 @@ impl WorkbookObjects {
 
     /// Returns the changes that undo what this did to objects.
     fn change_tabs(&mut self, tabs: Vec<TabChange>) -> Result<ObjectChanges, DocumentRefusal> {
-        let (_, undo) = self
-            .document
-            .change_tabs_and_objects(tabs, ObjectChanges::default())?;
+        let (_, undo) = self.document.change_tabs_and_objects(
+            tabs,
+            ObjectChanges::default(),
+            MadeBy::ThisPerson,
+        )?;
         Ok(undo)
     }
 
@@ -431,7 +438,7 @@ impl WorkbookObjects {
     /// Returns `false` for another text.
     pub(crate) fn read_transfer(&mut self, objects: &str) -> bool {
         self.document
-            .change_from_json_with(objects, on_demand_code())
+            .change_from_json_with(objects, on_demand_code(), MadeBy::Peer)
             .is_ok()
     }
 

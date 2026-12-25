@@ -125,6 +125,7 @@ impl Book {
             false,
             vec!["item".into(), "qty".into()],
             vec!["Item".into(), "Qty".into()],
+            MadeBy::ThisPerson,
         ));
         assert!(self.store.set_named_range(
             "Rate",

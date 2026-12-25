@@ -157,7 +157,8 @@ fn install_tables(
                 true,
                 false,
                 names.clone(),
-                names
+                names,
+                crate::MadeBy::ThisPerson
             ),
             "the table installs"
         );

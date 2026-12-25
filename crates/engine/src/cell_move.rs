@@ -334,6 +334,29 @@ impl CellStore {
         to_col: usize,
         shift: bool,
     ) -> u32 {
+        let made_by = MadeBy::ThisPerson;
+        self.move_cells_made_by(
+            sheet, row, column, rows, columns, to_sheet, to_row, to_col, shift, made_by,
+        )
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "takes its JavaScript export's flat arguments"
+    )]
+    pub fn move_cells_made_by(
+        &mut self,
+        sheet: u32,
+        row: usize,
+        column: usize,
+        rows: usize,
+        columns: usize,
+        to_sheet: u32,
+        to_row: usize,
+        to_col: usize,
+        shift: bool,
+        made_by: MadeBy,
+    ) -> u32 {
         let handle = SheetHandle::from_raw(sheet);
         let to_handle = SheetHandle::from_raw(to_sheet);
         let Some(edit) = self.cell_move(
@@ -343,7 +366,7 @@ impl CellStore {
         ) else {
             return BLOCK_INVALID;
         };
-        self.make_cell_move(&edit, &ObjectChanges::default(), MadeBy::ThisPerson)
+        self.make_cell_move(&edit, &ObjectChanges::default(), made_by)
     }
 
     /// `objects` change together with a cut, see [`ObjectMove::Cut`].

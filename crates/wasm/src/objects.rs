@@ -3,16 +3,19 @@
 use wasm_bindgen::prelude::*;
 
 use crate::cell_store::CellStore;
+use crate::moving_cells::edit_made_by;
 
 #[wasm_bindgen]
 impl CellStore {
     /// Makes a set of changes as JSON, or none of them. Returns
     /// `{"changed":[…],"undo":[…]}` or `{"refused":{"code":…}}`, see
     /// `crates/document/src/json_answers.rs`. With the code `not-loaded`, call it
-    /// again when the family `objects` is there.
+    /// again when the family `objects` is there. With `made_by_peer`, a merge that
+    /// meets a table goes, and is among `changed`; without, it is refused.
     #[wasm_bindgen(js_name = changeObjects)]
-    pub fn change_objects(&mut self, changes: &str) -> String {
-        self.0.change_objects(changes)
+    pub fn change_objects(&mut self, changes: &str, made_by_peer: bool) -> String {
+        self.0
+            .change_objects_made_by(changes, edit_made_by(made_by_peer))
     }
 
     /// Adds the notes of a sheet that is opened, with ids that count up from

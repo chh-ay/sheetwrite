@@ -129,7 +129,7 @@ impl CellStore {
                 shift: Shift::Lines(shift),
             } => self.make_line_shift(sheet, *shift, made_by),
             Change::Permute(sort) => self.make_sort(sort, made_by),
-            Change::Document(changes) => self.make_document_change(changes),
+            Change::Document(changes) => self.make_document_change(changes, made_by),
             Change::Shift {
                 shift: Shift::Part(_),
                 ..
@@ -189,9 +189,10 @@ impl CellStore {
     fn make_document_change(
         &mut self,
         changes: &DocumentChanges,
+        made_by: MadeBy,
     ) -> Result<Vec<Change>, ChangeRefusal> {
         let undo = self
-            .change_document_objects(only_objects(changes)?.clone())
+            .change_document_objects(only_objects(changes)?.clone(), made_by)
             .map_err(ChangeRefusal::Document)?;
         Ok(vec![Change::Document(undo.into())])
     }

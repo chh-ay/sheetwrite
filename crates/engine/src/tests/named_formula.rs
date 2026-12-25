@@ -892,6 +892,7 @@ fn a_name_over_a_table_follows_the_table() {
             false,
             vec!["a".to_owned()],
             vec!["Amount".to_owned()],
+            crate::MadeBy::ThisPerson,
         )
     };
     assert!(table(&mut store, 1), "Amounts is A1:A2");

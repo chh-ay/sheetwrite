@@ -307,6 +307,7 @@ pub(crate) fn set_header_table(
         false,
         column_ids,
         column_names,
+        MadeBy::ThisPerson,
     )
 }
 
