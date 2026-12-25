@@ -49,6 +49,8 @@ impl CellStore {
             }
         }
 
+        lost.extend(self.formulas_over_sheets(&changes.tabs)?);
+
         let undo = self
             .change_document_with_tabs(changes.clone(), made_by)
             .map_err(ChangeRefusal::Document)?;
@@ -234,6 +236,31 @@ impl CellStore {
                 .filter_map(|((row, column), _)| cell_at(row, column))
                 .collect();
             all.extend(self.as_they_are(own, &readers, BlockParts::Content)?);
+        }
+
+        Ok(all)
+    }
+
+    /// The formulas with a reference such as `Jan:Mar!A1` that gets another end, because
+    /// that sheet goes or moves out. The change back doesn't give them the old one.
+    fn formulas_over_sheets(&self, changes: &[TabChange]) -> Result<Vec<Change>, ChangeRefusal> {
+        let mut tabs = self.document().tabs().clone();
+        // What the tabs refuse, the document refuses with them.
+        if tabs.change(changes.to_vec()).is_err() {
+            return Ok(Vec::new());
+        }
+
+        let kept = tabs.as_slice().iter();
+        let order: Vec<_> = kept
+            .filter_map(|tab| self.tabs.with_id(&tab.sheet_id))
+            .collect();
+        let mut all = Vec::new();
+        for &sheet in &order {
+            let changed = self.formulas_placed_by(&order, sheet).into_iter();
+            let places: Vec<_> = changed
+                .filter_map(|((row, column), _)| cell_at(row, column))
+                .collect();
+            all.extend(self.as_they_are(sheet, &places, BlockParts::Content)?);
         }
 
         Ok(all)

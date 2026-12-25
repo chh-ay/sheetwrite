@@ -536,24 +536,13 @@ impl CellStore {
         let mut affected = Vec::new();
         let order = self.tab_order().into_owned();
 
-        for (sheet, data) in SheetHandle::enumerate(self.sheets.iter_mut()) {
-            if !self.tabs.is_live(sheet) {
-                continue;
-            }
-            let names = NameScope::new(&self.bindings, sheet);
-            let refreshed: Vec<_> = data
-                .formulas
-                .iter(&self.formula_slots)
-                .filter(|(_, entry)| entry.ast.as_ref().is_some_and(ast_contains_sheet_span))
-                .filter_map(|(key, entry)| {
-                    replaced_sheet_spans(entry, key, &order, self.tabs.names(), names)
-                        .map(|placed| (key, placed))
-                })
-                .collect();
-
+        for sheet in SheetHandle::all(&self.sheets) {
+            let refreshed = self.formulas_placed_by(&order, sheet);
             if !refreshed.is_empty() {
                 affected.push(sheet);
             }
+
+            let data = &mut self.sheets[sheet];
             for (key, entry) in refreshed {
                 self.graph.replace_entry(
                     &mut data.formulas,
@@ -566,6 +555,28 @@ impl CellStore {
         }
 
         affected
+    }
+
+    /// The formulas of `sheet` whose 3-D references change when the tabs are in this
+    /// order, as they are then.
+    pub(super) fn formulas_placed_by(
+        &self,
+        order: &[SheetHandle],
+        sheet: SheetHandle,
+    ) -> Vec<(CellKey, FormulaEntry)> {
+        if !self.tabs.is_live(sheet) {
+            return Vec::new();
+        }
+
+        let names = NameScope::new(&self.bindings, sheet);
+        let formulas = self.sheets[sheet].formulas.iter(&self.formula_slots);
+        formulas
+            .filter(|(_, entry)| entry.ast.as_ref().is_some_and(ast_contains_sheet_span))
+            .filter_map(|(key, entry)| {
+                replaced_sheet_spans(entry, key, order, self.tabs.names(), names)
+                    .map(|placed| (key, placed))
+            })
+            .collect()
     }
 }
 
