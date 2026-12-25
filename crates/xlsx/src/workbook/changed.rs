@@ -16,7 +16,6 @@ use super::{related_part, WorkbookReader};
 
 const SIGNATURE_FOLDER: &str = "_xmlsignatures/";
 
-/// New cells for one sheet.
 #[derive(Debug, Clone, Copy)]
 pub struct SheetChanges<'a> {
     /// Its place in [`WorkbookReader::sheets`].
@@ -115,7 +114,6 @@ impl<F: Read + Seek> WorkbookReader<F> {
     }
 }
 
-/// Copies `xml` without the elements whose start tag is `unwanted`.
 fn without_elements(xml: &str, unwanted: impl Fn(StartTag<'_>) -> bool) -> Result<String> {
     let mut reader = XmlReader::new(xml.as_bytes(), "");
     let mut kept = String::with_capacity(xml.len());

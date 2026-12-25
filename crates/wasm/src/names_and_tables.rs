@@ -6,6 +6,7 @@ use sheetwrite_base::number_conversion::u32_from_usize;
 use sheetwrite_engine::{NameInput, NameRefusal, NameTarget};
 
 use crate::cell_store::CellStore;
+use crate::moving_cells::edit_made_by;
 
 #[wasm_bindgen]
 impl CellStore {
@@ -213,6 +214,7 @@ impl CellStore {
         totals_row: bool,
         column_ids: Vec<String>,
         column_names: Vec<String>,
+        made_by_peer: bool,
         is_new: bool,
     ) -> bool {
         is_new != self.0.has_table(id)
@@ -228,6 +230,7 @@ impl CellStore {
                 totals_row,
                 column_ids,
                 column_names,
+                edit_made_by(made_by_peer),
             )
     }
 

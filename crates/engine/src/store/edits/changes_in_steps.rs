@@ -1,7 +1,7 @@
 //! One edit that is made in steps, because a later part depends on what the earlier
 //! ones did, and that can be taken back until it is finished.
 
-use sheetwrite_document::{Change, ChangeRefusal, SheetId, Undo};
+use sheetwrite_document::{Change, ChangeRefusal, MadeBy, SheetId, Undo};
 
 use super::carried_along::CarriedAlong;
 use super::made_changes::MadeChanges;
@@ -20,6 +20,7 @@ use crate::types::AbsCellKey;
 #[must_use = "dropping it takes the changes back"]
 pub struct ChangesInSteps<'s> {
     store: &'s mut CellStore,
+    made_by: MadeBy,
     revision: u64,
     /// The first step first.
     undo_of_steps: Vec<UndoOfStep>,
@@ -51,7 +52,7 @@ struct BeforeSteps {
 
 impl CellStore {
     /// Begins an edit whose parts are made with [`ChangesInSteps::make`].
-    pub fn changes_in_steps(&mut self) -> ChangesInSteps<'_> {
+    pub fn changes_in_steps(&mut self, made_by: MadeBy) -> ChangesInSteps<'_> {
         let before = BeforeSteps::of(self);
         self.keep_unsaved_cells();
         for sheet in &mut self.sheets {
@@ -66,6 +67,7 @@ impl CellStore {
         let revision = self.begin_history_step();
         ChangesInSteps {
             store: self,
+            made_by,
             revision,
             undo_of_steps: Vec::new(),
             before: Some(before),
@@ -77,6 +79,7 @@ impl std::fmt::Debug for ChangesInSteps<'_> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("ChangesInSteps")
+            .field("made_by", &self.made_by)
             .field("revision", &self.revision)
             .field("step_count", &self.undo_of_steps.len())
             .finish_non_exhaustive()
@@ -92,24 +95,11 @@ impl ChangesInSteps<'_> {
     ///
     /// Why nothing was changed. The steps before stay as they are.
     pub fn make(&mut self, changes: &[Change]) -> Result<(), ChangeRefusal> {
-        self.make_list(changes, false)
-    }
-
-    /// [`Self::make`] for an undo or a redo, see [`CellStore::make_undo`].
-    ///
-    /// # Errors
-    ///
-    /// Why nothing was changed. The steps before stay as they are.
-    pub fn make_undo(&mut self, undo: &Undo) -> Result<(), ChangeRefusal> {
-        self.make_list(undo.changes(), true)
-    }
-
-    fn make_list(&mut self, changes: &[Change], brings_back: bool) -> Result<(), ChangeRefusal> {
         let steps_before = self.undo_of_steps.len();
         // The changes after a move are written in the places that it leaves.
         let mut left = changes;
         while !left.is_empty() {
-            match make_next(left, |part| self.make_part(part, brings_back)) {
+            match make_next(left, |part| self.make_part(part)) {
                 Ok(next) => {
                     self.undo_of_steps.push(next.made);
                     left = next.rest;
@@ -125,11 +115,7 @@ impl ChangesInSteps<'_> {
     }
 
     /// Makes one part of [`make_next`].
-    fn make_part(
-        &mut self,
-        part: &[Change],
-        brings_back: bool,
-    ) -> Result<UndoOfStep, ChangeRefusal> {
+    fn make_part(&mut self, part: &[Change]) -> Result<UndoOfStep, ChangeRefusal> {
         let moved = part.first().filter(|change| is_structural(change));
         let carried = moved
             .filter(|change| moves_cells(change))
@@ -138,7 +124,7 @@ impl ChangesInSteps<'_> {
         self.store.formula_slots.begin_saving(std::iter::empty());
         let made = if let Some(change) = moved {
             self.store.note_results_before_move(change);
-            self.store.make_structural_part(part, brings_back)
+            self.store.make_structural_part(part, self.made_by)
         } else {
             self.write_all(part)
         };

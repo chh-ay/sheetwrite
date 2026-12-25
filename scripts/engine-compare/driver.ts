@@ -1079,7 +1079,12 @@ export class CaseDriver {
       : older.setNamedFormula(name, place, formula);
   }
 
+  /** After a restore only the engine knows whether it still has the table, so both are tried. */
   private send_table(id: string): boolean {
+    return this.set_table(id, false) || this.set_table(id, true);
+  }
+
+  private set_table(id: string, is_new: boolean): boolean {
     const table = this.definitions.tables.get(id);
     if (!table) return false;
     const { start, end, sheet } = table.range;
@@ -1096,6 +1101,8 @@ export class CaseDriver {
       table.totals,
       table.columns.map((column) => `${id}.${column}`),
       table.columns,
+      false,
+      is_new,
     );
   }
 

@@ -124,7 +124,8 @@ impl MeasureFixture {
                 true,
                 false,
                 ids.clone(),
-                ids
+                ids,
+                crate::MadeBy::ThisPerson
             ),
             "the orders table installs"
         );

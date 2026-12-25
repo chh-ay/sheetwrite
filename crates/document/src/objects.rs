@@ -146,26 +146,29 @@ impl Objects {
         })
     }
 
-    /// The objects that are on some of these cells, in the order of their ids.
-    pub(crate) fn meeting(
+    /// The objects that are on a cell of these areas, in the order of their ids.
+    #[must_use]
+    pub fn meeting(
         &self,
         scope: &ObjectScope,
         object_type: ObjectType,
-        cells: Area,
-    ) -> Vec<&SharedObject> {
+        areas: &[Area],
+    ) -> Vec<&DocumentObject> {
         let Some(list) = self.list(scope, object_type) else {
             return Vec::new();
         };
 
         let mut places = Vec::new();
-        list.by_area
-            .meeting(cells, &mut |id| places.extend(list.place(id)));
+        for &cells in areas {
+            list.by_area
+                .meeting(cells, &mut |id| places.extend(list.place(id)));
+        }
         places.sort_unstable();
         places.dedup();
 
         places
             .into_iter()
-            .filter_map(|place| list.objects.get(place))
+            .filter_map(|place| list.objects.get(place).map(|object| &**object))
             .collect()
     }
 

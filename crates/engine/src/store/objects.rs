@@ -7,7 +7,7 @@ use super::object_formulas::ObjectFormulas;
 use super::tables::tables_among;
 use super::*;
 use crate::families::{is_loaded, request, Module};
-use crate::formula_rewrite::shift_from;
+use crate::formula_rewrite::{remove_formula_sheet, rename_formula_sheet, shift_from};
 use crate::formula_slots::FormulaBits;
 use crate::tables::TableEdit;
 use sheetwrite_base::{CellPos, Cut, LineMove, LineShift, PartShift, Shift};
@@ -26,26 +26,10 @@ pub(crate) struct WorkbookObjects {
     document: Document,
     /// The frozen rows and columns by sheet handle.
     frozen: Vec<(u32, u32)>,
-    with_next_move: WithMove,
     last_move: LastMove,
     /// Where merges came or went since the last calculation. The spills there run
     /// again.
     pub(in crate::store) moved_merges: Vec<(SheetId, DirtyRect)>,
-    /// Of a move whose cells aren't in their places yet.
-    pub(in crate::store) moved_tables: Vec<TableEdit>,
-}
-
-/// What belongs to a move of cells and is checked together with it.
-#[derive(Debug, Default)]
-pub(crate) struct WithMove {
-    /// In the places after the move. A cut over a table, for example, is only possible
-    /// together with the removal of that table.
-    pub(crate) objects: ObjectChanges,
-    /// Whether an undo or a redo makes the move. It isn't refused where the user's own
-    /// edit would be.
-    pub(crate) brings_back: bool,
-    /// Whether the move is in a peer's document already, so that objects give way.
-    pub(crate) by_peer: bool,
 }
 
 fn on_demand_code() -> OnDemandCode {
@@ -84,15 +68,33 @@ enum LastMove {
 /// [`CellStore::take_moved_objects`] says which.
 pub(crate) const REFUSED_BY_OBJECT: u32 = 5;
 
+/// Why cells stayed where they were.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum NotMoved {
+    /// [`CellStore::take_moved_objects`] says by which object.
+    Refused,
+    NoRoom,
+}
+
+pub(crate) const fn status_of_move(moved: Result<(), NotMoved>) -> u32 {
+    match moved {
+        Ok(()) => BLOCK_OK,
+        Err(NotMoved::Refused) => REFUSED_BY_OBJECT,
+        Err(NotMoved::NoRoom) => BLOCK_RESOURCE_LIMIT,
+    }
+}
+
 /// How cells move, without the ids of the sheets.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum ObjectMove<'a> {
     /// Inserted or removed lines, which move the edge of the frozen ones along.
     Shift(Shift),
-    MoveLines(LineMove, MadeBy),
+    MoveLines(LineMove),
     /// Excel's Insert and Delete of cells, with the last cell of the sheet.
     ShiftPart(PartShift, CellPos),
-    Cut(Cut),
+    /// With objects that change together with it, in the places after it: a cut over a
+    /// table is only possible with the removal of that table.
+    Cut(Cut, &'a ObjectChanges),
     /// The rows of the area in a new order.
     Sort(Area, &'a [u32]),
 }
@@ -169,10 +171,14 @@ impl CellStore {
     /// `crates/document/src/json_answers.rs`. With the code `not-loaded`, call it
     /// again when the family `objects` is there.
     pub fn change_objects(&mut self, changes: &str) -> String {
-        let changed = self
-            .objects
-            .document
-            .change_from_json_with(changes, on_demand_code());
+        self.change_objects_made_by(changes, MadeBy::ThisPerson)
+    }
+
+    pub fn change_objects_made_by(&mut self, changes: &str, made_by: MadeBy) -> String {
+        let changed =
+            self.objects
+                .document
+                .change_from_json_with(changes, on_demand_code(), made_by);
 
         match changed {
             Ok(undo) => {
@@ -272,37 +278,48 @@ impl CellStore {
         }
     }
 
-    /// Follows cells that move from the first sheet to the second, or on one
-    /// sheet. Returns `false`, changing nothing, when an object refuses the edit;
-    /// the cells must stay then.
-    pub(crate) fn objects_follow(
+    /// Moves cells from the first sheet to the second, or on one sheet, and the
+    /// objects with them. `move_cells` runs once the objects are in their places, and
+    /// returns `None` when it leaves the cells where they were. Then the objects go
+    /// back, too.
+    ///
+    /// Formulas follow the tables last: until the cells are written, a moved formula
+    /// is read with the columns where they were. A move of whole lines has to read the
+    /// tables earlier, and adds what it has read to the list.
+    pub(crate) fn move_with_objects<T>(
         &mut self,
         sheets: [SheetHandle; 2],
         cells: ObjectMove<'_>,
-    ) -> bool {
-        self.objects.follow(&self.tabs, sheets, cells)
-    }
+        made_by: MadeBy,
+        move_cells: impl FnOnce(&mut Self, &mut Vec<TableEdit>) -> Option<T>,
+    ) -> Result<T, NotMoved> {
+        if !self.objects.follow(&self.tabs, sheets, cells, made_by) {
+            return Err(NotMoved::Refused);
+        }
 
-    /// Has the next move of cells do this, too. Afterwards, call
-    /// [`Self::forget_with_next_move`].
-    pub(crate) fn set_with_next_move(&mut self, with_move: WithMove) {
-        self.objects.with_next_move = with_move;
-    }
+        let mut moved_tables = Vec::new();
+        let Some(moved) = move_cells(self, &mut moved_tables) else {
+            self.take_back_objects();
+            return Err(NotMoved::NoRoom);
+        };
 
-    pub(crate) fn forget_with_next_move(&mut self) {
-        self.objects.with_next_move = WithMove::default();
+        moved_tables.extend(self.read_last_moved_tables());
+        self.after_table_edits(&moved_tables);
+
+        Ok(moved)
     }
 
     /// Changes objects together, or none of them. Returns what undoes it.
     pub(crate) fn change_document_objects(
         &mut self,
         changes: ObjectChanges,
+        made_by: MadeBy,
     ) -> Result<ObjectChanges, DocumentRefusal> {
         // `Document::change` would bring the code for all settings into the first file.
-        let (_, undo) = self
-            .objects
-            .document
-            .change_tabs_and_objects(Vec::new(), changes)?;
+        let (_, undo) =
+            self.objects
+                .document
+                .change_tabs_and_objects(Vec::new(), changes, made_by)?;
         self.objects_changed(&undo);
         Ok(undo)
     }
@@ -330,12 +347,10 @@ impl CellStore {
     }
 
     /// Puts the objects back when their cells couldn't move after all.
-    pub(crate) fn take_back_objects(&mut self) {
+    fn take_back_objects(&mut self) {
         if let LastMove::Moved(moved) = std::mem::take(&mut self.objects.last_move) {
             let tables = tables_among(&moved.previous);
             self.objects.document.take_back_objects(moved);
-
-            self.objects.moved_tables.clear();
             self.read_changed_tables(&tables);
         }
     }
@@ -365,6 +380,10 @@ impl CellStore {
 }
 
 impl WorkbookObjects {
+    pub(crate) const fn document(&self) -> &Document {
+        &self.document
+    }
+
     /// Gives the sheet that had the id `earlier` this id and name. Returns `false`,
     /// changing nothing, for ones that another sheet has.
     pub(crate) fn name_sheet(
@@ -406,9 +425,11 @@ impl WorkbookObjects {
 
     /// Returns the changes that undo what this did to objects.
     fn change_tabs(&mut self, tabs: Vec<TabChange>) -> Result<ObjectChanges, DocumentRefusal> {
-        let (_, undo) = self
-            .document
-            .change_tabs_and_objects(tabs, ObjectChanges::default())?;
+        let (_, undo) = self.document.change_tabs_and_objects(
+            tabs,
+            ObjectChanges::default(),
+            MadeBy::ThisPerson,
+        )?;
         Ok(undo)
     }
 
@@ -421,19 +442,38 @@ impl WorkbookObjects {
     /// Returns `false` for another text.
     pub(crate) fn read_transfer(&mut self, objects: &str) -> bool {
         self.document
-            .change_from_json_with(objects, on_demand_code())
+            .change_from_json_with(objects, on_demand_code(), MadeBy::Peer)
             .is_ok()
     }
 
-    /// Removes the sheet with its objects. [`CellStore::take_moved_objects`]
-    /// gives the undo.
-    pub(crate) fn remove_sheet(&mut self, sheet_id: SheetId) {
-        self.last_move = match self.change_tabs(vec![TabChange::Remove { sheet_id }]) {
-            Ok(undo) => LastMove::Moved(MovedObjects {
-                previous: undo.clone(),
-                not_restored_by_moving_back: undo,
+    /// Writes the new name of a sheet in the formulas of objects. Its earlier name
+    /// undoes that, so [`CellStore::take_moved_objects`] gives no undo.
+    pub(crate) fn rename_sheet_in_formulas(&mut self, earlier: &str, name: &str) {
+        let rename = |text: &str| rename_formula_sheet(text, earlier, name);
+        self.last_move = match self.document.change_formulas(&rename) {
+            Ok(previous) => LastMove::Moved(MovedObjects {
+                previous,
                 ..MovedObjects::default()
             }),
+            Err(refusal) => LastMove::Refused(DocumentRefusal::Object(refusal).into()),
+        };
+    }
+
+    /// Removes the sheet with its objects, and its cells from the formulas of others.
+    /// [`CellStore::take_moved_objects`] gives the undo.
+    pub(crate) fn remove_sheet(&mut self, sheet_id: SheetId, name: &str) {
+        self.last_move = match self.change_tabs(vec![TabChange::Remove { sheet_id }]) {
+            Ok(removed) => {
+                let remove = |text: &str| remove_formula_sheet(text, name);
+                // A formula that would get too long keeps the name, which means `#REF!` too.
+                let changed = self.document.change_formulas(&remove).unwrap_or_default();
+                let undo = removed.joined_with(changed);
+                LastMove::Moved(MovedObjects {
+                    previous: undo.clone(),
+                    not_restored_by_moving_back: undo,
+                    ..MovedObjects::default()
+                })
+            }
             Err(refusal) => LastMove::Refused(refusal.into()),
         };
     }
@@ -460,27 +500,30 @@ impl WorkbookObjects {
         changed.filter(|key| crosses(key)).cloned().collect()
     }
 
-    fn follow(&mut self, tabs: &Tabs, sheets: [SheetHandle; 2], cells: ObjectMove<'_>) -> bool {
+    fn follow(
+        &mut self,
+        tabs: &Tabs,
+        sheets: [SheetHandle; 2],
+        cells: ObjectMove<'_>,
+        made_by: MadeBy,
+    ) -> bool {
         self.last_move = LastMove::Untouched;
-        let WithMove {
-            objects: changes,
-            brings_back,
-            by_peer,
-        } = std::mem::take(&mut self.with_next_move);
+        let changes = match cells {
+            ObjectMove::Cut(_, objects) => objects.clone(),
+            ObjectMove::Shift(_)
+            | ObjectMove::MoveLines(_)
+            | ObjectMove::ShiftPart(..)
+            | ObjectMove::Sort(..) => ObjectChanges::default(),
+        };
 
         let formulas = ObjectFormulas { tabs };
-        let followed = self.with_moved_cells(tabs, sheets, cells, |objects, by_user| {
-            let moved = if brings_back {
-                &by_user.bringing_back()
-            } else if by_peer {
-                &by_user.made_by(MadeBy::Peer).over_tables()
-            } else {
-                by_user
-            };
+        let followed = self.with_moved_cells(tabs, sheets, cells, |objects, by_person| {
+            let moved = &by_person.made_by(made_by);
             let outcome = objects
                 .document
                 .move_objects(moved, changes.clone(), &formulas)?;
-            if matches!(cells, ObjectMove::Shift(_)) {
+            // Where an undo puts a merge, it was before.
+            if made_by == MadeBy::Undo || matches!(cells, ObjectMove::Shift(_)) {
                 return Ok(outcome);
             }
 
@@ -490,8 +533,11 @@ impl WorkbookObjects {
             };
 
             objects.document.take_back_objects(outcome);
-            if !matches!(cells, ObjectMove::MoveLines(_, MadeBy::Peer)) {
-                return Err(DocumentRefusal::Object(ObjectRefusal::TearsMerge(merge)));
+            match made_by {
+                MadeBy::ThisPerson => {
+                    return Err(DocumentRefusal::Object(ObjectRefusal::TearsMerge(merge)));
+                }
+                MadeBy::Undo | MadeBy::Peer => {}
             }
 
             across.push(merge);
@@ -529,15 +575,15 @@ impl WorkbookObjects {
 
         Some(match cells {
             ObjectMove::Shift(shift) => act(self, &MovedCells::on_sheet(source, shift)),
-            ObjectMove::MoveLines(moved, made_by) => {
+            ObjectMove::MoveLines(moved) => {
                 let shift = Shift::Lines(LineShift::Move(moved));
-                act(self, &MovedCells::on_sheet(source, shift).made_by(made_by))
+                act(self, &MovedCells::on_sheet(source, shift))
             }
             ObjectMove::ShiftPart(part, last_cell) => {
                 let moved = MovedCells::on_sheet(source, Shift::Part(part));
                 act(self, &moved.ending_at(last_cell))
             }
-            ObjectMove::Cut(cut) => act(self, &MovedCells::cut(source, target, cut)),
+            ObjectMove::Cut(cut, _) => act(self, &MovedCells::cut(source, target, cut)),
             ObjectMove::Sort(area, order) => {
                 let rows = SortedRows::new(area, &RowOrder::from_permutation(order.to_vec())?)?;
                 act(self, &MovedCells::sort(source, &rows))

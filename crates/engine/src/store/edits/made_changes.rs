@@ -4,7 +4,7 @@ use rustc_hash::FxHashMap;
 use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::{
     BlockCell, BlockError, BlockParts, BlockSize, CellBlock, CellOffset, Change, ChangeRefusal,
-    NoRoom, ScatteredCells, SheetArea, SheetId, StyleRuns, Undo,
+    MadeBy, NoRoom, ScatteredCells, SheetArea, SheetId, StyleRuns, Undo,
 };
 
 use super::cells_before::parts_of;
@@ -51,7 +51,8 @@ enum WrittenCells<'c> {
 }
 
 impl CellStore {
-    /// Makes all the changes in their order, or none of them, and calculates.
+    /// Makes all the changes of someone else's edit in their order, or none of them, and
+    /// calculates.
     ///
     /// The undo holds what is in the cells now, so a redo brings back what someone
     /// else wrote there in the meantime.
@@ -61,7 +62,7 @@ impl CellStore {
     /// Why nothing was changed.
     pub fn make_changes(&mut self, changes: &[Change]) -> Result<MadeChanges, ChangeRefusal> {
         if changes.iter().any(is_structural) {
-            let mut steps = self.changes_in_steps();
+            let mut steps = self.changes_in_steps(MadeBy::Peer);
             steps.make(changes)?;
             return steps.finish();
         }
@@ -76,8 +77,8 @@ impl CellStore {
     /// Why nothing was changed.
     pub fn make_undo(&mut self, undo: &Undo) -> Result<MadeChanges, ChangeRefusal> {
         if undo.changes().iter().any(is_structural) {
-            let mut steps = self.changes_in_steps();
-            steps.make_undo(undo)?;
+            let mut steps = self.changes_in_steps(MadeBy::Undo);
+            steps.make(undo.changes())?;
             return steps.finish();
         }
         self.make_cell_changes(undo.changes())
@@ -168,7 +169,7 @@ impl CellStore {
 
     fn write_part_back(&mut self, part: &[Change]) -> Result<(), ChangeRefusal> {
         if part.first().is_some_and(is_structural) {
-            self.make_structural_part(part, true)?;
+            self.make_structural_part(part, MadeBy::Undo)?;
         } else {
             self.write_cells_back(part);
         }

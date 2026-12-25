@@ -6264,7 +6264,7 @@ function validateWorkbookSnapshot
   (input: unknown, options?: SnapshotValidationOptions): DocumentValidationResult
 
 function validateWorkbookTableName
-  (input: string, existingNames?: readonly string[], maxLength?: 255): WorkbookTableNameValidationResult
+  (input: string, existingNames?: readonly string[], maxLength?: number): WorkbookTableNameValidationResult
 
 function withXlsxFormulaEngine
   <T>(use: (formulas: XlsxFormulaEngine) => T): Promise<T>

@@ -1,5 +1,3 @@
-//! How a cell is spelled in the XML of a sheet.
-
 use std::fmt::Write;
 use std::ops::Range;
 
@@ -36,7 +34,6 @@ pub struct WrittenCell<'a> {
     pub error_reason: Option<ErrorReason>,
 }
 
-/// What Excel keeps beside an error to say why it is there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ErrorReason {
     /// Excel's number for the reason of a `#CALC!`, such as 3 for an empty array.
@@ -99,7 +96,6 @@ pub enum WrittenValue<'a> {
 }
 
 impl<'a> WrittenCell<'a> {
-    /// A cell in the usual format and without a formula.
     #[must_use]
     pub const fn new(at: CellPos, value: WrittenValue<'a>) -> Self {
         Self {
@@ -116,7 +112,6 @@ impl<'a> WrittenCell<'a> {
 }
 
 impl WrittenCell<'_> {
-    /// Whether there is nothing to write: no format, no formula and no value.
     pub(crate) fn is_nothing(&self) -> bool {
         self.is_empty()
             && self.style == 0
@@ -240,7 +235,6 @@ pub(super) fn write_formula(
     push_parts(xml, &["</", prefix, "f>"]);
 }
 
-/// Writes the `<v>` of a cell, or the `<is>` of a typed text.
 pub(crate) fn write_value(xml: &mut String, prefix: &str, value: WrittenValue<'_>) {
     if value == WrittenValue::Blank {
         return;

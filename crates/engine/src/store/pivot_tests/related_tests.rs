@@ -85,6 +85,7 @@ impl RelatedFixture {
                     false,
                     ids.iter().map(|id| id.to_string()).collect(),
                     ids.iter().map(|id| id.to_string()).collect(),
+                    crate::MadeBy::ThisPerson,
                 ),
                 "the table installs"
             );

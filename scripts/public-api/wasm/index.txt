@@ -55,7 +55,7 @@ class CellStore
     cellSnapshots: (sheet: number, rows: Uint32Array | number[], columns: Uint32Array | number[]) => CellSnapshot | undefined;
     cellState: (sheet: number, row: number, column: number) => number;
     cellStyleId: (sheet: number, row: number, column: number) => number;
-    changeObjects: (changes: string) => string;
+    changeObjects: (changes: string, made_by_peer: boolean) => string;
     changedStyles: (shown: Uint32Array | number[], change: string) => Uint32Array;
     circularReferences: () => Uint32Array;
     circularRevision: () => number;
@@ -172,7 +172,7 @@ class CellStore
     setStoredTable: (id: string, name: string, rows: number, column_ids: string[]) => boolean;
     setStoredTextColumn: (table: string, column: number, ids: Int32Array | number[], text: string, ends: Uint32Array | number[]) => boolean;
     setString: (sheet: number, row: number, column: number, value: string, style: number) => void;
-    setTable: (id: string, name: string, sheet: number, row_start: number, col_start: number, row_end: number, col_end: number, header_row: boolean, totals_row: boolean, column_ids: string[], column_names: string[], is_new: boolean) => boolean;
+    setTable: (id: string, name: string, sheet: number, row_start: number, col_start: number, row_end: number, col_end: number, header_row: boolean, totals_row: boolean, column_ids: string[], column_names: string[], made_by_peer: boolean, is_new: boolean) => boolean;
     sheetObjectAreas: (sheet: number, object_type: string) => Uint32Array | undefined;
     sheetObjects: (sheet: number, object_type: string) => string | undefined;
     sheetSpanFormulaCells: (sheet: number) => Uint32Array;
@@ -385,7 +385,7 @@ interface InitOutput
     readonly cellstore_cellSnapshots: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_cellState: (a: number, b: number, c: number, d: number) => number;
     readonly cellstore_cellStyleId: (a: number, b: number, c: number, d: number) => number;
-    readonly cellstore_changeObjects: (a: number, b: number, c: number) => [number,
+    readonly cellstore_changeObjects: (a: number, b: number, c: number, d: number) => [number,
       number];
     readonly cellstore_changedStyles: (a: number, b: number, c: number, d: number, e: number) => [number,
       number,
@@ -546,7 +546,7 @@ interface InitOutput
     readonly cellstore_setStoredTable: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => number;
     readonly cellstore_setStoredTextColumn: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => number;
     readonly cellstore_setString: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
-    readonly cellstore_setTable: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number) => number;
+    readonly cellstore_setTable: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number) => number;
     readonly cellstore_sheetObjectAreas: (a: number, b: number, c: number, d: number) => [number,
       number];
     readonly cellstore_sheetObjects: (a: number, b: number, c: number, d: number) => [number,
@@ -658,6 +658,8 @@ interface InitOutput
     readonly lostformulas_cells: (a: number) => [number,
       number];
     readonly lostformulas_sources: (a: number) => [number,
+      number];
+    readonly mergesOnTables: (a: number, b: number, c: number, d: number) => [number,
       number];
     readonly movelosses_cells: (a: number) => [number,
       number];
@@ -1127,6 +1129,10 @@ function isLoaded
 
 function load
   (source?: EngineSource): Promise<void>
+
+function mergesOnTables
+  (tables: Uint32Array | number[], merges: Uint32Array | number[]): Uint32Array
+    | undefined
 
 function objectChangesAfterEdit
   (changes: string, sheet_id: string, edit: Uint32Array | number[]): string

@@ -24,7 +24,6 @@ family_functions! {
 const FUNCTION_ARGUMENT: usize = 0;
 const OPTIONS_ARGUMENT: usize = 1;
 const FIRST_DATA_ARGUMENT: usize = 2;
-/// The array form takes the function, the options, one array, and `k`.
 const ARRAY_FORM_ARGUMENT_COUNT: usize = 4;
 const MAX_ARGUMENT_COUNT: usize = 253;
 const FIRST_ARRAY_FORM_FUNCTION: i64 = 14;
@@ -51,9 +50,8 @@ impl Options {
         }
     }
 
-    /// Options 0 to 3 ignore nested subtotals. Options 2, 3, 6, and 7 ignore
-    /// errors. The odd options ignore hidden rows, whether a filter, a
-    /// collapsed group or the user hid them.
+    /// Options 0 to 3 ignore nested subtotals; 2, 3, 6, and 7 errors; the odd ones hidden rows,
+    /// whether a filter, a collapsed group or the user hid them.
     fn from_code(code: i64) -> Option<Self> {
         (0..=7).contains(&code).then_some(Self {
             ignores_errors: matches!(code, 2 | 3 | 6 | 7),
@@ -114,7 +112,6 @@ struct Context<'a, 'p> {
     store: &'a CellStore,
     sheet: SheetHandle,
     pass: &'a mut EvalPass<'p>,
-    /// Depth of the AGGREGATE call; its arguments evaluate one level deeper.
     depth: usize,
 }
 
@@ -140,7 +137,6 @@ fn aggregate(arguments: &[Ast], context: &mut Context<'_, '_>) -> Result<Value, 
     let option_code = context.number(optional_ast(arguments, OPTIONS_ARGUMENT), 0.0)?;
     let options = Options::from_code(option_code.trunc() as i64).ok_or(FormulaError::Value)?;
     let func = operation(function_number).ok_or(FormulaError::Value)?;
-    // PERCENTILE.EXC and QUARTILE.EXC live in the stats family.
     if let Func::Analysis(id) = func {
         if !super::resident(id) {
             return Err(FormulaError::Loading);
@@ -216,7 +212,6 @@ fn push_reference(
     values.finish_arg_with_missing(count, 1, false)
 }
 
-/// Returns how many cells `area` has.
 fn push_area(
     area: CellRange,
     options: &Options,

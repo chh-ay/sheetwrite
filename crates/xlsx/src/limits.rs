@@ -1,13 +1,11 @@
 use crate::error::{Excess, Result};
 
 /// How far a file may expand. An archive that passes a limit is refused before anything in it is
-/// inflated, and none that passes one is written. How well a single part compresses says nothing: ordinary workbooks with the same long
+/// inflated. How well a single part compresses says nothing: ordinary workbooks with the same long
 /// text in many cells reach the best that Deflate can do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
-    /// Inflated bytes of all parts together.
     pub inflated_bytes_max: u64,
-    /// Inflated bytes of any one part.
     pub part_bytes_max: u64,
 }
 
@@ -18,7 +16,7 @@ impl Limits {
         part_bytes_max: u64::MAX,
     };
 
-    /// Fails if a part of `part` bytes is too large, or together with the `others` bytes.
+    /// `others` are the bytes of the other parts.
     pub(crate) fn check(&self, part: u64, others: u64) -> Result<()> {
         let sizes = [
             (part, self.part_bytes_max),

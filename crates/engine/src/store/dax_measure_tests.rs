@@ -345,7 +345,8 @@ pub(super) fn install_table(
             true,
             false,
             names.clone(),
-            names
+            names,
+            crate::MadeBy::ThisPerson
         ),
         "the table installs"
     );

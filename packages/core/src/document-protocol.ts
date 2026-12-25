@@ -6,7 +6,6 @@
 // state. Callers: the store and its data engine, the document controller, the
 // codec, persistence and the history archive.
 
-import { rangeA1 } from "./a1.js";
 import { isBase64Text } from "./base64-text.js";
 import { cellErrorCode } from "./cell-error.js";
 import {
@@ -50,7 +49,7 @@ import {
 } from "./hyperlink.js";
 import { boundedJsonByteLength, JsonByteLengthError, measureJson } from "./json-bytes.js";
 import { unknownLimit } from "./limit-names.js";
-import { mergesToLeaveOut } from "./merge-repair.js";
+import { mergesThatStay } from "./merge-repair.js";
 import { formulaNameKey } from "./name-key.js";
 import { patchSheetId } from "./operation-facts.js";
 import {
@@ -97,8 +96,10 @@ import type { WorkbookTable } from "./types/table.js";
 import type { TransactionResourceLimits } from "./types/transaction.js";
 import {
   arrayAt,
+  checkComposed,
   checkField,
   checkFields,
+  checkLength,
   checkValue,
   type DocumentValidationError,
   type FieldReader,
@@ -116,6 +117,8 @@ import {
 import { isWorkbookFontFamily, MAX_FONT_FAMILY_LENGTH } from "./workbook-font.js";
 import {
   DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS,
+  MAX_TABLE_STYLE_NAME_LENGTH,
+  MAX_TOTALS_LABEL_LENGTH,
   tableFitsSnapshot,
   tableHasDataRow,
   validWorkbookTableXmlElement,
@@ -1463,36 +1466,6 @@ const TABLE_STYLE_FIELDS = fieldRules({
   showColumnStripes: "boolean?",
 });
 
-/** The most characters one cell holds in Excel, and so a totals-row label. */
-const MAX_CELL_TEXT_LENGTH = 32_767;
-const MAX_TABLE_STYLE_NAME_LENGTH = 255;
-
-/** The engine compares names as they are, so `é` must have one spelling. */
-function check_composed(
-  record: Record<string, unknown>,
-  key: string,
-  path: string,
-  errors: DocumentValidationError[],
-): void {
-  const text = ownValue(record, key);
-  if (typeof text === "string" && text !== text.normalize("NFC")) {
-    invalid(errors, `${path}.${key}`, "Table names and column IDs must be in NFC form");
-  }
-}
-
-function check_length(
-  record: Record<string, unknown>,
-  key: string,
-  max: number,
-  path: string,
-  errors: DocumentValidationError[],
-): void {
-  const text = ownValue(record, key);
-  if (typeof text === "string" && text.length > max) {
-    invalid(errors, `${path}.${key}`, `Text is longer than ${max} characters`);
-  }
-}
-
 function validate_workbook_table_column_shape(
   value: unknown,
   path: string,
@@ -1501,9 +1474,9 @@ function validate_workbook_table_column_shape(
   const column = recordAt(value, path, errors);
   if (!column) return;
   checkFields(column, path, errors, TABLE_COLUMN_FIELDS);
-  check_composed(column, "id", path, errors);
-  check_composed(column, "name", path, errors);
-  check_length(column, "totalsRowLabel", MAX_CELL_TEXT_LENGTH, path, errors);
+  checkComposed(column, "id", path, errors);
+  checkComposed(column, "name", path, errors);
+  checkLength(column, "totalsRowLabel", MAX_TOTALS_LABEL_LENGTH, path, errors);
   const filter = ownValue(column, "filter");
   if (filter !== undefined) validate_filter_shape(filter, `${path}.filter`, errors);
   const totals_function = ownValue(column, "totalsRowFunction");
@@ -1543,7 +1516,7 @@ function validate_workbook_table_shape(
   const table = recordAt(value, path, errors);
   if (!table) return;
   checkFields(table, path, errors, partial ? TABLE_PATCH_NAME_FIELDS : TABLE_ID_FIELDS);
-  check_composed(table, "name", path, errors);
+  checkComposed(table, "name", path, errors);
 
   const range = ownValue(table, "range");
   if (range !== undefined || !partial) validate_range_shape(range, `${path}.range`, errors);
@@ -1571,7 +1544,7 @@ function validate_workbook_table_shape(
     const style = recordAt(style_value, style_path, errors);
     if (style) {
       checkFields(style, style_path, errors, TABLE_STYLE_FIELDS);
-      check_length(style, "name", MAX_TABLE_STYLE_NAME_LENGTH, style_path, errors);
+      checkLength(style, "name", MAX_TABLE_STYLE_NAME_LENGTH, style_path, errors);
     }
   } else if (!partial && style_value === null) {
     invalid(errors, `${path}.style`, "Table style may not be null");
@@ -3428,15 +3401,6 @@ function validate_json_safe_snapshot(
       merges.push(merge);
     }
 
-    const is_left_out = mergesToLeaveOut(merges, overlappingMergeIndices(merges));
-    for (const [index, { r0, c0, r1, c1 }] of merges.entries()) {
-      if (!is_left_out[index]) continue;
-      const cells = rangeA1({ row: r0, col: c0 }, { row: r1, col: c1 });
-      const problem = `The merge ${cells} overlaps an earlier one and is left out`;
-      invalid(repairs, `${path}.merges[${index}]`, problem, "overlapping-merge");
-    }
-    const kept_merges = merges.filter((_merge, index) => !is_left_out[index]);
-
     // Only a sheet with a duplicate address pays for the Set that names each
     // duplicate in cell order.
     const occupied = has_duplicate_cell_address(sheet) ? new Set<number>() : undefined;
@@ -3588,6 +3552,8 @@ function validate_json_safe_snapshot(
       }
     }
 
+    const overlaps = overlappingMergeIndices(merges);
+    const kept_merges = mergesThatStay(merges, overlaps, tables ?? [], path, repairs);
     const normalized_sheet: SheetSnapshot = {
       ...sheet,
       merges: kept_merges.length > 0 ? kept_merges : undefined,

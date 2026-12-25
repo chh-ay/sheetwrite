@@ -366,7 +366,7 @@ fn a_table_gives_way_to_a_peers_edit_of_rows() {
                 columns: ColumnEdit::Same,
             }
         });
-        let by_peer = moved.over_tables().follow_table(&scope, table);
+        let by_peer = moved.made_by(MadeBy::Peer).follow_table(&scope, table);
         assert_eq!(by_peer, Ok(Some(expected)), "{what}");
     }
 }

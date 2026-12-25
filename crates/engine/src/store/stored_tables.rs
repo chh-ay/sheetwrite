@@ -1,8 +1,6 @@
-//! Read-only model tables whose rows only Excel's data model holds. The
-//! host decodes Excel's column store and sends each column once, as Excel
-//! stored it: one data identifier per row and the column's values by
-//! identifier. Measures, relationships and model pivots read them as they
-//! read workbook tables; nothing edits them.
+//! Only Excel's data model holds the rows of these read-only tables. The host decodes Excel's
+//! column store and sends each column once, as Excel stored it: one data identifier per row and the
+//! column's values by identifier.
 
 use std::rc::Rc;
 
@@ -10,20 +8,15 @@ use super::CellStore;
 use crate::convert::usize_from_u32;
 use crate::types::Value;
 
-/// Excel's data identifier of the first value ([MS-XLDM] 2.3.2.1). Excel
-/// writes a blank as 2; the identifiers below this one read as blank.
+/// Excel writes a blank as 2; the identifiers below this one read as blank ([MS-XLDM] 2.3.2.1).
 const FIRST_ID: i32 = 3;
-/// Most stored tables one workbook may hold.
 const MAX_STORED_TABLES: usize = 1_024;
-/// Most columns one stored table may hold.
 const MAX_STORED_COLUMNS: usize = 16_384;
 
-/// `kind` of a number column: its values read as numbers.
 const KIND_NUMBER: u8 = 0;
-/// `kind` of a true/false column: Excel stores 0 and 1.
+/// Excel stores 0 and 1.
 const KIND_BOOLEAN: u8 = 1;
 
-/// The values of a column by data identifier.
 #[derive(Debug)]
 enum StoredValues {
     /// Not sent yet: every row reads as blank.
@@ -36,18 +29,16 @@ enum StoredValues {
     Arithmetic { base: f64, magnitude: f64 },
 }
 
-/// One column of a stored table.
 #[derive(Debug)]
 pub(crate) struct StoredColumn {
     pub(crate) id: Box<str>,
     boolean: bool,
-    /// Excel's data identifier of each row, in Excel's storage order.
+    /// They are in Excel's storage order.
     ids: Box<[i32]>,
     values: StoredValues,
 }
 
 impl StoredColumn {
-    /// The value of data row `row`.
     pub(crate) fn value(&self, row: u32) -> Value {
         let Some(&id) = self.ids.get(usize_from_u32(row)) else {
             return Value::Blank;
@@ -76,12 +67,11 @@ impl StoredColumn {
     }
 }
 
-/// The dictionary index of data identifier `id`, which is at least [`FIRST_ID`].
+/// `id` is at least [`FIRST_ID`].
 fn index_of(id: i32) -> usize {
     usize::try_from(id - FIRST_ID).unwrap_or(usize::MAX)
 }
 
-/// One read-only model table.
 #[derive(Debug)]
 pub(crate) struct StoredTable {
     pub(crate) id: Box<str>,
@@ -91,8 +81,6 @@ pub(crate) struct StoredTable {
 }
 
 impl StoredTable {
-    /// The heap bytes the table holds: its names, every column's data
-    /// identifiers and its values by identifier.
     pub(crate) fn retained_bytes(&self) -> usize {
         let columns: usize = self
             .columns
@@ -125,7 +113,7 @@ impl StoredTable {
     }
 }
 
-/// Whether every identifier of `ids` is blank or names one of `count` values.
+/// Whether each is blank or names one of `count` values.
 fn ids_fit(ids: &[i32], rows: u32, count: Option<usize>) -> bool {
     ids.len() == usize_from_u32(rows)
         && ids
@@ -133,7 +121,6 @@ fn ids_fit(ids: &[i32], rows: u32, count: Option<usize>) -> bool {
             .all(|&id| id < FIRST_ID || count.is_none_or(|limit| index_of(id) < limit))
 }
 
-/// A column's content as one `setStored…Column` call sends it.
 struct ColumnContent {
     ids: Vec<i32>,
     boolean: bool,
@@ -300,7 +287,6 @@ impl CellStore {
         true
     }
 
-    /// The stored table with ID `id`.
     pub(crate) fn stored_table(&self, id: &str) -> Option<(usize, &StoredTable)> {
         self.stored_tables
             .as_deref()?
@@ -309,7 +295,7 @@ impl CellStore {
             .find(|(_, table)| &*table.id == id)
     }
 
-    /// Every stored table, in the order the host sent them.
+    /// They are in the order the host sent them.
     pub(crate) fn stored_table_list(&self) -> &[StoredTable] {
         self.stored_tables.as_deref().map_or(&[], Vec::as_slice)
     }

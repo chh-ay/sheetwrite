@@ -202,6 +202,32 @@ export function checkFields(
   }
 }
 
+/** The engine compares names as they are, so `é` must have one spelling. */
+export function checkComposed(
+  record: PlainRecord,
+  key: string,
+  path: string,
+  issues: ValidationIssueSink,
+): void {
+  const text = ownValue(record, key);
+  if (typeof text === "string" && text !== text.normalize("NFC")) {
+    invalid(issues, `${path}.${key}`, `${key} must be in NFC form`);
+  }
+}
+
+export function checkLength(
+  record: PlainRecord,
+  key: string,
+  max: number,
+  path: string,
+  issues: ValidationIssueSink,
+): void {
+  const text = ownValue(record, key);
+  if (typeof text === "string" && text.length > max) {
+    invalid(issues, `${path}.${key}`, `${key} is longer than ${max} characters`);
+  }
+}
+
 /** A check of a record whose fields all follow `fields`. */
 export function recordCheck(
   fields: Readonly<Record<string, FieldRule>>,

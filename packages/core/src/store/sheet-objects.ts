@@ -151,7 +151,17 @@ export class SheetObjects {
     /** Freeing the engine's memory replaces its store. */
     private readonly wasm: () => CellStore,
     private readonly sheets: SheetRegistry,
+    /** Whether the edit that applies is in someone else's document already, or an undo. */
+    private readonly by_peer: () => boolean,
   ) {}
+
+  /** The engine takes away merges that meet someone else's table. */
+  readMergesAgain(sheet: Sheet): void {
+    if (sheet.merges?.length) this.outdate(sheet, "merge", false);
+  }
+
+  /** Why the engine refused the last change; undefined when it made it. */
+  refusal: string | undefined;
 
   /** Gives the engine the lists of sheets that a snapshot brought; false when it refuses one. */
   load(sheets: readonly Sheet[]): boolean {
@@ -189,7 +199,7 @@ export class SheetObjects {
       }
     }
 
-    if (changes.length > 0 && !this.change(changes)) return false;
+    if (changes.length > 0 && this.change(changes) === "refused") return false;
 
     for (const show of shows) show();
 
@@ -303,7 +313,7 @@ export class SheetObjects {
       }
     }
 
-    if (changes.length === 0 || !this.change(changes)) return false;
+    if (changes.length === 0 || this.change(changes) === "refused") return false;
 
     for (const show of shows) show();
     showList(sheet, "spillHolder", list);
@@ -319,7 +329,10 @@ export class SheetObjects {
     const sheet = this.sheets.sheetMeta(sheet_id);
     const list = listOf(sheet, type);
     list.load();
-    if (!this.change([{ type, sheetId: sheet_id, put } as ObjectChange])) return false;
+    const outcome = this.change([{ type, sheetId: sheet_id, put } as ObjectChange]);
+    if (outcome === "refused") return false;
+    // Someone else's merge on a table is gone at once.
+    if (outcome === "same") return true;
 
     list.set(put.id, SHOWN[type](sheet_id, put));
     showList(sheet, type, list);
@@ -332,7 +345,8 @@ export class SheetObjects {
     const list = listOf(this.sheets.sheetMeta(sheet_id), type);
     const known = list.find(key);
     if (!known) return false;
-    if (!this.change([{ type, sheetId: sheet_id, remove: known.id } as ObjectChange])) return false;
+    const removal = { type, sheetId: sheet_id, remove: known.id } as ObjectChange;
+    if (this.change([removal]) === "refused") return false;
 
     list.delete(key);
 
@@ -409,10 +423,13 @@ export class SheetObjects {
     return tableRestores(undo, before, tablesById(all));
   }
 
-  private change(changes: readonly ObjectChange[]): boolean {
-    const answer = JSON.parse(this.wasm().changeObjects(JSON.stringify(changes))) as Answer;
+  private change(changes: readonly ObjectChange[]): "refused" | "same" | "changed" {
+    const text = this.wasm().changeObjects(JSON.stringify(changes), this.by_peer());
+    const answer = JSON.parse(text) as Answer;
+    this.refusal = "refused" in answer ? answer.refused.code : undefined;
+    if ("refused" in answer) return "refused";
 
-    return !("refused" in answer);
+    return answer.changed.length > 0 ? "changed" : "same";
   }
 
   /** The list is read when something first asks for it, so many edits in a row read it once. */

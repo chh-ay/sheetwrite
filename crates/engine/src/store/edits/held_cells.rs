@@ -1,5 +1,3 @@
-//! What cells hold now, compared with what an edit writes.
-
 use sheetwrite_base::{Area, CellError, CellPos};
 use sheetwrite_document::{BlockCell, CellBlock, CellOffset, SheetArea, SheetId};
 
@@ -12,7 +10,6 @@ use crate::types::{
     string_from_pool_ref, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING,
 };
 
-/// The row and the column.
 pub(super) type Place = (u32, u32);
 
 /// Down each column.
@@ -126,7 +123,7 @@ impl CellStore {
         self.sheets.get(self.tabs.with_id(&area.sheet_id)?.index())
     }
 
-    /// The cells with content of their own. A clear changes no others.
+    /// A clear changes no other cells.
     pub(super) fn filled_cells(
         &self,
         sheet_id: &SheetId,

@@ -25,6 +25,10 @@ export const DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS = Object.freeze({
   maxNameLength: 255,
 });
 
+/** As many characters as one cell holds in Excel. */
+export const MAX_TOTALS_LABEL_LENGTH = 32_767;
+export const MAX_TABLE_STYLE_NAME_LENGTH = 255;
+
 /** Stable reason code returned when a workbook table name is rejected. */
 export type WorkbookTableNameIssueCode =
   | "empty"
@@ -62,7 +66,7 @@ export function workbookTableNameKey(name: string): string {
 export function validateWorkbookTableName(
   input: string,
   existingNames: readonly string[] = [],
-  maxLength = DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS.maxNameLength,
+  maxLength: number = DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS.maxNameLength,
 ): WorkbookTableNameValidationResult {
   const name = input.normalize("NFC");
   if (name.length === 0) return { ok: false, code: "empty" };

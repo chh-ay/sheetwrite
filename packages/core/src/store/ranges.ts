@@ -310,13 +310,13 @@ export function validSortAndFilters(
   for (const [col, filter] of filters) {
     if (!integerAt(col) || col >= sheet.columns.length || filtered.has(col)) return false;
     filtered.add(col);
-    if (!validColumnFilter(filter)) return false;
+    if (!valid_column_filter(filter)) return false;
   }
   return true;
 }
 
 /** Whether `filter` is a column filter Sheetwrite can apply. */
-function validColumnFilter(filter: ColumnFilter): boolean {
+function valid_column_filter(filter: ColumnFilter): boolean {
   switch (filter.kind) {
     case "values":
       return Array.isArray(filter.values);
