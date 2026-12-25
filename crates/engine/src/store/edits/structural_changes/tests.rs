@@ -1,4 +1,4 @@
-use sheetwrite_base::{Area, Axis, Cut, LineMove, LineShift, Lines, Shift};
+use sheetwrite_base::{Area, Axis, Cut, LineMove, LineShift, Lines, PartShift, Shift};
 use sheetwrite_document::{
     Change, ChangeRefusal, MadeBy, RowOrder, RowSort, SheetArea, SheetId, Undo,
 };
@@ -331,8 +331,39 @@ pub(super) fn random_sort_or_cut(random: &mut Random, store: &CellStore) -> Chan
     }
 }
 
+/// As [`random_sort_or_cut`], or cells that push others aside or let them move up.
+fn random_rearrangement(random: &mut Random, store: &CellStore) -> Change {
+    if random.below(3) != 0 {
+        return random_sort_or_cut(random, store);
+    }
+
+    let from = random.below(2);
+    let cells = &store.sheets[from].cells;
+    let lines = |random: &mut Random, axis: Axis, line_count: usize| {
+        let first = random.below(line_count);
+        let count = 1 + random.below((line_count - first).min(3));
+        Lines::new(axis, index(first), index(count)).unwrap()
+    };
+    let rows = lines(random, Axis::Row, cells.row_count());
+    let columns = lines(random, Axis::Column, cells.n_cols());
+    let (along, across) = if random.below(2) == 0 {
+        (rows, columns)
+    } else {
+        (columns, rows)
+    };
+    let shift = if random.below(2) == 0 {
+        LineShift::Insert(along)
+    } else {
+        LineShift::Remove(along)
+    };
+    Change::Shift {
+        sheet: SheetId::new(["s1", "s2"][from]).unwrap(),
+        shift: Shift::Part(PartShift::new(shift, across).unwrap()),
+    }
+}
+
 #[test]
-fn undo_and_redo_of_sorts_and_cuts_lead_back_and_forth() {
+fn undo_and_redo_of_sorts_cuts_and_pushed_cells_lead_back_and_forth() {
     let mut made_count = 0;
     for seed in 1..=STORIES {
         let mut random = Random(seed);
@@ -342,7 +373,7 @@ fn undo_and_redo_of_sorts_and_cuts_lead_back_and_forth() {
         let mut states = vec![repeatable(&store)];
         let mut undos: Vec<Undo> = Vec::new();
         for _ in 0..4 {
-            let change = random_sort_or_cut(&mut random, &store);
+            let change = random_rearrangement(&mut random, &store);
             let before = whole_store(&store);
             match store.make_confirmed(std::slice::from_ref(&change)) {
                 Ok(made) => {
@@ -369,7 +400,7 @@ fn undo_and_redo_of_sorts_and_cuts_lead_back_and_forth() {
 }
 
 #[test]
-fn sorts_and_cuts_that_are_taken_back_leave_everything_as_it_was() {
+fn sorts_cuts_and_pushed_cells_that_are_taken_back_leave_everything_as_it_was() {
     for seed in 1..=STORIES {
         take_sorts_and_cuts_back(two_sheets(), seed);
         take_sorts_and_cuts_back(with_names_and_a_table(), seed);
@@ -383,7 +414,7 @@ fn take_sorts_and_cuts_back(mut store: CellStore, seed: u64) {
 
     let mut steps = store.changes_in_steps();
     for _ in 0..3 {
-        let change = random_sort_or_cut(&mut random, steps.store());
+        let change = random_rearrangement(&mut random, steps.store());
         let _is_refused = steps.make_confirmed(&[change]).is_err();
         if random.below(2) == 0 {
             let _calculated = steps.calculated_store();

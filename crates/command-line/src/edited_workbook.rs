@@ -7,9 +7,9 @@ use sheetwrite_base::{Area, Axis, CellPos};
 use sheetwrite_document::{
     AllowedChange, BlockCell, BlockSize, CalculatedCells, CellBlock, Change, ChangeRefusal,
     EditOptions, EditableWorkbook, EditedSheet, EditedWorkbook, Formula, FormulaReference,
-    FormulaReferences, LockState, Permissions, ProtectedRange, ProtectedWorkbook, RuleAnswer,
-    RuleValue, SheetArea, SheetId, SheetProtection, Style, StyleRuns, TriedCell, TypedCells,
-    UndoList, ValidationRule,
+    FormulaReferences, LockState, Permissions, ProtectedRange, ProtectedWorkbook, RowOrder,
+    RuleAnswer, RuleValue, SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns,
+    TriedCell, TypedCells, UndoList, ValidationRule,
 };
 use sheetwrite_engine::check_formula_syntax;
 
@@ -169,6 +169,17 @@ impl EditedWorkbook for FileEdits<'_> {
         Some(CalculatedCells::Spill { area: fixed.area })
     }
 
+    fn spills(&self, cells: &SheetArea) -> Vec<Area> {
+        let sheet = self.0.sheet_with_id(&cells.sheet_id).into_iter();
+        let filled = sheet.flat_map(|own| own.filled_areas.iter().map(|one| one.area));
+        filled.filter(|area| area.intersects(cells.area)).collect()
+    }
+
+    /// The reader keeps none, and nothing moves cells of a file yet.
+    fn pivots(&self, _sheet_id: &SheetId) -> Vec<Area> {
+        Vec::new()
+    }
+
     fn cells_not_loaded(&self, _area: &SheetArea) -> Option<Area> {
         None
     }
@@ -184,6 +195,14 @@ impl EditedWorkbook for FileEdits<'_> {
             let written = content.cell(offset).unwrap_or(BlockCell::Blank);
             at.is_some_and(|place| sheet.cell(place).same_source(&written))
         })
+    }
+
+    fn sorted_rows(&self, _rows: &SheetArea, _keys: &SortKeys) -> Option<RowOrder> {
+        None
+    }
+
+    fn has_nothing(&self, area: &SheetArea) -> bool {
+        self.is_blank(area)
     }
 
     fn is_blank(&self, area: &SheetArea) -> bool {

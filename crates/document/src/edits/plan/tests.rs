@@ -488,6 +488,10 @@ fn a_protected_sheet_closes_its_locked_cells_and_asks_for_formats_by_itself() {
     assert_eq!(ask(&model, &clear("Data!A1")), refused_at("Data!A1"));
     assert_eq!(ask(&model, bold), refused_at("Data!B2"));
     assert_eq!(ask(&model, &write("Data!B2", "1")), []);
+    let clear_format =
+        |cell: &str| format!(r#"{{"action":"clearCells","target":"{cell}","parts":["styles"]}}"#);
+    assert_eq!(ask(&model, &clear_format("Data!B2")), []);
+    assert_eq!(ask(&model, &clear_format("Data!A1")), refused_at("Data!A1"));
 
     let formats = protected(r#"{"allowsFormattingCells":true}"#);
     assert_eq!(ask(&formats, bold), []);

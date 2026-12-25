@@ -5,9 +5,11 @@ use sheetwrite_base::Area;
 
 use crate::address::A1Reference;
 use crate::change::{ChangeRefusal, NoRoom};
+use crate::document::DocumentRefusal;
 use crate::edits::closed_cells::{ClosedBy, ClosedCells};
 use crate::edits::workbook::{CalculatedCells, EditedSheet, LockState};
 use crate::formula::FormulaReferences;
+use crate::object::refusal::ObjectRefusal;
 use crate::object_type::ObjectType;
 use crate::problem::{Places, Problem, ProblemCode, ProblemObject};
 use crate::protected_range::ProtectedRange;
@@ -193,7 +195,8 @@ pub(super) fn change_problem(refusal: ChangeRefusal) -> Problem {
                 format!("{place} isn't loaded yet, and its style can't be saved alone."),
             )
         }
-        ChangeRefusal::NoSuchSheet(_) => {
+        ChangeRefusal::NoSuchSheet(_)
+        | ChangeRefusal::Document(DocumentRefusal::NoSuchSheet(_)) => {
             Problem::new(ProblemCode::SheetNotFound, "The sheet of an edit is gone.")
         }
         ChangeRefusal::OutsideSheet(cells) => {
@@ -204,10 +207,68 @@ pub(super) fn change_problem(refusal: ChangeRefusal) -> Problem {
                 format!("{place} is outside the sheet."),
             )
         }
-        ChangeRefusal::Document(_) | ChangeRefusal::NotMadeHere => Problem::new(
-            ProblemCode::EditNotSupported,
-            "The workbook can't move cells or change objects here yet.",
+        ChangeRefusal::Document(DocumentRefusal::Object(object)) => object_problem(&object),
+        ChangeRefusal::Document(DocumentRefusal::Tab(_)) | ChangeRefusal::NotMadeHere => {
+            Problem::new(
+                ProblemCode::EditNotSupported,
+                "The workbook can't move cells or change objects here yet.",
+            )
+        }
+    }
+}
+
+/// Why the objects around moved cells don't let them go.
+fn object_problem(refusal: &ObjectRefusal) -> Problem {
+    let (code, message) = match refusal {
+        ObjectRefusal::TearsMerge(_) | ObjectRefusal::OverlapsMerge(_) => (
+            ProblemCode::SplitsMerge,
+            "The move would split merged cells.".to_owned(),
         ),
+        ObjectRefusal::TearsTable(_) | ObjectRefusal::OverlapsTable(_) => (
+            ProblemCode::SplitsTable,
+            "The move would split a table.".to_owned(),
+        ),
+        ObjectRefusal::RemovesTableHeader(_) => (
+            ProblemCode::SplitsTable,
+            "A table's header row can't go without the rest of the table.".to_owned(),
+        ),
+        ObjectRefusal::RemovesTableRows(_) => (
+            ProblemCode::SplitsTable,
+            "A table keeps at least one row under its header.".to_owned(),
+        ),
+        ObjectRefusal::NotFound(_)
+        | ObjectRefusal::CellHasNote(_)
+        | ObjectRefusal::CellHasSparkline(_)
+        | ObjectRefusal::TableDoesntFitItsArea(_)
+        | ObjectRefusal::FormulaTooLong(_)
+        | ObjectRefusal::PartsCellsFromLock(_)
+        | ObjectRefusal::TooManyAreas(_)
+        | ObjectRefusal::TooMany(_)
+        | ObjectRefusal::NameTaken(_)
+        | ObjectRefusal::RelatesTableToItself(_)
+        | ObjectRefusal::ColumnsAlreadyRelated(_)
+        | ObjectRefusal::TablesAlreadyRelated(_)
+        | ObjectRefusal::ClosesRelationshipCycle(_)
+        | ObjectRefusal::OutputTableTaken(_)
+        | ObjectRefusal::JoinsMissingQuery { .. }
+        | ObjectRefusal::JoinsItself(_)
+        | ObjectRefusal::PivotHasProblem { .. }
+        | ObjectRefusal::PivotsReadDifferentSources(_)
+        | ObjectRefusal::OverlapsDashboardItem(_)
+        | ObjectRefusal::ImageNotFound(_) => (
+            ProblemCode::InvalidEdit,
+            format!("The workbook refuses the edit: {}.", refusal.code()),
+        ),
+    };
+
+    let object = refusal.object().map(|key| ProblemObject {
+        object_type: key.object_type,
+        id: key.id.clone(),
+        name: None,
+    });
+    Problem {
+        object,
+        ..Problem::new(code, message)
     }
 }
 

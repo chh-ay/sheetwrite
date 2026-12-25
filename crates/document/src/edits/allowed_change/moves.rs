@@ -15,7 +15,7 @@ use crate::edits::closed_cells::{
 };
 use crate::edits::problems::{fixed_problem, refused_by_reason};
 use crate::edits::target::Target;
-use crate::edits::workbook::{EditedSheet, EditedWorkbook, ProtectedWorkbook};
+use crate::edits::workbook::{CalculatedCells, EditedSheet, EditedWorkbook, ProtectedWorkbook};
 use crate::formula::EndFromCell;
 use crate::object_type::ObjectType;
 use crate::problem::{Problem, ProblemCode, ProblemObject};
@@ -36,9 +36,7 @@ impl AllowedChange {
         let whole_sheet = sheet.cells;
         let on_sheet = |action| refused_on_sheet(sheet, action, workbook).into_iter();
 
-        // A pivot is made again at its place when whole lines move through it. What Excel
-        // does there isn't recorded yet.
-        let problems: Vec<Problem> = match shift {
+        let mut problems: Vec<Problem> = match shift {
             // As in Excel: closed cells move along and stay closed.
             Shift::Lines(LineShift::Insert(lines)) => on_sheet(match lines.axis() {
                 Axis::Row => SheetAction::InsertRows,
@@ -69,8 +67,16 @@ impl AllowedChange {
                 });
                 on_sheet(SheetAction::PushCells).chain(held).collect()
             }
-            Shift::Cut(cut) => cut_problems([sheet, sheet], cut, workbook, given),
+            Shift::Cut(cut) => cut_problems(sheet, sheet, cut, workbook, given),
         };
+        if let Shift::Lines(lines) = shift {
+            let pivots = workbook.pivots(&sheet.sheet_id).into_iter();
+            let torn = pivots.filter(|pivot| tears_pivot(lines, *pivot));
+            problems.extend(torn.map(|area| {
+                let cells = CalculatedCells::Pivot { id: None, area };
+                fixed_problem(cells, sheet)
+            }));
+        }
 
         none_or(problems)?;
         Ok(Self::of_this_person(Change::Shift {
@@ -79,6 +85,7 @@ impl AllowedChange {
         }))
     }
 
+    /// Also for a cut inside of one sheet.
     pub(in crate::edits) fn cut_to_sheet(
         source: &EditedSheet,
         target: &EditedSheet,
@@ -86,7 +93,7 @@ impl AllowedChange {
         workbook: &dyn EditedWorkbook,
         given: &Permissions,
     ) -> Judged<Self> {
-        none_or(cut_problems([source, target], cut, workbook, given))?;
+        none_or(cut_problems(source, target, cut, workbook, given))?;
         let change = Change::cut_between(&source.sheet_id, &target.sheet_id, cut);
         Ok(Self::of_this_person(change))
     }
@@ -125,7 +132,19 @@ fn closed_problems(
     refused.map(|cells| cells.problem).collect()
 }
 
-/// A cut of a whole pivot is refused here too, until pivots follow their cells.
+/// As Excel: a pivot moves or goes as a whole. It can't be cut out with its lines yet,
+/// because pivots don't follow them here.
+fn tears_pivot(shift: LineShift, pivot: Area) -> bool {
+    let is_taken_along = matches!(shift, LineShift::Move(moved)
+        if moved.from().intersection(pivot.lines(shift.axis())).is_some());
+    let parts = shift.split(pivot);
+    let is_whole = parts.is_empty() || matches!(parts.as_slice(), [(part, _)] if *part == pivot);
+
+    is_taken_along || !is_whole
+}
+
+/// Excel lets a whole pivot be cut, and pushed aside in its full width or height. Here
+/// both are refused until pivots follow their cells.
 fn pivot_problem(target: &Target<'_>, workbook: &dyn EditedWorkbook) -> Option<Problem> {
     let pivot = workbook.fixed_cells(&target.sheet.sheet_id, &[target.area], false)?;
     Some(fixed_problem(pivot, target.sheet))
@@ -166,16 +185,14 @@ fn lost_locks(
 /// A cut must not part cells from the ones that say whether they are locked, also
 /// if the caller may change them.
 fn cut_problems(
-    sheets: [&EditedSheet; 2],
+    source: &EditedSheet,
+    target: &EditedSheet,
     cut: Cut,
     workbook: &dyn EditedWorkbook,
     given: &Permissions,
 ) -> Vec<Problem> {
     let mut problems = Vec::new();
-    for (sheet, area, is_pasted) in [
-        (sheets[0], cut.source(), false),
-        (sheets[1], cut.target(), true),
-    ] {
+    for (sheet, area, is_pasted) in [(source, cut.source(), false), (target, cut.target(), true)] {
         let target = Target { sheet, area };
         problems.extend(closed_problems(&target, workbook, given));
         problems.extend(pivot_problem(&target, workbook));
@@ -205,21 +222,26 @@ fn sort_problems(
     problems.extend(refused_on_sheet(sheet, SheetAction::Sort, workbook));
     problems.extend(locked_on_sheet(target, workbook).map(|cells| cells.problem));
     problems.extend(pivot_problem(target, workbook));
+    // Excel can't change part of an array, also when all of it is among the rows.
+    let spills = workbook.spills(&target.sheet_area(area)).into_iter();
+    problems.extend(spills.map(|own| fixed_problem(CalculatedCells::Spill { area: own }, sheet)));
 
     for range in &closed_ranges(workbook, given, &sheet.sheet_id, &[area]) {
         let closed = closed_cells(workbook, &sheet.sheet_id, range, area);
+        // Without a locked row, any order will do.
+        if closed.is_empty() {
+            continue;
+        }
+
         let is_sortable = closed
             .iter()
             .all(|cells| matches!(cells.reason, ClosedBy::Lock(_)));
-
-        if !is_sortable {
+        if is_sortable {
+            problems.extend(RangeOnSheet::new(range, sheet, workbook).unsorted_by(area));
+        } else {
             let formulas = workbook.formula_references();
             let refused = refused_by_reason(range, sheet, &closed, formulas);
             problems.extend(refused.into_iter().map(|cells| cells.problem));
-        } else if !closed.is_empty() {
-            problems.extend(RangeOnSheet::new(range, sheet, workbook).unsorted_by(area));
-        } else {
-            // Without a locked row, any order will do.
         }
     }
 

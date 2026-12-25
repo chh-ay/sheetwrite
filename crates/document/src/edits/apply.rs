@@ -57,9 +57,9 @@ impl Permissions {
 
 /// Says what [`apply_edits`] would do, and changes nothing.
 ///
-/// It also tells a grid which of the selected cells to grey out: check a
-/// `clearCells` for the selection with `onRefusedCell: "skip"`. Its problems with
-/// the code `protected` or `not-loaded` name the cells that can't be changed.
+/// To learn which of some cells can't be changed, check a `clearCells` for them with
+/// `onRefusedCell: "skip"`: its problems with the codes `protected`, `locked`,
+/// `protected-sheet` and `not-loaded` name them.
 pub fn check_edits(
     edits: Vec<Edit>,
     mut workbook: impl EditableWorkbook,
@@ -69,7 +69,15 @@ pub fn check_edits(
     let mut list = plan_edits(edits, &mut workbook, options);
     let left = list.take_changes();
     if !list.is_refused {
-        if let Err(refusal) = workbook.check_changes(left) {
+        // Only making it tells whether a move tears a merge or a table apart.
+        let has_moves = left.iter().any(|allowed| allowed.change().is_structural());
+        let checked = if has_moves {
+            let made = workbook.make(left);
+            made.and_then(|()| workbook.check_changes(Vec::new()))
+        } else {
+            workbook.check_changes(left)
+        };
+        if let Err(refusal) = checked {
             list.refuse(change_problem(refusal));
         }
     }
@@ -94,7 +102,7 @@ pub fn apply_edits(
     }
 
     let mut local_revision = revision_before;
-    let has_changes = !list.is_refused && !list.written_cells.is_empty();
+    let has_changes = list.has_changes();
     if has_changes {
         // A user who lacks a permission couldn't undo what it was given for.
         let undo_list = if options.permissions.as_slice().is_empty() {

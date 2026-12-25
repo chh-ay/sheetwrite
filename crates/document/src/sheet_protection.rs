@@ -58,8 +58,7 @@ impl SheetProtection {
             SheetAction::InsertColumns => self.allows_inserting_columns,
             SheetAction::DeleteRows => self.allows_deleting_rows,
             SheetAction::DeleteColumns => self.allows_deleting_columns,
-            // Excel never pushes cells there. That it doesn't move lines is assumed, and
-            // not recorded yet.
+            // Never in Excel, whatever is allowed.
             SheetAction::MoveLines | SheetAction::PushCells => false,
             SheetAction::Sort => self.allows_sorting,
             SheetAction::Filter => self.allows_filtering,

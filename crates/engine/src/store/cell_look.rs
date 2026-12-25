@@ -109,7 +109,7 @@ impl CellStore {
     }
 }
 
-/// `LINK_STYLE` in `style-list.ts` is the same for the grid.
+/// The blue and the underline of Excel's Hyperlink style.
 fn link_style() -> Style {
     let blue = Rgb {
         red: 0x05,

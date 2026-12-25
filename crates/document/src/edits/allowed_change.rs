@@ -94,7 +94,7 @@ impl JudgedCells {
     }
 }
 
-/// Cells that no lock closes, so they can take a format. What reaches beyond them gives
+/// Cells that no lock closes, so their content may change. What reaches beyond them gives
 /// no change.
 pub(super) struct OpenCells(SheetArea);
 
@@ -118,8 +118,10 @@ impl RestylableCells {
         target: &Target<'_>,
         workbook: &dyn ProtectedWorkbook,
         given: &Permissions,
+        is_clear: bool,
     ) -> WithReasons<Vec<Self>> {
-        let (closed, problems) = areas_and_problems(refused_formats(target, workbook, given));
+        let refused = refused_formats(target, workbook, given, is_clear);
+        let (closed, problems) = areas_and_problems(refused);
         let open = open_cells(target.area, &closed).into_iter();
         let cells = open.map(|area| Self(target.sheet_area(area)));
         (cells.collect(), problems)
@@ -160,8 +162,8 @@ impl WritableCells {
         })
     }
 
-    /// The format that a typed text brings, such as that of 5%. That it needs no
-    /// permission of its own on a protected sheet is assumed, and not recorded yet.
+    /// The format that a typed text brings, such as that of 5%. As in Excel, a protected
+    /// sheet needs no permission for it.
     pub(super) fn restyle_as_typed(&self, styles: StyleRuns) -> Option<AllowedChange> {
         restyled(&self.0 .0, styles)
     }

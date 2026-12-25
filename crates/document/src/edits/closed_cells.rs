@@ -80,14 +80,22 @@ pub(super) fn locked_on_sheet(
     locked_by_format_problem(target.sheet, areas)
 }
 
-/// The cells of the target whose format the caller may not change.
+/// The cells of the target whose format the caller may not change. As in Excel, anybody
+/// may clear the format of cells that aren't locked. They are locked then.
 pub(super) fn refused_formats(
     target: &Target<'_>,
     workbook: &dyn ProtectedWorkbook,
     given: &Permissions,
+    is_clear: bool,
 ) -> Vec<RefusedCells> {
     let mut refused = refused_by_ranges(target, workbook, given);
-    if let Some(problem) = refused_on_sheet(target.sheet, SheetAction::FormatCells, workbook) {
+    let on_sheet = refused_on_sheet(target.sheet, SheetAction::FormatCells, workbook);
+    let Some(problem) = on_sheet else {
+        return refused;
+    };
+    if is_clear {
+        refused.extend(locked_on_sheet(target, workbook));
+    } else {
         refused.push(RefusedCells {
             problem: problem.at(target.reference(target.area)),
             areas: vec![target.area],

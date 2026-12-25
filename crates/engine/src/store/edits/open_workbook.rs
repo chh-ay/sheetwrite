@@ -8,8 +8,8 @@ use sheetwrite_document::{
     AllowedChange, BlockSize, CalculatedCells, CellBlock, ChangeRefusal, DocumentObject,
     EditableWorkbook, EditedSheet, EditedWorkbook, Formula, FormulaReference, FormulaReferences,
     LockState, ObjectScope, ObjectType, OnDemandObject, Permissions, ProtectedRange,
-    ProtectedWorkbook, RuleAnswer, RuleValue, SheetArea, SheetId, SheetProtection, Style,
-    StyleRuns, TriedCell, TypedCells, UndoList, ValidationRule,
+    ProtectedWorkbook, RowOrder, RuleAnswer, RuleValue, SheetArea, SheetId, SheetProtection,
+    SortKeys, Style, StyleRuns, TriedCell, TypedCells, UndoList, ValidationRule,
 };
 
 use crate::calc::parse;
@@ -236,6 +236,29 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         })
     }
 
+    fn spills(&self, cells: &SheetArea) -> Vec<Area> {
+        if self.read(|store| !store.can_have_spills()) {
+            return Vec::new();
+        }
+        self.read_results(|store| {
+            let Some(sheet) = store.tabs.with_id(&cells.sheet_id) else {
+                return Vec::new();
+            };
+            let met = store.spills_over(sheet, cells.area);
+            met.filter(|area| area.first() != area.last()).collect()
+        })
+    }
+
+    fn pivots(&self, sheet_id: &SheetId) -> Vec<Area> {
+        if self.read(|store| store.pivots.is_none()) {
+            return Vec::new();
+        }
+        self.read_results(|store| {
+            let sheet = store.tabs.with_id(sheet_id);
+            sheet.map_or_else(Vec::new, |handle| store.pivot_areas(handle))
+        })
+    }
+
     fn cells_not_loaded(&self, area: &SheetArea) -> Option<Area> {
         let first = self.read(|store| store.first_cell_not_loaded(area))?;
         Some(Area::new(first, first))
@@ -247,6 +270,14 @@ impl EditedWorkbook for OpenWorkbook<'_> {
 
     fn is_blank(&self, area: &SheetArea) -> bool {
         self.read(|store| store.is_area_blank(area))
+    }
+
+    fn has_nothing(&self, area: &SheetArea) -> bool {
+        self.read(|store| store.has_nothing(area))
+    }
+
+    fn sorted_rows(&self, rows: &SheetArea, keys: &SortKeys) -> Option<RowOrder> {
+        self.read_results(|store| store.sorted_rows(rows, keys))
     }
 
     fn typed_cells(&self, cells: &SheetArea, text: &str) -> Option<Vec<TypedCells>> {
@@ -325,7 +356,7 @@ fn validation_rule(object: &DocumentObject) -> Option<&ValidationRule> {
 }
 
 impl CellStore {
-    fn objects_on(
+    pub(super) fn objects_on(
         &self,
         sheet_id: &SheetId,
         object_type: ObjectType,

@@ -1,0 +1,261 @@
+//! Cells that get other places, on a real store.
+
+use sheetwrite_document::{
+    from_json, Change, DocumentChanges, EditResult, EditStatus, ProblemCode, SettingsChange,
+    SheetId,
+};
+
+use super::{apply, check, codes, put, store};
+use crate::store::edits::whole_store::whole_store;
+use crate::store::CellStore;
+use crate::types::KIND_EMPTY;
+
+/// What an edit says about itself: its status, the first problem, and the moved cells.
+type Outcome = (EditStatus, Option<ProblemCode>, Vec<String>);
+
+fn outcome(result: &EditResult) -> Outcome {
+    let moved = result.effects.moved_cells.as_slice().iter();
+    (
+        result.status,
+        result.problems.as_slice().first().map(|one| one.code),
+        moved
+            .map(|cells| format!("{} to {}", cells.source, cells.target))
+            .collect(),
+    )
+}
+
+/// 1 to 5 in A1:A5, and a formula that reads A4.
+fn numbered() -> CellStore {
+    let mut store = store();
+    store.begin_mutation();
+    for (row, number) in (0..5).zip([1.0, 2.0, 3.0, 4.0, 5.0]) {
+        store.set_number(0, row, 0, number, 0);
+    }
+    store.set_formula(0, 0, 7, "=A4", 0);
+    store.commit_sources();
+    store
+}
+
+#[test]
+fn cells_come_and_go_and_move_with_the_formulas_that_read_them() {
+    let changed = |moved: &[&str]| {
+        let places = moved.iter().map(|&text| text.to_owned()).collect();
+        (EditStatus::Changed, None, places)
+    };
+    for (edit, expected, formula, in_first_column) in [
+        (
+            r#"{"action":"insertCells","target":"Data!2:3"}"#,
+            changed(&["Data!A2:H12 to Data!A4:H14"]),
+            "=A6",
+            "1 _ _ 2 3 4 5",
+        ),
+        (
+            r#"{"action":"insertCells","target":"Data!A2","shift":"down"}"#,
+            changed(&["Data!A2:A11 to Data!A3:A12"]),
+            "=A5",
+            "1 _ 2 3 4 5",
+        ),
+        (
+            r#"{"action":"deleteCells","target":"Data!A1:A2","shift":"up"}"#,
+            changed(&["Data!A3:A12 to Data!A1:A10"]),
+            "=A2",
+            "3 4 5",
+        ),
+        // The rows below come up only once each.
+        (
+            r#"{"action":"deleteCells","target":"Data!1:1,3:3"}"#,
+            changed(&["Data!A4:H12 to Data!A3:H11", "Data!A2:H12 to Data!A1:H11"]),
+            "",
+            "2 4 5",
+        ),
+        (
+            r#"{"action":"moveCells","source":"Data!A4:A5","startCell":"Data!A1"}"#,
+            changed(&["Data!A4:A5 to Data!A1:A2"]),
+            "=A1",
+            "4 5 3",
+        ),
+        (
+            r#"{"action":"moveCells","source":"Data!4:4","startCell":"Data!A2","destinationMode":"insert"}"#,
+            changed(&["Data!A2:H3 to Data!A3:H4", "Data!A4:H4 to Data!A2:H2"]),
+            "=A2",
+            "1 4 2 3 5",
+        ),
+        // Before row 6, so it ends in row 5.
+        (
+            r#"{"action":"moveCells","source":"Data!1:1","startCell":"Data!A6","destinationMode":"insert"}"#,
+            changed(&["Data!A1:H1 to Data!A5:H5", "Data!A2:H5 to Data!A1:H4"]),
+            "",
+            "2 3 4 5 1",
+        ),
+    ] {
+        let mut store = numbered();
+        let list = format!("[{edit}]");
+        assert_eq!(outcome(&check(&mut store, &list)), expected, "check {edit}");
+        assert_eq!(store.formula_source(0, 0, 7).unwrap(), "=A4", "{edit}");
+
+        let (result, made) = apply(&mut store, &list);
+        assert_eq!(outcome(&result), expected, "{edit}");
+        let rows = (0..12).map(|row| {
+            let cell = store.get_cell(0, row, 0);
+            if cell.kind() == KIND_EMPTY {
+                "_".to_owned()
+            } else {
+                cell.num().to_string()
+            }
+        });
+        let column = rows.collect::<Vec<_>>().join(" ");
+        assert_eq!(
+            column.trim_end_matches([' ', '_']),
+            in_first_column,
+            "{edit}"
+        );
+        if !formula.is_empty() {
+            assert_eq!(store.formula_source(0, 0, 7).unwrap(), formula, "{edit}");
+        }
+
+        store.make_undo(&made.unwrap().changes.undo).unwrap();
+        assert_eq!(store.formula_source(0, 0, 7).unwrap(), "=A4", "undo {edit}");
+        assert_eq!(store.get_cell(0, 4, 0).num().to_bits(), 5.0f64.to_bits());
+    }
+}
+
+#[test]
+fn rows_are_sorted_with_all_their_cells_and_hidden_rows_stay() {
+    let sort = |target: &str, more: &str| {
+        let key = r#"{"column":"A","by":{"value":{"isCaseSensitive":false}},"isDescending":true}"#;
+        format!(r#"[{{"action":"sortRows","target":"{target}","keys":[{key}]{more}}}]"#)
+    };
+    // B holds the number of A, so it shows whether a row stays whole.
+    let two_columns = || {
+        let mut store = numbered();
+        store.begin_mutation();
+        for (row, number) in (0..5).zip([1.0, 2.0, 3.0, 4.0, 5.0]) {
+            store.set_number(0, row, 1, number, 0);
+        }
+        store.commit_sources();
+        store
+    };
+    let rows = |store: &CellStore| {
+        let cells = (0..5).map(|row| {
+            let [first, second] = [0, 1].map(|column| store.get_cell(0, row, column).num());
+            assert_eq!(first.to_bits(), second.to_bits(), "row {row} is whole");
+            first.to_string()
+        });
+        cells.collect::<Vec<_>>().join(" ")
+    };
+
+    for (edit, hidden, expected) in [
+        // Blank rows go last in both directions.
+        (sort("Data!A:B", ""), None, "5 4 3 2 1"),
+        (
+            sort("Data!A1:B5", r#","hasHeaderRow":true"#),
+            None,
+            "1 5 4 3 2",
+        ),
+        (sort("Data!A1:B5", ""), Some(1), "5 2 4 3 1"),
+    ] {
+        let mut store = two_columns();
+        if let Some(row) = hidden {
+            assert!(store.set_row_visibility(0, &[row, row], None));
+        }
+
+        assert_eq!(check(&mut store, &edit).status, EditStatus::Changed);
+        assert_eq!(rows(&store), "1 2 3 4 5", "check {edit}");
+        let (result, made) = apply(&mut store, &edit);
+        assert_eq!(codes(&result), [], "{edit}");
+        assert_eq!(rows(&store), expected, "{edit}, {hidden:?} hidden");
+
+        store.make_undo(&made.unwrap().changes.undo).unwrap();
+        assert_eq!(rows(&store), "1 2 3 4 5", "undo {edit}");
+    }
+
+    let mut with_spill = two_columns();
+    with_spill.set_formula(0, 0, 3, "=SEQUENCE(3)", 0);
+    let refused = [(ProblemCode::SplitsSpill, "Data!D1:D3".to_owned())];
+    let over_all = sort("Data!A1:D5", "");
+    assert_eq!(codes(&apply(&mut with_spill, &over_all).0), refused);
+
+    let mut grouped = two_columns();
+    let rows_2_and_3 = r#"[{"firstIndex":1,"lastIndex":2,"settings":{"groupDepth":1}}]"#;
+    let open_group = SettingsChange::Rows(from_json(rows_2_and_3).unwrap());
+    let of_sheet = DocumentChanges {
+        settings: vec![(SheetId::new("s1").unwrap(), open_group)],
+        ..DocumentChanges::default()
+    };
+    grouped
+        .make_confirmed(&[Change::Document(of_sheet)])
+        .unwrap();
+    apply(&mut grouped, &sort("Data!A1:B5", ""));
+    assert_eq!(rows(&grouped), "5 2 3 4 1");
+
+    let mut merged = two_columns();
+    let merges = [
+        ("merge", r#"{"id":"m1","area":"C1:C2"}"#),
+        ("merge", r#"{"id":"m2","area":"C3:C4"}"#),
+    ];
+    put(&mut merged, &merges);
+    let (records, whole) = (sort("Data!A1:C4", ""), sort("Data!A1:C5", ""));
+    assert_eq!(apply(&mut merged, &records).0.status, EditStatus::Changed);
+    assert_eq!(rows(&merged), "3 4 1 2 5");
+    let refused = [(ProblemCode::SplitsMerge, "Data!A1:C5".to_owned())];
+    assert_eq!(codes(&apply(&mut merged, &whole).0), refused);
+}
+
+#[test]
+fn moves_that_cannot_be_made_say_why_and_change_nothing() {
+    for (edit, code) in [
+        (
+            r#"{"action":"insertCells","target":"Data!B2"}"#,
+            ProblemCode::InvalidEdit,
+        ),
+        (
+            r#"{"action":"insertCells","target":"Data!3:3","shift":"right"}"#,
+            ProblemCode::InvalidEdit,
+        ),
+        // The note in H12 would leave the sheet.
+        (
+            r#"{"action":"insertCells","target":"Data!H3","shift":"down"}"#,
+            ProblemCode::OutsideSheet,
+        ),
+        (
+            r#"{"action":"insertCells","target":"Data!C5","shift":"right"}"#,
+            ProblemCode::SplitsMerge,
+        ),
+        (
+            r#"{"action":"deleteCells","target":"Data!2:3,3:4"}"#,
+            ProblemCode::InvalidEdit,
+        ),
+        (
+            r#"{"action":"moveCells","source":"Data!A1:A3","startCell":"Data!A11"}"#,
+            ProblemCode::OutsideSheet,
+        ),
+        (
+            r#"{"action":"moveCells","source":"Data!A1:A3","startCell":"Data!A9:A11"}"#,
+            ProblemCode::InvalidEdit,
+        ),
+        (
+            r#"{"action":"moveCells","source":"Data!A1:A3","startCell":"Data!A9","destinationMode":"insert"}"#,
+            ProblemCode::InvalidEdit,
+        ),
+        (
+            r#"{"action":"moveCells","source":"Data!C5:D5","startCell":"Data!A9"}"#,
+            ProblemCode::SplitsMerge,
+        ),
+    ] {
+        let mut store = numbered();
+        put(
+            &mut store,
+            &[
+                ("note", r#"{"id":"n1","cell":"H12","text":"last"}"#),
+                ("merge", r#"{"id":"m1","area":"D5:D6"}"#),
+            ],
+        );
+        let before = whole_store(&store);
+
+        let list = format!("[{edit}]");
+        let refused = (EditStatus::Refused, Some(code), Vec::new());
+        assert_eq!(outcome(&check(&mut store, &list)), refused, "check {edit}");
+        assert_eq!(outcome(&apply(&mut store, &list).0), refused, "{edit}");
+        assert_eq!(whole_store(&store), before, "{edit}");
+    }
+}

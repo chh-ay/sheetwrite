@@ -12,6 +12,8 @@ use crate::ids::{ObjectId, SheetId};
 use crate::protected_range::ProtectedRange;
 use crate::sheet_area::SheetArea;
 use crate::sheet_protection::SheetProtection;
+use crate::sort_keys::SortKeys;
+use crate::sorted_rows::RowOrder;
 use crate::style::Style;
 use crate::style_runs::StyleRuns;
 use crate::validation_rule::ValidationRule;
@@ -188,6 +190,12 @@ pub trait EditedWorkbook: ProtectedWorkbook {
         is_clear: bool,
     ) -> Option<CalculatedCells>;
 
+    /// What each pivot table of the sheet fills.
+    fn pivots(&self, sheet_id: &SheetId) -> Vec<Area>;
+
+    /// The areas of more than one cell that one formula fills, if they meet the cells.
+    fn spills(&self, cells: &SheetArea) -> Vec<Area>;
+
     /// The first cells of the area that aren't loaded from the data source.
     fn cells_not_loaded(&self, area: &SheetArea) -> Option<Area>;
 
@@ -197,6 +205,14 @@ pub trait EditedWorkbook: ProtectedWorkbook {
 
     /// As [`Self::holds`], for blank cells.
     fn is_blank(&self, area: &SheetArea) -> bool;
+
+    /// As [`Self::is_blank`], and without a note, a link or a merge that has all its
+    /// cells there.
+    fn has_nothing(&self, area: &SheetArea) -> bool;
+
+    /// The rows in the order of the keys, without a header. `None` when merged cells don't
+    /// allow it, or where nobody can sort.
+    fn sorted_rows(&self, rows: &SheetArea, keys: &SortKeys) -> Option<RowOrder>;
 
     /// What the text makes in the cells, which depends on the number format that each
     /// shows. `None` where nobody can type.

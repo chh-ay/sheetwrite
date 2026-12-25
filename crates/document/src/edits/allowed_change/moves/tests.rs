@@ -353,7 +353,6 @@ fn a_protected_sheet_allows_only_what_it_says_and_keeps_its_locked_cells() {
     assert_eq!(messages(&cut(&model, "B2:B2", "C4")), [""; 0]);
     assert_eq!(cut(&model, "B2:B2", "C6").len(), 1);
 
-    // Assumed from inserting and deleting; Excel's answer isn't recorded yet.
     let drag = Shift::Lines(LineShift::Move(LineMove::new(rows(2, 1), 4).unwrap()));
     assert_eq!(
         messages(&shift(&model, drag)),
@@ -362,7 +361,7 @@ fn a_protected_sheet_allows_only_what_it_says_and_keeps_its_locked_cells() {
 }
 
 #[test]
-fn only_whole_lines_move_through_a_pivot() {
+fn a_pivot_moves_or_goes_as_a_whole() {
     let model = Model {
         pivot: Some(area((2, 2), (4, 3))),
         ..Model::default()
@@ -374,8 +373,22 @@ fn only_whole_lines_move_through_a_pivot() {
     assert_eq!(messages(&delete(&model, "C1")), output);
     assert_eq!(messages(&delete(&model, "A1")), [""; 0]);
     assert_eq!(messages(&sort_down(&model, "A1:F8")), output);
-    let row = Lines::new(Axis::Row, 3, 1).unwrap();
-    for lines in [LineShift::Insert(row), LineShift::Remove(row)] {
-        assert_eq!(messages(&shift(&model, Shift::Lines(lines))), [""; 0]);
+    // Rows 3 to 5, and as Excel answers.
+    let rows = |first: u32, count| Lines::new(Axis::Row, first - 1, count).unwrap();
+    let drag = |first, to: u32| LineShift::Move(LineMove::new(rows(first, 1), to - 1).unwrap());
+    for (lines, is_made) in [
+        (LineShift::Insert(rows(3, 1)), true),
+        (LineShift::Insert(rows(4, 1)), false),
+        (LineShift::Insert(rows(6, 1)), true),
+        (LineShift::Remove(rows(3, 1)), false),
+        (LineShift::Remove(rows(5, 2)), false),
+        (LineShift::Remove(rows(2, 5)), true),
+        (LineShift::Remove(rows(1, 2)), true),
+        (drag(7, 3), true),
+        (drag(7, 4), false),
+        (drag(4, 1), false),
+    ] {
+        let problems = shift(&model, Shift::Lines(lines));
+        assert_eq!(problems.is_empty(), is_made, "{lines:?}: {problems:?}");
     }
 }

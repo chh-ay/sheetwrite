@@ -25,6 +25,8 @@ use crate::protected_range::ProtectedRange;
 use crate::record::from_json;
 use crate::sheet_area::SheetArea;
 use crate::sheet_protection::SheetProtection;
+use crate::sort_keys::SortKeys;
+use crate::sorted_rows::RowOrder;
 use crate::style::Style;
 use crate::style_runs::StyleRuns;
 use crate::validation_rule::ValidationRule;
@@ -514,6 +516,17 @@ impl EditedWorkbook for Model {
         (!has_formula(&spill)).then_some(CalculatedCells::Spill { area: spill })
     }
 
+    fn spills(&self, cells: &SheetArea) -> Vec<Area> {
+        let is_here = cells.sheet_id.as_str() == "s1";
+        let met = |own: &Area| is_here && own.intersects(cells.area);
+        self.spill.filter(met).into_iter().collect()
+    }
+
+    fn pivots(&self, sheet_id: &SheetId) -> Vec<Area> {
+        let is_here = sheet_id.as_str() == "s1";
+        self.pivot.filter(|_| is_here).into_iter().collect()
+    }
+
     fn cells_not_loaded(&self, area: &SheetArea) -> Option<Area> {
         let mut unknown = self.not_loaded.iter();
         unknown
@@ -553,6 +566,14 @@ impl EditedWorkbook for Model {
     fn is_blank(&self, area: &SheetArea) -> bool {
         let mut held = self.cells.keys().chain(&self.not_loaded);
         !held.any(|place| is_in(area, place))
+    }
+
+    fn has_nothing(&self, area: &SheetArea) -> bool {
+        self.is_blank(area)
+    }
+
+    fn sorted_rows(&self, _rows: &SheetArea, _keys: &SortKeys) -> Option<RowOrder> {
+        None
     }
 
     /// `=@` stands for a formula with references: it says how far it moved.
@@ -678,6 +699,14 @@ impl EditedWorkbook for ModelInSteps<'_> {
         self.model.fixed_cells(sheet_id, areas, is_clear)
     }
 
+    fn spills(&self, cells: &SheetArea) -> Vec<Area> {
+        self.model.spills(cells)
+    }
+
+    fn pivots(&self, sheet_id: &SheetId) -> Vec<Area> {
+        self.model.pivots(sheet_id)
+    }
+
     fn cells_not_loaded(&self, area: &SheetArea) -> Option<Area> {
         self.model.cells_not_loaded(area)
     }
@@ -696,6 +725,14 @@ impl EditedWorkbook for ModelInSteps<'_> {
 
     fn is_blank(&self, area: &SheetArea) -> bool {
         self.model.is_blank(area)
+    }
+
+    fn has_nothing(&self, area: &SheetArea) -> bool {
+        self.model.has_nothing(area)
+    }
+
+    fn sorted_rows(&self, rows: &SheetArea, keys: &SortKeys) -> Option<RowOrder> {
+        self.model.sorted_rows(rows, keys)
     }
 
     fn formula_at<'t>(

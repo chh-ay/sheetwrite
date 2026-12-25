@@ -1,3 +1,5 @@
+mod moves;
+
 use std::borrow::Cow;
 use std::num::NonZeroU32;
 
@@ -12,8 +14,10 @@ use crate::edits::allowed_change::{
 };
 use crate::edits::apply::{EditOptions, OnRefusedCell};
 use crate::edits::cell_input::{CellInput, CellInputs};
-use crate::edits::edit::{ClearedPart, Edit, EditAction};
+use crate::edits::edit::{ClearedPart, ClearedParts, Edit, EditAction};
+use crate::edits::plan::moves::LinesEdit;
 use crate::edits::problems::{fixed_problem, no_room_problem};
+use crate::edits::result::NewPlace;
 use crate::edits::target::{cells_of, sheet_of, Refusal, Target};
 use crate::edits::validation::{failing_cells, ActiveRule, NewContent};
 use crate::edits::value_problems::value_problems;
@@ -37,6 +41,9 @@ pub(super) struct PlannedList {
     /// Those that the workbook hasn't made yet.
     pub(super) changes: Vec<AllowedChange>,
     pub(super) written_cells: Vec<A1Reference>,
+    pub(super) moved_cells: Vec<NewPlace>,
+    /// Also when no cell moved: rows can go from the end of a sheet.
+    has_moves: bool,
     pub(super) problems: Vec<Problem>,
     pub(super) is_refused: bool,
     edit_index: u32,
@@ -48,6 +55,10 @@ impl PlannedList {
     /// The changes so far, to make them before the next edit is planned.
     pub(super) fn take_changes(&mut self) -> Vec<AllowedChange> {
         std::mem::take(&mut self.changes)
+    }
+
+    pub(super) const fn has_changes(&self) -> bool {
+        !self.is_refused && (self.has_moves || !self.written_cells.is_empty())
     }
 
     /// For the whole list, whatever its other edits are.
@@ -103,20 +114,44 @@ impl Planner<'_> {
                 self.report_unchanged(&target, is_all_there);
                 Ok(())
             }
-            Edit::ClearCells { target, parts } => {
-                let clears = |part| parts.as_ref().is_some_and(|all| all.has(part));
-                let mut is_all_there = true;
-                if clears(ClearedPart::Styles) {
-                    is_all_there &= self.add_style(&target, None)?;
-                }
-                if parts.is_none() || clears(ClearedPart::Content) {
-                    is_all_there &= self.add_clear(&target)?;
-                }
-                self.report_unchanged(&target, is_all_there);
-                Ok(())
+            Edit::ClearCells { target, parts } => self.clear_parts(&target, parts.as_ref()),
+
+            Edit::InsertCells { target, shift } => {
+                self.insert_or_delete(&target, LinesEdit::insert(shift))
             }
+            Edit::DeleteCells { target, shift } => {
+                self.insert_or_delete(&target, LinesEdit::delete(shift))
+            }
+            Edit::MoveCells {
+                source,
+                start_cell,
+                destination_mode,
+            } => self.move_cells(&source, &start_cell, destination_mode),
+            Edit::SortRows {
+                target,
+                keys,
+                has_header_row,
+            } => self.sort_rows(&target, &keys, has_header_row == Some(true)),
             Edit::NotSupported(action) => Err(not_possible(action)),
         }
+    }
+
+    fn clear_parts(
+        &mut self,
+        address: &A1Reference,
+        parts: Option<&ClearedParts>,
+    ) -> Result<(), Refusal> {
+        let clears = |part| parts.is_some_and(|all| all.has(part));
+        let mut is_all_there = true;
+        if clears(ClearedPart::Styles) {
+            is_all_there &= self.add_style(address, None)?;
+        }
+        if parts.is_none() || clears(ClearedPart::Content) {
+            is_all_there &= self.add_clear(address)?;
+        }
+
+        self.report_unchanged(address, is_all_there);
+        Ok(())
     }
 
     fn add_write(&mut self, address: &A1Reference, values: CellInputs) -> Result<(), Refusal> {
@@ -304,7 +339,8 @@ impl Planner<'_> {
     fn restyle(&mut self, target: &Target<'_>, change: Option<&Style>) -> Result<bool, Refusal> {
         self.check_size(target)?;
         let given = &self.options.permissions;
-        let (pieces, problems) = RestylableCells::ask(target, self.workbook, given);
+        let is_clear = change.is_none();
+        let (pieces, problems) = RestylableCells::ask(target, self.workbook, given, is_clear);
         self.refuse(problems);
         let mut is_all_there =
             matches!(pieces.as_slice(), [whole] if whole.cells().area == target.area);
