@@ -211,11 +211,9 @@ impl Operand {
 }
 
 impl CellStore {
-    /// One operand. A range and an operator are read here and not through the
-    /// array dispatch, which has nothing to choose for them.
     #[expect(
         clippy::wildcard_enum_match_arm,
-        reason = "every other node goes through the array dispatch"
+        reason = "the array dispatch has something to choose only for every other node"
     )]
     pub(super) fn operator_operand(
         &self,
@@ -362,9 +360,8 @@ impl CellStore {
     }
 }
 
-/// Whether `ast` calculates with nothing but cells and constants. Such operands
-/// hold no more than their sheets do, so nobody needs to know the size of the
-/// result before they are read.
+/// Whether the operands hold no more than their sheets do, so that the size of
+/// the result needs no check before they are read.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "every other node can give an array of any size"

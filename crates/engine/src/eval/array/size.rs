@@ -139,21 +139,12 @@ impl CellStore {
         Ok(())
     }
 
-    pub(in crate::eval) fn operator_bound(
-        &self,
-        left: &Ast,
-        right: &Ast,
-        sheet: SheetHandle,
-    ) -> SizeBound {
+    fn operator_bound(&self, left: &Ast, right: &Ast, sheet: SheetHandle) -> SizeBound {
         self.argument_bound(left, sheet)
             .covering(self.argument_bound(right, sheet))
     }
 
-    pub(in crate::eval) fn chain_bound(
-        &self,
-        chain: &OperatorChain,
-        sheet: SheetHandle,
-    ) -> SizeBound {
+    fn chain_bound(&self, chain: &OperatorChain, sheet: SheetHandle) -> SizeBound {
         chain.operands().fold(SizeBound::CELL, |covered, operand| {
             covered.covering(self.argument_bound(operand, sheet))
         })

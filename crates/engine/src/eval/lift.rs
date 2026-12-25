@@ -231,61 +231,47 @@ pub(super) fn literal(value: &Value) -> Ast {
     }
 }
 
-/// The arguments of the call for one element: each lifted argument's `value_of`
-/// that element as a literal, every other argument as written. Outside a
-/// smaller lifted argument the call gets `#N/A`, as the operators give, and
-/// handles it as it handles any error: GETPIVOTDATA's `"Product",{"A","B","A"}`
-/// beside two regions is `#REF!` in the third element (verified in Excel
-/// 16.0.20625).
-#[inline(never)]
-fn element_args(
-    arguments: &[Ast],
-    operands: &[Option<Operand>],
-    value_of: &dyn Fn(usize) -> Value,
-) -> Box<[Ast]> {
-    let mut lifted_count = 0;
+/// The arguments of the call for one element. [`set_lifted_args`] fills in those
+/// that differ from element to element.
+fn element_args(arguments: &[Ast], operands: &[Option<Operand>]) -> Box<[Ast]> {
     arguments
         .iter()
         .zip(operands)
-        .map(|(argument, operand)| {
-            if operand.is_none() {
-                return argument.clone();
-            }
-
-            let value = value_of(lifted_count);
-            lifted_count += 1;
-            literal(&value)
+        .map(|(argument, operand)| match operand {
+            Some(_) => Ast::Missing,
+            None => argument.clone(),
         })
         .collect()
 }
 
-fn arguments_of(call: Ast) -> Option<Box<[Ast]>> {
-    let Ast::Func(_, arguments, _) = call else {
-        return None;
-    };
-    Some(arguments)
-}
-
-/// Puts the values of another element into the arguments that [`element_args`]
-/// made, so that a call needs no new list for each element.
-fn set_element_args(
+/// Outside a smaller lifted argument the call gets `#N/A`, as the operators
+/// give, and handles it as it handles any error: GETPIVOTDATA's
+/// `"Product",{"A","B","A"}` beside two regions is `#REF!` in the third element
+/// (verified in Excel 16.0.20625).
+fn set_lifted_args(
     element: &mut [Ast],
     operands: &[Option<Operand>],
-    value_of: &dyn Fn(usize) -> Value,
+    values: impl Iterator<Item = Value>,
 ) {
-    let lifted = element
-        .iter_mut()
-        .zip(operands)
-        .filter(|(_, operand)| operand.is_some());
-    for (index, (argument, _)) in lifted.enumerate() {
-        *argument = literal(&value_of(index));
+    let lifted = element.iter_mut().zip(operands);
+    let places = lifted.filter_map(|(argument, operand)| operand.is_some().then_some(argument));
+    for (argument, value) in places.zip(values) {
+        *argument = literal(&value);
     }
 }
 
-/// [`element_args`] for the first element.
 fn first_element_args(arguments: &[Ast], operands: &[Option<Operand>]) -> Box<[Ast]> {
-    let firsts: Vec<Value> = operands.iter().flatten().map(Operand::first).collect();
-    element_args(arguments, operands, &|index| firsts[index].clone())
+    let mut element = element_args(arguments, operands);
+    let firsts = operands.iter().flatten().map(Operand::first);
+    set_lifted_args(&mut element, operands, firsts);
+    element
+}
+
+fn arguments_of(call: Ast) -> Box<[Ast]> {
+    let Ast::Func(_, arguments, _) = call else {
+        return Box::default();
+    };
+    arguments
 }
 
 /// The argument of `VLOOKUP` and `HLOOKUP` that numbers the columns or rows
@@ -576,16 +562,10 @@ impl CellStore {
             Repeats::Once
         };
         let size = Extent { rows, columns };
-        let mut last_element: Option<Box<[Ast]>> = None;
+        let mut element = element_args(&shared.arguments, &operands);
         let result = calculate_elements(&sources, size, repeats, &mut |elements| {
-            let value_of = |index: usize| elements.value(index);
-            let element = match last_element.take() {
-                Some(mut reused) => {
-                    set_element_args(&mut reused, &operands, &value_of);
-                    reused
-                }
-                None => element_args(&shared.arguments, &operands, &value_of),
-            };
+            let values = (0..sources.len()).map(|index| elements.value(index));
+            set_lifted_args(&mut element, &operands, values);
             let value = match &source {
                 Some(listed) => listed
                     .as_ref()
@@ -597,9 +577,9 @@ impl CellStore {
                     Value::Error,
                 ),
                 None => {
-                    let element_call = Ast::call(func, element);
+                    let element_call = Ast::call(func, std::mem::take(&mut element));
                     let value = self.charged_element(&element_call, at, &mut steps, pass)?;
-                    last_element = arguments_of(element_call);
+                    element = arguments_of(element_call);
                     value
                 }
             };
