@@ -44,7 +44,11 @@ const stacks = (middle: string) => `SUM(${nested("VSTACK(", middle)})`;
 
 it.each([
   ["a LAMBDA with a deeply nested body", `=LAMBDA(x,${nested("IF(x>9,1,1+", "x")})(1)`, "61"],
-  ["a LAMBDA with a deeply nested argument", `=LAMBDA(x,x)(${nested("ABS(1+2*", "1")})`, String(2 ** 61)],
+  [
+    "a LAMBDA with a deeply nested argument",
+    `=LAMBDA(x,x)(${nested("ABS(1+2*", "1")})`,
+    String(2 ** 61),
+  ],
   ["deeply nested arrays", `=${stacks("{1,2}")}`, "3"],
   ["a LAMBDA with deeply nested arrays", `=LAMBDA(x,${stacks("x+{1,2}")})(1)`, "5"],
 ])("calculates %s", (_, formula, expected) => {
