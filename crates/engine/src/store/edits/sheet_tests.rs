@@ -194,8 +194,10 @@ fn a_refused_list_leaves_everything_as_it_was() {
 fn excels_rules_and_the_locks_decide_about_sheets() {
     let mut store = two_sheets();
     let refused = |store: &mut CellStore, edit: &str| {
+        let before = whole_store(store);
         let (result, made) = apply(store, &format!("[{edit}]"));
         assert!(made.is_none(), "{edit}");
+        assert_eq!(whole_store(store), before, "{edit}");
         codes(&result).remove(0).0
     };
 
@@ -218,6 +220,10 @@ fn excels_rules_and_the_locks_decide_about_sheets() {
         ),
         (
             r#"{"action":"addSheet","sheetName":"X","kind":"dashboard","settings":{"frozenRowCount":1}}"#,
+            ProblemCode::SheetWithoutCells,
+        ),
+        (
+            r#"{"action":"addSheet","sheetName":"X","kind":"dashboard"},{"action":"writeCells","target":"X!A1","values":1}"#,
             ProblemCode::SheetWithoutCells,
         ),
         (

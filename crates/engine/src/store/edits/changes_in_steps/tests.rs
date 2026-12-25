@@ -1,4 +1,4 @@
-use sheetwrite_document::Change;
+use sheetwrite_document::{from_json, Change, DocumentChanges, SheetArea, SheetId, TabChange};
 
 use crate::store::edits::changes_in_steps::WholeEdit;
 use crate::store::edits::made_changes::tests::{
@@ -54,6 +54,29 @@ fn a_refused_step_leaves_the_ones_before_it() {
     assert!(steps.make_confirmed(&[outside]).is_err());
     steps.finish().unwrap();
     assert_eq!(seen(&store), seen(&alone));
+}
+
+/// Such an edit can come from somebody else, and no plan has checked it.
+#[test]
+fn a_dashboard_with_a_cell_is_refused_as_a_whole() {
+    let mut store = store(None);
+    let before = whole_store(&store);
+    let tab = r#"{"sheetId":"board","name":"Board","visibility":"visible","kind":"dashboard"}"#;
+    let dashboard = DocumentChanges {
+        tabs: vec![TabChange::Add {
+            place: 1,
+            tab: from_json(tab).unwrap(),
+        }],
+        ..DocumentChanges::default()
+    };
+    let cell = Change::ClearCells(SheetArea {
+        sheet_id: SheetId::new("board").unwrap(),
+        ..area((0, 0), (0, 0))
+    });
+
+    let refused = store.make_confirmed(&[Change::Document(dashboard), cell]);
+    assert!(refused.is_err());
+    assert_eq!(whole_store(&store), before);
 }
 
 #[test]
