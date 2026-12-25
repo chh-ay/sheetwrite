@@ -34,7 +34,14 @@ impl SheetNameKey {
 #[must_use]
 pub fn name_key(name: &str) -> NameKey {
     let mut key = Vec::with_capacity(name.len() + 1);
-    push_text_key(name, &mut key);
+    if name.contains(['ﬅ', 'ǆ', 'ǅ', 'Ǆ']) {
+        // Excel sorts them as `st` and `dz`. In names they are what they are written with, as
+        // recorded: the long s is no `s`, and the accent counts.
+        let written_out = name.replace('ﬅ', "ſt").replace(['ǆ', 'ǅ', 'Ǆ'], "dž");
+        push_text_key(&written_out, &mut key);
+    } else {
+        push_text_key(name, &mut key);
+    }
     NameKey(key.into_boxed_slice())
 }
 

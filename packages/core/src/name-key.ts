@@ -9,17 +9,30 @@ export function sheetNameKey(name: string): string {
   return name.toLowerCase().replaceAll("ς", "σ").replaceAll("ϵ", "ε");
 }
 
+const LETTERS_OF: Readonly<Record<string, string>> = {
+  ß: "ss",
+  æ: "ae",
+  œ: "oe",
+  ĳ: "ij",
+  þ: "th",
+  ǆ: "dž",
+  ǉ: "lj",
+  ǌ: "nj",
+  ǳ: "dz",
+};
+
 /**
  * The same for all spellings that Excel takes for one table, column or defined name. Letters
- * written in two ways are one here, such as `ß` and `ss`.
+ * written in two ways are one here, such as `ß` and `ss`. The parts of a Hangul syllable are not
+ * the syllable, and `ﬅ` is not `st`.
  *
  * @param name - A table, column or defined name.
  */
 export function formulaNameKey(name: string): string {
   return sheetNameKey(name)
-    .normalize("NFC")
-    .replaceAll("ß", "ss")
-    .replace(/[ﬀ-ﬆ]/g, (ligature) => ligature.normalize("NFKC"));
+    .replace(/[^\u1100-\u11ff]+/g, (letters) => letters.normalize("NFC"))
+    .replace(/[ßæœĳþǆǉǌǳ]/g, (letter) => LETTERS_OF[letter] ?? letter)
+    .replace(/[ﬀ-ﬄﬆ]/g, (ligature) => ligature.normalize("NFKC"));
 }
 
 /**

@@ -1,5 +1,5 @@
 first	second	tables, columns and defined names	sheets
-Maße	Masse	same	not recorded
+Maße	Masse	same	apart
 Größe	GRÖSSE	same	not recorded
 Sales	SALES	same	same
 µm	μm	apart	apart
@@ -27,3 +27,20 @@ Café	Café	same	apart
 ⅰx	Ⅰx	same	same
 oﬀ	off	same	apart
 naïve	naïve	same	apart
+æx	aex	same	apart
+Æx	æx	same	same
+œx	oex	same	apart
+ĳx	ijx	same	apart
+þx	thx	same	apart
+ﬆx	stx	same	apart
+ﬅx	stx	apart	apart
+ﬃx	ffix	same	apart
+ǆx	džx	same	apart
+ϰx	κx	apart	apart
+ϱx	ρx	apart	apart
+ϖx	πx	apart	apart
+ắx	ắx	same	apart
+ậx	ậx	same	apart
+가x	가x	apart	apart
+éx	éx	same	apart
+Äx	Äx	same	apart

@@ -23,7 +23,7 @@ fn recorded_pairs_are_the_same_name_where_excel_says_so() {
         }
     }
 
-    assert_eq!(count, 28);
+    assert_eq!(count, 45);
 }
 
 #[test]
