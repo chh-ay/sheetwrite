@@ -13,6 +13,7 @@ use super::{range_view, EvalPass};
 
 use super::preview_limits;
 use std::cell::Cell;
+use std::rc::Rc;
 
 thread_local! {
     /// `[current matrix bytes, peak matrix bytes, matrix allocations]`.
@@ -44,7 +45,7 @@ pub(super) const SPILL_MAX_CELLS: usize = SPILL_MAX_ROWS;
 pub(super) const SPILL_MAX_BYTES: usize = 64 * 1024 * 1024;
 pub(super) const SPILL_MAX_RECOMPUTE_CELLS: usize = 2_000_000;
 
-pub(super) struct EvalMatrix {
+pub(crate) struct EvalMatrix {
     pub(super) rows: usize,
     pub(super) columns: usize,
     cells: Cells<'static>,
@@ -97,6 +98,11 @@ impl EvalMatrix {
 
     pub(super) fn try_each(&self, each: &mut EachValue<'_>) -> FormulaResult<()> {
         self.cells.try_each(each)
+    }
+
+    /// Copies the array only while others still share it.
+    pub(super) fn unshared(shared: Rc<Self>) -> Self {
+        Rc::try_unwrap(shared).unwrap_or_else(|array| array.cells.clone().into())
     }
 }
 

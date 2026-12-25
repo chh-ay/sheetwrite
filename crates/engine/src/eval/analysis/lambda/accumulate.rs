@@ -63,7 +63,7 @@ pub(super) fn reduce(
         let result = if is_array {
             context
                 .body_matrix(body)
-                .map(|matrix| Slot::array(&matrix, None))
+                .map(|matrix| Slot::array(matrix, None))
         } else {
             Ok(Slot::element(context.body_scalar(body), None))
         };
@@ -71,12 +71,7 @@ pub(super) fn reduce(
         accumulator = result?;
     }
     match accumulator {
-        Slot::Array {
-            rows,
-            columns,
-            values,
-            ..
-        } => Ok(EvalMatrix::new(rows, columns, values.to_vec())),
+        Slot::Array { matrix, .. } => Ok(EvalMatrix::unshared(matrix)),
         Slot::Value(value, _) | Slot::OneCell(value, _) => Ok(EvalMatrix::new(1, 1, vec![value])),
         Slot::Missing => Ok(EvalMatrix::new(1, 1, vec![Value::Blank])),
         Slot::Closure { .. } => Err(CalcReason::Lambda.error()),
