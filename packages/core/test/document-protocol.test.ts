@@ -544,7 +544,7 @@ describe("workbook document protocol", () => {
         name: "Sales",
         range: { sheet: sheet!.id, start: { row: 0, col: 0 }, end: { row: 3, col: 0 } },
         columns: [{ id: "c", name: "Amount" }],
-        headerRow: true,
+        headerRow: false,
         totalsRow: false,
       },
     ];

@@ -136,10 +136,9 @@ pub(super) fn table_ref_from_xlsx(
     tables: &FormulaTables<'_>,
 ) -> Option<Respelled> {
     let reference = table_ref_at(tokens, index, TableSpelling::File)?;
-    let in_holder = reference
-        .table
-        .zip(tables.holder)
-        .is_some_and(|(table, own)| same_name(table, own));
+    // Excel always names the table in a file. Sheetwrite 0.8.1 wrote `[@Amount]` as typed.
+    let named = reference.table?;
+    let in_holder = tables.holder.is_some_and(|own| same_name(named, own));
     let table = match (reference.brackets.rows, &reference.brackets.columns) {
         (TableRows::Unwritten, TableColumns::Whole) => return None,
         (TableRows::Unwritten | TableRows::ThisRow, TableColumns::One(_)) if in_holder => None,

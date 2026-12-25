@@ -442,6 +442,41 @@ describe("pinned external XLSX behavioral vectors", () => {
     SheetwriteStore.fromSnapshot(read).dispose();
   });
 
+  it("opens a file of 0.8.1 whose headers were typed over, and names the columns by their cells", async () => {
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const file = await fixture("sheetwrite-0.8.1-table-headers.xlsx");
+    await initSheetwrite();
+
+    const read = await backend.fromXlsxWorkbook(file, { onWarning: on_warning });
+    const check = await backend.readCheckedFile(new Blob([new Uint8Array(file)]), {
+      onWarning: on_warning,
+    });
+
+    const { snapshot: opened } = check();
+    expect(opened.sheets).toEqual(read.sheets);
+    const store = SheetwriteStore.fromSnapshot(opened);
+    const headers = opened.sheets.map(({ id, tables }) => {
+      const [header, sum, doubled] = [
+        { row: 0, col: 1 },
+        { row: 0, col: 4 },
+        { row: 3, col: 2 },
+      ].map((at) => store.getCell({ sheet: id, ...at }).resolved);
+      expect([sum, doubled]).toEqual([10, 10]);
+      expect(header).toBe(tables![0]!.columns[1]!.name);
+      return header;
+    });
+    store.dispose();
+
+    expect(headers).toEqual(["Pieces", "Units", "2024", "Item2"]);
+    const messages = [
+      "Column Units of table RenamedSales is called Pieces now, as its header cell says",
+      "The header of column Units in table EmptiedSales held no text and shows its name now",
+      "Column Units of table NumberSales is called 2024 now, as its header cell says",
+      "Column Units of table TakenSales is called Item2 now, as its header cell says",
+    ];
+    expect(warnings.map(({ message }) => message)).toEqual([...messages, ...messages]);
+  });
+
   // Excel's Name Manager keeps constants and formulas as names, not only cell ranges.
   // https://support.microsoft.com/en-us/office/define-and-use-names-in-formulas-4d0f13ac-53b7-422e-afd2-abd7ff379c64
   it("ports cases 30-31: imports scoped ranges, constant, dynamic and union names, and print areas and titles", async () => {

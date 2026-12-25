@@ -176,9 +176,9 @@ describe("native XLSX workbook tables", () => {
     const moved = sheetAt(imported);
     const table = moved.tables?.[0];
     if (!table) throw new Error("fixture table was not imported");
-    // A store row insert above the table moves only `range`, like rebaseSheetRows.
     moved.rowCount = Math.max(moved.rowCount, 7);
     table.range = range(table.range.sheet, 2, 0, 6, 0);
+    moved.cells[0]!.startRow += 2;
     const { warnings, onWarning: on_warning } = collectWarnings();
     const saved = partText(
       await backend.toXlsxWorkbook(imported, { onWarning: on_warning }),
@@ -431,7 +431,7 @@ describe("native XLSX workbook tables", () => {
   it("reads back a totals-row text longer than a name may be", async () => {
     const text = "n".repeat(300);
     const { table, warnings } = await reimported(rule_table("", "", ` totalsRowLabel="${text}"`), {
-      rows: `<row r="4"><c r="A4" t="inlineStr"><is><t>${text}</t></is></c></row>`,
+      rows: `<row r="1"><c r="A1" t="inlineStr"><is><t>Amount</t></is></c></row><row r="4"><c r="A4" t="inlineStr"><is><t>${text}</t></is></c></row>`,
     });
     expect(table?.columns[0]?.totalsRowLabel).toBe(text);
     expect(warnings).toEqual([]);

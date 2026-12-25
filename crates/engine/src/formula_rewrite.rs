@@ -212,6 +212,55 @@ fn follow_shift(node: &mut Ast, shift: Shift) -> bool {
 
 #[must_use]
 pub fn rename_structured_reference(source: &str, table: &str, column: &str, to: &str) -> String {
+    if !column.is_empty() {
+        return rename_columns(source, &|owner, name| {
+            (same_name(owner, table) && same_name(name, column)).then_some(to)
+        });
+    }
+
+    replace_lexemes(source, &|lexemes, index| {
+        names_table(lexemes, index, table).then(|| to.to_owned())
+    })
+}
+
+/// Each column of `before` gets the name at the same place in `after`. A formula in the
+/// table can also name its columns without the table.
+#[must_use]
+pub fn rename_table_columns(
+    source: &str,
+    table: &str,
+    before: &[String],
+    after: &[String],
+    is_in_table: bool,
+) -> String {
+    rename_columns(source, &|owner, name| {
+        let is_own = if owner.is_empty() {
+            is_in_table
+        } else {
+            same_name(owner, table)
+        };
+        let mut columns = before.iter().zip(after).filter(|_| is_own);
+        let (_, now) = columns.find(|(old, _)| same_name(old, name))?;
+
+        Some(now.as_str())
+    })
+}
+
+/// The new name of a column, asked with the name of its table, which is empty for
+/// brackets without one. `None` when it stays.
+type NewName<'f, 'n> = dyn Fn(&str, &str) -> Option<&'n str> + 'f;
+
+/// What to write in place of a lexeme, by its index. `None` when it stays.
+type Replacement<'f> = dyn Fn(&[Lexeme<'_>], usize) -> Option<String> + 'f;
+
+/// All are replaced at once, so two columns can trade their names.
+pub(crate) fn rename_columns(source: &str, new_name: &NewName<'_, '_>) -> String {
+    replace_lexemes(source, &|lexemes, index| {
+        renamed_columns(lexemes, index, new_name)
+    })
+}
+
+fn replace_lexemes(source: &str, replacement: &Replacement<'_>) -> String {
     let Some(lexemes) = lex(source) else {
         return source.to_owned();
     };
@@ -219,12 +268,7 @@ pub fn rename_structured_reference(source: &str, table: &str, column: &str, to: 
     let mut out = String::with_capacity(source.len());
     let mut copied = 0;
     for (index, lexeme) in lexemes.iter().enumerate() {
-        let renamed = if column.is_empty() {
-            names_table(&lexemes, index, table).then(|| to.to_owned())
-        } else {
-            renamed_column(&lexemes, index, table, (column, to))
-        };
-        if let Some(text) = renamed {
+        if let Some(text) = replacement(&lexemes, index) {
             out.push_str(&source[copied..lexeme.start]);
             out.push_str(&text);
             copied = lexeme.end;
@@ -251,14 +295,11 @@ fn names_table(lexemes: &[Lexeme<'_>], index: usize, table: &str) -> bool {
         && matches!(&lexemes[index].tok, Tok::Ident(name, false) if same_name(name, table))
 }
 
-/// The brackets at lexeme `index` with the column `from` written as `to`,
-/// when they belong to `table` (empty for brackets without a table name) and
-/// name that column.
-fn renamed_column(
+/// The brackets at lexeme `index` when one of their columns has a new name.
+fn renamed_columns(
     lexemes: &[Lexeme<'_>],
     index: usize,
-    table: &str,
-    (from, to): (&str, &str),
+    new_name: &NewName<'_, '_>,
 ) -> Option<String> {
     let Tok::Structured(text) = &lexemes[index].tok else {
         return None;
@@ -267,21 +308,16 @@ fn renamed_column(
         Some(Tok::Ident(name, _)) => name.as_ref(),
         _ => "",
     };
-    if !same_name(owner, table) {
-        return None;
-    }
 
     let brackets = read_brackets(text, TableSpelling::Typed).ok()?;
     let mut is_renamed = false;
     let columns = brackets.columns.as_ref().try_map(|name| {
-        if same_name(name, from) {
-            is_renamed = true;
-            return Some(to);
-        }
-        Some(name.as_ref())
+        let after = new_name(owner, name);
+        is_renamed |= after.is_some();
+        Some(after.unwrap_or(name))
     })?;
     is_renamed.then(|| {
-        let mut renamed = String::with_capacity(text.len() + to.len());
+        let mut renamed = String::with_capacity(text.len());
         write_table_ref(
             None,
             brackets.rows,
