@@ -507,6 +507,35 @@ fn statistics_functions() {
             ("=STDEVPA(B1:B10)", "26.05456±5E-6"),
             ("=VARA(B1:B10)", "754.26667±5E-6"),
             ("=VARPA(B1:B10)", "678.84±5E-3"),
+            // An array counts no logical value, and only AVERAGEA counts its
+            // text. An empty cell's value isn't counted in it, except by
+            // COUNTA, but is 0 where IF picks it for an array.
+            ("=AVERAGEA(3,4,4,5,{\"2\",TRUE,3})", "~3.166666666667"),
+            ("=MINA(3,4,4,5,{\"2\",TRUE,3})", "3"),
+            ("=MINA(5,+E5:E6)", "5"),
+            ("=COUNTA(+E5:E6)", "2"),
+            ("=MIN(5,IF({TRUE},E5))", "0"),
+            ("=MINA(5,7,IF({TRUE},G1))", "5"),
+            // A returned reference is read as its cells, and so is a range of
+            // one cell.
+            ("=MINA(5,7,IF(TRUE,G1:G2))", "0"),
+            ("=MINA(5,7,IF(D1:D1=FALSE,G1))", "0"),
+            ("=MINA(5,7,CHOOSE(2,A1,E5:E6))", "5"),
+            ("=LAMBDA(a,AVERAGEA(5,a))(E5)", "5"),
+            ("=COUNT(E1:E1=5)", "1"),
+            // A value is read as typed, also where a range could be returned.
+            ("=SUM(5,IF(1,\"2\",A1:A3))", "7"),
+            ("=MEDIAN(5,IF(1,\"2\",A1:A3))", "3.5"),
+            ("=PRODUCT(5,IF(1,+E5))", "0"),
+            ("=MAXA(2,\"\")", "#VALUE!"),
+            ("=MAXA(IFERROR(TRUE,E5:E6))", "1"),
+            ("=MAXA(+SWITCH(1,1,TRUE,E5:E6))", "1"),
+            ("=LAMBDA(a,MAXA(a))(IFERROR(TRUE,E5:E6))", "1"),
+            ("=MIN(5,IFERROR(CHOOSE(3,E5:E6,1),+E5:E6))", "5"),
+            // One value has one row, but an empty value has none.
+            ("=ROWS(5)", "1"),
+            ("=ROWS(+E5)", "#VALUE!"),
+            ("=ROWS(IF(TRUE,E5))", "1"),
             ("=MEDIAN({5,1,3,3})", "3"),
             ("=MODE.SNGL({5,1,3,3})", "3"),
             ("=LARGE({5,1,3,3},2)", "3"),

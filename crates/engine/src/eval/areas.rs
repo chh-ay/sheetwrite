@@ -218,7 +218,7 @@ impl CellStore {
         let cells = values.len() - start;
         if cells == 0 {
             // One blank keeps the argument, and the aggregates skip blank cells.
-            values.push_range(Value::Blank)?;
+            values.push_cell(Value::Blank)?;
             return Ok(Extent::CELL);
         }
         Ok(Extent {
