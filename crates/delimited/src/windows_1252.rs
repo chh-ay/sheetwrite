@@ -1,7 +1,6 @@
 //! Windows-1252 as <https://encoding.spec.whatwg.org/#windows-1252> maps it:
 //! the five bytes Windows leaves undefined are control characters.
 
-/// 0x80 to 0x9F; every other byte is the character with its own number.
 const SPECIAL: [char; 32] = [
     '\u{20AC}', '\u{0081}', '\u{201A}', '\u{0192}', '\u{201E}', '\u{2026}', '\u{2020}', '\u{2021}',
     '\u{02C6}', '\u{2030}', '\u{0160}', '\u{2039}', '\u{0152}', '\u{008D}', '\u{017D}', '\u{008F}',

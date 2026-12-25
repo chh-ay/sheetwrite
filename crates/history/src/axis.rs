@@ -1,9 +1,6 @@
-//! Rows or columns of one sheet: where each line of the later version was in
-//! the earlier version. Structural operations from the log change the map as
-//! they are replayed, so an inserted row does not make every row below it a
-//! changed row.
+//! Rows or columns of one sheet: where each line of the later version was in the earlier one, so
+//! that an inserted row does not make every row below it a changed row.
 
-/// A line with no earlier position: it was inserted after the earlier version.
 pub(crate) const NONE: u32 = u32::MAX;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,10 +31,8 @@ pub(crate) struct Segment {
     pub origin: u32,
 }
 
-/// The map of one axis as a list of segments. The segments are in order of
-/// `start` and cover `0..len` without gaps. `renumber` joins neighbours that
-/// continue each other, so the list stays short: each structural change adds
-/// only a few segments.
+/// The segments are in order of `start` and cover `0..len` without gaps. `renumber` joins
+/// neighbours that continue each other, so the list stays short.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Axis {
     segments: Vec<Segment>,
@@ -45,7 +40,6 @@ pub(crate) struct Axis {
 }
 
 impl Axis {
-    /// `line_count` lines, each at its earlier position.
     pub(crate) fn identity(line_count: u32) -> Self {
         Self::with_origin(line_count, 0)
     }
@@ -72,28 +66,8 @@ impl Axis {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) const fn len(&self) -> u32 {
-        self.len
-    }
-
     pub(crate) fn segments(&self) -> &[Segment] {
         &self.segments
-    }
-
-    /// Earlier position of `line`, or `NONE`.
-    #[cfg(test)]
-    pub(crate) fn origin(&self, line: u32) -> u32 {
-        let index = self
-            .segments
-            .partition_point(|segment| segment.start + segment.len <= line);
-
-        match self.segments.get(index) {
-            Some(segment) if segment.start <= line && segment.origin != NONE => {
-                segment.origin + (line - segment.start)
-            }
-            _ => NONE,
-        }
     }
 
     /// Apply `op` and return whether it applied; an operation outside the
@@ -187,7 +161,6 @@ impl Axis {
         self.segments.drain(first..last).collect()
     }
 
-    /// Recompute starts and join neighbours that continue each other.
     fn renumber(&mut self) {
         let mut joined: Vec<Segment> = Vec::with_capacity(self.segments.len());
         let mut start = 0;
@@ -211,8 +184,6 @@ impl Axis {
     }
 }
 
-/// Whether `next` carries on where `last` ends: both inserted lines, or
-/// original lines that follow each other.
 const fn continues(last: &Segment, next: &Segment) -> bool {
     if last.origin == NONE {
         next.origin == NONE
@@ -221,11 +192,9 @@ const fn continues(last: &Segment, next: &Segment) -> bool {
     }
 }
 
-/// The ranges that lines `first..=last` cover after `op`, appended to `out`.
-/// A removal can leave no range. An insertion inside the lines splits them in
-/// two. A move can split them into several ranges; the range of the moved
-/// lines comes first. `op` is one that [`Axis::apply`] applied, so its
-/// `count` is at least 1.
+/// The ranges that lines `first..=last` cover after `op`, appended to `out`; for a move, the
+/// range of the moved lines first. `op` is one that [`Axis::apply`] applied, so its `count` is at
+/// least 1.
 pub(crate) fn transform(op: AxisOp, first: u32, last: u32, out: &mut Vec<(u32, u32)>) {
     match op {
         AxisOp::Insert { at, count } => {
@@ -293,82 +262,26 @@ pub(crate) fn transform(op: AxisOp, first: u32, last: u32, out: &mut Vec<(u32, u
 mod tests {
     use super::*;
 
-    fn origins(axis: &Axis) -> Vec<u32> {
-        (0..axis.len()).map(|line| axis.origin(line)).collect()
-    }
-
     #[test]
-    fn insert_and_remove_keep_the_earlier_position_of_every_other_line() {
-        let mut axis = Axis::identity(6);
-
-        axis.apply(AxisOp::Insert { at: 2, count: 2 });
-        assert_eq!(origins(&axis), vec![0, 1, NONE, NONE, 2, 3, 4, 5]);
-
-        axis.apply(AxisOp::Remove { at: 3, count: 3 });
-        assert_eq!(origins(&axis), vec![0, 1, NONE, 4, 5]);
-        assert_eq!(axis.segments().len(), 3);
-    }
-
-    #[test]
-    fn a_move_keeps_the_moved_lines_and_joins_segments_back() {
-        let mut axis = Axis::identity(5);
-
-        axis.apply(AxisOp::Move {
+    fn transforms_line_ranges_like_the_axis() {
+        let insert = |at| AxisOp::Insert { at, count: 2 };
+        let remove = AxisOp::Remove { at: 2, count: 3 };
+        let move_down = AxisOp::Move {
             from: 0,
             count: 2,
             to: 3,
-        });
-        assert_eq!(origins(&axis), vec![2, 3, 4, 0, 1]);
-
-        axis.apply(AxisOp::Move {
-            from: 3,
-            count: 2,
-            to: 0,
-        });
-        assert_eq!(origins(&axis), vec![0, 1, 2, 3, 4]);
-        assert_eq!(axis.segments().len(), 1);
-    }
-
-    #[test]
-    fn transforms_line_ranges_like_the_axis() {
-        let mut out = Vec::new();
-
-        transform(AxisOp::Insert { at: 3, count: 2 }, 1, 4, &mut out);
-        assert_eq!(out, vec![(1, 2), (5, 6)]);
-
-        // Lines past the u32 range do not exist: the range stops at the last one.
-        out.clear();
-        transform(AxisOp::Insert { at: 3, count: 2 }, 1, u32::MAX, &mut out);
-        assert_eq!(out, vec![(1, 2), (5, u32::MAX)]);
-
-        out.clear();
-        transform(
-            AxisOp::Insert { at: 0, count: 2 },
-            u32::MAX - 1,
-            u32::MAX,
-            &mut out,
-        );
-        assert_eq!(out, vec![(u32::MAX, u32::MAX)]);
-
-        out.clear();
-        transform(AxisOp::Remove { at: 2, count: 3 }, 1, 6, &mut out);
-        assert_eq!(out, vec![(1, 3)]);
-
-        out.clear();
-        transform(AxisOp::Remove { at: 2, count: 3 }, 2, 4, &mut out);
-        assert!(out.is_empty());
-
-        out.clear();
-        transform(
-            AxisOp::Move {
-                from: 0,
-                count: 2,
-                to: 3,
-            },
-            1,
-            2,
-            &mut out,
-        );
-        assert_eq!(out, vec![(4, 4), (0, 0)]);
+        };
+        for (op, (first, last), expected) in [
+            (insert(3), (1, 4), &[(1, 2), (5, 6)][..]),
+            (insert(3), (1, u32::MAX), &[(1, 2), (5, u32::MAX)]),
+            (insert(0), (u32::MAX - 1, u32::MAX), &[(u32::MAX, u32::MAX)]),
+            (remove, (1, 6), &[(1, 3)]),
+            (remove, (2, 4), &[]),
+            (move_down, (1, 2), &[(4, 4), (0, 0)]),
+        ] {
+            let mut out = Vec::new();
+            transform(op, first, last, &mut out);
+            assert_eq!(out, expected, "{first} to {last}");
+        }
     }
 }

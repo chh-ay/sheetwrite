@@ -1,16 +1,16 @@
 //! The plan of edits on a real store.
 
-use sheetwrite_base::{Area, CellPos, Col, Row};
+use sheetwrite_base::{Area, Axis, CellPos, Col, LineShift, Lines, Row, Shift};
 use sheetwrite_document::{
-    check_edits, edits_from_json, from_json, CellInput, Document, DocumentChanges, DocumentObject,
-    EditOptions, EditResult, EditStatus, EditedWorkbook, Formula, ObjectChange, ObjectChanges,
-    ObjectScope, OnDemandObject, Permissions, ProblemCode, RuleAnswer, RuleValue, SheetArea,
-    SheetId, SheetName, SheetVisibility, Tab, TabChange, TriedCell,
+    apply_edits, check_edits, edits_from_json, CellInput, Change, EditOptions, EditResult,
+    EditStatus, EditableWorkbook, EditedWorkbook, Formula, Permissions, ProblemCode, RuleAnswer,
+    RuleValue, SheetArea, SheetId, TriedCell, UndoList,
 };
 
-use super::workbook_view::WorkbookView;
+use super::open_workbook::{MadeEdit, OpenWorkbook};
 use crate::store::pivot_tests::{fixture, PivotPayload, SUM};
 use crate::store::CellStore;
+use crate::types::KIND_EMPTY;
 use crate::{translate_formula, KIND_BOOL, KIND_FORMULA};
 
 const ROW_COUNT: u32 = 12;
@@ -50,47 +50,41 @@ fn paged_store(unsaved_max: usize, fill: impl Fn(&mut CellStore)) -> CellStore {
     store
 }
 
-fn document(objects: &[DocumentObject]) -> Document {
-    let sheet_id = SheetId::new("s1").unwrap();
-    let mut document = Document::default();
-    let tab = Tab {
-        sheet_id: sheet_id.clone(),
-        name: SheetName::new("Data").unwrap(),
-        visibility: SheetVisibility::Visible,
-    };
-    document
-        .change(DocumentChanges {
-            tabs: vec![TabChange::Add { place: 0, tab }],
-            ..DocumentChanges::default()
-        })
-        .unwrap();
-
-    let added = objects.iter().map(|object| ObjectChange::Put {
-        scope: ObjectScope::Sheet(sheet_id.clone()),
-        object: object.clone(),
-    });
-    document
-        .change(ObjectChanges::new(added.collect()).unwrap().into())
-        .unwrap();
-    document
+/// Puts objects on the first sheet, each as its type and its JSON.
+fn put(store: &mut CellStore, objects: &[(&str, &str)]) {
+    let changes: Vec<_> = objects
+        .iter()
+        .map(|(kind, json)| format!(r#"{{"type":"{kind}","sheetId":"s1","put":{json}}}"#))
+        .collect();
+    let answer = store.change_objects(&format!("[{}]", changes.join(",")));
+    assert!(!answer.contains("\"code\""), "{answer}");
 }
 
-fn locked(json: &str) -> DocumentObject {
-    DocumentObject::ProtectedRange(from_json(json).unwrap())
-}
-
-fn rule(json: &str) -> DocumentObject {
-    OnDemandObject::ValidationRule(Box::new(from_json(json).unwrap())).into()
-}
-
-fn check(store: &mut CellStore, document: &Document, edits: &str) -> EditResult {
+/// Opens the store without permissions at revision 3.
+fn open<T>(
+    store: &mut CellStore,
+    then: impl FnOnce(OpenWorkbook<'_>) -> T,
+) -> (T, Option<MadeEdit>) {
     let permissions = Permissions::new(Vec::new()).unwrap();
-    let view = WorkbookView::new(store, document, &permissions, 3);
-    check_edits(
-        edits_from_json(edits).unwrap(),
-        &view,
-        &EditOptions::default(),
-    )
+    let mut made = None;
+    let answer = then(OpenWorkbook::new(store, &permissions, 3, &mut made));
+    (answer, made)
+}
+
+fn check(store: &mut CellStore, edits: &str) -> EditResult {
+    let list = edits_from_json(edits).unwrap();
+    let (result, made) = open(store, |workbook| {
+        check_edits(list, workbook, &EditOptions::default())
+    });
+    assert!(made.is_none());
+    result
+}
+
+fn apply(store: &mut CellStore, edits: &str) -> (EditResult, Option<MadeEdit>) {
+    let list = edits_from_json(edits).unwrap();
+    open(store, |workbook| {
+        apply_edits(list, workbook, &EditOptions::default())
+    })
 }
 
 fn write(target: &str, values: &str) -> String {
@@ -113,16 +107,24 @@ fn codes(result: &EditResult) -> Vec<(ProblemCode, String)> {
 
 #[test]
 fn a_lock_and_a_rule_decide_with_the_cells_of_the_store() {
-    let document = document(&[
-        locked(r#"{"id":"r1","areas":["A1:B6"],"label":"Orders","lockedWhen":"=$H1=\"Done\""}"#),
-        rule(
-            r#"{"id":"v1","areas":["C1:C6"],"alert":{"style":"stop"},"condition":{"decimal":{"compare":{"less":"=$G1"}}}}"#,
-        ),
-        rule(
-            r#"{"id":"v2","areas":["D1:D6"],"alert":{"style":"stop"},"condition":{"list":{"items":{"source":"=$F$1:$F$3"}}}}"#,
-        ),
-    ]);
     let mut store = store();
+    put(
+        &mut store,
+        &[
+            (
+                "protectedRange",
+                r#"{"id":"r1","areas":["A1:B6"],"label":"Orders","lockedWhen":"=$H1=\"Done\""}"#,
+            ),
+            (
+                "validationRule",
+                r#"{"id":"v1","areas":["C1:C6"],"alert":{"style":"stop"},"condition":{"decimal":{"compare":{"less":"=$G1"}}}}"#,
+            ),
+            (
+                "validationRule",
+                r#"{"id":"v2","areas":["D1:D6"],"alert":{"style":"stop"},"condition":{"list":{"items":{"source":"=$F$1:$F$3"}}}}"#,
+            ),
+        ],
+    );
     // Calculated, and nobody has asked for the result yet.
     store.set_formula(0, 1, 7, "=\"Do\"&\"ne\"", 0);
     store.set_number(0, 0, 6, 10.0, 0);
@@ -131,13 +133,13 @@ fn a_lock_and_a_rule_decide_with_the_cells_of_the_store() {
     for (edit, expected) in [
         (
             write("Data!A1:B3", "1"),
-            vec![(ProblemCode::Protected, "Data!A2:B2")],
+            vec![(ProblemCode::Locked, "Data!A2:B2")],
         ),
         (
             clear("Data!A:B"),
             vec![
                 (ProblemCode::NoChange, "Data!A:B"),
-                (ProblemCode::Protected, "Data!A2:B2"),
+                (ProblemCode::Locked, "Data!A2:B2"),
             ],
         ),
         (write("Data!C1", "9"), vec![]),
@@ -146,11 +148,14 @@ fn a_lock_and_a_rule_decide_with_the_cells_of_the_store() {
             vec![(ProblemCode::Validation, "Data!C1")],
         ),
         (
-            write("Data!D1:D3", "[[\"north\"],[\"South\"],[\"=A1\"]]"),
+            write(
+                "Data!D1:D3",
+                "[[\"north\"],[\"South\"],[{\"formula\":\"=A1\"}]]",
+            ),
             vec![(ProblemCode::Validation, "Data!D2")],
         ),
         (
-            write("Data!E1", "\"=SUM(\""),
+            write("Data!E1", r#"{"formula":"=SUM("}"#),
             vec![(ProblemCode::FormulaSyntax, "Data!E1")],
         ),
         (
@@ -162,7 +167,7 @@ fn a_lock_and_a_rule_decide_with_the_cells_of_the_store() {
             vec![(ProblemCode::SheetNotFound, "Gone!A1")],
         ),
     ] {
-        let result = check(&mut store, &document, &edit);
+        let result = check(&mut store, &edit);
         let mut found = codes(&result);
         found.retain(|(code, _)| *code != ProblemCode::NoChange);
         let mut wanted: Vec<_> = expected
@@ -176,9 +181,125 @@ fn a_lock_and_a_rule_decide_with_the_cells_of_the_store() {
     }
 }
 
+/// The status in H1 is calculated from G1, so the second edit is right only with a
+/// result from between the two.
+#[test]
+fn an_edit_is_judged_after_the_ones_before_it() {
+    let mut store = store();
+    let lock = r#"{"id":"r1","areas":["A1:B6"],"lockedWhen":"=$H1=\"Done\""}"#;
+    put(&mut store, &[("protectedRange", lock)]);
+    store.set_formula(0, 0, 7, "=G1&\"\"", 0);
+    store.commit_sources();
+
+    let status = write("Data!G1", "\"Done\"");
+    let row = write("Data!A1:A2", "7");
+    let list = |first: &str, second: &str| {
+        let inner = [first, second].map(|one| one.trim_matches(['[', ']']));
+        format!("[{}]", inner.join(","))
+    };
+    let is_untouched = |store: &CellStore| {
+        let cells = [(0, 0), (1, 0), (0, 6)];
+        cells
+            .iter()
+            .all(|&(row, column)| store.get_cell(0, row, column).kind() == KIND_EMPTY)
+    };
+
+    let locks_first = list(&status, &row);
+    assert_eq!(check(&mut store, &locks_first).status, EditStatus::Refused);
+    let (refused, nothing_made) = apply(&mut store, &locks_first);
+    assert_eq!(
+        codes(&refused),
+        [(ProblemCode::Locked, "Data!A1".to_owned())]
+    );
+    assert_eq!(
+        (refused.was_applied, refused.local_revision),
+        (Some(false), 3)
+    );
+    assert!(nothing_made.is_none() && is_untouched(&store));
+
+    let (applied, finished) = apply(&mut store, &list(&row, &status));
+    assert_eq!(
+        (applied.was_applied, applied.local_revision),
+        (Some(true), 4)
+    );
+    assert_eq!(store.get_cell(0, 0, 0).num(), 7.0);
+    let made = finished.unwrap();
+    assert_eq!(made.undo_list, UndoList::Added);
+
+    // One undo takes back both edits.
+    store.make_changes(made.changes.undo.changes()).unwrap();
+    assert!(is_untouched(&store));
+    assert_eq!(apply(&mut store, &row).0.status, EditStatus::Changed);
+}
+
+/// Row 3 is locked and becomes row 4.
+#[test]
+fn a_lock_goes_with_its_row_when_a_row_is_inserted_above() {
+    let mut store = store();
+    let lock = r#"{"id":"r1","areas":["A1:B6"],"lockedWhen":"=$H1=\"Done\""}"#;
+    put(&mut store, &[("protectedRange", lock)]);
+    store.set_string(0, 2, 7, "Done", 0);
+
+    let mut write_after_insert = |cell: &str| {
+        let list = edits_from_json(&write(cell, "7")).unwrap();
+        let first_row = Lines::new(Axis::Row, 0, 1).unwrap();
+        let insert = Change::Shift {
+            sheet: SheetId::new("s1").unwrap(),
+            shift: Shift::Lines(LineShift::Insert(first_row)),
+        };
+
+        let (result, _) = open(&mut store, |mut workbook| {
+            workbook.make(vec![insert]).unwrap();
+            check_edits(list, workbook, &EditOptions::default())
+        });
+        (result.status, codes(&result))
+    };
+
+    assert_eq!(
+        write_after_insert("Data!A3"),
+        (EditStatus::Changed, Vec::new()),
+        "locked before the insert"
+    );
+    assert_eq!(
+        write_after_insert("Data!A4"),
+        (
+            EditStatus::Refused,
+            vec![(ProblemCode::Locked, "Data!A4".to_owned())]
+        ),
+        "open before the insert"
+    );
+}
+
+/// Row 1 is locked and row 2 isn't, as long as the other sheet is there.
+#[test]
+fn a_lock_follows_the_sheet_that_it_reads() {
+    let mut store = store();
+    let status = store.add_sheet(1, 2);
+    store.set_sheet_name(status, "s2", "Status");
+    store.set_string(status, 0, 0, "Done", 0);
+    let lock =
+        r#"{"id":"r1","areas":["A1:B2"],"lockedWhen":"=Status!$A1=\"Done\"","permission":"p"}"#;
+    put(&mut store, &[("protectedRange", lock)]);
+
+    let locked_rows = |store: &mut CellStore| {
+        ["Data!A1", "Data!A2"].map(|cell| !codes(&check(store, &write(cell, "7"))).is_empty())
+    };
+    let ranges = |store: &CellStore| store.sheet_objects(0, "protectedRange").unwrap();
+    assert_eq!(locked_rows(&mut store), [true, false]);
+
+    assert!(store.rename_sheet(status, "s2", "New status"));
+    assert!(ranges(&store).contains("='New status'!$A1="));
+    assert_eq!(locked_rows(&mut store), [true, false], "renamed");
+
+    assert!(store.remove_sheet(status));
+    assert!(ranges(&store).contains("=#REF!"), "{}", ranges(&store));
+    assert_eq!(locked_rows(&mut store), [true, true], "removed");
+    let undo = store.take_moved_objects().unwrap();
+    assert!(undo.contains("'New status'!$A1="), "{undo}");
+}
+
 #[test]
 fn a_write_of_what_the_cells_hold_changes_nothing() {
-    let document = document(&[]);
     let mut store = store();
     store.set_number(0, 0, 0, 2.0, 0);
     store.set_string(0, 0, 1, "a", 0);
@@ -186,7 +307,7 @@ fn a_write_of_what_the_cells_hold_changes_nothing() {
     store.set_formula(0, 0, 3, "=A1*2", 0);
     store.set_formula(0, 4, 0, "=SEQUENCE(3)", 0);
 
-    let same = r#"[[2,"a",true,"=A1*2",null]]"#;
+    let same = r#"[[2,"a",true,{"formula":"=A1*2"},null]]"#;
     for (edit, status) in [
         (write("Data!A1", same), EditStatus::Unchanged),
         (write("Data!A1", "[[2,\"A\"]]"), EditStatus::Changed),
@@ -196,17 +317,16 @@ fn a_write_of_what_the_cells_hold_changes_nothing() {
         (clear("Data!E:H"), EditStatus::Unchanged),
         (clear("Data!A1:H1"), EditStatus::Changed),
     ] {
-        assert_eq!(check(&mut store, &document, &edit).status, status, "{edit}");
+        assert_eq!(check(&mut store, &edit).status, status, "{edit}");
     }
 }
 
 #[test]
 fn a_part_of_a_spill_cannot_be_cleared() {
-    let document = document(&[]);
     let mut store = store();
     store.set_formula(0, 4, 0, "=SEQUENCE(3)", 0);
 
-    let part = check(&mut store, &document, &clear("Data!A6"));
+    let part = check(&mut store, &clear("Data!A6"));
     assert_eq!(
         codes(&part),
         [(ProblemCode::SplitsSpill, "Data!A5:A7".to_owned())]
@@ -216,21 +336,20 @@ fn a_part_of_a_spill_cannot_be_cleared() {
         clear("Data!A1:A5,A7"),
         write("Data!A6", "1"),
     ] {
-        let result = check(&mut store, &document, &edit);
+        let result = check(&mut store, &edit);
         assert_eq!(result.status, EditStatus::Changed, "{edit}");
     }
 }
 
 #[test]
 fn a_sheet_with_a_data_source_says_what_is_missing_and_what_fits() {
-    let document = document(&[]);
     let (columns, rows) = size();
     let mut unloaded = CellStore::new();
     let sheet = unloaded
         .new_paged_sheet(columns, rows, 0, 1 << 20, 0)
         .unwrap();
     unloaded.set_sheet_name(sheet, "s1", "Data");
-    let result = check(&mut unloaded, &document, &clear("Data!B2:C3"));
+    let result = check(&mut unloaded, &clear("Data!B2:C3"));
     assert_eq!(
         codes(&result),
         [(ProblemCode::NotLoaded, "Data!B2".to_owned())]
@@ -253,7 +372,7 @@ fn a_sheet_with_a_data_source_says_what_is_missing_and_what_fits() {
             EditStatus::Changed,
         ),
     ] {
-        let result = check(&mut small, &document, &edits);
+        let result = check(&mut small, &edits);
         assert_eq!(result.status, status, "{edits}: {:?}", codes(&result));
     }
 }
@@ -372,15 +491,14 @@ fn a_rule_sees_the_new_value_as_if_it_were_written() {
 /// For a rule that is written for B2. Nothing of the tried value may stay behind.
 fn value_in_view(mut store: CellStore, rule: &Formula, tried: &[TriedCell<'_>]) -> RuleValue {
     let sheet_id = SheetId::new("s1").unwrap();
-    let permissions = Permissions::new(Vec::new()).unwrap();
-    let document = document(&[]);
     let first_cell = CellPos {
         row: Row::new(1).unwrap(),
         col: Col::new(1).unwrap(),
     };
 
-    let found = WorkbookView::new(&mut store, &document, &permissions, 0)
-        .rule_values(&sheet_id, rule, first_cell, tried);
+    let (found, _) = open(&mut store, |workbook| {
+        workbook.rule_values(&sheet_id, rule, first_cell, tried)
+    });
     let held = store.get_cell(0, 3, 1);
     assert_eq!((held.num().to_bits(), held.string()), (0, None));
     found[0]
@@ -395,10 +513,7 @@ fn a_list_follows_the_cell_and_compares_texts() {
     assert!(store.set_named_range("Choices", -1, 0, 0, 5, 2, 5));
     store.set_string(0, 0, 6, "Choices", 0);
 
-    let document = document(&[]);
-    let permissions = Permissions::new(Vec::new()).unwrap();
-    let view = WorkbookView::new(&mut store, &document, &permissions, 0);
-    let answers = |source: &str, values: &[CellInput<'static>]| {
+    let mut answers = |source: &str, values: &[CellInput<'static>]| {
         let tried: Vec<_> = (0..)
             .zip(values)
             .map(|(row, value)| TriedCell {
@@ -410,12 +525,11 @@ fn a_list_follows_the_cell_and_compares_texts() {
             })
             .collect();
         let sheet_id = SheetId::new("s1").unwrap();
-        view.list_answers(
-            &sheet_id,
-            &Formula::new(source).unwrap(),
-            CellPos::A1,
-            &tried,
-        )
+        let list = Formula::new(source).unwrap();
+        let (found, _) = open(&mut store, |workbook| {
+            workbook.list_answers(&sheet_id, &list, CellPos::A1, &tried)
+        });
+        found
     };
 
     use RuleAnswer::{Fails, Passes};
@@ -463,12 +577,9 @@ fn a_list_with_a_relative_column_differs_by_column() {
     let mut store = store();
     store.set_string(0, 1, 5, "Yes", 0);
     store.set_string(0, 0, 6, "Choices", 0);
-    let document = document(&[]);
-    let permissions = Permissions::new(Vec::new()).unwrap();
-    let view = WorkbookView::new(&mut store, &document, &permissions, 0);
-
     let sheet_id = SheetId::new("s1").unwrap();
     let source = Formula::new("=F$1:F$3").unwrap();
+
     let tried = [
         (0, 0, "yes"),
         (1, 0, "choices"),
@@ -482,8 +593,12 @@ fn a_list_with_a_relative_column_differs_by_column() {
         },
         value: CellInput::Text(text.into()),
     });
+    let (found, _) = open(&mut store, |workbook| {
+        workbook.list_answers(&sheet_id, &source, CellPos::A1, &tried)
+    });
+
     assert_eq!(
-        view.list_answers(&sheet_id, &source, CellPos::A1, &tried),
+        found,
         [
             RuleAnswer::Passes,
             RuleAnswer::Fails,
@@ -515,7 +630,6 @@ fn nothing_is_written_into_a_pivot() {
     let [row, column, rows, columns] = [status[1], status[2], status[3], status[4]];
     assert!(rows > 2 && columns > 2);
 
-    let document = document(&[]);
     let cell = |row_index: u32, column_index: u32| {
         let letter = char::from(b'A' + u8::try_from(column_index).unwrap());
         format!("Report!{letter}{}", row_index + 1)
@@ -526,16 +640,13 @@ fn nothing_is_written_into_a_pivot() {
         write(&last, "1"),
         clear(&last),
     ] {
-        let result = check(&mut store, &document, &edit);
+        let result = check(&mut store, &edit);
         assert_eq!(result.status, EditStatus::Refused, "{edit}");
         assert_eq!(codes(&result)[0].0, ProblemCode::PivotOutput, "{edit}");
     }
 
     let beside = write(&cell(row, column + columns), "1");
-    assert_eq!(
-        check(&mut store, &document, &beside).status,
-        EditStatus::Changed
-    );
+    assert_eq!(check(&mut store, &beside).status, EditStatus::Changed);
 }
 
 /// What isn't loaded and what is empty are two answers.
@@ -554,18 +665,16 @@ fn a_cell_that_is_not_loaded_holds_nothing_we_know() {
         area: Area::new(CellPos::A1, CellPos::A1),
     };
     for (mut store, is_known) in [(unloaded, false), (empty, true)] {
-        let document = document(&[]);
-        let permissions = Permissions::new(Vec::new()).unwrap();
-        let view = WorkbookView::new(&mut store, &document, &permissions, 0);
-        assert_eq!(view.is_blank(&cells), is_known);
-        assert_eq!(view.cells_not_loaded(&cells).is_none(), is_known);
+        open(&mut store, |workbook| {
+            assert_eq!(workbook.is_blank(&cells), is_known);
+            assert_eq!(workbook.cells_not_loaded(&cells).is_none(), is_known);
+        });
     }
 }
 
 /// It must not count the cells of all earlier edits again for each one.
 #[test]
 fn many_edits_need_room_together() {
-    let document = document(&[]);
     let mut store = paged_store(4, |_| ());
     let list = |edits: Vec<String>| {
         let inner: Vec<&str> = edits
@@ -580,15 +689,12 @@ fn many_edits_need_room_together() {
             .map(|row| write(&format!("Data!A{row}"), "1"))
             .collect(),
     );
-    assert_eq!(
-        check(&mut store, &document, &four).status,
-        EditStatus::Changed
-    );
+    assert_eq!(check(&mut store, &four).status, EditStatus::Changed);
     let five = list(
         (1..=5)
             .map(|row| write(&format!("Data!A{row}"), "1"))
             .collect(),
     );
-    let refused = check(&mut store, &document, &five);
+    let refused = check(&mut store, &five);
     assert_eq!(codes(&refused), [(ProblemCode::NoRoom, String::new())]);
 }

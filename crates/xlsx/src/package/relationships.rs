@@ -147,7 +147,6 @@ impl NewRelationships {
         Ok(())
     }
 
-    /// The parts that the package needs for them.
     pub(super) fn target_parts(&self) -> impl Iterator<Item = &str> {
         self.listed
             .iter()

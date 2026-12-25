@@ -193,6 +193,7 @@ import {
 import { planSheetCopy } from "./sheet-copy.js";
 import { validateSheetName } from "./sheet-name.js";
 import type { SheetTabs } from "./sheet-tabs.js";
+import { shownMerges } from "./shown-merges.js";
 import { mountSidePanel, PanelWidth } from "./side-panel.js";
 import { slicerSelectionOps, workbookSlicers } from "./slicers.js";
 import { currentRegion, looksLikeHeader } from "./sort-target.js";
@@ -750,6 +751,8 @@ export class GridImpl implements Grid {
   private readonly read_windows: ReadWindowController;
   private overscan: number;
   private displayed_hidden_rows: Set<number>;
+  /** The active sheet's merges in shown rows, made with the layout. */
+  private shown_merges: readonly SelRect[] = [];
   private displayed_has_view: boolean;
   private readonly transaction_resource_limits: Readonly<TransactionResourceLimits>;
   private read_only: boolean;
@@ -1723,6 +1726,7 @@ export class GridImpl implements Grid {
       searchActive: () => this.search_controller.active,
       searchVersion: () => this.search_controller.version,
       geometryVersion: () => this.read_windows.geometryVersion,
+      shownMerges: () => this.shown_merges,
       validationRuleAt: (row, col) => this.validation_rule_at(row, col),
       refusedEdit: () => this.refused_edit.message(),
       pivotButtons: () => this.pivot_field_buttons(),
@@ -2083,7 +2087,9 @@ export class GridImpl implements Grid {
     else if (effects & RESIZE_ROWS) this.resize_rows(event.transaction.patches);
     // More rows can widen the row numbers, so the columns have less room.
     if (effects & (REBUILD_COLUMNS | REBUILD_ROWS)) this.rebuild_column_index();
-    if (effects & (REBUILD_COLUMNS | APPLY_LAYOUT)) this.apply_layout();
+    // Rows that hide, show or move take the merged cells along.
+    if (effects & (REBUILD_COLUMNS | REBUILD_ROWS | RECONCILE_VIEW | APPLY_LAYOUT))
+      this.apply_layout();
     if (effects & GEOMETRY_CHANGED) this.read_windows.invalidateData();
     this.search_controller.refreshAfterChange(
       event.transaction.patches,
@@ -2881,13 +2887,22 @@ export class GridImpl implements Grid {
         dom_renderer_columns[col] = 1;
       }
     }
+    this.shown_merges = sheet.merges ?? [];
+    if (this.loadable?.hasView(this.active_sheet)) {
+      this.shown_merges = shownMerges(this.shown_merges, {
+        count: this.geometry.rowCount,
+        isSorted: (sheet.sortKeys?.length ?? 0) > 0,
+        toViewRow: (row) => this.to_view_row(row),
+        toDataRow: (row) => this.to_data_row(row),
+      });
+    }
     const layout = {
       columns,
       rowHeight: this.theme.rowHeight,
       headerHeight: this.theme.headerHeight,
       totalRows: this.geometry.rowCount,
       zoom: this.zoom,
-      merges: this.loadable?.hasView(this.active_sheet) ? [] : (sheet.merges ?? []),
+      merges: this.shown_merges,
 
       domRendererColumns: dom_renderer_columns,
       headerLooks: storeEngine(this.store)?.headerLooks(sheet.id),
@@ -3140,12 +3155,7 @@ export class GridImpl implements Grid {
   }
 
   private merge_anchor_at(row: number, col: number): SelRect | null {
-    if (this.loadable?.hasView(this.active_sheet)) return null;
-
-    const merges = this.sheet().merges;
-    if (!merges) return null;
-
-    return mergeAnchorAt(prepareMergeIndex(merges), row, col);
+    return mergeAnchorAt(prepareMergeIndex(this.shown_merges), row, col);
   }
 
   private anchor_cell(row: number, col: number): CellRef {
@@ -3377,14 +3387,11 @@ export class GridImpl implements Grid {
     const patches: DocumentOp[] = [];
     const rects: SelRect[] = [];
     this.selection.forEachRect((rect) => rects.push(rect));
-    const merges = sheet.merges;
-    const merge_index = merges ? prepareMergeIndex(merges) : null;
-    const intersects_merge =
-      merge_index !== null &&
-      rects.some(
-        (rect) =>
-          intersectingMerges(merge_index, rect.r0, rect.r1 + 1, [rect.c0, rect.c1]).length > 0,
-      );
+    const merge_index = prepareMergeIndex(this.shown_merges);
+    const intersects_merge = rects.some(
+      (rect) =>
+        intersectingMerges(merge_index, rect.r0, rect.r1 + 1, [rect.c0, rect.c1]).length > 0,
+    );
     if (!intersects_merge) {
       for (const rect of rects) {
         let run_start = this.to_data_row(rect.r0);

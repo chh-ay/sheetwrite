@@ -10,7 +10,6 @@ use crate::problem::Problems;
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 
-/// Reads the open `<font>` up to its end tag.
 pub(super) fn read_font(
     xml: &mut XmlReader<impl Input>,
     palette: &Palette,

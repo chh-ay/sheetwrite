@@ -46,7 +46,6 @@ const SPREADSHEET_TYPES: &str = "application/vnd.openxmlformats-officedocument.s
 
 const MACRO_WORKBOOK_TYPE: &str = "application/vnd.ms-excel.sheet.macroEnabled.main+xml";
 
-/// XML goes to the output once there is this much of it.
 const BUFFER_BYTES: usize = 64 * 1024;
 
 /// The formats that a cell's `style` chooses from. The first is for all cells that name none.
@@ -63,10 +62,8 @@ impl Default for CellFormats {
     }
 }
 
-/// A workbook to write, all of it but the cells.
 #[derive(Debug, Clone, Default)]
 pub struct NewWorkbook {
-    /// In the order of the tabs.
     pub sheets: Vec<NewSheet>,
     pub cell_formats: CellFormats,
     pub date_system: DateSystem,
@@ -77,12 +74,10 @@ pub struct NewWorkbook {
     /// Formulas refer to them by number: `[1]` is the first. A link to a running program, `None`,
     /// can't be written.
     pub linked_workbooks: Vec<Option<LinkedWorkbook>>,
-    /// Whether Excel calculates all formulas when it opens the file.
     pub recalculates_on_open: bool,
     /// Whether one of its parts has macros. Excel opens such a file only as what it is.
     pub has_macros: bool,
     pub pieces: WorkbookPieces,
-    /// How large the file may be once it is unpacked.
     pub limits: Limits,
 }
 
@@ -112,7 +107,6 @@ pub struct ExtraPart {
     pub kept_relationships: Vec<Relationship>,
 }
 
-/// A workbook between two sheets.
 pub struct WorkbookWriter<W> {
     package: PackageWriter<W>,
     workbook: NewWorkbook,
@@ -128,7 +122,6 @@ struct Contents {
     metadata: WrittenMetadata,
 }
 
-/// A part beside the sheets that the workbook refers to.
 struct SidePart {
     name: &'static str,
     relationship: &'static str,
@@ -146,7 +139,6 @@ const SHARED_STRINGS: SidePart = SidePart {
     content_type: "sharedStrings",
 };
 impl<W: Write> WorkbookWriter<W> {
-    /// Starts the next sheet of the workbook. Fails after the last one.
     pub fn start_sheet(mut self) -> Result<SheetWriter<W>> {
         let index = self.contents.sheet_count;
         if index >= self.workbook.sheets.len() {
@@ -167,7 +159,7 @@ impl<W: Write> WorkbookWriter<W> {
         self.workbook.pieces = pieces;
     }
 
-    /// Replaces the formats, which are written last. The cells written so far must fit them.
+    /// The cells written so far must fit them.
     pub fn set_formats_part(&mut self, xml: String) {
         self.workbook.cell_formats = CellFormats::Part(xml);
     }
@@ -345,7 +337,6 @@ fn workbook_xml<W: Write>(
     Ok(xml)
 }
 
-/// Adds the relationships to the part and gives their ids by name.
 fn relate_all<W: Write>(part: &mut NewPart<W>, listed: Vec<NewRelationship>) -> Result<Ids> {
     let mut ids = Ids::default();
     for NewRelationship { name, kind, target } in listed {
@@ -389,7 +380,6 @@ fn content_type(kind: &str) -> String {
     format!("{SPREADSHEET_TYPES}.{kind}+xml")
 }
 
-/// The start of a part, with the root element open.
 fn root(name: &str) -> String {
     format!(
         "{XML_DECLARATION}<{name} xmlns=\"{MAIN_NAMESPACE}\" xmlns:r=\"{OFFICE_RELATIONSHIPS}\">"

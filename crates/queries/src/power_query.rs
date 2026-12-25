@@ -35,11 +35,9 @@ const HOST_SOURCE_MESSAGE: &str = "The host application supplies this source.";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Loss {
-    /// Index in the list that was exported or imported.
     pub query: usize,
     /// `None` when the difference is in the source or the query as a whole.
     pub step: Option<usize>,
-    /// Stable code that names the difference, such as `member-name`.
     pub code: &'static str,
 }
 
@@ -109,45 +107,34 @@ fn dependency_order(inputs: &[Vec<usize>]) -> Vec<usize> {
 /// How a saved query reads its data; mirrors `SavedQuerySource` in core.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum QuerySourceKind {
-    /// Delimited text, read with these options.
     Csv {
         delimiter: u8,
-        /// Whether the first record names the columns.
         headers: bool,
-        /// Whether an empty field reads as null rather than empty text.
         empty_is_null: bool,
     },
-    /// A JSON document whose rows are the objects of one array.
     Json {
-        /// Member names leading from the root to the row array.
         path: Vec<String>,
     },
     /// Rows the host supplies, such as a worksheet table.
     Host,
 }
 
-/// Where a saved query reads its rows and the columns it declares.
 #[derive(Clone, Debug)]
 pub struct QuerySource {
-    /// How the source bytes are parsed.
     pub kind: QuerySourceKind,
-    /// The host's id for the source.
     pub source_id: String,
     /// Where the host loads the source from, such as a URL; the engine never fetches it.
     pub locator: Option<String>,
-    /// Declared columns, in source order.
     pub columns: Vec<ColumnSpec>,
 }
 
 /// One saved query as the codec sees it; join inputs name other query IDs.
 #[derive(Clone, Debug)]
 pub struct SavedQuery {
-    /// Stable id that join steps of other queries refer to.
     pub id: String,
     /// Display name, written as the M member name.
     pub name: String,
     pub source: QuerySource,
-    /// Steps applied to the source rows, in order.
     pub steps: Plan,
     /// Output table name, if any. Query-list lanes carry it; the M section text does not, so
     /// `import_section` sets it to `None`.
@@ -223,7 +210,6 @@ fn query(cursor: &mut Cursor<'_>, limits: &Limits) -> Result<SavedQuery, Diagnos
     })
 }
 
-/// Decodes the query list lanes the host encoder writes: a query count, then each query.
 pub fn decode_queries(wire: PlanWire<'_>, limits: &Limits) -> Result<Vec<SavedQuery>, Diagnostic> {
     let mut cursor = Cursor::new(wire)?;
     let count = cursor.count()?;
@@ -238,7 +224,6 @@ pub fn decode_queries(wire: PlanWire<'_>, limits: &Limits) -> Result<Vec<SavedQu
     Ok(queries)
 }
 
-/// Encodes queries in the same lane layout, for the host decoder.
 pub(crate) fn encode_queries(queries: &[SavedQuery], writer: &mut PlanWriter) {
     writer.code_usize(queries.len());
 

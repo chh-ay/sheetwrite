@@ -20,14 +20,11 @@ use crate::xml::tag::StartTag;
 pub struct Table {
     /// The place of its sheet in the workbook's list.
     pub sheet: usize,
-    /// The name that formulas use.
     pub name: String,
     pub area: Area,
     pub has_header_row: bool,
     pub has_totals_row: bool,
-    /// Whether its filter hides rows.
     pub is_filtered: bool,
-    /// One for each column of `area`, in that order.
     pub columns: Vec<TableColumn>,
 }
 
@@ -43,11 +40,9 @@ pub struct TableColumn {
 pub struct ColumnFormula {
     /// As the file spells it, without `=`.
     pub text: String,
-    /// Whether it was entered with Ctrl+Shift+Enter.
     pub is_array: bool,
 }
 
-/// What the totals row shows below a column.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ColumnTotal {
     Label(String),

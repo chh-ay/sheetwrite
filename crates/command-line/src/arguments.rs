@@ -72,7 +72,7 @@ pub(crate) struct EditArguments {
     pub(crate) calculation: CalculationArguments,
 
     /// A JSON file with a list such as [{"action": "writeCells", "target": "Data!B2", "values": 5}],
-    /// or - for standard input
+    /// where a formula is {"formula": "=A2*2"}, or - for standard input
     #[arg(long, value_name = "FILE")]
     pub(crate) edits: PathBuf,
 

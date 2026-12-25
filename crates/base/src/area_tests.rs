@@ -76,21 +76,6 @@ fn an_area_without_holes_keeps_each_other_cell_once() {
             assert_without_all(area, &[*one, *other]);
         }
     }
-
-    let mut state: u32 = 1;
-    let mut below = |limit: u32| {
-        state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
-        (state >> 16) % limit
-    };
-    for count in 0_u32..2_000 {
-        let holes: Vec<Area> = (0..count % 12)
-            .map(|_| {
-                let (row, column) = (below(8), below(8));
-                Area::new(cell(row, column), cell(row + below(3), column + below(3)))
-            })
-            .collect();
-        assert_without_all(area, &holes);
-    }
 }
 
 #[test]

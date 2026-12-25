@@ -11,7 +11,6 @@ pub struct Error(Box<Details>);
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Details {
     kind: ErrorKind,
-    /// What it is about, such as `the table Sales`.
     subject: Option<String>,
     place: Option<Place>,
 }
@@ -94,7 +93,6 @@ pub enum SheetFault {
     Name,
     Table,
     Link,
-    /// Fewer cells went into the file than the workbook has: a fault of this program.
     LostCells,
     /// A change needs the cells that aren't written yet to be kept, and there is no room.
     TooLittleMemory,
@@ -122,13 +120,11 @@ impl Error {
         self.0.kind
     }
 
-    /// The part where it failed, such as `xl/workbook.xml`.
     #[must_use]
     pub fn part(&self) -> Option<&str> {
         self.0.place.as_ref().map(|place| place.part.as_str())
     }
 
-    /// The byte of the inflated part where reading stopped.
     #[must_use]
     pub fn offset(&self) -> Option<u64> {
         self.0.place.as_ref().and_then(|place| place.offset)
@@ -161,7 +157,6 @@ impl Error {
 }
 
 impl ErrorKind {
-    /// What was wrong, and the code that says what to do about it.
     const fn description(self) -> (&'static str, ProblemCode) {
         match self {
             Self::Io(std::io::ErrorKind::FileTooLarge) => (

@@ -19,7 +19,6 @@ const CONTROL_CHARACTER_END: u8 = 0x1f;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct JsonError;
 
-/// The next value's kind, decided by its first byte.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JsonKind {
     Null,
@@ -30,10 +29,8 @@ pub enum JsonKind {
     Object,
 }
 
-/// The name of an object's next member, or `None` after the last one.
 pub type NextKey<'a> = Option<Cow<'a, str>>;
 
-/// A clone reads on from the same place on its own.
 #[derive(Clone, Debug)]
 pub struct JsonReader<'a> {
     bytes: &'a [u8],
@@ -66,7 +63,6 @@ impl<'a> JsonReader<'a> {
         }
     }
 
-    /// The kind of the next value, which stays unread.
     pub fn kind(&mut self) -> Result<JsonKind, JsonError> {
         self.skip_white_space();
 
@@ -170,7 +166,6 @@ impl<'a> JsonReader<'a> {
         self.enter(b'[')
     }
 
-    /// Whether another element follows. If so, the caller reads or skips it.
     pub fn next_element(&mut self) -> Result<bool, JsonError> {
         self.next_item(b']')
     }
@@ -180,7 +175,6 @@ impl<'a> JsonReader<'a> {
         self.enter(b'{')
     }
 
-    /// The next member's name, whose value the caller reads or skips.
     pub fn next_key(&mut self) -> Result<NextKey<'a>, JsonError> {
         if !self.next_item(b'}')? {
             return Ok(None);

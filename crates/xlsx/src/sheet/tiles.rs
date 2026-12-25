@@ -34,7 +34,6 @@ pub(super) enum Value<'a> {
     Bool(bool),
     Error(CellError),
     Text(&'a str),
-    /// A text and its number in the shared strings.
     Shared(u32, &'a str),
 }
 
@@ -48,7 +47,6 @@ pub(super) struct Formula<'a> {
 /// takes little memory.
 #[derive(Debug, Default)]
 pub(super) struct Tiles {
-    /// One for each `TILE_COLUMNS` columns.
     strips: Vec<Strip>,
     finished: VecDeque<PlacedBlock>,
 }
@@ -80,7 +78,6 @@ impl Tiles {
         self.finished.pop_front()
     }
 
-    /// Sets one of [`PlacedBlock::plain_blanks`].
     pub(super) fn set_plain_blank(&mut self, at: CellPos) -> Result<()> {
         self.change_tile(at, |tile| {
             tile.cell_count += 1;

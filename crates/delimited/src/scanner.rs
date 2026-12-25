@@ -43,7 +43,6 @@ enum State {
     Unquoted,
     Quoted,
 
-    /// The quote closes the field or is the first of two.
     QuoteInQuotes,
     AfterClosingQuote,
 }
@@ -140,7 +139,6 @@ impl Scanner {
         self.end_record(sink)
     }
 
-    /// Returns the text after the field.
     fn scan_unquoted<'a, S: RecordSink>(
         &mut self,
         text: &'a str,

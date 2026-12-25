@@ -169,6 +169,28 @@ describe("Grid editing (Layer 3)", () => {
     grid.destroy();
   });
 
+  // The merge covers rows 3 to 5 of the first two columns.
+  it.each([
+    { hidden: "a row above", row: 1, last: 5 },
+    { hidden: "a middle row", row: 4, last: 5 },
+    { hidden: "the last row", row: 5, last: 4 },
+  ])("a merged cell stays one cell when $hidden is hidden", ({ row, last }) => {
+    const workbook = makeWorkbook(8);
+    workbook.sheets[0]!.merges = [{ r0: 3, c0: 0, r1: 5, c1: 1 }];
+    const host = mountHost();
+    const grid = createGrid(host, { workbook, data: makeColumnarData(8) });
+    grid.hideRows([row]);
+    const type_at = (at: number, value: string) => {
+      grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: grid.viewRowOf(at)!, col: 1 } });
+      type_into_focused_cell(host, value);
+    };
+    type_at(last, "merged");
+    type_at(6, "77");
+    expect(grid.store.getCell({ sheet: "s1", row: 3, col: 0 }).resolved).toBe("merged");
+    expect(grid.store.getCell({ sheet: "s1", row: 6, col: 1 }).resolved).toBe(77);
+    grid.destroy();
+  });
+
   it("pastes across hidden columns without changing them and undoes in one step", async () => {
     const workbook = makeWorkbook(2);
     const sheet = workbook.sheets[0];
