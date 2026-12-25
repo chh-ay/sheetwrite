@@ -1,7 +1,5 @@
-//! Evaluation of an XPath 1.0 expression over a parsed document, with the
-//! data model, conversions and core functions of the XPath 1.0
-//! recommendation. Names compare as written, prefix included, so `/a` finds
-//! an `a` in a default namespace, as FILTERXML does.
+//! The data model, conversions and core functions of the XPath 1.0 recommendation. Names compare as
+//! written, prefix included, so `/a` finds an `a` in a default namespace, as FILTERXML does.
 
 use super::xml::{is_xml_space, Document, Kind};
 use super::xpath::{Arithmetic, Axis, Compare, Expr, Function, NodeTest, Start, Step};
@@ -9,18 +7,13 @@ use crate::convert::{div_floor, f64_from_usize, u32_from_usize, usize_from_u32};
 use crate::float_text::NumberText;
 use rustc_hash::{FxHashMap, FxHashSet};
 
-/// Units of work one evaluation may do: a node visited, an expression
-/// evaluated or [`TEXT_BYTES_PER_UNIT`] of text. Past it FILTERXML shows
-/// `#NUM!`, as other work limits do.
+/// A node visited, an expression evaluated or [`TEXT_BYTES_PER_UNIT`] of text each count one. Past
+/// it FILTERXML shows `#NUM!`, as other work limits do.
 const MAX_WORK: usize = 10_000_000;
-/// Text copied for the price of about one node visit.
 const TEXT_BYTES_PER_UNIT: usize = 64;
 
-/// Why an expression has no node list for FILTERXML.
 pub(super) enum Failure {
-    /// The work limit was reached.
     TooMuchWork,
-    /// The expression is not a node list, or a function got a wrong type.
     Invalid,
 }
 
@@ -46,8 +39,7 @@ pub(super) struct Evaluator<'a> {
     work: usize,
 }
 
-/// XPath's `number()` of text: optional white space around an optional
-/// minus sign and decimal digits; anything else is NaN.
+/// Optional white space around an optional minus sign and decimal digits; anything else is NaN.
 fn text_number(text: &str) -> f64 {
     let trimmed = text.trim_matches(is_xml_space);
     let digits = trimmed.strip_prefix('-').unwrap_or(trimmed);
@@ -68,7 +60,7 @@ fn text_number(text: &str) -> f64 {
     }
 }
 
-/// XPath's `string()` of a number: no exponent, no trailing `.0`.
+/// No exponent, no trailing `.0`.
 fn number_text(number: f64) -> String {
     if number.is_nan() {
         return "NaN".to_owned();
@@ -87,7 +79,7 @@ fn number_text(number: f64) -> String {
     NumberText::of(number).as_str().to_owned()
 }
 
-/// XPath's `round()`: halves round up, toward positive infinity.
+/// Halves round up, toward positive infinity.
 fn round_half_up(number: f64) -> f64 {
     if !number.is_finite() || number.fract() == 0.0 {
         return number;
@@ -100,7 +92,6 @@ fn round_half_up(number: f64) -> f64 {
     }
 }
 
-/// XPath's `mod`: the remainder of truncating division.
 #[expect(
     clippy::modulo_arithmetic,
     reason = "XPath's `mod` takes the dividend's sign, as `%` does"
@@ -109,8 +100,7 @@ fn truncated_remainder(dividend: f64, divisor: f64) -> f64 {
     dividend % divisor
 }
 
-/// Whether `left` and `right` are in the order `compare` asks for; an
-/// equality is not an order.
+/// An equality is not an order.
 fn ordered(compare: Compare, left: f64, right: f64) -> bool {
     match compare {
         Compare::Less => left < right,
@@ -121,9 +111,7 @@ fn ordered(compare: Compare, left: f64, right: f64) -> bool {
     }
 }
 
-/// Whether some text of `left` and some text of `right` compare true. It
-/// reads each text once: trying every pair for every node of a predicate
-/// took 5 seconds on 800 nodes.
+/// Reads each text once: trying every pair took 5 seconds on 800 nodes.
 fn some_pair(compare: Compare, left: &[String], right: &[String]) -> bool {
     let (Some(first), Some(_)) = (left.first(), right.first()) else {
         return false;
@@ -149,7 +137,6 @@ fn some_pair(compare: Compare, left: &[String], right: &[String]) -> bool {
     }
 }
 
-/// The numbers `texts` read as, without those that read as none.
 fn numbers(texts: &[String]) -> impl Iterator<Item = f64> + '_ {
     texts
         .iter()
@@ -177,7 +164,6 @@ impl<'a> Evaluator<'a> {
         }
     }
 
-    /// The nodes `expression` selects from the document root.
     pub(super) fn select(&mut self, expression: &Expr) -> Evaluated<Vec<u32>> {
         let root = Context {
             node: 0,
@@ -237,8 +223,7 @@ impl<'a> Evaluator<'a> {
         Ok(object)
     }
 
-    /// Whether some operand's boolean is `wanted`; later operands are not
-    /// evaluated.
+    /// Later operands are not evaluated.
     fn any(&mut self, operands: &[Expr], context: Context, wanted: bool) -> Evaluated<bool> {
         for operand in operands {
             if self.boolean(operand, context)? == wanted {
@@ -248,7 +233,6 @@ impl<'a> Evaluator<'a> {
         Ok(false)
     }
 
-    /// The text XPath gives `node`, charged for the nodes and text it reads.
     fn value_of(&mut self, node: u32) -> Evaluated<String> {
         let text = self.document.string_value(node);
         let visited = usize_from_u32(self.document.node(node).end - node);
@@ -316,8 +300,7 @@ impl<'a> Evaluator<'a> {
         })
     }
 
-    /// A comparison by XPath 1.0 §3.4: with a node list, true when some
-    /// node's value compares true.
+    /// By XPath 1.0 §3.4: with a node list, true when some node's value compares true.
     fn compare(&mut self, compare: Compare, left: &Object, right: &Object) -> Evaluated<bool> {
         match (left, right) {
             (Object::Nodes(left_nodes), Object::Nodes(right_nodes)) => {
@@ -347,7 +330,6 @@ impl<'a> Evaluator<'a> {
         }
     }
 
-    /// Whether the text of some node of `nodes` passes `test`.
     fn some_node(
         &mut self,
         nodes: &[u32],
@@ -408,8 +390,6 @@ impl<'a> Evaluator<'a> {
         Ok(nodes)
     }
 
-    /// The nodes of `nodes` that every predicate keeps, each counting
-    /// positions in the order `nodes` lists them.
     fn filter(&mut self, mut nodes: Vec<u32>, predicates: &[Expr]) -> Evaluated<Vec<u32>> {
         for predicate in predicates {
             nodes = self.kept(&nodes, predicate)?;
@@ -417,7 +397,6 @@ impl<'a> Evaluator<'a> {
         Ok(nodes)
     }
 
-    /// The nodes of `nodes` that `predicate` keeps.
     fn kept(&mut self, nodes: &[u32], predicate: &Expr) -> Evaluated<Vec<u32>> {
         let size = nodes.len();
         let mut kept = Vec::with_capacity(size);
@@ -434,7 +413,7 @@ impl<'a> Evaluator<'a> {
         Ok(kept)
     }
 
-    /// A predicate's verdict: a number keeps the node at that position.
+    /// A number keeps the node at that position.
     fn keeps(&mut self, predicate: &Expr, context: Context) -> Evaluated<bool> {
         Ok(match self.evaluate(predicate, context)? {
             Object::Number(number) => number == f64_from_usize(context.position),
@@ -444,8 +423,7 @@ impl<'a> Evaluator<'a> {
         })
     }
 
-    /// The siblings after `node`, or before it nearest first; none for an
-    /// attribute.
+    /// Before it nearest first; none for an attribute.
     fn siblings(&self, node: u32, axis: Axis) -> Vec<u32> {
         let Some(parent) = self.document.node(node).parent else {
             return Vec::new();
@@ -467,7 +445,6 @@ impl<'a> Evaluator<'a> {
         self.document.node(node).kind == Kind::Attribute
     }
 
-    /// The nodes on `axis` from `node`, in the axis's order.
     fn axis(&mut self, node: u32, axis: Axis) -> Evaluated<Vec<u32>> {
         let document = self.document;
         let total = u32_from_usize(document.nodes.len());
@@ -555,7 +532,6 @@ impl<'a> Evaluator<'a> {
         }
     }
 
-    /// The first node of an optional node-list argument, or the context node.
     fn node_argument(&mut self, arguments: &[Expr], context: Context) -> Evaluated<Option<u32>> {
         match arguments.first() {
             Some(argument) => Ok(self.nodes(argument, context)?.first().copied()),
@@ -693,8 +669,7 @@ impl<'a> Evaluator<'a> {
         entry.name.to_string()
     }
 
-    /// Whether the nearest `xml:lang` around `node` is `wanted` or one of its
-    /// sublanguages, ignoring case.
+    /// Or one of its sublanguages, ignoring case.
     fn in_language(&mut self, node: u32, wanted: &str) -> Evaluated<bool> {
         let wanted_lower = wanted.to_ascii_lowercase();
         let mut current = Some(node);
@@ -717,8 +692,7 @@ impl<'a> Evaluator<'a> {
         Ok(false)
     }
 
-    /// `substring(text, start, length)`: the characters at positions from
-    /// the rounded start, before the rounded start plus the rounded length.
+    /// From the rounded start, before the rounded start plus the rounded length.
     fn substring(&mut self, arguments: &[Expr], context: Context) -> Evaluated<Object> {
         let text = self.text_argument(arguments, 0, context)?;
         let start = round_half_up(self.number(arguments.get(1).ok_or(Failure::Invalid)?, context)?);
@@ -739,7 +713,6 @@ impl<'a> Evaluator<'a> {
     }
 }
 
-/// `starts-with`, `contains`, `substring-before` and `substring-after`.
 fn text_pair(function: Function, first: &str, second: &str) -> Object {
     let split = first.split_once(second);
     if function == Function::StartsWith {

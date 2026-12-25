@@ -1,8 +1,6 @@
-//! XPath 1.0 expressions, as FILTERXML reads them: the lexical rules of the
-//! XPath 1.0 recommendation (§3.7) and a recursive-descent parser of its
-//! grammar into [`Expr`]. Variables are refused, since FILTERXML binds none.
+//! The lexical rules of the XPath 1.0 recommendation (§3.7) and a recursive-descent parser of its
+//! grammar. Variables are refused, since FILTERXML binds none.
 
-/// An axis of a location step.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Axis {
     Ancestor,
@@ -41,9 +39,7 @@ impl Axis {
     }
 }
 
-/// What a step keeps of the nodes on its axis.
 pub(super) enum NodeTest {
-    /// A qualified name, compared as written.
     Name(Box<str>),
     /// `*`.
     AnyName,
@@ -52,7 +48,7 @@ pub(super) enum NodeTest {
     Node,
     Text,
     Comment,
-    /// `processing-instruction()`, with the target it names, if any.
+    /// With the target it names, if any.
     Instruction(Option<Box<str>>),
 }
 
@@ -62,11 +58,9 @@ pub(super) struct Step {
     pub(super) predicates: Vec<Expr>,
 }
 
-/// Where a path starts.
 pub(super) enum Start {
     Root,
     Context,
-    /// A filter expression: a primary expression and its predicates.
     Filter(Box<Expr>, Vec<Expr>),
 }
 
@@ -89,7 +83,6 @@ pub(super) enum Arithmetic {
     Modulo,
 }
 
-/// A function of the XPath 1.0 core library.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Function {
     Last,
@@ -121,7 +114,7 @@ pub(super) enum Function {
     Round,
 }
 
-/// A function and the fewest and most arguments it takes.
+/// With the fewest and most arguments it takes.
 type Signature = (Function, usize, usize);
 
 impl Function {
@@ -160,9 +153,8 @@ impl Function {
     }
 }
 
-/// A chain of one operator level (`1+2-3`) is one flat node: as a nested tree
-/// it would be as deep as the chain is long, and walking it would overflow
-/// the engine's stack.
+/// A chain of one operator level (`1+2-3`) is one flat node: a nested tree would be as deep as the
+/// chain is long, and walking it would overflow the engine's stack.
 pub(super) enum Expr {
     Or(Vec<Self>),
     And(Vec<Self>),
@@ -176,13 +168,12 @@ pub(super) enum Expr {
     Path(Start, Vec<Step>),
 }
 
-/// An expression FILTERXML cannot read; it shows `#VALUE!`.
+/// FILTERXML shows `#VALUE!`.
 pub(super) struct Invalid;
 
 type Parsed<T> = Result<T, Invalid>;
 
-/// Nesting deeper than this is refused, so parsing and evaluation recurse a
-/// bounded number of levels.
+/// Bounds the recursion of parsing and evaluation.
 const MAX_NESTING: usize = 64;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -233,7 +224,6 @@ impl Token<'_> {
     }
 }
 
-/// An XML name character other than the `:` that separates a prefix.
 const fn is_ncname_start(character: char) -> bool {
     character != ':' && super::xml::is_name_start(character)
 }
@@ -242,7 +232,6 @@ const fn is_ncname_char(character: char) -> bool {
     character != ':' && super::xml::is_name_char(character)
 }
 
-/// The NCName at the start of `text`, and its length in bytes.
 fn ncname(text: &str) -> usize {
     let mut characters = text.char_indices();
     match characters.next() {
@@ -299,7 +288,6 @@ fn lex(source: &str) -> Parsed<Vec<Token<'_>>> {
     Ok(tokens)
 }
 
-/// A number, or `.` alone.
 fn number_token(text: &str) -> Parsed<(Token<'_>, usize)> {
     let digits = |from: usize| {
         text.get(from..).map_or(0, |tail| {
@@ -326,8 +314,8 @@ fn number_token(text: &str) -> Parsed<(Token<'_>, usize)> {
     Ok((Token::Number(number), length))
 }
 
-/// A name: an operator name in an operator position, else a function name,
-/// node type, axis name or name test, told apart by what follows it.
+/// An operator name in an operator position, else a function name, node type, axis name or name
+/// test, told apart by what follows it.
 fn name_token(text: &str, operator_position: bool) -> Parsed<(Token<'_>, usize)> {
     let mut length = ncname(text);
     if length == 0 {
@@ -409,11 +397,8 @@ impl<'a> Parser<'a> {
         expression
     }
 
-    /// Operands joined by `operator`, as `join` makes them one expression; a
-    /// single operand stands for itself.
-    ///
-    /// The parameters are generic, not `fn` pointers: a pointer's target is in
-    /// the function table, which would put the parser in the primary module.
+    /// A single operand stands for itself. The parameters are generic, not `fn` pointers: a
+    /// pointer's target is in the function table, which would put the parser in the primary module.
     fn joined(
         &mut self,
         operator: Token<'_>,
@@ -443,7 +428,7 @@ impl<'a> Parser<'a> {
         )
     }
 
-    /// An equality expression, or with `equality` false a relational one.
+    /// With `equality` false a relational one.
     fn compare_expr(&mut self, equality: bool) -> Parsed<Expr> {
         let operand = |parser: &mut Self| {
             if equality {
@@ -469,8 +454,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    /// Operands joined by the operators `operation` knows, which apply from
-    /// left to right.
+    /// From left to right.
     fn calculated(
         &mut self,
         operand: impl Fn(&mut Self) -> Parsed<Expr>,
@@ -688,7 +672,6 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// A call's arguments, after its `(` and through its `)`.
     fn arguments(&mut self) -> Parsed<Vec<Expr>> {
         let mut arguments = Vec::new();
         if self.eat(Token::RightParen) {
@@ -704,7 +687,6 @@ impl<'a> Parser<'a> {
     }
 }
 
-/// The step `//` stands for: `/descendant-or-self::node()/`.
 const fn descendant_or_self() -> Step {
     Step {
         axis: Axis::DescendantOrSelf,
@@ -713,7 +695,6 @@ const fn descendant_or_self() -> Step {
     }
 }
 
-/// Parses a whole XPath expression.
 pub(super) fn parse(source: &str) -> Parsed<Expr> {
     let mut parser = Parser {
         tokens: lex(source)?,

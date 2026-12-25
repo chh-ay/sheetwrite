@@ -1,5 +1,4 @@
-//! What the names of a workbook stand for, one value or several, for the `@` that Excel shows
-//! before them.
+//! For the `@` that Excel shows before names.
 
 use rustc_hash::FxHashMap;
 use sheetwrite_base::sheet_name_key;
@@ -10,7 +9,6 @@ use crate::eval::{gives_several, written_extent, Shapes};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 
-/// What a name stands for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum NameValues {
     One,
@@ -30,24 +28,21 @@ impl NameValues {
     }
 }
 
-/// What every name stood for when this was made. Later changes of the names don't reach it.
+/// As they were when this was made.
 #[derive(Debug, Default)]
 pub(crate) struct NamesByValues {
     names: FxHashMap<String, ValuesByScope>,
     sheets: FxHashMap<String, SheetHandle>,
 }
 
-/// What a name stands for, by where it is read.
 #[derive(Debug, Default)]
 struct ValuesByScope {
     /// `None` for a name that only sheets define.
     workbook: Option<NameValues>,
-    /// The sheets on which the name stands for something of its own. The first entry of a sheet
-    /// counts.
+    /// The first entry of a sheet counts.
     sheets: Vec<(SheetHandle, NameValues)>,
 }
 
-/// The names as a formula on one sheet reads them.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct NamesOnSheet<'a> {
     names: &'a NamesByValues,
@@ -94,7 +89,7 @@ impl CellStore {
         values
     }
 
-    /// What a definition stands for as `sheet` reads it, or as the workbook does.
+    /// As `sheet` reads it, or as the workbook does.
     fn values_of(&self, definition: &DefinedName, sheet: Option<SheetHandle>) -> NameValues {
         match definition {
             DefinedName::Range(range) => {
@@ -136,9 +131,8 @@ impl NamesOnSheet<'_> {
         self.sheet
     }
 
-    /// What `operand`, a name with or without its sheet, stands for. `None` for one that isn't
-    /// defined here. Excel shows `@Other.xlsx!Rate` for every name of another workbook, even of
-    /// one cell, though the link keeps the cells.
+    /// `None` for a name that isn't defined here. Excel shows `@Other.xlsx!Rate` for every name of
+    /// another workbook, even of one cell, though the link keeps the cells.
     pub(crate) fn values(self, operand: &Ast) -> Option<NameValues> {
         if let Ast::Name(name) = operand {
             return self.names.values(self.sheet, name);

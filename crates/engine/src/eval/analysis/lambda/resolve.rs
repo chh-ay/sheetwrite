@@ -1,26 +1,19 @@
-//! LAMBDA parameter resolution: each parameter use of a LAMBDA numbered by
-//! its depth and index, LET names hiding parameters of the same name, and
-//! the check that a parameter list can declare a LAMBDA.
-
 use super::*;
 use crate::calc::LAMBDA_CALL;
 
-/// Numbers the parameter uses of every LAMBDA in `ast` (see
-/// [`Ast::Parameter`]). A LET name hides a parameter of the same name, and a
-/// call of a parameter, `f(2)`, becomes a call of its value. Parameters of a
-/// LAMBDA that is not well formed stay names; its call reports the error.
+/// See [`Ast::Parameter`]. A LET name hides a parameter of the same name, and a call of a
+/// parameter, `f(2)`, becomes a call of its value. Parameters of a LAMBDA that is not well formed
+/// stay names; its call reports the error.
 pub(crate) fn resolve_parameters(ast: &mut Ast) {
     resolve_in(ast, &mut Vec::new());
 }
 
-/// A scope while resolving: a LAMBDA's parameters, or the names a LET binds.
 struct Scope {
     names: Vec<Box<str>>,
     is_lambda: bool,
 }
 
-/// Where parameter `name` is declared, or `None` when no LAMBDA declares it
-/// or a LET binding of that name hides it.
+/// `None` when no LAMBDA declares it or a LET binding of that name hides it.
 fn lookup(scopes: &[Scope], name: &str) -> Option<(u16, u16)> {
     let mut depth = 0u16;
     for scope in scopes.iter().rev() {
@@ -114,8 +107,7 @@ fn resolve_in(ast: &mut Ast, scopes: &mut Vec<Scope>) {
     }
 }
 
-/// The shared definition of a well-formed LAMBDA, its body numbered; `None`
-/// when its parameters cannot declare one, so it stays as written.
+/// `None` when its parameters cannot declare a LAMBDA, so it stays as written.
 fn resolve_lambda(arguments: &mut Box<[Ast]>, scopes: &mut Vec<Scope>) -> Option<Ast> {
     let (body, declared) = arguments.split_last_mut()?;
     if !valid_parameters(declared) {
@@ -140,8 +132,7 @@ fn resolve_lambda(arguments: &mut Box<[Ast]>, scopes: &mut Vec<Scope>) -> Option
     })))
 }
 
-/// Numbers the parameter uses in a LET's arguments; each binding hides a
-/// parameter of its name from the bindings after it and the result.
+/// Each binding hides a parameter of its name from the bindings after it and the result.
 fn resolve_let(arguments: &mut [Ast], scopes: &mut Vec<Scope>) {
     let outer = scopes.len();
     scopes.push(Scope {
@@ -168,8 +159,7 @@ fn resolve_let(arguments: &mut [Ast], scopes: &mut Vec<Scope>) {
     scopes.truncate(outer);
 }
 
-/// Whether `parameters` can declare a LAMBDA: names without a period, none
-/// repeated, at most [`PARAMETER_LIMIT`].
+/// Names without a period, none repeated, at most [`PARAMETER_LIMIT`].
 pub(super) fn valid_parameters(parameters: &[Ast]) -> bool {
     parameters.len() <= PARAMETER_LIMIT
         && parameters.iter().enumerate().all(|(index, parameter)| {

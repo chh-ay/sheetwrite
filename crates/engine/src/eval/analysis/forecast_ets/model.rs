@@ -1,22 +1,14 @@
-//! The additive Holt-Winters model in error-correction form, as Excel's
-//! FORECAST.ETS functions fit it. Excel does not publish its method; each
-//! rule here was inferred from Excel's own results and verified bit for bit
-//! against it (see the family's module documentation).
-//!
-//! With one-step error `e = y - ((level + trend) + season)`, each point moves
-//! the level by `α·e + trend`, the trend by `β·e` and its season by `γ·e`.
-//! A series without seasons is fitted as a model with two seasons that
-//! start at 0 and move by `γ = ε`. Excel picks the weights from a fixed,
-//! ordered candidate list, scoring each on a holdout split of the series.
-//!
-//! Every product and quotient is a separate double operation whose subnormal
-//! result is flushed to zero, as Excel computes them.
+//! The additive Holt-Winters model in error-correction form, as Excel fits it: inferred from
+//! Excel's own results and verified bit for bit. With one-step error `e = y - ((level + trend) +
+//! season)`, each point moves the level by `α·e + trend`, the trend by `β·e` and its season by
+//! `γ·e`. A series without seasons is fitted as a model with two seasons that start at 0 and move
+//! by `γ = ε`. Every product and quotient is a separate double operation whose subnormal result is
+//! flushed to zero.
 
 use super::super::distributions::normal_inverse;
 use crate::convert::{div_floor, excel_integer, f64_from_usize, rem_floor};
 use crate::types::FormulaResult;
 
-/// The smoothing weights of the level (α), the trend (β) and the seasons (γ).
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Weights {
     pub(super) level: f64,
@@ -36,9 +28,8 @@ const fn weights(level: f64, trend: f64, season: f64) -> Weights {
 /// the weight its two hidden seasons move by: the spacing of doubles at 1.
 pub(super) const NO_SEASON_WEIGHT: f64 = f64::EPSILON;
 
-/// The weights Excel tries for a series without seasons, in its order (β
-/// ascending, then α descending): a later candidate replaces the best only
-/// with a strictly lower score.
+/// In Excel's order (β ascending, then α descending): a later candidate replaces the best only with
+/// a strictly lower score.
 const TREND_WEIGHTS: [Weights; 25] = [
     weights(0.9, 0.001, NO_SEASON_WEIGHT),
     weights(0.75, 0.001, NO_SEASON_WEIGHT),
@@ -67,8 +58,7 @@ const TREND_WEIGHTS: [Weights; 25] = [
     weights(0.9, 0.899, NO_SEASON_WEIGHT),
 ];
 
-/// The weights Excel tries for a seasonal series, in its order (γ
-/// ascending, then β ascending, then α descending).
+/// In Excel's order (γ ascending, then β ascending, then α descending).
 const SEASONAL_WEIGHTS: [Weights; 39] = [
     weights(0.751, 0.001, 0.001),
     weights(0.501, 0.001, 0.001),
@@ -111,7 +101,6 @@ const SEASONAL_WEIGHTS: [Weights; 39] = [
     weights(0.1, 0.099, 0.899),
 ];
 
-/// The seasons of the model fitted to a series without seasons.
 const NO_SEASON_PERIOD: usize = 2;
 
 /// Excel multiplies each candidate's sum of squared errors by this.
@@ -141,7 +130,6 @@ const SLOPE_POINTS: usize = 4;
 const TINY_FORECAST: f64 = 3e-7;
 const TINY_DECADES: f64 = 3.0;
 
-/// The product `left·right`, with a subnormal result flushed to zero.
 fn product(left: f64, right: f64) -> f64 {
     let result = left * right;
     if result.abs() < f64::MIN_POSITIVE {
@@ -151,8 +139,6 @@ fn product(left: f64, right: f64) -> f64 {
     }
 }
 
-/// The quotient `numerator / denominator`, with a subnormal result flushed
-/// to zero.
 fn quotient(numerator: f64, denominator: f64) -> f64 {
     let result = numerator / denominator;
     if result.abs() < f64::MIN_POSITIVE {
@@ -162,8 +148,7 @@ fn quotient(numerator: f64, denominator: f64) -> f64 {
     }
 }
 
-/// The level, trend and seasons while the recursion runs; `seasons[phase]`
-/// belongs to the points whose position is `phase` modulo the period.
+/// `seasons[phase]` belongs to the points whose position is `phase` modulo the period.
 #[derive(Clone, Debug)]
 struct State {
     level: f64,
@@ -172,8 +157,7 @@ struct State {
 }
 
 impl State {
-    /// One error-correction step at `value` in season `phase`; returns the
-    /// one-step forecast.
+    /// Returns the one-step forecast.
     fn update(&mut self, value: f64, phase: usize, weights: Weights) -> f64 {
         let Some(season) = self.seasons.get_mut(phase) else {
             return f64::NAN;
@@ -207,7 +191,6 @@ impl State {
     }
 }
 
-/// A fitted model: its weights and its state after the last point.
 #[derive(Debug)]
 pub(super) struct Fit {
     weights: Weights,
@@ -215,15 +198,12 @@ pub(super) struct Fit {
     /// [`FALLBACK_TREND_WEIGHT`] after the drift fallback.
     shown_trend: f64,
     seasonal: bool,
-    /// The seasons of the model: the season length, or 2 without seasons.
     period: usize,
     start_trend: f64,
     state: State,
-    /// The one-step forecast of each point of the series.
     forecasts: Vec<f64>,
 }
 
-/// The accuracy measures FORECAST.ETS.STAT shows.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Accuracy {
     pub(super) mase: f64,
@@ -292,7 +272,6 @@ impl Fit {
         }
     }
 
-    /// The weights as FORECAST.ETS.STAT shows them.
     pub(super) const fn shown_weights(&self) -> Weights {
         Weights {
             level: self.weights.level,
@@ -405,8 +384,7 @@ impl Fit {
         product(season_part + base, mean_square)
     }
 
-    /// MASE, SMAPE, MAE and RMSE of the one-step forecasts over the holdout
-    /// points, or over every point of a short series.
+    /// Over the holdout points, or over every point of a short series.
     pub(super) fn accuracy(&self, series: &[f64]) -> Accuracy {
         let count = series.len();
         let holdout = holdout_size(count, self.period);
@@ -466,9 +444,8 @@ fn holdout_size(count: usize, period: usize) -> usize {
     holdout.min(longest)
 }
 
-/// Whether the trends after the middle of the series (after the first point
-/// for a short one) vary more than their mean: Excel then forecasts from the
-/// last point along the starting trend.
+/// After the middle of the series, or after the first point for a short one. Excel then forecasts
+/// from the last point along the starting trend.
 fn late_trend_is_unsteady(trends: &[f64]) -> bool {
     let count = trends.len();
     let (late, divisor) = if count > SHORT_SERIES {
@@ -641,11 +618,9 @@ fn seasonal_start(padded: &[f64], period: usize) -> State {
     }
 }
 
-/// The candidate with the least score, the first of equal ones; a score of 0
-/// ends the search. A candidate's score is 0.1 times its sum of squared
-/// one-step errors, with the state updated over the training points and only
-/// moved along its trend over the holdout; a candidate stops as soon as its
-/// sum passes the best score.
+/// The candidate with the least score, the first of equal ones. The state is updated over the
+/// training points and only moved along its trend over the holdout; a candidate stops as soon as
+/// its sum passes the best score.
 fn choose_weights(padded: &[f64], start: &State, period: usize, candidates: &[Weights]) -> Weights {
     let training = padded.len() - holdout_size(padded.len(), period);
     let mut state = start.clone();

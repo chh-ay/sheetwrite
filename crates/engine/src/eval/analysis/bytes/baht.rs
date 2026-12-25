@@ -18,25 +18,18 @@ const DIGITS: [&str; 10] = [
     "แปด",
     "เก้า",
 ];
-/// Hundreds to hundred thousands, by power of ten from 2 to 5.
 const POWERS: [&str; 4] = ["ร้อย", "พัน", "หมื่น", "แสน"];
 const TEN: &str = "สิบ";
-/// A one in the units after a nonzero tens digit.
 const UNIT_ONE: &str = "เอ็ด";
-/// A two in the tens.
 const TWENTY: &str = "ยี่";
 const MILLION: &str = "ล้าน";
 const BAHT: &str = "บาท";
 const SATANG: &str = "สตางค์";
-/// "Exactly": no satang.
 const EXACT: &str = "ถ้วน";
 const MINUS: &str = "ลบ";
-/// Thai numbers group digits by millions.
 const GROUP_DIGITS: usize = 6;
-/// Satang are hundredths of a baht.
 const SATANG_PLACES: u32 = 2;
 
-/// `BAHTTEXT(number)`: the number rounded to satang (two decimal places).
 pub(super) fn baht_text(values: &FuncAccumulator) -> EvalResult {
     let result = require_arity(values, 1, 1)
         .and_then(|_| number_arg(values, 0, None))

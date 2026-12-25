@@ -53,19 +53,14 @@ const AGGREGATORS: &[&str] = &[
     "VAR.P",
     "VAR.S",
 ];
-/// Source values that one grouping may place in groups, subtotals and totals,
-/// counted once per value column: 64 MiB of 4-byte row numbers. Every
-/// placement is one stored row number and, for `SUM` and `PERCENTOF`, one
-/// value read per value column. These passes over the source do not count
-/// against [`SPILL_MAX_RECOMPUTE_CELLS`]; the groups, sorting, output and other
-/// aggregators do.
+/// Source values that one grouping may place in groups, subtotals and totals, counted once per
+/// value column: 64 MiB of 4-byte row numbers. These passes over the source do not count against
+/// [`SPILL_MAX_RECOMPUTE_CELLS`].
 const GROUPING_MAX_PLACEMENTS: usize = SPILL_MAX_BYTES.div_euclid(4);
-/// The label of the grand total when the axis also shows subtotals.
 const GRAND_TOTAL_LABEL: &str = "Grand Total";
 
-/// The sum of one value column over a group's rows. The rows are known by
-/// the address and length of their list: group lists do not change or move
-/// during one evaluation, so one key always means the same rows.
+/// The rows are known by the address and length of their list: group lists do not change or move
+/// during one evaluation.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct SumKey {
     rows_at: usize,
@@ -73,14 +68,12 @@ struct SumKey {
     column: usize,
 }
 
-/// A row group and a column group of PIVOTBY: the rows in both.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct Intersection {
     row_group: usize,
     col_group: usize,
 }
 
-/// A group's parent and its own key at its level.
 #[derive(PartialEq, Eq, Hash)]
 struct GroupKey {
     parent: usize,
@@ -91,11 +84,10 @@ struct Context<'a, 'p> {
     store: &'a CellStore,
     sheet: SheetHandle,
     pass: &'a mut EvalPass<'p>,
-    /// Depth of the function call; its arguments evaluate one level deeper.
     depth: usize,
-    /// Work charged against [`SPILL_MAX_RECOMPUTE_CELLS`]. Reading the
-    /// arguments and passing over the source rows are not charged: the matrix
-    /// byte limit and [`GROUPING_MAX_PLACEMENTS`] bound them.
+    /// Reading the arguments and passing over the source rows are not charged against
+    /// [`SPILL_MAX_RECOMPUTE_CELLS`]: the matrix byte limit and [`GROUPING_MAX_PLACEMENTS`] bound
+    /// them.
     work: usize,
     sums: FxHashMap<SumKey, Value>,
 }
@@ -189,18 +181,13 @@ struct Axis {
     width: usize,
 }
 
-/// How one axis of GROUPBY or PIVOTBY is ordered: its sort-order codes (a
-/// 1-based field or value column, negative for descending), whether totals
-/// come before the groups they total, and whether groups sort within their
-/// parents.
+/// Sort codes are a 1-based field or value column, negative for descending.
 struct AxisOrder<'a> {
     sort: &'a [i32],
     totals_top: bool,
     hierarchy: bool,
 }
 
-/// One aggregated cell: the source rows of its group, the rows of the group
-/// a percentage is taken of, and the value column.
 struct AggregateCell<'a> {
     rows: &'a [usize],
     total_rows: &'a [usize],
@@ -322,9 +309,8 @@ impl Axis {
         Ok(())
     }
 
-    /// The order of two groups: totals before or after the groups they
-    /// total, and otherwise by `order`'s sort codes, within parents when the
-    /// axis is a hierarchy.
+    /// Totals come before or after the groups they total; the rest is ordered by `order`'s sort
+    /// codes, within parents when the axis is a hierarchy.
     fn compare_groups(
         &self,
         order: &AxisOrder<'_>,
@@ -351,10 +337,8 @@ impl Axis {
         }
     }
 
-    /// Two groups of a hierarchy, by the first field where they differ: by
-    /// that field's sort direction, or by their ancestors' aggregates when
-    /// the only sort code is a value column. `None` when one group is an
-    /// ancestor of the other.
+    /// By the first field where they differ, or by their ancestors' aggregates when the only sort
+    /// code is a value column. `None` when one group is an ancestor of the other.
     fn compare_nested(
         &self,
         sort: &[i32],
@@ -386,9 +370,8 @@ impl Axis {
         None
     }
 
-    /// The order of the ancestors at `field` of the groups `left_index` and
-    /// `right_index` by their aggregates, when the only sort code is a value
-    /// column; `None` when it is not, or when the aggregates are equal.
+    /// By their aggregates, when the only sort code is a value column; `None` when it is not, or
+    /// when the aggregates are equal.
     fn ancestor_value_order(
         &self,
         sort: &[i32],
@@ -411,8 +394,6 @@ impl Axis {
         value_order.is_ne().then_some(value_order)
     }
 
-    /// Two groups of a flat axis, by each sort code in turn: a field or a
-    /// value column, descending when the code is negative.
     fn compare_flat(
         &self,
         sort: &[i32],
@@ -441,8 +422,7 @@ impl Axis {
     }
 }
 
-/// The group under `parent` in `bucket` whose last key is the last of
-/// `values`, or a new one, whose stored key `context` is charged for.
+/// A new group's stored key is charged to `context`.
 fn group_in_bucket(
     groups: &mut Vec<Group>,
     bucket: &mut Vec<usize>,
@@ -458,7 +438,6 @@ fn group_in_bucket(
     if let Some(group) = found {
         return Ok(group);
     }
-    // A new group stores its key: work per group, not per row.
     context.charge(width)?;
     let index = groups.len();
     groups.push(Group {
@@ -470,7 +449,6 @@ fn group_in_bucket(
     Ok(index)
 }
 
-/// The source rows of each pair of a row group and a column group.
 fn intersections_of(
     rows: &Axis,
     columns: &Axis,
@@ -500,8 +478,8 @@ fn fill_value_names(cells: &mut [Value], value_name: &impl Fn(usize) -> Value) {
 }
 
 struct Aggregator {
-    /// A LAMBDA, or for a built-in function the call of it with its
-    /// arguments as parameters 0 and 1 of the frame (`values`, `total`).
+    /// A LAMBDA, or the call of a built-in function with parameters 0 and 1 of the frame (`values`,
+    /// `total`).
     function: Ast,
     arity: usize,
     label: String,
@@ -657,9 +635,8 @@ pub(crate) fn evaluate_ast(
     }
 }
 
-/// Refuses a grouping that would place more than [`GROUPING_MAX_PLACEMENTS`]
-/// source values: each included row goes into its group at every row level
-/// and the root, the same for the column levels, and every pair of the two.
+/// Each included row goes into its group at every row level and the root, the same for the column
+/// levels, and every pair of the two.
 fn check_placements(
     rows: usize,
     row_width: usize,
@@ -976,7 +953,6 @@ pub(crate) fn evaluate_matrix(
                 })
             });
         for (position, row_group, col_position, col_group) in cells {
-            // A row and column with no source rows in common show nothing.
             let Some(subset) = intersections.get(&Intersection {
                 row_group,
                 col_group,
@@ -1026,8 +1002,7 @@ pub(crate) fn evaluate_matrix(
     Ok(matrix)
 }
 
-/// The header of column `column` of `fields`: its first row when the data
-/// has headers, else Excel's generated `Row Field 1`, `Value 1`.
+/// Its first row when the data has headers, else Excel's generated `Row Field 1`, `Value 1`.
 fn header_name(fields: &EvalMatrix, has_headers: bool, column: usize, generated: &str) -> Value {
     if has_headers {
         fields.value(0, column)
@@ -1036,10 +1011,8 @@ fn header_name(fields: &EvalMatrix, has_headers: bool, column: usize, generated:
     }
 }
 
-/// The label of a group at level `field` of its axis: its key, or for a
-/// total, `Total` (`Grand Total` when the axis also shows subtotals) in the
-/// grand total's first field and nothing in a subtotal's remaining fields,
-/// as Excel labels them.
+/// A total shows `Total` (`Grand Total` when the axis also shows subtotals) in the grand total's
+/// first field and nothing in a subtotal's remaining fields, as in Excel.
 fn axis_label(fields: &[Value], field: usize, total_depth: i32) -> Value {
     match fields.get(field) {
         Some(key) => key.clone(),

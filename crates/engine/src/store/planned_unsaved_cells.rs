@@ -22,7 +22,6 @@ const NEW_SHEET: u32 = 5;
 
 type Place = (u32, u32);
 
-/// What a transaction writes to the sheets, one step after the other.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PlannedStep<'s> {
     /// The row and the column of each cell. None is written unless `last`, the last
@@ -43,7 +42,6 @@ enum PlannedStep<'s> {
     },
 }
 
-/// The answer for the host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlannedRoom {
     Fits,
@@ -59,7 +57,7 @@ pub enum PlannedRoom {
     Unreadable,
 }
 
-/// The unsaved cells of a sheet as the steps so far leave them.
+/// After the steps so far.
 struct PlannedSheet {
     row_count: u32,
     column_count: u32,
@@ -73,8 +71,7 @@ struct PlannedSheet {
 }
 
 impl CellStore {
-    /// Plans the steps without changing anything. `count_max` is the limit of each
-    /// sheet.
+    /// Changes nothing. `count_max` is the limit of each sheet.
     #[must_use]
     pub fn planned_room(&self, steps: &[u32], count_max: usize) -> PlannedRoom {
         // A transaction writes to few sheets.
@@ -291,7 +288,7 @@ impl PlannedSheet {
     }
 }
 
-/// Takes the first step off `rest`, with its sheet. `None` when it isn't one.
+/// `None` when it isn't one.
 fn read_step<'s>(rest: &mut &'s [u32]) -> Option<(u32, PlannedStep<'s>)> {
     let [kind, sheet] = read_numbers(rest)?;
     let axis_of = |is_column: u32| {

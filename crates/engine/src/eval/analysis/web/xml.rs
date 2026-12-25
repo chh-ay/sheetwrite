@@ -1,26 +1,19 @@
-//! The XML that FILTERXML reads: one well-formed document without a DTD,
-//! parsed into a tree held in document order, as Excel's XML parser loads
-//! it. Text that is only XML white space is dropped, the way Excel loads a
-//! document without keeping white space; CDATA sections are kept as written.
+//! One well-formed document without a DTD, as Excel's XML parser loads it: text that is only XML
+//! white space is dropped, and CDATA sections are kept as written.
 
 use crate::convert::{u32_from_usize, usize_from_u32};
 
-/// A node of the document. Nodes are stored in document order: an element,
-/// then its attributes, then its children.
+/// Stored in document order: an element, then its attributes, then its children.
 pub(super) struct Node {
     pub(super) kind: Kind,
     pub(super) parent: Option<u32>,
     /// The index after this node's last attribute or descendant.
     pub(super) end: u32,
-    /// The qualified name of an element, attribute or processing instruction.
     pub(super) name: Box<str>,
-    /// The text of a text, CDATA, comment or processing-instruction node, or
-    /// an attribute's value.
+    /// Of a text, CDATA, comment or processing-instruction node, or an attribute's value.
     pub(super) text: Box<str>,
-    /// The namespace URI of an element or attribute name.
     pub(super) namespace: Box<str>,
-    /// A text or CDATA node right after another one. XPath reads such a run
-    /// as one text node, starting at its first node.
+    /// XPath reads a run of text and CDATA nodes as one, starting at its first node.
     pub(super) continues_text: bool,
 }
 
@@ -35,19 +28,17 @@ pub(super) enum Kind {
     Instruction,
 }
 
-/// A parsed document: node 0 is the root.
 pub(super) struct Document {
     pub(super) nodes: Vec<Node>,
 }
 
-/// Why a document cannot be read; FILTERXML shows `#VALUE!` for each.
+/// FILTERXML shows `#VALUE!`.
 pub(super) struct Malformed;
 
 type Parsed<T> = Result<T, Malformed>;
 
 const XML_NAMESPACE: &str = "http://www.w3.org/XML/1998/namespace";
 
-/// The white space XML trims: space, tab, line feed and carriage return.
 pub(super) const fn is_xml_space(character: char) -> bool {
     matches!(character, ' ' | '\t' | '\n' | '\r')
 }
@@ -56,8 +47,8 @@ const fn is_xml_char(character: char) -> bool {
     matches!(character, '\t' | '\n' | '\r' | '\u{20}'..='\u{D7FF}' | '\u{E000}'..='\u{FFFD}' | '\u{10000}'..)
 }
 
-/// XML 1.0's name start characters (§2.3), by code point ranges: no Unicode
-/// property table, which would stay in the engine's first module.
+/// XML 1.0 §2.3, by code point ranges: no Unicode property table, which would stay in the engine's
+/// first module.
 pub(super) const fn is_name_start(character: char) -> bool {
     matches!(
         character,
@@ -79,7 +70,7 @@ pub(super) const fn is_name_start(character: char) -> bool {
     )
 }
 
-/// XML 1.0's name characters (§2.3).
+/// XML 1.0 §2.3.
 pub(super) const fn is_name_char(character: char) -> bool {
     is_name_start(character)
         || matches!(
@@ -88,7 +79,6 @@ pub(super) const fn is_name_char(character: char) -> bool {
         )
 }
 
-/// The prefix of a qualified name, empty when it has none.
 fn prefix(name: &str) -> &str {
     name.split_once(':').map_or("", |(prefix, _)| prefix)
 }
@@ -96,14 +86,11 @@ fn prefix(name: &str) -> &str {
 struct Parser<'a> {
     rest: &'a str,
     nodes: Vec<Node>,
-    /// The open elements, innermost last.
     open: Vec<u32>,
-    /// Namespace declarations in scope: prefix, URI and the depth of `open`
-    /// at which they were declared.
+    /// Prefix, URI and the depth of `open` at which they were declared.
     namespaces: Vec<Declaration>,
 }
 
-/// A namespace prefix, its URI and the depth it was declared at.
 type Declaration = (Box<str>, Box<str>, usize);
 
 impl<'a> Parser<'a> {
@@ -124,7 +111,6 @@ impl<'a> Parser<'a> {
         skipped
     }
 
-    /// Text up to `terminator`, which is consumed.
     fn until(&mut self, terminator: &str) -> Parsed<&'a str> {
         let (text, rest) = self.rest.split_once(terminator).ok_or(Malformed)?;
         if !text.chars().all(is_xml_char) {
@@ -182,8 +168,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// A text run between markup, with its references replaced. White space
-    /// alone adds no node.
+    /// White space alone adds no node.
     fn text(&mut self) -> Parsed<()> {
         let end = self.rest.find('<').unwrap_or(self.rest.len());
         let (raw, rest) = self.rest.split_at(end);
@@ -270,7 +255,6 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// A text or CDATA node, marked when it continues a text run.
     fn push_text(&mut self, kind: Kind, text: String) {
         let parent = self.open.last().copied();
         let continues_text = self.nodes.last().is_some_and(|previous| {
@@ -284,7 +268,6 @@ impl<'a> Parser<'a> {
         &mut self.nodes[usize_from_u32(index)]
     }
 
-    /// Whether no element is open: only the root, outside the document element.
     const fn at_document_level(&self) -> bool {
         self.open.len() == 1
     }
@@ -336,8 +319,7 @@ impl<'a> Parser<'a> {
     }
 }
 
-/// `raw` with its character and predefined entity references replaced.
-/// Any other entity is undefined without a DTD.
+/// Any but the character and predefined entity references is undefined without a DTD.
 fn expand_references(raw: &str) -> Parsed<String> {
     let mut text = String::with_capacity(raw.len());
     let mut rest = raw;
@@ -405,8 +387,7 @@ impl Document {
         &self.nodes[usize_from_u32(index)]
     }
 
-    /// The children of `index`, in document order: its descendants whose
-    /// parent it is, without its attributes.
+    /// Without its attributes.
     pub(super) fn children(&self, index: u32) -> impl Iterator<Item = u32> + '_ {
         let end = self.node(index).end;
         let first = index + 1;
@@ -417,8 +398,7 @@ impl Document {
         .filter(move |&child| self.node(child).kind != Kind::Attribute)
     }
 
-    /// The text XPath gives a node: an element's or the root's descendant
-    /// text, or the node's own text.
+    /// An element's or the root's descendant text, or the node's own text.
     pub(super) fn string_value(&self, index: u32) -> String {
         let node = self.node(index);
         match node.kind {

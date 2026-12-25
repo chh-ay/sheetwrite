@@ -1,5 +1,3 @@
-//! Rounding, factorial, combinatorics, and sum-of-squares functions.
-
 use crate::calc::Ast;
 use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
@@ -41,9 +39,8 @@ family_functions! {
     SUMXMY2,
 }
 
-/// The arguments of `function` that take one value: every argument, except
-/// the number lists and the coefficients of SERIESSUM. FACTDOUBLE,
-/// MULTINOMIAL, SERIESSUM and SQRTPI came from the Analysis ToolPak.
+/// The number lists and the coefficients of SERIESSUM are arrays. FACTDOUBLE, MULTINOMIAL,
+/// SERIESSUM and SQRTPI came from the Analysis ToolPak.
 pub(super) const fn value_args(function: Function) -> ValueArgs {
     match function {
         Function::SERIESSUM => ValueArgs::at(&[0, 1, 2]).of_tool_pak(),
@@ -62,13 +59,11 @@ pub(super) const fn value_args(function: Function) -> ValueArgs {
     }
 }
 
-/// Functions whose arguments are number lists. See
-/// [`super::Family::reference_cells`] for what this changes.
+/// Those that take number lists. See [`super::Family::reference_cells`].
 pub(crate) const fn reads_cells_as_references(function: Function) -> bool {
     matches!(function, Function::MULTINOMIAL | Function::SUMSQ)
 }
 
-/// The largest arguments whose results are finite IEEE doubles.
 const MAX_FACTORIAL_ARGUMENT: f64 = 170.0;
 const MAX_DOUBLE_FACTORIAL_ARGUMENT: f64 = 300.0;
 
@@ -76,9 +71,8 @@ pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResu
     calculate(function, values).map_or_else(Value::Error, Value::number)
 }
 
-/// SUMSQ of one range reference, read cell by cell without a value list: a number cell is
-/// read directly, any other cell is evaluated. `None` when the argument is not a range, so
-/// the caller takes the general path.
+/// Read cell by cell, without a value list. `None` when the argument is not a range, so the caller
+/// takes the general path.
 pub(in crate::eval) fn streamed_sum_squares(
     store: &CellStore,
     arguments: &[Ast],
@@ -124,12 +118,10 @@ pub(in crate::eval) fn streamed_sum_squares(
 struct RangeContext<'a, 'p> {
     store: &'a CellStore,
     pass: &'a mut EvalPass<'p>,
-    /// Depth of the function call; the cells it reads evaluate one level deeper.
     depth: usize,
 }
 
 impl RangeContext<'_, '_> {
-    /// The number in a cell that `source` stores.
     fn number(
         &mut self,
         source: &SheetData,
@@ -160,8 +152,7 @@ impl RangeContext<'_, '_> {
     }
 }
 
-/// Walks a range in row-major order. It does not check the end: callers read at
-/// most the range length that `RangeReader` validated.
+/// It does not check the end: callers read at most the range length that `RangeReader` validated.
 struct NumberCursor<'a> {
     /// `None` when the sheet stores none of the cells, so all are empty.
     source: Option<&'a SheetData>,
@@ -200,7 +191,7 @@ impl<'a> NumberCursor<'a> {
     }
 }
 
-/// Read both references directly, preserving left-before-right error precedence.
+/// An error on the left wins over one on the right.
 pub(in crate::eval) fn streamed_paired_squares(
     store: &CellStore,
     function: Function,
@@ -315,7 +306,6 @@ fn calculate(function: Function, values: &FuncAccumulator) -> FormulaResult<f64>
     }
 }
 
-/// SQRTPI(number): the square root of number × π; `#NUM!` below zero.
 fn sqrt_pi(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 1, 1)?;
     let number = number_arg(values, 0, None)?;
@@ -325,8 +315,7 @@ fn sqrt_pi(values: &FuncAccumulator) -> FormulaResult<f64> {
     Ok((number * std::f64::consts::PI).sqrt())
 }
 
-/// CEILING.MATH or FLOOR.MATH(number, [significance], [mode]): a nonzero
-/// mode turns the rounding direction around for negative numbers.
+/// A nonzero mode turns the rounding direction around for negative numbers.
 fn round_math(values: &FuncAccumulator, is_ceiling: bool) -> FormulaResult<f64> {
     require_arity(values, 1, 3)?;
     let number = number_arg(values, 0, None)?;
@@ -340,7 +329,6 @@ fn round_math(values: &FuncAccumulator, is_ceiling: bool) -> FormulaResult<f64> 
     Ok(nearby_multiple(number, significance, rounding))
 }
 
-/// SUMSQ(number, ...).
 fn sum_squares(values: &FuncAccumulator) -> FormulaResult<f64> {
     if values.arg_count() == 0 {
         return Err(FormulaError::Value);
@@ -354,8 +342,7 @@ fn sum_squares(values: &FuncAccumulator) -> FormulaResult<f64> {
     Ok(result)
 }
 
-/// MULTINOMIAL(number, ...): the factorial of the sum over the product of
-/// the factorials, built as a product of combinations; `#NUM!` below zero.
+/// As a product of combinations, which overflows later than the factorials.
 fn multinomial(values: &FuncAccumulator) -> FormulaResult<f64> {
     if values.arg_count() == 0 {
         return Err(FormulaError::Value);
@@ -375,10 +362,8 @@ fn multinomial(values: &FuncAccumulator) -> FormulaResult<f64> {
     Ok(result)
 }
 
-/// SUMX2MY2, SUMX2PY2 or `SUMXMY2(array_x, array_y)` over the pairs where
-/// both are numbers; `#DIV/0!` without such a pair. An argument that is one
-/// error gives it and one empty cell is `#VALUE!`; then arrays of different
-/// sizes are `#N/A`, before an error among their values.
+/// `#DIV/0!` without a pair of numbers. An argument that is one error gives it and one empty cell
+/// is `#VALUE!`; then arrays of different sizes are `#N/A`, before an error among their values.
 fn paired_sum(function: Function, values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 2, 2)?;
     let left = values.arg(0).ok_or(FormulaError::Value)?;
@@ -424,7 +409,6 @@ const fn paired_result(sum: f64, has_pair: bool) -> FormulaResult<f64> {
     }
 }
 
-/// SERIESSUM(x, n, m, coefficients): Σ coefficient × x^(n + index × m).
 fn series_sum(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 4, 4)?;
     let base = number_arg(values, 0, None)?;
@@ -449,12 +433,9 @@ fn series_sum(values: &FuncAccumulator) -> FormulaResult<f64> {
     Ok(sum)
 }
 
-/// The item count and the chosen count of COMBIN, COMBINA, PERMUT and
-/// PERMUTATIONA.
 type Choice = (f64, f64);
 
-/// Reads the [`Choice`] arguments. Each one is truncated, and a negative one
-/// is `#NUM!`.
+/// Truncated; a negative one is `#NUM!`.
 fn choice_counts(values: &FuncAccumulator) -> Result<Choice, FormulaError> {
     require_arity(values, 2, 2)?;
     let total = number_arg(values, 0, None)?.trunc();
@@ -465,7 +446,6 @@ fn choice_counts(values: &FuncAccumulator) -> Result<Choice, FormulaError> {
     Ok((total, chosen))
 }
 
-/// One pair's term of SUMX2MY2, SUMX2PY2 or SUMXMY2.
 fn paired_term(function: Function, left: f64, right: f64) -> f64 {
     if function == Function::SUMX2MY2 {
         left * left - right * right
@@ -476,7 +456,7 @@ fn paired_term(function: Function, left: f64, right: f64) -> f64 {
     }
 }
 
-/// FACTDOUBLE(number): TRUE and FALSE are `#VALUE!`, and -1 gives 1.
+/// TRUE and FALSE are `#VALUE!`, and -1 gives 1.
 fn double_factorial(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 1, 1)?;
     if matches!(values.arg_value(0), Some(Value::Bool(_))) {

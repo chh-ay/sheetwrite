@@ -1,13 +1,8 @@
-//! REDUCE and SCAN: a LAMBDA called with an accumulator and each element of
-//! an array in turn.
-
 use super::*;
 
-/// Whether REDUCE gives an array: its function's body does with the
-/// accumulator shaped as the initial value and each element a scalar. An
-/// accumulator becomes an array only through the body, so that body
-/// produces one already (`REDUCE(1,{1,2,3},LAMBDA(a,b,SEQUENCE(b)))` has 3
-/// rows in Excel).
+/// As its function's body does with the accumulator shaped as the initial value and each element a
+/// scalar. An accumulator becomes an array only through the body, so that body produces one already
+/// (`REDUCE(1,{1,2,3},LAMBDA(a,b,SEQUENCE(b)))` has 3 rows in Excel).
 pub(super) fn reduce_produces_array<'a>(arguments: &'a [Ast], shapes: Shapes<'a>) -> bool {
     if shapes.nesting >= CALL_DEPTH_LIMIT {
         return false;
@@ -29,8 +24,7 @@ pub(super) fn reduce_produces_array<'a>(arguments: &'a [Ast], shapes: Shapes<'a>
     body_produces_array(callee, created, &[accumulator, Kind::Scalar], shapes)
 }
 
-/// REDUCE: the accumulator can be an array, and its size can change from
-/// one element to the next, as in Excel.
+/// The accumulator's size can change from one element to the next, as in Excel.
 pub(super) fn reduce(
     context: &mut Context<'_, '_>,
     arguments: &[Ast],
@@ -49,9 +43,8 @@ pub(super) fn reduce(
         return Err(FormulaError::Value);
     }
     let mut slots = Vec::with_capacity(2);
-    // A body's shape depends only on its parameters' kinds, so for two
-    // one-value parameters it is decided once: walking it for each element
-    // cost the reduce-lambda gate rows 14%.
+    // A body's shape depends only on its parameters' kinds, so for two one-value parameters it is
+    // decided once and not for each element.
     let mut scalar_call_is_array = None;
     for index in 0..array.matrix.cell_count() {
         let element = array.element(index);
@@ -90,8 +83,7 @@ pub(super) fn reduce(
     }
 }
 
-/// SCAN: each accumulator must be one value; an array is #CALC!, as in
-/// Excel.
+/// Each accumulator must be one value; an array is #CALC!, as in Excel.
 pub(super) fn scan(
     context: &mut Context<'_, '_>,
     arguments: &[Ast],

@@ -13,11 +13,10 @@ use crate::spill::{SpillRange, VacatedSpill};
 use crate::types::{CellKey, FormulaError, FormulaResult, StringStorage, Value, KIND_EMPTY};
 use sheetwrite_base::LineShift;
 
-/// Output cells one pivot may fill; more gives `#NUM!`.
+/// More gives `#NUM!`.
 pub(crate) const MAX_PIVOT_OUTPUT_CELLS: usize = 1_000_000;
 
-/// Writes `value` as the calculated value of a pivot anchor. An anchor that
-/// holds a source or a formula keeps it. Returns whether the value changed.
+/// An anchor that holds a source or a formula keeps it. Returns whether the value changed.
 fn set_anchor_value(
     data: &mut SheetData,
     strings: &mut StringStorage,
@@ -43,10 +42,8 @@ fn set_anchor_value(
     true
 }
 
-/// Whether the dirty cells of a finished pass cut `attempt`: a write inside
-/// it that the output does not own, so the output must be placed again.
-/// A dirty rectangle that meets `attempt`, or a whole-sheet dirty state,
-/// always counts as a cut.
+/// A write inside `attempt` that the output does not own, so the output must be placed again. A
+/// dirty rectangle that meets `attempt`, or a whole-sheet dirty state, always counts as one.
 pub(super) fn attempt_cut(data: &SheetData, attempt: SpillRange, installed: bool) -> bool {
     let cut = |cell: CellKey| {
         attempt.contains(cell) && (!installed || data.spill.owner(cell) != Some(attempt.anchor))
@@ -65,9 +62,7 @@ pub(super) fn attempt_cut(data: &SheetData, attempt: SpillRange, installed: bool
     }
 }
 
-/// Moves the anchor's row or column `index` with an insert or a delete. An
-/// anchor whose line is deleted moves to the first one left at the deletion,
-/// as core moves it.
+/// An anchor whose line is deleted moves to the first one left at the deletion, as core moves it.
 pub(super) fn shift_anchor(index: u32, shift: LineShift, length_after: usize) -> u32 {
     shift.carry_line(index).unwrap_or_else(|| {
         let (LineShift::Insert(lines) | LineShift::Remove(lines)) = shift else {
@@ -78,18 +73,14 @@ pub(super) fn shift_anchor(index: u32, shift: LineShift, length_after: usize) ->
     })
 }
 
-/// What placing a pivot's output did.
 pub(super) struct OutputPlacement {
     /// The cells whose value changed, and anchors the vacated cells may unblock.
     pub(super) changed: Vec<CellKey>,
-    /// Whether the output was placed, or why not.
     pub(super) placed: FormulaResult<()>,
 }
 
 impl CellStore {
-    /// Clears the output of the pivot at `range.anchor`, then admits and
-    /// installs `range` with `value_at(offset)` row-major, as a formula
-    /// spill does.
+    /// As a formula spill does. `value_at(offset)` is row-major.
     pub(super) fn place_pivot_output<V: Borrow<Value>>(
         &mut self,
         owner: SheetHandle,
@@ -161,8 +152,7 @@ impl CellStore {
             };
         }
 
-        // The anchor is the range's first cell. Listing it just before the
-        // row-major body keeps the output cells in ascending order, so the
+        // The anchor just before the row-major body keeps the cells in ascending order, so the
         // dirty list can take them without sorting.
         let strings = &mut self.strings;
         if set_anchor_value(data, strings, anchor, value_at(0).borrow()) {
@@ -181,10 +171,9 @@ impl CellStore {
         }
     }
 
-    /// Shows `error` at `anchor` and keeps `attempt` (or the anchor cell)
-    /// registered, so clearing a blocker or the anchor retries it. Returns
-    /// whether a cell changed, and the registered attempt: `None` when the
-    /// anchor lies outside the sheet.
+    /// Keeps `attempt` (or the anchor cell) registered, so clearing a blocker or the anchor retries
+    /// it. Returns whether a cell changed, and the registered attempt: `None` when the anchor lies
+    /// outside the sheet.
     pub(super) fn show_output_error(
         &mut self,
         owner: SheetHandle,
@@ -202,22 +191,18 @@ impl CellStore {
 
         let mut changed = self.vacate_pivot(owner, anchor);
         let data = &mut self.sheets[owner];
-        // The anchor is inside the sheet, so its one-cell range exists.
         let range = attempt.or_else(|| SpillRange::new(anchor, 1, 1));
         if let Some(registered) = range {
             data.spill.register_attempt(registered);
         }
         if set_anchor_value(data, &mut self.strings, anchor, &Value::Error(error)) {
-            // Before the cleared cells, which `clear` lists row-major after
-            // the anchor, so the dirty list takes them without sorting.
+            // Before the cleared cells, so the dirty list takes them without sorting.
             changed.insert(0, anchor);
         }
         (self.mark_pivot_cells_dirty(owner, changed), range)
     }
 
-    /// Removes the installed output of the pivot at `anchor`, but not its
-    /// anchor value. Returns the cleared cells and the anchors they may
-    /// unblock.
+    /// Leaves the anchor value. Returns the cleared cells and the anchors they may unblock.
     fn vacate_pivot(&mut self, owner: SheetHandle, anchor: CellKey) -> Vec<CellKey> {
         let data = &mut self.sheets[owner];
         let vacated_range = data.spill.installed(anchor);
@@ -228,7 +213,7 @@ impl CellStore {
         changed
     }
 
-    /// Removes a deleted pivot's output, attempt and anchor value.
+    /// Also its attempt and anchor value.
     pub(super) fn remove_pivot_output(&mut self, owner: SheetHandle, anchor: CellKey) {
         let mut changed = self.vacate_pivot(owner, anchor);
         let data = &mut self.sheets[owner];
@@ -247,10 +232,9 @@ impl CellStore {
         self.mark_pivot_cells_dirty(owner, changed);
     }
 
-    /// Marks changed output cells dirty so the formulas reading them, and
-    /// pivots whose source holds them, update. Returns whether any changed.
-    /// The pass that follows reports them to chart tracking as dirty seeds:
-    /// output cells have no source value, so the report lists each one once.
+    /// So the formulas and pivots that read them update. Returns whether any changed. The pass that
+    /// follows reports them to chart tracking: output cells have no source value, so the report
+    /// lists each one once.
     pub(super) fn mark_pivot_cells_dirty(
         &mut self,
         owner: SheetHandle,

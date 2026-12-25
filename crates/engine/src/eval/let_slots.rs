@@ -1,19 +1,9 @@
-//! LET names resolved to slots when a formula is entered, and the slot frame
-//! a pass keeps for their values.
-//!
-//! A LET whose bindings are all plain scalar computations has every use of a
-//! binding name rewritten in place to [`Ast::LetName`]: the name stays, so the
-//! formula writes back unchanged, and the slot says which binding it reads.
-//! Evaluation then reads the original tree. A use evaluates its binding's
-//! expression the first time and keeps the value in the slot; it never copies
-//! the binding into the use, as the expansion of any other LET does.
-//!
-//! Every shape check (`range_from_ast`, array bounds and shapes) treats a
-//! scalar binding's use as a scalar, which is what it sees through the
-//! expansion too: such a binding is never a range, a reference or an array.
-//! A function call qualifies only when no shape check looks inside it
-//! ([`call_has_scalar_result`]). So results do not depend on which path a LET
-//! takes.
+//! LET names resolved to slots when a formula is entered, and the slot frame a pass keeps for their
+//! values. A LET whose bindings are all plain scalar computations has its uses rewritten in place
+//! to [`Ast::LetName`], which keeps the name, so the formula writes back unchanged. The first use
+//! evaluates the binding and keeps the value in the slot, instead of copying the binding into each
+//! use as the expansion does. A scalar binding is never a range, a reference or an array, so every
+//! shape check gives the same answer on both paths.
 
 use std::ptr;
 use std::rc::Rc;
@@ -31,18 +21,13 @@ use super::matrix::{range_from_ast, EvalMatrix};
 use super::reference::ast_contains_runtime_ref;
 use super::{ast_produces_array, expand_let_ast, valid_let_name, EvalPass};
 
-/// Rewrites, in place, the uses of the bindings of every LET in `ast` that
-/// [`let_resolvable`] accepts. Each outermost such LET numbers its slots from
-/// zero in tree order, nested LETs included. The formula's defined names
-/// are read through `names`.
+/// Each outermost LET numbers its slots from zero in tree order, nested LETs included.
 pub(crate) fn resolve_let_names(ast: &mut Ast, names: NameScope<'_>) {
     #[cfg(test)]
     if !RESOLVE_LET_NAMES.with(std::cell::Cell::get) {
         return;
     }
 
-    // A LET resolves its own nested LETs, or none of them when it is not
-    // resolvable.
     if let Ast::Func(Func::Let, arguments, _) = ast {
         if let_resolvable(arguments, names) {
             let mut bindings = Vec::new();
@@ -59,19 +44,13 @@ pub(crate) fn resolve_let_names(ast: &mut Ast, names: NameScope<'_>) {
 
 #[cfg(test)]
 thread_local! {
-    /// Tests turn resolution off to compare the resolved path with the
-    /// expanding path on the same formulas.
+    /// Tests turn it off to compare with the expanding path.
     pub(crate) static RESOLVE_LET_NAMES: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
 }
 
-/// Whether the LET with `args`, and every LET inside it, can read its
-/// bindings through slots:
-/// - its expansion succeeds, so the binding count, name and expanded-size
-///   limits are the expansion's own;
-/// - every binding of every LET in it is a scalar computation
-///   ([`scalar_binding`]);
-/// - nothing in it resolves references at run time (`OFFSET`, `INDIRECT`),
-///   and it calls no analysis function, `LAMBDA` included.
+/// Whether every LET in `args` can read its bindings through slots: its expansion succeeds, so its
+/// limits hold; every binding is a scalar computation; and nothing resolves references at run time
+/// (`OFFSET`, `INDIRECT`) or calls an analysis function, `LAMBDA` included.
 pub(crate) fn let_resolvable(arguments: &[Ast], names: NameScope<'_>) -> bool {
     expand_let_ast(arguments).is_ok()
         && arguments
@@ -80,8 +59,7 @@ pub(crate) fn let_resolvable(arguments: &[Ast], names: NameScope<'_>) -> bool {
         && lets_have_scalar_bindings(arguments, names)
 }
 
-/// Whether each LET call in `args` (the arguments of a LET) has only scalar
-/// bindings, and nothing outside the core function set is called.
+/// Also that nothing outside the core function set is called.
 fn lets_have_scalar_bindings(arguments: &[Ast], names: NameScope<'_>) -> bool {
     let last = arguments.len().saturating_sub(1);
     arguments[..last].chunks(2).all(|pair| {
@@ -109,10 +87,8 @@ fn nested_lets_scalar(ast: &Ast, names: NameScope<'_>) -> bool {
     }
 }
 
-/// Whether a binding expression is a scalar computation: a constant, another
-/// binding's name, a call with a scalar result ([`call_has_scalar_result`]),
-/// or an operator over constants, single cells, names and such calls. A bare
-/// cell is not one, because a function reads it as a one-cell range.
+/// A constant, another binding's name, a call with a scalar result, or an operator over those and
+/// single cells. A bare cell is not one, because a function reads it as a one-cell range.
 pub(crate) fn scalar_binding(expression: &Ast, names: NameScope<'_>) -> bool {
     match expression {
         Ast::Num(_) | Ast::Str(_) | Ast::Bool(_) | Ast::Error(_) | Ast::Name(_) => true,
@@ -182,15 +158,9 @@ fn scalar_operand(ast: &Ast, names: NameScope<'_>) -> bool {
     }
 }
 
-/// Whether `call` is a scalar to every shape check, so a
-/// name bound to it reads like the call itself. Excluded:
-/// - calls that can return a reference or that shape checks see through:
-///   `INTERSECT`, `UNION`, `INDEX`, `CHOOSE`, `OFFSET`, `INDIRECT`,
-///   `ANCHORARRAY` (spill references) and `LET`;
-/// - calls that produce an array ([`ast_produces_array`]): the array
-///   functions and anything over them;
-/// - analysis functions, whose array hooks decide their shape;
-/// - calls whose arguments hold a LET that cannot resolve.
+/// Whether `call` is a scalar to every shape check, so a name bound to it reads like the call
+/// itself: no call that can return a reference or that shape checks see through, none that produces
+/// an array, no analysis function, and no argument with a LET that cannot resolve.
 fn call_has_scalar_result(call: &Ast, names: NameScope<'_>) -> bool {
     let Ast::Func(func, arguments, _) = call else {
         return false;
@@ -219,11 +189,9 @@ fn call_has_scalar_result(call: &Ast, names: NameScope<'_>) -> bool {
             .all(|argument| nested_lets_scalar(argument, names))
 }
 
-/// One visible binding while resolving: its name and slot.
 type Binding = (String, u32);
 
-/// Resolves the LET with `args`: each binding's expression sees the bindings
-/// before it, the result expression sees all of them.
+/// Each binding's expression sees the bindings before it, the result expression all of them.
 fn resolve_scope(arguments: &mut [Ast], bindings: &mut Vec<Binding>, next: &mut u32) {
     let outer = bindings.len();
     let last = arguments.len() - 1;
@@ -313,7 +281,6 @@ pub(crate) struct LetFrame {
     /// its outermost resolved LET has opened them.
     resolved_base: Option<usize>,
     expanded: Vec<KeptBinding>,
-    /// Where the slots of the expanded LET being evaluated start.
     expanded_base: usize,
     /// Slots of calls that wait for a recursive call to end.
     waiting: Vec<(usize, KeptBinding)>,
@@ -327,7 +294,6 @@ pub(crate) struct KeptBinding {
     pub(crate) array: Option<Result<SharedArray, FormulaError>>,
 }
 
-/// An array a LET binding evaluated to, shared by each use of the binding.
 #[derive(Clone)]
 pub(crate) struct SharedArray {
     pub(crate) rows: usize,
@@ -335,8 +301,7 @@ pub(crate) struct SharedArray {
     pub(crate) values: Rc<[Value]>,
 }
 
-/// Which resolved slots a LET opened: its own, above those of the formula
-/// that was being evaluated, or none because it shares its enclosing LET's.
+/// None when it shares its enclosing LET's.
 pub(crate) enum ResolvedScope {
     Outermost {
         /// The resolved base of the formula that was being evaluated.
@@ -424,11 +389,9 @@ impl LetFrame {
         Some(current)
     }
 
-    /// Opens the resolved slots of a LET whose first binding has
-    /// `first_slot`. Only a formula's outermost resolved LET numbers its
-    /// first binding zero; it opens slots above any in use. A nested LET's
-    /// slots follow its enclosing LET's, so it shares the open ones. Returns
-    /// what [`LetFrame::close_resolved`] restores.
+    /// Only a formula's outermost resolved LET numbers its first binding zero; it opens slots above
+    /// any in use. A nested LET's slots follow its enclosing LET's, so it shares the open ones.
+    /// Returns what [`LetFrame::close_resolved`] restores.
     pub(crate) const fn open_resolved(&mut self, first_slot: u32) -> ResolvedScope {
         if first_slot != 0 {
             return ResolvedScope::Nested;
@@ -437,8 +400,6 @@ impl LetFrame {
         ResolvedScope::Outermost { enclosing }
     }
 
-    /// Drops the formula's resolved slots when the LET that opened them ends,
-    /// and returns to the slots of the formula that was being evaluated.
     pub(crate) fn close_resolved(&mut self, scope: ResolvedScope) {
         let ResolvedScope::Outermost { enclosing } = scope else {
             return;
@@ -448,8 +409,6 @@ impl LetFrame {
         }
     }
 
-    /// Points resolved `slot` at its binding expression and forgets any value
-    /// it held, so the LET evaluates its bindings afresh.
     pub(crate) fn bind(&mut self, slot: u32, expression: &Ast) {
         let Some(base) = self.resolved_base else {
             return;
@@ -463,13 +422,11 @@ impl LetFrame {
         self.bindings[index] = expression;
     }
 
-    /// The value of resolved `slot`, once its binding has been evaluated.
     pub(crate) fn resolved_value(&self, slot: u32) -> Option<EvalResult> {
         let index = self.resolved_base? + usize_from_u32(slot);
         self.values.get(index).cloned().flatten()
     }
 
-    /// Keeps the value of resolved `slot`.
     pub(crate) fn remember_resolved(&mut self, slot: u32, value: EvalResult) {
         let Some(base) = self.resolved_base else {
             return;
@@ -511,9 +468,6 @@ impl LetFrame {
 }
 
 impl CellStore {
-    /// Evaluates a LET whose names were resolved to slots when the formula
-    /// was entered: binds each slot to its expression in the original tree,
-    /// then evaluates the result expression.
     #[inline(never)]
     pub(super) fn eval_let_family(
         &self,
@@ -541,8 +495,6 @@ impl CellStore {
         value
     }
 
-    /// The value of a resolved LET name: its slot's value, or its binding's
-    /// value on first use, kept in the slot.
     #[inline(never)]
     pub(super) fn eval_let_name_family(
         &self,

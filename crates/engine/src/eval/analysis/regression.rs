@@ -1,5 +1,3 @@
-//! Least-squares arrays, FREQUENCY, MODE.MULT, PROB and legacy statistical names.
-
 use super::super::array::{ast_produces_array, Shapes};
 use super::super::functions::{numeric_entries, require_arity, FuncAccumulator};
 use super::super::lift::ValueArgs;
@@ -51,10 +49,9 @@ pub(super) const fn value_args(function: Function) -> ValueArgs {
     }
 }
 
-/// PERCENTILE, QUARTILE and PERCENTRANK read their data as PERCENTILE.INC
-/// does: text in a one-cell reference is skipped, so `PERCENTILE(A1,0.3)` is
-/// #NUM! when A1 holds text (verified in Excel 16.0.20625). RANK skips an
-/// empty cell. See [`super::Family::reference_cells`].
+/// Text in a one-cell reference is skipped, so `PERCENTILE(A1,0.3)` is #NUM! when A1 holds text
+/// (verified in Excel 16.0.20625). RANK skips an empty cell. See
+/// [`super::Family::reference_cells`].
 pub(crate) const fn reads_cells_as_references(function: Function) -> bool {
     matches!(
         function,
@@ -68,8 +65,7 @@ const QR_DEPENDENCE_FACTOR: f64 = 64.0;
 const QR_WORK_PER_CELL: usize = 4;
 const LINEST_MAX_ARGS: usize = 4;
 
-/// The legacy names use the same rules as their current names. The array
-/// functions evaluate through the array hooks only.
+/// The array functions evaluate through the array hooks only.
 pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResult {
     let current = match function {
         Function::PERCENTILE => Func::PercentileInc,
@@ -192,9 +188,7 @@ fn validate_prediction_resources(
     Ok(())
 }
 
-/// MODE.MULT holds a few words per input cell: the numbers, their sorted positions and
-/// one run per distinct value. Its memory is linear in the input cells, and the cell
-/// count is bounded by the work limit.
+/// Memory is linear in the input cells, whose count the work limit bounds.
 fn validate_mode_resources(cells: usize) -> Result<(), FormulaError> {
     if cells > SPILL_MAX_RECOMPUTE_CELLS {
         return Err(FormulaError::Num);
@@ -263,7 +257,7 @@ impl Evaluation<'_, '_> {
         Ok(EvalMatrix::new(1, 1, vec![value]))
     }
 
-    /// [`Self::matrix`] for a reader that skips empty cells.
+    /// For a reader that skips empty cells.
     fn stored_matrix(&mut self, ast: &Ast) -> Result<EvalMatrix, FormulaError> {
         let shapes = self.pass.shapes(self.store.name_scope(self.sheet));
         let is_range = range_from_ast(ast, shapes.names()).is_some();
@@ -406,10 +400,9 @@ fn numeric_values(matrix: &EvalMatrix) -> Result<Vec<f64>, FormulaError> {
         .collect()
 }
 
-/// Each bin counts the values above the next smaller bin and at most the bin.
-/// Results keep the order of `bins_array`; for equal bins, the first bin gets
-/// the count. The last row counts the values above the largest bin. A bin
-/// that is no number, also an error in a cell or among several bins, is left
+/// Each bin counts the values above the next smaller bin and at most the bin; the last row counts
+/// those above the largest. Results keep the order of `bins_array`, and the first of equal bins
+/// gets the count. A bin that is no number, also an error in a cell or among several bins, is left
 /// out; without any bin the first row is 0 and the last counts every value.
 fn frequency(
     evaluation: &mut Evaluation<'_, '_>,
@@ -474,9 +467,8 @@ fn frequency(
     ))
 }
 
-/// Returns every value that occurs most often, as one column, in the order of
-/// first occurrence. No repeated value gives #N/A. Only numbers count: text
-/// and logical values are skipped wherever they stand, as in MODE.SNGL.
+/// As one column, in the order of first occurrence. No repeated value gives #N/A. Text and logical
+/// values are skipped wherever they stand, as in MODE.SNGL.
 fn modes(
     evaluation: &mut Evaluation<'_, '_>,
     arguments: &[Ast],
@@ -511,8 +503,6 @@ fn modes(
             }
         }
     }
-    // The sort is stable, so each run of equal values starts at its first
-    // occurrence.
     let positions = super::sorted_positions(numbers.len(), &mut |left, right| {
         numbers[left].total_cmp(&numbers[right])
     });
@@ -531,7 +521,6 @@ fn modes(
     if highest < 2 {
         return Err(FormulaError::Na);
     }
-    // Mark the first occurrence of each mode, then read them in input order.
     let mut is_first_of_mode = vec![false; numbers.len()];
     for (first, count) in runs {
         is_first_of_mode[first] = count == highest;
@@ -578,9 +567,6 @@ const fn predictor_count(
     Err(FormulaError::Ref)
 }
 
-/// Positions of predictor values in an x matrix. One predictor uses the cells
-/// in order. Vertical data has one predictor per column, and horizontal data
-/// has one predictor per row.
 #[derive(Clone, Copy)]
 struct PredictorLayout {
     predictors: usize,
@@ -618,9 +604,6 @@ fn validate_fit_resources(observations: usize, predictors: usize) -> Result<(), 
     Ok(())
 }
 
-/// How LINEST, LOGEST, TREND and GROWTH fit: which way the observations run,
-/// whether the line has an intercept or the response is exponential, and
-/// whether the statistics rows are wanted.
 #[derive(Clone, Copy)]
 struct FitOptions {
     is_vertical: bool,
@@ -665,9 +648,8 @@ fn fit(
     })
 }
 
-/// The regression data with each mean taken out: one column per predictor,
-/// the responses (their logarithms for an exponential fit), and the means,
-/// which are zero for a line through the origin.
+/// The regression data with each mean taken out. An exponential fit uses the logarithms of the
+/// responses, and the means are zero for a line through the origin.
 struct CenteredData {
     columns: Vec<Vec<f64>>,
     means: Vec<f64>,
@@ -676,9 +658,8 @@ struct CenteredData {
 }
 
 impl CenteredData {
-    /// Reads and centers the data; `#VALUE!` for a value that is not a
-    /// number, and `#NUM!` for a response of an exponential fit that is not
-    /// positive.
+    /// `#VALUE!` for a value that is not a number, and `#NUM!` for a response of an exponential fit
+    /// that is not positive.
     fn read(
         y_matrix: &EvalMatrix,
         x_matrix: &EvalMatrix,
@@ -728,7 +709,6 @@ impl CenteredData {
         })
     }
 
-    /// LINEST's and LOGEST's statistics for the fitted `coefficients`.
     fn statistics(
         &self,
         factor: &QrFactor,
@@ -797,10 +777,9 @@ impl CenteredData {
     }
 }
 
-/// A QR factor of the centered predictor columns that drops dependent
-/// columns, whose coefficients and errors stay zero: the orthonormal basis
-/// of the independent columns, the predictors they came from, and the upper
-/// triangular factor R, indexed by basis row and predictor.
+/// A QR factor that drops dependent columns, whose coefficients and errors stay zero: the
+/// orthonormal basis, the predictors it came from, and the upper triangular R, indexed by basis row
+/// and predictor.
 struct QrFactor {
     orthogonal: Vec<Vec<f64>>,
     active: Vec<usize>,
@@ -808,9 +787,8 @@ struct QrFactor {
 }
 
 impl QrFactor {
-    /// Factors `columns` by Gram-Schmidt, orthogonalizing each column twice.
-    /// `keep_columns` leaves them in place for the statistics; otherwise
-    /// their buffers become the basis.
+    /// By Gram-Schmidt, orthogonalizing each column twice. `keep_columns` leaves them in place for
+    /// the statistics; otherwise their buffers become the basis.
     fn of(columns: &mut [Vec<f64>], keep_columns: bool, count: usize) -> Self {
         let predictor_count = columns.len();
         let mut orthogonal: Vec<Vec<f64>> = Vec::new();
@@ -846,8 +824,7 @@ impl QrFactor {
         }
     }
 
-    /// The coefficients that fit the centered `responses`, by back
-    /// substitution through R.
+    /// By back substitution through R.
     fn coefficients(&self, responses: &[f64], predictor_count: usize) -> Vec<f64> {
         let rank = self.active.len();
         let mut coefficients = vec![0.0; predictor_count];
@@ -865,7 +842,6 @@ impl QrFactor {
         coefficients
     }
 
-    /// The columns of R's inverse, for the standard errors.
     fn inverse_columns(&self) -> Vec<Vec<f64>> {
         let rank = self.active.len();
         let mut inverse_columns = vec![vec![0.0; rank]; rank];
@@ -882,9 +858,7 @@ impl QrFactor {
     }
 }
 
-/// Removes from `residual` its projection on each of the `orthogonal`
-/// columns, adding each projection to row `basis` of column `predictor` of
-/// `triangular`.
+/// Each projection is added to row `basis` of column `predictor` of `triangular`.
 fn project_out(
     residual: &mut [f64],
     orthogonal: &[Vec<f64>],
@@ -908,8 +882,7 @@ fn dot(left: &[f64], right: &[f64]) -> f64 {
 }
 
 impl Fit {
-    /// TREND's or GROWTH's values at the predictors in `predictions`, laid out
-    /// like them; `#NUM!` when a value overflows.
+    /// Laid out like `predictions`; `#NUM!` when a value overflows.
     fn predict(
         &self,
         predictions: &EvalMatrix,

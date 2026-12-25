@@ -1,15 +1,8 @@
-//! The arguments of the statistics that read numbers: MEDIAN, MODE.SNGL,
-//! LARGE, SMALL, RANK.EQ, PERCENTILE.INC, QUARTILE.INC, STDEV.S, STDEV.P,
-//! VAR.S, VAR.P, GEOMEAN, CORREL, COVARIANCE.S and COVARIANCE.P.
-//!
-//! A range argument is read in place through its [`RangeView`]: only its
-//! numbers are kept, not a value per cell. Every other argument reads as the
-//! function accumulator reads it, so the results and the error that wins are
-//! the same: an error cell or argument stops the evaluation at once, and an
-//! error that only reading a number reveals (text that isn't a number, a
-//! number that isn't finite) is reported when the statistic reads that
-//! argument. Only CORREL and the covariances keep errors in their place,
-//! because Excel compares the sizes of their lists first.
+//! The arguments of the statistics that read numbers. A range argument is read in place and only
+//! its numbers are kept. The results and the error that wins are the function accumulator's: an
+//! error cell or argument stops the evaluation at once, and an error that only reading a number
+//! reveals is reported when the statistic reads that argument. CORREL and the covariances keep
+//! errors in their place, because Excel compares the sizes of their lists first.
 
 use std::rc::Rc;
 
@@ -35,14 +28,12 @@ use super::statistics::{self, NumberStatistic, PairedKind};
 use super::value::aggregate_number;
 use super::{EvalAt, EvalPass};
 
-/// The cells of the arguments, in argument order.
 enum Cells {
     Numbers(Vec<f64>),
     /// Every cell, for a statistic that pairs cells by position.
     Paired(Vec<PairedCell>),
 }
 
-/// The numbers of a range, and whether one of them isn't finite.
 struct NumberList<'a> {
     numbers: &'a mut Vec<f64>,
     non_finite: bool,
@@ -62,7 +53,6 @@ impl NumberSink for NumberList<'_> {
     fn skipped(&mut self) {}
 }
 
-/// Every cell of a range, for a paired statistic.
 struct PairedList<'a>(&'a mut Vec<PairedCell>);
 
 impl NumberSink for PairedList<'_> {
@@ -90,8 +80,8 @@ impl NumberSink for PairedList<'_> {
     }
 }
 
-/// One argument: where its cells end, how many cells it has, its first
-/// value and the first error that reading its numbers gives.
+/// Where its cells end, how many it has, its first value and the first error that reading its
+/// numbers gives.
 struct Arg {
     end: usize,
     cells: usize,
@@ -99,24 +89,18 @@ struct Arg {
     deferred: Option<FormulaError>,
 }
 
-/// The numbers of one literal-only range in [`f64::total_cmp`] order, and
-/// whether one of its numbers isn't finite.
+/// In [`f64::total_cmp`] order.
 pub(crate) struct SortedNumbers {
     numbers: Box<[f64]>,
     non_finite: bool,
 }
 
-/// What reading a shared range for an order statistic gave: its sorted
-/// numbers, or the error the read stopped at.
+/// Or the error the read stopped at.
 pub(crate) type OrderedRange = Result<Rc<SortedNumbers>, FormulaError>;
 
-/// The sorted numbers of literal-only ranges that more than one LARGE, SMALL
-/// or RANK.EQ formula reads in one pass, by range group: each formula then
-/// selects or counts in the sorted list instead of reading every cell. A
-/// range with formula or spill cells is not kept, as for shared sums.
-///
-/// `slots` maps a group to its entry and is valid only where `entries`
-/// holds that group, so the pass drops only `entries`.
+/// The sorted numbers of literal-only ranges that more than one LARGE, SMALL or RANK.EQ formula
+/// reads in one pass, by range group. `slots` maps a group to its entry and is valid only where
+/// `entries` holds that group, so the pass drops only `entries`.
 #[derive(Default)]
 pub(crate) struct OrderedRanges {
     slots: Vec<u32>,
@@ -124,7 +108,6 @@ pub(crate) struct OrderedRanges {
 }
 
 impl OrderedRanges {
-    /// The range of `group`, when this pass has read it.
     pub(crate) fn get(&self, group: usize) -> Option<OrderedRange> {
         let slot = *self.slots.get(group)? as usize;
         self.entries
@@ -133,8 +116,7 @@ impl OrderedRanges {
             .map(|(_, range)| range.clone())
     }
 
-    /// Keeps `range` for `group` for the rest of the pass; `groups` is the
-    /// index's group count.
+    /// For the rest of the pass; `groups` is the index's group count.
     pub(crate) fn insert(&mut self, group: usize, groups: usize, range: OrderedRange) {
         if self.slots.len() != groups {
             self.slots.resize(groups, 0);
@@ -147,15 +129,13 @@ impl OrderedRanges {
     }
 }
 
-/// The arguments of a statistic, read once.
 pub(super) struct StatisticArgs {
     cells: Cells,
     args: Vec<Arg>,
-    /// Cells across all arguments, against the accumulator's cell limit.
+    /// Against the accumulator's cell limit.
     total_cells: usize,
     current: Option<Arg>,
-    /// The sorted numbers of the argument a shared range stood for; its
-    /// numbers are not in `cells`.
+    /// The numbers of a shared range; they are not in `cells`.
     ordered: Option<Rc<SortedNumbers>>,
     /// MODE.SNGL skips text and logical values written as arguments, as every
     /// statistic does in a range (verified in Excel 16.0.20625).
@@ -178,8 +158,7 @@ impl StatisticArgs {
         }
     }
 
-    /// The arguments as the function accumulator holds them, for the callers
-    /// that evaluate their arguments themselves.
+    /// For the callers that evaluate their arguments themselves.
     pub(super) fn from_accumulator(values: &FuncAccumulator, statistic: NumberStatistic) -> Self {
         let mut arguments = Self::new(statistic);
         for index in 0..values.arg_count() {
@@ -209,7 +188,7 @@ impl StatisticArgs {
         });
     }
 
-    /// Counts `cells` more cells against the accumulator's limit per call.
+    /// Against the accumulator's limit per call.
     const fn count_cells(&mut self, cells: usize) -> Result<(), FormulaError> {
         let total = self.total_cells.saturating_add(cells);
         if total > RANGE_CELL_LIMIT as usize {
@@ -236,7 +215,7 @@ impl StatisticArgs {
         }
     }
 
-    /// A value that is not an error, read from a range when `from_range`.
+    /// The value is not an error.
     fn push_value(&mut self, value: &Value, from_range: bool) {
         let skips_text = from_range || self.skips_written_values;
         match &mut self.cells {
@@ -249,8 +228,7 @@ impl StatisticArgs {
         }
     }
 
-    /// Keeps `error` in its place in a paired list; any other statistic ends
-    /// with it.
+    /// In its place in a paired list; any other statistic ends with it.
     fn push_error(&mut self, error: FormulaError) -> Result<(), FormulaError> {
         match &mut self.cells {
             Cells::Numbers(_) => Err(error),
@@ -278,7 +256,6 @@ impl StatisticArgs {
         self.args.get(index).map(|argument| &argument.first)
     }
 
-    /// The value of argument `index` when it holds only one.
     pub(super) fn lone_value(&self, index: usize) -> Option<&Value> {
         self.args
             .get(index)
@@ -286,8 +263,7 @@ impl StatisticArgs {
             .map(|argument| &argument.first)
     }
 
-    /// Whether an argument is empty, or one empty cell given alone rather than
-    /// inside a larger range.
+    /// One empty cell given alone rather than inside a larger range.
     pub(super) fn has_lone_empty_value(&self) -> bool {
         self.args
             .iter()
@@ -301,9 +277,8 @@ impl StatisticArgs {
             .map_or(0, |previous| previous.end)
     }
 
-    /// The numbers of the arguments in `args`, after their cell count is
-    /// checked against `max_cells` and the first error that reading their
-    /// numbers gives. A statistic may reorder them: it reads them once.
+    /// After their cell count is checked against `max_cells` and the first error that reading them
+    /// gives. A statistic may reorder them: it reads them once.
     fn numbers_of(
         &mut self,
         arguments: std::ops::Range<usize>,
@@ -329,7 +304,6 @@ impl StatisticArgs {
         Ok(numbers.get_mut(start..end).unwrap_or_default())
     }
 
-    /// The numbers of argument `index`, or none when it is absent.
     pub(super) fn numbers(
         &mut self,
         index: usize,
@@ -343,9 +317,8 @@ impl StatisticArgs {
         self.numbers_of(0..count, max_cells)
     }
 
-    /// The sorted numbers of the argument a shared literal range stood for.
-    /// Only LARGE, SMALL and RANK.EQ read their range this way, and only that
-    /// argument's numbers are missing from [`Self::numbers`].
+    /// Only LARGE, SMALL and RANK.EQ read their range this way, and only that argument's numbers
+    /// are missing from [`Self::numbers`].
     pub(super) fn ordered(&self) -> Option<&[f64]> {
         self.ordered.as_deref().map(|sorted| &*sorted.numbers)
     }
@@ -366,12 +339,10 @@ struct Reader<'a> {
     func: Func,
     sheet: SheetHandle,
     values: StatisticArgs,
-    /// The argument whose range may be read as a shared sorted list:
     /// LARGE and SMALL's array, RANK.EQ's reference.
     ordered_arg: Option<usize>,
 }
 
-/// One argument that a call passes on, read into `reader`.
 struct PassedList<'list, 'store> {
     reader: &'list mut Reader<'store>,
     first: Option<Value>,
@@ -398,14 +369,12 @@ impl ArgumentList for PassedList<'_, '_> {
     ) -> Result<Extent, FormulaError> {
         let value = self.reader.range(area, pass, depth)?;
         self.first.get_or_insert(value);
-        // The reader keeps no shapes.
         Ok(Extent::CELL)
     }
 }
 
 impl Reader<'_> {
-    /// Reads `area` as the function accumulator does, keeping only what the
-    /// statistic reads. Returns the area's first value.
+    /// Returns the area's first value.
     fn range(
         &mut self,
         area: CellRange,
@@ -449,9 +418,8 @@ impl Reader<'_> {
         Ok(view.cell(0, 0, pass))
     }
 
-    /// Reads `area` as [`Self::range`] does, from the sorted numbers this
-    /// pass keeps for it when more than one formula reads it and every cell
-    /// is a literal. Any other range is read cell by cell.
+    /// From the sorted numbers this pass keeps when more than one formula reads the range and every
+    /// cell is a literal. Any other range is read cell by cell.
     fn ordered_range(
         &mut self,
         area: CellRange,
@@ -495,8 +463,7 @@ impl Reader<'_> {
         Ok(view.cell(0, 0, pass))
     }
 
-    /// The areas of a union or a 3-D reference, area by area. Returns the
-    /// first value of the first area.
+    /// Returns the first value of the first area.
     fn areas(
         &mut self,
         reference: &Ast,
@@ -516,15 +483,13 @@ impl Reader<'_> {
         if let Some(value) = first {
             return Ok(value);
         }
-        // Every sheet of the span is smaller than the range: one blank keeps
-        // the argument.
+        // One blank keeps the argument.
         self.values.count_cells(1)?;
         self.values.push_value(&Value::Blank, true);
         Ok(Value::Blank)
     }
 
-    /// An argument that is not a written range: an array, or one value.
-    /// Returns its first value.
+    /// An array, or one value. Returns its first value.
     fn value(
         &mut self,
         argument: &Ast,
@@ -572,15 +537,13 @@ impl Reader<'_> {
         Ok(value)
     }
 
-    /// An argument that is one error, for a statistic that keeps errors.
     fn lone_error(&mut self, error: FormulaError) -> Result<Value, FormulaError> {
         self.values.push_error(error)?;
         self.values.count_cells(1)?;
         Ok(Value::Error(error))
     }
 
-    /// Pushes the `values` of an array argument; the first error stops,
-    /// unless the statistic keeps errors.
+    /// The first error stops, unless the statistic keeps errors.
     fn push_matrix_values(
         &mut self,
         values: impl Iterator<Item = Value>,
@@ -597,8 +560,7 @@ impl Reader<'_> {
         Ok(())
     }
 
-    /// The range argument `area` at position `index`: the ordered argument
-    /// keeps its order, any other reads as a range.
+    /// The ordered argument keeps its order, any other reads as a range.
     fn range_arg(
         &mut self,
         index: usize,
@@ -613,7 +575,7 @@ impl Reader<'_> {
         }
     }
 
-    /// Reads every argument in order, as the function accumulator does.
+    /// In order, as the function accumulator does.
     fn read(
         mut self,
         arguments: &[Ast],
@@ -640,8 +602,7 @@ impl Reader<'_> {
     }
 }
 
-/// The numbers of `view`, a range of `cells` literal cells, sorted for
-/// [`OrderedRanges`].
+/// For [`OrderedRanges`].
 fn sorted_numbers(view: &RangeView<'_>, cells: usize, pass: &mut EvalPass<'_>) -> OrderedRange {
     let mut numbers = Vec::new();
     if numbers.try_reserve_exact(cells).is_err() {
@@ -669,8 +630,7 @@ pub(super) struct StatisticCall<'a> {
 }
 
 impl CellStore {
-    /// CORREL or COVARIANCE of two written ranges of dense literal cells of
-    /// the same size, read in place without keeping the cells. `None` leaves
+    /// For two written ranges of dense literal cells of the same size, read in place. `None` leaves
     /// the call to the general reader, before any cell is evaluated.
     fn literal_paired(
         &self,
@@ -706,9 +666,7 @@ impl CellStore {
         Some(read.and_then(|sums| kind.result(&sums)))
     }
 
-    /// A statistic that reads numbers, with its range arguments read in
-    /// place. See `eval_func_family` for why families live in out-of-line
-    /// `*_family` handlers.
+    /// See `eval_func_family` for why families live in out-of-line `*_family` handlers.
     #[inline(never)]
     pub(super) fn eval_statistics_family(
         &self,

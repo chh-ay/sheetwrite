@@ -1,8 +1,6 @@
-//! EUROCONVERT, the function of Excel's Euro Currency Tools add-in: the fixed
-//! conversion rates of the currencies that became the euro, and the add-in's
-//! rounding. The add-in is a VBA macro, so its arguments convert as VBA
-//! converts a cell value (TRUE is -1, `"&H10"` is 16, `"5-"` is -5) and any
-//! argument it cannot read, an error included, is `#VALUE!`.
+//! EUROCONVERT, the function of Excel's Euro Currency Tools add-in. The add-in is a VBA macro, so
+//! its arguments convert as VBA converts a cell value (TRUE is -1, `"&H10"` is 16, `"5-"` is -5)
+//! and any argument it cannot read, an error included, is `#VALUE!`.
 
 use crate::calc::Ast;
 use crate::convert::excel_integer;
@@ -67,16 +65,13 @@ const CURRENCIES: [Currency; 18] = [
 
 const MIN_ARGUMENTS: usize = 3;
 const MAX_ARGUMENTS: usize = 5;
-/// The fewest decimals the add-in accepts for the intermediate euro amount.
 const MIN_TRIANGULATION_DECIMALS: i64 = 3;
 /// VBA's Integer, which the add-in converts the triangulation precision to:
 /// a larger value overflows, and the add-in reports `#NUM!`.
 const VBA_INTEGER_MAX: f64 = 32_767.5;
-/// VBA's `True` is -1.
 const VBA_TRUE: f64 = -1.0;
 
-/// The value of one argument as a VBA macro receives a cell: a single-cell
-/// range is its value, and a larger range or an array is refused.
+/// A single-cell range is its value, and a larger range or an array is refused.
 fn argument(
     store: &CellStore,
     ast: &Ast,
@@ -106,7 +101,6 @@ fn vba_number(value: &Value) -> Result<f64, FormulaError> {
     }
 }
 
-/// VBA's `CBool` of a value: a number is true when it is not zero.
 fn vba_bool(value: &Value) -> Result<bool, FormulaError> {
     if let Value::Text(text) = value {
         let trimmed = text.trim();
@@ -163,7 +157,6 @@ fn vba_text_number(text: &str) -> Option<f64> {
     })
 }
 
-/// The sign of `body`, written before or after it, and the rest.
 fn signed_body(body: &str) -> Option<(f64, &str)> {
     let leading = body
         .strip_prefix('-')
@@ -181,7 +174,6 @@ fn signed_body(body: &str) -> Option<(f64, &str)> {
     }))
 }
 
-/// Digits with `,` group separators, one `.` and an `E` or `D` exponent.
 fn plain_decimal(body: &str) -> Option<f64> {
     let mut plain = String::with_capacity(body.len());
     let mut seen_digit = false;
@@ -215,8 +207,7 @@ fn plain_decimal(body: &str) -> Option<f64> {
         .filter(|number| number.is_finite())
 }
 
-/// A VBA `&H` or `&O` literal: an Integer up to 16 bits, else a Long up to
-/// 32, each read as two's complement.
+/// An Integer up to 16 bits, else a Long up to 32, each read as two's complement.
 fn radix_literal(digits: &str, radix: u32) -> Option<f64> {
     let value = u32::from_str_radix(digits, radix).ok()?;
     let integer = u16::try_from(value)
@@ -284,10 +275,8 @@ fn conversion(
     })
 }
 
-/// The amount in the target currency. A currency converted to itself keeps
-/// the amount unrounded. Otherwise the amount goes through the euro, rounded
-/// to the triangulation decimals when they are given, and the result to the
-/// target currency's decimals unless full precision is asked for.
+/// A currency converted to itself keeps the amount unrounded. Otherwise the amount goes through the
+/// euro.
 fn convert(conversion: &Conversion) -> Result<f64, FormulaError> {
     let Conversion {
         number,

@@ -1,9 +1,6 @@
-//! ODDFPRICE, ODDFYIELD, ODDLPRICE and ODDLYIELD: bonds with a short or
-//! long first or last coupon period.
-//!
-//! A long odd period is split into quasi-coupon periods of normal length.
-//! Each one adds its share of a coupon, and the price discounts the cash
-//! flows from the settlement date, as on the Microsoft Support pages.
+//! A long odd period is split into quasi-coupon periods of normal length. Each one adds its share
+//! of a coupon, and the price discounts the cash flows from the settlement date, as on the
+//! Microsoft Support pages.
 
 use super::coupons::{period_months, Coupons};
 use super::{
@@ -13,7 +10,6 @@ use super::{
 use crate::eval::day_count::{days_360_us, Basis, Date};
 use crate::types::FormulaResult;
 
-/// The odd first period bond of ODDFPRICE and ODDFYIELD.
 struct FirstPeriodBond {
     settlement: Date,
     maturity: Date,
@@ -25,8 +21,6 @@ struct FirstPeriodBond {
     basis: Basis,
 }
 
-/// ODDFPRICE and ODDFYIELD(settlement, maturity, issue, `first_coupon`, rate,
-/// yld or pr, redemption, frequency, [basis]).
 pub(super) fn first_period(values: &FuncAccumulator, is_yield: bool) -> FormulaResult<f64> {
     require_arity(values, 8, 9)?;
 
@@ -73,14 +67,13 @@ impl FirstPeriodBond {
         period_months(self.frequency)
     }
 
-    /// Excel needs the first coupon date on the schedule that steps back
-    /// from maturity.
+    /// On the schedule that steps back from maturity, as Excel needs it.
     fn is_on_maturity_schedule(&self) -> bool {
         Coupons::find(self.first_coupon, self.maturity, self.frequency).previous
             == self.first_coupon
     }
 
-    /// A first guess for the yield, from the simple-interest return.
+    /// From the simple-interest return.
     fn yield_guess(&self, price: f64) -> f64 {
         let days = self.basis.days(self.settlement, self.maturity);
         let gain = price - FACE_VALUE;
@@ -121,8 +114,7 @@ impl FirstPeriodBond {
         value - coupon * accrued_share
     }
 
-    /// The long first period is split into quasi-coupon periods that step
-    /// back from the first coupon date.
+    /// Split into quasi-coupon periods that step back from the first coupon date.
     fn long_first_price(&self, annual_yield: f64, period_days: f64, first_period: Coupons) -> f64 {
         let quasi_periods = Coupons::find(self.issue, self.first_coupon, self.frequency).remaining;
         let mut later = self.first_coupon;
@@ -169,10 +161,8 @@ impl FirstPeriodBond {
         value - coupon * accrued_share
     }
 
-    /// The whole quasi-coupon periods from the settlement date to the first
-    /// coupon date. A first coupon on the 29th or 30th of a month other than
-    /// February, when that day is not the month's last, takes its month-end
-    /// rule from the settlement date.
+    /// A first coupon on the 29th or 30th of a month other than February, when that day is not the
+    /// month's last, takes its month-end rule from the settlement date.
     fn quasi_periods_to_first_coupon(&self) -> f64 {
         let first = self.first_coupon;
         let mut is_month_end = first.is_last_day_of_month();
@@ -198,7 +188,6 @@ impl FirstPeriodBond {
     }
 }
 
-/// The odd last period bond of ODDLPRICE and ODDLYIELD.
 struct LastPeriodBond {
     settlement: Date,
     maturity: Date,
@@ -207,16 +196,13 @@ struct LastPeriodBond {
     basis: Basis,
 }
 
-/// The shares of normal periods in the odd last period: the whole period,
-/// the part before settlement, and the part after it.
+/// The whole odd period, the part before settlement, and the part after it, in normal periods.
 struct LastPeriodShares {
     period: f64,
     accrued: f64,
     remaining: f64,
 }
 
-/// ODDLPRICE and ODDLYIELD(settlement, maturity, `last_interest`, rate, yld
-/// or pr, redemption, frequency, [basis]).
 pub(super) fn last_period(values: &FuncAccumulator, is_yield: bool) -> FormulaResult<f64> {
     require_arity(values, 7, 8)?;
 
@@ -254,7 +240,7 @@ impl LastPeriodBond {
         self.basis.days(start, end).max(0.0)
     }
 
-    /// Period lengths in US 30/360 change both dates.
+    /// US 30/360 changes both dates.
     fn period_days(&self, start: Date, end: Date) -> f64 {
         if self.basis == Basis::UsThirty {
             days_360_us(start, end, true).max(0.0)

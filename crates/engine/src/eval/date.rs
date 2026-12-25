@@ -1,5 +1,3 @@
-//! Excel serial date conversion, parsing, and formatting.
-
 use std::cell::Cell;
 
 use crate::calc::Func;
@@ -35,18 +33,16 @@ pub(crate) struct YearMonthDay {
     pub(crate) day: i64,
 }
 
-/// What the user's wall clock shows, as a serial. `recalculateVolatile` of the
-/// TypeScript store converts its date the same way, so both agree in every time
-/// zone.
+/// What the user's wall clock shows, as a serial. `recalculateVolatile` of the TypeScript store
+/// converts its date the same way.
 pub(super) fn host_clock_serial() -> f64 {
     // Whole milliseconds, so only the division rounds, as in core's `dateToSerial`.
     (local_milliseconds() + UNIX_EPOCH_SERIAL as f64 * MILLISECONDS_PER_DAY) / MILLISECONDS_PER_DAY
 }
 
-/// The time that TODAY and NOW give, in cells, conditional formats and all other
-/// rules. The first one that asks after [`Self::forget`] reads the clock, and the
-/// others get the same moment. An edit that nobody asks for the time never leaves the
-/// engine for it, which would cost more than the edit.
+/// The time that TODAY and NOW give everywhere. The first one that asks after [`Self::forget`]
+/// reads the clock, and the others get the same moment. An edit that nobody asks for the time never
+/// leaves the engine for it.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct SharedTime(Cell<Option<f64>>);
 
@@ -68,8 +64,7 @@ impl SharedTime {
     }
 }
 
-/// The days from 1970-01-01 to a date of the real (proleptic Gregorian)
-/// calendar, which has no February 29, 1900.
+/// Days from 1970-01-01 in the real calendar, which has no February 29, 1900.
 pub(super) fn days_from_civil(mut year: i64, month: i64, day: i64) -> i64 {
     year -= i64::from(month <= 2);
     let era = year.div_euclid(400);
@@ -160,9 +155,7 @@ pub(crate) fn date_parts(serial: f64) -> Option<YearMonthDay> {
     (0..=9999).contains(&parts.year).then_some(parts)
 }
 
-/// The year, month and day that YEAR, MONTH, DAY and date formats give a
-/// serial. Excel's calendar starts at serial 0, shown as 1900-01-00, and a
-/// negative serial is not a date.
+/// Excel's calendar starts at serial 0, shown as 1900-01-00, and a negative serial is not a date.
 pub(crate) fn excel_date_parts(serial: f64) -> Option<YearMonthDay> {
     if serial.is_nan() || serial < 0.0 {
         return None;
@@ -177,8 +170,7 @@ pub(crate) fn excel_date_parts(serial: f64) -> Option<YearMonthDay> {
     date_parts(serial)
 }
 
-/// The serial of a calendar date, or `None` when the date does not exist
-/// (February 30) or lies outside Excel's years.
+/// `None` when the date does not exist (February 30) or lies outside Excel's years.
 pub(super) fn exact_date(year: i64, month: i64, day: i64) -> Option<f64> {
     if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
         return None;
@@ -201,12 +193,10 @@ fn temporal_serial(value: &Value) -> Result<f64, FormulaError> {
     }
 }
 
-/// The day of a date argument, whatever its time of day.
 fn serial_date_arg(values: &FuncAccumulator, index: usize) -> Result<i64, FormulaError> {
     day_of(date_number_arg(values, index)?)
 }
 
-/// The day that WEEKDAY and DAYS360 see.
 fn shown_date_arg(values: &FuncAccumulator, index: usize) -> Result<i64, FormulaError> {
     day_of(to_nearest_second(date_number_arg(values, index)?))
 }
@@ -259,14 +249,12 @@ const MONTH_NAME_ENDS: [u8; 13] = [0, 7, 15, 20, 25, 28, 32, 36, 42, 51, 58, 66,
 const WEEKDAY_NAMES: &[u8] = b"SundayMondayTuesdayWednesdayThursdayFridaySaturday";
 const WEEKDAY_NAME_ENDS: [u8; 8] = [0, 6, 12, 19, 28, 36, 42, 50];
 
-/// Name `index` of `names`, whose ends `ends` lists.
 fn packed_name(names: &'static [u8], ends: &[u8], index: usize) -> &'static [u8] {
     &names[usize::from(ends[index])..usize::from(ends[index + 1])]
 }
 
-/// Writes `number` in decimal with zeros in front up to `width` digits, at
-/// most [`MAX_PADDED_DIGITS`]. It writes the digits itself: the formatting
-/// machinery would add to the engine's size.
+/// At most [`MAX_PADDED_DIGITS`]. It writes the digits itself: the formatting machinery would add
+/// to the engine's size.
 fn push_padded(shown: &mut Vec<u8>, number: u64, width: usize) {
     let mut digits = [b'0'; MAX_PADDED_DIGITS];
     let mut start = MAX_PADDED_DIGITS;
@@ -282,22 +270,16 @@ fn push_padded(shown: &mut Vec<u8>, number: u64, width: usize) {
 
 /// Excel shows at most three digits of a second's fraction (`ss.000`).
 const MAX_SECOND_DIGITS: usize = 3;
-/// Room for the 20 digits of the largest `u64` and a few padding zeros.
 const MAX_PADDED_DIGITS: usize = 24;
-/// Date and time codes up to this length lowercase without an allocation.
 const SHORT_CODE_LEN: usize = 32;
-/// Room in the result beyond the code's length, for names longer than
-/// their codes (`mmmm` shows `September`), so the result rarely grows.
+/// Room for names longer than their codes, so the result rarely grows.
 const SHOWN_EXTRA_LEN: usize = 16;
 const SECONDS_PER_HOUR: u64 = 3_600;
 const SECONDS_PER_MINUTE: u64 = 60;
 
-/// Bytes that start a date or time code, quoted text, an escape or a
-/// bracket. A run of other bytes is literal text.
 const CODE_BYTES: &[u8] = b"eymdhsa.[\"\\_*/";
 
-/// Whether the next date or time code in `rest` is a second, which makes
-/// an `m` before it minutes.
+/// A second makes an `m` before it minutes.
 fn second_follows(rest: &[u8]) -> bool {
     let mut quoted = false;
     let mut escaped = false;
@@ -315,10 +297,8 @@ fn second_follows(rest: &[u8]) -> bool {
     false
 }
 
-/// The length of `am/pm` at the start of a lowercase code.
 const AM_PM_LEN: usize = 5;
 
-/// The length of `am/pm` or `a/p` at the start of a lowercase code, or 0.
 fn meridiem_len(rest: &[u8]) -> usize {
     if rest.starts_with(b"am/pm") {
         AM_PM_LEN
@@ -353,7 +333,6 @@ fn elapsed_unit(unit: &[u8]) -> u64 {
     }
 }
 
-/// The month and weekday names a date shows, full and abbreviated.
 struct DateNames<'a> {
     month: &'a str,
     month_abbreviation: &'a str,
@@ -361,8 +340,6 @@ struct DateNames<'a> {
     weekday_abbreviation: &'a str,
 }
 
-/// The names of `month` (from 1) and of the weekday of day `days` in the
-/// locale `locale` picks for `section`; US English's packed names without one.
 fn date_names<'a>(locale: &'a Shown<'_>, section: &str, month: i64, days: u64) -> DateNames<'a> {
     let month_index = month as usize - 1;
     // Serial 1 was a Sunday in Excel's count.
@@ -375,7 +352,6 @@ fn date_names<'a>(locale: &'a Shown<'_>, section: &str, month: i64, days: u64) -
             weekday_abbreviation: &names.day_abbreviations[weekday],
         };
     }
-    // The packed names are ASCII, so their bytes are UTF-8.
     let english = |names, ends: &[u8], index| {
         std::str::from_utf8(packed_name(names, ends, index)).unwrap_or_default()
     };
@@ -402,13 +378,10 @@ fn date_name<'a>(byte: u8, run: usize, names: &DateNames<'a>) -> &'a [u8] {
     }
 }
 
-/// The text at `index` of a date or time section that shows no number, and
-/// how many bytes it takes: `AM`/`PM` in capitals however `am/pm` is
-/// written, `A/P` as the code spells each letter (verified in Excel
-/// 16.0.20625), quoted
-/// text, an escaped character, padding, or a run of bytes that start no
-/// code. `code` is `section` in lowercase; both are UTF-8, and every cut
-/// falls between characters, so the text stays UTF-8.
+/// The text at `index` of a date or time section that shows no number, and how many bytes it takes:
+/// `AM`/`PM` in capitals however `am/pm` is written, `A/P` as the code spells each letter (verified
+/// in Excel 16.0.20625), quoted text, an escaped character, padding, or a run of bytes that start
+/// no code. `code` is `section` in lowercase, and every cut falls between characters.
 fn text_part<'s>(
     section: &'s [u8],
     code: &[u8],
@@ -467,13 +440,10 @@ fn run_len(code: &[u8], index: usize) -> usize {
         .count()
 }
 
-/// Excel's last date, 31 December 9999, as a day count.
 const LAST_DAY: u64 = MAX_DATE_SERIAL as u64;
 
-/// `section` in lowercase, in `short` when it fits so that the usual short
-/// code needs no allocation. Lowercase only changes ASCII letters, so its
-/// byte positions are the section's: codes match on the lowercase bytes,
-/// literal text copies from `section`.
+/// In `short` when it fits, so that the usual code needs no allocation. Lowercase only changes
+/// ASCII letters, so its byte positions are the section's.
 fn lowercase<'b>(
     section: &str,
     short: &'b mut [u8; SHORT_CODE_LEN],
@@ -488,15 +458,11 @@ fn lowercase<'b>(
     long
 }
 
-/// `serial` shown with a date or time format section, as TEXT shows it;
-/// `Ok(None)` when the section has no date or time code. A negative serial,
-/// or one that rounds past 31 December 9999, is `#VALUE!`, as in Excel,
-/// whose cell fills with `#` instead (read off in Excel 16.0). A negative
-/// section shows its number without the sign, so `is_negative` tells that the
-/// number itself has one; elapsed times such as `[h]` take it. `m` and `mm`
-/// are minutes after an hour or a second, also with a day between them, and
-/// right before a second. After a second they are the month again when the
-/// minutes came before it, as in `mm:ss mm`.
+/// `Ok(None)` when the section has no date or time code. A negative serial, or one that rounds past
+/// 31 December 9999, is `#VALUE!`, whose cell Excel fills with `#`. `is_negative` tells that the
+/// number itself has a sign; elapsed times such as `[h]` take it. `m` and `mm` are minutes after an
+/// hour or a second, also with a day between them, and right before a second. After a second they
+/// are the month again when the minutes came before it, as in `mm:ss mm`.
 pub(super) fn format_date_serial(
     serial: f64,
     is_negative: bool,
@@ -1024,8 +990,7 @@ fn date_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     Ok(serial)
 }
 
-/// DATEVALUE(text): the day of a date, or of a date and a time (a time
-/// past 24 hours moves it on: `1/31/2024 25:00` is February 1).
+/// A time past 24 hours moves the date on: `1/31/2024 25:00` is February 1.
 fn date_value_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     require_arity(values, 1, 1)?;
     let text = text_arg(values, 0, None)?;
@@ -1034,9 +999,8 @@ fn date_value_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
         .ok_or(FormulaError::Value)
 }
 
-/// TIMEVALUE(text): the time of day of a time, a date (0), or a date and
-/// a time. Excel subtracts the day from the serial, so its result carries
-/// the serial's rounding (`2024-06-01 14:00` is 0.5833333333357587).
+/// Excel subtracts the day from the serial, so its result carries the serial's rounding
+/// (`2024-06-01 14:00` is 0.5833333333357587).
 fn time_value_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     require_arity(values, 1, 1)?;
     let text = text_arg(values, 0, None)?;
@@ -1045,7 +1009,6 @@ fn time_value_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
         .ok_or(FormulaError::Value)
 }
 
-/// `WEEKDAY(serial, [return_type])`.
 fn weekday_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     require_arity(values, 1, 2)?;
     Ok(weekday_number(
@@ -1054,7 +1017,6 @@ fn weekday_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     )? as f64)
 }
 
-/// `WEEKNUM(serial, [return_type])`.
 fn week_num_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     require_arity(values, 1, 2)?;
     Ok(week_number(
@@ -1063,7 +1025,6 @@ fn week_num_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     )? as f64)
 }
 
-/// `DAYS360(start, end, [european])`.
 fn days_360_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     require_arity(values, 2, 3)?;
 
@@ -1077,7 +1038,6 @@ fn days_360_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     })
 }
 
-/// The functions few workbooks use, which load on demand.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "`apply` sends only the functions listed here"

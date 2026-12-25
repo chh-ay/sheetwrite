@@ -1,6 +1,3 @@
-//! The spill queries of the host: each cell's spill owner, the installed spills,
-//! and the mask of derived spill cells for a window.
-
 use sheetwrite_base::Axis;
 
 use super::*;
@@ -68,8 +65,8 @@ impl CellStore {
 }
 
 impl SheetData {
-    /// The spills that run past the sheet's end and have nothing in their way up to there, row by
-    /// row. With enough rows and columns more, each of them fits.
+    /// Those with nothing in their way up to the sheet's end, row by row. With enough rows and
+    /// columns more, each of them fits.
     pub(crate) fn spills_without_room(&self) -> Vec<SpillRange> {
         let (rows, columns) = (self.cells.row_count(), self.cells.n_cols());
         let is_past_the_end = |range: &SpillRange| {
@@ -89,7 +86,7 @@ impl SheetData {
         found
     }
 
-    /// Whether the part of `range` on the sheet is empty but for its first cell.
+    /// Empty but for its first cell.
     fn is_free_for(&self, range: SpillRange) -> bool {
         let rows = (range.anchor.0..=range.row_end)
             .take_while(|row| usize_from_u32(*row) < self.cells.row_count());

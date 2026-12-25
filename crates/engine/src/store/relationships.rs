@@ -1,5 +1,5 @@
-//! Core admits a relationship's structure (tables, no cycle); the engine
-//! checks the key values, which change with the cells.
+//! Core admits a relationship's structure (tables, no cycle); the engine checks the key values,
+//! which change with the cells.
 
 use super::CellStore;
 use crate::cells::payload_str_id;
@@ -10,33 +10,29 @@ use crate::sheet_handle::SheetHandle;
 use crate::tables::{Table, TableColumn};
 use crate::types::{string_from_pool_ref, KIND_STRING};
 
-/// Most relationships one workbook may hold; twin of `MAX_RELATIONSHIPS` in
-/// `packages/core/src/data-model.ts`.
+/// Twin of `MAX_RELATIONSHIPS` in `packages/core/src/data-model.ts`.
 const MAX_RELATIONSHIPS: usize = 1_024;
-/// Strings per relationship in a `setRelationships` payload.
 const RELATIONSHIP_STRIDE: usize = 5;
 
-/// Status codes of `relationshipStatus`; twins of `RELATIONSHIP_STATUS` in
-/// `packages/core/src/store/data-engine.ts`.
+/// Twins of `RELATIONSHIP_STATUS` in `packages/core/src/store/data-engine.ts`.
 const STATUS_OK: u32 = 0;
 const STATUS_MISSING_TABLE: u32 = 1;
 const STATUS_MISSING_COLUMN: u32 = 2;
 const STATUS_ONE_SIDE_TYPE: u32 = 3;
 const STATUS_MANY_SIDE_TYPE: u32 = 4;
 const STATUS_DUPLICATE_KEY: u32 = 5;
-/// Marks an empty slot of a status record.
+/// An empty slot of a status record.
 const NO_ROW: u32 = u32::MAX;
 
-/// One table column by stable IDs.
+/// By stable IDs.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ColumnRef {
     pub(crate) table: String,
     pub(crate) column: String,
 }
 
-/// The `to.table` of a calculated column's record. A table ID is never a
-/// lone NUL; twin of `CALCULATED_COLUMN_RECORD` in
-/// `packages/core/src/store/data-engine.ts`.
+/// The `to.table` of a calculated column's record. A table ID is never a lone NUL; twin of
+/// `CALCULATED_COLUMN_RECORD` in `packages/core/src/store/data-engine.ts`.
 pub(crate) const CALCULATED_COLUMN: &str = "\u{0}";
 
 /// The `to.table` of a date column's record. A table ID is never a lone
@@ -44,21 +40,16 @@ pub(crate) const CALCULATED_COLUMN: &str = "\u{0}";
 /// `packages/core/src/store/data-engine.ts`.
 pub(crate) const DATE_COLUMN: &str = "\u{1}";
 
-/// One relationship: `from` is the many side, `to` the one side.
-///
-/// The same payload carries the data model's measures, calculated columns
-/// and date columns. A record whose `to.table` is empty is a measure, and
-/// one whose `to.table` is [`CALCULATED_COLUMN`] is a calculated column:
-/// `from.table` is its home table, `from.column` its formula and
-/// `to.column` its name. One whose `to.table` is [`DATE_COLUMN`] names in
-/// `from` a date table's date column, whose filters replace every filter on
-/// its table.
+/// `from` is the many side, `to` the one side. The same payload carries measures, whose `to.table`
+/// is empty, calculated columns ([`CALCULATED_COLUMN`]: `from.table` is the home table,
+/// `from.column` the formula and `to.column` the name) and date columns ([`DATE_COLUMN`]: `from` is
+/// a date table's date column, whose filters replace every filter on its table).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Relationship {
     pub(crate) id: String,
     pub(crate) from: ColumnRef,
     pub(crate) to: ColumnRef,
-    /// Whether filters follow the relationship without `USERELATIONSHIP`.
+    /// Without `USERELATIONSHIP`.
     pub(crate) active: bool,
 }
 
@@ -75,14 +66,12 @@ impl Relationship {
         self.to.table == DATE_COLUMN
     }
 
-    /// Whether the record joins two table columns: neither a measure, a
-    /// calculated column nor a date column.
+    /// Neither a measure, a calculated column nor a date column.
     pub(crate) fn is_link(&self) -> bool {
         !self.is_measure() && !self.is_calculated_column() && !self.is_date_column()
     }
 }
 
-/// Why a relationship's keys do not resolve.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RelationshipError {
     MissingTable,
@@ -90,8 +79,7 @@ pub(crate) enum RelationshipError {
     Keys(KeyProblem),
 }
 
-/// The data rows of one table column: where they are on the sheet, or
-/// which stored table's column holds them.
+/// Where they are on the sheet, or which stored table's column holds them.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum KeyColumn {
     Cells {
@@ -107,16 +95,13 @@ pub(crate) enum KeyColumn {
     },
 }
 
-/// The many-side rows of a relationship mapped to their one-side rows.
 pub(crate) struct RelationshipRows {
-    /// The one-side row of each many-side row, or a [`KeyIndex::build`] marker.
+    /// Or a [`KeyIndex::build`] marker.
     pub(crate) rows: Vec<u32>,
-    /// The many-side key column.
     pub(crate) from: KeyColumn,
 }
 
 impl KeyColumn {
-    /// The column's data rows.
     pub(crate) const fn rows(self) -> u32 {
         match self {
             Self::Cells { rows, .. } | Self::Stored { rows, .. } => rows,
@@ -132,7 +117,6 @@ impl KeyColumn {
         Ok(Self::at(table, column))
     }
 
-    /// The data rows of `column`, which belongs to `table`.
     pub(super) fn at(table: &Table, column: &TableColumn) -> Self {
         let first_row = table.row_start + u32::from(table.header_row);
         let end = table.row_end + 1 - u32::from(table.totals_row);
@@ -205,7 +189,6 @@ impl CellStore {
     }
 }
 
-/// The pivot family's bodies of the queries above: entries of its module.
 impl CellStore {
     #[inline(never)]
     fn relationship_status_family(&self, id: &str) -> Vec<u32> {
@@ -244,7 +227,7 @@ impl CellStore {
 }
 
 impl CellStore {
-    /// `[code, firstRow, secondRow, unmatched]` for the keys of `relationship`.
+    /// `[code, firstRow, secondRow, unmatched]`.
     fn status_record(&self, relationship: &Relationship) -> [u32; 4] {
         match self.relationship_rows(relationship) {
             Ok(RelationshipRows { rows: map, .. }) => {
@@ -269,14 +252,13 @@ impl CellStore {
         }
     }
 
-    /// The table with stable ID `id`. Tables are kept by slot, so this scans.
+    /// Tables are kept by slot, so this scans.
     #[inline(never)]
     pub(super) fn table_by_id(&self, id: &str) -> Option<&Table> {
         self.bindings.tables.with_id(id).map(|(_, table)| table)
     }
 
-    /// The key column `column` names, if its table and column exist: a
-    /// workbook table's, or else a stored table's.
+    /// Of a workbook table, or else of a stored one.
     pub(crate) fn key_column(&self, column: &ColumnRef) -> Result<KeyColumn, RelationshipError> {
         if let Some(table) = self.table_by_id(&column.table) {
             return KeyColumn::of(table, &column.column);
@@ -294,7 +276,6 @@ impl CellStore {
         })
     }
 
-    /// The settled value of data row `row` of `column`.
     pub(super) fn key_value(&self, column: KeyColumn, row: u32) -> crate::types::Value {
         match column {
             KeyColumn::Cells {
@@ -321,9 +302,8 @@ impl CellStore {
         }
     }
 
-    /// The key of data row `row` of `key_column`. Literal text is borrowed from
-    /// the string pool; a settled value would copy it into a new `Rc<str>`.
-    /// A stored column's text is shared, so its value copies nothing either.
+    /// Literal text is borrowed from the string pool; a settled value would copy it into a new
+    /// `Rc<str>`. A stored column's text is shared.
     fn key_cell(&self, key_column: KeyColumn, row: u32) -> KeyCell<'_> {
         let KeyColumn::Cells {
             sheet,
@@ -349,9 +329,8 @@ impl CellStore {
         KeyCell::Value(self.key_value(key_column, row))
     }
 
-    /// Checks both key columns of `relationship` and maps each many-side
-    /// row to its one-side row (see [`KeyIndex::build`]). The sorted index is
-    /// freed here; the map lives only as long as its caller keeps it.
+    /// Checks both key columns (see [`KeyIndex::build`]). The sorted index is freed here; the map
+    /// lives only as long as its caller keeps it.
     pub(crate) fn relationship_rows(
         &self,
         relationship: &Relationship,

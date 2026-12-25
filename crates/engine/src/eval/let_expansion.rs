@@ -1,6 +1,3 @@
-//! LET expansion: a LET call written out as one expression tree whose
-//! binding uses carry the slot their value is kept in.
-
 use crate::calc::{Ast, Func, LAMBDA_CALL};
 use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value};
@@ -12,7 +9,6 @@ use super::{EvalAt, EvalPass};
 const LET_BINDING_LIMIT: usize = 126;
 const LET_EXPANDED_NODE_LIMIT: usize = 16_384;
 
-/// One LET binding in scope during an expansion.
 #[derive(Clone, Copy)]
 struct LetBinding<'a> {
     name: &'a str,
@@ -24,8 +20,7 @@ struct LetBinding<'a> {
     bound_in: u16,
 }
 
-/// The state of one LET expansion: the bindings in scope, the nodes written
-/// so far (bounded by `LET_EXPANDED_NODE_LIMIT`), and the next free slot.
+/// The nodes written are bounded by `LET_EXPANDED_NODE_LIMIT`.
 struct LetExpansion<'a> {
     bindings: Vec<LetBinding<'a>>,
     nodes: usize,
@@ -33,7 +28,6 @@ struct LetExpansion<'a> {
 }
 
 pub(super) struct ExpandedLet {
-    /// The tree, where every binding use carries the slot its value is kept in.
     pub(super) ast: Ast,
     slots: u32,
 }
@@ -48,7 +42,6 @@ pub(super) fn expand_let_ast(arguments: &[Ast]) -> FormulaResult<ExpandedLet> {
 }
 
 impl CellStore {
-    /// Runs `evaluate` on a LET written out as one tree, with its slots open.
     #[inline(never)]
     pub(super) fn with_expanded_let<T>(
         &self,
@@ -64,10 +57,9 @@ impl CellStore {
         Ok(result)
     }
 
-    /// The LET with `arguments` written out as one tree. Each use of a name
-    /// copies its expression, so names that use earlier names twice grow the
-    /// tree without limit; a LET too large for that has its names calculated
-    /// first, and their values written instead.
+    /// Each use of a name copies its expression, so names that use earlier names twice grow the
+    /// tree without limit; a LET too large for that has its names calculated first, and their
+    /// values written instead.
     fn expand_let(
         &self,
         arguments: &[Ast],
@@ -83,8 +75,7 @@ impl CellStore {
         }
     }
 
-    /// Calculates each name once, in order, so all its uses see one value even
-    /// when it is random.
+    /// In order and once, so all its uses see one value even when it is random.
     fn write_calculated_names(
         &self,
         arguments: &[Ast],
@@ -174,7 +165,6 @@ impl ValueWriter {
         Ok(expression)
     }
 
-    /// The innermost name in scope that `name` means, ignoring case.
     fn name_in_scope(&self, name: &str) -> Option<&WrittenName> {
         self.names
             .iter()
@@ -182,8 +172,7 @@ impl ValueWriter {
             .find(|written| written.name.eq_ignore_ascii_case(name))
     }
 
-    /// The value of `name` for a place under `lambdas` LAMBDAs; `None` when it
-    /// isn't in scope or stays a name.
+    /// For a place under `lambdas` LAMBDAs. `None` when the name isn't in scope or stays a name.
     fn value_of(&mut self, name: &str, lambdas: u16) -> FormulaResult<Option<Ast>> {
         let Some(WrittenName {
             value: Some(value),
@@ -276,8 +265,8 @@ impl ValueWriter {
     }
 }
 
-/// Expands every LET reachable from `ast`, for the analysis passes that read
-/// the expansion: dependency collection, volatility and array bounds.
+/// For the analysis passes that read the expansion: dependency collection, volatility and array
+/// bounds.
 pub(crate) fn expand_let_reachable_ast(ast: &Ast) -> Result<Ast, FormulaError> {
     LetExpansion::with_capacity(4)?.expand_node(ast, 0)
 }
@@ -290,7 +279,6 @@ pub(super) fn valid_let_name(name: &str) -> bool {
         && chars.all(|ch| ch == '_' || ch == '.' || ch.is_ascii_alphanumeric())
 }
 
-/// The LET name `ast` uses, kept by a resolved use as well as a plain name.
 fn used_let_name(ast: &Ast) -> Option<&str> {
     match ast {
         Ast::Name(name) => Some(name.as_ref()),
@@ -337,7 +325,6 @@ impl<'a> LetExpansion<'a> {
         })
     }
 
-    /// The innermost binding in scope named `name`, ignoring case.
     fn binding(&self, name: &str) -> Option<LetBinding<'a>> {
         self.bindings
             .iter()
@@ -359,7 +346,6 @@ impl<'a> LetExpansion<'a> {
         }
         let original_len = self.bindings.len();
         for pair in arguments[..arguments.len() - 1].as_chunks::<2>().0 {
-            // A resolved LET keeps each binding's name in its `LetName`.
             let name = match &pair[0] {
                 Ast::Name(name) => name.as_ref(),
                 Ast::LetName { name, .. } => &**name,
@@ -396,8 +382,7 @@ impl<'a> LetExpansion<'a> {
         }
     }
 
-    /// `binding`'s expression expanded where it was written, with only the
-    /// bindings it can see, then moved under `lambdas` LAMBDAs.
+    /// With only the bindings it can see, then moved under `lambdas` LAMBDAs.
     fn expand_binding(
         &mut self,
         binding: LetBinding<'a>,
@@ -411,12 +396,9 @@ impl<'a> LetExpansion<'a> {
         Ok(result)
     }
 
-    /// Expands the LET bindings `ast` uses. `lambdas` counts the LAMBDAs
-    /// around `ast` inside the expansion: a binding copied under more LAMBDAs
-    /// than it was written under has its parameter uses reach that many
-    /// further out.
+    /// `lambdas` counts the LAMBDAs around `ast` inside the expansion: a binding copied under more
+    /// LAMBDAs than it was written under has its parameter uses reach that many further out.
     fn expand_node(&mut self, ast: &'a Ast, lambdas: u16) -> Result<Ast, FormulaError> {
-        // A resolved use expands like the name it keeps.
         if let Some(binding) = used_let_name(ast).and_then(|name| self.binding(name)) {
             let expression = self.expand_binding(binding, lambdas)?;
             // `=LET(x,,EDATE(45000,x))` is `=EDATE(45000,)`.
@@ -439,8 +421,6 @@ impl<'a> LetExpansion<'a> {
         self.expand_children(ast, lambdas)
     }
 
-    /// A call of a LET-bound LAMBDA by its name, as a call of the expanded
-    /// LAMBDA with the expanded arguments.
     fn expand_bound_call(
         &mut self,
         binding: LetBinding<'a>,
@@ -508,8 +488,7 @@ impl<'a> LetExpansion<'a> {
     }
 }
 
-/// Makes the parameters and LET names in `ast` that are bound outside it reach
-/// `by` LAMBDAs further out, for a copy placed under `by` more LAMBDAs.
+/// For a copy placed under `by` more LAMBDAs.
 fn shift_parameters(ast: &mut Ast, by: u16) {
     fn shift(ast: &mut Ast, by: u16, inside: u16) {
         match ast {

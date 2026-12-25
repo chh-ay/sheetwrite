@@ -1,6 +1,3 @@
-//! Depreciation by variable declining balance (`VDB`) and by the French
-//! accounting system (`AMORDEGRC`, `AMORLINC`).
-
 use super::super::functions::{ensure, require_arity, FuncAccumulator};
 use super::super::lift::ValueArgs;
 use super::super::math::excel_power_of;
@@ -39,7 +36,6 @@ const ROUNDING_SCALE: f64 = 1e12;
 /// asset's life remain, within this tolerance.
 const LIFE_TOLERANCE: f64 = 1e-4;
 const LAST_TWO_YEARS: f64 = 2.0;
-/// AMORDEGRC refuses a life of this many years or fewer.
 const SHORTEST_LIFE: f64 = 2.0;
 const FEBRUARY: i64 = 2;
 const LAST_SHARED_FEBRUARY_DAY: i64 = 28;
@@ -58,9 +54,7 @@ pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResu
     }
 }
 
-/// VDB(cost, salvage, life, `start_period`, `end_period`, [factor],
-/// [`no_switch`]). A fraction of a period takes the same fraction of that
-/// period's depreciation.
+/// A fraction of a period takes the same fraction of that period's depreciation.
 fn variable_declining_balance(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 5, 7)?;
 
@@ -97,11 +91,9 @@ struct Asset {
 }
 
 impl Asset {
-    /// An asset whose salvage is above its cost: with the switch to straight
-    /// line, the whole negative difference falls in the first period and a
-    /// fraction of it takes that fraction; without it nothing is
-    /// depreciated. `VDB(100,300,10,0,0.5)` is -100 (verified in Excel
-    /// 16.0.20625).
+    /// A salvage above the cost: with the switch to straight line, the whole negative difference
+    /// falls in the first period and a fraction of it takes that fraction; without it nothing is
+    /// depreciated. `VDB(100,300,10,0,0.5)` is -100 (verified in Excel 16.0.20625).
     fn appreciation_between(&self, start: f64, end: f64, no_switch: bool) -> f64 {
         let first_period_share = end.min(1.0) - start.min(1.0);
         if no_switch || first_period_share <= 0.0 {
@@ -110,19 +102,16 @@ impl Asset {
         (self.cost - self.salvage) * first_period_share
     }
 
-    /// The share of its value an asset loses in each declining period.
     fn declining_rate(&self) -> f64 {
         (self.factor / self.life).min(1.0)
     }
 
-    /// The value left after `periods` whole periods of declining balance,
-    /// down to the salvage value.
+    /// Down to the salvage value.
     fn declined(&self, periods: f64) -> f64 {
         (self.cost * (periods * (-self.declining_rate()).ln_1p()).exp()).max(self.salvage)
     }
 
-    /// Declining balance only: the sum of DDB over the periods, the first and
-    /// last cut to the requested fractions.
+    /// The sum of DDB over the periods, the first and last cut to the requested fractions.
     fn declining_between(&self, start: f64, end: f64) -> f64 {
         let rate = self.declining_rate();
         let mut total = 0.0;
@@ -191,8 +180,7 @@ impl Asset {
         total
     }
 
-    /// [`Self::switching_between`] past [`SINGLE_PERIODS`], from an asset
-    /// worth `value` after `elapsed` periods.
+    /// [`Self::switching_between`] past [`SINGLE_PERIODS`].
     #[expect(
         clippy::while_float,
         reason = "a bisection: every step moves one end to a whole number between them, so it ends"
@@ -235,8 +223,6 @@ impl Asset {
     }
 }
 
-/// The part of the whole period after `elapsed` periods that lies between
-/// `start` and `end`.
 fn period_share(elapsed: f64, start: f64, end: f64) -> f64 {
     end.min(elapsed + 1.0) - start.max(elapsed)
 }
@@ -286,8 +272,7 @@ fn add_repeatedly(mut total: f64, term: f64, mut count: f64) -> f64 {
     total
 }
 
-/// AMORDEGRC and AMORLINC(cost, `date_purchased`, `first_period`, salvage,
-/// period, rate, [basis]). The actual/360 basis is `#NUM!`.
+/// The actual/360 basis is `#NUM!`.
 fn french_depreciation(values: &FuncAccumulator, is_degressive: bool) -> FormulaResult<f64> {
     require_arity(values, 6, 7)?;
 
@@ -331,10 +316,8 @@ struct FrenchAsset {
 }
 
 impl FrenchAsset {
-    /// The depreciation of the first, partial period, and the number of
-    /// periods in the asset's life. When the basis counts no days from the
-    /// purchase to the end of the first period, the first period
-    /// depreciates a whole period at `rate` and adds no period.
+    /// When the basis counts no days from the purchase to the end of the first period, that period
+    /// depreciates a whole period at `rate` and adds none to the life.
     fn first_depreciation(&self, rate: f64, life: f64) -> (f64, f64) {
         let year_days = match self.basis {
             Basis::ActualActual if self.purchased.is_leap_year() => DAYS_PER_LEAP_YEAR,
@@ -372,8 +355,7 @@ impl FrenchAsset {
         }
     }
 
-    /// AMORLINC: the same depreciation each period until the value left
-    /// reaches the salvage value.
+    /// The same depreciation each period until the value left reaches the salvage value.
     fn linear(&self, period: f64, rate: f64) -> f64 {
         let life = (1.0 / rate).ceil();
 
@@ -421,7 +403,6 @@ impl FrenchAsset {
         }
 
         let last_year = period.floor();
-        // Years count from the second.
         let halving_year = life - LAST_TWO_YEARS - 1.0;
         let mut balance = DegressiveBalance {
             remaining: self.cost - first,
@@ -452,17 +433,14 @@ impl FrenchAsset {
     }
 }
 
-/// The value AMORDEGRC has left to depreciate, year by year.
 struct DegressiveBalance {
     remaining: f64,
     salvage: f64,
     rate: f64,
-    /// The first of the last two years of the life.
     halving_year: f64,
 }
 
 impl DegressiveBalance {
-    /// The depreciation of `year`, taken off what remains.
     fn depreciate(&mut self, year: f64) -> f64 {
         let is_halving = (self.halving_year - year).abs() < LIFE_TOLERANCE;
         let declining = self.remaining * if is_halving { 0.5 } else { self.rate };
@@ -481,7 +459,6 @@ impl DegressiveBalance {
     }
 }
 
-/// The AMORDEGRC coefficient for an asset life in years.
 fn life_coefficient(life: f64) -> f64 {
     if (3.0..=4.0).contains(&life) {
         1.5

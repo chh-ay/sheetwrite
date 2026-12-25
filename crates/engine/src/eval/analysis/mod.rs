@@ -1,18 +1,14 @@
 //! The function families that load on demand.
 
-/// Declares a family's functions once: the `NAMES` the registry looks names
-/// up in, and the `Function` enum the family's evaluators match. List the
-/// functions in ASCII order of their names, because `lookup` binary-searches
-/// `NAMES`. A name defaults to its variant's spelling; a name with dots
-/// gives it after `=`. A function's registry index is its position in both
-/// lists, so an id always names the same variant.
+/// List the functions in ASCII order of their names: `lookup` binary-searches `NAMES`. A name with
+/// dots gives its spelling after `=`. A function's registry index is its position, so an id always
+/// names the same variant.
 macro_rules! family_functions {
     ($(#[$attribute:meta])* $($function:ident $(= $name:literal)?,)+) => {
         pub(crate) const NAMES: &[&str] = &[
             $(family_functions!(@name $function $(= $name)?)),+
         ];
 
-        /// The functions of this family, in the order of [`NAMES`].
         $(#[$attribute])*
         #[derive(Clone, Copy, PartialEq, Eq, Debug)]
         pub(crate) enum Function {
@@ -22,13 +18,11 @@ macro_rules! family_functions {
         impl Function {
             const ALL: &'static [Self] = &[$(Self::$function),+];
 
-            /// The function a registry id of this family names. Every such
-            /// id indexes this family's `NAMES`, so it indexes `ALL` too.
+            /// Every id of this family indexes its `NAMES`, so it indexes `ALL` too.
             pub(crate) fn of(id: u16) -> Self {
                 Self::ALL[usize::from(id & super::NAME_MASK)]
             }
 
-            /// The registered name: `NAMES` at this function's index.
             pub(crate) const fn name(self) -> &'static str {
                 NAMES[self as usize]
             }
@@ -48,12 +42,9 @@ macro_rules! family_functions {
     };
 }
 
-// Each hook macro declares its hooks as functions of a module named by its
-// first argument, `<family>_<kind>`, so a hook keeps a name that says its
-// family in the built module: `eval::analysis::FAMILIES::finance_scalar::evaluate`.
-// The `wasm-split` manifest moves the evaluators by those names; the
-// `produces_array` hooks answer shape questions before a family is resident,
-// so they stay closures in the primary.
+// Each hook is a function in a module named `<family>_<kind>`, so its name in the built module says
+// its family. The `wasm-split` manifest moves the evaluators by those names; the `produces_array`
+// hooks answer before a family is resident, so they stay closures in the primary.
 
 macro_rules! scalar_hook {
     ($hooks:ident: $family:ident::$evaluate:ident) => {{
@@ -72,9 +63,8 @@ macro_rules! scalar_hook {
     }};
 }
 
-/// An AST hook that passes `family`'s typed function to `evaluate`. The
-/// second form passes another type instead of the family's `Function`, such
-/// as `lambda::Invocation`; that type needs an `of(id)` as `Function` has.
+/// The second form passes a type of its own instead of the family's `Function`, such as
+/// `lambda::Invocation`; it needs an `of(id)` too.
 macro_rules! ast_hook {
     ($hooks:ident: $family:ident::$evaluate:ident) => {
         ast_hook!($hooks: $family::$evaluate, $family::Function)
@@ -101,8 +91,7 @@ macro_rules! ast_hook {
     }};
 }
 
-/// The array hooks of `family`: `sized by` its size bound, or `unsized` when
-/// only the evaluation tells the size of its arrays.
+/// `unsized` when only the evaluation tells the size of its arrays.
 macro_rules! array_hooks {
     ($hooks:ident: $family:ident::$evaluate:ident, unsized) => {
         array_hooks!(
@@ -145,10 +134,8 @@ macro_rules! array_hooks {
     }};
 }
 
-/// Whether the stack of the code that asks has too little left to go deeper.
-/// A family's stack is small enough for names that use one another to fill
-/// it; the primary module's only fills in a LAMBDA call. Inlined, so a
-/// family's hook asks about the family's own stack.
+/// A family's stack is small enough for names that use one another to fill it; the primary module's
+/// only fills in a LAMBDA call. Inlined, so a family's hook asks about the family's own stack.
 #[inline(always)]
 pub(in crate::eval) fn stack_low(pass: &EvalPass<'_>) -> bool {
     let family_low = crate::stack::family_low();
@@ -156,7 +143,7 @@ pub(in crate::eval) fn stack_low(pass: &EvalPass<'_>) -> bool {
     calls.is_some_and(|frame| frame.stack_low(family_low)) || family_low
 }
 
-/// [`stack_low`] while a LAMBDA call is in progress, else `false`.
+/// `false` outside a LAMBDA call.
 #[inline(always)]
 pub(in crate::eval) fn call_stack_low(pass: &EvalPass<'_>) -> bool {
     pass.results
@@ -213,8 +200,8 @@ use super::read_size::Pairing;
 use super::shape::SizeBound;
 use super::{EvalAt, EvalPass};
 
-/// The argument coercions families call for every value, inlined into each
-/// family so that `wasm-split` leaves no call into the primary module there.
+/// Inlined into each family, so that `wasm-split` leaves no call into the primary module for every
+/// value.
 mod arguments {
     pub(super) use super::super::functions::{
         bool_arg_inline as bool_arg, integer_arg_inline as integer_arg,
@@ -222,10 +209,8 @@ mod arguments {
     };
 }
 
-/// A cell of a function that reads numbers only, such as the regression and
-/// matrix functions: text, logical values and blanks are `#VALUE!`, as in
-/// Excel, and an error stays itself. `#[inline(always)]` for the reason of
-/// [`arguments`].
+/// Text, logical values and blanks are `#VALUE!`, as in Excel, and an error stays itself.
+/// `#[inline(always)]` for the reason of [`arguments`].
 #[inline(always)]
 pub(super) const fn strict_number(value: &Value) -> Result<f64, FormulaError> {
     match value {
@@ -252,16 +237,14 @@ pub(super) struct ArrayHooks {
 }
 
 pub(super) struct Family {
-    /// ASCII uppercase spellings in ASCII order, so that `lookup` can binary-search them.
+    /// Uppercase and in ASCII order: `lookup` binary-searches them.
     pub(super) names: &'static [&'static str],
     /// The module `wasm-split` moves the family's evaluators into.
     pub(super) module: Module,
-    /// Whether a function's single-cell arguments are references, like
-    /// `SUM(A1)`: text and logical values in the cell are ignored instead of
-    /// converted.
+    /// Whether single-cell arguments are references, like `SUM(A1)`: text and logical values in the
+    /// cell are ignored instead of converted.
     pub(super) reference_cells: fn(u16) -> bool,
-    /// The arguments of a function that take one value, so that an array
-    /// there runs the function once for each element (`eval/lift.rs`).
+    /// An array there runs the function once for each element (`eval/lift.rs`).
     pub(super) value_args: fn(u16) -> ValueArgs,
     pub(super) evaluate: Option<ScalarEvaluator>,
     /// Runs before accumulator coercion and retains the original arguments.
@@ -269,19 +252,13 @@ pub(super) struct Family {
     pub(super) array: Option<ArrayHooks>,
 }
 
-/// A family where no function reads single-cell arguments as references.
 const NO_REFERENCE_CELLS: fn(u16) -> bool = |_| false;
-/// A family whose functions take one value in every argument.
 const EVERY_ARGUMENT: fn(u16) -> ValueArgs = |_| ValueArgs::ALL;
-/// A family of Analysis ToolPak functions that take one value in every
-/// argument and refuse a range there (`eval/lift.rs`).
+/// Analysis ToolPak functions refuse a range (`eval/lift.rs`).
 const EVERY_TOOLPAK_ARGUMENT: fn(u16) -> ValueArgs = |_| ValueArgs::ALL.of_tool_pak();
 
-/// The arguments of a LAMBDA-family function that take one value:
-/// MAKEARRAY's row and column counts and REDUCE's initial value. A range
-/// there runs the call once for each cell, and each element keeps the
-/// top-left value of its own result (verified in Excel 16.0.20625). The
-/// other arguments are arrays and LAMBDAs.
+/// A range in MAKEARRAY's counts or REDUCE's initial value runs the call once for each cell, and
+/// each element keeps the top-left value of its own result (verified in Excel 16.0.20625).
 const fn lambda_value_args(function: lambda::Function) -> ValueArgs {
     use lambda::Function;
     match function {
@@ -587,7 +564,6 @@ const _: () = {
     }
 };
 
-/// The number of analysis functions, every family's names together.
 const NAME_COUNT: usize = {
     let mut count = 0;
     let mut family = 0;
@@ -598,7 +574,6 @@ const NAME_COUNT: usize = {
     count
 };
 
-/// Where each family's names start in `NAME_PROFILES`.
 const FIRST_NAMES: [usize; FAMILIES.len()] = {
     let mut first = [0; FAMILIES.len()];
     let mut family = 1;
@@ -609,8 +584,7 @@ const FIRST_NAMES: [usize; FAMILIES.len()] = {
     first
 };
 
-/// Each analysis function's argument shape (`calc::profile_of`), family by
-/// family; found from the names at compile time, so no name ships with it.
+/// See `calc::profile_of`. Found from the names at compile time, so no name ships with it.
 static NAME_PROFILES: [u8; NAME_COUNT] = {
     let mut profiles = [0; NAME_COUNT];
     let mut family = 0;
@@ -625,7 +599,7 @@ static NAME_PROFILES: [u8; NAME_COUNT] = {
     profiles
 };
 
-/// The index of analysis function `id`'s argument shape; 0 checks nothing.
+/// 0 checks nothing.
 pub(crate) fn profile(id: u16) -> u8 {
     FIRST_NAMES
         .get(usize::from(id >> FAMILY_SHIFT))
@@ -682,10 +656,8 @@ pub(crate) const SUMX2PY2_ID: u16 = known_id("SUMX2PY2");
 pub(crate) const SUMXMY2_ID: u16 = known_id("SUMXMY2");
 pub(crate) const LAMBDA_ID: u16 = known_id("LAMBDA");
 pub(crate) const REDUCE_ID: u16 = known_id("REDUCE");
-/// RANDARRAY draws from the store's generator, so it is volatile like RAND.
+/// Draws from the store's generator, so it is volatile like RAND.
 pub(crate) const RANDARRAY_ID: u16 = known_id("RANDARRAY");
-/// `GETPIVOTDATA` reads pivot output through no reference; a pivot update
-/// recalculates it (see `CellStore::settle_pivots`).
 pub(crate) const GETPIVOTDATA_ID: u16 = known_id("GETPIVOTDATA");
 pub(crate) const PERCENTILE_EXC_ID: u16 = known_id("PERCENTILE.EXC");
 pub(crate) const QUARTILE_EXC_ID: u16 = known_id("QUARTILE.EXC");
@@ -740,7 +712,6 @@ pub(crate) fn names() -> impl Iterator<Item = &'static str> {
         .flat_map(|family| family.names.iter().copied())
 }
 
-/// The module with the function's code.
 pub(crate) fn module(id: u16) -> Module {
     family(id).module
 }
@@ -749,16 +720,14 @@ pub(super) fn family(id: u16) -> &'static Family {
     &FAMILIES[usize::from(id >> FAMILY_SHIFT)]
 }
 
-/// Whether the module of `id`'s family is resident. Every call into a
-/// family's evaluators asks first: the evaluators of a family that is not
-/// resident are placeholders until the loader instantiates its module.
+/// Every call into a family's evaluators asks first: until the loader instantiates the module they
+/// are placeholders.
 #[inline]
 pub(crate) fn resident(id: u16) -> bool {
     crate::families::is_resident(module(id))
 }
 
-/// The array hooks of the family of `id` when they evaluate this call as an
-/// array; `None` for a family without them or a call they leave scalar.
+/// `None` for a family without them or a call they leave scalar.
 pub(super) fn array_hooks(
     id: u16,
     arguments: &[Ast],
@@ -794,19 +763,16 @@ pub(super) fn treats_cell_as_reference(id: u16) -> bool {
     (family(id).reference_cells)(id)
 }
 
-/// Whether the function reads every sheet of a 3-D reference, as `STDEV.S`
-/// does.
+/// As `STDEV.S` does.
 pub(crate) const fn accepts_sheet_span(id: u16) -> bool {
     matches!(id, STDEV_ID | STDEVP_ID | VAR_ID | VARP_ID)
 }
 
-/// Whether the function reads a union as one list of values, as `MODE.SNGL`
-/// does.
+/// As one list of values, as `MODE.SNGL` does.
 pub(crate) const fn accepts_union(id: u16) -> bool {
     matches!(id, MODE_ID | STDEV_ID | STDEVP_ID | VAR_ID | VARP_ID)
 }
 
-/// The sums over pairs of numbers.
 const fn is_paired_sum(id: u16) -> bool {
     matches!(
         id,
@@ -824,7 +790,6 @@ const fn is_paired_sum(id: u16) -> bool {
     )
 }
 
-/// Whether the function forecasts from a list of values and one of dates.
 fn is_seasonal_forecast(id: u16) -> bool {
     matches!(family(id).module, Module::Forecast)
 }
@@ -838,17 +803,13 @@ pub(super) fn pairing(id: u16) -> Pairing {
     }
 }
 
-/// Whether the function itself decides which argument's error it shows.
 pub(super) fn keeps_errors(id: u16) -> bool {
     is_seasonal_forecast(id) || is_paired_sum(id)
 }
 
-/// Returns the positions `0..count` in stable sorted order.
-///
-/// Family position sorts go through the engine's shared stable index sort,
-/// [`crate::sorting::sort_indices_by`], so they add no sort of their own.
-/// A plain sort of numbers can use [`crate::sorting::sort_f64`] instead: equal
-/// numbers cannot be told apart, so their order does not matter.
+/// Stable. Families sort positions through the engine's shared sort, so they add no sort of their
+/// own. A plain sort of numbers can use [`crate::sorting::sort_f64`]: equal numbers cannot be told
+/// apart.
 pub(super) fn sorted_positions(
     count: usize,
     compare: &mut dyn FnMut(usize, usize) -> std::cmp::Ordering,
@@ -863,10 +824,8 @@ pub(super) fn sorted_positions(
         .collect()
 }
 
-/// How many of `first`, `first + 1`, `first + 2`, … are at most `last`: the
-/// trip count of a loop over whole-numbered periods or counts held as
-/// doubles. Counting with an integer keeps such a loop finite where adding 1
-/// to a double past 2^53 would no longer move it; NaN gives no steps.
+/// The trip count of a loop over periods or counts held as doubles. An integer keeps the loop
+/// finite where adding 1 to a double past 2^53 no longer moves it; NaN gives no steps.
 pub(super) fn whole_steps(first: f64, last: f64) -> u64 {
     if last >= first {
         ((last - first) as u64).saturating_add(1)

@@ -1,5 +1,3 @@
-//! Validation rules on values that an edit wants to write.
-
 use std::rc::Rc;
 
 use rustc_hash::FxHashSet;
@@ -48,8 +46,8 @@ impl CellStore {
             .collect()
     }
 
-    /// What the formula gives while its cell holds the new value. `None` when that
-    /// can't be told on a sheet with a data source.
+    /// While its cell holds the new value. `None` when that can't be told on a sheet with a data
+    /// source.
     fn value_with(
         &mut self,
         (sheet, rule): (SheetHandle, &FormulaRule),
@@ -206,11 +204,9 @@ impl CellStore {
     }
 }
 
-/// The row and the column of a cell, where they decide which list it has.
 type ListPlace = (Option<u32>, Option<u32>);
 
-/// The entries of a list as Excel compares them: as texts, without regard to
-/// case.
+/// As Excel compares them: as texts, without regard to case.
 enum List {
     Entries(FxHashSet<String>),
     NotLoaded,
@@ -264,7 +260,6 @@ fn rule_value(result: Value) -> RuleValue {
     }
 }
 
-/// The cell of a rule and its new value.
 struct OwnCell<'v> {
     sheet: SheetHandle,
     at: (u32, u32),
@@ -274,7 +269,6 @@ struct OwnCell<'v> {
     is_told: bool,
 }
 
-/// Whether a value in place of a cell means the same there.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TakesValue {
     Yes,
@@ -284,7 +278,7 @@ enum TakesValue {
 }
 
 impl OwnCell<'_> {
-    /// Puts the value where the formula names the cell. Returns whether it did.
+    /// Returns whether the formula names the cell.
     #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "what isn't known to be safe can't be told"
@@ -354,7 +348,6 @@ impl OwnCell<'_> {
         true
     }
 
-    /// Whether the node names cells, and not this one.
     #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "every other node is a name or a table, which the store resolves"

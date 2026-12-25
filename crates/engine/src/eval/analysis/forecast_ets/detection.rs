@@ -1,17 +1,8 @@
-//! The season length FORECAST.ETS.SEASONALITY reports, and FORECAST.ETS uses
-//! when its seasonality is 1, as Excel finds it (verified against Excel on
-//! random and designed series; see the family's documentation):
-//!
-//! 1. The last points of the series (all of them, up to 175,680, or a power
-//!    of two from 2,049 on) less their least-squares line, as residuals and
-//!    standardized.
-//! 2. A short stage reads the residuals' periodogram: its strongest bin
-//!    counts when it stands out from the second strongest (short periods) or
-//!    from the mean by 2.5 standard deviations (longer ones).
-//! 3. A long stage reads the standardized periodogram's strong bins and
-//!    looks for a peak of the autocorrelation around each one's period (or
-//!    around twice it), keeping peaks with autocorrelation 0.45 or more.
-//! 4. The two stages' periods are arbitrated by their amplitudes.
+//! The season length as Excel finds it (verified against Excel). The last points of the series less
+//! their least-squares line go through two stages, whose periods are arbitrated by their
+//! amplitudes. The short stage takes the residuals' strongest periodogram bin when it stands out.
+//! The long stage looks for a peak of the autocorrelation around the period of each strong bin, or
+//! around twice it.
 
 use super::model::slope;
 use crate::convert::{div_floor, excel_integer, f64_from_usize};
@@ -100,7 +91,6 @@ pub(super) fn seasonality(full_series: &[f64]) -> usize {
     }
 }
 
-/// `numerator / denominator`, or 0 when the denominator is 0.
 fn ratio(numerator: f64, denominator: f64) -> f64 {
     if denominator == 0.0 {
         0.0
@@ -109,7 +99,7 @@ fn ratio(numerator: f64, denominator: f64) -> f64 {
     }
 }
 
-/// `value` rounded half away from zero to a whole number, as a count.
+/// Rounds half away from zero.
 fn whole(value: f64) -> usize {
     excel_integer(value.round())
         .ok()
@@ -117,7 +107,6 @@ fn whole(value: f64) -> usize {
         .unwrap_or(0)
 }
 
-/// A window less its least-squares line, and the same residuals standardized.
 #[derive(Debug)]
 struct Detrended {
     residuals: Vec<f64>,
@@ -166,8 +155,7 @@ struct Complex {
     imaginary: f64,
 }
 
-/// The `bins` of the discrete Fourier transform of `values`: radix 2 for
-/// powers of two, which computes them all, directly otherwise.
+/// Radix 2 for powers of two, which computes them all, directly otherwise.
 fn transform(values: &[f64], bins: RangeInclusive<usize>) -> Vec<Complex> {
     let count = values.len();
     if count.is_power_of_two() {
@@ -201,8 +189,7 @@ fn transform(values: &[f64], bins: RangeInclusive<usize>) -> Vec<Complex> {
     .collect()
 }
 
-/// An in-place radix-2 decimation-in-time transform (forward, unscaled) of
-/// a power-of-two length, with the sine-based twiddle recurrence.
+/// In place, forward and unscaled, with the sine-based twiddle recurrence.
 fn fast_transform(data: &mut [Complex]) {
     let count = data.len();
     let mut target = 0;
@@ -253,8 +240,8 @@ fn fast_transform(data: &mut [Complex]) {
     }
 }
 
-/// The powers of a series' bins 1 to `count / 2` after the series is
-/// centered, its line removed again and its ends tapered.
+/// Of bins 1 to `count / 2`, after the series is centered, its line removed again and its ends
+/// tapered.
 #[derive(Debug)]
 struct Periodogram {
     count: usize,
@@ -320,7 +307,6 @@ impl Periodogram {
         }
     }
 
-    /// The period of bin `index` (0 for bin 1): `count / bin`, rounded.
     fn period(&self, index: usize, nudged: bool) -> usize {
         let frequency = f64_from_usize(index + 1) / f64_from_usize(self.count);
         let period = 1.0 / frequency;
@@ -331,9 +317,7 @@ impl Periodogram {
         })
     }
 
-    /// The power a period found in the long stage carries: that of the bin
-    /// whose frequency `bin / count` is nearest `1 / period`, the lower bin on
-    /// an exact tie.
+    /// The bin whose frequency is nearest `1 / period`, the lower one on an exact tie.
     fn period_power(&self, period: usize) -> f64 {
         let frequency = 1.0 / f64_from_usize(period);
         let size = f64_from_usize(self.count);
@@ -350,9 +334,8 @@ impl Periodogram {
     }
 }
 
-/// The autocorrelation of `standardized` at lags 0 to `count - 1`, each lag's
-/// products averaged over its pairs, through transforms of the series
-/// padded to a power of two.
+/// Each lag's products are averaged over its pairs, through transforms of the series padded to a
+/// power of two.
 fn autocorrelation(standardized: &[f64]) -> Vec<f64> {
     let count = standardized.len();
     let size = f64_from_usize(count);
@@ -391,7 +374,6 @@ fn autocorrelation(standardized: &[f64]) -> Vec<f64> {
     correlations
 }
 
-/// The inverse transform of the squared magnitudes of `values`' transform.
 fn circular_correlation(values: &[f64]) -> Vec<f64> {
     let mut data: Vec<Complex> = values
         .iter()
@@ -412,7 +394,6 @@ fn circular_correlation(values: &[f64]) -> Vec<f64> {
     data.iter().map(|bin| bin.real / length).collect()
 }
 
-/// The short stage's period (1 for none) and its bin's power.
 #[derive(Clone, Copy, Debug)]
 struct Short {
     period: usize,
@@ -451,7 +432,6 @@ fn short_stage(periodogram: &Periodogram) -> Short {
     }
 }
 
-/// A point of a fitted line: a lag (or position) and its value.
 #[derive(Clone, Copy, Debug)]
 struct Point {
     position: f64,
@@ -497,7 +477,6 @@ fn mean_squared_residual(points: &[Point]) -> f64 {
     squares / f64_from_usize(points.len())
 }
 
-/// Whether a line through `left` rises and one through `right` falls.
 fn rises_then_falls(left: &[Point], right: &[Point]) -> bool {
     fitted_line(left).slope > 0.0 && fitted_line(right).slope < 0.0
 }
@@ -533,7 +512,6 @@ fn lag_range(period: usize, count: usize) -> LagRange {
     LagRange { low, high }
 }
 
-/// A scored peak: the period it reports.
 #[derive(Clone, Copy, Debug)]
 struct Peak {
     period: usize,
@@ -644,7 +622,6 @@ fn is_broad_peak(acf: &[f64], count: usize, range: LagRange) -> bool {
     accepted
 }
 
-/// A period in the long stage's pool, with its bin power and autocorrelation.
 #[derive(Clone, Copy, Debug)]
 struct Entry {
     period: usize,
@@ -670,8 +647,7 @@ fn by_power(entries: &mut [Entry]) {
     }
 }
 
-/// The standardized periodogram's candidates: the strongest few bins above
-/// the mean, then every strong bin of another period.
+/// The strongest few bins above the mean, then every strong bin of another period.
 fn long_candidates(periodogram: &Periodogram) -> Vec<Entry> {
     let count = periodogram.count;
     let powers = &periodogram.powers;
@@ -710,9 +686,7 @@ fn long_candidates(periodogram: &Periodogram) -> Vec<Entry> {
     candidates
 }
 
-/// The autocorrelation peaks found around the candidates' periods (or twice
-/// them), one entry per period with its highest autocorrelation and the power
-/// of its own bin.
+/// One entry per period with its highest autocorrelation and the power of its own bin.
 fn scored_pool(periodogram: &Periodogram, acf: &[f64], candidates: &[Entry]) -> Vec<Entry> {
     let count = periodogram.count;
     let mut pool: Vec<Entry> = Vec::new();
@@ -778,8 +752,7 @@ fn long_stage(periodogram: &Periodogram, acf: &[f64], short: Short) -> usize {
     chosen.period
 }
 
-/// The amplitude of the `period` component of the last whole periods of
-/// `values`.
+/// Over the last whole periods of `values`.
 fn amplitude(values: &[f64], period: usize) -> f64 {
     let used = div_floor(values.len(), period) * period;
     let tail = values.get(values.len() - used..).unwrap_or_default();

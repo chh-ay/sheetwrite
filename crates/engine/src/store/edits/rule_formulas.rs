@@ -1,6 +1,3 @@
-//! The formulas of protected ranges and validation rules: whether they name all
-//! they read, and what a lock says about a cell.
-
 use sheetwrite_base::{Area, CellError};
 use sheetwrite_document::{Formula, LockState};
 
@@ -28,9 +25,8 @@ impl CellStore {
         entry.ast.as_ref().is_some_and(same_across_row)
     }
 
-    /// See [`sheetwrite_document::EditedWorkbook::lock_states`]. It reads the stored
-    /// results, so calculate first: a formula that waits looks like a blank cell,
-    /// which could open a locked one.
+    /// See [`sheetwrite_document::EditedWorkbook::lock_states`]. Calculate first: a formula that
+    /// waits looks like a blank cell, which could open a locked one.
     pub(crate) fn lock_states(
         &self,
         sheet: SheetHandle,
@@ -103,8 +99,8 @@ fn all_children_name_all(node: &Ast) -> bool {
     !node.any_child(&mut |child| !names_all(child))
 }
 
-/// Functions that take a range as a whole and read nothing beside it. `SUMIF`
-/// isn't one: its sum range can be shorter than what it adds up.
+/// And read nothing beside it. `SUMIF` isn't one: its sum range can be shorter than what it adds
+/// up.
 pub(super) const fn reads_whole_ranges(function: Func) -> bool {
     matches!(
         function,

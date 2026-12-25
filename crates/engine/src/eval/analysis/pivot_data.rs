@@ -1,6 +1,3 @@
-//! `GETPIVOTDATA(data_field, pivot_table, [field1, item1, ...])`: a value
-//! cell of a pivot table, named by its data field and row and column items.
-
 use std::borrow::Cow;
 
 use crate::calc::{Ast, Func};
@@ -19,8 +16,7 @@ family_functions! {
     GETPIVOTDATA,
 }
 
-/// Whether `ast` calls GETPIVOTDATA anywhere, through the defined names it
-/// reads too.
+/// Also through the defined names it reads.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "every other node is checked through its children"
@@ -33,14 +29,10 @@ pub(crate) fn ast_calls_pivot_data(ast: &Ast, names: NameScope<'_>) -> bool {
     }
 }
 
-/// The data field and the pivot reference come before the pairs.
 const FIXED_ARGUMENTS: usize = 2;
-/// Excel takes at most 126 field and item pairs.
 const MAX_PAIRS: usize = 126;
-/// Every argument but the pivot reference takes one value, so an array or a
-/// range of data fields, fields or items gives one value for each element:
-/// `GETPIVOTDATA("Sales",A3,"Region",{"East","West"})` returns both regions'
-/// sales side by side (verified in Excel 16.0.20625).
+/// An array or a range of data fields, fields or items gives one value for each element (verified
+/// in Excel 16.0.20625).
 pub(super) const VALUE_ARGS: ValueArgs = ValueArgs::ALL.without(1);
 
 pub(crate) fn evaluate_ast(
@@ -73,8 +65,7 @@ fn pivot_data(
     };
     let data_field = text(&arguments[0], pass)?;
 
-    // The pivot is the one whose output holds the reference's first cell. A
-    // value that is not a reference names no pivot.
+    // The pivot is the one whose output holds the reference's first cell.
     let pivot_cell = match range_from_ast(&arguments[1], store.name_scope(sheet)) {
         Some(range) => range,
         None => {

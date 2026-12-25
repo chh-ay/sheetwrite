@@ -1,5 +1,3 @@
-//! Cached formula values, coercion, comparison, aggregation, and text formatting.
-
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::hash::Hasher;
@@ -24,7 +22,7 @@ pub(super) use text_value::read_number;
 pub(crate) mod text_entry;
 mod text_value;
 
-/// The calculated-slot encoding of a result value; text joins the pool.
+/// Text joins the pool.
 pub(crate) fn calculated_slot(strings: &mut StringStorage, value: &Value) -> (u8, u64) {
     match value {
         Value::Number(number) => (KIND_NUMBER, encode_num(*number)),
@@ -41,9 +39,8 @@ pub(crate) fn calculated_slot(strings: &mut StringStorage, value: &Value) -> (u8
 /// folds it to a final sigma at the end of a word.
 const CAPITAL_SIGMA: char = 'Σ';
 
-/// Appends the case fold of `text` to `folded`: `text.to_lowercase()`, the
-/// fold lookups, pivot keys and Data Model keys all compare by, without a
-/// new allocation. ASCII text, the common case, folds byte by byte.
+/// `text.to_lowercase()`, the fold lookups, pivot keys and Data Model keys all compare by, without
+/// a new allocation.
 pub(crate) fn fold_case_into(text: &str, folded: &mut String) {
     if text.is_ascii() {
         let start = folded.len();
@@ -83,7 +80,6 @@ pub(super) fn cached_formula_value(
     }
 }
 
-/// The text Excel shows for a boolean.
 pub(crate) const fn boolean_text(value: bool) -> &'static str {
     if value {
         "TRUE"
@@ -92,24 +88,17 @@ pub(crate) const fn boolean_text(value: bool) -> &'static str {
     }
 }
 
-/// Excel's rule for reading text as a number ([`read_number`]): a number
-/// with its sign, currency, parentheses or `%`, a fraction, a date, a time,
-/// or a date and a time. Arithmetic, number arguments, VALUE, and the number
-/// fallback of date arguments all read text with this one rule; NUMBERVALUE
-/// takes its own separators, and formula number literals belong to the
-/// parser.
-///
-/// Kept out of line: arithmetic on numbers is the hot path of
-/// `number_from_value`, and inlining the text reader into every operator
-/// would grow it for text that is rare there.
+/// Excel's rule for reading text as a number: arithmetic, number arguments, VALUE, and the number
+/// fallback of date arguments all use it; NUMBERVALUE takes its own separators. Out of line,
+/// because inlining it into every operator would grow the hot path of `number_from_value` for text
+/// that is rare there.
 #[inline(never)]
 pub(crate) fn number_from_text(text: &str) -> Result<f64, FormulaError> {
     read_number(text).ok_or(FormulaError::Value)
 }
 
-/// Arithmetic's rule for one operand. Empty or blank text is text that is
-/// not a number, so `=""+1` is `#VALUE!`, as in Excel; only an empty cell
-/// counts as 0.
+/// Empty or blank text is text that is not a number, so `=""+1` is `#VALUE!`, as in Excel; only an
+/// empty cell counts as 0.
 pub(super) fn number_from_value(value: &Value) -> Result<f64, FormulaError> {
     match value {
         Value::Number(number) if number.is_finite() => Ok(*number),
@@ -167,7 +156,6 @@ pub(crate) fn differ_only_in_case(left: &str, right: &str) -> bool {
     left.len() == right.len()
 }
 
-/// A hash that is the same for all texts that [`differ_only_in_case`].
 pub(crate) fn case_hash(text: &str) -> u64 {
     let mut hasher = FxHasher::default();
     for letter in small_letters(text) {
@@ -291,8 +279,8 @@ pub(super) fn aggregate_number(
     }
 }
 
-/// Text in a cell counts when it reads as a number, unlike in SUM. Empty cells
-/// and empty arguments are skipped.
+/// Text in a cell counts when it reads as a number, unlike in SUM. Empty cells and empty arguments
+/// are skipped.
 pub(super) fn whole_number_operand(value: &Value) -> Result<Option<f64>, FormulaError> {
     match value {
         Value::Bool(_) => Err(FormulaError::Value),

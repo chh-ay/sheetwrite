@@ -30,11 +30,9 @@ family_functions! {
     BESSELY,
 }
 
-/// J and Y switch from the rational functions to the asymptotic form here.
+/// J and Y switch to the asymptotic form here.
 const ASYMPTOTIC_START: f64 = 8.0;
-/// I switches from the series in (x/3.75)^2 to the series in 3.75/x here.
 const I_SCALE: f64 = 3.75;
-/// K uses the series in (x/2)^2 up to here, and the series in 2/x above.
 const K_SCALE: f64 = 2.0;
 
 /// The following parameters are chosen to match Excel's published results
@@ -124,8 +122,7 @@ const Y1_DENOMINATOR: [f64; 7] = [
     1.0,
 ];
 
-/// The amplitude polynomials P and Q of the asymptotic form, in (8/x)^2.
-/// J and Y of the same order share them.
+/// P and Q of the asymptotic form, in (8/x)^2. J and Y of the same order share them.
 const P0: [f64; 5] = [
     1.0,
     -0.109_862_862_7e-2,
@@ -276,7 +273,6 @@ fn odd_order_sign(order: u32, argument: f64) -> f64 {
     }
 }
 
-/// Evaluates a polynomial with coefficients from the lowest power.
 fn polynomial(coefficients: &[f64], variable: f64) -> f64 {
     coefficients
         .iter()
@@ -311,7 +307,6 @@ fn asymptotic(order: u32, argument: f64, is_y: bool) -> f64 {
     (TWO_OVER_PI / argument).sqrt() * wave
 }
 
-/// J0 or J1 for x >= 0.
 fn first_kind_base(order: u32, argument: f64) -> f64 {
     if argument >= ASYMPTOTIC_START {
         return asymptotic(order, argument, false);
@@ -326,9 +321,8 @@ fn first_kind_base(order: u32, argument: f64) -> f64 {
     }
 }
 
-/// `J_n(x)` for x >= 0. The upward recurrence is stable while x is above the
-/// order; below it, the downward recurrence runs from a high order and is
-/// normalized by J0 + 2 (J2 + J4 + ...) = 1.
+/// The upward recurrence is stable while x is above the order; below it, the downward recurrence
+/// runs from a high order and is normalized by J0 + 2 (J2 + J4 + ...) = 1.
 fn first_kind(order: u32, argument: f64) -> f64 {
     if order <= 1 {
         return first_kind_base(order, argument);
@@ -354,8 +348,7 @@ fn first_kind(order: u32, argument: f64) -> f64 {
     value / (at_zero + 2.0 * even_sum)
 }
 
-/// Y0 or Y1 for x > 0: a rational function plus the logarithmic term of
-/// J, or the asymptotic form.
+/// For x > 0: a rational function plus the logarithmic term of J, or the asymptotic form.
 fn second_kind_base(order: u32, argument: f64) -> f64 {
     if argument >= ASYMPTOTIC_START {
         return asymptotic(order, argument, true);
@@ -382,7 +375,6 @@ fn second_kind(order: u32, argument: f64) -> f64 {
     )
 }
 
-/// I0 or I1 for x >= 0.
 fn modified_first_kind_base(order: u32, argument: f64) -> f64 {
     if argument < I_SCALE {
         let square = (argument / I_SCALE).powi(2);
@@ -399,8 +391,7 @@ fn modified_first_kind_base(order: u32, argument: f64) -> f64 {
     polynomial(coefficients, I_SCALE / argument) * argument.exp() / argument.sqrt()
 }
 
-/// `I_n(x)` for x >= 0: the downward recurrence, scaled so that its order 0
-/// value is I0.
+/// The downward recurrence, scaled so that its order 0 value is I0.
 fn modified_first_kind(order: u32, argument: f64) -> f64 {
     if order <= 1 {
         return modified_first_kind_base(order, argument);
@@ -416,7 +407,6 @@ fn modified_first_kind(order: u32, argument: f64) -> f64 {
     value * modified_first_kind_base(0, argument) / at_zero
 }
 
-/// K0 or K1 for x > 0.
 fn modified_second_kind_base(order: u32, argument: f64) -> f64 {
     if argument <= K_SCALE {
         let square = argument * argument / 4.0;
@@ -465,10 +455,9 @@ fn upward(order: u32, argument: f64, zero: f64, one: f64, sign: f64) -> f64 {
     value
 }
 
-/// f(n-1) = 2n/x f(n) + sign f(n+1), from f(start + 1) = 0 and
-/// f(start) = 1 down to order 0. Returns the unnormalized values at
-/// `order` and at 0, and the sum of the values at even orders from 2 up.
-/// Values that pass the bound are scaled down together.
+/// f(n-1) = 2n/x f(n) + sign f(n+1), from f(start + 1) = 0 and f(start) = 1 down to order 0.
+/// Returns the unnormalized values at `order` and at 0, and the sum of the values at even orders
+/// from 2 up.
 fn downward(order: u32, argument: f64, start: u32, sign: f64) -> (f64, f64, f64) {
     let mut higher = 0.0;
     let mut value = 1.0;

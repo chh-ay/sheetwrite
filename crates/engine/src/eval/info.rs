@@ -1,8 +1,5 @@
-//! Information functions: the `IS*` tests, TYPE, N, T, ERROR.TYPE,
-//! ISNONTEXT, ISREF, FORMULATEXT, ISFORMULA, CELL, INFO, SHEET and SHEETS,
-//! plus HYPERLINK, which returns its display value. FORMULATEXT, ISFORMULA,
-//! CELL and ISREF describe a referenced cell instead of computing with its
-//! value.
+//! Information functions, and HYPERLINK, which returns its display value. FORMULATEXT, ISFORMULA,
+//! CELL and ISREF describe a referenced cell instead of computing with its value.
 
 use super::argument::Argument;
 use super::matrix::{add_text_bytes, optional_ast, range_from_ast, EvalMatrix};
@@ -18,7 +15,6 @@ use crate::types::{cell_key, AbsCellKey, CellRange, EvalResult, FormulaError, Va
 /// formula-length limit, in characters.
 const MAX_FORMULA_TEXT_CHARS: usize = 8_192;
 
-/// Absolute row and column markers, as in `ADDRESS(row, col, 1)`.
 const ABSOLUTE_ADDRESS: i32 = 1;
 
 impl CellStore {
@@ -64,10 +60,8 @@ impl CellStore {
         result.unwrap_or_else(Value::Error)
     }
 
-    /// The top-left cell of a reference argument, or of the reference a call
-    /// such as INDEX returns. A deleted reference is `#REF!`; any other value
-    /// is `#VALUE!`, after its own error, as Excel reports a non-reference
-    /// argument.
+    /// The top-left cell of a reference argument. A deleted reference is `#REF!`; any other value
+    /// is `#VALUE!`, after its own error.
     fn reference_cell(
         &self,
         reference: &Ast,
@@ -88,9 +82,8 @@ impl CellStore {
         })
     }
 
-    /// FORMULATEXT and ISFORMULA read the formula entry only, never the
-    /// referenced value. The reference is still a dependency, so a formula
-    /// that reads its own cell is a cycle. Spilled cells hold no formula source.
+    /// Never reads the referenced value, but the reference is still a dependency, so a formula that
+    /// reads its own cell is a cycle. Spilled cells hold no formula source.
     fn formula_at_reference(
         &self,
         func: Func,
@@ -103,8 +96,7 @@ impl CellStore {
         self.formula_at_cell(func, cell)
     }
 
-    /// FORMULATEXT or ISFORMULA of one cell, which may lie past the sheet's
-    /// cells and then holds no formula.
+    /// The cell may lie past the sheet's cells and then holds no formula.
     fn formula_at_cell(&self, func: Func, cell: AbsCellKey) -> Result<Value, FormulaError> {
         let data = &self.sheets[cell.sheet];
         let (row, column) = (usize_from_u32(cell.row), usize_from_u32(cell.column));
@@ -166,7 +158,6 @@ impl CellStore {
         Ok(EvalMatrix::new(rows, columns, values))
     }
 
-    /// The first area of a union, as Excel reads `FORMULATEXT((A1,B1))`.
     fn first_area(
         &self,
         reference: &Ast,
@@ -181,9 +172,7 @@ impl CellStore {
             .ok_or(FormulaError::Value)
     }
 
-    /// `HYPERLINK(link, [friendly])` evaluates to its display value: the
-    /// friendly name when given, otherwise the link. An error in the link is
-    /// the result even when a friendly name is given, as in Excel.
+    /// An error in the link is the result even when a friendly name is given, as in Excel.
     fn hyperlink_value(
         &self,
         arguments: &[Ast],
@@ -208,11 +197,9 @@ impl CellStore {
         })
     }
 
-    /// `CELL(info_type, [reference])` for the info types the engine knows
-    /// exactly: `address`, `col`, `contents`, `row` and `type`. Number formats,
-    /// widths, colors and file names live in the host, so those types are
-    /// `#VALUE!`. Without a reference, CELL describes the formula's own cell,
-    /// as `LibreOffice` does; Excel would use the last changed cell instead.
+    /// Knows `address`, `col`, `contents`, `row` and `type`; number formats, widths, colors and
+    /// file names live in the host, so those types are `#VALUE!`. Without a reference, CELL
+    /// describes the formula's own cell; Excel would use the last changed cell instead.
     fn cell_info(
         &self,
         arguments: &[Ast],
@@ -271,9 +258,7 @@ impl CellStore {
         }
     }
 
-    /// ISREF: a cell, range, union or intersection reference, or a call that
-    /// returns one (OFFSET, INDIRECT, INDEX, XLOOKUP, IF, CHOOSE, LET, TAKE,
-    /// DROP, TRIMRANGE). As in Excel, a 3-D reference and `A1#` are not.
+    /// As in Excel, a 3-D reference and `A1#` are not references.
     fn is_reference(
         &self,
         value: &Ast,
@@ -288,9 +273,7 @@ impl CellStore {
             )
     }
 
-    /// SHEET([value]): the tab position of the formula's sheet, of a
-    /// referenced sheet, or of the sheet with a given name. Hidden sheets
-    /// count. An unknown name is `#N/A`.
+    /// Hidden sheets count. An unknown name is `#N/A`.
     fn sheet_number(
         &self,
         arguments: &[Ast],
@@ -322,9 +305,7 @@ impl CellStore {
             .ok_or(FormulaError::Ref)
     }
 
-    /// SHEETS([reference]): every sheet of the workbook, or the sheets a
-    /// reference covers. A value that is not a reference is `#N/A`, after its
-    /// own error.
+    /// A value that is not a reference is `#N/A`, after its own error.
     fn sheet_count(
         &self,
         arguments: &[Ast],
@@ -349,13 +330,9 @@ impl CellStore {
         Ok(Value::number(f64_from_usize(count)))
     }
 
-    /// `INFO(type_text)`, for the types that do not depend on the program
-    /// that runs the workbook: "numfile" is the number of sheets and
-    /// "recalc" is "Automatic", since the engine always recalculates.
-    /// "memavail", "memused" and "totmem" are `#N/A`, as in current Excel.
-    /// "directory", "origin", "osversion", "release" and "system" describe
-    /// the desktop program and its window, so they are `#N/A` here. Other
-    /// text is `#VALUE!`.
+    /// "memavail", "memused" and "totmem" are `#N/A`, as in current Excel. "directory", "origin",
+    /// "osversion", "release" and "system" describe the desktop program and its window, so they are
+    /// `#N/A` here. Other text is `#VALUE!`.
     fn environment_info(
         &self,
         type_text: &Ast,
@@ -379,13 +356,10 @@ impl CellStore {
     }
 }
 
-/// Whether the formula `ast` may read the value of one of its `own` cells: its
-/// cell, or all that its spill fills. A reference that FORMULATEXT, ISFORMULA, ROW, COLUMN, ROWS,
-/// COLUMNS, ISREF or AREAS takes, or that CELL takes for an `address`,
-/// `row` or `col`, reads only positions or formulas, so `=FORMULATEXT(A1)`
-/// in A1 or `=ROWS(A:A)` in column A is no circular reference (verified in
-/// Excel 16.0.20625). A defined name or a LET name may stand for the cell,
-/// so either counts as a read.
+/// Whether the formula `ast` may read the value of one of its `own` cells: its cell, or all that
+/// its spill fills. A reference read only as a position or for its formula doesn't count, so
+/// `=FORMULATEXT(A1)` in A1 or `=ROWS(A:A)` in column A is no circular reference (verified in Excel
+/// 16.0.20625). A defined name or a LET name may stand for the cell, so either counts as a read.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "every other node is checked through its children"
@@ -439,9 +413,8 @@ pub(crate) fn reads_own_value(ast: &Ast, own: CellRange) -> bool {
     }
 }
 
-/// [`reads_own_value`] of an argument read only as a position: a reference,
-/// a union of them, or OFFSET of one reads no cell value, while OFFSET's
-/// other arguments and any other expression do.
+/// OFFSET of a reference reads no cell value, while its other arguments and any other expression
+/// do.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "every other expression is read for its value"
@@ -467,7 +440,6 @@ fn reference_reads_own_value(argument: &Ast, own: CellRange) -> bool {
     }
 }
 
-/// Whether the cell or range from `start` to `end` on `sheet` holds a cell of `own`.
 fn covers(own: CellRange, sheet: SheetHandle, start: (u32, u32), end: (u32, u32)) -> bool {
     own.meets(CellRange::new(
         sheet,
@@ -478,7 +450,6 @@ fn covers(own: CellRange, sheet: SheetHandle, start: (u32, u32), end: (u32, u32)
     ))
 }
 
-/// The argument of a call of `func` that it reads only as a position.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "only the functions that read a reference's position are listed; every other function reads its arguments' values"
@@ -534,9 +505,8 @@ pub(super) fn error_from_text(text: &str) -> Option<FormulaError> {
         .find(|error| error.shown_text().eq_ignore_ascii_case(text))
 }
 
-/// ERROR.TYPE and ISNONTEXT read error values instead of passing them on.
-/// ERROR.TYPE numbers errors as Excel does; a value that is not an error,
-/// or an error Excel does not number, is `#N/A`.
+/// They read error values instead of passing them on. A value that is not an error, or an error
+/// Excel does not number, is `#N/A`.
 fn value_information(func: Func, value: Value) -> Value {
     if func == Func::IsNonText {
         return Value::Bool(!matches!(value, Value::Text(_)));
@@ -554,7 +524,6 @@ fn value_information(func: Func, value: Value) -> Value {
 }
 
 impl CellStore {
-    /// The `IS*` tests, `TYPE`, `N`, `T`, and the cell information functions.
     #[inline(never)]
     #[expect(
         clippy::wildcard_enum_match_arm,
@@ -658,7 +627,6 @@ impl CellStore {
         super::array::produces_array_with(argument, || pass.shapes(names)).then_some(64.0)
     }
 
-    /// The value of the top-left cell of `arg` when it is a range reference.
     fn top_left_value(
         &self,
         argument: &Ast,

@@ -1,5 +1,5 @@
-//! What a pivot answers beside the cells it shows: the rows behind a value, the +/-
-//! buttons, and the whole output of one on a dashboard.
+//! What a pivot answers beside its cells: the rows behind a value, the +/- buttons, and the whole
+//! output of one on a dashboard.
 
 use std::cell::OnceCell;
 
@@ -8,9 +8,8 @@ use crate::pivot::{PivotCache, PivotLayout};
 use crate::store::CellStore;
 use crate::types::FormulaError;
 
-/// An edit that is taken back throws the answers of a pivot away that it changed. Saving
-/// them would cost every edit a copy, and most aren't taken back. The first question
-/// builds them again.
+/// An edit that is taken back throws the answers of the pivots it changed away. Saving them would
+/// cost every edit a copy, and most aren't taken back.
 #[derive(Default)]
 pub(super) struct AnswersOnDemand(OnceCell<Option<BuiltAnswers>>);
 
@@ -70,7 +69,6 @@ impl CellStore {
 
 #[cfg(test)]
 impl CellStore {
-    /// What the grid asks of each pivot beside its cells.
     pub(crate) fn pivot_answers_described(&self) -> Vec<String> {
         let pivots = self.pivots.as_deref().into_iter().flat_map(|registry| {
             let sheets = registry.sheets.iter();

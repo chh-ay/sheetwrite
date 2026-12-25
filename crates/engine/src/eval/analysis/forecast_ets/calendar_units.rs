@@ -24,7 +24,6 @@ const fn unit(months: i64, shortest: f64, longest: f64) -> Unit {
     }
 }
 
-/// A gap of `days` that repeats more often goes by days.
 struct Repeats {
     days: f64,
     months: i64,
@@ -59,7 +58,6 @@ const USUAL_GAP_SLACK: f64 = 0.05;
 /// This many of the longest month or quarter need a shorter one among them.
 const LONGEST_REPEATS: usize = 5;
 
-/// How much shorter that one may be.
 const SHORTER_SHARE: f64 = 0.93;
 
 /// The months in a step, or `None` when steps are days. `gaps` has the
@@ -124,7 +122,6 @@ fn median(gaps: &[f64]) -> Option<f64> {
     Some((lower + upper) / 2.0)
 }
 
-/// The step of a date `days` after the first one.
 pub(super) fn step_after(days: f64, months: i64) -> f64 {
     (days / (f64_from_i64(months) * MONTH_DAYS) + 0.5).floor()
 }

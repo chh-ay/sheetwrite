@@ -1,6 +1,4 @@
-//! The order in which name formulas are worked out: each after the names it
-//! uses. The walk keeps its own stack, because names can use one another in a
-//! chain of any length.
+//! The walk keeps its own stack, because names can use one another in a chain of any length.
 
 use rustc_hash::FxHashSet;
 
@@ -8,8 +6,7 @@ use super::uses::walk;
 use super::{NameEntry, NameTable};
 use crate::calc::{Ast, NameId};
 
-/// Where a formula is in the table: its entry, and its place among the
-/// entry's definitions.
+/// The entry in the table, and the place among its definitions.
 pub(super) type FormulaPosition = (usize, usize);
 
 enum Step {
@@ -17,8 +14,7 @@ enum Step {
     Leave(NameId),
 }
 
-/// The formulas of `names`, each after those of the names it uses. Names that
-/// use each other come in the order of the table.
+/// Each after those of the names it uses. Names that use each other come in the order of the table.
 pub(super) fn bottom_up(table: &NameTable, names: &FxHashSet<NameId>) -> Vec<FormulaPosition> {
     let entries = table.entries();
     let mut waiting = names.clone();

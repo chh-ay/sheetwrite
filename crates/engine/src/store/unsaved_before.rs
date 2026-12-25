@@ -1,5 +1,5 @@
-//! Which cells were unsaved before a transaction. When one of its operations is
-//! refused, the host takes the others back, and the same cells are unsaved again.
+//! When an operation of a transaction is refused, the host takes the others back, and the same
+//! cells are unsaved again.
 
 use sheetwrite_document::{NoRoom, SheetId};
 
@@ -27,8 +27,7 @@ impl CellStore {
         }
     }
 
-    /// Whether a sheet has more unsaved cells than it may, and more than at
-    /// [`Self::keep_unsaved_cells`].
+    /// More than it may, and more than at [`Self::keep_unsaved_cells`].
     pub(super) fn check_unsaved_limit(&self) -> Result<(), NoRoom> {
         let passed = self.unsaved_before.iter().find_map(|(sheet_id, before)| {
             let sheet = self.tabs.with_id(sheet_id)?;
@@ -45,8 +44,7 @@ impl CellStore {
         self.unsaved_before = Vec::new();
     }
 
-    /// The cells hold what they held at [`Self::keep_unsaved_cells`], and now the same
-    /// ones are unsaved again.
+    /// As at [`Self::keep_unsaved_cells`], and now the same ones are unsaved again.
     pub fn restore_unsaved_cells(&mut self) {
         for (sheet_id, unsaved) in std::mem::take(&mut self.unsaved_before) {
             // The rollback of a removed sheet has given it another handle.

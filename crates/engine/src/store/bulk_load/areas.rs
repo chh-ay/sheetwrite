@@ -1,5 +1,3 @@
-//! Cells of a load before any sheet has them.
-
 use std::ops::Range;
 
 use sheetwrite_base::Area;
@@ -9,7 +7,6 @@ use crate::cells::{CellStorage, SourceCell, StyledCell};
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::types::{CellKey, KIND_EMPTY};
 
-/// Row and column.
 type Place = (usize, usize);
 
 fn overlap(lines: Range<usize>, start: usize, count: usize) -> Range<usize> {
@@ -26,7 +23,7 @@ fn rows_and_columns(area: Area) -> [Range<usize>; 2] {
 }
 
 impl PlacedCells {
-    /// The place of each cell of `area` in `cells`, with its row and column on the sheet.
+    /// With its row and column on the sheet.
     fn places(&self, area: Area) -> impl Iterator<Item = (usize, Place)> {
         let [rows, columns] = rows_and_columns(area);
         let column_count = self.cells.len().div_euclid(self.row_count.max(1));
@@ -40,7 +37,7 @@ impl PlacedCells {
         })
     }
 
-    /// Empties the cells of `area`, and returns how many weren't empty.
+    /// Returns how many weren't empty.
     fn clear(&mut self, area: Area) -> usize {
         let mut cleared = 0;
         for (place, _) in self.places(area) {
@@ -68,7 +65,6 @@ fn clear_cell(cells: &mut CellStorage, (row, column): Place) -> bool {
 }
 
 impl SheetLoad<PlacedCells> {
-    /// The cells of `area` within the load.
     fn places(&self, area: Area) -> impl Iterator<Item = Place> + use<> {
         let [rows, columns] = rows_and_columns(area);
         each_place(
@@ -77,7 +73,7 @@ impl SheetLoad<PlacedCells> {
         )
     }
 
-    /// Takes the cells of `area` out of the load, with their formats.
+    /// With their formats.
     pub(crate) fn clear(&mut self, area: Area) {
         let places = self.places(area);
         let cleared: usize = match &mut self.cells {
@@ -87,7 +83,7 @@ impl SheetLoad<PlacedCells> {
         self.set_cells -= cleared;
     }
 
-    /// The cells of `area` with a value. Formulas aren't among them.
+    /// Formulas aren't among them.
     pub(crate) fn values_in(&self, area: Area) -> Vec<(CellKey, StyledCell)> {
         let key = |(row, column)| (u32_from_usize(row), u32_from_usize(column));
         match &self.cells {

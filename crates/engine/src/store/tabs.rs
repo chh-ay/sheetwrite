@@ -7,9 +7,8 @@ use rustc_hash::FxHashMap;
 use sheetwrite_document::SheetId;
 use std::borrow::Cow;
 
-/// The name, the id and the place of each sheet of a workbook. A removed sheet
-/// keeps its slot, so that handles stay valid; the sheets of linked workbooks
-/// have a name but are not tabs.
+/// A removed sheet keeps its slot, so that handles stay valid; the sheets of linked workbooks have
+/// a name but are not tabs.
 #[derive(Default)]
 pub(crate) struct Tabs {
     names: Vec<String>,
@@ -17,9 +16,8 @@ pub(crate) struct Tabs {
     /// workbook.
     ids: Vec<Option<SheetId>>,
     alive: Vec<bool>,
-    /// Live sheet handles in workbook tab order, which 3-D references span.
-    /// `None` means ascending handle order: tabs that were only ever appended
-    /// cost one pointer and no heap. The list exists once the host reorders.
+    /// Which 3-D references span. `None` means ascending handle order: the list exists once the
+    /// host reorders.
     #[expect(
         clippy::box_collection,
         reason = "boxed so the field stays one pointer: a bare `Vec` header would grow every store, and most workbooks never reorder tabs"
@@ -30,7 +28,7 @@ pub(crate) struct Tabs {
 }
 
 impl Tabs {
-    /// One name for each slot, empty when its sheet has none.
+    /// Empty for a slot whose sheet has none.
     pub(crate) fn names(&self) -> &[String] {
         &self.names
     }
@@ -52,9 +50,8 @@ impl Tabs {
         Some(SheetHandle::from_index(index))
     }
 
-    /// Whether `sheet` names a sheet that exists and has not been removed.
-    /// Handles come from the host and from formulas bound before a removal,
-    /// so one may name no sheet.
+    /// Handles come from the host and from formulas bound before a removal, so one may name no
+    /// sheet.
     pub(crate) fn is_live(&self, sheet: SheetHandle) -> bool {
         self.alive.get(sheet.index()) == Some(&true)
     }
@@ -63,7 +60,6 @@ impl Tabs {
         self.by_name.get(&sheet_name_key(name)).copied()
     }
 
-    /// Live sheet handles in tab order.
     pub(super) fn order(&self) -> Cow<'_, [SheetHandle]> {
         match &self.order {
             Some(order) => Cow::Borrowed(order.as_slice()),
@@ -75,9 +71,8 @@ impl Tabs {
         }
     }
 
-    /// The one rule for naming a sheet: the sheet is live and the name is
-    /// nonempty and held by no other sheet, case-insensitively. Returns the
-    /// name's lookup key when admitted.
+    /// `None` unless the sheet is live and the name is nonempty and held by no other sheet,
+    /// case-insensitively. Returns the name's lookup key.
     pub(super) fn admitted_name_key(&self, sheet: SheetHandle, name: &str) -> Option<String> {
         if name.is_empty() || !self.is_live(sheet) {
             return None;
@@ -104,8 +99,8 @@ impl Tabs {
         sheet
     }
 
-    /// Gives a sheet its name and id, also the first ones. Returns the old name.
-    /// `name_key` is what [`Self::admitted_name_key`] returned for `name`.
+    /// Also the first ones. Returns the old name. `name_key` is what [`Self::admitted_name_key`]
+    /// returned for `name`.
     pub(super) fn rename(
         &mut self,
         sheet: SheetHandle,
@@ -119,8 +114,8 @@ impl Tabs {
         std::mem::replace(&mut self.names[sheet], name.to_owned())
     }
 
-    /// Names `sheet`, which was just added, as a sheet of a linked workbook. It
-    /// is not a tab, so it leaves the order.
+    /// As a sheet of a linked workbook, which is not a tab, so it leaves the order. It was just
+    /// added.
     pub(super) fn link(&mut self, sheet: SheetHandle, name: String, name_key: String) {
         let mut order = self.order().into_owned();
         order.retain(|&tab| tab != sheet);
@@ -141,8 +136,7 @@ impl Tabs {
         self.ids[sheet].take()
     }
 
-    /// Gives the slot of the removed sheet `retired` to the last added sheet,
-    /// which has no name yet and is the last tab.
+    /// To the last added sheet, which has no name yet and is the last tab.
     pub(super) fn revive(&mut self, retired: SheetHandle) {
         let mut order = self.order().into_owned();
         if let Some(tab) = order.last_mut() {
@@ -223,9 +217,8 @@ impl Tabs {
         Ok(tabs)
     }
 
-    /// Reads the tab order, which lists each live sheet once; sheets of
-    /// linked workbooks hold values but are not tabs. 3-D reference spans
-    /// resolve in this order, while sheet handles stay independent of it.
+    /// Each live sheet once; sheets of linked workbooks are not tabs. 3-D reference spans resolve
+    /// in this order, while sheet handles stay independent of it.
     fn read_order(&mut self, input: &mut Reader<'_>) -> TransferResult<()> {
         let sheets = self.names.len();
         let mut placed = vec![false; sheets];

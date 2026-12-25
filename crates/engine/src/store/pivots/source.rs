@@ -1,12 +1,8 @@
-//! Where a pivot cache reads its rows from: the source cells of a range or a
-//! table, the rows of a stored model table, which are on no sheet, and the
-//! reader that gives the cache their settled values.
-
 use super::*;
 use crate::store::model_source::model_column_items;
 
-/// The source cells a cache was built from: an optional header row, then
-/// `rows` data rows from `first`, over `columns` columns from `col_start`.
+/// An optional header row, then `rows` data rows from `first`, over `columns` columns from
+/// `col_start`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::store) struct SourceRect {
     pub(super) sheet: SheetHandle,
@@ -31,8 +27,8 @@ impl SourceRect {
         }
     }
 
-    /// The rows of a stored table, which are on no sheet: no pass changes
-    /// them, so a pivot over one rebuilds only when the store replaces it.
+    /// On no sheet: no pass changes them, so a pivot over one rebuilds only when the store replaces
+    /// it.
     pub(super) const fn stored(rows: u32, columns: u32) -> Self {
         Self {
             sheet: SheetHandle::NONE,
@@ -70,7 +66,6 @@ impl SourceRect {
         column >= self.col_start && column - self.col_start < self.columns
     }
 
-    /// Records that the cell at `(row, column)` changed.
     pub(super) fn touch(self, (row, column): CellKey, pending: &mut Pending) {
         if !self.holds_col(column) {
             return;
@@ -82,7 +77,6 @@ impl SourceRect {
         }
     }
 
-    /// Records that every cell of `rect` changed.
     pub(super) fn touch_rect(self, rect: DirtyRect, pending: &mut Pending) {
         let cols_end = self.col_start + self.columns - 1;
         if rect.col_end < self.col_start || rect.col_start > cols_end {
@@ -105,14 +99,13 @@ impl SourceRect {
     }
 }
 
-/// One source as the cache reads it: settled cell values below the header.
 pub(super) struct StoreSource<'a> {
     /// `None` for a stored table, which only a model source reads.
     pub(super) sheet: Option<&'a SheetData>,
     pub(super) strings: &'a StringStorage,
     pub(super) slots: &'a FormulaStore,
     pub(super) rect: SourceRect,
-    /// A table's column names, which are its field names.
+    /// Of a table: its field names.
     pub(super) names: Option<&'a [TableColumn]>,
     pub(super) model: Option<ModelSource<'a>>,
 }
@@ -167,9 +160,8 @@ impl PivotSource for StoreSource<'_> {
 }
 
 impl CellStore {
-    /// The distinct values of source field `field` of model pivot `index` on
-    /// `sheet`, at most `limit` (see [`model_column_items`]): the items a
-    /// filter on the field lists. No cells for another source or field.
+    /// The items a filter on the field lists, at most `limit` (see [`model_column_items`]). No
+    /// cells for another source or field.
     pub(super) fn pivot_field_items(
         &self,
         sheet: SheetHandle,

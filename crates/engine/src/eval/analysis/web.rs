@@ -1,5 +1,3 @@
-//! The web functions that need no connection: ENCODEURL and FILTERXML.
-
 mod evaluate;
 mod xml;
 mod xpath;
@@ -22,27 +20,23 @@ family_functions! {
     FILTERXML,
 }
 
-/// Both functions take one value in each argument, so an array there runs
-/// them once for each element.
 pub(super) const fn value_args(_: Function) -> ValueArgs {
     ValueArgs::ALL
 }
 
-/// FILTERXML lists the nodes it finds; ENCODEURL returns one text.
 pub(super) const fn produces_array(function: Function, _: &[Ast], _: Shapes<'_>) -> bool {
     matches!(function, Function::FILTERXML)
 }
 
-/// The longest text ENCODEURL returns; one character longer is `#VALUE!`.
+/// One character longer is `#VALUE!`.
 const MAX_ENCODED_CHARS: usize = 32_766;
 
 const FULLWIDTH_DIGITS: std::ops::RangeInclusive<char> = '\u{FF10}'..='\u{FF19}';
 
-/// The largest number Excel reads from text; beyond it the text stays text.
+/// Beyond it the text stays text.
 const MAX_ENTERED_NUMBER: f64 = 9.999_999_999_999_99e307;
 
-/// ENCODEURL: the UTF-8 bytes of the text, each written as `%XX` with
-/// upper-case hex digits except ASCII letters, digits, `-`, `_` and `.`.
+/// As UTF-8 bytes; ASCII letters, digits, `-`, `_` and `.` stay.
 fn encode_url(text: &str) -> FormulaResult<String> {
     const HEX: &[u8; 16] = b"0123456789ABCDEF";
     let mut encoded = String::with_capacity(text.len());
@@ -61,9 +55,8 @@ fn encode_url(text: &str) -> FormulaResult<String> {
     Ok(encoded)
 }
 
-/// What FILTERXML shows for a node: the text directly inside it, each text
-/// run trimmed of XML white space and each CDATA section as written, read
-/// as a cell reads typed text. A node with no such text is `#VALUE!`.
+/// The text directly inside the node, each text run trimmed of XML white space and each CDATA
+/// section as written, read as a cell reads typed text. A node with no such text is `#VALUE!`.
 fn node_value(document: &Document, node: u32) -> Value {
     let entry = document.node(node);
     let text: String = match entry.kind {
@@ -89,8 +82,7 @@ fn node_value(document: &Document, node: u32) -> Value {
     entered_value(text)
 }
 
-/// Text read as a cell reads what is typed into it: TRUE or FALSE in any
-/// case, a number, a date or a time, or else the text itself.
+/// As a cell reads what is typed into it.
 fn entered_value(text: String) -> Value {
     // Excel reads only spaces around a typed number or logical value; other
     // white space, such as a no-break space, keeps the text as text.

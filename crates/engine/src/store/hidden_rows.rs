@@ -1,6 +1,3 @@
-//! The export that sets the rows a sheet's view hides, and the recalculation
-//! of the formulas that read them.
-
 use super::CellStore;
 use crate::sheet_handle::SheetHandle;
 use crate::types::{CellKey, FormulaEntry};
@@ -43,8 +40,7 @@ impl CellStore {
 }
 
 impl CellStore {
-    /// Marks the SUBTOTAL and AGGREGATE formulas that read `sheet` dirty and
-    /// returns the sheets that hold them. A volatile formula can reach any
+    /// SUBTOTAL and AGGREGATE. Returns the sheets that hold them. A volatile formula can reach any
     /// sheet through OFFSET or INDIRECT, so it counts as a reader.
     fn mark_hidden_row_readers_dirty(&mut self, sheet: SheetHandle) -> Vec<SheetHandle> {
         let reads_sheet = |entry: &FormulaEntry| {

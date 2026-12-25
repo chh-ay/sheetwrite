@@ -1,6 +1,5 @@
-//! Host functions: formula names that the host registers at run time on one
-//! store. Formulas keep only their source text, so a workbook that names a
-//! function the host did not register evaluates it to `#NAME?`.
+//! Functions that the host registers at run time on one store. A name the host did not register is
+//! `#NAME?`.
 
 use super::matrix::EvalMatrix;
 use super::place::current_formula_origin;
@@ -12,9 +11,8 @@ use crate::types::{CellKey, FormulaError, Value, FORMULA_RECURSION_LIMIT};
 use rustc_hash::FxHashMap;
 use std::rc::Rc;
 
-/// One evaluated argument: a scalar is a 1 x 1 block. Values are row-major.
-/// It owns the evaluated matrix, so the matrix memory counter keeps the
-/// values until the host function returns.
+/// One evaluated argument: a scalar is a 1 x 1 block. It owns the evaluated matrix, so the matrix
+/// memory counter keeps the values until the host function returns.
 pub struct CustomArgument {
     block: EvalMatrix,
 }
@@ -30,7 +28,6 @@ impl CustomArgument {
         self.block.columns
     }
 
-    /// Every value, row by row.
     pub fn values(&self) -> impl Iterator<Item = Value> + '_ {
         self.block.written_out().into_iter()
     }
@@ -44,7 +41,6 @@ impl PartialEq for CustomArgument {
     }
 }
 
-/// A summary: the values can fill a whole range.
 impl std::fmt::Debug for CustomArgument {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
@@ -55,8 +51,6 @@ impl std::fmt::Debug for CustomArgument {
     }
 }
 
-/// The formula a host function call comes from: its sheet, and its cell, or
-/// nothing for an expression that no cell holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CustomCallOrigin {
     pub sheet: SheetHandle,
@@ -84,9 +78,8 @@ impl std::fmt::Debug for CustomFunction {
 pub(crate) type CustomFunctions = FxHashMap<String, CustomFunction>;
 
 impl CellStore {
-    /// Adds or replaces a host function, then recalculates the workbook.
-    /// Returns `false`, and changes nothing, when
-    /// [`Self::insert_custom_function`] refuses the name.
+    /// Returns `false`, and changes nothing, when [`Self::insert_custom_function`] refuses the
+    /// name.
     pub fn install_custom_function(&mut self, name: &str, function: CustomFunction) -> bool {
         let installed = self.insert_custom_function(name, function);
         if installed {
@@ -96,15 +89,10 @@ impl CellStore {
         installed
     }
 
-    /// Adds or replaces a host function without recalculating. A store that
-    /// replaces another after a memory release already holds the calculated
-    /// values, and a recalculation would draw new values for volatile formulas.
-    ///
-    /// A name that the parser reads as a built-in function or as something
-    /// other than a call is refused, so a host function never hides a built-in
-    /// function. A name that is also a cell reference (`A1`, `R1C1`) is refused
-    /// as in Excel, because a sheet with more columns would read it as a
-    /// reference.
+    /// Doesn't recalculate: a store that replaces another after a memory release already holds the
+    /// calculated values, and a recalculation would draw new values for volatile formulas. A name
+    /// that the parser reads as a built-in function or as something other than a call is refused,
+    /// and one that is also a cell reference (`A1`, `R1C1`), as in Excel.
     pub fn insert_custom_function(&mut self, raw_name: &str, function: CustomFunction) -> bool {
         let name = raw_name.to_ascii_uppercase();
         let is_call = matches!(
@@ -121,7 +109,6 @@ impl CellStore {
         true
     }
 
-    /// Removes a host function. Its callers then show `#NAME?`.
     pub fn remove_custom_function(&mut self, name: &str) -> bool {
         let removed = self
             .custom_functions
@@ -134,8 +121,7 @@ impl CellStore {
         removed
     }
 
-    /// Recalculates the formulas that call the host functions `names`, and
-    /// their dependents, once the host holds results of async calls.
+    /// For when the host holds results of async calls.
     pub fn recalculate_custom_callers(&mut self, names: &[String]) {
         self.reset_recalculation();
         self.keeping_circular_values(|store| store.recompute_custom_callers(names));
@@ -151,16 +137,14 @@ impl CellStore {
         self.recompute_changed();
     }
 
-    /// Recalculates the formulas that call a host function in `names`, and
-    /// their dependents, as after an edit. An async host function settles
-    /// here: its callers read the result the host now holds.
+    /// As after an edit. An async host function settles here: its callers read the result the host
+    /// now holds.
     pub(crate) fn recompute_custom_callers(&mut self, names: &[String]) {
         let seeds = self.mark_custom_callers(names);
         self.recompute_seed_sheets(&seeds);
     }
 
-    /// Marks the formulas that call a host function in `functions` as dirty,
-    /// and returns their sheets.
+    /// Returns the sheets of the formulas it marks as dirty.
     fn mark_custom_callers(&mut self, functions: &[String]) -> Vec<SheetHandle> {
         let mut sheets = Vec::new();
         for (index, sheet) in SheetHandle::enumerate(self.sheets.iter_mut()) {
@@ -180,11 +164,9 @@ impl CellStore {
         sheets
     }
 
-    /// Marks the formulas that call a volatile host function as dirty and
-    /// adds their sheets to `seeds`. A formula entry records built-in
-    /// volatility when it is parsed, but host functions can change after that,
-    /// so this check reads the current set. It visits every formula only while
-    /// a volatile host function is registered.
+    /// Marks the formulas that call a volatile host function as dirty and adds their sheets to
+    /// `seeds`. A formula entry records built-in volatility when it is parsed, but host functions
+    /// can change after that, so this check reads the current set.
     pub(super) fn with_custom_volatile_seeds(
         &mut self,
         mut seeds: Vec<SheetHandle>,
@@ -265,8 +247,8 @@ impl CellStore {
             })
     }
 
-    /// A call of a defined name's LAMBDA that was left unbound in the
-    /// formula, because the name held no formula when the formula was bound.
+    /// A call that was left unbound in the formula, because the name held no formula when the
+    /// formula was bound.
     fn eval_named_lambda_call(
         &self,
         name: &str,
@@ -309,10 +291,8 @@ fn is_reference_like(name: &str) -> bool {
     a1 || r1c1
 }
 
-/// Whether `ast`, or the formula of a defined name it reads, calls a host
-/// function in `functions`, in any letter case. A walk deeper than formulas
-/// may nest answers yes, so a recursive name recalculates instead of being
-/// missed.
+/// Also through the formulas of defined names. A walk deeper than formulas may nest answers yes, so
+/// a recursive name recalculates instead of being missed.
 fn calls_custom(ast: &Ast, names: NameScope<'_>, depth: usize, functions: &[String]) -> bool {
     if depth > FORMULA_RECURSION_LIMIT {
         return true;

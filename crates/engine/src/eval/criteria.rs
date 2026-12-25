@@ -1,5 +1,3 @@
-//! Criteria parsing and conditional aggregation.
-
 use std::cmp::Ordering;
 use std::rc::Rc;
 
@@ -284,10 +282,8 @@ pub(crate) fn sum_range_extent(sum: CellRange, rows: u32, columns: u32) -> CellR
     CellRange::new(sum.sheet, sum.row_start, sum.col_start, row_end, col_end)
 }
 
-/// A wildcard lookup key (`XLOOKUP`/`XMATCH` match mode 2, and `MATCH`,
-/// `VLOOKUP` and `HLOOKUP` exact match of text with `*`, `?` or `~`), parsed
-/// once and matched against many candidates. A key without wildcards matches
-/// its literal text, with the same case rule.
+/// A wildcard lookup key, parsed once and matched against many candidates. A key without wildcards
+/// matches its literal text, with the same case rule.
 pub(super) struct WildcardPattern {
     wildcard: Wildcard,
 }
@@ -315,7 +311,6 @@ fn ordering_matches(ordering: Ordering, op: CmpOp) -> bool {
     }
 }
 
-/// A range argument of a criteria function.
 enum CriteriaRange {
     /// Read in place.
     Reference(CellRange),
@@ -323,7 +318,6 @@ enum CriteriaRange {
 }
 
 impl CriteriaRange {
-    /// Rows and columns, of a reference as the formula writes it.
     fn size(&self) -> (u32, u32) {
         match self {
             Self::Reference(range) => (
@@ -348,8 +342,7 @@ impl CellStore {
         Criterion::parse_argument(self.eval_ast(ast, sheet, pass, depth + 1))
     }
 
-    /// The range that nearly every argument is, without the general way, which
-    /// gives the same for it.
+    /// The range that nearly every argument is, without the general way.
     #[inline]
     fn plain_range(&self, argument: &Ast, at: EvalAt) -> Option<CellRange> {
         if at.deeper().depth > FORMULA_RECURSION_LIMIT {
@@ -393,7 +386,6 @@ impl CellStore {
             .map(CriteriaRange::Array)
     }
 
-    /// The pairs of a range and its criterion in `arguments`.
     fn criteria_pairs(
         &self,
         arguments: &[Ast],
@@ -472,7 +464,6 @@ impl CellStore {
         count_matching(self, range, &criterion, at.depth + 1, pass)
     }
 
-    /// COUNTIF(range, criterion).
     fn count_if(
         &self,
         arguments: &[Ast],
@@ -492,8 +483,7 @@ impl CellStore {
         count_matching(self, range, &criterion, at.depth + 1, pass)
     }
 
-    /// COUNTIFS(range, criterion, ...): ranges of one shape, counted where
-    /// every criterion matches.
+    /// The ranges have one shape.
     fn count_ifs(
         &self,
         arguments: &[Ast],
@@ -508,9 +498,8 @@ impl CellStore {
         call.result(self, at.depth + 1, pass)
     }
 
-    /// SUMIF or `AVERAGEIF(range, criterion, [sum_range])`. A sum range given
-    /// as a reference takes the criteria range's size from its top-left
-    /// cell, as Excel does.
+    /// A sum range given as a reference takes the criteria range's size from its top-left cell, as
+    /// Excel does.
     fn sum_if(
         &self,
         arguments: &[Ast],
@@ -543,8 +532,7 @@ impl CellStore {
         call.result(self, at.depth + 1, pass)
     }
 
-    /// SUMIFS, AVERAGEIFS, MAXIFS or MINIFS(values, range, criterion, ...):
-    /// every range the shape of the values.
+    /// Every range has the shape of the values.
     fn fold_ifs(
         &self,
         fold: CriteriaFold,

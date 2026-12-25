@@ -101,10 +101,9 @@ impl Complex {
         self.re == 0.0 && self.im == 0.0
     }
 
-    /// sqrt(re^2 + im^2). The engine already carries `sqrt`, while `hypot`
-    /// would add its own routine. A sum of squares that overflows (a part
-    /// above about 1E154) or leaves the normal doubles (parts below about
-    /// 1E-154) is computed again from the parts divided by the larger one.
+    /// The engine already carries `sqrt`, while `hypot` would add its own routine. A sum of squares
+    /// that overflows or leaves the normal doubles is computed again from the parts divided by the
+    /// larger one.
     fn modulus(self) -> f64 {
         let squares = self.re * self.re + self.im * self.im;
         if squares.is_finite() && (squares >= f64::MIN_POSITIVE || self.is_zero()) {
@@ -176,28 +175,24 @@ impl Complex {
         Ok(Self::new(self.modulus().ln(), self.argument()))
     }
 
-    /// sin(a + bi) = sin a cosh b + i cos a sinh b.
     fn sin(self) -> Self {
         let (sinh, cosh) = hyperbolic(self.im);
 
         Self::new(self.re.sin() * cosh, self.re.cos() * sinh)
     }
 
-    /// cos(a + bi) = cos a cosh b - i sin a sinh b.
     fn cos(self) -> Self {
         let (sinh, cosh) = hyperbolic(self.im);
 
         Self::new(self.re.cos() * cosh, -self.re.sin() * sinh)
     }
 
-    /// sinh z = -i sin(iz).
     fn sinh(self) -> Self {
         let rotated = Self::new(-self.im, self.re).sin();
 
         Self::new(rotated.im, -rotated.re)
     }
 
-    /// cosh z = cos(iz).
     fn cosh(self) -> Self {
         Self::new(-self.im, self.re).cos()
     }
@@ -223,8 +218,7 @@ impl Complex {
     }
 }
 
-/// sinh x and cosh x from `exp_m1`, which keeps sinh precise near zero and
-/// is already in the engine.
+/// From `exp_m1`, which keeps sinh precise near zero and is already in the engine.
 fn hyperbolic(argument: f64) -> (f64, f64) {
     let up = argument.exp_m1();
     let down = (-argument).exp_m1();
@@ -232,7 +226,6 @@ fn hyperbolic(argument: f64) -> (f64, f64) {
     ((up - down) / 2.0, (up + down) / 2.0 + 1.0)
 }
 
-/// The imaginary unit suffix that the arguments of one call use.
 struct Suffix(Option<char>);
 
 struct SuffixedComplex {
@@ -250,7 +243,7 @@ impl SuffixedComplex {
 }
 
 impl Suffix {
-    /// Records a suffix. Arguments with different suffixes are `#VALUE!`.
+    /// Different suffixes are `#VALUE!`.
     const fn merge(&mut self, suffix: Option<char>) -> Result<(), FormulaError> {
         match (self.0, suffix) {
             (Some(current), Some(next)) if current != next => Err(FormulaError::Value),
@@ -316,7 +309,6 @@ fn calculate(function: Function, values: &FuncAccumulator) -> Result<Value, Form
     }
 }
 
-/// `COMPLEX(real_num, i_num, [suffix])`.
 fn complex(values: &FuncAccumulator) -> Result<Value, FormulaError> {
     require_arity(values, 2, 3)?;
     let re = number_arg(values, 0, None)?;
@@ -330,8 +322,6 @@ fn complex(values: &FuncAccumulator) -> Result<Value, FormulaError> {
     complex_result(Complex::new(re, im), &Suffix(Some(suffix)))
 }
 
-/// `IMSUM` and `IMPRODUCT`: every argument, including cells of ranges.
-/// Empty cells and empty arguments are skipped.
 fn fold(is_sum: bool, values: &FuncAccumulator) -> Result<Value, FormulaError> {
     require_arity(values, 1, MAX_FUNCTION_ARGS)?;
     let mut suffix = Suffix(None);
@@ -358,7 +348,6 @@ fn fold(is_sum: bool, values: &FuncAccumulator) -> Result<Value, FormulaError> {
     complex_result(result, &suffix)
 }
 
-/// `IMSUB(inumber1, inumber2)` and `IMDIV(inumber1, inumber2)`.
 fn binary(is_subtract: bool, values: &FuncAccumulator) -> Result<Value, FormulaError> {
     require_arity(values, 2, 2)?;
     let SuffixedComplex {
@@ -380,7 +369,6 @@ fn binary(is_subtract: bool, values: &FuncAccumulator) -> Result<Value, FormulaE
     complex_result(result, &suffix)
 }
 
-/// The functions that return one real number.
 fn real_part(function: Function, number: Complex) -> Result<Value, FormulaError> {
     let result = if function == Function::IMABS {
         number.modulus()
@@ -397,7 +385,6 @@ fn real_part(function: Function, number: Complex) -> Result<Value, FormulaError>
     Ok(Value::number(result))
 }
 
-/// The functions of one complex number that return a complex number.
 fn unary(function: Function, number: Complex) -> Result<Complex, FormulaError> {
     Ok(match function {
         Function::IMCONJUGATE => Complex::new(number.re, -number.im),
@@ -447,10 +434,9 @@ fn parse_value(value: &Value) -> FormulaResult<SuffixedComplex> {
     }
 }
 
-/// Reads `a`, `bi`, `a+bi` or `a-bi`, with `i` or `j`. A coefficient of 1
-/// may be left out: `i`, `-j`, `3+i`. Text without `i` or `j` is read as any
-/// other text that stands for a number, so `"50%"` is 0.5 and `"12:30"` a
-/// time. Text that is neither, empty text too, is `#NUM!`.
+/// Reads `a`, `bi`, `a+bi` or `a-bi`, with `i` or `j`. Text without a suffix is read as any other
+/// text that stands for a number, so `"50%"` is 0.5 and `"12:30"` a time. Text that is neither,
+/// empty text too, is `#NUM!`.
 fn parse(text: &str) -> FormulaResult<SuffixedComplex> {
     let Some(body) = text.strip_suffix(['i', 'j']) else {
         let Ok(real) = number_from_text(text) else {
@@ -486,7 +472,6 @@ fn parse(text: &str) -> FormulaResult<SuffixedComplex> {
     })
 }
 
-/// An imaginary coefficient; a bare sign or nothing means 1.
 fn parse_coefficient(text: &str) -> Result<f64, FormulaError> {
     match text {
         "" | "+" => Ok(1.0),
@@ -495,7 +480,6 @@ fn parse_coefficient(text: &str) -> Result<f64, FormulaError> {
     }
 }
 
-/// A plain decimal number with an optional sign and exponent.
 fn parse_real(text: &str) -> Result<f64, FormulaError> {
     let is_plain = !text.is_empty()
         && text
@@ -520,7 +504,7 @@ fn complex_result(number: Complex, suffix: &Suffix) -> Result<Value, FormulaErro
     Ok(Value::text(format_complex(number, suffix.letter())))
 }
 
-/// Writes `a+bi`, leaving out a zero part and a coefficient of 1.
+/// Leaves out a zero part and a coefficient of 1.
 fn format_complex(number: Complex, suffix: char) -> String {
     let real = general_text(number.re);
     let imaginary = general_text(number.im);

@@ -1,5 +1,4 @@
-//! Merged cells are in the way of a spill. As in Excel, protected ranges and
-//! validation rules aren't.
+//! As in Excel, protected ranges and validation rules aren't in the way of a spill.
 
 use super::*;
 use crate::spill::SpillRange;
@@ -25,8 +24,7 @@ const fn cells_of_merge(object: &DocumentObject) -> Option<DirtyRect> {
 }
 
 impl CellStore {
-    /// Whether a spill over `range` meets a merge, which can also be the one that its
-    /// own formula is in.
+    /// Also the one that its own formula is in.
     pub(crate) fn spill_meets_merge(&self, sheet: SheetHandle, range: SpillRange) -> bool {
         if range.is_anchor_only() {
             return false;
@@ -42,7 +40,7 @@ impl CellStore {
         objects.are_on(&scope, ObjectType::Merge, cells)
     }
 
-    /// Has the spills run again whose range a merge came to or left.
+    /// Those whose range a merge came to or left.
     pub(crate) fn recheck_moved_merges(&mut self) {
         for (sheet_id, cells) in std::mem::take(&mut self.objects.moved_merges) {
             let Some(sheet) = self.tabs.with_id(&sheet_id) else {
@@ -58,7 +56,7 @@ impl CellStore {
 }
 
 impl WorkbookObjects {
-    /// Notes where the changed merges are, and where they were by `previous`.
+    /// And where they were by `previous`.
     pub(super) fn note_merges(&mut self, previous: &ObjectChanges) {
         for (key, before) in previous.iter() {
             let ObjectScope::Sheet(sheet_id) = &key.scope else {
@@ -75,7 +73,6 @@ impl WorkbookObjects {
         }
     }
 
-    /// Notes the whole sheets on which inserted or removed lines moved some.
     pub(super) fn note_shifted_merges(&mut self, moved: &MovedObjects) {
         let everywhere = DirtyRect {
             row_start: 0,

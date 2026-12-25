@@ -1,13 +1,8 @@
-//! Whether a use of a defined name evaluates to an array, for shape checks
-//! ([`crate::eval::ast_produces_array`]).
-//!
-//! Each use of a name records the name's shape in its node
-//! ([`Ast::DefinedName`]), so a shape check needs no name table: [`mark`]
-//! sets it where a formula's flags are worked out, and
-//! [`CellStore::mark_definition_shapes`] in each name's own formula whenever
-//! the names are bound. Some sheet can define a name in its own scope; a
-//! workbook formula that uses such a name reads with another shape on that
-//! sheet, so it is read in a copy marked for the reading sheet
+//! Each use of a name records in its node whether the name evaluates to an array
+//! ([`Ast::DefinedName`]), so a shape check needs no name table: [`mark`] sets it where a formula's
+//! flags are worked out, and [`CellStore::mark_definition_shapes`] in each name's own formula
+//! whenever the names are bound. A workbook formula that uses a name some sheet defines in its own
+//! scope can have another shape there, so it is read in a copy marked for the reading sheet
 //! ([`read_in_copy`], [`mark_copy`]).
 
 use super::order::FormulaPosition;
@@ -18,22 +13,19 @@ use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{ast_with_names_contains_spill_ref, ast_with_names_is_volatile};
 
-/// Mark each use of a defined name in `ast` with its shape, as `names` reads
-/// it for the formula being bound: its sheet, and the cell
+/// As `names` reads it for the formula being bound: its sheet, and the cell
 /// `current_formula_origin` gives.
 pub(crate) fn mark(ast: &mut Ast, names: NameScope<'_>) {
     mark_uses(ast, names);
 }
 
-/// Whether `formula` is read in a copy placed for the reading cell, since
-/// the shapes of the names in it depend on the reading sheet.
+/// The shapes of the names in it depend on the reading sheet.
 pub(super) const fn read_in_copy(formula: &Definition) -> bool {
     formula.sheet_shapes()
 }
 
-/// Mark the names in `tree`, a copy of `formula` placed for a cell, for the
-/// sheet of `names` when their shapes depend on it. The caller's guard is
-/// up, so a use of the name inside its own formula reads as undefined.
+/// `tree` is a copy of `formula` placed for a cell. The caller's guard is up, so a use of the name
+/// inside its own formula reads as undefined.
 pub(super) fn mark_copy(tree: &mut Ast, formula: &Definition, names: NameScope<'_>) {
     if formula.sheet_shapes() {
         mark_uses(tree, names);
@@ -41,17 +33,12 @@ pub(super) fn mark_copy(tree: &mut Ast, formula: &Definition, names: NameScope<'
 }
 
 impl CellStore {
-    /// Mark the shapes of the names in each name's formula, as read from the
-    /// formula's scope (a sheet, or [`SheetHandle::NONE`] for the workbook),
-    /// work out each formula's [`NameFacts`], and find the workbook formulas
-    /// whose shapes depend on the reading sheet
-    /// ([`Definition::sheet_shapes`]); those get their facts as each sheet
-    /// with names of its own reads them too ([`SheetFacts`]). One formula's
-    /// marks and facts can depend on another's. `positions` lists each formula
-    /// after the names it uses, so one round is enough unless names use each
-    /// other; the marking then repeats until nothing changes, at most once more
-    /// than there are formulas. While a formula is marked, it reads itself as
-    /// empty, as a name met in its own formula reads as undefined.
+    /// Works out each formula's [`NameFacts`] too, and finds the workbook formulas whose shapes
+    /// depend on the reading sheet ([`Definition::sheet_shapes`]). `positions` lists each formula
+    /// after the names it uses, so one round is enough unless names use each other; the marking
+    /// then repeats until nothing changes, at most once more than there are formulas. While a
+    /// formula is marked, it reads itself as empty, as a name met in its own formula reads as
+    /// undefined.
     pub(super) fn mark_definition_shapes(&mut self, positions: &[FormulaPosition]) {
         let entries = self.bindings.names.entries();
         let mut scoped_sheets = Vec::new();
@@ -85,11 +72,7 @@ impl CellStore {
         }
     }
 
-    /// One step of [`Self::mark_definition_shapes`] for the definition at
-    /// `at`, whose scope is `sheet`: mark the names in its formula, and work
-    /// out whether its shapes depend on the reading sheet and its facts,
-    /// per sheet of `scoped_sheets` when they do. Returns whether anything
-    /// changed.
+    /// One step of [`Self::mark_definition_shapes`]. Returns whether anything changed.
     fn mark_definition(
         &mut self,
         at: FormulaPosition,
@@ -130,8 +113,7 @@ impl CellStore {
         changed
     }
 
-    /// The facts of the workbook formula of `id` as each of `sheets` that
-    /// reads it, rather than a definition of its own, reads it.
+    /// Only those that read it, not a definition of their own.
     fn sheet_facts(&self, id: NameId, sheets: &[SheetHandle]) -> SheetFacts {
         let Some(entry) = self.bindings.names.entry(id) else {
             return SheetFacts::default();
@@ -151,7 +133,6 @@ impl CellStore {
     }
 }
 
-/// [`mark`], returning whether a mark changed.
 fn mark_uses(ast: &mut Ast, names: NameScope<'_>) -> bool {
     if let Ast::DefinedName(used, produces_array) = ast {
         let marked = names.facts(*used).has(NameFacts::ARRAY);
@@ -162,8 +143,7 @@ fn mark_uses(ast: &mut Ast, names: NameScope<'_>) -> bool {
     ast.fold_children_mut(&mut |child| mark_uses(child, names))
 }
 
-/// The facts of the formula that `id` holds for the sheet of `names`, read
-/// through `names` as a formula that uses it reads it.
+/// As a formula that uses it reads it.
 fn name_facts(id: NameId, names: NameScope<'_>) -> NameFacts {
     let read = names.read(NameUse::unqualified(id));
     if let Some(range) = read.range() {
@@ -196,8 +176,7 @@ fn name_facts(id: NameId, names: NameScope<'_>) -> NameFacts {
     with_pivot_data_fact(facts, expression, names)
 }
 
-/// Whether `expression` is a union of areas, written or through the name it
-/// stands for.
+/// Written, or through the name it stands for.
 fn is_union(expression: &Ast, names: NameScope<'_>) -> bool {
     if let Ast::DefinedName(used, _) = expression {
         return names.facts(*used).has(NameFacts::UNION);
@@ -212,9 +191,8 @@ fn with_pivot_data_fact(facts: NameFacts, expression: &Ast, names: NameScope<'_>
     )
 }
 
-/// Whether `ast` uses a name whose shape can depend on the sheet that reads
-/// it: one that some sheet defines in its own scope, or one whose workbook
-/// formula has [`Definition::sheet_shapes`].
+/// One that some sheet defines in its own scope, or whose workbook formula has
+/// [`Definition::sheet_shapes`].
 fn uses_sheet_shaped_name(ast: &Ast, table: &super::NameTable) -> bool {
     if let Ast::DefinedName(used, _) = ast {
         // A sheet that qualifies the name is the same for every reader.

@@ -1,6 +1,3 @@
-//! One read of a defined name: what the name stands for in the formula being
-//! read, and the guard that ends a loop of names.
-
 use std::cell::Cell;
 
 use super::{FormulaCell, NameEntry};
@@ -8,32 +5,29 @@ use crate::calc::{translate_name_refs, Ast};
 use crate::eval::place::read_shifted;
 use crate::types::{CellRange, FormulaError};
 
-/// What a defined name stands for in the formula being read.
 pub(super) enum NameView<'a> {
     /// No definition for the formula's sheet: `#NAME?`.
     Undefined,
-    /// A name met again inside its own formula, which reads as undefined too.
+    /// Met again inside its own formula, which reads as undefined too.
     Itself,
-    /// A name of a linked workbook that the link does not hold: `#REF!`, as
-    /// in Excel.
+    /// Of a linked workbook that does not hold it: `#REF!`, as in Excel.
     Linked,
-    /// The formulas around this name nest past [`super::NESTED_LEVEL_LIMIT`]: `#NUM!`.
+    /// Past [`super::NESTED_LEVEL_LIMIT`]: `#NUM!`.
     TooDeep,
-    /// A range. A name whose formula is one cell or range reference reads as
-    /// one, so functions that take a reference accept it.
+    /// Also a name whose formula is one cell or range reference, so functions that take a reference
+    /// accept it.
     Range(CellRange),
-    /// The name's formula, the same for every cell that reads it. It reads
-    /// unqualified references on the sheet of the formula that uses it.
+    /// The same for every cell. It reads unqualified references on the sheet of the formula that
+    /// uses it.
     Formula(&'a Ast),
-    /// The name's formula, read with its relative references moved by the
-    /// reading cell's row and column.
+    /// With its relative references moved by the reading cell's row and column.
     Shifted(&'a Ast, (u32, u32)),
-    /// The name's formula placed in a copy for the cell that reads it.
+    /// A copy placed for the cell that reads it.
     Placed(Box<Ast>),
 }
 
-/// A name whose formula a cell is reading, and what to put back when the
-/// read ends: the cell that read it before, and the levels open before.
+/// With what to put back when the read ends: the cell that read it before, and the levels open
+/// before.
 pub(super) struct FollowedName<'a> {
     pub(super) entry: &'a NameEntry,
     pub(super) followed_before: Option<FormulaCell>,
@@ -41,9 +35,8 @@ pub(super) struct FollowedName<'a> {
     pub(super) levels_before: usize,
 }
 
-/// One read of a defined name by a formula ([`super::NameScope::read`]). While it
-/// lives, a use of the name inside the name's own formula, for the same
-/// cell, reads as undefined; dropping it ends that.
+/// See [`super::NameScope::read`]. While it lives, a use of the name inside its own formula, for
+/// the same cell, reads as undefined.
 pub(crate) struct NameRead<'a> {
     pub(super) view: NameView<'a>,
     pub(super) followed: Option<FollowedName<'a>>,
@@ -57,10 +50,9 @@ impl<'a> NameRead<'a> {
         }
     }
 
-    /// The name's formula: as defined, or placed in a copy for the reading
-    /// cell; `None` for a range or an undefined name. A shifted formula comes
-    /// as defined, so this serves walks of its shape and of the functions it
-    /// calls; what reads its references goes through [`Self::with_formula`].
+    /// `None` for a range or an undefined name. A shifted formula comes as defined, so this serves
+    /// walks of its shape and of the functions it calls; what reads its references goes through
+    /// [`Self::with_formula`].
     pub(crate) fn formula(&self) -> Option<&Ast> {
         match &self.view {
             NameView::Formula(expression) | NameView::Shifted(expression, _) => Some(expression),
@@ -73,11 +65,9 @@ impl<'a> NameRead<'a> {
         }
     }
 
-    /// `read` of the name's formula with its references where the reading
-    /// cell reads them: a shifted formula under its shift, a placed copy
-    /// under none (it is placed already), and a formula every cell reads
-    /// alike under the enclosing shift, which moves none of its references.
-    /// `None` for a range or an undefined name.
+    /// A shifted formula is read under its shift, a placed copy under none, and a formula every
+    /// cell reads alike under the enclosing shift, which moves none of its references. `None` for a
+    /// range or an undefined name.
     pub(crate) fn with_formula<T>(&self, read: impl FnOnce(&Ast) -> T) -> Option<T> {
         match &self.view {
             NameView::Formula(expression) => Some(read(expression)),
@@ -91,8 +81,7 @@ impl<'a> NameRead<'a> {
         }
     }
 
-    /// The name's formula in a copy placed for the reading cell, for a
-    /// rewrite that evaluates the copy in the name's place.
+    /// For a rewrite that evaluates the copy in the name's place.
     pub(crate) fn placed_formula(&self) -> Option<Ast> {
         match &self.view {
             NameView::Formula(expression) => Some((*expression).clone()),
@@ -110,8 +99,7 @@ impl<'a> NameRead<'a> {
         }
     }
 
-    /// The range the name stands for, also when its formula is one
-    /// reference.
+    /// Also when its formula is one reference.
     pub(crate) const fn range(&self) -> Option<CellRange> {
         match &self.view {
             NameView::Range(range) => Some(*range),
@@ -125,9 +113,6 @@ impl<'a> NameRead<'a> {
         }
     }
 
-    /// The error the name is: `#NAME?` when undefined, `#REF!` for a linked
-    /// workbook's name the link does not hold, or `#NUM!` when names nest past
-    /// [`super::NESTED_LEVEL_LIMIT`].
     pub(crate) const fn error(&self) -> Option<FormulaError> {
         match &self.view {
             NameView::Undefined | NameView::Itself => Some(FormulaError::Name),
@@ -140,10 +125,8 @@ impl<'a> NameRead<'a> {
         }
     }
 
-    /// The error of a name that only this chain of reads can't go into: one
-    /// met again inside its own formula, or nested too deep. A copy that is
-    /// evaluated outside the chain has to hold that error. Any other name
-    /// reads the same there.
+    /// For a name met again inside its own formula, or nested too deep: only this chain of reads
+    /// can't go into it, so a copy that is evaluated outside the chain has to hold the error.
     pub(crate) const fn chain_error(&self) -> Option<FormulaError> {
         match &self.view {
             NameView::Itself | NameView::TooDeep => self.error(),

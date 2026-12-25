@@ -1,5 +1,4 @@
-//! RANDARRAY: an array of uniform random numbers, drawn from the store's
-//! generator like RAND, so it recalculates whenever RAND does.
+//! Drawn from the store's generator like RAND, so it recalculates whenever RAND does.
 
 use crate::calc::Ast;
 use crate::convert::excel_integer;
@@ -21,19 +20,17 @@ family_functions! {
 
 const MAX_ARGUMENTS: usize = 5;
 
-/// RANDARRAY always returns an array: `TYPE(RANDARRAY())` is 64 in Excel.
 pub(crate) const fn produces_array(_: Function, _: &[Ast], _: Shapes<'_>) -> bool {
     true
 }
 
-/// The largest row count; a larger one is `#VALUE!`. A column count past
-/// the sheet is `#SPILL!` instead, after every other check.
+/// More rows are `#VALUE!`. A column count past the sheet is `#SPILL!` instead, after every other
+/// check.
 const MAX_ROWS: f64 = 1_048_576.0;
 const MAX_COLUMNS: f64 = 16_384.0;
 
-/// Row and column counts as Excel checks them: a negative count is
-/// `#VALUE!`, then too many rows, then a count that drops to zero is
-/// `#CALC!`. A hair below a whole number is that number.
+/// In Excel's order: a negative count is `#VALUE!`, then too many rows, then a count that drops to
+/// zero is `#CALC!`. A hair below a whole number is that number.
 fn counts(rows: f64, columns: f64) -> FormulaResult<(f64, f64)> {
     if rows < 0.0 || columns < 0.0 {
         return Err(FormulaError::Value);
@@ -48,8 +45,7 @@ fn counts(rows: f64, columns: f64) -> FormulaResult<(f64, f64)> {
     Ok((whole_rows, whole_columns))
 }
 
-/// The arguments, read left to right; the first one that is an error or
-/// cannot be read as its type is the result.
+/// Read left to right; the first one that is an error or cannot be read as its type is the result.
 struct Request {
     rows: f64,
     columns: f64,
@@ -86,8 +82,7 @@ fn request(
     })
 }
 
-/// The arguments with every check before the column limit applied, their
-/// row and column counts made whole.
+/// Every check before the column limit.
 fn checked_request(
     store: &CellStore,
     arguments: &[Ast],
@@ -117,7 +112,7 @@ fn checked_request(
     })
 }
 
-/// One element: `@RANDARRAY(2,2)` draws the whole array and keeps its first value.
+/// `@RANDARRAY(2,2)` draws the whole array and keeps its first value.
 pub(crate) fn evaluate_ast(
     store: &CellStore,
     function: Function,
@@ -129,9 +124,8 @@ pub(crate) fn evaluate_ast(
         .map_or_else(Value::Error, EvalMatrix::into_first)
 }
 
-/// A number from `min` to `max`: below `max` for a decimal, any whole number
-/// of the interval for a whole one. Bounds too far apart for their
-/// difference to be a number blend the two ends instead.
+/// Below `max` for a decimal, any whole number of the interval for a whole one. Bounds too far
+/// apart for their difference to be a number blend the two ends instead.
 fn draw(unit: f64, min: f64, max: f64, whole: bool) -> FormulaResult<f64> {
     let span = max - min;
     if span.is_finite() {

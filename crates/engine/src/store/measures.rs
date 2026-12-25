@@ -1,14 +1,9 @@
-//! Measures of the data model in model pivots. Core sends them with the
-//! relationships (`setRelationships`), so they share its storage; see
-//! [`Relationship::is_measure`]. Each measure is a DAX formula ([`crate::dax`]),
-//! evaluated in the filter context of each pivot cell.
-//!
-//! A cell's context is one level per row item, column item and report
-//! filter. The base table's rows under every level are the cell's rows in
-//! the pivot cache. Another table, or a context that `CALCULATE` changed,
-//! finds its rows here: from the cache's groups when a `CALCULATE` only
-//! removes inner axis levels of the base table, otherwise from a sorted
-//! index of the table's rows by their items at the levels that apply.
+//! Measures of the data model in model pivots. Core sends them with the relationships
+//! (`setRelationships`), so they share its storage; see [`Relationship::is_measure`]. A pivot
+//! cell's context is one level per row item, column item and report filter. The base table's rows
+//! under every level are the cell's rows in the pivot cache. Another table, or a context that
+//! `CALCULATE` changed, finds its rows here: from the cache's groups when a `CALCULATE` only
+//! removes inner axis levels of the base table, otherwise from a sorted index of the table's rows.
 
 use std::cell::RefCell;
 use std::hash::{Hash, Hasher};
@@ -27,24 +22,19 @@ use crate::eval::analysis::grouping::{key_part, KeyPart};
 use crate::pivot::{AncestorRows, MeasureCell, PivotCache, PivotLayout};
 use crate::types::{FormulaError, Value};
 
-/// Where one level of a pivot cell's context comes from.
 #[derive(Clone, Copy, Debug)]
 enum LevelPlace {
-    /// Axis level `level` of the rows (`on_rows`) or the columns.
     Axis { on_rows: bool, level: usize },
-    /// Report filter `index` of the definition.
     Filter { index: usize },
 }
 
-/// One level of a pivot cell's context, with the model column it filters.
 #[derive(Clone, Copy, Debug)]
 struct Level {
     place: LevelPlace,
     column: ColumnId,
 }
 
-/// A key for the rows of one table under some levels, shared by every
-/// cell of an update.
+/// Shared by every cell of an update.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct IndexKey {
     table: TableIndex,
@@ -52,20 +42,18 @@ struct IndexKey {
     activation: Activation,
 }
 
-/// The rows of one table that pass the report filters among some levels,
-/// with their keys at the axis levels among them, ordered so that a cell's
-/// rows are one run.
+/// Those that pass the report filters among some levels, with their keys at the axis levels,
+/// ordered so that a cell's rows are one run.
 #[derive(Debug, Default)]
 struct RelatedRows {
     axis: Vec<Level>,
-    /// Data rows of the table that pass the filters and have no key error.
     rows: Vec<u32>,
-    /// `axis.len()` keys per entry of `rows`, row-major.
+    /// Row-major, `axis.len()` keys per entry of `rows`.
     keys: Vec<KeyPart>,
-    /// The axis levels a cell at `depths` constrains, as indices into `axis`.
+    /// Indices into `axis`.
     active: Vec<usize>,
-    /// One entry per row: the 32-bit hash of its keys at `active` above its
-    /// index into `rows`, sorted.
+    /// The hash of a row's keys at `active` in the high 32 bits, its index into `rows` in the low
+    /// ones; sorted.
     order: Vec<u64>,
     depths: Option<CellDepths>,
 }
@@ -76,15 +64,13 @@ struct CellDepths {
     columns: usize,
 }
 
-/// The depths of a pivot cache's group pair whose rows a `CALCULATE`
-/// that removes only inner axis levels reads.
+/// For a `CALCULATE` that removes only inner axis levels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct AxisDepths {
     rows: u32,
     columns: u32,
 }
 
-/// One level of a context and the route from an indexed table to it.
 #[derive(Debug)]
 struct LevelRoute {
     level: Level,
@@ -99,8 +85,6 @@ impl RelatedRows {
             .map(move |&level| &self.keys[start + level])
     }
 
-    /// Orders the rows by the hash of the levels that cells at `depths`
-    /// constrain.
     fn sort_for(&mut self, depths: CellDepths) {
         if self.depths == Some(depths) {
             return;
@@ -133,7 +117,6 @@ impl RelatedRows {
         self.order = order;
     }
 
-    /// The rows whose keys at the active levels are `wanted`, ascending.
     fn find(&self, wanted: &[KeyPart]) -> Rc<[u32]> {
         let hash = u64::from(keys_hash(wanted.iter()));
         let start = self.order.partition_point(|&entry| entry >> 32 < hash);
@@ -149,7 +132,6 @@ impl RelatedRows {
     }
 }
 
-/// The low 32 bits of an order entry: an index into `rows`.
 const fn low_half(entry: u64) -> u32 {
     #[expect(
         clippy::as_conversions,
@@ -170,21 +152,19 @@ fn keys_hash<'a>(keys: impl Iterator<Item = &'a KeyPart>) -> u32 {
 
 #[derive(Debug)]
 struct CurrentCell {
-    /// The cell's row and column groups; [`NO_CELL`] before the first.
+    /// [`NO_CELL`] before the first.
     groups: (u32, u32),
     rows: Rc<[u32]>,
-    /// The levels that filter the cell: every report filter, and on each
-    /// axis the levels above the cell's depth. A context that keeps these
-    /// sees the cell's own rows.
+    /// Every report filter, and on each axis the levels above the cell's depth. A context that
+    /// keeps these sees the cell's own rows.
     constraining: u64,
 }
 
-/// The groups of no cell: a pivot never has `u32::MAX` groups on an axis.
+/// A pivot never has `u32::MAX` groups on an axis.
 const NO_CELL: (u32, u32) = (u32::MAX, u32::MAX);
 
-/// The cell filter of a model pivot: its levels, and the current cell's
-/// items at them. Without a cache it is the filter of no cell, which a
-/// calculated column's rows are evaluated in: no level filters a table.
+/// Without a cache it is the filter of no cell, in which a calculated column's rows are evaluated:
+/// no level filters a table.
 pub(crate) struct PivotCells<'p, 'm> {
     model: &'p Model<'m>,
     cache: Option<&'p PivotCache>,
@@ -192,12 +172,11 @@ pub(crate) struct PivotCells<'p, 'm> {
     levels: Vec<Level>,
     current: RefCell<CurrentCell>,
     indexes: RefCell<FxHashMap<IndexKey, RelatedRows>>,
-    /// The cache's rows grouped at kept depths, one entry per pair met.
+    /// Grouped at kept depths, one entry per pair met.
     ancestors: RefCell<Vec<AncestorRows>>,
 }
 
-/// More levels than a context's bit set holds; such a pivot's measures show
-/// `#VALUE!`.
+/// As many as a context's bit set holds; a pivot with more shows `#VALUE!` for its measures.
 const MAX_LEVELS: usize = 64;
 
 impl<'p, 'm> PivotCells<'p, 'm> {
@@ -247,9 +226,7 @@ impl<'p, 'm> PivotCells<'p, 'm> {
         })
     }
 
-    /// The filter of no cell, over `model` with `base` as its base table:
-    /// a calculated column of `base` is evaluated in it, so no level
-    /// filters a table.
+    /// For a calculated column of `base`.
     pub(crate) fn no_cell(model: &'p Model<'m>, base: TableIndex) -> Self {
         Self {
             model,
@@ -266,15 +243,14 @@ impl<'p, 'm> PivotCells<'p, 'm> {
         }
     }
 
-    /// The label of `group`'s item at `depth` on the row axis (`on_rows`) or
-    /// the column axis; BLANK without a cache, which has no levels.
+    /// BLANK without a cache, which has no levels.
     fn label(&self, on_rows: bool, group: u32, depth: usize) -> Value {
         self.cache.map_or(Value::Blank, |cache| {
             cache.path_label(on_rows, group, depth)
         })
     }
 
-    /// Makes `cell` the current cell; `true` when its groups changed.
+    /// `true` when its groups changed.
     fn enter(&self, cell: &MeasureCell<'_>) -> bool {
         let mut current = self.current.borrow_mut();
         if current.groups == cell.groups {
@@ -294,8 +270,6 @@ impl<'p, 'm> PivotCells<'p, 'm> {
             .fold(0, |bits, (index, _)| bits | 1 << index)
     }
 
-    /// The levels that filter a cell at `depths`; see
-    /// [`CurrentCell::constraining`].
     fn constraining(&self, depths: CellDepths) -> u64 {
         self.bits(|candidate| match candidate.place {
             LevelPlace::Axis {
@@ -327,8 +301,8 @@ impl<'p, 'm> PivotCells<'p, 'm> {
         )
     }
 
-    /// The axis depths kept when `kept` holds every report filter and, on
-    /// each axis, the levels above some depth; `None` otherwise.
+    /// When `kept` holds every report filter and, on each axis, the levels above some depth; `None`
+    /// otherwise.
     fn kept_depths(&self, kept: u64) -> Option<AxisDepths> {
         let filters_kept = self.levels.iter().enumerate().all(|(index, level)| {
             matches!(level.place, LevelPlace::Axis { .. }) || kept & 1 << index != 0
@@ -343,8 +317,7 @@ impl<'p, 'm> PivotCells<'p, 'm> {
         })
     }
 
-    /// The depth of one axis above which `kept` holds every level and from
-    /// which it holds none; `None` when a kept level follows a removed one.
+    /// `None` when a kept level follows a removed one.
     fn kept_axis_depth(&self, kept: u64, on_rows: bool, width: usize) -> Option<u32> {
         let mut depth = None;
         for (index, level) in self.levels.iter().enumerate() {
@@ -365,7 +338,6 @@ impl<'p, 'm> PivotCells<'p, 'm> {
         Some(u32_from_usize(depth.unwrap_or(width)))
     }
 
-    /// The base rows of the cell's ancestor pair at kept depths `keep`.
     fn ancestor_rows(&self, keep: AxisDepths) -> Rc<[u32]> {
         let Some(cache) = self.cache else {
             return Rc::from([]);
@@ -391,8 +363,6 @@ impl<'p, 'm> PivotCells<'p, 'm> {
         )
     }
 
-    /// The rows of `table` that pass the report filters among `levels`,
-    /// with their keys at the axis levels among them.
     fn build_index(&self, key: IndexKey) -> Result<RelatedRows, FormulaError> {
         let mut related = RelatedRows::default();
         let mut routes = Vec::new();
@@ -426,8 +396,7 @@ impl<'p, 'm> PivotCells<'p, 'm> {
         Ok(related)
     }
 
-    /// Appends `row`'s keys at the axis levels of `routes` to `keys`; `false`
-    /// when a report filter drops the row or a key is an error.
+    /// `false` when a report filter drops the row or a key is an error.
     fn index_row(
         &self,
         row: u32,
@@ -451,8 +420,6 @@ impl<'p, 'm> PivotCells<'p, 'm> {
         })
     }
 
-    /// The current cell's keys at the active axis levels of `related`;
-    /// `None` when a label is an error, which no row matches.
     fn wanted(&self, related: &RelatedRows) -> Option<Vec<KeyPart>> {
         let groups = self.current.borrow().groups;
         related
@@ -469,9 +436,8 @@ impl<'p, 'm> PivotCells<'p, 'm> {
     }
 }
 
-/// The rows of a cell that are base rows: the cache's rows after the base
-/// table's `count` data rows are item combinations (see `model_items`),
-/// which no table holds. `rows` ascend.
+/// The cache's rows after the base table's `count` data rows are item combinations (see
+/// `model_items`), which no table holds. `rows` ascend.
 fn base_rows(rows: &[u32], count: u32) -> &[u32] {
     &rows[..rows.partition_point(|&row| row < count)]
 }
@@ -601,15 +567,13 @@ impl CellFilter for PivotCells<'_, '_> {
 pub(super) struct MeasureValue {
     pub(super) groups: (u32, u32),
     pub(super) slot: usize,
-    /// Its row-major offset in the layout it was evaluated for.
     pub(super) offset: usize,
     pub(super) value: Value,
 }
 
 impl CellStore {
-    /// The measure values of one model pivot's output. `fields` are the
-    /// pivot's model fields. The cells show `#GETTING_DATA` until the DAX
-    /// family is resident; its arrival recalculates the model pivots.
+    /// The cells show `#GETTING_DATA` until the DAX family is resident; its arrival recalculates
+    /// the model pivots.
     pub(super) fn pivot_measure_cells(
         &self,
         cache: &PivotCache,
@@ -633,10 +597,8 @@ impl CellStore {
     }
 }
 
-/// The DAX family's entry: [`CellStore::pivot_measure_cells`] once the
-/// family is resident. The `_family` suffix keeps wasm-opt from inlining
-/// it, so its visitor closure, and the evaluator that closure calls, stay
-/// in the family.
+/// The `_family` suffix keeps wasm-opt from inlining it, so its visitor closure, and the evaluator
+/// that closure calls, stay in the DAX family.
 #[inline(never)]
 fn dax_measure_cells_family(
     store: &CellStore,
@@ -678,8 +640,7 @@ fn dax_measure_cells_family(
 }
 
 impl CellStore {
-    /// The measure index of each pivot value, bound with every measure it
-    /// reaches, or the error a cell of it shows.
+    /// Bound with every measure it reaches, or the error a cell of it shows.
     fn prepare_measures(
         &self,
         cache: &PivotCache,
@@ -704,7 +665,6 @@ impl CellStore {
             .collect()
     }
 
-    /// The measure with `id`, if core sent one.
     pub(super) fn measure_by_id(&self, id: &str) -> Option<&Relationship> {
         self.measures().find(|record| record.id == id)
     }
@@ -717,7 +677,7 @@ impl CellStore {
             .filter(|record| record.is_measure())
     }
 
-    /// Every measure as the DAX binder reads it, in [`CellStore::measures`] order.
+    /// In [`CellStore::measures`] order.
     pub(crate) fn measure_sources(&self) -> Vec<MeasureSource> {
         self.measures()
             .map(|measure| MeasureSource {
@@ -728,7 +688,6 @@ impl CellStore {
     }
 }
 
-/// Measure `measure` in `cell`'s context, after moving `cells` to it.
 fn measure_cell(
     cells: &PivotCells<'_, '_>,
     evaluator: &mut Evaluator<'_, '_, PivotCells<'_, '_>>,
@@ -741,8 +700,7 @@ fn measure_cell(
     shown(evaluator.measure(measure))
 }
 
-/// A measure value as a pivot cell shows it: DAX's infinities and NaN,
-/// which a cell cannot hold, as `#DIV/0!` and `#NUM!`.
+/// DAX's infinities and NaN, which a cell cannot hold, are `#DIV/0!` and `#NUM!`.
 fn shown(value: Value) -> Value {
     match value {
         Value::Number(number) if number.is_nan() => Value::Error(FormulaError::Num),

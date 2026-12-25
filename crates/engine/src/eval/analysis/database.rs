@@ -1,6 +1,5 @@
-//! Database functions: `DSUM`, `DCOUNT`, `DGET` and their relatives. Each one
-//! aggregates one field of the database records that match a criteria range.
-//! The first row of the database and of the criteria range holds field names.
+//! Database functions: `DSUM`, `DCOUNT`, `DGET` and their relatives. The first row of the database
+//! and of the criteria range holds field names.
 
 use crate::calc::{Ast, RangeFlags, RefFlags, SheetRef};
 use crate::convert::{u32_from_usize, usize_from_u32};
@@ -37,24 +36,15 @@ pub(super) const VALUE_ARGS: ValueArgs = ValueArgs::at(&[1]).refusing_ranges();
 const ARGUMENT_COUNT: usize = 3;
 type CriteriaRows<'a> = Vec<Vec<Condition<'a>>>;
 
-/// One condition of a criteria row. A criterion under a blank header or one
-/// that names no field is a test of each record: a formula
-/// ([`RecordFrame`]), or a constant. A number other than 0 or TRUE passes;
-/// text, an error or anything else does not (verified in Excel 16.0.20625).
+/// One condition of a criteria row. A criterion under a blank header or one that names no field is
+/// a test of each record. A number other than 0 or TRUE passes; text, an error or anything else
+/// does not (verified in Excel 16.0.20625).
 enum Condition<'a> {
-    /// The value in a database column meets a criterion.
     Field(usize, Criterion),
-    /// A constant test, which every record passes or none does.
     Constant(bool),
-    /// A formula test.
-    Formula {
-        ast: &'a Ast,
-        /// The criteria cell that holds the formula.
-        at: CellRange,
-    },
+    Formula { ast: &'a Ast, at: CellRange },
 }
 
-/// Whether a record test's value passes.
 const fn passes(value: &Value) -> bool {
     match value {
         Value::Number(number) => *number != 0.0,
@@ -128,23 +118,19 @@ pub(crate) fn evaluate_ast(
     records.aggregate(function, &database, column, &rows)
 }
 
-/// Where a formula criterion reads for one record, as Excel places it
-/// (verified in Excel 16.0.20625). References on the criteria's sheet or
-/// the database's read the database's sheet, their relative rows moved down
-/// from the first record to this one: `=B2>6` over a database whose first
-/// record is row 2 tests B3 for the second record. A moved cell outside the
-/// records, as the header row is, is `#REF!`; references to other sheets
-/// stay as written.
+/// Where a formula criterion reads for one record (verified in Excel 16.0.20625). References on the
+/// criteria's or the database's sheet move their relative rows down from the first record to this
+/// one: `=B2>6` over a database whose first record is row 2 tests B3 for the second record. A moved
+/// cell outside the records is `#REF!`; references to other sheets stay as written.
 #[derive(Clone, Copy)]
 struct RecordFrame {
     criteria_sheet: SheetHandle,
     database: CellRange,
-    /// The record's index from the first record.
     index: u32,
 }
 
 impl RecordFrame {
-    /// Places every reference of `node` and its children; whether any moved.
+    /// Returns whether any reference moved.
     #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "every other node is placed through its children"
@@ -220,16 +206,13 @@ impl RecordFrame {
     }
 }
 
-/// Where the criteria range is, to find the formulas in it.
 struct CriteriaCells<'a> {
     store: &'a CellStore,
-    /// `None` for criteria such as OFFSET's, whose formulas are not looked up.
     range: Option<CellRange>,
 }
 
 impl<'a> CriteriaCells<'a> {
-    /// The formula in the criteria cell at `row` and `column` from the
-    /// range's top-left cell, with that cell.
+    /// `row` and `column` count from the range's top-left cell.
     fn formula(&self, row: usize, column: usize) -> Option<(&'a Ast, CellRange)> {
         let range = self.range?;
         let cell_row = range.row_start + u32_from_usize(row);
@@ -268,8 +251,7 @@ fn field_column(headers: &[Value], field: &Value) -> Result<usize, FormulaError>
     }
 }
 
-/// The database column a criteria header names: `None` for a blank header
-/// or text that names no field.
+/// `None` for a blank header or text that names no field.
 fn header_column(headers: &[Value], header: &Value) -> Result<Option<usize>, FormulaError> {
     match field_column(headers, header) {
         Ok(column) => Ok(Some(column)),
@@ -303,11 +285,9 @@ fn compile_criteria<'a>(
     Ok(rows)
 }
 
-/// The condition of criterion `value` under `header`, whose cell holds the
-/// formula `formula` gives, if any. A blank criterion matches every record
-/// and gives none. It is skipped before its header is looked up, so a header
-/// that is an error is no error, unless a formula left it blank under a
-/// header that names no field: that formula tests each record.
+/// A blank criterion matches every record. It is skipped before its header is looked up, so a
+/// header that is an error is no error, unless a formula left it blank under a header that names no
+/// field: that formula tests each record.
 fn condition<'a>(
     headers: &[Value],
     header: &Value,
@@ -347,9 +327,7 @@ fn database_criterion(value: &Value) -> Result<Criterion, FormulaError> {
     Criterion::parse(value.clone())
 }
 
-/// What testing records needs beyond their values: the store and the pass
-/// that evaluate a formula criterion, the function's depth, and the
-/// database range a formula criterion reads, `None` when it is no range.
+/// What testing records needs beyond their values.
 struct Records<'s, 'p, 'q> {
     store: &'s CellStore,
     pass: &'p mut EvalPass<'q>,
@@ -385,8 +363,7 @@ impl Records<'_, '_, '_> {
         tally.finish(function)
     }
 
-    /// Whether record `index`, whose values `value_of` gives by field, meets
-    /// every one of `conditions`.
+    /// `value_of` gives the record's values by field.
     fn meets(
         &mut self,
         conditions: &[Condition<'_>],
@@ -400,8 +377,7 @@ impl Records<'_, '_, '_> {
         })
     }
 
-    /// The value of the formula criterion `ast` in cell `at` for record
-    /// `index`; an array gives its top-left value.
+    /// An array gives its top-left value.
     fn formula_value(&mut self, ast: &Ast, at: CellRange, index: usize) -> Value {
         let _origin = FormulaOriginGuard::push((at.row_start, at.col_start));
         let mut placed = ast.clone();
@@ -429,7 +405,6 @@ impl Records<'_, '_, '_> {
     }
 }
 
-/// DGET's value: a blank field reads as 0.
 fn blank_as_zero(value: Value) -> Value {
     if matches!(value, Value::Blank) {
         Value::number(0.0)
@@ -438,18 +413,13 @@ fn blank_as_zero(value: Value) -> Value {
     }
 }
 
-/// What a database function has gathered from the matching records so far.
 struct DatabaseTally {
-    /// Matching records, or values the function counts.
     count: usize,
     total: f64,
-    /// The running mean and squared deviations of the variance functions.
     mean: f64,
     squared_deviations: f64,
     product: f64,
-    /// The largest value for DMAX, the smallest for DMIN.
     extreme: Option<f64>,
-    /// DGET's one matching value.
     single: Option<Value>,
 }
 
@@ -466,8 +436,7 @@ impl DatabaseTally {
         }
     }
 
-    /// Adds one matching record's field. An error value ends the function
-    /// with that error, and DGET's second match with `#NUM!`.
+    /// An error value ends the function with that error, and DGET's second match with `#NUM!`.
     fn add(&mut self, function: Function, value: &Value) -> Result<(), FormulaError> {
         match function {
             Function::DGET => {
@@ -504,7 +473,6 @@ impl DatabaseTally {
         Ok(())
     }
 
-    /// Adds one matching number to the functions that read numbers only.
     fn add_number(&mut self, function: Function, number: f64) {
         self.count += 1;
         match function {
@@ -521,7 +489,6 @@ impl DatabaseTally {
                 self.mean += delta / self.count as f64;
                 self.squared_deviations += delta * (number - self.mean);
             }
-            // `add` returns before it reaches here for these.
             Function::DCOUNT | Function::DCOUNTA | Function::DGET => {}
         }
     }

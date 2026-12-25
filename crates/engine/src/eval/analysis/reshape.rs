@@ -42,7 +42,7 @@ pub(super) const fn value_args(function: Function) -> ValueArgs {
     }
 }
 
-/// Largest TOCOL and TOROW `ignore` code: 1 skips blanks, 2 skips errors, 3 skips both.
+/// 1 skips blanks, 2 skips errors, 3 skips both.
 const MAX_IGNORE_CODE: f64 = 3.0;
 const IGNORE_BLANKS: u8 = 1;
 const IGNORE_ERRORS: u8 = 2;
@@ -56,7 +56,6 @@ fn check_arity(function: Function, arguments: &[Ast]) -> Result<(), FormulaError
         Function::TOCOL | Function::TOROW => (1..=3).contains(&arguments.len()),
         Function::WRAPCOLS | Function::WRAPROWS => (2..=3).contains(&arguments.len()),
         Function::EXPAND => (2..=4).contains(&arguments.len()),
-        // SORTBY(array, by_array1, [order1], by_array2, [order2], ...)
         Function::SORTBY => (2..=MAX_FUNCTION_ARGS).contains(&arguments.len()),
     };
     if is_valid {
@@ -66,9 +65,8 @@ fn check_arity(function: Function, arguments: &[Ast]) -> Result<(), FormulaError
     }
 }
 
-/// The range of 3-D reference `span` on `sheet`, as a reference to that
-/// sheet. HSTACK and VSTACK stack a 3-D reference's range from each of its
-/// sheets in tab order (verified in Excel 16.0.20625).
+/// HSTACK and VSTACK stack a 3-D reference's range from each of its sheets in tab order (verified
+/// in Excel 16.0.20625).
 const fn span_sheet_range(span: &SheetSpanRef, sheet: SheetHandle) -> Ast {
     Ast::AbsRange(
         SheetRef { handle: sheet },
@@ -80,7 +78,6 @@ const fn span_sheet_range(span: &SheetSpanRef, sheet: SheetHandle) -> Ast {
     )
 }
 
-/// The 3-D reference `ast` is, when `function` stacks one.
 fn stacked_span(function: Function, ast: &Ast) -> Option<&SheetSpanRef> {
     let Ast::SheetSpan(span) = ast else {
         return None;
@@ -165,8 +162,7 @@ fn literal_expand_size(argument: StaticArgument, source: usize) -> Option<usize>
     }
 }
 
-/// Columns per row (WRAPROWS) or rows per column (WRAPCOLS), and the count of
-/// rows or columns that the wrap makes.
+/// Columns per row (WRAPROWS) or rows per column (WRAPCOLS), and how many of them the wrap makes.
 fn wrap_extent(cells: usize, wrap_count: f64) -> (usize, usize) {
     let wrap = if wrap_count >= cells as f64 {
         cells
@@ -327,7 +323,6 @@ impl Evaluation<'_, '_> {
     }
 }
 
-/// Source matrices, and the bytes that they hold while the result is built.
 struct Inputs {
     matrices: Vec<EvalMatrix>,
     cells: usize,
@@ -362,7 +357,6 @@ impl Inputs {
         Ok(inputs)
     }
 
-    /// Adds one source matrix, within the spill work and byte limits.
     fn add(&mut self, matrix: EvalMatrix) -> Result<(), FormulaError> {
         self.cells = self
             .cells
@@ -379,7 +373,7 @@ impl Inputs {
         Ok(())
     }
 
-    /// The result, unless it is too large together with its sources.
+    /// Unless it is too large together with its sources.
     fn result(&self, cells: Cells<'static>) -> FormulaResult<EvalMatrix> {
         let matrix = EvalMatrix::from(cells);
         if self.bytes + matrix.bytes() > SPILL_MAX_BYTES {
@@ -388,8 +382,6 @@ impl Inputs {
         Ok(matrix)
     }
 
-    /// Checks the result size against the spill and work limits, and reserves
-    /// its values.
     fn reserve(&self, rows: usize, columns: usize) -> Result<Output, FormulaError> {
         let cells = EvalMatrix::validate_shape(rows, columns, 1, self.bytes)?;
         if self
@@ -525,16 +517,11 @@ fn flatten(
     })
 }
 
-/// One SORTBY key: a row or column of values with one value per sorted item.
 struct SortKey {
     values: EvalMatrix,
     is_descending: bool,
 }
 
-/// Sorts the rows (or columns) of `array` by one or more key vectors. Keys are
-/// compared in order, and the sort is stable, so items with equal keys keep
-/// their order. A column key sorts rows; a row key sorts columns; every key must
-/// have one value per item and all keys must use the same orientation.
 fn check_sort_work(cells: usize, items: usize, keys: usize) -> FormulaResult<()> {
     // A comparison sort reads about n·log2(n) pairs per key.
     let comparisons = items
@@ -548,8 +535,7 @@ fn check_sort_work(cells: usize, items: usize, keys: usize) -> FormulaResult<()>
     Ok(())
 }
 
-/// [`check_sort_work`] before anything is calculated, when the formula tells
-/// the sizes of the source and the first key.
+/// Before anything is calculated, when the formula tells the sizes of the source and the first key.
 fn check_known_sort_work(evaluation: &Evaluation<'_, '_>) -> FormulaResult<()> {
     let known = |index: usize| {
         let argument = evaluation.args.get(index)?;
@@ -685,7 +671,7 @@ fn wrap(
     Ok(EvalMatrix::new(rows, columns, values.values))
 }
 
-/// EXPAND size: the source size when omitted or blank, `#VALUE!` below it.
+/// The source size when omitted or blank, `#VALUE!` below it.
 fn expand_size(value: Option<Value>, source: usize) -> Result<usize, FormulaError> {
     let Some(given) = value else {
         return Ok(source);
