@@ -1,4 +1,4 @@
-use sheetwrite_document::{is_within, CellText};
+use sheetwrite_document::CellText;
 
 use crate::formula_slots::FormulaResults;
 use crate::sheet_handle::SheetHandle;
@@ -51,8 +51,10 @@ pub(super) const fn value_args(function: Function) -> ValueArgs {
         Function::ARRAYTOTEXT => ValueArgs::at(&[1]),
     }
 }
-/// The most bytes that a text as long as Excel allows can take.
-const MAX_TEXT_BYTES: usize = CellText::UNITS_MAX * 3;
+/// In characters here, not UTF-16 units: our cells may hold longer texts than
+/// Excel's, and formulas that read those must go on working.
+const MAX_TEXT_CHARS: usize = CellText::UNITS_MAX;
+const MAX_TEXT_BYTES: usize = MAX_TEXT_CHARS * 4;
 const MAX_MATCH_WORK: usize = 2_000_000;
 const MAX_DECIMALS: i64 = 127;
 /// Any number rounds to 0 at this many places left of the point, so fewer
@@ -84,7 +86,7 @@ impl Context<'_, '_> {
     ) -> Result<String, FormulaError> {
         let text =
             text_from_value(&self.scalar(arguments, index, Value::text(default)))?.into_owned();
-        if !is_within(&text, CellText::UNITS_MAX) {
+        if text.len() > MAX_TEXT_BYTES || text.chars().count() > MAX_TEXT_CHARS {
             return Err(FormulaError::Value);
         }
         Ok(text)
@@ -181,11 +183,11 @@ const fn arity(arguments: &[Ast], minimum: usize, maximum: usize) -> Result<(), 
 }
 
 fn text_value(text: String) -> Result<Value, FormulaError> {
-    if is_within(&text, CellText::UNITS_MAX) {
+    if text.len() > MAX_TEXT_BYTES || text.chars().count() > MAX_TEXT_CHARS {
+        Err(FormulaError::Value)
+    } else {
         super::super::preview_limits::text(text.len())?;
         Ok(Value::text(text))
-    } else {
-        Err(FormulaError::Value)
     }
 }
 
@@ -686,13 +688,11 @@ pub(in crate::eval) fn lookup_pattern_end_family(
     Ok(())
 }
 
-/// Inside a formula, Excel returns at least 65,000 UTF-16 units here, more than
-/// a cell holds (recorded). This bound is for memory.
 fn append_text(output: &mut String, text: &str) -> Result<(), FormulaError> {
     if output
         .len()
         .checked_add(text.len())
-        .is_none_or(|bytes| bytes > super::super::text::MAX_TEXT_OUTPUT_BYTES)
+        .is_none_or(|bytes| bytes > MAX_TEXT_BYTES)
     {
         return Err(FormulaError::Value);
     }
@@ -804,8 +804,7 @@ fn regex_scalar(
         append_text(&mut output, &text[copied..])?;
         Ok(output)
     })?;
-    super::super::preview_limits::text(output.len())?;
-    Ok(Value::text(output))
+    text_value(output)
 }
 
 fn whole_matches(

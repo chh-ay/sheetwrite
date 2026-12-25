@@ -328,16 +328,18 @@ impl CellStore {
                 let value = self.eval_ast(&resolved, sheet, &mut pass, 0);
                 (FormulaPreviewStatus::Value, value, (1, 1))
             };
+        // The preview shows what the cell would show: 0 for a reference to an empty cell.
+        let value = super::cell_value(result);
+
         if calculation.waits() {
             return FormulaPreview::unavailable(FormulaPreviewStatus::Loading);
         }
-        if let Value::Text(text) = &result {
+        if let Value::Text(text) = &value {
             if super::preview_limits::text(text.len()).is_err() {
                 return FormulaPreview::unavailable(FormulaPreviewStatus::CostLimit);
             }
         }
-        // The preview shows what the cell would show: 0 for a reference to an empty cell.
-        FormulaPreview::value(status, super::cell_value(result), shape)
+        FormulaPreview::value(status, value, shape)
     }
 }
 
