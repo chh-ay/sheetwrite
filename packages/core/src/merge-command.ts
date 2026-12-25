@@ -57,8 +57,16 @@ export function mergeSelection(
     return;
   }
 
+  const { r0, r1, c0, c1 } = merge;
+  const is_on_table = deps
+    .sheet()
+    .tables?.some(
+      ({ range: { start, end } }) =>
+        start.row <= r1 && r0 <= end.row && start.col <= c1 && c0 <= end.col,
+    );
   const values = merge_values(deps, merge);
-  if (values.held < 2) {
+  // On a table the merge is refused, so there is nothing to ask.
+  if (is_on_table || values.held < 2) {
     commit_merge(deps, merge, center);
     return;
   }

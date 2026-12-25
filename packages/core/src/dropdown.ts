@@ -156,6 +156,8 @@ export function dropdown(entries: readonly DropdownEntry[], value: string): Drop
     const host = trigger.closest<HTMLElement>(LIST_HOST) ?? document.body;
     list.dataset.density = trigger.dataset.density ?? "";
     trigger.setAttribute("aria-expanded", "true");
+    // Safari focuses no button on a click, and the list's keys are the trigger's.
+    trigger.focus({ preventScroll: true });
     listening = floatUnder(trigger, list, host, close);
     set_active(start);
   };

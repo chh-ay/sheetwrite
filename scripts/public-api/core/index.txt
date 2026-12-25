@@ -1306,7 +1306,11 @@ variable DEFAULT_TRANSACTION_RESOURCE_LIMITS
   Readonly<TransactionResourceLimits>
 
 variable DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS
-  Readonly<WorkbookTableResourceLimits>
+  Readonly<{
+    maxTables: 1024;
+    maxColumnsPerTable: 16384;
+    maxNameLength: 255;
+  }>
 
 variable DEFAULT_XLSX_RESOURCE_LIMITS
   Readonly<XlsxResourceLimits>
@@ -5811,16 +5815,6 @@ interface WorkbookTablePatch
     unsupportedFeatures?: WorkbookTableUnsupportedFeature[];
   }
 
-interface WorkbookTableResourceLimits
-  export interface WorkbookTableResourceLimits {
-    maxTables: number;
-    maxColumnsPerTable: number;
-    maxNameLength: number;
-    maxIdLength: number;
-    maxStyleNameLength: number;
-    maxUnsupportedFeaturesPerTable: number;
-  }
-
 interface WorkbookTableStyle
   export interface WorkbookTableStyle {
     name?: string;
@@ -6091,9 +6085,6 @@ interface XlsxWorkbookWarning
 function assertRuntimeResourceSnapshot
   (snapshot: RuntimeResourceSnapshot): void
 
-function assertWorkbookTables
-  (sheets: readonly Sheet[], limits?: Readonly<WorkbookTableResourceLimits>, reservedNames?: readonly string[]): void
-
 function cellA1
   (row: number, col: number): string
 
@@ -6256,9 +6247,6 @@ function toXlsxWorkbook
 
 function toXlsxWorkbookStream
   (input: WorkbookSnapshot | Pick<Grid, "exportSnapshot">, options?: XlsxWorkbookOptions): ReadableStream<Uint8Array>
-
-function validWorkbookTable
-  (table: WorkbookTable, sheet: Sheet, existing: readonly WorkbookTable[], limits?: Readonly<WorkbookTableResourceLimits>): boolean
 
 function validWorkbookTableXmlElement
   (value: unknown, expectedName: string, budget?: {
