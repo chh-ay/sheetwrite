@@ -115,7 +115,7 @@ pub enum Edit {
         /// Left out only when there are styles.
         values: Option<CellInputs>,
         /// For cells from outside, such as a paste from another program.
-        styles: Option<CellStyles>,
+        styles: Option<Box<CellStyles>>,
     },
     /// Reads the text as if someone typed it in each of the cells. A formula is
     /// written for the first one.
@@ -208,7 +208,8 @@ impl Edit {
                     .then(|| fields.read("values", CellInputs::read));
                 Self::WriteCells {
                     target: fields.field("target"),
-                    styles: has_styles.then(|| CellStyles::read(&fields, values.as_ref())),
+                    styles: has_styles
+                        .then(|| Box::new(CellStyles::read(&fields, values.as_ref()))),
                     values,
                 }
             }

@@ -12,7 +12,7 @@ use sheetwrite_document::{
 
 use super::held_cells::cells_of;
 use crate::eval::day_count::{Date, MONTHS_PER_YEAR};
-use crate::eval::number_locale::{date_kind, DateKind};
+use crate::eval::number_format::NumberForm;
 use crate::store::CellStore;
 
 const HOUR: f64 = 1.0 / 24.0;
@@ -23,8 +23,7 @@ const STEP_TOLERANCE: f64 = 1e-9;
 #[derive(Clone, Copy)]
 struct ShownNumber {
     value: f64,
-    /// `None` for a number that isn't shown as a date or a time.
-    kind: Option<DateKind>,
+    form: NumberForm,
 }
 
 #[derive(Clone, Copy)]
@@ -223,18 +222,18 @@ fn text_run<'t>(
 /// A date alone counts days, a time hours, and a plain number stays when it `is_copied`.
 fn number_steps<'t>(numbers: &[ShownNumber], is_copied: bool) -> Steps<'t> {
     let values: Vec<f64> = numbers.iter().map(|number| number.value).collect();
-    if let [ShownNumber { value: first, kind }] = *numbers {
-        let step = match kind {
-            Some(DateKind::Time) => HOUR,
-            None if is_copied => return Steps::Copied,
-            Some(DateKind::Date) | None => 1.0,
+    if let [ShownNumber { value: first, form }] = *numbers {
+        let step = match form {
+            NumberForm::Time => HOUR,
+            NumberForm::Decimal | NumberForm::Percent if is_copied => return Steps::Copied,
+            NumberForm::Date | NumberForm::Decimal | NumberForm::Percent => 1.0,
         };
         return Steps::Line { first, step };
     }
 
     let are_dates = numbers
         .iter()
-        .all(|number| number.kind == Some(DateKind::Date) && number.value.fract() == 0.0);
+        .all(|number| number.form == NumberForm::Date && number.value.fract() == 0.0);
     let by_month = are_dates.then(|| month_steps(&values)).flatten();
     by_month.unwrap_or_else(|| line_through(&values))
 }
@@ -371,22 +370,17 @@ impl CellStore {
         rule: &FillRule,
     ) -> Option<Vec<Option<CellInput<'static>>>> {
         let content = copied.content.content()?;
-        let kinds: Vec<_> = copied
-            .styles
-            .styles()
-            .map(|style| self.shown_date_kind(style?))
-            .collect();
+        let shown_styles: Vec<_> = copied.styles.styles().collect();
         let row_count = source.lines(Axis::Row).count();
-        let cell_at = |row: u32, column: u32| {
-            let kind = kinds.get(usize_from_u32(column * row_count + row));
-            match content.cell(CellOffset { row, column }) {
-                Some(BlockCell::Number(value)) => FilledCell::Number(ShownNumber {
-                    value,
-                    kind: kind.copied().flatten(),
-                }),
-                Some(BlockCell::Text(text)) => FilledCell::Text(text),
-                _ => FilledCell::Other,
+        let cell_at = |row: u32, column: u32| match content.cell(CellOffset { row, column }) {
+            Some(BlockCell::Number(value)) => {
+                let place = usize_from_u32(column * row_count + row);
+                let style = shown_styles.get(place).copied().flatten();
+                let form = style.map_or(NumberForm::Decimal, |own| self.number_form(own));
+                FilledCell::Number(ShownNumber { value, form })
             }
+            Some(BlockCell::Text(text)) => FilledCell::Text(text),
+            _ => FilledCell::Other,
         };
 
         let is_down = target.lines(Axis::Column) == source.lines(Axis::Column);
@@ -423,9 +417,10 @@ impl CellStore {
         Some(filled.collect())
     }
 
-    fn shown_date_kind(&self, style: u32) -> Option<DateKind> {
-        let own = self.styles.get(StyleId::from_number(style))?;
-        let format = own.number_format.as_ref();
-        date_kind(format.and_then(NumberFormat::shown_code)?)
+    fn number_form(&self, style: u32) -> NumberForm {
+        let own = self.styles.get(StyleId::from_number(style));
+        let format = own.and_then(|style| style.number_format.as_ref());
+        let code = format.and_then(NumberFormat::shown_code);
+        code.map_or(NumberForm::Decimal, NumberForm::of_code)
     }
 }
