@@ -7,6 +7,7 @@ use std::ops::Range;
 
 use super::axis::NO_GROUP;
 use super::cache::PivotCache;
+use super::group_pair::GroupPair;
 use super::layout::lines::{Level, Line, LineKind, ROOT_LEVEL};
 use super::layout::options::Form;
 use super::layout::PivotLayout;
@@ -97,6 +98,7 @@ impl PivotCache {
         if row < layout.header_rows {
             return self.header_path(layout, row - layout.page_rows, column);
         }
+
         let Some(&line) = layout.row_lines.get(row - layout.header_rows) else {
             return CellPath::area(CellArea::Outside);
         };
@@ -227,6 +229,7 @@ impl PivotCache {
                 CellPath::area(CellArea::Blank)
             };
         }
+
         match layout
             .col_header_levels
             .get(offset)
@@ -255,6 +258,7 @@ impl PivotCache {
             }
             return path;
         }
+
         let shows = level == line.level
             || (level < line.level
                 && (line.carry <= level || self.column_level_repeats(layout, level)));
@@ -393,24 +397,16 @@ impl PivotCache {
 
     /// The rows are ascending and only those the filters keep. A collapsed item's rows stay under
     /// it, as its totals count them.
-    pub(crate) fn detail_rows(&self, groups: (u32, u32)) -> Vec<u32> {
-        let depth = |on_rows: bool, group: u32| {
-            self.axis(on_rows)
-                .groups
-                .get(usize_from_u32(group))
-                .map(|entry| entry.depth)
-        };
-        let (Some(row_depth), Some(col_depth)) = (depth(true, groups.0), depth(false, groups.1))
-        else {
-            return Vec::new();
-        };
+    pub(crate) fn detail_rows(&self, groups: GroupPair) -> Vec<u32> {
+        let row_depth = self.row_axis.groups[usize_from_u32(groups.row)].depth;
+        let col_depth = self.col_axis.groups[usize_from_u32(groups.column)].depth;
         let mut rows = Vec::new();
         for (row, (&row_leaf, &col_leaf)) in self.row_leaf.iter().zip(&self.col_leaf).enumerate() {
             if row_leaf == NO_GROUP || col_leaf == NO_GROUP {
                 continue;
             }
-            if self.row_axis.ancestor(row_leaf, row_depth) == groups.0
-                && self.col_axis.ancestor(col_leaf, col_depth) == groups.1
+            if self.row_axis.ancestor(row_leaf, row_depth) == groups.row
+                && self.col_axis.ancestor(col_leaf, col_depth) == groups.column
             {
                 rows.push(u32_from_usize(row));
             }
@@ -426,6 +422,7 @@ impl PivotCache {
         if layout.placeholder {
             return buttons;
         }
+
         let body = layout.header_rows;
         let lines = rows.start.saturating_sub(body)..rows.end.saturating_sub(body);
         let row_lines = layout.row_lines.get(lines.clone()).unwrap_or_default();
@@ -441,6 +438,7 @@ impl PivotCache {
                 );
             });
         }
+
         let header_rows = layout.page_rows + 1..layout.header_rows;
         if rows.start >= header_rows.end || rows.end <= header_rows.start {
             return buttons;
@@ -477,11 +475,13 @@ impl PivotCache {
         if line.level == ROOT_LEVEL || !matches!(line.kind, LineKind::Item | LineKind::Label) {
             return;
         }
+
         let (levels, fields) = if on_rows {
             (&layout.row_levels, &self.definition.rows)
         } else {
             (&layout.col_levels, &self.definition.columns)
         };
+
         let axis = self.axis(on_rows);
         for level in line.carry.min(line.level)..=line.level {
             let Some(Level::Field(depth)) = levels.get(usize::from(level)) else {

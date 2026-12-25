@@ -11,6 +11,7 @@ use self::lines::{axis_levels, AxisWalk, Level, Line, Siblings, NO_CARRY};
 use self::options::{Form, LevelOptions, OutputOptions};
 use super::axis::NO_GROUP;
 use super::cache::PivotCache;
+use super::group_pair::GroupPair;
 use super::order::{AxisOrder, ValueOrder};
 use super::plan::PivotDefinition;
 use super::source::PivotSource;
@@ -94,50 +95,45 @@ impl PivotLayout {
     }
 
     /// The axis without Σ Values is looked up once.
-    fn push_pair_offsets(&self, groups: (u32, u32), values: usize, offsets: &mut Vec<usize>) {
+    fn push_pair_offsets(&self, groups: GroupPair, values: usize, offsets: &mut Vec<usize>) {
         let at = |row: usize, column: usize| {
             (self.header_rows + row) * self.columns + self.label_cols + column
         };
         if self.values_on_rows {
-            let Some(column) = shown(&self.col_positions, groups.1, self.col_slots, 0) else {
+            let Some(column) = shown(&self.col_positions, groups.column, self.col_slots, 0) else {
                 return;
             };
             let rows = (0..values.min(self.row_slots))
-                .filter_map(|slot| shown(&self.row_positions, groups.0, self.row_slots, slot));
+                .filter_map(|slot| shown(&self.row_positions, groups.row, self.row_slots, slot));
             offsets.extend(rows.map(|row| at(row, column)));
         } else {
-            let Some(row) = shown(&self.row_positions, groups.0, self.row_slots, 0) else {
+            let Some(row) = shown(&self.row_positions, groups.row, self.row_slots, 0) else {
                 return;
             };
             let columns = (0..values.min(self.col_slots))
-                .filter_map(|slot| shown(&self.col_positions, groups.1, self.col_slots, slot));
+                .filter_map(|slot| shown(&self.col_positions, groups.column, self.col_slots, slot));
             offsets.extend(columns.map(|column| at(row, column)));
         }
     }
 
     /// Returns `None` when the layout hides the pair. A group added after the layout was built is
     /// hidden too.
-    pub(crate) fn value_offset(
-        &self,
-        row_group: u32,
-        col_group: u32,
-        slot: usize,
-    ) -> Option<usize> {
+    pub(crate) fn value_offset(&self, groups: GroupPair, slot: usize) -> Option<usize> {
         let (row_slot, col_slot) = if self.values_on_rows {
             (slot, 0)
         } else {
             (0, slot)
         };
-        let row = shown(&self.row_positions, row_group, self.row_slots, row_slot)?;
-        let column = shown(&self.col_positions, col_group, self.col_slots, col_slot)?;
+        let row = shown(&self.row_positions, groups.row, self.row_slots, row_slot)?;
+        let column = shown(&self.col_positions, groups.column, self.col_slots, col_slot)?;
         Some((self.header_rows + row) * self.columns + self.label_cols + column)
     }
 
     /// Returns `None` for a slot that shows its aggregate.
-    pub(super) fn shown_cell(&self, slot: usize, groups: (u32, u32)) -> Option<Value> {
+    pub(super) fn shown_cell(&self, slot: usize, groups: GroupPair) -> Option<Value> {
         let cells = self.shown.get(slot).filter(|cells| !cells.is_empty())?;
-        let row = *self.shown_rows.get(usize_from_u32(groups.0))?;
-        let column = *self.shown_cols.get(usize_from_u32(groups.1))?;
+        let row = *self.shown_rows.get(usize_from_u32(groups.row))?;
+        let column = *self.shown_cols.get(usize_from_u32(groups.column))?;
         if row == NO_GROUP || column == NO_GROUP {
             return Some(Value::Blank);
         }

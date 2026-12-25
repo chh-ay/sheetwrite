@@ -6,7 +6,8 @@ use std::borrow::Cow;
 use std::rc::Rc;
 
 use super::axis::{NO_GROUP, ROOT};
-use super::cache::{pair_key, PivotCache, MAX_PIVOT_GROUPS};
+use super::cache::{PivotCache, MAX_PIVOT_GROUPS};
+use super::group_pair::GroupPair;
 use super::grouping::GroupedSource;
 use super::layout::report_filters;
 use super::plan::{Aggregation, PivotDefinition};
@@ -55,7 +56,7 @@ pub(crate) enum Changes {
     Layout,
     /// Only the aggregates of `pairs` changed; a pair may repeat.
     Cells {
-        pairs: Vec<(u32, u32)>,
+        pairs: Vec<GroupPair>,
         moved_rows: bool,
     },
 }
@@ -110,9 +111,9 @@ impl Changes {
     }
 
     #[inline(always)]
-    fn record_pair(&mut self, row_group: u32, col_group: u32) {
+    fn record_pair(&mut self, groups: GroupPair) {
         if let Self::Cells { pairs, .. } = self {
-            pairs.push((row_group, col_group));
+            pairs.push(groups);
         }
     }
 }
@@ -552,9 +553,13 @@ impl PivotCache {
         self.col_axis.path(self.col_leaf[row], &mut col_path);
         let values = self.definition.values.len();
         for &row_group in &row_path {
-            for &col_group in &col_path {
-                self.replace_pair_contributions(row, row_group, col_group, contributions);
-                changes.record_pair(row_group, col_group);
+            for &column_group in &col_path {
+                let groups = GroupPair {
+                    row: row_group,
+                    column: column_group,
+                };
+                self.replace_pair_contributions(row, groups, contributions);
+                changes.record_pair(groups);
             }
         }
         self.row_path = row_path;
@@ -578,12 +583,11 @@ impl PivotCache {
     fn replace_pair_contributions(
         &mut self,
         row: usize,
-        row_group: u32,
-        col_group: u32,
+        groups: GroupPair,
         contributions: &[Contribution],
     ) {
         let values = self.definition.values.len();
-        let slot = self.pair_slot(row_group, col_group, false) as usize;
+        let slot = self.pair_slot(groups, false) as usize;
         for (index, value) in self.definition.values.iter().enumerate() {
             let offset = row * values + index;
             let old = Contribution {
@@ -648,9 +652,13 @@ impl PivotCache {
         }
 
         for &row_group in &row_path {
-            for &col_group in &col_path {
-                self.apply_pair(row, row_group, col_group, adding);
-                changes.record_pair(row_group, col_group);
+            for &column_group in &col_path {
+                let groups = GroupPair {
+                    row: row_group,
+                    column: column_group,
+                };
+                self.apply_pair(row, groups, adding);
+                changes.record_pair(groups);
             }
         }
 
@@ -660,9 +668,9 @@ impl PivotCache {
 
     /// This is inlined into its one caller, so the path loop compiles as one body.
     #[inline(always)]
-    fn apply_pair(&mut self, row: usize, row_group: u32, col_group: u32, adding: bool) {
+    fn apply_pair(&mut self, row: usize, groups: GroupPair, adding: bool) {
         let values = self.definition.values.len();
-        let slot = self.pair_slot(row_group, col_group, adding);
+        let slot = self.pair_slot(groups, adding);
         for (index, value) in self.definition.values.iter().enumerate() {
             let contribution = Contribution {
                 kind: self.contribution_kinds[row * values + index],
@@ -680,25 +688,25 @@ impl PivotCache {
             }
         }
         if !adding {
-            self.release_pair(row_group, col_group, slot);
+            self.release_pair(groups, slot);
         }
     }
 
     // This is inline at both callers, as `Partial::update` is.
     #[inline(always)]
-    fn pair_slot(&mut self, row_group: u32, col_group: u32, adding: bool) -> u32 {
-        if let Some(&slot) = self.pairs.get(&pair_key(row_group, col_group)) {
+    fn pair_slot(&mut self, groups: GroupPair, adding: bool) -> u32 {
+        if let Some(&slot) = self.pairs.get(&groups.key()) {
             if adding {
                 self.pair_rows[slot as usize] += 1;
             }
             return slot;
         }
         debug_assert!(adding, "a removed row's pairs exist");
-        self.new_pair(row_group, col_group, 1)
+        self.new_pair(groups, 1)
     }
 
     /// The slot has empty aggregates and counts `rows` rows.
-    pub(super) fn new_pair(&mut self, row_group: u32, col_group: u32, rows: u32) -> u32 {
+    pub(super) fn new_pair(&mut self, groups: GroupPair, rows: u32) -> u32 {
         let slot = if let Some(slot) = self.free_pairs.pop() {
             self.pair_rows[slot as usize] = rows;
             slot
@@ -709,15 +717,15 @@ impl PivotCache {
                 .resize_with(self.partials.len() + values, Partial::default);
             (self.pair_rows.len() - 1) as u32
         };
-        self.pairs.insert(pair_key(row_group, col_group), slot);
+        self.pairs.insert(groups.key(), slot);
         slot
     }
 
-    fn release_pair(&mut self, row_group: u32, col_group: u32, slot: u32) {
+    fn release_pair(&mut self, groups: GroupPair, slot: u32) {
         let rows = &mut self.pair_rows[slot as usize];
         *rows -= 1;
         if *rows == 0 {
-            self.pairs.remove(&pair_key(row_group, col_group));
+            self.pairs.remove(&groups.key());
             let values = self.definition.values.len();
             for partial in &mut self.partials[slot as usize * values..(slot as usize + 1) * values]
             {

@@ -41,7 +41,7 @@ pub(super) fn pivot_layout(
     // items left out; the others go.
     let kept = cache.layout_leaving_out(&rows, &columns)?;
     measures.retain_mut(|cell| {
-        kept.value_offset(cell.groups.0, cell.groups.1, cell.slot)
+        kept.value_offset(cell.groups, cell.slot)
             .is_some_and(|offset| {
                 cell.offset = offset;
                 true
@@ -69,8 +69,8 @@ fn blank_items(cache: &PivotCache, values: &[MeasureValue]) -> Option<LeftOut> {
     let mut kept_rows = vec![false; cache.axis_groups(true)];
     let mut kept_columns = vec![false; cache.axis_groups(false)];
     for cell in values.iter().filter(|cell| cell.value != Value::Blank) {
-        keep_with_parents(cache, true, cell.groups.0, &mut kept_rows);
-        keep_with_parents(cache, false, cell.groups.1, &mut kept_columns);
+        keep_with_parents(cache, true, cell.groups.row, &mut kept_rows);
+        keep_with_parents(cache, false, cell.groups.column, &mut kept_columns);
     }
     let rows = groups_left_out(cache, true, &kept_rows);
     let columns = groups_left_out(cache, false, &kept_columns);

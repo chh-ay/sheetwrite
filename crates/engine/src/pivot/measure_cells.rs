@@ -2,6 +2,7 @@
 
 use super::axis::{Axis, NO_GROUP, ROOT};
 use super::cache::PivotCache;
+use super::group_pair::GroupPair;
 use super::layout::PivotLayout;
 
 /// For one axis depth: the groups there that the layout shows, by dense id, and for each leaf group
@@ -65,7 +66,7 @@ pub(crate) struct MeasureCell<'a> {
     pub(crate) offset: usize,
     pub(crate) slot: usize,
     pub(crate) rows: &'a [u32],
-    pub(crate) groups: (u32, u32),
+    pub(crate) groups: GroupPair,
 }
 
 pub(crate) type MeasureVisit<'v> = dyn FnMut(&MeasureCell<'_>) + 'v;
@@ -96,9 +97,9 @@ impl AncestorRows {
 
     /// The groups are at least as deep as [`AncestorRows::depths`]. Returns `None` when their
     /// ancestors have no rows.
-    pub(crate) fn run(&self, cache: &PivotCache, groups: (u32, u32)) -> Option<usize> {
-        let row = self.row_ids[cache.row_axis.ancestor(groups.0, self.depths.0) as usize];
-        let column = self.col_ids[cache.col_axis.ancestor(groups.1, self.depths.1) as usize];
+    pub(crate) fn run(&self, cache: &PivotCache, groups: GroupPair) -> Option<usize> {
+        let row = self.row_ids[cache.row_axis.ancestor(groups.row, self.depths.0) as usize];
+        let column = self.col_ids[cache.col_axis.ancestor(groups.column, self.depths.1) as usize];
         let first = *self.row_runs.get(row as usize)? as usize;
         let end = *self.row_runs.get(row as usize + 1)? as usize;
         let offset = self.run_cols[first..end].binary_search(&column).ok()?;
@@ -306,20 +307,20 @@ impl PivotCache {
         let width = axes[1].groups.len();
         for cell in 0..starts.len() - 1 {
             let rows = &order[starts[cell] as usize..starts[cell + 1] as usize];
-            let pair = (
-                axes[0].groups[cell.div_euclid(width)],
-                axes[1].groups[cell % width],
-            );
+            let groups = GroupPair {
+                row: axes[0].groups[cell.div_euclid(width)],
+                column: axes[1].groups[cell % width],
+            };
             let measures = self.outputs.iter().enumerate();
             let shown = measures
                 .filter(|(_, value)| value.measure.is_some())
-                .filter_map(|(slot, _)| Some((slot, layout.value_offset(pair.0, pair.1, slot)?)));
+                .filter_map(|(slot, _)| Some((slot, layout.value_offset(groups, slot)?)));
             for (slot, offset) in shown {
                 evaluate(&MeasureCell {
                     offset,
                     slot,
                     rows,
-                    groups: pair,
+                    groups,
                 });
             }
         }

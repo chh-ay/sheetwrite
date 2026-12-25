@@ -2,6 +2,7 @@
 
 use super::axis::{AxisGroup, ROOT};
 use super::cache::PivotCache;
+use super::group_pair::GroupPair;
 use super::layout::options::ItemOrder;
 use super::plan::ValueSort;
 use super::show_as::compare_by_value;
@@ -90,16 +91,10 @@ impl PivotCache {
 
     /// A group's sort value is its aggregate paired with the other axis's group `other`.
     fn fill_sort_values(&self, on_rows: bool, sort: &ValueSort, other: u32, values: &mut [Value]) {
-        let pair_of = |group| {
-            if on_rows {
-                (group, other)
-            } else {
-                (other, group)
-            }
-        };
         for (group, entry) in (0u32..).zip(&self.axis(on_rows).groups) {
             if entry.depth as usize == sort.level + 1 && entry.rows > 0 {
-                values[group as usize] = self.slot_value(sort.slot, pair_of(group));
+                let groups = GroupPair::on_axis(on_rows, group, other);
+                values[group as usize] = self.slot_value(sort.slot, groups);
             }
         }
     }

@@ -172,8 +172,6 @@
     "crates/engine/src/graph.rs": 3,
     "crates/engine/src/permute.rs": 2,
     "crates/engine/src/pivot/calc.rs": 2,
-    "crates/engine/src/pivot/cell_path.rs": 5,
-    "crates/engine/src/pivot/cell_value.rs": 3,
     "crates/engine/src/pivot/grouping.rs": 4,
     "crates/engine/src/pivot/show_as.rs": 12,
     "crates/engine/src/query.rs": 2,

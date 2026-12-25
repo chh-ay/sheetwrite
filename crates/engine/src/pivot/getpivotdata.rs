@@ -1,5 +1,6 @@
 use super::axis::{key_hash, Axis, ROOT};
 use super::cache::PivotCache;
+use super::group_pair::GroupPair;
 use super::layout::PivotLayout;
 use super::source::{field_name_ref, same_name};
 use crate::eval::analysis::grouping::key_part;
@@ -32,8 +33,10 @@ impl PivotCache {
             })
             .ok_or(FormulaError::Ref)?;
 
-        let row_group = self.named_group(true, items)?;
-        let col_group = self.named_group(false, items)?;
+        let groups = GroupPair {
+            row: self.named_group(true, items)?,
+            column: self.named_group(false, items)?,
+        };
         let names = |field: &str, index: usize| {
             same_name(&field_name_ref(&self.headers[index], index), field)
         };
@@ -52,9 +55,7 @@ impl PivotCache {
             }
         }
 
-        let offset = layout
-            .value_offset(row_group, col_group, slot)
-            .ok_or(FormulaError::Ref)?;
+        let offset = layout.value_offset(groups, slot).ok_or(FormulaError::Ref)?;
         let value = if self.outputs[slot].measure.is_some() {
             measure_value(offset)
         } else {

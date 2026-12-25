@@ -19,7 +19,7 @@ use crate::dax::filter::{CellFilter, CellIdentity, RowSet, ValueKey};
 use crate::dax::model::{Activation, ColumnId, Model, Route, TableIndex};
 use crate::eval::analysis::grouping::{key_part, KeyPart};
 use crate::families::{is_resident, AwaitedModules, Module};
-use crate::pivot::{AncestorRows, MeasureCell, PivotCache, PivotLayout};
+use crate::pivot::{AncestorRows, GroupPair, MeasureCell, PivotCache, PivotLayout};
 use crate::types::{FormulaError, Value};
 
 #[derive(Clone, Copy, Debug)]
@@ -151,7 +151,7 @@ fn keys_hash<'a>(keys: impl Iterator<Item = &'a KeyPart>) -> u32 {
 #[derive(Debug)]
 struct CurrentCell {
     /// It is [`NO_CELL`] before the first cell.
-    groups: (u32, u32),
+    groups: GroupPair,
     rows: Rc<[u32]>,
     /// The levels that filter the cell: every report filter, and on each axis the levels above the
     /// cell's depth. A context that keeps these sees the cell's own rows.
@@ -159,7 +159,10 @@ struct CurrentCell {
 }
 
 /// A pivot never has `u32::MAX` groups on an axis.
-const NO_CELL: (u32, u32) = (u32::MAX, u32::MAX);
+const NO_CELL: GroupPair = GroupPair {
+    row: u32::MAX,
+    column: u32::MAX,
+};
 
 /// Without a cache it is the filter of no cell, in which a calculated column's rows are evaluated:
 /// no level filters a table.
@@ -284,15 +287,15 @@ impl<'p, 'm> PivotCells<'p, 'm> {
         self.depths_of(self.current.borrow().groups)
     }
 
-    fn depths_of(&self, groups: (u32, u32)) -> CellDepths {
+    fn depths_of(&self, groups: GroupPair) -> CellDepths {
         self.cache.map_or(
             CellDepths {
                 rows: 0,
                 columns: 0,
             },
             |cache| CellDepths {
-                rows: cache.group_depth(true, groups.0),
-                columns: cache.group_depth(false, groups.1),
+                rows: cache.group_depth(true, groups.row),
+                columns: cache.group_depth(false, groups.column),
             },
         )
     }
@@ -423,7 +426,7 @@ impl<'p, 'm> PivotCells<'p, 'm> {
             .iter()
             .map(|&index| match related.axis[index].place {
                 LevelPlace::Axis { on_rows, level } => {
-                    let group = if on_rows { groups.0 } else { groups.1 };
+                    let group = if on_rows { groups.row } else { groups.column };
                     key_part(&self.label(on_rows, group, level)).ok()
                 }
                 LevelPlace::Filter { .. } => None,
@@ -515,13 +518,13 @@ impl CellFilter for PivotCells<'_, '_> {
                     on_rows: true,
                     level: depth,
                 } if depth < depths.rows => {
-                    key_part(&self.label(true, groups.0, depth)).ok() == blank
+                    key_part(&self.label(true, groups.row, depth)).ok() == blank
                 }
                 LevelPlace::Axis {
                     on_rows: false,
                     level: depth,
                 } if depth < depths.columns => {
-                    key_part(&self.label(false, groups.1, depth)).ok() == blank
+                    key_part(&self.label(false, groups.column, depth)).ok() == blank
                 }
                 LevelPlace::Axis { .. } => true,
                 LevelPlace::Filter { index } => self.cache.is_some_and(|cache| {
@@ -543,12 +546,14 @@ impl CellFilter for PivotCells<'_, '_> {
                 LevelPlace::Axis {
                     on_rows: true,
                     level: depth,
-                } if depth < depths.rows => Some(ValueKey::of(&self.label(true, groups.0, depth))),
+                } if depth < depths.rows => {
+                    Some(ValueKey::of(&self.label(true, groups.row, depth)))
+                }
                 LevelPlace::Axis {
                     on_rows: false,
                     level: depth,
                 } if depth < depths.columns => {
-                    Some(ValueKey::of(&self.label(false, groups.1, depth)))
+                    Some(ValueKey::of(&self.label(false, groups.column, depth)))
                 }
                 LevelPlace::Axis { .. } => Some(None),
                 LevelPlace::Filter { .. } => None,
@@ -561,7 +566,7 @@ impl CellFilter for PivotCells<'_, '_> {
 
 #[derive(Debug)]
 pub(super) struct MeasureValue {
-    pub(super) groups: (u32, u32),
+    pub(super) groups: GroupPair,
     pub(super) slot: usize,
     pub(super) offset: usize,
     pub(super) value: Value,

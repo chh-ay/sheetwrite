@@ -14,6 +14,7 @@ use rustc_hash::FxHashMap;
 
 use super::axis::{Axis, NO_GROUP, ROOT};
 use super::calc::CalcFormula;
+use super::group_pair::GroupPair;
 use super::grouping::{FieldGroup, GroupedSource};
 use super::layout::{page_words, report_filters};
 use super::plan::{text_bytes, value_bytes, Aggregation, PivotDefinition, PivotValue};
@@ -162,18 +163,9 @@ fn sum_slot(values: &mut Vec<PivotValue>, field: usize) -> u32 {
     slot as u32
 }
 
-pub(super) fn pair_key(row_group: u32, col_group: u32) -> u64 {
-    (u64::from(row_group) << 32) | u64::from(col_group)
-}
-
-const fn pair_groups(key: u64) -> (u32, u32) {
-    ((key >> 32) as u32, key as u32)
-}
-
 /// A build has these while it rolls the levels up.
 struct SlotPair {
-    row_group: u32,
-    col_group: u32,
+    groups: GroupPair,
     slot: u32,
 }
 
@@ -376,11 +368,11 @@ impl PivotCache {
 
     /// A pair without rows or a measure is blank, and a calculated field whose formula does not
     /// parse is `#NAME?`.
-    pub(super) fn slot_value(&self, slot: usize, groups: (u32, u32)) -> Value {
+    pub(super) fn slot_value(&self, slot: usize, groups: GroupPair) -> Value {
         let Some(value) = self.outputs.get(slot) else {
             return Value::Blank;
         };
-        let Some(&pair) = self.pairs.get(&pair_key(groups.0, groups.1)) else {
+        let Some(&pair) = self.pairs.get(&groups.key()) else {
             return Value::Blank;
         };
         let base = pair as usize * self.definition.values.len();
@@ -409,17 +401,16 @@ impl PivotCache {
         let mut row_level: Vec<SlotPair> = self
             .pairs
             .iter()
-            .map(|(&key, &slot)| {
-                let (row_group, col_group) = pair_groups(key);
-                SlotPair {
-                    row_group,
-                    col_group,
-                    slot,
-                }
+            .map(|(&key, &slot)| SlotPair {
+                groups: GroupPair::from_key(key),
+                slot,
             })
             .collect();
         let mut leaf_columns = Vec::with_capacity(row_level.len());
-        while row_level.first().is_some_and(|pair| pair.row_group != ROOT) {
+        while row_level
+            .first()
+            .is_some_and(|pair| pair.groups.row != ROOT)
+        {
             let parents = self.merge_level(&row_level, true);
             leaf_columns.append(&mut row_level);
             row_level = parents;
@@ -427,7 +418,10 @@ impl PivotCache {
         leaf_columns.append(&mut row_level);
 
         let mut col_level = leaf_columns;
-        while col_level.first().is_some_and(|pair| pair.col_group != ROOT) {
+        while col_level
+            .first()
+            .is_some_and(|pair| pair.groups.column != ROOT)
+        {
             col_level = self.merge_level(&col_level, false);
         }
     }
@@ -438,26 +432,20 @@ impl PivotCache {
         let values = self.definition.values.len();
         let mut created = Vec::new();
         for pair in level {
-            let (row_parent, col_parent) = if on_rows {
-                (
-                    self.row_axis.groups[pair.row_group as usize].parent,
-                    pair.col_group,
-                )
+            let mut parent = pair.groups;
+            if on_rows {
+                parent.row = self.row_axis.groups[parent.row as usize].parent;
             } else {
-                (
-                    pair.row_group,
-                    self.col_axis.groups[pair.col_group as usize].parent,
-                )
-            };
+                parent.column = self.col_axis.groups[parent.column as usize].parent;
+            }
             let rows = self.pair_rows[pair.slot as usize];
-            let target = if let Some(&target) = self.pairs.get(&pair_key(row_parent, col_parent)) {
+            let target = if let Some(&target) = self.pairs.get(&parent.key()) {
                 self.pair_rows[target as usize] += rows;
                 target
             } else {
-                let target = self.new_pair(row_parent, col_parent, rows);
+                let target = self.new_pair(parent, rows);
                 created.push(SlotPair {
-                    row_group: row_parent,
-                    col_group: col_parent,
+                    groups: parent,
                     slot: target,
                 });
                 target

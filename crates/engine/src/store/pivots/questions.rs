@@ -5,7 +5,9 @@ use super::source::OpenSource;
 use super::SourceRef;
 use crate::convert::u32_from_usize;
 use crate::eval::settled_cell_value;
-use crate::pivot::{source_fields, CellArea, CellPath, LineKind, PivotCache, PivotLayout};
+use crate::pivot::{
+    source_fields, CellArea, CellPath, GroupPair, LineKind, PivotCache, PivotLayout,
+};
 use crate::sheet_handle::SheetHandle;
 use crate::store::measures::{pivot_measure_cells, MeasureValue};
 use crate::store::CellStore;
@@ -356,8 +358,8 @@ impl CellStore {
         };
         let path = cache.cell_path(layout, row, column);
         match (path.area, path.row_group, path.col_group) {
-            (CellArea::Value, Some(row_group), Some(col_group)) => {
-                cache.detail_rows((row_group, col_group))
+            (CellArea::Value, Some(row), Some(column)) => {
+                cache.detail_rows(GroupPair { row, column })
             }
             _ => Vec::new(),
         }

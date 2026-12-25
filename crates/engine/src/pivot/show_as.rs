@@ -43,6 +43,7 @@ use std::hash::Hash;
 use rustc_hash::FxHashMap;
 
 use super::cache::PivotCache;
+use super::group_pair::GroupPair;
 use super::layout::lines::Siblings;
 use crate::convert::{f64_from_usize, usize_from_u32};
 use crate::eval::analysis::grouping::{key_part, KeyPart};
@@ -615,7 +616,7 @@ impl PivotCache {
                     return Vec::new();
                 };
                 let mut grid = ShowAsGrid::new(&row_axis, &col_axis, |row, column| {
-                    self.slot_value(slot, (row, column))
+                    self.slot_value(slot, GroupPair { row, column })
                 });
                 let mut cells = Vec::with_capacity(rows.len() * columns.len());
                 let positions = rows

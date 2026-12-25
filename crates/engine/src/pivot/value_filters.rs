@@ -3,6 +3,7 @@
 
 use super::axis::{AxisGroup, NO_GROUP, ROOT};
 use super::cache::PivotCache;
+use super::group_pair::GroupPair;
 use crate::convert::usize_from_u32;
 use crate::eval::analysis::grouping::compare_group_values;
 use crate::types::Value;
@@ -235,12 +236,8 @@ impl PivotCache {
             .zip(&self.axis(on_rows).groups)
             .filter(|(_, entry)| entry.depth == depth && entry.rows > 0)
             .map(|(group, entry)| {
-                let pair = if on_rows {
-                    (group, ROOT)
-                } else {
-                    (ROOT, group)
-                };
-                let number = match self.slot_value(filter.slot, pair) {
+                let groups = GroupPair::on_axis(on_rows, group, ROOT);
+                let number = match self.slot_value(filter.slot, groups) {
                     Value::Number(number) => Some(number),
                     Value::Text(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => None,
                 };

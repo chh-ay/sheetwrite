@@ -4,6 +4,7 @@
 use super::axis::GRAND_TOTAL_LABEL;
 use super::cache::PivotCache;
 use super::filters::{caption_text, BLANK_CAPTION};
+use super::group_pair::GroupPair;
 use super::layout::lines::{Level, Line, LineKind, ROOT_LEVEL};
 use super::layout::options::{same_item, Form};
 use super::layout::PivotLayout;
@@ -105,11 +106,13 @@ impl PivotCache {
         if !options.field_headers {
             return Value::Blank;
         }
+
         let first = layout
             .level_columns
             .iter()
             .position(|&level_column| usize::from(level_column) == column)
             .unwrap_or(0);
+
         match layout.row_levels[first] {
             Level::Field(depth)
                 if options.row_levels[usize_from_u32(depth) - 1].form == Form::Compact =>
@@ -133,6 +136,7 @@ impl PivotCache {
         if !options.field_headers {
             return Value::Blank;
         }
+
         let compact = options
             .column_levels
             .first()
@@ -149,6 +153,7 @@ impl PivotCache {
                 Value::Blank
             };
         }
+
         match layout
             .col_header_levels
             .get(offset)
@@ -172,6 +177,7 @@ impl PivotCache {
                 Value::Blank
             };
         }
+
         if level > line.level {
             return Value::Blank;
         }
@@ -182,6 +188,7 @@ impl PivotCache {
                 self.level_label(false, line, layout.col_levels[usize::from(level)])
             };
         }
+
         let repeats = match layout.col_levels[usize::from(level)] {
             Level::Field(depth) => {
                 self.definition.options.column_levels[usize_from_u32(depth) - 1].repeats()
@@ -204,17 +211,25 @@ impl PivotCache {
                 self.row_label(layout, line, column)
             };
         }
+
         let column_line = layout.col_lines[column - layout.label_cols];
         if !line.shows_values() || !column_line.shows_values() {
             return Value::Blank;
         }
+
         let named = if layout.values_on_rows {
             line.slot()
         } else {
             column_line.slot()
         };
         match named.or_else(|| self.single_value_slot()) {
-            Some(slot) => self.value_cell(layout, (line.group, column_line.group), slot),
+            Some(slot) => {
+                let groups = GroupPair {
+                    row: line.group,
+                    column: column_line.group,
+                };
+                self.value_cell(layout, groups, slot)
+            }
             None => Value::Blank,
         }
     }
@@ -225,7 +240,7 @@ impl PivotCache {
     }
 
     /// An empty cell and an error show the captions of the pivot table options.
-    fn value_cell(&self, layout: &PivotLayout, groups: (u32, u32), slot: usize) -> Value {
+    fn value_cell(&self, layout: &PivotLayout, groups: GroupPair, slot: usize) -> Value {
         if self
             .outputs
             .get(slot)

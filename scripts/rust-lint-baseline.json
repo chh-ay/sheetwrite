@@ -3,7 +3,7 @@
   "command-line": {},
   "document": {},
   "engine": {
-    "clippy::as_conversions": 1223,
+    "clippy::as_conversions": 1216,
     "clippy::cast_possible_truncation": 304,
     "clippy::cast_possible_wrap": 29,
     "clippy::cast_precision_loss": 255,
