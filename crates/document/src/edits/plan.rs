@@ -303,7 +303,10 @@ impl Planner<'_> {
     /// Returns whether every cell has the style already.
     fn restyle(&mut self, target: &Target<'_>, change: Option<&Style>) -> Result<bool, Refusal> {
         self.check_size(target)?;
-        let pieces = self.ask_locks(target).open();
+        let given = &self.options.permissions;
+        let (judged, problems) = JudgedCells::ask_formats(target, self.workbook, given);
+        self.refuse(problems);
+        let pieces = judged.open();
         let mut is_all_there = is_whole(&pieces, target.area);
 
         for open in pieces {

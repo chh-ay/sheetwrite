@@ -479,6 +479,7 @@ pub use sheet_protection::LegacyHash;
 pub use sheet_protection::PasswordCheck;
 pub use sheet_protection::PasswordHash;
 pub use sheet_protection::RoundCount;
+pub use sheet_protection::SheetAction;
 pub use sheet_protection::SheetProtection;
 pub use sheet_protection::WorkbookProtection;
 pub use sheet_settings::LineDefaults;

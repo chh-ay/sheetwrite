@@ -8,8 +8,8 @@ use sheetwrite_document::{
     AllowedChange, BlockCell, BlockSize, CalculatedCells, CellBlock, Change, ChangeRefusal,
     EditOptions, EditableWorkbook, EditedSheet, EditedWorkbook, Formula, FormulaReference,
     FormulaReferences, LockState, Permissions, ProtectedRange, ProtectedWorkbook, RuleAnswer,
-    RuleValue, SheetArea, SheetId, Style, StyleRuns, TriedCell, TypedCells, UndoList,
-    ValidationRule,
+    RuleValue, SheetArea, SheetId, SheetProtection, Style, StyleRuns, TriedCell, TypedCells,
+    UndoList, ValidationRule,
 };
 use sheetwrite_engine::check_formula_syntax;
 
@@ -69,6 +69,15 @@ impl ProtectedWorkbook for FileEdits<'_> {
     /// them, nothing asks for the locks below, which are closed to be safe.
     fn protected_ranges(&self, _sheet_id: &SheetId, _areas: &[Area]) -> Vec<ProtectedRange> {
         Vec::new()
+    }
+
+    /// `edit` refuses a protected sheet as a whole.
+    fn sheet_protection(&self, _sheet_id: &SheetId) -> Option<SheetProtection> {
+        None
+    }
+
+    fn locked_by_format(&self, area: &SheetArea) -> Vec<Area> {
+        vec![area.area]
     }
 
     fn permissions(&self) -> &Permissions {

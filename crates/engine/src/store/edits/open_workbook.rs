@@ -8,8 +8,8 @@ use sheetwrite_document::{
     AllowedChange, BlockSize, CalculatedCells, CellBlock, ChangeRefusal, DocumentObject,
     EditableWorkbook, EditedSheet, EditedWorkbook, Formula, FormulaReference, FormulaReferences,
     LockState, ObjectScope, ObjectType, OnDemandObject, Permissions, ProtectedRange,
-    ProtectedWorkbook, RuleAnswer, RuleValue, SheetArea, SheetId, Style, StyleRuns, TriedCell,
-    TypedCells, UndoList, ValidationRule,
+    ProtectedWorkbook, RuleAnswer, RuleValue, SheetArea, SheetId, SheetProtection, Style,
+    StyleRuns, TriedCell, TypedCells, UndoList, ValidationRule,
 };
 
 use crate::calc::parse;
@@ -97,6 +97,17 @@ impl ProtectedWorkbook for OpenWorkbook<'_> {
                 .into_iter();
             found.filter_map(protected_range).cloned().collect()
         })
+    }
+
+    fn sheet_protection(&self, sheet_id: &SheetId) -> Option<SheetProtection> {
+        self.read(|store| {
+            let settings = store.objects.document().settings(sheet_id)?;
+            settings.protection.clone()
+        })
+    }
+
+    fn locked_by_format(&self, area: &SheetArea) -> Vec<Area> {
+        self.read_results(|store| store.locked_by_format(area))
     }
 
     fn permissions(&self) -> &Permissions {

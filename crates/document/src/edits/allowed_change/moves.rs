@@ -10,15 +10,17 @@ use crate::change::row_sort::RowSort;
 use crate::change::Change;
 use crate::edits::apply::Permissions;
 use crate::edits::closed_cells::{
-    closed_cells, closed_ranges, lock_references, refused_cells, ClosedBy,
+    closed_cells, closed_ranges, lock_references, locked_on_sheet, refused_content,
+    refused_on_sheet, ClosedBy,
 };
-use crate::edits::problems::refused_by_reason;
+use crate::edits::problems::{fixed_problem, refused_by_reason};
 use crate::edits::target::Target;
-use crate::edits::workbook::{area_of_block, EditedSheet, ProtectedWorkbook};
+use crate::edits::workbook::{area_of_block, EditedSheet, EditedWorkbook, ProtectedWorkbook};
 use crate::formula::EndFromCell;
 use crate::object_type::ObjectType;
 use crate::problem::{Problem, ProblemCode, ProblemObject};
 use crate::protected_range::ProtectedRange;
+use crate::sheet_protection::SheetAction;
 use crate::sorted_rows::RowOrder;
 
 /// `Err` says why the cells have to stay where they are.
@@ -28,27 +30,46 @@ impl AllowedChange {
     pub(in crate::edits) fn shift(
         sheet: &EditedSheet,
         shift: Shift,
-        workbook: &dyn ProtectedWorkbook,
+        workbook: &dyn EditedWorkbook,
         given: &Permissions,
     ) -> Judged<Self> {
-        let closed_in = |area| closed_problems(&Target { sheet, area }, workbook, given);
         let whole_sheet = area_of_block(CellPos::A1, sheet.size);
+        let on_sheet = |action| refused_on_sheet(sheet, action, workbook).into_iter();
 
-        let problems = match shift {
+        // A pivot is made again at its place when whole lines move through it. What Excel
+        // does there isn't recorded yet.
+        let problems: Vec<Problem> = match shift {
             // As in Excel: closed cells move along and stay closed.
-            Shift::Lines(LineShift::Insert(_)) => Vec::new(),
+            Shift::Lines(LineShift::Insert(lines)) => on_sheet(match lines.axis() {
+                Axis::Row => SheetAction::InsertRows,
+                Axis::Column => SheetAction::InsertColumns,
+            })
+            .collect(),
             Shift::Lines(LineShift::Remove(lines)) => {
-                let removed = whole_sheet.map(|all| all.with_lines(lines));
-                removed.map(closed_in).unwrap_or_default()
+                let action = match lines.axis() {
+                    Axis::Row => SheetAction::DeleteRows,
+                    Axis::Column => SheetAction::DeleteColumns,
+                };
+                let removed = whole_sheet.map(|all| all.with_lines(lines)).into_iter();
+                let closed = removed
+                    .flat_map(|area| closed_problems(&Target { sheet, area }, workbook, given));
+                on_sheet(action).chain(closed).collect()
             }
             Shift::Lines(LineShift::Move(moved)) => {
-                let taken = whole_sheet.map(|all| all.with_lines(moved.from()));
-                let lost = taken.map(|cells| lost_locks(sheet, cells, workbook, given));
-                lost.unwrap_or_default()
+                let taken = whole_sheet
+                    .map(|all| all.with_lines(moved.from()))
+                    .into_iter();
+                let lost = taken.flat_map(|cells| lost_locks(sheet, cells, workbook, given));
+                on_sheet(SheetAction::MoveLines).chain(lost).collect()
             }
             Shift::Part(part) => {
                 let pushed = whole_sheet.and_then(|all| cells_not_left_alone(all, part));
-                pushed.map(closed_in).unwrap_or_default()
+                let held = pushed.into_iter().flat_map(|area| {
+                    let target = Target { sheet, area };
+                    let closed = closed_problems(&target, workbook, given).into_iter();
+                    closed.chain(pivot_problem(&target, workbook))
+                });
+                on_sheet(SheetAction::PushCells).chain(held).collect()
             }
             Shift::Cut(cut) => cut_problems([sheet, sheet], cut, workbook, given),
         };
@@ -64,7 +85,7 @@ impl AllowedChange {
         source: &EditedSheet,
         target: &EditedSheet,
         cut: Cut,
-        workbook: &dyn ProtectedWorkbook,
+        workbook: &dyn EditedWorkbook,
         given: &Permissions,
     ) -> Judged<Self> {
         none_or(cut_problems([source, target], cut, workbook, given))?;
@@ -80,7 +101,7 @@ impl AllowedChange {
     pub(in crate::edits) fn sort(
         target: &Target<'_>,
         order: RowOrder,
-        workbook: &dyn ProtectedWorkbook,
+        workbook: &dyn EditedWorkbook,
         given: &Permissions,
     ) -> Judged<Option<Self>> {
         none_or(sort_problems(target, workbook, given))?;
@@ -102,8 +123,14 @@ fn closed_problems(
     workbook: &dyn ProtectedWorkbook,
     given: &Permissions,
 ) -> Vec<Problem> {
-    let refused = refused_cells(target, workbook, given).into_iter();
+    let refused = refused_content(target, workbook, given).into_iter();
     refused.map(|cells| cells.problem).collect()
+}
+
+/// A cut of a whole pivot is refused here too, until pivots follow their cells.
+fn pivot_problem(target: &Target<'_>, workbook: &dyn EditedWorkbook) -> Option<Problem> {
+    let pivot = workbook.fixed_cells(&target.sheet.sheet_id, &[target.area], false)?;
+    Some(fixed_problem(pivot, target.sheet))
 }
 
 /// The cells that go or are pushed, up to the end of the sheet.
@@ -143,7 +170,7 @@ fn lost_locks(
 fn cut_problems(
     sheets: [&EditedSheet; 2],
     cut: Cut,
-    workbook: &dyn ProtectedWorkbook,
+    workbook: &dyn EditedWorkbook,
     given: &Permissions,
 ) -> Vec<Problem> {
     let mut problems = Vec::new();
@@ -151,7 +178,9 @@ fn cut_problems(
         (sheets[0], cut.source(), false),
         (sheets[1], cut.target(), true),
     ] {
-        problems.extend(closed_problems(&Target { sheet, area }, workbook, given));
+        let target = Target { sheet, area };
+        problems.extend(closed_problems(&target, workbook, given));
+        problems.extend(pivot_problem(&target, workbook));
 
         // Also ranges beside the cells: their locks can read these cells.
         let whole_sheet = area_of_block(CellPos::A1, sheet.size);
@@ -171,11 +200,15 @@ fn cut_problems(
 
 fn sort_problems(
     target: &Target<'_>,
-    workbook: &dyn ProtectedWorkbook,
+    workbook: &dyn EditedWorkbook,
     given: &Permissions,
 ) -> Vec<Problem> {
     let Target { sheet, area } = *target;
     let mut problems = Vec::new();
+    problems.extend(refused_on_sheet(sheet, SheetAction::Sort, workbook));
+    problems.extend(locked_on_sheet(target, workbook).map(|cells| cells.problem));
+    problems.extend(pivot_problem(target, workbook));
+
     for range in &closed_ranges(workbook, given, &sheet.sheet_id, &[area]) {
         let closed = closed_cells(workbook, &sheet.sheet_id, range, area);
         let is_sortable = closed

@@ -467,3 +467,28 @@ fn a_spill_can_be_cleared_through_several_areas() {
     let result = model.apply_json(&edits, &EditOptions::default());
     assert_eq!(result.status, EditStatus::Changed);
 }
+
+/// B2 is open. The other cells have no format, so they are locked.
+#[test]
+fn a_protected_sheet_closes_its_locked_cells_and_asks_for_formats_by_itself() {
+    let protected = |allowed: &str| Model {
+        sheet_protection: Some(from_json(allowed).unwrap()),
+        unlocked: Some(area((1, 1), (1, 1))),
+        ..Model::default()
+    };
+    let bold = r#"{"action":"setCellStyle","target":"Data!B2","style":{"font":{"bold":true}}}"#;
+
+    let model = protected("{}");
+    let ask = |model: &Model, edit: &str| {
+        let options = EditOptions::default();
+        problems(&model.clone().apply_json(&format!("[{edit}]"), &options))
+    };
+    let refused_at = |cell: &str| [(ProblemCode::ProtectedSheet, Some(0), cell.to_owned())];
+    assert_eq!(ask(&model, &write("Data!A1", "1")), refused_at("Data!A1"));
+    assert_eq!(ask(&model, &clear("Data!A1")), refused_at("Data!A1"));
+    assert_eq!(ask(&model, bold), refused_at("Data!B2"));
+    assert_eq!(ask(&model, &write("Data!B2", "1")), []);
+
+    let formats = protected(r#"{"allowsFormattingCells":true}"#);
+    assert_eq!(ask(&formats, bold), []);
+}

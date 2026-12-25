@@ -24,6 +24,7 @@ use crate::ids::{ObjectId, SheetId};
 use crate::protected_range::ProtectedRange;
 use crate::record::from_json;
 use crate::sheet_area::SheetArea;
+use crate::sheet_protection::SheetProtection;
 use crate::style::Style;
 use crate::style_runs::StyleRuns;
 use crate::validation_rule::ValidationRule;
@@ -51,6 +52,9 @@ pub(in crate::edits) struct Model {
     pub(in crate::edits) undo: Vec<Cells>,
     pub(in crate::edits) revision: u32,
     pub(in crate::edits) protected: Vec<ProtectedRange>,
+    pub(in crate::edits) sheet_protection: Option<SheetProtection>,
+    /// Cells of a protected sheet that their format leaves open.
+    pub(in crate::edits) unlocked: Option<Area>,
     pub(in crate::edits) rules: Vec<ValidationRule>,
     pub(in crate::edits) pivot: Option<Area>,
     pub(in crate::edits) spill: Option<Area>,
@@ -74,6 +78,8 @@ impl Default for Model {
             undo: Vec::new(),
             revision: 7,
             protected: Vec::new(),
+            sheet_protection: None,
+            unlocked: None,
             rules: Vec::new(),
             pivot: None,
             spill: None,
@@ -352,6 +358,19 @@ impl ProtectedWorkbook for Model {
         ranges
     }
 
+    fn sheet_protection(&self, sheet_id: &SheetId) -> Option<SheetProtection> {
+        let own = self.sheet_protection.clone();
+        own.filter(|_| sheet_id.as_str() == "s1")
+    }
+
+    fn locked_by_format(&self, area: &SheetArea) -> Vec<Area> {
+        let open = self.unlocked;
+        open.map_or_else(
+            || vec![area.area],
+            |cells| area.area.without(cells).into_iter().collect(),
+        )
+    }
+
     fn permissions(&self) -> &Permissions {
         &self.permissions
     }
@@ -584,6 +603,14 @@ struct ModelInSteps<'m> {
 impl ProtectedWorkbook for ModelInSteps<'_> {
     fn protected_ranges(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ProtectedRange> {
         self.model.protected_ranges(sheet_id, areas)
+    }
+
+    fn sheet_protection(&self, sheet_id: &SheetId) -> Option<SheetProtection> {
+        self.model.sheet_protection(sheet_id)
+    }
+
+    fn locked_by_format(&self, area: &SheetArea) -> Vec<Area> {
+        self.model.locked_by_format(area)
     }
 
     fn permissions(&self) -> &Permissions {

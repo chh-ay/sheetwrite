@@ -24,6 +24,52 @@ record! {
     }
 }
 
+/// What somebody wants to do on a sheet, besides changing the content of its cells.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SheetAction {
+    FormatCells,
+    FormatRows,
+    FormatColumns,
+    InsertRows,
+    InsertColumns,
+    DeleteRows,
+    DeleteColumns,
+    /// Whole rows or columns to another place.
+    MoveLines,
+    /// Inserting or deleting cells so that others move aside.
+    PushCells,
+    Sort,
+    Filter,
+    InsertLinks,
+    /// Notes, charts, pictures and the like.
+    EditObjects,
+    ChangePivots,
+}
+
+impl SheetProtection {
+    /// The one place that says what a protected sheet allows.
+    #[must_use]
+    pub const fn allows(&self, action: SheetAction) -> bool {
+        match action {
+            SheetAction::FormatCells => self.allows_formatting_cells,
+            SheetAction::FormatRows => self.allows_formatting_rows,
+            SheetAction::FormatColumns => self.allows_formatting_columns,
+            SheetAction::InsertRows => self.allows_inserting_rows,
+            SheetAction::InsertColumns => self.allows_inserting_columns,
+            SheetAction::DeleteRows => self.allows_deleting_rows,
+            SheetAction::DeleteColumns => self.allows_deleting_columns,
+            // Excel never pushes cells there. That it doesn't move lines is assumed, and
+            // not recorded yet.
+            SheetAction::MoveLines | SheetAction::PushCells => false,
+            SheetAction::Sort => self.allows_sorting,
+            SheetAction::Filter => self.allows_filtering,
+            SheetAction::InsertLinks => self.allows_inserting_links,
+            SheetAction::EditObjects => self.allows_editing_objects,
+            SheetAction::ChangePivots => self.allows_pivots,
+        }
+    }
+}
+
 record! {
     #[derive(Default)]
     WorkbookProtection {

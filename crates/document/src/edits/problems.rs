@@ -11,6 +11,7 @@ use crate::formula::FormulaReferences;
 use crate::object_type::ObjectType;
 use crate::problem::{Places, Problem, ProblemCode, ProblemObject};
 use crate::protected_range::ProtectedRange;
+use crate::sheet_protection::SheetAction;
 
 /// A rule with more refused places than this gives one problem that counts them.
 pub(super) const PLACES_LISTED_MAX: usize = 1_000;
@@ -43,13 +44,60 @@ pub(super) fn refused_by_reason(
     }
 
     for RefusedCells { problem, areas } in &mut refused {
-        if areas.len() > 1 {
-            problem.count = Some(u32_from_usize(areas.len()));
-            problem.places = Some(Places::on_sheet(&sheet.name, areas));
-        }
+        count_places(problem, sheet, areas);
     }
 
     refused
+}
+
+fn count_places(problem: &mut Problem, sheet: &EditedSheet, areas: &[Area]) {
+    if areas.len() > 1 {
+        problem.count = Some(u32_from_usize(areas.len()));
+        problem.places = Some(Places::on_sheet(&sheet.name, areas));
+    }
+}
+
+/// `None` without such cells.
+pub(super) fn locked_by_format_problem(
+    sheet: &EditedSheet,
+    areas: Vec<Area>,
+) -> Option<RefusedCells> {
+    let reference = A1Reference::new(Some(&sheet.name), *areas.first()?);
+    let message = format!(
+        "{reference} is locked, and the sheet {} is protected.",
+        sheet.name
+    );
+    let mut problem = Problem::new(ProblemCode::ProtectedSheet, message)
+        .with_hint("Take the protection off the sheet, or write to cells that aren't locked.")
+        .at(reference);
+
+    count_places(&mut problem, sheet, &areas);
+    Some(RefusedCells { problem, areas })
+}
+
+pub(super) fn sheet_problem(sheet: &EditedSheet, action: SheetAction) -> Problem {
+    let what = match action {
+        SheetAction::FormatCells => "formatting cells",
+        SheetAction::FormatRows => "formatting rows",
+        SheetAction::FormatColumns => "formatting columns",
+        SheetAction::InsertRows => "inserting rows",
+        SheetAction::InsertColumns => "inserting columns",
+        SheetAction::DeleteRows => "deleting rows",
+        SheetAction::DeleteColumns => "deleting columns",
+        SheetAction::MoveLines => "moving rows or columns",
+        SheetAction::PushCells => "inserting or deleting single cells",
+        SheetAction::Sort => "sorting",
+        SheetAction::Filter => "filtering",
+        SheetAction::InsertLinks => "inserting links",
+        SheetAction::EditObjects => "changing notes, charts and pictures",
+        SheetAction::ChangePivots => "changing pivot tables",
+    };
+    let message = format!(
+        "The sheet {} is protected and doesn't allow {what}.",
+        sheet.name
+    );
+    Problem::new(ProblemCode::ProtectedSheet, message)
+        .with_hint("Take the protection off the sheet first.")
 }
 
 fn closed_problem(

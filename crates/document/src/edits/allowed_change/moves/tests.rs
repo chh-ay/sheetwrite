@@ -12,6 +12,7 @@ use crate::edits::plan::tests::model::{
 };
 use crate::edits::target::{cells_of, sheet_of, Target};
 use crate::formula::a1_text::A1Text;
+use crate::from_json;
 use crate::ids::{ObjectScope, SheetId};
 use crate::moved_cells::MovedCells;
 use crate::object::change::{ObjectChange, ObjectChanges};
@@ -305,4 +306,76 @@ fn a_cut_that_the_document_refuses_has_a_reason_in_words() {
         made > 500 && refused > 500,
         "{made} made, {refused} refused"
     );
+}
+
+#[test]
+fn a_protected_sheet_allows_only_what_it_says_and_keeps_its_locked_cells() {
+    let protected = |allowed: &str| Model {
+        sheet_protection: Some(from_json(allowed).unwrap()),
+        // B2:C4
+        unlocked: Some(area((1, 1), (3, 2))),
+        ..Model::default()
+    };
+    let rows = |first, count| Lines::new(Axis::Row, first, count).unwrap();
+    let insert = Shift::Lines(LineShift::Insert(rows(2, 1)));
+    let remove = Shift::Lines(LineShift::Remove(rows(2, 1)));
+    let sheet = "The sheet Data is protected and doesn't allow";
+
+    let nothing = protected("{}");
+    assert_eq!(
+        messages(&shift(&nothing, insert)),
+        [format!("{sheet} inserting rows.")]
+    );
+    assert_eq!(
+        shift(&nothing, remove)[0].message,
+        format!("{sheet} deleting rows.")
+    );
+    assert_eq!(
+        delete(&nothing, "B2")[0].message,
+        format!("{sheet} inserting or deleting single cells.")
+    );
+    assert_eq!(
+        sort_down(&nothing, "B2:C4")[0].message,
+        format!("{sheet} sorting.")
+    );
+
+    let model =
+        protected(r#"{"allowsInsertingRows":true,"allowsDeletingRows":true,"allowsSorting":true}"#);
+    assert_eq!(messages(&shift(&model, insert)), [""; 0]);
+    let locked = "Data!A3 is locked, and the sheet Data is protected.";
+    assert_eq!(
+        messages(&shift(&model, remove)),
+        [locked],
+        "row 3 has locked cells"
+    );
+    assert_eq!(messages(&sort_down(&model, "B2:C4")), [""; 0]);
+    assert_eq!(sort_down(&model, "A2:C4").len(), 1);
+    assert_eq!(messages(&cut(&model, "B2:B2", "C4")), [""; 0]);
+    assert_eq!(cut(&model, "B2:B2", "C6").len(), 1);
+
+    // Assumed from inserting and deleting; Excel's answer isn't recorded yet.
+    let drag = Shift::Lines(LineShift::Move(LineMove::new(rows(2, 1), 4).unwrap()));
+    assert_eq!(
+        messages(&shift(&model, drag)),
+        [format!("{sheet} moving rows or columns.")]
+    );
+}
+
+#[test]
+fn only_whole_lines_move_through_a_pivot() {
+    let model = Model {
+        pivot: Some(area((2, 2), (4, 3))),
+        ..Model::default()
+    };
+    let output = ["Data!C3:D5 shows a pivot table."];
+
+    assert_eq!(messages(&cut(&model, "A1:A1", "C3")), output);
+    assert_eq!(messages(&cut(&model, "C3:C3", "A1")), output);
+    assert_eq!(messages(&delete(&model, "C1")), output);
+    assert_eq!(messages(&delete(&model, "A1")), [""; 0]);
+    assert_eq!(messages(&sort_down(&model, "A1:F8")), output);
+    let row = Lines::new(Axis::Row, 3, 1).unwrap();
+    for lines in [LineShift::Insert(row), LineShift::Remove(row)] {
+        assert_eq!(messages(&shift(&model, Shift::Lines(lines))), [""; 0]);
+    }
 }

@@ -7,7 +7,7 @@ use sheetwrite_base::Area;
 use crate::cell_block::CellBlock;
 use crate::change::Change;
 use crate::edits::apply::Permissions;
-use crate::edits::closed_cells::refused_cells;
+use crate::edits::closed_cells::{refused_content, refused_formats};
 use crate::edits::open_cells::open_cells;
 use crate::edits::problems::RefusedCells;
 use crate::edits::target::Target;
@@ -66,15 +66,28 @@ pub(super) struct JudgedCells {
 }
 
 impl JudgedCells {
-    /// With the reasons for the closed cells.
+    /// For a change of the content, with the reasons for the closed cells.
     pub(super) fn ask(
         target: &Target<'_>,
         workbook: &dyn ProtectedWorkbook,
         given: &Permissions,
     ) -> (Self, Vec<Problem>) {
+        Self::without(refused_content(target, workbook, given), target)
+    }
+
+    /// As [`Self::ask`], for a change of the format.
+    pub(super) fn ask_formats(
+        target: &Target<'_>,
+        workbook: &dyn ProtectedWorkbook,
+        given: &Permissions,
+    ) -> (Self, Vec<Problem>) {
+        Self::without(refused_formats(target, workbook, given), target)
+    }
+
+    fn without(refused: Vec<RefusedCells>, target: &Target<'_>) -> (Self, Vec<Problem>) {
         let mut closed = Vec::new();
         let mut problems = Vec::new();
-        for RefusedCells { problem, areas } in refused_cells(target, workbook, given) {
+        for RefusedCells { problem, areas } in refused {
             closed.extend(areas);
             problems.push(problem);
         }

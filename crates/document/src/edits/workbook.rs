@@ -11,6 +11,7 @@ use crate::formula::{Formula, FormulaReferences};
 use crate::ids::{ObjectId, SheetId};
 use crate::protected_range::ProtectedRange;
 use crate::sheet_area::SheetArea;
+use crate::sheet_protection::SheetProtection;
 use crate::style::Style;
 use crate::style_runs::StyleRuns;
 use crate::validation_rule::ValidationRule;
@@ -97,6 +98,13 @@ pub enum UndoList {
 pub trait ProtectedWorkbook {
     /// Those with a cell in one of the areas.
     fn protected_ranges(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ProtectedRange>;
+
+    /// `None` for a sheet that isn't protected as a whole.
+    fn sheet_protection(&self, sheet_id: &SheetId) -> Option<SheetProtection>;
+
+    /// The parts of the area that their format locks, as it does without a format. Asked
+    /// only on a protected sheet.
+    fn locked_by_format(&self, area: &SheetArea) -> Vec<Area>;
 
     /// Those of the person or the program that uses the workbook.
     fn permissions(&self) -> &Permissions;
