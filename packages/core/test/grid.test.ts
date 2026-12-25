@@ -178,7 +178,7 @@ describe("Grid editing (Layer 3)", () => {
     const workbook = makeWorkbook(8);
     workbook.sheets[0]!.merges = [{ r0: 3, c0: 0, r1: 5, c1: 1 }];
     const host = mountHost();
-    const grid = createGrid(host, { workbook, data: makeColumnarData(8) });
+    const grid = buildGrid(host, { workbook, data: makeColumnarData(8) });
     grid.hideRows([row]);
     const type_at = (at: number, value: string) => {
       grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: grid.viewRowOf(at)!, col: 1 } });
