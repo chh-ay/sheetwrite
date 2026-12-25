@@ -1,5 +1,7 @@
 //! As in Excel, protected ranges and validation rules aren't in the way of a spill.
 
+use sheetwrite_base::Axis;
+
 use super::*;
 use crate::spill::SpillRange;
 

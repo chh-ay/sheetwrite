@@ -1,5 +1,7 @@
 //! Notes, links, merges and protected ranges, as JSON.
 
+use sheetwrite_base::{Axis, Lines};
+use sheetwrite_document::{FrozenColumnCount, FrozenRowCount, GroupDepth, RowSettings};
 use wasm_bindgen::prelude::*;
 
 use crate::cell_store::CellStore;
@@ -73,14 +75,26 @@ impl CellStore {
     #[wasm_bindgen(js_name = rowRuns)]
     #[must_use]
     pub fn row_runs(&self, sheet: u32, first: u32, last: u32) -> Vec<f64> {
-        self.0.row_runs(sheet, first, last)
+        let settings = self.0.store().sheet_settings(sheet);
+        let (Some(own), Some(asked)) = (settings, Lines::between(Axis::Row, first, last)) else {
+            return Vec::new();
+        };
+
+        let runs = own.rows.iter_in(asked);
+        runs.flat_map(|(rows, its)| packed_run(rows, its)).collect()
     }
 
     /// How many rows and columns of a sheet stay in sight.
     #[wasm_bindgen(js_name = frozenLines)]
     #[must_use]
     pub fn frozen_lines(&self, sheet: u32) -> Vec<u32> {
-        self.0.frozen_lines(sheet).into()
+        let settings = self.0.store().sheet_settings(sheet);
+        let frozen = settings.map(|own| own.frozen).unwrap_or_default();
+
+        vec![
+            frozen.rows.map_or(0, FrozenRowCount::get),
+            frozen.columns.map_or(0, FrozenColumnCount::get),
+        ]
     }
 
     /// What the last edit that moved cells did, as `changeObjects` answers, with
@@ -89,6 +103,20 @@ impl CellStore {
     pub fn take_moved_objects(&mut self) -> Option<String> {
         self.0.store_for_old_calls().take_moved_objects()
     }
+}
+
+/// See [`CellStore::row_runs`].
+fn packed_run(rows: Lines, settings: &RowSettings) -> [f64; 5] {
+    let height = settings.height.as_ref();
+    let marks = u8::from(settings.is_hidden) + 2 * u8::from(settings.has_collapsed_group);
+
+    [
+        f64::from(rows.first()),
+        f64::from(rows.last()),
+        height.map_or(0.0, |set| set.points.pixels()),
+        f64::from(settings.group_depth.map_or(0, GroupDepth::get)),
+        f64::from(marks),
+    ]
 }
 
 /// Changes that an undo step holds, after a later edit of one sheet; `undefined`

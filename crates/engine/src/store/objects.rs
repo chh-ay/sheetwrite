@@ -10,14 +10,14 @@ use crate::families::{is_loaded, request, Module};
 use crate::formula_rewrite::{remove_formula_sheet, rename_formula_sheet, shift_from};
 use crate::formula_slots::FormulaBits;
 use crate::tables::TableEdit;
-use sheetwrite_base::{Axis, CellPos, Cut, LineMove, LineShift, Lines, PartShift, Shift};
+use sheetwrite_base::{CellPos, Cut, LineMove, LineShift, PartShift, Shift};
 use sheetwrite_document::{
     change_answer, document_as_changes, from_json, from_json_with, move_answer, objects_answer,
     refusal_answer, shifted_areas, to_json, ChangeError, ColumnPatch, Document, DocumentChanges,
-    DocumentObject, DocumentRefusal, FrozenColumnCount, FrozenPanes, FrozenRowCount, GroupDepth,
-    LineRuns, MadeBy, MovedCells, MovedObjects, ObjectChanges, ObjectKey, ObjectRefusal,
-    ObjectScope, ObjectType, OnDemandCode, RecordError, RowOrder, SettingsChange, SheetId,
-    SheetName, SheetVisibility, SortedRows, Tab, TabChange,
+    DocumentObject, DocumentRefusal, FrozenColumnCount, FrozenPanes, FrozenRowCount, LineRuns,
+    MadeBy, MovedCells, MovedObjects, ObjectChanges, ObjectKey, ObjectRefusal, ObjectScope,
+    ObjectType, OnDemandCode, RecordError, RowOrder, SettingsChange, SheetId, SheetName,
+    SheetSettings, SheetVisibility, SortedRows, Tab, TabChange,
 };
 
 /// The host sends the names of sheets and the frozen rows and columns, until the
@@ -275,44 +275,11 @@ impl CellStore {
         shifted_areas(&self.objects.document, sheet_id, object_type)
     }
 
-    /// The rows from `first` to `last` that have settings, as runs of rows that are alike.
-    /// Five numbers each: the first and the last row, the height in pixels or 0 without
-    /// one, the group depth, and 1 for hidden plus 2 for a collapsed group beside it.
+    /// `None` for a sheet that has no settings of its own, and for a missing one.
     #[must_use]
-    pub fn row_runs(&self, sheet: u32, first: u32, last: u32) -> Vec<f64> {
-        let settings = self
-            .tabs
-            .id(SheetHandle::from_raw(sheet))
-            .and_then(|sheet_id| self.objects.document.settings(sheet_id));
-        let (Some(own), Some(asked)) = (settings, Lines::between(Axis::Row, first, last)) else {
-            return Vec::new();
-        };
-
-        let packed = own.rows.iter_in(asked).flat_map(|(rows, its)| {
-            let height = its.height.as_ref().map_or(0.0, |set| set.points.pixels());
-            let marks = u8::from(its.is_hidden) + 2 * u8::from(its.has_collapsed_group);
-            [
-                f64::from(rows.first()),
-                f64::from(rows.last()),
-                height,
-                f64::from(its.group_depth.map_or(0, GroupDepth::get)),
-                f64::from(marks),
-            ]
-        });
-        packed.collect()
-    }
-
-    /// How many rows and columns of a sheet stay in sight.
-    #[must_use]
-    pub fn frozen_lines(&self, sheet: u32) -> [u32; 2] {
-        let sheet_id = self.tabs.id(SheetHandle::from_raw(sheet));
-        let settings = sheet_id.and_then(|id| self.objects.document.settings(id));
-        let frozen = settings.map(|own| own.frozen).unwrap_or_default();
-
-        [
-            frozen.rows.map_or(0, FrozenRowCount::get),
-            frozen.columns.map_or(0, FrozenColumnCount::get),
-        ]
+    pub fn sheet_settings(&self, sheet: u32) -> Option<&SheetSettings> {
+        let sheet_id = self.tabs.id(SheetHandle::from_raw(sheet))?;
+        self.objects.document.settings(sheet_id)
     }
 
     /// What the last edit that moved cells did, as [`Self::change_objects`]

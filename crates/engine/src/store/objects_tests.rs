@@ -1,5 +1,6 @@
 use sheetwrite_base::{Area, Axis, CellPos, Col, Cut, LineShift, Lines, Row, Shift};
-use sheetwrite_document::ObjectChanges;
+use sheetwrite_document::{GroupDepth, HeightInPoints, HeightSource, ObjectChanges};
+use sheetwrite_document::{RowHeight, RowSettings};
 
 use crate::sheet_handle::SheetHandle;
 use crate::store::objects::{NotMoved, ObjectMove, REFUSED_BY_OBJECT};
@@ -248,20 +249,40 @@ fn rows_come_as_runs_of_the_window_that_is_asked_for() {
     ));
     assert!(answer.starts_with(r#"{"changed""#), "{answer}");
 
-    let tall = [2.0, 5.0, 40.0, 0.0, 0.0];
-    let hidden = [7.0, 8.0, 0.0, 2.0, 1.0];
-    let beside = [9.0, 9.0, 0.0, 0.0, 2.0];
+    let tall = RowSettings {
+        height: Some(RowHeight {
+            points: HeightInPoints::new(30.0).unwrap(),
+            source: HeightSource::Set,
+        }),
+        ..RowSettings::default()
+    };
+    let hidden = RowSettings {
+        is_hidden: true,
+        group_depth: GroupDepth::new(2),
+        ..RowSettings::default()
+    };
+    let beside = RowSettings {
+        has_collapsed_group: true,
+        ..RowSettings::default()
+    };
+
+    let own = &store.sheet_settings(sheet.raw()).unwrap().rows;
+    let lines = |first, last| Lines::between(Axis::Row, first, last).unwrap();
     let last_row = Axis::Row.length() - 1;
-    let whole = store.row_runs(sheet.raw(), 0, last_row);
-    assert_eq!(whole, [tall, hidden, beside].concat());
+    let whole: Vec<_> = own.iter_in(lines(0, last_row)).collect();
+    assert_eq!(
+        whole,
+        [
+            (lines(2, 5), &tall),
+            (lines(7, 8), &hidden),
+            (lines(9, 9), &beside)
+        ]
+    );
 
     // Cut at the window's ends.
-    let window = store.row_runs(sheet.raw(), 5, 7);
-    assert_eq!(
-        window,
-        [[5.0, 5.0, 40.0, 0.0, 0.0], [7.0, 7.0, 0.0, 2.0, 1.0]].concat()
-    );
-    assert!(store.row_runs(sheet.raw(), 10, last_row).is_empty());
+    let window: Vec<_> = own.iter_in(lines(5, 7)).collect();
+    assert_eq!(window, [(lines(5, 5), &tall), (lines(7, 7), &hidden)]);
+    assert_eq!(own.iter_in(lines(10, last_row)).count(), 0);
 }
 
 #[test]
@@ -316,5 +337,5 @@ fn a_sheet_with_the_id_of_a_removed_one_has_none_of_its_settings() {
 
     let again = store.add_sheet(5, 20);
     assert!(store.set_sheet_name(again, "s2", "Other"));
-    assert!(store.row_runs(again, 0, 19).is_empty());
+    assert!(store.sheet_settings(again).is_none());
 }
