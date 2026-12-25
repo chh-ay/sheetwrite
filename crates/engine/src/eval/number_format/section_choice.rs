@@ -108,7 +108,7 @@ fn conditional_section<'a>(parts: &[&'a str], number: f64, skips_text: bool) -> 
 }
 
 fn shows_general(part: &str) -> bool {
-    (0..part.len()).any(|at| part.get(at..).is_some_and(starts_with_general))
+    code_bytes(part.as_bytes()).any(|(at, _)| part.get(at..).is_some_and(starts_with_general))
 }
 
 /// A comparison in a section's brackets, such as `[<=100]`.

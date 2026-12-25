@@ -80,6 +80,14 @@ pub(super) struct Section<'a> {
     pub(super) refused: bool,
 }
 
+impl Section<'_> {
+    fn has_exponent(&self) -> bool {
+        self.tokens
+            .iter()
+            .any(|token| matches!(token, Token::Exponent { .. }))
+    }
+}
+
 fn char_at(code: &str, index: usize, ch: char) -> &str {
     &code[index..index + ch.len_utf8()]
 }
@@ -138,9 +146,14 @@ pub(super) fn parse_section(code: &str) -> Option<Section<'_>> {
                     symbol => Token::Literal(symbol),
                 }
             }
-            'E' | 'e' if matches!(chars.peek(), Some((_, '+' | '-'))) => Token::Exponent {
-                always_signed: chars.next().map(|(_, sign)| sign) == Some('+'),
-            },
+            // A second exponent is text. TEXT refuses such a code, but a cell can have it.
+            'E' | 'e'
+                if matches!(chars.peek(), Some((_, '+' | '-'))) && !section.has_exponent() =>
+            {
+                Token::Exponent {
+                    always_signed: chars.next().map(|(_, sign)| sign) == Some('+'),
+                }
+            }
             'G' | 'g' if starts_with_general(&code[index..]) => {
                 chars.nth(GENERAL.len() - 2);
                 Token::General

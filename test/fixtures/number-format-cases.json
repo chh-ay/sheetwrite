@@ -2181,6 +2181,11 @@
     [12.34, "?/16 00", "617/16 00", ""],
     [0.5, "?/8 ?", "1/8  ", ""],
     [45000.123, "[h].00 h", "1080002.20 492", "behind the fraction of a second"],
-    [0.05, "[m]ssmm", "720001", "after [m], mm is the month"]
+    [0.05, "[m]ssmm", "720001", "after [m], mm is the month"],
+    [12.3, "0E+0E+", "#VALUE!", "unsure: a second exponent is text in a cell", "1E+1E+"],
+    [12.3, "0E+0E+0", "#VALUE!", "unsure", "1E+0E+1"],
+    [12.3, "0E+0.0E+0", "#VALUE!", "unsure", "1E+1.0E+0"],
+    [3, "[>=100]0\" General\"", "3", "unsure: General inside quotes is text"],
+    [3, "[>=100]\"General: \"0", "3", "unsure"]
   ]
 }
