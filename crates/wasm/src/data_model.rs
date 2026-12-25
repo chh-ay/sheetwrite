@@ -3,7 +3,9 @@
 use js_sys::{Float64Array, Int32Array};
 use sheetwrite_base::number_conversion::u32_from_usize;
 use sheetwrite_document::{PackedColumn, PackedValues, StoredColumnType};
-use sheetwrite_engine::files::xlsx::data_model::{ArrivingTable, ModelReader, TableLayout};
+use sheetwrite_engine::files::xlsx::data_model::{
+    ArrivingTable, ModelReader, TableLayout, WantedTable,
+};
 use sheetwrite_engine::files::xlsx::Limits;
 use wasm_bindgen::prelude::*;
 
@@ -85,14 +87,18 @@ impl ExcelModel {
         Ok(ExcelModelColumn(self.0.column(&table.0, index)?))
     }
 
-    /// Begins to read a table for a store: the columns named `column_ids`.
+    /// Begins to read a table for a store, where it is `id` and `name`: the columns named
+    /// `column_ids`.
     #[wasm_bindgen(js_name = readTable)]
     pub fn read_table(
         &self,
-        excel_id: &str,
+        excel_id: String,
+        id: String,
+        name: String,
         column_ids: Vec<String>,
     ) -> Result<StoredTableImport, JsError> {
-        let table = ArrivingTable::open(&self.0, excel_id, column_ids)?;
+        let wanted = WantedTable { excel_id, id, name };
+        let table = ArrivingTable::open(&self.0, wanted, column_ids)?;
         Ok(StoredTableImport(table))
     }
 }
@@ -173,16 +179,10 @@ impl StoredTableImport {
         Ok(self.0.read_column(&mut model.0)?)
     }
 
-    /// Reads what is left and gives the table to `store`, in place of the one with `id`.
+    /// Reads what is left and gives the table to `store`, in place of the one with its id.
     #[wasm_bindgen(js_name = fill)]
-    pub fn fill(
-        self,
-        model: &mut ExcelModel,
-        store: &mut CellStore,
-        id: &str,
-        name: &str,
-    ) -> Result<(), JsError> {
+    pub fn fill(self, model: &mut ExcelModel, store: &mut CellStore) -> Result<(), JsError> {
         let cells = store.0.store_for_old_calls();
-        Ok(self.0.finish(&mut model.0, cells, [id, name])?)
+        Ok(self.0.finish(&mut model.0, cells)?)
     }
 }
