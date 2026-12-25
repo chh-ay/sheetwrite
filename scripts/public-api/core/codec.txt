@@ -87,7 +87,11 @@ variable DEFAULT_SNAPSHOT_RESOURCE_LIMITS
   Readonly<SnapshotResourceLimits>
 
 variable DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS
-  Readonly<WorkbookTableResourceLimits>
+  Readonly<{
+    maxTables: 1024;
+    maxColumnsPerTable: 16384;
+    maxNameLength: 255;
+  }>
 
 variable DEFAULT_XLSX_RESOURCE_LIMITS
   Readonly<XlsxResourceLimits>
@@ -659,7 +663,7 @@ function validateWorkbookSnapshot
   (input: unknown, options?: SnapshotValidationOptions): DocumentValidationResult
 
 function validateWorkbookTableName
-  (input: string, existingNames?: readonly string[], maxLength?: number): WorkbookTableNameValidationResult
+  (input: string, existingNames?: readonly string[], maxLength?: 255): WorkbookTableNameValidationResult
 
 function windowFormats
   (store: Store, window: VisibleWindowView): readonly Style[]
