@@ -489,16 +489,15 @@ impl<'t, 'a> Fraction<'t, 'a> {
 
         let bottom = Decimal::of(denominator).integer_digits();
         let mut missing = 0;
-        let mut left_over = "";
+        let mut left_over = "".chars();
         if self.fixed_denominator().is_some() {
             text.push_str(&bottom);
         } else if let Some(written) = self.tokens[self.denominator.start].written_denominator() {
-            left_over = write_over(written, &bottom, text);
+            left_over = write_over(written, &bottom, text).chars();
         } else {
             missing = self.write_denominator(&bottom, text);
         }
 
-        let mut left_over = left_over.chars();
         for token in &self.tokens[self.denominator.end..] {
             match token.placeholder() {
                 Some('#') if missing > 0 => missing -= 1,

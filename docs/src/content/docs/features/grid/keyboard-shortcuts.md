@@ -25,7 +25,7 @@ grid.on("key-bindings-change", ({ bindings }) => {
 <summary>Full setup</summary>
 
 ```ts compile title="Grid with the Keyboard shortcuts panel"
-import { createGrid, initSheetwrite, type Workbook } from "@sheetwrite/core";
+import { createGrid, type Workbook } from "@sheetwrite/core";
 import "@sheetwrite/core/styles.css";
 
 const host = document.querySelector<HTMLElement>("#grid");
@@ -37,8 +37,7 @@ const workbook: Workbook = {
   sheets: [{ id: "sheet1", name: "Sheet1", rowCount: 100, columns: [{ key: "a", header: "A", width: 120 }] }],
 };
 
-await initSheetwrite();
-const grid = createGrid(host, { workbook, config: { ribbon: true } });
+const grid = await createGrid(host, { workbook, config: { ribbon: true } });
 
 const saved = localStorage.getItem("sheetwrite-keys");
 grid.setConfig({

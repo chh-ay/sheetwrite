@@ -10,10 +10,10 @@ use super::{
     DESCRIPTOR_SIGNATURE, DIRECTORY_SIGNATURE, END_SIGNATURE, FLAG_DESCRIPTOR, FLAG_UTF8,
     LOCAL_SIGNATURE, METHOD_DEFLATED,
 };
-use crate::convert::u64_from_usize;
 use crate::error::{Result, ZipFault};
 use crate::limits::Limits;
 use crate::part_name::compare_part_names;
+use sheetwrite_base::number_conversion::u64_from_usize;
 
 const COMPRESSED_BYTES: usize = 64 * 1024;
 /// Where a record of the directory says at which byte the entry's local header starts.

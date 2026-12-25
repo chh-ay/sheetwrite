@@ -16,6 +16,7 @@ use super::functions::{
 use super::number_format::{code_bytes, significant, whole_text};
 use super::number_locale::Shown;
 use super::value::{number_from_text, number_from_value, read_date_time};
+use sheetwrite_base::calendar::{civil_from_days, days_from_civil, days_in_month, YearMonthDay};
 
 const UNIX_EPOCH_SERIAL: i64 = 25_569;
 const SECONDS_PER_DAY: i64 = 86_400;
@@ -24,15 +25,6 @@ const MAX_DATE_SERIAL: i64 = 2_958_465;
 const MAX_DATE_SCAN: usize = MAX_DATE_SERIAL as usize + 1;
 const MAX_DATE_TIME_PART: i64 = 32_767;
 const MILLISECONDS_PER_DAY: f64 = (SECONDS_PER_DAY * 1_000) as f64;
-
-/// A calendar date. Excel's dates include day 0 of January 1900 and
-/// February 29, 1900, which no calendar has.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct YearMonthDay {
-    pub(crate) year: i64,
-    pub(crate) month: i64,
-    pub(crate) day: i64,
-}
 
 /// What the user's wall clock shows, as a serial.
 pub(super) fn host_clock_serial() -> f64 {
@@ -62,40 +54,6 @@ impl SharedTime {
     pub(crate) fn forget(&mut self) {
         *self = Self::default();
     }
-}
-
-/// Days from 1970-01-01 in the real calendar, which has no February 29, 1900.
-pub(super) fn days_from_civil(mut year: i64, month: i64, day: i64) -> i64 {
-    year -= i64::from(month <= 2);
-    let era = year.div_euclid(400);
-    let year_of_era = year - era * 400;
-    let shifted_month = month + if month > 2 { -3 } else { 9 };
-    let day_of_year = div_floor_nonnegative(153 * shifted_month + 2, 5) + day - 1;
-    let day_of_era = year_of_era * 365 + div_floor_nonnegative(year_of_era, 4)
-        - div_floor_nonnegative(year_of_era, 100)
-        + day_of_year;
-    era * 146_097 + day_of_era - 719_468
-}
-
-fn civil_from_days(days: i64) -> YearMonthDay {
-    let shifted = days + 719_468;
-    let era = shifted.div_euclid(146_097);
-    let day_of_era = shifted - era * 146_097;
-    let year_of_era = div_floor_nonnegative(
-        day_of_era - div_floor_nonnegative(day_of_era, 1_460)
-            + div_floor_nonnegative(day_of_era, 36_524)
-            - div_floor_nonnegative(day_of_era, 146_096),
-        365,
-    );
-    let mut year = year_of_era + era * 400;
-    let day_of_year = day_of_era
-        - (365 * year_of_era + div_floor_nonnegative(year_of_era, 4)
-            - div_floor_nonnegative(year_of_era, 100));
-    let shifted_month = div_floor_nonnegative(5 * day_of_year + 2, 153);
-    let day = day_of_year - div_floor_nonnegative(153 * shifted_month + 2, 5) + 1;
-    let month = shifted_month + if shifted_month < 10 { 3 } else { -9 };
-    year += i64::from(month <= 2);
-    YearMonthDay { year, month, day }
 }
 
 /// The serial of a date, as `DATE` builds it: a month or day out of range
@@ -737,25 +695,10 @@ fn date_text(
     })
 }
 
-pub(crate) const fn is_real_leap_year(year: i64) -> bool {
-    year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
-}
-
-/// The days of a month in the real calendar, where February 1900 has 28.
-/// EDATE and EOMONTH count months this way, though serial 60 shows as
-/// February 29, 1900: `EOMONTH(1,1)` and `EDATE(60,0)` are 59 (verified in
-/// Excel 16.0.20625).
-pub(crate) const fn calendar_days_in_month(year: i64, month: i64) -> i64 {
-    match month {
-        2 if is_real_leap_year(year) => 29,
-        2 => 28,
-        4 | 6 | 9 | 11 => 30,
-        _ => 31,
-    }
-}
-
 /// EDATE and EOMONTH. Serial 0 is 1900-01-00, so `EOMONTH(0,0)` is 31 and
 /// `EDATE(0,1)` is day 0 of February, January 31.
+/// They count months in the real calendar, though serial 60 shows as February 29,
+/// 1900: `EOMONTH(1,1)` and `EDATE(60,0)` are 59 (verified in Excel 16.0.20625).
 fn add_months(serial: i64, months: i64, end_of_month: bool) -> Result<f64, FormulaError> {
     let YearMonthDay { year, month, day } =
         excel_date_parts(serial as f64).ok_or(FormulaError::Num)?;
@@ -769,7 +712,7 @@ fn add_months(serial: i64, months: i64, end_of_month: bool) -> Result<f64, Formu
     if !(0..=9999).contains(&target_year) {
         return Err(FormulaError::Num);
     }
-    let month_days = calendar_days_in_month(target_year, target_month);
+    let month_days = days_in_month(target_year, target_month);
     let target_day = if end_of_month {
         month_days
     } else {

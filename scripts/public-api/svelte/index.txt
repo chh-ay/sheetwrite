@@ -196,6 +196,8 @@ interface Grid
     restoreViewState(state: GridViewState): void;
     rendererKind(): "canvas"
       | "worker";
+    isLoading(): boolean;
+    getLoadProblems(): readonly Problem[];
     on<E extends keyof GridEvents>(evt: E, fn: (e: GridEvents[E]) => void): () => void;
     refresh(): void;
     trimMemory(): void;

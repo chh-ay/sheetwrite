@@ -1,7 +1,6 @@
 import { beforeAll, expect, it } from "bun:test";
 
 import {
-  createGridFromSnapshot,
   initSheetwrite,
   releaseEngineMemory,
   SheetwriteStore,
@@ -15,6 +14,7 @@ import type {
   WorkbookSnapshot,
 } from "../src/index.js";
 import { loadPanels } from "../src/panels/panel-loader.js";
+import { gridFromSnapshot } from "../src/persistence.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import { setXlsxWorkbookBackend } from "../src/xlsx-slots.js";
 
@@ -118,7 +118,7 @@ it("refuses a relationship in the panel while its lookup keys repeat", async () 
   delete input.workbook.dataModel;
   const host = document.createElement("div");
   document.body.append(host);
-  const grid = createGridFromSnapshot(host, input);
+  const grid = gridFromSnapshot(host, input);
   const press = (target: Element | null) => {
     if (target === null) throw new Error("missing control");
     target.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }));
@@ -201,7 +201,7 @@ const mount_report = () => {
   input.workbook.activeSheet = "report";
   const host = document.createElement("div");
   document.body.append(host);
-  const grid = createGridFromSnapshot(host, input);
+  const grid = gridFromSnapshot(host, input);
   const destroy = () => {
     grid.destroy();
     host.remove();
