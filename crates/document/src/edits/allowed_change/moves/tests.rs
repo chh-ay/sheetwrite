@@ -363,7 +363,7 @@ fn a_protected_sheet_allows_only_what_it_says_and_keeps_its_locked_cells() {
 }
 
 #[test]
-fn a_pivot_moves_or_goes_as_a_whole() {
+fn lines_come_and_go_only_around_a_pivot() {
     let model = Model {
         pivot: Some(area((2, 2), (4, 3))),
         ..Model::default()
@@ -375,7 +375,7 @@ fn a_pivot_moves_or_goes_as_a_whole() {
     assert_eq!(messages(&delete(&model, "C1")), output);
     assert_eq!(messages(&delete(&model, "A1")), [""; 0]);
     assert_eq!(messages(&sort_down(&model, "A1:F8")), output);
-    // Rows 3 to 5, and as Excel answers.
+    // Rows 3 to 5. Excel answers the same, except that it deletes the pivot with its rows.
     let rows = |first: u32, count| Lines::new(Axis::Row, first - 1, count).unwrap();
     let drag = |first, to: u32| LineShift::Move(LineMove::new(rows(first, 1), to - 1).unwrap());
     for (lines, is_made) in [
@@ -384,7 +384,7 @@ fn a_pivot_moves_or_goes_as_a_whole() {
         (LineShift::Insert(rows(6, 1)), true),
         (LineShift::Remove(rows(3, 1)), false),
         (LineShift::Remove(rows(5, 2)), false),
-        (LineShift::Remove(rows(2, 5)), true),
+        (LineShift::Remove(rows(2, 5)), false),
         (LineShift::Remove(rows(1, 2)), true),
         (drag(7, 3), true),
         (drag(7, 4), false),

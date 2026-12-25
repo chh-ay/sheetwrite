@@ -3,13 +3,14 @@
 use std::borrow::Cow;
 use std::cell::RefCell;
 
-use sheetwrite_base::{Area, CellPos};
+use sheetwrite_base::{Area, CellPos, Lines};
 use sheetwrite_document::{
     AllowedChange, BlockSize, CalculatedCells, CellBlock, ChangeRefusal, DocumentObject,
     EditableWorkbook, EditedSheet, EditedWorkbook, Formula, FormulaReference, FormulaReferences,
-    LockState, ObjectScope, ObjectType, OnDemandObject, Permissions, ProtectedRange,
-    ProtectedWorkbook, RowOrder, RuleAnswer, RuleValue, SheetArea, SheetId, SheetProtection,
-    SortKeys, Style, StyleRuns, Table, TriedCell, TypedCells, UndoList, ValidationRule,
+    LockState, NoOrder, ObjectScope, ObjectType, OnDemandObject, Permissions, ProtectedRange,
+    ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue, SheetArea, SheetId,
+    SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell, TypedCells, UndoList,
+    ValidationRule,
 };
 
 use crate::calc::parse;
@@ -181,6 +182,10 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         })
     }
 
+    fn rows_to_remove(&self, sheet_id: &SheetId, rows: Lines) -> RowsToRemove {
+        self.read(|store| store.objects.document().rows_to_remove(sheet_id, rows))
+    }
+
     fn rule_values(
         &self,
         sheet_id: &SheetId,
@@ -250,8 +255,9 @@ impl EditedWorkbook for OpenWorkbook<'_> {
             return Vec::new();
         }
         self.read_results(|store| {
+            // Nothing is known of a sheet that isn't there, so nothing may be sorted.
             let Some(sheet) = store.tabs.with_id(&cells.sheet_id) else {
-                return Vec::new();
+                return vec![cells.area];
             };
             let met = store.spills_over(sheet, cells.area);
             met.filter(|area| area.first() != area.last()).collect()
@@ -285,7 +291,7 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         self.read(|store| store.has_nothing(area))
     }
 
-    fn sorted_rows(&self, rows: &SheetArea, keys: &SortKeys) -> Option<RowOrder> {
+    fn sorted_rows(&self, rows: &SheetArea, keys: &SortKeys) -> Result<RowOrder, NoOrder> {
         self.read_results(|store| store.sorted_rows(rows, keys))
     }
 

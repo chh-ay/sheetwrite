@@ -7,7 +7,8 @@ use crate::address::A1Reference;
 use crate::change::{ChangeRefusal, NoRoom};
 use crate::document::DocumentRefusal;
 use crate::edits::closed_cells::{ClosedBy, ClosedCells};
-use crate::edits::workbook::{CalculatedCells, EditedSheet, LockState};
+use crate::edits::edit::EditAction;
+use crate::edits::workbook::{CalculatedCells, EditedSheet, LockState, NoOrder};
 use crate::formula::FormulaReferences;
 use crate::object::refusal::ObjectRefusal;
 use crate::object_type::ObjectType;
@@ -236,12 +237,17 @@ fn object_problem(refusal: &ObjectRefusal) -> Problem {
             ProblemCode::SplitsTable,
             "A table keeps at least one row under its header.".to_owned(),
         ),
+        ObjectRefusal::PartsCellsFromLock(_) => (
+            ProblemCode::Locked,
+            "The move would part cells from the ones that say whether they are locked. \
+             Insert, delete or move whole rows or columns instead."
+                .to_owned(),
+        ),
         ObjectRefusal::NotFound(_)
         | ObjectRefusal::CellHasNote(_)
         | ObjectRefusal::CellHasSparkline(_)
         | ObjectRefusal::TableDoesntFitItsArea(_)
         | ObjectRefusal::FormulaTooLong(_)
-        | ObjectRefusal::PartsCellsFromLock(_)
         | ObjectRefusal::TooManyAreas(_)
         | ObjectRefusal::TooMany(_)
         | ObjectRefusal::NameTaken(_)
@@ -270,6 +276,22 @@ fn object_problem(refusal: &ObjectRefusal) -> Problem {
         object,
         ..Problem::new(code, message)
     }
+}
+
+/// `place` are the rows that should be sorted.
+pub(super) fn no_order_problem(reason: NoOrder, place: A1Reference) -> Problem {
+    match reason {
+        NoOrder::MergedCells => {
+            let message = "To sort these rows, all merged cells need to have the same size.";
+            Problem::new(ProblemCode::SplitsMerge, message).at(place)
+        }
+        NoOrder::NotHere => not_possible(EditAction::SortRows),
+    }
+}
+
+pub(super) fn not_possible(action: EditAction) -> Problem {
+    let message = format!("The edit {} isn't possible here yet.", action.word());
+    Problem::new(ProblemCode::EditNotSupported, message)
 }
 
 pub(super) fn no_room_problem(no_room: NoRoom) -> Problem {

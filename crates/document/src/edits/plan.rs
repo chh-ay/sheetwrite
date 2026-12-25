@@ -16,12 +16,12 @@ use crate::edits::apply::{EditOptions, OnRefusedCell};
 use crate::edits::cell_input::{CellInput, CellInputs};
 use crate::edits::edit::{ClearedPart, ClearedParts, Edit, EditAction};
 use crate::edits::plan::moves::LinesEdit;
-use crate::edits::problems::{fixed_problem, no_room_problem};
+use crate::edits::problems::{change_problem, fixed_problem, no_room_problem, not_possible};
 use crate::edits::result::NewPlace;
 use crate::edits::target::{cells_of, sheet_of, Refusal, Target};
 use crate::edits::validation::{failing_cells, ActiveRule, NewContent};
 use crate::edits::value_problems::value_problems;
-use crate::edits::workbook::{area_of_block, EditedSheet, EditedWorkbook, TypedCells};
+use crate::edits::workbook::{area_of_block, EditableWorkbook, EditedSheet, TypedCells};
 use crate::ids::SheetId;
 use crate::problem::{Problem, ProblemCode};
 use crate::sheet_area::SheetArea;
@@ -70,7 +70,7 @@ impl PlannedList {
 
 /// Plans one edit on the workbook as it is now.
 pub(super) struct Planner<'w> {
-    pub(super) workbook: &'w dyn EditedWorkbook,
+    pub(super) workbook: &'w mut dyn EditableWorkbook,
     pub(super) options: &'w EditOptions,
     pub(super) list: &'w mut PlannedList,
 }
@@ -82,6 +82,17 @@ impl Planner<'_> {
             self.report(*refusal);
             self.list.is_refused = true;
         }
+    }
+
+    /// From here on, every question is answered with what is planned so far in place.
+    fn make_planned(&mut self) -> Result<(), Refusal> {
+        let changes = self.list.take_changes();
+        if changes.is_empty() {
+            return Ok(());
+        }
+
+        let made = self.workbook.make(changes);
+        made.map_err(|refusal| Box::new(change_problem(refusal)))
     }
 
     fn active_rules(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ValidationRule> {
@@ -132,7 +143,7 @@ impl Planner<'_> {
                 keys,
                 has_header_row,
             } => self.sort_rows(&target, &keys, has_header_row == Some(true)),
-            Edit::NotSupported(action) => Err(not_possible(action)),
+            Edit::NotSupported(action) => Err(Box::new(not_possible(action))),
         }
     }
 
@@ -303,7 +314,7 @@ impl Planner<'_> {
         let typed = self
             .workbook
             .typed_cells(&target.sheet_area(area), text)
-            .ok_or_else(|| not_possible(EditAction::EnterText))?;
+            .ok_or_else(|| Box::new(not_possible(EditAction::EnterText)))?;
 
         match typed.iter().find_map(|cells| cells.input.fault()) {
             None => Ok(typed),
@@ -350,7 +361,7 @@ impl Planner<'_> {
             let styles = self
                 .workbook
                 .styles_after(open.cells(), change)
-                .ok_or_else(|| not_possible(EditAction::SetCellStyle))?;
+                .ok_or_else(|| Box::new(not_possible(EditAction::SetCellStyle)))?;
             if styles.changes_nothing() {
                 continue;
             }
@@ -553,7 +564,6 @@ impl Planner<'_> {
         area: Area,
         content: NewContent<'_>,
     ) -> Vec<OpenCells> {
-        let formulas = self.workbook.formula_references();
         let target = Target { sheet, area };
         let mut judged = self.ask_locks(&target);
 
@@ -569,6 +579,7 @@ impl Planner<'_> {
         for active in rules.iter().filter_map(ActiveRule::new) {
             let places =
                 failing_cells(self.workbook, &sheet.sheet_id, active, &open_areas, content);
+            let formulas = self.workbook.formula_references();
             let problems = value_problems(active, &target, &places, content, formulas);
             match active.rule.alert.style {
                 AlertStyle::Stop => {
@@ -757,13 +768,6 @@ fn part_of(block: &CellBlock, area: Area, piece: Area) -> Result<CellBlock, Refu
     }
 
     Ok(part.finish())
-}
-
-fn not_possible(action: EditAction) -> Refusal {
-    Box::new(Problem::new(
-        ProblemCode::EditNotSupported,
-        format!("The edit {} isn't possible here yet.", action.word()),
-    ))
 }
 
 fn no_memory(_: BlockError) -> Refusal {

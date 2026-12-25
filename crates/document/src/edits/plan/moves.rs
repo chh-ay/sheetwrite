@@ -4,10 +4,11 @@ use std::cmp::Reverse;
 
 use sheetwrite_base::{Area, Axis, Cut, LineMove, LineShift, Lines, PartShift, Shift};
 
-use super::{not_possible, Planner};
+use super::Planner;
 use crate::address::A1Reference;
-use crate::edits::allowed_change::AllowedChange;
+use crate::edits::allowed_change::{lines_past_the_end, AllowedChange, Judged};
 use crate::edits::edit::{DeleteShift, DestinationMode, EditAction, InsertShift};
+use crate::edits::problems::{no_order_problem, not_possible};
 use crate::edits::result::NewPlace;
 use crate::edits::target::{sheet_of, Refusal, Target};
 use crate::edits::workbook::EditedSheet;
@@ -47,13 +48,26 @@ impl LinesEdit {
     }
 }
 
+enum AreaShift {
+    Lines(LineShift),
+    Part(PartShift),
+}
+
+impl AreaShift {
+    const fn axis(&self) -> Axis {
+        match self {
+            Self::Lines(lines) => lines.axis(),
+            Self::Part(part) => part.shift().axis(),
+        }
+    }
+}
+
 impl Planner<'_> {
     pub(super) fn insert_or_delete(
         &mut self,
         address: &A1Reference,
         edit: LinesEdit,
     ) -> Result<(), Refusal> {
-        let sheet = sheet_of(self.workbook, address)?;
         let mut shifts = Vec::with_capacity(address.areas().len());
         for (index, &area) in address.areas().iter().enumerate() {
             let earlier = address.areas().iter().take(index);
@@ -68,26 +82,83 @@ impl Planner<'_> {
         }
 
         // From the end of the sheet, so that each leaves the ones before it in place.
-        shifts.sort_by_key(|(area, shift)| {
-            Reverse(match shift {
-                Shift::Part(part) => area.lines(part.shift().axis()).first(),
-                Shift::Lines(lines) => area.lines(lines.axis()).first(),
-                Shift::Cut(_) => 0,
-            })
-        });
+        shifts.sort_by_key(|(area, shift)| Reverse(area.lines(shift.axis()).first()));
         for (area, shift) in shifts {
-            let target = Target {
-                sheet: &sheet,
-                area,
-            };
+            // As with an edit for each: together they can push off more than one alone.
+            self.make_planned()?;
+            let sheet = sheet_of(self.workbook, address)?;
             match shift {
-                Shift::Part(part) => self.shift_part(&target, part)?,
-                Shift::Lines(lines) => self.keep_shift(&sheet, shift, lines.split(sheet.cells)),
-                Shift::Cut(_) => return Err(not_possible(edit.action)),
+                AreaShift::Part(part) => {
+                    let target = Target {
+                        sheet: &sheet,
+                        area,
+                    };
+                    self.shift_part(&target, part)?;
+                }
+                AreaShift::Lines(LineShift::Remove(rows)) if rows.axis() == Axis::Row => {
+                    self.remove_rows(address, &sheet, rows)?;
+                }
+                AreaShift::Lines(lines) => self.shift_lines(&sheet, lines)?,
+            }
+            if self.list.is_refused {
+                break;
             }
         }
 
         Ok(())
+    }
+
+    /// As in Excel, a table that loses all of its data keeps one empty row.
+    fn remove_rows(
+        &mut self,
+        address: &A1Reference,
+        sheet: &EditedSheet,
+        rows: Lines,
+    ) -> Result<(), Refusal> {
+        let plan = self.workbook.rows_to_remove(&sheet.sheet_id, rows);
+        let mut was_blank = true;
+        for &area in &plan.cleared {
+            was_blank &= self.add_clear(&Target { sheet, area }.reference(area))?;
+        }
+        if plan.removed.is_empty() {
+            self.report_unchanged(address, was_blank);
+        }
+
+        for &rows in plan.removed.iter().rev() {
+            if self.list.is_refused {
+                break;
+            }
+            self.make_planned()?;
+            let sheet = sheet_of(self.workbook, address)?;
+            self.shift_lines(&sheet, LineShift::Remove(rows))?;
+        }
+
+        Ok(())
+    }
+
+    fn shift_lines(&mut self, sheet: &EditedSheet, shift: LineShift) -> Result<(), Refusal> {
+        if let Some(lost) = lines_past_the_end(sheet, shift) {
+            self.check_nothing_is_lost(&Target {
+                sheet,
+                area: sheet.cells.with_lines(lost),
+            })?;
+        }
+
+        self.keep_shift(sheet, Shift::Lines(shift), shift.split(sheet.cells));
+        Ok(())
+    }
+
+    /// The cells are pushed off the end of the sheet.
+    fn check_nothing_is_lost(&self, lost: &Target<'_>) -> Result<(), Refusal> {
+        if self.workbook.has_nothing(&lost.sheet_area(lost.area)) {
+            return Ok(());
+        }
+
+        let reference = lost.reference(lost.area);
+        let message = format!("{reference} isn't blank and would leave the sheet.");
+        let problem = Problem::new(ProblemCode::OutsideSheet, message)
+            .with_hint("Clear these cells first, or insert fewer.");
+        Err(Box::new(problem.at(reference)))
     }
 
     /// Excel's Shift cells: the cells up to the end of the sheet go along.
@@ -96,7 +167,7 @@ impl Planner<'_> {
         let axis = part.shift().axis();
         let last = target.sheet.cells.lines(axis).last();
         let from_here = Lines::between(axis, target.area.lines(axis).first(), last)
-            .ok_or_else(|| not_possible(EditAction::MoveCells))?;
+            .ok_or_else(|| Box::new(not_possible(EditAction::MoveCells)))?;
         self.check_loaded(
             target,
             &target.sheet_area(target.area.with_lines(from_here)),
@@ -105,7 +176,7 @@ impl Planner<'_> {
         match part.shift() {
             LineShift::Insert(inserted) => self.push_cells(target, part, inserted, last),
             LineShift::Remove(removed) => self.pull_cells(target, part, removed, last),
-            LineShift::Move(_) => Err(not_possible(EditAction::MoveCells)),
+            LineShift::Move(_) => Err(Box::new(not_possible(EditAction::MoveCells))),
         }
     }
 
@@ -120,15 +191,11 @@ impl Planner<'_> {
             Lines::between(inserted.axis(), first, end).map(|along| target.area.with_lines(along))
         };
         let first_lost = inserted.first().max(last + 1 - inserted.count());
-        let lost = place(first_lost, last);
-        if let Some(cells) =
-            lost.filter(|&area| !self.workbook.has_nothing(&target.sheet_area(area)))
-        {
-            let reference = target.reference(cells);
-            let message = format!("{reference} isn't blank and would leave the sheet.");
-            let problem = Problem::new(ProblemCode::OutsideSheet, message)
-                .with_hint("Clear these cells, or add rows or columns to the sheet first.");
-            return Err(Box::new(problem.at(reference)));
+        if let Some(lost) = place(first_lost, last) {
+            self.check_nothing_is_lost(&Target {
+                sheet: target.sheet,
+                area: lost,
+            })?;
         }
 
         let pushed = first_lost
@@ -246,7 +313,7 @@ impl Planner<'_> {
             source: source.reference(source.area),
             target: target.reference(target.area),
         };
-        self.keep_judged(judged, [moved]);
+        self.keep_judged(judged.map(|change| vec![change]), [moved]);
         Ok(())
     }
 
@@ -274,7 +341,8 @@ impl Planner<'_> {
         } else {
             place
         };
-        let moved = LineMove::new(from, to).ok_or_else(|| not_possible(EditAction::MoveCells))?;
+        let moved =
+            LineMove::new(from, to).ok_or_else(|| Box::new(not_possible(EditAction::MoveCells)))?;
         let shift = LineShift::Move(moved);
         self.keep_shift(sheet, Shift::Lines(shift), shift.split(sheet.cells));
         Ok(())
@@ -310,10 +378,10 @@ impl Planner<'_> {
         check_keys(keys, &target)?;
         let cells = target.sheet_area(target.area);
         self.check_loaded(&target, &cells)?;
-        let order = self.workbook.sorted_rows(&cells, keys).ok_or_else(|| {
-            let message = "To sort these rows, all merged cells need to have the same size.";
-            let problem = Problem::new(ProblemCode::SplitsMerge, message);
-            Box::new(problem.at(target.reference(target.area)))
+        let sorted = self.workbook.sorted_rows(&cells, keys);
+        let order = sorted.map_err(|reason| {
+            let place = target.reference(target.area);
+            Box::new(no_order_problem(reason, place))
         })?;
 
         let given = &self.options.permissions;
@@ -344,12 +412,12 @@ impl Planner<'_> {
 
     fn keep_judged(
         &mut self,
-        judged: Result<AllowedChange, Vec<Problem>>,
+        judged: Judged<Vec<AllowedChange>>,
         moved: impl IntoIterator<Item = NewPlace>,
     ) {
         match judged {
-            Ok(change) => {
-                self.list.changes.push(change);
+            Ok(changes) => {
+                self.list.changes.extend(changes);
                 self.list.has_moves = true;
                 self.list.moved_cells.extend(moved);
             }
@@ -368,19 +436,19 @@ fn whole_lines(area: Area) -> Option<Axis> {
     }
 }
 
-fn shift_for(area: Area, edit: LinesEdit, address: &A1Reference) -> Result<Shift, Refusal> {
+fn shift_for(area: Area, edit: LinesEdit, address: &A1Reference) -> Result<AreaShift, Refusal> {
     let shift = |axis| (edit.shift)(area.lines(axis));
     match (whole_lines(area), edit.along) {
-        (Some(axis), None) => Ok(Shift::Lines(shift(axis))),
-        (Some(axis), Some(along)) if axis == along => Ok(Shift::Lines(shift(axis))),
+        (Some(axis), None) => Ok(AreaShift::Lines(shift(axis))),
+        (Some(axis), Some(along)) if axis == along => Ok(AreaShift::Lines(shift(axis))),
         (Some(_), Some(_)) => Err(invalid(
             format!("{address} can't be shifted this way."),
             "Leave shift out for whole rows and columns.",
             address,
         )),
         (None, Some(along)) => PartShift::new(shift(along), area.lines(along.other()))
-            .map(Shift::Part)
-            .ok_or_else(|| not_possible(edit.action)),
+            .map(AreaShift::Part)
+            .ok_or_else(|| Box::new(not_possible(edit.action))),
         (None, None) => Err(invalid(
             format!("{address} is no whole row or column, and shift is missing."),
             "Say in shift where the cells go, or name whole rows or columns, as in Data!3:4.",

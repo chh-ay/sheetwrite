@@ -1,23 +1,26 @@
 //! The order that a sort gives the rows of a range.
 
 use sheetwrite_base::{Area, Axis};
-use sheetwrite_document::{ObjectType, RowOrder, SheetArea, SortBy, SortKeys};
+use sheetwrite_document::{NoOrder, ObjectType, RowOrder, SheetArea, SortBy, SortKeys};
 
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::store::CellStore;
 
 impl CellStore {
     /// As in Excel, hidden rows and those of a group, also an open one, keep their place,
-    /// and rows that are merged stay together. `None` when the merges don't divide the
-    /// rows into records of one size.
-    pub(super) fn sorted_rows(&self, rows: &SheetArea, keys: &SortKeys) -> Option<RowOrder> {
+    /// and rows that are merged stay together.
+    pub(super) fn sorted_rows(
+        &self,
+        rows: &SheetArea,
+        keys: &SortKeys,
+    ) -> Result<RowOrder, NoOrder> {
         let merged = self.objects_on(&rows.sheet_id, ObjectType::Merge, &[rows.area]);
         let merges: Vec<Area> = merged
             .into_iter()
             .filter_map(|merge| merge.only_place())
             .collect();
-        let height = record_height(&merges, rows.area)?;
-        let sheet = self.tabs.with_id(&rows.sheet_id)?;
+        let height = record_height(&merges, rows.area).ok_or(NoOrder::MergedCells)?;
+        let sheet = self.tabs.with_id(&rows.sheet_id).ok_or(NoOrder::NotHere)?;
 
         let lines = rows.area.lines(Axis::Row);
         let settings = self.objects.document().settings(&rows.sheet_id);
@@ -40,7 +43,7 @@ impl CellStore {
             }
         }
 
-        RowOrder::from_permutation(order)
+        RowOrder::from_permutation(order).ok_or(NoOrder::NotHere)
     }
 
     fn sorted_starts(&self, sheet: u32, starts: &[u32], keys: &SortKeys) -> Vec<u32> {

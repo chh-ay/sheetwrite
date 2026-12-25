@@ -3,13 +3,13 @@
 use std::borrow::Cow;
 use std::sync::LazyLock;
 
-use sheetwrite_base::{Area, Axis, CellPos};
+use sheetwrite_base::{Area, Axis, CellPos, Lines};
 use sheetwrite_document::{
     AllowedChange, BlockCell, BlockSize, CalculatedCells, CellBlock, Change, ChangeRefusal,
     EditOptions, EditableWorkbook, EditedSheet, EditedWorkbook, Formula, FormulaReference,
-    FormulaReferences, LockState, Permissions, ProtectedRange, ProtectedWorkbook, RowOrder,
-    RuleAnswer, RuleValue, SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table,
-    TriedCell, TypedCells, UndoList, ValidationRule,
+    FormulaReferences, LockState, NoOrder, Permissions, ProtectedRange, ProtectedWorkbook,
+    RowOrder, RowsToRemove, RuleAnswer, RuleValue, SheetArea, SheetId, SheetProtection, SortKeys,
+    Style, StyleRuns, Table, TriedCell, TypedCells, UndoList, ValidationRule,
 };
 use sheetwrite_engine::check_formula_syntax;
 
@@ -133,6 +133,14 @@ impl EditedWorkbook for FileEdits<'_> {
         Vec::new()
     }
 
+    /// There are no tables here that could keep a row.
+    fn rows_to_remove(&self, _sheet_id: &SheetId, rows: Lines) -> RowsToRemove {
+        RowsToRemove {
+            removed: vec![rows],
+            cleared: Vec::new(),
+        }
+    }
+
     fn rule_values(
         &self,
         _sheet_id: &SheetId,
@@ -202,8 +210,8 @@ impl EditedWorkbook for FileEdits<'_> {
         })
     }
 
-    fn sorted_rows(&self, _rows: &SheetArea, _keys: &SortKeys) -> Option<RowOrder> {
-        None
+    fn sorted_rows(&self, _rows: &SheetArea, _keys: &SortKeys) -> Result<RowOrder, NoOrder> {
+        Err(NoOrder::NotHere)
     }
 
     fn has_nothing(&self, area: &SheetArea) -> bool {

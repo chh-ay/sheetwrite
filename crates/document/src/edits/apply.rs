@@ -57,8 +57,8 @@ impl Permissions {
 
 /// Says what [`apply_edits`] would do, and changes nothing.
 ///
-/// To learn which of some cells can't be changed, check a `clearCells` for them with
-/// `onRefusedCell: "skip"`: its problems with the codes `protected`, `locked`,
+/// To learn which of some cells can't be changed, check an [`Edit::ClearCells`] for them
+/// with [`OnRefusedCell::Skip`]: its problems with the codes `protected`, `locked`,
 /// `protected-sheet` and `not-loaded` name them.
 pub fn check_edits(
     edits: Vec<Edit>,

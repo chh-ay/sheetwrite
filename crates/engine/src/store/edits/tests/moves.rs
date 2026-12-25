@@ -1,6 +1,7 @@
 //! Cells that get other places, on a real store.
 
-use sheetwrite_base::{Area, CellPos};
+use sheetwrite_base::number_conversion::usize_from_u32;
+use sheetwrite_base::{Area, Axis, CellPos};
 use sheetwrite_document::{
     from_json, Change, DocumentChanges, DocumentObject, EditResult, EditStatus, ObjectType,
     ProblemCode, SettingsChange, SheetId,
@@ -73,7 +74,7 @@ fn cells_come_and_go_and_move_with_the_formulas_that_read_them() {
         // The rows below come up only once each.
         (
             r#"{"action":"deleteCells","target":"Data!1:1,3:3"}"#,
-            changed(&["Data!A4:H12 to Data!A3:H11", "Data!A2:H12 to Data!A1:H11"]),
+            changed(&["Data!A4:H12 to Data!A3:H11", "Data!A2:H11 to Data!A1:H10"]),
             "",
             "2 4 5",
         ),
@@ -246,6 +247,87 @@ fn a_table_remembers_how_all_its_rows_were_sorted() {
 }
 
 #[test]
+fn a_table_that_loses_all_rows_keeps_an_empty_one() {
+    let table = r#"{"id":"t1","name":"Sales","area":"A1:B4","columns":[{"id":"a","name":"a"},{"id":"b","name":"b"}]}"#;
+    for rows in ["2:4", "2:2,3:4", "2:3,4:4"] {
+        let mut store = numbered();
+        put(&mut store, &[("table", table)]);
+        let before = whole_store(&store);
+
+        let delete = format!(r#"[{{"action":"deleteCells","target":"Data!{rows}"}}]"#);
+        let (result, made) = apply(&mut store, &delete);
+        assert_eq!(codes(&result), [], "{rows}");
+        assert_eq!(store.get_cell(0, 1, 0).kind(), KIND_EMPTY, "{rows}");
+        let row_below = store.get_cell(0, 2, 0).num();
+        assert_eq!(row_below.to_bits(), 5.0f64.to_bits(), "{rows}");
+
+        store.make_undo(&made.unwrap().changes.undo).unwrap();
+        // The first line counts the edits, and an undo is one.
+        assert_eq!(whole_store(&store)[1..], before[1..], "undo {rows}");
+    }
+}
+
+/// It does what an edit for each area does, from the end of the sheet.
+#[test]
+fn an_insert_of_several_areas_loses_nothing() {
+    for choice in 1..1_u32 << 9 {
+        let rows = (0..9).filter(|row| choice >> row & 1 == 1);
+        let places: Vec<String> = rows.map(|row| format!("A{}", row + 1)).collect();
+        let insert = |target: &str| {
+            format!(r#"{{"action":"insertCells","target":"Data!{target}","shift":"down"}}"#)
+        };
+        let one_by_one: Vec<_> = places.iter().rev().map(|place| insert(place)).collect();
+
+        let [at_once, separate] = [insert(&places.join(",")), one_by_one.join(",")].map(|edits| {
+            let mut store = numbered();
+            store.begin_mutation();
+            store.set_number(0, 7, 0, 9.0, 0);
+            store.commit_sources();
+            let status = apply(&mut store, &format!("[{edits}]")).0.status;
+            (status, whole_store(&store))
+        });
+        assert_eq!(at_once, separate, "{places:?}");
+        // Four rows are free behind the 9 in A8, and an insert at A9 doesn't push it.
+        let has_room = places.iter().filter(|place| *place != "A9").count() <= 4;
+        assert_eq!(at_once.0 == EditStatus::Changed, has_room, "{places:?}");
+    }
+}
+
+#[test]
+fn on_a_sheet_of_full_size_only_blank_rows_fall_off_the_end() {
+    let rows = usize_from_u32(Axis::Row.length());
+    let full = |last_cell: Option<f64>| {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(2, rows);
+        store.set_sheet_name(sheet, "s1", "Data");
+        store.begin_mutation();
+        store.set_number(0, 4, 0, 5.0, 0);
+        store.set_formula(0, 0, 1, "=SUM(A5:A1048576)", 0);
+        if let Some(number) = last_cell {
+            store.set_number(0, rows - 1, 0, number, 0);
+        }
+        store.commit_sources();
+        store
+    };
+    let insert = r#"[{"action":"insertCells","target":"Data!2:3"}]"#;
+
+    let mut store = full(None);
+    let (result, made) = apply(&mut store, insert);
+    assert_eq!(codes(&result), []);
+    assert_eq!(store.get_cell(0, 6, 0).num().to_bits(), 5.0f64.to_bits());
+    assert_eq!(store.formula_source(0, 0, 1).unwrap(), "=SUM(A7:A1048576)");
+    store.make_undo(&made.unwrap().changes.undo).unwrap();
+    assert_eq!(store.formula_source(0, 0, 1).unwrap(), "=SUM(A5:A1048576)");
+
+    let mut filled = full(Some(9.0));
+    let refused = [(
+        ProblemCode::OutsideSheet,
+        "Data!A1048575:B1048576".to_owned(),
+    )];
+    assert_eq!(codes(&apply(&mut filled, insert).0), refused);
+}
+
+#[test]
 fn moves_that_cannot_be_made_say_why_and_change_nothing() {
     for (edit, code) in [
         (
@@ -255,6 +337,11 @@ fn moves_that_cannot_be_made_say_why_and_change_nothing() {
         (
             r#"{"action":"insertCells","target":"Data!3:3","shift":"right"}"#,
             ProblemCode::InvalidEdit,
+        ),
+        // Each push alone has room, both together don't.
+        (
+            r#"{"action":"insertCells","target":"Data!B2,B4","shift":"down"}"#,
+            ProblemCode::OutsideSheet,
         ),
         // The note in H12 would leave the sheet.
         (
@@ -287,6 +374,9 @@ fn moves_that_cannot_be_made_say_why_and_change_nothing() {
         ),
     ] {
         let mut store = numbered();
+        store.begin_mutation();
+        store.set_number(0, 10, 1, 9.0, 0);
+        store.commit_sources();
         put(
             &mut store,
             &[

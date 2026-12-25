@@ -3,12 +3,13 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
-use sheetwrite_base::{Area, CellError, CellPos, Col, Row};
+use sheetwrite_base::{Area, CellError, CellPos, Col, Lines, Row};
 
 use super::super::{cells_of, offset_in};
 use crate::areas::Areas;
 use crate::cell_block::{BlockCell, BlockSize, CellBlock};
 use crate::change::{Change, ChangeRefusal, NoRoom};
+use crate::document::RowsToRemove;
 use crate::edits::allowed_change::AllowedChange;
 use crate::edits::apply::{apply_edits, check_edits, EditOptions, OnRefusedCell, Permissions};
 use crate::edits::cell_input::CellInput;
@@ -16,7 +17,7 @@ use crate::edits::edit::{edits_from_json, Edit};
 use crate::edits::result::EditResult;
 use crate::edits::workbook::{
     area_of_block, CalculatedCells, EditableWorkbook, EditedSheet, EditedWorkbook, LockState,
-    ProtectedWorkbook, RuleAnswer, RuleValue, TriedCell, TypedCells, UndoList,
+    NoOrder, ProtectedWorkbook, RuleAnswer, RuleValue, TriedCell, TypedCells, UndoList,
 };
 use crate::formula::a1_text::A1Text;
 use crate::formula::{EndFromCell, Formula, FormulaReferences};
@@ -336,7 +337,7 @@ impl Model {
         check_edits(edits_from_json(edits).unwrap(), self.in_steps(), options)
     }
 
-    fn in_steps(&mut self) -> ModelInSteps<'_> {
+    pub(super) fn in_steps(&mut self) -> ModelInSteps<'_> {
         ModelInSteps {
             before: self.clone(),
             model: self,
@@ -445,6 +446,13 @@ impl EditedWorkbook for Model {
 
     fn tables(&self, _sheet_id: &SheetId, _areas: &[Area]) -> Vec<Table> {
         Vec::new()
+    }
+
+    fn rows_to_remove(&self, _sheet_id: &SheetId, rows: Lines) -> RowsToRemove {
+        RowsToRemove {
+            removed: vec![rows],
+            cleared: Vec::new(),
+        }
     }
 
     fn rule_values(
@@ -577,8 +585,8 @@ impl EditedWorkbook for Model {
         self.is_blank(area)
     }
 
-    fn sorted_rows(&self, _rows: &SheetArea, _keys: &SortKeys) -> Option<RowOrder> {
-        None
+    fn sorted_rows(&self, _rows: &SheetArea, _keys: &SortKeys) -> Result<RowOrder, NoOrder> {
+        Err(NoOrder::NotHere)
     }
 
     /// `=@` stands for a formula with references: it says how far it moved.
@@ -617,7 +625,7 @@ impl EditedWorkbook for Model {
 }
 
 /// The model while a list of edits is made.
-struct ModelInSteps<'m> {
+pub(super) struct ModelInSteps<'m> {
     before: Model,
     model: &'m mut Model,
 }
@@ -677,6 +685,10 @@ impl EditedWorkbook for ModelInSteps<'_> {
 
     fn tables(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<Table> {
         self.model.tables(sheet_id, areas)
+    }
+
+    fn rows_to_remove(&self, sheet_id: &SheetId, rows: Lines) -> RowsToRemove {
+        self.model.rows_to_remove(sheet_id, rows)
     }
 
     fn rule_values(
@@ -740,7 +752,7 @@ impl EditedWorkbook for ModelInSteps<'_> {
         self.model.has_nothing(area)
     }
 
-    fn sorted_rows(&self, rows: &SheetArea, keys: &SortKeys) -> Option<RowOrder> {
+    fn sorted_rows(&self, rows: &SheetArea, keys: &SortKeys) -> Result<RowOrder, NoOrder> {
         self.model.sorted_rows(rows, keys)
     }
 

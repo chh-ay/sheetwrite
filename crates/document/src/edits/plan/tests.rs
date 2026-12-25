@@ -407,8 +407,9 @@ fn one_value_is_stored_once_for_all_its_cells() {
         let edits = format!("[{}]", write("Data!A1:F8", values));
         let options = EditOptions::default();
         let mut list = PlannedList::default();
+        let mut model = Model::default();
         let planner = &mut Planner {
-            workbook: &Model::default(),
+            workbook: &mut model.in_steps(),
             options: &options,
             list: &mut list,
         };

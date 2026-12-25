@@ -1,9 +1,10 @@
 use std::borrow::Cow;
 
-use sheetwrite_base::{Area, CellError, CellPos, Col, Row};
+use sheetwrite_base::{Area, CellError, CellPos, Col, Lines, Row};
 
 use crate::cell_block::{BlockSize, CellBlock};
 use crate::change::ChangeRefusal;
+use crate::document::RowsToRemove;
 use crate::edits::allowed_change::AllowedChange;
 use crate::edits::apply::Permissions;
 use crate::edits::cell_input::CellInput;
@@ -102,6 +103,15 @@ pub enum RuleAnswer {
     NotLoaded,
 }
 
+/// Why rows can't be sorted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoOrder {
+    /// Merged cells don't divide the rows into records of one size.
+    MergedCells,
+    /// This workbook can't sort.
+    NotHere,
+}
+
 /// Whether an edit goes into the list of what the user can undo.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UndoList {
@@ -164,6 +174,9 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// Those with a cell in one of the areas.
     fn tables(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<Table>;
 
+    /// See [`crate::Document::rows_to_remove`].
+    fn rows_to_remove(&self, sheet_id: &SheetId, rows: Lines) -> RowsToRemove;
+
     /// What the formula of a rule, written for `written_at`, gives in each of the
     /// cells, as if that cell already held its new value.
     fn rule_values(
@@ -214,9 +227,12 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// cells there.
     fn has_nothing(&self, area: &SheetArea) -> bool;
 
-    /// The rows in the order of the keys, without a header. `None` when merged cells don't
-    /// allow it, or where nobody can sort.
-    fn sorted_rows(&self, rows: &SheetArea, keys: &SortKeys) -> Option<RowOrder>;
+    /// The rows in the order of the keys, without a header.
+    ///
+    /// # Errors
+    ///
+    /// Why there is no such order.
+    fn sorted_rows(&self, rows: &SheetArea, keys: &SortKeys) -> Result<RowOrder, NoOrder>;
 
     /// What the text makes in the cells, which depends on the number format that each
     /// shows. `None` where nobody can type.
@@ -250,7 +266,7 @@ pub trait EditedWorkbook: ProtectedWorkbook {
 
 /// A workbook while a list of edits is made. Nobody else sees any of it before
 /// [`Self::finish`].
-pub trait EditableWorkbook: EditedWorkbook + Sized {
+pub trait EditableWorkbook: EditedWorkbook {
     /// Makes changes after those of earlier calls. From then on, every question is
     /// answered with them in place. The limit of unsaved cells counts for the whole
     /// list, so only [`Self::finish`] asks it.
@@ -266,10 +282,14 @@ pub trait EditableWorkbook: EditedWorkbook + Sized {
     /// # Errors
     ///
     /// Why they can't be kept. Then everything is as it was before the first one.
-    fn finish(self, undo_list: UndoList) -> Result<u32, ChangeRefusal>;
+    fn finish(self, undo_list: UndoList) -> Result<u32, ChangeRefusal>
+    where
+        Self: Sized;
 
     /// Leaves everything as it was before the first change.
-    fn take_back(self);
+    fn take_back(self)
+    where
+        Self: Sized;
 }
 
 /// `None` when it goes past Excel's last row or column.

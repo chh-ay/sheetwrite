@@ -2,6 +2,9 @@
 
 mod moves;
 
+pub(super) use moves::lines_past_the_end;
+pub(super) use moves::Judged;
+
 use sheetwrite_base::Area;
 
 use crate::cell_block::CellBlock;

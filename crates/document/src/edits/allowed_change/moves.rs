@@ -28,65 +28,35 @@ use crate::sort_keys::SortKeys;
 use crate::sorted_rows::RowOrder;
 
 /// `Err` says why the cells have to stay where they are.
-type Judged<T> = Result<T, Vec<Problem>>;
+pub(in crate::edits) type Judged<T> = Result<T, Vec<Problem>>;
 
 impl AllowedChange {
+    /// More than one change when an insert makes blank lines fall off the end of the sheet.
     pub(in crate::edits) fn shift(
         sheet: &EditedSheet,
         shift: Shift,
         workbook: &dyn EditedWorkbook,
         given: &Permissions,
-    ) -> Judged<Self> {
-        let whole_sheet = sheet.cells;
-        let on_sheet = |action| refused_on_sheet(sheet, action, workbook).into_iter();
-
-        let mut problems: Vec<Problem> = match shift {
-            // As in Excel: closed cells move along and stay closed.
-            Shift::Lines(LineShift::Insert(lines)) => on_sheet(match lines.axis() {
-                Axis::Row => SheetAction::InsertRows,
-                Axis::Column => SheetAction::InsertColumns,
-            })
-            .collect(),
-            Shift::Lines(LineShift::Remove(lines)) => {
-                let action = match lines.axis() {
-                    Axis::Row => SheetAction::DeleteRows,
-                    Axis::Column => SheetAction::DeleteColumns,
-                };
-                let area = whole_sheet.with_lines(lines);
-                let closed = closed_problems(&Target { sheet, area }, workbook, given);
-                on_sheet(action).chain(closed).collect()
-            }
-            Shift::Lines(LineShift::Move(moved)) => {
-                let taken = whole_sheet.with_lines(moved.from());
-                let lost = lost_locks(sheet, taken, workbook, given);
-                on_sheet(SheetAction::MoveLines).chain(lost).collect()
-            }
-            Shift::Part(part) => {
-                // Behind the end of the sheet there is nothing to push.
-                let pushed = cells_not_left_alone(whole_sheet, part);
-                let held = pushed.into_iter().flat_map(|area| {
-                    let target = Target { sheet, area };
-                    let closed = closed_problems(&target, workbook, given).into_iter();
-                    closed.chain(pivot_problem(&target, workbook))
-                });
-                on_sheet(SheetAction::PushCells).chain(held).collect()
-            }
+    ) -> Judged<Vec<Self>> {
+        none_or(match shift {
+            Shift::Lines(lines) => line_problems(sheet, lines, workbook, given),
+            Shift::Part(part) => push_problems(sheet, part, workbook, given),
             Shift::Cut(cut) => cut_problems(sheet, sheet, cut, workbook, given),
-        };
-        if let Shift::Lines(lines) = shift {
-            let pivots = workbook.pivots(&sheet.sheet_id).into_iter();
-            let torn = pivots.filter(|pivot| tears_pivot(lines, *pivot));
-            problems.extend(torn.map(|area| {
-                let cells = CalculatedCells::Pivot { id: None, area };
-                fixed_problem(cells, sheet)
-            }));
-        }
+        })?;
 
-        none_or(problems)?;
-        Ok(Self::of_this_person(Change::Shift {
-            sheet: sheet.sheet_id.clone(),
-            shift,
-        }))
+        let past_the_end = match shift {
+            Shift::Lines(lines) => lines_past_the_end(sheet, lines),
+            Shift::Part(_) | Shift::Cut(_) => None,
+        };
+        let fallen_off = past_the_end.map(|lines| Shift::Lines(LineShift::Remove(lines)));
+        let shifts = fallen_off.into_iter().chain([shift]);
+        let change = |shift| {
+            Self::of_this_person(Change::Shift {
+                sheet: sheet.sheet_id.clone(),
+                shift,
+            })
+        };
+        Ok(shifts.map(change).collect())
     }
 
     /// Also for a cut inside of one sheet.
@@ -150,6 +120,78 @@ fn none_or(problems: Vec<Problem>) -> Judged<()> {
     }
 }
 
+/// The last lines of a sheet that has as many as Excel allows, when an insert needs their
+/// place.
+pub(in crate::edits) fn lines_past_the_end(sheet: &EditedSheet, shift: LineShift) -> Option<Lines> {
+    let LineShift::Insert(inserted) = shift else {
+        return None;
+    };
+    let axis = inserted.axis();
+    let own = sheet.cells.lines(axis);
+    let first_without_place = axis.length().checked_sub(inserted.count())?;
+
+    Lines::between(axis, first_without_place, own.last())
+}
+
+fn line_problems(
+    sheet: &EditedSheet,
+    shift: LineShift,
+    workbook: &dyn EditedWorkbook,
+    given: &Permissions,
+) -> Vec<Problem> {
+    let on_sheet = |action| refused_on_sheet(sheet, action, workbook).into_iter();
+    let mut problems: Vec<Problem> = match shift {
+        // As in Excel: closed cells move along and stay closed.
+        LineShift::Insert(lines) => on_sheet(match lines.axis() {
+            Axis::Row => SheetAction::InsertRows,
+            Axis::Column => SheetAction::InsertColumns,
+        })
+        .collect(),
+        LineShift::Remove(lines) => {
+            let action = match lines.axis() {
+                Axis::Row => SheetAction::DeleteRows,
+                Axis::Column => SheetAction::DeleteColumns,
+            };
+            let area = sheet.cells.with_lines(lines);
+            let closed = closed_problems(&Target { sheet, area }, workbook, given);
+            on_sheet(action).chain(closed).collect()
+        }
+        LineShift::Move(moved) => {
+            let taken = sheet.cells.with_lines(moved.from());
+            let lost = lost_locks(sheet, taken, workbook, given);
+            on_sheet(SheetAction::MoveLines).chain(lost).collect()
+        }
+    };
+
+    let pivots = workbook.pivots(&sheet.sheet_id).into_iter();
+    let torn = pivots.filter(|pivot| tears_pivot(shift, *pivot));
+    problems.extend(torn.map(|area| {
+        let cells = CalculatedCells::Pivot { id: None, area };
+        fixed_problem(cells, sheet)
+    }));
+    problems
+}
+
+/// Spills aren't asked: Excel pushes cells beside and across one, and the spill then fills
+/// its cells again from where its formula is.
+fn push_problems(
+    sheet: &EditedSheet,
+    part: PartShift,
+    workbook: &dyn EditedWorkbook,
+    given: &Permissions,
+) -> Vec<Problem> {
+    // Behind the end of the sheet there is nothing to push.
+    let pushed = cells_not_left_alone(sheet.cells, part);
+    let held = pushed.into_iter().flat_map(|area| {
+        let target = Target { sheet, area };
+        let closed = closed_problems(&target, workbook, given).into_iter();
+        closed.chain(pivot_problem(&target, workbook))
+    });
+
+    let on_sheet = refused_on_sheet(sheet, SheetAction::PushCells, workbook);
+    on_sheet.into_iter().chain(held).collect()
+}
+
 fn closed_problems(
     target: &Target<'_>,
     workbook: &dyn ProtectedWorkbook,
@@ -159,13 +201,14 @@ fn closed_problems(
     refused.map(|cells| cells.problem).collect()
 }
 
-/// As Excel: a pivot moves or goes as a whole. It can't be cut out with its lines yet,
-/// because pivots don't follow them here.
+/// As Excel: lines can come and go around a pivot, not inside of it. Excel also lets it go
+/// or move with all of its lines. Here that is refused until the document holds the pivots:
+/// one whose cells were deleted would fill them again.
 fn tears_pivot(shift: LineShift, pivot: Area) -> bool {
     let is_taken_along = matches!(shift, LineShift::Move(moved)
         if moved.from().intersection(pivot.lines(shift.axis())).is_some());
     let parts = shift.split(pivot);
-    let is_whole = parts.is_empty() || matches!(parts.as_slice(), [(part, _)] if *part == pivot);
+    let is_whole = matches!(parts.as_slice(), [(part, _)] if *part == pivot);
 
     is_taken_along || !is_whole
 }
@@ -210,7 +253,8 @@ fn lost_locks(
 }
 
 /// A cut must not part cells from the ones that say whether they are locked, also
-/// if the caller may change them.
+/// if the caller may change them. Spills aren't asked: in Excel a cut of cells without
+/// their formula leaves them where they are, and one with the formula takes all along.
 fn cut_problems(
     source: &EditedSheet,
     target: &EditedSheet,
