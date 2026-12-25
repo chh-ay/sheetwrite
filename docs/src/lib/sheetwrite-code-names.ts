@@ -13,6 +13,7 @@ import { originalPositionFor, TraceMap } from "@jridgewell/trace-mapping";
 import { ExpressiveCode } from "expressive-code";
 import { format } from "prettier";
 
+import { type ApiPlace, apiPlaces } from "./api-declarations.js";
 import {
   apiMemberReferences,
   apiReferenceRoutes,
@@ -32,7 +33,11 @@ import {
   preludeWithout,
   resolveHoverPrelude,
 } from "./hover-preludes.js";
-import { SheetwriteTypeEngine, type SheetwriteTypeHover } from "./sheetwrite-type-engine.js";
+import {
+  type Declaration,
+  SheetwriteTypeEngine,
+  type SheetwriteTypeHover,
+} from "./sheetwrite-type-engine.js";
 import { lineStartOffsets } from "./source-offsets.js";
 
 const SUPPORTED_LANGUAGES = new Set(["ts", "tsx", "vue", "svelte"]);
@@ -100,14 +105,12 @@ interface RenderedHover {
   docs?: string;
   tags: readonly [name: string, text: string | undefined][];
   seeRoutes?: ReadonlyMap<string, string>;
-  referenceRoute?: string;
-  /**
-   * The page or member row that holds the hovered symbol's own examples;
-   * unset when the reference link is only the page of the symbol's type.
-   */
-  exampleRoute?: string;
-  /** When set, the trigger itself is an anchor: hover previews, click navigates. */
-  navigable?: boolean;
+  /** Where this code declares the name. */
+  declaredHere?: Declaration;
+  /** The page or member row of the name, or of the type of a name the sample declares. */
+  reference?: Pick<ApiPlace, "label" | "route">;
+  /** The reference is the name's own, not its type's: the name links there, and so do its examples. */
+  isOwnReference?: boolean;
   /** The token is an exported Sheetwrite API name, not a local or a member. */
   isApiName?: boolean;
   /**
@@ -468,6 +471,11 @@ async function svelte_source_hovers(
     const line_index = original.line;
     hovers.push({
       ...node,
+      declarations: node.declarations?.flatMap((declaration) => {
+        if (declaration.file !== undefined) return [declaration];
+        const place = maps_back({ ...declaration, target: node.target });
+        return place ? [{ line: place.line, character: place.column }] : [];
+      }),
       docs: node.docs?.trim() ? node.docs : script_documentation.get(node.target),
       line: line_index,
       character: original.column,
@@ -513,6 +521,11 @@ function remap_through_injection(
     if (position === null) continue;
     remapped.push({
       ...hover,
+      declarations: hover.declarations?.flatMap((declaration) => {
+        if (declaration.file !== undefined) return [declaration];
+        const place = original_position({ ...declaration, target: hover.target }, injection, lines);
+        return place ? [{ line: place.line, character: place.character }] : [];
+      }),
       line: position.line,
       character: position.character,
       start: position.start,
@@ -643,10 +656,10 @@ function see_also_targets(values: readonly string[], rendered: RenderedHover): E
 /** The explanation's one link line: "See also Grid, GridOptions · Example". */
 function links_line(see_also: readonly string[], rendered: RenderedHover, has_example: boolean) {
   const example =
-    has_example && rendered.exampleRoute !== undefined
+    has_example && rendered.isOwnReference && rendered.reference !== undefined
       ? h(
           "a.sw-code-explanation__tag-link",
-          { href: example_href(rendered.exampleRoute) },
+          { href: example_href(rendered.reference.route) },
           "Example",
         )
       : undefined;
@@ -689,7 +702,8 @@ function explanation_tags(rendered: RenderedHover): Element[] {
  * and the link to its reference page. `code-explanation-store.ts` moves it
  * into the page's store, and `code-explanations.ts` opens it under the line.
  */
-function explanation(rendered: RenderedHover, explanation_id: string): Element {
+function explanation(rendered: RenderedHover, explanation_id: string, name: string): Element {
+  const { declaredHere: declared_here, reference } = rendered;
   const tags = explanation_tags(rendered);
   return h(
     "div.sw-code-explanation",
@@ -709,8 +723,22 @@ function explanation(rendered: RenderedHover, explanation_id: string): Element {
       ]),
       rendered.docs ? h("span.sw-code-explanation__docs", clean_documentation(rendered.docs)) : [],
       ...tags,
-      rendered.referenceRoute
-        ? h("a.sw-code-explanation__link", { href: rendered.referenceRoute }, "Reference")
+      declared_here
+        ? h(
+            "button.sw-code-explanation__link",
+            {
+              type: "button",
+              dataSwGoesTo: `${declared_here.line}:${declared_here.character}:${name.length}`,
+            },
+            `Go to ${name} in this code`,
+          )
+        : [],
+      reference
+        ? h(
+            "a.sw-code-explanation__link",
+            { href: reference.route },
+            `${reference.label} in the reference`,
+          )
         : [],
     ],
   );
@@ -720,7 +748,7 @@ class SheetwriteHoverAnnotation extends ExpressiveCodeAnnotation {
   override readonly name = "sheetwrite-code-hover";
 
   constructor(
-    hover: SheetwriteTypeHover,
+    private readonly hover: SheetwriteTypeHover,
     private readonly rendered: RenderedHover,
     private readonly explanationId: string,
   ) {
@@ -735,14 +763,14 @@ class SheetwriteHoverAnnotation extends ExpressiveCodeAnnotation {
   override render({ nodesToTransform }: AnnotationRenderOptions): Element[] {
     const {
       isApiName: is_api_name,
-      navigable,
+      isOwnReference: is_own_reference,
       note,
-      referenceRoute: reference_route,
+      reference,
       symbol,
     } = this.rendered;
     // A link even though a click opens the explanation: it leads to the page
     // without script and with a modifier key, and a crawler follows it.
-    const is_link = navigable === true && reference_route !== undefined;
+    const is_link = is_own_reference === true && reference !== undefined;
     // The explanation holds links, and a link can't hold another: until the
     // store takes the explanation, the two stand side by side in a wrapper.
     return nodesToTransform.map((node) =>
@@ -750,7 +778,7 @@ class SheetwriteHoverAnnotation extends ExpressiveCodeAnnotation {
         h(
           is_link ? "a.sw-code-name" : "span.sw-code-name",
           {
-            ...(is_link ? { href: reference_route } : { role: "button" }),
+            ...(is_link ? { href: reference.route } : { role: "button" }),
             // One Tab stop per code block: `rovingCodeFocus` gives the block's
             // first name tabindex 0; arrow keys move between the others.
             tabIndex: -1,
@@ -763,7 +791,7 @@ class SheetwriteHoverAnnotation extends ExpressiveCodeAnnotation {
           },
           [node],
         ),
-        explanation(this.rendered, this.explanationId),
+        explanation(this.rendered, this.explanationId, this.hover.target),
       ]),
     );
   }
@@ -840,6 +868,17 @@ function type_route_of(
   return referenced_routes.size === 1 ? referenced_routes.values().next().value : undefined;
 }
 
+function first_place(
+  declarations: readonly Declaration[],
+  api_place: (declaration: Declaration) => ApiPlace | undefined,
+): ApiPlace | undefined {
+  for (const declaration of declarations) {
+    const place = api_place(declaration);
+    if (place !== undefined) return place;
+  }
+  return undefined;
+}
+
 class SheetwriteReferenceLinkAnnotation extends ExpressiveCodeAnnotation {
   override readonly name = "sheetwrite-code-ref";
 
@@ -865,6 +904,7 @@ export function sheetwriteCodeNames(options: SheetwriteCodeHoverOptions) {
   let reference_routes: ReadonlyMap<string, string> | undefined;
   let member_references: ReadonlyMap<string, MemberReference> | undefined;
   let symbol_previews: ReadonlyMap<string, SymbolPreview> | undefined;
+  let api_place: (declaration: Declaration) => ApiPlace | undefined = () => undefined;
   const preview_parts = new Map<string, { note: string; signature: ElementContent[] }>();
 
   // The build compiles every generated API page at once, and each asks for
@@ -881,6 +921,7 @@ export function sheetwriteCodeNames(options: SheetwriteCodeHoverOptions) {
         reference_routes = apiReferenceRoutes(manifest);
         member_references = apiMemberReferences(manifest);
         symbol_previews = apiSymbolPreviews(manifest);
+        api_place = apiPlaces(manifest);
       } catch {
         // Docs generation has not run yet; hovers simply render without links.
         reference_routes = new Map();
@@ -954,9 +995,8 @@ export function sheetwriteCodeNames(options: SheetwriteCodeHoverOptions) {
                   signature: structuredClone(parts.signature),
                   docs: preview.docs,
                   tags: preview.tags,
-                  referenceRoute: link.route,
-                  exampleRoute: link.route,
-                  navigable: true,
+                  reference: { label: name, route: link.route },
+                  isOwnReference: true,
                   isApiName: true,
                 },
                 explanationId(code_block, hover, link_index),
@@ -988,17 +1028,26 @@ export function sheetwriteCodeNames(options: SheetwriteCodeHoverOptions) {
           if (!accessible_signature) continue;
           // Import aliases and self-restating declarations waste the reader's hover.
           if (/^import\s/.test(accessible_signature)) continue;
-          // DOM and standard-library names (`document`, `style.height`) are
-          // never Sheetwrite APIs, even when a Sheetwrite member shares the name.
           const is_library_symbol = hover.origin === "lib";
-          // A name the sample declares (`const list = …`) is the sample's own:
-          // no Sheetwrite symbol is looked up by its name, though its type
-          // still links to the type's page.
-          const is_sample_symbol = hover.origin === "snippet";
-          const member_reference =
-            is_library_symbol || is_sample_symbol
+          const declarations = hover.declarations ?? [];
+          const at_name = declarations.find(({ file }) => file === undefined);
+          const declared_here =
+            at_name?.line === hover.line && at_name.character === hover.character
               ? undefined
-              : member_docs_for(hover.target, accessible_signature, members);
+              : at_name;
+          const own_place =
+            at_name === undefined ? first_place(declarations, api_place) : undefined;
+          // Of a function, the checker gives the type it returns, which is not what it is.
+          const is_function = accessible_signature.startsWith("function ");
+          const place =
+            own_place ??
+            (is_function ? undefined : first_place(hover.typeDeclarations ?? [], api_place));
+          // The checker finds no declaration for a framework's event (`@grid-change`).
+          const member_reference =
+            own_place?.member ??
+            (declarations.length === 0 && hover.origin === undefined
+              ? member_docs_for(hover.target, accessible_signature, members)
+              : undefined);
           // Without its own docs the hover shows the manifest member's summary and tags.
           const docs_from_member = hover.docs === undefined ? member_reference : undefined;
           const tags = docs_from_member?.tags ?? hover.tags ?? [];
@@ -1007,15 +1056,6 @@ export function sheetwriteCodeNames(options: SheetwriteCodeHoverOptions) {
             const restated = accessible_signature.replace(/[;,]\s*$/, "").replace(/\s+/g, " ");
             if (line.text.replace(/\s+/g, " ").includes(restated)) continue;
           }
-          // The symbol's own page or member row, which holds its examples;
-          // else the page of the one Sheetwrite type its signature names.
-          const own_route =
-            is_library_symbol || is_sample_symbol
-              ? undefined
-              : (routes.get(hover.target) ?? member_reference?.route);
-          const reference_route = is_library_symbol
-            ? undefined
-            : (own_route ?? type_route_of(accessible_signature, routes, hover.target));
           const rendered_signature = await signature_renderer.render({
             code: await format_signature(accessible_signature, SIGNATURE_WIDTH),
             language: "ts",
@@ -1049,10 +1089,10 @@ export function sheetwriteCodeNames(options: SheetwriteCodeHoverOptions) {
                 docs: hover.docs ?? docs_from_member?.docs,
                 tags,
                 seeRoutes: see_routes,
-                referenceRoute: reference_route,
-                exampleRoute: own_route,
-                navigable: reference_route !== undefined,
-                isApiName: !is_library_symbol && routes.has(hover.target),
+                declaredHere: declared_here,
+                reference: place,
+                isOwnReference: own_place !== undefined,
+                isApiName: own_place?.exported === hover.target,
                 symbol: is_library_symbol ? undefined : hover.target,
               },
               explanationId(code_block, hover, hover_index),

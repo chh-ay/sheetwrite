@@ -15,6 +15,8 @@ export interface ApiManifestShape {
       exports?: readonly {
         name: string;
         kind?: string;
+        /** `src/types/grid.ts#L1571`, from the package's folder. */
+        source?: string;
         signature?: string;
         documentation?: string;
         memberDocs?: readonly { name: string; documentation: string }[];
@@ -125,6 +127,42 @@ export function apiSymbolPreviews(manifest: ApiManifestShape): ReadonlyMap<strin
     }
   }
   return previews;
+}
+
+/** One export of a package, with where it is declared and its members' places. */
+export interface ApiSymbol {
+  name: string;
+  package: string;
+  source: string;
+  route: string;
+  members: ReadonlyMap<string, MemberReference>;
+}
+
+/** Every documented export; core and the root entry points come first. */
+export function apiSymbols(manifest: ApiManifestShape): ApiSymbol[] {
+  return core_first(manifest.packages).flatMap((pkg) =>
+    root_first(pkg.entryPoints)
+      .filter((entry) => entry.classification === "supported")
+      .flatMap((entry) => {
+        const pages = apiPageSlugs(entry.exports ?? []);
+        return (entry.exports ?? []).map((item) => {
+          const route = `/docs/api/${entry_slug(pkg.name, entry.subpath)}/${pages.get(item.name)}/`;
+          return {
+            name: item.name,
+            package: pkg.name.replace("@sheetwrite/", ""),
+            source: item.source ?? "",
+            route,
+            members: new Map(
+              (item.memberDocs ?? []).map((member) => {
+                const { docs = "", tags } = splitDocumentation(member.documentation);
+                const anchor = `${apiAnchor(item.name)}-${apiAnchor(member.name)}`;
+                return [member.name, { docs, tags, route: `${route}#${anchor}` }];
+              }),
+            ),
+          };
+        });
+      }),
+  );
 }
 
 /**

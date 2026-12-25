@@ -429,8 +429,12 @@ class LanguageServer {
     return hover?.contents?.value;
   }
 
-  async definitions(uri: string, position: LspPosition): Promise<Definition[]> {
-    const result = (await this.request("textDocument/definition", {
+  async definitions(
+    uri: string,
+    position: LspPosition,
+    of: "definition" | "typeDefinition" = "definition",
+  ): Promise<Definition[]> {
+    const result = (await this.request(`textDocument/${of}`, {
       textDocument: { uri },
       position,
     })) as LspLocation | LspLocation[] | null;
@@ -880,6 +884,7 @@ export class NativeTypeEngine {
       identifier: NativeIdentifier;
       quickInfo: NativeQuickInfo;
       definitions: Definition[];
+      types: Definition[];
     }[];
     try {
       const parsed = await this.identifiers(parser, file, sample);
@@ -892,10 +897,15 @@ export class NativeTypeEngine {
             : undefined;
           if (!quick_info?.text) return undefined;
           // Only positions with a hover ask where their symbol is declared.
+          const definitions = await server.definitions(uri, identifier);
+          const is_own = definitions.some(
+            (definition) => normalized_path(definition.file) === file,
+          );
           return {
             identifier,
             quickInfo: quick_info,
-            definitions: await server.definitions(uri, identifier),
+            definitions,
+            types: is_own ? await server.definitions(uri, identifier, "typeDefinition") : [],
           };
         }),
       );
@@ -905,7 +915,7 @@ export class NativeTypeEngine {
     }
     await phases.lookups;
     const hovers = await Promise.all(
-      answers.map(async ({ identifier, definitions, ...answer }) => {
+      answers.map(async ({ identifier, definitions, types, ...answer }) => {
         let { quickInfo: quick_info } = answer;
         if (identifier.propertyName && LITERAL_PROPERTY.test(quick_info.text)) {
           quick_info = (await this.declared_property(server, definitions, file)) ?? quick_info;
@@ -929,7 +939,17 @@ export class NativeTypeEngine {
           line: identifier.line,
           character: identifier.character,
         };
-        return this.hover(quick_info, position, origin);
+        const declared = (found: readonly Definition[]) =>
+          found.map((definition) => ({
+            ...(normalized_path(definition.file) === file ? {} : { file: definition.file }),
+            line: definition.position.line,
+            character: definition.position.character,
+          }));
+        return {
+          ...this.hover(quick_info, position, origin),
+          declarations: declared(definitions),
+          typeDeclarations: declared(types),
+        };
       }),
     );
     return hovers;
