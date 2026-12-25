@@ -91,7 +91,7 @@ fn an_edit_that_is_taken_back_leaves_the_whole_workbook_as_it_was() {
         shift_on("s1", LineShift::Remove(row(9))),
     ] {
         steps.make_confirmed(&[step]).unwrap();
-        let _calculated = steps.calculated_store();
+        _ = steps.calculated_store();
     }
     let row_count = steps.store().sheets[2].cells.row_count();
     let refused = [shift_on("s3", LineShift::Insert(row(1))), outside];

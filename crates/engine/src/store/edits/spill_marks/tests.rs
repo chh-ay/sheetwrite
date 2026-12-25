@@ -1,28 +1,60 @@
 use sheetwrite_base::{Axis, LineShift, Lines, Shift};
-use sheetwrite_document::{from_json, Change, ObjectChanges, SheetId};
+use sheetwrite_document::{from_json, Change, ObjectChanges, PassedEdit, SheetId, Undo};
 
-use crate::store::edits::changes_in_steps::WholeEdit;
+use crate::eval::RandomSource;
 use crate::store::edits::made_changes::tests::{block, cells, Content};
-use crate::store::edits::made_changes::MadeChanges;
+use crate::store::edits::tests::apply;
+use crate::store::object_formulas::ObjectFormulas;
 use crate::store::CellStore;
 
-fn empty() -> CellStore {
-    let mut store = CellStore::new();
-    let sheet = store.add_sheet(4, 8);
-    store.set_sheet_name(sheet, "s1", "Data");
-    store
+#[derive(Clone, Copy)]
+struct Entry {
+    row: usize,
+    column: usize,
+    formula: &'static str,
 }
 
 /// Both want C3.
-fn wide_and_high() -> [Change; 2] {
-    [((2, 0), "=SEQUENCE(1,3)"), ((0, 2), "=SEQUENCE(3)")]
-        .map(|(place, text)| cells(place, block(1, 1, &[Content::Formula(text)], None)))
+const WIDE: Entry = Entry {
+    row: 2,
+    column: 0,
+    formula: "=SEQUENCE(1,3)",
+};
+const HIGH: Entry = Entry {
+    row: 0,
+    column: 2,
+    formula: "=SEQUENCE(3)",
+};
+
+fn empty(seed: u64) -> CellStore {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(4, 8);
+    store.set_sheet_name(sheet, "s1", "Data");
+    store.random = RandomSource::from_state(seed);
+    store
 }
 
-fn own_edit(store: &mut CellStore, change: &Change) -> MadeChanges {
-    let mut steps = store.changes_in_steps(WholeEdit::New);
-    steps.make_confirmed(std::slice::from_ref(change)).unwrap();
-    steps.finish().unwrap()
+/// Makes the edit. Returns what others get of it, and its undo.
+fn own_edit(store: &mut CellStore, entry: Entry) -> (Vec<Change>, Undo) {
+    let Entry {
+        row,
+        column,
+        formula,
+    } = entry;
+    let target = format!("Data!{}{}", ["A", "B", "C"][column], row + 1);
+    let edit = format!(
+        r#"[{{"action":"writeCells","target":"{target}","values":[[{{"formula":"{formula}"}}]]}}]"#
+    );
+    let made = apply(store, &edit).1.unwrap().changes;
+
+    let content = block(1, 1, &[Content::Formula(formula)], None);
+    let sent = std::iter::once(cells((row, column), content));
+    (sent.chain(made.added).collect(), made.undo)
+}
+
+fn mark_count(store: &CellStore) -> usize {
+    let marks = store.sheet_objects(0, "spillHolder").unwrap();
+    marks.matches("cell").count()
 }
 
 /// What is in the cell that both want, and in the last cell of each.
@@ -32,34 +64,69 @@ fn shown(store: &CellStore) -> [f64; 3] {
 
 #[test]
 fn the_spill_that_held_the_cells_keeps_them_for_everyone() {
-    let [wide, high] = wide_and_high();
-    for (edits, expected) in [
-        ([&high, &wide], [3.0, 0.0, 2.0]),
-        ([&wide, &high], [3.0, 2.0, 0.0]),
+    for (edits, expected, marks) in [
+        ([HIGH, WIDE], [3.0, 0.0, 2.0], 0),
+        ([WIDE, HIGH], [3.0, 2.0, 0.0], 1),
     ] {
-        let (mut mine, mut theirs) = (empty(), empty());
+        let (mut mine, mut theirs) = (empty(1), empty(2));
         let mut last_undo = None;
-        for change in edits {
-            let made = own_edit(&mut mine, change);
-            let sent: Vec<_> = std::iter::once(change.clone()).chain(made.added).collect();
+        for edit in edits {
+            let (sent, undo) = own_edit(&mut mine, edit);
             theirs.make_confirmed(&sent).unwrap();
-            last_undo = Some(made.undo);
+            last_undo = Some(undo);
         }
         assert_eq!([shown(&mine), shown(&theirs)], [expected; 2]);
+        assert_eq!(mark_count(&theirs), marks);
 
         let redo = mine.make_undo(&last_undo.unwrap()).unwrap().undo;
-        assert_eq!(mine.sheet_objects(0, "spillHolder").as_deref(), Some("[]"));
+        assert_eq!(mark_count(&mine), 0);
         mine.make_undo(&redo).unwrap();
         assert_eq!(shown(&mine), expected);
+
+        // Nothing wants the cells of the first spill any more.
+        let alone = Entry {
+            formula: "=1",
+            ..edits[1]
+        };
+        own_edit(&mut mine, alone);
+        assert_eq!(mark_count(&mine), 0);
     }
+}
+
+/// Both mark A3, but one of them had put four rows above it.
+#[test]
+fn marks_that_two_people_make_at_the_same_time_stay_apart() {
+    let (mut first, mut second) = (empty(1), empty(2));
+    let rows = Lines::new(Axis::Row, 0, 4).unwrap();
+    let mut accepted = vec![Change::Shift {
+        sheet: SheetId::new("s1").unwrap(),
+        shift: Shift::Lines(LineShift::Insert(rows)),
+    }];
+    first.make_confirmed(&accepted).unwrap();
+
+    let mut waiting = Vec::new();
+    let mut undo_of_first = None;
+    for edit in [WIDE, HIGH] {
+        let (sent, undo) = own_edit(&mut first, edit);
+        accepted.extend(sent);
+        undo_of_first = Some(undo);
+        waiting.extend(own_edit(&mut second, edit).0);
+    }
+    let formulas = ObjectFormulas { tabs: &first.tabs };
+    let arrived = PassedEdit::new(&waiting, accepted, &formulas).unwrap();
+    first.make_confirmed(&arrived.left).unwrap();
+
+    let held = |store: &CellStore| [2, 6].map(|row| store.get_cell(0, row, 1).num());
+    assert_eq!(held(&first), [2.0, 2.0]);
+    first.make_undo(&undo_of_first.unwrap()).unwrap();
+    assert_eq!((held(&first), mark_count(&first)), ([2.0, 2.0], 1));
 }
 
 /// A mark can move onto a cell that somebody else has marked.
 #[test]
 fn two_marks_on_a_blank_cell_go_and_a_new_one_still_comes() {
-    let [wide, high] = wide_and_high();
-    let mut store = empty();
-    own_edit(&mut store, &wide);
+    let mut store = empty(1);
+    own_edit(&mut store, WIDE);
     let twice: ObjectChanges = from_json(
         r#"[{"type":"spillHolder","sheetId":"s1","put":{"id":"a","cell":"D8"}},
             {"type":"spillHolder","sheetId":"s1","put":{"id":"b","cell":"D8"}}]"#,
@@ -69,40 +136,8 @@ fn two_marks_on_a_blank_cell_go_and_a_new_one_still_comes() {
         .make_confirmed(&[Change::Document(twice.into())])
         .unwrap();
 
-    let made = own_edit(&mut store, &high);
+    own_edit(&mut store, HIGH);
 
-    assert!(made.added.is_some());
     assert_eq!(shown(&store), [3.0, 2.0, 0.0]);
-    let marks = store.sheet_objects(0, "spillHolder").unwrap();
-    assert_eq!(marks.matches(r#""cell":"A3""#).count(), 1);
-    assert_eq!(marks.matches("cell").count(), 1);
-}
-
-#[test]
-fn a_new_mark_leaves_one_alone_that_moved_away_from_its_cell() {
-    let mut store = empty();
-    let dispute = wide_and_high();
-    for change in &dispute {
-        own_edit(&mut store, change);
-    }
-    let rows = Lines::new(Axis::Row, 0, 4).unwrap();
-    let inserted = Change::Shift {
-        sheet: SheetId::new("s1").unwrap(),
-        shift: Shift::Lines(LineShift::Insert(rows)),
-    };
-    own_edit(&mut store, &inserted);
-    for change in &dispute {
-        own_edit(&mut store, change);
-    }
-
-    let held = [(2, 1), (6, 1)].map(|(row, column)| store.get_cell(0, row, column).num());
-    assert_eq!(held, [2.0, 2.0]);
-    assert_eq!(
-        store
-            .sheet_objects(0, "spillHolder")
-            .unwrap()
-            .matches("cell")
-            .count(),
-        2
-    );
+    assert_eq!(mark_count(&store), 1);
 }
