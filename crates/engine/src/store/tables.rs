@@ -243,15 +243,7 @@ impl CellStore {
         self.invalidate_table_pivots();
     }
 
-    /// Has the formulas follow the tables that the last move of cells has changed.
-    /// Only now that the cells are written: until then, a moved formula is read again
-    /// with the columns where they were.
-    pub(crate) fn follow_moved_tables(&mut self) {
-        let edits = self.read_last_moved_tables();
-        self.after_table_edits(&edits);
-    }
-
-    fn read_last_moved_tables(&mut self) -> Vec<TableEdit> {
+    pub(super) fn read_last_moved_tables(&mut self) -> Vec<TableEdit> {
         let Some(moved) = self.last_moved_objects() else {
             return Vec::new();
         };
@@ -259,9 +251,8 @@ impl CellStore {
         self.read_changed_tables(&tables_among(&moved.previous))
     }
 
-    /// [`Self::follow_moved_tables`] for whole lines: the references in the formulas
-    /// name the columns where they are now. [`Self::bind_moved_tables`] does the rest,
-    /// once the cells are in their places.
+    /// The tables that whole lines have moved, for [`Self::objects_follow`]: the
+    /// references in the formulas name the columns where they are now.
     ///
     /// Adds the formulas to `lost_cells` that lose a table without losing cells, such as
     /// `Sales[#Totals]` of a table without totals.
@@ -270,7 +261,7 @@ impl CellStore {
         sheet: SheetHandle,
         shift: LineShift,
         lost_cells: &mut Vec<CellBefore>,
-    ) {
+    ) -> Vec<TableEdit> {
         self.note_users_of_lost_tables(sheet, shift, lost_cells);
         let mut edits = self.read_last_moved_tables();
         let edited: FxHashSet<_> = edits.iter().map(|edit| edit.slot).collect();
@@ -289,7 +280,7 @@ impl CellStore {
             })
         }));
 
-        self.objects.moved_tables = edits;
+        edits
     }
 
     /// Before the tables are read again: the formulas are written with their names.
@@ -331,11 +322,6 @@ impl CellStore {
                 source: entry.source(&names).into_owned(),
             })
         }));
-    }
-
-    pub(crate) fn bind_moved_tables(&mut self) {
-        let edits = std::mem::take(&mut self.objects.moved_tables);
-        self.after_table_edits(&edits);
     }
 
     /// Whether a spill over `range` of `sheet` starts in a table or reaches

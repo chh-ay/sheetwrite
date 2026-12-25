@@ -17,7 +17,7 @@ use crate::graph::DirtyRect;
 use crate::permute::MovedColumn;
 use crate::sheet_handle::SheetHandle;
 use crate::store::lost_formulas::MoveLosses;
-use crate::store::objects::{ObjectMove, REFUSED_BY_OBJECT};
+use crate::store::objects::{status_of_move, ObjectMove};
 use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
 use crate::types::{cell_key, FormulaEntry, KIND_FORMULA};
 use sheetwrite_base::{
@@ -360,21 +360,14 @@ impl CellStore {
             },
             shift @ Shift::Lines(_) => ObjectMove::Shift(shift),
         };
-        if !self.objects_follow(sheets, cells) {
-            return REFUSED_BY_OBJECT;
-        }
+        status_of_move(self.objects_follow(sheets, cells, |store, _| {
+            store.move_cell_references(&edit);
+            let written =
+                store.move_block_cells(&edit, revision) && store.clear_shift_gap(&edit, revision);
+            store.graph.invalidate();
 
-        self.move_cell_references(&edit);
-        let written =
-            self.move_block_cells(&edit, revision) && self.clear_shift_gap(&edit, revision);
-        self.graph.invalidate();
-        if written {
-            self.follow_moved_tables();
-            BLOCK_OK
-        } else {
-            self.take_back_objects();
-            BLOCK_RESOURCE_LIMIT
-        }
+            written.then_some(())
+        }))
     }
 
     #[expect(

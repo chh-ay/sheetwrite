@@ -31,8 +31,6 @@ pub(crate) struct WorkbookObjects {
     /// Where merges came or went since the last calculation. The spills there run
     /// again.
     pub(in crate::store) moved_merges: Vec<(SheetId, DirtyRect)>,
-    /// Of a move whose cells aren't in their places yet.
-    pub(in crate::store) moved_tables: Vec<TableEdit>,
 }
 
 /// What belongs to a move of cells and is checked together with it.
@@ -83,6 +81,22 @@ enum LastMove {
 /// The status of an edit that an object refuses, such as a cut through a merge.
 /// [`CellStore::take_moved_objects`] says which.
 pub(crate) const REFUSED_BY_OBJECT: u32 = 5;
+
+/// Why cells stayed where they were.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum NotMoved {
+    /// [`CellStore::take_moved_objects`] says by which object.
+    Refused,
+    NoRoom,
+}
+
+pub(crate) const fn status_of_move(moved: Result<(), NotMoved>) -> u32 {
+    match moved {
+        Ok(()) => BLOCK_OK,
+        Err(NotMoved::Refused) => REFUSED_BY_OBJECT,
+        Err(NotMoved::NoRoom) => BLOCK_RESOURCE_LIMIT,
+    }
+}
 
 /// How cells move, without the ids of the sheets.
 #[derive(Clone, Copy, Debug)]
@@ -272,15 +286,34 @@ impl CellStore {
         }
     }
 
-    /// Follows cells that move from the first sheet to the second, or on one
-    /// sheet. Returns `false`, changing nothing, when an object refuses the edit;
-    /// the cells must stay then.
-    pub(crate) fn objects_follow(
+    /// Moves cells from the first sheet to the second, or on one sheet, and the
+    /// objects with them. `move_cells` runs once the objects are in their places, and
+    /// returns `None` when it leaves the cells where they were. Then the objects go
+    /// back, too.
+    ///
+    /// Formulas follow the tables last: until the cells are written, a moved formula
+    /// is read with the columns where they were. A move of whole lines has to read the
+    /// tables earlier, and adds what it has read to the list.
+    pub(crate) fn objects_follow<T>(
         &mut self,
         sheets: [SheetHandle; 2],
         cells: ObjectMove<'_>,
-    ) -> bool {
-        self.objects.follow(&self.tabs, sheets, cells)
+        move_cells: impl FnOnce(&mut Self, &mut Vec<TableEdit>) -> Option<T>,
+    ) -> Result<T, NotMoved> {
+        if !self.objects.follow(&self.tabs, sheets, cells) {
+            return Err(NotMoved::Refused);
+        }
+
+        let mut moved_tables = Vec::new();
+        let Some(moved) = move_cells(self, &mut moved_tables) else {
+            self.take_back_objects();
+            return Err(NotMoved::NoRoom);
+        };
+
+        moved_tables.extend(self.read_last_moved_tables());
+        self.after_table_edits(&moved_tables);
+
+        Ok(moved)
     }
 
     /// Has the next move of cells do this, too. Afterwards, call
@@ -330,12 +363,10 @@ impl CellStore {
     }
 
     /// Puts the objects back when their cells couldn't move after all.
-    pub(crate) fn take_back_objects(&mut self) {
+    fn take_back_objects(&mut self) {
         if let LastMove::Moved(moved) = std::mem::take(&mut self.objects.last_move) {
             let tables = tables_among(&moved.previous);
             self.objects.document.take_back_objects(moved);
-
-            self.objects.moved_tables.clear();
             self.read_changed_tables(&tables);
         }
     }
