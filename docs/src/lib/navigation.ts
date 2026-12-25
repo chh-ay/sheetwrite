@@ -42,28 +42,25 @@ interface NavigationGroup extends NavigationEntry {
 export type NavigationItem = NavigationPage | NavigationGroup;
 
 /**
- * The parts of the site a page belongs to. Each part of the documentation
- * has its own sidebar. `releases` has no place among the header's sections:
- * the header's version link leads to it.
+ * The parts of the site a page belongs to: the kinds of page of
+ * https://diataxis.fr, and the showcases. `releases` has no sheet tab: the
+ * title bar's version leads to it.
  */
-export type DocsTabId = "start" | "guides" | "api" | "compatibility" | "releases" | "showcases";
+export type DocsTabId = "learn" | "howto" | "reference" | "explain" | "releases" | "showcases";
 
-/** One of the header's sections: its name and the page it opens. */
+/** One of the sheet tabs: its name and the page it opens. */
 export interface DocsTab {
   readonly id: DocsTabId;
   readonly label: string;
   readonly href: string;
 }
 
-/**
- * The header's sections, in order, the same on every page of the site: by
- * what a visitor came to do. Showcases leaves the documentation.
- */
+/** The sheet tabs after Home, in order, the same on every page: by what a reader came to do. */
 export const DOCS_TABS: readonly DocsTab[] = [
-  { id: "start", label: "Get started", href: "/docs/start/" },
-  { id: "guides", label: "Guides", href: "/docs/" },
-  { id: "api", label: "API", href: "/docs/api/" },
-  { id: "compatibility", label: "Compatibility", href: "/docs/reference/compatibility-limits/" },
+  { id: "learn", label: "Learn", href: "/docs/start/" },
+  { id: "howto", label: "How to", href: "/docs/features/" },
+  { id: "reference", label: "Reference", href: "/docs/reference/" },
+  { id: "explain", label: "How it works", href: "/docs/concepts/" },
   { id: "showcases", label: "Showcases", href: "/showcases/" },
 ];
 
@@ -161,19 +158,19 @@ function listed_pages(name: keyof typeof docsMenu.lists): readonly NavigationIte
 }
 
 export const DOCS_NAVIGATION: readonly NavigationSection[] = [
-  { label: "Overview", tab: "guides", items: listed_pages("overview") },
-  folder_section("start", "start"),
-  folder_section("frameworks", "start"),
-  folder_section("concepts", "guides"),
-  folder_section("features", "guides"),
-  folder_section("import-export", "guides"),
-  folder_section("tutorials", "start"),
-  folder_section("performance", "guides"),
-  folder_section("reference", "api"),
+  { label: "Overview", tab: "learn", items: listed_pages("overview") },
+  folder_section("start", "learn"),
+  folder_section("frameworks", "learn"),
+  folder_section("concepts", "explain"),
+  folder_section("features", "howto"),
+  folder_section("import-export", "howto"),
+  folder_section("tutorials", "learn"),
+  folder_section("performance", "explain"),
+  folder_section("reference", "reference"),
   {
     // Generated from package exports; api-nav.json is emitted by docs:generate.
     label: API_PACKAGES_LABEL,
-    tab: "api",
+    tab: "reference",
     glyph: "site:packages",
     items: [
       { label: "All entry points", href: "/docs/api/", icon: "package" },
@@ -182,7 +179,7 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
   },
   {
     label: "Formula functions",
-    tab: "api",
+    tab: "reference",
     glyph: "autoSum",
     items: [
       { label: "Overview", href: "/docs/reference/formula-functions/", icon: "formula" },
@@ -192,7 +189,7 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
   {
     // What matches Excel, what differs and how it is checked, in one place.
     label: "Compatibility with Excel",
-    tab: "compatibility",
+    tab: "reference",
     glyph: "site:compatibility",
     items: listed_pages("compatibility"),
   },
@@ -215,7 +212,7 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
   },
 ];
 
-/** The sections a tab's sidebar lists. */
+/** The sections of a tab, as Contents lists them. */
 export function tabSections(tab: DocsTabId): readonly NavigationSection[] {
   return DOCS_NAVIGATION.filter((section) => section.tab === tab);
 }
@@ -229,10 +226,11 @@ export function tabForHref(activeHref: string | undefined): DocsTabId {
   const section = nearestNavigationItem(activeHref)?.section;
   const tab = DOCS_NAVIGATION.find((entry) => entry.label === section)?.tab;
   if (tab !== undefined) return tab;
-  if (activeHref?.startsWith("/docs/api/")) return "api";
-  if (activeHref?.startsWith("/docs/reference/formula-functions/")) return "api";
+  if (activeHref?.startsWith("/docs/api/") || activeHref?.startsWith("/docs/reference/")) {
+    return "reference";
+  }
   if (activeHref?.startsWith(releaseFacts.releasesHref)) return "releases";
-  return "guides";
+  return "howto";
 }
 
 /** Depth-first pages of a tree, in the order a reader sees them in the sidebar. */
@@ -292,6 +290,47 @@ export function navigationBadge(
     badge ??= child_badge;
   }
   return badge;
+}
+
+/** A page's group: the pages that stand beside its title. */
+export interface PageGroup {
+  readonly label: string;
+  readonly pages: readonly NavigationPage[];
+  /** Pages of the group that `pages` leaves out. */
+  readonly hidden: number;
+}
+
+/** More cells than this make the head of a page taller than its title. */
+const MOST_NEIGHBOURS = 8;
+
+/**
+ * The pages of a page's own group, in order; of a long group those around
+ * the page. A group inside it stands for itself, with its first page's address.
+ */
+export function pageGroup(activeHref: string | undefined): PageGroup | undefined {
+  const location = nearestNavigationItem(activeHref);
+  if (location === undefined) return undefined;
+  const group = location.ancestors.at(-1);
+  const section = DOCS_NAVIGATION.find(({ label }) => label === location.section);
+  const items = group?.items ?? section?.items ?? [];
+  const pages = items.flatMap((item) => {
+    const href = is_page(item) ? item.href : navigationPages([item])[0]?.href;
+    return href === undefined ? [] : [{ label: item.label, href }];
+  });
+  if (pages.length < 2) return undefined;
+  const at = Math.max(
+    0,
+    pages.findIndex(({ href }) => href === location.href),
+  );
+  const first = Math.min(
+    Math.max(0, at - MOST_NEIGHBOURS / 2 + 1),
+    Math.max(0, pages.length - MOST_NEIGHBOURS),
+  );
+  return {
+    label: group?.label ?? location.section,
+    pages: pages.slice(first, first + MOST_NEIGHBOURS),
+    hidden: Math.max(0, pages.length - MOST_NEIGHBOURS),
+  };
 }
 
 export interface DocumentNeighbours {

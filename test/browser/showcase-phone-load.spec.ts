@@ -81,7 +81,7 @@ test.describe("on a phone", () => {
     const options = grid.getByRole("button", { name: /^Options for .* sheet$/ });
     await expect(options).toBeAttached({ timeout: PAINT_MS });
     // Scroll the page, not the tab strip, so the strip stays where the grid left it.
-    await grid.evaluate((element) => element.scrollIntoView({ block: "end" }));
+    await grid.evaluate((element) => element.scrollIntoView({ block: "center" }));
     await nextFrames(page);
     // A tap lands on whatever is drawn at the button's centre, as a finger would.
     const box = await options.boundingBox();

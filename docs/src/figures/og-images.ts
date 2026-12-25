@@ -54,6 +54,8 @@ const PATH_SECTIONS: Readonly<Record<string, string>> = {
   vanilla: "Frameworks",
 };
 
+const HOME_SECTION = "Spreadsheet library";
+
 /** The key of a page's section: the segment after `/docs/`, or the first one outside the docs. */
 const section_key = (href: string) => href.split("/")[href.startsWith("/docs/") ? 2 : 1] ?? "";
 
@@ -102,9 +104,7 @@ function card_page(path: string, href: string): CardPage | undefined {
   if (title === undefined || description === undefined || cardHref(href) !== href) {
     return undefined;
   }
-  // The landing page's section is its own eyebrow.
-  const section = href === "/" ? element_text(html, 'p class="sw-lp-eyebrow"') : section_of(href);
-  if (section === undefined) throw new Error("The landing page has no eyebrow for its card");
+  const section = href === "/" ? HOME_SECTION : section_of(href);
   return {
     href,
     title: decode_entities(title).trim(),

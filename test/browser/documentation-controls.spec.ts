@@ -2,8 +2,8 @@ import type { Locator, Page } from "@playwright/test";
 
 import { BOX_ROUNDING_PX, expect, siteUrl, test, waitForHydration } from "./fixtures.js";
 
-// Shared docs controls in a real browser; code-enhancements and
-// code-popover-placement unit tests own their logic.
+// Shared docs controls in a real browser; the code-enhancements unit tests own
+// their logic.
 
 const INSTALLATION_URL = siteUrl("/docs/start/installation/");
 const FIRST_GRID_URL = siteUrl("/docs/start/first-grid/");
@@ -127,228 +127,155 @@ test("with storage blocked, a malformed fragment and forced colors, preference c
   await tabs.nth(1).click();
   await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
   // Each framework tab holds its own install command; use the visible one.
-  const terminal = page.locator(".sw-terminal:visible").first();
-  await terminal.getByRole("tab", { name: "pnpm", exact: true }).click();
-  await expect(terminal.locator("pre")).toContainText("pnpm add");
+  const install = page.locator(".sw-install:visible").first();
+  await install.getByLabel("Package manager").selectOption("pnpm");
+  await expect(install).toContainText("pnpm add");
 
   const theme = await page.evaluate(() => document.documentElement.dataset.theme);
   await theme_button.click();
   await expect(page.locator("html")).not.toHaveAttribute("data-theme", theme ?? "");
 });
 
-test("the package command shares the code block's copy button, and its feedback follows the copied command", async ({
+test("one choice of the package manager counts for every install command, and Copied means the shown one", async ({
   page,
 }) => {
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  await page.setViewportSize({ width: 1440, height: 900 });
   // A paused clock keeps the feedback timer from clearing "Copied" on its own.
   await page.clock.install();
   await page.goto(INSTALLATION_URL);
   await waitForHydration(page);
   await page.clock.pauseAt(Date.now() + CLOCK_PAUSE_LEAD_MS);
-  const tab = page.getByRole("tabpanel").filter({ visible: true }).first();
-  const terminal = tab.locator(".sw-terminal").first();
-  const command_copy = terminal.locator(".sw-terminal__copy");
-  const block_copy = tab.locator(".expressive-code .copy button").first();
-  await tab.locator(".expressive-code .frame").first().hover();
-  const [command, block] = await Promise.all([
-    command_copy.boundingBox(),
-    block_copy.boundingBox(),
-  ]);
-  if (command === null || block === null) throw new Error("A copy button has no box.");
-  expect([command.width, command.height]).toEqual([block.width, block.height]);
-  // Both show only the icon; the label is for screen readers.
-  const visible_label_width = await command_copy
-    .locator("span")
-    .evaluate((label) => label.getBoundingClientRect().width);
-  expect(visible_label_width).toBeLessThanOrEqual(1);
-  const [command_radius, block_radius] = await Promise.all(
-    [command_copy, block_copy].map((button) =>
-      button.evaluate((element) => getComputedStyle(element).borderTopLeftRadius),
-    ),
-  );
-  expect(command_radius).toBe(block_radius);
+  const install = page.locator(".sw-install:visible").first();
+  const manager = install.getByLabel("Package manager");
+  const copy = install.getByRole("button");
+  const box = await install.boundingBox();
 
-  await terminal.getByRole("tab", { name: "npm", exact: true }).click();
-  await terminal.getByRole("button", { name: "Copy" }).click();
-  await expect(terminal.getByRole("button", { name: "Copied" })).toBeVisible();
-  await terminal.getByRole("tab", { name: "pnpm", exact: true }).click();
-  await expect(command_copy).toHaveText("Copy");
+  await manager.selectOption("npm");
+  await copy.click();
+  await expect(copy).toHaveText("Copied");
+  expect(await install.boundingBox()).toEqual(box);
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("npm install");
+
+  await manager.selectOption("yarn");
+  await expect(copy).toHaveText("Copy");
+  // The next page starts on timers.
+  await page.clock.resume();
+  await page.goto(FIRST_GRID_URL);
+  await waitForHydration(page);
+  await expect(page.locator(".sw-install:visible").first()).toContainText("yarn add");
 });
 
-/** Longer than the popover close delay, so a scheduled close has run. */
-const AFTER_POPOVER_CLOSE_MS = 300;
+test("a package manager chosen before the page's code has loaded counts", async ({ page }) => {
+  const { promise: held, resolve: release } = Promise.withResolvers<void>();
+  await page.route("**/*.js", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto(FIRST_GRID_URL, { waitUntil: "commit" });
+  const install = page.locator(".sw-install").first();
+  await install.getByLabel("Package manager").selectOption("pnpm");
+  await expect(install).toContainText("npm install");
+  release();
+  await expect(install).toContainText("pnpm add");
+  await expect(install.getByLabel("Package manager")).toHaveValue("pnpm");
+});
 
-/** The first code trigger whose hover panel holds a link the reader can focus. */
-async function popover_with_link(page: Page): Promise<{ trigger: Locator; panelId: string }> {
+const PHONE_VIEWPORT = { width: 390, height: 844 };
+
+/** The complete first grid's code, and a name in it that leads to a reference page. */
+async function first_grid_code(page: Page): Promise<{ code: Locator; name: Locator }> {
   // The URL and shell can change before lazy MDX replaces the old article.
-  // Scope discovery to this page's example, never the outgoing page's triggers.
   const example = page.getByRole("figure", { name: "Complete first grid", exact: true });
   await expect(example).toBeVisible();
-  // Panels wait in the page's inert store until a trigger opens one.
-  const find_panel_id = () =>
-    example.evaluate((element) => {
-      const stores = [
-        ...document.querySelectorAll<HTMLTemplateElement>("template.sw-code-popover-store"),
-      ];
-      for (const trigger of element.querySelectorAll<HTMLElement>(
-        "[data-sw-code-popover-trigger]",
-      )) {
-        const id = trigger.dataset.swCodePopoverTrigger ?? "";
-        if (stores.some((store) => store.content.getElementById(id)?.querySelector("a[href]"))) {
-          return id;
-        }
-      }
-      return "";
-    });
-  // The article mounts after hydration and after client-side navigation.
-  await expect.poll(find_panel_id).not.toBe("");
-  const panel_id = await find_panel_id();
   return {
-    trigger: page.locator(`[data-sw-code-popover-trigger="${panel_id}"]`).first(),
-    panelId: panel_id,
+    code: example.locator("pre"),
+    name: example.locator("a[data-sw-explains][href]", { hasText: "createGrid" }).first(),
   };
 }
 
-test("a code popover opens alike on focus and hover, holds while its link has focus, and stays single across visits", async ({
+test("resting on a code name shows a note beside the code; a click explains it under its line", async ({
   page,
 }) => {
-  await page.clock.install();
   await page.goto(FIRST_GRID_URL);
   await waitForHydration(page);
-  const { trigger, panelId: panel_id } = await popover_with_link(page);
-  const panel = page.locator(`[id="${panel_id}"]`);
+  const { code, name } = await first_grid_code(page);
+  const note = code.locator(".sw-code-note");
+  const explanation = code.getByRole("group", { name: "createGrid", exact: true });
+  const height = (await code.boundingBox())?.height;
 
-  await trigger.focus();
-  await expect(panel).toBeVisible();
-  await expect(trigger).toHaveAccessibleDescription(/\S/);
-  await expect(page.locator(`body > [id="${panel_id}"]`)).toHaveCount(1);
-  const focused_text = await panel.innerText();
-  await panel.locator("a[href]").first().focus();
-  await page.mouse.move(0, 0);
-  await page.clock.runFor(AFTER_POPOVER_CLOSE_MS);
-  await expect(panel).toBeVisible();
+  await name.hover();
+  await expect(note).toBeVisible();
+  expect((await code.boundingBox())?.height).toBe(height);
+  const text_end = await name.evaluate((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element.closest(".code") ?? element);
+    return range.getBoundingClientRect().right;
+  });
+  expect((await note.boundingBox())?.x).toBeGreaterThan(text_end);
+
+  await name.click();
+  await expect(page).toHaveURL(FIRST_GRID_URL);
+  await expect(note).toHaveCount(0);
+  const line = await name.boundingBox();
+  const opened = await explanation.boundingBox();
+  if (line === null || opened === null) throw new Error("The name or its explanation has no box.");
+  expect(opened.y).toBeGreaterThanOrEqual(line.y + line.height - BOX_ROUNDING_PX);
+  await expect(explanation.getByRole("link", { name: "Reference" })).toHaveAttribute(
+    "href",
+    (await name.getAttribute("href")) ?? "",
+  );
+
+  // Selecting the code leaves the explanation out.
+  const selected = await code.evaluate((element) => {
+    getSelection()?.selectAllChildren(element);
+    return getSelection()?.toString() ?? "";
+  });
+  expect(selected).toContain("createGrid(");
+  expect(selected).not.toContain("Reference");
+
+  await explanation.getByRole("link", { name: "Reference" }).focus();
   await page.keyboard.press("Escape");
-  await expect(panel).toBeHidden();
-  await expect(trigger).toBeFocused();
+  await expect(explanation).toHaveCount(0);
+  await expect(name).toBeFocused();
+});
 
-  await trigger.blur();
-  await trigger.hover();
-  await expect(panel).toBeVisible();
-  expect(await panel.innerText()).toBe(focused_text);
-
+test("code names still explain themselves after a visit to another page", async ({ page }) => {
+  await page.goto(FIRST_GRID_URL);
+  await waitForHydration(page);
+  await (await first_grid_code(page)).name.click();
   await page
-    .getByRole("navigation", { name: "Documentation" })
+    .getByRole("navigation", { name: "Getting started" })
     .getByRole("link", { name: "Installation", exact: true })
     .click();
   await expect(page).toHaveURL(INSTALLATION_URL);
-  await expect(panel).toHaveCount(0);
+  await expect(page.locator(".sw-code-explanation")).toHaveCount(0);
   await page.goBack();
   await expect(page).toHaveURL(FIRST_GRID_URL);
-  await (await popover_with_link(page)).trigger.focus();
-  await expect(panel).toHaveCount(1);
+  const { code, name } = await first_grid_code(page);
+  await name.click();
+  await expect(code.getByRole("group")).toHaveCount(1);
 });
-
-/** The panel's distance from its symbol (`PANEL_OFFSET_PX` in `code-popovers.ts`). */
-const POPOVER_GAP_PX = 8;
-/** The panel's width cap: 35rem at the 16 px root size. */
-const POPOVER_MAX_WIDTH_PX = 560;
-/** How far from the scrolled code panel's left edge the 390 px run brings the symbol. */
-const SCROLLED_SYMBOL_INSET_PX = 16;
-const PHONE_VIEWPORT = { width: 390, height: 844 };
-
-// Below 48rem code lines do not wrap: the code panel scrolls, and the 390 px
-// run scrolls it so the symbol sits past the panel's scrolled-off start.
-for (const { scrolled, ...viewport } of [
-  { width: 1440, height: 900, scrolled: false },
-  { width: 834, height: 1112, scrolled: false },
-  { ...PHONE_VIEWPORT, scrolled: true },
-]) {
-  test(`at ${viewport.width} px a code popover opens 8 px from its symbol and inside the viewport`, async ({
-    page,
-  }) => {
-    await page.setViewportSize(viewport);
-    await page.emulateMedia({ colorScheme: "dark" });
-    await page.goto(INSTALLATION_URL);
-    await waitForHydration(page);
-    const trigger = page.locator('[data-sw-symbol="createGrid"]').filter({ visible: true }).first();
-    const panel = page.locator(
-      `[id="${await trigger.getAttribute("data-sw-code-popover-trigger")}"]`,
-    );
-    if (scrolled) {
-      // The hit test below needs the symbol on screen, wherever the page puts it.
-      await trigger.scrollIntoViewIfNeeded();
-      const scroll = await trigger.evaluate((symbol, inset) => {
-        const code = symbol.closest("pre");
-        if (code === null) throw new Error("The symbol is not in a code panel.");
-        const before = { scrollWidth: code.scrollWidth, clientWidth: code.clientWidth };
-        code.scrollLeft +=
-          symbol.getBoundingClientRect().left - code.getBoundingClientRect().left - inset;
-        const shown = symbol.getBoundingClientRect();
-        const panel_box = code.getBoundingClientRect();
-        const hit = document.elementFromPoint(
-          shown.left + shown.width / 2,
-          shown.top + shown.height / 2,
-        );
-        return {
-          ...before,
-          scrollLeft: code.scrollLeft,
-          insidePanel: shown.left >= panel_box.left && shown.right <= panel_box.right,
-          symbolOnTop: hit !== null && symbol.contains(hit),
-        };
-      }, SCROLLED_SYMBOL_INSET_PX);
-      expect(scroll.scrollWidth).toBeGreaterThan(scroll.clientWidth);
-      expect(scroll.scrollLeft).toBeGreaterThan(0);
-      expect(scroll.insidePanel).toBe(true);
-      expect(scroll.symbolOnTop).toBe(true);
-    }
-
-    await trigger.hover();
-    await expect(panel).toBeVisible();
-    const symbol = await trigger.boundingBox();
-    const box = await panel.boundingBox();
-    if (symbol === null || box === null) throw new Error("The symbol or its panel has no box.");
-    const opens_below = box.y >= symbol.y + symbol.height;
-    const gap = opens_below ? box.y - (symbol.y + symbol.height) : symbol.y - (box.y + box.height);
-    expect(Math.abs(gap - POPOVER_GAP_PX)).toBeLessThanOrEqual(BOX_ROUNDING_PX);
-    // The panel starts at the symbol's column, unless that would push it past the viewport.
-    expect(box.x).toBeLessThanOrEqual(symbol.x + BOX_ROUNDING_PX);
-    expect(box.x + box.width).toBeGreaterThan(symbol.x);
-    expect(
-      box.x >= 0 &&
-        box.y >= 0 &&
-        box.x + box.width <= viewport.width &&
-        box.y + box.height <= viewport.height,
-    ).toBe(true);
-    expect(box.width).toBeLessThanOrEqual(POPOVER_MAX_WIDTH_PX);
-  });
-}
 
 test.describe("on a touch screen", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: PHONE_VIEWPORT });
 
-  test("the first tap on a linked code name opens its panel, which links to the API page", async ({
+  test("a tap explains a code name within the visible width, also when the code is scrolled", async ({
     page,
   }) => {
     await page.goto(FIRST_GRID_URL);
     await waitForHydration(page);
-    const trigger = page
-      .getByRole("figure", { name: "Complete first grid", exact: true })
-      .locator("a[data-sw-code-popover-trigger][href]")
-      .first();
-    await expect(trigger).toBeVisible();
-    const panel = page.locator(
-      `[id="${await trigger.getAttribute("data-sw-code-popover-trigger")}"]`,
-    );
-
-    await trigger.tap();
-    await expect(panel).toBeVisible();
+    const { code, name } = await first_grid_code(page);
+    await code.evaluate((element) => {
+      element.scrollLeft = 24;
+    });
+    await name.tap();
     await expect(page).toHaveURL(FIRST_GRID_URL);
-    await expect(panel.getByRole("link", { name: "API reference" })).toHaveAttribute(
-      "href",
-      (await trigger.getAttribute("href")) ?? "",
-    );
+    const explanation = code.getByRole("group");
+    await expect(explanation).toBeVisible();
+    const box = await explanation.boundingBox();
+    if (box === null) throw new Error("The explanation has no box.");
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(PHONE_VIEWPORT.width);
   });
 });
 

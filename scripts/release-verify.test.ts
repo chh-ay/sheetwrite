@@ -1,5 +1,4 @@
-import { afterEach, describe, expect, it } from "bun:test";
-import { rmSync } from "node:fs";
+import { describe, expect, it } from "bun:test";
 import { resolve } from "node:path";
 
 import {
@@ -9,10 +8,6 @@ import {
 } from "./release-verify.js";
 
 const repository_root = resolve(import.meta.dir, "..");
-
-afterEach(() => {
-  rmSync(resolve(import.meta.dir, "size-report-failure.json"), { force: true });
-});
 
 function guarded_run(command: readonly [string, ...string[]]): {
   readonly exitCode: number | null;

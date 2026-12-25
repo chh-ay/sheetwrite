@@ -16,6 +16,7 @@ import artStylesheet from "../art/art.css?url";
 import stylesheet from "../styles/showcases/interoperability.css?url";
 import targetsStylesheet from "../styles/showcases/touch-targets.css?url";
 import layoutStylesheet from "@docs/styles/showcase-layout.css?url";
+import workbookStylesheet from "@docs/styles/showcase-workbook.css?url";
 
 const description =
   "XLSX round-trips, independent fixture files, CSV/TSV, fidelity warnings and resource limits, all running Sheetwrite's published APIs in your browser.";
@@ -32,6 +33,7 @@ export const Route = createFileRoute("/showcases/interoperability")({
       { rel: "stylesheet", href: targetsStylesheet },
       { rel: "stylesheet", href: layoutStylesheet },
       { rel: "stylesheet", href: stylesheet },
+      { rel: "stylesheet", href: workbookStylesheet },
     ],
   }),
   component: InteroperabilityShowcase,

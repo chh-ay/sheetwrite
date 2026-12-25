@@ -1304,7 +1304,8 @@ export function paintFrame(
       if (x + w <= g || x >= width) continue;
       const merge =
         merge_map !== undefined ? merge_map.get(row * MERGE_KEY_STRIDE + col) : undefined;
-      if (merge && (merge.r0 !== row || merge.c0 !== col)) continue; // covered by a merge
+      const merge_col = merge?.hiddenStart?.shownCol ?? merge?.c0;
+      if (merge && (merge.r0 !== row || merge_col !== col)) continue; // covered by a merge
       const cw = merge ? col_x[merge.c1 + 1]! - col_x[merge.c0]! : w;
       const ch = merge
         ? merge_row_span_height(merge, view.rows.start, n_rows, row_heights, row_height)
@@ -2341,6 +2342,12 @@ export interface MergeRect {
   readonly c0: number;
   readonly r1: number;
   readonly c1: number;
+  /** For a merge whose first cell, which has its value and look, is hidden. */
+  readonly hiddenStart?: {
+    readonly dataRow: number;
+    /** The first column that shows. */
+    readonly shownCol: number;
+  };
 }
 
 type MergeAxisIndex = readonly [

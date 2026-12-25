@@ -1,7 +1,6 @@
 // The visual summary of each release post: one tile per highlight, led by its
-// number or its one-word change, and for the Releases index one card per
-// release with its headline. The words live with each release in
-// lib/releases.ts, so a release added there shows in both figures.
+// number or its one-word change. The words live with each release in
+// lib/releases.ts.
 import type { JSX } from "solid-js";
 
 import { RELEASES, type Release } from "../lib/releases.js";
@@ -28,45 +27,7 @@ function ReleaseSummary(props: Readonly<{ release: Release }>) {
   );
 }
 
-/**
- * The Releases index: one card per release, newest first, with its headline.
- * When the cards don't fill the last row, the newest release takes the short
- * row at the top, so the grid never ends on a lone card.
- */
-function ReleaseHeadlines() {
-  return (
-    <TileFigure
-      columns={4}
-      narrowColumns={2}
-      shortRowFirst
-      text={{
-        title: "The headline of each release",
-        description: RELEASES.map(
-          ({
-            version,
-            figure: {
-              headline: [title, lines],
-            },
-          }) => `${version}: ${title}. ${lines.join(" ")}`,
-        ).join(" "),
-      }}
-      tiles={RELEASES.map(
-        ({
-          version,
-          figure: {
-            headline: [title, lines],
-          },
-        }) => ({
-          eyebrow: version,
-          title,
-          lines,
-        }),
-      )}
-    />
-  );
-}
-
-/** Release summaries by the name a placement uses: `release-<version>`, and `releases` for the index. */
+/** Release summaries by the name a placement uses: `release-<version>`. */
 export const RELEASE_DIAGRAMS: Readonly<Record<string, () => JSX.Element>> = {
   ...Object.fromEntries(
     RELEASES.map((release) => [
@@ -74,5 +35,4 @@ export const RELEASE_DIAGRAMS: Readonly<Record<string, () => JSX.Element>> = {
       () => <ReleaseSummary release={release} />,
     ]),
   ),
-  releases: ReleaseHeadlines,
 };

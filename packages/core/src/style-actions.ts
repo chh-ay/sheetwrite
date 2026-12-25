@@ -1,6 +1,7 @@
+import type { MergeRect } from "./canvas-paint.js";
 import { shownNumberFormat } from "./cell-look.js";
 import { shownLook } from "./data-window-reads.js";
-import type { SelectionModel, SelRect } from "./selection.js";
+import type { AnchorCell, SelectionModel, SelRect } from "./selection.js";
 import type { SheetwriteStore } from "./store.js";
 import { mergesOverlap } from "./store/ranges.js";
 import { dataRanges, NO_BORDERS, selectionBorderPatches } from "./style-borders.js";
@@ -22,8 +23,11 @@ export interface StyleActionsDeps {
   activeSheet: () => SheetId;
   sheet: () => Sheet;
   readOnly: () => boolean;
+  /** In data rows. */
   merges: () => SelRect[];
-  anchorCell: (row: number, col: number) => { row: number; col: number };
+  /** In view rows. */
+  shownMerges: () => readonly MergeRect[];
+  anchorCell: (row: number, col: number) => AnchorCell;
   toDataRow: (viewRow: number) => number;
   commit: (patches: DocumentOp[]) => void;
 }
@@ -132,8 +136,14 @@ export class StyleActions {
     const selection = this.deps.selection();
     if (this.deps.readOnly() || selection.isEmpty) return [];
 
-    const rects: SelRect[] = [];
-    selection.forEachRect((rect) => rects.push(rect));
+    const ranges: Range[] = [];
+    selection.forEachRect((rect) => ranges.push(...dataRanges(this.deps, rect)));
+    const rects = ranges.map(({ start, end }) => ({
+      r0: start.row,
+      c0: start.col,
+      r1: end.row,
+      c1: end.col,
+    }));
     // A selection can begin inside a merged area, whose look is that of its first cell.
     const merges = this.deps
       .merges()
@@ -143,7 +153,11 @@ export class StyleActions {
         return !rects.some((rect) => mergesOverlap(rect, anchor));
       });
 
-    return [...rects, ...merges].flatMap((rect) => dataRanges(this.deps, rect));
+    const sheet = this.deps.activeSheet();
+    for (const { r0, c0, r1, c1 } of merges) {
+      ranges.push({ sheet, start: { row: r0, col: c0 }, end: { row: r1, col: c1 } });
+    }
+    return ranges;
   }
 
   /** What the focused cell looks like. */
@@ -151,9 +165,8 @@ export class StyleActions {
     const focus = this.deps.selection().focusCell;
     if (focus === null) return null;
 
-    const { row, col } = this.deps.anchorCell(focus.row, focus.col);
-    const sheet = this.deps.activeSheet();
-    return shownLook(this.deps.store, { sheet, row: this.deps.toDataRow(row), col });
+    const { dataRow: row, col } = this.deps.anchorCell(focus.row, focus.col);
+    return shownLook(this.deps.store, { sheet: this.deps.activeSheet(), row, col });
   }
 
   unmergeSelection(): void {
@@ -161,10 +174,11 @@ export class StyleActions {
     const f = this.deps.selection().focusCell;
     const list = this.deps.merges();
     if (!f || list.length === 0) return;
+    const row = this.deps.toDataRow(f.row);
     const merge = list.find(
       (candidate) =>
-        f.row >= candidate.r0 &&
-        f.row <= candidate.r1 &&
+        row >= candidate.r0 &&
+        row <= candidate.r1 &&
         f.col >= candidate.c0 &&
         f.col <= candidate.c1,
     );
