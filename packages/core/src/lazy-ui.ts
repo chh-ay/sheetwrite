@@ -59,17 +59,18 @@ export async function preloadSheetTabs(): Promise<void> {
   await sheetTabsModule.load().catch((error: unknown) => reportError(error));
 }
 
+/** The longest wait for a moment without work; an idle page can keep a call back for much longer. */
+const IDLE_TIMEOUT_MS = 2000;
+
 /** Runs `run` once when nobody types or scrolls, or not at all once `signal` aborts. */
 export function whenIdle(signal: AbortSignal, run: () => void): void {
   const once = (): void => {
     if (!signal.aborted) run();
   };
-  if (typeof requestIdleCallback === "function") requestIdleCallback(once);
+  if (typeof requestIdleCallback === "function")
+    requestIdleCallback(once, { timeout: IDLE_TIMEOUT_MS });
   else setTimeout(once, 0);
 }
-
-/** Wait for idle time after paint before an idle preload; at most this long. */
-const IDLE_PRELOAD_TIMEOUT_MS = 2000;
 
 /**
  * Run `preload` once: in idle time after the next frame has painted (with
@@ -103,7 +104,7 @@ export function schedulePreload(
   const after_paint = (): void => {
     if (is_done) return;
     if (idle && typeof requestIdleCallback === "function") {
-      const request = requestIdleCallback(run, { timeout: IDLE_PRELOAD_TIMEOUT_MS });
+      const request = requestIdleCallback(run, { timeout: IDLE_TIMEOUT_MS });
       cancel_idle = () => cancelIdleCallback(request);
     } else {
       const timer = setTimeout(run, 0);
