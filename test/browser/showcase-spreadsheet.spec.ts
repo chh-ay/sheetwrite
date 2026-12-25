@@ -903,6 +903,24 @@ test("the cell editor and the formula bar: result preview, one shared draft, mul
   await expect(choices.getByRole("option")).toHaveCount(6);
   await page.keyboard.press("Tab");
   await expect(choices).toHaveCount(0);
+
+  // On the last row in view the list opens upwards, and stays there while typing filters it.
+  await page.keyboard.press("ArrowLeft");
+  for (let row = 10; row < 50; row++) await page.keyboard.press("ArrowDown");
+  const last_row = await settled_box(page, arrow);
+  if (!last_row) throw new Error("expected the dropdown arrow");
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect(choices.getByRole("option")).toHaveCount(6);
+  const over = await choices.boundingBox();
+  expect((over?.y ?? 0) + (over?.height ?? 0)).toBeLessThanOrEqual(last_row.y + 1);
+  await page.keyboard.type("we");
+  await expect(choices.getByRole("option")).toHaveCount(2);
+  const typed = await combobox.boundingBox();
+  const filtered = await choices.boundingBox();
+  // The box covers the cell: it ends where the arrow does.
+  const typed_end = (typed?.y ?? 0) + (typed?.height ?? 0);
+  expect(Math.abs(typed_end - last_row.y - last_row.height)).toBeLessThanOrEqual(1);
+  expect((filtered?.y ?? 0) + (filtered?.height ?? 0)).toBeLessThanOrEqual(last_row.y + 1);
 });
 
 test("Excel's keys reach the grid and its dialogs: cut and paste, formats, hide, merge, Paste Special, Find, shortcuts @portability", async ({

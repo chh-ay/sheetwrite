@@ -1,6 +1,7 @@
 import { h } from "./dom.js";
 import type { EditNavigate, EditRect } from "./editor.js";
 import { listStep } from "./list-step.js";
+import { topAtCell } from "./menu-surface.js";
 import type { CellScalar } from "./types/cell.js";
 import type { DataValidationRule } from "./types/document.js";
 import type { Theme } from "./types/render.js";
@@ -86,14 +87,16 @@ export class ValidationEditor {
     if (!root) return;
     this.rect = rect;
     root.style.left = `${rect.x}px`;
-    if (this.input && !this.idle) {
-      root.style.top = `${rect.y}px`;
-      this.input.style.height = `${rect.h}px`;
-    } else {
-      // A checkbox, or a list whose box is out of sight: below the cell.
-      root.style.top = `${rect.y + rect.h}px`;
-    }
     root.style.minWidth = `${Math.max(120, rect.w)}px`;
+    let [below, above] = [rect.y + rect.h, rect.y];
+    // The box of a list in use covers the cell; a checkbox or a list alone sits beside it.
+    if (this.input && !this.idle) {
+      this.input.style.height = `${rect.h}px`;
+      [below, above] = [above, below];
+    }
+    const top = topAtCell(below, above, root.offsetHeight, this.host.clientHeight);
+    root.toggleAttribute("data-above", top === above - root.offsetHeight);
+    root.style.top = `${top}px`;
   }
 
   cancel(notify = true): void {
@@ -232,12 +235,10 @@ export class ValidationEditor {
 
   private readonly on_list_input = (): void => {
     // The first typed text replaces the cell's value: the box moves over the cell.
-    if (this.idle) {
-      this.idle = false;
-      this.input?.classList.remove("sheetwrite-validation-input-idle");
-      if (this.rect !== null) this.position(this.rect);
-    }
+    this.idle = false;
+    this.input?.classList.remove("sheetwrite-validation-input-idle");
     this.render_list();
+    if (this.rect !== null) this.position(this.rect);
   };
 
   private readonly on_list_key_down = (event: KeyboardEvent): void => {

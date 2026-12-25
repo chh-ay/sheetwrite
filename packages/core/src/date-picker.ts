@@ -8,6 +8,7 @@ import {
 } from "./date-serial.js";
 import { h } from "./dom.js";
 import { EDIT_SURFACE_ATTRIBUTE } from "./editor-textarea.js";
+import { topAtCell } from "./menu-surface.js";
 
 /**
  * Where a commit from the picker moves the active cell, as Enter does in
@@ -343,12 +344,13 @@ export class DatePicker {
     if (root === null || options === null || this.is_sheet) return;
     this.options = { ...options, rect };
     const room_width = this.host.clientWidth;
-    const room_height = this.host.clientHeight;
     const width = root.offsetWidth;
-    const height = root.offsetHeight;
-    let top = rect.y + rect.h + GAP;
-    if (top + height > room_height && rect.y - GAP - height >= 0) top = rect.y - GAP - height;
-    top = Math.max(0, Math.min(top, room_height - height));
+    const top = topAtCell(
+      rect.y + rect.h + GAP,
+      rect.y - GAP,
+      root.offsetHeight,
+      this.host.clientHeight,
+    );
     const start = options.rightToLeft ? rect.x + rect.w - width : rect.x;
     const left = Math.max(EDGE, Math.min(start, room_width - width - EDGE));
     root.style.left = `${left}px`;

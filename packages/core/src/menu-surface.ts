@@ -59,6 +59,15 @@ export function popupPosition(
 }
 
 /**
+ * Top of a surface `height` tall that opens at a cell, in a host `room` tall:
+ * at `below`, or ending at `above` where only that side has room for it.
+ */
+export function topAtCell(below: number, above: number, height: number, room: number): number {
+  const top = below + height > room && above >= height ? above - height : below;
+  return Math.max(0, Math.min(top, room - height));
+}
+
+/**
  * Size `surface` so it fits the viewport beside `anchor`: never wider than
  * the viewport, and, when it is too tall for either side, only as tall as
  * the roomier side, so it scrolls instead of running off screen (a phone).

@@ -20,6 +20,7 @@ function list_rule(): DataValidationRule {
 
 function host(): HTMLDivElement {
   const element = document.createElement("div");
+  Object.defineProperty(element, "clientHeight", { value: 400 });
   document.body.appendChild(element);
   return element;
 }

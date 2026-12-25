@@ -782,8 +782,8 @@
 }
 
 /* A list rule's dropdown (src/validation-editor.ts): a text box over the
-   cell, and below it a menu of the items the box's text keeps. Both use the
-   grid's font, as the cell does. */
+   cell, and below it (above it near the grid's lower edge) a menu of the
+   items the box's text keeps. Both use the grid's font, as the cell does. */
 .sheetwrite-validation-combo {
   position: absolute;
   z-index: var(--sheetwrite-z-popup);
@@ -804,6 +804,10 @@
   background: var(--sheetwrite-bg);
   font: var(--sheetwrite-font);
   outline: none;
+}
+
+.sheetwrite-validation-combo[data-above] > .sheetwrite-validation-input {
+  order: 1;
 }
 
 /* A list opened without typing keeps its focused box out of sight, so the
