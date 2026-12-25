@@ -26,6 +26,12 @@ pub(super) fn sheet_called(
     name: &str,
 ) -> Result<EditedSheet, Refusal> {
     workbook.sheet(name).ok_or_else(|| {
+        // No tab has a bracket in its name.
+        if name.contains('[') {
+            let message = format!("{name} is in a linked workbook, whose cells can't be edited.");
+            let problem = Problem::new(ProblemCode::EditNotSupported, message);
+            return Box::new(problem.with_hint("Use setLinkedValues for its new values."));
+        }
         let message = format!("There is no sheet called {name}.");
         Box::new(Problem::new(ProblemCode::SheetNotFound, message))
     })

@@ -3,6 +3,7 @@ use sheetwrite_base::JsonKind;
 
 use crate::address::A1Reference;
 use crate::edits::cell_input::{name_of, CellInputs};
+use crate::edits::link_plan::GivenLinkedSheet;
 use crate::edits::result::Problems;
 use crate::ids::ObjectId;
 use crate::line_settings::{HeightInPixels, HeightSource, RowHeight, RowPatch};
@@ -28,6 +29,7 @@ choice! {
         SetRowLayout = "setRowLayout",
         SetObject = "setObject",
         RemoveObject = "removeObject",
+        SetLinkedValues = "setLinkedValues",
         AddSheet = "addSheet",
         UpdateSheetSettings = "updateSheetSettings",
         RemoveSheet = "removeSheet",
@@ -108,6 +110,11 @@ pub enum Edit {
     },
     SetObject(GivenObject),
     RemoveObject(NamedObject),
+    /// Everything that is known of a linked workbook's cells.
+    SetLinkedValues {
+        id: ObjectId,
+        sheets: Vec<GivenLinkedSheet>,
+    },
     /// Planning refuses it by its name.
     NotSupported(EditAction),
 }
@@ -242,6 +249,19 @@ impl Edit {
                     id: fields.field("id"),
                     fields: fields.read("object", |object| object.raw_object()),
                 })
+            }
+            EditAction::SetLinkedValues => {
+                let fields = Fields::open(input, &["action", "id", "sheets"]);
+                let mut sheets = Vec::new();
+                fields.read("sheets", |list| {
+                    list.each_entry(usize::MAX, |sheet| {
+                        sheets.push(GivenLinkedSheet::read(sheet));
+                    });
+                });
+                Self::SetLinkedValues {
+                    id: fields.field("id"),
+                    sheets,
+                }
             }
             EditAction::RemoveObject => {
                 let fields = Fields::open(input, &["action", "sheetName", "type", "id"]);

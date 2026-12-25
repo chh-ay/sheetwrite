@@ -127,6 +127,7 @@ impl Planner<'_> {
             Edit::MergeCells { target } => self.merge_cells(&target),
             Edit::SetObject(object) => self.set_object(object),
             Edit::RemoveObject(object) => self.remove_object(object),
+            Edit::SetLinkedValues { id, sheets } => self.set_linked_values(id, sheets),
             Edit::NotSupported(action) => Err(not_possible(action)),
         }
     }

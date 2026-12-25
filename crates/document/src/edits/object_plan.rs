@@ -24,6 +24,13 @@ pub(super) struct ObjectPlace {
 }
 
 impl ObjectPlace {
+    pub(super) const fn of_workbook() -> Self {
+        Self {
+            sheet: None,
+            scope: ObjectScope::Workbook,
+        }
+    }
+
     pub(super) fn on_sheet(sheet: EditedSheet) -> Self {
         let scope = ObjectScope::Sheet(sheet.sheet_id.clone());
         Self {
@@ -95,13 +102,7 @@ impl Planner<'_> {
         let sheet = sheet_name
             .map(|name| sheet_called(self.workbook, name))
             .transpose()?;
-        let place = sheet.map_or(
-            ObjectPlace {
-                sheet: None,
-                scope: ObjectScope::Workbook,
-            },
-            ObjectPlace::on_sheet,
-        );
+        let place = sheet.map_or(ObjectPlace::of_workbook(), ObjectPlace::on_sheet);
 
         if object_type.can_be_on(&place.scope) {
             return Ok(place);
@@ -120,7 +121,7 @@ impl Planner<'_> {
         ))
     }
 
-    fn object(
+    pub(super) fn object(
         &self,
         place: &ObjectPlace,
         object_type: ObjectType,

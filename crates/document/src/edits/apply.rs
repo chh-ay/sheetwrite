@@ -85,6 +85,7 @@ pub fn apply_edits(
     options: &EditOptions,
 ) -> EditResult {
     let revision_before = workbook.local_revision();
+    let refreshes_links = edits.iter().any(is_refresh);
     let mut list = plan_edits(edits, &mut workbook, options);
     let left = list.take_changes();
     if !list.is_refused {
@@ -96,8 +97,9 @@ pub fn apply_edits(
     let mut finished = None;
     let has_changes = !list.is_refused && list.has_changes;
     if has_changes {
-        // A user who lacks a permission couldn't undo what it was given for.
-        let undo_list = if options.permissions.as_slice().is_empty() {
+        // A user who lacks a permission couldn't undo what it was given for. And after a
+        // refresh, Ctrl+Z means what the user did before it.
+        let undo_list = if options.permissions.as_slice().is_empty() && !refreshes_links {
             UndoList::Added
         } else {
             UndoList::LeftOut
@@ -136,6 +138,13 @@ fn plan_edits(
         return list;
     }
 
+    if edits.iter().any(is_refresh) && !edits.iter().all(is_refresh) {
+        let message = "New values of linked workbooks can't be undone, and the other edits can.";
+        let problem = Problem::new(ProblemCode::InvalidEdit, message);
+        list.refuse(problem.with_hint("Send setLinkedValues in a list of its own."));
+        return list;
+    }
+
     for (index, edit) in (0..).zip(edits) {
         let earlier = list.take_changes();
         if !earlier.is_empty() {
@@ -154,6 +163,10 @@ fn plan_edits(
     }
 
     list
+}
+
+const fn is_refresh(edit: &Edit) -> bool {
+    matches!(edit, Edit::SetLinkedValues { .. })
 }
 
 fn changed_since(expected: Option<u32>, workbook: &impl EditedWorkbook) -> Option<Problem> {

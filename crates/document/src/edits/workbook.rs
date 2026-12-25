@@ -151,6 +151,9 @@ pub trait EditedWorkbook: ProtectedWorkbook {
 
     fn object(&self, key: &ObjectKey) -> Option<DocumentObject>;
 
+    /// `None` for one without cells yet.
+    fn size_of_linked_sheet(&self, sheet_id: &SheetId) -> Option<BlockSize>;
+
     /// Another one each time.
     fn new_object_id(&self) -> ObjectId;
 

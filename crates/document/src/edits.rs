@@ -6,6 +6,7 @@ pub(crate) mod apply;
 pub(crate) mod cell_input;
 mod closed_cells;
 pub(crate) mod edit;
+pub(crate) mod link_plan;
 mod merge_plan;
 mod object_plan;
 mod open_cells;

@@ -436,6 +436,10 @@ impl EditedWorkbook for Model {
         None
     }
 
+    fn size_of_linked_sheet(&self, _sheet_id: &SheetId) -> Option<BlockSize> {
+        None
+    }
+
     fn new_object_id(&self) -> ObjectId {
         ObjectId::new("new").unwrap()
     }
@@ -666,6 +670,10 @@ impl EditedWorkbook for ModelInSteps<'_> {
 
     fn object(&self, key: &ObjectKey) -> Option<DocumentObject> {
         self.model.object(key)
+    }
+
+    fn size_of_linked_sheet(&self, sheet_id: &SheetId) -> Option<BlockSize> {
+        self.model.size_of_linked_sheet(sheet_id)
     }
 
     fn new_object_id(&self) -> ObjectId {

@@ -8,12 +8,11 @@ use sheetwrite_document::{
     AllowedChange, BlockSize, CalculatedCells, CellBlock, ChangeRefusal, DocumentObject,
     EditableWorkbook, EditedSheet, EditedWorkbook, FinishedEdit, Formula, FormulaReference,
     FormulaReferences, FrozenPanes, LockState, NewIds, ObjectId, ObjectKey, ObjectScope,
-    ObjectType, OnDemandObject, Permissions, ProtectedRange, ProtectedWorkbook, RuleAnswer,
-    RuleValue, SettingsChange, SheetArea, SheetId, Style, StyleRuns, TriedCell, TypedCells,
-    UndoList, ValidationRule,
+    ObjectType, Permissions, ProtectedRange, ProtectedWorkbook, RuleAnswer, RuleValue,
+    SettingsChange, SheetArea, SheetId, Style, StyleRuns, TriedCell, TypedCells, UndoList,
 };
 
-use crate::calc::parse;
+use crate::calc::{is_external_sheet, parse};
 use crate::cell_area::area_between;
 use crate::convert::u32_from_usize;
 use crate::formula_rewrite::translate_formula;
@@ -80,6 +79,14 @@ impl<'s> OpenWorkbook<'s> {
     }
 }
 
+fn size_of_sheet(store: &CellStore, sheet: SheetHandle) -> Option<BlockSize> {
+    let cells = &store.sheets.get(sheet.index())?.cells;
+    BlockSize::new(
+        u32_from_usize(cells.row_count()),
+        u32_from_usize(cells.n_cols()),
+    )
+}
+
 const fn place(at: CellPos) -> (u32, u32) {
     (at.row.index(), at.col.index())
 }
@@ -144,15 +151,15 @@ impl EditedWorkbook for OpenWorkbook<'_> {
     fn sheet(&self, typed_name: &str) -> Option<EditedSheet> {
         self.read(|store| {
             let handle = store.sheet_called(typed_name)?;
-            let cells = &store.sheets.get(handle.index())?.cells;
+            let name = &store.tabs.names()[handle];
+            if is_external_sheet(name) {
+                return None;
+            }
 
             Some(EditedSheet {
                 sheet_id: store.tabs.id(handle)?.clone(),
-                name: store.tabs.names()[handle].clone(),
-                size: BlockSize::new(
-                    u32_from_usize(cells.row_count()),
-                    u32_from_usize(cells.n_cols()),
-                )?,
+                name: name.clone(),
+                size: size_of_sheet(store, handle)?,
             })
         })
     }
@@ -170,6 +177,10 @@ impl EditedWorkbook for OpenWorkbook<'_> {
 
     fn object(&self, key: &ObjectKey) -> Option<DocumentObject> {
         self.read(|store| store.document().objects().object(key).cloned())
+    }
+
+    fn size_of_linked_sheet(&self, sheet_id: &SheetId) -> Option<BlockSize> {
+        self.read(|store| size_of_sheet(store, store.tabs.with_id(sheet_id)?))
     }
 
     fn new_object_id(&self) -> ObjectId {

@@ -28,6 +28,13 @@ impl SheetId {
     }
 }
 
+/// For a sheet that is made here.
+impl From<ObjectId> for SheetId {
+    fn from(id: ObjectId) -> Self {
+        Self(id.0)
+    }
+}
+
 impl Record for SheetId {
     fn read(input: &mut Input<'_, '_>) -> Self {
         let id = input.string();

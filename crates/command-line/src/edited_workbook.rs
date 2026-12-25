@@ -129,6 +129,10 @@ impl EditedWorkbook for FileEdits<'_> {
     }
 
     /// Nothing gets it: [`FileEdits::make`] refuses every object.
+    fn size_of_linked_sheet(&self, _sheet_id: &SheetId) -> Option<BlockSize> {
+        None
+    }
+
     fn new_object_id(&self) -> ObjectId {
         NewIds::new(0).next()
     }

@@ -1,5 +1,7 @@
 //! What proves that the locks were asked about a change.
 
+mod linked_values;
+
 use sheetwrite_base::{Area, CellPos, Cut, Shift};
 
 use crate::cell_block::CellBlock;

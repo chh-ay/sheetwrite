@@ -28,7 +28,6 @@ pub(crate) use giving_way::giving_way;
 pub(crate) use linked_workbooks::linked_sheet_id_in_use;
 use overlap::object_in_the_way;
 pub(crate) use sheet_kinds::can_have;
-pub(crate) use tables::merges_on;
 pub(crate) use tables::merges_on_tables;
 
 #[derive(Clone, Copy, PartialEq, Eq)]

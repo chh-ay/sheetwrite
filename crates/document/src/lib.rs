@@ -237,6 +237,7 @@ pub use edits::edit::GivenObject;
 pub use edits::edit::NamedObject;
 pub use edits::edit::RowsToFreeze;
 pub use edits::edit::SheetSettingsUpdate;
+pub use edits::link_plan::GivenLinkedSheet;
 pub use edits::result::EditEffects;
 pub use edits::result::EditResult;
 pub use edits::result::EditStatus;
