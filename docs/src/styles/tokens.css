@@ -548,12 +548,7 @@
   --sw-z-skip: 2000;
 
   /* ── Showcase frame ───────────────────────────────────────────────────
-     A showcase's grid takes the
-     viewport under the header less the window and try bars, within a floor
-     and a ceiling; folded code stops at a short screen. */
-  --sw-showcase-grid-min: 24rem;
-  --sw-showcase-grid-max: 60rem;
-  --sw-showcase-chrome-height: calc(9rem + var(--sw-sheet-tabs-height));
+     Folded code stops at a short screen. */
   --sw-code-fold-height: 26rem;
   --sw-control-group-min: 17rem;
 

@@ -6,7 +6,9 @@
   --wb-pane: 21rem;
   --wb-tabs: 2.25rem;
   --wb-peek: 0rem;
-  --wb-height: calc(
+  /* In a very low window the page scrolls, not a sliver of a sheet. */
+  --wb-height: max(
+    24rem,
     100dvh - var(--sw-header-height) - var(--sw-sheet-tabs-height) - var(--wb-peek)
   );
 
@@ -57,8 +59,36 @@
   min-height: 0;
 }
 
+/* A demo's own frame hands the height on to its grid; what stands under the
+   grid keeps its size. */
+.sw-showcase__app
+  > :is(.sw-spreadsheet-window, .host-rows-showcase, .sw-si-workbench, .sw-sp-demo, .sw-dbx) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.sw-showcase__app
+  :is(.sw-spreadsheet-window, .host-rows-showcase, .sw-si-workbench, .sw-sp-demo, .sw-dbx)
+  > * {
+  flex: none;
+}
+
+.sw-showcase__app :is(.sw-showcase__grid, .sw-si-stage, .sw-sp-grid) {
+  flex: 1 0 18rem;
+  height: auto;
+}
+
+/* The status bar at the window's foot: the file, and what sets the view. */
 .sw-showcase__demo-bar {
-  display: none;
+  flex: none;
+  flex-wrap: nowrap;
+  min-height: var(--wb-tabs);
+  padding: 0 var(--sw-space-4);
+  border-top: var(--sw-hairline) solid var(--sw-border);
+  border-bottom: 0;
 }
 
 /* ── The pane ──────────────────────────────────────────────────────── */
@@ -185,7 +215,8 @@
     .sw-showcase__panel,
     .sw-showcase__stage,
     [data-island]:has(> .sw-showcase__stage)
-  ) {
+  ),
+:is(.sw-showcase__page, .sw-showcase__panel) > [data-island] > :not(.sw-showcase__stage) {
   grid-column: 1 / -1;
   margin: var(--sw-space-section) var(--sw-cell-start) 0;
 }
@@ -234,15 +265,6 @@
   font-size: var(--sw-text-small);
 }
 
-/* The switch says the same. */
-.sw-clb__connection {
-  display: none;
-}
-
-.sw-clb__client-action {
-  display: none;
-}
-
 .sw-clb__grid {
   flex: 1;
   height: auto;
@@ -268,10 +290,6 @@
   gap: var(--sw-space-2);
   align-items: baseline;
   white-space: nowrap;
-}
-
-.sw-clb__stats > .sw-clb__presence {
-  display: none;
 }
 
 .sw-clb__stats dd {
@@ -373,7 +391,8 @@
       .sw-showcase__panel,
       .sw-showcase__stage,
       [data-island]:has(> .sw-showcase__stage)
-    ) {
+    ),
+  :is(.sw-showcase__page, .sw-showcase__panel) > [data-island] > :not(.sw-showcase__stage) {
     order: 4;
   }
 
@@ -382,8 +401,12 @@
   }
 }
 
-/* A phone splits the window across, not down. */
+/* A phone splits the window across, not down, and its status bar has no room for a name. */
 @media (max-width: 47.999rem) {
+  .sw-showcase__demo-title {
+    display: none;
+  }
+
   .sw-clb__workbench {
     grid-template-rows: repeat(2, minmax(0, 1fr));
     grid-template-columns: minmax(0, 1fr);

@@ -1,4 +1,13 @@
-import { children, createEffect, createSignal, For, type JSX, onCleanup, Show } from "solid-js";
+import {
+  children,
+  createEffect,
+  createSignal,
+  createUniqueId,
+  For,
+  type JSX,
+  onCleanup,
+  Show,
+} from "solid-js";
 
 import { Icon, type IconName } from "../../components/Icon.js";
 import { Button } from "../ui/Button.js";
@@ -43,16 +52,16 @@ export function ShowcaseStage(props: ShowcaseStageProps) {
     <div class="sw-showcase__stage" data-has-controls={has_controls}>
       <section aria-label={props.demoLabel} class="sw-showcase__demo">
         <div class="sw-showcase__app">
+          {props.demo}
           <Show when={"demoActions" in props}>
-            <header class="sw-showcase__demo-bar">
+            <footer class="sw-showcase__demo-bar">
               <span class="sw-showcase__demo-title">
                 <Icon name="sheet" />
                 {props.demoTitle}
               </span>
               {props.demoActions}
-            </header>
+            </footer>
           </Show>
-          {props.demo}
         </div>
         {props.actions}
       </section>
@@ -158,6 +167,7 @@ export function ShowcaseActions(props: {
   const steps = children(() => props.children);
   const step_count = () => steps.toArray().length;
   const [shown_step, set_shown_step] = createSignal(0);
+  const title_id = createUniqueId();
   // On a phone the steps are a sheet at the lower edge: closed it names the step, open it shows how.
   const [open, set_open] = createSignal(false);
 
@@ -170,7 +180,7 @@ export function ShowcaseActions(props: {
 
   return (
     <div
-      aria-labelledby="sw-showcase-try-title"
+      aria-labelledby={title_id}
       class="sw-showcase__try"
       data-open={open() ? "" : undefined}
       role="group"
@@ -184,7 +194,7 @@ export function ShowcaseActions(props: {
         Try it
       </button>
       <div class="sw-showcase__try-pane">
-        <span class="sw-showcase__try-title" id="sw-showcase-try-title">
+        <span class="sw-showcase__try-title" id={title_id}>
           Try it
         </span>
         <ol class="sw-showcase__try-steps">{steps()}</ol>

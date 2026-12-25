@@ -367,12 +367,6 @@ if (forwarded === undefined || forwards_in_page) {
   if (home !== null) {
     void import("../home-page/home.js").then(({ startHome: start_home }) => start_home(home));
   }
-  const hub_preview = document.querySelector<HTMLElement>(".sw-hub-preview");
-  if (hub_preview !== null) {
-    void import("../showcases/hub-preview.js").then(({ installHubPreview: install_hub_preview }) =>
-      install_hub_preview(hub_preview),
-    );
-  }
   revealAnchoredMember();
   injectAnalytics({ framework: "solid" });
   injectSpeedInsights({ framework: "solid" });

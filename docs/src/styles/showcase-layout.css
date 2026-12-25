@@ -121,13 +121,9 @@
   box-shadow: none;
 }
 
-/* Each showcase's grid host, whatever sizes it on its own page. */
-:root[data-embed] :is(.sw-showcase__grid, .sw-si-workbench, .sw-si-stage, .sw-sp-grid) {
-  height: 100vh;
-}
-
-:root[data-embed] .sw-si-workbench {
-  display: block;
+/* The workbook takes the whole frame. */
+:root[data-embed] .sw-showcase {
+  --wb-height: 100dvh;
 }
 
 /* A page of several showcases: its name, then one tab per showcase. The tabs
@@ -252,14 +248,6 @@
   border-radius: var(--sw-radius-surface);
   background: var(--sw-surface-1);
   box-shadow: var(--sw-shadow-md);
-}
-
-/* Phones: the workbook reaches both edges, so its formula bar has the whole width. */
-@media (max-width: 39.99rem) {
-  .sw-showcase__app {
-    margin-inline: calc(-1 * var(--sw-cell-start));
-    border-inline: 0;
-  }
 }
 
 /* Every panel grid sizes its column to the card, not to its widest label,
@@ -598,20 +586,8 @@ a.sw-showcase__call-name::after {
   }
 }
 
-/* The grid host inside a demo: the hero of the page. It ends at the foot of
-   the first screen, so the workbook shows whole on arrival, from its ribbon
-   to its sheet tabs; never so short that it shows a strip of rows. The page
-   measures where the host starts (ShowcasePage.tsx), since the head above it
-   wraps differently at each width; the estimate holds until it has. */
+/* The grid host inside a demo; showcase-workbook.css gives it its height. */
 .sw-showcase__grid {
-  /* The estimate; the page writes its measure over it, inline. */
-  --sw-showcase-grid-height: clamp(
-    var(--sw-showcase-grid-min),
-    100svh - var(--sw-header-height) - var(--sw-showcase-chrome-height),
-    var(--sw-showcase-grid-max)
-  );
-
-  height: var(--sw-showcase-grid-height);
   min-width: 0;
 }
 

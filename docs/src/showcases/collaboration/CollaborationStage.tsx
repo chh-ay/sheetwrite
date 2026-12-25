@@ -290,13 +290,6 @@ function ClientPanel(props: Readonly<ClientPanelProps>) {
     >
       <header class="sw-clb__client-head">
         <span class="sw-clb__actor">{props.actor.displayName}</span>
-        <span
-          class="sw-clb__connection"
-          data-connection={connection()}
-          data-testid={`clb-${props.slug}-connection`}
-        >
-          {connection()}
-        </span>
         <label class="sheetwrite-scope sheetwrite-choice sw-proofs-switch">
           <input
             aria-checked={props.view.online}
@@ -318,21 +311,6 @@ function ClientPanel(props: Readonly<ClientPanelProps>) {
 
       {props.children}
 
-      <div class="sw-clb__client-action">
-        <Button
-          aria-busy={actionPending() || undefined}
-          disabled={!props.view.ready || actionPending()}
-          onClick={() => engine()?.sampleEdit(props.slug)}
-        >
-          <Icon name="plus" />
-          {actionPending() ? "Applying edit…" : `Add $500 to ${props.view.account}`}
-        </Button>
-        <p aria-live="polite">
-          <span>Latest</span>
-          {props.view.log[0]?.text ?? "No sync events yet."}
-        </p>
-      </div>
-
       <dl class="sw-clb__stats">
         <div>
           <dt>Version</dt>
@@ -352,22 +330,6 @@ function ClientPanel(props: Readonly<ClientPanelProps>) {
         <div>
           <dt>Forecast total</dt>
           <dd data-testid={`clb-${props.slug}-total`}>{props.view.total}</dd>
-        </div>
-        <div class="sw-clb__presence">
-          <dt>Presence</dt>
-          <dd>
-            <ul
-              aria-label={`Collaborators visible to ${props.actor.displayName}`}
-              data-testid={`clb-${props.slug}-roster`}
-            >
-              <For
-                each={props.view.roster}
-                fallback={<li class="sw-clb__presence-empty">No one yet</li>}
-              >
-                {(message) => <li>{message.actor.displayName ?? message.actor.id}</li>}
-              </For>
-            </ul>
-          </dd>
         </div>
       </dl>
     </article>

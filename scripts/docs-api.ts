@@ -2021,12 +2021,15 @@ export function movedPageIssues(
 ): string[] {
   const failures: string[] = [];
   const anchors_of = (route: string): Set<string> | undefined => {
+    // The home page is a route of its own, with no Markdown.
+    if (route === "/") return new Set();
     const path = contentPathForRoute(route, documents);
     const document = documents.find((item) => item.path === path);
     return document === undefined ? undefined : headingAnchors(document.content);
   };
   const resolves = (link: string): boolean => {
     const [route = "", fragment] = link.split("#", 2);
+    if (route === "/") return true;
     const anchors = anchors_of(route);
     if (anchors === undefined) return false;
     return fragment === undefined || anchors.has(fragment);

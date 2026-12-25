@@ -13,11 +13,7 @@ import targetsStylesheet from "../styles/showcases/touch-targets.css?url";
 
 /*
  * The showcase hub: every showcase by name, under the question it answers,
- * and on a wide screen the selected one's sheet beside the list, whole. A
- * row selects; the sheet and its button open the showcase. On a narrow
- * screen there is no room for a sheet beside the list, so a row says what
- * the showcase is and opens it. The page is static; the preview's behaviour
- * is plain DOM (showcases/hub-preview.ts).
+ * with a picture of its sheet in the site's theme. The page has no script.
  */
 
 export const Route = createFileRoute("/showcases/")({

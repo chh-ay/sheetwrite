@@ -44,13 +44,6 @@ const INSIDE_CELLS_Y = 45;
 /** Objects are placed by the scenario after the grid mounts; these later passes frame them too. */
 const LATE_PASSES_MS = [400, 1200] as const;
 
-/**
- * What an embedded showcase tells the page that frames it once its sheet is
- * framed for good: the showcase hub shows the frame from then, not a sheet
- * that is still zooming.
- */
-export const SHEET_FRAMED_MESSAGE = "sheetwrite-showcase-framed";
-
 type Axis = "row" | "col";
 
 /** The canvas's room for content along one axis, in client pixels. */
@@ -212,15 +205,6 @@ export function frameOnStart(grid: Grid, host: HTMLElement): () => void {
   });
   observer.observe(host);
   for (const delay of LATE_PASSES_MS) timers.push(window.setTimeout(frame, delay));
-  timers.push(
-    window.setTimeout(
-      () => {
-        if (window.parent !== window)
-          window.parent.postMessage(SHEET_FRAMED_MESSAGE, location.origin);
-      },
-      Math.max(...LATE_PASSES_MS),
-    ),
-  );
   stop.signal.addEventListener("abort", () => {
     observer.disconnect();
     cancelAnimationFrame(pending);

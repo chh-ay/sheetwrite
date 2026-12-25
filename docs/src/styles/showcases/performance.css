@@ -33,17 +33,8 @@
 
 .sw-sp-grid {
   width: 100%;
-  height: clamp(28rem, calc(100dvh - 16rem), 44rem);
   touch-action: pan-x pan-y;
   overscroll-behavior: contain;
-}
-
-/* Beside its steps the grid ends at the first screen's foot: 19.5rem is what
-   stands over it plus a margin. */
-@media (min-width: 72rem) {
-  .sw-sp-grid {
-    height: clamp(22rem, calc(100dvh - 19.5rem), 44rem);
-  }
 }
 
 .sw-sp-grid .sheetwrite-scroller {

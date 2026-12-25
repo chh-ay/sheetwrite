@@ -72,57 +72,10 @@ export interface ShowcaseTabsPageProps {
 }
 
 /**
- * A showcase's address with `?embed` shows its demo alone, as the showcase
- * hub's preview frames it (showcases/hub-preview.ts; the styles are in
- * showcase-layout.css). The mark is set before the page's first paint.
+ * A showcase's address with `?embed` shows its demo alone, for the hub's pictures
+ * (figures/capture-hub-stills.ts; the styles are in showcase-layout.css). The mark is set before the page's first paint.
  */
 const EMBED_SCRIPT = `if (new URLSearchParams(location.search).has("embed")) document.documentElement.dataset.embed = "";`;
-
-/**
- * Sizes each demo's grid host so the demo ends at the foot of the first
- * screen (the styles are in showcase-layout.css): the window's height, less
- * where the host starts, what the demo shows under it (its steps, on a narrow
- * screen) and a margin, between the shortest grid that still reads as a
- * workbook and the tallest worth showing. Where the steps follow the app (a
- * narrow screen) the whole step shows under a grid that keeps 512 px; a
- * shorter window shows the steps' title row alone at its foot, and the grid
- * takes the rest: a chart inserted on a phone needs the cells' room for its
- * own buttons. The shortest there is 480 px: a grid under that has no room
- * for its own notices over its progress pill, so a short phone shows the
- * workbook first and its steps under the fold. It runs before the first
- * paint, and again when the window's width, the fonts or the opened tab
- * change where the host starts.
- */
-const FIRST_SCREEN_SCRIPT = `(() => {
-  const MARGIN = 16, TALLEST = 960, ROOMY = 512, STEPS_BESIDE = matchMedia("(min-width: 72rem)");
-  let width = 0;
-  const size = () => {
-    for (const host of document.querySelectorAll(".sw-showcase__grid")) {
-      const box = host.getBoundingClientRect();
-      const demo = host.closest(".sw-showcase__demo");
-      if (box.width === 0 || demo === null) continue;
-      const fold = document.documentElement.clientHeight - box.top - scrollY - MARGIN;
-      let room = fold - (demo.getBoundingClientRect().bottom - box.bottom);
-      let shortest = 384;
-      if (!STEPS_BESIDE.matches) {
-        shortest = 480;
-        const title = demo.querySelector(".sw-showcase__try-title");
-        if (room < ROOMY && title !== null) room = fold - (title.getBoundingClientRect().bottom - box.bottom);
-      }
-      host.style.setProperty("--sw-showcase-grid-height", Math.floor(Math.min(TALLEST, Math.max(shortest, room))) + "px");
-    }
-  };
-  // A phone's address bar changes the height while the page scrolls; only a new width moves the host.
-  addEventListener("resize", () => {
-    if (innerWidth === width) return;
-    width = innerWidth;
-    size();
-  });
-  addEventListener("hashchange", size);
-  document.fonts.ready.then(size);
-  width = innerWidth;
-  size();
-})()`;
 
 /** The way back to the list of showcases, first on every showcase page. */
 function BackToShowcases() {
@@ -156,7 +109,6 @@ export function ShowcasePage(props: ShowcasePageProps) {
         </header>
         <ShowcaseBody {...props} />
       </main>
-      <script innerHTML={FIRST_SCREEN_SCRIPT} />
     </div>
   );
 }
@@ -273,7 +225,6 @@ export function ShowcaseTabsPage(props: ShowcaseTabsPageProps) {
         </For>
       </main>
       <script innerHTML={TABS_SCRIPT} />
-      <script innerHTML={FIRST_SCREEN_SCRIPT} />
     </div>
   );
 }

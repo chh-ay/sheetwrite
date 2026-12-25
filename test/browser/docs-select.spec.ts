@@ -38,9 +38,6 @@ function family_select(page: Page) {
   };
 }
 
-/** Too little room under the field for the open list. */
-const ROOM_BELOW_PX = 12;
-
 // Chromium only: the keys are handled in script, alike in every engine.
 test("the category picker follows the select-only combobox pattern: state, keys, typeahead, closing, placement", async ({
   page,
@@ -130,30 +127,7 @@ test("the category picker follows the select-only combobox pattern: state, keys,
   await expect(list).toBeHidden();
   await expect(field).toHaveText("Information");
 
-  // A viewport that ends just under the field: in a showcase's try bar the list
-  // still opens below, over the grid (styles/showcase-layout.css), and the page
-  // scrolls to show its active option.
-  const field_bottom = await field.evaluate((element) => {
-    element.scrollIntoView({ block: "start", behavior: "instant" });
-    return element.getBoundingClientRect().bottom;
-  });
-  const viewport_height = Math.ceil(field_bottom) + ROOM_BELOW_PX;
-  await page.setViewportSize({ width: 1280, height: viewport_height });
-  await field.click();
-  await expect(list).toBeVisible();
-  const [field_box, list_box, active_box] = await Promise.all([
-    field.boundingBox(),
-    list.boundingBox(),
-    option("Information").boundingBox(),
-  ]);
-  if (field_box === null || list_box === null || active_box === null) {
-    throw new Error("The field, its list or the active option has no box.");
-  }
-  expect(list_box.y).toBeGreaterThanOrEqual(field_box.y + field_box.height);
-  expect(active_box.y).toBeGreaterThanOrEqual(0);
-  expect(active_box.y + active_box.height).toBeLessThanOrEqual(viewport_height + BOX_ROUNDING_PX);
-  await page.keyboard.press("Escape");
-
+  await field.focus();
   // A list too short for every option scrolls the active one into view.
   await page.addStyleTag({ content: ".sw-select__list { max-height: 3rem; }" });
   await page.keyboard.press("Enter");
@@ -207,6 +181,7 @@ test.describe("on a phone", () => {
     await page.goto(FUNCTIONS_PAGE);
     await waitForHydration(page);
     const { field, list, result, option } = family_select(page);
+    await page.getByRole("button", { name: "Try it", exact: true }).filter({ visible: true }).tap();
     await field.tap();
     await expect(list).toBeVisible();
     await option(LAST_FAMILY).tap();
